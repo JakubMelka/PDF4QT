@@ -32,6 +32,7 @@
 #include <QRegularExpression>
 
 #include <map>
+#include <set>
 #include <optional>
 #include <functional>
 
@@ -126,6 +127,19 @@ public:
     /// Removes the result of the page (keeps regions)
     void clearPageResult(PDFInteger pageIndex);
 
+    /// Moves the records of pages to other page indices and removes records, all at once (the
+    /// pages of the document were inserted, removed or reordered: PDFOCRDocumentState follows a
+    /// result to the page with its content). A moved record keeps its result, regions, flags and
+    /// its undo / redo steps (the steps are renumbered with it); a record moved to an index of the
+    /// document gets the page label of that index. \p renumbering maps an old index to a new
+    /// one: the new indices are distinct, and a record at a new index, which does not move
+    /// itself, must be in \p removedPages (otherwise it is replaced). A removed record goes with
+    /// its undo / redo steps. The page override of a moved record moves with it (also to a negative
+    /// parking index, J-1), the override of a removed record at a negative index goes with it; an
+    /// override of an index without a record stays at its index. Not an undo step; emits
+    /// pagesChanged (and undoRedoChanged when a step was removed).
+    void renumberPages(const std::map<PDFInteger, PDFInteger>& renumbering, const std::set<PDFInteger>& removedPages);
+
     /// Sets the blank detection override of the page
     void setBlankDetectionOverridden(PDFInteger pageIndex, bool overridden);
 
@@ -180,12 +194,30 @@ public:
     {
         Keep,           ///< Keep the existing result, discard the candidate
         Replace,        ///< Replace the whole page result by the candidate
-        ReplaceRegion   ///< Replace only the blocks of the region
+        ReplaceRegion,  ///< Replace only the words of the region (isWordOfRegion)
+
+        /// Replace the whole page result by the candidate; the page is review-only when it or the
+        /// candidate is (never the other way). The flag is part of this one undo step: its Undo
+        /// restores the record and the flag together (stage O3, the rerun of a corrected page).
+        ReplaceAndMarkReviewOnly
     };
 
     /// Applies the candidate result of a repeated recognition. Existing manual
     /// corrections are never overwritten silently: the mode is chosen by the user.
+    /// ReplaceRegion (R12a-4): the words of the region by isWordOfRegion are removed (a line
+    /// or a block left without words is removed, a block of the whole page keeps its other
+    /// words), the blocks of the candidate that name the region come at the place of the
+    /// first block that had such a word. R12c-1: that block is split there - its words before
+    /// the first word of the region stay in it before the new blocks, its other words follow
+    /// the new blocks in a block of their own (a line cut by the region goes on in a new line of
+    /// that block), so the reading order of the page is kept; the kept words keep their
+    /// identifiers and their marks of the review.
     bool applyCandidate(PDFInteger pageIndex, const PDFOCRPageResult& candidate, CandidateMode mode, int regionId);
+
+    /// THE ONE RULE of the words of a region (R12a-4, the rerun of a region and its apply): a word
+    /// of a block that names the region, or of a block of the whole page (regionId -1) whose box
+    /// center lies in the rectangle of the region (QRectF::contains: a center on the edge is inside)
+    static bool isWordOfRegion(const PDFOCRBlock& block, const PDFOCRWord& word, const PDFOCRRegion& region);
 
     /// Replaces the words of the line by the words of a repeated recognition
     /// of the line area (REGION-03). Single undo step.
@@ -196,6 +228,11 @@ public:
 
     /// Returns true, if the page has manual corrections
     bool hasManualCorrections(PDFInteger pageIndex) const;
+
+    /// Returns the text, which restoreOriginalText would give the word back (the
+    /// historical text of the word, or the texts of its predecessors in the raw
+    /// recognition). Empty, if the word does not exist or has no original recognition.
+    QString getOriginalText(PDFInteger pageIndex, int wordId) const;
 
     // Find and replace (EDIT-05) ------------------------------------------
 
@@ -241,6 +278,29 @@ public:
     /// setLineText, unchanged words keep their identity and geometry).
     int replaceAll(const std::vector<PDFInteger>& pages, const QString& text, const QString& replacement, const FindOptions& options);
 
+    /// Replaces the records of the pages by \p pages as ONE undo step \p text: the pages that may be edited and
+    /// have a record; the records are moved in. \returns the pages replaced
+    /// (stage O7, the take-over of PDFOCRReplaceJob: the records were edited outside of the session. A page named
+    /// twice takes its first record; without a page to replace there is no step and no signal.)
+    std::vector<PDFInteger> replacePageRecords(std::vector<std::pair<PDFInteger, PDFOCRPageResult>> pages, const QString& text);
+
+    /// A new record of a page with everything the undo step needs of it. Made by prepareRecord in any thread (a pure
+    /// function of the record), so the take-over of many pages copies no word in the thread of the session
+    struct PreparedRecord
+    {
+        PDFInteger pageIndex = -1;
+        PDFOCRPageResult record;        ///< Becomes the record of the page
+        PDFOCRPageResult snapshot;      ///< Its copy for the redo of the step
+        qint64 byteSize = 0;            ///< getEstimatedSize of the copy
+    };
+
+    /// The record as an edited one: marked as modified, the flags of the excluded regions recomputed (as every edit)
+    static PreparedRecord prepareRecord(PDFInteger pageIndex, PDFOCRPageResult record);
+
+    /// The same take-over with prepared records: the old records are moved into the undo step, the new ones into the
+    /// pages, and the steps the history drops are freed in a thread of the pool
+    std::vector<PDFInteger> replacePreparedRecords(std::vector<PreparedRecord> pages, const QString& text);
+
     // Review navigation ----------------------------------------------------
 
     struct WordReference
@@ -268,9 +328,33 @@ public:
     bool canRedo() const { return !m_redoSteps.empty(); }
     QString getUndoText() const;
     QString getRedoText() const;
+
+    /// Returns the indices of the records, which the step of the undo / redo would
+    /// restore, ascending (empty without a step). A caller, which guards the pages
+    /// by a rule of its own, asks it before undo / redo.
+    std::vector<PDFInteger> getUndoPages() const;
+    std::vector<PDFInteger> getRedoPages() const;
+
     void undo();
     void redo();
     void clearHistory();
+
+    /// THE MEMORY OF THE HISTORY (stage O3): a step holds a copy of each of its pages before and
+    /// after the edit; besides MaximumUndoSteps the undo steps are bounded by the estimated size of
+    /// their copies (getEstimatedSize): above the budget the oldest steps are dropped, the newest
+    /// step always stays (it undoes). The default budget is DefaultUndoByteBudget; a test sets a
+    /// small one. A budget below 1 is taken as 1 (the bound cannot be turned off).
+    static constexpr qint64 DefaultUndoByteBudget = qint64(256) * 1024 * 1024;
+    void setUndoByteBudget(qint64 bytes);
+    qint64 getUndoByteBudget() const { return m_undoByteBudget; }
+
+    /// The estimated size of the copies the undo steps hold now
+    qint64 getUndoByteSize() const;
+
+    /// The estimated size of a copy of the record in bytes (its words with their texts and
+    /// predecessors, lines, blocks, regions - the editable blocks and the raw recognition); linear
+    /// in the words of the record
+    static qint64 getEstimatedSize(const PDFOCRPageResult& page);
 
     /// Removes the undo/redo steps, which contain a snapshot of the page. It is
     /// used when the page gets a new content outside of the editing history
@@ -307,15 +391,28 @@ private:
         QString text;
         std::vector<std::pair<PDFInteger, PDFOCRPageResult>> before;
         std::vector<std::pair<PDFInteger, PDFOCRPageResult>> after;
+
+        /// The pages whose review-only flag the step itself changed: its undo / redo restores the
+        /// flag of the snapshot (every other step keeps the flag of the record)
+        std::vector<PDFInteger> reviewOnlyPages;
+
+        /// The estimated size of the copies of the step (getEstimatedSize)
+        qint64 byteSize = 0;
     };
+
+    /// Drops the oldest undo steps above the byte budget (the newest stays)
+    void trimUndoSteps();
 
     /// Returns true, if no page of the step is being processed
     bool isStepApplicable(const UndoStep& step) const;
 
+    /// Returns the indices of the records of the step, ascending
+    static std::vector<PDFInteger> getStepPages(const UndoStep& step);
+
     /// Helper for the undo steps: snapshots the pages, runs the edit and
     /// records the step, if the edit returned true.
     bool edit(const std::vector<PDFInteger>& pages, const QString& text, const std::function<bool()>& operation);
-    void applyStep(const std::vector<std::pair<PDFInteger, PDFOCRPageResult>>& snapshot);
+    void applyStep(const std::vector<std::pair<PDFInteger, PDFOCRPageResult>>& snapshot, const std::vector<PDFInteger>& reviewOnlyPages);
     void updateWordFlags(PDFOCRWord& word) const;
     PDFOCRPageResult* getEditablePage(PDFInteger pageIndex);
 
@@ -339,6 +436,7 @@ private:
     std::vector<UndoStep> m_undoSteps;
     std::vector<UndoStep> m_redoSteps;
     bool m_dirty = false;
+    qint64 m_undoByteBudget = DefaultUndoByteBudget;
     static constexpr size_t MaximumUndoSteps = 200;
 };
 

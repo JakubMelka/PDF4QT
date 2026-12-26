@@ -547,6 +547,57 @@ const std::vector<PDFStructureTreeAttribute>& PDFStructureTree::getClassAttribut
     return dummy;
 }
 
+PDFStructureTree::PDFStructureTree(PDFStructureTree&& other) :
+    PDFStructureItem(nullptr, this)
+{
+    *this = std::move(other);
+}
+
+PDFStructureTree& PDFStructureTree::operator=(PDFStructureTree&& other)
+{
+    if (this != &other)
+    {
+        // The tree stays the root (no parent, its own tree)
+        m_selfReference = other.m_selfReference;
+        m_children = std::move(other.m_children);
+        other.m_children.clear();
+        m_idTreeMap = std::move(other.m_idTreeMap);
+        m_parentTreeEntries = std::move(other.m_parentTreeEntries);
+        m_parentNextKey = other.m_parentNextKey;
+        m_roleMap = std::move(other.m_roleMap);
+        m_classMap = std::move(other.m_classMap);
+        m_namespaces = std::move(other.m_namespaces);
+        m_pronunciationLexicons = std::move(other.m_pronunciationLexicons);
+        m_associatedFiles = std::move(other.m_associatedFiles);
+        adoptChildren(this);
+    }
+
+    return *this;
+}
+
+void PDFStructureItem::adoptChildren(PDFStructureTree* root)
+{
+    for (const PDFStructureItemPointer& child : m_children)
+    {
+        child->m_parent = this;
+    }
+
+    // Each item has one parent (PDFStructureTree::parse reads each element once), the
+    // walk by a stack is bounded by the number of the items and has no recursion
+    std::vector<PDFStructureItem*> stack = { this };
+    while (!stack.empty())
+    {
+        PDFStructureItem* item = stack.back();
+        stack.pop_back();
+
+        item->m_root = root;
+        for (const PDFStructureItemPointer& child : item->m_children)
+        {
+            stack.push_back(child.get());
+        }
+    }
+}
+
 PDFStructureTree PDFStructureTree::parse(const PDFObjectStorage* storage, PDFObject object)
 {
     PDFStructureTree tree;
@@ -555,8 +606,12 @@ PDFStructureTree PDFStructureTree::parse(const PDFObjectStorage* storage, PDFObj
     {
         PDFDocumentDataLoaderDecorator loader(storage);
 
-        PDFMarkedObjectsContext context;
-        parseKids(storage, &tree, dictionary, &context);
+        // One walk of the whole tree: an element is read once, also when more parents list it
+        // or when it is its own kid (ISO 32000-2, 14.7.2: each element has one parent); the root
+        // is a part of the walk, a kid, which is the root, is no element
+        PDFObjectWalk walk(MAXIMUM_DEPTH);
+        walk.enter(object, 0);
+        parseKids(storage, &tree, dictionary, &walk, 1);
 
         if (dictionary->hasKey("IDTree"))
         {
@@ -581,13 +636,16 @@ PDFStructureTree PDFStructureTree::parse(const PDFObjectStorage* storage, PDFObj
 
                     if (dereferencedObject.isArray())
                     {
+                        // The array of a content stream is indexed by the marked-content identifier
+                        // (ISO 32000-2, 14.7.5.4): an item, which is not a reference (null for an
+                        // identifier without an element, anything else in a wrong file), keeps its
+                        // index as an invalid reference, so the items behind it keep theirs
+                        const PDFArray* array = dereferencedObject.getArray();
                         std::vector<PDFObjectReference> references;
-                        for (const PDFObject& objectInArray : *dereferencedObject.getArray())
+                        references.reserve(array->getCount());
+                        for (const PDFObject& objectInArray : *array)
                         {
-                            if (objectInArray.isReference())
-                            {
-                                references.emplace_back(objectInArray.getReference());
-                            }
+                            references.emplace_back(objectInArray.isReference() ? objectInArray.getReference() : PDFObjectReference());
                         }
 
                         return ParentTreeParseEntry{ id, qMove(references) };
@@ -601,8 +659,19 @@ PDFStructureTree PDFStructureTree::parse(const PDFObjectStorage* storage, PDFObj
                 }
             };
             auto entries = PDFNumberTreeLoader<ParentTreeParseEntry>::parse(storage, dictionary->get("ParentTree"));
+            const ParentTreeParseEntry* previousEntry = nullptr;
             for (const auto& entry : entries)
             {
+                // A key has one entry (ISO 32000-2, 7.9.7). Of a key listed twice the first entry
+                // in the order of the tree is kept (the loader sorts stably): the arrays of two
+                // entries are never joined into one array, which would give an identifier behind
+                // the first array an element of the second one
+                if (previousEntry && previousEntry->id == entry.id)
+                {
+                    continue;
+                }
+                previousEntry = &entry;
+
                 for (const PDFObjectReference& reference : entry.references)
                 {
                     tree.m_parentTreeEntries.emplace_back(ParentTreeEntry{entry.id, reference});
@@ -660,8 +729,22 @@ PDFStructureTree::ParentTreeEntry PDFStructureTree::getParentTreeEntry(PDFIntege
     return ParentTreeEntry();
 }
 
-PDFStructureItemPointer PDFStructureItem::parse(const PDFObjectStorage* storage, PDFObject object, PDFMarkedObjectsContext* context, PDFStructureItem* parent)
+PDFStructureItemPointer PDFStructureItem::parse(const PDFObjectStorage* storage, PDFObject object, PDFObjectWalk* walk, int depth, PDFStructureItem* parent)
 {
+    // An integer kid of a structure element is the identifier of a marked-content sequence
+    // (ISO 32000-2, Table 355, /K; 14.7.5.2). The structure tree root has only structure
+    // elements below it (14.7.2, Table 354) and no page: an integer there is no kid.
+    const PDFObject& dereferencedObject = storage->getObject(object);
+    if (dereferencedObject.isInt())
+    {
+        if (PDFStructureElement* parentElement = parent->asStructureElement())
+        {
+            return PDFStructureMarkedContentReference::createMarkedContentIdentifier(dereferencedObject.getInteger(), walk, depth, parentElement, parent->getTree());
+        }
+
+        return nullptr;
+    }
+
     if (const PDFDictionary* dictionary = storage->getDictionaryFromObject(object))
     {
         PDFDocumentDataLoaderDecorator loader(storage);
@@ -669,15 +752,15 @@ PDFStructureItemPointer PDFStructureItem::parse(const PDFObjectStorage* storage,
 
         if (typeName == "MCR")
         {
-            return PDFStructureMarkedContentReference::parseMarkedContentReference(storage, object, context, parent, parent->getTree());
+            return PDFStructureMarkedContentReference::parseMarkedContentReference(storage, object, walk, depth, parent, parent->getTree());
         }
         else if (typeName == "OBJR")
         {
-            return PDFStructureObjectReference::parseObjectReference(storage, object, context, parent, parent->getTree());
+            return PDFStructureObjectReference::parseObjectReference(storage, object, walk, depth, parent, parent->getTree());
         }
         else
         {
-            return PDFStructureElement::parseElement(storage, object, context, parent, parent->getTree());
+            return PDFStructureElement::parseElement(storage, object, walk, depth, parent, parent->getTree());
         }
     }
 
@@ -697,15 +780,18 @@ PDFStructureItem::Type PDFStructureItem::getTypeFromName(const QByteArray& name)
     return Invalid;
 }
 
-void PDFStructureItem::parseKids(const PDFObjectStorage* storage, PDFStructureItem* parentItem, const PDFDictionary* dictionary, PDFMarkedObjectsContext* context)
+void PDFStructureItem::parseKids(const PDFObjectStorage* storage, PDFStructureItem* parentItem, const PDFDictionary* dictionary, PDFObjectWalk* walk, int depth)
 {
+    // The array of the kids may be an indirect object; a single kid stays the reference it is
+    // (the self reference of its element, the visited set of the walk)
     PDFObject kids = dictionary->get("K");
-    if (kids.isArray())
+    const PDFObject& dereferencedKids = storage->getObject(kids);
+    if (dereferencedKids.isArray())
     {
-        const PDFArray* kidsArray = kids.getArray();
+        const PDFArray* kidsArray = dereferencedKids.getArray();
         for (const PDFObject& object : *kidsArray)
         {
-            PDFStructureItemPointer item = PDFStructureItem::parse(storage, object, context, parentItem);
+            PDFStructureItemPointer item = PDFStructureItem::parse(storage, object, walk, depth, parentItem);
             if (item)
             {
                 parentItem->m_children.emplace_back(qMove(item));
@@ -714,7 +800,7 @@ void PDFStructureItem::parseKids(const PDFObjectStorage* storage, PDFStructureIt
     }
     else if (!kids.isNull())
     {
-        PDFStructureItemPointer item = PDFStructureItem::parse(storage, kids, context, parentItem);
+        PDFStructureItemPointer item = PDFStructureItem::parse(storage, kids, walk, depth, parentItem);
         if (item)
         {
             parentItem->m_children.emplace_back(qMove(item));
@@ -795,7 +881,8 @@ const PDFStructureTreeAttribute* PDFStructureElement::findAttributeImpl(Attribut
 
 PDFStructureItemPointer PDFStructureElement::parseElement(const PDFObjectStorage* storage,
                                                           PDFObject object,
-                                                          PDFMarkedObjectsContext* context,
+                                                          PDFObjectWalk* walk,
+                                                          int depth,
                                                           PDFStructureItem* parent,
                                                           PDFStructureTree* root)
 {
@@ -803,7 +890,7 @@ PDFStructureItemPointer PDFStructureElement::parseElement(const PDFObjectStorage
 
     Q_ASSERT(root);
 
-    if (auto lock = PDFMarkedObjectsLock(context, object))
+    if (walk->enter(object, depth))
     {
         if (const PDFDictionary* dictionary = storage->getDictionaryFromObject(object))
         {
@@ -870,7 +957,7 @@ PDFStructureItemPointer PDFStructureElement::parseElement(const PDFObjectStorage
             item->m_namespace = loader.readReferenceFromDictionary(dictionary, "NS");
             item->m_phoneticAlphabet = loader.readNameFromDictionary(dictionary, "PhoneticAlphabet");
 
-            parseKids(storage, item, dictionary, context);
+            parseKids(storage, item, dictionary, walk, depth + 1);
         }
     }
 
@@ -879,7 +966,8 @@ PDFStructureItemPointer PDFStructureElement::parseElement(const PDFObjectStorage
 
 PDFStructureItemPointer PDFStructureMarkedContentReference::parseMarkedContentReference(const PDFObjectStorage* storage,
                                                                                         PDFObject object,
-                                                                                        PDFMarkedObjectsContext* context,
+                                                                                        PDFObjectWalk* walk,
+                                                                                        int depth,
                                                                                         PDFStructureItem* parent,
                                                                                         PDFStructureTree* root)
 {
@@ -887,7 +975,7 @@ PDFStructureItemPointer PDFStructureMarkedContentReference::parseMarkedContentRe
 
     Q_ASSERT(root);
 
-    if (auto lock = PDFMarkedObjectsLock(context, object))
+    if (walk->enter(object, depth))
     {
         if (const PDFDictionary* dictionary = storage->getDictionaryFromObject(object))
         {
@@ -910,9 +998,37 @@ PDFStructureItemPointer PDFStructureMarkedContentReference::parseMarkedContentRe
     return pointer;
 }
 
+PDFStructureItemPointer PDFStructureMarkedContentReference::createMarkedContentIdentifier(PDFInteger markedContentIdentifier,
+                                                                                         PDFObjectWalk* walk,
+                                                                                         int depth,
+                                                                                         PDFStructureElement* parent,
+                                                                                         PDFStructureTree* root)
+{
+    PDFStructureItemPointer pointer;
+
+    Q_ASSERT(parent);
+    Q_ASSERT(root);
+
+    // The integer is a value, not a node of the graph (an indirect integer may be listed by more
+    // elements): no reference is remembered, the walk bounds its depth and the number of the items
+    if (walk->enter(PDFObject::createInteger(markedContentIdentifier), depth))
+    {
+        PDFStructureMarkedContentReference* item = new PDFStructureMarkedContentReference(parent, root);
+        pointer.reset(item);
+
+        // The sequence is in the content stream of the page of /Pg of the element, which lists
+        // the integer (14.7.5.2; Table 355: /Pg is required for it there, it is not inherited)
+        item->m_pageReference = parent->getPageReference();
+        item->m_markedContentIdentifier = markedContentIdentifier;
+    }
+
+    return pointer;
+}
+
 PDFStructureItemPointer PDFStructureObjectReference::parseObjectReference(const PDFObjectStorage* storage,
                                                                           PDFObject object,
-                                                                          PDFMarkedObjectsContext* context,
+                                                                          PDFObjectWalk* walk,
+                                                                          int depth,
                                                                           PDFStructureItem* parent,
                                                                           PDFStructureTree* root)
 {
@@ -920,7 +1036,7 @@ PDFStructureItemPointer PDFStructureObjectReference::parseObjectReference(const 
 
     Q_ASSERT(root);
 
-    if (auto lock = PDFMarkedObjectsLock(context, object))
+    if (walk->enter(object, depth))
     {
         if (const PDFDictionary* dictionary = storage->getDictionaryFromObject(object))
         {

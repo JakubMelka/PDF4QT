@@ -77,6 +77,7 @@ Several third-party libraries are used.
 9. Tesseract OCR, https://github.com/tesseract-ocr/tesseract, Apache 2.0 license (optional, see `PDF4QT_ENABLE_OCR`)
 10. Leptonica, http://www.leptonica.org/, BSD 2-clause license (dependency of Tesseract)
 11. Tesseract language models (tessdata_fast / tessdata_best), https://github.com/tesseract-ocr/tessdata_fast, Apache 2.0 license
+12. Adobe Core 14 AFM font metrics, https://download.macromedia.com/pub/developer/opentype/tech-notes/Core14_AFMs.zip, Adobe AFM license (APAFML), see `Pdf4QtLibCore/afm` and `3rdparty_licenses/Adobe_Core14_AFM_license.txt`
 
 ## 5. CONTRIBUTIONS
 

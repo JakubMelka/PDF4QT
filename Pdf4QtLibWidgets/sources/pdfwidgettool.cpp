@@ -27,6 +27,7 @@
 #include "pdfpainterutils.h"
 #include "pdfcms.h"
 #include "pdfwidgetannotation.h"
+#include "pdfwidgetformmanager.h"
 
 #include <QLabel>
 #include <QAction>
@@ -36,14 +37,17 @@
 #include <QPushButton>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QWheelEvent>
 #include <QClipboard>
 #include <QApplication>
 #include <QStylePainter>
 #include <QStyleOptionTitleBar>
 #include <QVector2D>
+#include <QRadialGradient>
 
 #include <algorithm>
+#include <cmath>
 
 #include "pdfdbgheap.h"
 
@@ -72,7 +76,14 @@ PDFWidgetTool::PDFWidgetTool(PDFDrawWidgetProxy* proxy, QAction* action, QObject
 
 PDFWidgetTool::~PDFWidgetTool()
 {
-
+    // A tool destroyed while it is active (the application deletes it) must not stay
+    // registered as a draw interface of the proxy. Only the registration is removed -
+    // no virtual function is called and no signal is emitted from the destructor (the
+    // tool manager forgets the tool at its signal destroyed).
+    if (m_active && m_proxy)
+    {
+        m_proxy->unregisterDrawInterface(this);
+    }
 }
 
 void PDFWidgetTool::setDocument(const PDFModifiedDocument& document)
@@ -99,24 +110,58 @@ void PDFWidgetTool::setDocument(const PDFModifiedDocument& document)
 
 void PDFWidgetTool::setActive(bool active)
 {
+    // A tool of a view, which is gone, has nothing to work on: it is not activated (every
+    // activation of a tool uses its proxy); a deactivation goes on without the proxy
+    if (active && !m_proxy)
+    {
+        return;
+    }
+
     if (m_active != active)
     {
         m_active = active;
 
-        if (active)
+        // The proxy may be gone (the view dies before its tools)
+        if (PDFDrawWidgetProxy* proxy = m_proxy.data())
         {
-            m_proxy->registerDrawInterface(this);
-        }
-        else
-        {
-            m_proxy->unregisterDrawInterface(this);
+            if (active)
+            {
+                proxy->registerDrawInterface(this);
+            }
+            else
+            {
+                proxy->unregisterDrawInterface(this);
+            }
         }
 
+        // The tools of the stack, the action (toggled) and the signals run foreign code, which
+        // may delete this tool: each step is checked
+        QPointer<PDFWidgetTool> guard(this);
         setActiveImpl(active);
+        if (!guard)
+        {
+            return;
+        }
         updateActions();
+        if (!guard)
+        {
+            return;
+        }
 
-        Q_EMIT m_proxy->repaintNeeded();
+        requestRepaint();
+        if (!guard)
+        {
+            return;
+        }
         Q_EMIT toolActivityChanged(active);
+    }
+}
+
+void PDFWidgetTool::requestRepaint() const
+{
+    if (PDFDrawWidgetProxy* proxy = m_proxy.data())
+    {
+        Q_EMIT proxy->repaintNeeded();
     }
 }
 
@@ -197,9 +242,17 @@ const std::optional<QCursor>& PDFWidgetTool::getCursor() const
 
 void PDFWidgetTool::setActiveImpl(bool active)
 {
-    for (PDFWidgetTool* tool : m_toolStack)
+    // A tool of the stack runs foreign code (its signals), which may delete this tool
+    // and with it the stack: a copy is walked, each step is checked
+    QPointer<PDFWidgetTool> guard(this);
+    const std::vector<PDFWidgetTool*> toolStack = m_toolStack;
+    for (PDFWidgetTool* tool : toolStack)
     {
         tool->setActive(active);
+        if (!guard)
+        {
+            return;
+        }
     }
 }
 
@@ -223,6 +276,11 @@ PDFWidgetTool* PDFWidgetTool::getTopToolstackTool() const
 }
 
 void PDFWidgetTool::drawCross(QPainter* painter, QRect rect, QPoint point, std::optional<int> markSize)
+{
+    drawCross(painter, rect, point, markSize, QColor());
+}
+
+void PDFWidgetTool::drawCross(QPainter* painter, QRect rect, QPoint point, std::optional<int> markSize, const QColor& color)
 {
     QPoint hleft = point;
     QPoint hright = point;
@@ -248,12 +306,19 @@ void PDFWidgetTool::drawCross(QPainter* painter, QRect rect, QPoint point, std::
     // color (white page, dark page via inverted colors, dark UI theme, etc.).
     // CompositionMode_Difference draws the inverse of whatever is underneath,
     // so a white pen is guaranteed to contrast with both light and dark content.
-    painter->save();
-    painter->setCompositionMode(QPainter::CompositionMode_Difference);
-    painter->setPen(Qt::white);
+    PDFPainterStateGuard guard(painter);
+    if (color.isValid())
+    {
+        // A color of the theme of the application, drawn as it is
+        painter->setPen(color);
+    }
+    else
+    {
+        painter->setCompositionMode(QPainter::CompositionMode_Difference);
+        painter->setPen(Qt::white);
+    }
     painter->drawLine(hleft, hright);
     painter->drawLine(vtop, vbottom);
-    painter->restore();
 }
 
 void PDFWidgetTool::addTool(PDFWidgetTool* tool)
@@ -408,7 +473,7 @@ void PDFFindTextTool::clearResults()
     m_findResults.clear();
     m_selectedResultIndex = 0;
     m_textSelection.dirty();
-    getProxy()->repaintNeeded();
+    requestRepaint();
 }
 
 void PDFFindTextTool::goToCurrentResult()
@@ -467,11 +532,16 @@ void PDFFindTextTool::setActiveImpl(bool active)
         m_previousButton->setDefault(false);
         m_nextButton->setDefault(true);
 
-        m_previousButton->setShortcut(m_prevAction->shortcut());
-        m_nextButton->setShortcut(m_nextAction->shortcut());
-
-        connect(m_previousButton, &QPushButton::clicked, m_prevAction, &QAction::trigger);
-        connect(m_nextButton, &QPushButton::clicked, m_nextAction, &QAction::trigger);
+        if (m_prevAction)
+        {
+            m_previousButton->setShortcut(m_prevAction->shortcut());
+            connect(m_previousButton, &QPushButton::clicked, m_prevAction, &QAction::trigger);
+        }
+        if (m_nextAction)
+        {
+            m_nextButton->setShortcut(m_nextAction->shortcut());
+            connect(m_nextButton, &QPushButton::clicked, m_nextAction, &QAction::trigger);
+        }
         connect(m_findTextEdit, &QLineEdit::editingFinished, this, &PDFFindTextTool::onSearchText);
         connect(m_caseSensitiveCheckBox, &QCheckBox::clicked, this, &PDFFindTextTool::onSearchText);
         connect(m_wholeWordsCheckBox, &QCheckBox::clicked, this, &PDFFindTextTool::onSearchText);
@@ -593,7 +663,7 @@ void PDFFindTextTool::setCurrentResultIndex(size_t index)
     {
         m_selectedResultIndex = index;
         m_textSelection.dirty();
-        getProxy()->repaintNeeded();
+        requestRepaint();
         goToCurrentResult();
         updateTitle();
     }
@@ -661,7 +731,7 @@ void PDFFindTextTool::performSearch()
     std::sort(m_findResults.begin(), m_findResults.end());
     m_selectedResultIndex = 0;
     m_textSelection.dirty();
-    getProxy()->repaintNeeded();
+    requestRepaint();
 
     updateResultsUI();
 }
@@ -675,8 +745,14 @@ void PDFFindTextTool::updateActions()
     const bool enablePrevious = isActive && hasResults;
     const bool enableNext = isActive && hasResults;
 
-    m_prevAction->setEnabled(enablePrevious);
-    m_nextAction->setEnabled(enableNext);
+    if (m_prevAction)
+    {
+        m_prevAction->setEnabled(enablePrevious);
+    }
+    if (m_nextAction)
+    {
+        m_nextAction->setEnabled(enableNext);
+    }
 }
 
 void PDFFindTextTool::updateResultsUI()
@@ -748,9 +824,19 @@ PDFSelectTextTool::PDFSelectTextTool(PDFDrawWidgetProxy* proxy, QAction* action,
     m_deselectAction(deselectAction),
     m_isCursorOverText(false)
 {
-    connect(copyTextAction, &QAction::triggered, this, &PDFSelectTextTool::onActionCopyText);
-    connect(selectAllAction, &QAction::triggered, this, &PDFSelectTextTool::onActionSelectAll);
-    connect(deselectAction, &QAction::triggered, this, &PDFSelectTextTool::onActionDeselect);
+    // The tool manager of the new application has no actions
+    if (copyTextAction)
+    {
+        connect(copyTextAction, &QAction::triggered, this, &PDFSelectTextTool::onActionCopyText);
+    }
+    if (selectAllAction)
+    {
+        connect(selectAllAction, &QAction::triggered, this, &PDFSelectTextTool::onActionSelectAll);
+    }
+    if (deselectAction)
+    {
+        connect(deselectAction, &QAction::triggered, this, &PDFSelectTextTool::onActionDeselect);
+    }
 
     updateActions();
 }
@@ -767,17 +853,80 @@ void PDFSelectTextTool::drawPage(QPainter* painter,
     Q_UNUSED(errors);
 
     pdf::PDFTextSelectionPainter textSelectionPainter(&m_textSelection);
+
+    // The new application draws the selection by its theme (Figma 877:134209: bg/accent-subtle, no border)
+    // TODO(remove-old-apps): always the color of the theme
+    if (getProxy()->hasViewColors())
+    {
+        textSelectionPainter.setThemeColor(getProxy()->getViewColors().selection);
+    }
     textSelectionPainter.draw(painter, pageIndex, layoutGetter, pagePointToDevicePointMatrix, convertor);
 }
 
 void PDFSelectTextTool::mousePressEvent(QWidget* widget, QMouseEvent* event)
 {
-    Q_UNUSED(widget);
-
     if (event->button() == Qt::LeftButton)
     {
+        // A link is followed by the annotation manager, which gets the press after
+        // the tools (the press is not accepted, the selection stays)
+        if (m_isLinksClickable && event->modifiers() == Qt::NoModifier)
+        {
+            const PDFWidgetAnnotationManager* annotationManager = getProxy()->getAnnotationManager();
+            if (annotationManager && annotationManager->getLinkActionAt(event->pos()))
+            {
+                m_selectionInfo = SelectionInfo();
+                return;
+            }
+        }
+
+        // A field of a form is filled by the form manager, which gets the press after
+        // the tools (the text tool is the default tool of the new application)
+        // TODO(remove-old-apps): a press on a field always goes to the form manager
+        PDFWidgetFormManager* formManager = m_isAnnotationsSelectable && getProxy()->getWidget() ? getProxy()->getWidget()->getFormManager() : nullptr;
+        if (formManager && formManager->isEditorAt(widget, event->pos()))
+        {
+            QPointer<PDFSelectTextTool> self(this);
+            m_selectionInfo = SelectionInfo();
+            setSelection(pdf::PDFTextSelection());
+            if (self)
+            {
+                updateCursor();
+            }
+            return;
+        }
+
+        // An annotation (its handle, a rubber band) is selected and edited by the
+        // annotation manager, which gets the press after the tools
+        if (isAnnotationInteractionAt(event->pos(), event->modifiers()))
+        {
+            // The signals of the selections run the code of the application
+            QPointer<PDFSelectTextTool> self(this);
+            m_selectionInfo = SelectionInfo();
+            setSelection(pdf::PDFTextSelection());
+            if (self)
+            {
+                m_isCursorOverAnnotation = true;
+                updateCursor();
+            }
+            return;
+        }
+
+        // A text selection starts - a click elsewhere deselects the annotations
+        if (m_isAnnotationsSelectable)
+        {
+            if (PDFWidgetAnnotationManager* annotationManager = getProxy()->getAnnotationManager())
+            {
+                QPointer<PDFSelectTextTool> self(this);
+                annotationManager->clearSelection();
+                if (!self || !isActive())
+                {
+                    return;
+                }
+            }
+        }
+
         QPointF pagePoint;
-        const PDFInteger pageIndex = getProxy()->getPageUnderPoint(event->pos(), &pagePoint);
+        const PDFInteger pageIndex = getProxy()->getPageUnderPoint(event->position(), &pagePoint);
         if (pageIndex != -1)
         {
             m_selectionInfo.pageIndex = pageIndex;
@@ -803,7 +952,7 @@ void PDFSelectTextTool::mouseReleaseEvent(QWidget* widget, QMouseEvent* event)
         if (m_selectionInfo.pageIndex != -1)
         {
             QPointF pagePoint;
-            const PDFInteger pageIndex = getProxy()->getPageUnderPoint(event->pos(), &pagePoint);
+            const PDFInteger pageIndex = getProxy()->getPageUnderPoint(event->position(), &pagePoint);
 
             if (m_selectionInfo.pageIndex == pageIndex)
             {
@@ -833,12 +982,14 @@ void PDFSelectTextTool::mouseMoveEvent(QWidget* widget, QMouseEvent* event)
     getProxy()->getTextLayoutCompiler()->makeTextLayout();
 
     QPointF pagePoint;
-    const PDFInteger pageIndex = getProxy()->getPageUnderPoint(event->pos(), &pagePoint);
+    const PDFInteger pageIndex = getProxy()->getPageUnderPoint(event->position(), &pagePoint);
     PDFTextLayout textLayout = getProxy()->getTextLayoutCompiler()->getTextLayoutLazy(pageIndex);
     m_isCursorOverText = textLayout.isHoveringOverTextBlock(pagePoint);
 
     if (m_selectionInfo.pageIndex != -1)
     {
+        m_isCursorOverAnnotation = false;
+
         if (m_selectionInfo.pageIndex == pageIndex)
         {
             // Jakub Melka: handle the selection
@@ -851,8 +1002,58 @@ void PDFSelectTextTool::mouseMoveEvent(QWidget* widget, QMouseEvent* event)
 
         event->accept();
     }
+    else
+    {
+        // The cursor of the annotation manager is shown over an annotation (its handles).
+        // The manager gets the move after the tool, so its hover is updated by this move
+        // first - its cursor would be that of the last move (once per move in the dispatch
+        // of the draw widget, PDFWidgetAnnotationManager::MouseMoveScope)
+        if (PDFWidgetAnnotationManager* manager = m_isAnnotationsSelectable ? getProxy()->getAnnotationManager() : nullptr)
+        {
+            manager->updateHover(event);
+        }
+        const PDFWidgetAnnotationManager* annotationManager = m_isAnnotationsSelectable ? getProxy()->getAnnotationManager() : nullptr;
+        m_isCursorOverAnnotation = annotationManager && (annotationManager->getCursor().has_value() || isAnnotationInteractionAt(event->pos(), event->modifiers()));
+    }
 
     updateCursor();
+}
+
+void PDFSelectTextTool::setAnnotationsSelectable(bool annotationsSelectable)
+{
+    if (m_isAnnotationsSelectable != annotationsSelectable)
+    {
+        m_isAnnotationsSelectable = annotationsSelectable;
+        m_isCursorOverAnnotation = false;
+        updateCursor();
+    }
+}
+
+bool PDFSelectTextTool::isAnnotationInteractionAt(QPoint position, Qt::KeyboardModifiers modifiers) const
+{
+    if (!m_isAnnotationsSelectable)
+    {
+        return false;
+    }
+
+    const PDFWidgetAnnotationManager* annotationManager = getProxy()->getAnnotationManager();
+    return annotationManager && annotationManager->isInteractionAt(position, modifiers);
+}
+
+void PDFSelectTextTool::keyPressEvent(QWidget* widget, QKeyEvent* event)
+{
+    if (m_isAnnotationsSelectable && event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier)
+    {
+        // Escape clears the text selection, without it the annotation manager gets it
+        if (hasSelection())
+        {
+            setSelection(pdf::PDFTextSelection());
+            event->accept();
+        }
+        return;
+    }
+
+    BaseClass::keyPressEvent(widget, event);
 }
 
 void PDFSelectTextTool::setActiveImpl(bool active)
@@ -880,16 +1081,30 @@ void PDFSelectTextTool::updateActions()
 
     const bool isActive = this->isActive();
     const bool hasSelection = !m_textSelection.isEmpty();
-    m_selectAllAction->setEnabled(isActive);
-    m_deselectAction->setEnabled(isActive && hasSelection);
-    m_copyTextAction->setEnabled(isActive && hasSelection);
+    if (m_selectAllAction)
+    {
+        m_selectAllAction->setEnabled(isActive);
+    }
+    if (m_deselectAction)
+    {
+        m_deselectAction->setEnabled(isActive && hasSelection);
+    }
+    if (m_copyTextAction)
+    {
+        m_copyTextAction->setEnabled(isActive && hasSelection);
+    }
 }
 
 void PDFSelectTextTool::updateCursor()
 {
     if (isActive())
     {
-        if (m_isCursorOverText)
+        if (m_isCursorOverAnnotation && m_isAnnotationsSelectable)
+        {
+            // The annotation manager shows its cursor (handles, a movable annotation)
+            unsetCursor();
+        }
+        else if (m_isCursorOverText)
         {
             setCursor(QCursor(Qt::IBeamCursor));
         }
@@ -937,6 +1152,21 @@ QString PDFSelectTextTool::getSelectedText(const std::vector<PDFInteger>& pageIn
     return result.join("\n\n");
 }
 
+void PDFSelectTextTool::copyText()
+{
+    onActionCopyText();
+}
+
+void PDFSelectTextTool::selectAll()
+{
+    onActionSelectAll();
+}
+
+void PDFSelectTextTool::deselect()
+{
+    onActionDeselect();
+}
+
 void PDFSelectTextTool::onActionCopyText()
 {
     if (isActive())
@@ -970,8 +1200,9 @@ void PDFSelectTextTool::setSelection(PDFTextSelection&& textSelection)
     if (m_textSelection != textSelection)
     {
         m_textSelection = qMove(textSelection);
-        getProxy()->repaintNeeded();
+        requestRepaint();
         updateActions();
+        Q_EMIT selectionChanged();
     }
 }
 
@@ -979,11 +1210,24 @@ PDFToolManager::PDFToolManager(PDFDrawWidgetProxy* proxy, Actions actions, QObje
     BaseClass(parent),
     m_predefinedTools()
 {
+    createPredefinedTools(proxy, actions, parentDialog, true);
+}
+
+// TODO(remove-old-apps): the only constructor - the one with the actions goes
+PDFToolManager::PDFToolManager(PDFDrawWidgetProxy* proxy, QObject* parent) :
+    BaseClass(parent),
+    m_predefinedTools()
+{
+    createPredefinedTools(proxy, Actions(), nullptr, false);
+}
+
+void PDFToolManager::createPredefinedTools(PDFDrawWidgetProxy* proxy, const Actions& actions, QWidget* parentDialog, bool createFindTool)
+{
     auto pickTool = new PDFPickTool(proxy, PDFPickTool::Mode::Rectangles, this);
     auto pickPageTool = new PDFPickTool(proxy, PDFPickTool::Mode::Pages, this);
     m_predefinedTools[PickRectangleTool] = pickTool;
     m_predefinedTools[PickPageTool] = pickPageTool;
-    m_predefinedTools[FindTextTool] = new PDFFindTextTool(proxy, actions.findPrevAction, actions.findNextAction, this, parentDialog);
+    m_predefinedTools[FindTextTool] = createFindTool ? new PDFFindTextTool(proxy, actions.findPrevAction, actions.findNextAction, this, parentDialog) : nullptr;
     m_predefinedTools[SelectTextTool] = new PDFSelectTextTool(proxy, actions.selectTextToolAction, actions.copyTextAction, actions.selectAllAction, actions.deselectAction, this);
     m_predefinedTools[SelectTableTool] = new PDFSelectTableTool(proxy, actions.selectTableToolAction, this);
     m_predefinedTools[MagnifierTool] = new PDFMagnifierTool(proxy, actions.magnifierAction, this);
@@ -992,7 +1236,10 @@ PDFToolManager::PDFToolManager(PDFDrawWidgetProxy* proxy, Actions actions, QObje
 
     for (PDFWidgetTool* tool : m_predefinedTools)
     {
-        addTool(tool);
+        if (tool)
+        {
+            addTool(tool);
+        }
     }
 
     connect(pickTool, &PDFPickTool::rectanglePicked, this, &PDFToolManager::onRectanglePicked);
@@ -1002,7 +1249,9 @@ PDFToolManager::PDFToolManager(PDFDrawWidgetProxy* proxy, Actions actions, QObje
 void PDFToolManager::addTool(PDFWidgetTool* tool)
 {
     m_tools.insert(tool);
+    m_toolObjects[tool] = tool;
     connect(tool, &PDFWidgetTool::messageDisplayRequest, this, &PDFToolManager::messageDisplayRequest);
+    connect(tool, &QObject::destroyed, this, &PDFToolManager::onToolDestroyed);
 
     if (QAction* action = tool->getAction())
     {
@@ -1037,18 +1286,54 @@ void PDFToolManager::setDocument(const PDFModifiedDocument& document)
 
 void PDFToolManager::setActiveTool(PDFWidgetTool* tool)
 {
+    // The switch is one change of the activity (no transient "no tool")
+    ++m_activityChangeNesting;
+
     PDFWidgetTool* activeTool = getActiveTool();
     if (activeTool && activeTool != tool)
     {
         activeTool->setActive(false);
     }
 
-    Q_ASSERT(!getActiveTool());
+    Q_ASSERT(!getActiveTool() || getActiveTool() == tool);
 
     if (tool)
     {
         tool->setActive(true);
     }
+
+    --m_activityChangeNesting;
+    notifyActiveTool();
+}
+
+void PDFToolManager::notifyActiveTool()
+{
+    if (m_activityChangeNesting > 0)
+    {
+        return;
+    }
+
+    // Nothing of the manager is used after the emission (a slot may delete it)
+    PDFWidgetTool* activeTool = getActiveTool();
+    if (activeTool != m_notifiedActiveTool)
+    {
+        m_notifiedActiveTool = activeTool;
+        Q_EMIT activeToolChanged(activeTool);
+    }
+}
+
+void PDFToolManager::setActiveTool(PredefinedTools tool)
+{
+    setActiveTool(getPredefinedTool(tool));
+}
+
+PDFWidgetTool* PDFToolManager::getPredefinedTool(PredefinedTools tool) const
+{
+    if (tool < 0 || tool >= ToolEnd)
+    {
+        return nullptr;
+    }
+    return m_predefinedTools[tool];
 }
 
 PDFWidgetTool* PDFToolManager::getActiveTool() const
@@ -1079,6 +1364,20 @@ PDFSelectTextTool* PDFToolManager::getSelectTextTool() const
     return qobject_cast<PDFSelectTextTool*>(m_predefinedTools[SelectTextTool]);
 }
 
+bool PDFToolManager::isTablePicked() const
+{
+    const PDFSelectTableTool* selectTableTool = qobject_cast<const PDFSelectTableTool*>(m_predefinedTools[SelectTableTool]);
+    return selectTableTool && selectTableTool->isActive() && selectTableTool->isTablePicked();
+}
+
+void PDFToolManager::setCopyKeySequences(const QList<QKeySequence>& keys)
+{
+    if (PDFSelectTableTool* selectTableTool = qobject_cast<PDFSelectTableTool*>(m_predefinedTools[SelectTableTool]))
+    {
+        selectTableTool->setCopyKeySequences(keys);
+    }
+}
+
 void PDFToolManager::shortcutOverrideEvent(QWidget* widget, QKeyEvent* event)
 {
     event->ignore();
@@ -1093,9 +1392,13 @@ void PDFToolManager::keyPressEvent(QWidget* widget, QKeyEvent* event)
 {
     event->ignore();
 
-    // Escape key cancels current tool
+    // Escape key cancels current tool. The text selection tool, which lets the
+    // annotations be edited, is the default tool of the new application - it
+    // handles the key itself (PDFSelectTextTool::setAnnotationsSelectable).
     PDFWidgetTool* activeTool = getActiveTool();
-    if (event->key() == Qt::Key_Escape && activeTool)
+    const PDFSelectTextTool* selectTextTool = qobject_cast<const PDFSelectTextTool*>(activeTool);
+    const bool isEscapeHandledByTool = selectTextTool && selectTextTool->isAnnotationsSelectable();
+    if (event->key() == Qt::Key_Escape && activeTool && !isEscapeHandledByTool)
     {
         activeTool->setActive(false);
         event->accept();
@@ -1183,6 +1486,9 @@ void PDFToolManager::onToolActivityChanged(bool active)
 {
     PDFWidgetTool* tool = qobject_cast<PDFWidgetTool*>(sender());
 
+    // The deactivation of the other tools below is a part of this change
+    ++m_activityChangeNesting;
+
     if (active)
     {
         // When tool is activated outside, we must deactivate old active tool
@@ -1206,6 +1512,9 @@ void PDFToolManager::onToolActivityChanged(bool active)
             m_pickPageCallback = nullptr;
         }
     }
+
+    --m_activityChangeNesting;
+    notifyActiveTool();
 }
 
 void PDFToolManager::onToolActionTriggered(bool checked)
@@ -1223,19 +1532,91 @@ void PDFToolManager::onToolActionTriggered(bool checked)
 
 void PDFToolManager::onRectanglePicked(PDFInteger pageIndex, QRectF pageRectangle)
 {
-    if (m_pickRectangleCallback)
+    // The callback is taken out - it can activate another tool, which clears it
+    std::function<void(PDFInteger, QRectF)> callback = std::move(m_pickRectangleCallback);
+    m_pickRectangleCallback = nullptr;
+    // The callback may delete the manager (a commit of the application deletes its tab)
+    QPointer<PDFToolManager> guard(this);
+    if (callback)
     {
-        m_pickRectangleCallback(pageIndex, pageRectangle);
+        callback(pageIndex, pageRectangle);
     }
 
-    setActiveTool(nullptr);
+    if (guard)
+    {
+        finishPicking(PickRectangleTool);
+    }
+}
+
+void PDFToolManager::onToolDestroyed(QObject* object)
+{
+    // The tool is being destroyed - its members are not used, the pointer of the
+    // tool is the one stored, when the tool was alive
+    auto it = m_toolObjects.find(object);
+    if (it == m_toolObjects.end())
+    {
+        return;
+    }
+
+    PDFWidgetTool* tool = it->second;
+    m_toolObjects.erase(it);
+    m_tools.erase(tool);
+
+    for (auto actionIt = m_actionsToTools.begin(); actionIt != m_actionsToTools.end();)
+    {
+        actionIt = (actionIt->second == tool) ? m_actionsToTools.erase(actionIt) : std::next(actionIt);
+    }
+
+    for (PDFWidgetTool*& predefinedTool : m_predefinedTools)
+    {
+        if (predefinedTool == tool)
+        {
+            predefinedTool = nullptr;
+        }
+    }
+
+    // An active tool has been destroyed - the listeners learn, that no tool is active
+    // (the destroyed tool is never passed to them). Nothing is used after the emission.
+    if (m_notifiedActiveTool == tool)
+    {
+        m_notifiedActiveTool = nullptr;
+        if (getActiveTool())
+        {
+            notifyActiveTool();
+        }
+        else if (m_activityChangeNesting == 0)
+        {
+            Q_EMIT activeToolChanged(nullptr);
+        }
+    }
 }
 
 void PDFToolManager::onPagePicked(PDFInteger pageIndex)
 {
-    if (m_pickPageCallback)
+    // The callback is taken out - it can activate another tool, which clears it
+    std::function<void(PDFInteger)> callback = std::move(m_pickPageCallback);
+    m_pickPageCallback = nullptr;
+    // The callback may delete the manager (a commit of the application deletes its tab)
+    QPointer<PDFToolManager> guard(this);
+    if (callback)
     {
-        m_pickPageCallback(pageIndex);
+        callback(pageIndex);
+    }
+
+    if (guard)
+    {
+        finishPicking(PickPageTool);
+    }
+}
+
+void PDFToolManager::finishPicking(PredefinedTools pickTool)
+{
+    // A persistent creation tool (the link to a page) has been activated again by the
+    // callback - it stays active; otherwise the picking ends with no active tool
+    // TODO(remove-old-apps): only the pick tool itself is turned off (setCreationToolsPersistent)
+    if (m_isCreationToolsPersistent && getActiveTool() != getPredefinedTool(pickTool))
+    {
+        return;
     }
 
     setActiveTool(nullptr);
@@ -1270,7 +1651,7 @@ void PDFMagnifierTool::mouseMoveEvent(QWidget* widget, QMouseEvent* event)
     if (m_mousePos != mousePos)
     {
         m_mousePos = mousePos;
-        Q_EMIT getProxy()->repaintNeeded();
+        requestRepaint();
     }
 }
 
@@ -1289,6 +1670,19 @@ void PDFMagnifierTool::drawPostRendering(QPainter* painter, QRect rect) const
 
     QPainterPath path;
     path.addEllipse(mousePos, m_magnifierSize, m_magnifierSize);
+
+    // The colors of the theme of the application (PDFDrawWidgetProxy::setViewColors):
+    // the shadow below the circle and its outline (magnifier 1234:164735); the old
+    // applications draw a white line in the difference composition mode
+    // TODO(remove-old-apps): only the look of the design
+    const bool hasViewColors = getProxy()->hasViewColors();
+    const PDFViewColors viewColors = hasViewColors ? getProxy()->getViewColors() : PDFViewColors();
+    if (viewColors.magnifierShadow.isValid())
+    {
+        const QWidget* widget = getProxy()->getWidget();
+        const QPointF shadowCenter = QPointF(mousePos) + QPointF(0.0, widget ? PDFWidgetUtils::scaleDPI_y(widget, 4) : 4);
+        drawCircleShadow(painter, shadowCenter, m_magnifierSize, viewColors.magnifierShadow, widget ? PDFWidgetUtils::scaleDPI_x(widget, 16) : 16);
+    }
 
     painter->save();
 
@@ -1310,10 +1704,64 @@ void PDFMagnifierTool::drawPostRendering(QPainter* painter, QRect rect) const
     getProxy()->drawPages(painter, rect, getProxy()->getFeatures());
     painter->restore();
 
+    if (viewColors.magnifierBorder.isValid())
+    {
+        // 1 px border/strong inside of the circle
+        PDFPainterStateGuard stateGuard(painter);
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        QPen pen(viewColors.magnifierBorder, 1.0);
+        pen.setCosmetic(true);
+        painter->setPen(pen);
+        painter->setBrush(Qt::NoBrush);
+        const PDFReal radius = qMax(PDFReal(m_magnifierSize) - 0.5, 0.0);
+        painter->drawEllipse(QPointF(mousePos), radius, radius);
+        return;
+    }
+
     painter->setCompositionMode(QPainter::CompositionMode_Difference);
     painter->setPen(Qt::white);
     painter->setBrush(Qt::NoBrush);
     painter->drawPath(path);
+}
+
+void PDFMagnifierTool::drawCircleShadow(QPainter* painter, QPointF center, PDFReal radius, const QColor& color, PDFReal blur)
+{
+    if (!painter || !color.isValid() || color.alpha() == 0 || !qIsFinite(radius) || radius <= 0.0 || !qIsFinite(blur))
+    {
+        return;
+    }
+
+    // A drop shadow of Figma: the circle blurred by the Gaussian of the standard
+    // deviation blur / 2 - its profile across the edge is the error function, drawn
+    // by the stops of a radial gradient from radius - blur to radius + blur
+    const PDFReal boundedBlur = qBound(0.0, blur, 64.0);
+    const PDFReal outerRadius = radius + boundedBlur;
+    if (outerRadius <= 0.0)
+    {
+        return;
+    }
+
+    QRadialGradient gradient(center, outerRadius);
+    const PDFReal sigma = qMax(boundedBlur * 0.5, 0.5);
+    constexpr int STOP_COUNT = 16;
+    for (int i = 0; i <= STOP_COUNT; ++i)
+    {
+        const PDFReal distance = qMax(radius - boundedBlur, 0.0) + (outerRadius - qMax(radius - boundedBlur, 0.0)) * i / STOP_COUNT;
+        const PDFReal coverage = 0.5 * std::erfc((distance - radius) / (sigma * std::sqrt(2.0)));
+        QColor stopColor = color;
+        stopColor.setAlphaF(float(color.alphaF() * qBound(0.0, coverage, 1.0)));
+        gradient.setColorAt(qBound(0.0, distance / outerRadius, 1.0), stopColor);
+    }
+    if (radius - boundedBlur > 0.0)
+    {
+        gradient.setColorAt(0.0, color);
+    }
+
+    PDFPainterStateGuard stateGuard(painter);
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(gradient);
+    painter->drawEllipse(center, outerRadius, outerRadius);
 }
 
 void PDFMagnifierTool::setActiveImpl(bool active)
@@ -1438,7 +1886,12 @@ void PDFPickTool::drawPostRendering(QPainter* painter, QRect rect) const
 
     if (m_mode != Mode::Images)
     {
-        m_snapper.drawSnapPoints(painter);
+        // The colors of the theme of the application (PDFDrawWidgetProxy::setViewColors),
+        // the old applications draw the colors of the points and the difference cross
+        // TODO(remove-old-apps): the colors of the old applications go
+        const bool hasViewColors = getProxy()->hasViewColors();
+        const PDFViewColors viewColors = hasViewColors ? getProxy()->getViewColors() : PDFViewColors();
+        m_snapper.drawSnapPoints(painter, hasViewColors ? viewColors.annotationPoint : QColor(), hasViewColors ? viewColors.snapMarker : QColor());
 
         std::optional<int> markSize;
         if (m_hideLargeCross)
@@ -1446,7 +1899,7 @@ void PDFPickTool::drawPostRendering(QPainter* painter, QRect rect) const
             markSize = PDFWidgetUtils::scaleDPI_x(getProxy()->getWidget(), 4);
         }
 
-        drawCross(painter, rect, m_snapper.getSnappedPoint().toPoint(), markSize);
+        drawCross(painter, rect, m_snapper.getSnappedPoint().toPoint(), markSize, hasViewColors ? viewColors.pickCross : QColor());
     }
 
     if (m_mode == Mode::Pages && m_pageIndex != -1)
@@ -1463,6 +1916,13 @@ void PDFPickTool::drawPostRendering(QPainter* painter, QRect rect) const
 void PDFPickTool::mousePressEvent(QWidget* widget, QMouseEvent* event)
 {
     Q_UNUSED(widget);
+
+    // The middle button scrolls the pages automatically (the draw widget) in every tool
+    if (event->button() == Qt::MiddleButton)
+    {
+        return;
+    }
+
     event->accept();
 
     if (event->button() == Qt::LeftButton)
@@ -1474,9 +1934,10 @@ void PDFPickTool::mousePressEvent(QWidget* widget, QMouseEvent* event)
             case Mode::Pages:
             {
                 QPointF pagePoint;
-                PDFInteger pageIndex = getProxy()->getPageUnderPoint(m_snapper.getSnappedPoint().toPoint(), &pagePoint);
+                PDFInteger pageIndex = getProxy()->getPageUnderPoint(m_snapper.getSnappedPoint(), &pagePoint);
                 if (pageIndex != -1)
                 {
+                    // A slot may delete the tool (its tab) synchronously - nothing is used after it
                     m_pageIndex = pageIndex;
                     Q_EMIT pagePicked(pageIndex);
                 }
@@ -1488,7 +1949,7 @@ void PDFPickTool::mousePressEvent(QWidget* widget, QMouseEvent* event)
             {
                 // Try to perform pick point
                 QPointF pagePoint;
-                PDFInteger pageIndex = getProxy()->getPageUnderPoint(m_snapper.getSnappedPoint().toPoint(), &pagePoint);
+                PDFInteger pageIndex = getProxy()->getPageUnderPoint(m_snapper.getSnappedPoint(), &pagePoint);
                 if (pageIndex != -1 &&    // We have picked some point on page
                     (m_pageIndex == -1 || m_pageIndex == pageIndex)) // We are under current page
                 {
@@ -1496,8 +1957,14 @@ void PDFPickTool::mousePressEvent(QWidget* widget, QMouseEvent* event)
                     m_pickedPoints.push_back(pagePoint);
                     m_snapper.setReferencePoint(pageIndex, pagePoint);
 
-                    // Emit signal about picked point
+                    // Emit signal about picked point. A slot (a callback of the application
+                    // committing a change) may delete the tool and its tab synchronously.
+                    QPointer<PDFPickTool> guard(this);
                     Q_EMIT pointPicked(pageIndex, pagePoint);
+                    if (!guard)
+                    {
+                        return;
+                    }
 
                     if (m_mode == Mode::Rectangles && m_pickedPoints.size() == 2)
                     {
@@ -1511,13 +1978,17 @@ void PDFPickTool::mousePressEvent(QWidget* widget, QMouseEvent* event)
 
                         QRectF pageRectangle(xMin, yMin, xMax - xMin, yMax - yMin);
                         Q_EMIT rectanglePicked(pageIndex, pageRectangle);
+                        if (!guard)
+                        {
+                            return;
+                        }
 
                         // We must reset tool, to pick next rectangle
                         resetTool();
                     }
 
                     buildSnapData();
-                    Q_EMIT getProxy()->repaintNeeded();
+                    requestRepaint();
                 }
                 break;
             }
@@ -1556,7 +2027,8 @@ void PDFPickTool::mouseMoveEvent(QWidget* widget, QMouseEvent* event)
 {
     Q_UNUSED(widget);
     event->accept();
-    QPoint mousePos = event->pos();
+    // The exact position - the picked point of the page is not rounded
+    const QPointF mousePos = event->position();
     if (m_mousePosition != mousePos)
     {
         m_mousePosition = mousePos;
@@ -1566,10 +2038,10 @@ void PDFPickTool::mouseMoveEvent(QWidget* widget, QMouseEvent* event)
         if (m_mode == Mode::Pages)
         {
             QPointF pagePoint;
-            m_pageIndex = getProxy()->getPageUnderPoint(m_snapper.getSnappedPoint().toPoint(), &pagePoint);
+            m_pageIndex = getProxy()->getPageUnderPoint(m_snapper.getSnappedPoint(), &pagePoint);
         }
 
-        Q_EMIT getProxy()->repaintNeeded();
+        requestRepaint();
     }
 }
 
@@ -1578,7 +2050,7 @@ void PDFPickTool::keyPressEvent(QWidget* widget, QKeyEvent* event)
     if (event->key() == Qt::Key_C)
     {
         m_hideLargeCross = !m_hideLargeCross;
-        Q_EMIT getProxy()->repaintNeeded();
+        requestRepaint();
         event->accept();
         return;
     }
@@ -1666,7 +2138,7 @@ void PDFPickTool::resetTool()
     m_snapper.clearReferencePoint();
 
     buildSnapData();
-    Q_EMIT getProxy()->repaintNeeded();
+    requestRepaint();
 }
 
 void PDFPickTool::buildSnapData()
@@ -1751,6 +2223,17 @@ PDFScreenshotTool::PDFScreenshotTool(PDFDrawWidgetProxy* proxy, QAction* action,
     connect(m_pickTool, &PDFPickTool::rectanglePicked, this, &PDFScreenshotTool::onRectanglePicked);
 }
 
+void PDFScreenshotTool::setActiveImpl(bool active)
+{
+    // The signals of the pick tool (its own message) may delete this tool; ours is the last one shown
+    QPointer<PDFScreenshotTool> guard(this);
+    BaseClass::setActiveImpl(active);
+    if (guard && active)
+    {
+        Q_EMIT messageDisplayRequest(tr("Click two opposite corners of the area to copy it as a picture. Key C shows a large cross."), 30000);
+    }
+}
+
 void PDFScreenshotTool::onRectanglePicked(PDFInteger pageIndex, QRectF pageRectangle)
 {
     PDFWidgetSnapshot snapshot = getProxy()->getSnapshot();
@@ -1794,9 +2277,20 @@ void PDFExtractImageTool::updateActions()
     }
 }
 
+void PDFExtractImageTool::setActiveImpl(bool active)
+{
+    QPointer<PDFExtractImageTool> guard(this);
+    BaseClass::setActiveImpl(active);
+    if (guard && active)
+    {
+        Q_EMIT messageDisplayRequest(tr("Click an image on the page to copy it."), 30000);
+    }
+}
+
 void PDFExtractImageTool::onImagePicked(const QImage& image)
 {
-    if (!image.isNull())
+    // Bit 5 of ISO 32000-2, Table 22: also of a document shown while the tool was active already
+    if (!image.isNull() && getDocument() && getDocument()->getStorage().getSecurityHandler()->isAllowed(PDFSecurityHandler::Permission::CopyContent))
     {
         QApplication::clipboard()->setImage(image, QClipboard::Clipboard);
         Q_EMIT messageDisplayRequest(tr("Image of size %1 x %2 pixels was copied to the clipboard.").arg(image.width()).arg(image.height()), 5000);
@@ -1871,7 +2365,7 @@ void PDFSelectTableTool::mousePressEvent(QWidget* widget, QMouseEvent* event)
     if (event->button() == Qt::LeftButton || event->button() == Qt::RightButton)
     {
         QPointF pagePoint;
-        const PDFInteger pageIndex = getProxy()->getPageUnderPoint(event->pos(), &pagePoint);
+        const PDFInteger pageIndex = getProxy()->getPageUnderPoint(event->position(), &pagePoint);
         if (pageIndex != -1 && pageIndex == m_pageIndex && m_pickedRectangle.contains(pagePoint))
         {
             const PDFPage* page = getDocument()->getCatalog()->getPage(pageIndex);
@@ -1923,7 +2417,7 @@ void PDFSelectTableTool::mousePressEvent(QWidget* widget, QMouseEvent* event)
                 }
             }
 
-            Q_EMIT getProxy()->repaintNeeded();
+            requestRepaint();
             event->accept();
         }
     }
@@ -1936,7 +2430,7 @@ void PDFSelectTableTool::mouseMoveEvent(QWidget* widget, QMouseEvent* event)
     if (!event->isAccepted() && isTablePicked())
     {
         QPointF pagePoint;
-        const PDFInteger pageIndex = getProxy()->getPageUnderPoint(event->pos(), &pagePoint);
+        const PDFInteger pageIndex = getProxy()->getPageUnderPoint(event->position(), &pagePoint);
         if (pageIndex != -1 && pageIndex == m_pageIndex && m_pickedRectangle.contains(pagePoint))
         {
             setCursor(Qt::CrossCursor);
@@ -1952,7 +2446,7 @@ void PDFSelectTableTool::shortcutOverrideEvent(QWidget* widget, QKeyEvent* event
 {
     Q_UNUSED(widget);
 
-    if (event == QKeySequence::Copy)
+    if (isTablePicked() && PDFWidgetUtils::isCommandKey(event, m_copyKeySequences, QKeySequence::Copy))
     {
         event->accept();
         return;
@@ -1961,12 +2455,24 @@ void PDFSelectTableTool::shortcutOverrideEvent(QWidget* widget, QKeyEvent* event
 
 void PDFSelectTableTool::keyPressEvent(QWidget* widget, QKeyEvent* event)
 {
-    Q_UNUSED(widget);
+    // Without the rectangle of a table there is nothing to copy (the clipboard stays, the tool
+    // goes on); the keys belong to the picking of the rectangle
+    if (!isTablePicked())
+    {
+        BaseClass::keyPressEvent(widget, event);
+        return;
+    }
 
-    if (event == QKeySequence::Copy ||
+    if (PDFWidgetUtils::isCommandKey(event, m_copyKeySequences, QKeySequence::Copy) ||
         event->key() == Qt::Key_Return ||
         event->key() == Qt::Key_Enter)
     {
+        // Bit 5 of ISO 32000-2, Table 22: also of a document shown while the tool was active already
+        if (!getDocument() || !getDocument()->getStorage().getSecurityHandler()->isAllowed(PDFSecurityHandler::Permission::CopyContent))
+        {
+            return;
+        }
+
         // Create table cells
         struct TableCell
         {
@@ -2082,6 +2588,9 @@ void PDFSelectTableTool::setActiveImpl(bool active)
     if (active)
     {
         addTool(m_pickTool);
+
+        // The last call: a slot may delete the tool
+        Q_EMIT messageDisplayRequest(tr("Click two opposite corners of the table."), 30000);
     }
     else
     {
@@ -2132,7 +2641,7 @@ void PDFSelectTableTool::onRectanglePicked(PDFInteger pageIndex, QRectF pageRect
     m_rotation = rotation;
     autodetectTableGeometry();
 
-    Q_EMIT messageDisplayRequest(tr("Table region was selected. Use left/right mouse buttons to add/remove rows/columns, then use Enter key to copy the table."), 5000);
+    Q_EMIT messageDisplayRequest(tr("Left click adds or removes a column border, right click a row border. Enter copies the table."), 60000);
 }
 
 void PDFSelectTableTool::autodetectTableGeometry()
@@ -2315,3 +2824,5 @@ void PDFSelectTableTool::setPickedRectangle(const QRectF& newPickedRectangle)
 }
 
 }   // namespace pdf
+
+#include "moc_pdfwidgettool.cpp"

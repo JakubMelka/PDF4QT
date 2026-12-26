@@ -27,6 +27,7 @@
 
 #include <QRect>
 #include <QRectF>
+#include <QPointF>
 #include <QColor>
 #include <QString>
 #include <QByteArray>
@@ -37,6 +38,9 @@
 #include <iterator>
 #include <functional>
 #include <type_traits>
+
+class QPainterPath;
+class QTransform;
 
 namespace pdf
 {
@@ -678,6 +682,21 @@ class PDF4QTLIBCORESHARED_EXPORT PDFSysUtils
 public:
 
     static QString getUserName();
+
+    /// Returns the size of the physical memory of the computer in bytes, 0 when it is not known
+    static qint64 getPhysicalMemorySize();
+
+    /// Makes the first use of the system locale in the calling thread. Qt on Windows fills the
+    /// cached values of the system locale (the zero digit, the grouping sizes, the substitution
+    /// of digits: QSystemLocalePrivate, qlocale_win.cpp of Qt 6.11) at their first use without
+    /// a lock. Two threads, which format the first number or date of the process at the same
+    /// moment - a text with %Ln translated in two worker threads is enough -, write the same
+    /// cached string at once and corrupt the heap (seen about once in 200 runs of eight such
+    /// threads). An executable calls this function once at its start, after the application
+    /// object is created and before any thread, which may format a number or a date, starts.
+    /// Qt empties the cache again, when the user changes the regional settings of the system,
+    /// while the process runs; that case is not covered.
+    static void prepareSystemLocale();
 };
 
 /// Settings of the author name, which is used, when new user generated content
@@ -757,6 +776,11 @@ public:
     /// Translates interval set by a given offset
     /// \param offset Offset
     void translate(PDFInteger offset);
+
+    /// Keeps only the values from \p low to \p high
+    /// \param low Lower bound of the kept values
+    /// \param high Upper bound of the kept values
+    void intersect(PDFInteger low, PDFInteger high);
 
     /// Parses text into closed interval set, text should be in form "1,3,4,7,-11,12-,52-53,-",
     /// where 1,3,4,7 means single pages, -11 means range from \p first to 11, 12- means range
@@ -925,6 +949,47 @@ public:
     /// \param rect Rectangle in pixels
     /// \param size Size of the image
     static QRect getPixelRect(const QRectF& rect, QSize size);
+
+    /// Returns the points of a polyline drawn by the hand (positions of a mouse)
+    /// without the noise of the input device: the positions are whole pixels, so a
+    /// slow movement is a staircase with repeated points, and a smooth curve through
+    /// every position has a small arc at every step. Repeated and non finite points
+    /// are removed, each inner point is replaced by a weighted average of the
+    /// polyline within 5 pixels of the length of the stroke (moved at most by one
+    /// pixel) and points closer than 0.75 pixel to the line of the remaining points
+    /// are removed (Ramer-Douglas-Peucker). The first and the
+    /// last point are kept. A non positive size of the pixel removes only the
+    /// repeated and non finite points.
+    /// \param points Points of the polyline
+    /// \param pixelSize Size of a pixel of the input device in the units of the points
+    static std::vector<QPointF> simplifyHandDrawnPolyline(const std::vector<QPointF>& points, double pixelSize);
+
+    /// Returns a smooth curve through the points: a centripetal Catmull-Rom spline
+    /// (cubic Bezier segments, the parametrization by the square root of the length
+    /// of the segments), which has no loops, cusps and overshoots between short and
+    /// long segments, unlike the uniform one. A point, where the direction turns by
+    /// more than 75 degrees, is a corner. Repeated and non finite points are
+    /// skipped. A single point is a path of a zero length (a dot of the round cap of
+    /// the pen), two points are a line.
+    /// \param points Points of the curve
+    static QPainterPath createSmoothCurve(const std::vector<QPointF>& points);
+
+    /// Returns true, if the six numbers of the affine part of the matrix (m11, m12,
+    /// m21, m22, dx, dy) are finite numbers; the projective numbers m13, m23, m33
+    /// are not tested (see isFiniteMatrix)
+    /// \param matrix Matrix
+    static bool isFiniteAffineMatrix(const QTransform& matrix);
+
+    /// Returns true, if all nine numbers of the matrix (with the projective numbers
+    /// m13, m23, m33) are finite numbers
+    /// \param matrix Matrix
+    static bool isFiniteMatrix(const QTransform& matrix);
+
+    /// Returns true for a matrix, which objects may be moved by: the numbers of its
+    /// affine part are finite (isFiniteAffineMatrix) and it can be inverted
+    /// (QTransform::isInvertible, a determinant not zero in a fuzzy comparison)
+    /// \param matrix Matrix
+    static bool isRegularMatrix(const QTransform& matrix);
 };
 
 /// Conversion of the values of an enumeration to names and back by a table of names

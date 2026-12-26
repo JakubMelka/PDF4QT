@@ -44,7 +44,7 @@ class PDF4QTLIBCORESHARED_EXPORT PDFDocumentReader
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFDocumentReader)
 
 public:
-    explicit PDFDocumentReader(PDFProgress* progress, const std::function<QString(bool*)>& getPasswordCallback, bool permissive, bool authorizeOwnerOnly);
+    explicit PDFDocumentReader(PDFProgressSink* progress, const std::function<QString(bool*)>& getPasswordCallback, bool permissive, bool authorizeOwnerOnly);
 
     constexpr inline PDFDocumentReader(const PDFDocumentReader&) = delete;
     constexpr inline PDFDocumentReader(PDFDocumentReader&&) = delete;
@@ -55,7 +55,7 @@ public:
     {
         OK,         ///< Document was successfully loaded
         Failed,     ///< Error occured during document reading
-        Cancelled   ///< User cancelled document reading
+        Canceled   ///< User canceled document reading
     };
 
     /// Reads a PDF document from the specified file. If file doesn't exist,
@@ -84,6 +84,52 @@ public:
 
     /// Returns warning messages
     const QStringList& getWarnings() const { return m_warnings; }
+
+    /// Returns true, if the document is not what the cross-reference table of the file says: its objects
+    /// were restored from the bytes of a damaged file, which can hold objects no reader by the table shows,
+    /// or an object of the table could not be read and it is missing. What is shown does not prove what was signed.
+    bool isDocumentRestored() const { return m_isDocumentRestored; }
+
+    /// Returns true, if the last objects of a damaged file are not a document, so its oldest ones are
+    /// shown (isDocumentRestored is true then): the last changes of the file are not in the document.
+    bool isOldestContentShown() const { return m_isOldestContentShown; }
+
+    // File attachments only (owner answer Q5.9 c, R5-8 of the plan of step 5 of phase 2; package
+    // P1a implements it, the password screen and the Attachments panel of P2 read it): a file,
+    // whose encryption covers only its embedded files (ISO 32000-2, 7.6.6: /StmF and /StrF Identity,
+    // /EFF with /AuthEvent /EFOpen; PDFSecurityHandler::isEmbeddedFilesOnlyEncryption), opens
+    // without the password, when the user chooses Open without attachments. The document is read
+    // whole (no lazy loading): its embedded files stay encrypted and are never decrypted, the
+    // handler says so (PDFSecurityHandler::isEmbeddedFilesLocked), the application locks the
+    // document (nothing is saved) and the Attachments panel shows "Locked – enter the password";
+    // the password reads the file again with its attachments. Without the choice the reader asks
+    // the password callback as for every encrypted file.
+
+    /// Opens a file of the encryption of the embedded files only without its password (the
+    /// callback is not called for it); a file of another encryption is read as before
+    void setOpenWithoutAttachments(bool openWithoutAttachments) { m_isOpenWithoutAttachments = openWithoutAttachments; }
+    bool isOpenWithoutAttachments() const { return m_isOpenWithoutAttachments; }
+
+    /// After a reading (also a failed or canceled one): the encryption of the file covers only its
+    /// embedded files - the password screen offers Open without attachments
+    bool isEmbeddedFilesOnlyEncryption() const { return m_isEmbeddedFilesOnlyEncryption; }
+
+    /// The certificates, by which a file of the public-key handler is opened, instead of the
+    /// certificates of the user (PDFCertificateManager::getCertificates): the read back of a file
+    /// encrypted for a chosen certificate (R5-1), the tests. The password callback gives the
+    /// password of their PKCS#12. The reader keeps a copy until it is destroyed or set again.
+    void setCertificates(PDFCertificateEntries certificates) { m_certificates = std::move(certificates); m_isCertificatesSet = true; }
+
+    /// The authenticated security handler of a document, which has been read already from the bytes,
+    /// which this reader reads, or from their older revision (plan of step 6 of phase 2, R6-1): the read
+    /// back of an incremental update (PDFDocumentWriter::writeIncrementalUpdate), the signer
+    /// (PDFDocumentSigner::readDocument) and the revisions of the verifier (PDFSignatureHandler). An
+    /// encrypted file, whose encryption is the encryption of the handler (PDFSecurityHandler::
+    /// isSameEncryption: the same encryption dictionary and first part of /ID), is opened by a clone of
+    /// it - no password is asked, none is kept; the authorization of the handler must suffice
+    /// (OwnerAuthorized with authorizeOwnerOnly). Another file is opened by the password callback as
+    /// without it. The reader keeps the clone until it is destroyed or set again; null = none.
+    void setAuthenticatedSecurityHandler(const PDFSecurityHandler* securityHandler);
 
     static QByteArray hash(const QByteArray& sourceData);
 
@@ -128,27 +174,54 @@ private:
     /// \param reference Reference to parsed object
     PDFObject getObject(PDFParsingContext* context, PDFInteger offset, PDFObjectReference reference) const;
 
-    /// Tries to restore objects from object list. This function can be used in multiple pass, because
-    /// for example streams, can have length defined in referred object. If such is the case, then
-    /// second pass is needed. Returns true, if all object were correctly read.
+    /// Which of more objects of one reference, which can be read, wins in a damaged file
+    enum class RestoredRevision
+    {
+        Last,   ///< The last one in the file, as in the order of incremental updates
+        First   ///< The first one in the file, when the last ones are not a document
+    };
+
+    /// Restores objects from the object list. The result does not depend on the threads. Streams can
+    /// have length defined in a referred object: its winning object is used.
     /// \param restoredObjects Map of restored objects
-    /// \param offsets Offsets, from which are objects being read
-    bool restoreObjects(std::map<PDFObjectReference, PDFObject>& restoredObjects, const std::vector<std::pair<int, int>>& offsets);
+    /// \param offsets Offsets, from which are objects being read, in the order of the file
+    /// \param revision Which object of a reference wins
+    void restoreObjects(std::map<PDFObjectReference, PDFObject>& restoredObjects, const std::vector<std::pair<int, int>>& offsets, RestoredRevision revision);
+
+    /// Returns objects of the storage from the restored objects: one object per number, the highest generation
+    /// \param restoredObjects Map of restored objects
+    static PDFObjectStorage::PDFObjects createRestoredObjects(const std::map<PDFObjectReference, PDFObject>& restoredObjects);
+
+    /// Returns true, if the catalog and the page tree of the restored objects can be read
+    /// \param restoredObjects Map of restored objects
+    /// \param trailerDictionaryObject Trailer dictionary
+    bool isRestoredDocumentReadable(const std::map<PDFObjectReference, PDFObject>& restoredObjects, const PDFObject& trailerDictionaryObject) const;
 
     /// Fetch object from reference table
     PDFObject getObjectFromXrefTable(PDFXRefTable* xrefTable, PDFParsingContext* context, PDFObjectReference reference) const;
 
-    /// Tries to read damaged trailer dictionary
-    PDFObject readDamagedTrailerDictionary() const;
+    /// Tries to read damaged trailer dictionary: an entry of the trailer of the given revision
+    /// wins (ISO 32000-2, 7.5.6). The bytes of a trailer inside of the objects (a stream, a
+    /// string) are used only when no other trailer has the catalog.
+    /// \param offsets Offsets of the objects, in the order of the file
+    /// \param revision Which trailer of an entry wins
+    PDFObject readDamagedTrailerDictionary(const std::vector<std::pair<int, int>>& offsets, RestoredRevision revision) const;
 
     /// Attempts to read a damaged PDF document from the specified buffer (byte array). If incorrect
     /// PDF is read, then empty PDF document is returned. No exception is thrown.
     PDFDocument readDamagedDocumentFromBuffer(const QByteArray& buffer);
 
+    /// Version of a file read from its bytes, without the limits of a valid file (a damaged
+    /// file can have any bytes before its header): the first header of a valid version,
+    /// PDFVersion::getFallback when there is none. Never throws.
+    /// \param buffer Bytes of the file
+    static PDFVersion findDamagedFileVersion(const QByteArray& buffer);
+
     /// This function is used, when damaged pdf document is being restored. It returns
-    /// array of hints, where objects should appear. It constists of pair of start offset,
-    /// and end offset. Start offset is always a valid index to the buffer, end offset
-    /// can be one index after the buffers end (it is end iterator).
+    /// array of hints, where objects should appear, in the order of the file. It constists of pair of
+    /// start offset, and end offset. Start offset is always a valid index to the buffer, end offset
+    /// can be one index after the buffers end (it is end iterator). An object ends by endobj or
+    /// at the next object; the bytes of a stream or of a string are no objects.
     /// \param buffer Buffer
     std::vector<std::pair<int, int>> findObjectByteOffsets(const QByteArray& buffer) const;
 
@@ -173,7 +246,7 @@ private:
     std::function<QString(bool*)> m_getPasswordCallback;
 
     /// Progress indicator
-    PDFProgress* m_progress;
+    PDFProgressSink* m_progress;
 
     /// Raw document data (byte array containing source data for created document)
     QByteArray m_source;
@@ -190,6 +263,25 @@ private:
 
     /// Warnings
     QStringList m_warnings;
+
+    /// Objects were restored from the bytes of the file
+    bool m_isDocumentRestored = false;
+
+    /// The objects of the first revision of the file were restored
+    bool m_isOldestContentShown = false;
+
+    /// Open without attachments was chosen (setOpenWithoutAttachments)
+    bool m_isOpenWithoutAttachments = false;
+
+    /// The encryption of the read file covers only its embedded files
+    bool m_isEmbeddedFilesOnlyEncryption = false;
+
+    /// The certificates of setCertificates (m_isCertificatesSet), else the certificates of the user
+    PDFCertificateEntries m_certificates;
+    bool m_isCertificatesSet = false;
+
+    /// A clone of the handler of setAuthenticatedSecurityHandler, null = none
+    PDFSecurityHandlerPointer m_authenticatedSecurityHandler;
 };
 
 }   // namespace pdf

@@ -24,10 +24,40 @@
 #include "pdfdocument.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfpainterutils.h"
+
+#include <cmath>
+
 #include "pdfdbgheap.h"
 
 namespace pdf
 {
+
+int PDFForm::getSignatureCount(const PDFDocument* document)
+{
+    if (!document)
+    {
+        return 0;
+    }
+
+    int count = 0;
+    try
+    {
+        const PDFForm form = parse(document, document->getCatalog()->getFormObject());
+        form.apply([document, &count](const PDFFormField* field)
+        {
+            if (field && field->getFieldType() == PDFFormField::FieldType::Signature && !document->getObject(field->getValue()).isNull())
+            {
+                ++count;
+            }
+        });
+    }
+    catch (const PDFException&)
+    {
+        // A damaged form has no signatures, which could be kept
+        return 0;
+    }
+    return count;
+}
 
 PDFForm PDFForm::parse(const PDFDocument* document, PDFObject object)
 {
@@ -81,8 +111,11 @@ PDFForm PDFForm::parse(const PDFDocument* document, PDFObject object)
                     continue;
                 }
 
-                if (loader.readNameFromDictionary(annotationDictionary, "Subtype") == "Widget" &&
-                    !annotationDictionary->hasKey("Kids"))
+                // A widget has no kids (an empty /Kids of a field merged with its widget is none - the
+                // field of a signature of PDFDocumentBuilder::createSignatureField has one)
+                const PDFObject& kids = annotationDictionary ? document->getObject(annotationDictionary->get("Kids")) : PDFObject();
+                if (annotationDictionary && loader.readNameFromDictionary(annotationDictionary, "Subtype") == "Widget" &&
+                    !(kids.isArray() && kids.getArray()->getCount() > 0))
                 {
                     rogueFieldFound = true;
                     form.m_formFields.emplace_back(PDFFormField::parse(&document->getStorage(), annotationReference, nullptr));
@@ -94,6 +127,76 @@ PDFForm PDFForm::parse(const PDFDocument* document, PDFObject object)
         form.m_formFields.erase(std::remove_if(form.m_formFields.begin(), form.m_formFields.end(), [](const auto& field){ return !field; }), form.m_formFields.end());
 
         if (rogueFieldFound)
+        {
+            form.updateWidgetToFormFieldMapping();
+        }
+    }
+    else if (document->getCatalog())
+    {
+        // A document without /AcroForm has no fields (ISO 32000-2, 12.7.3), but a widget of a signature
+        // field in /Annots of a page (Signature/multiplesignatures.pdf) still carries a signature of the
+        // bytes of the file: it is never overlooked - the verification shows it, a signature is added
+        // by an incremental update only (a whole write would destroy it; ASan E2 of step 6 of phase 2).
+        // The form stays FormType::None, no other kind of a field is taken. A widget is the field itself or
+        // a kid of a field (/Parent, 12.7.4.1): the root field of the widget is parsed once (a root shared
+        // by more widgets); one visited set of the whole walk and a depth limit (a cycle of /Parent)
+        PDFDocumentDataLoaderDecorator loader(document);
+        std::set<PDFObjectReference> visited;
+        const size_t pageCount = document->getCatalog()->getPageCount();
+        for (size_t i = 0; i < pageCount; ++i)
+        {
+            const PDFPage* page = document->getCatalog()->getPage(i);
+            if (!page)
+            {
+                continue;
+            }
+
+            for (PDFObjectReference annotationReference : page->getAnnotations())
+            {
+                // A widget has no kids (an empty /Kids of a field merged with its widget is none)
+                const PDFDictionary* annotationDictionary = document->getDictionaryFromObject(document->getObjectByReference(annotationReference));
+                const PDFObject& kids = annotationDictionary ? document->getObject(annotationDictionary->get("Kids")) : PDFObject();
+                if (!annotationDictionary || (kids.isArray() && kids.getArray()->getCount() > 0) || loader.readNameFromDictionary(annotationDictionary, "Subtype") != "Widget")
+                {
+                    continue;
+                }
+
+                // Up to the root field: the field type is the first /FT on the way (an inheritable key, Table 226)
+                PDFObjectReference rootReference = annotationReference;
+                const PDFDictionary* dictionary = annotationDictionary;
+                QByteArray fieldType;
+                bool isRootReached = false;
+                for (int depth = 0; dictionary && depth < MAXIMUM_PARENT_DEPTH && visited.insert(rootReference).second; ++depth)
+                {
+                    if (fieldType.isEmpty())
+                    {
+                        fieldType = loader.readNameFromDictionary(dictionary, "FT");
+                    }
+
+                    const PDFObject& parent = dictionary->get("Parent");
+                    if (!parent.isReference())
+                    {
+                        isRootReached = true;
+                        break;
+                    }
+                    rootReference = parent.getReference();
+                    dictionary = document->getDictionaryFromObject(document->getObjectByReference(rootReference));
+                }
+
+                if (!isRootReached || fieldType != "Sig")
+                {
+                    continue;
+                }
+
+                PDFFormFieldPointer field = PDFFormField::parse(&document->getStorage(), rootReference, nullptr);
+                if (field && field->getFieldType() == PDFFormField::FieldType::Signature)
+                {
+                    form.m_formFields.emplace_back(std::move(field));
+                }
+            }
+        }
+
+        if (!form.m_formFields.empty())
         {
             form.updateWidgetToFormFieldMapping();
         }
@@ -218,7 +321,34 @@ void PDFFormField::modify(const std::function<void (PDFFormField*)>& functor)
 
 PDFFormFieldPointer PDFFormField::parse(const PDFObjectStorage* storage, PDFObjectReference reference, PDFFormField* parentField)
 {
+    // The fields above the parsed one are already used, a kid referencing
+    // one of them is a cycle.
+    std::set<PDFObjectReference> usedReferences;
+    int depth = 0;
+    for (const PDFFormField* field = parentField; field; field = field->getParentField())
+    {
+        usedReferences.insert(field->getSelfReference());
+        ++depth;
+    }
+
+    return parseImpl(storage, reference, parentField, usedReferences, depth);
+}
+
+PDFFormFieldPointer PDFFormField::parseImpl(const PDFObjectStorage* storage,
+                                            PDFObjectReference reference,
+                                            PDFFormField* parentField,
+                                            std::set<PDFObjectReference>& usedReferences,
+                                            int depth)
+{
     PDFFormFieldPointer result;
+
+    // Damaged documents: a field may be referenced again in the /Kids arrays
+    // (a cycle, or a kid shared by more fields, which would be parsed again
+    // and again), or the tree may be too deep for the recursion.
+    if (depth > MAX_FIELD_TREE_DEPTH || (reference.isValid() && !usedReferences.insert(reference).second))
+    {
+        return result;
+    }
 
     if (const PDFDictionary* fieldDictionary = storage->getDictionaryFromObject(storage->getObjectByReference(reference)))
     {
@@ -435,8 +565,12 @@ PDFFormFieldPointer PDFFormField::parse(const PDFObjectStorage* storage, PDFObje
 
                     if (isField)
                     {
-                        // This is form field (potentially merged with widget)
-                        formField->m_childFields.emplace_back(PDFFormField::parse(storage, kid, formField));
+                        // This is form field (potentially merged with widget). It is not
+                        // parsed, if it is already used in the tree (damaged document).
+                        if (PDFFormFieldPointer childField = PDFFormField::parseImpl(storage, kid, formField, usedReferences, depth + 1))
+                        {
+                            formField->m_childFields.emplace_back(std::move(childField));
+                        }
                     }
                     else if (isWidget)
                     {
@@ -455,7 +589,7 @@ bool PDFFormField::setValue(const SetValueParameters& parameters)
 {
     Q_UNUSED(parameters);
 
-    // Default behaviour: return false, value cannot be set
+    // Default behavior: return false, value cannot be set
     return false;
 }
 
@@ -463,7 +597,7 @@ void PDFFormField::resetValue(const ResetValueParameters& parameters)
 {
     Q_UNUSED(parameters);
 
-    // Default behaviour: do nothing
+    // Default behavior: do nothing
 }
 
 PDFFormWidget::PDFFormWidget(PDFObjectReference page, PDFObjectReference widget, PDFFormField* parentField, PDFAnnotationAdditionalActions actions) :
@@ -801,6 +935,12 @@ bool PDFFormManager::hasUnlockedCalculatedFields() const
 
 bool PDFFormManager::isReadOnly(const PDFFormField* formField) const
 {
+    // A locked document - every field is read only, the flag EditReadOnlyFields does not apply
+    if (isReadOnlyForm())
+    {
+        return true;
+    }
+
     if (!formField->getFlags().testFlag(PDFFormField::ReadOnly))
     {
         return false;
@@ -961,38 +1101,96 @@ void PDFFormManager::performPaging()
         return;
     }
 
-    std::vector<QSizeF> pageSizes = m_xfaEngine.getPageSizes();
-
-    const PDFCatalog* catalog = m_document->getCatalog();
-    const size_t pageCount = catalog->getPageCount();
-    std::vector<QSizeF> oldPageSizes;
-    oldPageSizes.reserve(pageCount);
-
-    for (size_t i = 0; i < pageCount; ++i)
+    // The paging is shared with PDF4QT (PDFXFAPaging): the page sizes of the layout
+    // of the engine of this manager
+    PDFDocumentPointer pagedDocument = PDFXFAPaging::createPagedDocument(m_document, m_xfaEngine.getPageSizes(), this);
+    if (pagedDocument)
     {
-        oldPageSizes.push_back(catalog->getPage(i)->getMediaBox().size());
+        Q_EMIT documentModified(PDFModifiedDocument(std::move(pagedDocument), nullptr, PDFModifiedDocument::Reset));
+    }
+}
+
+std::vector<QSizeF> PDFXFAPaging::getLayoutPageSizes(const PDFDocument* document)
+{
+    if (!document)
+    {
+        return std::vector<QSizeF>();
     }
 
-    bool changed = pageSizes.size() != oldPageSizes.size();
-    if (!changed)
+    try
     {
-        for (size_t i = 0; i < pageCount; ++i)
+        const PDFForm form = PDFForm::parse(document, document->getCatalog()->getFormObject());
+        return PDFXFAEngine::getLayoutPageSizes(document, &form);
+    }
+    catch (const std::exception&)
+    {
+        // A damaged form
+        return std::vector<QSizeF>();
+    }
+}
+
+bool PDFXFAPaging::isPagingNeeded(const PDFDocument* document, const std::vector<QSizeF>& pageSizes)
+{
+    if (!document || pageSizes.empty() || pageSizes.size() > MAXIMUM_PAGE_COUNT)
+    {
+        return false;
+    }
+
+    // A page of a hostile template, which cannot be a page
+    for (const QSizeF& size : pageSizes)
+    {
+        if (!std::isfinite(size.width()) || !std::isfinite(size.height()) ||
+            size.width() < 1.0 || size.height() < 1.0 || size.width() > MAXIMUM_PAGE_SIZE || size.height() > MAXIMUM_PAGE_SIZE)
         {
-            changed = changed ||
-                      !qFuzzyCompare(pageSizes[i].width(), oldPageSizes[i].width()) ||
-                      !qFuzzyCompare(pageSizes[i].height(), oldPageSizes[i].height());
+            return false;
         }
     }
 
-    if (changed && !oldPageSizes.empty())
+    const PDFCatalog* catalog = document->getCatalog();
+    const size_t pageCount = catalog->getPageCount();
+    if (pageCount == 0)
     {
-        PDFDocumentModifier modifier(m_document);
-        modifier.getBuilder()->setFormManager(this);
+        return false;
+    }
+
+    if (pageSizes.size() != pageCount)
+    {
+        return true;
+    }
+
+    for (size_t i = 0; i < pageCount; ++i)
+    {
+        const QSizeF oldPageSize = catalog->getPage(i)->getMediaBox().size();
+        if (!qFuzzyCompare(pageSizes[i].width(), oldPageSize.width()) ||
+            !qFuzzyCompare(pageSizes[i].height(), oldPageSize.height()))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+PDFDocumentPointer PDFXFAPaging::createPagedDocument(const PDFDocument* document, const std::vector<QSizeF>& pageSizes, const PDFFormManager* formManager)
+{
+    if (!isPagingNeeded(document, pageSizes))
+    {
+        return PDFDocumentPointer();
+    }
+
+    try
+    {
+        PDFDocumentModifier modifier(document);
+        modifier.getBuilder()->setFormManager(formManager);
         modifier.markReset();
 
         PDFDocumentBuilder* builder = modifier.getBuilder();
         builder->flattenPageTree();
         std::vector<PDFObjectReference> pages = builder->getPages();
+        if (pages.empty())
+        {
+            return PDFDocumentPointer();
+        }
 
         // Do we have more pages?
         if (pages.size() > pageSizes.size())
@@ -1004,7 +1202,10 @@ void PDFFormManager::performPaging()
         while (pages.size() < pageSizes.size())
         {
             std::vector<pdf::PDFObjectReference> references = pdf::PDFDocumentBuilder::createReferencesFromObjects(builder->copyFrom(pdf::PDFDocumentBuilder::createObjectsFromReferences({ pages.front() }), *builder->getStorage(), true));
-            Q_ASSERT(references.size() == 1);
+            if (references.size() != 1)
+            {
+                return PDFDocumentPointer();
+            }
             pages.push_back(references.front());
         }
 
@@ -1018,9 +1219,20 @@ void PDFFormManager::performPaging()
 
         if (modifier.finalize())
         {
-            Q_EMIT documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
+            return modifier.getDocument();
         }
     }
+    catch (const std::exception&)
+    {
+        // A damaged document (PDFException), which cannot be paged
+    }
+
+    return PDFDocumentPointer();
+}
+
+PDFDocumentPointer PDFXFAPaging::createPagedDocument(const PDFDocument* document)
+{
+    return createPagedDocument(document, getLayoutPageSizes(document), nullptr);
 }
 
 bool PDFFormManager::isFocused(PDFObjectReference widget) const
@@ -1063,6 +1275,12 @@ void PDFFormManager::performResetAction(const PDFActionResetForm* action)
 {
     Q_ASSERT(action);
     Q_ASSERT(m_document);
+
+    // The values of a read only form are not changed
+    if (isReadOnlyForm())
+    {
+        return;
+    }
 
     PDFDocumentModifier modifier(m_document);
     modifier.getBuilder()->setFormManager(this);
@@ -1238,3 +1456,5 @@ void PDFFormFieldChoice::reloadValue(const PDFObjectStorage* storage, PDFObject 
 }
 
 }   // namespace pdf
+
+#include "moc_pdfform.cpp"

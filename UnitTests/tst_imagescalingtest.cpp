@@ -191,6 +191,10 @@ private slots:
     void testHighDpiGeometry();
     void testHighDpiImageResolution();
     void testBlend2DImageClipping();
+    void testBlend2DDashedPen();
+    void testBlend2DDashedPenLimit();
+    void testBlend2DCosmeticPen();
+    void testBlend2DPolygonIsClosed();
 };
 
 
@@ -1320,6 +1324,363 @@ void ImageScalingTest::testBlend2DImageClipping()
     }
 }
 
+
+void ImageScalingTest::testBlend2DDashedPen()
+{
+    // Dashed pens through the Blend2D paint engine, synchronous and asynchronous
+    // (worker threads of Blend2D). The asynchronous rendering of Blend2D copies the
+    // stroke options into a shared state of its jobs, which is never destroyed, so a
+    // dash array given to the context leaked with every dashed stroke (valgrind:
+    // "definitely lost" from bl_array_assign_data in PDFBLPaintEngine::setBLPen). The
+    // engine strokes the dashes itself; the two modes give the same pixels.
+    auto paint = [](bool isMultithreaded)
+    {
+        QImage image(240, 240, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+
+        pdf::PDFBLPaintDevice paintDevice(image, isMultithreaded);
+        QPainter painter;
+        if (!painter.begin(&paintDevice))
+        {
+            return QImage();
+        }
+
+        const std::array<Qt::PenStyle, 6> styles = { Qt::DashLine, Qt::DotLine, Qt::DashDotLine, Qt::DashDotDotLine, Qt::CustomDashLine, Qt::SolidLine };
+        for (int repeat = 0; repeat < 20; ++repeat)
+        {
+            for (size_t i = 0; i < styles.size(); ++i)
+            {
+                QPen pen(QColor(0, 0, 0), 1.0 + repeat % 3, styles[i]);
+                if (styles[i] == Qt::CustomDashLine)
+                {
+                    pen.setDashPattern({ 3.0, 2.0, 1.0, 2.0 });
+                    pen.setDashOffset(1.0);
+                }
+                painter.setPen(pen);
+                painter.setBrush(Qt::NoBrush);
+
+                const int offset = int(i) * 12;
+                painter.drawRect(QRect(10 + offset, 10 + offset, 60, 30));
+                painter.drawRect(QRectF(80.5 + offset, 10.5 + offset, 60.0, 30.0));
+                painter.drawLine(QLine(10, 120 + offset, 230, 120 + offset));
+                painter.drawLine(QLineF(150.0 + offset, 10.0, 150.0 + offset, 100.0));
+                QPainterPath path;
+                path.moveTo(10, 200);
+                path.cubicTo(60, 150 + offset, 120, 250 - offset, 230, 200);
+                painter.drawPath(path);
+                painter.drawEllipse(QRectF(170.0, 170.0, 40.0 + offset * 0.1, 30.0));
+            }
+        }
+        painter.end();
+        return image;
+    };
+
+    const QImage synchronous = paint(false);
+    const QImage asynchronous = paint(true);
+    QVERIFY(!synchronous.isNull());
+    QVERIFY(!asynchronous.isNull());
+    QVERIFY(synchronous == asynchronous);
+
+    // A dashed line has gaps, a solid line has none (the engine clears the image
+    // to transparent at its beginning: the coverage is the alpha)
+    QImage image(240, 40, QImage::Format_ARGB32_Premultiplied);
+    for (const bool isMultithreaded : { false, true })
+    {
+        for (const Qt::PenStyle style : { Qt::DashLine, Qt::SolidLine })
+        {
+            image.fill(Qt::white);
+            {
+                pdf::PDFBLPaintDevice paintDevice(image, isMultithreaded);
+                QPainter painter;
+                QVERIFY(painter.begin(&paintDevice));
+                painter.setPen(QPen(QColor(0, 0, 0), 2.0, style, Qt::FlatCap));
+                painter.drawLine(QLineF(10.0, 20.0, 230.0, 20.0));
+                painter.drawRect(QRectF(10.0, 4.0, 220.0, 30.0));
+                painter.end();
+            }
+
+            int transitions = 0;
+            bool wasPainted = false;
+            for (int x = 12; x < 228; ++x)
+            {
+                const bool isPainted = qAlpha(image.pixel(x, 20)) >= 128;
+                if (x > 12 && isPainted != wasPainted)
+                {
+                    ++transitions;
+                }
+                wasPainted = isPainted;
+            }
+
+            if (style == Qt::SolidLine)
+            {
+                QCOMPARE(transitions, 0);
+                QVERIFY(wasPainted);
+            }
+            else
+            {
+                QVERIFY2(transitions > 10, qPrintable(QString::number(transitions)));
+            }
+        }
+    }
+}
+
+void ImageScalingTest::testBlend2DDashedPenLimit()
+{
+    // A path of a hostile document with long segments and tiny dashes: the engine
+    // builds the outline of every dash (QDashStroker limits only the repetitions of
+    // one segment, 10 000), so thousands of such segments needed gigabytes. Above
+    // 100 000 dashes the path is stroked solid (security review RS4). Each segment
+    // below has 9 000 dashes, the path 12 of them - the visible line is solid; the
+    // same visible line alone stays dashed.
+    QImage image(240, 40, QImage::Format_ARGB32_Premultiplied);
+    for (const bool isMultithreaded : { false, true })
+    {
+        for (const bool isLong : { false, true })
+        {
+            QPainterPath path;
+            path.moveTo(10.0, 20.0);
+            path.lineTo(230.0, 20.0);
+            if (isLong)
+            {
+                // Pattern 1 + 9 times the width 2 = 20 units: 9 000 dashes per segment
+                path.moveTo(0.0, 1000.0);
+                for (int i = 0; i < 12; ++i)
+                {
+                    path.lineTo(i % 2 == 0 ? 180000.0 : 0.0, 1000.0 + i);
+                }
+            }
+
+            image.fill(Qt::white);
+            {
+                pdf::PDFBLPaintDevice paintDevice(image, isMultithreaded);
+                QPainter painter;
+                QVERIFY(painter.begin(&paintDevice));
+                QPen pen(QColor(0, 0, 0), 2.0, Qt::CustomDashLine, Qt::FlatCap);
+                pen.setDashPattern({ 1.0, 9.0 });
+                painter.setPen(pen);
+                painter.setBrush(Qt::NoBrush);
+                painter.drawPath(path);
+                painter.end();
+            }
+
+            int transitions = 0;
+            bool wasPainted = false;
+            for (int x = 12; x < 228; ++x)
+            {
+                const bool isPainted = qAlpha(image.pixel(x, 20)) >= 128;
+                if (x > 12 && isPainted != wasPainted)
+                {
+                    ++transitions;
+                }
+                wasPainted = isPainted;
+            }
+
+            if (isLong)
+            {
+                QCOMPARE(transitions, 0);
+                QVERIFY(wasPainted);
+            }
+            else
+            {
+                QVERIFY2(transitions > 10, qPrintable(QString::number(transitions)));
+            }
+        }
+    }
+}
+
+void ImageScalingTest::testBlend2DPolygonIsClosed()
+{
+    // QPainter::drawPolygon and drawConvexPolygon join the last point with the first one, drawPolyline does not. The
+    // Blend2D engine filled the polygon whole and outlined it open: the last edge of an area measured on the page was
+    // missing (owner 2026-12-24).
+    const QPolygonF triangle({ QPointF(10.5, 10.5), QPointF(60.5, 10.5), QPointF(60.5, 60.5) });
+    const QPoint lastEdge(35, 35);
+    const QPoint firstEdge(35, 10);
+    for (const qreal ratio : { 1.0, 2.0 })
+    {
+        auto isPainted = [ratio](const std::function<void(QPainter*)>& draw, const QPoint& point)
+        {
+            QImage image((QSizeF(80, 80) * ratio).toSize(), QImage::Format_ARGB32_Premultiplied);
+            image.setDevicePixelRatio(ratio);
+            image.fill(Qt::transparent);
+            {
+                pdf::PDFBLPaintDevice paintDevice(image, false);
+                QPainter painter(&paintDevice);
+                painter.setPen(QPen(Qt::black, 2.0));
+                painter.setBrush(Qt::NoBrush);
+                draw(&painter);
+            }
+            return qAlpha(image.pixel((QPointF(point) * ratio).toPoint())) > 128;
+        };
+
+        const std::function<void(QPainter*)> polygonF = [&](QPainter* painter) { painter->drawPolygon(triangle); };
+        const std::function<void(QPainter*)> polygon = [&](QPainter* painter) { painter->drawPolygon(triangle.toPolygon()); };
+        const std::function<void(QPainter*)> convex = [&](QPainter* painter) { painter->drawConvexPolygon(triangle); };
+        const std::function<void(QPainter*)> polyline = [&](QPainter* painter) { painter->drawPolyline(triangle); };
+        for (const std::function<void(QPainter*)>& draw : { polygonF, polygon, convex })
+        {
+            QVERIFY(isPainted(draw, firstEdge));
+            QVERIFY(isPainted(draw, lastEdge));
+        }
+        QVERIFY(isPainted(polyline, firstEdge));
+        QVERIFY(!isPainted(polyline, lastEdge));
+    }
+}
+
+void ImageScalingTest::testBlend2DCosmeticPen()
+{
+    // A cosmetic pen (width 0) is 1 device pixel wide and its dashes are in device
+    // pixels at every zoom, as QPainter draws it. The Blend2D engine stroked the dashes
+    // in the user space, so a dashed cosmetic line got thick and long dashes when zoomed.
+    // Measured on a horizontal line: the painted rows at the middle of a dash and the
+    // changes painted / not painted along the line.
+    struct Measure
+    {
+        int thickness = 0;
+        int transitions = 0;
+    };
+
+    auto measure = [](const QImage& image, bool isAlpha)
+    {
+        auto isPainted = [&image, isAlpha](int x, int y)
+        {
+            const QRgb pixel = image.pixel(x, y);
+            return isAlpha ? qAlpha(pixel) >= 96 : qGray(pixel) < 160;
+        };
+
+        Measure result;
+        int dashColumn = -1;
+        bool wasPainted = false;
+        for (int x = 20; x < 220; ++x)
+        {
+            bool painted = false;
+            for (int y = 0; y < image.height(); ++y)
+            {
+                painted = painted || isPainted(x, y);
+            }
+            if (x > 20 && painted != wasPainted)
+            {
+                ++result.transitions;
+            }
+            if (painted && dashColumn == -1 && x > 30)
+            {
+                dashColumn = x;
+            }
+            wasPainted = painted;
+        }
+
+        for (int y = 0; dashColumn != -1 && y < image.height(); ++y)
+        {
+            result.thickness += isPainted(dashColumn, y) ? 1 : 0;
+        }
+        return result;
+    };
+
+    for (const qreal zoom : { 1.0, 4.0, 8.0 })
+    {
+        for (const Qt::PenStyle style : { Qt::DashLine, Qt::DotLine, Qt::SolidLine })
+        {
+            QPen pen(QColor(0, 0, 0), 0.0, style, Qt::FlatCap);
+            QVERIFY(pen.isCosmetic());
+            const QLineF line(QPointF(10.0, 40.25) / zoom, QPointF(230.0, 40.25) / zoom);
+
+            // The reference: QPainter
+            QImage reference(240, 80, QImage::Format_ARGB32_Premultiplied);
+            reference.fill(Qt::white);
+            {
+                QPainter painter(&reference);
+                painter.scale(zoom, zoom);
+                painter.setPen(pen);
+                painter.drawLine(line);
+            }
+            const Measure expected = measure(reference, false);
+
+            for (const bool isMultithreaded : { false, true })
+            {
+                QImage image(240, 80, QImage::Format_ARGB32_Premultiplied);
+                image.fill(Qt::white);
+                {
+                    pdf::PDFBLPaintDevice paintDevice(image, isMultithreaded);
+                    QPainter painter;
+                    QVERIFY(painter.begin(&paintDevice));
+                    painter.scale(zoom, zoom);
+                    painter.setPen(pen);
+                    painter.drawLine(line);
+                    QPainterPath path;
+                    path.moveTo(line.p1());
+                    path.lineTo(line.p2());
+                    painter.drawPath(path);
+                    painter.end();
+                }
+
+                const Measure measured = measure(image, true);
+                const QString message = QString("zoom %1, style %2, thickness %3 (QPainter %4), transitions %5 (QPainter %6)")
+                                            .arg(zoom).arg(int(style)).arg(measured.thickness).arg(expected.thickness).arg(measured.transitions).arg(expected.transitions);
+                QVERIFY2(measured.thickness >= 1 && measured.thickness <= 2, qPrintable(message));
+                QVERIFY2(std::abs(measured.transitions - expected.transitions) <= qMax(4, expected.transitions / 5), qPrintable(message));
+            }
+        }
+    }
+
+    // A CAD drawing: a solid hairline path of 100 000 segments (zigzag rows) is stroked
+    // natively in the device space - no outline of QPainterPathStroker -, the painted
+    // pixels match QPainter; the time is printed
+    for (const qreal zoom : { 1.0, 3.0 })
+    {
+        QPainterPath path;
+        path.moveTo(QPointF(10.0, 5.0) / zoom);
+        for (int i = 1; i <= 100000; ++i)
+        {
+            const qreal x = 10.0 + (i % 2000) * 0.11;
+            const qreal y = 5.0 + (i / 2000) * 1.4 + ((i % 2) ? 0.6 : 0.0);
+            path.lineTo(QPointF(x, y) / zoom);
+        }
+        const QPen pen(QColor(0, 0, 0), 0.0, Qt::SolidLine, Qt::FlatCap, Qt::BevelJoin);
+        QVERIFY(pen.isCosmetic());
+
+        auto countPainted = [](const QImage& image, bool isAlpha)
+        {
+            int count = 0;
+            for (int y = 0; y < image.height(); ++y)
+            {
+                for (int x = 0; x < image.width(); ++x)
+                {
+                    const QRgb pixel = image.pixel(x, y);
+                    count += (isAlpha ? qAlpha(pixel) >= 96 : qGray(pixel) < 160) ? 1 : 0;
+                }
+            }
+            return count;
+        };
+
+        QImage reference(240, 80, QImage::Format_ARGB32_Premultiplied);
+        reference.fill(Qt::white);
+        {
+            QPainter painter(&reference);
+            painter.scale(zoom, zoom);
+            painter.setPen(pen);
+            painter.drawPath(path);
+        }
+
+        QImage image(240, 80, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+        QElapsedTimer timer;
+        timer.start();
+        {
+            pdf::PDFBLPaintDevice paintDevice(image, false);
+            QPainter painter;
+            QVERIFY(painter.begin(&paintDevice));
+            painter.scale(zoom, zoom);
+            painter.setPen(pen);
+            painter.drawPath(path);
+            painter.end();
+        }
+        const qint64 elapsed = timer.elapsed();
+        const int expected = countPainted(reference, false);
+        const int measured = countPainted(image, true);
+        qInfo("Blend2D cosmetic hairline of 100000 segments at zoom %g: %lld ms, %d painted pixels (QPainter %d)", zoom, elapsed, measured, expected);
+        QVERIFY2(expected > 1000 && std::abs(measured - expected) <= expected / 5, qPrintable(QString("%1 %2").arg(measured).arg(expected)));
+    }
+}
 
 QTEST_MAIN(ImageScalingTest)
 

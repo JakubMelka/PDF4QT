@@ -37,6 +37,10 @@
 #include <QClipboard>
 #include <QStyleOption>
 
+#include <limits>
+#include <map>
+#include <tuple>
+
 namespace pdf
 {
 
@@ -589,18 +593,28 @@ void PDFWidgetFormManager::mousePressEvent(QWidget* widget, QMouseEvent* event)
         return;
     }
 
-    MouseEventInfo info = getMouseEventInfo(widget, event->pos());
+    MouseEventInfo info = getMouseEventInfo(widget, event->position());
     if (info.isValid())
     {
         Q_ASSERT(info.editor);
 
-        // We try to set focus on editor
+        // We try to set focus on editor (the loss of the focus of the previous
+        // editor commits its value: the application may delete this manager)
+        QPointer<PDFWidgetFormManager> self(this);
         if (event->button() == Qt::LeftButton)
         {
             setFocusToEditor(info.editor);
+            if (!self)
+            {
+                return;
+            }
         }
 
         info.editor->mousePressEvent(widget, event, info.mousePosition);
+        if (!self)
+        {
+            return;
+        }
         grabMouse(info, event);
     }
     else if (!isMouseGrabbed())
@@ -617,11 +631,16 @@ void PDFWidgetFormManager::mouseDoubleClickEvent(QWidget* widget, QMouseEvent* e
         return;
     }
 
-    MouseEventInfo info = getMouseEventInfo(widget, event->pos());
+    MouseEventInfo info = getMouseEventInfo(widget, event->position());
     if (info.isValid())
     {
         Q_ASSERT(info.editor);
+        QPointer<PDFWidgetFormManager> self(this);
         info.editor->mouseDoubleClickEvent(widget, event, info.mousePosition);
+        if (!self)
+        {
+            return;
+        }
 
         // If mouse is grabbed, then event is accepted always (because
         // we get Press event, when we grabbed the mouse, then we will
@@ -641,11 +660,19 @@ void PDFWidgetFormManager::mouseReleaseEvent(QWidget* widget, QMouseEvent* event
         return;
     }
 
-    MouseEventInfo info = getMouseEventInfo(widget, event->pos());
+    MouseEventInfo info = getMouseEventInfo(widget, event->position());
     if (info.isValid())
     {
         Q_ASSERT(info.editor);
+
+        // A click commits the value (a check box, a button): the application may
+        // delete this manager from the change of the document
+        QPointer<PDFWidgetFormManager> self(this);
         info.editor->mouseReleaseEvent(widget, event, info.mousePosition);
+        if (!self)
+        {
+            return;
+        }
         ungrabMouse(info, event);
     }
 }
@@ -657,7 +684,7 @@ void PDFWidgetFormManager::mouseMoveEvent(QWidget* widget, QMouseEvent* event)
         return;
     }
 
-    MouseEventInfo info = getMouseEventInfo(widget, event->pos());
+    MouseEventInfo info = getMouseEventInfo(widget, event->position());
     if (info.isValid())
     {
         Q_ASSERT(info.editor);
@@ -694,7 +721,7 @@ void PDFWidgetFormManager::wheelEvent(QWidget* widget, QWheelEvent* event)
         return;
     }
 
-    MouseEventInfo info = getMouseEventInfo(widget, event->position().toPoint());
+    MouseEventInfo info = getMouseEventInfo(widget, event->position());
     if (info.isValid())
     {
         Q_ASSERT(info.editor);
@@ -737,9 +764,15 @@ void PDFWidgetFormManager::grabMouse(const MouseEventInfo& info, QMouseEvent* ev
     }
 }
 
-PDFWidgetFormManager::MouseEventInfo PDFWidgetFormManager::getMouseEventInfo(QWidget* widget, QPoint point)
+PDFWidgetFormManager::MouseEventInfo PDFWidgetFormManager::getMouseEventInfo(QWidget* widget, QPointF point)
 {
     MouseEventInfo result;
+
+    // The widgets of a read only form do not react to the user (no focus, no editor)
+    if (isReadOnlyForm())
+    {
+        return result;
+    }
 
     if (isMouseGrabbed())
     {
@@ -839,11 +872,208 @@ QString PDFWidgetFormManager::getTooltip() const
     return QString();
 }
 
+/// Helper of the tab order of the pages (PDFWidgetFormManager::setPageTabOrder)
+class PDFWidgetFormManagerTabOrderHelper
+{
+public:
+    PDFWidgetFormManagerTabOrderHelper() = delete;
+
+    /// Editor on a page with the top left corner of its widget, as the page is displayed
+    /// (y grows downwards, the rotation of the page applied)
+    struct Item
+    {
+        PDFFormFieldWidgetEditor* editor = nullptr;
+        qreal x = 0.0;
+        qreal y = 0.0;
+    };
+
+    /// Returns the displayed top left corner of the rectangle of the page
+    static QPointF getDisplayedTopLeft(const QRectF& rectangle, PageRotation rotation)
+    {
+        // Page space (y up) -> display (y down, the page turned clockwise)
+        qreal x = std::numeric_limits<qreal>::max();
+        qreal y = std::numeric_limits<qreal>::max();
+        for (const QPointF& corner : { rectangle.topLeft(), rectangle.topRight(), rectangle.bottomLeft(), rectangle.bottomRight() })
+        {
+            const qreal u = corner.x();
+            const qreal v = -corner.y();
+            QPointF displayed(u, v);
+            switch (rotation)
+            {
+                case PageRotation::Rotate90:
+                    displayed = QPointF(-v, u);
+                    break;
+                case PageRotation::Rotate180:
+                    displayed = QPointF(-u, -v);
+                    break;
+                case PageRotation::Rotate270:
+                    displayed = QPointF(v, -u);
+                    break;
+                default:
+                    break;
+            }
+            x = qMin(x, displayed.x());
+            y = qMin(y, displayed.y());
+        }
+        return QPointF(x, y);
+    }
+
+    /// Row order: from the top down, in a row from the left
+    static bool isBeforeInRow(const Item& left, const Item& right)
+    {
+        return std::tie(left.y, left.x) < std::tie(right.y, right.x);
+    }
+
+    /// Column order: from the left, in a column from the top down
+    static bool isBeforeInColumn(const Item& left, const Item& right)
+    {
+        return std::tie(left.x, left.y) < std::tie(right.x, right.y);
+    }
+
+    /// Returns true, if the widget annotation is hidden (flags Hidden, NoView)
+    static bool isWidgetHidden(const PDFDocument* document, PDFObjectReference widget)
+    {
+        const PDFDictionary* dictionary = document->getDictionaryFromObject(document->getObjectByReference(widget));
+        if (!dictionary)
+        {
+            return true;
+        }
+
+        PDFDocumentDataLoaderDecorator loader(document);
+        const PDFAnnotation::Flags flags = PDFAnnotation::Flags(int(loader.readIntegerFromDictionary(dictionary, "F", 0)));
+        return flags.testFlag(PDFAnnotation::Hidden) || flags.testFlag(PDFAnnotation::NoView);
+    }
+};
+
+std::vector<PDFFormFieldWidgetEditor*> PDFWidgetFormManager::getTabOrderEditors() const
+{
+    const PDFDocument* document = getDocument();
+    if (!m_isPageTabOrder || !document)
+    {
+        return m_widgetEditors;
+    }
+
+    using H = PDFWidgetFormManagerTabOrderHelper;
+
+    // Editors of the fields, which the user can fill, by their widget annotations
+    std::map<PDFObjectReference, PDFFormFieldWidgetEditor*> editors;
+    for (PDFFormFieldWidgetEditor* editor : m_widgetEditors)
+    {
+        const PDFFormField* formField = editor->getFormWidget()->getParent();
+        if (formField && !isReadOnly(formField) && !H::isWidgetHidden(document, editor->getWidgetAnnotation()))
+        {
+            editors.emplace(editor->getWidgetAnnotation(), editor);
+        }
+    }
+
+    std::vector<PDFFormFieldWidgetEditor*> result;
+    result.reserve(editors.size());
+
+    // Page by page, a widget is taken once (the arrays Annots are untrusted input)
+    const PDFCatalog* catalog = document->getCatalog();
+    const size_t pageCount = catalog->getPageCount();
+    for (size_t pageIndex = 0; pageIndex < pageCount && !editors.empty(); ++pageIndex)
+    {
+        const PDFPage* page = catalog->getPage(pageIndex);
+        if (!page)
+        {
+            continue;
+        }
+
+        std::vector<H::Item> items;
+        for (const PDFObjectReference& annotation : page->getAnnotations())
+        {
+            auto it = editors.find(annotation);
+            if (it == editors.end())
+            {
+                continue;
+            }
+
+            const QPointF topLeft = H::getDisplayedTopLeft(getWidgetRectangle(*it->second->getFormWidget()).normalized(), page->getPageRotation());
+            items.push_back(H::Item{ it->second, topLeft.x(), topLeft.y() });
+            editors.erase(it);
+        }
+
+        switch (page->getTabOrder())
+        {
+            case PageTabOrder::Row:
+                std::stable_sort(items.begin(), items.end(), &H::isBeforeInRow);
+                break;
+
+            case PageTabOrder::Column:
+                std::stable_sort(items.begin(), items.end(), &H::isBeforeInColumn);
+                break;
+
+            default:
+                // S (the structure), A, W and no entry: the order of the annotations
+                break;
+        }
+
+        for (const H::Item& item : items)
+        {
+            result.push_back(item.editor);
+        }
+    }
+
+    // Widgets, which are on no page, at the end in the order of the field tree
+    for (PDFFormFieldWidgetEditor* editor : m_widgetEditors)
+    {
+        if (editors.count(editor->getWidgetAnnotation()) && editors.at(editor->getWidgetAnnotation()) == editor)
+        {
+            result.push_back(editor);
+        }
+    }
+
+    return result;
+}
+
+std::vector<PDFObjectReference> PDFWidgetFormManager::getTabOrder() const
+{
+    std::vector<PDFObjectReference> result;
+    for (const PDFFormFieldWidgetEditor* editor : getTabOrderEditors())
+    {
+        result.push_back(editor->getWidgetAnnotation());
+    }
+    return result;
+}
+
 bool PDFWidgetFormManager::focusNextPrevFormField(bool next)
 {
-    if (m_widgetEditors.empty())
+    if (m_widgetEditors.empty() || isReadOnlyForm())
     {
         return false;
+    }
+
+    if (m_isPageTabOrder)
+    {
+        // The order of the pages; after the last field (before the first one) the focus
+        // leaves the fields and the widget, so the keyboard is never trapped (WCAG 2.1.2)
+        const std::vector<PDFFormFieldWidgetEditor*> order = getTabOrderEditors();
+        if (order.empty())
+        {
+            setFocusToEditor(nullptr);
+            return false;
+        }
+
+        auto it = m_focusedEditor ? std::find(order.cbegin(), order.cend(), m_focusedEditor) : order.cend();
+        size_t index = 0;
+        if (it == order.cend())
+        {
+            index = next ? 0 : order.size() - 1;
+        }
+        else
+        {
+            const size_t current = size_t(std::distance(order.cbegin(), it));
+            if (next ? current + 1 >= order.size() : current == 0)
+            {
+                setFocusToEditor(nullptr);
+                return false;
+            }
+            index = next ? current + 1 : current - 1;
+        }
+
+        setFocusToEditor(order[index]);
+        return true;
     }
 
     std::vector<PDFFormFieldWidgetEditor*>::const_iterator newFocusIterator = m_widgetEditors.cend();
@@ -899,6 +1129,9 @@ void PDFWidgetFormManager::updateFormWidgetEditors()
 {
     setFocusToEditor(nullptr);
     clearEditors();
+
+    // The grab holds an editor, which has been deleted
+    m_mouseGrabInfo = MouseGrabInfo();
 
     for (const PDFFormWidget& widget : getWidgets())
     {
@@ -978,7 +1211,14 @@ void PDFWidgetFormManager::setFocusToEditor(PDFFormFieldWidgetEditor* editor)
     {
         if (m_focusedEditor)
         {
+            // The loss of the focus commits the edited value: the application may
+            // delete the widget (and this manager) from the change of the document
+            QPointer<PDFWidgetFormManager> self(this);
             m_focusedEditor->setFocus(false);
+            if (!self)
+            {
+                return;
+            }
         }
 
         m_focusedEditor = editor;
@@ -1002,6 +1242,16 @@ bool PDFWidgetFormManager::isFocused(PDFObjectReference widget) const
     }
 
     return false;
+}
+
+PDFObjectReference PDFWidgetFormManager::getFocusedWidget() const
+{
+    return m_focusedEditor ? m_focusedEditor->getWidgetAnnotation() : PDFObjectReference();
+}
+
+bool PDFWidgetFormManager::isEditorAt(QWidget* widget, QPoint point)
+{
+    return widget && hasForm() && getDocument() && getMouseEventInfo(widget, point).isValid();
 }
 
 PDFWidgetFormManager::~PDFWidgetFormManager()
@@ -1199,6 +1449,9 @@ void PDFFormFieldAbstractButtonEditor::keyPressEvent(QWidget* widget, QKeyEvent*
         case Qt::Key_Up:
         case Qt::Key_Down:
         {
+            // The key is used here, a selected annotation does not move by it. The event is accepted
+            // first: the loss of the focus commits the value and may delete this editor.
+            event->accept();
             performKeypadNavigation(widget, event);
             break;
         }
@@ -1579,10 +1832,13 @@ void PDFFormFieldComboBoxEditor::setFocusImpl(bool focused)
     }
     else if (!m_formManager->isCommitDisabled())
     {
-        // If text has been changed, then commit it
-        PDFObject object = PDFObjectFactory::createTextString(m_textEdit.getText());
+        // If text has been changed, then commit it (an empty text of a field
+        // without a value is no change - the field has only been visited)
+        const QString text = m_textEdit.getText();
+        PDFObject object = PDFObjectFactory::createTextString(text);
+        const PDFObject& value = m_formWidget.getParent()->getValue();
 
-        if (object != m_formWidget.getParent()->getValue())
+        if (object != value && !(text.isEmpty() && value.isNull()))
         {
             PDFFormField::SetValueParameters parameters;
             parameters.formManager = m_formManager;
@@ -1658,10 +1914,12 @@ void PDFFormFieldTextBoxEditor::setFocusImpl(bool focused)
             text = *committedText;
         }
 
-        // If text has been changed, then commit it
+        // If text has been changed, then commit it (an empty text of a field
+        // without a value is no change - the field has only been visited)
         PDFObject object = PDFObjectFactory::createTextString(text);
+        const PDFObject& value = m_formWidget.getParent()->getValue();
 
-        if (object != m_formWidget.getParent()->getValue())
+        if (object != value && !(text.isEmpty() && value.isNull()))
         {
             PDFFormField::SetValueParameters parameters;
             parameters.formManager = m_formManager;
@@ -1963,7 +2221,8 @@ void PDFListBoxPseudowidget::draw(AnnotationDrawParameters& parameters, bool edi
         parameters.boundingRectangle = parameters.annotation->getRectangle();
     }
 
-    QPalette palette = QApplication::palette();
+    // Selection colors of the application (PDFDrawWidgetProxy::setViewColors) or of its palette
+    const PDFViewColors viewColors = PDFViewColors::getColors(parameters.formManager);
     QTransform matrix = createListBoxTransformMatrix();
     QPainter* painter = parameters.painter;
 
@@ -1981,8 +2240,8 @@ void PDFListBoxPseudowidget::draw(AnnotationDrawParameters& parameters, bool edi
     painter->setFont(m_font);
 
     QColor textColor = parameters.colorConvertor.convert(m_textColor, false, true);
-    QColor highlightTextColor = parameters.colorConvertor.convert(palette.color(QPalette::HighlightedText), false, true);
-    QColor highlightColor = parameters.colorConvertor.convert(palette.color(QPalette::Highlight), false, false);
+    QColor highlightTextColor = parameters.colorConvertor.convert(viewColors.selectionText, false, true);
+    QColor highlightColor = parameters.colorConvertor.convert(viewColors.selection, false, false);
 
     QRectF rect(0, 0, m_widgetRect.width(), m_lineSpacing);
     for (int i = m_topIndex; i < int(m_options.size()); ++i)
@@ -2428,3 +2687,5 @@ void PDFWidgetFormManager::drawFormField(const PDFFormField* formField, Annotati
 }
 
 }   // namespace pdf
+
+#include "moc_pdfwidgetformmanager.cpp"

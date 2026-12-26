@@ -357,6 +357,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
             case PDFImageData::MaskingType::None:
             {
                 QImage image(imageData.getWidth(), imageData.getHeight(), QImage::Format_RGB888);
+                PDFAbstractColorSpace::checkImageAllocated(image);
                 image.fill(QColor(Qt::white));
 
                 unsigned int componentCount = imageData.getComponents();
@@ -380,8 +381,8 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
 
                 auto transformPixelLine = [&](unsigned int i)
                 {
-                    // Is operation being cancelled?
-                    if (PDFOperationControl::isOperationCancelled(operationControl))
+                    // Is operation being canceled?
+                    if (PDFOperationControl::isOperationCanceled(operationControl))
                     {
                         return;
                     }
@@ -448,6 +449,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
             {
                 const bool hasMatte = !softMask.getMatte().empty();
                 QImage image(imageData.getWidth(), imageData.getHeight(), hasMatte ? QImage::Format_RGBA8888_Premultiplied : QImage::Format_RGBA8888);
+                PDFAbstractColorSpace::checkImageAllocated(image);
                 image.fill(QColor(Qt::white));
 
                 unsigned int componentCount = imageData.getComponents();
@@ -474,8 +476,8 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
 
                 auto transformPixelLine = [&](unsigned int i)
                 {
-                    // Is operation being cancelled?
-                    if (PDFOperationControl::isOperationCancelled(operationControl))
+                    // Is operation being canceled?
+                    if (PDFOperationControl::isOperationCanceled(operationControl))
                     {
                         return;
                     }
@@ -560,6 +562,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
             case PDFImageData::MaskingType::ColorKeyMasking:
             {
                 QImage image(imageData.getWidth(), imageData.getHeight(), QImage::Format_RGBA8888);
+                PDFAbstractColorSpace::checkImageAllocated(image);
                 image.fill(QColor(Qt::transparent));
 
                 unsigned int componentCount = imageData.getComponents();
@@ -590,7 +593,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
 
                 auto transformPixelLine = [&](unsigned int i)
                 {
-                    if (PDFOperationControl::isOperationCancelled(operationControl))
+                    if (PDFOperationControl::isOperationCanceled(operationControl))
                     {
                         return;
                     }
@@ -720,6 +723,15 @@ QColor PDFAbstractColorSpace::getCheckedColor(const PDFColor& color, const PDFCM
     return getColor(color, cms, intent, reporter, true);
 }
 
+void PDFAbstractColorSpace::checkImageAllocated(const QImage& image)
+{
+    // Out of memory is a report of an undecodable image, never a write into a null image
+    if (image.isNull())
+    {
+        throw PDFException(PDFTranslationContext::tr("There is not enough memory to decode the image."));
+    }
+}
+
 QImage PDFAbstractColorSpace::createAlphaMask(const PDFImageData& softMask)
 {
     if (softMask.getMaskingType() != PDFImageData::MaskingType::None)
@@ -733,6 +745,7 @@ QImage PDFAbstractColorSpace::createAlphaMask(const PDFImageData& softMask)
     }
 
     QImage image(softMask.getWidth(), softMask.getHeight(), QImage::Format_Alpha8);
+    PDFAbstractColorSpace::checkImageAllocated(image);
 
     unsigned int componentCount = softMask.getComponents();
     if (componentCount != 1)
@@ -748,6 +761,13 @@ QImage PDFAbstractColorSpace::createAlphaMask(const PDFImageData& softMask)
 
     if (softMask.getBitsPerComponent() == 8)
     {
+        // A row of the mask is read by its width (one byte per sample) from getRow, which gives
+        // stride bytes of it
+        if (softMask.getStride() < softMask.getWidth())
+        {
+            throw PDFException(PDFTranslationContext::tr("Invalid stride of soft mask (%1 bytes, the width is %2).").arg(softMask.getStride()).arg(softMask.getWidth()));
+        }
+
         if (decode.empty())
         {
             for (unsigned int i = 0, rowCount = softMask.getHeight(); i < rowCount; ++i)
@@ -2336,6 +2356,7 @@ QImage PDFIndexedColorSpace::getImage(const PDFImageData& imageData,
             case PDFImageData::MaskingType::None:
             {
                 QImage image(imageData.getWidth(), imageData.getHeight(), QImage::Format_RGB888);
+                PDFAbstractColorSpace::checkImageAllocated(image);
                 image.fill(QColor(Qt::white));
 
                 unsigned int componentCount = imageData.getComponents();
@@ -2352,10 +2373,10 @@ QImage PDFIndexedColorSpace::getImage(const PDFImageData& imageData,
 
                 for (unsigned int i = 0, rowCount = imageData.getHeight(); i < rowCount; ++i)
                 {
-                    // Is operation being cancelled?
-                    if (PDFOperationControl::isOperationCancelled(operationControl))
+                    // Is operation being canceled?
+                    if (PDFOperationControl::isOperationCanceled(operationControl))
                     {
-                        throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Operation cancelled!"));
+                        throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Operation canceled!"));
                     }
 
                     reader.seek(i * imageData.getStride());
@@ -2380,6 +2401,7 @@ QImage PDFIndexedColorSpace::getImage(const PDFImageData& imageData,
             {
                 const bool hasMatte = !softMask.getMatte().empty();
                 QImage image(imageData.getWidth(), imageData.getHeight(), hasMatte ? QImage::Format_RGBA8888_Premultiplied : QImage::Format_RGBA8888);
+                PDFAbstractColorSpace::checkImageAllocated(image);
 
                 unsigned int componentCount = imageData.getComponents();
                 PDFBitReader reader(&imageData.getData(), imageData.getBitsPerComponent());
@@ -2398,10 +2420,10 @@ QImage PDFIndexedColorSpace::getImage(const PDFImageData& imageData,
 
                 for (unsigned int i = 0, rowCount = imageData.getHeight(); i < rowCount; ++i)
                 {
-                    // Is operation being cancelled?
-                    if (PDFOperationControl::isOperationCancelled(operationControl))
+                    // Is operation being canceled?
+                    if (PDFOperationControl::isOperationCanceled(operationControl))
                     {
-                        throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Operation cancelled!"));
+                        throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Operation canceled!"));
                     }
 
                     reader.seek(i * imageData.getStride());
@@ -2438,6 +2460,7 @@ QImage PDFIndexedColorSpace::getImage(const PDFImageData& imageData,
             case PDFImageData::MaskingType::ColorKeyMasking:
             {
                 QImage image(imageData.getWidth(), imageData.getHeight(), QImage::Format_RGBA8888);
+                PDFAbstractColorSpace::checkImageAllocated(image);
                 image.fill(QColor(Qt::transparent));
 
                 unsigned int componentCount = imageData.getComponents();
@@ -2770,8 +2793,15 @@ const unsigned char* PDFImageData::getRow(unsigned int rowIndex) const
 {
     const unsigned char* data = reinterpret_cast<const unsigned char*>(m_data.constData());
 
-    Q_ASSERT(rowIndex < m_height);
-    return data + (rowIndex * m_stride);
+    // The producers give stride x height bytes (PDFImage::createImage checks it); a row, whose
+    // stride bytes are not all in the data, is refused in every build (one comparison)
+    const qsizetype rowOffset = qsizetype(rowIndex) * qsizetype(m_stride);
+    if (rowOffset + qsizetype(m_stride) > m_data.size())
+    {
+        throw PDFException(PDFTranslationContext::tr("Row %1 of the image is out of its data.").arg(rowIndex));
+    }
+
+    return data + rowOffset;
 }
 
 bool PDFPatternColorSpace::equals(const PDFAbstractColorSpace* other) const

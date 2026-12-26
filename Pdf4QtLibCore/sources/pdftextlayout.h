@@ -64,6 +64,11 @@ struct PDFTextCharacterInfo
     /// into device space)
     PDFReal fontSize = 0.0;
 
+    /// The box of a character without an outline in its character space (a glyph of a Type 3 font: the
+    /// box of d1, /FontBBox or an estimate - PDFPageContentProcessor, ISO 32000-2, 9.6.4, 9.6.5; B147).
+    /// Empty: no box is known, the character has a box of zero size at its position.
+    QRectF glyphBox;
+
     /// Transformation matrix from character space to device space
     QTransform matrix;
 };
@@ -330,6 +335,12 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFFindResult
     /// Context (text before and after match)
     QString context;
 
+    /// Position of the matched text in the context (-1, if it is not known)
+    qsizetype contextMatchStart = -1;
+
+    /// Length of the matched text in the context
+    qsizetype contextMatchLength = 0;
+
     /// Matched selection (can be multiple items, if selection
     /// is spanned between multiple blocks)
     PDFTextSelectionItems textSelectionItems;
@@ -354,14 +365,33 @@ public:
     };
     Q_DECLARE_FLAGS(FlowFlags, FlowFlag)
 
+    /// Maximal number of the characters of the line taken into the context of an
+    /// occurrence before it and after it (a hostile page may have a single line of
+    /// millions of characters: the contexts of its occurrences would take the whole
+    /// line each, in memory and in time)
+    static constexpr size_t MAXIMUM_CONTEXT_LENGTH = 256;
+
     /// Finds simple text in current text flow. All text occurences are returned.
     /// \param text Text to be found
     /// \param caseSensitivity Case sensitivity
     PDFFindResults find(const QString& text, Qt::CaseSensitivity caseSensitivity) const;
 
+    /// Finds simple text in current text flow, at most \p maximumResults occurrences
+    /// (the first ones) are returned.
+    /// \param text Text to be found
+    /// \param caseSensitivity Case sensitivity
+    /// \param maximumResults Maximal number of the occurrences
+    PDFFindResults find(const QString& text, Qt::CaseSensitivity caseSensitivity, size_t maximumResults) const;
+
     /// Finds regular expression matches in current text flow. All text occurences are returned.
     /// \param expression Regular expression to be matched
     PDFFindResults find(const QRegularExpression& expression) const;
+
+    /// Finds regular expression matches in current text flow, at most \p maximumResults
+    /// occurrences (the first ones) are returned.
+    /// \param expression Regular expression to be matched
+    /// \param maximumResults Maximal number of the occurrences
+    PDFFindResults find(const QRegularExpression& expression, size_t maximumResults) const;
 
     /// Returns whole text for this text flow
     QString getText() const { return m_text; }
@@ -394,10 +424,18 @@ private:
     /// \param length Length of text selection
     PDFTextSelectionItems getTextSelectionItems(size_t index, size_t length) const;
 
-    /// Returns context for text selection (or empty string, if text selection is empty)
+    /// Returns context for text selection (or empty string, if text selection is empty):
+    /// the line of the selection, at most MAXIMUM_CONTEXT_LENGTH characters before
+    /// it and after it
     /// \param index Index of text selection subrange
     /// \param length Length of text selection
-    QString getContext(size_t index, size_t length) const;
+    /// \param[out] matchStart Position of the text selection in the context (optional)
+    QString getContext(size_t index, size_t length, qsizetype* matchStart = nullptr) const;
+
+    /// Fills the result of a match of the text at \p index of \p length characters.
+    /// \returns false, if the match is empty or out of the text, or it has no
+    /// counterpart in the real text (then the result must not be used)
+    bool fillFindResult(PDFFindResult& result, qsizetype index, qsizetype length) const;
 
     QString m_text;
     QRectF m_boundingBox;
@@ -608,11 +646,19 @@ public:
     /// \param matrix Matrix which translates from page space to device space
     QPainterPath prepareGeometry(PDFInteger pageIndex, PDFTextLayoutGetter& textLayoutGetter, const QTransform& matrix, QPolygonF* quadrilaterals);
 
+    /// Color of the theme of the application (bg/accent-subtle of the new application):
+    /// the selection is filled by it as it is (multiplied with the page, the text stays
+    /// readable), without a border and without the colors of the items. An invalid color
+    /// (the default) draws the colors of the items with a darker border (the old applications).
+    // TODO(remove-old-apps): the colored items with the border go for the text selection of the user
+    void setThemeColor(const QColor& color) { m_themeColor = color; }
+
 private:
     static constexpr const PDFReal HEIGHT_INCREASE_FACTOR = 0.40;
     static constexpr const PDFReal SELECTION_ALPHA = 0.25;
 
     const PDFTextSelection* m_selection;
+    QColor m_themeColor;
 };
 
 /// Storage for text layouts of all pages of a document. Layouts are stored

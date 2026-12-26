@@ -44,6 +44,7 @@
 #include <QTextEdit>
 #include <QLabel>
 
+#include <array>
 #include <map>
 #include <set>
 #include <functional>
@@ -78,6 +79,10 @@ private slots:
     void escapeClearsSelection();
     void selectAllShortcut();
     void arrowKeysNudgeSelection();
+    void arrowKeysClaimedFromShortcuts();
+    void keysOfApplication();
+    void pointKeysClaimedFromShortcuts();
+    void editFilterKeepsSelectionOnPage();
     void clipboardRoundTrip();
     void cutRemovesAnnotations();
     void resizeHandleScalesSelection();
@@ -137,6 +142,7 @@ private slots:
     void geometryDialogFromMenu();
     void propertiesDialogRectangle();
     void propertiesModelAttributes();
+    void propertiesDialogDocumentReplaced();
     void selectionIsDrawn();
 
 private:
@@ -416,6 +422,18 @@ struct SelectionFixture
     }
 };
 
+/// An open tool of the application, which edits the annotations of the page by the manager
+/// (PDFWidgetAnnotationManager::setEditFilter, as Redact Content its marks): every annotation,
+/// moved and resized only, the selection frame of the manager
+class MoveResizeEditFilter : public IAnnotationEditFilter
+{
+public:
+    virtual bool isAnnotationEditable(const PDFAnnotation* annotation) const override { return annotation != nullptr; }
+    virtual PDFAnnotationManipulator::Capabilities getAnnotationCapabilities(const PDFAnnotation*) const override { return PDFAnnotationManipulator::Capabilities(PDFAnnotationManipulator::Move | PDFAnnotationManipulator::Resize); }
+    virtual QString getEditHint(const PDFAnnotation*) const override { return QString(); }
+    virtual SelectionOutline getSelectionOutline(const PDFAnnotation*) const override { return SelectionOutline(); }
+};
+
 /// Document with two squares, the first one at (50, 50, 60, 40), the second one at (150, 150, 40, 40)
 struct TwoSquares
 {
@@ -582,6 +600,179 @@ void AnnotationSelectionTest::arrowKeysNudgeSelection()
 
     // The second square is untouched
     QVERIFY(SelectionFixture::fuzzyCompare(fixture.rectangle(squares.second), QRectF(150, 150, 40, 40)));
+}
+
+void AnnotationSelectionTest::arrowKeysClaimedFromShortcuts()
+{
+    // The new application scrolls the page by actions with the shortcuts Up and Down: the arrows, which move the
+    // selection, are claimed before them, also while a tool edits the selection (setEditFilter; Redact Content). Without
+    // a selection, with a locked annotation and with Ctrl or Alt they stay shortcuts.
+    const auto isClaimed = [](SelectionFixture& fixture, Qt::Key key, Qt::KeyboardModifiers modifiers)
+    {
+        QKeyEvent shortcutOverride(QEvent::ShortcutOverride, key, modifiers);
+        shortcutOverride.ignore();
+        fixture.annotations.shortcutOverrideEvent(&fixture.widget, &shortcutOverride);
+        return shortcutOverride.isAccepted();
+    };
+    const std::array<Qt::Key, 4> arrows = { Qt::Key_Left, Qt::Key_Right, Qt::Key_Up, Qt::Key_Down };
+
+    TwoSquares squares;
+    MoveResizeEditFilter filter;
+    for (const bool hasFilter : { false, true })
+    {
+        SelectionFixture fixture(squares.document);
+        if (hasFilter)
+        {
+            fixture.annotations.setEditFilter(&filter);
+        }
+        for (const Qt::Key key : arrows)
+        {
+            QVERIFY(!isClaimed(fixture, key, Qt::NoModifier));
+        }
+        fixture.annotations.setSelectedAnnotations({ squares.first });
+        for (const Qt::Key key : arrows)
+        {
+            QVERIFY(isClaimed(fixture, key, Qt::NoModifier));
+            QVERIFY(isClaimed(fixture, key, Qt::ShiftModifier));
+            QVERIFY(isClaimed(fixture, key, Qt::KeypadModifier));
+            QVERIFY(!isClaimed(fixture, key, Qt::ControlModifier));
+        }
+        QVERIFY(!isClaimed(fixture, Qt::Key_Up, Qt::AltModifier));
+        QVERIFY(!isClaimed(fixture, Qt::Key_PageDown, Qt::NoModifier));
+    }
+
+    PDFDocumentBuilder builder(&squares.document);
+    SelectionFixture::setEntry(builder, squares.first, "F", PDFObject::createInteger(PDFAnnotation::Locked));
+    PDFDocument lockedDocument = builder.build();
+    SelectionFixture fixture(lockedDocument);
+    fixture.annotations.setSelectedAnnotations({ squares.first });
+    QVERIFY(fixture.annotations.hasSelection());
+    QVERIFY(!isClaimed(fixture, Qt::Key_Up, Qt::NoModifier));
+}
+
+void AnnotationSelectionTest::keysOfApplication()
+{
+    // An application, whose commands have keys of the user (setKeySequences): only these keys act on the selection, the
+    // others stay with the shortcuts of the application. Without the keys everything is as in the old applications.
+    using KeyCommand = PDFWidgetAnnotationManager::KeyCommand;
+    const auto isClaimed = [](SelectionFixture& fixture, Qt::Key key, Qt::KeyboardModifiers modifiers)
+    {
+        QKeyEvent shortcutOverride(QEvent::ShortcutOverride, key, modifiers);
+        shortcutOverride.ignore();
+        fixture.annotations.shortcutOverrideEvent(&fixture.widget, &shortcutOverride);
+        return shortcutOverride.isAccepted();
+    };
+    TwoSquares squares;
+    SelectionFixture fixture(squares.document);
+    fixture.annotations.setSelectedAnnotations({ squares.first });
+    QVERIFY(isClaimed(fixture, Qt::Key_C, Qt::ControlModifier));
+
+    fixture.annotations.setKeySequences(KeyCommand::Copy, { QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Y) });
+    fixture.annotations.setKeySequences(KeyCommand::Cut, { });
+    fixture.annotations.setKeySequences(KeyCommand::SelectAll, { QKeySequence(Qt::Key_F7) });
+    fixture.annotations.setKeySequences(KeyCommand::Delete, { QKeySequence(Qt::Key_F8) });
+    QVERIFY(!isClaimed(fixture, Qt::Key_C, Qt::ControlModifier));
+    QVERIFY(!isClaimed(fixture, Qt::Key_X, Qt::ControlModifier));
+    QVERIFY(isClaimed(fixture, Qt::Key_Y, Qt::ControlModifier | Qt::AltModifier));
+
+    QApplication::clipboard()->clear(QClipboard::Clipboard);
+    fixture.key(Qt::Key_C, Qt::ControlModifier);
+    fixture.key(Qt::Key_X, Qt::ControlModifier);
+    fixture.key(Qt::Key_Delete);
+    QVERIFY(!fixture.annotations.canPasteAnnotations());
+    QCOMPARE(fixture.modificationCount, 0);
+    fixture.key(Qt::Key_Y, Qt::ControlModifier | Qt::AltModifier);
+    QVERIFY(fixture.annotations.canPasteAnnotations());
+    fixture.key(Qt::Key_A, Qt::ControlModifier);
+    QCOMPARE(fixture.annotations.getSelectedAnnotations().size(), size_t(1));
+    fixture.key(Qt::Key_F7);
+    QCOMPARE(fixture.annotations.getSelectedAnnotations().size(), size_t(2));
+    fixture.key(Qt::Key_F8);
+    QCOMPARE(fixture.modificationCount, 1);
+    QVERIFY(fixture.pageAnnotations().empty());
+}
+
+void AnnotationSelectionTest::pointKeysClaimedFromShortcuts()
+{
+    // Delete and Insert belong to the point selected by the keyboard (Alt + arrow): an application with the shortcut
+    // Delete would remove the whole annotation. Without such a point they stay shortcuts.
+    PDFDocumentBuilder builder;
+    const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
+    const QPolygonF square = { QPointF(50, 50), QPointF(150, 50), QPointF(150, 150), QPointF(50, 150) };
+    const PDFObjectReference polygon = builder.createAnnotationPolygon(page, square, 1.0, Qt::yellow, Qt::black, "Title", "Subject", "Contents");
+    SelectionFixture fixture(builder.build());
+    const auto isClaimed = [&fixture](Qt::Key key)
+    {
+        QKeyEvent shortcutOverride(QEvent::ShortcutOverride, key, Qt::NoModifier);
+        shortcutOverride.ignore();
+        fixture.annotations.shortcutOverrideEvent(&fixture.widget, &shortcutOverride);
+        return shortcutOverride.isAccepted();
+    };
+    fixture.annotations.setSelectedAnnotations({ polygon });
+    QVERIFY(fixture.annotations.getSelectionKeyState().hasPoints);
+    QVERIFY(!fixture.annotations.getSelectionKeyState().isPointActive);
+    QVERIFY(!isClaimed(Qt::Key_Delete));
+    QVERIFY(!isClaimed(Qt::Key_Insert));
+
+    QVERIFY(fixture.key(Qt::Key_Right, Qt::AltModifier));
+    QVERIFY(fixture.annotations.getSelectionKeyState().isPointActive);
+    QVERIFY(isClaimed(Qt::Key_Delete));
+    QVERIFY(isClaimed(Qt::Key_Insert));
+    QVERIFY(fixture.key(Qt::Key_Delete));
+    QCOMPARE(fixture.pageAnnotations().size(), size_t(1));
+    QCOMPARE(fixture.numbers(polygon, "Vertices").size(), size_t(6));
+}
+
+void AnnotationSelectionTest::editFilterKeepsSelectionOnPage()
+{
+    // An annotation of an open tool (setEditFilter; a mark of Redact Content, owner 2026-11-17: "a mark
+    // stays on its page") is kept inside of the crop box of its page (here the media box 0 0 300 300) by
+    // the arrows as by a drag of the mouse; at the edge an arrow changes nothing. Without a filter the
+    // arrows move an annotation off the page as before.
+    TwoSquares squares;
+    {
+        SelectionFixture fixture(squares.document);
+        fixture.annotations.setSelectedAnnotations({ squares.second });
+        for (int i = 0; i < 20; ++i)
+        {
+            QVERIFY(fixture.key(Qt::Key_Right, Qt::ShiftModifier));
+        }
+        QVERIFY(SelectionFixture::fuzzyCompare(fixture.rectangle(squares.second), QRectF(350, 150, 40, 40), 0.05));
+        QCOMPARE(fixture.modificationCount, 20);
+    }
+
+    MoveResizeEditFilter filter;
+    SelectionFixture fixture(squares.document);
+    fixture.annotations.setEditFilter(&filter);
+    fixture.annotations.setSelectedAnnotations({ squares.second });
+    QVERIFY(fixture.annotations.getSelectionCapabilities().testFlag(PDFAnnotationManipulator::Move));
+
+    // 10 pt by Shift + arrow: the right edge 190 reaches 300 by 11 steps, the next ones change nothing
+    for (int i = 0; i < 20; ++i)
+    {
+        QVERIFY(fixture.key(Qt::Key_Right, Qt::ShiftModifier));
+    }
+    QVERIFY(SelectionFixture::fuzzyCompare(fixture.rectangle(squares.second), QRectF(260, 150, 40, 40), 0.05));
+    QCOMPARE(fixture.modificationCount, 11);
+
+    // Down on the screen is down on the page: the bottom 150 reaches 0 by 15 steps
+    for (int i = 0; i < 20; ++i)
+    {
+        QVERIFY(fixture.key(Qt::Key_Down, Qt::ShiftModifier));
+    }
+    QVERIFY(SelectionFixture::fuzzyCompare(fixture.rectangle(squares.second), QRectF(260, 0, 40, 40), 0.05));
+    QCOMPARE(fixture.modificationCount, 26);
+
+    // A drag of the annotation far beyond the left edge of the page stops at the edge (without Ctrl,
+    // which copies the selection of a filter, owner 2026-11-18)
+    QVERIFY(fixture.press(fixture.device(QPointF(280, 20)), Qt::NoModifier));
+    QVERIFY(fixture.move(fixture.device(QPointF(140, 20)), Qt::NoModifier));
+    QVERIFY(fixture.move(fixture.device(QPointF(-200, 20)), Qt::NoModifier));
+    QVERIFY(fixture.release(fixture.device(QPointF(-200, 20)), Qt::NoModifier));
+    QVERIFY(SelectionFixture::fuzzyCompare(fixture.rectangle(squares.second), QRectF(0, 0, 40, 40), 0.05));
+    QCOMPARE(fixture.modificationCount, 27);
+
+    fixture.annotations.setEditFilter(nullptr);
 }
 
 void AnnotationSelectionTest::clipboardRoundTrip()
@@ -2148,7 +2339,7 @@ void AnnotationSelectionTest::geometryDialogFromMenu()
     // Counterclockwise rotation around the point (50, 50)
     QVERIFY(SelectionFixture::fuzzyCompare(fixture.rectangle(square), QRectF(10, 50, 40, 60), 0.01));
 
-    // The dialog is cancelled
+    // The dialog is canceled
     QVERIFY(SelectionFixture::triggerMenuAction([&]() { fixture.press(fixture.device(QPointF(30, 80)), Qt::NoModifier, Qt::RightButton); }, "Geometry...", nullptr));
     QVERIFY(!SelectionFixture::triggerMenuAction([&]() { fixture.press(fixture.device(QPointF(30, 80)), Qt::NoModifier, Qt::RightButton); }, "No Such Action", nullptr));
     QCOMPARE(fixture.modificationCount, 2);
@@ -2228,7 +2419,7 @@ void AnnotationSelectionTest::propertiesDialogRectangle()
     QVERIFY(std::abs(vertices[0] - (expectedRectangle.left() + margin)) < 0.01 && std::abs(vertices[1] - (expectedRectangle.top() + margin)) < 0.01);
     QVERIFY(std::abs(vertices[4] - (expectedRectangle.right() - margin)) < 0.01 && std::abs(vertices[5] - (expectedRectangle.bottom() - margin)) < 0.01);
 
-    // The dialog is cancelled
+    // The dialog is canceled
     QVERIFY(SelectionFixture::triggerMenuAction([&]() { fixture.press(fixture.device(QPointF(vertices[0] + 20, vertices[1] + 20)), Qt::NoModifier, Qt::RightButton); }, "Edit...", nullptr));
     QCOMPARE(fixture.modificationCount, 1);
 }
@@ -2241,6 +2432,16 @@ void AnnotationSelectionTest::propertiesModelAttributes()
                                                                  "Title", "Subject", "Contents", AnnotationLineEnding::None, AnnotationLineEnding::None);
     const PDFObjectReference freeText = builder.createAnnotationFreeText(page, QRectF(150, 200, 100, 50), "Title", "Subject", "Contents", Qt::AlignLeft);
     const PDFObjectReference note = builder.createAnnotationText(page, QRectF(50, 50, 20, 20), TextAnnotationIcon::Note, "Title", "Subject", "Contents", false);
+
+    // A free text annotation, whose border style is an indirect object
+    const PDFObjectReference indirectFreeText = builder.createAnnotationFreeText(page, QRectF(150, 100, 100, 50), "Title", "Subject", "Contents", Qt::AlignLeft);
+    PDFObjectFactory borderStyleFactory;
+    borderStyleFactory.beginDictionary();
+    borderStyleFactory.beginDictionaryItem("W");
+    borderStyleFactory << 7.0;
+    borderStyleFactory.endDictionaryItem();
+    borderStyleFactory.endDictionary();
+    SelectionFixture::setEntry(builder, indirectFreeText, "BS", PDFObject::createReference(builder.addObject(borderStyleFactory.takeObject())));
     const PDFDocument document = builder.build();
 
     // The functions of the model are public in its base class
@@ -2313,6 +2514,86 @@ void AnnotationSelectionTest::propertiesModelAttributes()
     model.setEditedObject(object);
     QCOMPARE(loader.readNumber(baseModel.getValue(captionAlong, true), 0.0), -3.0);
     QCOMPARE(loader.readNumber(baseModel.getValue(captionPerpendicular, true), 0.0), 5.0);
+
+    // The model always has a storage: an empty one, until the storage of the document is
+    // set - a reference of the edited object is a null object then (no call through null)
+    QVERIFY(baseModel.getStorage());
+    model.setEditedObject(document.getObjectByReference(indirectFreeText));
+    QVERIFY(document.getDictionaryFromObject(model.getEditedObject())->get("BS").isReference());
+    QVERIFY(baseModel.getValue(borderWidth, true).isNull());
+    baseModel.setStorage(&document.getStorage());
+    QCOMPARE(baseModel.getStorage(), &document.getStorage());
+    QCOMPARE(loader.readNumber(baseModel.getValue(borderWidth, true), 0.0), 7.0);
+    baseModel.setStorage(nullptr);
+    QVERIFY(baseModel.getStorage());
+    QVERIFY(baseModel.getValue(borderWidth, true).isNull());
+}
+
+void AnnotationSelectionTest::propertiesDialogDocumentReplaced()
+{
+    // The properties dialog of the old applications (Enter on the selected annotation) runs its
+    // own event loop, in which the document can be replaced and destroyed (the automatic reload
+    // of the file): the model of the dialog must not resolve the references of the annotation by
+    // the storage of the destroyed document (a use after free)
+    PDFDocumentBuilder builder;
+    const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
+    const PDFObjectReference freeText = builder.createAnnotationFreeText(page, QRectF(150, 100, 100, 50), "Title", "Subject", "Contents", Qt::AlignLeft);
+    PDFObjectFactory borderStyleFactory;
+    borderStyleFactory.beginDictionary();
+    borderStyleFactory.beginDictionaryItem("W");
+    borderStyleFactory << 7.0;
+    borderStyleFactory.endDictionaryItem();
+    borderStyleFactory.endDictionary();
+    SelectionFixture::setEntry(builder, freeText, "BS", PDFObject::createReference(builder.addObject(borderStyleFactory.takeObject())));
+    SelectionFixture fixture(builder.build());
+    fixture.annotations.setSelectedAnnotations({ freeText });
+    QVERIFY(!fixture.annotations.isUserInterfaceDelegated());
+
+    const PDFObjectStorage* oldStorage = &fixture.document->getStorage();
+    bool isDialogHandled = false;
+    bool hasModel = false;
+    bool isOldStorageUsed = true;
+    PDFReal borderWidthValue = 0.0;
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, [&]()
+    {
+        QDialog* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog || isDialogHandled)
+        {
+            return;
+        }
+        isDialogHandled = true;
+
+        // Another document replaces the edited one, which is destroyed
+        PDFDocumentBuilder otherBuilder;
+        otherBuilder.appendPage(QRectF(0, 0, 200, 200));
+        fixture.document.reset(new PDFDocument(otherBuilder.build()));
+        fixture.apply(PDFModifiedDocument(fixture.document, nullptr));
+
+        // The model still resolves the indirect border style of the edited annotation
+        if (PDFObjectEditorAbstractModel* model = dialog->findChild<PDFObjectEditorAbstractModel*>())
+        {
+            hasModel = true;
+            isOldStorageUsed = model->getStorage() == oldStorage;
+            for (size_t i = 0; !isOldStorageUsed && i < model->getAttributeCount(); ++i)
+            {
+                if (model->getAttributeSubcategory(i) == "Border Style" && model->getAttributeName(i) == "Width")
+                {
+                    PDFDocumentDataLoaderDecorator loader(model->getStorage());
+                    borderWidthValue = loader.readNumber(model->getValue(i, true), 0.0);
+                }
+            }
+        }
+        dialog->reject();
+    });
+    timer.start(10);
+    QVERIFY(fixture.key(Qt::Key_Return));
+    timer.stop();
+    QVERIFY(isDialogHandled);
+    QVERIFY(hasModel);
+    QVERIFY(!isOldStorageUsed);
+    QCOMPARE(borderWidthValue, 7.0);
+    QCOMPARE(fixture.modificationCount, 0);
 }
 
 void AnnotationSelectionTest::partsAreDrawnByMouse()

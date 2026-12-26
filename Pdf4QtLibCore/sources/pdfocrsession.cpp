@@ -26,10 +26,15 @@
 #include "pdfdocument.h"
 #include "pdfcatalog.h"
 #include "pdfconstants.h"
+#include "pdfexecutionpolicy.h"
 
 #include <QRegularExpression>
+#include <QThreadPool>
 
 #include <algorithm>
+#include <limits>
+#include <set>
+#include <utility>
 
 namespace pdf
 {
@@ -270,6 +275,115 @@ void PDFOCRSession::clearPageResult(PDFInteger pageIndex)
     Q_EMIT pageChanged(pageIndex);
 }
 
+void PDFOCRSession::renumberPages(const std::map<PDFInteger, PDFInteger>& renumbering, const std::set<PDFInteger>& removedPages)
+{
+    if (renumbering.empty() && removedPages.empty())
+    {
+        return;
+    }
+
+    // The removed records go with their history (bounded by the steps of the history)
+    bool isHistoryChanged = false;
+    for (const PDFInteger pageIndex : removedPages)
+    {
+        const size_t oldCount = m_undoSteps.size() + m_redoSteps.size();
+        auto containsPage = [pageIndex](const UndoStep& step)
+        {
+            auto isPage = [pageIndex](const auto& item) { return item.first == pageIndex; };
+            return std::any_of(step.before.begin(), step.before.end(), isPage) || std::any_of(step.after.begin(), step.after.end(), isPage);
+        };
+        std::erase_if(m_undoSteps, containsPage);
+        std::erase_if(m_redoSteps, containsPage);
+        isHistoryChanged = isHistoryChanged || oldCount != m_undoSteps.size() + m_redoSteps.size();
+        m_pages.erase(pageIndex);
+
+        // J-1: the exception of a removed record of no page (a parking index) goes with it
+        if (pageIndex < 0)
+        {
+            m_pageOverrides.erase(pageIndex);
+        }
+    }
+
+    // The moved records are taken out first, so a move to an index, which is moved away itself,
+    // finds it free. R12a-5, J-1: the page exception of a moved record (languages, layout, rotation,
+    // perspective) moves with it, also to a parking index (a page the document does not have) - it is
+    // the work of the record and comes back with it (a caller that keeps the page as well,
+    // PDFOCRDocumentState::setPageResult, puts it back on the page). An exception of a page without a
+    // record stays at its index.
+    std::map<PDFInteger, PDFOCRPageResult> moved;
+    std::map<PDFInteger, PDFOCRPageOverride> movedOverrides;
+    for (const auto& [from, to] : renumbering)
+    {
+        auto it = m_pages.find(from);
+        if (it != m_pages.end())
+        {
+            moved.insert_or_assign(to, std::move(it->second));
+            m_pages.erase(it);
+
+            auto overrideIt = m_pageOverrides.find(from);
+            if (overrideIt != m_pageOverrides.end())
+            {
+                movedOverrides.insert_or_assign(to, std::move(overrideIt->second));
+                m_pageOverrides.erase(overrideIt);
+            }
+        }
+    }
+    for (auto& [to, pageOverride] : movedOverrides)
+    {
+        m_pageOverrides.insert_or_assign(to, std::move(pageOverride));
+    }
+
+    std::map<PDFInteger, QString> labels;
+    for (const auto& [from, to] : renumbering)
+    {
+        Q_UNUSED(from);
+        labels[to] = (m_document && to >= 0) ? PDFOCRPagePreparer::getPageLabel(m_document, to) : QString();
+    }
+
+    for (auto& [to, page] : moved)
+    {
+        page.pageIndex = to;
+        if (to >= 0)
+        {
+            page.pageLabel = labels[to];
+        }
+        m_pages.insert_or_assign(to, std::move(page));
+    }
+
+    // The history moves with the pages
+    auto renumberSnapshot = [&renumbering, &labels](std::vector<std::pair<PDFInteger, PDFOCRPageResult>>& snapshot)
+    {
+        for (auto& item : snapshot)
+        {
+            auto it = renumbering.find(item.first);
+            if (it != renumbering.end())
+            {
+                item.first = it->second;
+                item.second.pageIndex = it->second;
+                if (it->second >= 0)
+                {
+                    item.second.pageLabel = labels[it->second];
+                }
+            }
+        }
+    };
+    for (std::vector<UndoStep>* steps : { &m_undoSteps, &m_redoSteps })
+    {
+        for (UndoStep& step : *steps)
+        {
+            renumberSnapshot(step.before);
+            renumberSnapshot(step.after);
+        }
+    }
+
+    setDirty(true);
+    Q_EMIT pagesChanged();
+    if (isHistoryChanged)
+    {
+        Q_EMIT undoRedoChanged();
+    }
+}
+
 void PDFOCRSession::setBlankDetectionOverridden(PDFInteger pageIndex, bool overridden)
 {
     PDFOCRPageResult& page = getOrCreatePage(pageIndex);
@@ -322,8 +436,9 @@ bool PDFOCRSession::edit(const std::vector<PDFInteger>& pages, const QString& te
         return false;
     }
 
-    for (PDFInteger pageIndex : pages)
+    for (size_t i = 0; i < pages.size(); ++i)
     {
+        const PDFInteger pageIndex = pages[i];
         PDFOCRPageResult& page = getOrCreatePage(pageIndex);
         page.isModified = true;
 
@@ -331,6 +446,21 @@ bool PDFOCRSession::edit(const std::vector<PDFInteger>& pages, const QString& te
         // conflicts with the masks, so the flags are recomputed after every step (REGION-05)
         PDFOCRPagePreparer::updateExcludedRegionFlags(page);
         step.after.emplace_back(pageIndex, page);
+
+        // A flag the step changed itself is undone with it
+        if (step.before[i].second.reviewOnly != page.reviewOnly)
+        {
+            step.reviewOnlyPages.push_back(pageIndex);
+        }
+    }
+
+    for (const auto& item : step.before)
+    {
+        step.byteSize += getEstimatedSize(item.second);
+    }
+    for (const auto& item : step.after)
+    {
+        step.byteSize += getEstimatedSize(item.second);
     }
 
     m_undoSteps.push_back(std::move(step));
@@ -339,6 +469,7 @@ bool PDFOCRSession::edit(const std::vector<PDFInteger>& pages, const QString& te
         m_undoSteps.erase(m_undoSteps.begin());
     }
     m_redoSteps.clear();
+    trimUndoSteps();
 
     setDirty(true);
     for (PDFInteger pageIndex : pages)
@@ -349,19 +480,28 @@ bool PDFOCRSession::edit(const std::vector<PDFInteger>& pages, const QString& te
     return true;
 }
 
-void PDFOCRSession::applyStep(const std::vector<std::pair<PDFInteger, PDFOCRPageResult>>& snapshot)
+void PDFOCRSession::applyStep(const std::vector<std::pair<PDFInteger, PDFOCRPageResult>>& snapshot, const std::vector<PDFInteger>& reviewOnlyPages)
 {
     for (const auto& item : snapshot)
     {
-        // Properties, which are not part of the editing history, are kept
+        // Properties, which are not part of the editing history, are kept: the fingerprint binds
+        // the record to the content of the page (an apply rebinds it), it is no part of an edit
         std::optional<bool> blankDetectionOverridden;
         std::optional<bool> reviewOnly;
+        std::optional<QByteArray> pageFingerprint;
         bool isStale = false;
         auto it = m_pages.find(item.first);
         if (it != m_pages.end())
         {
             blankDetectionOverridden = it->second.blankDetectionOverridden;
-            reviewOnly = it->second.reviewOnly;
+            if (std::find(reviewOnlyPages.cbegin(), reviewOnlyPages.cend(), item.first) == reviewOnlyPages.cend())
+            {
+                reviewOnly = it->second.reviewOnly;
+            }
+            if (!it->second.pageFingerprint.isEmpty())
+            {
+                pageFingerprint = it->second.pageFingerprint;
+            }
             isStale = it->second.state == PDFOCRPageState::Stale;
         }
 
@@ -375,6 +515,10 @@ void PDFOCRSession::applyStep(const std::vector<std::pair<PDFInteger, PDFOCRPage
         if (reviewOnly)
         {
             page.reviewOnly = *reviewOnly;
+        }
+        if (pageFingerprint)
+        {
+            page.pageFingerprint = *pageFingerprint;
         }
         if (isStale && page.hasResult())
         {
@@ -398,6 +542,35 @@ QString PDFOCRSession::getUndoText() const
 QString PDFOCRSession::getRedoText() const
 {
     return canRedo() ? m_redoSteps.back().text : QString();
+}
+
+std::vector<PDFInteger> PDFOCRSession::getStepPages(const UndoStep& step)
+{
+    // A step holds the same pages before and after; both are read, so a step is never
+    // judged by a part of its records
+    std::vector<PDFInteger> pages;
+    pages.reserve(step.before.size() + step.after.size());
+    for (const auto& item : step.before)
+    {
+        pages.push_back(item.first);
+    }
+    for (const auto& item : step.after)
+    {
+        pages.push_back(item.first);
+    }
+    std::sort(pages.begin(), pages.end());
+    pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
+    return pages;
+}
+
+std::vector<PDFInteger> PDFOCRSession::getUndoPages() const
+{
+    return canUndo() ? getStepPages(m_undoSteps.back()) : std::vector<PDFInteger>();
+}
+
+std::vector<PDFInteger> PDFOCRSession::getRedoPages() const
+{
+    return canRedo() ? getStepPages(m_redoSteps.back()) : std::vector<PDFInteger>();
 }
 
 bool PDFOCRSession::isStepApplicable(const UndoStep& step) const
@@ -443,7 +616,8 @@ void PDFOCRSession::undo()
     m_redoSteps.push_back(std::move(m_undoSteps.back()));
     m_undoSteps.pop_back();
     const auto snapshot = m_redoSteps.back().before;
-    applyStep(snapshot);
+    const auto reviewOnlyPages = m_redoSteps.back().reviewOnlyPages;
+    applyStep(snapshot, reviewOnlyPages);
 }
 
 void PDFOCRSession::redo()
@@ -456,7 +630,8 @@ void PDFOCRSession::redo()
     m_undoSteps.push_back(std::move(m_redoSteps.back()));
     m_redoSteps.pop_back();
     const auto snapshot = m_undoSteps.back().after;
-    applyStep(snapshot);
+    const auto reviewOnlyPages = m_undoSteps.back().reviewOnlyPages;
+    applyStep(snapshot, reviewOnlyPages);
 }
 
 void PDFOCRSession::clearHistory()
@@ -464,6 +639,70 @@ void PDFOCRSession::clearHistory()
     m_undoSteps.clear();
     m_redoSteps.clear();
     Q_EMIT undoRedoChanged();
+}
+
+void PDFOCRSession::setUndoByteBudget(qint64 bytes)
+{
+    m_undoByteBudget = qMax(bytes, qint64(1));
+    if (!m_undoSteps.empty())
+    {
+        const size_t oldCount = m_undoSteps.size();
+        trimUndoSteps();
+        if (oldCount != m_undoSteps.size())
+        {
+            Q_EMIT undoRedoChanged();
+        }
+    }
+}
+
+qint64 PDFOCRSession::getUndoByteSize() const
+{
+    qint64 size = 0;
+    for (const UndoStep& step : m_undoSteps)
+    {
+        size += step.byteSize;
+    }
+    return size;
+}
+
+void PDFOCRSession::trimUndoSteps()
+{
+    // Bounded by MaximumUndoSteps; the newest step always stays
+    qint64 size = getUndoByteSize();
+    size_t dropCount = 0;
+    while (dropCount + 1 < m_undoSteps.size() && size > m_undoByteBudget)
+    {
+        size -= m_undoSteps[dropCount].byteSize;
+        ++dropCount;
+    }
+    if (dropCount > 0)
+    {
+        m_undoSteps.erase(m_undoSteps.begin(), std::next(m_undoSteps.begin(), std::ptrdiff_t(dropCount)));
+    }
+}
+
+qint64 PDFOCRSession::getEstimatedSize(const PDFOCRPageResult& page)
+{
+    // The characters of a QString count two bytes; a shared string is counted as a copy (an upper estimate)
+    qint64 size = qint64(sizeof(PDFOCRPageResult)) + qint64(page.regions.size()) * qint64(sizeof(PDFOCRRegion));
+    for (const std::vector<PDFOCRBlock>* blocks : { &page.blocks, &page.originalBlocks })
+    {
+        for (const PDFOCRBlock& block : *blocks)
+        {
+            size += qint64(sizeof(PDFOCRBlock));
+            for (const PDFOCRLine& line : block.lines)
+            {
+                size += qint64(sizeof(PDFOCRLine));
+                for (const PDFOCRWord& word : line.words)
+                {
+                    size += qint64(sizeof(PDFOCRWord));
+                    size += 2 * qint64(word.text.size() + word.originalText.size() + word.language.size());
+                    size += qint64(word.predecessorIds.size()) * qint64(sizeof(int));
+                }
+            }
+        }
+    }
+    return size;
 }
 
 void PDFOCRSession::setDirty(bool dirty)
@@ -974,7 +1213,7 @@ bool PDFOCRSession::insertWord(PDFInteger pageIndex, int lineId, int afterWordId
 
         if (!word.quad.isValid())
         {
-            // Estimate the geometry from the neighbours (EDIT-04): the word gets its own area
+            // Estimate the geometry from the neighbors (EDIT-04): the word gets its own area
             const PDFOCRWord* previous = position != line->words.begin() ? &*std::prev(position) : nullptr;
             const PDFOCRWord* next = position != line->words.end() ? &*position : nullptr;
             const PDFOCRWord* reference = previous ? previous : next;
@@ -1249,7 +1488,7 @@ bool PDFOCRSession::applyLineText(PDFOCRPageResult* page, PDFOCRLine* line, cons
         }
         else
         {
-            // Insertion: place between the neighbours
+            // Insertion: place between the neighbors
             const bool hasPrevious = oldBegin > 0;
             const bool hasNext = oldBegin < n;
             const PDFOCRWord* reference = hasPrevious ? &oldWords[size_t(oldBegin - 1)] : (hasNext ? &oldWords[size_t(oldBegin)] : nullptr);
@@ -1272,7 +1511,7 @@ bool PDFOCRSession::applyLineText(PDFOCRPageResult* page, PDFOCRLine* line, cons
                 spanEnd = flowStart(oldWords[size_t(oldBegin)].quad) - flow * (height * 0.2);
                 if (QPointF::dotProduct(spanEnd - spanStart, flow) < width * 0.5 && !result.empty() && result.back().id == oldWords[size_t(oldBegin - 1)].id)
                 {
-                    // No room between the neighbours: the previous word is laid out again
+                    // No room between the neighbors: the previous word is laid out again
                     // together with the inserted tokens over the available span (EDIT-03)
                     PDFOCRWord& previous = result.back();
                     spanStart = flowStart(previous.quad);
@@ -1670,6 +1909,126 @@ bool PDFOCRSession::hasManualCorrections(PDFInteger pageIndex) const
     return false;
 }
 
+QString PDFOCRSession::getOriginalText(PDFInteger pageIndex, int wordId) const
+{
+    const PDFOCRPageResult* page = getPage(pageIndex);
+    const PDFOCRWord* word = page ? page->findWord(wordId) : nullptr;
+    if (!word)
+    {
+        return QString();
+    }
+
+    const QString originalText = getRestorableText(*page, *word);
+    return originalText.trimmed().isEmpty() ? QString() : originalText;
+}
+
+/// The split of a block of the whole page at a region (R12c-1, ReplaceRegion of applyCandidate)
+class PDFOCRSessionRegionHelper
+{
+public:
+    PDFOCRSessionRegionHelper() = delete;
+
+    /// When \p block has a word of \p region (PDFOCRSession::isWordOfRegion): its words before the
+    /// first such word stay in \p block, appended to \p keptBlocks, \p insertPosition is the index
+    /// after it (where the new blocks of the region go); its other words that are not of the region
+    /// follow in a block with a new identifier (a line cut by the region goes on in a line with a
+    /// new identifier), appended after it. An empty part is not appended. The words keep their
+    /// identifiers and marks; a changed line or block takes the geometry of what it keeps.
+    /// \returns false (nothing done) without a word of the region. Linear in the words of the block.
+    static bool splitBlockAtRegion(PDFOCRBlock& block, const PDFOCRRegion& region, std::vector<PDFOCRBlock>* keptBlocks, size_t* insertPosition)
+    {
+        bool hasRegionWord = false;
+        for (const PDFOCRLine& line : block.lines)
+        {
+            hasRegionWord = hasRegionWord || std::any_of(line.words.cbegin(), line.words.cend(), [&block, &region](const PDFOCRWord& word) { return PDFOCRSession::isWordOfRegion(block, word, region); });
+        }
+        if (!hasRegionWord)
+        {
+            return false;
+        }
+
+        PDFOCRBlock before = block;
+        before.lines.clear();
+        PDFOCRBlock after = block;
+        after.lines.clear();
+        after.id = 0;
+        bool isAfterRegion = false;
+        for (PDFOCRLine& line : block.lines)
+        {
+            PDFOCRLine beforeLine = line;
+            beforeLine.words.clear();
+            PDFOCRLine afterLine = line;
+            afterLine.words.clear();
+            for (PDFOCRWord& word : line.words)
+            {
+                if (PDFOCRSession::isWordOfRegion(block, word, region))
+                {
+                    isAfterRegion = true;
+                }
+                else if (isAfterRegion)
+                {
+                    afterLine.words.push_back(std::move(word));
+                }
+                else
+                {
+                    beforeLine.words.push_back(std::move(word));
+                }
+            }
+
+            const size_t keptWords = beforeLine.words.size() + afterLine.words.size();
+            const bool isLineChanged = keptWords != line.words.size() || (!beforeLine.words.empty() && !afterLine.words.empty());
+            if (!beforeLine.words.empty())
+            {
+                if (isLineChanged)
+                {
+                    beforeLine.updateGeometryFromWords();
+                }
+                before.lines.push_back(std::move(beforeLine));
+            }
+            if (!afterLine.words.empty())
+            {
+                // The rest of a line cut by the region is a line of its own
+                if (!before.lines.empty() && before.lines.back().id == afterLine.id)
+                {
+                    afterLine.id = 0;
+                }
+                if (isLineChanged)
+                {
+                    afterLine.updateGeometryFromWords();
+                }
+                after.lines.push_back(std::move(afterLine));
+            }
+        }
+
+        // The identifier of the block stays with its first part
+        if (before.lines.empty())
+        {
+            after.id = block.id;
+        }
+        else
+        {
+            before.updateGeometryFromLines();
+            keptBlocks->push_back(std::move(before));
+        }
+        *insertPosition = keptBlocks->size();
+        if (!after.lines.empty())
+        {
+            after.updateGeometryFromLines();
+            keptBlocks->push_back(std::move(after));
+        }
+        return true;
+    }
+};
+
+bool PDFOCRSession::isWordOfRegion(const PDFOCRBlock& block, const PDFOCRWord& word, const PDFOCRRegion& region)
+{
+    if (block.regionId == region.id)
+    {
+        return true;
+    }
+    return block.regionId == -1 && region.rect.normalized().contains(word.quad.boundingRect().center());
+}
+
 bool PDFOCRSession::applyCandidate(PDFInteger pageIndex, const PDFOCRPageResult& candidate, CandidateMode mode, int regionId)
 {
     if (mode == CandidateMode::Keep)
@@ -1687,12 +2046,12 @@ bool PDFOCRSession::applyCandidate(PDFInteger pageIndex, const PDFOCRPageResult&
 
         PDFOCRPageResult& page = *editablePage;
 
-        if (mode == CandidateMode::Replace)
+        if (mode == CandidateMode::Replace || mode == CandidateMode::ReplaceAndMarkReviewOnly)
         {
             PDFOCRPageResult result = candidate;
             result.regions = page.regions;
             result.blankDetectionOverridden = page.blankDetectionOverridden;
-            result.reviewOnly = page.reviewOnly;
+            result.reviewOnly = page.reviewOnly || (mode == CandidateMode::ReplaceAndMarkReviewOnly && candidate.reviewOnly);
             result.nextId = qMax(result.nextId, page.nextId);
             result.assignIdentifiers();
             for (PDFOCRWord* word : result.getWords())
@@ -1709,13 +2068,66 @@ bool PDFOCRSession::applyCandidate(PDFInteger pageIndex, const PDFOCRPageResult&
             return true;
         }
 
-        // ReplaceRegion: blocks of the region are replaced by the candidate blocks of
-        // the region at the position of the first replaced block, so the reading
-        // order of the page is kept (EDIT-09)
+        // ReplaceRegion: the words of the region (isWordOfRegion, R12a-4) are replaced by the
+        // candidate blocks of the region. R12c-1: the first block that had such a word is split at
+        // the region - what lies before its first replaced word stays in it (before the new
+        // blocks), what lies after that word goes into a block after them (a line cut by the
+        // region continues in a new line of that block) - so the words keep the reading order of
+        // the page (EDIT-09); the kept words keep their identifiers and marks. A later block only
+        // loses the words of the region. Bounded by the words of the page.
         auto isRegionBlock = [regionId](const PDFOCRBlock& block) { return block.regionId == regionId; };
-        const auto firstIt = std::find_if(page.blocks.begin(), page.blocks.end(), isRegionBlock);
-        size_t insertPosition = size_t(std::distance(page.blocks.begin(), firstIt));
-        std::erase_if(page.blocks, isRegionBlock);
+        const PDFOCRRegion* region = page.findRegion(regionId);
+        if (!region)
+        {
+            return false;
+        }
+        const PDFOCRRegion regionOfPage = *region;
+        std::vector<PDFOCRBlock> keptBlocks;
+        keptBlocks.reserve(page.blocks.size());
+        size_t insertPosition = std::numeric_limits<size_t>::max();
+        for (PDFOCRBlock& block : page.blocks)
+        {
+            if (isRegionBlock(block))
+            {
+                insertPosition = qMin(insertPosition, keptBlocks.size());
+                continue;
+            }
+
+            // R12c-1: the first block with a word of the region is split at its first such word
+            if (insertPosition == std::numeric_limits<size_t>::max() && PDFOCRSessionRegionHelper::splitBlockAtRegion(block, regionOfPage, &keptBlocks, &insertPosition))
+            {
+                continue;
+            }
+
+            // A block of the whole page loses the words of the region; a line or the block left without
+            // words goes (its other words stay, the geometry follows them)
+            bool hasRegionWord = false;
+            for (PDFOCRLine& line : block.lines)
+            {
+                const size_t wordCount = line.words.size();
+                std::erase_if(line.words, [&block, &regionOfPage](const PDFOCRWord& word) { return isWordOfRegion(block, word, regionOfPage); });
+                if (line.words.size() != wordCount)
+                {
+                    hasRegionWord = true;
+                    if (!line.words.empty())
+                    {
+                        line.updateGeometryFromWords();
+                    }
+                }
+            }
+            if (hasRegionWord)
+            {
+                insertPosition = qMin(insertPosition, keptBlocks.size());
+                std::erase_if(block.lines, [](const PDFOCRLine& line) { return line.words.empty(); });
+                if (block.lines.empty())
+                {
+                    continue;
+                }
+                block.updateGeometryFromLines();
+            }
+            keptBlocks.push_back(std::move(block));
+        }
+        page.blocks = std::move(keptBlocks);
         insertPosition = qMin(insertPosition, page.blocks.size());
 
         std::vector<PDFOCRBlock> newBlocks;
@@ -2038,8 +2450,15 @@ int PDFOCRSession::replaceAll(const std::vector<PDFInteger>& pages, const QStrin
                                 continue;
                             }
 
+                            // Counted by the matcher of find (non-overlapping), as replace() replaces
                             QString newText = word.text;
-                            const int replaced = int(newText.count(expression));
+                            int replaced = 0;
+                            QRegularExpressionMatchIterator matchIterator = expression.globalMatch(newText);
+                            while (matchIterator.hasNext())
+                            {
+                                matchIterator.next();
+                                ++replaced;
+                            }
                             if (replaced == 0)
                             {
                                 continue;
@@ -2091,6 +2510,88 @@ int PDFOCRSession::replaceAll(const std::vector<PDFInteger>& pages, const QStrin
     });
 
     return count;
+}
+
+std::vector<PDFInteger> PDFOCRSession::replacePageRecords(std::vector<std::pair<PDFInteger, PDFOCRPageResult>> pages, const QString& text)
+{
+    std::vector<PreparedRecord> records;
+    records.reserve(pages.size());
+    for (std::pair<PDFInteger, PDFOCRPageResult>& item : pages)
+    {
+        records.push_back(prepareRecord(item.first, std::move(item.second)));
+    }
+    return replacePreparedRecords(std::move(records), text);
+}
+
+PDFOCRSession::PreparedRecord PDFOCRSession::prepareRecord(PDFInteger pageIndex, PDFOCRPageResult record)
+{
+    PreparedRecord prepared;
+    prepared.pageIndex = pageIndex;
+    prepared.record = std::move(record);
+    prepared.record.pageIndex = pageIndex;
+    prepared.record.isModified = true;
+    PDFOCRPagePreparer::updateExcludedRegionFlags(prepared.record);
+    prepared.snapshot = prepared.record;
+    prepared.byteSize = getEstimatedSize(prepared.snapshot);
+    return prepared;
+}
+
+std::vector<PDFInteger> PDFOCRSession::replacePreparedRecords(std::vector<PreparedRecord> pages, const QString& text)
+{
+    // The step of edit without a copy of a word: 2 000 pages of 300 words are taken over in one turn of the event loop
+    UndoStep step;
+    step.text = text;
+    std::vector<PDFInteger> replacedPages;
+    std::set<PDFInteger> takenPages;
+    for (PreparedRecord& item : pages)
+    {
+        // A page without a record, in work or named before is left out
+        PDFOCRPageResult* page = getEditablePage(item.pageIndex);
+        if (!page || !takenPages.insert(item.pageIndex).second)
+        {
+            continue;
+        }
+
+        // A flag the step changes itself is undone with it (as in edit)
+        if (page->reviewOnly != item.record.reviewOnly)
+        {
+            step.reviewOnlyPages.push_back(item.pageIndex);
+        }
+        step.byteSize += getEstimatedSize(*page) + item.byteSize;
+        step.before.emplace_back(item.pageIndex, std::move(*page));
+        *page = std::move(item.record);
+        step.after.emplace_back(item.pageIndex, std::move(item.snapshot));
+        replacedPages.push_back(item.pageIndex);
+    }
+
+    if (replacedPages.empty())
+    {
+        return replacedPages;
+    }
+
+    // The bounds of the history (MaximumUndoSteps, the byte budget; the newest step stays). A dropped step may hold the
+    // copies of thousands of pages: a thread of the pool frees them
+    std::vector<UndoStep> droppedSteps = std::exchange(m_redoSteps, std::vector<UndoStep>());
+    m_undoSteps.push_back(std::move(step));
+    qint64 size = getUndoByteSize();
+    while (m_undoSteps.size() > 1 && (m_undoSteps.size() > MaximumUndoSteps || size > m_undoByteBudget))
+    {
+        size -= m_undoSteps.front().byteSize;
+        droppedSteps.push_back(std::move(m_undoSteps.front()));
+        m_undoSteps.erase(m_undoSteps.begin());
+    }
+    if (!droppedSteps.empty())
+    {
+        PDFExecutionPolicy::startTask(QThreadPool::globalInstance(), [droppedSteps = std::move(droppedSteps)]() mutable { droppedSteps.clear(); });
+    }
+
+    setDirty(true);
+    for (const PDFInteger pageIndex : replacedPages)
+    {
+        Q_EMIT pageChanged(pageIndex);
+    }
+    Q_EMIT undoRedoChanged();
+    return replacedPages;
 }
 
 // -------------------------------------------------------------------------
@@ -2219,11 +2720,12 @@ PDFOCRProject PDFOCRSession::createProject(const std::vector<PDFInteger>& select
     for (const auto& item : m_pages)
     {
         // Pages with a result, and also the pages with a recorded outcome (skipped,
-        // cancelled, failed) with their reasons are part of the project (EXPORT-02, EXPORT-03)
+        // canceled, failed) with their reasons are part of the project (EXPORT-02, EXPORT-03);
+        // so are the regions and the switch "recognize this page even if blank" (R12a-13)
         const PDFOCRPageState state = item.second.state;
         const bool hasOutcome = state == PDFOCRPageState::Stale || state == PDFOCRPageState::Error ||
-                                state == PDFOCRPageState::Skipped || state == PDFOCRPageState::Cancelled;
-        if (item.second.hasResult() || hasOutcome || !item.second.regions.empty())
+                                state == PDFOCRPageState::Skipped || state == PDFOCRPageState::Canceled;
+        if (item.second.hasResult() || hasOutcome || !item.second.regions.empty() || item.second.blankDetectionOverridden)
         {
             PDFOCRPageResult result = item.second;
             if (result.state == PDFOCRPageState::Preparing || result.state == PDFOCRPageState::Recognizing)
@@ -2291,3 +2793,5 @@ std::vector<const PDFOCRPageResult*> PDFOCRSession::getResults(const std::vector
 }
 
 }   // namespace pdf
+
+#include "moc_pdfocrsession.cpp"

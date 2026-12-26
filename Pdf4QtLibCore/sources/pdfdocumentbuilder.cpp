@@ -24,14 +24,19 @@
 #include "pdfencoding.h"
 #include "pdfconstants.h"
 #include "pdfdocumentreader.h"
+#include "pdfdocumentwriter.h"
 #include "pdfobjectutils.h"
 #include "pdfnametreeloader.h"
 #include "pdfparser.h"
 #include "pdfstreamfilters.h"
 #include "pdfannotationmanipulator.h"
+#include "pdfannotationproperties.h"
 
 #include <QBuffer>
+#include <QCryptographicHash>
+#include <QDateTime>
 #include <QFontMetricsF>
+#include <QUuid>
 #include <QPainter>
 #include <QPdfWriter>
 
@@ -64,7 +69,25 @@ PDFObjectReference PDFDocumentBuilder::createSignatureField(QString fieldName,
     }
 
     const PDFObjectReference field = createFormFieldSignature(fieldName, {}, signatureValue);
-    if (m_storage.getObjectByReference(appearanceStream).isStream() && !rect.isEmpty())
+    if (!pageDictionary)
+    {
+        // A document without a page (plan of step 6 of phase 2, 7.2: an invisible signature is
+        // allowed): an invisible widget without /P (Table 166: /P is optional) on no page
+        PDFObjectFactory widget;
+        widget.beginDictionary();
+        widget.beginDictionaryItem("Type");
+        widget << WrapName("Annot");
+        widget.endDictionaryItem();
+        widget.beginDictionaryItem("Subtype");
+        widget << WrapName("Widget");
+        widget.endDictionaryItem();
+        widget.beginDictionaryItem("Rect");
+        widget << std::array{ 0.0, 0.0, 0.0, 0.0 };
+        widget.endDictionaryItem();
+        widget.endDictionary();
+        mergeTo(field, widget.takeObject());
+    }
+    else if (m_storage.getObjectByReference(appearanceStream).isStream() && !rect.isEmpty())
     {
         createFormFieldWidget(field, page, appearanceStream, rect);
     }
@@ -111,7 +134,8 @@ PDFObjectReference PDFDocumentBuilder::createSignatureField(QString fieldName,
 
 QByteArray PDFDocumentBuilder::formatPDFReal(PDFReal value)
 {
-    QByteArray text = QByteArray::number(value, 'f', 6);
+    // PDF has no NaN and no infinity, one rule of the written numbers
+    QByteArray text = std::isfinite(value) ? QByteArray::number(value, 'f', 6) : PDFDocumentWriter::getRealNumberText(value);
 
     while (text.endsWith('0'))
     {
@@ -1332,10 +1356,17 @@ void PDFPageContentStreamBuilder::end(QPainter* painter)
                 }
             }
 
-            PDFObject oldResourcesObject = m_documentBuilder->getObject(pageDictionary->get("Resources"));
+            PDFObject oldResourcesObject = getPageResources(pageDictionary);
             oldResourcesObject = removeDictionaryReferencesFromResources(oldResourcesObject);
             replaceResources(contentsReference, resourcesReference, oldResourcesObject);
-            m_documentBuilder->mergeTo(resourcesReference, oldResourcesObject);
+
+            // A page without resources (a new empty page) keeps the resources of the new content
+            // as they are: a merge with a null object would replace them by null (the fonts of a
+            // text placed after an empty content were lost, P4 of step 4 of phase 2)
+            if (oldResourcesObject.isDictionary())
+            {
+                m_documentBuilder->mergeTo(resourcesReference, oldResourcesObject);
+            }
         }
 
         switch (m_mode)
@@ -1369,6 +1400,30 @@ void PDFPageContentStreamBuilder::end(QPainter* painter)
 
         m_documentBuilder->mergeTo(m_pageReference, pageUpdateFactory.takeObject());
     }
+}
+
+PDFObject PDFPageContentStreamBuilder::getPageResources(const PDFDictionary* pageDictionary) const
+{
+    // /Resources is inheritable (Table 31): the nearest node of the page tree, which has it. One
+    // walk with a visited set and a depth limit: a cycle of /Parent ends at the second visit.
+    PDFObjectWalk walk(PDFObjectWalk::DEFAULT_MAXIMUM_DEPTH);
+    const PDFDictionary* node = pageDictionary;
+    for (int depth = 0; node; ++depth)
+    {
+        const PDFObject resources = m_documentBuilder->getObject(node->get("Resources"));
+        if (resources.isDictionary())
+        {
+            return resources;
+        }
+
+        const PDFObject& parent = node->get("Parent");
+        if (!parent.isReference() || !walk.enter(parent, depth + 1))
+        {
+            break;
+        }
+        node = m_documentBuilder->getDictionaryFromObject(m_documentBuilder->getObject(parent));
+    }
+    return PDFObject();
 }
 
 PDFObject PDFPageContentStreamBuilder::removeDictionaryReferencesFromResources(PDFObject resources)
@@ -1586,6 +1641,7 @@ void PDFDocumentBuilder::updateAnnotationAppearanceStreams(PDFObjectReference an
     }
 
     std::map<PDFAppeareanceStreams::Key, PDFObjectReference> appearanceStreams;
+    const QByteArray blendModeName = getAppearanceStreamBlendMode(annotationReference);
 
     QRectF boundingRectangle;
     for (const PDFAppeareanceStreams::Key& key : keys)
@@ -1608,36 +1664,18 @@ void PDFDocumentBuilder::updateAnnotationAppearanceStreams(PDFObjectReference an
 
         boundingRectangle = boundingRectangle.united(parameters.boundingRectangle);
 
-        std::vector<PDFObject> copiedObjects = copyFrom({ contentStream.resources, contentStream.contents }, contentStream.document.getStorage(), true);
-        Q_ASSERT(copiedObjects.size() == 2);
+        const PDFObjectReference formReference = createAppearanceStream(contentStream, parameters.boundingRectangle);
+        if (!formReference.isValid())
+        {
+            continue;
+        }
 
-        PDFObjectReference resourcesReference = copiedObjects[0].getReference();
-        PDFObjectReference formReference = copiedObjects[1].getReference();
-
-        // Create form object
-        PDFObjectFactory formFactory;
-
-        formFactory.beginDictionary();
-
-        formFactory.beginDictionaryItem("Type");
-        formFactory << WrapName("XObject");
-        formFactory.endDictionaryItem();
-
-        formFactory.beginDictionaryItem("Subtype");
-        formFactory << WrapName("Form");
-        formFactory.endDictionaryItem();
-
-        formFactory.beginDictionaryItem("BBox");
-        formFactory << parameters.boundingRectangle;
-        formFactory.endDictionaryItem();
-
-        formFactory.beginDictionaryItem("Resources");
-        formFactory << resourcesReference;
-        formFactory.endDictionaryItem();
-
-        formFactory.endDictionary();
-
-        mergeTo(formReference, formFactory.takeObject());
+        if (!blendModeName.isEmpty())
+        {
+            const PDFDictionary* formDictionary = getDictionaryFromObject(getObjectByReference(formReference));
+            const PDFObject resources = formDictionary ? formDictionary->get("Resources") : PDFObject();
+            setAppearanceStreamBlendMode(formReference, resources.isReference() ? resources.getReference() : PDFObjectReference(), blendModeName);
+        }
         appearanceStreams[key] = formReference;
     }
 
@@ -1717,6 +1755,243 @@ void PDFDocumentBuilder::updateAnnotationAppearanceStreams(PDFObjectReference an
 
         mergeTo(annotationReference, annotationFactory.takeObject());
     }
+}
+
+QByteArray PDFDocumentBuilder::getAppearanceStreamBlendMode(PDFObjectReference annotationReference) const
+{
+    const PDFDictionary* annotationDictionary = getDictionaryFromObject(getObjectByReference(annotationReference));
+    if (!annotationDictionary)
+    {
+        return QByteArray();
+    }
+
+    const QByteArray name = PDFAnnotationPropertyEditor::readBlendMode(&m_storage, annotationDictionary->get("BM"));
+    const BlendMode blendMode = PDFBlendModeInfo::getBlendMode(name);
+    if (blendMode == BlendMode::Invalid || blendMode == BlendMode::Normal || blendMode == BlendMode::Compatible)
+    {
+        return QByteArray();
+    }
+    return name;
+}
+
+PDFObjectReference PDFDocumentBuilder::createAppearanceStream(const PDFContentStreamBuilder::ContentStream& contentStream, const QRectF& boundingBox)
+{
+    if (!contentStream.pageObject.isValid() || !boundingBox.isValid())
+    {
+        return PDFObjectReference();
+    }
+
+    std::vector<PDFObject> copiedObjects = copyFrom({ contentStream.resources, contentStream.contents }, contentStream.document.getStorage(), true);
+    if (copiedObjects.size() != 2 || !copiedObjects[1].isReference())
+    {
+        return PDFObjectReference();
+    }
+
+    const PDFObjectReference formReference = copiedObjects[1].getReference();
+
+    // The form XObject of the appearance (8.10.2, Table 93)
+    PDFObjectFactory formFactory;
+    formFactory.beginDictionary();
+    formFactory.beginDictionaryItem("Type");
+    formFactory << WrapName("XObject");
+    formFactory.endDictionaryItem();
+    formFactory.beginDictionaryItem("Subtype");
+    formFactory << WrapName("Form");
+    formFactory.endDictionaryItem();
+    formFactory.beginDictionaryItem("BBox");
+    formFactory << boundingBox;
+    formFactory.endDictionaryItem();
+    formFactory.beginDictionaryItem("Resources");
+    formFactory << copiedObjects[0];
+    formFactory.endDictionaryItem();
+    formFactory.endDictionary();
+    mergeTo(formReference, formFactory.takeObject());
+    return formReference;
+}
+
+PDFObjectReference PDFDocumentBuilder::addObjectStructureElement(PDFObjectReference object, PDFObjectReference page, const QByteArray& structureType)
+{
+    const PDFDictionary* catalog = getDictionaryFromObject(getObjectByReference(getCatalogReference()));
+    const PDFObject rootObject = catalog ? catalog->get("StructTreeRoot") : PDFObject();
+    const PDFDictionary* root = getDictionaryFromObject(rootObject);
+    if (!root || !rootObject.isReference() || !object.isValid())
+    {
+        return PDFObjectReference();
+    }
+    const PDFObjectReference rootReference = rootObject.getReference();
+
+    // The new key: after every key of the tree and /ParentTreeNextKey (14.7.5.4)
+    PDFInteger key = 0;
+    const PDFObject nextKey = getObject(root->get("ParentTreeNextKey"));
+    if (nextKey.isInt())
+    {
+        key = qMax<PDFInteger>(0, nextKey.getInteger());
+    }
+    for (const auto& [entryKey, value] : PDFObjectUtils::readNumberTree(&m_storage, root->get("ParentTree")))
+    {
+        Q_UNUSED(value);
+        key = qMax(key, entryKey + 1);
+    }
+
+    // The parent: the only top element of the tree (/Document), else the root itself
+    PDFObjectReference parentReference = rootReference;
+    const PDFObject& kids = root->get("K");
+    if (kids.isReference())
+    {
+        const PDFDictionary* kid = getDictionaryFromObject(getObject(kids));
+        const PDFObject& type = kid ? kid->get("Type") : PDFObject();
+        if (kid && (type.isNull() || (type.isName() && type.getString() == "StructElem")) && kid->get("S").isName())
+        {
+            parentReference = kids.getReference();
+        }
+    }
+
+    PDFObjectFactory objectReference;
+    objectReference.beginDictionary();
+    objectReference.beginDictionaryItem("Type");
+    objectReference << WrapName("OBJR");
+    objectReference.endDictionaryItem();
+    objectReference.beginDictionaryItem("Obj");
+    objectReference << object;
+    objectReference.endDictionaryItem();
+    objectReference.beginDictionaryItem("Pg");
+    objectReference << page;
+    objectReference.endDictionaryItem();
+    objectReference.endDictionary();
+
+    PDFDictionaryBuilder element;
+    element.addEntry(PDFInplaceOrMemoryString("Type"), PDFObject::createName("StructElem"));
+    element.addEntry(PDFInplaceOrMemoryString("S"), PDFObject::createName(structureType));
+    element.addEntry(PDFInplaceOrMemoryString("P"), PDFObject::createReference(parentReference));
+    element.addEntry(PDFInplaceOrMemoryString("Pg"), PDFObject::createReference(page));
+    element.addEntry(PDFInplaceOrMemoryString("K"), objectReference.takeObject());
+    const PDFObjectReference elementReference = addObject(PDFObject::createDictionary(std::move(element)));
+
+    // The element is the last kid of its parent
+    const PDFDictionary* parent = getDictionaryFromObject(getObjectByReference(parentReference));
+    PDFDictionaryBuilder updatedParent(*parent);
+    const PDFObject parentKids = getObject(parent->get("K"));
+    PDFArrayBuilder newKids;
+    if (parentKids.isArray())
+    {
+        newKids = PDFArrayBuilder(*parentKids.getArray());
+    }
+    else if (!parent->get("K").isNull())
+    {
+        newKids.appendItem(parent->get("K"));
+    }
+    newKids.appendItem(PDFObject::createReference(elementReference));
+    updatedParent.setEntry(PDFInplaceOrMemoryString("K"), PDFObject::createArray(std::move(newKids)));
+    setObject(parentReference, PDFObject::createDictionary(std::move(updatedParent)));
+
+    // /ParentTree: the key goes after every key - into the leaf of the root, or a new last kid
+    const PDFDictionary* updatedRoot = getDictionaryFromObject(getObjectByReference(rootReference));
+    PDFDictionaryBuilder rootBuilder(*updatedRoot);
+    const PDFObject parentTreeObject = updatedRoot->get("ParentTree");
+    const PDFDictionary* parentTree = getDictionaryFromObject(parentTreeObject);
+    const PDFObject newEntry[2] = { PDFObject::createInteger(key), PDFObject::createReference(elementReference) };
+
+    PDFDictionaryBuilder tree = parentTree ? PDFDictionaryBuilder(*parentTree) : PDFDictionaryBuilder();
+    const PDFObject treeKids = parentTree ? getObject(parentTree->get("Kids")) : PDFObject();
+    if (treeKids.isArray())
+    {
+        PDFDictionaryBuilder leaf;
+        leaf.addEntry(PDFInplaceOrMemoryString("Limits"), PDFObject::createArray(PDFArrayBuilder(std::vector<PDFObject>{ PDFObject::createInteger(key), PDFObject::createInteger(key) })));
+        leaf.addEntry(PDFInplaceOrMemoryString("Nums"), PDFObject::createArray(PDFArrayBuilder(std::vector<PDFObject>{ newEntry[0], newEntry[1] })));
+        PDFArrayBuilder kidsBuilder(*treeKids.getArray());
+        kidsBuilder.appendItem(PDFObject::createReference(addObject(PDFObject::createDictionary(std::move(leaf)))));
+        tree.setEntry(PDFInplaceOrMemoryString("Kids"), PDFObject::createArray(std::move(kidsBuilder)));
+    }
+    else
+    {
+        const PDFObject nums = parentTree ? getObject(parentTree->get("Nums")) : PDFObject();
+        PDFArrayBuilder numsBuilder = nums.isArray() ? PDFArrayBuilder(*nums.getArray()) : PDFArrayBuilder();
+        numsBuilder.appendItem(newEntry[0]);
+        numsBuilder.appendItem(newEntry[1]);
+        tree.setEntry(PDFInplaceOrMemoryString("Nums"), PDFObject::createArray(std::move(numsBuilder)));
+    }
+
+    if (parentTreeObject.isReference())
+    {
+        setObject(parentTreeObject.getReference(), PDFObject::createDictionary(std::move(tree)));
+    }
+    else
+    {
+        rootBuilder.setEntry(PDFInplaceOrMemoryString("ParentTree"), PDFObject::createReference(addObject(PDFObject::createDictionary(std::move(tree)))));
+    }
+    rootBuilder.setEntry(PDFInplaceOrMemoryString("ParentTreeNextKey"), PDFObject::createInteger(key + 1));
+    setObject(rootReference, PDFObject::createDictionary(std::move(rootBuilder)));
+
+    PDFObjectFactory objectUpdate;
+    objectUpdate.beginDictionary();
+    objectUpdate.beginDictionaryItem("StructParent");
+    objectUpdate << key;
+    objectUpdate.endDictionaryItem();
+    objectUpdate.endDictionary();
+    mergeTo(object, objectUpdate.takeObject());
+
+    // ISO 14289-1, 7.18.3: a page with annotations has /Tabs /S (the tab order is the order of the structure,
+    // Table 31 of ISO 32000-2); a page, which has it already, is not changed
+    const PDFDictionary* pageDictionary = getDictionaryFromObject(getObjectByReference(page));
+    const PDFObject tabs = pageDictionary ? getObject(pageDictionary->get("Tabs")) : PDFObject();
+    if (pageDictionary && !(tabs.isName() && tabs.getString() == "S"))
+    {
+        PDFObjectFactory pageUpdate;
+        pageUpdate.beginDictionary();
+        pageUpdate.beginDictionaryItem("Tabs");
+        pageUpdate << WrapName("S");
+        pageUpdate.endDictionaryItem();
+        pageUpdate.endDictionary();
+        mergeTo(page, pageUpdate.takeObject());
+    }
+    return elementReference;
+}
+
+void PDFDocumentBuilder::setAppearanceStreamBlendMode(PDFObjectReference formReference, PDFObjectReference resourcesReference, const QByteArray& blendModeName)
+{
+    static constexpr const char* GRAPHIC_STATE_NAME = "PDF4QTBlendMode";
+
+    const PDFObject& formObject = getObjectByReference(formReference);
+    const PDFStream* formStream = formObject.isStream() ? formObject.getStream() : nullptr;
+    const PDFDictionary* resources = getDictionaryFromObject(getObjectByReference(resourcesReference));
+    if (!formStream || !resources)
+    {
+        return;
+    }
+
+    PDFObjectFactory extGStateFactory;
+    extGStateFactory.beginDictionary();
+    extGStateFactory.beginDictionaryItem("Type");
+    extGStateFactory << WrapName("ExtGState");
+    extGStateFactory.endDictionaryItem();
+    extGStateFactory.beginDictionaryItem("BM");
+    extGStateFactory << WrapName(blendModeName);
+    extGStateFactory.endDictionaryItem();
+    extGStateFactory.endDictionary();
+    const PDFObjectReference extGStateReference = addObject(extGStateFactory.takeObject());
+
+    // The graphic states of QPdfWriter (its opacity) are kept, a new dictionary is written
+    // into the resources, so a dictionary shared by other objects is never changed
+    const PDFDictionary* graphicStates = getDictionaryFromObject(resources->get("ExtGState"));
+    PDFDictionaryBuilder graphicStatesBuilder = graphicStates ? PDFDictionaryBuilder(*graphicStates) : PDFDictionaryBuilder();
+    graphicStatesBuilder.setEntry(PDFInplaceOrMemoryString(GRAPHIC_STATE_NAME), PDFObject::createReference(extGStateReference));
+    PDFDictionaryBuilder resourcesBuilder(*resources);
+    resourcesBuilder.setEntry(PDFInplaceOrMemoryString("ExtGState"), PDFObject::createDictionary(std::move(graphicStatesBuilder)));
+    setObject(resourcesReference, PDFObject::createDictionary(std::move(resourcesBuilder)));
+
+    // The mode is set before the content; the graphic states of the content set only the opacity
+    QByteArray content = getDecodedStream(formStream);
+    content.prepend(QByteArray("q /") + GRAPHIC_STATE_NAME + " gs\n");
+    content.append("\nQ\n");
+
+    PDFArrayBuilder filters;
+    filters.appendItem(PDFObject::createName("FlateDecode"));
+    QByteArray compressedData = PDFFlateDecodeFilter::compress(content);
+    PDFDictionaryBuilder streamDictionary(*formStream->getDictionary());
+    streamDictionary.setEntry(PDFInplaceOrMemoryString("Length"), PDFObject::createInteger(compressedData.size()));
+    streamDictionary.setEntry(PDFInplaceOrMemoryString("Filter"), PDFObject::createArray(std::move(filters)));
+    streamDictionary.removeEntry("DecodeParms");
+    setObject(formReference, PDFObject::createStream(PDFStream(std::move(streamDictionary), std::move(compressedData))));
 }
 
 bool PDFDocumentBuilder::updateHighlightAnnotationAppearanceStream(PDFObjectReference annotationReference,
@@ -1824,6 +2099,9 @@ bool PDFDocumentBuilder::updateHighlightAnnotationAppearanceStream(PDFObjectRefe
     formDictionaryFactory.beginDictionaryItem("Resources");
     formDictionaryFactory << resourcesObject;
     formDictionaryFactory.endDictionaryItem();
+    formDictionaryFactory.beginDictionaryItem("Length");
+    formDictionaryFactory << PDFInteger(content.size());
+    formDictionaryFactory.endDictionaryItem();
     formDictionaryFactory.endDictionary();
 
     PDFObject formDictionaryObject = formDictionaryFactory.takeObject();
@@ -1926,93 +2204,6 @@ std::vector<PDFObjectReference> PDFDocumentBuilder::createDocumentParts(const st
     return documentParts;
 }
 
-void PDFDocumentBuilder::mergeNames(PDFObjectReference a, PDFObjectReference b)
-{
-    PDFObject aObject = getObjectByReference(a);
-
-    // First object is null, do nothing
-    if (aObject.isNull())
-    {
-        setObject(a, getObjectByReference(b));
-        return;
-    }
-
-    // Jakub Melka: otherwise we must merge names tree
-    PDFObject bObject = getObjectByReference(b);
-    const PDFDictionary* aDict = getDictionaryFromObject(aObject);
-    const PDFDictionary* bDict = getDictionaryFromObject(bObject);
-
-    PDFDictionaryBuilder aDictDummy;
-    PDFDictionaryBuilder bDictDummy;
-
-    if (!aDict)
-    {
-        aDict = aDictDummy.getDictionary();
-    }
-
-    if (!bDict)
-    {
-        bDict = bDictDummy.getDictionary();
-    }
-
-    // Store keys
-    std::set<QByteArray> keys;
-    for (size_t i = 0; i < aDict->getCount(); ++i)
-    {
-        keys.insert(aDict->getKey(i).getString());
-    }
-    for (size_t i = 0; i < bDict->getCount(); ++i)
-    {
-        keys.insert(bDict->getKey(i).getString());
-    }
-
-    PDFObjectFactory factory;
-    factory.beginDictionary();
-
-    for (const QByteArray& key : keys)
-    {
-        auto getObject = [](const PDFObjectStorage*, const PDFObject& object) { return object; };
-        auto aMap = PDFNameTreeLoader<PDFObject>::parse(&m_storage, aDict->get(key), getObject);
-        auto bMap = PDFNameTreeLoader<PDFObject>::parse(&m_storage, bDict->get(key), getObject);
-        aMap.merge(qMove(bMap));
-
-        if (aMap.empty())
-        {
-            continue;
-        }
-
-        factory.beginDictionaryItem(key);
-        factory.beginDictionary();
-
-        factory.beginDictionaryItem("Names");
-        factory.beginArray();
-
-        for (const auto& item : aMap)
-        {
-            factory << WrapName(item.first);
-            factory << item.second;
-        }
-
-        factory.endArray();
-        factory.endDictionaryItem();
-
-        factory.beginDictionaryItem("Limits");
-        factory.beginArray();
-
-        factory << WrapName((*aMap.begin()).first);
-        factory << WrapName((*aMap.rbegin()).first);
-
-        factory.endArray();
-        factory.endDictionaryItem();
-
-        factory.endDictionary();
-        factory.endDictionaryItem();
-    }
-
-    factory.endDictionary();
-    setObject(a, factory.takeObject());
-}
-
 void PDFDocumentBuilder::appendTo(PDFObjectReference reference, PDFObject object)
 {
     m_storage.setObject(reference, PDFObjectManipulator::merge(m_storage.getObject(reference), qMove(object), PDFObjectManipulator::ConcatenateArrays));
@@ -2105,11 +2296,99 @@ void PDFDocumentBuilder::copyAnnotation(PDFObjectReference pageReference, PDFObj
     appendTo(pageReference, pageAnnots);
 }
 
+PDFObject PDFDocumentBuilder::createDocumentId(const QDateTime& now, size_t objectCount)
+{
+    // ISO 32000-2, 14.4: a new file gets a new identifier, both strings are the same
+    QCryptographicHash hash(QCryptographicHash::Md5);
+    hash.addData(QUuid::createUuid().toRfc4122());
+    hash.addData(now.toString(Qt::ISODateWithMs).toUtf8());
+    hash.addData(QByteArray::number(qint64(objectCount)));
+    const QByteArray identifier = hash.result();
+
+    PDFArrayBuilder array;
+    array.appendItem(PDFObject::createString(identifier));
+    array.appendItem(PDFObject::createString(identifier));
+    return PDFObject::createArray(std::move(array));
+}
+
+QByteArray PDFDocumentBuilder::ensureDocumentId()
+{
+    // The reader reads /ID only as a direct array of the trailer (Table 15: "an array of two byte
+    // strings"); the first string is what the key of revisions 2 - 4 is computed of
+    QByteArray first;
+    QByteArray second;
+    const PDFDictionary* trailer = getDictionaryFromObject(m_storage.getTrailerDictionary());
+    const PDFObject idObject = trailer ? trailer->get("ID") : PDFObject();
+    if (idObject.isArray() && idObject.getArray()->getCount() >= 1)
+    {
+        const PDFArray* idArray = idObject.getArray();
+        if (idArray->getItem(0).isString())
+        {
+            first = idArray->getItem(0).getString();
+        }
+        if (idArray->getCount() >= 2 && idArray->getItem(1).isString())
+        {
+            second = idArray->getItem(1).getString();
+        }
+    }
+
+    const bool isValid = !first.isEmpty() && !second.isEmpty() && idObject.getArray()->getCount() == 2;
+    if (isValid)
+    {
+        return first;
+    }
+
+    PDFObject newId;
+    if (first.isEmpty())
+    {
+        // No identifier: a new one (14.4)
+        newId = createDocumentId(QDateTime::currentDateTimeUtc(), m_storage.getObjects().size());
+        first = newId.getArray()->getItem(0).getString();
+    }
+    else
+    {
+        // /ID[0] is permanent (14.4), only the damaged rest is repaired: the second string is the
+        // first one again, as in a file, which has never been changed
+        PDFArrayBuilder array;
+        array.appendItem(PDFObject::createString(first));
+        array.appendItem(PDFObject::createString(second.isEmpty() ? first : second));
+        newId = PDFObject::createArray(std::move(array));
+    }
+
+    PDFDictionaryBuilder updatedTrailer;
+    updatedTrailer.addEntry(PDFInplaceOrMemoryString("ID"), std::move(newId));
+    m_storage.updateTrailerDictionary(PDFObject::createDictionary(std::move(updatedTrailer)));
+    return first;
+}
+
 void PDFDocumentBuilder::setSecurityHandler(PDFSecurityHandlerPointer handler)
 {
     if (!handler)
     {
         handler.reset(new PDFNoneSecurityHandler());
+    }
+
+    // B85: /ID is required with /Encrypt (Table 15). Only for a handler, whose key does not depend
+    // on it: the key of revisions 2 - 4 was computed of /ID[0] already (R5-5, ensureDocumentId)
+    if (handler->getMode() != EncryptionMode::None)
+    {
+        const PDFStandardSecurityHandler* standardHandler = dynamic_cast<const PDFStandardSecurityHandler*>(handler.data());
+        const bool isKeyOfId = standardHandler && standardHandler->getRevision() <= 4;
+        if (!isKeyOfId)
+        {
+            ensureDocumentId();
+        }
+    }
+
+    // B86: the old encryption dictionary, which nothing else refers to afterwards, goes
+    PDFObjectReference oldEncryptReference;
+    if (const PDFDictionary* trailer = getDictionaryFromObject(m_storage.getTrailerDictionary()))
+    {
+        const PDFObject& oldEncrypt = trailer->get("Encrypt");
+        if (oldEncrypt.isReference())
+        {
+            oldEncryptReference = oldEncrypt.getReference();
+        }
     }
 
     PDFObjectFactory objectBuilder;
@@ -2133,6 +2412,49 @@ void PDFDocumentBuilder::setSecurityHandler(PDFSecurityHandlerPointer handler)
     m_storage.updateTrailerDictionary(qMove(updatedTrailerDictionary));
 
     m_storage.setSecurityHandler(qMove(handler));
+
+    if (oldEncryptReference.isValid())
+    {
+        removeObjectIfUnreferenced(oldEncryptReference);
+    }
+}
+
+void PDFDocumentBuilder::removeObjectIfUnreferenced(PDFObjectReference reference)
+{
+    // A reference counts by its object number: an object of the same number in another
+    // generation is the same entry of the cross-reference table
+    const PDFObjectStorage::PDFObjects& objects = m_storage.getObjects();
+    if (reference.objectNumber <= 0 || size_t(reference.objectNumber) >= objects.size() || objects[reference.objectNumber].object.isNull())
+    {
+        return;
+    }
+
+    auto isReferenced = [&reference](const PDFObject& object)
+    {
+        for (const PDFObjectReference& item : PDFObjectUtils::getDirectReferences(object))
+        {
+            if (item.objectNumber == reference.objectNumber)
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    if (isReferenced(m_storage.getTrailerDictionary()))
+    {
+        return;
+    }
+
+    for (size_t i = 0; i < objects.size(); ++i)
+    {
+        if (PDFInteger(i) != reference.objectNumber && isReferenced(objects[i].object))
+        {
+            return;
+        }
+    }
+
+    m_storage.setObject(PDFObjectReference(reference.objectNumber, objects[reference.objectNumber].generation), PDFObject());
 }
 
 PDFObjectReference PDFDocumentBuilder::getCatalogReference() const
@@ -2671,10 +2993,27 @@ QPainter* PDFContentStreamBuilder::begin()
 
     m_painter = new QPainter(m_pdfWriter);
 
+    // B154: QPdfEngine writes an image by JPEG (DCTDecode, lossy) whenever it is smaller than the
+    // lossless data; an image drawn into a content stream keeps its pixels exactly (FlateDecode).
+    // The redaction compares the pixels of its images (R6-5), a page rebuilt twice does not lose
+    // quality twice. The hint survives save() / restore() of the painter.
+    m_painter->setRenderHint(QPainter::LosslessImageRendering, true);
+
+    // B149: QPdfEngine flips the y axis by the height of its page in whole points
+    // (QPageLayout::fullRectPoints, the page matrix "1 0 0 -1 0 H"), not by the height of m_size - the
+    // height rounded, or the height of a standard size within 3 points (QPageSize::FuzzyMatch). The
+    // content stream is taken without the page of the writer, so the transformation is made of that
+    // height: a point keeps its exact coordinates of the page of m_size (the shift was up to 0.5 pt of
+    // the rounding, 2 pt of a size near A4)
+    const qreal writerPageHeight = m_pdfWriter->pageLayout().fullRectPoints().height();
     if (m_coordinateSystem == CoordinateSystem::PDF)
     {
-        m_painter->translate(0, m_size.height());
+        m_painter->translate(0, writerPageHeight);
         m_painter->scale(1.0, -1.0);
+    }
+    else
+    {
+        m_painter->translate(0, writerPageHeight - m_size.height());
     }
 
     return m_painter;
@@ -4588,6 +4927,9 @@ PDFObjectReference PDFDocumentBuilder::createAnnotationRedact(PDFObjectReference
     objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("Subtype");
     objectBuilder << WrapName("Redact");
+    objectBuilder.endDictionaryItem();
+    objectBuilder.beginDictionaryItem("Rect");
+    objectBuilder << quadrilaterals.boundingRect();
     objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("P");
     objectBuilder << page;

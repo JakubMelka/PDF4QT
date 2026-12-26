@@ -166,6 +166,8 @@ public:
 
     bool isValid() const { return m_width && m_height && m_components && m_bitsPerComponent; }
 
+    /// Returns the row \p rowIndex, getStride() bytes of the data. Throws PDFException, when they
+    /// are not all in the data (in every build).
     const unsigned char* getRow(unsigned int rowIndex) const;
 
 private:
@@ -480,6 +482,9 @@ public:
     /// Creates alpha mask from soft image data. Exception is thrown, if something fails.
     /// \param softMask Soft mask
     static QImage createAlphaMask(const PDFImageData& softMask);
+
+    /// Throws an exception for a decoded image without its pixels (out of memory): it is never written into
+    static void checkImageAllocated(const QImage& image);
 
     /// Parses the desired color space. If desired color space is not found, then exception is thrown.
     /// If everything is OK, then shared pointer to the new color space is returned.

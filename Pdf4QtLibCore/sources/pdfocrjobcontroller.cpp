@@ -27,6 +27,8 @@
 #include "pdfpage.h"
 #include "pdfmeshqualitysettings.h"
 #include "pdfexception.h"
+#include "pdfexecutionpolicy.h"
+#include "pdfthreadannotations.h"
 
 #include <QRunnable>
 #include <QDateTime>
@@ -176,7 +178,7 @@ bool PDFOCRJobController::start(PDFOCRJobDescription description, int* generatio
     m_threadPool.setMaxThreadCount(workerCount);
     for (int i = 0; i < workerCount; ++i)
     {
-        m_threadPool.start([this, job]() { workerMain(job); });
+        PDFExecutionPolicy::startTask(&m_threadPool, [this, job]() { workerMain(job); });
     }
 
     return true;
@@ -204,6 +206,32 @@ void PDFOCRJobController::waitForFinished()
 {
     Q_ASSERT(QThread::currentThread() == thread());
     m_threadPool.waitForDone();
+}
+
+PDFOCRJobController::Progress PDFOCRJobController::getProgress() const
+{
+    Progress progress;
+    QMutexLocker lock(&m_mutex);
+    if (!m_job)
+    {
+        return progress;
+    }
+
+    progress.generation = m_job->generation;
+    progress.isRunning = isRunning();
+    progress.isStopping = progress.isRunning && m_job->stopRequested.load(std::memory_order_acquire);
+    progress.totalPages = m_job->summary.totalPages;
+    progress.finishedPages = m_job->finishedPages;
+    progress.failedPages = m_job->summary.errorPages;
+    progress.elapsedMilliseconds = progress.isRunning ? m_job->timer.elapsed() : m_job->summary.elapsedMilliseconds;
+    progress.workerCount = m_job->summary.workerCount;
+    progress.activePages.reserve(m_job->inProgress.size());
+    for (PDFInteger pageIndex : m_job->inProgress)
+    {
+        auto it = m_job->pagePercent.find(pageIndex);
+        progress.activePages.emplace_back(pageIndex, it != m_job->pagePercent.end() ? it->second : -1);
+    }
+    return progress;
 }
 
 std::vector<PDFInteger> PDFOCRJobController::getPendingPages() const
@@ -275,11 +303,11 @@ bool PDFOCRJobController::acquireMemory(Job& job, qint64 bytes, const PDFOperati
 
     while (m_memoryUsed + bytes > m_memoryBudget)
     {
-        if (PDFOperationControl::isOperationCancelled(operationControl))
+        if (PDFOperationControl::isOperationCanceled(operationControl))
         {
             if (error)
             {
-                *error = PDFOCRError::create(PDFOCRErrorCode::Cancelled, PDFTranslationContext::tr("Recognition was stopped."), PDFTranslationContext::tr("Rendering"));
+                *error = PDFOCRError::create(PDFOCRErrorCode::Canceled, PDFTranslationContext::tr("Recognition was stopped."), PDFTranslationContext::tr("Rendering"));
             }
             return false;
         }
@@ -293,7 +321,8 @@ bool PDFOCRJobController::acquireMemory(Job& job, qint64 bytes, const PDFOperati
             }
             return false;
         }
-        m_memoryCondition.wait(&m_mutex, QDeadlineTimer(qMin<qint64>(100, deadline.isForever() ? 100 : qMax<qint64>(1, deadline.remainingTime()))));
+        // The unlock and the relock inside of Qt are told to the race detectors
+        PDFThreadAnnotations::wait(m_memoryCondition, &m_mutex, QDeadlineTimer(qMin<qint64>(100, deadline.isForever() ? 100 : qMax<qint64>(1, deadline.remainingTime()))));
     }
 
     m_memoryUsed += bytes;
@@ -321,13 +350,13 @@ void PDFOCRJobController::workerMain(std::shared_ptr<Job> job)
     std::unique_ptr<PDFOCREngine> engine;
 
     // A stopped job does not initialize the engine (loading of the models is slow and
-    // it can't be interrupted); without an engine, the pages are finished as cancelled
+    // it can't be interrupted); without an engine, the pages are finished as canceled
     // by the scheduling loop, because the cancellation of the job is permanent.
     auto createEngine = [&]() -> PDFOCRError
     {
         try
         {
-            if (PDFOperationControl::isOperationCancelled(operationControl))
+            if (PDFOperationControl::isOperationCanceled(operationControl))
             {
                 return PDFOCRError::none();
             }
@@ -341,7 +370,7 @@ void PDFOCRJobController::workerMain(std::shared_ptr<Job> job)
                                            PDFTranslationContext::tr("Initialization"));
             }
 
-            if (PDFOperationControl::isOperationCancelled(operationControl))
+            if (PDFOperationControl::isOperationCanceled(operationControl))
             {
                 return PDFOCRError::none();
             }
@@ -415,9 +444,9 @@ void PDFOCRJobController::workerMain(std::shared_ptr<Job> job)
                 break;
             }
 
-            if (PDFOperationControl::isOperationCancelled(operationControl))
+            if (PDFOperationControl::isOperationCanceled(operationControl))
             {
-                // Remaining pages are finished as cancelled / error
+                // Remaining pages are finished as canceled / error
                 while (!job->queue.empty())
                 {
                     const PDFOCRPageTask& task = job->description.pages[job->queue.front()];
@@ -437,8 +466,8 @@ void PDFOCRJobController::workerMain(std::shared_ptr<Job> job)
                     }
                     else
                     {
-                        result.state = PDFOCRPageState::Cancelled;
-                        result.error = PDFOCRError::create(PDFOCRErrorCode::Cancelled, PDFTranslationContext::tr("Recognition was stopped."), PDFTranslationContext::tr("Scheduling"));
+                        result.state = PDFOCRPageState::Canceled;
+                        result.error = PDFOCRError::create(PDFOCRErrorCode::Canceled, PDFTranslationContext::tr("Recognition was stopped."), PDFTranslationContext::tr("Scheduling"));
                     }
 
                     lock.unlock();
@@ -525,6 +554,7 @@ void PDFOCRJobController::finishPage(Job& job, PDFOCRPageResult result)
     {
         QMutexLocker lock(&m_mutex);
         job.inProgress.erase(result.pageIndex);
+        job.pagePercent.erase(result.pageIndex);
         ++job.finishedPages;
         finished = job.finishedPages;
         total = job.summary.totalPages;
@@ -540,8 +570,8 @@ void PDFOCRJobController::finishPage(Job& job, PDFOCRPageResult result)
             case PDFOCRPageState::Error:
                 ++job.summary.errorPages;
                 break;
-            case PDFOCRPageState::Cancelled:
-                ++job.summary.cancelledPages;
+            case PDFOCRPageState::Canceled:
+                ++job.summary.canceledPages;
                 break;
             case PDFOCRPageState::Skipped:
                 ++job.summary.skippedPages;
@@ -551,6 +581,11 @@ void PDFOCRJobController::finishPage(Job& job, PDFOCRPageResult result)
         }
     }
 
+    // The signals are emitted in a worker and received by queued connections: the
+    // arguments are copied into the posted events in the transport scope, the queue of
+    // Qt between the threads is invisible to the race detectors. The data of the copies
+    // are implicitly shared (atomic reference counts, which ThreadSanitizer sees).
+    PDFThreadAnnotations::TransportScope transportScope;
     Q_EMIT pageFinished(job.generation, std::move(result));
     Q_EMIT jobProgress(job.generation, finished, total);
 }
@@ -561,7 +596,7 @@ void PDFOCRJobController::finishJob(Job& job)
     {
         QMutexLocker lock(&m_mutex);
         job.summary.elapsedMilliseconds = job.timer.elapsed();
-        job.summary.cancelled = job.cancelToken->isOperationCancelled() && !job.summary.criticalError;
+        job.summary.canceled = job.cancelToken->isOperationCanceled() && !job.summary.criticalError;
         summary = job.summary;
         m_memoryUsed = 0;
         m_memoryReserved = 0;
@@ -571,6 +606,9 @@ void PDFOCRJobController::finishJob(Job& job)
     }
 
     m_running.store(false, std::memory_order_release);
+
+    // Queued to the receivers, the copy of the summary in the transport scope (finishPage)
+    PDFThreadAnnotations::TransportScope transportScope;
     Q_EMIT jobFinished(job.generation, summary);
 }
 
@@ -598,15 +636,15 @@ PDFOCRPageResult PDFOCRJobController::processPage(Job& job, const PDFOCRPageTask
 
     auto finishWithError = [&](PDFOCRError error)
     {
-        result.state = error.code == PDFOCRErrorCode::Cancelled ? PDFOCRPageState::Cancelled : PDFOCRPageState::Error;
+        result.state = error.code == PDFOCRErrorCode::Canceled ? PDFOCRPageState::Canceled : PDFOCRPageState::Error;
         result.error = std::move(error);
         result.elapsedMilliseconds = timer.elapsed();
         return result;
     };
 
-    auto cancelledError = [](const QString& step)
+    auto canceledError = [](const QString& step)
     {
-        return PDFOCRError::create(PDFOCRErrorCode::Cancelled, PDFTranslationContext::tr("Recognition was stopped."), step);
+        return PDFOCRError::create(PDFOCRErrorCode::Canceled, PDFTranslationContext::tr("Recognition was stopped."), step);
     };
 
     // One shared deadline of the page for all phases (JOB-06, R12): orientation
@@ -638,9 +676,9 @@ PDFOCRPageResult PDFOCRJobController::processPage(Job& job, const PDFOCRPageTask
         return finishWithError(PDFOCRError::create(PDFOCRErrorCode::InitializationFailed, PDFTranslationContext::tr("OCR engine is not available."), PDFTranslationContext::tr("Initialization")));
     }
 
-    if (PDFOperationControl::isOperationCancelled(operationControl))
+    if (PDFOperationControl::isOperationCanceled(operationControl))
     {
-        return finishWithError(cancelledError(PDFTranslationContext::tr("Scheduling")));
+        return finishWithError(canceledError(PDFTranslationContext::tr("Scheduling")));
     }
 
     const PDFOCREngineCapabilities capabilities = engine->getCapabilities();
@@ -650,7 +688,11 @@ PDFOCRPageResult PDFOCRJobController::processPage(Job& job, const PDFOCRPageTask
     const int maximumDimension = capabilities.maximumImageSize.isEmpty() ? 0 : qMin(capabilities.maximumImageSize.width(), capabilities.maximumImageSize.height());
 
     // 1. Preparing: rasterization
-    Q_EMIT pageStateChanged(job.generation, task.pageIndex, int(PDFOCRPageState::Preparing), PDFTranslationContext::tr("Rendering"));
+    {
+        const QString phase = PDFTranslationContext::tr("Rendering");
+        PDFThreadAnnotations::TransportScope transportScope; // queued, see finishPage
+        Q_EMIT pageStateChanged(job.generation, task.pageIndex, int(PDFOCRPageState::Preparing), phase);
+    }
 
     const Environment& environment = job.environment;
     const PDFCatalog* catalog = environment.document->getCatalog();
@@ -667,7 +709,7 @@ PDFOCRPageResult PDFOCRJobController::processPage(Job& job, const PDFOCRPageTask
     const QDeadlineTimer memoryDeadline = pageTimeoutMilliseconds < 0 ? QDeadlineTimer(QDeadlineTimer::Forever) : QDeadlineTimer(getRemainingMilliseconds());
     if (!acquireMemory(job, rasterBytes, operationControl, memoryDeadline, &memoryError))
     {
-        return finishWithError(memoryError ? memoryError : cancelledError(PDFTranslationContext::tr("Rendering")));
+        return finishWithError(memoryError ? memoryError : canceledError(PDFTranslationContext::tr("Rendering")));
     }
 
     auto memoryGuard = qScopeGuard([this, rasterBytes]() { releaseMemory(rasterBytes); });
@@ -706,9 +748,9 @@ PDFOCRPageResult PDFOCRJobController::processPage(Job& job, const PDFOCRPageTask
         double inkRatio = 0.0;
         if (PDFOCRPagePreparer::isBlankImage(raster.image, &inkRatio, operationControl))
         {
-            if (PDFOperationControl::isOperationCancelled(operationControl))
+            if (PDFOperationControl::isOperationCanceled(operationControl))
             {
-                return finishWithError(cancelledError(PDFTranslationContext::tr("Blank page detection")));
+                return finishWithError(canceledError(PDFTranslationContext::tr("Blank page detection")));
             }
 
             result.geometry = raster.geometry;
@@ -720,9 +762,9 @@ PDFOCRPageResult PDFOCRJobController::processPage(Job& job, const PDFOCRPageTask
         }
     }
 
-    if (PDFOperationControl::isOperationCancelled(operationControl))
+    if (PDFOperationControl::isOperationCanceled(operationControl))
     {
-        return finishWithError(cancelledError(PDFTranslationContext::tr("Rendering")));
+        return finishWithError(canceledError(PDFTranslationContext::tr("Rendering")));
     }
 
     if (isDeadlineExceeded())
@@ -736,7 +778,11 @@ PDFOCRPageResult PDFOCRJobController::processPage(Job& job, const PDFOCRPageTask
     {
         if (capabilities.supportsOrientationDetection && job.description.models.hasOrientationData)
         {
-            Q_EMIT pageStateChanged(job.generation, task.pageIndex, int(PDFOCRPageState::Preparing), PDFTranslationContext::tr("Orientation detection"));
+            {
+                const QString phase = PDFTranslationContext::tr("Orientation detection");
+                PDFThreadAnnotations::TransportScope transportScope; // queued, see finishPage
+                Q_EMIT pageStateChanged(job.generation, task.pageIndex, int(PDFOCRPageState::Preparing), phase);
+            }
             PDFOCRError orientationError;
             orientation = engine->detectOrientation(raster.image, raster.geometry.dpi, operationControl, &orientationError, getRemainingMilliseconds());
             if (orientation)
@@ -759,9 +805,9 @@ PDFOCRPageResult PDFOCRJobController::processPage(Job& job, const PDFOCRPageTask
         }
     }
 
-    if (PDFOperationControl::isOperationCancelled(operationControl))
+    if (PDFOperationControl::isOperationCanceled(operationControl))
     {
-        return finishWithError(cancelledError(PDFTranslationContext::tr("Orientation detection")));
+        return finishWithError(canceledError(PDFTranslationContext::tr("Orientation detection")));
     }
 
     if (isDeadlineExceeded())
@@ -770,7 +816,11 @@ PDFOCRPageResult PDFOCRJobController::processPage(Job& job, const PDFOCRPageTask
     }
 
     // 4. Preprocessing
-    Q_EMIT pageStateChanged(job.generation, task.pageIndex, int(PDFOCRPageState::Preparing), PDFTranslationContext::tr("Preprocessing"));
+    {
+        const QString phase = PDFTranslationContext::tr("Preprocessing");
+        PDFThreadAnnotations::TransportScope transportScope; // queued, see finishPage
+        Q_EMIT pageStateChanged(job.generation, task.pageIndex, int(PDFOCRPageState::Preparing), phase);
+    }
     PDFOCRPagePreparer::PreprocessResult preprocessed = PDFOCRPagePreparer::preprocess(raster.image, raster.geometry, configuration.preprocessing, orientation, operationControl);
     if (preprocessed.error)
     {
@@ -820,7 +870,11 @@ PDFOCRPageResult PDFOCRJobController::processPage(Job& job, const PDFOCRPageTask
     }
 
     // 6. Recognition
-    Q_EMIT pageStateChanged(job.generation, task.pageIndex, int(PDFOCRPageState::Recognizing), PDFTranslationContext::tr("Recognition"));
+    {
+        const QString phase = PDFTranslationContext::tr("Recognition");
+        PDFThreadAnnotations::TransportScope transportScope; // queued, see finishPage
+        Q_EMIT pageStateChanged(job.generation, task.pageIndex, int(PDFOCRPageState::Recognizing), phase);
+    }
 
     PDFOCRConfiguration preparedConfiguration = job.description.configuration;
 
@@ -830,7 +884,7 @@ PDFOCRPageResult PDFOCRJobController::processPage(Job& job, const PDFOCRPageTask
     auto restoreGuard = qScopeGuard([&]()
     {
         // A stopped job processes no further page, the slow loading of the models is skipped
-        if (PDFOperationControl::isOperationCancelled(operationControl))
+        if (PDFOperationControl::isOperationCanceled(operationControl))
         {
             return;
         }
@@ -854,9 +908,9 @@ PDFOCRPageResult PDFOCRJobController::processPage(Job& job, const PDFOCRPageTask
         const int regionId = item.first;
         const QRect& rect = item.second;
 
-        if (PDFOperationControl::isOperationCancelled(operationControl))
+        if (PDFOperationControl::isOperationCanceled(operationControl))
         {
-            return finishWithError(cancelledError(PDFTranslationContext::tr("Recognition")));
+            return finishWithError(canceledError(PDFTranslationContext::tr("Recognition")));
         }
 
         if (isDeadlineExceeded())
@@ -933,9 +987,9 @@ PDFOCRPageResult PDFOCRJobController::processPage(Job& job, const PDFOCRPageTask
             effectiveConfiguration.layout != preparedConfiguration.layout)
         {
             // Loading of the models can't be interrupted, it is not started for a stopped job
-            if (PDFOperationControl::isOperationCancelled(operationControl))
+            if (PDFOperationControl::isOperationCanceled(operationControl))
             {
-                return finishWithError(cancelledError(PDFTranslationContext::tr("Recognition")));
+                return finishWithError(canceledError(PDFTranslationContext::tr("Recognition")));
             }
             if (isDeadlineExceeded())
             {
@@ -967,14 +1021,22 @@ PDFOCRPageResult PDFOCRJobController::processPage(Job& job, const PDFOCRPageTask
             {
                 total = int((100 * currentRectangle + qBound(0, percent, 100)) / rectangleCount);
             }
-            Q_EMIT pageProgress(job.generation, task.pageIndex, total);
+            {
+                // The value for a reader, which polls (getProgress)
+                QMutexLocker lock(&m_mutex);
+                job.pagePercent[task.pageIndex] = total;
+            }
+            {
+                PDFThreadAnnotations::TransportScope transportScope; // queued, see finishPage
+                Q_EMIT pageProgress(job.generation, task.pageIndex, total);
+            }
         };
 
         PDFOCRRecognitionOutput output = engine->recognize(input, operationControl, progressCallback);
 
-        if (output.cancelled)
+        if (output.canceled)
         {
-            return finishWithError(cancelledError(PDFTranslationContext::tr("Recognition")));
+            return finishWithError(canceledError(PDFTranslationContext::tr("Recognition")));
         }
 
         if (output.error)
@@ -983,7 +1045,7 @@ PDFOCRPageResult PDFOCRJobController::processPage(Job& job, const PDFOCRPageTask
         }
 
         // The deadline of the page is a hard limit also for an engine, which does not
-        // honour it itself (JOB-06)
+        // honor it itself (JOB-06)
         if (isDeadlineExceeded())
         {
             return finishWithError(timeoutError(PDFTranslationContext::tr("Recognition")));
@@ -1063,3 +1125,5 @@ PDFOCRPageResult PDFOCRJobController::processPage(Job& job, const PDFOCRPageTask
 }
 
 }   // namespace pdf
+
+#include "moc_pdfocrjobcontroller.cpp"

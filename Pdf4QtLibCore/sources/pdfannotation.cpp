@@ -29,9 +29,15 @@
 #include "pdfparser.h"
 #include "pdfform.h"
 #include "pdfpainterutils.h"
+#include "pdfutils.h"
 
 #include <QtMath>
 #include <QIcon>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
 
 #include "pdfdbgheap.h"
 
@@ -490,7 +496,24 @@ void PDFAnnotation::setSelfReference(const PDFObjectReference& selfReference)
 
 PDFAnnotationPtr PDFAnnotation::parse(const PDFObjectStorage* storage, PDFObjectReference reference)
 {
-    PDFObject object = storage->getObjectByReference(reference);
+    return parseObject(storage, storage->getObjectByReference(reference), reference);
+}
+
+PDFAnnotationPtr PDFAnnotation::parseItem(const PDFObjectStorage* storage, const PDFObject& item)
+{
+    if (item.isReference())
+    {
+        return parse(storage, item.getReference());
+    }
+    if (item.isDictionary())
+    {
+        return parseObject(storage, item, PDFObjectReference());
+    }
+    return PDFAnnotationPtr();
+}
+
+PDFAnnotationPtr PDFAnnotation::parseObject(const PDFObjectStorage* storage, const PDFObject& object, PDFObjectReference reference)
+{
     PDFAnnotationPtr result;
 
     const PDFDictionary* dictionary = storage->getDictionaryFromObject(object);
@@ -998,15 +1021,64 @@ PDFAnnotationPtr PDFAnnotation::parse(const PDFObjectStorage* storage, PDFObject
     return result;
 }
 
+/// The area of a quadrilateral of /QuadPoints (ISO 32000-2, Table 179, Table 195)
+class PDFAnnotationQuadrilateralHelper
+{
+public:
+    /// The convex hull of the points, counterclockwise (in the default user space, y up). The
+    /// order of the points of /QuadPoints differs among the writers (the specification says
+    /// counterclockwise, Acrobat writes x1 y1 x2 y2 of the upper edge and x3 y3 x4 y4 of the lower
+    /// one): a fixed order made a bow tie of the other one, half of whose area was missing (B146).
+    /// A quadrilateral is convex, so its hull is its area in any order of its corners.
+    static QPolygonF getConvexHull(std::array<QPointF, 4> points)
+    {
+        std::sort(points.begin(), points.end(), [](const QPointF& left, const QPointF& right) { return std::make_pair(left.x(), left.y()) < std::make_pair(right.x(), right.y()); });
+
+        // Andrew's monotone chain: the lower and the upper chain, each turning left
+        auto cross = [](const QPointF& o, const QPointF& a, const QPointF& b) { return (a.x() - o.x()) * (b.y() - o.y()) - (a.y() - o.y()) * (b.x() - o.x()); };
+        std::array<QPointF, 8> hull;
+        int count = 0;
+        for (const QPointF& point : points)
+        {
+            while (count >= 2 && cross(hull[count - 2], hull[count - 1], point) <= 0.0)
+            {
+                --count;
+            }
+            hull[count++] = point;
+        }
+        const int lowerCount = count + 1;
+        for (auto it = std::next(points.rbegin()); it != points.rend(); ++it)
+        {
+            while (count >= lowerCount && cross(hull[count - 2], hull[count - 1], *it) <= 0.0)
+            {
+                --count;
+            }
+            hull[count++] = *it;
+        }
+
+        // The last point is the first one again
+        QPolygonF polygon;
+        for (int i = 0; i + 1 < count; ++i)
+        {
+            polygon << hull[i];
+        }
+        return polygon;
+    }
+};
+
 PDFAnnotationQuadrilaterals PDFAnnotation::parseQuadrilaterals(const PDFObjectStorage* storage, PDFObject quadrilateralsObject, const QRectF annotationRect)
 {
+    // R6-7: the quadrilaterals are united by the non-zero rule (all of them are counterclockwise),
+    // so two quadrilaterals, which overlap (the lines of a selection of text), cover the overlap
+    // too - the even-odd rule made it a hole
     QPainterPath path;
+    path.setFillRule(Qt::WindingFill);
     PDFAnnotationQuadrilaterals::Quadrilaterals quadrilaterals;
 
     PDFDocumentDataLoaderDecorator loader(storage);
     std::vector<PDFReal> points = loader.readNumberArray(quadrilateralsObject);
     const size_t quadrilateralCount = points.size() / 8;
-    path.reserve(int(quadrilateralCount) + 5);
+    path.reserve(int(qMin(quadrilateralCount, size_t(std::numeric_limits<int>::max() / 8))) + 5);
     quadrilaterals.reserve(quadrilateralCount);
     for (size_t i = 0; i < quadrilateralCount; ++i)
     {
@@ -1016,11 +1088,18 @@ PDFAnnotationQuadrilaterals PDFAnnotation::parseQuadrilaterals(const PDFObjectSt
         QPointF p3(points[offset + 4], points[offset + 5]);
         QPointF p4(points[offset + 6], points[offset + 7]);
 
-        path.moveTo(p1);
-        path.lineTo(p2);
-        path.lineTo(p4);
-        path.lineTo(p3);
-        path.closeSubpath();
+        const bool isFinite = std::all_of(std::next(points.cbegin(), offset), std::next(points.cbegin(), offset + 8), [](PDFReal value) { return std::isfinite(value); });
+        if (!isFinite)
+        {
+            continue;
+        }
+
+        const QPolygonF hull = PDFAnnotationQuadrilateralHelper::getConvexHull({ p1, p2, p3, p4 });
+        if (hull.size() >= 3)
+        {
+            path.addPolygon(hull);
+            path.closeSubpath();
+        }
 
         quadrilaterals.emplace_back(PDFAnnotationQuadrilaterals::Quadrilateral{ p1, p2, p3, p4 });
     }
@@ -1425,8 +1504,10 @@ void PDFAnnotationManager::drawWidgetAnnotationHighlight(QRectF annotationRectan
                                                          QPainter* painter,
                                                          QTransform userSpaceToDeviceSpace) const
 {
+    // A read-only form (ReadOnlyForm - a locked document, no permission to fill
+    // it, an XFA form) has no field to fill: its fields are not highlighted
     const bool isWidget = annotation->getType() == AnnotationType::Widget;
-    if (m_formManager && isWidget)
+    if (m_formManager && isWidget && !m_formManager->isReadOnlyForm())
     {
         // Is it a form field?
         const PDFFormManager::FormAppearanceFlags flags = m_formManager->getAppearanceFlags();
@@ -1501,7 +1582,6 @@ void PDFAnnotationManager::drawPage(QPainter* painter,
 
         Q_ASSERT(m_fontCache);
         Q_ASSERT(m_cmsManager);
-        Q_ASSERT(m_optionalActivity);
 
         int fontCacheLock = 0;
         const PDFCMSPointer cms = m_cmsManager->getCurrentCMS();
@@ -1510,7 +1590,7 @@ void PDFAnnotationManager::drawPage(QPainter* painter,
         for (const PageAnnotation& annotation : annotations.annotations)
         {
             // If annotation draw is not enabled, then skip it
-            if (!isAnnotationDrawEnabled(annotation))
+            if (!isAnnotationDrawEnabled(annotation) || isAnnotationDrawSuppressed(annotation))
             {
                 continue;
             }
@@ -1570,6 +1650,12 @@ bool PDFAnnotationManager::isAnnotationDrawEnabled(const PageAnnotation& annotat
        (m_target == Target::Print && !annotationFlags.testFlag(PDFAnnotation::Print)) || // Target is print and annotation is marked as not printed
        (m_target == Target::View && annotationFlags.testFlag(PDFAnnotation::NoView)) ||  // Target is view, and annotation is disabled for screen
         annotation.annotation->isReplyTo()); // Annotation is reply to another annotation, display just the first annotation
+}
+
+bool PDFAnnotationManager::isAnnotationDrawSuppressed(const PageAnnotation& annotation) const
+{
+    Q_UNUSED(annotation);
+    return false;
 }
 
 bool PDFAnnotationManager::isAnnotationDrawnByEditor(const PageAnnotation& annotation) const
@@ -1799,10 +1885,11 @@ PDFColorConvertor PDFAnnotationManager::getAnnotationColorConvertor(const PDFCMS
 
 void PDFAnnotationManager::setDocument(const PDFModifiedDocument& document)
 {
+    // The activity of the layers also for the same document (a reset may bring another one)
+    m_optionalActivity = document.getOptionalContentActivity();
     if (m_document != document)
     {
         m_document = document;
-        m_optionalActivity = document.getOptionalContentActivity();
 
         if (document.hasReset() || document.hasFlag(PDFModifiedDocument::Annotation))
         {
@@ -1980,13 +2067,22 @@ void PDFSimpleGeometryAnnotation::draw(AnnotationDrawParameters& parameters) con
             const PDFReal vCornerRadius = border.getVerticalCornerRadius();
             const bool isRounded = !qFuzzyIsNull(hCornerRadius) || !qFuzzyIsNull(vCornerRadius);
 
+            // The border lies inside of the rectangle (ISO 32000-2, 12.5.6.8) - the
+            // stroke is not cut in half by the bounding box of the appearance stream (Rect)
+            const PDFReal halfWidth = std::isfinite(border.getWidth()) ? qMax(border.getWidth(), 0.0) * 0.5 : 0.0;
+            QRectF rectangle = getRectangle();
+            if (rectangle.width() > 2.0 * halfWidth && rectangle.height() > 2.0 * halfWidth)
+            {
+                rectangle.adjust(halfWidth, halfWidth, -halfWidth, -halfWidth);
+            }
+
             if (isRounded)
             {
-                painter.drawRoundedRect(getRectangle(), hCornerRadius, vCornerRadius, Qt::AbsoluteSize);
+                painter.drawRoundedRect(rectangle, hCornerRadius, vCornerRadius, Qt::AbsoluteSize);
             }
             else
             {
-                painter.drawRect(getRectangle());
+                painter.drawRect(rectangle);
             }
             break;
         }
@@ -2177,7 +2273,8 @@ QString PDFTextAnnotation::getTextForIcon(const QString& key)
     }
     else if (key == "Note")
     {
-        text = QString::fromUtf16(u"\u266A");
+        // A memo (U+1F4DD), not a musical note - the icon is a note of the user
+        text = QString::fromUtf16(u"\U0001F4DD");
     }
     else if (key == "Paragraph")
     {
@@ -3050,83 +3147,70 @@ void PDFCaretAnnotation::draw(AnnotationDrawParameters& parameters) const
 void PDFInkAnnotation::draw(AnnotationDrawParameters& parameters) const
 {
     QPainter& painter = *parameters.painter;
-    QPainterPath path = getInkPath();
+    const QPainterPath& path = getInkPath();
 
-    painter.setPen(getPen(parameters.colorConvertor));
-    painter.setBrush(getBrush(parameters.colorConvertor));
+    // A freehand stroke has round ends and joins
+    QPen pen = getPen(parameters.colorConvertor);
+    if (pen.style() != Qt::NoPen)
+    {
+        pen.setCapStyle(Qt::RoundCap);
+        pen.setJoinStyle(Qt::RoundJoin);
+    }
+    painter.setPen(pen);
+    // An ink is a stroke, never a filled area (a fill of a curved open path is an arc)
+    painter.setBrush(Qt::NoBrush);
     painter.setCompositionMode(getCompositionMode());
 
     QPainterPath boundingPath;
-    QPainterPath currentPath;
+    auto drawStroke = [&painter, &boundingPath](const QPainterPath& strokePath)
+    {
+        if (!strokePath.isEmpty())
+        {
+            boundingPath.addPath(strokePath);
+            painter.drawPath(strokePath);
+        }
+    };
+
+    // A path with curves (the entry Path of PDF 2.0) is drawn as it is
     const int elementCount = path.elementCount();
     bool hasSpline = false;
     for (int i = 0; i < elementCount; ++i)
     {
-        QPainterPath::Element element = path.elementAt(i);
-        switch (element.type)
+        const QPainterPath::ElementType type = path.elementAt(i).type;
+        if (type == QPainterPath::CurveToElement || type == QPainterPath::CurveToDataElement)
         {
-            case QPainterPath::MoveToElement:
-            {
-                // Reset the path
-                if (!currentPath.isEmpty())
-                {
-                    boundingPath.addPath(currentPath);
-                    painter.drawPath(currentPath);
-                    currentPath.clear();
-                }
-                currentPath.moveTo(element.x, element.y);
-                break;
-            }
-
-            case QPainterPath::LineToElement:
-            {
-                const QPointF p0 = currentPath.currentPosition();
-                const QPointF p1(element.x, element.y);
-
-                QLineF line(p0, p1);
-                QPointF normal = line.normalVector().p2() - p0;
-
-                // Jakub Melka: This computation should be clarified. We use second order Bezier curves.
-                // We must calculate single control point. Let B(t) is bezier curve of second order.
-                // Then second derivation is B''(t) = 2(p0 - 2*Pc + p1). Second derivation curve is its
-                // normal. So, we calculate normal vector of the line (which has norm equal to line length),
-                // then we get following formula:
-                //
-                // Pc = (p0 + p1) / 2 - B''(t) / 4
-                //
-                // So, for bezier curves of second order, second derivative is constant (which is not surprising,
-                // because second derivative of polynomial of order 2 is also a constant). Control point is then
-                // used to paint the path.
-                QPointF controlPoint = -normal * 0.25 + (p0 + p1) * 0.5;
-                currentPath.quadTo(controlPoint, p1);
-                break;
-            }
-
-            case QPainterPath::CurveToElement:
-            case QPainterPath::CurveToDataElement:
-                hasSpline = true;
-                break;
-
-            default:
-                Q_ASSERT(false);
-                break;
-        }
-
-        // Jakub Melka: If we have a spline, then we don't do anything...
-        // Just copy the spline path.
-        if (hasSpline)
-        {
-            currentPath = path;
+            hasSpline = true;
             break;
         }
     }
 
-    // Reset the path
-    if (!currentPath.isEmpty())
+    if (hasSpline)
     {
-        boundingPath.addPath(currentPath);
-        painter.drawPath(currentPath);
-        currentPath.clear();
+        // The path of the annotation is shared by the threads, which draw the page (and
+        // the hit test of the user interface); QPainter writes caches into the data of
+        // a drawn path, so a private copy of its elements is drawn (addPath only reads)
+        QPainterPath splinePath;
+        splinePath.addPath(path);
+        drawStroke(splinePath);
+    }
+    else
+    {
+        // Each path of the ink list is drawn as a smooth stroke through its points - a
+        // centripetal Catmull-Rom spline. Every segment was a quadratic curve
+        // bulging to the same side (scallops), then a uniform Catmull-Rom spline, which
+        // overshoots between a short and a long segment and loops at a repeated point.
+        std::vector<QPointF> points;
+        for (int i = 0; i < elementCount; ++i)
+        {
+            const QPainterPath::Element element = path.elementAt(i);
+            if (element.type == QPainterPath::MoveToElement)
+            {
+                drawStroke(PDFGeometryUtils::createSmoothCurve(points));
+                points.clear();
+            }
+            points.emplace_back(element.x, element.y);
+        }
+        drawStroke(PDFGeometryUtils::createSmoothCurve(points));
     }
 
     const qreal penWidth = painter.pen().widthF();
@@ -3767,7 +3851,11 @@ void PDFRedactAnnotation::draw(AnnotationDrawParameters& parameters) const
 
 QColor PDFRedactAnnotation::getFillColor() const
 {
-    return getDrawColorFromAnnotationColor(getInteriorColor(), getFillOpacity());
+    // ISO 32000-2, Table 195 /IC: without it (or with an empty array) the region of a redaction
+    // annotation stays transparent - the marked content is seen until the redaction is applied
+    return getFillColorFromAnnotationColor(getInteriorColor(), getFillOpacity());
 }
 
 }   // namespace pdf
+
+#include "moc_pdfannotation.cpp"

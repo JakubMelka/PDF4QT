@@ -32,10 +32,84 @@
 #include <QPainterPathStroker>
 #include <QtMath>
 
+#include <set>
+#include <utility>
+
 #include "pdfdbgheap.h"
 
 namespace pdf
 {
+
+/// Helper of the operators of the page content processor
+class PDFPageContentProcessorHelper
+{
+public:
+    /// Reports, that an operator, which appends a segment from the current point (l, c, y, h),
+    /// has no current point: the current path is empty (PDF Reference 1.7, 4.4.1: "if the current
+    /// point is undefined, an error is generated"; the corresponding section of ISO 32000-2 is
+    /// 8.5.2.1). The error is reported once for the whole content of the processor - a damaged
+    /// page has thousands of such operators. Nothing else happens here: the operator builds its
+    /// segment as before (from the origin; h does nothing), which is a deliberate deviation
+    /// (NOTES.txt, 8.5.2.1). The operator v finds no current point by itself and fails
+    /// (PDFPageContentProcessor::getCurrentPoint).
+    /// \param reporter Error reporter (the processor)
+    /// \param currentPath Current path of the processor
+    static void reportMissingCurrentPoint(PDFRenderErrorReporter* reporter, const QPainterPath& currentPath);
+
+    /// The largest number of the cells of a tiling pattern along one axis, which the lattice
+    /// counts (PDFPageContentProcessor::getTilingCellRange): the product of two counts fits
+    /// PDFInteger
+    static constexpr PDFReal MAXIMUM_TILING_CELL_COUNT = 2147483647.0;
+
+    /// The tolerance of the edges of the cells (a billionth of the step, getTilingCellBounds)
+    static constexpr PDFReal TILING_CELL_TOLERANCE = 1e-9;
+
+    /// The largest absolute value of the index of a cell, which is processed
+    static constexpr PDFReal MAXIMUM_TILING_CELL_INDEX = 4.0e18;
+
+    /// The indices of the first and of the last cell of the lattice of a tiling pattern along
+    /// one axis, whose box reaches into the painted area (the parameters of
+    /// PDFPageContentProcessor::getTilingCellRange). False: no cell, or an index, which is not
+    /// finite or larger than MAXIMUM_TILING_CELL_INDEX.
+    static bool getTilingCellBounds(PDFReal areaMin, PDFReal areaMax, PDFReal boxMin, PDFReal boxMax, PDFReal step, PDFReal* first, PDFReal* last);
+
+    /// The number of the cells of getTilingCellBounds, not limited (0 = none): a number larger
+    /// than MAXIMUM_TILING_CELL_COUNT cannot be counted
+    static PDFReal getTilingCellCount(PDFReal areaMin, PDFReal areaMax, PDFReal boxMin, PDFReal boxMax, PDFReal step);
+};
+
+void PDFPageContentProcessorHelper::reportMissingCurrentPoint(PDFRenderErrorReporter* reporter, const QPainterPath& currentPath)
+{
+    if (currentPath.elementCount() == 0)
+    {
+        reporter->reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Current point of path is not set. Path is empty."));
+    }
+}
+
+bool PDFPageContentProcessorHelper::getTilingCellBounds(PDFReal areaMin, PDFReal areaMax, PDFReal boxMin, PDFReal boxMax, PDFReal step, PDFReal* first, PDFReal* last)
+{
+    if (!(step > 0.0) || !(areaMax >= areaMin) || !(boxMax >= boxMin))
+    {
+        return false;
+    }
+
+    // The cell k covers [boxMin + k * step, boxMax + k * step]. It reaches into the area, when
+    // boxMin + k * step < areaMax and boxMax + k * step > areaMin; a cell, which only touches the
+    // area by its edge, paints nothing in it. The tolerance (a billionth of the step) keeps such
+    // a cell out, when its edge is off by a rounding error of the matrices.
+    *first = std::floor((areaMin - boxMax) / step + TILING_CELL_TOLERANCE) + 1.0;
+    *last = std::ceil((areaMax - boxMin) / step - TILING_CELL_TOLERANCE) - 1.0;
+
+    return std::isfinite(*first) && std::isfinite(*last) && *last >= *first &&
+           std::abs(*first) <= MAXIMUM_TILING_CELL_INDEX && std::abs(*last) <= MAXIMUM_TILING_CELL_INDEX;
+}
+
+PDFReal PDFPageContentProcessorHelper::getTilingCellCount(PDFReal areaMin, PDFReal areaMax, PDFReal boxMin, PDFReal boxMax, PDFReal step)
+{
+    PDFReal first = 0.0;
+    PDFReal last = 0.0;
+    return getTilingCellBounds(areaMin, areaMax, boxMin, boxMax, step, &first, &last) ? last - first + 1.0 : 0.0;
+}
 
 // Graphic state operators - mapping from PDF name to the enum, splitted into groups.
 // Please see Table 4.1 in PDF Reference 1.7, chapter 4.1 - Graphic Objects.
@@ -297,6 +371,90 @@ PDFPageContentProcessor::PDFPageContentProcessor(const PDFPage* page,
     m_pageBoundingRectDeviceSpace = pagePointToDevicePointMatrix.map(pageRectPath).boundingRect();
 
     initDictionaries(m_page->getResources());
+
+    // The fallback of the content without resources of its own (NOTES.txt 7.8.3)
+    m_pageResourceDictionaries.colorSpaceDictionary = m_colorSpaceDictionary;
+    m_pageResourceDictionaries.fontDictionary = m_fontDictionary;
+    m_pageResourceDictionaries.xobjectDictionary = m_xobjectDictionary;
+    m_pageResourceDictionaries.extendedGraphicStateDictionary = m_extendedGraphicStateDictionary;
+    m_pageResourceDictionaries.propertiesDictionary = m_propertiesDictionary;
+    m_pageResourceDictionaries.shadingDictionary = m_shadingDictionary;
+    m_pageResourceDictionaries.patternDictionary = m_patternDictionary;
+}
+
+void PDFPageContentProcessor::initInheritedDictionaries()
+{
+    // ISO 32000-2, 7.8.3 says: "All resources that are referenced from those forms and fonts shall
+    // be inherited from the resource dictionary of the page on which they are used" (also Table
+    // 93, Table 110 and 9.6.4 d). This library, as PDFium, pdf.js and MuPDF, looks a name up in
+    // the dictionaries in effect first - those of the content, which draws this one - and only a
+    // name they do not define in the page (NOTES.txt 7.8.3, the owner's decision of 2026-11-27).
+    // The two differ only for a content without resources nested in a content with resources of
+    // its own, when both define a name. Drawn by the page, the dictionaries in effect are those
+    // of the page: nothing changes. A pattern and an annotation appearance shall have /Resources;
+    // one without them is read by the same rule. The procedure sets stay those in effect.
+    m_colorSpaceDictionary = getInheritedDictionary(m_pageResourceDictionaries.colorSpaceDictionary, m_colorSpaceDictionary);
+    m_fontDictionary = getInheritedDictionary(m_pageResourceDictionaries.fontDictionary, m_fontDictionary);
+    m_xobjectDictionary = getInheritedDictionary(m_pageResourceDictionaries.xobjectDictionary, m_xobjectDictionary);
+    m_extendedGraphicStateDictionary = getInheritedDictionary(m_pageResourceDictionaries.extendedGraphicStateDictionary, m_extendedGraphicStateDictionary);
+    m_propertiesDictionary = getInheritedDictionary(m_pageResourceDictionaries.propertiesDictionary, m_propertiesDictionary);
+    m_shadingDictionary = getInheritedDictionary(m_pageResourceDictionaries.shadingDictionary, m_shadingDictionary);
+    m_patternDictionary = getInheritedDictionary(m_pageResourceDictionaries.patternDictionary, m_patternDictionary);
+}
+
+const PDFDictionary* PDFPageContentProcessor::getInheritedDictionary(const PDFDictionary* pageDictionary, const PDFDictionary* callerDictionary)
+{
+    if (!callerDictionary)
+    {
+        // The caller has no dictionary of the category: every name from the page
+        return pageDictionary;
+    }
+
+    if (!pageDictionary || callerDictionary == pageDictionary)
+    {
+        return callerDictionary;
+    }
+
+    const auto key = std::make_pair(pageDictionary, callerDictionary);
+    auto it = m_inheritedDictionaries.find(key);
+    if (it != m_inheritedDictionaries.cend())
+    {
+        return it->second.getDictionary();
+    }
+
+    // A document of many forms without resources, each drawn by another dictionary of a large
+    // page, would make a copy of the page for each of them: above the budget the names of the
+    // page are no longer looked up (the caller alone, as before 2026-11-27)
+    const size_t entryCount = pageDictionary->getCount() + callerDictionary->getCount();
+    if (entryCount > MAXIMUM_INHERITED_DICTIONARY_ENTRIES - qMin(m_inheritedDictionaryEntryCount, MAXIMUM_INHERITED_DICTIONARY_ENTRIES))
+    {
+        return callerDictionary;
+    }
+    m_inheritedDictionaryEntryCount += entryCount;
+
+    // The entries of the caller (PDFDictionary::get finds the first of a key written twice), then
+    // those of the page under the names the caller does not define. An entry with the null value
+    // defines nothing (ISO 32000-2, 7.3.7): it is not taken, so the page gives the name.
+    std::set<QByteArray> callerNames;
+    PDFDictionaryBuilder merged;
+    for (size_t i = 0; i < callerDictionary->getCount(); ++i)
+    {
+        if (!callerDictionary->getValue(i).isNull())
+        {
+            callerNames.insert(callerDictionary->getKey(i).getString());
+            merged.addEntry(callerDictionary->getKey(i), callerDictionary->getValue(i));
+        }
+    }
+    for (size_t i = 0; i < pageDictionary->getCount(); ++i)
+    {
+        if (!callerNames.count(pageDictionary->getKey(i).getString()))
+        {
+            merged.addEntry(pageDictionary->getKey(i), pageDictionary->getValue(i));
+        }
+    }
+
+    it = m_inheritedDictionaries.emplace(key, PDFObject::createDictionary(std::move(merged))).first;
+    return it->second.getDictionary();
 }
 
 PDFPageContentProcessor::~PDFPageContentProcessor()
@@ -341,6 +499,16 @@ QList<PDFRenderError> PDFPageContentProcessor::processContents()
     // Initialize stream processor
     initializeProcessor();
 
+    // The inline images of the page are counted over all streams of /Contents (R4-8)
+    m_contentStreamOwner = m_page->getPageReference();
+    m_inlineImageCounter = 0;
+
+    // The streams of /Contents are one content: an operation can begin in one stream and end
+    // in the next one (7.8.2), the streams are numbered by their index in the array
+    m_contentStack.clear();
+    m_contentStack.emplace_back();
+    m_pageContentContext = ContentContext();
+
     if (contents.isArray())
     {
         const PDFArray* array = contents.getArray();
@@ -348,9 +516,9 @@ QList<PDFRenderError> PDFPageContentProcessor::processContents()
 
         for (size_t i = 0; i < count; ++i)
         {
-            if (isProcessingCancelled())
+            if (isProcessingCanceled())
             {
-                // Break, if processing is being cancelled
+                // Break, if processing is being canceled
                 break;
             }
 
@@ -361,6 +529,8 @@ QList<PDFRenderError> PDFPageContentProcessor::processContents()
             }
             else
             {
+                // The item keeps its index among the streams of the content
+                addContentStream(QByteArray(), false);
                 m_errorList.append(PDFRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Invalid page contents.")));
             }
         }
@@ -369,8 +539,11 @@ QList<PDFRenderError> PDFPageContentProcessor::processContents()
     {
         processContentStream(contents.getStream());
     }
-    else
+    else if (!contents.isNull())
     {
+        // A page without /Contents is an empty page (ISO 32000-2, 7.7.3.3, Table 31: "If this entry is absent,
+        // the page shall be empty."); a null value is an absent entry (7.3.9), also the one a reference to an
+        // undefined object stands for (7.3.10). Anything else is no content.
         m_errorList.append(PDFRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Invalid page contents.")));
     }
 
@@ -386,6 +559,14 @@ QList<PDFRenderError> PDFPageContentProcessor::processContents()
     }
 
     finishMarkedContent();
+
+    // The streams of the page and the range of its last operation stay readable
+    if (!m_contentStack.empty())
+    {
+        m_pageContentContext = std::move(m_contentStack.front());
+        m_contentStack.clear();
+    }
+
     return m_errorList;
 }
 
@@ -430,6 +611,13 @@ bool PDFPageContentProcessor::performOriginalImagePainting(const PDFImage& image
     Q_UNUSED(stream);
     Q_UNUSED(reference);
     return false;
+}
+
+bool PDFPageContentProcessor::isOriginalImageRequired(const PDFStream* stream, PDFObjectReference reference)
+{
+    Q_UNUSED(stream);
+    Q_UNUSED(reference);
+    return true;
 }
 
 void PDFPageContentProcessor::performImagePainting(const QImage& image)
@@ -586,11 +774,294 @@ void PDFPageContentProcessor::performInterceptInstruction(Operator currentOperat
     Q_UNUSED(operatorAsText);
 }
 
+void PDFPageContentProcessor::performOperatorFailed(Operator currentOperator, const PDFRenderError& error)
+{
+    Q_UNUSED(currentOperator);
+    Q_UNUSED(error);
+}
+
+void PDFPageContentProcessor::performType3GlyphBegin(const PDFType3Font* font, unsigned int code, const QByteArray& content)
+{
+    Q_UNUSED(font);
+    Q_UNUSED(code);
+    Q_UNUSED(content);
+}
+
+void PDFPageContentProcessor::performType3GlyphEnd()
+{
+
+}
+
+bool PDFPageContentProcessor::isContentStreamDecoded(PDFInteger streamIndex) const
+{
+    const ContentContext& context = getCurrentContentContext();
+    return streamIndex >= 0 && streamIndex < PDFInteger(context.streams.size()) && context.streams[size_t(streamIndex)].decoded;
+}
+
+QByteArray PDFPageContentProcessor::getContentStreamData(PDFInteger streamIndex) const
+{
+    const ContentContext& context = getCurrentContentContext();
+    if (streamIndex >= 0 && streamIndex < PDFInteger(context.streams.size()))
+    {
+        return context.streams[size_t(streamIndex)].data;
+    }
+
+    return QByteArray();
+}
+
+void PDFPageContentProcessor::addContentStream(const QByteArray& data, bool decoded)
+{
+    Q_ASSERT(!m_contentStack.empty());
+
+    ContentStream stream;
+    stream.data = decoded ? data : QByteArray();
+    stream.decoded = decoded;
+    m_contentStack.back().streams.push_back(std::move(stream));
+}
+
+void PDFPageContentProcessor::finishContentStream()
+{
+    Q_ASSERT(!m_contentStack.empty());
+
+    ContentContext& context = m_contentStack.back();
+    if (!context.streams.empty() && !isContentDataRetained())
+    {
+        context.streams.back().data = QByteArray();
+    }
+}
+
+void PDFPageContentProcessor::setOperationRangeEnd(PDFInteger endOffset)
+{
+    Q_ASSERT(!m_contentStack.empty());
+
+    ContentContext& context = m_contentStack.back();
+    Q_ASSERT(!context.streams.empty());
+
+    const PDFInteger currentStream = PDFInteger(context.streams.size()) - 1;
+    context.range.beginStream = context.pendingStream;
+    context.range.beginOffset = context.pendingOffset;
+    context.range.endStream = currentStream;
+    context.range.endOffset = endOffset;
+    context.inlineImageRange = InlineImageRange();
+    context.pendingStream = currentStream;
+    context.pendingOffset = endOffset;
+}
+
+void PDFPageContentProcessor::reportInlineImageFailed(bool* isIntercepted, const QByteArray& command, const PDFRenderError& error)
+{
+    if (!*isIntercepted)
+    {
+        *isIntercepted = true;
+        performInterceptInstruction(Operator::InlineImage, ProcessOrder::BeforeOperation, command);
+    }
+
+    performOperatorFailed(Operator::InlineImage, error);
+}
+
+void PDFPageContentProcessor::processInlineImage(PDFLexicalAnalyzer& parser, const QByteArray& content, const QByteArray& command, PDFInteger inlineImageIndex)
+{
+    // Strategy: We will try to find position of BI/ID/EI in the stream. If we can determine
+    // length of the stream explicitly, then we use explicit length. We also create a PDFObject
+    // from the inline image dictionary/image content stream and then process it like XObject.
+    PDFInteger operatorBIPosition = parser.pos();
+
+    // The operation ends after BI, until the end of the image is known. The inline image is one
+    // instruction for the intercept: it is told before the image is painted (its end is known
+    // then), or with its failure. The call after the operation comes also when an exception
+    // leaves this function (the caller adds the error to the error list as before).
+    setOperationRangeEnd(operatorBIPosition);
+    const PDFInteger beginStream = getOperationRange().beginStream;
+    const PDFInteger beginOffset = getOperationRange().beginOffset;
+    bool isIntercepted = false;
+    auto callInterceptInstAtEnd = qScopeGuard([&isIntercepted, &command, this]()
+    {
+        if (isIntercepted)
+        {
+            performInterceptInstruction(Operator::InlineImage, ProcessOrder::AfterOperation, command);
+        }
+    });
+
+    try
+    {
+        PDFInteger operatorIDPosition = parser.findSubstring("ID", operatorBIPosition);
+        PDFInteger operatorEIPosition = parser.findSubstring("EI", operatorIDPosition);
+
+        // According the PDF 1.7 specification, single white space characters is after ID, then the byte
+        // immediately after it is interpreted as first byte of image data.
+        PDFInteger startDataPosition = operatorIDPosition + 3;
+
+        if (operatorIDPosition == -1 || operatorEIPosition == -1)
+        {
+            throw PDFException(PDFTranslationContext::tr("Invalid inline image dictionary, ID operator is missing."));
+        }
+
+        Q_ASSERT(operatorBIPosition < content.size());
+        Q_ASSERT(operatorIDPosition < content.size());
+        Q_ASSERT(operatorBIPosition <= operatorIDPosition);
+
+        PDFLexicalAnalyzer inlineImageLexicalAnalyzer(content.constBegin() + operatorBIPosition, content.constBegin() + operatorIDPosition);
+        PDFParser inlineImageParser([&inlineImageLexicalAnalyzer]{ return inlineImageLexicalAnalyzer.fetch(); });
+
+        constexpr std::pair<const char*, const char*> replacements[] =
+        {
+            { "BPC", "BitsPerComponent" },
+            { "CS", "ColorSpace" },
+            { "D", "Decode" },
+            { "DP", "DecodeParms" },
+            { "F", "Filter" },
+            { "H", "Height" },
+            { "IM", "ImageMask" },
+            { "I", "Interpolate" },
+            { "W", "Width" },
+            { "L", "Length" },
+            { "G", "DeviceGray" },
+            { "RGB", "DeviceRGB" },
+            { "CMYK", "DeviceCMYK" }
+        };
+
+        PDFDictionaryBuilder inlineImageDictionary;
+        PDFDictionaryBuilder* dictionary = &inlineImageDictionary;
+
+        while (inlineImageParser.lookahead().type != PDFLexicalAnalyzer::TokenType::EndOfFile)
+        {
+            PDFObject nameObject = inlineImageParser.getObject();
+            PDFObject valueObject = inlineImageParser.getObject();
+
+            if (!nameObject.isName())
+            {
+                throw PDFException(PDFTranslationContext::tr("Expected name in the inline image dictionary stream."));
+            }
+
+            // Replace the name, if neccessary
+            QByteArray name = nameObject.getString();
+            for (auto [string, replacement] : replacements)
+            {
+                if (name == string)
+                {
+                    name = replacement;
+                    break;
+                }
+            }
+
+            dictionary->addEntry(PDFInplaceOrMemoryString(qMove(name)), qMove(valueObject));
+        }
+
+        PDFDocumentDataLoaderDecorator loader(m_document);
+        PDFInteger dataLength = 0;
+
+        if (dictionary->hasKey("Length"))
+        {
+            dataLength = loader.readIntegerFromDictionary(dictionary->getDictionary(), "Length", 0);
+        }
+        else if (dictionary->hasKey("Filter"))
+        {
+            dataLength = -1;
+
+            // We will try to use stream filter hint
+            QByteArray filterName = loader.readNameFromDictionary(dictionary->getDictionary(), "Filter");
+            if (!filterName.isEmpty())
+            {
+                dataLength = PDFStreamFilterStorage::getStreamDataLength(content, filterName, startDataPosition);
+            }
+
+            if (dataLength == -1)
+            {
+                // We will use EI operator position to determine stream length
+                dataLength = operatorEIPosition - startDataPosition;
+            }
+        }
+        else
+        {
+            // We will calculate stream size from the with/height and bit per component
+            const bool isImageMask = loader.readBooleanFromDictionary(dictionary->getDictionary(), "ImageMask", false);
+            const PDFInteger width = loader.readIntegerFromDictionary(dictionary->getDictionary(), "Width", 0);
+            const PDFInteger height = loader.readIntegerFromDictionary(dictionary->getDictionary(), "Height", 0);
+            const PDFInteger bpc = isImageMask ? 1 : loader.readIntegerFromDictionary(dictionary->getDictionary(), "BitsPerComponent", 8);
+
+            if (width <= 0 || height <= 0 || bpc <= 0)
+            {
+                throw PDFException(PDFTranslationContext::tr("Expected name in the inline image dictionary stream."));
+            }
+
+            // Each sample consists of one value per color component, so the size
+            // of the image data depends on the color space of the image. Stencil
+            // masks have a single component.
+            PDFInteger componentCount = 1;
+            if (!isImageMask && dictionary->hasKey("ColorSpace"))
+            {
+                try
+                {
+                    PDFColorSpacePointer colorSpace = PDFAbstractColorSpace::createColorSpace(m_colorSpaceDictionary, m_document, m_iccProfileCache, m_document->getObject(dictionary->get("ColorSpace")));
+                    if (colorSpace)
+                    {
+                        componentCount = qMax<PDFInteger>(1, PDFInteger(colorSpace->getColorComponentCount()));
+                    }
+                }
+                catch (const std::exception&)
+                {
+                    // Color space is invalid, we will use a single component
+                    // and the image itself will report the error later.
+                }
+            }
+
+            const PDFInteger stride = (width * componentCount * bpc + 7) / 8;
+            dataLength = stride * height;
+        }
+
+        // We will once more find the "EI" operator, due to recomputed dataLength.
+        operatorEIPosition = parser.findSubstring("EI", startDataPosition + dataLength);
+        if (operatorEIPosition == -1)
+        {
+            throw PDFException(PDFTranslationContext::tr("Invalid inline image stream."));
+        }
+
+        // We must seek after EI operator. Then we will paint the image. Because painting of image can throw exception,
+        // then we will paint the image AFTER we seek the position.
+        parser.seek(operatorEIPosition + 2);
+
+        QByteArray buffer = content.mid(startDataPosition, dataLength);
+        PDFStream imageStream(std::move(*dictionary), std::move(buffer));
+
+        // The whole image is known: the operation ends after EI and begins, where it began
+        setOperationRangeEnd(operatorEIPosition + 2);
+        ContentContext& context = m_contentStack.back();
+        context.range.beginStream = beginStream;
+        context.range.beginOffset = beginOffset;
+        context.inlineImageRange.dictionaryOffset = operatorBIPosition;
+        context.inlineImageRange.dataOperatorOffset = operatorIDPosition;
+        context.inlineImageRange.dataOffset = startDataPosition;
+        context.inlineImageRange.dataLength = dataLength;
+        context.inlineImageRange.endOperatorOffset = operatorEIPosition;
+
+        isIntercepted = true;
+        performInterceptInstruction(Operator::InlineImage, ProcessOrder::BeforeOperation, command);
+
+        PDFTemporaryValueChange positionGuard(&m_inlineImagePosition, InlineImagePosition{ m_contentStreamOwner, inlineImageIndex });
+        paintXObjectImage(&imageStream, PDFObjectReference());
+    }
+    catch (const PDFException& exception)
+    {
+        reportInlineImageFailed(&isIntercepted, command, PDFRenderError(RenderErrorType::Error, exception.getMessage()));
+        throw;
+    }
+    catch (const PDFRendererException& exception)
+    {
+        reportInlineImageFailed(&isIntercepted, command, exception.getError());
+        throw;
+    }
+}
+
 void PDFPageContentProcessor::processContent(const QByteArray& content)
+{
+    PDFContentContextGuard contextGuard(this, content);
+    processContentData(content);
+}
+
+void PDFPageContentProcessor::processContentData(const QByteArray& content)
 {
     PDFLexicalAnalyzer parser(content.constBegin(), content.constEnd());
 
-    while (!parser.isAtEnd() && !isProcessingCancelled())
+    while (!parser.isAtEnd() && !isProcessingCanceled())
     {
         bool tokenFetched = false;
         PDFInteger oldParserPosition = parser.pos();
@@ -608,153 +1079,17 @@ void PDFPageContentProcessor::processContent(const QByteArray& content)
 
                     if (command == "BI")
                     {
-                        // Strategy: We will try to find position of BI/ID/EI in the stream. If we can determine
-                        // length of the stream explicitly, then we use explicit length. We also create a PDFObject
-                        // from the inline image dictionary/image content stream and then process it like XObject.
-                        PDFInteger operatorBIPosition = parser.pos();
-                        PDFInteger operatorIDPosition = parser.findSubstring("ID", operatorBIPosition);
-                        PDFInteger operatorEIPosition = parser.findSubstring("EI", operatorIDPosition);
+                        // Every BI counts, also one, which cannot be read: the positions of the
+                        // other inline images of the content do not depend on it (R4-8)
+                        const PDFInteger inlineImageIndex = m_inlineImageCounter++;
 
-                        // According the PDF 1.7 specification, single white space characters is after ID, then the byte
-                        // immediately after it is interpreted as first byte of image data.
-                        PDFInteger startDataPosition = operatorIDPosition + 3;
-
-                        if (operatorIDPosition == -1 || operatorEIPosition == -1)
-                        {
-                            throw PDFException(PDFTranslationContext::tr("Invalid inline image dictionary, ID operator is missing."));
-                        }
-
-                        Q_ASSERT(operatorBIPosition < content.size());
-                        Q_ASSERT(operatorIDPosition < content.size());
-                        Q_ASSERT(operatorBIPosition <= operatorIDPosition);
-
-                        PDFLexicalAnalyzer inlineImageLexicalAnalyzer(content.constBegin() + operatorBIPosition, content.constBegin() + operatorIDPosition);
-                        PDFParser inlineImageParser([&inlineImageLexicalAnalyzer]{ return inlineImageLexicalAnalyzer.fetch(); });
-
-                        constexpr std::pair<const char*, const char*> replacements[] =
-                        {
-                            { "BPC", "BitsPerComponent" },
-                            { "CS", "ColorSpace" },
-                            { "D", "Decode" },
-                            { "DP", "DecodeParms" },
-                            { "F", "Filter" },
-                            { "H", "Height" },
-                            { "IM", "ImageMask" },
-                            { "I", "Interpolate" },
-                            { "W", "Width" },
-                            { "L", "Length" },
-                            { "G", "DeviceGray" },
-                            { "RGB", "DeviceRGB" },
-                            { "CMYK", "DeviceCMYK" }
-                        };
-
-                        PDFDictionaryBuilder inlineImageDictionary;
-                        PDFDictionaryBuilder* dictionary = &inlineImageDictionary;
-
-                        while (inlineImageParser.lookahead().type != PDFLexicalAnalyzer::TokenType::EndOfFile)
-                        {
-                            PDFObject nameObject = inlineImageParser.getObject();
-                            PDFObject valueObject = inlineImageParser.getObject();
-
-                            if (!nameObject.isName())
-                            {
-                                throw PDFException(PDFTranslationContext::tr("Expected name in the inline image dictionary stream."));
-                            }
-
-                            // Replace the name, if neccessary
-                            QByteArray name = nameObject.getString();
-                            for (auto [string, replacement] : replacements)
-                            {
-                                if (name == string)
-                                {
-                                    name = replacement;
-                                    break;
-                                }
-                            }
-
-                            dictionary->addEntry(PDFInplaceOrMemoryString(qMove(name)), qMove(valueObject));
-                        }
-
-                        PDFDocumentDataLoaderDecorator loader(m_document);
-                        PDFInteger dataLength = 0;
-
-                        if (dictionary->hasKey("Length"))
-                        {
-                            dataLength = loader.readIntegerFromDictionary(dictionary->getDictionary(), "Length", 0);
-                        }
-                        else if (dictionary->hasKey("Filter"))
-                        {
-                            dataLength = -1;
-
-                            // We will try to use stream filter hint
-                            QByteArray filterName = loader.readNameFromDictionary(dictionary->getDictionary(), "Filter");
-                            if (!filterName.isEmpty())
-                            {
-                                dataLength = PDFStreamFilterStorage::getStreamDataLength(content, filterName, startDataPosition);
-                            }
-
-                            if (dataLength == -1)
-                            {
-                                // We will use EI operator position to determine stream length
-                                dataLength = operatorEIPosition - startDataPosition;
-                            }
-                        }
-                        else
-                        {
-                            // We will calculate stream size from the with/height and bit per component
-                            const bool isImageMask = loader.readBooleanFromDictionary(dictionary->getDictionary(), "ImageMask", false);
-                            const PDFInteger width = loader.readIntegerFromDictionary(dictionary->getDictionary(), "Width", 0);
-                            const PDFInteger height = loader.readIntegerFromDictionary(dictionary->getDictionary(), "Height", 0);
-                            const PDFInteger bpc = isImageMask ? 1 : loader.readIntegerFromDictionary(dictionary->getDictionary(), "BitsPerComponent", 8);
-
-                            if (width <= 0 || height <= 0 || bpc <= 0)
-                            {
-                                throw PDFException(PDFTranslationContext::tr("Expected name in the inline image dictionary stream."));
-                            }
-
-                            // Each sample consists of one value per color component, so the size
-                            // of the image data depends on the color space of the image. Stencil
-                            // masks have a single component.
-                            PDFInteger componentCount = 1;
-                            if (!isImageMask && dictionary->hasKey("ColorSpace"))
-                            {
-                                try
-                                {
-                                    PDFColorSpacePointer colorSpace = PDFAbstractColorSpace::createColorSpace(m_colorSpaceDictionary, m_document, m_iccProfileCache, m_document->getObject(dictionary->get("ColorSpace")));
-                                    if (colorSpace)
-                                    {
-                                        componentCount = qMax<PDFInteger>(1, PDFInteger(colorSpace->getColorComponentCount()));
-                                    }
-                                }
-                                catch (const std::exception&)
-                                {
-                                    // Color space is invalid, we will use a single component
-                                    // and the image itself will report the error later.
-                                }
-                            }
-
-                            const PDFInteger stride = (width * componentCount * bpc + 7) / 8;
-                            dataLength = stride * height;
-                        }
-
-                        // We will once more find the "EI" operator, due to recomputed dataLength.
-                        operatorEIPosition = parser.findSubstring("EI", startDataPosition + dataLength);
-                        if (operatorEIPosition == -1)
-                        {
-                            throw PDFException(PDFTranslationContext::tr("Invalid inline image stream."));
-                        }
-
-                        // We must seek after EI operator. Then we will paint the image. Because painting of image can throw exception,
-                        // then we will paint the image AFTER we seek the position.
-                        parser.seek(operatorEIPosition + 2);
-
-                        QByteArray buffer = content.mid(startDataPosition, dataLength);
-                        PDFStream imageStream(std::move(*dictionary), std::move(buffer));
-                        paintXObjectImage(&imageStream, PDFObjectReference());
+                        processInlineImage(parser, content, command, inlineImageIndex);
                     }
                     else
                     {
-                        // Process the command, then clear the operand stack
+                        // Process the command, then clear the operand stack. The operation ends
+                        // after its operator, the next one begins there.
+                        setOperationRangeEnd(parser.pos());
                         processCommand(command);
                     }
 
@@ -786,7 +1121,7 @@ void PDFPageContentProcessor::processContent(const QByteArray& content)
                 // executed, other operators (for example 'Q') are executed as usual. The rest
                 // of the invalid token is skipped, so it is not read as another operand.
                 PDFInteger position = parser.pos();
-                while (position < content.size() && PDFLexicalAnalyzer::isRegular(content[position]))
+                while (position < content.size() && PDFLexicalAnalyzer::isRegular(content.at(position)))
                 {
                     ++position;
                 }
@@ -818,17 +1153,50 @@ void PDFPageContentProcessor::processContent(const QByteArray& content)
 
 void PDFPageContentProcessor::processContentStream(const PDFStream* stream)
 {
+    // The stream is the next one of the content of the page (processContents), also when it
+    // cannot be decoded: the streams keep their indices of the array /Contents
+    bool isStreamAdded = false;
+
     try
     {
         QByteArray content = m_document->getDecodedStream(stream);
 
-        processContent(content);
+        addContentStream(content, true);
+        isStreamAdded = true;
+        processContentData(content);
     }
     catch (const PDFException& exception)
     {
+        if (!isStreamAdded)
+        {
+            addContentStream(QByteArray(), false);
+        }
+
         m_operands.clear();
         m_errorList.append(PDFRenderError(RenderErrorType::Error, exception.getMessage()));
     }
+
+    finishContentStream();
+}
+
+PDFPageContentProcessor::PDFContentContextGuard::PDFContentContextGuard(PDFPageContentProcessor* processor, const QByteArray& content) :
+    m_processor(processor)
+{
+    m_processor->m_contentStack.emplace_back();
+    m_processor->addContentStream(content, true);
+
+    // The nested content starts with an empty operand stack, the operands of the outer
+    // content are put away
+    std::swap(m_outerOperands, m_processor->m_operands);
+}
+
+PDFPageContentProcessor::PDFContentContextGuard::~PDFContentContextGuard()
+{
+    // The operands of the outer content are back, those left by the nested one are dropped
+    std::swap(m_outerOperands, m_processor->m_operands);
+
+    Q_ASSERT(!m_processor->m_contentStack.empty());
+    m_processor->m_contentStack.pop_back();
 }
 
 void PDFPageContentProcessor::processForm(const QTransform& matrix,
@@ -888,10 +1256,15 @@ void PDFPageContentProcessor::processForm(const QTransform& matrix,
         performClipping(path, path.fillRule());
     }
 
-    // Initialize the resources, if we have them
+    // Initialize the resources, if we have them; else those in effect with the page as the
+    // fallback (NOTES.txt 7.8.3)
     if (!resources.isNull())
     {
         initDictionaries(resources);
+    }
+    else
+    {
+        initInheritedDictionaries();
     }
 
     processContent(content);
@@ -1120,11 +1493,21 @@ void PDFPageContentProcessor::processPathPainting(const QPainterPath& path, bool
 }
 
 void PDFPageContentProcessor::processTillingPatternPainting(const PDFTilingPattern* tilingPattern,
-                                                            const QPainterPath& path,
+                                                            QPainterPath path,
                                                             PDFColorSpacePointer uncoloredPatternColorSpace,
                                                             PDFColor uncoloredPatternColor)
 {
     PDFPageContentProcessorStateGuard guard(this);
+
+    // The content of a cell is a content stream of its own (ISO 32000-2, 8.7.3.1), so it starts
+    // with an empty current path. The painted path is usually the current path of the caller -
+    // the painting operators clear it only after the painting -, so without this the first cell
+    // would add its path to the painted one and its painting operator would clear it. The
+    // current path of the caller is put away for the cells (the painted path is a copy of
+    // it) and it is back after them, also when a cell throws: an operator, which fills by a
+    // pattern and strokes, strokes the same path afterwards.
+    PDFTemporaryValueChange<QPainterPath> currentPathGuard(&m_currentPath, QPainterPath());
+
     performClipping(path, path.fillRule());
 
     // Initialize resources
@@ -1132,6 +1515,10 @@ void PDFPageContentProcessor::processTillingPatternPainting(const PDFTilingPatte
     if (!resources.isNull())
     {
         initDictionaries(resources);
+    }
+    else
+    {
+        initInheritedDictionaries();
     }
 
     Q_ASSERT(m_pagePointToDevicePointMatrix.isInvertible());
@@ -1175,7 +1562,7 @@ void PDFPageContentProcessor::processTillingPatternPainting(const PDFTilingPatte
     updateGraphicState();
 
     // Mark uncolored flag, if we drawing uncolored color pattern
-    PDFTemporaryValueChange guard2(&m_drawingUncoloredTilingPatternState, m_drawingUncoloredTilingPatternState + uncoloredTilingPatternFlag);
+    PDFUncoloredTilingPatternGuard guard2(this, uncoloredTilingPatternFlag != 0);
 
     // Tiling parameters
     const QRectF tilingArea = pathTransformationMatrix.map(path).boundingRect();
@@ -1186,9 +1573,30 @@ void PDFPageContentProcessor::processTillingPatternPainting(const PDFTilingPatte
     QPainterPath boundingPath;
     boundingPath.addRect(boundingBox);
 
-    // Draw the tiling
-    const PDFInteger columns = qMax<PDFInteger>(qCeil(tilingArea.width() / xStep), 1);
-    const PDFInteger rows = qMax<PDFInteger>(qCeil(tilingArea.height() / yStep), 1);
+    // The cells are on the lattice of the pattern space (ISO 32000-2, 8.7.3.1): the cell (i, j) is the
+    // content of the pattern moved by (i * XStep, j * YStep) from the origin of the pattern
+    // space, wherever the painted area is and whatever the current transformation matrix is.
+    // The cells, which can touch the painted area, are those, whose moved /BBox intersects the
+    // bounding box of the area in the pattern space (the box can be larger than the step -
+    // the cells overlap - or smaller - there are gaps). A negative step only reverses the
+    // direction of the lattice, the cells are the same, so the absolute value is used; a zero
+    // step is refused, when the pattern is loaded.
+    //
+    // A lattice, which is too fine to be counted (more than MAXIMUM_TILING_CELL_COUNT cells of one
+    // direction - 10^20 cells of a hostile pattern), is not painted: no count, which a descendant
+    // could refuse by isTilingPatternProcessingAllowed, describes it.
+    const PDFReal columnCount = PDFPageContentProcessorHelper::getTilingCellCount(tilingArea.left(), tilingArea.right(), boundingBox.left(), boundingBox.right(), xStep);
+    const PDFReal rowCount = PDFPageContentProcessorHelper::getTilingCellCount(tilingArea.top(), tilingArea.bottom(), boundingBox.top(), boundingBox.bottom(), yStep);
+    if (columnCount > PDFPageContentProcessorHelper::MAXIMUM_TILING_CELL_COUNT || rowCount > PDFPageContentProcessorHelper::MAXIMUM_TILING_CELL_COUNT)
+    {
+        reportRenderError(RenderErrorType::Warning, PDFTranslationContext::tr("Tiling pattern is too complex (%1 tiles) and it was not painted.").arg(columnCount * rowCount));
+        return;
+    }
+
+    const PDFTilingCellRange columnRange = getTilingCellRange(tilingArea.left(), tilingArea.right(), boundingBox.left(), boundingBox.right(), xStep);
+    const PDFTilingCellRange rowRange = getTilingCellRange(tilingArea.top(), tilingArea.bottom(), boundingBox.top(), boundingBox.bottom(), yStep);
+    const PDFInteger columns = columnRange.count;
+    const PDFInteger rows = rowRange.count;
 
     if (!isTilingPatternProcessingAllowed(columns * rows))
     {
@@ -1204,8 +1612,7 @@ void PDFPageContentProcessor::processTillingPatternPainting(const PDFTilingPatte
             PDFPageContentProcessorGraphicStateSaveRestoreGuard guard3(this);
 
             QTransform transformationMatrix = baseTransformationMatrix;
-            transformationMatrix.translate(tilingArea.left(), tilingArea.top());
-            transformationMatrix.translate(column * xStep, row * yStep);
+            transformationMatrix.translate((columnRange.first + column) * xStep, (rowRange.first + row) * yStep);
 
             QTransform currentPatternMatrix = transformationMatrix * m_pagePointToDevicePointMatrix;
             PDFTemporaryValueChange patternMatrixGuard(&m_patternBaseMatrix, currentPatternMatrix);
@@ -1214,19 +1621,44 @@ void PDFPageContentProcessor::processTillingPatternPainting(const PDFTilingPatte
             updateGraphicState();
 
             performClipping(boundingPath, boundingPath.fillRule());
+
+            // The pattern has no reference here: an inline image of a tile has no stable position (R4-8)
+            PDFTemporaryValueChange ownerGuard(&m_contentStreamOwner, PDFObjectReference());
+            PDFTemporaryValueChange counterGuard(&m_inlineImageCounter, PDFInteger(0));
             processContent(content);
 
-            if (isProcessingCancelled())
+            if (isProcessingCanceled())
             {
                 break;
             }
         }
 
-        if (isProcessingCancelled())
+        if (isProcessingCanceled())
         {
             break;
         }
     }
+}
+
+PDFPageContentProcessor::PDFTilingCellRange PDFPageContentProcessor::getTilingCellRange(PDFReal areaMin, PDFReal areaMax, PDFReal boxMin, PDFReal boxMax, PDFReal step)
+{
+    PDFTilingCellRange range;
+
+    PDFReal first = 0.0;
+    PDFReal last = 0.0;
+    if (!PDFPageContentProcessorHelper::getTilingCellBounds(areaMin, areaMax, boxMin, boxMax, step, &first, &last))
+    {
+        return range;
+    }
+
+    // The count is limited, so the product of the two counts cannot overflow. There is no limit
+    // of the work here: processTillingPatternPainting does not paint a lattice of a larger count
+    // (getTilingCellCount), a smaller count is painted unless a descendant refuses it
+    // (isTilingPatternProcessingAllowed - the default allows every count) or the processing is
+    // canceled.
+    range.first = PDFInteger(first);
+    range.count = PDFInteger(qMin(last - first + 1.0, PDFPageContentProcessorHelper::MAXIMUM_TILING_CELL_COUNT));
+    return range;
 }
 
 void PDFPageContentProcessor::processCommand(const QByteArray& command)
@@ -1246,6 +1678,26 @@ void PDFPageContentProcessor::processCommand(const QByteArray& command)
     performInterceptInstruction(op, ProcessOrder::BeforeOperation, command);
     auto callInterceptInstAtEnd = qScopeGuard([&, this](){ performInterceptInstruction(op, ProcessOrder::AfterOperation, command); });
 
+    // A refused operator is told to the processor (performOperatorFailed) between the two calls
+    // of the intercept; the caller adds its error to the error list as before
+    try
+    {
+        executeOperator(op, command);
+    }
+    catch (const PDFException& exception)
+    {
+        performOperatorFailed(op, PDFRenderError(RenderErrorType::Error, exception.getMessage()));
+        throw;
+    }
+    catch (const PDFRendererException& exception)
+    {
+        performOperatorFailed(op, exception.getError());
+        throw;
+    }
+}
+
+void PDFPageContentProcessor::executeOperator(Operator op, const QByteArray& command)
+{
     switch (op)
     {
         case Operator::SetLineWidth:
@@ -1967,9 +2419,9 @@ void PDFPageContentProcessor::setOperationControl(const PDFOperationControl* new
     m_operationControl = newOperationControl;
 }
 
-bool PDFPageContentProcessor::isProcessingCancelled() const
+bool PDFPageContentProcessor::isProcessingCanceled() const
 {
-    return m_operationControl && m_operationControl->isOperationCancelled();
+    return m_operationControl && m_operationControl->isOperationCanceled();
 }
 
 bool PDFPageContentProcessor::isTextProcessing() const
@@ -1989,6 +2441,91 @@ void PDFPageContentProcessor::reportRenderErrorOnce(RenderErrorType type, QStrin
 void PDFPageContentProcessor::processApplyGraphicState(const PDFDictionary* graphicStateDictionary)
 {
     PDFDocumentDataLoaderDecorator loader(m_document);
+
+    // "Font" (PDF Reference 1.7, Table 4.8; the corresponding section of ISO 32000-2 is 8.4.5): an array
+    // [font size], where font is an indirect reference to a font dictionary and size is a number - the
+    // operands of Tf without a resource name. A name in place of the reference is accepted too and looked
+    // up in the font resources as Tf does (a deliberate deviation, NOTES.txt). The font is resolved here,
+    // before anything of the dictionary is applied. A wrong entry (not an array of two items, a font,
+    // which is neither a reference nor a name or cannot be created, a size, which is not a finite number)
+    // adds an error and is handled as an absent one: the font and its size stay, the other entries are
+    // applied. A processor, which ignores the text, does not read the entry (as Tf).
+    PDFFontPointer textFont;
+    PDFReal textFontSize = 0.0;
+    if (graphicStateDictionary->hasKey("Font") && !isTextIgnored())
+    {
+        QString fontError = PDFTranslationContext::tr("Font of the graphic state is invalid.");
+
+        const PDFObject& fontArrayObject = m_document->getObject(graphicStateDictionary->get("Font"));
+        const PDFArray* fontArray = (fontArrayObject.isArray() && fontArrayObject.getArray()->getCount() == 2) ? fontArrayObject.getArray() : nullptr;
+        const PDFObject& fontSizeObject = fontArray ? m_document->getObject(fontArray->getItem(1)) : fontArrayObject;
+        if (fontArray && (fontSizeObject.isInt() || fontSizeObject.isReal()) && std::isfinite(loader.readNumber(fontSizeObject, 0.0)))
+        {
+            const PDFObject& fontItem = fontArray->getItem(0);
+            const PDFObject* fontObject = nullptr;
+            QByteArray fontId;
+
+            if (fontItem.isReference())
+            {
+                fontObject = &fontItem;
+
+                // The identifier of the font is its name in the font resources, as Tf gives it, when the
+                // resources have the font (the old content editor writes the font under its identifier)
+                for (size_t i = 0, count = m_fontDictionary ? m_fontDictionary->getCount() : 0; i < count; ++i)
+                {
+                    const PDFObject& resourceFontObject = m_fontDictionary->getValue(i);
+                    if (resourceFontObject.isReference() && resourceFontObject.getReference() == fontItem.getReference())
+                    {
+                        fontId = m_fontDictionary->getKey(i).getString();
+                        break;
+                    }
+                }
+            }
+            else if (fontItem.isName())
+            {
+                fontId = fontItem.getString();
+                if (!m_fontDictionary)
+                {
+                    fontError = PDFTranslationContext::tr("Invalid font dictionary.");
+                }
+                else if (!m_fontDictionary->hasKey(fontId))
+                {
+                    fontError = PDFTranslationContext::tr("Font '%1' not found in font dictionary.").arg(QString::fromLatin1(fontId));
+                }
+                else
+                {
+                    fontObject = &m_fontDictionary->get(fontId);
+                }
+            }
+
+            if (fontObject)
+            {
+                try
+                {
+                    textFont = m_fontCache->getFont(*fontObject, fontId);
+                    if (textFont)
+                    {
+                        textFontSize = loader.readNumber(fontSizeObject, 0.0);
+                        if (textFont->getFontType() == FontType::Type3)
+                        {
+                            rememberType3FontBox(textFont, *fontObject);
+                        }
+                    }
+                }
+                catch (const PDFException& exception)
+                {
+                    textFont = PDFFontPointer();
+                    fontError = exception.getMessage();
+                }
+            }
+        }
+
+        if (!textFont)
+        {
+            m_errorList.append(PDFRenderError(RenderErrorType::Error, fontError));
+        }
+    }
+
     const PDFReal lineWidth = loader.readNumberFromDictionary(graphicStateDictionary, "LW", m_graphicState.getLineWidth());
     const Qt::PenCapStyle penCapStyle = convertLineCapToPenCapStyle(loader.readNumberFromDictionary(graphicStateDictionary, "LC", convertPenCapStyleToLineCap(m_graphicState.getLineCapStyle())));
     const Qt::PenJoinStyle penJoinStyle = convertLineJoinToPenJoinStyle(loader.readNumberFromDictionary(graphicStateDictionary, "LJ", convertPenJoinStyleToLineJoin(m_graphicState.getLineJoinStyle())));
@@ -2015,17 +2552,52 @@ void PDFPageContentProcessor::processApplyGraphicState(const PDFDictionary* grap
     QByteArray renderingIntentName = loader.readNameFromDictionary(graphicStateDictionary, "RI");
     const bool alphaIsShape = loader.readBooleanFromDictionary(graphicStateDictionary, "AIS", m_graphicState.getAlphaIsShape());
     const bool strokeAdjustment = loader.readBooleanFromDictionary(graphicStateDictionary, "SA", m_graphicState.getStrokeAdjustment());
-    const PDFDictionary* softMask = graphicStateDictionary->hasKey("SMask") ? m_document->getDictionaryFromObject(graphicStateDictionary->get("SMask")) : m_graphicState.getSoftMask();
 
-    // We will try to get blend mode name from the array (if BM is array). First supported blend mode should
-    // be used. In PDF 2.0, array is deprecated, so for backward compatibility, we extract first blend mode
-    // name from the array and try to use it.
+    // "SMask" (PDF Reference 1.7, Table 4.8: a dictionary or a name): a soft-mask dictionary is the new
+    // soft mask, the name None removes the current one. Any other value (a number, an array, another
+    // name, a stream) is handled as an absent entry, silently as the other entries of a wrong type here:
+    // the current soft mask stays.
+    const PDFDictionary* softMask = m_graphicState.getSoftMask();
+    const PDFObject& softMaskObject = m_document->getObject(graphicStateDictionary->get("SMask"));
+    if (softMaskObject.isDictionary())
+    {
+        softMask = softMaskObject.getDictionary();
+    }
+    else if (softMaskObject.isName() && softMaskObject.getString() == "None")
+    {
+        softMask = nullptr;
+    }
+
+    // "BM" (PDF Reference 1.7, Table 4.8 and 7.5.2): a name, or an array of names - then the first blend
+    // mode of the array, which is recognized, is used (the array is deprecated in PDF 2.0). An item,
+    // which is not a name, is skipped. An array of names, none of which is recognized, behaves as a single
+    // unknown name (below, with the first name of the array); an array without a name changes nothing.
     if (blendModeName.isEmpty())
     {
-        std::vector<QByteArray> blendModeNames = loader.readNameArrayFromDictionary(graphicStateDictionary, "BM");
-        if (!blendModeNames.empty())
+        const PDFObject& blendModeObject = m_document->getObject(graphicStateDictionary->get("BM"));
+        if (blendModeObject.isArray())
         {
-            blendModeName = qMove(blendModeNames.front());
+            const PDFArray* blendModeArray = blendModeObject.getArray();
+            for (size_t i = 0, count = blendModeArray->getCount(); i < count; ++i)
+            {
+                const PDFObject& blendModeItem = m_document->getObject(blendModeArray->getItem(i));
+                if (!blendModeItem.isName())
+                {
+                    continue;
+                }
+
+                const QByteArray blendModeItemName = blendModeItem.getString();
+                if (PDFBlendModeInfo::getBlendMode(blendModeItemName) != BlendMode::Invalid)
+                {
+                    blendModeName = blendModeItemName;
+                    break;
+                }
+
+                if (blendModeName.isEmpty())
+                {
+                    blendModeName = blendModeItemName;
+                }
+            }
         }
     }
 
@@ -2049,9 +2621,22 @@ void PDFPageContentProcessor::processApplyGraphicState(const PDFDictionary* grap
     PDFOverprintMode overprintMode = m_graphicState.getOverprintMode();
     overprintMode.overprintMode = loader.readIntegerFromDictionary(graphicStateDictionary, "OPM", overprintMode.overprintMode);
 
-    // Overprint for filling is ruled by overprint for stroking, if "op" is not present, according to the specification
-    overprintMode.overprintStroking = loader.readBooleanFromDictionary(graphicStateDictionary, "OP", overprintMode.overprintStroking);
-    overprintMode.overprintFilling = loader.readBooleanFromDictionary(graphicStateDictionary, "op", overprintMode.overprintStroking);
+    // ISO 32000-2, 8.4.5 (entries of a graphics state parameter dictionary): "OP" sets the overprint
+    // for stroking, and the overprint for the other painting operations too, unless the dictionary
+    // also has "op"; "op" sets the overprint for the other painting operations. A dictionary with
+    // neither of them changes neither parameter (the results of gs are cumulative). An entry, which
+    // is not a boolean, is handled as an absent one.
+    const PDFObject& overprintStrokingObject = m_document->getObject(graphicStateDictionary->get("OP"));
+    const PDFObject& overprintFillingObject = m_document->getObject(graphicStateDictionary->get("op"));
+    if (overprintStrokingObject.isBool())
+    {
+        overprintMode.overprintStroking = overprintStrokingObject.getBool();
+        overprintMode.overprintFilling = overprintMode.overprintStroking;
+    }
+    if (overprintFillingObject.isBool())
+    {
+        overprintMode.overprintFilling = overprintFillingObject.getBool();
+    }
 
     constexpr std::array blackPointCompensationModes = {
         std::pair<const char*, BlackPointCompensationMode>{ "Default", BlackPointCompensationMode::Default },
@@ -2126,22 +2711,12 @@ void PDFPageContentProcessor::processApplyGraphicState(const PDFDictionary* grap
     m_graphicState.setTransferFunction(qMove(transferFunctionObject));
     m_graphicState.setHalftone(qMove(halftoneObject));
     m_graphicState.setHalftoneOrigin(halftoneOrigin);
-    updateGraphicState();
-
-    if (graphicStateDictionary->hasKey("Font"))
+    if (textFont)
     {
-        const PDFObject& fontObject = m_document->getObject(graphicStateDictionary->get("Font"));
-        if (fontObject.isArray())
-        {
-            const PDFArray* fontObjectArray = fontObject.getArray();
-            if (fontObjectArray->getCount() == 2)
-            {
-                PDFOperandName operandName;
-                operandName.name = loader.readName(fontObjectArray->getItem(0));
-                operatorTextSetFontAndFontSize(operandName, loader.readNumber(fontObjectArray->getItem(1), 1.0));
-            }
-        }
+        m_graphicState.setTextFont(textFont);
+        m_graphicState.setTextFontSize(textFontSize);
     }
+    updateGraphicState();
 }
 
 void PDFPageContentProcessor::operatorSetGraphicState(PDFOperandName dictionaryName)
@@ -2182,7 +2757,10 @@ void PDFPageContentProcessor::operatorSaveGraphicState()
 
 void PDFPageContentProcessor::operatorRestoreGraphicState()
 {
-    if (m_stack.empty())
+    // A nested content is painted as if wrapped in q ... Q (ISO 32000-2, 8.10.1): its Q never
+    // restores a state saved before it, the operator fails and changes nothing (as a Q of the
+    // page without its q does)
+    if (m_stack.size() <= m_graphicStateStackFloor)
     {
         throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Trying to restore graphic state more times than it was saved."));
     }
@@ -2324,11 +2902,13 @@ void PDFPageContentProcessor::operatorMoveCurrentPoint(PDFReal x, PDFReal y)
 
 void PDFPageContentProcessor::operatorLineTo(PDFReal x, PDFReal y)
 {
+    PDFPageContentProcessorHelper::reportMissingCurrentPoint(this, m_currentPath);
     m_currentPath.lineTo(x, y);
 }
 
 void PDFPageContentProcessor::operatorBezier123To(PDFReal x1, PDFReal y1, PDFReal x2, PDFReal y2, PDFReal x3, PDFReal y3)
 {
+    PDFPageContentProcessorHelper::reportMissingCurrentPoint(this, m_currentPath);
     m_currentPath.cubicTo(x1, y1, x2, y2, x3, y3);
 }
 
@@ -2340,11 +2920,13 @@ void PDFPageContentProcessor::operatorBezier23To(PDFReal x2, PDFReal y2, PDFReal
 
 void PDFPageContentProcessor::operatorBezier13To(PDFReal x1, PDFReal y1, PDFReal x3, PDFReal y3)
 {
+    PDFPageContentProcessorHelper::reportMissingCurrentPoint(this, m_currentPath);
     m_currentPath.cubicTo(x1, y1, x3, y3, x3, y3);
 }
 
 void PDFPageContentProcessor::operatorEndSubpath()
 {
+    PDFPageContentProcessorHelper::reportMissingCurrentPoint(this, m_currentPath);
     m_currentPath.closeSubpath();
 }
 
@@ -2478,6 +3060,8 @@ void PDFPageContentProcessor::operatorType3FontSetOffset(PDFReal wx, PDFReal wy)
 
 void PDFPageContentProcessor::operatorType3FontSetOffsetAndBB(PDFReal wx, PDFReal wy, PDFReal llx, PDFReal lly, PDFReal urx, PDFReal ury)
 {
+    // B147: the glyph bounding box of the glyph (9.6.5, Table 111: llx lly urx ury in the glyph space)
+    m_type3GlyphBox = QRectF(QPointF(llx, lly), QPointF(urx, ury)).normalized();
     performSetCacheDevice(wx, wy, llx, lly, urx, ury);
 }
 
@@ -2786,10 +3370,14 @@ void PDFPageContentProcessor::operatorTextBegin()
 
 void PDFPageContentProcessor::operatorTextEnd()
 {
-    if (--m_textBeginEndState < 0)
+    // An ET without an open text object ends nothing: it fails and the counter stays, where it is,
+    // so the text objects after it are whole (a counter below zero made every later ET of the same
+    // content fail)
+    if (m_textBeginEndState <= 0)
     {
         throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Text object ended more than once."));
     }
+    --m_textBeginEndState;
 
     performTextEnd(ProcessOrder::BeforeOperation);
     if (!m_textClippingPath.isEmpty())
@@ -2846,6 +3434,11 @@ void PDFPageContentProcessor::operatorTextSetLeading(PDFReal leading)
 
 void PDFPageContentProcessor::operatorTextSetFontAndFontSize(PDFOperandName fontName, PDFReal fontSize)
 {
+    if (isTextIgnored())
+    {
+        return;
+    }
+
     if (m_fontDictionary)
     {
         if (m_fontDictionary->hasKey(fontName.name))
@@ -2853,6 +3446,10 @@ void PDFPageContentProcessor::operatorTextSetFontAndFontSize(PDFOperandName font
             try
             {
                 PDFFontPointer font = m_fontCache->getFont(m_fontDictionary->get(fontName.name), fontName.name);
+                if (font && font->getFontType() == FontType::Type3)
+                {
+                    rememberType3FontBox(font, m_fontDictionary->get(fontName.name));
+                }
 
                 m_graphicState.setTextFont(qMove(font));
                 m_graphicState.setTextFontSize(fontSize);
@@ -2942,6 +3539,11 @@ void PDFPageContentProcessor::operatorTextMoveByLeading()
 
 void PDFPageContentProcessor::operatorTextShowTextString(PDFOperandString text)
 {
+    if (isTextIgnored())
+    {
+        return;
+    }
+
     if (m_graphicState.getTextFont())
     {
         // Get the realized font. Font is held, until the text is drawn: text sequence
@@ -2968,6 +3570,11 @@ void PDFPageContentProcessor::operatorTextShowTextString(PDFOperandString text)
 
 void PDFPageContentProcessor::operatorTextShowTextIndividualSpacing()
 {
+    if (isTextIgnored())
+    {
+        return;
+    }
+
     // Operand stack must be of this form [ ... text, number, text, number, number, text ... ]. We check it.
 
     if (m_operands.size() < 2)
@@ -3093,6 +3700,11 @@ void PDFPageContentProcessor::paintXObjectImage(const PDFStream* stream, PDFObje
         return;
     }
 
+    if (!isOriginalImageRequired(stream, reference))
+    {
+        return;
+    }
+
     PDFColorSpacePointer colorSpace;
 
     const PDFDictionary* streamDictionary = stream->getDictionary();
@@ -3115,7 +3727,7 @@ void PDFPageContentProcessor::paintXObjectImage(const PDFStream* stream, PDFObje
     {
         QImage image = pdfImage.getImage(m_CMS, this, m_operationControl);
 
-        if (!isProcessingCancelled())
+        if (!isProcessingCanceled())
         {
             if (image.format() == QImage::Format_Alpha8)
             {
@@ -3231,6 +3843,34 @@ void PDFPageContentProcessor::operatorPaintXObject(PDFOperandName name)
                     throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Form of type %1 not supported.").arg(formType));
                 }
 
+                // Only the refused form is skipped, nothing of the graphic state has changed
+                // yet. A hostile document repeats it many times: it is reported once.
+                if (reference.isValid() && std::find(m_formStack.cbegin(), m_formStack.cend(), reference) != m_formStack.cend())
+                {
+                    reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Form XObject draws itself, it was not painted again."));
+                    return;
+                }
+                if (m_formStack.size() >= MAXIMUM_FORM_NESTING)
+                {
+                    reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Form XObjects are nested too deeply, the innermost form was not painted."));
+                    return;
+                }
+
+                // The stack is restored also by an exception of the form
+                class FormStackGuard
+                {
+                public:
+                    FormStackGuard(std::vector<PDFObjectReference>* stack, PDFObjectReference reference) : m_stack(stack) { m_stack->push_back(reference); }
+                    ~FormStackGuard() { m_stack->pop_back(); }
+
+                private:
+                    std::vector<PDFObjectReference>* m_stack;
+                };
+                FormStackGuard formStackGuard(&m_formStack, reference);
+
+                // The inline images of the form are counted in the content of the form (R4-8)
+                PDFTemporaryValueChange ownerGuard(&m_contentStreamOwner, reference);
+                PDFTemporaryValueChange counterGuard(&m_inlineImageCounter, PDFInteger(0));
                 processForm(stream);
             }
             else
@@ -3346,27 +3986,37 @@ void PDFPageContentProcessor::drawText(const PDFRealizedFontPointer& font, const
 
         if (!isType3Font)
         {
+            const bool isType0Font = m_graphicState.getTextFont()->getFontType() == FontType::Type0;
+
             for (const TextSequenceItem& item : textSequence.items)
             {
                 PDFReal displacementX = 0.0;
                 PDFReal displacementY = 0.0;
 
-                if (item.isCharacter())
-                {
-                    QChar character = item.character;
-                    QPointF advance = isHorizontalWritingSystem ? QPointF(item.advance, 0) : QPointF(0, item.advance);
+                // The character and the word spacing of a character code. The word spacing
+                // belongs to the single-byte character code 32 only (ISO 32000-2, 9.3.3): not to a
+                // character, whose Unicode value is a space under another code, and never to a
+                // code of more bytes of a Type 0 font.
+                const PDFReal additionalAdvance = item.isWordSpace() ? wordSpacing + characterSpacing : characterSpacing;
 
-                    // First, compute the advance
-                    const PDFReal additionalAdvance = (character == QChar(QChar::Space)) ? wordSpacing + characterSpacing : characterSpacing;
-                    if (isHorizontalWritingSystem)
-                    {
-                        advance.rx() += additionalAdvance;
-                    }
-                    else
-                    {
-                        advance.ry() += additionalAdvance;
-                    }
-                    advance.rx() *= horizontalScaling * fontFactor;
+                // A character code, which has a width, but no glyph in the font program, shows
+                // nothing and moves the text as any other code: tx = (w0 * Tfs + Tc + Tw) * Th
+                // (9.4.4). The item of a simple font has the advance of a glyph (w0 * Tfs), so it
+                // goes the way of the glyphs; the item of a Type 0 font has the form of a number
+                // of TJ (the negative width in thousandths) and gets its spacing there. A number
+                // of TJ comes from no character code (codeLength 0) and gets no spacing.
+                const bool isCodeWithoutGlyph = !item.isCharacter() && item.codeLength > 0;
+
+                if (item.isCharacter() || (isCodeWithoutGlyph && !isType0Font))
+                {
+                    // First, compute the advance: tx = (w0 * Tfs + Tc + Tw) * Th in the horizontal and
+                    // ty = w1 * Tfs + Tc + Tw in the vertical writing mode (ISO 32000-2, 9.4.4). The
+                    // advance of the item is of the absolute font size, so it gets the sign of
+                    // the size; the character and the word spacing are added as they are - a
+                    // negative font size does not turn them (9.3.2, 9.3.3).
+                    const PDFReal signedAdvance = item.advance * fontFactor;
+                    QPointF advance = isHorizontalWritingSystem ? QPointF((signedAdvance + additionalAdvance) * horizontalScaling, 0)
+                                                                : QPointF(0, signedAdvance + additionalAdvance);
 
                     // Then get the glyph outline and paint it. Outline is shared by the threads,
                     // which use the font, painter paths of the glyphs belong to this processor.
@@ -3404,11 +4054,12 @@ void PDFPageContentProcessor::drawText(const PDFRealizedFontPointer& font, const
                             }
                         }
 
-                        if (!item.character.isNull())
+                        if (!item.textCharacter.isNull())
                         {
-                            // Output character
+                            // Output character: the character of the code for the text (the item
+                            // has another one as the key of the glyph for the real text drawing above)
                             PDFTextCharacterInfo info;
-                            info.character = item.character;
+                            info.character = item.textCharacter;
                             info.isVerticalWritingSystem = !isHorizontalWritingSystem;
                             info.advance = item.advance;
                             info.fontSize = fontSize;
@@ -3430,6 +4081,20 @@ void PDFPageContentProcessor::drawText(const PDFRealizedFontPointer& font, const
                     else
                     {
                         displacementY = -item.advance * 0.001 * fontSize;
+                    }
+
+                    if (isCodeWithoutGlyph)
+                    {
+                        // A code of a Type 0 font without a glyph: the spacing as the spacing of
+                        // a glyph above, never with the sign of the font size
+                        if (isHorizontalWritingSystem)
+                        {
+                            displacementX += additionalAdvance * horizontalScaling;
+                        }
+                        else
+                        {
+                            displacementY += additionalAdvance;
+                        }
                     }
                 }
 
@@ -3456,17 +4121,34 @@ void PDFPageContentProcessor::drawText(const PDFRealizedFontPointer& font, const
             {
                 initDictionaries(resources);
             }
+            else
+            {
+                // Table 110 names the page; the content showing the text first, the page as
+                // the fallback (NOTES.txt 7.8.3)
+                initInheritedDictionaries();
+            }
 
-            QTransform scaleMatrix(fontSize, 0.0, 0.0, fontSize, 0.0, 0.0);
-            adjustMatrix = scaleMatrix * adjustMatrix;
+            // The text rendering matrix of 9.4.4 scales the text space by the font size for every
+            // font type: [Tfs * Th 0 0 Tfs 0 Trise]. A negative size mirrors the glyphs of a Type 3
+            // font in both axes and they advance to the left, as the glyphs of the other fonts.
+            // (The matrix of the other fonts has only the sign of the size: their outlines and
+            // advances are made for its absolute value. That sign must not be applied here once
+            // more, or it is lost.)
+            adjustMatrix = QTransform(fontSize * horizontalScaling, 0.0, 0.0, fontSize, 0.0, textRise);
             QTransform fontAdjustedMatrix = fontMatrix * adjustMatrix;
 
             for (const TextSequenceItem& item : textSequence.items)
             {
                 // First, compute horizontal advance
 
+                // A character code (codeLength 1) has its width of /Widths in the glyph space,
+                // whether it has a glyph procedure or not (a code without a procedure shows
+                // nothing and moves the text as any other code); a number of TJ (codeLength 0) is
+                // in thousandths of the text space unit
+                const bool isCharacterCode = item.codeLength > 0;
+
                 qreal displacementX = 0.0;
-                if (!item.isContentStream())
+                if (!isCharacterCode)
                 {
                     displacementX = -item.advance * 0.001 * fontSize * horizontalScaling;
                 }
@@ -3476,7 +4158,34 @@ void PDFPageContentProcessor::drawText(const PDFRealizedFontPointer& font, const
                     fontAdjustedMatrix.map(item.advance, 0.0, &displacementX, &ry);
                 }
 
-                if (item.characterContentStream && (fill || stroke))
+                if (isCharacterCode)
+                {
+                    // The character and the word spacing apply to a Type 3 font as to any simple
+                    // font (ISO 32000-2, 9.3.2, 9.3.3, 9.4.4): tx = (w0 * Tfs + Tc + Tw) * Th, the
+                    // word spacing for the single-byte character code 32 only
+                    displacementX += (characterSpacing + (item.isWordSpace() ? wordSpacing : 0.0)) * horizontalScaling;
+                }
+
+                // A glyph procedure, which shows a glyph of a Type 3 font (its own font too, also
+                // through other glyphs), would never end: a procedure being processed is not
+                // processed again and the procedures are nested at most MAXIMUM_TYPE3_GLYPH_NESTING
+                // times. The refused glyph is not painted, its advance is kept.
+                bool isGlyphProcessed = item.characterContentStream && (fill || stroke);
+                if (isGlyphProcessed)
+                {
+                    if (std::find(m_type3GlyphStack.cbegin(), m_type3GlyphStack.cend(), item.characterContentStream) != m_type3GlyphStack.cend())
+                    {
+                        reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Glyph of a Type 3 font draws itself, it was not painted again."));
+                        isGlyphProcessed = false;
+                    }
+                    else if (m_type3GlyphStack.size() >= MAXIMUM_TYPE3_GLYPH_NESTING)
+                    {
+                        reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Glyphs of Type 3 fonts are nested too deeply, the innermost glyph was not painted."));
+                        isGlyphProcessed = false;
+                    }
+                }
+
+                if (isGlyphProcessed)
                 {
                     PDFPageContentProcessorStateGuard guard2(this);
 
@@ -3487,16 +4196,51 @@ void PDFPageContentProcessor::drawText(const PDFRealizedFontPointer& font, const
                     m_graphicState.setCurrentTransformationMatrix(worldMatrix);
                     updateGraphicState();
 
-                    processContent(*item.characterContentStream);
+                    // An inline image of a glyph has no stable position (R4-8). The box of d1 belongs to
+                    // this glyph only (a glyph of another Type 3 font inside keeps its own)
+                    PDFTemporaryValueChange ownerGuard(&m_contentStreamOwner, PDFObjectReference());
+                    PDFTemporaryValueChange counterGuard(&m_inlineImageCounter, PDFInteger(0));
+                    PDFTemporaryValueChange glyphBoxGuard(&m_type3GlyphBox, std::optional<QRectF>());
 
-                    if (!item.character.isNull())
                     {
-                        // Output character
+                        // The stack is restored and the end of the glyph is told also by an
+                        // exception of the procedure
+                        m_type3GlyphStack.push_back(item.characterContentStream);
+                        auto glyphStackGuard = qScopeGuard([this]() { m_type3GlyphStack.pop_back(); });
+
+                        performType3GlyphBegin(parentFont, item.code, *item.characterContentStream);
+                        auto glyphEndGuard = qScopeGuard([this]() { performType3GlyphEnd(); });
+
+                        // A glyph procedure is a content stream of its own (ISO 32000-2, 9.6.4): no
+                        // text object is open at its start, though the text object of the content,
+                        // which shows the glyph, is. What belongs to that text object - that it is
+                        // open, and the clipping path it has collected (a text object of the
+                        // procedure would apply and clear it at its ET) - is put away for the
+                        // procedure and it is back after it, also when the procedure throws. The
+                        // text matrices are in the graphic state, which the guard above restores.
+                        // The begin and the end of the glyph are told in the state of the content,
+                        // which shows it.
+                        PDFTemporaryValueChange<int> textObjectGuard(&m_textBeginEndState, 0);
+                        PDFTemporaryValueChange<QPainterPath> textClippingPathGuard(&m_textClippingPath, QPainterPath());
+
+                        processContent(*item.characterContentStream);
+                        finishType3GlyphTextObject();
+                    }
+
+                    if (!item.textCharacter.isNull())
+                    {
+                        // Output character (the character of the code for the text). The matrix maps
+                        // the glyph space (9.6.4: the font matrix, the
+                        // font size, the text and the current transformation matrix), so the box and the
+                        // font size are of the glyph space: one unit of the text space is the font
+                        // matrix inverted (B147)
+                        const QLineF unitLine = fontMatrix.map(QLineF(0.0, 0.0, 0.0, 1.0));
                         PDFTextCharacterInfo info;
-                        info.character = item.character;
+                        info.character = item.textCharacter;
                         info.isVerticalWritingSystem = !isHorizontalWritingSystem;
                         info.advance = item.advance;
-                        info.fontSize = fontSize;
+                        info.fontSize = unitLine.length() > 0.0 ? 1.0 / unitLine.length() : fontSize;
+                        info.glyphBox = getType3GlyphBox(parentFont, m_type3GlyphBox, item.advance);
                         info.matrix = worldMatrix;
                         performOutputCharacter(info);
                     }
@@ -3515,6 +4259,83 @@ void PDFPageContentProcessor::drawText(const PDFRealizedFontPointer& font, const
     }
 
     performProcessTextSequence(textSequence, ProcessOrder::AfterOperation);
+}
+
+void PDFPageContentProcessor::finishType3GlyphTextObject()
+{
+    if (m_textBeginEndState <= 0)
+    {
+        return;
+    }
+
+    // A hostile document repeats the glyph many times: it is reported once
+    reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Text object of a glyph of a Type 3 font is not ended."));
+
+    // The text object ends the way the operator ET ends it, so the begin and the end of a text
+    // object stay paired for the descendants (a second BT inside of a text object has counted too)
+    while (m_textBeginEndState > 0)
+    {
+        operatorTextEnd();
+    }
+}
+
+QRectF PDFPageContentProcessor::getType3GlyphBox(const PDFFont* font, const std::optional<QRectF>& glyphBox, PDFReal advance) const
+{
+    auto isUsable = [](const QRectF& box)
+    {
+        return std::isfinite(box.left()) && std::isfinite(box.top()) && std::isfinite(box.width()) && std::isfinite(box.height()) && !box.isEmpty();
+    };
+
+    // 9.6.5: the box of d1 is the box of this glyph
+    if (glyphBox && isUsable(*glyphBox))
+    {
+        return *glyphBox;
+    }
+
+    // Table 112: /FontBBox encloses every glyph of the font placed at one origin; all zeros = no assumption
+    for (const auto& [typeFont, fontBox] : m_type3FontBoxes)
+    {
+        if (typeFont.data() == font && isUsable(fontBox))
+        {
+            return fontBox;
+        }
+    }
+
+    // Nothing is known: an estimate of the advance (a glyph of d0 in a font without /FontBBox)
+    if (advance != 0.0 && std::isfinite(advance))
+    {
+        const PDFReal side = std::abs(advance);
+        return QRectF(qMin(0.0, advance), -0.2 * side, side, 1.2 * side);
+    }
+    return QRectF();
+}
+
+void PDFPageContentProcessor::rememberType3FontBox(const PDFFontPointer& font, const PDFObject& fontObject)
+{
+    for (const auto& item : m_type3FontBoxes)
+    {
+        if (item.first == font)
+        {
+            return;
+        }
+    }
+
+    if (m_type3FontBoxes.size() >= MAXIMUM_TYPE3_FONT_BOXES)
+    {
+        m_type3FontBoxes.clear();
+    }
+
+    QRectF fontBox;
+    if (m_document)
+    {
+        const PDFDictionary* fontDictionary = m_document->getDictionaryFromObject(fontObject);
+        if (fontDictionary)
+        {
+            PDFDocumentDataLoaderDecorator loader(m_document);
+            fontBox = loader.readRectangle(fontDictionary->get("FontBBox"), QRectF()).normalized();
+        }
+    }
+    m_type3FontBoxes.emplace_back(font, fontBox);
 }
 
 const QPainterPath& PDFPageContentProcessor::getGlyphPath(const PDFGlyphOutline& outline)
@@ -4100,6 +4921,8 @@ void PDFPageContentProcessorState::setTextCharacterSpacing(PDFReal textCharacter
 
 PDFPageContentProcessor::PDFPageContentProcessorStateGuard::PDFPageContentProcessorStateGuard(PDFPageContentProcessor* processor) :
     m_processor(processor),
+    m_stackDepth(0),
+    m_previousStackFloor(0),
     m_colorSpaceDictionary(processor->m_colorSpaceDictionary),
     m_fontDictionary(processor->m_fontDictionary),
     m_xobjectDictionary(processor->m_xobjectDictionary),
@@ -4109,7 +4932,7 @@ PDFPageContentProcessor::PDFPageContentProcessorStateGuard::PDFPageContentProces
     m_patternDictionary(processor->m_patternDictionary),
     m_procedureSets(processor->m_procedureSets)
 {
-    m_processor->operatorSaveGraphicState();
+    m_stackDepth = m_processor->beginGuardedGraphicState(&m_previousStackFloor);
 }
 
 PDFPageContentProcessor::PDFPageContentProcessorStateGuard::~PDFPageContentProcessorStateGuard()
@@ -4124,7 +4947,96 @@ PDFPageContentProcessor::PDFPageContentProcessorStateGuard::~PDFPageContentProce
     m_processor->m_patternDictionary = m_patternDictionary;
     m_processor->m_procedureSets = m_procedureSets;
 
-    m_processor->operatorRestoreGraphicState();
+    m_processor->endGuardedGraphicState(m_stackDepth, m_previousStackFloor);
+}
+
+PDFPageContentProcessor::PDFPageContentProcessorGraphicStateSaveRestoreGuard::PDFPageContentProcessorGraphicStateSaveRestoreGuard(PDFPageContentProcessor* processor) :
+    m_processor(processor),
+    m_stackDepth(0),
+    m_previousStackFloor(0)
+{
+    m_stackDepth = m_processor->beginGuardedGraphicState(&m_previousStackFloor);
+}
+
+PDFPageContentProcessor::PDFPageContentProcessorGraphicStateSaveRestoreGuard::~PDFPageContentProcessorGraphicStateSaveRestoreGuard()
+{
+    m_processor->endGuardedGraphicState(m_stackDepth, m_previousStackFloor);
+}
+
+std::size_t PDFPageContentProcessor::beginGuardedGraphicState(std::size_t* previousStackFloor)
+{
+    const std::size_t stackDepth = m_stack.size();
+    operatorSaveGraphicState();
+
+    // The state saved by the guard and those below it are not restored by a Q of the content
+    *previousStackFloor = m_graphicStateStackFloor;
+    m_graphicStateStackFloor = m_stack.size();
+    return stackDepth;
+}
+
+void PDFPageContentProcessor::endGuardedGraphicState(std::size_t stackDepth, std::size_t previousStackFloor)
+{
+    m_graphicStateStackFloor = previousStackFloor;
+
+    if (m_stack.size() > stackDepth + 1)
+    {
+        // The guarded content saved more states than it restored: they are restored here, the
+        // state of the content does not leak into what follows it (ISO 32000-2, 8.10.1)
+        m_errorList.append(PDFRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Graphic state stack was saved more times, than was restored.")));
+    }
+
+    restoreGraphicStateToDepth(stackDepth);
+}
+
+void PDFPageContentProcessor::restoreGraphicStateToDepth(std::size_t stackDepth)
+{
+    // The work of Q (operatorRestoreGraphicState) without its check, for the end of a guard: a
+    // destructor must not throw, so an error of a descendant is only added to the error list, and
+    // each restore is told before and after it, also when one of the calls has failed
+    while (m_stack.size() > stackDepth)
+    {
+        try
+        {
+            performRestoreGraphicState(ProcessOrder::BeforeOperation);
+        }
+        catch (const PDFException& exception)
+        {
+            m_errorList.append(PDFRenderError(RenderErrorType::Error, exception.getMessage()));
+        }
+        catch (const PDFRendererException& exception)
+        {
+            m_errorList.append(exception.getError());
+        }
+
+        m_graphicState = m_stack.top();
+        m_stack.pop();
+
+        try
+        {
+            updateGraphicState();
+        }
+        catch (const PDFException& exception)
+        {
+            m_errorList.append(PDFRenderError(RenderErrorType::Error, exception.getMessage()));
+        }
+        catch (const PDFRendererException& exception)
+        {
+            m_errorList.append(exception.getError());
+        }
+
+        try
+        {
+            performRestoreGraphicState(ProcessOrder::AfterOperation);
+        }
+        catch (const PDFException& exception)
+        {
+            m_errorList.append(PDFRenderError(RenderErrorType::Error, exception.getMessage()));
+        }
+        catch (const PDFRendererException& exception)
+        {
+            m_errorList.append(exception.getError());
+        }
+    }
 }
 
 PDFPageContentProcessor::PDFTransparencyGroupGuard::PDFTransparencyGroupGuard(PDFPageContentProcessor* processor, PDFTransparencyGroup&& group) :
@@ -4141,6 +5053,29 @@ PDFPageContentProcessor::PDFTransparencyGroupGuard::~PDFTransparencyGroupGuard()
     PDFTransparencyGroup group = qMove(m_processor->m_transparencyGroupStack.top());
     m_processor->m_transparencyGroupStack.pop();
     m_processor->performEndTransparencyGroup(ProcessOrder::AfterOperation, group);
+}
+
+PDFPageContentProcessor::PDFUncoloredTilingPatternGuard::PDFUncoloredTilingPatternGuard(PDFPageContentProcessor* processor, bool isUncolored) :
+    m_processor(processor),
+    m_isUncolored(isUncolored)
+{
+    if (m_isUncolored)
+    {
+        ++m_processor->m_drawingUncoloredTilingPatternState;
+    }
+}
+
+PDFPageContentProcessor::PDFUncoloredTilingPatternGuard::~PDFUncoloredTilingPatternGuard()
+{
+    if (m_isUncolored)
+    {
+        --m_processor->m_drawingUncoloredTilingPatternState;
+    }
+}
+
+bool PDFPageContentProcessor::isColorOperatorsIgnored() const
+{
+    return m_drawingUncoloredTilingPatternState > 0;
 }
 
 PDFLineDashPattern::PDFLineDashPattern(const std::vector<PDFReal>& dashArray, PDFReal dashOffset) :
@@ -4210,7 +5145,8 @@ PDFPageContentProcessor::PDFSoftMaskDefinition PDFPageContentProcessor::PDFSoftM
     result.m_backdropColor = PDFAbstractColorSpace::convertToColor(backdropColor);
     if (result.m_backdropColor.empty() && result.m_transparencyGroup.colorSpacePointer)
     {
-        result.m_transparencyGroup.colorSpacePointer->getDefaultColorOriginal();
+        // ISO 32000-2, Table 142: BC absent - "the colour space's initial value, representing black" (/CS of the group)
+        result.m_backdropColor = result.m_transparencyGroup.colorSpacePointer->getDefaultColorOriginal();
     }
 
     if (softMask->hasKey("TR"))

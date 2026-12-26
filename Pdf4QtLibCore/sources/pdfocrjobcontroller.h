@@ -37,9 +37,12 @@
 #include <QWaitCondition>
 
 #include <set>
+#include <map>
 #include <atomic>
 #include <memory>
 #include <deque>
+#include <vector>
+#include <utility>
 
 #include <QElapsedTimer>
 #include <QDeadlineTimer>
@@ -59,11 +62,11 @@ struct PDFMeshQualitySettings;
 class PDF4QTLIBCORESHARED_EXPORT PDFOCRCancelToken : public PDFOperationControl
 {
 public:
-    virtual bool isOperationCancelled() const override { return m_cancelled.load(std::memory_order_acquire); }
-    void cancel() { m_cancelled.store(true, std::memory_order_release); }
+    virtual bool isOperationCanceled() const override { return m_canceled.load(std::memory_order_acquire); }
+    void cancel() { m_canceled.store(true, std::memory_order_release); }
 
 private:
-    std::atomic<bool> m_cancelled = { false };
+    std::atomic<bool> m_canceled = { false };
 };
 
 /// Task of one page
@@ -115,10 +118,10 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRJobSummary
     int donePages = 0;
     int noTextPages = 0;
     int errorPages = 0;
-    int cancelledPages = 0;
+    int canceledPages = 0;
     int skippedPages = 0;
     qint64 elapsedMilliseconds = 0;
-    bool cancelled = false;
+    bool canceled = false;
 
     /// Critical error, which stopped the job (initialization, models, ...)
     PDFOCRError criticalError;
@@ -133,7 +136,7 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRJobSummary
     /// Estimated memory of the model set of one worker in bytes
     qint64 modelMemoryBytes = 0;
 
-    bool isPartial() const { return errorPages > 0 || cancelledPages > 0; }
+    bool isPartial() const { return errorPages > 0 || canceledPages > 0; }
 };
 
 /// Controller of the OCR jobs (chapter 11 of the OCR specification). Runs the
@@ -181,6 +184,26 @@ public:
     bool isStopping() const;
 
     int getGeneration() const { return m_generation.load(std::memory_order_acquire); }
+
+    /// Progress of the job started last, as values (the new application polls them by a timer of
+    /// its thread instead of counting the progress signals, which are emitted in the workers).
+    /// Any thread; one lock of the controller, no foreign code. The active pages are at most as
+    /// many as the workers (64).
+    struct Progress
+    {
+        int generation = 0;                 ///< 0 = no job was started yet
+        bool isRunning = false;
+        bool isStopping = false;
+        int totalPages = 0;
+        int finishedPages = 0;              ///< Pages in any final state
+        int failedPages = 0;                ///< Of them the pages, which ended with an error
+        qint64 elapsedMilliseconds = 0;     ///< Since the start; of the whole job, when it has ended
+        int workerCount = 0;                ///< Workers actually used by the job (PDFOCRJobSummary::workerCount, set at its start)
+
+        /// Pages being processed with their percent (-1 = indeterminate), ascending by the page
+        std::vector<std::pair<PDFInteger, int>> activePages;
+    };
+    Progress getProgress() const;
 
     /// Returns page indices, which are still queued or being processed
     std::vector<PDFInteger> getPendingPages() const;
@@ -232,6 +255,9 @@ private:
         std::shared_ptr<PDFOCRCancelToken> cancelToken;
         std::deque<size_t> queue;
         std::set<PDFInteger> inProgress;
+
+        /// Percent of the pages in progress, which have reported one (getProgress)
+        std::map<PDFInteger, int> pagePercent;
         PDFOCRJobSummary summary;
         int finishedPages = 0;
         int activeWorkers = 0;
@@ -254,7 +280,7 @@ private:
     /// Acquires the memory for the page rasters. A request larger than the budget
     /// available for the rasters is refused with an OutOfMemory error (never waited
     /// for, never let through, R13), otherwise the function waits until the memory
-    /// is released by other workers, the operation is cancelled, or the deadline
+    /// is released by other workers, the operation is canceled, or the deadline
     /// of the page expires (Timeout error).
     bool acquireMemory(Job& job, qint64 bytes, const PDFOperationControl* operationControl, QDeadlineTimer deadline, PDFOCRError* error);
     void releaseMemory(qint64 bytes);

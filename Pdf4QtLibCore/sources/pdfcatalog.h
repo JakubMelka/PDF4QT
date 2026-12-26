@@ -30,6 +30,8 @@
 #include "pdfaction.h"
 
 #include <array>
+#include <map>
+#include <optional>
 #include <vector>
 #include <utility>
 
@@ -614,7 +616,30 @@ public:
     const PDFPage* getPage(size_t index) const { return &m_pages.at(index); }
 
     /// Returns page index. If page is not found, then INVALID_PAGE_INDEX is returned.
+    /// A lookup in a map made once with the pages (O(log n)); a reference, which more pages
+    /// have, answers the index of its first place.
     size_t getPageIndexFromPageReference(PDFObjectReference reference) const;
+
+    /// Maximal length of the prefix of a page label returned by getPageLabel (a
+    /// longer prefix of a document is cut)
+    static constexpr int MAXIMUM_PAGE_LABEL_PREFIX_LENGTH = 256;
+
+    /// Returns the page labels of the document (/PageLabels), sorted by the index
+    /// of the first page of each range
+    const std::vector<PDFPageLabel>& getPageLabels() const { return m_pageLabels; }
+
+    /// Returns the label of the page (for example "xii" or "A-3"), or an empty
+    /// string, if the document defines no label for the page or the page index is
+    /// not valid. Values of the document are untrusted: the prefix is cut to
+    /// MAXIMUM_PAGE_LABEL_PREFIX_LENGTH characters, a number, which would give a
+    /// huge roman numeral or letter sequence, is written as a decimal number.
+    /// \param pageIndex Page index (from 0)
+    QString getPageLabel(PDFInteger pageIndex) const;
+
+    /// Returns the index of the first page, whose label equals \p label (case
+    /// sensitive, the label is compared as it is), or nothing, if there is no
+    /// such page or the document has no page labels.
+    std::optional<PDFInteger> findPageIndexByLabel(const QString& label) const;
 
     /// Returns optional content properties
     const PDFOptionalContentProperties* getOptionalContentProperties() const { return &m_optionalContentProperties; }
@@ -739,6 +764,7 @@ private:
     QByteArray m_version;
     PDFViewerPreferences m_viewerPreferences;
     std::vector<PDFPage> m_pages;
+    std::map<PDFObjectReference, size_t> m_pageIndices;    ///< The reference of a page -> its first index in m_pages; filled by parse with m_pages, never changed afterwards (the catalog is read by many threads)
     std::vector<PDFPageLabel> m_pageLabels;
     PDFOptionalContentProperties m_optionalContentProperties;
     QSharedPointer<PDFOutlineItem> m_outlineRoot;

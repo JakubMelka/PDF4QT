@@ -246,7 +246,7 @@ public:
     /// Starts painting on a new content stream. This function returns painter,
     /// onto which can be graphics drawn. Painter respects selected coordinate system.
     /// Calling begin multiple times, without subsequent calls to end function,
-    /// is invalid and can result in undefined behaviour.
+    /// is invalid and can result in undefined behavior.
     /// \return Painter, onto which can be graphic content drawn
     QPainter* begin();
 
@@ -291,7 +291,7 @@ public:
     /// function returns painter, onto which can be graphics drawn. Painter
     /// uses Qt's coordinate system. Calling begin multiple times, without
     /// subsequent calls to end function, is invalid and can result
-    /// in undefined behaviour. This function can return nullptr,
+    /// in undefined behavior. This function can return nullptr,
     /// if error occurs.
     /// \param page Page, onto which we want to draw
     QPainter* begin(PDFObjectReference page);
@@ -309,6 +309,10 @@ public:
 
 private:
     PDFObject removeDictionaryReferencesFromResources(PDFObject resources);
+
+    /// The resources of the old content of the page: its own /Resources, else the inherited ones
+    /// of its parents (Table 31, 7.7.3.4); null, when the page has none
+    PDFObject getPageResources(const PDFDictionary* pageDictionary) const;
 
     void replaceResources(PDFObjectReference contentStreamReference,
                           PDFObjectReference resourcesReference,
@@ -388,6 +392,28 @@ public:
     ///        the appearance streams, which the annotation has, are kept
     void updateAnnotationAppearanceStreams(PDFObjectReference annotationReference, bool missingOnly = false);
 
+    /// Creates the form XObject of an appearance stream (ISO 32000-2, 12.5.5, 8.10) of the content drawn by
+    /// PDFContentStreamBuilder (its coordinate system PDF): the content and its resources are copied into this
+    /// document, the form gets /BBox \p boundingBox. Used by updateAnnotationAppearanceStreams and by the
+    /// writers of their own appearances (PDFMeasureWriter).
+    /// \param contentStream The content of PDFContentStreamBuilder::end
+    /// \param boundingBox The bounding box of the form in the space of the page
+    /// \returns The form, an invalid reference when the content is empty
+    PDFObjectReference createAppearanceStream(const PDFContentStreamBuilder::ContentStream& contentStream, const QRectF& boundingBox);
+
+    /// Adds a structure element of the type \p structureType ("Annot", "Form") with the reference of the
+    /// object \p object (/OBJR, ISO 32000-2, 14.7.4.4) to a tagged document (a /StructTreeRoot of the catalog
+    /// as an indirect object): the last kid of the only top element of the tree (else of the root), a new key
+    /// of /ParentTree after every key and /ParentTreeNextKey (14.7.5.4), /StructParent of the object. ISO
+    /// 14289-1 (PDF/UA), 7.18.1: an annotation is the content of an /Annot element, a widget of a /Form one;
+    /// 7.18.3: the page gets /Tabs /S (the tab order of the structure). Nothing in a document without a
+    /// structure tree.
+    /// \param object The annotation or the widget
+    /// \param page The page of the object
+    /// \param structureType The type of the element
+    /// \returns The new element, an invalid reference when the document is not tagged
+    PDFObjectReference addObjectStructureElement(PDFObjectReference object, PDFObjectReference page, const QByteArray& structureType);
+
     const PDFFormManager* getFormManager() const;
     void setFormManager(const PDFFormManager* formManager);
 
@@ -465,12 +491,6 @@ public:
     /// \returns List of references to created document parts
     std::vector<PDFObjectReference> createDocumentParts(const std::vector<size_t>& parts);
 
-    /// Merges two independent 'Names' entry in catalog dictionary. It is used,
-    /// for example, when documents are being merged.
-    /// \param a First 'Names' entry
-    /// \param b Second 'Names' entry
-    void mergeNames(PDFObjectReference a, PDFObjectReference b);
-
     /// Updates document info by merging object info to actual info
     void updateDocumentInfo(PDFObject info);
 
@@ -492,8 +512,30 @@ public:
     /// Sets security handler to the object storage. Trailer dictionary is also
     /// updated, so it is not needed to update it. Pass nullptr as handler to remove
     /// security.
+    ///
+    /// The old encryption dictionary object is removed, when nothing else refers to it (plan of
+    /// step 5 of phase 2, B86: it would stay in the file as an orphan, written in the clear after
+    /// Remove Password, with the verification values of the old passwords). An encrypting handler,
+    /// whose key does not depend on the identifier of the file (revision 5 and 6, the public-key
+    /// handler), gets a new /ID, when the trailer has none (ISO 32000-2, Table 15: required with
+    /// /Encrypt; B85). The key of revisions 2 - 4 is computed of /ID[0] (Algorithm 2, step e): the
+    /// caller creates /ID before that handler (ensureDocumentId, R5-5) - it is never changed here.
     /// \param handler New security handler, or nullptr
     void setSecurityHandler(PDFSecurityHandlerPointer handler);
+
+    /// A new identifier of a file (ISO 32000-2, 14.4): an array of two equal byte strings of 16
+    /// bytes, the MD5 of a random UUID, of the time and of the number of the objects
+    /// \param now The time of the creation
+    /// \param objectCount Number of the objects of the document
+    static PDFObject createDocumentId(const QDateTime& now, size_t objectCount);
+
+    /// The first part of the identifier of the file: an existing /ID[0] stays (it is permanent,
+    /// 14.4), a missing or damaged /ID (not an array of byte strings, an empty first string) is
+    /// replaced by a new one (createDocumentId). The trailer gets /ID as a direct array of two
+    /// strings - what the reader reads and what the key of revisions 2 - 4 is computed of
+    /// (plan of step 5 of phase 2, R5-5: before the security handler is created).
+    /// \returns /ID[0] of the trailer afterwards (never empty)
+    QByteArray ensureDocumentId();
 
     /// Creates a printable signature widget and appends its field to AcroForm,
     /// preserving existing fields and settings and adding both signature flags.
@@ -1668,11 +1710,17 @@ public:
 
     /// Formats the real number, so it can be written into the content stream.
     /// Content streams do not allow the exponential notation of numbers
-    /// (see PDF 32000-1, chapter 7.3.3).
+    /// (see PDF 32000-1, chapter 7.3.3). The value is rounded to six decimal places, this
+    /// is for the values computed by the library; a value of a document, which is written
+    /// again, is written by \p PDFDocumentWriter::getRealNumberText.
     /// \param value Value to be formatted
     static QByteArray formatPDFReal(PDFReal value);
 
 private:
+    /// Removes the object (sets it to null), when neither the trailer nor another object refers
+    /// to its object number (B86, setSecurityHandler)
+    void removeObjectIfUnreferenced(PDFObjectReference reference);
+
     static void appendPDFPoint(QByteArray& data, const QPointF& point);
     static QColor getAnnotationDrawColor(const std::vector<PDFReal>& color, PDFReal opacity);
     static QByteArray getBlendModeNameForAppearance(BlendMode blendMode);
@@ -1681,6 +1729,15 @@ private:
     PDFFreeTextStyle createDefaultFreeTextStyle(TextAlignment alignment) const;
     bool updateHighlightAnnotationAppearanceStream(PDFObjectReference annotationReference,
                                                    const PDFHighlightAnnotation* annotation);
+
+    /// Name of the blend mode, which the appearance stream of the annotation must set:
+    /// BM of the annotation, a recognized mode other than Normal / Compatible; empty otherwise
+    QByteArray getAppearanceStreamBlendMode(PDFObjectReference annotationReference) const;
+
+    /// Puts the blend mode into an appearance stream drawn by QPdfWriter, which writes
+    /// no blend modes: an ExtGState with BM is set at the start of the content (for
+    /// readers, which ignore BM of the annotation; the highlight writes it itself)
+    void setAppearanceStreamBlendMode(PDFObjectReference formReference, PDFObjectReference resourcesReference, const QByteArray& blendModeName);
     QRectF resizeFreeTextRectangleToContents(QRectF rectangle,
                                              const QString& contents,
                                              const PDFFreeTextStyle& style,

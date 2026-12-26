@@ -23,19 +23,129 @@
 #include "pdfdocumentwriter.h"
 #include "pdfdocumentreader.h"
 #include "pdfconstants.h"
+#include "pdfobjectutils.h"
 #include "pdfvisitor.h"
 #include "pdfparser.h"
 
 #include <QFile>
 #include <QBuffer>
+#include <QLocale>
 #include <QSaveFile>
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <map>
+#include <optional>
 
 #include "pdfdbgheap.h"
 
 namespace pdf
 {
+
+/// The version and the extension of a file, which the encryption needs (B98)
+class PDFDocumentWriterEncryptionHelper
+{
+public:
+    PDFDocumentWriterEncryptionHelper() = delete;
+
+    /// The password callback of a reading of the writer (R6-1 of the plan of step 6 of phase 2):
+    /// the writer knows no password, so it refuses - an empty std::function would be called by
+    /// the security handler of a file with an open password (std::bad_function_call)
+    static QString refusePassword(bool* ok)
+    {
+        *ok = false;
+        return QString();
+    }
+
+    /// The handler of one write: a copy of the handler of the document, which knows the
+    /// document-level metadata stream of the written file (/EncryptMetadata false leaves only it
+    /// unencrypted, ISO 32000-2 Table 20) - the reader of the file decides by the same rule
+    /// (PDFSecurityHandler::setDocumentMetadataReference). The handler of the document is shared
+    /// and never changed.
+    static PDFSecurityHandlerPointer createWriteHandler(const PDFSecurityHandler* handler, std::optional<PDFObjectReference> documentMetadata)
+    {
+        PDFSecurityHandlerPointer writeHandler(handler->clone());
+        writeHandler->setDocumentMetadataReference(documentMetadata);
+        return writeHandler;
+    }
+
+    /// The document-level metadata stream of a document, whose catalog is written as an object of
+    /// its own (not in an object stream): the reader reads it before the decryption
+    static std::optional<PDFObjectReference> getWrittenDocumentMetadata(const PDFDocument* document)
+    {
+        return PDFSecurityHandler::findDocumentMetadataReference(document->getStorage().getObject(document->getTrailerDictionary()->get("Root")));
+    }
+
+    /// True, if the developer extension /ADBE (ISO 32000-2, 7.12.3: a dictionary, or in PDF 2.0
+    /// an array of them) is of /BaseVersion /1.7 and of the level at least \p level
+    static bool hasAdbeExtension(const PDFObjectStorage& storage, const PDFObject& adbe, int level)
+    {
+        const PDFObject& value = storage.getObject(adbe);
+        if (value.isArray())
+        {
+            for (size_t i = 0; i < value.getArray()->getCount(); ++i)
+            {
+                if (hasAdbeExtensionDictionary(storage, value.getArray()->getItem(i), level))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return hasAdbeExtensionDictionary(storage, value, level);
+    }
+
+    /// The catalog with the extension /ADBE of the level (7.12.3), a null object, when the catalog
+    /// has it already or the document has no catalog object
+    /// \param document Document
+    /// \param level Level of the extension
+    /// \param catalogReference The object of the catalog
+    static PDFObject getCatalogWithExtension(const PDFDocument* document, int level, PDFObjectReference* catalogReference)
+    {
+        const PDFObjectStorage& storage = document->getStorage();
+        const PDFDictionary* trailer = document->getTrailerDictionary();
+        const PDFObject root = trailer ? trailer->get("Root") : PDFObject();
+        const PDFDictionary* catalog = root.isReference() ? storage.getDictionaryFromObject(root) : nullptr;
+        if (!catalog)
+        {
+            return PDFObject();
+        }
+
+        const PDFDictionary* extensions = storage.getDictionaryFromObject(catalog->get("Extensions"));
+        if (extensions && hasAdbeExtension(storage, extensions->get("ADBE"), level))
+        {
+            return PDFObject();
+        }
+
+        // The other extensions stay; an extension /ADBE of a lower level is replaced (the levels
+        // are cumulative)
+        PDFDictionaryBuilder adbe;
+        adbe.addEntry(PDFInplaceOrMemoryString("BaseVersion"), PDFObject::createName(QByteArray("1.7")));
+        adbe.addEntry(PDFInplaceOrMemoryString("ExtensionLevel"), PDFObject::createInteger(level));
+
+        PDFDictionaryBuilder newExtensions = PDFObjectUtils::copyDictionary(&storage, catalog->get("Extensions"));
+        newExtensions.setEntry(PDFInplaceOrMemoryString("ADBE"), PDFObject::createDictionary(std::move(adbe)));
+
+        PDFDictionaryBuilder newCatalog(*catalog);
+        newCatalog.setEntry(PDFInplaceOrMemoryString("Extensions"), PDFObject::createDictionary(std::move(newExtensions)));
+        *catalogReference = root.getReference();
+        return PDFObject::createDictionary(std::move(newCatalog));
+    }
+
+private:
+    static bool hasAdbeExtensionDictionary(const PDFObjectStorage& storage, const PDFObject& object, int level)
+    {
+        const PDFDictionary* dictionary = storage.getDictionaryFromObject(object);
+        if (!dictionary)
+        {
+            return false;
+        }
+        const PDFObject& baseVersion = storage.getObject(dictionary->get("BaseVersion"));
+        const PDFObject& extensionLevel = storage.getObject(dictionary->get("ExtensionLevel"));
+        return baseVersion.isName() && baseVersion.getString() == "1.7" && extensionLevel.isInt() && extensionLevel.getInteger() >= level;
+    }
+};
 
 class PDFWriteObjectVisitor : public PDFAbstractVisitor
 {
@@ -90,19 +200,23 @@ void PDFWriteObjectVisitor::visitInt(PDFInteger value)
 
 void PDFWriteObjectVisitor::visitReal(PDFReal value)
 {
-    // Jakub Melka: we use 5 digits, because they are specified
-    // in PDF 1.7 specification, appendix C, Table C.1, where it is defined,
-    // that number of significant digits of precision is 5.
-    m_device->write(QString::number(value, 'f', 5).toLatin1());
+    // The value is never rounded. PDF 1.7 specification, appendix C, Table C.1, gives 5 significant
+    // decimal digits of the fractional part as an approximate limit of typical readers, not as
+    // a format of a file (Acrobat 6 reads IEEE single, down to 1.175e-38).
+    m_device->write(PDFDocumentWriter::getRealNumberText(value));
     m_device->write(" ");
 }
 
 void PDFWriteObjectVisitor::visitString(PDFStringRef string)
 {
+    // PDF Reference 1.7, 3.2.3: an end-of-line marker in a literal string is read as a line feed,
+    // whether it was CR, LF or both. A CR written as it is changes the value for a conforming
+    // reader: a value of a form, /ID, /O and /U of the encryption or an encrypted string.
     QByteArray data = string.getString();
     if (data.indexOf('(') != -1 ||
         data.indexOf(')') != -1 ||
-        data.indexOf('\\') != -1)
+        data.indexOf('\\') != -1 ||
+        data.indexOf('\r') != -1)
     {
         m_device->write("<");
         m_device->write(data.toHex());
@@ -124,7 +238,8 @@ void PDFWriteObjectVisitor::writeName(const QByteArray& string)
 
     for (const char character : string)
     {
-        if (PDFLexicalAnalyzer::isRegular(character))
+        // ISO 32000-2, 7.3.5: the number sign itself is a character of a name only as #23
+        if (PDFLexicalAnalyzer::isRegular(character) && character != '#')
         {
             m_device->write(&character, 1);
         }
@@ -154,10 +269,27 @@ void PDFWriteObjectVisitor::visitDictionary(const PDFDictionary* dictionary)
 {
     m_device->write("<< ");
 
+    // B121 (plan of step 6 of phase 2): /Contents of a signature dictionary is always a hexadecimal
+    // string (ISO 32000-2, Table 255: "a hexadecimal string ... the space reserved"): the signer finds
+    // the reserved space and /ByteRange excludes exactly the string with its angle brackets, a short
+    // value without a special byte (a small ECDSA signature, a reservation of zeros) would else be a
+    // literal string the signer cannot find
+    const bool isSignatureDictionary = PDFSecurityHandler::isSignatureDictionary(dictionary);
+
     for (size_t i = 0, count = dictionary->getCount(); i < count; ++i)
     {
         writeName(dictionary->getKey(i).getString());
-        dictionary->getValue(i).accept(this);
+
+        const PDFObject& value = dictionary->getValue(i);
+        if (isSignatureDictionary && value.isString() && dictionary->getKey(i).getString() == "Contents")
+        {
+            m_device->write("<");
+            m_device->write(value.getString().toHex());
+            m_device->write("> ");
+            continue;
+        }
+
+        value.accept(this);
     }
 
     m_device->write(">> ");
@@ -165,7 +297,22 @@ void PDFWriteObjectVisitor::visitDictionary(const PDFDictionary* dictionary)
 
 void PDFWriteObjectVisitor::visitStream(const PDFStream* stream)
 {
-    visitDictionary(stream->getDictionary());
+    // ISO 32000-2, Table 5: /Length is required and it is the number of the bytes between stream and
+    // endstream. A stream without it (or with a wrong one) makes the whole file damaged for the readers,
+    // so it is written by the content, whatever the author of the stream has set. A reference is kept.
+    const PDFDictionary* dictionary = stream->getDictionary();
+    const PDFInteger contentLength = stream->getContent()->size();
+    const PDFObject& lengthObject = dictionary->get("Length");
+    if (lengthObject.isReference() || (lengthObject.isInt() && lengthObject.getInteger() == contentLength))
+    {
+        visitDictionary(dictionary);
+    }
+    else
+    {
+        PDFDictionaryBuilder dictionaryWithLength(*dictionary);
+        dictionaryWithLength.setEntry(PDFInplaceOrMemoryString("Length"), PDFObject::createInteger(contentLength));
+        PDFObject::createDictionary(std::move(dictionaryWithLength)).accept(this);
+    }
 
     m_device->write("stream");
     m_device->write("\x0D\x0A");
@@ -258,8 +405,22 @@ PDFOperationResult PDFDocumentWriter::write(QIODevice* device, const PDFDocument
         return tr("Writing of encrypted documents is not supported.");
     }
 
-    // Write header
-    PDFVersion version = document->getInfo()->version;
+    // Write header: the version the encryption needs (B98, R5-16 - never lowered, never raised to
+    // 2.0; below 2.0 an encryption of V 5 declares the extension /ADBE in the catalog)
+    PDFVersion version = document->getInfo()->version.isValid() ? document->getInfo()->version : PDFVersion::getFallback();
+    const EncryptionVersion encryptionVersion = getEncryptionVersion(document);
+    if (encryptionVersion.minimumVersion.isValid() && version < encryptionVersion.minimumVersion)
+    {
+        version = encryptionVersion.minimumVersion;
+    }
+
+    PDFObjectReference catalogReference;
+    PDFObject catalogWithExtension;
+    if (encryptionVersion.adbeExtensionLevel > 0 && version < PDFVersion(2, 0))
+    {
+        catalogWithExtension = PDFDocumentWriterEncryptionHelper::getCatalogWithExtension(document, encryptionVersion.adbeExtensionLevel, &catalogReference);
+    }
+
     device->write(QString("%PDF-%1.%2").arg(version.major).arg(version.minor).toLatin1());
     writeCRLF(device);
     device->write("% PDF producer: ");
@@ -273,6 +434,14 @@ PDFOperationResult PDFDocumentWriter::write(QIODevice* device, const PDFDocument
     if (encryptObject.isReference())
     {
         encryptObjectReference = encryptObject.getReference();
+    }
+
+    // Every object is written as an object of its own, the catalog too: the reader knows the
+    // document-level metadata stream before the decryption
+    PDFSecurityHandlerPointer writeHandler;
+    if (isEncrypted)
+    {
+        writeHandler = PDFDocumentWriterEncryptionHelper::createWriteHandler(storage.getSecurityHandler(), PDFDocumentWriterEncryptionHelper::getWrittenDocumentMetadata(document));
     }
 
     // Write objects
@@ -291,11 +460,12 @@ PDFOperationResult PDFDocumentWriter::write(QIODevice* device, const PDFDocument
         if (isEncrypted)
         {
             PDFObjectReference reference(i, entry.generation);
-            PDFObject objectToWrite = entry.object;
+            const bool isCatalogWithExtension = !catalogWithExtension.isNull() && reference == catalogReference;
+            PDFObject objectToWrite = isCatalogWithExtension ? catalogWithExtension : entry.object;
 
             if (reference != encryptObjectReference)
             {
-                objectToWrite = storage.getSecurityHandler()->encryptObject(objectToWrite, reference);
+                objectToWrite = writeHandler->encryptObject(objectToWrite, reference);
             }
 
             PDFWriteObjectVisitor visitor(device);
@@ -350,7 +520,12 @@ PDFOperationResult PDFDocumentWriter::write(QIODevice* device, const PDFDocument
     PDFDictionaryBuilder trailerDictionary(*document->getTrailerDictionary());
     PDFDictionaryBuilder newTrailerDictionary;
 
-    for (const char* entry : { "Size", "Root", "Encrypt", "Info", "ID"})
+    // PDF Reference 1.7, Table 3.13: Size is the number of the entries of the table written
+    // above, objects numbered beyond it are missing for a reader. The trailer of the storage
+    // may be older (an object added by the image optimizer is not told to it).
+    newTrailerDictionary.addEntry(PDFInplaceOrMemoryString("Size"), PDFObject::createInteger(PDFInteger(objectCount)));
+
+    for (const char* entry : { "Root", "Encrypt", "Info", "ID"})
     {
         PDFObject object = trailerDictionary.get(entry);
         if (!object.isNull())
@@ -375,6 +550,77 @@ PDFOperationResult PDFDocumentWriter::write(QIODevice* device, const PDFDocument
     device->write("%%EOF");
 
     return true;
+}
+
+PDFDocumentWriter::EncryptionVersion PDFDocumentWriter::getEncryptionVersion(const PDFDocument* document)
+{
+    EncryptionVersion result;
+    const PDFSecurityHandler* handler = document ? document->getStorage().getSecurityHandler() : nullptr;
+    if (!handler || handler->getMode() == EncryptionMode::None)
+    {
+        return result;
+    }
+
+    const PDFObjectStorage& storage = document->getStorage();
+    const PDFDictionary* trailer = document->getTrailerDictionary();
+    const PDFDictionary* encrypt = trailer ? storage.getDictionaryFromObject(trailer->get("Encrypt")) : nullptr;
+
+    switch (handler->getVersion())
+    {
+        case 1:
+            result.minimumVersion = PDFVersion(1, 1);
+            break;
+
+        case 2:
+        case 3:
+            // RC4 longer than 40 bits (ISO 32000-2, Table 20: V 2 is PDF 1.4)
+            result.minimumVersion = PDFVersion(1, 4);
+            break;
+
+        case 4:
+        {
+            // Crypt filters (PDF 1.5), AESV2 (PDF 1.6, Table 25)
+            result.minimumVersion = PDFVersion(1, 5);
+            const PDFDictionary* cryptFilters = encrypt ? storage.getDictionaryFromObject(encrypt->get("CF")) : nullptr;
+            for (size_t i = 0; cryptFilters && i < cryptFilters->getCount(); ++i)
+            {
+                const PDFDictionary* cryptFilter = storage.getDictionaryFromObject(cryptFilters->getValue(i));
+                const PDFObject& method = cryptFilter ? storage.getObject(cryptFilter->get("CFM")) : PDFObject();
+                if (method.isName() && method.getString() == "AESV2")
+                {
+                    result.minimumVersion = PDFVersion(1, 6);
+                }
+            }
+            break;
+        }
+
+        default:
+        {
+            // AESV3 (V 5): PDF 2.0, or PDF 1.7 with the extension of Adobe - level 8 for revision 6
+            // and the public-key handler, level 3 for the deprecated revision 5
+            const PDFStandardSecurityHandler* standardHandler = dynamic_cast<const PDFStandardSecurityHandler*>(handler);
+            result.minimumVersion = PDFVersion(1, 7);
+            result.adbeExtensionLevel = (standardHandler && standardHandler->getRevision() == 5) ? 3 : 8;
+            break;
+        }
+    }
+
+    return result;
+}
+
+bool PDFDocumentWriter::hasSameEncryption(const PDFDocument* document, const PDFDocument* original)
+{
+    auto getEncryptDictionary = [](const PDFDocument* item) -> PDFObject
+    {
+        const PDFDictionary* trailer = item->getTrailerDictionary();
+        return trailer ? item->getStorage().getObject(trailer->get("Encrypt")) : PDFObject();
+    };
+
+    const PDFSecurityHandler* handler = document->getStorage().getSecurityHandler();
+    const PDFSecurityHandler* originalHandler = original->getStorage().getSecurityHandler();
+    const EncryptionMode mode = handler ? handler->getMode() : EncryptionMode::None;
+    const EncryptionMode originalMode = originalHandler ? originalHandler->getMode() : EncryptionMode::None;
+    return mode == originalMode && getEncryptDictionary(document) == getEncryptDictionary(original);
 }
 
 bool PDFDocumentWriter::findLastCrossReferenceSection(const QByteArray& data, PDFInteger& offset, bool& isCrossReferenceStream)
@@ -442,9 +688,21 @@ PDFOperationResult PDFDocumentWriter::writeIncrementalUpdate(QIODevice* device, 
     // The original document is parsed again from its data, because the document
     // being written can be derived from an edited version of it - the objects are
     // compared with what is really stored in the data.
-    PDFDocumentReader reader(nullptr, nullptr, false, false);
+    // Its objects must be what the cross-reference table of the file says, an update goes by the
+    // table; the end of file mark is no part of that (it can be missing in a signed file, which
+    // the application has opened, only the table is needed here).
+    // R6-1: the writer has no password - a file with an open password is read back by a clone of the
+    // authenticated handler of the document, when the document has the encryption of the file
+    // (PDFSecurityHandler::isSameEncryption); otherwise it cannot be read back here (an empty callback
+    // would crash in the security handler) and the update is refused with the reason
+    PDFDocumentReader reader(nullptr, &PDFDocumentWriterEncryptionHelper::refusePassword, true, false);
+    reader.setAuthenticatedSecurityHandler(document->getStorage().getSecurityHandler());
     const PDFDocument originalDocument = reader.readFromBuffer(originalData);
-    if (reader.getReadingResult() != PDFDocumentReader::Result::OK)
+    if (reader.getReadingResult() == PDFDocumentReader::Result::Canceled)
+    {
+        return tr("The original document is protected by an open password, so it cannot be updated incrementally.");
+    }
+    if (reader.getReadingResult() != PDFDocumentReader::Result::OK || reader.isDocumentRestored())
     {
         return tr("Original document cannot be read, so it cannot be updated incrementally.");
     }
@@ -465,6 +723,13 @@ PDFOperationResult PDFDocumentWriter::writeIncrementalUpdate(QIODevice* device, 
         return tr("Writing of encrypted documents is not supported.");
     }
 
+    // B80: an update cannot change the encryption - the objects of the old revisions stay
+    // encrypted by the old key (or in the clear) under the new /Encrypt, the file could not be read
+    if (!hasSameEncryption(document, &originalDocument))
+    {
+        return tr("The encryption of the document has changed, so it cannot be updated incrementally. The whole file has to be written.");
+    }
+
     // Only the objects, which differ from the original document, are written.
     // A removed object is written as null, because a free entry in the update
     // would be overridden by the older occupied entry of the original document.
@@ -472,6 +737,20 @@ PDFOperationResult PDFDocumentWriter::writeIncrementalUpdate(QIODevice* device, 
     for (size_t i = 1; i < objects.size(); ++i)
     {
         const bool isNewObject = i >= originalObjects.size();
+
+        // An update drops nothing of the file structure: the cross-reference sections of the
+        // original still lead into its object streams, an object stream a whole write has
+        // dropped stays in the file. Another object under its number (the object list
+        // shrunk by the optimizer) would take the objects in it away from the file.
+        if (!isNewObject && objects[i] != originalObjects[i] && PDFObjectUtils::isObjectStream(originalObjects[i].object))
+        {
+            if (objects[i].object.isNull())
+            {
+                continue;
+            }
+            return tr("The objects of the document have been renumbered, so it cannot be updated incrementally.");
+        }
+
         if (isNewObject ? !objects[i].object.isNull() : objects[i] != originalObjects[i])
         {
             changedObjects.push_back(i);
@@ -483,6 +762,61 @@ PDFOperationResult PDFDocumentWriter::writeIncrementalUpdate(QIODevice* device, 
     if (encryptObject.isReference())
     {
         encryptObjectReference = encryptObject.getReference();
+    }
+
+    // The document-level metadata stream, as the reader of the updated file sees it (/EncryptMetadata
+    // false, Table 20): the catalog of the original, which the update does not write, stays where it
+    // is (perhaps in an object stream) - the reader decides as it did for the original. Another
+    // catalog is written in the update as an object of its own, so the reader knows it.
+    PDFSecurityHandlerPointer writeHandler;
+    if (isEncrypted)
+    {
+        const PDFObject& root = document->getTrailerDictionary()->get("Root");
+        const PDFObject& originalRoot = originalDocument.getTrailerDictionary()->get("Root");
+        const bool isCatalogObject = root.isReference() && root.getReference().objectNumber > 0 && static_cast<size_t>(root.getReference().objectNumber) < objects.size() &&
+                                     !objects[root.getReference().objectNumber].object.isNull();
+        const size_t catalogNumber = isCatalogObject ? static_cast<size_t>(root.getReference().objectNumber) : 0;
+        const bool isCatalogWritten = isCatalogObject && std::binary_search(changedObjects.cbegin(), changedObjects.cend(), catalogNumber);
+        const bool isOriginalCatalog = isCatalogObject && !isCatalogWritten && originalRoot.isReference() && originalRoot.getReference() == root.getReference();
+
+        std::optional<PDFObjectReference> documentMetadata;
+        if (isOriginalCatalog)
+        {
+            documentMetadata = originalDocument.getStorage().getSecurityHandler()->getDocumentMetadataReference();
+        }
+        else
+        {
+            if (isCatalogObject && !isCatalogWritten)
+            {
+                changedObjects.insert(std::lower_bound(changedObjects.begin(), changedObjects.end(), catalogNumber), catalogNumber);
+            }
+            documentMetadata = PDFDocumentWriterEncryptionHelper::getWrittenDocumentMetadata(document);
+        }
+        writeHandler = PDFDocumentWriterEncryptionHelper::createWriteHandler(storage.getSecurityHandler(), documentMetadata);
+
+        // The decision changed (the catalog left its object stream, or its /Metadata is another
+        // stream): a metadata stream of the original, which the reader of the updated file treats
+        // otherwise than the reader of the original did, is written again in the update by the new
+        // rule - an unencrypted page XMP of the rule of /Type would be decrypted to garbage
+        const PDFSecurityHandler* originalHandler = originalDocument.getStorage().getSecurityHandler();
+        if (originalHandler->getDocumentMetadataReference() != documentMetadata)
+        {
+            for (size_t i = 1; i < originalObjects.size() && i < objects.size(); ++i)
+            {
+                const PDFObject& originalObject = originalObjects[i].object;
+                if (!originalObject.isStream() || objects[i].object.isNull() || std::binary_search(changedObjects.cbegin(), changedObjects.cend(), i))
+                {
+                    continue;
+                }
+
+                const PDFObjectReference reference(PDFInteger(i), originalObjects[i].generation);
+                const PDFDictionary* streamDictionary = originalObject.getStream()->getDictionary();
+                if (originalHandler->isUnencryptedMetadataStream(reference, streamDictionary) != writeHandler->isUnencryptedMetadataStream(reference, streamDictionary))
+                {
+                    changedObjects.insert(std::lower_bound(changedObjects.begin(), changedObjects.end(), i), i);
+                }
+            }
+        }
     }
 
     // The update is appended after the original data, so the offsets written
@@ -503,7 +837,7 @@ PDFOperationResult PDFDocumentWriter::writeIncrementalUpdate(QIODevice* device, 
         PDFObject objectToWrite = entry.object;
         if (isEncrypted && reference != encryptObjectReference)
         {
-            objectToWrite = storage.getSecurityHandler()->encryptObject(objectToWrite, reference);
+            objectToWrite = writeHandler->encryptObject(objectToWrite, reference);
         }
 
         PDFWriteObjectVisitor visitor(device);
@@ -830,6 +1164,33 @@ qint64 PDFDocumentWriter::getObjectSize(const PDFDocument* document, PDFObjectRe
 
     device.close();
     return device.pos();
+}
+
+QByteArray PDFDocumentWriter::getRealNumberText(PDFReal value)
+{
+    if (std::isnan(value))
+    {
+        return QByteArrayLiteral("0.0");
+    }
+
+    if (std::isinf(value))
+    {
+        value = std::copysign(PDFReal(std::numeric_limits<float>::max()), value);
+    }
+
+    if (value == 0.0)
+    {
+        // Qt writes no sign of a negative zero
+        return std::signbit(value) ? QByteArrayLiteral("-0.0") : QByteArrayLiteral("0.0");
+    }
+
+    QByteArray text = QByteArray::number(value, 'f', QLocale::FloatingPointShortest);
+    if (!text.contains('.'))
+    {
+        text.append(".0");
+    }
+
+    return text;
 }
 
 QByteArray PDFDocumentWriter::getSerializedObject(const PDFObject& object)

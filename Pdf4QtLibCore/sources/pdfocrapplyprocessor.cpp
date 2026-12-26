@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfocrapplyprocessor.h"
+#include "pdfdocmdppermissions.h"
 #include "pdfocrconfiguration.h"
 #include "pdfocrpagepreparer.h"
 #include "pdfocrengine.h"
@@ -30,12 +31,59 @@
 #include "pdfexception.h"
 #include "pdfcatalog.h"
 #include "pdfform.h"
+#include "pdfprogress.h"
 
 #include <QDir>
 #include <QFileInfo>
 
+#include <set>
+
 namespace pdf
 {
+
+/// The count of a write of the processor: one step for every page of the write. Each page is
+/// passed by the per-page passes of the write (the compression of its images when it is on, the
+/// writer of its layer, its validation); a pass counts 1 / passes of a page, and the sink gets a
+/// step whenever the passes together have finished one more page - the count moves through the
+/// whole write and reaches the pages at its end. One thread (the thread of the write).
+class PDFOCRApplyProcessorProgress : public PDFProgressSink
+{
+public:
+    explicit PDFOCRApplyProcessorProgress(PDFProgressSink* sink, size_t passes) :
+        m_sink(sink),
+        m_passes(qMax(size_t(1), passes))
+    {
+
+    }
+
+    virtual void start(size_t stepCount, ProgressStartupInfo startupInfo) override
+    {
+        // The count is started by the processor (the pages of the write)
+        Q_UNUSED(stepCount);
+        Q_UNUSED(startupInfo);
+    }
+
+    virtual void step() override
+    {
+        ++m_passedPages;
+        while (m_sink && m_passedPages / m_passes > m_steps)
+        {
+            ++m_steps;
+            m_sink->step();
+        }
+    }
+
+    virtual void finish() override
+    {
+
+    }
+
+private:
+    PDFProgressSink* m_sink;
+    size_t m_passes;
+    size_t m_passedPages = 0;
+    size_t m_steps = 0;
+};
 
 std::vector<PDFInteger> PDFOCRApplyProcessor::Plan::getPages() const
 {
@@ -75,47 +123,9 @@ PDFOCRApplyProcessor::Context PDFOCRApplyProcessor::createContext(const PDFDocum
 
 PDFOCRApplyProcessor::CertificationPermissions PDFOCRApplyProcessor::getCertificationPermissions(const PDFDocument* document)
 {
-    if (!document)
-    {
-        return CertificationPermissions::NotCertified;
-    }
-
-    const PDFDictionary* trailer = document->getTrailerDictionary();
-    const PDFDictionary* catalog = trailer ? document->getDictionaryFromObject(trailer->get("Root")) : nullptr;
-    const PDFDictionary* permissions = catalog ? document->getDictionaryFromObject(catalog->get("Perms")) : nullptr;
-    if (!permissions || !permissions->hasKey("DocMDP") || document->getObject(permissions->get("DocMDP")).isNull())
-    {
-        return CertificationPermissions::NotCertified;
-    }
-
-    // The permissions are in the transform parameters of the DocMDP signature reference;
-    // the default value of /P is 2 (ISO 32000-2, 12.8.2.2)
-    PDFInteger value = 2;
-    PDFDocumentDataLoaderDecorator loader(document);
-    if (const PDFDictionary* signature = document->getDictionaryFromObject(permissions->get("DocMDP")))
-    {
-        const PDFObject& referencesObject = document->getObject(signature->get("Reference"));
-        if (referencesObject.isArray() && referencesObject.getArray()->getCount() > 0)
-        {
-            const PDFDictionary* reference = document->getDictionaryFromObject(referencesObject.getArray()->getItem(0));
-            const PDFDictionary* transformParameters = reference ? document->getDictionaryFromObject(reference->get("TransformParams")) : nullptr;
-            if (transformParameters)
-            {
-                value = loader.readIntegerFromDictionary(transformParameters, "P", 2);
-            }
-        }
-    }
-
-    switch (value)
-    {
-        case 1:
-            return CertificationPermissions::NoChanges;
-        case 3:
-            return CertificationPermissions::FormFillingAndAnnotations;
-        default:
-            // An unknown value of /P is treated as the default value
-            return CertificationPermissions::FormFilling;
-    }
+    // The one reading of the certification (plan of step 3 of phase 2, Q12): the values of the
+    // levels equal the values of /P of both enumerations
+    return static_cast<CertificationPermissions>(PDFDocMDPPermissions::getLevel(document));
 }
 
 bool PDFOCRApplyProcessor::hasSignatureFields(const PDFDocument* document)
@@ -164,14 +174,14 @@ QString PDFOCRApplyProcessor::checkPermissions(const Context& context, OutputMod
         if (context.isCertified())
         {
             return PDFTranslationContext::tr("The document is certified and its certification allows only filling of forms, signing and annotating. Writing the text layer would invalidate the certification, so the current document cannot be modified. "
-                                             "Use the output mode 'Create a copy of the document with OCR'; the certification of the copy will not be valid.");
+                                             "The text layer can be written only into a copy of the document; the certification of the copy will not be valid.");
         }
 
         if (context.hasConformanceDeclaration())
         {
             // A false conformance declaration must not be kept (PDF-15)
             return PDFTranslationContext::tr("The document declares the conformance with %1. The conformance of the result cannot be validated, so the text layer cannot be written into this document. "
-                                             "Use the output mode 'Create a copy of the document with OCR'; the copy will be an ordinary PDF without the unverified conformance declaration.")
+                                             "The text layer can be written only into a copy of the document; the copy will be an ordinary PDF without the unverified conformance declaration.")
                     .arg(context.conformanceDeclarations.join(QStringLiteral(", ")));
         }
     }
@@ -367,6 +377,11 @@ QStringList PDFOCRApplyProcessor::getWarnings(const Plan& plan, const Context& c
 
 PDFOCRApplyProcessor::Result PDFOCRApplyProcessor::execute(const Context& context, const Plan& plan, const PDFOperationControl* operationControl)
 {
+    return execute(context, plan, operationControl, nullptr);
+}
+
+PDFOCRApplyProcessor::Result PDFOCRApplyProcessor::execute(const Context& context, const Plan& plan, const PDFOperationControl* operationControl, PDFProgressSink* progress)
+{
     Result result;
     result.copyFileName = plan.copyFileName;
 
@@ -414,16 +429,26 @@ PDFOCRApplyProcessor::Result PDFOCRApplyProcessor::execute(const Context& contex
             pages.push_back(request.pageIndex);
         }
 
+        // The progress counts the pages of the write (without the changed ones above): every
+        // per-page pass (the compression, the writer, the validation) moves it
+        const size_t passes = (plan.compression.isEnabled() ? 1 : 0) + 2;
+        PDFOCRApplyProcessorProgress pageProgress(progress, passes);
+        PDFProgressSink* const passProgress = progress ? &pageProgress : nullptr;
+        if (progress)
+        {
+            progress->start(pages.size(), ProgressStartupInfo());
+        }
+
         // Compression of the scanned images before the text layer, so the layer is bound
         // to the compressed page (its fingerprint covers the image streams)
         PDFDocumentPointer compressedDocument;
         const PDFDocument* baseDocument = document;
         if (plan.compression.isEnabled())
         {
-            PDFDocument compressed = PDFOCRImageCompressor::compress(document, pages, plan.compression, plan.memoryBudget, operationControl, &result.compressionReport);
-            if (PDFOperationControl::isOperationCancelled(operationControl))
+            PDFDocument compressed = PDFOCRImageCompressor::compress(document, pages, plan.compression, plan.memoryBudget, operationControl, &result.compressionReport, passProgress);
+            if (PDFOperationControl::isOperationCanceled(operationControl))
             {
-                result.errorMessage = PDFTranslationContext::tr("Operation was cancelled.");
+                result.errorMessage = PDFTranslationContext::tr("Operation was canceled.");
                 return result;
             }
 
@@ -445,7 +470,7 @@ PDFOCRApplyProcessor::Result PDFOCRApplyProcessor::execute(const Context& contex
         }
 
         PDFDocumentModifier modifier(baseDocument);
-        result.report = PDFOCRTextLayerWriter::apply(modifier.getBuilder(), baseDocument, pageRequests, plan.writerOptions);
+        result.report = PDFOCRTextLayerWriter::apply(modifier.getBuilder(), baseDocument, pageRequests, plan.writerOptions, passProgress);
         result.report.messages << changedPages;
 
         if (result.report.error)
@@ -461,9 +486,9 @@ PDFOCRApplyProcessor::Result PDFOCRApplyProcessor::execute(const Context& contex
             return result;
         }
 
-        if (PDFOperationControl::isOperationCancelled(operationControl))
+        if (PDFOperationControl::isOperationCanceled(operationControl))
         {
-            result.errorMessage = PDFTranslationContext::tr("Operation was cancelled.");
+            result.errorMessage = PDFTranslationContext::tr("Operation was canceled.");
             return result;
         }
 
@@ -488,36 +513,50 @@ PDFOCRApplyProcessor::Result PDFOCRApplyProcessor::execute(const Context& contex
         }
 
         // Validation of the result: every written layer must be readable and bound to its page
+        // (its pass of the progress: each page validated with its new fingerprint)
         if (result.document)
         {
-            for (PDFInteger pageIndex : result.report.writtenPages)
+            const std::set<PDFInteger> writtenPages(result.report.writtenPages.cbegin(), result.report.writtenPages.cend());
+            for (PDFInteger pageIndex : pages)
             {
-                const PDFOCRTextLayerWriter::LayerInfo info = PDFOCRTextLayerWriter::readLayerInfo(result.document.data(), pageIndex);
-                if (!info.isPresent || !info.fingerprintMatches)
+                if (writtenPages.count(pageIndex))
                 {
-                    result.errorMessage = PDFTranslationContext::tr("Validation of the text layer of the page %1 failed.").arg(pageIndex + 1);
-                    result.document.reset();
-                    return result;
+                    const PDFOCRTextLayerWriter::LayerInfo info = PDFOCRTextLayerWriter::readLayerInfo(result.document.data(), pageIndex);
+                    if (!info.isPresent || !info.fingerprintMatches)
+                    {
+                        result.errorMessage = PDFTranslationContext::tr("Validation of the text layer of the page %1 failed.").arg(pageIndex + 1);
+                        result.failedPageIndex = pageIndex;
+                        result.document.reset();
+                        return result;
+                    }
+
+                    // Nesting of the whole content of the page is validated by the parser (PDF-05)
+                    QString validationError;
+                    if (!PDFOCRTextLayerWriter::validatePageContent(result.document.data(), pageIndex, &validationError))
+                    {
+                        result.errorMessage = PDFTranslationContext::tr("The content of the page %1 is not valid after writing the text layer: %2").arg(pageIndex + 1).arg(validationError);
+                        result.failedPageIndex = pageIndex;
+                        result.failedPageDetail = result.errorMessage;
+                        result.document.reset();
+                        return result;
+                    }
                 }
 
-                // Nesting of the whole content of the page is validated by the parser (PDF-05)
-                QString validationError;
-                if (!PDFOCRTextLayerWriter::validatePageContent(result.document.data(), pageIndex, &validationError))
+                // New fingerprints of the pages (they change, when the images were compressed)
+                result.fingerprints[pageIndex] = PDFOCRPagePreparer::computePageFingerprint(result.document.data(), pageIndex);
+                if (passProgress)
                 {
-                    result.errorMessage = PDFTranslationContext::tr("The content of the page %1 is not valid after writing the text layer: %2").arg(pageIndex + 1).arg(validationError);
-                    result.document.reset();
-                    return result;
+                    passProgress->step();
                 }
             }
 
-            // New fingerprints of the pages (they change, when the images were compressed)
-            for (PDFInteger pageIndex : pages)
+            if (progress)
             {
-                result.fingerprints[pageIndex] = PDFOCRPagePreparer::computePageFingerprint(result.document.data(), pageIndex);
+                progress->finish();
             }
         }
 
-        if (result.document && !plan.copyFileName.isEmpty() && !PDFOperationControl::isOperationCancelled(operationControl))
+        if (result.document && !plan.copyFileName.isEmpty() && !PDFOperationControl::isOperationCanceled(operationControl))
         {
             PDFDocumentWriter writer(nullptr);
             const PDFOperationResult writeResult = writer.write(plan.copyFileName, result.document.data(), true);
@@ -574,9 +613,9 @@ PDFOCRApplyProcessor::Result PDFOCRApplyProcessor::removeLayers(const Context& c
         PDFDocumentModifier modifier(context.document);
         for (PDFInteger page : pages)
         {
-            if (PDFOperationControl::isOperationCancelled(operationControl))
+            if (PDFOperationControl::isOperationCanceled(operationControl))
             {
-                result.errorMessage = PDFTranslationContext::tr("Operation was cancelled.");
+                result.errorMessage = PDFTranslationContext::tr("Operation was canceled.");
                 return result;
             }
 

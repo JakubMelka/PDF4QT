@@ -25,6 +25,7 @@
 
 #include "pdfglobal.h"
 
+#include <QColor>
 #include <QImage>
 #include <QPainterPath>
 
@@ -155,6 +156,14 @@ public:
     /// \param painter Painter
     void drawSnapPoints(QPainter* painter) const;
 
+    /// Draws snapping points by the colors of the application (its theme): every snap
+    /// point by \p pointColor, the snapped point by \p snappedColor. An invalid color
+    /// is the color of the old applications (a color per type of the point, yellow).
+    /// \param painter Painter
+    /// \param pointColor Color of the snap points
+    /// \param snappedColor Color of the snapped point
+    void drawSnapPoints(QPainter* painter, const QColor& pointColor, const QColor& snappedColor) const;
+
     /// Returns true, if snapping is allowed at current page
     /// \param pageIndex Page index to be tested for allowing snapping
     bool isSnappingAllowed(PDFInteger pageIndex) const;
@@ -168,6 +177,9 @@ public:
 
     /// Returns true, if some point of interest is snapped
     bool isSnapped() const { return m_snappedPoint.has_value(); }
+
+    /// Returns the type of the snapped point (Invalid, if no point is snapped)
+    SnapType getSnappedPointType() const { return m_snappedPoint.has_value() ? m_snappedPoint->type : SnapType::Invalid; }
 
     /// Builds snap points from the widget snapshot. Updates current value
     /// of snapped point (from mouse position).

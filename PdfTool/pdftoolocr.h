@@ -33,7 +33,7 @@ class PDFOCRModelManager;
 namespace pdftool
 {
 
-/// Command line recognition of the text of scanned documents (phase 7 of OCR_PLAN.md).
+/// Command line recognition of the text of scanned documents.
 /// A single document, or a batch of documents, is recognized by PDFOCRDocumentRunner,
 /// the invisible text layer is written into a copy of the document, the text can be
 /// exported into text, hOCR, ALTO and TSV files and the results can be saved as a

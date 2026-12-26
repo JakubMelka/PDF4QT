@@ -31,14 +31,18 @@
 #include "pdfwidgetannotation.h"
 #include "pdfpainterutils.h"
 #include "pdfwidgetutils.h"
+#include "pdfwidgetformmanager.h"
 
 #include <QTimer>
+#include <QPointer>
 #include <QPainter>
 #include <QFontMetrics>
 #include <QScreen>
 #include <QGuiApplication>
+#include <QPalette>
 
 #include <array>
+#include <cmath>
 
 #include "pdfdbgheap.h"
 
@@ -48,7 +52,6 @@ namespace pdf
 PDFDrawSpaceController::PDFDrawSpaceController(QObject* parent) :
     QObject(parent),
     m_document(nullptr),
-    m_optionalContentActivity(nullptr),
     m_pageLayoutMode(PageLayout::OneColumn),
     m_verticalSpacingMM(5.0),
     m_horizontalSpacingMM(1.0),
@@ -69,7 +72,9 @@ void PDFDrawSpaceController::setDocument(const PDFModifiedDocument& document)
     // always, the pointer cannot tell, if the document is another version of the old one.
     m_iccProfileCache.setDocument(document);
 
-    if (document != m_document)
+    // The same document with another activity of its layers (a reset of the document of the
+    // application) is a change too: the old activity may be deleted
+    if (document != m_document || document.getOptionalContentActivity() != m_optionalContentActivity)
     {
         m_document = document;
         m_fontCache.setDocument(document);
@@ -497,18 +502,32 @@ PDFDrawWidgetProxy::PDFDrawWidgetProxy(QObject* parent) :
 
 PDFDrawWidgetProxy::~PDFDrawWidgetProxy()
 {
-
+    // The compilers are children of the proxy - QObject would delete (and stop) them only after
+    // this destructor, while their threads still read the proxy (its document, font cache, CMS);
+    // they are stopped first (ASan of step 7c of phase 2: a Compare canvas deleted while compiling)
+    m_compiler->stop(true);
+    m_textLayoutCompiler->stop(true);
 }
 
 void PDFDrawWidgetProxy::setDocument(const PDFModifiedDocument& document, std::vector<PDFSignatureVerificationResult> signatureVerificationResult)
 {
-    if (getDocument() != document)
+    // Another activity of the layers of the same document is a change too: the compilers,
+    // which read it in their threads, are stopped first
+    if (getDocument() != document || getOptionalContentActivity() != document.getOptionalContentActivity())
     {
         m_cacheClearTimer->stop();
         m_scaledImageCache.clear();
         m_compiler->stop(document.hasReset() || document.hasPageContentsChanged());
         m_textLayoutCompiler->stop(document.hasReset() || document.hasPageContentsChanged());
+
+        // The new layout is announced by drawSpaceChanged, whose receiver can delete
+        // the proxy (the application deletes its view)
+        QPointer<PDFDrawWidgetProxy> self(this);
         m_controller->setDocument(document);
+        if (!self)
+        {
+            return;
+        }
 
         if (PDFOptionalContentActivity* optionalContentActivity = document.getOptionalContentActivity())
         {
@@ -549,6 +568,17 @@ void PDFDrawWidgetProxy::update()
     {
         return;
     }
+
+    // The layout is computed with the updates disabled (the scroll bars changed by it
+    // must not update it again). The signal is emitted after the flag is restored and
+    // nothing touches the proxy after it: a receiver can delete the proxy (the
+    // application deletes its view, for example after a zoom).
+    updateLayout();
+    Q_EMIT drawSpaceChanged();
+}
+
+void PDFDrawWidgetProxy::updateLayout()
+{
     PDFBoolGuard guard(m_updateDisabled);
 
     Q_ASSERT(m_widget);
@@ -607,7 +637,10 @@ void PDFDrawWidgetProxy::update()
             m_layout.items.emplace_back(item.pageIndex, item.groupIndex, fromDeviceSpace(item.pageRectMM).toRect());
         }
 
-        m_layout.blockRect = fromDeviceSpace(rectangle).toRect();
+        // Margin of the page decoration: the canvas around the pages belongs to the
+        // block, so it is scrolled with the pages and the pages are placed inside it.
+        const int margin = m_pageDecoration.margin;
+        m_layout.blockRect = fromDeviceSpace(rectangle).toRect().adjusted(-margin, -margin, margin, margin);
     }
 
     QSize blockSize = m_layout.blockRect.size();
@@ -700,7 +733,9 @@ void PDFDrawWidgetProxy::update()
             {
                 const LayoutItem& item = m_layout.items.front();
 
-                const int pageStep = qMax(item.pageRect.height(), 1);
+                // The page step of the decorated pages includes the margin above
+                // the first page, so the next page leaves the previous one hidden
+                const int pageStep = qMax(item.pageRect.height() + m_pageDecoration.margin, 1);
                 const int singleStep = qMax(pageStep / 10, 1);
 
                 m_verticalScrollbar->setPageStep(pageStep);
@@ -718,8 +753,6 @@ void PDFDrawWidgetProxy::update()
             m_verticalOffsetRange = Range<PDFInteger>(m_verticalOffset);
         }
     }
-
-    Q_EMIT drawSpaceChanged();
 }
 
 QTransform PDFDrawWidgetProxy::createPagePointToDevicePointMatrix(const PDFPage* page, const QRectF& rectangle) const
@@ -818,13 +851,265 @@ QColor PDFDrawWidgetProxy::getPaperColor()
     return paperColor;
 }
 
+PDFViewColors PDFViewColors::getDefaultColors()
+{
+    PDFViewColors colors;
+    colors.canvas = PDFWidgetUtils::isDarkTheme() ? QColor(34, 34, 34) : QColor(Qt::lightGray);
+
+    const QPalette palette = QGuiApplication::palette();
+    colors.selection = palette.color(QPalette::Highlight);
+    colors.selectionText = palette.color(QPalette::HighlightedText);
+    return colors;
+}
+
+PDFViewColors PDFViewColors::getColors(const PDFFormManager* formManager)
+{
+    const PDFWidgetFormManager* widgetFormManager = dynamic_cast<const PDFWidgetFormManager*>(formManager);
+    if (widgetFormManager && widgetFormManager->getProxy())
+    {
+        return widgetFormManager->getProxy()->getViewColors();
+    }
+    return getDefaultColors();
+}
+
+void PDFDrawWidgetProxy::setViewColors(const PDFViewColors& colors)
+{
+    if (m_viewColors != colors)
+    {
+        m_viewColors = colors;
+        Q_EMIT repaintNeeded();
+    }
+}
+
+void PDFDrawWidgetProxy::resetViewColors()
+{
+    if (m_viewColors.has_value())
+    {
+        m_viewColors.reset();
+        Q_EMIT repaintNeeded();
+    }
+}
+
+PDFViewColors PDFDrawWidgetProxy::getViewColors() const
+{
+    return m_viewColors.has_value() ? *m_viewColors : PDFViewColors::getDefaultColors();
+}
+
+void PDFDrawWidgetProxy::setPageDecoration(const PDFPageDecoration& decoration)
+{
+    // The decoration comes from the application, but its values are bounded anyway,
+    // so a wrong value cannot make the layout or the picture of the shadow huge
+    PDFPageDecoration boundedDecoration = decoration;
+    boundedDecoration.margin = qBound(0, decoration.margin, MAX_PAGE_MARGIN);
+    boundedDecoration.shadowBlur = qIsFinite(decoration.shadowBlur) ? qBound(0.0, decoration.shadowBlur, MAX_PAGE_SHADOW_BLUR) : 0.0;
+    const PDFReal offsetX = decoration.shadowOffset.x();
+    const PDFReal offsetY = decoration.shadowOffset.y();
+    boundedDecoration.shadowOffset = QPointF(qIsFinite(offsetX) ? qBound(-MAX_PAGE_SHADOW_OFFSET, offsetX, MAX_PAGE_SHADOW_OFFSET) : 0.0,
+                                             qIsFinite(offsetY) ? qBound(-MAX_PAGE_SHADOW_OFFSET, offsetY, MAX_PAGE_SHADOW_OFFSET) : 0.0);
+
+    if (m_pageDecoration == boundedDecoration)
+    {
+        return;
+    }
+
+    const bool isMarginChanged = m_pageDecoration.margin != boundedDecoration.margin;
+    m_pageDecoration = boundedDecoration;
+    m_pageShadowTile = QImage();
+
+    if (isMarginChanged && m_widget)
+    {
+        // The layout, the scroll ranges and the fit zoom depend on the margin; a
+        // receiver of drawSpaceChanged can delete the proxy
+        QPointer<PDFDrawWidgetProxy> self(this);
+        update();
+        if (!self)
+        {
+            return;
+        }
+    }
+
+    Q_EMIT repaintNeeded();
+}
+
+PDFReal PDFDrawWidgetProxy::getPageShadowExtent(PDFReal blur)
+{
+    // The blur is twice the standard deviation, the shadow is invisible
+    // in the distance of the blur (its alpha is below 2.5 % there)
+    return qMax(1.0, std::ceil(blur));
+}
+
+QImage PDFDrawWidgetProxy::createPageShadowTile(PDFReal blur, const QColor& color, PDFReal devicePixelRatio)
+{
+    constexpr int MAX_TILE_SIZE = 2048;
+
+    if (!qIsFinite(blur) || !qIsFinite(devicePixelRatio) || devicePixelRatio <= 0.0 || !color.isValid())
+    {
+        return QImage();
+    }
+
+    // The tile is a square of the size 6 * extent, the shadow rectangle is its middle
+    // of the size 4 * extent. A quarter of the tile is a corner of the shadow and the
+    // middle row / column is an edge - the rectangle is wide enough (four standard
+    // deviations to each side), so the edge is the edge of an infinite rectangle.
+    const PDFReal extent = getPageShadowExtent(blur) * devicePixelRatio;
+    const PDFReal cornerSize = std::ceil(3.0 * extent);
+    if (cornerSize * 2.0 > MAX_TILE_SIZE)
+    {
+        return QImage();
+    }
+
+    const int corner = qMax(1, int(cornerSize));
+    const int size = 2 * corner;
+
+    QImage image(size, size, QImage::Format_ARGB32_Premultiplied);
+    if (image.isNull())
+    {
+        return QImage();
+    }
+    image.fill(Qt::transparent);
+
+    // Gaussian blur of a rectangle is a product of the blurred edges in both
+    // directions, a blurred edge is given by the error function
+    const PDFReal sigma = qMax(blur * devicePixelRatio * 0.5, 0.01);
+    const PDFReal scale = 1.0 / (sigma * std::sqrt(2.0));
+    const PDFReal rectangleStart = corner - 2.0 * extent;
+    const PDFReal rectangleEnd = corner + 2.0 * extent;
+
+    std::vector<PDFReal> profile(size, 0.0);
+    for (int i = 0; i < size; ++i)
+    {
+        const PDFReal x = i + 0.5;
+        profile[i] = 0.5 * (std::erf((x - rectangleStart) * scale) - std::erf((x - rectangleEnd) * scale));
+    }
+
+    const int red = color.red();
+    const int green = color.green();
+    const int blue = color.blue();
+    const PDFReal opacity = color.alphaF();
+
+    for (int y = 0; y < size; ++y)
+    {
+        QRgb* line = reinterpret_cast<QRgb*>(image.scanLine(y));
+        for (int x = 0; x < size; ++x)
+        {
+            const int alpha = qBound(0, qRound(profile[x] * profile[y] * opacity * 255.0), 255);
+            line[x] = qPremultiply(qRgba(red, green, blue, alpha));
+        }
+    }
+
+    image.setDevicePixelRatio(devicePixelRatio);
+    return image;
+}
+
+void PDFDrawWidgetProxy::drawPageShadows(QPainter* painter, QRect rect)
+{
+    if (!m_pageDecoration.hasShadow() || m_layout.items.empty())
+    {
+        return;
+    }
+
+    const QPaintDevice* device = painter->device();
+    const PDFReal devicePixelRatio = device ? device->devicePixelRatioF() : 1.0;
+    if (m_pageShadowTile.isNull() || !qFuzzyCompare(m_pageShadowTile.devicePixelRatio(), devicePixelRatio))
+    {
+        m_pageShadowTile = createPageShadowTile(m_pageDecoration.shadowBlur, m_pageDecoration.shadowColor, devicePixelRatio);
+    }
+
+    if (m_pageShadowTile.isNull())
+    {
+        return;
+    }
+
+    const PDFReal extent = getPageShadowExtent(m_pageDecoration.shadowBlur);
+
+    for (const LayoutItem& item : m_layout.items)
+    {
+        // Pages without the paper (overlays of other pages) have no shadow
+        if (!getGroupInfo(item.groupIndex).drawPaper)
+        {
+            continue;
+        }
+
+        const QRect placedRect = item.pageRect.translated(m_horizontalOffset - m_layout.blockRect.left(), m_verticalOffset - m_layout.blockRect.top());
+        const QRectF shadowRect = QRectF(placedRect).translated(m_pageDecoration.shadowOffset).adjusted(-extent, -extent, extent, extent);
+        if (!shadowRect.intersects(rect) || shadowRect.isEmpty())
+        {
+            continue;
+        }
+
+        drawShadowTile(painter, m_pageShadowTile, shadowRect);
+    }
+}
+
+void PDFDrawWidgetProxy::drawShadow(QPainter* painter, const QRectF& rect, const QColor& color, PDFReal blur)
+{
+    if (!painter || !color.isValid() || color.alpha() == 0 || !rect.isValid() || !qIsFinite(blur))
+    {
+        return;
+    }
+
+    const QPaintDevice* device = painter->device();
+    const PDFReal devicePixelRatio = device ? device->devicePixelRatioF() : 1.0;
+    const PDFReal boundedBlur = qBound(0.0, blur, MAX_PAGE_SHADOW_BLUR);
+    const QImage tile = createPageShadowTile(boundedBlur, color, devicePixelRatio);
+    if (tile.isNull())
+    {
+        return;
+    }
+
+    const PDFReal extent = getPageShadowExtent(boundedBlur);
+    drawShadowTile(painter, tile, rect.adjusted(-extent, -extent, extent, extent));
+}
+
+void PDFDrawWidgetProxy::drawShadowTile(QPainter* painter, const QImage& tile, const QRectF& shadowRect)
+{
+    const PDFReal devicePixelRatio = tile.devicePixelRatio();
+    const int tileSize = tile.width();
+    const int tileCorner = tileSize / 2;
+    const PDFReal corner = tileCorner / devicePixelRatio;
+
+    // Corners and edges of the tile (nine-slice), the middle is below the page.
+    // A small page takes smaller corners, the corners never overlap.
+    const PDFReal cornerWidth = qMin(corner, shadowRect.width() * 0.5);
+    const PDFReal cornerHeight = qMin(corner, shadowRect.height() * 0.5);
+    const PDFReal sourceWidth = cornerWidth * devicePixelRatio;
+    const PDFReal sourceHeight = cornerHeight * devicePixelRatio;
+    const PDFReal left = shadowRect.left();
+    const PDFReal top = shadowRect.top();
+    const PDFReal right = shadowRect.right();
+    const PDFReal bottom = shadowRect.bottom();
+    const PDFReal edgeWidth = shadowRect.width() - 2.0 * cornerWidth;
+    const PDFReal edgeHeight = shadowRect.height() - 2.0 * cornerHeight;
+
+    painter->drawImage(QRectF(left, top, cornerWidth, cornerHeight), tile, QRectF(0.0, 0.0, sourceWidth, sourceHeight));
+    painter->drawImage(QRectF(right - cornerWidth, top, cornerWidth, cornerHeight), tile, QRectF(tileSize - sourceWidth, 0.0, sourceWidth, sourceHeight));
+    painter->drawImage(QRectF(left, bottom - cornerHeight, cornerWidth, cornerHeight), tile, QRectF(0.0, tileSize - sourceHeight, sourceWidth, sourceHeight));
+    painter->drawImage(QRectF(right - cornerWidth, bottom - cornerHeight, cornerWidth, cornerHeight), tile, QRectF(tileSize - sourceWidth, tileSize - sourceHeight, sourceWidth, sourceHeight));
+
+    if (edgeWidth > 0.0)
+    {
+        painter->drawImage(QRectF(left + cornerWidth, top, edgeWidth, cornerHeight), tile, QRectF(tileCorner - 1, 0.0, 1.0, sourceHeight));
+        painter->drawImage(QRectF(left + cornerWidth, bottom - cornerHeight, edgeWidth, cornerHeight), tile, QRectF(tileCorner - 1, tileSize - sourceHeight, 1.0, sourceHeight));
+    }
+
+    if (edgeHeight > 0.0)
+    {
+        painter->drawImage(QRectF(left, top + cornerHeight, cornerWidth, edgeHeight), tile, QRectF(0.0, tileCorner - 1, sourceWidth, 1.0));
+        painter->drawImage(QRectF(right - cornerWidth, top + cornerHeight, cornerWidth, edgeHeight), tile, QRectF(tileSize - sourceWidth, tileCorner - 1, sourceWidth, 1.0));
+    }
+}
+
 void PDFDrawWidgetProxy::drawPages(QPainter* painter, QRect rect, PDFRenderer::Features features)
 {
-    const bool darkScheme = PDFWidgetUtils::isDarkTheme();
-    QColor backgroundColor = darkScheme ? QColor(34, 34, 34) : QColor(Qt::lightGray);
+    // The canvas of the application (setViewColors), or the gray of the old applications
+    QColor backgroundColor = m_viewColors.has_value() ? m_viewColors->canvas : PDFViewColors::getDefaultColors().canvas;
 
     painter->fillRect(rect, backgroundColor);
     QTransform baseMatrix = painter->worldTransform();
+
+    // Shadows of the page decoration are drawn first, so a shadow of a page never
+    // covers the neighboring page, when the pages are near to each other
+    drawPageShadows(painter, rect);
 
     // Use current paper color (it can be a bit different from white)
     QColor paperColor = getPaperColor();
@@ -1005,7 +1290,7 @@ QImage PDFDrawWidgetProxy::drawThumbnailImage(PDFInteger pageIndex, int pixelSiz
         if (imageSize.isValid())
         {
             // Jakub Melka: thumbnails are independent on the displayed area, so their
-            // compilation must not be cancelled by scrolling of the main draw widget.
+            // compilation must not be canceled by scrolling of the main draw widget.
             const PDFPrecompiledPage* compiledPage = m_compiler->getCompiledPage(pageIndex, PDFAsynchronousPageCompiler::CompileMode::Persistent);
             if (compiledPage && compiledPage->isValid())
             {
@@ -1072,7 +1357,7 @@ std::vector<PDFInteger> PDFDrawWidgetProxy::getActivePages() const
     return activePages;
 }
 
-PDFInteger PDFDrawWidgetProxy::getPageUnderPoint(QPoint point, QPointF* pagePoint) const
+PDFInteger PDFDrawWidgetProxy::getPageUnderPoint(QPointF point, QPointF* pagePoint) const
 {
     // Iterate trough pages, place them and test, if they intersects with rectangle
     for (const LayoutItem& item : m_layout.items)
@@ -1080,9 +1365,16 @@ PDFInteger PDFDrawWidgetProxy::getPageUnderPoint(QPoint point, QPointF* pagePoin
         // The offsets m_horizontalOffset and m_verticalOffset are offsets to the
         // topleft point of the block. But block maybe doesn't start at (0, 0),
         // so we must also use translation from the block beginning.
-        QRect placedRect = item.pageRect.translated(m_horizontalOffset - m_layout.blockRect.left(), m_verticalOffset - m_layout.blockRect.top());
-        placedRect.adjust(0, 0, 1, 1);
-        if (placedRect.contains(point))
+        const QRect placedRect = item.pageRect.translated(m_horizontalOffset - m_layout.blockRect.left(), m_verticalOffset - m_layout.blockRect.top());
+
+        // The page contains the pixels of its right and bottom edges too
+        // (a closed rectangle, as the integer rectangle extended by one pixel was). The
+        // point is mapped exactly by the matrix, by which the page is drawn (getSnapshot) -
+        // QTransform::map(QPoint) would round the page point to whole points of the page,
+        // a step of 4 pixels at the zoom 300 %.
+        const QRectF placedRectF(placedRect);
+        if (point.x() >= placedRectF.left() && point.x() <= placedRectF.right() &&
+            point.y() >= placedRectF.top() && point.y() <= placedRectF.bottom())
         {
             if (pagePoint)
             {
@@ -1277,8 +1569,18 @@ QPoint PDFDrawWidgetProxy::scrollByPixels(QPoint offset)
     PDFInteger oldHorizontalOffset = m_horizontalOffset;
     PDFInteger oldVerticalOffset = m_verticalOffset;
 
+    // A receiver of drawSpaceChanged can delete the proxy
+    QPointer<PDFDrawWidgetProxy> self(this);
     setHorizontalOffset(m_horizontalOffset + offset.x());
+    if (!self)
+    {
+        return QPoint();
+    }
     setVerticalOffset(m_verticalOffset + offset.y());
+    if (!self)
+    {
+        return QPoint();
+    }
 
     return QPoint(m_horizontalOffset - oldHorizontalOffset, m_verticalOffset - oldVerticalOffset);
 }
@@ -1294,6 +1596,10 @@ void PDFDrawWidgetProxy::zoomImpl(PDFReal zoom, std::optional<QPointF> widgetPos
     const PDFReal clampedZoom = qBound(MIN_ZOOM, zoom, MAX_ZOOM);
     if (m_zoom != clampedZoom)
     {
+        // Each step announces the change by drawSpaceChanged, whose receiver can
+        // delete the proxy (the application deletes its view)
+        QPointer<PDFDrawWidgetProxy> self(this);
+
         if (widgetPosition.has_value())
         {
             QPointF point = widgetPosition.value();
@@ -1304,11 +1610,19 @@ void PDFDrawWidgetProxy::zoomImpl(PDFReal zoom, std::optional<QPointF> widgetPos
             m_zoom = clampedZoom;
 
             update();
+            if (!self)
+            {
+                return;
+            }
 
             const PDFReal hp = posX / m_pixelToDeviceSpaceUnit + point.x();
             const PDFReal vp = posY / m_pixelToDeviceSpaceUnit + point.y();
 
             setHorizontalOffset(hp);
+            if (!self)
+            {
+                return;
+            }
             setVerticalOffset(vp);
         }
         else
@@ -1319,12 +1633,40 @@ void PDFDrawWidgetProxy::zoomImpl(PDFReal zoom, std::optional<QPointF> widgetPos
             m_zoom = clampedZoom;
 
             update();
+            if (!self)
+            {
+                return;
+            }
 
             // Try to restore offsets, so we are in the same place
             setHorizontalOffset(oldHorizontalOffsetMM * m_deviceSpaceUnitToPixel);
+            if (!self)
+            {
+                return;
+            }
             setVerticalOffset(oldVerticalOffsetMM * m_deviceSpaceUnitToPixel);
         }
     }
+}
+
+std::optional<PDFDrawWidgetProxy::ZoomHint> PDFDrawWidgetProxy::getZoomFitHint() const
+{
+    switch (m_zoomMode)
+    {
+        case ZoomMode::Fit:
+            return ZoomHint::Fit;
+
+        case ZoomMode::FitWidth:
+            return ZoomHint::FitWidth;
+
+        case ZoomMode::FitHeight:
+            return ZoomHint::FitHeight;
+
+        case ZoomMode::Custom:
+            break;
+    }
+
+    return std::nullopt;
 }
 
 PDFReal PDFDrawWidgetProxy::getZoomHint(ZoomHint hint) const
@@ -1434,8 +1776,10 @@ PDFReal PDFDrawWidgetProxy::getZoomToFitSize(ZoomHint hint, QSizeF referenceSize
     {
         const QSizeF viewportSize = getViewportSize(isVerticalScrollbarVisible, isHorizontalScrollbarVisible);
 
-        const PDFReal availableWidth = qMax(viewportSize.width() - FIT_MARGIN_PIXELS, FIT_MARGIN_PIXELS);
-        const PDFReal availableHeight = qMax(viewportSize.height() - FIT_MARGIN_PIXELS, FIT_MARGIN_PIXELS);
+        // The margin of the page decoration around the pages stays free
+        const PDFReal decorationMargin = 2.0 * m_pageDecoration.margin;
+        const PDFReal availableWidth = qMax(viewportSize.width() - FIT_MARGIN_PIXELS - decorationMargin, FIT_MARGIN_PIXELS);
+        const PDFReal availableHeight = qMax(viewportSize.height() - FIT_MARGIN_PIXELS - decorationMargin, FIT_MARGIN_PIXELS);
 
         const PDFReal widthHint = availableWidth / (referenceSizeMM.width() * pixelPerMM);
         const PDFReal heightHint = availableHeight / (referenceSizeMM.height() * pixelPerMM);
@@ -1466,8 +1810,8 @@ PDFReal PDFDrawWidgetProxy::getZoomToFitSize(ZoomHint hint, QSizeF referenceSize
 
         // Which scrollbars will be shown by the update for this zoom? In the block mode,
         // the vertical scrollbar switches the blocks, so it does not depend on the zoom.
-        const PDFReal blockWidth = blockSizeMM.width() * zoom * pixelPerMM;
-        const PDFReal blockHeight = blockSizeMM.height() * zoom * pixelPerMM;
+        const PDFReal blockWidth = blockSizeMM.width() * zoom * pixelPerMM + decorationMargin;
+        const PDFReal blockHeight = blockSizeMM.height() * zoom * pixelPerMM + decorationMargin;
 
         const bool needsVerticalScrollbar = isVerticalScrollbarVisible ||
                                             (!isBlockMode() && blockHeight > viewportSize.height());
@@ -1513,7 +1857,13 @@ void PDFDrawWidgetProxy::goToPage(PDFInteger pageIndex)
 {
     if (m_zoomMode != ZoomMode::Custom)
     {
+        // A receiver of drawSpaceChanged can delete the proxy
+        QPointer<PDFDrawWidgetProxy> self(this);
         applyZoomMode(m_zoomMode, pageIndex);
+        if (!self)
+        {
+            return;
+        }
     }
 
     PDFDrawSpaceController::LayoutItem layoutItem = m_controller->getLayoutItemForPage(pageIndex);
@@ -1528,7 +1878,29 @@ void PDFDrawWidgetProxy::goToPage(PDFInteger pageIndex)
         else
         {
             QRect rect = fromDeviceSpace(layoutItem.pageRectMM).toRect();
-            setVerticalOffset(-rect.top() - m_layout.blockRect.top());
+            const int margin = m_pageDecoration.margin;
+            if (margin > 0)
+            {
+                // The margin of the page decoration stays visible above the page,
+                // but never more than the gap to the pages above it - the page
+                // above must not be seen (it would become the current page)
+                int gap = rect.top() - m_layout.blockRect.top();
+                for (const LayoutItem& item : m_layout.items)
+                {
+                    const int bottom = item.pageRect.top() + item.pageRect.height();
+                    if (bottom <= rect.top())
+                    {
+                        gap = qMin(gap, rect.top() - bottom);
+                    }
+                }
+
+                const int top = qBound(0, gap, margin);
+                setVerticalOffset(top - rect.top() + m_layout.blockRect.top());
+            }
+            else
+            {
+                setVerticalOffset(-rect.top() - m_layout.blockRect.top());
+            }
         }
     }
 }
@@ -1539,10 +1911,16 @@ void PDFDrawWidgetProxy::goToPageAndEnsureVisible(PDFInteger pageIndex, QRectF e
 
     if (layoutItem.isValid())
     {
-        // We have found our page, navigate onto it
+        // We have found our page, navigate onto it; a receiver of drawSpaceChanged
+        // can delete the proxy
+        QPointer<PDFDrawWidgetProxy> self(this);
         if (isBlockMode())
         {
             setBlockIndex(layoutItem.blockIndex);
+            if (!self)
+            {
+                return;
+            }
         }
 
         QRectF pageRect = fromDeviceSpace(layoutItem.pageRectMM);
@@ -1563,6 +1941,10 @@ void PDFDrawWidgetProxy::goToPageAndEnsureVisible(PDFInteger pageIndex, QRectF e
             if (!displayedRect.contains(p1))
             {
                 scrollByPixels(-QPoint(0, p1.y() - displayedRect.top()));
+                if (!self)
+                {
+                    return;
+                }
             }
 
             QPoint p2(topRectPoint.x(), center.y());
@@ -1589,11 +1971,21 @@ void PDFDrawWidgetProxy::setPageLayout(PageLayout pageLayout)
             }
         }
 
+        // A receiver of drawSpaceChanged can delete the proxy
+        QPointer<PDFDrawWidgetProxy> self(this);
         m_controller->setPageLayout(pageLayout);
+        if (!self)
+        {
+            return;
+        }
 
         if (pageIndex.has_value())
         {
             goToPage(*pageIndex);
+            if (!self)
+            {
+                return;
+            }
         }
 
         Q_EMIT pageLayoutChanged();
@@ -1604,7 +1996,13 @@ void PDFDrawWidgetProxy::setCustomPageLayout(PDFDrawSpaceController::LayoutItems
 {
     if (m_controller->getCustomLayout() != layoutItems)
     {
+        // A receiver of drawSpaceChanged can delete the proxy
+        QPointer<PDFDrawWidgetProxy> self(this);
         m_controller->setCustomLayout(std::move(layoutItems));
+        if (!self)
+        {
+            return;
+        }
         Q_EMIT pageLayoutChanged();
     }
 }
@@ -1746,13 +2144,23 @@ void PDFDrawWidgetProxy::fitToDestinationRectangle(PDFInteger pageIndex, const Q
 
     const QRectF destinationRectangleMM = page->getRectMM(normalizedRectangle);
 
+    // A receiver of drawSpaceChanged can delete the proxy
+    QPointer<PDFDrawWidgetProxy> self(this);
     if (destinationRectangleMM.isValid() && !qFuzzyIsNull(destinationRectangleMM.width()) && !qFuzzyIsNull(destinationRectangleMM.height()))
     {
         m_zoomMode = ZoomMode::Custom;
         zoomImpl(getZoomToFitSize(ZoomHint::Fit, destinationRectangleMM.size()));
+        if (!self)
+        {
+            return;
+        }
     }
 
     goToPage(pageIndex);
+    if (!self)
+    {
+        return;
+    }
     alignViewToPagePoint(pageIndex, normalizedRectangle.left(), normalizedRectangle.top());
 }
 
@@ -1770,6 +2178,10 @@ void PDFDrawWidgetProxy::goToDestination(const PDFDestination& destination)
     }
 
     const PDFInteger pageIndex = *destinationPageIndex;
+
+    // Each step announces the change by drawSpaceChanged, whose receiver can delete
+    // the proxy (the application deletes its view)
+    QPointer<PDFDrawWidgetProxy> self(this);
 
     switch (destination.getDestinationType())
     {
@@ -1817,8 +2229,16 @@ void PDFDrawWidgetProxy::goToDestination(const PDFDestination& destination)
             {
                 applyZoomMode(m_zoomMode, pageIndex);
             }
+            if (!self)
+            {
+                return;
+            }
 
             goToPage(pageIndex);
+            if (!self)
+            {
+                return;
+            }
             alignViewToPagePoint(pageIndex, left, top);
             break;
         }
@@ -1827,6 +2247,10 @@ void PDFDrawWidgetProxy::goToDestination(const PDFDestination& destination)
         case DestinationType::FitB:
         {
             applyZoomMode(ZoomMode::Fit, pageIndex);
+            if (!self)
+            {
+                return;
+            }
             goToPage(pageIndex);
             break;
         }
@@ -1835,7 +2259,15 @@ void PDFDrawWidgetProxy::goToDestination(const PDFDestination& destination)
         case DestinationType::FitBH:
         {
             applyZoomMode(ZoomMode::FitWidth, pageIndex);
+            if (!self)
+            {
+                return;
+            }
             goToPage(pageIndex);
+            if (!self)
+            {
+                return;
+            }
             if (destination.hasTop())
             {
                 alignViewToPagePoint(pageIndex, std::nullopt, destination.getTop());
@@ -1847,7 +2279,15 @@ void PDFDrawWidgetProxy::goToDestination(const PDFDestination& destination)
         case DestinationType::FitBV:
         {
             applyZoomMode(ZoomMode::FitHeight, pageIndex);
+            if (!self)
+            {
+                return;
+            }
             goToPage(pageIndex);
+            if (!self)
+            {
+                return;
+            }
             if (destination.hasLeft())
             {
                 alignViewToPagePoint(pageIndex, destination.getLeft(), std::nullopt);
@@ -1893,7 +2333,13 @@ void PDFDrawWidgetProxy::updateCompilerActivePages()
 
 void PDFDrawWidgetProxy::onTextLayoutChanged()
 {
+    // A receiver of repaintNeeded can delete the proxy
+    QPointer<PDFDrawWidgetProxy> self(this);
     Q_EMIT repaintNeeded();
+    if (!self)
+    {
+        return;
+    }
     Q_EMIT textLayoutChanged();
 }
 
@@ -2152,3 +2598,5 @@ bool IDocumentDrawInterface::isPageContentDrawSuppressed() const
 }
 
 }   // namespace pdf
+
+#include "moc_pdfdrawspacecontroller.cpp"

@@ -47,6 +47,8 @@
 #include <atomic>
 #include <map>
 #include <memory>
+#include <numeric>
+#include <queue>
 
 #include "pdfdbgheap.h"
 
@@ -1749,6 +1751,9 @@ void PDFRealizedFontImpl::fillTextSequence(const QByteArray& byteArray, TextSequ
                 {
                     const Glyph& glyph = getGlyph(glyphIndex);
                     textSequence.items.emplace_back(&glyph.outline, font->getUnicode(cid), glyph.advance, cid);
+                    textSequence.items.back().textCharacter = font->getTextUnicode(cid);
+                    textSequence.items.back().code = cid;
+                    textSequence.items.back().codeLength = 1;
                 }
                 else
                 {
@@ -1757,6 +1762,8 @@ void PDFRealizedFontImpl::fillTextSequence(const QByteArray& byteArray, TextSequ
                     {
                         const PDFGlyphOutline* nullOutline = nullptr;
                         textSequence.items.emplace_back(nullOutline, QChar(), glyphWidth * m_pixelSize * FONT_WIDTH_MULTIPLIER, cid);
+                        textSequence.items.back().code = cid;
+                        textSequence.items.back().codeLength = 1;
                     }
                 }
             }
@@ -1827,6 +1834,8 @@ void PDFRealizedFontImpl::fillTextSequence(const QByteArray& byteArray, TextSequ
                     const PDFReal advance = m_isEmbedded ? glyph.advance
                                                          : glyphWidth * m_pixelSize * FONT_WIDTH_MULTIPLIER;
                     textSequence.items.emplace_back(&glyph.outline, character, advance, cid);
+                    textSequence.items.back().code = mappedCode.code;
+                    textSequence.items.back().codeLength = mappedCode.byteCount;
                 }
                 else
                 {
@@ -1842,6 +1851,8 @@ void PDFRealizedFontImpl::fillTextSequence(const QByteArray& byteArray, TextSequ
                         // "advance" is treated as in font space.
                         const PDFGlyphOutline* nullOutline = nullptr;
                         textSequence.items.emplace_back(nullOutline, QChar(), -glyphWidth, cid);
+                        textSequence.items.back().code = mappedCode.code;
+                        textSequence.items.back().codeLength = mappedCode.byteCount;
                     }
                 }
             }
@@ -1880,7 +1891,7 @@ CharacterInfos PDFRealizedFontImpl::getCharacterInfos() const
                 {
                     CharacterInfo info;
                     info.gid = glyphIndex;
-                    info.character = font->getUnicode(static_cast<CID>(i));
+                    info.character = font->getTextUnicode(static_cast<CID>(i));
                     result.emplace_back(qMove(info));
                 }
             }
@@ -2185,6 +2196,26 @@ void PDFRealizedFontImpl::initializeLookupTables()
     {
         m_simpleFontGlyphIndices = *simpleFont->getGlyphIndices();
 
+        const StandardFontType standardFontType = simpleFont->getStandardFontType();
+        const bool isSymbolicStandardFont = standardFontType == StandardFontType::ZapfDingbats || standardFontType == StandardFontType::Symbol;
+        if (!m_isEmbedded && isSymbolicStandardFont && FT_Has_PS_Glyph_Names(m_face))
+        {
+            // Substitutes of the fonts ZapfDingbats and Symbol with the glyph names of the
+            // original fonts (their URW clones D050000L and StandardSymbolsPS) are symbolic
+            // fonts: their unicode charmap maps the character codes of the font, not the
+            // unicode characters of the glyphs. The glyphs are found by the names of the
+            // encoding (a1 ... a191 of ZapfDingbats, alpha, universal, ... of Symbol) first.
+            const GlyphNames* glyphNames = simpleFont->getGlyphNames();
+            for (size_t i = 0; i < m_simpleFontGlyphIndices.size(); ++i)
+            {
+                const QByteArray& glyphName = (*glyphNames)[i];
+                if (!m_simpleFontGlyphIndices[i] && !glyphName.isEmpty())
+                {
+                    m_simpleFontGlyphIndices[i] = FT_Get_Name_Index(m_face, glyphName.constData());
+                }
+            }
+        }
+
         if (hasUnicodeCharmap)
         {
             for (size_t i = 0; i < m_simpleFontGlyphIndices.size(); ++i)
@@ -2429,6 +2460,143 @@ QByteArray PDFFont::getFontId() const
     return m_fontId;
 }
 
+QString PDFFont::getToUnicodeText(unsigned int code, unsigned int codeLength) const
+{
+    // The same lookup as the characters of a text sequence: a code of a Type 0 font is matched
+    // with its length, a code of a Type 3 font by its value only
+    const PDFFontCMap* toUnicode = getToUnicode();
+    const unsigned int byteCount = (getFontType() == FontType::Type0) ? codeLength : 0;
+    return (toUnicode && toUnicode->isValid()) ? toUnicode->getToUnicodeText(code, byteCount) : QString();
+}
+
+QString PDFFont::getEncodingText(unsigned int code, unsigned int codeLength) const
+{
+    // A font without an encoding of glyph names (a Type 0 font)
+    Q_UNUSED(code);
+    Q_UNUSED(codeLength);
+    return QString();
+}
+
+/// Texts of the character codes by the glyph names of the encoding of a simple or of a Type 3
+/// font (Adobe Glyph List Specification, section 2)
+class PDFFontEncodingTextHelper
+{
+public:
+    PDFFontEncodingTextHelper() = delete;
+
+    /// The font is ZapfDingbats by its PostScript name. The tag of a font subset (six upper case
+    /// letters and a plus sign, ISO 32000-2, 9.9.2) is not a part of the name.
+    static bool isZapfDingbats(const QByteArray& fontName);
+
+    /// Text of a glyph name: the character string of the specification without U+0000 (a null
+    /// character is "no character" through the library); a text longer than
+    /// PDFFont::MAXIMUM_ENCODING_TEXT_LENGTH is no text
+    static QString getTextOfName(const QByteArray& glyphName, PDFNameToUnicode::ZapfDingbatsLookup zapfDingbatsLookup);
+
+    /// Sets the text of a code by its glyph name of /Differences. The name decides alone: a name,
+    /// which maps to nothing, gives no text. The text layout has one character per glyph, so
+    /// for a text of more code units it gets the character, which the glyph list of the library
+    /// has for the whole name (the ligatures f_f, f_i, f_f_i and f_f_l), or none.
+    static void setTextOfName(PDFFontEncodingTexts& encodingTexts, size_t code, const QByteArray& glyphName, PDFNameToUnicode::ZapfDingbatsLookup zapfDingbatsLookup);
+
+    /// Adds the text of a code by a glyph name of the built-in encoding of a font program. A name,
+    /// which no glyph list has as a whole (\p isNameUnknown), gives the character of its text, if
+    /// the text has one code unit; otherwise the code keeps the character it has (of the glyph
+    /// list, of the standard encoding). A text of more code units is kept for getEncodingText.
+    static void addTextOfBuiltInName(PDFFontEncodingTexts& encodingTexts, size_t code, const QByteArray& glyphName, PDFNameToUnicode::ZapfDingbatsLookup zapfDingbatsLookup, bool isNameUnknown);
+
+    /// Text of a code (PDFFont::getEncodingText of a font with the texts)
+    static QString getText(const PDFFontEncodingTexts& encodingTexts, unsigned int code);
+};
+
+bool PDFFontEncodingTextHelper::isZapfDingbats(const QByteArray& fontName)
+{
+    constexpr qsizetype SUBSET_TAG_LENGTH = 6;
+
+    QByteArrayView name(fontName);
+    if (name.size() > SUBSET_TAG_LENGTH && name[SUBSET_TAG_LENGTH] == '+')
+    {
+        bool isSubsetTag = true;
+        for (qsizetype i = 0; i < SUBSET_TAG_LENGTH; ++i)
+        {
+            isSubsetTag = isSubsetTag && name[i] >= 'A' && name[i] <= 'Z';
+        }
+
+        if (isSubsetTag)
+        {
+            name = name.sliced(SUBSET_TAG_LENGTH + 1);
+        }
+    }
+
+    return name == QByteArrayView("ZapfDingbats");
+}
+
+QString PDFFontEncodingTextHelper::getTextOfName(const QByteArray& glyphName, PDFNameToUnicode::ZapfDingbatsLookup zapfDingbatsLookup)
+{
+    QString text = PDFNameToUnicode::getUnicodeTextForName(glyphName, zapfDingbatsLookup);
+    text.remove(QChar(u'\0'));
+
+    if (text.size() > PDFFont::MAXIMUM_ENCODING_TEXT_LENGTH)
+    {
+        text.clear();
+    }
+
+    return text;
+}
+
+void PDFFontEncodingTextHelper::setTextOfName(PDFFontEncodingTexts& encodingTexts, size_t code, const QByteArray& glyphName, PDFNameToUnicode::ZapfDingbatsLookup zapfDingbatsLookup)
+{
+    Q_ASSERT(code < encodingTexts.characters.size());
+
+    QString text = getTextOfName(glyphName, zapfDingbatsLookup);
+    encodingTexts.texts.erase(static_cast<unsigned int>(code));
+
+    if (text.size() <= 1)
+    {
+        encodingTexts.characters[code] = text.isEmpty() ? QChar() : text.front();
+    }
+    else
+    {
+        encodingTexts.characters[code] = PDFNameToUnicode::getUnicodeForName(glyphName);
+        encodingTexts.texts[static_cast<unsigned int>(code)] = qMove(text);
+    }
+}
+
+void PDFFontEncodingTextHelper::addTextOfBuiltInName(PDFFontEncodingTexts& encodingTexts, size_t code, const QByteArray& glyphName, PDFNameToUnicode::ZapfDingbatsLookup zapfDingbatsLookup, bool isNameUnknown)
+{
+    Q_ASSERT(code < encodingTexts.characters.size());
+
+    QString text = getTextOfName(glyphName, zapfDingbatsLookup);
+    if (text.size() == 1)
+    {
+        if (isNameUnknown)
+        {
+            encodingTexts.characters[code] = text.front();
+        }
+    }
+    else if (!text.isEmpty())
+    {
+        encodingTexts.texts[static_cast<unsigned int>(code)] = qMove(text);
+    }
+}
+
+QString PDFFontEncodingTextHelper::getText(const PDFFontEncodingTexts& encodingTexts, unsigned int code)
+{
+    if (code >= encodingTexts.characters.size())
+    {
+        return QString();
+    }
+
+    auto it = encodingTexts.texts.find(code);
+    if (it != encodingTexts.texts.cend())
+    {
+        return it->second;
+    }
+
+    const QChar character = encodingTexts.characters[code];
+    return character.isNull() ? QString() : QString(character);
+}
+
 PDFEncodedText PDFFont::encodeText(const QString& text) const
 {
     PDFEncodedText result;
@@ -2493,7 +2661,9 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
     QByteArray baseFont = fontLoader.readNameFromDictionary(fontDictionary, "BaseFont");
     const PDFInteger firstChar = fontLoader.readIntegerFromDictionary(fontDictionary, "FirstChar", 0);
     const PDFInteger lastChar = fontLoader.readIntegerFromDictionary(fontDictionary, "LastChar", 255);
-    std::vector<PDFInteger> widths = fontLoader.readIntegerArrayFromDictionary(fontDictionary, "Widths");
+    // ISO 32000-2, 9.6.2.1, Table 109: an array of numbers (a real number is a width too; an array
+    // with an item, which is no number, gives no widths, as before)
+    std::vector<PDFReal> widths = fontLoader.readNumberArrayFromDictionary(fontDictionary, "Widths");
 
     // Read standard font
     static constexpr std::array standardFonts = {
@@ -2551,9 +2721,19 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
     PDFEncoding::Encoding encoding = PDFEncoding::Encoding::Invalid;
     encoding::EncodingTable simpleFontEncodingTable = { };
     encoding::EncodingTable simpleFontToUnicodeTable = { };
+    PDFFontCMap simpleFontToUnicodeTextMap;
     bool hasToUnicode = false;
     GlyphIndices glyphIndexArray = { };
     GlyphNames glyphNameArray = { };
+    PDFEncoding::Encoding baseEncoding = PDFEncoding::Encoding::Invalid;   // The encoding /Differences are laid on (PDFSimpleFont::getBaseEncodingType)
+    std::array<bool, 256> isDifferencesGlyphName = { };                    // The codes with a name of /Differences
+
+    // The texts of the codes are apart from the encoding table: the table (and the glyph names)
+    // select the glyphs, and a name like one.oldstyle selects the glyph of that name, never
+    // the glyph of the character 1, which is its text
+    PDFFontEncodingTexts simpleFontEncodingTexts;
+    bool hasSimpleFontEncodingTexts = false;
+
     switch (fontType)
     {
         case FontType::Type1:
@@ -2564,6 +2744,9 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
             encoding::EncodingTable differences = { };
             GlyphNames differenceGlyphNames = { };
             bool useEmbeddedBuiltInEncoding = false;
+            std::array<bool, 256> isBuiltInGlyphNameUnknown = { };
+            const bool isZapfDingbatsFont = PDFFontEncodingTextHelper::isZapfDingbats(!baseFont.isEmpty() ? baseFont : fontDescriptor.fontName);
+            const PDFNameToUnicode::ZapfDingbatsLookup zapfDingbatsLookup = isZapfDingbatsFont ? PDFNameToUnicode::ZapfDingbatsLookup::First : PDFNameToUnicode::ZapfDingbatsLookup::Last;
 
             if (fontDictionary->hasKey("Encoding"))
             {
@@ -2678,6 +2861,9 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
                             simpleFontToUnicodeTable[i] = character;
                         }
                     }
+
+                    // Kept for PDFFont::getToUnicodeText (a code mapped to more code units)
+                    simpleFontToUnicodeTextMap = qMove(toUnicodeCMap);
                 }
             }
 
@@ -2695,13 +2881,31 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
 
             if (encoding != PDFEncoding::Encoding::Invalid)
             {
+                // Glyphs of the encoding ZapfDingbats have the names a1 ... a191 (ISO 32000-2,
+                // Annex D.6) - the font ZapfDingbats and its clones have no glyphs named
+                // by the Adobe Glyph List (blackcircle, blackstar, ...), so these names come first.
+                // Likewise the glyph names of the font Symbol come first for the encoding Symbol
+                // (universal, congruent, ... instead of forall, approximatelyequal, ...).
+                const bool isZapfDingbatsEncoding = encoding == PDFEncoding::Encoding::ZapfDingbats;
+                const bool isSymbolEncoding = encoding == PDFEncoding::Encoding::Symbol;
                 simpleFontEncodingTable = *PDFEncoding::getTableForEncoding(encoding);
                 for (size_t i = 0; i < simpleFontEncodingTable.size(); ++i)
                 {
                     QChar character = simpleFontEncodingTable[i];
                     if (!character.isNull() && character != QChar(QChar::SpecialCharacter::ReplacementCharacter))
                     {
-                        glyphNameArray[i] = PDFNameToUnicode::getNameForUnicode(character);
+                        if (isZapfDingbatsEncoding)
+                        {
+                            glyphNameArray[i] = PDFNameToUnicode::getNameForUnicodeZapfDingbats(character);
+                        }
+                        else if (isSymbolEncoding)
+                        {
+                            glyphNameArray[i] = PDFNameToUnicode::getNameForUnicodeSymbol(character);
+                        }
+                        if (glyphNameArray[i].isEmpty())
+                        {
+                            glyphNameArray[i] = PDFNameToUnicode::getNameForUnicode(character);
+                        }
                         if (glyphNameArray[i].isEmpty())
                         {
                             glyphNameArray[i] = PDFNameToUnicode::getNameForUnicodeZapfDingbats(character);
@@ -2712,17 +2916,26 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
 
             auto finishFont = [&]
             {
-                // Fill in differences
+                // The base encoding and the codes of /Differences, before the differences make the encoding Custom
+                baseEncoding = encoding;
+                for (size_t i = 0; i < differenceGlyphNames.size(); ++i)
+                {
+                    isDifferencesGlyphName[i] = !differenceGlyphNames[i].isEmpty();
+                }
+
+                // Fill in differences. A name of /Differences replaces the base encoding for its
+                // code always (ISO 32000-2, 9.6.5.1, Table 112), also a name, which gives no
+                // character (a name of no glyph list, .notdef): such a code has no character
+                // (9.10.2) and, where the glyph is found by the character, no glyph - never
+                // the character and the glyph of the base encoding. (A font, which is not
+                // embedded, gets the character of the text of such a name below.)
                 if (hasDifferences)
                 {
                     for (size_t i = 0; i < differences.size(); ++i)
                     {
-                        if (!differences[i].isNull())
-                        {
-                            simpleFontEncodingTable[i] = differences[i];
-                        }
                         if (!differenceGlyphNames[i].isEmpty())
                         {
+                            simpleFontEncodingTable[i] = differences[i];
                             glyphNameArray[i] = differenceGlyphNames[i];
                         }
                     }
@@ -2742,6 +2955,46 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
                         simpleFontEncodingTable[i] = standardEncoding[i];
                     }
                 }
+
+                // The texts of the codes: the characters of the finished table, but the text of
+                // a code with a glyph name comes from the name by the rules of the Adobe Glyph
+                // List Specification (ISO 32000-2, 9.10.2) - also from a name, which the table
+                // does not know as a whole (a name with a suffix, of more components, of a code
+                // point outside of the basic multilingual plane). The table is not touched: it
+                // is the key of the glyphs.
+                simpleFontEncodingTexts.characters = simpleFontEncodingTable;
+                for (size_t i = 0; i < differenceGlyphNames.size(); ++i)
+                {
+                    if (!differenceGlyphNames[i].isEmpty())
+                    {
+                        PDFFontEncodingTextHelper::setTextOfName(simpleFontEncodingTexts, i, differenceGlyphNames[i], zapfDingbatsLookup);
+                    }
+                    else if (useEmbeddedBuiltInEncoding && !glyphNameArray[i].isEmpty())
+                    {
+                        // A name of the built-in encoding of the font program
+                        PDFFontEncodingTextHelper::addTextOfBuiltInName(simpleFontEncodingTexts, i, glyphNameArray[i], zapfDingbatsLookup, isBuiltInGlyphNameUnknown[i]);
+                    }
+                }
+
+                // A font without an embedded font program (no /FontFile, /FontFile2, /FontFile3
+                // with data - the condition, by which the realized font takes a substitute): its
+                // glyphs come from the substitute, which is asked by characters and has no
+                // glyph named one.oldstyle. A name of /Differences without a character in the
+                // table, whose text is one character, takes that character as the key of its
+                // glyph - the substitute paints its "1" (owner 2026-11-26). An embedded font
+                // stays strict: the glyph of the name in its program, or none.
+                if (!fontDescriptor.isEmbedded())
+                {
+                    for (size_t i = 0; i < differenceGlyphNames.size(); ++i)
+                    {
+                        if (!differenceGlyphNames[i].isEmpty() && simpleFontEncodingTable[i].isNull() && !simpleFontEncodingTexts.characters[i].isNull())
+                        {
+                            simpleFontEncodingTable[i] = simpleFontEncodingTexts.characters[i];
+                        }
+                    }
+                }
+
+                hasSimpleFontEncodingTexts = simpleFontEncodingTexts.characters != simpleFontEncodingTable || !simpleFontEncodingTexts.texts.empty();
             };
 
             if (fontDescriptor.isEmbedded())
@@ -2809,6 +3062,10 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
                                                             encoding = PDFEncoding::Encoding::Custom;
                                                             simpleFontEncodingTable[iTable] = character;
                                                         }
+
+                                                        // A name of no glyph list: the table keeps what it has, the
+                                                        // text of the code is looked up by the name (finishFont)
+                                                        isBuiltInGlyphNameUnknown[iTable] = useEmbeddedBuiltInEncoding && character.isNull();
                                                     }
                                                 }
                                             }
@@ -2913,6 +3170,26 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
                             }
                         }
 
+                        // A name of /Differences of a TrueType font, which is not mapped to a glyph
+                        // through the "cmap", is looked up in the "post" table of the font program
+                        // (ISO 32000-2, 9.6.5.4). The encoding of a symbolic font is ignored. FreeType
+                        // says by the flag of the face, whether a TrueType font has the names
+                        // (FT_Has_PS_Glyph_Names is false for every TrueType font).
+                        if (fontType == FontType::TrueType && !hasSymbolicTrueTypeCMap && FT_HAS_GLYPH_NAMES(face))
+                        {
+                            for (size_t i = 0; i < glyphIndexArray.size(); ++i)
+                            {
+                                if (glyphIndexArray[i] == 0 && !differenceGlyphNames[i].isEmpty())
+                                {
+                                    const FT_UInt glyphIndex = FT_Get_Name_Index(face, differenceGlyphNames[i].constData());
+                                    if (glyphIndex > 0)
+                                    {
+                                        glyphIndexArray[i] = glyphIndex;
+                                    }
+                                }
+                            }
+                        }
+
                         FT_Done_Face(face);
                     }
 
@@ -2946,7 +3223,9 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
                 cmap = PDFFontCMap::createFromData(decodedStream);
             }
 
-            if (!cmap.isValid())
+            // The CMap divides the shown strings into codes (9.7.6.2): a map without a code entry
+            // (texts of a ToUnicode CMap only) cannot do that
+            if (!cmap.hasCodeEntries())
             {
                 throw PDFException(PDFTranslationContext::tr("Invalid CMAP in CID-keyed font."));
             }
@@ -3090,6 +3369,14 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
 
             std::map<int, QByteArray> characterContentStreams;
 
+            // The texts of the codes by their glyph names (ISO 32000-2, 9.10.2), as in a simple
+            // font; the last name of a code decides. The ZapfDingbats list is never asked for
+            // a Type 3 font: pdfTeX and dvips name the glyphs of their bitmap fonts a<code>
+            // (a65, a66, ...), which are names of that list - their text would be dingbats.
+            PDFFontEncodingTexts type3EncodingTexts;
+            bool hasType3EncodingTexts = false;
+            const PDFNameToUnicode::ZapfDingbatsLookup type3ZapfDingbatsLookup = PDFNameToUnicode::ZapfDingbatsLookup::Never;
+
             const PDFArray* differencesArray = differences.getArray();
             size_t currentOffset = 0;
             for (size_t i = 0, count = differencesArray->getCount(); i < count; ++i)
@@ -3114,6 +3401,9 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
                         characterContentStreams[static_cast<int>(currentOffset)] = qMove(contentStream);
                     }
 
+                    PDFFontEncodingTextHelper::setTextOfName(type3EncodingTexts, currentOffset, characterName, type3ZapfDingbatsLookup);
+                    hasType3EncodingTexts = true;
+
                     ++currentOffset;
                 }
                 else
@@ -3136,7 +3426,13 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
             }
 
             std::vector<PDFReal> widthsF3 = fontLoader.readNumberArrayFromDictionary(fontDictionary, "Widths");
-            return PDFFontPointer(new PDFType3Font(qMove(fontDescriptor), qMove(fontId), firstCharF3, lastCharF3, fontMatrix, qMove(characterContentStreams), qMove(widthsF3), document->getObject(fontDictionary->get("Resources")), qMove(toUnicodeCMap)));
+            PDFType3Font* type3Font = new PDFType3Font(qMove(fontDescriptor), qMove(fontId), firstCharF3, lastCharF3, fontMatrix, qMove(characterContentStreams), qMove(widthsF3), document->getObject(fontDictionary->get("Resources")), qMove(toUnicodeCMap));
+            PDFFontPointer type3FontPointer(type3Font);
+            if (hasType3EncodingTexts)
+            {
+                type3Font->setEncodingTexts(qMove(type3EncodingTexts));
+            }
+            return type3FontPointer;
         }
 
         default:
@@ -3150,10 +3446,36 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
     {
         case FontType::Type1:
         case FontType::MMType1:
-            return PDFFontPointer(new PDFType1Font(fontType, qMove(fontId), qMove(cidSystemInfo), qMove(fontDescriptor), qMove(name), qMove(baseFont), firstChar, lastChar, qMove(widths), encoding, simpleFontEncodingTable, simpleFontToUnicodeTable, hasToUnicode, standardFont, glyphIndexArray, qMove(glyphNameArray)));
+        {
+            PDFType1Font* font = new PDFType1Font(fontType, qMove(fontId), qMove(cidSystemInfo), qMove(fontDescriptor), qMove(name), qMove(baseFont), firstChar, lastChar, qMove(widths), encoding, simpleFontEncodingTable, simpleFontToUnicodeTable, hasToUnicode, standardFont, glyphIndexArray, qMove(glyphNameArray));
+            PDFFontPointer fontPointer(font);
+            font->setBaseEncoding(baseEncoding, isDifferencesGlyphName);
+            if (hasToUnicode)
+            {
+                font->setToUnicodeTextMap(qMove(simpleFontToUnicodeTextMap));
+            }
+            if (hasSimpleFontEncodingTexts)
+            {
+                font->setEncodingTexts(qMove(simpleFontEncodingTexts));
+            }
+            return fontPointer;
+        }
 
         case FontType::TrueType:
-            return PDFFontPointer(new PDFTrueTypeFont(qMove(cidSystemInfo), qMove(fontId), qMove(fontDescriptor), qMove(name), qMove(baseFont), firstChar, lastChar, qMove(widths), encoding, simpleFontEncodingTable, simpleFontToUnicodeTable, hasToUnicode, standardFont, glyphIndexArray, qMove(glyphNameArray)));
+        {
+            PDFTrueTypeFont* font = new PDFTrueTypeFont(qMove(cidSystemInfo), qMove(fontId), qMove(fontDescriptor), qMove(name), qMove(baseFont), firstChar, lastChar, qMove(widths), encoding, simpleFontEncodingTable, simpleFontToUnicodeTable, hasToUnicode, standardFont, glyphIndexArray, qMove(glyphNameArray));
+            PDFFontPointer fontPointer(font);
+            font->setBaseEncoding(baseEncoding, isDifferencesGlyphName);
+            if (hasToUnicode)
+            {
+                font->setToUnicodeTextMap(qMove(simpleFontToUnicodeTextMap));
+            }
+            if (hasSimpleFontEncodingTexts)
+            {
+                font->setEncodingTexts(qMove(simpleFontEncodingTexts));
+            }
+            return fontPointer;
+        }
 
         default:
         {
@@ -3172,7 +3494,7 @@ PDFSimpleFont::PDFSimpleFont(CIDSystemInfo cidSystemInfo,
                              QByteArray baseFont,
                              PDFInteger firstChar,
                              PDFInteger lastChar,
-                             std::vector<PDFInteger> widths,
+                             std::vector<PDFReal> widths,
                              PDFEncoding::Encoding encodingType,
                              encoding::EncodingTable encoding,
                              encoding::EncodingTable toUnicode,
@@ -3197,6 +3519,22 @@ PDFSimpleFont::PDFSimpleFont(CIDSystemInfo cidSystemInfo,
 
 }
 
+QString PDFSimpleFont::getToUnicodeText(unsigned int code, unsigned int codeLength) const
+{
+    // A code of a simple font is one byte (9.4.3)
+    if (!m_toUnicodeTextMap || codeLength > 1 || code > 255)
+    {
+        return QString();
+    }
+
+    return m_toUnicodeTextMap->getToUnicodeText(code, 0);
+}
+
+void PDFSimpleFont::setToUnicodeTextMap(PDFFontCMap toUnicodeTextMap)
+{
+    m_toUnicodeTextMap = QSharedPointer<const PDFFontCMap>(new PDFFontCMap(qMove(toUnicodeTextMap)));
+}
+
 QChar PDFSimpleFont::getUnicode(CID cid) const
 {
     if (cid < m_toUnicode.size() && m_hasToUnicode && !m_toUnicode[cid].isNull())
@@ -3211,7 +3549,54 @@ QChar PDFSimpleFont::getUnicode(CID cid) const
     return QChar();
 }
 
-PDFInteger PDFSimpleFont::getGlyphAdvance(size_t index) const
+QChar PDFSimpleFont::getTextUnicode(CID cid) const
+{
+    // The priority of getUnicode: a character of /ToUnicode first
+    if (cid < m_toUnicode.size() && m_hasToUnicode && !m_toUnicode[cid].isNull())
+    {
+        return m_toUnicode[cid];
+    }
+    if (m_encodingTexts && cid < m_encodingTexts->characters.size())
+    {
+        return m_encodingTexts->characters[cid];
+    }
+    if (cid < m_encoding.size())
+    {
+        return m_encoding[cid];
+    }
+
+    return QChar();
+}
+
+QString PDFSimpleFont::getEncodingText(unsigned int code, unsigned int codeLength) const
+{
+    // A code of a simple font is one byte (9.4.3)
+    if (codeLength > 1 || code >= m_encoding.size())
+    {
+        return QString();
+    }
+
+    if (m_encodingTexts)
+    {
+        return PDFFontEncodingTextHelper::getText(*m_encodingTexts, code);
+    }
+
+    const QChar character = m_encoding[code];
+    return character.isNull() ? QString() : QString(character);
+}
+
+void PDFSimpleFont::setEncodingTexts(PDFFontEncodingTexts encodingTexts)
+{
+    m_encodingTexts = QSharedPointer<const PDFFontEncodingTexts>(new PDFFontEncodingTexts(qMove(encodingTexts)));
+}
+
+void PDFSimpleFont::setBaseEncoding(PDFEncoding::Encoding baseEncodingType, const std::array<bool, 256>& isDifferencesGlyphName)
+{
+    m_baseEncodingType = baseEncodingType;
+    m_isDifferencesGlyphName = isDifferencesGlyphName;
+}
+
+PDFReal PDFSimpleFont::getGlyphAdvance(size_t index) const
 {
     const size_t min = m_firstChar;
     const size_t max = m_lastChar;
@@ -3323,7 +3708,7 @@ PDFType1Font::PDFType1Font(FontType fontType,
                            QByteArray baseFont,
                            PDFInteger firstChar,
                            PDFInteger lastChar,
-                           std::vector<PDFInteger> widths,
+                           std::vector<PDFReal> widths,
                            PDFEncoding::Encoding encodingType,
                            encoding::EncodingTable encoding,
                            encoding::EncodingTable toUnicode,
@@ -3571,6 +3956,12 @@ void PDFFontCache::setCacheShrinkEnabled(const void* source, bool enabled)
     }
 }
 
+size_t PDFFontCache::getRealizedFontCount() const
+{
+    QMutexLocker lock(&m_mutex);
+    return m_realizedFontCache.size();
+}
+
 void PDFFontCache::setCacheLimits(std::size_t fontCacheLimit, std::size_t instancedFontCacheLimit)
 {
     QMutexLocker lock(&m_mutex);
@@ -3641,6 +4032,7 @@ PDFFontCMap PDFFontCMap::createFromData(const QByteArray& data)
 {
     Entries entries;
     entries.reserve(1024); // Arbitrary number, we have enough memory, better than perform reallocation each time
+    TextEntries textEntries;
 
     std::vector<PDFFontCMap> additionalMappings;
     PDFLexicalAnalyzer parser(data.constBegin(), data.constEnd());
@@ -3706,6 +4098,47 @@ PDFFontCMap PDFFontCMap::createFromData(const QByteArray& data)
             return 0;
         };
 
+        // Destination of more code units of UTF-16BE (a surrogate pair, a sequence of characters;
+        // ISO 32000-2, 9.10.3). A destination of one code unit is an entry of the map (fetchUnicode),
+        // a destination, which is not UTF-16BE (an odd number of bytes) or is too long, maps nothing.
+        // The offset is added to the last byte (a range with one destination string); a last byte,
+        // which would overflow, maps nothing (the standard requires it not to).
+        auto addUnicodeText = [&textEntries](const PDFLexicalAnalyzer::Token& currentToken, unsigned int code, unsigned int byteCount, unsigned int offset)
+        {
+            if (currentToken.type != PDFLexicalAnalyzer::TokenType::String || textEntries.size() >= MAXIMUM_TO_UNICODE_TEXT_COUNT)
+            {
+                return false;
+            }
+
+            const QByteArray byteArray = currentToken.data.toByteArray();
+            if (byteArray.size() < 4 || byteArray.size() % 2 != 0 || byteArray.size() / 2 > MAXIMUM_TO_UNICODE_TEXT_LENGTH)
+            {
+                return false;
+            }
+
+            const unsigned int lastByte = static_cast<unsigned char>(byteArray.back());
+            if (offset > 255 - lastByte)
+            {
+                return false;
+            }
+
+            QString text;
+            text.reserve(byteArray.size() / 2);
+            for (qsizetype i = 0; i < byteArray.size(); i += 2)
+            {
+                const unsigned int high = static_cast<unsigned char>(byteArray[i]);
+                const unsigned int low = static_cast<unsigned char>(byteArray[i + 1]) + ((i + 2 == byteArray.size()) ? offset : 0);
+                text.append(QChar(static_cast<char16_t>((high << 8) + low)));
+            }
+
+            TextEntry textEntry;
+            textEntry.code = code;
+            textEntry.byteCount = byteCount;
+            textEntry.text = qMove(text);
+            textEntries.push_back(qMove(textEntry));
+            return true;
+        };
+
         if (token.type == PDFLexicalAnalyzer::TokenType::Command)
         {
             QByteArray command = token.data.toByteArray();
@@ -3754,13 +4187,33 @@ PDFFontCMap PDFFontCMap::createFromData(const QByteArray& data)
 
                             CID cid = fetchUnicode(arrayToken);
                             entries.emplace_back(current, current, qMax(from.second, to.second), cid);
+                            addUnicodeText(arrayToken, current, qMax(from.second, to.second), 0);
                             ++current;
                         }
                     }
                     else
                     {
-                        CID cid = fetchUnicode(token3);
-                        entries.emplace_back(from.first, to.first, qMax(from.second, to.second), cid);
+                        // A range maps its codes to consecutive characters from its destination of one
+                        // code unit. A destination of another length is not a character: an entry of
+                        // the character 0 would give U+0001, U+0002 ... to the later codes of the
+                        // range, so such a range has no entry (its codes have no character, as the
+                        // codes of bfchar and of the array form with such a destination).
+                        const bool isSingleCodeUnit = token3.type == PDFLexicalAnalyzer::TokenType::String && token3.data.toByteArray().size() == 2;
+                        if (isSingleCodeUnit)
+                        {
+                            CID cid = fetchUnicode(token3);
+                            entries.emplace_back(from.first, to.first, qMax(from.second, to.second), cid);
+                        }
+
+                        // One destination of more code units for the whole range: the last byte grows
+                        // with the code, at most to 255, so at most 256 codes of the range get a text
+                        for (unsigned int offset = 0; offset < 256 && from.first <= to.first && offset <= to.first - from.first; ++offset)
+                        {
+                            if (!addUnicodeText(token3, from.first + offset, qMax(from.second, to.second), offset))
+                            {
+                                break;
+                            }
+                        }
                     }
                 }
             }
@@ -3824,6 +4277,7 @@ PDFFontCMap PDFFontCMap::createFromData(const QByteArray& data)
                     CID cid = fetchUnicode(token2);
 
                     entries.emplace_back(code.first, code.first, code.second, cid);
+                    addUnicodeText(token2, code.first, code.second, 0);
                 }
             }
         }
@@ -3887,7 +4341,25 @@ PDFFontCMap PDFFontCMap::createFromData(const QByteArray& data)
     std::sort(entries.begin(), entries.end());
     entries = optimize(entries);
 
-    return PDFFontCMap(qMove(entries), vertical, false);
+    // The texts of this map are before the texts of the maps it uses: a stable sort keeps a
+    // text defined here as the first one of its code, which is the one found
+    for (const PDFFontCMap& map : additionalMappings)
+    {
+        for (const TextEntry& inheritedTextEntry : map.m_textEntries)
+        {
+            if (textEntries.size() >= MAXIMUM_TO_UNICODE_TEXT_COUNT)
+            {
+                break;
+            }
+            textEntries.push_back(inheritedTextEntry);
+        }
+    }
+    std::stable_sort(textEntries.begin(), textEntries.end());
+
+    PDFFontCMap result(qMove(entries), vertical, false);
+    result.m_textEntries = qMove(textEntries);
+    result.initializeLookup();
+    return result;
 }
 
 QByteArray PDFFontCMap::serialize() const
@@ -3906,6 +4378,13 @@ QByteArray PDFFontCMap::serialize() const
             stream << entry.to;
             stream << entry.byteCount;
             stream << entry.cid;
+        }
+        stream << m_textEntries.size();
+        for (const TextEntry& textEntry : m_textEntries)
+        {
+            stream << textEntry.code;
+            stream << textEntry.byteCount;
+            stream << textEntry.text;
         }
     }
 
@@ -3934,6 +4413,28 @@ PDFFontCMap PDFFontCMap::deserialize(const QByteArray& byteArray)
         result.m_entries.push_back(entry);
     }
 
+    // The texts of more code units (absent in the data of an older serialization)
+    TextEntries::size_type textSize = 0;
+    if (!stream.atEnd())
+    {
+        stream >> textSize;
+    }
+    for (TextEntries::size_type i = 0; i < textSize && i < MAXIMUM_TO_UNICODE_TEXT_COUNT && stream.status() == QDataStream::Ok; ++i)
+    {
+        TextEntry textEntry;
+        stream >> textEntry.code;
+        stream >> textEntry.byteCount;
+        stream >> textEntry.text;
+        if (stream.status() == QDataStream::Ok && textEntry.text.size() <= MAXIMUM_TO_UNICODE_TEXT_LENGTH)
+        {
+            result.m_textEntries.push_back(qMove(textEntry));
+        }
+    }
+    std::stable_sort(result.m_textEntries.begin(), result.m_textEntries.end());
+
+    // The lookups are not serialized: they are made of the entries and the texts again
+    result.initializeLookup();
+
     return result;
 }
 
@@ -3954,6 +4455,13 @@ std::vector<CID> PDFFontCMap::interpret(const QByteArray& byteArray) const
 std::vector<PDFFontCMap::MappedCode> PDFFontCMap::interpretWithCode(const QByteArray& byteArray) const
 {
     std::vector<MappedCode> result;
+    if (m_maxKeyLength == 0)
+    {
+        // A map without a code entry (texts of a ToUnicode CMap only, or no mapping) divides no
+        // string into codes
+        return result;
+    }
+
     result.reserve(byteArray.size() / m_maxKeyLength);
 
     unsigned int value = 0;
@@ -4024,21 +4532,44 @@ QChar PDFFontCMap::getToUnicode(CID cid) const
 
 QChar PDFFontCMap::getToUnicode(CID cid, unsigned int byteCount) const
 {
-    if (isValid())
+    // The first entry in the order of m_entries, which maps the code with the byte count (any
+    // byte count for 0), as a scan of the entries would find it
+    const Entry* entry = findEntry((byteCount == 0) ? m_anyByteCountLookup : m_entryLookup, byteCount, cid);
+    if (entry)
     {
-        auto it = std::find_if(m_entries.cbegin(), m_entries.cend(), [cid, byteCount](const Entry& entry) {
-            const bool byteCountMatches = byteCount == 0 || entry.byteCount == byteCount;
-            return byteCountMatches && entry.from <= cid && entry.to >= cid;
-        });
-        if (it != m_entries.cend())
-        {
-            const Entry& entry = *it;
-            const CID unicodeCID = cid - entry.from + entry.cid;
-            return QChar(unicodeCID);
-        }
+        const CID unicodeCID = cid - entry->from + entry->cid;
+        return QChar(unicodeCID);
     }
 
     return QChar();
+}
+
+QString PDFFontCMap::getToUnicodeText(unsigned int code, unsigned int byteCount) const
+{
+    // The texts are sorted by the byte count and the code
+    if (byteCount != 0)
+    {
+        TextEntry key;
+        key.code = code;
+        key.byteCount = byteCount;
+        auto it = std::lower_bound(m_textEntries.cbegin(), m_textEntries.cend(), key);
+        if (it != m_textEntries.cend() && it->code == code && it->byteCount == byteCount)
+        {
+            return it->text;
+        }
+    }
+    else
+    {
+        // The first text of the code in the order of m_textEntries (of the smallest byte count)
+        auto it = std::lower_bound(m_textEntryCodeOrder.cbegin(), m_textEntryCodeOrder.cend(), code, [this](size_t index, unsigned int value) { return m_textEntries[index].code < value; });
+        if (it != m_textEntryCodeOrder.cend() && m_textEntries[*it].code == code)
+        {
+            return m_textEntries[*it].text;
+        }
+    }
+
+    const QChar character = getToUnicode(code, byteCount);
+    return character.isNull() ? QString() : QString(character);
 }
 
 CID PDFFontCMap::getFromUnicode(QChar character) const
@@ -4101,6 +4632,125 @@ PDFFontCMap::PDFFontCMap(Entries&& entries, bool vertical, bool unicodeEncoded) 
     m_unicodeEncoded(unicodeEncoded)
 {
     m_maxKeyLength = std::accumulate(m_entries.cbegin(), m_entries.cend(), 0, [](unsigned int a, const Entry& b) { return qMax(a, b.byteCount); });
+}
+
+void PDFFontCMap::initializeLookup()
+{
+    // A lookup gives for each code the entry, which a scan of m_entries in their order finds
+    // first (the entries may overlap: ranges of a CMap, a code mapped twice). The order of
+    // m_entries is not assumed (the data of a serialization): the index decides.
+    m_entryLookup.clear();
+    m_anyByteCountLookup.clear();
+
+    std::vector<size_t> order(m_entries.size());
+    std::iota(order.begin(), order.end(), size_t(0));
+
+    // The entries of each byte count, each group sorted by the first code
+    std::stable_sort(order.begin(), order.end(), [this](size_t left, size_t right) { return std::tie(m_entries[left].byteCount, m_entries[left].from) < std::tie(m_entries[right].byteCount, m_entries[right].from); });
+    std::vector<size_t> group;
+    for (size_t begin = 0; begin < order.size();)
+    {
+        const unsigned int byteCount = m_entries[order[begin]].byteCount;
+        size_t end = begin;
+        while (end < order.size() && m_entries[order[end]].byteCount == byteCount)
+        {
+            ++end;
+        }
+
+        group.assign(order.begin() + begin, order.begin() + end);
+        appendEntryLookupPieces(m_entries, group, byteCount, m_entryLookup);
+        begin = end;
+    }
+
+    // All entries together, sorted by the first code
+    std::stable_sort(order.begin(), order.end(), [this](size_t left, size_t right) { return m_entries[left].from < m_entries[right].from; });
+    appendEntryLookupPieces(m_entries, order, 0, m_anyByteCountLookup);
+
+    // The texts by their code; of one code in their order (the order of m_textEntries)
+    m_textEntryCodeOrder.resize(m_textEntries.size());
+    std::iota(m_textEntryCodeOrder.begin(), m_textEntryCodeOrder.end(), size_t(0));
+    std::stable_sort(m_textEntryCodeOrder.begin(), m_textEntryCodeOrder.end(), [this](size_t left, size_t right) { return m_textEntries[left].code < m_textEntries[right].code; });
+}
+
+void PDFFontCMap::appendEntryLookupPieces(const Entries& entries, const std::vector<size_t>& group, unsigned int byteCount, EntryLookup& lookup)
+{
+    // The codes are divided at the first code of each entry and after its last code. Between two
+    // such points the same entries map every code, and the one of the smallest index is the one
+    // a scan finds first: a sweep over the points with the entries, which map the codes there,
+    // in a heap by their index. An entry of a reversed range maps no code.
+    std::vector<quint64> points;
+    points.reserve(2 * group.size());
+    for (const size_t index : group)
+    {
+        const Entry& entry = entries[index];
+        if (entry.from <= entry.to)
+        {
+            points.push_back(entry.from);
+            points.push_back(quint64(entry.to) + 1);
+        }
+    }
+    std::sort(points.begin(), points.end());
+    points.erase(std::unique(points.begin(), points.end()), points.end());
+
+    std::priority_queue<size_t, std::vector<size_t>, std::greater<size_t>> activeEntries;
+    size_t nextEntry = 0;
+    for (size_t i = 0; i + 1 < points.size(); ++i)
+    {
+        const quint64 point = points[i];
+        while (nextEntry < group.size() && entries[group[nextEntry]].from <= point)
+        {
+            const size_t index = group[nextEntry++];
+            if (entries[index].from <= entries[index].to)
+            {
+                activeEntries.push(index);
+            }
+        }
+
+        while (!activeEntries.empty() && quint64(entries[activeEntries.top()].to) < point)
+        {
+            activeEntries.pop();
+        }
+
+        if (activeEntries.empty())
+        {
+            continue;
+        }
+
+        // No point lies inside of the piece, so the entry maps all its codes
+        const size_t entryIndex = activeEntries.top();
+        const unsigned int pieceTo = static_cast<unsigned int>(points[i + 1] - 1);
+        if (!lookup.empty() && lookup.back().byteCount == byteCount && lookup.back().entryIndex == entryIndex && quint64(lookup.back().to) + 1 == point)
+        {
+            lookup.back().to = pieceTo;
+        }
+        else
+        {
+            EntryLookupPiece piece;
+            piece.byteCount = byteCount;
+            piece.from = static_cast<unsigned int>(point);
+            piece.to = pieceTo;
+            piece.entryIndex = entryIndex;
+            lookup.push_back(piece);
+        }
+    }
+}
+
+const PDFFontCMap::Entry* PDFFontCMap::findEntry(const EntryLookup& lookup, unsigned int byteCount, unsigned int code) const
+{
+    // The last piece, which begins at the code or before it
+    auto it = std::upper_bound(lookup.cbegin(), lookup.cend(), std::make_pair(byteCount, code), [](const std::pair<unsigned int, unsigned int>& key, const EntryLookupPiece& piece) { return key < std::make_pair(piece.byteCount, piece.from); });
+    if (it == lookup.cbegin())
+    {
+        return nullptr;
+    }
+
+    --it;
+    if (it->byteCount != byteCount || code < it->from || code > it->to || it->entryIndex >= m_entries.size())
+    {
+        return nullptr;
+    }
+
+    return &m_entries[it->entryIndex];
 }
 
 PDFFontCMap::Entries PDFFontCMap::optimize(const PDFFontCMap::Entries& entries)
@@ -4479,6 +5129,33 @@ const QByteArray* PDFType3Font::getContentStream(int characterIndex) const
     return nullptr;
 }
 
+QChar PDFType3Font::getTextUnicode(int characterIndex) const
+{
+    const QChar character = getUnicode(characterIndex);
+    if (!character.isNull() || !m_encodingTexts || characterIndex < 0 || static_cast<size_t>(characterIndex) >= m_encodingTexts->characters.size())
+    {
+        return character;
+    }
+
+    return m_encodingTexts->characters[static_cast<size_t>(characterIndex)];
+}
+
+QString PDFType3Font::getEncodingText(unsigned int code, unsigned int codeLength) const
+{
+    // A code of a Type 3 font is one byte (9.4.3)
+    if (codeLength > 1 || !m_encodingTexts)
+    {
+        return QString();
+    }
+
+    return PDFFontEncodingTextHelper::getText(*m_encodingTexts, code);
+}
+
+void PDFType3Font::setEncodingTexts(PDFFontEncodingTexts encodingTexts)
+{
+    m_encodingTexts = QSharedPointer<const PDFFontEncodingTexts>(new PDFFontEncodingTexts(qMove(encodingTexts)));
+}
+
 QByteArray PDFType3Font::encodeCharacter(char32_t codePoint) const
 {
     if (codePoint == 0 || codePoint > 0xFFFF)
@@ -4524,6 +5201,9 @@ void PDFRealizedType3FontImpl::fillTextSequence(const QByteArray& byteArray, Tex
         if (contentStream)
         {
             textSequence.items.emplace_back(contentStream, character, width, index);
+            textSequence.items.back().textCharacter = parentFont->getTextUnicode(index);
+            textSequence.items.back().code = static_cast<unsigned int>(index);
+            textSequence.items.back().codeLength = 1;
         }
         else
         {
@@ -4533,6 +5213,8 @@ void PDFRealizedType3FontImpl::fillTextSequence(const QByteArray& byteArray, Tex
             if (width > 0.0)
             {
                 textSequence.items.emplace_back(width);
+                textSequence.items.back().code = static_cast<unsigned int>(index);
+                textSequence.items.back().codeLength = 1;
             }
         }
     }
@@ -4554,7 +5236,7 @@ CharacterInfos PDFRealizedType3FontImpl::getCharacterInfos() const
     {
         CharacterInfo info;
         info.gid = contentStreamItem.first;
-        info.character = parentFont->getUnicode(contentStreamItem.first);
+        info.character = parentFont->getTextUnicode(contentStreamItem.first);
         result.emplace_back(qMove(info));
     }
 

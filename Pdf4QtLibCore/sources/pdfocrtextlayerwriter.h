@@ -36,6 +36,7 @@ namespace pdf
 {
 class PDFDocument;
 class PDFDocumentBuilder;
+class PDFProgressSink;
 
 /// Writer of the invisible text layer (chapter 9 of the OCR specification).
 /// The text is written with standard text operators in rendering mode 3
@@ -157,6 +158,14 @@ public:
                         const std::vector<PageRequest>& pages,
                         const Options& options);
 
+    /// The same, and \p progress (may be null) gets one step() for every request the loop has
+    /// finished, in the calling thread (no start(), no finish(): the caller owns the count)
+    static Report apply(PDFDocumentBuilder* builder,
+                        const PDFDocument* originalDocument,
+                        const std::vector<PageRequest>& pages,
+                        const Options& options,
+                        PDFProgressSink* progress);
+
     /// Removes the own OCR layer of the page including the private data (PDF-11).
     /// Returns true, if the layer was removed.
     static bool removeLayer(PDFDocumentBuilder* builder, const PDFDocument* originalDocument, PDFInteger pageIndex);
@@ -176,6 +185,22 @@ public:
                                                       const PDFDocument* originalDocument,
                                                       const PDFDocument* modifiedDocument,
                                                       const std::set<PDFObjectReference>& replacedObjects);
+
+    /// Binds the own OCR layers of pages, which a tool of PDF4QT has changed on purpose
+    /// without touching their text (Rotate Pages writes /Rotate - the words are in the
+    /// unrotated space of the page; Remove Pages removes the links and layers of removed
+    /// pages from the pages, which stay): a layer is rebound only if it was bound to its page
+    /// in the original document, and only the pages of the pairs are checked. The builder
+    /// must be created from the modified document. Returns the pages (indices of the
+    /// modified document), whose layer was rebound.
+    /// \param builder Builder of the modified document
+    /// \param originalDocument Document before the change
+    /// \param modifiedDocument Document after the change
+    /// \param pages Pairs { index of the page in the original document, its index in the modified document }
+    static std::vector<PDFInteger> rebindFingerprintsOfPages(PDFDocumentBuilder* builder,
+                                                             const PDFDocument* originalDocument,
+                                                             const PDFDocument* modifiedDocument,
+                                                             const std::vector<std::pair<PDFInteger, PDFInteger>>& pages);
 
     /// Rebinds the own OCR layers of the optimized document (see rebindFingerprints)
     /// and returns the new document, or the optimized document, if nothing was rebound
@@ -203,6 +228,13 @@ public:
     /// declaration could not be removed and the copy must not be written.
     static bool removeConformanceDeclaration(PDFDocumentBuilder* builder, const PDFDocument* document);
 
+    /// Removes the declaration of the given standards only ("PDF/A", "PDF/UA"; the encryption of
+    /// step 5 of phase 2 removes PDF/A and keeps PDF/UA, R5-6); as removeConformanceDeclaration
+    static bool removeConformanceDeclaration(PDFDocumentBuilder* builder, const PDFDocument* document, const QStringList& standards);
+
+    /// The standards, whose declarations are found and removed: "PDF/A", "PDF/UA"
+    static QStringList getConformanceStandards();
+
     /// Balance of the operators of a content stream (PDF-05)
     struct ContentBalance
     {
@@ -229,6 +261,9 @@ public:
     /// \param declarations Human readable names of the found declarations
     /// \param withoutDeclarations The packet with the declarations removed (optional)
     static bool findConformanceDeclarations(const QByteArray& metadata, QStringList* declarations, QByteArray* withoutDeclarations);
+
+    /// As findConformanceDeclarations, only the declarations of \p standards ("PDF/A", "PDF/UA")
+    static bool findConformanceDeclarations(const QByteArray& metadata, QStringList* declarations, QByteArray* withoutDeclarations, const QStringList& standards);
 
     /// Validates the nesting of the whole content of the page by the parser (PDF-05):
     /// q / Q, BT / ET and marked content must be balanced over all content streams.
@@ -261,6 +296,9 @@ private:
     static PDFObjectReference createStream(PDFDocumentBuilder* builder, PDFDictionaryBuilder dictionary, const QByteArray& data, bool compress);
     static QByteArray serializeLayerData(const PDFOCRPageResult& result, const QString& layerId, bool keepReviewData);
     static bool deserializeLayerData(const QByteArray& data, PDFOCRPageResult& result, bool* hasReviewData);
+
+    /// Writes the fingerprint into the private data of the layer of the page, false = the page has no such data
+    static bool writePageFingerprint(PDFDocumentBuilder* builder, PDFObjectReference pageReference, const QByteArray& fingerprint);
 };
 
 }   // namespace pdf

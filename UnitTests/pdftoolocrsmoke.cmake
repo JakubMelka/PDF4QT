@@ -21,7 +21,7 @@
 # SOFTWARE.
 
 # Smoke test of the command 'PdfTool ocr' with the Tesseract engine and the built-in
-# language models (phase 7 of OCR_PLAN.md). A text document is rasterized into a scan
+# language models. A text document is rasterized into a scan
 # by 'PdfTool bitonal', the scan is recognized, the text layer, the exports, the project
 # and a batch are checked.
 #

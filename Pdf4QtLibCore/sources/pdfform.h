@@ -32,6 +32,7 @@
 #include <QTextLayout>
 
 #include <optional>
+#include <set>
 
 namespace pdf
 {
@@ -270,7 +271,25 @@ public:
     /// \param parameters Parameters
     virtual void resetValue(const ResetValueParameters& parameters);
 
+    /// Maximal depth of the tree of the form fields. Deeper fields are not parsed.
+    static constexpr int MAX_FIELD_TREE_DEPTH = 128;
+
 protected:
+    /// Parses form field from the object reference (see \ref parse). Fields
+    /// already parsed in this tree (a cycle or a shared kid in the /Kids arrays
+    /// of a damaged document) and fields deeper than \ref MAX_FIELD_TREE_DEPTH
+    /// are not parsed, nullptr is returned for them.
+    /// \param storage Storage
+    /// \param reference Field reference
+    /// \param parentField Parent field (or nullptr, if it is root field)
+    /// \param usedReferences References of the fields of the tree parsed so far
+    /// \param depth Depth of the field in the tree (0 for the root field)
+    static PDFFormFieldPointer parseImpl(const PDFObjectStorage* storage,
+                                         PDFObjectReference reference,
+                                         PDFFormField* parentField,
+                                         std::set<PDFObjectReference>& usedReferences,
+                                         int depth);
+
     PDFObjectReference m_selfReference;
     FieldType m_fieldType = FieldType::Invalid;
     PDFFormField* m_parentField = nullptr;
@@ -322,7 +341,7 @@ public:
     virtual void resetValue(const ResetValueParameters& parameters) override;
 
 private:
-    friend PDFFormFieldPointer PDFFormField::parse(const PDFObjectStorage* storage, PDFObjectReference reference, PDFFormField* parentField);
+    friend PDFFormFieldPointer PDFFormField::parseImpl(const PDFObjectStorage* storage, PDFObjectReference reference, PDFFormField* parentField, std::set<PDFObjectReference>& usedReferences, int depth);
 
     /// Returns true, if widget has a normal appearance stream of the appearance state
     /// \param formManager Form manager
@@ -353,7 +372,7 @@ public:
     virtual void resetValue(const ResetValueParameters& parameters) override;
 
 private:
-    friend PDFFormFieldPointer PDFFormField::parse(const PDFObjectStorage* storage, PDFObjectReference reference, PDFFormField* parentField);
+    friend PDFFormFieldPointer PDFFormField::parseImpl(const PDFObjectStorage* storage, PDFObjectReference reference, PDFFormField* parentField, std::set<PDFObjectReference>& usedReferences, int depth);
 
     /// Maximal length of text in the field. If zero,
     /// no maximal length is specified.
@@ -401,7 +420,7 @@ public:
     virtual void reloadValue(const PDFObjectStorage* storage, PDFObject parentValue) override;
 
 private:
-    friend PDFFormFieldPointer PDFFormField::parse(const PDFObjectStorage* storage, PDFObjectReference reference, PDFFormField* parentField);
+    friend PDFFormFieldPointer PDFFormField::parseImpl(const PDFObjectStorage* storage, PDFObjectReference reference, PDFFormField* parentField, std::set<PDFObjectReference>& usedReferences, int depth);
 
     Options m_options;
     PDFInteger m_topIndex;
@@ -419,7 +438,7 @@ public:
     const PDFSignature& getSignature() const { return m_signature; }
 
 private:
-    friend PDFFormFieldPointer PDFFormField::parse(const PDFObjectStorage* storage, PDFObjectReference reference, PDFFormField* parentField);
+    friend PDFFormFieldPointer PDFFormField::parseImpl(const PDFObjectStorage* storage, PDFObjectReference reference, PDFFormField* parentField, std::set<PDFObjectReference>& usedReferences, int depth);
 
     PDFSignature m_signature;
 };
@@ -480,11 +499,24 @@ public:
     /// \param functor Functor to apply
     void apply(const std::function<void(const PDFFormField*)>& functor) const;
 
+    /// Longest way of /Parent from a widget to its root field, which parse walks for a document
+    /// without /AcroForm (a longer one or a cycle is no field)
+    static constexpr int MAXIMUM_PARENT_DEPTH = 256;
+
     /// Parses form from the object. If some error occurs
     /// then empty form is returned, no exception is thrown.
+    /// A document without the form dictionary (\p object is no dictionary) has no form (FormType::None),
+    /// but the signature fields of the widgets of its pages are its fields: a signature of the bytes of
+    /// the file is never overlooked (step 6 of phase 2, Signature/multiplesignatures.pdf).
     /// \param document Document
     /// \param reference Field reference
     static PDFForm parse(const PDFDocument* document, PDFObject object);
+
+    /// Number of the signed signature fields of the document: the fields of the type
+    /// Signature with a value. 0 for nullptr and for a damaged form (its signatures
+    /// cannot be kept). A pure function, usable from any thread.
+    /// \param document Document
+    static int getSignatureCount(const PDFDocument* document);
 
 private:
     void updateWidgetToFormFieldMapping();
@@ -521,6 +553,7 @@ public:
         HighlightFields         = 0x0001,
         HighlightRequiredFields = 0x0002,
         EditReadOnlyFields      = 0x0004, ///< Allow the user to edit read only form fields
+        ReadOnlyForm            = 0x0008, ///< Every form field is read only (a locked document, no permission to fill the form), overrides EditReadOnlyFields; the user cannot change the values and the widgets do not react to the user
     };
     Q_DECLARE_FLAGS(FormAppearanceFlags, FormAppearanceFlag)
 
@@ -545,6 +578,9 @@ public:
 
     FormAppearanceFlags getAppearanceFlags() const;
     void setAppearanceFlags(FormAppearanceFlags flags);
+
+    /// Returns true, if every form field is read only (flag ReadOnlyForm)
+    bool isReadOnlyForm() const { return m_flags.testFlag(ReadOnlyForm); }
 
     /// Returns true, if read only form field is unlocked for editing, because
     /// its value is calculated by a script (calculate action), which is not
@@ -656,6 +692,45 @@ private:
     bool m_isCommitDisabled;
 
     PDFXFAEngine m_xfaEngine;
+};
+
+/// Paging of a dynamic XFA form (shared by PDFFormManager::performPaging of the old
+/// applications and by the document tab of PDF4QT): the layout of the template of
+/// an XFA form may have more pages, or pages of other sizes, than the PDF document.
+/// The paged document has the pages of the layout - the page tree is flattened,
+/// pages beyond the layout are removed, missing pages are copies of the first page,
+/// and the media box of each page is the size of its layout page. The original
+/// document is not changed. All functions are thread safe (no font is registered).
+class PDF4QTLIBCORESHARED_EXPORT PDFXFAPaging
+{
+public:
+    PDFXFAPaging() = delete;
+
+    /// Largest number of pages of a paged document (the limit of the layout engine)
+    static constexpr size_t MAXIMUM_PAGE_COUNT = PDFXFAEngine::MAXIMUM_PAGE_COUNT;
+
+    /// Largest width or height of a page of the layout (PDF 1.7, Annex C: 14 400
+    /// units); a layout with a larger, empty or invalid page is not paged
+    static constexpr PDFReal MAXIMUM_PAGE_SIZE = 14400.0;
+
+    /// Sizes of the pages of the layout of the XFA form of \p document (empty,
+    /// when the document has no XFA form or its template cannot be laid out)
+    static std::vector<QSizeF> getLayoutPageSizes(const PDFDocument* document);
+
+    /// The pages of the layout \p pageSizes differ from the pages of \p document -
+    /// in their count or in their sizes (the comparison of the old applications).
+    /// False for a document without pages, for an empty layout, a layout with more
+    /// than MAXIMUM_PAGE_COUNT pages or with a page, which is not a valid size.
+    static bool isPagingNeeded(const PDFDocument* document, const std::vector<QSizeF>& pageSizes);
+
+    /// Creates the paged document of \p document with the pages \p pageSizes;
+    /// nullptr, when no paging is needed (isPagingNeeded) or the document cannot
+    /// be paged. \p formManager is given to the document builder (appearance streams).
+    static PDFDocumentPointer createPagedDocument(const PDFDocument* document, const std::vector<QSizeF>& pageSizes, const PDFFormManager* formManager);
+
+    /// Lays out the XFA form of \p document and creates its paged document;
+    /// nullptr, when the document has no XFA form or no paging is needed
+    static PDFDocumentPointer createPagedDocument(const PDFDocument* document);
 };
 
 }   // namespace pdf

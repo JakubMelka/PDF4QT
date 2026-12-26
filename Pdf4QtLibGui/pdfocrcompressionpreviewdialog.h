@@ -97,7 +97,7 @@ private:
     bool m_panning = false;
 };
 
-/// Preview of the compression of the scanned images (phase 3 of OCR_PLAN.md). The images
+/// Preview of the compression of the scanned images. The images
 /// of the pages to be written are compressed in the background with the current settings,
 /// the original and the result are compared side by side. The threshold of the conversion
 /// to black and white can be changed live and single images can be excluded. The dialog

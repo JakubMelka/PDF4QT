@@ -153,7 +153,7 @@ private:
     QPoint m_lastMousePosition;
 };
 
-/// Preparation of the scanned pages before the recognition (phase 5 of OCR_PLAN.md):
+/// Preparation of the scanned pages before the recognition:
 /// crop, split of the spreads and permanent deskew of the checked pages. The detection
 /// only proposes the values; they are shown in the view with their confidence and can
 /// be changed. The result is a new document, which replaces the document of the editor

@@ -221,6 +221,20 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRConfiguration
     /// Standard offered resolutions (IMAGE-01)
     static const std::vector<int>& getStandardResolutions();
 
+    /// Upper bounds of a configuration. A configuration comes back from a stored profile, from
+    /// a project file and from an assistant, so it is untrusted input: validate() refuses a value
+    /// above them. The memory budget and the page time limit are the maxima of the old dialog
+    /// (65 536 MB, 3 600 s); the old dialog had no limit of the other values - the bounds are far
+    /// above every real use and keep the cost of a page finite (the user words and patterns are
+    /// written into a file of the engine for every worker, the character lists are passed to the
+    /// engine as they are, every language is a loaded model).
+    static constexpr qint64 MaximumMemoryBudget = qint64(65536) << 20;
+    static constexpr int MaximumPageTimeoutSeconds = 3600;
+    static constexpr int MaximumLanguageCount = 32;
+    static constexpr int MaximumUserEntryCount = 10000;
+    static constexpr int MaximumUserEntryLength = 256;
+    static constexpr int MaximumCharacterListLength = 4096;
+
     /// Validates the configuration (engine independent part). Returns list of errors.
     QStringList validate() const;
 

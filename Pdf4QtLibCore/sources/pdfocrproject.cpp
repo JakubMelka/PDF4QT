@@ -23,6 +23,7 @@
 #include "pdfocrproject.h"
 #include "pdfconstants.h"
 #include "pdfjsonhelper.h"
+#include "pdfoperationcontrol.h"
 
 #include <QFile>
 #include <QSaveFile>
@@ -773,6 +774,49 @@ bool PDFOCRProjectSerializer::projectFromJson(const QJsonObject& object, PDFOCRP
     return true;
 }
 
+bool PDFOCRProjectSerializer::save(const PDFOCRProject& project, const QString& fileName, const PDFOperationControl* operationControl, QString* errorMessage)
+{
+    if (errorMessage)
+    {
+        errorMessage->clear();
+    }
+    if (PDFOperationControl::isOperationCanceled(operationControl))
+    {
+        return false;
+    }
+
+    QSaveFile file(fileName);
+    if (!file.open(QFile::WriteOnly | QFile::Truncate))
+    {
+        if (errorMessage)
+        {
+            *errorMessage = PDFTranslationContext::tr("Cannot open file '%1' for writing: %2").arg(fileName, file.errorString());
+        }
+        return false;
+    }
+
+    file.write(toBytes(project));
+
+    // The last moment a save that is no longer wanted can leave the old file: the temporary file of
+    // QSaveFile is removed, the target is not touched
+    if (PDFOperationControl::isOperationCanceled(operationControl))
+    {
+        file.cancelWriting();
+        return false;
+    }
+
+    if (!file.commit())
+    {
+        if (errorMessage)
+        {
+            *errorMessage = PDFTranslationContext::tr("Cannot write file '%1': %2").arg(fileName, file.errorString());
+        }
+        return false;
+    }
+
+    return true;
+}
+
 bool PDFOCRProjectSerializer::save(const PDFOCRProject& project, const QString& fileName, QString* errorMessage)
 {
     QSaveFile file(fileName);
@@ -911,8 +955,8 @@ QString PDFOCRTextExporter::getPageStateDescription(const PDFOCRPageResult& resu
         case PDFOCRPageState::Error:
             return result.error.message.isEmpty() ? PDFTranslationContext::tr("recognition failed") : PDFTranslationContext::tr("recognition failed, %1").arg(result.error.message);
 
-        case PDFOCRPageState::Cancelled:
-            return PDFTranslationContext::tr("recognition was cancelled");
+        case PDFOCRPageState::Canceled:
+            return PDFTranslationContext::tr("recognition was canceled");
 
         case PDFOCRPageState::Stale:
             return PDFTranslationContext::tr("result is stale (settings changed)");

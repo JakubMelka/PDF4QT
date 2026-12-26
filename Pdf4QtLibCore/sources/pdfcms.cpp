@@ -31,6 +31,13 @@
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QReadWriteLock>
+#include <QSet>
+
+#include <array>
+#include <cmath>
+#include <deque>
+#include <limits>
+#include <tuple>
 
 #include "pdfdbgheap.h"
 
@@ -67,6 +74,11 @@
 #endif
 #endif
 
+#include <QMutex>
+#include <QMutexLocker>
+
+#include <atomic>
+#include <map>
 #include <unordered_map>
 #include <iterator>
 #include <string>
@@ -220,6 +232,16 @@ static PDFColorProfileIdentifiers getInstalledWindowsColorProfiles()
 }
 #endif
 
+/// Color management by Little CMS 2. Each instance has its own context of Little CMS (B200, R7-16 of the plan
+/// of step 7 of phase 2): the alarm codes of the gamut check (PDFCMSSettings::outOfGamutColor) are a value of
+/// a context, which a transform reads from its own context at the moment of the conversion; with the global
+/// context, two color managements of different alarm colors (the view of a tab and the run of Soft Proofing,
+/// two tabs) would overwrite each other from their threads. So every profile and every transform of an
+/// instance is created by the ...THR functions with the context of the instance, the alarm codes are set by
+/// cmsSetAlarmCodesTHR before the first transform, and the context is deleted after the last transform and
+/// the last profile (the destructor). The context has the optimization plugin of PDF4QT (a new context does
+/// not inherit the plugins of the global one). The conversions are thread-safe (cmsFLAGS_NOCACHE, the caches
+/// of the transforms under their locks).
 class PDFLittleCMS : public PDFCMS
 {
 public:
@@ -242,11 +264,14 @@ public:
     virtual bool fillRGBBufferFromICC(const std::vector<float>& colors, RenderingIntent renderingIntent, unsigned char* outputBuffer, const QByteArray& iccID, const QByteArray& iccData, PDFRenderErrorReporter* reporter) const override;
     virtual bool transformColorSpace(const ColorSpaceTransformParams& params) const override;
     virtual PDFColorConvertor getColorConvertor() const override;
+    virtual QString getDeviceProfileName(ColorSpaceType type) const override;
 
 private:
     void init();
 
-    static int installCmsPlugins();
+    /// The optimization plugin of PDF4QT for the context of an instance (one static structure; Little CMS
+    /// copies what it needs into the context)
+    static cmsPluginOptimization* getOptimizationPlugin();
 
     static cmsBool optimizePipeline(cmsPipeline** Lut,
                                     cmsUInt32Number  Intent,
@@ -276,6 +301,9 @@ private:
     /// \param profileDescriptors Profile descriptor list
     /// \param preferOutputProfile
     cmsHPROFILE createProfile(const QString& id, const PDFColorProfileIdentifiers& profileDescriptors, bool preferOutputProfile) const;
+
+    /// The identifier createProfile uses for the arguments (the same choice); nullptr, when there is none
+    static const PDFColorProfileIdentifier* findProfileIdentifier(const QString& id, const PDFColorProfileIdentifiers& profileDescriptors, bool preferOutputProfile);
 
     /// Gets transform from cache. If transform doesn't exist, then it is created.
     /// \param profile Color profile
@@ -322,8 +350,10 @@ private:
 
     const PDFCMSManager* m_manager;
     PDFCMSSettings m_settings;
+    cmsContext m_context = nullptr;     ///< Own context of Little CMS (B200); created first, deleted last
     QColor m_paperColor;
     std::array<cmsHPROFILE, ProfileCount> m_profiles;
+    std::array<QString, ProfileCount> m_profileNames;   ///< The name of the identifier of each profile, which was created (getDeviceProfileName)
     PDFColorConvertor m_colorConvertor;
 
     mutable QReadWriteLock m_transformationCacheLock;
@@ -618,18 +648,17 @@ PDFLittleCMS::PDFLittleCMS(const PDFCMSManager* manager,
                            const PDFColorConvertor& colorConvertor) :
     m_manager(manager),
     m_settings(settings),
+    m_context(cmsCreateContext(getOptimizationPlugin(), nullptr)),
     m_paperColor(Qt::white),
     m_profiles(),
     m_colorConvertor(colorConvertor)
 {
-    static const int installed = installCmsPlugins();
-    Q_UNUSED(installed);
-
     init();
 }
 
 PDFLittleCMS::~PDFLittleCMS()
 {
+    // The transforms and the profiles belong to the context: they go first, the context last (R7-16)
     for (const auto& transformItem : m_transformationCache)
     {
         cmsHTRANSFORM transform = transformItem.second;
@@ -663,6 +692,11 @@ PDFLittleCMS::~PDFLittleCMS()
         {
             cmsCloseProfile(profile);
         }
+    }
+
+    if (m_context)
+    {
+        cmsDeleteContext(m_context);
     }
 }
 
@@ -802,7 +836,7 @@ cmsHTRANSFORM PDFLittleCMS::getTransformFromICCProfile(const QByteArray& iccData
         if (it == m_customIccProfileCache.cend())
         {
             cmsHTRANSFORM transform = cmsHTRANSFORM();
-            cmsHPROFILE profile = cmsOpenProfileFromMem(iccData.data(), iccData.size());
+            cmsHPROFILE profile = cmsOpenProfileFromMemTHR(m_context, iccData.data(), cmsUInt32Number(iccData.size()));
             if (profile)
             {
                 if (const cmsUInt32Number inputDataFormat = getProfileDataFormat(profile))
@@ -818,12 +852,12 @@ cmsHTRANSFORM PDFLittleCMS::getTransformFromICCProfile(const QByteArray& iccData
                             proofingIntent = effectiveRenderingIntent;
                         }
 
-                        transform = cmsCreateProofingTransform(profile, inputDataFormat, m_profiles[Output], isRGB888Buffer ? TYPE_RGB_8 : TYPE_RGB_FLT, proofingProfile,
-                                                               lcmsIntent, getLittleCMSRenderingIntent(proofingIntent), getTransformationFlags());
+                        transform = cmsCreateProofingTransformTHR(m_context, profile, inputDataFormat, m_profiles[Output], isRGB888Buffer ? TYPE_RGB_8 : TYPE_RGB_FLT, proofingProfile,
+                                                                  lcmsIntent, getLittleCMSRenderingIntent(proofingIntent), getTransformationFlags());
                     }
                     else
                     {
-                        transform = cmsCreateTransform(profile, inputDataFormat, m_profiles[Output], isRGB888Buffer ? TYPE_RGB_8 : TYPE_RGB_FLT, lcmsIntent, getTransformationFlags());
+                        transform = cmsCreateTransformTHR(m_context, profile, inputDataFormat, m_profiles[Output], isRGB888Buffer ? TYPE_RGB_8 : TYPE_RGB_FLT, lcmsIntent, getTransformationFlags());
                     }
                 }
                 cmsCloseProfile(profile);
@@ -878,24 +912,43 @@ QColor PDFLittleCMS::getColorFromICC(const PDFColor& color, RenderingIntent rend
 
 void PDFLittleCMS::init()
 {
+    // B200: the alarm codes belong to the context of this instance; they are set before the first
+    // transform (the paper color below), the transforms read them at each conversion
+    const QColor outOfGamutColor = m_settings.outOfGamutColor.isValid() ? m_settings.outOfGamutColor.toRgb() : QColor(Qt::red);
+    cmsUInt16Number alarmCodes[cmsMAXCHANNELS] = { };
+    alarmCodes[0] = cmsUInt16Number(qRound(qBound(0.0f, outOfGamutColor.redF(), 1.0f) * 0xFFFF));
+    alarmCodes[1] = cmsUInt16Number(qRound(qBound(0.0f, outOfGamutColor.greenF(), 1.0f) * 0xFFFF));
+    alarmCodes[2] = cmsUInt16Number(qRound(qBound(0.0f, outOfGamutColor.blueF(), 1.0f) * 0xFFFF));
+    cmsSetAlarmCodesTHR(m_context, alarmCodes);
+
     // Jakub Melka: initialize all color profiles
     m_profiles[Output] = createProfile(m_settings.outputCS, m_manager->getOutputProfiles(), false);
     m_profiles[Gray] = createProfile(m_settings.deviceGray, m_manager->getGrayProfiles(), m_settings.isConsiderOutputIntent);
     m_profiles[RGB] = createProfile(m_settings.deviceRGB, m_manager->getRGBProfiles(), m_settings.isConsiderOutputIntent);
     m_profiles[CMYK] = createProfile(m_settings.deviceCMYK, m_manager->getCMYKProfiles(), m_settings.isConsiderOutputIntent);
-    m_profiles[SoftProofing] = createProfile(m_settings.softProofingProfile, m_manager->getCMYKProfiles(), false);
-    m_profiles[XYZ] = cmsCreateXYZProfile();
+    m_profiles[XYZ] = cmsCreateXYZProfileTHR(m_context);
 
-    cmsUInt16Number outOfGamutR = m_settings.outOfGamutColor.redF() * 0xFFFF;
-    cmsUInt16Number outOfGamutG = m_settings.outOfGamutColor.greenF() * 0xFFFF;
-    cmsUInt16Number outOfGamutB = m_settings.outOfGamutColor.blueF() * 0xFFFF;
+    // The names of the device profiles (getDeviceProfileName): of the identifier each profile was created from
+    const std::array<std::tuple<Profile, const QString*, const PDFColorProfileIdentifiers*>, 3> deviceProfiles = { std::make_tuple(Gray, &m_settings.deviceGray, &m_manager->getGrayProfiles()),
+                                                                                                                  std::make_tuple(RGB, &m_settings.deviceRGB, &m_manager->getRGBProfiles()),
+                                                                                                                  std::make_tuple(CMYK, &m_settings.deviceCMYK, &m_manager->getCMYKProfiles()) };
+    for (const auto& item : deviceProfiles)
+    {
+        const PDFColorProfileIdentifier* identifier = findProfileIdentifier(*std::get<1>(item), *std::get<2>(item), m_settings.isConsiderOutputIntent);
+        m_profileNames[std::get<0>(item)] = (m_profiles[std::get<0>(item)] && identifier) ? identifier->name : QString();
+    }
 
-    cmsUInt16Number alarmCodes[cmsMAXCHANNELS] = { outOfGamutR, outOfGamutG, outOfGamutB };
-    cmsSetAlarmCodes(alarmCodes);
+    // The profile of the proof: an empty identifier is the first CMYK output intent of the document
+    // (PDFCMSSettings::softProofingProfile); only when the proof or the gamut check is on
+    if (m_settings.isSoftProofing || m_settings.isGamutChecking)
+    {
+        m_profiles[SoftProofing] = createProfile(m_manager->getEffectiveSoftProofingProfile(m_settings), m_manager->getCMYKProfiles(), false);
+    }
 
     if (m_settings.isWhitePaperColorTransformed)
     {
-        m_paperColor = getColorFromDeviceRGB(PDFColor(1.0f, 1.0f, 1.0f), RenderingIntent::AbsoluteColorimetric, nullptr);
+        PDFRenderErrorReporterDummy reporter;
+        m_paperColor = getColorFromDeviceRGB(PDFColor(1.0f, 1.0f, 1.0f), RenderingIntent::AbsoluteColorimetric, &reporter);
 
         // We must check color of the paper, it can be invalid, if error occurs...
         if (!m_paperColor.isValid())
@@ -910,18 +963,22 @@ void PDFLittleCMS::init()
     m_transformationCache.reserve(64);
 }
 
-int PDFLittleCMS::installCmsPlugins()
+cmsPluginOptimization* PDFLittleCMS::getOptimizationPlugin()
 {
-    static cmsPluginOptimization optimizationPlugin = { };
-    optimizationPlugin.base.Magic = cmsPluginMagicNumber;
-    optimizationPlugin.base.Type = cmsPluginOptimizationSig;
-    optimizationPlugin.base.Next = nullptr;
-    optimizationPlugin.base.ExpectedVersion = LCMS_VERSION;
-    optimizationPlugin.OptimizePtr = &PDFLittleCMS::optimizePipeline;
+    // Initialized once (a thread-safe static), never changed afterwards: the contexts of the
+    // instances read it at their creation from any thread
+    static cmsPluginOptimization optimizationPlugin = []()
+    {
+        cmsPluginOptimization plugin = { };
+        plugin.base.Magic = cmsPluginMagicNumber;
+        plugin.base.Type = cmsPluginOptimizationSig;
+        plugin.base.Next = nullptr;
+        plugin.base.ExpectedVersion = LCMS_VERSION;
+        plugin.OptimizePtr = &PDFLittleCMS::optimizePipeline;
+        return plugin;
+    }();
 
-    cmsPlugin(&optimizationPlugin);
-
-    return 0;
+    return &optimizationPlugin;
 }
 
 cmsBool PDFLittleCMS::optimizePipeline(cmsPipeline** Lut, cmsUInt32Number Intent, cmsUInt32Number* InputFormat, cmsUInt32Number* OutputFormat, cmsUInt32Number* dwFlags)
@@ -1021,7 +1078,7 @@ bool PDFLittleCMS::isSoftProofing() const
     return (m_settings.isSoftProofing || m_settings.isGamutChecking) && m_profiles[SoftProofing];
 }
 
-cmsHPROFILE PDFLittleCMS::createProfile(const QString& id, const PDFColorProfileIdentifiers& profileDescriptors, bool preferOutputProfile) const
+const PDFColorProfileIdentifier* PDFLittleCMS::findProfileIdentifier(const QString& id, const PDFColorProfileIdentifiers& profileDescriptors, bool preferOutputProfile)
 {
     auto it = std::find_if(profileDescriptors.cbegin(), profileDescriptors.cend(), [&id](const PDFColorProfileIdentifier& identifier) { return identifier.id == id; });
     if (preferOutputProfile && it != profileDescriptors.end())
@@ -1037,6 +1094,28 @@ cmsHPROFILE PDFLittleCMS::createProfile(const QString& id, const PDFColorProfile
             }
         }
     }
+    return it != profileDescriptors.cend() ? &*it : nullptr;
+}
+
+QString PDFLittleCMS::getDeviceProfileName(ColorSpaceType type) const
+{
+    switch (type)
+    {
+        case ColorSpaceType::DeviceGray:
+            return m_profileNames[Gray];
+        case ColorSpaceType::DeviceRGB:
+            return m_profileNames[RGB];
+        case ColorSpaceType::DeviceCMYK:
+            return m_profileNames[CMYK];
+        default:
+            return QString();
+    }
+}
+
+cmsHPROFILE PDFLittleCMS::createProfile(const QString& id, const PDFColorProfileIdentifiers& profileDescriptors, bool preferOutputProfile) const
+{
+    const PDFColorProfileIdentifier* found = findProfileIdentifier(id, profileDescriptors, preferOutputProfile);
+    auto it = found ? profileDescriptors.cbegin() + (found - profileDescriptors.data()) : profileDescriptors.cend();
 
     if (it != profileDescriptors.cend())
     {
@@ -1048,8 +1127,8 @@ cmsHPROFILE PDFLittleCMS::createProfile(const QString& id, const PDFColorProfile
                 cmsCIExyY whitePoint{ };
                 if (cmsWhitePointFromTemp(&whitePoint, identifier.temperature))
                 {
-                    cmsToneCurve* gammaCurve = cmsBuildGamma(cmsContext(), identifier.gamma);
-                    cmsHPROFILE profile = cmsCreateGrayProfile(&whitePoint, gammaCurve);
+                    cmsToneCurve* gammaCurve = cmsBuildGamma(m_context, identifier.gamma);
+                    cmsHPROFILE profile = cmsCreateGrayProfileTHR(m_context, &whitePoint, gammaCurve);
                     cmsFreeToneCurve(gammaCurve);
                     return profile;
                 }
@@ -1057,7 +1136,7 @@ cmsHPROFILE PDFLittleCMS::createProfile(const QString& id, const PDFColorProfile
             }
 
             case PDFColorProfileIdentifier::Type::sRGB:
-                return cmsCreate_sRGBProfile();
+                return cmsCreate_sRGBProfileTHR(m_context);
 
             case PDFColorProfileIdentifier::Type::RGB:
             {
@@ -1068,9 +1147,9 @@ cmsHPROFILE PDFLittleCMS::createProfile(const QString& id, const PDFColorProfile
                     primaries.Red = { identifier.primaryR.x(), identifier.primaryR.y(), 1.0 };
                     primaries.Green = { identifier.primaryG.x(), identifier.primaryG.y(), 1.0 };
                     primaries.Blue = { identifier.primaryB.x(), identifier.primaryB.y(), 1.0 };
-                    cmsToneCurve* gammaCurve = cmsBuildGamma(cmsContext(), identifier.gamma);
+                    cmsToneCurve* gammaCurve = cmsBuildGamma(m_context, identifier.gamma);
                     cmsToneCurve* toneCurves[3] = { gammaCurve, cmsDupToneCurve(gammaCurve), cmsDupToneCurve(gammaCurve) };
-                    cmsHPROFILE profile = cmsCreateRGBProfile(&whitePoint, &primaries, toneCurves);
+                    cmsHPROFILE profile = cmsCreateRGBProfileTHR(m_context, &whitePoint, &primaries, toneCurves);
                     cmsFreeToneCurveTriple(toneCurves);
                     return profile;
                 }
@@ -1080,13 +1159,13 @@ cmsHPROFILE PDFLittleCMS::createProfile(const QString& id, const PDFColorProfile
             case PDFColorProfileIdentifier::Type::FileRGB:
             case PDFColorProfileIdentifier::Type::FileCMYK:
             {
-                QFile file(identifier.id);
+                QFile file(PDFCMSManager::getProfileFilePath(identifier.id));
                 if (file.open(QFile::ReadOnly))
                 {
                     QByteArray fileContent = file.readAll();
                     file.close();
 
-                    return cmsOpenProfileFromMem(fileContent.data(), fileContent.size());
+                    return cmsOpenProfileFromMemTHR(m_context, fileContent.data(), cmsUInt32Number(fileContent.size()));
                 }
 
                 break;
@@ -1100,7 +1179,7 @@ cmsHPROFILE PDFLittleCMS::createProfile(const QString& id, const PDFColorProfile
                 QByteArray fileContent = getWindowsColorProfileData(identifier.id);
                 if (!fileContent.isEmpty())
                 {
-                    return cmsOpenProfileFromMem(fileContent.data(), fileContent.size());
+                    return cmsOpenProfileFromMemTHR(m_context, fileContent.data(), cmsUInt32Number(fileContent.size()));
                 }
 #endif
 
@@ -1110,7 +1189,7 @@ cmsHPROFILE PDFLittleCMS::createProfile(const QString& id, const PDFColorProfile
             case PDFColorProfileIdentifier::Type::MemoryGray:
             case PDFColorProfileIdentifier::Type::MemoryRGB:
             case PDFColorProfileIdentifier::Type::MemoryCMYK:
-                return cmsOpenProfileFromMem(identifier.profileMemoryData.data(), identifier.profileMemoryData.size());
+                return cmsOpenProfileFromMemTHR(m_context, identifier.profileMemoryData.data(), cmsUInt32Number(identifier.profileMemoryData.size()));
 
             default:
                 Q_ASSERT(false);
@@ -1152,12 +1231,12 @@ cmsHTRANSFORM PDFLittleCMS::getTransform(Profile profile, RenderingIntent intent
                         proofingIntent = intent;
                     }
 
-                    transform = cmsCreateProofingTransform(input, getProfileDataFormat(input), output, isRGB888Buffer ? TYPE_RGB_8 : TYPE_RGB_FLT, proofingProfile,
-                                                           getLittleCMSRenderingIntent(intent), getLittleCMSRenderingIntent(proofingIntent), getTransformationFlags());
+                    transform = cmsCreateProofingTransformTHR(m_context, input, getProfileDataFormat(input), output, isRGB888Buffer ? TYPE_RGB_8 : TYPE_RGB_FLT, proofingProfile,
+                                                              getLittleCMSRenderingIntent(intent), getLittleCMSRenderingIntent(proofingIntent), getTransformationFlags());
                 }
                 else
                 {
-                    transform = cmsCreateTransform(input, getProfileDataFormat(input), output, isRGB888Buffer ? TYPE_RGB_8 : TYPE_RGB_FLT, getLittleCMSRenderingIntent(intent), getTransformationFlags());
+                    transform = cmsCreateTransformTHR(m_context, input, getProfileDataFormat(input), output, isRGB888Buffer ? TYPE_RGB_8 : TYPE_RGB_FLT, getLittleCMSRenderingIntent(intent), getTransformationFlags());
                 }
             }
 
@@ -1336,7 +1415,7 @@ cmsHTRANSFORM PDFLittleCMS::getTransformBetweenColorSpaces(const PDFCMS::ColorSp
                     break;
 
                 case ColorSpaceType::ICC:
-                    inputProfile = cmsOpenProfileFromMem(params.sourceIccData.data(), params.sourceIccData.size());
+                    inputProfile = cmsOpenProfileFromMemTHR(m_context, params.sourceIccData.data(), cmsUInt32Number(params.sourceIccData.size()));
                     break;
 
                 default:
@@ -1363,7 +1442,7 @@ cmsHTRANSFORM PDFLittleCMS::getTransformBetweenColorSpaces(const PDFCMS::ColorSp
                     break;
 
                 case ColorSpaceType::ICC:
-                    outputProfile = cmsOpenProfileFromMem(params.targetIccData.data(), params.targetIccData.size());
+                    outputProfile = cmsOpenProfileFromMemTHR(m_context, params.targetIccData.data(), cmsUInt32Number(params.targetIccData.size()));
                     break;
 
                 default:
@@ -1373,15 +1452,15 @@ cmsHTRANSFORM PDFLittleCMS::getTransformBetweenColorSpaces(const PDFCMS::ColorSp
 
             if (inputProfile && outputProfile)
             {
-                transform = cmsCreateTransform(inputProfile, getProfileDataFormat(inputProfile), outputProfile, getProfileDataFormat(outputProfile), getLittleCMSRenderingIntent(params.intent), getTransformationFlags());
+                transform = cmsCreateTransformTHR(m_context, inputProfile, getProfileDataFormat(inputProfile), outputProfile, getProfileDataFormat(outputProfile), getLittleCMSRenderingIntent(params.intent), getTransformationFlags());
             }
 
-            if (params.sourceType == ColorSpaceType::ICC)
+            if (params.sourceType == ColorSpaceType::ICC && inputProfile)
             {
                 cmsCloseProfile(inputProfile);
             }
 
-            if (params.targetType == ColorSpaceType::ICC)
+            if (params.targetType == ColorSpaceType::ICC && outputProfile)
             {
                 cmsCloseProfile(outputProfile);
             }
@@ -1438,6 +1517,103 @@ QString getInfoFromProfile(cmsHPROFILE profile, cmsInfoType infoType)
 
     return QString();
 }
+
+/// Helpers of the lists of the profiles of PDFCMSManager
+class PDFCMSManagerHelper
+{
+    Q_DECLARE_TR_FUNCTIONS(pdf::PDFCMSManager)
+
+public:
+    PDFCMSManagerHelper() = delete;
+
+    /// The printing condition of an output intent (ISO 32000-2, 14.11.5, Table 401): /OutputConditionIdentifier,
+    /// else /OutputCondition, else /Info, else "Output intent N"
+    static QString getOutputCondition(const PDFOutputIntent& outputIntent, size_t index)
+    {
+        for (const QString* text : { &outputIntent.getOutputConditionIdentifier(), &outputIntent.getOutputCondition(), &outputIntent.getInfo() })
+        {
+            if (!text->trimmed().isEmpty())
+            {
+                return text->trimmed();
+            }
+        }
+        return tr("Output intent %1").arg(index + 1);
+    }
+
+    /// Why an output intent without a stream of /DestOutputProfile has no profile of a proof: PDF 2.0 allows
+    /// /DestOutputProfileRef (a profile outside of the document, which PDF4QT never fetches), PDF/X allows only
+    /// the name of a registered printing condition (Table 401)
+    static QString getMissingProfileReason(const PDFOutputIntent& outputIntent)
+    {
+        const PDFOutputIntentICCProfileInfo& reference = outputIntent.getOutputProfileInfo();
+        if (!reference.getProfileName().isEmpty() || !reference.getChecksum().isEmpty() || !reference.getUrls().isNull())
+        {
+            return tr("The output intent refers to a profile outside of the document – no profile is embedded");
+        }
+        return tr("The output intent names the printing condition only – no profile is embedded");
+    }
+
+    /// The file of a profile of the system or of the profile folder is in the folder \p profileDirectory
+    static bool isInDirectory(const QString& filePath, const QString& profileDirectory)
+    {
+        if (profileDirectory.isEmpty())
+        {
+            return false;
+        }
+        const QString fileDirectory = QFileInfo(filePath).absolutePath();
+        const QString directory = QDir(profileDirectory).absolutePath();
+#if defined(Q_OS_WIN)
+        constexpr Qt::CaseSensitivity caseSensitivity = Qt::CaseInsensitive;
+#else
+        constexpr Qt::CaseSensitivity caseSensitivity = Qt::CaseSensitive;
+#endif
+        return QDir::cleanPath(fileDirectory).compare(QDir::cleanPath(directory), caseSensitivity) == 0;
+    }
+
+    /// The profile is an RGB matrix profile with the primaries of sRGB adapted to the white point D50 of the
+    /// profile connection space (ISO 15076-1, IEC 61966-2-1) and its transfer curves. A profile made of
+    /// tables only (ICC sRGB v4 preference) has no primaries: its description decides.
+    static bool isSRGBProfile(cmsHPROFILE profile, const QString& description)
+    {
+        if (cmsGetColorSpace(profile) != cmsSigRgbData)
+        {
+            return false;
+        }
+
+        struct Channel { cmsTagSignature colorant; cmsTagSignature curve; double x; double y; double z; };
+        const Channel channels[] = { { cmsSigRedColorantTag, cmsSigRedTRCTag, 0.4361, 0.2225, 0.0139 },
+                                     { cmsSigGreenColorantTag, cmsSigGreenTRCTag, 0.3851, 0.7169, 0.0971 },
+                                     { cmsSigBlueColorantTag, cmsSigBlueTRCTag, 0.1431, 0.0606, 0.7141 } };
+        for (const Channel& channel : channels)
+        {
+            const cmsCIEXYZ* colorant = static_cast<const cmsCIEXYZ*>(cmsReadTag(profile, channel.colorant));
+            const cmsToneCurve* curve = static_cast<const cmsToneCurve*>(cmsReadTag(profile, channel.curve));
+            if (!colorant || !curve)
+            {
+                return description.contains(QLatin1String("sRGB"), Qt::CaseInsensitive);
+            }
+
+            constexpr double COLORANT_TOLERANCE = 0.003;
+            if (qAbs(colorant->X - channel.x) > COLORANT_TOLERANCE || qAbs(colorant->Y - channel.y) > COLORANT_TOLERANCE || qAbs(colorant->Z - channel.z) > COLORANT_TOLERANCE)
+            {
+                return false;
+            }
+
+            // The transfer function of IEC 61966-2-1: ((V + 0.055) / 1.055) ^ 2.4; a pure gamma 2.2 is
+            // darker near the black
+            for (const double value : { 0.1, 0.5 })
+            {
+                constexpr double CURVE_TOLERANCE = 0.0025;
+                const double expected = std::pow((value + 0.055) / 1.055, 2.4);
+                if (qAbs(double(cmsEvalToneCurveFloat(curve, cmsFloat32Number(value))) - expected) > CURVE_TOLERANCE)
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+};
 
 PDFCMSGeneric::PDFCMSGeneric(const PDFColorConvertor& colorConvertor) :
     m_colorConvertor(colorConvertor)
@@ -1711,12 +1887,26 @@ void PDFCMSManager::setDocument(const PDFDocument* document)
 
     int i = 0;
     PDFColorProfileIdentifiers outputIntentProfiles;
+    PDFSoftProofingProfiles outputIntentProofingProfiles;
 
     if (m_document)
     {
-        for (const PDFOutputIntent& outputIntent : m_document->getCatalog()->getOutputIntents())
+        const std::vector<PDFOutputIntent>& outputIntents = m_document->getCatalog()->getOutputIntents();
+        const size_t outputIntentCount = qMin(outputIntents.size(), MAXIMUM_OUTPUT_INTENTS);
+        for (size_t outputIntentIndex = 0; outputIntentIndex < outputIntentCount; ++outputIntentIndex)
         {
+            const PDFOutputIntent& outputIntent = outputIntents[outputIntentIndex];
+
+            // The output intent as a profile of the soft proof (FP-6): every output intent is in the menu,
+            // the ones, which cannot be the profile of a proof, with their reasons (14.11.5, Table 401)
+            PDFSoftProofingProfile proofingProfile;
+            proofingProfile.source = PDFSoftProofingProfile::Source::OutputIntent;
+            proofingProfile.outputCondition = PDFCMSManagerHelper::getOutputCondition(outputIntent, outputIntentIndex);
+            proofingProfile.name = proofingProfile.outputCondition;
+            proofingProfile.isAvailable = false;
+
             QByteArray content;
+            bool isDamaged = false;
 
             try
             {
@@ -1725,21 +1915,29 @@ void PDFCMSManager::setDocument(const PDFDocument* document)
                 if (outputProfileObject.isStream())
                 {
                     content = m_document->getDecodedStream(outputProfileObject.getStream());
+                    isDamaged = content.isEmpty();
+                }
+                else if (!outputProfileObject.isNull())
+                {
+                    // /DestOutputProfile, which is not a stream
+                    isDamaged = true;
                 }
             }
             catch (const PDFException&)
             {
-                continue;
+                isDamaged = true;
             }
 
             if (content.isEmpty())
             {
-                // Decoding of output profile failed. Continue
+                // Decoding of output profile failed (or there is none). Continue
                 // with next output profile.
+                proofingProfile.reason = isDamaged ? tr("The profile of the output intent is damaged") : PDFCMSManagerHelper::getMissingProfileReason(outputIntent);
+                outputIntentProofingProfiles.push_back(std::move(proofingProfile));
                 continue;
             }
 
-            cmsHPROFILE profile = cmsOpenProfileFromMem(content.data(), content.size());
+            cmsHPROFILE profile = cmsOpenProfileFromMem(content.data(), cmsUInt32Number(content.size()));
             if (profile)
             {
                 PDFColorProfileIdentifier::Type csiType = PDFColorProfileIdentifier::Type::Invalid;
@@ -1748,36 +1946,57 @@ void PDFCMSManager::setDocument(const PDFDocument* document)
                 {
                     case cmsSigGrayData:
                         csiType = PDFColorProfileIdentifier::Type::MemoryGray;
+                        proofingProfile.reason = tr("A gray profile – a soft proof needs a CMYK profile");
                         break;
 
                     case cmsSigRgbData:
                         csiType = PDFColorProfileIdentifier::Type::MemoryRGB;
+                        proofingProfile.reason = tr("An RGB profile – a soft proof needs a CMYK profile");
                         break;
 
                     case cmsSigCmykData:
                         csiType = PDFColorProfileIdentifier::Type::MemoryCMYK;
+                        proofingProfile.isAvailable = true;
                         break;
 
                     default:
+                        proofingProfile.reason = tr("Not a CMYK profile – a soft proof needs a CMYK profile");
                         break;
                 }
 
                 QString description = getInfoFromProfile(profile, cmsInfoDescription);
                 cmsCloseProfile(profile);
 
+                if (!description.trimmed().isEmpty())
+                {
+                    proofingProfile.name = description;
+                }
+
                 // If we have a valid profile, then add it
                 if (csiType != PDFColorProfileIdentifier::Type::Invalid)
                 {
-                    outputIntentProfiles.emplace_back(PDFColorProfileIdentifier::createOutputIntent(csiType, qMove(description), QString("@@OUTPUT_INTENT_PROFILE_%1").arg(++i), qMove(content)));
+                    QString id = QString("@@OUTPUT_INTENT_PROFILE_%1").arg(++i);
+                    if (proofingProfile.isAvailable)
+                    {
+                        proofingProfile.id = id;
+                    }
+                    outputIntentProfiles.emplace_back(PDFColorProfileIdentifier::createOutputIntent(csiType, qMove(description), qMove(id), qMove(content)));
                 }
             }
+            else
+            {
+                proofingProfile.reason = tr("The profile of the output intent is damaged");
+            }
+
+            outputIntentProofingProfiles.push_back(std::move(proofingProfile));
         }
     }
 
     bool outputIntentProfilesChanged = false;
-    if (m_outputIntentProfiles != outputIntentProfiles)
+    if (m_outputIntentProfiles != outputIntentProfiles || m_outputIntentProofingProfiles != outputIntentProofingProfiles)
     {
         m_outputIntentProfiles = qMove(outputIntentProfiles);
+        m_outputIntentProofingProfiles = qMove(outputIntentProofingProfiles);
         clearCache();
         outputIntentProfilesChanged = true;
     }
@@ -1787,6 +2006,57 @@ void PDFCMSManager::setDocument(const PDFDocument* document)
         lock = std::nullopt;
         Q_EMIT colorManagementSystemChanged();
     }
+}
+
+PDFICCProfileInfo PDFCMSManager::getICCProfileInfo(const QByteArray& data)
+{
+    PDFICCProfileInfo info;
+    if (data.isEmpty() || data.size() > (std::numeric_limits<int>::max)())
+    {
+        return info;
+    }
+
+    cmsHPROFILE profile = cmsOpenProfileFromMem(data.data(), cmsUInt32Number(data.size()));
+    if (!profile)
+    {
+        return info;
+    }
+
+    const cmsColorSpaceSignature colorSpace = cmsGetColorSpace(profile);
+    info.isValid = true;
+    info.description = getInfoFromProfile(profile, cmsInfoDescription).trimmed();
+    info.componentCount = int(cmsChannelsOf(colorSpace));
+    info.version = QString::number(double(cmsGetProfileVersion(profile)), 'f', 1);
+    switch (colorSpace)
+    {
+        case cmsSigGrayData:
+            info.colorModel = QStringLiteral("Gray");
+            break;
+        case cmsSigRgbData:
+            info.colorModel = QStringLiteral("RGB");
+            break;
+        case cmsSigCmykData:
+            info.colorModel = QStringLiteral("CMYK");
+            break;
+        case cmsSigLabData:
+            info.colorModel = QStringLiteral("Lab");
+            break;
+        default:
+        {
+            // The signature of the header: four characters ("2CLR", "XYZ ")
+            const quint32 signature = quint32(colorSpace);
+            for (int shift = 24; shift >= 0; shift -= 8)
+            {
+                const char character = char((signature >> shift) & 0xFF);
+                info.colorModel += character > 0x20 && character < 0x7F ? QLatin1Char(character) : QLatin1Char(' ');
+            }
+            info.colorModel = info.colorModel.trimmed();
+            break;
+        }
+    }
+    info.isSRGB = PDFCMSManagerHelper::isSRGBProfile(profile, info.description);
+    cmsCloseProfile(profile);
+    return info;
 }
 
 QString PDFCMSManager::getSystemName(PDFCMSSettings::System system)
@@ -1811,6 +2081,93 @@ QString PDFCMSManager::getSystemName(PDFCMSSettings::System system)
     }
 
     return QString();
+}
+
+PDFSoftProofingProfiles PDFCMSManager::getSoftProofingProfiles() const
+{
+    QMutexLocker lock(&m_mutex);
+    return m_softProofingProfiles.get(this, &PDFCMSManager::getSoftProofingProfilesImpl);
+}
+
+QString PDFCMSManager::getEffectiveSoftProofingProfile(const PDFCMSSettings& settings) const
+{
+    if (!settings.softProofingProfile.isEmpty())
+    {
+        return settings.softProofingProfile;
+    }
+
+    // The first CMYK output intent of the document (the output intents are in the order of the document)
+    QMutexLocker lock(&m_mutex);
+    for (const PDFSoftProofingProfile& profile : m_outputIntentProofingProfiles)
+    {
+        if (profile.isAvailable)
+        {
+            return profile.id;
+        }
+    }
+    return QString();
+}
+
+QString PDFCMSManager::getProfileFilePath(const QString& id)
+{
+    // The identifiers of the files of the profiles are relative to the folder of the application
+    // (getExternalColorProfiles; the stored settings keep them so): the file is found there, not in
+    // the current folder of the process
+    return QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(id);
+}
+
+PDFSoftProofingProfiles PDFCMSManager::getSoftProofingProfilesImpl() const
+{
+    PDFSoftProofingProfiles result = m_outputIntentProofingProfiles;
+
+    // The installed CMYK profiles of the system and the CMYK profiles of the profile folder (Q7.11: no
+    // built-in profiles); getFilteredExternalProfiles keeps them only when they could be read as CMYK
+    for (const PDFColorProfileIdentifier& identifier : getFilteredExternalProfiles(PDFColorProfileIdentifier::Type::FileCMYK))
+    {
+        PDFSoftProofingProfile profile;
+        profile.id = identifier.id;
+        profile.name = identifier.name.trimmed();
+
+        switch (identifier.type)
+        {
+            case PDFColorProfileIdentifier::Type::WindowsSystemCMYK:
+            {
+                profile.source = PDFSoftProofingProfile::Source::System;
+                profile.fileName = QFileInfo(identifier.id).fileName();
+
+#if defined(Q_OS_WIN)
+                // The list of the system has only the file name: the description of the profile is read here
+                const QByteArray data = getWindowsColorProfileData(identifier.id);
+                if (cmsHPROFILE handle = !data.isEmpty() ? cmsOpenProfileFromMem(data.data(), cmsUInt32Number(data.size())) : cmsHPROFILE())
+                {
+                    const QString description = getInfoFromProfile(handle, cmsInfoDescription).trimmed();
+                    cmsCloseProfile(handle);
+                    if (!description.isEmpty())
+                    {
+                        profile.name = description;
+                    }
+                }
+#endif
+                break;
+            }
+
+            default:
+            {
+                const QString filePath = getProfileFilePath(identifier.id);
+                profile.source = PDFCMSManagerHelper::isInDirectory(filePath, m_settings.profileDirectory) ? PDFSoftProofingProfile::Source::ProfileFolder : PDFSoftProofingProfile::Source::System;
+                profile.fileName = QFileInfo(filePath).fileName();
+                break;
+            }
+        }
+
+        if (profile.name.isEmpty())
+        {
+            profile.name = profile.fileName;
+        }
+        result.push_back(std::move(profile));
+    }
+
+    return result;
 }
 
 PDFCMSPointer PDFCMSManager::getCurrentCMSImpl() const
@@ -1840,6 +2197,7 @@ void PDFCMSManager::clearCache()
     m_RGBProfiles.dirty();
     m_CMYKProfiles.dirty();
     m_externalProfiles.dirty();
+    m_softProofingProfiles.dirty();
 }
 
 PDFColorProfileIdentifiers PDFCMSManager::getOutputProfilesImpl() const
@@ -1903,57 +2261,53 @@ PDFColorProfileIdentifiers PDFCMSManager::getCMYKProfilesImpl() const
     return result;
 }
 
-PDFColorProfileIdentifiers PDFCMSManager::getExternalColorProfiles(QString profileDirectory) const
+PDFColorProfileIdentifiers PDFCMSManager::readExternalColorProfiles(const QStringList& filePaths) const
 {
     PDFColorProfileIdentifiers result;
 
-    QDir directory(profileDirectory);
     QDir applicationDirectory(QCoreApplication::applicationDirPath());
-    if (!profileDirectory.isEmpty() && directory.exists())
+    for (const QString& absoluteFilePath : filePaths)
     {
-        QStringList iccProfiles = directory.entryList({ "*.icc" }, QDir::Files | QDir::Readable | QDir::NoDotAndDotDot, QDir::NoSort);
-        for (const QString& fileName : iccProfiles)
+        QString filePath = QDir::cleanPath(applicationDirectory.relativeFilePath(absoluteFilePath));
+
+        // Try to read the profile from the file. If it fails, then do nothing. The identifier is
+        // relative to the folder of the application, not to the current folder of the process.
+        QFile file(absoluteFilePath);
+        if (file.open(QFile::ReadOnly))
         {
-            QString filePath = QDir::cleanPath(applicationDirectory.relativeFilePath(directory.absoluteFilePath(fileName)));
+            QByteArray content = file.readAll();
+            file.close();
 
-            // Try to read the profile from the file. If it fails, then do nothing.
-            QFile file(filePath);
-            if (file.open(QFile::ReadOnly))
+            cmsHPROFILE profile = cmsOpenProfileFromMem(content.data(), content.size());
+            if (profile)
             {
-                QByteArray content = file.readAll();
-                file.close();
-
-                cmsHPROFILE profile = cmsOpenProfileFromMem(content.data(), content.size());
-                if (profile)
+                PDFColorProfileIdentifier::Type csiType = PDFColorProfileIdentifier::Type::Invalid;
+                const cmsColorSpaceSignature colorSpace = cmsGetColorSpace(profile);
+                switch (colorSpace)
                 {
-                    PDFColorProfileIdentifier::Type csiType = PDFColorProfileIdentifier::Type::Invalid;
-                    const cmsColorSpaceSignature colorSpace = cmsGetColorSpace(profile);
-                    switch (colorSpace)
-                    {
-                        case cmsSigGrayData:
-                            csiType = PDFColorProfileIdentifier::Type::FileGray;
-                            break;
+                    case cmsSigGrayData:
+                        csiType = PDFColorProfileIdentifier::Type::FileGray;
+                        break;
 
-                        case cmsSigRgbData:
-                            csiType = PDFColorProfileIdentifier::Type::FileRGB;
-                            break;
+                    case cmsSigRgbData:
+                        csiType = PDFColorProfileIdentifier::Type::FileRGB;
+                        break;
 
-                        case cmsSigCmykData:
-                            csiType = PDFColorProfileIdentifier::Type::FileCMYK;
-                            break;
+                    case cmsSigCmykData:
+                        csiType = PDFColorProfileIdentifier::Type::FileCMYK;
+                        break;
 
-                        default:
-                            break;
-                    }
+                    default:
+                        break;
+                }
 
-                    QString description = getInfoFromProfile(profile, cmsInfoDescription);
-                    cmsCloseProfile(profile);
+                QString description = getInfoFromProfile(profile, cmsInfoDescription);
+                cmsCloseProfile(profile);
 
-                    // If we have a valid profile, then add it
-                    if (csiType != PDFColorProfileIdentifier::Type::Invalid)
-                    {
-                        result.emplace_back(PDFColorProfileIdentifier::createFile(csiType, qMove(description), filePath));
-                    }
+                // If we have a valid profile, then add it
+                if (csiType != PDFColorProfileIdentifier::Type::Invalid)
+                {
+                    result.emplace_back(PDFColorProfileIdentifier::createFile(csiType, qMove(description), filePath));
                 }
             }
         }
@@ -1962,35 +2316,271 @@ PDFColorProfileIdentifiers PDFCMSManager::getExternalColorProfiles(QString profi
     return result;
 }
 
+PDFCMSManager::ProfilePlatform PDFCMSManager::getCurrentProfilePlatform()
+{
+#if defined(Q_OS_WIN)
+    return ProfilePlatform::Windows;
+#elif defined(Q_OS_MACOS)
+    return ProfilePlatform::MacOS;
+#elif defined(Q_OS_UNIX)
+    return ProfilePlatform::Linux;
+#else
+    static_assert(false, "Implement this for another OS!");
+#endif
+}
+
+QStringList PDFCMSManager::getSystemProfileDirectories(ProfilePlatform platform, const QString& homeDirectory, const QString& dataHome, const QString& dataDirectories)
+{
+    // A pure function of its arguments: the paths of Linux and macOS are absolute when they start with '/'
+    // (so a test on Windows checks them too); a duplicate keeps its first place
+    QStringList directories;
+    auto addDirectory = [&directories](const QString& path)
+    {
+        const QString cleanPath = QDir::cleanPath(path);
+        if (!directories.contains(cleanPath))
+        {
+            directories << cleanPath;
+        }
+    };
+    auto isAbsolute = [](const QString& path) { return path.startsWith(QLatin1Char('/')); };
+
+    const QString home = isAbsolute(homeDirectory) ? QDir::cleanPath(homeDirectory) : QString();
+    switch (platform)
+    {
+        case ProfilePlatform::Windows:
+            // The color system of Windows lists its profiles (getInstalledWindowsColorProfiles)
+            break;
+
+        case ProfilePlatform::Linux:
+        {
+            // ICC Profiles in X and colord: the folder of the system; XDG Base Directory specification: the
+            // folder of the data of the user ($XDG_DATA_HOME, default ~/.local/share; a relative value is
+            // invalid and ignored) and the folders of the data of the system ($XDG_DATA_DIRS, default
+            // /usr/local/share:/usr/share; a relative entry is ignored); the legacy folder of the user
+            addDirectory(QStringLiteral("/usr/share/color/icc"));
+
+            QString userData = isAbsolute(dataHome) ? dataHome : QString();
+            if (userData.isEmpty() && !home.isEmpty())
+            {
+                userData = home + QStringLiteral("/.local/share");
+            }
+            if (!userData.isEmpty())
+            {
+                addDirectory(userData + QStringLiteral("/icc"));
+            }
+
+            QStringList systemData = dataDirectories.split(QLatin1Char(':'), Qt::SkipEmptyParts);
+            if (systemData.isEmpty())
+            {
+                systemData = QStringList({ QStringLiteral("/usr/local/share"), QStringLiteral("/usr/share") });
+            }
+            for (const QString& data : systemData)
+            {
+                if (isAbsolute(data))
+                {
+                    addDirectory(data + QStringLiteral("/color/icc"));
+                }
+            }
+
+            if (!home.isEmpty())
+            {
+                addDirectory(home + QStringLiteral("/.color/icc"));
+            }
+            addDirectory(QStringLiteral("/var/lib/colord/icc"));
+            break;
+        }
+
+        case ProfilePlatform::MacOS:
+        {
+            // The folders of ColorSync: of the user, of the computer, of the system, of the network
+            if (!home.isEmpty())
+            {
+                addDirectory(home + QStringLiteral("/Library/ColorSync/Profiles"));
+            }
+            addDirectory(QStringLiteral("/Library/ColorSync/Profiles"));
+            addDirectory(QStringLiteral("/System/Library/ColorSync/Profiles"));
+            addDirectory(QStringLiteral("/Network/Library/ColorSync/Profiles"));
+            break;
+        }
+    }
+
+    return directories;
+}
+
+QStringList PDFCMSManager::getSystemProfileDirectories()
+{
+    return getSystemProfileDirectories(getCurrentProfilePlatform(), QDir::homePath(), qEnvironmentVariable("XDG_DATA_HOME"), qEnvironmentVariable("XDG_DATA_DIRS"));
+}
+
+QStringList PDFCMSManager::findProfileFiles(const QStringList& directories, const QStringList& nameFilters, int maximumDepth, int maximumFiles)
+{
+    QStringList files;
+    QSet<QString> visitedDirectories;
+    QSet<QString> visitedFiles;
+
+    // Breadth first and iterative (a deep tree never deepens the stack); the queue holds at most the folders,
+    // which may still be read
+    std::deque<std::pair<QString, int>> queue;
+    for (const QString& directory : directories)
+    {
+        if (!directory.isEmpty() && queue.size() < size_t(MAXIMUM_PROFILE_DIRECTORIES))
+        {
+            queue.emplace_back(QDir(directory).absolutePath(), 0);
+        }
+    }
+
+    int readDirectories = 0;
+    while (!queue.empty() && files.size() < maximumFiles && readDirectories < MAXIMUM_PROFILE_DIRECTORIES)
+    {
+        const auto [path, depth] = queue.front();
+        queue.pop_front();
+
+        // One visited set of the canonical paths for the whole walk: a cycle of symbolic links, a folder
+        // given twice or reached by two paths is read once
+        const QFileInfo info(path);
+        const QString canonicalPath = info.isDir() ? info.canonicalFilePath() : QString();
+        if (canonicalPath.isEmpty() || visitedDirectories.contains(canonicalPath))
+        {
+            continue;
+        }
+        visitedDirectories.insert(canonicalPath);
+        ++readDirectories;
+
+        const QDir directory(path);
+        for (const QString& fileName : directory.entryList(nameFilters, QDir::Files | QDir::Readable | QDir::NoDotAndDotDot, QDir::Name))
+        {
+            const QString filePath = directory.absoluteFilePath(fileName);
+            const QString canonicalFilePath = QFileInfo(filePath).canonicalFilePath();
+            if (canonicalFilePath.isEmpty() || visitedFiles.contains(canonicalFilePath))
+            {
+                continue;
+            }
+            visitedFiles.insert(canonicalFilePath);
+            files << filePath;
+
+            if (files.size() >= maximumFiles)
+            {
+                break;
+            }
+        }
+
+        if (depth < maximumDepth)
+        {
+            for (const QString& subdirectory : directory.entryList(QDir::Dirs | QDir::Readable | QDir::NoDotAndDotDot, QDir::Name))
+            {
+                if (readDirectories + int(queue.size()) >= MAXIMUM_PROFILE_DIRECTORIES)
+                {
+                    break;
+                }
+                queue.emplace_back(directory.absoluteFilePath(subdirectory), depth + 1);
+            }
+        }
+    }
+
+    return files;
+}
+
+/// Cache of the external profiles of the process (PDFCMSManager::setExternalProfilesCacheEnabled)
+class PDFCMSExternalProfilesCache
+{
+public:
+    /// Largest number of the profile directories kept
+    static constexpr size_t MAXIMUM_DIRECTORIES = 8;
+
+    static PDFCMSExternalProfilesCache& getInstance()
+    {
+        static PDFCMSExternalProfilesCache cache;
+        return cache;
+    }
+
+    std::atomic_bool isEnabled = false;
+    QMutex mutex;
+    std::map<QString, PDFColorProfileIdentifiers> profiles;
+};
+
+void PDFCMSManager::setExternalProfilesCacheEnabled(bool enabled)
+{
+    PDFCMSExternalProfilesCache& cache = PDFCMSExternalProfilesCache::getInstance();
+    cache.isEnabled = enabled;
+    if (!enabled)
+    {
+        clearExternalProfilesCache();
+    }
+}
+
+bool PDFCMSManager::isExternalProfilesCacheEnabled()
+{
+    return PDFCMSExternalProfilesCache::getInstance().isEnabled;
+}
+
+void PDFCMSManager::clearExternalProfilesCache()
+{
+    PDFCMSExternalProfilesCache& cache = PDFCMSExternalProfilesCache::getInstance();
+    QMutexLocker locker(&cache.mutex);
+    cache.profiles.clear();
+}
+
 PDFColorProfileIdentifiers PDFCMSManager::getExternalProfilesImpl() const
 {
-    PDFColorProfileIdentifiers result;
+    PDFCMSExternalProfilesCache& cache = PDFCMSExternalProfilesCache::getInstance();
+    if (!cache.isEnabled)
+    {
+        return listExternalProfiles();
+    }
 
-    QStringList directories(m_settings.profileDirectory);
+    // The profiles are listed once (also by the managers of other threads, which
+    // wait for the list); the lock of a manager is never taken under this lock.
+    // The key is every folder, which the list reads: the folder of the settings and
+    // the folders of the system (they depend on the home folder and the environment)
+    QMutexLocker locker(&cache.mutex);
+    const QString key = QStringList(QStringList({ m_settings.profileDirectory }) + getSystemProfileDirectories()).join(QChar(0));
+    auto it = cache.profiles.find(key);
+    if (it != cache.profiles.end())
+    {
+        return it->second;
+    }
+
+    if (cache.profiles.size() >= PDFCMSExternalProfilesCache::MAXIMUM_DIRECTORIES)
+    {
+        cache.profiles.clear();
+    }
+
+    PDFColorProfileIdentifiers result = listExternalProfiles();
+    cache.profiles[key] = result;
+    return result;
+}
+
+PDFColorProfileIdentifiers PDFCMSManager::listExternalProfiles() const
+{
+    PDFColorProfileIdentifiers result;
 
 #if defined(Q_OS_WIN)
     PDFColorProfileIdentifiers windowsProfiles = getInstalledWindowsColorProfiles();
     result.insert(result.end(), std::make_move_iterator(windowsProfiles.begin()), std::make_move_iterator(windowsProfiles.end()));
-#elif defined(Q_OS_UNIX)
-    QDir directory(QStringLiteral("/usr/share/color/icc"));
-    if (directory.exists())
-    {
-        QStringList colorDirectories = directory.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
-        for (const QString& colorDirectory : colorDirectories)
-        {
-            QString colorDirectoryName = directory.absoluteFilePath(colorDirectory);
-            directories << QDir::fromNativeSeparators(colorDirectoryName);
-        }
-    }
-#else
-    static_assert(false, "Implement this for another OS!");
 #endif
-    for (const QString& directory : directories)
+
+    // The folder of the settings: its own files *.icc (Settings › Color management checks its limits), then the
+    // folders of the system with their subfolders (Linux, macOS; owner 18. 11. 2026) - a file reached by both
+    // is read once
+    QStringList files = findProfileFiles(QStringList({ m_settings.profileDirectory }), QStringList({ QStringLiteral("*.icc") }), 0, MAXIMUM_PROFILE_FILES);
+    QSet<QString> canonicalFiles;
+    for (const QString& file : files)
     {
-        PDFColorProfileIdentifiers externalProfiles = getExternalColorProfiles(directory);
-        result.insert(result.end(), externalProfiles.begin(), externalProfiles.end());
+        canonicalFiles.insert(QFileInfo(file).canonicalFilePath());
     }
 
+    const QStringList systemFiles = findProfileFiles(getSystemProfileDirectories(), QStringList({ QStringLiteral("*.icc"), QStringLiteral("*.icm") }),
+                                                     MAXIMUM_PROFILE_DIRECTORY_DEPTH, MAXIMUM_PROFILE_FILES - int(files.size()));
+    for (const QString& file : systemFiles)
+    {
+        if (!canonicalFiles.contains(QFileInfo(file).canonicalFilePath()))
+        {
+            files << file;
+        }
+    }
+
+    PDFColorProfileIdentifiers externalProfiles = readExternalColorProfiles(files);
+    result.insert(result.end(), std::make_move_iterator(externalProfiles.begin()), std::make_move_iterator(externalProfiles.end()));
     return result;
 }
 
@@ -2218,3 +2808,5 @@ PDFColorComponentMatrix_3x3 PDFChromaticAdaptationXYZ::createWhitepointChromatic
 }
 
 }   // namespace pdf
+
+#include "moc_pdfcms.cpp"

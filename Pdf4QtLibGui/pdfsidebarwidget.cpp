@@ -90,7 +90,6 @@ PDFSidebarWidget::PDFSidebarWidget(pdf::PDFDrawWidgetProxy* proxy,
     m_notesTreeModel(nullptr),
     m_notesSortProxyTreeModel(nullptr),
     m_document(nullptr),
-    m_optionalContentActivity(nullptr),
     m_attachmentsTreeModel(nullptr)
 {
     ui->setupUi(this);
@@ -251,7 +250,7 @@ void PDFSidebarWidget::setDocument(const pdf::PDFModifiedDocument& document, con
 
     // Update optional content
     m_optionalContentTreeModel->setDocument(document);
-    m_optionalContentTreeModel->setActivity(m_optionalContentActivity);
+    m_optionalContentTreeModel->setActivity(m_optionalContentActivity.data());
     ui->optionalContentTreeView->expandAll();
 
     // Update attachments
@@ -819,12 +818,12 @@ void PDFSidebarWidget::updateNotes()
         pdf::PDFAnnotationManager annotationManager(m_proxy->getFontCache(),
                                                     m_proxy->getIccProfileCache(),
                                                     m_proxy->getCMSManager(),
-                                                    m_optionalContentActivity,
+                                                    m_optionalContentActivity.data(),
                                                     pdf::PDFMeshQualitySettings(),
                                                     m_proxy->getFeatures(),
                                                     pdf::PDFAnnotationManager::Target::View,
                                                     nullptr);
-        annotationManager.setDocument(pdf::PDFModifiedDocument(const_cast<pdf::PDFDocument*>(m_document), m_optionalContentActivity));
+        annotationManager.setDocument(pdf::PDFModifiedDocument(const_cast<pdf::PDFDocument*>(m_document), m_optionalContentActivity.data()));
 
         pdf::PDFInteger pageCount = m_document->getCatalog()->getPageCount();
         for (pdf::PDFInteger pageIndex = 0; pageIndex < pageCount; ++pageIndex)
@@ -1412,7 +1411,7 @@ void PDFSidebarWidget::insertOutlineItem()
         ui->outlineTreeView->setFocus();
         ui->outlineTreeView->edit(proxyInsertIndex);
 
-        // Item is removed again, when its naming is cancelled - track it only,
+        // Item is removed again, when its naming is canceled - track it only,
         // when the editor has really been opened
         if (ui->outlineTreeView->isPersistentEditorOpen(proxyInsertIndex))
         {
@@ -1447,13 +1446,13 @@ void PDFSidebarWidget::finishOutlineItemCreation(QAbstractItemDelegate::EndEditH
         return;
     }
 
-    // Item has just been created by the user - if the naming has been cancelled,
+    // Item has just been created by the user - if the naming has been canceled,
     // or no title has been given, then remove the item again, so an accidentally
     // triggered action leaves no trace in the document
-    const bool isCancelled = hint == QAbstractItemDelegate::RevertModelCache;
+    const bool isCanceled = hint == QAbstractItemDelegate::RevertModelCache;
     const bool isTitleEmpty = newItemIndex.data(Qt::DisplayRole).toString().trimmed().isEmpty();
 
-    if (isCancelled || isTitleEmpty)
+    if (isCanceled || isTitleEmpty)
     {
         // Creation of the item has not been propagated to the document at all,
         // so removing the item restores the original state and nothing needs to
@@ -1882,7 +1881,7 @@ void PDFSidebarWidget::onOutlineItemsChanged()
         builder.setOutline(m_outlineTreeModel->getRootOutlineItem());
 
         pdf::PDFDocumentPointer pointer(new pdf::PDFDocument(builder.build()));
-        pdf::PDFModifiedDocument document(qMove(pointer), m_optionalContentActivity, pdf::PDFModifiedDocument::None);
+        pdf::PDFModifiedDocument document(qMove(pointer), m_optionalContentActivity.data(), pdf::PDFModifiedDocument::None);
         Q_EMIT documentModified(qMove(document));
     }
 }
@@ -2010,3 +2009,5 @@ void PDFSidebarWidget::onNotesItemClicked(const QModelIndex& index)
 }
 
 }   // namespace pdfviewer
+
+#include "moc_pdfsidebarwidget.cpp"

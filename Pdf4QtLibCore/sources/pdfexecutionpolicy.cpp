@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfexecutionpolicy.h"
+#include "pdfsignaturehandler.h"
 
 #include <QThread>
 #include <QCoreApplication>
@@ -122,8 +123,23 @@ void PDFExecutionPolicy::endProcessingContentStream()
     --s_execution_policy.policy.m_contentStreamsCount;
 }
 
+void PDFExecutionPolicy::releaseThreadResources()
+{
+    PDFSignatureHandler::releaseThreadResources();
+}
+
 void PDFExecutionPolicy::finalize()
 {
+    // The jobs of the global pool first (they are canceled, not waited for, by the tool, the
+    // runner or the page, which started them): a job still running in the destructor of
+    // QGuiApplication starts the parts of a QImage conversion in the thread pool of Qt GUI,
+    // which that destructor deletes (a crash at the exit). A job may start tasks of the two
+    // pools of the policy, so it ends before them. After the end of the application there is
+    // no global pool (nullptr).
+    if (QThreadPool* globalPool = QThreadPool::globalInstance())
+    {
+        globalPool->waitForDone();
+    }
     s_execution_policy.auxiliary.waitForDone();
     s_execution_policy.primary.waitForDone();
 }

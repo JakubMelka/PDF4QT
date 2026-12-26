@@ -29,6 +29,7 @@
 #include "pdfocrdocumentrunner.h"
 #include "pdfocrcompression.h"
 #include "pdfimageoptimizer.h"
+#include "pdfbitonaldocumentcreator.h"
 #include "pdfscanpreparation.h"
 #include "pdfocrconfiguration.h"
 #include "pdfocrpagepreparer.h"
@@ -77,7 +78,9 @@
 #include <QThread>
 #include <QSemaphore>
 
+#include <map>
 #include <random>
+#include <set>
 #include <numbers>
 #include <stdexcept>
 
@@ -191,10 +194,13 @@ private:
         }
     }
 
-    QTcpServer m_server;
     QHash<QString, Response> m_responses;
     QHash<QString, int> m_requestCounts;
     QHash<QTcpSocket*, QByteArray> m_buffers;
+
+    // Destroyed first: the server deletes its open sockets, whose signal disconnected
+    // still reaches the slot above, which needs the buffers
+    QTcpServer m_server;
 };
 
 /// Image of the image documents of the compression tests
@@ -216,6 +222,22 @@ public:
     /// Directory with the built-in OCR data of the build tree (the language models are
     /// extracted there from the archives of the repository by CMake)
     static QString getSourceOcrDirectory();
+
+    /// Multiplier of the time limits: PDF4QT_TEST_TIMEOUT_FACTOR, or 20 under valgrind
+    static int getTimeoutFactor()
+    {
+        bool ok = false;
+        const int factor = qEnvironmentVariableIntValue("PDF4QT_TEST_TIMEOUT_FACTOR", &ok);
+        if (ok && factor > 0)
+        {
+            return qMin(factor, 1000);
+        }
+        if (qEnvironmentVariable("LD_PRELOAD").contains(QLatin1String("vgpreload")))
+        {
+            return 20;
+        }
+        return 1;
+    }
 
 #ifdef PDF4QT_OCR_TESSERACT
     static size_t getLevenshteinDistance(const QStringList& first, const QStringList& second);
@@ -328,6 +350,7 @@ private slots:
     void renderedGeometryRoundTrip();
     void idempotentApplyAndRemove();
     void pageAnalysisAndPolicy();
+    void pageAnalysisUnmappedCharacters();
     void annotationsAndRedactions();
     void jobCancellation();
     void pageErrorAndRetry();
@@ -358,13 +381,16 @@ private slots:
     void pageTimeout();
     void jobProgressIsMonotonic();
     void stoppedJobDoesNotPrepareEngine();
-    void memoryWaitHonoursPageDeadline();
+    void memoryWaitHonorsPageDeadline();
     void downloadVerificationThread();
     void memoryBudgetAndEngineLimits();
     void regionRotationOverride();
+    void regionSplitUndoRestoresPage();
+    void regionOverWordsOfBlock_data();
+    void regionOverWordsOfBlock();
     void runtimeSetLease();
     void modelDependenciesAndCompatibility();
-    // [tests: extensions of OCR_PLAN.md]
+    // [tests: extensions of OCR]
     void dictionaryInformation();
     void tesseractDictionaryInformation();
     void structuredExport();
@@ -376,6 +402,10 @@ private slots:
     void compressionSharedImageResolution();
     void compressionWithTextLayer();
     void optimizeImagesKeepsLayer();
+    void bitonalImagesKeepsLayer();
+    void layerOfOlderFingerprintMarker();
+    void fingerprintStability();
+    void documentRunnerOlderLayer();
     void tesseractAfterDeskew();
     void perspectiveCorrection();
     void documentRunner();
@@ -395,6 +425,11 @@ private:
     };
 
     static PDFDocument createDocument(const std::vector<PageSpec>& pages);
+
+    /// Returns the file of a document with a layer of page 0 in uncompressed streams with another stored fingerprint: the
+    /// entry /PageFingerprint and the private data of the layer, which also holds it, with their hash /DataHash. The
+    /// lengths stay. An empty array, when the file does not have the values as they are expected.
+    static QByteArray writeWithStoredFingerprint(const PDFDocument& document, const QByteArray& storedFingerprint);
     static PDFDocument createImageDocument(const QImage& image, QSizeF pageSize);
     static QByteArray write(const PDFDocument& document);
     static PDFDocument read(const QByteArray& data);
@@ -402,6 +437,8 @@ private:
     static PDFTextLayout extractLayout(const PDFDocument& document, PDFInteger pageIndex);
     static PDFOCRPageResult createSampleResult(PDFInteger pageIndex, const std::vector<std::pair<QString, QRectF>>& words, PDFOCRConfidenceLevel level = PDFOCRConfidenceLevel::Word);
     static PDFOCRWord makeWord(PDFOCRPageResult& result, const QString& text, const QRectF& rect, std::optional<double> confidence);
+    static PDFOCRPageResult createRegionPage(const QRectF& regionRect, int* regionId);
+    static QString getBlockTexts(const PDFOCRPageResult& page);
     static QRect findDarkBoundingBox(const QImage& image);
     static PDFDocumentPointer applyResults(const PDFDocument& document, const std::vector<PDFOCRPageResult>& results, const PDFOCRTextLayerWriter::Options& options, PDFOCRTextLayerWriter::Report* report);
 
@@ -558,6 +595,26 @@ PDFDocument OCRTest::createImageDocument(const QImage& image, QSizeF pageSize)
     factory.endDictionary();
     builder.mergeTo(pageReference, factory.takeObject());
     return builder.build();
+}
+
+QByteArray OCRTest::writeWithStoredFingerprint(const PDFDocument& document, const QByteArray& storedFingerprint)
+{
+    const PDFOCRTextLayerWriter::LayerInfo info = PDFOCRTextLayerWriter::readLayerInfo(&document, 0);
+    const QByteArray layerData = document.getDecodedStream(document.getObjectByReference(info.dataReference).getStream());
+    const QByteArray currentHex = info.pageFingerprint.toHex();
+    QByteArray storedLayerData = layerData;
+    storedLayerData.replace(currentHex, storedFingerprint);
+
+    QByteArray file = write(document);
+    const QByteArray layerDataHash = QCryptographicHash::hash(layerData, QCryptographicHash::Sha256).toHex();
+    if (storedLayerData == layerData || file.count(currentHex) != 2 || file.count(layerDataHash) != 1)
+    {
+        return QByteArray();
+    }
+
+    file.replace(currentHex, storedFingerprint);
+    file.replace(layerDataHash, QCryptographicHash::hash(storedLayerData, QCryptographicHash::Sha256).toHex());
+    return file;
 }
 
 QByteArray OCRTest::write(const PDFDocument& document)
@@ -2105,6 +2162,103 @@ void OCRTest::pageAnalysisAndPolicy()
     QCOMPARE(PDFOCRPagePreparer::getPageLabel(&document, 0), QString());
 }
 
+void OCRTest::pageAnalysisUnmappedCharacters()
+{
+    // A character without a unicode mapping is a glyph, whose code has no text. The font is the
+    // embedded TrueType program LiberationSans-Regular of the resources of the library, without
+    // /ToUnicode; its "post" table has the glyphs four.sups and alt_plussign. /Differences names
+    // them for the codes 65 and 66: the text of four.sups is 4 (the suffix is dropped, Adobe
+    // Glyph List Specification) though the name is no key of a glyph - it is mapped; neither
+    // "alt" nor "plussign" is a name of a glyph list - the code 66 is not mapped. The code 67 is
+    // C of the base encoding.
+    QFile fontFile(QStringLiteral(":/fonts/liberation-fonts-ttf/LiberationSans-Regular.ttf"));
+    QVERIFY(fontFile.open(QFile::ReadOnly));
+    QByteArray fontProgram = fontFile.readAll();
+    QVERIFY(!fontProgram.isEmpty());
+
+    auto dictionaryObject = [](std::initializer_list<std::pair<const char*, PDFObject>> entries)
+    {
+        PDFDictionaryBuilder dictionary;
+        for (const auto& [key, value] : entries)
+        {
+            dictionary.addEntry(PDFInplaceOrMemoryString(key), PDFObject(value));
+        }
+        return PDFObject::createDictionary(std::move(dictionary));
+    };
+
+    PDFDocumentBuilder builder;
+    const PDFObjectReference pageReference = builder.appendPage(QRectF(0, 0, 300, 200));
+
+    PDFDictionaryBuilder fontFileDictionary;
+    fontFileDictionary.addEntry(PDFInplaceOrMemoryString("Length1"), PDFObject::createInteger(fontProgram.size()));
+    fontFileDictionary.addEntry(PDFInplaceOrMemoryString(PDF_STREAM_DICT_LENGTH), PDFObject::createInteger(fontProgram.size()));
+    const PDFObjectReference fontFileReference = builder.addObject(PDFObject::createStream(PDFStream(std::move(fontFileDictionary), std::move(fontProgram))));
+
+    PDFArrayBuilder fontBox;
+    for (const PDFInteger value : { -544, -303, 1302, 980 })
+    {
+        fontBox.appendItem(PDFObject::createInteger(value));
+    }
+
+    PDFArrayBuilder differences;
+    differences.appendItem(PDFObject::createInteger(65));
+    differences.appendItem(PDFObject::createName("four.sups"));
+    differences.appendItem(PDFObject::createName("alt_plussign"));
+
+    PDFArrayBuilder widths;
+    for (int i = 0; i < 3; ++i)
+    {
+        widths.appendItem(PDFObject::createInteger(600));
+    }
+
+    const PDFObject fontDescriptor = dictionaryObject({ { "Type", PDFObject::createName("FontDescriptor") },
+                                                        { "FontName", PDFObject::createName("LiberationSans") },
+                                                        { "Flags", PDFObject::createInteger(32) },
+                                                        { "FontBBox", PDFObject::createArray(std::move(fontBox)) },
+                                                        { "ItalicAngle", PDFObject::createInteger(0) },
+                                                        { "Ascent", PDFObject::createInteger(905) },
+                                                        { "Descent", PDFObject::createInteger(-212) },
+                                                        { "CapHeight", PDFObject::createInteger(729) },
+                                                        { "StemV", PDFObject::createInteger(80) },
+                                                        { "FontFile2", PDFObject::createReference(fontFileReference) } });
+    const PDFObject encoding = dictionaryObject({ { "Type", PDFObject::createName("Encoding") },
+                                                  { "BaseEncoding", PDFObject::createName("WinAnsiEncoding") },
+                                                  { "Differences", PDFObject::createArray(std::move(differences)) } });
+    const PDFObject font = dictionaryObject({ { "Type", PDFObject::createName("Font") },
+                                              { "Subtype", PDFObject::createName("TrueType") },
+                                              { "BaseFont", PDFObject::createName("LiberationSans") },
+                                              { "FirstChar", PDFObject::createInteger(65) },
+                                              { "LastChar", PDFObject::createInteger(67) },
+                                              { "Widths", PDFObject::createArray(std::move(widths)) },
+                                              { "FontDescriptor", fontDescriptor },
+                                              { "Encoding", encoding } });
+    const PDFObjectReference fontReference = builder.addObject(font);
+
+    // Three glyphs four.sups, one glyph alt_plussign, one letter C
+    QByteArray content = "BT /F1 12 Tf 20 150 Td (AAABC) Tj ET";
+    PDFDictionaryBuilder contentDictionary;
+    contentDictionary.addEntry(PDFInplaceOrMemoryString(PDF_STREAM_DICT_LENGTH), PDFObject::createInteger(content.size()));
+    const PDFObjectReference contentReference = builder.addObject(PDFObject::createStream(PDFStream(std::move(contentDictionary), std::move(content))));
+
+    PDFDictionaryBuilder resources;
+    resources.addEntry(PDFInplaceOrMemoryString("Font"), dictionaryObject({ { "F1", PDFObject::createReference(fontReference) } }));
+    PDFDictionaryBuilder pageUpdate;
+    pageUpdate.addEntry(PDFInplaceOrMemoryString("Contents"), PDFObject::createReference(contentReference));
+    pageUpdate.addEntry(PDFInplaceOrMemoryString("Resources"), PDFObject::createDictionary(std::move(resources)));
+    builder.mergeTo(pageReference, PDFObject::createDictionary(std::move(pageUpdate)));
+
+    PDFDocument document = builder.build();
+    RenderingContext context(&document);
+    PDFOCRPagePreparer preparer = context.createPreparer(&document);
+
+    const PDFOCRPageAnalysis analysis = preparer.analyze(0, nullptr);
+
+    // The characters of the page: 4, 4, 4 and C; the glyph alt_plussign has no text
+    QCOMPARE(analysis.visibleCharacterCount, 4);
+    QCOMPARE(analysis.unmappedCharacterCount, 1);
+    QVERIFY(analysis.contentClass == PDFOCRPageContentClass::Ambiguous);
+}
+
 // -------------------------------------------------------------------------
 // AT-19: annotations and redactions
 // -------------------------------------------------------------------------
@@ -2270,11 +2424,11 @@ void OCRTest::jobCancellation()
 
     QTRY_VERIFY_WITH_TIMEOUT(summary.has_value(), 10000);
     QVERIFY(timer.elapsed() < 5000);
-    QVERIFY(summary->cancelled);
+    QVERIFY(summary->canceled);
     QCOMPARE(int(results.size()), 4);
     for (const PDFOCRPageResult& result : results)
     {
-        QCOMPARE(result.state, PDFOCRPageState::Cancelled);
+        QCOMPARE(result.state, PDFOCRPageState::Canceled);
         QVERIFY(!result.hasResult());
     }
     QVERIFY(!controller.isRunning());
@@ -3660,7 +3814,7 @@ void OCRTest::qualityAndPerformanceBenchmark()
         timer.start();
         controller.stop();
         QTRY_VERIFY_WITH_TIMEOUT(summary.has_value(), 60000);
-        report << QStringLiteral("Cancellation latency during the recognition: %1 ms (cancelled: %2)").arg(timer.elapsed()).arg(summary->cancelled ? QStringLiteral("yes") : QStringLiteral("finished before the stop"));
+        report << QStringLiteral("Cancellation latency during the recognition: %1 ms (canceled: %2)").arg(timer.elapsed()).arg(summary->canceled ? QStringLiteral("yes") : QStringLiteral("finished before the stop"));
         controller.waitForFinished();
     }
 
@@ -4064,7 +4218,24 @@ void OCRTest::documentObjectsPreserved()
     PDFDocument saved = read(write(*applied));
     PDFDocument savedOriginal = read(write(document));
 
-    // Every object of the original is unchanged, except the dictionary of the written page
+    // Every object of the original is unchanged, except the dictionary of the written page.
+    // PDFDocumentBuilder::build writes the current time into ModDate of the document information
+    // (in whole seconds), so the document information is compared without it - the two builds
+    // fall into different seconds now and then.
+    const PDFObject& infoObject = document.getTrailerDictionary()->get("Info");
+    const PDFObjectReference infoReference = infoObject.isReference() ? infoObject.getReference() : PDFObjectReference();
+    auto withoutModificationDate = [](const PDFDocument& owner, const PDFObject& object)
+    {
+        const PDFDictionary* dictionary = owner.getDictionaryFromObject(object);
+        if (!dictionary)
+        {
+            return object;
+        }
+        PDFDictionaryBuilder builder(*dictionary);
+        builder.removeEntry("ModDate");
+        return PDFObject::createDictionary(std::move(builder));
+    };
+
     const PDFObjectStorage::PDFObjects& originalObjects = document.getStorage().getObjects();
     int changed = 0;
     for (size_t i = 0; i < originalObjects.size(); ++i)
@@ -4072,6 +4243,15 @@ void OCRTest::documentObjectsPreserved()
         const PDFObjectReference reference(PDFInteger(i), originalObjects[i].generation);
         if (originalObjects[i].object.isNull() || reference == pageReference)
         {
+            continue;
+        }
+        if (reference == infoReference)
+        {
+            if (!(withoutModificationDate(*applied, applied->getObjectByReference(reference)) == withoutModificationDate(document, originalObjects[i].object)))
+            {
+                ++changed;
+                qWarning() << "changed document information" << reference.objectNumber;
+            }
             continue;
         }
         if (!(applied->getObjectByReference(reference) == originalObjects[i].object))
@@ -4880,7 +5060,7 @@ void OCRTest::phraseFindAndReplace()
     QCOMPARE(words[1]->reviewState, PDFOCRReviewState::Unreviewed);
     QCOMPARE(session.getPage(1)->blocks[0].lines[0].getText(), QStringLiteral("quick brown"));
 
-    // Single word hits keep the current behaviour (text of the word is changed in place)
+    // Single word hits keep the current behavior (text of the word is changed in place)
     QCOMPARE(session.replaceAll({ 0 }, QStringLiteral("own"), QStringLiteral("ight"), options), 1);
     QCOMPARE(session.getPage(0)->findWord(brownId)->text, QStringLiteral("bright"));
     session.undo();
@@ -4913,10 +5093,10 @@ void OCRTest::projectKeepsPageOutcomes()
     skipped.skipReason = QStringLiteral("page has text");
     session.setPageResult(skipped);
 
-    PDFOCRPageResult cancelled;
-    cancelled.pageIndex = 2;
-    cancelled.state = PDFOCRPageState::Cancelled;
-    session.setPageResult(cancelled);
+    PDFOCRPageResult canceled;
+    canceled.pageIndex = 2;
+    canceled.state = PDFOCRPageState::Canceled;
+    session.setPageResult(canceled);
 
     PDFOCRPageResult failed;
     failed.pageIndex = 3;
@@ -4938,7 +5118,7 @@ void OCRTest::projectKeepsPageOutcomes()
     QCOMPARE(project.pages.size(), size_t(5));
     QCOMPARE(project.pages.at(1).state, PDFOCRPageState::Skipped);
     QCOMPARE(project.pages.at(1).skipReason, QStringLiteral("page has text"));
-    QCOMPARE(project.pages.at(2).state, PDFOCRPageState::Cancelled);
+    QCOMPARE(project.pages.at(2).state, PDFOCRPageState::Canceled);
     QCOMPARE(project.pages.at(3).state, PDFOCRPageState::Error);
     QCOMPARE(project.pages.at(3).error.message, QStringLiteral("took too long"));
     QCOMPARE(project.pages.at(4).state, PDFOCRPageState::NoText);
@@ -4954,7 +5134,7 @@ void OCRTest::projectKeepsPageOutcomes()
     QCOMPARE(loaded.getPages(), (std::vector<PDFInteger>{ 0, 1, 2, 3, 4 }));
     QCOMPARE(loaded.getPage(1)->state, PDFOCRPageState::Skipped);
     QCOMPARE(loaded.getPage(1)->skipReason, QStringLiteral("page has text"));
-    QCOMPARE(loaded.getPage(2)->state, PDFOCRPageState::Cancelled);
+    QCOMPARE(loaded.getPage(2)->state, PDFOCRPageState::Canceled);
     QCOMPARE(loaded.getPage(3)->state, PDFOCRPageState::Error);
     QCOMPARE(loaded.getPage(3)->error.code, PDFOCRErrorCode::Timeout);
     QCOMPARE(loaded.getPage(3)->error.message, QStringLiteral("took too long"));
@@ -4976,7 +5156,7 @@ void OCRTest::projectKeepsPageOutcomes()
     QCOMPARE(report.noTextDescriptions.size(), qsizetype(1));
     QVERIFY(report.noTextDescriptions[0].startsWith(PDFTranslationContext::tr("Page %1").arg(5)));
     QVERIFY(report.noTextDescriptions[0].contains(QStringLiteral("blank page")));
-    QCOMPARE(PDFOCRTextExporter::getPageStateDescription(*loaded.getPage(2)), PDFTranslationContext::tr("recognition was cancelled"));
+    QCOMPARE(PDFOCRTextExporter::getPageStateDescription(*loaded.getPage(2)), PDFTranslationContext::tr("recognition was canceled"));
 }
 
 // -------------------------------------------------------------------------
@@ -5638,16 +5818,16 @@ void OCRTest::stoppedJobDoesNotPrepareEngine()
     QTRY_VERIFY_WITH_TIMEOUT(summary.has_value(), 10000);
     controller.waitForFinished();
     QCOMPARE(factory->m_prepareCount->load(), 0);
-    QVERIFY(summary->cancelled);
+    QVERIFY(summary->canceled);
     QVERIFY(!summary->criticalError);
     QCOMPARE(results.size(), size_t(2));
     for (const PDFOCRPageResult& result : results)
     {
-        QCOMPARE(result.state, PDFOCRPageState::Cancelled);
+        QCOMPARE(result.state, PDFOCRPageState::Canceled);
     }
 }
 
-void OCRTest::memoryWaitHonoursPageDeadline()
+void OCRTest::memoryWaitHonorsPageDeadline()
 {
     // One A4 page at 200 DPI needs about 46 MB (three copies of the raster), so only one
     // page fits into the budget of 64 MB. The first page holds the memory in an engine,
@@ -5659,13 +5839,16 @@ void OCRTest::memoryWaitHonoursPageDeadline()
     PDFDocument document = createDocument({ spec, spec });
     RenderingContext context(&document);
 
+    // The deadline of a page and the times around it scale with the slowdown of a
+    // checked run (the rendering of a page takes longer than 1 s under valgrind)
+    const int factor = OCRTestHelper::getTimeoutFactor();
     std::atomic<int> calls = { 0 };
     m_testEngine->setRecognitionDelay(0);
-    m_testEngine->setHandler([&calls](const PDFOCRRecognitionInput& input, const PDFOperationControl*)
+    m_testEngine->setHandler([&calls, factor](const PDFOCRRecognitionInput& input, const PDFOperationControl*)
     {
         if (calls.fetch_add(1) == 0)
         {
-            QThread::msleep(3000);
+            QThread::msleep(3000 * factor);
         }
 
         PDFOCRRecognitionOutput output;
@@ -5683,7 +5866,7 @@ void OCRTest::memoryWaitHonoursPageDeadline()
     description.configuration.detectBlankPages = false;
     description.configuration.dpi = 200;
     description.configuration.memoryBudget = qint64(64) << 20;
-    description.configuration.pageTimeoutSeconds = 1;
+    description.configuration.pageTimeoutSeconds = factor;
     description.models.dataPath = QStringLiteral("/none");
     description.models.languages = { QStringLiteral("eng") };
     for (PDFInteger page : { 0, 1 })
@@ -5702,7 +5885,7 @@ void OCRTest::memoryWaitHonoursPageDeadline()
 
     int generation = 0;
     QVERIFY(controller.start(description, &generation));
-    QTRY_VERIFY_WITH_TIMEOUT(summary.has_value(), 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(summary.has_value(), 20000 * factor);
     controller.waitForFinished();
     QCOMPARE(summary->workerCount, 2);
     QCOMPARE(results.size(), size_t(2));
@@ -5712,7 +5895,7 @@ void OCRTest::memoryWaitHonoursPageDeadline()
         return result.error.code == PDFOCRErrorCode::Timeout && result.error.step == PDFTranslationContext::tr("Rendering");
     });
     QVERIFY(waitingPage != results.cend());
-    QVERIFY2(waitingPage->elapsedMilliseconds < 2500, qPrintable(QString::number(waitingPage->elapsedMilliseconds)));
+    QVERIFY2(waitingPage->elapsedMilliseconds < 2500 * factor, qPrintable(QString::number(waitingPage->elapsedMilliseconds)));
 }
 
 void OCRTest::pageTimeout()
@@ -5730,7 +5913,7 @@ void OCRTest::pageTimeout()
         output.imageSize = input.image.size();
         if (input.configuration.engineParameters.value(QStringLiteral("page")).toInt() == 0)
         {
-            // Engine, which does not honour the deadline itself
+            // Engine, which does not honor the deadline itself
             QThread::msleep(3000);
         }
         else
@@ -5787,10 +5970,10 @@ void OCRTest::pageTimeout()
     QCOMPARE(results[1].state, PDFOCRPageState::Done);
     QCOMPARE(summary->errorPages, 1);
     QCOMPARE(summary->donePages, 1);
-    QVERIFY(!summary->cancelled);
+    QVERIFY(!summary->canceled);
     QVERIFY(remainingOfSecondPage > 0 && remainingOfSecondPage <= 1000);
 
-    // An engine honouring the deadline (simulated recognition) reports the timeout itself
+    // An engine honoring the deadline (simulated recognition) reports the timeout itself
     m_testEngine->setRecognitionDelay(3000);
     results.clear();
     summary.reset();
@@ -6084,6 +6267,172 @@ void OCRTest::memoryBudgetAndEngineLimits()
     QVERIFY(!QTest::currentTestFailed());
     QCOMPARE(results[1].state, PDFOCRPageState::Error);
     QCOMPARE(results[1].error.code, PDFOCRErrorCode::InvalidEngineOutput);
+}
+
+// -------------------------------------------------------------------------
+// EDIT-09: the repeated recognition of a region cuts a block of the whole page
+// -------------------------------------------------------------------------
+
+PDFOCRPageResult OCRTest::createRegionPage(const QRectF& regionRect, int* regionId)
+{
+    // One block of the whole page, the lines "one two", "three four more", "five six" from the top (y grows upwards)
+    PDFOCRPageResult result;
+    result.pageIndex = 0;
+    result.state = PDFOCRPageState::Done;
+    PDFOCRBlock block;
+    block.id = result.allocateId();
+    const std::vector<std::pair<QString, QString>> texts = { { QStringLiteral("one"), QStringLiteral("two") }, { QStringLiteral("three"), QStringLiteral("four") }, { QStringLiteral("five"), QStringLiteral("six") } };
+    double y = 140.0;
+    for (const auto& [first, second] : texts)
+    {
+        PDFOCRLine line;
+        line.id = result.allocateId();
+        line.words.push_back(makeWord(result, first, QRectF(10, y, 40, 12), 95.0));
+        line.words.push_back(makeWord(result, second, QRectF(60, y, 40, 12), 80.0));
+        if (first == QStringLiteral("three"))
+        {
+            line.words.push_back(makeWord(result, QStringLiteral("more"), QRectF(110, y, 40, 12), 85.0));
+        }
+        line.updateGeometryFromWords();
+        block.lines.push_back(std::move(line));
+        y -= 20.0;
+    }
+    block.updateGeometryFromLines();
+    result.blocks.push_back(std::move(block));
+    result.originalBlocks = result.blocks;
+
+    PDFOCRRegion region;
+    region.id = result.allocateId();
+    region.rect = regionRect;
+    result.regions.push_back(region);
+    *regionId = region.id;
+    return result;
+}
+
+QString OCRTest::getBlockTexts(const PDFOCRPageResult& page)
+{
+    // "a b / c | d": the words of a line, the lines of a block, the blocks of the page
+    QStringList blocks;
+    for (const PDFOCRBlock& block : page.blocks)
+    {
+        QStringList lines;
+        for (const PDFOCRLine& line : block.lines)
+        {
+            QStringList words;
+            for (const PDFOCRWord& word : line.words)
+            {
+                words << word.text;
+            }
+            lines << words.join(QLatin1Char(' '));
+        }
+        blocks << lines.join(QStringLiteral(" / "));
+    }
+    return blocks.join(QStringLiteral(" | "));
+}
+
+void OCRTest::regionSplitUndoRestoresPage()
+{
+    // The region lies in the middle of the block ("three" is replaced): the block is cut in two. Undo gives the WHOLE old
+    // page again - texts, identifiers, geometry, confidences, regions, the raw recognition - and Redo the whole split
+    // page
+    int regionId = 0;
+    PDFOCRSession session(nullptr);
+    session.setPageResult(createRegionPage(QRectF(5, 118, 50, 16), &regionId));
+    QVERIFY(session.setWordText(0, session.getPage(0)->blocks[0].lines[2].words[1].id, QStringLiteral("6")));
+    const PDFOCRPageResult oldPage = *session.getPage(0);
+    QCOMPARE(getBlockTexts(oldPage), QStringLiteral("one two / three four more / five 6"));
+
+    PDFOCRPageResult candidate = createSampleResult(0, { { QStringLiteral("THREE"), QRectF(10, 120, 40, 12) } });
+    candidate.blocks[0].regionId = regionId;
+    QVERIFY(session.applyCandidate(0, candidate, PDFOCRSession::CandidateMode::ReplaceRegion, regionId));
+    const PDFOCRPageResult splitPage = *session.getPage(0);
+    QCOMPARE(getBlockTexts(splitPage), QStringLiteral("one two | THREE | four more / five 6"));
+    QVERIFY(!(splitPage == oldPage));
+
+    session.undo();
+    QCOMPARE(getBlockTexts(*session.getPage(0)), getBlockTexts(oldPage));
+    QVERIFY(*session.getPage(0) == oldPage);
+    session.redo();
+    QCOMPARE(getBlockTexts(*session.getPage(0)), getBlockTexts(splitPage));
+    QVERIFY(*session.getPage(0) == splitPage);
+    session.undo();
+    QVERIFY(*session.getPage(0) == oldPage);
+}
+
+void OCRTest::regionOverWordsOfBlock_data()
+{
+    QTest::addColumn<QRectF>("regionRect");
+    QTest::addColumn<QString>("expectedTexts");
+    QTest::addColumn<int>("keptBlock");
+
+    // The index of the block that keeps the identifier of the old block (-1: none is left)
+    QTest::newRow("firstWord") << QRectF(5, 138, 50, 16) << QStringLiteral("NEW | two / three four more / five six") << 1;
+    QTest::newRow("lastWord") << QRectF(55, 98, 50, 16) << QStringLiteral("one two / three four more / five | NEW") << 0;
+    QTest::newRow("middleOfLine") << QRectF(55, 118, 50, 16) << QStringLiteral("one two / three | NEW | more / five six") << 0;
+    QTest::newRow("everyWord") << QRectF(0, 90, 200, 70) << QStringLiteral("NEW") << -1;
+}
+
+void OCRTest::regionOverWordsOfBlock()
+{
+    // A region at the edge of a block leaves no empty block and no empty line; every identifier of the page is there
+    // once, the kept words keep theirs
+    QFETCH(QRectF, regionRect);
+    QFETCH(QString, expectedTexts);
+    QFETCH(int, keptBlock);
+
+    int regionId = 0;
+    PDFOCRSession session(nullptr);
+    session.setPageResult(createRegionPage(regionRect, &regionId));
+    const PDFOCRPageResult oldPage = *session.getPage(0);
+    std::map<QString, int> oldIds;
+    for (const PDFOCRWord* word : oldPage.getWords())
+    {
+        oldIds[word->text] = word->id;
+    }
+
+    PDFOCRPageResult candidate = createSampleResult(0, { { QStringLiteral("NEW"), regionRect.adjusted(5, 2, -5, -2) } });
+    candidate.blocks[0].regionId = regionId;
+    QVERIFY(session.applyCandidate(0, candidate, PDFOCRSession::CandidateMode::ReplaceRegion, regionId));
+    const PDFOCRPageResult* page = session.getPage(0);
+    QCOMPARE(getBlockTexts(*page), expectedTexts);
+
+    std::set<int> ids = { regionId };
+    size_t count = 1;
+    for (const PDFOCRBlock& block : page->blocks)
+    {
+        QVERIFY(!block.lines.empty());
+        ids.insert(block.id);
+        ++count;
+        QRectF blockRect;
+        for (const PDFOCRLine& line : block.lines)
+        {
+            QVERIFY(!line.words.empty());
+            ids.insert(line.id);
+            ++count;
+            for (const PDFOCRWord& word : line.words)
+            {
+                ids.insert(word.id);
+                ++count;
+                blockRect = blockRect.united(word.quad.boundingRect());
+                if (word.text != QStringLiteral("NEW"))
+                {
+                    QCOMPARE(word.id, oldIds.at(word.text));
+                }
+            }
+        }
+        // The geometry of a block is that of the words it holds
+        QCOMPARE(block.quad.boundingRect(), blockRect);
+    }
+    QCOMPARE(ids.size(), count);
+    QVERIFY(!ids.contains(0));
+    for (size_t i = 0; i < page->blocks.size(); ++i)
+    {
+        QCOMPARE(page->blocks[i].id == oldPage.blocks[0].id, int(i) == keptBlock);
+    }
+    QVERIFY(PDFOCRValidator::validate(*page).isEmpty());
+
+    session.undo();
+    QVERIFY(*session.getPage(0) == oldPage);
 }
 
 // -------------------------------------------------------------------------
@@ -6572,7 +6921,7 @@ void OCRTest::modelDependenciesAndCompatibility()
 }
 
 // -------------------------------------------------------------------------
-// Extensions of OCR_PLAN.md
+// Extensions of OCR
 // -------------------------------------------------------------------------
 
 PDFDocument OCRTest::createScanDocument(const PageSpec& spec)
@@ -6862,8 +7211,8 @@ void OCRTest::tesseractDictionaryInformation()
     QCOMPARE(dictionaryWord->text, QStringLiteral("document"));
     QCOMPARE(number->text, QStringLiteral("2026"));
 
-    // The LSTM recognizer reports the dictionary match of the word (the probe of
-    // chapter 4 of OCR_PLAN.md), numbers are not judged
+    // The LSTM recognizer reports the dictionary match of the word, numbers are
+    // not judged
     QCOMPARE(dictionaryWord->inDictionary, std::optional<bool>(true));
     QCOMPARE(unknownWord->inDictionary, std::optional<bool>(false));
     QVERIFY(!number->inDictionary.has_value());
@@ -7569,12 +7918,12 @@ void OCRTest::applyProcessorExecute()
     QVERIFY(!changedResult.isSuccess());
     QVERIFY(!changedResult.document);
 
-    // Cancelled operation does not produce a document
+    // Canceled operation does not produce a document
     PDFOCRCancelToken token;
     token.cancel();
-    PDFOCRApplyProcessor::Result cancelled = PDFOCRApplyProcessor::execute(context, plan, &token);
-    QVERIFY(!cancelled.isSuccess());
-    QVERIFY(!cancelled.document);
+    PDFOCRApplyProcessor::Result canceled = PDFOCRApplyProcessor::execute(context, plan, &token);
+    QVERIFY(!canceled.isSuccess());
+    QVERIFY(!canceled.document);
 
     // Permissions are enforced also by the execution
     PDFOCRApplyProcessor::Context locked = context;
@@ -7699,14 +8048,14 @@ void OCRTest::compressionLossless()
     QVERIFY(offReport.images.empty());
     QCOMPARE(OCRTestHelper::getImageFilter(unchanged, 0), QByteArray());
 
-    // Cancelled: nothing is changed
+    // Canceled: nothing is changed
     settings.mode = PDFOCRCompressionMode::Lossless;
     PDFOCRCancelToken token;
     token.cancel();
-    PDFOCRCompressionReport cancelledReport;
-    const PDFDocument cancelled = PDFOCRImageCompressor::compress(&document, { 0 }, settings, qint64(1) << 30, &token, &cancelledReport);
-    QVERIFY(!cancelledReport.isChanged());
-    QCOMPARE(OCRTestHelper::getImageFilter(cancelled, 0), QByteArray());
+    PDFOCRCompressionReport canceledReport;
+    const PDFDocument canceled = PDFOCRImageCompressor::compress(&document, { 0 }, settings, qint64(1) << 30, &token, &canceledReport);
+    QVERIFY(!canceledReport.isChanged());
+    QCOMPARE(OCRTestHelper::getImageFilter(canceled, 0), QByteArray());
 }
 
 void OCRTest::compressionBitonalAndShared()
@@ -8002,6 +8351,298 @@ void OCRTest::compressionWithTextLayer()
     QVERIFY(extractText(reopened, 0).contains(QStringLiteral("Scanned")));
 }
 
+void OCRTest::layerOfOlderFingerprintMarker()
+{
+    // A layer of a development build has a fingerprint of PDF4QT-OCR-PAGE-FINGERPRINT-2. This value is what such a build
+    // stored for the page of this document: its page has no real numbers, which the numbers of the digest would change.
+    const QByteArray olderFingerprint = "335905a31cdeeb078dd9fc92db6cd5ab421897c67286546e5e9dd060427ccc29";
+
+    const QByteArray content = "0 0 0 rg 20 20 100 30 re f";
+    QByteArray data("%PDF-1.7\n");
+    std::vector<qsizetype> offsets;
+    const std::vector<QByteArray> objects = {
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [ 3 0 R ] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 300 200 ] /Contents 4 0 R >>",
+        "<< /Length " + QByteArray::number(content.size()) + " >>\nstream\n" + content + "\nendstream"
+    };
+    for (size_t i = 0; i < objects.size(); ++i)
+    {
+        offsets.push_back(data.size());
+        data += QByteArray::number(qulonglong(i + 1)) + " 0 obj\n" + objects[i] + "\nendobj\n";
+    }
+    const qsizetype xrefOffset = data.size();
+    data += "xref\n0 5\n0000000000 65535 f\r\n";
+    for (qsizetype offset : offsets)
+    {
+        data += QByteArray::number(qlonglong(offset)).rightJustified(10, '0') + " 00000 n\r\n";
+    }
+    data += "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n" + QByteArray::number(qlonglong(xrefOffset)) + "\n%%EOF\n";
+
+    const PDFDocument document = read(data);
+    QCOMPARE(document.getCatalog()->getPageCount(), size_t(1));
+
+    const QByteArray currentFingerprint = PDFOCRPagePreparer::computePageFingerprint(&document, 0);
+    QVERIFY(currentFingerprint.toHex() != olderFingerprint);
+
+    PDFOCRPageResult result = createSampleResult(0, { { QStringLiteral("Older"), QRectF(20, 100, 60, 12) }, { QStringLiteral("layer"), QRectF(90, 100, 50, 12) } });
+    result.pageFingerprint = currentFingerprint;
+
+    PDFOCRTextLayerWriter::Options options;
+    options.compress = false;
+    PDFOCRTextLayerWriter::Report report;
+    const PDFDocumentPointer applied = applyResults(document, { result }, options, &report);
+    QVERIFY2(applied, qPrintable(report.error.message));
+    QVERIFY(PDFOCRTextLayerWriter::readLayerInfo(applied.data(), 0).fingerprintMatches);
+
+    const QByteArray file = writeWithStoredFingerprint(*applied, olderFingerprint);
+    QVERIFY(!file.isEmpty());
+    const PDFDocument older = read(file);
+
+    // Reported as changed, the layer is whole and its text is read
+    const PDFOCRTextLayerWriter::LayerInfo info = PDFOCRTextLayerWriter::readLayerInfo(&older, 0);
+    QVERIFY(info.isPresent);
+    QVERIFY(!info.fingerprintMatches);
+    QCOMPARE(info.pageFingerprint.toHex(), olderFingerprint);
+    QVERIFY(info.isContentOwn);
+    QVERIFY(info.isDataOwn);
+    QVERIFY(info.isFontOwn);
+    QVERIFY(info.isIsolationOwn);
+
+    const std::optional<PDFOCRPageResult> layer = PDFOCRTextLayerWriter::readLayer(&older, 0);
+    QVERIFY(layer.has_value());
+    QCOMPARE(layer->getWords().size(), size_t(2));
+    QCOMPARE(layer->getWords().front()->text, QStringLiteral("Older"));
+
+    const std::vector<PDFObjectReference> contents = PDFOCRTextLayerWriter::getPageContentReferences(&older, 0);
+    QVERIFY(std::find(contents.begin(), contents.end(), info.contentReference) != contents.end());
+    QVERIFY(extractText(older, 0).contains(QStringLiteral("Older")));
+
+    // The fingerprint of the page does not depend on the stored one
+    QCOMPARE(PDFOCRPagePreparer::computePageFingerprint(&older, 0), currentFingerprint);
+
+    // The analysis says it, the words of the layer are not a collision with a foreign text
+    {
+        RenderingContext context(&older);
+        PDFOCRPagePreparer preparer = context.createPreparer(&older);
+        const PDFOCRPageAnalysis analysis = preparer.analyze(0, nullptr);
+        QVERIFY(analysis.hasOwnOCRLayer);
+        QCOMPARE(analysis.ownLayerId, info.layerId);
+        QVERIFY(analysis.notes.join(QLatin1Char(' ')).contains(QStringLiteral("do not match")));
+    }
+
+    // A result of a new recognition replaces the layer: one layer, current fingerprint, the text of the new one
+    {
+        PDFOCRPageResult newResult = createSampleResult(0, { { QStringLiteral("Newer"), QRectF(20, 100, 60, 12) } });
+        newResult.pageFingerprint = currentFingerprint;
+        PDFOCRTextLayerWriter::Report newReport;
+        const PDFDocumentPointer replaced = applyResults(older, { newResult }, options, &newReport);
+        QVERIFY2(replaced, qPrintable(newReport.error.message));
+
+        const PDFOCRTextLayerWriter::LayerInfo replacedInfo = PDFOCRTextLayerWriter::readLayerInfo(replaced.data(), 0);
+        QVERIFY(replacedInfo.isPresent && replacedInfo.fingerprintMatches && replacedInfo.isContentOwn);
+        const QString text = extractText(*replaced, 0);
+        QVERIFY(text.contains(QStringLiteral("Newer")));
+        QVERIFY(!text.contains(QStringLiteral("Older")));
+    }
+
+    // A project of the older build: its page is a changed page, its document is another one
+    {
+        PDFOCRDocumentIdentity identity;
+        identity.pageCount = 1;
+        identity.fingerprint = PDFOCRPagePreparer::computeDocumentFingerprint(&document);
+
+        PDFOCRProject project;
+        project.document.pageCount = 1;
+        project.document.fingerprint = QByteArray::fromHex(olderFingerprint);
+        PDFOCRPageResult projectPage = result;
+        projectPage.pageFingerprint = QByteArray::fromHex(olderFingerprint);
+        project.pages[0] = projectPage;
+
+        QByteArray bytes = PDFOCRProjectSerializer::toBytes(project);
+        PDFOCRProject loaded;
+        QString error;
+        QVERIFY2(PDFOCRProjectSerializer::fromBytes(bytes, loaded, &error), qPrintable(error));
+
+        const PDFOCRProjectSerializer::MatchResult match = PDFOCRProjectSerializer::match(loaded, identity, [&document](PDFInteger page) { return PDFOCRPagePreparer::computePageFingerprint(&document, page); });
+        QVERIFY(!match.documentMatches);
+        QVERIFY(match.matchingPages.empty());
+        QCOMPARE(match.changedPages, (std::vector<PDFInteger>{ 0 }));
+        QVERIFY(match.missingPages.empty());
+
+        // The text of the project is kept in it for a review
+        QCOMPARE(loaded.pages.at(0).getWords().front()->text, QStringLiteral("Older"));
+    }
+}
+
+void OCRTest::fingerprintStability()
+{
+    // The fingerprint binds a layer to its page: it is the same for the same page, however
+    // the file was written, and it changes only with the page
+    PageSpec first;
+    first.withImage = true;
+    PageSpec second;
+    second.withImage = true;
+    second.size = QSizeF(320, 200);
+    const PDFDocument document = createDocument({ first, second });
+
+    PDFOCRPageResult result = createSampleResult(0, { { QStringLiteral("Stable"), QRectF(20, 100, 60, 12) } });
+    result.pageFingerprint = PDFOCRPagePreparer::computePageFingerprint(&document, 0);
+    PDFOCRTextLayerWriter::Report report;
+    const PDFDocumentPointer applied = applyResults(document, { result }, PDFOCRTextLayerWriter::Options(), &report);
+    QVERIFY2(applied, qPrintable(report.error.message));
+
+    const QByteArray file = write(*applied);
+    const auto isBound = [](const PDFDocument& candidate)
+    {
+        const PDFOCRTextLayerWriter::LayerInfo info = PDFOCRTextLayerWriter::readLayerInfo(&candidate, 0);
+        return info.isPresent && info.fingerprintMatches && info.isContentOwn;
+    };
+
+    // The same file opened twice
+    const PDFDocument opened = read(file);
+    const PDFDocument openedAgain = read(file);
+    const QByteArray firstFingerprint = PDFOCRPagePreparer::computePageFingerprint(&opened, 0);
+    const QByteArray secondFingerprint = PDFOCRPagePreparer::computePageFingerprint(&opened, 1);
+    QVERIFY(!firstFingerprint.isEmpty());
+    QCOMPARE(PDFOCRPagePreparer::computePageFingerprint(&openedAgain, 0), firstFingerprint);
+    QVERIFY(isBound(opened));
+    QVERIFY(isBound(openedAgain));
+
+    // Written whole and read back, two generations
+    const PDFDocument written = read(write(opened));
+    QCOMPARE(PDFOCRPagePreparer::computePageFingerprint(&written, 0), firstFingerprint);
+    QVERIFY(isBound(written));
+    const PDFDocument writtenAgain = read(write(written));
+    QCOMPARE(PDFOCRPagePreparer::computePageFingerprint(&writtenAgain, 0), firstFingerprint);
+    QVERIFY(isBound(writtenAgain));
+
+    const auto updatePage = [&opened, &file](PDFInteger pageIndex)
+    {
+        PDFDocumentBuilder builder(&opened);
+        PDFObjectFactory factory;
+        factory.beginDictionary();
+        factory.beginDictionaryItem("Rotate");
+        factory << PDFInteger(90);
+        factory.endDictionaryItem();
+        factory.endDictionary();
+        builder.mergeTo(opened.getCatalog()->getPage(pageIndex)->getPageReference(), factory.takeObject());
+        const PDFDocument edited = builder.build();
+
+        QBuffer buffer;
+        buffer.open(QIODevice::ReadWrite);
+        PDFDocumentWriter writer(nullptr);
+        const bool isWritten = bool(writer.writeIncrementalUpdate(&buffer, file, &edited));
+        return isWritten ? buffer.data() : QByteArray();
+    };
+
+    // An incremental update of another page: the page and its layer did not change
+    const QByteArray updatedFile = updatePage(1);
+    QVERIFY(updatedFile.startsWith(file) && updatedFile.size() > file.size());
+    const PDFDocument updated = read(updatedFile);
+    QCOMPARE(PDFOCRPagePreparer::computePageFingerprint(&updated, 0), firstFingerprint);
+    QVERIFY(PDFOCRPagePreparer::computePageFingerprint(&updated, 1) != secondFingerprint);
+    QVERIFY(isBound(updated));
+
+    // An incremental update of the page itself: reported as changed, the text is still read
+    const PDFDocument changed = read(updatePage(0));
+    QVERIFY(PDFOCRPagePreparer::computePageFingerprint(&changed, 0) != firstFingerprint);
+    QCOMPARE(PDFOCRPagePreparer::computePageFingerprint(&changed, 1), secondFingerprint);
+    const PDFOCRTextLayerWriter::LayerInfo changedInfo = PDFOCRTextLayerWriter::readLayerInfo(&changed, 0);
+    QVERIFY(changedInfo.isPresent);
+    QVERIFY(!changedInfo.fingerprintMatches);
+    QVERIFY(PDFOCRTextLayerWriter::readLayer(&changed, 0).has_value());
+}
+
+void OCRTest::documentRunnerOlderLayer()
+{
+    // The runner of PdfTool ocr and of the batch dialog on a layer with a fingerprint of a development build
+    // (PDF4QT-OCR-PAGE-FINGERPRINT-2): the page has an own layer, it is reported, replaced only on request
+    PageSpec scanPage;
+    scanPage.withImage = true;
+    const PDFDocument document = createDocument({ scanPage });
+
+    PDFOCRPageResult sample = createSampleResult(0, { { QStringLiteral("Older"), QRectF(20, 100, 60, 12) } });
+    sample.pageFingerprint = PDFOCRPagePreparer::computePageFingerprint(&document, 0);
+    PDFOCRTextLayerWriter::Options options;
+    options.compress = false;
+    PDFOCRTextLayerWriter::Report report;
+    const PDFDocumentPointer applied = applyResults(document, { sample }, options, &report);
+    QVERIFY2(applied, qPrintable(report.error.message));
+
+    const QByteArray file = writeWithStoredFingerprint(*applied, "335905a31cdeeb078dd9fc92db6cd5ab421897c67286546e5e9dd060427ccc29");
+    QVERIFY(!file.isEmpty());
+    const PDFDocument older = read(file);
+    QVERIFY(!PDFOCRTextLayerWriter::readLayerInfo(&older, 0).fingerprintMatches);
+
+    m_testEngine->setRecognitionDelay(0);
+    m_testEngine->setHandler([](const PDFOCRRecognitionInput& input, const PDFOperationControl*)
+    {
+        PDFOCRRecognitionOutput output;
+        output.imageSize = input.image.size();
+        const QRectF rect(input.image.width() * 0.2, input.image.height() * 0.4, input.image.width() * 0.4, input.image.height() * 0.1);
+        PDFOCRRawBlock block;
+        block.rect = rect;
+        PDFOCRRawLine line;
+        line.rect = rect;
+        PDFOCRRawWord word;
+        word.text = QStringLiteral("Newer");
+        word.rect = rect;
+        word.rawConfidence = 90.0;
+        line.words.push_back(word);
+        block.lines.push_back(line);
+        output.blocks.push_back(block);
+        output.confidenceLevel = PDFOCRConfidenceLevel::Word;
+        return output;
+    });
+
+    PDFOCRDocumentRunner::Settings settings;
+    settings.configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    settings.configuration.languages = { QStringLiteral("eng") };
+    settings.configuration.workerCount = 1;
+    settings.configuration.detectBlankPages = false;
+
+    // The default policy: the page already has a layer, nothing is recognized and the analysis says the reason
+    settings.configuration.existingTextPolicy = PDFOCRExistingTextPolicy::OnlyPagesWithoutText;
+    PDFOCRDocumentRunner::Result result = PDFOCRDocumentRunner::run(&older, settings, nullptr, nullptr);
+    QVERIFY2(result.errorMessage.isEmpty(), qPrintable(result.errorMessage));
+    QCOMPARE(result.records.size(), size_t(1));
+    QCOMPARE(result.records.front().state, PDFOCRPageState::Skipped);
+    QVERIFY2(result.records.front().message.contains(QStringLiteral("own OCR layer")), qPrintable(result.records.front().message));
+    QVERIFY(result.analysis.at(0).hasOwnOCRLayer);
+    QVERIFY(result.analysis.at(0).notes.join(QLatin1Char(' ')).contains(QStringLiteral("do not match")));
+
+    // The mode replacing the own layer: a new recognition, its copy has one layer bound to the page
+    settings.configuration.existingTextPolicy = PDFOCRExistingTextPolicy::ReplaceOwnLayer;
+    result = PDFOCRDocumentRunner::run(&older, settings, nullptr, nullptr);
+    QVERIFY2(result.isSuccess(), qPrintable(result.errorMessage));
+    QCOMPARE(result.records.front().state, PDFOCRPageState::Done);
+    QCOMPARE(result.records.front().source, PDFOCRDocumentRunner::PageSource::Recognized);
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    PDFOCRDocumentRunner::WriteOptions writeOptions;
+    writeOptions.sourceFileName = directory.filePath(QStringLiteral("older.pdf"));
+    writeOptions.outputFileName = directory.filePath(QStringLiteral("copy.pdf"));
+    {
+        QFile sourceFile(writeOptions.sourceFileName);
+        QVERIFY(sourceFile.open(QFile::WriteOnly));
+        sourceFile.write(file);
+    }
+
+    PDFOCRApplyProcessor::Plan plan;
+    const PDFOCRApplyProcessor::Result writeResult = PDFOCRDocumentRunner::writeCopy(&older, result, writeOptions, &plan, nullptr);
+    QVERIFY2(writeResult.isSuccess(), qPrintable(writeResult.errorMessage));
+
+    QFile copyFile(writeOptions.outputFileName);
+    QVERIFY(copyFile.open(QFile::ReadOnly));
+    const PDFDocument copy = read(copyFile.readAll());
+    const PDFOCRTextLayerWriter::LayerInfo copyInfo = PDFOCRTextLayerWriter::readLayerInfo(&copy, 0);
+    QVERIFY(copyInfo.isPresent && copyInfo.fingerprintMatches && copyInfo.isContentOwn);
+    const QString text = extractText(copy, 0);
+    QVERIFY2(text.contains(QStringLiteral("Newer")) && !text.contains(QStringLiteral("Older")), qPrintable(text));
+}
+
 void OCRTest::optimizeImagesKeepsLayer()
 {
     std::vector<TestImage> images(1);
@@ -8047,6 +8688,44 @@ void OCRTest::optimizeImagesKeepsLayer()
     std::vector<PDFInteger> reboundAgain;
     PDFOCRTextLayerWriter::rebindOptimizedDocument(&changed, optimized, { imageReference }, &reboundAgain);
     QVERIFY(reboundAgain.empty());
+}
+
+void OCRTest::bitonalImagesKeepsLayer()
+{
+    // R4-9 (step 4 of phase 2): Black & White of the images replaces the image of a scan with an own
+    // OCR layer of PDF4QT; only the image changes, so the layer is bound to the page again (its
+    // fingerprint matches) and the search of the text still finds the word. Black & White of the
+    // pages replaces the content - the layer of a converted page is not bound.
+    std::vector<TestImage> images(1);
+    images[0].image = OCRTestHelper::createPhotoImage(QSize(300, 200), true);
+    const PDFDocument document = OCRTestHelper::createImagePagesDocument(images, { 0 }, QSizeF(300, 200));
+
+    PDFOCRPageResult result = createSampleResult(0, { { QStringLiteral("Bitonal"), QRectF(20, 100, 80, 20) } });
+    PDFOCRTextLayerWriter::Report report;
+    PDFDocumentPointer withLayer = applyResults(document, { result }, PDFOCRTextLayerWriter::Options(), &report);
+    QVERIFY2(withLayer, qPrintable(report.error.message));
+    QVERIFY(PDFOCRTextLayerWriter::readLayerInfo(withLayer.data(), 0).fingerprintMatches);
+
+    PDFBitonalDocumentCreator creator(withLayer.data(), nullptr, nullptr);
+    const std::vector<PDFObjectReference> convertible = creator.getConvertibleImages();
+    QCOMPARE(convertible.size(), size_t(1));
+
+    PDFBitonalDocumentCreator::Settings settings;
+    settings.conversionSource = PDFBitonalDocumentCreator::ConversionSource::Images;
+    settings.items.push_back({ convertible.front(), -1, PDFBitonalDocumentCreator::ItemMode::Algorithm });
+    QVERIFY(creator.createBitonalDocument(settings, nullptr));
+    QCOMPARE(creator.getConvertedItemCount(), size_t(1));
+    const PDFDocument bitonal = creator.takeBitonalDocument();
+
+    // The image is a new 1 bit image, the page is another one - and the layer is bound to it
+    const PDFDictionary* imageDictionary = bitonal.getDictionaryFromObject(bitonal.getObjectByReference(convertible.front()));
+    QVERIFY(imageDictionary);
+    QCOMPARE(bitonal.getObject(imageDictionary->get("BitsPerComponent")).getInteger(), PDFInteger(1));
+    QVERIFY(PDFOCRPagePreparer::computePageFingerprint(&bitonal, 0) != PDFOCRPagePreparer::computePageFingerprint(withLayer.data(), 0));
+    const PDFOCRTextLayerWriter::LayerInfo info = PDFOCRTextLayerWriter::readLayerInfo(&bitonal, 0);
+    QVERIFY(info.isPresent);
+    QVERIFY(info.fingerprintMatches);
+    QVERIFY2(extractText(bitonal, 0).contains(QStringLiteral("Bitonal")), qPrintable(extractText(bitonal, 0)));
 }
 
 void OCRTest::tesseractAfterDeskew()
@@ -8278,7 +8957,7 @@ void OCRTest::perspectiveCorrection()
 }
 
 // -------------------------------------------------------------------------
-// Phase 7 of OCR_PLAN.md: recognition of a document without a user interface
+// Recognition of a document without a user interface
 // -------------------------------------------------------------------------
 
 void OCRTest::documentRunner()
@@ -8363,7 +9042,7 @@ void OCRTest::documentRunner()
         }
     }, nullptr);
     QVERIFY2(result.errorMessage.isEmpty(), qPrintable(result.errorMessage));
-    QVERIFY(!result.cancelled);
+    QVERIFY(!result.canceled);
     QCOMPARE(result.records.size(), size_t(5));
     QCOMPARE(progressCalls, std::vector<int>({ 1, 2 }));
     QCOMPARE(findRecord(result, 0).state, PDFOCRPageState::Done);
@@ -8622,9 +9301,9 @@ void OCRTest::documentRunner()
     PDFOCRCancelToken cancelToken;
     cancelToken.cancel();
     const int callsBeforeCancel = callCount;
-    PDFOCRDocumentRunner::Result cancelledResult = PDFOCRDocumentRunner::run(&document, settings, nullptr, &cancelToken);
-    QVERIFY(cancelledResult.cancelled);
-    QVERIFY(!cancelledResult.isSuccess());
+    PDFOCRDocumentRunner::Result canceledResult = PDFOCRDocumentRunner::run(&document, settings, nullptr, &cancelToken);
+    QVERIFY(canceledResult.canceled);
+    QVERIFY(!canceledResult.isSuccess());
     QCOMPARE(callCount - callsBeforeCancel, 0);
 
     m_testEngine->setHandler(PDFOCRTestEngineFactory::Handler());

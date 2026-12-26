@@ -472,7 +472,10 @@ void PDFTextLayout::addCharacter(const PDFTextCharacterInfo& info)
     QLineF fontMappedLine = info.matrix.map(fontTestLine);
     character.fontSize = fontMappedLine.length();
 
-    const QRectF boundingBox = info.outline ? info.outline->getBoundingRect() : QRectF();
+    // B147: a glyph of a Type 3 font has no outline (it is a content stream); its box is given in its
+    // own space (the box of d1, /FontBBox, an estimate - PDFPageContentProcessor), which the matrix maps
+    // (ISO 32000-2, 9.6.4). Without an outline and a box the character has a box of zero size.
+    const QRectF boundingBox = info.outline ? info.outline->getBoundingRect() : info.glyphBox;
     character.boundingBox = PDFTextBoundingBox(PDFTextBoundingBox::Points{ info.matrix.map(boundingBox.topLeft()),
                                                                            info.matrix.map(boundingBox.topRight()),
                                                                            info.matrix.map(boundingBox.bottomRight()),
@@ -1782,17 +1785,18 @@ PDFTextSelection::iterator PDFTextSelection::nextPageRange(iterator currentPageR
 
 PDFFindResults PDFTextFlow::find(const QString& text, Qt::CaseSensitivity caseSensitivity) const
 {
+    return find(text, caseSensitivity, std::numeric_limits<size_t>::max());
+}
+
+PDFFindResults PDFTextFlow::find(const QString& text, Qt::CaseSensitivity caseSensitivity, size_t maximumResults) const
+{
     PDFFindResults results;
 
-    int index = m_text.indexOf(text, 0, caseSensitivity);
-    while (index != -1)
+    qsizetype index = m_text.indexOf(text, 0, caseSensitivity);
+    while (index != -1 && results.size() < maximumResults)
     {
         PDFFindResult result;
-        result.matched = text;
-        result.textSelectionItems = getTextSelectionItems(index, text.length());
-        result.context = getContext(index, text.length());
-
-        if (!result.textSelectionItems.empty())
+        if (fillFindResult(result, index, text.length()))
         {
             results.emplace_back(qMove(result));
         }
@@ -1805,23 +1809,24 @@ PDFFindResults PDFTextFlow::find(const QString& text, Qt::CaseSensitivity caseSe
 
 PDFFindResults PDFTextFlow::find(const QRegularExpression& expression) const
 {
+    return find(expression, std::numeric_limits<size_t>::max());
+}
+
+PDFFindResults PDFTextFlow::find(const QRegularExpression& expression, size_t maximumResults) const
+{
     PDFFindResults results;
 
     QRegularExpressionMatchIterator iterator = expression.globalMatch(m_text, 0, QRegularExpression::NormalMatch, QRegularExpression::NoMatchOption);
-    while (iterator.hasNext())
+    while (iterator.hasNext() && results.size() < maximumResults)
     {
         QRegularExpressionMatch match = iterator.next();
 
         Q_ASSERT(match.hasMatch());
-        const int index = match.capturedStart();
-        const int length = match.capturedLength();
 
+        // An empty match (an expression, which matches the empty text) has no
+        // characters, it is skipped
         PDFFindResult result;
-        result.matched = match.captured();
-        result.textSelectionItems = getTextSelectionItems(index, length);
-        result.context = getContext(index, length);
-
-        if (!result.textSelectionItems.empty())
+        if (fillFindResult(result, match.capturedStart(), match.capturedLength()))
         {
             results.emplace_back(qMove(result));
         }
@@ -1980,19 +1985,42 @@ PDFTextSelectionItems PDFTextFlow::getTextSelectionItems(size_t index, size_t le
     return items;
 }
 
-QString PDFTextFlow::getContext(size_t index, size_t length) const
+bool PDFTextFlow::fillFindResult(PDFFindResult& result, qsizetype index, qsizetype length) const
+{
+    if (index < 0 || length <= 0 || index + length > m_text.size() || size_t(index + length) > m_characterPointers.size())
+    {
+        return false;
+    }
+
+    result.matched = m_text.mid(index, length);
+    result.textSelectionItems = getTextSelectionItems(size_t(index), size_t(length));
+    if (result.textSelectionItems.empty())
+    {
+        return false;
+    }
+
+    result.context = getContext(size_t(index), size_t(length), &result.contextMatchStart);
+    result.contextMatchLength = result.contextMatchStart >= 0 ? qMin(length, result.context.size() - result.contextMatchStart) : 0;
+    return true;
+}
+
+QString PDFTextFlow::getContext(size_t index, size_t length, qsizetype* matchStart) const
 {
     Q_ASSERT(length > 0);
 
+    // The line around the occurrence, at most MAXIMUM_CONTEXT_LENGTH characters on
+    // each side (the walk itself is bounded, a line may have millions of characters)
+    const size_t originalIndex = index;
+    const size_t minimumIndex = index > MAXIMUM_CONTEXT_LENGTH ? index - MAXIMUM_CONTEXT_LENGTH : 0;
     const PDFCharacterPointer& frontComparatorItem = m_characterPointers[index];
-    while (index > 0 && (m_characterPointers[index - 1].hasSameLine(frontComparatorItem) || !m_characterPointers[index - 1].isValid()))
+    while (index > minimumIndex && (m_characterPointers[index - 1].hasSameLine(frontComparatorItem) || !m_characterPointers[index - 1].isValid()))
     {
         --index;
         ++length;
     }
 
     size_t currentEnd = index + length - 1;
-    size_t last = m_characterPointers.size() - 1;
+    const size_t last = std::min(m_characterPointers.size() - 1, currentEnd + MAXIMUM_CONTEXT_LENGTH);
     const PDFCharacterPointer& backComparatorItem = m_characterPointers[currentEnd];
     while (currentEnd < last && (m_characterPointers[currentEnd + 1].hasSameLine(backComparatorItem) || !m_characterPointers[currentEnd + 1].isValid()))
     {
@@ -2000,7 +2028,21 @@ QString PDFTextFlow::getContext(size_t index, size_t length) const
         ++length;
     }
 
-    return m_text.mid(int(index), int(length)).trimmed();
+    const QString context = m_text.mid(int(index), int(length));
+    QString trimmedContext = context.trimmed();
+    if (matchStart)
+    {
+        // The leading white space removed by trimmed() moves the match
+        qsizetype leadingSpaces = 0;
+        while (leadingSpaces < context.size() && context.at(leadingSpaces).isSpace())
+        {
+            ++leadingSpaces;
+        }
+
+        const qsizetype start = qsizetype(originalIndex - index) - leadingSpaces;
+        *matchStart = (start >= 0 && start < trimmedContext.size()) ? start : -1;
+    }
+    return trimmedContext;
 }
 
 bool PDFCharacterPointer::hasSameBlock(const PDFCharacterPointer& other) const
@@ -2064,6 +2106,16 @@ void PDFTextSelectionPainter::draw(QPainter* painter,
 
         const PDFTextBlock& block = blocks[start.blockIndex];
         QPainterPath path = block.getCharacterRangeBoundingPath(start, end, matrix, HEIGHT_INCREASE_FACTOR);
+
+        if (m_themeColor.isValid())
+        {
+            // The color of the theme is the color of the screen, the page below stays readable
+            painter->setCompositionMode(QPainter::CompositionMode_Multiply);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(QBrush(m_themeColor, Qt::SolidPattern));
+            painter->drawPath(path);
+            continue;
+        }
 
         QColor penColor = item.color.darker();
         QColor brushColor = item.color;
@@ -2166,9 +2218,13 @@ QPainterPath PDFTextSelectionPainter::prepareGeometry(PDFInteger pageIndex, PDFT
 
             if (boundingBox.isValid())
             {
-                // Enlarge height by some percent
+                // Enlarge height by some percent; B151: the width by a margin of 0.5 pt on both sides
+                // (the box of an outline is tight, an antialiased edge of a glyph reaches beyond it,
+                // and a redaction of the selection must cover the whole glyph). The boxes are in the
+                // points of the page rotated to the line, so the margin is in points.
+                constexpr PDFReal SELECTION_WIDTH_MARGIN = 0.5;
                 PDFReal heightAdvance = boundingBox.height() * HEIGHT_INCREASE_FACTOR * 0.5;
-                boundingBox.adjust(0, -heightAdvance, 0, heightAdvance);
+                boundingBox.adjust(-SELECTION_WIDTH_MARGIN, -heightAdvance, SELECTION_WIDTH_MARGIN, heightAdvance);
                 currentPath.addRect(boundingBox);
 
                 if (quadrilaterals)

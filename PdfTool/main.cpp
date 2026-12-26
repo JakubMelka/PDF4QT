@@ -22,6 +22,7 @@
 
 #include "pdftoolabstractapplication.h"
 #include "pdfconstants.h"
+#include "pdfutils.h"
 
 #ifdef PDF4QT_OCR_TESSERACT
 #include "pdftesseractocrengine.h"
@@ -36,6 +37,9 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationName("MelkaJ");
     QCoreApplication::setApplicationName("PdfTool");
     QCoreApplication::setApplicationVersion(pdf::PDF_LIBRARY_VERSION);
+
+    // The first use of the system locale is made here, before the commands start their threads
+    pdf::PDFSysUtils::prepareSystemLocale();
 
 #ifdef PDF4QT_OCR_TESSERACT
     // OCR engines are registered by a stable identifier (command 'ocr')
