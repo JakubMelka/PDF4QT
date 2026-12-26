@@ -644,6 +644,9 @@ private slots:
     void outlineEditorGeometry();
     void outlineDelete();
     void outlineMove();
+    void outlineShortcuts();
+    void outlineShortcutsNeedPanel();
+    void outlineShortcutsWhileTyping();
     void outlineDragDrop();
     void outlineSetTarget();
     void outlineBoldItalic();
@@ -1718,6 +1721,13 @@ void AppNotesOutlineTest::outlineMove()
     QVERIFY(!H::findAction(menu, QStringLiteral("outlineMenu:outline.moveUp"))->isEnabled());
     QVERIFY(H::findAction(menu, QStringLiteral("outlineMenu:outline.moveDown"))->isEnabled());
     QCOMPARE(H::findAction(menu, QStringLiteral("outlineMenu:outline.rename"))->shortcut(), QKeySequence(Qt::Key_F2));
+    QCOMPARE(H::findAction(menu, QStringLiteral("outlineMenu:outline.newItem"))->shortcut(), QKeySequence(QStringLiteral("Ctrl+B")));
+    QCOMPARE(H::findAction(menu, QStringLiteral("outlineMenu:outline.moveUp"))->shortcut(), QKeySequence(QStringLiteral("Alt+Shift+Up")));
+    QCOMPARE(H::findAction(menu, QStringLiteral("outlineMenu:outline.moveDown"))->shortcut(), QKeySequence(QStringLiteral("Alt+Shift+Down")));
+    QCOMPARE(H::findAction(menu, QStringLiteral("outlineMenu:outline.indent"))->shortcut(), QKeySequence(QStringLiteral("Alt+Shift+Right")));
+    QCOMPARE(H::findAction(menu, QStringLiteral("outlineMenu:outline.outdent"))->shortcut(), QKeySequence(QStringLiteral("Alt+Shift+Left")));
+    QCOMPARE(H::findAction(menu, QStringLiteral("outlineMenu:outline.delete"))->shortcut(), QKeySequence(Qt::Key_Delete));
+    QVERIFY(H::findAction(menu, QStringLiteral("outlineMenu:outline.bold"))->shortcut().isEmpty());
     H::findAction(menu, QStringLiteral("outlineMenu:outline.moveDown"))->trigger();
     fixture.settle();
     delete menu;
@@ -1735,6 +1745,220 @@ void AppNotesOutlineTest::outlineMove()
     menu = panel->createContextMenu(QModelIndex());
     QCOMPARE(H::actionNames(menu), QStringList({ "outlineMenu:outline.newItem" }));
     delete menu;
+}
+
+void AppNotesOutlineTest::outlineShortcuts()
+{
+    using H = NotesOutlineTestHelper;
+
+    // The keys from the page, not only from the panel: a new item with Ctrl+B, Alt+Shift and the arrows move it
+    pdftest::AppDocumentFixture fixture;
+    pdf::PDFAppDocumentTab* tab = fixture.open(pdftest::AppDocumentSamples::outline(fixture.folder()));
+    pdf::PDFAppOutlinePanel* panel = H::outline(tab);
+    QVERIFY(panel);
+    fixture.settle();
+    pdf::PDFAppDocument* document = tab->getDocument();
+    const auto titles = [document]() { return H::titles(document->getDocument().data()); };
+    QCOMPARE(titles(), QStringList({ "Introduction", "Chapter 1", ">Section 1.1", "Appendix" }));
+
+    QWidget* canvas = pdftest::AppDocumentFixture::canvasWidget(tab->getView());
+    fixture.window->activateWindow();
+    canvas->setFocus();
+    QTRY_COMPARE(QApplication::focusWidget(), canvas);
+    const Qt::KeyboardModifiers modifiers = Qt::AltModifier | Qt::ShiftModifier;
+    const auto press = [&fixture, canvas, modifiers](Qt::Key key)
+    {
+        QTest::keyClick(canvas, key, modifiers);
+        fixture.settle();
+    };
+
+    H::selectItem(panel, { 2 });
+    fixture.settle();
+    press(Qt::Key_Up);
+    QCOMPARE(titles(), QStringList({ "Introduction", "Appendix", "Chapter 1", ">Section 1.1" }));
+    press(Qt::Key_Down);
+    QCOMPARE(titles(), QStringList({ "Introduction", "Chapter 1", ">Section 1.1", "Appendix" }));
+    press(Qt::Key_Right);
+    QCOMPARE(titles(), QStringList({ "Introduction", "Chapter 1", ">Section 1.1", ">Appendix" }));
+    press(Qt::Key_Left);
+    QCOMPARE(titles(), QStringList({ "Introduction", "Chapter 1", ">Section 1.1", "Appendix" }));
+    QCOMPARE(pdftest::AppDocumentFixture::undoCount(document), 4);
+
+    // The end of its level: nothing moves
+    press(Qt::Key_Down);
+    QCOMPARE(pdftest::AppDocumentFixture::undoCount(document), 4);
+
+    // Ctrl+B on another panel: the Outline comes with the new item, Enter writes its title
+    QVERIFY(tab->getView()->showPanel(pdf::PDFAppDocumentPanelIds::thumbnails()));
+    canvas->setFocus();
+    fixture.settle();
+    QTest::keyClick(canvas, Qt::Key_B, Qt::ControlModifier);
+    fixture.settle();
+    QCOMPARE(tab->getView()->getCurrentPanelId(), pdf::PDFAppDocumentPanelIds::outline());
+    QLineEdit* edit = H::inlineEditor(panel);
+    QVERIFY(edit);
+    edit->setText(QStringLiteral("Index"));
+    QTest::keyClick(edit, Qt::Key_Enter);
+    fixture.settle();
+    QCOMPARE(pdftest::AppDocumentFixture::undoCount(document), 5);
+    QVERIFY(titles().contains(QStringLiteral("Index")));
+
+    // The key of the user replaces the default one, also in the menu
+    H::selectItem(panel, { 0 });
+    QVERIFY(!fixture.context->getShortcuts().setShortcut(pdf::PDFAppCommands::outlineMoveDown(), QStringLiteral("Ctrl+Alt+Down")).isError());
+    fixture.settle();
+    std::unique_ptr<QMenu> menu(panel->createContextMenu(panel->getItemIndex({ 0 })));
+    QVERIFY(menu);
+    QCOMPARE(H::findAction(menu.get(), QStringLiteral("outlineMenu:outline.moveDown"))->shortcut(), QKeySequence(QStringLiteral("Ctrl+Alt+Down")));
+    canvas->setFocus();
+    press(Qt::Key_Down);
+    QCOMPARE(pdftest::AppDocumentFixture::undoCount(document), 5);
+    QTest::keyClick(canvas, Qt::Key_Down, Qt::ControlModifier | Qt::AltModifier);
+    fixture.settle();
+    QCOMPARE(pdftest::AppDocumentFixture::undoCount(document), 6);
+    QCOMPARE(titles().at(0), QStringLiteral("Chapter 1"));
+}
+
+void AppNotesOutlineTest::outlineShortcutsNeedPanel()
+{
+    using H = NotesOutlineTestHelper;
+    using C = pdf::PDFAppCommands;
+
+    // No item moves unseen: another panel, a closed sidebar, the full screen
+    pdftest::AppDocumentFixture fixture;
+    pdf::PDFAppDocumentTab* tab = fixture.open(pdftest::AppDocumentSamples::outline(fixture.folder()));
+    pdf::PDFAppOutlinePanel* panel = H::outline(tab);
+    QVERIFY(panel);
+    fixture.settle();
+    pdf::PDFAppDocumentView* view = tab->getView();
+    pdf::PDFAppDocument* document = tab->getDocument();
+    H::selectItem(panel, { 1 });
+    fixture.settle();
+    const QStringList moves = { C::outlineMoveUp(), C::outlineMoveDown(), C::outlineIndent() };
+    QAction* action = fixture.window->getCommandAction(C::outlineMoveDown());
+    QVERIFY(action);
+    QVERIFY(action->isEnabled());
+
+    fixture.window->activateWindow();
+    QWidget* canvas = pdftest::AppDocumentFixture::canvasWidget(view);
+    const auto check = [&](bool isShown)
+    {
+        fixture.settle();
+        for (const QString& id : moves)
+        {
+            QCOMPARE(tab->isCommandEnabled(id), isShown);
+        }
+        // The action of the window has its state without another change of the document
+        QCOMPARE(action->isEnabled(), isShown);
+        QVERIFY(tab->isCommandEnabled(C::outlineNewItem()));
+        if (!isShown)
+        {
+            QCOMPARE(tab->getCommandAvailability(C::outlineMoveDown()).getReason(), QStringLiteral("Open the Outline panel first"));
+            QTest::keyClick(canvas, Qt::Key_Down, Qt::AltModifier | Qt::ShiftModifier);
+            fixture.settle();
+            QCOMPARE(pdftest::AppDocumentFixture::undoCount(document), 0);
+        }
+    };
+
+    QVERIFY(view->showPanel(pdf::PDFAppDocumentPanelIds::thumbnails()));
+    check(false);
+    QVERIFY(view->showPanel(pdf::PDFAppDocumentPanelIds::outline()));
+    H::selectItem(panel, { 1 });
+    check(true);
+    view->setSidebarVisible(false);
+    check(false);
+    view->setSidebarVisible(true);
+    check(true);
+    view->setFullScreen(true);
+    check(false);
+    view->setFullScreen(false);
+    check(true);
+}
+
+void AppNotesOutlineTest::outlineShortcutsWhileTyping()
+{
+    using H = NotesOutlineTestHelper;
+
+    pdftest::AppDocumentFixture fixture;
+    pdf::PDFAppDocumentTab* tab = fixture.open(pdftest::AppDocumentSamples::outline(fixture.folder()));
+    pdf::PDFAppOutlinePanel* panel = H::outline(tab);
+    QVERIFY(panel);
+    fixture.settle();
+    pdf::PDFAppDocument* document = tab->getDocument();
+    fixture.window->activateWindow();
+
+    // A title being typed is written before its item moves
+    QVERIFY(panel->editItem({ 0 }));
+    QLineEdit* edit = H::inlineEditor(panel);
+    QVERIFY(edit);
+    edit->setText(QStringLiteral("Preface"));
+    QTest::keyClick(edit, Qt::Key_Down, Qt::AltModifier | Qt::ShiftModifier);
+    fixture.settle();
+    QCOMPARE(H::titles(document->getDocument().data()), QStringList({ "Chapter 1", ">Section 1.1", "Preface", "Appendix" }));
+    QCOMPARE(pdftest::AppDocumentFixture::undoCount(document), 2);
+
+    // A new item, whose title is being typed: Alt+Shift+Right creates it and puts it into the item above it - no other
+    // item moves. The next key moves it on
+    H::selectItem(panel, { 1 });
+    fixture.settle();
+    QVERIFY(tab->executeCommand(pdf::PDFAppCommands::outlineNewItem()));
+    fixture.settle();
+    edit = H::inlineEditor(panel);
+    QVERIFY(edit);
+    edit->setText(QStringLiteral("Notes"));
+    QVERIFY(!tab->isCommandEnabled(pdf::PDFAppCommands::outlineOutdent()));
+    QVERIFY(tab->isCommandEnabled(pdf::PDFAppCommands::outlineMoveDown()));
+    QTest::keyClick(edit, Qt::Key_Right, Qt::AltModifier | Qt::ShiftModifier);
+    fixture.settle();
+    QCOMPARE(H::titles(document->getDocument().data()), QStringList({ "Chapter 1", ">Section 1.1", "Preface", ">Notes", "Appendix" }));
+    QCOMPARE(pdftest::AppDocumentFixture::undoCount(document), 4);
+    QCOMPARE(panel->getCurrentItem().data().toString(), QStringLiteral("Notes"));
+    QVERIFY(!H::inlineEditor(panel));
+    QTest::keyClick(panel->getTreeView(), Qt::Key_Left, Qt::AltModifier | Qt::ShiftModifier);
+    fixture.settle();
+    QCOMPARE(H::titles(document->getDocument().data()), QStringList({ "Chapter 1", ">Section 1.1", "Preface", "Notes", "Appendix" }));
+
+    // The last item of its level: a new one after it cannot go down, only up
+    H::selectItem(panel, { 3 });
+    fixture.settle();
+    QVERIFY(tab->executeCommand(pdf::PDFAppCommands::outlineNewItem()));
+    fixture.settle();
+    QVERIFY(!tab->isCommandEnabled(pdf::PDFAppCommands::outlineMoveDown()));
+    QVERIFY(tab->isCommandEnabled(pdf::PDFAppCommands::outlineMoveUp()));
+    edit = H::inlineEditor(panel);
+    QVERIFY(edit);
+    edit->setText(QStringLiteral("Index"));
+    QTest::keyClick(edit, Qt::Key_Up, Qt::AltModifier | Qt::ShiftModifier);
+    fixture.settle();
+    QCOMPARE(H::titles(document->getDocument().data()), QStringList({ "Chapter 1", ">Section 1.1", "Preface", "Notes", "Index", "Appendix" }));
+    const int undoCount = pdftest::AppDocumentFixture::undoCount(document);
+
+    // Ctrl+B while the title of a new item is being typed: the item is created with the title, the next one comes after
+    // it. An item, whose title nobody has touched, is replaced (the key held down creates no row of them)
+    H::selectItem(panel, { 5 });
+    fixture.settle();
+    QTest::keyClick(panel->getTreeView(), Qt::Key_B, Qt::ControlModifier);
+    fixture.settle();
+    edit = H::inlineEditor(panel);
+    QVERIFY(edit);
+    QTest::keyClicks(edit, QStringLiteral("First"));
+    QTest::keyClick(edit, Qt::Key_B, Qt::ControlModifier);
+    fixture.settle();
+    QCOMPARE(pdftest::AppDocumentFixture::undoCount(document), undoCount + 1);
+    QCOMPARE(H::titles(document->getDocument().data()).mid(5), QStringList({ "Appendix", "First" }));
+    edit = H::inlineEditor(panel);
+    QVERIFY(edit);
+    QCOMPARE(edit->text(), QStringLiteral("New item"));
+    QTest::keyClick(edit, Qt::Key_B, Qt::ControlModifier);
+    fixture.settle();
+    QCOMPARE(pdftest::AppDocumentFixture::undoCount(document), undoCount + 1);
+    edit = H::inlineEditor(panel);
+    QVERIFY(edit);
+    QTest::keyClicks(edit, QStringLiteral("Second"));
+    QTest::keyClick(edit, Qt::Key_Enter);
+    fixture.settle();
+    QCOMPARE(H::titles(document->getDocument().data()).mid(5), QStringList({ "Appendix", "First", "Second" }));
+    QCOMPARE(pdftest::AppDocumentFixture::undoCount(document), undoCount + 2);
 }
 
 void AppNotesOutlineTest::outlineDragDrop()

@@ -345,6 +345,10 @@ public:
     /// work).
     bool hasUnsavedWork() const;
 
+    /// hasUnsavedWork, which the closing answer of the leave has not seen (no answer, or the work has changed since:
+    /// a measurement added, while Save All of the quit wrote the documents)
+    bool hasUnansweredWork() const;
+
     /// The open tool, in the tab of a document or in its own tab, has work of the user, which leaving it loses
     /// (PDFDocumentToolGUI::hasUnsavedWork): while it is edited, while it runs and while its result is decided. Every way
     /// of leaving asks about it - a run is stopped before the question, a result dialog decides first.

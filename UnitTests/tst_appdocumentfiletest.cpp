@@ -366,6 +366,8 @@ private slots:
     void saveOldestContent();
     void restoredFileBar();
     void restoredFileBarStates();
+    void restoredFileDetails();
+    void restorationReasons();
     void restoredFileBarLook();
     void restoredFileBarDeletion_data();
     void restoredFileBarDeletion();
@@ -1455,7 +1457,8 @@ void AppDocumentFileTest::restoredFileBar()
     QCOMPARE(request->title, QStringLiteral("This file is damaged"));
     QCOMPARE(request->text, QStringLiteral("PDF4QT repaired it to open it, so something may be missing or differ from the original."));
     QVERIFY(request->isClosable);
-    QVERIFY(request->actions.empty());
+    QCOMPARE(request->actions.size(), size_t(1));
+    QCOMPARE(request->actions.front().text, QStringLiteral("Details"));
     pdf::PDFAppInfoBar* bar = view->findInfoBarWidget(pdf::PDFAppRestoredFileBar::getBarId());
     QVERIFY(bar);
     QTRY_VERIFY(bar->isVisible());
@@ -1551,6 +1554,87 @@ void AppDocumentFileTest::restoredFileBarStates()
     QVERIFY(FileTestHelper::restoredBar(copy));
 }
 
+void AppDocumentFileTest::restoredFileDetails()
+{
+    // Details: the reasons of the reader. One object of a valid table cannot be read - its number is in the list
+    pdftest::AppDocumentFixture fixture;
+    const QString source = pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Source.pdf"), 2);
+    const QString file = fixture.path(QStringLiteral("Damaged.pdf"));
+    QByteArray data = FileTestHelper::readFile(source);
+    const qsizetype lengthOffset = data.indexOf("/Length ");
+    QVERIFY(lengthOffset > 0);
+    data.replace(lengthOffset, 7, "/Lengtx");
+    const qsizetype objectEnd = data.lastIndexOf(" 0 obj", lengthOffset);
+    const qsizetype objectStart = data.lastIndexOf('\n', objectEnd) + 1;
+    const QByteArray objectNumber = data.mid(objectStart, objectEnd - objectStart);
+    QVERIFY(objectNumber.toInt() > 0);
+    QVERIFY(FileTestHelper::replaceFile(file, data));
+
+    pdf::PDFAppDocumentTab* tab = FileTestHelper::openReady(fixture, file);
+    QVERIFY(tab);
+    QCOMPARE(tab->getDocument()->getRestoration(), pdf::PDFAppDocumentRestoration::Restored);
+    const QStringList reasons = tab->getDocument()->getRestorationReasons();
+    QCOMPARE(reasons.size(), 1);
+    QVERIFY2(reasons.front().startsWith(QStringLiteral("Object %1: ").arg(QString::fromLatin1(objectNumber))), qPrintable(reasons.front()));
+
+    pdf::PDFAppInfoBar* bar = tab->getView()->findInfoBarWidget(pdf::PDFAppRestoredFileBar::getBarId());
+    QVERIFY(bar);
+    QCOMPARE(bar->getActionButtons().size(), size_t(1));
+    bar->getActionButtons().front()->click();
+    pdf::PDFMessageBox* dialog = nullptr;
+    QTRY_VERIFY((dialog = FileTestHelper::findDialog(fixture, QStringLiteral("restoredDetailsDialog"))) != nullptr);
+    const QString text = FileTestHelper::texts(dialog);
+    QVERIFY2(text.contains(QStringLiteral("What is wrong in this file")), qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("Damaged.pdf")), qPrintable(text));
+    QVERIFY2(text.contains(reasons.front()), qPrintable(text));
+
+    // Close: the bar stays, the button works again
+    FileTestHelper::click(dialog, QStringLiteral("closeButton"));
+    QTRY_VERIFY(!FileTestHelper::findDialog(fixture, QStringLiteral("restoredDetailsDialog")));
+    QVERIFY(FileTestHelper::restoredBar(tab));
+    fixture.settle();
+    bar->getActionButtons().front()->click();
+    QTRY_VERIFY(FileTestHelper::findDialog(fixture, QStringLiteral("restoredDetailsDialog")));
+
+    // A copy has the reasons too
+    pdf::PDFAppDocumentTab* copy = fixture.window->openDocumentCopy(tab->getDocument());
+    QVERIFY(copy);
+    QCOMPARE(copy->getDocument()->getRestorationReasons(), reasons);
+
+    // The file is replaced by a valid one: the list of the old bytes goes with the bar
+    pdf::PDFAppAutoRefresh* refresh = FileTestHelper::handler(tab)->getAutoRefresh();
+    QVERIFY(FileTestHelper::replaceFile(file, FileTestHelper::readFile(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Valid.pdf"), 4))));
+    refresh->checkNow();
+    QTRY_VERIFY_WITH_TIMEOUT(tab->getDocument()->getPageCount() == 4, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
+    QVERIFY(tab->getDocument()->getRestorationReasons().isEmpty());
+    QTRY_VERIFY(!FileTestHelper::findDialog(fixture, QStringLiteral("restoredDetailsDialog")));
+    QVERIFY(!FileTestHelper::restoredBar(tab));
+}
+
+void AppDocumentFileTest::restorationReasons()
+{
+    // One line for a reason, each once, bounded: a badly damaged file has a warning for each of its objects
+    using Document = pdf::PDFAppDocument;
+    QCOMPARE(Document::getRestorationReasons(QStringList()), QStringList());
+    QCOMPARE(Document::getRestorationReasons(QStringList({ "First\nline", " ", "Second", "First line" })), QStringList({ "First line", "Second" }));
+
+    QStringList warnings;
+    for (int i = 0; i < Document::MAXIMUM_RESTORATION_REASONS; ++i)
+    {
+        warnings << QStringLiteral("Object %1").arg(i);
+    }
+    QCOMPARE(Document::getRestorationReasons(warnings), warnings);
+    warnings << QStringLiteral("Object A") << QStringLiteral("Object 1") << QStringLiteral("Object B");
+    const QStringList bounded = Document::getRestorationReasons(warnings);
+    QCOMPARE(bounded.size(), Document::MAXIMUM_RESTORATION_REASONS + 1);
+    QCOMPARE(bounded.back(), QStringLiteral("\u2026 and 2 more"));
+
+    const QStringList longReason = Document::getRestorationReasons(QStringList(QString(5000, QLatin1Char('x'))));
+    QCOMPARE(longReason.size(), 1);
+    QCOMPARE(longReason.front().size(), Document::MAXIMUM_RESTORATION_REASON_LENGTH);
+    QVERIFY(longReason.front().endsWith(QChar(0x2026)));
+}
+
 void AppDocumentFileTest::restoredFileBarLook()
 {
     pdftest::AppDocumentFixture fixture;
@@ -1628,7 +1712,7 @@ void AppDocumentFileTest::restoredFileBarDeletion_data()
 {
     QTest::addColumn<QString>("site");
     QTest::addColumn<bool>("deleteWindow");
-    for (const char* site : { "barClosed", "restoredDialog" })
+    for (const char* site : { "barClosed", "restoredDialog", "details" })
     {
         QTest::newRow(QStringLiteral("%1-tab").arg(QLatin1String(site)).toLatin1().constData()) << QString::fromLatin1(site) << false;
         QTest::newRow(QStringLiteral("%1-window").arg(QLatin1String(site)).toLatin1().constData()) << QString::fromLatin1(site) << true;
@@ -1668,6 +1752,14 @@ void AppDocumentFileTest::restoredFileBarDeletion()
         connect(tab->getView(), &pdf::PDFAppDocumentView::infoBarActionTriggered, tab, [&remove](const QString&, const QString&) { remove(); });
         bar->getCloseButton()->click();
         QTRY_VERIFY(!tabGuard || !fixture.window);
+    }
+    else if (site == QStringLiteral("details"))
+    {
+        pdf::PDFAppInfoBar* bar = tab->getView()->findInfoBarWidget(pdf::PDFAppRestoredFileBar::getBarId());
+        QVERIFY(bar && !bar->getActionButtons().empty());
+        bar->getActionButtons().front()->click();
+        QTRY_VERIFY((shown = FileTestHelper::findDialog(fixture, QStringLiteral("restoredDetailsDialog"))) != nullptr);
+        remove();
     }
     else
     {
@@ -3804,6 +3896,22 @@ void AppDocumentFileTest::screenshots()
         save(printDialog, QStringLiteral("print-720x480"));
         printDialog->reject();
         fixture.window->resize(1440, 960);
+        fixture.settle();
+
+        // The bar of a damaged file and its Details (no frame of the design)
+        QByteArray damaged = FileTestHelper::readFile(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Whole.pdf"), 3));
+        damaged.replace("/Length ", "/Lengtx ");
+        const QString damagedFile = fixture.path(QStringLiteral("Report.pdf"));
+        QVERIFY(FileTestHelper::replaceFile(damagedFile, damaged));
+        pdf::PDFAppDocumentTab* damagedTab = FileTestHelper::openReady(fixture, damagedFile);
+        QVERIFY(damagedTab);
+        fixture.settle();
+        save(fixture.window, QStringLiteral("damaged-bar"));
+        damagedTab->getView()->findInfoBarWidget(pdf::PDFAppRestoredFileBar::getBarId())->getActionButtons().front()->click();
+        QTRY_VERIFY(FileTestHelper::findDialog(fixture, QStringLiteral("restoredDetailsDialog")));
+        fixture.settle();
+        save(FileTestHelper::findDialog(fixture, QStringLiteral("restoredDetailsDialog")), QStringLiteral("damaged-details"));
+        FileTestHelper::click(FileTestHelper::findDialog(fixture, QStringLiteral("restoredDetailsDialog")), QStringLiteral("closeButton"));
         fixture.settle();
     }
 }

@@ -46,7 +46,6 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
-#include <QClipboard>
 #include <QDir>
 #include <QGuiApplication>
 #include <QMenu>
@@ -329,19 +328,16 @@ bool PDFAppHomeBasePage::performAction(const PDFAppHomeItem& item, PDFAppHomeAct
         case PDFAppHomeAction::ShowInFolder:
         {
             // A file is shown by its folder; the navigator opens only an existing local folder
-            const QString folder = isFile ? PDFRepositoryHelper::getFolder(item.path) : item.path;
-            if (!folder.isEmpty())
+            const QUrl url = PDFAppDocumentActions::getFolderUrl(item.path, !isFile);
+            if (url.isValid())
             {
-                openExternalUrl(QUrl::fromLocalFile(folder));
+                openExternalUrl(url);
             }
             break;
         }
 
         case PDFAppHomeAction::CopyPath:
-            if (QClipboard* clipboard = QGuiApplication::clipboard())
-            {
-                clipboard->setText(QDir::toNativeSeparators(item.path));
-            }
+            PDFAppDocumentActions::copyPath(item.path);
             break;
 
         case PDFAppHomeAction::RemoveFromList:

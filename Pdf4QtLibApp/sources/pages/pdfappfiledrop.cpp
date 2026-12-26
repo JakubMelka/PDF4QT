@@ -28,11 +28,13 @@
 #include "pdfdatabase.h"
 #include "pdfrepositoryhelper.h"
 
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QImageReader>
 #include <QImageWriter>
 #include <QMimeData>
@@ -851,6 +853,24 @@ bool PDFAppDocumentActions::openRequests(QWidget* source, const std::vector<PDFA
 
     window->openDocuments(requests);
     return true;
+}
+
+QUrl PDFAppDocumentActions::getFolderUrl(const QString& path, bool isFolder)
+{
+    const QString folder = path.isEmpty() || isFolder ? path : PDFRepositoryHelper::getFolder(path);
+    if (folder.isEmpty() || folder.startsWith(QLatin1String("//")) || folder.startsWith(QLatin1String("\\\\")))
+    {
+        return QUrl();
+    }
+    return QUrl::fromLocalFile(folder);
+}
+
+void PDFAppDocumentActions::copyPath(const QString& path)
+{
+    if (QClipboard* clipboard = QGuiApplication::clipboard(); clipboard && !path.isEmpty())
+    {
+        clipboard->setText(QDir::toNativeSeparators(path));
+    }
 }
 
 PDFAppDocumentActions::OpenDocumentsProvider& PDFAppDocumentActions::getProvider()

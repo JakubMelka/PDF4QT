@@ -517,7 +517,7 @@ void AppShortcutsTest::init()
 
 void AppShortcutsTest::documentList()
 {
-    // The frame shortcuts-dialog-document with the default keys: 60 shortcuts (the frame has Quit removed), and the
+    // The frame shortcuts-dialog-document with the default keys: 66 shortcuts (the frame has Quit removed), and the
     // tables of the manual (keyboard-shortcuts.md)
     using H = ShortcutsTestHelper;
     AppDocumentFixture fixture;
@@ -532,7 +532,7 @@ void AppShortcutsTest::documentList()
     QCOMPARE(H::getRows(list.groups, QStringLiteral("Document")),
              QStringList({ "Save | Ctrl+S", QStringLiteral("Save as\u2026 | Ctrl+Shift+S"), QStringLiteral("Print\u2026 | Ctrl+P"), "Document properties | Ctrl+D", "Undo | Ctrl+Z", "Redo | Ctrl+Y",
                            "Find in document | Ctrl+F", "Find next | F3", "Find previous | Shift+F3", QStringLiteral("Go to page\u2026 | Ctrl+G"), "Hand | Ctrl+H", "Add bookmark | Ctrl+M",
-                           "Next bookmark | Ctrl+.", "Previous bookmark | Ctrl+,", "Rendering issues | Ctrl+E" }));
+                           "Next bookmark | Ctrl+.", "Previous bookmark | Ctrl+,", "New outline item | Ctrl+B", "Rendering issues | Ctrl+E" }));
     QCOMPARE(H::getRows(list.groups, QStringLiteral("View")),
              QStringList({ "Zoom in | Ctrl++", "Zoom out | Ctrl+-", "Actual size | Ctrl+0", "Rotate view left | Ctrl+Shift+-", "Rotate view right | Ctrl+Shift++", "Single page | Ctrl+1",
                            "Continuous | Ctrl+2", "Two pages | Ctrl+3", "Two columns | Ctrl+4", "First page on the right side | Ctrl+5", "Show sidebar | F4", "Full screen | F11" }));
@@ -543,10 +543,11 @@ void AppShortcutsTest::documentList()
     QCOMPARE(H::getRows(list.groups, QStringLiteral("Annotations")),
              QStringList({ "Highlight | Ctrl+Shift+H", "Underline | Ctrl+Shift+L", "Strikeout | Ctrl+Shift+K", "Squiggly | Ctrl+Shift+Q", "Highlight and comment | Ctrl+Shift+M" }));
     QCOMPARE(H::getRows(list.groups, QStringLiteral("Window and navigation")),
-             QStringList({ "New tab | Ctrl+T", "Close tab | Ctrl+W", "Next tab | Ctrl+Tab", "Previous tab | Ctrl+Shift+Tab", "Quit | Ctrl+Q", QStringLiteral("Open\u2026 | Ctrl+O"), "Back | Alt+Left",
+             QStringList({ "New tab | Ctrl+T", "Close tab | Ctrl+W", "Next tab | Ctrl+Tab", "Previous tab | Ctrl+Shift+Tab", "Reopen closed tab | Ctrl+Shift+T", "Quit | Ctrl+Q", QStringLiteral("Open\u2026 | Ctrl+O"), "Back | Alt+Left",
                            "Forward | Alt+Right", "Search | Ctrl+K", "Help | F1", "Keyboard shortcuts | Ctrl+/" }));
-    QCOMPARE(H::getRows(list.groups, QStringLiteral("Outline")), QStringList({ "Rename outline item | F2" }));
-    QCOMPARE(list.getCount(), 60);
+    QCOMPARE(H::getRows(list.groups, QStringLiteral("Outline")),
+             QStringList({ "Rename outline item | F2", "Move outline item up | Alt+Shift+Up", "Move outline item down | Alt+Shift+Down", "Indent outline item | Alt+Shift+Right", "Outdent outline item | Alt+Shift+Left" }));
+    QCOMPARE(list.getCount(), 66);
     QVERIFY(!list.hasChangedShortcut());
     QCOMPARE(H::findGroup(list.groups, QStringLiteral("Page"))->note, QStringLiteral("Click the page first"));
 
@@ -568,7 +569,7 @@ void AppShortcutsTest::userShortcuts()
     QVERIFY(H::setShortcut(fixture, C::magnifier(), QStringLiteral("Ctrl+Shift+J")));
     H::List list = H::List::create(tab);
     QVERIFY(list.hasChangedShortcut());
-    QCOMPARE(list.getCount(), 60);      // Without Quit, with Magnifier
+    QCOMPARE(list.getCount(), 66);      // Without Quit, with Magnifier
 
     const H::Item* fullScreen = H::findCommand(list, C::fullScreen());
     QVERIFY(fullScreen);
@@ -628,7 +629,12 @@ void AppShortcutsTest::unavailableRows()
                                                { C::deleteSelection(), "Select an annotation first" },
                                                { C::annotationProperties(), "Select one first" },
                                                { C::forward(), "No next page in this tab" },
-                                               { C::outlineRename(), "Open the Outline panel first" } };
+                                               { C::reopenTab(), "No tab has been closed" },
+                                               { C::outlineRename(), "Open the Outline panel first" },
+                                               { C::outlineMoveUp(), "Open the Outline panel first" },
+                                               { C::outlineMoveDown(), "Open the Outline panel first" },
+                                               { C::outlineIndent(), "Open the Outline panel first" },
+                                               { C::outlineOutdent(), "Open the Outline panel first" } };
     int grayRows = 0;
     for (const H::Group& group : list.groups)
     {
@@ -667,7 +673,7 @@ void AppShortcutsTest::unavailableRows()
         QCOMPARE(H::getReason(list, id), QStringLiteral("available"));
     }
     QCOMPARE(H::getReason(list, C::paste()), QStringLiteral("No annotation copied"));
-    QCOMPARE(list.getCount(), 60 - 2 + 5);
+    QCOMPARE(list.getCount(), 66 - 2 + 5);
 
     // Two of them have no common properties
     controller->selectAnnotations({ H::findAnnotation(tab, 0, QStringLiteral("square")), H::findAnnotation(tab, 0, QStringLiteral("circle")) });
@@ -762,10 +768,10 @@ void AppShortcutsTest::documentKeysRunListedActions()
             }
         }
     }
-    // 61 keys of the 60 default rows (Annotation properties has two) and Read aloud without the six above; gray are Save,
-    // Undo, Redo, Find next, Find previous, Rendering issues, Paste, Paste at original position; Up and Down move the
+    // 66 keys of the 65 default rows (Annotation properties has two) and Read aloud without the six above; gray are Save,
+    // Undo, Redo, Find next, Find previous, Rendering issues, Paste, Paste at original position and the four moves of the outline; Up and Down move the
     // annotation, so Next line and Previous line are not listed
-    QCOMPARE(workingKeys, 61 + 1 - 6 - 8 - 2);
+    QCOMPARE(workingKeys, 66 + 1 - 6 - 8 - 2 - 4);
     QCOMPARE(H::getReason(list, C::nextLine()), QStringLiteral("not listed"));
     QCOMPARE(H::getReason(list, C::previousLine()), QStringLiteral("not listed"));
     for (const Qt::Key key : { Qt::Key_Down, Qt::Key_Up })
@@ -1145,7 +1151,7 @@ void AppShortcutsTest::searchByWholeKeys_data()
     QTest::newRow("second-way") << QStringLiteral("Alt+Enter") << QStringList({ QStringLiteral("Annotation properties\u2026") });
     QTest::newRow("name-of-a-key") << QStringLiteral("page down") << QStringList({ "Next page" });
     QTest::newRow("name") << QStringLiteral("bookmark") << QStringList({ "Add bookmark", "Next bookmark", "Previous bookmark" });
-    QTest::newRow("name-in-the-middle") << QStringLiteral("OUTLINE") << QStringList({ "Rename outline item" });
+    QTest::newRow("name-in-the-middle") << QStringLiteral("OUTLINE") << QStringList({ "New outline item", "Rename outline item", "Move outline item up", "Move outline item down", "Indent outline item", "Outdent outline item" });
     QTest::newRow("nothing") << QStringLiteral("watermark") << QStringList();
     QTest::newRow("no-such-key") << QStringLiteral("F9") << QStringList();
 }
@@ -1224,8 +1230,8 @@ void AppShortcutsTest::dialogOfDocument()
     QPointer<H::Dialog> dialog = H::findDialog(fixture.window);
     QVERIFY(dialog && dialog->isVisible());
     QCOMPARE(dialog->windowTitle(), QStringLiteral("Keyboard shortcuts"));
-    QCOMPARE(dialog->getCountText(), QStringLiteral("60 shortcuts"));
-    QCOMPARE(dialog->getListView()->getRows().size(), 60);
+    QCOMPARE(dialog->getCountText(), QStringLiteral("66 shortcuts"));
+    QCOMPARE(dialog->getListView()->getRows().size(), 66);
     QCOMPARE(dialog->getListView()->getColumnCount(), 2);
     QVERIFY(dialog->getListView()->getToolCardRect().isEmpty());
     QVERIFY(!dialog->getLegend()->isVisibleTo(dialog));
@@ -1296,7 +1302,7 @@ void AppShortcutsTest::dialogFollowsChanges()
 
     QVERIFY(write(C::quit(), QString()));
     QVERIFY(!dialog->getListView()->findRow(QStringLiteral("Quit")));
-    QCOMPARE(dialog->getCountText(), QStringLiteral("59 shortcuts"));
+    QCOMPARE(dialog->getCountText(), QStringLiteral("65 shortcuts"));
 
     QCOMPARE(dialog->getListView()->findRow(QStringLiteral("Cut"))->getShownReason(), QStringLiteral("Select an annotation first"));
     tab->getView()->getAnnotationController()->selectAnnotations({ H::findAnnotation(tab, 0, QStringLiteral("square")) });
@@ -1329,7 +1335,7 @@ void AppShortcutsTest::dialogSearch()
     QTest::keyClicks(dialog->getSearchField(), QStringLiteral("ctrl+s"));
     AppDocumentFixture::settle();
     QCOMPARE(H::getShownTitles(dialog), QStringList({ "Save", QStringLiteral("Save as\u2026") }));
-    QCOMPARE(dialog->getCountText(), QStringLiteral("2 of 60 shortcuts"));
+    QCOMPARE(dialog->getCountText(), QStringLiteral("2 of 66 shortcuts"));
     const pdf::PDFAppShortcutRow* saveAs = dialog->getListView()->findRow(QStringLiteral("Save as\u2026"));
     QVERIFY(saveAs->isCapHighlighted(0));       // Ctrl
     QVERIFY(!saveAs->isCapHighlighted(1));      // Shift was not searched
@@ -1346,7 +1352,7 @@ void AppShortcutsTest::dialogSearch()
     dialog->getSearchField()->setText(QStringLiteral("watermark"));
     AppDocumentFixture::settle();
     QCOMPARE(dialog->getListView()->getRows().size(), 0);
-    QCOMPARE(dialog->getCountText(), QStringLiteral("0 of 60 shortcuts"));
+    QCOMPARE(dialog->getCountText(), QStringLiteral("0 of 66 shortcuts"));
     QVERIFY(dialog->getEmptyState()->isVisible());
     QVERIFY(!dialog->getScrollArea()->isVisible());
     QStringList texts;
@@ -1359,7 +1365,7 @@ void AppShortcutsTest::dialogSearch()
 
     dialog->getSearchField()->clear();
     AppDocumentFixture::settle();
-    QCOMPARE(dialog->getListView()->getRows().size(), 60);
+    QCOMPARE(dialog->getListView()->getRows().size(), 66);
     QVERIFY(!dialog->getEmptyState()->isVisible());
 }
 
@@ -1376,7 +1382,7 @@ void AppShortcutsTest::dialogKeyboard()
     QTRY_COMPARE_WITH_TIMEOUT(QApplication::focusWidget(), static_cast<QWidget*>(dialog->getSearchField()), H::timeout(5000));
 
     const QList<pdf::PDFAppShortcutRow*> rows = dialog->getListView()->getRows();
-    QCOMPARE(rows.size(), 60);
+    QCOMPARE(rows.size(), 66);
     QTest::keyClick(dialog->getSearchField(), Qt::Key_Down);
     const QRect viewport = QRect(QPoint(0, 0), dialog->getScrollArea()->viewport()->size());
     for (int i = 0; i < rows.size(); ++i)
@@ -1732,8 +1738,8 @@ void AppShortcutsTest::compressList()
     QCOMPARE(H::findGroup(list.groups, QStringLiteral("Document"))->items.size(), size_t(14));
     QCOMPARE(H::findGroup(list.groups, QStringLiteral("View"))->items.size(), size_t(11));
     QCOMPARE(H::findGroup(list.groups, QStringLiteral("Page"))->items.size(), size_t(11));
-    QCOMPARE(H::findGroup(list.groups, QStringLiteral("Window and navigation"))->items.size(), size_t(11));
-    QCOMPARE(list.getCount(), 53);
+    QCOMPARE(H::findGroup(list.groups, QStringLiteral("Window and navigation"))->items.size(), size_t(12));
+    QCOMPARE(list.getCount(), 54);
     for (const QString& id : { C::fullScreen(), C::goToPage(), C::annotateHighlight(), C::annotateUnderline(), C::cut(), C::paste(), C::pasteInPlace(), C::deleteSelection(), C::annotationProperties(), C::outlineRename() })
     {
         QCOMPARE(H::getReason(list, id), QStringLiteral("not listed"));
@@ -1852,7 +1858,7 @@ void AppShortcutsTest::editContentList()
     QCOMPARE(H::getRows(list.groups, QStringLiteral("Page")),
              QStringList({ "Copy | Ctrl+C", "Cut | Ctrl+X", "Paste | Ctrl+V", "Paste at original position | Ctrl+Shift+V", "Delete | Del", "Select all | Ctrl+A", "First page | Home", "Last page | End",
                            "Next page | PgDown", "Previous page | PgUp", "Fit width | W", "Fit height | H" }));
-    QCOMPARE(list.getCount(), 72);
+    QCOMPARE(list.getCount(), 73);
 }
 
 void AppShortcutsTest::editContentReasons()

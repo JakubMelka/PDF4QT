@@ -29,6 +29,7 @@ In a document or in a tool, click the button with the keyboard in the toolbar or
 | Close tab | Ctrl+W |
 | Next tab | Ctrl+Tab |
 | Previous tab | Ctrl+Shift+Tab |
+| Reopen closed tab | Ctrl+Shift+T |
 | Quit | Ctrl+Q |
 
 ## File
@@ -71,6 +72,7 @@ These shortcuts work in the tab of a document.
 | Add bookmark | Ctrl+M |
 | Next bookmark | Ctrl+. |
 | Previous bookmark | Ctrl+, |
+| New outline item | Ctrl+B |
 | Rendering issues | Ctrl+E |
 
 On macOS the shortcuts with Ctrl use the Command key (⌘); the shortcut of **Hand** is Control+H there, because Command+H hides the application.
@@ -147,11 +149,15 @@ The speed of the wheel is in [Settings › Viewing](/settings/viewing#vertical-w
 
 ## Outline
 
-This key works in the Outline panel of the sidebar (F2 on the page opens the properties of the selected annotation).
+These keys work on the item selected in the Outline panel of the sidebar. F2 works when you are in the panel (on the page it opens the properties of the selected annotation), the other keys in the whole document while the panel is shown.
 
 | Command | Shortcut |
 | --- | --- |
 | Rename outline item | F2 |
+| Move outline item up | Alt+Shift+Up |
+| Move outline item down | Alt+Shift+Down |
+| Indent outline item | Alt+Shift+Right |
+| Outdent outline item | Alt+Shift+Left |
 
 ## Change a shortcut
 

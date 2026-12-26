@@ -59,6 +59,7 @@ void PDFWindowButton::setKind(Kind kind)
     {
         m_kind = normalizedKind;
         updateTexts();
+        updateGeometry();
         update();
     }
 }
@@ -167,6 +168,9 @@ QString PDFWindowButton::getActionName(Kind kind, Platform platform)
 
         case Kind::Close:
             return tr("Close");
+
+        case Kind::TabList:
+            return tr("Open tabs");
     }
 
     return QString();
@@ -185,7 +189,7 @@ void PDFWindowButton::updateTexts()
     }
 
     // Tooltips as the caption buttons of Windows; the traffic lights of macOS have none
-    const QString toolTipText = m_platform == Platform::MacOS ? QString() : name;
+    const QString toolTipText = m_platform == Platform::MacOS && m_kind != Kind::TabList ? QString() : name;
     if (toolTip().isEmpty() || toolTip() == m_defaultToolTip)
     {
         setToolTip(toolTipText);
@@ -195,7 +199,7 @@ void PDFWindowButton::updateTexts()
 
 QSize PDFWindowButton::sizeHint() const
 {
-    return PDFComponentPainter::getWindowButtonSize(m_platform);
+    return PDFComponentPainter::getWindowButtonSize(m_kind == Kind::TabList ? Platform::Windows : m_platform);
 }
 
 QSize PDFWindowButton::minimumSizeHint() const
@@ -306,6 +310,9 @@ int PDFWindowControls::getButtonIndex(Kind kind)
             return 1;
         case Kind::Close:
             return 2;
+        case Kind::TabList:
+            // Not a button of the group
+            break;
     }
 
     return -1;

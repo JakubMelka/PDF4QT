@@ -27,6 +27,7 @@
 #include "pdfthemeiconengine.h"
 #include "pdfwidgetstyleproperties.h"
 
+#include <QContextMenuEvent>
 #include <QHBoxLayout>
 #include <QMouseEvent>
 #include <QToolButton>
@@ -207,6 +208,9 @@ PDFAppTopBar::PDFAppTopBar(QWidget* parent) :
     m_windowControls = new PDFWindowControls(this);
     m_windowControls->setObjectName(QStringLiteral("windowControls"));
 
+    m_tabListButton = new PDFWindowButton(PDFWindowButton::Kind::TabList, m_windowControls->getPlatform(), this);
+    m_tabListButton->setObjectName(QStringLiteral("tabListButton"));
+
     // Windows / Linux: tabs at the leading end, the controls at the trailing end
     // (the layout mirrors them in a right-to-left layout); macOS: the traffic
     // lights at the leading end, the tabs after them
@@ -219,6 +223,8 @@ PDFAppTopBar::PDFAppTopBar(QWidget* parent) :
         layout->addWidget(m_tabBar);
         layout->addWidget(m_newTabButton, 0, Qt::AlignBottom);
         layout->addStretch(1);
+        layout->addSpacing(16 + 46);
+        layout->addWidget(m_tabListButton, 0, Qt::AlignTop);
     }
     else
     {
@@ -226,12 +232,14 @@ PDFAppTopBar::PDFAppTopBar(QWidget* parent) :
         layout->addWidget(m_newTabButton, 0, Qt::AlignBottom);
         layout->addStretch(1);
         layout->addSpacing(16 + 46);
+        layout->addWidget(m_tabListButton, 0, Qt::AlignTop);
         layout->addWidget(m_windowControls, 0, Qt::AlignTop);
     }
 
     updateMargins();
 
     connect(m_newTabButton, &QToolButton::clicked, this, &PDFAppTopBar::newTabRequested);
+    connect(m_tabListButton, &QAbstractButton::clicked, this, &PDFAppTopBar::tabListRequested);
     connect(m_tabBar, &QTabBar::tabBarDoubleClicked, this, &PDFAppTopBar::onTabBarDoubleClicked);
 }
 
@@ -293,19 +301,24 @@ PDFAppHitTestInput PDFAppTopBar::createHitTestInput(const QWidget* window, const
             }
         }
 
-        // Scroll buttons of many tabs
+        // Scroll buttons of many tabs. The close buttons of the tabs, which are scrolled out, are visible widgets
+        // too: outside of the bar they are clipped and the place belongs to the free area.
         for (const QWidget* child : m_tabBar->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly))
         {
-            if (child->isVisible())
+            const QRect rect = QRect(child->mapTo(window, QPoint(0, 0)), child->size()).intersected(visibleTabBar);
+            if (child->isVisible() && !rect.isEmpty())
             {
-                input.interactiveRects << QRect(child->mapTo(window, QPoint(0, 0)), child->size());
+                input.interactiveRects << rect;
             }
         }
     }
 
-    if (m_newTabButton && m_newTabButton->isVisible())
+    for (const QWidget* button : { static_cast<const QWidget*>(m_newTabButton), static_cast<const QWidget*>(m_tabListButton) })
     {
-        input.interactiveRects << QRect(m_newTabButton->mapTo(window, QPoint(0, 0)), m_newTabButton->size());
+        if (button && button->isVisible())
+        {
+            input.interactiveRects << QRect(button->mapTo(window, QPoint(0, 0)), button->size());
+        }
     }
 
     return input;
@@ -313,8 +326,8 @@ PDFAppHitTestInput PDFAppTopBar::createHitTestInput(const QWidget* window, const
 
 void PDFAppTopBar::updateMargins()
 {
-    // The padding 16 before the tabs (Windows, Linux) or after them (macOS) lies at
-    // the leading or trailing edge: the margins of a layout are not mirrored
+    // The padding 16 before the tabs (Windows, Linux) lies at the leading edge: the margins of a layout are not
+    // mirrored. macOS has none, the bar starts and ends with a button.
     QLayout* layout = this->layout();
     if (!layout)
     {
@@ -322,8 +335,9 @@ void PDFAppTopBar::updateMargins()
     }
 
     const bool isMacOS = m_windowControls && m_windowControls->getPlatform() == PDFWindowControls::Platform::MacOS;
-    const bool isPaddingLeft = isMacOS == (layoutDirection() == Qt::RightToLeft);
-    layout->setContentsMargins(isPaddingLeft ? 16 : 0, 0, isPaddingLeft ? 0 : 16, 0);
+    const bool isRightToLeft = layoutDirection() == Qt::RightToLeft;
+    const int padding = isMacOS ? 0 : 16;
+    layout->setContentsMargins(isRightToLeft ? 0 : padding, 0, isRightToLeft ? padding : 0, 0);
 }
 
 void PDFAppTopBar::changeEvent(QEvent* event)
@@ -364,8 +378,52 @@ void PDFAppTopBar::mouseDoubleClickEvent(QMouseEvent* event)
     BaseClass::mouseDoubleClickEvent(event);
 }
 
+void PDFAppTopBar::contextMenuEvent(QContextMenuEvent* event)
+{
+    // The events of the tab bar are taken by the filter; here is the free area and the New tab button. The buttons
+    // of the window have no menu.
+    const QWidget* child = childAt(event->pos());
+    const bool isWindowButton = child && ((m_windowControls && (child == m_windowControls || m_windowControls->isAncestorOf(child))) || child == m_tabListButton);
+    event->accept();
+    if (!isWindowButton)
+    {
+        // The last call: the menu runs code of the application
+        Q_EMIT barMenuRequested(event->globalPos(), event->reason() == QContextMenuEvent::Keyboard);
+    }
+}
+
+void PDFAppTopBar::onTabBarContextMenu(const QContextMenuEvent* event)
+{
+    // A key asks for the menu of the focused tab (the current one), the mouse for the tab under the pointer
+    const bool isKeyboard = event->reason() == QContextMenuEvent::Keyboard;
+    const int index = isKeyboard ? m_tabBar->currentIndex() : m_tabBar->getTabUnder(event->pos());
+    QPoint position = event->globalPos();
+    if (isKeyboard)
+    {
+        // The menu starts at the leading edge of the visible part of the tab
+        const QRect tabRect = m_tabBar->tabRect(index).intersected(m_tabBar->rect());
+        position = m_tabBar->mapToGlobal(layoutDirection() == Qt::RightToLeft ? tabRect.topRight() : tabRect.topLeft());
+    }
+
+    // The last call: the menu runs code of the application
+    if (index >= 0)
+    {
+        Q_EMIT tabMenuRequested(index, position, isKeyboard);
+    }
+    else
+    {
+        Q_EMIT barMenuRequested(position, isKeyboard);
+    }
+}
+
 bool PDFAppTopBar::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == m_tabBar && event->type() == QEvent::ContextMenu)
+    {
+        onTabBarContextMenu(static_cast<const QContextMenuEvent*>(event));
+        return true;
+    }
+
     // A press of the free part of the tab bar moves the window as the free part of the bar
     if (watched == m_tabBar && event->type() == QEvent::MouseButtonPress)
     {

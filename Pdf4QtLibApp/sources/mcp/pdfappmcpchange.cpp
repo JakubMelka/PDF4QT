@@ -337,7 +337,7 @@ bool PDFAppMcpChangeJob::isWindowLeaving(const PDFAppMcpHost* host)
 
 QString PDFAppMcpChangeJob::getWindowLeavingText()
 {
-    return QStringLiteral("PDF4QT is closing and saves the documents. Try again when it has finished.");
+    return QStringLiteral("PDF4QT is closing (its window or more tabs) and saves the documents. Try again when it has finished.");
 }
 
 PDFAppMcpChangeContext PDFAppMcpChangeJob::createContext(const PDFAppMcpToolInvocation& invocation, PDFAppDocument* document)

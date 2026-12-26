@@ -22,6 +22,7 @@
 
 #include "pdftooltip.h"
 #include "pdfcomponentdelegates.h"
+#include "pdfcomponentpainter.h"
 #include "pdfdeferreddeletion.h"
 #include "pdfstylepainter.h"
 #include "pdfwidgetstyleimpl.h"
@@ -233,6 +234,11 @@ protected:
             paintCompact(&painter);
             return;
         }
+        if (m_style == PDFToolTip::Style::File)
+        {
+            paintFile(&painter);
+            return;
+        }
 
         PDFWidgetStyleImpl::drawPopupPanel(&painter, rect(), this, PDFWidgetStyleImpl::PopupKind::ToolTip, 8.0, PDFThemeColors::BorderStrong);
 
@@ -271,6 +277,32 @@ protected:
     }
 
 private:
+    /// Draws the tooltip of a file: its name and its path
+    void paintFile(QPainter* painter)
+    {
+        PDFWidgetStyleImpl::drawPopupPanel(painter, rect(), this, PDFWidgetStyleImpl::PopupKind::ToolTip, 8.0, PDFThemeColors::BorderStrong);
+
+        const QMargins margins = PDFWidgetStyleImpl::getPopupMargins(this);
+        const QRectF content = QRectF(rect()).marginsRemoved(QMarginsF(margins)).adjusted(BORDER + PADDING_H, BORDER + PADDING_V, -BORDER - PADDING_H, -BORDER - PADDING_V);
+        const PDFComponentPainter::State state(QStyle::State_Enabled, layoutDirection());
+        PDFComponentPainter::drawElidedText(painter, state, QRectF(content.left(), content.top(), content.width(), DESCRIPTION_LINE), m_title,
+                                            PDFThemeFonts::getFont(PDFThemeFonts::Role::SmallMedium), PDFThemeColors::TextPrimary, PDFComponentPainter::TextKind::FileName);
+        if (!m_description.isEmpty())
+        {
+            PDFComponentPainter::drawElidedText(painter, state, QRectF(content.left(), content.top() + DESCRIPTION_LINE + DESCRIPTION_GAP, content.width(), DESCRIPTION_LINE), m_description,
+                                                PDFThemeFonts::getFont(PDFThemeFonts::Role::CaptionRegular), PDFThemeColors::TextMuted, PDFComponentPainter::TextKind::Path);
+        }
+    }
+
+    QSize getFilePanelSize() const
+    {
+        const qreal titleWidth = PDFStylePainter::textWidth(m_title, PDFThemeFonts::getFont(PDFThemeFonts::Role::SmallMedium));
+        const qreal descriptionWidth = PDFStylePainter::textWidth(m_description, PDFThemeFonts::getFont(PDFThemeFonts::Role::CaptionRegular));
+        const int width = qMin(qCeil(qMax(titleWidth, descriptionWidth)), COMPACT_MAX_WIDTH);
+        const int height = DESCRIPTION_LINE + (m_description.isEmpty() ? 0 : DESCRIPTION_GAP + DESCRIPTION_LINE);
+        return QSize(width + 2 * (BORDER + PADDING_H), height + 2 * (BORDER + PADDING_V));
+    }
+
     /// Returns the lines of the description of the compact tooltip (each line of
     /// the text is a line of the tooltip, at most COMPACT_MAX_LINES lines)
     QStringList getCompactLines() const
@@ -410,6 +442,10 @@ private:
         {
             return getCompactPanelSize();
         }
+        if (m_style == PDFToolTip::Style::File)
+        {
+            return getFilePanelSize();
+        }
 
         const QFont titleFont = PDFThemeFonts::getFont(PDFThemeFonts::Role::SmallMedium);
         const QFont shortcutFont = PDFThemeFonts::getFont(PDFThemeFonts::Role::CaptionRegular);
@@ -506,7 +542,7 @@ void PDFToolTip::showText(const QPoint& globalPosition, const QString& title, co
         return;
     }
 
-    if (style != Style::Default && style != Style::Compact)
+    if (style != Style::Default && style != Style::Compact && style != Style::File)
     {
         style = Style::Default;
     }

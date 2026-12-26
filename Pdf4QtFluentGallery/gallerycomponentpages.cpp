@@ -32,6 +32,7 @@
 #include "pdfcomponentpainter.h"
 #include "pdfcomponentrows.h"
 #include "pdfcomponentwindow.h"
+#include "pdfdeferreddeletion.h"
 #include "pdfstylepainter.h"
 #include "pdfthemecolors.h"
 #include "pdfthemeiconengine.h"
@@ -282,7 +283,8 @@ void GalleryComponentPagesHelper::addWindowControls(GalleryBuilder& builder)
         { Kind::Minimize, "Minimize", { "947:1439", "947:1442", "947:1445", "955:142595", nullptr, nullptr } },
         { Kind::Maximize, "Maximize", { "947:1448", "947:1451", "947:1454", "955:142598", "955:142607", nullptr } },
         { Kind::Restore, "Restore", { "947:1457", "947:1460", "947:1463", "955:142601", nullptr, nullptr } },
-        { Kind::Close, "Close", { "947:1466", "947:1469", "947:1472", "955:142604", nullptr, nullptr } }
+        { Kind::Close, "Close", { "947:1466", "947:1469", "947:1472", "955:142604", nullptr, nullptr } },
+        { Kind::TabList, "Open tabs", { "1954:38649", "1954:38649", "1954:38649", nullptr, nullptr, nullptr } }
     };
 
     for (const WindowKind& windowKind : windowKinds)
@@ -356,6 +358,78 @@ void GalleryComponentPagesHelper::addWindowControls(GalleryBuilder& builder)
     disabledMaximize->setActivity(Activity::Active);
     disabledMaximize->setEnabled(false);
     builder.live(QStringLiteral("Live Maximize disabled"), createTitleBar(page, disabledMaximize), QStringLiteral("955:142607"));
+    builder.row();
+
+    // The button of the list of the open tabs beside the window controls and its menu (it hangs under the button,
+    // the list scrolls below it); the menu is a child of the strip, each instance of the page has the connection
+    builder.block(QStringLiteral("Open tabs (PDFWindowButton TabList, PDFOpenTabsMenu) - the button of the list and its menu"), QStringLiteral("1950:36615"));
+    const auto addTabs = [](pdf::PDFOpenTabsMenu* menu, int count)
+    {
+        const auto addTab = [menu](const char* iconName, const QString& title, const QString& detail, bool isUnsaved, bool isCurrent)
+        {
+            pdf::PDFOpenTabsMenu::Tab tab;
+            tab.title = title;
+            tab.detail = detail;
+            tab.icon = pdf::PDFThemeIcons::getIcon(QString::fromLatin1(iconName));
+            tab.isUnsaved = isUnsaved;
+            tab.isCurrent = isCurrent;
+            menu->addTab(tab);
+        };
+        addTab("home", QStringLiteral("Home"), QString(), false, false);
+        addTab("file", QStringLiteral("Project_Report.pdf"), QString(), true, true);
+        addTab("file", QStringLiteral("Contract.pdf"), QString(), false, false);
+        addTab("file", QStringLiteral("Invoice.pdf"), QStringLiteral("Archive"), false, false);
+        addTab("file", QStringLiteral("Invoice.pdf"), QStringLiteral("Invoices"), true, false);
+        addTab("file", QStringLiteral("Technical_Specification_and_Drawings_Revision_12.pdf"), QString(), true, false);
+        addTab("layers", QStringLiteral("Merge"), QString(), false, false);
+        for (int i = 0; i < count; ++i)
+        {
+            addTab("file", QStringLiteral("Order_%1.pdf").arg(1042 + i), QString(), false, false);
+        }
+        addTab("help-circle", QStringLiteral("Help"), QString(), false, false);
+    };
+    {
+        pdf::PDFOpenTabsMenu* menu = new pdf::PDFOpenTabsMenu(page);
+        addTabs(menu, 0);
+        menu->ensurePolished();
+        builder.specimen(QStringLiteral("Menu of the open tabs"), menu->sizeHint(), [menu = QPointer<QMenu>(menu)](QPainter& painter, const QRect& rect)
+        {
+            // The menu is a child of the page, it may have been destroyed; a window of its own is rendered into an image
+            if (!menu)
+            {
+                return;
+            }
+            menu->ensurePolished();
+            menu->resize(menu->sizeHint());
+            const qreal scale = painter.device() ? painter.device()->devicePixelRatioF() : 1.0;
+            QImage image(menu->size() * scale, QImage::Format_ARGB32_Premultiplied);
+            image.setDevicePixelRatio(scale);
+            image.fill(Qt::transparent);
+            {
+                QPainter menuPainter(&image);
+                menu->render(&menuPainter, QPoint(), QRegion(), QWidget::DrawChildren);
+            }
+            painter.drawImage(rect.topLeft(), image);
+        }, QStringLiteral("1950:36615"));
+    }
+    for (const int count : { 0, 80 })
+    {
+        pdf::PDFWindowButton* tabListButton = new pdf::PDFWindowButton(Kind::TabList, Platform::Windows, page);
+        tabListButton->setActivity(Activity::Active);
+        QWidget* strip = createTitleBar(page, tabListButton);
+        pdf::PDFOpenTabsMenu* menu = new pdf::PDFOpenTabsMenu(strip);
+        addTabs(menu, count);
+        pdf::PDFDeferredDeletion::connect(tabListButton, &QAbstractButton::clicked, menu, [menu, tabListButton]()
+        {
+            tabListButton->setExternalPressed(true);
+            menu->popupUnderButton(tabListButton, QRect(tabListButton->window()->mapToGlobal(QPoint(0, 0)), tabListButton->window()->size()));
+        });
+        pdf::PDFDeferredDeletion::connect(menu, &QMenu::aboutToHide, tabListButton, [tabListButton]()
+        {
+            tabListButton->setExternalPressed(false);
+        });
+        builder.live(count > 0 ? QStringLiteral("Live, more tabs than fit") : QStringLiteral("Live, a few tabs"), strip, QStringLiteral("1954:38580"));
+    }
     builder.row();
 
     // Window controls: every variant of the design, the inactive window and right-to-left

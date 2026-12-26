@@ -33,10 +33,10 @@ Right-click a note for its menu:
 ### Create a table of contents
 
 1. Go to the place where the first chapter starts.
-2. Click **Insert** in the toolbar and choose **Outline item**. The panel Outline opens with a new item. When you select the heading on the page first, its text is offered as the title.
+2. Press **Ctrl+B**, or click **Insert** in the toolbar and choose **Outline item**. The panel Outline opens with a new item. When you select the heading on the page first, its text is offered as the title.
 3. Type the title and press **Enter**. **Esc** adds nothing.
-4. Go to the next chapter and click **+** in the header of **Outline**.
-5. To put a section under its chapter, right-click the item and choose **Indent**.
+4. Go to the next chapter and press **Ctrl+B** again, or click **+** in the header of **Outline**.
+5. To put a section under its chapter, press **Alt+Shift+Right**, or right-click the item and choose **Indent**.
 6. Press **Ctrl+S** to save the document.
 
 A new item goes to the place you see in the document and keeps the zoom of the reader. When you delete the last item, the **Outline** icon disappears from the sidebar.
@@ -46,9 +46,9 @@ A new item goes to the place you see in the document and keeps the zoom of the r
 | Action | How |
 | --- | --- |
 | Go to the page of an item | Click the item, or **Go to Page** in its menu |
-| Add an item for the current view | The button **+** in the header of **Outline**, **New Item** in the menu of an item, the Insert key in the outline, or **Insert › Outline item** in the toolbar |
+| Add an item for the current view | Ctrl+B anywhere in the document, the button **+** in the header of **Outline**, **New Item** in the menu of an item, the Insert key in the outline, or **Insert › Outline item** in the toolbar |
 | Rename an item | F2, or **Rename** in the menu of the item. Enter keeps the new title, Esc the old one |
-| Move an item | Drag it above, below or onto another item, or use **Move Up**, **Move Down**, **Indent** and **Outdent** in its menu |
+| Move an item | Drag it above, below or onto another item, or use **Move Up**, **Move Down**, **Indent** and **Outdent** in its menu. The keys are Alt+Shift+Up and Alt+Shift+Down, Alt+Shift+Right to indent and Alt+Shift+Left to outdent; they work also from the page, while the panel **Outline** is shown |
 | Select more items | Hold Ctrl or Shift; such a click does not go to the page of the item. Drag the selected items together, or delete them all at once |
 | Change where an item goes | **Set Target** in the menu of the item – see below |
 | Bold or italic title | **Bold** and **Italic** in the menu of the item |

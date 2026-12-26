@@ -438,6 +438,8 @@ void PDFAppCommands::registerWindowCommands(PDFAppCommandRegistry* registry)
         QKeySequence(Qt::CTRL | Qt::Key_Tab), { QStringLiteral("switch"), QStringLiteral("tab") });
     add(registry, previousTab(), QT_TRANSLATE_NOOP("pdf::PDFAppCommands", "Previous tab"), group, QStringLiteral("chevron-left"),
         QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab), { QStringLiteral("switch"), QStringLiteral("tab") });
+    add(registry, reopenTab(), QT_TRANSLATE_NOOP("pdf::PDFAppCommands", "Reopen closed tab"), group, QStringLiteral("undo"),
+        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T), { QStringLiteral("restore"), QStringLiteral("undo close"), QStringLiteral("tab") });
     add(registry, quit(), QT_TRANSLATE_NOOP("pdf::PDFAppCommands", "Quit"), group, QStringLiteral("power"),
         QKeySequence(Qt::CTRL | Qt::Key_Q), { QStringLiteral("exit"), QStringLiteral("close") });
 }
@@ -621,7 +623,9 @@ void PDFAppCommands::registerAnnotationCommands(PDFAppCommandRegistry* registry)
     // The shortcuts of the text markups leave out Ctrl+Shift+U (IBus takes it on Linux);
     // the keys of the selection of the
     // annotations work on the canvas only (Canvas), F2 of the outline only in the
-    // Outline panel (Panel)
+    // Outline panel (Panel). The keys, which move an outline item, work in the whole
+    // document, while its handler enables the commands (the Outline panel is shown);
+    // Alt+Left alone is Back
     const PDFAppCommandScope document = PDFAppCommandScope::Document;
     const PDFAppCommandScope canvas = PDFAppCommandScope::Canvas;
     const PDFAppCommandScope panel = PDFAppCommandScope::Panel;
@@ -730,19 +734,19 @@ void PDFAppCommands::registerAnnotationCommands(PDFAppCommandRegistry* registry)
 
     const char* outlineGroup = QT_TRANSLATE_NOOP("pdf::PDFAppCommands", "Outline");
     add(registry, outlineNewItem(), QT_TRANSLATE_NOOP("pdf::PDFAppCommands", "New outline item"), outlineGroup, QStringLiteral("plus"),
-        QKeySequence(), { QStringLiteral("bookmarks"), QStringLiteral("table of contents"), QStringLiteral("add") }, document);
+        QKeySequence(Qt::CTRL | Qt::Key_B), { QStringLiteral("bookmarks"), QStringLiteral("table of contents"), QStringLiteral("add") }, document);
     add(registry, outlineRename(), QT_TRANSLATE_NOOP("pdf::PDFAppCommands", "Rename outline item"), outlineGroup, QStringLiteral("rename"),
         QKeySequence(Qt::Key_F2), { QStringLiteral("bookmarks"), QStringLiteral("title") }, panel);
     add(registry, outlineDelete(), QT_TRANSLATE_NOOP("pdf::PDFAppCommands", "Delete outline item"), outlineGroup, QStringLiteral("trash"),
         QKeySequence(), { QStringLiteral("bookmarks"), QStringLiteral("remove") }, document);
     add(registry, outlineMoveUp(), QT_TRANSLATE_NOOP("pdf::PDFAppCommands", "Move outline item up"), outlineGroup, QStringLiteral("arrow-up"),
-        QKeySequence(), { QStringLiteral("bookmarks"), QStringLiteral("order") }, document);
+        QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Up), { QStringLiteral("bookmarks"), QStringLiteral("order") }, document);
     add(registry, outlineMoveDown(), QT_TRANSLATE_NOOP("pdf::PDFAppCommands", "Move outline item down"), outlineGroup, QStringLiteral("arrow-down"),
-        QKeySequence(), { QStringLiteral("bookmarks"), QStringLiteral("order") }, document);
+        QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Down), { QStringLiteral("bookmarks"), QStringLiteral("order") }, document);
     add(registry, outlineIndent(), QT_TRANSLATE_NOOP("pdf::PDFAppCommands", "Indent outline item"), outlineGroup, QStringLiteral("chevron-right"),
-        QKeySequence(), { QStringLiteral("bookmarks"), QStringLiteral("child"), QStringLiteral("level") }, document);
+        QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Right), { QStringLiteral("bookmarks"), QStringLiteral("child"), QStringLiteral("level") }, document);
     add(registry, outlineOutdent(), QT_TRANSLATE_NOOP("pdf::PDFAppCommands", "Outdent outline item"), outlineGroup, QStringLiteral("chevron-left"),
-        QKeySequence(), { QStringLiteral("bookmarks"), QStringLiteral("parent"), QStringLiteral("level") }, document);
+        QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Left), { QStringLiteral("bookmarks"), QStringLiteral("parent"), QStringLiteral("level") }, document);
     add(registry, outlineSetTarget(), QT_TRANSLATE_NOOP("pdf::PDFAppCommands", "Set outline target to current view"), outlineGroup, QStringLiteral("destination"),
         QKeySequence(), { QStringLiteral("bookmarks"), QStringLiteral("destination"), QStringLiteral("page") }, document);
     add(registry, outlineBold(), QT_TRANSLATE_NOOP("pdf::PDFAppCommands", "Bold outline item"), outlineGroup, QStringLiteral("type"),

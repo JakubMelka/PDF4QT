@@ -44,7 +44,7 @@ The signatures panel then lists the changes made after signing.
 
 ## Damaged files
 
-When a file is damaged, PDF4QT repairs it to open it and says so in a bar above the page: *This file is damaged*. Something may be missing or differ from the original. When even the latest changes of the file cannot be read, the bar says *This file is damaged and you may be seeing an old version*. You can close the bar; it comes back only when the file changes.
+When a file is damaged, PDF4QT repairs it to open it and says so in a bar above the page: *This file is damaged*. Something may be missing or differ from the original. When even the latest changes of the file cannot be read, the bar says *This file is damaged and you may be seeing an old version*. **Details** in the bar lists what was wrong in the file, for example which objects could not be read. You can close the bar; it comes back only when the file changes.
 
 A damaged file with a signature, or one of which only the oldest content can be read, is never saved over: that would lose the signed version or the changes PDF4QT cannot read. **Save** and **Save as** ask *This damaged file can be saved only as a copy*: **Save as Copy…** writes a new, whole file with your changes, the damaged file stays as it is. The signatures are not valid in the copy. Any other damaged file is saved as usual and is a valid file afterwards.
 

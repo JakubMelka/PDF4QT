@@ -819,16 +819,22 @@ QString PDFAppCloseUnsavedDialog::getChangesText(const PDFAppDocument* document)
 
 // --------------------------------------------------------------- close-running
 
-PDFAppCloseRunningDialog::PDFAppCloseRunningDialog(const PDFAppDocument* document, QWidget* parent) :
-    BaseClass(PDFThemeIcons::Badge::Warning, getTitle(document), getText(document), PDFAppDocumentDialogsHelper::WIDTH, parent)
+PDFAppCloseRunningDialog::PDFAppCloseRunningDialog(const PDFAppDocument* document, QWidget* parent, Purpose purpose) :
+    BaseClass(PDFThemeIcons::Badge::Warning, getTitle(document, purpose), getText(document, purpose), PDFAppDocumentDialogsHelper::WIDTH, parent)
 {
     setObjectName(QStringLiteral("closeRunningDialog"));
 
-    addChoice(tr("Stop and Close"), PDFAppDocumentChoice::Stop, false, true, QStringLiteral("stopAndCloseButton"));
+    addChoice(purpose == Purpose::Quit ? tr("Stop and Quit") : tr("Stop and Close"), PDFAppDocumentChoice::Stop, false, true, QStringLiteral("stopAndCloseButton"));
     addChoice(tr("Keep Running"), PDFAppDocumentChoice::Keep, true, false, QStringLiteral("keepRunningButton"));
 }
 
-const PDFAppDocumentOperation* PDFAppCloseRunningDialog::getOperation(const PDFAppDocument* document, int* count)
+bool PDFAppCloseRunningDialog::isAsked(const PDFAppDocument* document, const PDFAppDocumentOperation* operation, Purpose purpose)
+{
+    const bool isSaveOfChanges = operation->getKind() == PDFAppDocumentOperationKind::Save && document->isModified();
+    return operation->isAskedBeforeClose() && !(purpose == Purpose::Quit && isSaveOfChanges);
+}
+
+const PDFAppDocumentOperation* PDFAppCloseRunningDialog::getOperation(const PDFAppDocument* document, Purpose purpose, int* count)
 {
     // The first operation, which the user is asked about, names the dialog
     const PDFAppDocumentOperation* operation = nullptr;
@@ -837,7 +843,7 @@ const PDFAppDocumentOperation* PDFAppCloseRunningDialog::getOperation(const PDFA
     {
         for (const PDFAppDocumentOperation* item : document->getOperations())
         {
-            if (item->isAskedBeforeClose())
+            if (isAsked(document, item, purpose))
             {
                 operation = operation ? operation : item;
                 ++operationCount;
@@ -851,16 +857,20 @@ const PDFAppDocumentOperation* PDFAppCloseRunningDialog::getOperation(const PDFA
     return operation;
 }
 
-QString PDFAppCloseRunningDialog::getTitle(const PDFAppDocument* document)
+QString PDFAppCloseRunningDialog::getTitle(const PDFAppDocument* document, Purpose purpose)
 {
-    const PDFAppDocumentOperation* operation = getOperation(document, nullptr);
+    const PDFAppDocumentOperation* operation = getOperation(document, purpose, nullptr);
+    if (purpose == Purpose::Quit)
+    {
+        return operation ? tr("Stop %1 and quit?").arg(operation->getText().left(256)) : tr("Stop the operation and quit?");
+    }
     return operation ? tr("Stop %1 and close the tab?").arg(operation->getText().left(256)) : tr("Stop the operation and close the tab?");
 }
 
-QString PDFAppCloseRunningDialog::getText(const PDFAppDocument* document)
+QString PDFAppCloseRunningDialog::getText(const PDFAppDocument* document, Purpose purpose)
 {
     int count = 0;
-    const PDFAppDocumentOperation* operation = getOperation(document, &count);
+    const PDFAppDocumentOperation* operation = getOperation(document, purpose, &count);
     const QString operationText = operation ? operation->getText().left(256) : tr("An operation");
     const QString title = document ? document->getTitle() : QString();
 
@@ -870,7 +880,8 @@ QString PDFAppCloseRunningDialog::getText(const PDFAppDocument* document)
     {
         text += QLatin1Char(' ') + PDFAppDocumentDialogsHelper::getCountText(count - 1, tr("1 more operation is running."), tr("%1 more operations are running."));
     }
-    text += QLatin1Char(' ') + tr("Closing the tab stops it. The document and the file stay unchanged.");
+    text += QLatin1Char(' ') + (purpose == Purpose::Quit ? tr("Quitting stops it. The document and the file stay unchanged.")
+                                                         : tr("Closing the tab stops it. The document and the file stay unchanged."));
     return text;
 }
 
@@ -878,13 +889,27 @@ PDFAppCloseRunningDialog::~PDFAppCloseRunningDialog() = default;
 
 // ---------------------------------------------------------------- quit-unsaved
 
-PDFAppQuitUnsavedDialog::PDFAppQuitUnsavedDialog(const std::vector<const PDFAppDocument*>& documents, QWidget* parent, const std::vector<const PDFAppDocument*>& toolWorkDocuments) :
-    BaseClass(PDFThemeIcons::Badge::Warning, tr("Save the changes before quitting?"),
-              PDFAppDocumentDialogsHelper::getCountText(int(documents.size()), tr("1 document has unsaved changes. If you quit without saving, the changes are lost."),
-                                                        tr("%1 documents have unsaved changes. If you quit without saving, the changes are lost.")),
-              PDFAppDocumentDialogsHelper::LIST_WIDTH, parent)
+QString PDFAppQuitUnsavedDialog::getTitle(Purpose purpose)
 {
-    setObjectName(QStringLiteral("quitUnsavedDialog"));
+    return purpose == Purpose::CloseTabs ? tr("Save the changes before closing?") : tr("Save the changes before quitting?");
+}
+
+QString PDFAppQuitUnsavedDialog::getText(Purpose purpose, int count)
+{
+    if (purpose == Purpose::CloseTabs)
+    {
+        return PDFAppDocumentDialogsHelper::getCountText(count, tr("1 document has unsaved changes. If you close it without saving, the changes are lost."),
+                                                         tr("%1 documents have unsaved changes. If you close them without saving, the changes are lost."));
+    }
+    return PDFAppDocumentDialogsHelper::getCountText(count, tr("1 document has unsaved changes. If you quit without saving, the changes are lost."),
+                                                     tr("%1 documents have unsaved changes. If you quit without saving, the changes are lost."));
+}
+
+PDFAppQuitUnsavedDialog::PDFAppQuitUnsavedDialog(const std::vector<const PDFAppDocument*>& documents, QWidget* parent, const std::vector<const PDFAppDocument*>& toolWorkDocuments, Purpose purpose) :
+    BaseClass(PDFThemeIcons::Badge::Warning, getTitle(purpose), getText(purpose, int(documents.size())), PDFAppDocumentDialogsHelper::LIST_WIDTH, parent)
+{
+    const bool isCloseTabs = purpose == Purpose::CloseTabs;
+    setObjectName(isCloseTabs ? QStringLiteral("closeTabsUnsavedDialog") : QStringLiteral("quitUnsavedDialog"));
 
     m_list = new PDFAppDocumentItemList(this);
     int index = 0;
@@ -909,7 +934,8 @@ PDFAppQuitUnsavedDialog::PDFAppQuitUnsavedDialog(const std::vector<const PDFAppD
     }
     addContent(m_list);
 
-    addChoice(tr("Quit Without Saving"), PDFAppDocumentChoice::Discard, false, true, QStringLiteral("quitWithoutSavingButton"));
+    addChoice(isCloseTabs ? tr("Close Without Saving") : tr("Quit Without Saving"), PDFAppDocumentChoice::Discard, false, true,
+              isCloseTabs ? QStringLiteral("closeWithoutSavingButton") : QStringLiteral("quitWithoutSavingButton"));
     addChoice(tr("Cancel"), PDFAppDocumentChoice::Cancel, false, false, QStringLiteral("cancelButton"));
     addChoice(tr("Save All"), PDFAppDocumentChoice::Save, true, false, QStringLiteral("saveAllButton"));
 }

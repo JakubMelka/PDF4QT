@@ -164,6 +164,7 @@ PDFAppDocumentReading::Result PDFAppDocumentReading::read(Request request)
                 result.document = PDFDocumentPointer(new PDFDocument(std::move(document)));
                 result.status = Status::Loaded;
                 result.restoration = PDFAppDocument::getRestoration(reader);
+                result.restorationReasons = PDFAppDocument::getRestorationReasons(reader);
 
                 // A dynamic XFA form, whose layout has more pages or pages of other
                 // sizes, is shown with the pages of its layout (step 8): the paged
@@ -457,7 +458,7 @@ void PDFAppDocumentLoader::onReadingFinished()
             m_password = password;
             m_hasPassword = true;
             m_isAttachmentsLocked = false;
-            m_document->reload(result.document, std::move(result.data), result.isEncrypted, result.isPagedXFA, result.restoration);
+            m_document->reload(result.document, std::move(result.data), result.isEncrypted, result.isPagedXFA, result.restoration, result.restorationReasons);
             if (guard && !PDFDeferredDeletion::isRetired(this) && m_document && !isUserLocked)
             {
                 m_document->setLocked(false);
@@ -482,11 +483,11 @@ void PDFAppDocumentLoader::onReadingFinished()
             m_isAttachmentsLocked = result.isAttachmentsLocked;
             if (m_isReload)
             {
-                m_document->reload(result.document, std::move(result.data), result.isEncrypted, result.isPagedXFA, result.restoration);
+                m_document->reload(result.document, std::move(result.data), result.isEncrypted, result.isPagedXFA, result.restoration, result.restorationReasons);
             }
             else
             {
-                m_document->setLoaded(result.document, std::move(result.data), m_filePath, result.isEncrypted, result.isPagedXFA, result.restoration);
+                m_document->setLoaded(result.document, std::move(result.data), m_filePath, result.isEncrypted, result.isPagedXFA, result.restoration, result.restorationReasons);
             }
 
             // Opened without its attachments: nothing is saved, the encrypted

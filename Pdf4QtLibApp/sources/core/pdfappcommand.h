@@ -209,6 +209,7 @@ public:
     static QString closeTab() { return QStringLiteral("window.closeTab"); }
     static QString nextTab() { return QStringLiteral("window.nextTab"); }
     static QString previousTab() { return QStringLiteral("window.previousTab"); }
+    static QString reopenTab() { return QStringLiteral("window.reopenTab"); }
     static QString quit() { return QStringLiteral("window.quit"); }
 
     // File (step 2)

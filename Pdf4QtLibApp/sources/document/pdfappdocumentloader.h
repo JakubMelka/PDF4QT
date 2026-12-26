@@ -35,6 +35,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 
 #include <atomic>
@@ -100,6 +101,7 @@ public:
         bool isEmbeddedFilesOnlyEncryption = false;    ///< The encryption covers only the embedded files (also of a reading, which asks for the password): Open without attachments is offered (Q5.9 c)
         bool isAttachmentsLocked = false;               ///< \p document was opened without the password of its attachments (PDFSecurityHandler::isEmbeddedFilesLocked)
         PDFAppDocumentRestoration restoration = PDFAppDocumentRestoration::None;    ///< The file is damaged (Loaded)
+        QStringList restorationReasons; ///< PDFAppDocument::getRestorationReasons (Loaded)
         QString errorMessage;           ///< Translated error (Failed)
     };
 

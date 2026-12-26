@@ -245,6 +245,11 @@ bool PDFAppToolDocumentPage::hasUnsavedWork() const
     return m_shell && m_shell->hasUnsavedWork();
 }
 
+bool PDFAppToolDocumentPage::hasUnansweredWork() const
+{
+    return m_shell && m_shell->hasUnansweredWork();
+}
+
 bool PDFAppToolDocumentPage::refusesOutsideChanges() const
 {
     return m_shell && m_shell->refusesOutsideChanges();

@@ -41,6 +41,8 @@ class PDFAppOutlineEditor;
 /// bold and italic. The commands act on the current item of the Outline panel
 /// through PDFAppOutlineEditor (one undo step each, flag Outline); they are
 /// disabled for a locked document and for a document, which does not allow changes.
+/// The moves have keys, which work in the whole document: they are enabled only while
+/// the Outline panel is shown, no item is moved unseen.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppNotesOutlineCommandHandler : public PDFAppDocumentCommandHandler
 {
     Q_OBJECT
@@ -74,6 +76,16 @@ public:
 
 private:
     PDFAppOutlineEditor* getEditor() const;
+
+    /// Move Up, Move Down, Indent or Outdent
+    static bool isMoveCommand(const QString& commandId);
+
+    /// The Outline panel is seen: the sidebar is open on it, not in the full screen
+    bool isOutlinePanelShown() const;
+
+    void onViewChanged();
+
+    bool m_isOutlinePanelShown = false;     ///< isOutlinePanelShown of the last reported state
 };
 
 }   // namespace pdf

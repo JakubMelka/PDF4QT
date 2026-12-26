@@ -53,7 +53,12 @@ public:
         /// description Regular 11 in lines of 13 px (text/primary, text/muted),
         /// border/default, radius 6; the lines are not wrapped, the name is
         /// elided in the middle and the description at the end at 480 px
-        Compact
+        Compact,
+
+        /// Tooltip of the tab of a document: the look of Default, the name and the
+        /// path of its file, each in one line of at most 480 px elided in the
+        /// middle (the name keeps its extension, the path its root and its file)
+        File
     };
 
     /// Shows the tooltip

@@ -1086,6 +1086,12 @@ void PDFWidgetStyleTabs::drawTabBarButton(const QStyleOptionToolButton* option, 
     const QRectF rect = PDFStylePainter::centered(QRectF(option->rect), QSizeF(qMin(TAB_BUTTON, option->rect.width()), qMin(TAB_BUTTON, option->rect.height())));
     const Radii radii(4.0);
 
+    if (option->features.testFlag(QStyleOptionToolButton::Arrow))
+    {
+        // A scroll button lies over the tabs, which do not fit: their close buttons (widgets below it) must not show
+        // through its translucent fill
+        PDFStylePainter::fillRect(painter, QRectF(option->rect), Color::BgTitlebar);
+    }
     PDFStylePainter::fill(painter, rect, radii, Color::BgOverlay);
     PDFWidgetStyleImpl::drawStateOverlay(painter, rect, radii, state);
 

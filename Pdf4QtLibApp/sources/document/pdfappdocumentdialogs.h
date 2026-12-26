@@ -291,7 +291,8 @@ public:
 };
 
 /// Stop <operation> and close the tab? (pdf4qt-document-close-running 955:145813):
-/// Stop and Close / Keep Running
+/// Stop and Close / Keep Running. The quit asks by the same dialog in its words
+/// (Stop <operation> and quit?, Stop and Quit).
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppCloseRunningDialog : public PDFAppDocumentChoiceDialog
 {
     Q_OBJECT
@@ -300,20 +301,34 @@ private:
     using BaseClass = PDFAppDocumentChoiceDialog;
 
 public:
-    explicit PDFAppCloseRunningDialog(const PDFAppDocument* document, QWidget* parent);
+    /// What the question is about
+    enum class Purpose
+    {
+        CloseTab,   ///< Its tab closes (alone or with more tabs)
+        Quit        ///< The window closes
+    };
+
+    explicit PDFAppCloseRunningDialog(const PDFAppDocument* document, QWidget* parent, Purpose purpose = Purpose::CloseTab);
     virtual ~PDFAppCloseRunningDialog() override;
 
     /// Title and text of the dialog for the running operations of the document
-    static QString getTitle(const PDFAppDocument* document);
-    static QString getText(const PDFAppDocument* document);
+    static QString getTitle(const PDFAppDocument* document, Purpose purpose = Purpose::CloseTab);
+    static QString getText(const PDFAppDocument* document, Purpose purpose = Purpose::CloseTab);
+
+    /// The user is asked about the running \p operation of the document (PDFAppDocumentOperation::isAskedBeforeClose).
+    /// The quit does not ask about a save of a document with unsaved changes: quit-unsaved asks about them
+    /// right after, and its Save All writes them.
+    static bool isAsked(const PDFAppDocument* document, const PDFAppDocumentOperation* operation, Purpose purpose);
 
 private:
     /// The first operation, which the user is asked about (and their count)
-    static const PDFAppDocumentOperation* getOperation(const PDFAppDocument* document, int* count);
+    static const PDFAppDocumentOperation* getOperation(const PDFAppDocument* document, Purpose purpose, int* count);
 };
 
 /// Save the changes before quitting? (pdf4qt-quit-unsaved 955:145378): the
-/// documents with unsaved changes and Quit Without Saving / Cancel / Save All
+/// documents with unsaved changes and Quit Without Saving / Cancel / Save All.
+/// The close of more tabs at once asks by the same dialog in its words (Save the
+/// changes before closing?, Close Without Saving - tabs-close-unsaved 1950:37527).
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppQuitUnsavedDialog : public PDFAppDocumentChoiceDialog
 {
     Q_OBJECT
@@ -322,14 +337,26 @@ private:
     using BaseClass = PDFAppDocumentChoiceDialog;
 
 public:
+    /// What the question is about
+    enum class Purpose
+    {
+        Quit,       ///< The window quits, or the session ends
+        CloseTabs   ///< More tabs close at once
+    };
+
     /// \p toolWorkDocuments are the documents (also in \p documents), whose tab has a tool with unsaved work of the
     /// user (the end of the system session, owner 2026-11-20 decision 7): a document without changes of its own
     /// names the work of the tool in its row
     explicit PDFAppQuitUnsavedDialog(const std::vector<const PDFAppDocument*>& documents, QWidget* parent,
-                                     const std::vector<const PDFAppDocument*>& toolWorkDocuments = std::vector<const PDFAppDocument*>());
+                                     const std::vector<const PDFAppDocument*>& toolWorkDocuments = std::vector<const PDFAppDocument*>(),
+                                     Purpose purpose = Purpose::Quit);
     virtual ~PDFAppQuitUnsavedDialog() override;
 
     PDFAppDocumentItemList* getList() const { return m_list; }
+
+    /// Title and text of the question for the number of the documents
+    static QString getTitle(Purpose purpose);
+    static QString getText(Purpose purpose, int count);
 
 private:
     QPointer<PDFAppDocumentItemList> m_list;

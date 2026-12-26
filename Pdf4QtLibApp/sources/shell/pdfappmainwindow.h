@@ -52,7 +52,9 @@ class PDFAppDocument;
 class PDFAppDocumentTab;
 class PDFAppOpenFailedDialog;
 class PDFAppOpenFailure;
+class PDFAppSaveWorkspaceDialog;
 class PDFAppSessionRecorder;
+class PDFAppTabMenu;
 class PDFAppToolInputList;
 class PDFAppToolTab;
 
@@ -81,6 +83,9 @@ public:
 
     /// Maximal number of tabs (the window refuses more New tabs)
     static constexpr int MAXIMUM_TABS = 200;
+
+    /// Maximal number of closed tabs, which Reopen Closed Tab remembers
+    static constexpr int MAXIMUM_CLOSED_TABS = 20;
 
     /// Delay, which joins the failures of the files read in the workers into one dialog
     static constexpr int OPEN_FAILURE_DELAY = 100;
@@ -125,6 +130,15 @@ public:
     /// Tabs in the order of the tab bar
     QList<PDFAppTab*> getTabs() const;
 
+    /// Tab of the identifier (PDFAppTab::getId), nullptr = it has been closed
+    PDFAppTab* findTab(quint64 id) const;
+
+    /// Index of the tab of the identifier in the tab bar, -1 = none
+    int findTabIndex(quint64 id) const;
+
+    /// The menus of the tabs (a click with the right button on the tab bar, the button of the list)
+    PDFAppTabMenu* getTabMenu() const;
+
     /// Adds a tab New tab after the current one (not shown, no route yet).
     /// \returns nullptr, if there are too many tabs.
     PDFAppTab* createNewTab();
@@ -154,6 +168,52 @@ public:
     /// tab (PDFAppTab::requestTabClose). Done = closed in this call; Refused = it stays; Pending = a question is open
     /// (or the save of the close runs): the tab closes itself by closeTab after the last answer, or stays.
     PDFAppLeaveResult requestCloseTab(PDFAppTab* tab);
+
+    /// The close of a tab by the user (its button, the middle button, the command, its menu): refused while the flow
+    /// of the window runs (isTabCloseBlocked), its question comes forward
+    void closeTabByUser(PDFAppTab* tab);
+
+    /// The flow of the window runs (the quit, the close of more tabs, the end of the session): no tab is closed by
+    /// the user meanwhile
+    bool isTabCloseBlocked() const;
+
+    /// The tabs, which one request closes (the menu of a tab). The Home tab always stays, also a tab, which is saving
+    /// itself before its own close.
+    enum class TabSet
+    {
+        Others,     ///< Every tab but the one of the request
+        ToTheRight, ///< The tabs after the one of the request in the tab bar
+        Saved,      ///< The tabs without unsaved work and without a running job
+        All
+    };
+
+    /// The set has a tab to close, and tabs may be closed now
+    bool canCloseTabs(TabSet set, const PDFAppTab* tab) const;
+
+    /// Closes the tabs of the set (\p tab: the tab of the request, nullptr for Saved and All) in the flow of the
+    /// window as the quit does, only for these tabs: their tools are asked first, then their running operations, then
+    /// one question lists all their documents with unsaved changes (Close Without Saving, Cancel, Save All). Nothing is
+    /// closed before the last answer: Cancel, or a failed or canceled save, keeps every tab (a tool, which answered
+    /// its question by closing, closes - owner 2026-11-24, as in the quit). Others makes \p tab the current one; a
+    /// closed current tab gives its place to its neighbor. Done = closed in this call, Pending = a question is open or
+    /// Save All runs, Refused = nothing is closed.
+    PDFAppLeaveResult requestCloseTabs(TabSet set, PDFAppTab* tab);
+
+    /// Opens the last closed tab of this window again (the command Reopen closed tab, at most MAXIMUM_CLOSED_TABS, in
+    /// memory only): a document with a file at its page and its place in the tab bar, the Help tab with its topic.
+    /// Repeated use goes back one by one. A file, which is open already, is only activated; a file, which cannot be
+    /// opened, is reported as at every opening and is not offered again. A document without a file, a tool and the
+    /// close of the window are not remembered. Code of the application runs (the window may be deleted).
+    void reopenClosedTab();
+
+    /// reopenClosedTab has a tab to open
+    bool hasClosedTab() const { return !m_closedTabs.empty(); }
+
+    /// Shows the folder of the file of the tab in the file manager of the system (nothing without a file)
+    void showTabInFolder(PDFAppTab* tab);
+
+    /// The dialog Save as workspace (941:136915) of the open documents of the window
+    void showSaveWorkspaceDialog();
 
     /// A message for a moment in the status bar of the current tab (the view of a document, the own tab of a tool):
     /// the notice of an action, which has closed a tab (an own tab of a tool closed by its answer after a canceled
@@ -401,8 +461,22 @@ private:
     void detachTab(PDFAppTab* tab);
 
     PDFAppTab* addTab(PDFAppTab* tab, int index);
-    PDFAppTab* findTab(quint64 id) const;
-    int findTabIndex(quint64 id) const;
+
+    /// Tooltip of the tab: its name, a document with a file has its path on the second line
+    static QString getTabToolTip(const PDFAppTab* tab);
+
+    /// The tabs of the set in the order of the tab bar
+    QList<PDFAppTab*> getTabsToClose(TabSet set, const PDFAppTab* tab) const;
+
+    /// The tabs, which the flow of the window closes (the quit: every tab)
+    QList<PDFAppTab*> getLeavingTabs() const;
+
+    /// Closes the tabs of requestCloseTabs, every question has been answered (the window may be deleted)
+    void closeLeavingTabs();
+
+    /// The tab is being closed (still whole and in the tab bar): Reopen Closed Tab remembers it
+    void rememberClosedTab(const PDFAppTab* tab);
+    void updateReopenCommand();
     void createCommands();
     void updateActionIcons();
 
@@ -477,32 +551,44 @@ private:
     /// for a flow started after the failure, before the queued close - RA-L2)
     void closeFailedTabAfterFlow(PDFAppDocumentTab* tab);
 
-    /// The close of a tab by the user (its button, the command): refused while the flow of the window runs
-    void closeTabByUser(PDFAppTab* tab);
     void onEditCopyRequested();
     void onLockClicked(int index);
     void connectDocumentTab(PDFAppDocumentTab* tab);
 
-    /// The steps of the flow of the quit (PDFAppLeaveFlow::getStep), in their order
+    /// The steps of the flow of the quit and of the close of more tabs (PDFAppLeaveFlow::getStep), in their order
     enum class QuitStep
     {
         ToolPages,      ///< The pages of the tools in the tabs of the documents (the queue of the flow)
         ToolTabs,       ///< The own tabs of the tools (the queue of the flow)
+        Running,        ///< The running operations of the documents, each asked about (the queue of the flow)
         FinishPages,    ///< The end of the leave of the accepted pages
-        Unsaved,        ///< quit-unsaved is open
+        Unsaved,        ///< quit-unsaved is open (the close of more tabs: its texts of the close)
         Saving          ///< Save All runs
     };
 
-    /// The steps of the quit from \p from on (Done: the flow has ended, the window may quit; Pending: a question is
-    /// open or Save All runs; Refused: the flow has ended without the quit)
+    /// The value of the flow (PDFAppLeaveFlow::getValue) after Save All: the steps run again for the work, which the user has
+    /// made, while the documents were saved - the window works on meanwhile; what has been answered is not asked again
+    static constexpr qint64 QUIT_VALUE_SAVED = 1;
+
+    /// The pages of the tools in the leaving documents, which have something to ask about
+    std::vector<QPointer<QObject>> getLeavingToolPages() const;
+
+    /// Save All of the running flow has saved the documents (QUIT_VALUE_SAVED)
+    bool isQuitSaved() const;
+
+    /// The steps of the quit (or of the close of more tabs: only its tabs) from \p from on (Done: the flow has ended,
+    /// the window may quit, the tabs may close; Pending: a question is open or Save All runs; Refused: the flow has
+    /// ended, everything stays)
     PDFAppLeaveResult continueQuit(QuitStep from);
 
-    /// The flow of the quit runs in \p step
+    /// The flow of the quit (of the close of more tabs) runs in \p step
     bool isQuitStep(QuitStep step) const;
 
-    /// The quit after a later answer: Done closes the window (close with the quit confirmed)
+    /// The quit after a later answer: Done closes the window (close with the quit confirmed), or the tabs of
+    /// requestCloseTabs
     void completeQuit(PDFAppLeaveResult result);
     void onQuitStepFinished(pdf::PDFAppLeaveResult result);
+    void onCloseRunningChosen(pdf::PDFAppDocumentChoice choice);
     void onQuitUnsavedChosen(pdf::PDFAppDocumentChoice choice);
     void onLeaveFlowFinished(bool isDone);
 
@@ -522,6 +608,10 @@ private:
     void onAboutToQuit();
     void onCurrentTabChanged(int index);
     void onTabCloseRequested(int index);
+    void onTabMenuRequested(int index, const QPoint& globalPosition, bool isKeyboard);
+
+    /// The menu of the free area of the bar asked for by a non-client message of Windows
+    void onCaptionMenuRequested(const QPoint& globalPosition);
     /// A tab deleted without retire (with its parent, the stack): only its id is used, the tab is not whole any more
     void forgetDeletedTab(QObject* object);
 
@@ -574,6 +664,22 @@ private:
     QPointer<PDFAppLeaveFlow> m_leaveFlow;  ///< Owned (a child of the window)
     std::vector<QPointer<PDFAppDocumentTab>> m_quitSaveQueue;
     QPointer<PDFAppDocumentTab> m_quitSavingTab;
+
+    /// A closed tab (reopenClosedTab)
+    struct ClosedTab
+    {
+        QString filePath;       ///< The file of a document, empty = the Help tab
+        int page = 0;           ///< Its page from 1 (0 = unknown)
+        PDFAppRoute helpRoute;  ///< The topic of the Help tab
+        int index = 0;          ///< Place in the tab bar
+    };
+
+    QPointer<PDFAppTabMenu> m_tabMenu;
+    QPointer<PDFAppSaveWorkspaceDialog> m_workspaceDialog;
+    std::vector<ClosedTab> m_closedTabs;    ///< The last one closed is the last
+    std::vector<QPointer<PDFAppTab>> m_leavingTabs; ///< The tabs of requestCloseTabs, until they are closed or stay
+    QPointer<PDFAppTab> m_tabAfterClose;    ///< The current tab after requestCloseTabs, nullptr = the neighbor
+    bool m_isClosingTabs = false;           ///< The flow of the window belongs to requestCloseTabs
     std::vector<QPointer<PDFAppDocumentTab>> m_failedTabs;  ///< Tabs of failed documents, which close after their flow
     bool m_isFullScreenMode = false;
     Qt::WindowStates m_windowStateBeforeFullScreen = Qt::WindowNoState;

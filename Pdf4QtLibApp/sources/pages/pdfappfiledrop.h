@@ -31,6 +31,7 @@
 #include <QPointer>
 #include <QString>
 #include <QStringList>
+#include <QUrl>
 #include <QWidget>
 
 #include <functional>
@@ -460,6 +461,7 @@ public:
     int fallbackPage = 0;   ///< Page of a workspace or a session, used when Recent does not know the last page (0 = none)
     qint64 sessionId = 0;   ///< Session, which is being restored (the document leaves it, when it is shown), 0 = none
     QString toolId;         ///< The tool, which opens on the document (the start page of a tool), empty = none
+    int tabIndex = -1;      ///< Place of the new tab in the tab bar (Reopen Closed Tab), -1 = after the current tab
 };
 
 /// Opening of documents from the pages Home, Open and Recent: the files go to
@@ -497,6 +499,14 @@ public:
     /// Opens the requests (a page per file - workspaces, Restore last session) in
     /// the window of the widget. \returns false, if the widget is not in a main window.
     static bool openRequests(QWidget* source, const std::vector<PDFAppOpenRequest>& requests);
+
+    /// Show in Folder: the address of the folder of the file (\p isFolder: of the folder itself) for
+    /// PDFAppNavigator::openExternalUrl. Invalid without a path and for a folder of another computer (UNC),
+    /// which is never opened.
+    static QUrl getFolderUrl(const QString& path, bool isFolder = false);
+
+    /// Copy Path: the path in the form of the system goes to the clipboard
+    static void copyPath(const QString& path);
 
 private:
     static OpenDocumentsProvider& getProvider();

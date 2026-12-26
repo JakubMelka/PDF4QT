@@ -1268,7 +1268,33 @@ bool PDFAppOutlinePanel::editItem(const OutlinePath& path)
 
 void PDFAppOutlinePanel::finishInlineEditing()
 {
-    if (!m_tree || !m_filterModel || !m_editedIndex.isValid() || m_isEditedPending)
+    if (!m_isEditedPending)
+    {
+        submitInlineEditor();
+    }
+}
+
+void PDFAppOutlinePanel::finishPendingItem()
+{
+    if (m_isEditedPending)
+    {
+        submitInlineEditor();
+    }
+}
+
+bool PDFAppOutlinePanel::isPendingTitleTyped() const
+{
+    if (!m_isEditedPending || !m_tree || !m_filterModel || !m_editedIndex.isValid())
+    {
+        return false;
+    }
+    const QLineEdit* lineEdit = qobject_cast<const QLineEdit*>(m_tree->indexWidget(m_filterModel->mapFromSource(m_editedIndex)));
+    return lineEdit && lineEdit->text() != m_editedIndex.data(Qt::EditRole).toString();
+}
+
+void PDFAppOutlinePanel::submitInlineEditor()
+{
+    if (!m_tree || !m_filterModel || !m_editedIndex.isValid())
     {
         return;
     }
@@ -1511,6 +1537,7 @@ QMenu* PDFAppOutlinePanel::createContextMenu(const QModelIndex& index)
     if (editor && isEditingAllowed())
     {
         const PDFAppCommandRegistry* registry = getView() && getView()->getContext() ? getView()->getContext()->getCommandRegistry() : nullptr;
+        const PDFAppCommandRegistry::UserShortcuts userShortcuts = getUserShortcuts();
         struct MenuCommand
         {
             QString commandId;
@@ -1568,16 +1595,16 @@ QMenu* PDFAppOutlinePanel::createContextMenu(const QModelIndex& index)
             {
                 action->setProperty(PDFWidgetStyleProperties::DESTRUCTIVE, true);
             }
-            if (command.commandId == PDFAppCommands::outlineRename() && m_renameAction)
-            {
-                action->setShortcut(m_renameAction->shortcut());
-                action->setShortcutContext(Qt::WidgetShortcut);
-                action->setShortcutVisibleInContextMenu(true);
-            }
-            if (command.commandId == PDFAppCommands::outlineDelete())
+            // The keys are only shown here: they belong to the panel and to the window
+            QKeySequence shortcut = registry ? registry->getActiveShortcut(command.commandId, userShortcuts) : QKeySequence();
+            if (command.commandId == PDFAppCommands::outlineDelete() && shortcut.isEmpty())
             {
                 // The key of the panel (1236:30150: "Del")
-                action->setShortcut(QKeySequence(Qt::Key_Delete));
+                shortcut = QKeySequence(Qt::Key_Delete);
+            }
+            if (!shortcut.isEmpty())
+            {
+                action->setShortcut(shortcut);
                 action->setShortcutContext(Qt::WidgetShortcut);
                 action->setShortcutVisibleInContextMenu(true);
             }
@@ -1805,19 +1832,13 @@ void PDFAppOutlinePanel::updateEditingState()
     }
 }
 
-void PDFAppOutlinePanel::updateRenameShortcut()
+std::map<QString, QString> PDFAppOutlinePanel::getUserShortcuts() const
 {
+    // An unreadable database leaves the defaults
+    PDFAppCommandRegistry::UserShortcuts userShortcuts;
     PDFAppDocumentView* view = getView();
     PDFAppContext* context = view ? view->getContext() : nullptr;
-    const PDFAppCommandRegistry* registry = context ? context->getCommandRegistry() : nullptr;
-    if (!m_renameAction || !registry)
-    {
-        return;
-    }
-
-    // The shortcut of the user (an unreadable database leaves the default)
-    PDFAppCommandRegistry::UserShortcuts userShortcuts;
-    if (context->getDatabase())
+    if (context && context->getDatabase())
     {
         PDFDatabaseError error;
         userShortcuts = context->getShortcuts().getShortcuts(&error);
@@ -1826,7 +1847,18 @@ void PDFAppOutlinePanel::updateRenameShortcut()
             userShortcuts.clear();
         }
     }
-    m_renameAction->setShortcut(registry->getActiveShortcut(PDFAppCommands::outlineRename(), userShortcuts));
+    return userShortcuts;
+}
+
+void PDFAppOutlinePanel::updateRenameShortcut()
+{
+    PDFAppDocumentView* view = getView();
+    PDFAppContext* context = view ? view->getContext() : nullptr;
+    const PDFAppCommandRegistry* registry = context ? context->getCommandRegistry() : nullptr;
+    if (m_renameAction && registry)
+    {
+        m_renameAction->setShortcut(registry->getActiveShortcut(PDFAppCommands::outlineRename(), getUserShortcuts()));
+    }
 }
 
 void PDFAppOutlinePanel::onDatabaseChanged(const QString& topic, const QString& key)

@@ -114,6 +114,11 @@ bool PDFAppPage::hasUnsavedWork() const
     return false;
 }
 
+bool PDFAppPage::hasUnansweredWork() const
+{
+    return hasUnsavedWork();
+}
+
 quint64 PDFAppPage::getWorkStamp() const
 {
     return 0;

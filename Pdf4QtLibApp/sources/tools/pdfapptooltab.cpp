@@ -512,6 +512,19 @@ bool PDFAppToolTabPage::hasUnsavedWork() const
     return (isOpen && tab && !tab->getLossText().isEmpty()) || (m_shell && m_shell->hasWorkToAsk());
 }
 
+bool PDFAppToolTabPage::hasUnansweredWork() const
+{
+    if (m_isLeaveAnswered && m_isLeaveRunStopped)
+    {
+        // The run stopped by the answer is still ending: no work of the user
+        return false;
+    }
+
+    const bool isRunning = m_shell && (m_shell->getState() == PDFDocumentToolShell::State::Running || m_shell->getState() == PDFDocumentToolShell::State::Deciding ||
+                                       m_shell->getOwnRunProgress() >= 0);
+    return isRunning || (hasUnsavedWork() && (!m_isLeaveAnswered || getLeaveWorkSignature() != m_leaveAnsweredWork));
+}
+
 PDFAppToolCloseQuestion PDFAppToolTabPage::createListCloseQuestion(int count, bool isListChanged, bool isPagesChanged, const QString& keepText, bool isTabClosing)
 {
     // Owner 2026-11-20 (decision 5; RESCUX H1: the changes of the pages are lost too). The English .ts has no

@@ -48,7 +48,9 @@ class PDFWindowControls;
 /// resize border, HTCAPTION on the free area of the top bar, HTMAXBUTTON over
 /// the enabled Maximize button for the Snap Layouts of Windows 11, HTCLIENT
 /// over the tabs and the buttons), and the non-client mouse messages over
-/// Maximize are passed to the window controls. The positions of the messages
+/// Maximize are passed to the window controls. A click with the right button on
+/// the free area asks for the menu of the tab bar (captionMenuRequested) instead of
+/// the system menu; Alt+Space opens the system menu. The positions of the messages
 /// are physical pixels of the screen: ScreenToClient and the division by the
 /// device pixel ratio of the window give the logical position.
 ///
@@ -117,6 +119,11 @@ public:
     /// the edges of the monitor, where an auto-hide taskbar is
     static QRect adjustMaximizedClientRect(const QRect& clientRect, Qt::Edges autoHideTaskbarEdges);
 
+Q_SIGNALS:
+    /// A click with the right button on the free area of the top bar (Windows, inside of the native message: connect
+    /// it queued)
+    void captionMenuRequested(const QPoint& globalPosition);
+
 protected:
     virtual bool eventFilter(QObject* watched, QEvent* event) override;
 
@@ -127,6 +134,9 @@ private:
     /// The resize cursor of the window is given back (the token ends)
     void releaseCursor();
     void clearPress();
+
+    /// Logical position in the window from the position of a native message (physical pixels of the screen)
+    QPoint getWindowPosition(quintptr hwnd, int x, int y) const;
 
     PDFWindowControls* getControls() const;
 

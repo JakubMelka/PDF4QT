@@ -28,6 +28,7 @@
 #include "pdfappdocumentpanel.h"
 #include "pdfappdocumenttab.h"
 #include "pdfappdocumentview.h"
+#include "pdfappmainwindow.h"
 #include "pdfapppagenotfound.h"
 #include "pdfapptab.h"
 #include "pdfapptoolkeys.h"
@@ -211,7 +212,7 @@ public:
         }
 
         const QString& id = command.id;
-        if (id == C::renderingIssues())
+        if (id == C::renderingIssues() || id == C::outlineNewItem())
         {
             return GroupDocument;
         }
@@ -243,12 +244,12 @@ public:
         {
             // Document
             C::save(), C::saveAs(), C::print(), C::properties(), C::undo(), C::redo(), C::find(), C::findNext(), C::findPrevious(),
-            C::goToPage(), C::handTool(), C::addBookmark(), C::nextBookmark(), C::previousBookmark(), C::renderingIssues(),
+            C::goToPage(), C::handTool(), C::addBookmark(), C::nextBookmark(), C::previousBookmark(), C::outlineNewItem(), C::renderingIssues(),
             // Page
             C::copy(), C::cut(), C::paste(), C::pasteInPlace(), C::deleteSelection(), C::annotationProperties(), C::selectAll(),
             C::firstPage(), C::lastPage(), C::nextPage(), C::previousPage(), C::nextLine(), C::previousLine(), C::fitPage(), C::fitWidth(), C::fitHeight(),
             // Window and navigation
-            C::newTab(), C::closeTab(), C::nextTab(), C::previousTab(), C::quit(), C::open(), C::back(), C::forward(), C::search(), C::help(), C::shortcuts()
+            C::newTab(), C::closeTab(), C::nextTab(), C::previousTab(), C::reopenTab(), C::quit(), C::open(), C::back(), C::forward(), C::search(), C::help(), C::shortcuts()
         };
         return order;
     }
@@ -290,6 +291,11 @@ public:
             if (command.id == C::forward() && !tab->getHistory().canGoForward())
             {
                 return PDFAppCommandAvailability::unavailable(PDFAppShortcutList::tr("No next page in this tab"));
+            }
+            const PDFAppMainWindow* window = command.id == C::reopenTab() ? qobject_cast<const PDFAppMainWindow*>(tab->window()) : nullptr;
+            if (window && !window->hasClosedTab())
+            {
+                return PDFAppCommandAvailability::unavailable(PDFAppShortcutList::tr("No tab has been closed"));
             }
             return PDFAppCommandAvailability::available();
         }
@@ -782,10 +788,10 @@ PDFAppShortcutList PDFAppShortcutList::create(const PDFAppTab* tab)
         {
             group.items.push_back(std::move(row.item));
         }
-        if (i == Helper::GroupOutline && group.items.size() == 1 && group.items.front().commandId == PDFAppCommands::outlineRename())
+        if (i == Helper::GroupOutline)
         {
-            // The key works only in its panel
-            group.note = tr("In the Outline panel");
+            // F2 works only in its panel, the other keys while the panel is shown
+            group.note = tr("For the item selected in the Outline panel");
         }
         Helper::finishGroup(group);
         list.groups.push_back(std::move(group));

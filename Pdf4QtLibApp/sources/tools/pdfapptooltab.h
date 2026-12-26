@@ -218,6 +218,10 @@ public:
     /// while it is edited, while it runs and while its result is decided
     virtual bool hasUnsavedWork() const override;
 
+    /// hasUnsavedWork, which the closing answer of this page has not seen (a file added to the list, while Save All of
+    /// the quit wrote the documents), or a run, which the answer has not stopped
+    virtual bool hasUnansweredWork() const override;
+
     /// The question of an own tab with a list of files (owner 2026-11-20, IPDFAppToolOwnTabQuestion): "Discard the
     /// list of 4 files?", what is lost (the files added and their order \p isListChanged, the changes to their pages
     /// \p isPagesChanged), \p keepText ("Keep Merging", Primary) and "Discard List" (trash)

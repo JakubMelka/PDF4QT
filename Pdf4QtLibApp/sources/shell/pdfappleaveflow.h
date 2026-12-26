@@ -205,6 +205,7 @@ public:
         None,           ///< No flow runs
         CloseTab,       ///< The close of a tab (a document tab, the own tab of a tool)
         QuitWindow,     ///< The quit of a main window
+        CloseTabs,      ///< The close of more tabs of a window by one request (Close Others, Close All)
         Navigate,       ///< A navigation of a tab (a route, a step in the history)
         LockDocument,   ///< The lock of the document of a tab
         SessionEnd      ///< The question of the unsaved work after the end of the session was canceled (PDFAppSessionEnd)

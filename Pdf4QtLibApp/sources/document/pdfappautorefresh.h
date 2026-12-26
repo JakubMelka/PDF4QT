@@ -35,6 +35,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
 
 class QFileSystemWatcher;
 class QTimer;
@@ -79,6 +80,7 @@ public:
         bool isPasswordProtected = false;
         bool isPagedXFA = false;        ///< \p document is the paged layout of the XFA form of the file (step 8)
         PDFAppDocumentRestoration restoration = PDFAppDocumentRestoration::None;    ///< The new file is damaged (Changed)
+        QStringList restorationReasons; ///< PDFAppDocument::getRestorationReasons (Changed)
         QString errorMessage;           ///< Error of Failed
     };
 

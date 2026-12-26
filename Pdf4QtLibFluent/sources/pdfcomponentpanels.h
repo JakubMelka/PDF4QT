@@ -32,6 +32,9 @@
 #include <QList>
 #include <QPointer>
 #include <QSizeF>
+#include <QElapsedTimer>
+#include <QIcon>
+#include <QMenu>
 #include <QTabBar>
 
 #include <vector>
@@ -211,6 +214,11 @@ class PDFDocumentTabCloseButton;
 /// A click on the lock of a tab (press and release on it) emits \p lockClicked
 /// (the application shows the popover of the locked document, 266:12010); the
 /// press selects the tab as any press on it.
+///
+/// A click of the middle button on a closable tab (press and release on it) emits
+/// \p tabCloseRequested as its close button does and selects nothing. The tooltip
+/// of a tab is the tooltip of the design; the lines after the first one of
+/// \p tabToolTip are a path in one line elided in the middle.
 class PDF4QTLIBFLUENTSHARED_EXPORT PDFDocumentTabBar : public QTabBar
 {
     Q_OBJECT
@@ -243,6 +251,15 @@ public:
     bool isTabPasswordProtected(int index) const;
     void setTabPasswordProtected(int index, bool passwordProtected);
 
+    /// The menu of the tab is open: the tab looks pressed, so it is seen, to which tab
+    /// the menu belongs (the current tab keeps its look). The mark moves with the tab.
+    bool isTabMenuOpen(int index) const;
+    void setTabMenuOpen(int index, bool isOpen);
+
+    /// Returns the index of the tab under the position, -1 for the free part of the bar and
+    /// for the scroll buttons (\p tabAt gives the tab hidden below them)
+    int getTabUnder(const QPoint& position) const;
+
     /// Returns the rectangle of the lock of the tab in the coordinates of the tab
     /// bar (empty for a tab, which is not locked, or an invalid index)
     QRect getTabLockRect(int index) const;
@@ -265,10 +282,12 @@ protected:
     virtual void changeEvent(QEvent* event) override;
     virtual void mousePressEvent(QMouseEvent* event) override;
     virtual void mouseReleaseEvent(QMouseEvent* event) override;
+    virtual bool event(QEvent* event) override;
 
 private:
     struct TabState
     {
+        bool menuOpen = false;
         bool locked = false;
         bool unsaved = false;
         bool passwordProtected = false;
@@ -308,6 +327,94 @@ private:
 
     /// Tab, whose lock has been pressed (-1 = none)
     int m_pressedLock = -1;
+
+    /// Tab pressed by the middle button (-1 = none, also after the tabs have changed)
+    int m_middlePressedTab = -1;
+};
+
+/// Menu of the tabs of the window: the list of the open tabs (the button of the kind
+/// TabList, the submenu "Go to Tab") and the menus, which hang under the tab bar. The
+/// row of a tab (\p addTab) shows its icon, its name elided in the middle, the dot of
+/// unsaved changes, the folder of a name, which is there twice (muted), and the check
+/// mark of the current tab; the panel is at most 360 px wide.
+///
+/// The menu hangs under the bar (\p popupUnder, \p popupUnderButton) and does not leave
+/// the bounds (the window): a longer list scrolls below the bar - QMenu itself would cover
+/// the bar by a menu as high as the screen. It opens with the row of the current tab visible,
+/// the arrows start there; typing goes to the next row, which starts with the typed text (QMenu
+/// goes to the first row, which contains the letter anywhere).
+class PDF4QTLIBFLUENTSHARED_EXPORT PDFOpenTabsMenu : public QMenu
+{
+    Q_OBJECT
+
+private:
+    using BaseClass = QMenu;
+
+public:
+    /// Widest panel of the menu
+    static constexpr int MAXIMUM_WIDTH = 360;
+
+    /// Distance of the panel from the bar
+    static constexpr int GAP = 4;
+
+    /// The menu is shown above the bar, when there is less than this below it (and more above it)
+    static constexpr int MINIMUM_HEIGHT = 200;
+
+    /// Row of a tab
+    struct Tab
+    {
+        QString title;          ///< Name of the tab (data)
+        QString detail;         ///< What tells two equal names apart (a folder), empty = nothing
+        QIcon icon;
+        bool isUnsaved = false; ///< The dot of unsaved changes
+        bool isCurrent = false; ///< The check mark
+    };
+
+    explicit PDFOpenTabsMenu(QWidget* parent = nullptr);
+    virtual ~PDFOpenTabsMenu() override;
+
+    /// Adds the row of a tab. \returns its action (the menu owns it)
+    QAction* addTab(const Tab& tab);
+
+    /// Shows the menu under the \p bar with its leading edge at \p x, inside of the \p bounds (everything
+    /// in global coordinates). The call returns at once.
+    void popupUnder(const QRect& bar, int x, const QRect& bounds);
+
+    /// Shows the menu under the button, aligned with its trailing edge, inside of the \p bounds (global
+    /// coordinates). A press of the button, while the menu is shown, only closes it.
+    void popupUnderButton(const QWidget* button, const QRect& bounds);
+
+    /// Rectangle of the panel of the shown menu (without the shadow) in global coordinates
+    QRect getPanelGeometry() const;
+
+    virtual QSize sizeHint() const override;
+
+protected:
+    virtual void initStyleOption(QStyleOptionMenuItem* option, const QAction* action) const override;
+    virtual void showEvent(QShowEvent* event) override;
+    virtual void hideEvent(QHideEvent* event) override;
+    virtual void keyPressEvent(QKeyEvent* event) override;
+    virtual void mousePressEvent(QMouseEvent* event) override;
+
+private:
+    void popupAt(const QRect& anchor, bool isTrailing, const QRect& bounds);
+
+    /// The next row, which starts with the typed text, becomes active
+    void searchRow(const QString& text);
+
+    /// Scrolls the menu to its active row (QMenu forgets the margins of the shadow: a row reached by the arrows at the
+    /// lower end lies below the panel)
+    void showActiveRow();
+
+    /// Text of the row without the mark of the mnemonic and without the shortcut
+    static QString getRowText(const QAction* action);
+
+    QPointer<QAction> m_currentTabAction;
+    QRect m_popupGeometry;          ///< Geometry of the window of the placed menu (empty = placed by Qt, a submenu)
+    QRect m_buttonRect;             ///< The button of the menu (global), empty = none
+    bool m_isHeightLimited = false; ///< The rows do not fit below the bar: the menu scrolls
+    QString m_searchText;
+    QElapsedTimer m_searchTimer;
 };
 
 

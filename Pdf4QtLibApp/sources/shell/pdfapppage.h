@@ -167,6 +167,11 @@ public:
     /// an assistant never closes it over the work - its close is refused (owner 2026-11-20). Default: false.
     virtual bool hasUnsavedWork() const;
 
+    /// The page holds work of hasUnsavedWork, which its last closing answer has not seen (made, while Save All of the
+    /// quit wrote the documents: the window works on meanwhile), or a run started since: the leave asks about it before it
+    /// goes on. A page without such an answer: all of its work. Default: hasUnsavedWork.
+    virtual bool hasUnansweredWork() const;
+
     /// A number, which changes with the work of hasUnsavedWork (an answer about the work holds only while it is the
     /// same: PDFAppSessionEnd::isToolWorkDiscarded). Default: 0 (no work).
     virtual quint64 getWorkStamp() const;
