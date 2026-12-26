@@ -3098,8 +3098,9 @@ void AppContentTest::whatsNewVersionHistory()
 {
     ContentFixture fixture;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    fixture.setUpdateValues(true, now - 3600000, now - 3600000, QStringLiteral("1.6.0.0"), QString());
-    fixture.checker()->setRunningVersion(QVersionNumber({ 1, 6, 0, 0 }));
+    // The running version is one of the newest releases, so it does not add a row to the collapsed history
+    fixture.setUpdateValues(true, now - 3600000, now - 3600000, QStringLiteral("1.7.2.0"), QString());
+    fixture.checker()->setRunningVersion(QVersionNumber({ 1, 7, 2, 0 }));
 
     fixture.navigate(QStringLiteral("/whats-new"));
     pdf::PDFAppWhatsNewPage* page = fixture.page<pdf::PDFAppWhatsNewPage>();
@@ -3113,7 +3114,7 @@ void AppContentTest::whatsNewVersionHistory()
     pdf::PDFVersionRow* currentRow = nullptr;
     for (pdf::PDFVersionRow* row : history->getRows())
     {
-        if (history->getRowVersion(row) == QVersionNumber({ 1, 6, 0, 0 }))
+        if (history->getRowVersion(row) == QVersionNumber({ 1, 7, 2, 0 }))
         {
             currentRow = row;
         }
@@ -3126,8 +3127,8 @@ void AppContentTest::whatsNewVersionHistory()
     QVERIFY(currentRow);
     QVERIFY(currentRow->isCurrent());
     QVERIFY(currentRow->isSelected());
-    QCOMPARE(currentRow->getVersion(), QStringLiteral("v1.6.0"));
-    QCOMPARE(currentRow->getDate(), QStringLiteral("Jun 14, 2026"));
+    QCOMPARE(currentRow->getVersion(), QStringLiteral("v1.7.2"));
+    QCOMPARE(currentRow->getDate(), QStringLiteral("Dec 13, 2026"));
 
     // View all / Show less
     history->getViewAllLink()->click();
@@ -3161,13 +3162,14 @@ void AppContentTest::whatsNewVersionHistory()
     QVERIFY(page->getVersionHistory()->isAllShown());
     QTRY_COMPARE(fixture.scrollArea()->verticalScrollBar()->value(), scroll);
 
-    // The keyboard: Enter on a focused version row
-    pdf::PDFVersionRow* row = page->getVersionHistory()->getRows().at(1);
-    const QVersionNumber secondVersion = page->getCatalog().getReleases().at(1).version;
+    // The keyboard: Enter on a focused version row (not the row of the shown version)
+    pdf::PDFVersionRow* row = page->getVersionHistory()->getRows().at(2);
+    const QVersionNumber thirdVersion = page->getCatalog().getReleases().at(2).version;
+    QVERIFY(page->getRelease().version != thirdVersion);
     row->setFocus(Qt::TabFocusReason);
     QTest::keyClick(row, Qt::Key_Return);
     QCoreApplication::processEvents();
-    QCOMPARE(fixture.page<pdf::PDFAppWhatsNewPage>()->getRelease().version, secondVersion);
+    QCOMPARE(fixture.page<pdf::PDFAppWhatsNewPage>()->getRelease().version, thirdVersion);
 }
 
 void AppContentTest::whatsNewSections()
@@ -4130,7 +4132,9 @@ void AppContentTest::helpPage()
     QVERIFY(page);
     QCOMPARE(page->getTopic().id, QStringLiteral("getting-started"));
     QCOMPARE(page->getHeaderTitle(), QStringLiteral("Getting started"));
-    QCOMPARE(page->getHeaderSubtitle(), QStringLiteral("User manual \u00B7 Getting started \u00B7 for PDF4QT 1.6.0"));
+    // The version of the project by its first three parts
+    const QString version = QStringLiteral(PDF4QT_PROJECT_VERSION).section(QLatin1Char('.'), 0, 2);
+    QCOMPARE(page->getHeaderSubtitle(), QStringLiteral("User manual \u00B7 Getting started \u00B7 for PDF4QT %1").arg(version));
     // The manual is in the Help tab (owner decision O13): its header has the title
     QCOMPARE(fixture.currentTab()->getKind(), pdf::PDFAppTabKind::Help);
     QCOMPARE(fixture.currentTab(), fixture.window->findHelpTab());
