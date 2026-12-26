@@ -528,13 +528,7 @@ QDialog* PDFDocumentToolGUI::askClose()
     connect(keepButton, &QPushButton::clicked, dialog, &QDialog::reject);
     if (hasAction)
     {
-        QPushButton* actionButton = dialog->addActionButton(question.actionText, PDFMessageBox::ActionPosition::Trailing, true);
-        actionButton->setObjectName(QStringLiteral("toolCloseAction"));
-        if (!question.actionIconName.isEmpty())
-        {
-            actionButton->setIcon(PDFThemeIcons::getIcon(question.actionIconName));
-        }
-        connect(actionButton, &QPushButton::clicked, this, &PDFDocumentToolGUI::onCloseQuestionActionClicked);
+        addCloseQuestionAction(dialog, question, true);
     }
     QPushButton* discardButton = dialog->addActionButton(question.discardText, PDFMessageBox::ActionPosition::Trailing, false);
     discardButton->setObjectName(QStringLiteral("toolCloseDiscard"));
@@ -552,6 +546,17 @@ QDialog* PDFDocumentToolGUI::askClose()
     // A GUI retired by the show of the question (its tool closed) asks nothing
     dialog->open();
     return PDFDeferredDeletion::isRetired(this) ? nullptr : m_closeQuestion.data();
+}
+
+void PDFDocumentToolGUI::addCloseQuestionAction(PDFMessageBox* dialog, const PDFAppToolCloseQuestion& question, bool isPrimary)
+{
+    QPushButton* actionButton = dialog->addActionButton(question.actionText, PDFMessageBox::ActionPosition::Trailing, isPrimary);
+    actionButton->setObjectName(QStringLiteral("toolCloseAction"));
+    if (!question.actionIconName.isEmpty())
+    {
+        actionButton->setIcon(PDFThemeIcons::getIcon(question.actionIconName));
+    }
+    connect(actionButton, &QPushButton::clicked, this, &PDFDocumentToolGUI::onCloseQuestionActionClicked);
 }
 
 void PDFDocumentToolGUI::onCloseQuestionDiscardClicked()
@@ -864,9 +869,24 @@ void PDFDocumentToolGUI::updateCloseQuestion()
     }
     dialog->setTitle(question.title);
     dialog->setText(question.text);
+    if (QPushButton* keepButton = dialog->findChild<QPushButton*>(QStringLiteral("toolCloseKeep")))
+    {
+        keepButton->setText(question.keepText);
+    }
     if (QPushButton* discardButton = dialog->findChild<QPushButton*>(QStringLiteral("toolCloseDiscard")))
     {
         discardButton->setText(question.discardText);
+    }
+
+    // The choice, which keeps the work elsewhere, follows what is possible now; Keep stays the Primary button of a
+    // question opened without the choice
+    if (QPushButton* actionButton = dialog->findChild<QPushButton*>(QStringLiteral("toolCloseAction")))
+    {
+        actionButton->setEnabled(!question.actionText.isEmpty());
+    }
+    else if (!question.actionText.isEmpty())
+    {
+        addCloseQuestionAction(dialog, question, false);
     }
 }
 

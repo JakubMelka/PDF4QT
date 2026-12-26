@@ -250,6 +250,13 @@ public:
     virtual void fillResultInput(PDFAppToolResultInput* input) const override;
     virtual PDFAppToolUndoTarget* getOwnUndoTarget() override;
     virtual bool hasUnsavedWork() const override;
+
+    /// Save All is no answer about the settings of the pages, the tab of the document has the dot, a detection is
+    /// stopped at the end of a leave
+    virtual bool isWorkOnlyInTool() const override;
+
+    /// A changed file of the document is loaded after the settings are applied or given up
+    virtual bool isDocumentReloadDeferred() const override;
     virtual PDFAppToolCloseQuestion getCloseQuestion() const override;
     virtual void onDocumentChanged() override;
     virtual bool handleEscape() override;

@@ -134,6 +134,13 @@ public:
     virtual void onParametersChanged(const QString& name) override;
     virtual void onDocumentChanged() override;
 
+    /// The unsaved work of the tools of this family (the turns of Rotate Pages, the cuts of Split) was set by hand:
+    /// Save All is no answer about it, the tab of the document has the dot
+    virtual bool isWorkOnlyInTool() const override;
+
+    /// The marks belong to the pages of this version: a changed file is loaded after they are applied or given up
+    virtual bool isDocumentReloadDeferred() const override;
+
     /// The pages of the selection (indices from 0, sorted)
     const std::vector<PDFInteger>& getTargetPages() const { return m_targets; }
     bool isTarget(PDFInteger page) const;

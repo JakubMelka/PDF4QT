@@ -158,9 +158,19 @@ QUrl PDFAppProjectLinks::getDiscussions()
     return PDFAppInfoWidgetsHelper::url("https://github.com/JakubMelka/PDF4QT/discussions");
 }
 
-QUrl PDFAppProjectLinks::getNewIssue()
+QUrl PDFAppProjectLinks::getReportIssue()
 {
-    return PDFAppInfoWidgetsHelper::url("https://github.com/JakubMelka/PDF4QT/issues/new");
+    return PDFAppInfoWidgetsHelper::url("https://github.com/JakubMelka/PDF4QT/issues/new?labels=bug&template=bug_report.md");
+}
+
+QUrl PDFAppProjectLinks::getRequestFeature()
+{
+    return PDFAppInfoWidgetsHelper::url("https://github.com/JakubMelka/PDF4QT/issues/new?labels=enhancement&template=feature_request.md");
+}
+
+QUrl PDFAppProjectLinks::getChooseIssue()
+{
+    return PDFAppInfoWidgetsHelper::url("https://github.com/JakubMelka/PDF4QT/issues/new/choose");
 }
 
 QUrl PDFAppProjectLinks::getPullRequests()

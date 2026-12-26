@@ -1036,9 +1036,32 @@ bool PDFAppToolGUIOcr::hasOwnStatusItems() const
 bool PDFAppToolGUIOcr::hasUnsavedWork() const
 {
     // What leaving would lose (stage O4, owner 2026-12-19): work neither in a project file nor whole in the document
-    // (THE rule, PDFOCRDocumentState::hasUnsavedWork), a running recognition, a write. Results that are only not
-    // applied are no loss (a loaded project is saved): they refuse a change from outside, not the leave.
-    return m_workspace && !m_workspace->isShutDown() && m_workspace->getState()->getLeaveBlock().isAny();
+    // (THE rule, PDFOCRDocumentState::hasUnsavedWork), a running recognition. Results that are only not applied are no
+    // loss (a loaded project is saved): they refuse a change from outside, not the leave. A write is the run of the
+    // shell: it hides no unsaved work and is none itself (the shell asks Stop and Leave about it).
+    if (!m_workspace || m_workspace->isShutDown())
+    {
+        return false;
+    }
+    const PDFOCRLeaveBlock block = m_workspace->getState()->getLeaveBlock();
+    return block.hasUnsavedResults || block.isRecognizing;
+}
+
+bool PDFAppToolGUIOcr::isWorkOnlyInTool() const
+{
+    // The recognition took minutes and the corrections were made by hand: a save of the document writes neither
+    return true;
+}
+
+void PDFAppToolGUIOcr::updateUnsavedWorkState()
+{
+    // The dot of the tab follows the unsaved work. The last call (a slot of the tab runs).
+    const bool hasWork = hasUnsavedWork();
+    if (m_hasToldUnsavedWork != hasWork)
+    {
+        m_hasToldUnsavedWork = hasWork;
+        updateOwnTabState();
+    }
 }
 
 PDFAppToolCloseQuestion PDFAppToolGUIOcr::getCloseQuestion() const
@@ -1069,6 +1092,9 @@ PDFAppToolCloseQuestion PDFAppToolGUIOcr::getCloseQuestion() const
     question.text = tr("Do you want to save them into an OCR project, so the work can continue later? The project keeps the settings, results and corrections, not the PDF.");
     question.keepText = tr("Continue Working");
     question.discardText = tr("Discard");
+
+    // The end of a recognition, which ran at the answer, changes only the reason below: the answer holds
+    question.lostWork = question.title;
     if (PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::ProjectMenu))
     {
         // The choice of stage O4 (applyCloseQuestionAction starts the save of the project) only when the one gate of
@@ -1187,7 +1213,13 @@ void PDFAppToolGUIOcr::onProjectStatusChanged()
     m_projectStatusText = part->getStatusText();
     m_projectStatusPhase = m_workspace->getState()->getPhase();
     m_projectStatusRevision = m_workspace->getState()->getRevision();
+    QPointer<PDFAppToolGUIOcr> guard(this);
     updateStatusText();
+    if (guard && !PDFDeferredDeletion::isRetired(this))
+    {
+        // A saved project makes the work safe
+        updateUnsavedWorkState();
+    }
 }
 
 void PDFAppToolGUIOcr::connectStageO4Sources()
@@ -1811,12 +1843,19 @@ void PDFAppToolGUIOcr::onWorkspaceChanged()
     // Find of the application follows the tab Find by the panel's findTabEnabledChanged (R11c-3): this slot runs before
     // the panel enables its tabs, a read here would see the tab of before
 
+    // The recognition goes on under an open question before leaving: "no result is lost" ends with its first page
+    updateCloseQuestion();
+
     // The shell reads the hooks again (its slots run: guarded)
     QPointer<PDFAppToolGUIOcr> guard(this);
     updateConfirmState();
     if (guard && !PDFDeferredDeletion::isRetired(this))
     {
         updateStatusText();
+    }
+    if (guard && !PDFDeferredDeletion::isRetired(this))
+    {
+        updateUnsavedWorkState();
     }
 }
 

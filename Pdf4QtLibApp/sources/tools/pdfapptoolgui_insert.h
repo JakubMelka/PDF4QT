@@ -639,6 +639,9 @@ public:
     /// starts empty in the tab of the document)
     virtual bool hasUnsavedWork() const override;
 
+    /// A changed file of the document is loaded after the work is applied or given up
+    virtual bool isDocumentReloadDeferred() const override;
+
     // ------------------------------------------------------------ the place
 
     /// The place of the insertion: the gap of the strip (-1 for Replace)

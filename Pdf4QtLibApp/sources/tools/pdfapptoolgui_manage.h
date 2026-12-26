@@ -190,8 +190,15 @@ public:
     /// canceled or failed save Refused), Cancel Refused (flow->finishStep(this GUI))
     virtual PDFAppLeaveResult requestOwnTabClose(PDFAppLeaveFlow* flow) override;
 
-    /// In the tab of a document: the arrangement differs from the pages of the document (owner 2026-11-20)
+    /// In the tab of a document: the arrangement differs from the pages of the document (owner 2026-11-20). In the own
+    /// tab: the assembly has changes, which are not in its file (isAssemblyModified) - it holds the end of the session too.
     virtual bool hasUnsavedWork() const override;
+
+    /// Save All is no answer about the arrangement, the tab of the document has the dot
+    virtual bool isWorkOnlyInTool() const override;
+
+    /// A changed file of the document is loaded after the arrangement is applied or given up
+    virtual bool isDocumentReloadDeferred() const override;
 
     /// "Discard the changes to the pages?" (Keep Arranging, Discard Changes)
     virtual PDFAppToolCloseQuestion getCloseQuestion() const override;

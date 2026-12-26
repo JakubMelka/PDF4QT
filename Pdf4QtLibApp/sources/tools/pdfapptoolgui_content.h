@@ -178,6 +178,7 @@ public:
     virtual QString getOwnTabZoomText() const override;             ///< "151 %" of the view of the tool; empty without a view
     virtual bool hasOwnStatusItems() const override;                ///< true
     virtual bool hasUnsavedWork() const override;                   ///< The undo stack is not at its clean point
+    virtual bool isWorkOnlyInTool() const override;                 ///< true: a save of the document does not write the changes
     virtual PDFAppToolCloseQuestion getCloseQuestion() const override;  ///< The frame -discard
     virtual bool handleEscape() override;                           ///< KE.16: the drag and the mode of the active tool, the group, the selection (of objects, of the tab Structure, the layer of the tab Layers)
     virtual QString getEscapeModeName() const override;             ///< The mode label of the active tool

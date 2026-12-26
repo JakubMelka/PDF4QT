@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfappdocumentsignatures.h"
+#include "pdfappcertificatetable.h"
 #include "pdfapplocale.h"
 #include "pdfappcontext.h"
 #include "pdfappdocument.h"
@@ -829,7 +830,14 @@ PDFComponentPainter::SignatureCard PDFAppDocumentSignatureVerifier::getCard(cons
         const bool isExpired = notValidAfter.isValid() && notValidAfter < now;
         if (notValidAfter.isValid())
         {
-            parts << (isExpired ? tr("expired on %1").arg(Helper::formatDate(notValidAfter)) : tr("valid until %1").arg(Helper::formatDate(notValidAfter)));
+            if (PDFAppCertificateEntry::isUnlimited(notValidAfter))
+            {
+                parts << tr("no expiration");
+            }
+            else
+            {
+                parts << (isExpired ? tr("expired on %1").arg(Helper::formatDate(notValidAfter)) : tr("valid until %1").arg(Helper::formatDate(notValidAfter)));
+            }
         }
         certificate.info = parts.join(QStringLiteral(" · "));
 

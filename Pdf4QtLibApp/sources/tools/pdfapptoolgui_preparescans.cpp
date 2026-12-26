@@ -1108,6 +1108,19 @@ bool PDFAppToolGUIPrepareScans::hasUnsavedWork() const
     return m_session && m_session->hasChanges();
 }
 
+bool PDFAppToolGUIPrepareScans::isWorkOnlyInTool() const
+{
+    // The settings of the pages were made by hand or detected: a save of the document does not write them
+    return true;
+}
+
+bool PDFAppToolGUIPrepareScans::isDocumentReloadDeferred() const
+{
+    // The settings belong to the pages of this version: other pages would start again without them, and a new version ends
+    // the detection
+    return hasUnsavedWork() || isOwnRunActive();
+}
+
 PDFAppToolCloseQuestion PDFAppToolGUIPrepareScans::getCloseQuestion() const
 {
     // No frame: the generic question of the shell (owner 2026-11-20)
@@ -1441,8 +1454,14 @@ void PDFAppToolGUIPrepareScans::updateShellState()
         confirm->setAccessibleDescription(isConfirmEnabled() ? QString() : getConfirmDisabledReason());
     }
 
-    // The last call
+    // An open question before leaving names the number of the changed pages: the detection goes on under it
+    updateCloseQuestion();
     updateStatusText();
+    if (self && !PDFDeferredDeletion::isRetired(this))
+    {
+        // The dot of the tab follows the changes of the pages (the last call)
+        updateOwnTabState();
+    }
 }
 
 void PDFAppToolGUIPrepareScans::onSessionRevisionChanged()

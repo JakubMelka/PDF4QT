@@ -33,6 +33,8 @@
 #include <QPointer>
 #include <QString>
 
+#include <vector>
+
 namespace pdf
 {
 
@@ -73,6 +75,7 @@ public:
         bool isOriginalData = false;    ///< Write \p originalData unchanged - \p document is a display version (the paged layout of an XFA form, step 8)
         quint64 version = 0;            ///< Version of the document (given back in the result)
         QString markSourceFilePath;     ///< File, whose Mark of the Web the written file takes over (the file of the document or of its origin, O18)
+        std::vector<QByteArray> knownFiles;     ///< When not empty, an existing file is replaced only if it has one of these bytes (Result::isFileChanged): another program may have changed it
     };
 
     /// Result of the writing
@@ -85,6 +88,7 @@ public:
         QByteArray data;                ///< Written bytes
         quint64 version = 0;            ///< Version of the request
         bool isIncremental = false;     ///< The file is an incremental update
+        bool isFileChanged = false;     ///< Not written: another program has changed the file (Request::knownFiles)
         QString errorMessage;           ///< Error of the system or of the writer (translated)
     };
 
@@ -122,6 +126,9 @@ public:
     static constexpr int WRITE_RETRY_DELAY = 200;
 
 private:
+    /// The existing file has none of the bytes \p knownFiles (false for a missing file and without known bytes)
+    static bool isFileChanged(const QString& filePath, const std::vector<QByteArray>& knownFiles);
+
     /// Writes the bytes by QSaveFile (retried, when the replacement fails)
     static bool writeFile(const QString& filePath, const QByteArray& data, QString* errorMessage);
 
@@ -148,6 +155,9 @@ private:
 ///   not ask again until the document is opened again or reloaded from the disk.
 /// - A file, which cannot be written (read-only), is not touched: the dialog
 ///   save-error offers Save As…; it also reports a failed writing (a full disk).
+/// - A file, which another program has changed while its check waits, is not replaced
+///   (PDFAppAutoRefresh::isCheckWaiting): the save ends by false and the question of the
+///   automatic refresh comes (Keep My Version, then the next save replaces the file).
 /// - A damaged file, which only a copy may leave (isOnlyCopyWritable), is never replaced:
 ///   Save and Save as ask by the dialog save-restored (Cancel / Save as Copy…, no frame of
 ///   the design), the copy is written whole and the file itself is refused as its target.
@@ -227,6 +237,11 @@ public:
     /// Folder and name proposed by Save as for the document
     QString getProposedFilePath() const;
 
+    /// PDFAppDocumentFileWriter::Request::knownFiles of a write over \p filePath, which the user has not chosen in a file
+    /// dialog: a changed file of the document may wait (PDFAppAutoRefresh::isCheckWaiting), then only the bytes, which
+    /// the document knows, are replaced; otherwise empty
+    std::vector<QByteArray> getKnownFiles(const QString& filePath) const;
+
 Q_SIGNALS:
     /// The save has ended: \p isSaved = the version of the start is in the file;
     /// false = canceled by the user or failed (the error has been shown)
@@ -263,8 +278,11 @@ private:
     /// The answer of the file dialog of chooseFileAndWrite (empty = canceled)
     void onFileChosen(const QString& filePath);
 
-    /// Writes the file (or opens save-error for a file, which cannot be written)
-    void writeFile(const QString& filePath, bool isIncremental);
+    /// Writes the file (or opens save-error for a file, which cannot be written).
+    /// \p isChosen = the user has chosen the file, also when it exists (Save as)
+    void writeFile(const QString& filePath, bool isIncremental, bool isChosen);
+
+    PDFAppAutoRefresh* getAutoRefresh() const;
 
     void showSignedDialog(int signatureCount);
     void showRestoredDialog(const PDFAppDocumentSnapshot& snapshot);

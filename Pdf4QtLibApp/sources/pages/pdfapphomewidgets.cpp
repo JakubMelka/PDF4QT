@@ -404,7 +404,7 @@ QString PDFAppHomeFormat::formatSessionMeta(const PDFSession& session, qint64 no
     {
         return count;
     }
-    return PDFAppHomeWidgetsHelper::translate("%1 · closed %2").arg(count, formatTime(session.saved, now, PDFAppLocale::RecentTimeUse::InSentence));
+    return PDFAppHomeWidgetsHelper::translate("%1 · %2").arg(count, formatTime(session.saved, now));
 }
 
 PDFAppHomeFormat::DateGroup PDFAppHomeFormat::getDateGroup(qint64 time, qint64 now)
@@ -796,7 +796,7 @@ void PDFAppSessionRow::setMeta(const QString& meta)
     }
     if (m_restoreButton)
     {
-        //: Name of the button Restore for a screen reader: Restore last session, 3 documents · closed Today 10:24
+        //: Name of the button Restore for a screen reader: Restore last session, 3 documents · Today 10:24
         m_restoreButton->setAccessibleName(tr("%1, %2").arg(m_title, meta));
     }
 }

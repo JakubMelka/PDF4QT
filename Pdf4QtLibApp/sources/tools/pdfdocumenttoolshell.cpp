@@ -2006,17 +2006,20 @@ bool PDFDocumentToolShell::hasUnsavedWork() const
     {
         return false;
     }
-    if (m_state != State::Editing)
-    {
-        return hasWorkOnlyInTool();
-    }
-    return isCloseQuestionOpen() || m_gui->hasUnsavedWork();
+
+    // A run and a decision take nothing from the work of the user: leaving loses it as while editing
+    return hasWorkToAsk() || (m_state == State::Editing && isCloseQuestionOpen());
+}
+
+bool PDFDocumentToolShell::hasWorkToAsk() const
+{
+    const bool isOpen = m_state == State::Editing || m_state == State::Running || m_state == State::Deciding;
+    return isOpen && m_gui && !PDFDeferredDeletion::isRetired(this) && m_gui->hasUnsavedWork();
 }
 
 bool PDFDocumentToolShell::hasWorkOnlyInTool() const
 {
-    const bool isOpen = m_state == State::Editing || m_state == State::Running || m_state == State::Deciding;
-    return isOpen && m_gui && !PDFDeferredDeletion::isRetired(this) && m_gui->isWorkOnlyInTool() && m_gui->hasUnsavedWork();
+    return hasWorkToAsk() && m_gui->isWorkOnlyInTool();
 }
 
 bool PDFDocumentToolShell::isWorkOnlyInToolGrowing() const
@@ -2029,6 +2032,22 @@ void PDFDocumentToolShell::stopGrowingWork()
     if (isWorkOnlyInToolGrowing())
     {
         stop();
+    }
+}
+
+void PDFDocumentToolShell::giveUpGrowingWork()
+{
+    if (isWorkOnlyInToolGrowing())
+    {
+        // The slots of the run; a run, which has ended inside of the stop, may say nothing more
+        QPointer<PDFDocumentToolShell> guard(this);
+        m_isGivenUpRunEnding = true;
+        stop();
+        if (guard && !PDFDeferredDeletion::isRetired(this) && !isOwnRunActive() && !m_isGivenUpRunEndQueued)
+        {
+            m_isGivenUpRunEndQueued = true;
+            QMetaObject::invokeMethod(this, &PDFDocumentToolShell::onGivenUpRunEnded, Qt::QueuedConnection);
+        }
     }
 }
 
@@ -2518,7 +2537,8 @@ QString PDFDocumentToolShell::getLeaveWorkSignature() const
         return QString();
     }
     const PDFAppToolCloseQuestion question = m_gui->getCloseQuestion();
-    return QString::number(m_gui->hasUnsavedWork() ? 1 : 0) + QLatin1Char('\n') + question.title + QLatin1Char('\n') + question.text;
+    const QString lostWork = question.lostWork.isEmpty() ? question.title + QLatin1Char('\n') + question.text : question.lostWork;
+    return QString::number(m_gui->hasUnsavedWork() ? 1 : 0) + QLatin1Char('\n') + lostWork;
 }
 
 void PDFDocumentToolShell::forgetLeaveAnswer()
@@ -2763,11 +2783,12 @@ PDFAppLeaveResult PDFDocumentToolShell::requestLeave(PDFAppLeaveFlow* flow)
             return PDFAppLeaveResult::Refused;
 
         case State::Running:
-            if (hasWorkOnlyInTool() && flow && flow->isRunning() && !m_isAskingLeave && !checkLeaveWait())
+            if (hasWorkToAsk() && flow && flow->isRunning() && !m_isAskingLeave && !checkLeaveWait())
             {
-                // The run can be made again, the work of the tool cannot: the run is stopped and the question is the one
-                // about the work (Keep leaves the tool with it in editing). A run, which has just ended with a result,
-                // is decided by its dialog.
+                // The run can be made again, the work of the user is lost with the tool: the run is stopped (the runner
+                // drops it now, nobody waits for its worker) and the question is the one about the work - one question,
+                // Keep leaves the tool with its work in editing. A run, which has just ended with a result, is decided
+                // by its dialog.
                 QPointer<PDFDocumentToolShell> guard(this);
                 stop();
                 if (!guard || PDFDeferredDeletion::isRetired(this) || m_state == State::Deciding || m_state == State::Running)
@@ -3168,9 +3189,37 @@ bool PDFDocumentToolShell::isRefusedByPermissions() const
     return entry && pdfDocument && !PDFAppDocumentPermissions::isAllowed(pdfDocument.data(), PDFAppPermissionRequest::createTool(entry->getId()));
 }
 
+void PDFDocumentToolShell::updateWorkStamp()
+{
+    // During a run and a decision the user cannot change the work: the progress of the run, which refreshes the buttons,
+    // must not ask again about the work, which the user has given up at the end of the session
+    if (m_state != State::Editing)
+    {
+        return;
+    }
+    if (m_isGivenUpRunEnding)
+    {
+        // The run given up with the work (giveUpGrowingWork) ends by more signals in one turn of the event loop
+        if (!isOwnRunActive() && !m_isGivenUpRunEndQueued)
+        {
+            m_isGivenUpRunEndQueued = true;
+            QMetaObject::invokeMethod(this, &PDFDocumentToolShell::onGivenUpRunEnded, Qt::QueuedConnection);
+        }
+        return;
+    }
+    ++m_workStamp;
+}
+
+void PDFDocumentToolShell::onGivenUpRunEnded()
+{
+    // A run started again in the same turn is a new one
+    m_isGivenUpRunEndQueued = false;
+    m_isGivenUpRunEnding = false;
+}
+
 void PDFDocumentToolShell::onParameterChanged(const QString& name)
 {
-    ++m_workStamp;
+    updateWorkStamp();
     if (m_gui)
     {
         m_gui->onParametersChanged(name);
@@ -3200,7 +3249,7 @@ void PDFDocumentToolShell::onParameterChanged(const QString& name)
 
 void PDFDocumentToolShell::onConfirmStateChanged()
 {
-    ++m_workStamp;
+    updateWorkStamp();
     updateToolbar();
 
     // The work of the user may have come or gone with the Primary button: Save follows the save question (the last call)
@@ -3209,7 +3258,7 @@ void PDFDocumentToolShell::onConfirmStateChanged()
 
 void PDFDocumentToolShell::onWorkChanged()
 {
-    ++m_workStamp;
+    updateWorkStamp();
 
     // The last call, as in onConfirmStateChanged
     updateSaveQuestionState();

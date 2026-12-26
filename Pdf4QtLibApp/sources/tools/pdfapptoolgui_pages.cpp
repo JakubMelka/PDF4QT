@@ -547,11 +547,27 @@ void PDFAppPageMarkingToolGUI::updateAll()
     {
         return;
     }
+    QPointer<PDFAppPageMarkingToolGUI> guard(this);
     updateConfirmState();
-    if (!PDFDeferredDeletion::isRetired(this))
+    if (guard && !PDFDeferredDeletion::isRetired(this))
     {
         updateStatusText();
     }
+    if (guard && !PDFDeferredDeletion::isRetired(this))
+    {
+        // The dot of the tab follows the unsaved work
+        updateOwnTabState();
+    }
+}
+
+bool PDFAppPageMarkingToolGUI::isWorkOnlyInTool() const
+{
+    return true;
+}
+
+bool PDFAppPageMarkingToolGUI::isDocumentReloadDeferred() const
+{
+    return hasUnsavedWork();
 }
 
 void PDFAppPageMarkingToolGUI::onParametersChanged(const QString& name)

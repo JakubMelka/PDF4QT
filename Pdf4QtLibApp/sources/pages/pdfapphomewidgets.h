@@ -120,7 +120,7 @@ public:
     /// Details of a workspace of the Recent list: "4 documents · Saved Sep 10, 2026"
     static QString formatWorkspaceDetails(const PDFWorkspace& workspace, qint64 now);
 
-    /// Meta of Restore last session: "3 documents · closed Today 10:24"
+    /// Meta of Restore last session: "3 documents · Today 10:24"
     static QString formatSessionMeta(const PDFSession& session, qint64 now);
 
     /// Time text of a widget, which follows the clock (owner decision O25): the
@@ -272,7 +272,7 @@ private:
 
 /// Restore last session (restore-last-session of Open 61:1201 and Recent 80:910;
 /// a frame, not a component): the icon rotate-ccw in a circle, the name, the meta
-/// ("3 documents · closed Today 10:24") and the button Restore. Open has it in
+/// ("3 documents · Today 10:24") and the button Restore. Open has it in
 /// accent/blue, Recent in bg/subtle. The rows of the older sessions are the same row
 /// with the name Restore older session.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppSessionRow : public QWidget

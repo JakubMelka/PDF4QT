@@ -166,6 +166,17 @@ QString PDFAppCertificateEntry::getFingerprint(const QByteArray& data)
     return groups.join(QLatin1Char(' '));
 }
 
+bool PDFAppCertificateEntry::isUnlimited(const QDateTime& validTo)
+{
+    return validTo.isValid() && validTo.toUTC().date().year() >= 9999;
+}
+
+QString PDFAppCertificateEntry::getValidToText(const QDateTime& validTo)
+{
+    return isUnlimited(validTo) ? PDFAppCertificateTableHelper::translate(QT_TRANSLATE_NOOP("pdf::PDFAppCertificateTable", "No expiration"))
+                                : PDFAppCertificateTableHelper::formatDate(validTo);
+}
+
 PDFAppCertificateEntry PDFAppCertificateEntry::create(Type type, qint64 id, const QByteArray& data)
 {
     std::optional<PDFCertificateInfo> info;
@@ -263,7 +274,7 @@ QVariant PDFAppCertificateTableModel::data(const QModelIndex& index, int role) c
                 case ValidFromColumn:
                     return PDFAppCertificateTableHelper::formatDate(entry->validFrom);
                 case ValidToColumn:
-                    return PDFAppCertificateTableHelper::formatDate(entry->validTo);
+                    return PDFAppCertificateEntry::getValidToText(entry->validTo);
                 default:
                     break;
             }
@@ -299,6 +310,10 @@ QVariant PDFAppCertificateTableModel::data(const QModelIndex& index, int role) c
             if (index.column() == ValidFromColumn || index.column() == ValidToColumn)
             {
                 const QDateTime& dateTime = index.column() == ValidFromColumn ? entry->validFrom : entry->validTo;
+                if (index.column() == ValidToColumn && PDFAppCertificateEntry::isUnlimited(dateTime))
+                {
+                    return PDFAppCertificateEntry::getValidToText(dateTime);
+                }
                 return dateTime.isValid() ? PDFAppLocale::formatDateTime(dateTime.toLocalTime()) : QVariant();
             }
             if (index.column() == OrganizationColumn && !entry->organization.isEmpty())

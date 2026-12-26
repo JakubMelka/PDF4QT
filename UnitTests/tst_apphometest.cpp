@@ -980,7 +980,7 @@ void AppHomeTest::formats()
     pdf::PDFSession session;
     session.documentCount = 3;
     session.saved = HomeFixture::at(10, 9, 0);
-    QCOMPARE(pdf::PDFAppHomeFormat::formatSessionMeta(session, now), QStringLiteral("3 documents · closed Sep 10, 2026"));
+    QCOMPARE(pdf::PDFAppHomeFormat::formatSessionMeta(session, now), QStringLiteral("3 documents · Sep 10, 2026"));
     session.saved = 0;
     QCOMPARE(pdf::PDFAppHomeFormat::formatSessionMeta(session, now), QStringLiteral("3 documents"));
 
@@ -1218,7 +1218,7 @@ void AppHomeTest::homeLinks()
     fixture.page<pdf::PDFAppHomePage>()->getLearnRows()[3]->click();
     fixture.page<pdf::PDFAppHomePage>()->getLearnRows()[4]->click();
     QCOMPARE(externalSpy.count(), 2);
-    QCOMPARE(externalSpy[0][0].toUrl(), pdf::PDFAppProjectLinks::getNewIssue());
+    QCOMPARE(externalSpy[0][0].toUrl(), pdf::PDFAppProjectLinks::getReportIssue());
     QCOMPARE(externalSpy[1][0].toUrl(), pdf::PDFAppProjectLinks::getDiscussions());
 
     // A recent file opens in its own document tab (step 3), which becomes current
@@ -1382,7 +1382,7 @@ void AppHomeTest::openContent()
     // Workspaces: Restore last session, the saved workspaces, Save open documents… (no documents in step 2)
     QVERIFY(page->getSessionRow()->isVisible());
     QVERIFY(page->getSessionRow()->isAccent());
-    QCOMPARE(page->getSessionRow()->getMeta(), QStringLiteral("3 documents · closed Today 10:24"));
+    QCOMPARE(page->getSessionRow()->getMeta(), QStringLiteral("3 documents · Today 10:24"));
     const QList<pdf::PDFWorkspaceRow*> workspaces = page->getWorkspaceRows();
     QCOMPARE(workspaces.size(), 3);
     QCOMPARE(workspaces[0]->getName(), QStringLiteral("Thesis review"));
@@ -2721,7 +2721,7 @@ void AppHomeTest::clearHistoryDialog()
     QCOMPARE(facts->getKey(0), QStringLiteral("Removed"));
     QCOMPARE(facts->getValue(0), QStringLiteral("%1 entries").arg(summary.getRemovedEntries()));
     QCOMPARE(facts->getKey(1), QStringLiteral("Also cleared"));
-    QCOMPARE(facts->getValue(1), QStringLiteral("Continue where you left off, Restore last session"));
+    QCOMPARE(facts->getValue(1), QStringLiteral("Continue where you left off, Sessions to restore"));
     QCOMPARE(facts->getKey(2), QStringLiteral("Kept"));
     QCOMPARE(facts->getValue(2), QStringLiteral("3 pinned items, saved workspaces"));
     QCOMPARE(dialog->getPinnedCheckBox()->text(), QStringLiteral("Also remove the pinned items (3)"));
@@ -2807,7 +2807,7 @@ void AppHomeTest::restoreAndOpenWorkspace()
     fixture.waitIdle();
     pdf::PDFAppRecentPage* recent = fixture.page<pdf::PDFAppRecentPage>();
     QVERIFY(recent->getSessionRow()->isVisible());
-    QCOMPARE(recent->getSessionRow()->getMeta(), QStringLiteral("1 document · closed %1").arg(pdf::PDFAppHomeFormat::formatTime(fixture.lastSession()->saved, HomeFixture::getNow())));
+    QCOMPARE(recent->getSessionRow()->getMeta(), QStringLiteral("1 document · %1").arg(pdf::PDFAppHomeFormat::formatTime(fixture.lastSession()->saved, HomeFixture::getNow())));
     recent->getSessionRow()->getRestoreButton()->click();
     HomeFixture::settle();
     QVERIFY(fixture.window->getRequestedFiles().contains(sample.presentation));
@@ -4366,7 +4366,7 @@ void AppHomeTest::accessibleNames()
     pdf::PDFAppOpenPage* open = fixture.page<pdf::PDFAppOpenPage>();
     QCOMPARE(name(open->getWorkspaceRows()[0]), QStringLiteral("Thesis review"));
     QCOMPARE(name(open->getLocationCards()[0]), QStringLiteral("Work Projects"));
-    QCOMPARE(name(open->getSessionRow()->getRestoreButton()), QStringLiteral("Restore last session, 3 documents · closed Today 10:24"));
+    QCOMPARE(name(open->getSessionRow()->getRestoreButton()), QStringLiteral("Restore last session, 3 documents · Today 10:24"));
 
     fixture.navigate(QStringLiteral("/recent"));
     pdf::PDFAppRecentPage* recent = fixture.page<pdf::PDFAppRecentPage>();
@@ -5362,7 +5362,7 @@ void AppHomeTest::recentTimesFollowClock()
     const int openRefreshes = open->getRefreshCount();
     QVERIFY(!openRows.isEmpty());
     QCOMPARE(openRows[0]->getTime(), QStringLiteral("1 minute ago"));
-    QCOMPARE(open->getSessionRow()->getMeta(), QStringLiteral("3 documents · closed 1 minute ago"));
+    QCOMPARE(open->getSessionRow()->getMeta(), QStringLiteral("3 documents · 1 minute ago"));
     pdf::PDFWorkspaceRow* thesis = nullptr;
     for (pdf::PDFWorkspaceRow* row : workspaceRows)
     {
@@ -5413,7 +5413,7 @@ void AppHomeTest::recentTimesFollowClock()
     QCOMPARE(recent->getRefreshCount(), recentRefreshes);
     QVERIFY(recent->getContinueCard());
     QCOMPARE(recent->getContinueCard()->getOpenedText(), QStringLiteral("Last opened 3 minutes ago"));
-    QCOMPARE(recent->getSessionRow()->getMeta(), QStringLiteral("3 documents · closed 3 minutes ago"));
+    QCOMPARE(recent->getSessionRow()->getMeta(), QStringLiteral("3 documents · 3 minutes ago"));
     HomeFixture::settle();
     QCOMPARE(resetSpy.count(), 0);
 

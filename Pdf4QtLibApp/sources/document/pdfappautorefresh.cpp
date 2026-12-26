@@ -256,6 +256,17 @@ void PDFAppAutoRefresh::checkNow()
     startCheck();
 }
 
+bool PDFAppAutoRefresh::isCheckWaiting() const
+{
+    return m_isEnabled && !m_watchedPath.isEmpty() && (m_checkTimer->isActive() || m_isCheckPending || isChecking());
+}
+
+void PDFAppAutoRefresh::askAboutChangedFile()
+{
+    m_isQuestionNeeded = true;
+    checkNow();
+}
+
 void PDFAppAutoRefresh::ignoreOwnWrite(const QString& filePath)
 {
     // The written file replaced the watched one (QSaveFile renames a temporary
@@ -408,7 +419,12 @@ bool PDFAppAutoRefresh::isCheckDeferred(const PDFAppDocument* document) const
     }
 
     // The work of an open tool belongs to this version of the document (R3-6: the edits of Edit Content would be
-    // refused by Apply after a reload): the file is checked again later, as during an operation
+    // refused by Apply after a reload): the file is checked again later, as during an operation. A refused save of a
+    // changed document asks at once: the question replaces nothing without its answer
+    if (m_isQuestionNeeded && document->isModified())
+    {
+        return false;
+    }
     const PDFAppPage* page = m_tab ? m_tab->getPage() : nullptr;
     return page && page->isDocumentReloadDeferred();
 }
@@ -451,6 +467,8 @@ void PDFAppAutoRefresh::applyResult(const PDFAppAutoRefreshReader::Result& resul
 {
     QPointer<PDFAppAutoRefresh> guard(this);
     PDFAppDocument* document = m_document.data();
+    const bool isQuestionNeeded = m_isQuestionNeeded;
+    m_isQuestionNeeded = false;
     if (!m_isEnabled || !document || !document->isReady() || result.filePath != m_watchedPath)
     {
         return;
@@ -458,8 +476,15 @@ void PDFAppAutoRefresh::applyResult(const PDFAppAutoRefreshReader::Result& resul
 
     switch (result.outcome)
     {
-        case PDFAppAutoRefreshReader::Outcome::Unchanged:
         case PDFAppAutoRefreshReader::Outcome::Failed:
+            // A refused save says why: the new file is no document to offer
+            if (PDFAppMainWindow* window = isQuestionNeeded && m_tab ? qobject_cast<PDFAppMainWindow*>(m_tab->window()) : nullptr)
+            {
+                window->showTransientMessage(tr("%1 was changed on the disk and it cannot be read. Save again to replace it.").arg(document->getTitle()));
+            }
+            return;
+
+        case PDFAppAutoRefreshReader::Outcome::Unchanged:
         case PDFAppAutoRefreshReader::Outcome::Missing:
             // Nothing new (an own save, a file being written - its next change is checked)
             return;

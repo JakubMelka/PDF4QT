@@ -8,8 +8,7 @@ What is planned for PDF4QT: the work that remains before the release of the unif
 
 | Priority | Task | What it brings | State | Depends on |
 | --- | --- | --- | --- | --- |
-| P1 | [Unsaved work of a running tool](#known-defects-and-small-tasks) | No tool loses its work without a question when a tab, a window or the session of the system ends during a run | In progress | - |
-| P1 | [Final checks of all tools](#final-checks) | Memory and thread checks on Windows and Linux, manual testing on real systems | Planned | Unsaved work of a running tool |
+| P1 | [Final checks of all tools](#final-checks) | Memory and thread checks on Windows and Linux, manual testing on real systems | Planned | - |
 | P1 | [Removal of the old applications](#removal-of-the-old-applications) | One application instead of Editor, Viewer, PageMaster, Diff and LaunchPad | Planned | Final checks |
 | P1 | Security fixes ([SECURITY_TODO.md](SECURITY_TODO.md)) | Protection against damaged and hostile documents | Planned, some fixed | Removal of the old applications |
 | P1 | [Installers and file types](#installers-and-file-types) | Packages for Windows and Linux, association of the file types | Planned | Removal of the old applications |
@@ -393,7 +392,7 @@ Wide lines, the spacing of glyphs and the decoding of images are in [High-qualit
 
 | Task | Where | Priority |
 | --- | --- | --- |
-| **Unsaved work of a running tool.** When a tab is closed or the session of the system ends while a tool computes, its unsaved work can be lost without a question: the corrections of *Recognize Text*, the changes of *Edit Content*, the order of *Manage Pages*, the marks of *Redact Content* and others (*Prepare Scanned Pages*, *Create Audio Book*, *Insert Pages*, *Measure*, *Sign by Hand*). *Scan to PDF* stops the run and asks; use the same way, *Recognize Text* and *Edit Content* first. | `PDFDocumentToolGUI::isWorkOnlyInTool`, `PDFDocumentToolShell::hasWorkOnlyInTool` | P1 |
+| **Remove a session.** A session whose files are gone stays in the lists of *Open* and *Recent* until newer sessions push it out. Offer *Remove* in its row and in the menu on *Home*. | `PDFAppSessionList`, `PDFSessionRepository` | P2 |
 | **Input methods in form fields.** Chinese, Japanese and Korean cannot be typed into a form field on the page, and the touch keyboard does not appear. `PDFDrawWidget` needs `Qt::WA_InputMethodEnabled` while a text field is edited, `inputMethodQuery` and `inputMethodEvent`. | `pdfdrawwidget.cpp`, `pdfwidgetformmanager.cpp` | P2 |
 | **Order of the Tab key in the tools.** It goes from the page and the right panel to the left panel, which is built last. Expected: toolbar, left panel, page, right panel. The panels cannot be scrolled by the arrows, so a text below the last control of a long panel may be out of reach of the keyboard. Go through the panels of all tools. | `pdfapptooldocumentpage.cpp`, `pdfapptoolpanelparts.cpp` | P2 |
 | **Text of the page for a screen reader.** The text of the displayed page and the form fields on it are not available to a screen reader; only the controls around the page are, and *Edit Content* has accessible objects of its own. | `PDFDrawWidget`, the document view | P2 |
@@ -454,7 +453,7 @@ Wide lines, the spacing of glyphs and the decoding of images are in [High-qualit
 
 Before the release:
 
-1. The **unsaved work of a running tool**, then the **object streams**, which change how every file is written and repaired.
+1. The **object streams**, which change how every file is written and repaired.
 2. **Final checks** and the start of the manual testing.
 3. **Removal of the old applications**, then the **security fixes**, so that nothing is fixed in a code that goes away.
 4. **Texts**, then the **Translation pipeline**: every release without it leaves more texts untranslated.

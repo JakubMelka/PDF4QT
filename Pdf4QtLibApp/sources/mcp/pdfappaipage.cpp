@@ -995,7 +995,7 @@ QWidget* PDFAppAiPage::createLinksSection(QWidget* parent)
     withLink(protocol, QStringLiteral("https://modelcontextprotocol.io"));
     PDFLinkRow* issue = new PDFLinkRow(tr("Report an issue"), tr("Tell us about a problem"), QStringLiteral("alert-circle"), card);
     issue->setObjectName(QStringLiteral("linkIssue"));
-    withLink(issue, PDFAppProjectLinks::getNewIssue().toString());
+    withLink(issue, PDFAppProjectLinks::getReportIssue().toString());
     card->getLayout()->addWidget(guide);
     card->getLayout()->addWidget(protocol);
     card->getLayout()->addWidget(issue);

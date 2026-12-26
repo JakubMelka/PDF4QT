@@ -2301,6 +2301,18 @@ bool PDFAppToolGUIAudioBook::hasUnsavedWork() const
     return m_itemModel && m_itemModel->getChanges(getReadSpecial()).hasChanges();
 }
 
+bool PDFAppToolGUIAudioBook::isWorkOnlyInTool() const
+{
+    // The texts were edited by hand: a save of the document does not write them
+    return true;
+}
+
+bool PDFAppToolGUIAudioBook::isDocumentReloadDeferred() const
+{
+    // A changed file may close the tool (it needs a password now): it is loaded after the work is applied or given up
+    return hasUnsavedWork();
+}
+
 PDFAppToolCloseQuestion PDFAppToolGUIAudioBook::getCloseQuestion() const
 {
     // No frame (owner 2026-11-20): the question of Sign by Hand 435:10500 for the changes of the text stream, named
@@ -2955,10 +2967,16 @@ void PDFAppToolGUIAudioBook::updateAll()
     updateActions();
 
     // The slots of these signals may delete this GUI: they are the last thing
+    QPointer<PDFAppToolGUIAudioBook> guard(this);
     updateConfirmState();
-    if (!PDFDeferredDeletion::isRetired(this))
+    if (guard && !PDFDeferredDeletion::isRetired(this))
     {
         updateStatusText();
+    }
+    if (guard && !PDFDeferredDeletion::isRetired(this))
+    {
+        // The dot of the tab follows the changes of the text stream
+        updateOwnTabState();
     }
 }
 

@@ -138,6 +138,7 @@ public:
     QString discardText;        ///< The button, which closes the tool and loses the work ("Discard Measurements")
     QString actionText;         ///< A choice, which keeps the work elsewhere and closes ("Save as Annotations"); empty = none
     QString actionIconName;     ///< The icon of the choice
+    QString lostWork;           ///< The work in one text, by which an answer of a leave holds while nothing else is lost (PDFDocumentToolShell::getLeaveWorkSignature); empty = the title and the text. For a text, which says more than the work
 
     bool isValid() const { return !title.isEmpty(); }
 };
@@ -434,7 +435,15 @@ public:
     /// marks added now, an edited assembly, a list of sources. Not work: the values of the parameters, a result,
     /// which a run computes again, a run (Stop asks), a change written into the document already (its Undo step).
     /// The shell asks askClose only while it is true - in every way of leaving the tool in the tab of a document
-    /// (Cancel, Esc, Discard result, the close of the tab or of the window, another route or tool). Default: false.
+    /// (Cancel, Esc, Discard result, the close of the tab or of the window, another route or tool, the lock of the
+    /// document, the end of the session of the system).
+    /// THE SAME ANSWER IN EVERY STATE: while the tool is edited, during a run of the shell, while its result is decided
+    /// and right after a stop. A leave during a run reads it first: with true the shell stops the run and asks about the
+    /// work, with false it asks about the run (Stop and Leave). So a run of the shell alone is never work here, nor does
+    /// a run hide the work.
+    /// In its own tab a tool says true only for work, which holds the end of the session too and is asked about by the
+    /// question of the tab in every state (Manage Pages: the changed assembly, Scan to PDF: the pages); a list of files
+    /// is only a loss text (getOwnTabLossText). Default: false.
     virtual bool hasUnsavedWork() const;
 
     /// The texts of the generic question of askClose (PDFAppToolCloseQuestion); an invalid one = no generic
@@ -731,12 +740,15 @@ public:
     /// tab), -1 = none. The GUI says a change by updateOwnTabState - of the percent, not of every message. Default: -1.
     virtual int getOwnRunProgress() const;
 
-    /// The unsaved work of this tool exists nowhere else: no file, no document and no new run brings it back (Scan to
-    /// PDF: the scanned pages; the lists, marks and choices of the other tools do not count, their inputs are on the
-    /// disk). Such work is asked about in every way of leaving and in every state (PDFDocumentToolShell::
-    /// hasWorkOnlyInTool): a run of the shell is stopped before the usual question, the end of the session of the
-    /// system is canceled for an own tab too, Save All does not count as an answer, the tab of a document has the dot
-    /// of unsaved work. Default: false.
+    /// The unsaved work of this tool (hasUnsavedWork) exists nowhere else: no save of the document writes it and its
+    /// inputs do not bring it back (Scan to PDF: the scanned pages; Recognize Text: the results and corrections; Edit
+    /// Content: the changes, which are not applied). The marks of Redact Content do not count (they are in the document),
+    /// nor does a list of files (they are on the disk). What it adds to hasUnsavedWork, which is asked about anyway:
+    /// - Save All of the end of the session is no answer about it, the tool asks its own question after the save;
+    /// - the tab of the document has the dot of unsaved work (the GUI says a change by updateOwnTabState);
+    /// - the tool's own run, which brings more of such work (isOwnRunActive), is stopped at the end of a leave, and work,
+    ///   which came after the answer of the user, is asked about.
+    /// Default: false.
     virtual bool isWorkOnlyInTool() const;
 
     /// The tool in the tab of a document stays open after the decision of its result dialog, whatever the user
@@ -828,6 +840,9 @@ protected:
 
 private:
     void onDatabaseChanged(const QString& topic);
+
+    /// The third choice of the generic question of askClose
+    void addCloseQuestionAction(PDFMessageBox* dialog, const PDFAppToolCloseQuestion& question, bool isPrimary);
 
     /// The buttons of the generic question of askClose: the answer is the last call (the shell and this GUI go)
     void onCloseQuestionDiscardClicked();

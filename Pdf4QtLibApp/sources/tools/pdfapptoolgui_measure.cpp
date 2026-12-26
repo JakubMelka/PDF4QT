@@ -1609,6 +1609,12 @@ bool PDFAppToolGUIMeasure::hasUnsavedWork() const
     return !m_measurements.empty() || (overlay && overlay->isToolDragActive() && !m_isCalibrating);
 }
 
+bool PDFAppToolGUIMeasure::isDocumentReloadDeferred() const
+{
+    // A changed file may close the tool (it needs a password now): it is loaded after the work is applied or given up
+    return hasUnsavedWork();
+}
+
 PDFAppToolCloseQuestion PDFAppToolGUIMeasure::getCloseQuestion() const
 {
     // No frame (owner 2026-11-20): the question of Sign by Hand 435:10500, with the choice of Redact 448:17473

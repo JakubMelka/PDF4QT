@@ -76,6 +76,15 @@ public:
     /// The drawing has an element (owner 2026-11-20: an empty drawing closes without the question)
     virtual bool hasUnsavedWork() const override;
 
+    /// Save All is no answer about the drawing, the tab of the document has the dot
+    virtual bool isWorkOnlyInTool() const override;
+
+    /// A changed file of the document is loaded after the work is applied or given up
+    virtual bool isDocumentReloadDeferred() const override;
+
+    /// The texts of askDiscard; the shell knows by them, that the drawing has more elements than the answer has seen
+    virtual PDFAppToolCloseQuestion getCloseQuestion() const override;
+
     /// Esc: the active creation tool of the drawing ends (owner 2026-11-17), then the selected
     /// elements are deselected (owner 2026-11-18); the tool stays
     virtual bool handleEscape() override;

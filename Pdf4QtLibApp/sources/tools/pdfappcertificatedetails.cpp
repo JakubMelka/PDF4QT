@@ -171,6 +171,12 @@ public:
     {
         return dateTime.isValid() ? PDFAppLocale::formatDate(dateTime.toLocalTime().date()) : PDFAppCertificateDetails::tr("–");
     }
+
+    /// The end of the validity: a date, "No expiration" or a dash
+    static QString formatValidTo(const QDateTime& dateTime)
+    {
+        return dateTime.isValid() ? PDFAppCertificateEntry::getValidToText(dateTime) : formatDate(dateTime);
+    }
 };
 
 PDFAppCertificateDetails::PDFAppCertificateDetails(QWidget* parent) :
@@ -230,7 +236,7 @@ void PDFAppCertificateDetails::setCertificate(const std::optional<PDFAppToolCert
     const QString issuer = isSelfIssued(item.certificateData) ? tr("Self-signed") : PDFAppCertificateEntry::sanitizeText(PDFCertificateInfo::getIssuerName(item.certificateData));
     m_certificateValues->addRow(tr("Issued by"), issuer, PDFComponentPainter::TextKind::Data);
     m_certificateValues->addRow(tr("Valid from"), PDFAppCertificateDetailsHelper::formatDate(info->getNotValidBefore()));
-    m_certificateValues->addRow(tr("Valid to"), PDFAppCertificateDetailsHelper::formatDate(info->getNotValidAfter()));
+    m_certificateValues->addRow(tr("Valid to"), PDFAppCertificateDetailsHelper::formatValidTo(info->getNotValidAfter()));
     m_certificateValues->addRow(tr("Key"), getKeyText(*info));
     QString privateKey;
     if (isSystem)
@@ -294,7 +300,7 @@ void PDFAppCertificateDetails::setTrustedCertificate(const PDFAppCertificateEntr
         m_certificateValues->addRow(tr("Issued by"), PDFAppCertificateEntry::sanitizeText(PDFCertificateInfo::getIssuerName(entry.data)), PDFComponentPainter::TextKind::Data);
     }
     m_certificateValues->addRow(tr("Valid from"), PDFAppCertificateDetailsHelper::formatDate(info->getNotValidBefore()));
-    m_certificateValues->addRow(tr("Valid to"), PDFAppCertificateDetailsHelper::formatDate(info->getNotValidAfter()));
+    m_certificateValues->addRow(tr("Valid to"), PDFAppCertificateDetailsHelper::formatValidTo(info->getNotValidAfter()));
     m_certificateValues->addRow(tr("Key"), getKeyText(*info));
     m_certificateValues->addRow(tr("Serial number"), getSerialNumberText(entry.data), PDFComponentPainter::TextKind::Data);
 

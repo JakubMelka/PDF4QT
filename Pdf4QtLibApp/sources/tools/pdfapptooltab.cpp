@@ -508,7 +508,7 @@ bool PDFAppToolTabPage::hasUnsavedWork() const
 {
     const PDFAppToolTab* tab = getToolTab();
     const bool isEditing = m_shell && m_shell->getState() == PDFDocumentToolShell::State::Editing;
-    return (isEditing && tab && !tab->getLossText().isEmpty()) || (m_shell && m_shell->hasWorkOnlyInTool());
+    return (isEditing && tab && !tab->getLossText().isEmpty()) || (m_shell && m_shell->hasWorkToAsk());
 }
 
 PDFAppToolCloseQuestion PDFAppToolTabPage::createListCloseQuestion(int count, bool isListChanged, bool isPagesChanged, const QString& keepText, bool isTabClosing)
@@ -580,10 +580,10 @@ PDFAppLeaveResult PDFAppToolTabPage::requestClose(PDFAppLeaveFlow* flow)
 
         case PDFDocumentToolShell::State::Running:
         {
-            if (m_shell->hasWorkOnlyInTool())
+            if (m_shell->hasWorkToAsk())
             {
-                // The run can be made again, the work of the tool cannot (the scanned pages): the run is stopped and the
-                // question is the one about the work - Keep leaves the tool with it in editing
+                // The run can be made again, the work of the tool cannot (the scanned pages, a changed assembly): the run
+                // is stopped and the question is the one about the work - Keep leaves the tool with it in editing
                 m_shell->stop();
                 if (!guard || PDFDeferredDeletion::isRetired(this) || !m_shell || m_shell->getState() != PDFDocumentToolShell::State::Editing)
                 {

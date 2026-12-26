@@ -72,6 +72,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QTimeZone>
 #include <QToolButton>
 #include <QtTest>
 
@@ -93,8 +96,9 @@ public:
 
     /// The info of a self-signed X.509 v3 certificate made by OpenSSL now: the key of the kind, the key
     /// usage and the extended key usage extensions in the syntax of OpenSSL (null = the extension is not
-    /// there). The private key is dropped at once; an empty info on a failure.
-    static pdf::PDFCertificateInfo der(KeyKind kind, const char* keyUsage, const char* extendedKeyUsage)
+    /// there). \p notAfter = the end of the validity as the text of a GeneralizedTime (null = in a year). The private key
+    /// is dropped at once; an empty info on a failure.
+    static pdf::PDFCertificateInfo der(KeyKind kind, const char* keyUsage, const char* extendedKeyUsage, const char* notAfter = nullptr)
     {
         EVP_PKEY* key = kind == KeyKind::Rsa ? EVP_RSA_gen(2048) : (kind == KeyKind::Ec ? EVP_EC_gen("P-256") : EVP_PKEY_Q_keygen(nullptr, nullptr, "ED25519"));
         X509* certificate = X509_new();
@@ -104,7 +108,14 @@ public:
             X509_set_version(certificate, 2);
             ASN1_INTEGER_set(X509_get_serialNumber(certificate), 1);
             X509_gmtime_adj(X509_getm_notBefore(certificate), -3600);
-            X509_gmtime_adj(X509_getm_notAfter(certificate), 3600L * 24 * 365);
+            if (notAfter)
+            {
+                ASN1_TIME_set_string_X509(X509_getm_notAfter(certificate), notAfter);
+            }
+            else
+            {
+                X509_gmtime_adj(X509_getm_notAfter(certificate), 3600L * 24 * 365);
+            }
             X509_set_pubkey(certificate, key);
             X509_NAME* name = X509_get_subject_name(certificate);
             X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_UTF8, reinterpret_cast<const unsigned char*>("Usage"), -1, -1, 0);
@@ -263,6 +274,18 @@ public:
         return { entry };
     }
 
+    /// 60 system certificates, more than any window of the tests shows
+    static pdf::PDFCertificateEntries manyTrusted()
+    {
+        pdf::PDFCertificateEntries entries;
+        for (int i = 0; i < 60; ++i)
+        {
+            entries.push_back(systemTrusted().front());
+            entries.back().info.setName(pdf::PDFCertificateInfo::CommonName, QStringLiteral("Test root %1").arg(i, 2, 10, QLatin1Char('0')));
+        }
+        return entries;
+    }
+
     static pdf::PDFCertificateEntries noTrusted()
     {
         return { };
@@ -305,6 +328,7 @@ private Q_SLOTS:
     void signingUsageRules();
     void listMakesRowsForUsage();
     void detailsDerFields();
+    void detailsFarValidity();
     void registrationAndOwnTab();
     void singleInstance();
     void myCertificatesFrame();
@@ -313,6 +337,8 @@ private Q_SLOTS:
     void deleteCertificate();
     void importCollision();
     void trustedView();
+    void trustedTableHeight_data();
+    void trustedTableHeight();
     void addTrusted();
     void removeTrusted();
     void portableMode();
@@ -488,6 +514,43 @@ void AppToolCertificatesTest::detailsDerFields()
     QVERIFY(Details::getSerialNumberText(QByteArray::fromHex("3085ffffffffff")).isEmpty());
     QVERIFY(Details::getSerialNumberText(QByteArray::fromHex("300a3008a0030201020400")).isEmpty());
     QVERIFY(!Details::isSelfIssued(QByteArray()));
+}
+
+void AppToolCertificatesTest::detailsFarValidity()
+{
+    using H = AppToolCertificatesTestHelper;
+
+    // RFC 5280, 4.1.2.5: a certificate without an expiration ends on 99991231235959Z; a date behind the year 3000
+    const pdf::PDFCertificateInfo unlimited = H::der(H::KeyKind::Ec, nullptr, nullptr, "99991231235959Z");
+    QCOMPARE(unlimited.getNotValidAfter(), QDateTime(QDate(9999, 12, 31), QTime(23, 59, 59), QTimeZone::UTC));
+    const pdf::PDFCertificateInfo farDate = H::der(H::KeyKind::Ec, nullptr, nullptr, "30010203040506Z");
+    QCOMPARE(farDate.getNotValidAfter(), QDateTime(QDate(3001, 2, 3), QTime(4, 5, 6), QTimeZone::UTC));
+    const pdf::PDFCertificateInfo nearDate = H::der(H::KeyKind::Ec, nullptr, nullptr, "20491231235959Z");
+    QCOMPARE(nearDate.getNotValidAfter(), QDateTime(QDate(2049, 12, 31), QTime(23, 59, 59), QTimeZone::UTC));
+
+    // No date is shown for a certificate without an expiration: the table, the details, the rows of both lists
+    using Entry = pdf::PDFAppCertificateEntry;
+    using Model = pdf::PDFAppCertificateTableModel;
+    const Entry entry = Entry::create(Entry::Type::User, unlimited);
+    Model model(nullptr);
+    model.setEntries({ entry, Entry::create(Entry::Type::User, farDate) }, { });
+    QStringList texts = { model.index(0, Model::ValidToColumn).data().toString(), model.index(1, Model::ValidToColumn).data().toString() };
+    texts.sort();
+    QCOMPARE(texts, QStringList({ pdf::PDFAppLocale::formatDate(farDate.getNotValidAfter().toLocalTime().date()), QStringLiteral("No expiration") }));
+
+    pdf::PDFAppCertificateDetails details(nullptr);
+    details.setTrustedCertificate(entry);
+    QCOMPARE(pdf::PDFAppCertificateDetails::getValue(details.getCertificateValues(), QStringLiteral("Valid to")), QStringLiteral("No expiration"));
+
+    pdf::PDFAppToolCertificateItem item;
+    item.source = pdf::PDFAppToolCertificateItem::Source::PfxFile;
+    item.state = pdf::PDFAppToolCertificateItem::State::Valid;
+    item.filePath = QStringLiteral("usage.pfx");
+    item.isPasswordProtected = false;
+    item.certificateData = unlimited.getCertificateData();
+    item.validUntil = unlimited.getNotValidAfter();
+    QCOMPARE(H::GUI::getRowDescription(item), QStringLiteral("usage.pfx · EC 256-bit · no expiration"));
+    QCOMPARE(pdf::PDFAppToolCertificateProvider::getDescription(item), QStringLiteral("no expiration"));
 }
 
 void AppToolCertificatesTest::registrationAndOwnTab()
@@ -978,6 +1041,67 @@ void AppToolCertificatesTest::trustedView()
     QVERIFY(!repository.addCertificate(pdftest::AppTestCertificates::second()).isError());
     QTRY_COMPARE_WITH_TIMEOUT(model->getCount(pdf::PDFAppCertificateEntry::Type::User), 2, 10000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(gui->getViewRow(H::GUI::View::Trusted)->getShortcutText(), QStringLiteral("3"));
+}
+
+void AppToolCertificatesTest::trustedTableHeight_data()
+{
+    QTest::addColumn<int>("windowHeight");
+    QTest::addColumn<bool>("isLong");
+
+    // A long list and a list of two rows in a low and in a high window
+    QTest::newRow("long-low") << 700 << true;
+    QTest::newRow("long-high") << 1400 << true;
+    QTest::newRow("short-high") << 1400 << false;
+}
+
+void AppToolCertificatesTest::trustedTableHeight()
+{
+    using H = AppToolCertificatesTestHelper;
+
+    QFETCH(int, windowHeight);
+    QFETCH(bool, isLong);
+
+    pdftest::AppToolOwnTabFixture fixture;
+    pdftest::AppTestCertificateFolders folders;
+    AppToolCertificatesProviderGuard provider(isLong ? &H::manyTrusted : &H::systemTrusted);
+    pdf::PDFAppToolGUICertificates* gui = H::open(fixture);
+    QVERIFY(gui);
+    gui->setView(H::GUI::View::Trusted);
+    fixture.window->resize(1400, windowHeight);
+    pdftest::AppDocumentFixture::settle();
+
+    QScrollArea* canvas = nullptr;
+    for (QWidget* widget = gui->getTrustedPage(); widget && !canvas; widget = widget->parentWidget())
+    {
+        canvas = qobject_cast<QScrollArea*>(widget);
+    }
+    QVERIFY(canvas);
+    pdf::PDFTreeView* view = gui->getTrustedView();
+    const int noteBottom = gui->getTrustedNote()->mapTo(canvas->viewport(), QPoint(0, gui->getTrustedNote()->height())).y();
+    const int freeHeight = canvas->viewport()->height() - noteBottom;
+
+    if (!qEnvironmentVariableIsEmpty("PDF4QT_APP_SCREENSHOTS"))
+    {
+        QVERIFY(fixture.window->grab().save(QDir(qEnvironmentVariable("PDF4QT_APP_SCREENSHOTS")).absoluteFilePath(QStringLiteral("table-%1.png").arg(QString::fromLatin1(QTest::currentDataTag())))));
+    }
+
+    // The page fits the window without its own scroll bar
+    QCOMPARE(canvas->verticalScrollBar()->maximum(), 0);
+    if (isLong)
+    {
+        // The table fills the canvas: only the margin is left below the note, the rest of the rows scrolls
+        QVERIFY2(freeHeight >= 0 && freeHeight <= 30, qPrintable(QString::number(freeHeight)));
+        QVERIFY(view->verticalScrollBar()->maximum() > 0);
+    }
+    else
+    {
+        // The table ends below its last row, the free place is below the note
+        const QRect lastRow = view->visualRect(view->model()->index(view->model()->rowCount() - 1, 0));
+        QVERIFY(lastRow.isValid());
+        QCOMPARE(view->verticalScrollBar()->maximum(), 0);
+        QVERIFY2(view->viewport()->height() - lastRow.bottom() <= 10, qPrintable(QString::number(view->viewport()->height() - lastRow.bottom())));
+        QVERIFY(freeHeight > 300);
+    }
 }
 
 void AppToolCertificatesTest::addTrusted()

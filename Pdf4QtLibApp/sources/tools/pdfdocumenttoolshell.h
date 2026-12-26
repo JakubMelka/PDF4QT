@@ -340,14 +340,18 @@ public:
     /// The open question of PDFDocumentToolGUI::askClose (nullptr = none)
     QDialog* getCloseQuestion() const { return m_closeQuestion.data(); }
 
-    /// The tool in the tab of a document has work of the user, which leaving it loses (PDFDocumentToolGUI::
-    /// hasUnsavedWork while it is edited, or its question is open; owner 2026-11-20). An assistant never
-    /// closes such a tool (its close is refused, never asked over the user's work). Work, which exists only in the tool
-    /// (hasWorkOnlyInTool), is there in every state.
+    /// The tool in the tab of a document has work of the user, which leaving it loses (hasWorkToAsk, or its question is
+    /// open; owner 2026-11-20). An assistant never closes such a tool (its close is refused, never asked over the user's
+    /// work).
     bool hasUnsavedWork() const;
 
-    /// The open tool holds unsaved work, which exists nowhere else (PDFDocumentToolGUI::isWorkOnlyInTool), in the tab
-    /// of a document or in its own tab: while it is edited, while it runs and while its result is decided
+    /// The open tool, in the tab of a document or in its own tab, has work of the user, which leaving it loses
+    /// (PDFDocumentToolGUI::hasUnsavedWork): while it is edited, while it runs and while its result is decided. Every way
+    /// of leaving asks about it - a run is stopped before the question, a result dialog decides first.
+    bool hasWorkToAsk() const;
+
+    /// hasWorkToAsk of a tool, whose work exists nowhere else (PDFDocumentToolGUI::isWorkOnlyInTool): a save of the
+    /// document is no answer about it, the tab of the document has the dot of unsaved work
     bool hasWorkOnlyInTool() const;
 
     /// The tool of such work runs work of its own, which brings more of it (a scan): also when it has none yet
@@ -358,6 +362,11 @@ public:
     /// caller compares it with what the answer has seen. Slots run (the caller guards itself).
     void stopGrowingWork();
 
+    /// Quit Without Saving at the end of the session has given up the work of the tool: a run of the tool of its own
+    /// (a recognition) is given up with it. It is stopped, and what it does until its end is no new work
+    /// (getWorkStamp), or its progress would ask again at every end of the session. Slots run (the caller guards itself).
+    void giveUpGrowingWork();
+
     /// The progress of the work of the tool of its own in percent (PDFDocumentToolGUI::getOwnRunProgress), -1 = none
     int getOwnRunProgress() const;
 
@@ -366,8 +375,9 @@ public:
     /// shell). In every state of the shell: a tool may hold such work while it runs too.
     bool refusesOutsideChanges() const;
 
-    /// A number, which changes with the state of the GUI (its Primary button, its status, its own tab, a parameter):
-    /// an answer about the unsaved work holds only while the number is the same (PDFAppSessionEnd)
+    /// A number, which changes with the state of the GUI (its Primary button, its status, its own tab, a parameter) while
+    /// the tool is edited (a run and a decision do not change the work, nor does the end of a run given up by
+    /// giveUpGrowingWork): an answer about the unsaved work holds only while the number is the same (PDFAppSessionEnd)
     quint64 getWorkStamp() const { return m_workStamp; }
 
     // ------------------------------------------------------------- use of an interactive tool (owner 2026-11-20)
@@ -484,12 +494,12 @@ public:
     const QString& getSaveAfterResultCommandId() const { return m_saveAfterResultCommandId; }
 
     /// The tab leaves the tool by a navigation (F14), its close or the close of the window (A0: without a nested
-    /// event loop, a step of \p flow). A run asks as close-running: Stop and Leave = Done (the caller stops the run),
-    /// Keep Running = Refused. A tool with unsaved work in the tab of a document (owner 2026-11-20) asks its question
-    /// (PDFDocumentToolGUI::askClose): Discard (or its third choice, which keeps the work) lets the tool go, Keep
-    /// refuses; a question open already (Esc) is waited for the same way. \returns Done = the tool can be left (it is
-    /// not closed here), Refused = it stays, Pending = its question is open: the answer comes by \p flow->finishStep(
-    /// this shell, Done / Refused) exactly once, never inside the call (the caller waits by PDFAppLeaveFlow::
+    /// event loop, a step of \p flow). A run of a tool without unsaved work asks as close-running: Stop and Leave = Done
+    /// (the caller stops the run), Keep Running = Refused. A tool with unsaved work in the tab of a document (owner
+    /// 2026-11-20) asks its question, a run is stopped before it (never two questions; PDFDocumentToolGUI::askClose):
+    /// Discard (or its third choice, which keeps the work) lets the tool go, Keep refuses; a question open already (Esc)
+    /// is waited for the same way. \returns Done = the tool can be left (it is not closed here), Refused = it stays,
+    /// Pending = its question is open: the answer comes by \p flow->finishStep(this shell, Done / Refused) exactly once, never inside the call (the caller waits by PDFAppLeaveFlow::
     /// waitForStep(shell, caller, slot) right after it; a shell deleted first is Refused). A second leave while one
     /// waits is Refused. The activation of the tab runs code of the application: the shell may be deleted meanwhile.
     PDFAppLeaveResult requestLeave(PDFAppLeaveFlow* flow);
@@ -731,6 +741,10 @@ private:
     void deleteParts();
 
     void onParameterChanged(const QString& name);
+
+    /// getWorkStamp changes, only while the tool is edited
+    void updateWorkStamp();
+    void onGivenUpRunEnded();
     void onConfirmStateChanged();
     void onWorkChanged();
     void onEscape();
@@ -919,6 +933,8 @@ private:
     bool m_isUseRecorded = false;       ///< recordUse ran in this opening
     bool m_isDestroying = false;        ///< The destructor runs: the host and its tab are not read (their tab may be half destroyed)
     quint64 m_workStamp = 0;            ///< getWorkStamp
+    bool m_isGivenUpRunEnding = false;  ///< giveUpGrowingWork has stopped the run of the tool of its own, which has not ended yet
+    bool m_isGivenUpRunEndQueued = false;   ///< onGivenUpRunEnded is posted
     static const IPDFAppToolUseClock* s_useClock;
     bool m_isExportDialog = false;  ///< The result dialog is the export of a kept result: its decision returns to Editing
     bool m_isRunExportDialog = false;   ///< The export is the file of a run (keepResult): not saved, nothing is kept

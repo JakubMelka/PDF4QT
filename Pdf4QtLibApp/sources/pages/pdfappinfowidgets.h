@@ -61,7 +61,14 @@ public:
     static QUrl getWebsite();
     static QUrl getRepository();
     static QUrl getDiscussions();
-    static QUrl getNewIssue();
+
+    /// A new issue on GitHub: the form of a bug (label "bug"), of a feature (label "enhancement"), the choice of both. The
+    /// labels come from the templates .github/ISSUE_TEMPLATE of the default branch: only the people of the project may add
+    /// a label by the address.
+    static QUrl getReportIssue();
+    static QUrl getRequestFeature();
+    static QUrl getChooseIssue();
+
     static QUrl getPullRequests();
     static QUrl getAuthorProfile();
     static QUrl getSponsors();

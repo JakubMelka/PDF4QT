@@ -74,8 +74,8 @@ public:
     /// Pending: the page reports its step by \p flow->finishStep(this page) after the answers.
     virtual PDFAppLeaveResult requestLeave(const PDFAppRoute& target, PDFAppLeaveFlow* flow) override;
 
-    /// The tab of the document closes or the window quits: the tool, which is edited, asks its question of
-    /// the unsaved work (PDFDocumentToolShell::requestLeave, owner 2026-11-20); the tool is not ended here
+    /// The tab of the document closes or the window quits: a tool with unsaved work asks its question in every state, a
+    /// run is stopped before it (PDFDocumentToolShell::requestLeave, owner 2026-11-20); the tool is not ended here
     virtual PDFAppLeaveResult requestClose(PDFAppLeaveFlow* flow) override;
 
     /// The tool has unsaved work of the user (PDFDocumentToolShell::hasUnsavedWork)

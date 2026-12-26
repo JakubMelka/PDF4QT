@@ -2544,7 +2544,7 @@ void AppCoreTest::recentTimeFormat()
     pdf::PDFSession session;
     session.documentCount = 3;
     session.saved = localNow - 20000;
-    QCOMPARE(pdf::PDFAppHomeFormat::formatSessionMeta(session, localNow), QStringLiteral("3 documents · closed just now"));
+    QCOMPARE(pdf::PDFAppHomeFormat::formatSessionMeta(session, localNow), QStringLiteral("3 documents · Just now"));
     QCOMPARE(pdf::PDFAppHomeFormat::formatTimeText(pdf::PDFAppHomeFormat::TimeText::Time, localNow - 20000, localNow, 0), QStringLiteral("Just now"));
     QCOMPARE(pdf::PDFAppHomeFormat::formatTimeText(pdf::PDFAppHomeFormat::TimeText::LastUsed, localNow - 20000, localNow, 0), QStringLiteral("Last used just now"));
     workspace.opened = QDateTime(QDate(2026, 10, 25), QTime(16, 15), QTimeZone::LocalTime).toMSecsSinceEpoch();

@@ -45,6 +45,8 @@ The table **Trusted certificates** lists the certificates that make a signature 
 
 The line below the table also counts the certificates of the Adobe Approved Trust List (AATL) that come with PDF4QT and are always trusted.
 
+*No expiration* in the column **Valid to** means that the certificate has no last day of validity.
+
 Hold the pointer over a row to see its issuer and its SHA-256 fingerprint. To stop trusting your own certificates, select them and click **Remove** (or press **Delete**). The confirmation lists the name and the fingerprint of each certificate; **Remove** cannot be undone. Signatures made by these certificates are then no longer valid, unless the system or the AATL trusts them. The certificates of the system are managed by your operating system and cannot be removed here.
 
 **Restore defaults** of the section keeps your trusted certificates. A [backup](/help/data-storage) contains them; when you import a backup, its certificates are trusted only when you check that in the confirmation.

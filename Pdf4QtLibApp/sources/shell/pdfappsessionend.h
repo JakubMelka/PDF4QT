@@ -99,7 +99,7 @@ public:
         std::vector<const PDFAppDocument*> toolWorkDocuments;   ///< The documents, whose tab has a tool with unsaved work
         std::vector<QPointer<PDFAppDocumentTab>> tabs;          ///< The tabs of the documents
         std::vector<QPointer<const PDFAppPage>> toolPages;      ///< The pages of the tools with unsaved work
-        std::vector<QPointer<PDFAppPage>> ownTabPages;          ///< The own tabs of tools, whose work exists nowhere else (PDFDocumentToolShell::hasWorkOnlyInTool; a list of files is no such work)
+        std::vector<QPointer<PDFAppPage>> ownTabPages;          ///< The own tabs of tools with unsaved work (PDFDocumentToolShell::hasWorkToAsk; a list of files is no such work)
         QPointer<PDFAppMainWindow> window;                      ///< The first window with unsaved work (the parent of the question)
 
         bool isEmpty() const { return documents.empty() && ownTabPages.empty(); }
@@ -169,11 +169,12 @@ private:
 /// - Save All saves the documents one by one (the save of a tab and its signal saveFinished; a canceled or failed
 ///   save ends the step, the window stays), then the work of the tools named is not asked again;
 /// - Quit Without Saving remembers the discarded versions and the work of the tools (PDFAppSessionEnd::
-///   rememberDiscarded);
+///   rememberDiscarded); a run of such a tool of its own, which brings more of the work (a recognition), is stopped;
 /// - Cancel, the question deleted without an answer: nothing is remembered;
-/// - THE WORK, WHICH EXISTS NOWHERE ELSE (the scanned pages, PDFDocumentToolGUI::isWorkOnlyInTool): after the answer
-///   above (or at once, when no document has unsaved work) each such tool asks its own question - the own tabs always,
-///   the tools in the tabs of documents after Save All (Quit Without Saving has named their work). A closing answer
+/// - THE TOOLS ask their own questions after the answer above (or at once, when no document has unsaved work): the own
+///   tabs with unsaved work always (the scanned pages, a changed assembly), the tools in the tabs of documents, whose
+///   work exists nowhere else (PDFDocumentToolGUI::isWorkOnlyInTool), after Save All (Quit Without Saving has named
+///   their work). A run of such a tool is stopped before its question. A closing answer
 ///   (Discard Pages, Save as PDF… with its save) closes the tool, Keep ends the step; until every tool is answered the
 ///   next end of the session is canceled again.
 /// The application never quits by itself. On Windows the system shows the reason of the blocked end of the session
@@ -207,6 +208,10 @@ public:
 private:
     void ask();
     void onChosen(pdf::PDFAppDocumentChoice choice);
+
+    /// Quit Without Saving: the runs of the named tools of their own, which bring more of the work given up, end
+    /// (PDFDocumentToolShell::giveUpGrowingWork). \returns false, when this object has ended or has gone meanwhile
+    bool giveUpToolWork();
     void saveNext();
     void onSaveFinished(bool isSaved);
 

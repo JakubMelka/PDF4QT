@@ -92,6 +92,7 @@
 #include <QTranslator>
 #include <QThread>
 #include <QTimer>
+#include <QUrlQuery>
 #include <QVBoxLayout>
 #include <QtTest>
 
@@ -1647,7 +1648,7 @@ void AppInfoPagesTest::aboutLinks()
 
     const QList<QUrl> expected = { pdf::PDFAppProjectLinks::getWebsite(), pdf::PDFAppProjectLinks::getRepository(), pdf::PDFAppProjectLinks::getAuthorProfile(),
                                    pdf::PDFAppAboutPage::getThirdPartyNoticesUrl(), pdf::PDFAppProjectLinks::getLicense(), pdf::PDFAppProjectLinks::getWebsite(),
-                                   pdf::PDFAppProjectLinks::getRepository(), pdf::PDFAppProjectLinks::getDiscussions(), pdf::PDFAppProjectLinks::getNewIssue() };
+                                   pdf::PDFAppProjectLinks::getRepository(), pdf::PDFAppProjectLinks::getDiscussions(), pdf::PDFAppProjectLinks::getReportIssue() };
     QCOMPARE(external.size(), expected.size());
     for (int i = 0; i < expected.size(); ++i)
     {
@@ -1678,12 +1679,20 @@ void AppInfoPagesTest::aboutLinks()
 
     // Every project link is https and allowed by the navigator
     for (const QUrl& url : { pdf::PDFAppProjectLinks::getWebsite(), pdf::PDFAppProjectLinks::getRepository(), pdf::PDFAppProjectLinks::getDiscussions(),
-                             pdf::PDFAppProjectLinks::getNewIssue(), pdf::PDFAppProjectLinks::getPullRequests(), pdf::PDFAppProjectLinks::getAuthorProfile(),
+                             pdf::PDFAppProjectLinks::getReportIssue(), pdf::PDFAppProjectLinks::getRequestFeature(), pdf::PDFAppProjectLinks::getChooseIssue(), pdf::PDFAppProjectLinks::getPullRequests(), pdf::PDFAppProjectLinks::getAuthorProfile(),
                              pdf::PDFAppProjectLinks::getSponsors(), pdf::PDFAppProjectLinks::getOneTimeSponsorship(), pdf::PDFAppProjectLinks::getMicrosoftStore(),
                              pdf::PDFAppProjectLinks::getYouTubeChannel(), pdf::PDFAppProjectLinks::getLicense(), pdf::PDFAppAboutPage::getThirdPartyNoticesUrl() })
     {
         QVERIFY2(pdf::PDFAppNavigator::isExternalUrlAllowed(url), qPrintable(url.toString()));
     }
+
+    // A bug gets the label "bug", a feature the label "enhancement", each its template
+    const QUrlQuery bug(pdf::PDFAppProjectLinks::getReportIssue());
+    QCOMPARE(bug.queryItemValue(QStringLiteral("labels")), QStringLiteral("bug"));
+    QCOMPARE(bug.queryItemValue(QStringLiteral("template")), QStringLiteral("bug_report.md"));
+    const QUrlQuery feature(pdf::PDFAppProjectLinks::getRequestFeature());
+    QCOMPARE(feature.queryItemValue(QStringLiteral("labels")), QStringLiteral("enhancement"));
+    QCOMPARE(feature.queryItemValue(QStringLiteral("template")), QStringLiteral("feature_request.md"));
 }
 
 void AppInfoPagesTest::videoCatalog()
@@ -2368,7 +2377,8 @@ void AppInfoPagesTest::supportTagsAndLinks()
     QTest::mouseClick(tiles[1], Qt::LeftButton);
     QTest::mouseClick(tiles[3], Qt::LeftButton);
     QCOMPARE(external.size(), 5);
-    QCOMPARE(external[2].at(0).toUrl(), pdf::PDFAppProjectLinks::getNewIssue());
+    QCOMPARE(external[2].at(0).toUrl(), pdf::PDFAppProjectLinks::getReportIssue());
+    QCOMPARE(external[3].at(0).toUrl(), pdf::PDFAppProjectLinks::getRequestFeature());
     QCOMPARE(external[4].at(0).toUrl(), pdf::PDFAppProjectLinks::getDiscussions());
 
     QSignalSpy navigated(fixture.navigator(), &pdf::PDFAppNavigator::navigated);
@@ -2487,7 +2497,7 @@ void AppInfoPagesTest::sponsorLinks()
 
     const QList<QUrl> expected = { pdf::PDFAppProjectLinks::getSponsors(), pdf::PDFAppProjectLinks::getRepository(), pdf::PDFAppProjectLinks::getMicrosoftStore(),
                                    pdf::PDFAppProjectLinks::getOneTimeSponsorship(), pdf::PDFAppProjectLinks::getSponsors(), pdf::PDFAppProjectLinks::getRepository(),
-                                   pdf::PDFAppProjectLinks::getMicrosoftStore(), pdf::PDFAppProjectLinks::getWebsite(), pdf::PDFAppProjectLinks::getNewIssue(),
+                                   pdf::PDFAppProjectLinks::getMicrosoftStore(), pdf::PDFAppProjectLinks::getWebsite(), pdf::PDFAppProjectLinks::getChooseIssue(),
                                    pdf::PDFAppProjectLinks::getPullRequests() };
     QCOMPARE(external.size(), expected.size());
     for (int i = 0; i < expected.size(); ++i)

@@ -47,6 +47,7 @@
 
 #include <QBuffer>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QPushButton>
 #include <QSaveFile>
@@ -54,6 +55,8 @@
 #include <QStandardPaths>
 #include <QThread>
 #include <QtConcurrent/QtConcurrentRun>
+
+#include <algorithm>
 
 namespace pdf
 {
@@ -118,6 +121,12 @@ PDFAppDocumentFileWriter::Result PDFAppDocumentFileWriter::write(Request request
             }
         }
 
+        if (isFileChanged(request.filePath, request.knownFiles))
+        {
+            result.isFileChanged = true;
+            result.errorMessage = tr("Another program has changed the file meanwhile, so it was not replaced.");
+            return result;
+        }
         writeBytes(std::move(data), request.filePath, request.markSourceFilePath, &result);
     }
     catch (const PDFException& exception)
@@ -134,6 +143,23 @@ PDFAppDocumentFileWriter::Result PDFAppDocumentFileWriter::writeData(QString fil
     result.requestedFilePath = filePath;
     writeBytes(std::move(data), filePath, markSourceFilePath, &result);
     return result;
+}
+
+bool PDFAppDocumentFileWriter::isFileChanged(const QString& filePath, const std::vector<QByteArray>& knownFiles)
+{
+    QFile file(filePath);
+    if (knownFiles.empty() || !file.open(QIODevice::ReadOnly))
+    {
+        return false;
+    }
+
+    // A file of another size is not read
+    bool isSizeKnown = false;
+    for (const QByteArray& knownFile : knownFiles)
+    {
+        isSizeKnown = isSizeKnown || knownFile.size() == file.size();
+    }
+    return !isSizeKnown || std::find(knownFiles.cbegin(), knownFiles.cend(), file.readAll()) == knownFiles.cend();
 }
 
 void PDFAppDocumentFileWriter::writeBytes(QByteArray data, const QString& filePath, const QString& markSourceFilePath, Result* result)
@@ -463,7 +489,7 @@ void PDFAppDocumentSaver::start(bool isSaveAs)
         return;
     }
 
-    writeFile(document->getFilePath(), isIncremental);
+    writeFile(document->getFilePath(), isIncremental, false);
 }
 
 void PDFAppDocumentSaver::chooseFileAndWrite(bool isIncremental)
@@ -504,10 +530,33 @@ void PDFAppDocumentSaver::onFileChosen(const QString& filePath)
         return;
     }
 
-    writeFile(filePath, m_isFileIncremental);
+    writeFile(filePath, m_isFileIncremental, true);
 }
 
-void PDFAppDocumentSaver::writeFile(const QString& filePath, bool isIncremental)
+PDFAppAutoRefresh* PDFAppDocumentSaver::getAutoRefresh() const
+{
+    const PDFAppDocumentFileCommandHandler* handler = PDFAppDocumentFileCommandHandler::find(m_tab);
+    return handler ? handler->getAutoRefresh() : nullptr;
+}
+
+std::vector<QByteArray> PDFAppDocumentSaver::getKnownFiles(const QString& filePath) const
+{
+    // The bytes the document was read from or saved as, and those the user has kept his version against
+    std::vector<QByteArray> knownFiles;
+    const PDFAppDocument* document = getDocument();
+    const PDFAppAutoRefresh* refresh = getAutoRefresh();
+    if (document && refresh && refresh->isCheckWaiting() && !document->getOriginalData().isEmpty() && QFileInfo(filePath) == QFileInfo(refresh->getWatchedPath()))
+    {
+        knownFiles.push_back(document->getOriginalData());
+        if (!refresh->getKeptData().isEmpty())
+        {
+            knownFiles.push_back(refresh->getKeptData());
+        }
+    }
+    return knownFiles;
+}
+
+void PDFAppDocumentSaver::writeFile(const QString& filePath, bool isIncremental, bool isChosen)
 {
     PDFAppDocument* document = getDocument();
     if (!document || !document->isReady())
@@ -560,6 +609,11 @@ void PDFAppDocumentSaver::writeFile(const QString& filePath, bool isIncremental)
     request.isOriginalData = snapshot.isOriginalDataWritten();
     request.version = snapshot.version;
     request.markSourceFilePath = document->getOriginFilePath();
+    if (!isChosen && document->isModified())
+    {
+        // Only a document with changes has the question about the changed file
+        request.knownFiles = getKnownFiles(filePath);
+    }
     startWriter(std::move(request), filePath);
 }
 
@@ -623,6 +677,7 @@ bool PDFAppDocumentSaver::writeSilently(PDFAppDocumentFileWriter::Request reques
 
     m_isSilent = true;
     const QString filePath = request.filePath;
+    request.knownFiles = getKnownFiles(filePath);
     startWriter(std::move(request), filePath);
     return true;
 }
@@ -699,6 +754,18 @@ void PDFAppDocumentSaver::onWriterFinished()
     if (!document)
     {
         finish(false);
+        return;
+    }
+
+    if (result.isFileChanged)
+    {
+        // The question of the automatic refresh says it, after the save has ended (its slots may close the tab)
+        QPointer<PDFAppAutoRefresh> refresh = getAutoRefresh();
+        finish(false);
+        if (refresh && !PDFDeferredDeletion::isRetired(refresh.data()))
+        {
+            refresh->askAboutChangedFile();
+        }
         return;
     }
 
@@ -891,7 +958,7 @@ void PDFAppDocumentSaver::onSignedDialogFinished(int result)
     }
 
     m_isSignedSaveConfirmed = true;
-    writeFile(document->getFilePath(), true);
+    writeFile(document->getFilePath(), true, false);
 }
 
 void PDFAppDocumentSaver::onSignedDialogSaveAsCopy()

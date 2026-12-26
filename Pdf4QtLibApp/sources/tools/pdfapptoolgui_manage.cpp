@@ -4472,8 +4472,21 @@ QString PDFAppManageToolGUI::getOwnTabZoomText() const
 bool PDFAppManageToolGUI::hasUnsavedWork() const
 {
     // Owner 2026-11-20: in the tab of a document the arrangement differs from the pages of the document (mapped
-    // to its versions); the own tab asks by requestOwnTabClose (405:30894)
-    return isDocumentHost() && !m_assembly.isEqual(m_savedAssembly);
+    // to its versions); the changed assembly of the own tab is asked about by requestOwnTabClose (405:30894). The same
+    // while the tool runs and its result is decided.
+    return isDocumentHost() ? !m_assembly.isEqual(m_savedAssembly) : isAssemblyModified();
+}
+
+bool PDFAppManageToolGUI::isWorkOnlyInTool() const
+{
+    // The arrangement was made by hand: a save of the document does not write it
+    return true;
+}
+
+bool PDFAppManageToolGUI::isDocumentReloadDeferred() const
+{
+    // The arrangement belongs to the pages of this version: those, which a changed file has not, would leave it
+    return isDocumentHost() && hasUnsavedWork();
 }
 
 PDFAppToolCloseQuestion PDFAppManageToolGUI::getCloseQuestion() const
