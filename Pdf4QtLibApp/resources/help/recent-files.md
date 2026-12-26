@@ -13,7 +13,7 @@ Click a file to open it at the page where you left it, a folder to choose a file
 ## Find a document
 
 - Type into **Search by name or path…** to filter the list.
-- The chips **All**, **Files**, **Folders**, **Workspaces** and **Pinned** show one kind of items; each chip shows their number.
+- The chips **All**, **Files**, **Folders**, **Workspaces** and **Pinned** show one kind of items; each chip shows their number. **Workspaces** shows all your saved workspaces, also those marked *Not opened yet*.
 - **Sort** orders the list by **Last opened**, by **Name** or by **Folder**.
 - Sorted by **Last opened**, the list is grouped by the time: **Today**, **Yesterday**, **This week** and **Earlier**.
 
@@ -27,6 +27,8 @@ Click the star of a file to pin it, click it again to unpin it. Pinned files are
 
 The card **Continue where you left off** shows the document you read last with its page. **Continue reading** opens it at that page. Each file in the list shows its reading progress, for example *Page 12 of 24*, *Finished* or *Not started*.
 
+The same document is offered first in the section **Continue** on the page [Home](/home). A document that is open already is not offered.
+
 The page, the zoom and the lock of a document are remembered as long as the document is in the list. A file that is pinned never leaves it.
 
 ## More actions
@@ -37,7 +39,7 @@ The button **⋮** of a row opens the menu of the item, and so does a right clic
 | --- | --- |
 | File | Open, Pin (or Unpin), Show in Folder, Copy Path, Remove from List |
 | Folder | Browse files here…, Show in Folder, Copy Path, Pin to Pinned Locations (or Unpin from Pinned Locations), Remove from List |
-| Workspace | Open, Rename…, Delete… |
+| Workspace | Open, Update…, Rename…, Delete… |
 
 **Remove from List** removes only the entry of Recent, with the remembered page; the file or the folder stays on the disk.
 
@@ -49,7 +51,7 @@ A file that was moved, renamed or deleted is marked **No longer exists**. If you
 2. Check **Also remove the pinned items** if you want to remove them too.
 3. Click **Clear Recent History**.
 
-Recent then forgets which documents, folders and workspaces you opened and where you stopped reading; **Continue where you left off** and **Restore last session** are cleared as well. Your files are not touched, and your saved workspaces are kept.
+Recent then forgets which documents, folders and workspaces you opened and where you stopped reading; **Continue where you left off** and the sessions to restore are cleared as well. Your files are not touched, and your saved workspaces are kept.
 
 ## How many files are kept
 

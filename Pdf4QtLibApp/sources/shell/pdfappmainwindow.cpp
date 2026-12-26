@@ -34,6 +34,7 @@
 #include "pdfappnavigator.h"
 #include "pdfappowntabtoolhost.h"
 #include "pdfappsessionend.h"
+#include "pdfappsessionrecorder.h"
 #include "pdfapptab.h"
 #include "pdfappassemblyloader.h"
 #include "pdfapptooldocumentpage.h"
@@ -49,7 +50,6 @@
 #include "pdfrecentassemblyrepository.h"
 #include "pdfsettingdefinitions.h"
 #include "pdfshortcutrepository.h"
-#include "pdfworkspacerepository.h"
 #include "pdfdocumenttoolgui.h"
 #include "pdfdocumenttoolguiregistry.h"
 #include "pdfdocumenttoolshell.h"
@@ -173,11 +173,13 @@ PDFAppMainWindow::PDFAppMainWindow(PDFAppContext* context, QWidget* parent) :
 
     m_navigator = new PDFAppNavigator(this, context);
     m_frame = new PDFAppWindowFrame(this, m_topBar);
+    m_sessionRecorder = new PDFAppSessionRecorder(this, context);
 
     PDFDocumentTabBar* tabBar = m_topBar->getTabBar();
     connect(tabBar, &QTabBar::currentChanged, this, &PDFAppMainWindow::onCurrentTabChanged);
     connect(tabBar, &QTabBar::tabCloseRequested, this, &PDFAppMainWindow::onTabCloseRequested);
     connect(tabBar, &PDFDocumentTabBar::lockClicked, this, &PDFAppMainWindow::onLockClicked);
+    PDFDeferredDeletion::connect(tabBar, &QTabBar::tabMoved, m_sessionRecorder.data(), &PDFAppSessionRecorder::schedule);
     connect(m_topBar, &PDFAppTopBar::newTabRequested, this, &PDFAppMainWindow::onNewTabRequested);
     connect(m_topBar, &PDFAppTopBar::maximizeRestoreRequested, this, &PDFAppMainWindow::onMaximizeRestoreRequested);
     connect(m_topBar, &PDFAppTopBar::moveRequested, this, &PDFAppMainWindow::onMoveRequested);
@@ -240,6 +242,12 @@ PDFAppMainWindow::~PDFAppMainWindow()
         m_watchedModal = nullptr;
     }
 
+    // A window deleted without a close: its session ends while the tabs are whole
+    if (m_sessionRecorder)
+    {
+        m_sessionRecorder->close();
+    }
+
     // The navigator (a child) does not use the window any more, the tabs are
     // deleted while the window is whole (their signals reach it)
     if (m_navigator)
@@ -265,6 +273,11 @@ PDFAppMainWindow::~PDFAppMainWindow()
     }
     delete m_stack.data();
     delete m_frame.data();
+}
+
+PDFAppSessionRecorder* PDFAppMainWindow::getSessionRecorder() const
+{
+    return m_sessionRecorder.data();
 }
 
 PDFDocumentTabBar* PDFAppMainWindow::getTabBar() const
@@ -531,6 +544,10 @@ void PDFAppMainWindow::detachTab(PDFAppTab* tab)
         }
     }
     tab->disconnect(this);
+    if (m_sessionRecorder)
+    {
+        m_sessionRecorder->schedule();
+    }
 
     // The tab bar makes another tab current (its slot shows it in the stack, which takes the focus over from the
     // detached tab); the slot runs code of the window and of the tabs
@@ -1413,6 +1430,21 @@ void PDFAppMainWindow::openDocuments(const std::vector<PDFAppOpenRequest>& reque
         return;
     }
 
+    // The last pages of the documents of a workspace or a session: they are read before the
+    // first file is recorded, the limit of Recent may forget the others meanwhile
+    std::vector<PDFAppOpenRequest> openRequests = requests;
+    if (m_context && m_context->getDatabase())
+    {
+        for (PDFAppOpenRequest& request : openRequests)
+        {
+            const std::optional<PDFRecentFile> file = request.fallbackPage > 0 ? m_context->getRecent().getFile(request.filePath) : std::nullopt;
+            if (file && file->lastPage > 0)
+            {
+                request.fallbackPage = file->lastPage;
+            }
+        }
+    }
+
     // The files are recorded in Recent (Home, Open and Recent read them) and their
     // thumbnails are made by the thumbnailer (worker thread); the pages read them
     // after the notification of the database
@@ -1434,7 +1466,7 @@ void PDFAppMainWindow::openDocuments(const std::vector<PDFAppOpenRequest>& reque
         replacedTab = currentTab;
     }
 
-    for (const PDFAppOpenRequest& request : requests)
+    for (const PDFAppOpenRequest& request : openRequests)
     {
         // At most the number of the files of one request
         if (opened >= PDFAppInstanceProtocol::MAXIMUM_FILES)
@@ -1603,6 +1635,10 @@ void PDFAppMainWindow::openDocument(const PDFAppOpenRequest& request, std::vecto
         if (PDFAppTab* tab = findDocumentTab(document->getId()))
         {
             m_lastOpenedTitle = tab->getTabTitle();
+            if (m_sessionRecorder && request.sessionId > 0)
+            {
+                m_sessionRecorder->addOpening(qobject_cast<PDFAppDocumentTab*>(tab), 0, request.sessionId, request.filePath);
+            }
             activateTab(tab);
             if (!request.toolId.isEmpty() && PDFAppToolDocumentPage::isRefusedByLock(request.toolId, document))
             {
@@ -1654,15 +1690,22 @@ void PDFAppMainWindow::openDocument(const PDFAppOpenRequest& request, std::vecto
         return;
     }
 
-    // The page: the page of the request (--page, a workspace), else the last page
-    // of the file in Recent (the route ignores a page out of range)
+    // The page: the page of the request (--page), else the last page of the file in
+    // Recent, else the page of the workspace or the session (the route ignores a page
+    // out of range)
     int page = qMax(0, request.page);
-    if (page == 0 && m_context && m_context->getDatabase())
+    if (page == 0)
     {
-        if (const std::optional<PDFRecentFile> file = m_context->getRecent().getFile(canonicalPath))
+        page = qMax(0, request.fallbackPage);
+        if (m_context && m_context->getDatabase())
         {
-            page = file->lastPage > 1 ? file->lastPage : 0;
+            const std::optional<PDFRecentFile> file = m_context->getRecent().getFile(canonicalPath);
+            if (file && file->lastPage > 0)
+            {
+                page = file->lastPage;
+            }
         }
+        page = page > 1 ? page : 0;
     }
 
     // The tab is shown at once (the state Loading), the file is read in a worker
@@ -1674,6 +1717,10 @@ void PDFAppMainWindow::openDocument(const PDFAppOpenRequest& request, std::vecto
     QPointer<PDFAppTab> emptyTab = replacedTab ? *replacedTab : nullptr;
     const int emptyTabIndex = emptyTab ? findTabIndex(emptyTab->getId()) : -1;
     addTab(documentTab, emptyTabIndex >= 0 ? emptyTabIndex : tabBar->currentIndex() + 1);
+    if (m_sessionRecorder)
+    {
+        m_sessionRecorder->addOpening(documentTab, page, request.sessionId, request.filePath);
+    }
     tab->open(canonicalPath.isEmpty() ? request.filePath : canonicalPath);
     if (!guard || !tab || PDFDeferredDeletion::isRetired(tab))
     {
@@ -1704,6 +1751,10 @@ void PDFAppMainWindow::connectDocumentTab(PDFAppDocumentTab* tab)
 {
     connect(tab, &PDFAppDocumentTab::loadFailed, this, &PDFAppMainWindow::onDocumentLoadFailed);
     connect(tab, &PDFAppDocumentTab::editCopyRequested, this, &PDFAppMainWindow::onEditCopyRequested);
+    if (m_sessionRecorder)
+    {
+        m_sessionRecorder->connectTab(tab);
+    }
 }
 
 QWidget* PDFAppMainWindow::getBlockingModalWidget()
@@ -2632,40 +2683,6 @@ void PDFAppMainWindow::onQuitSaveFinished(bool isSaved)
     QMetaObject::invokeMethod(this, &PDFAppMainWindow::saveNextForQuit, Qt::QueuedConnection);
 }
 
-void PDFAppMainWindow::saveLastSession()
-{
-    if (!m_context || !m_context->getDatabase())
-    {
-        return;
-    }
-
-    // The files of the document tabs with their pages (a copy without a file is not a part)
-    std::vector<PDFWorkspaceDocument> documents;
-    for (const PDFAppOpenDocument& openDocument : getOpenDocuments())
-    {
-        if (!openDocument.path.isEmpty() && documents.size() < size_t(PDFWorkspaceRepository::MAXIMUM_DOCUMENTS))
-        {
-            PDFWorkspaceDocument document;
-            document.path = openDocument.path;
-            document.page = qMax(0, openDocument.page);
-            documents.push_back(std::move(document));
-        }
-    }
-
-    // A window without documents keeps the last session of before: a start only to
-    // look into the settings does not take the documents of yesterday away
-    if (documents.empty())
-    {
-        return;
-    }
-
-    const PDFDatabaseError error = m_context->getWorkspaces().saveLastSession(documents);
-    if (error.isError())
-    {
-        qWarning("The last session cannot be stored: %s", qPrintable(error.toString()));
-    }
-}
-
 void PDFAppMainWindow::storeGeometry()
 {
     if (!m_context || !m_context->getDatabase() || !isVisible())
@@ -2708,6 +2725,12 @@ PDFAppMainWindow* PDFAppMainWindow::getLastActiveMainWindow()
 
 void PDFAppMainWindow::onAboutToQuit()
 {
+    // Every window has its session (a window closed before has ended it already)
+    if (m_sessionRecorder)
+    {
+        m_sessionRecorder->close();
+    }
+
     // The slots of aboutToQuit run in the order of the creation of the windows: an
     // inactive window gives the place to the active one, which may store later
     // No active window at the quit (another application is active, a dialog of
@@ -2885,9 +2908,12 @@ void PDFAppMainWindow::closeEvent(QCloseEvent* event)
         server->quit();
     }
 
-    // The documents of the window are the last session (Restore last session), the
-    // geometry of the window is the geometry of the next start
-    saveLastSession();
+    // The documents of the window are its ended session (Continue, Restore last session),
+    // the geometry of the window is the geometry of the next start
+    if (m_sessionRecorder)
+    {
+        m_sessionRecorder->close();
+    }
     storeGeometry();
 
     // The pages record what they must while their tabs are whole (the use of an interactive tool)
@@ -3103,6 +3129,12 @@ bool PDFAppMainWindow::event(QEvent* event)
     if (event->type() == QEvent::WinIdChange || event->type() == QEvent::Show)
     {
         updateWindowFilter();
+    }
+
+    // A closed window shown again has a new session
+    if (event->type() == QEvent::Show && m_sessionRecorder)
+    {
+        m_sessionRecorder->reopen();
     }
 
     return BaseClass::event(event);

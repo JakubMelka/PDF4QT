@@ -35,6 +35,7 @@
 
 #include <memory>
 #include <optional>
+#include <vector>
 
 class QAction;
 class QMenu;
@@ -68,6 +69,7 @@ enum class PDFAppHomeAction
     BrowseHere,         ///< Browse files here… (the dialog of the system in the folder)
     PinLocation,        ///< Pin to Pinned Locations
     UnpinLocation,      ///< Unpin from Pinned Locations
+    Update,             ///< Update… (a workspace)
     Rename,             ///< Rename… (a workspace, a location)
     Delete,             ///< Delete… (a workspace)
     RemoveLocation      ///< Remove from Pinned Locations
@@ -120,6 +122,9 @@ public:
     /// Most decoded thumbnails kept by a page (the least recently used one goes first)
     static constexpr int MAXIMUM_THUMBNAILS = 512;
 
+    /// Files in progress, among which the one to continue is looked for (missing files are skipped)
+    static constexpr int MAXIMUM_CONTINUE_CANDIDATES = 5;
+
     /// Delay of a new request of the paths refused by the busy folder information service (ms)
     static constexpr int RETRY_INTERVAL = 250;
 
@@ -158,7 +163,11 @@ public:
     /// Opens the documents of the workspace and marks it opened
     void openWorkspace(qint64 id);
 
-    /// Restore last session: opens its documents and forgets the session
+    /// Opens the documents of an ended session; each of them leaves the session, when it
+    /// is shown (PDFAppSessionRecorder), the others stay in it
+    void restoreSession(qint64 id);
+
+    /// The last ended session (nothing without one)
     void restoreLastSession();
 
     /// Pins / unpins a recent file
@@ -173,6 +182,7 @@ public:
 
     /// Dialogs (shown without blocking; one at a time)
     void showSaveWorkspaceDialog();
+    void showUpdateWorkspaceDialog(qint64 id);
     void showRenameWorkspaceDialog(qint64 id);
     void showDeleteWorkspaceDialog(qint64 id);
     void showRenameLocationDialog(qint64 id);
@@ -227,6 +237,16 @@ protected:
 
     /// Schedules a refresh (coalesced)
     void scheduleRefresh();
+
+    /// The document to continue reading - the card of Recent and the first card of Home
+    /// offer the same one: the last opened file in progress, which exists and which is not
+    /// open in a tab. The existence is asked asynchronously (std::nullopt while the first
+    /// candidate is not known; the document shown before stays meanwhile); a file on the
+    /// network is not asked, it is offered.
+    std::optional<PDFRecentFile> findContinueReading();
+
+    /// The path is a candidate of findContinueReading (its answer may change the result)
+    bool isContinueCandidate(const QString& path) const;
 
     /// Information about the path asked since the page was shown (std::nullopt = not known yet)
     std::optional<PDFAppFolderInfo> getPathInfo(const QString& path) const;
@@ -300,6 +320,12 @@ private:
     /// Asks the service for the information (marks the request, remembers a refusal)
     void requestInfo(const QString& path, bool countPdfFiles);
 
+    /// The document offered before, while the files before it are asked (nothing, when it is no candidate any more)
+    std::optional<PDFRecentFile> findPreviousContinueReading(const QString& previousPath);
+
+    /// The file is open in a tab of this process (the stored paths are compared)
+    bool isOpenInTab(const QString& path) const;
+
     FocusState captureFocus() const;
     void restoreFocus(const FocusState& state);
 
@@ -314,6 +340,8 @@ private:
     std::unique_ptr<PDFAppNetworkPaths> m_networkPaths;
     quint64 m_thumbnailUse = 0;
     int m_refreshCount = 0;
+    std::vector<PDFRecentFile> m_continueCandidates;
+    QString m_continuePath;     ///< The document offered by findContinueReading
     bool m_isBrowsing = false;  ///< The folder dialog of addPinnedLocation waits for its answer
 };
 

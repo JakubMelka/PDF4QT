@@ -1101,9 +1101,11 @@ def scan_sync_deletes(inventory, show_all):
     reset_token = re.compile(r'\b([A-Za-z_]\w*)\s*\.\s*reset\s*\(\s*\)')
     for path, info in inventory.infos.items():
         code = info.code
-        for regex, how in ((delete_token, 'delete'), (later_token, 'deleteLater'), (reset_token, 'reset')):
+        for regex, token in ((delete_token, 'delete'), (later_token, 'deleteLater'), (reset_token, 'reset')):
             for match in regex.finditer(code):
+                how = token
                 if how == 'delete':
+                    # The other form of the same token, only of this match
                     target = (match.group(1) or match.group(2) or '').strip()
                     if match.group(2):
                         how = 'qDeleteAll'

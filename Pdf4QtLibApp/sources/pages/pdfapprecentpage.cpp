@@ -164,6 +164,11 @@ public:
         return result;
     }
 
+    static bool isOpenedWorkspace(const PDFWorkspace& workspace)
+    {
+        return workspace.opened > 0;
+    }
+
     static bool isNewer(const PDFAppRecentItem& first, const PDFAppRecentItem& second)
     {
         return first.time > second.time;
@@ -185,7 +190,7 @@ bool PDFAppRecentModel::isSameContent(const PDFAppRecentItem& first, const PDFAp
     const bool isSameDetails = first.type == PDFAppRecentItem::Type::Workspace ? first.savedTime == second.savedTime : first.details == second.details;
     return first.type == second.type && first.item.kind == second.item.kind && first.item.path == second.item.path && first.item.id == second.item.id &&
            first.name == second.name && isSameDetails && first.progressText == second.progressText && first.progress == second.progress &&
-           first.time == second.time && first.isPinned == second.isPinned && first.count == second.count && first.isMissing == second.isMissing &&
+           first.time == second.time && first.isNeverOpened == second.isNeverOpened && first.isPinned == second.isPinned && first.count == second.count && first.isMissing == second.isMissing &&
            first.isLocked == second.isLocked && first.item.isRemovable == second.item.isRemovable && first.item.documentCount == second.item.documentCount && first.item.name == second.item.name;
 }
 
@@ -225,6 +230,11 @@ void PDFAppRecentModel::setItems(std::vector<PDFAppRecentItem> items)
     endResetModel();
 }
 
+QString PDFAppRecentModel::formatOpened(const PDFAppRecentItem& item, qint64 now)
+{
+    return item.isNeverOpened ? tr("Not opened yet") : PDFAppHomeFormat::formatTime(item.time, now);
+}
+
 void PDFAppRecentModel::updateTimes(qint64 now)
 {
     for (size_t i = 0; i < m_items.size(); ++i)
@@ -235,7 +245,7 @@ void PDFAppRecentModel::updateTimes(qint64 now)
             continue;
         }
 
-        const QString opened = PDFAppHomeFormat::formatTime(item.time, now);
+        const QString opened = formatOpened(item, now);
         const QString details = item.type == PDFAppRecentItem::Type::Workspace
                                     ? PDFAppHomeFormat::formatTimeText(PDFAppHomeFormat::TimeText::WorkspaceDetails, item.savedTime, now, item.item.documentCount)
                                     : item.details;
@@ -656,10 +666,9 @@ QWidget* PDFAppRecentPage::createWorkspaces(QWidget* parent)
     m_workspacesCard = PDFAppPageWidgets::createCard(8, 2, section);
     m_workspacesCard->setObjectName(QStringLiteral("workspacesList"));
     m_workspacesLayout = qobject_cast<QVBoxLayout*>(m_workspacesCard->layout());
-    m_sessionRow = new PDFAppSessionRow(false, m_workspacesCard);
-    m_sessionRow->hide();
-    connect(m_sessionRow, &PDFAppSessionRow::restoreRequested, this, &PDFAppRecentPage::onSessionRestoreRequested);
-    m_workspacesLayout->addWidget(m_sessionRow);
+    m_sessionList = new PDFAppSessionList(false, m_workspacesCard);
+    connect(m_sessionList, &PDFAppSessionList::restoreRequested, this, &PDFAppRecentPage::restoreSession);
+    m_workspacesLayout->addWidget(m_sessionList);
     layout->addWidget(m_workspacesCard);
     return section;
 }
@@ -879,12 +888,14 @@ void PDFAppRecentPage::refreshList()
         fileCount = int(files.size());
         pinned = recent.getPinnedFiles();
         folders = recent.getUsedFolders();
-        workspaces = context->getWorkspaces().getRecentWorkspaces();
+        workspaces = context->getWorkspaces().getWorkspaces();
         locations = recent.getPinnedLocations();
     }
 
-    // Counts of the chips are the counts of the whole history (the search filters the rows)
-    updateChips(fileCount + int(folders.size()) + int(workspaces.size()), fileCount, int(folders.size()), int(workspaces.size()), int(pinned.size()));
+    // Counts of the chips are the counts of the whole history (the search filters the rows).
+    // The history has only the opened workspaces, the chip Workspaces (the link Manage) all of them.
+    const int openedWorkspaceCount = int(std::count_if(workspaces.cbegin(), workspaces.cend(), &PDFAppRecentPageHelper::isOpenedWorkspace));
+    updateChips(fileCount + int(folders.size()) + openedWorkspaceCount, fileCount, int(folders.size()), int(workspaces.size()), int(pinned.size()));
 
     const qint64 now = getNow();
     const bool hasSearch = !m_searchText.isEmpty();
@@ -970,7 +981,8 @@ void PDFAppRecentPage::refreshList()
     {
         for (const PDFWorkspace& workspace : workspaces)
         {
-            if (hasSearch && !PDFRepositoryHelper::containsText(workspace.name, m_searchText))
+            const bool isOpened = PDFAppRecentPageHelper::isOpenedWorkspace(workspace);
+            if ((m_filter == Filter::All && !isOpened) || (hasSearch && !PDFRepositoryHelper::containsText(workspace.name, m_searchText)))
             {
                 continue;
             }
@@ -984,8 +996,10 @@ void PDFAppRecentPage::refreshList()
             item.name = PDFAppHomeFormat::toDisplayText(workspace.name);
             item.details = PDFAppHomeFormat::formatWorkspaceDetails(workspace, now);
             item.progressText = QStringLiteral("—");
-            item.opened = PDFAppHomeFormat::formatTime(workspace.opened, now);
-            item.time = workspace.opened;
+            // A workspace, which was never opened, has its place by its save
+            item.isNeverOpened = !isOpened;
+            item.time = isOpened ? workspace.opened : qMax(workspace.saved, workspace.created);
+            item.opened = PDFAppRecentModel::formatOpened(item, now);
             item.savedTime = workspace.saved;
             items.push_back(std::move(item));
         }
@@ -1165,7 +1179,7 @@ void PDFAppRecentPage::updateEmptyState()
                 m_emptyState->setTexts(tr("No recent folders"), tr("The folders, from which you open documents, appear here."));
                 break;
             case Filter::Workspaces:
-                m_emptyState->setTexts(tr("No recent workspaces"), tr("The workspaces you open appear here. Save a workspace in Open › Workspaces."));
+                m_emptyState->setTexts(tr("No workspaces yet"), tr("Open some documents, then choose Save open documents as workspace… on the page Open."));
                 break;
             case Filter::Pinned:
                 m_emptyState->setTexts(tr("No pinned files"), tr("Pin a document by its star to keep it at the top of Recent."));
@@ -1178,41 +1192,12 @@ void PDFAppRecentPage::updateEmptyState()
 
 void PDFAppRecentPage::refreshContinue()
 {
-    PDFAppContext* context = getContext();
-    m_continueCandidates.clear();
-    if (context && context->getDatabase())
-    {
-        m_continueCandidates = context->getRecent().getContinueReading(MAXIMUM_CONTINUE_CANDIDATES);
-    }
-
-    // The first file in progress, which exists (asked by the folder information
-    // service); unknown files before it are waited for. A file on the network is
-    // not checked by the page: it is shown (opening it checks it)
-    const PDFRecentFile* shown = nullptr;
-    for (const PDFRecentFile& file : m_continueCandidates)
-    {
-        if (isNetworkPath(file.path))
-        {
-            shown = &file;
-            break;
-        }
-
-        requestPathInfo(file.path);
-        const std::optional<PDFAppFolderInfo> info = getPathInfo(file.path);
-        if (!info || info->pdfCount == -2)
-        {
-            break;
-        }
-        if (info->isFile)
-        {
-            shown = &file;
-            break;
-        }
-    }
-
+    // The same document as the first card of Continue on Home
+    const std::optional<PDFRecentFile> shown = findContinueReading();
+    m_continuePage = shown ? qMax(0, shown->lastPage) : 0;
     if (m_continueSection)
     {
-        m_continueSection->setVisible(shown != nullptr);
+        m_continueSection->setVisible(shown.has_value());
     }
     if (shown && m_continueCard)
     {
@@ -1230,25 +1215,21 @@ void PDFAppRecentPage::refreshWorkspaces()
 {
     PDFAppContext* context = getContext();
     std::vector<PDFWorkspace> workspaces;
-    std::optional<PDFWorkspace> session;
+    std::vector<PDFSession> sessions;
     if (context && context->getDatabase())
     {
         workspaces = context->getWorkspaces().getWorkspaces();
-        session = context->getWorkspaces().getLastSession();
+        sessions = context->getSessions().getSessions();
     }
 
     const qint64 now = getNow();
-    if (m_sessionRow)
+    if (m_sessionList)
     {
-        m_sessionRow->setVisible(session.has_value());
-        if (session)
-        {
-            PDFAppHomeFormat::setTimeText(m_sessionRow, PDFAppHomeFormat::TimeText::SessionMeta, session->saved, now, session->documentCount);
-        }
+        m_sessionList->setSessions(sessions, now);
     }
     if (m_workspacesCard)
     {
-        m_workspacesCard->setVisible(session.has_value() || !workspaces.empty());
+        m_workspacesCard->setVisible(!sessions.empty() || !workspaces.empty());
     }
 
     QStringList signature;
@@ -1334,13 +1315,9 @@ void PDFAppRecentPage::onPathInfoChanged(const QString& path)
     }
 
     // Continue where you left off waits for the files before the first one, which exists
-    for (const PDFRecentFile& file : m_continueCandidates)
+    if (isContinueCandidate(path))
     {
-        if (file.path == path)
-        {
-            refreshContinue();
-            break;
-        }
+        refreshContinue();
     }
     updateEmptyState();
 }
@@ -1484,19 +1461,10 @@ void PDFAppRecentPage::onPinnedCardPinnedChanged(bool isPinned)
 
 void PDFAppRecentPage::onContinueRequested()
 {
-    if (!m_continueCard)
-    {
-        return;
-    }
-
     // Continue reading opens the file at its last page
-    for (const PDFRecentFile& file : m_continueCandidates)
+    if (m_continueCard)
     {
-        if (file.path == m_continueCard->getPath())
-        {
-            openFile(file.path, qMax(0, file.lastPage));
-            return;
-        }
+        openFile(m_continueCard->getPath(), m_continuePage);
     }
 }
 
@@ -1507,11 +1475,6 @@ void PDFAppRecentPage::onWorkspaceClicked()
     {
         openWorkspace(row->property(PDFAppRecentPageHelper::ID_PROPERTY).toLongLong());
     }
-}
-
-void PDFAppRecentPage::onSessionRestoreRequested()
-{
-    restoreLastSession();
 }
 
 void PDFAppRecentPage::onBrowseRequested()

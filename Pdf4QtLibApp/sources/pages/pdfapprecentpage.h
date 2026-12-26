@@ -68,6 +68,7 @@ public:
     qint64 time = 0;            ///< Time of opening / of the use (sort, groups, the text opened)
     qint64 savedTime = 0;       ///< Workspace: the time of the save in the details ("Saved 5 minutes ago")
     QString sortFolder;         ///< Folder for the sort by folder
+    bool isNeverOpened = false; ///< Workspace: "Not opened yet", its place is by its save
     bool isPinned = false;
     bool isMissing = false;     ///< The file no longer exists
     bool isLocked = false;      ///< The document needs a password (no thumbnail, the lock of the library)
@@ -110,6 +111,9 @@ public:
     /// Formats the time texts of the items against \p now again (O25, the minute
     /// ticker): the rows, whose texts change, get dataChanged - no reset of the model
     void updateTimes(qint64 now);
+
+    /// Text of the time of the item ("5 minutes ago"; "Not opened yet" of a workspace)
+    static QString formatOpened(const PDFAppRecentItem& item, qint64 now);
 
     /// Updates the existence / the details of the item of the path
     void setMissing(const QString& path, bool isMissing);
@@ -194,9 +198,6 @@ public:
     /// Pinned cards shown above the history
     static constexpr int MAXIMUM_PINNED_CARDS = 3;
 
-    /// Candidates of Continue where you left off
-    static constexpr int MAXIMUM_CONTINUE_CANDIDATES = 5;
-
     enum class Filter
     {
         All,
@@ -250,7 +251,8 @@ public:
     QWidget* getHistoryCard() const { return m_historyCard; }
     QWidget* getContinueSection() const { return m_continueSection; }
     PDFAppContinueCard* getContinueCard() const { return m_continueCard; }
-    PDFAppSessionRow* getSessionRow() const { return m_sessionRow; }
+    PDFAppSessionList* getSessionList() const { return m_sessionList; }
+    PDFAppSessionRow* getSessionRow() const { return m_sessionList ? m_sessionList->getRow(0) : nullptr; }
     QList<PDFWorkspaceRow*> getWorkspaceRows() const;
     QWidget* getWorkspacesCard() const { return m_workspacesCard; }
     PDFAppColumns* getColumns() const { return m_columns; }
@@ -295,7 +297,6 @@ private:
     void onPinnedCardPinnedChanged(bool isPinned);
     void onContinueRequested();
     void onWorkspaceClicked();
-    void onSessionRestoreRequested();
     void onBrowseRequested();
 
     Filter m_filter = Filter::All;
@@ -323,10 +324,10 @@ private:
     QPointer<QMenu> m_listMenu;
     QPointer<QWidget> m_continueSection;
     QPointer<PDFAppContinueCard> m_continueCard;
-    std::vector<PDFRecentFile> m_continueCandidates;
+    int m_continuePage = 0;     ///< The last page of the document of the card Continue reading
     QPointer<QWidget> m_workspacesCard;
     QPointer<QVBoxLayout> m_workspacesLayout;
-    QPointer<PDFAppSessionRow> m_sessionRow;
+    QPointer<PDFAppSessionList> m_sessionList;
     QList<QPointer<PDFWorkspaceRow>> m_workspaceRows;
     QString m_pinnedSignature;
     QString m_workspacesSignature;

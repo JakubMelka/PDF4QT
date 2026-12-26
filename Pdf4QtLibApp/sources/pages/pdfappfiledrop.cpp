@@ -822,7 +822,7 @@ QStringList PDFAppDocumentActions::getPaths(const std::vector<PDFWorkspaceDocume
     return paths;
 }
 
-std::vector<PDFAppOpenRequest> PDFAppDocumentActions::getRequests(const std::vector<PDFWorkspaceDocument>& documents)
+std::vector<PDFAppOpenRequest> PDFAppDocumentActions::getRequests(const std::vector<PDFWorkspaceDocument>& documents, qint64 sessionId)
 {
     std::vector<PDFAppOpenRequest> requests;
     QStringList paths;
@@ -833,7 +833,8 @@ std::vector<PDFAppOpenRequest> PDFAppDocumentActions::getRequests(const std::vec
             paths << document.path;
             PDFAppOpenRequest request;
             request.filePath = document.path;
-            request.page = qMax(0, document.page);
+            request.fallbackPage = qMax(0, document.page);
+            request.sessionId = sessionId;
             requests.push_back(std::move(request));
         }
     }

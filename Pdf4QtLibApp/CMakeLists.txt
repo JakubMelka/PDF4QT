@@ -66,6 +66,8 @@ set(PDF4QT_LIBAPP_STORAGE_SOURCES
     sources/storage/pdftoolparameterrepository.h
     sources/storage/pdftoolrepository.cpp
     sources/storage/pdftoolrepository.h
+    sources/storage/pdfsessionrepository.cpp
+    sources/storage/pdfsessionrepository.h
     sources/storage/pdfworkspacerepository.cpp
     sources/storage/pdfworkspacerepository.h
 )

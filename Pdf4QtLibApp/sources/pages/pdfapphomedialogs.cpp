@@ -23,8 +23,8 @@
 #include "pdfapphomedialogs.h"
 #include "pdfapphomewidgets.h"
 #include "pdfappinfowidgets.h"
+#include "pdfapplocale.h"
 #include "pdfappmainwindow.h"
-#include "pdfappworkspace.h"
 #include "pdfrecentrepository.h"
 #include "pdfrepositoryhelper.h"
 #include "pdfworkspacerepository.h"
@@ -44,6 +44,7 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QPushButton>
+#include <QScreen>
 #include <QVBoxLayout>
 
 namespace pdf
@@ -187,7 +188,7 @@ void PDFAppNameDialog::setError(const QString& error)
     {
         m_nameField->setInvalid(!error.isEmpty(), error);
     }
-    adjustSize();
+    adjustCardSize();
 }
 
 void PDFAppNameDialog::onActionClicked()
@@ -292,19 +293,22 @@ bool PDFAppRenameLocationDialog::submitName(const QString& name, QString* error)
     return true;
 }
 
-PDFAppSaveWorkspaceDialog::PDFAppSaveWorkspaceDialog(PDFAppContext* context, const std::vector<PDFAppOpenDocument>& documents, QWidget* parent) :
-    BaseClass(PDFThemeIcons::Badge::Information, false, tr("Save as workspace"),
-              tr("Saves the open documents together, so you can open all of them again from Open › Workspaces, each at its page."), 520, parent),
-    m_context(context)
+PDFAppSaveWorkspaceDialog::PDFAppSaveWorkspaceDialog(PDFAppContext* context, const std::vector<PDFAppOpenDocument>& documents, QWidget* parent,
+                                                     const std::optional<PDFWorkspace>& workspace) :
+    BaseClass(PDFThemeIcons::Badge::Information, false, workspace ? tr("Update workspace") : tr("Save as workspace"),
+              workspace ? tr("The workspace will have the documents you check here, open documents at their present pages.")
+                        : tr("A workspace is a named set of documents. Open all of them again with one click from Open › Workspaces."), 520, parent),
+    m_context(context),
+    m_updatedId(workspace ? workspace->id : 0)
 {
-    setObjectName(QStringLiteral("saveWorkspaceDialog"));
+    setObjectName(workspace ? QStringLiteral("updateWorkspaceDialog") : QStringLiteral("saveWorkspaceDialog"));
 
     // field-name
     QWidget* nameField = new QWidget(this);
     nameField->setObjectName(QStringLiteral("fieldName"));
     QVBoxLayout* nameLayout = PDFAppHomeDialogsHelper::createColumn(nameField, QMargins(), 6);
     nameLayout->addWidget(PDFAppHomeDialogsHelper::createFieldLabel(tr("Name"), nameField));
-    m_nameField = PDFAppHomeDialogsHelper::createNameField(QString(), nameField);
+    m_nameField = PDFAppHomeDialogsHelper::createNameField(workspace ? workspace->name : QString(), nameField);
     m_nameField->setAccessibleName(tr("Name"));
     m_nameField->setPlaceholderText(tr("Name of the workspace"));
     nameLayout->addWidget(m_nameField);
@@ -332,92 +336,21 @@ PDFAppSaveWorkspaceDialog::PDFAppSaveWorkspaceDialog(PDFAppContext* context, con
     QFrame* list = new QFrame(documentsField);
     list->setObjectName(QStringLiteral("documentList"));
     PDFWidgetStyleProperties::set(list, PDFWidgetStyleProperties::NOTE);
-    QVBoxLayout* listLayout = PDFAppHomeDialogsHelper::createColumn(list, QMargins(12, 4, 12, 4), 0);
 
-    int index = 0;
-    for (const PDFAppOpenDocument& document : documents)
+    // The rows scroll inside of the box, the bar lies over its padding
+    QWidget* rows = new QWidget(list);
+    PDFAppHomeDialogsHelper::createColumn(rows, QMargins(12, 4, 12, 4), 0);
+    for (const RowContent& content : createRowContents(documents, workspace))
     {
-        if (index++ >= PDFWorkspaceRepository::MAXIMUM_DOCUMENTS)
-        {
-            break;
-        }
-
-        const bool hasFile = !document.path.isEmpty();
-        const QString title = PDFAppHomeFormat::toDisplayText(!document.title.isEmpty() ? document.title : QFileInfo(document.path).fileName());
-
-        // doc row: check box 18, icon file 16, the texts, gap 10, paddings 8
-        QWidget* row = new QWidget(list);
-        row->setObjectName(QStringLiteral("documentRow"));
-        QHBoxLayout* rowLayout = new QHBoxLayout(row);
-        rowLayout->setContentsMargins(0, 8, 0, 8);
-        rowLayout->setSpacing(10);
-
-        QCheckBox* checkBox = new QCheckBox(row);
-        checkBox->setObjectName(QStringLiteral("documentCheckBox"));
-        checkBox->setAccessibleName(title);
-        checkBox->setChecked(hasFile);
-        checkBox->setEnabled(hasFile);
-        rowLayout->addWidget(checkBox, 0, Qt::AlignVCenter);
-        rowLayout->addWidget(PDFAppHomeDialogsHelper::createIcon(QStringLiteral("file"), 16, hasFile ? PDFThemeColors::IconMuted : PDFThemeColors::IconDisabled, row), 0, Qt::AlignVCenter);
-
-        QWidget* texts = new QWidget(row);
-        QVBoxLayout* textsLayout = PDFAppHomeDialogsHelper::createColumn(texts, QMargins(), 1);
-        QWidget* titleRow = new QWidget(texts);
-        QHBoxLayout* titleLayout = new QHBoxLayout(titleRow);
-        titleLayout->setContentsMargins(0, 0, 0, 0);
-        titleLayout->setSpacing(8);
-        // A document without a file cannot be saved: its row is disabled (text/disabled, 941:136915)
-        PDFAppElidedLabel* titleLabel = new PDFAppElidedLabel(PDFThemeFonts::getFont(PDFThemeFonts::Role::BodySemiBold), hasFile ? PDFThemeColors::TextPrimary : PDFThemeColors::TextDisabled,
-                                                              PDFComponentPainter::TextKind::FileName, titleRow);
-        titleLabel->setText(title);
-        titleLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-        titleLayout->addWidget(titleLabel, 0);
-        if (hasFile && document.isModified)
-        {
-            PDFTag* tag = new PDFTag(tr("Unsaved changes"), titleRow);
-            tag->setObjectName(QStringLiteral("unsavedTag"));
-            titleLayout->addWidget(tag, 0, Qt::AlignVCenter);
-        }
-        titleLayout->addStretch(1);
-        textsLayout->addWidget(titleRow);
-
-        // The folder is elided by its folders, the page and the note after it stay whole
-        // (a detail of the interface in the direction of the row)
-        QString details;
-        QString detail;
-        if (!hasFile)
-        {
-            details = tr("Not saved to a file yet – save it first");
-        }
-        else
-        {
-            details = PDFAppHomeFormat::toDisplayPath(QFileInfo(document.path).absolutePath());
-            QStringList parts;
-            if (document.page > 0)
-            {
-                parts << (document.pageCount > 0 ? tr("page %1 of %2").arg(document.page).arg(document.pageCount) : tr("page %1").arg(document.page));
-            }
-            if (document.isModified)
-            {
-                parts << tr("the saved file is used");
-            }
-            detail = parts.join(PDFComponentPainter::getDetailSeparator());
-        }
-        PDFAppElidedLabel* detailsLabel = new PDFAppElidedLabel(PDFThemeFonts::getFont(PDFThemeFonts::Role::CaptionRegular), hasFile ? PDFThemeColors::TextMuted : PDFThemeColors::TextDisabled,
-                                                                hasFile ? PDFComponentPainter::TextKind::Path : PDFComponentPainter::TextKind::Interface, texts);
-        detailsLabel->setText(details);
-        detailsLabel->setDetail(detail);
-        textsLayout->addWidget(detailsLabel);
-        rowLayout->addWidget(texts, 1);
-        listLayout->addWidget(row);
-
-        DocumentRow documentRow;
-        documentRow.checkBox = checkBox;
-        documentRow.document.path = document.path;
-        documentRow.document.page = qMax(0, document.page);
-        m_documents.push_back(documentRow);
-        connect(checkBox, &QCheckBox::toggled, this, &PDFAppSaveWorkspaceDialog::onSelectionChanged);
+        addDocumentRow(content, rows);
     }
+    QVBoxLayout* listLayout = PDFAppHomeDialogsHelper::createColumn(list, QMargins(), 0);
+    m_scrollArea = new PDFAppScrollArea(rows, list);
+    m_scrollArea->setObjectName(QStringLiteral("documentScrollArea"));
+    m_scrollArea->setOverlayScrollBars(true);
+    m_scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_scrollArea->setFocusPolicy(Qt::NoFocus);
+    listLayout->addWidget(m_scrollArea);
 
     list->setVisible(!m_documents.empty());
     documentsLayout->addWidget(list);
@@ -429,15 +362,27 @@ PDFAppSaveWorkspaceDialog::PDFAppSaveWorkspaceDialog(PDFAppContext* context, con
     noteLayout->setContentsMargins(0, 0, 0, 0);
     noteLayout->setSpacing(8);
     noteLayout->addWidget(PDFAppHomeDialogsHelper::createIcon(QStringLiteral("info"), 14, PDFThemeColors::IconMuted, note), 0, Qt::AlignTop);
-    noteLayout->addWidget(PDFAppPageWidgets::createText(tr("Stored in PDF4QT settings. A workspace keeps the files and the pages, not unsaved changes."),
+    QString noteText = tr("Only the list of files and their pages is saved, not unsaved changes or open tools.");
+    if (m_context && m_context->getDatabase() && !m_context->getDatabase()->getState().isPersistent())
+    {
+        // The portable mode (and the settings, which cannot be opened): the database is in the memory
+        noteText = tr("%1 It is kept until PDF4QT closes.").arg(noteText);
+    }
+    noteLayout->addWidget(PDFAppPageWidgets::createText(noteText,
                                                      PDFThemeFonts::getFont(PDFThemeFonts::Role::CaptionRegular), 13, PDFThemeColors::TextMuted, note), 1);
     documentsLayout->addWidget(note);
     addContent(documentsField);
 
+    // Why Save is disabled; the row keeps its height, so the card does not jump
+    m_reasonText = PDFAppPageWidgets::createText(QString(), PDFThemeFonts::getFont(PDFThemeFonts::Role::Small), 15, PDFThemeColors::TextTertiary, this);
+    m_reasonText->setObjectName(QStringLiteral("saveReason"));
+    m_reasonText->setMinimumHeight(15);
+    addContent(m_reasonText);
+
     // Buttons: Cancel / Save; with a duplicate name Cancel (primary) / Replace
     m_secondaryCancelButton = addActionButton(tr("Cancel"), false, false);
     m_secondaryCancelButton->setObjectName(QStringLiteral("cancelButton"));
-    m_saveButton = addActionButton(tr("Save"), true, false);
+    m_saveButton = addActionButton(workspace ? tr("Update") : tr("Save"), true, false);
     m_saveButton->setObjectName(QStringLiteral("saveButton"));
     m_cancelButton = addActionButton(tr("Cancel"), true, false);
     m_cancelButton->setObjectName(QStringLiteral("duplicateCancelButton"));
@@ -461,6 +406,187 @@ PDFAppSaveWorkspaceDialog::PDFAppSaveWorkspaceDialog(PDFAppContext* context, con
 
 PDFAppSaveWorkspaceDialog::~PDFAppSaveWorkspaceDialog() = default;
 
+std::vector<PDFAppSaveWorkspaceDialog::RowContent> PDFAppSaveWorkspaceDialog::createRowContents(const std::vector<PDFAppOpenDocument>& documents, const std::optional<PDFWorkspace>& workspace)
+{
+    // The documents of the updated workspace in their order, checked
+    std::vector<RowContent> contents;
+    std::vector<bool> isUsed(documents.size(), false);
+    if (workspace)
+    {
+        for (const PDFWorkspaceDocument& workspaceDocument : workspace->documents)
+        {
+            RowContent content;
+            content.isOpen = false;
+            content.document.path = workspaceDocument.path;
+            content.document.page = workspaceDocument.page;
+            for (size_t i = 0; i < documents.size(); ++i)
+            {
+                if (!isUsed[i] && !documents[i].path.isEmpty() && PDFRepositoryHelper::isSamePath(documents[i].path, workspaceDocument.path))
+                {
+                    isUsed[i] = true;
+                    content.isOpen = true;
+                    content.document = documents[i];
+                    if (content.document.page <= 0)
+                    {
+                        // The document is being read
+                        content.document.page = workspaceDocument.page;
+                    }
+                    break;
+                }
+            }
+            contents.push_back(std::move(content));
+        }
+    }
+
+    // The (other) open documents
+    for (size_t i = 0; i < documents.size(); ++i)
+    {
+        if (!isUsed[i])
+        {
+            RowContent content;
+            content.document = documents[i];
+            content.isChecked = !workspace;
+            contents.push_back(std::move(content));
+        }
+    }
+    return contents;
+}
+
+void PDFAppSaveWorkspaceDialog::addDocumentRow(const RowContent& content, QWidget* list)
+{
+    const PDFAppOpenDocument& document = content.document;
+    const bool hasFile = !document.path.isEmpty();
+    const QString title = PDFAppHomeFormat::toDisplayText(!document.title.isEmpty() ? document.title : QFileInfo(document.path).fileName());
+
+    // doc row: check box 18, icon file 16, the texts, gap 10, paddings 8
+    QWidget* row = new QWidget(list);
+    row->setObjectName(QStringLiteral("documentRow"));
+    QHBoxLayout* rowLayout = new QHBoxLayout(row);
+    rowLayout->setContentsMargins(0, 8, 0, 8);
+    rowLayout->setSpacing(10);
+
+    QCheckBox* checkBox = new QCheckBox(row);
+    checkBox->setObjectName(QStringLiteral("documentCheckBox"));
+    checkBox->setAccessibleName(title);
+    checkBox->setChecked(hasFile && content.isChecked);
+    checkBox->setEnabled(hasFile);
+    rowLayout->addWidget(checkBox, 0, Qt::AlignVCenter);
+    rowLayout->addWidget(PDFAppHomeDialogsHelper::createIcon(QStringLiteral("file"), 16, hasFile ? PDFThemeColors::IconMuted : PDFThemeColors::IconDisabled, row), 0, Qt::AlignVCenter);
+
+    QWidget* texts = new QWidget(row);
+    QVBoxLayout* textsLayout = PDFAppHomeDialogsHelper::createColumn(texts, QMargins(), 1);
+    QWidget* titleRow = new QWidget(texts);
+    QHBoxLayout* titleLayout = new QHBoxLayout(titleRow);
+    titleLayout->setContentsMargins(0, 0, 0, 0);
+    titleLayout->setSpacing(8);
+    // A document without a file cannot be saved: its row is disabled (text/disabled, 941:136915)
+    PDFAppElidedLabel* titleLabel = new PDFAppElidedLabel(PDFThemeFonts::getFont(PDFThemeFonts::Role::BodySemiBold), hasFile ? PDFThemeColors::TextPrimary : PDFThemeColors::TextDisabled,
+                                                          PDFComponentPainter::TextKind::FileName, titleRow);
+    titleLabel->setText(title);
+    titleLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    titleLayout->addWidget(titleLabel, 0);
+    if (hasFile && document.isModified)
+    {
+        PDFTag* tag = new PDFTag(tr("Unsaved changes"), titleRow);
+        tag->setObjectName(QStringLiteral("unsavedTag"));
+        titleLayout->addWidget(tag, 0, Qt::AlignVCenter);
+    }
+    titleLayout->addStretch(1);
+    textsLayout->addWidget(titleRow);
+
+    // The folder is elided by its folders, the page and the note after it stay whole
+    // (a detail of the interface in the direction of the row)
+    QString details;
+    QString detail;
+    if (!hasFile)
+    {
+        details = tr("Not saved to a file yet – save it first");
+    }
+    else
+    {
+        details = PDFAppHomeFormat::toDisplayPath(QFileInfo(document.path).absolutePath());
+        QStringList parts;
+        if (document.page > 0)
+        {
+            parts << (document.pageCount > 0 ? tr("page %1 of %2").arg(document.page).arg(document.pageCount) : tr("page %1").arg(document.page));
+        }
+        if (document.isModified)
+        {
+            parts << tr("the saved file is used");
+        }
+        if (!content.isOpen)
+        {
+            parts << tr("not open");
+        }
+        detail = parts.join(PDFComponentPainter::getDetailSeparator());
+    }
+    PDFAppElidedLabel* detailsLabel = new PDFAppElidedLabel(PDFThemeFonts::getFont(PDFThemeFonts::Role::CaptionRegular), hasFile ? PDFThemeColors::TextMuted : PDFThemeColors::TextDisabled,
+                                                            hasFile ? PDFComponentPainter::TextKind::Path : PDFComponentPainter::TextKind::Interface, texts);
+    detailsLabel->setText(details);
+    detailsLabel->setDetail(detail);
+    textsLayout->addWidget(detailsLabel);
+    rowLayout->addWidget(texts, 1);
+    list->layout()->addWidget(row);
+
+    DocumentRow documentRow;
+    documentRow.checkBox = checkBox;
+    documentRow.document.path = document.path;
+    documentRow.document.page = qMax(0, document.page);
+    m_documents.push_back(documentRow);
+    connect(checkBox, &QCheckBox::toggled, this, &PDFAppSaveWorkspaceDialog::onSelectionChanged);
+}
+
+void PDFAppSaveWorkspaceDialog::setVisible(bool visible)
+{
+    if (visible && !isVisible())
+    {
+        // The card is placed by its height, which the fonts of the style give
+        ensurePolished();
+        updateListHeight();
+    }
+    BaseClass::setVisible(visible);
+}
+
+void PDFAppSaveWorkspaceDialog::updateListHeight()
+{
+    if (!m_scrollArea || !m_scrollArea->widget() || !layout())
+    {
+        return;
+    }
+
+    constexpr int MARGIN = 16;          // The card and the edges of the window
+    constexpr int MINIMUM_HEIGHT = 80;  // A row and a half: the list is seen to go on
+
+    // The card lies over the body of the window (the target of the scrim)
+    const QWidget* host = getScrimTarget();
+    int available = host ? host->height() : QWIDGETSIZE_MAX;
+    if (const QScreen* hostScreen = host ? host->screen() : screen())
+    {
+        available = qMin(available, hostScreen->availableGeometry().height());
+    }
+
+    const int contentHeight = m_scrollArea->widget()->sizeHint().height();
+    setListHeight(0);
+    const QMargins shadow = getShadowMargins();
+    const int chromeHeight = sizeHint().height() - shadow.top() - shadow.bottom();
+    setListHeight(qMin(contentHeight, qMax(MINIMUM_HEIGHT, available - 2 * MARGIN - chromeHeight)));
+}
+
+void PDFAppSaveWorkspaceDialog::setListHeight(int height)
+{
+    // Qt invalidates only the layout of the parent at once, the layouts above it by an event: the
+    // size of the card is needed now
+    m_scrollArea->setFixedHeight(height);
+    for (QWidget* widget = m_scrollArea->parentWidget(); widget; widget = widget != this ? widget->parentWidget() : nullptr)
+    {
+        if (widget->layout())
+        {
+            widget->layout()->invalidate();
+            widget->layout()->activate();
+        }
+    }
+}
+
 QList<QCheckBox*> PDFAppSaveWorkspaceDialog::getDocumentCheckBoxes() const
 {
     QList<QCheckBox*> checkBoxes;
@@ -477,6 +603,11 @@ QList<QCheckBox*> PDFAppSaveWorkspaceDialog::getDocumentCheckBoxes() const
 QString PDFAppSaveWorkspaceDialog::getErrorText() const
 {
     return m_errorRow && !m_errorRow->isHidden() && m_errorText ? m_errorText->text() : QString();
+}
+
+QString PDFAppSaveWorkspaceDialog::getDisabledReason() const
+{
+    return m_reasonText ? m_reasonText->text() : QString();
 }
 
 QString PDFAppSaveWorkspaceDialog::getSelectionText() const
@@ -549,14 +680,22 @@ void PDFAppSaveWorkspaceDialog::save(bool replaceExisting)
     bool isDuplicate = false;
     qint64 id = 0;
     const QString name = m_nameField->text();
+    if (m_updatedId > 0)
+    {
+        updateWorkspace(name, documents);
+        return;
+    }
+
     const PDFDatabaseError error = m_context->getWorkspaces().saveWorkspace(name, documents, replaceExisting, &id, &isDuplicate);
     if (isDuplicate)
     {
-        // 955:147918: "A workspace named “Invoices 2026” already exists (12 documents). Choose another name, or replace it."
+        // 955:147918 with the counts of both sets of documents (owner 2026-12-25)
         const std::optional<PDFWorkspace> existing = m_context->getWorkspaces().findWorkspace(name);
         const int count = existing ? existing->documentCount : 0;
-        setDuplicate(true, tr("A workspace named “%1” already exists (%2). Choose another name, or replace it.")
-                               .arg(PDFAppHomeFormat::toDisplayText(PDFWorkspaceRepository::normalizeName(name)), PDFAppHomeFormat::formatDocumentCount(count)));
+        const int selected = int(documents.size());
+        const QString text = selected == 1 ? tr("The workspace “%1” already exists (%2). Replace its documents with the selected one, or choose another name.")
+                                           : tr("The workspace “%1” already exists (%2). Replace its documents with the %Ln selected ones, or choose another name.", nullptr, selected);
+        setDuplicate(true, text.arg(PDFAppHomeFormat::toDisplayText(PDFWorkspaceRepository::normalizeName(name)), PDFAppHomeFormat::formatDocumentCount(count)));
         return;
     }
 
@@ -567,6 +706,27 @@ void PDFAppSaveWorkspaceDialog::save(bool replaceExisting)
     }
 
     m_savedId = id;
+    accept();
+}
+
+void PDFAppSaveWorkspaceDialog::updateWorkspace(const QString& name, const std::vector<PDFWorkspaceDocument>& documents)
+{
+    bool isDuplicate = false;
+    const PDFDatabaseError error = m_context->getWorkspaces().updateWorkspace(m_updatedId, name, documents, &isDuplicate);
+    if (isDuplicate)
+    {
+        // The other workspace is never replaced by an update
+        setDuplicate(false, tr("A workspace named “%1” already exists. Choose another name.").arg(PDFAppHomeFormat::toDisplayText(PDFWorkspaceRepository::normalizeName(name))));
+        return;
+    }
+    if (error.isError())
+    {
+        const bool isDeleted = !error.isBusy() && !m_context->getWorkspaces().getWorkspace(m_updatedId);
+        setDuplicate(false, isDeleted ? tr("The workspace no longer exists. It may have been deleted in another PDF4QT window.") : error.getMessage());
+        return;
+    }
+
+    m_savedId = m_updatedId;
     accept();
 }
 
@@ -586,13 +746,45 @@ void PDFAppSaveWorkspaceDialog::setDuplicate(bool isDuplicate, const QString& er
         m_nameField->setInvalid(!error.isEmpty(), error);
     }
     updateButtons();
-    adjustSize();
+    updateListHeight();
+    adjustCardSize();
 }
 
 void PDFAppSaveWorkspaceDialog::updateButtons()
 {
     const bool hasName = m_nameField && !PDFWorkspaceRepository::normalizeName(m_nameField->text()).isEmpty();
-    const bool hasDocuments = !getSelectedDocuments().empty();
+    const std::vector<PDFWorkspaceDocument> selectedDocuments = getSelectedDocuments();
+    const bool hasDocuments = !selectedDocuments.empty() && selectedDocuments.size() <= size_t(PDFWorkspaceRepository::MAXIMUM_DOCUMENTS);
+
+    // A disabled button says why
+    QString reason;
+    if (!hasDocuments)
+    {
+        bool hasFile = false;
+        for (const DocumentRow& row : m_documents)
+        {
+            hasFile = hasFile || !row.document.path.isEmpty();
+        }
+        reason = !hasFile ? tr("None of the open documents is saved to a file. Save one of them first.")
+                          : (selectedDocuments.empty() ? tr("Check at least one document.")
+                                                       : tr("A workspace has at most %1 documents.").arg(PDFAppLocale::formatNumber(PDFWorkspaceRepository::MAXIMUM_DOCUMENTS)));
+    }
+    else if (!hasName)
+    {
+        reason = tr("Enter the name of the workspace.");
+    }
+    if (m_reasonText)
+    {
+        m_reasonText->setText(reason);
+    }
+    for (QPushButton* button : { m_saveButton.data(), m_replaceButton.data() })
+    {
+        if (button)
+        {
+            button->setAccessibleDescription(reason);
+            button->setToolTip(reason);
+        }
+    }
 
     if (m_secondaryCancelButton)
     {
@@ -697,7 +889,7 @@ void PDFAppClearHistoryDialog::updateFacts()
     m_facts->addRow(tr("Removed"), removed == 1 ? tr("%Ln entry", nullptr, 1) : tr("%Ln entries", nullptr, removed));
     m_facts->addRow(tr("Also cleared"), alsoCleared.isEmpty() ? tr("Nothing else") : alsoCleared.join(QStringLiteral(", ")));
     m_facts->addRow(tr("Kept"), kept.join(QStringLiteral(", ")));
-    adjustSize();
+    adjustCardSize();
 }
 
 void PDFAppClearHistoryDialog::onClearClicked()

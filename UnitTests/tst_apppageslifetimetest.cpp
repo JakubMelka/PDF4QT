@@ -63,6 +63,7 @@
 
 #include "apptoolsfixture.h"
 #include "lifetimevictimcheck.h"
+#include "testsessions.h"
 
 #include "pdfappbuiltintoolcollections.h"
 #include "pdfappcontext.h"
@@ -1287,7 +1288,8 @@ public:
     }
 
     /// Prepares the run: no native file dialog, update checks to the silent server,
-    /// Recent with files, a folder, a pinned location, a workspace, used and pinned
+    /// Recent with files, a folder, a pinned location, a workspace, two sessions (Continue of
+    /// Home has all of its cards and the menu of the older session), used and pinned
     /// tools (the pages of the Home tab request thumbnails and folder information),
     /// the document of a document route
     static bool prepare(PagesRun& run)
@@ -1319,6 +1321,8 @@ public:
         if (recent.setPinned(run.recentFiles.front(), true).isError() || recent.setReadingState(run.recentFiles.back(), 2, 5, false).isError() ||
             recent.addPinnedLocation(fixture.folder(), QStringLiteral("Samples")).isError() ||
             fixture.context->getWorkspaces().saveWorkspace(QStringLiteral("Reading"), { workspaceDocument }, true).isError() ||
+            pdftest::TestSessions::close(fixture.context->getSessions(), { workspaceDocument, { run.recentFiles.back(), 1 } }, 1000).isError() ||
+            pdftest::TestSessions::close(fixture.context->getSessions(), { workspaceDocument, { run.recentFiles.back(), 2 } }, 2000).isError() ||
             tools.recordUsage(QStringLiteral("pages.merge")).isError() || tools.setPinned(QStringLiteral("optimize.compress"), true).isError())
         {
             return false;

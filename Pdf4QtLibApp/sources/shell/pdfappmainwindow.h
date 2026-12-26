@@ -52,6 +52,7 @@ class PDFAppDocument;
 class PDFAppDocumentTab;
 class PDFAppOpenFailedDialog;
 class PDFAppOpenFailure;
+class PDFAppSessionRecorder;
 class PDFAppToolInputList;
 class PDFAppToolTab;
 
@@ -260,11 +261,13 @@ public:
     /// which is open in the window already, activates its tab (and goes to the
     /// page, if the request has one), any other file gets a new document tab after
     /// the current tab (an empty tab New tab is replaced by it), which reads the
-    /// file in a worker thread. The page: the page of the request (--page, a
-    /// workspace), else the last page of the file in Recent; a page out of range is
-    /// ignored. The files, which cannot be opened (missing, not a PDF, damaged),
-    /// are listed in the dialog open-failed (1028:24297). While a modal dialog is
-    /// open, the requests wait and are opened, when it closes.
+    /// file in a worker thread. The page: the page of the request (--page), else the
+    /// last page of the file in Recent, else the page stored in the workspace or the
+    /// session (PDFAppOpenRequest::fallbackPage); a page out of range is ignored. A
+    /// document of a session leaves it, when its tab shows it (PDFAppSessionRecorder).
+    /// The files, which cannot be opened (missing, not a PDF, damaged), are listed in the
+    /// dialog open-failed (1028:24297). While a modal dialog is open, the requests wait
+    /// and are opened, when it closes.
     void openDocuments(const std::vector<PDFAppOpenRequest>& requests);
 
     /// Opens the files chosen or dropped while the current page is shown: the first one
@@ -318,10 +321,9 @@ public:
     /// The same at the index \p index of the tab bar (after the own tab of a tool, 4.5)
     PDFAppDocumentTab* openDocumentFromMemoryAt(QByteArray bytes, const QString& title, const QString& originFilePath, int index);
 
-    /// Stores the documents of the window as the last session (Restore last
-    /// session of Home / Open): the files with their current pages. A window without
-    /// a file keeps the last session stored before
-    void saveLastSession();
+    /// The session of the window (Continue of Home, Restore last session of Open and
+    /// Recent): the files of the document tabs with their pages, stored continuously
+    PDFAppSessionRecorder* getSessionRecorder() const;
 
     /// Stores the geometry of the visible window (PDFAppWindowGeometry, the state
     /// setting window.geometry): its normal geometry, maximized (also below the
@@ -548,6 +550,7 @@ private:
     int m_dragTabIndex = -1;            ///< Tab under the dragged annotations (-1 = none)
     QPointer<PDFAppNavigator> m_navigator;
     QPointer<PDFAppWindowFrame> m_frame;
+    QPointer<PDFAppSessionRecorder> m_sessionRecorder;
     QPointer<QWindow> m_filteredWindow;
     QPointer<PDFAppWorkspaceTab> m_homeTab;
     QList<QPointer<PDFAppTab>> m_tabs;

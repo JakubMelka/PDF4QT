@@ -3,7 +3,7 @@ title: Getting started
 category: getting-started
 order: 10
 summary: Your first steps - open a document, use a tool, save the result and find help.
-keywords: start, introduction, welcome, home, first steps, beginner, new user, quick start, how to begin, quick actions, light, dark, auto, back, forward
+keywords: start, introduction, welcome, home, first steps, beginner, new user, quick start, how to begin, quick actions, continue, light, dark, auto, back, forward
 related: /help/manual, /help/tools, /help/window-and-tabs
 ---
 PDF4QT is a free and open-source application for reading, changing, signing and converting PDF documents on Windows, Linux and macOS. This topic takes you through your first document. When you already know what you want to do, the [overview of the manual](/help/manual) says where to read about it.
@@ -54,6 +54,8 @@ The Home tab is always the first tab of the window and it cannot be closed, so y
 | Home, Open, Recent, Tools, AI | Shortcuts to frequent work, your documents, the catalog of tools and the connection of AI assistants |
 | What's New, About, Support, Sponsor | The changes of the release, information about the application, help and the ways to support the project |
 | Settings | Everything you can adjust, for example the [language](/settings/general#language) |
+
+The page Home starts with the section **Continue**, as soon as there is something to continue: the document you read last with **Continue reading**, the documents of your last session with **Restore**, and the [workspaces](/help/workspaces) you used last. **Quick Actions** below it open the most used tools.
 
 The switch **Light / Dark / Auto** at the bottom of the sidebar chooses the color scheme of the window; *Auto* follows your system.
 

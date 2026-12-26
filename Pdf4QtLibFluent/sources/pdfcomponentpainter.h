@@ -1115,10 +1115,18 @@ public:
 
     // --------------------------------------------------- Quick action tile
 
+    /// Height of a tile
+    enum class QuickActionTileSize
+    {
+        Regular,    ///< 88 px, the title and the description have up to four lines together
+        Low         ///< 72 px, up to three lines (Quick Actions of Home)
+    };
+
     /// Content of a tile of the Home screen (component Quick action tile 46:431):
-    /// a hued tile 88 px high with the icon in a white circle, the title Bold 14
-    /// and the description Regular 12, which wrap, and the optional star (28) at
-    /// the trailing side. Hover, press and the rest are one recipe of the hue.
+    /// a hued tile 88 px high (or a lower one, see QuickActionTileSize) with the icon
+    /// in a white circle, the title Bold 14 and the description Regular 12, which wrap,
+    /// and the optional star (28) at the trailing side. Hover, press and the rest are
+    /// one recipe of the hue.
     struct QuickActionTile
     {
         QString title;
@@ -1128,10 +1136,14 @@ public:
         bool starVisible = false;
         bool pinned = false;
         bool paintNested = true;    ///< Draw the star (false: a widget has a real star, its place is kept)
+        QuickActionTileSize size = QuickActionTileSize::Regular;
     };
 
-    /// Returns the size of the tile (224 x 88; the width is given by the grid)
+    /// Returns the size of the tile (224 x the height of its size; the width is given by the grid)
     static QSize getQuickActionTileSize(const QuickActionTile& tile);
+
+    /// Returns true, if the tile of the size \p rectSize shows its whole title and description
+    static bool isQuickActionTileComplete(const QuickActionTile& tile, const QSizeF& rectSize);
 
     /// Returns the minimal size of the tile (the texts are elided)
     static QSize getQuickActionTileMinimumSize(const QuickActionTile& tile);

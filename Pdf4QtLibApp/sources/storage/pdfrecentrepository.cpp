@@ -23,6 +23,7 @@
 #include "pdfrecentrepository.h"
 #include "pdfdatabasestatement.h"
 #include "pdfrepositoryhelper.h"
+#include "pdfsessionrepository.h"
 #include "pdfsettingdefinitions.h"
 #include "pdfsettingsrepository.h"
 
@@ -1638,13 +1639,7 @@ PDFRecentClearSummary PDFRecentRepository::getClearHistorySummary(bool includePi
         workspaces.reset();
     }
 
-    PDFDatabaseStatement lastSession(connection, "SELECT COUNT(*) FROM workspace WHERE is_last_session IS 1");
-    if (lastSession.next())
-    {
-        summary.hasLastSession = lastSession.getInt64(0) > 0;
-        lastSession.reset();
-    }
-
+    summary.hasLastSession = !PDFSessionRepository(m_database).getSessions().empty();
     return summary;
 }
 
@@ -1670,9 +1665,6 @@ PDFDatabaseError PDFRecentRepository::clearHistory(bool includePinned)
 
         // Saved workspaces leave Recent, they stay in Open › Workspaces
         "UPDATE workspace SET opened = NULL WHERE is_last_session IS NOT 1 AND opened IS NOT NULL",
-
-        // Restore last session
-        "DELETE FROM workspace WHERE is_last_session IS 1",
     };
 
     for (size_t i = 0; i < std::size(statements); ++i)
@@ -1686,6 +1678,13 @@ PDFDatabaseError PDFRecentRepository::clearHistory(bool includePinned)
         {
             return statement.getError();
         }
+    }
+
+    // Restore last session: the ended sessions, a running window keeps its own
+    const PDFDatabaseError error = PDFSessionRepository::deleteEndedSessions(connection);
+    if (error.isError())
+    {
+        return error;
     }
 
     if (!transaction.commit())

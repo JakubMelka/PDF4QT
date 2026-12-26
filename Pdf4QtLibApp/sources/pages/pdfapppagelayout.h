@@ -215,6 +215,59 @@ private:
     bool m_isPlacing = false;
 };
 
+/// One row of cards on the columns of a PDFAppGrid of the same minimal width, columns
+/// and spacing (Continue of Home above the tiles of Quick Actions). A card takes its span
+/// of columns, the columns after the last card stay free. The row never wraps: cards,
+/// which do not fit, are left out from the end (hidden), the first one always stays. Only
+/// the present cards count (setCardPresent), the visibility of the cards belongs to the row.
+/// Right-to-left mirrors the row.
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppCardRow : public QWidget
+{
+    Q_OBJECT
+
+private:
+    using BaseClass = QWidget;
+
+public:
+    explicit PDFAppCardRow(int minimumColumnWidth, int maximumColumns, int spacing, int minimumHeight, QWidget* parent = nullptr);
+    virtual ~PDFAppCardRow() override;
+
+    /// Adds the card (a child of the row, not present yet)
+    void addCard(QWidget* card, int span);
+
+    /// The card has something to show
+    void setCardPresent(QWidget* card, bool isPresent);
+
+    /// Number of the columns at the width (as PDFAppGrid)
+    int getColumnCount(int width) const;
+
+    /// The present cards, which fit into the width, in their order
+    QList<QWidget*> getFittingCards(int width) const;
+
+    virtual QSize sizeHint() const override;
+    virtual QSize minimumSizeHint() const override;
+
+protected:
+    virtual bool event(QEvent* event) override;
+
+private:
+    struct Card
+    {
+        QPointer<QWidget> widget;
+        int span = 1;
+        bool isPresent = false;
+    };
+
+    void placeCards();
+
+    std::vector<Card> m_cards;
+    int m_minimumColumnWidth = 1;
+    int m_maximumColumns = 1;
+    int m_spacing = 0;
+    int m_minimumHeight = 0;
+    bool m_isPlacing = false;
+};
+
 /// Layout, which places its items in rows and wraps them (fact pills, buttons,
 /// filter chips): the rows of a narrow page never need a horizontal scroll bar.
 /// Items of a row are centered vertically; right-to-left mirrors the rows.

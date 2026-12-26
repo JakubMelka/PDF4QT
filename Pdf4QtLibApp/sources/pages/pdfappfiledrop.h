@@ -457,6 +457,8 @@ class PDF4QTLIBAPPSHARED_EXPORT PDFAppOpenRequest
 public:
     QString filePath;       ///< Absolute path of the file
     int page = 0;           ///< Physical page from 1 (0 = the last page of Recent)
+    int fallbackPage = 0;   ///< Page of a workspace or a session, used when Recent does not know the last page (0 = none)
+    qint64 sessionId = 0;   ///< Session, which is being restored (the document leaves it, when it is shown), 0 = none
     QString toolId;         ///< The tool, which opens on the document (the start page of a tool), empty = none
 };
 
@@ -486,9 +488,11 @@ public:
     /// Documents of a workspace as paths (the documents of an invalid path are skipped)
     static QStringList getPaths(const std::vector<PDFWorkspaceDocument>& documents);
 
-    /// Documents of a workspace as requests with their pages (the documents of an
-    /// invalid path and the second document of a path are skipped)
-    static std::vector<PDFAppOpenRequest> getRequests(const std::vector<PDFWorkspaceDocument>& documents);
+    /// Documents of a workspace or of a session (\p sessionId) as requests (the documents of
+    /// an invalid path and the second document of a path are skipped). A document opens at
+    /// its last page in Recent, the page of the workspace is only the fallback; a document,
+    /// which is open already, stays at its page.
+    static std::vector<PDFAppOpenRequest> getRequests(const std::vector<PDFWorkspaceDocument>& documents, qint64 sessionId = 0);
 
     /// Opens the requests (a page per file - workspaces, Restore last session) in
     /// the window of the widget. \returns false, if the widget is not in a main window.

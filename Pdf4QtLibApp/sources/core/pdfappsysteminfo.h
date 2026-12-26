@@ -110,6 +110,15 @@ public:
     /// A process of the id exists (also a process of another user). A reused id
     /// of a finished process looks running - callers combine it with a time limit.
     static bool isProcessRunning(qint64 processId);
+
+    /// Identity of a process, which a later process of the same id does not have: its
+    /// start (Windows: the creation time; Linux: the start since the boot with the id of
+    /// the boot). Empty when it is unknown (another system, a process gone).
+    static QString getProcessIdentity(qint64 processId);
+
+    /// The process of the id runs and it is the one of the identity (an empty \p identity
+    /// is not compared; a running process, whose identity cannot be read, is another one)
+    static bool isSameProcessRunning(qint64 processId, const QString& identity);
 };
 
 }   // namespace pdf

@@ -82,8 +82,9 @@ protected:
 };
 
 /// Tile of the Home screen and of the Tools screen (component Quick action tile
-/// 46:431): a hued tile 88 px high with the icon in a white circle, the title
-/// and the description, which wrap, and the optional star (28), which pins the
+/// 46:431): a hued tile 88 px high (setTileSize: 72)
+/// with the icon in a white circle, the title and the description, which wrap (a tooltip
+/// has the texts, which are not shown whole), and the optional star (28), which pins the
 /// tool ("Pin tool", described by the title of the tile). The width is given by the grid. The hue is the category of the tool
 /// (decision 13). A click on the star does not activate the tile.
 class PDF4QTLIBFLUENTSHARED_EXPORT PDFQuickActionTile : public PDFCardButton
@@ -113,6 +114,13 @@ public:
     PDFAccentHue getHue() const { return m_tile.hue; }
     void setHue(PDFAccentHue hue);
 
+    /// Height of the tile (Regular by default)
+    PDFComponentPainter::QuickActionTileSize getTileSize() const { return m_tile.size; }
+    void setTileSize(PDFComponentPainter::QuickActionTileSize size);
+
+    /// The whole title and description are shown at the current size
+    bool isTextComplete() const;
+
     /// The star is shown (hidden by default, property Show star of the design)
     bool isStarVisible() const;
     void setStarVisible(bool isVisible);
@@ -130,6 +138,7 @@ Q_SIGNALS:
     void pinnedChanged(bool isPinned);
 
 protected:
+    virtual bool event(QEvent* event) override;
     virtual void paintContent(QPainter* painter, const QRect& rect, const PDFComponentPainter::State& state) const override;
     virtual QSize getContentSizeHint() const override;
     virtual QSize getContentMinimumSizeHint() const override;

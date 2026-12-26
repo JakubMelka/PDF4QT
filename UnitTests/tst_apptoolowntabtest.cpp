@@ -30,6 +30,7 @@
 #include "appasyncdialogs.h"
 #include "apptoolowntabfixture.h"
 #include "appmcpfixture.h"
+#include "testsessions.h"
 
 #include "pdfappdocument.h"
 #include "pdfappdocumentdialogs.h"
@@ -1427,7 +1428,7 @@ void AppToolOwnTabTest::windowEndKeepsSession()
     pdf::PDFDeferredDeletion::flush();
     QVERIFY(!fixture.window);
 
-    const std::optional<pdf::PDFWorkspace> session = fixture.context->getWorkspaces().getLastSession();
+    const std::optional<pdf::PDFSession> session = pdftest::TestSessions::getLast(fixture.context->getSessions());
     QVERIFY(session);
     QCOMPARE(session->documents.size(), size_t(2));
     QCOMPARE(QFileInfo(session->documents[0].path), QFileInfo(firstPath));

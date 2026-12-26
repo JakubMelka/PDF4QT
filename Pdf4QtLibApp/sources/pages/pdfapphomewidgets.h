@@ -26,6 +26,7 @@
 #include "pdfappglobal.h"
 #include "pdfapplocale.h"
 #include "pdfrecentrepository.h"
+#include "pdfsessionrepository.h"
 #include "pdfworkspacerepository.h"
 
 #include "pdfaccenthue.h"
@@ -120,7 +121,7 @@ public:
     static QString formatWorkspaceDetails(const PDFWorkspace& workspace, qint64 now);
 
     /// Meta of Restore last session: "3 documents · closed Today 10:24"
-    static QString formatSessionMeta(const PDFWorkspace& session, qint64 now);
+    static QString formatSessionMeta(const PDFSession& session, qint64 now);
 
     /// Time text of a widget, which follows the clock (owner decision O25): the
     /// minute ticker formats it again by updateTimeTexts
@@ -272,7 +273,8 @@ private:
 /// Restore last session (restore-last-session of Open 61:1201 and Recent 80:910;
 /// a frame, not a component): the icon rotate-ccw in a circle, the name, the meta
 /// ("3 documents · closed Today 10:24") and the button Restore. Open has it in
-/// accent/blue, Recent in bg/subtle.
+/// accent/blue, Recent in bg/subtle. The rows of the older sessions are the same row
+/// with the name Restore older session.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppSessionRow : public QWidget
 {
     Q_OBJECT
@@ -281,7 +283,7 @@ private:
     using BaseClass = QWidget;
 
 public:
-    explicit PDFAppSessionRow(bool isAccent, QWidget* parent = nullptr);
+    explicit PDFAppSessionRow(bool isAccent, bool isOlder, QWidget* parent = nullptr);
     virtual ~PDFAppSessionRow() override;
 
     void setMeta(const QString& meta);
@@ -299,8 +301,42 @@ protected:
 
 private:
     bool m_isAccent = false;
+    QString m_title;
     QPointer<PDFLabel> m_meta;
     QPointer<QPushButton> m_restoreButton;
+};
+
+/// Ended sessions of Open and Recent (PDFSessionRepository::getSessions), the last one
+/// first, each in its row with its own Restore. The rows are created once and changed in
+/// place, a refresh never deletes the row, whose button is clicked.
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppSessionList : public QWidget
+{
+    Q_OBJECT
+
+private:
+    using BaseClass = QWidget;
+
+public:
+    explicit PDFAppSessionList(bool isAccent, QWidget* parent = nullptr);
+    virtual ~PDFAppSessionList() override;
+
+    /// Shows the sessions (the list is hidden without them)
+    void setSessions(const std::vector<PDFSession>& sessions, qint64 now);
+
+    /// Row of the session (0 = the last one), also a hidden one
+    PDFAppSessionRow* getRow(int index) const;
+
+    /// Number of the shown sessions
+    int getSessionCount() const { return int(m_sessionIds.size()); }
+
+Q_SIGNALS:
+    void restoreRequested(qint64 sessionId);
+
+private:
+    void onRestoreRequested();
+
+    QList<QPointer<PDFAppSessionRow>> m_rows;
+    std::vector<qint64> m_sessionIds;
 };
 
 /// Continue where you left off (card of Recent 80:910; a frame, not a component):

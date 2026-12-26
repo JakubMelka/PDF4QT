@@ -563,6 +563,151 @@ void PDFAppGrid::placeWidgets()
     m_isPlacing = false;
 }
 
+PDFAppCardRow::PDFAppCardRow(int minimumColumnWidth, int maximumColumns, int spacing, int minimumHeight, QWidget* parent) :
+    BaseClass(parent),
+    m_minimumColumnWidth(qMax(1, minimumColumnWidth)),
+    m_maximumColumns(qMax(1, maximumColumns)),
+    m_spacing(qMax(0, spacing)),
+    m_minimumHeight(qMax(0, minimumHeight))
+{
+    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+}
+
+PDFAppCardRow::~PDFAppCardRow() = default;
+
+void PDFAppCardRow::addCard(QWidget* card, int span)
+{
+    if (!card)
+    {
+        return;
+    }
+
+    card->setParent(this);
+    card->hide();
+    Card item;
+    item.widget = card;
+    item.span = qMax(1, span);
+    m_cards.push_back(std::move(item));
+}
+
+void PDFAppCardRow::setCardPresent(QWidget* card, bool isPresent)
+{
+    for (Card& item : m_cards)
+    {
+        if (item.widget == card && item.isPresent != isPresent)
+        {
+            item.isPresent = isPresent;
+            updateGeometry();
+            placeCards();
+            return;
+        }
+    }
+}
+
+int PDFAppCardRow::getColumnCount(int width) const
+{
+    return qBound(1, (qMax(0, width) + m_spacing) / (m_minimumColumnWidth + m_spacing), m_maximumColumns);
+}
+
+QList<QWidget*> PDFAppCardRow::getFittingCards(int width) const
+{
+    QList<QWidget*> cards;
+    int freeColumns = getColumnCount(width);
+    for (const Card& card : m_cards)
+    {
+        if (!card.widget || !card.isPresent)
+        {
+            continue;
+        }
+        if (!cards.isEmpty() && card.span > freeColumns)
+        {
+            break;
+        }
+        cards << card.widget.data();
+        freeColumns -= card.span;
+    }
+    return cards;
+}
+
+QSize PDFAppCardRow::sizeHint() const
+{
+    int height = m_minimumHeight;
+    for (const Card& card : m_cards)
+    {
+        if (card.widget && card.isPresent)
+        {
+            height = qMax(height, card.widget->sizeHint().height());
+        }
+    }
+    return QSize(m_minimumColumnWidth, height);
+}
+
+QSize PDFAppCardRow::minimumSizeHint() const
+{
+    return QSize(0, sizeHint().height());
+}
+
+bool PDFAppCardRow::event(QEvent* event)
+{
+    const bool result = BaseClass::event(event);
+    switch (event->type())
+    {
+        case QEvent::LayoutRequest:
+            updateGeometry();
+            placeCards();
+            break;
+
+        case QEvent::Resize:
+        case QEvent::LayoutDirectionChange:
+        case QEvent::Show:
+            placeCards();
+            break;
+
+        default:
+            break;
+    }
+    return result;
+}
+
+void PDFAppCardRow::placeCards()
+{
+    if (m_isPlacing)
+    {
+        return;
+    }
+    m_isPlacing = true;
+
+    const int columns = getColumnCount(width());
+    const QList<QWidget*> fitting = getFittingCards(width());
+
+    // The fractional columns with the edges rounded to pixels, as PDFAppGrid
+    const qreal columnWidth = qMax(qreal(0.0), (qreal(width()) - qreal((columns - 1) * m_spacing)) / qreal(columns));
+    int column = 0;
+    for (const Card& card : m_cards)
+    {
+        if (!card.widget)
+        {
+            continue;
+        }
+
+        const bool isShown = fitting.contains(card.widget.data());
+        if (isShown)
+        {
+            const int span = qMin(columns - column, card.span);
+            const int left = int(std::round(qreal(column) * (columnWidth + m_spacing)));
+            const int right = int(std::round(qreal(column + span) * (columnWidth + m_spacing) - m_spacing));
+            card.widget->setGeometry(QStyle::visualRect(layoutDirection(), rect(), QRect(left, 0, qMax(0, right - left), height())));
+            column += span;
+        }
+        if (card.widget->isHidden() == isShown)
+        {
+            card.widget->setVisible(isShown);
+        }
+    }
+
+    m_isPlacing = false;
+}
+
 PDFAppFlowLayout::PDFAppFlowLayout(QWidget* parent, int horizontalSpacing, int verticalSpacing) :
     BaseClass(parent),
     m_horizontalSpacing(qMax(0, horizontalSpacing)),

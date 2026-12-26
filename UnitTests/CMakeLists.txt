@@ -1584,6 +1584,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
             AppDocumentSearch
             AppDocumentFile
             AppDocumentProperties
+            AppSession
             AppToolView)
         string(TOLOWER "${PDF4QT_DOCUMENT_TEST}" PDF4QT_DOCUMENT_TEST_FILE)
         add_executable(UnitTests${PDF4QT_DOCUMENT_TEST}

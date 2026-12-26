@@ -396,6 +396,9 @@ void GalleryPages::addShellHomeCards(GalleryBuilder& builder)
     liveStarTile->setPinned(true);
     liveStarTile->setFixedWidth(259);
     builder.row();
+    pdf::PDFQuickActionTile* liveLowTile = builder.live(QStringLiteral("Live, 72 px (Quick Actions of Home)"), new pdf::PDFQuickActionTile(QStringLiteral("Merge"), QStringLiteral("Combine several files into one PDF"), QStringLiteral("layers"), pdf::PDFAccentHue::Amber, page));
+    liveLowTile->setTileSize(Painter::QuickActionTileSize::Low);
+    builder.row();
 
     // Folder card: Hue x State; the standard folders and the others, on bg/canvas and on bg/surface
     builder.block(QStringLiteral("Folder card (PDFFolderCard) - Hue x State"), QStringLiteral("63:597"));

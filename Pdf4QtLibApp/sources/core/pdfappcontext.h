@@ -33,6 +33,7 @@
 #include "pdfsettingsrepository.h"
 #include "pdfshortcutrepository.h"
 #include "pdfrecentrepository.h"
+#include "pdfsessionrepository.h"
 #include "pdfworkspacerepository.h"
 #include "pdftoolrepository.h"
 #include "pdftoolcollectionrepository.h"
@@ -99,6 +100,7 @@ public:
     PDFShortcutRepository getShortcuts() const;
     PDFRecentRepository getRecent() const;
     PDFWorkspaceRepository getWorkspaces() const;
+    PDFSessionRepository getSessions() const;
     PDFToolRepository getTools() const;
     PDFToolCollectionRepository getToolCollections() const;
 

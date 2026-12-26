@@ -5749,6 +5749,35 @@ void FluentComponentsTest::cardSizes()
     tile.setStarVisible(true);
     QVERIFY(tile.isStarVisible());
     QCOMPARE(tile.getStarButton()->geometry(), QRect(180, 30, 28, 28));
+
+    // The lower tiles: 72 px show three lines; the tooltip has the texts, which are not shown
+    using TileSize = Painter::QuickActionTileSize;
+    pdf::PDFQuickActionTile lowTile(QStringLiteral("Protect with Password"), QStringLiteral("Require a password"), QStringLiteral("lock"), pdf::PDFAccentHue::Red);
+    lowTile.setTileSize(TileSize::Low);
+    QCOMPARE(lowTile.sizeHint(), QSize(224, 72));
+    QCOMPARE(lowTile.minimumSizeHint().height(), 72);
+    lowTile.resize(lowTile.sizeHint());
+    lowTile.show();
+    QVERIFY(lowTile.isTextComplete());
+    const auto showToolTip = [](QWidget& widget)
+    {
+        pdf::PDFToolTip::hideText();
+        QHelpEvent helpEvent(QEvent::ToolTip, QPoint(5, 5), widget.mapToGlobal(QPoint(5, 5)));
+        QApplication::sendEvent(&widget, &helpEvent);
+        return pdf::PDFToolTip::getTitle();
+    };
+    QCOMPARE(showToolTip(lowTile), QString());
+    lowTile.setDescription(QStringLiteral("Require a password to open the PDF"));
+    QVERIFY(!lowTile.isTextComplete());
+    QCOMPARE(showToolTip(lowTile), QStringLiteral("Protect with Password"));
+    lowTile.setTileSize(TileSize::Regular);
+    lowTile.resize(lowTile.sizeHint());
+    QCOMPARE(lowTile.sizeHint(), QSize(224, 88));
+    QVERIFY(lowTile.isTextComplete());
+    QCOMPARE(showToolTip(lowTile), QString());
+    lowTile.setToolTip(QStringLiteral("Own"));
+    QCOMPARE(showToolTip(lowTile), QStringLiteral("Own"));
+    pdf::PDFToolTip::hideText();
     QCOMPARE(tile.minimumSizeHint().width(), Painter::getQuickActionTileMinimumSize(tile.getContent()).width());
     QCOMPARE(tile.getFocusRing(), pdf::PDFComponentButton::FocusRing::Outside);
     QCOMPARE(tile.property(pdf::PDFWidgetStyleProperties::RADIUS).toReal(), 12.0);

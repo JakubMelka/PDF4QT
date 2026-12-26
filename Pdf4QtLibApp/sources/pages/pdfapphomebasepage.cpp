@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfapphomebasepage.h"
+#include "pdfappdocument.h"
 #include "pdfappdocumentregistry.h"
 #include "pdfappcommand.h"
 #include "pdfappfiledrop.h"
@@ -184,7 +185,7 @@ QList<PDFAppHomeAction> PDFAppHomeBasePage::getMenuActions(const PDFAppHomeItem&
             break;
 
         case PDFAppHomeItemKind::Workspace:
-            actions << PDFAppHomeAction::Open << PDFAppHomeAction::Rename << PDFAppHomeAction::Delete;
+            actions << PDFAppHomeAction::Open << PDFAppHomeAction::Update << PDFAppHomeAction::Rename << PDFAppHomeAction::Delete;
             break;
 
         case PDFAppHomeItemKind::Location:
@@ -217,6 +218,8 @@ QString PDFAppHomeBasePage::getActionText(PDFAppHomeAction action)
             return tr("Pin to Pinned Locations");
         case PDFAppHomeAction::UnpinLocation:
             return tr("Unpin from Pinned Locations");
+        case PDFAppHomeAction::Update:
+            return tr("Update…");
         case PDFAppHomeAction::Rename:
             return tr("Rename…");
         case PDFAppHomeAction::Delete:
@@ -247,6 +250,8 @@ QString PDFAppHomeBasePage::getActionIconName(PDFAppHomeAction action)
         case PDFAppHomeAction::RemoveFromList:
         case PDFAppHomeAction::RemoveLocation:
             return QStringLiteral("list-remove");
+        case PDFAppHomeAction::Update:
+            return QStringLiteral("refresh-cw");
         case PDFAppHomeAction::Rename:
             return QStringLiteral("rename");
         case PDFAppHomeAction::Delete:
@@ -355,6 +360,10 @@ bool PDFAppHomeBasePage::performAction(const PDFAppHomeItem& item, PDFAppHomeAct
             setFolderPinned(item.path, action == PDFAppHomeAction::PinLocation);
             break;
 
+        case PDFAppHomeAction::Update:
+            showUpdateWorkspaceDialog(item.id);
+            break;
+
         case PDFAppHomeAction::Rename:
             if (item.kind == PDFAppHomeItemKind::Workspace)
             {
@@ -426,7 +435,7 @@ void PDFAppHomeBasePage::openWorkspace(qint64 id)
         return;
     }
 
-    // The documents open in their own tabs at their pages
+    // The documents open in their own tabs at their last pages
     const std::vector<PDFAppOpenRequest> requests = PDFAppDocumentActions::getRequests(workspace->documents);
     if (!requests.empty())
     {
@@ -434,7 +443,7 @@ void PDFAppHomeBasePage::openWorkspace(qint64 id)
     }
 }
 
-void PDFAppHomeBasePage::restoreLastSession()
+void PDFAppHomeBasePage::restoreSession(qint64 id)
 {
     PDFAppContext* context = getContext();
     if (!context || !context->getDatabase())
@@ -442,22 +451,123 @@ void PDFAppHomeBasePage::restoreLastSession()
         return;
     }
 
-    const std::optional<PDFWorkspace> session = context->getWorkspaces().getLastSession();
+    const std::optional<PDFSession> session = context->getSessions().getSession(id);
     if (!session)
     {
+        // Restored or cleared by another window meanwhile
         scheduleRefresh();
         return;
     }
 
-    // The session is restored once (PDFWorkspaceRepository::deleteLastSession), the
-    // documents at their pages
-    const std::vector<PDFAppOpenRequest> requests = PDFAppDocumentActions::getRequests(session->documents);
-    QPointer<PDFAppHomeBasePage> guard(this);
-    showDatabaseError(context->getWorkspaces().deleteLastSession());
-    if (guard && !PDFDeferredDeletion::isRetired(this) && !requests.empty())
+    // The session stays until its documents are shown: the recorder of the window takes
+    // each of them out of it, a missing file stays there. The opening is the last call.
+    PDFAppDocumentActions::openRequests(this, PDFAppDocumentActions::getRequests(session->documents, session->id));
+}
+
+void PDFAppHomeBasePage::restoreLastSession()
+{
+    PDFAppContext* context = getContext();
+    const std::vector<PDFSession> sessions = context && context->getDatabase() ? context->getSessions().getSessions() : std::vector<PDFSession>();
+    if (sessions.empty())
     {
-        PDFAppDocumentActions::openRequests(this, requests);
+        scheduleRefresh();
+        return;
     }
+    restoreSession(sessions.front().id);
+}
+
+bool PDFAppHomeBasePage::isOpenInTab(const QString& path) const
+{
+    const PDFAppDocumentRegistry* registry = getContext() ? getContext()->getDocumentRegistry() : nullptr;
+    if (!registry)
+    {
+        return false;
+    }
+    for (const PDFAppDocument* document : registry->getDocuments())
+    {
+        if (!document->getFilePath().isEmpty() && PDFRepositoryHelper::isSamePath(document->getFilePath(), path))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::optional<PDFRecentFile> PDFAppHomeBasePage::findContinueReading()
+{
+    m_continueCandidates.clear();
+    const QString previousPath = std::exchange(m_continuePath, QString());
+
+    PDFAppContext* context = getContext();
+    if (!context || !context->getDatabase())
+    {
+        return std::nullopt;
+    }
+
+    // The open documents do not take the place of the candidates
+    const PDFAppDocumentRegistry* registry = context->getDocumentRegistry();
+    const int openCount = registry ? int(registry->getDocuments().size()) : 0;
+    for (const PDFRecentFile& file : context->getRecent().getContinueReading(MAXIMUM_CONTINUE_CANDIDATES + openCount))
+    {
+        if (!isOpenInTab(file.path))
+        {
+            m_continueCandidates.push_back(file);
+        }
+    }
+
+    for (const PDFRecentFile& file : m_continueCandidates)
+    {
+        bool isOffered = isNetworkPath(file.path);
+        if (!isOffered)
+        {
+            requestPathInfo(file.path);
+            const std::optional<PDFAppFolderInfo> info = getPathInfo(file.path);
+            const bool isPending = !info || info->pdfCount == -2;
+            if (isPending && !PDFRepositoryHelper::isSamePath(file.path, previousPath))
+            {
+                // A file before the others is waited for, the document shown before stays meanwhile
+                return findPreviousContinueReading(previousPath);
+            }
+            isOffered = isPending || info->isFile;
+        }
+        if (isOffered)
+        {
+            m_continuePath = file.path;
+            return file;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<PDFRecentFile> PDFAppHomeBasePage::findPreviousContinueReading(const QString& previousPath)
+{
+    for (const PDFRecentFile& file : m_continueCandidates)
+    {
+        if (!previousPath.isEmpty() && PDFRepositoryHelper::isSamePath(file.path, previousPath))
+        {
+            requestPathInfo(file.path);
+            const std::optional<PDFAppFolderInfo> info = getPathInfo(file.path);
+            if (info && info->pdfCount != -2 && !info->isFile)
+            {
+                break;
+            }
+            m_continuePath = file.path;
+            return file;
+        }
+    }
+    return std::nullopt;
+}
+
+bool PDFAppHomeBasePage::isContinueCandidate(const QString& path) const
+{
+    for (const PDFRecentFile& file : m_continueCandidates)
+    {
+        if (file.path == path)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 void PDFAppHomeBasePage::setFilePinned(const QString& path, bool isPinned)
@@ -549,11 +659,23 @@ void PDFAppHomeBasePage::showSaveWorkspaceDialog()
     showDialog(new PDFAppSaveWorkspaceDialog(getContext(), documents, window()));
 }
 
+void PDFAppHomeBasePage::showUpdateWorkspaceDialog(qint64 id)
+{
+    PDFAppContext* context = getContext();
+    const std::optional<PDFWorkspace> workspace = context && context->getDatabase() ? context->getWorkspaces().getWorkspace(id) : std::nullopt;
+    if (!workspace)
+    {
+        scheduleRefresh();
+        return;
+    }
+    showDialog(new PDFAppSaveWorkspaceDialog(context, PDFAppDocumentActions::getOpenDocuments(this), window(), workspace));
+}
+
 void PDFAppHomeBasePage::showRenameWorkspaceDialog(qint64 id)
 {
     PDFAppContext* context = getContext();
     const std::optional<PDFWorkspace> workspace = context && context->getDatabase() ? context->getWorkspaces().getWorkspace(id) : std::nullopt;
-    if (!workspace || workspace->isLastSession)
+    if (!workspace)
     {
         scheduleRefresh();
         return;
@@ -565,7 +687,7 @@ void PDFAppHomeBasePage::showDeleteWorkspaceDialog(qint64 id)
 {
     PDFAppContext* context = getContext();
     const std::optional<PDFWorkspace> workspace = context && context->getDatabase() ? context->getWorkspaces().getWorkspace(id) : std::nullopt;
-    if (!workspace || workspace->isLastSession)
+    if (!workspace)
     {
         scheduleRefresh();
         return;
@@ -821,7 +943,7 @@ QString PDFAppHomeBasePage::getBrowseShortcutText() const
 bool PDFAppHomeBasePage::isTopicRelevant(const QString& topic) const
 {
     return topic == PDFRecentRepository::getFileTopic() || topic == PDFRecentRepository::getFolderTopic() || topic == PDFRecentRepository::getPinnedLocationTopic() ||
-           topic == PDFWorkspaceRepository::getWorkspaceTopic() || topic == PDFWorkspaceRepository::getDocumentTopic() || topic == PDFShortcutRepository::getTopic();
+           topic == PDFWorkspaceRepository::getWorkspaceTopic() || topic == PDFWorkspaceRepository::getDocumentTopic() || topic == PDFSessionRepository::getTopic() || topic == PDFShortcutRepository::getTopic();
 }
 
 void PDFAppHomeBasePage::onPathInfoChanged(const QString& path)
