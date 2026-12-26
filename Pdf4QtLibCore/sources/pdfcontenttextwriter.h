@@ -36,10 +36,10 @@
 namespace pdf
 {
 
-// Edit Content, stage E2, package P21 (the core of the text). Plan: zadani_jadro.md 4.7, the
-// paragraph of the rewriting (PDFContentTextWriter: the canonical rewriting of a changed
-// TextObject), 4.4 (R-1: a text of the rendering modes 4 - 7 is rewritten in place without a
-// wrap; R-3: the state at the end of the rewrite equals what the original leaked).
+// Edit Content, stage E2, package P21 (the core of the text). PDFContentTextWriter: the
+// canonical rewriting of a changed TextObject (R-1: a text of the rendering modes 4 - 7 is
+// rewritten in place without a wrap; R-3: the state at the end of the rewrite equals what the
+// original leaked).
 
 /// The canonical text object of a model: new operations and the nodes over them, which a command
 /// puts in the place of the children of the TextObject node.
@@ -67,7 +67,7 @@ struct PDFContentTextWriteResult
     size_t showCount = 0;                           ///< The show operators written (one per pair of a line and a run, a wrap boundary splits it)
 };
 
-/// Writes a changed text object canonically (zadani_jadro.md 4.7):
+/// Writes a changed text object canonically:
 ///  - BT; for each line Tm (the first line and a line, whose matrix is no translation of the
 ///    previous one in its space) or Td; state changes only where the state differs (each changed
 ///    property of the run by the operator of an override, a font by "/name size Tf"); one TJ per
@@ -97,7 +97,7 @@ struct PDFContentTextWriteResult
 ///  - A glyph without a font (PDFContentTextModelItem::isWithoutFont) is written as a TextShow node
 ///    with an empty override and a glyph item without a code: the stream writer refuses that node
 ///    with the error of the character, named by the text object, so the page is not written
-///    (zadani_jadro.md 4.7, step 3; PDFContentWriteError).
+///    (PDFContentWriteError).
 ///
 /// The new nodes: StateRun nodes (the positioning operator as their generated operation, the
 /// changed properties as their override), TextShow nodes (one generated TJ; textState, textItems

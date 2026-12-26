@@ -43,7 +43,7 @@ namespace pdf
 /// Parameters (the names are PARAMETER_*):
 ///   - algorithm (Enum aes-256 / aes-128 / rc4, default aes-256; Password, Permissions): AES 256-bit
 ///     writes revision 6, AES 128-bit and RC4 128-bit revision 4 (ISO 32000-2, 7.6.4; revisions 2 - 5
-///     are deprecated in PDF 2.0, K5.16 - kept for older readers, tools.md 5.4);
+///     are deprecated in PDF 2.0, K5.16 - kept for older readers);
 ///   - scope (Enum everything / except-metadata / attachments, default everything; Password,
 ///     Permissions, Certificate): ISO 32000-2, 7.6.6 (PDFSecurityHandlerFactory::EncryptContents);
 ///   - openPassword (Secret; Password - needed -, Permissions with requireOpenPassword);

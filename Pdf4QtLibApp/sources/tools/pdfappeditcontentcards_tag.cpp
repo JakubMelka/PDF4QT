@@ -22,7 +22,7 @@
 
 // Edit Content, stage E5: the cards of the tags. The contract (9) is the head comment of pdfappeditcontentcards_tag.h;
 // the texts and measures of the frames -structure, -structure-tag-selection, -structure-artifact and of the card Layer
-// and tag: pe5_figma_texts.md, sections 1, 2, 5, 6.
+// and tag.
 
 #include "pdfappeditcontentcards_tag.h"
 
@@ -384,7 +384,7 @@ public:
         return items;
     }
 
-    /// The text of a header cell in the choice Headers (zadani.md 12.8: "the row shows the text of the cell"): the text
+    /// The text of a header cell in the choice Headers ("the row shows the text of the cell"): the text
     /// of the glyphs of its own sequences on the shown page; when they have none, the text of a text object of its
     /// content, which no other header cell has (as the tab Objects quotes it, without the quotes - a text object, which
     /// holds the sequences of several cells, is the text of none of them); else its /ActualText, /Alt, /T, else its type
@@ -1091,7 +1091,7 @@ QMenu* PDFAppEditContentTagService::openMoreTypesMenu(const QPoint& globalPositi
         return nullptr;
     }
 
-    // Every offered type (zadani.md 2.9: built from the rows of the menus that exist), grouped by its category with a
+    // Every offered type (built from the rows of the menus that exist), grouped by its category with a
     // separator between two groups
     std::optional<PDFContentStructureTypeInfo::Category> lastCategory;
     for (const PDFContentStructureTypeInfo& info : PDFContentStructureTypes::getOfferedTypes())
@@ -1293,7 +1293,7 @@ public:
         layout->addWidget(PDFAppEditContentCardTools::createFieldRow(tr("Language"), m_language, tag, Helper::COMBO_WIDTH));
         m_tagSection->setContentWidget(tag);
 
-        // The group Table (zadani.md 12.8; no frame): Scope (TH only), Headers, Row span, Column span
+        // The group Table (no frame): Scope (TH only), Headers, Row span, Column span
         m_tableSection = addSection(tr("Table"), QStringLiteral("table"));
         QVBoxLayout* tableLayout = nullptr;
         QWidget* table = PDFAppEditContentCardTools::createColumn(m_tableSection, &tableLayout);

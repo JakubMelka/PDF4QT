@@ -1393,13 +1393,13 @@ private Q_SLOTS:
     void deleteWithIdentifier();
     void factsOfSession();
 
-    // The listing and the run of the tool (contract 11; zadani.md 12.7)
+    // The listing and the run of the tool (contract 11)
     void listTagOfObject();
     void listReadingOrder();
     void toolTagsTwoPagesAndWrites();
     void toolFactsOfStructure();
 
-    // The consistency table of zadani_jadro.md 4.12 (stage E0): the rows, which had no proving row; hostile MCIDs
+    // The consistency table of stage E0: the rows, which had no proving row; hostile MCIDs
     void consistencyAlignInSequence();
     void consistencyPasteWithoutMcid();
     void consistencyObjectReferenceUse();
@@ -1638,7 +1638,7 @@ void ContentStructureTest::identifierIndexCost()
     using H = ContentStructureTestHelper;
 
     // R28-6: the names of the elements are resolved through indexes built ONCE per model - one pass over its
-    // elements, however many names a script resolves (zadani_overeni.md 6.2). The cost is counted by the test seam
+    // elements, however many names a script resolves. The cost is counted by the test seam
     // getIndexedElementCount (the elements visited by the passes), not timed.
     ContentStructureDocument document({ H::A });
     const int d = document.addElement("Document");
@@ -6847,7 +6847,7 @@ void ContentStructureTest::scriptWithoutGui()
 {
     using H = ContentStructureTestHelper;
 
-    // zadani.md 12.7: every command is created from values only and runs in a session nobody shows - no canvas, no
+    // Every command is created from values only and runs in a session nobody shows - no canvas, no
     // selection, no widget. Each of the seven commands from its JSON form (contract 11), on two pages; toJson of
     // the command read gives the form back.
     ContentStructureDocument document({ H::A + " " + H::B, H::A });
@@ -6956,7 +6956,7 @@ void ContentStructureTest::structureNotReadableKeepsCommandsOfE0()
 
     // /StructTreeRoot of the catalog is a reference to nothing (a tool removed the tags and left the entry). The
     // structure commands are refused (structureNotReadable); the commands of stage E0 work as on a document without
-    // tags (zadani_jadro.md 4.12, "Konzistence od E0", rows 2, 3, 4, 6, 11): a Delete of the last content of a sequence
+    // tags (the consistency table, rows 2, 3, 4, 6, 11): a Delete of the last content of a sequence
     // removes its wrap, Clear Page removes everything, a reorder out of a sequence splits it - as before stage E5.
     const QByteArray content = "/Span << /MCID 0 >> BDC " + H::A + " EMC /Span << /MCID 1 >> BDC " + H::B + " " + H::C + " EMC";
     auto createDocument = [&content](bool isDangling)
@@ -8867,7 +8867,7 @@ void ContentStructureTest::factsOfSession()
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-//  The listing and the run of the tool (contract 11; zadani.md 12.7)
+//  The listing and the run of the tool (contract 11)
 // ---------------------------------------------------------------------------------------------------------------------
 
 void ContentStructureTest::listTagOfObject()
@@ -8986,7 +8986,7 @@ void ContentStructureTest::toolTagsTwoPagesAndWrites()
 {
     using H = ContentStructureTestHelper;
 
-    // zadani.md 12.7: the whole way without any object of the GUI - the tool lists two pages of a document without
+    // The whole way without any object of the GUI - the tool lists two pages of a document without
     // tags, a script tags the path of the page 1 into a new element P and the path of the page 2 into the same
     // element, and the tool writes the document: a root with one Document, the element P with the content of both
     // pages (an integer for the page of its /Pg, a marked-content reference for the other one, Table 357), the
@@ -9212,7 +9212,7 @@ void ContentStructureTest::toolFactsOfStructure()
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-//  The consistency table of stage E0 (zadani_jadro.md 4.12): the rows without a proving row; hostile MCIDs
+//  The consistency table of stage E0: the rows without a proving row; hostile MCIDs
 // ---------------------------------------------------------------------------------------------------------------------
 
 void ContentStructureTest::consistencyAlignInSequence()

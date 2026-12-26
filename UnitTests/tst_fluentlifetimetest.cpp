@@ -343,7 +343,7 @@ public:
         }
     }
 
-    /// Check (9) of the robustness plan for the library (newapp_robustness.md 11 point 8): after
+    /// Check (9) of the robustness plan for the library: after
     /// retire no connection of a sender outside of the subtree of the victim reaches the subtree,
     /// except QObject::destroyed and the connections made by Qt itself by the name of a slot (the
     /// connections of the library are member functions - slot objects -, so a missing

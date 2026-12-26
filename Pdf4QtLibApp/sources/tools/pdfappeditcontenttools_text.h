@@ -36,8 +36,7 @@ class PDFAppEditContentRegistry;
 class PDFAppEditContentTextEditor;
 class PDFContentTextModel;
 
-// Edit Content, stage E2, package P22 (text on the canvas). Plan: zadani_gui.md 4.16 (the tool
-// Text), 4.17 (typing); pe2_packages.md, the note P22. The tools Text
+// Edit Content, stage E2, package P22 (text on the canvas). The tools Text
 // (PDFAppEditContentToolIds::TEXT, the key T) and typing (TEXT_EDIT, a mode; isEditorOf a text
 // object, so the double click and Enter of Select reach it through the registry). The tool
 // classes are private to the .cpp or declared here by the package.
@@ -81,11 +80,11 @@ private:
     PDFAppEditContentTextEditor* getEditor() const;
 };
 
-/// The tool Text (T; zadani_gui.md 4.16, frame -text-new-box): a click begins a new line at the
+/// The tool Text (T, frame -text-new-box): a click begins a new line at the
 /// point, a drag a block of the dragged width, whose lines wrap; the first typed character makes
 /// the text object (AddText) and typing goes on in it (the tool stays shown in the toolbar, no mode
-/// label). Enter without a new text begins a line in the middle of the visible part (zadani_gui.md
-/// 4.23). Esc ends the text; the end of the text ends the gesture (Select, unless Multiple).
+/// label). Enter without a new text begins a line in the middle of the visible part.
+/// Esc ends the text; the end of the text ends the gesture (Select, unless Multiple).
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentTextTool : public PDFAppEditContentTool
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentTextTool)

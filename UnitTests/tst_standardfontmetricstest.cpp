@@ -20,8 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content, stage E2, package P21: the widths of the glyphs of the 14 standard fonts from the AFM files of Adobe
-// (GUI_overhaul/edit_tool/zadani.md 12.4; zadani_overeni.md chapter 8).
+// Edit Content, stage E2, package P21: the widths of the glyphs of the 14 standard fonts from the AFM files of Adobe.
 //
 // The data (skeleton of stage E2, real tests - the package keeps them): the resources ":/afm" of Pdf4QtLibCore are
 // the 15 files of the archive Core14_AFMs.zip of Adobe, byte for byte - the 14 AFM files and their license file
@@ -115,7 +114,7 @@ void StandardFontMetricsTest::resourceFileIsTheFileOfTheArchive_data()
 
 void StandardFontMetricsTest::resourceFileIsTheFileOfTheArchive()
 {
-    // zadani.md 12.4: the data go into the library unchanged, byte for byte (a changed file would have to say so
+    // The data go into the library unchanged, byte for byte (a changed file would have to say so
     // inside of itself), and MustRead.html travels in the same .qrc. The name of the row is the name of the file.
     QFETCH(int, size);
     QFETCH(QByteArray, sha256);
@@ -259,7 +258,7 @@ void StandardFontMetricsTest::codeWidthsOfFonts()
     QVERIFY(arial);
     COMPARE_WIDTH(Metrics::getCodeWidth(arial.data(), 65), std::optional<pdf::PDFReal>(0.667));
 
-    // Only the subtype Type1 (zadani.md 12.4): a TrueType font of the same name does not use the table
+    // Only the subtype Type1: a TrueType font of the same name does not use the table
     const pdf::PDFFontPointer trueType = createFont({ { "Subtype", pdf::PDFObject::createName("TrueType") },
                                                       { "BaseFont", pdf::PDFObject::createName("Helvetica") },
                                                       { "Encoding", pdf::PDFObject::createName("WinAnsiEncoding") } });
@@ -328,7 +327,7 @@ void StandardFontMetricsTest::codeWidthsByNamesOfTheEncoding()
 {
     using Metrics = pdf::PDFStandardFontMetrics;
 
-    // R9-11 (zadani.md 12.4: code -> the encoding of the font -> the glyph name -> the width). The glyph name of a
+    // R9-11 (code -> the encoding of the font -> the glyph name -> the width). The glyph name of a
     // code without /Differences is its name in the base encoding (ISO 32000-2, Annex D.2, Table D.2), not the first
     // name of the Adobe Glyph List of its character (middot): the octal code 267 (0xB7) of WinAnsiEncoding and 264
     // (0xB4) of StandardEncoding are periodcentered - Helvetica.afm "C 180 ; WX 278 ; N periodcentered".

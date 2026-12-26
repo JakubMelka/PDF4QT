@@ -21,8 +21,8 @@
 // SOFTWARE.
 
 // Edit Content, stage E6, package P62a: PDFContentAppender, the narrow way of a tool without a canvas to add content
-// to the pages of a document (the contract 7 of pdfcontentappender.h; the rows of the package are named there and in
-// GUI_overhaul/phase2_briefs/pe6_p62a.md), and the index of a page by its reference in the catalog.
+// to the pages of a document (the contract 7 of pdfcontentappender.h; the rows of the package are named there), and
+// the index of a page by its reference in the catalog.
 //
 // The documents are built by the rows from hand-written objects (ContentTestDocuments::createAppender...): P(n) has n
 // pages [0 0 200 200], each with the content "0 0 1 rg 0 0 10 10 re f". The expected operators are worked out from the

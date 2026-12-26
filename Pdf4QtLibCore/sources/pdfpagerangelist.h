@@ -37,7 +37,7 @@ namespace pdf
 /// An ordered list of pages written by the user (plan of step 3 of phase 2, 4.3, K23 with R13,
 /// K42): the source pages of Insert Pages ("1-5, 7, 10-, odd, even", 388:15487), the pages of
 /// Manage Pages, Insert PDF Pages of PageMaster, the cuts of Split. Unlike the page selection
-/// of the tools over a set of pages (PDFDocumentToolPageSelection, tools.md 9.6) the order of
+/// of the tools over a set of pages (PDFDocumentToolPageSelection) the order of
 /// the text is the order of the pages.
 ///
 /// Syntax: items separated by commas, spaces around them are ignored; ASCII only (the binder

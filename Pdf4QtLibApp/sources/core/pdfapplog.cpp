@@ -320,7 +320,6 @@ bool PDFAppLogHelper::openForAppend(QFile& file, const QString& filePath)
 QByteArray PDFAppLogHelper::createLine(const QDateTime& time, const char* type, const char* category, const QString& message)
 {
     // More instances append to the file of the day: whole lines with the process id
-    // (newapplication.md, Logs)
     QByteArray line = time.toString(Qt::ISODateWithMs).toUtf8();
     line += " [";
     line += QByteArray::number(QCoreApplication::applicationPid());

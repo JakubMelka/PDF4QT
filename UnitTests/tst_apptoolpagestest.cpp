@@ -1947,8 +1947,8 @@ void AppToolPagesTest::pagesNeedAssemble()
 void AppToolPagesTest::marksSurviveWholeFileRewrite()
 {
     // An assistant runs Optimize Structure (keep) below the open Remove Pages: the whole file is
-    // written again and Shrink object storage renumbers the objects (tools.md 4, "Renumbers objects
-    // without gaps"). No page is removed or moved, so every mark stays on its page (owner
+    // written again and Shrink object storage renumbers the objects.
+    // No page is removed or moved, so every mark stays on its page (owner
     // 2026-11-06: only a page, which no longer exists, loses its mark)
     using H = PagesGuiHelper;
     AppToolShellFixture fixture(QSize(1440, 960));
@@ -2071,10 +2071,9 @@ void AppToolPagesTest::selectionOfThumbnailsAtOpen_data()
 
 void AppToolPagesTest::selectionOfThumbnailsAtOpen()
 {
-    // tools.md "Operace v panelu Thumbnails (E2)", 9.6: a tool started from the catalog takes
-    // the pages selected in the panel Thumbnails as its preselected range (owner 2026-11-07:
-    // three pages selected in Thumbnails, the mode Selected of the tool has them, not the
-    // current page)
+    // A tool started from the catalog takes the pages selected in the panel Thumbnails as its
+    // preselected range (owner 2026-11-07: three pages selected in Thumbnails, the mode
+    // Selected of the tool has them, not the current page)
     QFETCH(QString, toolId);
     using H = PagesGuiHelper;
     AppToolShellFixture fixture(QSize(1440, 960));
@@ -2272,7 +2271,7 @@ void AppToolPagesTest::gridTileSize()
 
 void AppToolPagesTest::gridPicturesOfHostilePages()
 {
-    // Hostile pages in the page grid (phase2_common.md, checklist 2): a media box without a
+    // Hostile pages in the page grid (checklist 2): a media box without a
     // width, a huge one, a damaged content stream, contents of a wrong type. Each visible tile
     // gets its picture (a page, which cannot be drawn, is white), the drawable content is
     // drawn: the red fill of the page (ISO 32000-2, 8.6.8 rg, 8.5.3.1 re, 8.5.3.3 f), also

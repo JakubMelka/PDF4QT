@@ -730,7 +730,7 @@ void PDFAppEditContentStructureTabService::showMoreTypesMenu(const QPoint& globa
         PDFDeferredDeletion::retire(old);
     }
 
-    // No frame (zadani.md 2.9): built as the menu Tag as - every offered type, the categories separated
+    // No frame: built as the menu Tag as - every offered type, the categories separated
     QWidget* dialogParent = m_context->getDialogParent();
     QMenu* menu = new QMenu(dialogParent ? dialogParent->window() : nullptr);
     menu->setObjectName(QStringLiteral("editContentStructureMoreTypes"));
@@ -2316,7 +2316,7 @@ PDFAppEditContentStructureTab::PDFAppEditContentStructureTab(PDFAppEditContentCo
     scopeLayout->addStretch(1);
     layout->addLayout(scopeLayout);
 
-    // A document without a structure (no frame, zadani.md 2.9): the text and the first action
+    // A document without a structure (no frame): the text and the first action
     PDFAppParagraph* empty = new PDFAppParagraph(PDFThemeFonts::getFont(QFont::Normal, 11), 13, PDFThemeColors::TextTertiary, this);
     empty->setObjectName(QStringLiteral("editContentStructureEmpty"));
     m_emptyText = empty;
@@ -3327,7 +3327,7 @@ public:
     }
 };
 
-/// The entry of the tab Structure (zadani_gui.md 4.18)
+/// The entry of the tab Structure
 class PDFAppEditContentStructureTabEntry : public PDFAppEditContentDescribedTabEntry
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentStructureTabEntry)

@@ -46,11 +46,9 @@ namespace pdf
 class PDFAppEditContentContext;
 class PDFAppEditContentRegistry;
 
-// Edit Content, stage E3, package P33 (images and SVG). Plan: zadani_gui.md 4.16 (the rows Image and "crop of an
-// image", "a drop from outside onto the canvas"), 4.22 (a picture of the clipboard), 4.27 ("the file of an image
-// cannot be read"); the frames -image-place, -image-selected, -image-crop; the core: pdfcontentimages.h (the source:
-// the file is read ONCE, at the placement), pdfcontentpaintdevice.h (an SVG as paths), pdfcontentcommands_images.h.
-// This file registers
+// Edit Content, stage E3, package P33 (images and SVG). The frames -image-place, -image-selected, -image-crop; the
+// core: pdfcontentimages.h (the source: the file is read ONCE, at the placement), pdfcontentpaintdevice.h (an SVG as
+// paths), pdfcontentcommands_images.h. This file registers
 //  - the tool Image (I): the file dialog (PDFAppFileDialogs::requestOpenImageFileName, never a nested loop), the
 //    file read in the worker of the service (a failure: a notice, back to Select), then the ghost of the image - a
 //    click places it at its size, a drag sets its frame (the proportions kept; PDFAppEditContentTool::snapRectangle).
@@ -65,10 +63,9 @@ class PDFAppEditContentRegistry;
 //    requested from the event loop;
 //  - the actions IMAGE_REPLACE, IMAGE_CROP, IMAGE_SAVE of the buttons of the card Image;
 //  - the service PDFAppEditContentImageService (below), which holds what the tools, the cards and the actions share.
-// The paste of a picture of the clipboard (zadani_gui.md 4.22: "an image -> AddImage") is in
-// pdfappeditcontentclipboard.cpp, which this package owns in this stage for that one case; it calls placePicture of
-// this file (the bytes of the picture as a drop at the center of the visible part). The classes of the tools and the
-// entries are private to the .cpp.
+// The paste of a picture of the clipboard ("an image -> AddImage") is in pdfappeditcontentclipboard.cpp, which this
+// package owns in this stage for that one case; it calls placePicture of this file (the bytes of the picture as a drop
+// at the center of the visible part). The classes of the tools and the entries are private to the .cpp.
 
 /// The entries of this file for the registry (see above)
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentImageTools
@@ -78,7 +75,7 @@ public:
 
     static void registerParts(PDFAppEditContentRegistry* registry);
 
-    /// The command AddImage of a decoded picture (a picture of the clipboard or a dropped one; zadani_gui.md 4.22)
+    /// The command AddImage of a decoded picture (a picture of the clipboard or a dropped one)
     /// centered at a point of the page, at 72 dpi (one pixel one point, the size bounded as a page side), into the
     /// edited root. nullptr, when the picture is refused: the notice of the tool says why (shown here).
     static PDFContentCommandPointer createPictureCommand(PDFAppEditContentContext* context, const QImage& picture, const QPointF& pageCenter);
@@ -128,7 +125,7 @@ public:
 ///   reading at a time: a request while a file is being read (the tool Image, a drop, Replace...) is refused with a
 ///   notice, nothing is lost silently. The result comes back to the member slot of the watcher (a child of this
 ///   object); a retired service gets nothing (retire disconnects the watcher, the slot asks the sender and the
-///   retirement; the job ends in the pool and its result is dropped). A failure is a notice (zadani_gui.md 4.27); the
+///   retirement; the job ends in the pool and its result is dropped). A failure is a notice; the
 ///   parts of an SVG left out are a notice too.
 /// - A drop (a file, or the bytes of a picture of the clipboard or of a drop - placePicture) is placed at its point
 ///   only when the page, the edited container, the edited root and the session are still the ones of the drop and

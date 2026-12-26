@@ -439,7 +439,7 @@ void PDFAppOcrPanelPart::createSettingsPage(QWidget* page, QVBoxLayout* layout)
     m_againSlot = againSlot;
     PDFAppOcrFeatures::apply(againSlot, PDFAppOcrFeature::Recognition);
 
-    // The full-width Secondary button and its note (navrh.md 1.5, item 3)
+    // The full-width Secondary button and its note
     QPushButton* againButton = new QPushButton(PDFThemeIcons::getIcon(QStringLiteral("play")), QString(), againSlot);
     againButton->setObjectName(QStringLiteral("ocrRecognizeAgain"));
     againLayout->addWidget(againButton);
@@ -860,7 +860,7 @@ void PDFAppOcrPanelPart::updateAgain()
         return;
     }
 
-    // Only with a result (navrh.md 1.5, item 3); the count is the plan of the checked pages, or the
+    // Only with a result; the count is the plan of the checked pages, or the
     // pages of a stopped run without a result
     // (a rerun of the review keeps the button, disabled while it runs)
     const PDFOCRPhase phase = getShownPhase();

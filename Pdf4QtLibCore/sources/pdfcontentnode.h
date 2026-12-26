@@ -42,8 +42,7 @@
 namespace pdf
 {
 
-// Edit Content, stage E0, package P02 (tree and state). Plan: zadani_jadro.md 4.2 (model), 4.3
-// (identifiers, what is opaque), zadani_overeni.md 6.2 (limits), 6.3 (threads). After stage E0
+// Edit Content, stage E0, package P02 (tree and state). After stage E0
 // this file is changed only by the coordinator.
 
 // Threads and ownership of the plain types of this header (PDFContentNodeId,
@@ -90,7 +89,7 @@ struct PDFContentContainerKey
     std::strong_ordering operator<=>(const PDFContentContainerKey&) const = default;
 };
 
-/// Kind of a node (zadani_jadro.md 4.2)
+/// Kind of a node
 enum class PDFContentNodeKind
 {
     Root,           ///< The whole container
@@ -388,7 +387,7 @@ using PDFContentContainerPointer = std::shared_ptr<const PDFContentContainer>;
 class PDF4QTLIBCORESHARED_EXPORT PDFContentContainer
 {
 public:
-    /// Limits (zadani_overeni.md 6.2): exceeding one never refuses the page
+    /// Limits: exceeding one never refuses the page
     static constexpr int MAXIMUM_DEPTH = 256;                       ///< Deeper content is one opaque node up to its end
     static constexpr size_t MAXIMUM_OPERATION_COUNT = 5000000;      ///< Above it the whole container is one opaque node
     static constexpr size_t MAXIMUM_OPERAND_COUNT = 100000;         ///< Operands of one operation; above it the operation is opaque
@@ -406,7 +405,7 @@ public:
         QRectF boundingBox;                             ///< Page: the media box; Form, PatternCell: /BBox
         QTransform matrix;                              ///< Form, PatternCell: /Matrix; identity for a page
         PDFInteger structuralParentKey = -1;            ///< /StructParents of the page or of the form; -1 = none
-        QByteArray fingerprint;                         ///< Hash of the decoded bytes of the streams and of the references of the resource dictionaries (zadani_jadro.md 4.6); of a form or a pattern: its own stream and its own /Resources only, never the resources it inherits from a page
+        QByteArray fingerprint;                         ///< Hash of the decoded bytes of the streams and of the references of the resource dictionaries; of a form or a pattern: its own stream and its own /Resources only, never the resources it inherits from a page
         std::vector<PDFContentIssue> issues;
         bool isReadOnly = false;                        ///< A stream could not be decoded (or a pasted form: the issue PastedForm): shown, never changed, never written
         bool isColorIgnored = false;                    ///< The cell of an uncolored tiling pattern (/PaintType 2): color operators written into it have no effect
@@ -514,7 +513,7 @@ public:
     /// The answer is about the node itself: the nodes inside of an unclosed node are not unclosed
     /// by that, the caller walks up, when it needs it.
     ///
-    /// What the model does with it (zadani_jadro.md 4.4, R-7: a missing Q, ET or EMC is not added
+    /// What the model does with it (R-7: a missing Q, ET or EMC is not added
     /// until the node is changed):
     ///  - a container, which is not changed, is written byte for byte: nothing is added;
     ///  - PDFContentContainerEditor::build gives an unclosed node its closing operators as
@@ -610,7 +609,7 @@ private:
 
 /// The difference of two versions of a container: what a command changed, in a size proportional
 /// to the change - the nodes the command named or created and their operations - and not to the
-/// container (zadani_jadro.md 4.5: a command holds the difference, not a snapshot of a page).
+/// container (a command holds the difference, not a snapshot of a page).
 /// A command keeps it for undo and redo instead of the two versions: a version of a container
 /// has an index of all its nodes and a root with all its children, which no other version
 /// shares.

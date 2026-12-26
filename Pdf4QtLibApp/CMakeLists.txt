@@ -20,7 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# Library of the new application PDF4QT (roadmap/newapplication.md): the
+# Library of the new application PDF4QT: the
 # storage (SQLite in WAL, sources/storage), the core of the application (setting
 # definitions, command registry, command line, forwarding to a running instance,
 # logs, application context - sources/core) and the window shell with the router

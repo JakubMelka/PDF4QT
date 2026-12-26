@@ -142,7 +142,7 @@ private:
     QPointer<PDFAppEditContentContext> m_context;
 };
 
-/// The rows of the tree (frame 0.2 of pe4_figma_texts.md: the eye of the editor at x = 6, the icon at x = 28 moved by
+/// The rows of the tree (the eye of the editor at x = 6, the icon at x = 28 moved by
 /// 18 per level - the eye stays -, the name Medium 12, the count Regular 11 text/tertiary right-aligned, the lock 12 px
 /// after the count; a label of /Order with chevron-down 12 in the icon column, "Not in a layer" with ban 14; the row of
 /// a drop target filled bg/accent-subtle with a 1.5 px border/focus frame, frame -layers-assign)
@@ -889,7 +889,7 @@ void PDFAppEditContentLayersService::requestDelete(PDFObjectReference layer)
         m_usageWatcher = nullptr;
     }
 
-    // The dialog opens at once (zadani.md 12.2, QE.5); the uses of the groups are collected in a worker meanwhile - the
+    // The dialog opens at once (QE.5); the uses of the groups are collected in a worker meanwhile - the
     // number of the pages is shown and the buttons of the deletion are enabled, when they are there
     m_deleteLayer = layer;
     m_deleteUsage.reset();
@@ -951,7 +951,7 @@ void PDFAppEditContentLayersService::openDeleteDialog()
 
     m_deleteMode = PDFContentLayerContentMode::KeepContent;
 
-    // No frame (zadani.md 2.9): built after -clear-confirm - Cancel (Primary, leading), Keep Content, Delete Content; the
+    // No frame: built after -clear-confirm - Cancel (Primary, leading), Keep Content, Delete Content; the
     // two buttons of the deletion wait for the uses
     const QString title = tr("Delete layer “%1”?").arg(PDFContentLayers::getDisplayName(*layer));
     const QString text = tr("The pages, which use the layer, are being counted…");
@@ -1134,7 +1134,7 @@ PDFAppEditContentLayersTab::PDFAppEditContentLayersTab(PDFAppEditContentContext*
     connect(m_tree.data(), &QWidget::customContextMenuRequested, this, &PDFAppEditContentLayersTab::onContextMenuRequested);
     if (context)
     {
-        // A name typed in the row is given before Undo, Apply, a switch of the page or of the tool (zadani_gui.md 4.19)
+        // A name typed in the row is given before Undo, Apply, a switch of the page or of the tool
         PDFDeferredDeletion::connect(context, &PDFAppEditContentContext::pendingEditsCommitRequested, this, &PDFAppEditContentLayersTab::onPendingEditsCommitRequested);
 
         // R24-7: Preview switched on (a run started) while the name is typed - the name is given while the editing is
@@ -2155,7 +2155,7 @@ private:
 };
 
 /// The link of the marks to the service, the selection and the context: a QObject child of the scene, which forwards
-/// their signals to the item (the item is no QObject, zadani_gui.md 4.14). The scene deletes its items before its
+/// their signals to the item (the item is no QObject). The scene deletes its items before its
 /// children: the item clears the pointer in its destructor.
 class PDFAppEditContentLayersMarksLink : public QObject
 {
@@ -2233,7 +2233,7 @@ public:
     }
 };
 
-/// The entry of the tab Layers (zadani_gui.md 4.18)
+/// The entry of the tab Layers
 class PDFAppEditContentLayersTabEntry : public PDFAppEditContentDescribedTabEntry
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentLayersTabEntry)

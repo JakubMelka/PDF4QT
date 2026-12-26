@@ -32,8 +32,7 @@
 namespace pdf
 {
 
-// Edit Content, stage E0, package P03. Plan: zadani_jadro.md 4.5 (undo stack); zadani.md QE.12,
-// RE-16.
+// Edit Content, stage E0, package P03. Decisions QE.12, RE-16.
 
 /// The undo stack of a session: one stack for the whole tool over all pages. It only stores
 /// the executed commands and the position; applying and reverting is done by the session

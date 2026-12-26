@@ -39,9 +39,8 @@ namespace pdf
 class PDFContentEditSession;
 class PDFContentFragment;
 
-// Edit Content, stage E0, package P03 (session, undo, basic commands). Plan: zadani_jadro.md 4.5
-// (table of commands), 4.4 (R-1, R-2, R-3, R-5, R-6), 4.12 (consistency of the structure). The
-// commands of the later stages live in their own files pdfcontentcommands_<area>.*, which
+// Edit Content, stage E0, package P03 (session, undo, basic commands). Rules R-1, R-2, R-3, R-5,
+// R-6. The commands of the later stages live in their own files pdfcontentcommands_<area>.*, which
 // register their JSON types here (PDFContentCommandFactory::registerType).
 
 // Threads and ownership of the plain types of this header (PDFContentNodeReference,
@@ -58,8 +57,8 @@ struct PDFContentNodeReference
     auto operator<=>(const PDFContentNodeReference&) const = default;
 };
 
-/// The painting of a path or of a text switched on or off by set_appearance (zadani_gui.md 4.19,
-/// the check boxes Fill and Stroke of the card Fill and stroke): a value of each switch the
+/// The painting of a path or of a text switched on or off by set_appearance (the
+/// check boxes Fill and Stroke of the card Fill and stroke): a value of each switch the
 /// command sets, no value for a switch it leaves as it is
 struct PDFContentPaintSwitches
 {
@@ -105,7 +104,7 @@ struct PDFContentChange
 class PDF4QTLIBCORESHARED_EXPORT PDFContentCommand
 {
 public:
-    /// Limits against growth (zadani_overeni.md 6.2). A command over a limit is refused with a
+    /// Limits against growth. A command over a limit is refused with a
     /// text and the model stays unchanged; a limit never makes a page unreadable.
     ///
     /// MAXIMUM_NODES_OF_COMMAND: the nodes one command names, and the nodes one command creates
@@ -219,7 +218,7 @@ class PDF4QTLIBCORESHARED_EXPORT PDFContentCommandFactory
 public:
     PDFContentCommandFactory() = delete;
 
-    /// JSON types of the commands (zadani_jadro.md 4.5): stage E0
+    /// JSON types of the commands: stage E0
     static constexpr const char* TYPE_DELETE = "delete";
     static constexpr const char* TYPE_TRANSFORM = "transform";
     static constexpr const char* TYPE_REORDER = "reorder";
@@ -287,7 +286,7 @@ public:
     enum class ReorderMode
     {
         FollowParent,       ///< A drag of a row in the tree: the node belongs to its new parent (it leaves its sequence, layer wrap)
-        KeepLayerAndTag     ///< Bring to Front / Send to Back / alignment: the layer and the tag stay (zadani_jadro.md 4.4 R-2, 4.12)
+        KeepLayerAndTag     ///< Bring to Front / Send to Back / alignment: the layer and the tag stay (R-2)
     };
 
     /// Removes nodes (R-3 residual state; consistency of the structure). A direct delete of a
@@ -332,7 +331,7 @@ public:
     static PDFContentCommandPointer createTransformEach(std::vector<PDFContentNodeReference> nodes, std::vector<QTransform> matrices,
                                                         TransformEachOperation operation = TransformEachOperation::Transform);
 
-    // ---- stage E3: the resize of a path (zadani.md 12.2, QE.6; the whole contract: pdfcontentshapes.h) ----
+    // ---- stage E3: the resize of a path (QE.6; the whole contract: pdfcontentshapes.h) ----
 
     /// Resizes nodes by a matrix of the default space of their container: the command of the resize
     /// by the handles of the selection, of the fields W and H, of a flip (and, with one matrix per

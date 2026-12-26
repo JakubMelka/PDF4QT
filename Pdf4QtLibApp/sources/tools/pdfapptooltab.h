@@ -39,14 +39,14 @@ class PDFAppDocumentChoiceDialog;
 class PDFAppToolInputList;
 class PDFAppToolTabPage;
 
-/// The own tab of a tool (plan of step 2 of phase 2, 4.1; tools.md 9.3 point 4): Merge
+/// The own tab of a tool (plan of step 2 of phase 2, 4.1): Merge
 /// "Merge ●" (378:1049), Blank PDF "New document" (337:1976, K1). The route of the tab is
 /// /tool/{toolId}/{instanceId}, the instance id has the form of a document id (128 bits of
 /// randomness, R19); the tab shows only the page of its route (PDFAppToolTabPage).
 ///
 /// Title and icon: the GUI of the tool (PDFDocumentToolGUI::getOwnTabTitle / getOwnTabIconName),
 /// the catalog before the shell exists. The dot (K16): the GUI has a loss text (the list of
-/// the inputs is not empty). The progress of a run is shown on the tab (tools.md 9.3 point 15).
+/// the inputs is not empty). The progress of a run is shown on the tab.
 /// The tab is never stored in the session or in a workspace (getOpenDocuments skips it).
 ///
 /// Ownership (checklist point 1): the window owns the tab (deleteLater by closeTab); the tab
@@ -194,8 +194,9 @@ public:
     /// The questions of the close of the tab (see PDFAppToolTab::requestTabClose; A0: shown, never exec): a run asks
     /// close-running (Stop and Leave stops it), the own question of the tool (PDFDocumentToolGUI::
     /// requestOwnTabClose), else K16 (the loss text). Pending: the page reports by \p flow->finishStep(this page).
-    /// A run of a tool with unsaved work (PDFDocumentToolShell::hasWorkToAsk) is not asked about: it is stopped and the
-    /// question is the one about the work.
+    /// A run of a tool with unsaved work (PDFDocumentToolShell::hasWorkToAsk) or with a loss text (a list of files) is
+    /// not asked about: it is stopped and the question is the one about the work; the user, who stays, is told by a
+    /// message of the status bar.
     virtual PDFAppLeaveResult requestClose(PDFAppLeaveFlow* flow) override;
 
     /// finishLeave; work, which exists only in the tool and which no answer has seen (a page, which the scanner has
@@ -213,8 +214,8 @@ public:
     /// A question of the leave of this page or of its shell is open
     virtual bool isQuestionOpen() const override;
 
-    /// The tool has a loss text (K16; the own tab asks with it) while it is edited; its unsaved work (PDFDocumentToolShell::
-    /// hasWorkToAsk) is there while it runs and while its result is decided too
+    /// The tool has a loss text (K16; the own tab asks with it) or unsaved work (PDFDocumentToolShell::hasWorkToAsk):
+    /// while it is edited, while it runs and while its result is decided
     virtual bool hasUnsavedWork() const override;
 
     /// The question of an own tab with a list of files (owner 2026-11-20, IPDFAppToolOwnTabQuestion): "Discard the
@@ -302,6 +303,7 @@ private:
     bool m_isLeavingTool = false;   ///< requestClose runs for requestLeave: only the tool closes, the tab stays
     bool m_isLeaveAnswered = false;     ///< The question of the close of the tab was answered by closing (owner 2026-11-24: final)
     bool m_isLeaveRunStopped = false;   ///< The answer was Stop and Leave: the end of the stopped run is no work of the user
+    bool m_isRunStoppedToAsk = false;   ///< This leave has stopped the run before the question about the work: the user, who stays, is told
     bool m_isCanceledLeaveQueued = false;   ///< onCanceledLeaveQueued is posted
     QString m_leaveAnsweredWork;        ///< getLeaveWorkSignature at the answer (later work keeps the tab)
 };

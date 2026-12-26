@@ -36,10 +36,10 @@
 namespace pdf
 {
 
-// Edit Content, stage E0, package P06 (text layout, reading only). Plan: zadani_jadro.md 4.7 (first
-// part), 5.2; zadani.md KE.19, KE.24, RE-8. The layout follows ISO 32000-2, 9.4.4 with the widths
-// of the font dictionary; it does not take positions from PDFPageContentProcessor (the processor
-// takes the advance of an embedded simple font from the font program - NOTES.txt 9.4.4).
+// Edit Content, stage E0, package P06 (text layout, reading only). Decisions KE.19, KE.24, RE-8. The
+// layout follows ISO 32000-2, 9.4.4 with the widths of the font dictionary; it does not take
+// positions from PDFPageContentProcessor (the processor takes the advance of an embedded simple font
+// from the font program - NOTES.txt 9.4.4).
 
 /// The text state a show operator uses (ISO 32000-2, 9.3, Table 102)
 ///
@@ -154,7 +154,7 @@ public:
     /// dictionary (getDictionaryWidth), else - for a Type 1 font with one of the standard 14 names
     /// (also the alternative names PDFSimpleFont::getStandardFontType knows) without /Widths - the
     /// width of the glyph name of the code in the AFM files of Adobe (PDFStandardFontMetrics::
-    /// getCodeWidth; zadani.md 12.4, the owner's decision QE.14; ISO 32000-2, 9.6.2.2: the widths
+    /// getCodeWidth, the owner's decision QE.14; ISO 32000-2, 9.6.2.2: the widths
     /// of such a font are known to the reader). No value: neither has one (also a glyph name, which
     /// is not in the AFM file, and every other font without widths).
     /// Threads: any (the AFM data are immutable after their one-time protected load).

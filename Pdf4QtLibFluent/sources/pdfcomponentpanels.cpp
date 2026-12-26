@@ -278,7 +278,7 @@ void PDFToolBarField::paintEvent(QPaintEvent* event)
         suffixRect.moveLeft(width() - insets.right() - valueWidth - gap - suffixWidth);
     }
 
-    // The painter has the direction of the widget, the alignment is absolute (components.md 6.6)
+    // The painter has the direction of the widget, the alignment is absolute
     QPainter painter(this);
     const PDFThemeColors::Color color = isEnabled() ? PDFThemeColors::TextMuted : PDFThemeColors::TextDisabled;
     const Qt::Alignment alignment = (layoutDirection() == Qt::RightToLeft ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignAbsolute;
@@ -521,7 +521,7 @@ void PDFKeyValueList::paintEvent(QPaintEvent* event)
 
     // The painter has the direction of the widget (the base direction of the
     // texts), the alignments are absolute: the key at the leading edge of its
-    // column, the value at the trailing edge (components.md 6.6)
+    // column, the value at the trailing edge
     QPainter painter(this);
     painter.setLayoutDirection(layoutDirection());
     const bool isRightToLeft = layoutDirection() == Qt::RightToLeft;
@@ -562,8 +562,8 @@ void PDFKeyValueList::paintEvent(QPaintEvent* event)
             PDFStylePainter::strokeEllipseInside(&painter, dot, borderColor, 1.0);
         }
 
-        // The value is data: its base direction is the one of the whole value
-        // (components.md 6.6), elided as the other components (no space before the
+        // The value is data: its base direction is the one of the whole value,
+        // elided as the other components (no space before the
         // ellipsis; a path of a file in the middle, so its extension stays visible, a
         // folder by its folders)
         const QString value = PDFComponentPainter::elidedTextOfKind(m_rows[i].value, valueFont, valueRect.width(), m_rows[i].valueKind);
@@ -1549,7 +1549,7 @@ PDFPageRange::Result PDFPageRange::parse(const QString& text, int pageCount)
 
         if (lower > upper)
         {
-            // Tools.md 10.3 point 38, K7.3 of step 7 of phase 2 (492:105816)
+            // K7.3 of step 7 of phase 2 (492:105816)
             result.errorMessage = tr("The first page (%1) is after the last page (%2).").arg(lower).arg(upper);
             break;
         }
@@ -2616,7 +2616,7 @@ void PDFContinueWith::setSelectionCaption(const QString& pattern)
 
 QString PDFContinueWith::getDefaultSelectionCaption() const
 {
-    // tools.md 9.3 item 12: "Add Page Numbers starts on the new document after Merge finishes successfully."
+    // "Add Page Numbers starts on the new document after Merge finishes successfully."
     return m_currentToolName.isEmpty() ? tr("%1 starts on the new document after this tool finishes successfully.")
                                        : tr("%1 starts on the new document after %2 finishes successfully.");
 }

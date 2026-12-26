@@ -41,11 +41,11 @@
 namespace pdf
 {
 
-/// THE TEXTS OF BATCH RECOGNIZE TEXT (frames convert-ocr-batch*, navrh.md 2.11 and the tables of chapter 3): pure
-/// functions from the values of the job and of the settings to the texts of the tab. No widget, no state. A name of a
-/// file is plain text everywhere it is shown and is elided (elideName) before it goes into a sentence, so a long name
-/// never widens a dialog or a card; in a sentence it is isolated (PDFAppPlainText::isolate, U+2068 ... U+2069), so a
-/// bidirectional control in the name does not reorder the sentence.
+/// THE TEXTS OF BATCH RECOGNIZE TEXT (frames convert-ocr-batch*): pure functions from the values of the job and of the
+/// settings to the texts of the tab. No widget, no state. A name of a file is plain text everywhere it is shown and is
+/// elided (elideName) before it goes into a sentence, so a long name never widens a dialog or a card; in a sentence it
+/// is isolated (PDFAppPlainText::isolate, U+2068 ... U+2069), so a bidirectional control in the name does not reorder
+/// the sentence.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrBatchTexts
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppOcrBatchTexts)

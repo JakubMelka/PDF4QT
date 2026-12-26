@@ -69,10 +69,9 @@ class PDFContentEditSession;
 class PDFTreeView;
 struct PDFContentChange;
 
-// Edit Content, stage E5, package P52a (the tab Structure). Plan: zadani_gui.md 4.18 (Structure); zadani.md 2.9; the
-// frames -structure, -structure-move, -structure-tag-selection (the left panel), -structure-artifact,
-// -structure-reading-order (the left panel) - texts and measures in pe5_figma_texts.md, the decisions of the
-// coordinator of 2026-12-07 in pe5_packages.md ("The frames against the plan"). Core: pdfcontentstructure.h (the
+// Edit Content, stage E5, package P52a (the tab Structure). The frames -structure, -structure-move,
+// -structure-tag-selection (the left panel), -structure-artifact, -structure-reading-order (the left panel), with the
+// decisions of the coordinator of 2026-12-07. Core: pdfcontentstructure.h (the
 // model), pdfcontenttagging.h (contract 7), pdfcontentcommands_structure.h (contracts 1 - 5), pdfcontentstructuretypes.h.
 // THE SKELETON K5 wrote this text and a registration, which registers nothing; P52a writes the classes into this
 // header and its .cpp (a header with Q_OBJECT ends its .cpp with #include "moc_pdfappeditcontentpanels_structure.cpp").
@@ -125,7 +124,7 @@ struct PDFContentChange;
 //        by PDFContentStructureModel::MAXIMUM_DEPTH, one visited set for the whole filter); "document" shows every
 //        element. The rows Artifacts and Not tagged are of the shown page in both.
 //      - LARGE TREES: the item model is lazy by nature (rowCount and index read the children of ONE element of the
-//        snapshot), so nothing is built per element in advance. Above 500 000 elements (zadani_gui.md 4.18) the
+//        snapshot), so nothing is built per element in advance. Above 500 000 elements the
 //        filter "page" is still computed from the items of the page only; "document" shows the tree level by level
 //        (canFetchMore / fetchMore in blocks of 1000 children per parent), expandAll is disabled, and the text
 //        search of the tab, when the frame has one, runs in the ONE job above over the immutable snapshot.
@@ -152,10 +151,10 @@ struct PDFContentChange;
 //        drop onto the row Artifacts is MarkArtifact (generic); onto the row Not tagged Untag.
 //        dropMimeData ONLY records the request and returns FALSE; the command is created and executed by a queued
 //        slot from the event loop (PDFAppEditContentContext::requestExecute), which checks again that the session,
-//        the elements and the nodes still exist (CLAUDE.md, item views; zadani_overeni.md chapter 8 names the
-//        mutation "dropMimeData executes the command itself" - the lifetime scenario contentstructuredropretire
-//        must fail under ASan with it). While a drag is over a row, the row is drawn as the drop target and the
-//        status text of the frame -structure-move is set (setPartStatusText with isShownOverTools).
+//        the elements and the nodes still exist (CLAUDE.md, item views; with the mutation "dropMimeData executes the
+//        command itself" the lifetime scenario contentstructuredropretire must fail under ASan). While a drag is over a
+//        row, the row is drawn as the drop target and the status text of the frame -structure-move is set
+//        (setPartStatusText with isShownOverTools).
 //      - THE CONTEXT MENU of a tag row is PDFAppEditContentMenuIds::TAG_ROW (requestContextMenu from the event
 //        loop): New Tag > (TAG_NEW with the choices of the types), Remove Tag (TAG_REMOVE, registered by P52b),
 //        Select on Page (TAG_SELECT_ON_PAGE, P52b). P52a registers TAG_NEW; a row of an action, which is not
@@ -411,7 +410,7 @@ public:
     /// The object rows under Artifacts and under Not tagged (the bound of the form rows of the tab Objects)
     static constexpr int MAXIMUM_OBJECT_ROWS = 1000;
 
-    /// Above this number of elements the scope Whole document loads the tree level by level (zadani_gui.md 4.18)
+    /// Above this number of elements the scope Whole document loads the tree level by level
     static constexpr size_t LEVEL_BY_LEVEL_ELEMENTS = 500000;
 
     /// The rows of the children of one parent fetched at a time, level by level

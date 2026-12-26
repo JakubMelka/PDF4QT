@@ -201,7 +201,7 @@ At the end, **Open Folder** shows the files. If some of them could not be writte
 
 Closing the tab, closing the window or opening another tool also leaves the tool. Whichever way you leave, the tool asks first when you have work in it that would be lost: pages turned but not confirmed, a drawn signature, marks for redaction, a list of files, scanned pages. The button that stays in the tool (for example **Keep Rotating**) returns to it, the button with the trash (for example **Discard Rotations**) throws the work away; some tools also offer to keep the work, for example **Save and Close** in Measure. Changed settings alone are not work, so no question comes for them.
 
-When a tool is making its result and you have such work, the job is stopped first and the same question comes. When you stay in the tool, you can start the job again. Without such work, or with only a list of files in the own tab of a tool, the question is *Stop … and leave the tool?* **Stop and Leave** ends it and writes nothing, **Keep Running** lets it finish. Closing the whole window ends such a job in the tab of a document without a question.
+When a tool is making its result and you have such work, the job is stopped first and the same question comes. When you stay in the tool, you can start the job again. A message in the status bar reminds you of it. Without such work the question is *Stop … and leave the tool?* **Stop and Leave** ends it and writes nothing, **Keep Running** lets it finish. Closing the whole window ends such a job in the tab of a document without a question.
 
 ## When a tool refuses the document
 

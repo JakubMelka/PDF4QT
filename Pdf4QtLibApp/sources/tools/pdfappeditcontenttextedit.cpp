@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E2, package P22 (text on the canvas): typing in a text - the controller of typing (the service
-// TEXT_EDITOR) and the one permanent typing item (zadani_gui.md 4.17).
+// TEXT_EDITOR) and the one permanent typing item.
 
 #include "pdfappeditcontenttextedit.h"
 
@@ -89,7 +89,7 @@ public:
         return PDFThemeManager::getInstance()->getColor(color);
     }
 
-    /// A key, which types its text (zadani_gui.md 4.17): a printable text without Ctrl, Alt or Meta, AltGr (Ctrl + Alt)
+    /// A key, which types its text: a printable text without Ctrl, Alt or Meta, AltGr (Ctrl + Alt)
     /// with a printable text allowed
     static bool isTextKey(const QKeyEvent* event)
     {
@@ -486,7 +486,7 @@ bool PDFAppEditContentTextEditor::beginTyping(const PDFContentNodeReference& tex
     PDFContentTextModel model = PDFContentTextCommands::getModel(context->getSession(), text);
     if (model.getEditability() != PDFContentTextEditability::Editable)
     {
-        // Typing disabled (zadani_gui.md 4.17): the double click only selects, the notice says why
+        // Typing disabled: the double click only selects, the notice says why
         if (context->getSelection()->getNodes() != std::vector<PDFContentNodeReference>{ text })
         {
             context->getSelection()->setNode(text);
@@ -1373,7 +1373,7 @@ bool PDFAppEditContentTextEditor::keyPress(QKeyEvent* event)
 
         case Qt::Key_Return:
         case Qt::Key_Enter:
-            // R10-13: Ctrl+Enter is Apply Changes of the shell (zadani_gui.md 4.20), never a line break
+            // R10-13: Ctrl+Enter is Apply Changes of the shell, never a line break
             if (modifiers.testFlag(Qt::ControlModifier))
             {
                 return false;
@@ -1383,7 +1383,7 @@ bool PDFAppEditContentTextEditor::keyPress(QKeyEvent* event)
 
         case Qt::Key_Tab:
         case Qt::Key_Backtab:
-            // Tab is not typed and does nothing (zadani_gui.md 4.17); Ctrl+Tab is the window's
+            // Tab is not typed and does nothing; Ctrl+Tab is the window's
             return !modifiers.testFlag(Qt::ControlModifier);
 
         default:
@@ -1544,7 +1544,7 @@ bool PDFAppEditContentTextEditor::paste()
         return false;
     }
 
-    // Reading the clipboard is hostile input (zadani_gui.md 4.22, zadani_overeni.md 6.2): the own format of P23 (its text),
+    // Reading the clipboard is hostile input: the own format of P23 (its text),
     // else the plain text - both bounded by their readers; a wrong text pastes nothing
     const QMimeData* mimeData = QGuiApplication::clipboard()->mimeData();
     QString clipboardText;
@@ -1656,7 +1656,7 @@ bool PDFAppEditContentTextEditor::setProperties(const PDFContentTextProperties& 
         const auto [first, count] = getSelection();
         if (count == 0)
         {
-            // Without a selection the card acts on the next typed character (zadani_gui.md 4.17)
+            // Without a selection the card acts on the next typed character
             PDFAppEditContentTextEditHelper::mergeProperties(&m_pendingProperties, properties, false);
             notifyChanged();
             return true;
@@ -2114,7 +2114,7 @@ bool PDFAppEditContentTextEditor::createNewText(const QString& text)
     options.fontSize = getNewTextFontSize();
     if (m_newTextWidth)
     {
-        // A block drawn by dragging wraps its lines (zadani_jadro.md 4.7, frame -text-new-box)
+        // A block drawn by dragging wraps its lines (frame -text-new-box)
         options.wrap.isEnabled = true;
         options.wrap.width = *m_newTextWidth;
         options.wrap.alignment = m_newTextAlignment;
@@ -2656,7 +2656,7 @@ void PDFAppEditContentTextEditor::onEditingAboutToStop()
 
 void PDFAppEditContentTextEditor::onSceneAboutToBeDeleted(QObject* object)
 {
-    // The end of the scene ends typing without a signal (order 1 and 2 of zadani_gui.md 4.14): only forget
+    // The end of the scene ends typing without a signal (order 1 and 2 of the destruction): only forget
     if (object == m_scene.data() || !m_scene)
     {
         m_scene = nullptr;
@@ -2731,7 +2731,7 @@ void PDFAppEditContentTextEditor::onModelChanged(const PDFContentChange& change)
 
     if (!isTouched && hasNodes && !m_isExecuting)
     {
-        // A command of another node or of another page (an undo of it): typing ends (zadani_gui.md 4.17). Never inside
+        // A command of another node or of another page (an undo of it): typing ends. Never inside
         // of the emission of modelChanged (the end switches the tool, which commits the cards): from the event loop.
         queueEnd();
         return;
@@ -3460,7 +3460,7 @@ void PDFAppEditContentTextEditItem::typingMousePress(QMouseEvent* event, const Q
         return;
     }
 
-    // The handles of the width of a wrapped text: a drag changes the width of the block (zadani_gui.md 4.17, "Zalamování");
+    // The handles of the width of a wrapped text: a drag changes the width of the block;
     // the leading one keeps the trailing edge in place; the pointer in the space of the text (R10 item 16)
     const PDFAppEditContentScene* scene = dynamic_cast<const PDFAppEditContentScene*>(this->scene());
     const qreal pixelSize = scene ? scene->getPixelSize() : 1.0;
@@ -3480,7 +3480,7 @@ void PDFAppEditContentTextEditItem::typingMousePress(QMouseEvent* event, const Q
         return;
     }
 
-    // A press right after a double click is a triple click: the line (zadani_gui.md 4.17)
+    // A press right after a double click is a triple click: the line
     const qint64 timestamp = qint64(event->timestamp());
     const bool isTripleClick = m_lastDoubleClick != 0 && timestamp - m_lastDoubleClick <= qint64(QApplication::doubleClickInterval());
     m_lastDoubleClick = 0;

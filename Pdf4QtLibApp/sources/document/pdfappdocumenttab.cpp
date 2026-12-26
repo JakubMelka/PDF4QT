@@ -688,7 +688,7 @@ void PDFAppDocumentTab::stopOperations(bool askedOnly)
 bool PDFAppDocumentTab::executeCommand(const QString& commandId)
 {
     // The shown page is asked first (a tool with its own canvas takes the zoom, the pages, the clipboard and Find
-    // while it is open; zadani_gui.md 4.20, way 2): a command the page handles is the page's alone - disabled, it
+    // while it is open): a command the page handles is the page's alone - disabled, it
     // is not executed by the handler of the document either. A page, which handles nothing (every page but such a
     // tool), changes nothing here.
     if (PDFAppPage* page = getPage())

@@ -30,9 +30,9 @@ namespace pdf
 
 class PDFAppEditContentRegistry;
 
-// Edit Content, stage E3, package P32 (the card Grid and units). Plan: zadani_gui.md 4.19, the row Grid and units
-// (nothing selected + Grid and Units... of the menu View: PDFAppEditContentContext::isCardRequested(GRID_AND_UNITS)),
-// 4.26 (stored options); the frame -grid-rulers: Units, Grid spacing, Origin, the check boxes Snap to the grid and
+// Edit Content, stage E3, package P32 (the card Grid and units). The row Grid and units
+// (nothing selected + Grid and Units... of the menu View: PDFAppEditContentContext::isCardRequested(GRID_AND_UNITS));
+// stored options; the frame -grid-rulers: Units, Grid spacing, Origin, the check boxes Snap to the grid and
 // Snap to guides (PDFAppEditContentOptions::UNITS, GRID_SPACING, GRID_ORIGIN, SNAP_TO_GRID, SNAP_TO_GUIDES). The
 // card changes options, no model: PDFAppEditContentCardEntry::isChangingModel is false. The card class is private
 // to the .cpp.

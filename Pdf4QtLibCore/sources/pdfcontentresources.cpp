@@ -21,8 +21,8 @@
 // SOFTWARE.
 
 // Edit Content, stage E0, package P01 (operations, resources, stream writer, ExtGState).
-// Plan: GUI_overhaul/edit_tool/zadani_jadro.md 4.2 (container), 4.4 R-4 (resources of a container).
-// Standard: ISO 32000-2, 7.8.3 (resource dictionaries), 7.3.7 (an entry with the value null
+// Rule R-4 (resources of a container). Standard: ISO 32000-2, 7.8.3 (resource dictionaries), 7.3.7
+// (an entry with the value null
 // is the same as no entry).
 
 #include "pdfcontentresources.h"

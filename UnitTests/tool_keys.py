@@ -188,9 +188,8 @@ REVIEWED = {
         'the tree Objects: Delete and Enter as on the page (getPageGroup, the command Delete), F2 does nothing'),
 }
 
-# Files, whose keys are not in the list yet: the package, which adds them (GUI_overhaul/phase2_briefs/
-# shortcuts_dialog_brief.md): KT1 - Organize Pages, Create & Convert without OCR, Add Page Numbers; KT2 - Protect & Sign,
-# Optimize without Compress, Review & Inspect, the three tools of Recognize Text.
+# Files, whose keys are not in the list yet: the package, which adds them: KT1 - Organize Pages,
+# Create & Convert without OCR, Add Page Numbers; KT2 - Protect & Sign, Optimize without Compress, Review & Inspect, the three tools of Recognize Text.
 OPEN = {
 }
 

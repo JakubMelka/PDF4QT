@@ -21,8 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E0, package P05 (document writer, tool, JSON): the tool edit.content of the
-// core (GUI_overhaul/edit_tool/zadani_jadro.md 4.6, zadani_overeni.md 7.1). The tool is not
-// registered in stage E0: only a direct call runs it.
+// core. The tool is not registered in stage E0: only a direct call runs it.
 //
 // A run of the mode apply works with a snapshot: the one of the panels (the parameter session),
 // or the one of a session of its own, which lives only inside of the run, loads the pages named
@@ -2369,7 +2368,7 @@ PDFDocumentToolParameterDefinitions PDFDocumentToolContent::getParameters() cons
     noPage.isNone = true;
     definitions.push_back(Definition::createPageSelection(tr, QString::fromLatin1(PARAMETER_SKIP_PAGES), QT_TR_NOOP("Skipped pages"), QT_TR_NOOP("Pages, which are not written"), noPage).setPanelOnly(true).setStored(false));
 
-    // The options of the display of the editor (zadani_gui.md 4.26: the menu View, the cards
+    // The options of the display of the editor (the menu View, the cards
     // Grid and units and Preview, the left panel): the last values of the tool, given only by
     // the panels and never in MCP; apply and list do not read them
     PDFDocumentToolParameterDefinitions options;
@@ -2400,7 +2399,7 @@ PDFDocumentToolParameterDefinitions PDFDocumentToolContent::getParameters() cons
     options.push_back(Definition::createString(tr, QString::fromLatin1(PARAMETER_PREVIEW_PAPER_COLOR), QT_TR_NOOP("Paper color"), QT_TR_NOOP("The color of the paper of the preview as #rrggbb"), QStringLiteral("#ffffff")).setPanelOnly(true).setMaximumLength(9));
     options.push_back(Definition::createString(tr, QString::fromLatin1(PARAMETER_LEFT_TAB), QT_TR_NOOP("Left panel tab"), QT_TR_NOOP("The tab of the left panel shown when the tool opens"), QStringLiteral("objects")).setPanelOnly(true).setMaximumLength(64));
 
-    // Stage E3 (zadani_gui.md 4.26): the snapping to the guides and the appearance of the next shape (the frames
+    // Stage E3: the snapping to the guides and the appearance of the next shape (the frames
     // -grid-rulers, -menus-shape); the panels write and read the colors and the dash as texts
     options.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_SNAP_TO_GUIDES), QT_TR_NOOP("Snap to guides"), QT_TR_NOOP("A moved object snaps to the guides"), true));
     options.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_NEXT_SHAPE_FILL), QT_TR_NOOP("Fill of the next shape"), QT_TR_NOOP("A new shape is filled"), false));
@@ -2945,7 +2944,7 @@ PDFDocumentToolResult PDFDocumentToolContent::execute(const PDFDocumentToolConte
     }
     if (isScript && changedPages.size() > size_t(PDFContentJson::MAXIMUM_CHANGED_PAGE_COUNT))
     {
-        // zadani_overeni.md 7.1: the user confirms a call of an assistant over the changed pages
+        // The user confirms a call of an assistant over the changed pages
         return PDFDocumentToolResult::createFailed(tr("The operations change %Ln page(s); one call changes at most %1.", "", int(changedPages.size())).arg(PDFContentJson::MAXIMUM_CHANGED_PAGE_COUNT));
     }
     if (isScript && isPagesChangedIncomplete)

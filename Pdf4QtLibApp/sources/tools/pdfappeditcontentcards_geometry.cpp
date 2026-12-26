@@ -48,7 +48,7 @@
 namespace pdf
 {
 
-// Edit Content, stage E1, package P13: the cards Position and size and Arrange (zadani_gui.md 4.19; the frames
+// Edit Content, stage E1, package P13: the cards Position and size and Arrange (the frames
 // -transform, -multi-selected, -nothing-selected). Every box comes from PDFAppEditContentGeometryHelper (the one policy
 // of the box, shared with the canvas); every change is one Transform, TransformEach or Arrange command of the core in the default
 // space of the container (a matrix T of the page space becomes C x T x C^-1, C = the container to the page).
@@ -575,7 +575,7 @@ private:
     }
 
     /// One Transform command of the whole changeable selection by the matrix of the space the user sees; \p isResize:
-    /// the resize of the core instead (zadani.md 12.2, QE.6: W, H and the flips - a path takes the change into its
+    /// the resize of the core instead (QE.6: W, H and the flips - a path takes the change into its
     /// coordinates and holds its line width, PDFContentCommandFactory::createResize; X and Y are moves)
     void transformAll(const QTransform& pageMatrix, bool isResize)
     {

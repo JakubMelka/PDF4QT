@@ -539,7 +539,7 @@ PDFAppPanelMenuItem* PDFAppAnnotatePanel::getShowCommentsItem() const
 void PDFAppAnnotatePanel::onColorSelected(const QColor& color)
 {
     // Only the tool of the target tile remembers the color for its next
-    // markups; the panel stays open (tools.md 9.8) and the bars follow at once
+    // markups; the panel stays open and the bars follow at once
     QPointer<PDFAppAnnotatePanel> guard(this);
     if (PDFAppAnnotationCreator* creator = m_creator.data())
     {

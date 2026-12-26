@@ -34,8 +34,7 @@ namespace pdf
 {
 class PDFDocumentBuilder;
 
-// Edit Content, stage E0 (base) and E5 (extension by P51), package P04. Plan: zadani_jadro.md 4.12
-// (writing).
+// Edit Content, stage E0 (base) and E5 (extension by P51), package P04.
 //
 // =====================================================================================================================
 // CONTRACT 6 - THE WRITER OF THE STRUCTURE (stage E5; the skeleton K5 wrote this text, the body is that of stage E0

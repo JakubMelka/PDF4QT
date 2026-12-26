@@ -40,9 +40,9 @@ namespace pdf
 class PDFContentEditSession;
 class PDFOperationControl;
 
-// Edit Content, stage E2, package P23 (Find and Replace, clipboard). Plan: zadani_jadro.md 4.7,
-// the paragraph of the search: PDFContentTextSearch over the text model of P21 (PDFContentTextModel):
-// matches as glyph ranges and quads, case, whole words, across lines and neighboring objects;
+// Edit Content, stage E2, package P23 (Find and Replace, clipboard). PDFContentTextSearch over the text
+// model of P21 (PDFContentTextModel): matches as glyph ranges and quads, case, whole words, across lines
+// and neighboring objects;
 // Replace All is one macro (of the caller: PDFContentUndoStack::beginMacro, PDFAppEditContentContext::
 // beginMacro).
 
@@ -86,8 +86,8 @@ struct PDFContentTextSearchMatch
     bool isInForm() const { return formUse.isValid(); }
 };
 
-/// The search of a text over the text model of the text objects of a container (zadani_jadro.md
-/// 4.7) and the commands of a replacement.
+/// The search of a text over the text model of the text objects of a container
+/// and the commands of a replacement.
 ///
 /// The text, which is searched: the texts of the text objects (PDFContentTextModel::getText) in the
 /// order of the content; a run of white space (also a line break and a spacer, which the model
@@ -97,7 +97,7 @@ struct PDFContentTextSearchMatch
 /// objects), then nothing. A run of white space of the query is one space too, so a match goes
 /// across lines and neighboring objects. Matches do not overlap; they are found from the start.
 ///
-/// Hostile input (zadani_overeni.md 6.2): the query is at most MAXIMUM_QUERY_LENGTH code units
+/// Hostile input: the query is at most MAXIMUM_QUERY_LENGTH code units
 /// (a longer query finds nothing); the results at most \p maximumMatches; the walk over the tree
 /// visits each node once, iteratively, not deeper than PDFContentContainer::MAXIMUM_DEPTH + 2; the
 /// matching is QString::indexOf from each found or rejected position, the cancellation is checked
@@ -151,7 +151,7 @@ public:
 
     // ---- FX9 (stage E2, review R11) ----
 
-    /// The limits of findInSession (zadani_overeni.md 6.2): forms inside of forms deeper than
+    /// The limits of findInSession: forms inside of forms deeper than
     /// MAXIMUM_FORM_DEPTH levels and the uses of forms behind the first MAXIMUM_FORM_USES of one
     /// search are not searched
     static constexpr int MAXIMUM_FORM_DEPTH = 16;

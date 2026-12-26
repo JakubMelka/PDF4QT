@@ -39,9 +39,9 @@
 namespace pdf
 {
 
-// Edit Content, stage E4, package P43 (forms, groups, patterns, shading). Plan: zadani_jadro.md 4.5 (the commands
-// MakeFormUnique, SetPatternFill, EditShading, and the two commands of the transparency groups), 4.8 - 4.10; zadani.md
-// KE.27, QE.16. A command file of the core over pdfcontentcommandengine.h.
+// Edit Content, stage E4, package P43 (forms, groups, patterns, shading). The commands MakeFormUnique, SetPatternFill,
+// EditShading, and the two commands of the transparency groups; decisions KE.27, QE.16. A command file of the core over
+// pdfcontentcommandengine.h.
 //
 // This header is public and installed: it must not include pdfcontentcommandengine.h (the .cpp does). The JSON types
 // are registered by the static registration of the .cpp. The declarations and the comments are the contract of the
@@ -122,7 +122,7 @@ namespace pdf
 //  - In: nodes (Path and TextObject leaves, as SetColor takes them); the paint (the fill, or the stroke); and ONE of:
 //    an existing pattern of the document (a reference - a tiling pattern or a shading pattern), or a new shading
 //    (axial or radial; PDFShadingWriter::createNew per node from its own box and fill color). No new TILING pattern
-//    is made in this stage (zadani.md QE.16).
+//    is made in this stage (QE.16).
 //  - The patterns to choose from (the choice behind "Pattern..." of a paint row; PDFContentPatterns::list): the
 //    /Pattern entries of the resources of the LOADED containers, each object once (by its reference), in the order of
 //    the container keys and of the resource names, at most MAXIMUM_LISTED_PATTERNS; then the two rows of the new

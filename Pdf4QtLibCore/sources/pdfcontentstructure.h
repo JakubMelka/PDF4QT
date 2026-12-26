@@ -42,11 +42,11 @@ namespace pdf
 class PDFDocument;
 class PDFOperationControl;
 
-// Edit Content, stage E0, package P04 (structure: reading and consistency). Plan: zadani_jadro.md
-// 4.12; zadani.md KE.17, KE.25, RE-12; zadani_overeni.md 6.1, 6.2. The existing PDFStructureTree is
-// not used: it reads the integer children of /K and keeps the nulls of /ParentTree since 2026-11-25
-// (SECURITY_TODO.md item 66), but it is a move-only tree for reading, without the raw entries, the
-// kind of a parent tree entry and the way a marked content was written, which a writer needs.
+// Edit Content, stage E0, package P04 (structure: reading and consistency). Decisions KE.17, KE.25,
+// RE-12. The existing PDFStructureTree is not used: it reads the integer children of /K and keeps the
+// nulls of /ParentTree since 2026-11-25 (SECURITY_TODO.md item 66), but it is a move-only tree for
+// reading, without the raw entries, the kind of a parent tree entry and the way a marked content was
+// written, which a writer needs.
 
 // Threads and ownership of the plain types of this header (PDFContentStructureChild,
 // PDFContentStructureElement, PDFContentParentTreeItem, PDFContentStructureChange): values owned
@@ -189,8 +189,8 @@ struct PDFContentParentTreeItem
     bool isModified = false;
 };
 
-/// What an edit of the content does to the structure (the consistency table of zadani_jadro.md
-/// 4.12). Produced by the model, applied to the model and to the container by the command.
+/// What an edit of the content does to the structure. Produced by the model, applied to the
+/// model and to the container by the command.
 struct PDFContentStructureChange
 {
     enum class Action
@@ -257,7 +257,7 @@ using PDFContentStructureModelPointer = std::shared_ptr<const PDFContentStructur
 class PDF4QTLIBCORESHARED_EXPORT PDFContentStructureModel
 {
 public:
-    /// Limits (zadani_overeni.md 6.2)
+    /// Limits
     static constexpr int MAXIMUM_DEPTH = 256;                           ///< Of the elements
     static constexpr int MAXIMUM_NUMBER_TREE_DEPTH = 32;                ///< Of /ParentTree
     static constexpr PDFInteger MAXIMUM_MARKED_CONTENT_ID = 2147483647; ///< An MCID outside of 0 ... this is a reading issue
@@ -302,7 +302,7 @@ public:
     /// The reading order of a page: its MCIDs in the order of the structure tree (depth first)
     std::vector<PDFInteger> getReadingOrder(PDFInteger structuralParentKey) const;
 
-    // ---- consistency (zadani_jadro.md 4.12, table "Konzistence od E0") ----
+    // ---- consistency ----
 
     /// The content of a sequence is deleted.
     /// \param structuralParentKey The key of the page
@@ -326,7 +326,7 @@ public:
 
     /// The model after the changes, as applied(changes); \p difference (may be nullptr) gets
     /// what the changes touched, before and after, so that an undo step keeps the difference and
-    /// not the two models (zadani_jadro.md 4.5).
+    /// not the two models.
     PDFContentStructureModelPointer applied(const std::vector<PDFContentStructureChange>& changes, PDFContentStructureDifference* difference) const;
 
     /// The model before the changes of \p difference, made from this model, which is the model
@@ -396,7 +396,7 @@ public:
     // which package P51 replaces: applied with an error text refuses every list with an action of stage E5 ("The
     // tags of the document cannot be changed in this version."), the queries answer "nothing" as written at each.
 
-    /// Limits of stage E5 (zadani_overeni.md 6.2)
+    /// Limits of stage E5
     static constexpr int MAXIMUM_TYPE_LENGTH = 127;             ///< Bytes of a structure type (/S) the editor writes: the limit of a name of PDF 1.7 (PDF Reference 1.7, Appendix C; ISO 32000-2 names no limit, the readers of older files still have it)
     static constexpr int MAXIMUM_TEXT_LENGTH = 65536;           ///< Characters of /T, /Alt, /ActualText, /E, /Lang (PDFContentJson::MAXIMUM_TEXT_LENGTH)
     static constexpr PDFInteger MAXIMUM_SPAN = 1000;            ///< /RowSpan and /ColSpan: 1 ... this

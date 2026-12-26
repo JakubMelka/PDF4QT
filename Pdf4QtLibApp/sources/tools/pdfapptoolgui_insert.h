@@ -167,7 +167,7 @@ private:
 /// "5 of 24 pages selected" in text/accent, or the reason of an error in text/danger). The text
 /// is checked by PDFPageRangeList::parse of the core for the page count (the reason comes from
 /// the core: "Page 60 does not exist – the document has 48 pages"); this is not the page
-/// selection of tools.md 9.6.
+/// selection the other tools share.
 ///
 /// Bound to a Text parameter (PDFAppToolPanelBuilder::addPageRangeField: the pages of the
 /// document of the tool, a valid text is written to the model after the delay of the binder,

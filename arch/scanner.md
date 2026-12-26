@@ -1,6 +1,6 @@
 # Scanning (Scan to PDF)
 
-The tool `convert.scan`: paper pages from a scanner to a new document or to the end of the open one. The plan is GUI_overhaul/newapp_tools_scan.md (not in git).
+The tool `convert.scan`: paper pages from a scanner to a new document or to the end of the open one.
 
 ## Parts
 

@@ -126,7 +126,7 @@ public:
     };
 };
 
-/// Common base of the delegates of the components (components.md 4.6), which
+/// Common base of the delegates of the components, which
 /// draw the items of the views by PDFComponentPainter:
 /// - the state of an item comes from its QStyleOptionViewItem (enabled, hover,
 ///   selection, layout direction), a selected item reacts to the pointer

@@ -38,7 +38,7 @@ namespace pdf
 
 class PDFAppPageFactory;
 
-/// Kind of a tab of the window (newapp_navigation.md 3)
+/// Kind of a tab of the window
 enum class PDFAppTabKind
 {
     Home,       ///< The Home tab with the sidebar (one per window, not closable)
@@ -203,7 +203,7 @@ public:
     QString getParameter(const QString& name) const;
 };
 
-/// Table of the routes of the application (newapp_navigation.md 3). It holds the
+/// Table of the routes of the application. It holds the
 /// complete table of phase 1: every route is registered, a page, which does not
 /// exist yet, has no factory and ends on Page Not Found. Later steps only set
 /// the factories (setFactory).

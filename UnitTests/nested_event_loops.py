@@ -20,8 +20,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-"""Inventory of the entry points of nested event loops in Pdf4QtLibApp and Pdf4QtLibFluent (A0,
-GUI_overhaul/newapp_robustness.md 14-16; the rule of CLAUDE.md: no nested event loop in App / Fluent).
+"""Inventory of the entry points of nested event loops in Pdf4QtLibApp and Pdf4QtLibFluent (A0;
+the rule of CLAUDE.md: no nested event loop in App / Fluent).
 
 Usage (only the standard library; run it with python -I):
 

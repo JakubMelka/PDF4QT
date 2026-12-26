@@ -264,7 +264,7 @@ public:
     /// The handler was opened without the password of the embedded files (Open without
     /// attachments, authenticateWithoutEmbeddedFiles): the document is readable, its embedded
     /// files stay encrypted and are never decrypted (a decryption by their crypt filter throws);
-    /// isEncryptionAllowed is false, so no writer writes the document (tools.md 4.7); the
+    /// isEncryptionAllowed is false, so no writer writes the document; the
     /// Attachments panel shows "Locked – enter the password".
     bool isEmbeddedFilesLocked() const { return m_isEmbeddedFilesLocked; }
 
@@ -702,7 +702,7 @@ public:
         QString ownerPassword;                      ///< Standard handler: the owner password; empty = the user password is used for every revision (ISO 32000-2, Algorithm 3 a), B81, R5-2)
         uint32_t permissions = 0;                   ///< Mask of PDFSecurityHandler::Permission (Table 22 / Table 24); the factory normalizes the reserved bits (B89) and always sets bit 10 (K5.7, R5-14); for a certificate with every permission it sets bit 2 of the recipient (Table 24, owner answer Q5.3 b)
         QByteArray id;                              ///< The first element of /ID of the document, which will be written (R5-5): the caller creates /ID before the handler (an existing /ID[0] stays, 14.4) - the key of revisions 2-4 is computed of it (Algorithm 2, step e)
-        PDFCertificateEntry certificate;            ///< Certificate: the only recipient (the encryption for oneself, tools.md 10.3 point 30) with its PKCS#12 (entry.pkcs12, R5-1); at most MAXIMUM_RECIPIENT_COUNT recipients are ever read (B95)
+        PDFCertificateEntry certificate;            ///< Certificate: the only recipient (the encryption for oneself) with its PKCS#12 (entry.pkcs12, R5-1); at most MAXIMUM_RECIPIENT_COUNT recipients are ever read (B95)
     };
 
     /// Most recipients of the public-key handler read from a file (B95: each recipient costs an

@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Batch Recognize Text in the core, joint stage O5 + O6 + O8 (GUI_overhaul/ocr_tool/o5_o6_o8_plan.md), the skeleton of
+// Batch Recognize Text in the core, joint stage O5 + O6 + O8, the skeleton of
 // K12: the settings of the batch with their blocks, their load rule and what they make of the settings of Recognize
 // Text; the names of the outputs; the gates of the run without a review (ISO 32000-2, Table 22: bit 4 Modify, bit 5
 // CopyContent; 12.8.2.2: a certification with the permission 1 allows no change); the catalog row and the core tool of

@@ -1052,7 +1052,7 @@ void ContentColorTest::listBound()
 
 void ContentColorTest::listOnlyLoaded()
 {
-    // The spaces of the loaded containers only (zadani.md QE.9): page 1 has the profile, page 2 none
+    // The spaces of the loaded containers only (QE.9): page 1 has the profile, page 2 none
     PDFObjectReference icc;
     ContentColorFixture fixture(twoPageDocument("0 0 10 10 re f", "0 0 10 10 re f", &icc));
     QVERIFY(fixture.page(1).isValid());

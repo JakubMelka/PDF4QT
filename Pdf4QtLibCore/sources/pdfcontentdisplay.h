@@ -50,8 +50,7 @@ class PDFICCProfileCache;
 class PDFOperationControl;
 
 // Edit Content, stage E1, package P10: the display queries of the core - what the canvas of the tool
-// draws from (pe1_skeleton_notes.md 8.4, items 1 - 7 and 9). Plan: zadani_gui.md 4.14 - 4.17,
-// zadani_jadro.md 4.2, 4.7, zadani_overeni.md 6.2, 6.3.
+// draws from.
 //
 // Threads and ownership of every type of this header: plain immutable values (numbers, QColor,
 // QTransform with its type computed, PDFContentPath, PDFObject values, QImage) and shared pointers
@@ -85,7 +84,7 @@ struct PDFContentDisplayContext
     const std::map<PDFObjectReference, PDFObject>* newObjects = nullptr;
 
     /// The fallback fonts of the session (PDFContentEditSession::getFontProvider): a glyph of a text
-    /// show in a Type 3 font of this provider (new and typed text, zadani.md QE.1; the font named by
+    /// show in a Type 3 font of this provider (new and typed text, QE.1; the font named by
     /// the symbolic state of the show and equal to PDFContentFontProvider::getFont of that
     /// reference) gets the outline of its glyph procedure (PDFContentFontProvider::getGlyphPath),
     /// filled by the nonzero winding number rule as the procedure fills it. The provider is used in
@@ -95,8 +94,8 @@ struct PDFContentDisplayContext
     const PDFContentFontProvider* fontProvider = nullptr;
 };
 
-/// One level of a path of uses: a content, which draws the next container of the path (zadani_gui.md
-/// 4.15: the scene draws an isolated form in place, under the matrix of its use).
+/// One level of a path of uses: a content, which draws the next container of the path (the
+/// scene draws an isolated form in place, under the matrix of its use).
 struct PDFContentDisplayUse
 {
     PDFContentContainerPointer container;   ///< The content, which draws the next container (the page for the first level)
@@ -146,7 +145,7 @@ struct PDFContentDisplayState
     TextRenderingMode textRenderingMode = TextRenderingMode::Fill;
     PDFContentDisplayColor fillColor;
     PDFContentDisplayColor strokeColor;
-    bool hasSoftMask = false;                       ///< A soft mask is in effect (the canvas does not draw it, zadani_gui.md 4.15)
+    bool hasSoftMask = false;                       ///< A soft mask is in effect (the canvas does not draw it)
     PDFOverprintMode overprintMode;                 ///< Not drawn by the canvas (KE.11)
 
     /// The properties the effective override sets (the others are the values of the builder)
@@ -203,7 +202,7 @@ struct PDFContentDisplayTextRun
     PDFContentDisplayState state;       ///< Its display state (colors, rendering mode, line width of a stroked text)
     size_t firstGlyph = 0;              ///< Its glyphs in PDFContentDisplayText::glyphs
     size_t glyphCount = 0;
-    bool isType3 = false;               ///< A Type 3 font: the rendering mode does not apply (ISO 32000-2, 9.3.6; zadani_jadro.md 4.7)
+    bool isType3 = false;               ///< A Type 3 font: the rendering mode does not apply (ISO 32000-2, 9.3.6)
     bool isVertical = false;            ///< A font of the vertical writing mode (/WMode 1)
     bool isInvisible = false;           ///< Rendering mode 3 (Invisible), not a Type 3 font
     bool isClipping = false;            ///< Rendering mode 4 - 7, not a Type 3 font
@@ -249,7 +248,7 @@ using PDFContentDisplayTextPointer = std::shared_ptr<const PDFContentDisplayText
 /// Options of the decoding of an image for the display (item 4)
 struct PDFContentDisplayImageOptions
 {
-    /// Most pixels of the result (zadani_overeni.md 6.2: 4 megapixels); a larger image is decoded and
+    /// Most pixels of the result (4 megapixels); a larger image is decoded and
     /// scaled down to fit, keeping its aspect ratio
     qint64 maximumPixels = 4000000;
 
@@ -388,8 +387,7 @@ struct PDFContentDisplayTilingCell
     QString errorText;
 };
 
-/// Display queries over an immutable container (static functions only). Plan: pe1_skeleton_notes.md
-/// 8.4; the brief of package P10 (pe1_p10.md).
+/// Display queries over an immutable container (static functions only).
 class PDF4QTLIBCORESHARED_EXPORT PDFContentDisplay
 {
 public:
@@ -398,13 +396,13 @@ public:
     /// Most levels of a path of uses (PDFContentEditSession::MAXIMUM_CONTAINER_NESTING)
     static constexpr int MAXIMUM_USE_DEPTH = 32;
 
-    /// Images with more pixels than this are not decoded (zadani_overeni.md 6.2: 2^31)
+    /// Images with more pixels than this are not decoded (2^31)
     static constexpr qint64 MAXIMUM_DECODED_PIXELS = qint64(1) << 31;
 
     /// Most stops of a gradient (item 7)
     static constexpr int MAXIMUM_GRADIENT_STOPS = 256;
 
-    /// Most triangles of a mesh drawn for the display (zadani_overeni.md 6.2)
+    /// Most triangles of a mesh drawn for the display
     static constexpr qint64 MAXIMUM_MESH_TRIANGLES = 200000;
 
     // ---- item 1: display state ----

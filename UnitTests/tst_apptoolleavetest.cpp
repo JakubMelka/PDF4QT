@@ -1264,7 +1264,7 @@ void AppToolLeaveTest::runToolNotRecordedWithoutRun()
 
 void AppToolLeaveTest::assistantRunNotRecorded()
 {
-    // A run of an interactive tool by an assistant (review.statistics) records nothing (newapp_tools.md 3)
+    // A run of an interactive tool by an assistant (review.statistics) records nothing
     pdftest::AppMcpFixture fixture;
     QVERIFY(fixture.setPermissions(pdf::PDFAppMcpPermission::Allow));
     pdf::PDFAppDocumentTab* tab = fixture.open(AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Stats.pdf"), 2));
@@ -2621,7 +2621,7 @@ void AppToolLeaveTest::assistantRefusedDuringFlow()
 
 void AppToolLeaveTest::assistantDuringCloseSaveAs()
 {
-    // A0 (newapp_robustness.md 15.6): Save of close-unsaved of a copy waits for its Save As (the file dialog, modal as
+    // A0: Save of close-unsaved of a copy waits for its Save As (the file dialog, modal as
     // before A0) - an assistant neither closes the tab nor navigates (denied_dialog); Cancel of the file dialog keeps
     // the tab, the assistant closes it then
     pdftest::AppMcpFixture fixture;

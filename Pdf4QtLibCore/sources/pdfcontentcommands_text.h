@@ -43,10 +43,9 @@ namespace pdf
 class PDFContentCommandWork;
 class PDFContentEditSession;
 
-// Edit Content, stage E2, package P21 (the core of the text). Plan: zadani_jadro.md 4.5 (the
-// commands AddText, EditText, SetTextProperties, MergeTexts, SplitText, ConvertTextToPaths,
-// SetGlyphUnicode and their JSON types), 4.7 (text and fonts), zadani_gui.md 4.17 (undo by words);
-// a command file of the core over pdfcontentcommandengine.h as pdfcontentarrange.*.
+// Edit Content, stage E2, package P21 (the core of the text). The commands AddText, EditText,
+// SetTextProperties, MergeTexts, SplitText, ConvertTextToPaths, SetGlyphUnicode and their JSON
+// types; a command file of the core over pdfcontentcommandengine.h as pdfcontentarrange.*.
 //
 // This header is public and installed (the main CMakeLists.txt installs every header of the
 // folder but pdfcontentcommandengine.h): it must not include pdfcontentcommandengine.h - the .cpp
@@ -64,7 +63,7 @@ class PDFContentEditSession;
 //  - Typed text: at most PDFContentTextModel::MAXIMUM_TEXT_LENGTH characters; a refused character
 //    (PDFContentTextModel::isRefusedCharacter) refuses the command; U+000A is a line break (Enter),
 //    U+000D and U+2028 are taken as U+000A too.
-//  - Each character of a typed text is written by the three steps of zadani_jadro.md 4.7: the font
+//  - Each character of a typed text is written by three steps: the font
 //    of the run at the place, else a fallback font of the session (PDFContentFontProvider, a new
 //    state run), else a glyph "without a font" (the page cannot be written until it is removed).
 //  - Insertion and deletion move only the rest of the line; Enter splits the line (the leading,
@@ -72,7 +71,7 @@ class PDFContentEditSession;
 //  - Commands over a text of a page, which is read-only, of an Opaque node, or of a text, which is
 //    not closed in the content, are refused as every command (PDFContentCommand).
 
-/// The alignment of a wrapped text (zadani_jadro.md 4.7, the paragraph of the wrap)
+/// The alignment of a wrapped text
 enum class PDFContentTextAlignment
 {
     Left,
@@ -93,7 +92,7 @@ struct PDFContentTextWrapOptions
     bool operator==(const PDFContentTextWrapOptions&) const = default;
 };
 
-/// What SetTextProperties sets for a range of a text (zadani_gui.md 4.19, the card Text): each
+/// What SetTextProperties sets for a range of a text (the card Text): each
 /// value given is set for every glyph of the range, no value = kept.
 ///
 /// Exported: the GUI calls its out-of-line member (isEmpty).
@@ -120,10 +119,10 @@ struct PDFContentNewTextOptions
     PDFContentFontRequest font;                     ///< The system font of the text (a fallback font of the session: an embedded TrueType subset where the face allows it, else Type 3)
     PDFReal fontSize = 12.0;
     PDFContentColorValue fillColor;                 ///< A device color; an empty value = black of DeviceGray
-    PDFContentTextWrapOptions wrap;                 ///< On for a new block (zadani_jadro.md 4.7), when its width is > 0
+    PDFContentTextWrapOptions wrap;                 ///< On for a new block, when its width is > 0
 };
 
-/// The commands of the text (zadani_jadro.md 4.5, 4.7). Each create function returns a command,
+/// The commands of the text. Each create function returns a command,
 /// which PDFContentEditSession::execute applies; the checks are made by apply (a refusal has
 /// a translated text).
 ///
@@ -162,8 +161,8 @@ public:
     static constexpr const char* KEY_ALIGNMENT = "alignment";
 
     /// EditText, JSON "replace_text": the items [first, first + count) of the text replaced by
-    /// \p text (count 0: an insertion at \p first; an empty text: a deletion). Undo by words
-    /// (zadani_gui.md 4.17): an insertion merges with the insertion, which follows it right behind
+    /// \p text (count 0: an insertion at \p first; an empty text: a deletion). Undo by words:
+    /// an insertion merges with the insertion, which follows it right behind
     /// its last inserted item in the same text within PDFContentCommandHelper::MERGE_INTERVAL,
     /// unless its text ends with a space or a line break or the next one has a line break; a
     /// deletion of the item in front of the caret (Backspace) merges with the next such deletion
@@ -186,7 +185,7 @@ public:
     static PDFContentCommandPointer createJoinLines(PDFContentNodeReference text, size_t position, std::optional<PDFContentTextWrapOptions> wrap);
 
     /// SetTextProperties, JSON "set_text_properties": the properties of the items [first, first +
-    /// count) (zadani_gui.md 4.19: the selected characters; the whole text for count = the item
+    /// count) (the selected characters; the whole text for count = the item
     /// count). A dragged value merges with the next change of the same properties of the same
     /// range within the merge interval. A property, which the own override of the text holds (set
     /// for the whole text, R-1), leaves the override: every glyph gets the value of the override,
@@ -236,7 +235,7 @@ public:
     /// a Unicode value (else one entry would replace the meaning of the others); a font with one
     /// gets the mapping of the code replaced - its bfchar entries dropped, a bfrange over it split
     /// around it, one bfchar entry added, every other mapping kept as it is (no duplicate of the
-    /// code: every reader reads the same value). FX10 (zadani_jadro.md 4.7: the value is a property
+    /// code: every reader reads the same value). FX10 (the value is a property
     /// of the font): the map is written into the object, which holds it, for the whole document -
     /// the /ToUnicode stream, when the font names one by a reference (every font dictionary, which
     /// shares the stream, follows: intended, the value belongs to the map), else the font dictionary

@@ -53,9 +53,8 @@ enum class PDFSupportVideoTopic
     Review
 };
 
-/// Video tutorial of the static catalog (newapplication.md, note Support of
-/// step 2). The texts are American English in the table and translated by the
-/// getters (context "pdf::PDFSupportVideoCatalog").
+/// Video tutorial of the static catalog. The texts are American English in the
+/// table and translated by the getters (context "pdf::PDFSupportVideoCatalog").
 class PDF4QTLIBAPPSHARED_EXPORT PDFSupportVideo
 {
 public:

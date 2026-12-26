@@ -481,7 +481,7 @@ void PDFOCRDocumentDialog::initializeUi()
     connect(this, &PDFOCRDocumentDialog::previewReady, this, &PDFOCRDocumentDialog::onPreviewReady, Qt::QueuedConnection);
     connect(this, &PDFOCRDocumentDialog::compressionEstimateReady, this, &PDFOCRDocumentDialog::onCompressionEstimateReady, Qt::QueuedConnection);
 
-    // Compression of the scanned images (phase 3 of OCR_PLAN.md)
+    // Compression of the scanned images
     m_compressionEstimateTimer.setSingleShot(true);
     m_compressionEstimateTimer.setInterval(500);
     connect(&m_compressionEstimateTimer, &QTimer::timeout, this, &PDFOCRDocumentDialog::startCompressionEstimate);
@@ -651,7 +651,7 @@ void PDFOCRDocumentDialog::initializeUi()
     connect(ui->overrideLayoutComboBox, &QComboBox::currentIndexChanged, this, &PDFOCRDocumentDialog::onPageOverrideChanged);
     connect(ui->overrideRotationComboBox, &QComboBox::currentIndexChanged, this, &PDFOCRDocumentDialog::onPageOverrideChanged);
 
-    // Perspective correction of a photographed page (phase 6 of OCR_PLAN.md)
+    // Perspective correction of a photographed page
     connect(ui->perspectiveCheckBox, &QCheckBox::toggled, this, [this](bool checked)
     {
         if (m_updatingUi || m_currentPage < 0)
@@ -2405,7 +2405,7 @@ void PDFOCRDocumentDialog::onCurrentPageChanged()
         }
 
         // A skewed page is straightened only for the recognition; the visible page is
-        // straightened by the preparation of the scanned pages (phase 4 of OCR_PLAN.md)
+        // straightened by the preparation of the scanned pages
         std::optional<double> skew;
         static const QRegularExpression deskewExpression(QStringLiteral("^deskew\\((?:skipped,)?angle=(-?[0-9.]+)"));
         for (const QString& step : result->geometry.pipeline)

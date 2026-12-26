@@ -20,10 +20,10 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The lifetime scenarios of Edit Content, stage E1, package P11 (the canvas: view, scene, tools, Preview;
-// zadani_overeni.md 8, the row of UnitTestsAppToolPagesLifetime): a drag of an object in progress, the handle of a
+// The lifetime scenarios of Edit Content, stage E1, package P11 (the canvas: view, scene, tools, Preview,
+// the row of UnitTestsAppToolPagesLifetime): a drag of an object in progress, the handle of a
 // gesture while its command runs, Preview with its job in a worker, the zoom, a page switch, a change of the language
-// during a drag, and the three orders of destruction of zadani_gui.md 4.14 over the real canvas. Every input goes
+// during a drag, and the three orders of destruction over the real canvas. Every input goes
 // through the guards of the test: the victim may be deleted inside of any event; a step, whose part is gone, ends
 // without a failure.
 
@@ -169,7 +169,7 @@ public:
         return true;
     }
 
-    /// A change of the language while a drag of the tool Select is in progress (order 3 of zadani_gui.md 4.14)
+    /// A change of the language while a drag of the tool Select is in progress (order 3 of the destruction)
     static bool changeLanguageDuringDrag(ToolPagesLifetimeRun& run)
     {
         const QPointF center = paperCenter(run);

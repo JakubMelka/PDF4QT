@@ -318,8 +318,8 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRHeadlessResult
 /// emitted once per started run, last.
 ///
 /// WHAT STAGE O7 CALLS: the MCP host creates one PDFOCRHeadlessRun per call in its GUI thread
-/// (child of the job of the call), fills the request from the parameters of the action (the table
-/// of ocr_k9_state.md 9) with the environment and the facts of the tab, Output::TextLayer with an
+/// (child of the job of the call), fills the request from the parameters of the action with the
+/// environment and the facts of the tab, Output::TextLayer with an
 /// empty documentFileName (the returned document goes to the commit of the shell: keep, save_copy,
 /// overwrite) or Output::Text, and answers the call in the slot of finished. No batch, no model
 /// download and no model management for an assistant (decision 7).

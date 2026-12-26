@@ -34,8 +34,8 @@
 namespace pdf
 {
 
-/// Last values of the parameters of the tools (table tool_parameter,
-/// newapp_storage.md 4): what the start page of a tool of phase 2 shows the next
+/// Last values of the parameters of the tools (table tool_parameter):
+/// what the start page of a tool of phase 2 shows the next
 /// time. The values are written and read through the definitions of the
 /// parameters of the tool (PDFDocumentToolParameterDefinition::toStorageValue /
 /// fromStorageValue), so a stored value is always validated: a hostile or

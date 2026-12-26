@@ -22,8 +22,7 @@
 
 // Edit Content, stage E2, package P22: text on the canvas - typing, ShortcutOverride (the letter of a tool does not
 // switch the tool while typing), the caret by glyphs, the input method, a click outside ends typing, the cards Text
-// and Glyph act on the selected characters (GUI_overhaul/edit_tool/zadani_gui.md 4.17, 4.19, zadani_overeni.md
-// chapter 8, the row of UnitTestsAppToolContentText).
+// and Glyph act on the selected characters (the row of UnitTestsAppToolContentText).
 //
 // Expected values by hand from ISO 32000-2, 9.4.4 and the hand-written test font of contenttestdocuments.h (the simple
 // font without /Differences: /Widths A 700, B 650, space 300, D 550 in thousandths of the text space unit, /MissingWidth
@@ -537,7 +536,7 @@ void AppToolContentTextTest::initTestCase()
 
 void AppToolContentTextTest::typingBeginsAndEsc()
 {
-    // zadani_gui.md 4.17: a double click (the editor tool of the registry) begins typing in the text - the text stays
+    // A double click (the editor tool of the registry) begins typing in the text - the text stays
     // selected, the scene shows the typing item with the focus, the mode label says it; Esc ends typing (the changes stay)
     // and Select is the tool again
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
@@ -564,7 +563,7 @@ void AppToolContentTextTest::typingBeginsAndEsc()
 
 void AppToolContentTextTest::typedCharacterIsOneCommand()
 {
-    // zadani_gui.md 4.17: a typed character is one command of the core at the caret (the rest of the line moves); the
+    // A typed character is one command of the core at the caret (the rest of the line moves); the
     // characters of a word merge into one undo step (the merge rule of the core), Undo restores the text
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -592,7 +591,7 @@ void AppToolContentTextTest::typedCharacterIsOneCommand()
 
 void AppToolContentTextTest::toolLettersTypeWhileTyping()
 {
-    // zadani_gui.md 4.17, 4.20: while typing the letters of the tools (V, T) and P of Preview are characters - the tool
+    // While typing the letters of the tools (V, T) and P of Preview are characters - the tool
     // stays, the canvas action of P is not triggered; Tab types nothing
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -628,7 +627,7 @@ void AppToolContentTextTest::toolLettersTypeWhileTyping()
 
 void AppToolContentTextTest::caretMovesByGlyphs()
 {
-    // zadani_gui.md 4.17: the arrows by glyphs, Ctrl by words ("AB" 0 - 2, "DA" 3 - 5), Home / End, Shift extends
+    // The arrows by glyphs, Ctrl by words ("AB" 0 - 2, "DA" 3 - 5), Home / End, Shift extends
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
     QVERIFY(fixture.beginTyping());
@@ -686,7 +685,7 @@ void AppToolContentTextTest::caretGeometryByTheStandard()
 
 void AppToolContentTextTest::enterSplitsTheLine()
 {
-    // zadani_jadro.md 4.7: Enter splits the line; the new line starts at the origin of the line moved by the leading
+    // Enter splits the line; the new line starts at the origin of the line moved by the leading
     // (TL = 0: 1.2 x 20 = 24) - 20 76; the caret at the start of the new line
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -707,7 +706,7 @@ void AppToolContentTextTest::enterSplitsTheLine()
 
 void AppToolContentTextTest::backspaceAndDeleteByGlyphsAndWords()
 {
-    // zadani_gui.md 4.17: Backspace / Delete remove the glyph in front of / behind the caret, Ctrl the word; a selection
+    // Backspace / Delete remove the glyph in front of / behind the caret, Ctrl the word; a selection
     // as a whole
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -731,7 +730,7 @@ void AppToolContentTextTest::backspaceAndDeleteByGlyphsAndWords()
 
 void AppToolContentTextTest::inputMethodPreeditAndCommit()
 {
-    // zadani_gui.md 4.17: the text of the input method, which is not committed, is drawn (underlined) and stays out of the
+    // The text of the input method, which is not committed, is drawn (underlined) and stays out of the
     // model; the committed text is typed at the caret
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -754,7 +753,7 @@ void AppToolContentTextTest::inputMethodPreeditAndCommit()
 
 void AppToolContentTextTest::clickOutsideEndsTyping()
 {
-    // zadani_gui.md 4.17: a click outside of the text ends typing and does what it does otherwise - the square under the
+    // A click outside of the text ends typing and does what it does otherwise - the square under the
     // pointer is selected by Select
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -770,7 +769,7 @@ void AppToolContentTextTest::clickOutsideEndsTyping()
 
 void AppToolContentTextTest::mouseInsidePlacesCaretAndSelects()
 {
-    // zadani_gui.md 4.17: a click inside of the text places the caret at the nearest glyph boundary (x = 35: between A and
+    // A click inside of the text places the caret at the nearest glyph boundary (x = 35: between A and
     // B at 34), a drag selects, a double click selects the word, a triple click the line
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -806,7 +805,7 @@ void AppToolContentTextTest::mouseInsidePlacesCaretAndSelects()
 
 void AppToolContentTextTest::typingItemChildrenOfCaretLine()
 {
-    // KE.1, zadani_gui.md 4.17: the typing item has one child per glyph and spacer of the line of the caret only (the
+    // KE.1: the typing item has one child per glyph and spacer of the line of the caret only (the
     // other lines are boxes it draws); the children follow the line and the commands, they accept no events
     const QByteArray content = QByteArrayLiteral("BT /F1 20 Tf 20 100 Td (AB DA) Tj 0 -24 Td (B) Tj ET\n");
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(content));
@@ -834,7 +833,7 @@ void AppToolContentTextTest::typingItemChildrenOfCaretLine()
 
 void AppToolContentTextTest::widthHandleChangesTheWrap()
 {
-    // zadani_gui.md 4.17 ("Zalamování"), frames -text-new-box, -text-wrap: a wrapped text has a side handle of its width; a
+    // Frames -text-new-box, -text-wrap: a wrapped text has a side handle of its width; a
     // drag of the trailing one by dx changes the width of the block by dx (one command), a text without a wrap has none
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -899,7 +898,7 @@ void AppToolContentTextTest::emptiedTextIsDeletedAtTheEnd()
 
 void AppToolContentTextTest::typingDisabledOnlySelects()
 {
-    // zadani_gui.md 4.17, zadani_jadro.md 4.7: a vertical text cannot be typed in - the double click only selects, a notice
+    // A vertical text cannot be typed in - the double click only selects, a notice
     // says why, the tool goes back to Select
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(QByteArrayLiteral("BT /F1 20 Tf 20 150 Td <00410042> Tj ET\n"), 1, &ContentTextTestHelper::addVerticalFont));
     QVERIFY(fixture.showPage(0));
@@ -922,7 +921,7 @@ void AppToolContentTextTest::typingDisabledOnlySelects()
 
 void AppToolContentTextTest::changeOfAnotherNodeEndsTyping()
 {
-    // zadani_gui.md 4.17: a command (an undo) of another node ends typing - from the event loop, never inside of the
+    // A command (an undo) of another node ends typing - from the event loop, never inside of the
     // emission of the session; a command of the typed text keeps it
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -964,7 +963,7 @@ void AppToolContentTextTest::lockedTextEndsTyping()
 
 void AppToolContentTextTest::typedCharacterNotices()
 {
-    // zadani_jadro.md 4.7 (the three steps), frames -text-fallback, -text-missing-glyph: a character, which the font of the
+    // The three steps of typing, frames -text-fallback, -text-missing-glyph: a character, which the font of the
     // text cannot write, goes to a fallback font (the amber notice, its glyph underlined) or has no font (the red notice,
     // its glyph boxed); a character of the font shows no notice.
     //
@@ -1017,7 +1016,7 @@ void AppToolContentTextTest::typedCharacterNotices()
 
 void AppToolContentTextTest::routedCommandsAnsweredWhileTyping()
 {
-    // zadani_gui.md 4.20 way 2, notes 11 R3-1: while typing the tool answers Select All, Paste, Delete, and Copy / Cut with a
+    // R3-1: while typing the tool answers Select All, Paste, Delete, and Copy / Cut with a
     // selection only; without typing it does not answer (the entries of P12 / P23 would)
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -1044,7 +1043,7 @@ void AppToolContentTextTest::routedCommandsAnsweredWhileTyping()
 
 void AppToolContentTextTest::copyCutPastePlainText()
 {
-    // zadani_gui.md 4.17, 4.22: Ctrl+C gives the plain text of the selected characters, Ctrl+X removes them, Ctrl+V types
+    // Ctrl+C gives the plain text of the selected characters, Ctrl+X removes them, Ctrl+V types
     // the plain text of the clipboard at the caret
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -1072,7 +1071,7 @@ void AppToolContentTextTest::copyCutPastePlainText()
 
 void AppToolContentTextTest::pastedTextIsHostileInput()
 {
-    // zadani_overeni.md 6.2: the text of the clipboard - CR LF and CR are line breaks, a tab a space; a control or a
+    // The text of the clipboard - CR LF and CR are line breaks, a tab a space; a control or a
     // bidirectional formatting character, or more than 65 536 characters, paste nothing (and say so)
     QCOMPARE(Editor::getPastedText(QStringLiteral("A\r\nB\rC\tD")), QStringLiteral("A\nB\nC D"));
     QCOMPARE(Editor::getPastedText(QString(QStringLiteral("A")) + QChar(0x0001)), QString());
@@ -1133,7 +1132,7 @@ void AppToolContentTextTest::menuInsideTheText()
 
 void AppToolContentTextTest::newTextByClickAndFirstCharacter()
 {
-    // zadani_gui.md 4.16 (the tool Text), frame -text-new-box: a click begins a line at the point; the first typed
+    // The tool Text, frame -text-new-box: a click begins a line at the point; the first typed
     // character (also a letter of a tool) makes the new text object there (AddText) and typing goes on in it, the tool Text
     // stays (no mode label); Esc ends the text and the gesture
     //
@@ -1207,7 +1206,7 @@ void AppToolContentTextTest::newTextByClickAndFirstCharacter()
 
 void AppToolContentTextTest::textCardActsOnSelectedCharacters()
 {
-    // zadani_gui.md 4.17, 4.19: while typing the card Text acts on the selected characters - the size of A only
+    // While typing the card Text acts on the selected characters - the size of A only
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
     QVERIFY(fixture.beginTyping());
@@ -1236,7 +1235,7 @@ void AppToolContentTextTest::textCardActsOnSelectedCharacters()
 
 void AppToolContentTextTest::textCardActsOnNextCharacter()
 {
-    // zadani_gui.md 4.17: without a selection the card acts on the next typed character - nothing changes until then, the
+    // Without a selection the card acts on the next typed character - nothing changes until then, the
     // character typed gets the size (one undo step with it), the glyph in front of it keeps its own
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -1264,7 +1263,7 @@ void AppToolContentTextTest::textCardActsOnNextCharacter()
 
 void AppToolContentTextTest::textCardActsOnWholeTexts()
 {
-    // zadani_gui.md 4.19: without typing the card acts on every selected text as a whole, one undo step; a locked text is
+    // Without typing the card acts on every selected text as a whole, one undo step; a locked text is
     // left alone (R7-4)
     const QByteArray content = QByteArrayLiteral("BT /F1 20 Tf 20 100 Td (AB) Tj ET BT /F1 20 Tf 20 150 Td (DA) Tj ET\n");
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(content));
@@ -1334,7 +1333,7 @@ void AppToolContentTextTest::textCardRowsOfTheFrames()
 
 void AppToolContentTextTest::glyphCardSetsUnicode()
 {
-    // zadani_gui.md 4.17, 4.19, frame -text-no-unicode: one selected glyph without a Unicode value adds the card Glyph (the
+    // Frame -text-no-unicode: one selected glyph without a Unicode value adds the card Glyph (the
     // card Text stays); its value is written by SetGlyphUnicode, the glyph gets the text
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(QByteArrayLiteral("BT /F1 20 Tf 20 100 Td (AD) Tj ET\n"), 1, &ContentTextTestHelper::addFontWithoutUnicode));
     QVERIFY(fixture.showPage(0));
@@ -1401,7 +1400,7 @@ void AppToolContentTextTest::lineSpacingAndWidth()
 
 void AppToolContentTextTest::lineSpacingRowSetsTheLeading()
 {
-    // FX4 item 5 (zadani_gui.md 4.19, the row Line spacing of the card Text): "AB DA" at (20, 100), "B" at (20, 76) in 20 pt.
+    // FX4 item 5 (the row Line spacing of the card Text): "AB DA" at (20, 100), "B" at (20, 76) in 20 pt.
     // The row shows the distance 24 and is enabled; 30 entered while typing (no selection) is the line spacing of the whole
     // text, one undo step: TL 30, the second line at 100 - 30 = 70; typing goes on
     const QByteArray content = QByteArrayLiteral("BT /F1 20 Tf 20 100 Td (AB DA) Tj 0 -24 Td (B) Tj ET\n");
@@ -1439,7 +1438,7 @@ void AppToolContentTextTest::lineSpacingRowSetsTheLeading()
 
 void AppToolContentTextTest::backspaceAndDeleteJoinLines()
 {
-    // FX4 item 7 (zadani_gui.md 4.17, basic typing): "AB DA" at (20, 100), "B" at (20, 76) in 20 pt. Backspace at the start
+    // FX4 item 7 (basic typing): "AB DA" at (20, 100), "B" at (20, 76) in 20 pt. Backspace at the start
     // of the second line joins it to the first one: B behind "AB DA" at 20 + (0.7 + 0.65 + 0.3 + 0.55 + 0.7) x 20 = 78 on
     // the base line 100, the caret in front of it (not at a line start), one undo step. Enter splits it again; Delete at the
     // end of the first line joins them again.
@@ -1494,7 +1493,7 @@ void AppToolContentTextTest::backspaceAndDeleteJoinLines()
 
 void AppToolContentTextTest::canvasCommandsMoveTheCaret()
 {
-    // R10-1 (zadani_gui.md 4.17, 4.20): with the registry of the application Home / End / Page Up / Page Down are the page
+    // R10-1: with the registry of the application Home / End / Page Up / Page Down are the page
     // commands of the scope Canvas - while typing they move the caret (the typing tool does not answer them), on a middle
     // page of three. "AB DA" at (20, 100), "B" at (20, 76): Home / End the line (5 / 6 on the second line), Ctrl+Home / End
     // and Page Up / Down the text (0 / 6); Down from 1 (x 34) goes to 6 (x 33 of the second line, nearer than 20), Up from 6
@@ -1537,7 +1536,7 @@ void AppToolContentTextTest::canvasCommandsMoveTheCaret()
 
 void AppToolContentTextTest::typingStartedFromTheTree()
 {
-    // R10-2 (zadani_gui.md 4.17, 4.18): Enter on the row of a text in the tab Objects starts typing and gives the canvas
+    // R10-2: Enter on the row of a text in the tab Objects starts typing and gives the canvas
     // the keyboard focus - a typed letter lands in the text (not in the search of the tree), the selection stays the text;
     // Delete removes a character, not the object
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()), true);
@@ -1571,7 +1570,7 @@ void AppToolContentTextTest::typingStartedFromTheTree()
 
 void AppToolContentTextTest::selectionChangeEndsTyping()
 {
-    // R10-3 (zadani_gui.md 4.14, 4.15, 4.17): another selection (the tree, a menu) ends typing - from the event loop, never
+    // R10-3: another selection (the tree, a menu) ends typing - from the event loop, never
     // inside of the emission of the selection; the card Text then follows the selection (the square: no card Text). A new
     // text before its first character is not ended by its own start; a selected object ends it.
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
@@ -1599,7 +1598,7 @@ void AppToolContentTextTest::selectionChangeEndsTyping()
 
 void AppToolContentTextTest::markedCharactersCostLinear()
 {
-    // R10-4 (zadani_overeni.md 6.2): the marks of the typed characters cost one lookup per mark - a paint of 65 536
+    // R10-4: the marks of the typed characters cost one lookup per mark - a paint of 65 536
     // characters in a fallback font (Ł, see typedCharacterNotices) takes about 16 times the paint of 4 096 (linear), not
     // 256 times (one search over the marks for every item: items x marks). Bound 64 (scaled by nothing: a ratio). With the
     // fonts of Windows (a child process).
@@ -1689,7 +1688,7 @@ void AppToolContentTextTest::caretMoveRefreshesOnlyTheCaret()
 
 void AppToolContentTextTest::wrapFollowsUndoAndRedo()
 {
-    // R10-5 (zadani_gui.md 4.14): the wrap of a text follows undo and redo - Undo of Wrap text (58 = the widest line, see
+    // R10-5: the wrap of a text follows undo and redo - Undo of Wrap text (58 = the widest line, see
     // lineSpacingAndWidth), then a typed D stays on one line (wrapped at 58 "AB DAD" of 69 would break); Redo wraps again;
     // Undo of the width drag gives the width back; a refused wrap (a vertical text) writes no wrap
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
@@ -1734,7 +1733,7 @@ void AppToolContentTextTest::wrapFollowsUndoAndRedo()
 
 void AppToolContentTextTest::wrapOfMoreTextsTakesEachWidth()
 {
-    // R10-6, item 17 (zadani_gui.md 4.19): Wrap text of the card over two selected texts lays each out to its own widest
+    // R10-6, item 17: Wrap text of the card over two selected texts lays each out to its own widest
     // line - "AB" (0.7 + 0.65) x 20 = 27, "AB DA" 58 - in one undo step, and both stay selected
     const QByteArray content = QByteArrayLiteral("BT /F1 20 Tf 20 150 Td (AB) Tj ET BT /F1 20 Tf 20 100 Td (AB DA) Tj ET\n");
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(content));
@@ -1757,7 +1756,7 @@ void AppToolContentTextTest::wrapOfMoreTextsTakesEachWidth()
 
 void AppToolContentTextTest::caretAfterUndoAndRedo()
 {
-    // R10-7 (zadani_gui.md 4.17): "DD" typed at 1 ("ADDB DA", caret 3); Undo gives "AB DA" with the caret at the end of the
+    // R10-7: "DD" typed at 1 ("ADDB DA", caret 3); Undo gives "AB DA" with the caret at the end of the
     // changed range - 1 (the common prefix A, the suffix "B DA") - and no selected characters; Redo puts it behind "ADD" (3)
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -1783,7 +1782,7 @@ void AppToolContentTextTest::caretAfterUndoAndRedo()
 
 void AppToolContentTextTest::typingIsAnnounced()
 {
-    // R10-8 (zadani_gui.md 4.23): the start of typing announces the mode and the character at the caret, a move the
+    // R10-8: the start of typing announces the mode and the character at the caret, a move the
     // character ("AB DA": A at 4), two moves with Shift in one turn one announcement of two selected characters, the end
     // of typing the selection of objects again (the kind of the text)
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
@@ -1839,7 +1838,7 @@ void AppToolContentTextTest::typingEndsByTheSession()
 
 void AppToolContentTextTest::inputMethodCancel()
 {
-    // R10-9 (zadani_gui.md 4.17): the input method cancels its text (an empty event): nothing goes into the model
+    // R10-9: the input method cancels its text (an empty event): nothing goes into the model
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
     QVERIFY(fixture.beginTyping());
@@ -1871,7 +1870,7 @@ void AppToolContentTextTest::menuClosesWhenTypingEnds()
 
 void AppToolContentTextTest::cancelCommitsTheCards()
 {
-    // R10-11 (zadani_gui.md 4.19): Esc of the shell (the cancel of the controller) while 30 is typed into Size and not
+    // R10-11: Esc of the shell (the cancel of the controller) while 30 is typed into Size and not
     // confirmed: the value is the command of the selected A before typing ends - never applied later to the whole text
     // when the focus leaves the field
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
@@ -1924,7 +1923,7 @@ void AppToolContentTextTest::cancelCommitsTheCards()
 
 void AppToolContentTextTest::pageSwitchDoesNotCarryCardValue()
 {
-    // R10-11 (zadani_gui.md 4.19): 30 typed into Size for the text of page 1 and not confirmed, then another page - the
+    // R10-11: 30 typed into Size for the text of page 1 and not confirmed, then another page - the
     // controller returns to Select and commits the value (for the text of page 1, which is not shown any more: nothing);
     // the value is never applied later to the text of page 2 selected there, when the focus leaves the field
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent(), 2));
@@ -1954,7 +1953,7 @@ void AppToolContentTextTest::pageSwitchDoesNotCarryCardValue()
 
 void AppToolContentTextTest::controlEnterIsNotTyped()
 {
-    // R10-13 (zadani_gui.md 4.20): Ctrl+Enter (Apply Changes) and Ctrl+Tab are no keys of typing - not taken from the
+    // R10-13: Ctrl+Enter (Apply Changes) and Ctrl+Tab are no keys of typing - not taken from the
     // shortcuts, no line break; Enter and Tab are
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -1977,7 +1976,7 @@ void AppToolContentTextTest::controlEnterIsNotTyped()
 
 void AppToolContentTextTest::statusFollowsTheCaret()
 {
-    // R10-15 (zadani_gui.md 4.21): a character selected by Shift+Left changes the state of the tool (the status bar and the
+    // R10-15: a character selected by Shift+Left changes the state of the tool (the status bar and the
     // commands of the window read it again; coalesced) - the status text says the selected characters
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -2034,7 +2033,7 @@ void AppToolContentTextTest::selectionCardOfTyping()
 
 void AppToolContentTextTest::newTextCardAndDefaults()
 {
-    // Item 14 (frame -text-new-box, zadani_gui.md 4.19): the card Text is shown from the start of a new text and shows what
+    // Item 14 (frame -text-new-box): the card Text is shown from the start of a new text and shows what
     // its first character gets - the size the user set last by the card (18 here, else 12); in a family, whose face cannot
     // be embedded with TrueType outlines (the variable family of the test, not a font of the machine), a Type 3 font
     // (QE.1): Rendering and Add to the clipping path disabled with the note; a size set there is kept for the character
@@ -2078,7 +2077,7 @@ void AppToolContentTextTest::newTextCardAndDefaults()
 
 void AppToolContentTextTest::newBlockByDragAndEnter()
 {
-    // R10-9 (zadani_gui.md 4.16, 4.23, frame -text-new-box): a drag of the tool Text makes a block of the dragged width,
+    // R10-9 (frame -text-new-box): a drag of the tool Text makes a block of the dragged width,
     // its first base line one size (12) below its top edge (the y axis of the page goes up); Enter without a text begins
     // a line in the middle of the visible part
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
@@ -2274,7 +2273,7 @@ void AppToolContentTextTest::findMatchInSelectionCard()
 
 void AppToolContentTextTest::emptiedTextUndoGoesOnTyping()
 {
-    // R13-1 (zadani_gui.md 4.17: Undo inside of typing takes the typing step back and typing goes on): "AB DA" emptied by
+    // R13-1 (Undo inside of typing takes the typing step back and typing goes on): "AB DA" emptied by
     // typing. The commit of the pending values, which a change of the language or a switch of the tool sends, deletes
     // nothing; one Undo of the shell (PDFAppEditContentUndoTarget) gives the five characters back and typing goes on in the
     // same text; Redo holds the typing step (the text empty again, still typed in); typing goes on after the undo
@@ -2351,7 +2350,7 @@ void AppToolContentTextTest::removedTextBroughtBackIsKept()
 
 void AppToolContentTextTest::pasteOfObjectsLeavesTyping()
 {
-    // R13-2, R10-10 (zadani_gui.md 4.17: Ctrl+V pastes a text or the own format; 4.16: typing ends into Select): the
+    // R13-2, R10-10 (Ctrl+V pastes a text or the own format; typing ends into Select): the
     // clipboard holds a copied path (the own format, no text) - Ctrl+V while typing ends typing, the tool is Select, the
     // path is pasted as one step "Paste 1 Object(s)" (the text unchanged), and a click on the canvas selects the text
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()), true);
@@ -2418,7 +2417,7 @@ void AppToolContentTextTest::refusedClipboardFormatSaysWhy()
 
 void AppToolContentTextTest::caretBlinkPaintsOnlyTheCaret()
 {
-    // R13-3 (zadani_overeni.md 6.2: nothing proportional to the input per event): a text of 20 000 glyphs (one line, 14 pt
+    // R13-3 (nothing proportional to the input per event): a text of 20 000 glyphs (one line, 14 pt
     // per A at 20 pt, about one pixel per point) - a blink of the caret repaints the rectangle of the caret: the paint draws
     // at most the two glyphs next to the caret, not the 20 000 of the text nor the 50 or more of the visible part
     QStyleHints* hints = QGuiApplication::styleHints();
@@ -2463,7 +2462,7 @@ void AppToolContentTextTest::caretBlinkPaintsOnlyTheCaret()
 
 void AppToolContentTextTest::typingAtTheStartOfALine()
 {
-    // FX10 item D (zadani_gui.md 4.17): a caret drawn at the start of a line types into that line. "X", Enter, Enter, "Y"
+    // FX10 item D: a caret drawn at the start of a line types into that line. "X", Enter, Enter, "Y"
     // at the end of "AB DA" gives the lines AB DAX / (empty) / Y and the caret stands after Y; Enter at the start of the
     // second line of AB / DA (T*) makes the empty line in front of it, so a typed X goes in front of D: AB / (empty) / XDA
     auto lines = [](const pdf::PDFContentTextModel& model)

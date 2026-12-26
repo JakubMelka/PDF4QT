@@ -37,7 +37,7 @@ namespace pdf
 
 std::vector<PDFDatabaseMigration> PDFDatabaseSchema::getMigrations()
 {
-    // Rules of the migrations (newapp_storage.md 5, owner decision O19): a released
+    // Rules of the migrations (owner decision O19): a released
     // migration is never changed, a column is never renamed or dropped, a new column
     // has a default value, SQL always names its columns. A new migration is appended
     // here; the file of a new schema version is created from a copy of the older file.
@@ -227,7 +227,7 @@ std::vector<PDFDatabaseTableInfo> PDFDatabaseSchema::getTables(int version)
 QByteArray PDFDatabaseSchema::createTriggers(const PDFDatabaseTableInfo& table, const char* updateColumns)
 {
     // Every change of a row writes a row of the change log in the same transaction,
-    // so no write can forget to notify the other instances (newapp_storage.md 3)
+    // so no write can forget to notify the other instances
     const QByteArray name = table.name.toLatin1();
     const QByteArray newKey = table.keyExpression.arg(QLatin1String("NEW")).toLatin1();
     const QByteArray oldKey = table.keyExpression.arg(QLatin1String("OLD")).toLatin1();
@@ -252,7 +252,7 @@ QByteArray PDFDatabaseSchema::createTriggers(const PDFDatabaseTableInfo& table, 
 
 QByteArray PDFDatabaseSchema::createVersion1()
 {
-    // Schema of the first release (newapp_storage.md 4; the development versions 1-4
+    // Schema of the first release (the development versions 1-4
     // were squashed into it, owner decision O19). Times are milliseconds since the
     // epoch (UTC).
     //
@@ -558,7 +558,7 @@ CREATE INDEX measure_document_scale_last_used ON measure_document_scale(last_use
 
 QByteArray PDFDatabaseSchema::createVersion5()
 {
-    // Recognize Text (OCR), stage O1 of the plan (GUI_overhaul/ocr_tool/plan.md): the settings of
+    // Recognize Text (OCR), stage O1 of the plan: the settings of
     // the tool and of its relatives behind PDFOCRSettingsStorage (PDFOcrRepository).
     //  - ocr_value: one value of bytes (a JSON object written by PDFOCRSettings) by a scope and a
     //    name. The scopes of today: "recognize" (the last configuration, the export options, the
@@ -671,7 +671,7 @@ PDFDatabaseError PDFDatabaseSchema::migrate(sqlite3* handle, const std::vector<P
     }
 
     // BEGIN EXCLUSIVE: only one instance migrates. SQLITE_BUSY after the busy timeout
-    // is tried once more (newapp_storage.md 2).
+    // is tried once more.
     int result = sqlite3_exec(handle, "BEGIN EXCLUSIVE", nullptr, nullptr, nullptr);
     if (result == SQLITE_BUSY)
     {

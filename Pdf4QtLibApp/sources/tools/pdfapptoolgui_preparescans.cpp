@@ -1144,6 +1144,28 @@ PDFAppToolCloseQuestion PDFAppToolGUIPrepareScans::getCloseQuestion() const
     question.text = tr("The pages of the document stay as they are; the detected values and the settings of the pages are lost.");
     question.keepText = tr("Keep Preparing");
     question.discardText = tr("Discard Settings");
+
+    // An answer holds, while the detection changes further pages (owner 2026-12-26): its values come again by a new
+    // detection. The settings made by hand are the work, about which a leave asks again.
+    question.lostWork = QStringLiteral("settings");
+    const PDFInteger pageCount = m_session->getPageCount();
+    for (PDFInteger i = 0; i < pageCount; ++i)
+    {
+        const PDFScanPreparationPageSettings settings = m_session->getPageSettings(i);
+        if (settings.isDeskewEdited)
+        {
+            question.lostWork += QStringLiteral(";%1 deskew %2 %3").arg(i).arg(int(settings.isDeskewOn)).arg(settings.deskewAngle);
+        }
+        if (settings.isSplitEdited)
+        {
+            question.lostWork += QStringLiteral(";%1 split %2 %3 %4 %5").arg(i).arg(int(settings.splitMode)).arg(settings.splitPosition).arg(settings.gutterWidth).arg(int(settings.isSecondFirst));
+        }
+        if (settings.isCropEdited)
+        {
+            const QRectF& crop = settings.manualCrop;
+            question.lostWork += QStringLiteral(";%1 crop %2 %3 %4 %5 %6 %7").arg(i).arg(int(settings.cropMode)).arg(settings.cropMargin).arg(crop.x()).arg(crop.y()).arg(crop.width()).arg(crop.height());
+        }
+    }
     return question;
 }
 

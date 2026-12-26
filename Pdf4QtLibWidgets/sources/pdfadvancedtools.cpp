@@ -121,7 +121,7 @@ public:
     /// \param pickTool Pick tool of the creation tool (can be nullptr)
     /// \returns false, when the tool has been deleted (a receiver of the change of the
     /// active tool - activeToolChanged - may delete the tool and its tab synchronously)
-    // TODO(remove-old-apps): the tools always stay active until Escape (tools.md 9.8) - the deactivation after one annotation goes
+    // TODO(remove-old-apps): the tools always stay active until Escape - the deactivation after one annotation goes
     static bool finishCreation(PDFWidgetTool* tool, const PDFToolManager* toolManager, PDFPickTool* pickTool)
     {
         if (isPersistent(toolManager))

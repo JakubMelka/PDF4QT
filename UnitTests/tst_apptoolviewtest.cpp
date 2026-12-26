@@ -3162,7 +3162,7 @@ void AppToolViewTest::barsOverCanvasPage()
     QCOMPARE(canvasArea->childAt(20, 20), &floatingBar);
 
     // The canvas has its place again: the selection stays, its bar comes with the next one
-    // (a change of the layout hides it, tools.md 9.8)
+    // (a change of the layout hides it)
     QVERIFY(creator->hasTextSelection());
 
     // A deleted page gives the place back with the bars above the canvas too

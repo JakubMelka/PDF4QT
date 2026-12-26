@@ -43,7 +43,7 @@ class PDFOperationControl;
 class PDFProgressSink;
 
 /// Mode of the compression of the scanned images, which are written together
-/// with the text layer (phase 3 of OCR_PLAN.md)
+/// with the text layer
 enum class PDFOCRCompressionMode
 {
     Off,                ///< Images are not touched (default)

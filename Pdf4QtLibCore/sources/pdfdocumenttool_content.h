@@ -28,8 +28,7 @@
 namespace pdf
 {
 
-// Edit Content, stage E0, package P05. Plan: zadani_jadro.md 4.6 (table of parameters, execute);
-// zadani.md KE.6, KE.8, KE.9, QE.3, QE.4, RE-15; zadani_overeni.md 7.1.
+// Edit Content, stage E0, package P05. Decisions KE.6, KE.8, KE.9, QE.3, QE.4, RE-15.
 
 /// Edit Content (edit.content). The tool of the core: it writes the work of an editing session
 /// (the parameter session of the panels) or replays a script of operations (the parameter
@@ -39,7 +38,7 @@ namespace pdf
 /// The application registers the tool (PDFAppBuiltinTools::registerAll); it is released in stage E6
 /// without a developer switch.
 ///
-/// Parameters (the names are PARAMETER_*; zadani_jadro.md 4.6):
+/// Parameters (the names are PARAMETER_*):
 ///   - mode (Enum apply, list): list only reads; getResultKind tells them apart;
 ///   - session (Value PDFContentEditSnapshotPointer; the panels give it, not stored, not in MCP);
 ///   - operations (String, structured data up to MAXIMUM_OPERATIONS_LENGTH; the script of
@@ -50,8 +49,8 @@ namespace pdf
 ///   - section, pages, depth, offset, maximumObjects, parent (mode list: the section, the pages,
 ///     the depth of the listing and its paging, the parent tag of the section structure);
 ///   - skipPages (PageSelection, panels only: pages left out after an error of writing);
-///   - the options of the display of the editor (PARAMETER_SHOW_RULERS ... PARAMETER_LEFT_TAB;
-///     zadani_gui.md 4.26): stored as the last values of the tool, given only by the panels,
+///   - the options of the display of the editor (PARAMETER_SHOW_RULERS ... PARAMETER_LEFT_TAB):
+///     stored as the last values of the tool, given only by the panels,
 ///     never in MCP; apply and list do not read them.
 ///
 /// Run (apply): the snapshot of session, or a session of its own over the input document, which
@@ -109,7 +108,7 @@ public:
     static constexpr const char* SECTION_STRUCTURE = "structure";
     static constexpr int MAXIMUM_PARENT_LENGTH = 64;                ///< Characters of the parameter parent
 
-    /// Names of the stored options of the display of the editor (zadani_gui.md 4.26; the names
+    /// Names of the stored options of the display of the editor (the names
     /// of PDFAppEditContentOptions). Bool unless said otherwise.
     static constexpr const char* PARAMETER_SHOW_RULERS = "showRulers";                  ///< Default false
     static constexpr const char* PARAMETER_SHOW_GRID = "showGrid";                      ///< Default false
@@ -128,7 +127,7 @@ public:
     static constexpr const char* PARAMETER_PREVIEW_PAPER_COLOR = "previewPaperColor";   ///< String "#rrggbb" (the panels read it); default "#ffffff"
     static constexpr const char* PARAMETER_LEFT_TAB = "leftTab";                        ///< String, the id of the tab of the left panel; default "objects"
 
-    /// Stored options of stage E3 (zadani_gui.md 4.26: snapping, "the appearance of the next shape"; the names of
+    /// Stored options of stage E3 (snapping, "the appearance of the next shape"; the names of
     /// PDFAppEditContentOptions), after the options above in this order. Panels only, never in MCP, not read by a run.
     static constexpr const char* PARAMETER_SNAP_TO_GUIDES = "snapToGuides";             ///< Default true (the frame -grid-rulers: Snap to guides)
     static constexpr const char* PARAMETER_NEXT_SHAPE_FILL = "nextShapeFill";           ///< Default false (the frame -menus-shape)

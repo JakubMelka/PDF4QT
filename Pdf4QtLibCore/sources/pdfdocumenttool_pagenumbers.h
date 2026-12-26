@@ -43,9 +43,9 @@ namespace pdf
 {
 class PDFPage;
 
-// Add Page Numbers (edit.page-numbers; GUI_overhaul/page_numbers/plan.md, the owner's decisions of chapter 3). A line
-// of text - the number of the page in a format - is added to each selected page by PDFContentAppender (addText with a
-// line: the contract 7 of pdfcontentappender.h, "a line of text by its anchor"), in batches of 256 pages.
+// Add Page Numbers (edit.page-numbers). A line of text - the number of the page in a format - is added to each selected
+// page by PDFContentAppender (addText with a line: the contract 7 of pdfcontentappender.h, "a line of text by its
+// anchor"), in batches of 256 pages.
 //
 // The visible page (decision 4): the crop box cut by the media box (PDFPage::getEffectiveCropBox), turned by /Rotate
 // (ISO 32000-2, 7.7.3.3, Table 31: clockwise when displayed), the origin in its top left corner as the reader sees it,
@@ -127,7 +127,7 @@ struct PDFDocumentToolPageNumberPlacement
     QByteArray artifactSubtype;             ///< "Header" or "Footer"
 };
 
-/// Add Page Numbers (edit.page-numbers, the frames edit-page-numbers*, plan.md)
+/// Add Page Numbers (edit.page-numbers, the frames edit-page-numbers*)
 ///
 /// Result: Success - the changed document; facts "format" ("Page 1 of 1592 ... Page 1592 of 1592"), "position"
 /// ("Bottom center · 200 × 24 pt"; the numbers of the facts in the default locale of the process, which the application

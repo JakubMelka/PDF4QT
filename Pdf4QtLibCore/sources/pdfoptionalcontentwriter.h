@@ -36,9 +36,8 @@ namespace pdf
 {
 class PDFContentEditSession;
 
-// Edit Content, stage E4, package P42 (layers). Plan: zadani_jadro.md 4.11, 4.14 (the order of the write); zadani.md
-// KE.10. The declarations and the comments are the contract of the package; the bodies are in
-// pdfoptionalcontentwriter.cpp.
+// Edit Content, stage E4, package P42 (layers). Decision KE.10. The declarations and the comments are the contract of
+// the package; the bodies are in pdfoptionalcontentwriter.cpp.
 //
 // =====================================================================================================================
 // CONTRACT 7 - THE WRITER OF /OCProperties

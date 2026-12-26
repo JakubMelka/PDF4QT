@@ -170,7 +170,7 @@ private:
     bool m_isPlacing = false;
 };
 
-/// Group of widgets, which is one stop of Tab (tools.md 9.7): the arrows move the
+/// Group of widgets, which is one stop of Tab: the arrows move the
 /// focus inside of the group by the positions of the widgets (Up / Down to the
 /// nearest widget above / below in the same column, Left / Right to the nearest
 /// widget of the neighbor column - the positions on the screen, so right-to-left

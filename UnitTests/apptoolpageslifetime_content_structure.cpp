@@ -21,8 +21,7 @@
 // SOFTWARE.
 
 // The lifetime scenarios of Edit Content, stage E5, the tab Structure (the service of the structure and the tab;
-// zadani_overeni.md 8, zadani_gui.md 4.14; the contract 8 in pdfappeditcontentpanels_structure.h names them). The
-// names begin with "contentstructure":
+// the contract 8 in pdfappeditcontentpanels_structure.h names them). The names begin with "contentstructure":
 //  - contentstructuretabretire: the tab shown with its tree, a tag selected, the model changed (New Tag, Undo) while the
 //    tree is built again, a change of the language (the parts are built again), the tab hidden, the tool closed and
 //    opened again;

@@ -24,8 +24,8 @@
 // cursor of the review (frames 59 convert-ocr-review, 61 -review-filter, 74 -review-context, 82 -review-complete), the
 // list Show, the word card with Details (63, 64), the buttons and the keyboard (60), the items of More of the panel
 // (69, 74), the dialogs Move line to block (75), the delete of a line (76) and Confirm all on page (81), the permission
-// CopyContent, the bound of 2 000 pages and the deletion order. The expected texts are the texts of the frames
-// (GUI_overhaul/ocr_tool/navrh.md); a text without a frame is the text of the package report. Every row works through
+// CopyContent, the bound of 2 000 pages and the deletion order. The expected texts are the texts of the frames;
+// a text without a frame is the text of the package report. Every row works through
 // the real workspace, its state and its cursor over hand-written results.
 
 #include "pdfappocrcontributions.h"

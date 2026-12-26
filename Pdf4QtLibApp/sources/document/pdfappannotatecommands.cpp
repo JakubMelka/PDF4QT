@@ -144,7 +144,7 @@ void PDFAppAnnotateCommandHandler::execute(const QString& commandId)
         return;
     }
 
-    // Selection first: a markup marks the selected text at once (tools.md 9.8)
+    // Selection first: a markup marks the selected text at once
     if (PDFAppAnnotationTools::isMarkup(kind) && creator->getActiveKind() == PDFAppAnnotationToolKind::None && creator->hasTextSelection())
     {
         if (kind == PDFAppAnnotationToolKind::HighlightComment)

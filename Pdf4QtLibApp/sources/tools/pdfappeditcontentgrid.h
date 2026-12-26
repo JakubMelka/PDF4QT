@@ -42,10 +42,9 @@ namespace pdf
 class PDFAppEditContentContext;
 class PDFAppEditContentRegistry;
 
-// Edit Content, stage E3, package P32 (snapping, grid, guides). Plan: zadani_gui.md 4.15 ("Rulers, grid, guides":
-// the scene draws the grid; a guide is made by a drag out of a ruler and goes by a drag back; the guides belong to
-// the session), 4.16 ("Snapping"), 4.24, 4.26; the frames -snapping, -grid-rulers, -menus-view; the core:
-// pdfcontentsnap.h. This file registers
+// Edit Content, stage E3, package P32 (snapping, grid, guides). The scene draws the grid; a guide is made by a drag
+// out of a ruler and goes by a drag back; the guides belong to the session. The frames -snapping, -grid-rulers,
+// -menus-view; the core: pdfcontentsnap.h. This file registers
 //  - the service PDFAppEditContentServiceIds::SNAPPING: a PDFAppEditContentSnapService (pdfappeditcontenttools.h:
 //    the one call of the tools, PDFAppEditContentTool::snapPoint / snapRectangle / endSnap), which builds the snap
 //    index of the shown container once per version, answers the tools by PDFContentSnapEngine, keeps the lines of

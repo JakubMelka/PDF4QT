@@ -39,8 +39,8 @@ class PDFAppDocumentStatusBar;
 class PDFDrawWidgetProxy;
 class PDFWidget;
 
-/// Registrations of the application outside the subtree of their owner as tokens (step A, newapp_robustness.md 14.4,
-/// 15.7): thin App wrappers over the calls of Pdf4QtLibWidgets (Widgets is not changed). A token is a child of the
+/// Registrations of the application outside the subtree of their owner as tokens (step A):
+/// thin App wrappers over the calls of Pdf4QtLibWidgets (Widgets is not changed). A token is a child of the
 /// registering object (the owner); PDFDeferredDeletion::retire of the owner (or of an ancestor, or of its logical
 /// owner) ends the registration at once (step 4), otherwise the destruction of the token does, or releaseToken().
 /// The registration starts in the constructor. The interface / the registered object is not owned and must live as

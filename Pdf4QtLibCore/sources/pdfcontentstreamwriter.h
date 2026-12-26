@@ -33,8 +33,7 @@
 namespace pdf
 {
 
-// Edit Content, stage E0, package P01. Plan: zadani_jadro.md 4.4 (base rule, R-1 wrap, R-7 joints,
-// canonical writing through PDFContentStreamText).
+// Edit Content, stage E0, package P01. Rules R-1, R-7.
 
 // Threads and ownership of the plain types of this header (PDFContentWriteError,
 // PDFContentStreamWriteResult): values owned by the caller of the writer; the objects of a result

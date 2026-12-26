@@ -1344,7 +1344,7 @@ void AppCoreTest::guardWithoutFiles()
 
 void AppCoreTest::suspendAndResume()
 {
-    // newapplication.md 3: the server stops listening at the start of the quitting and
+    // The server stops listening at the start of the quitting and
     // listens again, when the user cancels it - unless a new instance took the name
     const int factor = AppCoreTestHelper::getTimeoutFactor();
     const QString serverName = AppCoreTestHelper::createServerName(QStringLiteral("suspend"));
@@ -2035,7 +2035,7 @@ void AppCoreTest::logs()
     }
     QCOMPARE(content.count(QStringLiteral("[debug] thread")), 200);
     // Whole lines with the id of the process: more instances append to the file of
-    // the day (newapplication.md, Logs - review RPKT 95c)
+    // the day (review RPKT 95c)
     const QString linePrefix = QStringLiteral("2026-10-19T12:00:00.000 [%1] [").arg(QCoreApplication::applicationPid());
     QVERIFY(content.contains(linePrefix + QStringLiteral("info] log message from the main thread")));
     for (const QString& line : content.split(QLatin1Char('\n')))
@@ -3267,7 +3267,7 @@ void AppCoreTest::startupNotificationMessages()
 void AppCoreTest::activationPlatforms()
 {
     // Step 9, N1: the activation of the running instance by the token of the
-    // forwarding process on each window system (newapplication.md 3)
+    // forwarding process on each window system
     using Activation = pdf::PDFAppActivation;
     AppCoreX11Recorder recorder;
     Activation::setX11Messenger(&recorder);

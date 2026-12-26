@@ -1408,7 +1408,7 @@ void AppToolSignByHandTest::svgErrorShown()
 
 void AppToolSignByHandTest::svgFileWithoutNestedLoop()
 {
-    // A0 (newapp_robustness.md 14.3): SVG image… opens the file dialog and returns at once (no nested event loop);
+    // A0: SVG image… opens the file dialog and returns at once (no nested event loop);
     // the file comes later. A canceled dialog activates nothing; a file answered after the drawing stopped taking the
     // input (a run started meanwhile) is not used; a valid file answered while editing activates the tool placing it.
     AppToolShellFixture fixture(QSize(1440, 960));

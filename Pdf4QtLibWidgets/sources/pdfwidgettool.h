@@ -870,7 +870,8 @@ public:
     /// the tool off (Escape, another tool). The link to a page is active again after
     /// its target has been picked. Off by default - the tool is turned off after one
     /// annotation, as in the old applications.
-    // TODO(remove-old-apps): the creation tools always stay active until Escape (tools.md 9.8) - the switch and the deactivation after one annotation go
+    // TODO(remove-old-apps): the creation tools always stay active until Escape - the switch and the deactivation after
+    // one annotation go
     void setCreationToolsPersistent(bool persistent) { m_isCreationToolsPersistent = persistent; }
     bool isCreationToolsPersistent() const { return m_isCreationToolsPersistent; }
 

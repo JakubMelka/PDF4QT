@@ -227,7 +227,7 @@ void PDFAppEditContentNotices::onNoticeHideRequested(const QString& noticeId)
 
 void PDFAppEditContentNotices::onSelectionChanged()
 {
-    // An event leaves with the next change of the selection (zadani_gui.md 4.15)
+    // An event leaves with the next change of the selection
     if (!m_eventNotice)
     {
         return;

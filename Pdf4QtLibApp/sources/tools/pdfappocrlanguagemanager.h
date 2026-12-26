@@ -57,7 +57,7 @@ class PDFAppOcrLanguageImportDialog;
 class PDFAppParagraph;
 enum class PDFAppDocumentChoice;
 
-/// THE TEXTS OF THE LANGUAGE MANAGER (frames convert-ocr-languages 118 - 124, navrh.md 2.10): pure functions of a model
+/// THE TEXTS OF THE LANGUAGE MANAGER (frames convert-ocr-languages 118 - 124): pure functions of a model
 /// or of a selection, so the rows test them without a dialog. Every text of a model or of the catalog they put into a
 /// sentence is shown as plain text by its widget.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrLanguageTexts

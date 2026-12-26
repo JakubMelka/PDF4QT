@@ -20,8 +20,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# Executable of the new application PDF4QT (roadmap/newapplication.md,
-# decision 10): a thin main.cpp over Pdf4QtLibApp. It is not installed in
+# Executable of the new application PDF4QT: a thin main.cpp over Pdf4QtLibApp. It
+# is not installed in
 # phase 1 (decision 13), it is started from the build tree.
 
 add_executable(Pdf4QtApp

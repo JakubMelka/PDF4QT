@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Prepare Scanned Pages in the core, joint stage O5 + O6 + O8 (GUI_overhaul/ocr_tool/o5_o6_o8_plan.md). The skeleton
+// Prepare Scanned Pages in the core, joint stage O5 + O6 + O8. The skeleton
 // of K12: the stored defaults of the tool with their load rule, the check of a plan of a run (bounded, finite), the
 // permissions a run needs (ISO 32000-2, Table 22: bit 4 Modify for the boxes and the content of the pages, bit 11
 // Assemble for the page a split inserts), the catalog row, the answers of the tool without a plan and with a plan of

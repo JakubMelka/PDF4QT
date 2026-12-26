@@ -21,8 +21,8 @@
 // SOFTWARE.
 
 // The lifetime scenario of Edit Content, stage E2, package P22 (text on the canvas: typing, the typing item, the cards
-// Text and Glyph; zadani_overeni.md 8, zadani_gui.md 4.14, 4.17): contenttext - typing begins by the editor tool of the
-// text (a double click of Select), a key, Undo and a switch of the page in one event, typing again over a change of the
+// Text and Glyph): contenttext - typing begins by the editor tool of the text (a double click of Select), a key, Undo
+// and a switch of the page in one event, typing again over a change of the
 // language (order (3): the parts are built again, typing stays), the menu inside of the text open over the change of
 // the language, a size typed into the card Text while typing, a new text by the tool Text, then Cancel (order (1)) and
 // the tool again. The victims of the sweep are deleted inside of any event of a step; a step, whose part is gone, ends
@@ -147,7 +147,7 @@ public:
         return true;
     }
 
-    /// A key, Undo of the shell and a switch of the page in one event (zadani_overeni.md 8: "psaní")
+    /// A key, Undo of the shell and a switch of the page in one event
     static bool typeUndoAndSwitchPage(ToolPagesLifetimeRun& run)
     {
         Steps::key(view(run), Qt::Key_D);

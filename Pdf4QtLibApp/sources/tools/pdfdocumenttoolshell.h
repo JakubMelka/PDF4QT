@@ -98,7 +98,7 @@ public:
     QString newDocumentFilePath;
 
     /// The save, which the user asked for by the choice of PDFAppToolSaveQuestion, which runs the tool first
-    /// ("Apply and Save", zadani_gui.md 4.21): the command of the document (PDFAppCommands::save / saveAs), which the
+    /// ("Apply and Save"): the command of the document (PDFAppCommands::save / saveAs), which the
     /// page executes on the tab after the tool has closed with its result kept in the tab (Accepted); empty = none
     QString saveCommandId;
 };
@@ -252,7 +252,7 @@ public:
     void confirm();
 
     /// Confirms the tool again as the continuation of a run, which has just failed (R8-1; Skip Page of the errors of
-    /// writing of Edit Content, zadani_gui.md 4.21): as confirm(), and when the failed run was the run of the choice
+    /// writing of Edit Content): as confirm(), and when the failed run was the run of the choice
     /// "Apply and Save" of the save question, that choice holds for this run too - Keep in This Tab of its result
     /// saves. The choice is kept only from the Failed run to this call: any confirm(), a close or the retire forget
     /// it. A tool, which never calls it, behaves as before.
@@ -429,8 +429,8 @@ public:
     /// hasDocumentUndoSteps, else the model (nullptr before enter)
     PDFAppToolUndoTarget* getUndoTarget() const;
 
-    /// The state of a command of the document for the open tool (PDFDocumentToolGUI::getDocumentCommandState;
-    /// zadani_gui.md 4.20, way 2): NotHandled before enter, after close, for a tool in its own tab, for Undo and
+    /// The state of a command of the document for the open tool (PDFDocumentToolGUI::getDocumentCommandState):
+    /// NotHandled before enter, after close, for a tool in its own tab, for Undo and
     /// Redo (the GUI is not asked: they act on the undo target of the mode, getUndoTarget) and for a command
     /// the GUI does not handle; a command the GUI handles is Disabled outside of the state Editing (a run, a
     /// decision) and while the GUI says so. No side effects. The actions of the window follow the state of the
@@ -464,7 +464,7 @@ public:
     bool handleDocumentCommand(const QString& commandId);
 
     /// The document of the tab is about to be saved by the command \p commandId (PDFAppCommands::save / saveAs)
-    /// of the user (zadani.md KE.3, zadani_gui.md 4.21): a tool, which is edited and holds unsaved work, asks the
+    /// of the user (KE.3): a tool, which is edited and holds unsaved work, asks the
     /// question of its GUI (PDFDocumentToolGUI::getSaveQuestion; a message box of the window, open - never exec).
     /// \returns true = the question is open (or was open already and came forward): the caller saves nothing, the
     /// answer goes on - Cancel nothing; the save choice executes the save without asking again
@@ -486,7 +486,7 @@ public:
 
     /// The automatic refresh does not reload the document of the tab from its changed file now: the GUI holds work,
     /// which belongs to the version of the document it was made on (PDFDocumentToolGUI::isDocumentReloadDeferred;
-    /// Edit Content, zadani_gui.md 4.21; R3-6). false before enter, after close, when retired and for a GUI without
+    /// Edit Content; R3-6). false before enter, after close, when retired and for a GUI without
     /// the hook (every tool but Edit Content). No side effects; PDFAppToolDocumentPage passes it on.
     bool isDocumentReloadDeferred() const;
 
@@ -502,7 +502,11 @@ public:
     /// Pending = its question is open: the answer comes by \p flow->finishStep(this shell, Done / Refused) exactly once, never inside the call (the caller waits by PDFAppLeaveFlow::
     /// waitForStep(shell, caller, slot) right after it; a shell deleted first is Refused). A second leave while one
     /// waits is Refused. The activation of the tab runs code of the application: the shell may be deleted meanwhile.
+    /// A user, who keeps the tool after its run was stopped before the question, is told (getRunStoppedText).
     PDFAppLeaveResult requestLeave(PDFAppLeaveFlow* flow);
+
+    /// The message of the status bar, when a leave has stopped the run and the user stays in the tool
+    static QString getRunStoppedText();
 
     /// A leave waits for the answer of a question of the tool (requestLeave, requestFinishLeave); a flow, which has
     /// ended meanwhile (canceled from outside), waits no more
@@ -915,6 +919,7 @@ private:
     quint64 m_endedLeaveWaitId = 0;         ///< The wait, whose question has ended
     bool m_isCloseQuestionActionDeferred = false;   ///< The choice of the question waits for finishLeave (decision 8)
     bool m_isFinishAsking = false;          ///< The question is asked by requestFinishLeave: nobody ends the leave after its answer, the choice is applied at once
+    bool m_isRunStoppedToAsk = false;       ///< This leave has stopped the run before the question about the work: the user, who stays, is told
     bool m_isLeaveAnswered = false;         ///< The question of the tool was answered by closing for the leave, which waited (owner 2026-11-24: final)
     bool m_isCanceledLeaveQueued = false;   ///< onCanceledLeaveQueued is posted
     bool m_isLeaveChoiceApplied = false;    ///< The remembered choice of the answer has changed the document in this leave (the message names Undo)

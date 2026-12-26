@@ -141,8 +141,8 @@ public:
 };
 
 /// Tool ids of the catalog with the columns of the kinds the tests need: Keep
-/// preselected and IncrementalSave, Copy preselected and LostCopyOnly (tools.md 9.3 point
-/// 11, plan chapter 4), a new document, an export, an analysis
+/// preselected and IncrementalSave, Copy preselected and LostCopyOnly (plan
+/// chapter 4), a new document, an export, an analysis
 #define TOOL_ROTATE QStringLiteral("pages.rotate")
 #define TOOL_COMPRESS QStringLiteral("optimize.compress")
 #define TOOL_MERGE QStringLiteral("pages.merge")
@@ -554,7 +554,7 @@ void AppToolShellTest::runnerRunAndCommit()
     QVERIFY(runner->run(AppToolShellFixture::parameters(QStringLiteral("title"))));
 
     // The run holds a blocking operation of the kind Tool from its start: the tab has
-    // its progress and asks before it closes (tools.md 9.3 point 15)
+    // its progress and asks before it closes
     QCOMPARE(runner->getState(), RunnerState::Running);
     QCOMPARE(startedSpy.size(), 1);
     QCOMPARE(int(document->getOperations().size()), 1);
@@ -654,7 +654,7 @@ void AppToolShellTest::runnerProgressOfTools_data()
     QTest::addColumn<QVariantMap>("parameters");
     QTest::addColumn<QString>("lastText");
 
-    // The text of the last phase of each tool (tools.md 4, 5; Figma 295:1711, 438:14093,
+    // The text of the last phase of each tool (Figma 295:1711, 438:14093,
     // 356:13079); a tool without phases has no text of its steps
     QTest::newRow("optimize.compress") << QStringLiteral("optimize.compress") << QStringLiteral("simple") << QVariantMap() << QStringLiteral("Measuring the result");
     QTest::newRow("optimize.structure") << QStringLiteral("optimize.structure") << QStringLiteral("simple") << QVariantMap() << QStringLiteral("Measuring the result");
@@ -2894,7 +2894,7 @@ void AppToolShellTest::dialogSelectionTexts()
     PDFAppToolResultDialog* dialog = fixture.openDialog(tab, TOOL_COMPRESS, QStringLiteral("title"));
     QVERIFY(dialog);
 
-    // The button is named by the result (tools.md 9.3 points 7, 12)
+    // The button is named by the result
     dialog->selectChoice(Choice::Keep);
     QCOMPARE(dialog->getConfirmButton()->text(), QStringLiteral("Keep in This Tab"));
     QVERIFY(!dialog->getFileNameField()->isVisible());
@@ -3258,7 +3258,7 @@ void AppToolShellTest::dialogDiscard()
     dialog->getContinueWith()->setSelectedChoice(0);
     dialog->getDiscardButton()->click();
 
-    // Nothing happens to the document, the next tool does not run (tools.md 9.3 point 12)
+    // Nothing happens to the document, the next tool does not run
     QCOMPARE(decidedSpy.size(), 1);
     const PDFAppToolResultOutcome outcome = ToolShellTestHelper::firstOutcome(decidedSpy);
     QCOMPARE(outcome.action, Action::Discarded);
@@ -3422,7 +3422,7 @@ void AppToolShellTest::dialogWriteError()
 
 void AppToolShellTest::dialogBrowseWithoutNestedLoop()
 {
-    // A0 (newapp_robustness.md 14.3, QR3.7): Browse… opens the file dialog of the folder and returns at once (no
+    // A0 (QR3.7): Browse… opens the file dialog of the folder and returns at once (no
     // nested event loop); the folder comes later, one file dialog at a time, a canceled dialog changes nothing
     AppToolShellFixture fixture;
     pdf::PDFAppDocumentTab* tab = fixture.open(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Report.pdf"), 2));
@@ -3489,7 +3489,7 @@ void AppToolShellTest::dialogExistingFile()
     dialog->confirm();
     QVERIFY(AppToolShellFixture::waitFor([&]() { return !dialog->isWriting(); }));
 
-    // The state of the dialog (tools.md 9.3 point 11): a warning below the name and the
+    // The state of the dialog: a warning below the name and the
     // button Replace File, the file is untouched
     QCOMPARE(decidedSpy.size(), 0);
     QVERIFY(dialog->isReplaceConfirmed());
@@ -3698,7 +3698,7 @@ void AppToolShellTest::dialogOverwriteFailureKeepsDocument()
     AppToolShellFixture::settle();
 
     // F6: a failed write changes nothing in the tab; the error stays at its choice
-    // (tools.md 9.3 point 16) without Choose location…
+    // without Choose location…
     QCOMPARE(decidedSpy.size(), 0);
     QCOMPARE(document->getVersion(), version);
     QCOMPARE(AppToolShellFixture::undoCount(document), 0);
@@ -3962,10 +3962,10 @@ public:
 
 void AppToolShellTest::dialogFileOnly()
 {
-    // Tools.md 9.3 point 11 (plan of step 6 of phase 2, 1 point 6, 2.1, R6-27): Sign, Timestamp and Redact
-    // do not change the open document, they write only a new file - the dialog has no choices, only the
-    // name, the folder with Browse… and the opening of the copy; it writes the bytes the tool has verified,
-    // never the document written again, and refuses the file of a document open in a tab
+    // R6-27: Sign, Timestamp and Redact do not change the open document, they write only a new file - the
+    // dialog has no choices, only the name, the folder with Browse… and the opening of the copy; it writes
+    // the bytes the tool has verified, never the document written again, and refuses the file of a document
+    // open in a tab
     using Choice = PDFAppToolResultDialog::Choice;
     AppToolShellFixture fixture;
     const QString source = pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Contract.pdf"), 2);
@@ -4062,7 +4062,7 @@ void AppToolShellTest::dialogFileOnlyFrame()
 
 void AppToolShellTest::dialogFileOnlyReplaceAndWriteError()
 {
-    // Tools.md 9.3 point 11: an existing file is a state of the dialog (Replace File), a write error stays
+    // An existing file is a state of the dialog (Replace File), a write error stays
     // at the controls of the file (448:16361, 448:16753); a result without verified bytes is never written
     // by writing its document (R6-27)
     AppToolShellFixture fixture;
@@ -4459,7 +4459,7 @@ void AppToolShellTest::dialogRecordsUse()
     AppToolShellFixture fixture;
     pdf::PDFAppDocumentTab* tab = fixture.openDocument(2);
 
-    // A discarded result and a preview are no use of a tool (wave notes, tools.md 9.3)
+    // A discarded result and a preview are no use of a tool (wave notes)
     PDFAppToolResultDialog* discarded = fixture.openDialog(tab, TOOL_ROTATE, QStringLiteral("title"));
     QVERIFY(discarded);
     discarded->reject();
@@ -5457,7 +5457,7 @@ void AppToolShellTest::shellLeftPanel()
     QVERIFY(shell->getLeftPanel()->isVisible());
     QCOMPARE(shell->getLeftPanel()->width(), 300);
 
-    // x 10, y 14, 279 wide; the mode of the thumbnails (tools.md 9.6), the label of the frame
+    // x 10, y 14, 279 wide; the mode of the thumbnails, the label of the frame
     QCOMPARE(H::rectIn(gui->pageSelection, shell->getLeftPanel()).topLeft(), QPoint(10, 14));
     QCOMPARE(gui->pageSelection->width(), 279);
     QCOMPARE(gui->pageSelection->getLabel(), QStringLiteral("Pages to rotate"));
@@ -6793,7 +6793,7 @@ void AppToolShellTest::shellNotAccepted()
     QVERIFY2(bar->text.contains(text), qPrintable(bar->text));
     QVERIFY(!tab->getDocument()->isBlockedByOperation());
 
-    // A run, which has nothing to do, is a use of the tool (newapp_tools.md 3, owner decision 7);
+    // A run, which has nothing to do, is a use of the tool (owner decision 7);
     // an error is not, nor are the last values of a result nobody took
     QCOMPARE(fixture.tools().getUsedTools().contains(TOOL_ROTATE), mode == QLatin1String("nothing"));
 
@@ -7185,7 +7185,7 @@ void AppToolShellTest::shellPairEndsWithFirstNextTool_data()
 
 void AppToolShellTest::shellPairEndsWithFirstNextTool()
 {
-    // newapp_tools.md 3: the pair A -> B is of B run as the first next tool over the result of A. A tool
+    // The pair A -> B is of B run as the first next tool over the result of A. A tool
     // accepted or nothing to do in between has been that first tool: the tool after it makes no pair with A.
     using H = ToolShellFlowHelper;
     QFETCH(QString, between);
@@ -7327,7 +7327,7 @@ void AppToolShellTest::shellContinueLongNames()
 
 void AppToolShellTest::shellPairOfTheOpenedCopy()
 {
-    // newapp_tools.md 3: the pair A -> B grows, when B runs over the result of A. A copy opened
+    // The pair A -> B grows, when B runs over the result of A. A copy opened
     // by the dialog holds the result: the next tool there makes the pair, the original tab has
     // no result of A, a tool there makes none.
     using H = ToolShellFlowHelper;
@@ -7421,7 +7421,7 @@ void AppToolShellTest::shellThreeSuccessorsOfCompress()
     QVERIFY(entry);
     QCOMPARE(entry->getDefaultSuccessors(), QStringList({ QStringLiteral("protect.password"), QStringLiteral("protect.sign"), QStringLiteral("pages.merge") }));
 
-    // The defaults are shown in the order of the catalog (the rule of a tie of O21, newapp_tools.md 3);
+    // The defaults are shown in the order of the catalog (the rule of a tie of O21);
     // the line of 276:1737 has another order, reported to the owner
     const QStringList expected({ QStringLiteral("pages.merge"), QStringLiteral("protect.password"), QStringLiteral("protect.sign") });
 

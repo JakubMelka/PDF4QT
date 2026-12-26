@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E2, package P21 (the core of the text): the commands of the text
-// (zadani_jadro.md 4.5, 4.7) over the engine of the commands. Every command reads the model of the
+// over the engine of the commands. Every command reads the model of the
 // text from the version of the container before the command (PDFContentTextModel::create),
 // changes the model, writes it canonically (PDFContentTextWriter) and puts the written nodes in the
 // place of the children of the text object (its identifier stays).
@@ -491,7 +491,7 @@ public:
         bool isLineStart = false;   ///< For count 0: see typeText
     };
 
-    /// Types a text into the model at a position (zadani_jadro.md 4.7, the three steps)
+    /// Types a text into the model at a position (the three steps)
     /// \param end The position behind the typed text
     static bool typeText(PDFContentEditSession* session, PDFContentTextModel* model, size_t position, const QString& text, size_t* end, QString* errorText)
     {
@@ -723,7 +723,7 @@ public:
         return bytes;
     }
 
-    /// zadani_jadro.md 4.7: a wrap with /ActualText, which said the text of its items before the
+    /// A wrap with /ActualText, which said the text of its items before the
     /// edit, says the new text afterwards; any other one is kept (the GUI shows a notice)
     static PDFContentTextModel updateActualTexts(const PDFContentEditSession* session,
                                                  const PDFContentContainer& container,
@@ -3764,7 +3764,7 @@ protected:
         streamDictionary.setEntry(PDFInplaceOrMemoryString("Length"), PDFObject::createInteger(data.size()));
         const PDFObject toUnicode = PDFObject::createStream(PDFStream(streamDictionary, QByteArray(data)));
 
-        // FX10 (zadani_jadro.md 4.7: the value is a property of the font): the object, which holds the map, is replaced
+        // FX10 (the value is a property of the font): the object, which holds the map, is replaced
         // for the whole document - the /ToUnicode stream, when the font names one by a reference (every font
         // dictionary sharing the stream follows: the value belongs to the map), else the font dictionary gets the key
         // (a new stream). The text object is not rewritten: the session decodes every loaded show of the font again.
@@ -3795,7 +3795,7 @@ private:
 
 const bool PDFContentSetGlyphUnicodeCommand::s_isRegistered = PDFContentCommandFactory::registerType(PDFContentCommandFactory::TYPE_SET_GLYPH_UNICODE, &PDFContentSetGlyphUnicodeCommand::fromJson);
 
-/// R9-8 (zadani_jadro.md 4.4 R-1, from E2): a text, which adds to the clipping path, is moved and restyled by
+/// R9-8 (R-1, from E2): a text, which adds to the clipping path, is moved and restyled by
 /// a canonical rewrite in place - the engine calls these functions (PDFContentCommandWork::s_clippingTextTransform,
 /// s_clippingTextProperties) for such a text instead of a wrap. Private to this file.
 class PDFContentTextClippingHooks

@@ -89,8 +89,8 @@ public:
     QList<QRect> interactiveRects;
 };
 
-/// Hit test of the frameless window as a pure function (newapplication.md 3,
-/// components.md 4.9): resize borders only in a normal window, the Maximize
+/// Hit test of the frameless window as a pure function:
+/// resize borders only in a normal window, the Maximize
 /// button, the controls of the top bar and the free area of the top bar
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppHitTest
 {

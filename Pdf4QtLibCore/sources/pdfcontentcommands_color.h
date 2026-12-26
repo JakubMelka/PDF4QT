@@ -36,8 +36,8 @@
 namespace pdf
 {
 
-// Edit Content, stage E4, package P41 (colors and print). Plan: zadani_jadro.md 4.5 (the commands SetColor - an
-// extension of SetAppearance -, ConvertColor, SetProduction), 4.8, 4.4 (R-1, R-4); zadani.md KE.11. A command file of
+// Edit Content, stage E4, package P41 (colors and print). The commands SetColor - an extension of SetAppearance -,
+// ConvertColor, SetProduction; rules R-1, R-4, decision KE.11. A command file of
 // the core over pdfcontentcommandengine.h, as pdfcontentcommands_paths.*.
 //
 // This header is public and installed: it must not include pdfcontentcommandengine.h (the .cpp does). The JSON types
@@ -298,7 +298,7 @@ namespace pdf
 //  - Nothing of this is painted on the canvas of the editor. The Preview (PDFTransparencyRenderer) draws the text
 //    knockout - a knockout group per text object, 9.3.8 (FX29: row textKnockout of UnitTestsTransparencyRenderer) -
 //    and the overprint, when the application simulates it
-//    (zadani.md KE.11). The card says that with its callout (the sentence of the frame -print-production was replaced
+//    (KE.11). The card says that with its callout (the sentence of the frame -print-production was replaced
 //    by the decision 6 of the fix wave of E4): "Overprint and text knockout change how inks mix on paper. Preview in
 //    the toolbar shows the text knockout, and the overprint when Simulate overprint is on."
 //  - JSON: { "type": "set_production", "ids": [ ... ], "overprintFill": bool, "overprintStroke": bool,

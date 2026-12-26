@@ -1169,7 +1169,7 @@ public:
         }
     }
 
-    /// The prefix of a new name of a resource (zadani_jadro.md 4.4 R-4)
+    /// The prefix of a new name of a resource (R-4)
     /// The object of the XObject resources is a form XObject: a stream with /Subtype /Form
     /// (ISO 32000-2, 8.10.2, Table 93). A reference is followed once: to a new object of the
     /// session, or to an object of the document.
@@ -1198,9 +1198,9 @@ public:
         return subtype.isName() && subtype.getString() == "Form";
     }
 
-    /// The prefix of the name of a new resource (zadani_jadro.md 4.4, R-4;
-    /// PDFContentResources::allocateName): F, Im (an image and every XObject, which is no
-    /// form), Fm (a form XObject), GS, CS, P, Sh, MC
+    /// The prefix of the name of a new resource (R-4; PDFContentResources::allocateName):
+    /// F, Im (an image and every XObject, which is no form), Fm (a form XObject), GS, CS,
+    /// P, Sh, MC
     /// \param isForm XObject only: the object is a form XObject
     static QByteArray getResourcePrefix(PDFContentResourceCategory category, bool isForm)
     {
@@ -1507,7 +1507,7 @@ public:
 
     PDFContentEditSession* getSession() const { return m_session; }
 
-    /// Stage E2, fix package FX8 (R9-8; zadani_jadro.md 4.4 R-1): a text, which adds to the clipping path, is moved
+    /// Stage E2, fix package FX8 (R9-8; R-1): a text, which adds to the clipping path, is moved
     /// and restyled by a canonical rewrite in place (no wrap). The text command file (pdfcontentcommands_text.cpp)
     /// gives the two functions by its static registration; without them (nullptr) such a text is refused.
     ///  - ClippingTextTransform: every glyph of the text moved by \p displacement of the default space of its
@@ -1524,7 +1524,7 @@ public:
     static inline ClippingTextTransform s_clippingTextTransform = nullptr;
     static inline ClippingTextProperties s_clippingTextProperties = nullptr;
 
-    /// Stage E3 (zadani.md 12.2, QE.6; the contract: pdfcontentshapes.h, "The resize of a path"): the command of
+    /// Stage E3 (QE.6; the contract: pdfcontentshapes.h, "The resize of a path"): the command of
     /// this computation is a resize - PDFContentCommandFactory::createResize, createTransformEach with the
     /// operation Resize, Match size of pdfcontentarrange.cpp. A Path node, which the command names itself or
     /// reaches from a named node through marked contents only (never through a Group: a group is scaled as a whole
@@ -2451,7 +2451,7 @@ public:
     /// Moves a leaf by a matrix of the default space of its container (R-1; R-5 for its
     /// patterns, R-6 for its soft mask)
     /// \param stateOperations See insertResidual
-    /// \param isPathResize Stage E3 (zadani.md 12.2; the contract: pdfcontentshapes.h): a Path takes the change
+    /// \param isPathResize Stage E3 (the contract: pdfcontentshapes.h): a Path takes the change
     ///        into the coordinates of its path, when a function of PDFContentCommandFactory::setPathResizeFunction
     ///        is set - the matrix of its wrap stays as it is, so its line width, dash, cap and join are painted as
     ///        before. Its pattern and its soft mask move by \p displacement as with the matrix (R-5, R-6).
@@ -2507,7 +2507,7 @@ public:
         const PDFContentCommandFactory::PathResizeFunction resize = (isPathResize && data.kind == Kind::Path) ? PDFContentCommandFactory::getPathResizeFunction() : nullptr;
         if (resize)
         {
-            // Stage E3 (zadani.md 12.2): the matrix of the wrap stays; the coordinates take the change. A point p of
+            // Stage E3: the matrix of the wrap stays; the coordinates take the change. A point p of
             // the path is drawn at p x E, E = T x CTM (T = the matrix of the wrap). It must be drawn at p x E x D:
             // p' x E = p x E x D, so p' = p x (E x D x E^-1).
             const QTransform effective = override.transform * matrix;
@@ -2629,7 +2629,7 @@ public:
     ///        the tint components of a pattern are read from there.
     /// \param isBelowGroup Stage E3: a Group lies between the node the command names and this node (the
     ///        recursion sets it; a caller leaves it false). A resize (setPathResize) reaches a Path only
-    ///        through marked contents: a group is scaled as a whole by the matrix (zadani.md 12.2).
+    ///        through marked contents: a group is scaled as a whole by the matrix.
     bool transformNode(Container* container,
                        PDFContentNodeId id,
                        const QTransform& displacement,
@@ -3042,7 +3042,7 @@ public:
         return setOverride(container, std::move(data), errorText);
     }
 
-    // ---- structure (zadani_jadro.md 4.12, the table of the consistency) ----
+    // ---- structure (the table of the consistency) ----
 
     /// The structure model (read in this thread, when the session does not have it yet)
     PDFContentStructureModelPointer getStructure()
@@ -3796,7 +3796,7 @@ protected:
             return false;
         }
 
-        // A singular or infinite matrix is an error of the command (zadani_overeni.md 6.2)
+        // A singular or infinite matrix is an error of the command
         for (const QTransform& matrix : matrices)
         {
             if (!PDFGeometryUtils::isRegularMatrix(matrix))

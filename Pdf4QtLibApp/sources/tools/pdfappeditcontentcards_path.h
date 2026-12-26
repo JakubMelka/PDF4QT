@@ -30,7 +30,7 @@ namespace pdf
 
 class PDFAppEditContentRegistry;
 
-// Edit Content, stage E3, package P31 (cards of the paths). Plan: zadani_gui.md 4.19, the rows Node (X, Y, Corner /
+// Edit Content, stage E3, package P31 (cards of the paths). The rows Node (X, Y, Corner /
 // Smooth / Add / Remove, Closed path; command EditPath) and Clipping (Shape, Rule, Edit Clipping Path, Release;
 // commands MakeClippingGroup, ReleaseClipping, EditPath); the frames -path-nodes, -clip-draw, -clip-made, -clip-edit.
 // The card Clipping by its state (coordinator 2026-12-01): Shape + Rule while the tool Clipping Path draws; Rule +

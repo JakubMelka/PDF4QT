@@ -52,7 +52,7 @@ namespace pdf
 /// row 12 px from the trailing edge with gaps of 12 px.
 ///
 /// A row has no surface of its own: the hover and the press are the overlays
-/// bg/hover and bg/pressed, the row lies on a bg/surface card (components.md, 2.4).
+/// bg/hover and bg/pressed, the row lies on a bg/surface card.
 ///
 /// The nested widgets of the rows are owned by the row. The getters return them
 /// for the tests, the styling and the accessibility; a nested widget deleted or
@@ -665,7 +665,7 @@ public:
     void setTag(const QString& tag);
 
     /// Kinds of the texts: a name, an address or a value of a document is data
-    /// (its own direction, components.md 6.6); Interface by default
+    /// (its own direction); Interface by default
     TextKind getTitleKind() const { return m_row.titleKind; }
     void setTitleKind(TextKind kind);
     TextKind getDescriptionKind() const { return m_row.descriptionKind; }

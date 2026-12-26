@@ -315,7 +315,7 @@ public:
             choices.push_back(std::move(choice));
         }
 
-        // Then the two new shadings (zadani.md KE.27; contract 11: "then the two rows of the new shadings"), after a
+        // Then the two new shadings (KE.27; contract 11: "then the two rows of the new shadings"), after a
         // separator
         PDFAppEditContentPatternChoice axial;
         axial.id = QLatin1String(CHOICE_NEW_AXIAL);
@@ -1279,7 +1279,7 @@ public:
     }
 
 private:
-    /// A "Key value row" of the frame (R21-15; pe4_figma_texts.md, the components: 28 px, the key Regular 12
+    /// A "Key value row" of the frame (R21-15, the components: 28 px, the key Regular 12
     /// text/tertiary 120 px, the value Medium 12 text/primary right-aligned over the rest, gap 12 - as the card Content
     /// of the layer); \returns the value label, \p row gets the row
     static PDFLabel* addFactRow(QWidget* facts, QVBoxLayout* layout, const QString& key, const char* objectName, QWidget** row)

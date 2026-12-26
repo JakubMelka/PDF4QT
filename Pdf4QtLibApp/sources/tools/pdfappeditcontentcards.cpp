@@ -64,7 +64,7 @@ namespace pdf
 {
 
 // Edit Content, stage E1, package P13. The base of the cards, the stack and the cards Selection, Locked object,
-// Annotations and fields, Preview (zadani_gui.md 4.19; the frames edit-content-v2, -nothing-selected, -locked-click,
+// Annotations and fields, Preview (the frames edit-content-v2, -nothing-selected, -locked-click,
 // -multi-selected, -annotations-underlay, -preview). Texts are those of the frames.
 
 // ---------------------------------------------------------------- PDFAppEditContentCardTools
@@ -1378,7 +1378,7 @@ private:
         m_path->setSegments(segments);
         m_path->setVisible(true);
 
-        // The contextual transition of the node (zadani_gui.md 4.16): only when a tool edits it (not while it is edited)
+        // The contextual transition of the node: only when a tool edits it (not while it is edited)
         // An image has no note (the frame -image-selected; its editor crops, the status bar says so)
         const PDFAppEditContentRegistry* registry = context->getRegistry();
         const bool hasEditor = !typing && registry && node.getKind() != PDFContentNodeKind::Image && registry->findEditorTool(node, *container);
@@ -1642,7 +1642,7 @@ public:
 private:
     void onUnderlayClicked(bool isChecked)
     {
-        // A display option: no command, no undo step (zadani_gui.md 4.26)
+        // A display option: no command, no undo step
         if (PDFAppEditContentContext* context = getContext())
         {
             context->getOptions()->setValue(QLatin1String(PDFAppEditContentOptions::SHOW_ANNOTATIONS), isChecked);
@@ -1792,7 +1792,7 @@ public:
 
     virtual PDFAppEditContentCard* createCard(PDFAppEditContentContext* context, QWidget* parent) const override { return new PDFAppEditContentAnnotationsCard(context, parent); }
 
-    /// A display option (zadani_gui.md 4.26)
+    /// A display option
     virtual bool isChangingModel() const override { return false; }
 };
 
@@ -1804,7 +1804,7 @@ public:
     virtual bool isShown(const PDFAppEditContentContext* context) const override { return context && context->isPreviewActive(); }
     virtual PDFAppEditContentCard* createCard(PDFAppEditContentContext* context, QWidget* parent) const override { return new PDFAppEditContentPreviewCard(context, parent); }
 
-    /// The options of Preview are display options (zadani_gui.md 4.15)
+    /// The options of Preview are display options
     virtual bool isChangingModel() const override { return false; }
 };
 

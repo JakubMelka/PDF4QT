@@ -2463,7 +2463,7 @@ void AppToolMeasureTest::projectionOfLastPoint()
 
 void AppToolMeasureTest::retireOverlayLeavesCanvasAtOnce()
 {
-    // Step A (p2a_common.md, retire steps 2-9): the overlay is retired with its tool; its input and draw interfaces
+    // Step A (retire steps 2-9): the overlay is retired with its tool; its input and draw interfaces
     // leave the canvas at once (tokens), not at its later deletion - a click in between reaches no inert overlay -,
     // its callout of the canvas area goes with it (setOwner), nothing from the theme or the proxy reaches it
     AppToolShellFixture fixture;

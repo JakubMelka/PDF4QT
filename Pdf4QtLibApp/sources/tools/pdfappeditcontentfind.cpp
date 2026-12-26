@@ -281,7 +281,7 @@ private:
 };
 
 /// The link of the highlights to the controller: a QObject child of the scene, which forwards the signal changed of
-/// the controller to the item (the item is no QObject, zadani_gui.md 4.14). The scene deletes its items before its
+/// the controller to the item (the item is no QObject). The scene deletes its items before its
 /// children: the item clears the pointer in its destructor.
 class PDFAppEditContentFindHighlightLink : public QObject
 {
@@ -1272,7 +1272,7 @@ bool PDFAppEditContentFindController::moveToPage(int direction)
         return false;
     }
 
-    // The switch is a request: the GUI applies the rules of a switch (zadani_gui.md 4.27)
+    // The switch is a request: the GUI applies the rules of a switch
     m_pendingMove = direction;
     m_context->requestPage(target);
     return true;
@@ -1438,7 +1438,7 @@ int PDFAppEditContentFindController::replaceMatches(const PDFContentContainerKey
 
 bool PDFAppEditContentFindController::checkReplacement(const ReplaceRequest& request, const std::vector<PDFContentTextSearchMatch>& matches)
 {
-    // R11-6, zadani_overeni.md 6.2: a control or a bidirectional character is never written - the action stops before
+    // R11-6: a control or a bidirectional character is never written - the action stops before
     // any page is loaded
     for (const uint codePoint : request.replacement.toUcs4())
     {
@@ -1704,7 +1704,7 @@ void PDFAppEditContentFindController::finishReplaceAll()
         return;
     }
 
-    // One macro over every page with a match (zadani_jadro.md 4.7); a page, which failed to load, is left out. The
+    // One macro over every page with a match; a page, which failed to load, is left out. The
     // query, the replacement and the options are those of the press (R11-1).
     const ReplaceRequest request = *m_replaceRequest;
     m_replaceRequest.reset();
@@ -2108,7 +2108,7 @@ void PDFAppEditContentFindPanel::updateState()
         setVisible(isShown);
     }
 
-    // R11-18 (zadani_gui.md 4.23): a new current match is announced ("Match 2 of 5 on this page"), also when the selection
+    // R11-18: a new current match is announced ("Match 2 of 5 on this page"), also when the selection
     // stays the same text object. R13-5: through the one announcement per turn of the canvas (it wins over the
     // announcement of the selection of the same turn), the match part only - not the note of the counter line
     const int currentIndex = controller->getCurrentIndex();

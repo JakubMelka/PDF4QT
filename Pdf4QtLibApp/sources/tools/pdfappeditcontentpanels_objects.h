@@ -55,14 +55,14 @@ class PDFDocument;
 class PDFLineEdit;
 class PDFTreeView;
 
-// Edit Content, stage E1, package P12 (tabs Objects and Pages). Plan: zadani_gui.md 4.18
-// (Objects), 4.23 (the tree is the accessible list of the content), 4.24 (complex page).
+// Edit Content, stage E1, package P12 (tabs Objects and Pages). The tree is the accessible
+// list of the content.
 
 /// The tree of the objects of the edited root (the tab Objects; the state object of its tab
 /// entry, PDFAppEditContentContext::getTabState(PDFAppEditContentTabEntry::TAB_OBJECTS)).
 ///
 /// - The rows are the children of PDFAppEditContentContext::getEditedRoot in the order of the
-///   content stream (the first row is painted first). Mapping (zadani_gui.md 4.18): a StateRun
+///   content stream (the first row is painted first). Mapping: a StateRun
 ///   has no row; a Group with a clipping path is a Clipping group; a text or a path with a
 ///   clipping effect has the clipping badge; a MarkedContent with a layer is Layer content, with
 ///   an MCID Tagged content; the TextShow nodes of a TextObject have no rows.
@@ -97,7 +97,7 @@ class PDFTreeView;
 /// PDFContentContainer::MAXIMUM_DEPTH + 2 levels; the text of a row is read up to
 /// MAXIMUM_TEXT_LENGTH characters, its lines are counted over all its glyphs once per node.
 ///
-/// Stage E4, P44 - the content of a form under the row of its use (zadani_gui.md 4.18, 4.19): the row
+/// Stage E4, P44 - the content of a form under the row of its use: the row
 /// of a use of a form (also of a transparency group) has a chevron, when the container of the form is
 /// loaded and has rows; expanded, it lists the objects of the form as the tab lists them inside of
 /// the level (the same kinds, descriptions and icons; groups with their own chevrons). These rows are
@@ -145,7 +145,7 @@ public:
         IsFormContentRole                   ///< bool: a read-only row of the content of a form under the row of its use (P44)
     };
 
-    /// Kinds of rows a filter may keep (zadani_gui.md 4.18: the filter button of the header)
+    /// Kinds of rows a filter may keep (the filter button of the header)
     enum class FilterKind
     {
         Text = 0x01,
@@ -546,7 +546,7 @@ private:
 
 Q_DECLARE_OPERATORS_FOR_FLAGS(PDFAppEditContentObjectsModel::FilterKinds)
 
-/// The panel of the tab Objects (zadani_gui.md 4.18): the header with the counts and the filter
+/// The panel of the tab Objects: the header with the counts and the filter
 /// button, the tree. Selection of the tree <-> PDFAppEditContentSelection through
 /// PDFAppItemViewSignalRelay; the context menu by PDFAppEditContentContext::requestContextMenu(
 /// PDFAppEditContentMenuIds::CONTEXT, ...); keys of the tree: Delete calls

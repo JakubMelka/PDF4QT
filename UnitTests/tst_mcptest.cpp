@@ -3079,7 +3079,7 @@ void McpTest::listenStreams()
     fixture.server->publishCatalog(McpServerHelper::createCatalog(3, 0, { QStringLiteral("extra") }));
 
     // A document prefix updates the subscribed URIs below it (not ABCD); the updates of one URI
-    // are coalesced to one per resourceUpdateInterval (newapp_mcp.md 7.2: at most once per 250 ms
+    // are coalesced to one per resourceUpdateInterval (at most once per 250 ms
     // per URI): the first one at once, the later ones within the interval as one update at its
     // end. The interval is measured by the clock of the server: the clock is moved back while
     // the later updates are delivered, so they lie inside of the interval however slowly the

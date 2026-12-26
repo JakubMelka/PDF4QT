@@ -51,8 +51,8 @@ class PDFAppWindowFrameHelper
 public:
     PDFAppWindowFrameHelper() = delete;
 
-    /// Resize border in logical pixels: the 6 px above the shape of the tabs
-    /// (components.md 4.9), the same on the other edges of the client area
+    /// Resize border in logical pixels: the 6 px above the shape of the tabs,
+    /// the same on the other edges of the client area
     static constexpr int RESIZE_BORDER = 6;
 
 #if defined(Q_OS_WIN)

@@ -1009,8 +1009,8 @@ void PDFWidgetStyleTabs::drawTabLabel(const QStyleOptionTab* option, QPainter* p
         PDFWidgetStyleImpl::drawIcon(painter, PDFWidgetStyleImpl::visualRect(state.rightToLeft, shape, iconRect), option->icon, PDFWidgetStyleImpl::color(iconColor), state);
     }
 
-    // The title of a document tab is data, the name of a file (components.md 6.6,
-    // decision 9): elided in the middle keeping its extension, drawn in the
+    // The title of a document tab is data, the name of a file:
+    // elided in the middle keeping its extension, drawn in the
     // direction of the whole title (the alignment of the tab is kept)
     const QFont font = PDFWidgetStyleImpl::getFont(widget, state.selected ? Font::BodySemiBold : Font::BodyMedium);
     const QString title = getTabText(option, widget);

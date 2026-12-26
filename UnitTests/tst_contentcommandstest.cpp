@@ -21,8 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E0: the editing session, the undo stack and the basic commands (package
-// P03; GUI_overhaul/edit_tool/zadani_jadro.md 4.4 - 4.6, 4.12, zadani_overeni.md 6.1 - 6.3,
-// chapter 8). The packages of the later stages add their own source files to this program.
+// P03). The packages of the later stages add their own source files to this program.
 //
 // Every command is checked by the bytes the stream writer writes for the changed container and
 // by undo and redo giving the same versions of the container. The expected contents are written
@@ -297,7 +296,7 @@ private Q_SLOTS:
     void copyToOtherPage();
     void copyRefusals();
 
-    // The structure (zadani_jadro.md 4.12, the table of the consistency)
+    // The structure (the table of the consistency)
     void structureDelete();
     void structureReorder_data();
     void structureReorder();
@@ -334,7 +333,7 @@ private Q_SLOTS:
     void structureMoveIntoOtherSequence();
     void reorderLeavesNodeAtItsPlace();
 
-    // The fixes after the reviews of stage E0 (GUI_overhaul/phase2_briefs/pe0_fixes.md, package FB)
+    // The fixes after the reviews of stage E0 (package FB)
     void reorderKeepsPlaceWhenAnchorIsDissolved();
     void commandNamesObjectOnce();
     void commandCreatesLimitedNodes();
@@ -362,13 +361,13 @@ private Q_SLOTS:
     void copyStaysInFrontOfPinnedContent();
     void sessionDirtyPagesOfSharedForms();
 
-    // ---- fixes of the second review round (pe0_fixes2.md, package H2) ----
+    // ---- fixes of the second review round (package H2) ----
     void orderOfContentAtItsPlace_data();
     void orderOfContentAtItsPlace();
     void copyNeverMakesPatternPaintItself();
     void pathOfFormBehindDeepPath();
 
-    // ---- block B, step B0, package S1 (pb0_core.md): the debts of block A ----
+    // ---- block B, step B0, package S1: the debts of block A ----
     void undoRedoMakesVersionsAgain();
     void undoStepKeepsDifference();
     void manySiblings_data();
@@ -382,13 +381,13 @@ private Q_SLOTS:
     void nodesInsideUnclosedNode();
     void placeBehindUnclosedClippingText();
 
-    // ---- fixes of the review R1 of step B0 (GUI_overhaul/review/pb0_review_R1.md) ----
+    // ---- fixes of the review R1 of step B0 ----
     void undoDropsOperationsOfCommand();
     void setAppearanceOfInheritedValueInForm();
     void reorderInOrderOfFixedPriorities();
     void commandOnStructureReadAgain();
 
-    // ---- stage E1, fix package FX1 (pe1_fixes.md item 1): the painting switched on and off ----
+    // ---- stage E1, fix package FX1: the painting switched on and off ----
     void paintSwitchesOfPath_data();
     void paintSwitchesOfPath();
     void paintSwitchesUndoAndGroup();
@@ -403,7 +402,7 @@ private Q_SLOTS:
     void transformEachJson();
     void sessionBatchEditorState();
 
-    // ---- stage E3, the skeleton: the resize of a path (zadani.md 12.2; the contract: pdfcontentshapes.h), the files of a script ----
+    // ---- stage E3, the skeleton: the resize of a path (the contract: pdfcontentshapes.h), the files of a script ----
     void resizeIsTransformWithoutFunction();
     void resizeCallsTheFunction();
     void resizeAroundTheFunction();
@@ -437,7 +436,7 @@ private Q_SLOTS:
     void fragmentOfAChangedForm();
     void fragmentBoxLimits();
 
-    // ---- stage E2, the fixes after the corpus gate (pe2_corpus_fixes.md, PF): the cost of a command in a form ----
+    // ---- stage E2, the fixes after the corpus gate (PF): the cost of a command in a form ----
     void commandInFormLooksAtItsContainer();
     void formPathFollowsFormUses();
     void refusedCommandLeavesFormUsesAsTheyWere();
@@ -1590,7 +1589,7 @@ void ContentCommandsTest::sessionStructure()
 
 void ContentCommandsTest::sessionTwoPagesFromPlainCode()
 {
-    // A tool without a canvas (zadani.md 12.7): a session created from plain code, commands on
+    // A tool without a canvas: a session created from plain code, commands on
     // two different pages one after the other, only the touched pages loaded, no event loop.
     // The third page is never loaded.
     ContentCommandsFixture fixture(pagesDocument({ "0 0 10 10 re f 20 0 10 10 re f", "1 0 0 rg 0 0 30 30 re f", "0 0 5 5 re f" }));
@@ -2108,7 +2107,7 @@ void ContentCommandsTest::transformRefusals_data()
     QTest::newRow("group with an opaque part") << QByteArray("q 0 0 10 10 re f unknownoperator Q") << int(Kind::Group) << move;
     QTest::newRow("root") << QByteArray("0 0 10 10 re f") << int(Kind::Root) << move;
 
-    // A singular or infinite matrix is an error of the command (zadani_overeni.md 6.2)
+    // A singular or infinite matrix is an error of the command
     QTest::newRow("singular matrix") << QByteArray("0 0 10 10 re f") << int(Kind::Path) << matrix(1, 2, 2, 4, 0, 0);
     QTest::newRow("zero matrix") << QByteArray("0 0 10 10 re f") << int(Kind::Path) << matrix(0, 0, 0, 0, 0, 0);
     QTest::newRow("infinite matrix") << QByteArray("0 0 10 10 re f") << int(Kind::Path) << matrix(1, 0, 0, 1, qInf(), 0);
@@ -3544,7 +3543,7 @@ void ContentCommandsTest::structureReorder_data()
 
     // One of several: an order command changes the painting order only, never the reading order
     // (owner 2026-11-26; ISO 32000-2, 14.7.2: the order of /K is the logical order). The
-    // sequence is split around the node (zadani_jadro.md 4.12): each piece is a sequence of the
+    // sequence is split around the node: each piece is a sequence of the
     // same element, and the children of the element stand in the order the content had - the
     // squares at 0, 20, 40 are read in this order afterwards too. The first piece keeps the
     // identifier 0; the identifiers 0 and 1 are used, so the moved middle square gets 2 and
@@ -3671,7 +3670,7 @@ void ContentCommandsTest::structureReorder()
 
 void ContentCommandsTest::structureCopyAndClear()
 {
-    // A copy has no tag (zadani_jadro.md 4.12): the content of a copied sequence stands without
+    // A copy has no tag: the content of a copied sequence stands without
     // its wrap, and nothing happens to the structure
     ContentCommandsFixture fixture(taggedDocument());
     PDFContentEditSession* session = fixture.session();
@@ -3822,7 +3821,7 @@ void ContentCommandsTest::mergeCommands()
 
 void ContentCommandsTest::jsonCommands()
 {
-    // The operations of a script (zadani_overeni.md 7.1): an identifier is "p<page>:<node>" with
+    // The operations of a script: an identifier is "p<page>:<node>" with
     // the page from 1; the builder numbers the nodes depth first from 1 (the root), so the two
     // squares of this page are the nodes 2 and 3.
     ContentCommandsFixture fixture(plainDocument("0 0 1 1 re f 2 2 1 1 re f"));
@@ -4129,7 +4128,7 @@ void ContentCommandsTest::registerType()
 
 void ContentCommandsTest::nestingLimit()
 {
-    // zadani_overeni.md 6.2: the tree is at most 256 nodes with children deep (and their
+    // The tree is at most 256 nodes with children deep (and their
     // leaves). 256 groups, each with a square and the next group: a new group around the
     // innermost square would be the level 257.
     QByteArray content;
@@ -4186,7 +4185,7 @@ void ContentCommandsTest::nestingLimit()
 
 void ContentCommandsTest::formsAreQueuedOnce()
 {
-    // zadani_overeni.md 6.1: the forms of a content are queued by the session, each once (one
+    // The forms of a content are queued by the session, each once (one
     // map key -> container for the whole session): a form, which draws itself, ends, and a form
     // drawn through two other forms is built once.
     //
@@ -4297,7 +4296,7 @@ void ContentCommandsTest::formsAreQueuedOnce()
 
 void ContentCommandsTest::sessionsInThreads()
 {
-    // The run of a tool has a session of its own in its own thread (zadani_overeni.md 6.3):
+    // The run of a tool has a session of its own in its own thread:
     // several sessions work at once and share nothing mutable - the registry of the types, the
     // commands and the builds are reentrant. Each thread loads, changes, undoes and reads a
     // script; all must give the content written by hand below.
@@ -4851,7 +4850,7 @@ void ContentCommandsTest::structureMoveIntoOtherSequence()
     };
 
     // An order command keeps the tag - but a sequence cannot stand inside of another one
-    // (zadani_jadro.md 4.12: the sequences do not nest), so there is no way to keep it: refused
+    // (the sequences do not nest), so there is no way to keep it: refused
     {
         ContentCommandsFixture fixture(taggedDocument());
         const PDFContentContainerPointer before = fixture.session()->getContainer(fixture.page());
@@ -4904,8 +4903,8 @@ void ContentCommandsTest::reorderKeepsPlaceWhenAnchorIsDissolved()
     // Two squares are dragged to the place in front of the sequence /Span: the first one is the
     // only content of that very sequence, the second one stands behind "2 0 0 2 0 0 cm".
     //
-    // The first square leaves the sequence, which loses its wrap and its place in the structure
-    // (zadani_jadro.md 4.12). The second square still goes to the place the command names: right
+    // The first square leaves the sequence, which loses its wrap and its place in the structure.
+    // The second square still goes to the place the command names: right
     // behind the first one, in front of the state run - never to the end of the page. It saw
     // the matrix [2 0 0 2 0 0] and stands in the initial state now, so its wrap sets
     // M = CTM of the source x (CTM of the target)^-1 = [2 0 0 2 0 0] (R-2).
@@ -4938,7 +4937,7 @@ void ContentCommandsTest::reorderKeepsPlaceWhenAnchorIsDissolved()
 
 void ContentCommandsTest::commandNamesObjectOnce()
 {
-    // The objects of a command are distinct (pe0_fixes.md, decision 4): a repeated one is
+    // The objects of a command are distinct: a repeated one is
     // refused by every command - the selection of the GUI is a set, and "the same object twice"
     // has no single meaning for a copy
     ContentCommandsFixture fixture(plainDocument("0 0 1 1 re f 2 2 1 1 re f"));
@@ -4987,8 +4986,8 @@ void ContentCommandsTest::commandNamesObjectOnce()
 
 void ContentCommandsTest::commandCreatesLimitedNodes()
 {
-    // PDFContentCommand::MAXIMUM_NODES_OF_COMMAND = 100 000 bounds the nodes one command creates
-    // (pe0_fixes.md, decision 4). A page with 100 groups of 1 000 squares: a copy of a group
+    // PDFContentCommand::MAXIMUM_NODES_OF_COMMAND = 100 000 bounds the nodes one command creates.
+    // A page with 100 groups of 1 000 squares: a copy of a group
     // creates 1 001 nodes. 100 groups are 100 100 nodes - refused; 99 groups are 99 099 - copied.
     QCOMPARE(PDFContentCommand::MAXIMUM_NODES_OF_COMMAND, size_t(100000));
 
@@ -5035,8 +5034,8 @@ void ContentCommandsTest::commandCreatesLimitedNodes()
 void ContentCommandsTest::containerHasLimitedNodes()
 {
     // PDFContentCommand::MAXIMUM_NODES_OF_CONTAINER = 1 000 000 refuses a command, after which
-    // a container would have more nodes than the limit and more than before the command
-    // (pe0_fixes2.md, decision 4). The page is above the limit when it is loaded (the tree
+    // a container would have more nodes than the limit and more than before the command.
+    // The page is above the limit when it is loaded (the tree
     // builder takes up to 5 000 000 operations): a marked content with a state run ("2 w") and
     // 1 000 000 marked points - with the root 1 000 003 nodes.
     //
@@ -5100,7 +5099,7 @@ void ContentCommandsTest::containerHasLimitedNodes()
 void ContentCommandsTest::refusedAsUnchanged()
 {
     // A command, which changes nothing, is refused with its text, and isRefusedAsUnchanged
-    // tells this refusal from every other one (pe0_fixes.md, decision 7: the replay of a script
+    // tells this refusal from every other one (the replay of a script
     // takes it for a success without an effect)
     ContentCommandsFixture fixture(plainDocument("0 0 1 1 re f 2 2 1 1 re f"));
     PDFContentEditSession* session = fixture.session();
@@ -5159,7 +5158,7 @@ void ContentCommandsTest::refusedAsUnchanged()
     QVERIFY(operation->isRefusedAsUnchanged());
     QCOMPARE(session->getUndoStack()->getCount(), stepCount);
 
-    // Clear Page of a page without content changes nothing (pe0_fixes2.md, decision 5): the
+    // Clear Page of a page without content changes nothing: the
     // second of two Clear Page in a row, and a page, whose content is empty
     {
         ContentCommandsFixture pages(pagesDocument({ "0 0 1 1 re f", "" }));
@@ -5306,7 +5305,7 @@ void ContentCommandsTest::reorderKeepsTagThroughGroup()
 
     // The common tagged content "BDC q ... Q EMC": the square is the only content of its group,
     // the group the only content of the sequence. An order command moves the square with both
-    // (zadani_jadro.md 4.4 R-2: "the node moves with its wraps, when it is their only content");
+    // (R-2: "the node moves with its wraps, when it is their only content");
     // the identifier stays, nothing changes in the structure.
     {
         ContentCommandsFixture fixture(taggedDocument("/P << /MCID 0 >> BDC q 0 0 10 10 re f Q EMC 20 0 10 10 re f"));
@@ -5384,7 +5383,7 @@ void ContentCommandsTest::reorderKeepsTagThroughGroup()
 
 void ContentCommandsTest::copyKeepsLayer()
 {
-    // zadani_jadro.md 4.12: "a copy ... keeps its layer inside of the same document". The layer
+    // "a copy ... keeps its layer inside of the same document". The layer
     // of a content is the marked content "/OC /name BDC ... EMC" around it (ISO 32000-2, 8.11.3.2).
 
     // A copy to the root of the page: it gets a wrap of the same layer
@@ -5532,7 +5531,7 @@ void ContentCommandsTest::copyIntoTaggedContent_data()
 
 void ContentCommandsTest::copyIntoTaggedContent()
 {
-    // zadani_jadro.md 4.12: "a copy is without an MCID". A copy placed into a sequence of the
+    // "a copy is without an MCID". A copy placed into a sequence of the
     // structure would be content of that sequence - the element would read it. The owner's
     // decision of 2026-11-26: the sequence is split around the copy.
     QFETCH(QByteArray, content);
@@ -5614,7 +5613,7 @@ void ContentCommandsTest::copyIntoSequenceWhichCannotBeSplit()
 {
     // A sequence the structure model refuses to split keeps its refusal with the text of the
     // model: here two elements (P and Span) list the sequence 0 as their child, so no element
-    // could take the rest of it (zadani_overeni.md 6.2). A place, which needs no split - the
+    // could take the rest of it. A place, which needs no split - the
     // end of the sequence - is still a place for a copy.
     ContentCommandsFixture fixture(taggedDocument(taggedContent(), &Documents::createNoResources, 0));
     PDFContentEditSession* session = fixture.session();
@@ -5770,7 +5769,7 @@ void ContentCommandsTest::transformTextWithPatternInside()
 
 void ContentCommandsTest::copyAndStrokeWithPattern()
 {
-    // R-5 for a copy (zadani_jadro.md 4.5: Duplicate / Paste carry R-5): the copy moved by D
+    // R-5 for a copy (Duplicate / Paste carry R-5): the copy moved by D
     // gets a copy of the pattern with /Matrix x D = [2 0 0 2 3 4] x [1 0 0 1 30 40] = [2 0 0 2 33 44]
     {
         ContentCommandsFixture fixture(patternDocument("/Pattern cs /P1 scn 25 25 40 40 re f", nullptr));
@@ -5854,8 +5853,8 @@ void ContentCommandsTest::copyGroupWithPatternToOtherPage()
 
 void ContentCommandsTest::copyNeverMakesFormDrawItself()
 {
-    // The editor never creates a form, which draws itself, also not through other forms
-    // (zadani_overeni.md 6.1). The forms of the page:
+    // The editor never creates a form, which draws itself, also not through other forms.
+    // The forms of the page:
     //
     //   F: a square        G: /F Do        H: a square
     //   K: /K2 Do          K2: /K Do /H Do      (K and K2 draw each other; H is drawn by the page and by K2)
@@ -5939,7 +5938,7 @@ void ContentCommandsTest::groupKeepsClip_data()
 
     const int path = int(Kind::Path);
 
-    // zadani_jadro.md 4.4 R-1: "a node with a clipping effect is never wrapped - the wrap would
+    // R-1: "a node with a clipping effect is never wrapped - the wrap would
     // end the clip and the following siblings would lose it". q ... Q of a new group is such
     // a wrap (ISO 32000-2, 8.4.2: Q restores the clipping path).
     QTest::newRow("a clipping path alone") << QByteArray("0 0 50 50 re W n 0 0 100 100 re f") << QList<int>({ path }) << QList<int>({ 0 }) << QByteArray();
@@ -6046,7 +6045,7 @@ void ContentCommandsTest::copyFromFormWritesIdentifiers()
 
 void ContentCommandsTest::setAppearanceDeviceColorsOnly()
 {
-    // Stage E0 sets colors of the device spaces only (zadani_jadro.md 4.5). A color of another
+    // Stage E0 sets colors of the device spaces only. A color of another
     // space needs as many components as its space has, and a pattern its object (ISO 32000-2,
     // 8.6.8): nothing checks them yet, so they are refused - "/CS1 cs 0.5 scn" for a space of
     // three components would be a broken content.
@@ -6089,8 +6088,8 @@ void ContentCommandsTest::setAppearanceDeviceColorsOnly()
 
 void ContentCommandsTest::transformManyObjects()
 {
-    // Select All and a press of an arrow key: a command is linear in the objects it names
-    // (pe0_fixes.md, decision 5). The commands, which change the objects in their place
+    // Select All and a press of an arrow key: a command is linear in the objects it names.
+    // The commands, which change the objects in their place
     // (transform, set_appearance, set_transparency), had a loop over all pairs of the named
     // objects, each pair walking up the tree being changed: for 20 000 objects that are
     // 400 000 000 walks for each command.
@@ -6187,7 +6186,7 @@ void ContentCommandsTest::fontOfGraphicsStateDictionary()
     // A font set by a graphics state dictionary: /Font [font size] (ISO 32000-2, Table 57).
     // When a command has to set such a font again (R-2, R-3), it writes "/name size Tf" with
     // a resource name of the font itself (9.3.1: the operand of Tf names a font dictionary) -
-    // never the array [font size] as a font resource (pe0_fixes.md, decision 2).
+    // never the array [font size] as a font resource.
     //
     // /GSF << /Font [F1 9] >>: the font is the one the resources name /F1.
     PDFObject firstFont;
@@ -6237,7 +6236,7 @@ void ContentCommandsTest::unclosedNodes()
 {
     // A node the content never closes (BT without ET, q without Q at the end of the content)
     // reaches to the end of the content with everything inside of it. It and the nodes inside
-    // of it are not moved, transformed or reordered (pe0_fixes.md, decision 1; ISO 32000-2,
+    // of it are not moved, transformed or reordered (ISO 32000-2,
     // 8.2: no q, Q, cm or path between BT and ET). The place behind it - the end of its parent -
     // is a place as any other: content put there is written behind the closing operator the
     // content lacks, which the model adds.
@@ -6414,7 +6413,7 @@ void ContentCommandsTest::nodesInsideUnclosedNode_data()
 void ContentCommandsTest::nodesInsideUnclosedNode()
 {
     // The nodes inside of a node the content does not close are nodes as any other
-    // (pb0_core.md, S1 item 5): only the unclosed node itself is not moved (unclosedNodes).
+    // (S1 item 5): only the unclosed node itself is not moved (unclosedNodes).
     QFETCH(QByteArray, content);
     QFETCH(int, command);
     QFETCH(QByteArray, expected);
@@ -6595,7 +6594,7 @@ void ContentCommandsTest::copyStaysInFrontOfPinnedContent()
 {
     // The content ends with an inline image without its end (everything behind BI ... ID is
     // image data for a reader) and with bytes, which are no operation ("(x": a string without
-    // its end). Both must stay the last content (zadani_jadro.md 4.2: "new content goes in front
+    // its end). Both must stay the last content ("new content goes in front
     // of it"): the root has two children, which stay last, and a copy placed at the end, behind
     // the first of them or behind both stands in front of both.
     const QByteArray content("0 0 1 1 re f BI /W 2 /H 2 ID abcd 2 w (x");
@@ -6689,7 +6688,7 @@ void ContentCommandsTest::sessionDirtyPagesOfSharedForms()
 }
 
 // -------------------------------------------------------------------------------------------------
-//  Fixes of the second review round (pe0_fixes2.md, package H2)
+//  Fixes of the second review round (package H2)
 // -------------------------------------------------------------------------------------------------
 
 void ContentCommandsTest::orderOfContentAtItsPlace_data()
@@ -6783,7 +6782,7 @@ void ContentCommandsTest::orderOfContentAtItsPlace()
 void ContentCommandsTest::copyNeverMakesPatternPaintItself()
 {
     // G2-5: the editor never creates a form or a tiling pattern, which paints itself, also not
-    // through a pattern (zadani_overeni.md 6.1; SECURITY_TODO.md item 19: a cell, which paints
+    // through a pattern (SECURITY_TODO.md item 19: a cell, which paints
     // itself, recurses without an end). The objects of the page:
     //
     //   Fm1: a square           P1: a tiling pattern, whose cell draws /Fm1 Do
@@ -6955,7 +6954,7 @@ void ContentCommandsTest::pathOfFormBehindDeepPath()
 
 void ContentCommandsTest::undoRedoMakesVersionsAgain()
 {
-    // A command keeps the difference of a container, not its versions (zadani_jadro.md 4.5).
+    // A command keeps the difference of a container, not its versions.
     // Here nobody holds a version, which the session has replaced, so every undo and redo
     // makes its version again from the current one - and the page is written as it was before
     // and after every command. Nine commands, one of each kind, on three stroked squares A, B, C;
@@ -7416,7 +7415,7 @@ void ContentCommandsTest::structureUndoKeepsDifference()
     QCOMPARE(squares.size(), size_t(5));
 
     // The only square of the sequence 1 is deleted: the sequence loses its wrap and its place
-    // in the element Span (zadani_jadro.md 4.12)
+    // in the element Span
     const PDFContentCommandPointer deleteSpan = Factory::createDelete({ PDFContentNodeReference{ key, squares[3] } });
     QVERIFY(fixture.execute(deleteSpan));
     QVERIFY(elementContent(session->getStructure(), "Span").empty());
@@ -7708,7 +7707,7 @@ void ContentCommandsTest::stateValuesAreCompared()
 
 void ContentCommandsTest::copyNamesResourcesOfTarget()
 {
-    // A copy to another content names its resources there (zadani_jadro.md 4.4, R-4): a new
+    // A copy to another content names its resources there (R-4): a new
     // name is its prefix and the smallest free number - Fm for a form XObject, Im for an image,
     // Sh for a shading, MC for a property list. The data of the copied nodes say the names of
     // the target, as their operations do.
@@ -8068,7 +8067,7 @@ void ContentCommandsTest::reorderInOrderOfFixedPriorities()
 
 void ContentCommandsTest::commandOnStructureReadAgain()
 {
-    // Request 1 of pb0s7_state.md: a command knows the structure model it was applied to by the
+    // A command knows the structure model it was applied to by the
     // number of its version (PDFContentStructureModel::getVersion; reverted / reapplied give the
     // number of the version they make again), not by the object, which lives as long as somebody
     // holds it. The page of taggedDocument; the only square of the sequence 1 is deleted (the
@@ -8387,8 +8386,8 @@ void ContentCommandsTest::paintSwitchesRefusals()
     // A text without its ET (an unclosed node): the switch goes the way of every other change of its
     // appearance - set_appearance does not refuse such a text (stage E0), the model writes the ET
     // it lacks inside of the wrap, and the residual state run keeps the font behind it (R-3).
-    // (The comment of the engine on unclosed nodes, R-7, says no command gives one a wrap: the
-    // refusal is a question to the coordinator, pe1fx1_state.md.)
+    // (The comment of the engine on unclosed nodes, R-7, says no command gives one a wrap: the refusal
+    // is a question to the coordinator.)
     {
         ContentCommandsFixture fixture(fontDocument("0 0 5 5 re f BT /F1 12 Tf 10 10 Td (x) Tj"));
         const Key key = fixture.page();
@@ -8525,7 +8524,7 @@ void ContentCommandsTest::transformEachOwnMatrices()
     QCOMPARE(changed, expected);
     QCOMPARE(fixture.session()->getUndoStack()->getCount(), size_t(1));
 
-    // apply -> revert -> apply gives the same versions (zadani_jadro.md 4.5)
+    // apply -> revert -> apply gives the same versions
     QVERIFY(isUndoRedoExact(fixture, key, before));
 
     // A node named with the group it is in moves with the group once: its own matrix (the
@@ -9801,7 +9800,7 @@ void ContentCommandsTest::fragmentJson()
 }
 
 // -------------------------------------------------------------------------------------------------
-//  Stage E2, the fixes after the corpus gate (pe2_corpus_fixes.md, PF): the cost of a command in a form
+//  Stage E2, the fixes after the corpus gate (PF): the cost of a command in a form
 // -------------------------------------------------------------------------------------------------
 
 void ContentCommandsTest::commandInFormLooksAtItsContainer()
@@ -10142,7 +10141,7 @@ void ContentCommandsTest::refusedCommandLeavesFormUsesAsTheyWere()
 }
 
 // ---------------------------------------------------------------------------------------------
-//  Stage E3, the skeleton: the resize of a path (zadani.md 12.2, QE.6)
+//  Stage E3, the skeleton: the resize of a path (QE.6)
 // ---------------------------------------------------------------------------------------------
 
 /// The function of the resize of a path of these tests (PDFContentCommandFactory::setPathResizeFunction): it records
@@ -10284,7 +10283,7 @@ void ContentCommandsTest::resizeCallsTheFunction()
 
     // No wrap for a path without one: "2 w 100 100 50 20 re S" twice as wide about its left edge x = 100,
     // T = [2 0 0 1 -100 0], E the identity, D = T: x -> 2 x - 100, the rectangle (100, 100, 100, 20); the 2 pt of the
-    // line stay (12.2). Its box follows.
+    // line stay. Its box follows.
     calls.clear();
     {
         ContentCommandsFixture fixture(plainDocument("2 w 100 100 50 20 re S"));
@@ -10316,7 +10315,7 @@ void ContentCommandsTest::resizeCallsTheFunction()
         QCOMPARE(fixture.written(key), QByteArray("q 1 0 0 1 100 0 cm 10 10 40 5 re f Q"));
     }
 
-    // A group is scaled as a whole by the matrix, its lines included (12.2): the path below a named Group is not
+    // A group is scaled as a whole by the matrix, its lines included: the path below a named Group is not
     // given to the function and gets the wrap of Transform
     calls.clear();
     {
@@ -10454,7 +10453,7 @@ void ContentCommandsTest::resizeAroundTheFunction()
         QCOMPARE(session->getUndoStack()->getCount(), size_t(0));
     }
 
-    // A singular or infinite matrix is an error of the command (zadani_overeni.md 6.2), as for Transform: refused
+    // A singular or infinite matrix is an error of the command, as for Transform: refused
     // before the function is asked (a size of zero would leave a path nobody can take hold of)
     calls.clear();
     for (const QTransform& wrong : { matrix(1, 2, 2, 4, 0, 0), matrix(0, 0, 0, 0, 0, 0), matrix(2, 0, 0, 0, 0, 0), matrix(2, 0, 0, 1, qInf(), 0) })
@@ -10535,10 +10534,10 @@ void ContentCommandsTest::resizeJsonAndMerge()
 
 void ContentCommandsTest::matchSizeIsResize()
 {
-    // pdfcontentarrange.h, Match size + zadani.md 12.2: Match size is a resize. The page of
-    // ContentArrangeTest::commandContainerToPage: A (0, 0, 10, 10) and B (30, 5, 10, 20) in the container, which maps to
-    // the page by C = [2 0 0 2 10 20]; B is matched to the size of A about its upper left corner: in the container
-    // [1 0 0 0.5 0 12.5] (y -> 0.5 y + 12.5: 5 -> 15, the height 20 -> 10). E is the identity, D = T: "30 15 10 10 re".
+    // pdfcontentarrange.h: Match size is a resize. The page of ContentArrangeTest::commandContainerToPage: A (0, 0, 10,
+    // 10) and B (30, 5, 10, 20) in the container, which maps to the page by C = [2 0 0 2 10 20]; B is matched to the
+    // size of A about its upper left corner: in the container [1 0 0 0.5 0 12.5] (y -> 0.5 y + 12.5: 5 -> 15, the
+    // height 20 -> 10). E is the identity, D = T: "30 15 10 10 re".
     ContentResizeScope scope(&ContentResizeRecorder::resize);
     const QByteArray content("0 0 10 10 re f 30 5 10 20 re f");
     const QTransform containerToPage(2, 0, 0, 2, 10, 20);

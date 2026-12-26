@@ -974,7 +974,7 @@ void AppSettingsRenderingTest::cmsChangeCost()
     // color management lists the installed profiles of the system again in the
     // thread of the user interface (PDFCMSManager::getExternalProfilesImpl, more
     // than 100 ms on Windows). The application lists them once per process (the
-    // opt-in cache of Core, review RC5-BC, item 2 of step5_followups.md); the time
+    // opt-in cache of Core, review RC5-BC); the time
     // of one change is printed without and with the cache.
     const bool wasEnabled = pdf::PDFCMSManager::isExternalProfilesCacheEnabled();
     {

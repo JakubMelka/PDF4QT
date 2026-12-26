@@ -20,11 +20,11 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# The MCP server of the new application (step 7, plan GUI_overhaul step7):
-# protocol and transport - the JSON layer, the schemas, the calls, the catalog,
-# the HTTP / SSE transport, the dispatcher of both protocol eras. QtCore and
-# QtNetwork only (no Gui, no Widgets); Pdf4QtLibCore only for
-# PDFOperationControl (a call is the cancellation of the Core functions).
+# The MCP server of the new application (step 7): protocol and transport - the
+# JSON layer, the schemas, the calls, the catalog, the HTTP / SSE transport, the
+# dispatcher of both protocol eras. QtCore and QtNetwork only (no Gui, no
+# Widgets); Pdf4QtLibCore only for PDFOperationControl (a call is the cancellation
+# of the Core functions).
 # The application side (host, tools, pages) is in Pdf4QtLibApp/sources/mcp.
 # Not installed in phase 1.
 

@@ -667,7 +667,7 @@ void AppToolContentGroupsTest::patternServiceChoices()
 {
     // The rows of the choice behind "Pattern...": the patterns of the loaded containers in the order of their names,
     // each with the title of its kind and its number among the patterns of that kind (the frame has no such list:
-    // zadani.md KE.27); the pattern the key object has now is the current one
+    // KE.27); the pattern the key object has now is the current one
     ContentGroupsSetup setup(createDocument());
     QVERIFY(setup.open());
     pdf::PDFAppEditContentPatternService* service = setup.patterns();
@@ -1957,7 +1957,7 @@ void AppToolContentGroupsTest::gesturesInsideRotatedForm()
 
 void AppToolContentGroupsTest::levelClippedToTheBox()
 {
-    // R20-9, zadani_gui.md 4.27: inside of the form /FmC its content is cut to /BBox as the document draws it (ISO
+    // R20-9: inside of the form /FmC its content is cut to /BBox as the document draws it (ISO
     // 32000-2, 8.10.2) - the clip of the scene is the page box 50 50 20 20; the square outside of the box (the page box
     // 72 50 10 10) is not drawn, is not hit (also by a click 2 pt beside the box, where the tolerance of the hit reaches
     // the box) and is not taken by a rectangle; the square inside is hit and drawn. A drag of the inner square (the

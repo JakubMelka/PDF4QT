@@ -458,7 +458,7 @@ QWidget* PDFAppToolGUIContent::createToolActions(QWidget* parent)
     const PDFAppEditContentRegistry* registry = m_context->getRegistry();
 
     // edit-content-v2 1647:21313: Select ... Clipping Path, Multiple | Find, View, Preview | Clear Page. A button
-    // exists only for what is registered (zadani_gui.md 4.16: "hidden, not disabled").
+    // exists only for what is registered ("hidden, not disabled").
     QWidget* widget = new QWidget(parent);
     widget->setObjectName(QStringLiteral("editContentActions"));
     PDFAppToolPanelBuilder builder(this, widget, Qt::Horizontal, PDFAppToolPanelBuilder::ACTION_GAP);
@@ -796,7 +796,7 @@ QWidget* PDFAppToolGUIContent::createCanvasPage(QWidget* parent)
         PDFDeferredDeletion::connect(statusBar, &PDFAppDocumentStatusBar::pageItemClicked, this, &PDFAppToolGUIContent::onStatusPageClicked);
     }
 
-    // The shortcuts of the tool on the key widget of the host (way 3 of zadani_gui.md 4.20)
+    // The shortcuts of the tool on the key widget of the host
     if (m_keyboard && host)
     {
         m_keyboard->install(host->getKeyWidget());
@@ -1263,7 +1263,7 @@ QVariantMap PDFAppToolGUIContent::getRunParameters() const
         return parameters;
     }
 
-    // apply with the snapshot of the session (zadani_gui.md 4.21); the snapshot co-owns its data and outlives the GUI
+    // apply with the snapshot of the session; the snapshot co-owns its data and outlives the GUI
     parameters.insert(QString::fromLatin1(PDFDocumentToolContent::PARAMETER_MODE), QString::fromLatin1(PDFDocumentToolContent::MODE_APPLY));
     parameters.insert(QString::fromLatin1(PDFDocumentToolContent::PARAMETER_SESSION), QVariant::fromValue(m_context->getSession()->createSnapshot()));
     parameters.insert(QString::fromLatin1(PDFDocumentToolContent::PARAMETER_OPERATIONS), QString());
@@ -1289,7 +1289,7 @@ QVariantMap PDFAppToolGUIContent::getRunParameters() const
 
 bool PDFAppToolGUIContent::confirmWithoutRun()
 {
-    // A value typed into a card and not confirmed yet belongs to the run (zadani_gui.md 4.19): its command first. The
+    // A value typed into a card and not confirmed yet belongs to the run: its command first. The
     // shell asks isConfirmEnabled again after this call.
     // The run reads the session before it pauses the editing (getRunParameters): what the parts finish when the editing
     // stops (a typed text left empty is deleted) is done now, so the run writes it
@@ -1379,7 +1379,7 @@ void PDFAppToolGUIContent::fillResultInput(PDFAppToolResultInput* input) const
 
 void PDFAppToolGUIContent::onDocumentChanged()
 {
-    // zadani_gui.md 4.21: a new version of the document under the tool. A session without work is loaded again over
+    // A new version of the document under the tool. A session without work is loaded again over
     // it (integration row 26); the edits of a session with work belong to the version they were made on (Apply would
     // end by the error of the fingerprint): the notice says what to do.
     const PDFAppDocument* document = getDocument();
@@ -1531,7 +1531,7 @@ void PDFAppToolGUIContent::updateStateNotices(bool isPageEntered)
     std::optional<PDFAppEditContentNoticeRequest> complex;
     if (container && container->isReadOnly())
     {
-        // zadani_gui.md 4.27 (no frame): shown, the commands refused
+        // No frame: shown, the commands refused
         readOnly = H::createState(Ids::READ_ONLY_PAGE, Severity::Warning, tr("This page cannot be edited"),
                                   tr("A content stream of the page cannot be decoded. The page is shown as far as it can be read, and its content stays in the document as it is."));
     }
@@ -1588,7 +1588,7 @@ void PDFAppToolGUIContent::updateStateNotices(bool isPageEntered)
     }
     states.emplace_back(QString::fromLatin1(Ids::USER_UNIT), userUnit);
 
-    // RE-15, zadani_gui.md 4.21: the document changed under the tool
+    // RE-15: the document changed under the tool
     std::optional<PDFAppEditContentNoticeRequest> stale;
     if (m_isDocumentStale)
     {
@@ -1692,7 +1692,7 @@ void PDFAppToolGUIContent::onStatusPageClicked()
 
 void PDFAppToolGUIContent::onPageRequested(PDFInteger pageIndex)
 {
-    // zadani_gui.md 4.27: typing ends, the pending values are committed, the group is left, the selection is cleared,
+    // Typing ends, the pending values are committed, the group is left, the selection is cleared,
     // then the page is shown (its zoom and position are the canvas's). Each step runs foreign slots: guarded.
     if (!m_context || pageIndex < 0 || pageIndex >= m_context->getPageCount() || pageIndex == m_context->getPageIndex())
     {
@@ -1956,7 +1956,7 @@ void PDFAppToolGUIContent::onViewButtonToggled(bool isChecked)
 
 void PDFAppToolGUIContent::onTabClicked(int index)
 {
-    // The tab is an option of the tool (stored, zadani_gui.md 4.26); the stack follows its change
+    // The tab is an option of the tool (stored); the stack follows its change
     if (m_context && index >= 0 && index < int(m_tabIds.size()))
     {
         m_context->getOptions()->setValue(QString::fromLatin1(PDFAppEditContentOptions::LEFT_TAB), m_tabIds[size_t(index)]);
@@ -2319,7 +2319,7 @@ void PDFAppToolGUIContent::onApplyErrorSkip()
         return;
     }
 
-    // The run again without the pages of the errors (zadani_gui.md 4.21) - from the event loop: the shell is not
+    // The run again without the pages of the errors - from the event loop: the shell is not
     // confirmed inside of the click of its dialog
     m_skippedPages.insert(m_errorPages.cbegin(), m_errorPages.cend());
     QMetaObject::invokeMethod(this, &PDFAppToolGUIContent::onSkipRunQueued, Qt::QueuedConnection);

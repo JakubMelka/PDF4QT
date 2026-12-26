@@ -40,7 +40,7 @@ class PDFDatabase;
 /// State of the tools of the user (plan of step 6, 4.1): one consistent snapshot
 /// of the pins, the use and the collections read in one short read transaction.
 /// A value: the pages read it, when they are shown and after a relevant
-/// notification (isRelevantTopic), and keep no cache (newapp_storage.md 1).
+/// notification (isRelevantTopic), and keep no cache.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppToolState
 {
 public:

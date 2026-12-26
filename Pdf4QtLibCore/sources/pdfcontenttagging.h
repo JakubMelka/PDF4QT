@@ -38,11 +38,10 @@ class PDFContentEditSession;
 class PDFOperationControl;
 
 // Edit Content, stage E5 (tagging), package P51 (the skeleton K5 wrote the declarations and bodies, which answer
-// "not tagged" / an empty page). Plan: zadani_jadro.md 4.12; zadani_gui.md 4.18, 4.19; zadani.md 2.9. What the
-// structure is for ONE container of content: the tag of a node, and the three lists the tab Structure, the cards and
-// the numbers of the reading order show. It is the ONE definition of them (as "the objects of a layer" of
-// pdfcontentlayers.h is for the layers): the counts of the rows Artifacts and Not tagged, the list "Content of the
-// tag", the outline on the canvas, Select on Page and the numbers all come from here.
+// "not tagged" / an empty page). What the structure is for ONE container of content: the tag of a node, and the three
+// lists the tab Structure, the cards and the numbers of the reading order show. It is the ONE definition of them (as
+// "the objects of a layer" of pdfcontentlayers.h is for the layers): the counts of the rows Artifacts and Not tagged,
+// the list "Content of the tag", the outline on the canvas, Select on Page and the numbers all come from here.
 //
 // =====================================================================================================================
 // CONTRACT 7 - THE TAG OF A NODE, THE CONTENT OF A PAGE FOR THE STRUCTURE, THE READING ORDER

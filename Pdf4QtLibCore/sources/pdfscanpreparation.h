@@ -42,8 +42,8 @@ class PDFPage;
 class PDFOCRPagePreparer;
 class PDFOperationControl;
 
-/// Preparation of the scanned pages before the recognition (phases 4 and 5 of
-/// OCR_PLAN.md): crop, split of the spreads of a book and permanent deskew. All
+/// Preparation of the scanned pages before the recognition:
+/// crop, split of the spreads of a book and permanent deskew. All
 /// operations are lossless, no image is re-encoded:
 ///   - the crop is a new /CropBox (the MediaBox is kept, so the crop can be undone),
 ///   - the split creates a clone of the page dictionary, which shares the content

@@ -30,14 +30,13 @@ namespace pdf
 
 class PDFAppEditContentRegistry;
 
-// Edit Content, stage E3, package P31 (clipping). Plan: zadani_gui.md 4.16 (the row Clipping Path), the frames
-// -clip-draw, -clip-made, -clip-edit; the core: pdfcontentcommands_shapes.h (contract 2: MakeClippingGroup,
-// ReleaseClipping, the one definition of a clipping group - PDFContentShapeCommands::getClippingPath). The tool
-// Clipping Path draws a rectangle or an ellipse (the options PDFAppEditContentOptions::CLIPPING_SHAPE and
-// CLIPPING_RULE of the card Clipping) over the changeable selection; without a selection it clips the objects its
-// shape covers. The actions MAKE_CLIPPING_GROUP (the row of the context menu: the key object of the selection is
-// the clip), RELEASE_CLIPPING and EDIT_CLIPPING_PATH (the buttons of the card Clipping) are entries of this file.
-// The tool and entry classes are private to the .cpp.
+// Edit Content, stage E3, package P31 (clipping). The frames -clip-draw, -clip-made, -clip-edit; the core:
+// pdfcontentcommands_shapes.h (contract 2: MakeClippingGroup, ReleaseClipping, the one definition of a clipping
+// group - PDFContentShapeCommands::getClippingPath). The tool Clipping Path draws a rectangle or an ellipse (the
+// options PDFAppEditContentOptions::CLIPPING_SHAPE and CLIPPING_RULE of the card Clipping) over the changeable
+// selection; without a selection it clips the objects its shape covers. The actions MAKE_CLIPPING_GROUP (the row of
+// the context menu: the key object of the selection is the clip), RELEASE_CLIPPING and EDIT_CLIPPING_PATH (the
+// buttons of the card Clipping) are entries of this file. The tool and entry classes are private to the .cpp.
 
 /// The entries of this file for the registry: the tool Clipping Path and the three actions of the clipping
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentClipTools

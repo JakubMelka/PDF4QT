@@ -60,7 +60,7 @@ public:
 };
 
 /// Provider of the options, which depend on the system (voices, languages of the
-/// speech, ICC profiles, languages of the user interface; newapp_storage.md 4).
+/// speech, ICC profiles, languages of the user interface).
 /// A stored value, which the system does not offer, is treated as not available:
 /// the setting has its default value and the page shows "(not available)".
 class PDF4QTLIBAPPSHARED_EXPORT PDFSettingOptionsProvider
@@ -72,7 +72,7 @@ public:
     virtual std::vector<PDFSettingOption> getOptions(const PDFSettingDefinition& definition) const = 0;
 };
 
-/// Typed definition of one setting (newapp_storage.md 4). The definition is the only
+/// Typed definition of one setting. The definition is the only
 /// source of the Settings page, of the global search, of the validation (a stored
 /// value of another type or out of the range = the default value) and of Restore
 /// defaults. Values of the settings are stored in the table setting only, when they

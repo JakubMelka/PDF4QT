@@ -2389,7 +2389,7 @@ PDFNavItem::PDFNavItem(const QString& text, const QString& iconName, Kind kind, 
 
 void PDFNavItem::init()
 {
-    // The current page: a click on it does nothing (decision 10 of components.md)
+    // The current page: a click on it does nothing
     setSelectionBehavior(SelectionBehavior::ExclusiveStatic);
 }
 

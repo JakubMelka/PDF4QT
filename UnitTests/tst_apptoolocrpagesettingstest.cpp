@@ -23,8 +23,8 @@
 // Recognize Text, O4 package PAGESET: the settings of one page and the perspective - the items of the page row menu
 // (frame 11), the dialog "Page N settings" with its lists (frames 12, 13), the section "Perspective correction"
 // (frames 29, 31), the mode of the four corners with the loupe, "Show the corrected image", the texts for the page
-// rows of WIRE and the deletion order. Expected values come from the frames (GUI_overhaul/ocr_tool/navrh.md 122 - 135,
-// 173, 180), the contracts of PDFOCRRegionEdits and hand-made pages of 200 x 100 points.
+// rows of WIRE and the deletion order. Expected values come from the frames,
+// the contracts of PDFOCRRegionEdits and hand-made pages of 200 x 100 points.
 
 #include "apptoolshellfixture.h"
 

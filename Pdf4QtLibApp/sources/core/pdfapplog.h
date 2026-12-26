@@ -44,16 +44,16 @@ public:
     /// previous handler (stderr)
     bool portable = false;
 
-    /// Files of the last days are kept (newapplication.md 3: 7 days)
+    /// Files of the last days are kept (7 days)
     int retentionDays = 7;
 
     /// Maximal size of all log files together (10 MB)
     qint64 maximumTotalSize = 10 * 1024 * 1024;
 };
 
-/// Log of the application (newapplication.md 3, Prostředí aplikace): a message
-/// handler (qInstallMessageHandler) writes every message into
-/// <directory>/pdf4qt-<yyyy-MM-dd>.log and passes it to the previous handler.
+/// Log of the application: a message handler (qInstallMessageHandler) writes every
+/// message into <directory>/pdf4qt-<yyyy-MM-dd>.log and passes it to the previous
+/// handler.
 /// It is thread safe; a new file is started at midnight. Files older than the
 /// retention are deleted at the start and at the change of the day, the oldest
 /// files are deleted, when the total size exceeds the limit, and the writing stops

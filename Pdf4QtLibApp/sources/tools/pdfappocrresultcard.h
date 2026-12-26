@@ -45,7 +45,7 @@
 namespace pdf
 {
 
-/// The mark at the end of a row of a result card (navrh.md 1.5: ✓ ⓘ ⚠ error)
+/// The mark at the end of a row of a result card (✓ ⓘ ⚠ error)
 enum class PDFAppOcrResultMark
 {
     None,

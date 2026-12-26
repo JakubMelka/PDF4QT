@@ -1489,7 +1489,7 @@ QString PDFAppToolGUIOcrBatch::getConfirmRefusalReason() const
 
 QString PDFAppToolGUIOcrBatch::getStatusText() const
 {
-    // Navrh.md 3.1, the rows "batch …"
+    // The rows "batch …"
     if (!m_job)
     {
         return getEmptyStatusText();

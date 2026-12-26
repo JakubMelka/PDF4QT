@@ -21,8 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E2, package P21: the text model, the canonical rewriting of a text object, typing, the
-// fallback fonts and the commands of the text (GUI_overhaul/edit_tool/zadani_jadro.md 4.7, zadani.md 12.4,
-// zadani_overeni.md chapter 8, the row of UnitTestsContentText).
+// fallback fonts and the commands of the text (the row of UnitTestsContentText).
 //
 // The expected values are written by hand from ISO 32000-2 (9.4.4: tx = ((w0 - Tj / 1000) x Tfs + Tc + Tw) x Th,
 // Tw only for the single-byte code 32) and from the widths of the test fonts of contenttestdocuments.h (/F1: space
@@ -321,7 +320,7 @@ void ContentTextTest::modelPositionsByWidths()
 
 void ContentTextTest::modelPositionsOfStandardFontByAfm()
 {
-    // Helvetica without /Widths (zadani.md 12.4): the widths of the AFM file - A 667, space 278.
+    // Helvetica without /Widths: the widths of the AFM file - A 667, space 278.
     // (A A) at 10: A at 0, space at 6.67, A at 9.45; the text is editable.
     const PDFDocument document = ContentTestDocuments::createDocument("BT /H 10 Tf (A A) Tj (A) Tj ET", [](PDFDocumentBuilder* builder)
     {
@@ -732,7 +731,7 @@ void ContentTextTest::wrapAndAlignment()
 void ContentTextTest::undoMergesByWords()
 {
     // "A", "B", " " typed behind AB merge into one step (a word and its space); the next "A" after
-    // the space is a new step (zadani_gui.md 4.17)
+    // the space is a new step
     ContentTextFixture fixture("BT /F1 10 Tf (AB) Tj ET");
     size_t position = 2;
     for (const QString& character : { QStringLiteral("A"), QStringLiteral("B"), QStringLiteral(" "), QStringLiteral("A") })
@@ -1026,7 +1025,7 @@ void ContentTextTest::jsonOfCommands()
 
 void ContentTextTest::longLine()
 {
-    // 100 000 glyphs in one line (zadani_overeni.md 6.2, glyphs without a limit): the model has them
+    // 100 000 glyphs in one line (glyphs without a limit): the model has them
     // all, a typed glyph rewrites the line as one show. The cost (R9-19) is linear: building the model, typing (the
     // rewrite) and building it again for 100 000 glyphs take less than 30 times the time of 10 000 glyphs (linear: 10
     // times; a quadratic step: 100 times).
@@ -1159,7 +1158,7 @@ void ContentTextTest::codeWithoutGlyphGoesToFallback()
 void ContentTextTest::rightToLeftTextRefused()
 {
     // The code 65 of /X is the Hebrew letter Alef by /ToUnicode: right-to-left text is shown and
-    // moved, not typed into (zadani_jadro.md 4.7)
+    // moved, not typed into
     const PDFDocument document = createFontDocument("BT /X 10 Tf (AB) Tj ET", [](PDFDocumentBuilder* builder) { return addToUnicodeFont(builder, "1 beginbfchar\n<41> <05D0>\nendbfchar\n"); });
     ContentTextFixture fixture(document);
     QCOMPARE(fixture.model().getEditability(), PDFContentTextEditability::RightToLeft);
@@ -1314,7 +1313,7 @@ void ContentTextTest::cyclicEncoding()
     QVERIFY(model.isValid());
     QCOMPARE(model.getItemCount(), size_t(2));
 
-    // R9-19: the cycle is read once and the text stays editable (zadani_overeni.md 6.2: a cyclic /Encoding is hostile
+    // R9-19: the cycle is read once and the text stays editable (a cyclic /Encoding is hostile
     // input, which is read, not refused): A (code 65, /Differences /A, width 700) typed behind B at 7 + 6.5 = 13.5
     QCOMPARE(model.getEditability(), PDFContentTextEditability::Editable);
     QCOMPARE(model.getText(), QStringLiteral("AB"));
@@ -1432,7 +1431,7 @@ void ContentTextTest::textCommandsWithoutSystemFont()
 {
     // A machine or a container without any font must not end the process: a new text is refused with its text (no
     // font can write its first character), a character typed into a text, which its font cannot write, is a glyph
-    // "without a font" (zadani_jadro.md 4.7, step 3) and the page is not written. The row runs this program again as
+    // "without a font" and the page is not written. The row runs this program again as
     // a child, whose platform offscreen gets an empty folder of fonts (the main of this program gives the others the
     // fonts of Windows), so the environment of the other rows stays as it is.
     if (!qEnvironmentVariableIsSet("PDF4QT_TEST_CHILD_WITHOUT_FONTS"))
@@ -1742,7 +1741,7 @@ void ContentTextTest::joinLinesIsInverseOfEnter()
 
 void ContentTextTest::manyRunsAndWrapsCost()
 {
-    // R9-3 (zadani_overeni.md 6.2: the cost is bounded, the GUI thread is not blocked). A text object of n shows, each in
+    // R9-3 (the cost is bounded, the GUI thread is not blocked). A text object of n shows, each in
     // its own character spacing ("k Tc (A) Tj"), has n runs; one of n glyphs, each in its own marked content with
     // /ActualText, has n wraps. The model of the first and the state of the whole range of the second are linear in n:
     // the time of n = 100 000 is less than 60 times the time of n = 5 000 (linear: 20 times; a comparison with every run
@@ -1813,7 +1812,7 @@ void ContentTextTest::manyRunsAndWrapsCost()
 
 void ContentTextTest::hardLineEndWithWrap()
 {
-    // R9-4 (zadani_jadro.md 4.7: Enter splits the line): with the wrap on (width 100), "AB" at (0, 100) in /F1 10 gets
+    // R9-4 (Enter splits the line): with the wrap on (width 100), "AB" at (0, 100) in /F1 10 gets
     // " ", Enter, "BA". The line "AB " ends with a space, but Enter made a hard line end: two lines, "AB " at (0, 100)
     // (A 7, B 6.5, the space 3), "BA" at (0, 88) (1.2 x 10 below) - also after the write and a reading of the content.
     const PDFContentTextWrapOptions wrap{ true, 100.0, PDFContentTextAlignment::Left };
@@ -1977,7 +1976,7 @@ void ContentTextTest::showOperatorsKeepPositions()
 
 void ContentTextTest::propertyChangeKeepsGapsInLine()
 {
-    // R9-14 (zadani_jadro.md 4.7: only the rest of the line behind the change moves, by the changed advances). Two shows
+    // R9-14 (only the rest of the line behind the change moves, by the changed advances). Two shows
     // on one base line of /F1 10, the second placed by "30 0.004 Td" (on the line: |0.004| <= 0.001 x 10; not a pure
     // move along the base line, so no spacer): A at (0, 100), B at (30, 100.004). A gets the size 20: its advance 0.7 x 20
     // = 14 grows by 7, B moves by 7 to (37, 100.004) - the gap of the Td stays.
@@ -2122,7 +2121,7 @@ void ContentTextTest::insertedLinesAtOnce()
 
 void ContentTextTest::insertedLinesCost()
 {
-    // R9-13 (zadani_overeni.md 6.2: the cost proportional to the input): "A", Enter, "A", Enter, ... inserted in the
+    // R9-13 (the cost proportional to the input): "A", Enter, "A", Enter, ... inserted in the
     // middle of a line of 20 000 glyphs at once. 65 536 characters (32 768 lines) cost less than 8 times 4 096 characters
     // (2 048 lines): one pass over the model is about 2.2 times (20 000 + 32 768 against 20 000 + 2 048 items); a copy of
     // the model per line break 16 times.
@@ -2157,7 +2156,7 @@ void ContentTextTest::insertedLinesCost()
 
 void ContentTextTest::unusualFontsKeepPositions()
 {
-    // The row (12) of the depth of R9 (zadani_jadro.md 5.2): positions by ISO 32000-2, 9.4.4 of fonts and sizes, which
+    // The row (12) of the depth of R9: positions by ISO 32000-2, 9.4.4 of fonts and sizes, which
     // a layout gets wrong easily - the model, and the content written after a typed glyph read back by the tree builder.
     //  - A negative font size: tx = w0 x Tfs = 0.7 x -10 = -7: A at 0, B at -7, the typed A at -7 - 6.5 = -13.5.
     ContentTextFixture negative("BT /F1 -10 Tf 0 100 Td (AB) Tj ET");

@@ -20,7 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# The Tools catalog of the new application (step 6, plan step6_app_plan.md 4):
+# The Tools catalog of the new application (step 6):
 # the shared part of wave 0 (presentation, state, built-in collections and their
 # merge, the registry of the tool pages) and the files of the packages of wave 1
 # (wave 0 stubs, which the packages replace). Paths are relative to the directory
@@ -299,7 +299,7 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     sources/tools/pdfappmeasureoverlay.h
     sources/tools/pdfappmeasuredialogs.cpp
     sources/tools/pdfappmeasuredialogs.h
-    # Edit Content, stage E1 (GUI_overhaul/edit_tool/zadani.md 11.3): the files of the skeleton (the coordinator
+    # Edit Content, stage E1: the files of the skeleton (the coordinator
     # changes them), then the files of the packages P11 (canvas), P12 (tabs Objects and Pages), P13 (cards) and
     # P14 (GUI of the tool, shell, keys)
     sources/tools/pdfappeditcontentregistry.cpp
@@ -338,7 +338,7 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     sources/tools/pdfappeditcontentundo.h
     sources/tools/pdfappeditcontentkeyboard.cpp
     sources/tools/pdfappeditcontentkeyboard.h
-    # Edit Content, stage E2 (zadani.md 11.3): the files of the packages P22 (text on the canvas: the tools Text
+    # Edit Content, stage E2: the files of the packages P22 (text on the canvas: the tools Text
     # and typing, the typing itself, the cards Text and Glyph) and P23 (clipboard, Find and Replace)
     sources/tools/pdfappeditcontenttools_text.cpp
     sources/tools/pdfappeditcontenttools_text.h
@@ -350,7 +350,7 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     sources/tools/pdfappeditcontentclipboard.h
     sources/tools/pdfappeditcontentfind.cpp
     sources/tools/pdfappeditcontentfind.h
-    # Edit Content, stage E3 (zadani.md 11.3): the files of the packages P31 (shapes, pen, freehand, nodes,
+    # Edit Content, stage E3: the files of the packages P31 (shapes, pen, freehand, nodes,
     # clipping, the cards Node and Clipping), P32 (snapping, grid, guides, rulers, the card Grid and units), P33
     # (images and SVG, the cards Image, Placing and Crop) and P34 (eyedropper, path operations)
     sources/tools/pdfappeditcontenttools_shapes.cpp
@@ -402,14 +402,14 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     # Edit Content, stage E6.5: the objects of the page as accessible children of the canvas
     sources/tools/pdfappeditcontentaccessibleobjects.cpp
     sources/tools/pdfappeditcontentaccessibleobjects.h
-    # Add Page Numbers (GUI_overhaul/page_numbers/plan.md): the GUI of the tool and the number box on the canvas
+    # Add Page Numbers: the GUI of the tool and the number box on the canvas
     sources/tools/pdfapppagenumberoverlay.cpp
     sources/tools/pdfapppagenumberoverlay.h
     sources/tools/pdfapptoolgui_pagenumbers.cpp
     sources/tools/pdfapptoolgui_pagenumbers.h
 )
 
-# Recognize Text (OCR), stage O1 (GUI_overhaul/ocr_tool/plan.md): the page of the tool, its workspace and
+# Recognize Text (OCR), stage O1: the page of the tool, its workspace and
 # its parts - each part in files of its own. APPEND-ONLY: a package of a later stage adds the lines of its
 # own files at the end of this list and edits no other line (packages written in parallel are merged by the
 # coordinator)

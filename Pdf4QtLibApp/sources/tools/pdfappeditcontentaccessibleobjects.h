@@ -42,12 +42,12 @@ namespace pdf
 // CONTRACT - the objects of the page as accessible children of the canvas of the tool Edit Content
 // =====================================================================================================================
 //
-// Design: GUI_overhaul/edit_tool/e6_pristupnost_navrh.md with the owner's decisions of 2026-12-10 and 2026-12-12. The
-// canvas (PDFAppEditContentView, object name editContentView) has an accessible interface of its own, which shows
-// the objects of the page as its children. A client is a screen reader or a program, which drives the GUI through the
-// bridge of the platform (UI Automation, AT-SPI); a test is a client too - it asks the QAccessibleInterface directly.
-// "A turn" is one run of the queued slot of the view (PDFAppEditContentView::onAnnouncementQueued), from the event
-// loop. "Active" is QAccessible::isActive(). Everything below runs in the GUI thread.
+// The owner's decisions of 2026-12-10 and 2026-12-12. The canvas (PDFAppEditContentView, object name editContentView)
+// has an accessible interface of its own, which shows the objects of the page as its children. A client is a screen
+// reader or a program, which drives the GUI through the bridge of the platform (UI Automation, AT-SPI); a test is a
+// client too - it asks the QAccessibleInterface directly. "A turn" is one run of the queued slot of the view
+// (PDFAppEditContentView::onAnnouncementQueued), from the event loop. "Active" is QAccessible::isActive(). Everything
+// below runs in the GUI thread.
 //
 // The words of this contract: an OBJECT is a node of the kinds TextObject, Path, Image, Shading and FormUse (a group, a
 // marked content and unknown content are never objects). The KEY OBJECT is PDFAppEditContentSelection::getKeyNode. An

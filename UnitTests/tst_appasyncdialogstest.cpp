@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The skeleton of A0 (no nested event loop in Pdf4QtLibApp and Pdf4QtLibFluent, newapp_robustness.md 14-16): the
+// The skeleton of A0 (no nested event loop in Pdf4QtLibApp and Pdf4QtLibFluent): the
 // asynchronous file dialogs (PDFAppFileDialogRequest; the answer and a test handler never inside the call, a requester
 // gone gets nothing, the dialog belongs to the window), the choice dialog answered by a signal (also when it is deleted without
 // an answer), the leave flow (a second request refused, a question or a reporter gone ends the step Refused, the

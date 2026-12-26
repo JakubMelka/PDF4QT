@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content, the GUI of the shapes (zadani_gui.md 4.16, row 4 of the frames; zadani.md 12.2): the shape tools, the
+// Edit Content, the GUI of the shapes (row 4 of the frames): the shape tools, the
 // pen and the freehand tool (pdfappeditcontenttools_shapes.*), the node editing (pdfappeditcontenttools_nodes.*), the
 // clipping (pdfappeditcontenttools_clip.*), the cards Node and Clipping (pdfappeditcontentcards_path.*), the card
 // Selection in a mode (pdfappeditcontentcards.cpp). A canvas over a context of a test registry and a card stack.
@@ -1331,8 +1331,8 @@ public:
 void AppToolContentShapesTest::nodeDeleteThroughTheView()
 {
     // Delete is the shortcut of the application command edit.delete (scope Canvas), which the view routes before the
-    // keys of the tool: in the node mode the tool answers it - the selected node goes (zadani_gui.md 4.16: "Delete
-    // odebere"), never the path or the clipping group; without a selected node nothing is deleted. The key goes through
+    // keys of the tool: in the node mode the tool answers it - the selected node goes, never the path or the clipping
+    // group; without a selected node nothing is deleted. The key goes through
     // the view; the action Delete of the selection is registered, as in the application.
     ShapesTestFixture fixture(ShapesTestHelper::createDocument("20 20 m 80 20 l 80 80 l S"), &ShapesTestParts::addMenus);
     QVERIFY(fixture.showPage());
@@ -1556,7 +1556,7 @@ void AppToolContentShapesTest::nodeCardInTheShownSpace()
 
 void AppToolContentShapesTest::clippingToolWithoutSelection()
 {
-    // zadani_gui.md 4.16: without a selection the tool clips what the shape covers - the objects themselves (the leaves a
+    // Without a selection the tool clips what the shape covers - the objects themselves (the leaves a
     // click takes), at the level where they share a parent. A page written as one wrapping group: only the covered square
     // is clipped, inside the wrapper; the other square stays where it was.
     ShapesTestFixture fixture(ShapesTestHelper::createDocument("q 1 0 0 rg 10 10 30 30 re f 0 0 1 rg 100 100 30 30 re f Q"));
@@ -1782,7 +1782,7 @@ void AppToolContentShapesTest::penUndoKeepsDrawing()
 
 void AppToolContentShapesTest::nodeKeys()
 {
-    // The keyboard in the node mode (zadani_gui.md 4.23; the plan names no keys): Tab / Shift+Tab select the next /
+    // The keyboard in the node mode (the plan names no keys): Tab / Shift+Tab select the next /
     // the previous node, the arrows move the selected nodes by 1 pt (Shift: 10 pt) in the directions of the screen - the
     // steps of the arrows of one node are one step of Undo (the merging of EditPath)
     ShapesTestFixture fixture(ShapesTestHelper::createDocument("20 20 m 80 20 l 80 80 l S"));
@@ -2098,7 +2098,7 @@ void AppToolContentShapesTest::nodeModeEndsBySelectAll()
 
 void AppToolContentShapesTest::clippingToolTakesLines()
 {
-    // zadani_gui.md 4.16: without a selection the tool clips everything the shape covers - also an object whose box
+    // Without a selection the tool clips everything the shape covers - also an object whose box
     // (without the line width) has no height or no width: a horizontal line, a vertical line, a dot (a path of one
     // point, painted by the round cap). The shape (0, 0) - (70, 50) covers the square (10, 10, 30, 30), the line y = 25
     // from x = 5 to 60, the line x = 65 from y = 5 to 45 and the dot (50, 45); the square (100, 100) stays outside.

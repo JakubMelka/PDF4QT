@@ -37,6 +37,7 @@
 #include "pdfappdocument.h"
 #include "pdfappdocumentdialogs.h"
 #include "pdfappdocumentsave.h"
+#include "pdfappdocumentstatusbar.h"
 #include "pdfappdocumenttab.h"
 #include "pdfappleaveflow.h"
 #include "pdfappmainwindow.h"
@@ -588,6 +589,7 @@ private slots:
     void sessionEndWhileDetecting();
     void questionFollowsPages();
     void pagesDetectedAfterAnswer();
+    void detectedValuesAreNotAskedAgain();
 
     // What the tab says
     void dotOfTab_data();
@@ -637,6 +639,12 @@ void AppToolUnsavedWorkPagesTest::closeWhileRunning()
     QCOMPARE(tool.shell->getState(), ShellState::Editing);
     QVERIFY(tool.isWorkWhole());
     QVERIFY(tool.shell->getGUI()->isConfirmEnabled());
+
+    // The user, who stays, is told, that the run has not gone on
+    const pdf::PDFAppDocumentTab* documentTab = qobject_cast<const pdf::PDFAppDocumentTab*>(tool.tab.data());
+    const pdf::PDFAppDocumentStatusBar* statusBar = documentTab ? documentTab->getView()->getStatusBar() : tool.tab->findChild<pdf::PDFAppDocumentStatusBar*>();
+    QVERIFY(statusBar);
+    QCOMPARE(statusBar->getMessage(), QStringLiteral("The job was stopped. You can start it again."));
 
     // The second run, its question answered by Discard: no other question about the run or the tool
     QVERIFY(WorkFixture::run(tool));
@@ -1356,8 +1364,8 @@ void AppToolUnsavedWorkPagesTest::questionFollowsPages()
 
 void AppToolUnsavedWorkPagesTest::pagesDetectedAfterAnswer()
 {
-    // The quit: the settings of one page are discarded; a second page changes, while the question of another tool is open.
-    // The end of the quit stops the detection and asks about what no answer has seen.
+    // The quit: the settings of one page are discarded; the settings of a second page are made by hand, while the question
+    // of another tool is open. The end of the quit stops the detection and asks about what no answer has seen.
     WorkFixture fixture;
     WorkTool tool = WorkTools::get(QStringLiteral("prepare"));
     QVERIFY(fixture.openTool(tool));
@@ -1383,6 +1391,40 @@ void AppToolUnsavedWorkPagesTest::pagesDetectedAfterAnswer()
     QVERIFY(gui && gui->hasUnsavedWork());
     QVERIFY(tool.shell);
     QCOMPARE(tool.shell->getState(), ShellState::Editing);
+}
+
+void AppToolUnsavedWorkPagesTest::detectedValuesAreNotAskedAgain()
+{
+    // Owner 2026-12-26: the settings are discarded and the detection changes further pages, while the question of another
+    // tool is open: its values are no work of the user, the answer holds and the window closes
+    WorkFixture fixture;
+    WorkTool tool = WorkTools::get(QStringLiteral("prepare"));
+    QVERIFY(fixture.openTool(tool));
+    WorkTool drawing = WorkTools::get(QStringLiteral("signbyhand"));
+    QVERIFY(fixture.openTool(drawing));
+    pdftest::TestRunGate gate;
+    QVERIFY(gate.isClosed());
+    QPointer<pdf::PDFAppToolGUIPrepareScans> gui = tool.gui<pdf::PDFAppToolGUIPrepareScans>();
+    pdf::PDFScanPreparationSession* session = gui->getSession();
+    pdf::PDFScanPreparationDefaults defaults = session->getDefaults();
+    defaults.cropMode = pdf::PDFScanPreparationPageSettings::CropMode::Automatic;
+    QVERIFY(session->setDefaults(defaults).isDone());
+    QCOMPARE(session->getForecast().changedPages, 1);
+    QVERIFY(gui->startDetection({ 1, 2 }).isDone());
+    QVERIFY(!fixture.window->close());
+    QVERIFY(tool.asks());
+    QVERIFY(tool.discard());
+    QVERIFY(drawing.asks());
+
+    // The detection finds the content of the pages: the automatic crop changes them
+    gate.open();
+    QVERIFY(WorkFixture::waitFor([session]() { return session->getForecast().changedPages > 1; }));
+    QVERIFY(gui && gui->hasUnsavedWork());
+
+    QPointer<pdf::PDFAppMainWindow> window = fixture.window;
+    QVERIFY(drawing.discard());
+    QVERIFY2(Dialogs::isNothingOpen(), qPrintable(Dialogs::describeOpen().join(QLatin1Char(' '))));
+    QTRY_VERIFY(!window || !window->isVisible());
 }
 
 // ------------------------------------------------------------------ what the tab says

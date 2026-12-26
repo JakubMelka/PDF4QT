@@ -54,7 +54,7 @@ public:
     // Large, PDFAppToolPageGrid::getTileSizeId; a state key, owner 2026-11-07)
     static QString toolsPageGridSize() { return QStringLiteral("tools.pageGridSize"); }
 
-    // Settings › General › Updates (newapp_whatsnew.md 5)
+    // Settings › General › Updates
     static QString updateAutoCheck() { return QStringLiteral("update.autoCheck"); }
     static QString updateLastCheck() { return QStringLiteral("update.lastCheck"); }
     static QString updateLatestVersion() { return QStringLiteral("update.latestVersion"); }
@@ -71,7 +71,7 @@ public:
     // Panel My Bookmarks of the document
     static QString bookmarksAutoGenerate() { return QStringLiteral("bookmarks.autoGenerate"); }
 
-    // Page AI (newapp_mcp.md 1)
+    // Page AI
     static QString mcpPort() { return QStringLiteral("mcp.port"); }
     static QString mcpAllowRemote() { return QStringLiteral("mcp.allowRemote"); }
     static QString mcpRequireToken() { return QStringLiteral("mcp.requireToken"); }
@@ -213,7 +213,7 @@ public:
     /// Registers all built-in definitions
     static void registerBuiltinDefinitions(PDFSettingRegistry* registry);
 
-    /// Section ids of Settings (routes /settings/{section}, newapp_navigation.md 3)
+    /// Section ids of Settings (routes /settings/{section})
     static QString sectionGeneral() { return QStringLiteral("general"); }
     static QString sectionViewing() { return QStringLiteral("viewing"); }
     static QString sectionColorModes() { return QStringLiteral("color-modes"); }

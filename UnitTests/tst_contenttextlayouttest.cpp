@@ -21,8 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E0: the layout of a shown text by ISO 32000-2, 9.4.4 with the widths of
-// the font dictionary (package P06; GUI_overhaul/edit_tool/zadani_jadro.md 4.7, zadani_overeni.md
-// chapter 8).
+// the font dictionary (package P06).
 //
 // The fonts are those of contenttestdocuments.h (their widths are written there: they are not
 // the widths of the font programs, so a test sees, where an advance came from) and a few fonts
@@ -609,7 +608,7 @@ void ContentTextLayoutTest::fontWithoutWidths()
 {
     // One of the standard 14 fonts without /Widths (9.6.2.2): the dictionary gives no width, the
     // reader knows the widths by itself - since stage E2 from the AFM files of Adobe by the glyph
-    // name (zadani.md 12.4, the owner's decision QE.14; Helvetica.afm: space 278, A 667, B 667).
+    // name (the owner's decision QE.14; Helvetica.afm: space 278, A 667, B 667).
     // (AB) with Tc 1.5 in 10 pt: A at 0 moves by 0.667 x 10 + 1.5 = 8.17, B at 8.17, the end at
     // 16.34; the positions are those of the standard and the glyphs can be edited.
     const ContentTextLayoutFont standardFont = createStandardFont();
@@ -1413,8 +1412,8 @@ void ContentTextLayoutTest::editableFonts()
     // The vertical writing mode
     QVERIFY(!PDFContentTextLayout::isEditable(getFont("FV").data()));
 
-    // No widths in the dictionary: a standard 14 font has the widths of the AFM files (stage E2,
-    // zadani.md 12.4), another font has none
+    // No widths in the dictionary: a standard 14 font has the widths of the AFM files (stage E2),
+    // another font has none
     const ContentTextLayoutFont standardFont = createStandardFont();
     QVERIFY(PDFContentTextLayout::isEditable(standardFont.font.data()));
     const ContentTextLayoutFont otherFont = createFont("<< /Type /Font /Subtype /Type1 /BaseFont /Garamond /Encoding /WinAnsiEncoding "
@@ -1587,7 +1586,7 @@ void ContentTextLayoutTest::hostileFonts()
     {
         QVERIFY(!PDFContentTextLayout::getDictionaryWidth(swappedFont.font.data(), createCode(code, 1, code)).has_value());
     }
-    // ... of a standard 14 name: the widths of the AFM files (zadani.md 12.4; Helvetica A 667)
+    // ... of a standard 14 name: the widths of the AFM files (Helvetica A 667)
     COMPARE_NUMBER(*PDFContentTextLayout::getWidth(swappedFont.font.data(), createCode(65, 1, 65)), 0.667);
     QVERIFY(PDFContentTextLayout::isEditable(swappedFont.font.data()));
 

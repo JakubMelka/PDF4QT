@@ -1646,7 +1646,7 @@ void OCRDialogTest::dictionaryReviewAndExport()
 
 void OCRDialogTest::compressionInDialog()
 {
-    // Phase 3 of OCR_PLAN.md: the scanned images are compressed together with the text layer.
+    // The scanned images are compressed together with the text layer.
     // The lossy mode requires the confirmed preview, a change of its settings requires it again.
     setLinesHandler({ { QStringLiteral("Compressed"), QStringLiteral("scan") } });
 
@@ -1867,7 +1867,7 @@ PDFDocument OCRDialogTestHelper::createPreparationDocument()
 
 void OCRDialogTest::scanPreparationDialog()
 {
-    // Phases 4 and 5 of OCR_PLAN.md: detection proposes the values, the user decides,
+    // Detection proposes the values, the user decides,
     // the pages with an OCR layer are skipped by default
     WidgetFixture fixture(OCRDialogTestHelper::createPreparationDocument());
 
@@ -1964,7 +1964,7 @@ void OCRDialogTest::scanPreparationDialog()
 
 void OCRDialogTest::perspectiveInDialog()
 {
-    // Phase 6 of OCR_PLAN.md: the corners of a photographed page are set in the original
+    // The corners of a photographed page are set in the original
     // view, the recognition uses the corrected working image
     setLinesHandler({ { QStringLiteral("Photo"), QStringLiteral("page") } });
 
@@ -2119,7 +2119,7 @@ void OCRDialogTest::pageOverrideInDialog()
 
 void OCRDialogTest::batchDialog()
 {
-    // Phase 7b of OCR_PLAN.md: several files are recognized into copies by the batch dialog
+    // Several files are recognized into copies by the batch dialog
     setLinesHandler({ { QStringLiteral("Batch"), QStringLiteral("text") } });
 
     QTemporaryDir directory;

@@ -72,13 +72,13 @@ public:
 };
 
 /// Builds the text index of the document of a tab (PDFDocumentTextIndex) as the
-/// Editor does (newapp/step3_large_documents.md): lazily, at the first request
-/// (search, speech), in a worker thread from a snapshot of the document, all pages
-/// in parallel into the compact storage - but cancellable: a change of the page
-/// contents, the destruction of the indexer (a closed tab) and Stop of the
-/// operation cancel the build, nobody waits for it. The index belongs to the
-/// document (PDFAppDocument::setTextIndex), which keeps it over changes without new
-/// page contents; a changed version is indexed again at the next request.
+/// Editor does: lazily, at the first request (search, speech), in a worker thread
+/// from a snapshot of the document, all pages in parallel into the compact storage -
+/// but cancellable: a change of the page contents, the destruction of the indexer (a
+/// closed tab) and Stop of the operation cancel the build, nobody waits for it. The
+/// index belongs to the document (PDFAppDocument::setTextIndex), which keeps it over
+/// changes without new page contents; a changed version is indexed again at the next
+/// request.
 ///
 /// Deferred deletion (step A): the hook cancels the worker at once (no signal); the operation of the document ends
 /// with the deletion of the indexer, as before.

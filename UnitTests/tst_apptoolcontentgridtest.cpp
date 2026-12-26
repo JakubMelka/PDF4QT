@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content, stage E3, package P32, the GUI (zadani_gui.md 4.15, 4.16, 4.26): the grid, the guides, the snapping
+// Edit Content, stage E3, package P32, the GUI: the grid, the guides, the snapping
 // service and the snap lines (pdfappeditcontentgrid.*), the rulers (pdfappeditcontentrulers.*), the card Grid and
 // units (pdfappeditcontentcards_grid.*), the snapping of the Select tool. A canvas and a stack of the cards over a
 // context of a test registry (P11, the card stack of P13 and the parts of P32), the zoom of one pixel per point, so the
@@ -582,7 +582,7 @@ void AppToolContentGridTest::excludedAndHiddenObjects()
 
 void AppToolContentGridTest::indexOncePerVersion()
 {
-    // The index is built at the first query of a version of the container, not per query (zadani_gui.md 4.24)
+    // The index is built at the first query of a version of the container, not per query
     GridTestFixture fixture(GridTestHelper::createDocument());
     QVERIFY(fixture.showPage(0));
     Snapping* snapping = fixture.snapping();
@@ -757,7 +757,6 @@ void AppToolContentGridTest::rulerScale()
 void AppToolContentGridTest::rulerScaleRotatedAndUnits()
 {
     // A page rotated by 90 degrees: the top ruler shows the axis of the page, which is horizontal on the screen - y
-    // (zadani_gui.md 4.15)
     GridTestFixture fixture(GridTestHelper::createDocument(true));
     QVERIFY(fixture.showPage(0));
     fixture.setOption(Options::SHOW_RULERS, true);
@@ -778,7 +777,7 @@ void AppToolContentGridTest::rulerScaleRotatedAndUnits()
 void AppToolContentGridTest::guidesFromRulers()
 {
     // A drag out of the top ruler into the view makes a horizontal guide at the y of the drop; out of the left ruler a
-    // vertical one; a drop back on the ruler makes none (zadani_gui.md 4.15)
+    // vertical one; a drop back on the ruler makes none
     GridTestFixture fixture(GridTestHelper::createDocument());
     QVERIFY(fixture.showPage(0));
     fixture.setOption(Options::SHOW_RULERS, true);
@@ -873,7 +872,7 @@ void AppToolContentGridTest::guideClickKeepsItsPlace()
 
 void AppToolContentGridTest::guideDragAcrossPageChange()
 {
-    // The guides belong to their page (zadani_gui.md 4.26): a drag of the guide of the page 1, which the change to the
+    // The guides belong to their page: a drag of the guide of the page 1, which the change to the
     // page 2 ends, puts that guide back - the guide of the same index on the page 2 keeps its place
     GridTestFixture fixture(GridTestHelper::createDocument(false, 2));
     QVERIFY(fixture.showPage(1));
@@ -1119,7 +1118,7 @@ void AppToolContentGridTest::overlaysPaintTokens()
 
 void AppToolContentGridTest::contextGoesFirst()
 {
-    // Order of the destruction (zadani_gui.md 4.14): the context retired while the canvas with its rulers lives - the
+    // Order of the destruction: the context retired while the canvas with its rulers lives - the
     // rulers keep no pointer to it (QPointer), their connections are cut; a repaint and a drag on a ruler then do nothing
     GridTestFixture fixture(GridTestHelper::createDocument());
     QVERIFY(fixture.showPage(0));

@@ -57,10 +57,9 @@ class PDFOperationControl;
 class PDFSpeechSynthesizerFactory;
 class PDFTimestampClient;
 
-// Tools of the catalog without a user interface (newapp_tools.md 2, plan of
-// step 6, chapter 3, plan of the first batch of phase 2, chapter 2.2). The GUI
-// of phase 2 (PDFDocumentToolShell / PDFDocumentToolRunner), MCP (step 7,
-// newapp_mcp.md 6) and later PdfTool call the same PDFDocumentTool.
+// Tools of the catalog without a user interface. The GUI
+// of phase 2 (PDFDocumentToolShell / PDFDocumentToolRunner), MCP (step 7)
+// and later PdfTool call the same PDFDocumentTool.
 
 /// Input document of a tool: a separate copy of the document of the tab (the
 /// immutable data are shared; the tool builds its changes by its own
@@ -457,7 +456,7 @@ private:
 };
 
 /// File of the result, which the tool does not write itself: the result dialog or MCP
-/// asks where it goes (one file of an export, tools.md 9.3 point 19, Extract Text).
+/// asks where it goes (one file of an export, Extract Text).
 /// Files written by the tool itself are in PDFDocumentToolResult::writtenFiles.
 ///
 /// The content is either \p data in the memory or a temporary file (\p temporaryFile, step 4
@@ -561,7 +560,7 @@ public:
 
     bool isSuccess() const { return status == PDFDocumentToolResultStatus::Success; }
 
-    /// The run counts as a use of the tool (Success or NothingToDo, newapp_tools.md 3)
+    /// The run counts as a use of the tool (Success or NothingToDo)
     bool isUse() const { return status == PDFDocumentToolResultStatus::Success || status == PDFDocumentToolResultStatus::NothingToDo; }
 
     /// Structured content of MCP: "status", "message", "documents" (kind, input
@@ -637,7 +636,7 @@ public:
     bool isPageChange = false;              ///< PDFDocumentToolCatalogEntry::isPageChange of the output (PDFDocMDPPermissions::isCertificationRemovedBy)
 };
 
-/// A tool of the catalog (newapp_tools.md 2, Běh). One instance serves all runs:
+/// A tool of the catalog. One instance serves all runs:
 /// every function is const and reentrant - it works only with its arguments, never
 /// with the user interface or a mutable global state, checks the cancellation at
 /// least after each page and may use PDFExecutionPolicy. The tool never writes

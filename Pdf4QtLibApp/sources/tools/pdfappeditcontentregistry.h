@@ -55,9 +55,8 @@ class PDFAppEditContentTool;
 class PDFContentContainer;
 class PDFContentNode;
 
-// Edit Content, stage E1, skeleton. Plan: zadani.md 11.2 (registries of the tool), zadani_gui.md
-// 4.15 (factory of the scene items), 4.16 (tools), 4.18 (left tabs), 4.19 (cards), 4.20 (menus,
-// keys), 4.25. Notes: GUI_overhaul/phase2_briefs/pe1_skeleton_notes.md section 4.
+// Edit Content, stage E1, skeleton. The registries of the tool: the scene items, the tools, the
+// left tabs, the cards, the menus and the keys.
 //
 // What the parts of the tool are made of. A package adds its own file with its entry classes (no
 // lambdas) and one static function registerParts(PDFAppEditContentRegistry*) of a class of that
@@ -95,7 +94,7 @@ class PDFContentNode;
 // panel) is owned by the caller named at the create function. An entry never keeps a pointer to
 // a context or to anything it has created.
 
-/// Identifiers of the tools of the canvas (zadani_gui.md 4.16). All stages are listed, so a
+/// Identifiers of the tools of the canvas. All stages are listed, so a
 /// package names the tool of another package without its header; a tool exists only when the
 /// file of its package has registered it (PDFAppEditContentRegistry::findTool returns nullptr
 /// otherwise and the button, the key and the menu row of the tool do not exist: "hidden, not
@@ -126,9 +125,8 @@ public:
     static constexpr const char* EYEDROPPER = "eyedropper";             ///< E3, P34 (a mode; its argument is the row "fill" / "stroke")
 };
 
-/// Identifiers of the cards of the right panel and their fixed order (zadani_gui.md 4.19: the
-/// table from the top; the row "set of the cards of a path is always whole"). The order values
-/// leave room between the cards; every stage is listed.
+/// Identifiers of the cards of the right panel and their fixed order (the set of the cards of a
+/// path is always whole). The order values leave room between the cards; every stage is listed.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentCardIds
 {
 public:
@@ -208,7 +206,7 @@ public:
 /// Identifiers of the actions (PDFAppEditContentActionEntry), which more packages name: a card
 /// button or a key starts the action of another package by its identifier
 /// (PDFAppEditContentContext::triggerAction). An action exists only when the file of its package
-/// has registered it. The owner of each action: pe1_skeleton_notes.md section 4.
+/// has registered it. The owner of each action is named at its group below.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentActionIds
 {
 public:
@@ -228,8 +226,8 @@ public:
     static constexpr const char* ORDER_BRING_FORWARD = "order.bring-forward";       ///< Ctrl+]
     static constexpr const char* ORDER_SEND_BACKWARD = "order.send-backward";       ///< Ctrl+[
     static constexpr const char* ORDER_SEND_TO_BACK = "order.send-to-back";         ///< Ctrl+Shift+[
-    static constexpr const char* GROUP = "group";                                   ///< Ctrl+Alt+G (proposal of pe1_skeleton_notes.md 8.2: Ctrl+G is Go to page of the application)
-    static constexpr const char* UNGROUP = "ungroup";                               ///< Ctrl+Alt+Shift+G (the same proposal)
+    static constexpr const char* GROUP = "group";                                   ///< Ctrl+Alt+G (Ctrl+G is Go to page of the application)
+    static constexpr const char* UNGROUP = "ungroup";                               ///< Ctrl+Alt+Shift+G
     static constexpr const char* HIDE = "hide";                                     ///< Ctrl+Alt+H; "Hide" / "Show"
     static constexpr const char* LOCK = "lock";                                     ///< Ctrl+Alt+L; "Lock" / "Unlock"
     static constexpr const char* DUPLICATE = "duplicate";                           ///< Ctrl+Shift+D
@@ -331,7 +329,7 @@ public:
     static constexpr const char* READING_ORDER = "reading-order";   ///< E5, P52b (pdfappeditcontentreadingorder.cpp): the boxes and the numbers of the reading order of the shown page, kept between two paints, and the hit test of a number for the tool Select; nobody but the files of P52b casts it
 };
 
-/// Where a key of the tool acts (zadani_gui.md 4.20: the three ways of the keys)
+/// Where a key of the tool acts
 enum class PDFAppEditContentKeyScope
 {
     Canvas,     ///< An unmodified key handled by the key press of the view: only while the canvas has the focus
@@ -383,8 +381,8 @@ public:
     virtual QKeySequence getKey() const;
 
     /// A double click on the node, or Enter with the node selected, starts this tool with the
-    /// node as its target (text -> typing, path -> nodes, image -> crop; zadani_gui.md 4.16
-    /// "contextual transition"). The tool Select asks the entries in the order of the registry and
+    /// node as its target (text -> typing, path -> nodes, image -> crop).
+    /// The tool Select asks the entries in the order of the registry and
     /// takes the first one. Default: false.
     virtual bool isEditorOf(const PDFContentNode& node, const PDFContentContainer& container) const;
 
@@ -406,7 +404,7 @@ public:
     virtual QStringList getCardIds(const PDFAppEditContentContext* context) const;
 };
 
-/// Layers of the scene from the bottom (zadani_gui.md 4.15); the z value of an item is its layer
+/// Layers of the scene from the bottom; the z value of an item is its layer
 /// times LAYER_STEP plus its order inside of the layer
 enum class PDFAppEditContentSceneLayer
 {
@@ -431,8 +429,8 @@ public:
     PDFAppEditContentItem* parent = nullptr;            ///< The item of the parent node (a group, a form use), nullptr for a child of the root
 };
 
-/// The factory of the scene item of a kind of node (zadani_gui.md 4.15, the table of the items).
-/// The scene asks the entries by their priority and takes the first, which says isItemOf.
+/// The factory of the scene item of a kind of node. The scene asks the entries by their priority
+/// and takes the first, which says isItemOf.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentItemEntry
 {
 public:
@@ -475,7 +473,7 @@ public:
     virtual QString getId() const = 0;
     virtual PDFAppEditContentSceneLayer getLayer() const = 0;
 
-    /// Creates the item (new; not a QObject: no QGraphicsObject, zadani_gui.md 4.14). The scene
+    /// Creates the item (new; not a QObject: no QGraphicsObject). The scene
     /// owns it. The item may keep \p context only as a QPointer.
     virtual QGraphicsItem* createOverlay(PDFAppEditContentContext* context, PDFAppEditContentScene* scene) const = 0;
 };
@@ -516,8 +514,8 @@ public:
     virtual QWidget* createWidget(PDFAppEditContentContext* context, PDFAppEditContentCanvas* canvas) const = 0;
 };
 
-/// What the canvas takes, when something is dropped onto it from outside (zadani_gui.md 4.16:
-/// a file of an image or an image = AddImage, P33; a plain text = a new text, P23). The view
+/// What the canvas takes, when something is dropped onto it from outside (a
+/// file of an image or an image = AddImage, P33; a plain text = a new text, P23). The view
 /// asks the entries in the order of their registration and takes the first, which can.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentDropEntry
 {
@@ -540,7 +538,7 @@ public:
     virtual bool drop(PDFAppEditContentContext* context, const QMimeData* mimeData, const QPointF& pagePoint) const = 0;
 };
 
-/// A tab of the left panel (zadani_gui.md 4.18): Objects and Pages (P12), Layers (P42),
+/// A tab of the left panel: Objects and Pages (P12), Layers (P42),
 /// Structure (P52).
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentTabEntry
 {
@@ -593,7 +591,7 @@ public:
 };
 
 /// A service of a package: an object, which lives as long as the tool and belongs to no tab
-/// (zadani_gui.md 4.14, the children of the GUI; stage E2) - the controller of typing (P22), the
+/// (the children of the GUI; stage E2) - the controller of typing (P22), the
 /// controller of Find and Replace and the cached state of the clipboard (P23). The parts of the
 /// tool (the panels, the cards, the widgets of the canvas, the actions of the toolbar) are built
 /// again by the shell and keep no state, and an entry of the registry has no state of a session
@@ -633,7 +631,7 @@ public:
     virtual QObject* createService(PDFAppEditContentContext* context, QObject* parent) const = 0;
 };
 
-/// A card of the right panel (zadani_gui.md 4.19). The stack shows the cards of the entries,
+/// A card of the right panel. The stack shows the cards of the entries,
 /// which say isShown, in the order of getOrder.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentCardEntry
 {
@@ -725,7 +723,7 @@ public:
     bool isSeparatorBefore = false; ///< Stage E5 (the skeleton): a separator stands above the row in the submenu (the menu Tag as of the frame -structure-tag-selection); ignored for the first row
 };
 
-/// An action of the tool: a row of a menu, a shortcut, or both (zadani_gui.md 4.20). The menus
+/// An action of the tool: a row of a menu, a shortcut, or both. The menus
 /// (P12), the shortcuts of the key widget and the keys of the canvas (P14, P11) and the buttons of
 /// the cards all start it by PDFAppEditContentContext::triggerAction, which calls trigger from
 /// the event loop - never inside of QMenu::triggered, an item view signal or a key event.
@@ -771,7 +769,7 @@ public:
     virtual QString getDescription(const PDFAppEditContentContext* context) const;
 
     /// Keys of the action; none by default. A key must not be a key of the application
-    /// (zadani_gui.md 4.20; the test of the key table refuses it).
+    /// (the test of the key table refuses it).
     virtual std::vector<Key> getKeys() const;
 
     /// Places in the menus; none by default (a shortcut only). The menu TOOLBAR makes the action a
@@ -780,7 +778,7 @@ public:
 
     /// The commands of the application (PDFAppCommands: "edit.selectAll", "edit.copy",
     /// "search.find"), which this action answers while the canvas of the tool is shown
-    /// (zadani_gui.md 4.20, way 2: the menu of the window, its shortcut, the status bar, MCP). The
+    /// (the menu of the window, its shortcut, the status bar, MCP). The
     /// command is then the tool's: PDFAppEditContentContext::getApplicationCommandState gives the
     /// state of the command from isVisible / isEnabled of this entry, handleApplicationCommand
     /// runs trigger (queued, as triggerAction). A command answered by no entry (and not by the
@@ -790,7 +788,7 @@ public:
     /// answers them); and the entry does not take a shortcut of a command it answers as its own key
     /// - a Window / Document shortcut (Ctrl+F) is delivered by the application, a Canvas one
     /// (Ctrl+C, Delete) never reaches the tool canvas and the view of the tool (P11) turns the key
-    /// press into the same command (pe1_skeleton_notes.md 8.2). Default: none.
+    /// press into the same command. Default: none.
     virtual QStringList getApplicationCommandIds() const;
 
     /// The row is in the menu (false: an action, which does not apply to the selection at all).
@@ -1037,7 +1035,7 @@ public:
     QString actionId;       ///< The action of the key; empty for a tool
 };
 
-/// The table of the keys of the tool (zadani_gui.md 4.20): the keys of the tool entries and of
+/// The table of the keys of the tool: the keys of the tool entries and of
 /// the action entries of a registry. The dialog Keyboard shortcuts shows it (P14); the test of the skeleton
 /// checks it against the commands of the application.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentKeyTable
@@ -1050,7 +1048,7 @@ public:
     static std::vector<PDFAppEditContentKeyRow> getRows(const PDFAppEditContentRegistry& registry);
 
     /// Unmodified keys of the canvas, which the view and the active tool handle themselves and no
-    /// entry may take (zadani_gui.md 4.20, way 1: P of Preview is an action; the arrows, Enter,
+    /// entry may take (P of Preview is an action; the arrows, Enter,
     /// Delete, Backspace, Tab belong to the tools)
     static std::vector<QKeySequence> getReservedCanvasKeys();
 
@@ -1081,8 +1079,8 @@ public:
     /// the tool the key of the registry wins (the view asks the keys of the tool entries and the
     /// canvas keys of the registry before the Canvas-scope commands of the application), so the
     /// command is reachable there only by the menu, the status bar and MCP. Every such key is
-    /// reported; a test accepts only the ones the plan decided (P = Preview over view.fitPage,
-    /// zadani_gui.md 4.15 / 4.20). \p canvasCommandShortcuts are the shortcuts of the commands of
+    /// reported; a test accepts only the ones the plan decided (P = Preview over view.fitPage).
+    /// \p canvasCommandShortcuts are the shortcuts of the commands of
     /// the scope Canvas (default and alternate ones, PDFAppCommandRegistry); a command no entry
     /// answers is no conflict (its key never reaches the tool canvas). English texts for a test log.
     static QStringList checkCanvasKeys(const PDFAppEditContentRegistry& registry, const std::map<QString, std::vector<QKeySequence>>& canvasCommandShortcuts);

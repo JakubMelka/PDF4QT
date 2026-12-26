@@ -2273,8 +2273,8 @@ bool PDFAppOcrLanguageManagerOpener::openLanguageManager(const PDFOCRLanguageMan
     // tool, the tab)
     dialog->setRequester(requester);
 
-    // Modal to its window only (R13b-10, navrh.md 398 "scrim over the whole window"): a download of minutes blocks no
-    // other window, and another window opens a dialog of its own. Shown without a nested event loop; the answer retires
+    // Modal to its window only (R13b-10): a download of minutes blocks no other window, and another window opens a
+    // dialog of its own. Shown without a nested event loop; the answer retires
     // it. The show runs foreign code (the events of the show).
     dialog->setWindowModality(Qt::WindowModal);
     QPointer<PDFAppOcrLanguageManagerDialog> guard(dialog);

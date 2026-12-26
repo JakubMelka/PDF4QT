@@ -58,7 +58,7 @@ public:
     QString getMessage() const;
 };
 
-/// Command line of PDF4QT (newapplication.md 3, Prostředí aplikace):
+/// Command line of PDF4QT:
 /// PDF4QT [file…] [--page <n>] [--portable] [--new-window]
 ///
 /// The parser is a pure function of the arguments and of the working directory,

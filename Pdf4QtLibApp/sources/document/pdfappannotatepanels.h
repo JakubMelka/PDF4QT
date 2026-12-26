@@ -43,7 +43,7 @@ class PDFColorSwatchRow;
 class PDFLabel;
 class PDFStampChip;
 
-/// Annotate panel (Figma 877:10157, 550 wide, tools.md 9.8): the tiles of the
+/// Annotate panel (Figma 877:10157, 550 wide): the tiles of the
 /// text markups (Highlight, Underline, Strikeout, Squiggly - 88 wide, Highlight
 /// and comment - 140 wide; the active tile is the active or the last used markup),
 /// the color row and the row Show all comments (N), which opens the Notes tab of

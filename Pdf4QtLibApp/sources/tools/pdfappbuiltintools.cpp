@@ -116,11 +116,11 @@ void PDFAppBuiltinTools::registerAll()
     PDFAppToolGUICompare::registerCompareTools();                   // P6: review.compare
     PDFAppToolGUIMeasure::registerMeasureTools();                   // P7: review.measure
 
-    // Edit Content (zadani.md 11.2): released in stage E6 (owner 2026-12-10), registered as every other tool and
+    // Edit Content: released in stage E6 (owner 2026-12-10), registered as every other tool and
     // no longer behind the developer mode
     PDFAppToolGUIContent::registerContentTools(true);               // edit.content
 
-    // Add Page Numbers (GUI_overhaul/page_numbers/plan.md): the GUI package registers its tool in its own file
+    // Add Page Numbers: the GUI package registers its tool in its own file
     PDFAppToolGUIPageNumbers::registerPageNumbersTools();           // edit.page-numbers
 
     // The tools of the recognition: released in stage O7 (owner 2026-12-22), registered as every other tool and no
@@ -128,7 +128,7 @@ void PDFAppBuiltinTools::registerAll()
     // them too: their pages say, that the build has no engine
     PDFAppToolGUIOcr::registerOcrTools(true);                       // convert.ocr, convert.ocr-batch, pages.prepare-scans
 
-    // Scan to PDF (GUI_overhaul/newapp_tools_scan.md): registered in every build, a build without a backend of the
+    // Scan to PDF: registered in every build, a build without a backend of the
     // scanners says so on the page of the tool
     PDFAppScanToolGUI::registerScanTools();                         // convert.scan
 }

@@ -130,7 +130,7 @@ public:
         return box.left() <= shape.right() && shape.left() <= box.right() && box.top() <= shape.bottom() && shape.top() <= box.bottom();
     }
 
-    /// The objects the tool clips (zadani_gui.md 4.16: "without a selection it clips everything the shape covers"):
+    /// The objects the tool clips ("without a selection it clips everything the shape covers"):
     ///  - the changeable selection;
     ///  - without one the objects themselves under the shape - the leaves a click and the rectangle of Select take
     ///    (owner 2026-11-28; PDFAppEditContentScene::getSelectableLeaves), whose boxes meet the shape (isMeeting: a

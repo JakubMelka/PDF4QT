@@ -42,9 +42,9 @@ class PDFAppToolPageGrid;
 class PDFContentEditSession;
 struct PDFContentChange;
 
-// Edit Content, stage E1, package P12 (tabs Objects and Pages). Plan: zadani_gui.md 4.18 (Pages).
+// Edit Content, stage E1, package P12 (tabs Objects and Pages).
 
-/// The panel of the tab Pages (zadani_gui.md 4.18; the frame edit-content-v2-pages): the grid of
+/// The panel of the tab Pages (the frame edit-content-v2-pages): the grid of
 /// the page thumbnails (PDFAppToolPageGrid with PDFPageTileDelegate), a blue dot at the pages
 /// with changes, which are not applied yet (PDFContentEditSession::getDirtyPages), the current
 /// page marked; a click asks for the page (PDFAppEditContentContext::requestPage - the tab

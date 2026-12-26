@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // The lifetime scenarios of Edit Content, stage E4, package P42 (the service and the tab Layers, the cards Layer and
-// Layer and tag, Move to Layer; zadani_overeni.md 8, zadani_gui.md 4.14). The names begin with "contentlayers":
+// Layer and tag, Move to Layer). The names begin with "contentlayers":
 //  - contentlayersdelete: the job of the counts started and the session replaced while it runs (reloadDocument: the
 //    job is canceled, never waited for), the first layer selected, Delete Layer... (the uses collected in a worker,
 //    the dialog opened), the tool closed with the dialog open (order (1)), the tool again;

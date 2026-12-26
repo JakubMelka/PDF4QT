@@ -156,7 +156,7 @@ private:
     using BaseClass = QObject;
 
 public:
-    /// Safety limit of the number of the results (step3_large_documents.md)
+    /// Safety limit of the number of the results
     static constexpr size_t MAXIMUM_RESULTS = 100000;
 
     enum class State

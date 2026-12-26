@@ -53,7 +53,7 @@
 namespace pdf
 {
 
-/// What the actions of the selection act on (zadani_gui.md 4.18, 4.27): the selected objects of the edited container
+/// What the actions of the selection act on: the selected objects of the edited container
 /// inside of the edited root, without the nodes of a selected group (the group carries them), without unknown content
 /// (never alone) and - for a change of the content - without locked objects
 class PDFAppEditContentMenusHelper
@@ -402,7 +402,7 @@ public:
     using PDFAppEditContentDescribedActionEntry::PDFAppEditContentDescribedActionEntry;
 };
 
-/// Delete: the one owner of "delete the selection" (pe1_skeleton_notes.md 11, R3-7); the key Delete of the tool
+/// Delete: the one owner of "delete the selection" (R3-7); the key Delete of the tool
 /// Select and of the tree, the row of the context menu and the command edit.delete of the application
 class PDFAppEditContentDeleteEntry : public PDFAppEditContentMenuEntry
 {
@@ -506,7 +506,7 @@ public:
         using D = PDFAppEditContentActionDescriptor;
         const PDFAppEditContentTranslateFunction translate = &PDFAppEditContentOrderEntry::tr;
 
-        // zadani_gui.md 4.20: Ctrl+Shift+], Ctrl+], Ctrl+[, Ctrl+Shift+[
+        // Ctrl+Shift+], Ctrl+], Ctrl+[, Ctrl+Shift+[
         // edit-content-v2-objects-context-menu has Bring to Front and Send to Back; the steps by one are keys and
         // buttons of the card Arrange
         registry->addAction(std::make_unique<PDFAppEditContentOrderEntry>(Order::BringToFront, D{
@@ -613,7 +613,7 @@ public:
     }
 };
 
-/// Hide / Show and Lock / Unlock: the state of the editor, no command and no undo step (zadani_gui.md 4.18, 4.27)
+/// Hide / Show and Lock / Unlock: the state of the editor, no command and no undo step
 class PDFAppEditContentStateEntry : public PDFAppEditContentMenuEntry
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentStateEntry)
@@ -797,7 +797,7 @@ public:
     }
 };
 
-/// A check row of the menu View (edit-content-v2-menus-view): an option of the display (zadani_gui.md 4.26), no work
+/// A check row of the menu View (edit-content-v2-menus-view): an option of the display, no work
 class PDFAppEditContentViewEntry : public PDFAppEditContentMenuEntry
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentViewEntry)
@@ -1117,7 +1117,7 @@ QMenu* PDFAppEditContentMenus::openMenu(const QString& menuId, const QPoint& glo
         const std::optional<PDFAppEditContentActionEntry::Placement> placement = PDFAppEditContentRegistry::findPlacement(entry->getPlacements(), menuId);
         if (!placement || !entry->isVisible(m_context))
         {
-            // Rows of a later stage and rows, which do not apply to the selection, are hidden (zadani_gui.md 4.16)
+            // Rows of a later stage and rows, which do not apply to the selection, are hidden
             continue;
         }
         if (!isFirst && placement->group != lastGroup)

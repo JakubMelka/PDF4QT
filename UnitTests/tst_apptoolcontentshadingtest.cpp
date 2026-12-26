@@ -24,7 +24,7 @@
 // shading of the service of the patterns (pdfappeditcontentcards_shading.*, pdfappeditcontenttools_shading.*, the
 // class PDFAppEditContentPatterns of pdfappeditcontentcards_groups.cpp). The expected values are worked out by hand
 // from the content of the page, from contract 10 (pdfshadingwriter.h, pdfcontentcommands_groups.h) and from the
-// frame -shading (pe4_figma_texts.md section 5), never copied from a run. A row, which needs a body of the core (the
+// frame -shading, never copied from a run. A row, which needs a body of the core (the
 // reader of a shading, the factories of the commands), asserts that the body answers: a missing body is a failure.
 
 #include "appdocumentfixture.h"
@@ -1209,7 +1209,7 @@ void AppToolContentShadingTest::handlesByKeyboard()
     using H = ShadingTestHelper;
     QVERIFY(H::hasReader() && H::hasEditCommand());
 
-    // Decision 1, zadani_gui.md 4.23 (as the nodes of a path): Tab walks the handles of the axial /Sh0 (the start
+    // Decision 1 (as the nodes of a path): Tab walks the handles of the axial /Sh0 (the start
     // (20, 30), the end (120, 30) of the page) and leaves them after the last one (the key is not taken), Shift+Tab goes
     // back. Right moves the focused start by 1 pt, Shift+Up by 10 pt (the page at one pixel per point, y up): in the
     // space of sh (the page minus (20, 30)) the start is (1, 0), then (2, 0), then (2, 10) - the keys of one handle are
@@ -1349,7 +1349,7 @@ void AppToolContentShadingTest::tabWalksPastHandles()
     using H = ShadingTestHelper;
     QVERIFY(H::hasReader());
 
-    // R24-2 (decision 6 of the last fixes, zadani_gui.md 4.20 with 4.23): the handles of a shading are a part of the
+    // R24-2 (decision 6 of the last fixes): the handles of a shading are a part of the
     // Tab walk of the objects. The walk selects the axial /Sh0 (2 handles), Tab walks its handles, the Tab after the
     // last one selects the next object - the path of the radial /P0 (4 handles: 2 centers, 2 radii, r0 = 5) - and
     // the focus stays on the canvas; after its 4 handles the red path. Shift+Tab back: the path of /P0 again, its

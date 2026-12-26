@@ -86,7 +86,7 @@ enum class PDFAppLeaveResult
     Pending     ///< A question is open: the result comes later by PDFAppLeaveFlow::finishStep(reporter, Done / Refused)
 };
 
-/// Base of a page of the application (newapp_navigation.md 2). The navigator
+/// Base of a page of the application. The navigator
 /// creates the page, when its route is shown, and destroys it, when the tab
 /// shows another route; a page reads its data from the database and keeps
 /// nothing else. A page never calls another page: it asks for a route by the
@@ -256,7 +256,7 @@ public:
     // ------------------------------------------------------------- commands of the tab, which the page takes (Edit Content)
     //
     // The page of a tool with its own canvas takes commands of the document tab while it is shown (the zoom, the
-    // pages, the clipboard, Find; zadani_gui.md 4.20, way 2): PDFAppDocumentTab::isCommandEnabled and executeCommand
+    // pages, the clipboard, Find): PDFAppDocumentTab::isCommandEnabled and executeCommand
     // ask the shown page before the handlers of the document.
 
     /// The page handles the command of its tab itself: \p isEnabled (never nullptr) gets, whether the command can run
@@ -274,7 +274,7 @@ public:
     virtual bool handleDocumentCommand(const QString& commandId);
 
     /// The page has work, about which it asks before the document of its tab is saved (the save question of an open
-    /// tool, PDFDocumentToolGUI::getSaveQuestion; zadani.md KE.3): Save is enabled also for a document without
+    /// tool, PDFDocumentToolGUI::getSaveQuestion; KE.3): Save is enabled also for a document without
     /// changes then (the question offers to apply the work first). No side effects. Default: false.
     virtual bool hasSaveQuestion() const;
 
@@ -285,7 +285,7 @@ public:
 
     /// The automatic refresh of the tab does not reload the document from its changed file now: the page holds work,
     /// which belongs to the version of the document it was made on (an open tool, PDFDocumentToolGUI::
-    /// isDocumentReloadDeferred; Edit Content, zadani_gui.md 4.21). PDFAppAutoRefresh asks the shown page at each
+    /// isDocumentReloadDeferred; Edit Content). PDFAppAutoRefresh asks the shown page at each
     /// check and checks the file again later while it is true. No side effects. Default: false.
     virtual bool isDocumentReloadDeferred() const;
 

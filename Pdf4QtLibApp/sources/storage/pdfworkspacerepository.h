@@ -61,11 +61,10 @@ public:
     std::vector<PDFWorkspaceDocument> documents;
 };
 
-/// Saved workspaces (newapp_storage.md 4,
-/// Figma Open 61:1201 Workspaces, Save as workspace 941:136915, duplicate name
-/// 955:147918, delete 955:149658, rename 955:150171). The sessions of the windows
-/// (Restore last session) are PDFSessionRepository; a row with is_last_session = 1 of an
-/// older version is no workspace.
+/// Saved workspaces (Figma Open 61:1201 Workspaces, Save as workspace 941:136915,
+/// duplicate name 955:147918, delete 955:149658, rename 955:150171). The sessions of the
+/// windows (Restore last session) are PDFSessionRepository; a row with is_last_session = 1
+/// of an older version is no workspace.
 /// Workspaces exist only in the database, without a limit (the user manages
 /// them). A value object: every read goes to the database, every write is a
 /// short BEGIN IMMEDIATE transaction and is notified (topics getWorkspaceTopic,

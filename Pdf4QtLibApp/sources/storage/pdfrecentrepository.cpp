@@ -391,7 +391,7 @@ std::vector<PDFRecentFile> PDFRecentRepository::readFiles(const char* sql) const
 
 PDFDatabaseError PDFRecentRepository::pruneFiles(PDFDatabaseConnection* connection) const
 {
-    // Pinned files are never deleted (newapp_storage.md 4)
+    // Pinned files are never deleted
     PDFDatabaseStatement statement(connection, "DELETE FROM recent_file WHERE pinned IS NOT 1 AND id NOT IN "
                                                "(SELECT id FROM recent_file WHERE pinned IS NOT 1 ORDER BY last_opened DESC, id DESC LIMIT ?1)");
     statement.bindInt64(1, getMaximumFiles());
@@ -460,7 +460,7 @@ PDFDatabaseError PDFRecentRepository::recordOpened(const QString& filePath, QStr
     // while UNIQUE of recent_file.path compares the bytes: its row takes the new
     // spelling (one row per file, its pin, reading and view state kept - the later
     // updates of the document find it also by an older spelling - findStoredPath;
-    // schema 1 is released, newapp_storage.md 5)
+    // schema 1 is released)
     PDFDatabaseError error = PDFRecentRepositoryHelper::renameCaseVariant(connection, PDFRecentRepositoryHelper::PathTable::File, path);
     if (error.isError())
     {

@@ -99,7 +99,7 @@ public:
     QString weakestText;
 };
 
-/// Query of a search (newapp_tools.md 2, the global search): the text of the user
+/// Query of a search (the global search): the text of the user
 /// is untrusted - it is cut to MAXIMUM_LENGTH characters, invisible characters are
 /// removed, it is normalized (compatibility decomposition, without the combining
 /// marks, case folded) and split into at most MAXIMUM_WORDS words of letters and
@@ -213,7 +213,7 @@ public:
     QString keyword;
 };
 
-/// Search of the tools of the catalog (newapp_tools.md 2): one search for every
+/// Search of the tools of the catalog: one search for every
 /// place (the catalog Tools, the group Tools of the global search, Another tool…
 /// of Then continue with, adding a tool to a collection). Independent of the case
 /// and of the diacritics, by the beginnings of the words, with the tolerance of
@@ -264,7 +264,7 @@ public:
     static constexpr int MINIMUM_DECISIVE_SCORE = 10;
 
     /// Nearest tools of a query, for which search finds nothing (owner decision
-    /// O25, tools.md 9.1 point 4: the empty catalog search offers up to three
+    /// O25: the empty catalog search offers up to three
     /// nearest tools, nothing when no tool is close enough). Only the titles and the
     /// keywords (the texts of the user interface and the English ones) are compared.
     /// A word of the query (of at least MINIMUM_NEAR_WORD_LENGTH characters) is near

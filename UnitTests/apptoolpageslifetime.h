@@ -189,7 +189,7 @@ public:
     /// apptoolpageslifetime_review_c_measure.cpp
     static void registerReviewMeasureScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
 
-    /// Edit Content, stage E1 (zadani.md 11.3): P14, the GUI of the tool and its three orders of destruction
+    /// Edit Content, stage E1: P14, the GUI of the tool and its three orders of destruction
     /// (content): apptoolpageslifetime_content.cpp; P11 the canvas: apptoolpageslifetime_content_canvas.cpp; P12 the
     /// tabs and the menus: apptoolpageslifetime_content_panels.cpp; P13 the cards: apptoolpageslifetime_content_cards.cpp
     static void registerContentScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
@@ -197,13 +197,13 @@ public:
     static void registerContentPanelsScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
     static void registerContentCardsScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
 
-    /// Edit Content, stage E2 (zadani.md 11.3): P22, text on the canvas (typing, the cards Text and Glyph):
+    /// Edit Content, stage E2: P22, text on the canvas (typing, the cards Text and Glyph):
     /// apptoolpageslifetime_content_text.cpp; P23, Find and Replace and the clipboard:
     /// apptoolpageslifetime_content_find.cpp
     static void registerContentTextScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
     static void registerContentFindScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
 
-    /// Edit Content, stage E3 (zadani.md 11.3): P31, the shape tools, the node editing and the clipping:
+    /// Edit Content, stage E3: P31, the shape tools, the node editing and the clipping:
     /// apptoolpageslifetime_content_shapes.cpp; P32, the grid, the guides, the rulers and the snapping:
     /// apptoolpageslifetime_content_grid.cpp; P33, the images: apptoolpageslifetime_content_images.cpp; P34, the
     /// eyedropper and the operations with paths: apptoolpageslifetime_content_paths.cpp
@@ -212,7 +212,7 @@ public:
     static void registerContentImagesScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
     static void registerContentPathsScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
 
-    /// Edit Content, stage E4 (zadani.md 11.3): P41, the colors and the print production:
+    /// Edit Content, stage E4: P41, the colors and the print production:
     /// apptoolpageslifetime_content_color.cpp; P42, the layers: apptoolpageslifetime_content_layers.cpp; P43, the
     /// isolation, the forms, the groups, the patterns and the shadings: apptoolpageslifetime_content_groups.cpp
     static void registerContentColorScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
@@ -222,7 +222,7 @@ public:
     /// Edit Content, stage E4: the card and the tool of the shadings: apptoolpageslifetime_content_shading.cpp
     static void registerContentShadingScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
 
-    /// Edit Content, stage E5 (zadani.md 11.3): P52a, the tab Structure: apptoolpageslifetime_content_structure.cpp
+    /// Edit Content, stage E5: P52a, the tab Structure: apptoolpageslifetime_content_structure.cpp
     /// (the names begin with "contentstructure"); P52b, the cards of the tags and the reading order on the canvas:
     /// apptoolpageslifetime_content_tag.cpp (the names begin with "contenttag" and "contentreadingorder")
     static void registerContentStructureScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
@@ -234,16 +234,16 @@ public:
     static void registerContentAccessibilityScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
     static void registerContentPerformanceScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
 
-    /// Add Page Numbers (GUI_overhaul/page_numbers/plan.md): the panel of the position, the drag and the keys of the box,
+    /// Add Page Numbers: the panel of the position, the drag and the keys of the box,
     /// a drawing in progress, the run (pagenumbers, pagenumbersdrawing): apptoolpageslifetime_pagenumbers.cpp
     static void registerPageNumbersScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
 
-    /// Recognize Text, stage O1 (GUI_overhaul/ocr_tool/plan.md): the page of the tool behind the developer setting - a
+    /// Recognize Text, stage O1: the page of the tool behind the developer setting - a
     /// row of the page list, the tabs of the right panel, the menu of a page row, the setting switched off and on while
     /// the tool is open, a job of the test engine running (ocr, ocrjob): apptoolpageslifetime_ocr.cpp
     static void registerOcrScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
 
-    /// Joint stage O5 + O6 + O8 (GUI_overhaul/ocr_tool/o5_o6_o8_plan.md), the skeletons: the tab of Batch Recognize Text
+    /// Joint stage O5 + O6 + O8, the skeletons: the tab of Batch Recognize Text
     /// behind the developer setting (ocrbatch): apptoolpageslifetime_ocrbatch.cpp; the page of Prepare Scanned Pages
     /// behind it (preparescans): apptoolpageslifetime_preparescans.cpp. The packages of the stage add their scenarios
     /// to these two files.
@@ -328,7 +328,7 @@ public:
     static pdf::PDFAppToolGUIContent* gui(const ToolPagesLifetimeRun& run);
     static pdf::PDFAppEditContentContext* context(const ToolPagesLifetimeRun& run);
 
-    /// The developer switch on and the tool registered (the tool is registered only then, zadani.md 11.2); false =
+    /// The developer switch on and the tool registered (the tool is registered only then); false =
     /// the switch could not be set or the tool did not come
     static bool enableTool(pdftest::AppToolShellFixture& fixture);
 
@@ -338,7 +338,7 @@ public:
     /// The container of the shown page is loaded
     static bool waitForContainer(ToolPagesLifetimeRun& run);
 
-    /// Order (1) of zadani_gui.md 4.14: Cancel - the shell ends the parts, then the GUI with its context; then the tool
+    /// Order (1) of the destruction: Cancel - the shell ends the parts, then the GUI with its context; then the tool
     /// opens again. The work of the steps (commands, replacements, a drop, a delete) asks the question of the tool: its
     /// action (discard the changes)
     static bool cancelAndReopen(ToolPagesLifetimeRun& run);

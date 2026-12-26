@@ -34,13 +34,12 @@
 namespace pdf
 {
 
-// Edit Content, stage E7, package P71a: a subset of a font with TrueType outlines. Plan: zadani.md 12.1 / 12.2 (QE.1),
-// zadani_overeni.md chapter 6 (a font file is data from outside). The formats are those of the OpenType specification
-// 1.9.1 ("The OpenType Font File", the tables "head", "hhea", "maxp", "hmtx", "loca", "glyf", "name", "OS/2", "post",
-// "fvar") and of Apple's TrueType Reference Manual; what an embedded TrueType program of a CIDFontType2 holds is ISO
-// 32000-2, 9.9.1, Table 124, the row FontFile2: "The font program shall include these tables: "glyf", "head", "hhea",
-// "hmtx", "loca", and "maxp". The "cvt " (notice the trailing SPACE), "fpgm", and "prep" tables shall also be included
-// if they are required by the font instructions."
+// Edit Content, stage E7, package P71a: a subset of a font with TrueType outlines. Decision QE.1. A font file is data
+// from outside. The formats are those of the OpenType specification 1.9.1 ("The OpenType Font File", the tables "head",
+// "hhea", "maxp", "hmtx", "loca", "glyf", "name", "OS/2", "post", "fvar") and of Apple's TrueType Reference Manual;
+// what an embedded TrueType program of a CIDFontType2 holds is ISO 32000-2, 9.9.1, Table 124, the row FontFile2: "The
+// font program shall include these tables: "glyf", "head", "hhea", "hmtx", "loca", and "maxp". The "cvt " (notice the
+// trailing SPACE), "fpgm", and "prep" tables shall also be included if they are required by the font instructions."
 //
 // =====================================================================================================================
 // CONTRACT 1 - the subset of a TrueType font

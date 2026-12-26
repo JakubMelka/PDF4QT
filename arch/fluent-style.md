@@ -1,6 +1,6 @@
 # Fluent style (Pdf4QtLibFluent)
 
-The design is the Figma file of the GUI overhaul. Page *Widgets* (one section per family of controls): the drawings and the *Geometry* lines are binding, the *Implementation* notes are guidance - several of them do not work against the Qt sources. Page *Components*: specification, decisions and open findings in [GUI_overhaul/components.md](../GUI_overhaul/components.md) and [components_review.md](../GUI_overhaul/components_review.md).
+The design is the Figma file of the GUI overhaul. Page *Widgets* (one section per family of controls): the drawings and the *Geometry* lines are binding, the *Implementation* notes are guidance - several of them do not work against the Qt sources. Page *Components*: the specification of the composite widgets.
 
 ## Colors and the leak palette
 
@@ -46,7 +46,7 @@ Each place is handled in the style and covered by `UnitTestsWidgetStyle` - check
 - The page range parser of the library reimplements `PDFClosedIntervalSet::parse`, because the library does not depend on Pdf4QtLibCore; pages are numbered from 1.
 - Sections of a panel are `PDFExpanderCard` (heading, Tag, link Expand / Collapse, summary of a collapsed card); breadcrumbs without routes are `PDFPathBar` (shortened in the middle, the first and the last segment stay; a hostile path keeps widgets for the first and the last 255 segments only, every index is one of the list given). A field of the values of several objects has the mixed state (`setMixed`): "Mixed" in the color of a value (also with Qt's `setPrefix` / `setSuffix`), announced as the value / description "Mixed" (a spin box presents no held number), no signal of the library on entering or leaving it; the library never emits a signal of a Qt base class, which Qt emits itself (Qt uses the object after it; the lifetime test deletes inside such a signal).
 - Numeric fields of a panel (`PDFSpinBox`, `PDFDoubleSpinBox`): connect `valueEntered` and write its value - never `valueChanged` (Qt emits it while typing with keyboard tracking and not for an unchanged value) nor `editingFinished` (it comes also without an entry). `valueEntered` comes for every commit of the user - Enter, leaving the field after typing, a step (keys, wheel, buttons, menu) - also for an unchanged value and from the mixed state; never for `setValue` / `setMixed` / `stepBy` of the program or a field left untouched. It is emitted last, after Qt's handling of the whole event (a slot may delete the field); `commitEntry()` commits a typed text before a save.
-- Window buttons draw every platform at run time and take hover and press also from the window, so the application can answer `WM_NCHITTEST` with `HTMAXBUTTON` for the Snap Layouts of Windows ([components.md](../GUI_overhaul/components.md) 4.9).
+- Window buttons draw every platform at run time and take hover and press also from the window, so the application can answer `WM_NCHITTEST` with `HTMAXBUTTON` for the Snap Layouts of Windows.
 
 ## Delegates
 

@@ -34,9 +34,9 @@
 namespace pdf
 {
 
-// Edit Content, stage E5 (tagging). Plan: zadani_jadro.md 4.12; zadani.md 2.9 (More Types...), 12.8. The ONE list of
-// the standard structure types and of the types and subtypes of an artifact, with the texts the menus, the combos
-// and the tree show. Real code of the skeleton of the stage (not a placeholder): the list is data of the standard.
+// Edit Content, stage E5 (tagging). The ONE list of the standard structure types and of the types and subtypes of an
+// artifact, with the texts the menus, the combos and the tree show. Real code of the skeleton of the stage (not a
+// placeholder): the list is data of the standard.
 //
 // What is offered (ISO 32000-2:2017, 14.8.4, Tables 364 - 375; the standard structure namespace of PDF 2.0, 14.8.6.1):
 //   document level   Document, DocumentFragment                                         (Table 364)

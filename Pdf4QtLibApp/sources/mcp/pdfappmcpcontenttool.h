@@ -54,11 +54,11 @@ class PDFAppMcpConfirmation;
 class PDFAppMcpHost;
 class PDFOperationControl;
 
-// Edit Content through the assistant (stage E6; GUI_overhaul/edit_tool/zadani_overeni.md 7.1, zadani.md KE.29, QE.4;
-// the coordinator's decisions of 2026-12-10 on the frames). The action "content" of the MCP tool "edit" is the tool
-// edit.content of the catalog; PDFAppMcpCatalogToolHandler and PDFAppMcpCatalogToolJob (pdfappmcpcatalogtools.cpp)
-// carry it as every tool of the catalog, and call this class at the places marked "E6 hook" for what only this tool
-// needs. The contract of the tool itself (the modes list and apply, the files, the fonts) is in pdfcontentmcp.h.
+// Edit Content through the assistant (stage E6; KE.29, QE.4; the coordinator's decisions of 2026-12-10 on the frames).
+// The action "content" of the MCP tool "edit" is the tool edit.content of the catalog; PDFAppMcpCatalogToolHandler and
+// PDFAppMcpCatalogToolJob (pdfappmcpcatalogtools.cpp) carry it as every tool of the catalog, and call this class at
+// the places marked "E6 hook" for what only this tool needs. The contract of the tool itself (the modes list and
+// apply, the files, the fonts) is in pdfcontentmcp.h.
 //
 // Every hook decides the mode by the raw value of "mode" of the call (getResultKind reads it), never by the normalized
 // parameters (they are empty when a value is invalid, R33-4). One function of this class is the check of EVERY change
@@ -147,9 +147,8 @@ class PDFOperationControl;
 //       applyRefusedOverPreviewBudget, lifetimeRunEndsCounted.
 //   A7  A modal dialog is open: keep and overwrite -> DeniedDialog (PDFAppMcpChangeJob::getModalDialogText), as
 //       every change. save_copy is not refused here: its confirmation waits for the dialog and says "Asked because
-//       a dialog was open when the request came" (PDFAppMcpConfirmation::isAfterDialog) - the code of the other
-//       tools is the fact [zadani_overeni.md 7.1 says every request is refused]. Rows applyRefusedDuringDialog,
-//       saveCopyWaitsForDialog.
+//       a dialog was open when the request came" (PDFAppMcpConfirmation::isAfterDialog) - as the code of the other
+//       tools does. Rows applyRefusedDuringDialog, saveCopyWaitsForDialog.
 //   A8  The run in the worker (the core checks the script by the contract 2 of pdfcontentmcp.h; a failed run is
 //       Failed with its message and " See pdf4qt://docs/tools/edit.md for the operations and their keys." after it -
 //       R33-9 - and writes nothing). Its result is marked as data of the document as L6 (the names of layers and tags
@@ -218,9 +217,9 @@ class PDFOperationControl;
 // CONTRACT 5 - the confirmation of apply
 // =====================================================================================================================
 //
-// No frame of the design draws a request of this tool (pe6_figma_texts.md, "Frames against the plan"): the
-// confirmation is the EXISTING card of a change (PDFAppMcpConfirmDialog; kind Change for keep, Save for overwrite,
-// SaveCopy for save_copy) with the body below. No thumbnails in the card (the coordinator's decision).
+// No frame of the design draws a request of this tool: the confirmation is the EXISTING card of a change
+// (PDFAppMcpConfirmDialog; kind Change for keep, Save for overwrite, SaveCopy for save_copy) with the body below. No
+// thumbnails in the card (the coordinator's decision).
 //
 // The body (details of PDFAppMcpConfirmation; fillConfirmation writes them):
 //   "contentChange": true - the dialog and the preview read it;

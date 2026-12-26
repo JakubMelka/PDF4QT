@@ -83,7 +83,7 @@ public:
 };
 
 /// The GUI of the four tools of the encryption - one class, four presets (plan of step 5 of phase
-/// 2, 4.2, K5.1; tools.md 10.3 point 30): Protect with Password (430:1068 ...), Restrict Permissions
+/// 2, 4.2, K5.1): Protect with Password (430:1068 ...), Restrict Permissions
 /// (432:2105 ...), Encrypt with Certificate (433:3049 ...) and Remove Password (433:5022 ...). The
 /// preset is the id of the tool (getMode, after the attachment to the shell); each preset is laid
 /// out exactly by its frames from the shared parts: PDFAppToolPasswordCard, PDFStrengthMeter,

@@ -20,12 +20,12 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The language manager in the core, joint stage O5 + O6 + O8 (GUI_overhaul/ocr_tool/o5_o6_o8_plan.md), the skeleton of
+// The language manager in the core, joint stage O5 + O6 + O8, the skeleton of
 // K12: the table of the manager without widgets (PDFOCRModelView: the search, the filters Models and State of the
 // frame convert-ocr-languages-menus, what the buttons of the frame convert-ocr-languages may do with a selection) and
 // the entries of the runtime the dialog changes the models by (PDFOCRRuntime, part (e)): their refusals in the order
-// of the contract. The package LANG adds its rows here. The models of the rows are the table of the frame (navrh.md
-// 2.10), written by hand; NO ROW TOUCHES THE NETWORK OR A FILE OUTSIDE OF ITS TEMPORARY FOLDER - a row of LANG that
+// of the contract. The package LANG adds its rows here. The models of the rows are the table of the frame,
+// written by hand; NO ROW TOUCHES THE NETWORK OR A FILE OUTSIDE OF ITS TEMPORARY FOLDER - a row of LANG that
 // downloads gives the runtime a network access manager of the test (PDFOCRRuntime::setNetworkAccessManager,
 // ocrlanguagestestnetwork.h) that answers from memory; the model folders of every runtime are folders of the row, and
 // PDF4QT_OCR_USER_DIRECTORY / PDF4QT_OCR_DATA_DIRECTORY point into a temporary folder of the program before any runtime
@@ -220,7 +220,7 @@ private:
     QTemporaryDir m_environmentDirectory;
     static PDFOCRModelInfo createModel(const QString& name, const QString& language, PDFOCRModelProfile profile, PDFOCRModelOrigin origin, PDFOCRModelState state, qint64 size);
 
-    /// The table of the frame convert-ocr-languages (navrh.md 2.10), in its order
+    /// The table of the frame convert-ocr-languages, in its order
     static std::vector<PDFOCRModelInfo> createFrameModels();
 
     static QStringList getIds(const std::vector<PDFOCRModelInfo>& models);

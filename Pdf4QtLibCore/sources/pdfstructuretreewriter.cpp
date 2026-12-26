@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E0 (base; stage E5 extends it by package P51), package P04: the writer of a
-// changed structure model (zadani_jadro.md 4.12, "Zapis").
+// changed structure model.
 //
 // What is written, and what never:
 //  - an element changed by the editor is written at its own object: the keys the model keeps as

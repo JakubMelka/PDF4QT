@@ -20,8 +20,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The lifetime scenario of Edit Content, stage E1, package P12 (the tabs Objects and Pages, the menus;
-// zadani_overeni.md 8, zadani_gui.md 4.14): contentpanels - a row selected in the tree, the session loaded again over a
+// The lifetime scenario of Edit Content, stage E1, package P12 (the tabs Objects and Pages, the menus):
+// contentpanels - a row selected in the tree, the session loaded again over a
 // new version of the document (sessionReplaced), Select All with Lock and Unlock, the context menu open over a
 // change of the language (order (3): the panels are built again, the menu is closed), a row of the menu, a drop of a
 // row (the command from the event loop), the filter typed, a tile of the Pages tab clicked, Delete in the tree, then

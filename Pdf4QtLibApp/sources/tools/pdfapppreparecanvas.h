@@ -131,7 +131,7 @@ private:
 ///    runs (PDFAppToolGUIPrepareScans::isOwnRunActive, also between two calls of a chain - R13c-10).
 ///  - THE KEYS: `[` and `]` turn the page by ANGLE_STEP (with Shift by ten steps; the straightening switches on); the
 ///    arrows move a Manual crop by a point (Shift resizes it) - everything the mouse does is also in the right panel.
-///  - THE ZOOM AND THE SCROLLING (build B-1; the rules of the canvas of Recognize Text, navrh.md line 95): Fit (the
+///  - THE ZOOM AND THE SCROLLING (build B-1; the rules of the canvas of Recognize Text): Fit (the
 ///    whole page in the view with MARGIN around - the start, and again after a new revision) or a factor (100 % = a
 ///    point of the page is 1/72 inch at ACTUAL_DPI), changed by "+" / "−" and Ctrl+wheel at the pointer (the point of
 ///    the page under the pointer stays) in steps of ZOOM_STEP between getMinimumZoom and getMaximumZoom, "0" fits the

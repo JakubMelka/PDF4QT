@@ -358,7 +358,7 @@ QList<PDFAppBreadcrumbItem> PDFToolStartPage::getHeaderBreadcrumbs() const
         items << tools;
 
         // The title of the category, not its short chip (531:3208 "Organize Pages", 1392:4528
-        // "Create & Convert"; the chips of the catalog page are short, tools.md 3)
+        // "Create & Convert"; the chips of the catalog page are short)
         const PDFDocumentToolCategoryInfo* category = PDFDocumentToolCatalog::getCategoryInfo(tool->getCategory());
         PDFAppBreadcrumbItem categoryItem;
         categoryItem.text = category ? category->getTitle() : QString();
@@ -597,7 +597,7 @@ QString PDFToolStartPage::createOftenNextText() const
 {
     using Helper = PDFToolStartPageHelper;
 
-    // Nothing is offered after a change of the security (the tools of Encryption, tools.md 10.3)
+    // Nothing is offered after a change of the security (the tools of Encryption)
     if (!PDFDocumentToolUsage::isOfferingSuccessors(m_toolId))
     {
         return QString();

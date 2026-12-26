@@ -1055,8 +1055,8 @@ void AppToolContentAccessibleObjectsTest::cleanup()
 
 void AppToolContentAccessibleObjectsTest::rowTextsOfEveryKind()
 {
-    // getRowTexts and the row of the tab Objects give the same two texts for every kind of the full document; the
-    // texts are written out from zadani_gui.md 4.18 and the kinds of the model (getKindText / getDescription): the kind,
+    // getRowTexts and the row of the tab Objects give the same two texts for every kind of the full document; the texts
+    // are written out from the kinds of the model (getKindText / getDescription): the kind,
     // one space, the description; a layer by its name; the badge of a tagged sequence of one object is its tag, a
     // clipping path has the word Clipping. M1400 (the name is the kind only), M1403 (no tag), M1404 (no Clipping).
     using H = AccessibleObjectsTestHelper;

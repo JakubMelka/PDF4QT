@@ -874,7 +874,7 @@ void AppAnnotationEditTest::replyRowRemovesItself()
 {
     using H = AppAnnotationEditTestHelper;
 
-    // Plan 7.5 PA4 (newapp_robustness.md, map: the menu of a reply row deletes the reply, the change of the
+    // Plan 7.5 PA4 (map: the menu of a reply row deletes the reply, the change of the
     // document rebuilds the rows): a slot of a signal of a reply row removes the reply, so the popup replaces
     // its rows inside of that emission. Step A, conventions Lifetime: a rebuilt row is closed only by retire -
     // the row survives its own emission inert (retired, hidden, out of the layout) and is deleted by the event
@@ -1523,7 +1523,7 @@ void AppAnnotationEditTest::contextMenuMulti()
 
 void AppAnnotationEditTest::viewPopupsCloseWithTab()
 {
-    // Step A (newapp_robustness.md 12, conventions Lifetime): a popup of the tab parented to the
+    // Step A (conventions Lifetime): a popup of the tab parented to the
     // window (the menu of the annotations, the properties dialog) belongs logically to the tab;
     // retire of the tab - the single place, where the close of the window ends - closes it at
     // once (not visible, retired) and it is deleted with the tab after the event loop

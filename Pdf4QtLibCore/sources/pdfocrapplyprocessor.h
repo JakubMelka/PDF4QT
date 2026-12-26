@@ -134,7 +134,7 @@ public:
         /// Options of the writer (markAsArtifact is decided by the context)
         PDFOCRTextLayerWriter::Options writerOptions;
 
-        /// Compression of the scanned images of the written pages (phase 3 of OCR_PLAN.md)
+        /// Compression of the scanned images of the written pages
         PDFOCRCompressionSettings compression;
 
         /// Budget of the decoded images of the compression in bytes

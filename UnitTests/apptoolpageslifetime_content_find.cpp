@@ -21,9 +21,9 @@
 // SOFTWARE.
 
 // The lifetime scenario of Edit Content, stage E2, package P23 (Find and Replace: its panel over the canvas and its
-// controller; the clipboard; zadani_overeni.md 8, zadani_gui.md 4.14, 4.22): contentfind - the panel shown by the action
-// Find, a query typed (the count of the worker starts), the options and the scope switched, Next / Previous / Enter,
-// Replace and Replace All, a change of the language with the panel open (order (3): the panel is a part of the canvas,
+// controller; the clipboard): contentfind - the panel shown by the action Find, a query typed (the count of the worker
+// starts), the options and the scope switched, Next / Previous / Enter, Replace and Replace All, a change of the
+// language with the panel open (order (3): the panel is a part of the canvas,
 // the controller a service of the context), Copy / Paste / Paste in Place / Cut of the selection, a new version of the
 // document without work (the controller and the clipboard service follow the new session, the count is started again),
 // the close button of the panel, then Cancel (order (1)) and the tool again. The victims of the sweep are deleted inside

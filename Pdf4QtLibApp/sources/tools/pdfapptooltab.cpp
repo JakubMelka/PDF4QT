@@ -506,9 +506,10 @@ bool PDFAppToolTabPage::checkLeaveWait()
 
 bool PDFAppToolTabPage::hasUnsavedWork() const
 {
+    // A list of files is lost by the close in every state, also while its tool runs and its result is decided
     const PDFAppToolTab* tab = getToolTab();
-    const bool isEditing = m_shell && m_shell->getState() == PDFDocumentToolShell::State::Editing;
-    return (isEditing && tab && !tab->getLossText().isEmpty()) || (m_shell && m_shell->hasWorkToAsk());
+    const bool isOpen = m_shell && m_shell->getState() != PDFDocumentToolShell::State::Created;
+    return (isOpen && tab && !tab->getLossText().isEmpty()) || (m_shell && m_shell->hasWorkToAsk());
 }
 
 PDFAppToolCloseQuestion PDFAppToolTabPage::createListCloseQuestion(int count, bool isListChanged, bool isPagesChanged, const QString& keepText, bool isTabClosing)
@@ -564,6 +565,7 @@ PDFAppLeaveResult PDFAppToolTabPage::requestClose(PDFAppLeaveFlow* flow)
     // A new leave asks anew: an answer given to an earlier leave is not this one's (owner 2026-11-24)
     m_isLeaveAnswered = false;
     m_isLeaveRunStopped = false;
+    m_isRunStoppedToAsk = false;
 
     // The calls run code of the application: a page retired meanwhile refuses (step A). The guard stays (RC6-M1): the
     // activation of the shell may delete the tab synchronously in a test.
@@ -580,10 +582,13 @@ PDFAppLeaveResult PDFAppToolTabPage::requestClose(PDFAppLeaveFlow* flow)
 
         case PDFDocumentToolShell::State::Running:
         {
-            if (m_shell->hasWorkToAsk())
+            const PDFAppToolTab* tab = getToolTab();
+            if (m_shell->hasWorkToAsk() || (tab && !tab->getLossText().isEmpty()))
             {
-                // The run can be made again, the work of the tool cannot (the scanned pages, a changed assembly): the run
-                // is stopped and the question is the one about the work - Keep leaves the tool with it in editing
+                // The run can be made again, the work of the tool cannot (the scanned pages, a changed assembly, a list of
+                // files): the run is stopped and the question is the one about the work - Keep leaves the tool with it in
+                // editing
+                m_isRunStoppedToAsk = true;
                 m_shell->stop();
                 if (!guard || PDFDeferredDeletion::isRetired(this) || !m_shell || m_shell->getState() != PDFDocumentToolShell::State::Editing)
                 {
@@ -732,8 +737,15 @@ void PDFAppToolTabPage::finishCloseStep(bool isAccepted)
         m_leaveAnsweredWork = getLeaveWorkSignature();
     }
 
+    // The user stays in the tool, whose run was stopped before the question
+    QPointer<PDFAppToolTabPage> guard(this);
+    if (!isAccepted && m_isRunStoppedToAsk && m_host && m_shell && m_shell->getState() == PDFDocumentToolShell::State::Editing && !PDFDeferredDeletion::isRetired(this))
+    {
+        m_host->showTransientMessage(PDFDocumentToolShell::getRunStoppedText());
+    }
+
     // The waiter of the flow is the last call
-    if (flow && !PDFDeferredDeletion::isRetired(this))
+    if (guard && flow && !PDFDeferredDeletion::isRetired(this))
     {
         flow->finishStep(this, isAccepted ? PDFAppLeaveResult::Done : PDFAppLeaveResult::Refused);
     }

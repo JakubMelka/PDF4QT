@@ -79,9 +79,9 @@ private:
     QString m_message;
 };
 
-/// Where the data of the application are stored (newapp_storage.md 1 and 5).
-/// Every mode except Disk is shown by a banner on the pages of the Home tab
-/// (Figma pdf4qt-settings-storage-banners 958:28036).
+/// Where the data of the application are stored. Every mode except Disk is shown
+/// by a banner on the pages of the Home tab (Figma
+/// pdf4qt-settings-storage-banners 958:28036).
 enum class PDFDatabaseStorageMode
 {
     Disk,                   ///< Database file on the disk, shared by all instances
@@ -161,7 +161,7 @@ public:
     bool isCurrent = false;
 };
 
-/// Files of the databases in the folder of the data (owner decision O19, newapp_storage.md 5).
+/// Files of the databases in the folder of the data (owner decision O19).
 /// Every schema version has its own file pdf4qt-<schema>.db: a new version of the
 /// application creates its file from a copy of the newest older file, which is never
 /// changed, so more versions of PDF4QT may run at the same time and the older file
@@ -374,13 +374,13 @@ public:
     /// it must start by '/' (URI file:/pdf4qt?vfs=memdb). Tests use their own names.
     QString memoryName = QStringLiteral("/pdf4qt");
 
-    /// Busy timeout of the connections (newapp_storage.md 2: 5000 ms)
+    /// Busy timeout of the connections (5000 ms)
     int busyTimeout = 5000;
 
     /// Longest time in milliseconds, for which the opening waits for a database file
     /// locked by another instance (a migration in progress, SQLITE_BUSY), before it
     /// falls back to the memory database. -1 (default) = it waits until the lock is
-    /// released (newapp_storage.md 5, decision of the owner). Only tests set a limit.
+    /// released (decision of the owner). Only tests set a limit.
     int lockWaitLimit = -1;
 
     /// Default interval of the full integrity check (7 days)
@@ -478,7 +478,7 @@ private:
     PDFDatabaseError m_openError;
 };
 
-/// The database of the application (newapp_storage.md): one SQLite file per user in
+/// The database of the application: one SQLite file per user in
 /// the WAL mode shared by all running instances, or a database in memory (portable
 /// mode, fallbacks). Every thread has its own connection (getConnection). Reads go
 /// always to the database, nothing is cached.
@@ -559,7 +559,7 @@ public:
 
     /// Called by PDFDatabaseTransaction after a commit of a write transaction (any
     /// thread): the notifier of the changes is woken up in the GUI thread, so the
-    /// own instance sees its own changes at once (newapp_storage.md 3, point 3)
+    /// own instance sees its own changes at once
     void notifyCommitted();
 
     /// Opens a raw connection to the database file \p filePath with the pragmas of the

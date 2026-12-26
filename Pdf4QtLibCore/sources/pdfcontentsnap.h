@@ -38,9 +38,8 @@
 namespace pdf
 {
 
-// Edit Content, stage E3, package P32 (snapping). Plan: zadani_jadro.md 4.13 (PDFContentSnapEngine), zadani_gui.md
-// 4.16 ("Snapping": the scene draws the guide lines, Alt switches it off), 4.24 (a complex page: a query looks only
-// at the neighborhood), zadani_overeni.md 6.2, 6.3. Plain geometry: nothing here knows a session, a command or a GUI.
+// Edit Content, stage E3, package P32 (snapping). PDFContentSnapEngine: the scene draws the guide lines, Alt switches
+// it off. Plain geometry: nothing here knows a session, a command or a GUI.
 //
 // The declarations and the comments are the contract between the snap engine (P32), the service of the GUI, which
 // asks it (PDFAppEditContentSnapService, pdfappeditcontenttools.h; P32) and the tools, which ask the service
@@ -74,13 +73,13 @@ namespace pdf
 // Bounds of the index (hostile content): the nodes are walked once, not deeper than PDFContentContainer::
 // MAXIMUM_DEPTH + 2; at most MAXIMUM_NODES nodes give candidates (the first ones in the order of the content; the
 // index says isTruncated beyond); above COMPLEX_NODES nodes with a box or above COMPLEX_SEGMENTS segments of all
-// paths together (the two limits of the complex page of zadani.md QE.10: 20 000 objects or 500 000 segments of paths)
+// paths together (the two limits of the complex page of QE.10: 20 000 objects or 500 000 segments of paths)
 // every node gives its box only - no points of paths, no baselines. So an index has at most MAXIMUM_NODES x 9 box
 // points + COMPLEX_NODES x (MAXIMUM_PATH_POINTS or MAXIMUM_TEXT_LINES) other candidates.
 // The index is sorted: the vertical lines by x, the horizontal lines by y, the points in a uniform grid of cells of
 // CELL_SIZE units.
 //
-// A query (the bound for a complex page, zadani_gui.md 4.24): it looks only at the neighborhood - a binary search
+// A query (the bound for a complex page): it looks only at the neighborhood - a binary search
 // of the lines within the tolerance of each edge and center of the query (O(log n) + the lines found), the cells of
 // the points within the tolerance of the query point (at most 9 cells), and for the spacing the boxes, which overlap
 // the query rectangle grown by SPACING_REACH in the direction of an axis. The bound is PER PROBE: a query makes at

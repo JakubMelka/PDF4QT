@@ -24,7 +24,7 @@
 // 10 -page-tooltip, 50 - 58, 56 -page-no-text, 57 -done-errors, 117 -skewed), the page selection with Check Pages and the
 // filter chips (frames 7 -menus-select, 8 -pages-manual, 9 -pages-filter, 58 -done-errors-selected), the row menu (frame 11
 // -pages-context, the entries of O2), the keyboard, the bound of a list of 2 000 pages, right-to-left and the deletion
-// order. The expected texts are the texts of the frames (GUI_overhaul/ocr_tool/navrh.md); a text without a frame is the
+// order. The expected texts are the texts of the frames; a text without a frame is the
 // text of the package report. The workspace of a row is a workspace without an application context over a document
 // built in memory; the facts of the pages are put into the state directly. A row that needs the page pass or the planner
 // of the package RUN is marked "needs RUN".

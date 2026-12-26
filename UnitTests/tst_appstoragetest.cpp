@@ -1202,7 +1202,7 @@ void AppStorageTest::settingDefinitions()
         }
     }
 
-    // Defaults of newapp_mcp.md 1
+    // Defaults of the MCP server
     QCOMPARE(registry.findDefinition("mcp.port")->getDefaultValue(), QVariant(qint64(8765)));
     QCOMPARE(registry.findDefinition("mcp.requireToken")->getDefaultValue(), QVariant(false));     // owner 2026-10-28
     QCOMPARE(registry.findDefinition("mcp.allowRemote")->getDefaultValue(), QVariant(false));
@@ -1929,7 +1929,7 @@ void AppStorageTest::notifierOtherProcess()
     timer.start();
     QVERIFY2(output.contains("committed"), output.constData());
 
-    // newapp_storage.md 6: the notification comes within 1 s
+    // The notification comes within 1 s
     QTRY_VERIFY_WITH_TIMEOUT(!changedSpy.isEmpty(), 1000 * factor);
     QVERIFY2(timer.elapsed() <= 1000 * factor, qPrintable(QString::number(timer.elapsed())));
     QCOMPARE(changedSpy[0][1].toString(), QStringLiteral("appearance.colorScheme"));
@@ -2220,7 +2220,7 @@ void AppStorageTest::busyLockOtherProcess()
         QVERIFY2(openTime < 2500 * factor, qPrintable(QString::number(openTime)));
     }
 
-    // Default (newapp_storage.md 5): the opening waits until the other process releases
+    // Default: the opening waits until the other process releases
     // the lock, then it migrates the file on the disk - no memory fallback
     {
         QVERIFY(process->state() == QProcess::Running);
@@ -2251,7 +2251,7 @@ void AppStorageTest::busyLockOtherProcess()
 
 void AppStorageTest::releasedMigrationPinned()
 {
-    // A released migration is never changed (newapp_storage.md 5): a change of the
+    // A released migration is never changed: a change of the
     // schema is a new migration and a new schema version (O19). The SQL of schema
     // version 1 - the tables, indexes and the triggers of the change log of every
     // table - is pinned by its SHA-256 (the text of the release, commit of step 3,

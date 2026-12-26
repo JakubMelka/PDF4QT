@@ -128,7 +128,7 @@ private:
     QPointer<QCheckBox> m_skipExistingBox;
 };
 
-/// The panel of the box Languages of the batch (not drawn open, navrh.md 3.5): the installed languages and the
+/// The panel of the box Languages of the batch (not drawn open): the installed languages and the
 /// checked ones as check boxes, the checked first in their order. A check adds the language at the end of the order,
 /// an uncheck removes it; more than PDFOCRConfiguration::MaximumLanguageCount are refused with the reason in the hint
 /// line. The panel stays open while the boxes are clicked (a check box of a panel keeps it open). Its choice is

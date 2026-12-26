@@ -631,7 +631,7 @@ void AppToolContentLayersTest::tabNameEscapeWithShortcut()
 
 void AppToolContentLayersTest::tabNameFocusLossCommits()
 {
-    // R20-3: the loss of the focus gives the name, as a field of a card (zadani_gui.md 4.19) - a new layer "Notes" is one
+    // R20-3: the loss of the focus gives the name, as a field of a card - a new layer "Notes" is one
     // step of undo; a rename of B to "Beta" likewise
     ContentLayersGuiSetup setup;
     QVERIFY(setup.open());
@@ -760,7 +760,7 @@ void AppToolContentLayersTest::tabRowsOnlyWhenShown()
 
 void AppToolContentLayersTest::tabCountsOfLargePage()
 {
-    // R20-1, zadani_gui.md 4.24: a page above PDFContentLayers::MAXIMUM_DIRECT_COUNT_NODES is never counted in the GUI
+    // R20-1: a page above PDFContentLayers::MAXIMUM_DIRECT_COUNT_NODES is never counted in the GUI
     // thread - the getter answers nothing at once and the job delivers: MAXIMUM_DIRECT_COUNT_NODES + 1 paths of A
     const int count = int(PDFContentLayers::MAXIMUM_DIRECT_COUNT_NODES) + 1;
     QByteArray content("/OC /MC0 BDC\n");
@@ -996,7 +996,7 @@ void AppToolContentLayersTest::cardLayerAndTagRefusal()
 
 void AppToolContentLayersTest::deleteDialogOpensAtOnce()
 {
-    // P42's rest (zadani.md QE.5, 12.2): Delete Layer... opens its dialog at once; the buttons of the deletion wait for the
+    // P42's rest (QE.5): Delete Layer... opens its dialog at once; the buttons of the deletion wait for the
     // uses (the worker) and the number of the pages is shown, when it delivers. Keep Content: one DeleteLayer, the path
     // of A stays (three paths)
     ContentLayersGuiSetup setup;

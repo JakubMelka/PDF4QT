@@ -60,9 +60,9 @@ class PDFParagraph;
 class PDFTreeView;
 struct PDFContentChange;
 
-// Edit Content, stage E4, package P42 (layers). Plan: zadani_gui.md 4.18 (the tab Layers); zadani.md QE.5, 12.2; the
-// frames -layers, -layers-new, -layers-assign, -layers-hidden, -objects-context-menu. Core: pdfcontentlayers.h
-// (contract 4), pdfcontentcommands_layers.h (contracts 5, 6), pdfoptionalcontentwriter.h (contract 7).
+// Edit Content, stage E4, package P42 (layers). Decision QE.5; the frames -layers, -layers-new, -layers-assign,
+// -layers-hidden, -objects-context-menu. Core: pdfcontentlayers.h (contract 4), pdfcontentcommands_layers.h (contracts
+// 5, 6), pdfoptionalcontentwriter.h (contract 7).
 //
 // What this file registers:
 //  - the service PDFAppEditContentServiceIds::LAYERS (PDFAppEditContentLayersService): the state of the layers of the

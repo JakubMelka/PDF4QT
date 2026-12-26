@@ -1051,7 +1051,7 @@ private:
 };
 
 /// The link of the frame to the context and to the session: a QObject child of the scene, which forwards their
-/// signals to the item (the item is no QObject, zadani_gui.md 4.14). The scene deletes its items before its children:
+/// signals to the item (the item is no QObject). The scene deletes its items before its children:
 /// the item clears the pointer in its destructor.
 class PDFAppEditContentIsolationFrameLink : public QObject
 {

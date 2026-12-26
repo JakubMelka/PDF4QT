@@ -20,11 +20,11 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content, stage E1, package P11: the canvas (view, scene, items, selection item, tools, Preview;
-// zadani_gui.md 4.15, 4.16; zadani_overeni.md 8, the row of UnitTestsAppToolContentCanvas). Expected values from
-// hand-written content and the plan (the boxes, the hit, the matrices of the gestures), never from a run. The canvas
-// runs over a context of its own registry (the entries of P11 and test entries) without a GUI, except Preview, which
-// needs the document of the tool (the real tool, registered by the application).
+// Edit Content, stage E1, package P11: the canvas (view, scene, items, selection item, tools, Preview,
+// the row of UnitTestsAppToolContentCanvas). Expected values from hand-written content and the plan (the boxes, the
+// hit, the matrices of the gestures), never from a run. The canvas runs over a context of its own registry (the
+// entries of P11 and test entries) without a GUI, except Preview, which needs the document of the tool (the real tool,
+// registered by the application).
 
 #include "appdocumentfixture.h"
 #include "apptoolshellfixture.h"
@@ -240,7 +240,7 @@ public:
 
     virtual void typingContentChanged(const pdf::PDFContentChange&) override
     {
-        // A glyph child goes after a command (the rule of zadani_gui.md 4.14: given to the scene, never deleted here)
+        // A glyph child goes after a command (given to the scene, never deleted here)
         ++changes;
         if (glyph)
         {
@@ -365,7 +365,7 @@ public:
         return result;
     }
 
-    /// The objects a click selects (owner 2026-11-28, zadani_gui.md 4.15): the text objects, paths, images, shadings and
+    /// The objects a click selects (owner 2026-11-28): the text objects, paths, images, shadings and
     /// form uses of the page container at any depth, in the order of the content (a walk of the test over the tree)
     static std::vector<NodeReference> getLeaves(const Context* context)
     {
@@ -483,7 +483,7 @@ public:
 
     ~CanvasTestFixture()
     {
-        // The window with the canvas first (a part), then the context (order 2 of zadani_gui.md 4.14)
+        // The window with the canvas first (a part), then the context (order 2 of the destruction)
         pdf::PDFDeferredDeletion::retire(window.data());
         pdf::PDFDeferredDeletion::retire(context.data());
         pdf::PDFDeferredDeletion::flush();
@@ -678,8 +678,8 @@ void AppToolContentCanvasTest::initTestCase()
 
 void AppToolContentCanvasTest::itemsOfTheKinds()
 {
-    // zadani_gui.md 4.15, the table of the items: every kind of node gets the item of its entry, no item is a QObject
-    // (4.14), a form use draws the content of its form as its children
+    // Every kind of node gets the item of its entry, no item is a QObject, a form use draws the content of its form as
+    // its children
     using D = pdftest::ContentTestDocuments;
     const QByteArray content = QByteArrayLiteral("1 0 0 rg 10 10 20 20 re f\n"
                                                  "q 50 50 20 20 re W n Q\n"
@@ -762,7 +762,7 @@ void AppToolContentCanvasTest::itemsOfTheKinds()
     }
     QCOMPARE(formCount, 1);
 
-    // Not a QObject (zadani_gui.md 4.14: no QGraphicsObject anywhere)
+    // Not a QObject (no QGraphicsObject anywhere)
     for (pdf::PDFAppEditContentItem* item : items)
     {
         QVERIFY(!item->toGraphicsObject());
@@ -784,7 +784,7 @@ void AppToolContentCanvasTest::itemsOfTheKinds()
 
 void AppToolContentCanvasTest::itemNotDeletedInsideOfAnEvent()
 {
-    // zadani_gui.md 4.14: a replaced item is hidden and deleted from the event loop, never inside of the processing of
+    // A replaced item is hidden and deleted from the event loop, never inside of the processing of
     // the change (here the slot of modelChanged)
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -802,7 +802,7 @@ void AppToolContentCanvasTest::itemNotDeletedInsideOfAnEvent()
 
 void AppToolContentCanvasTest::changeRebuildsOnlyItsItems()
 {
-    // zadani.md 9.3 updateNodes, zadani_gui.md 4.24: after a command only the items of its nodes change; the item of
+    // updateNodes: after a command only the items of its nodes change; the item of
     // a moved node takes its new data
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -856,7 +856,7 @@ void AppToolContentCanvasTest::clipHidesContent()
 
 void AppToolContentCanvasTest::hitByShape()
 {
-    // zadani_gui.md 4.15 "hit": the topmost object by its shape - a fill by its area, a stroke by a band of at least the
+    // The topmost object by its shape - a fill by its area, a stroke by a band of at least the
     // tolerance around its outline (a child of a group gives itself: clickSelectsNestedObject)
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -886,7 +886,7 @@ void AppToolContentCanvasTest::hitByShape()
 
 void AppToolContentCanvasTest::clickSelects()
 {
-    // zadani_gui.md 4.16, Select: a click selects, Shift + click adds (the key object is the last one), Ctrl + click on a
+    // Select: a click selects, Shift + click adds (the key object is the last one), Ctrl + click on a
     // selected object removes it, a click on nothing clears
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -914,7 +914,7 @@ void AppToolContentCanvasTest::clickSelects()
 
 void AppToolContentCanvasTest::altClickWalksDown()
 {
-    // zadani_gui.md 4.15: Alt + click walks through the objects under each other (C over A)
+    // Alt + click walks through the objects under each other (C over A)
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
     const std::vector<NodeReference> objects = CanvasTestHelper::getObjects(fixture.context);
@@ -930,7 +930,7 @@ void AppToolContentCanvasTest::altClickWalksDown()
 
 void AppToolContentCanvasTest::rubberBandSelects()
 {
-    // zadani_gui.md 4.16: a drag over nothing selects the objects inside of the rectangle (A 10..60 and C 30..70 lie in
+    // A drag over nothing selects the objects inside of the rectangle (A 10..60 and C 30..70 lie in
     // 5..75; B, D, E do not)
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -976,7 +976,7 @@ void AppToolContentCanvasTest::lockedObjectClickGoesThrough()
 
 void AppToolContentCanvasTest::moveIssuesTransform()
 {
-    // zadani_gui.md 4.16: a drag of an object moves it by the move of the pointer in the page space - one command
+    // A drag of an object moves it by the move of the pointer in the page space - one command
     // Transform at the release; during the drag the item is drawn moved
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -997,7 +997,7 @@ void AppToolContentCanvasTest::moveIssuesTransform()
     QVERIFY(CanvasTestHelper::isSame(CanvasTestHelper::box(fixture.context, objects[2]), QRectF(30, 30, 40, 40)));
     QVERIFY(fixture.scene()->findItem(objects[0])->transform().isIdentity());
 
-    // Stage E3 (zadani.md 12.2): a move is no resize - it goes into the matrix of the object
+    // Stage E3: a move is no resize - it goes into the matrix of the object
     const pdf::PDFContentUndoStack* undoStack = fixture.context->getSession()->getUndoStack();
     QCOMPARE(undoStack->getUndoText(), QStringLiteral("Move 1 Object(s)"));
     QCOMPARE(undoStack->getUndoStep()->commands.front()->getType(), QByteArray("transform"));
@@ -1037,7 +1037,7 @@ void AppToolContentCanvasTest::moveOutOfViewDragsNodes()
 
     // R24-3 (decision 7 of the last fixes of stage E4; this part of the row changed on purpose - the drag started at the
     // edge of the view before): a move dragged beyond the edge of the view, where no list of the tab Layers lies, stays
-    // a move - the release there is ONE Transform by the move of the pointer (zadani_gui.md 4.16)
+    // a move - the release there is ONE Transform by the move of the pointer
     const QPoint from = fixture.pixel(QPointF(20, 20));
     const QPoint inside = from + QPoint(30, 0);
     const QPoint outside(-20, from.y());
@@ -1138,7 +1138,7 @@ void AppToolContentCanvasTest::shiftMoveKeepsDirection()
 
 void AppToolContentCanvasTest::ctrlDragCopies()
 {
-    // zadani_gui.md 4.16: Ctrl + drag makes a copy at the new place (Copy), the original stays, the copy is selected
+    // Ctrl + drag makes a copy at the new place (Copy), the original stays, the copy is selected
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
     const std::vector<NodeReference> objects = CanvasTestHelper::getObjects(fixture.context);
@@ -1160,7 +1160,7 @@ void AppToolContentCanvasTest::ctrlDragCopies()
 
 void AppToolContentCanvasTest::resizeByHandle()
 {
-    // zadani_gui.md 4.16: a handle resizes around the opposite handle; another object than an image keeps no proportions
+    // A handle resizes around the opposite handle; another object than an image keeps no proportions
     // without Shift (Right: only the width), a corner with Shift keeps them
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -1194,11 +1194,11 @@ void AppToolContentCanvasTest::resizeByHandle()
     QCOMPARE(fixture.context->getSession()->getUndoStack()->getCount(), size_t(1));
     QVERIFY(CanvasTestHelper::isSame(CanvasTestHelper::box(fixture.context, objects[0]), QRectF(10, 10, 50 + dx, 50)));
 
-    // Stage E3 (zadani.md 12.2, contract 1 of pdfcontentshapes.h): the resize went into the coordinates of the path -
+    // Stage E3 (contract 1 of pdfcontentshapes.h): the resize went into the coordinates of the path -
     // the matrix, under which it is drawn (and so its line width), is the one it had before the drag
     QCOMPARE(pdf::PDFContentDisplay::getDisplayState(*fixture.context->getContainer(), objects[0].node, pdf::PDFContentDisplayContext()).value_or(pdf::PDFContentDisplayState()).matrix, matrixBefore);
 
-    // Stage E3 (zadani.md 12.2): the drag of a handle is one command, and it is a resize (the coordinates of a path
+    // Stage E3: the drag of a handle is one command, and it is a resize (the coordinates of a path
     // take it and its line width stays, once the package of the shapes sets the function of the resize)
     const pdf::PDFContentUndoStack* undoStack = fixture.context->getSession()->getUndoStack();
     QCOMPARE(undoStack->getUndoText(), QStringLiteral("Resize 1 Object(s)"));
@@ -1215,7 +1215,7 @@ void AppToolContentCanvasTest::resizeByHandle()
 
 void AppToolContentCanvasTest::resizeImageKeepsProportions()
 {
-    // zadani_gui.md 4.16: an image keeps its proportions, Shift frees them - the corner TopRight of the image 100 150
+    // An image keeps its proportions, Shift frees them - the corner TopRight of the image 100 150
     // 40 20 (20 pt high: below 24 px only the corners have handles) scales both sides by the larger scale around the
     // corner BottomLeft (100, 150)
     // (Changed expectation, owner 2026-11-28: the click selected the group E "q cm BI ... EI Q", it selects the image
@@ -1252,7 +1252,7 @@ void AppToolContentCanvasTest::resizeImageKeepsProportions()
 
 void AppToolContentCanvasTest::rotateByHandle()
 {
-    // zadani_gui.md 4.16: the round handle rotates around the center of the box, Shift by 15 degrees - the line B
+    // The round handle rotates around the center of the box, Shift by 15 degrees - the line B
     // (100 100 - 180 100) by 90 degrees counterclockwise in the page space around (140, 100): the point (180, 100)
     // goes to (140, 140)
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
@@ -1279,7 +1279,7 @@ void AppToolContentCanvasTest::rotateByHandle()
 
 void AppToolContentCanvasTest::arrowKeysMoveInScreenDirections()
 {
-    // zadani_gui.md 4.15: the arrows move by 1 pt (Shift 10 pt) in the directions of the screen; /Rotate 90 turns the
+    // The arrows move by 1 pt (Shift 10 pt) in the directions of the screen; /Rotate 90 turns the
     // page clockwise, so the right of the screen is +y of the page
     for (const bool isRotated : { false, true })
     {
@@ -1316,7 +1316,7 @@ void AppToolContentCanvasTest::escapeCancelsDrag()
 
 void AppToolContentCanvasTest::complexPageDragsOutline()
 {
-    // zadani_gui.md 4.24 and QE.10: on a page of more than 20 000 objects a drag moves the common outline (the frames),
+    // QE.10: on a page of more than 20 000 objects a drag moves the common outline (the frames),
     // not the items; on a small page the items move
     QByteArray content;
     for (int i = 0; i <= int(pdf::PDFAppEditContentScene::COMPLEX_PAGE_OBJECTS); ++i)
@@ -1347,7 +1347,7 @@ void AppToolContentCanvasTest::complexPageDragsOutline()
 
 void AppToolContentCanvasTest::zoomAndPageMemory()
 {
-    // zadani_gui.md 4.15: the zoom and the position are kept per page until the tool closes; the zoom is bounded; the
+    // The zoom and the position are kept per page until the tool closes; the zoom is bounded; the
     // text of the zoom of the status bar
     CanvasTestFixture fixture(CanvasTestHelper::createTwoPageDocument());
     QVERIFY(fixture.showPage(0));
@@ -1379,7 +1379,7 @@ void AppToolContentCanvasTest::zoomAndPageMemory()
 
 void AppToolContentCanvasTest::fitWaitsForTheShownView()
 {
-    // zadani_gui.md 4.15: a page without a view of its own is fitted into the view. The tool builds its canvas and loads
+    // A page without a view of its own is fitted into the view. The tool builds its canvas and loads
     // the page before its GUI is shown: the fit uses the size of the shown view, not the one of a new widget (the page
     // stayed at the smallest zoom). A zoom, which was asked for before the show, holds.
     for (const bool isZoomAsked : { false, true })
@@ -1454,7 +1454,7 @@ void AppToolContentCanvasTest::fitWaitsForTheShownView()
 
 void AppToolContentCanvasTest::toolKeysOnlyWithFocus()
 {
-    // zadani_gui.md 4.20, way 1: the unmodified keys of the tools act only while the canvas has the focus; the view takes
+    // The unmodified keys of the tools act only while the canvas has the focus; the view takes
     // the shortcut override, so a shortcut of the window on the same bare key does not fire then
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -1482,7 +1482,7 @@ void AppToolContentCanvasTest::toolKeysOnlyWithFocus()
 
 void AppToolContentCanvasTest::canvasShortcutRoutesApplicationCommand()
 {
-    // pe1_skeleton_notes.md 8.2, 11 (R3-1): Ctrl+A (the Canvas-scope shortcut of edit.selectAll) never reaches the tool
+    // R3-1: Ctrl+A (the Canvas-scope shortcut of edit.selectAll) never reaches the tool
     // canvas as a shortcut - the view turns the key press into the routed command, which the entry answers (from the
     // event loop)
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
@@ -1503,7 +1503,7 @@ void AppToolContentCanvasTest::canvasShortcutRoutesApplicationCommand()
 
 void AppToolContentCanvasTest::activeToolAnswersApplicationCommandFirst()
 {
-    // pe1_skeleton_notes.md 11 (R3-1): the active tool is asked before the action entry of a routed command
+    // R3-1: the active tool is asked before the action entry of a routed command
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
     pdf::PDFAppEditContentToolController* controller = fixture.context->getToolController();
@@ -1525,7 +1525,7 @@ void AppToolContentCanvasTest::activeToolAnswersApplicationCommandFirst()
 
 void AppToolContentCanvasTest::dropFromOutside()
 {
-    // zadani_gui.md 4.16: a drop from outside goes to the first drop entry, which can take it, at the point of the page
+    // A drop from outside goes to the first drop entry, which can take it, at the point of the page
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
     QWidget* viewport = fixture.view()->viewport();
@@ -1600,7 +1600,7 @@ void AppToolContentCanvasTest::previewOfMissingPageFails()
 
 void AppToolContentCanvasTest::previewRendersThePage()
 {
-    // zadani_gui.md 4.15, KE.11: the exact rendering of the page of the snapshot for the visible paper; the paper color
+    // KE.11: the exact rendering of the page of the snapshot for the visible paper; the paper color
     // of the card Preview renders again. The real tool over a written document.
     pdftest::AppToolShellFixture fixture;
     QVERIFY(fixture.window);
@@ -1724,7 +1724,7 @@ public:
 
 void AppToolContentCanvasTest::keyPTogglesPreviewOnTheCanvas()
 {
-    // R6-6 (zadani_gui.md 4.15, 4.20, KE.11): P on the canvas of the tool switches Preview on and off; the Canvas-scope
+    // R6-6 (KE.11): P on the canvas of the tool switches Preview on and off; the Canvas-scope
     // shortcut P of view.fitPage, which an entry answers, does not take it (the zoom stays)
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()), &CanvasKeyboardParts::addParts);
     QVERIFY(fixture.showPage(0));
@@ -1747,8 +1747,8 @@ void AppToolContentCanvasTest::keyPTogglesPreviewOnTheCanvas()
 
 void AppToolContentCanvasTest::previewZoomWithoutScrollRendersAgain()
 {
-    // R6-18 (zadani_gui.md 4.15 "a change of the zoom renders again"): a change of the zoom, which moves no scroll bar,
-    // renders a new picture of Preview for the new visible part. The real tool (its document holds the picture).
+    // R6-18: a change of the zoom, which moves no scroll bar, renders a new picture of Preview for the new visible
+    // part. The real tool (its document holds the picture).
     pdftest::AppToolShellFixture fixture;
     QVERIFY(fixture.window);
     QVERIFY(pdf::PDFAppToolGUIContent::isContentToolRegistered());
@@ -1835,7 +1835,7 @@ void AppToolContentCanvasTest::rubberBandPreviewRectangle()
 
 void AppToolContentCanvasTest::selectionBoxesComputedOncePerChange()
 {
-    // R6-13 (zadani_gui.md 4.24): the boxes of the selected nodes are computed once per change of the selection or of
+    // R6-13: the boxes of the selected nodes are computed once per change of the selection or of
     // the model - a drag of N moves, a zoom step and a change of the focus compute none; above
     // PDFAppEditContentScene::GESTURE_ITEM_LIMIT nodes only the common frame is painted
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
@@ -1975,7 +1975,7 @@ void AppToolContentCanvasTest::gesturesLeaveLockedNodes()
 
 void AppToolContentCanvasTest::selectionAnnouncedOncePerTurn()
 {
-    // zadani_gui.md 4.23 (contract 9, item 3): the view announces the description of the selection - "<kind> selected."
+    // Contract 9, item 3: the view announces the description of the selection - "<kind> selected."
     // for one object (the kind as the card Selection titles it), "<count> objects selected." for more, then the active
     // tool ("Select tool.") - once per change, from the event loop; five changes in one turn are one announcement
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
@@ -2014,7 +2014,7 @@ void AppToolContentCanvasTest::selectionAnnouncedOncePerTurn()
 
 void AppToolContentCanvasTest::scrollRangeCoversOverlays()
 {
-    // zadani_gui.md 4.15 (item 5 of FX2): the scroll range grows by the overlays over the view - a floating panel of the
+    // Item 5 of FX2: the scroll range grows by the overlays over the view - a floating panel of the
     // height h at the top (12 px from the edge) lets the top edge of the paper go h + 24 px lower, a notice of the height
     // h at the bottom lets its bottom edge go h + 24 px higher; without overlays the edge reaches the middle of the view
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()), &CanvasFloatingPanelEntry::addParts);
@@ -2640,7 +2640,7 @@ void AppToolContentCanvasTest::formUseClippedByPageClips()
 
 void AppToolContentCanvasTest::hiddenFormUseHidesContent()
 {
-    // R6-8 (zadani_gui.md 4.15): a hidden form use draws its outline only, its content is hidden
+    // R6-8: a hidden form use draws its outline only, its content is hidden
     using H = CanvasSceneTestHelper;
     CanvasTestFixture fixture(H::createDocument(QByteArrayLiteral("/Fm1 Do\n"), [](pdf::PDFDocumentBuilder* builder)
     {
@@ -2709,7 +2709,7 @@ void AppToolContentCanvasTest::hiddenObjectHitByOutline()
     QVERIFY(fixture.scene()->getNodesAt(QPointF(15, 15), 1.0, false).empty());
     QCOMPARE(fixture.scene()->getNodesAt(QPointF(10.5, 15), 1.0, false), std::vector<NodeReference>{ objects[0] });
 
-    // R21-9 (frame 17, pe4_figma_texts.md: "1 px dashed border/separator"): the outline of the hidden object is drawn in
+    // R21-9 (frame 17: "1 px dashed border/separator"): the outline of the hidden object is drawn in
     // the token border/separator - its left edge (x = 10, y 15 ... 55 at one pixel per point of the scene) has pixels of
     // that color and none of border/strong
     const QColor separator = pdf::PDFThemeManager::getInstance()->getColor(pdf::PDFThemeColors::BorderSeparator);
@@ -2766,7 +2766,7 @@ void AppToolContentCanvasTest::dimmingKeepsConstantAlpha()
 
 void AppToolContentCanvasTest::shadingAndImageAlphaAndBlend()
 {
-    // R6-16 (zadani_gui.md 4.15): a shading with ca 0.5 is drawn half transparent (red over the white paper: 255 128
+    // R6-16: a shading with ca 0.5 is drawn half transparent (red over the white paper: 255 128
     // 128); an image with /BM /Multiply multiplies (blue x green = black)
     using H = CanvasSceneTestHelper;
     const QByteArray content = QByteArrayLiteral("/GS1 gs q 0 0 100 100 re W n /Sh1 sh Q /GS0 gs 0 1 0 rg 100 100 100 100 re f /GS2 gs q 100 0 0 100 100 100 cm /Im1 Do Q\n");
@@ -2913,7 +2913,7 @@ void AppToolContentCanvasTest::functionShadingDrawnAsPicture()
 
 void AppToolContentCanvasTest::annotationsUnderlay()
 {
-    // Item 1 of FX2 (zadani_gui.md 4.15, -annotations-underlay / -annotations-hidden): the annotations of the page are
+    // Item 1 of FX2 (-annotations-underlay / -annotations-hidden): the annotations of the page are
     // drawn dimmed under the content (a red square annotation 100 ... 150: 0.35 of red over white = 255 166 166), never
     // selectable, hidden by the option; rendered in a worker once per page
     using H = CanvasSceneTestHelper;
@@ -3080,9 +3080,9 @@ public:
 
 void AppToolContentCanvasTest::clickSelectsNestedObject()
 {
-    // zadani_gui.md 4.15 (owner 2026-11-28 "Klik vybírá přímo objekt"): a click selects the object under the pointer at
-    // any depth inside of the edited root, not the group, which holds it; Alt + click walks the objects under the
-    // pointer; the rectangle takes the objects by their boxes (R lies in -5 ... 85 x -5 ... 35, B 0 ... 200 does not)
+    // Owner 2026-11-28: a click selects the object under the pointer at any depth inside of the edited root, not the
+    // group, which holds it; Alt + click walks the objects under the pointer; the rectangle takes the objects by their
+    // boxes (R lies in -5 ... 85 x -5 ... 35, B 0 ... 200 does not)
     using H = CanvasTestHelper;
     CanvasTestFixture fixture(H::createDocument(H::nestedContent()));
     QVERIFY(fixture.showPage(0));
@@ -3115,7 +3115,7 @@ void AppToolContentCanvasTest::clickSelectsNestedObject()
 
 void AppToolContentCanvasTest::lockedAncestorLocksObject()
 {
-    // zadani_gui.md 4.15 (owner 2026-11-28): a locked ancestor locks the object - the click goes through to the object
+    // Owner 2026-11-28: a locked ancestor locks the object - the click goes through to the object
     // below and -locked-click shows the locked ancestor (the outermost locked one on the way from the edited root); the
     // rectangle and the hit leave the object out
     using H = CanvasTestHelper;
@@ -3154,7 +3154,7 @@ void AppToolContentCanvasTest::lockedAncestorLocksObject()
 
 void AppToolContentCanvasTest::gesturesOnNestedObject()
 {
-    // zadani_gui.md 4.15 / 4.16 (owner 2026-11-28): the gestures on an object two groups deep issue the commands of
+    // Owner 2026-11-28: the gestures on an object two groups deep issue the commands of
     // today on the object itself - the core wraps it (R-1, R-2). R (blue, 60 10 20 20 of the page under the move of G1):
     // a move keeps it in its groups at the moved place; a resize by the handle Right only widens it; Ctrl + drag copies
     // it to the edited root - the copy carries the move of G1 and the blue of G2 (R-2), the original stays
@@ -3200,7 +3200,7 @@ void AppToolContentCanvasTest::gesturesOnNestedObject()
     QVERIFY(H::isSame(H::box(fixture.context, nodes.rectangle), QRectF(60, 10, 20 + handleDelta.x(), 20 + handleDelta.y()), 1e-4));
     QCOMPARE(H::getParent(fixture.context, nodes.rectangle), nodes.group2);
 
-    // Stage E3 (zadani.md 12.2, contract 1 of pdfcontentshapes.h): the gesture names the path itself, so the resize goes
+    // Stage E3 (contract 1 of pdfcontentshapes.h): the gesture names the path itself, so the resize goes
     // into its coordinates inside of its two groups - the matrix, under which it is drawn, is the one of before
     QCOMPARE(pdf::PDFContentDisplay::getDisplayState(*fixture.context->getContainer(), nodes.rectangle.node, pdf::PDFContentDisplayContext()).value_or(pdf::PDFContentDisplayState()).matrix, matrixBefore);
 
@@ -3225,7 +3225,7 @@ void AppToolContentCanvasTest::gesturesOnNestedObject()
 
 void AppToolContentCanvasTest::selectEnclosingGroup()
 {
-    // zadani_gui.md 4.15 (owner 2026-11-28): Select Enclosing Group, a row of the context menu of the selection without
+    // Owner 2026-11-28: Select Enclosing Group, a row of the context menu of the selection without
     // a key, selects the enclosing group of each selected node; disabled when the parent is the edited root; a tagged
     // sequence of one object is the row of that object, the walk goes above it
     using H = CanvasTestHelper;
@@ -3282,7 +3282,7 @@ void AppToolContentCanvasTest::selectEnclosingGroup()
 
 void AppToolContentCanvasTest::doubleClickAndEnter()
 {
-    // zadani_gui.md 4.16 (R6-23; the sentence of 2026-11-28): a double click starts the editor tool of the object
+    // R6-23 (owner 2026-11-28): a double click starts the editor tool of the object
     // through the registry (here a test editor of paths, as the nodes of P31), else enters a form use - never a group,
     // since a click selects the object itself; Enter does the same for the one selected object and enters a selected
     // group
@@ -3349,7 +3349,7 @@ void AppToolContentCanvasTest::doubleClickAndEnter()
 
 void AppToolContentCanvasTest::selectKeysDeleteTheSelection()
 {
-    // zadani_gui.md 4.16 (R6-23): Delete and Backspace of Select start the action DELETE_SELECTION (its owner decides
+    // R6-23: Delete and Backspace of Select start the action DELETE_SELECTION (its owner decides
     // what is deleted) - once per key, from the event loop; nothing without a selection
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()), [](Registry* registry) { registry->addAction(std::make_unique<CanvasDeleteEntry>()); });
     QVERIFY(fixture.showPage(0));
@@ -3371,7 +3371,7 @@ void AppToolContentCanvasTest::selectKeysDeleteTheSelection()
 
 void AppToolContentCanvasTest::tabWalksObjects()
 {
-    // zadani_gui.md 4.20 (R6-23): Tab / Shift+Tab walk through the objects a click selects, in the order of the content -
+    // R6-23: Tab / Shift+Tab walk through the objects a click selects, in the order of the content -
     // A, B, C, the rectangle of D (the clipping path only while it is shown), the image of E; past the last one the
     // selection is cleared and the focus leaves the canvas
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
@@ -3409,7 +3409,7 @@ void AppToolContentCanvasTest::tabWalksObjects()
 
 void AppToolContentCanvasTest::rightClickRequestsContextMenu()
 {
-    // zadani_gui.md 4.18 (R6-23): the right button makes an object, which is not selected, the selection (not a locked
+    // R6-23: the right button makes an object, which is not selected, the selection (not a locked
     // one); the context menu of the selection is requested from the context (P12 opens it) - not while Preview is on
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
@@ -3457,7 +3457,7 @@ void AppToolContentCanvasTest::rightClickRequestsContextMenu()
 
 void AppToolContentCanvasTest::lateDecodeOfRetiredItem()
 {
-    // R6-23 (zadani_gui.md 4.14 "late results"): the image and the shading of a page ask for their pictures at the first
+    // R6-23: the image and the shading of a page ask for their pictures at the first
     // drawing; both objects are deleted before a result is delivered (the results come through the event loop). The
     // late result of the image is kept for its picture key and the retired item is forgotten; the result of the
     // shading of the retired item is dropped. Undo gives new items: the image draws the kept picture without a new
@@ -3556,7 +3556,7 @@ public:
 
 void AppToolContentCanvasTest::typingItemShownAndKept()
 {
-    // zadani_gui.md 4.17 (item 5 of U2, for P22): one permanent typing item - registered as an overlay, hidden until
+    // Item 5 of U2, for P22: one permanent typing item - registered as an overlay, hidden until
     // typing starts; beginTyping hides the item of the text object, shows the typing item with the focus of the scene;
     // a command on the text and a rebuild of the records keep it (the new item of the text stays hidden) and a glyph
     // child, which goes, is deleted from the event loop only; endTyping gives everything back and says so once
@@ -3630,7 +3630,7 @@ void AppToolContentCanvasTest::typingItemShownAndKept()
 
 void AppToolContentCanvasTest::typingEndsWithTheScene()
 {
-    // zadani_gui.md 4.17, 4.27 (item 5 of U2): the scene ends typing itself - another page, Preview, the text removed
+    // Item 5 of U2: the scene ends typing itself - another page, Preview, the text removed
     // by a command, a new session - with typingEnded each time; the item of the text is shown again
     using H = CanvasTypingTestHelper;
     CanvasTestFixture fixture(H::createDocument(), &H::addTyping);
@@ -3689,7 +3689,7 @@ void AppToolContentCanvasTest::typingEndsWithTheScene()
 
 void AppToolContentCanvasTest::typingItemGetsKeysAndInputMethod()
 {
-    // zadani_gui.md 4.17 (item 5 of U2): while typing lasts the typing item takes the ShortcutOverride of the typing
+    // Item 5 of U2: while typing lasts the typing item takes the ShortcutOverride of the typing
     // keys and gets the key presses - a key of a tool (R of the probe) types, Tab walks nothing; a routed command of
     // the scope Canvas (Ctrl+A) still goes to the command; Esc goes on; the input method commits into the item, its
     // caret is the cursor rectangle of the view; after typing the keys are the tools' again
@@ -3765,7 +3765,7 @@ void AppToolContentCanvasTest::typingItemGetsKeysAndInputMethod()
 
 void AppToolContentCanvasTest::typingItemGetsMouseInside()
 {
-    // zadani_gui.md 4.17 (item 5 of U2): a press inside of the typed text goes with its moves and its release to the
+    // Item 5 of U2: a press inside of the typed text goes with its moves and its release to the
     // typing item (the tool gets none: nothing is selected); a double click inside too; a press outside ends typing
     // first and then selects the object under the pointer as without typing
     using H = CanvasTypingTestHelper;
@@ -3813,7 +3813,7 @@ void AppToolContentCanvasTest::typedFallbackGlyphDrawnByOutline_data()
 
 void AppToolContentCanvasTest::typedFallbackGlyphDrawnByOutline()
 {
-    // FX4 item 3 (zadani_gui.md 4.15, zadani.md QE.1): a typed character, which the font of the text cannot write, is
+    // FX4 item 3 (QE.1): a typed character, which the font of the text cannot write, is
     // a glyph of a fallback font of the session - an embedded subset of the system font (a Type 0 font), or a Type 3
     // font made from its outlines, where its face cannot be embedded (contract 3 of pdfcontentfonts.h). The canvas
     // draws it by the outline of its glyph filled in the fill color of the text (the rendering mode Fill), not as the

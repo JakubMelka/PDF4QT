@@ -36,7 +36,7 @@ class QPainter;
 namespace pdf
 {
 
-/// The marks of one recognized word (the legend of the frame convert-ocr-menus-view, navrh.md 1.4)
+/// The marks of one recognized word (the legend of the frame convert-ocr-menus-view)
 struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrWordMarkSet
 {
     bool isToReview = false;            ///< Orange dashed box with a light orange fill (PDFOCRReview::requiresReview of an unreviewed word)

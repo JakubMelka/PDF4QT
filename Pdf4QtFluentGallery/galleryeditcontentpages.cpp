@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Samples of the components of Edit Content (stage E1, zadani_gui.md 4.25) on the
+// Samples of the components of Edit Content (stage E1) on the
 // page of the panels: Expander card, Path bar, toggle actions of a row (eye, lock)
 // and the mixed state of the fields, the combo box and the row of swatches.
 

@@ -511,8 +511,8 @@ QWidget* PDFAppToolsPage::createNoResults(QWidget* parent)
 
 QWidget* PDFAppToolsPage::createNearestSection(QWidget* parent)
 {
-    // The closest tools of a search without a match (owner decision O25, tools.md
-    // 9.1 point 4; a missing frame of Figma built from the page: the section header
+    // The closest tools of a search without a match (owner decision O25;
+    // a missing frame of Figma built from the page: the section header
     // and the list card of the collections 272:12943 - padding 8, gap 2 - with the
     // tool rows of the category cards). Filled by updateNearestTools.
     QWidget* section = new QWidget(parent);
@@ -594,7 +594,7 @@ QWidget* PDFAppToolsPage::createRecentSection(QWidget* parent)
 
 void PDFAppToolsPage::prepareToolWidget(QWidget* widget)
 {
-    // The context menu (also the menu key and Shift+F10, tools.md 9.7)
+    // The context menu (also the menu key and Shift+F10)
     widget->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(widget, &QWidget::customContextMenuRequested, this, &PDFAppToolsPage::onToolContextMenu);
 

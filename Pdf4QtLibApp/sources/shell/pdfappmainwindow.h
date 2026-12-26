@@ -59,15 +59,15 @@ class PDFAppToolTab;
 /// The choice of a choice dialog (pdfappdocumentdialogs.h)
 enum class PDFAppDocumentChoice;
 
-/// Main window of the application (newapplication.md 3, decisions 9 and 12): one
-/// window per process without the frame of the system, the top bar with the tabs
-/// (the Home tab is not closable, tabs New tab and later documents and tools),
-/// the New tab button and the window controls, below it the content of the
-/// current tab. The window owns the navigator, binds the commands of the
-/// registry to its actions with the shortcuts of the user (updated by the
-/// notifier of the database), receives the requests of other processes (raises
-/// and activates itself, shows the errors of their command lines) and suspends
-/// the server of the running instance while it is being closed.
+/// Main window of the application: one window per process without the frame of the
+/// system, the top bar with the tabs (the Home tab is not closable, tabs New tab
+/// and later documents and tools), the New tab button and the window controls,
+/// below it the content of the current tab. The window owns the navigator, binds
+/// the commands of the registry to its actions with the shortcuts of the user
+/// (updated by the notifier of the database), receives the requests of other
+/// processes (raises and activates itself, shows the errors of their command
+/// lines) and suspends the server of the running instance while it is being
+/// closed.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppMainWindow : public QWidget
 {
     Q_OBJECT
@@ -374,7 +374,7 @@ protected:
     virtual void dropEvent(QDropEvent* event) override;
 
     /// Asked, when the window is being closed (A0: the flow of the window, its questions shown without an event
-    /// loop, newapp_robustness.md 15.6): the tools with unsaved work in the tabs of the documents, the own tabs of the
+    /// loop): the tools with unsaved work in the tabs of the documents, the own tabs of the
     /// tools, the end of the leave of the pages, the open editors, then the documents with unsaved changes listed in
     /// pdf4qt-quit-unsaved 955:145378: Quit Without Saving quits, Save All saves the documents one by one by package E
     /// and quits, when all of them are saved (a failed or canceled save keeps the window open), Cancel keeps the

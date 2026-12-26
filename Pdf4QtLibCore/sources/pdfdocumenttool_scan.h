@@ -31,8 +31,8 @@
 namespace pdf
 {
 
-/// The tool Scan to PDF (convert.scan; Figma 337:2851 and the frames convert-scan*, GUI_overhaul/newapp_tools_scan.md
-/// 6.5): the scanned pages become a new document or are added after the last page of the open document. It never talks
+/// The tool Scan to PDF (convert.scan; Figma 337:2851 and the frames convert-scan*):
+/// the scanned pages become a new document or are added after the last page of the open document. It never talks
 /// to a scanner (that is Pdf4QtScanner): its pages are coded already and are written unchanged.
 ///
 /// THE PAGES ARE GIVEN BY THE CONSTRUCTOR, not by a parameter: they are files in the temporary folder, which no text

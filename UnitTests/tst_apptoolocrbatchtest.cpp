@@ -20,11 +20,11 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Batch Recognize Text (convert.ocr-batch) in the application, joint stage O5 + O6 + O8 (GUI_overhaul/ocr_tool/
-// o5_o6_o8_plan.md), the skeleton of K12: the tool is registered with the others (stage O7), its tab of its own opens
-// once per window and closes, the hooks of the shell follow the job of the tab (a scripted job stands in for the core,
-// as the tests of the package BATCHTAB do), an assistant is never offered the tool. The expected texts are the texts of
-// the frame convert-ocr-batch-empty (navrh.md 2.11). The package BATCHTAB adds its rows here. No row reads a model or
+// Batch Recognize Text (convert.ocr-batch) in the application, joint stage O5 + O6 + O8, the skeleton of K12: the tool
+// is registered with the others (stage O7), its tab of its own opens once per window and closes, the hooks of the shell
+// follow the job of the tab (a scripted job stands in for the core, as the tests of the package BATCHTAB do), an
+// assistant is never offered the tool. The expected texts are the texts of
+// the frame convert-ocr-batch-empty. The package BATCHTAB adds its rows here. No row reads a model or
 // a file outside of its temporary folder (PDF4QT_OCR_USER_DIRECTORY and PDF4QT_OCR_DATA_DIRECTORY point into it) and no
 // row starts a recognition.
 
@@ -149,7 +149,7 @@ private slots:
     void hooksFollowTheJob();
     void notOfferedToAssistant();
 
-    // Package BATCHTAB (frames convert-ocr-batch*, navrh.md 2.11 and chapter 3)
+    // Package BATCHTAB (frames convert-ocr-batch*)
     void emptyTabShowsTheDropZone();
     void addedFilesFillTheTable();
     void oneRowPerChange();

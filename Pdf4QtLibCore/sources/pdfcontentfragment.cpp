@@ -674,7 +674,7 @@ private:
     }
 
     /// The entries of a dictionary. A copied object loses its place in the structure tree (the copy
-    /// has no tag: zadani_gui.md 4.22; ISO 32000-2, 14.7.5.4) and its metadata and private data of
+    /// has no tag; ISO 32000-2, 14.7.5.4) and its metadata and private data of
     /// applications (R11-8: /Metadata, /PieceInfo, /LastModified - optional everywhere, 14.3.2,
     /// 14.5). \p names: the names the content of the object names (a form, a tiling pattern, the
     /// glyph procedures of a Type 3 font) - its /Resources is copied with those entries only

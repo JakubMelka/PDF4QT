@@ -79,8 +79,7 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppMcpOcrArguments
     qint64 maximumCharacters = PDFAppMcpToolSet::DEFAULT_TEXT_CHARACTERS;
 };
 
-/// THE ACTION ocr OF THE MCP TOOL convert: Recognize Text for an assistant (stage O7 of
-/// GUI_overhaul/ocr_tool/plan.md, decision 7).
+/// THE ACTION ocr OF THE MCP TOOL convert: Recognize Text for an assistant (stage O7).
 ///
 /// WHY NOT THE GENERIC RUN: PDFDocumentToolOcr writes a plan of reviewed results, it recognizes nothing, and a
 /// recognition is no work of one MCP worker - its workers belong to the job controller of PDFOCRRuntime. So the bridge
@@ -206,7 +205,6 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppMcpOcrArguments
 ///      Every call recognizes its pages again: nothing is cached between two calls.
 ///  R4  Nothing to recognize (every page skipped): status nothing-to-do with the reasons, nothing is written or asked.
 ///
-/// THE ROWS MCP WRITES are listed with these numbers in GUI_overhaul/phase2_briefs/ocr_o7_k13_state.md, section B.
 /// GUI thread.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppMcpOcrAction
 {

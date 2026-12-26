@@ -197,7 +197,7 @@ private slots:
     // Fixes of the review of the lambdas (S2, S12): bounded sizes and caches of the painters
     void styleReviewFixes();
 
-    // Fixes of the code review of the library (Pdf4QtLibFluent/CODE_REVIEW.md: F05, F07, F09, F10, F12, F13)
+    // Fixes of the code review of the library (F05, F07, F09, F10, F12, F13)
     void reviewFontsWithoutGuiApplication();
     void reviewIconCacheKeys();
     void reviewSegmentRemoval();
@@ -1383,7 +1383,7 @@ void WidgetStyleTest::indicatorPixels()
     image = draw(QStyle::PE_IndicatorCheckBox, QStyle::State_Active | QStyle::State_On);
     QVERIFY(isNear(pixel(image, 2, 9), token(pdf::PDFThemeColors::BorderStrong)));
 
-    // Hover and pressed (decision 23 of components.md), both themes and fractional scales:
+    // Hover and pressed, both themes and fractional scales:
     // unchecked bg/surface + bg/hover / bg/pressed with a border icon/muted 1.5 px,
     // checked bg/accent-hover without a border, pressed bg/accent-pressed
     for (const QString& theme : { QStringLiteral("light"), QStringLiteral("dark") })
@@ -3956,7 +3956,7 @@ void WidgetStyleTest::components()
     QCOMPARE(countLeakPixels(password.grab().toImage()), 0);
     QCOMPARE(password.getPasswordButton()->geometry(), QRect(285, 6, 28, 28));
     QCOMPARE(password.property(pdf::PDFWidgetStyleProperties::FIELD_TEXT_INSETS).value<QMargins>(), QMargins(37, 0, 43, 0));
-    // The toggle is a plain icon button also in a filled field (decision 22 of components.md)
+    // The toggle is a plain icon button also in a filled field
     QCOMPARE(password.getPasswordButton()->getCurrentIconColor(), Color::IconMuted);
     password.getPasswordButton()->click();
     QCOMPARE(password.echoMode(), QLineEdit::Normal);
@@ -5310,7 +5310,7 @@ void WidgetStyleTest::graphicsView()
             QImage image = view.grab().toImage().convertToFormat(QImage::Format_ARGB32);
             QCOMPARE(countLeakPixels(image), 0);
 
-            // The viewport is bg/track (the canvas of Edit Content, zadani_gui.md 4.15), the item keeps its color
+            // The viewport is bg/track (the canvas of Edit Content), the item keeps its color
             const QPoint viewportOrigin = view.viewport()->mapTo(&view, QPoint(0, 0));
             QVERIFY2(isNear(image.pixelColor(viewportOrigin + QPoint(150, 100)), token(Color::BgTrack)),
                      qPrintable(image.pixelColor(viewportOrigin + QPoint(150, 100)).name(QColor::HexArgb)));

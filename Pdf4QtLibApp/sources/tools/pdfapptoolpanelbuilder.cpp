@@ -648,7 +648,7 @@ PDFAppToolPageSelectionBinder::PDFAppToolPageSelectionBinder(PDFDocumentToolGUI*
         onParameterChanged(parameter);
     }
 
-    // More pages selected in the thumbnails: the tool works on them (tools.md 9.6)
+    // More pages selected in the thumbnails: the tool works on them
     if (selection && selection->getMode() == PDFPageSelection::Mode::All && selection->getRange().isEmpty() && selection->getSelectedPages().size() > 1)
     {
         selection->setMode(PDFPageSelection::Mode::Selected);

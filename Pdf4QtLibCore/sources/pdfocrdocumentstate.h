@@ -40,7 +40,7 @@
 namespace pdf
 {
 
-/// The phase of the tool (navrh.md 3.2): ONE state of the core, which the page of the tool reads
+/// The phase of the tool: ONE state of the core, which the page of the tool reads
 /// for its confirm button, its status text and what it allows. Setup and Result are derived
 /// (results exist or not); the other four are the activity a part of the core has set.
 enum class PDFOCRPhase
@@ -55,7 +55,7 @@ enum class PDFOCRPhase
 
 /// What a part of the core does with the document now (set by the part that does it: the run in
 /// stage O2, the rerun in stage O3, the apply and the removal in stage O2). The transitions of the
-/// design (navrh.md 3.2) are the only ones PDFOCRDocumentState::setActivity takes:
+/// design are the only ones PDFOCRDocumentState::setActivity takes:
 ///
 ///     None        -> Preparing (a run prepares its models and fingerprints)
 ///     None        -> Recognizing (a rerun of stage O3, whose job needs no preparation)

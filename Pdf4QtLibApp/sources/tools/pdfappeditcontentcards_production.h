@@ -30,9 +30,9 @@ namespace pdf
 
 class PDFAppEditContentRegistry;
 
-// Edit Content, stage E4, package P41 (colors and print). Plan: zadani_gui.md 4.19 (the card Print production),
-// zadani.md KE.11; the frame -print-production. Core: pdfcontentcommands_color.h, contract 3 (SetProduction: what is
-// set for which object, the values Mixed and Inherited, the sentence about the canvas and the Preview).
+// Edit Content, stage E4, package P41 (colors and print). Decision KE.11; the frame -print-production. Core:
+// pdfcontentcommands_color.h, contract 3 (SetProduction: what is set for which object, the values Mixed and Inherited,
+// the sentence about the canvas and the Preview).
 //
 // What this file registers: the card PDFAppEditContentCardIds::PRINT_PRODUCTION - shown for a selection with at least
 // one object SetProduction takes (a path, a text, an image, a shading, a use of a form), collapsed by default with

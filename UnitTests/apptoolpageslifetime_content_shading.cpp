@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // The lifetime scenarios of the GUI of the shadings of Edit Content (the card Shading, the handles of the shading of
-// the selection, which the tool Select shows, the choices of a new shading; zadani_overeni.md 8, zadani_gui.md 4.14).
+// the selection, which the tool Select shows, the choices of a new shading).
 // The names of the scenarios begin with "contentshading" (unique among all scenarios, no '-').
 //  - contentshadingdragpage: the Shading node selected (its handles shown - asserted), an end point pressed and
 //    dragged, another page while the button is down, the release on the new page; the node again, a stop added by the

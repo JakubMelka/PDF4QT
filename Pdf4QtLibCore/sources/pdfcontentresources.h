@@ -39,7 +39,7 @@ namespace pdf
 class PDFDocument;
 class PDFDocumentBuilder;
 
-// Edit Content, stage E0, package P01. Plan: zadani_jadro.md 4.2 (container), 4.4 R-4.
+// Edit Content, stage E0, package P01. Rule R-4.
 
 /// The resources of a container by category: name -> object and back. Rule R-4 of the plan: an
 /// entry, which existed when the container was loaded, is never removed and never renamed

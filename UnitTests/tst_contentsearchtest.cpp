@@ -21,8 +21,8 @@
 // SOFTWARE.
 
 // Edit Content, stage E2, package P23: the search in the text of a content - matches over lines and objects, whole
-// words, case, a replacement inside of a TJ, Replace All as one step (GUI_overhaul/edit_tool/zadani_jadro.md 4.7,
-// zadani_overeni.md chapter 8, the row of UnitTestsContentSearch).
+// words, case, a replacement inside of a TJ, Replace All as one step (the
+// row of UnitTestsContentSearch).
 //
 // The font of the pages is the simple font of contenttestdocuments.h without /Differences (WinAnsiEncoding): every
 // lowercase letter and the capitals after D have /MissingWidth 400, so a glyph of the size 10 advances by 0.4 x 10 = 4

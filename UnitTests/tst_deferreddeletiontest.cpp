@@ -20,10 +20,9 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Deferred deletion at one place (step A, newapp_robustness.md 12, 13.5, 14.4-14.5, 15.7, 16; p2a_common.md):
-// PDFDeferredDeletion::retire, the notifier, the connection scope, the logical owner, the tokens, the event gate and
-// the synchronous deletion detector. The expected values come from the contract of retire (the binding order 0-9)
-// and from the rules of Qt, never from a run.
+// Deferred deletion at one place (step A): PDFDeferredDeletion::retire, the notifier, the connection scope, the
+// logical owner, the tokens, the event gate and the synchronous deletion detector. The expected values come from the
+// contract of retire (the binding order 0-9) and from the rules of Qt, never from a run.
 
 #include "pdfdeferreddeletion.h"
 
@@ -1255,7 +1254,7 @@ void DeferredDeletionTest::objectMovedOutStaysWhole()
 
 void DeferredDeletionTest::retireInsideRetire()
 {
-    // The hook contract (pdfdeferreddeletion.h, newapp_robustness.md 11 point 4): a hook may retire another object.
+    // The hook contract (pdfdeferreddeletion.h): a hook may retire another object.
     // An unrelated object retired from the hook is retired fully inside it (its hook once, hidden, its incoming
     // connections cut), the outer retire ends its own steps, both are deleted from the event loop, nothing reported
     DeferredDeletionSender sender;

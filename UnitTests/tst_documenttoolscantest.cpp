@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The core of Scan to PDF (GUI_overhaul/newapp_tools_scan.md 6.3 - 6.5): the data of a scanner, the coded page, the tool
+// The core of Scan to PDF: the data of a scanner, the coded page, the tool
 // convert.scan: a new document and pages added to an open one. The coder is tested whole by UnitTestsScannedPages.
 
 #include "mergetestpdf.h"

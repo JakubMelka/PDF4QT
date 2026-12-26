@@ -20,8 +20,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The lifetime scenario of Edit Content, stage E1, package P13 (the cards and their stack; zadani_overeni.md 8,
-// zadani_gui.md 4.14): contentcards - two objects selected (the cards of the selection), a width typed and not
+// The lifetime scenario of Edit Content, stage E1, package P13 (the cards and their stack):
+// contentcards - two objects selected (the cards of the selection), a width typed and not
 // confirmed over a change of the language (order (3): the stack and its cards are built again, the GUI commits the
 // value first), an opacity entered in an expanded section, a button of Arrange, a flip, the check box Fill off and on, a
 // new version of the document without work (reloadDocument: the stack follows the new session), the card Locked object

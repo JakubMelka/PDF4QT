@@ -54,10 +54,10 @@
 namespace pdf
 {
 
-// Stage E1, package P11: Preview (zadani_gui.md 4.15, KE.11; the entry point and the thread rules of
-// pe1_skeleton_notes.md 8.1). One job renders one picture: the page of the snapshot is written into a document of the
-// preview (PDFContentDocumentWriter::writePagePreview), then PDFTransparencyRenderer draws it - both in a worker, which
-// holds the document, the snapshot and the settings (plain values); the picture comes back by a queued call.
+// Stage E1, package P11: Preview (KE.11). One job renders one picture: the page of the snapshot is written into a
+// document of the preview (PDFContentDocumentWriter::writePagePreview), then PDFTransparencyRenderer draws it - both in
+// a worker, which holds the document, the snapshot and the settings (plain values); the picture comes back by a queued
+// call.
 
 /// The way of a finished picture back to the preview: cut by its destructor and its retire
 class PDFAppEditContentPreviewLink
@@ -107,7 +107,7 @@ public:
         m_isCanceled.store(true, std::memory_order_relaxed);
     }
 
-    /// Runs in a worker (the sequence of pe1_skeleton_notes.md 8.1)
+    /// Runs in a worker
     void run()
     {
         PDFContentWriteResult writeResult;
@@ -239,7 +239,7 @@ PDFAppEditContentPreview::~PDFAppEditContentPreview()
 
 QTransform PDFAppEditContentPreview::getPageToImageMatrix(const PDFAppEditContentPreviewRequest& request, PageRotation rotation)
 {
-    // The rectangle of the request (the page space) fills the picture, turned by /Rotate (pe1_skeleton_notes.md 8.1 (3))
+    // The rectangle of the request (the page space) fills the picture, turned by /Rotate
     if (request.pageRectangle.isEmpty() || request.imageSize.isEmpty())
     {
         return QTransform();

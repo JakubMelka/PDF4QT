@@ -39,10 +39,10 @@ namespace pdf
 class PDFAppEditContentRegistry;
 class PDFContentTextModel;
 
-// Edit Content, stage E2, package P22 (text on the canvas). Plan: zadani_gui.md 4.19, the rows
+// Edit Content, stage E2, package P22 (text on the canvas). The rows
 // Text and Glyph (PDFAppEditContentCardIds::TEXT, GLYPH; their places in the stack are fixed by
-// PDFAppEditContentCardIds::getOrder), 4.17 (the cards act on the selected characters, without a
-// selection on the next typed character); pe2_packages.md, the note P22. The card classes are
+// PDFAppEditContentCardIds::getOrder). The cards act on the selected characters, without a
+// selection on the next typed character. The card classes are
 // private to the .cpp (as the cards of stage E1) or declared here by the package.
 
 /// The entries of this file for the registry

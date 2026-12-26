@@ -35,7 +35,7 @@ namespace pdf
 {
 
 /// Counter of a pair of tools run one after another (a row of the table
-/// tool_pair: the tool \p toTool ran after \p fromTool, newapp_tools.md 3)
+/// tool_pair: the tool \p toTool ran after \p fromTool)
 class PDF4QTLIBCORESHARED_EXPORT PDFDocumentToolPair
 {
 public:
@@ -95,7 +95,7 @@ public:
     /// document); false - e.g. after an export of files without a document
     bool hasDocument = true;
 
-    /// The document is locked (tools.md 4.7): the tools, which change it, cannot run
+    /// The document is locked: the tools, which change it, cannot run
     bool isDocumentLocked = false;
 
     /// Tesseract and its language models are available
@@ -105,7 +105,7 @@ public:
     bool isScannerAvailable = true;
 };
 
-/// Suggestions of the next tools (newapp_tools.md 3, owner decision O21): a pure
+/// Suggestions of the next tools (owner decision O21): a pure
 /// function of the counters of the pairs, the default successors of the catalog,
 /// the availability of the tools and the setting. It is used by Then continue
 /// with of the result dialog (phase 2), "Often used next" of the introduction page

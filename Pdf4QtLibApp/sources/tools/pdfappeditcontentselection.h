@@ -41,10 +41,9 @@ namespace pdf
 
 class PDFAppEditContentContext;
 
-// Edit Content, stage E1, package P11 (canvas). Plan: zadani_gui.md 4.14 ("the selection is the
-// only source of truth for the tree, the canvas and the cards"), 4.15 (selection item: frames
-// and handles). The plain state of PDFAppEditContentSelection and its getBoundingBox are real
-// code of the skeleton (pe1_skeleton_notes.md decision 2, section 11); the rest of this file is
+// Edit Content, stage E1, package P11 (canvas). The selection is the only source of truth for the
+// tree, the canvas and the cards. The plain state of PDFAppEditContentSelection and its
+// getBoundingBox are real code of the skeleton; the rest of this file is
 // P11's.
 
 /// The selected nodes of the edited container and the key object. The tab Objects, the canvas
@@ -143,9 +142,9 @@ private:
 };
 
 /// The one permanent item of the scene, which paints the frames and the handles of the selection
-/// (zadani_gui.md 4.15: frame 3 px outside, eight handles, only the corner ones below 24 px, the
+/// (frame 3 px outside, eight handles, only the corner ones below 24 px, the
 /// round rotation handle, the common frame and the thicker frame of the key object; a constant
-/// size on the screen) and the focus ring of the canvas (4.23). It accepts no events: the tool
+/// size on the screen) and the focus ring of the canvas. It accepts no events: the tool
 /// Select asks it which handle lies under a point.
 ///
 /// Threads and ownership: not a QObject. Created by the scene with itself (layer Selection) and
@@ -223,7 +222,7 @@ public:
     int getBoxComputationCount() const { return m_boxComputationCount; }
 
     /// R6-13: the frames painted now - one per node and the common frame of more nodes; above
-    /// PDFAppEditContentScene::GESTURE_ITEM_LIMIT nodes only the common frame (zadani_gui.md 4.24)
+    /// PDFAppEditContentScene::GESTURE_ITEM_LIMIT nodes only the common frame
     int getFrameCount() const;
 
     /// The label over the frame of the key object of more selected objects ("Key object", the frame -path-operations:

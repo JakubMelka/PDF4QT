@@ -911,7 +911,7 @@ void AppToolBlankTest::startPage()
     fixture.screenshot(QStringLiteral("pdf4qt-tool-start-blank-1392-4528"));
 
     // workspace-header 1392:4567: the breadcrumb and the Tag have the title of the category
-    // ("Create & Convert"), not its short chip of the catalog page ("Convert", tools.md 3)
+    // ("Create & Convert"), not its short chip of the catalog page ("Convert")
     QCOMPARE(page->getHeaderTag(), QStringLiteral("Create & Convert"));
     const QList<pdf::PDFAppBreadcrumbItem> breadcrumbs = page->getHeaderBreadcrumbs();
     QCOMPARE(breadcrumbs.size(), 3);

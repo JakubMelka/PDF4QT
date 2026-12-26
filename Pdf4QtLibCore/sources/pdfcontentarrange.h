@@ -39,17 +39,16 @@
 namespace pdf
 {
 
-// Edit Content, stage E1, package P13 (the core of the card Arrange). Plan: zadani_jadro.md 4.13
-// (PDFContentArrange: the 16 operations of the old PDFPageContentElementManipulator over
-// rectangles, aligned and matched to the key object, centered on the page, distributed by the old
-// rules; one undo step), 4.5 (commands and undo); zadani.md 12.2 QE.6 (until stage E3 a path is
-// resized by a matrix too). The GUI gives the boxes and the key object as plain values
-// (PDFAppEditContentGeometryHelper of the application): nothing here knows a GUI.
+// Edit Content, stage E1, package P13 (the core of the card Arrange). PDFContentArrange: the 16
+// operations of the old PDFPageContentElementManipulator over rectangles, aligned and matched to
+// the key object, centered on the page, distributed by the old rules; one undo step. Decision QE.6
+// (until stage E3 a path is resized by a matrix too). The GUI gives the boxes and the key object as
+// plain values (PDFAppEditContentGeometryHelper of the application): nothing here knows a GUI.
 //
 // Threads and ownership: the functions are reentrant and keep no state. A command is a value of
 // the thread of its session, as every command (PDFContentCommand).
 
-/// The geometry of the card Arrange (zadani_jadro.md 4.13) and its commands.
+/// The geometry of the card Arrange and its commands.
 ///
 /// Space and edges: a box is a rectangle of one space with the y axis up, as the default space of
 /// a page (ISO 32000-2, 8.3.2.3): its left edge is QRectF::left(), its right edge right(), its
@@ -68,7 +67,7 @@ namespace pdf
 ///
 /// The operations (the result is one matrix per box, a move or a change of the size in the space
 /// of the boxes; the identity for a box, which does not change):
-///  - Align (the key object is the reference, zadani_jadro.md 4.13; the old code aligned to the
+///  - Align (the key object is the reference; the old code aligned to the
 ///    union of all boxes): AlignLeft moves every box in x so that its left edge is the left edge of
 ///    the key box; AlignHorizontalCenter by the centers in x; AlignRight by the right edges;
 ///    AlignTop moves in y by the upper edges, AlignVerticalCenter by the centers in y, AlignBottom by
@@ -150,7 +149,7 @@ public:
         MatchSize
     };
 
-    /// The JSON types of the commands (zadani_jadro.md 4.5: the types of a script of MCP); the
+    /// The JSON types of the commands (the types of a script of MCP); the
     /// field "operation" names the operation (getOperationName)
     static constexpr const char* TYPE_ALIGN = "align";              ///< Align and center on the page
     static constexpr const char* TYPE_DISTRIBUTE = "distribute";

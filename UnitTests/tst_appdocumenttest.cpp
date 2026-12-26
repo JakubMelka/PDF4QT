@@ -3659,7 +3659,7 @@ void AppDocumentTest::failedTabClosesAfterLaterFlow()
 
 void AppDocumentTest::closeTabFromItsOwnSignal()
 {
-    // Step A (newapp_robustness.md 12, lesson 1 of PA0): a tab is closed by PDFDeferredDeletion::retire, which cuts the
+    // Step A (lesson 1 of PA0): a tab is closed by PDFDeferredDeletion::retire, which cuts the
     // outgoing signals of its whole subtree at once.
     pdftest::AppDocumentFixture fixture;
     pdf::PDFAppDocumentTab* tab = fixture.open(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Failing.pdf"), 1));
@@ -3822,7 +3822,7 @@ void AppDocumentTest::mcpClosesTabDuringCloseQuestion()
 
 void AppDocumentTest::tabCloseDuringQuitSaveAll()
 {
-    // A0 (newapp_robustness.md 15.6): the user closes a tab while Save All of the quit runs - refused (the question of
+    // A0: the user closes a tab while Save All of the quit runs - refused (the question of
     // the tab would stay open over the closed window); the quit goes on and closes the window after the saves
     pdftest::AppDocumentFixture fixture;
     pdf::PDFAppDocumentTab* first = fixture.open(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("First.pdf"), 1));

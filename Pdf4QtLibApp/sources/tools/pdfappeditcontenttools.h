@@ -61,10 +61,9 @@ class PDFAppEditContentView;
 class PDFAppEditContentToolEntry;
 enum class PDFAppToolCommandState;  // pdfdocumenttoolgui.h
 
-// Edit Content, stage E1, package P11 (canvas). Plan: zadani_gui.md 4.16 (tools and their state
-// machines), 4.20 (keys of the canvas), KE.16 (order of Esc). This file: the base of the tools,
-// the controller and the tool Select; every other tool is a file of its package
-// (pdfappeditcontenttools_<area>.*) with its entry of the registry.
+// Edit Content, stage E1, package P11 (canvas). Decision KE.16 (order of Esc). This file: the
+// base of the tools, the controller and the tool Select; every other tool is a file of its
+// package (pdfappeditcontenttools_<area>.*) with its entry of the registry.
 
 /// What a tool is started with (PDFAppEditContentToolController::activateTool)
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentToolRequest
@@ -102,7 +101,7 @@ public:
 /// the snapping (pdfappeditcontentgrid.cpp) derives its service from this class and registers it by a service
 /// entry; the tools never call it directly - they call the helpers of PDFAppEditContentTool (snapPoint,
 /// snapRectangle, endSnap, getSnapText), which find the service by PDFAppEditContentContext::getService and
-/// qobject_cast and answer "unchanged" without it. A service by its reason (pe2k2_state.md, section 3): the snap
+/// qobject_cast and answer "unchanged" without it. A service by its reason: the snap
 /// index of the shown container, the lines of the snap in progress and the guides of the pages must live as long as
 /// the tool and are shared by every tool, by the overlays of the scene and by the rulers, while the parts of the
 /// canvas are rebuilt.
@@ -163,7 +162,7 @@ public:
     virtual QString getSnappedPointText() const;
 };
 
-/// A tool of the canvas: a state machine over the events of the view (zadani_gui.md 4.16).
+/// A tool of the canvas: a state machine over the events of the view.
 ///
 /// Rules of every tool:
 /// - It never changes the model directly. At the end of a gesture it executes one command, or
@@ -242,7 +241,7 @@ public:
     virtual QString getStatusText() const;
 
     /// Translated label of the mode at the top left of the canvas for the modes the toolbar does
-    /// not show ("Typing in the text", "Editing nodes"; zadani_gui.md 4.15), also the name
+    /// not show ("Typing in the text", "Editing nodes"), also the name
     /// PDFDocumentToolGUI::getEscapeModeName gives. Default: empty.
     virtual QString getModeLabel() const;
 
@@ -282,7 +281,7 @@ public:
     /// tool here - a mode, which ends by it, asks PDFAppEditContentToolController::requestToolEnd. Default: nothing.
     virtual void selectionChanged();
 
-    /// A command of the application routed to the tool (zadani_gui.md 4.20, way 2; the ids of
+    /// A command of the application routed to the tool (the ids of
     /// PDFAppCommands): the active tool is asked before the action entries
     /// (PDFAppEditContentContext::getApplicationCommandState) - typing (E2, P22) answers Select
     /// All, Copy, Cut, Paste and Delete for its characters. NotHandled = the action entry of the
@@ -300,7 +299,7 @@ public:
     /// The tool walks parts of its own by Tab / Shift+Tab (the nodes of the node mode: its keyPress takes the keys).
     /// A Tab, which its keyPress did not take (after the last part, before the first one), leaves the canvas to the
     /// next / the previous widget of the focus chain: the view does not walk the objects of the page then (that would
-    /// change the selection and end the mode; zadani_gui.md 4.20, no trap of the keyboard). Default: false.
+    /// change the selection and end the mode, no trap of the keyboard). Default: false.
     virtual bool hasOwnTabWalk() const;
 
     /// The keys keyPress takes for a work of this tool (Enter finishes the path of the pen) with their state of now,
@@ -317,7 +316,7 @@ protected:
     /// The tool may go on after a call, which ran foreign code: its controller is not retired
     bool isAlive() const;
 
-    // ---- stage E3: snapping (zadani_gui.md 4.16 "Snapping"; the contract of the engine: pdfcontentsnap.h) ----
+    // ---- stage E3: snapping (the contract of the engine: pdfcontentsnap.h) ----
     //
     // The ONE call a tool makes during a gesture, at every move of the pointer (and from modifiersChanged, when Alt
     // is pressed or released). The points are of the default space of the page (the scene), as every point of a
@@ -365,7 +364,7 @@ private:
     PDFAppEditContentToolController* m_controller = nullptr;
 };
 
-/// The active tool of the canvas and the switching between the tools (zadani_gui.md 4.16).
+/// The active tool of the canvas and the switching between the tools.
 ///
 /// - The controller creates every tool of the registry of its context in createTools, which the
 ///   context calls as the last step of its constructor (so the tools find every other child of
@@ -509,17 +508,17 @@ private:
     bool m_isToolEndQueued = false;
 };
 
-/// The tool Select (V; zadani_gui.md 4.16, the first row of the table): a click selects, Shift /
-/// Ctrl + click adds, a drag over nothing selects by a rectangle, a drag of an object moves it
-/// (Ctrl = a copy, Shift = one direction, Alt = no snapping), the handles resize and rotate, the
-/// arrows move by 1 pt (Shift: 10 pt), Delete calls PDFAppEditContentContext::triggerAction(
-/// PDFAppEditContentActionIds::DELETE_SELECTION) (the action of P12 owns what is deleted; the view
-/// turns the shortcut of the application command edit.delete into the same action), Alt + click
-/// walks through the objects below each other, a double click and Enter start the editor tool of
-/// the object, a click on a locked object shows the card Locked object. A click, Alt + click and
-/// the rectangle select the objects themselves - the leaves at any depth inside of the edited root
-/// (owner 2026-11-28; PDFAppEditContentScene::getNodesAt): a double click enters only a form use,
-/// Enter enters a selected group or form use. Commands: Transform, Copy.
+/// The tool Select (V): a click selects, Shift / Ctrl + click adds, a drag over nothing selects by a
+/// rectangle, a drag of an object moves it (Ctrl = a copy, Shift = one direction, Alt = no
+/// snapping), the handles resize and rotate, the arrows move by 1 pt (Shift: 10 pt), Delete calls
+/// PDFAppEditContentContext::triggerAction(PDFAppEditContentActionIds::DELETE_SELECTION) (the action
+/// of P12 owns what is deleted; the view turns the shortcut of the application command edit.delete
+/// into the same action), Alt + click walks through the objects below each other, a double click and
+/// Enter start the editor tool of the object, a click on a locked object shows the card Locked
+/// object. A click, Alt + click and the rectangle select the objects themselves - the leaves at any
+/// depth inside of the edited root (owner 2026-11-28; PDFAppEditContentScene::getNodesAt): a double
+/// click enters only a form use, Enter enters a selected group or form use. Commands: Transform,
+/// Copy.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentSelectTool : public PDFAppEditContentTool
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentSelectTool)
@@ -551,7 +550,7 @@ public:
     /// text with a shading pattern). The engine of the handles (the drag, one EditShading at the release, Esc, the
     /// keyboard: Tab / Shift+Tab walks the handles, the arrows move the focused one) is a PDFAppEditContentShadingTool
     /// owned by this tool and never registered; its target follows the selection and the model. Never nullptr.
-    /// The handles are a part of the Tab walk of the objects (decision 6 of the last fixes, zadani_gui.md 4.20): Tab
+    /// The handles are a part of the Tab walk of the objects (decision 6 of the last fixes): Tab
     /// after the last handle (Shift+Tab before the first one) is not taken, so the view selects the next (the previous)
     /// object - the tool has no Tab walk of its own (hasOwnTabWalk false). A press hits the handles of the frame of
     /// the selection first, then the handles of the shading, then the object (decision 8 of the last fixes).
@@ -676,7 +675,7 @@ class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentTools
 public:
     PDFAppEditContentTools() = delete;
 
-    /// The action Select Enclosing Group (owner 2026-11-28, zadani_gui.md 4.15: a click selects the
+    /// The action Select Enclosing Group (owner 2026-11-28: a click selects the
     /// object itself, a group by the tree or by this row of the context menu of the selection; no
     /// key). It selects the enclosing group of each selected node - its parent Group or Marked
     /// content inside of the edited root (a tagged sequence of one object is the row of that object:

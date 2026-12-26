@@ -36,9 +36,9 @@
 namespace pdf
 {
 
-// Edit Content, stage E3, package P34 (path operations). Plan: zadani_jadro.md 4.5 (the command PathOperation, JSON
-// "path_operation"), 4.13, 4.4 (R-1, R-3). A command file of the core over pdfcontentcommandengine.h, as
-// pdfcontentarrange.* and pdfcontentcommands_text.*.
+// Edit Content, stage E3, package P34 (path operations). The command PathOperation, JSON "path_operation"; rules R-1,
+// R-3. A command file of the core over pdfcontentcommandengine.h, as pdfcontentarrange.* and
+// pdfcontentcommands_text.*.
 //
 // This header is public and installed: it must not include pdfcontentcommandengine.h (the .cpp does). The JSON type
 // is registered by the static registration of the .cpp. The declarations and the comments are the contract of the
@@ -75,7 +75,7 @@ namespace pdf
 //    stays only stroked: the outline of the result is stroked. R-1: nothing around the key node changes; R-5 and
 //    R-6 need nothing (the pattern and the mask of the key object stay where they are).
 //  - Every other operand is removed as Delete removes it (PDFContentCommandWork::removeNode: R-3 - a path does not
-//    leak, so no residual run; the consistency of the structure of zadani_jadro.md 4.12: a sequence, which loses its
+//    leak, so no residual run; the consistency of the structure: a sequence, which loses its
 //    last content, loses its wrap and its place in the structure - the rules of the Delete command).
 //  - The key node is the changed node the views keep selected; the removed nodes are told as removed.
 //  - Refused as an error (not as unchanged): an empty result.
@@ -128,10 +128,10 @@ public:
     static PDFContentCommandPointer createPathOperation(PDFContentPathOperations::Operation operation, PDFContentNodeReference key, std::vector<PDFContentNodeReference> others);
 };
 
-/// The color the eyedropper of the tool takes (zadani_gui.md 4.16, the row "eyedropper"; the GUI:
-/// pdfappeditcontenttools_eyedropper.cpp): the color of the fill or of the stroke of an object as the command
-/// SetAppearance sets it (PDFContentCommandFactory::createSetAppearance, the property FillColor / StrokeColor). The
-/// command engine, which knows how the content set a color, is private to the core, so the GUI asks here.
+/// The color the eyedropper of the tool takes (the GUI: pdfappeditcontenttools_eyedropper.cpp): the color of the fill
+/// or of the stroke of an object as the command SetAppearance sets it (PDFContentCommandFactory::createSetAppearance,
+/// the property FillColor / StrokeColor). The command engine, which knows how the content set a color, is private to
+/// the core, so the GUI asks here.
 ///
 /// Thread: static, reentrant; any thread (the container is immutable).
 class PDF4QTLIBCORESHARED_EXPORT PDFContentEyedropper
@@ -158,7 +158,7 @@ public:
     /// The color of the fill (\p isStroking false) or of the stroke of an object: the color of its effective override
     /// (PDFContentContainer::getEffectiveOverride: a color the editor has set), else the color the content sets at
     /// the beginning of the object - its color space as the content names it (a device space, or the object of the
-    /// color space of cs / CS) and its components, never converted (zadani_jadro.md 4.8); a pattern has its pattern
+    /// color space of cs / CS) and its components, never converted; a pattern has its pattern
     /// object (PDFContentColorValue::isPattern) - the caller decides, whether it takes it. A text object gives the
     /// color of its first show (in the order of the content), whose rendering mode (of the override, else of the
     /// state) tells whether the text paints the part. The family of a color the editor has set in a space, which is

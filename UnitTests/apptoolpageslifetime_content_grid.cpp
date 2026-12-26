@@ -21,13 +21,12 @@
 // SOFTWARE.
 
 // The lifetime scenarios of Edit Content, stage E3, package P32 (the grid, the guides, the rulers, the snapping
-// service and the snap lines, the card Grid and units; zadani_overeni.md 8, zadani_gui.md 4.14, 4.15, 4.26):
-// contentgrid - the rulers and the grid shown by the rows of the menu View, a guide dragged out of the top ruler, a drag
-// of an object, which snaps (its lines shown), left in progress and released, the guide dragged by the tool Select and
-// put back by Esc, the card Grid and units with its units changed, a change of the language (the rulers stay, the card
-// is built again), a new version of the document without work (the service follows the new session), then Cancel and
-// the tool again. The victims of the sweep are deleted inside of any event of a step; a step, whose part is gone, ends
-// without a failure.
+// service and the snap lines, the card Grid and units): contentgrid - the rulers and the grid shown by the rows of the
+// menu View, a guide dragged out of the top ruler, a drag of an object, which snaps (its lines shown), left in progress
+// and released, the guide dragged by the tool Select and put back by Esc, the card Grid and units with its units
+// changed, a change of the language (the rulers stay, the card is built again), a new version of the document without
+// work (the service follows the new session), then Cancel and the tool again. The victims of the sweep are deleted
+// inside of any event of a step; a step, whose part is gone, ends without a failure.
 
 #include "appdocumentfixture.h"
 #include "apptoolpageslifetime.h"

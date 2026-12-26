@@ -90,7 +90,7 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrPageRowInput
     bool hasRegionConflict = false;                 ///< The plan names the page with overlapping regions (frame 45)
 };
 
-/// THE TEXTS OF A PAGE ROW (frames 0, 10, 50 - 58, 117; navrh.md 1.3 item 4): the title, the detail line,
+/// THE TEXTS OF A PAGE ROW (frames 0, 10, 50 - 58, 117): the title, the detail line,
 /// the state pill with its icon and tone, the tooltip and the accessible text. One function of the
 /// facts (createRow), so the delegate, the tooltip and a screen reader say the same.
 ///
@@ -172,7 +172,7 @@ public:
         MoreAction = 1
     };
 
-    /// Height of a row and the size of the thumbnail (frame convert-ocr; figma_stav Opravy 2 decision 5)
+    /// Height of a row and the size of the thumbnail (frame convert-ocr)
     static constexpr int ROW_HEIGHT = 58;
     static constexpr int THUMBNAIL_WIDTH = 32;
     static constexpr int THUMBNAIL_HEIGHT = 44;

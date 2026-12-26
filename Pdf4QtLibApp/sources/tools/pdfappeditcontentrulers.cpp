@@ -108,7 +108,7 @@ std::optional<PDFAppEditContentRulers::Scale> PDFAppEditContentRulers::getScale(
     }
 
     // The two ends of the ruler on the screen and their points of the page; the axis of the page, which changes along
-    // the ruler, is the one the ruler shows (zadani_gui.md 4.15: a rotated page shows its axis horizontal on the screen)
+    // the ruler, is the one the ruler shows (a rotated page shows its axis horizontal on the screen)
     const qreal length = isTop ? ruler->width() : ruler->height();
     const QPointF startPixel = isTop ? QPointF(0.0, ruler->height() * 0.5) : QPointF(ruler->width() * 0.5, 0.0);
     const QPointF endPixel = isTop ? QPointF(length, ruler->height() * 0.5) : QPointF(ruler->width() * 0.5, length);

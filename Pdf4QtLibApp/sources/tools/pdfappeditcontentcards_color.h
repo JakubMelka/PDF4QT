@@ -39,9 +39,9 @@ namespace pdf
 class PDFAppEditContentRegistry;
 class PDFContentNode;
 
-// Edit Content, stage E4, package P41 (colors and print). Plan: zadani_gui.md 4.19 (the card Fill and stroke),
-// zadani.md KE.5, KE.27, QE.9; the frames -color-cmyk, -menus-color-space, -color-converted, -multi-selected. Core:
-// pdfcontentcolor.h (contract 1), pdfcontentcommands_color.h (contracts 1 command, 2).
+// Edit Content, stage E4, package P41 (colors and print). Decisions KE.5, KE.27, QE.9; the frames -color-cmyk,
+// -menus-color-space, -color-converted, -multi-selected. Core: pdfcontentcolor.h (contract 1),
+// pdfcontentcommands_color.h (contracts 1 command, 2).
 //
 // What this file registers (the skeleton of the stage registers nothing - the card of stage E1 stays):
 //  - the card Fill and stroke of every color space: an entry of the identifier PDFAppEditContentCardIds::

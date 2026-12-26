@@ -20,12 +20,12 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content, stage E3, package P34, the GUI (zadani_gui.md 4.16, 4.19): the eyedropper
-// (pdfappeditcontenttools_eyedropper.*) and the row of the operations with paths of the card Arrange
-// (pdfappeditcontentcards_geometry.cpp). Each test has its own registry (Select, the items of the scene, the cards of
-// the stack and of the geometry, the entries of P34) and a context over a page written by hand; a canvas in a window
-// for the eyedropper, the stack of the cards for the card Arrange. The expected values come from the content of the
-// page (ISO 32000-2: re, rg / RG / sc, f / S) and from the frames -eyedropper, -path-operations, never from a run.
+// Edit Content, stage E3, package P34, the GUI: the eyedropper (pdfappeditcontenttools_eyedropper.*) and the row of the
+// operations with paths of the card Arrange (pdfappeditcontentcards_geometry.cpp). Each test has its own registry
+// (Select, the items of the scene, the cards of the stack and of the geometry, the entries of P34) and a context over a
+// page written by hand; a canvas in a window for the eyedropper, the stack of the cards for the card Arrange. The
+// expected values come from the content of the page (ISO 32000-2: re, rg / RG / sc, f / S) and from the frames
+// -eyedropper, -path-operations, never from a run.
 
 #include "appdocumentfixture.h"
 #include "contenttestdocuments.h"
@@ -217,7 +217,7 @@ public:
 
     ~ContentPathsFixture()
     {
-        // The window with the canvas and the stack first (parts), then the context (order 2 of zadani_gui.md 4.14)
+        // The window with the canvas and the stack first (parts), then the context (order 2 of the destruction)
         pdf::PDFDeferredDeletion::retire(window.data());
         pdf::PDFDeferredDeletion::retire(context.data());
         pdf::PDFDeferredDeletion::flush();
@@ -546,7 +546,7 @@ void AppToolContentPathsTest::arrangeRowOfPathOperations()
     QCOMPARE(Helper::getNodes(context, Kind::Path).size(), size_t(1));
     QCOMPARE(Helper::getNodeArea(context, paths[1]), 4200.0);
 
-    // Without the entries of P34 the row is not there (hidden, not disabled: zadani_gui.md 4.16)
+    // Without the entries of P34 the row is not there (hidden, not disabled)
     ContentPathsFixture without(Helper::createDocument(content), false);
     QVERIFY(without.showPage());
     without.context->getSelection()->setNodes(Helper::getNodes(without.context, Kind::Path));

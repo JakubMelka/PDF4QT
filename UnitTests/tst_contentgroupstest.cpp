@@ -24,9 +24,9 @@
 // copy of a form, the transparency groups (pdfcontentgroups.*), the model and the writer of a shading
 // (pdfshadingwriter.*), the commands MakeFormUnique, SetTransparencyGroup, MakeTransparencyGroup, SetPatternFill and
 // EditShading (pdfcontentcommands_groups.*). The rows are the ones the heads of those three headers name - the rows
-// "shading of type 2 and 3; a new shading" of zadani_overeni.md chapter 8 belong to this program (the plan put them
-// to UnitTestsContentColor; the shading is of package P43). The expected contents and values are worked out by hand
-// in those heads and below, from ISO 32000-2 (8.7.3 patterns, 8.6.8 the color operators).
+// "shading of type 2 and 3; a new shading" belong to this program, not to UnitTestsContentColor (the shading is of
+// package P43). The expected contents and values are worked out by hand in those heads and below, from ISO 32000-2
+// (8.7.3 patterns, 8.6.8 the color operators).
 
 #include <QtTest>
 

@@ -49,7 +49,7 @@ namespace pdf
 
 // ---------------------------------------------------------------- the entries of this file (registerParts)
 
-/// The toggle Preview (zadani_gui.md 4.15; the key P of the canvas; the toolbar after View): the exact picture of
+/// The toggle Preview (the key P of the canvas; the toolbar after View): the exact picture of
 /// the page, the editing paused. It acts also while Preview is on (to end it) - not during a run.
 class PDFAppEditContentPreviewEntry : public PDFAppEditContentDescribedActionEntry
 {
@@ -77,7 +77,7 @@ public:
 
     virtual void trigger(PDFAppEditContentContext* context) const override
     {
-        // A value typed into a card belongs to the picture (zadani_gui.md 4.19); its command may close the tool
+        // A value typed into a card belongs to the picture; its command may close the tool
         QPointer<PDFAppEditContentContext> guard(context);
         context->commitPendingEdits();
         if (guard && !PDFDeferredDeletion::isRetired(guard.data()))
@@ -87,7 +87,7 @@ public:
     }
 };
 
-/// View > Keyboard Shortcuts (zadani.md KE.22): the dialog Keyboard shortcuts of the application. No key of its own:
+/// View > Keyboard Shortcuts (KE.22): the dialog Keyboard shortcuts of the application. No key of its own:
 /// Ctrl+/ is the command help.shortcuts of the window, PDFAppEditContentMenus::getShownKey shows its key in the menu.
 class PDFAppEditContentKeyboardShortcutsEntry : public PDFAppEditContentDescribedActionEntry
 {
@@ -116,7 +116,7 @@ public:
     }
 };
 
-/// Clear Page of the toolbar (zadani_gui.md 4.21): the confirmation edit-content-v2-clear-confirm, then ClearPage
+/// Clear Page of the toolbar: the confirmation edit-content-v2-clear-confirm, then ClearPage
 class PDFAppEditContentClearPageEntry : public PDFAppEditContentDescribedActionEntry
 {
 public:
@@ -154,8 +154,8 @@ public:
     }
 };
 
-/// A command of the application, which acts on the canvas of the tool (zadani_gui.md 4.20, way 2): the zoom and the
-/// fits of the paper. Visible only with a view (the canvas of the package P11); it acts also in Preview (4.15: a
+/// A command of the application, which acts on the canvas of the tool: the zoom and the
+/// fits of the paper. Visible only with a view (the canvas of the package P11); it acts also in Preview (a
 /// change of the zoom renders the preview again).
 class PDFAppEditContentViewCommandEntry : public PDFAppEditContentActionEntry
 {
@@ -207,7 +207,7 @@ private:
     QString m_commandId;
 };
 
-/// A command of the application, which switches the page of the tool (zadani_gui.md 4.20, way 2; 4.27): the first,
+/// A command of the application, which switches the page of the tool: the first,
 /// the previous, the next, the last page. The switch is a request: the GUI applies the rules of a switch.
 class PDFAppEditContentPageCommandEntry : public PDFAppEditContentActionEntry
 {
@@ -266,7 +266,7 @@ private:
     QString m_commandId;
 };
 
-/// Go to page… of the application (Ctrl+G; zadani_gui.md 4.20): the question of the page number of the GUI
+/// Go to page… of the application (Ctrl+G): the question of the page number of the GUI
 class PDFAppEditContentGoToPageEntry : public PDFAppEditContentActionEntry
 {
 public:
@@ -525,7 +525,7 @@ void PDFAppEditContentKeyboard::install(QWidget* keyWidget)
         return;
     }
 
-    // Way 3 of zadani_gui.md 4.20: the shortcuts of the scope Tool of the action entries, on the key widget of the
+    // The shortcuts of the scope Tool of the action entries, on the key widget of the
     // host (the whole tool, also the panels)
     m_keyWidget = keyWidget;
     for (const PDFAppEditContentKeyRow& row : PDFAppEditContentKeyTable::getRows(*m_context->getRegistry()))
@@ -545,7 +545,7 @@ void PDFAppEditContentKeyboard::install(QWidget* keyWidget)
         m_actions.push_back(action);
     }
 
-    // F6 / Shift+F6: the regions of the window (zadani_gui.md 4.23); no command of the application uses them
+    // F6 / Shift+F6: the regions of the window; no command of the application uses them
     for (const PDFAppToolKey& key : getRegionKeys())
     {
         const bool isNext = key.id == PDFAppEditContentKeyboardHelper::NextRegion;
@@ -602,7 +602,7 @@ void PDFAppEditContentKeyboard::registerParts(PDFAppEditContentRegistry* registr
     registry->addAction(std::make_unique<PDFAppEditContentKeyboardShortcutsEntry>());
     registry->addAction(std::make_unique<PDFAppEditContentClearPageEntry>());
 
-    // The commands of the application routed to the tool (zadani_gui.md 4.20, way 2; pe1_packages.md P14)
+    // The commands of the application routed to the tool (P14)
     for (const QString& commandId : PDFAppEditContentKeyboardHelper::getViewCommands())
     {
         registry->addAction(std::make_unique<PDFAppEditContentViewCommandEntry>(commandId));
@@ -820,7 +820,7 @@ std::vector<QWidget*> PDFAppEditContentKeyboard::getRegions() const
         return regions;
     }
 
-    // The toolbar of the tool, the left panel, the canvas, the right panel (zadani_gui.md 4.23)
+    // The toolbar of the tool, the left panel, the canvas, the right panel
     QWidget* candidates[] = { gui->getToolbar(), gui->getLeftPanelWidget(), gui->getCanvas(), gui->getCardStack() };
     for (QWidget* region : candidates)
     {

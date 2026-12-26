@@ -30,8 +30,7 @@ namespace pdf
 
 class PDFAppEditContentRegistry;
 
-// Edit Content, stage E4, package P43 (forms, groups, patterns, shading). Plan: zadani_gui.md 4.15 (the bar of the
-// group, the dimmed rest), 4.16 (entering and leaving a group), 4.27; zadani.md 2.9; the frames -isolation and
+// Edit Content, stage E4, package P43 (forms, groups, patterns, shading). The frames -isolation and
 // -group-isolation. The declarations and the comments are the contract of the package; the body is in
 // pdfappeditcontentisolation.cpp.
 //
@@ -115,8 +114,8 @@ class PDFAppEditContentRegistry;
 //    Leave of the bar, LEAVE_GROUP        one level
 //    a segment of the bar                 to that level
 //    a double click on the dimmed page    one level (the tool Select)
-//    a page switch                        everything (the GUI of the tool applies its rules of zadani_gui.md 4.27 and
-//                                         calls setPage, which clears the path)
+//    a page switch                        everything (the GUI of the tool applies its rules of a switch and calls
+//                                         setPage, which clears the path)
 //    Apply / a replaced session           everything (reloadDocument clears the path; the controller forgets its
 //                                         pending request at sessionReplaced)
 //    Undo, Redo, any command              ONLY when a level is not valid any more: after modelChanged the controller

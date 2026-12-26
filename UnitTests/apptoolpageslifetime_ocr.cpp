@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The lifetime scenarios of Recognize Text, stage O1 (GUI_overhaul/ocr_tool/plan.md): the page of the tool - a row of
+// The lifetime scenarios of Recognize Text, stage O1: the page of the tool - a row of
 // the page list chosen (its relay, the follow of the view), the tabs of the right panel (as
 // stage O3 will have them: built, a result on a page), the menu of a page row (a contribution of the test: no stage of
 // O1 has an item), the tool unregistered and registered again while it is open, and a job of the test engine started

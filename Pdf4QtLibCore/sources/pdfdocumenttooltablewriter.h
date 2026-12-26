@@ -41,11 +41,10 @@ namespace pdf
 class PDFOperationControl;
 class PDFProgressSink;
 
-// The one writer of the exports of the analysis tools of step 7 of phase 2 (plan
-// GUI_overhaul/newapp_tools_step7.md 4.1, 9.3, R7-14): Document Statistics, Ink Coverage, Document
-// Report, Measure, Compare and Output Preview write their tables and sections by it, the application,
-// PdfTool and MCP alike. A tool builds the model below from the data of its result (its static
-// writeOutput) - the export never runs the tool again.
+// The one writer of the exports of the analysis tools of step 7 of phase 2 (R7-14): Document
+// Statistics, Ink Coverage, Document Report, Measure, Compare and Output Preview write their tables and
+// sections by it, the application, PdfTool and MCP alike. A tool builds the model below from the data
+// of its result (its static writeOutput) - the export never runs the tool again.
 
 /// File format of an export of an analysis tool (the parameter "format" of the tools; None = no file,
 /// the data only - MCP and a run of the GUI, whose export comes later)

@@ -820,7 +820,7 @@ void PDFAppMainWindow::updateTab(PDFAppTab* tab)
         }
 
         // The own tab of a tool: its icon from its GUI, the dot of the list (K16), the
-        // progress of a run (tools.md 9.3 point 15)
+        // progress of a run
         if (const PDFAppToolTab* toolTab = qobject_cast<const PDFAppToolTab*>(tab))
         {
             tabBar->setTabIcon(index, PDFThemeIcons::getIcon(toolTab->getTabIconName()));
@@ -1281,8 +1281,8 @@ void PDFAppMainWindow::onOpenRequested(const PDFAppInstanceRequest& request)
 
 void PDFAppMainWindow::handleOpenRequest(const PDFAppInstanceRequest& request)
 {
-    // Errors of the command line of the other process are shown by this window
-    // (newapplication.md 3); the lists are bounded. A document opened before is
+    // Errors of the command line of the other process are shown by this window;
+    // the lists are bounded. A document opened before is
     // not named by the dialog of this request.
     m_lastOpenedTitle.clear();
     std::vector<PDFAppOpenFailure> failures;

@@ -925,7 +925,7 @@ void AppToolsPanelTest::panelSearchHostileTexts()
 
 void AppToolsPanelTest::panelNearestTools()
 {
-    // O25, tools.md 9.1 point 4: a search without a tool or an action offers up to
+    // O25: a search without a tool or an action offers up to
     // three nearest available tools below the text of no results
     using H = ToolsPanelTestHelper;
     pdftest::AppToolsFixture fixture;
@@ -1068,7 +1068,7 @@ void AppToolsPanelTest::panelLockedDocument()
     pdf::PDFAppDocumentToolsPanel* panel = H::open(tab);
     QVERIFY(panel);
 
-    // tools.md 4.7: the tools, which change the document, are disabled with the reason
+    // The tools, which change the document, are disabled with the reason
     auto checkLocked = [panel](bool isLocked)
     {
         std::vector<QAbstractButton*> buttons;

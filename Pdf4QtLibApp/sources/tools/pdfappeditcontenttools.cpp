@@ -64,7 +64,7 @@
 namespace pdf
 {
 
-// Stage E1, package P11: the base of the tools, the controller and the tool Select (zadani_gui.md 4.16). A tool
+// Stage E1, package P11: the base of the tools, the controller and the tool Select. A tool
 // changes the model only by one command (or one macro) at the end of a gesture; every call of the context, of the
 // selection or of the session may close the tool (their slots run inside), so a tool checks isAlive after it.
 
@@ -128,7 +128,7 @@ public:
         return context ? qobject_cast<PDFAppEditContentSnapService*>(context->getService(QString::fromLatin1(PDFAppEditContentServiceIds::SNAPPING))) : nullptr;
     }
 
-    /// Snapping answers the position unchanged: Alt is held (zadani_gui.md 4.16), or nothing may be edited
+    /// Snapping answers the position unchanged: Alt is held, or nothing may be edited
     static bool isSwitchedOff(const PDFAppEditContentContext* context, Qt::KeyboardModifiers modifiers)
     {
         return modifiers.testFlag(Qt::AltModifier) || !context || !context->isEditingAllowed();
@@ -760,7 +760,7 @@ void PDFAppEditContentToolController::resetToSelect()
 void PDFAppEditContentToolController::onEditingAllowedChanged()
 {
     // The editing stopped (Preview, a run, a read-only page): the active tool ends, Select is the one; the editing
-    // started with no tool: Select (zadani_gui.md 4.16)
+    // started with no tool: Select
     const bool isEditingAllowed = m_context && m_context->isEditingAllowed();
     const bool isSelectActive = m_activeToolId == QLatin1String(PDFAppEditContentToolIds::SELECT);
     if (!isEditingAllowed)
@@ -804,7 +804,7 @@ public:
 
     using Handle = PDFAppEditContentSelectionItem::Handle;
 
-    /// The tolerance of a hit: 6 px of the screen (zadani_gui.md 4.15)
+    /// The tolerance of a hit: 6 px of the screen
     static constexpr qreal HIT_TOLERANCE = 6.0;
 
     /// The smallest size of a box after a resize, in pixels of the screen
@@ -1333,7 +1333,7 @@ void PDFAppEditContentSelectTool::mousePress(QMouseEvent* event, const QPointF& 
         return;
     }
 
-    // Stage E3, P32: a guide under the point is dragged (the guides lie over the content; zadani_gui.md 4.15: a drop on a
+    // Stage E3, P32: a guide under the point is dragged (the guides lie over the content: a drop on a
     // ruler removes it). A click on it without a drag changes nothing: the drag starts behind the drag distance (R6-10)
     // and moves the guide by the way of the pointer from the press, so the grab offset stays.
     if (const PDFAppEditContentSnapping* snapping = PDFAppEditContentSnapping::getInstance(context))
@@ -1552,7 +1552,7 @@ void PDFAppEditContentSelectTool::mouseMove(QMouseEvent* event, const QPointF& s
 void PDFAppEditContentSelectTool::updateGuideGesture(QMouseEvent* event)
 {
     // The guide follows the pointer across its direction; over a ruler the release removes it (no command: the guides
-    // belong to the session, zadani_gui.md 4.26)
+    // belong to the session)
     PDFAppEditContentSnapping* snapping = PDFAppEditContentSnapping::getInstance(getContext());
     if (!snapping || m_guideIndex < 0)
     {
@@ -1600,7 +1600,7 @@ void PDFAppEditContentSelectTool::updateGesture()
                 }
             }
 
-            // Stage E3, P32: the moved box snaps (zadani_gui.md 4.16; Alt switches it off - the helper of the base); the
+            // Stage E3, P32: the moved box snaps (Alt switches it off - the helper of the base); the
             // moved nodes do not attract themselves. Shift keeps the axis: only the lines of that axis snap.
             if (!m_moveBox.isNull())
             {
@@ -1612,7 +1612,7 @@ void PDFAppEditContentSelectTool::updateGesture()
 
         case Gesture::Resize:
         {
-            // An image keeps its proportions (Shift frees them), the other objects the reverse (zadani_gui.md 4.16)
+            // An image keeps its proportions (Shift frees them), the other objects the reverse
             // The handle moves by the move of the pointer (R6-10: the grab point keeps its distance from the edge)
             const bool isAspectKept = m_isAspectDefault != isShift;
             using Handle = PDFAppEditContentSelectionItem::Handle;
@@ -1807,7 +1807,7 @@ void PDFAppEditContentSelectTool::finishGesture()
     }
 
     // One command of the gesture (Copy with the move for Ctrl, else Transform); its slots may close the tool. A
-    // resize by a handle is the resize of the core (zadani.md 12.2, QE.6: a path takes it into its coordinates and
+    // resize by a handle is the resize of the core (QE.6: a path takes it into its coordinates and
     // holds its line width; PDFContentCommandFactory::createResize) - a move and a rotation stay the matrix.
     PDFContentCommandPointer command = isCopy ? PDFContentCommandFactory::createCopy(nodes, context->getEditedRoot(), -1, commandTransform)
                                               : (gesture == Gesture::Resize ? PDFContentCommandFactory::createResize(nodes, commandTransform)
@@ -1889,7 +1889,7 @@ void PDFAppEditContentSelectTool::mouseDoubleClick(QMouseEvent* event, const QPo
     const std::vector<PDFContentNodeReference> nodes = scene->getNodesAt(scenePoint, Helper::HIT_TOLERANCE * getPixelSize(), false);
     if (nodes.empty())
     {
-        // The dimmed page inside of a group: the group is left (zadani_gui.md 4.27)
+        // The dimmed page inside of a group: the group is left
         if (!context->getIsolationPath().empty())
         {
             context->requestLeaveIsolation(1);
@@ -1899,7 +1899,7 @@ void PDFAppEditContentSelectTool::mouseDoubleClick(QMouseEvent* event, const QPo
 
     // The editor tool of the object (typing, nodes, crop), else the inside of a form use (stage E4). A click selects the
     // object itself (owner 2026-11-28), so the canvas enters only a form use; a group is entered by Enter or from the
-    // tree (zadani_gui.md 4.16).
+    // tree.
     const PDFContentNodeReference node = nodes.front();
     if (!context->getToolController()->activateEditorTool(node) && isAlive())
     {
@@ -1943,7 +1943,7 @@ bool PDFAppEditContentSelectTool::keyPress(QKeyEvent* event)
                 return false;
             }
 
-            // By 1 pt (Shift: 10 pt) in the directions of the screen (zadani_gui.md 4.15)
+            // By 1 pt (Shift: 10 pt) in the directions of the screen
             const std::vector<PDFContentNodeReference> nodes = getMovableSelection();
             if (nodes.empty() || m_gesture != Gesture::None)
             {
@@ -1980,7 +1980,7 @@ bool PDFAppEditContentSelectTool::keyPress(QKeyEvent* event)
 
         case Qt::Key_Delete:
         case Qt::Key_Backspace:
-            // The action of P12 owns what is deleted (pe1_skeleton_notes.md 11, R3-7)
+            // The action of P12 owns what is deleted (R3-7)
             if (modifiers == Qt::NoModifier && !selection->isEmpty())
             {
                 return context->triggerAction(QString::fromLatin1(PDFAppEditContentActionIds::DELETE_SELECTION));
@@ -1990,7 +1990,7 @@ bool PDFAppEditContentSelectTool::keyPress(QKeyEvent* event)
         case Qt::Key_Return:
         case Qt::Key_Enter:
         {
-            // The contextual transition of the one selected object (zadani_gui.md 4.16)
+            // The contextual transition of the one selected object
             if (modifiers != Qt::NoModifier || selection->getCount() != 1)
             {
                 return false;
@@ -2075,7 +2075,7 @@ QString PDFAppEditContentSelectTool::getStatusText() const
 
     if (!gestureText.isEmpty())
     {
-        // Stage E4 (zadani_gui.md 4.27): inside of a form or a pattern cell the part of the dragged objects outside of
+        // Stage E4: inside of a form or a pattern cell the part of the dragged objects outside of
         // the clip of the level is not drawn - the status says so while their box leaves it (a hair inside: an object,
         // which fills the box exactly, does not leave it)
         const PDFAppEditContentScene* scene = getScene();

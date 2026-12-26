@@ -141,7 +141,7 @@ public:
     virtual QString getTabTitle() const override;
     virtual QString getTabIconName() const override;
 
-    /// The questions of the close of the tab in its flow (A0: shown, never exec; newapp_robustness.md 15.6): the
+    /// The questions of the close of the tab in its flow (A0: shown, never exec): the
     /// page (the work of a tool), close-running, the end of the leave of the page (the choice of the question of the
     /// tool, the question about the work it could not keep), the open editors, close-unsaved; Save of close-unsaved
     /// ends the flow and saves. Pending: the tab closes itself by its window after the last answer or the save, and

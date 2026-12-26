@@ -388,7 +388,7 @@ bool PDFAppEditContentDescribedActionEntry::isCheckable() const
 
 int PDFAppEditContentCardIds::getOrder(const QString& cardId)
 {
-    // zadani_gui.md 4.19: the table from the top. Selection is always the first, Arrange the last card of the
+    // The table from the top. Selection is always the first, Arrange the last card of the
     // selection; the cards of a layer, of a tag and of the artifacts take the place of the cards of an object;
     // the cards shown without a selection or on request follow. The frames decide the place of two cards (stage
     // E1): Locked object, requested by a click on a locked object, is right below Selection (-locked-click),

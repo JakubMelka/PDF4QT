@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content, stage E3, package P32, the core (zadani_jadro.md 4.13): the snapping - the index of the targets of
+// Edit Content, stage E3, package P32, the core: the snapping - the index of the targets of
 // a page and the engine, which answers a point and a rectangle (pdfcontentsnap.*). The rows are those of the head of
 // pdfcontentsnap.h; every expected value is worked out by hand from the hand-written content (the page of the rows is
 // [0 0 600 800], the space of the queries is the default space of the page, y up). The call of the tools
@@ -886,7 +886,7 @@ void ContentSnapTest::bounds()
 
 void ContentSnapTest::complexBySegments()
 {
-    // zadani.md QE.10: a page is complex with 20 000 objects OR 500 000 segments of paths. Two paths: one of n
+    // QE.10: a page is complex with 20 000 objects OR 500 000 segments of paths. Two paths: one of n
     // rectangles "0 0 1 1 re" (5 segments each: m, three l, h - ISO 32000-2, 8.5.2.1) - more than MAXIMUM_PATH_POINTS
     // end points, so it gives its box only (9 points) -, and "300 300 10 10 re f" (5 segments; its box and its 4 end
     // points). n = 99 999: 499 995 + 5 = 500 000 segments, not complex: 9 + 9 + 4 = 22 points. n = 100 000: 500 005

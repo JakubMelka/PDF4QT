@@ -21,8 +21,8 @@
 // SOFTWARE.
 
 // The lifetime scenarios of Edit Content, stage E3, package P33 (the tool of the images, the placing, the crop, the
-// drop of a file on the canvas, the cards Image and Placing, the picture of the clipboard; zadani_overeni.md 8,
-// zadani_gui.md 4.14, 4.16, 4.22). contentimages: a picture of the clipboard pasted (the cards Image and Actions of the
+// drop of a file on the canvas, the cards Image and Placing, the picture of the clipboard).
+// contentimages: a picture of the clipboard pasted (the cards Image and Actions of the
 // selected image), the mode of the crop and its Enter, an SVG of the clipboard checked and painted in the worker and
 // placed (with its notice), the tool Image with a file of the dialog read in a worker and placed by a click, a change
 // of the language while the tool Image holds its file, then Cancel (order (1)) and the tool again.

@@ -51,15 +51,14 @@ class PDFFont;
 class PDFOperationControl;
 struct PDFContentEditSnapshot;
 
-// Edit Content: the frame for other tools (GUI_overhaul/edit_tool/zadani_jadro.md 4.14, zadani.md 12.7). A tool
-// without a canvas, which adds content to the pages of a document - a line of text, a path, an image, optionally in
-// a layer and marked as an artifact or as content of a new structure element - uses this narrow facade instead of the
-// session, the commands and the document writer. It adds NOTHING to the write rules: every object is added by the
-// commands of the editor (AddText, AddPath, AddImage, AssignLayer, MarkArtifact, TagContent), so the rules R-1 to R-7
-// (the resources, the names, the residual graphics state, the delimiters at the joints, the consistency of the
-// structure) are those of the core, for every caller the same. The tool convert.ocr is closed (O32): nothing here is
-// written for it, and PDFPageDrawing and PDFOCRTextLayerWriter do not change. The tool edit.page-numbers adds its
-// numbers by addText with a line (below, "a line of text by its anchor").
+// Edit Content: the frame for other tools. A tool without a canvas, which adds content to the pages of a document - a
+// line of text, a path, an image, optionally in a layer and marked as an artifact or as content of a new structure
+// element - uses this narrow facade instead of the session, the commands and the document writer. It adds NOTHING to
+// the write rules: every object is added by the commands of the editor (AddText, AddPath, AddImage, AssignLayer,
+// MarkArtifact, TagContent), so the rules R-1 to R-7 (the resources, the names, the residual graphics state, the
+// delimiters at the joints, the consistency of the structure) are those of the core, for every caller the same. The
+// tool convert.ocr is closed (O32): nothing here is written for it, and PDFPageDrawing and PDFOCRTextLayerWriter do not
+// change. The tool edit.page-numbers adds its numbers by addText with a line (below, "a line of text by its anchor").
 //
 // =====================================================================================================================
 // CONTRACT 7 - PDFContentAppender
@@ -178,8 +177,7 @@ struct PDFContentEditSnapshot;
 // or skewed scan) as options of AddText, and a skip or a fallback per character no font has; (2) a character no font
 // of the system has makes the page fail at the write.
 //
-// ---- the costs the earlier stages left (R28-12 of GUI_overhaul/review/pe5_review_R28.md, the item 11 of the report
-//      of stage E4, the copy of the structure model per structure command) ----
+// ---- the costs the earlier stages left (R28-12; the copy of the structure model per structure command) ----
 //
 //   FIXED NOW (the package of this file):
 //    - PDFCatalog::getPageIndexFromPageReference is a linear search over the pages; the place of a new element
@@ -188,7 +186,7 @@ struct PDFContentEditSnapshot;
 //      catalogPageIndexLookup (a count of comparisons is not observable - the row proves the answers: every page,
 //      a reference, which is no page, a document of 3 000 pages answered through the map).
 //    - One session for all pages: the batch above.
-//   NOTED FOR THE GATED TOOLS (not fixed; the section "For the plans of the gated tools" of pe6k6_state.md):
+//   NOTED FOR THE GATED TOOLS (not fixed):
 //    - a structure command copies the model once (O(elements)); Tagging::Element over P pages of a document of E
 //      elements costs P x E, the session of each batch reads the model again, and the writer writes the whole
 //      /ParentTree again once per batch (a changed item of the parent tree rewrites it whole - O(parent tree) per
@@ -202,7 +200,7 @@ struct PDFContentEditSnapshot;
 //   DeleteTag and SetTagProperties (commands the facade never makes); R20-12 (the backdrop of a pattern cell: the
 //   scene of the GUI).
 //
-// ---- a line of text by its anchor (Add Page Numbers, GUI_overhaul/page_numbers/plan.md 4.1) ----
+// ---- a line of text by its anchor (Add Page Numbers) ----
 //
 // addText with a PDFContentAppenderLinePlacement adds ONE line - a text with a line break (U+000A, U+000D, U+2028) is
 // refused with a text before anything is loaded, the wrap of the options is never used - and places it by its anchor,

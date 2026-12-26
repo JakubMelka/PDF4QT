@@ -50,11 +50,10 @@ class PDFAppEditContentRegistry;
 class PDFExpanderCard;
 class PDFLabel;
 
-// Edit Content, stage E1, package P13 (cards). Plan: zadani_gui.md 4.19 (right panel), zadani.md
-// 9.3. This file: the base of the cards, the stack and the cards Selection, Locked object,
-// Annotations and fields, Preview; every other card is in a file pdfappeditcontentcards_<area>.*
-// of its package with its entry of the registry. PDFExpanderCard: Pdf4QtLibFluent
-// (pdfcomponentsections.h, agent S5).
+// Edit Content, stage E1, package P13 (cards). This file: the base of the cards, the stack and the
+// cards Selection, Locked object, Annotations and fields, Preview; every other card is in a file
+// pdfappeditcontentcards_<area>.* of its package with its entry of the registry. PDFExpanderCard:
+// Pdf4QtLibFluent (pdfcomponentsections.h, agent S5).
 
 /// The base of the cards of the right panel.
 ///
@@ -67,7 +66,7 @@ class PDFLabel;
 ///   called, and changes the model only by commands (PDFAppEditContentContext::execute). A
 ///   command is never executed inside of another command: a button, whose click may come inside
 ///   of a change, uses requestExecute.
-/// - A value typed into a field and not confirmed yet (zadani_gui.md 4.19): the card commits it
+/// - A value typed into a field and not confirmed yet: the card commits it
 ///   as its own command in commitPendingEdit and forgets it in discardPendingEdit (the base
 ///   connects both to the signals of the context). A numeric field confirms by Enter or by the
 ///   loss of the focus (one undo step); the wheel and the arrows of a field merge
@@ -117,7 +116,7 @@ public:
 
     /// The state the card shows changed (the selection, the model, the editor state, the active
     /// tool, an option): the card reads it again. Called by the stack from the event loop, also
-    /// right after the creation; never inside of a command. zadani.md 9.3 setSelection.
+    /// right after the creation; never inside of a command.
     virtual void updateCard() = 0;
 
     /// Commits / forgets the value of a field, which is not confirmed yet (see the class). The
@@ -162,8 +161,7 @@ private:
 };
 
 /// The content of the right panel (PDFDocumentToolGUI::createRightPanel): the cards of the
-/// entries of the registry, which are shown for the state of now, in their fixed order
-/// (zadani_gui.md 4.19).
+/// entries of the registry, which are shown for the state of now, in their fixed order.
 ///
 /// - **The stack is rebuilt only from the event loop**: a change of the selection, of the model,
 ///   of the tool, of the preview or of the requested cards only schedules the rebuild (a button
@@ -251,7 +249,7 @@ private:
     QString m_focusStatusText;                              ///< The text updateFocusStatus set last
 };
 
-/// A value of the selected objects for a card (zadani_gui.md 4.19 "Mixed"): the one value of all
+/// A value of the selected objects for a card: the one value of all
 /// of them, or "mixed", when two of them differ. Values are compared by the comparison given to
 /// add (operator== by default).
 template<typename T>

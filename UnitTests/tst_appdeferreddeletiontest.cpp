@@ -23,7 +23,7 @@
 // Deferred deletion in the application (step A skeleton PA0): the shared tokens of the App (canvas input / draw
 // interface, status-bar message, cursor on a foreign widget), the A0 helpers ended by retire (the dialog answer, the
 // step of a leave flow, a file dialog request) and the fixture's retire. Expected values from the contract of the
-// tokens (pdfapplifetimetokens.h) and of retire (newapp_robustness.md 12-16), never from a run.
+// tokens (pdfapplifetimetokens.h) and of retire, never from a run.
 
 #include "appdocumentfixture.h"
 
@@ -433,8 +433,8 @@ void AppDeferredDeletionTest::retiredStageRendersNothing()
 
 void AppDeferredDeletionTest::retiringParentOpensNoDialog()
 {
-    // The questions of a close belong to the close - the flow of the tab -, never to retire (newapp_robustness.md
-    // 3.2, 7.5): a tab with unsaved changes, whose close question is open, is retired by somebody else. The question
+    // The questions of a close belong to the close - the flow of the tab -, never to retire:
+    // a tab with unsaved changes, whose close question is open, is retired by somebody else. The question
     // belongs to the flow of the tab and closes with it at once; no other dialog opens, neither in retire nor later
     // from the event loop; a close request of the retired tab is refused without a question
     pdftest::AppDocumentFixture fixture;

@@ -20,8 +20,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Samples of the composite widgets of the components (step 4 of components.md,
-// chapter 6.3) on the pages of their chapters: Continue with, Strength meter,
+// Samples of the composite widgets of the components
+// on the pages of their chapters: Continue with, Strength meter,
 // Color button, Color palette popover, Signature card and Page selection.
 
 #include "gallerypages.h"

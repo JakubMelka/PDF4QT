@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E2, package P21 (the core of the text): the widths of the 14 standard fonts
-// from the AFM files of Adobe (zadani.md 12.4). The files are read from the resources of the
+// from the AFM files of Adobe. The files are read from the resources of the
 // library as they are; only the lines of the character metrics are parsed (Adobe Font Metrics File
 // Format Specification 4.1, section 8: "C integer ; WX number ; N name ; B ... ;").
 
@@ -183,7 +183,7 @@ std::optional<PDFReal> PDFStandardFontMetrics::getCodeWidth(const PDFFont* font,
 
     const PDFSimpleFont* simpleFont = static_cast<const PDFSimpleFont*>(font);
 
-    // The glyph name of the code (zadani.md 12.4): a name of /Differences, else the name of the code in
+    // The glyph name of the code: a name of /Differences, else the name of the code in
     // the base encoding by Annex D.2 of ISO 32000-2 - the names of the font come from the characters of
     // the encoding (the first name of the Adobe Glyph List: middot for periodcentered, R9-11)
     QByteArray glyphName = (*simpleFont->getGlyphNames())[code];

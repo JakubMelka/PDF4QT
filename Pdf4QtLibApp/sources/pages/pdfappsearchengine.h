@@ -183,7 +183,7 @@ public:
 /// What the search looks into. The application fills it from the context
 /// (\p load: the registries, the shortcuts of the user and the files of Recent read
 /// from the database now); the tests fill it by hand. Nothing is kept longer than
-/// one showing of a page or of the popup (newapp_storage.md 1).
+/// one showing of a page or of the popup.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppSearchData
 {
 public:
@@ -319,7 +319,7 @@ public:
     virtual void search(const PDFSearchQuery& query, const PDFAppSearchData& data, std::vector<PDFAppSearchResult>& results) const override;
 };
 
-/// The global search (Ctrl+K, newapplication.md step 2): the providers of the six
+/// The global search (Ctrl+K): the providers of the six
 /// groups, the ranking (exact title > title prefix > word of the title > keyword >
 /// description, one typo of a word of 4 characters and more, case and diacritics
 /// ignored) and the counts of the groups. Pure: no widgets, no database - the data

@@ -35,9 +35,9 @@ namespace pdftest
 {
 
 /// How the lifetime sweeps of the App delete their victims, and the switch of the synchronous deletion detector in
-/// the App fixtures (step A, newapp_robustness.md 5.1, 11 point 8, 13 RR2-M5, RR-M7; A0 removed the nested event
-/// loops, so there is no nested mode). The six App sweeps close their victims through LifetimeVictimCheck
-/// (lifetimevictimcheck.h), which runs the checks of a retired victim.
+/// the App fixtures (step A, RR2-M5, RR-M7; A0 removed the nested event loops, so there is no nested mode). The six
+/// App sweeps close their victims through LifetimeVictimCheck (lifetimevictimcheck.h), which runs the checks of a
+/// retired victim.
 class LifetimeDeletionMode
 {
 public:
@@ -62,7 +62,7 @@ public:
         Synchronous
     };
 
-    /// The mode of the App sweeps (newapp_robustness.md 5.1)
+    /// The mode of the App sweeps
     static constexpr Mode DEFAULT_MODE = Mode::Deferred;
 
     /// The detector switch of the App fixtures: on since the integration of step A (INT2; PA0 had it off until the

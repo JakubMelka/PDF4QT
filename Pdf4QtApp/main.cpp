@@ -114,7 +114,7 @@ int main(int argc, char* argv[])
         std::unique_ptr<QWidget> window(pdf::PDFAppWindowFactory::createMainWindow(&context));
         window->show();
 
-        // The automatic check for updates (at most once a day, newapp_whatsnew.md 5)
+        // The automatic check for updates (at most once a day)
         pdf::PDFUpdateChecker::getInstance(&context)->startAutomaticChecks();
 
         // Smoke tests of the executable quit it after the given time

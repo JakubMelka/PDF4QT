@@ -44,7 +44,7 @@ class QAction;
 namespace pdf
 {
 
-/// Scan to PDF (convert.scan; the frames convert-scan*, GUI_overhaul/newapp_tools_scan.md) in the shell of the tools: in
+/// Scan to PDF (convert.scan; the frames convert-scan*) in the shell of the tools: in
 /// its own tab "New document" (Home, Tools), or in the tab of a document, where the pages can be added to it too.
 ///
 /// What it owns: the workspace (PDFAppScanWorkspace: the scanners, the settings, the pages, the history, the scan) and

@@ -219,7 +219,7 @@ public:
     PDFAppToolFocusGroup* getCollectionFocusGroup() const { return m_collectionGroup; }
     PDFAppToolFocusGroup* getRecentFocusGroup() const { return m_recentGroup; }
 
-    /// The closest tools of a search without a match (O25, tools.md 9.1 point 4):
+    /// The closest tools of a search without a match (O25):
     /// the section below the empty state and its tool rows, the best first
     QWidget* getNearestSection() const { return m_nearestSection; }
     QList<PDFToolRow*> getNearestRows() const;

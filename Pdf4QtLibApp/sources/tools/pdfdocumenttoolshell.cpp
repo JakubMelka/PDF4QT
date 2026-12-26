@@ -102,7 +102,7 @@ public:
     }
 };
 
-/// The tool mode of a host held by a shell (step A, newapp_robustness.md 14.4: a registration outside the subtree of
+/// The tool mode of a host held by a shell (step A: a registration outside the subtree of
 /// the shell as a token): the parts of the tool in the places of the view and the target of its Undo
 /// (PDFAppToolHost::enterMode). The release gives the view back - the parts go back to their holder, the view drops
 /// the Undo target of the tool and leaves the mode, then it gets its state back (PDFAppToolHost::restoreViewState). It
@@ -1535,7 +1535,7 @@ void PDFDocumentToolShell::onSaveQuestionApplyClicked()
         return;
     }
 
-    // The usual run with its result dialog (zadani_gui.md 4.21: the facts of the result stay visible); the save
+    // The usual run with its result dialog (the facts of the result stay visible); the save
     // follows only a result kept in the tab (onDialogDecided). A confirmation, which starts no run (the Primary
     // button is disabled, a permission is asked first), is no run of this choice: setState(Editing) and the check
     // below forget the save.
@@ -2228,12 +2228,26 @@ void PDFDocumentToolShell::reportLeave(PDFAppLeaveResult result)
     m_leaveFlow = nullptr;
     m_leaveQuestion = nullptr;
     ++m_leaveWaitId;
-    if (flow && !m_isDestroying)
+
+    // The user stays in the tool, whose run was stopped before the question
+    const bool isRunStoppedToAsk = m_isRunStoppedToAsk;
+    m_isRunStoppedToAsk = false;
+    QPointer<PDFDocumentToolShell> guard(this);
+    if (isRunStoppedToAsk && result != PDFAppLeaveResult::Done && m_state == State::Editing && m_host && !m_isDestroying && !PDFDeferredDeletion::isRetired(this))
+    {
+        m_host->showTransientMessage(getRunStoppedText());
+    }
+    if (guard && flow && !m_isDestroying)
     {
         // A dying shell reports nothing: the step of its flow is refused by the end of its reporter (from the event
         // loop, PDFAppLeaveFlowStep), the waiter never runs inside of this destructor
         flow->finishStep(this, result);
     }
+}
+
+QString PDFDocumentToolShell::getRunStoppedText()
+{
+    return tr("The job was stopped. You can start it again.");
 }
 
 void PDFDocumentToolShell::closeAfterQuestion()
@@ -2765,6 +2779,7 @@ PDFAppLeaveResult PDFDocumentToolShell::requestLeave(PDFAppLeaveFlow* flow)
     {
         clearLeaveAnswer();
         m_isIncompleteQuestionPending = false;
+        m_isRunStoppedToAsk = false;
         stopWaitingForOtherQuestion();
     }
 
@@ -2795,6 +2810,7 @@ PDFAppLeaveResult PDFDocumentToolShell::requestLeave(PDFAppLeaveFlow* flow)
                 {
                     return PDFAppLeaveResult::Refused;
                 }
+                m_isRunStoppedToAsk = m_state == State::Editing;
                 return m_state == State::Editing ? requestLeaveWork(flow) : PDFAppLeaveResult::Done;
             }
             break;
@@ -3480,14 +3496,14 @@ void PDFDocumentToolShell::finishRun(const PDFDocumentToolResult& result)
         return;
     }
 
-    // A run, which has nothing to do, is a use of the tool (newapp_tools.md 3): the user has
+    // A run, which has nothing to do, is a use of the tool: the user has
     // run it and the tool has said its answer; a preview is none
     if (result.status == PDFDocumentToolResultStatus::NothingToDo)
     {
         recordUse();
 
         // The pair is recorded: the next tool over this document is not the first one after that
-        // tool, nor is a second try of this tool a new pair (newapp_tools.md 3)
+        // tool, nor is a second try of this tool a new pair
         if (PDFAppDocument* document = m_host ? m_host->getDocument() : nullptr)
         {
             document->setLastFinishedToolId(QString());
@@ -3734,7 +3750,7 @@ void PDFDocumentToolShell::onDialogDecided(const PDFAppToolResultOutcome& outcom
         }
 
         // The tool has been used on the document of this tab: the next tool there is not the
-        // first one after the tool before this one (newapp_tools.md 3)
+        // first one after the tool before this one
         if (PDFAppDocument* document = m_host->getDocument())
         {
             document->setLastFinishedToolId(QString());
@@ -3765,7 +3781,7 @@ void PDFDocumentToolShell::onDialogDecided(const PDFAppToolResultOutcome& outcom
         request.folderToOpen = QFileInfo(decided.filePath).absolutePath();
     }
 
-    // "Apply and Save" of the save question (zadani_gui.md 4.21): only the result kept in this tab is saved by the
+    // "Apply and Save" of the save question: only the result kept in this tab is saved by the
     // page after the tool has closed; a copy, an overwritten file or another tab are what the user chose instead
     if (decided.action == PDFAppToolResultOutcome::Action::Kept)
     {
@@ -3794,7 +3810,7 @@ void PDFDocumentToolShell::onDialogStatusChanged()
 void PDFDocumentToolShell::keepResult(const PDFDocumentToolResult& result)
 {
     // The run is the use of the tool and its values are its last values, as of an accepted result; the
-    // next tool over this document is not the first one after the tool before this one (newapp_tools.md 3)
+    // next tool over this document is not the first one after the tool before this one
     recordUse();
     if (m_model)
     {
@@ -4066,7 +4082,7 @@ void PDFDocumentToolShell::finishAccepted(const QByteArray& data)
         }
     }
 
-    // The accepted result: the last values of the tool and its use (newapp_tools.md 3); no
+    // The accepted result: the last values of the tool and its use; no
     // pair of the suggestions (no Then continue with, K2)
     if (m_model)
     {

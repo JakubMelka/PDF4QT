@@ -1559,12 +1559,11 @@ void AppDocumentPanelsTest::thumbnailsContextMenu()
 
     delete menu;
 
-    // A page tool of the menu opens its route /document/{id}/tool/{toolId} (newapp_navigation.md,
-    // plan of phase 1 step 3; phase 1 showed Page Not Found): the page of the tool in the tab of the
-    // document, the view in the tool mode of its shell, Back returns to the view. Every tool is
-    // given the pages of the menu (tools.md 5.1 E2, 9.6): Extract to New Document and Remove Pages
-    // work on exactly them, Insert Pages reads them for Replace (K36), Manage Pages runs over this
-    // document (plan 3b, QB1 B, QB7 b)
+    // A page tool of the menu opens its route /document/{id}/tool/{toolId} (phase 1 showed Page Not
+    // Found): the page of the tool in the tab of the document, the view in the tool mode of its shell,
+    // Back returns to the view. Every tool is given the pages of the menu: Extract to New Document and
+    // Remove Pages work on exactly them, Insert Pages reads them for Replace (K36), Manage Pages runs
+    // over this document (plan 3b, QB1 B, QB7 b)
     const std::vector<pdf::PDFInteger> menuPages({ 1, 2 });
     const std::pair<const char*, const char*> actionTools[] = { { "extractPages", "pages.extract" }, { "insertPages", "pages.insert" },
                                                                 { "movePages", "pages.manage" }, { "removePages", "pages.remove" } };

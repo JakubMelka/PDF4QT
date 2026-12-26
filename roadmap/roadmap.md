@@ -322,6 +322,7 @@ Proposals, not promises: none of them blocks the first release. In each table th
 | Adding attachments | Attaches a file to the document in the panel *Attachments* | P2 | Attachments can be opened, saved and removed |
 | Own stamps | Stamps from a picture or a text of the user | P2 | A fixed set of stamps |
 | Watched folder | Files that appear in a folder are processed automatically | P3 | Nothing |
+| Moving a tab to a new window | A tab continues in a window of its own, with its unsaved changes | P3 | More windows are possible, but each of them is a separate process, so the state of the document has to be handed over |
 | Frequently used tools | A third personal section beside the pinned and the recent tools | P3 | The use of the tools is counted already |
 | MP3 in *Create Audio Book* | A smaller file than WAV. To be decided whether it is worth another library. | P3 | WAV |
 

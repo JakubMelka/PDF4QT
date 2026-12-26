@@ -20,8 +20,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The language manager of Recognize Text, joint stage O5 + O6 + O8 (GUI_overhaul/ocr_tool/o5_o6_o8_plan.md), package
-// LANG: the dialog of the window (frames convert-ocr-languages 118 - 124, navrh.md 2.10), its questions, its opener and
+// The language manager of Recognize Text, joint stage O5 + O6 + O8, package
+// LANG: the dialog of the window (frames convert-ocr-languages 118 - 124), its questions, its opener and
 // the entry "Manage OCR languages…" of the toolbar panel. The expected texts are those of the frames. Every download goes
 // through the network of the test (ocrlanguagestestnetwork.h): no row reaches the network. The model folders are folders
 // of the fixture (and PDF4QT_OCR_USER_DIRECTORY / PDF4QT_OCR_DATA_DIRECTORY point into a folder of the program), Open
@@ -1215,7 +1215,7 @@ void AppToolOcrLanguagesTest::pendingSelectionIsUsedOnce()
 
 void AppToolOcrLanguagesTest::managerIsModalToItsWindow()
 {
-    // R13b-10 (navrh.md 398, "scrim over the whole window"): the manager is modal to its window - while the first window
+    // R13b-10: the manager is modal to its window - while the first window
     // downloads with its manager open, the second window takes input and opens a manager of its own; the questions of
     // the manager are modal to the window as well
     pdftest::OcrTestNetwork network;

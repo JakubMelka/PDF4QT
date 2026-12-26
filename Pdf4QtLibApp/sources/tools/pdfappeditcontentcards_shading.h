@@ -30,7 +30,7 @@ namespace pdf
 
 class PDFAppEditContentRegistry;
 
-// Edit Content, the card Shading (zadani_gui.md 4.19; the frame -shading; pdfshadingwriter.h, contract 10). The card
+// Edit Content, the card Shading (the frame -shading; pdfshadingwriter.h, contract 10). The card
 // PDFAppEditContentCardIds::SHADING stands right after the card Selection for one selected object with a shading: a
 // Path or a TextObject whose fill (else stroke) is a shading pattern, or a Shading node (the operator sh). Rows: Type,
 // Color space (a change converts the stops into the chosen space - PDFContentColorConverter -, one EditShading), the

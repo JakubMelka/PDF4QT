@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The coder of the scanned pages (GUI_overhaul/newapp_tools_scan.md 6.3, 6.4): every form of the data of a scanner, the
+// The coder of the scanned pages: every form of the data of a scanner, the
 // coding, the limits on headers, the blank page, the file of the page. The BMP files are built here byte by byte, so the
 // expected pictures do not come from the code which reads them. The tool is tested by UnitTestsDocumentToolScan.
 

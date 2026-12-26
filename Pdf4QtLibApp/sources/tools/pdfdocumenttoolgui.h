@@ -145,7 +145,7 @@ public:
 
 /// The texts of the question, which a tool in the tab of a document asks, when the user saves the document while
 /// the tool holds work, which is not in the document yet (PDFDocumentToolGUI::getSaveQuestion; Edit Content, the
-/// frame edit-content-v2-save-prompt, zadani.md KE.3): Cancel, the save without the work of the tool, and the run of
+/// frame edit-content-v2-save-prompt, KE.3): Cancel, the save without the work of the tool, and the run of
 /// the tool followed by the save.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppToolSaveQuestion
 {
@@ -162,7 +162,7 @@ public:
 };
 
 /// What a tool with its own canvas says about a command of the document (PDFDocumentToolGUI::
-/// getDocumentCommandState; Edit Content, zadani_gui.md 4.20: the zoom, the pages, the clipboard and Find act in
+/// getDocumentCommandState; Edit Content: the zoom, the pages, the clipboard and Find act in
 /// the tool while its canvas is shown)
 enum class PDFAppToolCommandState
 {
@@ -498,7 +498,7 @@ public:
     /// Measure, Statistics, Object Inspector, Output Preview, Soft Proofing, Manage Certificates). Leaving it
     /// records the use (Recent tools) once per opening, when the user did something in it (markUsed, a change of
     /// a parameter of his, an export) or it was shown for 10 s (PDFDocumentToolShell::recordInteractiveUse).
-    /// Default: false - the use is the accepted result of a run (newapp_tools.md 3).
+    /// Default: false - the use is the accepted result of a run.
     virtual bool isInteractive() const;
 
     /// The values, which an interactive tool leaves as its last values (it has no accepted result, whose values would be
@@ -558,7 +558,7 @@ public:
     // ------------------------------------------------------------- tool with its own model and canvas (Edit Content)
 
     /// The Undo and Redo of a tool, which has its own history (Edit Content: the undo stack of its session over all
-    /// pages; zadani.md KE.2): the commands Undo and Redo, their keys and the buttons of the toolbar act on it instead
+    /// pages; KE.2): the commands Undo and Redo, their keys and the buttons of the toolbar act on it instead
     /// of the parameter model, and no composite target is made (it wins over hasDocumentUndoSteps). The shell reads
     /// it once, in enter() after attach and before the mode is entered: the target must exist then. Ownership: the
     /// GUI (the target is the GUI's child or a child of its child) - it lives as long as the GUI; the shell and the
@@ -570,7 +570,7 @@ public:
     /// as before. Read once by the shell in enter(). Default: PDFAppToolModeLayout::RIGHT_PANEL_WIDTH.
     virtual int getRightPanelStartWidth() const;
 
-    /// The state of a command of the document for this tool (PDFAppToolCommandState; zadani_gui.md 4.20, way 2).
+    /// The state of a command of the document for this tool (PDFAppToolCommandState).
     /// Asked by PDFAppDocumentTab::isCommandEnabled / executeCommand through the page and the shell while the tool
     /// is edited (during a run and a decision the commands of the tool are Disabled by the shell). Undo and Redo
     /// are never asked: the shell answers them itself (NotHandled - the handler of the document sends them to the
@@ -628,17 +628,16 @@ public:
     void updateDocumentCommands();
 
     /// The question before the document of the tab is saved while the tool holds work (PDFAppToolSaveQuestion;
-    /// zadani.md KE.3, zadani_gui.md 4.21). Asked by the handler of Save and Save As through the page and the shell
+    /// KE.3). Asked by the handler of Save and Save As through the page and the shell
     /// (PDFDocumentToolShell::requestSaveQuestion), only while the tool is edited and hasUnsavedWork. An invalid
     /// question = the save goes on without asking (the default, every tool until now).
     virtual PDFAppToolSaveQuestion getSaveQuestion() const;
 
-    /// The automatic refresh does not reload the document of the tab from its changed file now (zadani_gui.md 4.21,
-    /// "the document changed under the tool"; R3-6): the tool holds work, which belongs to the version of the
-    /// document it was made on (Edit Content: the edits of its session, which a reload would turn into a refused
-    /// Apply). PDFAppAutoRefresh asks the shown page of the tab (PDFAppPage::isDocumentReloadDeferred, the shell) at
-    /// each check and checks the file again later while it is true. Cheap, no side effects. Default: false (every
-    /// tool until now: a reload goes on as before).
+    /// The automatic refresh does not reload the document of the tab from its changed file now (R3-6):
+    /// the tool holds work, which belongs to the version of the document it was made on (Edit Content: the edits of
+    /// its session, which a reload would turn into a refused Apply). PDFAppAutoRefresh asks the shown page of the tab
+    /// (PDFAppPage::isDocumentReloadDeferred, the shell) at each check and checks the file again later while it is
+    /// true. Cheap, no side effects. Default: false (every tool until now: a reload goes on as before).
     virtual bool isDocumentReloadDeferred() const;
 
     /// The tool holds work, which a change of the document of the tab from OUTSIDE of the tool would make

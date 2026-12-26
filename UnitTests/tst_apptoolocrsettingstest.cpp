@@ -22,9 +22,8 @@
 
 // Recognize Text (OCR), stage O2, package PANEL: the Settings tab (the sections Recognition, Image
 // and Output), the profiles, the languages panel, the card of the phase and the toolbar part.
-// Expected values come from the frames (GUI_overhaul/ocr_tool/navrh.md) and the bounds of
-// PDFOCRConfiguration::validate; the rows that need a body of another package of the stage are
-// marked "needs <PACKAGE>".
+// Expected values come from the frames and the bounds of PDFOCRConfiguration::validate; the rows
+// that need a body of another package of the stage are marked "needs <PACKAGE>".
 
 #include "apptoolshellfixture.h"
 #include "applocaleguard.h"
@@ -2256,7 +2255,7 @@ void AppToolOcrSettingsTest::againSlotText()
     host.show();
     AppToolShellFixture::settle();
 
-    // Only with a result (navrh.md 1.5, item 3)
+    // Only with a result
     QVERIFY(panel->getAgainSlot()->isHidden());
     QVERIFY(addResult(&workspace, 0, pdf::PDFOCRPageState::Done, 1));
     AppToolShellFixture::settle();

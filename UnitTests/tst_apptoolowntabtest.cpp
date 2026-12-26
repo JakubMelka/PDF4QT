@@ -187,6 +187,7 @@ private Q_SLOTS:
     void closeAsksForInputs();
     void closeActivationRetiresTab();
     void closeAsksDuringRun();
+    void closeDuringRunAsksAboutList();
     void closeRefusedWhileDeciding();
     void quitAsksForInputs();
     void quitStopsRunWhenAsked();
@@ -696,6 +697,49 @@ void AppToolOwnTabTest::closeAsksDuringRun()
     tool->setHold(false);
 }
 
+void AppToolOwnTabTest::closeDuringRunAsksAboutList()
+{
+    // Owner 2026-12-26: a run can be made again, the list of the files is lost with the tab - the run is stopped and the
+    // question is the one about the list. Keep goes back to it, the status bar says, that the run has stopped.
+    AppToolOwnTabFixture fixture;
+    std::shared_ptr<OwnTabTestTool> tool = fixture.registerOwnTabTool(QStringLiteral("pages.merge"));
+    QVERIFY(tool);
+    pdf::PDFAppDocumentTab* documentTab = H::openReady(fixture, 2);
+    QVERIFY(documentTab);
+    QPointer<pdf::PDFAppToolTab> tab = fixture.createToolTab(QStringLiteral("pages.merge"), H::createList({ documentTab }));
+    QVERIFY(tab);
+    QPointer<pdf::PDFDocumentToolShell> shell = AppToolOwnTabFixture::getShell(tab);
+    tool->setHold(true);
+    shell->confirm();
+    QVERIFY(AppToolOwnTabFixture::waitFor([&tool]() { return tool->getHeldCount() == 1; }));
+    QCOMPARE(shell->getState(), pdf::PDFDocumentToolShell::State::Running);
+    QVERIFY(tab->getToolPage()->hasUnsavedWork());
+
+    pdftest::NestedEventLoopGuard loopGuard;
+    QCOMPARE(fixture.window->requestCloseTab(tab), pdf::PDFAppLeaveResult::Pending);
+    QVERIFY(!H::openDialog(QStringLiteral("toolLeaveRunningDialog")));
+    QVERIFY(H::answer(QStringLiteral("toolTabCloseDialog"), QStringLiteral("cancelButton")));
+    AppToolOwnTabFixture::settle();
+    QVERIFY(tab && shell);
+    QCOMPARE(shell->getState(), pdf::PDFDocumentToolShell::State::Editing);
+    QCOMPARE(tab->getInputList()->getCount(), 1);
+    const pdf::PDFAppDocumentStatusBar* statusBar = tab->findChild<pdf::PDFAppDocumentStatusBar*>();
+    QVERIFY(statusBar);
+    QCOMPARE(statusBar->getMessage(), QStringLiteral("The job was stopped. You can start it again."));
+
+    // The run again, now Discard: one question, the tab goes
+    QVERIFY(AppToolOwnTabFixture::waitFor([&tool]() { return tool->getHeldCount() == 0; }));
+    shell->confirm();
+    QVERIFY(AppToolOwnTabFixture::waitFor([&tool]() { return tool->getHeldCount() == 1; }));
+    QCOMPARE(fixture.window->requestCloseTab(tab), pdf::PDFAppLeaveResult::Pending);
+    QVERIFY(H::answer(QStringLiteral("toolTabCloseDialog"), QStringLiteral("closeTabButton")));
+    AppToolOwnTabFixture::settle();
+    QVERIFY(!tab);
+    QVERIFY(!H::openDialog(QStringLiteral("toolLeaveRunningDialog")));
+    QVERIFY(AppToolOwnTabFixture::waitFor([&tool]() { return tool->getHeldCount() == 0; }));
+    tool->setHold(false);
+}
+
 void AppToolOwnTabTest::closeRefusedWhileDeciding()
 {
     // F2: the open result dialog decides first, the tab stays
@@ -929,11 +973,12 @@ void AppToolOwnTabTest::quitStopsRunWhenAsked()
     // of the fix wave of the leave): the answer is final - a quit canceled by a later question (the
     // inputs of another tool tab, Cancel there) still closes the stopped tab; the other tab stays
     AppToolOwnTabFixture fixture;
-    std::shared_ptr<OwnTabTestTool> tool = fixture.registerOwnTabTool(QStringLiteral("pages.merge"));
+    std::shared_ptr<OwnTabTestTool> tool = fixture.registerOwnTabTool(QStringLiteral("convert.blank"), true);
     QVERIFY(tool);
+    QVERIFY(fixture.registerOwnTabTool(QStringLiteral("pages.merge")));
     pdf::PDFAppDocumentTab* documentTab = H::openReady(fixture, 2);
     QVERIFY(documentTab);
-    QPointer<pdf::PDFAppToolTab> running = fixture.createToolTab(QStringLiteral("pages.merge"), H::createList({ documentTab }));
+    QPointer<pdf::PDFAppToolTab> running = fixture.createToolTab(QStringLiteral("convert.blank"));
     QPointer<pdf::PDFAppToolTab> listed = fixture.createToolTab(QStringLiteral("pages.merge"), H::createList({ documentTab }));
     QVERIFY(running && listed);
     pdf::PDFDocumentToolShell* shell = AppToolOwnTabFixture::getShell(running);
@@ -1084,7 +1129,7 @@ void AppToolOwnTabTest::partialResultDialog()
 {
     // Q5 and 378:4376: an input left out by the run - the badge alert-triangle in amber, the
     // title, the subtitle, the fact Left out "<name> · <pages> pages", the amber callout with the
-    // reason of the core, no Then continue with (tools.md 9.3 point 12)
+    // reason of the core, no Then continue with
     AppToolOwnTabFixture fixture;
     QVERIFY(fixture.registerOwnTabTool(QStringLiteral("pages.merge")));
     pdf::PDFAppDocumentTab* first = H::openReady(fixture, 3);

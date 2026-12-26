@@ -540,7 +540,7 @@ void PDFAppToolDocumentPage::onCloseRequested(const PDFAppToolCloseRequest& requ
         m_host->showTransientMessage(requestCopy.statusMessage);
     }
 
-    // "Apply and Save" of the save question of the tool (zadani.md KE.3, zadani_gui.md 4.21): the result was kept in
+    // "Apply and Save" of the save question of the tool (KE.3): the result was kept in
     // this tab, the document is saved by the command the user gave. The save starts here, before the navigation:
     //  - this page is still the page of the tab and its tool is closed, so the handler of the save asks nobody (after
     //    the navigation it would ask the tool of "Then continue with" instead);

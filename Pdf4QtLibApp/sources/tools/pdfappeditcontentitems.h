@@ -54,8 +54,7 @@ class PDFAppEditContentItemArguments;
 class PDFAppEditContentRegistry;
 class PDFAppEditContentScene;
 
-// Edit Content, stage E1, package P11 (canvas); fix package FX2. Plan: zadani_gui.md 4.14 ("scene
-// items and lifetime"), 4.15 (table of the items, hit test), 4.24 (performance). This file: the
+// Edit Content, stage E1, package P11 (canvas); fix package FX2. This file: the
 // base of the items and the items of stage E1 with their entries; an item of a later stage is a
 // file of its package with its entry of the registry.
 
@@ -201,11 +200,11 @@ public:
     virtual void setDimmed(bool isDimmed);
     bool isDimmed() const { return m_isDimmed; }
 
-    /// The theme or the device pixel ratio changed: cached paths and pictures are dropped
-    /// (zadani_gui.md 4.15, 4.27). The default does nothing.
+    /// The theme or the device pixel ratio changed: cached paths and pictures are dropped.
+    /// The default does nothing.
     virtual void clearCache();
 
-    /// The point of the scene hits the shape of the item (zadani_gui.md 4.15 "hit": the text by
+    /// The point of the scene hits the shape of the item (the text by
     /// the rectangles of its lines, a path by its fill or by a band around its outline at least
     /// \p tolerance wide - 6 px of the screen in the units of the scene). The default tests the
     /// bounding rectangle and the clips (R6-9). An object hidden in the editor is hit only by a
@@ -244,7 +243,7 @@ protected:
     /// scale of the item in the scene)
     qreal getItemTolerance(qreal sceneTolerance) const;
 
-    /// Paints the gray dashed outline of a hidden object (zadani_gui.md 4.15) of the outline in item
+    /// Paints the gray dashed outline of a hidden object of the outline in item
     /// coordinates; the pen is cosmetic
     void paintHiddenOutline(QPainter* painter, const QPainterPath& outline) const;
 
@@ -580,7 +579,7 @@ private:
     QRectF m_box;
 };
 
-/// The overlay of the annotations and form fields of the page (zadani_gui.md 4.15, frames
+/// The overlay of the annotations and form fields of the page (frames
 /// -annotations-underlay / -annotations-hidden; item 1 of the fix package): their appearances
 /// drawn dimmed under the content, never selectable (it is no item of a node and accepts no
 /// events), shown while the option showAnnotations is on and Preview is off. The picture is
@@ -610,7 +609,7 @@ private:
     PDFInteger m_pageIndex = -1;
 };
 
-/// The one item of typing in a text object (zadani_gui.md 4.17; stage E2 - the base is the
+/// The one item of typing in a text object (stage E2 - the base is the
 /// scene's, package P22 derives its PDFAppEditContentTextEditItem from it). Ownership and
 /// lifetime, the contract between the scene, the view and the derived class:
 ///
@@ -621,8 +620,8 @@ private:
 ///   the one overlay, which accepts events (the rule "an overlay accepts no events" of the overlay
 ///   entry has this one exception).
 /// - **Permanent:** created with the scene, hidden while nothing is typed in, never deleted or
-///   created again before the scene ends (the end of the canvas: order 1 and 2 of zadani_gui.md
-///   4.14; a change of the language keeps the canvas). The scene owns it. Not a QObject; it keeps
+///   created again before the scene ends (the end of the canvas: order 1 and 2 of the destruction;
+///   a change of the language keeps the canvas). The scene owns it. Not a QObject; it keeps
 ///   the context only as a QPointer and holds node identifiers, never pointers to other items.
 /// - **Typing:** PDFAppEditContentScene::beginTyping shows it, gives it the focus of the scene and
 ///   hides the item of the text object; endTyping hides it, takes the focus away and shows the item
@@ -644,14 +643,14 @@ private:
 ///   the routed commands of the application of the scope Canvas (Ctrl+A / C / X / V, Delete: the
 ///   active tool answers them first, PDFAppEditContentTool::getApplicationCommandState) and except
 ///   Esc (it goes to the tool and the shell: it ends typing). Tab and Shift+Tab are taken by the
-///   view and do nothing (zadani_gui.md 4.17: no character, no walk of the objects; QGraphicsItem
+///   view and do nothing (no character, no walk of the objects; QGraphicsItem
 ///   would give them to the focus chain of the scene, never to keyPressEvent).
 /// - **Mouse:** while typing lasts, the view offers every press (not the middle button, which pans)
 ///   to isTypingHit first: true - this item gets the press and, until the release, the moves and the
 ///   release (typingMouse...; the tool gets none of them); a double click inside gets
 ///   typingMouseDoubleClick. False - the view ends typing (PDFAppEditContentScene::endTyping,
 ///   typingEnded is emitted), then the press goes to the active tool as without typing (a click
-///   outside of the text selects the object under the pointer, zadani_gui.md 4.17). The mouse hooks
+///   outside of the text selects the object under the pointer). The mouse hooks
 ///   are called from the view at the end of its handler: they may run code of the application (the
 ///   controller of typing), the view touches nothing after them.
 /// GUI thread.
@@ -692,7 +691,7 @@ public:
     virtual void typingContentChanged(const PDFContentChange& change);
 };
 
-/// The entries of this file for the registry: the items of stage E1 (zadani_gui.md 4.15, the
+/// The entries of this file for the registry: the items of stage E1 (the
 /// table: path, clipping path, text line, image, shading as a picture, form use, group, opaque)
 /// and the overlay of the annotations
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentItems

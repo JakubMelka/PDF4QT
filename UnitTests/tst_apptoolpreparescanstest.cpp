@@ -20,14 +20,14 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Prepare Scanned Pages (pages.prepare-scans) in the application, joint stage O5 + O6 + O8 (GUI_overhaul/ocr_tool/
-// o5_o6_o8_plan.md), the skeleton of K12: the tool is registered with the others (stage O7), its page opens in the
-// document tab and closes, the hooks of the shell follow the session of the tool (a scripted session stands in for the
-// core, as the tests of the packages PREPPAGE and PREPVIEWS do), a run gets its own tool with the plan of the session,
-// an assistant is not offered the tool. The expected texts are the texts of the frames convert-prepare-scans* (navrh.md
-// 2.12). The package PREPPAGE adds its rows here (frames r1.0, r1.1, r1.4, r1.5, the lists of r1.6): the canvas host,
-// the current page, the toolbar and its menus, the detection, the page list, the canvas with its drags and keys, the
-// right panel, the status texts and the deletion order. No row reads a model or a file outside of its temporary folder.
+// Prepare Scanned Pages (pages.prepare-scans) in the application, joint stage O5 + O6 + O8, the skeleton of K12: the
+// tool is registered with the others (stage O7), its page opens in the document tab and closes, the hooks of the shell
+// follow the session of the tool (a scripted session stands in for the core, as the tests of the packages PREPPAGE and
+// PREPVIEWS do), a run gets its own tool with the plan of the session, an assistant is not offered the tool. The
+// expected texts are the texts of the frames convert-prepare-scans*. The package PREPPAGE adds its rows here (frames
+// r1.0, r1.1, r1.4, r1.5, the lists of r1.6): the canvas host, the current page, the toolbar and its menus, the
+// detection, the page list, the canvas with its drags and keys, the right panel, the status texts and the deletion
+// order. No row reads a model or a file outside of its temporary folder.
 
 #include "apptoolshellfixture.h"
 #include "toolkeystester.h"
@@ -3187,7 +3187,7 @@ void AppToolPrepareScansTest::detectionLockIsOnePredicate()
 
 void AppToolPrepareScansTest::canvasZoomKeysAndCommands()
 {
-    // B-1 (the rules of the canvas of Recognize Text, navrh.md line 95): Fit is the start; "+" / "−" zoom by ZOOM_STEP,
+    // B-1 (the rules of the canvas of Recognize Text): Fit is the start; "+" / "−" zoom by ZOOM_STEP,
     // "0" fits the page; the zoom commands of the application act on the page view, the zoom item of the status bar shows
     // its factor; a page larger than the view has scroll bars; the bounds hold; the keys of the page work at a zoom; the
     // table view has no zoom; a new revision fits the page again

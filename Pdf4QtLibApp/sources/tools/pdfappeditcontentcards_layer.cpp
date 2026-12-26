@@ -61,7 +61,7 @@ class PDFAppEditContentLayerCardsHelper
 public:
     PDFAppEditContentLayerCardsHelper() = delete;
 
-    /// The widths of the combo boxes (frame 0.3 of pe4_figma_texts.md: Initial state 150, Layer 170)
+    /// The widths of the combo boxes (Initial state 150, Layer 170)
     static constexpr int COMBO_WIDTH = 150;
     static constexpr int LAYER_COMBO_WIDTH = 170;
 
@@ -234,7 +234,7 @@ public:
     }
 
     /// A name typed and not confirmed: RenameLayer of the layer the field was filled for (before Undo, Apply, a switch
-    /// of the page or of the tool - zadani_gui.md 4.19, R20-4); executed now
+    /// of the page or of the tool - R20-4); executed now
     virtual void commitPendingEdit() override
     {
         PDFAppEditContentContext* context = getContext();

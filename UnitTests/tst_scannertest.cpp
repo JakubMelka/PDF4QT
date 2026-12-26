@@ -20,9 +20,9 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// PDFScannerService with the fake scanner (GUI_overhaul/newapp_tools_scan.md 6.2, 7, 9.2): the search, the pages one by
-// one, every error, the stop, two users, a driver which does not answer, the end with its limit. The codes of the
-// errors of the backends of Windows and Linux are added by their packages.
+// PDFScannerService with the fake scanner: the search, the pages one by one, every error, the stop, two users, a driver
+// which does not answer, the end with its limit. The codes of the errors of the backends of Windows and Linux are added
+// by their packages.
 
 #include "pdfscannerservice.h"
 #include "testscannerbackend.h"

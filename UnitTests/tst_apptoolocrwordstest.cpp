@@ -24,7 +24,7 @@
 // arbiter (PDFAppOcrCanvasArbiter: the mode first, the hit order, the grab), the hit providers Word and Handle, the
 // mark of the current word of the review cursor, the popup at the word (frames 65 - 68), the modes Edit box and Add
 // text line and the dialog Insert word after (frames 70 - 73), the menu items, the accessible words and the deletion
-// order. Expected values come from the frames (GUI_overhaul/ocr_tool/navrh.md 2.4), the contracts of the headers and
+// order. Expected values come from the frames, the contracts of the headers and
 // hand-made pages: a page of 200 x 100 points, words at known rectangles, the mapping of the view written by hand.
 
 #include "apptoolshellfixture.h"

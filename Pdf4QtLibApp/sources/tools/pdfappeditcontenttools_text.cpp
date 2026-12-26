@@ -182,7 +182,7 @@ bool PDFAppEditContentTextEditTool::keyPress(QKeyEvent* event)
 {
     if (event->key() == Qt::Key_Escape)
     {
-        // Esc ends typing, the changes stay (zadani_gui.md 4.17); a value typed into a card and not confirmed is a step
+        // Esc ends typing, the changes stay; a value typed into a card and not confirmed is a step
         // of the characters it was typed for, before typing ends (R10-11; its slots may close the tool)
         getContext()->commitPendingEdits();
         if (!isAlive())
@@ -449,9 +449,9 @@ bool PDFAppEditContentTextTool::keyPress(QKeyEvent* event)
 
     if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && !editor->isTyping() && !editor->isNewTextPending())
     {
-        // Contract 9, item 4 (decisions 17 - 19 of pe6_packages.md): Enter on a selected object edits it as Enter of the
+        // Contract 9, item 4: Enter on a selected object edits it as Enter of the
         // tool Select does - the tool Select takes the key (the controller outlives this tool, which the switch ends);
-        // with nothing selected a new text by the keyboard: a line in the middle of the visible part (zadani_gui.md 4.23)
+        // with nothing selected a new text by the keyboard: a line in the middle of the visible part
         if (!getContext()->getSelection()->isEmpty())
         {
             // More objects: no new text and no edit (Enter of Select does nothing for them either)

@@ -47,7 +47,7 @@ class PDFAppDocumentTab;
 class PDFMessageBox;
 
 /// Reading of a changed file for the automatic refresh (worker thread, no widgets):
-/// the file is read whole and parsed as at the opening (step3_large_documents.md),
+/// the file is read whole and parsed as at the opening,
 /// unless its bytes are the bytes of the document (the own save, a touch).
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppAutoRefreshReader
 {
@@ -192,7 +192,7 @@ private:
     /// The check waits: an own save writes the file, a blocking operation (a tool, a
     /// result waiting for the decision of the user) holds the document as it is, or the
     /// shown page of the tab holds work made on this version of the document (an open
-    /// tool, PDFAppPage::isDocumentReloadDeferred; Edit Content, zadani_gui.md 4.21) -
+    /// tool, PDFAppPage::isDocumentReloadDeferred; Edit Content) -
     /// not for the question after a refused save (askAboutChangedFile)
     bool isCheckDeferred(const PDFAppDocument* document) const;
     void showUnsavedDialog(const PDFAppAutoRefreshReader::Result& result);

@@ -20,8 +20,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content, stage E1, package P13: the cards of the right panel and their stack (zadani_gui.md 4.19;
-// zadani_overeni.md 8: the fixed order of the cards, Mixed, the rebuild from the event loop, the value typed and not
+// Edit Content, stage E1, package P13: the cards of the right panel and their stack (the
+// fixed order of the cards, Mixed, the rebuild from the event loop, the value typed and not
 // confirmed before Undo). The context of each test has its own registry with the entries of P13 only, over a page
 // written by hand; the expected values come from the content of the page (ISO 32000-2: re, rg / RG / k / G, w) and
 // from the frames of Figma, never from a run.
@@ -262,7 +262,7 @@ public:
         return pdf::PDFAppEditContentGeometryHelper::getPageBoundingBox(context, node);
     }
 
-    /// The identifiers are in the order of PDFAppEditContentCardIds::getOrder (the fixed order of 4.19)
+    /// The identifiers are in the order of PDFAppEditContentCardIds::getOrder (the fixed order)
     static bool isInFixedOrder(const QStringList& ids)
     {
         for (int i = 1; i < ids.size(); ++i)
@@ -442,7 +442,7 @@ private Q_SLOTS:
     void sectionStateSurvivesRebuild();
     void retireInsideOfAClick();
 
-    // Fix package FX3B (pe1_fixes.md FX3 items 1, 8, 9; review R7, R5-6)
+    // Fix package FX3B (review R7, R5-6)
     void paintSwitchesOfPaths();
     void paintSwitchOfTextRefused();
     void commandsTakeTheWholeSelection();
@@ -470,7 +470,7 @@ void AppToolContentCardsTest::initTestCase()
 
 void AppToolContentCardsTest::cardsOfTheState()
 {
-    // zadani_gui.md 4.19 and the frames: a path - Selection, Fill and stroke, Transparency, Position and size, Arrange; an
+    // The cards by the frames: a path - Selection, Fill and stroke, Transparency, Position and size, Arrange; an
     // image-less selection of a path without a paint is not possible here; nothing - Selection, Arrange (-nothing-
     // selected); Preview - only Preview (-preview); Keyboard - only Selection of P13 (-keyboard); a page with an
     // annotation and nothing selected - also Annotations and fields (-annotations-underlay); always in the fixed order
@@ -505,7 +505,7 @@ void AppToolContentCardsTest::cardsOfTheState()
 
 void AppToolContentCardsTest::rebuildFromTheEventLoop()
 {
-    // A change only schedules the rebuild: the cards change, when the event loop runs (zadani_gui.md 4.19)
+    // A change only schedules the rebuild: the cards change, when the event loop runs
     using H = ContentCardsHelper;
     ContentCardsSetup setup(H::createDocument());
     QVERIFY(setup.open());
@@ -1173,7 +1173,7 @@ void AppToolContentCardsTest::transparencyRowsOfOtherPackages()
 
 void AppToolContentCardsTest::pendingValueCommittedBeforeUndo()
 {
-    // zadani_gui.md 4.19: before Undo (and a page switch, Apply, a change of the tool) the GUI commits the value typed
+    // Before Undo (and a page switch, Apply, a change of the tool) the GUI commits the value typed
     // and not confirmed - as its own command
     using H = ContentCardsHelper;
     ContentCardsSetup setup(H::createDocument());
@@ -1233,7 +1233,7 @@ void AppToolContentCardsTest::positionAndSize()
     QCOMPARE(x->value(), 100.0);
     QCOMPARE(w->value(), 20.0);
 
-    // Stage E3 (zadani.md 12.2): X and Y move the object, W and H resize it - the command says which (a resize goes
+    // Stage E3: X and Y move the object, W and H resize it - the command says which (a resize goes
     // into the coordinates of a path and keeps its line width, a move into its matrix)
     const pdf::PDFContentUndoStack* undoStack = setup.context->getSession()->getUndoStack();
     H::enter(x, QStringLiteral("50"));
@@ -1281,7 +1281,7 @@ void AppToolContentCardsTest::rotationAndFlip()
     QVERIFY(setup.settle());
     setup.find<QToolButton>("editContentFlipHorizontally")->click();
     const pdf::PDFContentDisplayState state = H::getState(setup.context, paths[1]);
-    // Changed expectation (stage E3, zadani.md 12.2: a flip is a resize, which goes into the coordinates of a path; it
+    // Changed expectation (stage E3: a flip is a resize, which goes into the coordinates of a path; it
     // was the matrix m11 = -1): the matrix stays 1, the rectangle "100 100 20 20 re" is mirrored about x = 110 by
     // D = [-1 0 0 1 220 0] - the origin (120, 100), the width -20 (ISO 32000-2, 8.5.2.1: re is not normalized)
     QCOMPARE(state.matrix.m11(), 1.0);
@@ -1290,7 +1290,7 @@ void AppToolContentCardsTest::rotationAndFlip()
     QCOMPARE(flipped, QRectF(120, 100, -20, 20));
     QVERIFY(H::isSame(H::box(setup.context, paths[1]), QRectF(100, 100, 20, 20)));
 
-    // Stage E3 (zadani.md 12.2): a flip is a resize by -1 (it goes into the coordinates of a path, once the package of
+    // Stage E3: a flip is a resize by -1 (it goes into the coordinates of a path, once the package of
     // the shapes sets the function of the resize); a rotation is no resize
     const pdf::PDFContentUndoStack* undoStack = setup.context->getSession()->getUndoStack();
     QCOMPARE(undoStack->getUndoText(), QStringLiteral("Resize 1 Object(s)"));
@@ -1303,7 +1303,7 @@ void AppToolContentCardsTest::rotationAndFlip()
 void AppToolContentCardsTest::arrangeAlignToTheKey()
 {
     // Align left of A and B with B as the key object (selected last): A moves to the left edge of B, 100
-    // (zadani_jadro.md 4.13: to the key object); the buttons need two objects, Center on page one
+    // (to the key object); the buttons need two objects, Center on page one
     using H = ContentCardsHelper;
     ContentCardsSetup setup(H::createDocument());
     QVERIFY(setup.open());
@@ -1418,7 +1418,7 @@ void AppToolContentCardsTest::annotationsAndPreview()
 
 void AppToolContentCardsTest::sectionStateSurvivesRebuild()
 {
-    // The expanded state lives in the context (zadani_gui.md 4.26: not stored): a new stack (a change of the language)
+    // The expanded state lives in the context (not stored): a new stack (a change of the language)
     // shows the section expanded again
     using H = ContentCardsHelper;
     ContentCardsSetup setup(H::createDocument());
@@ -1462,9 +1462,9 @@ void AppToolContentCardsTest::retireInsideOfAClick()
 
 void AppToolContentCardsTest::paintSwitchesOfPaths()
 {
-    // FX3 item 1 (zadani_gui.md 4.19 "for each color: a check box"; set_appearance with fill / stroke): A "re B" fills
-    // and strokes - a click on Fill switches its fill off (S, ISO 32000-2 Table 59), one undo step; the fields of the
-    // switched-off fill stay shown and are disabled. A and C (C strokes only): Fill is partly checked, a click fills both.
+    // FX3 item 1 (set_appearance with fill / stroke): A "re B" fills and strokes - a click on Fill switches its fill
+    // off (S, ISO 32000-2 Table 59), one undo step; the fields of the switched-off fill stay shown and are disabled. A
+    // and C (C strokes only): Fill is partly checked, a click fills both.
     using H = ContentCardsHelper;
     ContentCardsSetup setup(H::createDocument());
     QVERIFY(setup.open());
@@ -1490,7 +1490,7 @@ void AppToolContentCardsTest::paintSwitchesOfPaths()
     QVERIFY(!setup.find<pdf::PDFDoubleSpinBox>("editContentFillValue2")->isEnabled());
 
     // On again: B. The second switch of the same objects merges with the first (PDFContentCommand::mergeWith: the same
-    // nodes and fields, the last value wins - pe1fx1_state.md), so it is still one undo step; Undo returns the B of the
+    // nodes and fields, the last value wins), so it is still one undo step; Undo returns the B of the
     // content
     fill->click();
     QVERIFY(H::getPaint(setup.context, paths[0]).fill && H::getPaint(setup.context, paths[0]).stroke);
@@ -1524,8 +1524,8 @@ void AppToolContentCardsTest::paintSwitchesOfPaths()
 void AppToolContentCardsTest::paintSwitchOfTextRefused()
 {
     // A text object of two shows of the modes 0 (fill) and 1 (stroke, ISO 32000-2 Table 104): Fill is partly checked; a
-    // click would give the shows the modes 0 and 2 - one text cannot have two modes by one switch, the core refuses
-    // (pe1fx1_state.md); the refusal is told by the context (commandRefused) and the check box shows the state again
+    // click would give the shows the modes 0 and 2 - one text cannot have two modes by one switch, the core refuses;
+    // the refusal is told by the context (commandRefused) and the check box shows the state again
     using H = ContentCardsHelper;
     ContentCardsSetup setup(H::createContentDocument(QByteArrayLiteral("BT /F1 12 Tf 20 100 Td (A) Tj 1 Tr (B) Tj ET\n"), true));
     QVERIFY(setup.open());
@@ -1654,7 +1654,7 @@ void AppToolContentCardsTest::lockedObjectsLeftAlone()
     QVERIFY(setup.settle());
     QVERIFY(!setup.find<QToolButton>("editContentArrange_obj-align-left")->isEnabled());
 
-    // Changed expectation (stage E3, zadani.md 12.2: a flip is a resize, which goes into the coordinates of a path; it
+    // Changed expectation (stage E3: a flip is a resize, which goes into the coordinates of a path; it
     // was the matrix m11 = -1 of A): A "10 10 50 30 re" is mirrored about its center x = 35 by D = [-1 0 0 1 70 0] (its
     // override sets the opacity only) - the origin (60, 10), the width -50; the locked B is left alone
     setup.find<QToolButton>("editContentFlipHorizontally")->click();
@@ -1844,7 +1844,7 @@ void AppToolContentCardsTest::rotatedPageDirections()
     QVERIFY(setup.settle());
     setup.find<QToolButton>("editContentFlipHorizontally")->click();
     const pdf::PDFContentDisplayState state = H::getState(setup.context, paths[0]);
-    // Changed expectation (stage E3, zadani.md 12.2: a flip is a resize, which goes into the coordinates of a path; it
+    // Changed expectation (stage E3: a flip is a resize, which goes into the coordinates of a path; it
     // was m22 = -1): the mirror of the page y about the center 115 of the box, T = [1 0 0 -1 0 230], composed with the
     // move M = [1 0 0 1 0 90] of A: D = M x T x M^-1 = [1 0 0 -1 0 50] - "10 10 50 30 re" becomes the origin (10, 40)
     // and the height -30; the matrix of the state stays [1 0 0 1 0 90]
@@ -2012,7 +2012,7 @@ void AppToolContentCardsTest::rotationOfObjectsInGroupsIsOneCommand()
 
 void AppToolContentCardsTest::rotationOfHundredThousandIsOneCommand()
 {
-    // zadani_gui.md 4.24, FX3B request 2: 100 000 selected rectangles 2 x 1 (MAXIMUM_NODES_OF_COMMAND of the core), Rotation
+    // FX3B request 2: 100 000 selected rectangles 2 x 1 (MAXIMUM_NODES_OF_COMMAND of the core), Rotation
     // 90 - one command, one modelChanged, one undo step (counted, not timed; before: 100 000 Transform commands in a
     // macro). Each turns about its own center (x + 1, y + 0.5): the box (x y 2 1) becomes (x + 0.5, y - 0.5, 1, 2) - the
     // first (0 10) and the last (59 176) rectangle by hand (i = 99 999: x = 99 999 mod 190 = 59, y = 10 + 526 mod 180 = 176).

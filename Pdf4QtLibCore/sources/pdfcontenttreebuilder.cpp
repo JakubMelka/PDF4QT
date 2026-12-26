@@ -20,8 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content, stage E0, package P02 (tree and state): the builder of the content tree
-// (GUI_overhaul/edit_tool/zadani_jadro.md 4.2, 4.3; zadani_overeni.md 6.1 - 6.3).
+// Edit Content, stage E0, package P02 (tree and state): the builder of the content tree.
 //
 // How the tree is made. The processor interprets the content; the builder listens to every
 // operation of the content of the container (never of a glyph procedure, a form or a pattern cell)
@@ -130,7 +129,7 @@ public:
     /// The whole content: the streams joined by one line feed (ISO 32000-2, 7.8.2)
     QByteArray getContent() const;
 
-    /// The fingerprint of the content (zadani_jadro.md 4.2, 4.6): a hash of the decoded bytes of
+    /// The fingerprint of the content: a hash of the decoded bytes of
     /// the streams and of the references of the resource dictionaries
     QByteArray computeFingerprint(const PDFDocument* document) const;
 
@@ -1435,8 +1434,7 @@ void PDFContentTreeBuilderProcessor::performMarkedContentBegin(const QByteArray&
 bool PDFContentTreeBuilderProcessor::isContentKindSuppressed(ContentKind kind) const
 {
     // Nothing is painted. A form is never entered by Do; the public processForm of the content
-    // of a form container asks before its first operation (pe0_skeleton_notes.md, section 5,
-    // contradiction 1).
+    // of a form container asks before its first operation.
     if (kind == ContentKind::Forms)
     {
         return m_isContentEntered;

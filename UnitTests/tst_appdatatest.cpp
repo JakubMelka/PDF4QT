@@ -779,7 +779,7 @@ void AppDataTest::catalogTools()
         }
     }
 
-    // tools.md 4.7: 18 available, 25 unavailable, 3 without a document (Manage Pages is available
+    // 18 available, 25 unavailable, 3 without a document (Manage Pages is available
     // for a locked document since step 3b of phase 2, plan 4.5: only its output This document is
     // Disabled - a locked document is a source of a new PDF)
     // (the OCR stages O8 and O6: Prepare Scanned Pages changes the document - unavailable; Batch Recognize Text has no
@@ -789,11 +789,11 @@ void AppDataTest::catalogTools()
     QCOMPARE(noDocument, 4);
     QCOMPARE(pdf::PDFDocumentToolCatalog::findTool(u"pages.manage")->getLockedAccess(), pdf::PDFDocumentToolLockedAccess::Available);
 
-    // newapp_navigation.md 3: Merge, Interleave Pages, Manage Pages, Compare,
+    // The tools with their own tab: Merge, Interleave Pages, Manage Pages, Compare,
     // Manage Certificates, Images to PDF, and Blank PDF in its tab "New document"
     // (Figma 337:1976, K1 of the plan of step 2 of phase 2)
     // (and Batch Recognize Text of the OCR stage O6, frames convert-ocr-batch*: 7 + 1; and Scan to PDF without a
-    // document, plan newapp_tools_scan.md 6.5: 8 + 1)
+    // document: 8 + 1)
     QCOMPARE(ownTabs, 9);
     QVERIFY(pdf::PDFDocumentToolCatalog::findTool(QStringLiteral("convert.scan"))->hasOwnTab());
     QVERIFY(pdf::PDFDocumentToolCatalog::findTool(QStringLiteral("convert.ocr-batch"))->hasOwnTab());
@@ -974,7 +974,7 @@ void AppDataTest::catalogLookup()
 
 void AppDataTest::catalogKeywords()
 {
-    // Every tool has keywords (newapp_tools.md 2): lower case English, no empty
+    // Every tool has keywords: lower case English, no empty
     // or duplicate items, its English title matches its keywords or title
     for (const pdf::PDFDocumentToolCatalogEntry& tool : pdf::PDFDocumentToolCatalog::getTools())
     {
@@ -992,7 +992,7 @@ void AppDataTest::catalogKeywords()
         QVERIFY(tool.getTranslatedKeywords().isEmpty());
     }
 
-    // Samples of tools.md: Merge is found by join, combine and bind
+    // Merge is found by join, combine and bind
     const QStringList mergeKeywords = pdf::PDFDocumentToolCatalog::findTool(u"pages.merge")->getKeywords();
     QVERIFY(mergeKeywords.contains(QStringLiteral("join")));
     QVERIFY(mergeKeywords.contains(QStringLiteral("combine")));

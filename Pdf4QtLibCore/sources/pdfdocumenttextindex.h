@@ -42,10 +42,10 @@ class PDFDocument;
 class PDFOperationControl;
 class PDFOptionalContentActivity;
 
-/// Text layout of the whole document (newapplication.md 2, step 3 plan 1.1): it is
-/// built in a worker thread from a snapshot of the document (build), immutable
-/// afterwards and shared by the search panel of the document tab, the speech and
-/// MCP (std::shared_ptr<const PDFDocumentTextIndex>). The index is valid for the
+/// Text layout of the whole document: it is built in a worker thread from a snapshot
+/// of the document (build), immutable afterwards and shared by the search panel of
+/// the document tab, the speech and MCP (std::shared_ptr<const
+/// PDFDocumentTextIndex>). The index is valid for the
 /// version of the document it was built from; the owner keeps it, when a change of
 /// the document does not touch the page contents.
 ///

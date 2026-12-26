@@ -38,7 +38,7 @@ namespace pdf
 
 class PDFDatabaseError;
 
-/// One forward and additive step of the schema (newapp_storage.md 5). The SQL of
+/// One forward and additive step of the schema. The SQL of
 /// a released version is never changed, a change of the schema is a new migration
 /// (a new schema version, whose database file is pdf4qt-<version>.db - O19).
 class PDF4QTLIBAPPSHARED_EXPORT PDFDatabaseMigration

@@ -41,9 +41,9 @@ class PDFAppEditContentContext;
 class PDFAppEditContentRegistry;
 class PDFAppToolPanelPopup;
 
-// Edit Content, stage E1, package P12. Plan: zadani_gui.md 4.18 ("the context menu of a row and
-// of an object on the canvas is the same"), 4.20 (menus), 4.16 ("rows, whose function comes in
-// a later stage, are hidden"); the frames -objects-context-menu, -menus-view.
+// Edit Content, stage E1, package P12. The context menu of a row and of an object on the canvas
+// is the same; rows, whose function comes in a later stage, are hidden. The frames
+// -objects-context-menu, -menus-view.
 
 /// Builds the menus of the tool from the action entries of the registry and shows them.
 ///

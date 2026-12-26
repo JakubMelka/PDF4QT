@@ -30,7 +30,7 @@ namespace pdf
 
 class PDFAppEditContentRegistry;
 
-// Edit Content, stage E1, package P13 (cards). Plan: zadani_gui.md 4.19, the rows Position and
+// Edit Content, stage E1, package P13 (cards). The rows Position and
 // size (X, Y, W, H, Rotation, the flips, Matrix; command Transform) and Arrange (Align 3 x 3,
 // Distribute 2 x 2, Match size, Order, Group, Path operations from stage E3; commands Transform,
 // Reorder, Group through the actions of PDFAppEditContentActionIds); the frames -transform,

@@ -608,7 +608,7 @@ void AppShortcutsTest::userShortcuts()
 
 void AppShortcutsTest::unavailableRows()
 {
-    // The table of the reasons (shortcuts_dialog_figma_state.md): what cannot run now is gray, never hidden
+    // The table of the reasons: what cannot run now is gray, never hidden
     using H = ShortcutsTestHelper;
     AppDocumentFixture fixture;
     pdf::PDFAppDocumentTab* tab = H::openReady(fixture, AppDocumentSamples::annotations(fixture.folder()));

@@ -27,8 +27,8 @@
 // =====================================================================================================================
 //
 // (The files, which carry this contract, are a card, an editor, resources and documents, not headers: it is written
-// here, in the test, which proves it, and step by step in GUI_overhaul/phase2_briefs/pe7_p71c.md. The fonts are the
-// contracts 2 - 5 of pdfcontentfontembedding.h and pdfcontentfonts.h.)
+// here, in the test, which proves it. The fonts are the contracts 2 - 5 of pdfcontentfontembedding.h and
+// pdfcontentfonts.h.)
 //
 // WHAT THE CORE GIVES. A new text, and a character the font of an edited text cannot write, is written in an
 // EMBEDDED SUBSET OF A TRUETYPE FONT (a Type 0 font: its glyphs are outlines, every rendering mode of ISO 32000-2,
@@ -120,8 +120,8 @@
 //     (resources/help/tool-edit-content.md: the font of a new text; one sentence, that a text of a document saved
 //     earlier gets a second subset of the same font instead of an extended one), resources/mcp/docs/tools/edit.md (the
 //     fonts of a new text, the rendering modes of a new text, convert_text_to_paths), NOTES.txt (the entry 9.2.3 /
-//     9.6.4), arch/content-editing.md (the line 3 and the bullet "Fonts of new text"; the file stays under 10 KB),
-//     roadmap/tools.md (its lines about stage E7). What's New does not name
+//     9.6.4), arch/content-editing.md (the line 3 and the bullet "Fonts of new text"; the file stays under 10 KB).
+//     What's New does not name
 //     the font of a new text and is not changed. The rows, which read these files: helpKeyboardSectionMatchesKeyTable
 //     and the other rows of UnitTestsAppToolContentHelp (the topic), UnitTestsAppMcpEditDocs (edit.md: every example
 //     and every error text of it runs against the tool) - both programs pass unchanged after the edits.

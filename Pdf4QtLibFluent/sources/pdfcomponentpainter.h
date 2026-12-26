@@ -54,7 +54,7 @@ namespace pdf
 /// same function draws the widget (in its paint event), the samples of the
 /// gallery (every variant without the mouse), the delegates of the views and
 /// the probes of the tests. This class is the single place with the geometry
-/// constants of the cards of the specification (components_spec.md).
+/// constants of the cards of the specification.
 ///
 /// All functions tolerate a null painter, an empty or negative rectangle, empty
 /// texts, unknown icon names and invalid values of the enumerations. They turn
@@ -169,7 +169,7 @@ public:
     /// first strong character (rules P2 and P3 of UAX #9, as the isolate FSI),
     /// left-to-right for a text without a strong character (numbers, dates).
     ///
-    /// Texts of the components are of two kinds (components.md 6.6). A text of
+    /// Texts of the components are of two kinds. A text of
     /// the user interface (a label, a title, a translated message) has the base
     /// direction of the component (\p State::direction). A text, which is data
     /// (a name of a file, a path, a name of a person, a version, a number, a
@@ -191,7 +191,7 @@ public:
     static void drawDataText(QPainter* painter, const QRectF& rect, int flags, const QString& text, const QFont& font, const QColor& color,
                              Qt::LayoutDirection direction = Qt::LayoutDirectionAuto);
 
-    /// Kind of a text of a component (components.md 6.6)
+    /// Kind of a text of a component
     enum class TextKind
     {
         Interface,  ///< Text of the user interface: the base direction of the component

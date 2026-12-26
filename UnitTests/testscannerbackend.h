@@ -37,8 +37,8 @@
 
 class QThread;
 
-/// THE FAKE SCANNER of every test of Scan to PDF (GUI_overhaul/newapp_tools_scan.md 9.1): the backend of
-/// PDFScannerService without a system, a driver and a wait. No test looks for a real scanner.
+/// THE FAKE SCANNER of every test of Scan to PDF: the backend of PDFScannerService without a system, a
+/// driver and a wait. No test looks for a real scanner.
 ///
 /// It is set before a scan and may be changed while it runs, from the thread of the test; the functions of the backend
 /// come from the threads of the service, everything is under one lock. NO SLEEP IN A TEST: where a driver takes its

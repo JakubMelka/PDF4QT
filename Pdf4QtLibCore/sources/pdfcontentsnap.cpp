@@ -363,7 +363,7 @@ PDFContentSnapIndexPointer PDFContentSnapIndex::create(const PDFContentContainer
     }
 
     // The nodes with a box of the builder and the segments of the paths decide a complex page (boxes only) before
-    // anything is measured (zadani.md QE.10: 20 000 objects or 500 000 segments of paths)
+    // anything is measured (QE.10: 20 000 objects or 500 000 segments of paths)
     const std::vector<const PDFContentNode*> nodes = Builder::getCandidateNodes(*root);
     size_t boxCount = 0;
     size_t segmentCount = 0;

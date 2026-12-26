@@ -404,7 +404,7 @@ QList<PDFRowDelegate::Action> PDFAppRecentDelegate::getActions(const QStyleOptio
         return QList<Action>();
     }
 
-    // Workspaces are not pinned (newapp_storage.md 4 has no pinned workspaces):
+    // Workspaces are not pinned (the database has no pinned workspaces):
     // the model gives them no star (StarVisibleRole), the library leaves out the action
     QList<Action> actions = BaseClass::getActions(option, index);
     for (Action& action : actions)

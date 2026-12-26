@@ -21,8 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E5: the reading order on the canvas. The contract (10) is the head comment of
-// pdfappeditcontentreadingorder.h; the texts and measures of the frame -structure-reading-order: pe5_figma_texts.md,
-// section 3.
+// pdfappeditcontentreadingorder.h; the texts and measures are those of the frame -structure-reading-order.
 
 #include "pdfappeditcontentreadingorder.h"
 
@@ -714,7 +713,7 @@ private:
 };
 
 /// The link of the overlay to the service: a QObject child of the scene, which forwards the signal of the service to
-/// the item (the item is no QObject, zadani_gui.md 4.14). The scene deletes its items before its children: the item
+/// the item (the item is no QObject). The scene deletes its items before its children: the item
 /// clears the pointer in its destructor.
 class PDFAppEditContentReadingOrderLink : public QObject
 {

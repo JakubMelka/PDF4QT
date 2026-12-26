@@ -44,10 +44,9 @@ struct PDFContentEditSnapshot;
 
 // Edit Content, stage E7, package P71b: a new text, and a character the font of an edited text cannot write, in an
 // embedded subset of a font with TrueType outlines - the font objects, what the document writer writes of them, how
-// they travel. Plan: zadani.md 12.1 / 12.2 (QE.1), 12.7 (the core needs no canvas); zadani_jadro.md 4.7. The standard:
-// ISO 32000-2, 9.6.3 (the name of a TrueType font), 9.7.3 (Table 114), 9.7.4 (Table 115, 9.7.4.2, 9.7.4.3), 9.7.5.2
-// (Identity-H), 9.7.6 (Table 119), 9.8 (Tables 120, 121), 9.9.1 (Tables 124, 125), 9.9.2 (font subsets), 9.10.3
-// (ToUnicode CMaps), 9.3.3 (word spacing).
+// they travel. Decision QE.1. The standard: ISO 32000-2, 9.6.3 (the name of a TrueType font), 9.7.3 (Table 114), 9.7.4
+// (Table 115, 9.7.4.2, 9.7.4.3), 9.7.5.2 (Identity-H), 9.7.6 (Table 119), 9.8 (Tables 120, 121), 9.9.1 (Tables 124,
+// 125), 9.9.2 (font subsets), 9.10.3 (ToUnicode CMaps), 9.3.3 (word spacing).
 //
 // The provider of the fonts of a session is contract 3 (pdfcontentfonts.h); the subset of the font program is
 // contract 1 (pdftruetypesubsetter.h). This header holds the contracts 2, 4 and 5.
@@ -466,7 +465,7 @@ struct PDFContentEditSnapshot;
 //   the second font would be of ANOTHER face. The provider reads the bytes as UTF-8, when they are valid UTF-8, else
 //   as Latin-1 (PDFContentFontProvider, the family of a request similarToFont; the row familyOfNonAsciiName).
 //   A text of a Type 3 fallback font written by the stages before (a document saved by them, or a face, which stays
-//   Type 3) and typed into now: its characters are NOT converted (zadani.md 12.2); a character its font has stays in
+//   Type 3) and typed into now: its characters are NOT converted; a character its font has stays in
 //   it, a new one goes to a font of the provider - an embedded one, when the face is embeddable.
 //
 // ROWS of contract 5 (UnitTestsContentFontEmbedding):

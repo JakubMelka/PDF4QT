@@ -246,7 +246,7 @@ public:
 /// The dialog holds the blocking operation of the runner until its close (F2): the
 /// operation ends just before the commit. A write error leaves everything in the dialog
 /// (316:7293, K5), an existing file asks by the state Replace File inside of the
-/// dialog (tools.md 9.3 point 11). The tool is recorded as used, when the result is
+/// dialog. The tool is recorded as used, when the result is
 /// accepted. Everything ends by one signal \p decided; the dialog deletes itself. A
 /// lost document or a deleted runner closes the dialog without a decision (F2).
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppToolResultDialog : public PDFMessageBox
@@ -297,7 +297,7 @@ public:
         Files,
         Analysis,
         WrittenFiles,   ///< Files written by the tool itself (R3 of the plan of step 3 of phase 2, 383:11374: Files, Folder, Size, Open the files in new tabs, Close, Open Folder; stopped 403:29978: Written, Not written, Folder, Delete Written Files, Close, Open Folder); no Then continue with (9.3 point 12)
-        FileOnly        ///< Only a new file, the open document stays as it is (PDFDocumentToolCatalogEntry::isFileOnlyResult - Sign with Certificate, Add Timestamp, Redact Content; tools.md 9.3 point 11, plan of step 6 of phase 2, 1 point 6): no choices, the name of the file, its folder with Browse…, the check box Open the … copy in a new tab (PDFAppToolResultInput::fileOpenText), the states Replace File and of a write error, the refusal of a file open in a tab. The verified bytes of the run are saved (PDFDocumentToolOutputDocument::writtenData, PDFAppToolResultWriter::writeFileOnly), never a written document. Then continue with only after a tool, which offers successors (Redact; Q6.16: a chosen tool checks and locks the check box, the tool runs on the opened copy)
+        FileOnly        ///< Only a new file, the open document stays as it is (PDFDocumentToolCatalogEntry::isFileOnlyResult - Sign with Certificate, Add Timestamp, Redact Content, plan of step 6 of phase 2, 1 point 6): no choices, the name of the file, its folder with Browse…, the check box Open the … copy in a new tab (PDFAppToolResultInput::fileOpenText), the states Replace File and of a write error, the refusal of a file open in a tab. The verified bytes of the run are saved (PDFDocumentToolOutputDocument::writtenData, PDFAppToolResultWriter::writeFileOnly), never a written document. Then continue with only after a tool, which offers successors (Redact; Q6.16: a chosen tool checks and locks the check box, the tool runs on the opened copy)
     };
 
     /// Most files opened by "Open the files in new tabs" (plan 4.2: more = "Opens the first 20 files")
@@ -378,7 +378,7 @@ public:
     /// alert-triangle, the default title "<Tool> finished without %Ln file(s)" (a tool may say
     /// more by PDFAppToolResultInput::title: Merge "Merged without %Ln file(s)"), the subtitle
     /// "The new document is ready, but it is not complete.", a fact Left out per input and
-    /// the amber callout of the reason; it has no Then continue with (tools.md 9.3 point 12)
+    /// the amber callout of the reason; it has no Then continue with
     bool isPartial() const { return m_isPartial; }
     PDFTintedCard* getPartialWarning() const { return m_partialWarning; }
     PDFTintedCard* getWriteError() const { return m_writeError; }

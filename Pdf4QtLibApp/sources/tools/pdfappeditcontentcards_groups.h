@@ -33,9 +33,8 @@ namespace pdf
 class PDFAppEditContentContext;
 class PDFAppEditContentRegistry;
 
-// Edit Content, stage E4, package P43 (forms, groups, patterns, shading). Plan: zadani_gui.md 4.19 (the cards Shared
-// content, Shading, Tiling pattern, the group rows of Transparency), 4.16 (the tool Shading); zadani.md KE.27, QE.16;
-// the frames -form-xobject, -transparency-group, -shading, -tiling-pattern. Core: pdfcontentgroups.h (contracts 8, 9),
+// Edit Content, stage E4, package P43 (forms, groups, patterns, shading). Decisions KE.27, QE.16; the frames
+// -form-xobject, -transparency-group, -shading, -tiling-pattern. Core: pdfcontentgroups.h (contracts 8, 9),
 // pdfshadingwriter.h (contract 10), pdfcontentcommands_groups.h (contracts 10 command, 11).
 //
 // What this file registers:

@@ -41,10 +41,8 @@
 namespace pdf
 {
 
-// Edit Content, stage E3, package P33 (images). Plan: zadani_jadro.md 4.9, zadani_gui.md 4.16 (the tool Image: the
-// file is read at once), 4.22 (a picture of the clipboard), zadani_overeni.md 6.2 (limits), 6.3 (threads). The
-// source of a new image: read once, immutable, held by the commands and by the session; the commands are
-// pdfcontentcommands_images.h, the SVG import pdfcontentpaintdevice.h.
+// Edit Content, stage E3, package P33 (images). The source of a new image: read once, immutable, held by the
+// commands and by the session; the commands are pdfcontentcommands_images.h, the SVG import pdfcontentpaintdevice.h.
 //
 // The declarations and the comments are the contract of the package (the skeleton of the stage, 2026-12-01); the
 // bodies are the package's. A body, which is not written yet, returns the failure its function documents.
@@ -76,8 +74,7 @@ namespace pdf
 //      a decoded picture     create(QImage): the same pixel limit (PDFImagePageFactory::createFrame).
 //      frames                only the first frame of a file (an animated image, a multi-page TIFF).
 //    What the display decodes is not this file: the canvas decodes the image XObject of the node by
-//    PDFContentDisplay::decodeImage under its own limits (4 megapixels a picture, 2^31 refused; zadani_overeni.md
-//    6.2).
+//    PDFContentDisplay::decodeImage under its own limits (4 megapixels a picture, 2^31 refused).
 //
 // 3. What the source holds - the image XObject of ISO 32000-2, 8.9.5 (Table 87), key by key:
 //      /Type /XObject, /Subtype /Image
@@ -134,7 +131,7 @@ namespace pdf
 // 5. Placement (the size the tool offers): getSize = the pixels as shown / the resolution of the file x 72 (of a
 //    JPEG 2000 file passed through: its box resd, else resc), by the
 //    rules of PDFImagePageFactory (a resolution, which is missing, 0, negative, not finite or out of 72 ... 2400 dpi,
-//    is DEFAULT_RESOLUTION = 72 dpi here - one pixel is one point, zadani_jadro.md 4.9; NOT the 300 dpi of the
+//    is DEFAULT_RESOLUTION = 72 dpi here - one pixel is one point; NOT the 300 dpi of the
 //    image pages). The image is drawn in its unit square (8.9.5: the image space is 1 x 1, the first row of the
 //    samples at the top): the matrix of a placement into the rectangle (x, y, w, h) of the default space is
 //    getOrientationMatrix() x [w 0 0 h x y] - the first factor turns a JPEG stored unrotated inside of the unit
@@ -144,7 +141,7 @@ namespace pdf
 //    SVG (the caller asks PDFContentPaintDevice instead: isSvg tells it before) - every data, which the image plugin
 //    of Qt would render (isSvg is at least as wide as its detector), is refused BEFORE QImageReader opens it, so an
 //    SVG never reaches the plugin without the check pass of pdfcontentpaintdevice.h - and a PDF (the image filter of the
-//    dialogs may list both: pe1_skeleton_notes.md 11.4); a header without a size, which then decodes to nothing;
+//    dialogs may list both); a header without a size, which then decodes to nothing;
 //    pixels over the limit; a JPEG with another number of components than 1, 3, 4.
 //
 // 7. What exists and what the package adds to pdfimagepagefactory.* (the one place, which turns an image file into
@@ -156,9 +153,9 @@ namespace pdf
 //    createImageXObject call it - so the image pages and the editor code an image by the same lines. The JP2 walk of
 //    item 4 is new code of this file (the image pages do not pass JPEG 2000 through).
 //
-// 8. Threads: read, readFile and create are static and reentrant and may run in a worker (the tool Image reads in
-//    the GUI thread at once: zadani_gui.md 4.16 "the file is read at once"; a file of the size limit takes a moment -
-//    the package may move the read to PDFExecutionPolicy::startTask and must then cancel a late result of a
+// 8. Threads: read, readFile and create are static and reentrant and may run in a worker (the tool Image reads in the
+//    GUI thread at once; a file of the size limit takes a moment - the package may move the read to
+//    PDFExecutionPolicy::startTask and must then cancel a late result of a
 //    retired tool). A source is immutable plain data shared by std::shared_ptr<const>: any thread.
 //
 // Test rows (UnitTestsContentImages, tst_contentimagestest.cpp; images made in the test, never files of the disk
@@ -253,7 +250,7 @@ class PDF4QTLIBCORESHARED_EXPORT PDFContentImageFactory
 public:
     PDFContentImageFactory() = delete;
 
-    /// Limits (zadani_overeni.md 6.2; the head of this file, items 2 and 4)
+    /// Limits (the head of this file, items 2 and 4)
     static constexpr qint64 MAXIMUM_FILE_SIZE = qint64(256) * 1024 * 1024;
     static constexpr int MAXIMUM_JP2_BOXES = 256;
 

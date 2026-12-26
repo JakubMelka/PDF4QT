@@ -50,7 +50,7 @@
 namespace pdf
 {
 
-/// Geometry of the parts of the tool bar (step4_floating_bar_geometry.md 2)
+/// Geometry of the parts of the tool bar
 class PDFAppAnnotationToolBarHelper
 {
 public:

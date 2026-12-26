@@ -37,7 +37,7 @@ namespace pdf
 {
 class PDFDocument;
 
-/// Category of a tool of the catalog (roadmap/tools.md 3). The order is the
+/// Category of a tool of the catalog. The order is the
 /// order of the catalog (organize, create or convert, edit, protect, optimize, review).
 /// The identifier of a category (getCategoryId) is the value of the route
 /// /tools?category= and the prefix of the identifiers of its tools.
@@ -65,7 +65,7 @@ enum class PDFDocumentToolHue
     Teal
 };
 
-/// Availability of a tool for a locked (read only) document (tools.md 4.7)
+/// Availability of a tool for a locked (read only) document
 enum class PDFDocumentToolLockedAccess
 {
     Available,      ///< The tool does not change the open document
@@ -73,7 +73,7 @@ enum class PDFDocumentToolLockedAccess
     NoDocument      ///< The tool does not work with an open document (Images to PDF, Blank PDF, Manage Certificates)
 };
 
-/// Input of a tool (newapp_tools.md 2, the data of the introduction page and of MCP)
+/// Input of a tool (the data of the introduction page and of MCP)
 enum class PDFDocumentToolInputKind
 {
     None,       ///< No document (Blank PDF, Images to PDF, Manage Certificates)
@@ -81,7 +81,7 @@ enum class PDFDocumentToolInputKind
     Multiple    ///< More documents (Merge, Compare)
 };
 
-/// Result of a tool (newapp_tools.md 2: the choices of the result dialog and the
+/// Result of a tool (the choices of the result dialog and the
 /// parameter result of MCP)
 enum class PDFDocumentToolResultKind
 {
@@ -116,7 +116,7 @@ enum class PDFDocumentToolExternalDependency
 };
 
 /// Choice of the result dialog, which is preselected, and the default value of the
-/// parameter result of MCP (newapp_tools.md 4, tools.md 9.3 point 11, Figma 296:2761)
+/// parameter result of MCP (Figma 296:2761)
 enum class PDFDocumentToolPreselectedResult
 {
     None,       ///< No choice: an analysis writes nothing
@@ -127,8 +127,8 @@ enum class PDFDocumentToolPreselectedResult
 };
 
 /// What the result of a tool does with the signatures of a signed document
-/// (newapplication.md O31, plan chapter 4). A signature lives in one revision of
-/// the file: only an incremental update keeps it valid.
+/// (O31). A signature lives in one revision of the file: only an incremental
+/// update keeps it valid.
 enum class PDFDocumentToolSignatureImpact
 {
     None,               ///< The open document is not changed
@@ -192,7 +192,7 @@ private:
     PDFDocumentToolHue m_hue;
 };
 
-/// Subgroup of a category (tools.md 3, Podskupiny): only an ordering and a heading
+/// Subgroup of a category: only an ordering and a heading
 /// inside of the category, no own hue or chip
 class PDF4QTLIBCORESHARED_EXPORT PDFDocumentToolSubgroupInfo
 {
@@ -223,11 +223,10 @@ private:
     const char* m_title;
 };
 
-/// One tool of the static catalog (roadmap/tools.md 4 and 5, Figma Tools
-/// Overview 272:12821). Data only, no implementation: the tools themselves come
-/// in phase 2 (PDFDocumentTool, newapp_tools.md). All texts are in American
-/// English in the table and translated by the getters (context
-/// "pdf::PDFDocumentToolCatalog").
+/// One tool of the static catalog (Figma Tools Overview 272:12821). Data only, no
+/// implementation: the tools themselves come in phase 2 (PDFDocumentTool). All
+/// texts are in American English in the table and translated by the getters
+/// (context "pdf::PDFDocumentToolCatalog").
 class PDF4QTLIBCORESHARED_EXPORT PDFDocumentToolCatalogEntry
 {
 public:
@@ -287,8 +286,8 @@ public:
     /// Hue of the tool = hue of its category
     PDFDocumentToolHue getHue() const;
 
-    /// Search keywords in English, lower case (tools.md 5, rules in tools.md 2).
-    /// They are never shown, only as the reason of a match of the search.
+    /// Search keywords in English, lower case. They are never shown, only as the
+    /// reason of a match of the search.
     QStringList getKeywords() const;
 
     /// Keywords in the language of the user interface (the translation of the comma
@@ -296,7 +295,7 @@ public:
     /// both lists (English always).
     QStringList getTranslatedKeywords() const;
 
-    /// The tool has its own tab (newapp_navigation.md 3: Merge, Interleave Pages,
+    /// The tool has its own tab (Merge, Interleave Pages,
     /// Manage Pages, Compare, Manage Certificates, Images to PDF); the others run
     /// in the tab of the document
     bool hasOwnTab() const { return m_hasOwnTab; }
@@ -313,7 +312,7 @@ public:
     /// production and the Developer subgroups of Review & Inspect)
     bool isAdvanced() const { return m_isAdvanced; }
 
-    /// Availability for a locked document (tools.md 4.7)
+    /// Availability for a locked document
     PDFDocumentToolLockedAccess getLockedAccess() const { return m_lockedAccess; }
 
     // Extended data of phase 2 (step 6, plan chapter 3). The values come from the
@@ -350,7 +349,7 @@ public:
     /// The run changes the pages of the open document - inserts, removes, rotates, crops, resizes
     /// them, writes their boxes or arranges them (Insert Pages, Add Image as Page, Remove Pages,
     /// Rotate Pages, Crop Pages, Resize Pages, Set Page Boxes, Manage Pages This document) or
-    /// rewrites their content (Sign by Hand, Edit Content - GUI_overhaul/edit_tool/zadani.md, KE.6). No
+    /// rewrites their content (Sign by Hand, Edit Content - KE.6). No
     /// level of a certification allows it (ISO 32000-2, 12.8.2.2, Table 257): the run of such a
     /// tool removes the certification of a certified document (PDFDocMDPPermissions::
     /// isCertificationRemovedBy). The value of the row of the catalog; a tool, whose output
@@ -376,7 +375,7 @@ public:
     bool isIncrementalUpdateOfInput() const;
 
     /// The result is only a new file, the open document stays as it is (Sign with Certificate, Add
-    /// Timestamp, Redact Content; tools.md 9.3 point 11; the report PDF of Compare, plan of step 7, 4.9):
+    /// Timestamp, Redact Content; the report PDF of Compare, plan of step 7, 4.9):
     /// the result dialog shows the name of the file, its folder and Open the … copy in a new tab instead
     /// of its choices (PDFAppToolResultDialog::ResultKind::FileOnly). Only a tool, which can give the kind
     /// NewDocument (getPossibleResultKinds); the dialog uses it only for a run of that kind.
@@ -386,7 +385,7 @@ public:
     /// it (Allow): the changes of the security (step 5), Sign with Certificate (a legal act of the user),
     /// Add Timestamp (a hash of the document goes to a third party), Sign by Hand (a drawing of a
     /// signature; plan of step 6 of phase 2, 6.5, R6-10, R6-20) and Edit Content (the changes of the
-    /// content of the pages by an assistant; GUI_overhaul/edit_tool/zadani.md, owner answer QE.4).
+    /// content of the pages by an assistant, owner answer QE.4).
     /// A property of its own, not derived from isSecurityChange.
     bool isAlwaysConfirmedByMcp() const;
 
@@ -397,8 +396,8 @@ public:
     bool isSecretTypedInApplication() const;
 
     /// Tools are offered after the tool (Then continue with of the result dialog, Often used next of
-    /// the start page) and a pair from it is recorded: not after a change of the security (tools.md
-    /// 10.3) nor after Sign with Certificate and Add Timestamp, whose result is only a file and whose
+    /// the start page) and a pair from it is recorded: not after a change of the security
+    /// nor after Sign with Certificate and Add Timestamp, whose result is only a file and whose
     /// frames have no Then continue with (434:9276, 435:8356; R6-10). Redact Content offers them (the
     /// tool runs on the opened copy, Q6.16).
     bool isOfferingSuccessors() const;
@@ -409,7 +408,7 @@ public:
     /// Command of PdfTool, which does the same ("optimize", "unite"; empty = none)
     QString getPdfToolCommand() const;
 
-    /// Default successors of Then continue with (newapp_tools.md 3, O21): at most
+    /// Default successors of Then continue with (O21): at most
     /// three identifiers of the catalog, never the tool itself, in their order
     /// (invalid and duplicate identifiers of the table are left out; default empty)
     QStringList getDefaultSuccessors() const;
@@ -506,7 +505,7 @@ public:
 
     }
 
-    /// Preselected result of a tool of the kind, which does not differ (tools.md 9.3 point 11)
+    /// Preselected result of a tool of the kind, which does not differ
     static constexpr PDFDocumentToolPreselectedResult getDefaultPreselectedResult(PDFDocumentToolResultKind kind)
     {
         switch (kind)
@@ -562,8 +561,8 @@ private:
     uint32_t m_requiredPermissions;
 };
 
-/// Static catalog of the 48 tools of phase 2 (the 46 of tools.md and Figma Tools Overview
-/// 272:12821, and the two of the OCR plan, GUI_overhaul/ocr_tool/plan.md decision 2: Batch
+/// Static catalog of the 48 tools of phase 2 (the 46 of Figma Tools Overview 272:12821, and two of the
+/// stages of Recognize Text: Batch
 /// Recognize Text and Prepare Scanned Pages). It exists already in phase 1: the catalog page (step 6), the
 /// global search, What's New (New tools), Support (tool ids of the videos) and
 /// the documentation of MCP use it. The data are constant, every function is
@@ -593,7 +592,7 @@ public:
     static bool isValidToolId(QStringView id);
 
     /// Position of the tool in the catalog (0 to getToolCount() - 1), -1 for an unknown one.
-    /// Sorting by it keeps the order of the catalog (ties of the suggestions, tools.md 9.3).
+    /// Sorting by it keeps the order of the catalog (ties of the suggestions).
     static int getToolIndex(QStringView id);
 
     /// Categories in the order of the catalog
