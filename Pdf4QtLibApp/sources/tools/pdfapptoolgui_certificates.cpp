@@ -92,9 +92,12 @@ public:
     static constexpr int VIEWS_PADDING = 7;
     static constexpr int CARD_SPACING = 2;
 
-    /// card-trusted 436:12230: padding 6 + the border; the rows shown without the scroll bar
+    /// card-trusted 436:12230: padding 6 + the border; the rows shown even in a low window (then the page scrolls)
     static constexpr int TABLE_PADDING = 7;
-    static constexpr int MAXIMUM_VISIBLE_ROWS = 15;
+    static constexpr int MINIMUM_VISIBLE_ROWS = 8;
+
+    /// The table takes the free height of the canvas up to its last row, the stretch 1 below it only the rest
+    static constexpr int TABLE_STRETCH = 1000;
 
     /// sidebar-left 436:9425: x 12 of 300 (the frame of the panels has 10 / 11)
     static constexpr int LEFT_EXTRA_MARGIN = 2;
@@ -746,7 +749,6 @@ void PDFAppToolGUICertificates::buildCanvas()
     layout->addWidget(m_myPage);
     m_trustedPage = createTrustedPage(content);
     layout->addWidget(m_trustedPage);
-    layout->addStretch(1);
     m_canvasPage->setWidget(content);
 
     rebuildRows();
@@ -793,6 +795,7 @@ QWidget* PDFAppToolGUICertificates::createMyPage(QWidget* parent)
     m_copyCallout->getBodyLayout()->addWidget(copyButton, 0, Qt::AlignLeading);
     connect(copyButton, &QPushButton::clicked, this, &PDFAppToolGUICertificates::onCopyClicked);
     layout->addWidget(m_copyCallout);
+    layout->addStretch(1);
     return page;
 }
 
@@ -836,7 +839,8 @@ QWidget* PDFAppToolGUICertificates::createTrustedPage(QWidget* parent)
     header->resizeSection(PDFAppCertificateTableModel::ValidToColumn, PDFAppCertificateTable::VALID_TO_COLUMN_WIDTH);
     connect(m_trustedView->selectionModel(), &QItemSelectionModel::currentChanged, this, &PDFAppToolGUICertificates::onTrustedCurrentChanged);
     card->getBodyLayout()->addWidget(m_trustedView);
-    layout->addWidget(card);
+    m_trustedCard = card;
+    layout->addWidget(card, Helper::TABLE_STRETCH);
 
     // 436:12272: the note below the table
     m_trustedNote = PDFAppPageWidgets::createText(tr("“System” certificates come from the operating system and cannot be removed here. You can also trust a certificate from the Signatures panel of a signed document."),
@@ -844,6 +848,7 @@ QWidget* PDFAppToolGUICertificates::createTrustedPage(QWidget* parent)
     m_trustedNote->setObjectName(QStringLiteral("certificatesTrustedNote"));
     m_trustedNote->setMinimumWidth(1);
     layout->addWidget(m_trustedNote);
+    layout->addStretch(1);
     return page;
 }
 
@@ -1007,7 +1012,7 @@ QString PDFAppToolGUICertificates::getRowDescription(const PDFAppToolCertificate
         }
         if (item.validUntil.isValid())
         {
-            parts << tr("valid until %1").arg(Helper::formatDate(item.validUntil));
+            parts << (PDFAppCertificateEntry::isUnlimited(item.validUntil) ? tr("no expiration") : tr("valid until %1").arg(Helper::formatDate(item.validUntil)));
         }
     }
 
@@ -1362,10 +1367,19 @@ void PDFAppToolGUICertificates::updateTrustedModel()
             m_trustedView->selectionModel()->setCurrentIndex(m_trustedModel->index(row, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         }
 
-        // The table is as high as its rows (then it scrolls)
-        const int rows = qBound(1, m_trustedModel->rowCount(), Helper::MAXIMUM_VISIBLE_ROWS);
+        // The table is as high as its rows, when the canvas has the place, else it fills the canvas and scrolls
+        const int rows = qMax(1, m_trustedModel->rowCount());
         const int rowHeight = qMax(34, m_trustedModel->rowCount() > 0 ? m_trustedView->sizeHintForRow(0) : 0);
-        m_trustedView->setFixedHeight(m_trustedView->header()->sizeHint().height() + rows * rowHeight + 2 * m_trustedView->frameWidth());
+        const int extent = m_trustedView->header()->sizeHint().height() + 2 * m_trustedView->frameWidth();
+        const int maximumHeight = extent + rows * rowHeight;
+        const int minimumHeight = extent + qMin(rows, Helper::MINIMUM_VISIBLE_ROWS) * rowHeight;
+        m_trustedView->setMinimumHeight(minimumHeight);
+        m_trustedView->setMaximumHeight(maximumHeight);
+        if (m_trustedCard)
+        {
+            // The limit of the card is told: a layout takes only the minimum from the content of a widget
+            m_trustedCard->setMaximumHeight(maximumHeight + 2 * Helper::TABLE_PADDING);
+        }
     }
 
     updateParts();

@@ -1095,11 +1095,16 @@ void PDFAppToolGUISignature::updateSignatureCards()
 
 void PDFAppToolGUISignature::notifyStateChanged()
 {
-    // The Primary button and the status bar read the parts; both emit (the last calls)
+    // The Primary button, the status bar and the dot of the tab read the parts; all emit (the last calls)
+    QPointer<PDFAppToolGUISignature> guard(this);
     updateConfirmState();
-    if (!PDFDeferredDeletion::isRetired(this))
+    if (guard && !PDFDeferredDeletion::isRetired(this))
     {
         updateStatusText();
+    }
+    if (guard && !PDFDeferredDeletion::isRetired(this))
+    {
+        updateOwnTabState();
     }
 }
 
@@ -1683,6 +1688,18 @@ QString PDFAppToolGUISignature::getEscapeModeHint() const
 bool PDFAppToolGUISignature::hasUnsavedWork() const
 {
     return getMode() == Mode::Sign && m_drawingPart && !m_drawingPart->isEmpty();
+}
+
+bool PDFAppToolGUISignature::isWorkOnlyInTool() const
+{
+    // The drawing was made by hand: a save of the document does not write it
+    return true;
+}
+
+bool PDFAppToolGUISignature::isDocumentReloadDeferred() const
+{
+    // A changed file may close the tool (it needs a password now): it is loaded after the work is used or given up
+    return hasUnsavedWork();
 }
 
 PDFAppToolCloseQuestion PDFAppToolGUISignature::getCloseQuestion() const

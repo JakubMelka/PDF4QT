@@ -874,7 +874,8 @@ void PDFAppClearHistoryDialog::updateFacts()
     }
     if (summary.hasLastSession)
     {
-        alsoCleared << tr("Restore last session");
+        // The last session and the older ones
+        alsoCleared << tr("Sessions to restore");
     }
 
     QStringList kept;

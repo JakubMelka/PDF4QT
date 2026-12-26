@@ -52,6 +52,7 @@
 #include <QDataStream>
 #include <QStandardPaths>
 #include <QDomDocument>
+#include <QTimeZone>
 
 #include "pdfdbgheap.h"
 
@@ -321,14 +322,11 @@ PDFCertificateInfo PDFCertificateInfo::getCertificateInfo(x509_st* certificate)
             tm internalTime = { };
             if (ASN1_TIME_to_tm(time, &internalTime) > 0)
             {
-#if defined(Q_OS_WIN)
-                time_t localTime = _mkgmtime(&internalTime);
-#elif defined(Q_OS_UNIX)
-                time_t localTime = timegm(&internalTime);
-#else
-                static_assert(false, "Implement this for another OS!");
-#endif
-                result = QDateTime::fromSecsSinceEpoch(localTime, Qt::UTC);
+                // Not by _mkgmtime: it ends with the year 3000, a certificate without an expiration has the year 9999
+                // (RFC 5280, 4.1.2.5)
+                const QDate date(internalTime.tm_year + 1900, internalTime.tm_mon + 1, internalTime.tm_mday);
+                const QTime clock(internalTime.tm_hour, internalTime.tm_min, internalTime.tm_sec);
+                result = QDateTime(date, clock, QTimeZone::UTC);
             }
         }
 

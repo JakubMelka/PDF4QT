@@ -371,18 +371,15 @@ bool PDFAppToolGUISignByHand::askDiscard()
     }
 
     // 435:10500: Keep Drawing (Primary) and Discard Drawing (Secondary, trash) in the order of the frame
-    const int count = m_drawingPart->getElementCount();
+    const PDFAppToolCloseQuestion question = getCloseQuestion();
     QWidget* parent = getHost() && getHost()->getKeyWidget() ? getHost()->getKeyWidget()->window() : nullptr;
-    PDFMessageBox* dialog = new PDFMessageBox(PDFThemeIcons::Badge::Warning, tr("Discard the drawing?"),
-                                              count == 1 ? tr("Closing the tool removes the element you have drawn. The document stays as it was.")
-                                                         : tr("Closing the tool removes the %Ln elements you have drawn. The document stays as it was.", nullptr, count),
-                                              QDialogButtonBox::NoButton, parent);
+    PDFMessageBox* dialog = new PDFMessageBox(PDFThemeIcons::Badge::Warning, question.title, question.text, QDialogButtonBox::NoButton, parent);
     // A dialog of the window owned by its creator (step A): retire closes it unanswered
     PDFDeferredDeletion::setOwner(dialog, this);
     dialog->setObjectName(QStringLiteral("signByHandDiscardDialog"));
     dialog->setAttribute(Qt::WA_DeleteOnClose);
-    QPushButton* keepButton = dialog->addActionButton(tr("Keep Drawing"), PDFMessageBox::ActionPosition::Trailing, true);
-    QPushButton* discardButton = dialog->addActionButton(tr("Discard Drawing"), PDFMessageBox::ActionPosition::Trailing, false);
+    QPushButton* keepButton = dialog->addActionButton(question.keepText, PDFMessageBox::ActionPosition::Trailing, true);
+    QPushButton* discardButton = dialog->addActionButton(question.discardText, PDFMessageBox::ActionPosition::Trailing, false);
     discardButton->setIcon(PDFThemeIcons::getIcon(QStringLiteral("trash")));
     keepButton->setObjectName(QStringLiteral("signByHandDiscardKeep"));
     discardButton->setObjectName(QStringLiteral("signByHandDiscard"));
@@ -426,6 +423,30 @@ QDialog* PDFAppToolGUISignByHand::askClose()
 bool PDFAppToolGUISignByHand::hasUnsavedWork() const
 {
     return m_drawingPart && !m_drawingPart->isEmpty();
+}
+
+bool PDFAppToolGUISignByHand::isWorkOnlyInTool() const
+{
+    // The drawing was made by hand: a save of the document does not write it
+    return true;
+}
+
+bool PDFAppToolGUISignByHand::isDocumentReloadDeferred() const
+{
+    // A changed file may close the tool (it needs a password now): it is loaded after the work is applied or given up
+    return hasUnsavedWork();
+}
+
+PDFAppToolCloseQuestion PDFAppToolGUISignByHand::getCloseQuestion() const
+{
+    const int count = m_drawingPart ? m_drawingPart->getElementCount() : 0;
+    PDFAppToolCloseQuestion question;
+    question.title = tr("Discard the drawing?");
+    question.text = count == 1 ? tr("Closing the tool removes the element you have drawn. The document stays as it was.")
+                               : tr("Closing the tool removes the %Ln elements you have drawn. The document stays as it was.", nullptr, count);
+    question.keepText = tr("Keep Drawing");
+    question.discardText = tr("Discard Drawing");
+    return question;
 }
 
 void PDFAppToolGUISignByHand::askClearAll()
@@ -473,10 +494,16 @@ void PDFAppToolGUISignByHand::onClearConfirmed()
 void PDFAppToolGUISignByHand::onDrawingChanged()
 {
     updateParts();
+    QPointer<PDFAppToolGUISignByHand> guard(this);
     updateConfirmState();
-    if (!PDFDeferredDeletion::isRetired(this))
+    if (guard && !PDFDeferredDeletion::isRetired(this))
     {
         updateStatusText();
+    }
+    if (guard && !PDFDeferredDeletion::isRetired(this))
+    {
+        // The dot of the tab follows the drawing
+        updateOwnTabState();
     }
 }
 

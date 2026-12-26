@@ -2855,6 +2855,37 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_test(UnitTestsAppToolScanLeave "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolScanLeave")
     set_tests_properties(UnitTestsAppToolScanLeave PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+    # The unsaved work of the tools of pages while they run (the close, another route, the quit, the end of the session)
+    add_executable(UnitTestsAppToolUnsavedWorkPages
+        tst_apptoolunsavedworkpagestest.cpp
+    )
+    target_link_libraries(UnitTestsAppToolUnsavedWorkPages PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture UnitTestsAppMcpFixture UnitTestsMcpTestClient Pdf4QtLibApp Pdf4QtLibMcp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolUnsavedWorkPages REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolUnsavedWorkPages PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolUnsavedWorkPages "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolUnsavedWorkPages")
+    set_tests_properties(UnitTestsAppToolUnsavedWorkPages PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # Leaving a tool with unsaved work while it runs: Edit Content, Recognize Text
+    add_executable(UnitTestsAppToolUnsavedWork
+        tst_apptoolunsavedworktest.cpp
+        testunsavedwork.h
+    )
+    target_link_libraries(UnitTestsAppToolUnsavedWork PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolUnsavedWork REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolUnsavedWork PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolUnsavedWork "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolUnsavedWork")
+    set_tests_properties(UnitTestsAppToolUnsavedWork PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     # The help page and What's New of Scan to PDF against the program
     add_executable(UnitTestsAppToolScanHelp
         tst_apptoolscanhelptest.cpp

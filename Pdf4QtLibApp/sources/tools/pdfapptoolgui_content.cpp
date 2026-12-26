@@ -1047,6 +1047,12 @@ bool PDFAppToolGUIContent::hasUnsavedWork() const
     return m_context && !m_context->getSession()->getUndoStack()->isClean();
 }
 
+bool PDFAppToolGUIContent::isWorkOnlyInTool() const
+{
+    // The changes, which are not applied, are in no file: a save of the document does not write them
+    return true;
+}
+
 PDFAppToolCloseQuestion PDFAppToolGUIContent::getCloseQuestion() const
 {
     PDFAppToolCloseQuestion question;
@@ -1242,7 +1248,7 @@ bool PDFAppToolGUIContent::isDocumentReloadDeferred() const
 bool PDFAppToolGUIContent::refusesOutsideChanges() const
 {
     // The rule of the assistant's check as it was before the hook asked the GUI (R32-2): the unsaved work of the tool
-    // as the shell sees it (edited with unsaved edits, or its close question open)
+    // as the shell sees it (unsaved edits in every state of the shell, or its close question open)
     const PDFDocumentToolShell* shell = getShell();
     return shell && shell->hasUnsavedWork();
 }
@@ -1431,7 +1437,13 @@ void PDFAppToolGUIContent::onSessionReplaced()
     if (isClean != m_isClean)
     {
         m_isClean = isClean;
+        QPointer<PDFAppToolGUIContent> guard(this);
         updateConfirmState();
+        if (guard && !PDFDeferredDeletion::isRetired(this))
+        {
+            // The dot of the tab
+            updateOwnTabState();
+        }
     }
 }
 
@@ -1806,6 +1818,13 @@ void PDFAppToolGUIContent::onModelChanged(const PDFContentChange& change)
     {
         m_isClean = isClean;
         updateConfirmState();
+        if (!guard || !m_context || PDFDeferredDeletion::isRetired(this))
+        {
+            return;
+        }
+
+        // The dot of the tab
+        updateOwnTabState();
         if (!guard || !m_context || PDFDeferredDeletion::isRetired(this))
         {
             return;

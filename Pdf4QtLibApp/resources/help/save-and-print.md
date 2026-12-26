@@ -54,7 +54,7 @@ When another program changes the file of an open document, PDF4QT reads the new 
 
 If you have unsaved changes, nothing is replaced without a question: **Reload and Lose Changes** shows the new version, **Keep My Version** leaves the file on the disk as it is – your next **Save** replaces it.
 
-The automatic refresh is on for every newly opened document. **Automatic refresh** in the **File** panel turns it off and on for the current document. While a tool with unfinished work is open, the refresh waits.
+The automatic refresh is on for every newly opened document. **Automatic refresh** in the **File** panel turns it off and on for the current document. While a tool with unfinished work is open, the refresh waits; if you save the document meanwhile, the question above comes first.
 
 ## Print
 

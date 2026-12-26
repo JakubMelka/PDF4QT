@@ -272,7 +272,7 @@ QWidget* PDFAppHomePage::createLearn(QWidget* parent)
         { tr("Getting Started"), tr("New to PDF4QT? Start here"), "help-circle", PDFThemeColors::AccentAmberIcon, PDFAppRoutes::help(PDFAppRoutes::getDefaultHelpTopic()).toString(), "learnGettingStarted" },
         { tr("User Manual"), tr("Find out how to do anything"), "book-open", PDFThemeColors::AccentGreenIcon, PDFAppRoutes::help(PDFAppRoutes::getManualTopic()).toString(), "learnManual" },
         { tr("Video Tutorials"), QString(), "play-circle", PDFThemeColors::AccentVioletIcon, PDFAppRoutes::support().toString(), "learnVideos" },
-        { tr("Report Issue"), tr("Tell us about a problem"), "alert-circle", PDFThemeColors::IconDanger, PDFAppProjectLinks::getNewIssue().toString(), "reportIssue" },
+        { tr("Report Issue"), tr("Tell us about a problem"), "alert-circle", PDFThemeColors::IconDanger, PDFAppProjectLinks::getReportIssue().toString(), "reportIssue" },
         { tr("Discuss on GitHub"), tr("Join the community"), "github", PDFThemeColors::IconStrong, PDFAppProjectLinks::getDiscussions().toString(), "discussOnGitHub" },
         { tr("Become a Sponsor"), tr("Support the development of PDF4QT"), "heart", PDFThemeColors::AccentRedIcon, PDFAppRoutes::sponsor().toString(), "becomeSponsor" }
     };

@@ -337,6 +337,7 @@ private:
     QPointer<PDFTreeView> m_trustedView;
     QPointer<PDFAppCertificateTableModel> m_trustedModel;
     QPointer<PDFAppParagraph> m_trustedNote;
+    QPointer<PDFAppToolCard> m_trustedCard;
     QPointer<PDFAppCertificateDetails> m_details;
     QPointer<QFutureWatcher<PDFAppSystemCertificates>> m_systemWatcher;
     QPointer<PDFAppCertificateCreateDialog> m_createDialog;

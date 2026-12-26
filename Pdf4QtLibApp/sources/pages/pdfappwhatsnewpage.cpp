@@ -822,9 +822,9 @@ QWidget* PDFAppWhatsNewPage::createLinks(QWidget* parent)
     rows << PDFAppWhatsNewHelper::addLinkRow(card->getLayout(), tr("Discussions"), tr("Ask questions, share ideas"), QStringLiteral("message-square"),
                                              QStringLiteral("https://github.com/JakubMelka/PDF4QT/discussions"), card);
     rows << PDFAppWhatsNewHelper::addLinkRow(card->getLayout(), tr("Report an issue"), tr("Tell us about a problem"), QStringLiteral("alert-circle"),
-                                             QStringLiteral("https://github.com/JakubMelka/PDF4QT/issues/new"), card);
+                                             PDFAppProjectLinks::getReportIssue().toString(), card);
     rows << PDFAppWhatsNewHelper::addLinkRow(card->getLayout(), tr("Request a feature"), tr("Suggest an improvement"), QStringLiteral("plus-circle"),
-                                             QStringLiteral("https://github.com/JakubMelka/PDF4QT/issues/new?labels=enhancement"), card);
+                                             PDFAppProjectLinks::getRequestFeature().toString(), card);
     for (PDFLinkRow* row : rows)
     {
         connect(row, &PDFLinkRow::clicked, this, &PDFAppWhatsNewPage::onLinkClicked);

@@ -206,6 +206,12 @@ public:
     /// is never kept)
     virtual bool hasUnsavedWork() const override;
 
+    /// Save All is no answer about the drawing, the tab of the document has the dot
+    virtual bool isWorkOnlyInTool() const override;
+
+    /// A changed file of the document is loaded after the drawing is used or given up
+    virtual bool isDocumentReloadDeferred() const override;
+
     /// "Discard the drawing of the appearance?" (the question of Sign by Hand 435:10500)
     virtual PDFAppToolCloseQuestion getCloseQuestion() const override;
 

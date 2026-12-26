@@ -35,6 +35,7 @@
 #include <QApplication>
 #include <QSessionManager>
 
+#include <algorithm>
 #include <vector>
 
 #ifdef Q_OS_WIN
@@ -304,12 +305,12 @@ PDFAppSessionEnd::UnsavedWork PDFAppSessionEnd::collectUnsavedWork()
             }
         }
 
-        // The own tabs: only work, which exists nowhere else (the scanned pages). A list of files does not hold the end
-        // of the session.
+        // The own tabs: only the unsaved work of the tool (the scanned pages, a changed assembly), also while it runs. A
+        // list of files does not hold the end of the session.
         for (PDFAppToolTab* toolTab : window ? window->getToolTabs() : QList<PDFAppToolTab*>())
         {
             const PDFDocumentToolShell* shell = toolTab->getShell();
-            if (shell && shell->hasWorkOnlyInTool())
+            if (shell && shell->hasWorkToAsk())
             {
                 work.ownTabPages.emplace_back(toolTab->getToolPage());
                 if (!work.window)
@@ -515,6 +516,10 @@ void PDFAppSessionEndQuestion::onChosen(PDFAppDocumentChoice choice)
         case PDFAppDocumentChoice::Discard:
             // Quit Without Saving: the next end of the session goes on without these changes (QR3.4); the
             // application does not quit by itself. The question has not named the own tabs of the tools: they ask.
+            if (!giveUpToolWork())
+            {
+                return;
+            }
             PDFAppSessionEnd::rememberDiscarded(m_tabs, m_toolPages);
             askNextTool();
             return;
@@ -532,6 +537,26 @@ void PDFAppSessionEndQuestion::onChosen(PDFAppDocumentChoice choice)
 
     // Cancel (also the question gone without an answer): nothing is remembered
     end(false);
+}
+
+bool PDFAppSessionEndQuestion::giveUpToolWork()
+{
+    // A recognition or a detection brings more of the work given up: it is stopped, or every end of the session would
+    // ask about it again, until it has ended. Its slots run code of the application: the window may go with this object.
+    QPointer<PDFAppSessionEndQuestion> guard(this);
+    for (const QPointer<PDFAppDocumentTab>& tab : std::vector<QPointer<PDFAppDocumentTab>>(m_tabs))
+    {
+        PDFDocumentToolShell* shell = tab && !PDFDeferredDeletion::isRetired(tab) ? tab->getToolShell() : nullptr;
+        if (shell && std::find(m_toolPages.cbegin(), m_toolPages.cend(), tab->getPage()) != m_toolPages.cend())
+        {
+            shell->giveUpGrowingWork();
+            if (!guard || m_isEnded)
+            {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 void PDFAppSessionEndQuestion::saveNext()

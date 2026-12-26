@@ -56,6 +56,7 @@
 #include <QDataStream>
 #include <QMutexLocker>
 #include <QStandardPaths>
+#include <QTimeZone>
 
 #include "pdfdbgheap.h"
 
@@ -3523,14 +3524,10 @@ QDateTime PDFPublicKeySignatureHandler::getDateTimeFromASN(const ASN1_TIME* time
         tm internalTime = { };
         if (ASN1_TIME_to_tm(time, &internalTime) > 0)
         {
-#if defined(Q_OS_WIN)
-            time_t localTime = _mkgmtime(&internalTime);
-#elif defined(Q_OS_UNIX)
-            time_t localTime = timegm(&internalTime);
-#else
-            static_assert(false, "Implement this for another OS!");
-#endif
-            result = QDateTime::fromSecsSinceEpoch(localTime, Qt::UTC);
+            // Not by _mkgmtime, which ends with the year 3000
+            const QDate date(internalTime.tm_year + 1900, internalTime.tm_mon + 1, internalTime.tm_mday);
+            const QTime clock(internalTime.tm_hour, internalTime.tm_min, internalTime.tm_sec);
+            result = QDateTime(date, clock, QTimeZone::UTC);
         }
     }
 

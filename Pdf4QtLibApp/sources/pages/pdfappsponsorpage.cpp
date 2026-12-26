@@ -329,7 +329,7 @@ QWidget* PDFAppSponsorPage::createWaysToHelp(QWidget* parent)
         { tr("Star the repository"), tr("Helps other people find the project"), "star", PDFAppProjectLinks::getRepository() },
         { tr("Leave a review on Microsoft Store"), tr("A few honest words go a long way"), "monitor", PDFAppProjectLinks::getMicrosoftStore() },
         { tr("Tell a colleague"), tr("Word of mouth is how most people find PDF4QT"), "message-square", PDFAppProjectLinks::getWebsite() },
-        { tr("Report bugs and suggest features"), tr("A clear report saves hours of guesswork"), "alert-circle", PDFAppProjectLinks::getNewIssue() },
+        { tr("Report bugs and suggest features"), tr("A clear report saves hours of guesswork"), "alert-circle", PDFAppProjectLinks::getChooseIssue() },
         { tr("Contribute code or translations"), tr("Pull requests are welcome, small ones too"), "keyboard", PDFAppProjectLinks::getPullRequests() }
     };
     for (const Way& way : ways)

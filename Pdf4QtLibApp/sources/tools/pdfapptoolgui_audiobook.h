@@ -377,6 +377,12 @@ public:
     /// RESCUX H2: the changes live only in the tool)
     virtual bool hasUnsavedWork() const override;
 
+    /// Save All is no answer about the edited texts, the tab of the document has the dot
+    virtual bool isWorkOnlyInTool() const override;
+
+    /// A changed file of the document is loaded after the work is applied or given up
+    virtual bool isDocumentReloadDeferred() const override;
+
     /// "Discard your changes to the text stream?" (the question of Sign by Hand 435:10500), the changes named as by
     /// the question of Rebuild (356:14056); Keep Editing, Discard Changes
     virtual PDFAppToolCloseQuestion getCloseQuestion() const override;

@@ -1353,7 +1353,7 @@ void AppSessionTest::sessionsOfPages()
     }
 
     pdf::PDFAppOpenPage* open = SessionTestHelper::showPage<pdf::PDFAppOpenPage>(fixture, pdf::PDFAppRoutes::open());
-    const QStringList metas = { QStringLiteral("3 documents · closed Yesterday 21:09"), QStringLiteral("2 documents · closed Sep 18, 2026"), QStringLiteral("1 document · closed Sep 17, 2026") };
+    const QStringList metas = { QStringLiteral("3 documents · Yesterday 21:09"), QStringLiteral("2 documents · Sep 18, 2026"), QStringLiteral("1 document · Sep 17, 2026") };
     const auto check = [&metas](const pdf::PDFAppSessionList* list)
     {
         QCOMPARE(list->getSessionCount(), 3);

@@ -194,8 +194,8 @@ public:
     /// The questions of the close of the tab (see PDFAppToolTab::requestTabClose; A0: shown, never exec): a run asks
     /// close-running (Stop and Leave stops it), the own question of the tool (PDFDocumentToolGUI::
     /// requestOwnTabClose), else K16 (the loss text). Pending: the page reports by \p flow->finishStep(this page).
-    /// A run of a tool, whose work exists only in it (PDFDocumentToolShell::hasWorkOnlyInTool), is not asked about: it
-    /// is stopped and the question is the one about the work.
+    /// A run of a tool with unsaved work (PDFDocumentToolShell::hasWorkToAsk) is not asked about: it is stopped and the
+    /// question is the one about the work.
     virtual PDFAppLeaveResult requestClose(PDFAppLeaveFlow* flow) override;
 
     /// finishLeave; work, which exists only in the tool and which no answer has seen (a page, which the scanner has
@@ -213,8 +213,8 @@ public:
     /// A question of the leave of this page or of its shell is open
     virtual bool isQuestionOpen() const override;
 
-    /// The tool has a loss text (K16; the own tab asks with it) while it is edited; work, which exists only in the tool,
-    /// is there while it runs and while its result is decided too
+    /// The tool has a loss text (K16; the own tab asks with it) while it is edited; its unsaved work (PDFDocumentToolShell::
+    /// hasWorkToAsk) is there while it runs and while its result is decided too
     virtual bool hasUnsavedWork() const override;
 
     /// The question of an own tab with a list of files (owner 2026-11-20, IPDFAppToolOwnTabQuestion): "Discard the

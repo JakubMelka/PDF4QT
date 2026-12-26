@@ -99,9 +99,11 @@ class PDFAppToolUndoTarget;
 /// panel shows "What will be written" (PDFAppOcrPanelPart::setApplySummaryShown).
 ///
 /// LEAVING (decided by the owner 2026-12-16 / 2026-12-19; the one rule is PDFOCRDocumentState): while
-/// a recognition is prepared or runs, while the text layer is written, and while work is unsaved
-/// (PDFOCRDocumentState::hasUnsavedWork: neither in a project file nor whole in the document),
-/// hasUnsavedWork is true; while results are not applied isDocumentReloadDeferred is true and
+/// a recognition is prepared or runs and while work is unsaved (PDFOCRDocumentState::hasUnsavedWork:
+/// neither in a project file nor whole in the document), hasUnsavedWork is true, also while the text
+/// layer is written and while the result of the write is decided (a leave stops the write and asks
+/// about the results; a write of saved results is asked about by the shell); a save of the document
+/// does not write the results (isWorkOnlyInTool); while results are not applied isDocumentReloadDeferred is true and
 /// refusesOutsideChanges refuses a change by an assistant. The close question is the frame
 /// convert-ocr-close-unsaved; its choice "Save Project…" (feature ProjectMenu, stage O4) is offered
 /// only when PDFAppOcrProjectPart::getLeaveSaveGuard allows it (otherwise the text says why):
@@ -267,6 +269,7 @@ public:
     virtual bool hasOwnStatusItems() const override;
 
     virtual bool hasUnsavedWork() const override;
+    virtual bool isWorkOnlyInTool() const override;
     virtual PDFAppToolCloseQuestion getCloseQuestion() const override;
     virtual bool applyCloseQuestionAction() override;
     virtual QDialog* askIncompleteClose() override;
@@ -335,6 +338,9 @@ private:
     /// Stage O7, for a screen reader (PDFAppOcrAnnouncer of the canvas): the start, the progress, the stop and the end of
     /// a recognition, the start and the progress of a write (its end is the result dialog); the texts of Replace All
     void updateAnnouncedWork();
+
+    /// The unsaved work has come or gone: the dot of the tab follows (updateOwnTabState). The last call.
+    void updateUnsavedWorkState();
     void onAnnouncementRequested(const QString& text);
 
     void onWorkspaceChanged();
@@ -468,6 +474,7 @@ private:
     QString m_projectStatusText;                    ///< The last status of the project part (frames 104, 108) or of a refused start
     PDFOCRPhase m_projectStatusPhase = PDFOCRPhase::Setup;  ///< The phase it was said in
     quint64 m_projectStatusRevision = 0;            ///< The revision it was said in
+    bool m_hasToldUnsavedWork = false;              ///< hasUnsavedWork told by updateUnsavedWorkState
 };
 
 }   // namespace pdf

@@ -2196,7 +2196,8 @@ void AppToolOcrTest::leaveHooks()
         {
             continue;
         }
-        QVERIFY(gui->hasUnsavedWork());
+        // The write is a run of the shell: without unsaved results it is no work, which a leave would ask about
+        QCOMPARE(gui->hasUnsavedWork(), activity != pdf::PDFOCRActivity::Applying);
         QVERIFY(gui->isDocumentReloadDeferred());
         QVERIFY(gui->refusesOutsideChanges());
         QVERIFY(page->refusesOutsideChanges());

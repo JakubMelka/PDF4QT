@@ -102,6 +102,10 @@ public:
 /// state). The refresh is on by default (setting document.autoRefresh) and it has
 /// a switch per document (the command file.autoRefresh).
 ///
+/// While a change of the file waits (an operation, the work of an open tool), no save
+/// replaces the newer file: the writer compares the bytes first (isCheckWaiting), a
+/// refused save brings the question (askAboutChangedFile).
+///
 /// Deferred deletion (step A): its question belongs to it (setOwner); the hook stops watching the file and drops
 /// the result of a running read at once.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppAutoRefresh : public QObject, public PDFRetirable
@@ -140,6 +144,18 @@ public:
     /// Checks the file at once (the delay of a change is skipped)
     void checkNow();
 
+    /// The file may have been changed by another program and nobody has said it yet: its check waits (the delay of a
+    /// change, an operation, the work of an open tool) or runs. A write over the file compares its bytes first
+    /// (PDFAppDocumentFileWriter::Request::knownFiles).
+    bool isCheckWaiting() const;
+
+    /// The bytes of the file kept by Keep My Version (the next save replaces them); empty = none
+    const QByteArray& getKeptData() const { return m_keptData; }
+
+    /// A save has found the file changed by another program and has not replaced it: the question of a document with
+    /// unsaved changes is asked now, not after the work of an open tool
+    void askAboutChangedFile();
+
     /// The saver has written the file: the change notifications of this write are
     /// ignored (the file has the bytes of the document)
     void ignoreOwnWrite(const QString& filePath);
@@ -176,7 +192,8 @@ private:
     /// The check waits: an own save writes the file, a blocking operation (a tool, a
     /// result waiting for the decision of the user) holds the document as it is, or the
     /// shown page of the tab holds work made on this version of the document (an open
-    /// tool, PDFAppPage::isDocumentReloadDeferred; Edit Content, zadani_gui.md 4.21)
+    /// tool, PDFAppPage::isDocumentReloadDeferred; Edit Content, zadani_gui.md 4.21) -
+    /// not for the question after a refused save (askAboutChangedFile)
     bool isCheckDeferred(const PDFAppDocument* document) const;
     void showUnsavedDialog(const PDFAppAutoRefreshReader::Result& result);
     void closeDialog();
@@ -193,6 +210,7 @@ private:
     PDFAppAutoRefreshReader::Result m_pendingResult;///< Result waiting for the dialog
     bool m_isEnabled = true;
     bool m_isCheckPending = false;                  ///< A change came while the worker was reading
+    bool m_isQuestionNeeded = false;                ///< askAboutChangedFile: the next check of a changed document does not wait for the work of a tool
     int m_rewatchAttempts = 0;
     int m_reloadCount = 0;
 };

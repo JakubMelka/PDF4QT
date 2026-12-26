@@ -2021,6 +2021,15 @@ void AppDocumentSearchTest::signatureCards()
     QVERIFY(card.certificates[1].info.startsWith(QStringLiteral("Intermediate · EC 2048")));
     QVERIFY(card.certificates[2].info.startsWith(QStringLiteral("Root · DSA 2048")));
     QCOMPARE(Verifier::getTrustableCertificateIndex(valid, {}), -1);
+
+    // A root without an end of its validity (RFC 5280, 4.1.2.5) has no date
+    pdf::PDFCertificateInfo unlimited = certificate(QStringLiteral("Example Root CA"), pdf::PDFCertificateInfo::KeyDSA, 3000);
+    unlimited.setNotValidAfter(QDateTime(QDate(9999, 12, 31), QTime(23, 59, 59), QTimeZone::UTC));
+    Result validUnlimited = valid;
+    validUnlimited.setCertificateInfos({ certificate(QStringLiteral("Jane Novak"), pdf::PDFCertificateInfo::KeyRSA, 500), unlimited }, true);
+    const pdf::PDFComponentPainter::SignatureCard unlimitedCard = Verifier::getCard(validUnlimited, false, {});
+    QCOMPARE(unlimitedCard.certificates.size(), 2);
+    QCOMPARE(unlimitedCard.certificates[1].info, QStringLiteral("Root · DSA 2048 · no expiration"));
     bool hasHash = false;
     bool hasTimestamp = false;
     for (const pdf::PDFComponentPainter::SignatureDetail& detail : card.details)

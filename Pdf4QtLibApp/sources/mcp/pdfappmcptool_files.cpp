@@ -274,13 +274,14 @@ class PDFAppMcpFileWriteJob : public PDFAppMcpJob
 {
 public:
     PDFAppMcpFileWriteJob(std::shared_ptr<PDFMcpCall> call, PDFAppDocumentSnapshot snapshot, std::shared_ptr<PDFAppMcpFileRequest> request,
-                          QString filePath, bool isIncremental, QString markSourceFilePath, bool mayReplace) :
+                          QString filePath, bool isIncremental, QString markSourceFilePath, bool mayReplace, std::vector<QByteArray> knownFiles) :
         PDFAppMcpJob(std::move(call), std::move(snapshot)),
         m_request(std::move(request)),
         m_filePath(std::move(filePath)),
         m_isIncremental(isIncremental),
         m_markSourceFilePath(std::move(markSourceFilePath)),
-        m_mayReplace(mayReplace)
+        m_mayReplace(mayReplace),
+        m_knownFiles(std::move(knownFiles))
     {
 
     }
@@ -307,6 +308,7 @@ public:
         request.isOriginalData = getSnapshot().isOriginalDataWritten();
         request.version = getSnapshot().version;
         request.markSourceFilePath = m_markSourceFilePath;
+        request.knownFiles = m_knownFiles;
         m_result = PDFAppDocumentFileWriter::write(request);
     }
 
@@ -318,6 +320,7 @@ private:
     bool m_isIncremental = false;
     QString m_markSourceFilePath;
     bool m_mayReplace = false;
+    std::vector<QByteArray> m_knownFiles;
     PDFAppDocumentFileWriter::Result m_result;
 };
 
@@ -976,7 +979,14 @@ void PDFAppMcpFileRequest::proceed(PDFMcpActivityStatus status)
         fail(QStringLiteral("The tab of the document was closed in PDF4QT."), PDFMcpActivityStatus::DeniedClosed);
         return;
     }
-    m_host->startJob(std::make_shared<PDFAppMcpFileWriteJob>(m_call, snapshot, shared_from_this(), m_path, isIncremental, originFilePath, m_mode == Mode::Save || m_isOverwrite));
+
+    // The confirmation of the user has not named a newer file of another program, whose question waits (the work of an
+    // open tool): the save fails with the reason
+    PDFAppDocumentTab* tab = m_host->getResolver().findTab(m_document);
+    const PDFAppDocumentFileCommandHandler* handler = m_mode == Mode::Save && tab ? PDFAppDocumentFileCommandHandler::find(tab) : nullptr;
+    const PDFAppDocumentSaver* saver = handler ? handler->getSaver() : nullptr;
+    m_host->startJob(std::make_shared<PDFAppMcpFileWriteJob>(m_call, snapshot, shared_from_this(), m_path, isIncremental, originFilePath, m_mode == Mode::Save || m_isOverwrite,
+                                                             saver ? saver->getKnownFiles(m_path) : std::vector<QByteArray>()));
 }
 
 void PDFAppMcpFilesTool::handle(const PDFAppMcpToolInvocation& invocation)

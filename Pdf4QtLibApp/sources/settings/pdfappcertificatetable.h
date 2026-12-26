@@ -83,6 +83,13 @@ public:
 
     /// SHA-256 fingerprint of the data in groups of four hexadecimal digits
     static QString getFingerprint(const QByteArray& data);
+
+    /// The certificate has no end of its validity: RFC 5280, 4.1.2.5 writes it as 99991231235959Z (any time of the year
+    /// 9999 counts); no date is shown for it
+    static bool isUnlimited(const QDateTime& validTo);
+
+    /// The end of the validity as a value: "Mar 20, 2046", "No expiration"; empty for an invalid time
+    static QString getValidToText(const QDateTime& validTo);
 };
 
 /// Certificates of the system store and the number of the certificates of the

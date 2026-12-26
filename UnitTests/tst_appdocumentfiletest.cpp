@@ -1497,8 +1497,11 @@ void AppDocumentFileTest::restoredFileBar()
     QCOMPARE(tab->getDocument()->getRestoration(), pdf::PDFAppDocumentRestoration::None);
     QVERIFY(!FileTestHelper::restoredBar(tab));
 
-    // The last changes, which cannot be read: the stronger text
-    pdf::PDFAppDocumentTab* oldest = FileTestHelper::openReady(fixture, pdftest::AppDocumentSamples::oldestContentSignedDocument(fixture.folder()));
+    // The last changes, which cannot be read: the stronger text. The sample is made in its own folder: it is written under
+    // the name of the file of the first tab, whose automatic refresh would read it and hold it against the rename
+    const QString oldestFolder = QDir(fixture.folder()).absoluteFilePath(QStringLiteral("oldest"));
+    QVERIFY(QDir().mkpath(oldestFolder));
+    pdf::PDFAppDocumentTab* oldest = FileTestHelper::openReady(fixture, pdftest::AppDocumentSamples::oldestContentSignedDocument(oldestFolder));
     QVERIFY(oldest);
     request = FileTestHelper::restoredBar(oldest);
     QVERIFY(request);

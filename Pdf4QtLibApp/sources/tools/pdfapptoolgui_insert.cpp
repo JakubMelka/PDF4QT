@@ -3100,6 +3100,12 @@ bool PDFAppInsertToolGUIBase::hasUnsavedWork() const
     return (m_list && m_list->getCount() > 0) || getInsertedPageCount() > 0;
 }
 
+bool PDFAppInsertToolGUIBase::isDocumentReloadDeferred() const
+{
+    // A changed file may close the tool (it needs a password now): it is loaded after the work is applied or given up
+    return hasUnsavedWork();
+}
+
 // ------------------------------------------------------------- PDFAppInsertToolGUI
 
 PDFAppToolCloseQuestion PDFAppInsertToolGUI::getCloseQuestion() const

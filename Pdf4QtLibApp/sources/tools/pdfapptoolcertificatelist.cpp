@@ -22,6 +22,7 @@
 
 #include "pdfapptoolcertificatelist.h"
 #include "pdfappcertificatedialogs.h"
+#include "pdfappcertificatetable.h"
 #include "pdfappcontext.h"
 #include "pdfappdocumentpanels_common.h"
 #include "pdfapplocale.h"
@@ -518,7 +519,8 @@ QString PDFAppToolCertificateProvider::getDescription(const PDFAppToolCertificat
             }
             if (item.validUntil.isValid())
             {
-                parts << tr("valid until %1").arg(PDFAppLocale::formatDate(item.validUntil.toLocalTime().date()));
+                parts << (PDFAppCertificateEntry::isUnlimited(item.validUntil) ? tr("no expiration")
+                                                                               : tr("valid until %1").arg(PDFAppLocale::formatDate(item.validUntil.toLocalTime().date())));
             }
             if (item.isPasswordProtected)
             {

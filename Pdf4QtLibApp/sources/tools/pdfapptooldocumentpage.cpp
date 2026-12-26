@@ -221,11 +221,11 @@ PDFAppLeaveResult PDFAppToolDocumentPage::forwardShellStep(PDFAppLeaveResult res
 
 PDFAppLeaveResult PDFAppToolDocumentPage::requestClose(PDFAppLeaveFlow* flow)
 {
-    // Only the question of the work of a tool, which is edited: a run is asked by the tab (its operation,
-    // close-running), the result dialog is modal. A page accepted without the question of the tool keeps no answer of
-    // an earlier leave (RLC1 L1: its end applies and closes nothing). Work, which exists only in the tool, is asked
-    // about in every state (the shell stops the run first).
-    if (!m_shell || (m_shell->getState() != PDFDocumentToolShell::State::Editing && !m_shell->hasWorkOnlyInTool()))
+    // The question of the work of the user in every state: the shell stops a run first (its operation ends, so the tab
+    // asks no second question about it), an open result dialog refuses. A run without unsaved work is asked by the tab
+    // (its operation, close-running). A page accepted without the question of the tool keeps no answer of an earlier
+    // leave (RLC1 L1: its end applies and closes nothing).
+    if (!m_shell || (m_shell->getState() != PDFDocumentToolShell::State::Editing && !m_shell->hasUnsavedWork()))
     {
         if (m_shell)
         {
@@ -313,11 +313,12 @@ bool PDFAppToolDocumentPage::isLeftBy(const PDFAppRoute& target) const
 
 PDFAppLeaveResult PDFAppToolDocumentPage::requestDocumentLock(PDFAppLeaveFlow* flow)
 {
-    // Only a tool, which the lock ends (PDFDocumentToolShell::onLockChanged), and only while it is edited (a run
-    // and the result dialog keep the document busy); a page accepted without the question keeps no answer of an earlier
-    // leave (RLC1 L1)
+    // Only a tool, which the lock ends (PDFDocumentToolShell::onLockChanged), in every state, in which it has unsaved
+    // work (a run does not refuse the lock); a page accepted without the question keeps no answer of an earlier leave
+    // (RLC1 L1)
     const PDFDocumentToolCatalogEntry* tool = PDFDocumentToolCatalog::findTool(m_toolId);
-    if (!m_shell || !tool || tool->getLockedAccess() != PDFDocumentToolLockedAccess::Unavailable || m_shell->getState() != PDFDocumentToolShell::State::Editing)
+    const bool isEnded = tool && tool->getLockedAccess() == PDFDocumentToolLockedAccess::Unavailable;
+    if (!m_shell || !isEnded || (m_shell->getState() != PDFDocumentToolShell::State::Editing && !m_shell->hasUnsavedWork()))
     {
         if (m_shell)
         {

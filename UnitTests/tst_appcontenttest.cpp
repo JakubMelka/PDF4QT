@@ -3059,6 +3059,8 @@ void AppContentTest::whatsNewPage()
     {
         QVERIFY2(link.startsWith(QStringLiteral("https://github.com/JakubMelka/PDF4QT")), qPrintable(link));
     }
+    QCOMPARE(links[3], QStringLiteral("https://github.com/JakubMelka/PDF4QT/issues/new?labels=bug&template=bug_report.md"));
+    QCOMPARE(links[4], QStringLiteral("https://github.com/JakubMelka/PDF4QT/issues/new?labels=enhancement&template=feature_request.md"));
 
     // The issue list scrolls inside of its card, at most 310 px high
     QVERIFY(page->getIssueScrollArea()->height() <= pdf::PDFAppWhatsNewPage::MAXIMUM_ISSUE_LIST_HEIGHT);

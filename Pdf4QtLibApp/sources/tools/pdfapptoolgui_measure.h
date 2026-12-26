@@ -438,6 +438,9 @@ public:
     /// are in the document already - Annotations in the document, Save as Annotations)
     virtual bool hasUnsavedWork() const override;
 
+    /// A changed file of the document is loaded after the work is applied or given up
+    virtual bool isDocumentReloadDeferred() const override;
+
     /// "Discard the 4 temporary measurements?" with Keep Measuring, Save and Close (where they can be written, as
     /// Redact offers to keep its marks; owner 2026-11-20) and Discard Measurements (Discard Measurement for one)
     virtual PDFAppToolCloseQuestion getCloseQuestion() const override;

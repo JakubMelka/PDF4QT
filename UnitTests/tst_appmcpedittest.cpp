@@ -26,12 +26,14 @@
 #include "pdfdocumenttoolregistry.h"
 #include "pdfdocumenttoolrunner.h"
 #include "pdfappannotationcontroller.h"
+#include "pdfappautorefresh.h"
 #include "pdfappcommandline.h"
 #include "pdfappcontext.h"
 #include "pdfappannotationoperations.h"
 #include "pdfappdocument.h"
 #include "pdfappdocumentpanel.h"
 #include "pdfappdocumentregistry.h"
+#include "pdfappdocumentsave.h"
 #include "pdfappdocumentsidebar.h"
 #include "pdfappdocumentstatusbar.h"
 #include "pdfappdocumenttoolbar.h"
@@ -133,6 +135,7 @@ private slots:
     void filesRules();
     void filesOpen();
     void filesSave();
+    void filesSaveOverChangedFile();
     void filesSaveTabClosed_data();
     void filesSaveTabClosed();
     void filesOpenTabClosedByActivation();
@@ -2976,6 +2979,43 @@ void AppMcpEditTest::filesSave()
     const std::optional<pdf::PDFMcpCallResult> copyResult = fixture.callTool(QStringLiteral("files"), save);
     QVERIFY(H::isError(copyResult));
     QVERIFY(H::text(copyResult).contains(QStringLiteral("save_copy")));
+}
+
+void AppMcpEditTest::filesSaveOverChangedFile()
+{
+    // Another program has changed the file and the check of it waits (here for an operation, else for the work of an open
+    // tool): the confirmation has not named the newer file, so it is not replaced and the assistant learns why
+    using H = AppMcpEditTestHelper;
+    McpEditFixture fixture;
+    QVERIFY(fixture.setPermissions(pdf::PDFAppMcpPermission::Allow));
+    const QString path = pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Shared.pdf"), 2);
+    pdf::PDFAppDocumentTab* tab = fixture.openReady(path);
+    QVERIFY(tab);
+    QVERIFY(!H::isError(fixture.callTool(QStringLiteral("annotations"), H::json(R"({"action":"add","add":{"items":[{"type":"note","page":1,"point":{"x":100,"y":300}}]}})"))));
+    QFile newer(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Newer.pdf"), 3));
+    QVERIFY(newer.open(QIODevice::ReadOnly));
+    const QByteArray newerData = newer.readAll();
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly) && file.write(newerData) == newerData.size());
+    file.close();
+    QPointer<pdf::PDFAppDocumentOperation> operation = tab->getDocument()->beginOperation(pdf::PDFAppDocumentOperationKind::Save, QStringLiteral("Saving"), false);
+    pdf::PDFAppAutoRefresh* refresh = pdf::PDFAppDocumentFileCommandHandler::find(tab)->getAutoRefresh();
+    refresh->checkNow();
+    QVERIFY(refresh->isCheckWaiting() && !refresh->isChecking());
+
+    std::shared_ptr<pdf::PDFMcpCall> call = fixture.startCall(QStringLiteral("files"), H::json(R"({"action":"save"})"));
+    pdf::PDFAppMcpConfirmDialog* dialog = fixture.waitDialog();
+    QVERIFY(dialog);
+    QTest::mouseClick(dialog->getAllowButton(), Qt::LeftButton);
+    const std::optional<pdf::PDFMcpCallResult> result = fixture.waitResult(call);
+    QVERIFY(H::isError(result));
+    QVERIFY2(H::text(result).contains(QStringLiteral("Another program has changed the file")), qPrintable(H::text(result)));
+    QVERIFY(file.open(QIODevice::ReadOnly) && file.readAll() == newerData);
+    QVERIFY(tab->getDocument()->isModified());
+    if (operation)
+    {
+        operation->finish();
+    }
 }
 
 void AppMcpEditTest::filesSaveTabClosed_data()

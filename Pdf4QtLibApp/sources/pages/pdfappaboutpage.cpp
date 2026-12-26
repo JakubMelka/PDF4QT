@@ -588,7 +588,7 @@ QWidget* PDFAppAboutPage::createLinksSection(QWidget* parent)
     withLink(addLinkRow(card, tr("Documentation"), tr("User manual and guides"), QStringLiteral("book-open")), PDFAppRoutes::help(PDFAppRoutes::getManualTopic()).toString());
     withLink(addLinkRow(card, tr("GitHub repository"), tr("Source code and releases"), QStringLiteral("github")), PDFAppProjectLinks::getRepository().toString());
     withLink(addLinkRow(card, tr("Discussions"), tr("Ask questions, share ideas"), QStringLiteral("message-square")), PDFAppProjectLinks::getDiscussions().toString());
-    withLink(addLinkRow(card, tr("Report an issue"), tr("Tell us about a problem"), QStringLiteral("alert-circle")), PDFAppProjectLinks::getNewIssue().toString());
+    withLink(addLinkRow(card, tr("Report an issue"), tr("Tell us about a problem"), QStringLiteral("alert-circle")), PDFAppProjectLinks::getReportIssue().toString());
     return section;
 }
 
