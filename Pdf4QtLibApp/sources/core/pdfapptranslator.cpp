@@ -37,6 +37,10 @@
 #include <QTranslator>
 #include <QWidget>
 
+#include <algorithm>
+#include <utility>
+#include <vector>
+
 namespace pdf
 {
 
@@ -67,6 +71,45 @@ public:
     static bool isEnglish(const QString& language)
     {
         return language == PDFSettingValues::languageEnglish();
+    }
+
+    /// Similarity of a translation to a language of the system, the higher the
+    /// better; -1 for a translation of another language
+    static int getSimilarity(const QLocale& systemLocale, bool isTraditionalChinese, const QString& translatedLanguage)
+    {
+        const QLocale locale(translatedLanguage);
+        if (locale.language() != systemLocale.language())
+        {
+            return -1;
+        }
+
+        int similarity = 0;
+        const QLocale::Script script = locale.script();
+        const bool isSameScript = locale.language() == QLocale::Chinese ? (script == QLocale::TraditionalHanScript) == isTraditionalChinese
+                                                                        : script == systemLocale.script();
+        if (isSameScript)
+        {
+            similarity += 16;
+        }
+        if (locale.territory() == systemLocale.territory())
+        {
+            similarity += 8;
+        }
+        if (locale.language() == QLocale::Spanish && locale.territory() == QLocale::LatinAmerica && systemLocale.territory() != QLocale::Spain)
+        {
+            // Mexico, Argentina, ... are nearer to the Spanish of Latin America
+            similarity += 4;
+        }
+        if (!translatedLanguage.contains(QLatin1Char('_')))
+        {
+            // The translation for all regions
+            similarity += 2;
+        }
+        if (locale.territory() == QLocale(locale.language()).territory())
+        {
+            similarity += 1;
+        }
+        return similarity;
     }
 
     /// A translation of the application (merged with the translations of Qt) has no
@@ -249,7 +292,7 @@ QString PDFAppTranslator::getErrorMessage() const
 QStringList PDFAppTranslator::getTranslatedLanguages()
 {
     return { QStringLiteral("de"), QStringLiteral("ko"), QStringLiteral("es"), QStringLiteral("cs"), QStringLiteral("zh_CN"),
-             QStringLiteral("zh_TW"), QStringLiteral("fr"), QStringLiteral("tr"), QStringLiteral("ru") };
+             QStringLiteral("zh_TW"), QStringLiteral("fr"), QStringLiteral("tr"), QStringLiteral("ru"), QStringLiteral("it") };
 }
 
 QString PDFAppTranslator::getTranslationDirectory()
@@ -289,40 +332,62 @@ QStringList PDFAppTranslator::getSystemLanguages()
     return languages.isEmpty() ? QLocale::system().uiLanguages() : languages;
 }
 
-QString PDFAppTranslator::getLanguageId(const QString& name)
+QStringList PDFAppTranslator::getSimilarLanguages(const QString& name, const QStringList& translatedLanguages)
 {
     const QString trimmed = name.trimmed();
     if (trimmed.isEmpty() || trimmed.size() > PDFAppTranslatorHelper::MAXIMUM_NAME_LENGTH)
     {
-        return QString();
+        return QStringList();
     }
 
     const QLocale locale(trimmed);
+    bool isTraditionalChinese = false;
     switch (locale.language())
     {
         case QLocale::C:
         case QLocale::AnyLanguage:
-            return QString();
+            return QStringList();
 
         case QLocale::English:
-            return PDFSettingValues::languageEnglish();
+            return { PDFSettingValues::languageEnglish() };
 
         case QLocale::Chinese:
         {
             // Traditional Chinese by the script, or by the regions writing it
             const QString lowerName = trimmed.toLower();
-            const bool isTraditional = locale.script() == QLocale::TraditionalHanScript || lowerName.contains(QStringLiteral("hant")) ||
-                                       (!lowerName.contains(QStringLiteral("hans")) &&
-                                        (locale.territory() == QLocale::Taiwan || locale.territory() == QLocale::HongKong || locale.territory() == QLocale::Macao));
-            return isTraditional ? QStringLiteral("zh_TW") : QStringLiteral("zh_CN");
+            isTraditionalChinese = locale.script() == QLocale::TraditionalHanScript || lowerName.contains(QStringLiteral("hant")) ||
+                                   (!lowerName.contains(QStringLiteral("hans")) &&
+                                    (locale.territory() == QLocale::Taiwan || locale.territory() == QLocale::HongKong || locale.territory() == QLocale::Macao));
+            break;
         }
 
         default:
             break;
     }
 
-    const QString code = QLocale::languageToCode(locale.language(), QLocale::ISO639Part1);
-    return getTranslatedLanguages().contains(code) ? code : QString();
+    // The most similar first, equal ones in the order of the translations
+    std::vector<std::pair<int, qsizetype>> similarLanguages;
+    for (qsizetype i = 0; i < translatedLanguages.size(); ++i)
+    {
+        const int similarity = PDFAppTranslatorHelper::getSimilarity(locale, isTraditionalChinese, translatedLanguages[i]);
+        if (similarity >= 0)
+        {
+            similarLanguages.emplace_back(-similarity, i);
+        }
+    }
+    std::sort(similarLanguages.begin(), similarLanguages.end());
+
+    QStringList result;
+    for (const auto& similarLanguage : similarLanguages)
+    {
+        result << translatedLanguages[similarLanguage.second];
+    }
+    return result;
+}
+
+QString PDFAppTranslator::getLanguageId(const QString& name)
+{
+    return getSimilarLanguages(name, getTranslatedLanguages()).value(0);
 }
 
 QString PDFAppTranslator::resolveAutomaticLanguage(const QStringList& systemLanguages)
@@ -335,15 +400,13 @@ QString PDFAppTranslator::resolveAutomaticLanguage(const QStringList& systemLang
             break;
         }
 
-        const QString language = getLanguageId(name);
-        if (PDFAppTranslatorHelper::isEnglish(language))
+        // A variant of the same language comes before the next language of the system
+        for (const QString& language : getSimilarLanguages(name, getTranslatedLanguages()))
         {
-            return language;
-        }
-
-        if (!language.isEmpty() && QFileInfo(getTranslationFile(language)).isFile())
-        {
-            return language;
+            if (PDFAppTranslatorHelper::isEnglish(language) || QFileInfo(getTranslationFile(language)).isFile())
+            {
+                return language;
+            }
         }
     }
 

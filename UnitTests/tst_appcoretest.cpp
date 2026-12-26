@@ -3476,15 +3476,15 @@ void AppCoreTest::settingHints()
 
 void AppCoreTest::languageDefinition()
 {
-    // Step 5: appearance.language - English by default (O12), the eleven options
-    // of 944:8916 in their order, the first group of General
+    // Step 5: appearance.language - the language of the system by default (owner
+    // 2026-12-26), the twelve options in their order, the first group of General
     pdf::PDFSettingRegistry registry;
     pdf::PDFSettingDefinitions::registerBuiltinDefinitions(&registry);
     const pdf::PDFSettingDefinition* language = registry.findDefinition(pdf::PDFSettingKeys::appearanceLanguage());
     QVERIFY(language);
     QVERIFY(language->isValid());
     QCOMPARE(language->getType(), pdf::PDFSettingDefinition::Type::Option);
-    QCOMPARE(language->getDefaultValue(), QVariant(pdf::PDFSettingValues::languageEnglish()));
+    QCOMPARE(language->getDefaultValue(), QVariant(pdf::PDFSettingValues::languageAuto()));
     QCOMPARE(language->getSection(), pdf::PDFSettingDefinitions::sectionGeneral());
     QCOMPARE(language->getAnchor(), QStringLiteral("language"));
     QCOMPARE(language->getTitle(), QStringLiteral("Language"));
@@ -3496,7 +3496,7 @@ void AppCoreTest::languageDefinition()
         ids << option.id;
         titles << option.getTitle();
     }
-    QCOMPARE(ids, QStringList({ "auto", "en", "de", "ko", "es", "cs", "zh_CN", "zh_TW", "fr", "tr", "ru" }));
+    QCOMPARE(ids, QStringList({ "auto", "en", "de", "ko", "es", "cs", "zh_CN", "zh_TW", "fr", "tr", "ru", "it" }));
     QCOMPARE(titles.first(), QStringLiteral("Automatic"));
     QCOMPARE(titles[5], QString::fromUtf8("Čeština – Czech"));
     QCOMPARE(titles[6], QString::fromUtf8("简体中文 – Chinese (Simplified)"));
@@ -3505,8 +3505,8 @@ void AppCoreTest::languageDefinition()
     QVERIFY(language->getTag().isEmpty());
 
     // Hostile stored values are the default; the first row of General
-    QCOMPARE(language->validate(QVariant(QStringLiteral("xx"))), QVariant(QStringLiteral("en")));
-    QCOMPARE(language->validate(QVariant(qint64(1))), QVariant(QStringLiteral("en")));
+    QCOMPARE(language->validate(QVariant(QStringLiteral("xx"))), QVariant(QStringLiteral("auto")));
+    QCOMPARE(language->validate(QVariant(qint64(1))), QVariant(QStringLiteral("auto")));
     QCOMPARE(language->validate(QVariant(QStringLiteral("cs"))), QVariant(QStringLiteral("cs")));
     QCOMPARE(registry.getSectionDefinitions(pdf::PDFSettingDefinitions::sectionGeneral()).front()->getKey(), pdf::PDFSettingKeys::appearanceLanguage());
     QCOMPARE(registry.getSectionDefinitions(pdf::PDFSettingDefinitions::sectionGeneral())[1]->getKey(), pdf::PDFSettingKeys::colorScheme());

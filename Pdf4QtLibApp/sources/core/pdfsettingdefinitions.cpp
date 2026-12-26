@@ -58,11 +58,11 @@ void PDFSettingDefinitions::registerGeneral(PDFSettingRegistry* registry)
     // the section (Language, sidebar) comes with the Settings page (step 5).
     const QString section = sectionGeneral();
 
-    // Language of the user interface (step 5, owner decision O12: English by
-    // default; the options of 944:8916 - the native name first, the English one
+    // Language of the user interface (step 5; the language of the system by
+    // default, owner 2026-12-26; the options of 944:8916 - the native name first, the English one
     // after it). The tag "Restart required" of Figma is not set: the language
     // switches at once (owner question Q2).
-    add(registry, PDFSettingDefinition::createOption(PDFSettingKeys::appearanceLanguage(), PDFSettingValues::languageEnglish(),
+    add(registry, PDFSettingDefinition::createOption(PDFSettingKeys::appearanceLanguage(), PDFSettingValues::languageAuto(),
                                                      { { PDFSettingValues::languageAuto(), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Automatic")), false },
                                                        { PDFSettingValues::languageEnglish(), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "English")), false },
                                                        { QStringLiteral("de"), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Deutsch – German")), false },
@@ -73,7 +73,8 @@ void PDFSettingDefinitions::registerGeneral(PDFSettingRegistry* registry)
                                                        { QStringLiteral("zh_TW"), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "繁體中文 – Chinese (Traditional)")), false },
                                                        { QStringLiteral("fr"), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Français – French")), false },
                                                        { QStringLiteral("tr"), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Türkçe – Turkish")), false },
-                                                       { QStringLiteral("ru"), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Русский – Russian")), false } })
+                                                       { QStringLiteral("ru"), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Русский – Russian")), false },
+                                                       { QStringLiteral("it"), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Italiano – Italian")), false } })
                       .setSection(section, QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Application")))
                       .setAnchor(QStringLiteral("language"))
                       .setTitle(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Language"))
