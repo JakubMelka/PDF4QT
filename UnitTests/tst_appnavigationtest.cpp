@@ -39,6 +39,7 @@
 #include "pdfapproute.h"
 #include "pdfapproutetable.h"
 #include "pdfapptab.h"
+#include "pdfapptabmenu.h"
 #include "pdfapptoolpageregistry.h"
 #include "pdfapptopbar.h"
 #include "pdfappwindowfactory.h"
@@ -2114,7 +2115,7 @@ void AppNavigationTest::deletionDuringNavigation()
 void AppNavigationTest::deletionInAnyOrder()
 {
     // Parts of the window deleted first, then the window is used and deleted
-    const QStringList parts = { "topBar", "tabContent", "sidebar", "workspaceHeader", "storageBanner", "footer", "pageArea", "navigation", "themeSwitch", "windowControls", "tabBar", "newTabButton" };
+    const QStringList parts = { "topBar", "tabContent", "sidebar", "workspaceHeader", "storageBanner", "footer", "pageArea", "navigation", "themeSwitch", "windowControls", "tabBar", "newTabButton", "tabListButton" };
     for (const QString& part : parts)
     {
         NavigationFixture fixture;
@@ -3841,6 +3842,38 @@ void AppNavigationTest::nativeWindowsFrame()
     QTRY_VERIFY(fixture.window->isMaximized());
     QVERIFY(!controls->getPressedButton());
     QCoreApplication::processEvents();
+
+    // The right button on the free area opens the menu of the tab bar instead of the system menu; both messages are
+    // consumed. Over Maximize they are not.
+    {
+        const auto sendRightButton = [&](UINT message, int hit, const QPoint& windowPosition)
+        {
+            POINT point = { LONG(std::lround((windowPosition.x() + 0.5) * ratio)), LONG(std::lround((windowPosition.y() + 0.5) * ratio)) };
+            ClientToScreen(hwnd, &point);
+            MSG nativeMessage = { };
+            nativeMessage.hwnd = hwnd;
+            nativeMessage.message = message;
+            nativeMessage.wParam = WPARAM(hit);
+            nativeMessage.lParam = MAKELPARAM(point.x, point.y);
+            qintptr nativeResult = -1;
+            const bool isConsumed = fixture.window->getFrame()->handleNativeEvent(QByteArrayLiteral("windows_generic_MSG"), &nativeMessage, &nativeResult);
+            return isConsumed && nativeResult == 0;
+        };
+        const QPoint freePosition(700, 20);
+        QCOMPARE(hitTest(topBar->getTabListButton()->mapTo(fixture.window.data(), QPoint(23, 20))), LRESULT(HTCLIENT));
+        QVERIFY(sendRightButton(WM_NCRBUTTONDOWN, HTCAPTION, freePosition));
+        QVERIFY(!fixture.window->getTabMenu()->getMenu());
+        QVERIFY(sendRightButton(WM_NCRBUTTONUP, HTCAPTION, freePosition));
+        QTRY_VERIFY(fixture.window->getTabMenu()->getMenu());
+        const pdf::PDFOpenTabsMenu* menu = fixture.window->getTabMenu()->getMenu();
+        QCOMPARE(menu->objectName(), QStringLiteral("tabBarMenu"));
+        QVERIFY(qAbs(menu->getPanelGeometry().left() - fixture.window->mapToGlobal(freePosition).x()) <= 1);
+        fixture.window->getTabMenu()->closeMenu();
+        QVERIFY(!sendRightButton(WM_NCRBUTTONDOWN, HTMAXBUTTON, controls->getButtonRect(Kind::Maximize).center()));
+        QVERIFY(!sendRightButton(WM_NCRBUTTONUP, HTMAXBUTTON, controls->getButtonRect(Kind::Maximize).center()));
+        QCoreApplication::processEvents();
+        QVERIFY(!fixture.window->getTabMenu()->getMenu());
+    }
 
     // Maximized: the client area is the work area of the monitor (the frame of the
     // system is beyond the screen), the tabs and the buttons are hit at the top edge

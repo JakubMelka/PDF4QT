@@ -68,6 +68,12 @@ bool PDFWidgetStyleMetrics::pixelMetric(const PDFWidgetStyleImpl* impl, QStyle::
             value = 1;
             return true;
 
+        case QStyle::PM_MenuDesktopFrameWidth:
+            // A scrolled menu grows to the height of the screen without its frames (QMenuPrivate::scrollMenu):
+            // frames higher than any screen keep the height, which the menu has
+            value = PDFWidgetStyleProperties::isSet(widget, PDFWidgetStyleProperties::MENU_FIXED_HEIGHT) ? 0x10000 : 0;
+            return true;
+
         case QStyle::PM_ToolTipLabelFrameWidth:
             // The tooltip of Qt has the same margin at all sides (this width
             // and 1 px): border 1 and the vertical padding 6 of the design
@@ -82,7 +88,6 @@ bool PDFWidgetStyleMetrics::pixelMetric(const PDFWidgetStyleImpl* impl, QStyle::
         case QStyle::PM_ButtonShiftHorizontal:
         case QStyle::PM_ButtonShiftVertical:
         case QStyle::PM_MenuTearoffHeight:
-        case QStyle::PM_MenuDesktopFrameWidth:
         case QStyle::PM_MenuBarPanelWidth:
         case QStyle::PM_ToolBarFrameWidth:
         case QStyle::PM_ToolBarItemMargin:

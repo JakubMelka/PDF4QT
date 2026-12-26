@@ -29,12 +29,15 @@
 #include "pdfthemefonts.h"
 #include "pdfthemeiconengine.h"
 #include "pdfthememanager.h"
+#include "pdftooltip.h"
 #include "pdfwidgetstyle.h"
 #include "pdfwidgetstyleimpl.h"
 #include "pdfwidgetstyleproperties.h"
 
 #include <QAbstractButton>
 #include <QAccessible>
+#include <QAction>
+#include <QApplication>
 #include <QButtonGroup>
 #include <QChildEvent>
 #include <QCheckBox>
@@ -56,6 +59,7 @@
 #include <QPaintEvent>
 #include <QPainter>
 #include <QStyle>
+#include <QStyleOptionMenuItem>
 #include <QStyleOptionTab>
 #include <QtMath>
 
@@ -673,6 +677,7 @@ PDFDocumentTabBar::PDFDocumentTabBar(QWidget* parent) :
 void PDFDocumentTabBar::onTabMoved(int from, int to)
 {
     // The state of the tab moves with it
+    m_middlePressedTab = -1;
     if (from >= 0 && to >= 0 && from < int(m_tabs.size()) && to < int(m_tabs.size()))
     {
         const TabState state = m_tabs[from];
@@ -841,6 +846,33 @@ void PDFDocumentTabBar::setTabPasswordProtected(int index, bool passwordProtecte
     }
 }
 
+bool PDFDocumentTabBar::isTabMenuOpen(int index) const
+{
+    const TabState* state = getTabState(index);
+    return state && state->menuOpen;
+}
+
+void PDFDocumentTabBar::setTabMenuOpen(int index, bool isOpen)
+{
+    TabState* state = getTabState(index);
+    if (state && state->menuOpen != isOpen)
+    {
+        state->menuOpen = isOpen;
+        update(tabRect(index));
+    }
+}
+
+int PDFDocumentTabBar::getTabUnder(const QPoint& position) const
+{
+    // The scroll buttons lie over the tabs, which do not fit: only the close buttons belong to a tab
+    const QWidget* child = childAt(position);
+    if (child && !dynamic_cast<const PDFDocumentTabCloseButton*>(child))
+    {
+        return -1;
+    }
+    return tabAt(position);
+}
+
 void PDFDocumentTabBar::initStyleOption(QStyleOptionTab* option, int tabIndex) const
 {
     if (!option)
@@ -855,6 +887,12 @@ void PDFDocumentTabBar::initStyleOption(QStyleOptionTab* option, int tabIndex) c
     if (state && state->passwordProtected)
     {
         option->icon = PDFThemeIcons::getIcon(QStringLiteral("password"));
+    }
+
+    // The tab, whose menu is open, looks pressed
+    if (state && state->menuOpen)
+    {
+        option->state |= QStyle::State_Sunken;
     }
 }
 
@@ -909,6 +947,7 @@ void PDFDocumentTabBar::tabInserted(int index)
     {
         m_tabs.insert(m_tabs.begin() + index, TabState());
     }
+    m_middlePressedTab = -1;
     BaseClass::tabInserted(index);
     relayoutTabStates();
 }
@@ -919,6 +958,7 @@ void PDFDocumentTabBar::tabRemoved(int index)
     {
         m_tabs.erase(m_tabs.begin() + index);
     }
+    m_middlePressedTab = -1;
     BaseClass::tabRemoved(index);
     relayoutTabStates();
 }
@@ -1097,11 +1137,31 @@ int PDFDocumentTabBar::getLockAt(const QPoint& position) const
 void PDFDocumentTabBar::mousePressEvent(QMouseEvent* event)
 {
     m_pressedLock = event->button() == Qt::LeftButton ? getLockAt(event->position().toPoint()) : -1;
+    if (event->button() == Qt::MiddleButton)
+    {
+        // The middle button closes the tab at its release on the same tab
+        m_middlePressedTab = getTabUnder(event->position().toPoint());
+        event->setAccepted(m_middlePressedTab >= 0);
+        return;
+    }
     BaseClass::mousePressEvent(event);
 }
 
 void PDFDocumentTabBar::mouseReleaseEvent(QMouseEvent* event)
 {
+    if (event->button() == Qt::MiddleButton)
+    {
+        const int pressedTab = m_middlePressedTab;
+        m_middlePressedTab = -1;
+        event->setAccepted(pressedTab >= 0);
+        if (pressedTab >= 0 && getTabUnder(event->position().toPoint()) == pressedTab && isTabClosable(pressedTab))
+        {
+            // The last call: the slot may delete the tab bar
+            Q_EMIT tabCloseRequested(pressedTab);
+        }
+        return;
+    }
+
     const int pressedLock = m_pressedLock;
     m_pressedLock = -1;
 
@@ -1117,6 +1177,27 @@ void PDFDocumentTabBar::mouseReleaseEvent(QMouseEvent* event)
     {
         Q_EMIT lockClicked(pressedLock);
     }
+}
+
+bool PDFDocumentTabBar::event(QEvent* event)
+{
+    if (event->type() == QEvent::ToolTip)
+    {
+        // The name of the tab and below it the path of its file (QTabBar shows the tooltip of Qt)
+        const QHelpEvent* helpEvent = static_cast<const QHelpEvent*>(event);
+        const QString text = tabToolTip(getTabUnder(helpEvent->pos()));
+        if (text.isEmpty())
+        {
+            PDFToolTip::hideText();
+            event->ignore();
+            return true;
+        }
+        const qsizetype newLine = text.indexOf(QLatin1Char('\n'));
+        PDFToolTip::showText(helpEvent->globalPos(), newLine >= 0 ? text.left(newLine) : text, QString(), newLine >= 0 ? text.mid(newLine + 1) : QString(), this, PDFToolTip::Style::File);
+        return true;
+    }
+
+    return BaseClass::event(event);
 }
 
 void PDFDocumentTabBar::paintEvent(QPaintEvent* event)
@@ -1170,6 +1251,275 @@ void PDFDocumentTabBar::paintEvent(QPaintEvent* event)
             PDFStylePainter::fillRect(&painter, value, PDFThemeColors::BgAccent);
         }
     }
+}
+
+// ---------------------------------------------------------------- Open tabs menu
+
+PDFOpenTabsMenu::PDFOpenTabsMenu(QWidget* parent) :
+    BaseClass(parent)
+{
+    setProperty(PDFWidgetStyleProperties::MENU_MAXIMUM_WIDTH, MAXIMUM_WIDTH);
+}
+
+PDFOpenTabsMenu::~PDFOpenTabsMenu() = default;
+
+QAction* PDFOpenTabsMenu::addTab(const Tab& tab)
+{
+    // A name of a file may have any character: a line break or a tabulator would break the row
+    QString title = tab.title;
+    QString detail = tab.detail;
+    for (QString* text : { &title, &detail })
+    {
+        for (QChar& character : *text)
+        {
+            if (character.category() == QChar::Other_Control)
+            {
+                character = QLatin1Char(' ');
+            }
+        }
+    }
+
+    // The folder and the dot are only drawn: the text of the action tells them to assistive technologies
+    QString name = title;
+    if (!detail.isEmpty())
+    {
+        name = tr("%1, folder %2").arg(name, detail);
+    }
+    if (tab.isUnsaved)
+    {
+        name = tr("%1, unsaved changes").arg(name);
+    }
+    name.replace(QLatin1Char('&'), QStringLiteral("&&"));
+
+    // The properties are set before the menu measures the action
+    QAction* action = new QAction(tab.icon, name, this);
+    action->setProperty(PDFWidgetStyleProperties::MENU_FILE_NAME, title);
+    if (!detail.isEmpty())
+    {
+        action->setProperty(PDFWidgetStyleProperties::MENU_DETAIL, detail);
+    }
+    if (tab.isUnsaved)
+    {
+        action->setProperty(PDFWidgetStyleProperties::MENU_UNSAVED, true);
+    }
+    if (tab.isCurrent)
+    {
+        action->setCheckable(true);
+        action->setChecked(true);
+        m_currentTabAction = action;
+    }
+    addAction(action);
+    return action;
+}
+
+void PDFOpenTabsMenu::popupUnder(const QRect& bar, int x, const QRect& bounds)
+{
+    m_buttonRect = QRect();
+    popupAt(QRect(x, bar.top(), 1, bar.height()), false, bounds);
+}
+
+void PDFOpenTabsMenu::popupUnderButton(const QWidget* button, const QRect& bounds)
+{
+    if (button)
+    {
+        m_buttonRect = QRect(button->mapToGlobal(QPoint(0, 0)), button->size());
+        popupAt(m_buttonRect, true, bounds);
+    }
+}
+
+void PDFOpenTabsMenu::popupAt(const QRect& anchor, bool isTrailing, const QRect& bounds)
+{
+    // The window of the menu has the margins with its shadow (the style sets them, when it polishes the menu)
+    ensurePolished();
+    m_isHeightLimited = false;
+    const QMargins margins = contentsMargins();
+    const QSize panelSize = sizeHint().shrunkBy(margins);
+
+    const QScreen* screen = QGuiApplication::screenAt(anchor.center());
+    const QRect available = screen ? screen->availableGeometry() : bounds;
+    QRect area = bounds.intersected(available);
+    if (area.width() < panelSize.width())
+    {
+        area = available;
+    }
+
+    const Qt::LayoutDirection direction = parentWidget() && !testAttribute(Qt::WA_SetLayoutDirection) ? parentWidget()->layoutDirection() : layoutDirection();
+    const bool isLeftAligned = isTrailing == (direction == Qt::RightToLeft);
+    int x = isLeftAligned ? anchor.left() : anchor.right() + 1 - panelSize.width();
+    x = qMax(area.left(), qMin(x, area.right() + 1 - panelSize.width()));
+
+    const int spaceBelow = available.bottom() - anchor.bottom() - GAP;
+    const int spaceAbove = anchor.top() - GAP - available.top();
+    const bool isAbove = panelSize.height() > spaceBelow && spaceBelow < MINIMUM_HEIGHT && spaceAbove > spaceBelow;
+    const int space = qMax(1, isAbove ? spaceAbove : spaceBelow);
+    const int height = qMin(panelSize.height(), space);
+    const int y = isAbove ? anchor.top() - GAP - height : anchor.bottom() + 1 + GAP;
+
+    m_popupGeometry = QRect(x, y, panelSize.width(), height).marginsAdded(margins);
+    m_isHeightLimited = panelSize.height() > space;
+    PDFWidgetStyleProperties::set(this, PDFWidgetStyleProperties::POPUP_PLACED);
+
+    // The last call: the slots of aboutToShow may do anything. The place is set in showEvent - QMenu keeps the
+    // whole window with its shadow on the screen and moves it over the bar.
+    popup(m_popupGeometry.topLeft());
+}
+
+QRect PDFOpenTabsMenu::getPanelGeometry() const
+{
+    return geometry().marginsRemoved(contentsMargins());
+}
+
+QSize PDFOpenTabsMenu::sizeHint() const
+{
+    QSize size = BaseClass::sizeHint();
+    if (m_isHeightLimited)
+    {
+        // Higher than any screen: QMenu scrolls only a menu, which does not fit the screen
+        size.setHeight(QWIDGETSIZE_MAX);
+    }
+    return size;
+}
+
+void PDFOpenTabsMenu::initStyleOption(QStyleOptionMenuItem* option, const QAction* action) const
+{
+    BaseClass::initStyleOption(option, action);
+
+    if (option && action && action->property(PDFWidgetStyleProperties::MENU_FILE_NAME).isValid())
+    {
+        // The style reads the parts of the row from the action (the option has no place for them)
+        option->styleObject = const_cast<QAction*>(action);
+    }
+}
+
+void PDFOpenTabsMenu::showEvent(QShowEvent* event)
+{
+    BaseClass::showEvent(event);
+
+    if (!m_popupGeometry.isEmpty())
+    {
+        setProperty(PDFWidgetStyleProperties::MENU_FIXED_HEIGHT, m_isHeightLimited);
+        setGeometry(m_popupGeometry);
+    }
+
+    if (QAction* action = m_currentTabAction.data())
+    {
+        // Only the row is scrolled to: the list opens without an active row
+        QPointer<PDFOpenTabsMenu> guard(this);
+        setActiveAction(action);
+        if (guard)
+        {
+            setActiveAction(nullptr);
+        }
+    }
+}
+
+void PDFOpenTabsMenu::hideEvent(QHideEvent* event)
+{
+    m_popupGeometry = QRect();
+    m_isHeightLimited = false;
+    m_searchText.clear();
+    setProperty(PDFWidgetStyleProperties::MENU_FIXED_HEIGHT, QVariant());
+    setProperty(PDFWidgetStyleProperties::POPUP_PLACED, QVariant());
+
+    BaseClass::hideEvent(event);
+}
+
+QString PDFOpenTabsMenu::getRowText(const QAction* action)
+{
+    const QVariant fileName = action->property(PDFWidgetStyleProperties::MENU_FILE_NAME);
+    if (fileName.isValid())
+    {
+        return fileName.toString();
+    }
+    QString text = action->text().section(QLatin1Char('\t'), 0, 0);
+    text.remove(QLatin1Char('&'));
+    return text;
+}
+
+void PDFOpenTabsMenu::searchRow(const QString& text)
+{
+    if (!m_searchTimer.isValid() || m_searchTimer.elapsed() > QApplication::keyboardInputInterval())
+    {
+        m_searchText.clear();
+    }
+    m_searchTimer.start();
+    m_searchText += text;
+
+    // The same letter again goes to the next row of the letter, a longer text stays at the row, which has it
+    const bool isRepeated = m_searchText.count(m_searchText.front()) == m_searchText.size();
+    const QString prefix = isRepeated ? m_searchText.left(1) : m_searchText;
+    const QList<QAction*> rows = actions();
+    const qsizetype active = rows.indexOf(activeAction());
+    const qsizetype first = active < 0 ? 0 : active + (isRepeated ? 1 : 0);
+    for (qsizetype i = 0; i < rows.size(); ++i)
+    {
+        QAction* row = rows[(first + i) % rows.size()];
+        if (row->isVisible() && row->isEnabled() && !row->isSeparator() && getRowText(row).startsWith(prefix, Qt::CaseInsensitive))
+        {
+            // The last call: the slots of hovered may do anything
+            setActiveAction(row);
+            return;
+        }
+    }
+}
+
+void PDFOpenTabsMenu::keyPressEvent(QKeyEvent* event)
+{
+    const QString text = event->text();
+    const bool isTextKey = text.size() == 1 && text.front().isPrint() && !event->modifiers().testAnyFlags(Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+    const bool isSearching = !m_searchText.isEmpty() && m_searchTimer.isValid() && m_searchTimer.elapsed() <= QApplication::keyboardInputInterval();
+    if (isTextKey && (event->key() != Qt::Key_Space || isSearching))
+    {
+        // Space activates the row, unless it is a part of the typed name
+        event->accept();
+        searchRow(text);
+        return;
+    }
+
+    if ((event->key() == Qt::Key_Up || event->key() == Qt::Key_Down) && !activeAction() && m_currentTabAction)
+    {
+        // The arrows start at the current tab
+        event->accept();
+        setActiveAction(m_currentTabAction.data());
+        return;
+    }
+
+    // The key may activate a row, whose slots may delete the menu
+    QPointer<PDFOpenTabsMenu> guard(this);
+    BaseClass::keyPressEvent(event);
+    if (guard && isVisible())
+    {
+        showActiveRow();
+    }
+}
+
+void PDFOpenTabsMenu::showActiveRow()
+{
+    QAction* action = activeAction();
+    if (!action)
+    {
+        return;
+    }
+
+    const int border = style()->pixelMetric(QStyle::PM_MenuPanelWidth, nullptr, this) + style()->pixelMetric(QStyle::PM_MenuVMargin, nullptr, this);
+    const int scroller = style()->pixelMetric(QStyle::PM_MenuScrollerHeight, nullptr, this);
+    const QRect panel = rect().marginsRemoved(contentsMargins());
+    const QRect row = actionGeometry(action);
+    if (row.top() < panel.top() + border + scroller || row.bottom() > panel.bottom() - border - scroller)
+    {
+        // The last call: the row is scrolled to the middle (nothing in a menu, which does not scroll)
+        setActiveAction(action);
+    }
+}
+
+void PDFOpenTabsMenu::mousePressEvent(QMouseEvent* event)
+{
+    if (m_buttonRect.contains(event->globalPosition().toPoint()))
+    {
+        // The press closes the menu; given to the button, it would open the menu again
+        setAttribute(Qt::WA_NoMouseReplay, true);
+    }
+    BaseClass::mousePressEvent(event);
 }
 
 // ---------------------------------------------------------------- Page range

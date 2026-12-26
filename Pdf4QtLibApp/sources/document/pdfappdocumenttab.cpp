@@ -390,21 +390,13 @@ PDFAppLeaveResult PDFAppDocumentTab::continueClose(CloseStep from)
 
     // Running operations (a save, printing, an assistant): pdf4qt-document-close-running (A0: shown, never exec;
     // the answer comes to onCloseRunningChosen)
-    if (from <= CloseStep::Running && m_document)
+    if (from <= CloseStep::Running && isAskedOperationRunning())
     {
-        bool hasAskedOperation = false;
-        for (const PDFAppDocumentOperation* operation : m_document->getOperations())
-        {
-            hasAskedOperation = hasAskedOperation || operation->isAskedBeforeClose();
-        }
-        if (hasAskedOperation)
-        {
-            flow->setStep(int(CloseStep::Running));
-            PDFAppCloseRunningDialog* dialog = new PDFAppCloseRunningDialog(m_document, this);
-            flow->setQuestion(dialog);
-            PDFAppDocumentChoiceDialog::ask(dialog, this, &PDFAppDocumentTab::onCloseRunningChosen);
-            return PDFAppLeaveResult::Pending;
-        }
+        flow->setStep(int(CloseStep::Running));
+        PDFAppCloseRunningDialog* dialog = new PDFAppCloseRunningDialog(m_document, this);
+        flow->setQuestion(dialog);
+        PDFAppDocumentChoiceDialog::ask(dialog, this, &PDFAppDocumentTab::onCloseRunningChosen);
+        return PDFAppLeaveResult::Pending;
     }
 
     // The close goes on: the choice of the question of the tool, which changes the document (Redact "Remove New
@@ -643,6 +635,12 @@ void PDFAppDocumentTab::onCloseSaveFinished(bool isSaved)
     if (!m_document->isModified())
     {
         m_isClosingAfterSave = false;
+        if (const PDFAppPage* page = getPage(); page && page->hasUnansweredWork())
+        {
+            // The user has worked on in the tool, while the file was written: the close asks about this work anew
+            requestClose();
+            return;
+        }
         completeClose(PDFAppLeaveResult::Done);
         return;
     }
@@ -667,6 +665,21 @@ void PDFAppDocumentTab::onFileSaveFinished(bool isSaved)
 bool PDFAppDocumentTab::isClosingAfterSave() const
 {
     return m_isClosingAfterSave;
+}
+
+bool PDFAppDocumentTab::isAskedOperationRunning() const
+{
+    if (m_document)
+    {
+        for (const PDFAppDocumentOperation* operation : m_document->getOperations())
+        {
+            if (operation->isAskedBeforeClose())
+            {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 void PDFAppDocumentTab::stopOperations(bool askedOnly)

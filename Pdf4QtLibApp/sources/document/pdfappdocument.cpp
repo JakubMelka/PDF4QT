@@ -269,6 +269,7 @@ void PDFAppDocument::setSavedAs(quint64 version, const QString& filePath, QByteA
 
     // A file written by this tab is whole, also when the document came from a damaged one
     m_restoration = PDFAppDocumentRestoration::None;
+    m_restorationReasons.clear();
 
     m_filePath = newPath;
     m_originalData = std::move(data);
@@ -316,6 +317,45 @@ PDFAppDocumentRestoration PDFAppDocument::getRestoration(const PDFDocumentReader
         return PDFAppDocumentRestoration::OldestContent;
     }
     return reader.isDocumentRestored() ? PDFAppDocumentRestoration::Restored : PDFAppDocumentRestoration::None;
+}
+
+QStringList PDFAppDocument::getRestorationReasons(const PDFDocumentReader& reader)
+{
+    return getRestoration(reader) != PDFAppDocumentRestoration::None ? getRestorationReasons(reader.getWarnings()) : QStringList();
+}
+
+QStringList PDFAppDocument::getRestorationReasons(const QStringList& warnings)
+{
+    // A badly damaged file has a warning for each of its objects
+    QStringList reasons;
+    QSet<QString> known;
+    qsizetype omittedCount = 0;
+    for (const QString& warning : warnings)
+    {
+        QString reason = warning.simplified();
+        if (reason.size() > MAXIMUM_RESTORATION_REASON_LENGTH)
+        {
+            reason = reason.left(MAXIMUM_RESTORATION_REASON_LENGTH - 1) + QChar(0x2026);
+        }
+        if (reason.isEmpty() || known.contains(reason))
+        {
+            continue;
+        }
+        known.insert(reason);
+        if (reasons.size() < MAXIMUM_RESTORATION_REASONS)
+        {
+            reasons << reason;
+        }
+        else
+        {
+            ++omittedCount;
+        }
+    }
+    if (omittedCount > 0)
+    {
+        reasons << tr("… and %Ln more", nullptr, int(omittedCount));
+    }
+    return reasons;
 }
 
 void PDFAppDocument::setLocked(bool locked)
@@ -803,7 +843,7 @@ bool PDFAppDocument::setLoadingFromMemory(const QString& title, const QString& o
     return true;
 }
 
-void PDFAppDocument::setLoaded(PDFDocumentPointer document, QByteArray originalData, const QString& filePath, bool isPasswordProtected, bool isPagedXFA, PDFAppDocumentRestoration restoration)
+void PDFAppDocument::setLoaded(PDFDocumentPointer document, QByteArray originalData, const QString& filePath, bool isPasswordProtected, bool isPagedXFA, PDFAppDocumentRestoration restoration, const QStringList& restorationReasons)
 {
     QPointer<PDFAppDocument> self(this);
     if (isRetiredChangeRefused("setLoaded"))
@@ -828,6 +868,7 @@ void PDFAppDocument::setLoaded(PDFDocumentPointer document, QByteArray originalD
     m_isWholeFileRewritten = false;
     m_isSignedRevisionGone = false;
     m_restoration = restoration;
+    m_restorationReasons = restorationReasons;
     m_isCopy = isFromMemory;
     m_ownerSecurityHandler.reset();     // another file: locked until its owner password
     m_userSecurityHandler.reset();
@@ -847,7 +888,8 @@ void PDFAppDocument::setLoaded(PDFDocumentPointer document, QByteArray originalD
     }
 }
 
-void PDFAppDocument::reload(PDFDocumentPointer document, QByteArray data, bool isPasswordProtected, bool isPagedXFA, PDFAppDocumentRestoration restoration)
+void PDFAppDocument::reload(PDFDocumentPointer document, QByteArray data, bool isPasswordProtected, bool isPagedXFA, PDFAppDocumentRestoration restoration,
+                            const QStringList& restorationReasons)
 {
     if (!isReady() || document.isNull() || isRetiredChangeRefused("reload"))
     {
@@ -862,6 +904,7 @@ void PDFAppDocument::reload(PDFDocumentPointer document, QByteArray data, bool i
     m_isWholeFileRewritten = false;
     m_isSignedRevisionGone = false;
     m_restoration = restoration;
+    m_restorationReasons = restorationReasons;
     m_undoStack->clear();
     setDocument(std::move(document), PDFModifiedDocument::ModificationFlags(PDFModifiedDocument::Reset | PDFModifiedDocument::PreserveView), true);
 }
@@ -929,6 +972,7 @@ bool PDFAppDocument::setCopyOf(const PDFAppDocument* source)
     m_isWholeFileRewritten = source->isWholeFileRewritten();
     m_isSignedRevisionGone = source->m_isSignedRevisionGone;
     m_restoration = source->m_restoration;
+    m_restorationReasons = source->m_restorationReasons;
     m_isPasswordProtected = false;
     m_isPasswordWrong = false;
     m_isLocked = false;

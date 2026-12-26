@@ -38,6 +38,7 @@
 #include <QToolButton>
 
 #include <limits>
+#include <map>
 #include <optional>
 #include <vector>
 
@@ -228,6 +229,14 @@ public:
     /// change of the document may delete the panel.
     void finishInlineEditing();
 
+    /// The title of the new item is confirmed now (as by Enter - the item is created, one undo
+    /// step): a key, which moves the new item, is pressed while its title is being typed. A slot
+    /// of the change of the document may delete the panel.
+    void finishPendingItem();
+
+    /// The user has typed a title of the new item (its open editor has another text than the offered title)
+    bool isPendingTitleTyped() const;
+
     /// Item, which is selected after the next change of the outline (the editor
     /// sets the changed item before its commit)
     void setItemToSelect(const OutlinePath& path) { m_itemToSelect = path; }
@@ -286,8 +295,10 @@ private:
     void rebuild();
     void selectCurrentItem();
     void updateEditingState();
+    std::map<QString, QString> getUserShortcuts() const;
     void updateRenameShortcut();
     void updateTexts();
+    void submitInlineEditor();
     void selectItem(const QModelIndex& index);
     QModelIndex getSourceIndex(const OutlinePath& path) const;
     PDFAppOutlineEditor* getEditor() const;

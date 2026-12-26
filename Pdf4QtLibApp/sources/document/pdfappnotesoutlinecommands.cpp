@@ -22,8 +22,11 @@
 
 #include "pdfappnotesoutlinecommands.h"
 #include "pdfappcommand.h"
+#include "pdfappdocumentpanel.h"
 #include "pdfappdocumentview.h"
 #include "pdfappoutlineeditor.h"
+
+#include "pdfdeferreddeletion.h"
 
 namespace pdf
 {
@@ -36,6 +39,14 @@ PDFAppNotesOutlineCommandHandler::PDFAppNotesOutlineCommandHandler(PDFAppDocumen
     {
         connect(editor, &PDFAppOutlineEditor::stateChanged, this, &PDFAppNotesOutlineCommandHandler::stateChanged);
     }
+
+    // The moves follow the shown panel
+    if (PDFAppDocumentView* view = getView())
+    {
+        PDFDeferredDeletion::connect(view, &PDFAppDocumentView::panelChanged, this, &PDFAppNotesOutlineCommandHandler::onViewChanged);
+        PDFDeferredDeletion::connect(view, &PDFAppDocumentView::viewChanged, this, &PDFAppNotesOutlineCommandHandler::onViewChanged);
+        m_isOutlinePanelShown = isOutlinePanelShown();
+    }
 }
 
 PDFAppNotesOutlineCommandHandler::~PDFAppNotesOutlineCommandHandler() = default;
@@ -44,6 +55,28 @@ PDFAppOutlineEditor* PDFAppNotesOutlineCommandHandler::getEditor() const
 {
     const PDFAppDocumentView* view = getView();
     return view ? view->getOutlineEditor() : nullptr;
+}
+
+bool PDFAppNotesOutlineCommandHandler::isMoveCommand(const QString& commandId)
+{
+    return commandId == PDFAppCommands::outlineMoveUp() || commandId == PDFAppCommands::outlineMoveDown() ||
+           commandId == PDFAppCommands::outlineIndent() || commandId == PDFAppCommands::outlineOutdent();
+}
+
+bool PDFAppNotesOutlineCommandHandler::isOutlinePanelShown() const
+{
+    const PDFAppDocumentView* view = getView();
+    return view && view->isSidebarVisible() && !view->isFullScreen() && view->getCurrentPanelId() == PDFAppDocumentPanelIds::outline();
+}
+
+void PDFAppNotesOutlineCommandHandler::onViewChanged()
+{
+    const bool isShown = isOutlinePanelShown();
+    if (m_isOutlinePanelShown != isShown)
+    {
+        m_isOutlinePanelShown = isShown;
+        Q_EMIT stateChanged();
+    }
 }
 
 void PDFAppNotesOutlineCommandHandler::execute(const QString& commandId)
@@ -171,6 +204,10 @@ bool PDFAppNotesOutlineCommandHandler::isEnabled(const QString& commandId) const
     {
         return true;
     }
+    if (isMoveCommand(commandId) && !isOutlinePanelShown())
+    {
+        return false;
+    }
     if (commandId == PDFAppCommands::outlineMoveUp())
     {
         return editor->canMoveUp();
@@ -219,6 +256,10 @@ PDFAppCommandAvailability PDFAppNotesOutlineCommandHandler::getRefusal(const QSt
         // The outline of a restricted document (its items are read only as the document is)
         return PDFAppCommandAvailability::unavailable(PDFAppCommandReasons::noPermission());
     }
+    if (isMoveCommand(commandId) && !isOutlinePanelShown())
+    {
+        return PDFAppCommandAvailability::unavailable(tr("Open the Outline panel first"));
+    }
     if (commandId != C::outlineKeepZoomAll() && !editor->hasCurrentItem())
     {
         return PDFAppCommandAvailability::unavailable(tr("Select an outline item first"));
@@ -227,8 +268,7 @@ PDFAppCommandAvailability PDFAppNotesOutlineCommandHandler::getRefusal(const QSt
     {
         return PDFAppCommandAvailability::unavailable(tr("The target has no zoom"));
     }
-    const bool isMove = commandId == C::outlineMoveUp() || commandId == C::outlineMoveDown() || commandId == C::outlineIndent() || commandId == C::outlineOutdent();
-    return PDFAppCommandAvailability::unavailable(isMove ? tr("The item cannot move there") : QString());
+    return PDFAppCommandAvailability::unavailable(isMoveCommand(commandId) ? tr("The item cannot move there") : QString());
 }
 
 bool PDFAppNotesOutlineCommandHandler::isChecked(const QString& commandId) const

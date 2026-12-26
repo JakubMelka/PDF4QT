@@ -43,6 +43,11 @@ namespace pdf
 /// (the window is not active) and Disabled (Maximize of a window of a fixed
 /// size: \p setEnabled(false)).
 ///
+/// The kind TabList is the button of the list of the open tabs beside the window
+/// controls ("Open tabs", 46 x 38 with a chevron on every platform). It is no
+/// button of PDFWindowControls: the top bar places it directly before them. While
+/// its menu is shown, the application keeps it pressed (\p setExternalPressed).
+///
 /// The hover and the press come from the mouse (Qt events) or from the
 /// application (\p setExternalHover, \p setExternalPressed): on Windows the
 /// main window answers WM_NCHITTEST with HTMAXBUTTON over the Maximize button,
@@ -113,7 +118,7 @@ public:
     PDFComponentPainter::WindowButton getPaintedButton() const;
 
     /// Returns the name of the action of the button ("Minimize", "Maximize",
-    /// "Restore", "Close", "Zoom" for the maximize button of macOS), translated
+    /// "Restore", "Close", "Zoom" for the maximize button of macOS, "Open tabs"), translated
     static QString getActionName(Kind kind, Platform platform);
 
     virtual QSize sizeHint() const override;

@@ -53,6 +53,8 @@ set(PDF4QT_LIBAPP_SHELL_SOURCES
     sources/shell/pdfappshortcutsdialog.h
     sources/shell/pdfapptab.cpp
     sources/shell/pdfapptab.h
+    sources/shell/pdfapptabmenu.cpp
+    sources/shell/pdfapptabmenu.h
     sources/shell/pdfapptopbar.cpp
     sources/shell/pdfapptopbar.h
     sources/shell/pdfappwindowframe.cpp

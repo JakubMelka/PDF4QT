@@ -297,7 +297,22 @@ void PDFWriteObjectVisitor::visitDictionary(const PDFDictionary* dictionary)
 
 void PDFWriteObjectVisitor::visitStream(const PDFStream* stream)
 {
-    visitDictionary(stream->getDictionary());
+    // ISO 32000-2, Table 5: /Length is required and it is the number of the bytes between stream and
+    // endstream. A stream without it (or with a wrong one) makes the whole file damaged for the readers,
+    // so it is written by the content, whatever the author of the stream has set. A reference is kept.
+    const PDFDictionary* dictionary = stream->getDictionary();
+    const PDFInteger contentLength = stream->getContent()->size();
+    const PDFObject& lengthObject = dictionary->get("Length");
+    if (lengthObject.isReference() || (lengthObject.isInt() && lengthObject.getInteger() == contentLength))
+    {
+        visitDictionary(dictionary);
+    }
+    else
+    {
+        PDFDictionaryBuilder dictionaryWithLength(*dictionary);
+        dictionaryWithLength.setEntry(PDFInplaceOrMemoryString("Length"), PDFObject::createInteger(contentLength));
+        PDFObject::createDictionary(std::move(dictionaryWithLength)).accept(this);
+    }
 
     m_device->write("stream");
     m_device->write("\x0D\x0A");

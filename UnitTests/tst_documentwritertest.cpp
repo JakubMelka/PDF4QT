@@ -93,6 +93,12 @@ private slots:
     void oldEncryptedStringWithRawCarriageReturn_data();
     void oldEncryptedStringWithRawCarriageReturn();
     void trailerSizeOfTheWrittenTable();
+    void streamHasLength_data();
+    void streamHasLength();
+    void highlightAppearanceHasLength();
+    void streamWithoutLengthIsRead_data();
+    void streamWithoutLengthIsRead();
+    void streamWithoutLengthOfSharedOffset();
     void damagedEncryptedFileIsDecrypted_data();
     void damagedEncryptedFileIsDecrypted();
     void damagedEncryptedRevisions_data();
@@ -2430,6 +2436,155 @@ void DocumentWriterTest::redactAnnotationOfQuadrilateralsHasRect()
             QCOMPARE(box, QRectF(QPointF(10, 270), QPointF(210, 320)));
         }
     }
+}
+
+void DocumentWriterTest::streamHasLength_data()
+{
+    QTest::addColumn<PDFObject>("length");
+
+    QTest::newRow("missing") << PDFObject();
+    QTest::newRow("too-long") << PDFObject::createInteger(5000);
+    QTest::newRow("too-short") << PDFObject::createInteger(1);
+    QTest::newRow("no-number") << PDFObject::createName("Length");
+    QTest::newRow("right") << PDFObject::createInteger(11);
+}
+
+void DocumentWriterTest::streamHasLength()
+{
+    // ISO 32000-2, Table 5: /Length is required, the number of the bytes between stream and endstream
+    QFETCH(PDFObject, length);
+
+    const QByteArray content = QByteArrayLiteral("0 0 9 9 re\n");
+    QCOMPARE(content.size(), 11);
+
+    PDFDocumentBuilder builder;
+    builder.appendPage(QRectF(0, 0, 100, 100));
+    PDFDictionaryBuilder dictionary;
+    dictionary.addEntry(PDFInplaceOrMemoryString("Type"), PDFObject::createName("Example"));
+    if (!length.isNull())
+    {
+        dictionary.addEntry(PDFInplaceOrMemoryString("Length"), PDFObject(length));
+    }
+    const PDFObjectReference reference = builder.addObject(PDFObject::createStream(PDFStream(std::move(dictionary), QByteArray(content))));
+
+    // The strict reading: a stream without its length makes the file damaged
+    const PDFDocument document = read(write(builder.build()));
+    const PDFObject& object = document.getObjectByReference(reference);
+    QVERIFY(object.isStream());
+    QCOMPARE(*object.getStream()->getContent(), content);
+    QVERIFY(object.getStream()->getDictionary()->get("Length").isInt());
+    QCOMPARE(object.getStream()->getDictionary()->get("Length").getInteger(), PDFInteger(11));
+    QCOMPARE(object.getStream()->getDictionary()->getCount(), size_t(2));
+}
+
+void DocumentWriterTest::highlightAppearanceHasLength()
+{
+    // A document with a highlight was damaged for the readers, its appearance had no /Length
+    PDFDocumentBuilder builder;
+    const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 400, 400));
+    const PDFObjectReference annotation = builder.createAnnotationHighlight(page, QRectF(100, 100, 50, 10), Qt::yellow);
+    builder.updateAnnotationAppearanceStreams(annotation);
+    const PDFDocument created = builder.build();
+
+    for (const bool isWritten : { false, true })
+    {
+        const PDFDocument document = isWritten ? read(write(created)) : created;
+        const PDFDictionary* dictionary = document.getDictionaryFromObject(document.getObjectByReference(annotation));
+        QVERIFY(dictionary);
+        const PDFDictionary* appearance = document.getDictionaryFromObject(dictionary->get("AP"));
+        QVERIFY(appearance);
+        const PDFObject& stream = document.getObject(appearance->get("N"));
+        QVERIFY(stream.isStream());
+        const PDFObject& length = document.getObject(stream.getStream()->getDictionary()->get("Length"));
+        QVERIFY2(length.isInt(), isWritten ? "written" : "in the memory");
+        QCOMPARE(length.getInteger(), PDFInteger(stream.getStream()->getContent()->size()));
+        QVERIFY(length.getInteger() > 0);
+    }
+}
+
+void DocumentWriterTest::streamWithoutLengthIsRead_data()
+{
+    QTest::addColumn<QByteArray>("object");
+    QTest::addColumn<QByteArray>("expected");
+
+    // The data between stream and endstream without the end of line in front of endstream (ISO 32000-2, 7.3.8.1)
+    QTest::newRow("no-length") << QByteArray("<< /A 1 >> stream\nabc\nendstream") << QByteArray("abc");
+    QTest::newRow("carriage-returns") << QByteArray("<< /A 1 >> stream\r\nabc\n\r\nendstream") << QByteArray("abc\n");
+    QTest::newRow("no-end-of-line") << QByteArray("<< /A 1 >> stream\nabcendstream") << QByteArray("abc");
+    QTest::newRow("empty") << QByteArray("<< /A 1 >> stream\nendstream") << QByteArray("");
+    QTest::newRow("nested-dictionary") << QByteArray("<< /A << /B [ << /C (>> stream) >> ] >> >> stream\nabc\nendstream") << QByteArray("abc");
+
+    // A length, which is there and wrong, is not replaced, no data of another object and no file of the disk
+    QTest::newRow("wrong-length") << QByteArray("<< /A 1 /Length 1 >> stream\nabc\nendstream") << QByteArray();
+    QTest::newRow("no-number") << QByteArray("<< /A 1 /Length /B >> stream\nabc\nendstream") << QByteArray();
+    QTest::newRow("unknown-length") << QByteArray("<< /A 1 /Length 9 0 R >> stream\nabc\nendstream") << QByteArray();
+    QTest::newRow("no-endstream") << QByteArray("<< /A 1 >> stream\nabc") << QByteArray();
+    QTest::newRow("external-file") << QByteArray("<< /F (a.txt) >> stream\nabc\nendstream") << QByteArray();
+    QTest::newRow("no-dictionary") << QByteArray("[ 1 >> stream\nabc\nendstream") << QByteArray();
+}
+
+void DocumentWriterTest::streamWithoutLengthIsRead()
+{
+    // The files of PDF4QT 1.6.0 to 1.7.2 with a highlight: the cross-reference table is right, a stream has no /Length
+    QFETCH(QByteArray, object);
+    QFETCH(QByteArray, expected);
+
+    const QByteArray data = createDocument({ "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [ 3 0 R ] /Count 1 >>",
+                                             "<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 10 10 ] >>", object,
+                                             "<< /Length 5 >> stream\nother\nendstream" });
+
+    PDFDocumentReader strictReader(nullptr, nullptr, false, false);
+    strictReader.readFromBuffer(data);
+    QCOMPARE(strictReader.getReadingResult(), PDFDocumentReader::Result::Failed);
+
+    PDFDocumentReader reader(nullptr, nullptr, true, false);
+    const PDFDocument document = reader.readFromBuffer(data);
+    QCOMPARE(reader.getReadingResult(), PDFDocumentReader::Result::OK);
+    QVERIFY(reader.isDocumentRestored());
+    QVERIFY(!reader.isOldestContentShown());
+
+    // The reason is told with the number of the object
+    QCOMPARE(reader.getWarnings().size(), 1);
+    QVERIFY2(reader.getWarnings().front().startsWith(QStringLiteral("Object 4: ")), qPrintable(reader.getWarnings().front()));
+    QVERIFY2(reader.getWarnings().front().endsWith(expected.isNull() ? QStringLiteral("The object is missing in the document.") : QStringLiteral("The stream was read up to its end mark.")),
+             qPrintable(reader.getWarnings().front()));
+
+    const PDFObject& stream = document.getObjectByReference(PDFObjectReference(4, 0));
+    QCOMPARE(stream.isStream(), !expected.isNull());
+    if (stream.isStream())
+    {
+        QCOMPARE(*stream.getStream()->getContent(), expected);
+        QCOMPARE(stream.getStream()->getDictionary()->get("Length").getInteger(), PDFInteger(expected.size()));
+    }
+    QCOMPARE(*document.getObjectByReference(PDFObjectReference(5, 0)).getStream()->getContent(), QByteArrayLiteral("other"));
+
+    // Saved whole, the file is right
+    const PDFDocument saved = read(write(document));
+    QCOMPARE(saved.getCatalog()->getPageCount(), size_t(1));
+    QCOMPARE(saved.getObjectByReference(PDFObjectReference(4, 0)).isStream(), !expected.isNull());
+}
+
+void DocumentWriterTest::streamWithoutLengthOfSharedOffset()
+{
+    // Two objects of the table at one offset: nothing is recovered, so the same bytes are never read once for each of them
+    QByteArray data = createDocument({ "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [ 3 0 R ] /Count 1 >>",
+                                       "<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 10 10 ] >>", "<< /A 1 >> stream\nabc\nendstream",
+                                       "<< /Length 5 >> stream\nother\nendstream" });
+    const auto getEntry = [&data](const char* object) { return QByteArray::number(data.indexOf(object)).rightJustified(10, '0') + " 00000 n"; };
+    const QByteArray fourth = getEntry("4 0 obj");
+    const QByteArray fifth = getEntry("5 0 obj");
+    QCOMPARE(data.count(fourth), 1);
+    QCOMPARE(data.count(fifth), 1);
+    data.replace(fifth, fourth);
+
+    PDFDocumentReader reader(nullptr, nullptr, true, false);
+    const PDFDocument document = reader.readFromBuffer(data);
+    QCOMPARE(reader.getReadingResult(), PDFDocumentReader::Result::OK);
+    QVERIFY(reader.isDocumentRestored());
+    QCOMPARE(document.getCatalog()->getPageCount(), size_t(1));
+    QVERIFY(document.getObjectByReference(PDFObjectReference(4, 0)).isNull());
+    QVERIFY(document.getObjectByReference(PDFObjectReference(5, 0)).isNull());
+    QCOMPARE(reader.getWarnings().size(), 2);
 }
 
 #include "tst_documentwritertest.moc"

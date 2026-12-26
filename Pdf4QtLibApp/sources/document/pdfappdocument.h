@@ -32,6 +32,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
 
 #include <map>
 #include <memory>
@@ -340,6 +341,18 @@ public:
     /// The value of getRestoration for what the reader has read
     static PDFAppDocumentRestoration getRestoration(const PDFDocumentReader& reader);
 
+    /// What was wrong in the damaged file (translated, the reasons of getRestoration; empty for a file,
+    /// which was not restored)
+    const QStringList& getRestorationReasons() const { return m_restorationReasons; }
+
+    /// The value of getRestorationReasons for what the reader has read: its warnings, each of them once and
+    /// on one line, at most MAXIMUM_RESTORATION_REASONS - the last line says, how many more there are
+    static QStringList getRestorationReasons(const PDFDocumentReader& reader);
+    static QStringList getRestorationReasons(const QStringList& warnings);
+
+    static constexpr qsizetype MAXIMUM_RESTORATION_REASONS = 200;
+    static constexpr qsizetype MAXIMUM_RESTORATION_REASON_LENGTH = 512;
+
     /// The bytes still hold the signed revision, but no file written from the shown version can
     /// keep it - a tool has rewritten the version whole (owner decision 3), or the bytes are a
     /// damaged file: the signatures will not be valid in the written file. After the file has been
@@ -508,14 +521,14 @@ public:
     /// \p isPagedXFA says, that \p document is the paged layout of the XFA form
     /// of the file (isPagedXFA, the loader pages it in its worker thread).
     void setLoaded(PDFDocumentPointer document, QByteArray originalData, const QString& filePath, bool isPasswordProtected, bool isPagedXFA = false,
-                   PDFAppDocumentRestoration restoration = PDFAppDocumentRestoration::None);
+                   PDFAppDocumentRestoration restoration = PDFAppDocumentRestoration::None, const QStringList& restorationReasons = QStringList());
 
     /// Result of a reload of the file (automatic refresh of package E): the document
     /// is replaced (flags Reset and PreserveView, the state stays Ready), the undo
     /// stack is cleared and the new version is saved. Ignored, when the document is
     /// not shown.
     void reload(PDFDocumentPointer document, QByteArray data, bool isPasswordProtected, bool isPagedXFA = false,
-                PDFAppDocumentRestoration restoration = PDFAppDocumentRestoration::None);
+                PDFAppDocumentRestoration restoration = PDFAppDocumentRestoration::None, const QStringList& restorationReasons = QStringList());
 
     /// Result of a loader: the file needs a password (\p isWrong after a wrong
     /// password, 228:8965)
@@ -604,6 +617,7 @@ private:
     bool m_isWholeFileRewritten = false;
     bool m_isSignedRevisionGone = false;    ///< The bytes of the file were written whole in this tab: they hold no signed revision (setSavedAs)
     PDFAppDocumentRestoration m_restoration = PDFAppDocumentRestoration::None;
+    QStringList m_restorationReasons;       ///< getRestorationReasons
     bool m_areUserChangesSuspended = false;
     bool m_hasPendingEdits = false;
     bool m_isPasswordProtected = false;

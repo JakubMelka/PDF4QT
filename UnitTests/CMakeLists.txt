@@ -2063,6 +2063,22 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_test(UnitTestsAppToolOwnTab "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolOwnTab")
     set_tests_properties(UnitTestsAppToolOwnTab PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+    # The menus of the tabs of the main window, the list of the open tabs, the close of more tabs by one
+    # question, Reopen Closed Tab
+    add_executable(UnitTestsAppTabs
+        tst_apptabstest.cpp
+    )
+    target_link_libraries(UnitTestsAppTabs PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppTabs REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppTabs PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppTabs "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppTabs")
+    set_tests_properties(UnitTestsAppTabs PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     # The inputs of a tool with more inputs (step 2 of phase 2, package B2): the input list,
     # its loader, the password dialog, the previews of the inputs, the chooser Multiple
     add_executable(UnitTestsAppToolInputs

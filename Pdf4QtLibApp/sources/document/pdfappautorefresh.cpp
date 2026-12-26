@@ -137,6 +137,7 @@ PDFAppAutoRefreshReader::Result PDFAppAutoRefreshReader::read(QString filePath, 
                 result.data = std::move(data);
                 result.outcome = Outcome::Changed;
                 result.restoration = PDFAppDocument::getRestoration(reader);
+                result.restorationReasons = PDFAppDocument::getRestorationReasons(reader);
 
                 // The file of a dynamic XFA form is paged again (step 8)
                 if (PDFDocumentPointer pagedDocument = PDFXFAPaging::createPagedDocument(result.document.data()))
@@ -530,7 +531,7 @@ void PDFAppAutoRefresh::applyResult(const PDFAppAutoRefreshReader::Result& resul
     }
 
     ++m_reloadCount;
-    document->reload(result.document, result.data, result.isPasswordProtected, result.isPagedXFA, result.restoration);
+    document->reload(result.document, result.data, result.isPasswordProtected, result.isPagedXFA, result.restoration, result.restorationReasons);
     if (guard && !PDFDeferredDeletion::isRetired(this))
     {
         Q_EMIT reloaded();
@@ -603,7 +604,7 @@ void PDFAppAutoRefresh::onDialogFinished(int result)
         }
         else
         {
-            document->reload(pending.document, pending.data, pending.isPasswordProtected, pending.isPagedXFA, pending.restoration);
+            document->reload(pending.document, pending.data, pending.isPasswordProtected, pending.isPagedXFA, pending.restoration, pending.restorationReasons);
             if (guard && !PDFDeferredDeletion::isRetired(this))
             {
                 Q_EMIT reloaded();

@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfwidgetstyleimpl.h"
+#include "pdfcomponentpainter.h"
 #include "pdfthemeiconengine.h"
 
 #include <QAction>
@@ -51,6 +52,10 @@ public:
     static constexpr int ITEM_GAP = 10;
     static constexpr int ITEM_SHORTCUT_GAP = 10;    ///< Label to shortcut (1019:18817, 619:1471)
     static constexpr int ITEM_MIN_WIDTH = 186;      ///< Panel of 200 px without its border and padding
+    static constexpr int ITEM_DOT = 8;              ///< Dot of unsaved changes, 8 px after the label
+    static constexpr int ITEM_DOT_GAP = 8;
+    static constexpr int ITEM_DETAIL_MAX_WIDTH = 140;   ///< Widest detail (a folder), the rest belongs to the name
+    static constexpr int PANEL_PADDING = 7;         ///< Border and padding of the panel at one side
     static constexpr int SEPARATOR_HEIGHT = 7;
     static constexpr int SEPARATOR_MARGIN = 4;
     static constexpr int TITLE_HEIGHT = 24;
@@ -62,6 +67,13 @@ public:
 private:
     static bool hasRightSlot(const QStyleOptionMenuItem* option);
     static bool isDestructive(const QStyleOptionMenuItem* option, const QWidget* widget);
+
+    /// The action of a row with the name of a file (MENU_FILE_NAME), nullptr for the others: the menu
+    /// (PDFOpenTabsMenu) gives it as the object of the option, also before the rows have their rectangles
+    static const QAction* getFileNameAction(const QStyleOptionMenuItem* option);
+
+    /// Detail of the row elided to its widest width
+    static QString getDetail(const QAction* action);
 
     /// Width, which QMenu adds to its widest item for the shortcuts: the widest shortcut
     /// measured by the font of the menu (QMenuPrivate::updateActionRects)
@@ -94,6 +106,18 @@ bool PDFWidgetStyleMenus::isDestructive(const QStyleOptionMenuItem* option, cons
 
     const QAction* action = menu->actionAt(option->rect.center());
     return action && PDFWidgetStyleProperties::isSet(action, PDFWidgetStyleProperties::DESTRUCTIVE);
+}
+
+const QAction* PDFWidgetStyleMenus::getFileNameAction(const QStyleOptionMenuItem* option)
+{
+    const QAction* action = qobject_cast<const QAction*>(option->styleObject);
+    return action && action->property(PDFWidgetStyleProperties::MENU_FILE_NAME).isValid() ? action : nullptr;
+}
+
+QString PDFWidgetStyleMenus::getDetail(const QAction* action)
+{
+    const QString detail = action ? action->property(PDFWidgetStyleProperties::MENU_DETAIL).toString() : QString();
+    return detail.isEmpty() ? detail : PDFComponentPainter::elidedPath(detail, PDFThemeFonts::getFont(Font::Small), ITEM_DETAIL_MAX_WIDTH);
 }
 
 int PDFWidgetStyleMenus::getMenuShortcutColumnWidth(const QMenu* menu) const
@@ -274,14 +298,17 @@ bool PDFWidgetStyleMenus::sizeFromContents(QStyle::ContentsType type, const QSty
 
             if (menuItem->menuItemType == QStyleOptionMenuItem::Separator)
             {
+                // Without the column of the shortcuts, as the rows below: a separator would make the menu wider than
+                // its widest row
+                const int separatorColumnWidth = getMenuShortcutColumnWidth(qobject_cast<const QMenu*>(widget));
                 if (menuItem->text.isEmpty())
                 {
-                    size = QSize(ITEM_MIN_WIDTH, SEPARATOR_HEIGHT);
+                    size = QSize(qMax(1, ITEM_MIN_WIDTH - separatorColumnWidth), SEPARATOR_HEIGHT);
                 }
                 else
                 {
                     const int textWidth = PDFWidgetStyleImpl::getTextWidth(menuItem->text, PDFThemeFonts::getFont(Font::Caption));
-                    size = QSize(qMax(ITEM_MIN_WIDTH, textWidth + 2 * ITEM_PADDING), TITLE_HEIGHT);
+                    size = QSize(qMax(1, qMax(ITEM_MIN_WIDTH, textWidth + 2 * ITEM_PADDING) - separatorColumnWidth), TITLE_HEIGHT);
                 }
                 return true;
             }
@@ -291,10 +318,20 @@ bool PDFWidgetStyleMenus::sizeFromContents(QStyle::ContentsType type, const QSty
             // widest item, so the item gives its width without that column: the menu is as
             // wide as its widest row of the design, not as the widest label plus the widest
             // shortcut of another row.
-            const QString label = menuItem->text.section(QLatin1Char('\t'), 0, 0);
-            const QString shortcut = menuItem->text.section(QLatin1Char('\t'), 1);
+            const QAction* fileNameAction = getFileNameAction(menuItem);
+            const QString label = fileNameAction ? QString() : menuItem->text.section(QLatin1Char('\t'), 0, 0);
+            const QString shortcut = fileNameAction ? getDetail(fileNameAction) : menuItem->text.section(QLatin1Char('\t'), 1);
 
             int width = ITEM_PADDING + ITEM_ICON + ITEM_GAP + PDFWidgetStyleImpl::getTextWidth(label, PDFWidgetStyleImpl::getFont(widget, Font::Body)) + ITEM_PADDING;
+            if (fileNameAction)
+            {
+                // The name of a file is data: an ampersand is a character of it
+                width += qCeil(PDFStylePainter::textWidth(fileNameAction->property(PDFWidgetStyleProperties::MENU_FILE_NAME).toString(), PDFWidgetStyleImpl::getFont(widget, Font::Body)));
+                if (PDFWidgetStyleProperties::isSet(fileNameAction, PDFWidgetStyleProperties::MENU_UNSAVED))
+                {
+                    width += ITEM_DOT_GAP + ITEM_DOT;
+                }
+            }
             if (!shortcut.isEmpty())
             {
                 width += ITEM_SHORTCUT_GAP + PDFWidgetStyleImpl::getTextWidth(shortcut, PDFThemeFonts::getFont(Font::Small));
@@ -302,6 +339,13 @@ bool PDFWidgetStyleMenus::sizeFromContents(QStyle::ContentsType type, const QSty
             if (menuItem->menuItemType == QStyleOptionMenuItem::SubMenu || menuItem->checkType != QStyleOptionMenuItem::NotCheckable)
             {
                 width += ITEM_ICON + ITEM_GAP;
+            }
+
+            // The widest panel of the menu: its longer rows are elided
+            const QVariant maximumWidth = widget ? widget->property(PDFWidgetStyleProperties::MENU_MAXIMUM_WIDTH) : QVariant();
+            if (maximumWidth.isValid())
+            {
+                width = qMin(width, qMax(ITEM_MIN_WIDTH, maximumWidth.toInt() - 2 * PANEL_PADDING));
             }
 
             // An empty size removes the item from the menu, so the width is at least 1
@@ -441,8 +485,9 @@ void PDFWidgetStyleMenus::drawMenuItem(const QStyleOptionMenuItem* option, QPain
         right -= ITEM_ICON + ITEM_GAP;
     }
 
+    const QAction* fileNameAction = getFileNameAction(option);
     const QString label = option->text.section(QLatin1Char('\t'), 0, 0);
-    const QString shortcut = option->text.section(QLatin1Char('\t'), 1);
+    const QString shortcut = fileNameAction ? getDetail(fileNameAction) : option->text.section(QLatin1Char('\t'), 1);
 
     if (!shortcut.isEmpty())
     {
@@ -455,6 +500,23 @@ void PDFWidgetStyleMenus::drawMenuItem(const QStyleOptionMenuItem* option, QPain
 
     const qreal textLeft = rect.left() + ITEM_PADDING + ITEM_ICON + ITEM_GAP;
     const QFont font = PDFWidgetStyleImpl::getFont(widget, Font::Body);
+    if (fileNameAction)
+    {
+        // The name of a file elided in the middle, the dot of unsaved changes right after it
+        const bool isUnsaved = PDFWidgetStyleProperties::isSet(fileNameAction, PDFWidgetStyleProperties::MENU_UNSAVED);
+        const QString fileName = fileNameAction->property(PDFWidgetStyleProperties::MENU_FILE_NAME).toString();
+        const qreal available = qMax(0.0, right - textLeft - (isUnsaved ? ITEM_DOT_GAP + ITEM_DOT : 0));
+        const QString shownName = PDFComponentPainter::elidedFileName(fileName, font, available);
+        PDFComponentPainter::drawDataText(painter, placeInRow(rect, isRightToLeft, textLeft, available, rect.height()), Qt::AlignVCenter | PDFWidgetStyleImpl::getLeadingAlignment(isRightToLeft) | Qt::TextSingleLine,
+                                          shownName, font, PDFWidgetStyleImpl::color(textColor), PDFComponentPainter::getDataTextDirection(fileName));
+        if (isUnsaved)
+        {
+            const qreal nameWidth = qMin(available, PDFStylePainter::textWidth(shownName, font));
+            PDFStylePainter::fillEllipse(painter, placeInRow(rect, isRightToLeft, textLeft + nameWidth + ITEM_DOT_GAP, ITEM_DOT, ITEM_DOT), PDFWidgetStyleImpl::color(textColor));
+        }
+        return;
+    }
+
     const QString text = PDFWidgetStyleImpl::getElidedText(label, font, right - textLeft);
     m_impl->drawText(painter, placeInRow(rect, isRightToLeft, textLeft, qMax(0.0, right - textLeft), rect.height()), Qt::AlignVCenter | PDFWidgetStyleImpl::getLeadingAlignment(isRightToLeft),
                      text, font, PDFWidgetStyleImpl::color(textColor), widget);

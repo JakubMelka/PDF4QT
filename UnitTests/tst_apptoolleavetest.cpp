@@ -741,6 +741,8 @@ private slots:
     void quitCanceledClosesAnsweredOwnTab();
     void quitOwnTabKeepAfterDiscard();
     void quitSaveAllWorkAfterAnswerKeepsOwnTab();
+    void saveAllAsksAboutLaterWork_data();
+    void saveAllAsksAboutLaterWork();
 
 private:
     void addRows();
@@ -3203,6 +3205,8 @@ void AppToolLeaveTest::quitOwnTabKeepAfterDiscard()
     QPointer<pdf::PDFAppToolTab> discarded = H::openMerge(fixture, tab, 1);
     QPointer<pdf::PDFAppToolTab> kept = H::openMerge(fixture, tab, 1);
     QVERIFY(discarded && kept);
+    // The files of the list are read: the later message of their pages would replace the message checked below
+    QTRY_VERIFY(H::currentTabMessage(fixture.window.data()).contains(QStringLiteral("4 pages")));
 
     pdftest::NestedEventLoopGuard loopGuard;
     QVERIFY(!fixture.window->close());
@@ -3253,6 +3257,127 @@ void AppToolLeaveTest::quitSaveAllWorkAfterAnswerKeepsOwnTab()
     QVERIFY(toolTab);
     QCOMPARE(H::inputCount(toolTab), 3);
     QCOMPARE(AppToolOwnTabFixture::getShell(toolTab)->getState(), PDFDocumentToolShell::State::Editing);
+}
+
+void AppToolLeaveTest::saveAllAsksAboutLaterWork_data()
+{
+    QTest::addColumn<QString>("request");
+    QTest::addColumn<bool>("isOwnTab");
+    QTest::addColumn<bool>("isLaterWork");
+    for (const char* request : { "quit", "close-tabs", "close-tab" })
+    {
+        for (const bool isOwnTab : { false, true })
+        {
+            for (const bool isLaterWork : { true, false })
+            {
+                // The close of one tab saves its document only: an own tab of a tool has none
+                if (!isOwnTab || qstrcmp(request, "close-tab") != 0)
+                {
+                    QTest::addRow("%s, %s, %s", request, isOwnTab ? "merge" : "measure", isLaterWork ? "later-work" : "no-later-work") << QString::fromLatin1(request) << isOwnTab << isLaterWork;
+                }
+            }
+        }
+    }
+}
+
+void AppToolLeaveTest::saveAllAsksAboutLaterWork()
+{
+    // The window works on, while Save All of the quit (of the close of more tabs; Save of the close of a tab) saves the
+    // documents: the work, which the user makes in a tool meanwhile, was never answered - it is asked about before
+    // anything closes. Work, which was answered and has not changed, is not asked about again.
+    QFETCH(QString, request);
+    QFETCH(bool, isOwnTab);
+    QFETCH(bool, isLaterWork);
+    AppToolOwnTabFixture fixture;
+    pdf::PDFAppDocumentTab* original = fixture.open(AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Original.pdf"), 2));
+    QVERIFY(original && AppToolShellFixture::waitFor([original]() { return original->getDocument() && original->getDocument()->isReady(); }));
+    AppToolShellFixture::settle();
+    pdf::PDFAppDocumentTab* copy = fixture.window->openDocumentCopy(original->getDocument());
+    QVERIFY(copy && AppToolShellFixture::waitFor([copy]() { return copy->getDocument() && copy->getDocument()->isReady(); }));
+    AppToolShellFixture::settle();
+
+    QPointer<pdf::PDFAppToolTab> toolTab;
+    QPointer<PDFDocumentToolShell> shell;
+    const LeaveToolCase measure = H::cases()[QStringLiteral("measure")];
+    if (isOwnTab)
+    {
+        toolTab = H::openMerge(fixture, original, 1);
+        QVERIFY(toolTab);
+        shell = toolTab->getShell();
+    }
+    else
+    {
+        shell = fixture.openTool(copy, measure.toolId);
+        AppToolShellFixture::settle();
+        QVERIFY(shell && measure.makeWork(fixture, shell));
+    }
+    pdf::PDFAppFileDialogs::setSaveFileHandler(pdf::PDFAppFileDialogs::SaveFileHandler());
+    const bool isQuit = request == QStringLiteral("quit");
+    const bool isOneTab = request == QStringLiteral("close-tab");
+    const auto close = [&fixture, copy, isQuit, isOneTab]()
+    {
+        return isQuit ? fixture.window->close() : isOneTab ? fixture.window->closeTab(copy) :
+                        fixture.window->requestCloseTabs(pdf::PDFAppMainWindow::TabSet::All, nullptr) == pdf::PDFAppLeaveResult::Done;
+    };
+    const auto discardWork = [&fixture, &shell, &measure, isOwnTab]()
+    {
+        // The button names one measurement or more of them
+        return isOwnTab ? H::discardToolTab(fixture.window) : H::answer(shell, measure.closeText) || H::answer(shell, measure.closeText + QLatin1Char('s'));
+    };
+    const auto isEverythingClosed = [&fixture, isQuit, isOneTab]()
+    {
+        return isQuit ? !fixture.window || !fixture.window->isVisible() : fixture.window && fixture.window->getTabs().size() == (isOneTab ? 2 : 1);
+    };
+
+    pdftest::NestedEventLoopGuard loopGuard;
+    QVERIFY(!close());
+    QVERIFY(discardWork());
+    QVERIFY(isOneTab ? H::answerUnsaved(pdf::PDFAppDocumentChoice::Save) : H::answerQuitUnsaved(pdf::PDFAppDocumentChoice::Save));
+    QVERIFY(pdftest::AppAsyncDialogs::findFileRequest());
+    if (isLaterWork && isOwnTab)
+    {
+        qobject_cast<pdf::PDFAppMergeToolGUI*>(shell->getGUI())->addFiles({ AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Later.pdf"), 1) });
+    }
+    else if (isLaterWork)
+    {
+        QVERIFY(H::measure(shell)->addMeasurement(1, pdf::PDFMeasureKind::Distance, { QPointF(100, 200), QPointF(160, 200) }, pdf::PDFAppMeasureDrawKind::Linear));
+    }
+    AppToolShellFixture::settle();
+    const QString file = fixture.path(QStringLiteral("Saved.pdf"));
+    QVERIFY(pdftest::AppAsyncDialogs::answerFile(file));
+
+    if (!isLaterWork)
+    {
+        QVERIFY(AppToolShellFixture::waitFor(isEverythingClosed));
+        QVERIFY(QFile::exists(file));
+        QVERIFY(pdftest::AppAsyncDialogs::isNothingOpen());
+        return;
+    }
+
+    // The question about the later work: Keep keeps everything, the document is saved
+    const auto isAsked = [&shell, isOwnTab]() { return isOwnTab ? pdftest::AppAsyncDialogs::findOpenDialog(QStringLiteral("toolTabCloseDialog")) != nullptr : H::question(shell) != nullptr; };
+    QVERIFY(AppToolShellFixture::waitFor(isAsked));
+    QVERIFY(QFile::exists(file));
+    QVERIFY(isOwnTab ? pdftest::AppAsyncDialogs::answer(QStringLiteral("toolTabCloseDialog"), QStringLiteral("cancelButton")) : H::answer(shell, measure.keepText));
+    AppToolShellFixture::settle();
+    QVERIFY(fixture.window && fixture.window->isVisible());
+    QVERIFY(!pdf::PDFAppLeaveFlow::isRunningIn(fixture.window.data()));
+    QCOMPARE(fixture.window->getTabs().size(), qsizetype(isOwnTab ? 4 : 3));
+    QVERIFY(shell);
+    QCOMPARE(shell->getState(), PDFDocumentToolShell::State::Editing);
+    if (isOwnTab)
+    {
+        QCOMPARE(H::inputCount(toolTab), 3);
+    }
+    else
+    {
+        QCOMPARE(int(H::measure(shell)->getMeasurements().size()), 2);
+    }
+
+    // The next request asks about the whole work, its closing answer closes everything
+    QVERIFY(!close());
+    QVERIFY(discardWork());
+    QVERIFY(AppToolShellFixture::waitFor(isEverythingClosed));
 }
 
 QTEST_MAIN(AppToolLeaveTest)

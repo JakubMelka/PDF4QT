@@ -134,6 +134,16 @@ public:
     /// Writes the reading position and the view state into Recent now
     void writeReadingState();
 
+    /// The questions of the close have been answered elsewhere (one question for more tabs, PDFAppMainWindow::
+    /// requestCloseTabs): the next close of the tab asks nothing
+    void setCloseConfirmed(bool isConfirmed) { m_isCloseConfirmed = isConfirmed; }
+
+    /// An operation runs, which the close of the tab asks about (a save, printing, an assistant)
+    bool isAskedOperationRunning() const;
+
+    /// Running operations are stopped (\p askedOnly: background operations go on); slots run
+    void stopOperations(bool askedOnly);
+
     /// The tab saves the document because of a close (Save of close-unsaved) and
     /// closes, when the file is written
     bool isClosingAfterSave() const;
@@ -238,9 +248,6 @@ private:
     void onCloseRunningChosen(pdf::PDFAppDocumentChoice choice);
     void onCloseFinishStepFinished(pdf::PDFAppLeaveResult result);
     void onCloseUnsavedChosen(pdf::PDFAppDocumentChoice choice);
-
-    /// Running operations are stopped (background operations without a question)
-    void stopOperations(bool askedOnly);
 
     QPointer<PDFAppDocument> m_document;
     QPointer<PDFAppDocumentLoader> m_loader;

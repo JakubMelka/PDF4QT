@@ -2275,13 +2275,17 @@ public:
 
     /// Kind of a button of the frameless application window (component Window
     /// button 947:1475). Maximize is shown for a normal window, Restore for a
-    /// maximized one; on macOS both are the green zoom button.
+    /// maximized one; on macOS both are the green zoom button. TabList is no part
+    /// of the group Window controls: the button of the list of the open tabs, which
+    /// stands directly before Minimize in the same look (a chevron, 46 x 38 on
+    /// every platform - macOS has no traffic light for it).
     enum class WindowButtonKind
     {
         Minimize,
         Maximize,
         Restore,
-        Close
+        Close,
+        TabList
     };
 
     /// Platform of the buttons of the window (component Window controls 947:1504)

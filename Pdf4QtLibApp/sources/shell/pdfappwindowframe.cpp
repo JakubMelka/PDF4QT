@@ -369,6 +369,20 @@ void PDFAppWindowFrame::clearPress()
     }
 }
 
+QPoint PDFAppWindowFrame::getWindowPosition(quintptr hwnd, int x, int y) const
+{
+#if defined(Q_OS_WIN)
+    POINT point = { x, y };
+    ScreenToClient(reinterpret_cast<HWND>(hwnd), &point);
+    const QWindow* windowHandle = m_window->windowHandle();
+    const qreal devicePixelRatio = windowHandle ? windowHandle->devicePixelRatio() : m_window->devicePixelRatioF();
+    return PDFAppHitTest::toLogicalPosition(QPoint(point.x, point.y), devicePixelRatio);
+#else
+    Q_UNUSED(hwnd);
+    return QPoint(x, y);
+#endif
+}
+
 bool PDFAppWindowFrame::handleNativeEvent(const QByteArray& eventType, void* message, qintptr* result)
 {
 #if defined(Q_OS_WIN)
@@ -445,14 +459,7 @@ bool PDFAppWindowFrame::handleNativeEvent(const QByteArray& eventType, void* mes
                 return true;
             }
 
-            // Physical pixels of the screen -> logical coordinates of the window
-            POINT point = { GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam) };
-            ScreenToClient(hwnd, &point);
-            const QWindow* windowHandle = m_window->windowHandle();
-            const qreal devicePixelRatio = windowHandle ? windowHandle->devicePixelRatio() : m_window->devicePixelRatioF();
-            const QPoint position = PDFAppHitTest::toLogicalPosition(QPoint(point.x, point.y), devicePixelRatio);
-
-            switch (hitTest(position))
+            switch (hitTest(getWindowPosition(quintptr(hwnd), GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam))))
             {
                 case PDFAppHitTestResult::Client:
                     *result = HTCLIENT;
@@ -547,6 +554,20 @@ bool PDFAppWindowFrame::handleNativeEvent(const QByteArray& eventType, void* mes
                 return true;
             }
             clearPress();
+            return false;
+
+        case WM_NCRBUTTONDOWN:
+        case WM_NCRBUTTONUP:
+            if (msg->wParam == HTCAPTION)
+            {
+                // Both are consumed: the default processing tracks the button and opens the system menu
+                *result = 0;
+                if (msg->message == WM_NCRBUTTONUP)
+                {
+                    Q_EMIT captionMenuRequested(m_window->mapToGlobal(getWindowPosition(quintptr(hwnd), GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam))));
+                }
+                return true;
+            }
             return false;
 
         case WM_LBUTTONUP:

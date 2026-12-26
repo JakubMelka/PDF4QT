@@ -30,12 +30,14 @@
 #include "pdfappdocumenttab.h"
 #include "pdfappdocumentview.h"
 #include "pdfappfiledrop.h"
+#include "pdfapphomedialogs.h"
 #include "pdfapphomewidgets.h"
 #include "pdfappnavigator.h"
 #include "pdfappowntabtoolhost.h"
 #include "pdfappsessionend.h"
 #include "pdfappsessionrecorder.h"
 #include "pdfapptab.h"
+#include "pdfapptabmenu.h"
 #include "pdfappassemblyloader.h"
 #include "pdfapptooldocumentpage.h"
 #include "pdfapptoolgui_compare.h"
@@ -86,6 +88,7 @@
 #include <QVBoxLayout>
 #include <QWindow>
 
+#include <algorithm>
 #include <limits>
 #include <memory>
 
@@ -146,6 +149,51 @@ public:
         }
         return lines.join(QLatin1Char('\n'));
     }
+
+    /// An operation runs, which the close asks about and which is not being stopped already (the user has chosen Stop:
+    /// the end of the operation may come later)
+    static bool hasOperationToAsk(const PDFAppDocumentTab* tab, PDFAppCloseRunningDialog::Purpose purpose)
+    {
+        const std::vector<PDFAppDocumentOperation*> operations = tab->getDocument() ? tab->getDocument()->getOperations() : std::vector<PDFAppDocumentOperation*>();
+        for (const PDFAppDocumentOperation* operation : operations)
+        {
+            if (PDFAppCloseRunningDialog::isAsked(tab->getDocument(), operation, purpose) && !operation->isCancelRequested())
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// The tab has unsaved work or a running job (Close All Saved keeps it). Nothing is committed: an open editor of a
+    /// form field is unsaved work too.
+    static bool isTabBusy(const PDFAppTab* tab)
+    {
+        const PDFAppPage* page = tab->getPage();
+        if (tab->isLeaving() || (page && page->hasUnsavedWork()))
+        {
+            return true;
+        }
+
+        const PDFDocumentToolShell* shell = tab->getToolShell();
+        if (shell && (shell->getState() == PDFDocumentToolShell::State::Running || shell->getState() == PDFDocumentToolShell::State::Deciding ||
+                      shell->hasWorkToAsk() || shell->isWorkOnlyInToolGrowing() || shell->getOwnRunProgress() >= 0))
+        {
+            return true;
+        }
+
+        if (const PDFAppToolTab* toolTab = qobject_cast<const PDFAppToolTab*>(tab))
+        {
+            return toolTab->isTabUnsaved();
+        }
+        if (const PDFAppDocumentTab* documentTab = qobject_cast<const PDFAppDocumentTab*>(tab))
+        {
+            const PDFAppDocument* document = documentTab->getDocument();
+            return documentTab->isTabUnsaved() || documentTab->isAskedOperationRunning() ||
+                   (document && (document->getState() == PDFAppDocumentState::Loading || document->isModified() || document->hasPendingEdits()));
+        }
+        return false;
+    }
 };
 
 PDFAppMainWindow::PDFAppMainWindow(PDFAppContext* context, QWidget* parent) :
@@ -174,6 +222,7 @@ PDFAppMainWindow::PDFAppMainWindow(PDFAppContext* context, QWidget* parent) :
     m_navigator = new PDFAppNavigator(this, context);
     m_frame = new PDFAppWindowFrame(this, m_topBar);
     m_sessionRecorder = new PDFAppSessionRecorder(this, context);
+    m_tabMenu = new PDFAppTabMenu(this);
 
     PDFDocumentTabBar* tabBar = m_topBar->getTabBar();
     connect(tabBar, &QTabBar::currentChanged, this, &PDFAppMainWindow::onCurrentTabChanged);
@@ -183,6 +232,12 @@ PDFAppMainWindow::PDFAppMainWindow(PDFAppContext* context, QWidget* parent) :
     connect(m_topBar, &PDFAppTopBar::newTabRequested, this, &PDFAppMainWindow::onNewTabRequested);
     connect(m_topBar, &PDFAppTopBar::maximizeRestoreRequested, this, &PDFAppMainWindow::onMaximizeRestoreRequested);
     connect(m_topBar, &PDFAppTopBar::moveRequested, this, &PDFAppMainWindow::onMoveRequested);
+    connect(m_topBar, &PDFAppTopBar::tabMenuRequested, this, &PDFAppMainWindow::onTabMenuRequested);
+    PDFDeferredDeletion::connect(m_topBar.data(), &PDFAppTopBar::barMenuRequested, m_tabMenu.data(), &PDFAppTabMenu::showBarMenu);
+    PDFDeferredDeletion::connect(m_topBar.data(), &PDFAppTopBar::tabListRequested, m_tabMenu.data(), &PDFAppTabMenu::showTabList);
+
+    // The signal comes from inside of a native message of the window
+    connect(m_frame.data(), &PDFAppWindowFrame::captionMenuRequested, this, &PDFAppMainWindow::onCaptionMenuRequested, Qt::QueuedConnection);
 
     PDFWindowControls* controls = m_topBar->getWindowControls();
     connect(controls, &PDFWindowControls::minimizeRequested, this, &PDFAppMainWindow::onMinimizeRequested);
@@ -242,6 +297,9 @@ PDFAppMainWindow::~PDFAppMainWindow()
         m_watchedModal = nullptr;
     }
 
+    // An open menu of the tabs closes while the window is whole (it gives the looks of the tab and of the button back)
+    PDFDeferredDeletion::retire(m_tabMenu.data());
+
     // A window deleted without a close: its session ends while the tabs are whole
     if (m_sessionRecorder)
     {
@@ -278,6 +336,11 @@ PDFAppMainWindow::~PDFAppMainWindow()
 PDFAppSessionRecorder* PDFAppMainWindow::getSessionRecorder() const
 {
     return m_sessionRecorder.data();
+}
+
+PDFAppTabMenu* PDFAppMainWindow::getTabMenu() const
+{
+    return m_tabMenu.data();
 }
 
 PDFDocumentTabBar* PDFAppMainWindow::getTabBar() const
@@ -376,7 +439,7 @@ PDFAppTab* PDFAppMainWindow::addTab(PDFAppTab* tab, int index)
     const int tabIndex = tabBar->insertTab(qBound(0, index, tabBar->count()), PDFThemeIcons::getIcon(tab->getTabIconName()), tab->getTabTitle());
     tabBar->setTabData(tabIndex, tab->getId());
     tabBar->setTabClosable(tabIndex, tab->isClosable());
-    tabBar->setTabToolTip(tabIndex, tab->getTabTitle());
+    tabBar->setTabToolTip(tabIndex, getTabToolTip(tab));
 
     // The first tab is current (the tab bar has not told it while blocked)
     if (tabBar->count() == 1)
@@ -495,6 +558,7 @@ PDFAppLeaveResult PDFAppMainWindow::requestCloseTab(PDFAppTab* tab)
 
     // The page records what it must while the tab is whole (the use of an interactive tool; no signal)
     prepareTabClose(tab);
+    rememberClosedTab(tab);
 
     // The tab leaves the lists, the tab bar and the stack, the focus goes to the new current tab; then it is
     // retired (step A): inert at once, deleted later (it may be the sender of the request - its close button, its
@@ -533,8 +597,316 @@ void PDFAppMainWindow::showTransientMessage(const QString& text)
     }
 }
 
+QString PDFAppMainWindow::getTabToolTip(const PDFAppTab* tab)
+{
+    // The name of a file may have any character: the first line break starts the path
+    QString text = tab->getTabTitle();
+    text.replace(QLatin1Char('\n'), QLatin1Char(' '));
+    const PDFAppDocumentTab* documentTab = qobject_cast<const PDFAppDocumentTab*>(tab);
+    const PDFAppDocument* document = documentTab ? documentTab->getDocument() : nullptr;
+    if (document && !document->getFilePath().isEmpty())
+    {
+        text += QLatin1Char('\n') + QDir::toNativeSeparators(document->getFilePath());
+    }
+    return text;
+}
+
+bool PDFAppMainWindow::isTabCloseBlocked() const
+{
+    return m_leaveFlow && m_leaveFlow->isRunning();
+}
+
+QList<PDFAppTab*> PDFAppMainWindow::getTabsToClose(TabSet set, const PDFAppTab* tab) const
+{
+    QList<PDFAppTab*> tabs;
+    bool isAfterTab = false;
+    for (PDFAppTab* item : getTabs())
+    {
+        if (item == tab)
+        {
+            isAfterTab = true;
+            continue;
+        }
+
+        // A tab, which saves itself before its own close, closes by itself
+        const PDFAppDocumentTab* documentTab = qobject_cast<const PDFAppDocumentTab*>(item);
+        if (!item->isClosable() || PDFDeferredDeletion::isRetired(item) || (documentTab && documentTab->isClosingAfterSave()))
+        {
+            continue;
+        }
+
+        bool isInSet = false;
+        switch (set)
+        {
+            case TabSet::Others:
+                isInSet = tab != nullptr;
+                break;
+            case TabSet::ToTheRight:
+                isInSet = isAfterTab;
+                break;
+            case TabSet::Saved:
+                isInSet = !PDFAppMainWindowHelper::isTabBusy(item);
+                break;
+            case TabSet::All:
+                isInSet = true;
+                break;
+        }
+        if (isInSet)
+        {
+            tabs << item;
+        }
+    }
+    return tabs;
+}
+
+bool PDFAppMainWindow::canCloseTabs(TabSet set, const PDFAppTab* tab) const
+{
+    return !isTabCloseBlocked() && !getTabsToClose(set, tab).isEmpty();
+}
+
+PDFAppLeaveResult PDFAppMainWindow::requestCloseTabs(TabSet set, PDFAppTab* tab)
+{
+    // One flow in the window (as the quit): a question, which is open, comes forward
+    if (PDFAppLeaveFlow* runningFlow = PDFAppLeaveFlow::findRunning(this))
+    {
+        runningFlow->raiseQuestion();
+        return PDFAppLeaveResult::Refused;
+    }
+
+    const QList<PDFAppTab*> tabs = getTabsToClose(set, tab);
+    PDFAppLeaveFlow* flow = getLeaveFlow();
+    if (tabs.isEmpty() || !flow->start(PDFAppLeaveFlow::Goal::CloseTabs))
+    {
+        return PDFAppLeaveResult::Refused;
+    }
+
+    m_isClosingTabs = true;
+    m_tabAfterClose = set == TabSet::Others ? tab : nullptr;
+    m_leavingTabs.assign(tabs.cbegin(), tabs.cend());
+
+    // The steps of the quit for these tabs only
+    QPointer<PDFAppMainWindow> guard(this);
+    flow->setQueue(getLeavingToolPages());
+    const PDFAppLeaveResult result = continueQuit(QuitStep::ToolPages);
+    if (guard && result == PDFAppLeaveResult::Done)
+    {
+        // The last call: the window may be deleted
+        closeLeavingTabs();
+    }
+    return result;
+}
+
+QList<PDFAppTab*> PDFAppMainWindow::getLeavingTabs() const
+{
+    if (!m_isClosingTabs)
+    {
+        return getTabs();
+    }
+
+    QList<PDFAppTab*> tabs;
+    for (PDFAppTab* tab : getTabs())
+    {
+        if (std::find(m_leavingTabs.cbegin(), m_leavingTabs.cend(), tab) != m_leavingTabs.cend())
+        {
+            tabs << tab;
+        }
+    }
+    return tabs;
+}
+
+void PDFAppMainWindow::closeLeavingTabs()
+{
+    const QList<PDFAppTab*> leavingTabs = getLeavingTabs();
+    QList<QPointer<PDFAppTab>> tabs;
+    for (PDFAppTab* tab : leavingTabs)
+    {
+        tabs << QPointer<PDFAppTab>(tab);
+    }
+    QPointer<PDFAppTab> nextTab = m_tabAfterClose;
+    m_isClosingTabs = false;
+    m_leavingTabs.clear();
+    m_tabAfterClose = nullptr;
+
+    // The tab, which stays the current one, is shown first (no closing tab is shown on the way): the first staying tab
+    // to the right of a closing current one, else to the left, as the tab bar chooses it
+    PDFAppTab* currentTab = getCurrentTab();
+    if (!nextTab && leavingTabs.contains(currentTab))
+    {
+        const QList<PDFAppTab*> allTabs = getTabs();
+        const qsizetype current = allTabs.indexOf(currentTab);
+        for (qsizetype i = current + 1; i < allTabs.size() && !nextTab; ++i)
+        {
+            nextTab = leavingTabs.contains(allTabs[i]) ? nullptr : allTabs[i];
+        }
+        for (qsizetype i = current - 1; i >= 0 && !nextTab; --i)
+        {
+            nextTab = leavingTabs.contains(allTabs[i]) ? nullptr : allTabs[i];
+        }
+    }
+
+    // The pages, the tools and the slots of the tabs run code of the application
+    QPointer<PDFAppMainWindow> guard(this);
+    activateTab(nextTab.data());
+    for (const QPointer<PDFAppTab>& tab : std::as_const(tabs))
+    {
+        if (!guard)
+        {
+            return;
+        }
+        if (!tab || PDFDeferredDeletion::isRetired(tab.data()))
+        {
+            continue;
+        }
+
+        // Every question has been answered for all of them
+        if (PDFAppDocumentTab* documentTab = qobject_cast<PDFAppDocumentTab*>(tab.data()))
+        {
+            documentTab->setCloseConfirmed(true);
+        }
+        else if (PDFAppToolTab* toolTab = qobject_cast<PDFAppToolTab*>(tab.data()))
+        {
+            toolTab->setCloseConfirmed(true);
+        }
+        closeTab(tab.data());
+    }
+}
+
+void PDFAppMainWindow::rememberClosedTab(const PDFAppTab* tab)
+{
+    ClosedTab closedTab;
+    closedTab.index = findTabIndex(tab->getId());
+    if (const PDFAppDocumentTab* documentTab = qobject_cast<const PDFAppDocumentTab*>(tab))
+    {
+        // A file, which could not be read, and a document without a file are not offered again
+        const PDFAppDocument* document = documentTab->getDocument();
+        if (!document || document->getFilePath().isEmpty() || document->getState() == PDFAppDocumentState::Failed)
+        {
+            return;
+        }
+        closedTab.filePath = document->getFilePath();
+        const PDFInteger pageIndex = document->isReady() && documentTab->getView() ? documentTab->getView()->getDisplayedPageIndex() : -1;
+        closedTab.page = pageIndex >= 0 ? int(qMin<PDFInteger>(pageIndex + 1, std::numeric_limits<int>::max())) : 0;
+    }
+    else if (tab->getKind() == PDFAppTabKind::Help && tab->getPage())
+    {
+        closedTab.helpRoute = tab->getPage()->getRoute();
+    }
+    else
+    {
+        return;
+    }
+
+    if (m_closedTabs.size() >= size_t(MAXIMUM_CLOSED_TABS))
+    {
+        m_closedTabs.erase(m_closedTabs.begin());
+    }
+    m_closedTabs.push_back(std::move(closedTab));
+    updateReopenCommand();
+}
+
+void PDFAppMainWindow::updateReopenCommand()
+{
+    if (QAction* action = getCommandAction(PDFAppCommands::reopenTab()))
+    {
+        action->setEnabled(hasClosedTab());
+    }
+}
+
+void PDFAppMainWindow::reopenClosedTab()
+{
+    PDFDocumentTabBar* tabBar = getTabBar();
+    if (m_closedTabs.empty() || !tabBar)
+    {
+        return;
+    }
+
+    const ClosedTab closedTab = m_closedTabs.back();
+    const bool isDocument = !closedTab.filePath.isEmpty();
+    PDFAppTab* openTab = findHelpTab();
+    if (isDocument)
+    {
+        // The file may have been opened again meanwhile
+        PDFAppDocumentRegistry* registry = m_context ? m_context->getDocumentRegistry() : nullptr;
+        const QString canonicalPath = QFileInfo(closedTab.filePath).canonicalFilePath();
+        const PDFAppDocument* document = registry && !canonicalPath.isEmpty() ? registry->findByCanonicalPath(canonicalPath) : nullptr;
+        openTab = document ? findDocumentTab(document->getId()) : nullptr;
+    }
+
+    if (!openTab && tabBar->count() >= MAXIMUM_TABS)
+    {
+        // There is no place for it now: it is offered again
+        PDFAppOpenFailure failure;
+        failure.name = isDocument ? closedTab.filePath.left(1024) : tr("Help");
+        failure.reason = tr("There are too many tabs");
+        reportOpenFailures({ failure });
+        return;
+    }
+
+    m_closedTabs.pop_back();
+    updateReopenCommand();
+    if (openTab)
+    {
+        activateTab(openTab);
+        return;
+    }
+
+    if (isDocument)
+    {
+        PDFAppOpenRequest request;
+        request.filePath = closedTab.filePath;
+        request.page = closedTab.page;
+        request.tabIndex = closedTab.index;
+        openDocuments({ request });
+        return;
+    }
+
+    // The navigator adds the Help tab after the current one
+    QPointer<PDFAppMainWindow> guard(this);
+    if (m_navigator)
+    {
+        m_navigator->navigate(closedTab.helpRoute);
+    }
+    const PDFAppTab* helpTab = guard ? findHelpTab() : nullptr;
+    const int index = helpTab ? findTabIndex(helpTab->getId()) : -1;
+    if (index >= 0)
+    {
+        tabBar->moveTab(index, qBound(0, closedTab.index, tabBar->count() - 1));
+    }
+}
+
+void PDFAppMainWindow::showTabInFolder(PDFAppTab* tab)
+{
+    const PDFAppDocumentTab* documentTab = qobject_cast<const PDFAppDocumentTab*>(tab);
+    const PDFAppDocument* document = documentTab ? documentTab->getDocument() : nullptr;
+    const QUrl url = PDFAppDocumentActions::getFolderUrl(document ? document->getFilePath() : QString());
+    if (m_navigator && url.isValid())
+    {
+        m_navigator->openExternalUrl(url);
+    }
+}
+
+void PDFAppMainWindow::showSaveWorkspaceDialog()
+{
+    if (m_workspaceDialog)
+    {
+        m_workspaceDialog->raise();
+        m_workspaceDialog->activateWindow();
+        return;
+    }
+
+    // The dialog stores the workspace itself, the pages with the workspaces hear of it from the database
+    PDFAppSaveWorkspaceDialog* dialog = new PDFAppSaveWorkspaceDialog(m_context.data(), PDFAppDocumentActions::getOpenDocuments(this), this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    m_workspaceDialog = dialog;
+    dialog->open();
+}
+
 void PDFAppMainWindow::detachTab(PDFAppTab* tab)
 {
+    if (m_tabMenu)
+    {
+        m_tabMenu->forgetTab(tab->getId());
+    }
     m_tabIds.erase(tab);
     for (qsizetype i = m_tabs.size() - 1; i >= 0; --i)
     {
@@ -808,7 +1180,7 @@ void PDFAppMainWindow::updateTab(PDFAppTab* tab)
     if (index >= 0)
     {
         tabBar->setTabText(index, tab->getTabTitle());
-        tabBar->setTabToolTip(index, tab->getTabTitle());
+        tabBar->setTabToolTip(index, getTabToolTip(tab));
 
         // A document tab: the lock, the dot of unsaved changes, the password icon, the progress
         if (const PDFAppDocumentTab* documentTab = qobject_cast<const PDFAppDocumentTab*>(tab))
@@ -876,6 +1248,7 @@ void PDFAppMainWindow::createCommands()
     }
 
     updateActionIcons();
+    updateReopenCommand();
 }
 
 void PDFAppMainWindow::updateActionIcons()
@@ -1008,6 +1381,10 @@ void PDFAppMainWindow::onCommandTriggered()
     {
         const int step = id == PDFAppCommands::nextTab() ? 1 : -1;
         tabBar->setCurrentIndex((tabBar->currentIndex() + step + tabBar->count()) % tabBar->count());
+    }
+    else if (id == PDFAppCommands::reopenTab())
+    {
+        reopenClosedTab();
     }
     else if (id == PDFAppCommands::quit())
     {
@@ -1151,6 +1528,24 @@ void PDFAppMainWindow::onTabCloseRequested(int index)
     }
 }
 
+void PDFAppMainWindow::onTabMenuRequested(int index, const QPoint& globalPosition, bool isKeyboard)
+{
+    PDFDocumentTabBar* tabBar = getTabBar();
+    if (tabBar && m_tabMenu)
+    {
+        m_tabMenu->showTabMenu(findTab(tabBar->tabData(index).toULongLong()), globalPosition, isKeyboard);
+    }
+}
+
+void PDFAppMainWindow::onCaptionMenuRequested(const QPoint& globalPosition)
+{
+    // Windows sends the non-client messages also to a window covered by a modal dialog of Qt
+    if (m_tabMenu && !QApplication::activeModalWidget())
+    {
+        m_tabMenu->showBarMenu(globalPosition, false);
+    }
+}
+
 void PDFAppMainWindow::closeTabByUser(PDFAppTab* tab)
 {
     // A0: the quit of the window or the end of the session runs (Save All has no question to answer): a tab is not
@@ -1175,6 +1570,10 @@ void PDFAppMainWindow::forgetDeletedTab(QObject* object)
 
     const quint64 id = it->second;
     m_tabIds.erase(it);
+    if (m_tabMenu)
+    {
+        m_tabMenu->forgetTab(id);
+    }
     for (qsizetype i = m_tabs.size() - 1; i >= 0; --i)
     {
         if (m_tabs[i].isNull() || m_tabs[i].data() == object)
@@ -1714,9 +2113,10 @@ void PDFAppMainWindow::openDocument(const PDFAppOpenRequest& request, std::vecto
     QPointer<PDFAppDocumentTab> tab(documentTab);
     connectDocumentTab(documentTab);
 
-    QPointer<PDFAppTab> emptyTab = replacedTab ? *replacedTab : nullptr;
+    // A tab opened at its former place (Reopen Closed Tab) replaces nothing
+    QPointer<PDFAppTab> emptyTab = replacedTab && request.tabIndex < 0 ? *replacedTab : nullptr;
     const int emptyTabIndex = emptyTab ? findTabIndex(emptyTab->getId()) : -1;
-    addTab(documentTab, emptyTabIndex >= 0 ? emptyTabIndex : tabBar->currentIndex() + 1);
+    addTab(documentTab, request.tabIndex >= 0 ? request.tabIndex : (emptyTabIndex >= 0 ? emptyTabIndex : tabBar->currentIndex() + 1));
     if (m_sessionRecorder)
     {
         m_sessionRecorder->addOpening(documentTab, page, request.sessionId, request.filePath);
@@ -2263,27 +2663,46 @@ PDFAppLeaveResult PDFAppMainWindow::requestQuit()
     // applies its choice and closes (PDFAppPage::finishLeave(false)). Work discarded at the end of the system
     // session is not asked again only by the close, which the allowed end of the session makes
     // (PDFAppSessionEnd::isSessionEnding).
+    flow->setQueue(getLeavingToolPages());
+    return continueQuit(QuitStep::ToolPages);
+}
+
+std::vector<QPointer<QObject>> PDFAppMainWindow::getLeavingToolPages() const
+{
     const bool isSessionEnding = PDFAppSessionEnd::isSessionEnding();
     std::vector<QPointer<QObject>> toolPages;
-    for (PDFAppDocumentTab* tab : getDocumentTabs())
+    for (PDFAppTab* leavingTab : getLeavingTabs())
     {
+        const PDFAppDocumentTab* tab = qobject_cast<const PDFAppDocumentTab*>(leavingTab);
+        if (!tab)
+        {
+            continue;
+        }
+
         // A scan without a page yet has nothing to ask about now, but its pages may come during the other questions: its
         // page takes part in the leave, the end of the leave asks (PDFAppPage::requestFinishLeave)
         const PDFDocumentToolShell* shell = tab->getToolShell();
         const bool isWorkComing = shell && shell->isWorkOnlyInToolGrowing();
-        if (PDFAppPage* page = tab->getPage(); page && (page->hasUnsavedWork() || isWorkComing) && !(isSessionEnding && PDFAppSessionEnd::isToolWorkDiscarded(page)))
+        PDFAppPage* page = tab->getPage();
+        const bool hasWork = page && (isWorkComing || (isQuitSaved() ? page->hasUnansweredWork() : page->hasUnsavedWork()));
+        if (hasWork && !(isSessionEnding && PDFAppSessionEnd::isToolWorkDiscarded(page)))
         {
             toolPages.emplace_back(page);
         }
     }
-    flow->setQueue(toolPages);
-    return continueQuit(QuitStep::ToolPages);
+    return toolPages;
+}
+
+bool PDFAppMainWindow::isQuitSaved() const
+{
+    return m_leaveFlow && m_leaveFlow->isRunning() && m_leaveFlow->getValue() == QUIT_VALUE_SAVED;
 }
 
 PDFAppLeaveResult PDFAppMainWindow::continueQuit(QuitStep from)
 {
     QPointer<PDFAppMainWindow> guard(this);
     QPointer<PDFAppLeaveFlow> flow = getLeaveFlow();
+    const PDFAppCloseRunningDialog::Purpose runningPurpose = m_isClosingTabs ? PDFAppCloseRunningDialog::Purpose::CloseTab : PDFAppCloseRunningDialog::Purpose::Quit;
 
     // The pages of the tools, one by one (A0: each question is shown, its answer continues in onQuitStepFinished).
     // A slot may delete a tab or the window. Every page, which has accepted, waits for the end of the leave
@@ -2327,9 +2746,14 @@ PDFAppLeaveResult PDFAppMainWindow::continueQuit(QuitStep from)
         // end of the leave as the pages of the documents (owner 2026-11-24, the same rule: its closing answer -
         // Discard List, Don't Save, Stop and Leave - closes the tab also when a later step cancels the quit)
         std::vector<QPointer<QObject>> toolTabs;
-        for (PDFAppToolTab* toolTab : getToolTabs())
+        for (PDFAppTab* tab : getLeavingTabs())
         {
-            toolTabs.emplace_back(toolTab);
+            const PDFAppToolTab* toolTab = qobject_cast<const PDFAppToolTab*>(tab);
+            const PDFAppPage* page = toolTab ? toolTab->getPage() : nullptr;
+            if (toolTab && (!isQuitSaved() || (page && page->hasUnansweredWork())))
+            {
+                toolTabs.emplace_back(tab);
+            }
         }
         flow->setQueue(toolTabs);
     }
@@ -2366,6 +2790,36 @@ PDFAppLeaveResult PDFAppMainWindow::continueQuit(QuitStep from)
             }
             flow->addAcceptedPage(page.data());
         }
+
+        // The documents with a running operation (a save, printing, a run of a tool), each asked about as at the close
+        // of its tab (the quit too, owner 2026-12-26). The allowed end of the session of the system asks nothing.
+        std::vector<QPointer<QObject>> runningTabs;
+        for (PDFAppTab* tab : !PDFAppSessionEnd::isSessionEnding() ? getLeavingTabs() : QList<PDFAppTab*>())
+        {
+            const PDFAppDocumentTab* documentTab = qobject_cast<const PDFAppDocumentTab*>(tab);
+            if (documentTab && PDFAppMainWindowHelper::hasOperationToAsk(documentTab, runningPurpose))
+            {
+                runningTabs.emplace_back(tab);
+            }
+        }
+        flow->setQueue(runningTabs);
+    }
+
+    if (from <= QuitStep::Running)
+    {
+        flow->setStep(int(QuitStep::Running));
+        while (QObject* object = flow->takeNext())
+        {
+            PDFAppDocumentTab* tab = qobject_cast<PDFAppDocumentTab*>(object);
+            if (tab && !PDFDeferredDeletion::isRetired(tab) && PDFAppMainWindowHelper::hasOperationToAsk(tab, runningPurpose))
+            {
+                PDFAppCloseRunningDialog* dialog = new PDFAppCloseRunningDialog(tab->getDocument(), this, runningPurpose);
+                flow->setSubject(tab);
+                flow->setQuestion(dialog);
+                PDFAppDocumentChoiceDialog::ask(dialog, this, &PDFAppMainWindow::onCloseRunningChosen);
+                return PDFAppLeaveResult::Pending;
+            }
+        }
     }
 
     // The quit goes on: the choices of the questions of the tools, which change their documents (Redact "Remove New
@@ -2400,9 +2854,12 @@ PDFAppLeaveResult PDFAppMainWindow::continueQuit(QuitStep from)
     // Open editors of form fields are changes too (step 4, package D); a slot
     // may delete a tab or the window
     std::vector<QPointer<PDFAppDocument>> pendingDocuments;
-    for (PDFAppDocumentTab* tab : getDocumentTabs())
+    for (PDFAppTab* tab : getLeavingTabs())
     {
-        pendingDocuments.emplace_back(tab->getDocument());
+        if (const PDFAppDocumentTab* documentTab = qobject_cast<const PDFAppDocumentTab*>(tab))
+        {
+            pendingDocuments.emplace_back(documentTab->getDocument());
+        }
     }
     for (const QPointer<PDFAppDocument>& document : pendingDocuments)
     {
@@ -2422,9 +2879,10 @@ PDFAppLeaveResult PDFAppMainWindow::continueQuit(QuitStep from)
     const bool isSessionEnding = PDFAppSessionEnd::isSessionEnding();
     std::vector<const PDFAppDocument*> documents;
     std::vector<QPointer<PDFAppDocumentTab>> tabs;
-    for (PDFAppDocumentTab* tab : getDocumentTabs())
+    for (PDFAppTab* leavingTab : getLeavingTabs())
     {
-        const PDFAppDocument* document = tab->getDocument();
+        PDFAppDocumentTab* tab = qobject_cast<PDFAppDocumentTab*>(leavingTab);
+        const PDFAppDocument* document = tab ? tab->getDocument() : nullptr;
         if (document && document->isReady() && document->isModified() && !(isSessionEnding && PDFAppSessionEnd::isDiscarded(document)))
         {
             documents.push_back(document);
@@ -2440,7 +2898,7 @@ PDFAppLeaveResult PDFAppMainWindow::continueQuit(QuitStep from)
     // A0: the question is shown (exec's modality, no event loop); the answer comes to onQuitUnsavedChosen
     flow->setStep(int(QuitStep::Unsaved));
     m_quitSaveQueue = std::move(tabs);
-    PDFAppQuitUnsavedDialog* dialog = new PDFAppQuitUnsavedDialog(documents, this);
+    PDFAppQuitUnsavedDialog* dialog = new PDFAppQuitUnsavedDialog(documents, this, {}, m_isClosingTabs ? PDFAppQuitUnsavedDialog::Purpose::CloseTabs : PDFAppQuitUnsavedDialog::Purpose::Quit);
     flow->setQuestion(dialog);
     PDFAppDocumentChoiceDialog::ask(dialog, this, &PDFAppMainWindow::onQuitUnsavedChosen);
     return PDFAppLeaveResult::Pending;
@@ -2448,7 +2906,8 @@ PDFAppLeaveResult PDFAppMainWindow::continueQuit(QuitStep from)
 
 bool PDFAppMainWindow::isQuitStep(QuitStep step) const
 {
-    return m_leaveFlow && m_leaveFlow->isRunning() && m_leaveFlow->getGoal() == PDFAppLeaveFlow::Goal::QuitWindow && m_leaveFlow->getStep() == int(step);
+    const PDFAppLeaveFlow::Goal goal = m_isClosingTabs ? PDFAppLeaveFlow::Goal::CloseTabs : PDFAppLeaveFlow::Goal::QuitWindow;
+    return m_leaveFlow && m_leaveFlow->isRunning() && m_leaveFlow->getGoal() == goal && m_leaveFlow->getStep() == int(step);
 }
 
 void PDFAppMainWindow::completeQuit(PDFAppLeaveResult result)
@@ -2456,6 +2915,12 @@ void PDFAppMainWindow::completeQuit(PDFAppLeaveResult result)
     // The last answer (or the last save) has come later than the close: the window closes now (the last call)
     if (result != PDFAppLeaveResult::Done)
     {
+        return;
+    }
+    if (m_isClosingTabs)
+    {
+        // Only the tabs of requestCloseTabs close
+        closeLeavingTabs();
         return;
     }
     m_isQuitConfirmed = true;
@@ -2507,6 +2972,34 @@ void PDFAppMainWindow::onQuitStepFinished(PDFAppLeaveResult result)
     completeQuit(continueQuit(step == QuitStep::FinishPages ? QuitStep::Unsaved : step));
 }
 
+void PDFAppMainWindow::onCloseRunningChosen(PDFAppDocumentChoice choice)
+{
+    if (!isQuitStep(QuitStep::Running))
+    {
+        return;
+    }
+
+    PDFAppLeaveFlow* flow = m_leaveFlow.data();
+    QPointer<PDFAppDocumentTab> tab = qobject_cast<PDFAppDocumentTab*>(flow->getSubject());
+    flow->setSubject(nullptr);
+    if (choice != PDFAppDocumentChoice::Stop)
+    {
+        flow->finish(false);
+        return;
+    }
+
+    // The slots of the operations may delete the tab or the window; a tab closed meanwhile has nothing to stop
+    QPointer<PDFAppMainWindow> guard(this);
+    if (tab && !PDFDeferredDeletion::isRetired(tab.data()))
+    {
+        tab->stopOperations(true);
+    }
+    if (guard && isQuitStep(QuitStep::Running))
+    {
+        completeQuit(continueQuit(QuitStep::Running));
+    }
+}
+
 void PDFAppMainWindow::onQuitUnsavedChosen(PDFAppDocumentChoice choice)
 {
     if (!isQuitStep(QuitStep::Unsaved))
@@ -2538,6 +3031,14 @@ void PDFAppMainWindow::onQuitUnsavedChosen(PDFAppDocumentChoice choice)
 
 void PDFAppMainWindow::onLeaveFlowFinished(bool isDone)
 {
+    if (m_isClosingTabs && !isDone)
+    {
+        // The close of more tabs was canceled: every tab stays
+        m_isClosingTabs = false;
+        m_leavingTabs.clear();
+        m_tabAfterClose = nullptr;
+    }
+
     // The quit has ended without closing the window (Cancel, Keep, a failed save; also in a later answer): the held
     // requests are opened and the server listens again
     if (!m_isQuitFlowActive)
@@ -2641,14 +3142,15 @@ void PDFAppMainWindow::saveNextForQuit()
         return;
     }
 
-    // Every document is saved: the window closes
+    // Every document is saved: the window (the tabs) closes. The window has worked on meanwhile: what the user has done
+    // since the answers - a changed document, new work in a tool, a run, printing - is asked about by the same steps.
     m_quitSavingTab = nullptr;
-    if (!isQuitStep(QuitStep::Saving))
+    if (isQuitStep(QuitStep::Saving))
     {
-        return;
+        m_leaveFlow->setValue(QUIT_VALUE_SAVED);
+        m_leaveFlow->setQueue(getLeavingToolPages());
+        completeQuit(continueQuit(QuitStep::ToolPages));
     }
-    m_leaveFlow->finish(true);
-    completeQuit(PDFAppLeaveResult::Done);
 }
 
 void PDFAppMainWindow::onQuitSaveFinished(bool isSaved)
@@ -2918,6 +3420,10 @@ void PDFAppMainWindow::closeEvent(QCloseEvent* event)
 
     // The pages record what they must while their tabs are whole (the use of an interactive tool)
     prepareTabsClose();
+    if (m_tabMenu)
+    {
+        m_tabMenu->closeMenu();
+    }
     event->accept();
 }
 
@@ -3103,6 +3609,11 @@ void PDFAppMainWindow::changeEvent(QEvent* event)
     else if (event->type() == QEvent::LayoutDirectionChange)
     {
         updateActionIcons();
+    }
+    else if (event->type() == QEvent::LanguageChange && m_tabMenu)
+    {
+        // An open menu has the texts of the former language
+        m_tabMenu->closeMenu();
     }
     else if (event->type() == QEvent::ActivationChange && isActiveWindow())
     {

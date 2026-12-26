@@ -2146,8 +2146,11 @@ void AppDocumentTest::sessionEndUnsaved()
 
         // Qt closes the windows, when the session ends (Windows: quit() at
         // WM_ENDSESSION, X11: Die of the session manager): the discarded changes are
-        // not asked about a second time (review RFIX2)
+        // not asked about a second time (review RFIX2), a running operation is not asked about either
+        QPointer<pdf::PDFAppDocumentOperation> print = tab->getDocument()->beginOperation(pdf::PDFAppDocumentOperationKind::Print, QStringLiteral("Printing"), false);
         QVERIFY(fixture.window->close());
+        QVERIFY(print);
+        print->finish();
         fixture.settle();
         QVERIFY(pdftest::AppAsyncDialogs::isNothingOpen());
         QVERIFY(tab->getDocument()->isModified());

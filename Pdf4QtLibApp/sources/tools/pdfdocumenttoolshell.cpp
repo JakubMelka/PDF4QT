@@ -2011,6 +2011,11 @@ bool PDFDocumentToolShell::hasUnsavedWork() const
     return hasWorkToAsk() || (m_state == State::Editing && isCloseQuestionOpen());
 }
 
+bool PDFDocumentToolShell::hasUnansweredWork() const
+{
+    return hasUnsavedWork() && (!m_isLeaveAnswered || getLeaveWorkSignature() != m_leaveAnsweredWork);
+}
+
 bool PDFDocumentToolShell::hasWorkToAsk() const
 {
     const bool isOpen = m_state == State::Editing || m_state == State::Running || m_state == State::Deciding;

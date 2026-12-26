@@ -84,6 +84,7 @@ PDFComponentPainter::WindowButtonKind PDFComponentPainter::normalized(WindowButt
         case WindowButtonKind::Maximize:
         case WindowButtonKind::Restore:
         case WindowButtonKind::Close:
+        case WindowButtonKind::TabList:
             return kind;
     }
 
@@ -126,6 +127,8 @@ QString PDFComponentPainter::getWindowButtonIconName(WindowButtonKind kind)
             return QStringLiteral("window-restore");
         case WindowButtonKind::Close:
             return QStringLiteral("window-close");
+        case WindowButtonKind::TabList:
+            return QStringLiteral("chevron-down");
     }
 
     return QString();
@@ -202,6 +205,9 @@ PDFThemeColors::Color PDFComponentPainter::getWindowButtonCircleColor(const Wind
             return PDFThemeColors::WindowMacosZoom;
         case WindowButtonKind::Close:
             return PDFThemeColors::WindowMacosClose;
+        case WindowButtonKind::TabList:
+            // Never a traffic light (paintWindowButton draws the glyph)
+            break;
     }
 
     return PDFThemeColors::WindowMacosInactive;
@@ -221,7 +227,7 @@ void PDFComponentPainter::paintWindowButton(QPainter* painter, const QRectF& rec
     const PDFStylePainterGuard guard(painter);
     painter->setRenderHint(QPainter::Antialiasing, true);
 
-    if (normalized(button.platform) == WindowPlatform::MacOS)
+    if (normalized(button.platform) == WindowPlatform::MacOS && normalized(button.kind) != WindowButtonKind::TabList)
     {
         const qreal extent = qMin<qreal>(Helper::CIRCLE, qMin(rect.width(), rect.height()));
         PDFStylePainter::fillEllipse(painter, alignedCentered(rect, QSizeF(extent, extent)), PDFStylePainter::color(getWindowButtonCircleColor(button, state)));

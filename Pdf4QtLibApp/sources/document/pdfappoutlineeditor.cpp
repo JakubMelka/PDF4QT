@@ -430,6 +430,47 @@ PDFAppOutlinePanel* PDFAppOutlineEditor::findPanel() const
     return sidebar ? qobject_cast<PDFAppOutlinePanel*>(sidebar->findPanel(PDFAppDocumentPanelIds::outline())) : nullptr;
 }
 
+bool PDFAppOutlineEditor::finishPanelEditing()
+{
+    QPointer<PDFAppOutlineEditor> guard(this);
+    if (PDFAppOutlinePanel* panel = findPanel())
+    {
+        panel->finishInlineEditing();
+    }
+    return guard && !PDFDeferredDeletion::isRetired(this) && m_view;
+}
+
+bool PDFAppOutlineEditor::finishPanelEditingForMove()
+{
+    if (!finishPanelEditing())
+    {
+        return false;
+    }
+    if (!m_isCreationPending)
+    {
+        return true;
+    }
+
+    QPointer<PDFAppOutlineEditor> guard(this);
+    if (PDFAppOutlinePanel* panel = findPanel())
+    {
+        panel->finishPendingItem();
+    }
+    // An item, whose editor has not been opened yet, stays as it is
+    return guard && !PDFDeferredDeletion::isRetired(this) && m_view && !m_isCreationPending;
+}
+
+PDFAppOutlineEditor::OutlinePath PDFAppOutlineEditor::getMovedItem() const
+{
+    if (!m_isCreationPending)
+    {
+        return m_currentItem;
+    }
+    OutlinePath path = m_pendingParent;
+    path.push_back(m_pendingIndex);
+    return path;
+}
+
 void PDFAppOutlineEditor::refuseEditing() const
 {
     // Refused only by the permissions of the document: the owner password dialog of the
@@ -464,8 +505,18 @@ bool PDFAppOutlineEditor::createItemAtCurrentView()
     QPointer<PDFAppOutlineEditor> guard(this);
     if (m_isCreationPending)
     {
-        cancelCreation();
-        if (!guard || PDFDeferredDeletion::isRetired(this))
+        // A title, which the user has typed, is not thrown away: its item is created first and the new one comes after
+        // it. A new item, whose title nobody has touched, is replaced.
+        PDFAppOutlinePanel* panel = findPanel();
+        if (panel && panel->isPendingTitleTyped())
+        {
+            panel->finishPendingItem();
+        }
+        if (guard && !PDFDeferredDeletion::isRetired(this))
+        {
+            cancelCreation();
+        }
+        if (!guard || PDFDeferredDeletion::isRetired(this) || !m_view)
         {
             return false;
         }
@@ -474,18 +525,14 @@ bool PDFAppOutlineEditor::createItemAtCurrentView()
     // An open inline rename of the panel is written first (the temporary item
     // would close its editor and its title would be lost; its commit would end
     // the new creation)
-    if (PDFAppOutlinePanel* panel = findPanel())
+    if (!finishPanelEditing())
     {
-        panel->finishInlineEditing();
-        if (!guard || PDFDeferredDeletion::isRetired(this) || !m_view)
-        {
-            return false;
-        }
-        if (!isEditingAllowed())
-        {
-            refuseEditing();
-            return false;
-        }
+        return false;
+    }
+    if (!isEditingAllowed())
+    {
+        refuseEditing();
+        return false;
     }
 
     const std::optional<PDFDestination> destination = getCurrentViewDestination();
@@ -676,23 +723,27 @@ bool PDFAppOutlineEditor::hasCurrentItem() const
 
 bool PDFAppOutlineEditor::canMoveUp() const
 {
-    return isEditingAllowed() && hasCurrentItem() && m_currentItem.back() > 0;
+    const OutlinePath item = getMovedItem();
+    return isEditingAllowed() && !item.empty() && item.back() > 0;
 }
 
 bool PDFAppOutlineEditor::canMoveDown() const
 {
-    const PDFOutlineItem* parent = hasCurrentItem() ? findItem(PDFAppOutlineEditorHelper::getParent(m_currentItem)) : nullptr;
-    return isEditingAllowed() && parent && m_currentItem.back() + 1 < parent->getChildCount();
+    // The new item is not among the children yet
+    const OutlinePath item = getMovedItem();
+    const PDFOutlineItem* parent = !item.empty() ? findItem(PDFAppOutlineEditorHelper::getParent(item)) : nullptr;
+    return isEditingAllowed() && parent && item.back() + 1 < parent->getChildCount() + (m_isCreationPending ? 1 : 0);
 }
 
 bool PDFAppOutlineEditor::canIndent() const
 {
-    return isEditingAllowed() && hasCurrentItem() && m_currentItem.back() > 0 && m_currentItem.size() < PDFAppAnnotationOperations::MAXIMUM_OUTLINE_DEPTH;
+    const OutlinePath item = getMovedItem();
+    return isEditingAllowed() && !item.empty() && item.back() > 0 && item.size() < PDFAppAnnotationOperations::MAXIMUM_OUTLINE_DEPTH;
 }
 
 bool PDFAppOutlineEditor::canOutdent() const
 {
-    return isEditingAllowed() && hasCurrentItem() && m_currentItem.size() > 1;
+    return isEditingAllowed() && getMovedItem().size() > 1;
 }
 
 bool PDFAppOutlineEditor::isCurrentItemBold() const
@@ -748,7 +799,7 @@ bool PDFAppOutlineEditor::deleteCurrentItem()
 
 bool PDFAppOutlineEditor::moveCurrentItemUp()
 {
-    if (!canMoveUp())
+    if (!finishPanelEditingForMove() || !canMoveUp())
     {
         return false;
     }
@@ -757,7 +808,7 @@ bool PDFAppOutlineEditor::moveCurrentItemUp()
 
 bool PDFAppOutlineEditor::moveCurrentItemDown()
 {
-    if (!canMoveDown())
+    if (!finishPanelEditingForMove() || !canMoveDown())
     {
         return false;
     }
@@ -768,7 +819,7 @@ bool PDFAppOutlineEditor::moveCurrentItemDown()
 
 bool PDFAppOutlineEditor::indentCurrentItem()
 {
-    if (!canIndent())
+    if (!finishPanelEditingForMove() || !canIndent())
     {
         return false;
     }
@@ -786,7 +837,7 @@ bool PDFAppOutlineEditor::indentCurrentItem()
 
 bool PDFAppOutlineEditor::outdentCurrentItem()
 {
-    if (!canOutdent())
+    if (!finishPanelEditingForMove() || !canOutdent())
     {
         return false;
     }

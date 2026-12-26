@@ -71,6 +71,26 @@ public:
     /// shadow), the style does not move it, when it is shown (Color palette popover)
     static constexpr const char* POPUP_PLACED = "popupPlaced";
 
+    /// QAction of PDFOpenTabsMenu: the drawn label of the row (QString), the name of a file:
+    /// data elided in the middle, no mnemonic. The text of the action is the whole
+    /// name of the row for assistive technologies then.
+    static constexpr const char* MENU_FILE_NAME = "menuFileName";
+
+    /// QAction with MENU_FILE_NAME: muted text at the trailing side of the row (QString),
+    /// the folder of a file, whose name is in the menu twice
+    static constexpr const char* MENU_DETAIL = "menuDetail";
+
+    /// QAction with MENU_FILE_NAME: the dot of unsaved changes after the label
+    static constexpr const char* MENU_UNSAVED = "menuUnsaved";
+
+    /// QMenu: the widest panel of the menu in pixels (int, its border and padding included),
+    /// the labels of its rows are elided
+    static constexpr const char* MENU_MAXIMUM_WIDTH = "menuMaximumWidth";
+
+    /// QMenu: the shown menu keeps its height and its position, when it scrolls (QMenu makes a
+    /// scrolled menu first as high as the screen, it would cover what it hangs under)
+    static constexpr const char* MENU_FIXED_HEIGHT = "menuFixedHeight";
+
     /// QLineEdit, QTextEdit, QComboBox, QSpinBox: the value is invalid
     static constexpr const char* INVALID = "error";
 

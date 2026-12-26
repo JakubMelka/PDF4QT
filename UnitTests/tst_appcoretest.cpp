@@ -654,7 +654,7 @@ void AppCoreTest::commandRegistry()
     pdf::PDFAppCommandRegistry registry;
     pdf::PDFAppCommands::registerBuiltinCommands(&registry);
 
-    const QStringList ids = { "window.newTab", "window.closeTab", "window.nextTab", "window.previousTab", "window.quit", "file.open",
+    const QStringList ids = { "window.newTab", "window.closeTab", "window.nextTab", "window.previousTab", "window.reopenTab", "window.quit", "file.open",
                               "navigation.back", "navigation.forward", "navigation.search", "navigation.help" };
     // Step 3 adds the commands of the document tab (scope Document and Canvas)
     QCOMPARE(registry.getCommands().size(), size_t(ids.size() + pdf::PDFAppDocumentCommandTable::getAllCommands().size()));

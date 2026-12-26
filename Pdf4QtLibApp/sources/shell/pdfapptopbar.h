@@ -85,7 +85,8 @@ public:
     QRect maximizeButtonRect;
 
     /// Rectangles of the controls in the top bar (tabs with their close buttons,
-    /// the new tab button, the other window buttons): HTCLIENT
+    /// the new tab button, the button of the list of the tabs, the other window
+    /// buttons): HTCLIENT
     QList<QRect> interactiveRects;
 };
 
@@ -129,9 +130,15 @@ public:
 /// Top bar of the window without the frame of the system (app-top-bar, 38 px,
 /// bg/titlebar): the tabs (PDFDocumentTabBar, the tabs lie at the bottom, each
 /// has the 6 px above it in its rectangle), the New tab button, the free area
-/// for moving the window and the window controls at the trailing end (macOS:
-/// the traffic lights of the system at the leading end). Paddings 16 and 200
-/// (16 + 46 free + 138) of the design.
+/// for moving the window, the button of the list of the open tabs and directly
+/// after it the window controls at the trailing end (macOS: the traffic lights
+/// of the system at the leading end, the button of the list alone at the
+/// trailing one). Paddings 16 and 246 (16 + 46 free + 46 + 138) of the design:
+/// in every width the tabs give way, the free area stays.
+///
+/// The right button (Shift+F10, the Menu key) asks for the menu of the tab under
+/// the pointer (of the focused tab) or for the menu of the free area; on Windows
+/// the free area is no client area, its request comes from PDFAppWindowFrame.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppTopBar : public QWidget
 {
     Q_OBJECT
@@ -147,6 +154,7 @@ public:
 
     PDFDocumentTabBar* getTabBar() const { return m_tabBar; }
     QToolButton* getNewTabButton() const { return m_newTabButton; }
+    PDFWindowButton* getTabListButton() const { return m_tabListButton; }
     PDFWindowControls* getWindowControls() const { return m_windowControls; }
 
     /// Input of the hit test for the position in the coordinates of \p window
@@ -164,19 +172,31 @@ Q_SIGNALS:
     /// on the platforms, where Qt moves it - not Windows, where it is HTCAPTION)
     void moveRequested();
 
+    /// The menu of the tab \p index is asked for (\p isKeyboard: by a key)
+    void tabMenuRequested(int index, const QPoint& globalPosition, bool isKeyboard);
+
+    /// The menu of the free area of the bar is asked for
+    void barMenuRequested(const QPoint& globalPosition, bool isKeyboard);
+
+    /// The button of the list of the open tabs has been clicked
+    void tabListRequested();
+
 protected:
     virtual void mousePressEvent(QMouseEvent* event) override;
     virtual void mouseDoubleClickEvent(QMouseEvent* event) override;
     virtual bool eventFilter(QObject* watched, QEvent* event) override;
     virtual void changeEvent(QEvent* event) override;
+    virtual void contextMenuEvent(QContextMenuEvent* event) override;
 
 private:
     void updateMargins();
+    void onTabBarContextMenu(const QContextMenuEvent* event);
     void onTabBarDoubleClicked(int index);
     bool isInTabBar(const QPoint& position) const;
 
     QPointer<PDFDocumentTabBar> m_tabBar;
     QPointer<QToolButton> m_newTabButton;
+    QPointer<PDFWindowButton> m_tabListButton;
     QPointer<PDFWindowControls> m_windowControls;
 };
 

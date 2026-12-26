@@ -257,6 +257,18 @@ Q_SIGNALS:
 private:
     const PDFOutlineItem* findItem(const OutlinePath& path) const;
     PDFAppOutlinePanel* findPanel() const;
+
+    /// An open inline rename of the panel is written first (its title would be lost by the next change
+    /// of the outline). \returns false, if the editor cannot go on (the tab has been closed by a slot)
+    bool finishPanelEditing();
+
+    /// Before a move: finishPanelEditing, and a new item, whose title is being typed, is created with it
+    /// (it is the current item then). \returns false, if nothing can be moved
+    bool finishPanelEditingForMove();
+
+    /// The item the moves work on: the new item waiting for its title (it is not in the document yet), else
+    /// the current item
+    OutlinePath getMovedItem() const;
     bool commit(const PDFAppAnnotationResult& result, const QString& description, const OutlinePath& selectedItem);
     void showStatusMessage(const QString& text) const;
 

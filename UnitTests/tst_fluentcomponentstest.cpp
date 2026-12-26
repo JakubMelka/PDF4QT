@@ -714,6 +714,13 @@ private slots:
     void windowControlsApplication();
     void documentTabPassword();
     void documentTabLockClicked();
+    void documentTabScrollButtons();
+    void documentTabMiddleButton();
+    void windowButtonTabList();
+    void openTabsMenuRows_data();
+    void openTabsMenuRows();
+    void openTabsMenuFollowsButton();
+    void fileToolTip();
 
     // Integration of step 2: elements of the pages, the states of the recent items, a dialog of the design
     void pageElementPixels_data();
@@ -16967,6 +16974,220 @@ void FluentComponentsTest::windowControlsApplication()
     QCOMPARE(minimizeSpy.count(), 1);
     QCOMPARE(closeSpy.count(), 1);
     QCOMPARE(controls->getButtonAt(QPoint(270, 5)), std::optional<Kind>(Kind::Minimize));
+}
+
+void FluentComponentsTest::documentTabScrollButtons()
+{
+    // The scroll buttons lie over the tabs, which do not fit: the close buttons below them must not show through
+    QWidget window;
+    window.resize(300, 38);
+    pdf::PDFDocumentTabBar* tabBar = new pdf::PDFDocumentTabBar(&window);
+    for (int i = 0; i < 8; ++i)
+    {
+        tabBar->setTabClosable(tabBar->addTab(QStringLiteral("Document_%1.pdf").arg(i)), true);
+    }
+    tabBar->setGeometry(0, 0, 300, 38);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    QToolButton* right = nullptr;
+    for (QToolButton* button : tabBar->findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly))
+    {
+        right = button->isVisible() && button->arrowType() == Qt::RightArrow ? button : right;
+    }
+    QVERIFY(right);
+    const QImage alone = tabBar->grab(right->geometry()).toImage();
+    for (int i = 0; i < tabBar->count(); ++i)
+    {
+        if (QWidget* closeButton = tabBar->tabButton(i, QTabBar::RightSide))
+        {
+            closeButton->move(right->geometry().center() - closeButton->rect().center());
+        }
+    }
+    QCOMPARE(tabBar->grab(right->geometry()).toImage(), alone);
+}
+
+void FluentComponentsTest::documentTabMiddleButton()
+{
+    // The middle button asks to close a tab with a close button only (Home has none), it never switches the tab
+    pdf::PDFDocumentTabBar tabBar;
+    const int home = tabBar.addTab(QStringLiteral("Home"));
+    const int first = tabBar.addTab(QStringLiteral("First.pdf"));
+    const int second = tabBar.addTab(QStringLiteral("Second.pdf"));
+    tabBar.setTabClosable(first, true);
+    tabBar.setTabClosable(second, true);
+    tabBar.resize(tabBar.sizeHint());
+    QSignalSpy closeSpy(&tabBar, &QTabBar::tabCloseRequested);
+
+    QTest::mouseClick(&tabBar, Qt::MiddleButton, Qt::NoModifier, tabBar.tabRect(home).center());
+    QCOMPARE(closeSpy.count(), 0);
+    QTest::mouseClick(&tabBar, Qt::MiddleButton, Qt::NoModifier, tabBar.tabRect(second).center());
+    QCOMPARE(closeSpy.count(), 1);
+    QCOMPARE(closeSpy.front().front().toInt(), second);
+    QCOMPARE(tabBar.currentIndex(), home);
+}
+
+void FluentComponentsTest::windowButtonTabList()
+{
+    // The button of the list of the open tabs (tabs-menu-kinds 1954:38649): the look of Minimize with a chevron on every
+    // platform; no button of the group
+    using Kind = Painter::WindowButtonKind;
+    using Platform = Painter::WindowPlatform;
+    QCOMPARE(Painter::getWindowButtonIconName(Kind::TabList), QStringLiteral("chevron-down"));
+    QVERIFY(pdf::PDFThemeIcons::hasIcon(Painter::getWindowButtonIconName(Kind::TabList)));
+    QCOMPARE(pdf::PDFWindowButton::getActionName(Kind::TabList, Platform::MacOS), QStringLiteral("Open tabs"));
+
+    for (const Platform platform : { Platform::Windows, Platform::Linux, Platform::MacOS })
+    {
+        pdf::PDFWindowButton button(Kind::TabList, platform);
+        QCOMPARE(button.sizeHint(), QSize(46, 38));
+        QCOMPARE(button.toolTip(), QStringLiteral("Open tabs"));
+        QCOMPARE(button.text(), QStringLiteral("Open tabs"));
+
+        // The background and the color of the glyph of every state are those of Minimize
+        for (const QStyle::State flags : { QStyle::State(QStyle::State_Enabled), QStyle::State(QStyle::State_Enabled | QStyle::State_MouseOver), QStyle::State(QStyle::State_Enabled | QStyle::State_Sunken) })
+        {
+            for (const bool isActive : { false, true })
+            {
+                const Painter::WindowButton list{ Kind::TabList, platform, isActive };
+                const Painter::WindowButton minimize{ Kind::Minimize, Platform::Windows, isActive };
+                QCOMPARE(Painter::getWindowButtonBackground(list, Painter::State(flags)), Painter::getWindowButtonBackground(minimize, Painter::State(flags)));
+                QCOMPARE(Painter::getWindowButtonIconColor(list, Painter::State(flags)), Painter::getWindowButtonIconColor(minimize, Painter::State(flags)));
+            }
+        }
+        button.setExternalPressed(true);
+        const QImage image = button.grab().toImage();
+        QCOMPARE(image.pixelColor(1, 1), image.pixelColor(44, 36));
+        button.setExternalPressed(false);
+        QVERIFY(button.grab().toImage().pixelColor(1, 1) != image.pixelColor(1, 1));
+    }
+
+    pdf::PDFWindowControls controls(Platform::Windows);
+    QVERIFY(!controls.getButton(Kind::TabList));
+    QVERIFY(controls.getButtonRect(Kind::TabList).isEmpty());
+    QVERIFY(!controls.activate(Kind::TabList));
+    controls.setPressedButton(Kind::TabList);
+    QVERIFY(!controls.getPressedButton().has_value());
+}
+
+void FluentComponentsTest::openTabsMenuRows_data()
+{
+    QTest::addColumn<bool>("isRightToLeft");
+    QTest::newRow("left-to-right") << false;
+    QTest::newRow("right-to-left") << true;
+}
+
+void FluentComponentsTest::openTabsMenuRows()
+{
+    // The rows of the design (tabs-list 1950:36615): icon, name, 8 px and the dot of 8 px, the folder or the check at the
+    // trailing side; at most 360 px wide, a longer name is elided in the middle
+    QFETCH(bool, isRightToLeft);
+    using Tab = pdf::PDFOpenTabsMenu::Tab;
+    const QFont font = pdf::PDFThemeFonts::getFont(pdf::PDFThemeFonts::Role::Body);
+    const auto createMenu = [isRightToLeft](const std::vector<Tab>& tabs)
+    {
+        auto menu = std::make_unique<pdf::PDFOpenTabsMenu>();
+        menu->setLayoutDirection(isRightToLeft ? Qt::RightToLeft : Qt::LeftToRight);
+        for (const Tab& tab : tabs)
+        {
+            menu->addTab(tab);
+        }
+        menu->ensurePolished();
+        menu->resize(menu->sizeHint());
+        return menu;
+    };
+    const auto panelWidth = [](const QMenu* menu) { return menu->width() - menu->contentsMargins().left() - menu->contentsMargins().right(); };
+
+    // The width of the widest row: 7 + 10 + 16 + 10 + name + 8 + 8 + 10 + 7
+    const QString name = QStringLiteral("Annual_Report_of_the_Year.pdf");
+    const int nameWidth = qCeil(pdf::PDFStylePainter::textWidth(name, font));
+    QCOMPARE(panelWidth(createMenu({ { name, {}, {}, false, false }, { QStringLiteral("B.pdf"), {}, {}, false, false } }).get()), 60 + nameWidth);
+    QCOMPARE(panelWidth(createMenu({ { name, {}, {}, true, false } }).get()), 60 + nameWidth + 16);
+    QCOMPARE(panelWidth(createMenu({ { name, {}, {}, false, true } }).get()), 60 + nameWidth + 26);
+
+    const QString longName = QString(80, QLatin1Char('m')) + QStringLiteral(".pdf");
+    const auto longMenu = createMenu({ { longName, QString(60, QLatin1Char('f')), {}, true, false } });
+    QCOMPARE(panelWidth(longMenu.get()), 360);
+
+    // The dot lies 8 px after the name, in the color of the name; without a change there is none
+    const auto findDot = [&](bool isUnsaved)
+    {
+        const auto menu = createMenu({ { name, {}, {}, isUnsaved, false }, { QStringLiteral("A name which makes the menu wider than the first row"), {}, {}, false, false } });
+        const QRect row = menu->actionGeometry(menu->actions().front());
+        const int offset = 10 + 16 + 10 + nameWidth + 8 + 4;
+        const QPoint center(isRightToLeft ? row.right() - offset : row.left() + offset, row.center().y());
+        return menu->grab().toImage().pixelColor(center);
+    };
+    QCOMPARE(findDot(true), pdf::PDFStylePainter::color(pdf::PDFThemeColors::TextSecondary));
+    QCOMPARE(findDot(false), pdf::PDFStylePainter::color(pdf::PDFThemeColors::BgSurface));
+
+    // A line break or a tabulator of a name breaks no row, an ampersand is no mnemonic
+    const auto strange = createMenu({ { QStringLiteral("A&B\nC\tD.pdf"), QStringLiteral("x\ty"), {}, false, false } });
+    QCOMPARE(strange->actions().front()->text(), QStringLiteral("A&&B C D.pdf, folder x y"));
+    QCOMPARE(strange->actionGeometry(strange->actions().front()).height(), 32);
+}
+
+void FluentComponentsTest::openTabsMenuFollowsButton()
+{
+    // A menu without a scroll keeps its size; the menu without a place under its button is shown above it
+    QWidget window;
+    window.setGeometry(0, 0, 700, 60);
+    pdf::PDFWindowButton* button = new pdf::PDFWindowButton(pdf::PDFWindowButton::Kind::TabList, Painter::WindowPlatform::Windows, &window);
+    button->setGeometry(400, 0, 46, 38);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    pdf::PDFOpenTabsMenu menu(&window);
+    for (int i = 0; i < 5; ++i)
+    {
+        menu.addTab({ QStringLiteral("Document %1").arg(i), {}, {}, false, i == 3 });
+    }
+    const QRect screen = window.screen()->availableGeometry();
+    menu.popupUnderButton(button, QRect(window.pos(), window.size()));
+    const QPoint corner = button->mapToGlobal(QPoint(46, 38));
+    QCOMPARE(menu.getPanelGeometry(), QRect(corner.x() - 200, corner.y() + 4, 200, 5 * 32 + 14));
+    QVERIFY(!menu.activeAction());
+    menu.close();
+
+    window.move(0, screen.bottom() - 60);
+    QCoreApplication::processEvents();
+    menu.popupUnderButton(button, QRect(window.pos(), window.size()));
+    const QPoint topCorner = button->mapToGlobal(QPoint(46, 0));
+    QCOMPARE(menu.getPanelGeometry(), QRect(topCorner.x() - 200, topCorner.y() - 4 - (5 * 32 + 14), 200, 5 * 32 + 14));
+
+    // The keys: the arrows start at the current tab; Space is a part of a typed name, else it activates the row
+    QTest::keyClick(&menu, Qt::Key_Up);
+    QCOMPARE(menu.activeAction(), menu.actions()[3]);
+    QTest::keyClicks(&menu, QStringLiteral("document 1"));
+    QCOMPARE(menu.activeAction(), menu.actions()[1]);
+    QVERIFY(menu.isVisible());
+    QTest::qWait(QApplication::keyboardInputInterval() + 50);
+    QSignalSpy triggeredSpy(&menu, &QMenu::triggered);
+    QTest::keyClick(&menu, Qt::Key_Space);
+    QCOMPARE(triggeredSpy.count(), 1);
+    QCOMPARE(triggeredSpy.front().front().value<QAction*>(), menu.actions()[1]);
+}
+
+void FluentComponentsTest::fileToolTip()
+{
+    // The name and the path, each in one line: the width of the longer one, at most 480 px of text
+    using ToolTip = pdf::PDFToolTip;
+    QWidget widget;
+    const auto windowSize = [&widget](const QString& title, const QString& path)
+    {
+        ToolTip::showText(QPoint(10, 10), title, QString(), path, &widget, ToolTip::Style::File);
+        return ToolTip::getWindow()->size();
+    };
+
+    // The window without the margins of its shadow (a single name: border 1, paddings 10 / 6, a line of 15)
+    const int homeWidth = qCeil(pdf::PDFStylePainter::textWidth(QStringLiteral("Home"), pdf::PDFThemeFonts::getFont(pdf::PDFThemeFonts::Role::SmallMedium)));
+    const QSize shadow = windowSize(QStringLiteral("Home"), QString()) - QSize(homeWidth + 22, 15 + 14);
+    QVERIFY(shadow == QSize(0, 0) || shadow == QSize(24 + 24, 16 + 32));
+    const QString path = QStringLiteral("C:\\Users\\Public\\Documents\\Archive\\Invoice.pdf");
+    const int pathWidth = qCeil(pdf::PDFStylePainter::textWidth(path, pdf::PDFThemeFonts::getFont(pdf::PDFThemeFonts::Role::CaptionRegular)));
+    QCOMPARE(windowSize(QStringLiteral("Invoice.pdf"), path) - shadow, QSize(pathWidth + 22, 15 + 2 + 15 + 14));
+    QCOMPARE(ToolTip::getStyle(), ToolTip::Style::File);
+    QCOMPARE(windowSize(QStringLiteral("Invoice.pdf"), QStringLiteral("C:\\%1\\%1\\Invoice.pdf").arg(QString(100, QLatin1Char('x')))) - shadow, QSize(480 + 22, 46));
+    ToolTip::hideText();
 }
 
 void FluentComponentsTest::documentTabLockClicked()

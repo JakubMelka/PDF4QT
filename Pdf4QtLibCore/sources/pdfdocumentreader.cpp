@@ -330,10 +330,129 @@ PDFObject PDFDocumentReader::readDamagedTrailerDictionary(const std::vector<std:
     return PDFObject::createDictionary(std::move(builder));
 }
 
+/// Reads a stream without /Length by its endstream. The parser refuses such a stream, and without this class the object would
+/// be missing in the document (the appearance of a highlight written by PDF4QT 1.6.0 to 1.7.2 has no /Length). A stream with
+/// a wrong /Length stays missing: the file says something else than its bytes, and the reader does not choose between them.
+/// Only for an object of a valid cross-reference table: where the objects are restored from the bytes of the file (restoreObjects),
+/// a stream the parser refuses never supersedes an older one, which can be read.
+class PDFDamagedStreamReader
+{
+public:
+    PDFDamagedStreamReader() = delete;
+
+    /// Reads the object "N G obj << ... >> stream ... endstream" of the bytes, the dictionary gets the right /Length.
+    /// The bytes are only of this object (they end at the next one), so the time is linear for the whole file.
+    /// \returns null, if the bytes are no such object, it has /Length or no endstream
+    /// \param begin Start of the object
+    /// \param end End of the object or the start of the next one
+    /// \param context Parsing context
+    /// \param reference The object must have this reference
+    static PDFObject readObject(const char* begin, const char* end, PDFParsingContext* context, PDFObjectReference reference);
+};
+
+PDFObject PDFDamagedStreamReader::readObject(const char* begin, const char* end, PDFParsingContext* context, PDFObjectReference reference)
+{
+    using TokenType = PDFLexicalAnalyzer::TokenType;
+
+    try
+    {
+        PDFLexicalAnalyzer analyzer(begin, end);
+        const PDFLexicalAnalyzer::Token number = analyzer.fetch();
+        const PDFLexicalAnalyzer::Token generation = analyzer.fetch();
+        const PDFLexicalAnalyzer::Token start = analyzer.fetch();
+        if (number.type != TokenType::Integer || generation.type != TokenType::Integer ||
+            start.type != TokenType::Command || start.data.toByteArray() != PDF_OBJECT_START_MARK)
+        {
+            return PDFObject();
+        }
+
+        if (reference != PDFObjectReference(number.data.toLongLong(), generation.data.toLongLong()))
+        {
+            return PDFObject();
+        }
+
+        // The dictionary of the stream
+        const PDFInteger dictionaryStart = analyzer.pos();
+        PDFInteger depth = 0;
+        do
+        {
+            const TokenType type = analyzer.fetch().type;
+            if (type == TokenType::DictionaryStart)
+            {
+                ++depth;
+            }
+            else if (type == TokenType::DictionaryEnd)
+            {
+                --depth;
+            }
+            else if (type == TokenType::EndOfFile || depth == 0)
+            {
+                return PDFObject();
+            }
+        }
+        while (depth > 0);
+        const PDFInteger dictionaryEnd = analyzer.pos();
+
+        const PDFLexicalAnalyzer::Token streamStart = analyzer.fetch();
+        if (depth < 0 || streamStart.type != TokenType::Command || streamStart.data.toByteArray() != PDF_STREAM_START_COMMAND)
+        {
+            return PDFObject();
+        }
+        analyzer.skipStreamStart();
+
+        PDFParser parser(begin + dictionaryStart, begin + dictionaryEnd, context, PDFParser::None);
+        const PDFObject dictionaryObject = parser.getObject();
+        if (!dictionaryObject.isDictionary() || dictionaryObject.getDictionary()->hasKey(PDF_STREAM_DICT_LENGTH) ||
+            dictionaryObject.getDictionary()->hasKey(PDF_STREAM_DICT_FILE_SPECIFICATION))
+        {
+            return PDFObject();
+        }
+
+        // An endobj in front of the endstream: the endstream is not of this object
+        const QByteArrayView data(begin + analyzer.pos(), end);
+        qsizetype length = data.indexOf(PDF_STREAM_END_COMMAND);
+        if (length == -1 || data.first(length).indexOf(PDF_OBJECT_END_MARK) != -1)
+        {
+            return PDFObject();
+        }
+
+        // ISO 32000-2, 7.3.8.1: the end of line in front of endstream is not a part of the data
+        if (length > 0 && data[length - 1] == '\n')
+        {
+            --length;
+            if (length > 0 && data[length - 1] == '\r')
+            {
+                --length;
+            }
+        }
+        else if (length > 0 && data[length - 1] == '\r')
+        {
+            --length;
+        }
+
+        PDFDictionaryBuilder dictionary(*dictionaryObject.getDictionary());
+        dictionary.setEntry(PDFInplaceOrMemoryString(PDF_STREAM_DICT_LENGTH), PDFObject::createInteger(length));
+        return PDFObject::createStream(PDFStream(std::move(dictionary), data.first(length).toByteArray()));
+    }
+    catch (const PDFException&)
+    {
+        return PDFObject();
+    }
+}
+
 PDFDocumentReader::Result PDFDocumentReader::processReferenceTableEntries(PDFXRefTable* xrefTable, const std::vector<PDFXRefTable::Entry>& occupiedEntries, PDFObjectStorage::PDFObjects& objects)
 {
+    /// An object, which the parser has refused (the permissive reading)
+    struct DamagedObject
+    {
+        PDFObjectReference reference;
+        PDFInteger offset = 0;
+        QString message;
+    };
+    std::vector<DamagedObject> damagedObjects;
+
     auto objectFetcher = [this, xrefTable](PDFParsingContext* context, PDFObjectReference reference) { return getObjectFromXrefTable(xrefTable, context, reference); };
-    auto processEntry = [this, &objectFetcher, &objects](const PDFXRefTable::Entry& entry)
+    auto processEntry = [this, &objectFetcher, &objects, &damagedObjects](const PDFXRefTable::Entry& entry)
     {
         Q_ASSERT(entry.type == PDFXRefTable::EntryType::Occupied);
 
@@ -355,7 +474,7 @@ PDFDocumentReader::Result PDFDocumentReader::processReferenceTableEntries(PDFXRe
 
                 if (m_permissive)
                 {
-                    m_warnings << exception.getMessage();
+                    damagedObjects.push_back(DamagedObject{ entry.reference, entry.offset, exception.getMessage() });
                     m_isDocumentRestored = true;
                 }
                 else
@@ -373,6 +492,46 @@ PDFDocumentReader::Result PDFDocumentReader::processReferenceTableEntries(PDFXRe
         progressStart(occupiedEntries.size(), PDFTranslationContext::tr("Reading contents of document..."));
         PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Unknown, occupiedEntries.cbegin(), occupiedEntries.cend(), processEntry);
         progressFinish();
+    }
+
+    if (!damagedObjects.empty())
+    {
+        // An object ends at the latest at the next one
+        std::vector<PDFInteger> offsets;
+        offsets.reserve(occupiedEntries.size() + 1);
+        for (const PDFXRefTable::Entry& entry : occupiedEntries)
+        {
+            offsets.push_back(entry.offset);
+        }
+        offsets.push_back(m_source.size());
+        std::sort(offsets.begin(), offsets.end());
+
+        // The threads have come in any order, the warnings are in the order of the objects
+        std::sort(damagedObjects.begin(), damagedObjects.end(), [](const DamagedObject& left, const DamagedObject& right) { return left.reference < right.reference; });
+
+        for (const DamagedObject& damagedObject : damagedObjects)
+        {
+            PDFObject object;
+            const auto [offsetBegin, offsetEnd] = std::equal_range(offsets.cbegin(), offsets.cend(), damagedObject.offset);
+            const bool isOnlyObjectOfOffset = std::distance(offsetBegin, offsetEnd) == 1;
+            if (isOnlyObjectOfOffset && damagedObject.offset >= 0 && damagedObject.offset < m_source.size())
+            {
+                // More objects at one offset are no damage of a stream, and the same bytes would be read for each of them
+                const PDFInteger endOffset = qMin<PDFInteger>(*offsetEnd, m_source.size());
+                PDFParsingContext context(objectFetcher);
+                object = PDFDamagedStreamReader::readObject(m_source.constData() + damagedObject.offset, m_source.constData() + endOffset, &context, damagedObject.reference);
+            }
+
+            if (object.isStream())
+            {
+                m_warnings << tr("Object %1: %2 The stream was read up to its end mark.").arg(damagedObject.reference.objectNumber).arg(damagedObject.message);
+                objects[damagedObject.reference.objectNumber] = PDFObjectStorage::Entry(damagedObject.reference.generation, std::move(object));
+            }
+            else
+            {
+                m_warnings << tr("Object %1: %2 The object is missing in the document.").arg(damagedObject.reference.objectNumber).arg(damagedObject.message);
+            }
+        }
     }
 
     return m_result;
