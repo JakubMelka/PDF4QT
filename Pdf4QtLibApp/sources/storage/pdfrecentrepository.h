@@ -203,7 +203,7 @@ public:
     int getRemovedEntries() const { return removedFiles + removedFolders + removedWorkspaces; }
 };
 
-/// Recent files, recent folders and pinned locations (newapp_storage.md 4, tables
+/// Recent files, recent folders and pinned locations (tables
 /// recent_file, recent_folder, pinned_location; Figma Home 28:4, Open 61:1201,
 /// Recent 80:910, Clear history 941:135742). A value object: every read goes to the
 /// database (no cache), every write is one short BEGIN IMMEDIATE transaction, whose
@@ -221,7 +221,7 @@ public:
     /// Longest stored PNG of a thumbnail, which is read (a bigger blob is ignored)
     static constexpr int MAXIMUM_THUMBNAIL_BYTES = 2 * 1024 * 1024;
 
-    /// Longest edge of a thumbnail in pixels (newapp_storage.md 4)
+    /// Longest edge of a thumbnail in pixels
     static constexpr int MAXIMUM_THUMBNAIL_DIMENSION = 320;
 
     /// Longest stored view state (characters)
@@ -403,7 +403,7 @@ public:
     /// What clearHistory would remove
     PDFRecentClearSummary getClearHistorySummary(bool includePinned) const;
 
-    /// Clear history of Recent (941:135742, newapp_storage.md 4): removes the
+    /// Clear history of Recent (941:135742): removes the
     /// recent files (pinned ones only with \p includePinned), forgets the recent
     /// folders, the times of opening of the saved workspaces (they leave Recent,
     /// they stay in Open › Workspaces) and the ended sessions of the windows

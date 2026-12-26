@@ -21,11 +21,10 @@
 // SOFTWARE.
 
 // Edit Content, stage E1, package P14: the GUI of the tool, the shell, the keys, the notices and Undo
-// (zadani_gui.md 4.14, 4.20, 4.21, 4.27; zadani.md KE.2, KE.3, KE.16; zadani_overeni.md 8, the row of
-// UnitTestsAppToolContent). The expected texts are the texts of the frames edit-content-v2* (Figma) and of the notes
-// of the skeleton (8.3); the expected values come from hand-written documents. A row, which needs the real part of
-// another package of stage E1 (P11 canvas, P12 tabs and menus, P13 cards), is written whole and skipped while that
-// part is a stub (QSKIP "needs P1x").
+// (KE.2, KE.3, KE.16, the row of UnitTestsAppToolContent). The expected texts are the texts of the frames
+// edit-content-v2* (Figma) and the notice of QE.2; the expected values come from hand-written documents. A row, which
+// needs the real part of another package of stage E1 (P11 canvas, P12 tabs and menus, P13 cards), is written whole and
+// skipped while that part is a stub (QSKIP "needs P1x").
 
 #include "appdocumentfixture.h"
 #include "apptoolshellfixture.h"
@@ -130,7 +129,7 @@ public:
     bool isValid() const { return tab && shell && gui && context; }
 };
 
-/// A value typed into a field of a card and not confirmed yet (zadani_gui.md 4.19; R8-5): its command is executed at
+/// A value typed into a field of a card and not confirmed yet (R8-5): its command is executed at
 /// the first commit of the context, as a card does in its slot of pendingEditsCommitRequested
 class ContentToolPendingValue : public QObject
 {
@@ -501,7 +500,7 @@ public:
     /// a tool of the toolbar or of the menu Shape (a Mode tool has no button and no row) and an action with a placement
     /// in any menu (View, the context menu, the toolbar, the rows of the tabs; an action without a placement is a key
     /// only). No exception: every row of the frames -menus-view and -menus-shape and of the context menu
-    /// (pe2_figma_texts.md 12) has its icon, a check row too - the panel View draws the icon tile and the check on the
+    /// has its icon, a check row too - the panel View draws the icon tile and the check on the
     /// right (PDFTileRow), the menu style draws the icon of a non-exclusive check action and its check on the right
     /// (only an exclusive check takes the icon slot, and the tool has no exclusive action); the choices of a submenu
     /// (the layers of Move to Layer) are data of the document, no entries.
@@ -553,12 +552,12 @@ private Q_SLOTS:
     void initTestCase();
     void cleanup();
 
-    // the notices (zadani_gui.md 4.15, KE.28)
+    // the notices (KE.28)
     void noticesStateAndEvent();
     void noticesClosedAndOncePerSession();
     void noticeWidgetShowsCurrent();
 
-    // the keys (zadani_gui.md 4.20, 4.23)
+    // the keys
     void keyRowsOfRegistry();
     void keyboardShortcutsAndRegions();
     void menuAndToolbarIcons();
@@ -640,7 +639,7 @@ void AppToolContentTest::cleanup()
 
 void AppToolContentTest::noticesStateAndEvent()
 {
-    // zadani_gui.md 4.15 "Notices": one notice at a time; an event covers the state below it and leaves with the
+    // One notice at a time; an event covers the state below it and leaves with the
     // next change of the selection; the states wait, the newest first, until they are left (hideNotice)
     using H = ContentToolHelper;
     Registry registry;
@@ -797,7 +796,7 @@ void AppToolContentTest::keyRowsOfRegistry()
 
 void AppToolContentTest::menuAndToolbarIcons()
 {
-    // The frames -menus-view, -menus-shape and the context menu (pe2_figma_texts.md 12): every row of a menu and every
+    // The frames -menus-view, -menus-shape and the context menu: every row of a menu and every
     // button of the toolbar of the tool has its icon. The walk goes over the registry of the application, so an entry
     // registered later without an icon fails here (the exceptions and why there are none: getShownEntriesWithoutIcon)
     using H = ContentToolHelper;
@@ -829,8 +828,8 @@ void AppToolContentTest::menuAndToolbarIcons()
 
 void AppToolContentTest::keyboardShortcutsAndRegions()
 {
-    // Way 3 of zadani_gui.md 4.20: the shortcuts of the scope Tool are actions on the key widget of the host, which
-    // trigger their entry from the event loop; F6 / Shift+F6 walk the regions (4.23); the actions leave the key widget
+    // The shortcuts of the scope Tool are actions on the key widget of the host, which
+    // trigger their entry from the event loop; F6 / Shift+F6 walk the regions; the actions leave the key widget
     // with the tool
     using H = ContentToolHelper;
     pdftest::AppToolShellFixture fixture;
@@ -950,7 +949,7 @@ void AppToolContentTest::toolbarOfTheTool()
 
 void AppToolContentTest::shapeMenuAndMultiple()
 {
-    // zadani_gui.md 4.20 (edit-content-v2 1647:21313, -menus-shape): the tool buttons in their order with Shape at
+    // edit-content-v2 1647:21313, -menus-shape: the tool buttons in their order with Shape at
     // the order 400; Shape opens the panel of the shape tools, a row starts its tool (from the event loop); Multiple
     // exists with a creation tool and is the toggle of the controller
     using H = ContentToolHelper;
@@ -1087,7 +1086,7 @@ void AppToolContentTest::shapeMenuRows()
 
 void AppToolContentTest::previewToggle()
 {
-    // zadani_gui.md 4.15: Preview pauses the editing - the toggle is checked, Clear Page and the tools are disabled,
+    // Preview pauses the editing - the toggle is checked, Clear Page and the tools are disabled,
     // the notice of the frame -preview and its status text; Undo is paused (canUndo false)
     using H = ContentToolHelper;
     pdftest::AppToolShellFixture fixture;
@@ -1122,8 +1121,8 @@ void AppToolContentTest::previewToggle()
 
 void AppToolContentTest::leftPanelTabs()
 {
-    // zadani_gui.md 4.18, the frames edit-content-v2 and -pages: a strip of icon tabs (Sidebar tab) over the panels of
-    // the tab entries; the tab shown is the stored option leftTab (4.26), it survives the rebuild of the panels
+    // The frames edit-content-v2 and -pages: a strip of icon tabs (Sidebar tab) over the panels of
+    // the tab entries; the tab shown is the stored option leftTab, it survives the rebuild of the panels
     using H = ContentToolHelper;
     using O = pdf::PDFAppEditContentOptions;
     pdftest::AppToolShellFixture fixture;
@@ -1319,7 +1318,7 @@ void AppToolContentTest::rightPanelAt480()
 
 void AppToolContentTest::canvasClickShowsNestedRow()
 {
-    // zadani_gui.md 4.15 (owner 2026-11-28 "a click selects the object itself"): a click on the canvas selects the path
+    // Owner 2026-11-28 "a click selects the object itself": a click on the canvas selects the path
     // two groups deep; the tree Objects shows its row - selected, current, its groups expanded, scrolled into the view
     // (80 small rectangles in front of the groups push the row below the first screen of the tree)
     using H = ContentToolHelper;
@@ -1370,7 +1369,7 @@ void AppToolContentTest::canvasClickShowsNestedRow()
 
 void AppToolContentTest::statusItems()
 {
-    // The status bar (zadani_gui.md 4.21; edit-content-v2): the own page item "Page 3 of 1,592" and the zoom of the
+    // The status bar (edit-content-v2): the own page item "Page 3 of 1,592" and the zoom of the
     // view of the tool; the numbers by PDFAppLocale
     using H = ContentToolHelper;
     pdftest::AppToolShellFixture fixture;
@@ -1396,7 +1395,7 @@ void AppToolContentTest::statusItems()
 
 void AppToolContentTest::pageSwitchRules()
 {
-    // zadani_gui.md 4.27: a switch of the page commits the pending values first, clears the selection, then shows the
+    // A switch of the page commits the pending values first, clears the selection, then shows the
     // page; a page out of range and the page shown are no switch
     using H = ContentToolHelper;
     pdftest::AppToolShellFixture fixture;
@@ -1430,7 +1429,7 @@ void AppToolContentTest::pageSwitchRules()
 
 void AppToolContentTest::routedPageCommands()
 {
-    // zadani_gui.md 4.20, way 2: the commands of the pages of the application act on the page of the tool (from the
+    // The commands of the pages of the application act on the page of the tool (from the
     // event loop); a command, whose page does not exist, is the tool's and disabled; the zoom is the tool's only with
     // the view of the tool
     using H = ContentToolHelper;
@@ -1470,7 +1469,7 @@ void AppToolContentTest::routedPageCommands()
 void AppToolContentTest::goToPage()
 {
     // Go to page… of the application (Ctrl+G): the question of the page number of the tool, its Go to Page switches
-    // the page by the rules of 4.27
+    // the page by the rules of a switch
     using H = ContentToolHelper;
     using C = pdf::PDFAppCommands;
     pdftest::AppToolShellFixture fixture;
@@ -1503,7 +1502,7 @@ void AppToolContentTest::goToPage()
 
 void AppToolContentTest::undoAcrossPages()
 {
-    // KE.2, zadani_gui.md 4.27: one undo stack over the pages - Undo of a step of another page shows that page first
+    // KE.2: one undo stack over the pages - Undo of a step of another page shows that page first
     // (the rules of the switch), then reverts the step; Redo the same
     using H = ContentToolHelper;
     pdftest::AppToolShellFixture fixture;
@@ -1540,7 +1539,7 @@ void AppToolContentTest::undoAcrossPages()
 
 void AppToolContentTest::confirmStateAtCleanPoint()
 {
-    // The reviewer's note for P14 (notes 11.4): confirmStateChanged whenever the undo stack crosses its clean point,
+    // The reviewer's note for P14: confirmStateChanged whenever the undo stack crosses its clean point,
     // also by Undo and Redo - the save question and the Save action follow it
     using H = ContentToolHelper;
     pdftest::AppToolShellFixture fixture;
@@ -1658,7 +1657,7 @@ void AppToolContentTest::escapeStructureAndLayer()
 
 void AppToolContentTest::applyChangesResult()
 {
-    // zadani_gui.md 4.21, edit-content-v2-done: Apply Changes runs the tool with the snapshot of the session; the
+    // edit-content-v2-done: Apply Changes runs the tool with the snapshot of the session; the
     // result dialog "Content of 1 page changed" with the rows Objects added / edited / removed; Keep in This Tab
     // writes the content into the document of the tab
     using H = ContentToolHelper;
@@ -1750,7 +1749,7 @@ void AppToolContentTest::applyErrorBackToEditing()
 
 void AppToolContentTest::applyErrorSkipPage()
 {
-    // zadani_gui.md 4.21: Skip Page runs the tool again with skipPages - the page stays as it is; a run, whose only
+    // Skip Page runs the tool again with skipPages - the page stays as it is; a run, whose only
     // changes were on the skipped page, has nothing to write (the notice says so)
     using H = ContentToolHelper;
     pdftest::AppToolShellFixture fixture;
@@ -1827,7 +1826,7 @@ void AppToolContentTest::applyErrorWithoutPage()
 
 void AppToolContentTest::staleDocument()
 {
-    // RE-15, zadani_gui.md 4.21: the error of the fingerprint ("The document changed in the meantime.") is the notice
+    // RE-15: the error of the fingerprint ("The document changed in the meantime.") is the notice
     // of the stale document with what to do - no info bar of the shell
     using H = ContentToolHelper;
     pdftest::AppToolShellFixture fixture;
@@ -1853,7 +1852,7 @@ void AppToolContentTest::staleDocument()
 
 void AppToolContentTest::cancelAsksWithWork()
 {
-    // zadani_gui.md 4.21, edit-content-v2-discard: Cancel asks only when there is work; Keep Editing keeps the tool,
+    // edit-content-v2-discard: Cancel asks only when there is work; Keep Editing keeps the tool,
     // Discard Changes closes it and the document stays as it is
     using H = ContentToolHelper;
     pdftest::AppToolShellFixture fixture;
@@ -1947,7 +1946,7 @@ void AppToolContentTest::saveQuestionAnswers()
 
 void AppToolContentTest::clearPage()
 {
-    // zadani_gui.md 4.21, edit-content-v2-clear-confirm: Clear Page asks "Clear page 1?" with the objects it removes;
+    // edit-content-v2-clear-confirm: Clear Page asks "Clear page 1?" with the objects it removes;
     // Cancel changes nothing, Clear Page removes every object (one undo step)
     using H = ContentToolHelper;
     pdftest::AppToolShellFixture fixture;
@@ -1988,7 +1987,7 @@ void AppToolContentTest::clearPage()
 
 void AppToolContentTest::pageNotices()
 {
-    // The notices of the states of a page (zadani_gui.md 4.15, 4.27; the frames -scanned, -complex-page; KE.20): a
+    // The notices of the states of a page (the frames -scanned, -complex-page; KE.20): a
     // scan, a complex page (QE.10: 20 000 objects), a page only for reading, a page with /UserUnit; the status text
     using H = ContentToolHelper;
     pdftest::AppToolShellFixture fixture;
@@ -2142,7 +2141,7 @@ void AppToolContentTest::commandRefusedNotice()
 
 void AppToolContentTest::languageChange()
 {
-    // Order (3) of zadani_gui.md 4.14, R3-9: retranslate commits the pending values of the cards before the shell
+    // Order (3) of the destruction, R3-9: retranslate commits the pending values of the cards before the shell
     // builds the actions and the panels again; the notices survive with the texts of the new language
     using H = ContentToolHelper;
     pdftest::AppToolShellFixture fixture;
@@ -2169,8 +2168,7 @@ void AppToolContentTest::languageChange()
 
 void AppToolContentTest::leakPixels()
 {
-    // zadani_overeni.md 8 (UnitTestsAppToolContent): no pixel of the leak color in the toolbar of the tool, the tab
-    // strip and the notice, in both schemes
+    // No pixel of the leak color in the toolbar of the tool, the tab strip and the notice, in both schemes
     using H = ContentToolHelper;
     pdftest::AppToolShellFixture fixture;
     QVERIFY(fixture.window);
@@ -2198,8 +2196,8 @@ void AppToolContentTest::leakPixels()
 
 void AppToolContentTest::reloadWithoutWork()
 {
-    // zadani_gui.md 4.21 (integration row 26): a new version of the document under the tool, while the tool has no
-    // work - the session is loaded again over it: a new session with a clean stack, the selection cleared, the page shown
+    // A new version of the document under the tool, while the tool has no work - the session is loaded again over it: a
+    // new session with a clean stack, the selection cleared, the page shown
     // again with the content of the new version, no notice of a stale document; the GUI and the undo target follow the
     // new session (a step is work, Undo takes it back)
     using H = ContentToolHelper;
@@ -2242,7 +2240,7 @@ void AppToolContentTest::reloadWithoutWork()
 
 void AppToolContentTest::reloadWithWorkIsStale()
 {
-    // zadani_gui.md 4.21: with work the session stays on its version and the notice of the stale document says what
+    // With work the session stays on its version and the notice of the stale document says what
     // to do; a value typed into a card and not confirmed yet is work too (committed first, then the notice)
     using H = ContentToolHelper;
     pdftest::AppToolShellFixture fixture;
@@ -2458,7 +2456,7 @@ void AppToolContentTest::clearPageOfThePage()
 
 void AppToolContentTest::windowCommandsFollowSelection()
 {
-    // R8-2 (notes 11.2 R3-1): the actions of the window for the routed commands follow the selection and the model -
+    // R8-2 (R3-1): the actions of the window for the routed commands follow the selection and the model -
     // Delete is enabled with a selection; a change of the selection, which changes no answer, does not refresh the
     // window; Select All is disabled when the page has nothing left
     using H = ContentToolHelper;
@@ -2554,7 +2552,7 @@ void AppToolContentTest::userUnitInUiLocale()
 
 void AppToolContentTest::noticeCloseRetranslated()
 {
-    // R8-13 (zadani_gui.md 4.23): the close button of the notice gets its tooltip and accessible name again at a change
+    // R8-13: the close button of the notice gets its tooltip and accessible name again at a change
     // of the language (the notice widget is built once per entry of the tool)
     using H = ContentToolHelper;
     pdftest::AppToolShellFixture fixture;
@@ -2579,7 +2577,7 @@ void AppToolContentTest::noticeCloseRetranslated()
 void AppToolContentTest::errorRowsNameTheObject()
 {
     // Integration row 28, edit-content-v2-apply-error: a row of an error, which names an object, says which object it
-    // is as the tab Objects names it (zadani_gui.md 4.18: the kind Path, the description Rectangle of "re f")
+    // is as the tab Objects names it (the kind Path, the description Rectangle of "re f")
     using H = ContentToolHelper;
     pdftest::AppToolShellFixture fixture;
     QVERIFY(fixture.window);
@@ -2603,7 +2601,7 @@ void AppToolContentTest::errorRowsNameTheObject()
 
 void AppToolContentTest::errorInUnloadedForm()
 {
-    // R8-14, zadani_gui.md 4.21: Back to Editing for an error of an object inside of a form, which the session cannot
+    // R8-14: Back to Editing for an error of an object inside of a form, which the session cannot
     // read (a node the form does not have), selects the use of the form on the page - the part of the identifier
     // before the first '/'
     using H = ContentToolHelper;
@@ -2654,7 +2652,7 @@ void AppToolContentTest::statusPageItemOpensGoToPage()
 
 void AppToolContentTest::pendingValueCommittedByApplyUndoPreview()
 {
-    // R8-5, zadani_gui.md 4.19 / 4.21: a value typed into a card and not confirmed yet belongs to what follows - Undo
+    // R8-5: a value typed into a card and not confirmed yet belongs to what follows - Undo
     // takes it back first (its step is the one undone), Preview shows it (committed while the editing is allowed, before
     // Preview is on), Apply Changes writes it. Four paths p0 - p3.
     using H = ContentToolHelper;
@@ -2707,7 +2705,7 @@ void AppToolContentTest::pendingValueCommittedByApplyUndoPreview()
 
 void AppToolContentTest::previewKeyOnCanvas()
 {
-    // R6-6, zadani_gui.md 4.15 / 4.20: P on the canvas of the tool switches Preview (the key of the registry wins over
+    // R6-6: P on the canvas of the tool switches Preview (the key of the registry wins over
     // the Canvas-scope shortcut P of view.fitPage, which stays reachable by the menu and the status bar)
     using H = ContentToolHelper;
     pdftest::AppToolShellFixture fixture;
@@ -2729,7 +2727,7 @@ void AppToolContentTest::previewKeyOnCanvas()
 
 void AppToolContentTest::toolButtonsFromRegistry()
 {
-    // zadani_gui.md 4.20: a tool button per tool entry of the toolbar; the active tool is checked; the tooltip has the
+    // A tool button per tool entry of the toolbar; the active tool is checked; the tooltip has the
     // title, the key and the description; the tools are disabled in Preview
     using H = ContentToolHelper;
     if (!H::isSelectRegistered())
@@ -2779,7 +2777,7 @@ void AppToolContentTest::keyboardShortcutsOpenDialog()
 
 void AppToolContentTest::viewPanel()
 {
-    // zadani_gui.md 4.20, edit-content-v2-menus-view: View opens the panel filled by the menus of P12 with the rows of
+    // edit-content-v2-menus-view: View opens the panel filled by the menus of P12 with the rows of
     // the menu View, among them Keyboard Shortcuts of P14
     using H = ContentToolHelper;
     if (!H::isMenusReal())
@@ -2808,7 +2806,7 @@ void AppToolContentTest::viewPanel()
 
 void AppToolContentTest::emptiedTextDeletedBeforeARun()
 {
-    // R13-1 (zadani_gui.md 4.19: a text emptied by typing is deleted before the editing stops): the run takes the snapshot
+    // R13-1 (a text emptied by typing is deleted before the editing stops): the run takes the snapshot
     // of the session (getRunParameters) before it pauses the editing, so the confirmation of Apply (confirmWithoutRun, the
     // first call of the shell) deletes the empty typed text as its own step - the run writes the page without it
     using H = ContentToolHelper;
@@ -2832,7 +2830,7 @@ void AppToolContentTest::emptiedTextDeletedBeforeARun()
 
 void AppToolContentTest::findStatusOnlyWhileSelectIdle()
 {
-    // R13-4 (zadani_gui.md 4.21: the status text says what the tool does): with the panel of Find shown the status bar
+    // R13-4 (the status text says what the tool does): with the panel of Find shown the status bar
     // has the text of the frame -text-find-replace while the tool Select is idle; while typing it has the status of typing
     using H = ContentToolHelper;
     pdftest::AppToolShellFixture fixture;

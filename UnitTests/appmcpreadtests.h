@@ -2873,7 +2873,7 @@ public:
         // Step A, lesson 1: a closed tab is retired (PDFDeferredDeletion::retire), its signals reach
         // nobody from that moment and it is deleted only later by the event loop. The waiters of MCP end
         // at the retire (aboutToBeDeleted), while the objects still exist - not at their deletion, and
-        // not by a timeout. The answers are those of a closed tab (newapp_mcp.md: files.open of a file,
+        // not by a timeout. The answers are those of a closed tab (files.open of a file,
         // which cannot be read, answers "state failed"; a search of a closed document is a tool error).
 
         // files.open of an encrypted document waits for the password typed in PDF4QT (2 minutes); its tab

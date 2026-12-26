@@ -629,7 +629,7 @@ public:
         const bool isJpeg = filters.size() == 1 && filters.front() == "DCTDecode";
         if (!filters.empty() && filters.back() == "DCTDecode")
         {
-            // "A JPEG stays a JPEG" (zadani_jadro.md 4.9): its samples by the JPEG decoder of Qt, cropped, coded again
+            // "A JPEG stays a JPEG": its samples by the JPEG decoder of Qt, cropped, coded again
             if (!isJpeg || bitsPerComponent != 8 || (components != 1 && components != 3))
             {
                 *errorText = PDFContentImageCommands::tr("The cropped pixels of this JPEG image cannot be discarded; the crop keeps them.");

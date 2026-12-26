@@ -42,13 +42,12 @@ namespace pdf
 class PDFContentEditSession;
 class PDFDocument;
 
-// Edit Content, stage E2, fix package FX5 (the clipboard carries the content itself). Plan:
-// zadani_gui.md 4.22 (the own format with the whole data: the operations, the resource objects
-// serialized as PDF objects, the data of the images, the identifier of the document and of the
-// page, the box of the selection; pasted content is new, without structure tags, keeps its layer
-// only in the same document; colors are not converted); zadani_jadro.md 4.4 (R-2, R-4, R-5),
-// 4.5 (Duplicate / Paste); zadani_overeni.md 6.1 (the walk over the objects of a copy), 6.2 (the
-// limits of the clipboard: 64 MiB, 100 000 nodes, depth 256, 10 000 resource objects).
+// Edit Content, stage E2, fix package FX5 (the clipboard carries the content itself). The own
+// format with the whole data: the operations, the resource objects serialized as PDF objects, the
+// data of the images, the identifier of the document and of the page, the box of the selection;
+// pasted content is new, without structure tags, keeps its layer only in the same document; colors
+// are not converted. Rules R-2, R-4, R-5. The limits of the clipboard: 64 MiB, 100 000 nodes,
+// depth 256, 10 000 resource objects.
 
 /// A self-contained copy of content: what PDFContentCommandFactory::createPaste places into any
 /// container of any session, also after the source was closed and in another instance of the
@@ -101,7 +100,7 @@ public:
     /// The version of the bytes of write; read refuses another one
     static constexpr quint32 FORMAT_VERSION = 1;
 
-    /// Limits (zadani_overeni.md 6.2, the clipboard): the bytes, the objects of the content (the
+    /// Limits (the clipboard): the bytes, the objects of the content (the
     /// nodes of a copy), the depth of a value, the resource objects. MAXIMUM_VALUES bounds the
     /// memory a read allocates for the values of all objects together (each value is a PDFObject
     /// of 16 bytes and more; a null is one byte of the data), MAXIMUM_RESOURCES the resource

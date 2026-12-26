@@ -23,14 +23,13 @@
 // Edit Content, stage E6, package P62c: the accessibility pass of the tool - the accessible tree of the content, F6
 // between the regions, the description and the announcements of the canvas, the keyboard, the focus frame, the names
 // of the icon buttons, the cursor rectangle of typing, the cards (the contract 9 of pdfappeditcontentaccessibility.h;
-// the rows are named there and in GUI_overhaul/phase2_briefs/pe6_p62c.md). Each row looks at what an assistive tool
-// gets - an accessible name, a description, an announcement, the focus widget, a key - and the focus frame at its
-// pixels.
+// the rows are named there). Each row looks at what an assistive tool gets - an accessible name, a description, an
+// announcement, the focus widget, a key - and the focus frame at its pixels.
 //
 // The documents are built here: one page [0 0 200 200] with a red rectangle 10 10 50 50, the text "AB" of the Type 3
 // font of the test documents (20 pt at 20 120: no system font is asked for) and an image of 2 x 2 pixels at 120 120;
 // the full document adds a path in a layer, a tagged path and a use of a form. Expected texts come from the frames
-// (pe6_figma_texts.md) and from the sentences of contract 9, never from a run.
+// and from the sentences of contract 9, never from a run.
 
 #include "appdocumentfixture.h"
 #include "apptoolshellfixture.h"
@@ -126,7 +125,7 @@ public:
     pdf::PDFAppEditContentToolController* controller() const { return context ? context->getToolController() : nullptr; }
 };
 
-/// A control met by the walk of the row everyControlHasStableUniqueName (pe6_a6_objectnames.md section 5)
+/// A control met by the walk of the row everyControlHasStableUniqueName
 class AccessibilityTestControl
 {
 public:
@@ -541,7 +540,7 @@ public:
         return fields;
     }
 
-    // ---- the row everyControlHasStableUniqueName (pe6_a6_objectnames.md section 5) ----
+    // ---- the row everyControlHasStableUniqueName ----
 
     /// The AutomationId of an accessible interface by the rule of QAccessibleBridgeUtils::accessibleId (Qt 6.11.2,
     /// src/gui/accessible/qaccessiblebridgeutils.cpp 75 - 95; a private header of Qt, so written again here): the
@@ -739,8 +738,8 @@ public:
         }
     }
 
-    /// The sorted object names of the controls, each control once ((d) compares the multisets, pe6_a6_objectnames.md
-    /// 5.4 (d): every walk of the row starts from the same history - the other selection, then the selection of the
+    /// The sorted object names of the controls, each control once ((d) compares the multisets: every walk of the row
+    /// starts from the same history - the other selection, then the selection of the
     /// row -, so a name a rebuilt card gives twice shows as one more)
     static QStringList getNames(const std::vector<AccessibilityTestControl>& controls)
     {
@@ -1201,13 +1200,13 @@ void AppToolContentAccessibilityTest::everyControlHasStableUniqueName_data()
     everyIconButtonHasName_data();
 
     // R36-3: a cell of a table - the card Tag repeats its header rows (editContentTagHeader, one per header cell), whose
-    // identifiers tell them apart (pe6_a6_objectnames.md, D2)
+    // identifiers tell them apart (D2)
     QTest::newRow("cell") << QStringLiteral("cell");
 }
 
 void AppToolContentAccessibilityTest::everyControlHasStableUniqueName()
 {
-    // pe6_a6_objectnames.md section 5: every control of the tool - of the toolbar, the left panel, the card stack, the
+    // Every control of the tool - of the toolbar, the left panel, the card stack, the
     // canvas, of the menus and the dialogs the tool opens - has an object name (a), the controls shown at once have
     // pairwise different AutomationIds (b) and object names (c, except the repeated header rows of the card Tag, which
     // carry an identifier each), and the names do not depend on the selection nor on the language (d). Not walked: the

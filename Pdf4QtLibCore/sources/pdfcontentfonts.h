@@ -42,12 +42,11 @@ class PDFContentEditSession;
 class PDFDocument;
 struct PDFContentEmbeddedFontVersion;
 
-// Edit Content, stage E2, package P21 (the core of the text). Plan: zadani_jadro.md 4.7 (the
-// fallback fonts: PDFContentFontProvider, an extension of PDFEditorFallbackFontManager, one
-// provider per session and per run, fonts shared between pages as indirect objects, fsType
-// of the system font, a glyph, which no font has, is reported, never made empty), zadani.md QE.1
-// (new and fallback text is an embedded subset of a TrueType font, else a Type 3 font - contract 3
-// below), zadani_overeni.md S-68.
+// Edit Content, stage E2, package P21 (the core of the text). The fallback fonts:
+// PDFContentFontProvider, an extension of PDFEditorFallbackFontManager, one provider per session and
+// per run, fonts shared between pages as indirect objects, fsType of the system font (S-68), a
+// glyph, which no font has, is reported, never made empty. Decision QE.1 (new and fallback text is
+// an embedded subset of a TrueType font, else a Type 3 font - contract 3 below).
 
 // =====================================================================================================================
 // CONTRACT 3 (stage E7, package P71b) - the provider, the session and undo with embedded TrueType fonts
@@ -356,7 +355,7 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFContentFontRequest
     QByteArray getKey() const;
 };
 
-/// One character encoded in a fallback font (step 2 of typing, zadani_jadro.md 4.7)
+/// One character encoded in a fallback font (step 2 of typing)
 ///
 /// Threads and ownership: a plain value; it shares the font by a shared pointer.
 struct PDFContentFallbackGlyph
@@ -370,7 +369,7 @@ struct PDFContentFallbackGlyph
     bool isEmbedded = false;        ///< Stage E7: the font is an embedded subset of a TrueType font (contract 3 above), not a Type 3 font
 };
 
-/// The fallback fonts of one session (zadani_jadro.md 4.7), made for the characters of a new text
+/// The fallback fonts of one session, made for the characters of a new text
 /// and for those, which the font of a text cannot write: an embedded subset of the TrueType face
 /// of a system font (contract 3 above), and - for a face, which cannot be embedded - a Type 3 font,
 /// whose glyph procedures are the outlines of a system font (the extraction of
@@ -389,7 +388,7 @@ struct PDFContentFallbackGlyph
 ///   session (an object of a refused or dropped command is removed by the session: such a version
 ///   is never given again).
 /// - A system font, whose OS/2 table forbids embedding (fsType, isEmbeddingPermitted), is
-///   skipped: the next font of the cascade is asked (zadani_overeni.md S-68).
+///   skipped: the next font of the cascade is asked (S-68).
 /// - A code point, which no font of the cascade has, is not encoded (PDFContentFallbackGlyph::
 ///   isEncoded false) - never an empty glyph.
 ///

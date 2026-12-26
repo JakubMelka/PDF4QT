@@ -20,9 +20,9 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Samples of the delegates of the views (step 5 of components.md, chapter 6.3)
-// on the pages of their chapters: the matrix of the variants of the design
-// drawn by PDFComponentPainter and live views with the delegates.
+// Samples of the delegates of the views on the pages of their chapters: the
+// matrix of the variants of the design drawn by PDFComponentPainter and live
+// views with the delegates.
 
 #include "gallerypages.h"
 

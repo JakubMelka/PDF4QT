@@ -36,10 +36,10 @@
 namespace pdf
 {
 
-// Edit Content, stage E3, package P34 (path operations). Plan: zadani_jadro.md 4.13 (PDFContentPathOperations: unite,
-// subtract, intersect, exclude through QPainterPath inside of one call; the result is a path with the appearance of
-// the key object), zadani_overeni.md 6.2, 6.3 ("a QPainterPath is used by one thread only; PDFContentPath goes
-// between threads"). The geometry only: the command is pdfcontentcommands_paths.h.
+// Edit Content, stage E3, package P34 (path operations). PDFContentPathOperations: unite, subtract, intersect, exclude
+// through QPainterPath inside of one call; the result is a path with the appearance of the key object. A QPainterPath
+// is used by one thread only; PDFContentPath goes between threads. The geometry only: the command is
+// pdfcontentcommands_paths.h.
 //
 // The declarations and the comments are the contract of the package (the skeleton of the stage, 2026-12-01); the
 // bodies are the package's (pdfcontentpathoperations.cpp says what Qt does with the operands).

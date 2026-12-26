@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E0: the tree of the nodes of a content, its states and the tree builder
-// (package P02; GUI_overhaul/edit_tool/zadani_jadro.md 4.2, 4.3, zadani_overeni.md 6.2, chapter 8).
+// (package P02).
 //
 // The expected values are written by hand from the content streams of the tests, from the plan
 // and from ISO 32000-2, never taken from a run. A tree is compared as a text:
@@ -215,8 +215,8 @@ private:
     static PDFContentContainerKey pageKey(const PDFDocument& document);
 
     /// A Type 1 font without /Widths, which is none of the standard 14 (Garamond, not embedded, with a font
-    /// descriptor): no glyph has a width. Helvetica without /Widths has the widths of the AFM files since stage E2
-    /// (zadani.md 12.4), so it is no font without widths any more.
+    /// descriptor): no glyph has a width. Helvetica without /Widths has the widths of the AFM files since stage E2,
+    /// so it is no font without widths any more.
     static PDFObject addFontWithoutWidths(PDFDocumentBuilder* builder);
 
     static PDFContentBuildResult build(const PDFDocument& document,
@@ -753,7 +753,7 @@ void ContentTreeTest::plainTypes()
     QVERIFY(Key::createPage(3, pageReference) == page);
     QVERIFY(Key::createPage(4, pageReference) != page);
 
-    // ---- The limits (zadani_overeni.md 6.2) ----
+    // ---- The limits ----
     QCOMPARE(PDFContentContainer::MAXIMUM_DEPTH, 256);
     QCOMPARE(PDFContentContainer::MAXIMUM_OPERATION_COUNT, size_t(5000000));
     QCOMPARE(PDFContentContainer::MAXIMUM_OPERAND_COUNT, size_t(100000));
@@ -850,7 +850,7 @@ void ContentTreeTest::plainTypes()
     unknownLeak.isUnknown = true;
     QVERIFY(!unknownLeak.isEmpty());
 
-    // ---- A clipping path is only "n" with W or W* (zadani_jadro.md 4.2): a painting with W
+    // ---- A clipping path is only "n" with W or W*: a painting with W
     //      ("re W f") is a path, which paints and clips ----
     QVERIFY(!PDFContentPathPaint().isClippingPath());
     PDFContentPathPaint paint;
@@ -1103,8 +1103,8 @@ void ContentTreeTest::nodeKinds_data()
     QTest::addColumn<bool>("isLeaf");
     QTest::addColumn<bool>("isWrappable");
 
-    // zadani_jadro.md 4.2: nodes with children are Root, Group, MarkedContent and TextObject;
-    // 4.4, R-1: a wrap of an override is for Path, Image, Shading, FormUse and TextObject
+    // Nodes with children are Root, Group, MarkedContent and TextObject;
+    // R-1: a wrap of an override is for Path, Image, Shading, FormUse and TextObject
     QTest::newRow("Root") << PDFContentNodeKind::Root << false << false;
     QTest::newRow("Group") << PDFContentNodeKind::Group << false << false;
     QTest::newRow("MarkedContent") << PDFContentNodeKind::MarkedContent << false << false;
@@ -1377,8 +1377,8 @@ void ContentTreeTest::containerQueries()
 
 void ContentTreeTest::editorCreatesRoot()
 {
-    // pe0_skeleton_notes.md, the header of the editor: an editor of a key creates the Root node
-    // itself - the identifier 1, no operations, no children
+    // An editor of a key creates the Root node itself - the identifier 1, no operations, no
+    // children
     const PDFContentContainerKey key = PDFContentContainerKey::createPage(4, PDFObjectReference(20, 0));
     PDFContentContainerEditor editor(key);
 
@@ -1594,9 +1594,8 @@ void ContentTreeTest::editorSharesUnchangedNodes()
     }
     QCOMPARE(describe(original), QStringLiteral("Root{Group{Path Image} Group{Shading}}"));
 
-    // A change of the path 3: zadani_jadro.md 4.2 / notes decision 2 - a command creates new
-    // nodes only on the way from the changed node to the root, the rest is shared; the old
-    // container stays as it was (undo keeps it)
+    // A change of the path 3 - a command creates new nodes only on the way from the changed
+    // node to the root, the rest is shared; the old container stays as it was (undo keeps it)
     PDFContentContainerEditor editor(original);
     QVERIFY(editor.getNode(PDFContentNodeId{ 3 }) == original->getNode(PDFContentNodeId{ 3 }));     // Unchanged so far: the same object
 
@@ -1643,7 +1642,7 @@ void ContentTreeTest::editorSharesUnchangedNodes()
 
 void ContentTreeTest::editorDepthLimit()
 {
-    // zadani_overeni.md 6.2: the depth of the tree is 256 - 256 nodes with children below the
+    // The depth of the tree is 256 - 256 nodes with children below the
     // root and their leaves, so the deepest node is 257 levels below the root
     PDFContentContainerEditor editor(PDFContentContainerKey::createPage(0, PDFObjectReference(20, 0)));
 
@@ -2190,7 +2189,7 @@ void ContentTreeTest::editorManyChildren()
 void ContentTreeTest::containerDifference()
 {
     // PDFContentContainerDifference: what an undo step keeps of a container instead of its two
-    // versions (zadani_jadro.md 4.5: a command holds the difference, not a snapshot).
+    // versions (a command holds the difference, not a snapshot).
     //
     // Root 1 { Path 2, Group 3 { Path 4, Path 5, Path 6 }, Path 7, Path 8 }
     const PDFContentNodeId rootId{ 1 };
@@ -2697,7 +2696,7 @@ void ContentTreeTest::operatorNodes_data()
     QTest::addColumn<QByteArray>("content");
     QTest::addColumn<QString>("tree");
 
-    // zadani_jadro.md 4.2, the table of the kinds; the operators by ISO 32000-2, Annex A
+    // The table of the kinds; the operators by ISO 32000-2, Annex A
 
     // General and special graphics state: w J j M d ri i gs cm are one state run
     QTest::newRow("graphics state") << QByteArray("1 w 2 J 0 j 4 M [1 2] 0 d /Perceptual ri 1 i /GS1 gs 1 0 0 1 5 5 cm")
@@ -2801,7 +2800,7 @@ void ContentTreeTest::saveChain_data()
     QTest::addColumn<QList<int>>("saveDepths");     // Of the groups, in the order of a depth first walk
     QTest::addColumn<QList<bool>>("unclosed");      // PDFContentContainer::isUnclosed of the same groups
 
-    // zadani_jadro.md 4.2: a chain q q q ... Q Q Q without operations between is one node
+    // A chain q q q ... Q Q Q without operations between is one node
 
     // q0 q1 q2 w3 Q4 Q5 Q6
     QTest::newRow("chain") << QByteArray("q q q 1 w Q Q Q")
@@ -2825,7 +2824,7 @@ void ContentTreeTest::saveChain_data()
     QTest::newRow("group after a part") << QByteArray("q q 1 w Q q Q Q")
                                         << QStringLiteral("Root{Group(0:1/6:1){Group(1:1/3:1){StateRun(2:1)} Group(4:1/5:1)}}") << QList<int>({ 1, 1, 1 }) << QList<bool>({ false, false, false });
 
-    // The end is missing in the content: no closing operations, the group is unclosed (4.4, R-7:
+    // The end is missing in the content: no closing operations, the group is unclosed (R-7:
     // a missing Q is not added, until the node is changed - the test unclosedNodes shows, when
     // the model adds it)
     QTest::newRow("no end") << QByteArray("q 1 w")
@@ -2942,7 +2941,7 @@ void ContentTreeTest::pathPainting()
     QCOMPARE(paint.closeBeforePaint, closeBeforePaint);
     QCOMPARE(int(paint.clip), clip);
 
-    // zadani_jadro.md 4.2: only "n" with a clip is a clipping path; a path with W has a clip
+    // Only "n" with a clip is a clipping path; a path with W has a clip
     // effect (it is never wrapped, R-1) and changes the clip for the nodes after it
     const bool hasClip = clip != int(PDFContentPathPaint::Clip::None);
     QCOMPARE(paint.isClippingPath(), hasClip && !stroke && !fill);
@@ -3016,7 +3015,7 @@ void ContentTreeTest::opaqueRules_data()
 
     using Kind = PDFContentIssue::Kind;
 
-    // zadani_jadro.md 4.2, "what is opaque"
+    // What is opaque
 
     // BMC0 q1 EMC2 Q3: the brackets cross each other - the smallest span, which covers both
     QTest::newRow("BDC q EMC Q") << QByteArray("/T BMC q EMC Q")
@@ -3167,7 +3166,7 @@ void ContentTreeTest::opaqueRules()
 void ContentTreeTest::operationFlags()
 {
     // BX0 foo1 EX2 bar3: between BX and EX an unknown operator is no error (ISO 32000-2, 7.8.2),
-    // outside it is; both are opaque (zadani_jadro.md 4.2: "regardless of BX ... EX")
+    // outside it is; both are opaque ("regardless of BX ... EX")
     const PDFDocument document = createDocument("BX foo EX bar");
     const PDFContentBuildResult result = buildPage(document);
     QVERIFY(result.container != nullptr);
@@ -3293,7 +3292,7 @@ void ContentTreeTest::failedOperator()
 
 void ContentTreeTest::depthLimit()
 {
-    // zadani_overeni.md 6.2: the depth of the tree is 256; deeper content is one opaque node up
+    // The depth of the tree is 256; deeper content is one opaque node up
     // to its matching end. 257 nested groups, each with an operation before the next q (so the
     // q are not a chain): the operations of the level i (from 1) are q 2(i-1), w 2(i-1)+1; the Q
     // follow from 514.
@@ -3395,7 +3394,7 @@ void ContentTreeTest::saveChainDepthLimit()
 
 void ContentTreeTest::operandLimit()
 {
-    // zadani_overeni.md 6.2: more than 100 000 operands of one operation are not decoded, the
+    // More than 100 000 operands of one operation are not decoded, the
     // operation is opaque. The array of TJ with 100 001 numbers has 100 003 operands (with its
     // two brackets). BT0 Tf1 TJ2 Tj3 ET4: only the operation is opaque, not its text object.
     QByteArray numbers;
@@ -3435,7 +3434,7 @@ void ContentTreeTest::operandLimit()
 
 void ContentTreeTest::operationLimit()
 {
-    // zadani_overeni.md 6.2: above 5 000 000 operations the whole container is one opaque node.
+    // Above 5 000 000 operations the whole container is one opaque node.
     // 5 000 001 times "0 g".
     const size_t count = PDFContentContainer::MAXIMUM_OPERATION_COUNT + 1;
     QByteArray content;
@@ -3473,7 +3472,7 @@ void ContentTreeTest::contentTail_data()
     QTest::addColumn<QString>("tree");
     QTest::addColumn<bool>("isUnreadable");
 
-    // zadani_jadro.md 4.2: the end of a content, which cannot be split into operations, is one
+    // The end of a content, which cannot be split into operations, is one
     // node at the end. White space and comments after the last operator are no such end.
     QTest::newRow("unfinished string") << QByteArray("1 w (abc") << QByteArray(" (abc")
                                        << QStringLiteral("Root{StateRun(0:1) Opaque}") << true;
@@ -3530,7 +3529,7 @@ void ContentTreeTest::contentTail()
 void ContentTreeTest::appendIndex()
 {
     // PDFContentContainer::getAppendIndex: where new content goes, so that it is the last
-    // content, which is still read as content (zadani_jadro.md 4.2: new content is inserted
+    // content, which is still read as content (new content is inserted
     // before the end of a content, which cannot be split into operations).
     const PDFContentNodeId root{ 1 };
 
@@ -3683,10 +3682,10 @@ void ContentTreeTest::openEnds_data()
     QTest::addColumn<qint64>("secondAppendIndex");     // getAppendIndex of the node 2 (-1: a leaf)
     QTest::addColumn<QList<quint64>>("openEnds");       // The nodes with isOpenEnd, depth first
 
-    // A content, which ends with something left open: content written behind it would join it
-    // (pe0fa_state.md, "Noticed" 1; request 3 of pb0s1_state.md), so the end of its parent is in
-    // front of it. A path without a painting operator: a painting operator behind it paints it
-    // too (ISO 32000-2, 8.5.2: a path is painted by the operator, which ends it). re0 S1 m2 l3.
+    // A content, which ends with something left open: content written behind it would join it, so
+    // the end of its parent is in front of it. A path without a painting operator: a painting
+    // operator behind it paints it too (ISO 32000-2, 8.5.2: a path is painted by the operator,
+    // which ends it). re0 S1 m2 l3.
     QTest::newRow("path without a painting operator") << QByteArray("0 0 5 5 re S 10 10 m 20 20 l")
                                                       << QStringLiteral("Root{Path(0:2) Opaque(2:2)}") << qint64(1) << qint64(-1) << QList<quint64>({ 3 });
     QTest::newRow("painted path") << QByteArray("0 0 5 5 re S")
@@ -3713,7 +3712,7 @@ void ContentTreeTest::openEnds_data()
     QTest::newRow("unclosed clipping text in an unclosed group") << QByteArray("q BT /F1 12 Tf 7 Tr (A) Tj")
                                                                  << QStringLiteral("Root{Group(0:1){TextObject(1:1){StateRun(2:2) TextShow(4:1)}}}") << qint64(1) << qint64(0) << QList<quint64>({ 3 });
 
-    // Without a clip the place behind the missing ET is a place as any other (pe0fa_state.md)
+    // Without a clip the place behind the missing ET is a place as any other
     QTest::newRow("unclosed text") << QByteArray("BT /F1 12 Tf (A) Tj")
                                    << QStringLiteral("Root{TextObject(0:1){StateRun(1:1) TextShow(2:1)}}") << qint64(1) << qint64(2) << QList<quint64>();
 
@@ -3996,7 +3995,7 @@ void ContentTreeTest::unclosedNodes_data()
     // appended to the page behind it. Whatever is written behind the last byte of the content is
     // read inside of the open node: in the graphics state of the q (ISO 32000-2, 8.4.2), in the
     // marked-content sequence (14.6), in the text object (8.2, Figure 9: no path or q inside of
-    // BT ... ET). zadani_jadro.md 4.4, R-7: a missing Q, ET or EMC is not added, until the node
+    // BT ... ET). R-7: a missing Q, ET or EMC is not added, until the node
     // is changed - content appended behind it is that change: the model writes the missing
     // operators first.
     //
@@ -5109,7 +5108,7 @@ void ContentTreeTest::contentOverStreams()
 
 void ContentTreeTest::readOnlyPage()
 {
-    // zadani_jadro.md 4.3: a page with a stream of /Contents, which cannot be decoded, is read
+    // A page with a stream of /Contents, which cannot be decoded, is read
     // only - it is shown, never changed, never written (a joined rewrite would drop the stream).
     // The four items: "1 w", a dictionary, a stream, which is no flate data, "0 0 5 5 re f".
     const PDFDocument document = Documents::createBrokenContentsDocument("1 w", "0 0 5 5 re f", &ContentTreeTest::createResources);
@@ -5197,7 +5196,7 @@ void ContentTreeTest::contentsOfOtherTypes()
 
 void ContentTreeTest::issueLimit()
 {
-    // zadani_overeni.md 6.2: a limit never refuses the content. A hostile content has an issue for
+    // A limit never refuses the content. A hostile content has an issue for
     // each of its operations: the list of the issues is bounded, the tree is not shortened.
     constexpr int COUNT = 5000;
     QByteArray content;
@@ -5299,7 +5298,7 @@ void ContentTreeTest::inlineImage()
 
 void ContentTreeTest::inlineImageWithoutEnd()
 {
-    // zadani_overeni.md 6.2: an inline image without a length, which can be found (no EI), makes
+    // An inline image without a length, which can be found (no EI), makes
     // the rest of the content opaque - the bytes after BI are image data, not operations.
     // w0 BI1 and whatever the bytes after BI look like.
     const QByteArray content("1 w BI /W 2 /H 2 ID abcd 2 w q");
@@ -5342,7 +5341,7 @@ void ContentTreeTest::inlineImageWithoutEnd()
 
 void ContentTreeTest::type3Procedures()
 {
-    // zadani_jadro.md 4.3: the glyph procedures of a Type 3 font run in the same processor; their
+    // The glyph procedures of a Type 3 font run in the same processor; their
     // operations are not operations of the page. The glyph of the code 65 of the variant
     // InnerText is "60 0 d0 0 0 50 50 re f BT /T3 1 Tf 30 40 Td (B) Tj ET" - a text object of
     // its own inside of the text object of the page. BT0 Tf1 Tj2 ET3.
@@ -5372,7 +5371,7 @@ void ContentTreeTest::type3Procedures()
 
 void ContentTreeTest::identifiers()
 {
-    // zadani_jadro.md 4.2: the builder numbers the nodes by a depth first walk, the root is 1, so
+    // The builder numbers the nodes by a depth first walk, the root is 1, so
     // the same document gives the same numbers.
     // q0 w1 re2 f3 Q4 BT5 ET6 BMC7 EMC8:
     //   Root 1 { Group 2 { StateRun 3, Path 4 }, TextObject 5, MarkedContent 6 }
@@ -5467,7 +5466,7 @@ void ContentTreeTest::markedContent()
     QVERIFY(children[4]->getData().isArtifact);
     QVERIFY(children[4]->getData().properties.isDictionary());
 
-    // zadani_overeni.md 6.2: an identifier used twice and values out of 0 ... 2^31 - 1 are issues
+    // An identifier used twice and values out of 0 ... 2^31 - 1 are issues
     // of the reading
     QVERIFY(children[5]->getData().mcid.has_value());
     QCOMPARE(*children[5]->getData().mcid, PDFInteger(3));
@@ -5564,7 +5563,7 @@ void ContentTreeTest::boundingBoxes()
 
 void ContentTreeTest::sharedStates()
 {
-    // zadani_jadro.md 4.3: the states are shared, a new one is made only on a change.
+    // The states are shared, a new one is made only on a change.
     // re0 f1 re2 f3 q4 rg5 re6 f7 Q8 re9 f10 w11 re12 f13
     const PDFDocument document = createDocument("0 0 5 5 re f 10 0 5 5 re f q 1 0 0 rg 20 0 5 5 re f Q 30 0 5 5 re f 3 w 40 0 5 5 re f");
     const PDFContentBuildResult result = buildPage(document);
@@ -5616,7 +5615,7 @@ void ContentTreeTest::leaks()
     using Property = PDFContentStateProperty;
     using Properties = std::vector<Property>;
 
-    // zadani_jadro.md 4.3 (RE-3): every node has its leak - the difference of the state between
+    // RE-3: every node has its leak - the difference of the state between
     // its beginning and its end.
     {
         // BMC0 rg1 EMC2 re3 f4: the marked content has the leak of its children
@@ -5840,7 +5839,7 @@ void ContentTreeTest::symbolicOperators()
     using Property = PDFContentStateProperty;
     using Origin = PDFContentPropertySource::Origin;
 
-    // zadani_jadro.md 4.3: the symbolic state says for each property, where it came from.
+    // The symbolic state says for each property, where it came from.
     // Tf0 Tc1 Tw2 Tz3 TL4 Tr5 Ts6 w7 J8 j9 M10 d11 ri12 i13 rg14 CS15 SC16 cs17 scn18 re19 f20
     const PDFDocument document = createDocument("/F1 9 Tf 3 Tc 4 Tw 90 Tz 12 TL 1 Tr 2 Ts 5 w 1 J 2 j 4 M [1] 0 d /Saturation ri 2 i "
                                                 "1 0 0 rg /Cs1 CS 0.1 0.2 0.3 SC /Pattern cs /P1 scn 0 0 5 5 re f");
@@ -5958,7 +5957,7 @@ void ContentTreeTest::symbolicExtGState()
     using Property = PDFContentStateProperty;
     using Origin = PDFContentPropertySource::Origin;
 
-    // zadani_jadro.md 4.3: every key of an ExtGState on its own. ISO 32000-2, 8.4.5, Table 57:
+    // Every key of an ExtGState on its own. ISO 32000-2, 8.4.5, Table 57:
     // gs sets only the parameters, whose keys are in the dictionary. gs0 re1 f2.
     const PDFDocument document = createDocument("/GSA gs 0 0 5 5 re f");
     const PDFContentBuildResult result = buildPage(document);
@@ -6144,7 +6143,7 @@ void ContentTreeTest::softMaskMatrix()
 {
     using Property = PDFContentStateProperty;
 
-    // zadani_jadro.md 4.3 / R-6: the space of a soft mask is the current transformation matrix of
+    // R-6: the space of a soft mask is the current transformation matrix of
     // the moment the mask is set by gs (ISO 32000-2, 11.6.5.1) - the symbolic state keeps it.
     // cm0 gs1 cm2 re3 f4 gs5 re6 f7: the mask of /GSM is set under [2 0 0 2 10 20]; the second
     // cm gives [1 0 0 1 5 5] x [2 0 0 2 10 20] = [2 0 0 2 20 30], under which it is set again.
@@ -6194,7 +6193,7 @@ void ContentTreeTest::softMaskMatrix()
 
 void ContentTreeTest::formUsedManyTimes()
 {
-    // zadani_jadro.md 4.3: one pass without a descent - the builder never enters a form; a form
+    // One pass without a descent - the builder never enters a form; a form
     // used a thousand times is one key of the result (the session builds it once).
     QByteArray content;
     for (int i = 0; i < 1000; ++i)
@@ -6835,7 +6834,7 @@ void ContentTreeTest::formInitialState()
     using Property = PDFContentStateProperty;
     using Properties = std::vector<Property>;
 
-    // zadani_jadro.md 4.10: the state at the beginning of a form is the state of the place of its
+    // The state at the beginning of a form is the state of the place of its
     // first use; the properties the form does not set are inherited, and their value is the
     // value of that one use only. The page sets the line width 4 and the fill color green
     // before /Fm1 - exactly what the form sets itself ("/GF gs 0 1 0 rg", /GF is << /LW 4 >>).
@@ -6907,7 +6906,7 @@ void ContentTreeTest::formInitialState()
 
 void ContentTreeTest::formCycleAndSharedForm()
 {
-    // zadani_overeni.md 6.1: the walk over the forms is the session's (one map of visited keys);
+    // The walk over the forms is the session's (one map of visited keys);
     // the builder gives it the keys and never descends, so a form, which draws itself, and a form
     // shared by two forms are no danger for it:
     //
@@ -7320,7 +7319,7 @@ void ContentTreeTest::uncoloredPatternCell()
 
 void ContentTreeTest::fingerprint()
 {
-    // zadani_jadro.md 4.2, 4.6 (RE-15): the fingerprint is a hash of the decoded bytes of the
+    // RE-15: the fingerprint is a hash of the decoded bytes of the
     // streams and of the references of the resource dictionaries; equal fingerprints mean the
     // identifiers of the nodes are valid for the document.
     const QByteArray content("q 1 w 0 0 5 5 re f Q");
@@ -7590,7 +7589,7 @@ void ContentTreeTest::cancelAndProgress()
 
 void ContentTreeTest::textLayout()
 {
-    // zadani_jadro.md 4.3: the builder has its own machine of the text matrices and lays the
+    // The builder has its own machine of the text matrices and lays the
     // glyphs out by ISO 32000-2, 9.4.4 with the widths of the font dictionary. The font /F1 of
     // the shared documents: A (65) 700, B (66) 650, the space (32) 300 thousandths.
     //   tx = ((w0 - Tj / 1000) * Tfs + Tc + Tw) * Th
@@ -7702,7 +7701,7 @@ void ContentTreeTest::textLayout()
 
     {
         // A standard font without /Widths (Helvetica): no width in its dictionary, the widths of
-        // the AFM files since stage E2 (zadani.md 12.4; Helvetica.afm: A 667, B 667) - B at 6.67
+        // the AFM files since stage E2 (Helvetica.afm: A 667, B 667) - B at 6.67
         // in 10 pt, the positions are those of the standard
         const PDFDocument document = Documents::createType3Document("BT /F1 10 Tf (AB) Tj ET", Documents::Type3Variant::Plain);
         const PDFContentBuildResult result = buildPage(document, true);
@@ -7715,7 +7714,7 @@ void ContentTreeTest::textLayout()
 
     {
         // A font without widths (none of the standard 14): the glyphs are there, their positions are
-        // not those of the standard - the text is movable as a whole only (zadani_jadro.md 4.7)
+        // not those of the standard - the text is movable as a whole only
         const PDFDocument document = Documents::createDocument("BT /H 10 Tf (AB) Tj ET", [](PDFDocumentBuilder* builder)
         {
             PDFDictionaryBuilder resources;
@@ -7776,7 +7775,7 @@ void ContentTreeTest::textComplete_data()
     // text where the standard says, the shows behind it are complete again.
     // /F1: the width of B is 650 per 1000 (Documents::simpleFontWidth): it moves Tm by 6.5 at the
     // size 10; /H: a Type 1 font without /Widths, which is none of the standard 14 (Garamond: no
-    // width at all; Helvetica has the widths of the AFM files since stage E2, zadani.md 12.4).
+    // width at all; Helvetica has the widths of the AFM files since stage E2).
     // The start of C behind B: [1 0 0 1 6.5 0] x Tm.
     QTest::newRow("Tm after a glyph without a width") << QByteArray("BT /H 10 Tf (A) Tj 1 0 0 1 50 60 Tm /F1 10 Tf (B) Tj (C) Tj ET")
                                                        << QList<bool>({ false, true, true }) << QList<QPointF>({ QPointF(), QPointF(50, 60), QPointF(56.5, 60) });
@@ -7873,10 +7872,10 @@ void ContentTreeTest::textWithoutLayout()
 
 void ContentTreeTest::containerOutlivesDocument()
 {
-    // zadani_jadro.md 4.2 / zadani_overeni.md 6.3: the container co-owns everything it refers to
-    // (fonts, realized fonts with their outlines, objects) and holds no pointer into the
-    // document, a cache or the builder. The document and the caches of the build are gone,
-    // before the container is read (a memory checker sees a read of freed memory).
+    // The container co-owns everything it refers to (fonts, realized fonts with their outlines,
+    // objects) and holds no pointer into the document, a cache or the builder. The document and
+    // the caches of the build are gone, before the container is read (a memory checker sees a read
+    // of freed memory).
     PDFContentContainerPointer container;
     PDFContentContainerPointer formContainer;
     PDFObject fontReference;
@@ -7966,9 +7965,9 @@ void ContentTreeTest::containerOutlivesDocument()
 
 void ContentTreeTest::buildInThreads()
 {
-    // zadani_overeni.md 6.3: the builder is reentrant (one task per container in a worker
+    // The builder is reentrant (one task per container in a worker
     // thread, each with its own caches); the container is immutable and read by any thread.
-    // Nothing here needs an event loop, a GUI thread or a canvas (zadani.md 12.7).
+    // Nothing here needs an event loop, a GUI thread or a canvas.
     const QByteArray content("q 2 0 0 2 10 20 cm /GSA gs 1 0 0 rg 0 0 5 5 re f /Fm1 Do Q\n"
                              "BT /F1 10 Tf 30 40 Td (AB) Tj ET /T BMC 1 w EMC\n");
     const PDFDocument document = createDocument(content);

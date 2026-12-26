@@ -36,8 +36,8 @@
 namespace pdf
 {
 
-/// Styles of the annotation tools (table annotation_style, step 4 plan chapter 4,
-/// newapp_storage.md 4): one row per style id with a JSON object as its value.
+/// Styles of the annotation tools (table annotation_style, step 4 plan chapter 4):
+/// one row per style id with a JSON object as its value.
 /// Style rows keep the ids of PDFAnnotationStyleSettings ("Highlight", "Underline",
 /// "Squiggly", "StrikeOut", "Shape", "Freehand", "Redact") with the value
 /// {strokeColor, fillColor|null, penWidth}; tool rows ("tool.stickyNote", ...)

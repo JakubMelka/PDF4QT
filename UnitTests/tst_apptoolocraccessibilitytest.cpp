@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // The accessibility of Recognize Text, Batch Recognize Text, Prepare Scanned Pages and the language manager (stage O7,
-// package A11Y; ocr_o7_k13_state.md section F): what a screen reader asks QAccessibleInterface for - a name, a role and
+// package A11Y): what a screen reader asks QAccessibleInterface for - a name, a role and
 // the reason of every control, the states and the headers of the tables and lists, the canvases, the order of the focus -
 // and the polite announcements of the works. The tools are the real ones over the test engine, a scripted batch and the
 // network of the language tests; nothing touches a real network.

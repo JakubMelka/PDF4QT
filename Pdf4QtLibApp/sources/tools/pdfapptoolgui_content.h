@@ -52,10 +52,8 @@ class PDFAppToolPanelBuilder;
 class PDFAppToolPanelPopup;
 class PDFMessageBox;
 
-// Edit Content, stage E1, package P14 (GUI of the tool, shell, keys). Plan: zadani_gui.md 4.14
-// (classes and ownership), 4.20 (toolbar, menus, keys), 4.21 (Apply, result, errors, leaving),
-// 4.27 (edge situations); zadani.md KE.2, KE.3, KE.16, 11.2 (release behind the developer
-// switch), 12.2 (QE.2). Notes: pe1_skeleton_notes.md.
+// Edit Content, stage E1, package P14 (GUI of the tool, shell, keys). Decisions KE.2, KE.3,
+// KE.16, QE.2.
 
 /// The GUI of Edit Content (edit.content): a tool with its own model (the editing session of the
 /// core), its own canvas and its own Undo.
@@ -78,8 +76,7 @@ class PDFMessageBox;
 ///   - createLeftPanel: the tab strip and the panels of the tab entries of the registry;
 ///   - createRightPanel: PDFAppEditContentCardStack;
 ///   - createCanvasPage: PDFAppEditContentCanvas with the notice widget (created once per entry).
-/// The three orders of destruction (zadani_gui.md 4.14) are a lifetime scenario
-/// (apptoolpageslifetime_content.cpp).
+/// The three orders of destruction are a lifetime scenario (apptoolpageslifetime_content.cpp).
 ///
 /// The hook retire(): nothing is emitted, no dialog opens. The context, the controller, the
 /// preview, the menus and the keys end their outside work in their own hooks (children are
@@ -89,7 +86,7 @@ class PDFMessageBox;
 /// retired context refuses every command (isEditingAllowed). R3-9.
 ///
 /// retranslate: calls PDFAppEditContentContext::commitPendingEdits first - the shell builds
-/// the actions and the panels again right after it (order (3) of zadani_gui.md 4.14), and a value
+/// the actions and the panels again right after it (order (3) of the destruction), and a value
 /// typed into a field of a card and not confirmed yet is committed as its command, never lost.
 ///
 /// P14 (over the skeleton): the toolbar, Apply Changes (getRunParameters with the snapshot, the
@@ -163,7 +160,7 @@ public:
     static constexpr int MAXIMUM_LISTED_ERRORS = 20;
 
     // ---- parts
-    virtual QWidget* createToolActions(QWidget* parent) override;   ///< The tool buttons of the registry, Multiple, the buttons of the TOOLBAR entries, View (zadani_gui.md 4.20)
+    virtual QWidget* createToolActions(QWidget* parent) override;   ///< The tool buttons of the registry, Multiple, the buttons of the TOOLBAR entries, View
     virtual QWidget* createLeftPanel(QWidget* parent) override;     ///< The tab strip (Sidebar tab) and the panels of the tab entries; the tab shown is the option LEFT_TAB
     virtual QWidget* createRightPanel(QWidget* parent) override;    ///< PDFAppEditContentCardStack
     virtual QWidget* createCanvasPage(QWidget* parent) override;    ///< PDFAppEditContentCanvas with the notice; shows the page of the view of the host; installs the keys
@@ -187,7 +184,7 @@ public:
     // ---- the three hooks of the tool with its own model (pdfdocumenttoolgui.h)
     virtual PDFAppToolUndoTarget* getOwnUndoTarget() override;
 
-    /// The commands of the application routed to the tool (zadani_gui.md 4.20, way 2): only
+    /// The commands of the application routed to the tool: only
     /// PDFAppEditContentContext::getApplicationCommandState / handleApplicationCommand (the active
     /// tool, then the action entry of the command; NotHandled without a context). A package adds
     /// a routed command by an action entry (PDFAppEditContentActionEntry::getApplicationCommandIds),
@@ -203,8 +200,8 @@ public:
 
     virtual PDFAppToolSaveQuestion getSaveQuestion() const override;                                    ///< The frame -save-prompt
 
-    /// The automatic refresh does not reload the document while the session holds work (zadani_gui.md 4.21;
-    /// R3-6): hasUnsavedWork. Real code of the skeleton (P14 keeps it as long as hasUnsavedWork is the policy).
+    /// The automatic refresh does not reload the document while the session holds work (R3-6):
+    /// hasUnsavedWork. Real code of the skeleton (P14 keeps it as long as hasUnsavedWork is the policy).
     virtual bool isDocumentReloadDeferred() const override;
     virtual bool refusesOutsideChanges() const override;                                                ///< The unsaved work of the session (PDFDocumentToolShell::hasUnsavedWork): the rule of the assistant's check since R32-2
 
@@ -213,7 +210,7 @@ public:
     virtual bool confirmWithoutRun() override;                      ///< Commits the pending values of the cards (they belong to the run); never takes the confirmation
     virtual void onRunNotAccepted(const PDFDocumentToolResult& result) override;    ///< The dialog -apply-error for the errors of the pages (RE-19), a notice otherwise
     virtual void fillResultInput(PDFAppToolResultInput* input) const override;      ///< The texts of the frame -done
-    virtual void onDocumentChanged() override;                      ///< zadani_gui.md 4.21: without work the session is loaded again over the new version (PDFAppEditContentContext::reloadDocument), with work the notice of the stale document
+    virtual void onDocumentChanged() override;                      ///< Without work the session is loaded again over the new version (PDFAppEditContentContext::reloadDocument), with work the notice of the stale document
     virtual void retranslate() override;                            ///< commitPendingEdits first (see the class), then the notices of the states again
 
     // ---- requests of the action entries of P14 (pdfappeditcontentkeyboard.cpp) and tests

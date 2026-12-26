@@ -35,7 +35,7 @@
 namespace pdf
 {
 
-/// Shortcuts changed by the user (table shortcut, newapp_storage.md 4). The keys are
+/// Shortcuts changed by the user (table shortcut). The keys are
 /// stored as the portable text of QKeySequence; an empty text means, that the user
 /// has removed the shortcut of the command. Commands, which are not stored, have
 /// their default shortcut (PDFAppCommandRegistry). Every read goes to the database.

@@ -489,7 +489,7 @@ void PDFAppDocumentLoader::onReadingFinished()
                 m_document->setLoaded(result.document, std::move(result.data), m_filePath, result.isEncrypted, result.isPagedXFA, result.restoration);
             }
 
-            // Opened without its attachments: nothing is saved (tools.md 4.7), the encrypted
+            // Opened without its attachments: nothing is saved, the encrypted
             // attachments are never written as if they were plain
             if (guard && !PDFDeferredDeletion::isRetired(this) && m_document && m_isAttachmentsLocked)
             {

@@ -88,7 +88,7 @@ namespace pdftest
 {
 
 /// The close of the victim of a lifetime sweep in the modes deferred / retire of LifetimeDeletionMode (step A,
-/// newapp_robustness.md 5.1 and 11 point 8, RR-M7, RR2-M5) and the checks of the retired victim. One object per run of
+/// RR-M7, RR2-M5) and the checks of the retired victim. One object per run of
 /// a scenario, created before its steps (it filters the events of the application from then on); the sweep calls
 /// retire at the site of the emission and finish from the test body after the steps and settle():
 ///  (1) nothing crashes (ASan);

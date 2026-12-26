@@ -20,8 +20,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The list of the scanned pages of Scan to PDF and the commands over them (package S4; GUI_overhaul/newapp_tools_scan.md
-// 6.6, 7, QS.6, QS.7): what a command does to the pages, to the selection and to Undo, what is refused while the scanner
+// The list of the scanned pages of Scan to PDF and the commands over them (package S4,
+// QS.6, QS.7): what a command does to the pages, to the selection and to Undo, what is refused while the scanner
 // works; the model, the selection by the mouse and the keys, the drag, the menu, the scroll position, the page in work,
 // the screen reader, the order of the deletions. Most pages are made here without a scan (commitPages takes any page).
 

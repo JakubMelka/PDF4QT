@@ -592,7 +592,7 @@ PDFAppToolResultDialog::ResultKind PDFAppToolResultDialog::getResultKind(const P
 
 PDFAppToolResultDialog::ResultKind PDFAppToolResultDialog::getResultKind(const PDFDocumentToolOutputTraits& tool, const PDFDocumentToolResult& result)
 {
-    // Tools.md 9.3 point 11: a tool, which writes only a new file (Sign, Timestamp, Redact), has the
+    // A tool, which writes only a new file (Sign, Timestamp, Redact), has the
     // name, the folder and the opening of the copy instead of the choices of a new document
     const ResultKind kind = getResultKind(result);
     if (kind == ResultKind::NewDocument && tool.entry && tool.entry->isFileOnlyResult())
@@ -1092,7 +1092,7 @@ void PDFAppToolResultDialog::createOptions(QVBoxLayout* layout, QWidget* parent)
 
     if (m_kind == ResultKind::FileOnly)
     {
-        // Tools.md 9.3 point 11: no option cards, the controls of the file
+        // No option cards, the controls of the file
         createFileOnlyControls(layout, parent);
         m_selectedChoice = Choice::File;
         return;
@@ -1153,7 +1153,7 @@ void PDFAppToolResultDialog::createFileOnlyControls(QVBoxLayout* layout, QWidget
 {
     // The controls of a copy (the name in its field, the folder and Browse…, the reason of a refused
     // name, the check box of the opening) in a plain column - one choice has no card and no radio
-    // button (tools.md 9.3 point 11; plan of step 6 of phase 2, 2.1, 2.2, 2.5)
+    // button (plan of step 6 of phase 2, 2.1, 2.2, 2.5)
     using Helper = PDFAppToolResultDialogHelper;
 
     QWidget* controls = new QWidget(parent);
@@ -1209,7 +1209,7 @@ void PDFAppToolResultDialog::updateOpenCheckLock()
 void PDFAppToolResultDialog::createContinueWith(QVBoxLayout* layout, QWidget* parent)
 {
     // Not for an export (K20), not for an analysis, which has no result to go on with, and
-    // not for a partial result (tools.md 9.3 point 12, 378:4376); a file only offers it, when its
+    // not for a partial result (378:4376); a file only offers it, when its
     // tool does (Redact, Q6.16 - not Sign and Timestamp, the rule of isOfferingSuccessors below)
     if ((m_kind != ResultKind::ChangeDocument && m_kind != ResultKind::NewDocument && m_kind != ResultKind::FileOnly) || m_isPartial)
     {
@@ -1222,7 +1222,7 @@ void PDFAppToolResultDialog::createContinueWith(QVBoxLayout* layout, QWidget* pa
         return;
     }
 
-    // Nor after a change of the security (the tools of Encryption: tools.md 10.3, 430:3226)
+    // Nor after a change of the security (the tools of Encryption: 430:3226)
     if (m_input.tool && !PDFDocumentToolUsage::isOfferingSuccessors(m_input.tool->getId()))
     {
         return;
@@ -2072,7 +2072,7 @@ bool PDFAppToolResultDialog::isTargetOpenInTab(const QString& filePath) const
 
 void PDFAppToolResultDialog::placeWriteError()
 {
-    // The error stays at the choice, which failed (tools.md 9.3 point 16): in the
+    // The error stays at the choice, which failed: in the
     // controls of a choice, above its last check box (316:7764)
     using Helper = PDFAppToolResultDialogHelper;
 
@@ -2549,7 +2549,7 @@ void PDFAppToolResultDialog::onWriterFinished(const PDFAppToolResultWriter::Resu
 
     if (result.isTargetExisting)
     {
-        // The state of an existing file inside of the dialog (tools.md 9.3 point 11)
+        // The state of an existing file inside of the dialog
         m_isReplaceConfirmed = true;
         updateConfirmButton();
         showNameError(tr("A file of this name exists already. Replace it, or enter another name."));

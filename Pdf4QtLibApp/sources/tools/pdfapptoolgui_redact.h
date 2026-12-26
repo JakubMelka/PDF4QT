@@ -394,7 +394,7 @@ private:
 /// changes of the user), so the GUI writes the marks itself: a finished pick of Area or Text, Pages… and
 /// Mark N Selected Matches make the annotations by PDFDocumentModifier and commit them as the change of
 /// the tool (PDFAppDocument::commit, PDFAppChangeSource::Tool) - one Undo step of the document each, the
-/// tab becomes unsaved (tools.md 5.4). The × of a row, Delete, Clear All and Remove Marks of the close
+/// tab becomes unsaved. The × of a row, Delete, Clear All and Remove Marks of the close
 /// question remove them the same way (Clear All and Remove Marks in one step). Undo / Redo of the toolbar
 /// act on the parameters of the tool (Fill, Keep) and on these changes of the marks in one order
 /// (hasDocumentUndoSteps, PDFAppToolCompositeUndoTarget of the shell), never on other changes.

@@ -799,7 +799,7 @@ void PDFAppEditContentImageService::deliver(const ReadResult& result, Purpose pu
     QPointer<PDFAppEditContentImageService> guard(this);
     if (!source && !picture)
     {
-        // zadani_gui.md 4.27: a notice at once, nothing is placed; the tool Image returns to Select
+        // A notice at once, nothing is placed; the tool Image returns to Select
         showNotice(PDFAppEditContentImageToolsHelper::tr("The image file cannot be placed"), errorText);
         if (guard && purpose == Purpose::Place && m_context && m_context->getToolController()->getActiveToolId() == QLatin1String(PDFAppEditContentToolIds::IMAGE))
         {
@@ -1701,7 +1701,7 @@ public:
     }
 };
 
-/// A file of an image or of an SVG dropped onto the canvas (zadani_gui.md 4.16): AddImage centered at the point. The
+/// A file of an image or of an SVG dropped onto the canvas: AddImage centered at the point. The
 /// first file of the drop, a local one (a network path is never read)
 class PDFAppEditContentImageFileDropEntry : public PDFAppEditContentDropEntry
 {

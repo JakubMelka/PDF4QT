@@ -20,8 +20,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content, stage E1, package P12: the tabs Objects and Pages and the menus of the tool (zadani_gui.md 4.18,
-// 4.20; zadani_overeni.md 8: the tree <-> the selection, dropMimeData returns false and the command comes from the event
+// Edit Content, stage E1, package P12: the tabs Objects and Pages and the menus of the tool (the
+// tree <-> the selection, dropMimeData returns false and the command comes from the event
 // loop, the filter, the counts). Every test gives the context its own registry with the parts of P12 only. The expected
 // rows, orders and boxes are read from the hand-written content of each test (ISO 32000-2, 8.2 - 8.5, 14.6, 14.7),
 // never from a run.
@@ -545,7 +545,7 @@ void AppToolContentPanelsTest::initTestCase()
 
 void AppToolContentPanelsTest::rowsFollowTheContent()
 {
-    // zadani_gui.md 4.18: the rows in the order of the content stream, the kinds of the table, no row of a state run,
+    // The rows in the order of the content stream, the kinds of the table, no row of a state run,
     // the tagged sequence of one object is the object with the tag as its badge
     using H = ContentPanelsHelper;
     std::unique_ptr<Registry> registry = H::createRegistry();
@@ -770,7 +770,7 @@ void AppToolContentPanelsTest::dropReturnsFalseAndCommandFollows()
 
 void AppToolContentPanelsTest::dropRefusesInvalidTargets()
 {
-    // Invalid targets are not offered (zadani_gui.md 4.18): a leaf, the moved group itself, rows of an old version,
+    // Invalid targets are not offered: a leaf, the moved group itself, rows of an old version,
     // a drop while the editing is paused
     using H = ContentPanelsHelper;
     std::unique_ptr<Registry> registry = H::createRegistry();
@@ -843,7 +843,7 @@ void AppToolContentPanelsTest::filterKeepsGroupsOfMatches()
 
 void AppToolContentPanelsTest::lockAndHideAreNoCommands()
 {
-    // zadani_gui.md 4.27, RE-16: the lock and the hidden flag are the state of the session - no command, no undo step
+    // RE-16: the lock and the hidden flag are the state of the session - no command, no undo step
     using H = ContentPanelsHelper;
     std::unique_ptr<Registry> registry = H::createRegistry();
     QPointer<Context> context = new Context(H::createSquaresDocument(), pdf::PDFCMSPointer(), registry.get(), nullptr);
@@ -872,7 +872,7 @@ void AppToolContentPanelsTest::lockAndHideAreNoCommands()
 
 void AppToolContentPanelsTest::hundredThousandObjects()
 {
-    // zadani_gui.md 4.24: a page of 100 000 objects stays usable - one command changes one row (no reset), the rows
+    // A page of 100 000 objects stays usable - one command changes one row (no reset), the rows
     // follow within the time limit
     using H = ContentPanelsHelper;
     constexpr int COUNT = 100000;
@@ -1146,7 +1146,7 @@ void AppToolContentPanelsTest::groupAndUngroup()
     context->getSelection()->setNodes({ H::node(model, 0), H::node(model, 1) });
     QVERIFY(group->isEnabled(context));
     QVERIFY(H::runAction(context, Ids::GROUP));
-    // The group is content created in this session (zadani_gui.md 4.27: New)
+    // The group is content created in this session (New)
     QCOMPARE(H::rows(model), QStringList({ QStringLiteral("Group|2 objects|New"), QStringLiteral("Path|Rectangle|"), QStringLiteral("Path|Rectangle|") }));
 
     context->getSelection()->setNode(H::node(model, 0));
@@ -1211,7 +1211,7 @@ void AppToolContentPanelsTest::duplicate()
 
 void AppToolContentPanelsTest::viewOptions()
 {
-    // The check rows of View are the options of the display (zadani_gui.md 4.26), also in Preview
+    // The check rows of View are the options of the display, also in Preview
     using H = ContentPanelsHelper;
     std::unique_ptr<Registry> registry = H::createRegistry();
     QPointer<Context> context = new Context(H::createSquaresDocument(), pdf::PDFCMSPointer(), registry.get(), nullptr);
@@ -1563,7 +1563,7 @@ void AppToolContentPanelsTest::lockOfManyObjectsBoundedRows()
 
 void AppToolContentPanelsTest::lockOfHundredThousandIsOneSignal()
 {
-    // C2 (R6-2, zadani_gui.md 4.24): Lock, Unlock, Hide of 100 000 selected objects - each one call of the session, one
+    // C2 (R6-2): Lock, Unlock, Hide of 100 000 selected objects - each one call of the session, one
     // editorStateChanged (the container with a node, which is not valid), one dataChanged of the rows from the event
     // loop; no reset, no rebuild. Counted, not timed (before: 100 000 signals each).
     using H = ContentPanelsHelper;
@@ -1689,7 +1689,7 @@ void AppToolContentPanelsTest::lockedObjectsLeftAlone()
 
 void AppToolContentPanelsTest::sessionReplacedReconnects()
 {
-    // PDFAppEditContentContext::reloadDocument (zadani_gui.md 4.21, a session without work is loaded again): the tree and
+    // PDFAppEditContentContext::reloadDocument (a session without work is loaded again): the tree and
     // the tab Pages follow the new session - its rows, its commands, its lock; the old session reaches nothing
     using H = ContentPanelsHelper;
     std::unique_ptr<Registry> registry = H::createRegistry();
@@ -1740,7 +1740,7 @@ void AppToolContentPanelsTest::sessionReplacedReconnects()
 
 void AppToolContentPanelsTest::clippingBadgePaintedAndTold()
 {
-    // R7-7, zadani_gui.md 4.18: a path, which paints and clips (re W f), has the clipping badge in its row - painted at
+    // R7-7: a path, which paints and clips (re W f), has the clipping badge in its row - painted at
     // the trailing side and told by the accessible description; the same path without W has none
     using H = ContentPanelsHelper;
     using D = pdftest::ContentTestDocuments;
@@ -1825,7 +1825,7 @@ void AppToolContentPanelsTest::filteredTreeKeepsHiddenSelection()
 
 void AppToolContentPanelsTest::selectAllOfHundredThousand()
 {
-    // R7-3, R7-9 (zadani_gui.md 4.24: the page is never refused): Ctrl+A in the tree and Select All of the action over a
+    // R7-3, R7-9 (the page is never refused): Ctrl+A in the tree and Select All of the action over a
     // page of 100 000 objects, then Ctrl+click and the context menu - every step does O(n log n) work, counted (the rows
     // and the nodes read, the comparisons of the sets of nodes; a quadratic step would count n^2 / 2 = 5 * 10^9). The
     // bound by hand: per row at most six operations on sets of n nodes (three inserts, three lookups), each at most the
@@ -1973,7 +1973,7 @@ void AppToolContentPanelsTest::contextMenuOfManyObjects()
 
 void AppToolContentPanelsTest::formRowsListedReadOnly()
 {
-    // P44 (zadani_gui.md 4.18, 4.19): the row of a use of a form has a chevron and no rows until it is expanded; expanded,
+    // P44: the row of a use of a form has a chevron and no rows until it is expanded; expanded,
     // it lists the objects of the form (ISO 32000-2, 8.10: the content stream of /FmA) with the kinds, descriptions and
     // icons of the tab - a group with its own rows, two uses of /FmB, a transparency group (11.6.6). The rows are
     // read-only: no node, not selectable, not dragged, no drop onto or between them, no rename, no lock / eye toggles.

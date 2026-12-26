@@ -36,10 +36,9 @@
 namespace pdf
 {
 
-// Edit Content, stage E3, package P31 (shapes, pen, nodes, clipping). Plan: zadani_jadro.md 4.5 (the commands
-// AddPath, EditPath, MakeClippingGroup, ReleaseClipping and their JSON types), 4.4 (R-1, R-2, R-3), 4.10 (clipping
-// group). A command file of the core over pdfcontentcommandengine.h, as pdfcontentarrange.* and
-// pdfcontentcommands_text.*.
+// Edit Content, stage E3, package P31 (shapes, pen, nodes, clipping). The commands AddPath, EditPath,
+// MakeClippingGroup, ReleaseClipping and their JSON types; rules R-1, R-2, R-3. A command file of the core over
+// pdfcontentcommandengine.h, as pdfcontentarrange.* and pdfcontentcommands_text.*.
 //
 // This header is public and installed: it must not include pdfcontentcommandengine.h (the .cpp does). The JSON
 // types are registered by the static registration of the .cpp (PDFContentCommandFactory::registerType); the same
@@ -97,7 +96,7 @@ namespace pdf
 //    select it, a script names it by "as".
 //  - Tagged content: a path added inside of a tagged sequence belongs to it (its parent); added to the root of a
 //    tagged page it is untagged (the fact notTagged of the tool). No layer.
-//  - The Pen (zadani_gui.md 4.16; the frame -pen shows the path in the tree while it is drawn): AddPath takes an
+//  - The Pen (the frame -pen shows the path in the tree while it is drawn): AddPath takes an
 //    open path of two points (m, l) - the smallest path of the Pen, added with its second click - and every further
 //    click is an EditPath with the path extended by one segment. A path of one point (m alone) is refused: the first
 //    click of the Pen is a state of the tool, no command.
@@ -121,7 +120,7 @@ namespace pdf
 //    step per node.
 //
 // =====================================================================================================================
-// CONTRACT 2 - CLIPPING (zadani_jadro.md 4.10; ISO 32000-2, 8.5.4 "Clipping path operators", 8.4.2 q / Q)
+// CONTRACT 2 - CLIPPING (ISO 32000-2, 8.5.4 "Clipping path operators", 8.4.2 q / Q)
 // =====================================================================================================================
 //
 // A clipping group of this file is a closed Group node (q ... Q, PDFContentContainer::isUnclosed false), whose first
@@ -148,8 +147,8 @@ namespace pdf
 //    same parent, which is none of them, paints or not, and has no clipping effect yet (a path, which clips already,
 //    is refused: "The path is a clipping path already."). A text never becomes the clip here (its clip is the
 //    rendering mode 4 - 7 of the text model, not this command).
-//  - What moves, in which order (R-2, R-3; the rule of Group: zadani_jadro.md 4.4 "Group and MakeClippingGroup move
-//    object nodes only"): the group is inserted at the place of the first clipped node in the order of the content
+//  - What moves, in which order (R-2, R-3; the rule of Group: Group and MakeClippingGroup move object nodes only): the
+//    group is inserted at the place of the first clipped node in the order of the content
 //    (PDFContentCommandWork::insertGroup with the state of that place); the clipped nodes are moved into it in their
 //    order (PDFContentPlaceCommand::moveAndPlace: each gets the state of its new place and the difference to the
 //    state it saw into its override, R-2; a node, which leaks, is wrapped there and leaves a residual state run at
@@ -162,7 +161,7 @@ namespace pdf
 //  - A node, which is not clipped (not named and not the clip of (a)) and changes the clipping path (hasClipEffect or
 //    PDFContentStateLeak::isClipChanged: a clip set without q), and lies between the first and the last named node
 //    (the clipped nodes and the clip of (a)) in the parent, is refused: the nodes behind it would be moved in front of
-//    it into the group and lose its clip (zadani_jadro.md 4.4: a node the user did not touch sees the same state).
+//    it into the group and lose its clip (a node the user did not touch sees the same state).
 //    The same rule holds for Group (pdfcontentcommands.cpp).
 //  - The clipping path is the first child of the group (index 0, in front of every moved node):
 //      (a) the path node keeps its identifier. Its painting is remembered (Data::paintBeforeClip = its paint) and

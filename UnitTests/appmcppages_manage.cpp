@@ -275,7 +275,7 @@ void AppMcpPagesPackages::registerManageCases(std::vector<AppMcpPagesCase>* case
     } });
 
     // save_copy writes the copy in the new order, the document and its file stay; overwrite rewrites
-    // the file of the document - always confirmed (an overwrite of the original, newapp_mcp.md 4)
+    // the file of the document - always confirmed (an overwrite of the original)
     cases->push_back({ QStringLiteral("manage-pages-copy-overwrite"), [](pdftest::AppMcpFixture& fixture)
     {
         QVERIFY(H::ensureTool());
@@ -308,7 +308,7 @@ void AppMcpPagesPackages::registerManageCases(std::vector<AppMcpPagesCase>* case
         QCOMPARE(H::fileWidths(filePath), QStringLiteral("103 102 101"));
     } });
 
-    // A locked document is not changed by an assistant (newapp_mcp.md 4) and This document is not
+    // A locked document is not changed by an assistant and This document is not
     // available for it (plan 4.5) - keep and save_copy are refused, nothing changes
     cases->push_back({ QStringLiteral("manage-pages-locked"), [](pdftest::AppMcpFixture& fixture)
     {

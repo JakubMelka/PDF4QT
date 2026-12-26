@@ -22,8 +22,8 @@
 
 // Edit Content, stage E6: the tool edit.content for an assistant - the sections of the mode list, the rules of a
 // script of the mode apply, the files and the fonts of a script (the contracts 1 - 3 of pdfcontentmcp.h; the rows are
-// named there and in GUI_overhaul/phase2_briefs/pe6_p61a.md). Every row writes its document as PDF text by hand; the
-// expected values come from those bytes and from the contracts, never from a run.
+// named there). Every row writes its document as PDF text by hand; the expected values come from those bytes and from
+// the contracts, never from a run.
 
 #include "pdfcatalog.h"
 #include "pdfcontentcommands.h"

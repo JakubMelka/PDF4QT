@@ -42,9 +42,8 @@ namespace pdf
 
 class PDFDocument;
 
-// Parameters of the tools of phase 2 (newapp_tools.md 2, plan of step 6,
-// chapter 3). Everything here is pure data and pure functions (no user interface, no global state), usable from any
-// thread; the texts of the errors are translated (context
+// Parameters of the tools of phase 2. Everything here is pure data and pure functions (no user interface, no global
+// state), usable from any thread; the texts of the errors are translated (context
 // "pdf::PDFDocumentToolParameterDefinition").
 
 /// Type of a parameter of a tool. The canonical value of each type (what
@@ -217,13 +216,12 @@ public:
     bool operator==(const PDFDocumentToolParameterError&) const = default;
 };
 
-/// Definition of one parameter of a tool (newapp_tools.md 2, Parametry). One
-/// definition gives the JSON Schema of MCP (English in every language - only the
-/// assistant reads it, the English source texts of PDFDocumentToolText), the texts of
-/// the panels (translated when they are read, by the function tr of the tool), the
-/// validation with translated messages (the same for the user interface, MCP and
-/// later PdfTool) and the storage of the last value (PDFToolParameterRepository of
-/// Pdf4QtLibApp; a Secret is never stored).
+/// Definition of one parameter of a tool. One definition gives the JSON Schema of MCP
+/// (English in every language - only the assistant reads it, the English source texts
+/// of PDFDocumentToolText), the texts of the panels (translated when they are read, by
+/// the function tr of the tool), the validation with translated messages (the same for
+/// the user interface, MCP and later PdfTool) and the storage of the last value
+/// (PDFToolParameterRepository of Pdf4QtLibApp; a Secret is never stored).
 class PDF4QTLIBCORESHARED_EXPORT PDFDocumentToolParameterDefinition
 {
 public:
@@ -433,7 +431,7 @@ using PDFDocumentToolParameterDefinitions = std::vector<PDFDocumentToolParameter
 
 /// The parameters of a tool as a whole: validation of a set of untrusted values,
 /// the JSON Schema of the object of the parameters (inputSchema of an action of
-/// MCP, newapp_mcp.md 6) and the defaults.
+/// MCP) and the defaults.
 class PDF4QTLIBCORESHARED_EXPORT PDFDocumentToolParameters
 {
 public:

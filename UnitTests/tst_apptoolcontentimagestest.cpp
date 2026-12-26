@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content, stage E3, package P33, the GUI (zadani_gui.md 4.16, 4.22, 4.27): the tool Image with its dialog, the
+// Edit Content, stage E3, package P33, the GUI: the tool Image with its dialog, the
 // reading of the file and the placement, the mode of the crop, the actions of an image, the drop of a file and of a
 // picture onto the canvas, the paste of a picture of the clipboard (pdfappeditcontenttools_image.*,
 // pdfappeditcontentcards_image.*, pdfappeditcontentclipboard.cpp). The rows test the values of the tools
@@ -435,7 +435,7 @@ void AppToolContentImagesTest::dialogCanceledReturnsToSelect()
 
 void AppToolContentImagesTest::unreadableFileIsANotice()
 {
-    // zadani_gui.md 4.27: a file, which cannot be read, is a notice at once, nothing is placed, back to Select
+    // A file, which cannot be read, is a notice at once, nothing is placed, back to Select
     using H = AppToolContentImagesHelper;
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
@@ -514,7 +514,7 @@ void AppToolContentImagesTest::cardIdsOfTheModes()
 
 void AppToolContentImagesTest::dropOfAFileAndAPicture()
 {
-    // zadani_gui.md 4.16: a file of an image dropped onto the canvas is placed centered at the point (40 x 20 points at
+    // A file of an image dropped onto the canvas is placed centered at the point (40 x 20 points at
     // (50, 50): (30, 40) - (70, 60), "q 40 0 0 20 30 40 cm /Im1 Do Q"); a dropped picture of 40 x 20 pixels the same way at
     // (150, 150): "q 40 0 0 20 130 140 cm /Im2 Do Q". canDrop touches no file: a local file of an image suffix only - no
     // address, no PDF.
@@ -563,8 +563,8 @@ void AppToolContentImagesTest::dropOfAFileAndAPicture()
 
 void AppToolContentImagesTest::dropPlacedWhereDropped()
 {
-    // A late result is placed only where it was asked for (brief item 10, zadani_gui.md 4.16 "AddImage at the point
-    // of the drop"): the file is dropped at (50, 50) of the page 1 and the page 2 is shown before its reading ends. The
+    // A late result is placed only where it was asked for (brief item 10):
+    // the file is dropped at (50, 50) of the page 1 and the page 2 is shown before its reading ends. The
     // file is NOT placed at the old coordinates on the page 2: it becomes the file of the tool Image (its ghost), the
     // pages stay empty; a click at (100, 100) of the page 2 then places it there - "q 40 0 0 20 100 80 cm /Im1 Do Q".
     using H = AppToolContentImagesHelper;
@@ -638,7 +638,7 @@ void AppToolContentImagesTest::secondReadingRefused()
 
 void AppToolContentImagesTest::pasteOfAPicture()
 {
-    // zadani_gui.md 4.22: a picture of another application is pasted as an image at the center of the visible part -
+    // A picture of another application is pasted as an image at the center of the visible part -
     // without a view the center of the page (100, 100): 40 x 20 points, "q 40 0 0 20 80 90 cm /Im1 Do Q"
     using H = AppToolContentImagesHelper;
     const std::unique_ptr<Registry> registry = H::createRegistry();

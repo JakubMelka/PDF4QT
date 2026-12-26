@@ -171,7 +171,7 @@ public:
     /// Stops listening and closes the connections
     void close();
 
-    /// Start of the quitting of the application (newapplication.md 3): the server stops
+    /// Start of the quitting of the application: the server stops
     /// listening, before the questions about unsaved changes are asked. Connections,
     /// which are waiting or already accepted, are kept and their requests are held
     /// without an answer until resume or quit, so no request is lost; a process
@@ -371,7 +371,7 @@ public:
 /// Protocol 0.1): the launcher shows a busy cursor or a launch feedback until the
 /// started application sends "remove: ID=<DESKTOP_STARTUP_ID>". A process, which
 /// forwards its files to the running instance, never shows a window, so the running
-/// instance ends the notification of its token (newapplication.md 3).
+/// instance ends the notification of its token.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppStartupNotification
 {
 public:
@@ -415,7 +415,7 @@ public:
     virtual bool requestActivation(QWidget* window, quint32 timestamp) = 0;
 };
 
-/// Activation of the window of the running instance (newapplication.md 3): the token
+/// Activation of the window of the running instance: the token
 /// of the starting process is read before QApplication is created (the platform
 /// plugin consumes it), it travels with the request and the receiving window uses it.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppActivation

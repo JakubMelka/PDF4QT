@@ -22,9 +22,9 @@
 
 // Edit Content, stage E6, package P61b: the tool edit.content through the bridge of the tools of the catalog - the
 // checks before the run, the mode list with the permission to read only, the confirmation of every change with the
-// changed pages, what is never written (the contracts 4 and 5 of pdfappmcpcontenttool.h; the rows of the package
-// are named there and in GUI_overhaul/phase2_briefs/pe6_p61b.md), and the lifetime rows of the confirmation (the
-// fixture of UnitTestsAppToolPagesLifetime has no MCP host). The skeleton of the stage wrote the row of the preview.
+// changed pages, what is never written (the contracts 4 and 5 of pdfappmcpcontenttool.h; the rows of the package are
+// named there), and the lifetime rows of the confirmation (the fixture of UnitTestsAppToolPagesLifetime has no MCP
+// host). The skeleton of the stage wrote the row of the preview.
 
 #include "appmcpfixture.h"
 #include "contenttestdocuments.h"
@@ -2282,7 +2282,7 @@ void AppMcpEditCatalogTest::cardTextKindLabels_data()
     QTest::addColumn<bool>("isInvisible");
     QTest::addColumn<QString>("line");
 
-    // The labels of the brief of the fix wave (pe6_fix.md, "The card"), before the text
+    // The labels of the brief of the fix wave, before the text
     QTest::newRow("text") << QStringLiteral("text") << false << QStringLiteral("“Draft”");
     QTest::newRow("invisible") << QStringLiteral("text") << true << QStringLiteral("Invisible text: “Draft”");
     QTest::newRow("layer_name") << QStringLiteral("layer_name") << false << QStringLiteral("Layer name: “Draft”");
@@ -2938,7 +2938,7 @@ void AppMcpEditCatalogTest::applyRefusedWhenDocumentChangedDuringRun()
 
 void AppMcpEditCatalogTest::failedRunNamesReference()
 {
-    // R33-9: a failed run of edit.content ends with the place of its reference (the plan, zadani_overeni.md 7.1)
+    // R33-9: a failed run of edit.content ends with the place of its reference
     using H = AppMcpEditCatalogHelper;
     AppMcpEditCatalogFixture fixture;
     QVERIFY(fixture.isRegistered);

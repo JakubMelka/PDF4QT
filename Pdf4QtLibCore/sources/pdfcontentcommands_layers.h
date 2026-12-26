@@ -36,9 +36,8 @@
 namespace pdf
 {
 
-// Edit Content, stage E4, package P42 (layers). Plan: zadani_jadro.md 4.5 (the commands AddLayer, RenameLayer,
-// SetLayerProperties, ReorderLayer, DeleteLayer, AssignLayer), 4.11, 4.12; zadani.md QE.5, 12.2. A command file of the
-// core over pdfcontentcommandengine.h.
+// Edit Content, stage E4, package P42 (layers). The commands AddLayer, RenameLayer, SetLayerProperties, ReorderLayer,
+// DeleteLayer, AssignLayer; decision QE.5. A command file of the core over pdfcontentcommandengine.h.
 //
 // This header is public and installed: it must not include pdfcontentcommandengine.h (the .cpp does). The JSON types
 // are registered by the static registration of the .cpp. The declarations and the comments are the contract of the
@@ -96,7 +95,7 @@ namespace pdf
 //    content belongs to every group around it). The whole group is moved instead.
 //  - "none": removes the nearest layer wrapper as above; a node without a layer is skipped; refused as unchanged, when
 //    no node has a layer.
-//  - Tagged content (a marked content with an MCID, zadani_jadro.md 4.12): the structure is never changed by this
+//  - Tagged content (a marked content with an MCID): the structure is never changed by this
 //    command and no MCID moves. The layer goes INSIDE of a tagged sequence (fix wave E4, R22-11; ISO 32000-2, 8.11.3.2:
 //    "the optional content markers should be nested inside the other marked-content"): a selected sequence without a
 //    layer gets the wrapper around all its children (/P << /MCID 3 >> BDC /OC ... BDC ... EMC EMC), selected children
@@ -196,7 +195,7 @@ namespace pdf
 //     the group as a value or /XObject of its resources has an XObject, whose /OC is the group; pageCount of the
 //     group is the number of the pages, which are or reach such an owner (PDFResourceWalkResult::getPageIndices). The
 //     content of annotation appearances and of glyph procedures of Type 3 fonts is not counted and is never edited.
-//   The dialog "Delete Layer..." (zadani.md 12.2) shows pageCount; the GUI starts collectUsage in a worker, when the
+//   The dialog "Delete Layer..." shows pageCount; the GUI starts collectUsage in a worker, when the
 //   dialog opens, and gives the result to the command. A command without a usage (a script, a test), or with a usage
 //   of another revision of the replaced objects, collects it itself in apply, in the thread of the session.
 //
@@ -237,7 +236,7 @@ namespace pdf
 //                     and of a wrapper of another layer inside of it) and every Image / form use of an XObject with
 //                     /OC of the layer (or of such a membership dictionary) is deleted as the
 //                     Delete command deletes it (PDFContentCommandWork::removeNode: R-3 residual state, the consistency
-//                     of the structure of zadani_jadro.md 4.12 - a tagged sequence, which loses its last content,
+//                     of the structure - a tagged sequence, which loses its last content,
 //                     leaves the structure). A wrapper of the layer inside of BT ... ET (14.6.1 allows it): each show
 //                     inside of it becomes "[n] TJ" with the same move (9.4.3, Table 107; ' keeps T*, " keeps Tw Tc
 //                     T*), so the text after it stays where it was (8.11.3.1: the text position is updated also for

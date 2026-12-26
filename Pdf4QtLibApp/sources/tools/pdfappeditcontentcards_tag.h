@@ -51,10 +51,9 @@ class PDFAppEditContentContext;
 class PDFAppEditContentRegistry;
 class PDFAppEditContentStructureService;
 
-// Edit Content, stage E5, package P52b (the cards of the tags). Plan: zadani_gui.md 4.19; zadani.md 2.9, 12.8
-// ("GUI"); the frames -structure, -structure-move (the right panel), -structure-tag-selection, -structure-artifact,
-// and the card Layer and tag of edit-content-v2 - texts and measures in pe5_figma_texts.md, the decisions of the
-// coordinator of 2026-12-07 in pe5_packages.md. Core: pdfcontentcommands_structure.h (contracts 2 - 5),
+// Edit Content, stage E5, package P52b (the cards of the tags). The frames -structure, -structure-move (the right
+// panel), -structure-tag-selection, -structure-artifact, and the card Layer and tag of edit-content-v2, with the
+// decisions of the coordinator of 2026-12-07. Core: pdfcontentcommands_structure.h (contracts 2 - 5),
 // pdfcontenttagging.h (contract 7), pdfcontentstructuretypes.h. THE SKELETON K5 wrote this text and a registration,
 // which registers nothing; P52b writes the classes into this header and its .cpp (a header with Q_OBJECT ends its
 // .cpp with #include "moc_pdfappeditcontentcards_tag.cpp").
@@ -100,7 +99,7 @@ class PDFAppEditContentStructureService;
 //        is none), Remove Tag (TAG_REMOVE: DeleteTag of the selected elements with
 //        PDFContentStructureChange::Removal::DetachContent, no question; afterwards the structure selection is the
 //        parent of the first removed element, when it is no root, else empty).
-//      - The group Table (zadani.md 12.8; no frame - built from the rows the card has): shown, when EVERY selected
+//      - The group Table (no frame - built from the rows the card has): shown, when EVERY selected
 //        element is a cell (PDFContentStructureModel::getTableAttributes(element).isCell). Scope (a combo None,
 //        Row, Column, Both; shown only when every selected element is a TH), Headers (a multi choice of
 //        PDFContentStructureModel::getTableHeaderCells(table) of the same table - each row shows the text of the
@@ -167,7 +166,7 @@ class PDFAppEditContentStructureService;
 //  tagAsDisabledInForm, moreTypesList. Lifetime scenarios (apptoolpageslifetime_content_tag.cpp): contenttagcardretire,
 //  contenttagcardpendingretire, contenttagmenuretire, contenttagreloaddocument.
 //
-//  After the reviews of the stage (R26, R27; the decisions of the coordinator in pe5_fix.md):
+//  After the reviews of the stage (R26, R27):
 //  - getElementNodes classifies no page per selected element: it takes the items of the content the service of the
 //    structure keeps (a climb by the parents per item, no walk), else ONE walk for all the elements
 //    (PDFContentTagging::getNodesOfElements) within the bound of contract 8; above the bound before the job delivers

@@ -48,11 +48,10 @@ class PDFContentFontProvider;
 class PDFOperationControl;
 struct PDFContentEmbeddedFontVersion;
 
-// Edit Content, stage E0, package P03. Plan: zadani_jadro.md 4.6 (session, snapshot); zadani.md
-// 9.3, RE-15, RE-16; zadani_overeni.md 6.1 (queue of containers), 6.3 (threads and ownership).
+// Edit Content, stage E0, package P03. Decisions RE-15, RE-16.
 
-/// An object of the document, which the session replaces (stage E2, fix package FX10; zadani_jadro.md
-/// 4.7: the Unicode value of a glyph is a property of its font): a plain value of a snapshot
+/// An object of the document, which the session replaces (stage E2, fix package FX10:
+/// the Unicode value of a glyph is a property of its font): a plain value of a snapshot
 struct PDFContentReplacedObject
 {
     PDFObject object;       ///< The object, which is written at the reference (it may name new objects of the snapshot by their provisional references)
@@ -130,7 +129,7 @@ class PDF4QTLIBCORESHARED_EXPORT PDFContentEditSession : public QObject
     Q_OBJECT
 
 public:
-    /// Limits (zadani_overeni.md 6.1): forms inside of forms deeper than this are not loaded
+    /// Limits: forms inside of forms deeper than this are not loaded
     static constexpr int MAXIMUM_CONTAINER_NESTING = 32;
 
     /// The first identifier of a node created by a command (allocateNodeId). The identifiers of
@@ -312,11 +311,11 @@ public:
     /// a reference, which is no new object.
     void removeNewObject(PDFObjectReference reference);
 
-    /// The fallback fonts of the session (zadani_jadro.md 4.7; stage E2, package P21): one provider
+    /// The fallback fonts of the session (stage E2, package P21): one provider
     /// per session, owned by it, created at the first call; used in the thread of the session only
     PDFContentFontProvider* getFontProvider() const;
 
-    // ---- replaced objects (stage E2, fix package FX10; zadani_jadro.md 4.7, SetGlyphUnicode) ----
+    // ---- replaced objects (stage E2, fix package FX10, SetGlyphUnicode) ----
     //
     // The session keeps a table "reference -> the object, which replaces it". A key is a reference
     // of an object of the document, or the provisional reference of a new object of the session
@@ -330,7 +329,7 @@ public:
     // through the table before it is stored. The document writer writes a replaced object at its
     // reference (PDFContentEditSnapshot::replacedObjects).
 
-    /// Limits (zadani_overeni.md 6.2): the replaced objects of a session, the data of one
+    /// Limits: the replaced objects of a session, the data of one
     /// replaced stream
     static constexpr size_t MAXIMUM_REPLACED_OBJECTS = 65536;
     static constexpr qsizetype MAXIMUM_REPLACED_OBJECT_SIZE = 16 * 1024 * 1024;
@@ -398,7 +397,7 @@ public:
     /// redo); 0 for a session, whose table never changed
     quint64 getReplacedObjectsRevision() const;
 
-    // ---- state of the editor outside of undo (zadani.md RE-16, QE.8: until the tool closes) ----
+    // ---- state of the editor outside of undo (RE-16, QE.8: until the tool closes) ----
 
     bool isNodeLocked(const PDFContentNodeReference& node) const;
     void setNodeLocked(const PDFContentNodeReference& node, bool locked);
@@ -460,8 +459,8 @@ public:
     //      pdfcontentimages.h) ----
 
     /// The files a replayed script may name by their index (the operations add_image and
-    /// replace_image: "image": <index>; a script never carries a path or the data of a file,
-    /// zadani_overeni.md 7.1): the bytes of each file, read once by whoever replays the script (the
+    /// replace_image: "image": <index>; a script never carries a path or the data of a file):
+    /// the bytes of each file, read once by whoever replays the script (the
     /// run of the tool from its parameter imagePaths, when stage E6 declares it; a test). The session
     /// only keeps them (implicitly shared, never changed) for the creators of those operations
     /// (PDFContentCommandFactory::fromJson) and reads nothing itself. A new list replaces the old

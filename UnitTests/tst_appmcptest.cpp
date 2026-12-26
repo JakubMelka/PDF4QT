@@ -664,7 +664,7 @@ void AppMcpTest::catalogToolBridge()
         QVERIFY(result && result->isError);
 
         // repeat=50 with a progress token: the progress grows strictly and nothing comes after
-        // the result (newapp_mcp.md 2.1). The GUI thread polls the counter of the run every
+        // the result. The GUI thread polls the counter of the run every
         // PDFDocumentToolRunner::PROGRESS_INTERVAL, so the number of the notifications
         // depends on the duration of the run, not on the pages; the step delay of the test
         // tool makes the run last 150 x 5 ms, several intervals (more than one notification)

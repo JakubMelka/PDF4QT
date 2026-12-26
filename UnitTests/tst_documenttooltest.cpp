@@ -363,8 +363,8 @@ void DocumentToolTest::catalogResultColumns()
     using Signature = pdf::PDFDocumentToolSignatureImpact;
     using Result = pdf::PDFDocumentToolResultKind;
 
-    // Choices different from the default of the kind: tools.md 9.3 point 11 (the
-    // tools which cannot be taken back and the encryption have a copy, the tools which
+    // Choices different from the default of the kind (the tools which cannot be taken
+    // back and the encryption have a copy, the tools which
     // write only a new file have a file), the frames of Figma 296:2761 (Compress
     // a copy), 438:14342 (Remove Hidden Data a copy), 339:9601 (Extract Text a file)
     const std::map<QString, Preselected> preselected =
@@ -467,9 +467,9 @@ void DocumentToolTest::catalogPermissions()
     // interactive form fields (including signature fields)" - Sign, the field of Add Timestamp); Sign
     // by Hand writes into the content of the pages (bit 4); Redact Content follows the rule of Merge
     // (no bit of its row, isNewDocumentOfInputs); Manage Certificates has no input document.
-    // Edit Content (GUI_overhaul/edit_tool/zadani.md, KE.6): it rewrites the content of the pages - bit 4
+    // Edit Content (KE.6): it rewrites the content of the pages - bit 4
     // "Modify the contents of the document by operations other than those controlled by bits 6, 9, and 11".
-    // Add Page Numbers (GUI_overhaul/page_numbers/plan.md, decision 5): as Edit Content - bit 4.
+    // Add Page Numbers: as Edit Content - bit 4.
     const Permissions everyPermission({ Permission::PrintLowResolution, Permission::Modify, Permission::CopyContent, Permission::ModifyInteractiveItems,
                                         Permission::ModifyFormFields, Permission::Accessibility, Permission::Assemble, Permission::PrintHighResolution });
     const std::map<QString, Permissions> expected =
@@ -749,7 +749,7 @@ void DocumentToolTest::catalogSignaturesAndRedaction()
     QCOMPARE(tool("protect.sign-by-hand")->getResultKind(), Kind::ChangeDocument);
     QCOMPARE(tool("protect.certificates")->getResultKind(), Kind::Analysis);
 
-    // Edit Content (GUI_overhaul/edit_tool/zadani.md, KE.6, owner answer QE.3): as Sign by Hand - it rewrites
+    // Edit Content (KE.6, owner answer QE.3): as Sign by Hand - it rewrites
     // the content of the pages of the open document (Table 257: no level of a certification allows it, the
     // certification is removed with a warning), a signed document is saved by an incremental update, which
     // keeps its signatures; Keep in this tab is preselected (the default of a change of the document)
@@ -762,15 +762,14 @@ void DocumentToolTest::catalogSignaturesAndRedaction()
     // The tools, whose run changes the pages of the open document (ISO 32000-2, 12.8.2.2, Table 257; owner
     // decision of 13. 11. 2026, DocumentToolInsertTest::certificationRemovedByTools): the tools of the pages
     // with the output This document of Manage Pages, Sign by Hand, Edit Content and Add Page Numbers (a number in
-    // the content of the pages, GUI_overhaul/page_numbers/plan.md, decision 5), no other row. A closed tool
-    // (Recognize Text) gets its row, when it is implemented.
+    // the content of the pages), no other row. A closed tool (Recognize Text) gets its row, when it is implemented.
     const QStringList pageChanges = { QStringLiteral("pages.manage"), QStringLiteral("pages.insert"), QStringLiteral("pages.add-image"), QStringLiteral("pages.remove"),
                                       QStringLiteral("pages.rotate"), QStringLiteral("pages.crop"), QStringLiteral("pages.resize"), QStringLiteral("pages.boxes"),
                                       QStringLiteral("protect.sign-by-hand"), QStringLiteral("edit.content"), QStringLiteral("edit.page-numbers"),
                                       // OCR stage O8: the pages are cropped, split and their content is rotated (as Crop Pages)
                                       QStringLiteral("pages.prepare-scans") };
 
-    // Tools.md 9.3 point 11: the tools, which do not change the open document and write only a new file; the
+    // The tools, which do not change the open document and write only a new file; the
     // report PDF of Compare (plan of step 7, 4.9, R7-13: its file, Open the report in a new tab - 492:107143)
     const QStringList fileOnly = { QStringLiteral("protect.sign"), QStringLiteral("protect.timestamp"), QStringLiteral("protect.redact"), QStringLiteral("review.compare") };
 
@@ -779,7 +778,7 @@ void DocumentToolTest::catalogSignaturesAndRedaction()
     // act of the user) with the password typed in PDF4QT; Add Timestamp is always confirmed (a hash goes
     // to a third party), Sign by Hand too (R6-20: a drawn signature could be a forgery); no successor
     // after Sign and Timestamp (434:9276, 435:8356), Redact keeps them (437:13887, Q6.16). Edit Content
-    // (GUI_overhaul/edit_tool/zadani.md, owner answer QE.4): the changes of the content of the pages by an
+    // (owner answer QE.4): the changes of the content of the pages by an
     // assistant are always confirmed by the user. Add Page Numbers (owner 2026-12-14): an assistant could write any text
     // of its format on every page, so the user always confirms it too.
     const QStringList security = { QStringLiteral("protect.password"), QStringLiteral("protect.permissions"), QStringLiteral("protect.certificate-encrypt"), QStringLiteral("protect.unlock") };
@@ -1477,7 +1476,7 @@ void DocumentToolTest::catalogExtendedData()
         QCOMPARE(data[i].getId(), tools[i].getId());
     }
 
-    // Default successors = Then continue with of the *-done frames of Figma (step6_figma_map.md 5), in their order
+    // Default successors = Then continue with of the *-done frames of Figma, in their order
     const std::map<QString, QStringList> successors =
     {
         { Helper::id("pages.merge"), Helper::ids({ "edit.page-numbers", "optimize.compress", "protect.password" }) },
@@ -1526,7 +1525,7 @@ void DocumentToolTest::catalogExtendedData()
         auto it = successors.find(toolId);
         QCOMPARE(tool.getDefaultSuccessors(), it != successors.cend() ? it->second : QStringList());
 
-        // The kinds agree with the access of a locked document (tools.md 4.7)
+        // The kinds agree with the access of a locked document
         switch (tool.getLockedAccess())
         {
             case pdf::PDFDocumentToolLockedAccess::NoDocument:
@@ -1563,7 +1562,7 @@ void DocumentToolTest::catalogExtendedData()
         QVERIFY2(command.isEmpty() || pdfToolCommands.contains(command), qPrintable(command));
     }
 
-    // The input kinds of tools.md 5 ("Vstup -> výstup")
+    // The input kinds
     const std::map<QString, Input> inputs =
     {
         { Helper::id("pages.merge"), Input::Multiple },
@@ -1582,7 +1581,7 @@ void DocumentToolTest::catalogExtendedData()
         QCOMPARE(tool.getInputKind(), it != inputs.cend() ? it->second : Input::One);
     }
 
-    // The result kinds of tools.md 5
+    // The result kinds
     const std::map<QString, Result> results =
     {
         { Helper::id("pages.merge"), Result::NewDocument },
@@ -1601,7 +1600,7 @@ void DocumentToolTest::catalogExtendedData()
         // shows and manages the certificates), an analysis
         { Helper::id("protect.certificates"), Result::Analysis },
         { Helper::id("protect.redact"), Result::NewDocument },
-        // The signing tools write a new signed file, the open document stays (tools.md 4.7, 9.3 point 11, 10.3 point 31)
+        // The signing tools write a new signed file, the open document stays
         { Helper::id("protect.sign"), Result::NewDocument },
         { Helper::id("protect.timestamp"), Result::NewDocument },
     };
@@ -1612,7 +1611,7 @@ void DocumentToolTest::catalogExtendedData()
         QCOMPARE(tool.getResultKind(), expected);
     }
 
-    // The commands of PdfTool of tools.md 5 ("Dnes: ... CLI")
+    // The commands of PdfTool, which do the same
     QCOMPARE(pdf::PDFDocumentToolCatalog::findTool(u"pages.merge")->getPdfToolCommand(), QStringLiteral("unite"));
     QCOMPARE(pdf::PDFDocumentToolCatalog::findTool(u"pages.split")->getPdfToolCommand(), QStringLiteral("separate"));
     QCOMPARE(pdf::PDFDocumentToolCatalog::findTool(u"optimize.compress")->getPdfToolCommand(), QStringLiteral("optimize"));

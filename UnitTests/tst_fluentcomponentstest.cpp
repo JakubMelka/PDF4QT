@@ -695,7 +695,7 @@ private slots:
     // Fixes of the review of the lambdas (S3, S9, S10, S11)
     void lambdasReviewFixes();
 
-    // Fixes of the code review of the library (Pdf4QtLibFluent/CODE_REVIEW.md: F01 - F04, F06, F09, F14)
+    // Fixes of the code review of the library (F01 - F04, F06, F09, F14)
     void reviewNavigationRemoval();
     void reviewClipboardLifetime();
     void reviewShortcutSelectionLifetime();
@@ -786,7 +786,7 @@ private slots:
     void deferredDeletionEndOfWatchedParts();
     void deferredDeletionMoreButtonRetiredMenu();
 
-    // Components of Edit Content (stage E1, zadani_gui.md 4.25)
+    // Components of Edit Content (stage E1)
     void expanderCard();
     void expanderCardGeometry();
     void pathBar();
@@ -11113,7 +11113,7 @@ void FluentComponentsTest::panelGallery()
 
 void FluentComponentsTest::textDirection()
 {
-    // One rule for every painter (components.md 6.6): the painter gets the
+    // One rule for every painter: the painter gets the
     // direction of the state, the alignments are absolute. The result does not
     // depend on the direction of the incoming painter, and the base direction of
     // a text is the direction of the state (not guessed from its content).
@@ -11807,7 +11807,7 @@ void FluentComponentsTest::keyValueListRowGap()
 
 void FluentComponentsTest::keyValueListValueWidth()
 {
-    // components.md 6.6: the key from the leading edge in a column of 120, the value at the
+    // The key from the leading edge in a column of 120, the value at the
     // trailing edge, paddings 10, gap 12. A value, which fits, has its place of the column
     // layout; only a longer one takes the rest of the column of a short key.
     const QFont valueFont = pdf::PDFThemeFonts::getFont(pdf::PDFThemeFonts::Role::SmallMedium);
@@ -13384,7 +13384,7 @@ void FluentComponentsTest::delegateActions()
 
 void FluentComponentsTest::delegateKeyboardAndMenu()
 {
-    // The actions are reachable by the context menu and by their shortcuts (components.md 2.6)
+    // The actions are reachable by the context menu and by their shortcuts
     QStandardItemModel model;
     DelegateSamples::fonts(&model);
     pdf::PDFFontDelegate delegate;
@@ -20456,8 +20456,8 @@ void FluentComponentsTest::tileRowDirectionAndData()
 {
     using Kind = ToolSamples::Kind;
 
-    // A title, which is data, keeps its own direction in a right-to-left row
-    // (components.md 6.6): "Report (2026)." ends by its period at its right end, a
+    // A title, which is data, keeps its own direction in a right-to-left row:
+    // "Report (2026)." ends by its period at its right end, a
     // text of the user interface takes the direction of the row
     Painter::TileRow row = ToolSamples::row(Kind::MenuItem, QStringLiteral("Report (2026)."), QString(), QStringLiteral("list"));
     row.tone = ToolSamples::Tone::Accent;

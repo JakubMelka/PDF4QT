@@ -42,9 +42,8 @@ namespace pdf
 class PDFContentEditSession;
 class PDFDocument;
 
-// Edit Content, stage E0, package P05. Plan: zadani_jadro.md 4.6 (script, mode list);
-// zadani_overeni.md 7.1 (rules of the operations: identifiers, revisions, coordinates, colors).
-// The JSON of MCP stays English (keys and enumerated values); only error texts are translated.
+// Edit Content, stage E0, package P05. The JSON of MCP stays English (keys and enumerated
+// values); only error texts are translated.
 
 /// A script of operations: the parameter "operations" of the tool. Threads and ownership: a
 /// value owned by the caller (implicitly shared JSON objects); it points to nothing.
@@ -67,7 +66,7 @@ struct PDFContentScript
 
 /// Reads and writes the JSON of the tool: identifiers, values, the script and the listing.
 ///
-/// Identifiers (zadani_overeni.md 7.1): a node of a page is "p<page>:<node>" with the page
+/// Identifiers: a node of a page is "p<page>:<node>" with the page
 /// number from 1 ("p3:57"), a node inside of a form used by a node of the page
 /// "p3:57/12" (the node 57 is the FormUse, 12 the node of the container of the form).
 ///
@@ -79,7 +78,7 @@ class PDF4QTLIBCORESHARED_EXPORT PDFContentJson
 public:
     PDFContentJson() = delete;
 
-    /// Limits of a script (zadani_overeni.md 6.2)
+    /// Limits of a script
     static constexpr int MAXIMUM_OPERATION_COUNT = 500;
     static constexpr int MAXIMUM_CHANGED_PAGE_COUNT = 20;
     static constexpr int MAXIMUM_TEXT_LENGTH = 65536;

@@ -1975,7 +1975,7 @@ QRectF PDFContentDisplayHelper::getTextBoundingBox(const PDFContentContainer& co
 
 void PDFContentDisplayHelper::splitLines(PDFContentDisplayText& text, const std::vector<PDFReal>& cellEnds)
 {
-    // The relative tolerance of a base line: 0.1 % of the font size (zadani_jadro.md 4.7)
+    // The relative tolerance of a base line: 0.1 % of the font size
     constexpr PDFReal TOLERANCE = 0.001;
 
     auto isSameLine = [&text](const PDFContentDisplayGlyph& previous, const PDFContentDisplayGlyph& next) -> bool
@@ -2511,7 +2511,7 @@ bool PDFContentDisplayImageProcessor::isOriginalImageRequired(const PDFStream* s
     }
     m_isImageSeen = true;
 
-    // The image and its masks are refused before any decoding (zadani_overeni.md 6.2)
+    // The image and its masks are refused before any decoding
     const PDFDictionary* dictionary = stream ? stream->getDictionary() : nullptr;
     std::vector<qint64> pixelCounts = { getPixelCount(stream) };
     for (const char* key : { "SMask", "Mask" })

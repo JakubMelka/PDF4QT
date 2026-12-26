@@ -78,7 +78,7 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFScanPreparationToolPlan
     bool hasSplitPage() const;
 };
 
-/// THE CORE TOOL OF PREPARE SCANNED PAGES (pages.prepare-scans; stage O8 of GUI_overhaul/ocr_tool/plan.md).
+/// THE CORE TOOL OF PREPARE SCANNED PAGES (pages.prepare-scans; stage O8).
 /// The write of the tool - the button Prepare Pages - is its run through the shell (the result dialog, Keep /
 /// Save as a copy / Overwrite, one Undo step, "Then continue with Recognize Text") with the plan handed over
 /// for that one run. The detection and the previews are NOT runs of this tool: they are works of

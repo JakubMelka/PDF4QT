@@ -21,8 +21,8 @@
 // SOFTWARE.
 
 // Edit Content, stage E3, package P32: the card Grid and units (the frame -grid-rulers: Units, Grid spacing, Origin, the
-// check boxes Snap to the grid and Snap to guides, the note). It changes stored options only - no command, no undo step
-// (zadani_gui.md 4.26).
+// check boxes Snap to the grid and Snap to guides, the note). It changes stored options only - no command, no undo
+// step.
 
 #include "pdfappeditcontentcards_grid.h"
 

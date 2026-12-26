@@ -74,9 +74,9 @@ namespace pdf
 {
 
 // Edit Content, stage E1, package P13: the cards Fill and stroke (the device color spaces) and Transparency
-// (zadani_gui.md 4.19; the frames -path-selected, -fill-and-stroke, -color-cmyk, -transparency, -multi-selected).
+// (the frames -path-selected, -fill-and-stroke, -color-cmyk, -transparency, -multi-selected).
 
-/// A color of a paint as the content sets it (zadani_jadro.md 4.8: never converted): the color space, its
+/// A color of a paint as the content sets it (never converted): the color space, its
 /// components and the display color
 class PDFAppEditContentPaintColor
 {

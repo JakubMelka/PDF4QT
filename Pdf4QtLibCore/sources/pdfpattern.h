@@ -307,7 +307,7 @@ protected:
 };
 
 /// A limit of the triangles of one meshing (PDFShadingPattern::createMesh with a limit; the canvas
-/// of Edit Content draws a mesh of at most 200 000 triangles, zadani_overeni.md 6.2)
+/// of Edit Content draws a mesh of at most 200 000 triangles)
 struct PDFMeshLimit
 {
     size_t maximumTriangleCount = 0;    ///< Most triangles of the mesh

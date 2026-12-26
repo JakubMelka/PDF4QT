@@ -67,12 +67,10 @@ class PDFAppToolParameterModel;
 class PDFDocumentToolGUI;
 struct PDFContentDisplayCounts;
 
-// Edit Content, stage E1, skeleton. Plan: zadani_gui.md 4.14 (classes and ownership), 4.19
-// (pending values of the cards), 4.26 (stored options), 4.27 (edge situations); zadani.md KE.28,
-// 12.2 (QE.2); zadani_overeni.md 6.3. Notes: pe1_skeleton_notes.md sections 1 - 3. Real code of
+// Edit Content, stage E1, skeleton. Decisions KE.28, QE.2. Real code of
 // the skeleton; changed only by the coordinator.
 
-/// A notice of the tool (zadani_gui.md 4.15 "Notices"; KE.28): one place at the bottom edge of
+/// A notice of the tool (KE.28): one place at the bottom edge of
 /// the canvas, one notice at a time. A value; who wants a notice gives it to
 /// PDFAppEditContentContext::showNotice, the notices of P14 (pdfappeditcontentnotices.*) decide
 /// what is shown.
@@ -105,11 +103,11 @@ public:
     bool operator==(const PDFAppEditContentNoticeRequest&) const = default;
 };
 
-/// A level of the editing inside of a group (zadani_gui.md 4.15 "bar of the group", 4.16; the
-/// frames -isolation and -group-isolation): the content of a form XObject, of a pattern cell, or
-/// of a plain or clipping group of the same container. The levels are the path of the bar from
-/// the page to the innermost one. Stage E4 (P43) enters and leaves; the type is declared now, so
-/// the canvas, the tree and the cards of E1 read one "edited root" from the start.
+/// A level of the editing inside of a group (the frames -isolation and -group-isolation): the
+/// content of a form XObject, of a pattern cell, or of a plain or clipping group of the same
+/// container. The levels are the path of the bar from the page to the innermost one. Stage E4
+/// (P43) enters and leaves; the type is declared now, so the canvas, the tree and the cards of E1
+/// read one "edited root" from the start.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentIsolationLevel
 {
 public:
@@ -120,7 +118,7 @@ public:
     bool operator==(const PDFAppEditContentIsolationLevel&) const = default;
 };
 
-/// A row of the choice, which "Pattern..." of a paint row opens (stage E4; zadani.md KE.27): a pattern or a shading
+/// A row of the choice, which "Pattern..." of a paint row opens (stage E4; KE.27): a pattern or a shading
 /// of the document, or a new shading
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentPatternChoice
 {
@@ -275,13 +273,12 @@ Q_SIGNALS:
     void pageContentChanged();
 };
 
-/// The options of the display of the tool, which are no work and no undo step (zadani_gui.md
-/// 4.26): what the menu View, the card Grid and units, the card Preview and the left panel set.
+/// The options of the display of the tool, which are no work and no undo step:
+/// what the menu View, the card Grid and units, the card Preview and the left panel set.
 /// A value is read from the stored parameter of the tool of the same name, when the tool has it
 /// (PDFAppToolParameterModel of the shell, written without an undo step), otherwise it is kept
 /// here until the tool closes - so the packages use the names below from the start and the
-/// storage begins to work when the core tool declares the parameters (pe1_skeleton_notes.md
-/// section 9).
+/// storage begins to work when the core tool declares the parameters.
 ///
 /// Threads and ownership: a child of the context, GUI thread. The parameter model is not owned
 /// (QPointer; the shell deletes the GUI with the context before the model). changed is emitted
@@ -312,7 +309,7 @@ public:
     static constexpr const char* PREVIEW_PAPER_COLOR = "previewPaperColor";     ///< String "#rrggbb"; default "#ffffff"
     static constexpr const char* LEFT_TAB = "leftTab";                          ///< String, the id of the tab; default "objects"
 
-    // Stage E3. Stored (parameters of the core tool of the same names, zadani_gui.md 4.26):
+    // Stage E3. Stored (parameters of the core tool of the same names):
     static constexpr const char* SNAP_TO_GUIDES = "snapToGuides";               ///< Default true (the frame -grid-rulers: two check boxes; the row Grid and guides of View is checked when this and SNAP_TO_GRID are on, and sets both)
     static constexpr const char* NEXT_SHAPE_FILL = "nextShapeFill";             ///< The next shape is filled; default false (the frame -menus-shape)
     static constexpr const char* NEXT_SHAPE_FILL_COLOR = "nextShapeFillColor";  ///< String: the compact JSON of PDFContentJson::writeColor of a device color; default {"space":"DeviceCMYK","values":[0,0,0,0]}
@@ -324,7 +321,7 @@ public:
     static constexpr const char* NEXT_SHAPE_LINE_JOIN = "nextShapeLineJoin";    ///< Integer 0 (miter), 1 (round), 2 (bevel); default 0
     static constexpr const char* NEXT_SHAPE_MITER_LIMIT = "nextShapeMiterLimit";    ///< Real >= 1; default 10
 
-    // Stage E3. Kept until the tool closes (no stored parameter: zadani_gui.md 4.26 does not list them):
+    // Stage E3. Kept until the tool closes (no stored parameter):
     static constexpr const char* LAST_SHAPE = "lastShape";                      ///< String: the PDFAppEditContentToolIds of the shape tool used last (the button Shape, the keys); default "shape.rectangle"
     static constexpr const char* CLIPPING_SHAPE = "clippingShape";              ///< String "rectangle", "ellipse": the row Shape of the card Clipping (the tool Clipping Path); default "rectangle"
     static constexpr const char* CLIPPING_EVEN_ODD = "clippingEvenOdd";         ///< The row Rule of the card Clipping for a new clipping path; default false (Nonzero winding)
@@ -365,7 +362,7 @@ private:
     QVariantMap m_values;
 };
 
-/// The one object, which the parts of Edit Content share (pe1_skeleton_notes.md section 1): it
+/// The one object, which the parts of Edit Content share: it
 /// owns what lives as long as the tool, holds the state the packages read from each other, and
 /// is the only way of a command into the model.
 ///
@@ -393,7 +390,7 @@ private:
 /// held by QPointer: the GUI (setGUI), the canvas (setCanvas; a part - it dies with the view of
 /// the document, possibly before the context, and is created once per entry of the tool).
 ///
-/// The three orders of destruction (zadani_gui.md 4.14): (1) the shell deletes the parts, then
+/// The three orders of destruction: (1) the shell deletes the parts, then
 /// the GUI with this context - the parts never touch the context in their destructors; (2) the
 /// view of the document dies first - the parts go, getCanvas / getScene / getView return nullptr
 /// and every user checks them; (3) a change of the language - the actions and the panels are
@@ -495,7 +492,7 @@ public:
     const std::vector<PDFAppEditContentIsolationLevel>& getIsolationPath() const { return m_isolationPath; }
 
     /// Asks for another page (the tab Pages, an application command, the status bar): only emits
-    /// pageRequested. The GUI of the tool (P14) applies the rules of zadani_gui.md 4.27 (typing
+    /// pageRequested. The GUI of the tool (P14) applies the rules of a switch (typing
     /// ends, pending values are committed, the group is left, the selection cleared) and calls
     /// setPage. An index out of range is ignored.
     void requestPage(PDFInteger pageIndex);
@@ -562,14 +559,14 @@ public:
     /// group changes the group as a whole with a locked object inside of it (owner 2026-11-28).
     bool isNodeChangeable(const PDFContentNodeReference& node) const;
 
-    /// The one policy of the complex page (zadani.md QE.10, 12.1; integration row 27): the
-    /// container is complex above PDFAppEditContentScene::COMPLEX_PAGE_OBJECTS nodes or above
+    /// The one policy of the complex page (QE.10): the container is complex above
+    /// PDFAppEditContentScene::COMPLEX_PAGE_OBJECTS nodes or above
     /// PDFAppEditContentScene::COMPLEX_PAGE_PATH_SEGMENTS segments of its paths (the counts of
     /// PDFContentDisplay::getCounts, which the core keeps per version). The canvas (a drag shows
     /// the common outline) and the notice of the tool GUI both ask this.
     static bool isComplexPage(const PDFContentDisplayCounts& counts);
 
-    // ------------------------------------------------------------- a new version of the document (zadani_gui.md 4.21)
+    // ------------------------------------------------------------- a new version of the document
 
     /// Loads the session again over \p document, a new version of the document of the tab, while
     /// the tool has no work ("a session without work is loaded again"; the GUI of the tool calls
@@ -615,20 +612,20 @@ public:
     const QString& getLastRefusalText() const { return m_lastRefusalText; }
 
     /// Commits / discards the value of a field of a card, which the user has typed and not
-    /// confirmed yet (zadani_gui.md 4.19): emits pendingEditsCommitRequested /
-    /// pendingEditsDiscardRequested; a card with such a value executes its command in the slot
-    /// (commit) or forgets the value (discard). Commit is called by P14 before Undo / Redo, a
-    /// switch of the page, Apply and in retranslate (before the shell builds the parts again), by
-    /// the tool controller before a switch of the tool. Discard is for a package, which drops the
-    /// typed values deliberately (none in stage E1); at the end of the tool nobody discards - the
-    /// connections of the retired cards are cut before the hooks run, each card forgets its value
-    /// in its own retire hook (R3-9). Never called inside of a command.
+    /// confirmed yet: emits pendingEditsCommitRequested / pendingEditsDiscardRequested; a card with
+    /// such a value executes its command in the slot (commit) or forgets the value (discard).
+    /// Commit is called by P14 before Undo / Redo, a switch of the page, Apply and in retranslate
+    /// (before the shell builds the parts again), by the tool controller before a switch of the
+    /// tool. Discard is for a package, which drops the typed values deliberately (none in stage
+    /// E1); at the end of the tool nobody discards - the connections of the retired cards are cut
+    /// before the hooks run, each card forgets its value in its own retire hook (R3-9). Never
+    /// called inside of a command.
     void commitPendingEdits();
     void discardPendingEdits();
 
     // ------------------------------------------------------------- modes
 
-    /// Preview is on (zadani_gui.md 4.15): the editing is paused (isEditingAllowed is false), the
+    /// Preview is on: the editing is paused (isEditingAllowed is false), the
     /// canvas shows the picture of PDFAppEditContentPreview. Set by the action of the toolbar
     /// toggle and of the key P (P14) after commitPendingEdits; emits previewActiveChanged last.
     bool isPreviewActive() const { return m_isPreviewActive; }
@@ -653,14 +650,14 @@ public:
     bool isCardRequested(const QString& cardId) const { return m_requestedCards.contains(cardId); }
     void setCardRequested(const QString& cardId, bool isRequested);
 
-    /// The expanded state of a card section (not stored, zadani_gui.md 4.26; it survives the
+    /// The expanded state of a card section (not stored; it survives the
     /// rebuild of the stack and of the panel). \p sectionId is the id of the card, or
     /// "<card>/<section>" of a card of more sections. No signal: the section itself changes it.
     bool isSectionExpanded(const QString& sectionId) const { return m_expandedSections.contains(sectionId); }
     void setSectionExpanded(const QString& sectionId, bool isExpanded);
 
-    /// The node the card Locked object speaks about (a click on a locked object, zadani_gui.md
-    /// 4.15 "-locked-click"); not valid = none. Set by the tool Select together with the request
+    /// The node the card Locked object speaks about (a click on a locked object);
+    /// not valid = none. Set by the tool Select together with the request
     /// of the card; cleared by the next change of the selection (P11).
     const PDFContentNodeReference& getLockedClickNode() const { return m_lockedClickNode; }
     void setLockedClickNode(const PDFContentNodeReference& node);
@@ -713,7 +710,7 @@ public:
     /// of a card start an action.
     bool triggerAction(const QString& actionId, const QString& choiceId = QString());
 
-    // ------------------------------------------------------------- commands of the application routed to the tool (zadani_gui.md 4.20, way 2)
+    // ------------------------------------------------------------- commands of the application routed to the tool
     //
     // While the canvas of the tool is shown, the window asks the tool about its commands (the
     // menu, the shortcuts of the scopes Window and Document, the status bar, MCP):
@@ -721,7 +718,7 @@ public:
     // whose getDocumentCommandState / handleDocumentCommand only call these two functions. The
     // shortcuts of the scope Canvas (Ctrl+A / C / X / V, Delete) never reach the tool canvas: the
     // view of the tool (P11) turns such a key press into handleApplicationCommand of the same
-    // command (pe1_skeleton_notes.md 8.2). Undo, Redo, Save and Save As stay with the shell
+    // command. Undo, Redo, Save and Save As stay with the shell
     // (PDFAppEditContentKeyTable::getShellCommandIds: NotHandled here).
 
     /// The state of the command of the application for the tool: the active tool is asked first
@@ -883,8 +880,8 @@ private:
     bool m_isActionsQueued = false;     ///< onQueuedActions is posted
 };
 
-/// The geometry of the nodes as the written content draws them now (pe1_skeleton_notes.md 11,
-/// R3-2): the one policy, by which the frame of the selection and the hit test of the canvas
+/// The geometry of the nodes as the written content draws them now (R3-2):
+/// the one policy, by which the frame of the selection and the hit test of the canvas
 /// (P11), the card Position and size and the alignment of Arrange (P13) get the box of a node, so
 /// that they never disagree. getNodeBoundingBox is the query of the core
 /// (PDFContentContainer::getDrawnBoundingBox, R12-4: one place for the box of a node under its
@@ -921,7 +918,7 @@ public:
     static QRectF getNodeBoundingBox(const PDFContentContainer& container, PDFContentNodeId nodeId);
 
     /// The matrix from the default space of the container of \p key to the default space of the
-    /// page, through the levels of the isolation path from the innermost one (zadani_gui.md 4.16):
+    /// page, through the levels of the isolation path from the innermost one:
     /// a level of a form maps by the /Matrix of the form (PDFContentContainer::getMatrix), then by
     /// the matrix, with which the content draws its use (the effective override and the state of
     /// the entry node); a level of a pattern cell maps by the /Matrix of the pattern only (pattern

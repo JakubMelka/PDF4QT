@@ -38,10 +38,8 @@ namespace pdf
 {
 
 // Edit Content (edit.content), stage E0. Interface fixed by the skeleton PE0SKEL (2026-11-25), owned
-// by package P01 (operations, resources, stream writer, ExtGState). Plan: GUI_overhaul/edit_tool/
-// zadani_jadro.md 4.2 (model), 4.4 (writing, R-7); decisions: GUI_overhaul/phase2_briefs/
-// pe0_skeleton_notes.md. The public declarations are changed only by the coordinator; private
-// members and helpers belong to the package.
+// by package P01 (operations, resources, stream writer, ExtGState). Rule R-7. The public declarations
+// are changed only by the coordinator; private members and helpers belong to the package.
 
 /// Operator of a content operation: the operators of the processor, PDFPageContentProcessor::
 /// Operator::InlineImage for a whole inline image BI ... ID ... EI and Operator::Invalid for an

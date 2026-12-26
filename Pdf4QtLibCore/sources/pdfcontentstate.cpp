@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E0, package P02 (tree and state): the resolved and the symbolic state of a
-// node (GUI_overhaul/edit_tool/zadani_jadro.md 4.2, 4.3).
+// node.
 
 #include "pdfcontentstate.h"
 

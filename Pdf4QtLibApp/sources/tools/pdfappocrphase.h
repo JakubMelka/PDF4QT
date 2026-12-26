@@ -131,7 +131,7 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrConfirmButton
     bool operator==(const PDFAppOcrConfirmButton&) const = default;
 };
 
-/// THE PHASES OF THE TOOL AS TEXTS (navrh.md 3.2, frames 1, 48, 50, 52, 55, 86 and -no-engine):
+/// THE PHASES OF THE TOOL AS TEXTS (frames 1, 48, 50, 52, 55, 86 and -no-engine):
 /// one pure function from the phase to the confirm button and the Stop button, and one to the
 /// status text. No widget, no state; the texts are those of the frames. The GUI of the tool answers
 /// getConfirmText, getConfirmIconName, isConfirmEnabled, confirmWithoutRun, isOwnRunActive,

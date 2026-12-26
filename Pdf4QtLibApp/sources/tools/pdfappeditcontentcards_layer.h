@@ -30,8 +30,7 @@ namespace pdf
 
 class PDFAppEditContentRegistry;
 
-// Edit Content, stage E4, package P42 (layers). Plan: zadani_gui.md 4.19 (the cards Layer, Content of the layer,
-// Actions; Layer and tag); the frames -layers, -layers-new, -layers-hidden, -layers-assign.
+// Edit Content, stage E4, package P42 (layers). The frames -layers, -layers-new, -layers-hidden, -layers-assign.
 //
 // What this file registers:
 //  - the card PDFAppEditContentCardIds::LAYER (with Content of the layer and Actions): shown while a layer is selected

@@ -38,11 +38,10 @@ namespace pdf
 class PDFAppEditContentContext;
 class PDFAppEditContentRegistry;
 
-// Edit Content, stage E3, package P34 (eyedropper, path operations). Plan: zadani_gui.md 4.16 (the row "eyedropper":
-// a click takes the fill color of the object into the row its button is in, Shift + click its stroke color, Esc
-// ends; command SetAppearance), 4.19 (the row Path operations of the card Arrange; command PathOperation); the
-// frames -eyedropper, -path-operations; the core: pdfcontentpathoperations.h, pdfcontentcommands_paths.h. This file
-// registers
+// Edit Content, stage E3, package P34 (eyedropper, path operations). The eyedropper: a click takes the fill color of
+// the object into the row its button is in, Shift + click its stroke color, Esc ends (command SetAppearance); the row
+// Path operations of the card Arrange (command PathOperation); the frames -eyedropper, -path-operations; the core:
+// pdfcontentpathoperations.h, pdfcontentcommands_paths.h. This file registers
 //  - the mode EYEDROPPER (PDFAppEditContentToolRequest::argument: "fill" / "stroke", the row of its button of the
 //    card Fill and stroke; the mode label "Eyedropper · fill color" / "stroke color"; it changes the changeable
 //    selection, or the appearance of the next shape, when a creation tool was active before it);
@@ -83,7 +82,7 @@ public:
     static QString getActiveRow(const PDFAppEditContentContext* context);
 };
 
-/// The mode eyedropper (PDFAppEditContentToolIds::EYEDROPPER; zadani_gui.md 4.16, the frame -eyedropper). Started by
+/// The mode eyedropper (PDFAppEditContentToolIds::EYEDROPPER; the frame -eyedropper). Started by
 /// the eyedropper button of a row of the card Fill and stroke (activateTool with the argument "fill" or "stroke").
 ///  - The object under the pointer has the hover outline (1 px bg/accent) and the pointer label "Fill · <color>"
 ///    (bg/accent, icon/on-accent, Medium 10, padding 2 / 5, radius 4; 6 px right of the outline, its top 2 px above
@@ -94,8 +93,8 @@ public:
 ///    NEXT_SHAPE_FILL_COLOR / NEXT_SHAPE_STROKE_COLOR (a device color as it is, another one as its display color in
 ///    DeviceRGB) and NEXT_SHAPE_FILL / NEXT_SHAPE_STROKE on. The eyedropper stays active for the next click.
 ///  - A pattern (also a shading pattern), a shading, an object without a color (an image, a form) and a part, which
-///    the object does not paint, give nothing: the label says so, a click shows a notice (decision by zadani_gui.md
-///    4.16: the eyedropper takes "the color" by SetAppearance; a pattern is set by SetPatternFill of stage E4).
+///    the object does not paint, give nothing: the label says so, a click shows a notice (the eyedropper takes "the
+///    color" by SetAppearance; a pattern is set by SetPatternFill of stage E4).
 ///  - Esc returns to the creation tool it came from, else to Select (the controller).
 ///
 /// Threads and ownership: a tool of the controller, GUI thread. It follows the tool before it by a small QObject, a

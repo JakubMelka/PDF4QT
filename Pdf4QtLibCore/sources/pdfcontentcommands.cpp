@@ -21,8 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E0, package P03 (session, undo, basic commands): the basic commands and the
-// rules of writing back they carry. Plan: GUI_overhaul/edit_tool/zadani_jadro.md 4.4 (R-1, R-2,
-// R-3, R-5, R-6), 4.5, 4.12 (consistency of the structure).
+// rules of writing back they carry. Rules R-1, R-2, R-3, R-5, R-6.
 //
 // The one principle behind every rule: a node the user did not touch sees the same graphics
 // state after the command as before it. So
@@ -95,7 +94,7 @@ std::vector<PDFObjectReference> PDFContentCommand::getNewObjects() const
 //  Delete
 // ---------------------------------------------------------------------------------------------
 
-/// Removes nodes (R-3: a residual state run keeps their leak; 4.12: a sequence, which loses its
+/// Removes nodes (R-3: a residual state run keeps their leak; a sequence, which loses its
 /// last content, loses its wrap and its place in the structure)
 class PDFContentDeleteCommand : public PDFContentModelCommand
 {
@@ -216,7 +215,7 @@ private:
 // ---------------------------------------------------------------------------------------------
 
 /// Moves nodes by a matrix of the default space of their container (R-1, R-5, R-6). As a resize
-/// (stage E3, zadani.md 12.2: PDFContentCommandFactory::createResize) a named Path takes the
+/// (stage E3: PDFContentCommandFactory::createResize) a named Path takes the
 /// matrix into its coordinates (PDFContentCommandWork::setPathResize).
 class PDFContentTransformCommand : public PDFContentModelCommand
 {
@@ -303,7 +302,7 @@ protected:
             return false;
         }
 
-        // A singular or infinite matrix is an error of the command (zadani_overeni.md 6.2)
+        // A singular or infinite matrix is an error of the command
         if (!PDFGeometryUtils::isRegularMatrix(m_matrix))
         {
             *errorText = PDFTranslationContext::tr("The transformation is not a regular matrix of finite numbers.");
@@ -465,7 +464,7 @@ public:
 protected:
     virtual bool compute(Work& work, QString* errorText) override
     {
-        // Stage E3 (zadani.md 12.2): the operation Resize is the resize of each object (createResize)
+        // Stage E3: the operation Resize is the resize of each object (createResize)
         work.setPathResize(m_operation == Operation::Resize);
 
         const TransformEachTexts texts{ PDFTranslationContext::tr("There is no object to move."),
@@ -849,7 +848,7 @@ protected:
                 case Property::FillColor:
                 case Property::StrokeColor:
                 {
-                    // Stage E0 sets colors of the device spaces only (zadani_jadro.md 4.5): the
+                    // Stage E0 sets colors of the device spaces only: the
                     // number of the components of another space is known by its object alone
                     // (an ICC profile, a Separation), and a pattern needs its object - the
                     // commands of stage E4 set those and check them (ISO 32000-2, 8.6.8: the
@@ -961,7 +960,7 @@ private:
 //  Reorder, Copy, Group, Ungroup: the commands, which put nodes to another place (R-2)
 // ---------------------------------------------------------------------------------------------
 
-/// Moves nodes of one container to another place of its tree (R-2; 4.12 for the tags)
+/// Moves nodes of one container to another place of its tree (R-2; the tags by the consistency of the structure)
 class PDFContentReorderCommand : public PDFContentPlaceCommand
 {
 public:
@@ -1088,7 +1087,7 @@ protected:
             }
         }
 
-        // The sequences of the structure do not nest (zadani_jadro.md 4.12)
+        // The sequences of the structure do not nest
         const PDFContentNodeId targetSequence = Work::getSequence(container, m_parent.node);
 
         PDFContentNodeId anchor;
@@ -1348,7 +1347,7 @@ private:
     /// A piece, which is cut off, gets a new identifier of the same element, and its child of
     /// the element stands right behind the child of the piece it was cut from. So the children
     /// of the element keep the order of the content - the reading order never changes by an
-    /// order command (zadani_jadro.md 4.12; ISO 32000-2, 14.7.2: the order of /K is the logical
+    /// order command (ISO 32000-2, 14.7.2: the order of /K is the logical
     /// order). For "A B C" with B: [m: A] [m1: B] [m2: C] and /K m, m1, m2. The first piece
     /// keeps the identifier and the wrap of the sequence.
     /// \param sequenceId The sequence; on return the piece, whose only content the child is
@@ -1484,7 +1483,7 @@ private:
         }
 
         // A tag cannot be kept inside of another sequence of the structure: the sequences do
-        // not nest (zadani_jadro.md 4.12)
+        // not nest
         if (Work::getSequence(container, m_parent.node).isValid())
         {
             for (const PDFContentNodeId wrapId : wraps)
@@ -1765,7 +1764,7 @@ protected:
             return false;
         }
 
-        // A copy has no tag (zadani_jadro.md 4.12: "the copy is without an MCID"). A place inside
+        // A copy has no tag ("the copy is without an MCID"). A place inside
         // of a sequence of the structure is taken out of it: the copy stands between two pieces
         // of the sequence, or beside it (the parent of the copies is the parent of the sequence
         // then, not the node the command names).
@@ -1809,7 +1808,7 @@ protected:
         size_t count = 0;
         for (const PDFContentNodePointer& node : nodes)
         {
-            // The copy keeps its layer (zadani_jadro.md 4.12: inside of the same document, and
+            // The copy keeps its layer (inside of the same document, and
             // a session has one document): the marked contents of optional content around the
             // source, the nearest first, without those the new place is inside of already
             std::vector<PDFContentNodePointer> layers;
@@ -1929,8 +1928,8 @@ protected:
     }
 
 private:
-    /// Takes a place out of tagged content (owner's decision of 2026-11-26; zadani_jadro.md
-    /// 4.12, the rule of the sequences): as long as the place is inside of a sequence of the
+    /// Takes a place out of tagged content (owner's decision of 2026-11-26,
+    /// the rule of the sequences): as long as the place is inside of a sequence of the
     /// structure, it leaves the marked content it is in -
     ///  - with content of the marked content on both sides of the place the marked content is
     ///    split around it: the part in front keeps the wrap (and the identifier of a sequence),
@@ -2415,9 +2414,9 @@ private:
 //  Paste (stage E2, fix package FX5)
 // ---------------------------------------------------------------------------------------------
 
-/// Places a fragment of the clipboard (PDFContentFragment, zadani_gui.md 4.22):
-/// PDFContentFragment::place adds the objects the fragment needs to the session and builds its
-/// container, whose objects the copy above copies as nodes of another container (R-2, R-4, R-5,
+/// Places a fragment of the clipboard (PDFContentFragment): PDFContentFragment::place adds the
+/// objects the fragment needs to the session and builds its container, whose objects the copy
+/// above copies as nodes of another container (R-2, R-4, R-5,
 /// no tags, the layers of the place). The container is held during the computation only.
 class PDFContentPasteCommand : public PDFContentCopyCommand
 {
@@ -2638,7 +2637,7 @@ protected:
             }
 
             // A clip, which is not grouped, between the first and the last grouped object: the grouped objects
-            // behind it would be moved in front of it into the group and lose it (zadani_jadro.md 4.4: an object the
+            // behind it would be moved in front of it into the group and lose it (an object the
             // user did not touch sees the same state, and the objects the user groups are painted as before)
             const std::vector<PDFContentNodePointer>& children = parent->getChildren();
             size_t firstGrouped = children.size();

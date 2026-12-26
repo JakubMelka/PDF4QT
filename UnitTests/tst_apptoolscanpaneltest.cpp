@@ -21,8 +21,8 @@
 // SOFTWARE.
 
 // The toolbar, the right panel, the texts, the question before leaving with "Save as PDF…" and the result of Scan to PDF
-// (GUI_overhaul/newapp_tools_scan.md 4, 6.5, 6.6, 7; the frames convert-scan*) over the fake scanner. Expected values
-// come from the plan and the frames; the pages have 437 x 620 pixels (A5 at 75 dpi).
+// (the frames convert-scan*) over the fake scanner. Expected values come from the plan and the frames; the pages have
+// 437 x 620 pixels (A5 at 75 dpi).
 
 #include "appasyncdialogs.h"
 #include "apptoolowntabfixture.h"

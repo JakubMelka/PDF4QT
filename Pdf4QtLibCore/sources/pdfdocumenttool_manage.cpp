@@ -709,7 +709,7 @@ PDFDocumentToolResultKind PDFDocumentToolManage::getResultKind(const QVariantMap
 
 PDFDocumentToolPreselectedResult PDFDocumentToolManage::getPreselectedResult(const QVariantMap& parameters) const
 {
-    // tools.md 9.3 point 11 by the kind of the output: Keep, Open in a new tab (387:17762), the
+    // The choices by the kind of the output: Keep, Open in a new tab (387:17762), the
     // written files (396:27563)
     return PDFDocumentToolExtendedData::getDefaultPreselectedResult(getResultKind(parameters));
 }

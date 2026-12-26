@@ -21,8 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E0: the tool edit.content of the core, the writer of a snapshot into a
-// document and the JSON of the tool (package P05; GUI_overhaul/edit_tool/zadani_jadro.md 4.4, 4.6,
-// zadani_overeni.md 6.2, 7.1, chapter 8).
+// document and the JSON of the tool (package P05).
 //
 // The expected values are written by hand from the content streams of the tests, from the plan
 // and from ISO 32000-2, never taken from a run. A written document is checked twice: by its
@@ -497,7 +496,7 @@ PDFContentStateOverride DocumentToolContentTest::alphaOverride()
 
 PDFContentStateOverride DocumentToolContentTest::brokenOverride()
 {
-    // A singular matrix cannot be written (zadani_overeni.md 6.2: an error of the node)
+    // A singular matrix cannot be written (an error of the node)
     PDFContentStateOverride override;
     override.transform = QTransform(0, 0, 0, 0, 0, 0);
     return override;
@@ -555,7 +554,7 @@ QVariantMap DocumentToolContentTest::applyParameters(const PDFContentEditSnapsho
 }
 
 // ---------------------------------------------------------------------------------------------
-//  JSON values (zadani_overeni.md 7.1: a matrix is six numbers, a rectangle { left, bottom, right,
+//  JSON values (a matrix is six numbers, a rectangle { left, bottom, right,
 //  top }, a color { space, values } or "#rrggbb")
 // ---------------------------------------------------------------------------------------------
 
@@ -791,7 +790,7 @@ void DocumentToolContentTest::nodeKindNames()
 
 void DocumentToolContentTest::nodeIdText()
 {
-    // zadani_overeni.md 7.1: "p3:57" is the node 57 of the page 3 (numbers from 1; the index 2),
+    // "p3:57" is the node 57 of the page 3 (numbers from 1; the index 2),
     // "p3:57/12" the node 12 of the form, which the node 57 draws
     QCOMPARE(PDFContentJson::writeNodeId(2, { PDFContentNodeId{ 57 } }), QStringLiteral("p3:57"));
     QCOMPARE(PDFContentJson::writeNodeId(2, { PDFContentNodeId{ 57 }, PDFContentNodeId{ 12 } }), QStringLiteral("p3:57/12"));
@@ -808,7 +807,7 @@ void DocumentToolContentTest::nodeIdText()
 }
 
 // ---------------------------------------------------------------------------------------------
-//  The script (zadani_jadro.md 4.6, zadani_overeni.md 6.2, 7.1)
+//  The script
 // ---------------------------------------------------------------------------------------------
 
 void DocumentToolContentTest::scriptRead()
@@ -911,7 +910,7 @@ void DocumentToolContentTest::scriptErrors_data()
     QTest::newRow("a revision with a space") << QStringLiteral("{ \"revisions\": { \"3\": \"ab cd \" }, \"items\": [ %1 ] }").arg(item) << QStringLiteral("operations.revisions.3: ");
     QTest::newRow("a revision of 65 bytes") << QStringLiteral("{ \"revisions\": { \"3\": \"%1\" }, \"items\": [ %2 ] }").arg(QString(130, QLatin1Char('a')), item) << QStringLiteral("operations.revisions.3: ");
 
-    // 501 operations (zadani_overeni.md 6.2: 500 operations a call)
+    // 501 operations (500 operations a call)
     QStringList items;
     for (int i = 0; i < 501; ++i)
     {
@@ -1155,7 +1154,7 @@ void DocumentToolContentTest::nodeIdSyntax()
 }
 
 // ---------------------------------------------------------------------------------------------
-//  The document writer (zadani_jadro.md 4.4, 4.6; zadani.md RE-15, KE.21)
+//  The document writer (RE-15, KE.21)
 // ---------------------------------------------------------------------------------------------
 
 void DocumentToolContentTest::writerUnchanged()
@@ -3765,7 +3764,7 @@ void DocumentToolContentTest::writerFormBehindWalkLimit()
 
 void DocumentToolContentTest::writerBatchTwoPages()
 {
-    // zadani.md 12.7: a tool without a canvas adds content to the pages of a document one after
+    // A tool without a canvas adds content to the pages of a document one after
     // the other. Plain code: for each page its container is built (no other page is loaded), a
     // rectangle is appended, a snapshot of that one container is written into the builder of
     // the whole run and the container is dropped.
@@ -3831,7 +3830,7 @@ void DocumentToolContentTest::writerBatchTwoPages()
 void DocumentToolContentTest::writerStructure()
 {
     // The tagged page: the sequence /Span << /MCID 1 >> with the text (Second) is deleted. The
-    // structure follows (zadani_jadro.md 4.12): the item 1 of the array of the page in the parent
+    // structure follows: the item 1 of the array of the page in the parent
     // tree becomes null, the array keeps its length.
     const PDFDocument document = Documents::createTaggedDocument();
     const PDFInteger first = PDFInteger(document.getStorage().getObjects().size());
@@ -3935,7 +3934,7 @@ void DocumentToolContentTest::writerStructureSkippedPages()
 {
     // The tagged page and a page without tags. On the tagged page the sequence /Span << /MCID 1 >>
     // is deleted: the model loses the child of the element and the item 1 of the array of the
-    // page in the parent tree (zadani_jadro.md 4.12). The model of a snapshot is one for the
+    // page in the parent tree. The model of a snapshot is one for the
     // whole document; the changes of a skipped page are taken out of it (owner 2026-11-26,
     // step B0; until then a skipped page with changed tags was refused as a whole).
     const PDFDocument document = createTaggedTwoPagesDocument();
@@ -4649,7 +4648,7 @@ void DocumentToolContentTest::writerStructureOutdated()
 
 void DocumentToolContentTest::writerStructureTwice()
 {
-    // zadani.md 12.7: a tool writes its pages in parts, each part a snapshot into the same
+    // A tool writes its pages in parts, each part a snapshot into the same
     // builder. Two parts change the structure - each with a model read from the document, each
     // with one sequence deleted: the first one /Span << /MCID 1 >> of the tagged page, the second
     // one /Figure << /MCID 3 >>. The second model does not know the first change: written, it
@@ -5252,7 +5251,7 @@ void DocumentToolContentTest::writerHostile()
 }
 
 // ---------------------------------------------------------------------------------------------
-//  The tool (zadani_jadro.md 4.6; zadani.md KE.6, KE.8, KE.9, QE.2, QE.3; zadani_overeni.md 7.1)
+//  The tool (KE.6, KE.8, KE.9, QE.2, QE.3)
 // ---------------------------------------------------------------------------------------------
 
 void DocumentToolContentTest::toolDeclaration()
@@ -5261,7 +5260,7 @@ void DocumentToolContentTest::toolDeclaration()
 
     const QString toolId = QStringLiteral("edit.content");
 
-    // ---- The tool and its row of the catalog (zadani.md KE.6, QE.3, QE.4) ----
+    // ---- The tool and its row of the catalog (KE.6, QE.3, QE.4) ----
     Tool tool;
     QCOMPARE(tool.getId(), toolId);
     QCOMPARE(QString::fromLatin1(Tool::TOOL_ID), toolId);
@@ -5279,7 +5278,7 @@ void DocumentToolContentTest::toolDeclaration()
     QVERIFY(PDFDocumentToolRegistry::getTool(toolId) == nullptr);
     QVERIFY(!PDFDocumentToolRegistry::getImplementedTools().contains(toolId));
 
-    // ---- The parameters (the table of zadani_jadro.md 4.6) ----
+    // ---- The parameters ----
     const PDFDocumentToolParameterDefinitions definitions = tool.getParameters();
     QString errorMessage;
     QVERIFY2(PDFDocumentToolParameters::isValid(definitions, &errorMessage), qPrintable(errorMessage));
@@ -5294,7 +5293,7 @@ void DocumentToolContentTest::toolDeclaration()
         QVERIFY2(!definition.getSourceDescription().isEmpty(), qPrintable(definition.getName()));
 
         // Nothing of a run is a last value of the tool: the values belong to one document. The
-        // mode and the options of the display of the editor are (zadani_gui.md 4.26; the test
+        // mode and the options of the display of the editor are (the test
         // toolDisplayOptions).
         if (definition.getName() != QLatin1String("mode") && names.size() <= 10)
         {
@@ -5332,7 +5331,7 @@ void DocumentToolContentTest::toolDeclaration()
     QCOMPARE(Tool::MAXIMUM_OPERATIONS_LENGTH, 4 * 1024 * 1024);
     QCOMPARE(operations->getDefaultValue().toString(), QString());
 
-    // zadani_overeni.md 7.1: the listing of 1 to 16 levels (4 by default), of 1 to 2 000
+    // The listing of 1 to 16 levels (4 by default), of 1 to 2 000
     // objects a call (500 by default)
     QVERIFY(find(Tool::PARAMETER_PAGES)->getType() == PDFDocumentToolParameterType::PageSelection);
     const PDFDocumentToolParameterDefinition* depth = find(Tool::PARAMETER_DEPTH);
@@ -5379,7 +5378,7 @@ void DocumentToolContentTest::toolDeclaration()
     QCOMPARE(parent->getMaximumLength(), 64);
     QCOMPARE(parent->getDefaultValue().toString(), QString());
 
-    // ---- The names of the data and of the facts (zadani_jadro.md 4.6) ----
+    // ---- The names of the data and of the facts ----
     QCOMPARE(QByteArray(Tool::DATA_PAGES_CHANGED), QByteArray("pagesChanged"));
     QCOMPARE(QByteArray(Tool::DATA_OBJECTS_ADDED), QByteArray("objectsAdded"));
     QCOMPARE(QByteArray(Tool::DATA_OBJECTS_EDITED), QByteArray("objectsEdited"));
@@ -5393,7 +5392,7 @@ void DocumentToolContentTest::toolDeclaration()
     QCOMPARE(QByteArray(Tool::FACT_CONFORMANCE), QByteArray("conformance"));
     QCOMPARE(QByteArray(Tool::FACT_NOT_TAGGED), QByteArray("notTagged"));
 
-    // ---- The limits of a script and of a listing (zadani_overeni.md 6.2, 7.1) ----
+    // ---- The limits of a script and of a listing ----
     QCOMPARE(PDFContentJson::MAXIMUM_OPERATION_COUNT, 500);
     QCOMPARE(PDFContentJson::MAXIMUM_CHANGED_PAGE_COUNT, 20);
     QCOMPARE(PDFContentJson::MAXIMUM_TEXT_LENGTH, 65536);
@@ -5419,11 +5418,11 @@ void DocumentToolContentTest::toolDisplayOptions()
 {
     using Type = PDFDocumentToolParameterType;
 
-    // zadani_gui.md 4.26, zadani.md 9.3: the options of the display of the editor are stored
-    // parameters of the tool, which only the panels give and which never go through MCP; a run
-    // does not read them. Names, types and defaults by hand from PDFAppEditContentOptions
-    // (pe1s4_state.md, request 2): the menu View, the cards Grid and units and Preview, the left
-    // panel. The second value is another valid value, which is stored and restored.
+    // The options of the display of the editor are stored parameters of the tool, which only the
+    // panels give and which never go through MCP; a run does not read them. Names, types and
+    // defaults by hand from PDFAppEditContentOptions: the menu View, the cards Grid and units and
+    // Preview, the left panel. The second value is another valid value, which is stored and
+    // restored.
     struct Option
     {
         const char* name;
@@ -5448,7 +5447,7 @@ void DocumentToolContentTest::toolDisplayOptions()
         { "previewAnnotations", Type::Bool, true, false },
         { "previewPaperColor", Type::String, QStringLiteral("#ffffff"), QStringLiteral("#336699") },
         { "leftTab", Type::String, QStringLiteral("objects"), QStringLiteral("layers") },
-        // Stage E3. The frame -grid-rulers: the snapping to the guides has its own check box. zadani_gui.md 4.16: the
+        // Stage E3. The frame -grid-rulers: the snapping to the guides has its own check box. The
         // appearance of the next shape is kept for the next opening - no fill, a black line (0 0 0 1 k) of 1 pt, solid,
         // with the line cap, the line join and the miter limit of the initial graphics state (ISO 32000-2, table 51:
         // 0, 0, 10). A color is the compact JSON of PDFContentJson::writeColor.
@@ -5614,7 +5613,7 @@ void DocumentToolContentTest::toolModes()
     const QVariantMap list = { { QStringLiteral("mode"), QStringLiteral("list") } };
     const QVariantMap noMode;
 
-    // apply changes the document, list only reads (zadani_jadro.md 4.6); without a mode the tool
+    // apply changes the document, list only reads; without a mode the tool
     // is what its row of the catalog says
     QVERIFY(tool.getResultKind(apply) == PDFDocumentToolResultKind::ChangeDocument);
     QVERIFY(tool.getResultKind(noMode) == PDFDocumentToolResultKind::ChangeDocument);
@@ -5752,7 +5751,7 @@ void DocumentToolContentTest::toolValidate()
     QCOMPARE(validate({ { QStringLiteral("session"), snapshot }, { QStringLiteral("skipPages"), QStringLiteral("2") } }), QStringList());
     QCOMPARE(validate({ { QStringLiteral("session"), snapshot }, { QStringLiteral("skipPages"), QStringLiteral("3") } }), QStringList({ QStringLiteral("skipPages") }));
 
-    // list: the pages of the document, at most 20 of them a call (zadani_overeni.md 7.1)
+    // list: the pages of the document, at most 20 of them a call
     QCOMPARE(validate({ { QStringLiteral("mode"), QStringLiteral("list") } }), QStringList());
     QCOMPARE(validate({ { QStringLiteral("mode"), QStringLiteral("list") }, { QStringLiteral("pages"), QStringLiteral("2") } }), QStringList());
     QCOMPARE(validate({ { QStringLiteral("mode"), QStringLiteral("list") }, { QStringLiteral("pages"), QStringLiteral("3") } }), QStringList({ QStringLiteral("pages") }));
@@ -5809,7 +5808,7 @@ void DocumentToolContentTest::toolApplySnapshot()
     QCOMPARE(pageContent(*context.documents[0].document, 0), QByteArray(TWO_PATHS));
     QCOMPARE(pageContent(*context.documents[0].document, 1), QByteArray(ONE_PATH));
 
-    // The data of MCP (zadani_overeni.md 7.1): the numbers of the pages from 1 and the counts
+    // The data of MCP: the numbers of the pages from 1 and the counts
     QCOMPARE(result.data.value(QStringLiteral("pagesChanged")).toArray(), QJsonArray({ 1, 2 }));
     QCOMPARE(result.data.value(QStringLiteral("objectsAdded")).toInt(-1), 1);
     QCOMPARE(result.data.value(QStringLiteral("objectsEdited")).toInt(-1), 1);
@@ -5875,7 +5874,7 @@ void DocumentToolContentTest::toolPageErrors()
     const PDFContentEditSnapshotPointer snapshot = snapshotPointerOf({ edited, setOverride(otherOriginal, brokenNode, brokenOverride()) });
 
     // ---- A page, which cannot be written: the run fails with the errors of the pages as data
-    //      (zadani_jadro.md 4.4) and with no document ----
+    //      and with no document ----
     const PDFDocumentToolResult result = tool.run(context, applyParameters(snapshot), nullptr, nullptr);
     QVERIFY(result.status == PDFDocumentToolResultStatus::Failed);
     QVERIFY(!result.message.isEmpty());
@@ -6107,7 +6106,7 @@ void DocumentToolContentTest::toolNotTagged()
 }
 
 // ---------------------------------------------------------------------------------------------
-//  Identifiers and the listing against a session (zadani_overeni.md 7.1)
+//  Identifiers and the listing against a session
 // ---------------------------------------------------------------------------------------------
 
 void DocumentToolContentTest::toolSkippedPageForm()
@@ -6690,7 +6689,7 @@ void DocumentToolContentTest::listTextAndTags()
     QCOMPARE(objects[2].toObject().value(tagKey).toObject(), QJsonObject({ { QStringLiteral("name"), QStringLiteral("Artifact") }, { QStringLiteral("origin"), QStringLiteral("document") }, { QStringLiteral("artifact"), true } }));
     QCOMPARE(objects[3].toObject().value(tagKey).toObject(), QJsonObject({ { QStringLiteral("name"), QStringLiteral("Figure") }, { QStringLiteral("origin"), QStringLiteral("document") }, { QStringLiteral("mcid"), 3 } }));
 
-    // ---- The text of the document carries "origin": "document" (zadani_overeni.md 7.1): the
+    // ---- The text of the document carries "origin": "document": the
     //      text object and its show operator ----
     const QJsonObject expectedText({ { QStringLiteral("value"), QStringLiteral("First") }, { QStringLiteral("origin"), QStringLiteral("document") } });
     const QJsonObject textObject = listedObject(objects, { 0, 0 });
@@ -6845,7 +6844,7 @@ void DocumentToolContentTest::listForms()
     QCOMPARE(listedObject(objects, { 0, 0 }).value(QStringLiteral("kind")).toString(), QStringLiteral("state"));
     QCOMPARE(listedObject(objects, { 0, 1 }).value(QStringLiteral("kind")).toString(), QStringLiteral("path"));
 
-    // The rectangle of an object of a form is in the space of the page (zadani_overeni.md 7.1):
+    // The rectangle of an object of a form is in the space of the page:
     // "5 5 20 10 re" of the form with /Matrix [2 0 0 2 10 20], drawn with the identity as the
     // current transformation matrix, is x 2 * 5 + 10 = 20 ... 2 * 25 + 10 = 60 and y 2 * 5 + 20 =
     // 30 ... 2 * 15 + 20 = 50. The use says, how the space of the form lies in the page.
@@ -6868,7 +6867,7 @@ void DocumentToolContentTest::listForms()
 
 void DocumentToolContentTest::listFormSpace()
 {
-    // zadani_overeni.md 7.1: the coordinates of a listing are of the unrotated default user
+    // The coordinates of a listing are of the unrotated default user
     // space of the page. An object of a form is listed below one use of the form, so its box of
     // the form space is mapped by the matrix of that use. Documents::createFormDocument:
     //   "q /Fm1 Do Q   q 1 0 0 1 100 0 cm /Fm1 Do Q   /Fm2 Do"
@@ -7135,7 +7134,7 @@ void DocumentToolContentTest::toolList()
     QVERIFY(pages[0].toObject().value(QStringLiteral("revision")) != pages[1].toObject().value(QStringLiteral("revision")));
     QCOMPARE(listedIds(pages[2].toObject().value(QStringLiteral("objects")).toArray()), QStringList({ QStringLiteral("p3:2"), QStringLiteral("p3:3"), QStringLiteral("p3:4"), QStringLiteral("p3:5") }));
 
-    // ---- The limit of the objects is the limit of the call (zadani_overeni.md 6.2: at most
+    // ---- The limit of the objects is the limit of the call (at most
     //      2 000 objects a call): 4 + 2 + 4 objects with the limit 5 - the page 1 whole, one
     //      object of the page 2 and its nextOffset, the page 3 not listed ----
     result = tool.run(context, listParameters(QStringLiteral("1-3"), -1, -1, 5), nullptr, nullptr);
@@ -7413,7 +7412,7 @@ void DocumentToolContentTest::toolListHostileForms()
 }
 
 // ---------------------------------------------------------------------------------------------
-//  A script replayed by the tool (zadani_jadro.md 4.6, zadani_overeni.md 7.1)
+//  A script replayed by the tool
 // ---------------------------------------------------------------------------------------------
 
 void DocumentToolContentTest::toolApplyScript()
@@ -7483,8 +7482,7 @@ void DocumentToolContentTest::toolApplyScriptErrors()
 
     const auto run = [&tool, &context](const QString& script) { return tool.run(context, scriptParameters(script), nullptr, nullptr); };
 
-    // ---- An operation over a node of a page without its revision is refused, with its path
-    //      (zadani_overeni.md 7.1) ----
+    // ---- An operation over a node of a page without its revision is refused, with its path ----
     PDFDocumentToolResult result = run(QStringLiteral("{\"items\":[{\"type\":\"delete\",\"ids\":[\"p1:5\"]}]}"));
     QVERIFY(result.status == PDFDocumentToolResultStatus::Failed);
     QVERIFY2(result.message.startsWith(QStringLiteral("operations.items[0]")), qPrintable(result.message));
@@ -7595,7 +7593,7 @@ void DocumentToolContentTest::toolApplyScriptNames()
 
 void DocumentToolContentTest::toolApplyScriptLimits()
 {
-    // zadani_overeni.md 6.2, 7.1: a call of an assistant changes at most 20 pages (the user
+    // A call of an assistant changes at most 20 pages (the user
     // confirms each of them). 21 pages, each cleared by one operation.
     Tool tool;
     QList<QByteArray> contents;
@@ -7644,7 +7642,7 @@ void DocumentToolContentTest::toolApplyScriptLimits()
 
 void DocumentToolContentTest::toolApplyScriptFormRevision()
 {
-    // zadani_overeni.md 7.1: "without a revision an operation over an existing node is refused
+    // "without a revision an operation over an existing node is refused
     // (identifiers are ordinal numbers and would silently point to other nodes after a change)".
     // Two pages draw the form /Fm1 of three squares - the nodes 2, 3 and 4 of its container:
     //   page 1, page 2: "/Fm1 Do"        /Fm1: "0 0 1 1 re f 2 2 1 1 re f 4 4 1 1 re f"
@@ -7730,7 +7728,7 @@ void DocumentToolContentTest::toolApplyScriptRevisionOfLimitedWalk_data()
 
 void DocumentToolContentTest::toolApplyScriptRevisionOfLimitedWalk()
 {
-    // zadani_overeni.md 7.1 (RE-15): the revision of a page, which the mode list gives, opens the
+    // RE-15: the revision of a page, which the mode list gives, opens the
     // page in a script - also when the script names other pages, which draw the same forms, and
     // the walk of the page over its forms is cut by a limit (1 000 forms a page; the nesting 32
     // of the session). The script deletes the first object of the page 1 under the revisions
@@ -7869,7 +7867,7 @@ void DocumentToolContentTest::toolApplyScriptWithoutEffect()
 
 void DocumentToolContentTest::toolApplyScriptClearPageTwice()
 {
-    // Owner 2026-11-26 (decision 7 of pe0_fixes.md, G2-4): an assistant, which repeats its
+    // Owner 2026-11-26 (G2-4): an assistant, which repeats its
     // cleaning, clears a page twice. The second clear_page finds a page without content: the
     // model is what it asks for already, so it is an operation without an effect, not an error
     // of the script. The pages "0 1 0 rg 20 20 30 30 re f" (a state and a path) and "" (none).
@@ -7909,7 +7907,7 @@ void DocumentToolContentTest::toolApplyScriptClearPageTwice()
 
 void DocumentToolContentTest::toolApplyScriptGrowth()
 {
-    // zadani_overeni.md 6.2: a script must not grow a page without a bound (the limits are those
+    // A script must not grow a page without a bound (the limits are those
     // of the commands: PDFContentCommand::MAXIMUM_NODES_OF_COMMAND = 100 000 nodes created by one
     // command). The tool has the limits of the count of the operations (500) and of the changed
     // pages only, so the commands must stop it.

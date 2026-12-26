@@ -21,8 +21,8 @@
 // SOFTWARE.
 
 // The lifetime scenarios of Edit Content, stage E5, package P52b (the cards of the tags and the reading order on
-// the canvas; zadani_overeni.md 8, zadani_gui.md 4.14; the contracts 9 and 10 in pdfappeditcontentcards_tag.h and
-// pdfappeditcontentreadingorder.h name them). The names begin with "contenttag" or "contentreadingorder", are
+// the canvas; the contracts 9 and 10 in pdfappeditcontentcards_tag.h and pdfappeditcontentreadingorder.h name them).
+// The names begin with "contenttag" or "contentreadingorder", are
 // unique and have no "-":
 //  - contenttagcardretire: an element selected (the card Tag alone), a change of the language (the cards are built
 //    again), the row Artifacts selected (the card Artifact), the tool closed with the card shown (order (1));

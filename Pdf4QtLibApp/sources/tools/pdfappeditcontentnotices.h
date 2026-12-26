@@ -43,10 +43,10 @@ namespace pdf
 
 class PDFAppToolCallout;
 
-// Edit Content, stage E1, package P14 (GUI of the tool). Plan: zadani_gui.md 4.15 ("Notices"),
-// zadani.md KE.28 (an own widget; PDFAppInfoBar and the shared layout of the info bars of the
-// shell are neither extended nor used), 12.2 (QE.2: the notice of PDF/A and PDF/UA at the first
-// opening); the text "row-note-Edit Content v2 - notices and modes" of Figma.
+// Edit Content, stage E1, package P14 (GUI of the tool). Decisions KE.28 (an own widget;
+// PDFAppInfoBar and the shared layout of the info bars of the shell are neither extended nor
+// used), QE.2 (the notice of PDF/A and PDF/UA at the first opening); the text "row-note-Edit
+// Content v2 - notices and modes" of Figma.
 
 /// Identifiers of the notices, which more packages name
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentNoticeIds
@@ -65,7 +65,7 @@ public:
     static constexpr const char* LOCKED_OBJECT = "locked-object";   ///< A click on a locked object (event; P11)
 };
 
-/// The notices of the tool: what is asked to be shown and what is shown (zadani_gui.md 4.15).
+/// The notices of the tool: what is asked to be shown and what is shown.
 ///
 /// - It listens to PDFAppEditContentContext::noticeRequested / noticeHideRequested.
 /// - One notice is shown at a time: an Event notice covers the State notice below it and leaves
@@ -121,7 +121,7 @@ private:
     QSet<QString> m_sessionClosedNotices;   ///< isOncePerSession notices closed by the user
 };
 
-/// The widget of the notice at the bottom edge of the canvas (zadani_gui.md 4.15, KE.28): the
+/// The widget of the notice at the bottom edge of the canvas (KE.28): the
 /// existing component PDFAppToolCallout with a close button and an optional action button, the
 /// text wrapped; hidden without a notice. The GUI of the tool creates it and gives it to
 /// PDFAppEditContentCanvas::setNoticeWidget, which places it.

@@ -20,8 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Add Page Numbers (edit.page-numbers) of the core: PDFDocumentToolPageNumbers (pdfdocumenttool_pagenumbers.h; the plan
-// GUI_overhaul/page_numbers/plan.md, the owner's decisions of its chapter 3).
+// Add Page Numbers (edit.page-numbers) of the core: PDFDocumentToolPageNumbers (pdfdocumenttool_pagenumbers.h).
 //
 // The documents are built by the rows (ContentTestDocuments::createAppenderDocument with the boxes, /Rotate and
 // /UserUnit of each page). The numbers are written in the test family "PDF4QT Test Sans" (contenttestfonts.h: the

@@ -783,7 +783,7 @@ void PDFAppToolGUIEncryption::describeLeftPanel(PDFAppToolPanelBuilder& builder)
 
         case Mode::Unlock:
         {
-            // 433:5135 / 433:5811: PDF4QT never breaks a protection (tools.md 5.4)
+            // 433:5135 / 433:5811: PDF4QT never breaks a protection
             m_infoCallout = builder.addCallout(PDFAccentHue::Blue, QStringLiteral("info"), QString());
             m_infoCallout->setObjectName(QStringLiteral("encryptionInfoCallout"));
             PDFAppToolGUIEncryptionHelper::setCompactStyle(m_infoCallout);

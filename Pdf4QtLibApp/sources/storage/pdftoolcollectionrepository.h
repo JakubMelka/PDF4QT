@@ -74,7 +74,7 @@ public:
     std::optional<qint64> expectedModified;
 };
 
-/// Collections of tools (newapp_storage.md 4, plan of step 6 chapter 2). The
+/// Collections of tools (plan of step 6 chapter 2). The
 /// seven built-in collections are a static table (PDFAppBuiltinToolCollections):
 /// a built-in collection has a row only after the user has changed it (its
 /// override); the stored name equal to the English name means "not renamed" and

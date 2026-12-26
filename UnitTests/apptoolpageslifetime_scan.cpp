@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The lifetime scenario of Scan to PDF (GUI_overhaul/newapp_tools_scan.md 9.2) over the fake scanner: the tool opened in
+// The lifetime scenario of Scan to PDF over the fake scanner: the tool opened in
 // its own tab, a scan held in the middle of its second page (a victim closes the tool while the driver works), the scan
 // ended and its pages removed and brought back. The packages S4 - S6 add the steps of their parts.
 

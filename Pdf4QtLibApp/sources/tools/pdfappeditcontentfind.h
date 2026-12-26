@@ -59,10 +59,9 @@ class PDFLabel;
 class PDFSegmentedControl;
 struct PDFContentChange;
 
-// Edit Content, stage E2, package P23 (Find and Replace, clipboard). Plan: zadani_gui.md 4.14
-// (the controller of the search lives as long as the tool), the frame -text-find-replace;
-// zadani_jadro.md 4.7 (the search is the core file pdfcontentsearch.*); pe2_packages.md, the note
-// P23 and "Frames against the plan" 19, 23, 24. What the registry gets: the action FIND of
+// Edit Content, stage E2, package P23 (Find and Replace, clipboard). The controller of the search
+// lives as long as the tool; the frame -text-find-replace; the search is the core file
+// pdfcontentsearch.*. What the registry gets: the action FIND of
 // PDFAppEditContentActionIds (answers search.find; a toggle of the toolbar:
 // PDFAppEditContentMenuIds::TOOLBAR, GROUP_TOOLBAR_MODES, order 200), the panel as a canvas widget
 // entry of the place FloatingPanel (a part: it keeps no state), the highlights of the matches as a
@@ -85,10 +84,10 @@ using PDFAppEditContentFindCountPointer = std::shared_ptr<const PDFAppEditConten
 
 /// The controller of Find and Replace (the service FIND): the query, the replacement, the options, the matches
 /// of the shown page and the current one, the count in the document, the moves to the pages with matches and
-/// the replacements (zadani_jadro.md 4.7: one match, Replace All as one macro over every page with a match).
+/// the replacements (one match, Replace All as one macro over every page with a match).
 ///
 /// - The options are values of PDFAppEditContentOptions (OPTION_*: Match case, Whole words, All pages and
-///   whether the panel is shown; zadani_gui.md 4.26), the texts are kept here: a rebuild of the parts keeps
+///   whether the panel is shown), the texts are kept here: a rebuild of the parts keeps
 ///   all of them.
 /// - The matches of the shown page are searched by PDFContentTextSearch over the container of the edited
 ///   root (the text objects not hidden in the editor), again after every change of the query, of an option,

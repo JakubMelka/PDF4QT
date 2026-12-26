@@ -34,8 +34,8 @@
 namespace pdf
 {
 
-// Edit Content, stage E2, package P21 (the core of the text). Plan: zadani.md 12.4, the part
-// about reading the widths (PDFStandardFontMetrics: the widths of the glyphs of the 14 standard
+// Edit Content, stage E2, package P21 (the core of the text). Reading the widths
+// (PDFStandardFontMetrics: the widths of the glyphs of the 14 standard
 // fonts by the glyph name, read from the lines "C ... ; WX ... ; N ... ;" of the AFM files; only
 // for a Type 1 font of a standard name without /Widths; immutable after a one-time protected
 // load, read by any thread without a lock; no kerning, no bounding boxes).
@@ -47,7 +47,7 @@ namespace pdf
 // Courier-Oblique, Helvetica, Helvetica-Bold, Helvetica-BoldOblique, Helvetica-Oblique, Symbol,
 // Times-Bold, Times-BoldItalic, Times-Italic, Times-Roman, ZapfDingbats.
 
-/// The widths of the glyphs of the 14 standard fonts from the AFM files of Adobe (zadani.md 12.4).
+/// The widths of the glyphs of the 14 standard fonts from the AFM files of Adobe.
 ///
 /// Units: a width is WX of the AFM file, thousandths of the text space unit for the font size 1
 /// (the unit of /Widths, ISO 32000-2, 9.6.2.1); getCodeWidth gives w0 in text space units (WX /
@@ -80,7 +80,7 @@ public:
     /// file, which cannot be read)
     static size_t getGlyphCount(StandardFontType font);
 
-    /// The AFM widths apply to the font (zadani.md 12.4): a font of the subtype Type1 (not MMType1,
+    /// The AFM widths apply to the font: a font of the subtype Type1 (not MMType1,
     /// not TrueType, not Type 3 or Type 0) with the name of a standard font - also one of the
     /// alternative names PDFFont::createFont recognizes (ArialMT, TimesNewRomanPSMT, ...), so
     /// PDFSimpleFont::getStandardFontType is not Invalid - whose dictionary has no /Widths (no code

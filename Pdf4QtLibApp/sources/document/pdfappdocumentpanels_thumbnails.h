@@ -72,8 +72,8 @@ public:
 };
 
 /// Pages of the thumbnails (one row per page). The picture of a page (PixmapRole)
-/// is asked only for the painted rows (as the Editor, newapp/step3_large_documents.md):
-/// a page, whose picture is not in QPixmapCache, is requested from the scheduler
+/// is asked only for the painted rows (as the Editor): a page, whose picture is not in
+/// QPixmapCache, is requested from the scheduler
 /// of the panel and painted as the placeholder of the Thumbnail item until the
 /// picture is ready. The keys of QPixmapCache contain the id of the document, a
 /// generation unique in the process (a new one for every change of the document
@@ -155,7 +155,7 @@ private:
     mutable std::set<int> m_requestedPages;
 };
 
-/// Scheduler of the pictures of the thumbnails (newapp/step3_large_documents.md) of the
+/// Scheduler of the pictures of the thumbnails of the
 /// panel Thumbnails and of the page grid of the tools. Only the rows visible in the view
 /// ask for their pictures (scrolling over 2000 pages queues nothing more); the pages are
 /// rendered in parallel in the thread pool (PDFExecutionPolicy::startTask, at most

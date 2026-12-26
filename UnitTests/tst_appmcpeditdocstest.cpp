@@ -22,9 +22,9 @@
 
 // Edit Content, stage E6, package P61c: the documentation of the assistant for the MCP tool "edit"
 // (resources/mcp/docs/tools/edit.md), checked against the behavior - every example validates and runs (the contract
-// 6 of pdfappmcpcontent.h; the rows of the package are named there and in GUI_overhaul/phase2_briefs/pe6_p61c.md).
-// The section of the second action, page-numbers (Add Page Numbers), is checked against its own runs by
-// UnitTestsAppMcpEditPageNumbers; the rows here keep its place in the file and its generated reference.
+// 6 of pdfappmcpcontent.h; the rows of the package are named there). The section of the second action, page-numbers
+// (Add Page Numbers), is checked against its own runs by UnitTestsAppMcpEditPageNumbers; the rows here keep its place
+// in the file and its generated reference.
 //
 // The program runs with the tool Edit Content registered (as the application registers it, PDFAppBuiltinTools::
 // registerAll) from initTestCase, BEFORE the first read of the static resources: they are made once in a process.

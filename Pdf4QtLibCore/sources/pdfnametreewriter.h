@@ -35,8 +35,7 @@ namespace pdf
 class PDFDocumentBuilder;
 
 // Edit Content, stage E5, package P51 (the skeleton K5 wrote the declaration and a body, which writes a valid tree of
-// one node). Plan: zadani_jadro.md 4.12 (writing: /IDTree); zadani.md 11.2 (new code - the core had no writer of a
-// name tree, pdfnametreeloader.h reads only).
+// one node).
 //
 // The contract (ISO 32000-2:2017, 7.9.6, Table 36):
 //   - the keys are strings, written as string objects with the bytes of the map key unchanged (no encoding: the key

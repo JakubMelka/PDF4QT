@@ -21,10 +21,10 @@
 // SOFTWARE.
 
 // The hooks of a tool with its own model and canvas in the shell and in the application (Edit Content, stage E1;
-// GUI_overhaul/edit_tool/zadani.md KE.2, KE.3, zadani_gui.md 4.20, 4.21, 4.25): the own undo target, the commands
-// of the document routed into the tool, the question before the document is saved, the icon check buttons of the
-// panel builder, the priority of the labels of the toolbar and the image filter of the file dialogs. A test GUI
-// overrides each hook; a tool, which overrides none, behaves as before.
+// KE.2, KE.3): the own undo target, the commands of the document routed into the tool, the question before the
+// document is saved, the icon check buttons of the panel builder, the priority of the labels of the toolbar and the
+// image filter of the file dialogs. A test GUI overrides each hook; a tool, which overrides none, behaves as
+// before.
 
 #include "appasyncdialogs.h"
 #include "apptoolshellfixture.h"
@@ -613,7 +613,7 @@ void AppToolHooksTest::ownUndoTarget()
 
 void AppToolHooksTest::routedCommands()
 {
-    // zadani_gui.md 4.20, way 2: the tab asks the shown page first. Enabled = the tool executes the command,
+    // The tab asks the shown page first. Enabled = the tool executes the command,
     // Disabled = nobody does, NotHandled = the handler of the document as without the hook.
     pdftest::NestedEventLoopGuard loopGuard;
     AppToolShellFixture fixture;
@@ -1111,7 +1111,7 @@ void AppToolHooksTest::applyAndSaveStoppedRun()
 
 void AppToolHooksTest::applyAndSaveRetriedAfterFailure()
 {
-    // R8-1 (zadani_gui.md 4.21, KE.3; the owner's rule "every choice of the user holds"): Apply and Save, the run fails,
+    // R8-1 (KE.3; the owner's rule "every choice of the user holds"): Apply and Save, the run fails,
     // the GUI continues the same run (PDFDocumentToolShell::retryRun - Skip Page of Edit Content after the errors of
     // writing): Keep in This Tab of its result saves the document, as the choice said
     pdftest::NestedEventLoopGuard loopGuard;
@@ -1276,7 +1276,7 @@ void AppToolHooksTest::saveQuestionOfReadOnlyFile_data()
 
 void AppToolHooksTest::saveQuestionOfReadOnlyFile()
 {
-    // R3-4, zadani.md KE.3: a file, which Save can never write (read-only), keeps Save disabled as without the tool -
+    // R3-4, KE.3: a file, which Save can never write (read-only), keeps Save disabled as without the tool -
     // the question enables Save only for a document Save could save once changed; Save As asks the question and saves
     // elsewhere. A file made read-only while the question is open: both save choices go the flow of the application
     // for such a file - the error of the saver, whose Save As writes the copy (the document of the user, or the result
@@ -1375,7 +1375,7 @@ void AppToolHooksTest::autoRefreshDeferredByTool_data()
 
 void AppToolHooksTest::autoRefreshDeferredByTool()
 {
-    // R3-6, zadani_gui.md 4.21: the automatic refresh does not reload the document of the tab from its changed file
+    // R3-6: the automatic refresh does not reload the document of the tab from its changed file
     // while the open tool says its work belongs to this version (Edit Content: its edits); the file is checked again
     // and reloaded after it stops saying so. A tool without the hook: the document is reloaded at once, as before.
     QFETCH(bool, isDeferring);
@@ -1459,7 +1459,7 @@ void AppToolHooksTest::toolWithoutHooksSavesAsBefore()
 
 void AppToolHooksTest::builderButtons()
 {
-    // zadani_gui.md 4.20, 4.25; edit-content-v2 1647:21313: the tools are icon buttons ("Toolbar button" 190:538,
+    // edit-content-v2 1647:21313: the tools are icon buttons ("Toolbar button" 190:538,
     // 36 x 36, the icon 20) of one exclusive group at every width of the toolbar, their name is the tooltip; the
     // toggle Preview is a button with a text ("Toolbar menu button" 190:577, the icon 18)
     AppToolShellFixture fixture;
@@ -1571,7 +1571,7 @@ void AppToolHooksTest::builderButtons()
 
 void AppToolHooksTest::labelPriority()
 {
-    // The owner's decisions (zadani.md chapter 10, 2026-12-24): in a narrow window Tutorial becomes an icon first
+    // The owner's decisions: in a narrow window Tutorial becomes an icon first
     // (level 1), then the labels of Find, View, Preview and Clear Page go - before the title goes (level 2) and before
     // the other actions lose theirs (level 3). The step of the labels is no level.
     AppToolShellFixture fixture;

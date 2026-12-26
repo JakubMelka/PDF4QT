@@ -21,8 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E0, package P02 (tree and state): the path as plain data, the node, the
-// container with the index of its nodes and the editor of a container
-// (GUI_overhaul/edit_tool/zadani_jadro.md 4.2, zadani_overeni.md 6.2).
+// container with the index of its nodes and the editor of a container.
 
 #include "pdfcontentnode.h"
 
@@ -1510,7 +1509,7 @@ PDFContentOperationSpan PDFContentContainerEditor::Impl::appendClosingOperations
 
 void PDFContentContainerEditor::Impl::closeUnclosedNodes()
 {
-    // zadani_jadro.md 4.4, R-7: a missing Q, ET or EMC is not added, until the node is changed.
+    // R-7: a missing Q, ET or EMC is not added, until the node is changed.
     // The change, which makes the missing operator matter, is an operation written behind the
     // end of the node (it would be read inside of the node: in its graphics state, in its
     // marked-content sequence, in its text object) or a wrap of the node (its Q would end the

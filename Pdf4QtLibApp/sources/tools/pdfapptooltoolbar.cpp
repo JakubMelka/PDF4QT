@@ -590,7 +590,7 @@ void PDFAppToolToolbar::updateCollapse()
     m_isUpdatingCollapse = true;
 
     // Everything shown first, then Tutorial as an icon (the owner's decision of 2026-12-24: before a button of the tool
-    // loses its text). The step between the levels 1 and 2 (his decision of zadani.md chapter 10): the texts of the
+    // loses its text). The step between the levels 1 and 2 (his decision): the texts of the
     // buttons with NARROW_FIRST_PROPERTY go, and the further levels are tried only when that is not enough - with
     // those texts hidden for good (monotonic). Without such a button the step changes nothing.
     int level = H::Full;

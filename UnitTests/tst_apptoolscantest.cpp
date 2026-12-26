@@ -20,10 +20,9 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The page of Scan to PDF (convert.scan; GUI_overhaul/newapp_tools_scan.md 6.6, 7, 9.2) over the fake scanner: the whole
-// way from the search to the document in both hosts, the workspace of the parts (settings, pages, history, preview),
-// two tabs, the leave during a scan, the changes of the language and of the document meanwhile. The packages S4 - S6
-// add their rows here.
+// The page of Scan to PDF (convert.scan) over the fake scanner: the whole way from the search to the document in both
+// hosts, the workspace of the parts (settings, pages, history, preview), two tabs, the leave during a scan, the changes
+// of the language and of the document meanwhile. The packages S4 - S6 add their rows here.
 
 #include "appasyncdialogs.h"
 #include "apptoolowntabfixture.h"

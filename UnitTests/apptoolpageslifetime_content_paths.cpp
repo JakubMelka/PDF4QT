@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // The lifetime scenarios of Edit Content, stage E3, package P34 (the eyedropper, the row of the operations with
-// paths of the card Arrange; zadani_overeni.md 8, zadani_gui.md 4.14, 4.16):
+// paths of the card Arrange):
 //  - contentpaths: the two squares of the document of the layers selected, Unite by the button of the card Arrange
 //    (a command from the event loop, the stack built again), Undo by the session, the eyedropper started for the fill,
 //    the pointer over a square, a click and a Shift+click (SetAppearance), a change of the language while the

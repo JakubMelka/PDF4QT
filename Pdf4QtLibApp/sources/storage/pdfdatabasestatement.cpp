@@ -383,7 +383,7 @@ PDFDatabaseTransaction::~PDFDatabaseTransaction()
 int PDFDatabaseTransaction::executeWithRetry(const char* sql)
 {
     // The busy handler has waited for the busy timeout already, the operation is
-    // tried once more (newapp_storage.md 2), then the error is reported
+    // tried once more, then the error is reported
     int result = sqlite3_exec(m_handle, sql, nullptr, nullptr, nullptr);
     if ((result & 0xFF) == SQLITE_BUSY)
     {

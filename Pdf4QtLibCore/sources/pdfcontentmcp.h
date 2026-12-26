@@ -41,11 +41,11 @@ class PDFContentLayersModel;
 class PDFContentStructureModel;
 
 // Edit Content: what a script of operations and a listing are for an assistant (the action "content" of the tool
-// "edit" of MCP; GUI_overhaul/edit_tool/zadani_overeni.md 7.1, zadani_jadro.md 4.5, 4.6). The core side: the tool
-// PDFDocumentToolContent (pdfdocumenttool_content.h) with PDFContentJson (pdfcontentjson.h) runs it, the bridge of the
-// application (Pdf4QtLibApp/sources/mcp/pdfappmcpcontenttool.h) asks the user. This header is the contract of the
-// three core parts: the mode list (1), the mode apply (2) and the images and fonts of a script (3). A sentence here
-// is what a correct body does; where it says AS TODAY, the code exists and only its rows are new.
+// "edit" of MCP). The core side: the tool PDFDocumentToolContent (pdfdocumenttool_content.h) with PDFContentJson
+// (pdfcontentjson.h) runs it, the bridge of the application (Pdf4QtLibApp/sources/mcp/pdfappmcpcontenttool.h) asks the
+// user. This header is the contract of the three core parts: the mode list (1), the mode apply (2) and the images and
+// fonts of a script (3). A sentence here is what a correct body does; where it says AS TODAY, the code exists and only
+// its rows are new.
 //
 // Who may send what is decided HERE and in the bridge, never by the caller: the core cannot tell an assistant from
 // any other sender of the parameter "operations", so every rule below holds for EVERY script.
@@ -507,8 +507,8 @@ class PDFContentStructureModel;
 // FONTS. A new text (add_text) and a changed font (set_text_properties) name a font of THE SYSTEM by its family:
 // "fontFamily" (optional; with "bold" and "italic"), the request PDFContentFontRequest of the card Text. No
 // operation names a font of the document: a text typed into an existing text object is written in the font of its
-// place, when that font has the glyph, its code and its width, else in a fallback font of the session (the three
-// steps of zadani_jadro.md 4.7; AS TODAY). Without "fontFamily" the default font of the system is used.
+// place, when that font has the glyph, its code and its width, else in a fallback font of the session (the three steps
+// of pdfcontentcommands_text.h; AS TODAY). Without "fontFamily" the default font of the system is used.
 //   - A family, which is not installed on this computer (QFontDatabase::hasFamily; the check is made by the run of
 //     a script, in its thread, before the operation is executed): the operation is NOT refused - the font provider
 //     substitutes as it does for the card - and the data of the result name it: "fontsNotInstalled": [ { "index":

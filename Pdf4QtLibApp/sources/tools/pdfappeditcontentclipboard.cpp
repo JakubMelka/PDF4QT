@@ -509,7 +509,7 @@ public:
         data.nodes = nodes;
         data.plainText = getText(context, nodes);
 
-        // The content itself (FX5, zadani_gui.md 4.22: the whole data at the copy), so the paste works after Cut, in
+        // The content itself (FX5: the whole data at the copy), so the paste works after Cut, in
         // another document, after the tool was closed and in another instance. R11-3: in the default space of the page
         // as the box is (the matrix of the entered form). R11-11: the bytes are written once.
         const QTransform containerToPage = PDFAppEditContentGeometryHelper::getContainerToPageMatrix(*context->getSession(), nodes.front().container, context->getIsolationPath()).value_or(QTransform());
@@ -595,7 +595,7 @@ public:
             return;
         }
 
-        // Stage E3 (zadani_gui.md 4.22: "an image -> AddImage"): a picture of another application, at the center of the
+        // Stage E3 ("an image -> AddImage"): a picture of another application, at the center of the
         // visible part - only when the clipboard has no plain text: a spreadsheet or an office application puts its
         // text and a picture of it, and the text wins. Hostile input: the bytes of the picture (an SVG under any name
         // too) are read by the service of the images in its worker, an SVG through its check pass, never by a decoder
@@ -663,7 +663,7 @@ public:
 // ---------------------------------------------------------------- the entries of this file (registerParts)
 
 /// Cut, Copy, Paste, Paste in Place of the context menu (edit-content-v2-objects-context-menu) and of the commands of the
-/// application edit.cut, edit.copy, edit.paste, edit.pasteInPlace (zadani_gui.md 4.20, way 2; 4.22)
+/// application edit.cut, edit.copy, edit.paste, edit.pasteInPlace
 class PDFAppEditContentClipboardActionEntry : public PDFAppEditContentDescribedActionEntry
 {
 public:
@@ -765,7 +765,7 @@ private:
     Kind m_kind;
 };
 
-/// A plain text dropped onto the canvas from outside (zadani_gui.md 4.16, 4.22): a new text at the point
+/// A plain text dropped onto the canvas from outside: a new text at the point
 class PDFAppEditContentClipboardDropEntry : public PDFAppEditContentDropEntry
 {
 public:

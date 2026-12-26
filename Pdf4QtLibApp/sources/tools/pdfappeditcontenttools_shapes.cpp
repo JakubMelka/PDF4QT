@@ -66,7 +66,7 @@ class PDFAppEditContentShapeToolsHelper
 public:
     PDFAppEditContentShapeToolsHelper() = delete;
 
-    /// The size of a node mark (7 x 7 px, section 0 of pe3_figma_texts.md) and of the start corner (8 px)
+    /// The size of a node mark (7 x 7 px) and of the start corner (8 px)
     static constexpr qreal NODE_SIZE = 7.0;
     static constexpr qreal START_CORNER_SIZE = 8.0;
 
@@ -331,7 +331,7 @@ public:
 
     virtual bool keyPress(QKeyEvent* event) override
     {
-        // Enter places the shape in the middle of the visible part (zadani_gui.md 4.23: every creation by the keyboard)
+        // Enter places the shape in the middle of the visible part (every creation by the keyboard)
         if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && !m_isPressed)
         {
             const PDFAppEditContentView* view = getContext()->getView();

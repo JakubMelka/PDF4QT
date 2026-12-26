@@ -648,7 +648,7 @@ void DocumentToolMergeTest::blankSizes()
 
 void DocumentToolMergeTest::blankValidation()
 {
-    // A value, which an assistant gives and which would be ignored, is an error (newapp_mcp.md 6)
+    // A value, which an assistant gives and which would be ignored, is an error
     Blank tool;
     QVERIFY(tool.checkGivenParameters(parameters({ { "pageSize", QStringLiteral("a4") }, { "orientation", QStringLiteral("landscape") } })).empty());
     QVERIFY(tool.checkGivenParameters(parameters({ { "pageSize", QStringLiteral("custom") }, { "width", 100.0 }, { "height", 100.0 } })).empty());

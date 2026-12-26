@@ -47,11 +47,9 @@ class PDFAppEditContentAccessibleObjects;
 class PDFAppEditContentContext;
 class PDFAppEditContentScene;
 
-// Edit Content, stage E1, package P11 (canvas). Plan: zadani_gui.md 4.15 (view, overlays over
-// the view), 4.16 (events of the tools, drag out of the canvas, drops), 4.20 (keys of the
-// canvas, way 1), 4.23 (accessibility).
+// Edit Content, stage E1, package P11 (canvas).
 
-/// The view of the canvas: one page (zadani_gui.md 4.15).
+/// The view of the canvas: one page.
 ///
 /// - /Rotate of the page is shown by the rotation of the view; the coordinate fields and the
 ///   rulers show the page space, which is not rotated. The background is the token BgTrack.
@@ -70,9 +68,9 @@ class PDFAppEditContentScene;
 ///   fire here): the view accepts their ShortcutOverride and turns the key press into
 ///   PDFAppEditContentContext::handleApplicationCommand of the command, whose current shortcut it
 ///   is (PDFAppContext::getCommandRegistry: a shortcut rebound by the user is followed), when the
-///   context answers Enabled for it; else the key goes to the controller as above
-///   (pe1_skeleton_notes.md 8.2, 11). The keys of the tool entries and the canvas keys of the
-///   action entries of the registry are asked first: the tool's own keys win on its canvas (R6-6:
+///   context answers Enabled for it; else the key goes to the controller as above.
+///   The keys of the tool entries and the canvas keys of the action entries of the registry are
+///   asked first: the tool's own keys win on its canvas (R6-6:
 ///   P is Preview there; view.fitPage stays reachable by the menu and the status bar).
 /// - Typing (stage E2, PDFAppEditContentTypingItem, PDFAppEditContentScene::beginTyping): while
 ///   the typing item is the focus item of the scene, a ShortcutOverride of a key its
@@ -120,7 +118,7 @@ public:
     qreal getZoom() const;
     void setZoom(qreal zoom);
 
-    /// The commands of the application routed to the tool (zadani_gui.md 4.20, way 2): the steps
+    /// The commands of the application routed to the tool: the steps
     /// of the zoom of the application, Ctrl+0 = 100 %, the fits of the paper
     void zoomIn();
     void zoomOut();
@@ -153,7 +151,7 @@ public:
     static constexpr int FIT_MARGIN = 16;
 
     /// The command of the application of the scope Canvas, whose current shortcut is the key of the
-    /// event (pe1_skeleton_notes.md 8.2); empty = none
+    /// event; empty = none
     QString getCanvasCommand(const QKeyEvent* event) const;
 
     /// The request of a picture of Preview for the visible part of the paper (an invalid request
@@ -162,8 +160,8 @@ public:
 
     /// The heights (pixels) of the overlays of the canvas over the top edge (the bar of the group,
     /// the floating panels, the mode label) and over the bottom edge (the notice) of the view: the
-    /// scroll range grows by them, so the edges of the paper can be scrolled into the clear area
-    /// (zadani_gui.md 4.15). PDFAppEditContentCanvas sets them when it places the overlays.
+    /// scroll range grows by them, so the edges of the paper can be scrolled into the clear area.
+    /// PDFAppEditContentCanvas sets them when it places the overlays.
     void setOverlayMargins(int top, int bottom);
 
     /// Stage E3 (the frame -grid-rulers): the strips of the rulers over the top edge and over the leading edge of
@@ -175,7 +173,7 @@ public:
     int getRulerLeadingMargin() const { return m_rulerLeading; }
     int getRulerTopMargin() const { return m_rulerTop; }
 
-    /// The announcement of the selection and of the mode for the assistive technologies (zadani_gui.md 4.23, contract 9
+    /// The announcement of the selection and of the mode for the assistive technologies (contract 9
     /// item 3 of pdfappeditcontentaccessibility.h): one event per turn of the event loop (more changes in one turn are
     /// one announcement). A change of the selection announces the description of the canvas
     /// (PDFAppEditContentAccessibility::getSelectionDescription: "Path selected. Select tool."); a change of the mode -
@@ -315,8 +313,8 @@ private:
 
 /// The canvas page of the tool (PDFDocumentToolGUI::createCanvasPage): the view, the widgets of
 /// the canvas widget entries of the registry around it (rulers, the bar of the group), the label
-/// of the mode at the top left and the place of the notice at the bottom edge (zadani_gui.md
-/// 4.15 "overlays over the view"; the order from the top: ruler, bar, mode label).
+/// of the mode at the top left and the place of the notice at the bottom edge (the
+/// order from the top: ruler, bar, mode label).
 ///
 /// The canvas registers itself at the context (PDFAppEditContentContext::setCanvas) in its
 /// constructor. The notice widget is made by P14 and given by setNoticeWidget: the canvas only

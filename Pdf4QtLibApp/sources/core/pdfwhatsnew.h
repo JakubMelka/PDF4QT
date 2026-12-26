@@ -63,7 +63,7 @@ public:
     QString description;
 };
 
-/// One release of What's New (newapp_whatsnew.md 2): the header, the overview,
+/// One release of What's New: the header, the overview,
 /// highlights, new tools (ids of the tool catalog), fixed issues and the free
 /// Markdown of the full release notes
 class PDF4QTLIBAPPSHARED_EXPORT PDFWhatsNewRelease
@@ -131,7 +131,7 @@ public:
     QString toString() const;
 };
 
-/// Parser of a What's New file (newapp_whatsnew.md 2, fixed form): a pure function
+/// Parser of a What's New file (fixed form): a pure function
 /// text -> release and errors with their lines. No GUI, no network; the icons and
 /// the tools are checked by the functions of the options.
 class PDF4QTLIBAPPSHARED_EXPORT PDFWhatsNewParser

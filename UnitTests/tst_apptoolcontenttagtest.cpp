@@ -28,7 +28,7 @@
 // The documents are built here: one page [0 0 200 200] with filled rectangles in marked-content sequences and a
 // structure tree given element by element (ISO 32000-2, 14.7.2, 14.7.5: /K of an element holds MCIDs of the page and
 // child elements; /ParentTree maps (key 0, MCID) to the element). Expected values come from these documents and from
-// the frames (pe5_figma_texts.md), never from a run.
+// the frames, never from a run.
 //
 // The core writes the classification of the content, the queries of the table and the commands; a row, which needs
 // one, first probes the function on the document of the row and fails with its name when the core answers nothing.
@@ -663,7 +663,7 @@ private Q_SLOTS:
     void orderDragCanceledByModelChange();
     void orderClickSelectsTag();
 
-    // After the reviews R26, R27 (pe5_fix.md, FX32)
+    // After the reviews R26, R27 (FX32)
     void tagNodesOneWalkForManyTags();
     void tagCardEscRestoresFields();
     void tagCardFocusTexts();
@@ -676,7 +676,7 @@ private Q_SLOTS:
     void orderNumberTextLocale();
     void orderDragStatusText();
 
-    // After the reviews R29, R30 (pe5_fix2.md, FX33)
+    // After the reviews R29, R30 (FX33)
     void tableHeadersOwnSequenceText();
     void tableHeadersTextLines();
     void tableHeadersTextCost();
@@ -942,7 +942,7 @@ void AppToolContentTagTest::tagCardRemoveTag()
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-//  The group Table (zadani.md 12.8)
+//  The group Table
 // ---------------------------------------------------------------------------------------------------------------------
 
 void AppToolContentTagTest::tableGroupShown()
@@ -969,7 +969,7 @@ void AppToolContentTagTest::tableGroupShown()
 void AppToolContentTagTest::tableHeadersChoice()
 {
     // Cell 1 of the outer table: the header cells of the same table are offered, Inner of the nested table is not; the
-    // text of a row (zadani.md 12.8, R27-4): the text of the content of the cell ("Name"), else /Alt ("Value": the cell
+    // text of a row (R27-4): the text of the content of the cell ("Name"), else /Alt ("Value": the cell
     // holds a path), one line of 48 characters then "…"
     TagTestSetup setup(TagTestFixtures::table());
     QVERIFY(setup.open());
@@ -990,7 +990,7 @@ void AppToolContentTagTest::tableHeadersChoice()
     QCOMPARE(texts, QStringList({ QStringLiteral("Name"), QStringLiteral("Value"), QStringLiteral("Quarterly revenue of the region in thousands of…") }));
 
     // The rows share the object name; the accessible identifier (the AutomationId of UI Automation) tells them apart
-    // (pe6_a6_objectnames.md, D2): the index of the row
+    // (D2): the index of the row
     QCOMPARE(identifiers, QStringList({ QStringLiteral("editContentTagHeader-0"), QStringLiteral("editContentTagHeader-1"), QStringLiteral("editContentTagHeader-2") }));
 }
 

@@ -20,8 +20,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Recognize Text (convert.ocr) in the application, stage O1 (GUI_overhaul/ocr_tool/plan.md): the skeleton of the page.
-// The expected texts are the texts of the frames convert-ocr* (GUI_overhaul/ocr_tool/navrh.md: the table of the confirm
+// Recognize Text (convert.ocr) in the application, stage O1: the skeleton of the page.
+// The expected texts are the texts of the frames convert-ocr* (the table of the confirm
 // button 3.2, the status texts 3.1, the frames 1 convert-ocr-tabs-tooltip, 111 convert-ocr-close-unsaved, 116
 // convert-ocr-no-engine); the expected stages of the features are the stages of the plan. The rows of a real job use the
 // test engine of the core (PDFOCRTestEngineFactory); no row reads a model or a file outside of its temporary folder
@@ -909,7 +909,7 @@ void AppToolOcrTest::phaseButtonTable_data()
     QTest::addColumn<QString>("stopText");
     QTest::addColumn<bool>("isStopEnabled");
 
-    // navrh.md 3.2 and the toolbar table 1.2 (rows 11, 12): the text with its counts, the icon, Primary / the Secondary
+    // The confirm button of each phase: the text with its counts, the icon, Primary / the Secondary
     // variant while it reads Stop, Cancel hidden while a recognition or an apply runs. The Stop with its count is the
     // shell's own Stop button (owner 2026-12-16): the confirm button takes no press then
     const QString none;
@@ -972,8 +972,8 @@ void AppToolOcrTest::phaseButtonTable()
 
 void AppToolOcrTest::statusTexts()
 {
-    // navrh.md 3.1 (setup, preparing) and frame 116 (no engine); the default text names Review only
-    // while its tab is built (R10b-13)
+    // The status texts of setup and preparing, and frame 116 (no engine); the default text names
+    // Review only while its tab is built (R10b-13)
     pdf::PDFAppOcrConfirmFacts facts;
     facts.isEngineAvailable = true;
     facts.isReviewShown = true;
@@ -1045,7 +1045,7 @@ void AppToolOcrTest::statusTexts()
     facts.phase = PDFOCRPhase::Stopping;
     QCOMPARE(pdf::PDFAppOcrPhaseTexts::getStatusText(facts), QStringLiteral("Stopping: the pages in work are being finished"));
 
-    // A result has no text of its own (navrh.md 3.1); the write is the shell's run with its own status
+    // A result has no text of its own; the write is the shell's run with its own status
     for (const PDFOCRPhase phase : { PDFOCRPhase::Result, PDFOCRPhase::Applying })
     {
         facts.phase = phase;
@@ -1057,7 +1057,7 @@ void AppToolOcrTest::featureStagesAndHiddenRule()
 {
     using F = PDFAppOcrFeature;
 
-    // The stages of the plan (GUI_overhaul/ocr_tool/plan.md): O1 the frame, O2 scan -> PDF, O3 the review, O4 regions,
+    // The stages of the plan: O1 the frame, O2 scan -> PDF, O3 the review, O4 regions,
     // outputs, project and export, O5 the languages, O7 the release (the tutorial)
     const std::vector<std::pair<F, int>> stages =
     {
@@ -4339,7 +4339,7 @@ void AppToolOcrTest::applyErrorDialogTexts()
 
 void AppToolOcrTest::statusTextsOfTheFacts()
 {
-    // R10c-13: the status texts of navrh.md 3.1 for the frames 18, 43, 44, 56, 89, 114, 115 and 117, each from the
+    // R10c-13: the status texts for the frames 18, 43, 44, 56, 89, 114, 115 and 117, each from the
     // fact that makes it true - first the pure texts, then the facts through the tool
     using Texts = pdf::PDFAppOcrPhaseTexts;
     pdf::PDFAppOcrConfirmFacts facts;
@@ -4549,7 +4549,7 @@ void AppToolOcrTest::removalOnRestrictedDocument()
 }
 
 // -------------------------------------------------------------------------
-// Stage O3 (WIRE): the review connected (GUI_overhaul/phase2_briefs/ocr_o3_wire.md)
+// Stage O3 (WIRE): the review connected
 // -------------------------------------------------------------------------
 
 int AppToolOcrTest::countWords(const pdf::PDFOCRDocumentState* state)

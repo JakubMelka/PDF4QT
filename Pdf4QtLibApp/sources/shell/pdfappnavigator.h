@@ -39,7 +39,7 @@ class PDFAppDocumentTab;
 class PDFAppMainWindow;
 class PDFAppPage;
 
-/// The only way to show a route (newapp_navigation.md 2): navigate(route, mode)
+/// The only way to show a route: navigate(route, mode)
 /// decides the tab, creates the page by the factory of the route table, shows
 /// Page Not Found for an unknown route, an unknown parameter or a page, which is
 /// not implemented yet, highlights the item of the navigation, updates the

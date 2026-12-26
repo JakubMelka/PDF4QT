@@ -390,7 +390,7 @@ private slots:
     void regionOverWordsOfBlock();
     void runtimeSetLease();
     void modelDependenciesAndCompatibility();
-    // [tests: extensions of OCR_PLAN.md]
+    // [tests: extensions of OCR]
     void dictionaryInformation();
     void tesseractDictionaryInformation();
     void structuredExport();
@@ -6921,7 +6921,7 @@ void OCRTest::modelDependenciesAndCompatibility()
 }
 
 // -------------------------------------------------------------------------
-// Extensions of OCR_PLAN.md
+// Extensions of OCR
 // -------------------------------------------------------------------------
 
 PDFDocument OCRTest::createScanDocument(const PageSpec& spec)
@@ -7211,8 +7211,8 @@ void OCRTest::tesseractDictionaryInformation()
     QCOMPARE(dictionaryWord->text, QStringLiteral("document"));
     QCOMPARE(number->text, QStringLiteral("2026"));
 
-    // The LSTM recognizer reports the dictionary match of the word (the probe of
-    // chapter 4 of OCR_PLAN.md), numbers are not judged
+    // The LSTM recognizer reports the dictionary match of the word, numbers are
+    // not judged
     QCOMPARE(dictionaryWord->inDictionary, std::optional<bool>(true));
     QCOMPARE(unknownWord->inDictionary, std::optional<bool>(false));
     QVERIFY(!number->inDictionary.has_value());
@@ -8957,7 +8957,7 @@ void OCRTest::perspectiveCorrection()
 }
 
 // -------------------------------------------------------------------------
-// Phase 7 of OCR_PLAN.md: recognition of a document without a user interface
+// Recognition of a document without a user interface
 // -------------------------------------------------------------------------
 
 void OCRTest::documentRunner()

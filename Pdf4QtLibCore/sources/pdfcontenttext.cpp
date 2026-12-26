@@ -20,14 +20,13 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content, stage E2, package P21 (the core of the text): the model of a text object
-// (zadani_jadro.md 4.7).
+// Edit Content, stage E2, package P21 (the core of the text): the model of a text object.
 //
 // The positions of the items follow ISO 32000-2, 9.4.4: the start of a show is the text matrix the
 // tree builder computed from Td, TD, Tm, T*, ' and " (it does not depend on the widths: these
 // operators set the text line matrix), the items of a show move by tx = ((w0 - Tj / 1000) x Tfs +
-// Tc + Tw) x Th with the widths of the model - the font dictionary, else the AFM files (zadani.md
-// 12.4). A show, which follows another one without a positioning operator, continues where the
+// Tc + Tw) x Th with the widths of the model - the font dictionary, else the AFM files.
+// A show, which follows another one without a positioning operator, continues where the
 // model's previous show ended (the tree builder moved it by its own advances, which lack the AFM
 // widths).
 
@@ -1624,7 +1623,7 @@ std::optional<PDFReal> PDFContentTextModel::getWidth(const PDFFont* font, const 
     layoutCode.cid = cid;
 
     // The one width of a glyph of the layout, the tree builder and the display: the dictionary, else
-    // the AFM files (zadani.md 12.4)
+    // the AFM files
     return PDFContentTextLayout::getWidth(font, layoutCode);
 }
 

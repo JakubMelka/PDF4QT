@@ -21,9 +21,8 @@
 // SOFTWARE.
 
 // Edit Content, stage E2, package P23: the clipboard (the own format with the whole data, plain text, Paste and
-// Paste in Place, hostile content of the clipboard) and Find and Replace of the tool (GUI_overhaul/edit_tool/
-// zadani_gui.md 4.22, the frame -text-find-replace, zadani_overeni.md 6.2 and chapter 8: the clipboard between pages,
-// after the source is closed, a damaged clipboard).
+// Paste in Place, hostile content of the clipboard) and Find and Replace of the tool (the frame -text-find-replace: the
+// clipboard between pages, after the source is closed, a damaged clipboard).
 //
 // The pages are [0 0 200 200] with the simple font /F1 of contenttestdocuments.h (no /Differences: a lowercase letter
 // is 0.4 x the font size wide). The binary form of the own format is the one of pdfappeditcontentclipboard.h; the
@@ -1076,7 +1075,7 @@ void AppToolContentClipboardTest::findPanelOfTheFrame()
     QPointer<Context> context = new Context(H::createFindDocument(), pdf::PDFCMSPointer(), registry.get(), nullptr);
     QVERIFY(H::showPage(context, 0));
 
-    // The texts of panel-find (pe2_figma_texts.md 10) word by word
+    // The texts of panel-find word by word
     QWidget host;
     host.resize(800, 600);
     pdf::PDFAppEditContentFindPanel* panel = new pdf::PDFAppEditContentFindPanel(context, &host);
@@ -1609,7 +1608,7 @@ void AppToolContentClipboardTest::findInFormsKeptByReplace()
 
 void AppToolContentClipboardTest::replacementRefusedBeforeLoading()
 {
-    // R11-6, zadani_overeni.md 6.2: a replacement with a bidirectional formatting character (U+202E) is never written - Replace
+    // R11-6: a replacement with a bidirectional formatting character (U+202E) is never written - Replace
     // All stops at the press, before any page is loaded, and says why
     using H = ClipboardTestHelper;
     const std::unique_ptr<Registry> registry = H::createRegistry();
@@ -1751,7 +1750,7 @@ void AppToolContentClipboardTest::searchOnlyWhilePanelShown()
 
 void AppToolContentClipboardTest::currentMatchAnnounced()
 {
-    // R11-18 (zadani_gui.md 4.23): a new current match is announced, also when the selection stays the same text object;
+    // R11-18: a new current match is announced, also when the selection stays the same text object;
     // R13-5: through the one announcement per turn of the canvas, the match part of the counter line only (no note, no
     // count of the document) - one announcement per Next; the status text of the frame -text-find-replace while the panel
     // is shown (item 15)

@@ -212,8 +212,8 @@ pdf::PDFAppDocumentTab* AppMcpProtectTest::openDocument(AppMcpFixture& fixture, 
 
 void AppMcpProtectTest::secretConfirmationContract()
 {
-    // R5-12: the confirmation waits at most 2 minutes, as the password screen of files.open
-    // (newapp_mcp.md); a call, which ends without the user, ends it Withdrawn - once, the values are
+    // R5-12: the confirmation waits at most 2 minutes, as the password screen of files.open;
+    // a call, which ends without the user, ends it Withdrawn - once, the values are
     // never given after that
     QCOMPARE(pdf::PDFAppMcpSecretConfirmation::TIMEOUT, 2 * 60 * 1000);
     QCOMPARE(pdf::PDFAppMcpSecretConfirmation::getTimeout(), 2 * 60 * 1000);

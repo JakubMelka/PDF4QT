@@ -350,7 +350,7 @@ public:
 
     ~ContentPerformanceFixture()
     {
-        // The window with the canvas first (a part), then the context (order 2 of zadani_gui.md 4.14)
+        // The window with the canvas first (a part), then the context (order 2 of the destruction)
         pdf::PDFDeferredDeletion::retire(window.data());
         pdf::PDFDeferredDeletion::retire(context.data());
         pdf::PDFDeferredDeletion::flush();
@@ -534,7 +534,7 @@ private Q_SLOTS:
 
 void AppToolContentPerformanceTest::complexPageLimits()
 {
-    // The limits of the complex page (zadani.md 12.1, QE.10) stay, until a measurement gives a reason to move one
+    // The limits of the complex page (QE.10) stay, until a measurement gives a reason to move one
     // and the owner decides (contract 8): a change of a constant fails here and is explained in the report
     QCOMPARE(pdf::PDFAppEditContentScene::COMPLEX_PAGE_OBJECTS, size_t(20000));
     QCOMPARE(pdf::PDFAppEditContentScene::COMPLEX_PAGE_PATH_SEGMENTS, size_t(500000));
@@ -696,7 +696,7 @@ void AppToolContentPerformanceTest::zoomAndScrollBuildNothing()
 
 void AppToolContentPerformanceTest::dragOfManyUsesOutline()
 {
-    // zadani_gui.md 4.24: a drag of more than GESTURE_ITEM_LIMIT (500) items shows the common outline only - all 2 000
+    // A drag of more than GESTURE_ITEM_LIMIT (500) items shows the common outline only - all 2 000
     // selected: outline only, and the steps of the drag build no item; 400 selected (under the limit): the items move
     using Documents = ContentPerformanceDocuments;
     ContentPerformanceFixture fixture(Documents::createRectangles(2000));

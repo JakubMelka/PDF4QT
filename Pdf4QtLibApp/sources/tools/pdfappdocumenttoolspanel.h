@@ -63,7 +63,7 @@ class PDFToolShortcut;
 /// A tool opens on the document of the view (/document/{id}/tool/{toolId}); a tool
 /// without a document (Images to PDF, Blank PDF, Manage Certificates) opens its
 /// page /tools/{toolId} in the Home tab. A locked document disables the tools,
-/// which would change it (tools.md 4.7), with the reason in the tooltip.
+/// which would change it, with the reason in the tooltip.
 ///
 /// The panel reads the pins and the use of the tools from the database, when it
 /// opens and, while it is open, after a notification of another connection
@@ -109,7 +109,7 @@ public:
     std::vector<PDFRecentToolRow*> getRecentRows() const;
     std::vector<PDFAppSearchResultRow*> getResultRows() const;
 
-    /// The closest tools of a search without a result (O25, tools.md 9.1 point 4):
+    /// The closest tools of a search without a result (O25):
     /// up to three available tools below the text of no results, the best first
     std::vector<PDFAppSearchResultRow*> getNearestRows() const;
     PDFLabel* getNearestCaption() const { return m_nearestCaption.data(); }

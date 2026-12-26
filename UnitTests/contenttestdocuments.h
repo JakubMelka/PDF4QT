@@ -1530,7 +1530,7 @@ public:
     ///   1 0 0 1 (upright), -1 0 0 1 (mirrored left to right), 1 0 0 -1 (mirrored top to bottom),
     ///   -1 0 0 -1 (turned by 180 degrees), 0 1 -1 0 (turned by 90 degrees), 0 -1 1 0 (turned by
     ///   270 degrees), 0 1 1 0 and 0 -1 -1 0 (turned and mirrored).
-    /// The old bug reports GE-413, GE-410 and GE-211 (zadani.md 4.5) were images and texts turned
+    /// The old bug reports GE-413, GE-410 and GE-211 were images and texts turned
     /// or mirrored after an edit.
     static inline std::vector<int> orientationEntries() { return { 1, 0, 0, 1, -1, 0, 0, 1, 1, 0, 0, -1, -1, 0, 0, -1, 0, 1, -1, 0, 0, -1, 1, 0, 0, 1, 1, 0, 0, -1, -1, 0 }; }
 

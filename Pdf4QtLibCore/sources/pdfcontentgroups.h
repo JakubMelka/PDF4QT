@@ -43,10 +43,9 @@ class PDFContentEditSession;
 class PDFDocument;
 class PDFOperationControl;
 
-// Edit Content, stage E4, package P43 (forms, groups, patterns, shading). Plan: zadani_jadro.md 4.10 (form XObjects),
-// 4.8 (transparency groups), 4.4 (R-2, R-5, R-6); zadani_gui.md 4.19 (the cards Shared content, Transparency);
-// zadani.md 2.9. The declarations and the comments are the contract of the package; the bodies are in
-// pdfcontentgroups.cpp, the commands in pdfcontentcommands_groups.h.
+// Edit Content, stage E4, package P43 (forms, groups, patterns, shading). Rules R-2, R-5, R-6. The declarations and the
+// comments are the contract of the package; the bodies are in pdfcontentgroups.cpp, the commands in
+// pdfcontentcommands_groups.h.
 //
 // =====================================================================================================================
 // CONTRACT 8 - FORM XOBJECTS: THE SHARED CONTAINER, THE NUMBER OF USES, A UNIQUE COPY

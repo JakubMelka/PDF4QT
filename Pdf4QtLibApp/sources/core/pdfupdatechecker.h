@@ -86,7 +86,7 @@ public:
     static QString formatDate(const QDate& date);
 };
 
-/// Check for updates (newapp_whatsnew.md 5): asks GitHub for the latest release
+/// Check for updates: asks GitHub for the latest release
 /// (QNetworkAccessManager, User-Agent PDF4QT/<version>, no cookies, no other
 /// identification), at most once a day automatically and only shows the result -
 /// nothing is downloaded or installed.

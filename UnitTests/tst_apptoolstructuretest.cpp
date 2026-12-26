@@ -819,7 +819,7 @@ void AppToolStructureTest::deletedInEachState()
 
 void AppToolStructureTest::mcpAction()
 {
-    // newapp_mcp.md 6: optimize.structure for an assistant - keep is one undo step, the steps
+    // optimize.structure for an assistant - keep is one undo step, the steps
     // of the call; at least one step; a signed document only as a copy (O31)
     using H = StructureGuiHelper;
     pdftest::AppMcpFixture fixture;

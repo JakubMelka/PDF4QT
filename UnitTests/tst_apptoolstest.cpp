@@ -823,7 +823,7 @@ void AppToolsTest::catalogLayout()
 
 void AppToolsTest::catalogMatchesFigma()
 {
-    // The 46 rows of 272:12821 (step6_figma_map.md 3): title, description, icon, subgroup, tag - and the two tools of
+    // The 46 rows of 272:12821: title, description, icon, subgroup, tag - and the two tools of
     // the OCR stages O6 and O8 (Prepare Scanned Pages, Batch Recognize Text), which have NO card in Figma: their rows
     // are the titles and the icons of their own frames (convert-prepare-scans*, convert-ocr-batch*), the descriptions
     // are texts without a frame
@@ -1373,7 +1373,7 @@ void AppToolsTest::clearFilterGoesBack()
 
 void AppToolsTest::nearestTools()
 {
-    // O25, tools.md 9.1 point 4: a search without a match offers up to three nearest
+    // O25: a search without a match offers up to three nearest
     // tools (PDFDocumentToolSearch::searchNearest) as standard tool rows
     pdftest::AppToolsFixture fixture;
     QVERIFY(!fixture.tools().setPinned(QStringLiteral("protect.timestamp"), true).isError());
@@ -1539,7 +1539,7 @@ void AppToolsTest::pinByStarAndMenu()
     pdftest::AppDocumentFixture::settle();
     QVERIFY(!page->findToolRow(QStringLiteral("pages.split"))->isPinned());
 
-    // Shift+F10 / the menu key on a row opens its menu (tools.md 9.7): the
+    // Shift+F10 / the menu key on a row opens its menu: the
     // platform sends the context menu event of the keyboard
     pdf::PDFToolRow* split = page->findToolRow(QStringLiteral("pages.split"));
     split->setFocus(Qt::TabFocusReason);

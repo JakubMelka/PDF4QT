@@ -55,7 +55,7 @@ namespace pdf
 class PDFAppEditContentContext;
 class PDFContentEditSession;
 
-// Edit Content, the GUI of the shadings (zadani_gui.md 4.16, 4.19; the frame -shading; pdfshadingwriter.h, contract
+// Edit Content, the GUI of the shadings (the frame -shading; pdfshadingwriter.h, contract
 // 10, and the command EditShading of pdfcontentcommands_groups.h). This file: the shading of an object as the card
 // Shading and the tool Shading read it (PDFAppEditContentShadingTarget), the changes of a model the two make
 // (PDFAppEditContentShadingModels) and the tool Shading.
@@ -72,11 +72,11 @@ class PDFContentEditSession;
 // getShadingToContainerMatrix: the pattern space, or the user space of sh) mapped to the page by the matrix of the
 // container (PDFAppEditContentGeometryHelper::getContainerToPageMatrix). A drag moves one handle (an end point snaps as
 // a point; a stop between keeps its order: it stays between its neighbors) and is ONE EditShading command at the
-// release; Esc during a drag puts the handle back. The keyboard (zadani_gui.md 4.23, as the nodes of a path): Tab /
+// release; Esc during a drag puts the handle back. The keyboard (as the nodes of a path): Tab /
 // Shift+Tab walks the handles, the arrows move the focused one by 1 pt (Shift: 10 pt) - one EditShading per key, the
 // keys of one handle merged into one step of Undo -, Esc takes the focus from the handle; Tab after the last handle
 // (Shift+Tab before the first one) goes on to the next (the previous) object of the page (decision 6 of the last
-// fixes of stage E4, zadani_gui.md 4.20). A press hits the handles of the frame of the selection first, then these
+// fixes of stage E4). A press hits the handles of the frame of the selection first, then these
 // handles, then the object; a handle on a handle of the frame or on another handle is shown displaced, a radius
 // handle of the radius 0 is not shown (getHandles; decision 8 of the last fixes). The status text of the frame
 // while the handles are shown. The handles go with the selection (another object, an object without an editable

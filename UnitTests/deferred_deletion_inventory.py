@@ -21,7 +21,7 @@
 # SOFTWARE.
 
 """Inventory for step A (deferred deletion at one place, PDFDeferredDeletion::retire) in Pdf4QtLibApp and
-Pdf4QtLibFluent (GUI_overhaul/newapp_robustness.md 12-16, the map GUI_overhaul/phase2_briefs/p2a_map.md).
+Pdf4QtLibFluent.
 
 Usage (only the standard library; run it with python -I):
 

@@ -38,7 +38,7 @@ namespace pdf
 class PDFDocumentToolPair;
 
 /// Use of a tool (table tool_usage): written when the user accepts the result of
-/// the tool (phase 2, newapp_tools.md 3)
+/// the tool (phase 2)
 class PDF4QTLIBAPPSHARED_EXPORT PDFToolUsage
 {
 public:
@@ -85,7 +85,7 @@ public:
     QStringList getUsedTools() const;
 
     /// Records an accepted result of the tool: count + 1, last_used = now (phase 2;
-    /// the runs of MCP are not recorded, newapp_tools.md 3)
+    /// the runs of MCP are not recorded)
     PDFDatabaseError recordUsage(const QString& toolId);
 
     /// Topic of the pairs of the tools run one after another (table tool_pair)

@@ -34,7 +34,7 @@ namespace pdf
 
 class PDFDatabase;
 
-/// Notifications of the changes of the database (newapp_storage.md 3). Every table
+/// Notifications of the changes of the database. Every table
 /// has triggers writing the changed rows into change_log in the same transaction.
 /// The notifier lives in the GUI thread and every 250 ms reads PRAGMA data_version
 /// (changes of other connections - other processes and other threads) and the number
@@ -52,7 +52,7 @@ class PDF4QTLIBAPPSHARED_EXPORT PDFDatabaseNotifier : public QObject
     Q_OBJECT
 
 public:
-    /// Interval of the polling (newapp_storage.md 3)
+    /// Interval of the polling
     static constexpr int POLL_INTERVAL = 250;
 
     /// Interval of the pruning of the change log (once per hour)

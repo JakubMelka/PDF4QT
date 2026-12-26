@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E0, package P05 (document writer, tool, JSON): the writer of a snapshot
-// into a document builder (GUI_overhaul/edit_tool/zadani_jadro.md 4.4, 4.6).
+// into a document builder.
 //
 // A write has two parts, and the first one never touches the builder:
 //

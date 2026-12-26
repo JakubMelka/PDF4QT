@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content, stage E3, the core (zadani_jadro.md 4.13): the operations with paths - the geometry
+// Edit Content, stage E3, the core: the operations with paths - the geometry
 // (pdfcontentpathoperations.*), the command PathOperation and the color of the eyedropper (pdfcontentcommands_paths.*).
 // The rows are the ones the heads of those two headers name.
 //
@@ -1438,7 +1438,7 @@ void ContentPathOperationsTest::undoRedoJson()
 
 void ContentPathOperationsTest::eyedropperColor()
 {
-    // The fill and the stroke color as the content set them (never converted, zadani_jadro.md 4.8), the color of an
+    // The fill and the stroke color as the content set them (never converted), the color of an
     // override set by the editor, the first show of a text, a separation with its colorant, a pattern with its
     // object; whether the object paints the part; refusals of other objects
     using Eyedropper = PDFContentEyedropper;

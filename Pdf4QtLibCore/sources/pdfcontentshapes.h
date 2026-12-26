@@ -39,8 +39,7 @@
 namespace pdf
 {
 
-// Edit Content, stage E3, package P31 (shapes). Plan: zadani_jadro.md 4.13 (shapes), 4.4 (the canonical writing of
-// a path), zadani.md 12.2 (QE.6: the resize of a path - binding word by word), zadani_overeni.md 6.2. The geometry
+// Edit Content, stage E3, package P31 (shapes). Decision QE.6. The geometry
 // of the shapes of the tools and the one function, which takes a resize into the coordinates of a path. Plain
 // geometry: nothing here knows a session, a command or a GUI.
 //
@@ -49,7 +48,7 @@ namespace pdf
 // function documents.
 //
 // =====================================================================================================================
-// CONTRACT 1 - THE RESIZE OF A PATH BY REWRITING ITS COORDINATES (zadani.md 12.2, QE.6)
+// CONTRACT 1 - THE RESIZE OF A PATH BY REWRITING ITS COORDINATES (QE.6)
 // =====================================================================================================================
 //
 // The rule of the owner: when a path is resized, its line width holds. So a resize is not written as a matrix around
@@ -83,7 +82,7 @@ namespace pdf
 // 3. Which nodes. A Path node - also a clipping path (W n) and a path, which paints and clips - which the command
 //    names itself, or reaches from a named node through MarkedContent nodes only (a tag or a layer around a path is
 //    no group of the user). NOT: a Path below a named Group (q ... Q): a group is scaled as a whole by the matrix,
-//    its lines included (12.2); a text, an image, a form use, a shading: the matrix, as before. In a selection of
+//    its lines included; a text, an image, a form use, a shading: the matrix, as before. In a selection of
 //    more objects each object is resized by itself, so the paths of the selection hold their line widths.
 //
 // 4. The matrix D (the engine computes it; resizePath gets it ready).
@@ -96,7 +95,7 @@ namespace pdf
 //      T   = the matrix of the command in the default space of the container,
 //    the path must be drawn at p x E x T instead of p x E, with E unchanged: p' x E = p x E x T, so
 //      p' = p x D,   D = E * T * E.inverted()        (in the code: effective * displacement * effectiveInverted)
-//    zadani.md 12.2 writes the same matrix as "D = CTM^-1 x T x CTM" for column vectors (D x p); in the row vectors
+//    For column vectors (D x p) the same matrix is "D = CTM^-1 x T x CTM"; in the row vectors
 //    of the code the order of the factors is the reverse. The mutation of the test is the reversed order.
 //    Worked example: CTM = [0.8 0.6 -0.6 0.8 0 0] (a rotation by the angle of the 3-4-5 triangle), no override,
 //    T = [2 0 0 1 0 0] (twice the width in the space of the container).
@@ -138,7 +137,7 @@ namespace pdf
 //    - A node with a clipping effect is never wrapped: the stream writer writes its path in place (W n), mapped by
 //      the matrix of its override, when it has one.
 //    - Refusals of the command (nothing changes): a state, which is not known; an E, which cannot be inverted; a D,
-//      which is not a regular matrix of finite numbers (PDFGeometryUtils::isRegularMatrix; zadani_overeni.md 6.2); the
+//      which is not a regular matrix of finite numbers (PDFGeometryUtils::isRegularMatrix); the
 //      refusal of resizePath; everything Transform refuses.
 //
 // 7. Undo, redo, merging, rounding.
@@ -165,7 +164,7 @@ namespace pdf
 //      resizeKeepsLineWidth        "2 w 100 100 50 20 re S", createResize [2 0 0 1 -100 0] (twice the width about
 //                                  the left edge x = 100): written "2 w\n100 100 100 20 re\nS" - no q, no cm; after
 //                                  the document writer and a new load the node has the line width 2 and the matrix
-//                                  [1 0 0 1 0 0], its box is (100, 100, 100, 20) (12.2: "2 pt on all sides").
+//                                  [1 0 0 1 0 0], its box is (100, 100, 100, 20) ("2 pt on all sides").
 //                                  Mutation: the function is not called (the matrix of the wrap) - "q 2 0 0 1 -100 0 cm".
 //      resizeUnderRotatedMatrix    "q 0.8 0.6 -0.6 0.8 0 0 cm 2 w 0 0 10 10 re S Q", createResize [2 0 0 1 0 0]:
 //                                  the path "0 0 m\n16.4 -4.8 l\n11.6 8.8 l\n-4.8 13.6 l\nh" (item 4), "2 w" unchanged
@@ -187,7 +186,7 @@ namespace pdf
 //      resizeClippingPath          "q 0 0 10 10 re W n 0 0 50 50 re f Q", createResize of the clipping path by
 //                                  [2 0 0 2 0 0]: "0 0 20 20 re W n" in place, no wrap, the group unchanged.
 //      resizeBelowGroupIsMatrix    "q 1 w 0 0 10 10 re S Q": createResize of the Group by [2 0 0 1 0 0] writes the
-//                                  wrap "q 2 0 0 1 0 0 cm" around the path (12.2: a group is scaled as a whole);
+//                                  wrap "q 2 0 0 1 0 0 cm" around the path (a group is scaled as a whole);
 //                                  the same command naming the Path writes "0 0 20 10 re".
 //      resizeThroughMarkedContent  "/Span BMC 0 0 10 10 re f EMC": createResize of the MarkedContent by
 //                                  [2 0 0 1 0 0] writes "0 0 20 10 re" (no wrap).
@@ -223,7 +222,7 @@ namespace pdf
 //                                   and without the package (they set their own function).
 //
 // =====================================================================================================================
-// CONTRACT 6 - NEW SHAPES (zadani_jadro.md 4.13; the commands AddPath, EditPath: pdfcontentcommands_shapes.h)
+// CONTRACT 6 - NEW SHAPES (the commands AddPath, EditPath: pdfcontentcommands_shapes.h)
 // =====================================================================================================================
 //
 // Every function returns a path in the space the caller gives its arguments in (the tools: the default space of the

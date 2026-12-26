@@ -50,11 +50,11 @@ class PDFOCRModelManager;
 namespace pdfviewer
 {
 
-/// Recognition of the text of several PDF files (phase 7b of OCR_PLAN.md,
-/// Tools > Batch Recognize Text). The files are processed one after another by
-/// PDFOCRDocumentRunner::processFile on a worker thread, the pages of a file in
-/// parallel. The settings are taken from the OCR dialog (its last settings or a named
-/// profile), the languages and the policies can be changed. Every file is written
+/// Recognition of the text of several PDF files (Tools > Batch Recognize Text). The files
+/// are processed one after another by PDFOCRDocumentRunner::processFile on a worker
+/// thread, the pages of a file in parallel. The settings are taken from the OCR dialog
+/// (its last settings or a named profile), the languages and the policies can be changed.
+/// Every file is written
 /// into a copy (next to the original or into a folder), the originals are never
 /// changed. A lossy compression is not offered, it needs the preview of the OCR dialog.
 class PDF4QTLIBGUILIBSHARED_EXPORT PDFOCRBatchDialog : public QDialog

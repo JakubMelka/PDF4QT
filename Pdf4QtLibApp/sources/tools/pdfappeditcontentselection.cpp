@@ -44,8 +44,8 @@
 namespace pdf
 {
 
-// Stage E1 skeleton. Real code: the plain state of PDFAppEditContentSelection (pe1_skeleton_notes.md decision 2) and
-// getBoundingBox (pe1_skeleton_notes.md 11, R3-2). Stubs of package P11: PDFAppEditContentSelectionItem.
+// Stage E1 skeleton. Real code: the plain state of PDFAppEditContentSelection and
+// getBoundingBox (R3-2). Stubs of package P11: PDFAppEditContentSelectionItem.
 
 PDFAppEditContentSelection::PDFAppEditContentSelection(PDFAppEditContentContext* context, QObject* parent) :
     BaseClass(parent),
@@ -157,7 +157,7 @@ void PDFAppEditContentSelection::onSelectionChangeRequested(const QList<PDFConte
 
 void PDFAppEditContentSelection::onChanged()
 {
-    // zadani_gui.md 4.15 "-locked-click": the frame and the card of a locked object stay until the selection changes
+    // The frame and the card of a locked object stay until the selection changes
     QPointer<PDFAppEditContentContext> context = m_context;
     if (context && context->getLockedClickNode().isValid() && !PDFDeferredDeletion::isRetired(context))
     {
@@ -420,7 +420,7 @@ bool PDFAppEditContentSelectionItem::isHandleShown(Handle handle) const
         return true;
     }
 
-    // A frame smaller than 24 px on the screen: the corner handles only (zadani_gui.md 4.15)
+    // A frame smaller than 24 px on the screen: the corner handles only
     const bool isCorner = handle == Handle::TopLeft || handle == Handle::TopRight || handle == Handle::BottomLeft || handle == Handle::BottomRight;
     const qreal pixels = qMin(m_handleBox.width(), m_handleBox.height()) / m_pixelSize;
     return isCorner || pixels >= SMALL_FRAME;
@@ -601,7 +601,7 @@ void PDFAppEditContentSelectionItem::updateGeometry()
 
     // The boxes of the one policy (PDFAppEditContentGeometryHelper) from the cache (R6-13: computed once per change of
     // the selection or of the model), moved by a gesture in progress. Above the limit of the items of a gesture only the
-    // common frame is painted (zadani_gui.md 4.24): the boxes are not even mapped one by one then.
+    // common frame is painted: the boxes are not even mapped one by one then.
     updateBoxes(context);
     const QTransform gesture = scene->isGestureActive() ? scene->getGestureTransform() : QTransform();
     m_isMultiple = m_boxes.size() > 1;
@@ -636,7 +636,7 @@ void PDFAppEditContentSelectionItem::updateGeometry()
         m_lockedLabel = QCoreApplication::translate("pdf::PDFAppEditContentSelectionItem", "Locked · %1").arg(Helper::getKindName(node ? node->getKind() : PDFContentNodeKind::Opaque));
     }
 
-    // The focus ring of the canvas (zadani_gui.md 4.23; the frame -keyboard, focus-ring 422 x 50 around the selection
+    // The focus ring of the canvas (the frame -keyboard, focus-ring 422 x 50 around the selection
     // 420 x 48: 2 px of border/focus, its outer edge 1 px outside of the rectangle of the selection - the frame of one
     // object, the common frame of more objects): m_focusBox is that rectangle, the paper without a selection; the ring is
     // painted centered on it. Only after a move of the focus by the keyboard (a click shows none).
@@ -682,7 +682,7 @@ void PDFAppEditContentSelectionItem::paint(QPainter* painter, const QStyleOption
     painter->setRenderHint(QPainter::Antialiasing, true);
     painter->setBrush(Qt::NoBrush);
 
-    // The frame of each object 3 px outside, the key object of more objects thicker (zadani_gui.md 4.15)
+    // The frame of each object 3 px outside, the key object of more objects thicker
     const qreal offset = FRAME_OFFSET * m_pixelSize;
     for (const Frame& frame : m_frames)
     {

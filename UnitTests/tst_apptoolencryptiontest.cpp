@@ -371,7 +371,7 @@ void AppToolEncryptionPackages::registerPasswordCases(std::vector<AppToolEncrypt
         QCOMPARE(pdf::PDFDocumentToolRegistry::getTool(QString::fromLatin1(Tool::TOOL_ID_PASSWORD)), tool);
     } });
 
-    // tools.md 10.3, plan 2.4 (fix wave P2S5FIXAPP, item 3): nothing is offered after a change of the
+    // Plan 2.4 (fix wave P2S5FIXAPP, item 3): nothing is offered after a change of the
     // security - no suggestions, no Often used next on the start page (the result frames are checked by
     // "screenshots"), no pair recorded from these tools, also when an older version stored one; a pair
     // to them is recorded as before (Protect with Password is a default successor of Merge)
@@ -1590,7 +1590,7 @@ void AppToolEncryptionPackages::registerPasswordCases(std::vector<AppToolEncrypt
                 QTest::mouseClick(shell->getToolbar()->getConfirmButton(), Qt::LeftButton);
                 QVERIFY(AppToolShellFixture::waitFor([shell]() { return shell->getResultDialog() && shell->getResultDialog()->isVisible(); }, 30000));
 
-                // The four result frames have no Then continue with (tools.md 10.3, plan 2.4)
+                // The four result frames have no Then continue with (plan 2.4)
                 QVERIFY2(!shell->getResultDialog()->getContinueWith(), qPrintable(frame));
                 QVERIFY2(!shell->getResultDialog()->findChild<QWidget*>(QStringLiteral("toolResultContinueWith")), qPrintable(frame));
                 shotDialog(shell->getResultDialog(), frame);

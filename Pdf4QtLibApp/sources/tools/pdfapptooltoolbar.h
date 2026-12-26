@@ -84,7 +84,7 @@ public:
     static constexpr const char* NARROW_HIDDEN_PROPERTY = "pdf4qtToolbarNarrowHidden";
 
     /// Property (bool) of a button of the actions, whose text goes first in a narrow window (Edit Content: Find,
-    /// View, Preview, Clear Page - the owner's decision of zadani.md chapter 10): the button is an icon button
+    /// View, Preview, Clear Page - the owner's decision): the button is an icon button
     /// before the name of the tool is hidden, after Tutorial (isPriorityCollapsed). Set before the actions are given to
     /// the toolbar (or followed by a resize); a button without a tooltip does not say its text then.
     static constexpr const char* NARROW_FIRST_PROPERTY = "pdf4qtToolbarNarrowFirst";

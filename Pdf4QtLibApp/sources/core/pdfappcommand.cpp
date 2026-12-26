@@ -618,8 +618,8 @@ void PDFAppCommands::registerAnnotationCommands(PDFAppCommandRegistry* registry)
 {
     // Commands of the annotations, of the Insert panel and of the outline (step 4):
     // packages Annotate, AnnotationEdit and NotesOutline of PDFAppDocumentCommandTable.
-    // The shortcuts of the text markups are those of tools.md 9.8 (Ctrl+Shift+U is
-    // not used - IBus takes it on Linux); the keys of the selection of the
+    // The shortcuts of the text markups leave out Ctrl+Shift+U (IBus takes it on Linux);
+    // the keys of the selection of the
     // annotations work on the canvas only (Canvas), F2 of the outline only in the
     // Outline panel (Panel)
     const PDFAppCommandScope document = PDFAppCommandScope::Document;

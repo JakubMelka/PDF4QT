@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content, stage E2, package P22 (text on the canvas): the cards Text and Glyph (zadani_gui.md 4.19; the frames
+// Edit Content, stage E2, package P22 (text on the canvas): the cards Text and Glyph (the frames
 // -text-caret, -text-properties, -text-wrap, -text-new-box, -text-no-unicode).
 
 #include "pdfappeditcontentcards_text.h"
@@ -125,7 +125,7 @@ public:
     }
 };
 
-/// The card Text (zadani_gui.md 4.19; the rows of the frames: the font and its size, the note of the font, Line spacing,
+/// The card Text (the rows of the frames: the font and its size, the note of the font, Line spacing,
 /// Character spacing; expanded Word spacing, Horizontal scale, Rise, Rendering, Add to the clipping path; then Wrap text, its
 /// note and Alignment while wrapping is on - the frames win over the order of the plan, coordinator 2026-11-28 items 8, 9)
 class PDFAppEditContentTextCard : public PDFAppEditContentCard
@@ -958,7 +958,7 @@ std::optional<PDFReal> PDFAppEditContentTextCards::getLinePitch(const PDFContent
         return std::nullopt;
     }
 
-    // One line: what Enter would use (zadani_jadro.md 4.7)
+    // One line: what Enter would use
     const std::vector<PDFContentTextModelItem>& items = model.getItems();
     const size_t first = lines.front().firstItem;
     if (first >= items.size() || items[first].run >= model.getRuns().size())

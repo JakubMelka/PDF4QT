@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The lifetime scenarios of Batch Recognize Text (joint stage O5 + O6 + O8, GUI_overhaul/ocr_tool/o5_o6_o8_plan.md):
+// The lifetime scenarios of Batch Recognize Text (joint stage O5 + O6 + O8):
 // the smallest one of the skeleton - the tab of its own opened, the tool unregistered and registered again
 // while the tab is open (ocrbatch, the real job) - and the batch of the package BATCHTAB over the scripted job
 // (ocrbatchrun): files added, a folder scanned, the plan of a start awaited, the question of existing outputs answered

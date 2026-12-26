@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // The lifetime scenarios of Edit Content, stage E4 (the card Fill and stroke of every color space, the card Print
-// production; zadani_overeni.md 8, zadani_gui.md 4.14). The names of the scenarios begin with "contentcolor" (unique
+// production). The names of the scenarios begin with "contentcolor" (unique
 // among all scenarios, no '-'):
 //  - contentcolor: a path of a profile selected, a component typed and not confirmed over a change of the language
 //    (the card is built again, the GUI commits the value first), a spot color chosen from the menu of the space, a

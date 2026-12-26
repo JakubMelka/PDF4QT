@@ -38,7 +38,7 @@ namespace pdf
 class PDFAppCursorToken;
 class PDFWindowControls;
 
-/// The window without the frame of the system (decision 9, components.md 4.9).
+/// The window without the frame of the system (decision 9).
 ///
 /// Windows: the window keeps its normal styles (snapping, the shadow and the
 /// animations of the system, the system menu): WM_NCCALCSIZE removes only the

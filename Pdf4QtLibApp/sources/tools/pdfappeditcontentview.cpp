@@ -64,7 +64,7 @@
 namespace pdf
 {
 
-// Stage E1, package P11: the view of the canvas (zadani_gui.md 4.15, 4.16, 4.20, 4.23) and the canvas page around it.
+// Stage E1, package P11: the view of the canvas and the canvas page around it.
 // The view forwards its events to the tool controller of the context; it keeps the zoom and the center of every page
 // shown until the tool closes. The scene coordinates are the page space (y up): the view flips them and turns them by
 // /Rotate.
@@ -115,7 +115,7 @@ public:
     }
 };
 
-/// The label of the mode at the top left of the canvas (zadani_gui.md 4.15): a small pill with the text and an optional
+/// The label of the mode at the top left of the canvas: a small pill with the text and an optional
 /// icon before it (the frames of stage E3: icon 14 px, gap 6, the leading padding 10 instead of 12)
 class PDFAppEditContentModeLabel : public QWidget
 {
@@ -218,7 +218,7 @@ PDFAppEditContentView::PDFAppEditContentView(PDFAppEditContentContext* context, 
     // The scroll range is the view's own (item 5): the rectangle of the scene (a child) grown by the margins
     connect(m_scene, &QGraphicsScene::sceneRectChanged, this, &PDFAppEditContentView::onSceneRectChanged);
 
-    // Preview renders again 150 ms after the last change of its input (zadani_gui.md 4.15)
+    // Preview renders again 150 ms after the last change of its input
     m_previewTimer = new QTimer(this);
     m_previewTimer->setSingleShot(true);
     m_previewTimer->setInterval(PDFAppEditContentPreview::RENDER_DELAY);
@@ -623,7 +623,7 @@ bool PDFAppEditContentView::isCanvasKey(const QKeyEvent* event) const
     }
 
     // A command of the application the tool answers now (Ctrl+A, Delete, ...): its action lives on the hidden canvas
-    // of the document and never fires here (pe1_skeleton_notes.md 8.2)
+    // of the document and never fires here
     const QString command = getCanvasCommand(event);
     if (!command.isEmpty() && m_context->getApplicationCommandState(command) == PDFAppToolCommandState::Enabled)
     {
@@ -665,7 +665,7 @@ bool PDFAppEditContentView::isCanvasKey(const QKeyEvent* event) const
 
 bool PDFAppEditContentView::event(QEvent* event)
 {
-    // Typing: the keys of the typing item are not shortcuts; Tab / Shift+Tab do nothing (zadani_gui.md 4.17: no
+    // Typing: the keys of the typing item are not shortcuts; Tab / Shift+Tab do nothing (no
     // character, no walk of the objects; QGraphicsItem::sceneEvent would give them to the focus chain of the scene,
     // never to keyPressEvent of the item)
     if (PDFAppEditContentTypingItem* typingItem = m_scene && !PDFDeferredDeletion::isRetired(this) ? m_scene->getFocusedTypingItem() : nullptr)
@@ -1084,7 +1084,7 @@ void PDFAppEditContentView::scrollContentsBy(int dx, int dy)
 
 bool PDFAppEditContentView::focusNextPrevChild(bool next)
 {
-    // Tab / Shift+Tab walk through the objects of the page (zadani_gui.md 4.20) - the objects a click selects (the
+    // Tab / Shift+Tab walk through the objects of the page - the objects a click selects (the
     // leaves at any depth, owner 2026-11-28); past the last one the focus leaves the canvas as usual (no trap of the
     // keyboard)
     PDFAppEditContentContext* context = m_context.data();
@@ -1733,7 +1733,7 @@ void PDFAppEditContentCanvas::layoutOverlays()
 
     // From the top: the rulers over the top and the leading edge (stage E3), the bar of the group over the top edge
     // below the ruler, the mode label below it at the left, the floating panels at the top trailing corner; the notice
-    // at the bottom edge (zadani_gui.md 4.15: "the order from the top: ruler, bar, label")
+    // at the bottom edge ("the order from the top: ruler, bar, label")
     const QRect viewArea = m_view->geometry();
     const int margin = OVERLAY_MARGIN;
 
@@ -1789,7 +1789,7 @@ void PDFAppEditContentCanvas::layoutOverlays()
         }
     }
 
-    // The overlays over the top edge, which the scroll range of the view grows by (zadani_gui.md 4.15): the bars, and
+    // The overlays over the top edge, which the scroll range of the view grows by: the bars, and
     // below them the mode label and the floating panels shown with their margins
     int overlayTop = top - area.top();
     int overlayBelowBars = 0;

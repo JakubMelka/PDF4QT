@@ -48,7 +48,7 @@
 namespace pdf
 {
 
-/// The entry of the tab Pages (zadani_gui.md 4.18)
+/// The entry of the tab Pages
 class PDFAppEditContentPagesTabEntry : public PDFAppEditContentDescribedTabEntry
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentPagesTabEntry)
@@ -264,7 +264,7 @@ void PDFAppEditContentPagesPanel::onPageClicked(int pageIndex, Qt::KeyboardModif
     Q_UNUSED(modifiers);
     m_activatedPage = pageIndex;
 
-    // Only a request: the GUI of the tool applies the rules of a switch (zadani_gui.md 4.27) and shows the page;
+    // Only a request: the GUI of the tool applies the rules of a switch and shows the page;
     // the request is the last call (a slot may close the tool)
     if (m_context)
     {

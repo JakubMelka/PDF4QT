@@ -41,7 +41,7 @@ public:
     QVariantMap viewState;
 };
 
-/// History of a tab (newapp_navigation.md 2): at most MAXIMUM_ENTRIES entries,
+/// History of a tab: at most MAXIMUM_ENTRIES entries,
 /// the oldest one is dropped. Push removes the entries after the current one
 /// (as a web browser). Dialogs, menus and popovers are states of a page, they
 /// are never in the history.

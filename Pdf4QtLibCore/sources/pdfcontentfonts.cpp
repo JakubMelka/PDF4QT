@@ -20,8 +20,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content, stage E2, package P21 (the core of the text): the fallback fonts of a session
-// (zadani_jadro.md 4.7). A fallback font is an embedded subset of the TrueType face of a system
+// Edit Content, stage E2, package P21 (the core of the text): the fallback fonts of a session.
+// A fallback font is an embedded subset of the TrueType face of a system
 // font (a Type 0 font, pdfcontentfontembedding.h, contract 2), or - for a face, which cannot be
 // embedded - a Type 3 font (ISO 32000-2, 9.6.4): /FontMatrix [0.001 0 0 0.001 0 0], the glyph
 // procedures "w 0 d0" and the outline filled by the nonzero winding number rule, /Encoding with
@@ -256,7 +256,7 @@ public:
         return font.isValid() && !font.fontTable("head").isEmpty();
     }
 
-    /// A system font, whose outlines may be embedded as a subset (fsType, zadani_overeni.md S-68; R9-18)
+    /// A system font, whose outlines may be embedded as a subset (fsType, S-68; R9-18)
     static bool isPermitted(const QRawFont& font, bool isFontSystemFont)
     {
         if (!isFontSystemFont)

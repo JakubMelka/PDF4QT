@@ -28,16 +28,15 @@
 // =====================================================================================================================
 //
 // (The files, which carry this contract, are resources and documents, not headers: it is written here, in the test,
-// which proves it, and item by item in GUI_overhaul/phase2_briefs/pe6_p62d.md.)
+// which proves it.)
 //
-//   1 The help topic resources/help/tool-edit-content.md (with its line in resources/help.qrc; the draft is
-//     GUI_overhaul/edit_tool/help_draft/tool-edit-content.md): the head (title "Edit Content", category tools,
-//     order 76, the summary, the keywords, related /tools/edit.content and /help/tools) and the sections of every
-//     tool topic in their order - the lead paragraph, "### Step by step", then one section per part of the tool
-//     (objects and selection, text, shapes and paths, images, colors and print, layers, forms / groups / patterns,
-//     tags and reading order, large pages; Preview is a part of the steps), "### Keyboard", "### What the tool does
-//     not do", "### Good to know". The topic describes what the tool DOES - every sentence is checked against the
-//     tool, a sentence about something the tool cannot do is a defect.
+//   1 The help topic resources/help/tool-edit-content.md (with its line in resources/help.qrc): the head (title "Edit
+//     Content", category tools, order 76, the summary, the keywords, related /tools/edit.content and /help/tools) and
+//     the sections of every tool topic in their order - the lead paragraph, "### Step by step", then one section per
+//     part of the tool (objects and selection, text, shapes and paths, images, colors and print, layers, forms /
+//     groups / patterns, tags and reading order, large pages; Preview is a part of the steps), "### Keyboard", "###
+//     What the tool does not do", "### Good to know". The topic describes what the tool DOES - every sentence is
+//     checked against the tool, a sentence about something the tool cannot do is a defect.
 //   2 "### Keyboard" has EVERY row of PDFAppEditContentKeyTable::getRows (the list of keys of the tool itself):
 //     the row helpKeyboardSectionMatchesKeyTable fails for a key of the table, which the topic does not name, and
 //     for a key the topic names and the table does not have.
@@ -358,7 +357,7 @@ void AppToolContentHelpTest::toolTopicFileName()
 void AppToolContentHelpTest::helpTopicLoads()
 {
     // Contract 10, item 1: the catalog of the resources of the application loads without errors and has the topic
-    // with the head of the draft (GUI_overhaul/edit_tool/help_draft/tool-edit-content.md, pe6_p62d.md 5)
+    // with its head
     using H = AppToolContentHelpTestHelper;
     const std::shared_ptr<const pdf::PDFAppHelpCatalog> builtin = pdf::PDFAppHelpCatalog::getBuiltin();
     QVERIFY(builtin);
@@ -378,7 +377,7 @@ void AppToolContentHelpTest::helpTopicLoads()
 
 void AppToolContentHelpTest::helpSectionsInOrder()
 {
-    // Contract 10, item 1; pe6_p62d.md, step 1: the sections of the topic and their order, each a heading of the
+    // Contract 10, item 1: the sections of the topic and their order, each a heading of the
     // level 3 as in the other topics of the tools
     using H = AppToolContentHelpTestHelper;
     pdf::PDFAppHelpTopic topic;
@@ -442,7 +441,7 @@ void AppToolContentHelpTest::helpKeyboardSectionMatchesKeyTable()
 
 void AppToolContentHelpTest::helpNamesExistInTool()
 {
-    // pe6_p62d.md, step 2: a name in bold is a name the tool shows - a tool, an action or its choice, a tab, a card or
+    // A name in bold is a name the tool shows - a tool, an action or its choice, a tab, a card or
     // a text of a card, a button of the toolbar or of a panel - or a name of the short list below
     using H = AppToolContentHelpTestHelper;
     pdf::PDFAppHelpTopic topic;
@@ -487,7 +486,7 @@ void AppToolContentHelpTest::helpNamesExistInTool()
 
 void AppToolContentHelpTest::helpNamesLimitsOfFirstVersion()
 {
-    // zadani_overeni.md 7.2 (R34-6): the topic says, that deleting is not redaction and points to the tool Redact
+    // R34-6: the topic says, that deleting is not redaction and points to the tool Redact
     // Content (its title of the catalog), and it names the texts the first version cannot type in - each one a refusal
     // of the code (PDFContentTextModel::getEditabilityText says it to the user) - and the ligature as one position of
     // the caret (a glyph is one position, pdfcontenttext.h)

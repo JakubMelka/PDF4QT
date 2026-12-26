@@ -360,7 +360,7 @@ PDFDocumentToolResult PDFDocumentToolExtractText::execute(const PDFDocumentToolC
     const QLocale locale;
     const QString pagesValue = tr("%1 with text · %2 without").arg(locale.toString(pagesWithText), locale.toString(pagesWithoutText));
 
-    // Never an empty file: a scan without text says so (tools.md: a run of nothing is a use)
+    // Never an empty file: a scan without text says so (a run of nothing is a use)
     if (!count.hasText)
     {
         PDFDocumentToolResult result = PDFDocumentToolResult::createNothingToDo(tr("The selected pages have no text. They are most likely scanned images; nothing can be extracted from them."));

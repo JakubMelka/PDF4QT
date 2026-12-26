@@ -183,7 +183,7 @@ public:
     /// Canonical color of an annotation color token (PDFColorSwatchRow)
     static QColor getCanonicalColor(PDFThemeColors::Color token);
 
-    /// Default color of a markup type (tools.md 9.8: Highlight yellow, Underline
+    /// Default color of a markup type (Highlight yellow, Underline
     /// blue, Strikeout and Squiggly red)
     static QColor getDefaultMarkupColor(AnnotationType type);
 
@@ -225,7 +225,7 @@ public:
 ///
 /// - **Tools.** startTool activates a tool (refused for a locked document or one
 ///   without the permission, O20), the tool stays active until Esc, the close
-///   button of its bar or another tool (tools.md 9.8). The markups use the text
+///   button of its bar or another tool. The markups use the text
 ///   selection tool (the dragged text is marked at the release; the annotations
 ///   are not selectable meanwhile), the other tools are engine tools of the tool
 ///   manager (PDFAppAnnotationController::addTool) or the tools of the package

@@ -21,8 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E0: the operations of a content, its resources, the writer of a content
-// stream and the ExtGState dictionaries of the editor (package P01; GUI_overhaul/edit_tool/
-// zadani_jadro.md 4.2, 4.4, 4.8, zadani_overeni.md chapter 8).
+// stream and the ExtGState dictionaries of the editor (package P01).
 //
 // The expected values are written by hand from the plan (rules R-1, R-4, R-6, R-7) and from
 // ISO 32000-2 (7.2.3, 7.8.2, 7.8.3, 8.4.4, 8.4.5, 8.5, 8.6.8, 9.3, 11.6.5.1), never taken from
@@ -223,7 +222,7 @@ void ContentOperationsTest::skeletonPlainTypes()
     QVERIFY((PDFContentStreamPosition{ 2, 7 }) <= (PDFContentStreamPosition{ 2, 7 }));
 
     // A range: from the end of the previous operation to the end of the operator. The operands
-    // may begin in one stream and the operator may be in the next one (zadani_jadro.md 4.2), so a
+    // may begin in one stream and the operator may be in the next one, so a
     // range over the boundary of two streams is valid; an empty range too; a reversed one is not
     QVERIFY(!PDFContentByteRange().isValid());
     QVERIFY((PDFContentByteRange{ { 0, 3 }, { 0, 9 } }).isValid());
@@ -249,7 +248,7 @@ void ContentOperationsTest::skeletonPlainTypes()
 
     // The categories of the named resources of a content: the subdictionaries of a resource
     // dictionary (ISO 32000-2, 7.8.3, Table 34) without /ProcSet, which is an array of names and
-    // names no resource of an operator - seven of them, in the order of zadani_jadro.md 4.2
+    // names no resource of an operator - seven of them
     const std::vector<PDFContentResourceCategory> categories = { PDFContentResourceCategory::Font, PDFContentResourceCategory::XObject,
                                                                  PDFContentResourceCategory::ExtGState, PDFContentResourceCategory::ColorSpace,
                                                                  PDFContentResourceCategory::Pattern, PDFContentResourceCategory::Shading,
@@ -536,8 +535,7 @@ void ContentOperationsTest::addContentRows()
     QTest::addColumn<QByteArray>("content");
 
     // Each row: a content written by hand and the same content cut by hand at the end of every
-    // operator (the range of an operation - pe0_skeleton_notes.md, decision 7); what follows the
-    // last operator is the tail
+    // operator (the range of an operation); what follows the last operator is the tail
 
     // White space of every kind (7.2.3) and comments, one of them with the text of an operator
     QTest::newRow("comments and white space")
@@ -619,7 +617,7 @@ void ContentOperationsTest::listOriginalContent()
         QCOMPARE(list.getOperation(size_t(i)).getRawBytes(), pieces[i]);
     }
 
-    // zadani_jadro.md 4.2: the bytes of all operations and the rest after the last one give
+    // The bytes of all operations and the rest after the last one give
     // the original content byte for byte
     QCOMPARE(list.getOriginalContent(), content);
 
@@ -1794,7 +1792,7 @@ void ContentOperationsTest::writePath_data()
     QTest::addColumn<int>("shape");
     QTest::addColumn<QByteArray>("expected");
 
-    // zadani_jadro.md 4.4, canonical writing: re for a rectangle, else m l c h, one operator
+    // Canonical writing: re for a rectangle, else m l c h, one operator
     // a line; numbers without an exponent, without ".0", "-0" is "0"
     QTest::newRow("rectangle") << 0 << QByteArray("10 20 30 40 re");
     QTest::newRow("rectangle with a negative size") << 1 << QByteArray("10.5 20 -30 40.25 re");
@@ -1862,7 +1860,7 @@ void ContentOperationsTest::writePath()
 
 void ContentOperationsTest::writePathNotFinite()
 {
-    // zadani_jadro.md 4.4: NaN and infinity are an error, never a number of the content
+    // NaN and infinity are an error, never a number of the content
     for (const qreal value : { qQNaN(), qInf(), -qInf() })
     {
         PDFContentPath path;
@@ -2278,8 +2276,8 @@ void ContentOperationsTest::writeWrap()
 
 void ContentOperationsTest::writeWrapSharesExtGState()
 {
-    // Three images: two with the alpha 0.5, one with 0.25. zadani_jadro.md 4.8: an equal
-    // dictionary is shared inside of the container.
+    // Three images: two with the alpha 0.5, one with 0.25. An equal dictionary is shared
+    // inside of the container.
     const PDFContentOperationList list = createList({ piece(Op::PaintXObject, "/Im1 Do"), piece(Op::PaintXObject, " /Im2 Do"), piece(Op::PaintXObject, " /Im3 Do") }, QByteArray());
 
     std::vector<PDFContentNodePointer> images;
@@ -2340,7 +2338,7 @@ void ContentOperationsTest::writeWrapSharesExtGState()
 void ContentOperationsTest::writeWrapSharesExtGStateOfMany()
 {
     // A1L1-3. A container of 5 000 direct ExtGState dictionaries and 5 000 images, each with an
-    // override of the alpha of filling (zadani_jadro.md 4.8: an equal dictionary is shared, the
+    // override of the alpha of filling (an equal dictionary is shared, the
     // order of the keys and /Type play no role):
     //   E1 ... E4998   << /CA k / 10000 >> (the alpha of stroking: equal to no wanted dictionary)
     //   E4999          << /Type /ExtGState /ca 0.5 >>
@@ -2452,7 +2450,7 @@ void ContentOperationsTest::writeWrapProperties()
         { "rendering mode", Property::TextRenderingMode, integerValue(2), "2 Tr" },
         { "rise", Property::TextRise, realValue(-3.0), "-3 Ts" },
 
-        // What cannot be written is an error of the node (zadani_jadro.md 4.4: NaN and infinity)
+        // What cannot be written is an error of the node (NaN and infinity)
         { "line width, not finite", Property::LineWidth, realValue(qQNaN()), "" },
         { "line width of a wrong kind", Property::LineWidth, integerValue(2), "" },
         { "line cap of a wrong kind", Property::LineCap, realValue(1.0), "" },
@@ -2610,8 +2608,8 @@ void ContentOperationsTest::writeWrapResourceNames()
                                                                                           { "Pattern", dictionary({ { "Old", reference(23) } }) } }), PDFContentOperationList());
 
     // 8.6.8: a color space with parameters is named by a resource; scn / SCN take every space
-    // (sc / SC do not take ICCBased, Separation, DeviceN and Pattern). zadani_jadro.md 4.8: a
-    // space of the document is used by its reference under a new name of the resources.
+    // (sc / SC do not take ICCBased, Separation, DeviceN and Pattern). A space of the document
+    // is used by its reference under a new name of the resources.
     {
         PDFContentStateOverride override;
         override.properties[Property::FillColor] = colorValue(reference(30), { 0.2, 0.4 }, PDFObject());
@@ -2690,7 +2688,7 @@ void ContentOperationsTest::writeWrapResourceNames()
 
 void ContentOperationsTest::writeSoftMask()
 {
-    // The example of the plan (zadani_overeni.md 8, R-6): "/GS1 gs q 200 0 0 100 50 60 cm /Im1 Do Q",
+    // The example of the plan (R-6): "/GS1 gs q 200 0 0 100 50 60 cm /Im1 Do Q",
     // /GS1 sets a soft mask at the level of the page, where the matrix is the identity: E = I.
     // ISO 32000-2, 11.6.5.1: the space of the mask is the matrix of its group x the matrix of
     // the moment gs set it.
@@ -2701,7 +2699,7 @@ void ContentOperationsTest::writeSoftMask()
     // (p + (10, 20)) x C = p x C + (2000, 2000), so in the space of the page it moves by
     // D = [1 0 0 1 2000 2000]. The mask has to move with it: its matrix must be E x D = D.
     // Inside of the wrap, after T cm, the matrix is T x C. X cm must give X x T x C = D:
-    //   X = D x C^-1 x T^-1 = C^-1 (zadani_jadro.md 4.4: X = CTM_e x CTM^-1)
+    //   X = D x C^-1 x T^-1 = C^-1 (X = CTM_e x CTM^-1)
     //   C^-1 = [1/200 0 0 1/100 -50/200 -60/100] = [0.005 0 0 0.01 -0.25 -0.6], X^-1 = C
     {
         PDFContentStateOverride override;
@@ -2787,7 +2785,7 @@ void ContentOperationsTest::writeSoftMask()
         QVERIFY(hasExactly(result.resources.getObject(Category::ExtGState, "GS1"), { { "SMask", name("None") } }));
     }
 
-    // A matrix, which cannot be inverted (zadani_overeni.md 6.2: an error of the node): the
+    // A matrix, which cannot be inverted (an error of the node): the
     // matrix of the node, the matrix of the mask
     {
         PDFContentStateOverride override;
@@ -3077,7 +3075,7 @@ void ContentOperationsTest::writeNearIdentityMatrix()
 
 void ContentOperationsTest::writePaintingAndClippingPath()
 {
-    // zadani_jadro.md 4.4, R-1: a path, which paints and clips ("re W f"), is split into
+    // R-1: a path, which paints and clips ("re W f"), is split into
     // "q <override> path painting Q" and the path with "W n" behind it, with its geometry
     // recomputed in place - the image after it stays clipped
     const PDFContentOperationList list = createList({ piece(Op::Rectangle, "10 20 30 40 re"), piece(Op::ClipWinding, " W"), piece(Op::PathFillWinding, " f"),
@@ -3122,7 +3120,7 @@ void ContentOperationsTest::writeNodesWithoutWrap()
 {
     // A text with a rendering mode 4 to 7 adds to the clipping path at ET (ISO 32000-2, 9.3.6):
     // it is never wrapped. Its canonical rewrite is stage E2: until then an override, which is
-    // not empty, is an error of the node (zadani_jadro.md 4.4); an empty one changes nothing.
+    // not empty, is an error of the node; an empty one changes nothing.
     const PDFContentOperationList list = createList({ piece(Op::TextBegin, "BT"), piece(Op::TextSetRenderMode, " 7 Tr"), piece(Op::TextShowTextString, " (a) Tj"),
                                                       piece(Op::TextEnd, " ET"), piece(Op::PaintXObject, " /Im1 Do") }, QByteArray());
 
@@ -3245,8 +3243,8 @@ void ContentOperationsTest::writeErrors()
 {
     const PDFContentOperationList list = createList({ piece(Op::PaintXObject, "/Im1 Do"), piece(Op::PaintXObject, " /Im2 Do") }, QByteArray());
 
-    // A container with a stream, which cannot be decoded, is never written (zadani_jadro.md 4.3:
-    // the joined rewrite would drop that stream)
+    // A container with a stream, which cannot be decoded, is never written (the
+    // joined rewrite would drop that stream)
     {
         PDFContentContainer::Data data;
         data.key = PDFContentContainerKey::createPage(0, PDFObjectReference(1, 0));
@@ -3319,7 +3317,7 @@ void ContentOperationsTest::writeErrors()
         QCOMPARE(goodResult.content, QByteArray("q\n/GS1 gs\n/Im1 Do\nQ"));
     }
 
-    // A matrix of a wrap, which cannot be inverted (zadani_overeni.md 6.2)
+    // A matrix of a wrap, which cannot be inverted
     {
         PDFContentNode::Data singular = nodeData(Kind::Image, 2, 0, 1);
         singular.override = PDFContentStateOverride();
@@ -3393,7 +3391,7 @@ void ContentOperationsTest::builtContainerIsWrittenByteForByte_data()
 {
     QTest::addColumn<QList<QByteArray>>("streams");
 
-    // zadani_overeni.md 8: comments, white space, hexadecimal and literal strings, #xx, the
+    // Comments, white space, hexadecimal and literal strings, #xx, the
     // numbers +.5 and 1.
     QTest::newRow("comments, strings, names, numbers")
             << QList<QByteArray>{ "% first comment\n q\t1 0 0 1 10 20 cm % a comment with an operator Q\r\n+.5 1. -.0 00.50 re f*\n"

@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The lifetime scenarios of Add Page Numbers (GUI_overhaul/page_numbers/plan.md): the panel of the position open, the box
+// The lifetime scenarios of Add Page Numbers: the panel of the position open, the box
 // dragged and moved by the keys, the menus, a drawing in progress (its first corner, the cross, a right click) and the run
 // to the result dialog - the test deletes the victims of every step from every signal, so each state is also left with the
 // page closed under it

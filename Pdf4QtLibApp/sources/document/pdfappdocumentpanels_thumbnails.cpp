@@ -1268,7 +1268,7 @@ void PDFAppThumbnailsPanel::setDocument(PDFAppDocument* document, PDFAppDocument
 
     // A panel, which joins a view with a selection of the thumbnails (the panel of the left
     // panel of a tool, a panel built again), shows that selection: the view keeps it, a tool
-    // opened from it takes it (tools.md 9.6, owner 2026-11-07). The current page alone is no selection.
+    // opened from it takes it (owner 2026-11-07). The current page alone is no selection.
     std::vector<PDFInteger> viewSelection;
     if (view && view != m_connectedView)
     {

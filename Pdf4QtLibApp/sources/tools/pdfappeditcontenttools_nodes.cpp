@@ -60,7 +60,7 @@ class PDFAppEditContentNodeToolsHelper
 public:
     PDFAppEditContentNodeToolsHelper() = delete;
 
-    static constexpr qreal NODE_SIZE = 7.0;             ///< A node mark (pe3_figma_texts.md section 0)
+    static constexpr qreal NODE_SIZE = 7.0;             ///< A node mark
     static constexpr qreal CONTROL_SIZE = 6.0;          ///< A control point
     static constexpr qreal HIT_DISTANCE = 6.0;          ///< Pixels of the screen
     static constexpr int SEGMENT_SAMPLES = 32;          ///< The steps of findSegment per segment

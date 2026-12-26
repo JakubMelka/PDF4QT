@@ -69,7 +69,7 @@ class PDFPageSelection;
 class PDFSpinBox;
 class PDFTileRow;
 
-/// The tool edit.page-numbers (Add Page Numbers, GUI_overhaul/page_numbers/plan.md)
+/// The tool edit.page-numbers (Add Page Numbers)
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppToolGUIPageNumbers
 {
 public:

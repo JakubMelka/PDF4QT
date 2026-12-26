@@ -22,8 +22,8 @@
 
 // Add Page Numbers (edit.page-numbers) for an assistant: the action page-numbers of the MCP tool "edit", which the
 // generic bridge of the tools of the catalog makes of the core tool (pdfappmcpcatalogtools.h; the contract of the core:
-// pdfdocumenttool_pagenumbers.h, GUI_overhaul/phase2_briefs/ppn_k8_state.md), and its section of the reference
-// resources/mcp/docs/tools/edit.md ("## `edit.page-numbers`"; the rest of the file: UnitTestsAppMcpEditDocs).
+// pdfdocumenttool_pagenumbers.h), and its section of the reference resources/mcp/docs/tools/edit.md ("##
+// `edit.page-numbers`"; the rest of the file: UnitTestsAppMcpEditDocs).
 //
 // The numbers are written in the test family "PDF4QT Test Sans" (contenttestfonts.h: the Liberation Sans of the
 // resources of the library) - no row reads a font of the machine; a documented call, which names another family, is run
@@ -389,7 +389,7 @@ void AppMcpEditPageNumbersTest::initTestCase()
 
 void AppMcpEditPageNumbersTest::schemaHasEveryParameter()
 {
-    // The action page-numbers of the tool edit has exactly the parameters of the contract (ppn_k8_state.md, the table
+    // The action page-numbers of the tool edit has exactly the parameters of the contract (the table
     // "Parameters"; referencePage is a parameter of the panel only), with their types, ranges and defaults; the box of
     // 200 x 24 points is 200 * 25.4 / 72 x 24 * 25.4 / 72 millimeters. The results are those of a tool, which changes
     // the open document (keep by default), its permission Read documents then by the result.

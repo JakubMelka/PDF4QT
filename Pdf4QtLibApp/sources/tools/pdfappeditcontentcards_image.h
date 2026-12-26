@@ -30,7 +30,7 @@ namespace pdf
 
 class PDFAppEditContentRegistry;
 
-// Edit Content, stage E3, package P33 (cards of the images). Plan: zadani_gui.md 4.19, the rows "Image, Actions"
+// Edit Content, stage E3, package P33 (cards of the images). The rows "Image, Actions"
 // (the data of the image, Replace..., Crop, Save Image..., Smooth when enlarged; commands ReplaceImage, CropImage,
 // SetImageProperties) and Crop (X, Y, W, H, Discard the cropped pixels, Crop, Cancel Crop; command CropImage); the
 // frames -image-selected, -image-crop, -image-place. Three cards: IMAGE (the sections Image and Actions; while the

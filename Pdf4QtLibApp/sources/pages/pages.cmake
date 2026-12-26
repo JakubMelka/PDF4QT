@@ -20,7 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# Pages of the routes of the application (newapp_navigation.md 3); every page
+# Pages of the routes of the application; every page
 # registers its factory in PDFAppPageRegistry::registerFactories
 
 set(PDF4QT_LIBAPP_PAGES_SOURCES

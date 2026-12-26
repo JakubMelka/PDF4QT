@@ -20,8 +20,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The lifetime scenario of Edit Content (stage E1, package P14; zadani.md 11.3): the tool over its parts. The
-// skeleton opens it over the stubs and covers the three orders of destruction of zadani_gui.md 4.14 - (1) the shell
+// The lifetime scenario of Edit Content (stage E1, package P14): the tool over its parts. The
+// skeleton opens it over the stubs and covers the three orders of destruction - (1) the shell
 // ends the parts, then the GUI: the step Cancel and the victim "shell" at every site; (2) the view of the document
 // dies first: the victims "tab" and "window" at every site (the view is a child of the tab created before the page
 // of the tool, so ~QWidget of the tab deletes it with the parts in it first, the page with the shell and the GUI
@@ -233,7 +233,7 @@ public:
         return true;
     }
 
-    /// Order (2) of zadani_gui.md 4.14 (R3-12): the view of the document dies first - its parts (here the canvas page
+    /// Order (2) of the destruction (R3-12): the view of the document dies first - its parts (here the canvas page
     /// of the tool, deleted at once as ~QWidget of the view deletes it) are gone while the GUI and its context live and
     /// still receive work: the container of another page built in a worker (containerLoaded comes from the event loop
     /// after the parts are gone), the refresh of the actions of the window (updateDocumentCommands)
@@ -311,7 +311,7 @@ public:
         return reference;
     }
 
-    /// zadani_gui.md 4.21 (integration row 26): a new version of the document of the tab under the tool without work -
+    /// A new version of the document of the tab under the tool without work -
     /// the GUI loads the session again (PDFAppEditContentContext::reloadDocument): every part connects to the new
     /// session (sessionReplaced), the page is shown again; the old session goes from the event loop with its builds
     static bool reloadDocument(ToolPagesLifetimeRun& run)

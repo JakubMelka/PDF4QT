@@ -265,7 +265,7 @@ QString PDFAppAnnotationTools::getStatusHint(PDFAppAnnotationToolKind kind)
         case Kind::Underline:
         case Kind::Strikeout:
         case Kind::Squiggly:
-            //: Status bar of a text markup tool (tools.md 9.8): Highlight: drag over text. Press Esc to finish.
+            //: Status bar of a text markup tool: Highlight: drag over text. Press Esc to finish.
             return tr("%1: drag over text. Press Esc to finish.").arg(getName(kind));
         case Kind::HighlightComment:
             return tr("Highlight and comment: drag over text, then write the comment. Press Esc to finish.");
@@ -1989,7 +1989,7 @@ void PDFAppAnnotationCreator::onComposeAccepted(const QString& text)
         return;
     }
 
-    // Highlight and comment: one highlight with the text (tools.md 9.8)
+    // Highlight and comment: one highlight with the text
     const std::vector<PDFAppTextMarkupPart> parts = std::move(m_composeParts);
     m_composeParts.clear();
     data.color = PDFAppAnnotationToolSettings::getMarkupColor(AnnotationType::Highlight);
@@ -2269,7 +2269,7 @@ void PDFAppAnnotationCreator::onTextSelectionChanged()
 
 void PDFAppAnnotationCreator::onViewChanged()
 {
-    // A scroll or a zoom hides the markup bar (tools.md 9.8); the text box popup
+    // A scroll or a zoom hides the markup bar; the text box popup
     // follows its rectangle
     if (m_markupBar && m_markupBar->isVisible() && getTextSelectionRect() != m_markupBarSelection)
     {

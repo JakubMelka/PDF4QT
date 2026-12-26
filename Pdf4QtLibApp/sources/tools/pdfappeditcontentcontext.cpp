@@ -121,7 +121,7 @@ void PDFAppEditContentOptions::setValue(const QString& name, const QVariant& val
 
     if (hasModelParameter(name))
     {
-        // A value without an undo step of the parameters (zadani_gui.md 4.26: a change of a setting is no Undo
+        // A value without an undo step of the parameters (a change of a setting is no Undo
         // step); the model emits changed, which onModelChanged passes on - the last call
         const QString error = m_model->setFollowingValue(name, value);
         if (!error.isEmpty())
@@ -137,7 +137,7 @@ void PDFAppEditContentOptions::setValue(const QString& name, const QVariant& val
 
 QVariant PDFAppEditContentOptions::getDefaultValue(const QString& name)
 {
-    // zadani_gui.md 4.26; the frames -menus-view (checked rows) and -grid-rulers (grid 36 pt, origin bottom left)
+    // The frames -menus-view (checked rows) and -grid-rulers (grid 36 pt, origin bottom left)
     // Stage E3: the guides snap by an option of their own; the next shape is stroked (the frame -menus-shape); the
     // next image is smoothed (the frame -image-place)
     const QLatin1StringView enabled[] = { QLatin1StringView(SHOW_GUIDES), QLatin1StringView(SHOW_ANNOTATIONS), QLatin1StringView(SNAP_TO_OBJECTS),

@@ -20,8 +20,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// PDFSaneScannerBackend (GUI_overhaul/newapp_tools_scan.md 6.2, 6.4, 9.4; the SANE standard) over a library made here:
-// a table of functions, whose devices have the options of real drivers and whose pages are scripts. No test looks for a
+// PDFSaneScannerBackend (the SANE standard) over a library made here: a table of functions, whose devices have the
+// options of real drivers and whose pages are scripts. No test looks for a
 // scanner. The rows virtualDevice* use the driver "test" of the real library, when PDF4QT_TEST_SANE_LIBRARY_DIR names
 // its folder (libsane.so.1 and sane/libsane-test.so.1), with an own configuration, which names only this driver.
 

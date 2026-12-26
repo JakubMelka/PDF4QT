@@ -43,11 +43,10 @@ namespace pdf
 class PDFAppEditContentContext;
 class PDFAppEditContentRegistry;
 
-// Edit Content, stage E2, package P23 (Find and Replace, clipboard). Plan: zadani_gui.md 4.22
-// (the own format application/x-pdf4qt-content with the whole data filled at the copy, plain
+// Edit Content, stage E2, package P23 (Find and Replace, clipboard). The own format
+// application/x-pdf4qt-content with the whole data filled at the copy, plain
 // text, Paste and Paste in Place, the drop of a plain text; reading the clipboard is hostile
-// input: zadani_overeni.md 6.2); pe2_packages.md, the note P23 and "The clipboard inside of a
-// text". The actions CUT, COPY, PASTE, PASTE_IN_PLACE of PDFAppEditContentActionIds answer the
+// input. The actions CUT, COPY, PASTE, PASTE_IN_PLACE of PDFAppEditContentActionIds answer the
 // application commands edit.cut, edit.copy, edit.paste, edit.pasteInPlace; an entry is asked
 // its state about 150 times per change of the state of the shell, so it never reads the
 // clipboard there: the state of the clipboard is cached by the object of a service entry
@@ -87,8 +86,7 @@ public:
 /// The entries of this file for the registry and the functions of the own clipboard format.
 ///
 /// The functions of the format take and give plain values only (no widget, no context, no
-/// clipboard): the typing of P22 calls them for the characters it copies (pe2_packages.md, "The
-/// clipboard inside of a text").
+/// clipboard): the typing of P22 calls them for the characters it copies.
 ///
 /// The binary form (big-endian): the magic "PDF4QTCB", the version (quint32, FORMAT_VERSION), the
 /// number of the records (quint32, at most MAXIMUM_RECORDS), then each record as its tag
@@ -103,10 +101,10 @@ public:
 /// added is no new version); a record given twice, a length beyond the data, a value out of its
 /// range, an invalid UTF-8 text and nodes of more containers refuse the whole content.
 ///
-/// Hostile input (zadani_overeni.md 6.2, "schránka"): the clipboard can hold anything another
-/// application puts under the MIME type. Every length and count is checked against the rest of
-/// the data and against its limit before anything is allocated for it; a wrong content gives no
-/// value (nothing is pasted) and a translated reason.
+/// Hostile input: the clipboard can hold anything another application puts under the MIME type.
+/// Every length and count is checked against the rest of the data and against its limit before
+/// anything is allocated for it; a wrong content gives no value (nothing is pasted) and a
+/// translated reason.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentClipboard
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentClipboard)
@@ -120,7 +118,7 @@ public:
     /// The version written; a reader refuses a newer major version
     static constexpr quint32 FORMAT_VERSION = 1;
 
-    /// Limits of the own format (zadani_overeni.md 6.2: 64 MiB, 100 000 nodes, depth 256, 10 000
+    /// Limits of the own format (64 MiB, 100 000 nodes, depth 256, 10 000
     /// resource objects - the depth and the objects are the limits of the self-contained content of
     /// the record CONT, PDFContentFragment::MAXIMUM_DEPTH and MAXIMUM_OBJECTS)
     static constexpr qsizetype MAXIMUM_DATA_SIZE = qsizetype(64) * 1024 * 1024;
@@ -142,7 +140,7 @@ public:
     /// \p errorText (translated, may be nullptr) for a wrong content
     static std::optional<PDFAppEditContentClipboardData> readData(const QByteArray& bytes, QString* errorText);
 
-    /// The plain text as the tool pastes and types it (zadani_overeni.md 6.2: control and
+    /// The plain text as the tool pastes and types it (control and
     /// bidirectional characters are not inserted): CR LF, CR, U+2028, U+2029 become one U+000A, a
     /// tab one space, every other character PDFContentTextModel::isRefusedCharacter refuses (an
     /// unpaired surrogate too) is left out. \p isTooLong (may be nullptr) is set, when the result

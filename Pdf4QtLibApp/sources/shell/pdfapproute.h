@@ -35,7 +35,7 @@
 namespace pdf
 {
 
-/// Route of a page of the application (newapp_navigation.md 2): an absolute path
+/// Route of a page of the application: an absolute path
 /// of segments ("/settings/security"), query items ("?filter=pinned") and a
 /// fragment ("#signature-verification"). A route is a link: the navigation, the
 /// links of pages, the search and the documentation pass routes, never widgets.
@@ -151,8 +151,8 @@ private:
     Error m_error = Error::Empty;
 };
 
-/// Builders of the routes of the application (newapp_navigation.md 3, 4.):
-/// routes are never put together from strings elsewhere
+/// Builders of the routes of the application: routes are never put together from
+/// strings elsewhere
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppRoutes
 {
 public:

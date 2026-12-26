@@ -23,8 +23,8 @@
 // Recognize Text, O2 package CANVAS: the images of the canvas (PDFOCRCanvasImages, W13), the canvas of the tool
 // (PDFAppOcrCanvasPart) with its views, zoom, word marks, info bar, context menu and accessible source, the View menu
 // (PDFAppOcrViewPanel, PDFAppOcrViewOptions) and the deletion order of the part, the panel and the workspace. Expected
-// values come from the frames (GUI_overhaul/ocr_tool/navrh.md 1.4, frames 6, 55, 56), the contracts of the headers and
-// hand-made pages: a page of 200 x 100 points with a black rectangle at a known place.
+// values come from the frames 6, 55, 56, the contracts of the headers and hand-made pages: a page of 200 x 100 points
+// with a black rectangle at a known place.
 
 #include "apptoolshellfixture.h"
 

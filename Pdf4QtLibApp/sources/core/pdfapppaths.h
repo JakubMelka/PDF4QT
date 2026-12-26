@@ -37,8 +37,8 @@ class PDF4QTLIBAPPSHARED_EXPORT PDFAppPaths
 public:
     PDFAppPaths() = delete;
 
-    /// Local (not roaming) data folder of the user: AppLocalDataLocation
-    /// (newapp_storage.md 1). The environment variable PDF4QT_APP_DATA_DIRECTORY
+    /// Local (not roaming) data folder of the user: AppLocalDataLocation.
+    /// The environment variable PDF4QT_APP_DATA_DIRECTORY
     /// replaces it (tests, a second profile).
     static QString getDataDirectory();
 

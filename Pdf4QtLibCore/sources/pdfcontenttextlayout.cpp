@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E0, package P06: the layout of a shown text by ISO 32000-2, 9.4.2 - 9.4.4
-// with the widths of the font dictionary (reading only; zadani_jadro.md 4.7, 5.2).
+// with the widths of the font dictionary (reading only).
 //
 // What the layout takes from where:
 //   - the character codes from the string itself (9.4.3): one byte in a simple and in a Type 3
@@ -30,7 +30,7 @@
 //     font (9.6.2.1 Table 109, 9.8.1 Table 120), /Widths through /FontMatrix of a Type 3 font
 //     (9.6.4 Table 110), /W and /DW of the CIDFont of a Type 0 font (9.7.4.3); for a Type 1 font
 //     of the standard 14 without /Widths the AFM files of Adobe by the glyph name (stage E2,
-//     zadani.md 12.4, QE.14; getWidth). Never from the font program;
+//     QE.14; getWidth). Never from the font program;
 //   - the outline of a glyph from the realized font of the text state (it is used only to show
 //     the glyph; a text without a realized font is laid out the same way, without outlines);
 //   - the text of a code from /ToUnicode, else from the encoding (9.10.2).
@@ -515,7 +515,7 @@ std::optional<PDFReal> PDFContentTextLayout::getWidth(const PDFFont* font, const
         return width;
     }
 
-    // zadani.md 12.4 (QE.14): a Type 1 font with a standard 14 name and without /Widths has the
+    // QE.14: a Type 1 font with a standard 14 name and without /Widths has the
     // widths of the AFM files by the glyph name of the code (its encoding with /Differences); a
     // code of one byte only (a simple font)
     if (code.bytes.size() == 1)

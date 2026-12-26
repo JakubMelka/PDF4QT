@@ -20,8 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content, stage E1, package P10: the display queries of the core (pdfcontentdisplay.h;
-// GUI_overhaul/phase2_briefs/pe1_p10.md, pe1_skeleton_notes.md 8.4).
+// Edit Content, stage E1, package P10: the display queries of the core (pdfcontentdisplay.h).
 //
 // The expected values are computed by hand from the content streams of the tests, the test
 // documents (contenttestdocuments.h) and ISO 32000-2; the computation is written in the comments.
@@ -120,7 +119,7 @@ private slots:
     void shadingGradients();
     void tilingCell();
 
-    // ---- stage E1, fix package FX1 (pe1_fixes.md) ----
+    // ---- stage E1, fix package FX1 ----
     void meshShadings();
     void meshLimitAndCancel();
     void countsOfComplexPagePolicy();
@@ -137,7 +136,7 @@ private slots:
     void textVerticalCell();
     void textOfStandardFontByAfm();
 
-    // ---- stage E2, fix package FX11 (pe2_fixes.md): the glyphs of the Type 3 fonts of the document ----
+    // ---- stage E2, fix package FX11: the glyphs of the Type 3 fonts of the document ----
     void type3GlyphOfRectangle();
     void type3GlyphOfFallbackFontForm();
     void type3GlyphOfStroke();
@@ -1144,7 +1143,7 @@ void ContentDisplayTest::textLines()
 
 void ContentDisplayTest::textLineTolerance()
 {
-    // The tolerance of a base line is 0.1 % of the font size: 0.01 for 10 Tf (zadani_jadro.md 4.7).
+    // The tolerance of a base line is 0.1 % of the font size: 0.01 for 10 Tf.
     // A at y 100; B at 100.009 (0.009 from A: the same line); C at 100.011 (0.002 from B: the same
     // line); D at 100.022 (0.011 from C: a new line)
     PDFDocument document = Documents::createFontsDocument("BT /F1 10 Tf 20 100 Td (A) Tj 0 0.009 Td (B) Tj 0 0.002 Td (A) Tj 0 0.011 Td (B) Tj ET");
@@ -2151,8 +2150,8 @@ void ContentDisplayTest::meshLimitAndCancel()
 
 void ContentDisplayTest::countsOfComplexPagePolicy()
 {
-    // The two numbers of the one complex-page policy of the canvas and the tool GUI (pe1_fixes.md
-    // FX3 item 4): every node of the tree and the segments of the paths. The root, the square
+    // The two numbers of the one complex-page policy of the canvas and the tool GUI: every node of
+    // the tree and the segments of the paths. The root, the square
     // (5 segments), the state run "1 0 0 rg", the open path m l (2 segments), the empty group, the
     // text object with its state run "/F1 10 Tf" and its show: 8 nodes, 7 segments.
     PDFDocument document = Documents::createFontsDocument("0 0 10 10 re f 1 0 0 rg 0 0 m 10 10 l S q Q BT /F1 10 Tf (A) Tj ET");
@@ -2319,7 +2318,7 @@ void ContentDisplayTest::imageResourcesInheritedFromCaller()
 
 void ContentDisplayTest::tilingCellOfSession()
 {
-    // F1 (pe6p62b_state.md, R32-8): the cell of a tiling pattern, which an edit session has changed, is painted as the
+    // F1 (R32-8): the cell of a tiling pattern, which an edit session has changed, is painted as the
     // session has it. The pattern /P2 of the tiling pattern documents (/BBox [0 0 20 20], a blue mark [0 0 5 5]) is
     // reached by two paths: the square of the page and the square of the form /FmP (/P2 of the resources of the form is
     // the same object). The picture of 400 pixels is 20 x 20, one pixel a point of the pattern space, the row 0 at the
@@ -2779,7 +2778,7 @@ void ContentDisplayTest::textVerticalCell()
 
 void ContentDisplayTest::textOfStandardFontByAfm()
 {
-    // An untouched text in Helvetica without /Widths (stage E2, zadani.md 12.4, QE.14): the glyphs are laid out by the
+    // An untouched text in Helvetica without /Widths (stage E2, QE.14): the glyphs are laid out by the
     // widths of Helvetica.afm (A 667, B 667, space 278) as the text model lays them out - the canvas and the boxes see
     // the positions of the standard. (A B) at (20, 30) in 10 pt with Tc 1: A at 20, the space at 20 + 6.67 + 1 = 27.67,
     // B at 27.67 + 2.78 + 1 = 31.45; the cell of B is 6.67 wide, the base line ends at 31.45 + 6.67 = 38.12.
@@ -3181,7 +3180,7 @@ void ContentDisplayTest::type3HostileProcedures_data()
 
 void ContentDisplayTest::type3HostileProcedures()
 {
-    // Each glyph A gives the cell (zadani_overeni.md: hostile input never crashes or hangs), in a time,
+    // Each glyph A gives the cell (hostile input never crashes or hangs), in a time,
     // which a missing limit would exceed by far: 2^24 uses of forms, a million pieces of a dash
     QFETCH(int, variant);
 
@@ -3264,7 +3263,7 @@ void ContentDisplayTest::type3HostileProcedures()
 
         case 9:
             // The text is invisible (3 Tr): the processor of the tree builder does not run the procedure
-            // then - it would end by std::terminate on the extra Q (pe2fx11_state.md, a proposal for
+            // then - it would end by std::terminate on the extra Q (a proposal for
             // SECURITY_TODO.md); the display draws a Type 3 glyph in every rendering mode (9.3.6)
             procedures = { { 65, d1 + square + " Q" } };
             break;
@@ -3906,7 +3905,7 @@ void ContentDisplayTest::pastedFormsNestedTooDeep()
 {
     // CLF2 (RC3-4): a chain of 33 forms - /F1 draws /F2 ... /F32 draws /F33, the blue square (33 tiny objects; a fragment
     // takes 10 000). The use of /F1 pasted into another document: /Fk is drawn at the nesting k (1 for a form of the page),
-    // PDFContentEditSession::MAXIMUM_CONTAINER_NESTING = 32 (zadani_overeni.md 6.1) - /F1 ... /F32 are loaded, /F33 is not:
+    // PDFContentEditSession::MAXIMUM_CONTAINER_NESTING = 32 - /F1 ... /F32 are loaded, /F33 is not:
     // its request fails with the reason, and so does its load.
     QString errorText;
     const PDFDocument source = Documents::createDocument(QByteArrayLiteral("/X Do"), [](PDFDocumentBuilder* builder)
@@ -4137,8 +4136,8 @@ void ContentDisplayTest::danglingReferenceOfAPastedForm()
 
 void ContentDisplayTest::commandInAPastedFormIsRefused()
 {
-    // CLF2 (RC3-8): the JSON of a transform naming the rectangle inside of a pasted form ("p1:<use>/<path>", zadani_overeni.md
-    // 7.1) is read, and the command is refused with its own reason - the content of the pasted form is shown only until the
+    // CLF2 (RC3-8): the JSON of a transform naming the rectangle inside of a pasted form ("p1:<use>/<path>")
+    // is read, and the command is refused with its own reason - the content of the pasted form is shown only until the
     // changes are applied - not with the reason of a content, which cannot be decoded; nothing is pushed
     QString errorText;
     const PDFDocument source = Documents::createDocument(QByteArrayLiteral("/Fm1 Do"), [](PDFDocumentBuilder* builder)

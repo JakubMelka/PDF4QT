@@ -138,7 +138,7 @@ void PDFAppAnnotationController::connectEngine()
     {
         m_toolManager->setUserInterfaceDelegated(true);
 
-        // A creation tool stays active until Esc or another tool (tools.md 9.8)
+        // A creation tool stays active until Esc or another tool
         m_toolManager->setCreationToolsPersistent(true);
 
         // Rectangle = Square, freehand = Ink, as the specification intends (owner, O20)

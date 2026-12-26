@@ -20,8 +20,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Drawing of the tiles and cards of PDFComponentPainter (step 3 of components.md,
-// chapter 6.3). The class is declared in pdfcomponentpainter.h; this file holds
+// Drawing of the tiles and cards of PDFComponentPainter.
+// The class is declared in pdfcomponentpainter.h; this file holds
 // the geometry constants of the cards of the specification.
 
 #include "pdfcomponentpainter.h"
@@ -230,7 +230,7 @@ public:
     }
 
     /// Draws a text of data (a name, a path) of a single line, elided at its end,
-    /// into the logical rectangle: its base direction is its own (components.md 6.6)
+    /// into the logical rectangle: its base direction is its own
     static void drawDataText(QPainter* painter, const State& state, const QRectF& outer, const QRectF& logical, const QString& text,
                              const QFont& font, Color color)
     {

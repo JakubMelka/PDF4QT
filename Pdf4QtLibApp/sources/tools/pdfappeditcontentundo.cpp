@@ -31,7 +31,7 @@
 namespace pdf
 {
 
-// Undo and Redo of Edit Content (P14): the undo stack of the session, the page of a step first (zadani_gui.md 4.27)
+// Undo and Redo of Edit Content (P14): the undo stack of the session, the page of a step first
 
 PDFAppEditContentUndoTarget::PDFAppEditContentUndoTarget(PDFAppEditContentContext* context, QObject* parent) :
     BaseClass(parent),
@@ -62,7 +62,7 @@ PDFAppEditContentUndoTarget::~PDFAppEditContentUndoTarget() = default;
 
 bool PDFAppEditContentUndoTarget::isAvailable() const
 {
-    // Paused in Preview and during a run (zadani_gui.md 4.15); a page, which cannot be edited, does not stop Undo of a
+    // Paused in Preview and during a run; a page, which cannot be edited, does not stop Undo of a
     // step of another page. Never inside of a change of the model.
     return m_context && !PDFDeferredDeletion::isRetired(m_context.data()) && !m_context->isPreviewActive() && !m_context->isRunning() &&
            !m_context->getSession()->isExecuting() && !m_context->getSession()->getUndoStack()->isMacroOpen();
@@ -99,8 +99,8 @@ void PDFAppEditContentUndoTarget::apply(bool isUndo)
         return;
     }
 
-    // A value typed into a card and not confirmed yet is a step of its own, which Undo takes back first
-    // (zadani_gui.md 4.19): the slots of the cards execute it
+    // A value typed into a card and not confirmed yet is a step of its own, which Undo takes back first:
+    // the slots of the cards execute it
     QPointer<PDFAppEditContentUndoTarget> guard(this);
     QPointer<PDFAppEditContentContext> context = m_context;
     context->commitPendingEdits();

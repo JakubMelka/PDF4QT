@@ -1197,7 +1197,7 @@ void PDFAppToolGUIRemovePages::onPendingLinkActivated(PDFInteger page)
 
 void PDFAppToolGUIRemovePages::onDeleteRequested(PDFInteger page)
 {
-    // Del marks the page (tools.md: "odebrání výběru (Del)")
+    // Del marks the page
     if (!isTarget(page))
     {
         std::vector<PDFInteger> pages = getTargetPages();

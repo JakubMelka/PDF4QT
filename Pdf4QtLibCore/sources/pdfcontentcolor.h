@@ -40,8 +40,7 @@ namespace pdf
 {
 class PDFContentEditSession;
 
-// Edit Content, stage E4, package P41 (colors and print). Plan: zadani_jadro.md 4.8 (colors, the table of the color
-// spaces), 4.4 (R-4: resources); zadani_gui.md 4.19 (the card Fill and stroke); zadani.md KE.5, QE.9. The types of this
+// Edit Content, stage E4, package P41 (colors and print). Decisions KE.5, QE.9; rule R-4. The types of this
 // header are complete (the stops of a shading, the blending space of a transparency group and the base color of an
 // uncolored tiling pattern of package P43 use them); the bodies of PDFContentColorSpaces and PDFContentColorConverter
 // are in pdfcontentcolor.cpp (package P41). The commands are in pdfcontentcommands_color.h.
@@ -121,7 +120,7 @@ class PDFContentEditSession;
 //   then the row "Pattern..." (package P43: PDFAppEditContentPatternService) - not a part of this list.
 // Groups 2 and 3 come from the /ColorSpace entries of the resources of the LOADED containers of the session (the pages
 // the editor has opened, their forms and pattern cells; PDFContentContainer::getResources, the entries as they were
-// read, the color spaces a command has added included) - no walk over the document (zadani.md QE.9: the palette of the
+// read, the color spaces a command has added included) - no walk over the document (QE.9: the palette of the
 // edited pages). Each space once: two entries are the same space, when their objects are equal by
 // PDFContentColorSpace::isEqual. Not offered: Indexed (a color of an Indexed space is one of its table; the index of an
 // object already in such a space is shown and can be changed, the space is no target), Pattern, a name of a device

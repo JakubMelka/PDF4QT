@@ -39,8 +39,8 @@ class PDFAppAnnotationCreator;
 class PDFAppFloatingBarDivider;
 class PDFIconButton;
 
-/// Markup bar over a text selection (Figma 877:133774, bar 877:134226, tools.md
-/// 9.8): the compact floating bar (38 high, radius 10) centered on the selection,
+/// Markup bar over a text selection (Figma 877:133774, bar 877:134226):
+/// the compact floating bar (38 high, radius 10) centered on the selection,
 /// 8 px above it (below it, when there is no room), clamped to the canvas.
 /// Highlight (in its last color), Underline, Strikeout, Squiggly, Highlight and
 /// comment, a divider and Copy - Icon buttons 28 with tooltips and shortcuts. A

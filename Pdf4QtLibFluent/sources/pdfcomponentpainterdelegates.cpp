@@ -20,10 +20,10 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Drawing of the rows of the views (step 5 of components.md, chapter 6.3):
-// Thumbnail item, Bookmark row, Note row, Attachment row, Search result row,
-// Font row, Recent item row and Shortcut row. The delegates of
-// pdfcomponentdelegates.h draw the items of their views by these functions.
+// Drawing of the rows of the views: Thumbnail item, Bookmark row, Note row,
+// Attachment row, Search result row, Font row, Recent item row and Shortcut row.
+// The delegates of pdfcomponentdelegates.h draw the items of their views by these
+// functions.
 
 #include "pdfcomponentpainter.h"
 #include "pdfstylepainterguard.h"
@@ -541,7 +541,7 @@ public:
         return QRectF(left, outer.top() + qFloor((outer.height() - height) / 2.0), qMax<qreal>(0.0, width), height);
     }
 
-    /// Kind of a text (the user interface, data, a name of a file, components.md 6.6)
+    /// Kind of a text (the user interface, data, a name of a file)
     using TextKind = PDFComponentPainter::TextKind;
 
     /// Draws a text of a single line, elided at its end, into the logical rectangle
@@ -839,7 +839,7 @@ QSize PDFComponentPainter::getThumbnailItemPageSize(const ThumbnailItem& item)
 {
     using Helper = PDFComponentDelegatePainterHelper;
 
-    // An invalid or empty size is the default, a size out of range is clamped (components.md 6.4)
+    // An invalid or empty size is the default, a size out of range is clamped
     const QSize size = item.pageSize;
     if (!size.isValid() || size.isEmpty())
     {

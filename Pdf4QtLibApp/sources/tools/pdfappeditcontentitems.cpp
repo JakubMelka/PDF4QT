@@ -249,7 +249,7 @@ PDFAppEditContentItem::PDFAppEditContentItem(PDFContentNodeId nodeId, PDFContent
     m_nodeKind(kind),
     m_serial(PDFAppEditContentItemsHelper::allocateSerial())
 {
-    // No events, no selection, no movement (zadani_gui.md 4.14)
+    // No events, no selection, no movement
     setAcceptedMouseButtons(Qt::NoButton);
     setAcceptHoverEvents(false);
     setAcceptDrops(false);
@@ -416,7 +416,7 @@ qreal PDFAppEditContentItem::getItemTolerance(qreal sceneTolerance) const
 
 void PDFAppEditContentItem::paintHiddenOutline(QPainter* painter, const QPainterPath& outline) const
 {
-    // The frame -layers-hidden (pe4_figma_texts.md frame 17): 1 px dashed border/separator, no fill (R21-9)
+    // The frame -layers-hidden: 1 px dashed border/separator, no fill (R21-9)
     QPen pen(PDFAppEditContentItemsHelper::getThemeColor(PDFThemeColors::BorderSeparator));
     pen.setCosmetic(true);
     pen.setWidthF(1.0);
@@ -855,7 +855,7 @@ bool PDFAppEditContentPathItem::isHit(const QPointF& scenePoint, qreal tolerance
         return false;
     }
 
-    // By the fill, or by a band around the outline at least as wide as the tolerance (zadani_gui.md 4.15)
+    // By the fill, or by a band around the outline at least as wide as the tolerance
     if (m_paint.fill && m_containerPath.contains(point))
     {
         return true;
@@ -924,7 +924,7 @@ void PDFAppEditContentClipPathItem::paint(QPainter* painter, const QStyleOptionG
     Q_UNUSED(option);
     Q_UNUSED(widget);
 
-    // Only with View > Clipping paths: the one blue dashed outline of the tool (zadani_gui.md 4.15)
+    // Only with View > Clipping paths: the one blue dashed outline of the tool
     const PDFAppEditContentScene* scene = getContentScene();
     if (!scene || !scene->isClippingPathShown())
     {
@@ -981,7 +981,7 @@ void PDFAppEditContentTextItem::setData(const PDFContentNode& node, const PDFCon
     prepareGeometryChange();
 
     // The text of the core: the glyphs (their outlines co-owned by the text) and the lines; the paths of the lines are
-    // built at their first paint (zadani_gui.md 4.24)
+    // built at their first paint
     m_containerKey = container.getKey();
     m_builderBox = node.getBoundingBox();
     m_text = PDFAppEditContentDisplayAccess::getText(container, node.getId(), context);
@@ -1100,7 +1100,7 @@ void PDFAppEditContentTextItem::paint(QPainter* painter, const QStyleOptionGraph
 
         if (line.isInvisible)
         {
-            // Invisible text: nothing, or the gray dotted base line (zadani_gui.md 4.15)
+            // Invisible text: nothing, or the gray dotted base line
             if (isInvisibleShown)
             {
                 QPen pen(PDFAppEditContentItemsHelper::getThemeColor(PDFThemeColors::IconMuted));
@@ -1186,7 +1186,7 @@ bool PDFAppEditContentTextItem::isHit(const QPointF& scenePoint, qreal tolerance
         return false;
     }
 
-    // By the rectangles of its lines (zadani_gui.md 4.15); hidden: by the outlines of the lines (R6-17)
+    // By the rectangles of its lines; hidden: by the outlines of the lines (R6-17)
     const QPointF point = mapFromScene(scenePoint);
     const qreal itemTolerance = getItemTolerance(tolerance);
     if (!m_boundingRect.adjusted(-itemTolerance, -itemTolerance, itemTolerance, itemTolerance).contains(point) || !isInsideClipPaths(point))
@@ -1315,7 +1315,7 @@ void PDFAppEditContentImageItem::paint(QPainter* painter, const QStyleOptionGrap
     }
 
     // The picture of the scene for the size on the device (the scene decodes a larger one in a worker when the zoom
-    // needs it; R6-5, zadani_gui.md 4.24)
+    // needs it; R6-5)
     painter->setCompositionMode(PDFAppEditContentDisplayAccess::getCompositionMode(m_blendMode));
     painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
     painter->setWorldTransform(m_matrix, true);
@@ -1715,7 +1715,7 @@ void PDFAppEditContentOpaqueItem::paint(QPainter* painter, const QStyleOptionGra
         return;
     }
 
-    // The hatched rectangle of the content the editor does not understand (zadani_gui.md 4.15)
+    // The hatched rectangle of the content the editor does not understand
     PDFPainterStateGuard guard(painter);
     applyClipPaths(painter);
     const QColor color = PDFAppEditContentItemsHelper::getThemeColor(PDFThemeColors::BorderStrong);
@@ -1748,7 +1748,7 @@ bool PDFAppEditContentOpaqueItem::updateNode(const PDFContentNode& node, const P
 
 PDFAppEditContentUnderlayItem::PDFAppEditContentUnderlayItem()
 {
-    // Never selectable, no events (zadani_gui.md 4.15: the annotations are not edited by the tool)
+    // Never selectable, no events (the annotations are not edited by the tool)
     setAcceptedMouseButtons(Qt::NoButton);
     setAcceptHoverEvents(false);
     setAcceptDrops(false);
@@ -1837,7 +1837,7 @@ bool PDFAppEditContentTypingItem::isTypingKey(const QKeyEvent* event)
         case Qt::Key_Enter:
         case Qt::Key_Tab:
         case Qt::Key_Backtab:
-            // R10-13: Ctrl+Enter is Apply Changes of the shell, Ctrl+Tab a key of the window (zadani_gui.md 4.20)
+            // R10-13: Ctrl+Enter is Apply Changes of the shell, Ctrl+Tab a key of the window
             return (modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) == Qt::NoModifier;
 
         default:
@@ -1978,7 +1978,7 @@ public:
     virtual PDFAppEditContentItem* createItem(const PDFAppEditContentItemArguments& arguments) const override { return new PDFAppEditContentOpaqueItem(arguments); }
 };
 
-/// The entry of the overlay of the annotations and fields (zadani_gui.md 4.15; layer Underlay)
+/// The entry of the overlay of the annotations and fields (layer Underlay)
 class PDFAppEditContentUnderlayEntry : public PDFAppEditContentOverlayEntry
 {
 public:

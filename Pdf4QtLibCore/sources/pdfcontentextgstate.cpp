@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E0, package P01 (operations, resources, stream writer, ExtGState).
-// Plan: GUI_overhaul/edit_tool/zadani_jadro.md 4.4 (R-1, R-2, R-6), 4.8.
+// Rules R-1, R-2, R-6.
 // Standard: ISO 32000-2, 8.4.5 (graphics state parameter dictionaries, Table 57).
 
 #include "pdfcontentextgstate.h"

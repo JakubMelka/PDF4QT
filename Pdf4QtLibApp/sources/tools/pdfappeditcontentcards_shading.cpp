@@ -56,7 +56,7 @@ class PDFAppEditContentShadingCard : public PDFAppEditContentCard
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentShadingCard)
 
 public:
-    /// The width of the two combo boxes (pe4_figma_texts.md 0.3); the indent of the fields of a stop (under its title,
+    /// The width of the two combo boxes; the indent of the fields of a stop (under its title,
     /// past the swatch and the gap); a component 0 ... 1 shown in percent
     static constexpr int COMBO_WIDTH = 150;
     static constexpr int STOP_EDITOR_INDENT = 32;

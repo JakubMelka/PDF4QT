@@ -20,7 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# The page Settings of the new application (step 5, plan step5_app_plan.md 2):
+# The page Settings of the new application (step 5):
 # the page, the sections and their registry, the generic rows and their control
 # binder, the dialog Restore defaults and the sections of the packages A - D
 # (wave 0 stubs, which the packages replace). Paths are relative to the directory

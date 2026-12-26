@@ -1212,7 +1212,7 @@ void PDFComponentButton::paintEvent(QPaintEvent* event)
 
     // PDFComponentPainter mirrors the component by the state, its alignments are
     // absolute and it sets the direction of the state to the painter, so the
-    // direction of the painter of the widget does not matter (components.md 6.6)
+    // direction of the painter of the widget does not matter
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, true);
     paintContent(&painter, rect(), getComponentState());

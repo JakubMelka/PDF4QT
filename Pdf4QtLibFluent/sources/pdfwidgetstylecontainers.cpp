@@ -693,7 +693,7 @@ void PDFWidgetStyleContainers::drawWidgetBackground(const QStyleOption* option, 
     }
 
     // The viewport of a graphics view is the area around the content of a scene (the
-    // canvas of Edit Content, zadani_gui.md 4.15): bg/track. QGraphicsView would fill it
+    // canvas of Edit Content): bg/track. QGraphicsView would fill it
     // by the palette (autoFillBackground of QGraphicsView::setupViewport), which the
     // style turns off (ensureStyledBackground).
     const QGraphicsView* graphicsView = qobject_cast<const QGraphicsView*>(widget->parentWidget());

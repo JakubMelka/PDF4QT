@@ -48,7 +48,7 @@ public:
         PDFDocumentToolCategory m_category;
     };
 
-    /// Subgroups of all categories in their order (tools.md 3, Podskupiny)
+    /// Subgroups of all categories in their order
     static const std::vector<PDFDocumentToolSubgroupInfo>& getSubgroups()
     {
         static const std::vector<PDFDocumentToolSubgroupInfo> subgroups =
@@ -250,7 +250,7 @@ static constexpr PDFDocumentToolInputCountRow TOOL_INPUT_COUNTS[] =
 static constexpr const char* TOOL_DOCUMENT_HOSTS[] =
 {
     "pages.manage",
-    "convert.scan",     // Over an open document the scanned pages can be added to it (GUI_overhaul/newapp_tools_scan.md 6.5)
+    "convert.scan",     // Over an open document the scanned pages can be added to it
 };
 
 /// Tools, whose files of the result are new PDF documents of the pages of the input document
@@ -274,9 +274,9 @@ static constexpr const char* TOOL_PAGE_CHANGES[] =
     "pages.resize",
     "pages.boxes",
     "protect.sign-by-hand",     // The drawing goes into the content of the pages (plan of step 6 of phase 2, 4.2, 10.1)
-    "edit.content",             // The content of the pages is rewritten (GUI_overhaul/edit_tool/zadani.md, KE.6, QE.3)
-    "edit.page-numbers",        // A number is added to the content of the pages (GUI_overhaul/page_numbers/plan.md, decision 5: as Edit Content)
-    "pages.prepare-scans",      // The pages are cropped, split and their content is rotated (GUI_overhaul/ocr_tool/plan.md, stage O8: as Crop Pages)
+    "edit.content",             // The content of the pages is rewritten (KE.6, QE.3)
+    "edit.page-numbers",        // A number is added to the content of the pages (as Edit Content)
+    "pages.prepare-scans",      // The pages are cropped, split and their content is rotated (stage O8: as Crop Pages)
 };
 
 /// Tools, whose result is the input document with an incremental update of its exact bytes
@@ -290,7 +290,7 @@ static constexpr const char* TOOL_INCREMENTAL_UPDATES_OF_INPUT[] =
 };
 
 /// Tools, whose result is only a new file, the open document stays as it is (PDFDocumentToolCatalogEntry::
-/// isFileOnlyResult; tools.md 9.3 point 11, plan of step 6 of phase 2, 1 point 6, 2.1, 2.2, 2.5; the report PDF
+/// isFileOnlyResult, plan of step 6 of phase 2, 1 point 6, 2.1, 2.2, 2.5; the report PDF
 /// of Compare, output report - plan of step 7, 4.9, R7-13, 492:107143)
 static constexpr const char* TOOL_FILE_ONLY_RESULTS[] =
 {
@@ -313,7 +313,7 @@ static constexpr const char* TOOL_ALWAYS_CONFIRMED_BY_MCP[] =
     "protect.sign",
     "protect.timestamp",
     "protect.sign-by-hand",
-    "edit.content",             // The changes of the content of the pages by an assistant (GUI_overhaul/edit_tool/zadani.md, KE.6, QE.4)
+    "edit.content",             // The changes of the content of the pages by an assistant (KE.6, QE.4)
     "edit.page-numbers",        // An assistant could write any text of its format on every page (owner 2026-12-14)
 };
 
@@ -330,7 +330,7 @@ static constexpr const char* TOOL_SECRETS_TYPED_IN_APPLICATION[] =
 };
 
 /// Tools, after which no tool is offered (PDFDocumentToolCatalogEntry::isOfferingSuccessors): the changes of
-/// the security (tools.md 10.3, plan of step 5 of phase 2, 2.4) and the tools, whose result is only a file and
+/// the security (plan of step 5 of phase 2, 2.4) and the tools, whose result is only a file and
 /// whose frames have no Then continue with (Sign with Certificate 434:9276, Add Timestamp 435:8356; plan of
 /// step 6, R6-10). Redact Content keeps it (437:13887, owner answer Q6.16). The tools of Review & Inspect
 /// have no default successors (owner answer Q7.15: their rows have none) and never show Then continue with:
@@ -669,9 +669,8 @@ QString PDFDocumentToolExtendedData::getSuccessorsText() const
 const std::vector<PDFDocumentToolExtendedData>& PDFDocumentToolCatalog::getExtendedData()
 {
     // Extended data of phase 2 (plan of step 6, chapter 3), one row per tool in the
-    // order of the catalog: the input and result kinds and the external dependency
-    // from tools.md 5 ("Vstup -> výstup"), the command of PdfTool, which does the
-    // same ("Dnes: ... CLI"; a command, which only lists something, is not the
+    // order of the catalog: the input and result kinds and the external dependency, the command of PdfTool, which
+    // does the same (a command, which only lists something, is not the
     // tool), the default successors from Then continue with of the *-done frames of
     // Figma in the order of their choices (none for a tool without such a frame).
     // Decisions: Split, the exports and Manage Certificates write files (Files);
@@ -679,11 +678,9 @@ const std::vector<PDFDocumentToolExtendedData>& PDFDocumentToolCatalog::getExten
     // PDF starts without a document and creates a new one (adding pages to an
     // open document is its option); Redact Content writes a new redacted copy;
     // Sign with Certificate and Add Timestamp write a new signed file and leave
-    // the open document unchanged (tools.md 4.7, 9.3 point 11, 10.3 point 31).
-    // The preselected choice of the result dialog, the signature impact and the
+    // the open document unchanged. The preselected choice of the result dialog, the signature impact and the
     // permissions differ from the defaults of the kind only where a row names them:
-    // a copy for the tools, which cannot be taken back (tools.md 9.3 point 11, K1 of
-    // the plan of the first batch), a whole rewrite for Compress, Optimize Structure
+    // a copy for the tools, which cannot be taken back (K1), a whole rewrite for Compress, Optimize Structure
     // and Remove Hidden Data (O31). The permissions: every bit of the mask is needed, a
     // tool needs the bits of what it changes (owner 2026-11-06), ISO 32000-2, 7.6.4.2,
     // Table 22 (an owner password grants everything, PDFSecurityHandler::isAllowed):
@@ -729,7 +726,7 @@ const std::vector<PDFDocumentToolExtendedData>& PDFDocumentToolCatalog::getExten
     // signed document gets only a copy written whole (LostCopyOnly, B80); only the owner changes the
     // security (ISO 32000-2, 7.6.4.1): every permission of Table 22 and, in the application, the owner
     // authorization (PDFDocumentToolCatalogEntry::isSecurityChange, PDFAppPermissionAction::ChangeSecurity);
-    // no successors (tools.md 10.3: no Continue with after the encryption).
+    // no successors (no Continue with after the encryption).
     // The tools of step 6 of phase 2 (plan 10.1 with R6-8, K6.11, K6.12): Sign with Certificate and Add
     // Timestamp write the input as an incremental update of its exact bytes into a new file, the open
     // document stays (a new document of the kind, Save as a file preselected, no impact on the open
@@ -749,12 +746,12 @@ const std::vector<PDFDocumentToolExtendedData>& PDFDocumentToolCatalog::getExten
     // the clipboard, the XML and the text of the differences of Compare - is an extraction, bit 5 with the
     // owner password offered (Table 22); Measure adding annotations (mode add, ChangeDocument) bit 6; the
     // report PDF of Compare is a new document of its inputs (the rule of Merge). No successors (Q7.15).
-    // Edit Content (GUI_overhaul/edit_tool/zadani.md, KE.6, owner answers QE.3, QE.4): it rewrites the content
+    // Edit Content (KE.6, owner answers QE.3, QE.4): it rewrites the content
     // of the pages - bit 4, a change of the pages (isPageChange: the certification of a certified document is
     // removed with a warning), the signatures as Sign by Hand (an incremental update keeps them), an action of
     // MCP always confirmed by the user (isAlwaysConfirmedByMcp).
-    // The two tools of the joint stage O5 + O6 + O8 of Recognize Text (GUI_overhaul/ocr_tool/plan.md, decision 2).
-    // Batch Recognize Text takes no document of the application - its inputs are files it opens itself, one at
+    // The two tools of the joint stage O5 + O6 + O8 of Recognize Text. Batch Recognize Text takes no document of the
+    // application - its inputs are files it opens itself, one at
     // a time, and never shows (Input::None); it writes files beside them or into a folder (Result::Files, no
     // successors: the frame convert-ocr-batch-done has no Then continue with); the permissions are those of
     // every single file and are asked by the batch job itself (PDFOCRBatchJob), so the row has none. Prepare
@@ -844,10 +841,9 @@ const PDFDocumentToolExtendedData* PDFDocumentToolCatalog::findExtendedData(QStr
 
 const std::vector<PDFDocumentToolCatalogEntry>& PDFDocumentToolCatalog::getTools()
 {
-    // The tools of roadmap/tools.md 4 and 5: identifiers, keywords, subgroups
-    // and the availability for a locked document (4.7) from tools.md, titles,
-    // descriptions, icons and the tag Advanced from the cards of Figma Tools
-    // Overview 272:12821, own tabs from newapp_navigation.md 3.
+    // The rows of the tools: identifiers, keywords, subgroups and the
+    // availability for a locked document, own tabs; titles, descriptions, icons
+    // and the tag Advanced from the cards of Figma Tools Overview 272:12821.
     static const std::vector<PDFDocumentToolCatalogEntry> tools =
     {
     PDFDocumentToolCatalogEntry("pages.merge", PDFDocumentToolCategory::Pages, "combine-split",
@@ -936,7 +932,7 @@ const std::vector<PDFDocumentToolCatalogEntry>& PDFDocumentToolCatalog::getTools
         //: Comma separated search keywords of the tool, lower case. They are never shown, English keywords are searched too.
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "page boxes, media box, crop box, bleed box, trim box, art box, bleed, prepress, mediabox, cropbox, trimbox"),
         false, true, PDFDocumentToolLockedAccess::Unavailable),
-    // Stage O8 of Recognize Text (GUI_overhaul/ocr_tool/plan.md, decision 2; Figma Tools Overview since 2026-12-24),
+    // Stage O8 of Recognize Text (Figma Tools Overview since 2026-12-24),
     // the title and the icon are those of the frames convert-prepare-scans*
     PDFDocumentToolCatalogEntry("pages.prepare-scans", PDFDocumentToolCategory::Pages, "page-size",
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "Prepare Scanned Pages"),
@@ -973,7 +969,7 @@ const std::vector<PDFDocumentToolCatalogEntry>& PDFDocumentToolCatalog::getTools
         //: Comma separated search keywords of the tool, lower case. They are never shown, English keywords are searched too.
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "ocr, recognize text, text recognition, searchable pdf, scanned, make searchable, image to text, tesseract, read text from image, selectable text, text layer, digitize"),
         false, false, PDFDocumentToolLockedAccess::Unavailable),
-    // Stage O6 of Recognize Text (GUI_overhaul/ocr_tool/plan.md, decision 2; Figma Tools Overview since 2026-12-24),
+    // Stage O6 of Recognize Text (Figma Tools Overview since 2026-12-24),
     // the title and the icon are those of the frames convert-ocr-batch*
     PDFDocumentToolCatalogEntry("convert.ocr-batch", PDFDocumentToolCategory::Convert, "recognize",
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "Batch Recognize Text"),
@@ -1248,7 +1244,7 @@ int PDFDocumentToolCatalog::getToolIndex(QStringView id)
 const std::vector<PDFDocumentToolCategoryInfo>& PDFDocumentToolCatalog::getCategories()
 {
     // Titles, descriptions, icons and hues of the headers of the categories of
-    // Figma 272:12821, chips from tools.md 3
+    // Figma 272:12821, short chips
     static const std::vector<PDFDocumentToolCategoryInfo> categories =
     {
         PDFDocumentToolCategoryInfo(PDFDocumentToolCategory::Pages, "pages",

@@ -46,9 +46,9 @@ class PDFAppEditContentContext;
 class PDFAppEditContentPreviewJob;
 class PDFAppEditContentPreviewLink;
 
-// Edit Content, stage E1, package P11 (canvas). Plan: zadani_gui.md 4.15 (Preview), zadani.md
-// KE.11, zadani_overeni.md 6.3. The entry point of the renderer and its thread rules:
-// pe1_skeleton_notes.md section 8.1.
+// Edit Content, stage E1, package P11 (canvas). Decision KE.11. The renderer is one job in one
+// thread, used once; its color management and optional content activity are created and
+// destroyed in the worker.
 
 /// What one picture of the preview is rendered from
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentPreviewRequest

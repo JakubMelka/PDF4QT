@@ -21,7 +21,6 @@
 // SOFTWARE.
 
 // Edit Content, stage E0, package P03 (session, undo, basic commands): the editing session.
-// Plan: GUI_overhaul/edit_tool/zadani_jadro.md 4.6, zadani_overeni.md 6.1, 6.3, zadani.md 12.7.
 //
 // Who owns what and in which order it dies:
 //  - The session owns its Impl (the containers, the structure model, the undo stack with its

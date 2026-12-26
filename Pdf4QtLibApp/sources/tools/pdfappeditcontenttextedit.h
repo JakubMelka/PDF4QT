@@ -62,14 +62,13 @@ class PDFAppEditContentScene;
 class PDFContentEditSession;
 enum class PDFAppToolCommandState;  // pdfdocumenttoolgui.h
 
-// Edit Content, stage E2, package P22 (text on the canvas). Plan: zadani_gui.md 4.17 (the
-// controller of typing over the text model of the core, the one permanent typing item, the keys,
-// the input method, the caret and the selection by glyphs), 4.14 (ownership); pe2_packages.md,
-// the note P22. The state of typing lives as long as the tool: the object of a service entry
-// (PDFAppEditContentServiceEntry, PDFAppEditContentServiceIds::TEXT_EDITOR), a child of the
+// Edit Content, stage E2, package P22 (text on the canvas). The controller of typing over the text
+// model of the core, the one permanent typing item, the keys, the input method, the caret and the
+// selection by glyphs. The state of typing lives as long as the tool: the object of a service
+// entry (PDFAppEditContentServiceEntry, PDFAppEditContentServiceIds::TEXT_EDITOR), a child of the
 // context, which a rebuild of the parts (a change of the language) keeps.
 
-/// The controller of typing in a text object (zadani_gui.md 4.17: PDFAppEditContentTextEditor).
+/// The controller of typing in a text object (PDFAppEditContentTextEditor).
 /// Typing is a state of this object, not the keyboard focus: the card Text and its fields stay
 /// usable while typing lasts, the focus may go there and back.
 ///
@@ -103,7 +102,7 @@ enum class PDFAppToolCommandState;  // pdfdocumenttoolgui.h
 ///   while typing.
 /// - **The end of typing.** Esc, a press outside of the text (the view ends typing), another page,
 ///   Preview, a command, which removes the text or touches only other nodes (an undo of another
-///   object: zadani_gui.md 4.17), the text locked or hidden (PDFContentEditSession::
+///   object), the text locked or hidden (PDFContentEditSession::
 ///   editorStateChanged; an invalid node id of that signal means every node of its container), a
 ///   new session. Changes stay. The scene ends typing by PDFAppEditContentScene::endTyping (its
 ///   signal typingEnded reaches onTypingEnded here); the tool of typing returns to Select there.
@@ -130,7 +129,7 @@ private:
     using BaseClass = QObject;
 
 public:
-    /// The moves of the caret (zadani_gui.md 4.17: by glyphs, Ctrl by words, Home / End, Ctrl+Home /
+    /// The moves of the caret (by glyphs, Ctrl by words, Home / End, Ctrl+Home /
     /// End, the lines)
     enum class Move
     {
@@ -265,7 +264,7 @@ public:
     void selectLineAt(const QPointF& scenePoint);
     void selectAll();
 
-    /// A key of the typing item (zadani_gui.md 4.17). \returns true = used.
+    /// A key of the typing item. \returns true = used.
     bool keyPress(QKeyEvent* event);
 
     /// The input method of the typing item: the preedit text is kept (drawn underlined), the
@@ -289,7 +288,7 @@ public:
 
     /// The plain text of the clipboard as it can be typed: CR LF and CR are line breaks, a tab is a
     /// space; empty (nothing is pasted) for a text longer than PDFContentTextModel::
-    /// MAXIMUM_TEXT_LENGTH or with a refused character (hostile input, zadani_overeni.md 6.2)
+    /// MAXIMUM_TEXT_LENGTH or with a refused character (hostile input)
     static QString getPastedText(const QString& clipboardText);
 
     // ------------------------------------------------------------- properties (the card Text)
@@ -538,7 +537,7 @@ private:
     PDFContentNodeReference m_lastNewText;
 };
 
-/// The one permanent typing item (zadani_gui.md 4.17, the contract of PDFAppEditContentTypingItem):
+/// The one permanent typing item (the contract of PDFAppEditContentTypingItem):
 /// it draws the typed text (the scene hides the item of the text object), the frame of the object,
 /// a box for each other line, the caret, the selected characters, the preedit text underlined,
 /// the underline of the fallback glyphs and the empty box of a glyph without a font with their

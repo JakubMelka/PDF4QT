@@ -90,7 +90,7 @@ public:
 
 /// Base of the pages Home, Open and Recent (Figma 28:4, 61:1201, 80:910): reading
 /// of the database when the page is shown and after a notification (coalesced,
-/// nothing is cached - newapp_storage.md 1), the existence of files and the PDF
+/// nothing is cached), the existence of files and the PDF
 /// counts of folders asked from PDFAppFolderInfoService, the thumbnails requested
 /// from PDFAppThumbnailer and read from the database, the menus of the items
 /// (941:137569) and their actions, the dialogs of workspaces, of pinned locations

@@ -20,10 +20,10 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The scanners of Windows (PDFWiaScannerBackend, GUI_overhaul/newapp_tools_scan.md 3, 6.2, 6.3) without a scanner: the
-// tests give the backend their own device manager of WIA, so the search, the settings and the whole transfer run over
-// fake COM objects. The fake driver behaves as the one of the try-out of 2026-12-25 (its messages, its percentages, the
-// recomputed extents). The numbers of the errors and of the constants are those of the headers of the SDK (WiaDef.h).
+// The scanners of Windows (PDFWiaScannerBackend) without a scanner: the tests give the backend their own device manager
+// of WIA, so the search, the settings and the whole transfer run over fake COM objects. The fake driver behaves as the
+// one of the try-out of 2026-12-25 (its messages, its percentages, the recomputed extents). The numbers of the errors
+// and of the constants are those of the headers of the SDK (WiaDef.h).
 //
 // Every fake function which would open a window counts its calls; the fixture wants none, and no COM object left.
 

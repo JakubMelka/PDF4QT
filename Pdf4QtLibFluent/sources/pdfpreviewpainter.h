@@ -35,8 +35,8 @@ class QPainter;
 namespace pdf
 {
 
-/// Drawing of the pictures of the design (Figma page Components, chapter 4.7
-/// of components.md): the schematic previews of the color modes and of the page
+/// Drawing of the pictures of the design (Figma page Components):
+/// the schematic previews of the color modes and of the page
 /// layouts (Mode preview, Layout preview), the illustration of a locked
 /// document (Locked document) and the logo of the application (Logo / PDF4QT).
 /// The pictures are schemes drawn from the tokens sample/*, reading/*, bg/track

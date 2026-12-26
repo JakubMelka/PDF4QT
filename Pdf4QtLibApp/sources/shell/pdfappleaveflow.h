@@ -41,7 +41,7 @@ namespace pdf
 class PDFAppLeaveFlow;
 
 /// The answer of a dialog shown without an event loop of its own (A0, no nested event loop in Pdf4QtLibApp and
-/// Pdf4QtLibFluent; newapp_robustness.md 14-16). The dialog is shown by showModal (the modality, which exec() gives it,
+/// Pdf4QtLibFluent). The dialog is shown by showModal (the modality, which exec() gives it,
 /// no loop) and its end is delivered exactly once to a member slot of the receiver:
 /// - QDialog::finished(code) -> answered(code) at once, inside the emission of finished: the continuation runs in
 ///   the slot of the answer (RR3-M5: no moment without the modal dialog, in which an assistant could act);

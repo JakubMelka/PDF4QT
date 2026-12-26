@@ -20,10 +20,9 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content, stage E1: the real code of the skeleton (GUI_overhaul/phase2_briefs/pe1_skeleton_notes.md) - the
-// registry of the parts, the table of the keys, the plain state of the selection, the options, the context over a
-// hand-made document, the registration of the released tool and the opening of the tool over the stubs.
-// Expected values from the headers (pdfappeditcontent*.h) and the plan (zadani_gui.md 4.14 - 4.20, zadani.md 11.2),
+// Edit Content, stage E1: the real code of the skeleton - the registry of the parts, the table of the keys, the plain
+// state of the selection, the options, the context over a hand-made document, the registration of the released tool
+// and the opening of the tool over the stubs. Expected values from the headers (pdfappeditcontent*.h) and the plan,
 // never from a run.
 
 #include "appdocumentfixture.h"
@@ -279,7 +278,7 @@ public:
     bool isVisible = true;
 };
 
-/// An action entry, which answers commands of the application (pe1_skeleton_notes.md 11, R3-1); its isEnabled is the
+/// An action entry, which answers commands of the application (R3-1); its isEnabled is the
 /// default of the registry (PDFAppEditContentContext::isEditingAllowed)
 class ContentSkeletonCommandEntry : public ActionEntry
 {
@@ -1121,7 +1120,7 @@ void AppToolContentSkeletonTest::registryServicesByRegistration()
 
 void AppToolContentSkeletonTest::registryCardsInTableOrder()
 {
-    // zadani_gui.md 4.19, the table of the cards from the top (Selection always the first, Arrange the last card of
+    // The table of the cards from the top (Selection always the first, Arrange the last card of
     // the selection; the cards without a selection or on request after it). The frames place two cards: Locked object
     // right below Selection (-locked-click: Selection, Locked object, Arrange), Annotations and fields between
     // Selection and Arrange (-annotations-underlay, -annotations-hidden). Stage E3: the card Placing of the frame
@@ -1329,7 +1328,7 @@ void AppToolContentSkeletonTest::registryMenuActionsByGroupAndOrder()
 
 void AppToolContentSkeletonTest::registryActionByKeyAndScope()
 {
-    // A key belongs to an action in its scope only (zadani_gui.md 4.20: the canvas keys and the shortcuts of the tool)
+    // A key belongs to an action in its scope only (the canvas keys and the shortcuts of the tool)
     using H = ContentSkeletonHelper;
     using A = ContentSkeletonActionEntry;
     using Keys = std::vector<ActionEntry::Key>;
@@ -1472,7 +1471,7 @@ void AppToolContentSkeletonTest::keyTableKeyTwiceInScope()
 void AppToolContentSkeletonTest::keyTableAgainstApplication()
 {
     // The table of the application registry has no problem against the default shortcuts of the commands of the
-    // application, which act in the whole window (scopes Window and Document; zadani_gui.md 4.20). The test keeps
+    // application, which act in the whole window (scopes Window and Document). The test keeps
     // guarding the table when the packages add their keys.
     pdf::PDFAppCommandRegistry commands;
     pdf::PDFAppCommands::registerBuiltinCommands(&commands);
@@ -1493,7 +1492,7 @@ void AppToolContentSkeletonTest::keyTableAgainstApplication()
         }
     }
 
-    // Go to page is Ctrl+G of the application (pe1_skeleton_notes.md 8.2): the list holds the window shortcuts
+    // Go to page is Ctrl+G of the application: the list holds the window shortcuts
     QVERIFY(std::find(shortcuts.cbegin(), shortcuts.cend(), QKeySequence(Qt::CTRL | Qt::Key_G)) != shortcuts.cend());
 
     const QStringList problems = KeyTable::check(KeyTable::getRows(Registry::getInstance()), shortcuts);
@@ -1536,7 +1535,7 @@ void AppToolContentSkeletonTest::keyTableApplicationCommands()
     // pdfappeditcontentregistry.h, PDFAppEditContentActionEntry::getApplicationCommandIds (R3-1): a command answered by
     // one entry at most, never a command of the shell, never an unknown one, and the entry never takes a shortcut of
     // a command it answers as its own key - the Window / Document ones come from the application, the Canvas ones
-    // are turned into the command by the view of the tool (pe1_skeleton_notes.md 8.2, 11)
+    // are turned into the command by the view of the tool
     using E = ContentSkeletonCommandEntry;
     using H = ContentSkeletonHelper;
     const QKeySequence ctrlA(Qt::CTRL | Qt::Key_A);
@@ -1622,7 +1621,7 @@ void AppToolContentSkeletonTest::keyTableCanvasKeys()
     }
 
     // The registry of the application against the default shortcuts of the scope Canvas: exactly the one the plan
-    // decided (zadani_gui.md 4.15 / 4.20: P is Preview on the canvas of the tool, view.fitPage stays in the menu and the
+    // decided (P is Preview on the canvas of the tool, view.fitPage stays in the menu and the
     // status bar) - a new conflict of a package fails here
     pdf::PDFAppCommandRegistry commands;
     pdf::PDFAppCommands::registerBuiltinCommands(&commands);
@@ -1757,7 +1756,7 @@ void AppToolContentSkeletonTest::optionsDefaultsAndSessionValues()
         { O::PREVIEW_OVERPRINT, true }, { O::PREVIEW_ANNOTATIONS, true }, { O::PREVIEW_PAPER_COLOR, QStringLiteral("#ffffff") },
         { O::LEFT_TAB, QStringLiteral("objects") },
         // Stage E3. The frame -grid-rulers: the snapping to the guides is its own check box, on. The frame
-        // -menus-shape and zadani_gui.md 4.16: a new shape has no fill and a black line of 1 pt (0 0 0 1 k: the
+        // -menus-shape: a new shape has no fill and a black line of 1 pt (0 0 0 1 k: the
         // black of the print, not a mix of the four inks), a solid line with the defaults of the graphics state
         // (ISO 32000-2, table 51: line cap 0, line join 0, miter limit 10). The values of the session: the button
         // Shape draws a rectangle first, a clipping path is a rectangle with the nonzero winding rule, a placed image
@@ -2153,7 +2152,7 @@ void AppToolContentSkeletonTest::contextTriggerAction()
 
 void AppToolContentSkeletonTest::contextApplicationCommands()
 {
-    // pdfappeditcontentcontext.h (R3-1, zadani_gui.md 4.20 way 2): a command of the application is the tool's, when an
+    // pdfappeditcontentcontext.h (R3-1): a command of the application is the tool's, when an
     // action entry answers it - Enabled while the entry is visible and enabled (by default: the editing is allowed),
     // Disabled otherwise; NotHandled without an entry ("hidden, not disabled") and for the commands of the shell. The
     // handling is queued and runs the entry from the event loop after the state was asked again.
@@ -2214,7 +2213,7 @@ void AppToolContentSkeletonTest::contextApplicationCommands()
 
 void AppToolContentSkeletonTest::contextCardsAndRequests()
 {
-    // The requests answered by another package are signals of the context (pe1_skeleton_notes.md section 3)
+    // The requests answered by another package are signals of the context
     using H = ContentSkeletonHelper;
     using C = pdf::PDFAppEditContentCardIds;
     Registry registry;
@@ -2358,7 +2357,7 @@ void AppToolContentSkeletonTest::contextChildrenCreatedAndDeletedInOrder()
     // controller, the preview and the tab states in its constructor; the destructor deletes the children in the
     // reverse order, so a tab state still finds the session, the selection, the controller and the preview, a tool the
     // session, the options and the selection - also when the context is deleted synchronously (order (2) of
-    // zadani_gui.md 4.14: the tab goes, no retire hook ran)
+    // the destruction: the tab goes, no retire hook ran)
     using H = ContentSkeletonHelper;
     for (const bool isRetiredFirst : { false, true })
     {
@@ -2568,7 +2567,7 @@ void AppToolContentSkeletonTest::contextChangeableSelection()
 
 void AppToolContentSkeletonTest::contextComplexPagePolicy()
 {
-    // Integration row 27, zadani.md QE.10: one policy of the complex page for the canvas and the notice - more than
+    // Integration row 27, QE.10: one policy of the complex page for the canvas and the notice - more than
     // COMPLEX_PAGE_OBJECTS nodes or more than COMPLEX_PAGE_PATH_SEGMENTS segments
     using Scene = pdf::PDFAppEditContentScene;
     pdf::PDFContentDisplayCounts counts;
@@ -2586,7 +2585,7 @@ void AppToolContentSkeletonTest::contextComplexPagePolicy()
 
 void AppToolContentSkeletonTest::contextReloadDocument()
 {
-    // zadani_gui.md 4.21 (integration row 26): reloadDocument - the queued work of the old version dropped, the selection
+    // reloadDocument - the queued work of the old version dropped, the selection
     // and the node of Locked object cleared, a new session over the new version (no locks of the old one, a clean
     // stack), the page kept (clamped), sessionReplaced before pageChanged, the old session deleted from the event loop;
     // nothing for the same document, a null document or a retired context
@@ -2645,7 +2644,7 @@ void AppToolContentSkeletonTest::contextReloadDocument()
 
 void AppToolContentSkeletonTest::registeredWithoutDeveloperMode()
 {
-    // zadani.md 11.2 (Uvolnění), owner 2026-12-10: the tool is released in stage E6. It is registered as every other
+    // Owner 2026-12-10: the tool is released in stage E6. It is registered as every other
     // tool and advanced.developerMode has no part in it: with the switch off (the default) the tool opens, the switch
     // on and off again changes neither the registration nor an open tool. Only a test removes the tool
     // (registerContentTools(false)): its route is Page Not Found then, as for a tool without an implementation.
@@ -2750,7 +2749,7 @@ void AppToolContentSkeletonTest::registrationDoesNotFollowStorage()
 
 void AppToolContentSkeletonTest::openingEndToEnd()
 {
-    // pe1skel.md S4, deliverable 7: the tool opens over the stubs on a document - the three stub
+    // The tool opens over the stubs on a document - the three stub
     // parts are shown, Apply Changes is disabled, Undo is disabled, Cancel closes it without a question and the
     // view of the document is back
     using H = ContentSkeletonHelper;
@@ -2949,10 +2948,9 @@ void AppToolContentSkeletonTest::statesFollowTheUndoStack()
 
 void AppToolContentSkeletonTest::optionsAreStoredParameters()
 {
-    // pe1_skeleton_notes.md decision 7, pb0s7_state.md item 2: the display options of the header are the stored
-    // parameters of the core tool - a value stored for the tool is read at the opening, a value set by the options is
-    // written into the parameter model without an undo step. The GUI of the tool is no generic panel of parameters:
-    // none of them is a row of its panels.
+    // The display options of the header are the stored parameters of the core tool - a value stored for the tool is
+    // read at the opening, a value set by the options is written into the parameter model without an undo step. The GUI
+    // of the tool is no generic panel of parameters: none of them is a row of its panels.
     using H = ContentSkeletonHelper;
     using O = pdf::PDFAppEditContentOptions;
     pdftest::AppToolShellFixture fixture;
@@ -2991,7 +2989,8 @@ void AppToolContentSkeletonTest::optionsAreStoredParameters()
     for (const char* name : { O::SHOW_RULERS, O::SHOW_GRID, O::SHOW_GUIDES, O::SHOW_CLIPPING_PATHS, O::SHOW_INVISIBLE_TEXT, O::SHOW_ANNOTATIONS,
                               O::SHOW_READING_ORDER, O::SNAP_TO_OBJECTS, O::SNAP_TO_GRID, O::UNITS, O::GRID_SPACING, O::GRID_ORIGIN, O::PREVIEW_OVERPRINT,
                               O::PREVIEW_ANNOTATIONS, O::PREVIEW_PAPER_COLOR, O::LEFT_TAB,
-                              // Stage E3: the snapping to the guides and the appearance of the next shape (zadani_gui.md 4.16: kept for the next opening)
+                              // Stage E3: the snapping to the guides and the appearance of the next shape (kept for the
+                              // next opening)
                               O::SNAP_TO_GUIDES, O::NEXT_SHAPE_FILL, O::NEXT_SHAPE_FILL_COLOR, O::NEXT_SHAPE_STROKE, O::NEXT_SHAPE_STROKE_COLOR,
                               O::NEXT_SHAPE_LINE_WIDTH, O::NEXT_SHAPE_DASH, O::NEXT_SHAPE_LINE_CAP, O::NEXT_SHAPE_LINE_JOIN, O::NEXT_SHAPE_MITER_LIMIT })
     {
@@ -3118,7 +3117,7 @@ void AppToolContentSkeletonTest::toolSnapHelpers()
 {
     // pdfappeditcontenttools.h, stage E3: the one call of snapping of a tool (PDFAppEditContentTool::snapPoint,
     // snapRectangle, endSnap, getSnapText) asks the service PDFAppEditContentServiceIds::SNAPPING of the context.
-    // The position comes back unchanged without a service, with Alt (zadani_gui.md 4.16: Alt switches snapping off)
+    // The position comes back unchanged without a service, with Alt (Alt switches snapping off)
     // and while nothing may be edited; the lines of an earlier answer go then.
     using H = ContentSkeletonHelper;
     const std::vector<pdf::PDFContentNodeReference> moved = { H::node(pdf::PDFContentContainerKey(), 5), H::node(pdf::PDFContentContainerKey(), 6) };

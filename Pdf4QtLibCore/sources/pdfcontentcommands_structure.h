@@ -35,10 +35,10 @@
 namespace pdf
 {
 
-// Edit Content, stage E5 (tagging), package P51. Plan: zadani_jadro.md 4.5 (the commands TagContent, Untag,
-// MarkArtifact, AddTag, DeleteTag, MoveTag, SetTagProperties), 4.12; zadani.md 12.7, 12.8. A command file of the core
-// over pdfcontentcommandengine.h. THE SKELETON K5 wrote the declarations, the contracts below and bodies, which
-// create no command (every factory returns nullptr, no JSON type is registered); P51 writes the bodies.
+// Edit Content, stage E5 (tagging), package P51. The commands TagContent, Untag, MarkArtifact, AddTag, DeleteTag,
+// MoveTag, SetTagProperties. A command file of the core over pdfcontentcommandengine.h. THE SKELETON K5 wrote the
+// declarations, the contracts below and bodies, which create no command (every factory returns nullptr, no JSON type is
+// registered); P51 writes the bodies.
 //
 // This header is public and installed: it must not include pdfcontentcommandengine.h (the .cpp does). The JSON types
 // are registered by the static registration of the .cpp. The standard: ISO 32000-2:2017 - every clause named below
@@ -50,7 +50,7 @@ namespace pdf
 //
 //  - Every command of this file is a model command of the engine (PDFContentModelCommand, as the commands of the
 //    layers of E4): created from values only, computed and applied in the thread of the session by
-//    PDFContentEditSession::execute - WITHOUT a canvas, a selection, a widget or the GUI thread (zadani.md 12.7; the
+//    PDFContentEditSession::execute - WITHOUT a canvas, a selection, a widget or the GUI thread (the
 //    rows scriptWithoutGui of the test program run every command from a JSON script in a session nobody shows).
 //  - The structure model is read when the command needs it: PDFContentCommandWork::getStructure loads it in the
 //    thread of the session (as a page command of E0 does for the consistency table); a model, which cannot be read,
@@ -76,7 +76,7 @@ namespace pdf
 //    (they are small); a structure command keeps a difference (a model of 10^6 elements would otherwise be held
 //    twice per step), and the versions of the model before and after are those of the difference
 //    (getVersionBefore / getVersionAfter), so the views know, which model they show.
-//  - The cost (zadani.md 12.7 asks to name it): applied copies the model once per command (the vector of the
+//  - The cost: applied copies the model once per command (the vector of the
 //    elements) - O(elements) time for every structure command, whatever it changes. Accepted for this stage; a
 //    script of very many structure commands over a very large structure is slow, not wrong (a finding for stage E6).
 //  - What the writer gets: the snapshot of the session holds the model, when it is modified (PDFContentEditSnapshot::
@@ -172,7 +172,7 @@ namespace pdf
 //    between the parts with its own OC wrapper inside; of a Span or any other marked content with a property list -
 //    refused: "The object is a part of a marked text (%1); tag the whole marked text." (%1 = the tag name).
 //  - A run inside of a tagged sequence (the nearest marked content with an MCID above it):
-//      the run is all its content      -> RETAGGED without a new MCID (zadani_jadro.md 4.12): the child leaves the
+//      the run is all its content      -> RETAGGED without a new MCID: the child leaves the
 //                                         old element (RemoveSequence without the removal of the wrap) and is
 //                                         attached to the new one (AttachContent of the same MCID); the tag name of
 //                                         the BDC operator becomes /S of the new element. Same element: refused as
@@ -403,7 +403,7 @@ namespace pdf
 //    set); the wrap left on a loaded page by "content".
 //
 // =====================================================================================================================
-// CONTRACT 5 - THE TABLE ATTRIBUTES (zadani.md 12.8; ISO 32000-2, 14.8.5.7, Table 384; 14.7.6)
+// CONTRACT 5 - THE TABLE ATTRIBUTES (ISO 32000-2, 14.8.5.7, Table 384; 14.7.6)
 // =====================================================================================================================
 //
 //  - Read (PDFContentStructureModel::getTableAttributes): the attribute objects of the element are the value of /A
@@ -457,7 +457,7 @@ namespace pdf
 //    default written instead of removed; the identifier not checked against the other elements.
 //
 // =====================================================================================================================
-// CONTRACT 11 - JSON AND THE IDENTIFIERS OF THE ELEMENTS (zadani_jadro.md 4.5; the core side only)
+// CONTRACT 11 - JSON AND THE IDENTIFIERS OF THE ELEMENTS (the core side only)
 // =====================================================================================================================
 //
 //  - An element in a script: PDFContentStructureModel::getElementText / parseElementText (final bodies of K5):

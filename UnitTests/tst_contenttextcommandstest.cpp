@@ -1186,7 +1186,7 @@ void ContentTextCommandsTest::fallbackFontNameAndSubsetting()
 
 void ContentTextCommandsTest::embeddedSubsetGlyphCheck()
 {
-    // Depth of the tests (7), step 1 of typing, condition 2 (zadani_jadro.md 4.7): the embedded program has the
+    // Depth of the tests (7), step 1 of typing, condition 2: the embedded program has the
     // glyphs 1 and 2 only; A (<0001>) is written in the font, C (<0003>: a width and a character, no glyph) goes to
     // a fallback font
     ContentTextCommandsFixture fixture(Data::createDocument("BT /FT 10 Tf 20 30 Td <00010002> Tj ET"));
@@ -1205,7 +1205,7 @@ void ContentTextCommandsTest::embeddedSubsetGlyphCheck()
 
 void ContentTextCommandsTest::applyRevertApply()
 {
-    // Depth of the tests (4), zadani_jadro.md 4.5: a command applied, reverted (the bytes before) and applied again
+    // Depth of the tests (4): a command applied, reverted (the bytes before) and applied again
     // as a new command gives the same content and the same nodes (the identifier counter is a part of undo)
     struct Step
     {
@@ -1289,7 +1289,7 @@ void ContentTextCommandsTest::jsonRefusals()
 
 void ContentTextCommandsTest::glyphUnicodeForTheWholeFont()
 {
-    // FX10 (zadani_jadro.md 4.7: the Unicode value is a property of the font): A of /F1 gets X - every A of /F1 on
+    // FX10 (the Unicode value is a property of the font): A of /F1 gets X - every A of /F1 on
     // every page reads X, also on a page loaded after the change and on one loaded while it is undone; undo / redo
     // follow, a later command on such a page is undone and redone over it
     using Fixture = ContentTextCommandsPagesFixture;

@@ -23,7 +23,7 @@
 // The views of Prepare Scanned Pages (joint stage O5 + O6 + O8, package PREPVIEWS): the table view (frame
 // convert-prepare-scans-table, r1.2), the result view (-result, r1.3), the question of the pages with a text layer
 // from PDF4QT (-ocr-layer, r1.7) and the result facts (-done, r1.8) - each piece alone against a scripted session
-// (prepareviewstestsession.h). The expected texts are those of the frames (GUI_overhaul/ocr_tool/navrh.md 2.12) and
+// (prepareviewstestsession.h). The expected texts are those of the frames and
 // of the contract of PDFScanPreparationSession; the numbers are those of the interface locale (English, United
 // States). No row reads a file or the network.
 

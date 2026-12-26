@@ -166,7 +166,7 @@ QString PDFAppOcrPhaseTexts::getStatusText(const PDFAppOcrConfirmFacts& facts)
                 return lastRun;
             }
 
-            // navrh.md 3.1; Review is named only when its tab is built
+            // Review is named only when its tab is built
             return facts.isReviewShown ? tr("The document is not modified. Results appear in Review; Apply to PDF writes the invisible text layer.")
                                        : tr("The document is not modified. Apply to PDF writes the invisible text layer.");
         }

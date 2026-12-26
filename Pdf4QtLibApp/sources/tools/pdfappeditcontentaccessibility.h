@@ -38,10 +38,9 @@ namespace pdf
 // CONTRACT 9 (stage E6, package P62c) - the accessibility pass of the tool Edit Content
 // =====================================================================================================================
 //
-// GUI_overhaul/edit_tool/zadani_gui.md 4.23 (by tools.md 9.7), with the coordinator's decisions of 2026-12-10 on
-// the frames (pe6_packages.md, items 16 - 20). A screen reader does not see the items of a QGraphicsScene; the tool
-// is therefore usable through what a reader does see. Item by item: what exists (K6 read the code on 2026-12-10),
-// what is missing, the row, which proves the item (UnitTestsAppToolContentAccessibility).
+// With the coordinator's decisions of 2026-12-10 on the frames. A screen reader does not see the items of a
+// QGraphicsScene; the tool is therefore usable through what a reader does see. Item by item: what exists (K6 read the
+// code on 2026-12-10), what is missing, the row, which proves the item (UnitTestsAppToolContentAccessibility).
 //
 //   1 The tree Objects is the accessible list of the content.
 //     Exists: the tree of the left panel (pdfappeditcontentpanels_objects.cpp), a QTreeView with a model - Qt gives

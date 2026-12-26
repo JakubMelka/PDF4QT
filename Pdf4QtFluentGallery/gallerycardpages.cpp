@@ -20,8 +20,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Samples of the tiles, cards and pictures of the components (step 3 of
-// components.md, chapter 6.3) on the pages of their chapters, and the sample of
+// Samples of the tiles, cards and pictures of the components
+// on the pages of their chapters, and the sample of
 // the Home screen of the Figma page Main page composed of the widgets of the library.
 
 #include "gallerypages.h"

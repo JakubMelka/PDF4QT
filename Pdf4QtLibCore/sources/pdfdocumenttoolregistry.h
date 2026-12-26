@@ -60,14 +60,14 @@ public:
     virtual void onToolRegistryChanged() = 0;
 };
 
-/// Process wide registry of the implementations of the tools of the catalog
-/// (newapp_tools.md 2, Katalog a registr): a tool of the catalog without an
-/// implementation is shown in the catalog, its page is Page Not Found and MCP
-/// does not offer it. Only ids of PDFDocumentToolCatalog are accepted, one
-/// implementation per id. Every function is thread safe (a mutex); a tool got
-/// from the registry stays alive while it is held, also when it is unregistered
-/// meanwhile. The applications register their tools at the start; nothing is
-/// registered in phase 1 (step 6) - the tests register the test tool.
+/// Process wide registry of the implementations of the tools of the catalog: a
+/// tool of the catalog without an implementation is shown in the catalog, its
+/// page is Page Not Found and MCP does not offer it. Only ids of
+/// PDFDocumentToolCatalog are accepted, one implementation per id. Every function
+/// is thread safe (a mutex); a tool got from the registry stays alive while it is
+/// held, also when it is unregistered meanwhile. The applications register their
+/// tools at the start; nothing is registered in phase 1 (step 6) - the tests
+/// register the test tool.
 class PDF4QTLIBCORESHARED_EXPORT PDFDocumentToolRegistry
 {
 public:

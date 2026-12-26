@@ -22,12 +22,12 @@
 
 // Edit Content, stage E0, package P04: the structure tree as the editor reads it, the consistency
 // of the structure with the edits of the content and the writers of the number tree and of the
-// structure (GUI_overhaul/edit_tool/zadani_jadro.md 4.12, zadani_overeni.md 6.1, 6.2, chapter 8).
+// structure.
 //
 // The documents are built in memory from hand-written objects; every expected value is written by
 // hand from the input of the test and from ISO 32000-2 (14.7.2 Tables 354 and 355, 14.7.3 role map,
 // 14.7.5.2 Table 357, 14.7.5.3 Table 358, 14.7.5.4 parent tree and Table 359, 7.9.7 Table 37) or from
-// the consistency table of zadani_jadro.md 4.12, never taken from a run. A written document is
+// the consistency table of the structure, never taken from a run. A written document is
 // checked key by key against such expectations and read back by the model.
 
 #include "contenttestdocuments.h"
@@ -481,7 +481,7 @@ private Q_SLOTS:
     void allocateMarkedContentId();
     void allocateAboveChildren();
 
-    // Consistency (the table of zadani_jadro.md 4.12, row by row)
+    // Consistency (its table row by row)
     void deleteInsideSequence();
     void deleteLastContent();
     void moveOutOfSequence();
@@ -500,7 +500,7 @@ private Q_SLOTS:
     void clearPageOfManySequences();
     void documentWithoutStructureChanges();
 
-    // Differences of the changes (undo keeps a difference, zadani_jadro.md 4.5)
+    // Differences of the changes (undo keeps a difference)
     void differenceOfEachAction();
     void differenceRevertedInReverseOrder();
     void differenceIsProportional();
@@ -666,7 +666,7 @@ void ContentStructureModelTest::readTaggedDocument()
 
 void ContentStructureModelTest::readDocumentWithoutStructure()
 {
-    // No /StructTreeRoot: the empty model, which is valid (zadani_jadro.md 4.12)
+    // No /StructTreeRoot: the empty model, which is valid
     {
         StructureDocument d;
         const PDFDocument document = d.build();
@@ -941,7 +941,7 @@ void ContentStructureModelTest::readForeignChildren()
     //                 << /Type /OBJR >>  << /Type /Page >>  << /S /P >> (a direct structure element)
     //                 99 0 R (nothing)  -4  2147483648  2147483647 ]
     // The model reads the integers (0, -4, 2147483648, 2147483647) as children; the two outside of
-    // 0 ... 2^31 - 1 are issues (zadani_overeni.md 6.2). The other eight items are not children.
+    // 0 ... 2^31 - 1 are issues. The other eight items are not children.
     StructureDocument d;
     const PDFObjectReference root = d.reserve();
     const PDFObjectReference x = d.reserve();
@@ -1122,8 +1122,8 @@ void ContentStructureModelTest::readCycleAndSharedElement()
 {
     // root /K [A D];  A /K [B];  B /K [A C]  (A is an ancestor of B: a cycle);
     // D /K [C E]  (C is a child of B already: shared by two parents);  E /K [E]  (its own child)
-    // Each element is in the model once, at its first parent in the order of the document
-    // (zadani_overeni.md 6.1): root, A, D, B, C, E - six elements.
+    // Each element is in the model once, at its first parent in the order of the document:
+    // root, A, D, B, C, E - six elements.
     StructureDocument d;
     const PDFObjectReference root = d.reserve();
     const PDFObjectReference a = d.reserve();
@@ -1269,7 +1269,7 @@ void ContentStructureModelTest::readParentTreeDepthLimit_data()
     QTest::addColumn<int>("depth");
     QTest::addColumn<bool>("isComplete");
 
-    // PDFContentStructureModel::MAXIMUM_NUMBER_TREE_DEPTH is 32 (zadani_overeni.md 6.1): the root
+    // PDFContentStructureModel::MAXIMUM_NUMBER_TREE_DEPTH is 32: the root
     // node has the depth 0
     QTest::newRow("leaf at the depth 32") << 32 << true;
     QTest::newRow("leaf at the depth 33") << 33 << false;
@@ -1336,7 +1336,7 @@ void ContentStructureModelTest::readBudgetOfStoredItems_data()
     QTest::addColumn<int>("nullCount");             // Nulls of the one array nulls
     QTest::addColumn<bool>("isComplete");
 
-    // zadani_overeni.md 6.2: the structure is read up to PDFObjectWalk::DEFAULT_MAXIMUM_NODES
+    // The structure is read up to PDFObjectWalk::DEFAULT_MAXIMUM_NODES
     // (2^24 = 16 777 216). One budget counts every stored child of an element (the root lists the
     // elements: elementCount children, each element kidCount children) and every stored item of a
     // parent tree array (keyCount * nullCount), so an array shared by many elements or keys costs
@@ -1420,7 +1420,7 @@ void ContentStructureModelTest::readBudgetOfStoredItems()
 void ContentStructureModelTest::readIrregularContent()
 {
     // A /Pg page /K [0 1];  B /Pg page /K [1 2];  C /Pg page /K 3;  /Nums [0 [A A B A]]
-    //   identifier 1: a child of A and of B (zadani_overeni.md 6.2: a duplicate identifier is a
+    //   identifier 1: a child of A and of B (a duplicate identifier is a
     //                 problem of the reading)
     //   identifier 3: a child of C, but the parent tree says A
     // Both are issues. When their content is deleted, every child, which names it, goes.
@@ -1990,10 +1990,10 @@ void ContentStructureModelTest::splitOfIrregularContent_data()
     // Three elements A, B, C with /Pg page (/StructParents 0); each row gives their /K, the array
     // of the key 0 of the parent tree (-1 = no key 0 at all) and the split sequence. A split gives
     // the rest of a sequence a new identifier of the element the parent tree names, as a child
-    // right behind the child of the sequence (zadani_jadro.md 4.12). When the parent tree does not
+    // right behind the child of the sequence. When the parent tree does not
     // tie the sequence to the one element, which lists it, no element would list the rest, or the
-    // parent tree would name an element without such a child; such content cannot be tagged
-    // (zadani_overeni.md 6.2): the split is refused, and a split given to applied changes nothing.
+    // parent tree would name an element without such a child; such content cannot be tagged:
+    // the split is refused, and a split given to applied changes nothing.
     QTest::addColumn<QList<int>>("kidsA");
     QTest::addColumn<QList<int>>("kidsB");
     QTest::addColumn<QList<int>>("kidsC");
@@ -2127,7 +2127,7 @@ void ContentStructureModelTest::splitOfChildWithoutPage()
 void ContentStructureModelTest::removeSequenceOfForeignChild()
 {
     // Items of /K, which the model does not read as children, but which name one marked content
-    // of a page (row 2 of zadani_jadro.md 4.12: the child of the element is removed with the last
+    // of a page (the child of the element is removed with the last
     // content of its sequence; page /StructParents 0, page2 /StructParents 5):
     //   X /Pg page /K [ 0
     //     a  << /Type /MCR /Pg page /MCID 1 /Extra 1 >>      (0, 1): an MCR with a key of no Table 357
@@ -2465,7 +2465,7 @@ void ContentStructureModelTest::documentWithoutStructureChanges()
 }
 
 // ---------------------------------------------------------------------------------------------
-//  Differences of the changes (zadani_jadro.md 4.5: an undo step keeps the difference)
+//  Differences of the changes (an undo step keeps the difference)
 // ---------------------------------------------------------------------------------------------
 
 void ContentStructureModelTest::differenceOfEachAction()
@@ -2691,7 +2691,7 @@ void ContentStructureModelTest::differenceIsProportional()
 
 void ContentStructureModelTest::versionOfModel()
 {
-    // The number of the version (request 3 of pb0s1_state.md, as PDFContentContainer::getVersion):
+    // The number of the version (as PDFContentContainer::getVersion):
     // a new one for every model made by the default constructor, read, applied and
     // withoutChangesOfKeys (when it leaves something out); reverted and reapplied give the number
     // of the version they reproduce, so a command knows the model it was applied to also when the

@@ -23,7 +23,7 @@
 // The tool Manage Pages of the core (step 3b of phase 2, package M1; plan 4.4, 4.5, 7, 8, RB2, RB3 a,
 // RB9, QB1, QB3, QB4, QB7). The expectations come from the plan (4.4 the table of the outputs, 4.5,
 // 7, 8), the frames (387:17762 R2 "17 from 3 sources", 396:26763 "01_Introduction.pdf …
-// 10_Appendix.pdf", "One bookmark per group or run of a file"), tools.md 9.3 point 11, and ISO
+// 10_Appendix.pdf", "One bookmark per group or run of a file"), and ISO
 // 32000-2 (12.3.3 the outline, 7.7.3.2 the page objects, 7.11.4 the attachments).
 //
 // The tests of the document parts, of Join and of This document need the parts and the arrangement

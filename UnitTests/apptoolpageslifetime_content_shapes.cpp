@@ -21,8 +21,7 @@
 // SOFTWARE.
 
 // The lifetime scenarios of Edit Content, stage E3, package P31 (the shape tools, the pen and the freehand tool, the
-// node editing, the clipping, the cards of the nodes and of the clipping; zadani_overeni.md 8, zadani_gui.md 4.14,
-// 4.16):
+// node editing, the clipping, the cards of the nodes and of the clipping):
 //  - contentshapes: the document of the layers, the tool Rectangle and a drag (AddPath, Select again), the pen: three
 //    clicks (AddPath, EditPath), Backspace, a change of the language while the pen draws (order (3): the parts are
 //    built again, the tool stays), Enter; the nodes of the first square (the card Node built), a drag of a node, Esc;

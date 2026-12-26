@@ -32,8 +32,7 @@ namespace pdf
 {
 class PDFDocumentBuilder;
 
-// Edit Content, stage E0, package P04. Plan: zadani_jadro.md 4.12 (writing); zadani.md 11.2 (new
-// code: the merging of documents has only a flat single-node writer, nothing is moved from it).
+// Edit Content, stage E0, package P04.
 
 /// Writes a number tree (ISO 32000-2, 7.9.7, Table 37): a balanced tree with leaves of at most
 /// KEYS_PER_LEAF keys and intermediate nodes of at most KIDS_PER_NODE kids, /Limits in every node

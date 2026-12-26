@@ -37,7 +37,7 @@ namespace pdf
 {
 
 /// Context menu of a tool of the Tools page (a tool row, a pinned tile, a recent
-/// tool; tools.md 9.7 - the menu key or Shift+F10 too; a missing frame of Figma,
+/// tool; the menu key or Shift+F10 too; a missing frame of Figma,
 /// built from the menus of 1019:18817): Open, Pin / Unpin and Add to collection ▸
 /// with the collections (built-in first, then the custom ones; the collections,
 /// which hold the tool, checked - a click adds or removes the tool) and New

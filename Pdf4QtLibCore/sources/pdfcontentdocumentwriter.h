@@ -40,8 +40,7 @@ class PDFDocumentBuilder;
 class PDFOperationControl;
 class PDFProgressSink;
 
-// Edit Content, stage E0, package P05 (document writer, tool, JSON). Plan: zadani_jadro.md 4.4
-// (order of writing, errors per page), 4.6 (fingerprints); zadani.md KE.21, 9.4 point 4 (the gate).
+// Edit Content, stage E0, package P05 (document writer, tool, JSON). Decision KE.21.
 
 /// The result of writing a snapshot into a document. Threads and ownership: a value owned by
 /// the caller (the run of the tool); it points to nothing.
@@ -84,7 +83,7 @@ struct PDFContentWriteResult
     /// ascending. Not an error: the rest was written. Empty without skipped pages.
     std::map<PDFContentContainerKey, std::vector<PDFInteger>> skippedContainers;
 
-    // Facts of the result (zadani_jadro.md 4.6)
+    // Facts of the result
     std::vector<PDFInteger> pagesChanged;   ///< Indices of the changed pages, ascending: computed by the document writer over the whole document - every page, whose content reaches a written container (PDFResourceWalk), also a page the session never loaded
     bool isPagesChangedIncomplete = false;  ///< A form or a pattern was written and the walk over the resources was stopped by its limits: pagesChanged may miss pages, which use it
     PDFInteger objectsAdded = 0;
@@ -98,7 +97,7 @@ struct PDFContentWriteResult
 
 /// Writes a snapshot of a session into a document builder.
 ///
-/// Order (zadani_jadro.md 4.4): (0) the fingerprint of every container of the snapshot is
+/// Order: (0) the fingerprint of every container of the snapshot is
 /// computed over the given document and compared, and so is the source fingerprint of a modified
 /// structure model (PDFContentStructureModel::getSourceFingerprint), (1) the new objects of the snapshot
 /// (PDFContentEditSnapshot::newObjects: pattern copies, later images, fonts, forms), which the

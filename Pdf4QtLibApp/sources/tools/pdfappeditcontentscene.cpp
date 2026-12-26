@@ -478,7 +478,7 @@ public:
         return kind == PDFContentNodeKind::Root || kind == PDFContentNodeKind::Group || kind == PDFContentNodeKind::MarkedContent;
     }
 
-    /// The kinds of the objects, which a click selects (zadani_gui.md 4.15, owner 2026-11-28: the object itself, at
+    /// The kinds of the objects, which a click selects (owner 2026-11-28: the object itself, at
     /// any depth; a form use is one object, its content is not entered)
     static bool isLeafKind(PDFContentNodeKind kind)
     {
@@ -497,7 +497,7 @@ public:
         return false;
     }
 
-    /// The kinds of the nodes, which can be selected on the canvas (zadani_gui.md 4.15)
+    /// The kinds of the nodes, which can be selected on the canvas
     static bool isSelectableKind(PDFContentNodeKind kind)
     {
         switch (kind)
@@ -517,7 +517,7 @@ public:
         return false;
     }
 
-    /// Stage E4 (zadani_gui.md 4.27): the clip of the isolation path in the coordinates of the page - the /BBox of each
+    /// Stage E4: the clip of the isolation path in the coordinates of the page - the /BBox of each
     /// level of a form (ISO 32000-2, 8.10.2, Table 93: the box clips the form) and of a pattern cell (8.7.3.1, Table 75:
     /// the box clips the cell) under the matrix of its container to the page, intersected; a group adds nothing. No value on
     /// the page, inside of groups only, or when a container on the way is not loaded (no content is shown then). The
@@ -1840,7 +1840,7 @@ void PDFAppEditContentScene::deleteRetiredItems()
 {
     m_isDeleteQueued = false;
 
-    // From the event loop only: no event of an item is being processed (zadani_gui.md 4.14)
+    // From the event loop only: no event of an item is being processed
     std::vector<QGraphicsItem*> items;
     items.swap(m_retiredItems);
     for (QGraphicsItem* item : items)
@@ -1952,7 +1952,7 @@ void PDFAppEditContentScene::retireItem(PDFAppEditContentItem* item)
         return;
     }
 
-    // Hidden now, deleted from the event loop: an item is never deleted inside of an event (zadani_gui.md 4.14). It
+    // Hidden now, deleted from the event loop: an item is never deleted inside of an event. It
     // leaves its parent (a form item may be deleted before it).
     forgetItemTree(item);
     item->hide();
@@ -2644,7 +2644,7 @@ void PDFAppEditContentScene::updateSceneRectangle()
 
 void PDFAppEditContentScene::updateUnderlay()
 {
-    // zadani_gui.md 4.15: the annotations and fields of the page, dimmed under the content, while the option is on and
+    // The annotations and fields of the page, dimmed under the content, while the option is on and
     // Preview is off; their picture is rendered in a worker once per page (the tool does not change them)
     if (!m_underlayItem || !m_context || PDFDeferredDeletion::isRetired(this))
     {
@@ -2801,7 +2801,7 @@ void PDFAppEditContentScene::retireTypingChild(QGraphicsItem* child)
         return;
     }
 
-    // Hidden now, deleted from the event loop (zadani_gui.md 4.14), as a retired item of the content
+    // Hidden now, deleted from the event loop, as a retired item of the content
     child->hide();
     child->setParentItem(nullptr);
     m_retiredItems.push_back(child);
@@ -2938,7 +2938,7 @@ void PDFAppEditContentScene::onThemeChanged()
 
 void PDFAppEditContentScene::onPreviewChanged()
 {
-    // Preview shows the picture of the renderer instead of the items (zadani_gui.md 4.15); it ends typing (the signal
+    // Preview shows the picture of the renderer instead of the items; it ends typing (the signal
     // last), the typing item stays hidden until typing starts again
     const bool isPreview = m_context && m_context->isPreviewActive();
     const PDFContentNodeReference typed = isPreview ? stopTyping() : PDFContentNodeReference();

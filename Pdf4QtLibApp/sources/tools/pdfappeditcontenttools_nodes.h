@@ -40,13 +40,13 @@ namespace pdf
 
 class PDFAppEditContentRegistry;
 
-// Edit Content, stage E3, package P31 (the editing of the nodes of a path). Plan: zadani_gui.md 4.16 (the row
-// "editing of the nodes"), the frames -path-nodes, -clip-edit; the core: pdfcontentcommands_shapes.h (EditPath: the
-// path in the space of the node). The tool is a mode (PDFAppEditContentToolIds::NODES): the editor of a Path node
-// (PDFAppEditContentToolEntry::isEditorOf - a double click, Enter) and the target of the action Edit Clipping Path;
-// its handles are painted by its paint (the preview of the tool), no scene item. Its cards by getCardIds: a path -
-// Selection, Node, Fill and stroke, Position and size; a clipping path - Selection, Node, Clipping, Position and
-// size. The card Node reaches the tool by PDFAppEditContentToolController::getActiveTool (dynamic_cast).
+// Edit Content, stage E3, package P31 (the editing of the nodes of a path). The frames -path-nodes, -clip-edit; the
+// core: pdfcontentcommands_shapes.h (EditPath: the path in the space of the node). The tool is a mode
+// (PDFAppEditContentToolIds::NODES): the editor of a Path node (PDFAppEditContentToolEntry::isEditorOf - a double
+// click, Enter) and the target of the action Edit Clipping Path; its handles are painted by its paint (the preview of
+// the tool), no scene item. Its cards by getCardIds: a path - Selection, Node, Fill and stroke, Position and size; a
+// clipping path - Selection, Node, Clipping, Position and size. The card Node reaches the tool by
+// PDFAppEditContentToolController::getActiveTool (dynamic_cast).
 
 /// The nodes of a path as the tool edits them: subpaths of nodes, each node with its point and its two control
 /// points (equal to the point for a corner). A plain value; the points are of one space (the tool keeps them in the
@@ -136,11 +136,11 @@ private:
 
 /// The tool of the nodes (the head of this file).
 ///
-/// Work per event (zadani_overeni.md 6.2, a path of up to 100 000 segments): a move of the pointer, a hit test and a
+/// Work per event (a path of up to 100 000 segments): a move of the pointer, a hit test and a
 /// paint are linear in the nodes - one pass over the subpaths; a node of an index is found by an index of the first
 /// node of each subpath, built once per version of the path (loadTarget), in O(log subpaths).
 ///
-/// Keys (zadani_gui.md 4.20; the plan names none for the nodes): Delete and Backspace remove the selected nodes - the
+/// Keys (the plan names none for the nodes): Delete and Backspace remove the selected nodes - the
 /// application command edit.delete is answered by the tool (Disabled while no selected node can go, so the object is
 /// never deleted from inside of the mode); Tab / Shift+Tab select the next / the previous node, Tab after the last node
 /// and Shift+Tab before the first one leave the canvas to the next / the previous widget (hasOwnTabWalk: the mode and

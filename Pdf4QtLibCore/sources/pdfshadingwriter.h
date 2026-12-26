@@ -41,10 +41,9 @@ namespace pdf
 {
 class PDFContentEditSession;
 
-// Edit Content, stage E4, package P43 (forms, groups, patterns, shading). Plan: zadani_jadro.md 4.9 (shadings), 4.4
-// (R-5); zadani_gui.md 4.19 (the card Shading), 4.16 (the tool SHADING: the end points and the stops on the canvas);
-// zadani.md KE.27. The declarations and the comments are the contract of the package; the bodies are in
-// pdfshadingwriter.cpp, the commands EditShading and SetPatternFill in pdfcontentcommands_groups.h.
+// Edit Content, stage E4, package P43 (forms, groups, patterns, shading). Decision KE.27; rule R-5. The declarations
+// and the comments are the contract of the package; the bodies are in pdfshadingwriter.cpp, the commands EditShading
+// and SetPatternFill in pdfcontentcommands_groups.h.
 //
 // =====================================================================================================================
 // CONTRACT 10 - SHADINGS: THE MODEL OF AN AXIAL AND A RADIAL SHADING, ITS READING AND ITS WRITING
@@ -189,8 +188,8 @@ class PDFContentEditSession;
 // MAXIMUM_STOPS - 1 (more: sampled); the depth of the functions as PDFFunction::createFunction bounds it. Undo: nothing
 // here changes the model.
 //
-// Test rows (UnitTestsContentGroups - the rows "shading of type 2 and 3; a new shading" of zadani_overeni.md chapter 8
-// belong to this program, not to UnitTestsContentColor):
+// Test rows (UnitTestsContentGroups - the rows "shading of type 2 and 3; a new shading" belong to this program, not to
+//   UnitTestsContentColor):
 //   readExponential         /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 2 >>, DeviceRGB:
 //                           stops (0, 1 0 0, exponent 2), (1, 0 0 1); isExact.
 //   readExponentialDefaults no /C0, /C1 in DeviceGray: stops 0 and 1 with the colors [0] and [1].

@@ -220,8 +220,8 @@ public:
 
     /// Save could write the file, once the document had changes of its own: a shown document,
     /// not locked, no save runs, and no file yet or a writable file. The save question of an open
-    /// tool (PDFAppPage::hasSaveQuestion) enables Save of a document without changes only with it (Edit Content, zadani.md KE.3: the question
-    /// offers to apply the work of the tool and save then - for a file, which Save can never
+    /// tool (PDFAppPage::hasSaveQuestion) enables Save of a document without changes only with it (Edit Content, KE.3:
+    /// the question offers to apply the work of the tool and save then - for a file, which Save can never
     /// write, the user takes Save As, which asks the same question).
     bool canSaveWhenModified() const;
 
@@ -419,7 +419,7 @@ public:
     static PDFAppDocumentFileCommandHandler* find(const PDFAppDocumentTab* tab);
 
     /// The commands Save and Save As ask the shown page of the tab first (PDFAppPage::requestSaveQuestion: an open
-    /// tool with work, which is not in the document yet; zadani.md KE.3): true = the question of the page is open
+    /// tool with work, which is not in the document yet; KE.3): true = the question of the page is open
     /// and nothing more is done here - its answer saves by save / saveAs or not at all.
     virtual void execute(const QString& commandId) override;
 

@@ -40,10 +40,9 @@
 namespace pdf
 {
 
-// Edit Content, stage E3, package P33 (SVG). Plan: zadani_jadro.md 4.9 ("SVG": QSvgRenderer draws into a device,
-// which makes Path nodes in a group; the text of the SVG goes to paths), zadani_overeni.md 6.2 (16 MiB, 100 000
-// paths), 6.3 (a QPainterPath never leaves its thread). The picture read here is placed by the command AddImage of
-// pdfcontentcommands_images.h as one Group of Path nodes.
+// Edit Content, stage E3, package P33 (SVG). QSvgRenderer draws into a device, which makes Path nodes in a group;
+// the text of the SVG goes to paths. At most 16 MiB and 100 000 paths; a QPainterPath never leaves its thread. The
+// picture read here is placed by the command AddImage of pdfcontentcommands_images.h as one Group of Path nodes.
 //
 // The declarations and the comments are the contract of the package (the skeleton of the stage, 2026-12-01); the
 // bodies are the package's. A body, which is not written yet, refuses every SVG with a text.
@@ -233,7 +232,7 @@ namespace pdf
 //         the font it is really drawn with (a fallback font too): a font, whose OS/2 table forbids embedding
 //         (PDFContentFontProvider::isEmbeddingPermitted over QRawFont::fontTable("OS/2")), is not turned into
 //         outlines - the text of the run is left out and counted (droppedTexts), as the fallback fonts of the text
-//         refuse such a font (zadani_overeni.md 6.4, S-68). A font without outlines (no table "head": the box glyphs
+//         refuse such a font (S-68). A font without outlines (no table "head": the box glyphs
 //         of a platform without fonts, a raster font) gives the outline of a glyph by tracing a bitmap of the size of
 //         the font: such a run is taken only when no glyph box is above MAXIMUM_TRACED_FONT_SIZE and the boxes of all
 //         such glyphs of the picture stay within MAXIMUM_TRACED_PIXELS; else it is left out and counted too;
@@ -412,7 +411,7 @@ class PDF4QTLIBCORESHARED_EXPORT PDFContentPaintDevice
 public:
     PDFContentPaintDevice() = delete;
 
-    /// Limits (zadani_overeni.md 6.2; the head of this file)
+    /// Limits (the head of this file)
     static constexpr qsizetype MAXIMUM_SIZE = qsizetype(16) * 1024 * 1024;  ///< Bytes of the file
     static constexpr size_t MAXIMUM_PATHS = 99999;          ///< Paths of a picture: with their group PDFContentCommand::MAXIMUM_NODES_OF_COMMAND nodes
     static constexpr size_t MAXIMUM_SEGMENTS = 1000000;     ///< Segments of all paths together

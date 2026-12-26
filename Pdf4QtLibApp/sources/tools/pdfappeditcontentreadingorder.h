@@ -43,11 +43,11 @@ class PDFAppEditContentContext;
 class PDFAppEditContentRegistry;
 class PDFAppEditContentStructureService;
 
-// Edit Content, stage E5, package P52b (the reading order on the canvas). Plan: zadani_gui.md 4.18, 4.19; the frame
-// -structure-reading-order (texts and measures in pe5_figma_texts.md, section 3); the decisions of the coordinator of
-// 2026-12-07 in pe5_packages.md. Core: pdfcontenttagging.h (contract 7: the items of the reading order of a page).
-// THE SKELETON K5 wrote this text and a registration, which registers nothing; P52b writes the classes into this
-// header and its .cpp (a header with Q_OBJECT ends its .cpp with #include "moc_pdfappeditcontentreadingorder.cpp").
+// Edit Content, stage E5, package P52b (the reading order on the canvas). The frame -structure-reading-order; the
+// decisions of the coordinator of 2026-12-07. Core: pdfcontenttagging.h (contract 7: the items of the reading order of
+// a page). THE SKELETON K5 wrote this text and a registration, which registers nothing; P52b writes the classes into
+// this header and its .cpp (a header with Q_OBJECT ends its .cpp with #include
+// "moc_pdfappeditcontentreadingorder.cpp").
 //
 // =====================================================================================================================
 // CONTRACT 10 - THE NUMBERS OF THE READING ORDER ON THE CANVAS

@@ -39,7 +39,7 @@ namespace pdf
 class PDFSettingRegistry;
 class PDFSettingDefinition;
 
-/// Values of the settings (table setting, newapp_storage.md 4). Every read goes to the
+/// Values of the settings (table setting). Every read goes to the
 /// database (no cache). Values are typed and validated by the definitions of the
 /// registry: a missing key, a stored value of another type or out of the range means
 /// the default value. A value equal to the default is not stored (the row is deleted),

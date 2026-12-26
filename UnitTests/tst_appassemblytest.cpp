@@ -23,7 +23,7 @@
 // The assembly files of Manage Pages in the application (step 3b of phase 2, package M4; plan 4.3,
 // 4.6, 6, 8, RB8, RB12): the suffix of an assembly file (a .pagemaster file is none, A6), the
 // migration 2 of the database (the table recent_assembly with the triggers of the change log;
-// migration 1 is released and stays without it, newapp_storage.md 5), the recent assemblies
+// migration 1 is released and stays without it), the recent assemblies
 // (409:32023: pinned first, the newest, at most 20 others; the folder in recent_folder, RB12;
 // hostile rows), the loader (387:16980: Found, Changed "now 5 pages instead of 6", Missing "Not
 // found in C:\Tender", a source of another computer never touched - RB8, the relative path of a

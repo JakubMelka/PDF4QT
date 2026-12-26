@@ -21,10 +21,9 @@
 // SOFTWARE.
 
 // Edit Content, stage E0, package P01 (operations, resources, stream writer, ExtGState).
-// Plan: GUI_overhaul/edit_tool/zadani_jadro.md 4.4 (base rule, R-1 wrap, R-6, R-7, canonical
-// writing). Standard: ISO 32000-2, 7.2.3 (white space, delimiters), 7.8.2 (content streams),
-// 8.4.4 (graphics state operators), 8.4.5 (ExtGState), 8.5.2 - 8.5.4 (paths), 8.6.8 (color
-// operators), 9.3 (text state), 11.6.5.1 (the space of a soft mask).
+// Rules R-1, R-6, R-7. Standard: ISO 32000-2, 7.2.3 (white space, delimiters), 7.8.2 (content
+// streams), 8.4.4 (graphics state operators), 8.4.5 (ExtGState), 8.5.2 - 8.5.4 (paths), 8.6.8
+// (color operators), 9.3 (text state), 11.6.5.1 (the space of a soft mask).
 
 #include "pdfcontentstreamwriter.h"
 #include "pdfcontentextgstate.h"
@@ -215,7 +214,7 @@ private:
     void addError(const PDFContentNode* node, const QString& text);
 
     /// A text show with a glyph "without a font" (a typed character, which no font has: a glyph item
-    /// without a code, zadani_jadro.md 4.7, step 3; the tree builder never makes one) gets the error
+    /// without a code; the tree builder never makes one) gets the error
     /// of that glyph, named by its text object (the object the user sees); true, when it has one
     bool reportGlyphWithoutFont(const PDFContentNode* show);
 

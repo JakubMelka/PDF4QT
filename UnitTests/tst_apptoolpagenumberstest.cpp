@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Add Page Numbers in the application (GUI_overhaul/page_numbers/plan.md, the frames edit-page-numbers*): the menus of the
+// Add Page Numbers in the application (the frames edit-page-numbers*): the menus of the
 // toolbar, the panel of the position, the box on the canvas (two clicks, the drag, the keys), the panels, the states and a
 // run. The expected values are the texts of the frames and the geometry by hand: A4 is 210 x 297 mm = 595.2756 x 841.8898
 // pt, the box of a preset 200 x 24 pt, 12 mm from the edges it touches (the contract of PDFDocumentToolPageNumbers), a
@@ -733,7 +733,7 @@ void AppToolPageNumbersTest::mirrorAndDistance()
 
 void AppToolPageNumbersTest::listedKeys()
 {
-    // The manual, edit-page-numbers.md, in the dialog Keyboard shortcuts: with the box focused the arrows move it by 1 pt and
+    // The manual in the dialog Keyboard shortcuts: with the box focused the arrows move it by 1 pt and
     // with Shift change its size, with Ctrl the step is 10 pt; C shows the large cross while drawing, Esc takes the first
     // corner back, then ends the drawing
     using H = PageNumbersGuiHelper;

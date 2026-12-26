@@ -43,11 +43,11 @@ class PDFAppEditContentActionEntry;
 class PDFAppEditContentContext;
 class PDFAppEditContentRegistry;
 
-// Edit Content, stage E1, package P14 (GUI of the tool, shell, keys). Plan: zadani_gui.md 4.20
-// (keys: way 3), 4.23 (F6 between the regions), KE.23. The list of the keys is the dialog Keyboard shortcuts
-// of the application (PDFAppShortcutsDialog), it replaced the card Keyboard of KE.22.
+// Edit Content, stage E1, package P14 (GUI of the tool, shell, keys). Decision KE.23. The list of the keys is
+// the dialog Keyboard shortcuts of the application (PDFAppShortcutsDialog), it replaced the card Keyboard of
+// KE.22.
 
-/// The shortcuts of the tool with a modifier (zadani_gui.md 4.20, way 3) and the walk between
+/// The shortcuts of the tool with a modifier and the walk between
 /// the regions of the window.
 ///
 /// - install creates one QAction with Qt::WidgetWithChildrenShortcut on the key widget of the
@@ -56,9 +56,9 @@ class PDFAppEditContentRegistry;
 ///   PDFAppEditContentContext::triggerAction (the work runs from the event loop). The actions are
 ///   children of this object, removed from the key widget by uninstall and by the hook retire().
 /// - F6 / Shift+F6 move the focus to the next / previous region: toolbar -> left panel ->
-///   canvas -> right panel (zadani_gui.md 4.23).
-/// - The unmodified keys of the canvas (way 1) are not here: the view gives them to the tool
-///   controller. The commands of the application (way 2) are PDFDocumentToolGUI::
+///   canvas -> right panel.
+/// - The unmodified keys of the canvas are not here: the view gives them to the tool
+///   controller. The commands of the application are PDFDocumentToolGUI::
 ///   handleDocumentCommand of the GUI of the tool.
 /// - This file also registers the action entries of P14 (Preview, Keyboard Shortcuts, Clear
 ///   Page) - registerParts.
@@ -115,11 +115,11 @@ public:
     /// as Ctrl+C or Delete, which the typing answers itself.
     static QString getCommandKeyReason(const PDFAppEditContentContext* context, const QString& commandId, const QKeySequence& sequence);
 
-    /// The identifiers of the action entries of this file, which answer the commands of the application
-    /// (zadani_gui.md 4.20, way 2): "command." + the identifier of the command (tests)
+    /// The identifiers of the action entries of this file, which answer the commands of the application:
+    /// "command." + the identifier of the command (tests)
     static QString getCommandActionId(const QString& commandId);
 
-    /// The regions of the window in the order of F6 (zadani_gui.md 4.23): the toolbar, the left panel, the canvas,
+    /// The regions of the window in the order of F6: the toolbar, the left panel, the canvas,
     /// the right panel; a region, which does not exist, is left out (tests)
     std::vector<QWidget*> getRegions() const;
 

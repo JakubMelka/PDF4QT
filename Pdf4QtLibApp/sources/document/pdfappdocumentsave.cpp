@@ -1242,8 +1242,8 @@ void PDFAppDocumentFileCommandHandler::execute(const QString& commandId)
 {
     if (commandId == PDFAppCommands::save() || commandId == PDFAppCommands::saveAs())
     {
-        // The shown page asks first (an open tool with work, which is not in the document yet; zadani.md KE.3,
-        // zadani_gui.md 4.21): its question is open - the answer saves by save / saveAs below, which never ask, or
+        // The shown page asks first (an open tool with work, which is not in the document yet; KE.3):
+        // its question is open - the answer saves by save / saveAs below, which never ask, or
         // saves nothing. The show of the question runs code of the application: nothing of the handler is used
         // after it.
         PDFAppPage* page = getShownPage();
@@ -1299,7 +1299,7 @@ bool PDFAppDocumentFileCommandHandler::isEnabled(const QString& commandId) const
             return true;
         }
 
-        // A document without changes of its own, over which an open tool holds work (zadani.md KE.3): Save asks the
+        // A document without changes of its own, over which an open tool holds work (KE.3): Save asks the
         // question of the tool, which offers to apply the work first - only when Save could save the document once
         // it is changed (not locked, no save running, no file or a writable one; R3-4: the question
         // of an unchanged document is not asked for a read-only file, Save As asks it). The shell of the tool refreshes the actions, when the answer of

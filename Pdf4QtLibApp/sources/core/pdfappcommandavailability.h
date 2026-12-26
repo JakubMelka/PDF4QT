@@ -69,7 +69,7 @@ private:
     QString m_reason;
 };
 
-/// The reasons, which more commands share (GUI_overhaul, frames shortcuts-dialog-*): short
+/// The reasons, which more commands share (frames shortcuts-dialog-*): short
 /// texts, they stand in a row of the dialog next to the action
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppCommandReasons
 {

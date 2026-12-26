@@ -165,7 +165,7 @@ QString PDFAppOcrExportTexts::getDialogTitle()
 
 QString PDFAppOcrExportTexts::getDialogSubtitle(Format format)
 {
-    // Frames 96 and 100; ALTO and TSV are not drawn (navrh.md 3.6 point 12): the same form
+    // Frames 96 and 100; ALTO and TSV are not drawn: the same form
     switch (format)
     {
         case Format::Text:
@@ -267,7 +267,7 @@ QString PDFAppOcrExportTexts::getEncryptedText()
 
 QString PDFAppOcrExportTexts::getNotPermittedToolTip()
 {
-    // Frame 103 (the table of the tooltips of navrh.md 3.4)
+    // Frame 103 (the tooltips)
     return tr("Export – not available: the permissions of the document do not allow copying its content");
 }
 

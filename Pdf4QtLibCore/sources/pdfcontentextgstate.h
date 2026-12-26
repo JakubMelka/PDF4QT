@@ -33,7 +33,7 @@
 namespace pdf
 {
 
-// Edit Content, stage E0, package P01. Plan: zadani_jadro.md 4.4 (R-1, R-2, R-6), 4.8 (ExtGState).
+// Edit Content, stage E0, package P01. Rules R-1, R-2, R-6.
 
 /// Creates ExtGState dictionaries (ISO 32000-2, 8.4.5, Table 57) with exactly the requested keys:
 /// gs sets only the keys, which are present, so a dictionary of the editor never carries a key the

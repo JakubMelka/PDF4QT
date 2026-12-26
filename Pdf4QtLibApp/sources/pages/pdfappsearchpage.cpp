@@ -414,7 +414,7 @@ void PDFAppSearchPage::setCurrentTime(const QDateTime& now)
 
 void PDFAppSearchPage::refresh()
 {
-    // Nothing is kept: the database is read again (newapp_storage.md 1)
+    // Nothing is kept: the database is read again
     PDFAppSearchData searchData = PDFAppSearchData::load(getContext());
     searchData.runnableCommands = PDFAppSearchActions::getRunnableCommands(this);
     searchData.now = m_now;

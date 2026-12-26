@@ -24,8 +24,8 @@
 // Region in the order of the arbiter, the selection and its status (frame 24), Delete, the modes of drawing (frame
 // 26), moving and resizing, the overlaps (frame 45), the dialog of a region (frames 27, 28), the panel of the button
 // Regions (frame 23), the menu of a region (frame 25), Regions from blocks, the accessible regions, many regions and
-// the deletion order. Expected values come from the frames (GUI_overhaul/ocr_tool/navrh.md 2.1, 2.2), the contracts
-// of PDFOCRRegionEdits and hand-made pages: pages of 200 x 100 points, regions at known rectangles, the mapping of the
+// the deletion order. Expected values come from the frames, the contracts of PDFOCRRegionEdits and hand-made pages:
+// pages of 200 x 100 points, regions at known rectangles, the mapping of the
 // view written by hand.
 
 #include "apptoolshellfixture.h"

@@ -100,7 +100,7 @@ private:
 /// sidebar): no frame, the scroll bars of the style, the viewport and the content
 /// are transparent (they never fill the palette), the content follows the size of
 /// the viewport and scrolls, when it needs more space (the window has its minimal
-/// size 720 x 480, newapplication.md 3). With overlay scroll bars the bars lie over
+/// size 720 x 480). With overlay scroll bars the bars lie over
 /// the edge of the viewport and the layout reserves no width for them (the page
 /// area of the workspace: the bar lies over the padding of the workspace).
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppScrollArea : public QScrollArea
@@ -502,7 +502,7 @@ public:
     static QUrl getLicenseUrl();
 
     /// Version as it is shown to the user: three parts (1.6.0 of the project
-    /// version 1.6.0.0, newapp_whatsnew.md 2), missing parts are zeros; a text,
+    /// version 1.6.0.0), missing parts are zeros; a text,
     /// which is not a version, is returned trimmed to 32 characters
     static QString getDisplayVersion(const QString& version);
     static QString getDisplayVersion();

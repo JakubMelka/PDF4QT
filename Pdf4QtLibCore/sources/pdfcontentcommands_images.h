@@ -37,8 +37,8 @@
 namespace pdf
 {
 
-// Edit Content, stage E3, package P33 (images and SVG). Plan: zadani_jadro.md 4.5 (the commands AddImage,
-// ReplaceImage, CropImage, SetImageProperties and their JSON types), 4.9, 4.4 (R-1, R-2, R-4). A command file of the
+// Edit Content, stage E3, package P33 (images and SVG). The commands AddImage, ReplaceImage, CropImage,
+// SetImageProperties and their JSON types; rules R-1, R-2, R-4. A command file of the
 // core over pdfcontentcommandengine.h, as pdfcontentarrange.* and pdfcontentcommands_text.*.
 //
 // This header is public and installed: it must not include pdfcontentcommandengine.h (the .cpp does). The JSON
@@ -53,7 +53,7 @@ namespace pdf
 // The data of a new image are a PDFContentImageSource (pdfcontentimages.h): read once, immutable, co-owned by the
 // command. A command never opens a file.
 //
-// The JSON of a script never carries the data or a path of a file (zadani_overeni.md 7.1): "image" is the index of a
+// The JSON of a script never carries the data or a path of a file: "image" is the index of a
 // file of the replay (PDFContentEditSession::getScriptFile; the creator reads it by PDFContentImageFactory::read, or
 // by PDFContentPaintDevice::readSvg, when PDFContentImageFactory::isSvg says so). A command made by the GUI writes
 // "image": -1: its script cannot be replayed without its file (stage E6 decides what an assistant gets). An index
@@ -91,7 +91,7 @@ namespace pdf
 // The state of every path is the state of the group (the group changes no state). Refused for a picture without
 // paths and above the limits of a command (PDFContentCommand::MAXIMUM_NODES_OF_COMMAND; PDFContentPaintDevice::
 // MAXIMUM_PATHS keeps a picture below it). The group is the first added node. A later resize of the group scales it
-// as a whole by the matrix (zadani.md 12.2: a group).
+// as a whole by the matrix (a group).
 //
 // ReplaceImage (JSON "replace_image": "id", "image", "interpolate"): the image of an Image node is another one in the
 // frame of the old one.
@@ -167,7 +167,7 @@ namespace pdf
 //        /Alternates, /OPI, /F, /FFilter, /FDecodeParms removed (as at ReplaceImage: they would show the samples,
 //        which were cut off); the data FlateDecode without a predictor - except an image, whose filter is DCTDecode with 1 or 3
 //        components of 8 bits: coded again as a baseline JPEG of the quality JPEG_DISCARD_QUALITY (90) with the same
-//        components (zadani_jadro.md 4.9: "a JPEG stays a JPEG").
+//        components ("a JPEG stays a JPEG").
 //      * /SMask and a /Mask, which is a stream: cropped to the corresponding rectangle of their own samples (rounded
 //        outward) and coded by Flate as new objects; a /Mask color key array is kept.
 //      * Refused with a text (the non-destructive crop stays possible): an image with JPXDecode, CCITTFaxDecode or

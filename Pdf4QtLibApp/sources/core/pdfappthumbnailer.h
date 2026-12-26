@@ -140,8 +140,8 @@ private:
     std::shared_ptr<PDFAppThumbnailerState> m_state;
 };
 
-/// Thumbnails of page 1 and page counts of the recent files (newapp_storage.md 4:
-/// PNG of at most 320 px). Documents are read and rendered in one worker thread
+/// Thumbnails of page 1 and page counts of the recent files (PNG
+/// of at most 320 px). Documents are read and rendered in one worker thread
 /// with its own connection to the database (PDFDocumentReader, PDFRenderer and a
 /// QPainter on a QImage - no widgets). The result is written into recent_file
 /// (thumbnail, thumbnail_mtime, thumbnail_state, page_count); the pages read it

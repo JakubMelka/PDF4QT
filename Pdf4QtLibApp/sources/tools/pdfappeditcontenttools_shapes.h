@@ -37,13 +37,12 @@ class PDFAppEditContentContext;
 class PDFAppEditContentRegistry;
 class PDFAppEditContentTool;
 
-// Edit Content, stage E3, package P31 (shapes, pen, freehand). Plan: zadani_gui.md 4.16 (the rows Shape, Pen,
-// Freehand, Multiple of the table of the tools), the frames -menus-shape, -new-shape, -pen, -freehand, -multiple;
-// the core: pdfcontentshapes.h (the geometry), pdfcontentcommands_shapes.h (AddPath, EditPath). The tools snap by
-// PDFAppEditContentTool::snapPoint / snapRectangle (pdfappeditcontenttools.h) and say their cards by
-// PDFAppEditContentToolEntry::getCardIds. The tool classes are private to the .cpp.
+// Edit Content, stage E3, package P31 (shapes, pen, freehand). The frames -menus-shape, -new-shape, -pen,
+// -freehand, -multiple; the core: pdfcontentshapes.h (the geometry), pdfcontentcommands_shapes.h (AddPath,
+// EditPath). The tools snap by PDFAppEditContentTool::snapPoint / snapRectangle (pdfappeditcontenttools.h) and say
+// their cards by PDFAppEditContentToolEntry::getCardIds. The tool classes are private to the .cpp.
 //
-// What the tools do (the gestures of 4.16, the texts of the frames):
+// What the tools do (the gestures, the texts of the frames):
 //  - The nine shapes of the menu Shape: a drag draws the shape in its box (Shift: a square, a circle, a line by 45
 //    degrees), a click places it in the default size DEFAULT_SHAPE_SIZE with its upper left corner at the point; one
 //    AddPath at the release, at the end of the edited root. With Multiple a click places the size of the last drawn

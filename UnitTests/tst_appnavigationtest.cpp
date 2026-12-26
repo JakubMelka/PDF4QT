@@ -263,7 +263,7 @@ private:
 };
 
 /// One route of helpTopicOfEveryRoute with the topic of its row of the table of the
-/// plan (newapp_tools_batch1.md, chapter 5)
+/// plan
 struct HelpRouteCase
 {
     QString route;
@@ -2955,7 +2955,7 @@ void AppNavigationTest::externalLinks()
     QCOMPARE(opened.count(), 2);
     QCOMPARE(opened.last().at(0).toUrl(), pdf::PDFAppFooter::getLicenseUrl());
 
-    // The version has three parts (1.6.0 of 1.6.0.0, newapp_whatsnew.md 2)
+    // The version has three parts (1.6.0 of 1.6.0.0)
     const QString version = pdf::PDFAppFooter::getDisplayVersion();
     QCOMPARE(version.count(QLatin1Char('.')), 2);
     QVERIFY(QStringLiteral(PDF4QT_PROJECT_VERSION).startsWith(version));

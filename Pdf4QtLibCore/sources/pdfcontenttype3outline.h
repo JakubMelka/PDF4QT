@@ -38,10 +38,10 @@ class PDFDocument;
 class PDFPage;
 class PDFContentType3OutlineProcessor;
 
-// Edit Content, stage E2, fix package FX11 (GUI_overhaul/phase2_briefs/pe2_fixes.md): the outline of a
-// glyph of a Type 3 font of the document, collected from its glyph procedure (ISO 32000-2, 9.6.4), so
-// the canvas of the tool draws the glyph instead of its advance cell. Internal to the library
-// (PDFContentDisplay::getText and its boxes use it); nothing of it is exported.
+// Edit Content, stage E2, fix package FX11: the outline of a glyph of a Type 3 font of the document,
+// collected from its glyph procedure (ISO 32000-2, 9.6.4), so the canvas of the tool draws the glyph
+// instead of its advance cell. Internal to the library (PDFContentDisplay::getText and its boxes use
+// it); nothing of it is exported.
 //
 // What a procedure gives:
 //  - The procedure runs in the processor of the library (PDFPageContentProcessor; no second parser):

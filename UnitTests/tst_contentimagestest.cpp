@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content, stage E3, the core (zadani_jadro.md 4.9): the source of a placed image (pdfcontentimages.*), the reading
+// Edit Content, stage E3, the core: the source of a placed image (pdfcontentimages.*), the reading
 // of an SVG file into paths (pdfcontentpaintdevice.*), the commands of the images (pdfcontentcommands_images.*). The
 // rows are those of the heads of the three headers; every expected value is worked out by hand in the comment of its
 // row from the input of the row and from ISO 32000-2. Every image and SVG is made by the test in memory; the only
@@ -2968,7 +2968,7 @@ void ContentImagesTest::replaceInlineImage()
 
 void ContentImagesTest::cropDiscardInlineImage()
 {
-    // Discard the cropped pixels of an inline image (zadani_jadro.md 4.9; contract 3, CropImage): it becomes an image
+    // Discard the cropped pixels of an inline image (contract 3, CropImage): it becomes an image
     // XObject of the kept samples. "BI /W 4 /H 4 /CS /G /BPC 8 ID <the samples 0 ... 15> EI" (8.9.7, Tables 91, 92: the
     // abbreviations W, H, CS, G, BPC), the crop (0.25, 0.25) - (0.75, 0.75): the samples 5, 6, 9, 10 as /DeviceGray 8
     // bits, drawn by "/Im1 Do" in the rectangle [0.5 0 0 0.5 0.25 0.25] of the old unit square; the node is no inline

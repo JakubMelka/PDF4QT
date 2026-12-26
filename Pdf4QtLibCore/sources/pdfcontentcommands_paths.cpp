@@ -348,7 +348,7 @@ protected:
         data.boundingBox = CommandsHelper::getBoundingBox(data);
         work.setNodeData(container, m_key.node, std::move(data));
 
-        // The other operands are removed as Delete removes them (R-3: a path does not leak; 4.12: a sequence, which
+        // The other operands are removed as Delete removes them (R-3: a path does not leak; a sequence, which
         // loses its last content, loses its wrap and its place in the structure)
         for (const PDFContentNodeReference& reference : m_others)
         {

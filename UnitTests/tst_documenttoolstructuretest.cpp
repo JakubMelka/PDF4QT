@@ -397,7 +397,7 @@ void DocumentToolStructureTest::eachStepAlone_data()
 
 void DocumentToolStructureTest::eachStepAlone()
 {
-    // tools.md 4 optimize.structure: each step does its own change and only it; the rows of
+    // optimize.structure: each step does its own change and only it; the rows of
     // Steps performed (303:5370) say which steps ran
     using H = StructureTestHelper;
     QFETCH(QString, parameter);

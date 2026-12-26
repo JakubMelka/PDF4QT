@@ -93,7 +93,7 @@ public:
     /// Thread data of the current thread
     static QThreadStorage<PDFDatabaseThreadData*>& getThreadStorage();
 
-    /// Applies the pragmas of newapp_storage.md 2, return values are checked
+    /// Applies the pragmas of a connection, return values are checked
     static PDFDatabaseError applyPragmas(sqlite3* handle, bool isMemory, bool isReadOnly, int busyTimeout);
 
     /// Opens a handle, a failed handle is closed
@@ -2223,8 +2223,8 @@ bool PDFDatabase::openDiskWithRetry(PDFDatabaseError* error)
     // the journal mode and the migration may report SQLITE_BUSY without waiting
     // (SQLite avoids a deadlock of two readers upgrading to a writer). Another
     // instance holding the lock (a migration in progress) is waited for until it
-    // releases it, there is no memory fallback after a time (newapp_storage.md 5,
-    // decision of the owner; PDFDatabaseOptions::lockWaitLimit only in tests). Each
+    // releases it, there is no memory fallback after a time (decision
+    // of the owner; PDFDatabaseOptions::lockWaitLimit only in tests). Each
     // attempt waits inside of SQLite for the busy timeout, a short pause between the
     // attempts covers busy errors reported without waiting. Every other error ends
     // the opening at once.
@@ -2662,7 +2662,7 @@ bool PDFDatabase::openDisk(PDFDatabaseError* error)
             break;
         }
 
-        // Damaged file (newapp_storage.md 5): renamed, a new one is created
+        // Damaged file: renamed, a new one is created
         qCWarning(lcPdf4QtStorage) << "Database file is damaged:" << error->toString();
         closeHandle(handle);
         handle = nullptr;
@@ -2901,7 +2901,7 @@ void PDFDatabase::close()
 
     if (getState().isPersistent())
     {
-        // newapp_storage.md 2: keeps the size of the WAL small
+        // Keeps the size of the WAL small
         if (PDFDatabaseConnection* connection = getConnection())
         {
             if (connection->isValid() && !connection->isInTransaction())
@@ -2912,7 +2912,7 @@ void PDFDatabase::close()
         }
     }
 
-    // A damage met in this run must not be forgotten (newapp_storage.md 5), also
+    // A damage met in this run must not be forgotten, also
     // a damage met by PRAGMA optimize above
     writeDamageReport(true);
 

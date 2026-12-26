@@ -42,7 +42,7 @@ class QMimeData;
 namespace pdf
 {
 
-/// Files dropped onto the window (drag and drop of step 2, newapp_navigation.md 3):
+/// Files dropped onto the window (drag and drop of step 2):
 /// only local files are taken, a remote address (http, a network share of
 /// another computer) and a folder are refused. A file is a PDF by its extension
 /// (".pdf", any case - nothing is read) or, without it, by its content: the first
@@ -118,7 +118,7 @@ public:
     static QString getRefusalText(Refusal refusal);
 };
 
-/// A file dialog of the system shown without an event loop of its own (A0, QR3.7, newapp_robustness.md 15.3): the
+/// A file dialog of the system shown without an event loop of its own (A0, QR3.7): the
 /// asynchronous variants of PDFAppFileDialogs and PDFAppPanelFileDialogs create it. The dialog is a QFileDialog
 /// (the native dialog of the system: on Windows it runs in the thread QWindowsDialogThread of Qt, the event loop of
 /// the application goes on) with the settings of today's static functions of QFileDialog (the folder of the proposed
@@ -263,7 +263,7 @@ private:
     bool m_isPending = true;
 };
 
-/// Native dialogs of the system for files and folders (newapplication.md 3: the
+/// Native dialogs of the system for files and folders (the
 /// non-native dialogs of Qt draw from the palette). Tests replace them by handlers.
 ///
 /// A0 (no nested event loop): the request* functions show the dialogs without an event loop of their own

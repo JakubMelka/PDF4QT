@@ -43,10 +43,7 @@ namespace pdf
 class PDFContentFontProvider;
 struct PDFContentFontRequest;
 
-// Edit Content, stage E2, package P21 (the core of the text). Plan: zadani_jadro.md 4.7 (the model
-// of a text object, positions by ISO 32000-2, 9.4.4, the fonts without widths, vertical and
-// right-to-left text), zadani.md 12.4 (the widths of the standard 14 fonts from the AFM files),
-// KE.19, KE.24, KE.26.
+// Edit Content, stage E2, package P21 (the core of the text). Decisions KE.19, KE.24, KE.26.
 //
 // Spaces of this header:
 //  - the text space of an item: its text matrix Tm (ISO 32000-2, 9.4.2) without the font size, the
@@ -59,7 +56,7 @@ struct PDFContentFontRequest;
 // Every geometry of the model is in the object space unless a comment says otherwise.
 
 /// Why the glyphs of a text object cannot be edited. A text, which is not editable, is still
-/// moved, deleted, reordered and colored as a whole (zadani_jadro.md 4.7, KE.26).
+/// moved, deleted, reordered and colored as a whole (KE.26).
 enum class PDFContentTextEditability
 {
     Editable,           ///< Typing, deleting and replacing glyphs, the properties of a part of the text
@@ -72,9 +69,9 @@ enum class PDFContentTextEditability
     RightToLeft         ///< A glyph of a right-to-left script (its first character has the bidirectional class R or AL)
 };
 
-/// A state run of a text (a "state segment" of zadani_jadro.md 4.7): the font, the text state
-/// and the rest of the graphics state of the shows, which are written by one show operator in a
-/// line. Two shows of equal states are one run.
+/// A state run of a text: the font, the text state and the rest of the graphics state of the
+/// shows, which are written by one show operator in a line. Two shows of equal states are one
+/// run.
 ///
 /// Threads and ownership: a plain value; it co-owns its states and the fonts of its text state.
 struct PDFContentTextRun
@@ -112,7 +109,7 @@ struct PDFContentTextModelItem
     bool isWordSpace = false;               ///< The single-byte code 32 (ISO 32000-2, 9.3.3: the word spacing applies)
     bool hasOutline = false;                ///< The font program has the glyph (a glyph procedure of a Type 3 font counts)
     const PDFGlyphOutline* outline = nullptr;   ///< Its outline in the space of the realized font (as PDFContentTextItem::outline); nullptr for Type 3, a missing glyph, a glyph without a font
-    bool isWithoutFont = false;             ///< A typed character no font can write (step 3 of zadani_jadro.md 4.7): no code; the write of the page fails on it
+    bool isWithoutFont = false;             ///< A typed character no font can write: no code; the write of the page fails on it
 
     // Spacer
     PDFReal adjustment = 0.0;               ///< The move as a number of TJ (thousandths of the text space unit, subtracted) in the state of its run
@@ -146,7 +143,7 @@ struct PDFContentTextLine
     QTransform matrix;                      ///< The line space (the text space of its first item, at x = 0 of its start) -> the object space
 };
 
-/// Marked content inside of the text object (zadani_jadro.md 4.7, "obaly"): a range of items with
+/// Marked content inside of the text object: a range of items with
 /// the data of its MarkedContent node. Ranges of wraps nest; a wrap is written again around its
 /// items by the canonical rewrite.
 struct PDFContentTextWrap
@@ -162,7 +159,7 @@ struct PDFContentTextWrap
     PDFObject newProperties;                ///< Set by a command only (an updated /ActualText): the property list the rewrite writes inline in a new BDC; null = the original BDC / BMC is copied
 };
 
-/// The state of a range of a text for the card Text (zadani_gui.md 4.19): each value is the value of
+/// The state of a range of a text for the card Text: each value is the value of
 /// every glyph of the range, no value = the glyphs differ (Mixed) or the range has no glyph.
 ///
 /// Threads and ownership: a plain value.
@@ -184,16 +181,16 @@ struct PDFContentTextRangeState
     bool hasFallback = false;                   ///< A glyph is in a fallback font
     bool hasGlyphWithoutUnicode = false;        ///< A glyph has no Unicode value (the card Glyph)
     bool hasGlyphWithoutFont = false;           ///< A typed character has no font (the page cannot be written)
-    bool isInActualText = false;                ///< An item is inside of a wrap with /ActualText (the notice of zadani_jadro.md 4.7)
+    bool isInActualText = false;                ///< An item is inside of a wrap with /ActualText (the card shows a notice)
 };
 
-/// How a typed character is written (zadani_jadro.md 4.7, the three steps of typing)
+/// How a typed character is written (the three steps of typing)
 enum class PDFContentTextEncoding
 {
     Font,           ///< Step 1: in the font of the run at the place (it encodes it, decodes it back to the same character, has the glyph and a width)
     Fallback,       ///< Step 2: in a fallback font (a new state run)
     WithoutFont,    ///< Step 3: no font has it - the glyph stays in the model, the write of the page fails on it
-    Refused         ///< Not inserted at all: a control or a bidirectional formatting character, a surrogate without its pair (zadani_overeni.md 6.2)
+    Refused         ///< Not inserted at all: a control or a bidirectional formatting character, a surrogate without its pair
 };
 
 /// One replacement of PDFContentTextModel::replacedRanges: the items [first, first + count) replaced by
@@ -208,7 +205,7 @@ struct PDFContentTextReplacement
     bool isLineStart = false;                                   ///< Only for count 0: a position, which ends a line and begins the next one, is the start of the next line
 };
 
-/// The model of one text object (zadani_jadro.md 4.7): its glyphs and spacers with their
+/// The model of one text object: its glyphs and spacers with their
 /// positions by ISO 32000-2, 9.4.4 (never by the processor), lines, state runs and the marked
 /// content inside.
 ///
@@ -232,7 +229,7 @@ class PDF4QTLIBCORESHARED_EXPORT PDFContentTextModel
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFContentTextModel)
 
 public:
-    /// Limits (zadani_overeni.md 6.2): the characters of one typed or replaced text (also the
+    /// Limits: the characters of one typed or replaced text (also the
     /// texts of the marked content written by the editor)
     static constexpr qsizetype MAXIMUM_TEXT_LENGTH = 65536;
 
@@ -343,7 +340,7 @@ public:
     /// run made of the state at the beginning, when the text has none - no value then)
     std::optional<size_t> getRunAt(size_t position) const;
 
-    // ---- encoding of typed characters (zadani_jadro.md 4.7, typing) ----
+    // ---- encoding of typed characters (typing) ----
 
     /// Step 1: the code of a code point in the font of a run - only when all three conditions hold:
     /// encodeCharacter gives a code, which decodes back to the same character (getUnicode of the
@@ -395,7 +392,7 @@ public:
     PDFContentTextModel withRuns(std::vector<PDFContentTextRun> runs, const std::vector<size_t>& itemRuns) const;
 
     /// Greedy line breaking at spaces to a width (measured in the line space of the first line),
-    /// with an alignment: 0 left, 1 center, 2 right (zadani_jadro.md 4.7, the paragraph of the wrap)
+    /// with an alignment: 0 left, 1 center, 2 right
     PDFContentTextModel wrapped(PDFReal width, int alignment) const;
 
     // ---- additions after "HEADERS IN" ----

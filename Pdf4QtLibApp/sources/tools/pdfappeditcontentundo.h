@@ -33,8 +33,8 @@ namespace pdf
 
 class PDFAppEditContentContext;
 
-// Edit Content, stage E1, package P14 (GUI of the tool). Plan: zadani.md KE.2, RE-16;
-// zadani_gui.md 4.14 ("the Undo target must exist before enterMode"), 4.21, 4.27.
+// Edit Content, stage E1, package P14 (GUI of the tool). Decisions KE.2, RE-16. The
+// Undo target must exist before enterMode.
 
 /// Undo and Redo of Edit Content: the undo stack of the session, one for the whole tool over all
 /// pages (PDFDocumentToolGUI::getOwnUndoTarget gives it to the shell, which reads it once when
@@ -42,7 +42,7 @@ class PDFAppEditContentContext;
 ///
 /// - undo / redo: the pending value of a card is committed first (PDFAppEditContentContext::
 ///   commitPendingEdits), then PDFContentEditSession::undo / redo; a step of another page asks
-///   for that page first (the rules of zadani_gui.md 4.27: typing ends, the group is left) and
+///   for that page first (the rules of a switch: typing ends, the group is left) and
 ///   the nodes of the step are selected afterwards (PDFContentEditSession::
 ///   selectionChangeRequested).
 /// - canUndo / canRedo are false while the editing is not allowed (Preview, a run).

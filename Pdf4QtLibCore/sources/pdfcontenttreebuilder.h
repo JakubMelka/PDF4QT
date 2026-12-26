@@ -36,7 +36,7 @@ class PDFICCProfileCache;
 class PDFOperationControl;
 class PDFProgressSink;
 
-// Edit Content, stage E0, package P02. Plan: zadani_jadro.md 4.3; zadani_overeni.md 6.1 - 6.3.
+// Edit Content, stage E0, package P02.
 
 // Threads and ownership of the plain types of this header: PDFContentBuildOptions is a value;
 // PDFContentBuildContext holds raw pointers to caches of the caller, which only have to outlive
@@ -144,7 +144,7 @@ public:
     /// \param key The container
     /// \param initialState State at the beginning of the content: nullptr for a page and for a
     ///        cell of a tiling pattern (the default state), the state of the place of the first
-    ///        use for a form (zadani_jadro.md 4.10)
+    ///        use for a form
     /// \param context Caches, and the page of a form or of a cell of a pattern (without it such a
     ///        key gives no container and an issue)
     /// \param options Options

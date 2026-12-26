@@ -43,8 +43,7 @@ class PDFContentEditSession;
 class PDFDocument;
 class PDFOperationControl;
 
-// Edit Content, stage E4, package P42 (layers). Plan: zadani_jadro.md 4.11 (layers), 4.5 (the layer commands);
-// zadani_gui.md 4.18 (the tab Layers), 4.19 (the cards Layer, Layer and tag); zadani.md QE.5, 12.2. The declarations
+// Edit Content, stage E4, package P42 (layers). Decision QE.5. The declarations
 // and the comments are the contract of the package; the bodies are in pdfcontentlayers.cpp. The writer of the document
 // objects is in pdfoptionalcontentwriter.h, the commands are in pdfcontentcommands_layers.h.
 //
@@ -136,7 +135,7 @@ class PDFOperationControl;
 // answers true for a marked content of a layer hidden in the editor and for everything inside of it, so the scene,
 // the snap, Find, the tab Objects and typing treat it as an object hidden in the editor without a change of theirs.
 // The initial state of the document (/ON, /OFF) is NOT applied by the editor: a layer, which is off in the document,
-// is visible in the editor, until the user hides it there (zadani_gui.md 4.18: the eye is of the editor).
+// is visible in the editor, until the user hides it there (the eye is of the editor).
 //
 // The layer of a node (one definition for the tab Objects, the cards, the counts and DeleteLayer):
 // PDFContentLayers::getLayerOfNode - of an Image or a use of a form, whose XObject dictionary has /OC, the value of
@@ -174,7 +173,7 @@ class PDFOperationControl;
 //     counts of ALL layers and the objects of each in the order of the content (PDFContentLayerContainerCounts::counts
 //     and ::objects, the same walk; fix wave E4, decisions 4 and 7): PDFContentLayers::countLoaded in the thread of
 //     the session for a container of at most MAXIMUM_DIRECT_COUNT_NODES nodes, else nullptr and the GUI counts the
-//     immutable container by PDFContentLayerCounter::countContainer in its job (zadani_gui.md 4.24: a large page is
+//     immutable container by PDFContentLayerCounter::countContainer in its job (a large page is
 //     never counted in the GUI thread). The panel keeps the answer for PDFContentContainer::getVersion and looks every
 //     row up in it (never a walk per row); the marks of the overlay take the objects of the same answer. countObjects
 //     and getObjects are the same walk without the bound. The content of the forms the page uses is not counted here.
@@ -354,7 +353,7 @@ struct PDFContentLayerOrderItem
     std::vector<PDFContentLayerOrderItem> children;     ///< Layer, Label, List
 };
 
-/// What happens to the content of a deleted layer (zadani.md QE.5)
+/// What happens to the content of a deleted layer (QE.5)
 enum class PDFContentLayerContentMode
 {
     KeepContent,    ///< The content stays and is always visible
@@ -568,7 +567,7 @@ class PDF4QTLIBCORESHARED_EXPORT PDFContentLayers
 public:
     PDFContentLayers() = delete;
 
-    /// A container with more nodes than this is never counted in the thread of the session (zadani_gui.md 4.24; the
+    /// A container with more nodes than this is never counted in the thread of the session (the
     /// bound of the complex page, QE.10, PDFAppEditContentScene::COMPLEX_PAGE_OBJECTS): countLoaded returns nullptr,
     /// the GUI counts it by PDFContentLayerCounter::countContainer in its job.
     static constexpr size_t MAXIMUM_DIRECT_COUNT_NODES = 20000;

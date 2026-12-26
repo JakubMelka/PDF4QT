@@ -20,13 +20,12 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content, the core (zadani.md 12.2, zadani_jadro.md 4.10, 4.13): the shapes and the resize of a path
-// (pdfcontentshapes.*), the commands of the paths and of the clipping groups (pdfcontentcommands_shapes.*). The rows
-// are the rows the heads of those two headers name; the expected values are worked out by hand there and below. The
-// base of the resize (who is asked, with which matrix, what is written around the call) is tested by
-// UnitTestsContentCommands with a function of its own (resizeIsTransformWithoutFunction, resizeCallsTheFunction,
-// resizeAroundTheFunction, resizeJsonAndMerge, matchSizeIsResize); the rows here run with the function this package
-// registers (PDFContentShapes::resizePath).
+// Edit Content, the core: the shapes and the resize of a path (pdfcontentshapes.*), the commands of the paths and of
+// the clipping groups (pdfcontentcommands_shapes.*). The rows are the rows the heads of those two headers name; the
+// expected values are worked out by hand there and below. The base of the resize (who is asked, with which matrix,
+// what is written around the call) is tested by UnitTestsContentCommands with a function of its own
+// (resizeIsTransformWithoutFunction, resizeCallsTheFunction, resizeAroundTheFunction, resizeJsonAndMerge,
+// matchSizeIsResize); the rows here run with the function this package registers (PDFContentShapes::resizePath).
 
 #include <QtTest>
 
@@ -368,12 +367,12 @@ private:
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
-//  Contract 1 (pdfcontentshapes.h): the resize of a path by rewriting its coordinates (zadani.md 12.2, QE.6)
+//  Contract 1 (pdfcontentshapes.h): the resize of a path by rewriting its coordinates (QE.6)
 // ---------------------------------------------------------------------------------------------------------------------
 
 void ContentShapesTest::resizeKeepsLineWidth()
 {
-    // 12.2: "a rectangle with a 2 pt outline stretched to twice its width has 2 pt on all sides after the write and a
+    // "a rectangle with a 2 pt outline stretched to twice its width has 2 pt on all sides after the write and a
     // new load". T = [2 0 0 1 -100 0] (twice the width about the left edge x = 100), E the identity, D = T:
     // x -> 2 x - 100: (100, 100, 50, 20) -> (100, 100, 100, 20); no q, no cm (contract 1, item 6)
     ContentShapesFixture fixture(plainDocument("2 w 100 100 50 20 re S"));
@@ -414,7 +413,7 @@ void ContentShapesTest::resizeUnderRotatedMatrix()
     QVERIFY(fixture.get(path)->getOverride() == nullptr);
     QVERIFY(isSame(fixture.get(path)->getState()->getCurrentTransformationMatrix(), matrix(0.8, 0.6, -0.6, 0.8, 0, 0)));
 
-    // 12.2: "the same under a rotated CTM" - after the write and a new load the line width is 2 under the same CTM,
+    // "the same under a rotated CTM" - after the write and a new load the line width is 2 under the same CTM,
     // the box on the page is the box of the square (0, 0, 10, 10) x CTM x T: x CTM the corners (0, 0), (8, 6), (2, 14),
     // (-6, 8), x T (twice the x) (0, 0), (16, 6), (4, 14), (-12, 8) - the x from -12 to 16, the y from 0 to 14
     const std::unique_ptr<ContentShapesFixture> reloaded = fixture.reloaded();
@@ -505,7 +504,7 @@ void ContentShapesTest::resizeClippingPath()
 
 void ContentShapesTest::resizeBelowGroupIsMatrix()
 {
-    // 12.2: a group is scaled as a whole, its lines included - the path below a named Group gets the wrap
+    // A group is scaled as a whole, its lines included - the path below a named Group gets the wrap
     QString errorText;
     {
         ContentShapesFixture fixture(plainDocument("q 1 w 0 0 10 10 re S Q"));
@@ -1687,7 +1686,7 @@ void ContentShapesTest::makeUnselectedClip()
 {
     // "0 0 5 5 re f 0 0 3 3 re W n 10 0 5 5 re f": the third path C lies behind a clip set without q (W n at the root)
     // and is invisible (outside of 0 0 3 3). Clipping A and C would move C in front of the W n into the group, where
-    // it is no longer clipped by it (zadani_jadro.md 4.4: a node, which the user did not touch, sees the same state;
+    // it is no longer clipped by it (a node, which the user did not touch, sees the same state;
     // ISO 32000-2, 8.5.4: the clip holds to the end of its parent). Refused with the text, the model unchanged - in
     // both forms. Nodes on one side of the clip are clipped as before.
     const QString expected = QStringLiteral("A clipping path lies between the objects to clip: the objects behind it would lose it. Clip it together with them, or clip objects on one side of it.");

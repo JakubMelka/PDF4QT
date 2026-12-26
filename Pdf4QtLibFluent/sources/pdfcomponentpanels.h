@@ -375,7 +375,7 @@ public:
     /// part is isolated by U+2068 and U+2069, so a text of another direction
     /// does not reorder the message), a page, which the document does not have
     /// (\p getMissingPageText), a reversed range ("The first page (%1) is after
-    /// the last page (%2).", tools.md 10.3 point 38). The numbers typed by the user are repeated as they are, the
+    /// the last page (%2)."). The numbers typed by the user are repeated as they are, the
     /// count of the pages is formatted by the default QLocale. An empty text is
     /// a valid empty range.
     static Result parse(const QString& text, int pageCount);
@@ -675,7 +675,7 @@ private:
 /// exclusive group created by the widget, which can be left empty). The caption
 /// is the text of no choice ("Nothing is chosen – the tool just finishes."), or
 /// the pattern of the selected tool ("Add Page Numbers starts on the new
-/// document after Merge finishes successfully.", tools.md 9.3 item 12; without
+/// document after Merge finishes successfully."; without
 /// the name of the current tool "… after this tool finishes successfully.").
 /// The row of the choices is as high as the tallest choice at its width (46 or
 /// 48), the minimal width keeps every word of the names whole.

@@ -371,8 +371,8 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfcontentdisplay.cpp
     sources/pdfcontenttype3outline.h
     sources/pdfcontenttype3outline.cpp
-    # Edit Content, stage E2 (GUI_overhaul/edit_tool/zadani.md 11.3, 12.4): P21 the text (model, rewriting,
-    # fallback fonts, commands, widths of the 14 standard fonts from afm.qrc), P23 the search
+    # Edit Content, stage E2: P21 the text (model, rewriting, fallback fonts, commands, widths of the 14
+    # standard fonts from afm.qrc), P23 the search
     sources/pdfcontenttext.h
     sources/pdfcontenttext.cpp
     sources/pdfcontenttextwriter.h
@@ -385,8 +385,8 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfstandardfontmetrics.cpp
     sources/pdfcontentsearch.h
     sources/pdfcontentsearch.cpp
-    # Edit Content, stage E3 (GUI_overhaul/edit_tool/zadani.md 11.3, 12.2): P31 the shapes and their commands
-    # (AddPath, EditPath, MakeClippingGroup, ReleaseClipping; the resize of a path), P32 the snap engine, P33 the
+    # Edit Content, stage E3: P31 the shapes and their commands (AddPath, EditPath, MakeClippingGroup,
+    # ReleaseClipping; the resize of a path), P32 the snap engine, P33 the
     # images, the SVG import and their commands, P34 the path operations and their command
     sources/pdfcontentshapes.h
     sources/pdfcontentshapes.cpp

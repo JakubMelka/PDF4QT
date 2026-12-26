@@ -43,7 +43,7 @@
 namespace pdf
 {
 
-/// The event gate (newapp_robustness.md 14.5, RR3-H3): an event filter of the application, which drops the blocked
+/// The event gate (RR3-H3): an event filter of the application, which drops the blocked
 /// types of events for the retired objects until they are deleted
 class PDFDeferredDeletionGate : public QObject
 {

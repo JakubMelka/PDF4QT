@@ -866,7 +866,7 @@ void AppAnnotateTest::toolBarVariants()
         QVERIFY(bar->getIcon() && bar->getNameLabel() && bar->getCloseButton());
         QCOMPARE(bar->getCloseButton()->width(), 20);
 
-        // The parts of the variant (step4_floating_bar_geometry.md 2)
+        // The parts of the variant
         const bool hasHint = !pdf::PDFAppAnnotationTools::getBarHint(kind).isEmpty();
         QCOMPARE(bar->getHintLabel() != nullptr, hasHint);
         QCOMPARE(bar->getColorRow() != nullptr, pdf::PDFAppAnnotationTools::hasColor(kind));
@@ -969,7 +969,7 @@ void AppAnnotateTest::toolEndsByEscAndClose()
     QCOMPARE(creator->getActiveKind(), Kind::None);
     QVERIFY(kindSpy.count() >= 12);
 
-    // A creation tool stays active after an annotation (tools.md 9.8)
+    // A creation tool stays active after an annotation
     view->setCanvasTool(pdf::PDFToolManager::SelectTextTool);
     QVERIFY(creator->startTool(Kind::Rectangle));
     QVERIFY(H::pickRectangle(view, 0, QRectF(40, 100, 80, 60)));
@@ -1394,7 +1394,7 @@ void AppAnnotateTest::highlightAndComment()
     popup->accept();
     pdftest::AppDocumentFixture::settle();
 
-    // One Highlight annotation with the contents (tools.md 9.8), one step
+    // One Highlight annotation with the contents, one step
     QCOMPARE(H::annotationCount(document, 0), 1);
     QCOMPARE(pdftest::AppDocumentFixture::undoCount(document), 1);
     QCOMPARE(H::name(document, H::lastAnnotation(document, 0), "Subtype"), QByteArray("Highlight"));
@@ -2033,7 +2033,7 @@ void AppAnnotateTest::selectionFirstMarkup()
     pdf::PDFAppAnnotationCreator* creator = H::creator(tab);
     pdf::PDFAppDocument* document = tab->getDocument();
 
-    // With a selection the command marks it at once, no tool starts (tools.md 9.8)
+    // With a selection the command marks it at once, no tool starts
     const std::pair<QString, QByteArray> commands[] = { { pdf::PDFAppCommands::annotateHighlight(), "Highlight" },
                                                          { pdf::PDFAppCommands::annotateUnderline(), "Underline" },
                                                          { pdf::PDFAppCommands::annotateStrikeout(), "StrikeOut" },
@@ -2151,7 +2151,7 @@ void AppAnnotateTest::markupBarDisabled()
     QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::annotationsShowMarkupBar(), true).isError());
     QTRY_VERIFY(creator->getMarkupBar() && creator->getMarkupBar()->isVisible());
 
-    // Locked: only Copy (tools.md 9.8)
+    // Locked: only Copy
     tab->getDocument()->setLocked(true);
     pdftest::AppDocumentFixture::settle();
     QVERIFY(H::selectAllText(tab));

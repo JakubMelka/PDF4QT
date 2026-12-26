@@ -262,7 +262,7 @@ public:
 
     ~ContentStructureGuiSetup()
     {
-        // The parts first, then the context (order 2 of zadani_gui.md 4.14)
+        // The parts first, then the context (order 2 of the destruction)
         for (QWidget* widget : { static_cast<QWidget*>(tab.data()), canvasWindow.data() })
         {
             if (widget)
@@ -457,7 +457,7 @@ private Q_SLOTS:
     void tabDragStatusText();
     void servicePageContentOfRegistered();
 
-    // After the reviews R26, R27 (pe5_fix.md, FX32)
+    // After the reviews R26, R27 (FX32)
     void tabNewTagThisPage();
     void tabEmptyStateThisPage();
     void tabUndoRemovalThisPage();
@@ -470,7 +470,7 @@ private Q_SLOTS:
     void tabKeyRowsListed();
     void tabSubtitleCountedOnce();
 
-    // After the reviews R29, R30 (pe5_fix2.md, FX33)
+    // After the reviews R29, R30 (FX33)
     void tabPinsLeaveWithPage();
     void tabSessionReplacedDropsRows();
     void tabSelectedDocumentObjects();

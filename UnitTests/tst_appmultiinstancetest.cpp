@@ -1373,8 +1373,8 @@ void AppMultiInstanceTest::concurrentStart_data()
 
 void AppMultiInstanceTest::concurrentStart()
 {
-    // Instances started at the same time on an empty data folder (newapp_storage.md
-    // 1, decision 11): one database file of the schema version, which all of them
+    // Instances started at the same time on an empty data folder:
+    // one database file of the schema version, which all of them
     // use, exactly one of them holds the name of the forwarding, all of them work
     QFETCH(int, count);
     MultiFixture& fixture = *m_fixture;
@@ -1452,7 +1452,7 @@ void AppMultiInstanceTest::concurrentStart()
 
 void AppMultiInstanceTest::settingsFollowOtherInstance()
 {
-    // newapp_storage.md: nothing is cached - a setting changed in one instance is
+    // Nothing is cached - a setting changed in one instance is
     // applied in the others without a restart; the notification of another
     // process comes within a second (the poll of PRAGMA data_version)
     MultiFixture& fixture = *m_fixture;
@@ -1638,7 +1638,7 @@ void AppMultiInstanceTest::quitWithRequestInFlight_data()
 
 void AppMultiInstanceTest::quitWithRequestInFlight()
 {
-    // newapplication.md 3: the owner starts quitting, while the request of a
+    // The owner starts quitting, while the request of a
     // starting process is in flight (connected, not answered). It is held during
     // the question about unsaved changes; an accepted quit refuses it - the
     // process starts by itself with its file; a canceled one opens it - the file
@@ -1697,7 +1697,7 @@ void AppMultiInstanceTest::quitWithRequestInFlight()
 
 void AppMultiInstanceTest::mcpServerInOneInstance()
 {
-    // newapp_mcp.md 4: the server runs in the instance, which has the port
+    // The server runs in the instance, which has the port
     // (Start with PDF4QT of another instance does not take it); the AI page of the
     // others shows the other window, Start is disabled; Show Other Window and
     // Disconnect go to the owner by mcp_request; the owner quits - the row is
@@ -1844,7 +1844,7 @@ void AppMultiInstanceTest::mcpOwnerHangs()
     // The owner of the server hangs (its process runs, its heartbeat stops):
     // after 10 s another instance enables Start; its Start finds the port of the
     // hung PDF4QT and shows the other window; the owner comes back and quits, or
-    // it is killed while it hangs - Start is enabled again (newapp_mcp.md 4)
+    // it is killed while it hangs - Start is enabled again
     QFETCH(bool, isKilled);
     MultiFixture& fixture = *m_fixture;
     QVERIFY(fixture.openDatabase());
@@ -1978,7 +1978,7 @@ void AppMultiInstanceTest::windowGeometryLastClose()
 
 void AppMultiInstanceTest::portableInstance()
 {
-    // newapplication.md 3: --portable keeps everything in memory - it writes
+    // --portable keeps everything in memory - it writes
     // nothing into the shared database, sees nothing of it and does not take the
     // name of the forwarding
     MultiFixture& fixture = *m_fixture;
@@ -2046,7 +2046,7 @@ void AppMultiInstanceTest::portableInstance()
 
 void AppMultiInstanceTest::crashDuringWrite()
 {
-    // An instance killed inside of a write transaction (newapp_storage.md: one
+    // An instance killed inside of a write transaction (one
     // SQLite file in WAL): the other instances go on writing, nothing they have
     // committed is lost, the uncommitted rows of the killed one are gone and the
     // file is consistent for the next start

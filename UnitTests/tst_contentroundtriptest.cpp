@@ -20,9 +20,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content: the gate of stage E0 (GUI_overhaul/edit_tool/zadani.md 9.4 point 4,
-// zadani_overeni.md chapter 8). Without it the work does not go on. Over every test document,
-// every page and every form and cell of a tiling pattern the pages use:
+// Edit Content: the gate of stage E0. Without it the work does not go on. Over every test
+// document, every page and every form and cell of a tiling pattern the pages use:
 //
 //   (a) nothing changed - nothing written: a snapshot of every loaded container, written with
 //       the default options, leaves the document as it is (the storage of the builder is the
@@ -38,17 +37,17 @@
 //       renders pixel for pixel as the original, the written content builds again with the same
 //       issues and the same number of objects of each kind.
 //
-// Where the renderer is blind (zadani_overeni.md 8, second paragraph: DefaultRGB, the widths of
-// the font dictionary, Tw of a Type 0 font, the rendering mode of a Type 3 font, the space of a
-// soft mask, the matrix of a pattern), a rendering proves nothing, so touch 1 compares the
-// written bytes and values instead: the operations of every wrapped object are written byte for
-// byte (the text operators with their widths, Tw and Tr included), an identity touch adds no
-// "cm" except the X cm ... X^-1 cm of a soft mask set again in its own space (R-6; the stream
-// writer writes no matrix, which is the identity in the precision of its numbers), every pattern
-// added by a touch is a copy of the pattern it replaces - a stream of a tiling pattern, a
-// dictionary of a shading pattern - with the same /Matrix in that precision, and every entry of
-// the original resources stays (R-4, DefaultRGB; a key twice is compared by its first entry).
-// The two soft mask documents have their written content by hand.
+// Where the renderer is blind (DefaultRGB, the widths of the font dictionary, Tw of a Type 0 font,
+// the rendering mode of a Type 3 font, the space of a soft mask, the matrix of a pattern), a
+// rendering proves nothing, so touch 1 compares the written bytes and values instead: the
+// operations of every wrapped object are written byte for byte (the text operators with their
+// widths, Tw and Tr included), an identity touch adds no "cm" except the X cm ... X^-1 cm of a
+// soft mask set again in its own space (R-6; the stream writer writes no matrix, which is the
+// identity in the precision of its numbers), every pattern added by a touch is a copy of the
+// pattern it replaces - a stream of a tiling pattern, a dictionary of a shading pattern - with the
+// same /Matrix in that precision, and every entry of the original resources stays (R-4,
+// DefaultRGB; a key twice is compared by its first entry). The two soft mask documents have their
+// written content by hand.
 //
 // A file of the corpus has a time limit (ContentRoundTripDeadline): after it the gate reports one
 // failure "TIME LIMIT: ..." with the check and how far it came, and checks nothing more; a check,
@@ -58,10 +57,9 @@
 // split by a wrap into one, which paints, and one, which clips (R-1).
 //
 // Rows name the document; a failed check names "<document> / <container> / <check>". A check,
-// which fails because of a defect of the core, is a finding of
-// GUI_overhaul/phase2_briefs/pe0gate_state.md: the table getFindings marks exactly that check
-// with QEXPECT_FAIL, so the other checks still run. The expected values are written by hand from
-// the documents, the plan and ISO 32000-2, never taken from a run.
+// which fails because of a defect of the core, is a finding: the table getFindings marks exactly
+// that check with QEXPECT_FAIL, so the other checks still run. The expected values are written by
+// hand from the documents, the plan and ISO 32000-2, never taken from a run.
 //
 // The function corpus runs (a), (b) and (c) over the PDF files of a list given by the
 // environment variable PDF4QT_ROUNDTRIP_CORPUS (one path a line, at most 20); it is skipped
@@ -235,13 +233,13 @@ struct ContentRoundTripCensus
     bool operator==(const ContentRoundTripCensus&) const = default;
 };
 
-/// A check, which fails because of a defect of the core: a finding of pe0gate_state.md
+/// A check, which fails because of a defect of the core (a finding of the gate)
 struct ContentRoundTripFinding
 {
     const char* row;        ///< The document
     const char* where;      ///< The container (and node)
     const char* check;      ///< The check
-    const char* comment;    ///< "finding <n> of pe0gate_state.md"
+    const char* comment;    ///< What the finding is
 };
 
 class ContentRoundTripTest : public QObject
@@ -779,10 +777,9 @@ std::vector<std::pair<QString, std::function<PDFDocument()>>> ContentRoundTripTe
     documents.emplace_back(QStringLiteral("hostile content"), []() { return Documents::createDocument(hostilePageContent(), &Documents::createNoResources); });
     documents.emplace_back(QStringLiteral("self-drawing form"), &ContentRoundTripTest::createSelfDrawingFormDocument);
 
-    // Valid input, which the first run over the corpus showed the gate did not expect
-    // (GUI_overhaul/review/pe2_corpus_triage.md 2.1 - 2.4a): a shading pattern (a dictionary), a
-    // pattern matrix moved by a fraction, the matrix of Sections.pdf, a form using the names of
-    // its caller, a key twice in a resource dictionary
+    // Valid input, which the first run over the corpus showed the gate did not expect:
+    // a shading pattern (a dictionary), a pattern matrix moved by a fraction, the matrix of
+    // Sections.pdf, a form using the names of its caller, a key twice in a resource dictionary
     documents.emplace_back(QStringLiteral("shading pattern"), &ContentRoundTripTest::createShadingPatternDocument);
     documents.emplace_back(QStringLiteral("pattern translation"), &ContentRoundTripTest::createPatternTranslationDocument);
     documents.emplace_back(QStringLiteral("turned text"), &ContentRoundTripTest::createTurnedTextDocument);
@@ -1145,7 +1142,7 @@ std::vector<PDFContentNodePointer> ContentRoundTripTest::getSubtreeInPreorder(co
 
 bool ContentRoundTripTest::isObjectKind(Kind kind)
 {
-    // The objects of the facts of the writer (pe0p05_state.md): what a page paints
+    // The objects of the facts of the writer: what a page paints
     switch (kind)
     {
         case Kind::TextObject:
@@ -1683,7 +1680,7 @@ void ContentRoundTripTest::compareRenderings(const QString& row, const char* che
 PDFContentEditSnapshot ContentRoundTripTest::createFullSnapshot(const ContentRoundTripLoaded& loaded)
 {
     // A snapshot of a session holds only the changed containers; the gate adds the unchanged
-    // ones by hand (pe0p05_state.md, PDFContentDocumentWriter::Options::forceRewrite)
+    // ones by hand (PDFContentDocumentWriter::Options::forceRewrite)
     PDFContentEditSnapshot snapshot;
     snapshot.revision = 1;
     for (const Key& key : loaded.keys)
@@ -1876,7 +1873,7 @@ void ContentRoundTripTest::runForcedRewrite(const QString& row, const PDFDocumen
 
     const PDFDocument written = builder.build();
 
-    // The data keys of a stream, which the writer writes anew (pe0p05_state.md)
+    // The data keys of a stream, which the writer writes anew
     const std::set<QByteArray> dataKeys = { "Length", "Filter", "DecodeParms", "F", "FFilter", "FDecodeParms", "DL" };
 
     for (size_t keyIndex = 0; keyIndex < loaded.keys.size(); ++keyIndex)
@@ -2156,7 +2153,7 @@ void ContentRoundTripTest::runTouchWrap(const QString& row, const PDFDocument& d
         // The written container builds again: the same objects (paths by what they do) and
         // issues, one q more for every wrap - a leaf without a clip effect, and a path, which
         // paints and clips, when its override sets a property (it is split then; a wrap with
-        // nothing to set is not written at all, pe0p01_state.md) - and no cm except the two of a
+        // nothing to set is not written at all) - and no cm except the two of a
         // soft mask set again in its own space, X cm ... X^-1 cm with X = CTM_e x CTM^-1 (R-6;
         // the identity touch writes no cm of its own: the stream writer writes a matrix, which
         // is the identity in the precision of its numbers, as none, owner 2026-11-29). The
@@ -2208,7 +2205,7 @@ void ContentRoundTripTest::runTouchWrap(const QString& row, const PDFDocument& d
     // /SMask (R-6). The mask was set with the identity as the CTM and the rectangle is drawn
     // under the identity, so X = identity and no cm is written. /GS1 is << /Type /ExtGState
     // /SMask ... >>: it sets the same keys to the same values as << /SMask ... >> (/Type plays
-    // no role, ISO 32000-2 Table 57), so the writer names it again (pe0p01_state.md: an equal
+    // no role, ISO 32000-2 Table 57), so the writer names it again (an equal
     // ExtGState dictionary reuses its name) and adds no entry. The blue rectangle has no mask:
     // an empty wrap.
     if (row == QStringLiteral("soft mask"))
@@ -2224,8 +2221,8 @@ void ContentRoundTripTest::runTouchWrap(const QString& row, const PDFDocument& d
 
     // The image under a soft mask set in another space: the mask was set under the identity
     // (CTM_e = I), the image is drawn under CTM = [100 0 0 50 50 60], so the mask is set again
-    // in its own space by X = CTM_e x CTM^-1 = [0.01 0 0 0.02 -0.5 -1.2] (zadani_jadro.md 4.4
-    // R-6: X cm, gs, X^-1 cm), and X^-1 = CTM. /GS1 is named again (an equal ExtGState).
+    // in its own space by X = CTM_e x CTM^-1 = [0.01 0 0 0.02 -0.5 -1.2] (R-6:
+    // X cm, gs, X^-1 cm), and X^-1 = CTM. /GS1 is named again (an equal ExtGState).
     if (row == QStringLiteral("soft mask image"))
     {
         const QByteArray tokens = Documents::tokens(getContainerContent(written, loaded.session->getPageKey(0)));

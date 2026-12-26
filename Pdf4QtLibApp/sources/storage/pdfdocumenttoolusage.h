@@ -35,7 +35,7 @@ namespace pdf
 
 class PDFDocumentToolAvailability;
 
-/// Use and chaining of the tools (newapp_tools.md 3, owner decision O21): the
+/// Use and chaining of the tools (owner decision O21): the
 /// writes of an accepted run and the suggestions of Then continue with. The
 /// rules themselves are the pure functions of PDFDocumentToolSuggestions (Core);
 /// this class reads and writes the tables tool_usage and tool_pair and the state
@@ -51,7 +51,7 @@ public:
     enum class Origin
     {
         User,   ///< The user in the GUI - counted
-        Mcp     ///< An assistant through MCP - never counted (newapp_tools.md 3)
+        Mcp     ///< An assistant through MCP - never counted
     };
 
     /// Most rows of tool_pair of one tool read for an update
@@ -85,10 +85,10 @@ public:
 
     /// Is anything offered after \p toolId (Then continue with of the result dialog, Often used
     /// next of the start page of the tool) and is a pair from it recorded? Not after a tool, which
-    /// changes the security of the document (the four tools of Encryption: tools.md 10.3, plan of
-    /// step 5 of phase 2, 2.4; their frames 430:3226, 432:4388, 433:4721, 433:5999 have none), nor
-    /// after Sign with Certificate and Add Timestamp (their result is only a file, 434:9276, 435:8356;
-    /// plan of step 6, R6-10) - PDFDocumentToolCatalogEntry::isOfferingSuccessors; the one rule of
+    /// changes the security of the document (the four tools of Encryption; their frames 430:3226,
+    /// 432:4388, 433:4721, 433:5999 have none), nor after Sign with Certificate and Add Timestamp (their
+    /// result is only a file, 434:9276, 435:8356; plan of step 6, R6-10) -
+    /// PDFDocumentToolCatalogEntry::isOfferingSuccessors; the one rule of
     /// every place, which offers successors. An unknown tool offers nothing.
     static bool isOfferingSuccessors(const QString& toolId);
 

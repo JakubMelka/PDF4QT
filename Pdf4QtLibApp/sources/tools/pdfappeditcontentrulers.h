@@ -39,15 +39,14 @@ namespace pdf
 class PDFAppEditContentContext;
 class PDFAppEditContentRegistry;
 
-// Edit Content, stage E3, package P32 (rulers). Plan: zadani_gui.md 4.15 ("Rulers, grid, guides": the rulers are
-// widgets beside the view; the rulers show the page space, which is not rotated - on a rotated page they describe
-// the axis of the page, which is horizontal / vertical on the screen), the frame -grid-rulers (strips of 18 px,
-// ticks every 100 and 50 pt, labels). Three canvas widget entries (PDFAppEditContentCanvasWidgetEntry: TopRuler,
-// LeftRuler, RulerCorner): the canvas places them as strips over the edges of the view (the view is not made
-// smaller) and follows their Show / Hide events; each widget shows itself by the option
-// PDFAppEditContentOptions::SHOW_RULERS, repaints on PDFAppEditContentView::viewChanged and on a change of the
-// options UNITS and GRID_ORIGIN, and maps its pixels through the view (mapToScene / mapFromScene of the view of the
-// context, checked for nullptr). A drag out of a ruler makes a guide of the service SNAPPING (the ruler keeps the
+// Edit Content, stage E3, package P32 (rulers). The rulers are widgets beside the view; they show the page space,
+// which is not rotated - on a rotated page they describe the axis of the page, which is horizontal / vertical on the
+// screen. The frame -grid-rulers (strips of 18 px, ticks every 100 and 50 pt, labels). Three canvas widget entries
+// (PDFAppEditContentCanvasWidgetEntry: TopRuler, LeftRuler, RulerCorner): the canvas places them as strips over the
+// edges of the view (the view is not made smaller) and follows their Show / Hide events; each widget shows itself by
+// the option PDFAppEditContentOptions::SHOW_RULERS, repaints on PDFAppEditContentView::viewChanged and on a change of
+// the options UNITS and GRID_ORIGIN, and maps its pixels through the view (mapToScene / mapFromScene of the view of
+// the context, checked for nullptr). A drag out of a ruler makes a guide of the service SNAPPING (the ruler keeps the
 // mouse while the button is down and maps the pointer to the page), a guide dropped on a ruler is removed. The
 // widget classes are private to the .cpp.
 

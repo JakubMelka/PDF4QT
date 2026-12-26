@@ -20,8 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Edit Content, stage E0, package P05 (document writer, tool, JSON): the JSON of the tool
-// (GUI_overhaul/edit_tool/zadani_jadro.md 4.6, zadani_overeni.md 6.2, 7.1).
+// Edit Content, stage E0, package P05 (document writer, tool, JSON): the JSON of the tool.
 //
 // Everything here reads untrusted text (a script of an assistant) or writes data of a document,
 // which anybody could have written. So every loop has its limit: the length of a script, the
@@ -873,7 +872,7 @@ private:
 
         if (data.boundingBox.isValid())
         {
-            // zadani_overeni.md 7.1: the coordinates of a listing are of the page. The box of a
+            // The coordinates of a listing are of the page. The box of a
             // node of a form is mapped by the matrix of the use, below which it is listed.
             const QRectF rect = matrix ? matrix->mapRect(data.boundingBox) : data.boundingBox;
             if (PDFContentJsonHelper::isFiniteRect(rect))

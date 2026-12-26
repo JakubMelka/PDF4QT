@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E0, package P04: the structure tree as the editor reads it and the
-// consistency of the structure with the edits of the content (zadani_jadro.md 4.12).
+// consistency of the structure with the edits of the content.
 //
 // ISO 32000-2: 14.7.2 (Table 354 structure tree root, Table 355 structure element), 14.7.3 (role
 // map), 14.7.5.2 (Table 357 marked-content reference), 14.7.5.3 (Table 358 object reference),
@@ -87,7 +87,7 @@ public:
     static constexpr int MAXIMUM_ROLE_MAP_CHAIN = 32;
 
     /// Most items one reading stores: the children of the elements (also the foreign ones) and
-    /// the items of the parent tree (zadani_overeni.md 6.2, the limit of the structure elements).
+    /// the items of the parent tree (the limit of the structure elements).
     /// The walks read each object once, but an indirect /K array listed by many elements, or an
     /// array of the parent tree listed by many keys, is stored for each of them: without one
     /// budget for the whole reading the model would cost the product of the two counts.
@@ -1616,7 +1616,7 @@ public:
 
         // The rest gets a new identifier of the one element, which lists the sequence, as its
         // child right behind the child of the sequence. A sequence, which the parent tree does not
-        // tie to that one element, cannot be tagged anew (zadani_overeni.md 6.2): no element
+        // tie to that one element, cannot be tagged anew: no element
         // would list the rest, or the parent tree would name an element without such a child.
         if (model.m_irregularContent.count(Model::ContentKey(key, mcid)) || model.m_sharedKeys.count(key))
         {
@@ -1889,10 +1889,10 @@ public:
         batch.pageContents.clear();
     }
 
-    /// Row "the last content of a sequence is deleted" of the table of zadani_jadro.md 4.12: the
-    /// child of the element is removed and ParentTree[key][mcid] is null; the array keeps its
-    /// length (the identifier stays used: nothing gets it again, an undone deletion gets it back).
-    /// The parent tree is changed at once, the children are collected in \p batch (applyRemovals).
+    /// The last content of a sequence is deleted: the child of the element is removed and
+    /// ParentTree[key][mcid] is null; the array keeps its length (the identifier stays used: nothing
+    /// gets it again, an undone deletion gets it back). The parent tree is changed at once, the
+    /// children are collected in \p batch (applyRemovals).
     static void removeSequence(Model& model, const Change& change, RemovalBatch& batch)
     {
         const PDFInteger key = change.structuralParentKey;
@@ -2016,7 +2016,7 @@ public:
     }
 
     // -------------------------------------------------------------------------------------------
-    //  Comparison and differences (zadani_jadro.md 4.5: an undo step keeps the difference)
+    //  Comparison and differences (an undo step keeps the difference)
     // -------------------------------------------------------------------------------------------
 
     using Difference = PDFContentStructureDifference;

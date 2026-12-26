@@ -527,7 +527,7 @@ set_target_properties(UnitTestsContentDisplay PROPERTIES
 add_test(UnitTestsContentDisplay  "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsContentDisplay")
 set_tests_properties(UnitTestsContentDisplay PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-# Edit Content, stage E2 (zadani.md 11.3, 12.4), the core: P21 the text - the model, the rewriting, typing, the
+# Edit Content, stage E2, the core: P21 the text - the model, the rewriting, typing, the
 # fallback fonts and the commands (ContentText: tst_contenttexttest.cpp) and the widths of the 14 standard fonts
 # from the AFM files of afm.qrc (StandardFontMetrics: tst_standardfontmetricstest.cpp); P23 the search
 # (ContentSearch: tst_contentsearchtest.cpp); the fix package FX8 the text commands and the fallback fonts after
@@ -552,7 +552,7 @@ foreach(PDF4QT_CONTENT_CORE_TEST ContentText StandardFontMetrics ContentSearch C
     set_tests_properties(UnitTests${PDF4QT_CONTENT_CORE_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
 
-# Edit Content, stage E3 (zadani.md 11.3, 12.5), the core, one program per package: P31 the shapes, the resize of
+# Edit Content, stage E3, the core, one program per package: P31 the shapes, the resize of
 # a path, the commands of the paths and of the clipping (ContentShapes: tst_contentshapestest.cpp); P32 the snapping
 # (ContentSnap: tst_contentsnaptest.cpp); P33 the images and the SVG files (ContentImages:
 # tst_contentimagestest.cpp); P34 the operations with paths (ContentPathOperations:
@@ -577,13 +577,13 @@ foreach(PDF4QT_CONTENT_CORE_TEST ContentShapes ContentSnap ContentImages Content
     set_tests_properties(UnitTests${PDF4QT_CONTENT_CORE_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
 
-# Edit Content, stage E4 (zadani.md 11.3, 12.5), the core, one program per package: P41 the color in any color space,
+# Edit Content, stage E4, the core, one program per package: P41 the color in any color space,
 # the commands of the colors and of the print production (ContentColor: tst_contentcolortest.cpp); P42 the layers
 # model, the writer of /OCProperties and the commands of the layers (ContentLayers: tst_contentlayerstest.cpp); P43
 # the forms, the transparency groups, the patterns and the shadings (ContentGroups: tst_contentgroupstest.cpp).
-# Stage E5 (zadani.md 11.3, 12.8): P51 the structure commands, the tagging of the content, the list of the structure
+# Stage E5: P51 the structure commands, the tagging of the content, the list of the structure
 # types, the writer of the structure and of a name tree (ContentStructure: tst_contentstructuretest.cpp)
-# Stage E6 (zadani.md 11.3): P61a the tool for an assistant - the sections of the mode list, the rules of a script
+# Stage E6: P61a the tool for an assistant - the sections of the mode list, the rules of a script
 # (ContentMcp: tst_contentmcptest.cpp); P62a the narrow way of a tool without a canvas to add content
 # (ContentAppender: tst_contentappendertest.cpp)
 foreach(PDF4QT_CONTENT_CORE_TEST ContentColor ContentLayers ContentGroups ContentStructure ContentMcp ContentAppender)
@@ -606,7 +606,7 @@ foreach(PDF4QT_CONTENT_CORE_TEST ContentColor ContentLayers ContentGroups Conten
     set_tests_properties(UnitTests${PDF4QT_CONTENT_CORE_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
 
-# Edit Content, stage E7 (zadani.md 12.1, 12.2), the core - a new text in an embedded subset of a font with TrueType
+# Edit Content, stage E7, the core - a new text in an embedded subset of a font with TrueType
 # outlines, one program and one source per package: the builder of the fonts of the tests (TrueTypeTestFonts:
 # tst_truetypetestfontstest.cpp over truetypetestfonts.h and the families of contenttestfonts.h), P71a the subset of
 # a font program (TrueTypeSubsetter: tst_truetypesubsettertest.cpp), P71b the font objects, the fonts of a session,
@@ -1397,7 +1397,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
 endif()
 
 if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
-    # Storage of the new application (newapp_storage.md 6): SQLite in WAL, more
+    # Storage of the new application: SQLite in WAL, more
     # processes (the test starts itself), notifier, migrations, damaged / read-only /
     # newer files, portable memory database, settings. The test never links SQLite
     # itself - a second copy of SQLite in one process breaks the locks of the file.
@@ -1745,7 +1745,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_test(UnitTestsAppShortcuts "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppShortcuts")
     set_tests_properties(UnitTestsAppShortcuts PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-    # Edit Content, stage E1 (zadani.md 11.3): the real code of the skeleton (AppToolContentSkeleton) and one program
+    # Edit Content, stage E1: the real code of the skeleton (AppToolContentSkeleton) and one program
     # per package - P11 the canvas (AppToolContentCanvas), P12 the tabs (AppToolContentPanels), P13 the cards
     # (AppToolContentCards), P14 the GUI of the tool (AppToolContent); the precompiled header of the root fixture
     foreach(PDF4QT_CONTENT_APP_TEST AppToolContentSkeleton AppToolContentCanvas AppToolContentPanels AppToolContentCards AppToolContent)
@@ -1765,7 +1765,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         set_tests_properties(UnitTests${PDF4QT_CONTENT_APP_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endforeach()
 
-    # Edit Content, stage E2 (zadani.md 11.3): one program per package of the GUI - P22 the text on the canvas
+    # Edit Content, stage E2: one program per package of the GUI - P22 the text on the canvas
     # (AppToolContentText: tst_apptoolcontenttexttest.cpp), P23 the clipboard and Find and Replace
     # (AppToolContentClipboard: tst_apptoolcontentclipboardtest.cpp); the precompiled header of the root fixture
     foreach(PDF4QT_CONTENT_APP_TEST AppToolContentText AppToolContentClipboard)
@@ -1785,7 +1785,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         set_tests_properties(UnitTests${PDF4QT_CONTENT_APP_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endforeach()
 
-    # Edit Content, stage E3 (zadani.md 11.3, 12.5): one program per package of the GUI - P31 the shape tools, the
+    # Edit Content, stage E3: one program per package of the GUI - P31 the shape tools, the
     # node editing, the clipping and the card of the nodes (AppToolContentShapes: tst_apptoolcontentshapestest.cpp),
     # P32 the grid, the guides, the rulers and the snapping (AppToolContentGrid: tst_apptoolcontentgridtest.cpp),
     # P33 the image tools and cards (AppToolContentImages: tst_apptoolcontentimagestest.cpp), P34 the eyedropper and
@@ -1808,7 +1808,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         set_tests_properties(UnitTests${PDF4QT_CONTENT_APP_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endforeach()
 
-    # Edit Content, stage E4 (zadani.md 11.3, 12.5): one program per package of the GUI - P41 the card Fill and
+    # Edit Content, stage E4: one program per package of the GUI - P41 the card Fill and
     # stroke of every color space and the card Print production (AppToolContentColor:
     # tst_apptoolcontentcolortest.cpp), P42 the tab Layers and the cards of the layers (AppToolContentLayers:
     # tst_apptoolcontentlayerstest.cpp), P43 the isolation, the cards of the forms, the groups, the shadings and the
@@ -1859,7 +1859,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_test(UnitTestsAppToolPageNumbersHelp "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolPageNumbersHelp")
     set_tests_properties(UnitTestsAppToolPageNumbersHelp PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-    # Recognize Text (OCR), stage O1 (GUI_overhaul/ocr_tool/plan.md): the skeleton of the page of the tool - its parts,
+    # Recognize Text (OCR), stage O1: the skeleton of the page of the tool - its parts,
     # the phases and the confirm button, the hidden controls, the contribution points, the arbiter of the canvas, the
     # registration by the developer mode, the leave hooks and the lifetime with a real job (UnitTestsAppToolOcr:
     # tst_apptoolocrtest.cpp; the fixtures of the tools). The OCR blocks of this file are APPEND-ONLY: a package of a
@@ -2715,7 +2715,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_test(UnitTestsSpeech "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsSpeech")
     set_tests_properties(UnitTestsSpeech PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-    # Scan to PDF (GUI_overhaul/newapp_tools_scan.md 9.2): the service of the scanners with the fake scanner and the core
+    # Scan to PDF: the service of the scanners with the fake scanner and the core
     # tool; the fake scanner is compiled into both (a test of the application has it from UnitTestsAppDocumentFixture)
     foreach(PDF4QT_SCAN_TEST Scanner DocumentToolScan)
         string(TOLOWER "${PDF4QT_SCAN_TEST}" PDF4QT_SCAN_TEST_FILE)
@@ -3029,7 +3029,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         set_tests_properties(UnitTests${PDF4QT_STEP7C_APP_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endforeach()
 
-    # A0 (no nested event loop, newapp_robustness.md 14-16), the skeleton: the asynchronous file dialogs, the choice
+    # A0 (no nested event loop), the skeleton: the asynchronous file dialogs, the choice
     # dialog answered by a signal, the leave flow and the guard of nested event loops of the tests (appasyncdialogs
     # in the root fixture); the precompiled header of the root fixture
     add_executable(UnitTestsAppAsyncDialogs

@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // Edit Content, stage E2, package P21 (the core of the text): the canonical rewrite of a text
-// object (zadani_jadro.md 4.7).
+// object.
 //
 // The writer keeps the text matrix Tm and the text line matrix Tlm of the content it writes, as
 // a reader computes them by ISO 32000-2, 9.4.2 - 9.4.4: a glyph moves Tm by its advance (the

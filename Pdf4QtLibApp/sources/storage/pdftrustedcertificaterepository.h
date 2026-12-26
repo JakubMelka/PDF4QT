@@ -44,7 +44,7 @@ public:
     qint64 added = 0;       ///< Milliseconds since the epoch
 };
 
-/// Certificates trusted by the user (table trusted_certificate, newapp_storage.md 4,
+/// Certificates trusted by the user (table trusted_certificate,
 /// owner decision O15): the verification of the signatures trusts them together
 /// with the bundled AATL list and the system store. The old file
 /// TrustedCertStorage.bin of the old applications is never read. The rows are

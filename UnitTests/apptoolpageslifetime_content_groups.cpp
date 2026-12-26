@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // The lifetime scenarios of Edit Content, stage E4, package P43 (the isolation, the cards of the forms, the groups,
-// the shadings and the tiling patterns, the tool Shading; zadani_overeni.md 8, zadani_gui.md 4.14). The names of the
+// the shadings and the tiling patterns, the tool Shading). The names of the
 // scenarios begin with "contentisolation" or "contentgroups" (unique among all scenarios, no '-').
 //  - contentisolationenterleave: a use of a form entered, a rectangle drawn inside, the form inside of it entered,
 //    the language changed inside, one level left by the action, the nested form again and the first segment of the

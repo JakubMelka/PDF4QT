@@ -40,7 +40,7 @@ class PDFOCRModelManager;
 class PDFOCRSession;
 class PDFOperationControl;
 
-/// Recognition of a whole document without a user interface (phase 7 of OCR_PLAN.md).
+/// Recognition of a whole document without a user interface.
 /// The runner performs the same steps as the OCR dialog of the editor, only the
 /// decisions of the user are given in advance by the settings:
 ///   1. analysis of the selected pages and the policy of the existing text,

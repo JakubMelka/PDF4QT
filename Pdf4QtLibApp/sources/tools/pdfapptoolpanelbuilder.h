@@ -257,7 +257,7 @@ private:
 /// the range and the filters become the canonical value of the model, the pages of the
 /// document and of the view come from the host. A range with an error is no value: the
 /// Primary button is disabled (PDFDocumentToolGUI::setInputError). Selected is the mode at
-/// the entry, when more pages are selected in the thumbnails (tools.md 9.6).
+/// the entry, when more pages are selected in the thumbnails.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppToolPageSelectionBinder : public QObject
 {
     Q_OBJECT
@@ -503,8 +503,8 @@ public:
     PDFAppToolChoiceSwitch* addChoiceSwitch(const QString& parameter, const QString& label);
 
     /// Field of an ordered page range of a Text parameter (PDFPageRangeList, K23: "1-5, 7,
-    /// 10-, odd, even", the examples below the field, 388:15487) - not the page selection of
-    /// tools.md 9.6. Defined by package C (pdfapptoolgui_insert.cpp).
+    /// 10-, odd, even", the examples below the field, 388:15487) - not the page selection the
+    /// other tools share. Defined by package C (pdfapptoolgui_insert.cpp).
     PDFAppToolPageRangeField* addPageRangeField(const QString& parameter, const QString& label, const QString& hint);
 
     /// Section of the selected item (Selected image 336:1976: the Tag "1 of 6", the link

@@ -20,11 +20,11 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Drawing of the composite widgets of PDFComponentPainter (step 4 of
-// components.md, chapter 6.3): Page selection, Continue with, Color button,
-// Color palette popover, Signature card and Strength meter. The class is
-// declared in pdfcomponentpainter.h; this file holds the geometry constants of
-// the cards of the specification of these components.
+// Drawing of the composite widgets of PDFComponentPainter:
+// Page selection, Continue with, Color button, Color palette popover, Signature
+// card and Strength meter. The class is declared in pdfcomponentpainter.h; this
+// file holds the geometry constants of the cards of the specification of these
+// components.
 
 #include "pdfcomponentpainter.h"
 #include "pdfstylepainterguard.h"
@@ -220,7 +220,7 @@ public:
 
     /// Draws a text of data (a name, a value) of a single line, elided at its end,
     /// into the local rectangle: its base direction is \p direction (its own
-    /// direction for Qt::LayoutDirectionAuto, components.md 6.6)
+    /// direction for Qt::LayoutDirectionAuto)
     static void drawDataText(QPainter* painter, const State& state, const QRectF& outer, const QRectF& local, const QString& text,
                              const QFont& font, Color color, Qt::LayoutDirection direction = Qt::LayoutDirectionAuto)
     {

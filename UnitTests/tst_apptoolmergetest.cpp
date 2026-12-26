@@ -1628,7 +1628,7 @@ void AppToolMergeTest::runWithoutPagesOfFile()
     const QVariantMap parameters = gui->getRunParameters();
     QCOMPARE(parameters.value(QStringLiteral("inputs")).toString(), QStringLiteral("%1,%2").arg(list->getInput(0)->id, list->getInput(2)->id));
     // The plan of the run names its inputs by their letters among the inputs of the run (a run
-    // of pages as a range, tools.md pages.merge)
+    // of pages as a range)
     QCOMPARE(parameters.value(QStringLiteral("plan")).toString(), QStringLiteral("A1-2,B1"));
 
     pdf::PDFAppToolRunEnvironment environment;

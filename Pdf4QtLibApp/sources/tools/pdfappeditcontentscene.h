@@ -54,8 +54,7 @@ class PDFAppEditContentFormItem;
 class PDFAppEditContentItem;
 class PDFAppEditContentSelectionItem;
 
-// Edit Content, stage E1, package P11 (canvas); fix package FX2. Plan: zadani_gui.md 4.14 ("scene
-// items and lifetime"), 4.15 (scene, layers, hit test), 4.24 (performance); zadani.md 9.3.
+// Edit Content, stage E1, package P11 (canvas); fix package FX2.
 
 /// The scene of the canvas: one page. The coordinates of the scene are the default user space of
 /// the page (the origin at the bottom left, y up; the view flips and rotates). The paper is the
@@ -118,14 +117,14 @@ public:
     /// isolation path changed); the old items are retired
     void rebuild();
 
-    /// Rebuilds only the items of the nodes of the change (zadani.md 9.3 updateNodes)
+    /// Rebuilds only the items of the nodes of the change
     void updateNodes(const PDFContentChange& change);
 
     /// The item of the node, nullptr = none (the node is not on the page, is not built yet, or
     /// its item was retired). Never keep the pointer over a return to the event loop.
     PDFAppEditContentItem* findItem(const PDFContentNodeReference& node) const;
 
-    /// The objects under the point, the topmost first (zadani_gui.md 4.15 "hit": by shape;
+    /// The objects under the point, the topmost first (by shape;
     /// \p tolerance is 6 px of the screen in the units of the scene). An object is a leaf at any
     /// depth inside of the edited root - a text object, a path, an image, a shading, a form use
     /// (owner 2026-11-28: a click selects the object itself, not the group which holds it; a
@@ -171,7 +170,7 @@ public:
     QRectF getPaperRectangle() const;
     QRectF getContentRectangle() const;
 
-    /// Stage E4 (zadani_gui.md 4.27): the clip of the edited container in the coordinates of the scene - inside of a
+    /// Stage E4: the clip of the edited container in the coordinates of the scene - inside of a
     /// level of a form or of a pattern cell the content is cut to the /BBox of each such level of the isolation path
     /// (ISO 32000-2, 8.10.2 and 8.7.3.1), as the document draws it: the items are clipped, getNodesAt hits nothing
     /// outside of it and getNodesIn takes no object wholly outside of it. No value on the page and inside of groups.
@@ -193,11 +192,11 @@ public:
     // CONTRACT 8 (stage E6, package P62b) - the performance pass
     // =================================================================================================================
     //
-    // What is measured (GUI_overhaul/edit_tool/zadani_gui.md 4.23, zadani_overeni.md 6.4), on the documents the
-    // harness builds itself (UnitTestsAppToolContentPerformance, no file of the disk): a page of 20 000 small paths,
-    // a page of 500 000 path segments in 200 paths, a page of 5 000 text lines, a page with one form used 200 times,
-    // a page with a tiling pattern of 2 000 objects in its cell, a document of 1 000 tagged pages. For each: the
-    // first show of the page (load, items, first paint of the viewport), one zoom step, one scroll of a viewport,
+    // What is measured, on the documents the harness builds itself (UnitTestsAppToolContentPerformance, no file of the
+    // disk): a page of 20 000 small paths, a page of 500 000 path segments in 200 paths, a page of 5 000 text lines, a
+    // page with one form used 200 times, a page with a tiling pattern of 2 000 objects in its cell, a document of
+    // 1 000 tagged pages. For each: the first show of the page (load, items, first paint of the viewport), one zoom
+    // step, one scroll of a viewport,
     // a rubber band over everything, a drag of one object and of everything, a typed character, Undo of each.
     //
     // The two kinds of rows:
@@ -230,16 +229,16 @@ public:
     // 0.5x, 1x and 2x of each limit and recommends; the owner decides. What the complex page turns off is listed in
     // PDFAppEditContentContext::isComplexPage and in the notice of the tool; nothing is turned off silently.
     //
-    // What "fast enough" means for a row of the report (the aim of zadani_gui.md 4.23, not asserted): the first
+    // What "fast enough" means for a row of the report (the aim, not asserted): the first
     // show of a page under the limits within 1 s, a step of a drag within one frame of 16 ms with the outline and
     // within 50 ms with the items, a typed character within 16 ms.
 
-    /// Limits of the complex page (zadani.md 12.1, QE.10): above them a drag shows the common
+    /// Limits of the complex page (QE.10): above them a drag shows the common
     /// outline instead of moving the items (PDFAppEditContentContext::isComplexPage reads them)
     static constexpr size_t COMPLEX_PAGE_OBJECTS = 20000;
     static constexpr size_t COMPLEX_PAGE_PATH_SEGMENTS = 500000;
 
-    /// A drag of more items than this shows the common outline (zadani_gui.md 4.24)
+    /// A drag of more items than this shows the common outline
     static constexpr int GESTURE_ITEM_LIMIT = 500;
 
     /// Most items of the contents of all form uses of the page together (R6-1)
@@ -345,7 +344,7 @@ public:
     /// The size of a pixel of the view in the units of the scene (1 without a view)
     qreal getPixelSize() const;
 
-    // ---- Typing (stage E2; zadani_gui.md 4.17; the item: PDFAppEditContentTypingItem) ----
+    // ---- Typing (stage E2; the item: PDFAppEditContentTypingItem) ----
 
     /// The typing item of the registry (the first overlay, which is one), nullptr = none registered
     PDFAppEditContentTypingItem* getTypingItem() const { return m_typingItem; }
@@ -373,8 +372,8 @@ public:
     const PDFContentNodeReference& getTypingNode() const { return m_typingNode; }
 
     /// A child of the typing item, which goes (a glyph, a spacer after a command): hidden and taken
-    /// from its parent at once, deleted from the event loop (never inside of event processing,
-    /// zadani_gui.md 4.14). nullptr or a foreign item: nothing.
+    /// from its parent at once, deleted from the event loop (never inside of event processing).
+    /// nullptr or a foreign item: nothing.
     void retireTypingChild(QGraphicsItem* child);
 
 Q_SIGNALS:

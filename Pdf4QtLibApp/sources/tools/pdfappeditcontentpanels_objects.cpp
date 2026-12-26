@@ -69,7 +69,7 @@
 namespace pdf
 {
 
-/// The entry of the tab Objects (zadani_gui.md 4.18): the model of the tree lives as long as the tool
+/// The entry of the tab Objects: the model of the tree lives as long as the tool
 class PDFAppEditContentObjectsTabEntry : public PDFAppEditContentDescribedTabEntry
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentObjectsTabEntry)
@@ -170,7 +170,7 @@ public:
     };
 
     /// The glyph of the text matrix \p matrix starts a new line (PDFContentDisplayHelper::splitLines, the relative
-    /// tolerance of a baseline 0.1 % of the font size, zadani_jadro.md 4.7): the first glyph, a glyph of another
+    /// tolerance of a baseline 0.1 % of the font size): the first glyph, a glyph of another
     /// writing mode, a glyph after a glyph of a singular matrix, a glyph whose text space is not the text space of the
     /// previous one moved along the writing direction (another baseline, a rotation, a move backwards of the axis)
     static bool isNewLine(const GlyphLine& previous, const QTransform& matrix, bool isVertical)
@@ -480,7 +480,7 @@ protected:
             }
         }
 
-        // The clipping badge (zadani_gui.md 4.18): a text or a path, which sets a clipping path for the content behind
+        // The clipping badge: a text or a path, which sets a clipping path for the content behind
         // it; the kind alone tells only a path, which clips and paints nothing
         if (index.data(Model::IsClippingRole).toBool())
         {
@@ -776,7 +776,7 @@ QString PDFAppEditContentObjectsModel::getKindText(const PDFContentNode& node, c
 {
     using Helper = PDFAppEditContentObjectsHelper;
 
-    // The kinds of zadani_gui.md 4.18 (edit-content-v2-objects-nested)
+    // The kinds of the rows (edit-content-v2-objects-nested)
     switch (node.getKind())
     {
         case PDFContentNodeKind::TextObject:
@@ -1423,7 +1423,7 @@ bool PDFAppEditContentObjectsModel::setData(const QModelIndex& index, const QVar
         return false;
     }
 
-    // The state of the editor, no command and no undo step (zadani_gui.md 4.18, 4.27): the session tells the change
+    // The state of the editor, no command and no undo step: the session tells the change
     // by editorStateChanged, which updates the row
     const PDFContentNodeReference reference{ m_root.container, node->getId() };
     if (role == IsLockedRole)
@@ -1458,7 +1458,7 @@ Qt::ItemFlags PDFAppEditContentObjectsModel::flags(const QModelIndex& index) con
     }
     if (node->getKind() == PDFContentNodeKind::Opaque)
     {
-        // Unknown content: never selected, edited or moved alone (zadani_gui.md 4.27)
+        // Unknown content: never selected, edited or moved alone
         return Qt::ItemIsEnabled;
     }
 
@@ -2795,13 +2795,13 @@ PDFAppEditContentObjectsPanel::PDFAppEditContentObjectsPanel(PDFAppEditContentCo
     m_tree->setHeaderHidden(true);
     m_tree->setRootIsDecorated(true);
 
-    // A tree of 100 000 rows: one height asked once, no widget per row (zadani_gui.md 4.24)
+    // A tree of 100 000 rows: one height asked once, no widget per row
     m_tree->setUniformRowHeights(true);
     m_tree->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_tree->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
 
-    // A double click enters a group (zadani_gui.md 4.16), the arrow of the row expands it
+    // A double click enters a group, the arrow of the row expands it
     m_tree->setExpandsOnDoubleClick(false);
     m_tree->setDragEnabled(true);
     m_tree->setAcceptDrops(true);
@@ -2954,7 +2954,7 @@ bool PDFAppEditContentObjectsPanel::eventFilter(QObject* watched, QEvent* event)
 
         if (key == Qt::Key_Delete && m_context)
         {
-            // The one owner of what is deleted (pe1_skeleton_notes.md 11, R3-7); it runs from the event loop
+            // The one owner of what is deleted (R3-7); it runs from the event loop
             m_context->triggerAction(QString::fromLatin1(PDFAppEditContentActionIds::DELETE_SELECTION));
         }
         else if ((key == Qt::Key_Return || key == Qt::Key_Enter) && m_tree)
@@ -2963,7 +2963,7 @@ bool PDFAppEditContentObjectsPanel::eventFilter(QObject* watched, QEvent* event)
             QMetaObject::invokeMethod(this, &PDFAppEditContentObjectsPanel::onEnterKey, Qt::QueuedConnection);
         }
 
-        // F2: nothing (zadani_gui.md 4.18)
+        // F2: nothing
         return true;
     }
     return BaseClass::eventFilter(watched, event);
@@ -3089,7 +3089,7 @@ void PDFAppEditContentObjectsPanel::updateTexts()
 
 void PDFAppEditContentObjectsPanel::updateEnabled()
 {
-    // Preview: the tree in the colors of the disabled items (zadani_gui.md 4.15, -preview)
+    // Preview: the tree in the colors of the disabled items (-preview)
     if (m_tree && m_context)
     {
         m_tree->setEnabled(!m_context->isPreviewActive());
@@ -3200,7 +3200,7 @@ void PDFAppEditContentObjectsPanel::activate(const QModelIndex& index)
 
         default:
         {
-            // The editor of the object (typing, nodes, crop; zadani_gui.md 4.16), when one is registered
+            // The editor of the object (typing, nodes, crop), when one is registered
             const PDFAppEditContentRegistry* registry = m_context->getRegistry();
             PDFAppEditContentToolController* controller = m_context->getToolController();
             if (registry && controller && m_context->isEditingAllowed() && registry->findEditorTool(*contentNode, *container))

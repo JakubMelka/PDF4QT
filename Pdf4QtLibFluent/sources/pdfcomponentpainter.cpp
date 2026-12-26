@@ -1317,7 +1317,7 @@ public:
         return QRectF(left, outer.top() + qFloor((outer.height() - height) / 2.0), qMax<qreal>(0.0, width), height);
     }
 
-    /// Kind of a text (the user interface, data, a name of a file, components.md 6.6)
+    /// Kind of a text (the user interface, data, a name of a file)
     using TextKind = PDFComponentPainter::TextKind;
 
     /// Draws a text of a single line, elided at its end, into the logical rectangle

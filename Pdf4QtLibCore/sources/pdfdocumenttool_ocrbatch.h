@@ -28,7 +28,7 @@
 namespace pdf
 {
 
-/// THE CORE TOOL OF BATCH RECOGNIZE TEXT (convert.ocr-batch; stage O6 of GUI_overhaul/ocr_tool/plan.md): the
+/// THE CORE TOOL OF BATCH RECOGNIZE TEXT (convert.ocr-batch; stage O6): the
 /// entry of the catalog and of the registry, so that the tab of the batch exists. The batch is NOT a run of
 /// this tool: its files are recognized by PDFOCRBatchJob (pdfocrbatchjob.h), one PDFOCRHeadlessRun each, which
 /// leaves the tab usable and has its own Stop with the count of the files - as the recognition of Recognize

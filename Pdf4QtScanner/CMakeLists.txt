@@ -20,7 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# The connection to the scanners of Scan to PDF (GUI_overhaul/newapp_tools_scan.md 6.1). A separate shared library, as
+# The connection to the scanners of Scan to PDF. A separate shared library, as
 # Pdf4QtSpeech: only this library uses the headers of WIA (Windows) and SANE (Linux), each only in its .cpp. The library
 # is always built; without a backend (PDF4QT_ENABLE_SCANNER=OFF, no headers of SANE, macOS) the tool says that this
 # build cannot scan.

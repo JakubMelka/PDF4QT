@@ -1585,7 +1585,7 @@ void SecurityHandlerTest::embeddedFilesOnly()
     QVERIFY(H::streamData(locked.document, 7) != H::streamData(plainDocument, 7));
     QVERIFY(!H::streamData(locked.document, 7).contains("ATTACHMENT-MARKER"));
 
-    // No writer writes it (tools.md 4.7: the document is locked)
+    // No writer writes it (the document is locked)
     QByteArray written;
     QBuffer buffer(&written);
     buffer.open(QBuffer::WriteOnly);

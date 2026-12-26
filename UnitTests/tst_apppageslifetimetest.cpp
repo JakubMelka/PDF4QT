@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // Generic lifetime test of the pages of the new application (step 9): every route
-// of the route table of the navigator (newapp_navigation.md 3) is driven without
+// of the route table of the navigator is driven without
 // a list of pages in the test - the cases are made from the patterns, their
 // parameters and query keys (PagesRouteCatalog), so a route added later is driven
 // at once (routeInventory fails only for a route, whose parameters the catalog

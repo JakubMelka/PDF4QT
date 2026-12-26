@@ -40,7 +40,7 @@ namespace pdf
 class PDFDeferredDeletion;
 class PDFDeferredDeletionHelper;
 
-/// Tells that an object is closed (step A of the robustness plan, newapp_robustness.md 12-16). The notifier is a
+/// Tells that an object is closed (step A of the robustness plan). The notifier is a
 /// child of the watched object, created on demand by PDFDeferredDeletion::getNotifier. It emits aboutToBeDeleted
 /// exactly once: from PDFDeferredDeletion::retire of the object (or of an ancestor, or of its logical owner) -
 /// before the object is disconnected and long before it is deleted -, otherwise from its own destructor, when the
@@ -231,12 +231,12 @@ private:
     bool m_isFlushOnRetire = false;
 };
 
-/// Deferred deletion at one place (step A, newapp_robustness.md 12, 13, 14.4-14.5, 15.7, 16): a tab, a page, a tool
-/// shell / GUI / runner / overlay / part, a panel, a popup and a rebuilt row are closed only by retire. The object
-/// becomes inert at once - nothing reaches it, it sends nothing, it shows nothing - and it is deleted later by the
-/// rule of Qt (deleteLater), when no code of it is on the stack (A0: no nested event loop in App / Fluent).
+/// Deferred deletion at one place (step A): a tab, a page, a tool shell / GUI / runner / overlay / part, a panel, a
+/// popup and a rebuilt row are closed only by retire. The object becomes inert at once - nothing reaches it, it sends
+/// nothing, it shows nothing - and it is deleted later by the rule of Qt (deleteLater), when no code of it is on the
+/// stack (A0: no nested event loop in App / Fluent).
 ///
-/// retire(object) - the order is binding (p2a_common.md):
+/// retire(object) - the order is binding:
 /// 0. already retired (the object, an ancestor or its logical owner) -> nothing; nested retire from a hook or a
 ///    listener is allowed;
 /// 1. the retired flag of the object and of its logically owned objects (setOwner, with their subtrees);

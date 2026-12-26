@@ -39,9 +39,8 @@
 namespace pdf
 {
 
-// Edit Content, stage E0, package P02 (tree and state). Plan: zadani_jadro.md 4.2 (common fields of
-// a node), 4.3 (symbolic state, leak), 4.4 (R-1 override, R-2, R-3, R-5, R-6). After stage E0 this
-// file is changed only by the coordinator (each stage adds fields through its skeleton).
+// Edit Content, stage E0, package P02 (tree and state). Rules R-1, R-2, R-3, R-5, R-6. After stage E0
+// this file is changed only by the coordinator (each stage adds fields through its skeleton).
 
 // Threads and ownership of the plain types of this header (PDFContentStatePropertySet,
 // PDFContentColorValue, PDFContentStateValue, PDFContentPropertySource, PDFContentStateLeak):
@@ -125,7 +124,7 @@ private:
 };
 
 /// A color as the content sets it: the color space as it is named in the content and the
-/// components, never converted (zadani_jadro.md 4.8)
+/// components, never converted
 struct PDFContentColorValue
 {
     QByteArray deviceSpace;             ///< "DeviceGray", "DeviceRGB" or "DeviceCMYK" for g / rg / k (and their stroking twins); empty otherwise

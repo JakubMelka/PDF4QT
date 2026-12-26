@@ -117,7 +117,7 @@ void PDFSettingDefinitions::registerGeneral(PDFSettingRegistry* registry)
 
 void PDFSettingDefinitions::registerDocumentPanels(PDFSettingRegistry* registry)
 {
-    // Controls of the panels of a document, which are settings (newapp_storage.md 4).
+    // Controls of the panels of a document, which are settings.
     // They have no section of Settings yet; step 5 decides, where they are shown.
     add(registry, PDFSettingDefinition::createBool(PDFSettingKeys::bookmarksAutoGenerate(), false)
                       .setAnchor(QStringLiteral("bookmarks-generate-automatically"))
@@ -640,7 +640,7 @@ void PDFSettingDefinitions::registerDocument(PDFSettingRegistry* registry)
 
 void PDFSettingDefinitions::registerAi(PDFSettingRegistry* registry)
 {
-    // Page AI (newapp_mcp.md 1): this computer only, port 8765, no access token
+    // Page AI: this computer only, port 8765, no access token
     // (owner 2026-10-28 - the remote mode forces it), permissions Read = Allow,
     // Edit = Ask, Files = Ask, not started with PDF4QT
     const std::vector<PDFSettingOption> permissions =

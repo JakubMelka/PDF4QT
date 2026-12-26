@@ -621,7 +621,7 @@ void AppSearchTest::toolSearch_data()
     QTest::addColumn<QString>("toolId");
     QTest::addColumn<int>("field");
 
-    // The sample queries of tools.md (join, combine, bind -> Merge), a typo, diacritics
+    // The sample queries (join, combine, bind -> Merge), a typo, diacritics
     QTest::newRow("title") << "merge" << "pages.merge" << int(pdf::PDFDocumentToolSearchMatch::Field::Title);
     QTest::newRow("join") << "join" << "pages.merge" << int(pdf::PDFDocumentToolSearchMatch::Field::Keyword);
     QTest::newRow("combine") << "combine" << "pages.merge" << int(pdf::PDFDocumentToolSearchMatch::Field::Keyword);
@@ -709,7 +709,7 @@ void AppSearchTest::toolSearchNearest_data()
     QTest::addColumn<QString>("query");
     QTest::addColumn<QStringList>("expected");
 
-    // O25, tools.md 9.1 point 4: a query, which finds no tool, offers up to three nearest tools
+    // O25: a query, which finds no tool, offers up to three nearest tools
     // Only some words of a query of more words match (the tools near two words first)
     QTest::newRow("partial words") << "compress scan quality" << QStringList({ "optimize.images", "convert.scan", "optimize.compress" });
     QTest::newRow("two words, a typo") << "compare documetns" << QStringList({ "review.compare", "optimize.compress", "pages.split" });

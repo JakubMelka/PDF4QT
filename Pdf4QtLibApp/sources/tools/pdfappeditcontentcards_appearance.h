@@ -30,7 +30,7 @@ namespace pdf
 
 class PDFAppEditContentRegistry;
 
-// Edit Content, stage E1, package P13 (cards). Plan: zadani_gui.md 4.19, the rows Fill and
+// Edit Content, stage E1, package P13 (cards). The rows Fill and
 // stroke (Device color spaces in stage E1; commands SetAppearance) and Transparency (collapsed
 // and the basic rows; command SetTransparency); the frames -path-selected, -fill-and-stroke,
 // -color-cmyk, -transparency, -multi-selected. The card classes are private to the .cpp: no

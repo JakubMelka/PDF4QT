@@ -203,7 +203,7 @@ PDFAppDocumentToolsPanel::PDFAppDocumentToolsPanel(PDFAppDocumentView* view, QWi
     m_noResults = H::createEmptyLabel(QStringLiteral("toolsNoResults"), m_resultsWidget);
     resultsLayout->addWidget(m_noResults);
 
-    // The closest tools of a search without a result (O25, tools.md 9.1 point 4; not
+    // The closest tools of a search without a result (O25; not
     // in Figma: the caption of the sections and the result rows of the tools above)
     m_nearestCaption = createCaption(QT_TRANSLATE_NOOP("pdf::PDFAppDocumentPanelPopup", "Closest tools"));
     m_nearestCaption->setParent(m_resultsWidget);
@@ -345,7 +345,7 @@ bool PDFAppDocumentToolsPanel::isToolAvailable(const QString& toolId) const
         return false;
     }
 
-    // tools.md 4.7: a locked document disables the tools, which change it
+    // A locked document disables the tools, which change it
     return tool->getLockedAccess() != PDFDocumentToolLockedAccess::Unavailable || !isDocumentLocked();
 }
 

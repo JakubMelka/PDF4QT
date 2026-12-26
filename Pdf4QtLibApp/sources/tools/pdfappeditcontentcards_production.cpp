@@ -188,7 +188,7 @@ public:
         setCheck(m_overprintStroke, values.overprintStroking);
         setCheck(m_textKnockout, values.textKnockout);
 
-        // The row keeps its place for every selection (frame 12 shows it for a path; zadani_gui.md 4.19 - the controls
+        // The row keeps its place for every selection (frame 12 shows it for a path - the controls
         // keep their positions): without a text it is disabled and shows the default of the graphics state (TK true,
         // ISO 32000-2, 8.4.1 Table 51), the tooltip says why (R21-13)
         if (!m_hasText)

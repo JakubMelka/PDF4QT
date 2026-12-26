@@ -132,7 +132,7 @@ PDFIconButton* PDFAppMarkupBar::getButton(Button button) const
 
 void PDFAppMarkupBar::showAt(const QRect& selection, bool isEditingAllowed)
 {
-    // Locked document or no permission: only Copy (tools.md 9.8)
+    // Locked document or no permission: only Copy
     for (const auto& item : m_buttons)
     {
         if (item.second)
@@ -158,7 +158,7 @@ void PDFAppMarkupBar::updateState()
 {
     updateTexts();
 
-    // Highlight shows its last color (tools.md 9.8)
+    // Highlight shows its last color
     if (PDFIconButton* highlight = getButton(Button::Highlight))
     {
         const std::optional<PDFThemeColors::Color> token = PDFAppMarkupBarHelper::findToken(PDFAppAnnotationToolSettings::getMarkupColor(AnnotationType::Highlight));

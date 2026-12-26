@@ -48,7 +48,7 @@ class PDFAppSettingControl;
 class PDFAppToolCallout;
 
 /// The section Output files of the right panel of every tool, which writes more files (383:3315,
-/// 385:11029; plan 4.2, R14, tools.md 9.3 point 19): Folder with Browse…, File name with the
+/// 385:11029; plan 4.2, R14): Folder with Browse…, File name with the
 /// tokens, the preview of the names ("Handbook_1.pdf … Handbook_4.pdf", "4 files · # is replaced
 /// by the file number"), the red callout of an invalid template (383:9088) and Existing files.
 /// The values are the parameters folder, fileName, existingFiles of PDFDocumentToolFileOutput in

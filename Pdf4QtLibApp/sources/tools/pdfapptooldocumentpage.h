@@ -109,12 +109,12 @@ public:
     virtual bool finishLeave(bool isProceeding) override;
 
     /// The commands of the tab, which the open tool takes (PDFDocumentToolShell::getDocumentCommandState /
-    /// handleDocumentCommand; zadani_gui.md 4.20, way 2)
+    /// handleDocumentCommand)
     virtual bool isDocumentCommandHandled(const QString& commandId, bool* isEnabled) const override;
     virtual bool handleDocumentCommand(const QString& commandId) override;
     virtual std::optional<PDFAppCommandAvailability> getDocumentCommandAvailability(const QString& commandId) const override;
 
-    /// The save question of the open tool (PDFDocumentToolShell::hasSaveQuestion / requestSaveQuestion; zadani.md KE.3)
+    /// The save question of the open tool (PDFDocumentToolShell::hasSaveQuestion / requestSaveQuestion; KE.3)
     virtual bool hasSaveQuestion() const override;
     virtual bool requestSaveQuestion(const QString& commandId) override;
 

@@ -38,8 +38,8 @@ namespace pdf
 /// Prepared statement (RAII). Parameters are bound by their index (from 1) and
 /// their type, columns are read by their index (from 0). A read statement is reset
 /// automatically, when its rows have been read (next returns false), so it does
-/// not keep a read transaction open and does not block the checkpoint of the WAL
-/// (newapp_storage.md 2). A statement, which is not read to its end, is reset by
+/// not keep a read transaction open and does not block the checkpoint of the WAL.
+/// A statement, which is not read to its end, is reset by
 /// reset() or by its destructor.
 ///
 /// Example:

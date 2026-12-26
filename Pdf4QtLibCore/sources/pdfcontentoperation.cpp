@@ -21,7 +21,6 @@
 // SOFTWARE.
 
 // Edit Content, stage E0, package P01 (operations, resources, stream writer, ExtGState).
-// Plan: GUI_overhaul/edit_tool/zadani_jadro.md 4.2 (operations of a container).
 
 #include "pdfcontentoperation.h"
 

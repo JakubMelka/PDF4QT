@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The lifetime scenario of Prepare Scanned Pages (joint stage O5 + O6 + O8, GUI_overhaul/ocr_tool/o5_o6_o8_plan.md),
+// The lifetime scenario of Prepare Scanned Pages (joint stage O5 + O6 + O8),
 // the smallest one of the skeleton: the page of the tool opened in the document tab, the tool
 // unregistered and registered again while it is open (preparescans). The packages PREPPAGE and PREPVIEWS add their
 // steps and scenarios to this file. The model folders of the runtime are folders of the fixture.

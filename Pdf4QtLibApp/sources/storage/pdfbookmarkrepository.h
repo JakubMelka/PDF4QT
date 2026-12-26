@@ -35,7 +35,7 @@
 namespace pdf
 {
 
-/// Personal bookmark of a page of a file (table bookmark, newapp_storage.md 2)
+/// Personal bookmark of a page of a file (table bookmark)
 class PDF4QTLIBAPPSHARED_EXPORT PDFBookmark
 {
 public:
