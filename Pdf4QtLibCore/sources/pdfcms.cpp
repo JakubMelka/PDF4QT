@@ -343,6 +343,14 @@ private:
     /// \param color01 Rgb color (range 0-1 is assumed).
     static QColor getColorFromOutputColor(std::array<float, 3> color01);
 
+    /// Adapts CIE XYZ colors from the source white point to the target one, by the
+    /// method of the settings
+    /// \param colors Colors (X, Y, Z of the first one, X, Y, Z of the second one...)
+    /// \param size Number of values in \p colors
+    /// \param sourceWhitePoint White point of the colors
+    /// \param targetWhitePoint New white point of the colors
+    void adaptWhitePoint(float* colors, size_t size, const PDFColor3& sourceWhitePoint, const PDFColor3& targetWhitePoint) const;
+
     /// Returns transform key for transformation between various color spaces
     static QByteArray getTransformColorSpaceKey(const ColorSpaceTransformParams& params);
 
@@ -463,21 +471,8 @@ bool PDFLittleCMS::fillRGBBufferFromXYZ(const PDFColor3& whitePoint, const std::
     {
         Q_ASSERT(cmsGetTransformOutputFormat(transform) == TYPE_RGB_8);
 
-        PDFColorComponentMatrix_3x3 adaptationMatrix = PDFChromaticAdaptationXYZ::createWhitepointChromaticAdaptation(getDefaultXYZWhitepoint(), whitePoint, m_settings.colorAdaptationXYZ);
         std::vector<float> fixedColors = colors;
-
-        const size_t count = fixedColors.size() / 3;
-        for (size_t i = 0; i < count; ++i)
-        {
-            const size_t indexX = i * 3;
-            const size_t indexY = i * 3 + 1;
-            const size_t indexZ = i * 3 + 2;
-            const PDFColor3 sourceXYZ = { fixedColors[indexX], fixedColors[indexY], fixedColors[indexZ] };
-            const PDFColor3 adaptedXYZ = adaptationMatrix * sourceXYZ;
-            fixedColors[indexX] = adaptedXYZ[0];
-            fixedColors[indexY] = adaptedXYZ[1];
-            fixedColors[indexZ] = adaptedXYZ[2];
-        }
+        adaptWhitePoint(fixedColors.data(), fixedColors.size(), whitePoint, getDefaultXYZWhitepoint());
 
         cmsDoTransform(transform, fixedColors.data(), outputBuffer, static_cast<cmsUInt32Number>(colors.size()) / T_CHANNELS(inputFormat));
         return true;
@@ -488,6 +483,17 @@ bool PDFLittleCMS::fillRGBBufferFromXYZ(const PDFColor3& whitePoint, const std::
     }
 
     return false;
+}
+
+void PDFLittleCMS::adaptWhitePoint(float* colors, size_t size, const PDFColor3& sourceWhitePoint, const PDFColor3& targetWhitePoint) const
+{
+    const PDFColorComponentMatrix_3x3 adaptationMatrix = PDFChromaticAdaptationXYZ::createWhitepointChromaticAdaptation(targetWhitePoint, sourceWhitePoint, m_settings.colorAdaptationXYZ);
+
+    for (size_t i = 0; i + 2 < size; i += 3)
+    {
+        const PDFColor3 adaptedXYZ = adaptationMatrix * PDFColor3{ colors[i], colors[i + 1], colors[i + 2] };
+        std::copy(adaptedXYZ.cbegin(), adaptedXYZ.cend(), colors + i);
+    }
 }
 
 bool PDFLittleCMS::fillRGBBufferFromICC(const std::vector<float>& colors, RenderingIntent renderingIntent, unsigned char* outputBuffer, const QByteArray& iccID, const QByteArray& iccData, PDFRenderErrorReporter* reporter) const
@@ -553,6 +559,15 @@ bool PDFLittleCMS::transformColorSpace(const PDFCMS::ColorSpaceTransformParams& 
     const cmsUInt32Number outputChannels = T_CHANNELS(outputProfileFormat);
     const cmsUInt32Number outputColorSpace = T_COLORSPACE(outputProfileFormat);
     const bool isOutputCMYK = outputColorSpace == PT_CMYK;
+
+    std::vector<float> adaptedColors;
+
+    if (params.sourceType == ColorSpaceType::XYZ && params.sourceWhitePoint != getDefaultXYZWhitepoint())
+    {
+        adaptedColors = std::vector<float>(params.input.cbegin(), params.input.cend());
+        adaptWhitePoint(adaptedColors.data(), adaptedColors.size(), params.sourceWhitePoint, getDefaultXYZWhitepoint());
+        inputColors = adaptedColors.data();
+    }
 
     if (isInputCMYK)
     {
@@ -626,6 +641,11 @@ bool PDFLittleCMS::transformColorSpace(const PDFCMS::ColorSpaceTransformParams& 
             {
                 color *= colorQuotient;
             }
+        }
+
+        if (params.targetType == ColorSpaceType::XYZ && params.targetWhitePoint != getDefaultXYZWhitepoint())
+        {
+            adaptWhitePoint(outputBuffer.begin(), outputBuffer.size(), getDefaultXYZWhitepoint(), params.targetWhitePoint);
         }
 
         return true;
@@ -2774,15 +2794,15 @@ PDFColorComponentMatrix_3x3 PDFChromaticAdaptationXYZ::createWhitepointChromatic
         {
             // Bradford matrix, as defined in https://en.wikipedia.org/wiki/LMS_color_space
             constexpr PDFColorComponentMatrix_3x3 bradfordMatrix(
-                 0.8951f,  0.2264f, -0.1614f,
+                 0.8951f,  0.2664f, -0.1614f,
                 -0.7502f,  1.7135f,  0.0367f,
                  0.0389f, -0.0685f,  1.0296f);
 
-            // Inverse of bradford matrix (using wxMaxima to compute it)
+            // Inverse of bradford matrix
             constexpr PDFColorComponentMatrix_3x3 inverseBradfordMatrix(
-                    1.004360519274085f,     -0.1262294327613208f,   0.1619428982062721f,
-                    0.4399123264001572f,     0.527481594455384f,    0.05015858096782513f,
-                   -0.008678739162151443f,   0.03986287311053728f,  0.9684695843590444f);
+                 0.9869929054667121f, -0.1470542564209901f, 0.1599626516637312f,
+                 0.4323052697233945f, 0.5183602715367776f, 0.0492912282128556f,
+                -0.0085286645751773f, 0.0400428216540849f, 0.9684866957875500f);
 
             PDFColor3 adaptedTargetWhitePoint = bradfordMatrix * targetWhitePoint;
             PDFColor3 adaptedSourceWhitePoint = bradfordMatrix * sourceWhitePoint;

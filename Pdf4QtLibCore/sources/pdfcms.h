@@ -271,6 +271,12 @@ public:
         QByteArray sourceIccData;
         QByteArray targetIccData;
 
+        /// White points of the color spaces of the type XYZ. The colors of these spaces are CIE XYZ
+        /// values relative to their white point, they are adapted to the white point
+        /// of the profile connection space.
+        PDFColor3 sourceWhitePoint = getDefaultXYZWhitepoint();
+        PDFColor3 targetWhitePoint = getDefaultXYZWhitepoint();
+
         PDFColorBuffer input;
         PDFColorBuffer output;
 
@@ -621,7 +627,7 @@ private:
 
 /// Class providing chromatic adaptation of whitepoints
 /// using various method.
-class PDFChromaticAdaptationXYZ
+class PDF4QTLIBCORESHARED_EXPORT PDFChromaticAdaptationXYZ
 {
 public:
     PDFChromaticAdaptationXYZ() = delete;

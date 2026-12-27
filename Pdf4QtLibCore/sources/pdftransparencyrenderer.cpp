@@ -3055,7 +3055,7 @@ PDFTransparencyRenderer::PDFMappedColor PDFTransparencyRenderer::createMappedCol
 
             // Last-resort conversion via QColor avoids silently using zero-initialized color
             // (e.g. CMYK zeros == white), which can visibly flip dark colors.
-            const QColor sourceQtColor = sourceColorSpace->getColor(sourceColor, getCMS(), getGraphicState()->getRenderingIntent(), this, true);
+            const QColor sourceQtColor = sourceColorSpace->getColor(sourceColor, getCMS(), getGraphicState()->getRenderingIntent(), this);
             if (sourceQtColor.isValid())
             {
                 switch (targetColorVector.size())
@@ -3461,7 +3461,7 @@ std::vector<PDFInkMapper::ColorInfo> PDFInkMapper::getSeparations(uint32_t proce
             gray.isSpot = false;
             gray.spotColorIndex = 0;
             gray.colorSpaceType = PDFAbstractColorSpace::ColorSpace::DeviceGray;
-            gray.color = cms ? grayColorSpace.getColor(PDFColor(1.0f), cms.get(), RenderingIntent::Perceptual, &renderErrorReporter, true) : QColor();
+            gray.color = cms ? grayColorSpace.getColor(PDFColor(1.0f), cms.get(), RenderingIntent::Perceptual, &renderErrorReporter) : QColor();
             result.emplace_back(qMove(gray));
             break;
         }
@@ -3478,7 +3478,7 @@ std::vector<PDFInkMapper::ColorInfo> PDFInkMapper::getSeparations(uint32_t proce
             red.isSpot = false;
             red.spotColorIndex = 0;
             red.colorSpaceType = PDFAbstractColorSpace::ColorSpace::DeviceRGB;
-            red.color = cms ? rgbColorSpace.getColor(PDFColor(1.0f, 0.0f, 0.0f), cms.get(), RenderingIntent::Perceptual, &renderErrorReporter, true) : QColor();
+            red.color = cms ? rgbColorSpace.getColor(PDFColor(1.0f, 0.0f, 0.0f), cms.get(), RenderingIntent::Perceptual, &renderErrorReporter) : QColor();
             result.emplace_back(qMove(red));
 
             ColorInfo green;
@@ -3489,7 +3489,7 @@ std::vector<PDFInkMapper::ColorInfo> PDFInkMapper::getSeparations(uint32_t proce
             green.isSpot = false;
             green.spotColorIndex = 1;
             green.colorSpaceType = PDFAbstractColorSpace::ColorSpace::DeviceRGB;
-            green.color = cms ? rgbColorSpace.getColor(PDFColor(0.0f, 1.0f, 0.0f), cms.get(), RenderingIntent::Perceptual, &renderErrorReporter, true) : QColor();
+            green.color = cms ? rgbColorSpace.getColor(PDFColor(0.0f, 1.0f, 0.0f), cms.get(), RenderingIntent::Perceptual, &renderErrorReporter) : QColor();
             result.emplace_back(qMove(green));
 
             ColorInfo blue;
@@ -3500,7 +3500,7 @@ std::vector<PDFInkMapper::ColorInfo> PDFInkMapper::getSeparations(uint32_t proce
             blue.isSpot = false;
             blue.spotColorIndex = 2;
             blue.colorSpaceType = PDFAbstractColorSpace::ColorSpace::DeviceRGB;
-            blue.color = cms ? rgbColorSpace.getColor(PDFColor(0.0f, 0.0f, 1.0f), cms.get(), RenderingIntent::Perceptual, &renderErrorReporter, true) : QColor();
+            blue.color = cms ? rgbColorSpace.getColor(PDFColor(0.0f, 0.0f, 1.0f), cms.get(), RenderingIntent::Perceptual, &renderErrorReporter) : QColor();
             result.emplace_back(qMove(blue));
             break;
         }
@@ -3517,7 +3517,7 @@ std::vector<PDFInkMapper::ColorInfo> PDFInkMapper::getSeparations(uint32_t proce
             cyan.isSpot = false;
             cyan.spotColorIndex = 0;
             cyan.colorSpaceType = PDFAbstractColorSpace::ColorSpace::DeviceCMYK;
-            cyan.color = cms ? cmykColorSpace.getColor(PDFColor(1.0f, 0.0f, 0.0f, 0.0f), cms.get(), RenderingIntent::Perceptual, &renderErrorReporter, true) : QColor();
+            cyan.color = cms ? cmykColorSpace.getColor(PDFColor(1.0f, 0.0f, 0.0f, 0.0f), cms.get(), RenderingIntent::Perceptual, &renderErrorReporter) : QColor();
             result.emplace_back(qMove(cyan));
 
             ColorInfo magenta;
@@ -3528,7 +3528,7 @@ std::vector<PDFInkMapper::ColorInfo> PDFInkMapper::getSeparations(uint32_t proce
             magenta.isSpot = false;
             magenta.spotColorIndex = 1;
             magenta.colorSpaceType = PDFAbstractColorSpace::ColorSpace::DeviceCMYK;
-            magenta.color = cms ? cmykColorSpace.getColor(PDFColor(0.0f, 1.0f, 0.0f, 0.0f), cms.get(), RenderingIntent::Perceptual, &renderErrorReporter, true) : QColor();
+            magenta.color = cms ? cmykColorSpace.getColor(PDFColor(0.0f, 1.0f, 0.0f, 0.0f), cms.get(), RenderingIntent::Perceptual, &renderErrorReporter) : QColor();
             result.emplace_back(qMove(magenta));
 
             ColorInfo yellow;
@@ -3539,7 +3539,7 @@ std::vector<PDFInkMapper::ColorInfo> PDFInkMapper::getSeparations(uint32_t proce
             yellow.isSpot = false;
             yellow.spotColorIndex = 2;
             yellow.colorSpaceType = PDFAbstractColorSpace::ColorSpace::DeviceCMYK;
-            yellow.color = cms ? cmykColorSpace.getColor(PDFColor(0.0f, 0.0f, 1.0f, 0.0f), cms.get(), RenderingIntent::Perceptual, &renderErrorReporter, true) : QColor();
+            yellow.color = cms ? cmykColorSpace.getColor(PDFColor(0.0f, 0.0f, 1.0f, 0.0f), cms.get(), RenderingIntent::Perceptual, &renderErrorReporter) : QColor();
             result.emplace_back(qMove(yellow));
 
             ColorInfo black;
@@ -3550,7 +3550,7 @@ std::vector<PDFInkMapper::ColorInfo> PDFInkMapper::getSeparations(uint32_t proce
             black.isSpot = false;
             black.spotColorIndex = 3;
             black.colorSpaceType = PDFAbstractColorSpace::ColorSpace::DeviceCMYK;
-            black.color = cms ? cmykColorSpace.getColor(PDFColor(0.0f, 0.0f, 0.0f, 1.0f), cms.get(), RenderingIntent::Perceptual, &renderErrorReporter, true) : QColor();
+            black.color = cms ? cmykColorSpace.getColor(PDFColor(0.0f, 0.0f, 0.0f, 1.0f), cms.get(), RenderingIntent::Perceptual, &renderErrorReporter) : QColor();
             result.emplace_back(qMove(black));
             break;
         }
@@ -3621,7 +3621,7 @@ void PDFInkMapper::addSpotColors(const PDFColorSpacePointer& colorSpace, const P
                     info.textName = PDFEncoding::convertTextString(info.name);
                     info.colorSpace = colorSpace;
                     info.spotColorIndex = uint32_t(m_spotColors.size());
-                    info.color = cms ? separationColorSpace->getColor(pdf::PDFColor(1.0f), cms, pdf::RenderingIntent::Perceptual, &renderErrorReporter, true) : QColor();
+                    info.color = cms ? separationColorSpace->getColor(pdf::PDFColor(1.0f), cms, pdf::RenderingIntent::Perceptual, &renderErrorReporter) : QColor();
                     addSpotColor(qMove(info));
                 }
             }
@@ -3659,7 +3659,7 @@ void PDFInkMapper::addSpotColors(const PDFColorSpacePointer& colorSpace, const P
                         info.colorSpaceIndex = uint32_t(ii);
                         info.colorSpace = colorSpace;
                         info.spotColorIndex = uint32_t(m_spotColors.size());
-                        info.color = cms ? deviceNColorSpace->getColor(color, cms, pdf::RenderingIntent::Perceptual, &renderErrorReporter, true) : QColor();
+                        info.color = cms ? deviceNColorSpace->getColor(color, cms, pdf::RenderingIntent::Perceptual, &renderErrorReporter) : QColor();
                         addSpotColor(qMove(info));
                     }
                 }
