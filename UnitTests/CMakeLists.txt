@@ -632,6 +632,44 @@ foreach(PDF4QT_CONTENT_CORE_TEST TrueTypeTestFonts TrueTypeSubsetter ContentFont
     set_tests_properties(UnitTests${PDF4QT_CONTENT_CORE_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
 
+# The test base of the new transparency renderer (roadmap/transparency-renderer-speed.md, chapter 7): the reference
+# compositor, the synthetic and the random pages and the catalog of the cases, shared by the tests of the renderer. The
+# profiles of the pages are made by LittleCMS (its header is found by the target, or in the prefix of the library).
+find_path(PDF4QT_LCMS2_INCLUDE_DIR lcms2.h)
+add_library(UnitTestsRasterTestBase OBJECT
+    rastertestcatalog.cpp
+    rastertestcatalog.h
+    rastertestpages.cpp
+    rastertestpages.h
+    rastertestreference.cpp
+    rastertestreference.h
+    rastertestscene.cpp
+    rastertestscene.h
+)
+target_link_libraries(UnitTestsRasterTestBase PUBLIC Pdf4QtLibCore ${LCMS2_LIBRARIES} Qt6::Core Qt6::Gui Qt6::Test)
+target_include_directories(UnitTestsRasterTestBase PRIVATE $<$<BOOL:${PDF4QT_LCMS2_INCLUDE_DIR}>:${PDF4QT_LCMS2_INCLUDE_DIR}>)
+set_target_properties(UnitTestsRasterTestBase PROPERTIES QT_EXCLUDE_FROM_TRANSLATION ON)
+pdf4qt_target_precompile_headers(UnitTestsRasterTestBase REUSE_FROM UnitTestsPchCore)
+
+# The benchmark measures only with PDF4QT_RASTER_BENCHMARK, ctest runs just its self-check
+foreach(PDF4QT_RASTER_TEST IN ITEMS RasterReference RasterBenchmark)
+    string(TOLOWER ${PDF4QT_RASTER_TEST} PDF4QT_RASTER_TEST_FILE)
+    add_executable(UnitTests${PDF4QT_RASTER_TEST} tst_${PDF4QT_RASTER_TEST_FILE}test.cpp)
+    target_link_libraries(UnitTests${PDF4QT_RASTER_TEST} PRIVATE UnitTestsRasterTestBase Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+    if(WIN32)
+        target_link_libraries(UnitTests${PDF4QT_RASTER_TEST} PRIVATE Psapi)
+    endif()
+    pdf4qt_target_precompile_headers(UnitTests${PDF4QT_RASTER_TEST} REUSE_FROM UnitTestsPchCore)
+    set_target_properties(UnitTests${PDF4QT_RASTER_TEST} PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTests${PDF4QT_RASTER_TEST} "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTests${PDF4QT_RASTER_TEST}")
+    set_tests_properties(UnitTests${PDF4QT_RASTER_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endforeach()
+
 # The compositing of PDFTransparencyRenderer pixel by pixel against ISO 32000-2, clause 11: the result of a group in
 # its parent, the text group of 9.3.8, the soft masks of a soft-mask dictionary (FX30 of stage E4, R25-1, R25-2)
 add_executable(UnitTestsTransparencyRenderer
