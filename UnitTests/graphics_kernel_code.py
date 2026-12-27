@@ -129,7 +129,7 @@ class Function:
     def get_set(self):
         """The set whose class (or function getTable...) it belongs to, None for the others"""
         for name in SETS:
-            if re.search(r'(?:PDFGraphicsKernel|getTable)' + name + r'(?![a-z0-9]*[A-Z]?[a-z]*Kernel)', self.name):
+            if re.search(r'(?:PDFGraphicsKernel|getTable)' + name, self.name):
                 return name
         return None
 
@@ -244,8 +244,7 @@ class Toolchain:
         """Functions with their instructions; a library of Windows needs the map of the linker"""
         if self.is_msvc_like:
             return parse_dumpbin(self.run([self.dumpbin, '/nologo', '/disasm', path]), read_map(map_path) if map_path else None)
-        arguments = [self.objdump, '-d', '-r', '--no-show-raw-insn', '-w', path]
-        return parse_objdump(self.run([argument for argument in arguments if argument != '-w' or 'llvm' not in self.objdump]))
+        return parse_objdump(self.run([self.objdump, '-d', '-r', '--no-show-raw-insn', path]))
 
 
 BIG_OBJECT_CLASS = bytes.fromhex('c7a1bad1eebaa94baf20faf66aa4dcb8')
@@ -350,7 +349,6 @@ def parse_objdump(text):
         if match and current:
             parts = [part for part in match.group(1).split('#')[0].split() if part not in ('rep', 'repz', 'repnz', 'lock', 'bnd', 'notrack', 'data16', 'cs')]
             if parts:
-                # The relocation is on the same line with -w
                 current.instructions.append((parts[0], ' '.join(parts[1:])))
     return functions
 

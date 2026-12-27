@@ -281,7 +281,7 @@ struct PDFGraphicsKernelTable
 
     /// One row of a matrix with three, four or any number of columns:
     /// target = c[0] * source0 + c[1] * source1 + ... + c[n], the last coefficient is the constant. The result is not
-    /// limited. Also the luminosity of a soft mask.
+    /// limited. Also the luminosity of a soft mask. sourceCount is at least 1.
     void (*combine3)(float* target, const float* source0, const float* source1, const float* source2, const float* coefficients, int count);
     void (*combine4)(float* target, const float* source0, const float* source1, const float* source2, const float* source3, const float* coefficients, int count);
     void (*combine)(float* target, const float* const* sources, int sourceCount, const float* coefficients, int count);
