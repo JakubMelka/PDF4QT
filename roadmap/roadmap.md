@@ -499,7 +499,7 @@ Before the release:
 
 1. The **object streams**, which change how every file is written and repaired.
 2. **Removal of the old applications** with the cleaning of the libraries (done), then the **security fixes**, so that nothing is fixed in a code that goes away.
-3. **[Speed of the transparency renderer](transparency-renderer-speed.md)**, together with item 59 of the security fixes: both change the bitmaps of the groups.
+3. **[Speed of the transparency renderer](transparency-renderer-speed.md)**, together with item 59 of the security fixes: both change the bitmaps of the groups. After it the security items that wait for it, because they are in the same files (listed at the beginning of [SECURITY_TODO.md](SECURITY_TODO.md)).
 4. **Final checks** and the start of the manual testing.
 5. **Texts**, then the **Translation pipeline**: every release without it leaves more texts untranslated.
 6. The trial of the **installers** on real systems, a beta, the release.

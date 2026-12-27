@@ -4,6 +4,8 @@ Security weaknesses found during the work on the GUI overhaul (new application `
 
 Each entry: where, the attack, the proposed fix. An entry is never removed, also when it is fixed (owner 2026-11-06: a security check of documents will be built on them): a fixed entry gets a line `- **Status:** fixed ... (who, date, tests)`; the commit message names it.
 
+Reviewed as a whole after the removal of the old applications (2026-12-27). The items, whose fix is in the files of the new [transparency renderer](transparency-renderer-speed.md), wait for it: 2 (a part), 19 to 22, 59, 64, 89, 115, 117, 123, 127, 134.
+
 ## Open
 
 ### 1. Decompression bombs – no limit of the decoded size of a stream
@@ -25,6 +27,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Seen again (2026-11-28, stage E1 of Edit Content, review R5-9 and package FX1):** the display queries of Edit Content (`PDFContentDisplay::decodeImage`) refuse an image above 2^31 declared pixels, but below it `PDFImage::getImage` decodes the image in full (the decoded data, an ARGB copy, the conversion: 16 - 24 GiB for the largest accepted one) before the display scales it to 4 megapixels. A decoding at a reduced size (`scale_denom` of libjpeg, skipped rows of raw data) for a target far below the source, or a lower limit for the display, belongs to the fix of this item. The JPEG branch got its limit of 2^31 pixels and 2^32 - 1 bytes on 2026-11-28 (item 77).
 - **Seen again (2026-12-19, stage O4 of Recognize Text, package OUTPUT):** the compression of the scanned images at the apply of the OCR tool (`PDFOCRImageCompressor`, `Pdf4QtLibCore/sources/pdfocrcompression.cpp`) decodes every image of the pages it writes with only this bound (`PDFImageHelper::MAXIMUM_DECODED_PIXELS`, `pdfimage.cpp` about line 792): a hostile page with an image just below 2^31 pixels costs gigabytes at the write. `PDFOCRImageCompressor::getImageUsage` (about line 985) walks every page without an operation control, so it cannot be canceled, and `createPreview` (about 1079 - 1109) keeps the decoded originals of all images of a page at once. The preview of the new tool refuses a page with an image above 80 megapixels before anything is decoded (`PDFOCRCompressionPreview::MaximumPreviewPixels`); the write itself has no such bound. Not followed by the coordinator beyond the constant.
 - **Seen again (2026-12-20, fix wave and review R12c of stage O4 of Recognize Text):** a lossy write of the new tool now keeps an image as it is when it has more than 80 megapixels - by the declared size before the decoding and by the decoded size after it - or lies beyond the first 1 000 images of a page (`PDFOCRImageCompressor::getImagesKeptByLossyModes`, only for settings with `PDFOCRCompressionSettings::keepsUnpreviewableImages`, which only the new tool sets). What stays: (a) `PDFImage::createImage` decodes DCT, JPX, JBIG2 and CCITT data by the size written in the stream itself, not by the `/Width` and `/Height` of the dictionary, so a bound on the declared size does not bound the decoding - the image is decoded first and refused after it; (b) the lossless write of the new tool, the old Editor, `PdfTool` and the OCR batch decode every image with only the bound of 2^31 pixels. Found by the fix agent FX12a and the review R12c by reading; not followed by the coordinator.
+- **Status:** the part in the loading of the images (`PDFImage::createImage` and what draws them) waits for the new transparency renderer (owner 2026-12-27): the fix is in files which that task changes ([transparency-renderer-speed.md](transparency-renderer-speed.md)); the limits in the decoders (CCITT, JBIG2, JPEG 2000) do not wait.
 
 ### 3. Form field tree – shared subtrees multiply the fields
 
@@ -94,6 +97,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Also (review RS6):** `getTotalLength` sums by `std::accumulate(..., 0, ...)` - the accumulator is an `int`, so a set longer than 2^31 values has a wrong (truncated) length, and `unfold` allocates that length but writes every value (heap overflow: "1-4294967302" has the length 6, unfold writes 4294967302 values - reproduced as a crash). Callers comparing lengths (`pdfdocumentmanipulator.cpp`, `pdfsignaturehandler.cpp`) get wrong answers for such sets. Step 6 code compares the sets instead (`PDFDocumentToolParameterHelper::parsePages`).
 - **Fix:** the bounds check of the documentation inside of `parse` (an error for a number outside of `first` .. `last`, at most one '-' per part), `PDFInteger(0)` as the initial value of `getTotalLength` with a saturated sum, `unfold` refusing a set longer than a limit, tests with the hostile ranges of `UnitTestsDocumentTool::pageSelection`.
 - **Status:** partly fixed in phase 2, step 3a by P2S3SPLIT (2026-11-09), B36 of the plan of step 3: PdfTool `separate` read a page outside of the document (`--page-select 50` of 3 pages, `0`) out of the array of the pages; it now refuses every page outside of 1 to the page count with an error before anything is written (test `UnitTestsDocumentToolSplit` `pdfToolSeparate`). The new ordered page lists (Insert, Manage, the cuts of Split, Insert PDF Pages of PageMaster) use `PDFPageRangeList` with bounds, at most 10 digits per number and a limit of the pages (`UnitTestsDocumentSplitter` `rangeListErrors`). `PDFClosedIntervalSet::parse` itself and the other PdfTool commands (also `info-page-boxes` with a page outside of the document, an uncaught `std::out_of_range`, R13 of the plan) stay open.
+- **Status:** closed on every path that ships: all page ranges of PdfTool and of the tools go through `PDFDocumentToolPageSelection`. `PDFClosedIntervalSet::parse` stays without a bound, but nothing gives it a text of the user. (review of this list after the removal of the old applications, 2026-12-27)
 
 ### 13. MCP server: no TLS in the remote mode
 
@@ -107,6 +111,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Where:** `PDFJsonHelper` (`pdfjsonhelper.h`, Core) and its callers outside of the MCP server.
 - **Problem:** the helper is tolerant by design (wrong types become defaults, numbers are read through doubles); the MCP server reads untrusted JSON only by the strict `PDFMcpJsonReader` (plan 2.2), but other places may parse files or messages of other processes by the tolerant helper.
 - **Fix:** an audit of the callers; untrusted input by a strict reader (types, ranges, lengths, exact integers), the tolerant helper only for own outputs.
+- **Status:** duplicate of item 103: the audit is done, the only untrusted inputs of `PDFJsonHelper` are the project file of `PdfTool ocr` and the text layer data of a PDF. (review of this list after the removal of the old applications, 2026-12-27)
 
 ### 15. MCP Host allowlist without network change notifications
 
@@ -138,12 +143,15 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** a chain of form XObjects, where each form draws the next one twice (no cycle), makes 2^32 executions within the depth limit from a small file: the page never ends. Cycles of tiling patterns and of Type 3 fonts were not checked, nor a soft mask of a graphic state whose group uses that soft mask again (`PDFTransparencyRenderer` draws it by a new processor with an empty stack of the forms).
 - **Today:** a form drawing itself (also through other forms) and a nesting deeper than `MAXIMUM_FORM_NESTING` = 32 are skipped and reported once per page as a rendering error (the rest of the page is drawn) - found by the hostile test of the tool Compress, where they overflowed the stack, in every application. A run with a `PDFOperationControl` can be stopped.
 - **Fix:** a limit of the executed forms of one page; the same guards for the patterns, the Type 3 fonts and the soft masks.
+- **Seen again (2026-12-27, review of this list):** both cycles left open above have no guard. A tiling pattern, whose cell is filled by the same pattern, recurses until the stack ends in every renderer (`processTillingPatternPainting`). A soft mask, whose group sets the same soft mask, recurses in `PDFTransparencyRenderer::processSoftMask`, so in *Output Preview*, *Ink Coverage* and the preview of *Edit Content*.
+- **Status:** waits for the new transparency renderer (owner 2026-12-27): the fix is in files which that task changes ([transparency-renderer-speed.md](transparency-renderer-speed.md)).
 
 ### 20. Image masks referencing themselves
 
 - **Where:** `PDFImage::createImage` (`Pdf4QtLibCore/sources/pdfimage.cpp`), the entry `/Mask` of a stream; every renderer, the image optimizer and every other reader of the images.
 - **Attack:** a stencil mask, whose `/Mask` refers to itself (or a longer cycle): `createImage` reads the mask by calling itself without a limit, the stack overflows and the application ends (reproduced under ASan by a page drawing such an image). `/SMask` is safe - a soft mask with `/Mask` or `/SMask` is refused.
 - **Fix:** refuse `/Mask` and `/SMask` in the image read as a mask of another image (as the check of `isSoftMask` does).
+- **Status:** waits for the new transparency renderer (owner 2026-12-27): the fix is in files which that task changes ([transparency-renderer-speed.md](transparency-renderer-speed.md)).
 
 ### 21. A compiled page without a limit of its memory, std::bad_alloc out of the compilation
 
@@ -151,12 +159,14 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Problem:** nested forms repeat their content (`processForm` → `processContent` → `operatorPathStroke` → `PDFPrecompiledPageGenerator::performPathPainting`, entry 19 is the work, this is the memory): every path is one more instruction of the compiled page. The compilation of the page held 1.9 GB after 55 s; on Windows `std::bad_alloc` ended it after 409 s. `compile` says that no exception is thrown and catches nothing of this kind. The end of the application by the exception in the worker of `PDFAsynchronousPageCompiler` was reproduced by a limit of the memory of the process (review RP2FIX2, 2026-11-05). The owner does not want a `catch` of `std::bad_alloc` there (2026-11-05: when the allocator runs out, the application ends anywhere), so it stays.
 - **Fix:** what stays: a limit of the instructions / memory of one compiled page, with the page reported as a rendering error.
 - **Seen again (2026-11-13, P2S3BASANFIX):** on Windows Release one drawn page of this file takes about 75 s and a peak of 15 GB, through a tiling pattern in `PDFPageContentProcessor` → `QPainterPath`. The cost is the same for every tool; under ASan a process exceeds 6 GB, so the file is excluded from ASan runs, as `infiniteloop.pdf` is.
+- **Status:** waits for the new transparency renderer (owner 2026-12-27): the fix is in files which that task changes ([transparency-renderer-speed.md](transparency-renderer-speed.md)).
 
 ### 22. Drawing of a compiled mesh without a limit and without the cancellation
 
 - **Where:** `PDFPrecompiledPage::draw` → `PDFMesh::paint` (`Pdf4QtLibCore/sources/pdfpainter.cpp`, `pdfpattern.cpp`); found by `UnitTestsDocumentToolCorpus` on `testpdf/Bugs/SLOW_PERF_BTN_TRX_BigData_0513pdf(5).pdf` (5 MB, 5 pages).
 - **Problem:** the triangles of the meshes of the shadings are drawn one by one by `QPainter` (`QRasterPaintEngine::fillPolygon`), `PDFPrecompiledPage::draw` has no `PDFOperationControl` and no limit of the triangles. Page 1 is not drawn into a picture of 600 px within 10 minutes (stack sampled at 75 s, Linux; the limit of the row ended it on Windows at 600 s, 3 of 3 runs). A viewer draws a compiled page in the thread of the user interface, so the window may not answer for that time (read from the code, not reproduced in the application).
 - **Fix:** the operation control checked in `draw` and in `PDFMesh::paint`; a mesh with more triangles than pixels of its target drawn by a cheaper way (a picture of the mesh cached per zoom), a limit of the triangles reported as a rendering error.
+- **Status:** waits for the new transparency renderer (owner 2026-12-27): the fix is in files which that task changes ([transparency-renderer-speed.md](transparency-renderer-speed.md)).
 
 ### 23. The fingerprint of an OCR page walks shared objects again for each path
 
@@ -195,6 +205,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Where:** `PDFAsynchronousTextLayoutCompiler::makeTextLayout` and `onTextLayoutCreated` (`Pdf4QtLibWidgets/sources/pdfcompiler.cpp`, `m_textLayoutCompileFuture.result()`), the old applications and the text selection of the new one; found by the review RP2FIX2, read from the code, not reproduced.
 - **Problem:** `std::bad_alloc` in the worker of the layout is kept by the future as `QUnhandledException`, `result()` throws it in the slot of the user interface thread, nothing catches it: `std::terminate`. A heavy tool holding the memory while the user selects a text is enough. The same worker sets `result.setTextLayout` for no page left without the memory, `m_isRunning` would stay set.
 - **Fix:** none planned: the owner does not want a `catch` of `std::bad_alloc` (2026-11-05: when the allocator runs out, the application ends anywhere). Kept as a record of the behavior.
+- **Status:** not a bug by the decision of the owner of 2026-11-05: no handling of `std::bad_alloc`. (review of this list after the removal of the old applications, 2026-12-27)
 
 ### 29. A name tree, which is its own kid, ends the reading of the document
 
@@ -216,6 +227,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Fix:** with `/R 2` answer bits 9 to 12 by bits 3, 4 and 6 as the table of revision 2 says (the owner decided 2026-11-06: phase 3, it changes the old applications too).
 - **Status:** partly fixed in phase 2, step 2 by P2S2OWNER (2026-11-08): the new application reads a handler of revision 2 by its table (bits 9 - 12 by bits 6, 5, 4 and 3) in its one check of the permissions, `PDFAppDocumentPermissions::isAllowed` (test `UnitTestsAppOwnerPassword` `ruleOfRevision2`); `PDFStandardSecurityHandler::isAllowed` of the core (the old applications, the check of the catalog before a run) stays for phase 3.
 - **Status:** the rule moved into the core by RS2APP (2026-11-08): `PDFSecurityHandler::isAllowedByRevision` is the one rule of the new code - the new application (`PDFAppDocumentPermissions::isAllowed`, the restriction text of a Merge input), `PDFDocumentMerger::getPermission` (the Merge inputs of the application and of MCP, PdfTool `unite`) and `PDFDocumentToolCatalogEntry::isPermitted` (the check of a tool before its run); before, a revision 2 document with bits 9 - 12 cleared and bits 3 - 6 set was refused by the merge (assembly denied) and by the core check of Rotate / Remove Pages, which the application allowed, and one with bit 4 cleared and bit 11 set passed the core check of Rotate / Remove Pages, which the application refused (test `UnitTestsAppOwnerPassword` `ruleOfRevision2InCore`, revert-checked on the merger and on the catalog). `PDFStandardSecurityHandler::isAllowed` (the old applications) still reads the bits literally - phase 3.
+- **Status:** fixed; the rest, which waited for phase 3, went with the old applications. (review of this list after the removal of the old applications, 2026-12-27)
 
 ### 32. The page tree is read by a recursion without a depth limit
 
@@ -245,6 +257,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Status:** fixed in phase 2, step 2 by P2S2CORE (2026-11-07): `PDFDocumentMerger::getPermission` checked in `PDFDocumentMerger::merge` (PageMaster through its adapter, PdfTool `unite`, the tool Merge, MCP); Diff alone does not check (its combined document is shown, never given to the user); tests `UnitTestsDocumentMerger` (`permissions`), `UnitTestsDocumentManipulator` (`permissionsChecked`), `UnitTestsDocumentToolMerge` (`mergeValidation`, `pdfToolUnite`). The item stays for the security check of documents.
 - **Status:** corrected by the skeleton of step 7 of phase 2, P2S7SKEL (2026-11-17; R7-22 (3), B161 / B210 of the plan of step 7, S-59 of its 6.4): the sentence "Diff alone does not check (its combined document is shown, never given to the user)" is not true - *Create Compare Report…* of the old Diff (`Pdf4QtDiff/mainwindow.cpp:263-269`, `:643-648`) writes the combined document of both inputs into a file without encryption and without the check of the permissions. The new application fixes it in step 7c (`PDFDiffReportBuilder` with the rule of Merge, the tool `review.compare`); the old Diff keeps it until it is deleted at the end of phase 2. Still open for the old Diff.
 - **Status:** fixed in the new application in phase 2, step 7c by P5 (2026-11-19; written by the integration P2S7CINT): `PDFDiffReportBuilder::createReport` checks `PDFDocumentMerger::getPermission` of both inputs itself (an input, which restricts anything besides bit 10, needs its verified owner password; the report is not encrypted) and `PDFDocumentToolCompare::validate` checks it for every caller (the tab Compare, MCP, PdfTool); the view of the tab merges by the same merger and is never written. Tests `UnitTestsDiff` (`reportRuleOfMerge`, `toolReport`). *Create Compare Report…* of the old Diff (`Pdf4QtDiff/mainwindow.cpp`) is unchanged and still writes the combined document without the check until the application is deleted (phase 3). The item stays for the security check of documents.
+- **Status:** fixed; the last open part, the report of the old Diff, went with the application. (review of this list after the removal of the old applications, 2026-12-27)
 
 ### 36. PdfTool `separate` puts other pages into each file
 
@@ -292,6 +305,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Where:** the decryption of strings and streams (`PDFStandardOrPublicSecurityHandler::decryptData`, AES-CBC of AESV2 / AESV3, RC4 of V2); 6.9 of the plan of step 5 of phase 2, confirmed by R5-24, read from the code.
 - **Attack:** the format has no message authentication. An attacker, who knows a part of the plaintext (a typical page content, a known form), changes the ciphertext so the decrypted blocks become his chosen text (CBC gadgets): a link or a form target to his server is inserted into the encrypted content, and the owner, who opens it by the password, sees and uses it.
 - **Fix:** a limit of the format, not of PDF4QT. The application should confirm a submit of a form and the opening of a URI of an encrypted document (the same rule as item 41); verify today's behavior of the actions of an encrypted document.
+- **Status:** not a defect of PDF4QT but a limit of the format; the measure asked for exists (no script runs, no form is sent, every link asks). (review of this list after the removal of the old applications, 2026-12-27)
 
 ### 43. The passwords of PdfTool are visible on the command line
 
@@ -304,6 +318,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Where:** `Pdf4QtLibGui/pdfcreatecertificatedialog.cpp` (the length of the key of the old Editor, from 1024 bits); the dialog Create a self-signed certificate of the new application offers it too (Figma 436:10427, "Weak · only for old systems"); 6.9 of the plan of step 5 of phase 2, read from the code.
 - **Attack:** a key of 1024 bits is below the recommended minimum (NIST SP 800-131A: 2048 bits since 2014); a document encrypted for such a certificate, or signed by it, is protected only by a key, which a well-funded attacker can factor.
 - **Fix:** 2048 bits as the default of the new dialog (step 5, package P3); in step 6 (Manage Certificates) 1024 bits only with the warning or removed; the old dialog goes with the old applications.
+- **Status:** removed with the old Editor; the new dialog offers 2048, 3072 and 4096 bits. (review of this list after the removal of the old applications, 2026-12-27)
 
 ### 45. An assistant can re-encrypt a document by a weaker algorithm (downgrade)
 
@@ -355,6 +370,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** while the request of the authority waits, the nested event loop delivers the events of the user interface: a window or a document can be closed under the signing (a use after free), a second signing can start inside the first one.
 - **Fix:** the old applications go with the end of phase 2; until then they use the client of the new application, or the item stays for them.
 - **Status:** partly fixed in phase 2, step 6 by P2S6P1B (2026-11-15), B120: `signWithTimestamp` and `createTimestampToken` of the old applications call `PDFTimestampClient` of the new application (no redirection, the limits of the answer, the verification of the token); its local event loop runs in the calling thread, which for the old applications is still the thread of the user interface - the nested loop of this item stays for them, the new application calls the client only in the thread of a run.
+- **Status:** removed with the old applications; `PDFSignatureFactory::signWithTimestamp` and `createTimestampToken` are called only by `UnitTestsTimestamp` and can be deleted, when its tests use `PDFTimestampClient`. (review of this list after the removal of the old applications, 2026-12-27)
 
 ### 53. `TrustedCertStorage.bin` of the old applications and PdfTool has no version and no limits
 
@@ -393,6 +409,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Where:** `PDFOutlineItem::parseImpl` (`Pdf4QtLibCore/sources/pdfoutline.cpp`): the children of an item (`/First`) are parsed with a copy of the visited set of the parent, so an item reached by two branches is parsed again in each of them; the recursion over `/First` has no depth limit. Found by P3 of step 6 of phase 2 (the redaction keeps the outline, `keepOutline`), written by P2S6INTCORE (2026-11-15), read from the code.
 - **Attack:** a hostile outline of a few hundred objects, whose items share their children (every `/First` of one level points into the same chain of the next level), is parsed an exponential number of times - every opening of the document, the outline panel, the redaction with Keep outline and MCP hang or run out of memory; a chain of `/First` of hundred thousands of levels overflows the stack.
 - **Fix:** one visited set for the whole walk (an item shared by two branches is parsed once, the second place gets nothing or a reference to the first), a depth limit of the recursion and a limit of the items, by the shared helper of the walks over the object graph (CLAUDE.md conventions); a test with a cycle and with an item shared by two branches.
+- **Status:** duplicate of item 8. (review of this list after the removal of the old applications, 2026-12-27)
 
 ### 59. A transparency group of a page allocates bitmaps of the whole page at every level of its nesting
 
@@ -400,6 +417,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** a page of a few kilobytes with 32 nested groups (soft masks, knockout groups) at the resolution of the canvas (4096 px) asks for 32 × 32 × 4 B × 16 Mpx; with the parallel pages of Ink Coverage the process runs out of memory, which ends it (no handling of a lack of memory, owner 2026-11-05).
 - **Fix:** a budget of the bitmaps of one rendering (the image budget of the raster pool, step 4), a bitmap of a group only of the bounding box of its content, a limit of the nesting; a group over the budget is a rendering error of the page, never an allocation.
 - **Status:** open; extended by the integration of step 7 (P2S7INT, 2026-11-17, from the report of P3a): the memory of one page grows with its spot inks too - every ink is a channel of every bitmap of every group, so a page with 26 spot inks (the limit of 476:11703; more are listed but not measured) has 4 + 26 + 2 float channels of 16 Mpx at the resolution 4096 of Output Preview, about 2 GiB per bitmap. The budget of the fix has to count the channels of the inks, not only the nesting; until then the resolution of the tools (at most 4096, R7-22 (5)) and the limit of 26 spot inks are the only bounds.
+- **Status:** waits for the new transparency renderer (owner 2026-12-27): the fix is in files which that task changes ([transparency-renderer-speed.md](transparency-renderer-speed.md)).
 
 ### 60. The text comparison of the old Diff and of PdfTool `diff` allocates the product of the lengths of the texts
 
@@ -434,6 +452,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** image data or a value of the image dictionary, which contain the bytes `EI` or `ID`, move the boundary of the operators: a content, which one reader shows and another one does not (a text for the reader and another one for the machine), and a redaction, an extraction or a check of the content, which see other operators than a viewer.
 - **Fix:** the end of the data by the length given by the filters and the dimensions; `EI` accepted only after a white space and before a white space, a delimiter or the end of the content; `ID` found by the lexer of the dictionary, not by a search of the bytes.
 - **Status:** open. The content tree of Edit Content does not depend on it for its own bytes: the processor tells the range it used (`getInlineImageRange`, stage E0) and the tree writes back exactly the bytes it read; an image, whose end cannot be found, is an opaque node. The search itself is unchanged.
+- **Status:** waits for the new transparency renderer (owner 2026-12-27): the fix is in files which that task changes ([transparency-renderer-speed.md](transparency-renderer-speed.md)).
 
 ### 65. Appended content is fitted to the resources of the page by a replacement of names in the bytes of its stream
 
@@ -470,12 +489,14 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** not an attack on the user: a document made by the application carries the outlines of a font, whose license forbids it (a legal risk of the user and of the project).
 - **Fix:** read `fsType` of the system font in the shared code (the restricted-license bit: the font is skipped, the next font of the cascade is tried), so the old Editor and Sign by Hand get the check too; the new font provider of Edit Content (`PDFContentFontProvider`, stage E2) checks it from its first version.
 - **Status:** open.
+- **Status:** removed: `pdfeditorfallbackfont.*` is deleted (phase 3, step 3), `PDFContentFontProvider` checks `fsType`. (review of this list after the removal of the old applications, 2026-12-27)
 
 ### 70. `PDFObjectStorage::setObject` writes by the object number without a check of the range
 
 - **Where:** `PDFObjectStorage::setObject` (`Pdf4QtLibCore/sources/pdfdocument.cpp`): `m_objects[reference.objectNumber] = ...` on a `std::vector`, the number is not compared with the size of the storage (a negative number becomes a huge index). `PDFDocumentBuilder::setObject` passes its reference through. Found by package P04 of Edit Content (2026-11-26), read from the code; the about 130 callers in the core were **not** examined - whether one of them passes a reference taken from the data of a document without a check is open. `PDFStructureTreeWriter` checks every reference before it writes.
 - **Attack:** a document, whose reference (to a page, an annotation, a structure element ...) names an object number beyond its cross-reference table, reaches a caller, which rewrites "the object of this reference": a write outside of the storage (memory corruption).
 - **Fix:** `setObject` refuses a reference outside of the storage (an exception of the library, as a missing object gives elsewhere), and the callers, which take a reference from a document, are walked once.
+- **Seen again (2026-12-27, review of this list):** references out of a document do reach `setObject` unchecked. (a) `PDFDocumentBuilder::build` merges the new information into the object named by `/Info` of the trailer, so with `/Info 500000 0 R` and a small table the first edit of any kind writes behind the storage; a damaged file, whose information object is missing and has a higher number than every object that was read, does the same. (b) The Properties dialog writes the same object. (c) The removal of an annotation follows `/Popup` (item 30), also in PdfTool `remove-external-links`. Now high, the fix is small.
 - **Status:** open.
 
 ### 71. A number tree read only in part is written back whole by three tools
@@ -571,6 +592,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** as item 82 - an SVG the user was sent and adds as an image page or drops into the application: Qt reads the local and UNC files an `<image href>` and an `<?xml-stylesheet?>` name (a UNC address makes Windows authenticate to a foreign host and leaks the NTLM hash; a local picture is embedded into the produced document), inflates gzip and has no bound of its drawing work; `reader.size()` alone already loads the document.
 - **Fix:** do not deploy `imageformats/qsvg` (the icons of the applications are drawn through `iconengines/qsvgicon` and QtSvg directly - to be checked for every `QPixmap` / `QImage` of an `.svg` resource first), or refuse the formats `svg` / `svgz` in the readers that take files and bytes of the user (`PDFImagePageFactory::readInfo`, the file drop, clipboard pictures), or give them the bytes `PDFContentPaintDevice::checkSvg` writes (`PDFContentImageFactory::isSvg` is the detector as wide as Qt's).
 - **Added 2026-12-03 (fix FX20 of stage E3 of Edit Content, read in the Qt 6.11.2 sources, not exercised):** `QMimeData::imageData()` is one more way to the plugin. `QInternalMimeData::retrieveData("application/x-qt-image", QImage)` takes the bytes the platform gives for that name and decodes them by content (`QImage::fromData` without a format); on Windows a clipboard or OLE format registered under the name `application/x-qt-image` gives raw bytes (`QLastResortMimes` is asked before `QWindowsMimeImage`), on xcb and Wayland a target of that name does - so an object that lists no `image/...` format can still make Qt render an SVG. Edit Content reads such bytes itself (`QMimeData::data`, then `isSvg`); every other caller of `imageData()` / `hasImage()` on a foreign clipboard or drop object in the application is to be checked with this item.
+- **Seen again (2026-12-27, review of this list):** the document itself reaches such a reader too: `pdfxfaengine.cpp` (about line 11989) gives the bytes of an `<image>` of an XFA form to a `QImageReader`, which finds the format by the content. A page view of a hostile document is therefore enough, no file has to be picked by the user. Now high. That Qt loads a file or a network path out of an SVG was not exercised here.
 - **Status:** open (recorded 2026-12-02; owner 2026-12-02: stays for phase 3, not fixed out of order).
 
 ### 84. An optimized or replaced image keeps the keys of an external file (`/F`, `/FFilter`, `/FDecodeParms`)
@@ -615,6 +637,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** a document whose conversion target is a CalGray or CalRGB space (a candidate: the blending color space `/CS` of a transparency group or of a soft mask group - whether the transparency renderer accepts a Cal space there was not followed to the end) while the source is a space of another class (DeviceRGB, ICCBased ...). The cast then reads the members of a Cal space out of an object of another, smaller class: a read outside the object (the gamma and a 3 x 3 matrix), wrong colors, a division by a garbage gamma; no write.
 - **Fix:** cast `target` in both cases (the gamma and the matrix of the target space are the ones to invert); a test that converts DeviceRGB into a CalRGB and a CalGray space and compares with the values worked out by hand; then the refusal of a Cal target in the color conversion of Edit Content can go.
 - **Status:** open (recorded 2026-12-05).
+- **Status:** waits for the new transparency renderer (owner 2026-12-27): the fix is in files which that task changes ([transparency-renderer-speed.md](transparency-renderer-speed.md)).
 
 ### 90. A sampled function allocates its samples from the product of `/Size` without a bound
 
@@ -697,6 +720,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Status:** open (recorded 2026-12-18). The new tool does not call `findReviewItem` (its cursor replaces it) and never passes an empty text; the old Editor dialog and (a), (c) are unchanged.
 - **Addition (2026-12-18, review R11a of stage O3):** (a) and (c) are reachable from the new tool - a rerun of a line (`replaceLineWords`), a typed text with a space, the field Line and a Replace All of a phrase (`applyLineText`). The fix wave of the stage bounds the words of a line in the NEW callers (the edit is refused above the bound); the session itself stays as it is. (e) `PDFOCRSession::edit` (about line 388) copies every page of a step twice, with `originalBlocks`, and the history is bounded only by 200 steps: one Replace All over 2 000 pages holds four copies of the document's words; the fix wave adds a byte budget of the history.
 - **Status:** (b) removed (phase 3, 2026-12-27): `findReviewItem` is deleted, as is the old Editor dialog; (a), (c), (d), (e) stay open.
+- **Status:** fixed: every caller that ships is bounded, (e) by the budget of the history. (review of this list after the removal of the old applications, 2026-12-27)
 
 ### 101. Text of a document, which forbids copying of its content, can be copied from dialogs and item views
 
@@ -717,6 +741,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Where:** `Pdf4QtLibCore/sources/pdfocrproject.cpp`, `PDFOCRProjectSerializer::load` and the readers below it. Bounded: the size of the file (`MaximumProjectFileSize`, 512 MiB, about lines 815 and 834), the pages (`MaximumPages`, about 749), the regions and the words of a page (`MaximumRegionsPerPage`, `MaximumWordsPerPage`, about 606 and 630), the text of a word (`MaximumTextLength`, about 642). Not bounded and not validated: the numbers of blocks and lines of a page; the lengths of `pageLabel`, `skipReason`, of the name of a region, of `originalText` and `language` of a word; the lists `predecessorIds`, provenance and analysis; the number and the keys of `pageOverrides` and `selectedPages`; numbers that are not finite and the geometry (`PDFOCRValidator::validate` is never called on a loaded result); the rectangle, the order and the settings of a region; `nextId` and `generation`; two pages with the same index (the last one wins). The settings of the project are item 97. Found by the contracts agent K11 of stage O4 of Recognize Text (2026-12-19) by reading; the coordinator confirmed the five bounds that exist by reading and did not follow each missing one.
 - **Attack:** an OCR project file from somebody else (the file is JSON, at most 512 MiB): a page with millions of empty lines, a region name of megabytes, a word with a list of a million predecessors, a geometry of infinities. The file is accepted; the memory of the session and every later walk over the result (the review, the undo steps that copy a page, the writer of the text layer, the exports) pay for it, and a value that is not finite reaches the geometry of the canvas and of the written text.
 - **Fix:** the loader keeps one bound per list and per string it reads and calls `PDFOCRValidator::validate` on every loaded result; a page index that repeats is refused; tests with one hostile file per bound.
+- **Seen again (2026-12-27, review of this list):** the same loader reads the data of the text layer stored in a PDF (`deserializeLayerData`, `pdfocrtextlayerwriter.cpp`), so a hostile document opened in Recognize Text or Prepare Scanned Pages is enough; no project file is needed. Items 14 and 104 have the same source.
 - **Status:** open (recorded 2026-12-19). The project job of the new tool (`PDFOCRProjectJob`, stage O4) checks a project before it hands it to the state: its header lists every bound with the action (refuse, drop and count, make again). The old Editor, `PdfTool ocr --project` and the batch load as before.
 - **Addition (2026-12-19, package PROJECT of stage O4):** three more places of the same loader. (a) Numbers of the file are converted from `double` to an integer without a range check - `pdfocrproject.cpp` about lines 56 (`pageCount`), 572 (`pageIndex`), 581 (`elapsedMilliseconds`) and `PDFJsonHelper::integerListFromJson` (`pdfjsonhelper.cpp` about line 79): a value like `1e300` is undefined behavior of the conversion. (b) `PDFOCRPageResult::assignIdentifiers` (`pdfocrmodel.cpp` about lines 680 - 687: `nextId++`, `id + 1`) overflows a signed `int` for a loaded id at the largest integer; reached from the loader (`pdfocrproject.cpp` about line 672). (c) `PDFOCRPagePreparer::updateExcludedRegionFlags` (`pdfocrpagepreparer.cpp` about line 1911), called by `PDFOCRSession::loadProject` in the calling thread, costs the words of a page times its redaction rectangles and excluded regions - up to 200 000 x 20 000 per page with every single bound kept. The coordinator confirmed (a) at lines 56 and 572 and (b) by reading; (c) was not followed. The project job of the new tool checks (a) and (b) in a bounded scan of the JSON before the old loader is called (numbers at most 2^53, ids at most 2^30); (c) stays open in the new tool as well.
 - **Addition (2026-12-19, review R12a of stage O4):** (d) **no bound covers the whole file.** Every bound of the loader (and of the project job of the new tool as it stood at the review) is per page or per list of one page: 100 000 pages, and in each page up to 200 000 blocks, lines and words in `blocks` and again in `originalBlocks`. A file of about 150 MiB made of empty objects (`{"pages":[{"pageIndex":k,"blocks":[{"lines":[{"words":[{},{},...]}]},{},...]}, ...]}`, three bytes per object) passes all of them; the parsed `QJsonDocument` alone (built by `QJsonDocument::fromJson` before any check looks at the file) and the `PDFOCRWord` / `PDFOCRLine` / `PDFOCRBlock` objects made from it need tens of gigabytes, and the application has no out-of-memory handling - it ends. Not run (no test allocates gigabytes); the bounds were read by the coordinator. (e) Numbers of a record read without a range: `geometry.rotation`, `rasterSize`, `engineImageSize`, `orientation.rotation` (`pdfocrproject.cpp` about lines 335 - 342 and 486), `geometry.dpi`, `requestedDpi`, `userUnit` only when a caller checks them for being finite; `pdfocrrerun.cpp` about line 539 copies the orientation rotation of the file into the configuration of a recognition; a caller that rounds a `dpi` of `1e300` to an integer has undefined behavior. (f) `PDFOCRPageResult::assignIdentifiers` (`pdfocrmodel.cpp` about line 672) keeps the ids of `originalBlocks` as the file gives them: they may repeat each other and the ids of `blocks`, so a search of an original word by its id is ambiguous. **Fix:** a budget on the sum of all lists of the project and a bounded lexical scan of the raw bytes (containers counted outside of strings) before the JSON is parsed; a range for every number of the geometry and of the orientation; ids of both block lists made unique. What the project job of the new tool does about (d) - (f) after the fix wave of stage O4 is in the report of the stage; the old Editor, `PdfTool ocr --project` and the batch load as before.
@@ -780,6 +805,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** a file that takes minutes to parse (a prepared cross-reference table, a huge object stream) in a list the application reads in the background: the page-count pass of Batch Recognize Text reads every file of the list before the user starts anything, a preview or an index of a folder would do the same. The work cannot be stopped - removing the file from the list, closing the tab and the end of the application wait for it (`PDFExecutionPolicy::finalize` joins the pool).
 - **Fix:** the reader gets an operation control it asks between objects (as the OCR jobs have), and its callers pass theirs; or a reader of the trailer and the page tree alone for the callers that need only a count.
 - **Status:** open (recorded 2026-12-21). The batch of the new application never has more than one such read of its page-count pass in flight and never starts the read of a removed file (row `countPassHasOneReadInFlight` of `UnitTests/tst_ocrbatchtest.cpp`); a read in flight still runs to its end.
+- **Status:** duplicate of item 4; the callers of the OCR batch belong to it. (review of this list after the removal of the old applications, 2026-12-27)
 
 ### 112. The manager of the OCR language models trusts its folder and blocks its caller
 
@@ -808,6 +834,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** a document of a few kilobytes with a chain of DeviceN spaces, each with ten colorants that all lead to the next space of the chain: the work grows with the tenth power of the number of colorants, so opening or rendering the page, and every tool that creates the color space, does not end in a usable time and takes memory for every copy.
 - **Fix:** one budget of created color spaces for a whole `createColorSpace` call (or a cache by reference for its duration), and a space in `/Colorants` accepted only as Separation (ISO 32000-2, Table 71 asks for a Separation space there), so that the nesting ends at the first level; a test with a chain of shared spaces and a bound on the number of created spaces, not on time.
 - **Status:** open (recorded 2026-12-24).
+- **Status:** waits for the new transparency renderer (owner 2026-12-27): the fix is in files which that task changes ([transparency-renderer-speed.md](transparency-renderer-speed.md)).
 
 ### 116. Remove Hidden Data keeps the invisible text of a form XObject drawn in the invisible mode of the page
 
@@ -822,6 +849,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** a small compressed content stream with millions of invalid operators gives a list of millions of strings: memory, and time of everything that copies or shows the list. The decoded size of the stream bounds it, which has no general limit itself (item 1).
 - **Fix:** a bound on the number of the kept errors (and of the length of one), then one closing error that says how many follow; a test with more invalid operators than the bound.
 - **Status:** open (recorded 2026-12-25). Low.
+- **Status:** waits for the new transparency renderer (owner 2026-12-27): the fix is in files which that task changes ([transparency-renderer-speed.md](transparency-renderer-speed.md)).
 
 ### 118. MCP: the name of a file is not sanitized in the common result of the catalog tools
 
@@ -856,6 +884,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Where:** `Pdf4QtLibCore/sources/pdfobjectutils.cpp`, `isHoldingMissingObject` (about line 381; used at about line 500): when a reference of the document leads nowhere, an old object stream is kept as soon as it lists ANY object the storage does not have, not only the one that is missing. Reached by *Compress* with custom settings that clean the structure without the removal of unused objects. Found by the final review of the first step of phase 2 (2026-11-03) and still true on 2026-12-25; the function read by the coordinator, no document was made.
 - **Attack:** none against the machine; data the user deleted stay readable. A document with an unrelated dangling reference has a deleted object (a text, an annotation) in an old object stream: the stream is copied to the new file as it is, and whoever unpacks it reads the deleted object.
 - **Fix:** compare the numbers listed in the stream with the numbers of the dangling references, and keep the stream only when they meet; the reading of damaged files that unpacks object streams would make the whole safeguard needless. A test that searches the unpacked streams of the output for the deleted text.
+- **Seen again (2026-12-27, review of this list):** more functions than the item names write by `createWholeFileDocument` without removing the unreachable objects first: Remove Pages and Manage Pages of an unsigned document, Optimize Images, the change of the encryption. The comments, the values of the fields and the page dictionaries of the removed pages can stay readable, when a reference anywhere in the document leads nowhere. How common it is was not measured. Now high, the fix is small.
 - **Status:** open (recorded 2026-12-25).
 
 ### 123. The old transparency renderer ends the process by an integer division by zero
@@ -878,3 +907,68 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** a file of at most 1 MiB holds many encrypted safes, each with the highest number of iterations that is accepted (10,000,000). The limit holds for each safe, not for their sum, so the listing of the certificates or one try of a password may take very long; the second pass for the old files (RC2-40) doubles it.
 - **Fix:** a limit of the sum of the iterations of the whole file, checked before the password is tried.
 - **Status:** open (recorded 2026-12-27). Low.
+
+### 126. An XFA form for two-sided printing reads the last page of an empty list
+
+- **Where:** `PDFXFALayoutEngine` (`pdfxfaengine.cpp`, about line 10975): `if (m_pages.empty() && m_pages.back().pageIndex % 2 == 1)` for a page area with `oddOrEven="odd"`; `!m_pages.empty()` was meant. The layout runs when the document is opened. Found by the review of this list after the removal of the old applications (2026-12-27), read in the code, not exercised.
+- **Effect:** none is needed: the attribute is valid XFA. The first page area with it reads the last element of an empty vector (undefined behavior, in practice the end of the application at the opening).
+- **Fix:** the negation, the condition compared with the XFA specification for both values of the attribute, a test with such a form.
+- **Status:** open (recorded 2026-12-27). Medium to high (an ordinary form can do it).
+
+### 127. A negative length of an inline image makes the content processor repeat it without an end
+
+- **Where:** `PDFPageContentProcessor::processInlineImage` (`pdfpagecontentprocessor.cpp`, about lines 945 and 1005): `/L` (`/Length`) of the dictionary is taken without a check. `EI` is then searched from `startDataPosition + dataLength`, which can lie before `BI`, and the parser is moved back there. The sanitizer has its own copy, which checks the value. Found by the review of this list after the removal of the old applications (2026-12-27), read in the code, not exercised.
+- **Attack:** a few bytes in the content of a page: with an earlier `EI` the same image is read again and again, each time an error or an image more. The thread stays busy until the operation is canceled, the memory grows.
+- **Fix:** a negative length and a length over the rest of the content are an error of the operator; the position never moves back. Better together with item 64 in one function for all four copies of the search. The file belongs to the shared code of [transparency-renderer-speed.md](transparency-renderer-speed.md).
+- **Status:** open (recorded 2026-12-27). Medium.
+- **Status:** waits for the new transparency renderer (owner 2026-12-27): the fix is in files which that task changes ([transparency-renderer-speed.md](transparency-renderer-speed.md)).
+
+### 128. A function of a document reads behind `/Range` and `/Domain`
+
+- **Where:** `PDFFunction::clampInput`, `clampOutput` (`pdffunction.h`, about line 109) and `PDFFunction::createFunctionImpl` (`pdffunction.cpp`): the sizes are checked only by `Q_ASSERT`. (a) An exponential or stitching function, whose `/Range` has fewer pairs than the function has outputs; (b) a sampled function, whose `/Domain` and `/Encode` do not agree with `/Size`. Found by the review of this list after the removal of the old applications (2026-12-27), read in the code, not exercised.
+- **Attack:** a shading or a tint transformation of a page with such a function reads behind the buffer: a wrong color or a crash. A read only.
+- **Fix:** the sizes are checked when the function is created (an error of the function); with item 90 in one change.
+- **Status:** open (recorded 2026-12-27). Medium.
+
+### 129. The buffers of the encoded images are computed in 32 bits
+
+- **Where:** `prepareImageData` and `createPngPredictorBuffer` (`pdfimage.cpp`, from about line 200): `stride * height` is an `int`. `PDFImageOptimizerHelper::isTooLarge` (`pdfimageoptimizer.cpp`) refuses an image by `/Width` and `/Height` of its dictionary, but the size written in the data of a JPEG or JPEG 2000 image is the one that is used. Found by the review of this list after the removal of the old applications (2026-12-27), read in the code, not exercised.
+- **Attack:** an image above about 715 megapixels in color overflows the product and its rows are written behind a buffer that is too small. It needs far more than 10 GB of memory and an optimization, a conversion or a compression of the OCR which does not scale the image down.
+- **Fix:** 64-bit sizes and a check of the decoded image, not only of the declared size; together with item 79.
+- **Status:** open (recorded 2026-12-27). High by its kind (a write out of bounds), but hard to reach.
+
+### 130. The keys of the parent tree overflow a signed integer
+
+- **Where:** `PDFDocumentMerger` (`pdfdocumentmerger.cpp`, about line 4688: `key + 1`, `key + nextKey`) and `PDFDocumentBuilder` (`pdfdocumentbuilder.cpp`, about line 1699: `entryKey + 1`); the keys come from `/ParentTree` and `/ParentTreeNextKey` of the document. Found by the review of this list after the removal of the old applications (2026-12-27), read in the code, not exercised.
+- **Attack:** a key near the largest integer: undefined behavior, in practice keys that are negative or collide, so the structure of the merged document is wrong.
+- **Fix:** a bound of the accepted keys in one place; the same kind of defect as item 94.
+- **Status:** open (recorded 2026-12-27). Low.
+
+### 131. A whole write keeps the deleted objects in the old object streams
+
+- **Where:** `PDFDocumentWriter::write` (`pdfdocumentwriter.cpp`, about line 446) writes every object of the storage, also the old object streams, although each of their objects is written as an object of its own. Only `PDFObjectUtils::createWholeFileDocument` leaves them out (with the exception of item 122). Found by the review of this list after the removal of the old applications (2026-12-27), read in the code, not exercised.
+- **Attack:** a user deletes a comment, saves the document under a new name and gives it away; the text of the comment, whose object came from an object stream, can still be read in the unpacked stream. The path from *Save As* to this function was not followed to the end. An incremental save keeps the old revision by design.
+- **Fix:** a whole write leaves out the object streams and the cross-reference streams of the read file; a test searches the unpacked output. The behavior has to be decided by the owner; signed documents are written incrementally and must not change.
+- **Status:** open (recorded 2026-12-27). Medium, the decision is open.
+
+### 132. MCP: the folder of `save_files` is checked less than the path of `save_file`
+
+- **Where:** `PDFAppMcpCatalogToolsHelper::checkFolder` (`pdfappmcpcatalogtools.cpp`, about line 1089) looks only at the text of the path and whether the folder exists. `PDFAppMcpArguments::checkPath` also refuses the folders of the data and of the logs of PDF4QT and a link to another computer. Found by the review of this list after the removal of the old applications (2026-12-27), read in the code, not exercised.
+- **Attack:** an assistant with the permission *Open and save files* writes the results into the folder of the data of the application, or through a local link to a network share.
+- **Fix:** one function for both; with items 118 to 120.
+- **Status:** open (recorded 2026-12-27). Low.
+
+### 133. `PdfTool ocr --save-project` overwrites the source document
+
+- **Where:** `PdfTool/pdftoolocr.cpp` (about line 838): the output and the exports are compared with the source document, the file of the project is not. Found by the review of this list after the removal of the old applications (2026-12-27), read in the code, not exercised.
+- **Attack:** `PdfTool ocr a.pdf --export-only --save-project a.pdf` replaces the document by the project without a question. The user has to name the file himself.
+- **Fix:** the project belongs to the same check; with item 96 as one plan of all outputs.
+- **Status:** open (recorded 2026-12-27). Low.
+
+### 134. The structure of a form XObject is looked up by the wrong key
+
+- **Where:** `pdfpagecontentprocessor.cpp` (about line 3782), `pdfannotation.cpp` (about line 1730) and `pdftransparencyrenderer.cpp` (about line 3414) read `/StructParent` of a form. Its marked content is found by `/StructParents` (ISO 32000-2, 14.7.5.4); `/StructParent` is for an object that is an item of the structure as a whole. A form without it takes the key of its page. A page without `/StructParents` gets the key 0 (`pdfpage.cpp`, about line 361), which belongs to another page. Found by the review of this list after the removal of the old applications (2026-12-27), read in the code, not exercised.
+- **Effect:** not an attack but a wrong result: the text of a tagged document is given to a wrong element by Extract Text by the structure and by the audio book. A redaction or a search by the structure would miss it in the same way.
+- **Fix:** `/StructParents` for the content of a form, no key when it is missing. The first file belongs to the shared code of [transparency-renderer-speed.md](transparency-renderer-speed.md).
+- **Status:** open (recorded 2026-12-27). Low (a defect rather than a weakness).
+- **Status:** waits for the new transparency renderer (owner 2026-12-27): the fix is in files which that task changes ([transparency-renderer-speed.md](transparency-renderer-speed.md)).
