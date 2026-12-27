@@ -143,19 +143,6 @@ std::vector<PDFInteger> PDFOCRSession::getPages() const
     return pages;
 }
 
-std::vector<PDFInteger> PDFOCRSession::getPagesWithResults() const
-{
-    std::vector<PDFInteger> pages;
-    for (const auto& item : m_pages)
-    {
-        if (item.second.hasResult())
-        {
-            pages.push_back(item.first);
-        }
-    }
-    return pages;
-}
-
 void PDFOCRSession::setPageResult(PDFOCRPageResult result)
 {
     const PDFInteger pageIndex = result.pageIndex;
@@ -707,11 +694,7 @@ qint64 PDFOCRSession::getEstimatedSize(const PDFOCRPageResult& page)
 
 void PDFOCRSession::setDirty(bool dirty)
 {
-    if (m_dirty != dirty)
-    {
-        m_dirty = dirty;
-        Q_EMIT dirtyChanged(dirty);
-    }
+    m_dirty = dirty;
 }
 
 void PDFOCRSession::updateWordFlags(PDFOCRWord& word) const
@@ -1707,22 +1690,6 @@ bool PDFOCRSession::moveLine(PDFInteger pageIndex, int lineId, int newIndex)
     });
 }
 
-bool PDFOCRSession::setLineBaseline(PDFInteger pageIndex, int lineId, const QLineF& baseline)
-{
-    return edit({ pageIndex }, PDFTranslationContext::tr("Change baseline"), [&]()
-    {
-        PDFOCRPageResult* page = getEditablePage(pageIndex);
-        PDFOCRLine* line = page ? page->findLine(lineId) : nullptr;
-        if (!line || baseline.isNull())
-        {
-            return false;
-        }
-
-        line->baseline = baseline;
-        return true;
-    });
-}
-
 bool PDFOCRSession::mergeLines(PDFInteger pageIndex, int firstLineId, int secondLineId, int* newLineId)
 {
     return edit({ pageIndex }, PDFTranslationContext::tr("Merge lines"), [&]()
@@ -2597,59 +2564,6 @@ std::vector<PDFInteger> PDFOCRSession::replacePreparedRecords(std::vector<Prepar
 // -------------------------------------------------------------------------
 // Review navigation
 // -------------------------------------------------------------------------
-
-std::optional<PDFOCRSession::WordReference> PDFOCRSession::findReviewItem(const std::vector<PDFInteger>& pages, const WordReference& start, bool forward) const
-{
-    // Flatten all words of the pages in reading order
-    std::vector<WordReference> items;
-    size_t startIndex = 0;
-    bool startFound = false;
-
-    for (PDFInteger pageIndex : pages)
-    {
-        const PDFOCRPageResult* page = getPage(pageIndex);
-        if (!page)
-        {
-            continue;
-        }
-
-        for (const PDFOCRWord* word : page->getWords())
-        {
-            if (start.isValid() && start.pageIndex == pageIndex && start.wordId == word->id)
-            {
-                startIndex = items.size();
-                startFound = true;
-            }
-            items.push_back(WordReference{ pageIndex, word->id });
-        }
-    }
-
-    if (items.empty())
-    {
-        return std::nullopt;
-    }
-
-    const PDFOCRReviewCriteria criteria = getReviewCriteria();
-    auto requiresReview = [&](const WordReference& reference)
-    {
-        const PDFOCRPageResult* page = getPage(reference.pageIndex);
-        const PDFOCRWord* word = page ? page->findWord(reference.wordId) : nullptr;
-        return word && PDFOCRReview::requiresReview(*word, criteria);
-    };
-
-    const size_t count = items.size();
-    size_t index = startFound ? startIndex : (forward ? count - 1 : 0);
-    for (size_t step = 0; step < count; ++step)
-    {
-        index = forward ? (index + 1) % count : (index + count - 1) % count;
-        if (requiresReview(items[index]))
-        {
-            return items[index];
-        }
-    }
-
-    return std::nullopt;
-}
 
 std::vector<int> PDFOCRSession::getReviewWords(PDFInteger pageIndex) const
 {

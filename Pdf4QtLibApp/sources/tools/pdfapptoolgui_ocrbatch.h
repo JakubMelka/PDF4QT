@@ -396,8 +396,6 @@ private:
     // The plan
     bool m_isPlanQueued = false;
     bool m_isPlanPending = false;       ///< A request is with the job
-    PDFOCRBatchSettings m_requestedSettings;
-    quint64 m_requestedGeneration = 0;
     bool m_hasPlan = false;             ///< m_plan answers the list and the settings of now
     PDFOCRBatchPlan m_plan;
     bool m_isStartRequested = false;    ///< The plan of a start is awaited

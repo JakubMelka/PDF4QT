@@ -845,19 +845,6 @@ public:
         m_section = addSection(tr("Arrange"));
     }
 
-    /// The button of the operation (tests)
-    QToolButton* getOperationButton(PDFContentArrange::Operation operation) const
-    {
-        for (const Button& button : m_buttons)
-        {
-            if (button.button && button.operation == operation && button.actionId.isEmpty())
-            {
-                return button.button;
-            }
-        }
-        return nullptr;
-    }
-
     virtual void updateCard() override
     {
         PDFAppEditContentContext* context = getContext();

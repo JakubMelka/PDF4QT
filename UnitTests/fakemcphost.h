@@ -39,8 +39,8 @@ namespace pdftest
 /// Host of the tests of Pdf4QtLibMcp (UnitTestsMcp): it records every call,
 /// cancellation and assistant event in the thread of the host; a call is
 /// finished by the handler of the test (none = an echo of the arguments in a
-/// text block), or left open (setAutoFinish(false)) for tests of progress,
-/// cancellation and streams.
+/// text block); a handler leaves it open for tests of progress, cancellation
+/// and streams.
 class FakeMcpHost : public pdf::PDFMcpHost
 {
 public:
@@ -53,7 +53,6 @@ public:
     }
 
     void setHandler(Handler handler) { m_handler = std::move(handler); }
-    void setAutoFinish(bool autoFinish) { m_isAutoFinish = autoFinish; }
 
     virtual void handleCall(const std::shared_ptr<pdf::PDFMcpCall>& call) override
     {
@@ -65,12 +64,9 @@ public:
             return;
         }
 
-        if (m_isAutoFinish)
-        {
-            pdf::PDFMcpContentBuilder builder;
-            builder.addText(QString::fromUtf8(QJsonDocument(call->getRequest().arguments).toJson(QJsonDocument::Compact)));
-            call->finish(builder.createCallResult(false));
-        }
+        pdf::PDFMcpContentBuilder builder;
+        builder.addText(QString::fromUtf8(QJsonDocument(call->getRequest().arguments).toJson(QJsonDocument::Compact)));
+        call->finish(builder.createCallResult(false));
     }
 
     virtual void callCanceled(const std::shared_ptr<pdf::PDFMcpCall>& call) override
@@ -98,7 +94,6 @@ public:
 
 private:
     Handler m_handler;
-    bool m_isAutoFinish = true;
 };
 
 }   // namespace pdftest

@@ -1275,25 +1275,6 @@ bool PDFOCRModelManager::isRuntimeSetInUse(const QString& setDirectory)
     return false;
 }
 
-QString PDFOCRModelManager::getLanguageWithoutImport(const QString& language, QString* importId) const
-{
-    const int index = language.indexOf(QChar('@'));
-    if (index == -1)
-    {
-        if (importId)
-        {
-            importId->clear();
-        }
-        return language;
-    }
-
-    if (importId)
-    {
-        *importId = language.mid(index + 1);
-    }
-    return language.left(index);
-}
-
 QStringList PDFOCRModelManager::getMissingModels(const QString& engineId, const QStringList& languages, PDFOCRModelProfile profile) const
 {
     QStringList missing;
@@ -1727,16 +1708,6 @@ void PDFOCRModelManager::setNetworkAccessManager(QNetworkAccessManager* manager)
         m_ownsNetworkAccessManager = false;
     }
     m_networkAccessManager = manager;
-}
-
-QString PDFOCRModelManager::getBuiltInSetId(const QString& engineId) const
-{
-    QFile manifestFile(m_builtInDirectory + QStringLiteral("/") + sanitizeIdentifier(engineId) + QStringLiteral("/fast/manifest.json"));
-    if (manifestFile.open(QFile::ReadOnly))
-    {
-        return QJsonDocument::fromJson(manifestFile.readAll()).object().value(QStringLiteral("setId")).toString();
-    }
-    return QString();
 }
 
 void PDFOCRModelManager::setMaximumParallelDownloads(int count)

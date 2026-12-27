@@ -26,7 +26,7 @@
 // embedded - a Type 3 font (ISO 32000-2, 9.6.4): /FontMatrix [0.001 0 0 0.001 0 0], the glyph
 // procedures "w 0 d0" and the outline filled by the nonzero winding number rule, /Encoding with
 // /Differences, /ToUnicode, a /FontDescriptor (required for a Type 3 font in Tagged PDF, ISO
-// 32000-2, 9.8.1). The outlines come from a system font as in PDFEditorFallbackFontManager; a font,
+// 32000-2, 9.8.1). The outlines come from a system font; a font,
 // which forbids embedding (fsType), is skipped.
 
 #include "pdfcontentfonts.h"
@@ -145,10 +145,6 @@ public:
 
     Family& getFamily(const PDFContentFontRequest& request);
 
-    /// The glyph of a code point from the substitute of the family, else from the cascade (only
-    /// fonts, which permit embedding); no value, when none has it
-    std::optional<Glyph> extractGlyph(Family& family, char32_t codePoint);
-
     /// Extracts a glyph from one font, which is a system font (isSystemFont); false, when it does not have it
     bool extractGlyph(const QRawFont& font, char32_t codePoint, Glyph* glyph);
 
@@ -228,9 +224,6 @@ public:
     /// reference, when createObjects gives no value or the session gives other references than the planned ones -
     /// then nothing is left in the session
     PDFObjectReference createEmbeddedVersion(PDFContentEditSession* session, const QByteArray& familyKey, size_t fontIndex);
-
-    /// The versions of the font of a version (of either kind); nullptr when the family or the font is unknown
-    const std::vector<PDFObjectReference>* getFontVersions(const Version& version) const;
 
     /// The outline of a glyph of a raw font in the glyph space of a fallback font (1000 units per em at the pixel size
     /// 1000, the y axis up): the conversion of the Type 3 glyphs and of getGlyphPath of the embedded fonts
@@ -513,25 +506,6 @@ PDFContentPath PDFContentFontProvider::Impl::getGlyphOutline(const QRawFont& fon
         path.close();
     }
     return path;
-}
-
-std::optional<PDFContentFontProvider::Impl::Glyph> PDFContentFontProvider::Impl::extractGlyph(Family& family, char32_t codePoint)
-{
-    Glyph glyph;
-    if (family.isSubstitutePermitted && extractGlyph(family.substitute, codePoint, &glyph))
-    {
-        return glyph;
-    }
-
-    for (const auto& item : getCascade())
-    {
-        if (item.second && extractGlyph(item.first, codePoint, &glyph))
-        {
-            return glyph;
-        }
-    }
-
-    return std::nullopt;
 }
 
 std::optional<std::pair<size_t, quint32>> PDFContentFontProvider::Impl::findSource(Family& family, char32_t codePoint)
@@ -1011,22 +985,6 @@ void PDFContentFontProvider::Impl::eraseDeadVersions(const PDFContentEditSession
     }
 }
 
-const std::vector<PDFObjectReference>* PDFContentFontProvider::Impl::getFontVersions(const Version& version) const
-{
-    auto familyIt = families.find(version.familyKey);
-    if (familyIt == families.end())
-    {
-        return nullptr;
-    }
-
-    const Family& family = familyIt->second;
-    if (version.isEmbedded)
-    {
-        return version.fontIndex < family.embeddedFonts.size() ? &family.embeddedFonts[version.fontIndex].versions : nullptr;
-    }
-    return version.fontIndex < family.fonts.size() ? &family.fonts[version.fontIndex].versions : nullptr;
-}
-
 QByteArray PDFContentFontProvider::Impl::createToUnicode(const std::vector<Glyph>& glyphs)
 {
     // ISO 32000-2, 9.10.3: a CMap with one-byte codes and bfchar entries of UTF-16BE values
@@ -1223,11 +1181,6 @@ PDFContentFontProvider::~PDFContentFontProvider() = default;
 std::vector<PDFContentFallbackGlyph> PDFContentFontProvider::encode(PDFContentEditSession* session, const std::u32string& codePoints, const PDFContentFontRequest& request)
 {
     std::vector<PDFContentFallbackGlyph> result(codePoints.size());
-    for (size_t i = 0; i < codePoints.size(); ++i)
-    {
-        result[i].codePoint = codePoints[i];
-    }
-
     if (!session || codePoints.size() > MAXIMUM_CODE_POINTS_OF_CALL)
     {
         return result;

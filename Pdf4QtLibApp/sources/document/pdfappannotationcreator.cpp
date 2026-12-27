@@ -978,11 +978,6 @@ PDFAppDocumentView* PDFAppAnnotationCreator::getView() const
     return m_view.data();
 }
 
-PDFAppAnnotationController* PDFAppAnnotationCreator::getController() const
-{
-    return m_controller.data();
-}
-
 PDFAppContext* PDFAppAnnotationCreator::getContext() const
 {
     return m_view ? m_view->getContext() : nullptr;
@@ -1008,18 +1003,18 @@ void PDFAppAnnotationCreator::createTools()
         return;
     }
 
-    // The engine tools without actions (E2); the application activates them and
+    // The engine tools (E2); the application activates them and
     // asks for the content of the sticky notes and web links (E3)
-    m_stickyNoteTool = new PDFCreateStickyNoteTool(proxy, toolManager, nullptr, this);
-    m_lineTool = new PDFCreateLineTypeTool(proxy, toolManager, PDFCreateLineTypeTool::Type::Line, nullptr, this);
-    m_polylineTool = new PDFCreateLineTypeTool(proxy, toolManager, PDFCreateLineTypeTool::Type::PolyLine, nullptr, this);
-    m_rectangleTool = new PDFCreateLineTypeTool(proxy, toolManager, PDFCreateLineTypeTool::Type::Rectangle, nullptr, this);
-    m_polygonTool = new PDFCreateLineTypeTool(proxy, toolManager, PDFCreateLineTypeTool::Type::Polygon, nullptr, this);
-    m_ellipseTool = new PDFCreateEllipseTool(proxy, toolManager, nullptr, this);
-    m_freehandTool = new PDFCreateFreehandCurveTool(proxy, toolManager, nullptr, this);
-    m_webLinkTool = new PDFCreateHyperlinkTool(proxy, toolManager, nullptr, this);
-    m_stampTool = new PDFCreateStampTool(proxy, toolManager, nullptr, this);
-    m_deleteTool = new PDFDeleteAnnotationTool(proxy, toolManager, nullptr, this);
+    m_stickyNoteTool = new PDFCreateStickyNoteTool(proxy, toolManager, this);
+    m_lineTool = new PDFCreateLineTypeTool(proxy, toolManager, PDFCreateLineTypeTool::Type::Line, this);
+    m_polylineTool = new PDFCreateLineTypeTool(proxy, toolManager, PDFCreateLineTypeTool::Type::PolyLine, this);
+    m_rectangleTool = new PDFCreateLineTypeTool(proxy, toolManager, PDFCreateLineTypeTool::Type::Rectangle, this);
+    m_polygonTool = new PDFCreateLineTypeTool(proxy, toolManager, PDFCreateLineTypeTool::Type::Polygon, this);
+    m_ellipseTool = new PDFCreateEllipseTool(proxy, toolManager, this);
+    m_freehandTool = new PDFCreateFreehandCurveTool(proxy, toolManager, this);
+    m_webLinkTool = new PDFCreateHyperlinkTool(proxy, toolManager, this);
+    m_stampTool = new PDFCreateStampTool(proxy, toolManager, this);
+    m_deleteTool = new PDFDeleteAnnotationTool(proxy, toolManager, this);
     m_textBoxTool = new PDFAppTextBoxTool(proxy, this);
     m_pageLinkTool = new PDFAppPageLinkTool(proxy, this);
 
@@ -1268,7 +1263,6 @@ void PDFAppAnnotationCreator::setActiveKind(PDFAppAnnotationToolKind kind)
     m_activeKind = kind;
     if (kind != PDFAppAnnotationToolKind::None)
     {
-        m_lastKind = kind;
         showToolBar(kind);
         showStatusHint(PDFAppAnnotationTools::getStatusHint(kind));
         if (m_markupBar)
@@ -2081,10 +2075,6 @@ void PDFAppAnnotationCreator::onCreationRequested(const PDFAnnotationCreationReq
             }
             break;
         }
-
-        case Kind::FreeText:
-            // The text box of the new application has its own tool and popup
-            break;
     }
 }
 

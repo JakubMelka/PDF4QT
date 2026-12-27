@@ -82,7 +82,6 @@ private slots:
     void rangeOutsideDocument();
     void cancellation();
     void hostileContent();
-    void navigatorClamp();
     void combinedDocumentViews();
     void combinedDocumentForeignResult();
     void reportPolygons();
@@ -669,33 +668,6 @@ void DiffTest::hostileContent()
         }
     }
     QVERIFY(isRectangleFound);
-}
-
-void DiffTest::navigatorClamp()
-{
-    // B175: a new, shorter result never keeps the selection of the earlier one past its end
-    const PDFDocument base = createDocument({ rect(10, 10, 10, 10) });
-    const PDFDocument three = createDocument({ rect(10, 10, 10, 10) + rect(100, 100, 10, 10) + rect(200, 200, 10, 10) + rect(300, 300, 10, 10) });
-    const PDFDocument one = createDocument({ rect(10, 10, 10, 10) + rect(100, 100, 10, 10) });
-    const PDFDiffResult threeDifferences = compare(base, three);
-    const PDFDiffResult oneDifference = compare(base, one);
-    QCOMPARE(threeDifferences.getDifferencesCount(), size_t(3));
-    QCOMPARE(oneDifference.getDifferencesCount(), size_t(1));
-
-    PDFDiffResultNavigator navigator(nullptr);
-    size_t lastSelection = 99;
-    QObject::connect(&navigator, &PDFDiffResultNavigator::selectionChanged, &navigator, [&lastSelection](size_t index) { lastSelection = index; });
-
-    navigator.setResult(&threeDifferences);
-    navigator.select(2);
-    QCOMPARE(lastSelection, size_t(2));
-    QVERIFY(!navigator.canGoNext());
-
-    navigator.setResult(&oneDifference);
-    QCOMPARE(lastSelection, size_t(0));
-    QVERIFY(navigator.isSelected());
-    QVERIFY(!navigator.canGoNext());
-    QVERIFY(!navigator.canGoPrevious());
 }
 
 void DiffTest::combinedDocumentViews()

@@ -173,6 +173,23 @@ PDFReal PDFPainterBase::getEffectiveFillingAlpha() const
     return alpha;
 }
 
+QImage PDFPainterBase::getImageWithAlpha(const QImage& image, PDFReal alpha)
+{
+    const int alphaValue = qRound(qBound(0.0, alpha, 1.0) * 255.0);
+    if (image.isNull() || alphaValue == 255)
+    {
+        return image;
+    }
+
+    // An existing alpha channel (the mask of the image) is multiplied by the new one
+    QImage alphaChannel(image.size(), QImage::Format_Alpha8);
+    alphaChannel.fill(uint(alphaValue));
+
+    QImage imageWithAlpha = image;
+    imageWithAlpha.setAlphaChannel(alphaChannel);
+    return imageWithAlpha;
+}
+
 bool PDFPainterBase::canSetBlendMode(BlendMode mode) const
 {
     // We will assume, that we can set blend mode, when
@@ -383,6 +400,10 @@ void PDFPainter::performImagePainting(const QImage& image)
         adjustedImage = m_colorConvertor.convert(qMove(adjustedImage));
     }
 
+    // Constant alpha of the graphic state (ISO 32000-2, 11.3.7.2); the last step, so the image keeps
+    // its type (bitonal) for the downscaling
+    adjustedImage = getImageWithAlpha(adjustedImage, getEffectiveFillingAlpha());
+
     QTransform imageTransform(1.0 / adjustedImage.width(), 0, 0, 1.0 / adjustedImage.height(), 0, 0);
     QTransform worldTransform = imageTransform * m_painter->worldTransform();
 
@@ -496,28 +517,9 @@ void PDFPrecompiledPageGenerator::performImagePainting(const QImage& image)
                            matrix.map(QPointF(0.5, 0.5)),
                        }, image);
 
-    if (isTransparencyGroupActive())
-    {
-        PDFReal alpha = getEffectiveFillingAlpha();
-        if (alpha != 1.0)
-        {
-            // Try to approximate transparency group using alpha channel
-            QImage imageWithAlpha = image;
-            QImage alphaChannel = imageWithAlpha.convertToFormat(QImage::Format_Alpha8);
-            uchar* bits = alphaChannel.bits();
-
-            for (qsizetype i = 0, sizeInBytes = alphaChannel.sizeInBytes(); i < sizeInBytes; ++i)
-            {
-                bits[i] *= alpha;
-            }
-
-            imageWithAlpha.setAlphaChannel(alphaChannel);
-            m_precompiledPage->addImage(imageWithAlpha);
-            return;
-        }
-    }
-
-    m_precompiledPage->addImage(image);
+    // Constant alpha of the graphic state (ISO 32000-2, 11.3.7.2), a transparency group is approximated
+    // by the alpha of its objects
+    m_precompiledPage->addImage(getImageWithAlpha(image, getEffectiveFillingAlpha()));
 }
 
 void PDFPrecompiledPageGenerator::performMeshPainting(const PDFMesh& mesh)

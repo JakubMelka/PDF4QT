@@ -29,7 +29,6 @@
 #include "pdfsnapper.h"
 #include "pdfannotation.h"
 
-#include <QDialog>
 #include <QCursor>
 #include <QKeySequence>
 #include <QList>
@@ -37,25 +36,21 @@
 
 #include <optional>
 
-class QCheckBox;
-class QLineEdit;
-
 namespace pdf
 {
 class PDFAnnotationStyleManager;
+class PDFWidgetToolDrawToken;
 
 /// Request of a tool to create an annotation, whose content the user gives
-/// (PDFToolManager::setUserInterfaceDelegated): the tool has picked the place
+/// (PDFToolManager::annotationCreationRequested): the tool has picked the place
 /// on the page and the application asks the user for the rest (the text of a
-/// sticky note, the text of a free text, the address of a hyperlink) and creates
-/// the annotation itself.
+/// sticky note, the address of a hyperlink) and creates the annotation itself.
 struct PDF4QTLIBWIDGETSSHARED_EXPORT PDFAnnotationCreationRequest
 {
     enum class Kind
     {
         StickyNote,     ///< Point, icon
-        FreeText,       ///< Rectangle, free text style, automatic resize
-        Hyperlink       ///< Rectangle, highlight mode
+        Hyperlink       ///< Rectangle
     };
 
     Kind kind = Kind::StickyNote;
@@ -67,23 +62,21 @@ struct PDF4QTLIBWIDGETSSHARED_EXPORT PDFAnnotationCreationRequest
     /// Point of a sticky note (page coordinates)
     QPointF point;
 
-    /// Rectangle of a free text or of a hyperlink (page coordinates, normalized)
+    /// Rectangle of a hyperlink (page coordinates, normalized)
     QRectF rectangle;
 
     /// Icon of a sticky note
     TextAnnotationIcon icon = TextAnnotationIcon::Comment;
-
-    /// Style of a free text and its automatic resize to the text
-    PDFFreeTextStyle freeTextStyle;
-    bool autoResizeToContents = true;
-
-    /// Highlight mode of a hyperlink
-    LinkHighlightMode highlightMode = LinkHighlightMode::Outline;
 };
 
 /// Base class for various widget tools (for example, searching, text selection,
 /// screenshots, zoom tool etc.). Each tool can have subtools (for example,
 /// screenshot tool is picking screenshot rectangle).
+///
+/// A tool is closed by PDFDeferredDeletion::retire (with its owner - the view, the part of a
+/// tool panel - or alone), also from its own signals: a retired tool is not drawn, it gets
+/// nothing of the proxy and the tool manager forgets it at once; it is deleted from the event loop,
+/// so the running call of the tool ends on whole objects.
 class PDF4QTLIBWIDGETSSHARED_EXPORT PDFWidgetTool : public QObject, public IDocumentDrawInterface
 {
     Q_OBJECT
@@ -93,7 +86,6 @@ private:
 
 public:
     explicit PDFWidgetTool(PDFDrawWidgetProxy* proxy, QObject* parent);
-    explicit PDFWidgetTool(PDFDrawWidgetProxy* proxy, QAction* action, QObject* parent);
     virtual ~PDFWidgetTool();
 
     /// Sets document, shuts down the tool, if it is active, and document
@@ -102,17 +94,14 @@ public:
     void setDocument(const PDFModifiedDocument& document);
 
     /// Sets tool as active or inactive. If tool is active, then it is processed
-    /// in draw widget proxy events (such as drawing etc.). A tool, whose proxy is
-    /// gone (the view died before the tool), is not activated any more; it can
-    /// still be deactivated and deleted.
+    /// in draw widget proxy events (such as drawing etc.). A retired tool and a tool,
+    /// whose proxy is gone (the view died before the tool), is not activated any more;
+    /// it can still be deactivated and deleted.
     /// \param active Is tool active?
     void setActive(bool active);
 
     /// Returns true, if tool is active
     bool isActive() const { return m_active; }
-
-    /// Returns action for activating/deactivating this tool
-    QAction* getAction() const { return m_action; }
 
     /// Handles shortcut override event from widget, over which tool operates
     /// \param widget Widget, over which tool operates
@@ -177,7 +166,6 @@ signals:
 
 protected:
     virtual void setActiveImpl(bool active);
-    virtual void updateActions();
 
     /// Returns currently active tool from toolstack,
     /// or nullptr, if no active tool from toolstack exists.
@@ -190,7 +178,6 @@ protected:
     PDFDrawWidgetProxy* getProxy() const { return m_proxy.data(); }
 
     /// Asks the proxy to repaint the widget; nothing, when the proxy is gone.
-    /// A receiver may delete this tool.
     void requestRepaint() const;
 
     inline void setCursor(QCursor cursor) { m_cursor = qMove(cursor); }
@@ -207,7 +194,7 @@ protected:
     static void drawCross(QPainter* painter, QRect rect, QPoint point, std::optional<int> markSize);
 
     /// Draws the cross by a color of the application (its theme, PDFViewColors::pickCross),
-    /// an invalid color draws the cross of the old applications (difference composition)
+    /// an invalid color draws the cross in the difference composition mode
     static void drawCross(QPainter* painter, QRect rect, QPoint point, std::optional<int> markSize, const QColor& color);
 
     void addTool(PDFWidgetTool* tool);
@@ -216,112 +203,17 @@ protected:
 private:
     bool m_active;
     const PDFDocument* m_document;
-    QAction* m_action;
     QPointer<PDFDrawWidgetProxy> m_proxy;   ///< The view may die before its tools: never a raw pointer
+    PDFWidgetToolDrawToken* m_drawToken = nullptr;  ///< The draw interface of an active tool at the proxy (a child)
     std::vector<PDFWidgetTool*> m_toolStack;
     std::optional<QCursor> m_cursor;
 };
 
-class PDFFindTextToolDialog : public QDialog
-{
-    Q_OBJECT
-public:
-    PDFFindTextToolDialog(PDFDrawWidgetProxy* proxy, QWidget* parent, Qt::WindowFlags f);
-
-    virtual ~PDFFindTextToolDialog() override = default;
-    virtual bool event(QEvent* event) override;
-
-signals:
-    void goToFirstResult();
-    void goToLastResult();
-
-protected:
-    virtual void paintEvent(QPaintEvent* event) override;
-
-private:
-    PDFDrawWidgetProxy* m_proxy;
-};
-
-/// Simple tool for find text in PDF document. It is much simpler than advanced
-/// search and can't search using regular expressions.
-// TODO(remove-old-apps): the tool and its dialog (PDFFindTextToolDialog) go - the new application searches by its search panel (PDFDocumentTextSearch)
-class PDFFindTextTool : public PDFWidgetTool
-{
-    Q_OBJECT
-
-private:
-    using BaseClass = PDFWidgetTool;
-
-public:
-    /// Construct new text search tool
-    /// \param proxy Draw widget proxy
-    /// \param prevAction Action for navigating to previous result
-    /// \param nextAction Action for navigating to next result
-    /// \param parent Parent object
-    /// \param parentDialog Paret dialog for tool dialog
-    explicit PDFFindTextTool(PDFDrawWidgetProxy* proxy, QAction* prevAction, QAction* nextAction, QObject* parent, QWidget* parentDialog);
-
-    virtual void drawPage(QPainter* painter,
-                          PDFInteger pageIndex,
-                          const PDFPrecompiledPage* compiledPage,
-                          PDFTextLayoutGetter& layoutGetter,
-                          const QTransform& pagePointToDevicePointMatrix,
-                          const PDFColorConvertor& convertor,
-                          QList<PDFRenderError>& errors) const override;
-
-protected:
-    virtual void setActiveImpl(bool active) override;
-    virtual void updateActions() override;
-
-private:
-    void onSearchText();
-    void onActionFirst();
-    void onActionLast();
-    void onActionPrevious();
-    void onActionNext();
-    void onDialogRejected();
-
-    void setCurrentResultIndex(size_t index);
-    void performSearch();
-    void updateResultsUI();
-    void updateTitle();
-    void clearResults();
-    void goToCurrentResult();
-
-    QAction* m_prevAction;
-    QAction* m_nextAction;
-    QWidget* m_parentDialog;
-
-    PDFFindTextToolDialog* m_dialog;
-    QCheckBox* m_caseSensitiveCheckBox;
-    QCheckBox* m_wholeWordsCheckBox;
-    QLineEdit* m_findTextEdit;
-    QPushButton* m_previousButton;
-    QPushButton* m_nextButton;
-
-    QString m_savedText;
-    bool m_savedIsCaseSensitive = false;
-    bool m_savedIsWholeWords = false;
-
-    pdf::PDFTextSelection getTextSelection() const { return m_textSelection.get(this, &PDFFindTextTool::getTextSelectionImpl); }
-    pdf::PDFTextSelection getTextSelectionImpl() const;
-    pdf::PDFTextSelection getTextSelectionSelectedResultOnly() const;
-
-    struct SearchParameters
-    {
-        QString phrase;
-        bool isCaseSensitive = false;
-        bool isWholeWordsOnly = false;
-        bool isSearchFinished = false;
-    };
-
-    SearchParameters m_parameters;
-    pdf::PDFFindResults m_findResults;
-    size_t m_selectedResultIndex;
-    mutable pdf::PDFCachedItem<pdf::PDFTextSelection> m_textSelection;
-};
-
-/// Tool for selection of text in document
+/// Tool for selection of text in document. Links stay clickable while the tool is
+/// active: a press of the left button without modifiers on a link
+/// (PDFWidgetAnnotationManager::getLinkActionAt) is not taken by the tool, the
+/// annotation manager gets it and follows the link at the release; a selection
+/// starts elsewhere.
 class PDF4QTLIBWIDGETSSHARED_EXPORT PDFSelectTextTool : public PDFWidgetTool
 {
     Q_OBJECT
@@ -332,12 +224,8 @@ private:
 public:
     /// Construct new text selection tool
     /// \param proxy Draw widget proxy
-    /// \param action Tool activation action
-    /// \param copyTextAction Copy text action
-    /// \param selectAllAction Select all text action
-    /// \param deselectAction Deselect text action
     /// \param parent Parent object
-    explicit PDFSelectTextTool(PDFDrawWidgetProxy* proxy, QAction* action, QAction* copyTextAction, QAction* selectAllAction, QAction* deselectAction, QObject* parent);
+    explicit PDFSelectTextTool(PDFDrawWidgetProxy* proxy, QObject* parent);
 
     virtual void drawPage(QPainter* painter,
                           PDFInteger pageIndex,
@@ -372,15 +260,6 @@ public:
     /// Some text is selected
     bool hasSelection() const { return !m_textSelection.isEmpty(); }
 
-    /// Links stay clickable while the tool is active: a press of the left button
-    /// without modifiers on a link (PDFWidgetAnnotationManager::getLinkActionAt) is
-    /// not taken by the tool, the annotation manager gets it and follows the link
-    /// at the release; a selection starts elsewhere. Off by default (the tools take
-    /// every press before the annotations, as the old applications expect).
-    // TODO(remove-old-apps): links are always clickable - the switch and the old behavior (the tool takes every press) go
-    bool isLinksClickable() const { return m_isLinksClickable; }
-    void setLinksClickable(bool linksClickable) { m_isLinksClickable = linksClickable; }
-
     /// Annotations stay selectable and editable while the tool is active: a press of
     /// the left button over a selectable annotation, a handle or a point of the
     /// selection, or with Ctrl / Shift on a page (rubber band) -
@@ -391,9 +270,8 @@ public:
     /// the annotation manager handles its keys while this tool is active
     /// (PDFWidgetAnnotationManager::isToolActive). A press on a field of a form
     /// (PDFWidgetFormManager::isEditorAt) goes to the form manager in this mode too.
-    /// Off by default (the old applications select annotations only without an
-    /// active tool).
-    // TODO(remove-old-apps): annotations are always selectable with the text tool - the switch goes
+    /// On by default; the application turns it off while the selected text becomes a
+    /// text markup (a drag over a marked text marks it again instead of moving the markup).
     bool isAnnotationsSelectable() const { return m_isAnnotationsSelectable; }
     void setAnnotationsSelectable(bool annotationsSelectable);
 
@@ -409,13 +287,9 @@ signals:
 
 protected:
     virtual void setActiveImpl(bool active) override;
-    virtual void updateActions() override;
 
 private:
     void updateCursor();
-    void onActionCopyText();
-    void onActionSelectAll();
-    void onActionDeselect();
     void setSelection(pdf::PDFTextSelection&& textSelection);
 
     struct SelectionInfo
@@ -424,14 +298,10 @@ private:
         QPointF selectionStartPoint;
     };
 
-    QAction* m_copyTextAction;
-    QAction* m_selectAllAction;
-    QAction* m_deselectAction;
     pdf::PDFTextSelection m_textSelection;
     SelectionInfo m_selectionInfo;
     bool m_isCursorOverText;
-    bool m_isLinksClickable = false;
-    bool m_isAnnotationsSelectable = false;
+    bool m_isAnnotationsSelectable = true;
     bool m_isCursorOverAnnotation = false;
 
     /// Returns true, if a press at the position belongs to the annotation manager (setAnnotationsSelectable)
@@ -449,15 +319,15 @@ private:
 public:
     /// Constructs new magnifier tool
     /// \param proxy Draw widget proxy
-    /// \param action Tool activation action
     /// \param parent Parent object
-    explicit PDFMagnifierTool(PDFDrawWidgetProxy* proxy, QAction* action, QObject* parent);
+    explicit PDFMagnifierTool(PDFDrawWidgetProxy* proxy, QObject* parent);
 
     virtual void mousePressEvent(QWidget* widget, QMouseEvent* event) override;
     virtual void mouseReleaseEvent(QWidget* widget, QMouseEvent* event) override;
     virtual void mouseMoveEvent(QWidget* widget, QMouseEvent* event) override;
     virtual void drawPostRendering(QPainter* painter, QRect rect) const override;
 
+    /// Diameter of the circle of the magnifier [pixels of the widget]
     int getMagnifierSize() const;
     void setMagnifierSize(int magnifierSize);
 
@@ -488,7 +358,7 @@ private:
     /// the magnifier must never trigger the magnifier again.
     mutable bool m_isDrawing;
 
-    int m_magnifierSize;
+    int m_magnifierSize;    ///< Diameter of the circle
     PDFReal m_magnifierZoom;
 };
 
@@ -504,7 +374,6 @@ public:
 
     enum class Mode
     {
-        Pages,      ///< Pick whole single page
         Points,     ///< Pick points
         Rectangles, ///< Pick rectangles
         Images      ///< Pick images
@@ -533,17 +402,8 @@ public:
     PDFInteger getPageIndex() const { return m_pageIndex; }
     const std::vector<QPointF>& getPickedPoints() const { return m_pickedPoints; }
 
-    /// Returns keyboard modifiers of the mouse event, which picked the last point.
-    Qt::KeyboardModifiers getLastPickModifiers() const { return m_lastPickModifiers; }
-
     static QPointF getStaticOrthogonalPoint(const QPointF& referencePoint, const QPointF& originalPoint);
     QPointF getOrthogonalPoint(const QPointF& originalPoint) const;
-
-    /// Sets custom snap points for given page. If points on page aren't currently picked,
-    /// function does nothing. Snap data are not updated.
-    /// \param pageIndex pageIndex
-    /// \param snapPoints Custom snap points
-    void setCustomSnapPoints(PDFInteger pageIndex, const std::vector<QPointF>& snapPoints);
 
     /// Enables snapping to annotation geometry.
     /// \param snapToAnnotations Snap to annotation geometry
@@ -556,24 +416,12 @@ public:
     /// \param drawSelectionRectangle Draw selection rectangle?
     void setDrawSelectionRectangle(bool drawSelectionRectangle);
 
-    QColor getSelectionRectangleColor() const;
-
-    /// Sets color of the selection rectangle.
-    /// \param selectionRectangleColor Color of the selection rectangle
-    /// \param isAnnotationColor If true, then the color is a color of an annotation, which
-    ///        will be created from the selection - it is then color adjusted only when the
-    ///        color adjustment of annotations is turned on, so the preview and the created
-    ///        annotation have the same color. If false, the color is a color of the page
-    ///        content or just a selection marker, and it is adjusted always.
-    void setSelectionRectangleColor(QColor selectionRectangleColor, bool isAnnotationColor = false);
-
     void makeLastPointOrthogonal();
 
 signals:
     void pointPicked(pdf::PDFInteger pageIndex, QPointF pagePoint);
     void rectanglePicked(pdf::PDFInteger pageIndex, QRectF pageRectangle);
     void imagePicked(const QImage& image);
-    void pagePicked(pdf::PDFInteger pageIndex);
 
 protected:
     virtual void setActiveImpl(bool active) override;
@@ -581,19 +429,17 @@ protected:
 private:
     void buildSnapData();
 
-    /// Returns color adjusted color of the selection rectangle. See setSelectionRectangleColor.
+    /// Returns the color of the selection rectangle (of the snapped image) - a marker over the
+    /// page, so it is adjusted always
     /// \param convertor Color convertor of the page content
-    QColor getAdjustedSelectionRectangleColor(const PDFColorConvertor& convertor) const;
+    static QColor getSelectionRectangleColor(const PDFColorConvertor& convertor);
 
     Mode m_mode;
     PDFSnapper m_snapper;
     QPointF m_mousePosition;
     PDFInteger m_pageIndex;
     std::vector<QPointF> m_pickedPoints;
-    Qt::KeyboardModifiers m_lastPickModifiers;
     bool m_drawSelectionRectangle;
-    QColor m_selectionRectangleColor;
-    bool m_isSelectionRectangleAnnotationColor;
     bool m_hideLargeCross;
     bool m_snapToAnnotations;
 };
@@ -610,9 +456,8 @@ private:
 public:
     /// Construct new table selection tool
     /// \param proxy Draw widget proxy
-    /// \param action Tool activation action
     /// \param parent Parent object
-    explicit PDFSelectTableTool(PDFDrawWidgetProxy* proxy, QAction* action, QObject* parent);
+    explicit PDFSelectTableTool(PDFDrawWidgetProxy* proxy, QObject* parent);
 
     virtual void drawPage(QPainter* painter,
                           PDFInteger pageIndex,
@@ -667,9 +512,8 @@ private:
 public:
     /// Constructs new screenshot tool
     /// \param proxy Draw widget proxy
-    /// \param action Tool activation action
     /// \param parent Parent object
-    explicit PDFScreenshotTool(PDFDrawWidgetProxy* proxy, QAction* action, QObject* parent);
+    explicit PDFScreenshotTool(PDFDrawWidgetProxy* proxy, QObject* parent);
 
 protected:
     virtual void setActiveImpl(bool active) override;
@@ -692,13 +536,11 @@ private:
 public:
     /// Constructs new extract image tool
     /// \param proxy Draw widget proxy
-    /// \param action Tool activation action
     /// \param parent Parent object
-    explicit PDFExtractImageTool(PDFDrawWidgetProxy* proxy, QAction* action, QObject* parent);
+    explicit PDFExtractImageTool(PDFDrawWidgetProxy* proxy, QObject* parent);
 
 protected:
     virtual void setActiveImpl(bool active) override;
-    virtual void updateActions() override;
 
 private:
     void onImagePicked(const QImage& image);
@@ -708,7 +550,7 @@ private:
 
 /// Manager used for managing tools, their activity, availability
 /// and other settings. It also defines a predefined set of tools,
-/// available for various purposes (text searching, magnifier tool etc.)
+/// available for various purposes (text selection, magnifier tool etc.)
 class PDF4QTLIBWIDGETSSHARED_EXPORT PDFToolManager : public QObject, public IDrawWidgetInputInterface
 {
     Q_OBJECT
@@ -717,32 +559,8 @@ private:
     using BaseClass = QObject;
 
 public:
-    struct Actions
-    {
-        QAction* findPrevAction = nullptr;  ///< Action for navigating to previous result
-        QAction* findNextAction = nullptr;  ///< Action for navigating to next result
-        QAction* selectTextToolAction = nullptr;
-        QAction* selectTableToolAction = nullptr;
-        QAction* selectAllAction = nullptr;
-        QAction* deselectAction = nullptr;
-        QAction* copyTextAction = nullptr;
-        QAction* magnifierAction = nullptr;
-        QAction* screenshotToolAction = nullptr;
-        QAction* extractImageAction = nullptr;
-    };
-
-    /// Construct new text search tool
-    /// \param proxy Draw widget proxy
-    /// \param actions Actions
-    /// \param parent Parent object
-    /// \param parentDialog Paret dialog for tool dialog
-    // TODO(remove-old-apps): the constructor with the actions, PDFToolManager::Actions and the find dialog (PDFFindTextTool) go - the new application drives the tools by its commands
-    explicit PDFToolManager(PDFDrawWidgetProxy* proxy, Actions actions, QObject* parent, QWidget* parentDialog);
-
-    /// Constructs the tool manager without actions and without the find dialog
-    /// (the new application: the commands of the application drive the tools by
-    /// setActiveTool and by the functions of the tools; getFindTextTool returns
-    /// nullptr). The tools never touch an action, when they have none.
+    /// Constructs the tool manager with the predefined tools. The commands of the application
+    /// drive the tools by setActiveTool and by the functions of the tools.
     /// \param proxy Draw widget proxy
     /// \param parent Parent object
     explicit PDFToolManager(PDFDrawWidgetProxy* proxy, QObject* parent);
@@ -753,9 +571,6 @@ public:
 
     enum PredefinedTools
     {
-        PickPageTool,
-        PickRectangleTool,
-        FindTextTool,
         SelectTextTool,
         SelectTableTool,
         MagnifierTool,
@@ -770,29 +585,15 @@ public:
     /// Sets the predefined tool active (ToolEnd = no tool is active)
     void setActiveTool(PredefinedTools tool);
 
-    /// Returns the predefined tool (nullptr for ToolEnd and for the find tool of
-    /// the manager without actions)
+    /// Returns the predefined tool (nullptr for ToolEnd)
     PDFWidgetTool* getPredefinedTool(PredefinedTools tool) const;
 
     /// Adds a new tool to tool manager
     void addTool(PDFWidgetTool* tool);
 
-    /// Picks rectangle, if rectangle is successfully picked,
-    /// then callback is called.
-    /// \param callback Callback function
-    void pickRectangle(std::function<void(PDFInteger, QRectF)> callback);
-
-    /// Picks page, if page is successfully picked,
-    /// then callback is called.
-    /// \param callback Callback function
-    void pickPage(std::function<void(PDFInteger)> callback);
-
     /// Returns first active tool from tool set. If no tool is active,
     /// then nullptr is returned.
     PDFWidgetTool* getActiveTool() const;
-
-    /// Returns find text tool
-    PDFFindTextTool* getFindTextTool() const;
 
     /// Returns magnifier tool
     PDFMagnifierTool* getMagnifierTool() const;
@@ -854,40 +655,17 @@ public:
     virtual QString getTooltip() const override { return QString(); }
     virtual int getInputPriority() const override { return ToolPriority; }
 
-    /// The tools ask the application for the content of a created annotation instead
-    /// of showing their own dialogs: the sticky note, free text and hyperlink tools
-    /// emit annotationCreationRequested with the picked place (the tool is deactivated
-    /// then, as after a creation by its dialog, unless setCreationToolsPersistent) and the application creates the
-    /// annotation. Off by default (the tools show QInputDialog / QDialog).
-    // TODO(remove-old-apps): the delegation becomes the only behavior - the switch and the dialogs of the tools go
-    void setUserInterfaceDelegated(bool delegated) { m_isUserInterfaceDelegated = delegated; }
-    bool isUserInterfaceDelegated() const { return m_isUserInterfaceDelegated; }
-
-    /// The creation tools (sticky note, free text, hyperlink, link to a page, line,
-    /// polyline, polygon, rectangle, ellipse, freehand curve, stamp) stay active after
-    /// they have created an annotation (or asked the application for it -
-    /// setUserInterfaceDelegated): the user creates further annotations until he turns
-    /// the tool off (Escape, another tool). The link to a page is active again after
-    /// its target has been picked. Off by default - the tool is turned off after one
-    /// annotation, as in the old applications.
-    // TODO(remove-old-apps): the creation tools always stay active until Escape - the switch and the deactivation after
-    // one annotation go
-    void setCreationToolsPersistent(bool persistent) { m_isCreationToolsPersistent = persistent; }
-    bool isCreationToolsPersistent() const { return m_isCreationToolsPersistent; }
-
-    /// The shape tools create the annotations, which the specification intends: the
-    /// rectangle tool a Square annotation (instead of a closed Polygon) and the
-    /// freehand curve tool an Ink annotation (instead of a PolyLine). Off by default -
-    /// Polygon and PolyLine, as in the old applications.
-    // TODO(remove-old-apps): Square and Ink become the only annotations of the tools - the switch and the Polygon / PolyLine path go
-    void setSpecificationShapeTypes(bool specificationShapeTypes) { m_isSpecificationShapeTypes = specificationShapeTypes; }
-    bool isSpecificationShapeTypes() const { return m_isSpecificationShapeTypes; }
+    // The creation tools (sticky note, hyperlink, line, polyline, polygon, rectangle, ellipse,
+    // freehand curve, stamp) stay active after they have created an annotation (or asked the
+    // application for it): the user creates further annotations until he turns the tool off
+    // (Escape, another tool).
 
 signals:
-    /// A tool asks the application to create an annotation (setUserInterfaceDelegated).
+    /// A tool (sticky note, hyperlink) asks the application to create an annotation: it has
+    /// picked the place, the user gives the rest.
     /// It is emitted from the handling of a mouse event of the tool; the receiver must
     /// not open a modal dialog synchronously and must not delete the tool or the
-    /// manager synchronously (queue it, deleteLater).
+    /// manager synchronously (it retires them, PDFDeferredDeletion::retire).
     /// \param request Request
     void annotationCreationRequested(const pdf::PDFAnnotationCreationRequest& request);
 
@@ -909,35 +687,29 @@ signals:
     void activeToolChanged(pdf::PDFWidgetTool* tool);
 
 private:
-    void createPredefinedTools(PDFDrawWidgetProxy* proxy, const Actions& actions, QWidget* parentDialog, bool createFindTool);
     void notifyActiveTool();
     void onToolActivityChanged(bool active);
-    void onToolActionTriggered(bool checked);
-    void onRectanglePicked(PDFInteger pageIndex, QRectF pageRectangle);
-    void onPagePicked(PDFInteger pageIndex);
 
-    /// Ends the picking of a rectangle / page (the pick tool is turned off)
-    void finishPicking(PredefinedTools pickTool);
+    /// A tool is retired (PDFLifetimeNotifier::aboutToBeDeleted), while the manager stays: it is
+    /// forgotten at once, the listeners learn that no tool is active. A manager retired with
+    /// its tools (the view closes) keeps them until they are destroyed and says nothing.
+    void onToolRetired(QObject* object);
 
-    /// A tool of the application has been destroyed (deleteLater from the slot of
-    /// its request) - only its pointer is forgotten. Deactivate a tool, before it
-    /// is destroyed.
+    /// A tool of the application has been destroyed - only its pointer is forgotten
     void onToolDestroyed(QObject* object);
+
+    /// The tools at this moment; a signal of a tool may remove another one from the manager (isRegistered)
+    std::vector<PDFWidgetTool*> getTools() const { return std::vector<PDFWidgetTool*>(m_tools.cbegin(), m_tools.cend()); }
+    bool isRegistered(PDFWidgetTool* tool) const { return m_tools.count(tool) > 0; }
 
     std::set<PDFWidgetTool*> m_tools;
     std::map<QObject*, PDFWidgetTool*> m_toolObjects;
     std::array<PDFWidgetTool*, ToolEnd> m_predefinedTools;
-    std::map<QAction*, PDFWidgetTool*> m_actionsToTools;
-    std::function<void(PDFInteger, QRectF)> m_pickRectangleCallback;
-    std::function<void(PDFInteger)> m_pickPageCallback;
 
     /// Depth of the changes of the activity in progress (activeToolChanged is
     /// emitted by the outermost one) and the tool of the last emission
     int m_activityChangeNesting = 0;
     PDFWidgetTool* m_notifiedActiveTool = nullptr;
-    bool m_isUserInterfaceDelegated = false;
-    bool m_isCreationToolsPersistent = false;
-    bool m_isSpecificationShapeTypes = false;
 };
 
 }   // namespace pdf

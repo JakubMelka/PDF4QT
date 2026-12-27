@@ -102,7 +102,7 @@ public:
 
     bool operator==(const PDFImagePageLayout&) const = default;
 
-    /// The layout of the image pages of today (Merge, PageMaster): the part \p imageClip of the
+    /// The layout of the image pages of Merge: the part \p imageClip of the
     /// image fills the whole page of \p stretchedPageSize (empty = by the resolution of the
     /// image); the orientation keeps the given size
     static PDFImagePageLayout createStretched(QSizeF stretchedPageSize, QRectF imageClip);
@@ -138,13 +138,13 @@ public:
 };
 
 /// Pages made of images (plan of step 2 of phase 2, 5.3, R15, owner answer Q6): the one
-/// place, which turns an image file into a page. Merge and the old PageMaster use it,
-/// Images to PDF and Add Image as Page will add a layout on the page.
+/// place, which turns an image file into a page. Merge uses it, Images to PDF and Add Image
+/// as Page add a layout on the page.
 ///
 ///  - Every format of QImageReader; the first frame of an animated image, every frame of
 ///    a multi-page TIFF (at most MAXIMUM_FRAME_COUNT). A frame, whose header has more pixels
 ///    than MAXIMUM_PIXEL_COUNT, is refused before it is decoded, and Qt decodes under its
-///    allocation limit (SECURITY_TODO 2); an already decoded image (the clipboard, PageMaster)
+///    allocation limit (SECURITY_TODO 2); an already decoded image (the clipboard)
 ///    has the same limit of its pixels. A frame waiting for its page is compacted (coded,
 ///    its pixels freed); the frames of a file are read by one reader (readFrames).
 ///  - The size of the page by the resolution of the image (Q6): pixels / dpi x 72 points.
@@ -246,7 +246,7 @@ public:
     static bool readFrames(const QByteArray& data, const QByteArray& format, const std::vector<int>& frameIndices, double dotsPerInch,
                            const PDFOperationControl* control, std::vector<Frame>* frames, QString* errorMessage);
 
-    /// A frame of a decoded image (the clipboard, PageMaster); its resolution is the one of an
+    /// A frame of a decoded image (the clipboard); its resolution is the one of an
     /// image without it, unless \p dotsPerInch is valid
     static std::optional<Frame> createFrame(const QImage& image, double dotsPerInch, QString* errorMessage);
 

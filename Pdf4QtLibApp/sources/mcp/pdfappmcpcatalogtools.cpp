@@ -3092,7 +3092,6 @@ private:
             const PDFAppMcpClientInfo client = PDFAppMcpHost::getClientInfo(call->getRequest().client);
             PDFAppMcpCommitInfo info;
             info.document = document;
-            info.clientName = client.displayName;
             info.clientNameRaw = call->getRequest().client.clientName;
             info.text = undoDescription;
             info.version = document->getVersion();

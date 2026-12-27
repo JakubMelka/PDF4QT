@@ -160,7 +160,7 @@ int PDFToolRenderBase::execute(const PDFToolOptions& options)
 
     QString errorMessage;
     Options optionFlags = getOptionsFlags();
-    if (!options.imageExportSettings.validate(&errorMessage, false, optionFlags.testFlag(ImageExportSettingsFiles), optionFlags.testFlag(ImageExportSettingsResolution)))
+    if (!options.imageExportSettings.validate(&errorMessage, optionFlags.testFlag(ImageExportSettingsFiles), optionFlags.testFlag(ImageExportSettingsResolution)))
     {
         PDFConsole::writeError(errorMessage, options.outputCodec);
         return ErrorInvalidArguments;
@@ -272,8 +272,7 @@ int PDFToolRenderBase::execute(const PDFToolOptions& options)
                                           options.renderEngine, nullptr);
 
     // renderError is emitted in the threads of the rasterizers and the command has no event
-    // loop: the direct connection stays (the signal is kept for the old Editor, whose dialog
-    // takes it queued). The errors are collected under a lock - two rasterizers may report
+    // loop: the direct connection stays. The errors are collected under a lock - two rasterizers may report
     // at once, also the errors of one page (its vector is not thread-safe).
     QMutex errorMutex;
     auto onRenderError = [this, &errorMutex](pdf::PDFInteger pageIndex, pdf::PDFRenderError error)

@@ -157,21 +157,15 @@ public:
         return builder.build();
     }
 
-    /// The comparison of the old Diff (the thin wrapper start, synchronous)
+    /// The comparison of all pages of the documents
     static pdf::PDFDiffResult compare(const pdf::PDFDocument& original, const pdf::PDFDocument& revised)
     {
-        pdf::PDFDiff diff(nullptr);
-        diff.setOption(pdf::PDFDiff::Asynchronous, false);
-        diff.setLeftDocument(&original);
-        diff.setRightDocument(&revised);
         pdf::PDFClosedIntervalSet originalPages;
         originalPages.addInterval(0, pdf::PDFInteger(original.getCatalog()->getPageCount()) - 1);
         pdf::PDFClosedIntervalSet revisedPages;
         revisedPages.addInterval(0, pdf::PDFInteger(revised.getCatalog()->getPageCount()) - 1);
-        diff.setPagesForLeftDocument(originalPages);
-        diff.setPagesForRightDocument(revisedPages);
-        diff.start();
-        return diff.getResult();
+        const pdf::PDFDiff::Options options = { pdf::PDFDiff::PC_Text, pdf::PDFDiff::PC_VectorGraphics, pdf::PDFDiff::PC_Images, pdf::PDFDiff::CompareWords };
+        return pdf::PDFDiff::compare(&original, &revised, originalPages, revisedPages, options, nullptr, nullptr);
     }
 
     /// The combined document of Side by Side built by hand: the original pages, then the revised ones

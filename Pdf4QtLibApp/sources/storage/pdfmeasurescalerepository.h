@@ -142,6 +142,7 @@ public:
     PDFDatabaseError markDocumentScaleUsed(const QString& path, const QByteArray& documentId);
 
     /// Forgets the scale of the document
+    /// (the user interface is planned)
     PDFDatabaseError removeDocumentScale(const QString& path, const QByteArray& documentId);
 
 private:

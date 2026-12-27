@@ -450,7 +450,7 @@ QByteArray McpTestClient::buildRequest(const QByteArray& method, const QByteArra
 {
     QList<QPair<QByteArray, QByteArray>> all;
     const QByteArray host = m_host.contains(QLatin1Char(':')) ? ('[' + m_host.toLatin1() + ']') : m_host.toLatin1();
-    all.append(qMakePair(QByteArrayLiteral("Host"), m_hostHeader.isEmpty() ? (host + ':' + QByteArray::number(m_port)) : m_hostHeader));
+    all.append(qMakePair(QByteArrayLiteral("Host"), host + ':' + QByteArray::number(m_port)));
     all.append(qMakePair(QByteArrayLiteral("Accept"), QByteArrayLiteral("application/json, text/event-stream")));
     if (method == "POST")
     {

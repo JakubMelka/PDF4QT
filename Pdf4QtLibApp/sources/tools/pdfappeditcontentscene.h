@@ -258,10 +258,6 @@ public:
     /// (R6-22: a coordinate of 10^12 does not make the scroll bars useless)
     static constexpr qreal CONTENT_REACH = 2.0;
 
-    /// The context of the scene (nullptr when it is gone). Out of line: the header of the context includes the view,
-    /// which includes this header, and QPointer<T>::data needs the whole type T.
-    PDFAppEditContentContext* getContext() const;
-
     /// What the items give to the display queries of the core (the document, the color management)
     PDFContentDisplayContext getDisplayContext() const;
 
@@ -548,7 +544,6 @@ private:
     std::vector<PDFContentNodeReference> m_queuedTypingEnds;    ///< R10-17: typingEnded queued for removed texts
     std::vector<QGraphicsItem*> m_overlays;
     PDFContentContainerKey m_containerKey;          ///< The container of the items: the edited container (the page, or the form / pattern cell of the innermost level)
-    quint64 m_containerVersion = 0;                 ///< Its version the items show (0 = none)
     PDFContentContainerKey m_pageKey;               ///< Stage E4: the page shown (the pictures of the images are kept per page)
     QGraphicsItem* m_backdropRoot = nullptr;        ///< Stage E4: the parent of the items of the backdrop (below the content root)
     std::optional<QPainterPath> m_contentClip;      ///< Stage E4: getContentClip (the coordinates of the scene)

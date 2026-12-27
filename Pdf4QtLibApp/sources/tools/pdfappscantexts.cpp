@@ -583,11 +583,6 @@ QString PDFAppScanTexts::getConfirmRefusal(const PDFAppScanWorkspace* workspace)
     return workspace->getPages().empty() ? tr("Scan a page first") : QString();
 }
 
-QString PDFAppScanTexts::getStatusText(const PDFAppScanWorkspace* workspace)
-{
-    return getStatusText(workspace, PDFAppScanDestination());
-}
-
 QString PDFAppScanTexts::getStatusText(const PDFAppScanWorkspace* workspace, const PDFAppScanDestination& destination)
 {
     using Phase = PDFAppScanWorkspace::Phase;

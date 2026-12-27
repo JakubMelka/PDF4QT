@@ -23,6 +23,7 @@
 #include "pdfdrawwidget.h"
 #include "pdfdrawspacecontroller.h"
 #include "pdfcompiler.h"
+#include "pdfdeferreddeletion.h"
 #include "pdfwidgettool.h"
 #include "pdfannotation.h"
 #include "pdfwidgetannotation.h"
@@ -98,13 +99,7 @@ bool PDFWidget::event(QEvent* event)
             // the zoom) calculated for the previous screen.
             if (m_proxy)
             {
-                // A receiver of drawSpaceChanged of the proxy can delete the widget
-                QPointer<PDFWidget> self(this);
                 m_proxy->update();
-                if (!self)
-                {
-                    return true;
-                }
             }
             break;
         }
@@ -118,14 +113,14 @@ bool PDFWidget::event(QEvent* event)
 
 bool PDFWidget::focusNextPrevChild(bool next)
 {
-    // The move of the focus commits the edited form field: the application may
-    // delete this widget from the change of the document
-    QPointer<PDFWidget> self(this);
     if (m_formManager && m_formManager->focusNextPrevFormField(next))
     {
         return true;
     }
-    if (!self)
+
+    // The move of the focus commits the edited form field: the application may close the view
+    // from the change of the document, the focus has left the retired widget then
+    if (PDFDeferredDeletion::isRetired(this))
     {
         return true;
     }
@@ -135,13 +130,7 @@ bool PDFWidget::focusNextPrevChild(bool next)
 
 void PDFWidget::setDocument(const PDFModifiedDocument& document, std::vector<PDFSignatureVerificationResult> signatureVerificationResult)
 {
-    // A receiver of drawSpaceChanged of the proxy can delete the widget
-    QPointer<PDFWidget> self(this);
     m_proxy->setDocument(document, std::move(signatureVerificationResult));
-    if (!self)
-    {
-        return;
-    }
     m_pageRenderingErrors.clear();
     m_drawWidget->getWidget()->update();
 }
@@ -215,28 +204,12 @@ void PDFWidget::onPageImageChanged(bool all, const std::vector<PDFInteger>& page
     }
 }
 
-void PDFWidget::onSceneActiveStateChanged(bool)
-{
-    Q_EMIT sceneActivityChanged();
-}
-
 void PDFWidget::removeInputInterface(IDrawWidgetInputInterface* inputInterface)
 {
     auto it = std::find(m_inputInterfaces.begin(), m_inputInterfaces.end(), inputInterface);
     if (it != m_inputInterfaces.end())
     {
         m_inputInterfaces.erase(it);
-    }
-
-    PDFPageContentScene* scene = dynamic_cast<PDFPageContentScene*>(inputInterface);
-    if (scene)
-    {
-        auto itScene = std::find(m_scenes.begin(), m_scenes.end(), inputInterface);
-        if (itScene != m_scenes.end())
-        {
-            m_scenes.erase(itScene);
-            disconnect(scene, &PDFPageContentScene::sceneActiveStateChanged, this, &PDFWidget::onSceneActiveStateChanged);
-        }
     }
 }
 
@@ -246,27 +219,7 @@ void PDFWidget::addInputInterface(IDrawWidgetInputInterface* inputInterface)
     {
         m_inputInterfaces.push_back(inputInterface);
         std::sort(m_inputInterfaces.begin(), m_inputInterfaces.end(), IDrawWidgetInputInterface::Comparator());
-
-        PDFPageContentScene* scene = dynamic_cast<PDFPageContentScene*>(inputInterface);
-        if (scene)
-        {
-            m_scenes.push_back(scene);
-            connect(scene, &PDFPageContentScene::sceneActiveStateChanged, this, &PDFWidget::onSceneActiveStateChanged);
-        }
     }
-}
-
-bool PDFWidget::isAnySceneActive(PDFPageContentScene* sceneToSkip) const
-{
-    for (PDFPageContentScene* scene : m_scenes)
-    {
-        if (scene->isActive() && scene != sceneToSkip)
-        {
-            return true;
-        }
-    }
-
-    return false;
 }
 
 PDFWidgetFormManager* PDFWidget::getFormManager() const
@@ -284,13 +237,14 @@ void PDFWidget::setFormManager(PDFWidgetFormManager* formManager)
 void PDFWidget::setToolManager(PDFToolManager* toolManager)
 {
     removeInputInterface(m_toolManager);
+    disconnect(m_activeToolConnection);
     m_toolManager = toolManager;
     addInputInterface(m_toolManager);
 
     // The cursor follows a tool switched by the keyboard or a menu without a move of the mouse
     if (m_toolManager)
     {
-        connect(m_toolManager, &PDFToolManager::activeToolChanged, this, &PDFWidget::onActiveToolChanged, Qt::UniqueConnection);
+        m_activeToolConnection = PDFDeferredDeletion::connect(m_toolManager, &PDFToolManager::activeToolChanged, this, &PDFWidget::onActiveToolChanged);
     }
 }
 
@@ -323,6 +277,9 @@ PDFDrawWidget::PDFDrawWidget(PDFWidget* widget, QWidget* parent) :
     // No tool yet: a drag pans the page (the cursor before the first move of the mouse)
     this->setCursor(QCursor(Qt::OpenHandCursor));
 
+    // Members by value in the subtree of the widget: PDFDeferredDeletion::retire stops them
+    m_autoScrollTimer.setParent(this);
+    m_wheelScrollTimer.setParent(this);
     QObject::connect(&m_autoScrollTimer, &QTimer::timeout, this, &PDFDrawWidget::onAutoScrollTimeout);
     QObject::connect(&m_wheelScrollTimer, &QTimer::timeout, this, &PDFDrawWidget::onWheelScrollTimeout);
 }
@@ -423,14 +380,7 @@ void PDFDrawWidget::performMouseOperation(QPoint currentMousePosition)
         case MouseOperation::Translate:
         {
             QPoint difference = currentMousePosition - m_lastMousePosition;
-
-            // A receiver of drawSpaceChanged of the proxy can delete the widget
-            QPointer<PDFDrawWidget> self(this);
             m_widget->getDrawWidgetProxy()->scrollByPixels(difference);
-            if (!self)
-            {
-                return;
-            }
             m_lastMousePosition = currentMousePosition;
             break;
         }
@@ -472,9 +422,10 @@ bool PDFDrawWidget::processEvent(Event* event)
 
         (inputInterface->*Function)(this, event);
 
-        // A receiver of the input (a commit of the application) may delete the widget
-        // with its tab synchronously - the event is consumed then
-        if (!self)
+        // A receiver of the input (a commit of the application) may close the tab: the event is
+        // consumed then, nobody more gets it. A tab closed inside of the drag of an annotation
+        // (QDrag::exec, the only nested event loop of the library) has been deleted already
+        if (!self || PDFDeferredDeletion::isRetired(this))
         {
             return true;
         }
@@ -541,14 +492,8 @@ void PDFDrawWidget::keyPressEvent(QKeyEvent* event)
         {
             if (event->matches(keyToOperation.first))
             {
-                // A receiver of drawSpaceChanged of the proxy can delete the widget
-                QPointer<PDFDrawWidget> self(this);
                 event->accept();
                 m_widget->getDrawWidgetProxy()->performOperation(keyToOperation.second);
-                if (!self)
-                {
-                    return;
-                }
             }
         }
     }
@@ -637,19 +582,11 @@ void PDFDrawWidget::mouseReleaseEvent(QMouseEvent* event)
 {
     event->ignore();
 
-    // The operation scrolls the view, a receiver of drawSpaceChanged of the proxy can
-    // delete the widget
-    QPointer<PDFDrawWidget> self(this);
-
     // The drag of the page ends by the release of its button, even when an input
     // interface accepts the release (its cursor comes back at once)
     if (m_mouseOperation == MouseOperation::Translate && event->button() == Qt::LeftButton)
     {
         performMouseOperation(event->pos());
-        if (!self)
-        {
-            return;
-        }
         m_mouseOperation = MouseOperation::None;
     }
 
@@ -659,10 +596,6 @@ void PDFDrawWidget::mouseReleaseEvent(QMouseEvent* event)
     }
 
     performMouseOperation(event->pos());
-    if (!self)
-    {
-        return;
-    }
 
     switch (m_mouseOperation)
     {
@@ -704,20 +637,12 @@ void PDFDrawWidget::mouseMoveEvent(QMouseEvent* event)
         m_mouseOperation = MouseOperation::None;
     }
 
-    // The operation scrolls the view, a receiver of drawSpaceChanged of the proxy can
-    // delete the widget
-    QPointer<PDFDrawWidget> self(this);
-
     // The own operation of the widget follows every move; the input interfaces still
     // get the move (their hover and cursor are current, when the operation ends)
     const bool isOwnOperation = isMouseOperationActive();
     if (isOwnOperation)
     {
         performMouseOperation(event->pos());
-        if (!self)
-        {
-            return;
-        }
     }
 
     if (processEvent<QMouseEvent, &IDrawWidgetInputInterface::mouseMoveEvent>(event))
@@ -728,10 +653,6 @@ void PDFDrawWidget::mouseMoveEvent(QMouseEvent* event)
     if (!isOwnOperation)
     {
         performMouseOperation(event->pos());
-        if (!self)
-        {
-            return;
-        }
     }
     updateCursor();
     event->accept();
@@ -892,15 +813,9 @@ void PDFDrawWidget::onWheelScrollTimeout()
         stepY = (m_wheelScrollPendingOffset.y() > 0.0) ? 1 : -1;
     }
 
-    // A receiver of drawSpaceChanged of the proxy can delete the widget
-    QPointer<PDFDrawWidget> self(this);
     PDFDrawWidgetProxy* proxy = m_widget->getDrawWidgetProxy();
     const QPoint scrollStep(stepX, stepY);
     const QPoint appliedOffset = proxy->scrollByPixels(scrollStep);
-    if (!self)
-    {
-        return;
-    }
 
     if (appliedOffset.y() == 0 && scrollStep.y() != 0 && proxy->isBlockMode())
     {
@@ -913,15 +828,7 @@ void PDFDrawWidget::onWheelScrollTimeout()
         if (newValue >= verticalScrollbar->minimum() && newValue <= verticalScrollbar->maximum())
         {
             verticalScrollbar->setValue(newValue);
-            if (!self)
-            {
-                return;
-            }
             proxy->scrollByPixels(QPoint(0, up ? std::numeric_limits<int>::min() : std::numeric_limits<int>::max()));
-            if (!self)
-            {
-                return;
-            }
         }
     }
 
@@ -967,7 +874,8 @@ void PDFDrawWidget::wheelEvent(QWheelEvent* event)
         return;
     }
 
-    Qt::KeyboardModifiers keyboardModifiers = QApplication::keyboardModifiers();
+    // The modifiers of the event, not of the application: those follow the last key event, also of another window
+    const Qt::KeyboardModifiers keyboardModifiers = event->modifiers();
     const bool shiftModifier = keyboardModifiers.testFlag(Qt::ShiftModifier);
 
     PDFDrawWidgetProxy* proxy = m_widget->getDrawWidgetProxy();
@@ -1051,15 +959,7 @@ void PDFDrawWidget::wheelEvent(QWheelEvent* event)
         }
         else
         {
-            // A receiver of drawSpaceChanged of the proxy can delete the widget
-            QPointer<PDFDrawWidget> self(this);
             QPoint offset = proxy->scrollByPixels(scrollByPixels);
-            if (!self)
-            {
-                event->accept();
-                return;
-            }
-
             if (offset.y() == 0 && scrollByPixels.y() != 0 && proxy->isBlockMode())
             {
                 // We must move to another block (we are in block mode)
@@ -1071,10 +971,7 @@ void PDFDrawWidget::wheelEvent(QWheelEvent* event)
                 if (newValue >= verticalScrollbar->minimum() && newValue <= verticalScrollbar->maximum())
                 {
                     verticalScrollbar->setValue(newValue);
-                    if (self)
-                    {
-                        proxy->scrollByPixels(QPoint(0, up ? std::numeric_limits<int>::min() : std::numeric_limits<int>::max()));
-                    }
+                    proxy->scrollByPixels(QPoint(0, up ? std::numeric_limits<int>::min() : std::numeric_limits<int>::max()));
                 }
             }
         }

@@ -175,7 +175,6 @@ public:
     const QStringList& getKeywords() const { return m_keywords; }
 
     /// Presentation hints (setUnit, setDecimals, setControl, setEnabledWhen, setTag)
-    const char* getUnitSource() const { return m_unit; }
     QString getUnit() const;
     /// Decimals of a real number (2, when no hint is set; 0 for other types)
     int getDecimals() const;

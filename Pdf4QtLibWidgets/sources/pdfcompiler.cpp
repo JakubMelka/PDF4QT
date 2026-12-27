@@ -22,14 +22,12 @@
 
 #include "pdfcompiler.h"
 #include "pdfcms.h"
-#include "pdfprogress.h"
 #include "pdfexecutionpolicy.h"
 #include "pdfthreadannotations.h"
 #include "pdftextlayoutgenerator.h"
 #include "pdfdrawspacecontroller.h"
 
 #include <QCache>
-#include <QPointer>
 #include <QtConcurrent/QtConcurrent>
 
 #include "pdfdbgheap.h"
@@ -435,16 +433,9 @@ void PDFAsynchronousPageCompiler::onPageCompiled()
         }
     }
 
-    // A receiver of renderingError can delete the compiler (the application deletes
-    // its view with the proxy)
-    QPointer<PDFAsynchronousPageCompiler> self(this);
     for (const auto& error : errors)
     {
         Q_EMIT renderingError(error.first, { error.second });
-        if (!self)
-        {
-            return;
-        }
     }
 
     if (!compiledPages.empty())
@@ -460,6 +451,8 @@ PDFAsynchronousTextLayoutCompiler::PDFAsynchronousTextLayoutCompiler(PDFDrawWidg
     m_isRunning(false),
     m_cache(std::bind(&PDFAsynchronousTextLayoutCompiler::createTextLayout, this, std::placeholders::_1))
 {
+    // A member by value in the subtree of the compiler (PDFDeferredDeletion::retire disconnects it)
+    m_textLayoutCompileFutureWatcher.setParent(this);
     connect(&m_textLayoutCompileFutureWatcher, &QFutureWatcher<PDFTextLayoutStorage>::finished, this, &PDFAsynchronousTextLayoutCompiler::onTextLayoutCreated);
 }
 
@@ -664,13 +657,8 @@ void PDFAsynchronousTextLayoutCompiler::makeTextLayout()
     // because future can finish before this function exits, for example)
     m_isRunning = true;
 
-    ProgressStartupInfo info;
-    info.showDialog = false;
-    info.text = tr("Indexing document contents...");
-
     m_proxy->getFontCache()->setCacheShrinkEnabled(this, false);
     const PDFCatalog* catalog = m_proxy->getDocument()->getCatalog();
-    m_proxy->getProgress()->start(catalog->getPageCount(), qMove(info));
 
     PDFCMSPointer cms = m_proxy->getCMSManager()->getCurrentCMS();
 
@@ -692,7 +680,6 @@ void PDFAsynchronousTextLayoutCompiler::makeTextLayout()
             PDFTextLayoutGenerator generator(m_proxy->getFeatures(), page, m_proxy->getDocument(), m_proxy->getFontCache(), m_proxy->getIccProfileCache(), cms.data(), m_proxy->getOptionalContentActivity(), QTransform(), m_proxy->getMeshQualitySettings());
             generator.processContents();
             result.setTextLayout(pageIndex, generator.createTextLayout());
-            m_proxy->getProgress()->step();
         };
 
         auto pageRange = PDFIntegerRange<PDFInteger>(0, catalog->getPageCount());
@@ -708,7 +695,6 @@ void PDFAsynchronousTextLayoutCompiler::makeTextLayout()
 void PDFAsynchronousTextLayoutCompiler::onTextLayoutCreated()
 {
     m_proxy->getFontCache()->setCacheShrinkEnabled(this, true);
-    m_proxy->getProgress()->finish();
     m_cache.clear();
 
     m_textLayouts = m_textLayoutCompileFuture.result();

@@ -40,7 +40,6 @@ PDFDatabaseConnection* PDFOcrRepository::getConnection() const
 
 std::optional<QByteArray> PDFOcrRepository::read(const QString& scope, const QString& name) const
 {
-    m_lastError = PDFDatabaseError();
     PDFDatabaseConnection* connection = getConnection();
     if (!connection || !isValidName(scope) || !isValidName(name))
     {
@@ -62,16 +61,11 @@ std::optional<QByteArray> PDFOcrRepository::read(const QString& scope, const QSt
         }
         statement.reset();
     }
-    else
-    {
-        m_lastError = statement.getError();
-    }
     return value;
 }
 
 bool PDFOcrRepository::write(const QString& scope, const QString& name, const QByteArray& value)
 {
-    m_lastError = PDFDatabaseError();
     PDFDatabaseConnection* connection = getConnection();
     if (!connection || !isValidName(scope) || !isValidName(name) || value.size() > MAXIMUM_VALUE_SIZE)
     {
@@ -81,7 +75,6 @@ bool PDFOcrRepository::write(const QString& scope, const QString& name, const QB
     PDFDatabaseTransaction transaction(connection);
     if (!transaction.isActive())
     {
-        m_lastError = transaction.getError();
         return false;
     }
 
@@ -93,7 +86,6 @@ bool PDFOcrRepository::write(const QString& scope, const QString& name, const QB
         statement.bindText(2, name);
         if (!statement.next())
         {
-            m_lastError = statement.getError();
             return false;
         }
 
@@ -113,13 +105,11 @@ bool PDFOcrRepository::write(const QString& scope, const QString& name, const QB
     statement.bindBlob(3, value);
     if (!statement.execute())
     {
-        m_lastError = statement.getError();
         return false;
     }
 
     if (!transaction.commit())
     {
-        m_lastError = transaction.getError();
         return false;
     }
     return true;
@@ -127,7 +117,6 @@ bool PDFOcrRepository::write(const QString& scope, const QString& name, const QB
 
 bool PDFOcrRepository::remove(const QString& scope, const QString& name)
 {
-    m_lastError = PDFDatabaseError();
     PDFDatabaseConnection* connection = getConnection();
     if (!connection)
     {
@@ -145,7 +134,6 @@ bool PDFOcrRepository::remove(const QString& scope, const QString& name)
     statement.bindText(2, name);
     if (!statement.execute())
     {
-        m_lastError = statement.getError();
         return false;
     }
     return true;
@@ -153,7 +141,6 @@ bool PDFOcrRepository::remove(const QString& scope, const QString& name)
 
 QStringList PDFOcrRepository::list(const QString& scope) const
 {
-    m_lastError = PDFDatabaseError();
     QStringList names;
     PDFDatabaseConnection* connection = getConnection();
     if (!connection || !isValidName(scope))

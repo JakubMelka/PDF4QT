@@ -51,7 +51,6 @@ namespace pdf
 {
 
 class PDFAppParagraph;
-class PDFAppThumbnailScheduler;
 class PDFAppToolMergeDetailsView;
 class PDFAppToolMergePageView;
 class PDFAppToolPageTileDelegate;
@@ -104,9 +103,6 @@ public:
                     bool isFiltered,
                     bool isDocumentHost,
                     std::set<PDFObjectReference> newTargetPages);
-
-    const PDFDocumentAssembly& getAssembly() const { return m_assembly; }
-    const std::vector<PDFAppManageSourceView>& getSources() const { return m_sources; }
 
     /// The selected items: their tiles are drawn selected (one dataChanged of the changed rows)
     void setSelectedItems(const std::set<QString>& itemIds);
@@ -206,7 +202,6 @@ public:
     /// Index of the item of the row in the assembly (-1 for an invalid row)
     int getItemIndex(int row) const;
     QString getItemId(int row) const;
-    int getRowOfItem(const QString& itemId) const;
 
     /// The texts of an item (also the panels): its name, type, source, original pages, tags. The
     /// name (owner Q5 of 12. 11.) is the name the user gave, else the file name of its one source
@@ -299,7 +294,6 @@ public:
     /// The assembly shown (a value, RB7), its sources, the host and the new target pages; the
     /// selection keeps the ids, which are still there
     void setContent(const PDFDocumentAssembly& assembly, std::vector<PDFAppManageSourceView> sources, bool isDocumentHost, std::set<PDFObjectReference> newTargetPages);
-    const PDFDocumentAssembly& getAssembly() const { return m_assembly; }
 
     /// The selected items in the order of the assembly
     const PDFDocumentAssembly::Selection& getSelection() const { return m_selection; }
@@ -354,13 +348,9 @@ public:
     PDFAppToolMergePageView* getPageView() const { return m_pageView.data(); }
     PDFAppToolMergeDetailsView* getDetailsView() const { return m_detailsView.data(); }
     PDFAppToolPageTileDelegate* getDelegate() const { return m_delegate.data(); }
-    PDFAppThumbnailScheduler* getScheduler() const { return m_scheduler.data(); }
     PDFLineEdit* getSearchField() const { return m_searchField.data(); }
     QToolButton* getTileSizeButton() const { return m_tileSizeButton.data(); }
-    PDFSegmentedControl* getViewSwitch() const { return m_viewSwitch.data(); }
     PDFLabel* getHeaderLabel() const { return m_header.data(); }
-    PDFAppParagraph* getDetailsNote() const { return m_detailsNote.data(); }
-    PDFAppParagraph* getSearchHint() const { return m_searchHint.data(); }
     QWidget* getBar() const { return m_bar.data(); }
 
 Q_SIGNALS:
@@ -437,7 +427,6 @@ private:
     QPointer<PDFAppManagePageModel> m_pageModel;
     QPointer<PDFAppManageItemModel> m_itemModel;
     QPointer<PDFAppToolPageTileDelegate> m_delegate;
-    QPointer<PDFAppThumbnailScheduler> m_scheduler;
     QPointer<QWidget> m_bar;
     QPointer<PDFLabel> m_header;
     QPointer<PDFLineEdit> m_searchField;

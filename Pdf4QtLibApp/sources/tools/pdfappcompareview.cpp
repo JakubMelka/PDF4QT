@@ -22,6 +22,7 @@
 
 #include "pdfappcompareview.h"
 
+#include "pdfappdocumentview.h"
 #include "pdfapppagelayout.h"
 #include "pdfapptoolpanelparts.h"
 #include "pdfappworkspace.h"
@@ -29,12 +30,14 @@
 #include "pdfcms.h"
 #include "pdfcolorconvertor.h"
 #include "pdfcomponentbadges.h"
+#include "pdfdeferreddeletion.h"
 #include "pdfdrawwidget.h"
 #include "pdffluentwidgets.h"
 #include "pdfoptionalcontent.h"
 #include "pdfpainterutils.h"
 #include "pdfstylepainter.h"
 #include "pdfthemefonts.h"
+#include "pdfthememanager.h"
 #include "pdfwidgetutils.h"
 
 #include <QHBoxLayout>
@@ -555,6 +558,8 @@ PDFAppCompareView::PDFAppCompareView(QWidget* parent) :
     m_pdfWidget->setObjectName(QStringLiteral("compareCanvas"));
     m_pdfWidget->getDrawWidgetProxy()->registerDrawInterface(&m_drawInterface);
     m_pdfWidget->installEventFilter(this);
+    updateViewColors();
+    PDFDeferredDeletion::connect(PDFThemeManager::getInstance(), &PDFThemeManager::themeChanged, this, &PDFAppCompareView::updateViewColors);
     pagesLayout->addWidget(m_pdfWidget, 1);
 
     m_info = new PDFAppToolCallout(PDFAccentHue::Blue, QStringLiteral("info"), QString(), QString(), m_pagesPage);
@@ -857,6 +862,14 @@ void PDFAppCompareView::paintEvent(QPaintEvent* event)
     // document-canvas: bg/track
     QPainter painter(this);
     PDFStylePainter::fillRect(&painter, QRectF(rect()), PDFThemeColors::BgTrack);
+}
+
+void PDFAppCompareView::updateViewColors()
+{
+    if (m_pdfWidget)
+    {
+        m_pdfWidget->getDrawWidgetProxy()->setViewColors(PDFAppDocumentView::getThemeViewColors());
+    }
 }
 
 void PDFAppCompareView::updateLayout()

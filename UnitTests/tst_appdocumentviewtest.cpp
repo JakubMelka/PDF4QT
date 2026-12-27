@@ -29,6 +29,7 @@
 
 #include "appasyncdialogs.h"
 #include "appdocumentfixture.h"
+#include "commandconflicts.h"
 #include "ocrmodelfolderguard.h"
 
 #include "pdfappannotationcontroller.h"
@@ -594,10 +595,6 @@ void AppDocumentViewTest::viewColors()
     pdf::PDFWidget* pdfWidget = tab->getView()->getPdfWidget();
     const QImage canvas = ViewTestHelper::render(pdfWidget);
     QCOMPARE(canvas.pixelColor(2, canvas.height() - 3), ViewTestHelper::token(pdf::PDFThemeColors::BgTrack));
-
-    // Without colors of the application the proxy keeps the defaults of the old applications
-    proxy->resetViewColors();
-    QCOMPARE(proxy->getViewColors(), pdf::PDFViewColors::getDefaultColors());
 }
 
 void AppDocumentViewTest::pageDecoration()
@@ -738,7 +735,7 @@ void AppDocumentViewTest::pageDecoration()
     manager->setScheme(pdf::PDFThemeColors::Scheme::Light);
     fixture.settle();
 
-    // Without the decoration the page runs from edge to edge in fit width (the old applications)
+    // Without the decoration the page runs from edge to edge in fit width (the presentation, Compare Documents)
     ViewTestHelper::trigger(fixture, pdf::PDFAppCommands::fitWidth());
     proxy->setPageDecoration(pdf::PDFPageDecoration());
     fixture.settle();
@@ -921,7 +918,7 @@ void AppDocumentViewTest::fitShortcuts()
     QCOMPARE(view->getCanvasAction(C::fitWidth())->shortcut(), QKeySequence(Qt::Key_W));
     QCOMPARE(view->getCanvasAction(C::fitHeight())->shortcut(), QKeySequence(Qt::Key_H));
     QVERIFY(fixture.window->getCommandAction(C::fitWidth())->shortcut().isEmpty());
-    QVERIFY(fixture.context->getCommandRegistry()->findConflicts({}).empty());
+    QCOMPARE(pdftest::CommandConflicts::find(*fixture.context->getCommandRegistry(), {}), QStringList());
 
     canvas->setFocus();
     QTRY_VERIFY(canvas->hasFocus());
@@ -1044,8 +1041,7 @@ void AppDocumentViewTest::toolManager()
     QVERIFY(tab);
     pdf::PDFToolManager* tools = tab->getView()->getToolManager();
 
-    // The tool manager without actions: no find dialog, the tools are switched by the application
-    QVERIFY(!tools->getFindTextTool());
+    // The tools are switched by the application
     QSignalSpy activeToolSpy(tools, &pdf::PDFToolManager::activeToolChanged);
     tools->setActiveTool(pdf::PDFToolManager::ToolEnd);
     tools->setActiveTool(pdf::PDFToolManager::SelectTextTool);
@@ -1066,7 +1062,6 @@ void AppDocumentViewTest::toolManager()
 
     tools->setActiveTool(pdf::PDFToolManager::ToolEnd);
     QVERIFY(!tools->getActiveTool());
-    QVERIFY(!tools->getPredefinedTool(pdf::PDFToolManager::FindTextTool));
 }
 
 void AppDocumentViewTest::textSelectionThemeColor()
@@ -1082,7 +1077,6 @@ void AppDocumentViewTest::textSelectionThemeColor()
     pdf::PDFSelectTextTool* selectText = tools->getSelectTextTool();
     QVERIFY(selectText);
     QTRY_VERIFY(view->getProxy()->getTextLayoutCompiler()->isTextLayoutReady());
-    QVERIFY(view->getProxy()->hasViewColors());
     pdftest::AppDocumentFixture::settle();
 
     QWidget* canvas = view->getPdfWidget()->getDrawWidget()->getWidget();
@@ -1510,11 +1504,11 @@ void AppDocumentViewTest::handMode()
     QCOMPARE(command->defaultShortcut, C::getHandShortcut(C::isMacOS()));
     QVERIFY(command->isCheckable);
     QCOMPARE(command->iconName, C::getHandIconName());
-    QVERIFY(fixture.context->getCommandRegistry()->findConflicts({}).empty());
+    QCOMPARE(pdftest::CommandConflicts::find(*fixture.context->getCommandRegistry(), {}), QStringList());
     for (const bool isMacOS : { false, true })
     {
         const pdf::PDFAppCommandRegistry::UserShortcuts platformShortcuts = { { C::handTool(), C::getHandShortcut(isMacOS).toString(QKeySequence::PortableText) } };
-        QVERIFY2(fixture.context->getCommandRegistry()->findConflicts(platformShortcuts).empty(), isMacOS ? "macOS" : "Windows / Linux");
+        QVERIFY2(pdftest::CommandConflicts::find(*fixture.context->getCommandRegistry(), platformShortcuts).isEmpty(), isMacOS ? "macOS" : "Windows / Linux");
         QCOMPARE(fixture.context->getCommandRegistry()->getShortcut(C::handTool(), platformShortcuts), C::getHandShortcut(isMacOS));
     }
     const pdf::PDFAppSearchData data = pdf::PDFAppSearchData::load(fixture.context.get());
@@ -1770,14 +1764,11 @@ void AppDocumentViewTest::magnifier()
     pdf::PDFAppDocumentView* view = tab->getView();
 
     // Settings › Viewing › Magnifier: size 100 px (the diameter of the circle of
-    // 1234:164735 - the tool takes the radius), zoom 2.0
+    // 1234:164735), zoom 2.0
     pdf::PDFMagnifierTool* magnifier = view->getToolManager()->getMagnifierTool();
     QVERIFY(magnifier);
-    QCOMPARE(magnifier->getMagnifierSize(), 50);
+    QCOMPARE(magnifier->getMagnifierSize(), 100);
     QCOMPARE(magnifier->getMagnifierZoom(), 2.0);
-    QCOMPARE(pdf::PDFAppDocumentView::getMagnifierRadius(101), 50);
-    QCOMPARE(pdf::PDFAppDocumentView::getMagnifierRadius(0), 1);
-    QCOMPARE(pdf::PDFAppDocumentView::getMagnifierRadius(-20), 1);
 
     ViewTestHelper::trigger(fixture, pdf::PDFAppCommands::magnifier());
     QVERIFY(magnifier->isActive());
@@ -1786,10 +1777,10 @@ void AppDocumentViewTest::magnifier()
     // The settings apply also to an active magnifier
     QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::magnifierSize(), 180).isError());
     QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::magnifierZoom(), 3.5).isError());
-    QTRY_COMPARE(magnifier->getMagnifierSize(), 90);
+    QTRY_COMPARE(magnifier->getMagnifierSize(), 180);
     QCOMPARE(magnifier->getMagnifierZoom(), 3.5);
     QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::magnifierSize(), 100).isError());
-    QTRY_COMPARE(magnifier->getMagnifierSize(), 50);
+    QTRY_COMPARE(magnifier->getMagnifierSize(), 100);
 
     // The pointer over the canvas draws the magnifier: a circle of the diameter 100
     // with the outline border/strong of 1 px inside of it (never the white line in the

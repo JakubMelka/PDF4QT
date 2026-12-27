@@ -29,6 +29,7 @@
 #include "appdocumentfixture.h"
 #include "apptoolshellfixture.h"
 #include "contenttestdocuments.h"
+#include "editcontentkeycheck.h"
 
 #include "pdfappcommand.h"
 #include "pdfappcontext.h"
@@ -474,7 +475,6 @@ public:
     static bool isCanvasReal(const GUI* gui) { return gui && gui->getCanvas() && gui->getCanvas()->getView(); }
     static bool isSelectRegistered() { return Registry::getInstance().findTool(QString::fromLatin1(pdf::PDFAppEditContentToolIds::SELECT)) != nullptr; }
     static bool isMenusReal() { return Registry::getInstance().findAction(QString::fromLatin1(pdf::PDFAppEditContentActionIds::GROUP)) != nullptr; }
-    static bool isCardsReal() { return Registry::getInstance().findCard(QString::fromLatin1(pdf::PDFAppEditContentCardIds::SELECTION)) != nullptr; }
 
     /// Closes the tool without a question (the end of a test)
     static void close(ContentToolOpened& opened)
@@ -791,7 +791,7 @@ void AppToolContentTest::keyRowsOfRegistry()
         QVERIFY2(entry, qPrintable(command));
         QCOMPARE(entry->getId(), K::getCommandActionId(command));
     }
-    QVERIFY(pdf::PDFAppEditContentKeyTable::check(pdf::PDFAppEditContentKeyTable::getRows(registry), { }).isEmpty());
+    QVERIFY(pdftest::EditContentKeyCheck::check(pdf::PDFAppEditContentKeyTable::getRows(registry), { }).isEmpty());
 }
 
 void AppToolContentTest::menuAndToolbarIcons()

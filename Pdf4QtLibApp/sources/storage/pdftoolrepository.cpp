@@ -29,7 +29,6 @@
 #include "pdfdocumenttoolsuggestions.h"
 
 #include <QCoreApplication>
-#include <QDateTime>
 
 #include <algorithm>
 #include <limits>
@@ -67,11 +66,6 @@ PDFToolRepository::PDFToolRepository(PDFDatabase* database) :
     m_database(database)
 {
 
-}
-
-qint64 PDFToolRepository::getCurrentTime() const
-{
-    return m_currentTime > 0 ? m_currentTime : QDateTime::currentMSecsSinceEpoch();
 }
 
 PDFDatabaseConnection* PDFToolRepository::getConnection() const
@@ -230,38 +224,6 @@ QStringList PDFToolRepository::getUsedTools() const
         tools << usage.toolId;
     }
     return tools;
-}
-
-PDFDatabaseError PDFToolRepository::recordUsage(const QString& toolId)
-{
-    if (!PDFDocumentToolCatalog::isValidToolId(toolId))
-    {
-        return PDFToolRepositoryHelper::unknownTool();
-    }
-
-    PDFDatabaseConnection* connection = getConnection();
-    PDFDatabaseTransaction transaction(connection);
-    if (!transaction.isActive())
-    {
-        return transaction.getError();
-    }
-
-    PDFDatabaseStatement statement(connection,
-        "INSERT INTO tool_usage(tool_id, last_used, count) VALUES (?1, ?2, 1) "
-        "ON CONFLICT(tool_id) DO UPDATE SET last_used = excluded.last_used, "
-        "count = CASE WHEN typeof(tool_usage.count) = 'integer' AND tool_usage.count BETWEEN 0 AND 1000000000 THEN tool_usage.count + 1 ELSE 1 END");
-    statement.bindText(1, toolId);
-    statement.bindInt64(2, getCurrentTime());
-    if (!statement.execute())
-    {
-        return statement.getError();
-    }
-
-    if (!transaction.commit())
-    {
-        return transaction.getError();
-    }
-    return PDFDatabaseError();
 }
 
 qint64 PDFToolRepository::getHistoryRuns() const

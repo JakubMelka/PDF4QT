@@ -82,9 +82,6 @@ public:
     /// The policy of the parameter existingFiles (Ask for an unknown value)
     static PDFDocumentToolFileSink::ExistingFiles getPolicy(const QVariantMap& parameters);
 
-    /// Identifier of a policy (EXISTING_ASK, ...)
-    static QString getPolicyId(PDFDocumentToolFileSink::ExistingFiles policy);
-
     /// The names of the files by the template of the parameters (the source name of the
     /// first input, the outputs numbered from 1, the first page of each); std::nullopt and
     /// the reason (383:9088 "Every file would be named Handbook.pdf") for an invalid template,

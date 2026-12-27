@@ -154,8 +154,6 @@ public:
     /// Plain text of the document (search, accessibility); blocks are separated by
     /// new lines
     QString toPlainText() const;
-
-    bool isEmpty() const { return blocks.empty(); }
 };
 
 /// Parser of the subset of Markdown used by the user manual and the release notes

@@ -366,11 +366,6 @@ void PDFAppCommentPopup::updateTexts()
     }
 }
 
-PDFAppDocumentView* PDFAppCommentPopup::getView() const
-{
-    return m_view.data();
-}
-
 PDFAppAnnotationController* PDFAppCommentPopup::getController() const
 {
     return m_view ? m_view->getAnnotationController() : nullptr;

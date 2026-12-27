@@ -28,6 +28,7 @@
 
 #include "appasyncdialogs.h"
 #include "appsettingsfixture.h"
+#include "commandconflicts.h"
 
 #include "pdfappcommand.h"
 #include "pdfappcertificatetable.h"
@@ -1581,7 +1582,7 @@ void AppSettingsShortcutsTest::shortcutResetConflicts()
     const QKeySequence altReturn(Qt::ALT | Qt::Key_Return);
     const QList<QKeySequence> defaultKeys = { f2, altReturn };
     QCOMPARE(model->getDefaultKeys(properties), defaultKeys);
-    QVERIFY(registry->findConflicts(model->getUserShortcuts()).empty());
+    QCOMPARE(pdftest::CommandConflicts::find(*registry, model->getUserShortcuts()), QStringList());
 
     // Alt+Return given to Save: Properties keeps F2 without its alternate key, which
     // is a change (Reset to Default is offered, Restore defaults lists it)
@@ -1603,7 +1604,7 @@ void AppSettingsShortcutsTest::shortcutResetConflicts()
     QCOMPARE(conflictSpy.front().at(1).value<QKeySequence>(), f2);
     QVERIFY(conflictSpy.front().at(2).toStringList().contains(save));
     QCOMPARE(ShortcutsTestHelper::stored(fixture.context.get(), properties), std::optional<QString>(QStringLiteral("F2")));
-    QVERIFY(registry->findConflicts(model->getUserShortcuts()).empty());
+    QCOMPARE(pdftest::CommandConflicts::find(*registry, model->getUserShortcuts()), QStringList());
 
     // Assign: the own row of Properties is removed (both keys again), Save loses Alt+Return
     QTRY_VERIFY(section->getConflictDialog());
@@ -1612,7 +1613,7 @@ void AppSettingsShortcutsTest::shortcutResetConflicts()
     QVERIFY(!ShortcutsTestHelper::stored(fixture.context.get(), properties));
     QCOMPARE(model->getKeys(properties), defaultKeys);
     QCOMPARE(ShortcutsTestHelper::stored(fixture.context.get(), save), std::optional<QString>(QString()));
-    QVERIFY(registry->findConflicts(model->getUserShortcuts()).empty());
+    QCOMPARE(pdftest::CommandConflicts::find(*registry, model->getUserShortcuts()), QStringList());
 
     // The default recorded over a stored default shortcut (the alternate keys off)
     // brings the alternate keys back; Alt+Return of another command is asked for

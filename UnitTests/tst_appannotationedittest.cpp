@@ -137,12 +137,6 @@ public:
         return pdf::PDFObjectReference();
     }
 
-    /// The annotation exists in the current document
-    static bool exists(const pdf::PDFAppDocument* document, pdf::PDFObjectReference reference)
-    {
-        return document && document->getDocument() && document->getDocument()->getObjectByReference(reference).isDictionary();
-    }
-
     /// Opens the sample with annotations and waits for the shown document
     static pdf::PDFAppDocumentTab* openAnnotations(pdftest::AppDocumentFixture& fixture)
     {
@@ -271,7 +265,6 @@ private slots:
     void contextMenuSingle();
     void contextMenuMulti();
     void viewPopupsCloseWithTab();
-    void contextMenuHiddenAndReplies();
     void pointAndPartMenu();
     void propertiesDialogVariants();
     void propertiesApplyOneStep();
@@ -338,10 +331,6 @@ void AppAnnotationEditTest::controllerCommitsEngineChanges()
     pdf::PDFWidgetAnnotationManager* manager = controller->getAnnotationManager();
     QVERIFY(manager);
 
-    // The engine runs in the delegated mode of the new application
-    QVERIFY(manager->isUserInterfaceDelegated());
-    QVERIFY(controller->getToolManager()->isUserInterfaceDelegated());
-    QVERIFY(controller->getToolManager()->isCreationToolsPersistent());
     QVERIFY(controller->getToolManager()->getSelectTextTool()->isAnnotationsSelectable());
     QVERIFY(controller->isAnnotationEditingAllowed());
     QVERIFY(controller->isFormFillingAllowed());
@@ -405,10 +394,10 @@ void AppAnnotationEditTest::controllerCommitsEngineChanges()
 
     // The pending description is used once
     controller->setPendingDescription(QStringLiteral("Move annotation"));
-    manager->setSelectedAnnotationsOpacity(0.5);
+    manager->setSelectedAnnotationsBorderWidth(5.0);
     QCOMPARE(document->getUndoStack()->getUndoDescription(), QStringLiteral("Move annotation"));
     QVERIFY(controller->getPendingDescription().isEmpty());
-    manager->setSelectedAnnotationsOpacity(0.75);
+    manager->setSelectedAnnotationsBorderWidth(6.0);
     QCOMPARE(document->getUndoStack()->getUndoDescription(), pdf::PDFAppAnnotationController::getDefaultDescription(pdf::PDFAppAnnotationChangeKind::Annotation));
 
     // Undo / redo keep the selection of the annotations, which still exist
@@ -462,8 +451,8 @@ void AppAnnotationEditTest::controllerRefusesWhenLocked()
     pdf::PDFWidgetAnnotationManager* manager = controller->getAnnotationManager();
     pdf::PDFToolManager* toolManager = controller->getToolManager();
 
-    // A creation tool of package A (the application creates it without actions)
-    QPointer<pdf::PDFCreateHighlightTextTool> tool = new pdf::PDFCreateHighlightTextTool(view->getProxy(), toolManager, nullptr, view);
+    // A creation tool
+    QPointer<pdf::PDFCreateEllipseTool> tool = new pdf::PDFCreateEllipseTool(view->getProxy(), toolManager, view);
     controller->addTool(tool);
     QVERIFY(controller->isCreationTool(tool));
     QVERIFY(!controller->isCreationTool(toolManager->getSelectTextTool()));
@@ -1575,63 +1564,6 @@ void AppAnnotationEditTest::viewPopupsCloseWithTab()
         fixture.settle();
         QVERIFY(!dialog);
     }
-}
-
-void AppAnnotationEditTest::contextMenuHiddenAndReplies()
-{
-    using H = AppAnnotationEditTestHelper;
-
-    pdftest::AppDocumentFixture fixture;
-    pdf::PDFAppDocumentTab* tab = H::openAnnotations(fixture);
-    QVERIFY(tab);
-    pdf::PDFAppDocument* document = tab->getDocument();
-    pdf::PDFAppAnnotationController* controller = tab->getView()->getAnnotationController();
-    pdf::PDFAppAnnotationMenus* menus = H::handler(tab)->getMenus();
-    const pdf::PDFObjectReference hidden = H::find(document, 0, QStringLiteral("hidden"));
-    const pdf::PDFObjectReference reply = H::find(document, 0, QStringLiteral("reply"));
-
-    // A hidden annotation (1026:21995): Open Comment, Show on Page, Properties, Delete
-    pdf::PDFAnnotationMenuRequest request;
-    request.kind = pdf::PDFAnnotationMenuRequest::Kind::Unselectable;
-    request.annotation = hidden;
-    request.globalPosition = QPoint(200, 200);
-    QMenu* menu = menus->showMenu(request);
-    QVERIFY(menu);
-    for (const QString& id : { QStringLiteral("annotation.openComment"), QStringLiteral("annotation.show"), QStringLiteral("annotation.openProperties"), QStringLiteral("annotation.remove") })
-    {
-        QVERIFY2(pdf::PDFAppAnnotationMenus::findAction(menu, id), qPrintable(id));
-    }
-    pdf::PDFAppAnnotationMenus::findAction(menu, QStringLiteral("annotation.show"))->trigger();
-    fixture.settle();
-    QCOMPARE(pdftest::AppDocumentFixture::undoCount(document), 1);
-    QVERIFY(!pdf::PDFAppAnnotationInfo::read(document->getDocument().data(), hidden).isHidden());
-
-    // A reply: no Show on Page; Properties opens the dialog, Open Comment the popup
-    request.annotation = reply;
-    menu = menus->showMenu(request);
-    QVERIFY(menu);
-    QVERIFY(!pdf::PDFAppAnnotationMenus::findAction(menu, QStringLiteral("annotation.show")));
-    pdf::PDFAppAnnotationMenus::findAction(menu, QStringLiteral("annotation.openProperties"))->trigger();
-    fixture.settle();
-    QVERIFY(qobject_cast<pdf::PDFAppAnnotationPropertiesDialog*>(H::handler(tab)->getOpenDialog()));
-    H::closeDialog(tab);
-    menu = menus->showMenu(request);
-    pdf::PDFAppAnnotationMenus::findAction(menu, QStringLiteral("annotation.openComment"))->trigger();
-    fixture.settle();
-    QCOMPARE(tab->getView()->getCommentPopup()->getMode(), pdf::PDFAppCommentPopup::Mode::Thread);
-    tab->getView()->getCommentPopup()->cancel();
-
-    // Delete of a reply: one step
-    menu = menus->showMenu(request);
-    pdf::PDFAppAnnotationMenus::findAction(menu, QStringLiteral("annotation.remove"))->trigger();
-    fixture.settle();
-    QCOMPARE(pdftest::AppDocumentFixture::undoCount(document), 2);
-    QCOMPARE(pdf::PDFAppAnnotationInfo::readReplies(document->getDocument().data(), H::find(document, 0, QStringLiteral("text"))).size(), size_t(1));
-
-    // A stale annotation gives no menu
-    request.annotation = pdf::PDFObjectReference(99999, 0);
-    QVERIFY(!menus->showMenu(request));
-    Q_UNUSED(controller);
 }
 
 void AppAnnotationEditTest::pointAndPartMenu()

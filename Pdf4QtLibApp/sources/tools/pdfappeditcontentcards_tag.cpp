@@ -1415,7 +1415,6 @@ public:
             }
         }
         m_fieldElements = elements;
-        m_model = model;
         const bool isEditing = context->isEditingAllowed();
 
         // Type: every offered type with its bare name; the type of the element, when it is not offered
@@ -2319,7 +2318,6 @@ private:
     QPushButton* m_selectOnPage = nullptr;
     QPushButton* m_remove = nullptr;
     std::vector<PDFContentStructureElementId> m_fieldElements;  ///< The elements the fields were filled for
-    PDFContentStructureModelPointer m_model;                    ///< The model the card shows
     bool m_isUpdateQueued = false;
 };
 

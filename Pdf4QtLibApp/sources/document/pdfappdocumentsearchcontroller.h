@@ -57,8 +57,6 @@ class PDF4QTLIBAPPSHARED_EXPORT PDFAppDocumentSearchResults
 public:
     PDFDocumentTextSearchResult result;     ///< Occurrences, truncation, error
     PDFDocumentPointer document;            ///< Document of the version, which was searched (page labels)
-    QString query;                          ///< Searched text
-    PDFDocumentTextSearchOptions options;   ///< Options of the search
 };
 
 using PDFAppDocumentSearchResultsPointer = std::shared_ptr<const PDFAppDocumentSearchResults>;
@@ -85,7 +83,6 @@ public:
     virtual ~PDFAppDocumentSearchResultModel() override;
 
     void setResults(PDFAppDocumentSearchResultsPointer results);
-    const PDFAppDocumentSearchResultsPointer& getResults() const { return m_results; }
 
     virtual int rowCount(const QModelIndex& parent = QModelIndex()) const override;
     virtual QVariant data(const QModelIndex& index, int role) const override;

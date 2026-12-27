@@ -680,7 +680,7 @@ void AppToolContentPathsTest::eyedropperPaintsOutlineAndLabel()
     {
         QPainter painter(&image);
         painter.setWorldTransform(QTransform(1, 0, 0, -1, 0, 200));
-        tool->paint(&painter, pdf::PDFAppEditContentToolPaintContext());
+        tool->paint(&painter);
     }
 
     const QColor accent = pdf::PDFThemeManager::getInstance()->getColor(pdf::PDFThemeColors::BgAccent);

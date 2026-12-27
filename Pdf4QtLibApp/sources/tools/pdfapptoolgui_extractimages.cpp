@@ -197,9 +197,6 @@ public:
         const PDFOptionalContentActivity* activity = document ? document->getOptionalContentActivity() : nullptr;
         return activity ? activity->getStates() : std::map<PDFObjectReference, OCState>();
     }
-
-    /// Distance of a click from a drawing, which still hits it (a thin image)
-    static constexpr qreal CLICK_TOLERANCE = 2.0;
 };
 
 // ---------------------------------------------------------- PDFAppToolImagePlacement
@@ -1490,7 +1487,6 @@ void PDFAppToolGUIExtractImages::onDocumentChanged()
 
 void PDFAppToolGUIExtractImages::onRunStateChanged(bool isRunning)
 {
-    m_isRunning = isRunning;
     if (isRunning)
     {
         for (const QPointer<PDFAppToolPanelPopup>& panel : { m_pagesPanel, QPointer<PDFAppToolPanelPopup>(m_formatMenu ? m_formatMenu->getPanel() : nullptr) })

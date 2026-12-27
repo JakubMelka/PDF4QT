@@ -524,38 +524,6 @@ std::optional<std::vector<PDFMeasureItem>> PDFDocumentToolMeasure::parseMeasurem
     return items;
 }
 
-QString PDFDocumentToolMeasure::toJson(const std::vector<PDFMeasureItem>& items)
-{
-    QJsonArray array;
-    for (const PDFMeasureItem& item : items)
-    {
-        QJsonObject object;
-        object.insert(QStringLiteral("page"), qint64(item.pageIndex + 1));
-        object.insert(QStringLiteral("kind"), getKindId(item.kind));
-        QJsonArray points;
-        for (const QPointF& point : item.points)
-        {
-            points.append(QJsonArray({ point.x(), point.y() }));
-        }
-        object.insert(QStringLiteral("points"), points);
-        if (item.scale)
-        {
-            QJsonObject scale;
-            scale.insert(QStringLiteral("paperValue"), item.scale->getPaperValue());
-            scale.insert(QStringLiteral("paperUnit"), QString::fromLatin1(item.scale->getPaperUnitId()));
-            scale.insert(QStringLiteral("realValue"), item.scale->getRealValue());
-            scale.insert(QStringLiteral("realUnit"), QString::fromLatin1(item.scale->getRealUnitId()));
-            if (!item.scale->getName().isEmpty())
-            {
-                scale.insert(QStringLiteral("name"), item.scale->getName());
-            }
-            object.insert(QStringLiteral("scale"), scale);
-        }
-        array.append(object);
-    }
-    return QString::fromUtf8(QJsonDocument(array).toJson(QJsonDocument::Compact));
-}
-
 PDFMeasureScale PDFDocumentToolMeasure::getEffectiveScale(const PDFDocument* document, const PDFMeasureItem& item, QString* viewportName)
 {
     if (viewportName)

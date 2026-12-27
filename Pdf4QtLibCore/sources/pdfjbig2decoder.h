@@ -432,7 +432,6 @@ private:
 
 struct PDFJBIG2ReferencedSegments
 {
-    std::vector<const PDFJBIG2Bitmap*> bitmaps;
     std::vector<const PDFJBIG2HuffmanCodeTable*> codeTables;
     std::vector<const PDFJBIG2SymbolDictionary*> symbolDictionaries;
     std::vector<const PDFJBIG2PatternDictionary*> patternDictionaries;

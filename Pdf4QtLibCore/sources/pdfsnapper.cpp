@@ -124,11 +124,6 @@ PDFSnapper::PDFSnapper()
 
 }
 
-void PDFSnapper::drawSnapPoints(QPainter* painter) const
-{
-    drawSnapPoints(painter, QColor(), QColor());
-}
-
 void PDFSnapper::drawSnapPoints(QPainter* painter, const QColor& pointColor, const QColor& snappedColor) const
 {
     Q_ASSERT(painter);
@@ -139,6 +134,8 @@ void PDFSnapper::drawSnapPoints(QPainter* painter, const QColor& pointColor, con
     QPen pen = painter->pen();
     pen.setCapStyle(Qt::RoundCap);
     pen.setWidth(m_snapPointPixelSize);
+    pen.setColor(pointColor);
+    painter->setPen(pen);
 
     for (const ViewportSnapPoint& snapPoint : m_snapPoints)
     {
@@ -148,50 +145,13 @@ void PDFSnapper::drawSnapPoints(QPainter* painter, const QColor& pointColor, con
             continue;
         }
 
-        QColor color = pen.color();
-        QColor newColor = color;
-        switch (snapPoint.type)
-        {
-            case SnapType::PageCorner:
-                newColor = Qt::blue;
-                break;
-
-            case SnapType::GeneratedLineProjection:
-                newColor = Qt::green;
-                break;
-
-            case SnapType::Annotation:
-                newColor = Qt::magenta;
-                break;
-
-            case SnapType::Custom:
-                newColor = Qt::black;
-                break;
-
-            default:
-                newColor = Qt::red;
-                break;
-        }
-
-        // A color of the application (its theme) for every snap point
-        if (pointColor.isValid())
-        {
-            newColor = pointColor;
-        }
-
-        if (color != newColor)
-        {
-            pen.setColor(newColor);
-            painter->setPen(pen);
-        }
-
         QPoint point = snapPoint.viewportPoint.toPoint();
         painter->drawPoint(point);
     }
 
     if (isSnapped())
     {
-        pen.setColor(snappedColor.isValid() ? snappedColor : QColor(Qt::yellow));
+        pen.setColor(snappedColor);
         painter->setPen(pen);
         QPoint point = m_snappedPoint->viewportPoint.toPoint();
         painter->drawPoint(point);
@@ -251,7 +211,7 @@ void PDFSnapper::buildSnapPoints(const PDFWidgetSnapshot& snapshot)
             continue;
         }
 
-        addSnapInfoImpl(item.pageIndex, item.pageToDeviceMatrix, *item.compiledPage->getSnapInfo(), true);
+        addSnapInfoImpl(item.pageIndex, item.pageToDeviceMatrix, *item.compiledPage->getSnapInfo());
     }
 
     // Third, update snap shot position
@@ -277,7 +237,6 @@ void PDFSnapper::buildSnapImages(const PDFWidgetSnapshot& snapshot)
             ViewportSnapImage viewportSnapImage;
             viewportSnapImage.image = snapImage.image;
             viewportSnapImage.imagePath = snapImage.imagePath;
-            viewportSnapImage.pageIndex = item.pageIndex;
             viewportSnapImage.viewportPath = item.pageToDeviceMatrix.map(snapImage.imagePath);
             m_snapImages.emplace_back(qMove(viewportSnapImage));
         }
@@ -286,11 +245,11 @@ void PDFSnapper::buildSnapImages(const PDFWidgetSnapshot& snapshot)
 
 void PDFSnapper::addSnapInfo(PDFInteger pageIndex, const QTransform& pageToDeviceMatrix, const PDFSnapInfo& info)
 {
-    addSnapInfoImpl(pageIndex, pageToDeviceMatrix, info, false);
+    addSnapInfoImpl(pageIndex, pageToDeviceMatrix, info);
     updateSnappedPoint(m_mousePoint);
 }
 
-void PDFSnapper::addSnapInfoImpl(PDFInteger pageIndex, const QTransform& pageToDeviceMatrix, const PDFSnapInfo& info, bool includeCustomSnapPoints)
+void PDFSnapper::addSnapInfoImpl(PDFInteger pageIndex, const QTransform& pageToDeviceMatrix, const PDFSnapInfo& info)
 {
     for (const PDFSnapInfo::SnapPoint& snapPoint : info.getSnapPoints())
     {
@@ -300,20 +259,6 @@ void PDFSnapper::addSnapInfoImpl(PDFInteger pageIndex, const QTransform& pageToD
         viewportSnapPoint.pageIndex = pageIndex;
         viewportSnapPoint.viewportPoint = pageToDeviceMatrix.map(snapPoint.point);
         m_snapPoints.push_back(qMove(viewportSnapPoint));
-    }
-
-    // Add custom snap points
-    if (includeCustomSnapPoints && m_currentPage == pageIndex)
-    {
-        for (const QPointF& customSnapPoint : m_customSnapPoints)
-        {
-            ViewportSnapPoint viewportSnapPoint;
-            viewportSnapPoint.type = SnapType::Custom;
-            viewportSnapPoint.point = customSnapPoint;
-            viewportSnapPoint.pageIndex = pageIndex;
-            viewportSnapPoint.viewportPoint = pageToDeviceMatrix.map(customSnapPoint);
-            m_snapPoints.push_back(qMove(viewportSnapPoint));
-        }
     }
 
     // Fill line projections snap points
@@ -357,11 +302,6 @@ void PDFSnapper::addSnapInfoImpl(PDFInteger pageIndex, const QTransform& pageToD
     }
 }
 
-int PDFSnapper::getSnapPointTolerance() const
-{
-    return m_snapPointTolerance;
-}
-
 void PDFSnapper::setSnapPointTolerance(int snapPointTolerance)
 {
     m_snapPointTolerance = snapPointTolerance;
@@ -389,19 +329,12 @@ const PDFSnapper::ViewportSnapImage* PDFSnapper::getSnappedImage() const
 
 void PDFSnapper::setReferencePoint(PDFInteger pageIndex, QPointF pagePoint)
 {
-    // Clear custom snap points, if page changes
-    if (m_currentPage != pageIndex)
-    {
-        m_customSnapPoints.clear();
-    }
-
     m_currentPage = pageIndex;
     m_referencePoint = pagePoint;
 }
 
 void PDFSnapper::clearReferencePoint()
 {
-    m_customSnapPoints.clear();
     m_currentPage = -1;
     m_referencePoint = std::nullopt;
 }
@@ -410,22 +343,11 @@ void PDFSnapper::clear()
 {
     clearReferencePoint();
 
-    m_customSnapPoints.clear();
     m_snapPoints.clear();
     m_snapImages.clear();
     m_snappedPoint = std::nullopt;
     m_snappedImage = std::nullopt;
     m_mousePoint = QPointF();
-}
-
-const std::vector<QPointF>& PDFSnapper::getCustomSnapPoints() const
-{
-    return m_customSnapPoints;
-}
-
-void PDFSnapper::setCustomSnapPoints(const std::vector<QPointF>& customSnapPoints)
-{
-    m_customSnapPoints = customSnapPoints;
 }
 
 }   // namespace pdf

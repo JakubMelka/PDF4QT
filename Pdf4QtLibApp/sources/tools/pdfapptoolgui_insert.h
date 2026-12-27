@@ -57,9 +57,7 @@
 #include <optional>
 #include <vector>
 
-class QAction;
 class QButtonGroup;
-class QGridLayout;
 class QMimeData;
 class QPushButton;
 class QRadioButton;
@@ -77,17 +75,12 @@ class PDFAppImageThumbnailCache;
 class PDFAppInsertPositionStrip;
 class PDFAppParagraph;
 class PDFAppPasswordDialog;
-class PDFAppSettingControl;
-class PDFAppThumbnailScheduler;
 class PDFAppToolAnchorField;
 class PDFAppToolCallout;
-class PDFAppToolCard;
 class PDFAppToolInputFilesPanel;
 class PDFAppToolMergePageView;
 class PDFAppToolPanelHeader;
 class PDFAppToolPanelPopup;
-class PDFAppToolParameterModel;
-class PDFAppToolSectionHeader;
 class PDFAppToolTileSizeMenu;
 class PDFComboBox;
 class PDFKeyValueList;
@@ -98,9 +91,7 @@ class PDFSegmentedControl;
 class PDFTag;
 class PDFTileRow;
 
-/// The tools pages.insert and pages.add-image (package C of step 3a of phase 2, plan 9.2); its
-/// file defines the elements of the panel builder of package C (addChoiceSwitch,
-/// addPageRangeField)
+/// The tools pages.insert and pages.add-image (package C of step 3a of phase 2, plan 9.2)
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppToolGUIInsert
 {
 public:
@@ -112,11 +103,9 @@ public:
 };
 
 /// The switch of the options of a choice inside of a panel (the source of Insert Pages: All
-/// pages / Page range, card 388:16076: the radio buttons 18 high, 8 apart). It is bound to an
-/// Enum parameter of the model (PDFAppToolPanelBuilder::addChoiceSwitch: the options of the
-/// parameter, a click writes it - one undo step - and the switch follows Undo and Redo), or the
-/// tool gives its options and reacts to choiceChanged (Insert: the mode of the selected source
-/// is a part of the parameter "sourcePages", no Enum parameter of the core).
+/// pages / Page range, card 388:16076: the radio buttons 18 high, 8 apart). The tool gives its
+/// options and reacts to choiceChanged (Insert: the mode of the selected source is a part of
+/// the parameter "sourcePages", no Enum parameter of the core).
 ///
 /// Ownership: the radio buttons and their group are children of the switch. choiceChanged is
 /// emitted by a click of the user, last (a slot may delete the switch); setChoice is silent.
@@ -144,22 +133,16 @@ public:
     QStringList getOptionIds() const;
     QRadioButton* getButton(const QString& id) const;
 
-    /// Binds the switch to the Enum parameter: its options, its value, its changes
-    void bindParameter(PDFAppToolParameterModel* model, const QString& parameter);
-
 Q_SIGNALS:
     /// The user has chosen the option
     void choiceChanged(const QString& id);
 
 private:
     void onButtonClicked();
-    void onParameterChanged(const QString& name);
 
     QPointer<QButtonGroup> m_group;
     QPointer<QVBoxLayout> m_layout;
     std::vector<std::pair<QString, QPointer<QRadioButton>>> m_buttons;
-    QPointer<PDFAppToolParameterModel> m_model;
-    QString m_parameter;
 };
 
 /// The field of an ordered page range (K23, 388:16076: the text field 261 x 34, the examples
@@ -169,10 +152,8 @@ private:
 /// the core: "Page 60 does not exist – the document has 48 pages"); this is not the page
 /// selection the other tools share.
 ///
-/// Bound to a Text parameter (PDFAppToolPanelBuilder::addPageRangeField: the pages of the
-/// document of the tool, a valid text is written to the model after the delay of the binder,
-/// an error is an input error of the GUI and disables the Primary button), or the tool gives the
-/// page count and takes rangeChosen (Insert: a part of "sourcePages" of the selected source).
+/// The tool gives the page count and takes rangeChosen (Insert: a part of "sourcePages" of the
+/// selected source).
 ///
 /// Ownership: the field, the labels and the timer are children. errorChanged is emitted at an
 /// edit, which changes the validity, rangeChosen with a valid text after the delay or at the end
@@ -216,9 +197,6 @@ public:
     PDFLabel* getExamplesLabel() const { return m_examples.data(); }
     PDFLabel* getStatusLabel() const { return m_status.data(); }
 
-    /// Binds the field to the Text parameter of the GUI (the pages of its document)
-    void bindParameter(PDFDocumentToolGUI* gui, const QString& parameter);
-
     /// Writes a valid text, which waits for the delay, now (tests, the end of the editing)
     void flush();
 
@@ -232,15 +210,11 @@ private:
     void onTextEdited(const QString& text);
     void onEditingFinished();
     void onWriteTimer();
-    void onParameterChanged(const QString& name);
 
     QPointer<PDFLineEdit> m_field;
     QPointer<PDFLabel> m_examples;
     QPointer<PDFLabel> m_status;
     QPointer<QTimer> m_timer;
-    QPointer<PDFDocumentToolGUI> m_gui;
-    QPointer<PDFAppToolParameterModel> m_model;
-    QString m_parameter;
     QString m_error;
     QString m_chosenText;
     std::vector<PDFInteger> m_pages;
@@ -329,7 +303,6 @@ public:
     static constexpr int PADDING_BOTTOM = 25;   ///< Padding 24 + the border
     static constexpr int GAP = 12;
     static constexpr int ICON_TILE = 44;
-    static constexpr int ROW_HEIGHT = PDFAppToolOpenDocumentRow::HEIGHT;
 
     /// An open document, which can be added ("3 pages · the current unsaved state is used")
     using Document = PDFAppToolOpenDocumentRow::Document;
@@ -403,7 +376,6 @@ public:
 
     PDFAppInsertSourceModel* getModel() const { return m_model.data(); }
     PDFAppToolMergePageView* getPageView() const { return m_pageView.data(); }
-    PDFAppThumbnailScheduler* getScheduler() const { return m_scheduler.data(); }
     PDFPageTileDelegate* getDelegate() const { return m_delegate.data(); }
     PDFLabel* getHeaderLabel() const { return m_header.data(); }
     PDFAppParagraph* getHintLabel() const { return m_hint.data(); }
@@ -440,7 +412,6 @@ private:
 
     QPointer<PDFAppInsertSourceModel> m_model;
     QPointer<PDFPageTileDelegate> m_delegate;
-    QPointer<PDFAppThumbnailScheduler> m_scheduler;
     QPointer<QWidget> m_bar;
     QPointer<PDFLabel> m_header;
     QPointer<QWidget> m_stage;
@@ -534,7 +505,6 @@ public:
     PDFLabel* getHeaderLabel() const { return m_header.data(); }
     PDFSegmentedControl* getZoomSwitch() const { return m_zoomSwitch.data(); }
     PDFAppParagraph* getHintLabel() const { return m_hint.data(); }
-    QScrollArea* getScrollArea() const { return m_scrollArea.data(); }
 
     void setHeaderText(const QString& text);
     void setHintText(const QString& text);
@@ -545,7 +515,6 @@ public:
 
     /// Fit (true) or 100 % (false); no signal
     void setFit(bool isFit);
-    bool isFit() const { return m_isFit; }
 
     void setEmptyState(QWidget* emptyState);
     QWidget* getEmptyState() const { return m_emptyState.data(); }
@@ -678,7 +647,6 @@ public:
     PDFAppToolInputList* getSourceList() const { return m_list.data(); }
 
     /// The source shown in the right panel ("blank" for the blank pages)
-    const QString& getCurrentSource() const { return m_currentInput; }
     void setCurrentSource(const QString& inputId);
 
     /// Adds the files at the end (\p gap >= 0: and moves the place there), one undo step;
@@ -935,7 +903,6 @@ public:
     QWidget* getBlankSection() const { return m_blankSection.data(); }
     PDFComboBox* getBlankSizeCombo() const { return m_blankSizeCombo.data(); }
     PDFLabel* getBlankNote() const { return m_blankNote.data(); }
-    PDFAppToolTileSizeMenu* getTileSizeMenu() const { return m_tileSizeMenu.data(); }
     PDFAppInsertEmptyState* getEmptyState() const;
 
 protected:
@@ -1038,9 +1005,6 @@ public:
 
     /// Removes the selected image
     void removeImage();
-
-    /// Fit / 100 % of the canvas
-    void setFit(bool isFit);
 
     /// The layout of the image of the input as the core lays it out
     PDFImagePageLayout getImageLayout(const QString& inputId) const;

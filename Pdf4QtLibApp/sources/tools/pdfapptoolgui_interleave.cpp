@@ -130,7 +130,7 @@ PDFAppInterleaveCanvas::PDFAppInterleaveCanvas(QWidget* parent) :
     m_delegate = new PDFAppToolPageTileDelegate(m_view);
     m_view->setModel(m_model);
     m_view->setItemDelegate(m_delegate);
-    m_scheduler = new PDFAppThumbnailScheduler(m_model, m_view, this);
+    new PDFAppThumbnailScheduler(m_model, m_view, this);
     layout->addWidget(m_view, 1);
     layout->addSpacing(HINT_GAP - PDFAppToolPageGrid::TILE_SPACING);
 

@@ -530,7 +530,6 @@ PDFOCRPartOutcome PDFAppOcrReviewCommands::ask(Command command, const PDFAppOcrM
         dialog = moveDialog;
         PDFDeferredDeletion::setOwner(dialog, this);
         m_dialog = dialog;
-        m_dialogCommand = command;
         PDFAppDialogAnswer* answer = PDFAppDialogAnswer::show(dialog, this, &PDFAppOcrReviewCommands::onMoveLineAnswered);
         if (answer)
         {
@@ -545,7 +544,6 @@ PDFOCRPartOutcome PDFAppOcrReviewCommands::ask(Command command, const PDFAppOcrM
         dialog = choiceDialog;
         PDFDeferredDeletion::setOwner(dialog, this);
         m_dialog = dialog;
-        m_dialogCommand = command;
         PDFAppDocumentChoiceDialog::ask(choiceDialog, this, &PDFAppOcrReviewCommands::onConfirmAllAnswered);
     }
 

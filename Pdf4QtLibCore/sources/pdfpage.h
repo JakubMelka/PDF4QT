@@ -277,7 +277,7 @@ public:
 
     // The boxes as they take effect (ISO 32000-2, 14.11.2) and the sizes with /UserUnit (Table 31;
     // plan of step 3 of phase 2, B40, B41, R6). The getters above keep their meaning (the
-    // rendering, the thumbnails, the merger and the old applications read them); the tools of
+    // rendering, the thumbnails and the merger read them); the tools of
     // step 3 and the page geometry read these.
 
     /// Range of /UserUnit, which is taken as written (a hostile value outside of it, zero,

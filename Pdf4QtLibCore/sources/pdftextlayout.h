@@ -371,21 +371,12 @@ public:
     /// line each, in memory and in time)
     static constexpr size_t MAXIMUM_CONTEXT_LENGTH = 256;
 
-    /// Finds simple text in current text flow. All text occurences are returned.
-    /// \param text Text to be found
-    /// \param caseSensitivity Case sensitivity
-    PDFFindResults find(const QString& text, Qt::CaseSensitivity caseSensitivity) const;
-
     /// Finds simple text in current text flow, at most \p maximumResults occurrences
     /// (the first ones) are returned.
     /// \param text Text to be found
     /// \param caseSensitivity Case sensitivity
     /// \param maximumResults Maximal number of the occurrences
     PDFFindResults find(const QString& text, Qt::CaseSensitivity caseSensitivity, size_t maximumResults) const;
-
-    /// Finds regular expression matches in current text flow. All text occurences are returned.
-    /// \param expression Regular expression to be matched
-    PDFFindResults find(const QRegularExpression& expression) const;
 
     /// Finds regular expression matches in current text flow, at most \p maximumResults
     /// occurrences (the first ones) are returned.
@@ -504,13 +495,6 @@ public:
     /// \param color Selection color
     PDFTextSelection selectBlock(const size_t blockIndex, PDFInteger pageIndex, QColor color) const;
 
-    /// Creates text selection for signle line of text block
-    /// \param blockIndex Text block index
-    /// \param lineIndex Line index
-    /// \param pageIndex pageIndex
-    /// \param color Selection color
-    PDFTextSelection selectLineInBlock(const size_t blockIndex, const size_t lineIndex, PDFInteger pageIndex, QColor color) const;
-
 private:
     /// Makes layout for a group of characters with a similar angle
     /// \param angle Representative angle of the group, plane is rotated by this angle
@@ -594,33 +578,6 @@ private:
     PDFInteger m_pageIndex;
 };
 
-/// Lazy getter for text layouts from storage. This is used, when we do not want to
-/// get text layout each time, because it is time expensive. If text layout is not needed,
-/// then nothing happens. Text layout is returned only, if conversion operator is used.
-class PDFTextLayoutStorageGetter
-{
-public:
-    explicit PDFTextLayoutStorageGetter(const PDFTextLayoutStorage* storage, PDFInteger pageIndex) :
-        m_storage(storage),
-        m_pageIndex(pageIndex)
-    {
-
-    }
-
-    /// Cast operator, casts to constant reference to PDFTextLayout
-    operator const PDFTextLayout&()
-    {
-        return m_textLayout.get(this, &PDFTextLayoutStorageGetter::getTextLayoutImpl);
-    }
-
-private:
-    PDFTextLayout getTextLayoutImpl() const;
-
-    const PDFTextLayoutStorage* m_storage;
-    PDFInteger m_pageIndex;
-    PDFCachedItem<PDFTextLayout> m_textLayout;
-};
-
 /// Paints text selection on various pages using page to device point matrix
 class PDF4QTLIBCORESHARED_EXPORT PDFTextSelectionPainter
 {
@@ -646,11 +603,11 @@ public:
     /// \param matrix Matrix which translates from page space to device space
     QPainterPath prepareGeometry(PDFInteger pageIndex, PDFTextLayoutGetter& textLayoutGetter, const QTransform& matrix, QPolygonF* quadrilaterals);
 
-    /// Color of the theme of the application (bg/accent-subtle of the new application):
+    /// Color of the theme of the application (bg/accent-subtle, the text selection of the user):
     /// the selection is filled by it as it is (multiplied with the page, the text stays
     /// readable), without a border and without the colors of the items. An invalid color
-    /// (the default) draws the colors of the items with a darker border (the old applications).
-    // TODO(remove-old-apps): the colored items with the border go for the text selection of the user
+    /// (the default) draws the colors of the items with a darker border (the text being marked
+    /// in Redact Content).
     void setThemeColor(const QColor& color) { m_themeColor = color; }
 
 private:
@@ -692,29 +649,12 @@ public:
     /// \param pageIndex Page index
     PDFTextLayout getTextLayout(PDFInteger pageIndex) const;
 
-    /// Returns text layout for particular page. If page index is invalid,
-    /// then empty text layout is returned. Function is not thread safe, if
-    /// function \p setTextLayout is called for the same page from another thread.
-    /// \param pageIndex Page index
-    PDFTextLayoutStorageGetter getTextLayoutLazy(PDFInteger pageIndex) const { return PDFTextLayoutStorageGetter(this, pageIndex); }
-
     /// Sets text layout to the particular index. Index must be valid and from
     /// range 0 to \p pageCount - 1. Function can be called from multiple threads
     /// at once, if each thread sets a different page.
     /// \param pageIndex Page index
     /// \param layout Text layout
     void setTextLayout(PDFInteger pageIndex, const PDFTextLayout& layout);
-
-    /// Finds simple text in all pages. All text occurences are returned.
-    /// \param text Text to be found
-    /// \param caseSensitivity Case sensitivity
-    /// \param flowFlags Text flow flags
-    PDFFindResults find(const QString& text, Qt::CaseSensitivity caseSensitivity, PDFTextFlow::FlowFlags flowFlags) const;
-
-    /// Finds regular expression matches in current text flow. All text occurences are returned.
-    /// \param expression Regular expression to be matched
-    /// \param flowFlags Text flow flags
-    PDFFindResults find(const QRegularExpression& expression, PDFTextFlow::FlowFlags flowFlags) const;
 
     /// Returns number of pages
     size_t getCount() const { return m_pages.size(); }

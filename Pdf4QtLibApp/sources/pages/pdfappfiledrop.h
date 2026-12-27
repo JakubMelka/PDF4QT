@@ -53,7 +53,8 @@ namespace pdf
 /// interface for seconds and would contact the server). At most \p maximumFiles
 /// files are taken, the rest is refused. A drop onto the window takes also the assembly files of
 /// Manage Pages (by the suffix .pdfasm, PDFAppAssemblyLoader::isAssemblyFile; plan of
-/// step 3b of phase 2, RB3 e): PDFAppMainWindow::openDocuments opens them by openAssembly.
+/// step 3b of phase 2, RB3 e) and the projects of Recognize Text (PDFAppOcrProjectOpener::isProjectFile):
+/// PDFAppMainWindow::openDocuments opens them.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppFileDrop
 {
 public:
@@ -89,7 +90,7 @@ public:
     /// Result of a drop
     struct Result
     {
-        QStringList files;                  ///< Absolute paths of the PDF files, in the order of the drop
+        QStringList files;                  ///< Absolute paths of the files, in the order of the drop
         std::vector<RefusedItem> refused;   ///< Refused items
     };
 
@@ -99,8 +100,8 @@ public:
 
     /// Files of the drop (it reads the file system); \p isImageAccepted takes also the images
     /// of QImageReader (the inputs of a tool with more inputs: PDF files and images),
-    /// \p isAssemblyAccepted the assembly files of Manage Pages (a drop onto the window)
-    static Result getFiles(const QMimeData* mimeData, int maximumFiles = MAXIMUM_FILES, bool isImageAccepted = false, bool isAssemblyAccepted = false);
+    /// \p isOwnFileAccepted the assembly files of Manage Pages and the projects of Recognize Text (a drop onto the window)
+    static Result getFiles(const QMimeData* mimeData, int maximumFiles = MAXIMUM_FILES, bool isImageAccepted = false, bool isOwnFileAccepted = false);
 
     /// The local file is a PDF (by its extension or its content)
     static bool isPdfFile(const QString& filePath);
@@ -209,9 +210,6 @@ public:
 
     const Settings& getSettings() const { return m_settings; }
 
-    /// The widget of the request (nullptr after it has gone)
-    QWidget* getParentWidget() const { return m_parent.data(); }
-
     /// The open dialog (nullptr: a test handler answers, the dialog has ended or gone)
     QFileDialog* getDialog() const;
 
@@ -288,7 +286,8 @@ public:
         return connectRequest(begin(receiver, parent, getOpenFileNamesSettings(folder), Handler::OpenFiles), receiver, slot);
     }
 
-    /// Open… of the window (Ctrl+O, Browse files… of Home and Open): PDF files and the assembly files of Manage Pages
+    /// Open… of the window (Ctrl+O, Browse files… of Home and Open): PDF files, the assembly files of Manage Pages
+    /// and the projects of Recognize Text
     /// (getOpenDocumentFilter, multi-select); the handler of the open files answers it in the tests
     template<typename Receiver>
     static PDFAppFileDialogRequest* requestOpenDocumentFileNames(QWidget* parent, const QString& folder, Receiver* receiver, void (Receiver::*slot)(const QStringList&))
@@ -388,7 +387,7 @@ public:
     static PDFAppFileDialogRequest::Settings getPrintFileNameSettings(const QString& filePath, const QString& suffix);
     static PDFAppFileDialogRequest::Settings getSaveImageFileNameSettings(const QString& filePath);
 
-    /// The filter of requestOpenDocumentFileNames: PDF files and assemblies together first, then each
+    /// The filter of requestOpenDocumentFileNames: PDF files, assemblies and OCR projects together first, then each
     /// of them alone, then all files
     static QString getOpenDocumentFilter();
 
@@ -461,6 +460,7 @@ public:
     int fallbackPage = 0;   ///< Page of a workspace or a session, used when Recent does not know the last page (0 = none)
     qint64 sessionId = 0;   ///< Session, which is being restored (the document leaves it, when it is shown), 0 = none
     QString toolId;         ///< The tool, which opens on the document (the start page of a tool), empty = none
+    QString ocrProjectFile; ///< The project, which the tool Recognize Text loads (PDFAppOcrProjectOpener), empty = none
     int tabIndex = -1;      ///< Place of the new tab in the tab bar (Reopen Closed Tab), -1 = after the current tab
 };
 

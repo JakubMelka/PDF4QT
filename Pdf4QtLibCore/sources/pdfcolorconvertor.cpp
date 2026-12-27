@@ -215,11 +215,6 @@ void PDFColorConvertor::calculateSigmoidParams()
     m_sigmoidParamC_Range = sigmoidParamC_Range();
 }
 
-QColor PDFColorConvertor::getForegroundColor() const
-{
-    return m_foregroundColor;
-}
-
 QPen PDFColorConvertor::convert(const QPen& pen, bool background, bool foreground) const
 {
     QPen newPen = pen;
@@ -234,11 +229,6 @@ QBrush PDFColorConvertor::convert(const QBrush& brush, bool background, bool for
     return newBrush;
 }
 
-QColor PDFColorConvertor::getBackgroundColor() const
-{
-    return m_backgroundColor;
-}
-
 void PDFColorConvertor::setForegroundColor(const QColor& newForegroundColor)
 {
     m_foregroundColor = newForegroundColor;
@@ -247,11 +237,6 @@ void PDFColorConvertor::setForegroundColor(const QColor& newForegroundColor)
 void PDFColorConvertor::setBackgroundColor(const QColor& newBackgroundColor)
 {
     m_backgroundColor = newBackgroundColor;
-}
-
-int PDFColorConvertor::getBitonalThreshold() const
-{
-    return m_bitonalThreshold;
 }
 
 void PDFColorConvertor::setBitonalThreshold(int newBitonalThreshold)

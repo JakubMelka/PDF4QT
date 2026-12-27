@@ -52,6 +52,7 @@
 #include "pdfmeshqualitysettings.h"
 #include "pdfstreamfilters.h"
 #include "pdfexception.h"
+#include "testocrengine.h"
 
 #ifdef PDF4QT_OCR_TESSERACT
 #include "pdftesseractocrengine.h"
@@ -148,7 +149,6 @@ public:
     quint16 port() const { return m_server.serverPort(); }
     QString url(const QString& path) const { return QStringLiteral("http://127.0.0.1:%1%2").arg(port()).arg(path); }
     void setResponse(const QString& path, Response response) { m_responses[path] = std::move(response); }
-    int requestCount(const QString& path) const { return m_requestCounts.value(path, 0); }
 
 private:
     void onNewConnection()
@@ -168,7 +168,6 @@ private:
                 const QByteArray header = m_buffers.take(socket).left(headerEnd);
                 const QList<QByteArray> parts = header.split(' ');
                 const QString path = parts.size() > 1 ? QString::fromLatin1(parts[1]) : QString();
-                ++m_requestCounts[path];
 
                 const Response response = m_responses.value(path, Response{ 404, "text/html", "<html><body>Not found</body></html>", false });
                 if (response.closeWithoutResponse)
@@ -195,7 +194,6 @@ private:
     }
 
     QHash<QString, Response> m_responses;
-    QHash<QString, int> m_requestCounts;
     QHash<QTcpSocket*, QByteArray> m_buffers;
 
     // Destroyed first: the server deletes its open sockets, whose signal disconnected
@@ -309,7 +307,7 @@ private:
 };
 
 /// Factory of the test engine, whose engine creation waits until the test releases it
-class OCRTestBlockingEngineFactory : public PDFOCRTestEngineFactory
+class OCRTestBlockingEngineFactory : public pdftest::TestOcrEngineFactory
 {
 public:
     virtual std::unique_ptr<PDFOCREngine> createEngine() const override
@@ -317,7 +315,7 @@ public:
         m_entered.release();
         m_released.acquire();
 
-        std::unique_ptr<PDFOCREngine> engine = PDFOCRTestEngineFactory::createEngine();
+        std::unique_ptr<PDFOCREngine> engine = pdftest::TestOcrEngineFactory::createEngine();
         if (!engine)
         {
             return nullptr;
@@ -451,12 +449,12 @@ private:
     /// the models are not available (the caller skips the test), or with the error.
     static std::optional<PDFOCRPageResult> recognizeWithTesseract(const PDFDocument& document, PDFOCRConfiguration configuration, QString* skipReason, QString* errorMessage);
 
-    std::shared_ptr<PDFOCRTestEngineFactory> m_testEngine;
+    std::shared_ptr<pdftest::TestOcrEngineFactory> m_testEngine;
 };
 
 void OCRTest::initTestCase()
 {
-    m_testEngine = std::make_shared<PDFOCRTestEngineFactory>();
+    m_testEngine = std::make_shared<pdftest::TestOcrEngineFactory>();
     PDFOCREngineRegistry::getInstance()->registerFactory(m_testEngine);
 
 #ifdef PDF4QT_OCR_TESSERACT
@@ -2376,7 +2374,7 @@ void OCRTest::jobCancellation()
     controller.setEnvironment(&document, &context.m_fontCache, &context.m_iccProfileCache, &context.m_cms, &context.m_optionalContentActivity, &context.m_meshQualitySettings, RendererEngine::QPainter);
 
     PDFOCRJobDescription description;
-    description.configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    description.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     description.configuration.languages = { QStringLiteral("eng") };
     description.configuration.workerCount = 1;
     description.configuration.detectBlankPages = false;
@@ -2501,7 +2499,7 @@ void OCRTest::pageErrorAndRetry()
     auto createDescription = [](const std::vector<PDFInteger>& pages)
     {
         PDFOCRJobDescription description;
-        description.configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+        description.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
         description.configuration.languages = { QStringLiteral("eng") };
         description.configuration.workerCount = 2;
         description.configuration.detectBlankPages = false;
@@ -2753,7 +2751,7 @@ void OCRTest::genericAdapter()
     controller.setEnvironment(&document, &context.m_fontCache, &context.m_iccProfileCache, &context.m_cms, &context.m_optionalContentActivity, &context.m_meshQualitySettings, RendererEngine::QPainter);
 
     PDFOCRJobDescription description;
-    description.configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    description.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     description.configuration.languages = { QStringLiteral("eng") };
     description.configuration.workerCount = 1;
     description.configuration.detectBlankPages = false;
@@ -2865,7 +2863,7 @@ void OCRTest::invalidEngineOutput()
         failure = f;
 
         PDFOCRJobDescription description;
-        description.configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+        description.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
         description.configuration.languages = { QStringLiteral("eng") };
         description.configuration.workerCount = 1;
         description.configuration.detectBlankPages = false;
@@ -5378,7 +5376,7 @@ void OCRTest::scriptModelIdentifiers()
         controller.setEnvironment(&document, &context.m_fontCache, &context.m_iccProfileCache, &context.m_cms, &context.m_optionalContentActivity, &context.m_meshQualitySettings, RendererEngine::QPainter);
 
         PDFOCRJobDescription description;
-        description.configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+        description.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
         description.configuration.languages = { QStringLiteral("script/Latin") };
         description.configuration.workerCount = 1;
         description.configuration.detectBlankPages = false;
@@ -5485,7 +5483,7 @@ void OCRTest::engineKeepsFactoryAlive()
 
     // Factory released by its owner
     {
-        std::shared_ptr<PDFOCRTestEngineFactory> factory = std::make_shared<PDFOCRTestEngineFactory>();
+        std::shared_ptr<pdftest::TestOcrEngineFactory> factory = std::make_shared<pdftest::TestOcrEngineFactory>();
         bool handlerCalled = false;
         factory->setHandler([&handlerCalled](const PDFOCRRecognitionInput&, const PDFOperationControl*)
         {
@@ -5493,7 +5491,7 @@ void OCRTest::engineKeepsFactoryAlive()
             return PDFOCRRecognitionOutput();
         });
 
-        std::weak_ptr<PDFOCRTestEngineFactory> weakFactory = factory;
+        std::weak_ptr<pdftest::TestOcrEngineFactory> weakFactory = factory;
         std::unique_ptr<PDFOCREngine> engine = factory->createEngine();
         QVERIFY(engine);
         factory.reset();
@@ -5519,8 +5517,8 @@ void OCRTest::engineKeepsFactoryAlive()
     // Factory replaced and unregistered in the registry while the engine exists
     {
         PDFOCREngineRegistry* registry = PDFOCREngineRegistry::getInstance();
-        std::shared_ptr<PDFOCRTestEngineFactory> replacement = std::make_shared<PDFOCRTestEngineFactory>();
-        std::weak_ptr<PDFOCRTestEngineFactory> weakReplacement = replacement;
+        std::shared_ptr<pdftest::TestOcrEngineFactory> replacement = std::make_shared<pdftest::TestOcrEngineFactory>();
+        std::weak_ptr<pdftest::TestOcrEngineFactory> weakReplacement = replacement;
         registry->registerFactory(replacement);
         replacement.reset();
 
@@ -5538,7 +5536,7 @@ void OCRTest::engineKeepsFactoryAlive()
 
     // Factory not owned by std::shared_ptr creates no engine
     {
-        PDFOCRTestEngineFactory factory;
+        pdftest::TestOcrEngineFactory factory;
         QVERIFY(!factory.createEngine());
     }
 
@@ -5715,7 +5713,7 @@ void OCRTest::jobProgressIsMonotonic()
     controller.setEnvironment(&document, &context.m_fontCache, &context.m_iccProfileCache, &context.m_cms, &context.m_optionalContentActivity, &context.m_meshQualitySettings, RendererEngine::QPainter);
 
     PDFOCRJobDescription description;
-    description.configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    description.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     description.configuration.languages = { QStringLiteral("eng") };
     description.configuration.workerCount = 2;
     description.configuration.detectBlankPages = false;
@@ -5787,7 +5785,7 @@ void OCRTest::stoppedJobDoesNotPrepareEngine()
     });
 
     PDFOCRJobDescription description;
-    description.configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    description.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     description.configuration.languages = { QStringLiteral("eng") };
     description.configuration.workerCount = 1;
     description.configuration.detectBlankPages = false;
@@ -5860,7 +5858,7 @@ void OCRTest::memoryWaitHonorsPageDeadline()
     controller.setEnvironment(&document, &context.m_fontCache, &context.m_iccProfileCache, &context.m_cms, &context.m_optionalContentActivity, &context.m_meshQualitySettings, RendererEngine::QPainter);
 
     PDFOCRJobDescription description;
-    description.configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    description.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     description.configuration.languages = { QStringLiteral("eng") };
     description.configuration.workerCount = 2;
     description.configuration.detectBlankPages = false;
@@ -5935,7 +5933,7 @@ void OCRTest::pageTimeout()
     controller.setEnvironment(&document, &context.m_fontCache, &context.m_iccProfileCache, &context.m_cms, &context.m_optionalContentActivity, &context.m_meshQualitySettings, RendererEngine::QPainter);
 
     PDFOCRJobDescription description;
-    description.configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    description.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     description.configuration.languages = { QStringLiteral("eng") };
     description.configuration.workerCount = 1;
     description.configuration.detectBlankPages = false;
@@ -6153,7 +6151,7 @@ void OCRTest::memoryBudgetAndEngineLimits()
     auto createDescription = [](double dpi, qint64 memoryBudget, int workerCount)
     {
         PDFOCRJobDescription description;
-        description.configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+        description.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
         description.configuration.languages = { QStringLiteral("eng") };
         description.configuration.workerCount = workerCount;
         description.configuration.detectBlankPages = false;
@@ -6483,7 +6481,7 @@ void OCRTest::regionRotationOverride()
     controller.setEnvironment(&document, &context.m_fontCache, &context.m_iccProfileCache, &context.m_cms, &context.m_optionalContentActivity, &context.m_meshQualitySettings, RendererEngine::QPainter);
 
     PDFOCRJobDescription description;
-    description.configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    description.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     description.configuration.languages = { QStringLiteral("eng") };
     description.configuration.workerCount = 1;
     description.configuration.detectBlankPages = false;
@@ -6691,7 +6689,7 @@ void OCRTest::runtimeSetLease()
     controller.setEnvironment(&document, &context.m_fontCache, &context.m_iccProfileCache, &context.m_cms, &context.m_optionalContentActivity, &context.m_meshQualitySettings, RendererEngine::QPainter);
 
     PDFOCRJobDescription description;
-    description.configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    description.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     description.configuration.languages = { QStringLiteral("xyz") };
     description.configuration.workerCount = 1;
     description.configuration.detectBlankPages = false;
@@ -7061,7 +7059,7 @@ void OCRTest::dictionaryInformation()
     controller.setEnvironment(&document, &context.m_fontCache, &context.m_iccProfileCache, &context.m_cms, &context.m_optionalContentActivity, &context.m_meshQualitySettings, RendererEngine::QPainter);
 
     PDFOCRJobDescription description;
-    description.configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    description.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     description.configuration.languages = { QStringLiteral("eng") };
     description.configuration.workerCount = 1;
     description.configuration.detectBlankPages = false;
@@ -7079,7 +7077,7 @@ void OCRTest::dictionaryInformation()
     QVERIFY(controller.start(description, &generation));
     QTRY_VERIFY_WITH_TIMEOUT(result.has_value(), 30000);
     controller.waitForFinished();
-    m_testEngine->setHandler(PDFOCRTestEngineFactory::Handler());
+    m_testEngine->setHandler(pdftest::TestOcrEngineFactory::Handler());
     QVERIFY2(result->state == PDFOCRPageState::Done, qPrintable(result->error.message));
 
     // The engine information is transferred into the model
@@ -8597,7 +8595,7 @@ void OCRTest::documentRunnerOlderLayer()
     });
 
     PDFOCRDocumentRunner::Settings settings;
-    settings.configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    settings.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     settings.configuration.languages = { QStringLiteral("eng") };
     settings.configuration.workerCount = 1;
     settings.configuration.detectBlankPages = false;
@@ -8886,7 +8884,7 @@ void OCRTest::perspectiveCorrection()
     PDFOCRJobController controller(nullptr);
     controller.setEnvironment(&document, &context.m_fontCache, &context.m_iccProfileCache, &context.m_cms, &context.m_optionalContentActivity, &context.m_meshQualitySettings, RendererEngine::QPainter);
     PDFOCRJobDescription description;
-    description.configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    description.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     description.configuration.languages = { QStringLiteral("eng") };
     description.configuration.workerCount = 1;
     description.configuration.detectBlankPages = false;
@@ -8907,7 +8905,7 @@ void OCRTest::perspectiveCorrection()
     QVERIFY(controller.start(description, &generation));
     QTRY_VERIFY_WITH_TIMEOUT(result.has_value(), 30000);
     controller.waitForFinished();
-    m_testEngine->setHandler(PDFOCRTestEngineFactory::Handler());
+    m_testEngine->setHandler(pdftest::TestOcrEngineFactory::Handler());
     QVERIFY2(result->state == PDFOCRPageState::Done, qPrintable(result->error.message));
 
     // Expected position: the corrected image is the original image scaled to its size,
@@ -9019,7 +9017,7 @@ void OCRTest::documentRunner()
     });
 
     PDFOCRDocumentRunner::Settings settings;
-    settings.configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    settings.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     settings.configuration.languages = { QStringLiteral("eng") };
     settings.configuration.workerCount = 2;
     settings.configuration.detectBlankPages = false;
@@ -9306,7 +9304,7 @@ void OCRTest::documentRunner()
     QVERIFY(!canceledResult.isSuccess());
     QCOMPARE(callCount - callsBeforeCancel, 0);
 
-    m_testEngine->setHandler(PDFOCRTestEngineFactory::Handler());
+    m_testEngine->setHandler(pdftest::TestOcrEngineFactory::Handler());
 }
 
 QTEST_MAIN(OCRTest)

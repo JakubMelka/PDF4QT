@@ -90,7 +90,6 @@ public:
     QWidget* getRecentFilesSection() const { return m_recentSection; }
     QWidget* getWorkspacesCard() const { return m_workspacesCard; }
     QWidget* getLocationsCard() const { return m_locationsCard; }
-    QWidget* getFoldersGrid() const { return m_foldersGrid; }
 
 protected:
     virtual void refresh() override;

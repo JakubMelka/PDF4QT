@@ -169,13 +169,6 @@ public:
     /// Most pages of one image in a result of list_images (pageCount has all of them)
     static constexpr int MAXIMUM_IMAGE_PAGES = 100;
 
-    /// list_images (a worker on a snapshot): the images of PDFDocumentImageList with the options of an
-    /// export without a tab (every layer; hiddenLayer by /D with the automatic states of /Export,
-    /// OCUsage::Export - MCP has no tab), drawn on a page of the query, in the order of the list; the
-    /// number is the index of the whole list + 1 (N of "Image N" and of the token #). The collection
-    /// stops, when \p control is canceled (the result is then not used).
-    static QByteArray getImages(const PDFAppMcpDocumentHeader& header, const PDFDocument* document, const PDFAppMcpImageQuery& query, const PDFOperationControl* control);
-
     /// getImages of a list collected before (collectImages, PDFAppMcpImageListCache)
     static QByteArray getImages(const PDFAppMcpDocumentHeader& header, const PDFDocumentImageList& list, const PDFAppMcpImageQuery& query);
 

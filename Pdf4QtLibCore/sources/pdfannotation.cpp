@@ -1139,17 +1139,6 @@ AnnotationLineEnding PDFAnnotation::convertNameToLineEnding(const QByteArray& na
     return AnnotationLineEnding::None;
 }
 
-QByteArray PDFAnnotation::convertLineEndingToName(AnnotationLineEnding lineEnding)
-{
-    auto it = std::find_if(lineEndings.cbegin(), lineEndings.cend(), [lineEnding](const auto& item) { return lineEnding == item.first; });
-    if (it != lineEndings.cend())
-    {
-        return it->second;
-    }
-
-    return lineEndings.front().second;
-}
-
 QColor PDFAnnotation::getStrokeColor() const
 {
     return getDrawColorFromAnnotationColor(getColor(), getStrokeOpacity());

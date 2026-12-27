@@ -34,6 +34,7 @@
 #include "appmcpfixture.h"
 #include "contenttestdocuments.h"
 #include "contenttestfonts.h"
+#include "mcpdocsreference.h"
 
 #include "pdfappbuiltintools.h"
 #include "pdfappcontext.h"
@@ -275,10 +276,10 @@ public:
     }
 
     /// The documented calls of the action page-numbers
-    static std::vector<pdf::PDFAppMcpDocumentedCall> getCalls(const QString& markdown)
+    static std::vector<pdftest::McpDocumentedCall> getCalls(const QString& markdown)
     {
-        std::vector<pdf::PDFAppMcpDocumentedCall> calls;
-        for (pdf::PDFAppMcpDocumentedCall& call : pdf::PDFAppMcpContent::extractCalls(markdown))
+        std::vector<pdftest::McpDocumentedCall> calls;
+        for (pdftest::McpDocumentedCall& call : pdftest::McpDocsReference::extractCalls(markdown))
         {
             if (call.arguments.value(QStringLiteral("action")).toString() == QStringLiteral("page-numbers"))
             {
@@ -1054,7 +1055,7 @@ void AppMcpEditPageNumbersTest::documentExamplesRun()
     const QString reference = H::getReference();
     const QString section = H::getSection(reference);
     QVERIFY(!section.isEmpty());
-    const std::vector<pdf::PDFAppMcpDocumentedCall> calls = H::getCalls(section);
+    const std::vector<pdftest::McpDocumentedCall> calls = H::getCalls(section);
     QCOMPARE(calls.size(), expected.size());
     QCOMPARE(H::getCalls(reference).size(), calls.size());
 
@@ -1064,7 +1065,7 @@ void AppMcpEditPageNumbersTest::documentExamplesRun()
 
     for (size_t i = 0; i < calls.size(); ++i)
     {
-        const pdf::PDFAppMcpDocumentedCall& call = calls[i];
+        const pdftest::McpDocumentedCall& call = calls[i];
         const QString context = QStringLiteral("edit.md, example %1").arg(i + 1);
         QVERIFY2(call.error.isEmpty(), qPrintable(context + QStringLiteral(": ") + call.error));
         QCOMPARE(call.toolName, QStringLiteral("edit"));
@@ -1111,7 +1112,7 @@ void AppMcpEditPageNumbersTest::documentNamesAreKnown()
     // The keys of the data of the runs of the documented calls
     const pdf::PDFDocument document = H::createDocument(12, QSizeF(H::A4_WIDTH, H::A4_HEIGHT));
     std::set<QString> dataKeys;
-    for (const pdf::PDFAppMcpDocumentedCall& call : H::getCalls(section))
+    for (const pdftest::McpDocumentedCall& call : H::getCalls(section))
     {
         QString givenErrors;
         const pdf::PDFDocumentToolResult result = H::runCall(document, call.arguments, &givenErrors);

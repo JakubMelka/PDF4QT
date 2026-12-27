@@ -51,8 +51,6 @@ public:
     /// Forgets a key
     void remove(const QString& key);
 
-    void clear() { m_buckets.clear(); }
-
     int getKeyCount() const { return int(m_buckets.size()); }
 
 private:
@@ -84,8 +82,6 @@ public:
 
     /// A failed authorization of the address
     void recordFailure(const QString& address, qint64 now);
-
-    void clear() { m_addresses.clear(); }
 
     int getAddressCount() const { return int(m_addresses.size()); }
 

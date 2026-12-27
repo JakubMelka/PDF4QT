@@ -284,11 +284,6 @@ void PDFAppManageSourcesPanel::updateRows(QWidget* container, std::vector<QPoint
     }
 }
 
-void PDFAppManageSourcesPanel::setCurrentSource(const QString& sourceId)
-{
-    m_sources->setCurrentInput(sourceId);
-}
-
 void PDFAppManageSourcesPanel::setEditable(bool isEditable)
 {
     m_sources->setEditable(isEditable);

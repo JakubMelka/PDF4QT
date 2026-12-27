@@ -1298,9 +1298,6 @@ public:
     /// Returns the color of an icon (icon/disabled for a disabled component)
     static Color icon(const State& state, Color color) { return state.isEnabled() ? color : Color::IconDisabled; }
 
-    /// Returns the alignment of the trailing edge
-    static Qt::Alignment trailingAlignment(const State& state) { return state.trailingAlignment(); }
-
     /// Returns the chevron, which points in the reading direction (as the style mirrors its chevrons)
     static QString chevronIcon(const State& state) { return state.isRightToLeft() ? QStringLiteral("chevron-left") : QStringLiteral("chevron-right"); }
 

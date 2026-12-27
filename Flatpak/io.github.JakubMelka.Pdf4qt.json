@@ -2,25 +2,33 @@
     "app-id": "io.github.JakubMelka.Pdf4qt",
     "runtime": "org.kde.Platform",
     "runtime-version": "6.11",
-    "runtime-branch": "stable",
     "sdk": "org.kde.Sdk",
-    "sdk-branch": "stable",
-    "command": "Pdf4QtEditor",
+    "command": "PDF4QT",
     "finish-args": [
-        "--socket=fallback-x11",
         "--socket=wayland",
-        "--device=dri",
+        "--socket=fallback-x11",
         "--share=ipc",
         "--share=network",
+        "--socket=cups",
+        "--device=usb",
+        "--device-if=all:!has-usb-device",
         "--filesystem=host",
-        "--filesystem=xdg-run/speech-dispatcher"
+        "--filesystem=xdg-run/speech-dispatcher",
+        "--system-talk-name=org.freedesktop.Avahi"
     ],
     "cleanup": [
+        "/include",
+        "/lib/cmake",
+        "/lib/pkgconfig",
+        "/share/doc",
+        "/share/man",
+        "*.la",
+        "*.a"
     ],
     "build-options": {
-      "env": {
-        "PKG_CONFIG_PATH": "/app/lib64/pkgconfig:/app/lib/pkgconfig"
-      }
+        "env": {
+            "PKG_CONFIG_PATH": "/app/lib64/pkgconfig:/app/lib/pkgconfig"
+        }
     },
     "modules": [
         {
@@ -280,6 +288,10 @@
                 "-DDISABLE_ARCHIVE=ON",
                 "-DSW_BUILD=OFF"
             ],
+            "cleanup": [
+                "/bin",
+                "/share/tessdata"
+            ],
             "sources": [
                 {
                     "type": "archive",
@@ -289,21 +301,65 @@
             ]
         },
         {
+            "name": "sane-backends",
+            "buildsystem": "autotools",
+            "config-opts": [
+                "--disable-static",
+                "--disable-locking",
+                "--enable-pthread",
+                "--without-systemd",
+                "--with-usb",
+                "--with-avahi",
+                "--with-libcurl",
+                "--without-gphoto2",
+                "--without-snmp",
+                "--without-v4l"
+            ],
+            "cleanup": [
+                "/bin",
+                "/sbin"
+            ],
+            "sources": [
+                {
+                    "type": "git",
+                    "url": "https://gitlab.com/sane-project/backends.git",
+                    "tag": "1.4.0",
+                    "commit": "c7e4b5e35e3d614d2b1181d760a717bfc395a203"
+                }
+            ]
+        },
+        {
+            "name": "sane-airscan",
+            "buildsystem": "meson",
+            "cleanup": [
+                "/bin"
+            ],
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://github.com/alexpevzner/sane-airscan/archive/refs/tags/0.99.38.tar.gz",
+                    "sha256": "1e5b3b8373141caa37bf42fe74ae1950de3ff15c84966d8a415485d334ba5507"
+                }
+            ]
+        },
+        {
             "name": "pdf4qt",
             "buildsystem": "cmake-ninja",
             "builddir": true,
-            "cflags-cpp": ["-DPDF4QT_FLATPAK_BUILD"],
             "config-opts": [
                 "-DCMAKE_BUILD_TYPE=Release",
                 "-DPDF4QT_INSTALL_QT_DEPENDENCIES=OFF",
                 "-DPDF4QT_INSTALL_DEPENDENCIES=OFF",
+                "-DPDF4QT_INSTALL_INCLUDE=OFF",
                 "-DPDF4QT_INSTALL_TO_USR=OFF",
                 "-DPDF4QT_BUILD_TESTS=OFF",
+                "-DPDF4QT_OCR_REQUIRED=ON",
+                "-DPDF4QT_SCANNER_REQUIRED=ON",
                 "-DCMAKE_VERBOSE_MAKEFILE=OFF"
             ],
             "build-commands": [
-              "ninja all",
-              "ninja release_translations"
+                "ninja all",
+                "ninja release_translations"
             ],
             "sources": [
                 {
@@ -315,4 +371,3 @@
         }
     ]
 }
-

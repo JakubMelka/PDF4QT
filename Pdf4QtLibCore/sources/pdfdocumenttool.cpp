@@ -522,7 +522,6 @@ bool PDFDocumentToolFolderSink::write(const QString& fileName, const QByteArray&
     }
     if (!checkFileName(fileName, &error))
     {
-        m_lastProblem = error;
         addFailedFile(fileName, error);
         return false;
     }
@@ -549,7 +548,6 @@ bool PDFDocumentToolFolderSink::write(const QString& fileName, const QByteArray&
                 {
                     // R14: a source or a file open in PDF4QT is never replaced
                     error = tr("%1 is open in PDF4QT or is the source of the files - it is not overwritten.").arg(fileName);
-                    m_lastProblem = error;
                     addFailedFile(fileName, error);
                     return false;
                 }
@@ -560,7 +558,6 @@ bool PDFDocumentToolFolderSink::write(const QString& fileName, const QByteArray&
                 if (targetName.isEmpty())
                 {
                     error = tr("%1 exists and no free name was found.").arg(fileName);
-                    m_lastProblem = error;
                     addFailedFile(fileName, error);
                     return false;
                 }
@@ -570,7 +567,6 @@ bool PDFDocumentToolFolderSink::write(const QString& fileName, const QByteArray&
             case ExistingFiles::Ask:
             case ExistingFiles::Skip:
                 error = tr("%1 exists - it was skipped.").arg(fileName);
-                m_lastProblem = error;
                 addNotWrittenFile(fileName);
                 return false;
         }
@@ -582,7 +578,6 @@ bool PDFDocumentToolFolderSink::write(const QString& fileName, const QByteArray&
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
     {
         error = tr("%1 cannot be written: %2").arg(targetName, file.errorString());
-        m_lastProblem = error;
         addFailedFile(fileName, error);
         return false;
     }

@@ -295,95 +295,6 @@ void PDFBitWriter::flush(bool alignToByteBoundary)
     }
 }
 
-std::vector<PDFDependentLibraryInfo> PDFDependentLibraryInfo::getLibraryInfo()
-{
-    std::vector<PDFDependentLibraryInfo> result;
-
-#define INFO_EXPAND_AND_STRINGIFY(x) INFO_TO_STRING(x)
-#define INFO_TO_STRING(x) #x
-
-    // Jakub Melka: iterate all used libraries, fill info...
-
-    // Qt
-    PDFDependentLibraryInfo qtInfo;
-    qtInfo.library = tr("Qt");
-    qtInfo.license = tr("LGPLv3");
-    qtInfo.version = QT_VERSION_STR;
-    qtInfo.url = tr("https://www.qt.io/");
-    result.emplace_back(qMove(qtInfo));
-
-    // libjpeg-turbo
-    PDFDependentLibraryInfo libjpegInfo;
-    libjpegInfo.library = tr("libjpeg-turbo");
-    libjpegInfo.license = tr("permissive + ack.");
-    libjpegInfo.url = tr("https://libjpeg-turbo.org/");
-    libjpegInfo.version = INFO_EXPAND_AND_STRINGIFY(LIBJPEG_TURBO_VERSION);
-    result.emplace_back(qMove(libjpegInfo));
-
-    // FreeType
-    FT_Library ftLibrary;
-    FT_Init_FreeType(&ftLibrary);
-    FT_Int ftMajor = 0;
-    FT_Int ftMinor = 0;
-    FT_Int ftPatch = 0;
-    FT_Library_Version(ftLibrary, &ftMajor, &ftMinor, &ftPatch);
-    FT_Done_FreeType(ftLibrary);
-    PDFDependentLibraryInfo freetypeInfo;
-    freetypeInfo.library = tr("FreeType");
-    freetypeInfo.license = tr("FTL");
-    freetypeInfo.version = tr("%1.%2.%3").arg(ftMajor).arg(ftMinor).arg(ftPatch);
-    freetypeInfo.url = tr("https://www.freetype.org/index.html");
-    result.emplace_back(qMove(freetypeInfo));
-
-    // OpenJPEG
-    PDFDependentLibraryInfo openjpegInfo;
-    openjpegInfo.library = tr("OpenJPEG");
-    openjpegInfo.license = tr("2-clause MIT license");
-    openjpegInfo.version = opj_version();
-    openjpegInfo.url = tr("https://www.openjpeg.org/");
-    result.emplace_back(qMove(openjpegInfo));
-
-    // OpenSSL
-    PDFDependentLibraryInfo opensslInfo;
-    opensslInfo.library = tr("OpenSSL");
-    opensslInfo.license = tr("Apache 2.0");
-    opensslInfo.version = OPENSSL_VERSION_TEXT;
-    opensslInfo.url = tr("https://www.openssl.org/");
-    result.emplace_back(qMove(opensslInfo));
-
-    // LittleCMS 2.x
-    const int lcmsMajor = LCMS_VERSION / 1000;
-    const int lcmsMinor = (LCMS_VERSION % 1000) / 10;
-    PDFDependentLibraryInfo lcms2Info;
-    lcms2Info.library = tr("LittleCMS");
-    lcms2Info.license = tr("2-clause MIT license");
-    lcms2Info.version = tr("%1.%2").arg(lcmsMajor).arg(lcmsMinor);;
-    lcms2Info.url = tr("http://www.littlecms.com/");
-    result.emplace_back(qMove(lcms2Info));
-
-    // zlib
-    PDFDependentLibraryInfo zlibInfo;
-    zlibInfo.library = tr("zlib");
-    zlibInfo.license = tr("zlib specific");
-    zlibInfo.version = ZLIB_VERSION;
-    zlibInfo.url = tr("https://zlib.net/");
-    result.emplace_back(qMove(zlibInfo));
-
-    // blend2d
-    const uint32_t blend2dVersion = PDFBLPaintDevice::getVersion();
-    const int blend2dMajor = (blend2dVersion >> 16) & 0xFF;
-    const int blend2dMinor = (blend2dVersion >> 8) & 0xFF;
-    const int blend2dPatch = (blend2dVersion) & 0xFF;
-    PDFDependentLibraryInfo blend2dInfo;
-    blend2dInfo.library = tr("Blend2D");
-    blend2dInfo.license = tr("zlib specific");
-    blend2dInfo.version = QString("%1.%2.%3").arg(blend2dMajor).arg(blend2dMinor).arg(blend2dPatch);
-    blend2dInfo.url = tr("https://blend2d.com/");
-    result.emplace_back(qMove(blend2dInfo));
-
-    return result;
-}
-
 void PDFClosedIntervalSet::addInterval(PDFInteger low, PDFInteger high)
 {
     m_intervals.emplace_back(low, high);
@@ -394,13 +305,6 @@ void PDFClosedIntervalSet::merge(const PDFClosedIntervalSet& other)
 {
     m_intervals.insert(m_intervals.end(), other.m_intervals.cbegin(), other.m_intervals.cend());
     normalize();
-}
-
-bool PDFClosedIntervalSet::isCovered(PDFInteger low, PDFInteger high)
-{
-    PDFClosedIntervalSet temporary;
-    temporary.addInterval(low, high);
-    return *this == temporary;
 }
 
 PDFInteger PDFClosedIntervalSet::getTotalLength() const
@@ -451,15 +355,6 @@ std::vector<PDFInteger> PDFClosedIntervalSet::unfold() const
     Q_ASSERT(it == result.end());
 
     return result;
-}
-
-void PDFClosedIntervalSet::translate(PDFInteger offset)
-{
-    for (auto& interval : m_intervals)
-    {
-        interval.first += offset;
-        interval.second += offset;
-    }
 }
 
 void PDFClosedIntervalSet::intersect(PDFInteger low, PDFInteger high)
@@ -740,13 +635,6 @@ void PDFAuthorSettings::setAuthorName(AuthorNameMode mode, const QString& custom
     s_authorSettings.customAuthorName = customAuthorName;
 }
 
-PDFColorScale::PDFColorScale() :
-    m_min(0.0),
-    m_max(0.0)
-{
-
-}
-
 PDFColorScale::PDFColorScale(PDFReal min, PDFReal max) :
     m_min(min),
     m_max(max)
@@ -792,11 +680,11 @@ QDataStream& operator<<(QDataStream& stream, long unsigned int i)
     return stream;
 }
 
-QDataStream& operator>>(QDataStream& stream, long unsigned int &i)
+QDataStream& operator>>(QDataStream& stream, long unsigned int& i)
 {
     quint64 value = 0;
     stream >> value;
-    i = value;
+    i = static_cast<long unsigned int>(value);
     return stream;
 }
 

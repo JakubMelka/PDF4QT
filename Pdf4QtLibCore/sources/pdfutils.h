@@ -110,9 +110,6 @@ public:
         m_object = T();
     }
 
-    /// Returns true, if cache is dirty
-    inline bool isDirty() const { return m_dirty; }
-
 private:
     bool m_dirty;
     T m_object;
@@ -290,7 +287,10 @@ public:
         inline Iterator& operator+=(difference_type movement) { value += T(movement); return *this; }
         inline Iterator& operator-=(difference_type movement) { value -= T(movement); return *this; }
         inline Iterator operator+(difference_type movement) const { return Iterator(value + T(movement)); }
+
+        // Required of a random access iterator; nothing in this code calls it, some standard libraries do
         friend inline Iterator operator+(difference_type movement, const Iterator& it) { return Iterator(it.value + T(movement)); }
+
         inline Iterator operator-(difference_type movement) const { return Iterator(value - T(movement)); }
         inline difference_type operator-(const Iterator& other) const { return difference_type(value - other.value); }
 
@@ -406,19 +406,6 @@ inline constexpr uint8_t log2ceil(uint32_t value)
     return logarithm;
 }
 
-struct PDF4QTLIBCORESHARED_EXPORT PDFDependentLibraryInfo
-{
-    Q_DECLARE_TR_FUNCTIONS(pdf::PDFDependentLibraryInfo)
-
-public:
-    QString library;
-    QString version;
-    QString license;
-    QString url;
-
-    static std::vector<PDFDependentLibraryInfo> getLibraryInfo();
-};
-
 /// Union-find algorithm, which uses path compression optimization. It can run in time
 /// O(n + f * (1 + log(n)/log(2 + f/n)), where n is number of unions (resp. size of the
 /// array) and f is number of find operations.
@@ -504,32 +491,6 @@ inline QColor invertColor(QColor color)
     b = 1.0f - b;
     return QColor::fromRgbF(r, g, b, a);
 }
-
-/// Performs linear interpolation of interval [x1, x2] to interval [y1, y2],
-/// using formula y = y1 + (x - x1) * (y2 - y1) / (x2 - x1), transformed
-/// to formula y = k * x + q, where q = y1 - x1 * k and
-/// k = (y2 - y1) / (x2 - x1).
-template<typename T>
-class PDFLinearInterpolation
-{
-public:
-    constexpr inline PDFLinearInterpolation(T x1, T x2, T y1, T y2) :
-        m_k((y2 - y1) / (x2 - x1)),
-        m_q(y1 - x1 * m_k)
-    {
-
-    }
-
-    /// Maps value from x interval to y interval
-    constexpr inline T operator()(T x) const
-    {
-        return m_k * x + m_q;
-    }
-
-private:
-    T m_k;
-    T m_q;
-};
 
 /// Fuzzy compares two points, with given tolerance (so, if points are at lower distance
 /// from each other than squared tolerance, they are considered as same and function returns true).
@@ -757,10 +718,6 @@ public:
     /// Merge with other interval set
     void merge(const PDFClosedIntervalSet& other);
 
-    /// Returns true, if given closed range is subset of
-    /// this interval set.
-    bool isCovered(PDFInteger low, PDFInteger high);
-
     /// Returns sum of interval lengths
     PDFInteger getTotalLength() const;
 
@@ -772,10 +729,6 @@ public:
 
     /// Returns true, if interval set is empty
     bool isEmpty() const { return m_intervals.empty(); }
-
-    /// Translates interval set by a given offset
-    /// \param offset Offset
-    void translate(PDFInteger offset);
 
     /// Keeps only the values from \p low to \p high
     /// \param low Lower bound of the kept values
@@ -806,22 +759,10 @@ private:
     std::vector<ClosedInterval> m_intervals;
 };
 
-QDataStream& operator>>(QDataStream& stream, long unsigned int &i);
-
-template<typename T>
-QDataStream& operator>>(QDataStream& stream, std::vector<T>& vector)
-{
-    typename std::vector<T>::size_type size = 0;
-    stream >> size;
-    vector.resize(size);
-    for (T& item : vector)
-    {
-        stream >> item;
-    }
-    return stream;
-}
-
+// The size of a container is of this type on Linux: QDataStream has no operators of its own for it. They are used only
+// there (PDFCertificateStore), on Windows nothing calls them.
 QDataStream& operator<<(QDataStream& stream, long unsigned int i);
+QDataStream& operator>>(QDataStream& stream, long unsigned int& i);
 
 template<typename T>
 QDataStream& operator<<(QDataStream& stream, const std::vector<T>& vector)
@@ -831,34 +772,6 @@ QDataStream& operator<<(QDataStream& stream, const std::vector<T>& vector)
     {
         stream << item;
     }
-    return stream;
-}
-
-template<typename T, size_t Size>
-QDataStream& operator>>(QDataStream& stream, std::array<T, Size>& array)
-{
-    typename std::array<T, Size>::size_type size = 0;
-    stream >> size;
-
-    for (size_t i = 0; i < size; ++i)
-    {
-        if (i < array.size())
-        {
-            stream >> array[i];
-        }
-        else
-        {
-            T item;
-            stream >> item;
-        }
-    }
-
-    // If array size was changed, then fill in empty objects
-    for (size_t i = size; i < array.size(); ++i)
-    {
-        array[i] = T();
-    }
-
     return stream;
 }
 
@@ -873,38 +786,11 @@ QDataStream& operator<<(QDataStream& stream, const std::array<T, Size>& array)
     return stream;
 }
 
-template<typename T>
-QDataStream& operator>>(QDataStream& stream, std::set<T>& set)
-{
-    typename std::set<T>::size_type size = 0;
-    stream >> size;
-    for (size_t i = 0; i < size; ++i)
-    {
-        T item;
-        stream >> item;
-        set.insert(set.end(), qMove(item));
-    }
-    return stream;
-}
-
-template<typename T>
-QDataStream& operator<<(QDataStream& stream, const std::set<T>& set)
-{
-    stream << set.size();
-    for (const T& item : set)
-    {
-        stream << item;
-    }
-    return stream;
-}
-
 /// Color scale represents hot-to-cold color scale. It maps value
 /// to the color from blue trough green to red.
 class PDF4QTLIBCORESHARED_EXPORT PDFColorScale
 {
 public:
-    explicit PDFColorScale();
-
     /// Creates a new color scale for defined range
     /// \param min Lower bound of a scale range
     /// \param max Upper bound of a scale range
@@ -914,15 +800,6 @@ public:
     /// is clamped to fit in the range.
     /// \param value Value
     QColor map(PDFReal value) const;
-
-    /// Returns color values of the scale
-    const std::vector<QColor> getColorScales() const { return m_colorScales; }
-
-    PDFReal getMin() const { return m_min; }
-    PDFReal getMax() const { return m_max; }
-
-    /// Returns true, if color scale is valid
-    bool isValid() const { return m_min < m_max && !m_colorScales.empty(); }
 
 private:
     std::vector<QColor> m_colorScales;

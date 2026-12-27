@@ -41,8 +41,6 @@
 #include <optional>
 #include <vector>
 
-class QHBoxLayout;
-
 namespace pdf
 {
 

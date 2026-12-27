@@ -943,7 +943,6 @@ int PDFToolOCR::processDocument(const PDFToolOptions& options,
     const pdf::PDFOCRConfidenceStatistics statistics = result.getStatistics();
 
     report->input = inputFile;
-    report->output = outputFile;
     report->pageCount = fileResult.pageCount;
     report->resultPages = result.getResultPageCount();
     report->failedPages = result.getFailedPageCount();
@@ -1148,7 +1147,6 @@ int PDFToolOCR::executeBatch(const PDFToolOptions& options, pdf::PDFOCRModelMana
 
         DocumentReport report;
         report.input = file;
-        report.output = outputFile;
 
         QStringList outputs = exports.getFiles();
         if (!outputFile.isEmpty())

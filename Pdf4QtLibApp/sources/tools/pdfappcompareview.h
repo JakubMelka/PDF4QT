@@ -279,16 +279,12 @@ public:
     double getZoom() const;
 
     const PDFAppCompareLayout& getLayout() const { return m_layout; }
-    const PDFAppCompareDrawInterface& getDrawInterface() const { return m_drawInterface; }
     PDFWidget* getPdfWidget() const { return m_pdfWidget.data(); }
     PDFLabel* getTitleLabel() const { return m_title.data(); }
     PDFLabel* getDetailLabel() const { return m_detail.data(); }
-    PDFLabel* getOriginalCaption() const { return m_originalCaption.data(); }
-    PDFLabel* getRevisedCaption() const { return m_revisedCaption.data(); }
     PDFAppToolCallout* getInfoCallout() const { return m_info.data(); }
     PDFLabel* getMessageTitle() const { return m_messageTitle.data(); }
     PDFAppParagraph* getMessageText() const { return m_messageText.data(); }
-    PDFAppToolCallout* getErrorCallout() const { return m_error.data(); }
 
 protected:
     virtual void paintEvent(QPaintEvent* event) override;
@@ -298,6 +294,9 @@ private:
     void updateLayout();
     void updateTransparency();
     void updateCaptions();
+
+    /// The canvas has the colors of the theme (also called at a theme change)
+    void updateViewColors();
 
     /// The zoom fits the rows of the layout (a pair of pages, one page, the overlay) into the canvas: at once, when the
     /// canvas is shown, else at its first show; afterwards with its size, until the user zooms

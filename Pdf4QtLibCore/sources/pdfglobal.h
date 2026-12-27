@@ -173,11 +173,6 @@ constexpr PDFReal convertPDFPointToMM(PDFReal point)
     return point * PDF_POINT_TO_MM;
 }
 
-constexpr PDFReal convertMMToPDFPoint(PDFReal point)
-{
-    return point * PDF_MM_TO_POINT;
-}
-
 class PDFBoolGuard final
 {
 public:

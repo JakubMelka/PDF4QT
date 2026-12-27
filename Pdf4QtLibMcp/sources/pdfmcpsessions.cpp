@@ -38,7 +38,6 @@ PDFMcpClientContext PDFMcpSession::createClientContext() const
     client.clientCapabilities = clientCapabilities;
     client.clientName = clientName;
     client.clientTitle = clientTitle;
-    client.clientVersion = clientVersion;
     client.remoteAddress = remoteAddress;
     client.isRemote = isRemote;
     client.logLevel = logLevel;

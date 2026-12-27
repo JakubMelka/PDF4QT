@@ -72,8 +72,6 @@ public:
     virtual QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
     virtual QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
 
-    const std::vector<PDFAppThirdPartyLibrary>& getLibraries() const { return m_libraries; }
-
 private:
     std::vector<PDFAppThirdPartyLibrary> m_libraries;
 };

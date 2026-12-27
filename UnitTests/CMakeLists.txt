@@ -289,20 +289,21 @@ set_target_properties(UnitTestsAuthorSettings PROPERTIES
 )
 add_test(UnitTestsAuthorSettings  "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAuthorSettings")
 
-add_executable(UnitTestsContentEditor
-	tst_contenteditortest.cpp
+add_executable(UnitTestsContentRendering
+	tst_contentrenderingtest.cpp
+	contenttestdocuments.h
 )
 
-target_link_libraries(UnitTestsContentEditor PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
-pdf4qt_target_precompile_headers(UnitTestsContentEditor REUSE_FROM UnitTestsPchCore)
+target_link_libraries(UnitTestsContentRendering PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+pdf4qt_target_precompile_headers(UnitTestsContentRendering REUSE_FROM UnitTestsPchCore)
 
-set_target_properties(UnitTestsContentEditor PROPERTIES
+set_target_properties(UnitTestsContentRendering PROPERTIES
     WIN32_EXECUTABLE OFF
     MACOSX_BUNDLE OFF
     LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_LIB_DIR}
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
 )
-add_test(UnitTestsContentEditor  "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsContentEditor")
+add_test(UnitTestsContentRendering  "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsContentRendering")
 
 add_executable(UnitTestsContentHelpers
 	tst_contenthelperstest.cpp
@@ -704,7 +705,7 @@ add_test(UnitTestsTextLayout "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/Unit
 
 if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_executable(UnitTestsAnnotationTools tst_annotationtoolstest.cpp)
-    target_link_libraries(UnitTestsAnnotationTools PRIVATE Pdf4QtLibWidgets Pdf4QtLibCore Qt6::Widgets Qt6::Test)
+    target_link_libraries(UnitTestsAnnotationTools PRIVATE Pdf4QtLibWidgets Pdf4QtLibFluent Pdf4QtLibCore Qt6::Widgets Qt6::Test)
     pdf4qt_target_precompile_headers(UnitTestsAnnotationTools REUSE_FROM UnitTestsPchWidgets)
     set_target_properties(UnitTestsAnnotationTools PROPERTIES
         WIN32_EXECUTABLE OFF
@@ -717,7 +718,7 @@ endif()
 
 if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_executable(UnitTestsPageContentEditorTools tst_pagecontenteditortoolstest.cpp)
-    target_link_libraries(UnitTestsPageContentEditorTools PRIVATE Pdf4QtLibWidgets Pdf4QtLibCore Qt6::Widgets Qt6::Test)
+    target_link_libraries(UnitTestsPageContentEditorTools PRIVATE Pdf4QtLibWidgets Pdf4QtLibFluent Pdf4QtLibCore Qt6::Widgets Qt6::Test)
     pdf4qt_target_precompile_headers(UnitTestsPageContentEditorTools REUSE_FROM UnitTestsPchWidgets)
     set_target_properties(UnitTestsPageContentEditorTools PROPERTIES
         WIN32_EXECUTABLE OFF
@@ -730,7 +731,7 @@ endif()
 
 if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_executable(UnitTestsDrawSpace tst_drawspacetest.cpp)
-    target_link_libraries(UnitTestsDrawSpace PRIVATE Pdf4QtLibWidgets Pdf4QtLibCore Qt6::Widgets Qt6::Test)
+    target_link_libraries(UnitTestsDrawSpace PRIVATE Pdf4QtLibWidgets Pdf4QtLibFluent Pdf4QtLibCore Qt6::Widgets Qt6::Test)
     pdf4qt_target_precompile_headers(UnitTestsDrawSpace REUSE_FROM UnitTestsPchWidgets)
     set_target_properties(UnitTestsDrawSpace PROPERTIES
         WIN32_EXECUTABLE OFF
@@ -784,7 +785,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     set_tests_properties(UnitTestsAnnotationSelection PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     add_executable(UnitTestsFormFields tst_formfieldstest.cpp)
-    target_link_libraries(UnitTestsFormFields PRIVATE Pdf4QtLibWidgets Pdf4QtLibCore Qt6::Widgets Qt6::Test)
+    target_link_libraries(UnitTestsFormFields PRIVATE Pdf4QtLibWidgets Pdf4QtLibFluent Pdf4QtLibCore Qt6::Widgets Qt6::Test)
     pdf4qt_target_precompile_headers(UnitTestsFormFields REUSE_FROM UnitTestsPchWidgets)
     set_target_properties(UnitTestsFormFields PROPERTIES
         WIN32_EXECUTABLE OFF
@@ -2425,22 +2426,6 @@ if(TARGET PdfTool)
     add_dependencies(UnitTestsDocumentToolMerge PdfTool)
 endif()
 
-# PDFDocumentManipulator of PageMaster as the adapter of PDFDocumentMerger
-add_executable(UnitTestsDocumentManipulator
-    tst_documentmanipulatortest.cpp
-    mergetestpdf.h
-)
-target_link_libraries(UnitTestsDocumentManipulator PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
-pdf4qt_target_precompile_headers(UnitTestsDocumentManipulator REUSE_FROM UnitTestsPchCore)
-set_target_properties(UnitTestsDocumentManipulator PROPERTIES
-    WIN32_EXECUTABLE OFF
-    MACOSX_BUNDLE OFF
-    QT_EXCLUDE_FROM_TRANSLATION ON
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
-)
-add_test(UnitTestsDocumentManipulator "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsDocumentManipulator")
-set_tests_properties(UnitTestsDocumentManipulator PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-
 # The tool of package 2 of phase 2, first batch (a stub until the package)
 add_executable(UnitTestsDocumentToolProtect
     tst_documenttoolprotecttest.cpp
@@ -3083,6 +3068,18 @@ if(TARGET Pdf4QtLibApp)
     target_link_libraries(UnitTestsLanguageGuard PRIVATE Pdf4QtLibApp Qt6::Core)
     set_target_properties(UnitTestsLanguageGuard PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF QT_EXCLUDE_FROM_TRANSLATION ON)
 endif()
+# The store of certificates in the memory of the process (testcertificatestore.cpp) for the tests, which inject it
+add_library(UnitTestsCertificateStore OBJECT testcertificatestore.cpp testcertificatestore.h)
+target_link_libraries(UnitTestsCertificateStore PRIVATE Pdf4QtLibCore Qt6::Core)
+set_target_properties(UnitTestsCertificateStore PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF QT_EXCLUDE_FROM_TRANSLATION ON)
+foreach(PDF4QT_TEST_TARGET SecurityHandler DocumentToolEncryption TimestampClient AppToolEncryption AppMcpProtect AppToolSignature AppToolCertificates)
+    if(TARGET UnitTests${PDF4QT_TEST_TARGET})
+        target_sources(UnitTests${PDF4QT_TEST_TARGET} PRIVATE $<TARGET_OBJECTS:UnitTestsCertificateStore>)
+        if(WIN32)
+            target_link_libraries(UnitTests${PDF4QT_TEST_TARGET} PRIVATE crypt32)
+        endif()
+    endif()
+endforeach()
 get_property(PDF4QT_TEST_TARGETS DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 foreach(PDF4QT_TEST_TARGET IN LISTS PDF4QT_TEST_TARGETS)
     get_target_property(PDF4QT_TEST_TARGET_TYPE ${PDF4QT_TEST_TARGET} TYPE)

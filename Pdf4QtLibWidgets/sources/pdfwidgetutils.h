@@ -26,7 +26,6 @@
 #include "pdfwidgetsglobal.h"
 #include "pdfglobal.h"
 
-#include <QIcon>
 #include <QKeySequence>
 #include <QList>
 #include <QWidget>
@@ -41,9 +40,6 @@ class PDF4QTLIBWIDGETSSHARED_EXPORT PDFWidgetUtils
 public:
     PDFWidgetUtils() = delete;
 
-    /// Converts size in MM to pixel size
-    static int getPixelSize(const QPaintDevice* device, pdf::PDFReal sizeMM);
-
     /// Scale horizontal DPI value
     /// \param device Paint device to obtain logical DPI for scaling
     static int scaleDPI_x(const QPaintDevice* device, int unscaledSize);
@@ -56,57 +52,8 @@ public:
     /// \param device Paint device to obtain logical DPI for scaling
     static PDFReal scaleDPI_x(const QPaintDevice* device, PDFReal unscaledSize);
 
-    /// Scales widget based on DPI
-    /// \param widget Widget to be scaled
-    /// \param unscaledSize Unscaled size of the widget
-    static void scaleWidget(QWidget* widget, QSize unscaledSize);
-
-    /// Scales size based on DPI
-    /// \param device Paint device to obtain logical DPI for scaling
-    /// \param unscaledSize Unscaled size
-    static QSize scaleDPI(const QPaintDevice* widget, QSize unscaledSize);
-
-    /// Apply style to the widget
-    static void style(QWidget* widget);
-
-    /// Overrides automatically detected dark theme / light theme settings
-    static void setDarkTheme(bool isLightTheme, bool isDarkTheme);
-
-    /// Returns true if the dark theme is currently set for the application.
+    /// Returns true if the color scheme of the system is dark (the application has its own themes)
     static bool isDarkTheme();
-
-    /// Converts an action's icon for use in a dark theme.
-    /// \param action Pointer to the QAction to be converted.
-    /// \param iconSize The size of the action's icon.
-    /// \param devicePixelRatioF The device pixel ratio factor.
-    static void convertActionForDarkTheme(QAction* action, QSize iconSize, qreal devicePixelRatioF);
-
-    /// Converts an icon for use in a dark theme.
-    /// \param icon The icon to be converted.
-    /// \param iconSize The size of the icon.
-    /// \param devicePixelRatioF The device pixel ratio factor.
-    static QIcon convertIconForDarkTheme(QIcon icon, QSize iconSize, qreal devicePixelRatioF);
-
-    /// Converts an action's icon for use in a dark theme.
-    /// \param action Pointer to the QAction to be converted.
-    /// \param iconSize The size of the action's icon.
-    /// \param devicePixelRatioF The device pixel ratio factor.
-    template<typename Container>
-    static void convertActionsForDarkTheme(const Container& actions, QSize iconSize, qreal devicePixelRatioF)
-    {
-        for (QAction* action : actions)
-        {
-            convertActionForDarkTheme(action, iconSize, devicePixelRatioF);
-        }
-    }
-
-    /// Checks menu accessibility for all descendants of the specified widget.
-    /// \param widget The widget whose descendants are to be checked.
-    static void checkMenuAccessibility(QWidget* widget);
-
-    /// Checks menu accessibility for the specified menu.
-    /// \param menu The menu to be checked for accessibility.
-    static void checkMenuAccessibility(QMenu* menu);
 
     /// The key event is a key of a command: one of the keys the application has set for it (only the
     /// sequences of one combination; the keypad and Return / Enter are no other keys), without them a

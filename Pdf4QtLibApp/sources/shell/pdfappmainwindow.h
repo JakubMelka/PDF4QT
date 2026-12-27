@@ -553,6 +553,11 @@ private:
 
     void onEditCopyRequested();
     void onLockClicked(int index);
+
+    /// The leave of the tool of a tab, over which a project of Recognize Text is opened, has ended: a refused one
+    /// drops the project (PDFAppOcrProjectPart::requestFile)
+    void onOcrProjectLeaveFinished(bool isDone);
+
     void connectDocumentTab(PDFAppDocumentTab* tab);
 
     /// The steps of the flow of the quit and of the close of more tabs (PDFAppLeaveFlow::getStep), in their order

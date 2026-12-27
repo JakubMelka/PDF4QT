@@ -140,12 +140,6 @@ PDFAppFormController::PDFAppFormController(PDFAppDocumentView* view) :
     if (view)
     {
         m_formManager = view->getFormManager();
-        if (m_formManager)
-        {
-            // Tab goes through the fields in the order of the pages (entry Tabs), after the
-            // last field the focus leaves the canvas (O20, no keyboard trap)
-            m_formManager->setPageTabOrder(true);
-        }
         if (PDFWidget* pdfWidget = view->getPdfWidget(); pdfWidget && pdfWidget->getDrawWidget())
         {
             m_drawWidget = pdfWidget->getDrawWidget()->getWidget();

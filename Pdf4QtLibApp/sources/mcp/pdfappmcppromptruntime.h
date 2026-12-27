@@ -36,7 +36,6 @@
 namespace pdf
 {
 
-class PDFAppDocument;
 class PDFAppMcpHost;
 
 /// prompts/get at run time (plan of step 7, 4.3; package B): the arguments of

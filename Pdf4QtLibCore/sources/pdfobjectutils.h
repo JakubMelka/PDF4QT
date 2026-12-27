@@ -52,10 +52,6 @@ public:
 
     static PDFObject replaceReferences(const PDFObject& object, const std::map<PDFObjectReference, PDFObjectReference>& referenceMapping);
 
-    /// Returns name for object type
-    /// \param type Type
-    static QString getObjectTypeName(PDFObject::Type type);
-
     /// Returns a builder with a copy of the dictionary of the object (a reference is
     /// dereferenced), or an empty builder, if the object is not a dictionary.
     /// \param storage Storage

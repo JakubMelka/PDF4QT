@@ -1139,11 +1139,6 @@ PDFContentNodeId PDFAppEditContentStructureItemModel::getObjectNode(const QModel
     return m_snapshot.page && row < m_snapshot.page->notTagged.size() ? m_snapshot.page->notTagged[row] : PDFContentNodeId();
 }
 
-std::vector<PDFContentNodeId> PDFAppEditContentStructureItemModel::getArtifactObjects() const
-{
-    return m_artifactObjects;
-}
-
 std::vector<PDFContentNodeId> PDFAppEditContentStructureItemModel::getNotTaggedObjects() const
 {
     return m_snapshot.page ? m_snapshot.page->notTagged : std::vector<PDFContentNodeId>();

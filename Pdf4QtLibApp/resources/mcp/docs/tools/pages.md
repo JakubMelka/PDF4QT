@@ -491,7 +491,7 @@ Delete unwanted pages.
 ### Rules of `remove`
 
 - `pages` is required. A document keeps at least one page: a selection of every page is an error and nothing changes.
-- With the pages, everything that leads to them goes: bookmarks (an item with items below it, which stay, loses only its target), named destinations, links and GoTo actions, form fields whose widgets were all on removed pages (also signature fields), layers used only by the removed pages. Every page, which stays, keeps its page label. As in PageMaster, the tags (structure tree), the articles and the actions of the document are removed; a declaration of PDF/UA or PDF/A is removed with the tags and the fact `conformance` says so.
+- With the pages, everything that leads to them goes: bookmarks (an item with items below it, which stay, loses only its target), named destinations, links and GoTo actions, form fields whose widgets were all on removed pages (also signature fields), layers used only by the removed pages. Every page, which stays, keeps its page label. The tags (structure tree), the articles and the actions of the document are removed; a declaration of PDF/UA or PDF/A is removed with the tags and the fact `conformance` says so.
 - The facts are `removed` ("4 pages · 4–6, 20"), `document` ("44 pages (was 48)"), `tags` and `signatures` when they went; `data` has the numbers of the removed pages, the page counts before and after and how many bookmarks, named destinations, links, fields, signatures and layers went.
 - Tell the user, which pages go, before you call it; removed pages come back only by Undo in the tab.
 

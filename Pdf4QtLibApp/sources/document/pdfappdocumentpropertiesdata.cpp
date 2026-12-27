@@ -315,11 +315,6 @@ QString PDFAppDocumentPropertiesData::getPaperFormatName(const QSizeF& sizeMM)
     return PDFDocumentReport::getPaperFormatName(sizeMM);
 }
 
-QList<QByteArray> PDFAppDocumentPropertiesData::getEditableInfoKeys()
-{
-    return { QByteArrayLiteral("Title"), QByteArrayLiteral("Subject"), QByteArrayLiteral("Author"), QByteArrayLiteral("Keywords") };
-}
-
 QString PDFAppDocumentPropertiesData::getEmptyValueText()
 {
     return QStringLiteral("—");

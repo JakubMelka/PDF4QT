@@ -66,8 +66,6 @@ public:
     constexpr bool hasSpotColorsSubtractive() const { return true; }
     constexpr bool hasActiveColorMask() const { return m_flags & FLAG_HAS_ACTIVE_COLOR_MASK; }
 
-    constexpr uint8_t getFlags() const { return m_flags; }
-    constexpr uint8_t getMaximalColorChannelCount() const { return 32; }
     constexpr uint8_t getProcessColorChannelCount() const { return m_processColors; }
     constexpr uint8_t getSpotColorChannelCount() const { return m_spotColors; }
     constexpr uint8_t getColorChannelCount() const { return getProcessColorChannelCount() + getSpotColorChannelCount(); }
@@ -90,7 +88,6 @@ public:
     constexpr bool isValid() const { return getChannelCount() > 0; }
 
     inline void setProcessColors(const uint8_t& processColors) { m_processColors = processColors; }
-    inline void setSpotColors(const uint8_t& spotColors) { m_spotColors = spotColors; }
     inline void setProcessColorsSubtractive(bool subtractive)
     {
         if (subtractive)
@@ -104,13 +101,6 @@ public:
     }
 
     static constexpr PDFPixelFormat createOpacityMask() { return PDFPixelFormat(0, 0, FLAG_HAS_OPACITY_CHANNEL); }
-    static constexpr PDFPixelFormat createFormatDefaultGray(uint8_t spotColors) { return createFormat(1, spotColors, true, false, false); }
-    static constexpr PDFPixelFormat createFormatDefaultRGB(uint8_t spotColors) { return createFormat(3, spotColors, true, false, false); }
-    static constexpr PDFPixelFormat createFormatDefaultCMYK(uint8_t spotColors) { return createFormat(4, spotColors, true, true, false); }
-
-    static constexpr PDFPixelFormat removeProcessColors(PDFPixelFormat format) { return PDFPixelFormat(0, format.getSpotColorChannelCount(), format.getFlags()); }
-    static constexpr PDFPixelFormat removeSpotColors(PDFPixelFormat format) { return PDFPixelFormat(format.getProcessColorChannelCount(), 0, format.getFlags()); }
-    static constexpr PDFPixelFormat removeShapeAndOpacity(PDFPixelFormat format) { return PDFPixelFormat(format.getProcessColorChannelCount(), format.getSpotColorChannelCount(), format.hasProcessColorsSubtractive() ? FLAG_PROCESS_COLORS_SUBTRACTIVE : 0); }
 
     static constexpr uint32_t getAllColorsMask() { return 0xFFFFFFFFu; }
 
@@ -169,15 +159,7 @@ public:
     /// Returns buffer with all pixels
     PDFColorBuffer getPixels();
 
-    /// Returns ink coverage
-    PDFColorComponent getPixelInkCoverage(size_t x, size_t y) const;
-
-    /// Returns ink coverage bitmap. Bitmap consists of one color channel,
-    /// which consists of ink coverage.
-    PDFFloatBitmap getInkCoverageBitmap() const;
-
     const PDFColorComponent* begin() const;
-    const PDFColorComponent* end() const;
 
     PDFColorComponent* begin();
     PDFColorComponent* end();
@@ -194,10 +176,6 @@ public:
     /// Fills both shape and opacity channel with 1.0 value.
     /// If bitmap doesn't have shape/opacity channel, nothing happens.
     void makeOpaque();
-
-    /// Fillss process color channels to a value, that corresponds to black,
-    /// so 0.0 for additive colors, 1.0 for subtractive colors.
-    void makeColorBlack();
 
     /// Fillss process color channels to a value, that corresponds to white,
     /// so 1.0 for additive colors, 0.0 for subtractive colors.
@@ -356,7 +334,6 @@ private:
 struct PDFInkMapping
 {
     inline bool isValid() const { return !mapping.empty(); }
-    inline void reserve(size_t size) { mapping.reserve(size); }
     inline void map(uint8_t source, uint8_t target) { mapping.emplace_back(Mapping{ source, target, Pass}); activeChannels |= (static_cast<uint32_t>(1u) << target); }
 
     enum Type
@@ -602,7 +579,6 @@ struct PDFTransparencyRendererSettings
         None               = 0x0000,
 
         /// Reserved for backward compatibility. Path sampler is no longer used.
-        PrecisePathSampler          = 0x0001,
 
         /// Use multithreading when rasterized path/image/shading tiles are processed?
         MultithreadedPathSampler    = 0x0002,
@@ -719,13 +695,6 @@ public:
     /// \param usePaper Blend image with opaque paper, with color \p paperColor
     /// \param paperColor Paper color
     QImage toImage(bool use16Bit, bool usePaper, const PDFRGB& paperColor) const;
-
-    /// Clear color buffer with given color (this affects all process colors). If a number
-    /// of process colors are different from a number of colors in color, then error is triggered,
-    /// and most min(process color count, colors in color) process color channels are filled
-    /// with color.
-    /// \param color Color
-    void clearColor(const PDFColor& color);
 
     /// Returns original process bitmap, before it is transformed into device space,
     /// and before separation simulation is being processed. Active color mask is still
@@ -891,7 +860,6 @@ private:
 
     PDFTransparencyPainterState* getPainterState() { return &m_painterStateStack.top(); }
 
-    bool isTransparencyGroupIsolated() const;
     bool isTransparencyGroupKnockout() const;
 
     const PDFMappedColor& getMappedStrokeColor();
@@ -1002,7 +970,6 @@ private:
     /// \param softMask Soft mask
     void processSoftMask(const PDFDictionary* softMask);
 
-    static void createOpaqueBitmap(PDFFloatBitmap& bitmap);
     static void createPaperBitmap(PDFFloatBitmap& bitmap, const PDFRGB& paperColor);
     static void createOpaqueSoftMask(PDFFloatBitmap& softMask, size_t width, size_t height) { softMask = PDFFloatBitmap::createOpaqueSoftMask(width, height); }
 
@@ -1021,84 +988,6 @@ private:
     PDFFloatBitmapWithColorSpace m_originalProcessBitmap;
     PDFPageContentProcessorState m_initialGraphicState;     ///< The graphics state at beginPaint (processPrintedAnnotations)
     QList<PDFRenderError>* m_annotationErrors = nullptr;    ///< Errors of processPrintedAnnotations, while it runs
-};
-
-/// Ink coverage calculator. Calculates ink coverage for a given
-/// page range. Calculates ink coverage of both cmyk colors and spot colors.
-/// A page is measured by PDFOutputPreviewAnalyzer::renderPage (the one implementation of
-/// Output Preview, Ink Coverage and this calculator; plan of step 7 of phase 2, 4.5): in the
-/// process color space (B196), with the flags of the settings given to the constructor (B199),
-/// the area weighted by the tint for the whole page and the ratio over the box of the page
-/// (TrimBox, else CropBox, clipped by MediaBox - numerator and denominator of the same box,
-/// owner answer Q7.6, R7-8, B169). The old Editor plugin uses it.
-class PDF4QTLIBCORESHARED_EXPORT PDFInkCoverageCalculator
-{
-public:
-    PDFInkCoverageCalculator(const PDFDocument* document,
-                             const PDFFontCache* fontCache,
-                             const PDFICCProfileCache* iccProfileCache,
-                             const PDFCMSManager* cmsManager,
-                             const PDFOptionalContentActivity* optionalContentActivity,
-                             const PDFInkMapper* inkMapper,
-                             PDFProgressSink* progress,
-                             PDFTransparencyRendererSettings settings);
-
-    struct InkCoverageChannelInfo
-    {
-        QByteArray name;
-        QString textName;
-        bool isSpot = true;
-        QColor color;
-        PDFColorComponent coveredArea = 0.0f;
-        PDFColorComponent ratio = 0.0f;
-    };
-
-    /// Perform ink coverage calculations on given pages. Results are stored
-    /// in this object. Page images are rendered using \p size resolution,
-    /// and in this resolution, ink coverage is calculated.
-    /// \param size Resolution size (for ink coverage calculation)
-    /// \param pages Page indices
-    void perform(QSize size, const std::vector<PDFInteger>& pages);
-
-    /// Sets the cancellation of perform (B199): a canceled page has no result. The object must
-    /// outlive perform; nullptr = none.
-    void setOperationControl(const PDFOperationControl* control) { m_control = control; }
-
-    /// Clear all calculated ink coverage results
-    void clear();
-
-    /// Clears calculated ink coverage for all pages. If ink coverage is not
-    /// calculated for given page index, empty vector is returned.
-    /// \param pageIndex Page index
-    const std::vector<InkCoverageChannelInfo>* getInkCoverage(PDFInteger pageIndex) const;
-
-    /// Find coverage info in vector by colorant name. If coverage info with a given colorant
-    /// name is not found, then nullptr is returned.
-    /// \param infos Vector of coverage info
-    /// \param name Colornant name
-    /// \returns Info for a given colorant name, or nullptr, if it is not found
-    static const InkCoverageChannelInfo* findCoverageInfoByName(const std::vector<InkCoverageChannelInfo>& infos, const QByteArray& name);
-
-    /// Find coverage info in vector by colorant name. If coverage info with a given colorant
-    /// name is not found, then nullptr is returned.
-    /// \param infos Vector of coverage info
-    /// \param name Colornant name
-    /// \returns Info for a given colorant name, or nullptr, if it is not found
-    static InkCoverageChannelInfo* findCoverageInfoByName(std::vector<InkCoverageChannelInfo>& infos, const QByteArray& name);
-
-private:
-    const PDFDocument* m_document;
-    const PDFFontCache* m_fontCache;
-    const PDFICCProfileCache* m_iccProfileCache;
-    const PDFCMSManager* m_cmsManager;
-    const PDFOptionalContentActivity* m_optionalContentActivity;
-    const PDFInkMapper* m_inkMapper;
-    PDFProgressSink* m_progress;
-    PDFTransparencyRendererSettings m_settings;
-    const PDFOperationControl* m_control = nullptr;
-
-    QMutex m_mutex;
-    std::map<pdf::PDFInteger, std::vector<InkCoverageChannelInfo>> m_inkCoverageResults;
 };
 
 }   // namespace pdf

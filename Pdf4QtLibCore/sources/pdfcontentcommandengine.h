@@ -1533,7 +1533,6 @@ public:
     /// (transformLeaf). Without the function, and for every other node, a resize is a transform by the matrix.
     /// Set by the command at the beginning of its compute; false by default.
     void setPathResize(bool isPathResize) { m_isPathResize = isPathResize; }
-    bool isPathResize() const { return m_isPathResize; }
 
     /// The container of a key for a change: it must be loaded and not read-only
     Container* getContainer(const PDFContentContainerKey& key, QString* errorText)

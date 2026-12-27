@@ -161,7 +161,6 @@ public:
 
     /// The selected items in their order, and the current one (-1 = none)
     const std::vector<int>& getSelectedItems() const { return m_selectedItems; }
-    int getCurrentItem() const { return m_currentItem; }
 
     /// Selects the items (the click of the grid or of the list does it); \p current is the item of
     /// the preview (-1 = the last one)
@@ -175,7 +174,6 @@ public:
 
     /// The blank page detection runs; its examined pages and all pages
     bool isDetecting() const { return m_isDetecting; }
-    int getExaminedPageCount() const { return m_examinedPageCount; }
     int getPagesToExamineCount() const { return m_pagesToExamineCount; }
 
     /// Starts the detection (the button Blank pages) or stops it (Stop (n/N))
@@ -207,10 +205,6 @@ public:
     QToolButton* getCompressionButton() const;
     QToolButton* getModeButton() const;
     QToolButton* getBlankPagesButton() const;
-    PDFAppToolBitonalMenuPanel* getSourcePanel() const;
-    PDFAppToolBitonalMenuPanel* getMethodPanel() const;
-    PDFAppToolBitonalMenuPanel* getCompressionPanel() const;
-    PDFAppToolBitonalMenuPanel* getModePanel() const;
     QSpinBox* getResolutionSpinBox() const;
     QSpinBox* getThresholdSpinBox() const;
     PDFAppToolPanelHeader* getLeftHeader() const;
@@ -431,7 +425,6 @@ private:
     QPointer<PDFAppToolPageGrid> m_pageGrid;
     QPointer<PDFAppToolImageList> m_imageListWidget;
     QPointer<PDFAppParagraph> m_leftHint;
-    QPointer<QWidget> m_canvas;             ///< The canvas page: the comparison
     QPointer<PDFLabel> m_canvasTitle;       ///< The title of the comparison (a part of it)
     QPointer<PDFAppToolImageComparison> m_comparison;
     QPointer<PDFAppToolShownPage> m_shownPage;  ///< Show on page (a child of the GUI)

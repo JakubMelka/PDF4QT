@@ -143,11 +143,6 @@ PDFMcpAssistantEvent PDFMcpAssistantRegistry::createEvent(const Entry& entry, PD
     event.kind = kind;
     event.key = entry.info.key;
     event.name = entry.info.name;
-    event.title = entry.info.title;
-    event.address = entry.info.address;
-    event.isRemote = entry.info.isRemote;
-    event.connectedAt = entry.info.connectedAt;
-    event.era = entry.info.era;
     return event;
 }
 
@@ -264,10 +259,6 @@ std::vector<PDFMcpAssistantEvent> PDFMcpAssistantRegistry::removeIdle(qint64 now
         }
     }
 
-    for (const PDFMcpAssistantEvent& event : events)
-    {
-        Q_EMIT assistantIdle(event);
-    }
     return events;
 }
 

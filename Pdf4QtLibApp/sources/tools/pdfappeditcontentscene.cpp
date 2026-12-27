@@ -428,14 +428,9 @@ public:
             return;
         }
 
-        PDFAppEditContentToolPaintContext paintContext;
-        paintContext.pixelSize = scene->getPixelSize();
-        const PDFAppEditContentView* view = m_context->getView();
-        paintContext.isFocused = view && view->hasFocus();
-
         PDFPainterStateGuard guard(painter);
         painter->setRenderHint(QPainter::Antialiasing, true);
-        tool->paint(painter, paintContext);
+        tool->paint(painter);
     }
 
 private:
@@ -484,26 +479,6 @@ public:
     {
         switch (kind)
         {
-            case PDFContentNodeKind::TextObject:
-            case PDFContentNodeKind::Path:
-            case PDFContentNodeKind::Image:
-            case PDFContentNodeKind::FormUse:
-            case PDFContentNodeKind::Shading:
-                return true;
-
-            default:
-                break;
-        }
-        return false;
-    }
-
-    /// The kinds of the nodes, which can be selected on the canvas
-    static bool isSelectableKind(PDFContentNodeKind kind)
-    {
-        switch (kind)
-        {
-            case PDFContentNodeKind::Group:
-            case PDFContentNodeKind::MarkedContent:
             case PDFContentNodeKind::TextObject:
             case PDFContentNodeKind::Path:
             case PDFContentNodeKind::Image:
@@ -1367,11 +1342,6 @@ int PDFAppEditContentScene::getDecodingCount() const
     return int(m_itemJobs.size() + m_pictureJobs.size());
 }
 
-PDFAppEditContentContext* PDFAppEditContentScene::getContext() const
-{
-    return m_context.data();
-}
-
 PDFContentDisplayContext PDFAppEditContentScene::getDisplayContext() const
 {
     // The document converts the colors of the overrides in its spaces; the color management of the application, as the
@@ -1578,9 +1548,7 @@ void PDFAppEditContentScene::requestDecoding(PDFAppEditContentItem* item, PDFApp
         }
         else
         {
-            PDFAppEditContentPatternPaint paint;
-            paint.isDone = true;
-            pathItem->setPatternPaint(kind == PDFAppEditContentDecodeKind::StrokePattern, paint);
+            pathItem->setPatternPaint(kind == PDFAppEditContentDecodeKind::StrokePattern, PDFAppEditContentPatternPaint());
         }
         return;
     }
@@ -1823,7 +1791,7 @@ void PDFAppEditContentScene::onDecodeFinished(const std::shared_ptr<PDFAppEditCo
     }
     else if (PDFAppEditContentPathItem* pathItem = dynamic_cast<PDFAppEditContentPathItem*>(itemIt->second))
     {
-        pathItem->setPatternPaint(job->kind == PDFAppEditContentDecodeKind::StrokePattern, PDFAppEditContentDisplayAccess::createPatternPaint(job->cell, job->shading, job->maximumPixels));
+        pathItem->setPatternPaint(job->kind == PDFAppEditContentDecodeKind::StrokePattern, PDFAppEditContentDisplayAccess::createPatternPaint(job->cell, job->shading));
     }
 }
 
@@ -2010,7 +1978,6 @@ void PDFAppEditContentScene::synchronize(bool isFullRebuild)
             }
         }
         m_records.clear();
-        m_containerVersion = 0;
     }
     m_containerKey = pageKey;
     m_contentRoot->setTransform(containerToPage.value_or(QTransform()));
@@ -2205,7 +2172,6 @@ void PDFAppEditContentScene::synchronize(bool isFullRebuild)
         }
     }
 
-    m_containerVersion = container->getVersion();
     requestMissingForms();
     updateComplexity();
     updateSceneRectangle();

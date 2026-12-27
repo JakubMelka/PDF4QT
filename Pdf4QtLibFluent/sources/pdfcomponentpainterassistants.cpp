@@ -91,7 +91,6 @@ public:
     static constexpr int TILE_WIDTH = 184;
     static constexpr int TILE_HEIGHT = 66;
     static constexpr int TILE_INSET = 15;
-    static constexpr int TILE_LOGO = 36;
     static constexpr int TILE_GAP = 12;
     static constexpr int TILE_CHECK = 16;
     static constexpr int TILE_TEXT_GAP = 2;

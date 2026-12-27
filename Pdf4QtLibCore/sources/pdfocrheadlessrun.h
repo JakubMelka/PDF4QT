@@ -170,7 +170,6 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRHeadlessProgress
     PDFOCRRunProgress run;          ///< The recognition (PDFOCRRun::getProgress)
     int pagesToWrite = 0;
     int writtenPages = 0;
-    qint64 elapsedMilliseconds = 0; ///< Since start()
 };
 
 /// One page of the report of a run without a review
@@ -201,13 +200,11 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRHeadlessResult
     std::vector<PDFOCRHeadlessPageRecord> pages;
 
     // Stage O6 (the facts of a row of the batch, frame convert-ocr-batch-done, and of an assistant):
-    PDFOCRHeadlessGate gate = PDFOCRHeadlessGate::None;     ///< Refused: which gate
     int recognizedPages = 0;        ///< Pages with a result of this run (Done or NoText)
     int failedPages = 0;
     int skippedPages = 0;           ///< Skipped by the plan (existing text, a decision, too large)
     qint64 words = 0;               ///< Recognized words that are not discarded
     qint64 reviewWords = 0;         ///< Of them to review (PDFOCRReview::requiresReview)
-    qint64 elapsedMilliseconds = 0;
     QStringList writtenFiles;       ///< The files in place after the commit (the document first)
     QStringList keptFiles;          ///< Targets that existed and were not replaced (replaceExisting false)
     bool isTextCut = false;         ///< Output::Text: the text was longer than MAXIMUM_TEXT_SIZE
@@ -451,11 +448,9 @@ private:
     std::shared_ptr<PDFOCRApplyOutcome> m_applyOutcome;     ///< The counter of the written pages of the running write
     std::shared_ptr<std::atomic<int>> m_writePhase;         ///< 0 = writing the layer, 1 = saving the file (set by the work)
     std::shared_ptr<PDFOCRBatchCommit> m_commit;            ///< The files of the run, after the write work
-    std::vector<QString> m_exportTemporaryNames;            ///< Per export of the request
     size_t m_nextExport = 0;
     std::optional<PDFOCRRunReport> m_pendingReport;
     PDFOCRHeadlessResult m_result;      ///< What the run has found so far (the records, the document, the facts)
-    QElapsedTimer m_timer;
 };
 
 }   // namespace pdf

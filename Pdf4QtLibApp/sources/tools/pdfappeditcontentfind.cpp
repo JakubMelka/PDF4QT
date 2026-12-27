@@ -73,22 +73,6 @@ class PDFAppEditContentFindHelper
 public:
     PDFAppEditContentFindHelper() = delete;
 
-    /// The node or an ancestor of it is hidden in the editor (the walk up is bounded by the depth of the tree)
-    static bool isHidden(const PDFContentEditSession* session, const PDFContentContainer& container, PDFContentNodeId nodeId)
-    {
-        PDFContentNodeId current = nodeId;
-        for (int level = 0; level < PDFContentContainer::MAXIMUM_DEPTH + 2 && current.isValid(); ++level)
-        {
-            if (session->isNodeHidden(PDFContentNodeReference{ container.getKey(), current }))
-            {
-                return true;
-            }
-            const PDFContentNodePointer parent = container.getParent(current);
-            current = parent ? parent->getId() : PDFContentNodeId();
-        }
-        return false;
-    }
-
     /// The text may be changed by Replace (R7-4): on the edited container the rule of the context
     /// (PDFAppEditContentContext::isNodeChangeable); on another page (Replace All of All pages) the same rule for its
     /// root: the container is loaded and not read-only, the node exists, and neither it nor an ancestor is locked (the
@@ -288,8 +272,7 @@ class PDFAppEditContentFindHighlightLink : public QObject
 public:
     explicit PDFAppEditContentFindHighlightLink(PDFAppEditContentFindHighlightItem* item, PDFAppEditContentContext* context, QObject* parent) :
         QObject(parent),
-        m_item(item),
-        m_context(context)
+        m_item(item)
     {
         // The controller is a foreign sender (a child of the context); the context too (a new session, a page)
         if (PDFAppEditContentFindController* controller = PDFAppEditContentFind::getController(context))
@@ -314,7 +297,6 @@ private:
     }
 
     PDFAppEditContentFindHighlightItem* m_item = nullptr;
-    QPointer<PDFAppEditContentContext> m_context;
 };
 
 PDFAppEditContentFindHighlightItem::~PDFAppEditContentFindHighlightItem()

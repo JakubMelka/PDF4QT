@@ -1505,12 +1505,6 @@ PDFTextEdit::PDFTextEdit(QWidget* parent) :
     init();
 }
 
-PDFTextEdit::PDFTextEdit(const QString& text, QWidget* parent) :
-    QTextEdit(text, parent)
-{
-    init();
-}
-
 void PDFTextEdit::changeEvent(QEvent* event)
 {
     QTextEdit::changeEvent(event);
@@ -2952,12 +2946,6 @@ PDFDateTimeEdit::PDFDateTimeEdit(QTime time, QWidget* parent) :
     init();
 }
 
-PDFDateTimeEdit::PDFDateTimeEdit(const QDateTime& dateTime, QWidget* parent) :
-    QDateTimeEdit(dateTime, parent)
-{
-    init();
-}
-
 void PDFDateTimeEdit::setCalendarPopupEnabled(bool enabled)
 {
     setCalendarPopup(enabled);
@@ -3101,79 +3089,6 @@ bool PDFComboBox::event(QEvent* event)
     }
 
     return QComboBox::event(event);
-}
-
-PDFStatusBar::PDFStatusBar(QWidget* parent) :
-    QStatusBar(parent)
-{
-    // Paddings of the bar: 14 before the message, 8 after the last item
-    setContentsMargins(14, 0, 8, 0);
-    setFont(PDFThemeFonts::getFont(PDFThemeFonts::Role::CaptionRegular));
-}
-
-QToolButton* PDFStatusBar::createItem(const QString& text, const QString& iconName, bool isWarning)
-{
-    QToolButton* item = new QToolButton(this);
-    item->setProperty(PDFWidgetStyleProperties::STATUS_ITEM, true);
-    item->setText(text);
-    item->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-
-    if (!iconName.isEmpty())
-    {
-        item->setIcon(PDFThemeIcons::getIcon(iconName));
-    }
-    if (isWarning)
-    {
-        item->setProperty(PDFWidgetStyleProperties::TONE, QStringLiteral("warning"));
-    }
-
-    addPermanentWidget(item);
-    return item;
-}
-
-void PDFStatusBar::paintEvent(QPaintEvent* event)
-{
-    Q_UNUSED(event);
-
-    QPainter painter(this);
-
-    QStyleOption option;
-    option.initFrom(this);
-    style()->drawPrimitive(QStyle::PE_PanelStatusBar, &option, &painter, this);
-
-    const QString message = currentMessage();
-    if (message.isEmpty())
-    {
-        return;
-    }
-
-    // The message takes the space before the first item of the bar
-    const bool isRightToLeft = layoutDirection() == Qt::RightToLeft;
-    int left = contentsRect().left();
-    int right = contentsRect().right() + 1;
-
-    const QList<QWidget*> items = findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly);
-    for (const QWidget* item : items)
-    {
-        if (!item->isVisible() || item->inherits("QSizeGrip"))
-        {
-            continue;
-        }
-
-        if (isRightToLeft)
-        {
-            left = qMax(left, item->geometry().right() + 1 + 12);
-        }
-        else
-        {
-            right = qMin(right, item->geometry().left() - 12);
-        }
-    }
-
-    const QRectF rect(left, 1.0, qMax(0, right - left), height() - 1.0);
-    const QFont messageFont = PDFThemeFonts::getFont(PDFThemeFonts::Role::CaptionRegular);
-    const QString text = QFontMetricsF(messageFont).elidedText(message, Qt::ElideRight, rect.width());
-    PDFStylePainter::text(&painter, rect, Qt::AlignVCenter | Qt::AlignAbsolute | (isRightToLeft ? Qt::AlignRight : Qt::AlignLeft) | Qt::TextSingleLine, text, messageFont, PDFStylePainter::color(PDFThemeColors::TextMuted));
 }
 
 #if QT_CONFIG(accessibility)
@@ -3688,92 +3603,6 @@ void PDFTreeView::updateGeometries()
         setViewportMargins(margins);
         m_isUpdatingMargins = false;
     }
-}
-
-PDFDial::PDFDial(QWidget* parent) :
-    QDial(parent)
-{
-
-}
-
-void PDFDial::mousePressEvent(QMouseEvent* event)
-{
-    if (maximum() == minimum() || event->button() != Qt::LeftButton || (event->buttons() ^ event->button()))
-    {
-        event->ignore();
-        return;
-    }
-
-    event->accept();
-    const QPointer<PDFDial> guard(this);
-    setSliderPosition(getValueFromPoint(event->position()));
-    if (guard)
-    {
-        setSliderDown(true);
-    }
-}
-
-void PDFDial::mouseMoveEvent(QMouseEvent* event)
-{
-    if (!event->buttons().testFlag(Qt::LeftButton))
-    {
-        event->ignore();
-        return;
-    }
-
-    event->accept();
-    setSliderPosition(getValueFromPoint(event->position()));
-}
-
-void PDFDial::mouseReleaseEvent(QMouseEvent* event)
-{
-    if ((event->buttons() & ~event->button()) || event->button() != Qt::LeftButton)
-    {
-        event->ignore();
-        return;
-    }
-
-    event->accept();
-    const QPointer<PDFDial> guard(this);
-    setValue(getValueFromPoint(event->position()));
-    if (guard)
-    {
-        setSliderDown(false);
-    }
-}
-
-int PDFDial::getValueFromPoint(const QPointF& point) const
-{
-    // Angle of the point measured clockwise from the top
-    const QPointF center = QRectF(rect()).center();
-    qreal angle = qRadiansToDegrees(qAtan2(point.x() - center.x(), center.y() - point.y()));
-    if (angle < 0.0)
-    {
-        angle += 360.0;
-    }
-
-    qreal fraction = 0.0;
-
-    if (wrapping())
-    {
-        // The whole circle from the bottom
-        fraction = std::fmod(angle + 180.0, 360.0) / 360.0;
-    }
-    else
-    {
-        // The arc of 270 degrees from the bottom left, the gap at the bottom
-        // belongs to the nearer end of the arc
-        const qreal relative = std::fmod(angle + 135.0, 360.0);
-        fraction = relative <= 270.0 ? relative / 270.0 : (relative < 315.0 ? 1.0 : 0.0);
-    }
-
-    if (invertedAppearance())
-    {
-        fraction = 1.0 - fraction;
-    }
-
-    const qreal range = qreal(maximum()) - qreal(minimum());
-    return qBound(minimum(), static_cast<int>(qRound64(minimum() + fraction * range)), maximum());
 }
 
 /// Editor of a boolean value of an item

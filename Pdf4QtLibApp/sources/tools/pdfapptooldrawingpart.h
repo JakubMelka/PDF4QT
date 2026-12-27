@@ -43,15 +43,12 @@
 #include <utility>
 #include <vector>
 
-class QAbstractButton;
 class QToolButton;
 
 namespace pdf
 {
 
-class PDFAppContext;
 class PDFAppFileDialogRequest;
-class PDFAppParagraph;
 class PDFAppToolCard;
 class PDFAppToolPanelBuilder;
 class PDFAppToolPanelPopup;
@@ -60,7 +57,6 @@ class PDFAppToolSectionHeader;
 class PDFColorSwatchRow;
 class PDFComboBox;
 class PDFCreatePCElementTool;
-class PDFDocument;
 class PDFDoubleSpinBox;
 class PDFDrawWidgetProxy;
 class PDFLabel;
@@ -144,15 +140,12 @@ public:
     PDFComboBox* getFontCombo() const { return m_fontCombo.data(); }
     PDFDoubleSpinBox* getFontSizeSpin() const { return m_fontSizeSpin.data(); }
     PDFColorSwatchRow* getTextColorRow() const { return m_textColorRow.data(); }
-    PDFLabel* getTextColorName() const { return m_textColorName.data(); }
     PDFSegmentedControl* getAlignmentControl() const { return m_alignmentControl.data(); }
     PDFDoubleSpinBox* getAngleSpin() const { return m_angleSpin.data(); }
     PDFColorSwatchRow* getPenColorRow() const { return m_penColorRow.data(); }
     PDFLabel* getPenColorName() const { return m_penColorName.data(); }
     PDFDoubleSpinBox* getPenWidthSpin() const { return m_penWidthSpin.data(); }
     PDFComboBox* getFillCombo() const { return m_fillCombo.data(); }
-    QWidget* getTextCard() const { return m_textCard.data(); }
-    QWidget* getPenCard() const { return m_penCard.data(); }
 
     /// The name of a color for the user ("Black", the names of the swatches; a custom color is its
     /// hexadecimal value)
@@ -303,7 +296,7 @@ public:
     /// The longer side of a picture as the scene shows it (pixels); the document gets the whole picture
     static constexpr int MAXIMUM_SHOWN_IMAGE_SIDE = 1600;
 
-    explicit PDFAppToolDrawingPart(PDFAppContext* context, Layout layout, QObject* parent);
+    explicit PDFAppToolDrawingPart(Layout layout, QObject* parent);
     virtual ~PDFAppToolDrawingPart() override;
 
     Layout getLayout() const { return m_layout; }
@@ -444,7 +437,6 @@ public:
     PDFAppToolPanelPopup* getArrangePanel() const { return m_arrangePanel.data(); }
     QToolButton* getClearButton() const { return m_clearButton.data(); }
     QToolButton* getElementButton(ElementKind kind) const;
-    PDFTileRow* getDrawRow(ElementKind kind) const;
     PDFTileRow* getArrangeRow(ArrangeOperation operation) const;
     PDFAppToolDrawingElementList* getElementList() const { return m_elementList.data(); }
     PDFAppToolDrawingStylePanel* getStylePanel() const { return m_stylePanel.data(); }
@@ -548,7 +540,6 @@ private:
     void onProxyDestroyed();
     void onEditTextAccepted();
 
-    QPointer<PDFAppContext> m_context;
     Layout m_layout;
     PDFPageContentScene* m_scene = nullptr;     ///< Child object; the destructor detaches it and deletes it later (it may be inside of its own call)
     QPointer<PDFDrawWidgetProxy> m_proxy;
@@ -566,7 +557,6 @@ private:
     QPointer<PDFAppToolPanelPopup> m_arrangePanel;
     QPointer<QToolButton> m_clearButton;
     std::map<ElementKind, QPointer<QToolButton>> m_elementButtons;
-    std::map<ElementKind, QPointer<PDFTileRow>> m_drawRows;
     std::map<ArrangeOperation, QPointer<PDFTileRow>> m_arrangeRows;
     QPointer<PDFAppToolDrawingElementList> m_elementList;
     QPointer<PDFAppToolDrawingStylePanel> m_stylePanel;

@@ -1,61 +1,65 @@
 <?xml version="1.0" encoding="utf-8"?>
-<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10" xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest" xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10" IgnorableNamespaces="uap mp">
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap uap3 rescap">
   <Identity Name="JakubMelka.PDF4QT" Publisher="CN=F0582764-7439-4F99-A76D-473EDF10E031" Version="${PDF4QT_VERSION}" />
   <Properties>
     <DisplayName>PDF4QT</DisplayName>
     <PublisherDisplayName>Jakub Melka</PublisherDisplayName>
-    <Logo>assets\logo.png</Logo>
-	<Description>Discover the power and versatility of PDF4QTs suite of applications. These tools are designed to transform the way you interact with PDF documents, offering a comprehensive set of features for viewing, editing, manipulating, and comparing PDFs.</Description>
+    <Logo>assets\50x50\io.github.JakubMelka.Pdf4qt.png</Logo>
+    <Description>PDF4QT is an open source application for PDF documents. View, search and print them, write notes and fill in forms, edit the content, organize, merge and split pages, compare documents, sign and encrypt them, and recognize text in scanned pages.</Description>
   </Properties>
   <Resources>
     <Resource Language="en-us" />
   </Resources>
   <Applications>
-    <Application Id="Pdf4QtEditor" Executable="Pdf4QtEditor.exe" EntryPoint="windows.fullTrustApplication">
-      <uap:VisualElements DisplayName="PDF4QT Editor"
-						  Description="This program enhances PDF interactions with encryption, document reading, digital signatures, annotation editing, regex text search, PDF editing, page-to-image conversion, and plugins."
-						  BackgroundColor="transparent"
-						  Square150x150Logo="assets\150x150\io.github.JakubMelka.Pdf4qt.Pdf4QtEditor.png"
-						  Square44x44Logo="assets\44x44\io.github.JakubMelka.Pdf4qt.Pdf4QtEditor.png">
+    <!-- The Id of the former Editor stays: by it Windows keeps the pinned tiles and the default application for
+         PDF files chosen by the user. For the same reason the association of PDF files keeps its name ".pdf". -->
+    <Application Id="Pdf4QtEditor" Executable="PDF4QT.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="PDF4QT"
+                          Description="Viewer and editor of PDF documents"
+                          BackgroundColor="transparent"
+                          Square150x150Logo="assets\150x150\io.github.JakubMelka.Pdf4qt.png"
+                          Square44x44Logo="assets\44x44\io.github.JakubMelka.Pdf4qt.png">
       </uap:VisualElements>
-	  <Extensions>
-        <uap:Extension Category="windows.fileTypeAssociation">
-          <uap:FileTypeAssociation Name=".pdf">
+      <Extensions>
+        <uap3:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name=".pdf" MultiSelectModel="Player">
+            <uap:DisplayName>PDF Document</uap:DisplayName>
+            <uap:Logo>assets\150x150\io.github.JakubMelka.Pdf4qt.png</uap:Logo>
             <uap:SupportedFileTypes>
               <uap:FileType>.pdf</uap:FileType>
             </uap:SupportedFileTypes>
-			<uap:Logo>assets\logo.png</uap:Logo>
-          </uap:FileTypeAssociation>
-        </uap:Extension>
+          </uap3:FileTypeAssociation>
+        </uap3:Extension>
+        <uap3:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="pdfasm" MultiSelectModel="Player">
+            <uap:DisplayName>PDF Page Assembly</uap:DisplayName>
+            <uap:Logo>assets\150x150\io.github.JakubMelka.Pdf4qt.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.pdfasm</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap3:Extension>
+        <uap3:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="ocrproj" MultiSelectModel="Player">
+            <uap:DisplayName>Text Recognition Project</uap:DisplayName>
+            <uap:Logo>assets\150x150\io.github.JakubMelka.Pdf4qt.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.ocrproj</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap3:Extension>
       </Extensions>
     </Application>
-	<Application Id="Pdf4QtViewer" Executable="Pdf4QtViewer.exe" EntryPoint="windows.fullTrustApplication">
-      <uap:VisualElements DisplayName="PDF4QT Viewer"
-						  Description="Simplify your viewing experience. This lightweight viewer offers essential viewing functions in a clean, user-friendly interface."
-						  BackgroundColor="transparent"
-						  Square150x150Logo="assets\150x150\io.github.JakubMelka.Pdf4qt.Pdf4QtViewer.png"
-						  Square44x44Logo="assets\44x44\io.github.JakubMelka.Pdf4qt.Pdf4QtViewer.png">
-      </uap:VisualElements>
-    </Application>
-	<Application Id="Pdf4QtPageMaster" Executable="Pdf4QtPageMaster.exe" EntryPoint="windows.fullTrustApplication">
-      <uap:VisualElements DisplayName="PDF4QT PageMaster"
-                            Description="Take control of your documents. Manage whole documents or individual pages with ease. Merge documents into a single file, or split them into multiple ones. You can also move, clone, or add pages with a few clicks, all within an intuitive user interface."
-                            BackgroundColor="transparent"
-                            Square150x150Logo="assets\150x150\io.github.JakubMelka.Pdf4qt.Pdf4QtPageMaster.png"
-                            Square44x44Logo="assets\44x44\io.github.JakubMelka.Pdf4qt.Pdf4QtPageMaster.png">
-      </uap:VisualElements>
-    </Application>
-	<Application Id="Pdf4QtDiff" Executable="Pdf4QtDiff.exe" EntryPoint="windows.fullTrustApplication">
-      <uap:VisualElements DisplayName="PDF4QT Diff"
-                          Description="Spot differences effortlessly. This tool allows users to open two documents and receive a detailed list of differences. View these differences in a page-to-page window where they are clearly marked."
-                          BackgroundColor="transparent"
-                          Square150x150Logo="assets\150x150\io.github.JakubMelka.Pdf4qt.Pdf4QtDiff.png"
-                          Square44x44Logo="assets\44x44\io.github.JakubMelka.Pdf4qt.Pdf4QtDiff.png">
-      </uap:VisualElements>
-    </Application>
   </Applications>
-  
   <Dependencies>
-  <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19045.0"  />
-</Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19045.0" />
+  </Dependencies>
+  <Capabilities>
+    <!-- Required by Windows.FullTrustApplication, and so by MultiSelectModel -->
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
 </Package>

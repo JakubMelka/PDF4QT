@@ -24,6 +24,7 @@
 #include "appdocumentfixture.h"
 #include "applocaleguard.h"
 
+#include "pdfappautorefresh.h"
 #include "pdfappcommand.h"
 #include "pdfappcontext.h"
 #include "pdfappdocument.h"
@@ -1114,10 +1115,15 @@ void AppDocumentPanelsTest::documentPanelOnce()
     const quint64 version = tab->getDocument()->getVersion();
     QVERIFY(QFile::remove(file));
     QCOMPARE(PanelsTestHelper::withPageMode(source, QStringLiteral("once.pdf"), "UseOutlines"), file);
-    QVERIFY(tab->getLoader()->reload());
-    QTRY_VERIFY(!tab->getLoader()->isRunning());
+    QFile changedFile(file);
+    QVERIFY(changedFile.open(QIODevice::Append));
+    QVERIFY(changedFile.write("\n% Changed\n") > 0);
+    changedFile.close();
+    pdf::PDFAppAutoRefresh* refresh = tab->findChild<pdf::PDFAppAutoRefresh*>();
+    QVERIFY(refresh);
+    refresh->checkNow();
+    QTRY_VERIFY(tab->getDocument()->getVersion() != version);
     fixture.settle();
-    QVERIFY(tab->getDocument()->getVersion() != version);
     QCOMPARE(sidebar->getCurrentPanelId(), QStringLiteral("bookmarks"));
 
     // Another page of the tab and Back keep it too

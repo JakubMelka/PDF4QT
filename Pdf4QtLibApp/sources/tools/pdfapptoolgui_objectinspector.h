@@ -112,7 +112,6 @@ public:
     virtual ~PDFAppObjectImageView() override;
 
     void setImage(QImage image);
-    const QImage& getImage() const { return m_image; }
 
 protected:
     virtual void paintEvent(QPaintEvent* event) override;
@@ -173,7 +172,6 @@ public:
         QImage image;               ///< Image: the picture
         QString errorText;          ///< Error: the reason
         bool isTruncated = false;   ///< Only a part is shown (MAXIMUM_SHOWN_BYTES)
-        qint64 decodedSize = 0;
 
         /// The inspector of the version of the node (shared, immutable): a pinned tab is a snapshot - its contents
         /// load from its own version also after a change of the document, while the new inspector is prepared
@@ -238,14 +236,10 @@ public:
     QToolButton* getUnpinButton() const { return m_unpinButton.data(); }
     PDFAppToolPanelHeader* getObjectsHeader() const { return m_objectsHeader.data(); }
     PDFAppParagraph* getTreeNote() const { return m_treeNote.data(); }
-    QWidget* getTabBar() const { return m_tabBar.data(); }
     std::vector<QToolButton*> getTabButtons() const;
     PDFLabel* getContentsCaption() const { return m_contentsCaption.data(); }
     PDFAppObjectContentsView* getContentsView() const { return m_contentsView.data(); }
-    PDFAppObjectImageView* getImageView() const { return m_imageView.data(); }
-    PDFAppToolCallout* getErrorCallout() const { return m_errorCallout.data(); }
     PDFKeyValueList* getInformationRows() const { return m_informationRows.data(); }
-    PDFAppParagraph* getDescription() const { return m_description.data(); }
     PDFAppToolSectionHeader* getImageHeader() const { return m_imageHeader.data(); }
     PDFKeyValueList* getImageRows() const { return m_imageRows.data(); }
     PDFAppParagraph* getTabNote() const { return m_tabNote.data(); }
@@ -294,7 +288,6 @@ private:
         QImage image;
         QString errorText;
         bool isTruncated = false;
-        qint64 decodedSize = 0;
     };
 
     static PrepareResult prepareJob(quint64 generation, PDFDocumentPointer document, PDFCMSPointer cms, std::shared_ptr<PDFAppCancelFlag> cancel);

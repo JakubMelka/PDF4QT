@@ -93,9 +93,6 @@ public:
     AppTestCertificateFolders(const AppTestCertificateFolders&) = delete;
     AppTestCertificateFolders& operator=(const AppTestCertificateFolders&) = delete;
 
-    /// The temporary folder has been created (QTemporaryDir::isValid)
-    bool isValid() const { return m_folders.isValid(); }
-
     /// The folder of the application (PDFCertificateManager::getCertificateDirectory)
     const QString& getApplicationFolder() const { return m_applicationFolder; }
 

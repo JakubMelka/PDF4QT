@@ -553,13 +553,11 @@ qreal PDFAppEditContentDisplayAccess::getDevicePixels(const QRectF& rectangle, c
     return std::isfinite(pixels) ? pixels : 0.0;
 }
 
-PDFAppEditContentPatternPaint PDFAppEditContentDisplayAccess::createPatternPaint(const PDFContentDisplayTilingCell& cell, const PDFContentDisplayShading& shading, qint64 pixels)
+PDFAppEditContentPatternPaint PDFAppEditContentDisplayAccess::createPatternPaint(const PDFContentDisplayTilingCell& cell, const PDFContentDisplayShading& shading)
 {
     using Helper = PDFAppEditContentItemsHelper;
 
     PDFAppEditContentPatternPaint paint;
-    paint.isDone = true;
-    paint.pixels = pixels;
 
     if (cell.status == PDFContentDisplayTilingCell::Status::Done && !cell.picture.isNull())
     {
@@ -982,10 +980,8 @@ void PDFAppEditContentTextItem::setData(const PDFContentNode& node, const PDFCon
 
     // The text of the core: the glyphs (their outlines co-owned by the text) and the lines; the paths of the lines are
     // built at their first paint
-    m_containerKey = container.getKey();
     m_builderBox = node.getBoundingBox();
     m_text = PDFAppEditContentDisplayAccess::getText(container, node.getId(), context);
-    m_isTextComputed = true;
     m_linePaths.clear();
     m_linePaths.resize(m_text ? m_text->lines.size() : 0);
 
@@ -997,11 +993,6 @@ void PDFAppEditContentTextItem::setData(const PDFContentNode& node, const PDFCon
 const PDFContentDisplayTextPointer& PDFAppEditContentTextItem::getText() const
 {
     return m_text;
-}
-
-bool PDFAppEditContentTextItem::isInvisible() const
-{
-    return m_text && m_text->isInvisible;
 }
 
 std::optional<QPainterPath> PDFAppEditContentTextItem::getTextClip() const

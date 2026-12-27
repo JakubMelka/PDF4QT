@@ -215,9 +215,6 @@ public:
     /// Returns a list of errors/warnings
     const QList<PDFRenderError>& getErrors() const { return m_errors; }
 
-    /// Returns a list of unmatched text
-    const QStringList& getUnmatchedText() const { return m_unmatchedText; }
-
     /// Returns text sequence for given page. If page number is invalid,
     /// then empty text sequence is returned.
     /// \param pageNumber Page number
@@ -310,7 +307,6 @@ private:
 
     struct MarkedContentInfo
     {
-        QByteArray tag;
         PDFInteger mcid = -1;
         const PDFStructureItem* structureTreeItem = nullptr;
         bool isArtifact = false;
@@ -402,7 +398,6 @@ QString PDFStructureTreeTextContentProcessor::getCurrentLanguage() const
 void PDFStructureTreeTextContentProcessor::performMarkedContentBegin(const QByteArray& tag, const PDFObject& properties)
 {
     MarkedContentInfo info;
-    info.tag = tag;
 
     // A reading stream: the text of a marked content with /Lang (ISO 32000-2 14.9.2, the most
     // specific language of its text) is a text of its own with that language
@@ -1196,7 +1191,7 @@ PDFDocumentTextFlow PDFDocumentTextFlowFactory::create(const PDFDocument* docume
 
     if (m_progress && !pageIndices.empty())
     {
-        m_progress->start(pageIndices.size(), ProgressStartupInfo());
+        m_progress->start(pageIndices.size());
     }
 
     // Perform algorithm to retrieve document text
@@ -1432,17 +1427,6 @@ void PDFDocumentTextFlowEditor::setTextFlow(PDFDocumentTextFlow textFlow)
     createEditedFromOriginalTextFlow();
 }
 
-void PDFDocumentTextFlowEditor::setSelectionActive(bool active)
-{
-    for (auto& item : m_editedTextFlow)
-    {
-        if (item.editedItemFlags.testFlag(Selected))
-        {
-            item.editedItemFlags.setFlag(Removed, !active);
-        }
-    }
-}
-
 void PDFDocumentTextFlowEditor::select(size_t index, bool select)
 {
     getEditedItem(index)->editedItemFlags.setFlag(Selected, select);
@@ -1478,64 +1462,6 @@ void PDFDocumentTextFlowEditor::setText(const QString& text, size_t index)
     EditedItem* item = getEditedItem(index);
     item->text = text;
     updateModifiedFlag(index);
-}
-
-bool PDFDocumentTextFlowEditor::isSelectionEmpty() const
-{
-    return std::all_of(m_editedTextFlow.cbegin(), m_editedTextFlow.cend(), [](const auto& item) { return !item.editedItemFlags.testFlag(Selected); });
-}
-
-bool PDFDocumentTextFlowEditor::isSelectionModified() const
-{
-    return std::any_of(m_editedTextFlow.cbegin(), m_editedTextFlow.cend(), [](const auto& item) { return item.editedItemFlags.testFlag(Selected) && item.editedItemFlags.testFlag(Modified); });
-}
-
-void PDFDocumentTextFlowEditor::selectByRectangle(QRectF rectangle)
-{
-    for (auto& item : m_editedTextFlow)
-    {
-        const QRectF& boundingRectangle = item.boundingRect;
-
-        if (boundingRectangle.isEmpty())
-        {
-            item.editedItemFlags.setFlag(Selected, false);
-            continue;
-        }
-
-        const bool isContained = rectangle.contains(boundingRectangle);
-        item.editedItemFlags.setFlag(Selected, isContained);
-    }
-}
-
-void PDFDocumentTextFlowEditor::selectByContainedText(QString text)
-{
-    for (auto& item : m_editedTextFlow)
-    {
-        const bool isContained = item.text.contains(text, Qt::CaseSensitive);
-        item.editedItemFlags.setFlag(Selected, isContained);
-    }
-}
-
-void PDFDocumentTextFlowEditor::selectByRegularExpression(const QRegularExpression& expression)
-{
-    for (auto& item : m_editedTextFlow)
-    {
-        QRegularExpressionMatch match = expression.match(item.text, 0, QRegularExpression::NormalMatch, QRegularExpression::NoMatchOption);
-        const bool hasMatch = match.hasMatch();
-        item.editedItemFlags.setFlag(Selected, hasMatch);
-    }
-}
-
-void PDFDocumentTextFlowEditor::selectByPageIndices(const pdf::PDFClosedIntervalSet& indices)
-{
-    std::vector<PDFInteger> pageIndices = indices.unfold();
-    std::sort(pageIndices.begin(), pageIndices.end());
-
-    for (auto& item : m_editedTextFlow)
-    {
-        const bool isPageValid = std::binary_search(pageIndices.begin(), pageIndices.end(), item.pageIndex + 1);
-        item.editedItemFlags.setFlag(Selected, isPageValid);
-    }
 }
 
 void PDFDocumentTextFlowEditor::restoreOriginalTexts()

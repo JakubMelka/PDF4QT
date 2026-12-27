@@ -107,7 +107,6 @@ private:
     State m_state;                              ///< The state of the written content at the current place
     QTransform m_textMatrix;                    ///< Tm of the written content
     QTransform m_lineMatrix;                    ///< Tlm of the written content
-    bool m_hasLineMatrix = false;               ///< Tlm was set by a written operator (else it is the identity of BT)
     bool m_isHardLineStart = false;             ///< The next positioning begins a line after a hard line end: it is Tm (R9-4)
 
     // The pending state run
@@ -119,7 +118,6 @@ private:
     bool m_isShowOpen = false;
     size_t m_showRun = 0;
     QByteArray m_showBody;
-    bool m_isLastNumber = false;
     std::vector<PDFContentTextItem> m_showItems;
     PDFReal m_pendingSpacer = 0.0;              ///< Adjustments of spacers behind the last glyph of the show (written, when no glyph follows)
 
@@ -215,7 +213,6 @@ bool PDFContentTextWriterHelper::writePositioning(const QTransform& matrix)
     // The matrices as a reader computes them from the written numbers
     m_lineMatrix = isTranslation ? QTransform::fromTranslate(relative.dx(), relative.dy()) * m_lineMatrix : matrix;
     m_textMatrix = isTranslation ? matrix : m_lineMatrix;
-    m_hasLineMatrix = true;
     return true;
 }
 
@@ -256,7 +253,6 @@ void PDFContentTextWriterHelper::openShow(size_t run)
     m_isShowOpen = true;
     m_showRun = run;
     m_showBody.clear();
-    m_isLastNumber = false;
     m_showItems.clear();
     m_pendingSpacer = 0.0;
 }
@@ -265,7 +261,6 @@ void PDFContentTextWriterHelper::appendNumber(PDFReal number)
 {
     m_showBody.append(' ');
     m_showBody.append(PDFContentStreamText::formatNumber(number));
-    m_isLastNumber = true;
 }
 
 void PDFContentTextWriterHelper::flushShow()
@@ -614,7 +609,6 @@ bool PDFContentTextWriterHelper::write()
 
         m_pendingSpacer = 0.0;
         m_showBody.append(PDFContentStreamText::formatString(item.codeBytes));
-        m_isLastNumber = false;
 
         PDFContentTextItem textItem = createTextItem(item);
         textItem.textMatrix = m_textMatrix;

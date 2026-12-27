@@ -430,8 +430,8 @@ public:
     /// are trusted
     enum class AATLCertificates
     {
-        WithSystemStore,    ///< Only together with the system store (useSystemCertificateStore) - the old applications
-        Always,             ///< Always, also without the system store (the new application, O15)
+        WithSystemStore,    ///< Only together with the system store (useSystemCertificateStore)
+        Always,             ///< Always, also without the system store (the application, O15)
         Never               ///< Never
     };
 

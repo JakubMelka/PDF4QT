@@ -92,7 +92,6 @@ public:
     static constexpr const char* PARAMETER_MODE = "mode";
     static constexpr const char* PARAMETER_SESSION = "session";
     static constexpr const char* PARAMETER_OPERATIONS = "operations";
-    static constexpr const char* PARAMETER_IMAGE_PATHS = "imagePaths";      ///< No parameter of this tool: the argument of the bridge, whose files come to the run in PDFDocumentToolContext::images (pdfcontentmcp.h, contract 3)
     static constexpr const char* PARAMETER_PAGES = "pages";
     static constexpr const char* PARAMETER_DEPTH = "depth";
     static constexpr const char* PARAMETER_OFFSET = "offset";

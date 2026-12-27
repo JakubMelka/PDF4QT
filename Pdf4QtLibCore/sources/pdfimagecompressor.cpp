@@ -422,7 +422,7 @@ PDFImageCompressor::ImageStatisticsList PDFImageCompressor::collectImages(const 
     const bool hasProgress = progress && !placements.empty() && !PDFOperationControl::isOperationCanceled(operationControl);
     if (hasProgress)
     {
-        progress->start(placements.size(), ProgressStartupInfo());
+        progress->start(placements.size());
     }
 
     const DecodedImageCallback addImage = [&result, progress, hasProgress](ImageStatistics statistics)
@@ -457,7 +457,7 @@ PDFImageCompressor::ImagePlacements PDFImageCompressor::collectImagePlacements(c
     const size_t pageCount = document->getCatalog()->getPageCount();
     if (progress && pageCount > 0)
     {
-        progress->start(pageCount, ProgressStartupInfo());
+        progress->start(pageCount);
     }
 
     // What each page draws; put together in the order of the pages, so the result does not

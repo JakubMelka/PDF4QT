@@ -48,7 +48,7 @@ class PDFAppDocument;
 
 /// Reading of a PDF file in a worker thread (package A, step 3 plan 1.2): no
 /// widgets, nothing of the document tab, thread safe. The file is read whole and
-/// parsed (no lazy loading, as the Editor); a password is never asked across the
+/// parsed (no lazy loading); a password is never asked across the
 /// threads - the request carries it, and a missing or wrong password is the
 /// result of the reading (the tab asks the user and reads again).
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppDocumentReading
@@ -118,8 +118,7 @@ public:
 /// the password; a wrong password gives the state again with the error (228:8965).
 /// No blocking call crosses the threads.
 ///
-/// The loader keeps the last accepted password in memory for the lifetime of the
-/// tab (reload of the automatic refresh): it is never logged or stored.
+/// A password is given to the reading only: it is not kept, logged or stored.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppDocumentLoader : public QObject
 {
     Q_OBJECT
@@ -148,13 +147,6 @@ public:
     /// Reads the file again with the password (state PasswordRequired). \returns
     /// false, when the document does not need a password or a reading runs.
     bool setPassword(const QString& password);
-
-    /// Reads the file of a shown document again (automatic refresh): the result
-    /// replaces the document (PDFAppDocument::reload). The last accepted password
-    /// is tried first; when it does not open the file any more, the document asks
-    /// for the password again. \returns false, when the document has no file or a
-    /// reading runs.
-    bool reload();
 
     /// Drops a running reading (the document stays in its state, no signal comes)
     void cancel();
@@ -196,18 +188,15 @@ private:
     /// when the document is shown); false without a file or a database
     static bool isLockedByUser(const PDFAppDocument* document);
 
-    void startReading(PDFAppDocumentReading::Request request, bool isReload);
+    void startReading(PDFAppDocumentReading::Request request);
     void onReadingFinished();
     void onProgressTimeout();
 
     QPointer<PDFAppDocument> m_document;
     QString m_filePath;
     QByteArray m_data;
-    QString m_password;
-    bool m_hasPassword = false;
-    bool m_isReload = false;
     bool m_isAttachmentsUnlock = false;     ///< The running reading is the one of unlockAttachments
-    QString m_pendingPassword;              ///< The password of unlockAttachments until its reading ends (kept as m_password, when it opens the file)
+    QString m_pendingPassword;              ///< The password of unlockAttachments until its reading ends (not kept)
     bool m_isEmbeddedFilesOnlyEncryption = false;
     bool m_isAttachmentsLocked = false;
     bool m_isAttachmentsPasswordWrong = false;

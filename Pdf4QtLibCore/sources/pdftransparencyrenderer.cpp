@@ -27,7 +27,6 @@
 #include "pdfexecutionpolicy.h"
 #include "pdfimage.h"
 #include "pdfoperationcontrol.h"
-#include "pdfoutputpreviewanalyzer.h"
 #include "pdfpattern.h"
 #include "pdfresourcewalk.h"
 #include "pdfdbgheap.h"
@@ -131,47 +130,9 @@ PDFColorBuffer PDFFloatBitmap::getPixels()
     return PDFColorBuffer(m_data.data(), m_data.size());
 }
 
-PDFColorComponent PDFFloatBitmap::getPixelInkCoverage(size_t x, size_t y) const
-{
-    PDFConstColorBuffer buffer = getPixel(x, y);
-
-    const uint8_t colorChannelIndexStart = m_format.getColorChannelIndexStart();
-    const uint8_t colorChannelIndexEnd = m_format.getColorChannelIndexEnd();
-
-    PDFColorComponent inkCoverage = 0.0;
-    for (uint8_t i = colorChannelIndexStart; i < colorChannelIndexEnd; ++i)
-    {
-        inkCoverage += buffer[i];
-    }
-
-    return inkCoverage;
-}
-
-PDFFloatBitmap PDFFloatBitmap::getInkCoverageBitmap() const
-{
-    PDFFloatBitmap result(getWidth(), getHeight(), PDFPixelFormat::createFormat(1, 0, false, true, false));
-
-    for (size_t y = 0; y < getHeight(); ++y)
-    {
-        for (size_t x = 0; x < getWidth(); ++x)
-        {
-            PDFColorComponent coverage = getPixelInkCoverage(x, y);
-            PDFColorBuffer targetProcessColorBuffer = result.getPixel(x, y);
-            targetProcessColorBuffer[0] = coverage;
-        }
-    }
-
-    return result;
-}
-
 const PDFColorComponent* PDFFloatBitmap::begin() const
 {
     return m_data.data();
-}
-
-const PDFColorComponent* PDFFloatBitmap::end() const
-{
-    return m_data.data() + m_data.size();
 }
 
 PDFColorComponent* PDFFloatBitmap::begin()
@@ -208,11 +169,6 @@ void PDFFloatBitmap::makeOpaque()
     {
         fillChannel(m_format.getOpacityChannelIndex(), 1.0f);
     }
-}
-
-void PDFFloatBitmap::makeColorBlack()
-{
-    fillProcessColorChannels(m_format.hasProcessColorsSubtractive() ? 1.0 : 0.0);
 }
 
 void PDFFloatBitmap::makeColorWhite()
@@ -1246,31 +1202,6 @@ QImage PDFTransparencyRenderer::toImage(bool use16Bit, bool usePaper, const PDFR
     return image;
 }
 
-void PDFTransparencyRenderer::clearColor(const PDFColor& color)
-{
-    PDFFloatBitmapWithColorSpace* backdrop = getImmediateBackdrop();
-    const PDFPixelFormat pixelFormat = backdrop->getPixelFormat();
-
-    const uint8_t processColorChannelStart = pixelFormat.getProcessColorChannelIndexStart();
-    const uint8_t processColorChannelEnd = pixelFormat.getProcessColorChannelIndexEnd();
-
-    for (uint8_t i = processColorChannelStart; i < processColorChannelEnd; ++i)
-    {
-        if (i >= color.size())
-        {
-            reportRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Invalid clear color - process color %1 was not found in clear color.").arg(i));
-            return;
-        }
-
-        backdrop->fillChannel(i, color[i]);
-    }
-
-    if (color.size() > pixelFormat.getProcessColorChannelCount())
-    {
-        reportRenderError(RenderErrorType::Error, PDFTranslationContext::tr("More colors in clear color (%1) than process color channel count (%2).").arg(color.size()).arg(pixelFormat.getProcessColorChannelCount()));
-    }
-}
-
 bool PDFTransparencyRenderer::isContentKindSuppressed(ContentKind kind) const
 {
     switch (kind)
@@ -2244,11 +2175,6 @@ void PDFTransparencyRenderer::processSoftMask(const PDFDictionary* softMask)
     }
 }
 
-void PDFTransparencyRenderer::createOpaqueBitmap(PDFFloatBitmap& bitmap)
-{
-    bitmap.makeOpaque();
-}
-
 void PDFTransparencyRenderer::createPaperBitmap(PDFFloatBitmap& bitmap, const PDFRGB& paperColor)
 {
     bitmap.makeOpaque();
@@ -3035,11 +2961,6 @@ const PDFFloatBitmapWithColorSpace* PDFTransparencyRenderer::getBackdrop() const
 const PDFColorSpacePointer& PDFTransparencyRenderer::getBlendColorSpace() const
 {
     return m_transparencyGroupDataStack.back().blendColorSpace;
-}
-
-bool PDFTransparencyRenderer::isTransparencyGroupIsolated() const
-{
-    return m_transparencyGroupDataStack.back().group.isolated;
 }
 
 bool PDFTransparencyRenderer::isTransparencyGroupKnockout() const
@@ -4262,169 +4183,6 @@ void PDFTransparencyRenderer::PDFTransparencySoftMask::makeOpaque()
         m_data->isOpaque = true;
         m_data->softMask.makeOpaque();
     }
-}
-
-PDFInkCoverageCalculator::PDFInkCoverageCalculator(const PDFDocument* document,
-                                                   const PDFFontCache* fontCache,
-                                                   const PDFICCProfileCache* iccProfileCache,
-                                                   const PDFCMSManager* cmsManager,
-                                                   const PDFOptionalContentActivity* optionalContentActivity,
-                                                   const PDFInkMapper* inkMapper,
-                                                   PDFProgressSink* progress,
-                                                   PDFTransparencyRendererSettings settings) :
-    m_document(document),
-    m_fontCache(fontCache),
-    m_iccProfileCache(iccProfileCache),
-    m_cmsManager(cmsManager),
-    m_optionalContentActivity(optionalContentActivity),
-    m_inkMapper(inkMapper),
-    m_progress(progress),
-    m_settings(settings)
-{
-    Q_ASSERT(m_document);
-    Q_ASSERT(m_fontCache);
-    Q_ASSERT(m_cmsManager);
-    Q_ASSERT(m_optionalContentActivity);
-    Q_ASSERT(m_inkMapper);
-}
-
-void PDFInkCoverageCalculator::perform(QSize size, const std::vector<PDFInteger>& pages)
-{
-    if (pages.empty())
-    {
-        // Nothing to do
-        return;
-    }
-
-    if (m_progress)
-    {
-        m_progress->start(pages.size(), ProgressStartupInfo());
-    }
-
-    auto calculatePageCoverage = [this, size](PDFInteger pageIndex)
-    {
-        if (pageIndex >= PDFInteger(m_document->getCatalog()->getPageCount()))
-        {
-            return;
-        }
-
-        // B199: the content flags of the settings of the calculator; the one implementation of the
-        // measurement of a page (B169, B196 - PDFOutputPreviewAnalyzer::renderPage)
-        PDFOutputPreviewSettings settings;
-        settings.resolution = qMax(size.width(), size.height());
-        settings.content = uint32_t(PDFOutputPreviewContent::None);
-        if (m_settings.flags.testFlag(PDFTransparencyRendererSettings::DisplayImages))
-        {
-            settings.content |= uint32_t(PDFOutputPreviewContent::Images);
-        }
-        if (m_settings.flags.testFlag(PDFTransparencyRendererSettings::DisplayText))
-        {
-            settings.content |= uint32_t(PDFOutputPreviewContent::Text);
-        }
-        if (m_settings.flags.testFlag(PDFTransparencyRendererSettings::DisplayVectorGraphics))
-        {
-            settings.content |= uint32_t(PDFOutputPreviewContent::Vectors);
-        }
-        if (m_settings.flags.testFlag(PDFTransparencyRendererSettings::DisplayShadings))
-        {
-            settings.content |= uint32_t(PDFOutputPreviewContent::Shadings);
-        }
-        if (m_settings.flags.testFlag(PDFTransparencyRendererSettings::DisplayTilingPatterns))
-        {
-            settings.content |= uint32_t(PDFOutputPreviewContent::Patterns);
-        }
-
-        PDFOutputPreviewContext context;
-        context.document = m_document;
-        context.fontCache = m_fontCache;
-        context.iccProfileCache = m_iccProfileCache;
-        context.cmsManager = m_cmsManager;
-        context.optionalContentActivity = m_optionalContentActivity;
-        context.inkMapper = m_inkMapper;
-
-        const PDFOutputPreviewResult pageResult = PDFOutputPreviewAnalyzer::renderPage(context, pageIndex, settings, m_control);
-        if (!pageResult.isRendered())
-        {
-            return;
-        }
-
-        std::vector<InkCoverageChannelInfo> results;
-        results.reserve(pageResult.inks.size());
-
-        for (const PDFOutputPreviewInk& ink : pageResult.inks)
-        {
-            if (ink.channel < 0)
-            {
-                // A spot ink over the limit has no separation of its own
-                continue;
-            }
-
-            InkCoverageChannelInfo info;
-            info.color = ink.color;
-            info.name = ink.name;
-            info.textName = ink.displayName;
-            info.isSpot = ink.isSpot;
-            info.coveredArea = PDFColorComponent(ink.area);
-            info.ratio = PDFColorComponent(ink.ratio / 100.0);
-            results.emplace_back(qMove(info));
-        }
-
-        if (m_progress)
-        {
-            m_progress->step();
-        }
-
-        QMutexLocker lock(&m_mutex);
-        m_inkCoverageResults[pageIndex] = qMove(results);
-    };
-
-    PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Page, pages.begin(), pages.end(), calculatePageCoverage);
-
-    if (m_progress)
-    {
-        m_progress->finish();
-    }
-}
-
-void PDFInkCoverageCalculator::clear()
-{
-    QMutexLocker lock(&m_mutex);
-    m_inkCoverageResults.clear();
-}
-
-const std::vector<PDFInkCoverageCalculator::InkCoverageChannelInfo>* PDFInkCoverageCalculator::getInkCoverage(PDFInteger pageIndex) const
-{
-    auto it = m_inkCoverageResults.find(pageIndex);
-    if (it != m_inkCoverageResults.end())
-    {
-        return &it->second;
-    }
-
-    static const std::vector<PDFInkCoverageCalculator::InkCoverageChannelInfo> dummy;
-    return &dummy;
-}
-
-const PDFInkCoverageCalculator::InkCoverageChannelInfo* PDFInkCoverageCalculator::findCoverageInfoByName(const std::vector<PDFInkCoverageCalculator::InkCoverageChannelInfo>& infos,
-                                                                                                         const QByteArray& name)
-{
-    auto it = std::find_if(infos.cbegin(), infos.cend(), [&name](const auto& info) { return info.name == name; });
-    if (it != infos.cend())
-    {
-        return &*it;
-    }
-
-    return nullptr;
-}
-
-PDFInkCoverageCalculator::InkCoverageChannelInfo* PDFInkCoverageCalculator::findCoverageInfoByName(std::vector<PDFInkCoverageCalculator::InkCoverageChannelInfo>& infos, const QByteArray& name)
-{
-    auto it = std::find_if(infos.begin(), infos.end(), [&name](const auto& info) { return info.name == name; });
-    if (it != infos.cend())
-    {
-        return &*it;
-    }
-
-    return nullptr;
 }
 
 }   // namespace pdf

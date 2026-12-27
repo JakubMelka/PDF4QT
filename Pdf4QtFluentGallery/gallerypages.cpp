@@ -941,7 +941,7 @@ GalleryPages::Page GalleryPages::createToolButtonsPage(QWidget* parent)
     QAction* highlightAction = toolBar->addAction(GalleryHelper::icon("highlighter"), QStringLiteral("Highlight"));
     highlightAction->setCheckable(true);
     highlightAction->setChecked(true);
-    for (const char* name : { "underline", "strikethrough", "squiggly", "sticky-note", "stamp", "link" })
+    for (const char* name : { "underline", "strikethrough", "squiggly", "message-square", "stamp", "link" })
     {
         toolBar->addAction(GalleryHelper::icon(name), QString::fromLatin1(name));
     }
@@ -1493,10 +1493,10 @@ GalleryPages::Page GalleryPages::createSlidersPage(QWidget* parent)
     QSlider* verticalSlider = builder.live(QStringLiteral("Vertical"), new QSlider(Qt::Vertical, builder.page()));
     verticalSlider->setValue(60);
     verticalSlider->setFixedHeight(140);
-    QDial* dial = builder.live(QStringLiteral("PDFDial"), new pdf::PDFDial(builder.page()));
+    QDial* dial = builder.live(QStringLiteral("QDial"), new QDial(builder.page()));
     dial->setValue(60);
     dial->setFixedSize(64, 64);
-    QDial* notchDial = builder.live(QStringLiteral("PDFDial with notches"), new pdf::PDFDial(builder.page()));
+    QDial* notchDial = builder.live(QStringLiteral("QDial with notches"), new QDial(builder.page()));
     notchDial->setNotchesVisible(true);
     notchDial->setValue(30);
     notchDial->setFixedSize(64, 64);
@@ -2330,13 +2330,17 @@ GalleryPages::Page GalleryPages::createContainersPage(QWidget* parent)
     builder.live(QStringLiteral("QDockWidget in a QMainWindow (float it by its button)"), dockHost, QStringLiteral("625:1621"));
 
     builder.block(QStringLiteral("New - status bar, items and size grip"), QStringLiteral("625:1686"));
-    pdf::PDFStatusBar* statusBar = new pdf::PDFStatusBar(builder.page());
-    statusBar->showMessage(QStringLiteral("Ready"));
-    statusBar->createItem(QStringLiteral("308 / 1,592"));
-    statusBar->createItem(QStringLiteral("151 %"));
-    statusBar->createItem(QStringLiteral("3 rendering issues"), QStringLiteral("info"), true);
+    QStatusBar* statusBar = new QStatusBar(builder.page());
+    for (const char* text : { "308 / 1,592", "151 %", "3 rendering issues" })
+    {
+        QToolButton* item = new QToolButton(statusBar);
+        item->setProperty(Properties::STATUS_ITEM, true);
+        item->setText(QString::fromLatin1(text));
+        item->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        statusBar->addPermanentWidget(item);
+    }
     statusBar->setFixedWidth(760);
-    builder.live(QStringLiteral("PDFStatusBar - message, items (one Warning), size grip area"), statusBar, QStringLiteral("625:1690"));
+    builder.live(QStringLiteral("QStatusBar - items, size grip area"), statusBar, QStringLiteral("625:1690"));
 
     builder.block(QStringLiteral("New - rubber band"), QStringLiteral("625:1708"));
     QFrame* rubberHost = new QFrame(builder.page());

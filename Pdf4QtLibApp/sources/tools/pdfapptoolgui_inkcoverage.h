@@ -52,7 +52,6 @@ namespace pdf
 class PDFAppParagraph;
 class PDFAppToolCallout;
 class PDFAppToolPanelPopup;
-class PDFIconBadge;
 class PDFKeyValueList;
 class PDFLabel;
 
@@ -165,7 +164,6 @@ public:
     virtual ~PDFAppInkCoverageTable() override;
 
     void setData(const PDFAppInkCoverageTableData& data);
-    const PDFAppInkCoverageTableData& getData() const { return m_data; }
 
     /// Texts of a cell as drawn (tests): \p row -1 = the row Total; \p column 0 = Page, then mm² and % of
     /// each ink
@@ -178,9 +176,6 @@ public:
     /// the first MAXIMUM_ACCESSIBLE_ROWS pages with the texts of their cells ("Page 1: Cyan 12.40 mm², 3 %; …"),
     /// a pending page "not measured yet", a page, which cannot be rendered, "cannot be measured"
     QString getAccessibleText() const;
-
-    /// Height of the head and of the row Total
-    int getHeadHeight() const { return INK_LINE + UNIT_LINE; }
 
     virtual QSize sizeHint() const override;
     virtual QSize minimumSizeHint() const override;
@@ -257,7 +252,6 @@ public:
     bool isTableShown() const;
     PDFAppInkCoverageTable* getTable() const { return m_table.data(); }
     PDFLabel* getEmptyTitle() const { return m_emptyTitle.data(); }
-    PDFAppParagraph* getEmptyText() const { return m_emptyText.data(); }
 
 protected:
     virtual void paintEvent(QPaintEvent* event) override;
@@ -341,7 +335,6 @@ public:
     /// Parts (tests; nullptr = none)
     PDFAppInkCoverageCanvasPage* getCanvasPage() const { return m_canvasPage.data(); }
     PDFKeyValueList* getSummaryRows() const { return m_summaryRows.data(); }
-    PDFAppInkTotalsList* getTotalsList() const { return m_totals.data(); }
     PDFAppToolCallout* getCallout() const { return m_callout.data(); }
     PDFAppToolPanelPopup* getExportPanel() const { return m_exportPanel.data(); }
 
@@ -368,7 +361,6 @@ private:
     Content m_contentBeforeRun = Content::None;
     PDFAppInkCoverageTableData m_dataBeforeRun;
     QJsonObject m_resultDataBeforeRun;
-    PDFDocumentToolTableFormat m_exportFormat = PDFDocumentToolTableFormat::Csv;
     bool m_isRunning = false;
 
     QPointer<QTimer> m_pollTimer;

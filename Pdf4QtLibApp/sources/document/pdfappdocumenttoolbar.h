@@ -229,8 +229,6 @@ public:
     /// (also tb-tutorial 291:1160 of the toolbar of a tool)
     static QToolButton* createToolbarMenuButton(const QString& objectName, const QString& iconName, QWidget* parent);
 
-    PDFAppDocumentView* getView() const;
-
     /// Search field of the document (search 193:878); package D connects it
     PDFLineEdit* getSearchField() const;
 

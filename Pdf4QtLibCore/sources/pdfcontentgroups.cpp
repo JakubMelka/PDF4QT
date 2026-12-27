@@ -279,7 +279,6 @@ PDFContentSharedOwnersPointer PDFContentSharedContent::collectOwners(const PDFDo
         }
 
         PDFContentSharedOwners::Owner owner;
-        owner.reference = node.reference;
         switch (node.kind)
         {
             case PDFResourceOwnerKind::Page:

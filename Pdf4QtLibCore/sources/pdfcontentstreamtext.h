@@ -49,7 +49,7 @@ public:
     static QByteArray formatNumber(PDFReal value);
 
     /// false for NaN and infinity: formatNumber then writes the replacement of PDFDocumentWriter::getRealNumberText
-    /// (the old editor keeps doing so); the new writers treat such a value as an error of the node instead
+    /// (the writers treat such a value as an error of the node instead)
     static bool isNumberWritable(PDFReal value);
 
     /// At most \p decimals decimal places, no trailing zeros, no decimal point of an integral value, "-0" is "0";

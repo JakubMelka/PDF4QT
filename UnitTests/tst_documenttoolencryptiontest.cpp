@@ -40,6 +40,7 @@
 #include "pdfocrpagepreparer.h"
 #include "pdfocrtextlayerwriter.h"
 #include "pdfstreamfilters.h"
+#include "testcertificatestore.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -1891,7 +1892,7 @@ void DocumentToolEncryptionTest::certificateOfSystemStore()
 
     // The store of the run has the key of another certificate only
     const QByteArray passwordUtf8 = Helper::getCertificatePassword().toUtf8();
-    pdf::PDFPersonalCertificateStore::setStore(pdf::PDFPersonalCertificateStore::createMemoryStore(unrelatedPkcs12, passwordUtf8));
+    pdf::PDFPersonalCertificateStore::setStore(pdftest::TestCertificateStore::create(unrelatedPkcs12, passwordUtf8));
 
     const QByteArray input = Helper::createSample();
     const pdf::PDFDocument document = Helper::read(input, QString(), false);
@@ -1916,7 +1917,7 @@ void DocumentToolEncryptionTest::certificateOfSystemStore()
     QVERIFY(!data.contains("MarkerPage"));
 
     // The holder opens it by the key in the store (7.6.5.3), no password is asked
-    pdf::PDFPersonalCertificateStore::setStore(pdf::PDFPersonalCertificateStore::createMemoryStore(holderPkcs12, passwordUtf8));
+    pdf::PDFPersonalCertificateStore::setStore(pdftest::TestCertificateStore::create(holderPkcs12, passwordUtf8));
     const pdf::PDFCertificateEntries recipients = { holder };
     bool isRead = false;
     Helper::Authorization authorization = Helper::Authorization::Failed;
@@ -1926,7 +1927,7 @@ void DocumentToolEncryptionTest::certificateOfSystemStore()
     QCOMPARE(Helper::getDecodedObject(opened, 5), QByteArray(Helper::PAGE_CONTENT));
 
     // Another key does not open it
-    pdf::PDFPersonalCertificateStore::setStore(pdf::PDFPersonalCertificateStore::createMemoryStore(unrelatedPkcs12, passwordUtf8));
+    pdf::PDFPersonalCertificateStore::setStore(pdftest::TestCertificateStore::create(unrelatedPkcs12, passwordUtf8));
     bool isReadByOther = true;
     Helper::read(data, QString(), false, &isReadByOther, nullptr, &recipients);
     QVERIFY(!isReadByOther);

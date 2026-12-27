@@ -397,7 +397,7 @@ std::vector<PDFInteger> PDFDocumentTextExporter::findPagesWithText(const PDFDocu
 
     if (progress)
     {
-        progress->start(pageIndices.size(), ProgressStartupInfo());
+        progress->start(pageIndices.size());
     }
 
     // The caches of the layout algorithm (PDFDocumentTextFlowFactory::create)

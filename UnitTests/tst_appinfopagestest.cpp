@@ -58,6 +58,7 @@
 #include "pdfsettingsrepository.h"
 #include "pdfsupportvideocatalog.h"
 #include "pdftoolrepository.h"
+#include "pdfdocumenttoolusage.h"
 #include "pdfwhatsnew.h"
 
 #include "pdfaccenthue.h"
@@ -433,8 +434,7 @@ public:
         bool isOk = false;
         QThread* thread = QThread::create([database, toolId, &isOk]()
         {
-            pdf::PDFToolRepository repository(database);
-            isOk = !repository.recordUsage(toolId).isError();
+            isOk = !pdf::PDFDocumentToolUsage(database).recordRun(toolId).isError();
         });
         thread->start();
         thread->wait();
@@ -1105,6 +1105,11 @@ void AppInfoPagesTest::libraries()
             // The first digits of a commit, a letter may be the first one
             QVERIFY2(!library.version.isEmpty(), qPrintable(library.name));
         }
+        else if (library.purpose == QStringLiteral("Library used by the text recognition") || library.name == QLatin1String("Adobe CMap Resources") || library.name == QLatin1String("Lucide and Feather") || library.name == QLatin1String("Tabler Icons") || library.name == QLatin1String("ICU"))
+        {
+            // The libraries behind the engine, which the application does not link, data files and icons without a version
+            QVERIFY2(library.version.isEmpty(), qPrintable(library.name));
+        }
         else if (library.name != QLatin1String("Brotli") && library.name != QLatin1String("bzip2"))
         {
             QVERIFY2(!library.version.isEmpty(), qPrintable(library.name));
@@ -1115,7 +1120,7 @@ void AppInfoPagesTest::libraries()
     // The libraries, which Pdf4QtLibCore and Pdf4QtLibApp link on every platform, the bundled fonts and the bundled
     // font metrics of Adobe (the row belongs to the data)
     for (const char* name : { "Qt", "FreeType", "OpenSSL", "Little CMS", "zlib", "libjpeg-turbo", "OpenJPEG", "Blend2D", "Clipper2", "SQLite", "Inter", "JetBrains Mono",
-                              "Adobe Core 14 AFM font metrics" })
+                              "Adobe Core 14 AFM font metrics", "Liberation Fonts", "Adobe CMap Resources", "Qt third-party code", "Lucide and Feather", "Tabler Icons" })
     {
         QVERIFY2(names.contains(QString::fromLatin1(name)), name);
     }
@@ -1355,11 +1360,12 @@ void AppInfoPagesTest::readLicense()
     QVERIFY(pdf::PDFAppAboutInfo::readLicense(library, &error).isEmpty());
     QVERIFY(!error.isEmpty());
 
-    // The texts, which every build has: the metrics of Adobe (a file of the installation) and the bundled fonts
+    // Every build has the texts of all its libraries, fonts and data (files of the installation and resources)
     int found = 0;
     for (const pdf::PDFAppThirdPartyLibrary& installed : pdf::PDFAppAboutInfo::getLibraries())
     {
         error.clear();
+        QVERIFY2(!pdf::PDFAppAboutInfo::readLicense(installed, &error).isEmpty(), qPrintable(installed.name + QStringLiteral(": ") + error));
         if (installed.license == QLatin1String("APAFML"))
         {
             QVERIFY(pdf::PDFAppAboutInfo::readLicense(installed, &error).contains(QStringLiteral("Adobe Systems")));
@@ -1372,7 +1378,14 @@ void AppInfoPagesTest::readLicense()
         }
         QVERIFY2(error.isEmpty(), qPrintable(error));
     }
-    QCOMPARE(found, 3);
+    QCOMPARE(found, 4);
+
+    // The license of Qt is the LGPL with the GPL, on which it builds
+    const std::vector<pdf::PDFAppThirdPartyLibrary> libraries = pdf::PDFAppAboutInfo::getLibraries();
+    QCOMPARE(libraries.front().name, QStringLiteral("Qt"));
+    const QString qtLicense = pdf::PDFAppAboutInfo::readLicense(libraries.front(), &error);
+    QVERIFY(qtLicense.contains(QStringLiteral("GNU LESSER GENERAL PUBLIC LICENSE")));
+    QVERIFY(qtLicense.contains(QStringLiteral("GNU GENERAL PUBLIC LICENSE")));
 }
 
 void AppInfoPagesTest::noticesDialog()
@@ -1391,12 +1404,13 @@ void AppInfoPagesTest::noticesDialog()
     QCOMPARE(external.size(), 0);
     InfoFixture::settle();
 
-    // Every library of the table with its license and either the text, or the statement that it is not installed
+    // Every library of the table with its license and its text. The data folder of the text recognition of this test is
+    // empty: the texts, which belong to it, are said to be missing with the home page of the library
     const std::vector<pdf::PDFAppThirdPartyLibrary> libraries = pdf::PDFAppAboutInfo::getLibraries();
     QCOMPARE(dialog->getLibraryField()->count(), int(libraries.size()));
     QVERIFY(dialog->getTextView()->isReadOnly());
+    const QDir licenseDirectory(pdf::PDFAppAboutInfo::getLicenseDirectory());
     int texts = 0;
-    int missing = 0;
     for (int i = 0; i < int(libraries.size()); ++i)
     {
         const pdf::PDFAppThirdPartyLibrary& library = libraries[size_t(i)];
@@ -1407,20 +1421,18 @@ void AppInfoPagesTest::noticesDialog()
         const QString shown = dialog->getTextView()->toPlainText();
         QString error;
         QString text = pdf::PDFAppAboutInfo::readLicense(library, &error);
-        if (text.isEmpty())
+        const bool isInstalled = library.licenseFile.startsWith(QLatin1Char(':')) || QFileInfo(library.licenseFile).dir() == licenseDirectory;
+        if (!isInstalled && text.isEmpty())
         {
             QVERIFY2(shown.contains(error) && shown.contains(library.homepage.toString()), qPrintable(shown));
-            ++missing;
+            continue;
         }
-        else
-        {
-            QCOMPARE(shown, text.replace(QStringLiteral("\r\n"), QStringLiteral("\n")));
-            QCOMPARE(dialog->getTextView()->verticalScrollBar()->value(), 0);
-            ++texts;
-        }
+        ++texts;
+        QVERIFY2(!text.isEmpty(), qPrintable(error));
+        QCOMPARE(shown, text.replace(QStringLiteral("\r\n"), QStringLiteral("\n")));
+        QCOMPARE(dialog->getTextView()->verticalScrollBar()->value(), 0);
     }
-    QVERIFY(texts >= 3);
-    QVERIFY(missing > 0);
+    QVERIFY(texts >= 15);
 
     // The card stays in the window, also in the minimal one; the buttons have their names
     QVERIFY(!InfoTestHelper::accessibleName(dialog->getLibraryField()).isEmpty());
@@ -2187,7 +2199,7 @@ void AppInfoPagesTest::supportVideosNotOffered()
     QCOMPARE(page->getEmptyText()->text(), line);
 
     // The use of a tool, which a video shows, offers nothing either
-    QVERIFY(!fixture.context->getTools().recordUsage(QStringLiteral("pages.merge")).isError());
+    QVERIFY(!pdf::PDFDocumentToolUsage(fixture.context->getDatabase()).recordRun(QStringLiteral("pages.merge")).isError());
     InfoFixture::settle();
     page->setFilter(QStringLiteral("for-you"), QString());
     QCOMPARE(page->getUsedToolIds().size(), 1);
@@ -2448,7 +2460,7 @@ void AppInfoPagesTest::supportEmptyTexts()
     QCOMPARE(page->getEmptyText()->text(), QStringLiteral("Tutorials for the tools you use appear here. You have not used any tool yet."));
 
     // A used tool, which no tutorial shows
-    QVERIFY(!fixture.context->getTools().recordUsage(QStringLiteral("edit.content")).isError());
+    QVERIFY(!pdf::PDFDocumentToolUsage(fixture.context->getDatabase()).recordRun(QStringLiteral("edit.content")).isError());
     page->refreshUsedTools();
     QCOMPARE(page->getUsedToolIds(), QSet<QString>({ QStringLiteral("edit.content") }));
     QCOMPARE(page->getVisibleVideoCards().size(), 0);
@@ -2469,7 +2481,7 @@ void AppInfoPagesTest::supportEmptyTexts()
 
     // The chip For you deleted by the application: the used tools are still read
     delete page->getChip(QStringLiteral("for-you"));
-    QVERIFY(!fixture.context->getTools().recordUsage(QStringLiteral("pages.merge")).isError());
+    QVERIFY(!pdf::PDFDocumentToolUsage(fixture.context->getDatabase()).recordRun(QStringLiteral("pages.merge")).isError());
     page->refreshUsedTools();
     QCOMPARE(page->getUsedToolIds().size(), 2);
     page->setFilter(QStringLiteral("for-you"), QString());

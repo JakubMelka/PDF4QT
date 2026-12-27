@@ -73,14 +73,10 @@ public:
 
     /// Table of the routes (later steps set the factories of their pages)
     PDFAppRouteTable& getRouteTable() { return m_routeTable; }
-    const PDFAppRouteTable& getRouteTable() const { return m_routeTable; }
 
     /// Shows the route; \p sourceTab is the tab, where the link was activated
     /// (nullptr = the current tab)
     void navigate(const PDFAppRoute& route, PDFAppNavigationMode mode = PDFAppNavigationMode::Push, PDFAppTab* sourceTab = nullptr);
-
-    /// A link: an https address is opened by the system, anything else is a route
-    void navigateLink(const QString& link, PDFAppNavigationMode mode = PDFAppNavigationMode::Push, PDFAppTab* sourceTab = nullptr);
 
     /// Previous / next entry of the history of the tab (nullptr = the current
     /// tab). \returns false, if there is none.

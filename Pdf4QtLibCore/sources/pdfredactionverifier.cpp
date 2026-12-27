@@ -1205,10 +1205,7 @@ PDFRedactionVerifier::Result PDFRedactionVerifier::verify(const PDFDocument* sou
 
     if (progress)
     {
-        ProgressStartupInfo info;
-        info.showDialog = false;
-        info.text = tr("Checking the redacted copy");
-        progress->start(pageCount, std::move(info));
+        progress->start(pageCount);
     }
 
     Helper::SharedState state;

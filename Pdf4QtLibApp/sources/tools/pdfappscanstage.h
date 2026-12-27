@@ -152,7 +152,6 @@ public:
     /// The text below the page
     void setCaption(const QString& caption);
 
-    const PDFScannedPage& getPage() const { return m_page; }
     PageRotation getTurn() const { return m_turn; }
 
     /// The size of the page in millimeters as it is shown (turned)
@@ -258,7 +257,6 @@ public:
     const QRectF& getArea() const { return m_area; }
 
     void setEditable(bool isEditable);
-    bool isEditable() const { return m_isEditable; }
 
     bool isDragging() const { return m_isDragging; }
 

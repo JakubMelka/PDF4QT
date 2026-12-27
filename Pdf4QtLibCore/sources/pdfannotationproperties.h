@@ -120,7 +120,6 @@ public:
     bool isDestinationEditable = false; ///< The link goes to a destination of the document (read only)
     QString uri;                        ///< Address of a web link (read only)
     QDateTime creationDate;             ///< Read only
-    QDateTime modifiedDate;             ///< Read only
 };
 
 /// Reads and writes the properties of an annotation (step 4 of the new

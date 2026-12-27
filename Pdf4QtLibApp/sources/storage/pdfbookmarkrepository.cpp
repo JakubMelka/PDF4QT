@@ -172,7 +172,6 @@ std::vector<PDFBookmark> PDFBookmarkRepository::getBookmarks(const QString& file
             continue;
         }
 
-        bookmark.filePath = filePath;
         bookmark.title = normalizeTitle(PDFRepositoryHelper::readText(statement, 2, 4096));
         bookmarks.push_back(std::move(bookmark));
     }

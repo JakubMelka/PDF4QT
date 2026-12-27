@@ -255,8 +255,7 @@ PDFOutputPreviewResult PDFOutputPreviewAnalyzer::render(const PDFDocument* docum
         return result;
     }
 
-    // The inks of the whole document: the list of the inks is the same on every page (as the
-    // old Output Preview of the Editor)
+    // The inks of the whole document: the list of the inks is the same on every page
     std::vector<PDFInteger> pages(document->getCatalog()->getPageCount(), 0);
     std::iota(pages.begin(), pages.end(), PDFInteger(0));
 

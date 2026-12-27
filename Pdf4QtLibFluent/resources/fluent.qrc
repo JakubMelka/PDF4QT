@@ -7,7 +7,8 @@
         <file>fonts/Inter-LICENSE.txt</file>
         <file>fonts/JetBrainsMono-Regular.ttf</file>
         <file>fonts/JetBrainsMono-LICENSE.txt</file>
-        <file>logo/pdf4qt-logo.svg</file>
+        <file alias="logo/symbol-dark.svg">../../logo/symbol-dark.svg</file>
+        <file alias="logo/symbol-light.svg">../../logo/symbol-light.svg</file>
         <file>icons/accessibility.svg</file>
         <file>icons/actual-size.svg</file>
         <file>icons/ai.svg</file>
@@ -20,7 +21,6 @@
         <file>icons/angle.svg</file>
         <file>icons/annotations-underlay.svg</file>
         <file>icons/area.svg</file>
-        <file>icons/array.svg</file>
         <file>icons/arrow-down.svg</file>
         <file>icons/arrow-up-down.svg</file>
         <file>icons/arrow-up.svg</file>
@@ -93,7 +93,6 @@
         <file>icons/cursor.svg</file>
         <file>icons/cuts-clear.svg</file>
         <file>icons/database.svg</file>
-        <file>icons/densitometer.svg</file>
         <file>icons/deskew.svg</file>
         <file>icons/destination.svg</file>
         <file>icons/detect.svg</file>
@@ -166,7 +165,6 @@
         <file>icons/hidden-data.svg</file>
         <file>icons/highlight-comment.svg</file>
         <file>icons/highlighter.svg</file>
-        <file>icons/histogram.svg</file>
         <file>icons/hocr.svg</file>
         <file>icons/home.svg</file>
         <file>icons/hourglass.svg</file>
@@ -220,7 +218,6 @@
         <file>icons/macos.svg</file>
         <file>icons/magnifier.svg</file>
         <file>icons/mail.svg</file>
-        <file>icons/make-unique.svg</file>
         <file>icons/margins.svg</file>
         <file>icons/mark-accept.svg</file>
         <file>icons/mark-reject.svg</file>
@@ -271,11 +268,9 @@
         <file>icons/ocr-review.svg</file>
         <file>icons/ocr-settings.svg</file>
         <file>icons/ocr.svg</file>
-        <file>icons/offset.svg</file>
         <file>icons/opacity-channel.svg</file>
         <file>icons/optimize-images.svg</file>
         <file>icons/optimize-structure.svg</file>
-        <file>icons/order-forward.svg</file>
         <file>icons/orientation-auto.svg</file>
         <file>icons/overwrite.svg</file>
         <file>icons/page-current.svg</file>
@@ -301,12 +296,9 @@
         <file>icons/perimeter.svg</file>
         <file>icons/perspective.svg</file>
         <file>icons/pfx-file.svg</file>
-        <file>icons/pie-chart.svg</file>
         <file>icons/pilcrow.svg</file>
-        <file>icons/pin-compare.svg</file>
         <file>icons/pin-off.svg</file>
         <file>icons/pin.svg</file>
-        <file>icons/pixels.svg</file>
         <file>icons/play-circle.svg</file>
         <file>icons/play.svg</file>
         <file>icons/plus-circle.svg</file>
@@ -330,11 +322,9 @@
         <file>icons/redact-text.svg</file>
         <file>icons/redact.svg</file>
         <file>icons/redo.svg</file>
-        <file>icons/reference.svg</file>
         <file>icons/refresh-cw.svg</file>
         <file>icons/regex.svg</file>
         <file>icons/region-add.svg</file>
-        <file>icons/region-exclude.svg</file>
         <file>icons/region-excluded.svg</file>
         <file>icons/region-properties.svg</file>
         <file>icons/regions.svg</file>
@@ -403,10 +393,8 @@
         <file>icons/stamp.svg</file>
         <file>icons/star-filled.svg</file>
         <file>icons/star.svg</file>
-        <file>icons/sticky-note.svg</file>
         <file>icons/stop.svg</file>
         <file>icons/stream.svg</file>
-        <file>icons/strength.svg</file>
         <file>icons/strikethrough.svg</file>
         <file>icons/stroke.svg</file>
         <file>icons/structure-tag.svg</file>
@@ -427,14 +415,12 @@
         <file>icons/text-line-add.svg</file>
         <file>icons/text-lines.svg</file>
         <file>icons/text-to-path.svg</file>
-        <file>icons/text-wrap.svg</file>
         <file>icons/threshold-adaptive.svg</file>
         <file>icons/threshold-auto.svg</file>
         <file>icons/timer-off.svg</file>
         <file>icons/timestamp.svg</file>
         <file>icons/to-annotation.svg</file>
         <file>icons/tools.svg</file>
-        <file>icons/tooltip.svg</file>
         <file>icons/transform.svg</file>
         <file>icons/transparency-group.svg</file>
         <file>icons/trash-restore.svg</file>
@@ -446,7 +432,6 @@
         <file>icons/underline.svg</file>
         <file>icons/undo.svg</file>
         <file>icons/ungroup.svg</file>
-        <file>icons/units.svg</file>
         <file>icons/unlock.svg</file>
         <file>icons/unplug.svg</file>
         <file>icons/user.svg</file>
@@ -455,7 +440,6 @@
         <file>icons/view-split.svg</file>
         <file>icons/volume-2.svg</file>
         <file>icons/volume-off.svg</file>
-        <file>icons/waveform.svg</file>
         <file>icons/whole-word.svg</file>
         <file>icons/wildcard.svg</file>
         <file>icons/window-close.svg</file>

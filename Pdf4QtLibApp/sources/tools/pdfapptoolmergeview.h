@@ -43,7 +43,6 @@ class QToolButton;
 namespace pdf
 {
 
-class PDFAppCard;
 class PDFAppParagraph;
 class PDFAppToolGroupedPageModel;
 class PDFAppToolMergePageModel;
@@ -317,7 +316,6 @@ private:
     void updateActionButtons();
     void positionActionButtons();
     QSize getTileSize() const;
-    int getColumns(int group) const;
 
     /// The tiles of the group are loose pages (a plain group of SquareSlotRole, 387:12937)
     bool isLooseGroup(int group) const;
@@ -509,7 +507,6 @@ public:
 
     /// The size of the tiles: the slot of Small scaled (PDFAppToolPageGrid::getTileScale)
     void setTileSize(PDFAppToolPageGrid::TileSize size);
-    PDFAppToolPageGrid::TileSize getTileSize() const { return m_tileSize; }
 
     /// The pages can be changed (false while the tool runs: the bar is disabled too)
     void setEditable(bool isEditable);

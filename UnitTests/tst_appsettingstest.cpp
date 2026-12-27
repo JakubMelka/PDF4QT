@@ -30,6 +30,7 @@
 
 #include "appsettingsfixture.h"
 #include "ocrlanguagestestnetwork.h"
+#include "testocrengine.h"
 
 #include "pdfappocrlanguagemanager.h"
 #include "pdfocrengine.h"
@@ -2094,7 +2095,7 @@ public:
         removeAll();
         if (isEngineAvailable)
         {
-            pdf::PDFOCREngineRegistry::getInstance()->registerFactory(std::make_shared<pdf::PDFOCRTestEngineFactory>());
+            pdf::PDFOCREngineRegistry::getInstance()->registerFactory(std::make_shared<pdftest::TestOcrEngineFactory>());
         }
     }
 
@@ -3696,7 +3697,7 @@ void AppSettingsTest::textRecognitionRequest()
     pdf::PDFOCRSettings settings(&repository);
     pdf::PDFOCRConfiguration configuration = settings.loadConfiguration(pdf::PDFOCRSettingsContext()).configuration;
     // Not the default engine, and one registered in a build without Tesseract too (an unknown one is replaced on loading)
-    configuration.engineId = QString::fromLatin1(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+    configuration.engineId = QString::fromLatin1(pdftest::TestOcrEngineFactory::IDENTIFIER);
     configuration.profile = pdf::PDFOCRModelProfile::Best;
     configuration.languages = QStringList({ QStringLiteral("deu") });
     QVERIFY(settings.saveConfiguration(configuration));

@@ -88,9 +88,6 @@ public:
     /// certificate over MAXIMUM_CERTIFICATE_COUNT rows (it would not be read).
     PDFDatabaseError addCertificate(const QByteArray& data);
 
-    /// Removes the certificate of the row
-    PDFDatabaseError removeCertificate(qint64 id);
-
     /// Removes the rows of getRows in one transaction. A row is removed only when
     /// it still has the data read by getRows: the id of a removed row is given to
     /// the next added certificate (INTEGER PRIMARY KEY), so another instance may

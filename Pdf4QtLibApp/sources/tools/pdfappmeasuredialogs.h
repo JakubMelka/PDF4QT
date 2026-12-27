@@ -136,13 +136,8 @@ public:
     bool isRestored() const { return m_isRestored; }
 
     PDFTreeView* getTable() const { return m_table.data(); }
-    QPushButton* getAddButton() const { return m_addButton.data(); }
-    QPushButton* getEditButton() const { return m_editButton.data(); }
     QPushButton* getRemoveButton() const { return m_removeButton.data(); }
-    QPushButton* getRestoreButton() const { return m_restoreButton.data(); }
     QPushButton* getSaveButton() const { return m_saveButton.data(); }
-    PDFAppMeasureScaleDialog* getScaleDialog() const { return m_scaleDialog.data(); }
-    PDFMessageBox* getRestoreDialog() const { return m_restoreDialog.data(); }
 
     /// Selects the row of a preset (-1 = none)
     void selectPreset(int index);

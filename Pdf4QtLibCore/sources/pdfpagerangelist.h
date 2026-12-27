@@ -36,7 +36,7 @@ namespace pdf
 
 /// An ordered list of pages written by the user (plan of step 3 of phase 2, 4.3, K23 with R13,
 /// K42): the source pages of Insert Pages ("1-5, 7, 10-, odd, even", 388:15487), the pages of
-/// Manage Pages, Insert PDF Pages of PageMaster, the cuts of Split. Unlike the page selection
+/// Manage Pages, the cuts of Split. Unlike the page selection
 /// of the tools over a set of pages (PDFDocumentToolPageSelection) the order of
 /// the text is the order of the pages.
 ///
@@ -47,7 +47,7 @@ namespace pdf
 ///  - "a-" the pages a to the last one, "-b" the pages 1 to b;
 ///  - "odd", "even" the odd and the even pages of the whole document in ascending order.
 /// A page may occur more than once: a further occurrence is another copy of the page (K23,
-/// R13 - PageMaster used to leave the duplicates out silently and refused "5-1"). An empty
+/// R13). An empty
 /// text is no page. A page outside of 1 to the page count, a number of more than 10 digits,
 /// an unknown word and more than MAXIMUM_PAGE_COUNT pages in total are errors (hostile input,
 /// SECURITY_TODO 12).

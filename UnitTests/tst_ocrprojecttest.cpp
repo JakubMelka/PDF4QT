@@ -42,6 +42,7 @@
 #include "pdfocrregionedits.h"
 #include "pdfocrreviewedits.h"
 #include "pdfocrsession.h"
+#include "testocrengine.h"
 
 #include <QtTest>
 #include <QFile>
@@ -114,6 +115,9 @@ private slots:
     void loadRefusals();
     void newRevisionDropsTheMatch();
     void cancelAndDeletion();
+
+    // The document of a project opened from outside of the tool
+    void documentName();
 
     // Stage O4, the fix wave
     void wholeFileContainerBudget();
@@ -198,7 +202,7 @@ void OCRProjectTest::cleanup()
 {
     m_state.reset();
     m_directory.reset();
-    PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER));
+    PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
 }
 
 PDFDocumentPointer OCRProjectTest::createDocument(const std::vector<int>& widths)
@@ -601,7 +605,7 @@ void OCRProjectTest::saveCanceledByANewRevision()
 
 void OCRProjectTest::savedFileReadByTheOldLoader()
 {
-    // A project saved by the job is read by the serializer of the old Editor
+    // A project saved by the job is read by the serializer
     QVERIFY(m_state->setPageResult(m_state->getRevision(), createResult(m_document.data(), 1)));
     PDFOCRRegion region;
     region.rect = QRectF(10, 10, 50, 30);
@@ -802,8 +806,27 @@ void OCRProjectTest::provenanceBounds()
     }
     QVERIFY(refusalOf(QStringLiteral("parameters-above.ocrproj"), createProjectText("\"provenance\":{\"parameters\":{" + parameters + "}}")).contains(QStringLiteral("longer than allowed")));
     QVERIFY(refusalOf(QStringLiteral("parameters-ok.ocrproj"), createProjectText("\"provenance\":{\"parameters\":{\"psm\":3,\"oem\":\"lstm\",\"dict\":true}}")).isEmpty());
-    QVERIFY(refusalOf(QStringLiteral("parameters-array.ocrproj"), createProjectText("\"provenance\":{\"parameters\":{\"psm\":[1,2]}}")).contains(QStringLiteral("invalid parameter")));
-    QVERIFY(refusalOf(QStringLiteral("parameters-object.ocrproj"), createProjectText("\"provenance\":{\"parameters\":{\"psm\":{\"a\":1}}}")).contains(QStringLiteral("invalid parameter")));
+
+    // What the recognition writes there (PDFOCRJobController): its whole configuration with lists and objects
+    PDFOCRConfiguration configuration;
+    configuration.languages = { QStringLiteral("eng"), QStringLiteral("ces") };
+    for (int i = 0; i < 100; ++i)
+    {
+        configuration.userWords << QStringLiteral("word%1").arg(i);
+    }
+    configuration.preprocessing.perspective = PDFOCRQuad::fromRect(QRectF(0.1, 0.1, 0.8, 0.8));
+    configuration.engineParameters.insert(QStringLiteral("textord_min_xheight"), 10);
+    const QByteArray written = QJsonDocument(QJsonObject::fromVariantMap(configuration.toParameterMap())).toJson(QJsonDocument::Compact);
+    QCOMPARE(refusalOf(QStringLiteral("parameters-configuration.ocrproj"), createProjectText("\"provenance\":{\"parameters\":" + written + "}")), QString());
+
+    // The bounds hold inside of the lists and objects
+    QVERIFY(refusalOf(QStringLiteral("parameters-list.ocrproj"), createProjectText("\"provenance\":{\"parameters\":{\"psm\":" + repeated("1", PDFOCRConfiguration::MaximumUserEntryCount + 1) + "}}")).contains(QStringLiteral("longer than allowed")));
+    QVERIFY(refusalOf(QStringLiteral("parameters-object.ocrproj"), createProjectText("\"provenance\":{\"parameters\":{\"psm\":{" + parameters + "}}}")).contains(QStringLiteral("longer than allowed")));
+    const auto nested = [](int depth) { return QByteArray("\"provenance\":{\"parameters\":{\"psm\":") + QByteArray(depth, '[') + QByteArray(depth, ']') + "}}"; };
+    QCOMPARE(refusalOf(QStringLiteral("parameters-deep.ocrproj"), createProjectText(nested(PDFOCRProjectRules::MaximumParameterDepth))), QString());
+    QVERIFY(refusalOf(QStringLiteral("parameters-deeper.ocrproj"), createProjectText(nested(PDFOCRProjectRules::MaximumParameterDepth + 1))).contains(QStringLiteral("invalid parameter")));
+    const QByteArray longItem = "\"" + QByteArray(PDFOCRValidator::MaximumTextLength + 1, 'v') + "\"";
+    QVERIFY(refusalOf(QStringLiteral("parameters-item.ocrproj"), createProjectText("\"provenance\":{\"parameters\":{\"psm\":[{\"a\":" + longItem + "}]}}")).contains(QStringLiteral("invalid parameter")));
     const QByteArray longValue = "\"" + QByteArray(PDFOCRValidator::MaximumTextLength + 1, 'v') + "\"";
     QVERIFY(refusalOf(QStringLiteral("parameters-long.ocrproj"), createProjectText("\"provenance\":{\"parameters\":{\"psm\":" + longValue + "}}")).contains(QStringLiteral("invalid parameter")));
     QVERIFY(!refusalOf(QStringLiteral("engine-long.ocrproj"), createProjectText("\"provenance\":{\"engineId\":" + longValue + "}")).isEmpty());
@@ -989,7 +1012,7 @@ void OCRProjectTest::configurationValidated()
     QVERIFY(refusalOf(QStringLiteral("language.ocrproj"), root).startsWith(QStringLiteral("The settings of the project are not valid")));
 
     // An engine that is not installed (the test engine is the only one): replaced, the file is read
-    PDFOCREngineRegistry::getInstance()->registerFactory(std::make_shared<PDFOCRTestEngineFactory>());
+    PDFOCREngineRegistry::getInstance()->registerFactory(std::make_shared<pdftest::TestOcrEngineFactory>());
     const QString fileName = writeProject(QStringLiteral("engine.ocrproj"), createValidRoot());
     PDFOCRProjectJob job(m_state.get(), nullptr);
     const PDFOCRProjectMatch match = openFile(job, fileName);
@@ -997,7 +1020,7 @@ void OCRProjectTest::configurationValidated()
     QVERIFY(match.isEngineReplaced);
     QCOMPARE(match.projectEngineId, QStringLiteral("tesseract"));
     QVERIFY(job.load(PDFOCRProjectLoadChoice::AllPagesForReview).isDone());
-    QCOMPARE(m_state->getSession()->getConfiguration().engineId, QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER));
+    QCOMPARE(m_state->getSession()->getConfiguration().engineId, QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
 }
 
 // -------------------------------------------------------------------------
@@ -1339,6 +1362,56 @@ void OCRProjectTest::loadRefusals()
     QVERIFY(!openFile(job, writeFile(QStringLiteral("bad.ocrproj"), "{}")).outcome.isDone());
     QVERIFY(!job.hasMatch());
     QCOMPARE(job.load(PDFOCRProjectLoadChoice::AllPagesForReview).status, PDFOCRPartStatus::Refused);
+}
+
+void OCRProjectTest::documentName()
+{
+    // The name of the PDF of a project; a folder in a foreign file is never followed
+    const auto createRoot = [this](const QString& documentFileName)
+    {
+        PDFOCRProject project = createProject(m_document.data(), { 0 });
+        project.document.fileName = documentFileName;
+        return PDFOCRProjectSerializer::projectToJson(project);
+    };
+    PDFOCRProjectDocumentName name = PDFOCRProjectJob::readDocumentName(writeProject(QStringLiteral("a.ocrproj"), createRoot(QStringLiteral("Report 2026.pdf"))));
+    QVERIFY(name.outcome.isDone());
+    QCOMPARE(name.fileName, QStringLiteral("Report 2026.pdf"));
+
+    name = PDFOCRProjectJob::readDocumentName(writeProject(QStringLiteral("b.ocrproj"), createRoot(QStringLiteral("//server/share/../Report.pdf"))));
+    QVERIFY(name.outcome.isDone());
+    QCOMPARE(name.fileName, QStringLiteral("Report.pdf"));
+
+    // A share is only text and a name, which no file has, is none (it is shown to the user)
+    name = PDFOCRProjectJob::readDocumentName(writeProject(QStringLiteral("d.ocrproj"), createRoot(QStringLiteral("//server/share"))));
+    QCOMPARE(name.fileName, QStringLiteral("share"));
+    for (const QString& notName : { QStringLiteral(".."), QStringLiteral("a/.."), QStringLiteral("a/"), QString(256, QLatin1Char('a')), QStringLiteral("fdp.%1exe").arg(QChar(0x202E)), QStringLiteral("a\nb.pdf") })
+    {
+        name = PDFOCRProjectJob::readDocumentName(writeProject(QStringLiteral("e.ocrproj"), createRoot(notName)));
+        QVERIFY(name.outcome.isDone());
+        QVERIFY2(name.fileName.isEmpty(), qPrintable(name.fileName));
+    }
+#ifdef Q_OS_WIN
+    for (const QString& notName : { QStringLiteral("D:Report.pdf"), QStringLiteral("Report.pdf:stream"), QStringLiteral("C:") })
+    {
+        name = PDFOCRProjectJob::readDocumentName(writeProject(QStringLiteral("f.ocrproj"), createRoot(notName)));
+        QVERIFY2(name.fileName.isEmpty(), qPrintable(name.fileName));
+    }
+#endif
+
+    name = PDFOCRProjectJob::readDocumentName(writeProject(QStringLiteral("c.ocrproj"), createRoot(QString())));
+    QVERIFY(name.outcome.isDone());
+    QVERIFY(name.fileName.isEmpty());
+
+    // Not a project: missing, no JSON, a foreign JSON, more containers than the file may have (the bound before the parser)
+    const QByteArray containers = QByteArrayLiteral("{\"format\":\"pdf4qt-ocr-project\",\"document\":{\"fileName\":\"a.pdf\"},\"x\":[") + QByteArray("[],").repeated(10 * 1000) + QByteArrayLiteral("0]}");
+    for (const QString& fileName : { m_directory->filePath(QStringLiteral("missing.ocrproj")), writeFile(QStringLiteral("text.ocrproj"), "PDF"),
+                                     writeFile(QStringLiteral("foreign.ocrproj"), "{\"document\": {\"fileName\": \"a.pdf\"}}"), writeFile(QStringLiteral("containers.ocrproj"), containers) })
+    {
+        name = PDFOCRProjectJob::readDocumentName(fileName);
+        QCOMPARE(name.outcome.status, PDFOCRPartStatus::Failed);
+        QVERIFY(!name.outcome.reason.isEmpty());
+        QVERIFY(name.fileName.isEmpty());
+    }
 }
 
 void OCRProjectTest::newRevisionDropsTheMatch()

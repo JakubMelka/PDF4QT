@@ -30,6 +30,7 @@
 #include "apptestcertificatefolders.h"
 #include "apptoolencryption.h"
 #include "apptoolshellfixture.h"
+#include "testcertificatestore.h"
 
 #include "pdfappcommandline.h"
 #include "pdfappdocument.h"
@@ -350,7 +351,7 @@ public:
         const QString source = pdftest::AppTestCertificateFolders::create(storeFolder.path(), QStringLiteral("company.pfx"), QStringLiteral("Jane Novak"), QStringLiteral("store-password"));
         QVERIFY(!source.isEmpty());
         const QByteArray pkcs12 = CertificatePresetFixture::read(source);
-        std::shared_ptr<const pdf::PDFPersonalCertificateStore> store = pdf::PDFPersonalCertificateStore::createMemoryStore(pkcs12, QByteArrayLiteral("store-password"));
+        std::shared_ptr<const pdf::PDFPersonalCertificateStore> store = pdftest::TestCertificateStore::create(pkcs12, QByteArrayLiteral("store-password"));
         if (!store)
         {
             QSKIP("No store of the system on this platform (Q6.2: Windows only)");

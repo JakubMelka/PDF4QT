@@ -60,6 +60,7 @@
 #include <QDropEvent>
 #include <QMimeData>
 #include <QPainter>
+#include <QScopeGuard>
 #include <QThreadPool>
 #include <QTranslator>
 #include <QtMath>
@@ -93,6 +94,7 @@ private slots:
     void figmaListAndStatusTexts();
     void figmaFilteredTexts();
     void figmaPairFitsTheCanvas();
+    void canvasHasThemeColors();
     void figmaNoDifferencesCentered();
     void figmaReportFacts();
     void languageChange();
@@ -178,23 +180,17 @@ public:
         return tab->getToolPage()->getTabView()->getToolMessage();
     }
 
-    /// The comparison of the old Diff (start, synchronous) of the documents of the slots
+    /// The comparison (PDFDiff::compare) of the documents of the slots
     static pdf::PDFDiffResult compare(const pdf::PDFAppToolGUICompare* gui)
     {
         const pdf::PDFAppToolInput* original = gui->getSlotInput(pdf::PDFAppToolGUICompare::OriginalSlot);
         const pdf::PDFAppToolInput* revised = gui->getSlotInput(pdf::PDFAppToolGUICompare::RevisedSlot);
-        pdf::PDFDiff diff(nullptr);
-        diff.setOption(pdf::PDFDiff::Asynchronous, false);
-        diff.setLeftDocument(original->document.data());
-        diff.setRightDocument(revised->document.data());
         pdf::PDFClosedIntervalSet originalPages;
         originalPages.addInterval(0, original->pageCount - 1);
         pdf::PDFClosedIntervalSet revisedPages;
         revisedPages.addInterval(0, revised->pageCount - 1);
-        diff.setPagesForLeftDocument(originalPages);
-        diff.setPagesForRightDocument(revisedPages);
-        diff.start();
-        return diff.getResult();
+        const pdf::PDFDiff::Options options = { pdf::PDFDiff::PC_Text, pdf::PDFDiff::PC_VectorGraphics, pdf::PDFDiff::PC_Images, pdf::PDFDiff::CompareWords };
+        return pdf::PDFDiff::compare(original->document.data(), revised->document.data(), originalPages, revisedPages, options, nullptr, nullptr);
     }
 
     /// Shows the comparison of the slots as a result of the tab
@@ -1189,6 +1185,48 @@ void AppToolCompareTest::figmaPairFitsTheCanvas()
     QVERIFY(AppToolOwnTabFixture::waitFor([gui]() { return !gui->isViewDocumentPending(); }));
     AppToolOwnTabFixture::settle();
     QVERIFY(view->getZoom() > 0.5 * onePageFitsWidth);
+}
+
+void AppToolCompareTest::canvasHasThemeColors()
+{
+    // The canvas around the pages is bg/track of the theme of the application, as in the document view (193:1256)
+    // and as the surroundings of the canvas - never a gray of the color scheme of the system. The two themes are
+    // both ways of a difference between them: the scheme of the system is the same for both
+    AppToolOwnTabFixture fixture;
+    pdf::PDFThemeManager* manager = pdf::PDFThemeManager::getInstance();
+    const auto schemeGuard = qScopeGuard([manager]() { manager->setScheme(pdf::PDFThemeColors::Scheme::Light); });
+    pdf::PDFAppToolTab* tab = H::open(fixture, { H::report(fixture.folder(), QStringLiteral("Report_v1.pdf"), false), H::report(fixture.folder(), QStringLiteral("Report_v2.pdf"), true) });
+    pdf::PDFAppToolGUICompare* gui = H::gui(tab);
+    QVERIFY(gui);
+    QVERIFY(H::showComparison(gui));
+    QVERIFY(AppToolOwnTabFixture::waitFor([gui]() { return !gui->isViewDocumentPending(); }));
+    QWidget* canvas = gui->getCompareView()->getPdfWidget()->getDrawWidget()->getWidget();
+
+    for (const pdf::PDFThemeColors::Scheme scheme : { pdf::PDFThemeColors::Scheme::Dark, pdf::PDFThemeColors::Scheme::Light })
+    {
+        // A change of the theme, while the comparison is shown
+        manager->setScheme(scheme);
+        AppToolOwnTabFixture::settle();
+        const QImage image = canvas->grab().toImage();
+        const QColor expected = manager->getColor(pdf::PDFThemeColors::BgTrack);
+        const pdf::PDFWidgetSnapshot snapshot = gui->getCompareView()->getPdfWidget()->getDrawWidgetProxy()->getSnapshot();
+        QVERIFY(!snapshot.items.empty());
+        int canvasPixels = 0;
+        for (int y = 2; y < image.height(); y += 5)
+        {
+            for (int x = 2; x < image.width(); x += 5)
+            {
+                const bool isPage = std::any_of(snapshot.items.cbegin(), snapshot.items.cend(),
+                                                [x, y](const pdf::PDFWidgetSnapshot::SnapshotItem& item) { return item.rect.adjusted(-2.0, -2.0, 2.0, 2.0).contains(QPointF(x, y)); });
+                if (!isPage)
+                {
+                    ++canvasPixels;
+                    QCOMPARE(image.pixelColor(x, y).name(), expected.name());
+                }
+            }
+        }
+        QVERIFY(canvasPixels > 100);
+    }
 }
 
 void AppToolCompareTest::figmaNoDifferencesCentered()

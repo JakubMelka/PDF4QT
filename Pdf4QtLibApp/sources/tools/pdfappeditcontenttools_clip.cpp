@@ -416,9 +416,8 @@ public:
         return box->adjusted(-margin, -margin, margin, margin);
     }
 
-    virtual void paint(QPainter* painter, const PDFAppEditContentToolPaintContext& paintContext) const override
+    virtual void paint(QPainter* painter) const override
     {
-        Q_UNUSED(paintContext);
         const std::optional<QRectF> box = getBox();
         if (!box)
         {

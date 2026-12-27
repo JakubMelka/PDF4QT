@@ -156,11 +156,8 @@ public:
         PDFObjectReference reference; ///< Object reference of the image stream.
         QImage image; ///< Decoded image data.
         QPointF minimalDpi; ///< Minimal effective DPI (per-axis) observed in the document.
-        QSize pixelSize; ///< Pixel dimensions of the image.
         QString colorSpaceName; ///< Name of the image color space, if known.
-        QString filterName; ///< Name of the last applied filter, if known.
         int bitsPerComponent = 0; ///< Bits per component from the image dictionary.
-        bool hasSoftMask = false; ///< True if the image has a soft mask.
         bool hasTransparency = false; ///< True if decoded pixels include transparency.
         bool isImageMask = false; ///< True if the image is an ImageMask.
         int originalBytes = 0; ///< Combined size of image and mask streams.
@@ -189,7 +186,6 @@ public:
         QSize targetSize; ///< Target resampled size (invalid means original).
         bool useSoftMask = false; ///< True if a soft mask should be preserved.
         bool hadUnsupportedCompression = false; ///< True if a requested algorithm was not available.
-        int originalBytes = 0; ///< Original size of the image streams in bytes.
     };
 
     /// Why an image was skipped without being encoded (ImageResult::skipReason)
@@ -215,7 +211,6 @@ public:
         bool keptOriginal = true; ///< True if original stream was kept unchanged.
         int originalBytes = 0; ///< Original total byte size.
         int newBytes = 0; ///< New total byte size (0 if not re-encoded).
-        QString message; ///< Optional diagnostic message.
         SkipReason skipReason = SkipReason::None; ///< Why the image was skipped (step 4 of phase 2: "skipped 126" of 308:7341)
     };
 

@@ -271,10 +271,7 @@ std::shared_ptr<const PDFDocumentTextIndex> PDFDocumentTextIndex::build(const PD
 
     if (progress)
     {
-        ProgressStartupInfo info;
-        info.showDialog = false;
-        info.text = PDFTranslationContext::tr("Indexing the text of the document...");
-        progress->start(size_t(pageCount), std::move(info));
+        progress->start(size_t(pageCount));
     }
 
     {

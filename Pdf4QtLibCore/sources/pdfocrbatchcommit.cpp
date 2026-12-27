@@ -281,16 +281,6 @@ void PDFOCRBatchCommit::finalize(QString* notice)
     }
 }
 
-void PDFOCRBatchCommit::rollback()
-{
-    if (!m_isCommitted)
-    {
-        return;
-    }
-    m_isCommitted = false;
-    undoCommitted();
-}
-
 QStringList PDFOCRBatchCommit::getWrittenFiles() const
 {
     QStringList files;

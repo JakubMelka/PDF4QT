@@ -21,7 +21,6 @@
 // SOFTWARE.
 
 #include "pdfadvancedtools.h"
-#include "pdfannotationproperties.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfdrawwidget.h"
 #include "pdfutils.h"
@@ -30,25 +29,10 @@
 #include "pdfwidgetannotation.h"
 #include "pdfwidgetutils.h"
 #include "pdfcatalog.h"
-#include "insertpagenumbersdialog.h"
 
-#include <QActionGroup>
-#include <QCheckBox>
-#include <QComboBox>
-#include <QDialog>
-#include <QDialogButtonBox>
-#include <QDoubleSpinBox>
-#include <QFontComboBox>
-#include <QFormLayout>
-#include <QInputDialog>
-#include <QColorDialog>
-#include <QKeyEvent>
-#include <QPushButton>
-#include <QTextEdit>
-#include <QVector2D>
-#include <QVBoxLayout>
 #include <QApplication>
-#include <QPointer>
+#include <QKeyEvent>
+#include <QMouseEvent>
 
 #include <limits>
 #include <algorithm>
@@ -102,47 +86,9 @@ static QBrush getAnnotationFillBrush(const PDFAnnotationStyle& style)
     return QBrush(color.isValid() ? color : QColor(Qt::transparent), Qt::SolidPattern);
 }
 
-/// Helper of the annotation creation tools
-class PDFCreationToolHelper
-{
-public:
-    PDFCreationToolHelper() = delete;
-
-    /// Returns true, if the creation tools stay active after an annotation has been
-    /// created (PDFToolManager::setCreationToolsPersistent)
-    static bool isPersistent(const PDFToolManager* toolManager) { return toolManager && toolManager->isCreationToolsPersistent(); }
-
-    /// Finishes the creation of an annotation: the tool is turned off (the old
-    /// applications), or it stays active for the next annotation and its pick tool
-    /// starts again. Call it only, when the tool still exists (the receivers of the
-    /// modification of the document or of the request can delete it).
-    /// \param tool Creation tool
-    /// \param toolManager Tool manager of the tool
-    /// \param pickTool Pick tool of the creation tool (can be nullptr)
-    /// \returns false, when the tool has been deleted (a receiver of the change of the
-    /// active tool - activeToolChanged - may delete the tool and its tab synchronously)
-    // TODO(remove-old-apps): the tools always stay active until Escape - the deactivation after one annotation goes
-    static bool finishCreation(PDFWidgetTool* tool, const PDFToolManager* toolManager, PDFPickTool* pickTool)
-    {
-        if (isPersistent(toolManager))
-        {
-            if (pickTool)
-            {
-                pickTool->resetTool();
-            }
-            return true;
-        }
-
-        QPointer<PDFWidgetTool> guard(tool);
-        tool->setActive(false);
-        return !guard.isNull();
-    }
-};
-
-PDFCreateStickyNoteTool::PDFCreateStickyNoteTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, QActionGroup* actionGroup, QObject* parent) :
+PDFCreateStickyNoteTool::PDFCreateStickyNoteTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, QObject* parent) :
     BaseClass(proxy, parent),
     m_toolManager(toolManager),
-    m_actionGroup(actionGroup),
     m_pickTool(nullptr),
     m_icon(pdf::TextAnnotationIcon::Comment)
 {
@@ -150,14 +96,6 @@ PDFCreateStickyNoteTool::PDFCreateStickyNoteTool(PDFDrawWidgetProxy* proxy, PDFT
     m_pickTool->setSnapToAnnotations(true);
     addTool(m_pickTool);
     connect(m_pickTool, &PDFPickTool::pointPicked, this, &PDFCreateStickyNoteTool::onPointPicked);
-
-    // The new application has no actions
-    if (m_actionGroup)
-    {
-        connect(m_actionGroup, &QActionGroup::triggered, this, &PDFCreateStickyNoteTool::onActionTriggered);
-    }
-
-    updateActions();
 }
 
 void PDFCreateStickyNoteTool::setIcon(TextAnnotationIcon icon)
@@ -180,32 +118,6 @@ void PDFCreateStickyNoteTool::setIcon(TextAnnotationIcon icon)
     }
 }
 
-void PDFCreateStickyNoteTool::updateActions()
-{
-    BaseClass::updateActions();
-
-    if (m_actionGroup)
-    {
-        const bool isEnabled = getDocument() && getDocument()->getStorage().getSecurityHandler()->isAllowed(PDFSecurityHandler::Permission::ModifyInteractiveItems);
-        m_actionGroup->setEnabled(isEnabled);
-
-        if (!isActive() && m_actionGroup->checkedAction())
-        {
-            m_actionGroup->checkedAction()->setChecked(false);
-        }
-    }
-}
-
-void PDFCreateStickyNoteTool::onActionTriggered(QAction* action)
-{
-    setActive(action && action->isChecked());
-
-    if (action)
-    {
-        setIcon(static_cast<TextAnnotationIcon>(action->data().toInt()));
-    }
-}
-
 void PDFCreateStickyNoteTool::onPointPicked(PDFInteger pageIndex, QPointF pagePoint)
 {
     const PDFPage* pickedPage = getDocument() ? getDocument()->getCatalog()->getPage(pageIndex) : nullptr;
@@ -215,56 +127,21 @@ void PDFCreateStickyNoteTool::onPointPicked(PDFInteger pageIndex, QPointF pagePo
         return;
     }
 
-    if (m_toolManager && m_toolManager->isUserInterfaceDelegated())
-    {
-        // The application asks for the text and creates the annotation
-        PDFAnnotationCreationRequest request;
-        request.kind = PDFAnnotationCreationRequest::Kind::StickyNote;
-        request.pageIndex = pageIndex;
-        request.pageReference = pickedPage->getPageReference();
-        request.point = pagePoint;
-        request.icon = m_icon;
+    // The application asks for the text and creates the annotation
+    PDFAnnotationCreationRequest request;
+    request.kind = PDFAnnotationCreationRequest::Kind::StickyNote;
+    request.pageIndex = pageIndex;
+    request.pageReference = pickedPage->getPageReference();
+    request.point = pagePoint;
+    request.icon = m_icon;
 
-        QPointer<PDFCreateStickyNoteTool> self(this);
-        Q_EMIT m_toolManager->annotationCreationRequested(request);
-        if (self)
-        {
-            PDFCreationToolHelper::finishCreation(this, m_toolManager, m_pickTool);
-        }
-        return;
-    }
-
-    bool ok = false;
-    QString text = QInputDialog::getText(getProxy()->getWidget(), tr("Sticky note"), tr("Enter text to be displayed in the sticky note"), QLineEdit::Normal, QString(), &ok);
-
-    if (ok && !text.isEmpty())
-    {
-        PDFDocumentModifier modifier(getDocument());
-
-        QString author = PDFAuthorSettings::getAuthorName();
-        PDFObjectReference page = getDocument()->getCatalog()->getPage(pageIndex)->getPageReference();
-        modifier.getBuilder()->createAnnotationText(page, QRectF(pagePoint, QSizeF(0, 0)), m_icon, author, QString(), text, false);
-        modifier.markAnnotationsChanged();
-
-        QPointer<PDFCreateStickyNoteTool> self(this);
-        if (modifier.finalize())
-        {
-            Q_EMIT m_toolManager->documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-        }
-
-        if (self)
-        {
-            PDFCreationToolHelper::finishCreation(this, m_toolManager, m_pickTool);
-        }
-    }
-    else
-    {
-        m_pickTool->resetTool();
-    }
+    // The tool stays active for the next note
+    Q_EMIT m_toolManager->annotationCreationRequested(request);
+    m_pickTool->resetTool();
 }
 
-PDFCreateHyperlinkTool::PDFCreateHyperlinkTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, QAction* action, QObject* parent) :
-    BaseClass(proxy, action, parent),
+PDFCreateHyperlinkTool::PDFCreateHyperlinkTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, QObject* parent) :
+    BaseClass(proxy, parent),
     m_toolManager(toolManager),
     m_pickTool(nullptr)
 {
@@ -272,18 +149,6 @@ PDFCreateHyperlinkTool::PDFCreateHyperlinkTool(PDFDrawWidgetProxy* proxy, PDFToo
     m_pickTool->setSnapToAnnotations(true);
     addTool(m_pickTool);
     connect(m_pickTool, &PDFPickTool::rectanglePicked, this, &PDFCreateHyperlinkTool::onRectanglePicked);
-
-    updateActions();
-}
-
-LinkHighlightMode PDFCreateHyperlinkTool::getHighlightMode() const
-{
-    return m_highlightMode;
-}
-
-void PDFCreateHyperlinkTool::setHighlightMode(const LinkHighlightMode& highlightMode)
-{
-    m_highlightMode = highlightMode;
 }
 
 void PDFCreateHyperlinkTool::onRectanglePicked(PDFInteger pageIndex, QRectF pageRectangle)
@@ -294,506 +159,26 @@ void PDFCreateHyperlinkTool::onRectanglePicked(PDFInteger pageIndex, QRectF page
         return;
     }
 
-    if (m_toolManager && m_toolManager->isUserInterfaceDelegated())
+    if (pageRectangle.isEmpty())
     {
-        if (pageRectangle.isEmpty())
-        {
-            m_pickTool->resetTool();
-            return;
-        }
-
-        // The application asks for the address and creates the annotation
-        PDFAnnotationCreationRequest request;
-        request.kind = PDFAnnotationCreationRequest::Kind::Hyperlink;
-        request.pageIndex = pageIndex;
-        request.pageReference = pickedPage->getPageReference();
-        request.rectangle = pageRectangle.normalized();
-        request.highlightMode = m_highlightMode;
-
-        QPointer<PDFCreateHyperlinkTool> self(this);
-        Q_EMIT m_toolManager->annotationCreationRequested(request);
-        if (self)
-        {
-            PDFCreationToolHelper::finishCreation(this, m_toolManager, m_pickTool);
-        }
+        m_pickTool->resetTool();
         return;
     }
 
-    bool ok = false;
-    QString url = QInputDialog::getText(getProxy()->getWidget(), tr("Hyperlink"), tr("Enter url address of the hyperlink"), QLineEdit::Normal, QString(), &ok);
+    // The application asks for the address and creates the annotation
+    PDFAnnotationCreationRequest request;
+    request.kind = PDFAnnotationCreationRequest::Kind::Hyperlink;
+    request.pageIndex = pageIndex;
+    request.pageReference = pickedPage->getPageReference();
+    request.rectangle = pageRectangle.normalized();
 
-    if (ok && !url.isEmpty())
-    {
-        PDFDocumentModifier modifier(getDocument());
-
-        PDFObjectReference page = getDocument()->getCatalog()->getPage(pageIndex)->getPageReference();
-        modifier.getBuilder()->createAnnotationLink(page, pageRectangle, url, m_highlightMode);
-        modifier.markAnnotationsChanged();
-
-        QPointer<PDFCreateHyperlinkTool> self(this);
-        if (modifier.finalize())
-        {
-            Q_EMIT m_toolManager->documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-        }
-
-        if (self)
-        {
-            PDFCreationToolHelper::finishCreation(this, m_toolManager, m_pickTool);
-        }
-    }
+    // The tool stays active for the next link
+    Q_EMIT m_toolManager->annotationCreationRequested(request);
+    m_pickTool->resetTool();
 }
 
-PDFCreateInDocumentHyperlinkTool::PDFCreateInDocumentHyperlinkTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, QActionGroup* actionGroup, QObject* parent) :
+PDFCreateLineTypeTool::PDFCreateLineTypeTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, PDFCreateLineTypeTool::Type type, QObject* parent) :
     BaseClass(proxy, parent),
-    m_toolManager(toolManager),
-    m_actionGroup(actionGroup),
-    m_pickTool(nullptr)
-{
-    m_pickTool = new PDFPickTool(proxy, PDFPickTool::Mode::Rectangles, this);
-    m_pickTool->setSnapToAnnotations(true);
-    addTool(m_pickTool);
-    connect(m_pickTool, &PDFPickTool::rectanglePicked, this, &PDFCreateInDocumentHyperlinkTool::onLinkRectanglePicked);
-
-    // The new application has no actions
-    if (m_actionGroup)
-    {
-        connect(m_actionGroup, &QActionGroup::triggered, this, &PDFCreateInDocumentHyperlinkTool::onActionTriggered);
-    }
-
-    updateActions();
-}
-
-void PDFCreateInDocumentHyperlinkTool::setDestinationType(DestinationType destinationType)
-{
-    switch (destinationType)
-    {
-        case DestinationType::XYZ:
-        case DestinationType::Fit:
-        case DestinationType::FitH:
-        case DestinationType::FitV:
-        case DestinationType::FitR:
-        case DestinationType::FitB:
-        case DestinationType::FitBH:
-        case DestinationType::FitBV:
-            m_destinationType = destinationType;
-            break;
-
-        default:
-            // Invalid / named destination cannot be created by picking
-            break;
-    }
-}
-
-LinkHighlightMode PDFCreateInDocumentHyperlinkTool::getHighlightMode() const
-{
-    return m_highlightMode;
-}
-
-void PDFCreateInDocumentHyperlinkTool::setHighlightMode(const LinkHighlightMode& highlightMode)
-{
-    m_highlightMode = highlightMode;
-}
-
-void PDFCreateInDocumentHyperlinkTool::updateActions()
-{
-    BaseClass::updateActions();
-
-    if (m_actionGroup)
-    {
-        const bool isEnabled = getDocument() && getDocument()->getStorage().getSecurityHandler()->isAllowed(PDFSecurityHandler::Permission::ModifyInteractiveItems);
-        m_actionGroup->setEnabled(isEnabled);
-
-        if (!isActive() && m_actionGroup->checkedAction())
-        {
-            m_actionGroup->checkedAction()->setChecked(false);
-        }
-    }
-}
-
-void PDFCreateInDocumentHyperlinkTool::setActiveImpl(bool active)
-{
-    BaseClass::setActiveImpl(active);
-
-    if (active)
-    {
-        resetPendingLink();
-        Q_EMIT messageDisplayRequest(tr("Select hyperlink rectangle."), 5000);
-    }
-    else
-    {
-        if (!m_isPickingTarget)
-        {
-            resetPendingLink();
-        }
-        m_pickTool->resetTool();
-    }
-}
-
-void PDFCreateInDocumentHyperlinkTool::onActionTriggered(QAction* action)
-{
-    if (action)
-    {
-        setDestinationType(static_cast<DestinationType>(action->data().toInt()));
-        m_inheritZoom = action->property("inheritZoom").toBool();
-    }
-
-    setActive(action && action->isChecked());
-}
-
-void PDFCreateInDocumentHyperlinkTool::onLinkRectanglePicked(PDFInteger pageIndex, QRectF pageRectangle)
-{
-    if (pageRectangle.isEmpty())
-    {
-        m_pickTool->resetTool();
-        return;
-    }
-
-    m_linkPageIndex = pageIndex;
-    m_linkRectangle = pageRectangle;
-
-    // The tool is not active while its target is picked - the application can delete
-    // it meanwhile (deleteLater), the callback kept by the tool manager must not call it then
-    QPointer<PDFCreateInDocumentHyperlinkTool> self(this);
-    if (isRectangleDestination())
-    {
-        Q_EMIT messageDisplayRequest(tr("Select target rectangle."), 5000);
-        m_isPickingTarget = true;
-        m_toolManager->pickRectangle([self](PDFInteger targetPageIndex, QRectF targetRectangle)
-        {
-            if (self)
-            {
-                self->onTargetRectanglePicked(targetPageIndex, targetRectangle);
-            }
-        });
-    }
-    else
-    {
-        Q_EMIT messageDisplayRequest(tr("Select target page."), 5000);
-        m_isPickingTarget = true;
-        m_toolManager->pickPage([self](PDFInteger targetPageIndex)
-        {
-            if (self)
-            {
-                self->onTargetPagePicked(targetPageIndex);
-            }
-        });
-    }
-}
-
-void PDFCreateInDocumentHyperlinkTool::onTargetPagePicked(PDFInteger pageIndex)
-{
-    createLinkAnnotation(createDestination(pageIndex, QRectF()));
-}
-
-void PDFCreateInDocumentHyperlinkTool::onTargetRectanglePicked(PDFInteger pageIndex, QRectF pageRectangle)
-{
-    if (pageRectangle.isEmpty())
-    {
-        resetPendingLink();
-        updateActions();
-
-        // A persistent tool picks the next link (an empty target is no link)
-        // TODO(remove-old-apps): the tool is always active again
-        if (PDFCreationToolHelper::isPersistent(m_toolManager))
-        {
-            m_toolManager->setActiveTool(this);
-        }
-        return;
-    }
-
-    createLinkAnnotation(createDestination(pageIndex, pageRectangle));
-}
-
-void PDFCreateInDocumentHyperlinkTool::createLinkAnnotation(const PDFDestination& destination)
-{
-    if (m_linkPageIndex < 0 || m_linkRectangle.isEmpty() || !destination.isValid() || !getDocument() ||
-        m_linkPageIndex >= PDFInteger(getDocument()->getCatalog()->getPageCount()))
-    {
-        // No link - a persistent tool picks the next one (as after an empty target)
-        resetPendingLink();
-        if (PDFCreationToolHelper::isPersistent(m_toolManager))
-        {
-            m_toolManager->setActiveTool(this);
-        }
-        return;
-    }
-
-    PDFDocumentModifier modifier(getDocument());
-
-    PDFObjectReference page = getDocument()->getCatalog()->getPage(m_linkPageIndex)->getPageReference();
-    PDFObjectReference action = modifier.getBuilder()->createActionGoTo(destination);
-    modifier.getBuilder()->createAnnotationLink(page, m_linkRectangle, action, m_highlightMode);
-    modifier.markAnnotationsChanged();
-
-    QPointer<PDFCreateInDocumentHyperlinkTool> self(this);
-    if (modifier.finalize())
-    {
-        Q_EMIT m_toolManager->documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-    }
-
-    if (!self)
-    {
-        return;
-    }
-
-    resetPendingLink();
-
-    // The link is created, while the pick tool of its target is active - a persistent
-    // tool is activated again for the next link (the tool manager keeps it active)
-    // TODO(remove-old-apps): the tool is always active again
-    // A receiver of the change of the active tool may delete this tool (its tab)
-    if (PDFCreationToolHelper::isPersistent(m_toolManager))
-    {
-        m_toolManager->setActiveTool(this);
-    }
-    else
-    {
-        setActive(false);
-    }
-
-    if (self)
-    {
-        updateActions();
-    }
-}
-
-PDFDestination PDFCreateInDocumentHyperlinkTool::createDestination(PDFInteger pageIndex, QRectF pageRectangle) const
-{
-    PDFDestination destination;
-    destination.setDestinationType(m_destinationType);
-    destination.setPageIndex(pageIndex);
-    destination.setPageReference(getDocument()->getCatalog()->getPage(pageIndex)->getPageReference());
-    destination.setZoom(m_inheritZoom ? std::numeric_limits<PDFReal>::quiet_NaN() : getProxy()->getZoom());
-
-    if (!pageRectangle.isEmpty())
-    {
-        destination.setLeft(pageRectangle.left());
-        destination.setRight(pageRectangle.right());
-        destination.setTop(pageRectangle.bottom());
-        destination.setBottom(pageRectangle.top());
-    }
-
-    return destination;
-}
-
-bool PDFCreateInDocumentHyperlinkTool::isRectangleDestination() const
-{
-    switch (m_destinationType)
-    {
-        case DestinationType::FitR:
-        case DestinationType::XYZ:
-            return true;
-
-        case DestinationType::Fit:
-        case DestinationType::FitH:
-        case DestinationType::FitV:
-        case DestinationType::FitB:
-        case DestinationType::FitBH:
-        case DestinationType::FitBV:
-        case DestinationType::Invalid:
-        case DestinationType::Named:
-            break;
-    }
-
-    return false;
-}
-
-void PDFCreateInDocumentHyperlinkTool::resetPendingLink()
-{
-    m_isPickingTarget = false;
-    m_linkPageIndex = -1;
-    m_linkRectangle = QRectF();
-}
-
-PDFCreateFreeTextTool::PDFCreateFreeTextTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, QAction* action, QObject* parent) :
-    BaseClass(proxy, action, parent),
-    m_toolManager(toolManager),
-    m_pickTool(nullptr)
-{
-    m_pickTool = new PDFPickTool(proxy, PDFPickTool::Mode::Rectangles, this);
-    m_pickTool->setSnapToAnnotations(true);
-    addTool(m_pickTool);
-    connect(m_pickTool, &PDFPickTool::rectanglePicked, this, &PDFCreateFreeTextTool::onRectanglePicked);
-
-    updateActions();
-}
-
-void PDFCreateFreeTextTool::setFreeTextStyle(const PDFFreeTextStyle& style)
-{
-    m_style = boundFreeTextStyle(style);
-}
-
-PDFFreeTextStyle PDFCreateFreeTextTool::boundFreeTextStyle(PDFFreeTextStyle style)
-{
-    // The style can come from the database of the application - untrusted; the same
-    // rule as the properties of an annotation (one rule for the tool, its storage and
-    // the properties dialog)
-    return PDFAnnotationPropertyEditor::boundFreeTextStyle(std::move(style));
-}
-
-bool PDFCreateFreeTextTool::configureFreeText(QString& text)
-{
-    QDialog dialog(getProxy()->getWidget());
-    dialog.setWindowTitle(tr("Free text annotation"));
-
-    QVBoxLayout* rootLayout = new QVBoxLayout(&dialog);
-    QFormLayout* formLayout = new QFormLayout();
-
-    QTextEdit* textEdit = new QTextEdit(text, &dialog);
-    textEdit->setMinimumHeight(140);
-
-    QFontComboBox* fontCombo = new QFontComboBox(&dialog);
-    if (!m_style.fontFamily.isEmpty())
-    {
-        fontCombo->setCurrentFont(QFont(m_style.fontFamily));
-    }
-
-    QDoubleSpinBox* fontSizeSpinBox = new QDoubleSpinBox(&dialog);
-    fontSizeSpinBox->setRange(1.0, 512.0);
-    fontSizeSpinBox->setDecimals(1);
-    fontSizeSpinBox->setValue(m_style.fontSize);
-
-    QPushButton* colorButton = new QPushButton(tr("Select"), &dialog);
-    auto updateColorButton = [colorButton](const QColor& color)
-    {
-        const QColor effectiveColor = color.isValid() ? color : QColor(Qt::black);
-        colorButton->setText(effectiveColor.name(QColor::HexRgb));
-        colorButton->setStyleSheet(QString("background-color: %1;").arg(effectiveColor.name(QColor::HexRgb)));
-    };
-    updateColorButton(m_style.textColor);
-
-    QComboBox* alignmentCombo = new QComboBox(&dialog);
-    alignmentCombo->addItem(tr("Left"), static_cast<int>(Qt::AlignLeft));
-    alignmentCombo->addItem(tr("Center"), static_cast<int>(Qt::AlignHCenter));
-    alignmentCombo->addItem(tr("Right"), static_cast<int>(Qt::AlignRight));
-
-    const Qt::Alignment horizontalAlignment = Qt::Alignment(m_style.textAlignment) & Qt::AlignHorizontal_Mask;
-    int alignmentIndex = alignmentCombo->findData(static_cast<int>(horizontalAlignment));
-    if (alignmentIndex < 0)
-    {
-        alignmentIndex = 0;
-    }
-    alignmentCombo->setCurrentIndex(alignmentIndex);
-
-    QCheckBox* autoResizeCheckBox = new QCheckBox(tr("Automatically expand annotation to fit text"), &dialog);
-    autoResizeCheckBox->setChecked(m_autoResizeToContents);
-
-    formLayout->addRow(tr("Text:"), textEdit);
-    formLayout->addRow(tr("Font:"), fontCombo);
-    formLayout->addRow(tr("Size:"), fontSizeSpinBox);
-    formLayout->addRow(tr("Color:"), colorButton);
-    formLayout->addRow(tr("Alignment:"), alignmentCombo);
-    formLayout->addRow(QString(), autoResizeCheckBox);
-    rootLayout->addLayout(formLayout);
-
-    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    rootLayout->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-
-    QColor selectedColor = m_style.textColor;
-    connect(colorButton, &QPushButton::clicked, &dialog, [&dialog, &selectedColor, updateColorButton]()
-    {
-        QColor color = QColorDialog::getColor(selectedColor, &dialog, QObject::tr("Text color"));
-        if (color.isValid())
-        {
-            selectedColor = color;
-            updateColorButton(selectedColor);
-        }
-    });
-
-    if (dialog.exec() != QDialog::Accepted)
-    {
-        return false;
-    }
-
-    text = textEdit->toPlainText();
-    m_style.fontFamily = fontCombo->currentFont().family();
-    m_style.fontSize = fontSizeSpinBox->value();
-    m_style.textColor = selectedColor.isValid() ? selectedColor : QColor(Qt::black);
-    m_style.textAlignment = TextAlignment(Qt::AlignTop | Qt::Alignment(alignmentCombo->currentData().toInt()));
-    m_autoResizeToContents = autoResizeCheckBox->isChecked();
-
-    return !text.trimmed().isEmpty();
-}
-
-void PDFCreateFreeTextTool::onRectanglePicked(PDFInteger pageIndex, QRectF pageRectangle)
-{
-    const PDFPage* pickedPage = getDocument() ? getDocument()->getCatalog()->getPage(pageIndex) : nullptr;
-    if (!pickedPage)
-    {
-        return;
-    }
-
-    if (m_toolManager && m_toolManager->isUserInterfaceDelegated())
-    {
-        if (pageRectangle.isEmpty())
-        {
-            m_pickTool->resetTool();
-            return;
-        }
-
-        // The application asks for the text and creates the annotation
-        PDFAnnotationCreationRequest request;
-        request.kind = PDFAnnotationCreationRequest::Kind::FreeText;
-        request.pageIndex = pageIndex;
-        request.pageReference = pickedPage->getPageReference();
-        request.rectangle = pageRectangle.normalized();
-        request.freeTextStyle = m_style;
-        request.autoResizeToContents = m_autoResizeToContents;
-
-        QPointer<PDFCreateFreeTextTool> self(this);
-        Q_EMIT m_toolManager->annotationCreationRequested(request);
-        if (self)
-        {
-            PDFCreationToolHelper::finishCreation(this, m_toolManager, m_pickTool);
-        }
-        return;
-    }
-
-    QString text;
-    if (!configureFreeText(text))
-    {
-        return;
-    }
-
-    PDFDocumentModifier modifier(getDocument());
-
-    QString author = PDFAuthorSettings::getAuthorName();
-    PDFObjectReference page = getDocument()->getCatalog()->getPage(pageIndex)->getPageReference();
-    modifier.getBuilder()->createAnnotationFreeText(page, pageRectangle, author, QString(), text, m_style, m_autoResizeToContents);
-    modifier.markAnnotationsChanged();
-
-    QPointer<PDFCreateFreeTextTool> self(this);
-    if (modifier.finalize())
-    {
-        Q_EMIT m_toolManager->documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-    }
-
-    if (self)
-    {
-        PDFCreationToolHelper::finishCreation(this, m_toolManager, m_pickTool);
-    }
-}
-
-PDFCreateAnnotationTool::PDFCreateAnnotationTool(PDFDrawWidgetProxy* proxy, QAction* action, QObject* parent) :
-    BaseClass(proxy, action, parent)
-{
-
-}
-
-void PDFCreateAnnotationTool::updateActions()
-{
-    if (QAction* action = getAction())
-    {
-        const bool isEnabled = getDocument() && getDocument()->getStorage().getSecurityHandler()->isAllowed(PDFSecurityHandler::Permission::ModifyInteractiveItems);
-        action->setChecked(isActive());
-        action->setEnabled(isEnabled);
-    }
-}
-
-PDFCreateLineTypeTool::PDFCreateLineTypeTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, PDFCreateLineTypeTool::Type type, QAction* action, QObject* parent) :
-    BaseClass(proxy, action, parent),
     m_toolManager(toolManager),
     m_pickTool(nullptr),
     m_styleManager(nullptr),
@@ -808,12 +193,9 @@ PDFCreateLineTypeTool::PDFCreateLineTypeTool(PDFDrawWidgetProxy* proxy, PDFToolM
     m_pickTool->setDrawSelectionRectangle(false);
 
     m_styleManager = new PDFAnnotationStyleManager(this,
-                                                   PDFAnnotationStyleWidget::StrokeColor | PDFAnnotationStyleWidget::FillColor | PDFAnnotationStyleWidget::PenWidth,
                                                    getDefaultShapeStyle(),
                                                    PDFAnnotationStyleSettings::STYLE_SHAPE);
     connect(m_styleManager, &PDFAnnotationStyleManager::styleChanged, this, &PDFCreateLineTypeTool::onStyleChanged);
-
-    updateActions();
 }
 
 void PDFCreateLineTypeTool::setActiveImpl(bool active)
@@ -822,12 +204,9 @@ void PDFCreateLineTypeTool::setActiveImpl(bool active)
 
     if (active)
     {
+        // The style can be changed by another tool, which shares it
+        m_styleManager->reloadStyle();
         Q_EMIT messageDisplayRequest(tr("Use key 'C' to show/hide large cross. Use key 'O' to switch on/off orthogonal mode."), 25000);
-        m_styleManager->showStyleWindow(getProxy()->getWidget());
-    }
-    else
-    {
-        m_styleManager->closeStyleWindow();
     }
 }
 
@@ -855,7 +234,8 @@ void PDFCreateLineTypeTool::onPointPicked(PDFInteger pageIndex, QPointF pagePoin
 
 void PDFCreateLineTypeTool::onRectanglePicked(PDFInteger pageIndex, QRectF pageRectangle)
 {
-    m_rectPageIndex = pageIndex;
+    Q_UNUSED(pageIndex);
+
     m_rectOnPage = pageRectangle;
 
     finishDefinition();
@@ -889,20 +269,9 @@ void PDFCreateLineTypeTool::finishDefinition()
                 modifier.getBuilder()->createAnnotationLine(page, QRectF(), pickedPoints.front(), pickedPoints.back(), penWidth, fillColor, strokeColor, author, QString(), QString(), AnnotationLineEnding::None, AnnotationLineEnding::None);
                 modifier.markAnnotationsChanged();
 
-                QPointer<PDFCreateLineTypeTool> self(this);
                 if (modifier.finalize())
                 {
                     Q_EMIT m_toolManager->documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-                }
-
-                if (!self)
-                {
-                    return;
-                }
-
-                if (!PDFCreationToolHelper::finishCreation(this, m_toolManager, nullptr))
-                {
-                    return;
                 }
             }
             break;
@@ -925,20 +294,9 @@ void PDFCreateLineTypeTool::finishDefinition()
                 modifier.getBuilder()->createAnnotationPolyline(page, polygon, penWidth, fillColor, strokeColor, author, QString(), QString(), AnnotationLineEnding::None, AnnotationLineEnding::None);
                 modifier.markAnnotationsChanged();
 
-                QPointer<PDFCreateLineTypeTool> self(this);
                 if (modifier.finalize())
                 {
                     Q_EMIT m_toolManager->documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-                }
-
-                if (!self)
-                {
-                    return;
-                }
-
-                if (!PDFCreationToolHelper::finishCreation(this, m_toolManager, nullptr))
-                {
-                    return;
                 }
             }
             break;
@@ -970,20 +328,9 @@ void PDFCreateLineTypeTool::finishDefinition()
                 modifier.getBuilder()->updateAnnotationAppearanceStreams(annotation);
                 modifier.markAnnotationsChanged();
 
-                QPointer<PDFCreateLineTypeTool> self(this);
                 if (modifier.finalize())
                 {
                     Q_EMIT m_toolManager->documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-                }
-
-                if (!self)
-                {
-                    return;
-                }
-
-                if (!PDFCreationToolHelper::finishCreation(this, m_toolManager, nullptr))
-                {
-                    return;
                 }
             }
             break;
@@ -997,23 +344,8 @@ void PDFCreateLineTypeTool::finishDefinition()
 
                 QString author = PDFAuthorSettings::getAuthorName();
                 PDFObjectReference page = getDocument()->getCatalog()->getPage(m_pickTool->getPageIndex())->getPageReference();
-                PDFObjectReference annotation;
-                if (m_toolManager && m_toolManager->isSpecificationShapeTypes())
-                {
-                    // A Square annotation, its border lies inside of the drawn rectangle
-                    annotation = modifier.getBuilder()->createAnnotationSquare(page, m_rectOnPage.normalized(), penWidth, fillColor, strokeColor, author, QString(), QString());
-                }
-                else
-                {
-                    // TODO(remove-old-apps): the rectangle as a closed Polygon goes
-                    QPolygonF polygon;
-                    polygon << m_rectOnPage.topLeft();
-                    polygon << m_rectOnPage.topRight();
-                    polygon << m_rectOnPage.bottomRight();
-                    polygon << m_rectOnPage.bottomLeft();
-                    polygon << m_rectOnPage.topLeft();
-                    annotation = modifier.getBuilder()->createAnnotationPolygon(page, polygon, penWidth, fillColor, strokeColor, author, QString(), QString());
-                }
+                // A Square annotation, its border lies inside of the drawn rectangle
+                PDFObjectReference annotation = modifier.getBuilder()->createAnnotationSquare(page, m_rectOnPage.normalized(), penWidth, fillColor, strokeColor, author, QString(), QString());
                 if (fillColor.isValid())
                 {
                     modifier.getBuilder()->setAnnotationFillOpacity(annotation, fillColor.alphaF());
@@ -1021,20 +353,9 @@ void PDFCreateLineTypeTool::finishDefinition()
                 modifier.getBuilder()->updateAnnotationAppearanceStreams(annotation);
                 modifier.markAnnotationsChanged();
 
-                QPointer<PDFCreateLineTypeTool> self(this);
                 if (modifier.finalize())
                 {
                     Q_EMIT m_toolManager->documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-                }
-
-                if (!self)
-                {
-                    return;
-                }
-
-                if (!PDFCreationToolHelper::finishCreation(this, m_toolManager, nullptr))
-                {
-                    return;
                 }
             }
             break;
@@ -1045,19 +366,8 @@ void PDFCreateLineTypeTool::finishDefinition()
             break;
     }
 
+    // The tool stays active for the next shape
     m_pickTool->resetTool();
-}
-
-QColor PDFCreateLineTypeTool::getFillColor() const
-{
-    return m_styleManager->getStyle().fillColor;
-}
-
-void PDFCreateLineTypeTool::setFillColor(const QColor& fillColor)
-{
-    PDFAnnotationStyle style = m_styleManager->getStyle();
-    style.fillColor = fillColor;
-    m_styleManager->setStyle(style);
 }
 
 bool PDFCreateLineTypeTool::canHaveOrthogonalMode() const
@@ -1079,30 +389,6 @@ bool PDFCreateLineTypeTool::canHaveOrthogonalMode() const
 bool PDFCreateLineTypeTool::isOrthogonalMode() const
 {
     return canHaveOrthogonalMode() && m_orthogonalMode;
-}
-
-QColor PDFCreateLineTypeTool::getStrokeColor() const
-{
-    return m_styleManager->getStyle().strokeColor;
-}
-
-void PDFCreateLineTypeTool::setStrokeColor(const QColor& strokeColor)
-{
-    PDFAnnotationStyle style = m_styleManager->getStyle();
-    style.strokeColor = strokeColor;
-    m_styleManager->setStyle(style);
-}
-
-PDFReal PDFCreateLineTypeTool::getPenWidth() const
-{
-    return m_styleManager->getStyle().penWidth;
-}
-
-void PDFCreateLineTypeTool::setPenWidth(PDFReal penWidth)
-{
-    PDFAnnotationStyle style = m_styleManager->getStyle();
-    style.penWidth = penWidth;
-    m_styleManager->setStyle(style);
 }
 
 void PDFCreateLineTypeTool::keyPressEvent(QWidget* widget, QKeyEvent* event)
@@ -1285,8 +571,8 @@ void PDFCreateLineTypeTool::drawPage(QPainter* painter,
     }
 }
 
-PDFCreateEllipseTool::PDFCreateEllipseTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, QAction* action, QObject* parent) :
-    BaseClass(proxy, action, parent),
+PDFCreateEllipseTool::PDFCreateEllipseTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, QObject* parent) :
+    BaseClass(proxy, parent),
     m_toolManager(toolManager),
     m_pickTool(nullptr),
     m_styleManager(nullptr)
@@ -1298,12 +584,9 @@ PDFCreateEllipseTool::PDFCreateEllipseTool(PDFDrawWidgetProxy* proxy, PDFToolMan
     connect(m_pickTool, &PDFPickTool::rectanglePicked, this, &PDFCreateEllipseTool::onRectanglePicked);
 
     m_styleManager = new PDFAnnotationStyleManager(this,
-                                                   PDFAnnotationStyleWidget::StrokeColor | PDFAnnotationStyleWidget::FillColor | PDFAnnotationStyleWidget::PenWidth,
                                                    getDefaultShapeStyle(),
                                                    PDFAnnotationStyleSettings::STYLE_SHAPE);
     connect(m_styleManager, &PDFAnnotationStyleManager::styleChanged, this, &PDFCreateEllipseTool::onStyleChanged);
-
-    updateActions();
 }
 
 void PDFCreateEllipseTool::setActiveImpl(bool active)
@@ -1312,11 +595,8 @@ void PDFCreateEllipseTool::setActiveImpl(bool active)
 
     if (active)
     {
-        m_styleManager->showStyleWindow(getProxy()->getWidget());
-    }
-    else
-    {
-        m_styleManager->closeStyleWindow();
+        // The style can be changed by another tool, which shares it
+        m_styleManager->reloadStyle();
     }
 }
 
@@ -1324,42 +604,6 @@ void PDFCreateEllipseTool::onStyleChanged(const PDFAnnotationStyle& style)
 {
     Q_UNUSED(style);
     requestRepaint();
-}
-
-PDFReal PDFCreateEllipseTool::getPenWidth() const
-{
-    return m_styleManager->getStyle().penWidth;
-}
-
-void PDFCreateEllipseTool::setPenWidth(PDFReal penWidth)
-{
-    PDFAnnotationStyle style = m_styleManager->getStyle();
-    style.penWidth = penWidth;
-    m_styleManager->setStyle(style);
-}
-
-QColor PDFCreateEllipseTool::getStrokeColor() const
-{
-    return m_styleManager->getStyle().strokeColor;
-}
-
-void PDFCreateEllipseTool::setStrokeColor(const QColor& strokeColor)
-{
-    PDFAnnotationStyle style = m_styleManager->getStyle();
-    style.strokeColor = strokeColor;
-    m_styleManager->setStyle(style);
-}
-
-QColor PDFCreateEllipseTool::getFillColor() const
-{
-    return m_styleManager->getStyle().fillColor;
-}
-
-void PDFCreateEllipseTool::setFillColor(const QColor& fillColor)
-{
-    PDFAnnotationStyle style = m_styleManager->getStyle();
-    style.fillColor = fillColor;
-    m_styleManager->setStyle(style);
 }
 
 void PDFCreateEllipseTool::drawPage(QPainter* painter,
@@ -1435,20 +679,17 @@ void PDFCreateEllipseTool::onRectanglePicked(PDFInteger pageIndex, QRectF pageRe
     modifier.getBuilder()->updateAnnotationAppearanceStreams(annotation);
     modifier.markAnnotationsChanged();
 
-    QPointer<PDFCreateEllipseTool> self(this);
     if (modifier.finalize())
     {
         Q_EMIT m_toolManager->documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
     }
 
-    if (self)
-    {
-        PDFCreationToolHelper::finishCreation(this, m_toolManager, m_pickTool);
-    }
+    // The tool stays active for the next ellipse
+    m_pickTool->resetTool();
 }
 
-PDFCreateFreehandCurveTool::PDFCreateFreehandCurveTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, QAction* action, QObject* parent) :
-    BaseClass(proxy, action, parent),
+PDFCreateFreehandCurveTool::PDFCreateFreehandCurveTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, QObject* parent) :
+    BaseClass(proxy, parent),
     m_toolManager(toolManager),
     m_styleManager(nullptr),
     m_pageIndex(-1)
@@ -1459,7 +700,6 @@ PDFCreateFreehandCurveTool::PDFCreateFreehandCurveTool(PDFDrawWidgetProxy* proxy
     defaultStyle.penWidth = 1.0;
 
     m_styleManager = new PDFAnnotationStyleManager(this,
-                                                   PDFAnnotationStyleWidget::StrokeColor | PDFAnnotationStyleWidget::PenWidth,
                                                    defaultStyle,
                                                    PDFAnnotationStyleSettings::STYLE_FREEHAND);
     connect(m_styleManager, &PDFAnnotationStyleManager::styleChanged, this, &PDFCreateFreehandCurveTool::onStyleChanged);
@@ -1476,11 +716,8 @@ void PDFCreateFreehandCurveTool::setActiveImpl(bool active)
 
     if (active)
     {
-        m_styleManager->showStyleWindow(getProxy()->getWidget());
-    }
-    else
-    {
-        m_styleManager->closeStyleWindow();
+        // The style can be changed by another tool, which shares it
+        m_styleManager->reloadStyle();
     }
 }
 
@@ -1510,35 +747,24 @@ void PDFCreateFreehandCurveTool::drawPage(QPainter* painter,
     pen.setWidthF(style.penWidth);
     painter->setRenderHint(QPainter::Antialiasing);
 
-    if (m_toolManager && m_toolManager->isSpecificationShapeTypes())
-    {
-        // The preview is the Ink, which is created: the same points, the same smooth
-        // stroke with round ends and joins (PDFInkAnnotation::draw)
-        pen.setCapStyle(Qt::RoundCap);
-        pen.setJoinStyle(Qt::RoundJoin);
-        painter->setPen(qMove(pen));
-        painter->setBrush(Qt::NoBrush);
-
-        // The repaints of the widget without a new position of the mouse (other pages,
-        // scrolling, the cursor) reuse the stroke; the size of a pixel comes from the
-        // matrix of the page (the same as of its snapshot - the result is the same)
-        const PDFReal pixelSize = getPixelSize(pagePointToDevicePointMatrix);
-        if (m_previewPointCount != m_pickedPoints.size() || m_previewPixelSize != pixelSize)
-        {
-            m_previewPath = PDFGeometryUtils::createSmoothCurve(getStrokePoints(pixelSize));
-            m_previewPointCount = m_pickedPoints.size();
-            m_previewPixelSize = pixelSize;
-        }
-        painter->drawPath(m_previewPath);
-        return;
-    }
-
-    // TODO(remove-old-apps): the preview of the PolyLine of the old applications
+    // The preview is the Ink, which is created: the same points, the same smooth
+    // stroke with round ends and joins (PDFInkAnnotation::draw)
+    pen.setCapStyle(Qt::RoundCap);
+    pen.setJoinStyle(Qt::RoundJoin);
     painter->setPen(qMove(pen));
-    for (size_t i = 1; i < m_pickedPoints.size(); ++i)
+    painter->setBrush(Qt::NoBrush);
+
+    // The repaints of the widget without a new position of the mouse (other pages,
+    // scrolling, the cursor) reuse the stroke; the size of a pixel comes from the
+    // matrix of the page (the same as of its snapshot - the result is the same)
+    const PDFReal pixelSize = getPixelSize(pagePointToDevicePointMatrix);
+    if (m_previewPointCount != m_pickedPoints.size() || m_previewPixelSize != pixelSize)
     {
-        painter->drawLine(m_pickedPoints[i - 1], m_pickedPoints[i]);
+        m_previewPath = PDFGeometryUtils::createSmoothCurve(getStrokePoints(pixelSize));
+        m_previewPointCount = m_pickedPoints.size();
+        m_previewPixelSize = pixelSize;
     }
+    painter->drawPath(m_previewPath);
 }
 
 void PDFCreateFreehandCurveTool::mousePressEvent(QWidget* widget, QMouseEvent* event)
@@ -1582,14 +808,12 @@ void PDFCreateFreehandCurveTool::mouseReleaseEvent(QWidget* widget, QMouseEvent*
             m_pageIndex = pageIndex;
             m_pickedPoints.push_back(pagePoint);
 
-            // The Ink of the new application needs a stroke of two points at least,
-            // which leaves the drag distance - a click (also with the jitter of the
-            // hand) creates nothing (owner 2026-10-25)
-            const bool isSpecificationShape = m_toolManager && m_toolManager->isSpecificationShapeTypes();
+            // The Ink needs a stroke of two points at least, which leaves the drag
+            // distance - a click (also with the jitter of the hand) creates nothing
+            // (owner 2026-10-25)
             const PDFReal pixelSize = getPixelSize();
-            // TODO(remove-old-apps): the PolyLine of the old applications needs three positions
             const std::vector<QPointF> strokePoints = getStrokePoints(pixelSize);
-            if (isSpecificationShape ? !isClickStroke(strokePoints, pixelSize) : m_pickedPoints.size() >= 3)
+            if (!isClickStroke(strokePoints, pixelSize))
             {
                 PDFDocumentModifier modifier(getDocument());
 
@@ -1602,32 +826,13 @@ void PDFCreateFreehandCurveTool::mouseReleaseEvent(QWidget* widget, QMouseEvent*
                 QString author = PDFAuthorSettings::getAuthorName();
                 PDFObjectReference page = getDocument()->getCatalog()->getPage(m_pageIndex)->getPageReference();
                 const PDFAnnotationStyle& style = m_styleManager->getStyle();
-                if (m_toolManager && m_toolManager->isSpecificationShapeTypes())
-                {
-                    // A freehand scribble is an Ink annotation (one stroke)
-                    modifier.getBuilder()->createAnnotationInk(page, polygon, style.penWidth, style.strokeColor, author, QString(), QString());
-                }
-                else
-                {
-                    // TODO(remove-old-apps): the freehand curve as a PolyLine goes
-                    modifier.getBuilder()->createAnnotationPolyline(page, polygon, style.penWidth, Qt::black, style.strokeColor, author, QString(), QString(), AnnotationLineEnding::None, AnnotationLineEnding::None);
-                }
+                // A freehand scribble is an Ink annotation (one stroke)
+                modifier.getBuilder()->createAnnotationInk(page, polygon, style.penWidth, style.strokeColor, author, QString(), QString());
                 modifier.markAnnotationsChanged();
 
-                QPointer<PDFCreateFreehandCurveTool> self(this);
                 if (modifier.finalize())
                 {
                     Q_EMIT m_toolManager->documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-                }
-
-                if (!self)
-                {
-                    return;
-                }
-
-                if (!PDFCreationToolHelper::finishCreation(this, m_toolManager, nullptr))
-                {
-                    return;
                 }
             }
         }
@@ -1657,30 +862,6 @@ void PDFCreateFreehandCurveTool::mouseMoveEvent(QWidget* widget, QMouseEvent* ev
     }
 }
 
-PDFReal PDFCreateFreehandCurveTool::getPenWidth() const
-{
-    return m_styleManager->getStyle().penWidth;
-}
-
-void PDFCreateFreehandCurveTool::setPenWidth(const PDFReal& penWidth)
-{
-    PDFAnnotationStyle style = m_styleManager->getStyle();
-    style.penWidth = penWidth;
-    m_styleManager->setStyle(style);
-}
-
-QColor PDFCreateFreehandCurveTool::getStrokeColor() const
-{
-    return m_styleManager->getStyle().strokeColor;
-}
-
-void PDFCreateFreehandCurveTool::setStrokeColor(const QColor& strokeColor)
-{
-    PDFAnnotationStyle style = m_styleManager->getStyle();
-    style.strokeColor = strokeColor;
-    m_styleManager->setStyle(style);
-}
-
 void PDFCreateFreehandCurveTool::resetTool()
 {
     m_pageIndex = -1;
@@ -1690,22 +871,11 @@ void PDFCreateFreehandCurveTool::resetTool()
     m_previewPixelSize = 0.0;
 }
 
-std::vector<QPointF> PDFCreateFreehandCurveTool::getStrokePoints() const
-{
-    return getStrokePoints(getPixelSize());
-}
-
 std::vector<QPointF> PDFCreateFreehandCurveTool::getStrokePoints(PDFReal pixelSize) const
 {
-    if (m_toolManager && m_toolManager->isSpecificationShapeTypes())
-    {
-        // The mouse gives whole pixels: a smooth curve through every position has a
-        // small arc at every step of a slow movement
-        return PDFGeometryUtils::simplifyHandDrawnPolyline(m_pickedPoints, pixelSize);
-    }
-
-    // TODO(remove-old-apps): the PolyLine of the old applications has every position
-    return m_pickedPoints;
+    // The mouse gives whole pixels: a smooth curve through every position has a
+    // small arc at every step of a slow movement
+    return PDFGeometryUtils::simplifyHandDrawnPolyline(m_pickedPoints, pixelSize);
 }
 
 bool PDFCreateFreehandCurveTool::isClickStroke(const std::vector<QPointF>& strokePoints, PDFReal pixelSize) const
@@ -1748,11 +918,10 @@ PDFReal PDFCreateFreehandCurveTool::getPixelSize(const QTransform& pagePointToDe
     return (std::isfinite(scale) && scale > 0.0) ? 1.0 / scale : 0.0;
 }
 
-PDFCreateStampTool::PDFCreateStampTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, QActionGroup* actionGroup, QObject* parent) :
+PDFCreateStampTool::PDFCreateStampTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, QObject* parent) :
     BaseClass(proxy, parent),
     m_pageIndex(-1),
     m_toolManager(toolManager),
-    m_actionGroup(actionGroup),
     m_pickTool(nullptr)
 {
     m_pickTool = new PDFPickTool(proxy, PDFPickTool::Mode::Points, this);
@@ -1760,16 +929,8 @@ PDFCreateStampTool::PDFCreateStampTool(PDFDrawWidgetProxy* proxy, PDFToolManager
     addTool(m_pickTool);
     connect(m_pickTool, &PDFPickTool::pointPicked, this, &PDFCreateStampTool::onPointPicked);
 
-    // The new application has no actions
-    if (m_actionGroup)
-    {
-        connect(m_actionGroup, &QActionGroup::triggered, this, &PDFCreateStampTool::onActionTriggered);
-    }
-
     m_stampAnnotation.setStrokingOpacity(0.5);
     m_stampAnnotation.setFillingOpacity(0.5);
-
-    updateActions();
 }
 
 void PDFCreateStampTool::drawPage(QPainter* painter,
@@ -1818,32 +979,6 @@ void PDFCreateStampTool::mouseMoveEvent(QWidget* widget, QMouseEvent* event)
     }
 }
 
-void PDFCreateStampTool::updateActions()
-{
-    BaseClass::updateActions();
-
-    if (m_actionGroup)
-    {
-        const bool isEnabled = getDocument() && getDocument()->getStorage().getSecurityHandler()->isAllowed(PDFSecurityHandler::Permission::ModifyInteractiveItems);
-        m_actionGroup->setEnabled(isEnabled);
-
-        if (!isActive() && m_actionGroup->checkedAction())
-        {
-            m_actionGroup->checkedAction()->setChecked(false);
-        }
-    }
-}
-
-void PDFCreateStampTool::onActionTriggered(QAction* action)
-{
-    setActive(action && action->isChecked());
-
-    if (action)
-    {
-        setStamp(static_cast<Stamp>(action->data().toInt()));
-    }
-}
-
 void PDFCreateStampTool::setStamp(Stamp stamp)
 {
     const int value = static_cast<int>(stamp);
@@ -1868,565 +1003,22 @@ void PDFCreateStampTool::onPointPicked(PDFInteger pageIndex, QPointF pagePoint)
     modifier.getBuilder()->createAnnotationStamp(page, QRectF(pagePoint, QSizeF(0, 0)), m_stampAnnotation.getStamp(), author, QString(), QString());
     modifier.markAnnotationsChanged();
 
-    QPointer<PDFCreateStampTool> self(this);
     if (modifier.finalize())
     {
         Q_EMIT m_toolManager->documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
     }
 
-    if (self)
-    {
-        PDFCreationToolHelper::finishCreation(this, m_toolManager, m_pickTool);
-    }
+    // The tool stays active for the next stamp
+    m_pickTool->resetTool();
 }
 
-PDFCreateHighlightTextTool::PDFCreateHighlightTextTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, QActionGroup* actionGroup, QObject* parent) :
+PDFDeleteAnnotationTool::PDFDeleteAnnotationTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, QObject* parent) :
     BaseClass(proxy, parent),
-    m_toolManager(toolManager),
-    m_actionGroup(actionGroup),
-    m_styleManager(nullptr),
-    m_type(AnnotationType::Highlight),
-    m_isCursorOverText(false)
-{
-    // The new application has no actions
-    if (m_actionGroup)
-    {
-        connect(m_actionGroup, &QActionGroup::triggered, this, &PDFCreateHighlightTextTool::onActionTriggered);
-    }
-
-    PDFAnnotationStyle defaultStyle;
-    defaultStyle.strokeColor = getDefaultColor();
-    defaultStyle.fillColor = QColor();
-
-    m_styleManager = new PDFAnnotationStyleManager(this, PDFAnnotationStyleWidget::StrokeColor, defaultStyle, getStyleId());
-    connect(m_styleManager, &PDFAnnotationStyleManager::styleChanged, this, &PDFCreateHighlightTextTool::onStyleChanged);
-    m_color = m_styleManager->getStyle().strokeColor;
-
-    updateActions();
-}
-
-void PDFCreateHighlightTextTool::drawPage(QPainter* painter,
-                                          PDFInteger pageIndex,
-                                          const PDFPrecompiledPage* compiledPage,
-                                          PDFTextLayoutGetter& layoutGetter,
-                                          const QTransform& pagePointToDevicePointMatrix,
-                                          const PDFColorConvertor& convertor,
-                                          QList<PDFRenderError>& errors) const
-{
-    Q_UNUSED(compiledPage);
-    Q_UNUSED(errors);
-
-    // Jakub Melka: the selection is a preview of the highlight annotation, which will be
-    // created from it, so it is color adjusted only when annotations are color adjusted
-    PDFColorConvertor annotationConvertor = convertor;
-    PDFRenderer::applyFeaturesToAnnotationColorConvertor(getProxy()->getFeatures(), annotationConvertor);
-
-    pdf::PDFTextSelectionPainter textSelectionPainter(&m_textSelection);
-    textSelectionPainter.draw(painter, pageIndex, layoutGetter, pagePointToDevicePointMatrix, annotationConvertor);
-}
-
-void PDFCreateHighlightTextTool::mousePressEvent(QWidget* widget, QMouseEvent* event)
-{
-    Q_UNUSED(widget);
-
-    if (event->button() == Qt::LeftButton)
-    {
-        QPointF pagePoint;
-        const PDFInteger pageIndex = getProxy()->getPageUnderPoint(event->position(), &pagePoint);
-        if (pageIndex != -1)
-        {
-            m_selectionInfo.pageIndex = pageIndex;
-            m_selectionInfo.selectionStartPoint = pagePoint;
-            event->accept();
-        }
-        else
-        {
-            m_selectionInfo = SelectionInfo();
-        }
-
-        setSelection(pdf::PDFTextSelection());
-        updateCursor();
-    }
-}
-
-void PDFCreateHighlightTextTool::mouseReleaseEvent(QWidget* widget, QMouseEvent* event)
-{
-    Q_UNUSED(widget);
-
-    if (event->button() == Qt::LeftButton)
-    {
-        if (m_selectionInfo.pageIndex != -1)
-        {
-            QPointF pagePoint;
-            const PDFInteger pageIndex = getProxy()->getPageUnderPoint(event->position(), &pagePoint);
-
-            if (m_selectionInfo.pageIndex == pageIndex)
-            {
-                // Jakub Melka: handle the selection
-                PDFTextLayoutGetter textLayoutGetter = getProxy()->getTextLayoutCompiler()->getTextLayoutLazy(pageIndex);
-                PDFTextLayout textLayout = textLayoutGetter;
-                setSelection(textLayout.createTextSelection(pageIndex, m_selectionInfo.selectionStartPoint, pagePoint, m_color));
-
-                QPolygonF quadrilaterals;
-                PDFTextSelectionPainter textSelectionPainter(&m_textSelection);
-                QPainterPath path = textSelectionPainter.prepareGeometry(pageIndex, textLayoutGetter, QTransform(), &quadrilaterals);
-
-                if (!path.isEmpty())
-                {
-                    PDFDocumentModifier modifier(getDocument());
-
-                    PDFObjectReference page = getDocument()->getCatalog()->getPage(pageIndex)->getPageReference();
-                    PDFObjectReference annotationReference;
-                    switch (m_type)
-                    {
-                        case AnnotationType::Highlight:
-                            annotationReference = modifier.getBuilder()->createAnnotationHighlight(page, quadrilaterals, m_color);
-                            modifier.getBuilder()->setAnnotationOpacity(annotationReference, 0.2);
-                            modifier.getBuilder()->updateAnnotationAppearanceStreams(annotationReference);
-                            break;
-
-                        case AnnotationType::Underline:
-                            annotationReference = modifier.getBuilder()->createAnnotationUnderline(page, quadrilaterals, m_color);
-                            break;
-
-                        case AnnotationType::Squiggly:
-                            annotationReference = modifier.getBuilder()->createAnnotationSquiggly(page, quadrilaterals, m_color);
-                            break;
-
-                        case AnnotationType::StrikeOut:
-                            annotationReference = modifier.getBuilder()->createAnnotationStrikeout(page, quadrilaterals, m_color);
-                            break;
-
-                        default:
-                            Q_ASSERT(false);
-                            break;
-                    }
-
-                    modifier.markAnnotationsChanged();
-
-                    if (modifier.finalize())
-                    {
-                        Q_EMIT m_toolManager->documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-                    }
-                }
-            }
-
-            setSelection(pdf::PDFTextSelection());
-
-            m_selectionInfo = SelectionInfo();
-            event->accept();
-            updateCursor();
-        }
-    }
-}
-
-void PDFCreateHighlightTextTool::mouseMoveEvent(QWidget* widget, QMouseEvent* event)
-{
-    Q_UNUSED(widget);
-
-    QPointF pagePoint;
-    const PDFInteger pageIndex = getProxy()->getPageUnderPoint(event->position(), &pagePoint);
-    PDFTextLayout textLayout = getProxy()->getTextLayoutCompiler()->getTextLayoutLazy(pageIndex);
-    m_isCursorOverText = textLayout.isHoveringOverTextBlock(pagePoint);
-
-    if (m_selectionInfo.pageIndex != -1)
-    {
-        if (m_selectionInfo.pageIndex == pageIndex)
-        {
-            // Jakub Melka: handle the selection
-            setSelection(textLayout.createTextSelection(pageIndex, m_selectionInfo.selectionStartPoint, pagePoint, m_color));
-        }
-        else
-        {
-            setSelection(pdf::PDFTextSelection());
-        }
-
-        event->accept();
-    }
-
-    updateCursor();
-}
-
-void PDFCreateHighlightTextTool::updateActions()
-{
-    BaseClass::updateActions();
-
-    if (m_actionGroup)
-    {
-        const bool isEnabled = getDocument() && getDocument()->getStorage().getSecurityHandler()->isAllowed(PDFSecurityHandler::Permission::ModifyInteractiveItems);
-        m_actionGroup->setEnabled(isEnabled);
-
-        if (!isActive() && m_actionGroup->checkedAction())
-        {
-            m_actionGroup->checkedAction()->setChecked(false);
-        }
-    }
-}
-
-void PDFCreateHighlightTextTool::setActiveImpl(bool active)
-{
-    BaseClass::setActiveImpl(active);
-
-    if (!active)
-    {
-        // Just clear the text selection
-        setSelection(PDFTextSelection());
-
-        m_styleManager->closeStyleWindow();
-    }
-    else
-    {
-        // Layouts are cached on demand. Annotating a page must not start
-        // indexing every page of a potentially large document.
-        m_styleManager->showStyleWindow(getProxy()->getWidget());
-    }
-}
-
-void PDFCreateHighlightTextTool::onActionTriggered(QAction* action)
-{
-    if (action)
-    {
-        setAnnotationType(static_cast<AnnotationType>(action->data().toInt()));
-    }
-
-    setActive(action && action->isChecked());
-}
-
-bool PDFCreateHighlightTextTool::isTextMarkupType(AnnotationType type)
-{
-    switch (type)
-    {
-        case AnnotationType::Highlight:
-        case AnnotationType::Underline:
-        case AnnotationType::Squiggly:
-        case AnnotationType::StrikeOut:
-            return true;
-
-        default:
-            break;
-    }
-
-    return false;
-}
-
-void PDFCreateHighlightTextTool::setAnnotationType(AnnotationType type)
-{
-    if (!isTextMarkupType(type) || m_type == type)
-    {
-        return;
-    }
-
-    m_type = type;
-
-    // Each kind of the text markup has its own persisted style, so the color
-    // selected by the user for the highlight is not lost, when he switches
-    // to the underline and back.
-    PDFAnnotationStyle defaultStyle;
-    defaultStyle.strokeColor = getDefaultColor();
-    defaultStyle.fillColor = QColor();
-    m_styleManager->setStyleId(getStyleId(), defaultStyle);
-}
-
-void PDFCreateHighlightTextTool::onStyleChanged(const PDFAnnotationStyle& style)
-{
-    m_color = style.strokeColor;
-
-    if (!m_textSelection.isEmpty())
-    {
-        // Recreate the selection, so it is drawn using the new color
-        setSelection(PDFTextSelection());
-    }
-
-    requestRepaint();
-}
-
-QString PDFCreateHighlightTextTool::getStyleId() const
-{
-    switch (m_type)
-    {
-        case AnnotationType::Highlight:
-            return PDFAnnotationStyleSettings::STYLE_HIGHLIGHT;
-
-        case AnnotationType::Underline:
-            return PDFAnnotationStyleSettings::STYLE_UNDERLINE;
-
-        case AnnotationType::Squiggly:
-            return PDFAnnotationStyleSettings::STYLE_SQUIGGLY;
-
-        case AnnotationType::StrikeOut:
-            return PDFAnnotationStyleSettings::STYLE_STRIKEOUT;
-
-        default:
-            Q_ASSERT(false);
-            break;
-    }
-
-    return PDFAnnotationStyleSettings::STYLE_HIGHLIGHT;
-}
-
-QColor PDFCreateHighlightTextTool::getDefaultColor() const
-{
-    switch (m_type)
-    {
-        case AnnotationType::Highlight:
-            return QColor(Qt::yellow);
-
-        case AnnotationType::Underline:
-            return QColor(Qt::black);
-
-        case AnnotationType::Squiggly:
-        case AnnotationType::StrikeOut:
-            return QColor(Qt::red);
-
-        default:
-            Q_ASSERT(false);
-            break;
-    }
-
-    return QColor(Qt::yellow);
-}
-
-void PDFCreateHighlightTextTool::updateCursor()
-{
-    if (isActive())
-    {
-        if (m_isCursorOverText)
-        {
-            setCursor(QCursor(Qt::IBeamCursor));
-        }
-        else
-        {
-            setCursor(QCursor(Qt::ArrowCursor));
-        }
-    }
-}
-
-void PDFCreateHighlightTextTool::setSelection(PDFTextSelection&& textSelection)
-{
-    if (m_textSelection != textSelection)
-    {
-        m_textSelection = qMove(textSelection);
-        requestRepaint();
-    }
-}
-
-PDFCreateRedactRectangleTool::PDFCreateRedactRectangleTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, QAction* action, QObject* parent) :
-    BaseClass(proxy, action, parent),
-    m_toolManager(toolManager),
-    m_pickTool(nullptr),
-    m_styleManager(nullptr),
-    m_color(getRedactColor())
-{
-    m_pickTool = new PDFPickTool(proxy, PDFPickTool::Mode::Rectangles, this);
-    m_pickTool->setSnapToAnnotations(true);
-    m_pickTool->setSelectionRectangleColor(m_color, true);
-    addTool(m_pickTool);
-    connect(m_pickTool, &PDFPickTool::rectanglePicked, this, &PDFCreateRedactRectangleTool::onRectanglePicked);
-
-    PDFAnnotationStyle defaultStyle;
-    defaultStyle.strokeColor = m_color;
-    defaultStyle.fillColor = QColor();
-
-    m_styleManager = new PDFAnnotationStyleManager(this, PDFAnnotationStyleWidget::StrokeColor, defaultStyle, PDFAnnotationStyleSettings::STYLE_REDACT);
-    connect(m_styleManager, &PDFAnnotationStyleManager::styleChanged, this, &PDFCreateRedactRectangleTool::onStyleChanged);
-
-    updateActions();
-}
-
-QColor PDFCreateRedactRectangleTool::getRedactColor()
-{
-    // Jakub Melka: the redaction color was originally stored in a separate group
-    // of the settings. Value stored by the older versions of the application is
-    // used as a default value, so the choice of the user is not lost. A storage of
-    // the application (not QSettings) has no legacy value.
-    // TODO(remove-old-apps): the legacy group RedactTool of QSettings goes
-    QColor legacyColor = PDFAnnotationStyleSettings::isDefaultStorage() ? PDFAnnotationStyleQSettingsStorage::getLegacyRedactColor() : QColor();
-
-    if (!legacyColor.isValid())
-    {
-        legacyColor = QColor(Qt::black);
-    }
-
-    PDFAnnotationStyle defaultStyle;
-    defaultStyle.strokeColor = legacyColor;
-    defaultStyle.fillColor = QColor();
-
-    const QColor color = PDFAnnotationStyleSettings::getStyle(PDFAnnotationStyleSettings::STYLE_REDACT, defaultStyle).strokeColor;
-    return color.isValid() ? color : QColor(Qt::black);
-}
-
-void PDFCreateRedactRectangleTool::setRedactColor(const QColor& color)
-{
-    PDFAnnotationStyle style = PDFAnnotationStyleSettings::getStyle(PDFAnnotationStyleSettings::STYLE_REDACT, PDFAnnotationStyle());
-    style.strokeColor = color;
-    style.fillColor = QColor();
-    PDFAnnotationStyleSettings::setStyle(PDFAnnotationStyleSettings::STYLE_REDACT, style);
-}
-
-void PDFCreateRedactRectangleTool::setActiveImpl(bool active)
-{
-    BaseClass::setActiveImpl(active);
-
-    if (!active)
-    {
-        m_styleManager->closeStyleWindow();
-    }
-    else
-    {
-        // Jakub Melka: the style window is shown first, because showing it reloads
-        // the style, which can be changed by the other redaction tool meanwhile.
-        m_styleManager->showStyleWindow(getProxy()->getWidget());
-        m_color = m_styleManager->getStyle().strokeColor;
-        m_pickTool->setSelectionRectangleColor(m_color, true);
-    }
-}
-
-void PDFCreateRedactRectangleTool::onStyleChanged(const PDFAnnotationStyle& style)
-{
-    m_color = style.strokeColor;
-    m_pickTool->setSelectionRectangleColor(m_color, true);
-    requestRepaint();
-}
-
-void PDFCreateRedactRectangleTool::onRectanglePicked(PDFInteger pageIndex, QRectF pageRectangle)
-{
-    if (pageRectangle.isEmpty())
-    {
-        return;
-    }
-
-    PDFDocumentModifier modifier(getDocument());
-
-    PDFObjectReference page = getDocument()->getCatalog()->getPage(pageIndex)->getPageReference();
-    // Jakub Melka: the border color is the same as the fill color, so the redaction
-    // marker is displayed as a solid area without a differently colored border
-    PDFObjectReference annotation = modifier.getBuilder()->createAnnotationRedact(page, pageRectangle, m_color, m_color);
-    modifier.getBuilder()->updateAnnotationAppearanceStreams(annotation);
-    modifier.markAnnotationsChanged();
-
-    if (modifier.finalize())
-    {
-        Q_EMIT m_toolManager->documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-    }
-}
-
-PDFCreateInsertPageNumbersTool::PDFCreateInsertPageNumbersTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, QAction* action, QObject* parent) :
-    BaseClass(proxy, action, parent),
-    m_toolManager(toolManager),
-    m_pickTool(nullptr)
-{
-    m_pickTool = new PDFPickTool(proxy, PDFPickTool::Mode::Rectangles, this);
-    m_pickTool->setSnapToAnnotations(true);
-    m_pickTool->setSelectionRectangleColor(Qt::black);
-    addTool(m_pickTool);
-    connect(m_pickTool, &PDFPickTool::rectanglePicked, this, &PDFCreateInsertPageNumbersTool::onRectanglePicked);
-
-    updateActions();
-}
-
-void PDFCreateInsertPageNumbersTool::onRectanglePicked(PDFInteger pageIndex, QRectF pageRectangle)
-{
-    if (pageRectangle.isEmpty() || !getDocument())
-    {
-        return;
-    }
-
-    const PDFPage* referencePage = getDocument()->getCatalog()->getPage(pageIndex);
-    const QRectF referenceMediaBox = referencePage->getMediaBox();
-
-    // Anchor the picked rectangle to its nearest media box corner, so the same
-    // relative position (and rectangle size) can be reproduced on pages whose
-    // media box differs in size from the reference page.
-    const bool anchorLeft = std::abs(pageRectangle.center().x() - referenceMediaBox.left()) <= std::abs(referenceMediaBox.right() - pageRectangle.center().x());
-    const bool anchorTop = std::abs(pageRectangle.center().y() - referenceMediaBox.top()) <= std::abs(referenceMediaBox.bottom() - pageRectangle.center().y());
-
-    const PDFReal offsetX = anchorLeft ? (pageRectangle.left() - referenceMediaBox.left()) : (referenceMediaBox.right() - pageRectangle.right());
-    const PDFReal offsetY = anchorTop ? (pageRectangle.top() - referenceMediaBox.top()) : (referenceMediaBox.bottom() - pageRectangle.bottom());
-    const PDFReal width = pageRectangle.width();
-    const PDFReal height = pageRectangle.height();
-
-    std::vector<PDFInteger> visiblePages;
-    if (IDrawWidget* drawWidget = getProxy()->getWidget()->getDrawWidget())
-    {
-        visiblePages = drawWidget->getCurrentPages();
-    }
-
-    InsertPageNumbersDialog dialog(getDocument()->getCatalog()->getPageCount(), visiblePages, getProxy()->getWidget());
-    if (dialog.exec() != QDialog::Accepted)
-    {
-        return;
-    }
-
-    std::vector<PDFInteger> selectedPages = dialog.getSelectedPages();
-    std::sort(selectedPages.begin(), selectedPages.end());
-
-    const PDFPageLabel::NumberingStyle numberingStyle = dialog.getNumberingStyle();
-    const QString formatPattern = dialog.getFormatPattern();
-    const int startNumber = dialog.getStartNumber();
-    const QFont font = dialog.getFont();
-    const QColor color = dialog.getColor();
-    const Qt::Alignment alignment = dialog.getAlignment();
-    const QString totalPagesText = QString::number(getDocument()->getCatalog()->getPageCount());
-
-    PDFDocumentModifier modifier(getDocument());
-
-    for (size_t i = 0; i < selectedPages.size(); ++i)
-    {
-        const PDFInteger targetPageIndex = selectedPages[i] - 1;
-        const PDFPage* targetPage = getDocument()->getCatalog()->getPage(targetPageIndex);
-        const QRectF targetMediaBox = targetPage->getMediaBox();
-
-        const PDFReal x = anchorLeft ? (targetMediaBox.left() + offsetX) : (targetMediaBox.right() - offsetX - width);
-        const PDFReal y = anchorTop ? (targetMediaBox.top() + offsetY) : (targetMediaBox.bottom() - offsetY - height);
-
-        QRectF targetRect;
-        targetRect.setLeft(x);
-        targetRect.setTop(y);
-        targetRect.setWidth(width);
-        targetRect.setHeight(height);
-
-        const QString numberText = PDFPageLabel::formatPageNumber(numberingStyle, startNumber + PDFInteger(i));
-        const QString labelText = QString(formatPattern).arg(numberText).arg(totalPagesText);
-
-        PDFPageContentStreamBuilder contentStreamBuilder(modifier.getBuilder(), PDFContentStreamBuilder::CoordinateSystem::PDF, PDFPageContentStreamBuilder::Mode::PlaceAfter);
-        QPainter* painter = contentStreamBuilder.begin(targetPage->getPageReference());
-        if (painter)
-        {
-            painter->setFont(font);
-            painter->setPen(QPen(color));
-
-            // CoordinateSystem::PDF flips the painter's y-axis to match PDF space;
-            // counteract it locally around the text, otherwise glyphs draw mirrored.
-            painter->save();
-            painter->translate(targetRect.center());
-            painter->scale(1.0, -1.0);
-            QRectF localRect(-targetRect.width() * 0.5, -targetRect.height() * 0.5, targetRect.width(), targetRect.height());
-            painter->drawText(localRect, int(alignment), labelText);
-            painter->restore();
-
-            contentStreamBuilder.end(painter);
-            modifier.markPageContentsChanged();
-        }
-    }
-
-    if (modifier.finalize())
-    {
-        Q_EMIT m_toolManager->documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-    }
-
-    // Deactivate the tool after stamping, so an accidental extra rectangle pick
-    // does not stamp the already numbered document a second time.
-    setActive(false);
-}
-
-PDFDeleteAnnotationTool::PDFDeleteAnnotationTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, QAction* action, QObject* parent) :
-    BaseClass(proxy, action, parent),
     m_toolManager(toolManager),
     m_selectionPageIndex(-1),
     m_currentPageIndex(-1),
     m_isCursorOverAnnotation(false)
 {
-    updateActions();
 }
 
 void PDFDeleteAnnotationTool::drawPage(QPainter* painter,
@@ -2450,7 +1042,7 @@ void PDFDeleteAnnotationTool::drawPage(QPainter* painter,
     // Mark the annotations, which will be deleted
     // Jakub Melka: these are just UI markers, not a preview of an annotation,
     // so the colors are adjusted always (the same way as the selection
-    // rectangle of the pick tool, see PDFPickTool::getAdjustedSelectionRectangleColor).
+    // rectangle of the pick tool, see PDFPickTool::getSelectionRectangleColor).
     QColor markColor = convertor.convert(QColor(Qt::red), false, true);
     QPen markPen(markColor);
     markPen.setWidthF(0.0);
@@ -2520,16 +1112,20 @@ void PDFDeleteAnnotationTool::mouseReleaseEvent(QWidget* widget, QMouseEvent* ev
         QPointF pagePoint;
         const PDFInteger pageIndex = getProxy()->getPageUnderPoint(event->position(), &pagePoint);
 
+        std::vector<AnnotationInfo> markedAnnotations;
         if (pageIndex == m_selectionPageIndex)
         {
             m_currentPagePoint = pagePoint;
-            deleteAnnotations(getMarkedAnnotations());
+            markedAnnotations = getMarkedAnnotations();
         }
 
         resetTool();
         event->accept();
         updateCursor();
         requestRepaint();
+
+        // The change of the document is announced last, when the tool waits for the next annotation
+        deleteAnnotations(markedAnnotations);
     }
 }
 
@@ -2553,18 +1149,6 @@ void PDFDeleteAnnotationTool::mouseMoveEvent(QWidget* widget, QMouseEvent* event
 
     updateCursor();
     requestRepaint();
-}
-
-void PDFDeleteAnnotationTool::updateActions()
-{
-    BaseClass::updateActions();
-
-    if (QAction* action = getAction())
-    {
-        const bool isEnabled = getDocument() && getDocument()->getStorage().getSecurityHandler()->isAllowed(PDFSecurityHandler::Permission::ModifyInteractiveItems);
-        action->setChecked(isActive());
-        action->setEnabled(isEnabled);
-    }
 }
 
 void PDFDeleteAnnotationTool::setActiveImpl(bool active)
@@ -2723,209 +1307,6 @@ void PDFDeleteAnnotationTool::updateCursor()
     if (isActive())
     {
         setCursor(QCursor(m_isCursorOverAnnotation ? Qt::PointingHandCursor : Qt::ArrowCursor));
-    }
-}
-
-PDFCreateRedactTextTool::PDFCreateRedactTextTool(PDFDrawWidgetProxy* proxy, PDFToolManager* toolManager, QAction* action, QObject* parent) :
-    BaseClass(proxy, action, parent),
-    m_toolManager(toolManager),
-    m_styleManager(nullptr),
-    m_color(PDFCreateRedactRectangleTool::getRedactColor()),
-    m_isCursorOverText(false)
-{
-    PDFAnnotationStyle defaultStyle;
-    defaultStyle.strokeColor = m_color;
-    defaultStyle.fillColor = QColor();
-
-    // Jakub Melka: both redaction tools share the same style, so the user doesn't
-    // have to set the redaction color twice.
-    m_styleManager = new PDFAnnotationStyleManager(this, PDFAnnotationStyleWidget::StrokeColor, defaultStyle, PDFAnnotationStyleSettings::STYLE_REDACT);
-    connect(m_styleManager, &PDFAnnotationStyleManager::styleChanged, this, &PDFCreateRedactTextTool::onStyleChanged);
-
-    updateActions();
-}
-
-void PDFCreateRedactTextTool::drawPage(QPainter* painter,
-                                       PDFInteger pageIndex,
-                                       const PDFPrecompiledPage* compiledPage,
-                                       PDFTextLayoutGetter& layoutGetter,
-                                       const QTransform& pagePointToDevicePointMatrix,
-                                       const PDFColorConvertor& convertor,
-                                       QList<PDFRenderError>& errors) const
-{
-    Q_UNUSED(compiledPage);
-    Q_UNUSED(errors);
-
-    // Jakub Melka: the selection is a preview of the redaction annotation, which will be
-    // created from it, so it is color adjusted only when annotations are color adjusted
-    PDFColorConvertor annotationConvertor = convertor;
-    PDFRenderer::applyFeaturesToAnnotationColorConvertor(getProxy()->getFeatures(), annotationConvertor);
-
-    pdf::PDFTextSelectionPainter textSelectionPainter(&m_textSelection);
-    textSelectionPainter.draw(painter, pageIndex, layoutGetter, pagePointToDevicePointMatrix, annotationConvertor);
-}
-
-void PDFCreateRedactTextTool::mousePressEvent(QWidget* widget, QMouseEvent* event)
-{
-    Q_UNUSED(widget);
-
-    if (event->button() == Qt::LeftButton)
-    {
-        QPointF pagePoint;
-        const PDFInteger pageIndex = getProxy()->getPageUnderPoint(event->position(), &pagePoint);
-        if (pageIndex != -1)
-        {
-            m_selectionInfo.pageIndex = pageIndex;
-            m_selectionInfo.selectionStartPoint = pagePoint;
-            event->accept();
-        }
-        else
-        {
-            m_selectionInfo = SelectionInfo();
-        }
-
-        setSelection(pdf::PDFTextSelection());
-        updateCursor();
-    }
-}
-
-void PDFCreateRedactTextTool::mouseReleaseEvent(QWidget* widget, QMouseEvent* event)
-{
-    Q_UNUSED(widget);
-
-    if (event->button() == Qt::LeftButton)
-    {
-        if (m_selectionInfo.pageIndex != -1)
-        {
-            QPointF pagePoint;
-            const PDFInteger pageIndex = getProxy()->getPageUnderPoint(event->position(), &pagePoint);
-
-            if (m_selectionInfo.pageIndex == pageIndex)
-            {
-                // Jakub Melka: handle the selection
-                PDFTextLayoutGetter textLayoutGetter = getProxy()->getTextLayoutCompiler()->getTextLayoutLazy(pageIndex);
-                PDFTextLayout textLayout = textLayoutGetter;
-                setSelection(textLayout.createTextSelection(pageIndex, m_selectionInfo.selectionStartPoint, pagePoint, m_color));
-
-                QPolygonF quadrilaterals;
-                PDFTextSelectionPainter textSelectionPainter(&m_textSelection);
-                QPainterPath path = textSelectionPainter.prepareGeometry(pageIndex, textLayoutGetter, QTransform(), &quadrilaterals);
-
-                if (!path.isEmpty())
-                {
-                    PDFDocumentModifier modifier(getDocument());
-
-                    PDFObjectReference page = getDocument()->getCatalog()->getPage(pageIndex)->getPageReference();
-                    // Jakub Melka: the border color is the same as the fill color, so the redaction
-                    // marker is displayed as a solid area without a differently colored border
-                    modifier.getBuilder()->createAnnotationRedact(page, quadrilaterals, m_color, m_color);
-                    modifier.markAnnotationsChanged();
-
-                    if (modifier.finalize())
-                    {
-                        Q_EMIT m_toolManager->documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-                    }
-                }
-            }
-
-            setSelection(pdf::PDFTextSelection());
-
-            m_selectionInfo = SelectionInfo();
-            event->accept();
-            updateCursor();
-        }
-    }
-}
-
-void PDFCreateRedactTextTool::mouseMoveEvent(QWidget* widget, QMouseEvent* event)
-{
-    Q_UNUSED(widget);
-
-    QPointF pagePoint;
-    const PDFInteger pageIndex = getProxy()->getPageUnderPoint(event->position(), &pagePoint);
-    PDFTextLayout textLayout = getProxy()->getTextLayoutCompiler()->getTextLayoutLazy(pageIndex);
-    m_isCursorOverText = textLayout.isHoveringOverTextBlock(pagePoint);
-
-    if (m_selectionInfo.pageIndex != -1)
-    {
-        if (m_selectionInfo.pageIndex == pageIndex)
-        {
-            // Jakub Melka: handle the selection
-            setSelection(textLayout.createTextSelection(pageIndex, m_selectionInfo.selectionStartPoint, pagePoint, m_color));
-        }
-        else
-        {
-            setSelection(pdf::PDFTextSelection());
-        }
-
-        event->accept();
-    }
-
-    updateCursor();
-}
-
-void PDFCreateRedactTextTool::updateActions()
-{
-    if (QAction* action = getAction())
-    {
-        const bool isEnabled = getDocument() && getDocument()->getStorage().getSecurityHandler()->isAllowed(PDFSecurityHandler::Permission::ModifyInteractiveItems);
-        action->setChecked(isActive());
-        action->setEnabled(isEnabled);
-    }
-}
-
-void PDFCreateRedactTextTool::setActiveImpl(bool active)
-{
-    BaseClass::setActiveImpl(active);
-
-    if (!active)
-    {
-        // Just clear the text selection
-        setSelection(PDFTextSelection());
-
-        m_styleManager->closeStyleWindow();
-    }
-    else
-    {
-        // Layouts are cached on demand, just as for text highlighting.
-        m_styleManager->showStyleWindow(getProxy()->getWidget());
-        m_color = m_styleManager->getStyle().strokeColor;
-    }
-}
-
-void PDFCreateRedactTextTool::onStyleChanged(const PDFAnnotationStyle& style)
-{
-    m_color = style.strokeColor;
-
-    if (!m_textSelection.isEmpty())
-    {
-        setSelection(PDFTextSelection());
-    }
-
-    requestRepaint();
-}
-
-void PDFCreateRedactTextTool::updateCursor()
-{
-    if (isActive())
-    {
-        if (m_isCursorOverText)
-        {
-            setCursor(QCursor(Qt::IBeamCursor));
-        }
-        else
-        {
-            setCursor(QCursor(Qt::ArrowCursor));
-        }
-    }
-}
-
-void PDFCreateRedactTextTool::setSelection(PDFTextSelection&& textSelection)
-{
-    if (m_textSelection != textSelection)
-    {
-        m_textSelection = qMove(textSelection);
-        requestRepaint();
     }
 }
 

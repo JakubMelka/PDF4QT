@@ -719,7 +719,6 @@ void PDFAppOcrRerunPart::setCard(QWidget* card)
     if (QWidget* oldCard = m_card.data())
     {
         m_card = nullptr;
-        m_stopButton = nullptr;
         PDFDeferredDeletion::retireLater(oldCard);
     }
 
@@ -871,7 +870,6 @@ void PDFAppOcrRerunPart::updateRunningCard()
         // The button is in the panel, outside of the subtree of the part
         PDFDeferredDeletion::connect(stopButton, &QPushButton::clicked, this, &PDFAppOcrRerunPart::onStopClicked);
         setCard(card);
-        m_stopButton = stopButton;
     }
 }
 
@@ -1001,7 +999,6 @@ void PDFAppOcrRerunPart::onCandidateReady()
 
     const PDFOCRRerunCandidate candidate = rerun->getCandidate();
     const bool isPage = candidate.target.kind == PDFOCRRerunTarget::Kind::Page;
-    m_stopButton = nullptr;
 
     switch (candidate.result)
     {

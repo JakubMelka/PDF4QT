@@ -21,7 +21,6 @@
 // SOFTWARE.
 
 #include "pdfapplifetimetokens.h"
-#include "pdfappdocumentstatusbar.h"
 
 #include "pdfdocumentdrawinterface.h"
 #include "pdfdrawspacecontroller.h"
@@ -97,50 +96,6 @@ void PDFAppCanvasDrawToken::release()
 
         // The canvas repaints without the interface (the last call: its slots run code of the view)
         Q_EMIT proxy->repaintNeeded();
-    }
-}
-
-// ---------------------------------------------------------------- status message
-
-PDFAppStatusMessageToken::PDFAppStatusMessageToken(QObject* owner, PDFAppDocumentStatusBar* statusBar, const QString& text) :
-    BaseClass(owner),
-    m_statusBar(statusBar),
-    m_text(text)
-{
-    setObjectName(QStringLiteral("statusMessageToken"));
-    if (m_statusBar)
-    {
-        m_previousText = m_statusBar->getMessage();
-        m_statusBar->showMessage(m_text);
-    }
-}
-
-PDFAppStatusMessageToken::~PDFAppStatusMessageToken()
-{
-    releaseToken();
-}
-
-void PDFAppStatusMessageToken::setText(const QString& text)
-{
-    if (isReleased())
-    {
-        return;
-    }
-
-    m_text = text;
-    if (m_statusBar)
-    {
-        m_statusBar->showMessage(m_text);
-    }
-}
-
-void PDFAppStatusMessageToken::release()
-{
-    PDFAppDocumentStatusBar* statusBar = m_statusBar.data();
-    m_statusBar = nullptr;
-    if (statusBar && statusBar->getMessage() == m_text)
-    {
-        statusBar->showMessage(m_previousText);
     }
 }
 

@@ -353,16 +353,6 @@ public:
     /// if document being built was invalid.
     PDFDocument build();
 
-    ///  Replaces all objects by references in the dictionary
-    void replaceObjectsByReferences(PDFDictionaryBuilder& dictionary);
-
-    /// Recursively replaces stream objects nested inside dictionaries or arrays
-    /// by references to newly created document objects. Nested streams are illegal
-    /// in a serialized PDF, this function makes any in-memory object tree
-    /// serializable. Top-level stream object is left intact (only its dictionary
-    /// is processed).
-    PDFObject replaceNestedStreamsByReferences(const PDFObject& object);
-
     /// If object is reference, the dereference attempt is performed
     /// and object is returned. If it is not a reference, then self
     /// is returned. If dereference attempt fails, then null object
@@ -546,8 +536,6 @@ public:
                                             PDFObjectReference page,
                                             PDFObjectReference appearanceStream = PDFObjectReference(),
                                             QRectF rect = QRectF());
-
-/* START GENERATED CODE */
 
     /// Appends a new page after last page.
     /// \param mediaBox Media box of the page (size of paper)
@@ -1683,10 +1671,6 @@ public:
     /// \param pageReference Removes page thumbnail.
     void removePageThumbnail(PDFObjectReference pageReference);
 
-
-/* END GENERATED CODE */
-
-public:
     /// Creates signature dictionary of a digital signature, the type of the
     /// created dictionary is Sig. Use the overload with the type to create
     /// a dictionary of a document timestamp.
@@ -1705,8 +1689,6 @@ public:
     static QString decodeFreeTextFontName(QByteArray fontName);
     static QByteArray createFreeTextDefaultAppearance(const PDFFreeTextStyle& style);
     static PDFAnnotationDefaultAppearance getDefaultFreeTextAppearance(const PDFDictionary* dictionary);
-    static QColor readColorFromPDFObject(const PDFObjectStorage* storage, PDFObject object, QColor defaultColor = Qt::black);
-    static PDFObject createPDFColor(const QColor& color);
 
     /// Formats the real number, so it can be written into the content stream.
     /// Content streams do not allow the exponential notation of numbers

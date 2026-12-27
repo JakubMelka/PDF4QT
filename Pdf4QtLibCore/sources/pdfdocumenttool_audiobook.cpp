@@ -112,13 +112,6 @@ PDFDocumentToolAudioBookStream::PDFDocumentToolAudioBookStream(PDFDocumentTextFl
 
 }
 
-PDFDocumentToolAudioBookStream::PDFDocumentToolAudioBookStream(PDFDocumentTextFlow flow, qint64 itemCount) :
-    m_flow(std::make_shared<const PDFDocumentTextFlow>(std::move(flow))),
-    m_itemCount(itemCount)
-{
-
-}
-
 PDFDocumentToolAudioBookStream::PDFDocumentToolAudioBookStream(const PDFDocumentTextFlowEditor& editor) :
     m_editor(std::make_shared<const PDFDocumentTextFlowEditor>(editor)),
     m_itemCount(qint64(editor.getItemCount()))
@@ -546,7 +539,7 @@ PDFDocumentToolResult PDFDocumentToolAudioBook::execute(const PDFDocumentToolCon
     PDFProgressSink* speechProgress = phases.getPhase(speechPhase);
     if (speechProgress)
     {
-        speechProgress->start(items.size(), ProgressStartupInfo());
+        speechProgress->start(items.size());
     }
 
     QString currentVoice = voice;

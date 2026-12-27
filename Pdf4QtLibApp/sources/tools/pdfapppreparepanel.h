@@ -118,7 +118,6 @@ public:
     PDFDoubleSpinBox* getMinimumSpin() const { return m_minimum.data(); }
     PDFAppOcrChoiceBox* getSplitModeBox() const { return m_splitMode.data(); }
     PDFDoubleSpinBox* getPositionSpin() const { return m_position.data(); }
-    PDFDoubleSpinBox* getGutterSpin() const { return m_gutter.data(); }
     PDFAppOcrChoiceBox* getOrderBox() const { return m_order.data(); }
     PDFLabel* getSpineLabel() const { return m_spine.data(); }
     PDFLabel* getSplitPermissionLabel() const { return m_splitPermission.data(); }

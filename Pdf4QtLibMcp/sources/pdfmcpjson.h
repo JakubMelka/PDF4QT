@@ -133,7 +133,6 @@ public:
 
     int errorCode = 0;              ///< 0, PDFMcpErrorCodes::PARSE_ERROR or INVALID_REQUEST
     QString errorMessage;           ///< English text of the error (for the JSON-RPC message)
-    qsizetype errorOffset = -1;     ///< Byte offset of the error
 
     TopLevel topLevel = TopLevel::None;
 
@@ -175,8 +174,6 @@ public:
     explicit PDFMcpJsonScanner(const PDFMcpJsonScanLimits& limits) : m_limits(limits) { }
 
     PDFMcpJsonScanResult scan(QByteArrayView data) const;
-
-    const PDFMcpJsonScanLimits& getLimits() const { return m_limits; }
 
 private:
     PDFMcpJsonScanLimits m_limits;
@@ -231,7 +228,6 @@ public:
     explicit PDFMcpJsonReader(const QJsonObject& object, const QString& path = QString());
 
     const QJsonObject& getObject() const { return m_object; }
-    const QString& getPath() const { return m_path; }
 
     bool has(QLatin1StringView key) const;
 
@@ -340,7 +336,6 @@ public:
     // Members of the current object
     void writeMember(QLatin1StringView name, QStringView text) { key(name); writeString(text); }
     void writeMember(QLatin1StringView name, QLatin1StringView text) { key(name); writeString(text); }
-    void writeMember(QLatin1StringView name, const char* text) { key(name); writeString(QLatin1StringView(text)); }
     void writeMember(QLatin1StringView name, qint64 value) { key(name); writeInteger(value); }
     void writeMember(QLatin1StringView name, int value) { key(name); writeInteger(value); }
     void writeMember(QLatin1StringView name, double value) { key(name); writeNumber(value); }

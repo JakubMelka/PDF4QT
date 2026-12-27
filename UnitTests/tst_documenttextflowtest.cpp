@@ -28,14 +28,12 @@
 #include "pdfdocumentbuilder.h"
 #include "pdfdocumentreader.h"
 #include "pdfdocumenttextflow.h"
-#include "pdfdocumenttextfloweditormodel.h"
 #include "pdfdocumenttool_audiobook.h"
 #include "pdfdocumentwriter.h"
 
 #include <QBuffer>
 #include <QFontDatabase>
 #include <QPainter>
-#include <QSignalSpy>
 #include <QtTest>
 
 #include <functional>
@@ -49,7 +47,6 @@ private slots:
     void editedFlowTakesItsOriginalItem();
     void movedItemsKeepTheirPages();
     void newFlowReplacesTheItems();
-    void editorModelSignals();
     void actualTextReplacesTheText();
     void expandedFormAndAlternativeDescription();
     void languageOfTheItems();
@@ -339,33 +336,6 @@ void DocumentTextFlowTest::newFlowReplacesTheItems()
     editor.setTextFlow(TextFlowTestDocument::createEditorFlow());
     QCOMPARE(editor.getItemCount(), size_t(2));
     QCOMPARE(editor.createEditedTextFlow().getSize(), size_t(2));
-}
-
-void DocumentTextFlowTest::editorModelSignals()
-{
-    // B75: dataChanged names valid indices (the last column is ColumnLast - 1); setData says it
-    pdf::PDFDocumentTextFlowEditor editor;
-    editor.setTextFlow(TextFlowTestDocument::createEditorFlow());
-    pdf::PDFDocumentTextFlowEditorModel model(nullptr);
-    model.setEditor(&editor);
-    QCOMPARE(model.rowCount(QModelIndex()), 2);
-
-    QSignalSpy spy(&model, &QAbstractItemModel::dataChanged);
-    model.selectByContainedText(QStringLiteral("Beta"));
-    QCOMPARE(spy.count(), 1);
-    QModelIndex topLeft = spy.front().at(0).value<QModelIndex>();
-    QModelIndex bottomRight = spy.front().at(1).value<QModelIndex>();
-    QVERIFY(topLeft.isValid());
-    QVERIFY(bottomRight.isValid());
-    QCOMPARE(bottomRight.row(), 1);
-    QCOMPARE(bottomRight.column(), int(pdf::PDFDocumentTextFlowEditorModel::ColumnLast) - 1);
-
-    spy.clear();
-    QVERIFY(model.setData(model.index(1, pdf::PDFDocumentTextFlowEditorModel::ColumnText), QStringLiteral("Gamma"), Qt::EditRole));
-    QCOMPARE(spy.count(), 1);
-    QCOMPARE(spy.front().at(0).value<QModelIndex>().row(), 1);
-    QVERIFY(spy.front().at(1).value<QModelIndex>().isValid());
-    QCOMPARE(model.data(model.index(1, pdf::PDFDocumentTextFlowEditorModel::ColumnState), Qt::DisplayRole).toString(), QStringLiteral("Modified"));
 }
 
 /// The tagged document of the reading stream: a paragraph with /ActualText, a span with /E, a

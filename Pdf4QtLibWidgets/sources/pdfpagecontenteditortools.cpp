@@ -27,81 +27,20 @@
 #include "pdfdrawwidget.h"
 
 #include <QPen>
-#include <QPointer>
 #include <QPainter>
 #include <QMouseEvent>
-#include <QFileDialog>
-#include <QImageReader>
 #include <QGuiApplication>
-#include <QStandardPaths>
 
 namespace pdf
 {
 
 PDFCreatePCElementTool::PDFCreatePCElementTool(PDFDrawWidgetProxy* proxy,
                                                PDFPageContentScene* scene,
-                                               QAction* action,
                                                QObject* parent) :
-    PDFWidgetTool(proxy, action, parent),
-    m_scene(scene),
-    m_multipleElementCreationEnabled(false)
+    PDFWidgetTool(proxy, parent),
+    m_scene(scene)
 {
 
-}
-
-void PDFCreatePCElementTool::setMultipleElementCreationEnabled(bool enabled)
-{
-    m_multipleElementCreationEnabled = enabled;
-    m_lastElementSize = QSizeF();
-}
-
-bool PDFCreatePCElementTool::isManualGeometryRequested(Qt::KeyboardModifiers modifiers)
-{
-    return modifiers.testFlag(Qt::ShiftModifier);
-}
-
-void PDFCreatePCElementTool::setActiveImpl(bool active)
-{
-    BaseClass::setActiveImpl(active);
-
-    if (!active)
-    {
-        // Jakub Melka: the size of the last created element is valid only for a single
-        // session of the tool, so the user is not surprised by an element created by an
-        // accidental click after the tool has been activated again.
-        m_lastElementSize = QSizeF();
-    }
-}
-
-void PDFCreatePCElementTool::finishElementCreation()
-{
-    if (!m_multipleElementCreationEnabled)
-    {
-        setActive(false);
-    }
-}
-
-void PDFCreatePCElementTool::storeLastElementSize(QSizeF size)
-{
-    m_lastElementSize = m_multipleElementCreationEnabled ? size : QSizeF();
-}
-
-QRectF PDFCreatePCElementTool::getLastElementRectangle(const QPointF& point, Qt::KeyboardModifiers modifiers) const
-{
-    if (!m_multipleElementCreationEnabled || m_lastElementSize.isEmpty() || isManualGeometryRequested(modifiers))
-    {
-        return QRectF();
-    }
-
-    // Jakub Melka: the element is placed into the bottom right quadrant of the cross,
-    // which marks the picked point, so the point is the corner from which the user would
-    // drag the rectangle - the single click then places the element where the two picked
-    // points would place it. The y axis of the page grows upwards, so the edge of the
-    // rectangle lying at the picked point is its bottom edge in the page coordinates.
-    return QRectF(point.x(),
-                  point.y() - m_lastElementSize.height(),
-                  m_lastElementSize.width(),
-                  m_lastElementSize.height());
 }
 
 void PDFCreatePCElementTool::setPen(const QPen& pen)
@@ -177,17 +116,15 @@ QRectF PDFCreatePCElementTool::getRectangleFromPickTool(PDFPickTool* pickTool,
 
 PDFCreatePCElementRectangleTool::PDFCreatePCElementRectangleTool(PDFDrawWidgetProxy* proxy,
                                                                  PDFPageContentScene* scene,
-                                                                 QAction* action,
                                                                  bool isRounded,
                                                                  QObject* parent) :
-    BaseClass(proxy, scene, action, parent),
+    BaseClass(proxy, scene, parent),
     m_pickTool(nullptr),
     m_element(nullptr)
 {
     m_pickTool = new PDFPickTool(proxy, PDFPickTool::Mode::Rectangles, this);
     m_pickTool->setDrawSelectionRectangle(false);
     addTool(m_pickTool);
-    connect(m_pickTool, &PDFPickTool::pointPicked, this, &PDFCreatePCElementRectangleTool::onPointPicked);
     connect(m_pickTool, &PDFPickTool::rectanglePicked, this, &PDFCreatePCElementRectangleTool::onRectanglePicked);
 
     QPen pen(Qt::SolidLine);
@@ -197,8 +134,6 @@ PDFCreatePCElementRectangleTool::PDFCreatePCElementRectangleTool(PDFDrawWidgetPr
     m_element->setBrush(Qt::NoBrush);
     m_element->setPen(std::move(pen));
     m_element->setRounded(isRounded);
-
-    updateActions();
 }
 
 PDFCreatePCElementRectangleTool::~PDFCreatePCElementRectangleTool()
@@ -243,30 +178,6 @@ PDFPageContentElement* PDFCreatePCElementRectangleTool::getElement()
     return m_element;
 }
 
-void PDFCreatePCElementRectangleTool::onPointPicked(PDFInteger pageIndex, QPointF pagePoint)
-{
-    if (m_pickTool->getPickedPoints().size() != 1)
-    {
-        // The user is already defining the rectangle manually, this point is its
-        // second corner - it must not be replaced by the size of the last element.
-        return;
-    }
-
-    QRectF rectangle = getLastElementRectangle(pagePoint, m_pickTool->getLastPickModifiers());
-    if (rectangle.isEmpty())
-    {
-        // We do not reuse the size of the last created element, so the rectangle
-        // is defined by the two points picked by the user.
-        return;
-    }
-
-    // The first picked point has already been stored by the pick tool, it must be
-    // discarded, otherwise it would be used as a corner of the next rectangle.
-    m_pickTool->resetTool();
-
-    onRectanglePicked(pageIndex, rectangle);
-}
-
 void PDFCreatePCElementRectangleTool::onRectanglePicked(PDFInteger pageIndex, QRectF pageRectangle)
 {
     if (pageRectangle.isEmpty())
@@ -276,24 +187,17 @@ void PDFCreatePCElementRectangleTool::onRectanglePicked(PDFInteger pageIndex, QR
 
     m_element->setPageIndex(pageIndex);
     m_element->setRectangle(pageRectangle);
-    storeLastElementSize(pageRectangle.size());
 
-    // The scene emits its change: a slot may delete this tool (the state is set before)
-    QPointer<PDFCreatePCElementRectangleTool> guard(this);
     m_scene->addElement(m_element->clone());
-    if (guard)
-    {
-        finishElementCreation();
-    }
+    setActive(false);
 }
 
 PDFCreatePCElementLineTool::PDFCreatePCElementLineTool(PDFDrawWidgetProxy* proxy,
                                                        PDFPageContentScene* scene,
-                                                       QAction* action,
                                                        bool isHorizontal,
                                                        bool isVertical,
                                                        QObject* parent) :
-    BaseClass(proxy, scene, action, parent),
+    BaseClass(proxy, scene, parent),
     m_pickTool(nullptr),
     m_element(nullptr)
 {
@@ -322,8 +226,6 @@ PDFCreatePCElementLineTool::PDFCreatePCElementLineTool(PDFDrawWidgetProxy* proxy
     m_element->setBrush(Qt::NoBrush);
     m_element->setPen(std::move(pen));
     m_element->setGeometry(geometry);
-
-    updateActions();
 }
 
 PDFCreatePCElementLineTool::~PDFCreatePCElementLineTool()
@@ -414,36 +316,25 @@ void PDFCreatePCElementLineTool::onPointPicked(PDFInteger pageIndex, QPointF pag
     PDFPageContentElement* element = m_element->clone();
     clear();
 
-    // The scene emits its change: a slot may delete this tool (the state is set before)
-    QPointer<PDFCreatePCElementLineTool> guard(this);
     m_scene->addElement(element);
-    if (guard)
-    {
-        finishElementCreation();
-    }
+    setActive(false);
 }
 
 PDFCreatePCElementImageTool::PDFCreatePCElementImageTool(PDFDrawWidgetProxy* proxy,
                                                      PDFPageContentScene* scene,
-                                                     QAction* action,
                                                      QByteArray content,
-                                                     bool askSelectImage,
                                                      QObject* parent) :
-    BaseClass(proxy, scene, action, parent),
+    BaseClass(proxy, scene, parent),
     m_pickTool(nullptr),
-    m_element(nullptr),
-    m_askSelectImage(askSelectImage)
+    m_element(nullptr)
 {
     m_pickTool = new PDFPickTool(proxy, PDFPickTool::Mode::Rectangles, this);
     m_pickTool->setDrawSelectionRectangle(false);
     addTool(m_pickTool);
-    connect(m_pickTool, &PDFPickTool::pointPicked, this, &PDFCreatePCElementImageTool::onPointPicked);
     connect(m_pickTool, &PDFPickTool::rectanglePicked, this, &PDFCreatePCElementImageTool::onRectanglePicked);
 
     m_element = new PDFPageContentImageElement();
     m_element->setContent(content);
-
-    updateActions();
 }
 
 PDFCreatePCElementImageTool::~PDFCreatePCElementImageTool()
@@ -497,102 +388,6 @@ PDFPageContentElement* PDFCreatePCElementImageTool::getElement()
     return m_element;
 }
 
-void PDFCreatePCElementImageTool::setActiveImpl(bool active)
-{
-    BaseClass::setActiveImpl(active);
-
-    if (active && m_askSelectImage)
-    {
-        QTimer::singleShot(0, this, &PDFCreatePCElementImageTool::selectImage);
-    }
-}
-
-void PDFCreatePCElementImageTool::selectImage()
-{
-    // Queued after the activation: the view may be gone meanwhile
-    if (!getProxy())
-    {
-        return;
-    }
-
-    if (m_imageDirectory.isEmpty())
-    {
-        QStringList pictureDirectiories = QStandardPaths::standardLocations(QStandardPaths::PicturesLocation);
-        if (!pictureDirectiories.isEmpty())
-        {
-            m_imageDirectory = pictureDirectiories.last();
-        }
-        else
-        {
-            m_imageDirectory = QDir::currentPath();
-        }
-    }
-
-    // Both vector and raster images can be inserted, so all image formats
-    // supported by the image reader are offered by default. Filtering by
-    // a single format would hide the images the user wants to insert.
-    QStringList suffixes = { "*.svg", "*.svgz" };
-    for (const QByteArray& format : QImageReader::supportedImageFormats())
-    {
-        suffixes.append(QString("*.%1").arg(QString::fromLatin1(format).toLower()));
-    }
-    suffixes.removeDuplicates();
-    suffixes.sort();
-
-    QStringList nameFilters;
-    nameFilters << tr("Images (%1)").arg(suffixes.join(QChar(' ')));
-    nameFilters << tr("All files (*)");
-
-    QFileDialog dialog(getProxy()->getWidget(), tr("Select Image"));
-    dialog.setDirectory(m_imageDirectory);
-    dialog.setNameFilters(nameFilters);
-    dialog.setAcceptMode(QFileDialog::AcceptOpen);
-    dialog.setFileMode(QFileDialog::ExistingFile);
-
-    if (dialog.exec() == QFileDialog::Accepted)
-    {
-        QString fileName = dialog.selectedFiles().constFirst();
-        QFile file(fileName);
-        if (file.open(QFile::ReadOnly))
-        {
-            m_element->setContent(file.readAll());
-            file.close();
-        }
-        else
-        {
-            setActive(false);
-        }
-    }
-    else
-    {
-        setActive(false);
-    }
-}
-
-void PDFCreatePCElementImageTool::onPointPicked(PDFInteger pageIndex, QPointF pagePoint)
-{
-    if (m_pickTool->getPickedPoints().size() != 1)
-    {
-        // The user is already defining the rectangle manually, this point is its
-        // second corner - it must not be replaced by the size of the last element.
-        return;
-    }
-
-    QRectF rectangle = getLastElementRectangle(pagePoint, m_pickTool->getLastPickModifiers());
-    if (rectangle.isEmpty())
-    {
-        // We do not reuse the size of the last created element, so the rectangle
-        // is defined by the two points picked by the user.
-        return;
-    }
-
-    // The first picked point has already been stored by the pick tool, it must be
-    // discarded, otherwise it would be used as a corner of the next rectangle.
-    m_pickTool->resetTool();
-
-    onRectanglePicked(pageIndex, rectangle);
-}
-
 void PDFCreatePCElementImageTool::onRectanglePicked(PDFInteger pageIndex, QRectF pageRectangle)
 {
     if (pageRectangle.isEmpty())
@@ -602,22 +397,15 @@ void PDFCreatePCElementImageTool::onRectanglePicked(PDFInteger pageIndex, QRectF
 
     m_element->setPageIndex(pageIndex);
     m_element->setRectangle(pageRectangle);
-    storeLastElementSize(pageRectangle.size());
 
-    // The scene emits its change: a slot may delete this tool (the state is set before)
-    QPointer<PDFCreatePCElementImageTool> guard(this);
     m_scene->addElement(m_element->clone());
-    if (guard)
-    {
-        finishElementCreation();
-    }
+    setActive(false);
 }
 
 PDFCreatePCElementDotTool::PDFCreatePCElementDotTool(PDFDrawWidgetProxy* proxy,
                                                      PDFPageContentScene* scene,
-                                                     QAction* action,
                                                      QObject* parent) :
-    BaseClass(proxy, scene, action, parent),
+    BaseClass(proxy, scene, parent),
     m_pickTool(nullptr),
     m_element(nullptr)
 {
@@ -633,8 +421,6 @@ PDFCreatePCElementDotTool::PDFCreatePCElementDotTool(PDFDrawWidgetProxy* proxy,
     m_element = new PDFPageContentElementDot();
     m_element->setBrush(Qt::NoBrush);
     m_element->setPen(std::move(pen));
-
-    updateActions();
 }
 
 PDFCreatePCElementDotTool::~PDFCreatePCElementDotTool()
@@ -679,20 +465,14 @@ void PDFCreatePCElementDotTool::onPointPicked(PDFInteger pageIndex, QPointF page
     PDFPageContentElement* element = m_element->clone();
     m_element->setPageIndex(-1);
 
-    // The scene emits its change: a slot may delete this tool (the state is set before)
-    QPointer<PDFCreatePCElementDotTool> guard(this);
     m_scene->addElement(element);
-    if (guard)
-    {
-        finishElementCreation();
-    }
+    setActive(false);
 }
 
 PDFCreatePCElementFreehandCurveTool::PDFCreatePCElementFreehandCurveTool(PDFDrawWidgetProxy* proxy,
                                                                          PDFPageContentScene* scene,
-                                                                         QAction* action,
                                                                          QObject* parent) :
-    BaseClass(proxy, scene, action, parent),
+    BaseClass(proxy, scene, parent),
     m_element(nullptr)
 {
     QPen pen(Qt::SolidLine);
@@ -791,15 +571,9 @@ void PDFCreatePCElementFreehandCurveTool::mouseReleaseEvent(QWidget* widget, QMo
 
         resetTool();
 
-        // The scene emits its change: a slot may delete this tool (the state is reset before)
-        QPointer<PDFCreatePCElementFreehandCurveTool> guard(this);
         if (element)
         {
             m_scene->addElement(element);
-        }
-        if (!guard)
-        {
-            return;
         }
     }
 
@@ -861,16 +635,14 @@ void PDFCreatePCElementFreehandCurveTool::resetTool()
 
 PDFCreatePCElementTextTool::PDFCreatePCElementTextTool(PDFDrawWidgetProxy* proxy,
                                                        PDFPageContentScene* scene,
-                                                       QAction* action,
                                                        QObject* parent) :
-    BaseClass(proxy, scene, action, parent),
+    BaseClass(proxy, scene, parent),
     m_pickTool(nullptr),
     m_element(nullptr),
     m_textEditWidget(nullptr)
 {
     m_pickTool = new PDFPickTool(proxy, PDFPickTool::Mode::Rectangles, this);
     m_pickTool->setDrawSelectionRectangle(true);
-    connect(m_pickTool, &PDFPickTool::pointPicked, this, &PDFCreatePCElementTextTool::onPointPicked);
     connect(m_pickTool, &PDFPickTool::rectanglePicked, this, &PDFCreatePCElementTextTool::onRectanglePicked);
 
     QFont font = QGuiApplication::font();
@@ -916,7 +688,7 @@ void PDFCreatePCElementTextTool::drawPage(QPainter* painter,
         PDFRenderer::applyFeaturesToColorConvertor(getProxy()->getFeatures(), parameters.colorConvertor);
 
         painter->setWorldTransform(QTransform(pagePointToDevicePointMatrix), true);
-        m_textEditWidget->draw(parameters, true);
+        m_textEditWidget->draw(parameters, true, getProxy()->getViewColors());
     }
 }
 
@@ -959,30 +731,6 @@ void PDFCreatePCElementTextTool::setActiveImpl(bool active)
     m_pickTool->setActive(active);
 }
 
-void PDFCreatePCElementTextTool::onPointPicked(PDFInteger pageIndex, QPointF pagePoint)
-{
-    if (m_pickTool->getPickedPoints().size() != 1)
-    {
-        // The user is already defining the rectangle manually, this point is its
-        // second corner - it must not be replaced by the size of the last element.
-        return;
-    }
-
-    QRectF rectangle = getLastElementRectangle(pagePoint, m_pickTool->getLastPickModifiers());
-    if (rectangle.isEmpty())
-    {
-        // We do not reuse the size of the last created element, so the rectangle
-        // is defined by the two points picked by the user.
-        return;
-    }
-
-    // The first picked point has already been stored by the pick tool, it must be
-    // discarded, otherwise it would be used as a corner of the next rectangle.
-    m_pickTool->resetTool();
-
-    startEditing(pageIndex, rectangle);
-}
-
 void PDFCreatePCElementTextTool::onRectanglePicked(PDFInteger pageIndex, QRectF pageRectangle)
 {
     if (pageRectangle.isEmpty())
@@ -1013,27 +761,10 @@ void PDFCreatePCElementTextTool::finishEditing()
 
     if (!m_element->getText().isEmpty())
     {
-        storeLastElementSize(m_element->getRectangle().size());
-
-        // The scene emits its change: a slot may delete this tool (the state is set before)
-        QPointer<PDFCreatePCElementTextTool> guard(this);
         m_scene->addElement(m_element->clone());
-        if (!guard)
-        {
-            return;
-        }
     }
 
     resetTool();
-
-    if (isMultipleElementCreationEnabled())
-    {
-        // Restore the pick tool, so the user can create the next text label
-        Q_ASSERT(!getTopToolstackTool());
-        addTool(m_pickTool);
-        requestRepaint();
-        return;
-    }
 
     setActive(false);
 }

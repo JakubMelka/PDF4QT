@@ -424,11 +424,6 @@ void PDFAppAnnotationGeometryDialog::retranslate()
     }
 }
 
-PDFAppAnnotationController* PDFAppAnnotationGeometryDialog::getController() const
-{
-    return m_controller.data();
-}
-
 PDFReferencePointPicker* PDFAppAnnotationGeometryDialog::getReferencePointPicker() const { return m_referencePicker.data(); }
 PDFSegmentedControl* PDFAppAnnotationGeometryDialog::getUnitControl() const { return m_unitControl.data(); }
 QCheckBox* PDFAppAnnotationGeometryDialog::getKeepAspectRatioCheckBox() const { return m_keepAspectRatioCheckBox.data(); }

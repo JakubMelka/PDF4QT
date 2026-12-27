@@ -160,7 +160,7 @@ public:
                                       qint64* id = nullptr, bool* isDuplicate = nullptr, bool* isLimit = nullptr);
 
     /// Deletes a custom collection with its items; an override of a built-in
-    /// collection is refused (resetBuiltin), a missing one is an error
+    /// collection is refused (saveCollection of its default values deletes it), a missing one is an error
     PDFDatabaseError deleteCollection(qint64 id);
 
     /// Deletes the custom collection, which the user has confirmed: the row of the
@@ -169,10 +169,6 @@ public:
     /// a deletion by another instance the id may denote a new collection, which is
     /// never deleted (review RS6); a changed row is refused, a missing one is an error
     PDFDatabaseError deleteCollection(qint64 id, const QString& expectedName, qint64 expectedModified);
-
-    /// Reset to default: deletes the override of the built-in collection (its items
-    /// with it); nothing to delete is a success
-    PDFDatabaseError resetBuiltin(const QString& builtinId);
 
     /// Adds the tool at the end of the collection, or removes it (\p isIncluded false;
     /// Add to collection of the context menu). The collection is a custom one

@@ -76,7 +76,6 @@ public:
         bool hasReviewData = false;
         bool fingerprintMatches = false;
         int wordCount = 0;
-        QDateTime created;
 
         /// Metadata of the layer are an untrusted input. Objects are removed from the
         /// page (and from the document) only if they are verified to be objects of

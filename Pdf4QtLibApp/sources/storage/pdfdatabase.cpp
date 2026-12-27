@@ -3016,38 +3016,6 @@ int PDFDatabase::getConnectionCount() const
     return int(m_registry->connections.size());
 }
 
-PDFDatabaseCheckpointResult PDFDatabase::checkpoint(bool passive)
-{
-    PDFDatabaseCheckpointResult result;
-    PDFDatabaseConnection* connection = getConnection();
-    if (!connection || !connection->isValid())
-    {
-        result.error = connection ? connection->getOpenError() : PDFDatabaseError::fromMessage(QCoreApplication::translate("pdf::PDFDatabase", "The database is not open."));
-        return result;
-    }
-
-    int logFrames = -1;
-    int checkpointedFrames = -1;
-    const int code = sqlite3_wal_checkpoint_v2(connection->getHandle(), nullptr, passive ? SQLITE_CHECKPOINT_PASSIVE : SQLITE_CHECKPOINT_FULL, &logFrames, &checkpointedFrames);
-    result.logFrames = logFrames;
-    result.checkpointedFrames = checkpointedFrames;
-    if (code == SQLITE_BUSY || code == SQLITE_LOCKED)
-    {
-        result.busy = true;
-    }
-    else if (code != SQLITE_OK)
-    {
-        result.error = PDFDatabaseError::fromHandle(connection->getHandle(), code);
-    }
-
-    if (logFrames >= 0 && checkpointedFrames < logFrames)
-    {
-        result.busy = true;
-    }
-
-    return result;
-}
-
 void PDFDatabase::notifyCommitted()
 {
     if (!m_commitPending.exchange(true))

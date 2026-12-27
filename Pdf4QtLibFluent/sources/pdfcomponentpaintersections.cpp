@@ -69,16 +69,6 @@ public:
     }
 };
 
-QFont PDFComponentPainter::getExpanderTitleFont()
-{
-    return PDFThemeFonts::getFont(PDFThemeFonts::Role::BodySemiBold);
-}
-
-QFont PDFComponentPainter::getExpanderSummaryFont()
-{
-    return PDFThemeFonts::getFont(PDFThemeFonts::Role::CaptionRegular);
-}
-
 int PDFComponentPainter::getExpanderSpacing()
 {
     return PDFComponentSectionPainterHelper::EXPANDER_SPACING;

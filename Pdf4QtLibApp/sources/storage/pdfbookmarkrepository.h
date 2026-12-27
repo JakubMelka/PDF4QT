@@ -40,7 +40,6 @@ class PDF4QTLIBAPPSHARED_EXPORT PDFBookmark
 {
 public:
     qint64 id = 0;          ///< Row id
-    QString filePath;       ///< Canonical path of the file
     qint64 page = 0;        ///< Page index from 0
     QString title;          ///< Title given by the user (may be empty)
 };

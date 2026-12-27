@@ -47,19 +47,6 @@ namespace blcompat
 {
 
 template <typename T, typename... Args>
-decltype(auto) assign_data(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.assign_data(args...); })
-    {
-        return obj.assign_data(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.assignData(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
 decltype(auto) assign_stops(T& obj, Args&&... args)
 {
     if constexpr (requires { obj.assign_stops(args...); })
@@ -121,19 +108,6 @@ decltype(auto) create_from_data(T& obj, Args&&... args)
     else
     {
         return obj.createFromData(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) create_from_face(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.create_from_face(args...); })
-    {
-        return obj.create_from_face(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.createFromFace(std::forward<Args>(args)...);
     }
 }
 
@@ -359,32 +333,6 @@ decltype(auto) set_stroke_caps(T& obj, Args&&... args)
 }
 
 template <typename T, typename... Args>
-decltype(auto) set_stroke_dash_array(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.set_stroke_dash_array(args...); })
-    {
-        return obj.set_stroke_dash_array(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.setStrokeDashArray(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) set_stroke_dash_offset(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.set_stroke_dash_offset(args...); })
-    {
-        return obj.set_stroke_dash_offset(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.setStrokeDashOffset(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
 decltype(auto) set_stroke_join(T& obj, Args&&... args)
 {
     if constexpr (requires { obj.set_stroke_join(args...); })
@@ -407,19 +355,6 @@ decltype(auto) set_stroke_miter_limit(T& obj, Args&&... args)
     else
     {
         return obj.setStrokeMiterLimit(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) set_stroke_options(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.set_stroke_options(args...); })
-    {
-        return obj.set_stroke_options(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.setStrokeOptions(std::forward<Args>(args)...);
     }
 }
 
@@ -476,19 +411,6 @@ decltype(auto) stroke_line(T& obj, Args&&... args)
 }
 
 template <typename T, typename... Args>
-decltype(auto) stroke_options(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.stroke_options(args...); })
-    {
-        return obj.stroke_options(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.strokeOptions(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
 decltype(auto) stroke_path(T& obj, Args&&... args)
 {
     if constexpr (requires { obj.stroke_path(args...); })
@@ -515,19 +437,6 @@ decltype(auto) stroke_rect_array(T& obj, Args&&... args)
 }
 
 template <typename T, typename... Args>
-decltype(auto) user_to_meta(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.user_to_meta(args...); })
-    {
-        return obj.user_to_meta(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.userToMeta(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
 decltype(auto) user_transform(T& obj, Args&&... args)
 {
     if constexpr (requires { obj.user_transform(args...); })
@@ -537,32 +446,6 @@ decltype(auto) user_transform(T& obj, Args&&... args)
     else
     {
         return obj.userTransform(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T>
-decltype(auto) dash_array(T& obj)
-{
-    if constexpr (requires { obj.dash_array; })
-    {
-        return (obj.dash_array);
-    }
-    else
-    {
-        return (obj.dashArray);
-    }
-}
-
-template <typename T>
-decltype(auto) dash_offset(T& obj)
-{
-    if constexpr (requires { obj.dash_offset; })
-    {
-        return (obj.dash_offset);
-    }
-    else
-    {
-        return (obj.dashOffset);
     }
 }
 
@@ -632,7 +515,6 @@ private:
     /// Get BL matrix from transformation
     static BLMatrix2D getBLMatrix(QTransform transform);
 
-    static BLPoint getBLPoint(const QPoint& point);
     static BLPoint getBLPoint(const QPointF& point);
 
     /// Get BL rect from regular rect
@@ -672,9 +554,6 @@ private:
 
     /// Set brush to the context
     static void setBLBrush(BLContext& context, const QBrush& brush);
-
-    /// Load font
-    static bool loadBLFont(BLFont& font, QString fontName, PDFReal fontSize);
 
     /// Returns composition operator
     static BLCompOp getBLCompOp(QPainter::CompositionMode mode);
@@ -722,7 +601,6 @@ private:
     QPen m_currentPen;
     QBrush m_currentBrush;
     QFont m_currentFont;
-    QRawFont m_currentRawFont;
     QTransform m_currentTransform;
 
     bool m_currentIsClipEnabled = false;
@@ -752,11 +630,6 @@ int PDFBLPaintDevice::devType() const
 QPaintEngine* PDFBLPaintDevice::paintEngine() const
 {
     return m_paintEngine;
-}
-
-uint32_t PDFBLPaintDevice::getVersion()
-{
-    return BL_VERSION;
 }
 
 int PDFBLPaintDevice::metric(PaintDeviceMetric metric) const
@@ -882,8 +755,6 @@ void PDFBLPaintEngine::updateFont(QFont newFont)
         pixelSize = pointSizeF / 72 * dpi;
         m_currentFont.setPixelSize(pixelSize);
     }
-
-    m_currentRawFont = QRawFont::fromFont(m_currentFont);
 }
 
 void PDFBLPaintEngine::updateState(const QPaintEngineState& updatedState)
@@ -1495,11 +1366,6 @@ BLMatrix2D PDFBLPaintEngine::getBLMatrix(QTransform transform)
     return matrix;
 }
 
-BLPoint PDFBLPaintEngine::getBLPoint(const QPoint& point)
-{
-    return BLPoint(point.x(), point.y());
-}
-
 BLPoint PDFBLPaintEngine::getBLPoint(const QPointF& point)
 {
     return BLPoint(point.x(), point.y());
@@ -1727,26 +1593,6 @@ void PDFBLPaintEngine::setBLBrush(BLContext& context, const QBrush& brush)
             break;
         }
     }
-}
-
-bool PDFBLPaintEngine::loadBLFont(BLFont& font, QString fontName, PDFReal fontSize)
-{
-    QByteArray data = PDFSystemFont::getFontData(fontName.toLatin1());
-
-    BLFontData blFontData;
-    if (blcompat::create_from_data(blFontData, data.data(), data.size()) == BL_SUCCESS)
-    {
-        BLFontFace fontFace;
-        if (blcompat::create_from_data(fontFace, blFontData, 0) == BL_SUCCESS)
-        {
-            if (blcompat::create_from_face(font, fontFace, fontSize) == BL_SUCCESS)
-            {
-                return true;
-            }
-        }
-    }
-
-    return false;
 }
 
 BLCompOp PDFBLPaintEngine::getBLCompOp(QPainter::CompositionMode mode)

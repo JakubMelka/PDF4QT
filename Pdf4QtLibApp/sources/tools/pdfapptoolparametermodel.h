@@ -87,7 +87,6 @@ public:
     explicit PDFAppToolParameterModel(PDFAppContext* context, QString toolId, PDFDocumentToolParameterDefinitions definitions, QObject* parent);
     virtual ~PDFAppToolParameterModel() override;
 
-    const QString& getToolId() const { return m_toolId; }
     const PDFDocumentToolParameterDefinitions& getDefinitions() const { return m_definitions; }
 
     /// The definitions of the tool asked again after a change of the language: only

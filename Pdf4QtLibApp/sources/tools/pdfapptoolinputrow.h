@@ -133,7 +133,6 @@ public:
     /// The row can be dragged (false while the tool runs)
     void setDraggable(bool isDraggable);
 
-    PDFTag* getTag() const { return m_tag.data(); }
     PDFTextLink* getLink() const { return m_link.data(); }
 
     // IPDFAppToolDragSource: Esc during a drag of the row drops nothing (dragFinished, canceled)
@@ -231,7 +230,6 @@ public:
     explicit PDFAppToolOpenDocumentRow(const Document& document, QWidget* parent);
     virtual ~PDFAppToolOpenDocumentRow() override;
 
-    const Document& getDocument() const { return m_document; }
     QPushButton* getAddButton() const { return m_addButton.data(); }
     PDFTag* getTag() const { return m_tag.data(); }
     PDFLabel* getNameLabel() const { return m_name.data(); }

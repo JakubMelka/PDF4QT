@@ -38,7 +38,6 @@
 #include "pdfdocument.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfdocumenttextflow.h"
-#include "pdfeditorfallbackfont.h"
 #include "contenttestdocuments.h"
 
 class FontEncodingTest : public QObject
@@ -46,7 +45,7 @@ class FontEncodingTest : public QObject
     Q_OBJECT
 
 private slots:
-    void test_cmap_encode_roundtrip();
+    void test_cmap_code_range();
     void test_type0_encode_invariant();
     void test_type0_cid_to_unicode();
     void test_type0_cid_encode_ambiguity();
@@ -65,8 +64,6 @@ private slots:
     void test_standard_font_symbolic_clone_data();
     void test_standard_font_symbolic_clone();
     void test_type3_font_encode();
-    void test_fallback_font_generator();
-    void test_nested_stream_extraction();
     void test_differences_name_character_data();
     void test_differences_name_character();
     void test_differences_font_not_embedded_data();
@@ -161,10 +158,9 @@ private:
     static QByteArray type0FontDictionaryWithEncodingStream();
 };
 
-void FontEncodingTest::test_cmap_encode_roundtrip()
+void FontEncodingTest::test_cmap_code_range()
 {
-    // CMap with a non-zero based code range - regression test for the wrong
-    // range check in PDFFontCMap::encode.
+    // CMap with a non-zero based code range: the code 0x20 is the CID 1, 0x7E is 95
     QByteArray cmapData =
         "1 begincodespacerange\n"
         "<20> <7E>\n"
@@ -178,17 +174,10 @@ void FontEncodingTest::test_cmap_encode_roundtrip()
 
     for (pdf::CID cid = 1; cid <= 95; ++cid)
     {
-        QByteArray encoded = cmap.encode(cid);
-        QVERIFY2(!encoded.isEmpty(), qPrintable(QString("CID %1 not encoded").arg(cid)));
-
-        std::vector<pdf::CID> cids = cmap.interpret(encoded);
+        std::vector<pdf::CID> cids = cmap.interpret(QByteArray(1, char(0x20 + cid - 1)));
         QCOMPARE(cids.size(), size_t(1));
         QCOMPARE(cids.front(), cid);
     }
-
-    // CIDs outside of the range must not be encoded
-    QVERIFY(cmap.encode(0).isEmpty());
-    QVERIFY(cmap.encode(96).isEmpty());
 }
 
 void FontEncodingTest::test_type0_encode_invariant()
@@ -234,13 +223,12 @@ void FontEncodingTest::test_type0_encode_invariant()
 
         // The invariant: the character produced by decoding must encode back
         // to a byte sequence, which decodes to the same character.
-        pdf::PDFEncodedText encodedText = font.encodeText(QString(character));
-        QVERIFY2(encodedText.isValid, qPrintable(QString("Character U+%1 not encoded").arg(uint(character.unicode()), 4, 16, QChar('0'))));
-        QCOMPARE(encodedText.encodedText, codeBytes);
+        const QByteArray encodedCharacter = font.encodeCharacter(character.unicode());
+        QVERIFY2(!encodedCharacter.isEmpty(), qPrintable(QString("Character U+%1 not encoded").arg(uint(character.unicode()), 4, 16, QChar('0'))));
+        QCOMPARE(encodedCharacter, codeBytes);
     }
 
     // Characters not present in the font must not be encoded
-    QVERIFY(!font.encodeText(QString(QChar(0x2026))).isValid);
     QVERIFY(font.encodeCharacter(0x2026).isEmpty());
 }
 
@@ -846,7 +834,7 @@ void FontEncodingTest::test_simple_font_encode()
     encoding[66] = QChar('B');
     toUnicode[66] = QChar('B');
 
-    pdf::PDFTrueTypeFont font(pdf::CIDSystemInfo(), "F1", pdf::FontDescriptor(), "Font", "Font", 0, 255,
+    pdf::PDFTrueTypeFont font(pdf::CIDSystemInfo(), "F1", pdf::FontDescriptor(), 0, 255,
                               std::vector<pdf::PDFReal>(256, 500.0), pdf::PDFEncoding::Encoding::Custom,
                               encoding, toUnicode, true, pdf::StandardFontType::Invalid, glyphIndices, glyphNames);
 
@@ -858,10 +846,6 @@ void FontEncodingTest::test_simple_font_encode()
 
     // 'B' has zero glyph index, but decoding still produces it
     QCOMPARE(font.encodeCharacter(U'B'), QByteArray(1, char(66)));
-
-    pdf::PDFEncodedText encodedText = font.encodeText(QString(QChar(0x00C1)) + QChar('B'));
-    QVERIFY(encodedText.isValid);
-    QCOMPARE(encodedText.encodedText, QByteArray("\x41\x42"));
 }
 
 void FontEncodingTest::test_standard_font_zapf_dingbats()
@@ -1102,128 +1086,6 @@ void FontEncodingTest::test_type3_font_encode()
     QCOMPARE(font.encodeCharacter(0x20AC), QByteArray(1, char(0x21)));
     QCOMPARE(font.encodeCharacter(0x0158), QByteArray(1, char(0x22)));
     QVERIFY(font.encodeCharacter(U'A').isEmpty());
-
-    pdf::PDFEncodedText encodedText = font.encodeText(QString(QChar(0x20AC)) + QChar(0x0158));
-    QVERIFY(encodedText.isValid);
-    QCOMPARE(encodedText.encodedText, QByteArray("\x21\x22"));
-}
-
-void FontEncodingTest::test_fallback_font_generator()
-{
-    pdf::PDFEditorFallbackFontManager manager;
-    pdf::PDFDictionaryBuilder fontDictionary;
-
-    QStringList errors;
-    auto errorCallback = [&errors](const QString& error) { errors << error; };
-
-    const std::u32string codePoints = U"€Ř"; // Euro sign, R with caron
-    std::vector<pdf::PDFEditorFallbackFontManager::Run> runs = manager.encode(codePoints, nullptr, fontDictionary, errorCallback);
-
-    QCOMPARE(runs.size(), size_t(1));
-    QCOMPARE(runs.front().fontResourceKey, QByteArray("PDF4QT_Fb1"));
-    QCOMPARE(runs.front().encodedBytes.size(), qsizetype(2));
-
-    // The generated font dictionary must be accepted by the font parser
-    QVERIFY(fontDictionary.hasKey("PDF4QT_Fb1"));
-    pdf::PDFObject fontObject = fontDictionary.get("PDF4QT_Fb1");
-    QVERIFY(fontObject.isDictionary());
-
-    pdf::PDFDocumentBuilder documentBuilder;
-    documentBuilder.createDocument();
-    pdf::PDFDocument document = documentBuilder.build();
-
-    pdf::PDFFontPointer font;
-    try
-    {
-        font = pdf::PDFFont::createFont(fontObject, "PDF4QT_Fb1", &document);
-    }
-    catch (const pdf::PDFException& exception)
-    {
-        QFAIL(qPrintable(exception.getMessage()));
-    }
-
-    QVERIFY(font);
-    QCOMPARE(font->getFontType(), pdf::FontType::Type3);
-
-    // Decoding the produced bytes must give back the original characters
-    const pdf::PDFFontCMap* parsedToUnicode = font->getToUnicode();
-    QVERIFY(parsedToUnicode && parsedToUnicode->isValid());
-
-    const QByteArray& encodedBytes = runs.front().encodedBytes;
-    QCOMPARE(parsedToUnicode->getToUnicode(static_cast<unsigned char>(encodedBytes[0])), QChar(0x20AC));
-    QCOMPARE(parsedToUnicode->getToUnicode(static_cast<unsigned char>(encodedBytes[1])), QChar(0x0158));
-
-    // Re-encoding through the parsed Type 3 font must reproduce the bytes
-    pdf::PDFEncodedText reencoded = font->encodeText(QString(QChar(0x20AC)) + QChar(0x0158));
-    QVERIFY(reencoded.isValid);
-    QCOMPARE(reencoded.encodedText, encodedBytes);
-
-    // Encoding the same characters again must reuse the assigned codes
-    std::vector<pdf::PDFEditorFallbackFontManager::Run> runsAgain = manager.encode(codePoints, nullptr, fontDictionary, errorCallback);
-    QCOMPARE(runsAgain.size(), size_t(1));
-    QCOMPARE(runsAgain.front().encodedBytes, encodedBytes);
-}
-
-void FontEncodingTest::test_nested_stream_extraction()
-{
-    pdf::PDFEditorFallbackFontManager manager;
-    pdf::PDFDictionaryBuilder fontDictionary;
-
-    const std::u32string codePoints = U"€";
-    std::vector<pdf::PDFEditorFallbackFontManager::Run> runs = manager.encode(codePoints, nullptr, fontDictionary, nullptr);
-    QVERIFY(!runs.empty());
-
-    pdf::PDFDocumentBuilder documentBuilder;
-    documentBuilder.createDocument();
-
-    // The generated Type 3 font contains nested streams (CharProcs, ToUnicode),
-    // which must be extracted into standalone objects before serialization.
-    documentBuilder.replaceObjectsByReferences(fontDictionary);
-
-    for (size_t i = 0; i < fontDictionary.getCount(); ++i)
-    {
-        QVERIFY(fontDictionary.getValue(i).isReference());
-    }
-
-    pdf::PDFDocument document = documentBuilder.build();
-
-    std::function<void(const pdf::PDFObject&, bool)> verifyNoNestedStreams = [&](const pdf::PDFObject& object, bool isTopLevel)
-    {
-        QVERIFY(!object.isStream() || isTopLevel);
-
-        const pdf::PDFDictionary* dictionary = nullptr;
-        if (object.isDictionary())
-        {
-            dictionary = object.getDictionary();
-        }
-        else if (object.isStream())
-        {
-            dictionary = object.getStream()->getDictionary();
-        }
-
-        if (dictionary)
-        {
-            for (size_t i = 0; i < dictionary->getCount(); ++i)
-            {
-                verifyNoNestedStreams(dictionary->getValue(i), false);
-            }
-        }
-
-        if (object.isArray())
-        {
-            const pdf::PDFArray* array = object.getArray();
-            for (size_t i = 0; i < array->getCount(); ++i)
-            {
-                verifyNoNestedStreams(array->getItem(i), false);
-            }
-        }
-    };
-
-    const auto& objects = document.getStorage().getObjects();
-    for (const auto& entry : objects)
-    {
-        verifyNoNestedStreams(entry.object, true);
-    }
 }
 
 // ----------------------------------------------------------------------------
@@ -3108,44 +2970,38 @@ void FontEncodingTest::test_tounicode_lookup_first_entry()
                             "2 beginbfrange\n<10> <30> <0100>\n<20> <7E> <0020>\nendbfrange\n"
                             "5 beginbfchar\n<0042> <00660066>\n<41> <0058>\n<42> <00660069>\n<0005> <005A>\n<42> <0066006C>\nendbfchar\n";
 
-    const pdf::PDFFontCMap parsedCMap = pdf::PDFFontCMap::createFromData(data);
+    const pdf::PDFFontCMap cmap = pdf::PDFFontCMap::createFromData(data);
 
-    // The same answers after a serialization (the font cache of the predefined CMaps keeps them so)
-    const pdf::PDFFontCMap deserializedCMap = pdf::PDFFontCMap::deserialize(parsedCMap.serialize());
+    // 0x25 is in both ranges: the range of the first code 10 is first
+    QCOMPARE(cmap.getToUnicode(0x25, 1), QChar(0x0115));
+    QCOMPARE(cmap.getToUnicode(0x25, 0), QChar(0x0115));
+    QCOMPARE(cmap.getToUnicodeText(0x25, 0), QString(QChar(0x0115)));
 
-    for (const pdf::PDFFontCMap* cmap : { &parsedCMap, &deserializedCMap })
-    {
-        // 0x25 is in both ranges: the range of the first code 10 is first
-        QCOMPARE(cmap->getToUnicode(0x25, 1), QChar(0x0115));
-        QCOMPARE(cmap->getToUnicode(0x25, 0), QChar(0x0115));
-        QCOMPARE(cmap->getToUnicodeText(0x25, 0), QString(QChar(0x0115)));
+    // 0x35 is in the second range only
+    QCOMPARE(cmap.getToUnicode(0x35, 1), QChar(0x0035));
 
-        // 0x35 is in the second range only
-        QCOMPARE(cmap->getToUnicode(0x35, 1), QChar(0x0035));
+    // 0x41 is in the second range and in its own entry: the range is first (first code 20)
+    QCOMPARE(cmap.getToUnicode(0x41, 1), QChar('A'));
+    QCOMPARE(cmap.getToUnicodeText(0x41, 0), QStringLiteral("A"));
 
-        // 0x41 is in the second range and in its own entry: the range is first (first code 20)
-        QCOMPARE(cmap->getToUnicode(0x41, 1), QChar('A'));
-        QCOMPARE(cmap->getToUnicodeText(0x41, 0), QStringLiteral("A"));
+    // 0x05: no one-byte entry, the two-byte one for any byte count, nothing for one byte
+    QCOMPARE(cmap.getToUnicode(0x05, 0), QChar('Z'));
+    QCOMPARE(cmap.getToUnicode(0x05, 2), QChar('Z'));
+    QVERIFY(cmap.getToUnicode(0x05, 1).isNull());
 
-        // 0x05: no one-byte entry, the two-byte one for any byte count, nothing for one byte
-        QCOMPARE(cmap->getToUnicode(0x05, 0), QChar('Z'));
-        QCOMPARE(cmap->getToUnicode(0x05, 2), QChar('Z'));
-        QVERIFY(cmap->getToUnicode(0x05, 1).isNull());
+    // Codes of no entry
+    QVERIFY(cmap.getToUnicode(0x0F, 0).isNull());
+    QVERIFY(cmap.getToUnicode(0x7F, 1).isNull());
+    QVERIFY(cmap.getToUnicodeText(0x7F, 0).isEmpty());
 
-        // Codes of no entry
-        QVERIFY(cmap->getToUnicode(0x0F, 0).isNull());
-        QVERIFY(cmap->getToUnicode(0x7F, 1).isNull());
-        QVERIFY(cmap->getToUnicodeText(0x7F, 0).isEmpty());
+    // The texts of 0x42: the first one of the CMap of one byte for one byte and for any byte
+    // count, the one of two bytes for two bytes
+    QCOMPARE(cmap.getToUnicodeText(0x42, 1), QStringLiteral("fi"));
+    QCOMPARE(cmap.getToUnicodeText(0x42, 0), QStringLiteral("fi"));
+    QCOMPARE(cmap.getToUnicodeText(0x42, 2), QStringLiteral("ff"));
 
-        // The texts of 0x42: the first one of the CMap of one byte for one byte and for any byte
-        // count, the one of two bytes for two bytes
-        QCOMPARE(cmap->getToUnicodeText(0x42, 1), QStringLiteral("fi"));
-        QCOMPARE(cmap->getToUnicodeText(0x42, 0), QStringLiteral("fi"));
-        QCOMPARE(cmap->getToUnicodeText(0x42, 2), QStringLiteral("ff"));
-
-        // The character of 0x42 is the one of the second range, which is before the entry <42>
-        QCOMPARE(cmap->getToUnicode(0x42, 1), QChar('B'));
-    }
+    // The character of 0x42 is the one of the second range, which is before the entry <42>
+    QCOMPARE(cmap.getToUnicode(0x42, 1), QChar('B'));
 }
 
 QTEST_MAIN(FontEncodingTest)

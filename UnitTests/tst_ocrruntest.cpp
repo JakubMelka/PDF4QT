@@ -52,6 +52,7 @@
 #include "pdfocrruntime.h"
 #include "pdfocrsettings.h"
 #include "pdfocrtextlayerwriter.h"
+#include "testocrengine.h"
 
 #include <QtTest>
 #include <QBuffer>
@@ -75,7 +76,7 @@ using namespace pdf;
 
 /// The test engine under the identifier of the engine with managed models: the planning and the
 /// preparation check the models of the runtime for it, the recognition is the test engine's
-class OCRRunManagedEngineFactory : public PDFOCRTestEngineFactory
+class OCRRunManagedEngineFactory : public pdftest::TestOcrEngineFactory
 {
 public:
     virtual QString getIdentifier() const override { return QStringLiteral("tesseract"); }
@@ -286,7 +287,7 @@ private:
     /// language "err" in the configuration of the page makes it an error of the page.
     void setHandler();
 
-    std::shared_ptr<PDFOCRTestEngineFactory> m_testEngine;
+    std::shared_ptr<pdftest::TestOcrEngineFactory> m_testEngine;
     QTemporaryDir m_temporaryDirectory;
     std::atomic<int> m_entered = { 0 };
     std::atomic<int> m_left = { 0 };
@@ -303,13 +304,13 @@ int OCRRunTest::timeout(int milliseconds)
 void OCRRunTest::initTestCase()
 {
     QVERIFY(m_temporaryDirectory.isValid());
-    m_testEngine = std::make_shared<PDFOCRTestEngineFactory>();
+    m_testEngine = std::make_shared<pdftest::TestOcrEngineFactory>();
     PDFOCREngineRegistry::getInstance()->registerFactory(m_testEngine);
 }
 
 void OCRRunTest::cleanupTestCase()
 {
-    PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER));
+    PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
 }
 
 void OCRRunTest::init()
@@ -593,7 +594,7 @@ PDFOCRRunPlanInput OCRRunTest::createValidInput()
     PDFOCRRunPlanInput input;
     input.ticket.revision = 1;
     input.ticket.document = PDFDocumentPointer(new PDFDocument());
-    input.configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    input.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     input.configuration.languages = { QStringLiteral("eng") };
     input.isEngineAvailable = true;
     input.usesManagedModels = false;
@@ -619,7 +620,7 @@ PDFOCRRunPageInput OCRRunTest::createPage(PDFInteger pageIndex, PDFOCRPageConten
 PDFOCRConfiguration OCRRunTest::createConfiguration(int workerCount)
 {
     PDFOCRConfiguration configuration;
-    configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     configuration.languages = { QStringLiteral("eng") };
     configuration.workerCount = workerCount;
     configuration.detectBlankPages = false;
@@ -1366,7 +1367,7 @@ void OCRRunTest::languageListWithoutManagedModels()
     configuration.languages = { QStringLiteral("eng") };
 
     // The test engine determines its languages itself: no list, no manager
-    configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     PDFOCRLanguageListData data = PDFOCRLanguageList::create(&manager, configuration);
     QVERIFY(data.outcome.isDone());
     QVERIFY(!data.hasManagedModels);

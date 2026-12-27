@@ -172,13 +172,10 @@ public:
 
     /// \param transport The transport of the requests (null = none: every request fails with NoTransport)
     /// \param timeoutMilliseconds The time limit of the whole exchange (a test scales TIMEOUT_MILLISECONDS
-    ///        by PDF4QT_TEST_TIMEOUT_FACTOR; the old applications give the timeout of their settings);
+    ///        by PDF4QT_TEST_TIMEOUT_FACTOR);
     ///        0 or less = TIMEOUT_MILLISECONDS
     PDFTimestampClient(std::shared_ptr<const PDFTimestampTransport> transport, int timeoutMilliseconds);
     ~PDFTimestampClient();
-
-    /// The time limit of the whole exchange of a request in milliseconds
-    int getTimeoutMilliseconds() const { return m_timeoutMilliseconds; }
 
     /// The client of the application: the network transport over its own QNetworkAccessManager in
     /// the thread of the run (package P1b)

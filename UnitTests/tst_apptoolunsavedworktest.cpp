@@ -30,6 +30,7 @@
 #include "appasyncdialogs.h"
 #include "apptoolshellfixture.h"
 #include "contenttestdocuments.h"
+#include "testocrengine.h"
 #include "testunsavedwork.h"
 
 #include "pdfappcommand.h"
@@ -187,7 +188,7 @@ private:
     static void addTools();
     static int timeout() { return 30000 * Fixture::getTimeoutFactor(); }
 
-    std::shared_ptr<pdf::PDFOCRTestEngineFactory> m_engine;
+    std::shared_ptr<pdftest::TestOcrEngineFactory> m_engine;
     QTemporaryDir m_folder;
     static inline std::atomic<int> s_recognizedPages = 0;
     static inline std::atomic<bool> s_isRecognitionHeld = false;
@@ -201,7 +202,7 @@ void AppToolUnsavedWorkTest::initTestCase()
     QApplication::setStyle(new pdf::PDFWidgetStyle());
 
     // One line of two words on each page; a held recognition waits for the test, or for its stop
-    m_engine = std::make_shared<pdf::PDFOCRTestEngineFactory>();
+    m_engine = std::make_shared<pdftest::TestOcrEngineFactory>();
     m_engine->setRecognitionDelay(0);
     m_engine->setHandler([](const pdf::PDFOCRRecognitionInput& input, const pdf::PDFOperationControl* control)
     {
@@ -251,7 +252,7 @@ bool AppToolUnsavedWorkTest::recognize(const OpenedTool& opened, pdf::PDFInteger
     opened.ocrState()->setCheckedPages({ pageIndex });
     pdf::PDFOCRSession* session = opened.ocrState()->getSession();
     pdf::PDFOCRConfiguration configuration = session->getConfiguration();
-    configuration.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+    configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     configuration.languages = { QStringLiteral("eng") };
     configuration.workerCount = 1;
     configuration.detectBlankPages = false;

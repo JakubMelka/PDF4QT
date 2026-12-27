@@ -123,7 +123,7 @@ public:
 };
 
 /// The objects of the rendering of one document, which every page of a run shares (pointers, owned
-/// by the caller - PDFOutputPreviewEnvironment, the old dialog of the Editor plugin, PdfTool - for
+/// by the caller - PDFOutputPreviewEnvironment - for
 /// the whole time of the rendering). Threads: the pages are rendered in parallel; the caches, the
 /// color management and the activity of the layers are only read, the ink mapper is not changed
 /// after its spot colors are created.
@@ -214,7 +214,7 @@ public:
     static PDFOutputPreviewResult render(const PDFDocument* document, PDFInteger pageIndex, const PDFOutputPreviewSettings& settings, const PDFOperationControl* control);
 
     /// Renders and measures the page with the shared objects of a run (the one implementation of
-    /// Output Preview, Ink Coverage and PDFInkCoverageCalculator): the page as printing - its
+    /// Output Preview and Ink Coverage): the page as printing - its
     /// contents and the printed annotations (PDFTransparencyRenderer::processPrintedAnnotations) -
     /// by PDFTransparencyRenderer in the process color space (CMYK) with the spot inks of the ink
     /// mapper; the areas of the inks weighted by the tint and by the opacity (an ink painted with

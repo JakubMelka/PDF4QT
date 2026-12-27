@@ -75,23 +75,6 @@ public:
     virtual void handle(const PDFAppMcpToolInvocation& invocation) = 0;
 };
 
-/// Handler of a tool, which is not implemented yet (wave 0): every call is
-/// an execution error "not implemented in wave 0"
-class PDF4QTLIBAPPSHARED_EXPORT PDFAppMcpStubToolHandler : public PDFAppMcpToolHandler
-{
-public:
-    explicit PDFAppMcpStubToolHandler(QString toolName);
-
-    virtual QString getToolName() const override { return m_toolName; }
-    virtual void handle(const PDFAppMcpToolInvocation& invocation) override;
-
-    /// The text of the stub
-    static QString getNotImplementedText(const QString& actionId);
-
-private:
-    QString m_toolName;
-};
-
 }   // namespace pdf
 
 #endif // PDFAPPMCPTOOLHANDLER_H

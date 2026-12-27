@@ -29,7 +29,6 @@
 #include "pdfannotation.h"
 #include "pdfitemmodels.h"
 #include "pdfoptionalcontent.h"
-#include "pdfprogress.h"
 
 #include <QtTest>
 #include <QLayout>
@@ -57,20 +56,19 @@ private slots:
     void compilerServesRequestsOfIdleWorker();
     void compilerStoppedDuringCompilation();
     void activityDiesBeforeItsHolders();
+    void wheelUsesModifiersOfEvent();
 };
 
 struct DrawSpaceFixture
 {
     pdf::PDFDocument document;
     pdf::PDFCMSManager cms{nullptr};
-    pdf::PDFProgress progress{nullptr};
     pdf::PDFWidget widget{&cms, pdf::RendererEngine::QPainter, nullptr};
 
     explicit DrawSpaceFixture(pdf::PDFDocument doc, pdf::PageLayout pageLayout, QSize size) :
         document(std::move(doc))
     {
         widget.resize(size);
-        widget.getDrawWidgetProxy()->setProgress(&progress);
         widget.setDocument(pdf::PDFModifiedDocument(&document, nullptr), {});
         widget.getDrawWidgetProxy()->setPageLayout(pageLayout);
         settle();
@@ -561,6 +559,39 @@ void DrawSpaceTest::activityDiesBeforeItsHolders()
     QVERIFY(annotationManager.getOptionalActivity() == nullptr);
     QCOMPARE(row.data(Qt::CheckStateRole).toInt(), int(Qt::PartiallyChecked));
     QVERIFY(!model.setData(row, int(Qt::Unchecked), Qt::CheckStateRole));
+}
+
+void DrawSpaceTest::wheelUsesModifiersOfEvent()
+{
+    // The modifiers of the application are those of its last key event: after a shortcut with Ctrl, whose release
+    // went to another window, a notch of the wheel without Ctrl zoomed instead of scrolling
+    DrawSpaceFixture fixture(createDocument(4), pdf::PageLayout::OneColumn, QSize(600, 600));
+    fixture.widget.setSmoothWheelScrolling(false);
+    pdf::PDFDrawWidgetProxy* proxy = fixture.widget.getDrawWidgetProxy();
+    proxy->zoom(1.0);
+    fixture.settle();
+
+    QWidget* target = fixture.widget.getDrawWidget()->getWidget();
+    auto notch = [target](Qt::KeyboardModifiers modifiers)
+    {
+        const QPointF position(100, 100);
+        QWheelEvent event(position, target->mapToGlobal(position), QPoint(), QPoint(0, -QWheelEvent::DefaultDeltasPerStep), Qt::NoButton, modifiers, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(target, &event);
+    };
+    auto top = [proxy]() { return proxy->getSnapshot().items.front().rect.top(); };
+
+    QTest::keyClick(target, Qt::Key_Z, Qt::ControlModifier);
+    QVERIFY(QApplication::keyboardModifiers().testFlag(Qt::ControlModifier));
+    const qreal topBefore = top();
+    notch(Qt::NoModifier);
+    QCOMPARE(proxy->getZoom(), 1.0);
+    QVERIFY(top() < topBefore);
+
+    // Ctrl of the event zooms, whatever the application remembers
+    QTest::keyClick(target, Qt::Key_Z);
+    QVERIFY(!QApplication::keyboardModifiers().testFlag(Qt::ControlModifier));
+    notch(Qt::ControlModifier);
+    QCOMPARE(proxy->getZoom(), 1.0 / pdf::PDFDrawWidgetProxy::ZOOM_STEP);
 }
 
 QTEST_MAIN(DrawSpaceTest)

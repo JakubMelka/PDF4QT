@@ -27,8 +27,10 @@
 
 #include "appmcpfixture.h"
 #include "contenttestdocuments.h"
+#include "mcpdocsreference.h"
 #include "ocrlanguagestestnetwork.h"
 #include "ocrmodelfolderguard.h"
+#include "testocrengine.h"
 #include "xfatestsamples.h"
 
 #include "pdfappbuiltintools.h"
@@ -198,7 +200,7 @@ struct OcrEngineInput
 };
 
 /// The managed variant of the test engine: it takes the place of Tesseract, so its models are the ones of the manager
-class OcrManagedEngineFactory : public pdf::PDFOCRTestEngineFactory
+class OcrManagedEngineFactory : public pdftest::TestOcrEngineFactory
 {
 public:
     virtual QString getIdentifier() const override { return QStringLiteral("tesseract"); }
@@ -213,7 +215,7 @@ public:
     /// The word of the pages: it occurs in no text of the application
     static constexpr const char* SECRET_WORD = "quokkazebu";
 
-    explicit OcrTestEngine(std::shared_ptr<pdf::PDFOCRTestEngineFactory> factory = std::make_shared<pdf::PDFOCRTestEngineFactory>()) :
+    explicit OcrTestEngine(std::shared_ptr<pdftest::TestOcrEngineFactory> factory = std::make_shared<pdftest::TestOcrEngineFactory>()) :
         m_factory(std::move(factory)),
         m_previous(pdf::PDFOCREngineRegistry::getInstance()->getFactory(m_factory->getIdentifier()))
     {
@@ -253,7 +255,7 @@ public:
         return pages;
     }
 
-    pdf::PDFOCRTestEngineFactory* getFactory() const { return m_factory.get(); }
+    pdftest::TestOcrEngineFactory* getFactory() const { return m_factory.get(); }
 
     std::atomic<bool> isGated = false;          ///< A recognition waits (inside of its page) until it is false or canceled
     std::atomic<int> entered = 0;               ///< Recognitions which have started
@@ -332,7 +334,7 @@ private:
 
     mutable QMutex m_mutex;
     std::vector<OcrEngineInput> m_inputs;
-    std::shared_ptr<pdf::PDFOCRTestEngineFactory> m_factory;
+    std::shared_ptr<pdftest::TestOcrEngineFactory> m_factory;
     std::shared_ptr<pdf::PDFOCREngineFactory> m_previous;
 };
 
@@ -544,7 +546,7 @@ public:
 class OcrFixture
 {
 public:
-    explicit OcrFixture(const QString& engineId = QString::fromLatin1(pdf::PDFOCRTestEngineFactory::IDENTIFIER))
+    explicit OcrFixture(const QString& engineId = QString::fromLatin1(pdftest::TestOcrEngineFactory::IDENTIFIER))
     {
         pdf::PDFOCRConfiguration configuration;
         configuration.engineId = engineId;
@@ -2706,7 +2708,7 @@ void AppMcpConvertOcrTest::documentedCallsRun()
         const pdf::PDFMcpResourceDefinition* resource = pdf::PDFAppMcpContent::findStaticResource(QString::fromLatin1(uri));
         QVERIFY(resource);
         int callsOfFile = 0;
-        for (const pdf::PDFAppMcpDocumentedCall& documented : pdf::PDFAppMcpContent::extractCalls(QString::fromUtf8(resource->content)))
+        for (const pdftest::McpDocumentedCall& documented : pdftest::McpDocsReference::extractCalls(QString::fromUtf8(resource->content)))
         {
             QJsonObject arguments = documented.arguments;
             if (documented.toolName != QStringLiteral("convert") || arguments.value(QStringLiteral("action")).toString() != QStringLiteral("ocr"))

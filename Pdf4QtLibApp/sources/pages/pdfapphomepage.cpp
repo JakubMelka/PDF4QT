@@ -181,7 +181,6 @@ QWidget* PDFAppHomePage::createQuickActions(QWidget* parent)
 
     PDFAppGrid* grid = new PDFAppGrid(PDFAppHomePageHelper::TILE_MINIMUM_WIDTH, PDFAppHomePageHelper::TILE_COLUMNS, TILE_GAP, TILE_GAP, section);
     grid->setObjectName(QStringLiteral("tiles"));
-    m_tiles = grid;
 
     PDFQuickActionTile* openTile = new PDFQuickActionTile(tr("Open PDF"), tr("Browse and open a document"), QStringLiteral("folder-open"), PDFAccentHue::Blue, grid);
     openTile->setObjectName(QStringLiteral("tileOpen"));

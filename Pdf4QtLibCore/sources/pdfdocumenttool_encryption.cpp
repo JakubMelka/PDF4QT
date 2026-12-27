@@ -28,6 +28,7 @@
 #include "pdfexception.h"
 #include "pdfobjectutils.h"
 #include "pdfoperationcontrol.h"
+#include "pdfpkcs12reader.h"
 #include "pdfprogress.h"
 
 #include <QCryptographicHash>
@@ -273,10 +274,12 @@ public:
 
     /// The certificate of the run: the entry of the context, whose certificate has the fingerprint
     /// of the parameter (a locked entry is read by the password); its certificate in \p info.
-    /// \p isLockedEntry: an entry, whose certificate the password could not read, was skipped
-    static const PDFCertificateEntry* findCertificate(const PDFDocumentToolContext& context, const QString& fingerprint, const QString& password, PDFCertificateInfo* info, bool* isLockedEntry)
+    /// \p isLockedEntry: an entry, whose certificate the password could not read, was skipped;
+    /// \p isEncryptionUnsupported: all skipped ones have an encryption, which cannot be read here
+    static const PDFCertificateEntry* findCertificate(const PDFDocumentToolContext& context, const QString& fingerprint, const QString& password, PDFCertificateInfo* info, bool* isLockedEntry, bool* isEncryptionUnsupported)
     {
         *isLockedEntry = false;
+        *isEncryptionUnsupported = true;
         for (const PDFCertificateEntry& entry : context.userCertificates)
         {
             std::optional<PDFCertificateInfo> certificate;
@@ -286,8 +289,10 @@ public:
             }
             else
             {
-                certificate = PDFCertificateManager::readCertificate(entry.pkcs12, password);
+                bool isEntryUnsupported = false;
+                certificate = PDFCertificateManager::readCertificate(entry.pkcs12, password, &isEntryUnsupported);
                 *isLockedEntry = *isLockedEntry || !certificate;
+                *isEncryptionUnsupported = *isEncryptionUnsupported && (certificate || isEntryUnsupported);
             }
 
             if (certificate && Tool::getCertificateFingerprint(certificate->getCertificateData()) == fingerprint)
@@ -1037,11 +1042,12 @@ PDFSecurityHandlerFactory::SecuritySettings PDFDocumentToolEncryption::createSet
 
             PDFCertificateInfo info;
             bool isLockedEntry = false;
-            const PDFCertificateEntry* entry = Helper::findCertificate(context, fingerprint, settings.userPassword, &info, &isLockedEntry);
+            bool isEncryptionUnsupported = false;
+            const PDFCertificateEntry* entry = Helper::findCertificate(context, fingerprint, settings.userPassword, &info, &isLockedEntry, &isEncryptionUnsupported);
             if (!entry)
             {
                 // A file, which the password does not open, may be the chosen one (433:3972)
-                errorList.push_back(isLockedEntry ? PDFDocumentToolParameterError{ passwordParameter, tr("Invalid certificate or password.") }
+                errorList.push_back(isLockedEntry ? PDFDocumentToolParameterError{ passwordParameter, isEncryptionUnsupported ? PDFPkcs12Reader::getUnsupportedEncryptionText() : tr("Invalid certificate or password.") }
                                                   : PDFDocumentToolParameterError{ certificateParameter, tr("The chosen certificate is not available.") });
                 break;
             }
@@ -1059,11 +1065,11 @@ PDFSecurityHandlerFactory::SecuritySettings PDFDocumentToolEncryption::createSet
             }
             else
             {
-                unlocked = PDFCertificateManager::readCertificate(entry->pkcs12, settings.userPassword);
+                unlocked = PDFCertificateManager::readCertificate(entry->pkcs12, settings.userPassword, &isEncryptionUnsupported);
             }
             if (!unlocked || getCertificateFingerprint(unlocked->getCertificateData()) != fingerprint)
             {
-                errorList.push_back({ passwordParameter, tr("Invalid certificate or password.") });
+                errorList.push_back({ passwordParameter, isEncryptionUnsupported ? PDFPkcs12Reader::getUnsupportedEncryptionText() : tr("Invalid certificate or password.") });
                 break;
             }
             settings.certificate.info = *unlocked;
@@ -1171,7 +1177,7 @@ PDFDocumentToolEncryption::Change PDFDocumentToolEncryption::changeEncryption(co
         PDFObjectStorage storage = *builder.getStorage();
 
         // R5-10: no stream keeps a crypt filter of the old encryption
-        change.removedCryptFilters = Helper::removeCryptFilters(&storage);
+        Helper::removeCryptFilters(&storage);
 
         if (isEncryption)
         {
@@ -1183,13 +1189,13 @@ PDFDocumentToolEncryption::Change PDFDocumentToolEncryption::changeEncryption(co
                 change.error = tr("The document is nested too deeply, its attachments cannot all be found. Nothing was encrypted.");
                 return change;
             }
-            change.typedEmbeddedFiles = Helper::setEmbeddedFileTypes(&storage, embeddedFiles);
+            Helper::setEmbeddedFileTypes(&storage, embeddedFiles);
             change.embeddedFiles = int(embeddedFiles.size());
 
             // File attachments only: the strings stay in the clear, the checksums of the attachments go
             if (settings.encryptContents == PDFSecurityHandlerFactory::EmbeddedFiles)
             {
-                change.removedCheckSums = Helper::removeEmbeddedFileCheckSums(&storage, embeddedFiles);
+                Helper::removeEmbeddedFileCheckSums(&storage, embeddedFiles);
             }
         }
 

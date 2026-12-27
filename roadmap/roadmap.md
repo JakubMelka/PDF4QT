@@ -9,9 +9,9 @@ What is planned for PDF4QT: the work that remains before the release of the unif
 | Priority | Task | What it brings | State | Depends on |
 | --- | --- | --- | --- | --- |
 | P1 | [Final checks of all tools](#final-checks) | Memory and thread checks on Windows and Linux, manual testing on real systems | Planned | Removal of the old applications |
-| P1 | [Removal of the old applications](#removal-of-the-old-applications) | One application instead of Editor, Viewer, PageMaster, Diff and LaunchPad | In progress | - |
+| P1 | [Removal of the old applications](#removal-of-the-old-applications) | One application instead of Editor, Viewer, PageMaster, Diff and LaunchPad | Done 2026-12-27 | - |
 | P1 | Security fixes ([SECURITY_TODO.md](SECURITY_TODO.md)) | Protection against damaged and hostile documents | Planned, some fixed | Removal of the old applications |
-| P1 | [Installers and file types](#installers-and-file-types) | Packages for Windows and Linux, association of the file types | Planned | Removal of the old applications |
+| P1 | [Installers and file types](#installers-and-file-types) | Packages for Windows and Linux, association of the file types | Built, to be tried on real systems | Removal of the old applications |
 | P1 | [Texts, help and videos](#texts-help-and-videos) | Consistent texts, ready to be translated, and real videos in place of the samples | Planned | - |
 | P1 | [Speed of the transparency renderer](transparency-renderer-speed.md) | *Output Preview*, *Ink Coverage* and the preview of *Edit Content* several times faster | Planned | - |
 | P1 | [Translation pipeline](#1-translation-pipeline) | Complete and current translations for every release | Planned | Texts |
@@ -74,24 +74,23 @@ The order matters: first the texts, then the update of the translations ([Transl
 All tools of the unified application are finished. Order:
 
 1. **Check of completeness:** every function of Editor, Viewer, PageMaster and Diff has its place in the unified application; what is missing is decided before the removal. *Done 2026-12-26: 544 functions compared, nothing prevents the removal. The small gaps are added before it, the others are in [Known defects and small tasks](#known-defects-and-small-tasks). Not taken over: files `.pagemaster`, bookmarks exported by the old Viewer, `--theme-light` / `--theme-dark` and the old default shortcuts. The release notes say it.*
-2. **One separate commit** removes the applications Editor, Viewer, PageMaster, Diff and LaunchPad, the library `Pdf4QtLibGui`, the plugins (`Pdf4QtEditorPlugins`, `PDFPlugin`) and what belongs to them: CMake targets, tests, documentation. The core, `Pdf4QtLibWidgets` and `PdfTool` stay. *Done 2026-12-27; the desktop files, the installers and the CI still name the old applications, they follow with the [packages](#installers-and-file-types).*
-3. **Cleaning of `Pdf4QtLibWidgets`:** the places marked `TODO(remove-old-apps)`, among them `PDFWidgetAnnotationManager::showSelectionMenu` and `showUnselectableAnnotationMenu`, which show a menu by `exec()` and are used only by the old applications. Then the deferred deletion ([arch/conventions.md](../arch/conventions.md)) also in this library, in place of its own lifetime guards. This changes the ownership of objects, so the lifetime tests and the memory checks run again after it.
+2. **One separate commit** removes the applications Editor, Viewer, PageMaster, Diff and LaunchPad, the library `Pdf4QtLibGui`, the plugins (`Pdf4QtEditorPlugins`, `PDFPlugin`) and what belongs to them: CMake targets, tests, documentation. The core, `Pdf4QtLibWidgets` and `PdfTool` stay. *Done 2026-12-27.*
+3. **Cleaning of `Pdf4QtLibWidgets`:** the places marked `TODO(remove-old-apps)`, among them `PDFWidgetAnnotationManager::showSelectionMenu` and `showUnselectableAnnotationMenu`, which show a menu by `exec()` and are used only by the old applications. Then the deferred deletion ([arch/conventions.md](../arch/conventions.md)) also in this library, in place of its own lifetime guards. This changes the ownership of objects, so the lifetime tests and the memory checks run again after it. *Done 2026-12-27, with the code which nothing used any more; `CodeGenerator` is gone and the viewer of JBIG2 is `Pdf4QtJbig2Viewer`.*
 4. **[SECURITY_TODO.md](SECURITY_TODO.md):** the items that concern only the old applications get the status *removed with the old applications*. They are not deleted.
 5. The remaining security fixes.
 
-Must not be lost: the language models of the text recognition downloaded by the old Editor. The unified application reads them from the same folder (`PDFOCRModelManager::getApplicationDataRoot`). The settings and the history of the old applications are not transferred. Version 1.6.0.0 stays in the history of the repository and in the published packages.
+Must not be lost: the language models of the text recognition downloaded by the old Editor. The unified application reads them from the same folder (`PDFOCRModelManager::getApplicationDataRoot`). The settings and the history of the old applications are not transferred. Projects `.pdf4qt-ocr` of the versions 1.7.0 to 1.7.2 still open, they are saved as `.ocrproj`. Version 1.6.0.0 stays in the history of the repository and in the published packages.
 
 ### Installers and file types
 
-Today no package can be built: the files of WiX, MSIX, Flatpak and AppImage and the workflow of the Windows installer still name the removed applications; `PDF4QT` runs from the build tree and has no installation rule.
+The packages of the unified application are built: MSI, MSIX and ZIP for Windows, AppImage and Flatpak for Linux. The package `.deb` is not made any more. Each package is checked by a script (`WixInstaller/check_package.py`, `cmake/CheckLinuxPackage.cmake`): its files, license texts, icons and names. No package has been installed on a real system yet.
 
 | Task | What to do | Priority |
 | --- | --- | --- |
-| Packages | Windows installer (WiX), Flatpak and AppImage with the unified application. Installation beside an older version, removal of the application, signing by [Release_Process.txt](../Release_Process.txt). | P1 |
-| Scanners in Flatpak | *Scan to PDF* is not available in the Flatpak package: the KDE SDK has no SANE, so `Pdf4QtScanner` is built without a backend. Add the modules `sane-backends`, `sane-airscan` (network scanners without a driver of the manufacturer) and `avahi` (search in the network) to the manifest, and the permissions `--device=usb` with `--device=all` for older versions of Flatpak (as NAPS2 does) and `--system-talk-name=org.freedesktop.Avahi`; then set `PDF4QT_SCANNER_REQUIRED=ON`. Only the bundled drivers work in Flatpak, never those installed in the system; the help should say it. To be tried with a real scanner, by USB and in the network. | P2 |
-| License texts | The dialog *Third-party notices* reads the license texts installed with the program, but only those of the text recognition and of the Adobe font metrics are installed. Six others are ready in `3rdparty_licenses`; the rest (Qt among them) is to be added, and all of them go to every package. | P1 |
-| Association of files | `.pdf`, `.pdfasm` (an assembly of *Manage Pages*) and `.ocrproj` (a project of *Recognize Text*). Windows: `MultiSelectModel=Player`, so that more selected files start one process. Linux: `%F` in the desktop file and MIME types of the two own formats. Verify that each of them opens by a double click. | P1 |
-| Identity of the application | `Pdf4QtApp/main.cpp` sets neither `QGuiApplication::setDesktopFileName` nor the icon of the window, and the executable has no icon resource on Windows. Without them the taskbar and the dock do not connect the window with its launcher. | P1 |
+| Trial on Windows | A clean Windows 10 and 11: installation, update from 1.7.2 (one PDF4QT stays, in `Program Files`), a double click on a PDF, `.pdfasm` and `.ocrproj` and on more selected files, removal. The same for the MSIX package. | P1 |
+| Trial on Linux | AppImage and Flatpak on X11 and Wayland: start, file dialogs, opening of the three file types, a USB and a network scanner in the Flatpak. The first run of the workflows on GitHub. | P1 |
+| Signing | The Windows packages by [Release_Process.txt](../Release_Process.txt). | P1 |
+| Flathub | New screenshots, the release entry and the manifest in the repository of Flathub; the reason for `runFullTrust` in the Microsoft Store. | P1 |
 
 ### Design
 
@@ -141,6 +140,7 @@ Today no package can be built: the files of WiX, MSIX, Flatpak and AppImage and 
 - **Appearance:** sharp small text, thin lines with automatic stroke adjustment, smooth downscaling of images and scans, gradients without banding.
 - **Speed:** a decision for each page - simple pages by the fast path, pages with transparency by the full one; tiles and a progressive preview for heavy pages; possibly the GPU.
 - **Speed of the existing transparency renderer:** a task of its own with a higher priority (P1), described step by step in [transparency-renderer-speed.md](transparency-renderer-speed.md).
+- **Inline images:** the abbreviation `/I` of `Indexed` inside a color space array (`/CS [/I /RGB 1 <...>]`, ISO 32000-2, Table 92) is refused (`pdfcolorspaces.cpp`).
 - **Faster decoding of images:** `PDFAbstractColorSpace::getImage` reads and converts each pixel separately; a black and white scan of 4368 x 6375 pixels takes almost 4 seconds, and *Stop* waits for it. An image with one component of at most 8 bits has at most 256 values: compute their colors once and copy them. The result must be the same pixel by pixel, also with `/Decode` and `/Indexed`.
 - **Consistency:** the same result on the screen, in print, in thumbnails and in exported pictures.
 - **Measurement:** a set of reference pages compared automatically with approved pictures, and a time budget for each page, so that every improvement and every regression is visible.
@@ -455,6 +455,8 @@ Wide lines, the spacing of glyphs and the decoding of images are in [High-qualit
 | **Unsupported requirements.** A document with `/Requirements` that the application does not support opens without a notice. | catalog of the document | P3 |
 | **Magnifier** is at most 400 px wide, the old one was up to 2,000 px. | `pdfappdocumentview.cpp` | P3 |
 | **Progress on the taskbar button** of Windows, as the old applications had. | `PDFAppMainWindow` | P3 |
+| **Finished functions without a button.** The storage can already change the order of the pinned files, folders and tools (a newly pinned item is always the last), return the styles of the annotations and the values of a tool to the defaults, and forget the scale that *Measure* remembers for a document. Only the user interface is missing. The order of the pinned items and the defaults of a tool help the most. After the release 2.0. | `PDFRecentRepository::setPinnedOrder`, `setPinnedLocationOrder`, `PDFToolRepository::setPinnedOrder`, `PDFAnnotationStyleRepository::resetAll`, `PDFToolParameterRepository::clearValues`, `PDFMeasureScaleRepository::removeDocumentScale` | P2 |
+| **Reduced motion on Linux.** The application follows the setting *Animation effects* of Windows, on Linux it always animates the indicators of progress. Read the setting of the desktop environment. After the release 2.0. | constructor of `PDFThemeManager` | P3 |
 | **Thumbnails** use the common pool of threads, so opening, saving and the tools wait for them. Give them their own pool, when a measurement shows that it can be felt. | `pdfappdocumentpanels_thumbnails.cpp` | P3 |
 
 ### Assistant (MCP)
@@ -496,11 +498,11 @@ Wide lines, the spacing of glyphs and the decoding of images are in [High-qualit
 Before the release:
 
 1. The **object streams**, which change how every file is written and repaired.
-2. **Removal of the old applications** with the cleaning of the libraries, then the **security fixes**, so that nothing is fixed in a code that goes away.
+2. **Removal of the old applications** with the cleaning of the libraries (done), then the **security fixes**, so that nothing is fixed in a code that goes away.
 3. **[Speed of the transparency renderer](transparency-renderer-speed.md)**, together with item 59 of the security fixes: both change the bitmaps of the groups.
 4. **Final checks** and the start of the manual testing.
 5. **Texts**, then the **Translation pipeline**: every release without it leaves more texts untranslated.
-6. **Installers and file types**, a beta, the release.
+6. The trial of the **installers** on real systems, a beta, the release.
 
 After it:
 

@@ -82,11 +82,57 @@
 #include <map>
 #include <memory>
 
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <tlhelp32.h>
+#endif
+
 /// Helper functions of the test
 class AppDataTestHelper
 {
 public:
     AppDataTestHelper() = delete;
+
+#ifdef Q_OS_WIN
+    /// The priorities of the threads of this process with the \p name, as the system knows them
+    static QList<int> getThreadPriorities(const QString& name)
+    {
+        QList<int> priorities;
+        const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if (snapshot == INVALID_HANDLE_VALUE)
+        {
+            return priorities;
+        }
+
+        THREADENTRY32 entry = { };
+        entry.dwSize = sizeof(entry);
+        for (BOOL isValid = Thread32First(snapshot, &entry); isValid; isValid = Thread32Next(snapshot, &entry))
+        {
+            if (entry.th32OwnerProcessID != GetCurrentProcessId())
+            {
+                continue;
+            }
+            if (const HANDLE thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ThreadID))
+            {
+                PWSTR description = nullptr;
+                if (SUCCEEDED(GetThreadDescription(thread, &description)))
+                {
+                    if (QString::fromWCharArray(description) == name)
+                    {
+                        priorities << GetThreadPriority(thread);
+                    }
+                    LocalFree(description);
+                }
+                CloseHandle(thread);
+            }
+        }
+        CloseHandle(snapshot);
+        return priorities;
+    }
+#endif
 
     /// Time factor of the waits (valgrind is slower)
     static int getTimeoutFactor()
@@ -305,11 +351,16 @@ public:
 
     pdf::PDFSessionRepository sessions() const { return pdf::PDFSessionRepository(database.get()); }
 
-    pdf::PDFToolRepository tools(qint64 time = 0) const
+    pdf::PDFDocumentToolUsage usage(qint64 time = 0) const
     {
-        pdf::PDFToolRepository repository(database.get());
-        repository.setCurrentTime(time);
-        return repository;
+        pdf::PDFDocumentToolUsage result(database.get());
+        result.setCurrentTime(time);
+        return result;
+    }
+
+    pdf::PDFToolRepository tools() const
+    {
+        return pdf::PDFToolRepository(database.get());
     }
 
     pdf::PDFToolCollectionRepository collections(qint64 time = 0) const
@@ -1226,7 +1277,7 @@ public:
                !pdftest::TestSessions::close(fixture.sessions(), { { files[0], 1 } }, 330).isError() && (sessionId = fixture.sessions().getSessions().front().id) > 0 &&
                !fixture.tools().setPinned(QStringLiteral("pages.merge"), true).isError() &&
                !fixture.tools().setPinned(QStringLiteral("optimize.compress"), true).isError() &&
-               !fixture.tools(340).recordUsage(QStringLiteral("pages.merge")).isError() && prepareCollections();
+               !fixture.usage(340).recordRun(QStringLiteral("pages.merge")).isError() && prepareCollections();
     }
 
     /// Collections of step 6 (review RT6): a custom collection, an override of a
@@ -1292,7 +1343,7 @@ public:
         operations["pinTool"] = [&]() { return fixture.tools().setPinned(QStringLiteral("review.compare"), true); };
         operations["unpinTool"] = [&]() { return fixture.tools().setPinned(QStringLiteral("pages.merge"), false); };
         operations["toolOrder"] = [&]() { return fixture.tools().setPinnedOrder({ QStringLiteral("optimize.compress"), QStringLiteral("pages.merge") }); };
-        operations["recordUsage"] = [&]() { return fixture.tools(1000).recordUsage(QStringLiteral("review.compare")); };
+        operations["recordUsage"] = [&]() { return fixture.usage(1000).recordRun(QStringLiteral("review.compare")); };
         operations["clearUsage"] = [&]() { return fixture.tools().clearUsage(); };
         operations["createCollection"] = [&]() { return fixture.collections(1000).createCollection(QStringLiteral("Gamma"), QStringLiteral("zap"), { QStringLiteral("pages.split") }); };
         operations["saveCustom"] = [&]()
@@ -1330,7 +1381,6 @@ public:
             return fixture.collections(1000).saveCollection(draft);
         };
         operations["deleteCollection"] = [&]() { return fixture.collections().deleteCollection(custom); };
-        operations["resetBuiltin"] = [&]() { return fixture.collections().resetBuiltin(QStringLiteral("prepare-for-print")); };
         operations["addToBuiltin"] = [&]() { return fixture.collections(1000).addTool(0, QStringLiteral("fix-a-scan"), QStringLiteral("pages.split")); };
         operations["addToCustom"] = [&]() { return fixture.collections(1000).addTool(custom, QString(), QStringLiteral("pages.split")); };
         operations["removeToDefault"] = [&]() { return fixture.collections(1000).setToolIncluded(0, QStringLiteral("extract-content"), QStringLiteral("pages.split"), false); };
@@ -1393,7 +1443,6 @@ void AppDataTest::repositoryFaults_data()
         { "saveOverride", { "abort:UPDATE:tool_collection", "abort:DELETE:tool_collection_item", "commit:tool_collection" } },
         { "saveDefault", { "abort:DELETE:tool_collection_item", "abort:DELETE:tool_collection", "commit:tool_collection" } },
         { "deleteCollection", { "abort:DELETE:tool_collection_item", "abort:DELETE:tool_collection", "commit:tool_collection", "read:tool_collection" } },
-        { "resetBuiltin", { "abort:DELETE:tool_collection_item", "abort:DELETE:tool_collection", "commit:tool_collection" } },
         { "addToBuiltin", { "abort:INSERT:tool_collection", "abort:INSERT:tool_collection_item", "commit:tool_collection" } },
         { "addToCustom", { "abort:UPDATE:tool_collection", "abort:DELETE:tool_collection_item", "commit:tool_collection_item" } },
         { "removeToDefault", { "abort:DELETE:tool_collection_item", "abort:DELETE:tool_collection", "commit:tool_collection" } },
@@ -2475,7 +2524,7 @@ void AppDataTest::hostileRows()
     QCOMPARE(int(usage.size()), 1);
     QCOMPARE(usage.front().toolId, QStringLiteral("optimize.compress"));
     QCOMPARE(usage.front().count, qint64(0));
-    QVERIFY(!fixture.tools().recordUsage(QStringLiteral("optimize.compress")).isError());
+    QVERIFY(!fixture.usage().recordRun(QStringLiteral("optimize.compress")).isError());
     QCOMPARE(fixture.tools().getUsage().front().count, qint64(1));
 
     // Clear history works over the hostile rows
@@ -2619,10 +2668,10 @@ void AppDataTest::tools()
     QCOMPARE(fixture.tools().getPinnedTools(), QStringList({ QStringLiteral("review.compare"), QStringLiteral("pages.merge") }));
 
     // Usage
-    QVERIFY(!fixture.tools(100).recordUsage(QStringLiteral("pages.merge")).isError());
-    QVERIFY(!fixture.tools(300).recordUsage(QStringLiteral("optimize.compress")).isError());
-    QVERIFY(!fixture.tools(200).recordUsage(QStringLiteral("pages.merge")).isError());
-    QVERIFY(fixture.tools().recordUsage(QStringLiteral("pages.unknown")).isError());
+    QVERIFY(!fixture.usage(100).recordRun(QStringLiteral("pages.merge")).isError());
+    QVERIFY(!fixture.usage(300).recordRun(QStringLiteral("optimize.compress")).isError());
+    QVERIFY(!fixture.usage(200).recordRun(QStringLiteral("pages.merge")).isError());
+    QVERIFY(fixture.usage().recordRun(QStringLiteral("pages.unknown")).isError());
 
     const std::vector<pdf::PDFToolUsage> usage = fixture.tools().getUsage();
     QCOMPARE(int(usage.size()), 2);
@@ -2637,7 +2686,7 @@ void AppDataTest::tools()
     QCOMPARE(fixture.tools().getUsedTools(), QStringList({ QStringLiteral("optimize.compress"), QStringLiteral("pages.merge") }));
 
     // A limit, which is reached after more than one tool
-    QVERIFY(!fixture.tools(400).recordUsage(QStringLiteral("review.compare")).isError());
+    QVERIFY(!fixture.usage(400).recordRun(QStringLiteral("review.compare")).isError());
     const std::vector<pdf::PDFToolUsage> limitedUsage = fixture.tools().getUsage(2);
     QCOMPARE(int(limitedUsage.size()), 2);
     QCOMPARE(limitedUsage[0].toolId, QStringLiteral("review.compare"));
@@ -2899,7 +2948,7 @@ void AppDataTest::notificationsOfAnotherConnection()
     qint64 id = 0;
     QVERIFY(!workspaces.saveWorkspace(QStringLiteral("W"), { { path, 1 } }, false, &id).isError());
     QVERIFY(!tools.setPinned(QStringLiteral("pages.merge"), true).isError());
-    QVERIFY(!tools.recordUsage(QStringLiteral("pages.merge")).isError());
+    QVERIFY(!pdf::PDFDocumentToolUsage(&writer).recordRun(QStringLiteral("pages.merge")).isError());
 
     const int timeout = 5000 * AppDataTestHelper::getTimeoutFactor();
     const QList<QPair<QString, QString>> expected =
@@ -3413,9 +3462,12 @@ void AppDataTest::thumbnailerStop()
         options.testDelay = 200;
         context->getThumbnailer()->setOptions(options);
         context->getThumbnailer()->requestThumbnails(paths);
+        QTRY_VERIFY_WITH_TIMEOUT(context->getDatabase()->getConnectionCount() > connections, 10000 * factor);
+
+        // Requested only now: on a loaded computer the delay would end during the wait
+        // for the connection
         context->getFolderInfo()->setTestDelay(200 * factor);
         context->getFolderInfo()->requestFolderInfo(directory.path());
-        QTRY_VERIFY_WITH_TIMEOUT(context->getDatabase()->getConnectionCount() > connections, 10000 * factor);
         QTRY_VERIFY_WITH_TIMEOUT(context->getFolderInfo()->getRunningCount() > 0, 10000 * factor);
 
         QPointer<pdf::PDFAppThumbnailer> thumbnailer = context->getThumbnailer();
@@ -3778,11 +3830,22 @@ void AppDataTest::abandonedWorkers()
     QTRY_VERIFY_WITH_TIMEOUT(fixture.thumbnailer->isRequestRunning(), 10000 * factor);
     QVERIFY(fixture.database->getConnectionCount() > connections);
 
+#ifdef Q_OS_WIN
+    const QString threadName = QStringLiteral("PDF4QT thumbnails");
+    QCOMPARE(AppDataTestHelper::getThreadPriorities(threadName), QList<int>{ THREAD_PRIORITY_BELOW_NORMAL });
+#endif
+
     QElapsedTimer timer;
     timer.start();
     QTest::ignoreMessage(QtWarningMsg, "The thumbnail worker did not stop in 100 ms, it is abandoned.");
     fixture.thumbnailer.reset();
     QVERIFY(timer.elapsed() < 1000 * factor);
+
+#ifdef Q_OS_WIN
+    // The stop raises the priority of the worker: on a loaded computer a worker with the
+    // low priority does not run and the closing waits in vain
+    QCOMPARE(AppDataTestHelper::getThreadPriorities(threadName), QList<int>{ THREAD_PRIORITY_NORMAL });
+#endif
 
     // The database can be used at once (the context closes it after the thumbnailer);
     // the abandoned worker ends by itself (its connection is closed with its thread)
@@ -4872,11 +4935,17 @@ void AppDataTest::toolCollectionRepository()
     QVERIFY(!repository.addTool(0, QStringLiteral("extract-content"), QStringLiteral("convert.ocr")).isError());
     const qint64 overrideId = repository.getBuiltinOverride(QStringLiteral("extract-content"))->id;
     QVERIFY(repository.deleteCollection(overrideId).isError());
-    QVERIFY(!repository.resetBuiltin(QStringLiteral("extract-content")).isError());
+    const pdf::PDFAppBuiltinToolCollection* extractContent = pdf::PDFAppBuiltinToolCollections::findCollection(QStringLiteral("extract-content"));
+    pdf::PDFToolCollectionDraft defaultDraft;
+    defaultDraft.builtinId = extractContent->getId();
+    defaultDraft.name = extractContent->getSourceName();
+    defaultDraft.toolIds = extractContent->getToolIds();
+    QVERIFY(!repository.saveCollection(defaultDraft).isError());
     QVERIFY(!repository.getBuiltinOverride(QStringLiteral("extract-content")));
     QCOMPARE(AppDataTestHelper::queryInteger(fixture.database.get(), "SELECT COUNT(*) FROM tool_collection_item WHERE collection_id NOT IN (SELECT id FROM tool_collection)"), qint64(0));
-    QVERIFY(!repository.resetBuiltin(QStringLiteral("extract-content")).isError());
-    QVERIFY(repository.resetBuiltin(QStringLiteral("unknown")).isError());
+    QVERIFY(!repository.saveCollection(defaultDraft).isError());
+    defaultDraft.builtinId = QStringLiteral("unknown");
+    QVERIFY(repository.saveCollection(defaultDraft).isError());
 
     // Delete a custom collection with its items; a missing one is an error
     QVERIFY(!repository.deleteCollection(id).isError());
@@ -5052,7 +5121,6 @@ void AppDataTest::toolCollectionEdges()
     QVERIFY(repository.setToolIncluded(0, QStringLiteral("no-such-collection"), QStringLiteral("pages.split"), true).isError());
     QVERIFY(repository.setToolIncluded(0, QString(), QStringLiteral("unknown.tool"), true).isError());
     QVERIFY(repository.setToolIncluded(424242, QString(), QStringLiteral("pages.split"), true).isError());
-    QVERIFY(repository.resetBuiltin(QStringLiteral("no-such-collection")).isError());
     QVERIFY(repository.deleteCollection(424242).isError());
     pdf::PDFToolCollectionDraft draft;
     draft.builtinId = QStringLiteral("no-such-collection");
@@ -5210,7 +5278,8 @@ void AppDataTest::toolCollectionNewerTools()
 
     const auto writeOverride = [&](bool isNewerToolAdded)
     {
-        QVERIFY(!repository.resetBuiltin(builtin.getId()).isError());
+        QVERIFY(AppDataTestHelper::execute(database, "DELETE FROM tool_collection_item WHERE collection_id IN (SELECT id FROM tool_collection WHERE builtin_id IS NOT NULL)"));
+        QVERIFY(AppDataTestHelper::execute(database, "DELETE FROM tool_collection WHERE builtin_id IS NOT NULL"));
         QVERIFY(!repository.addTool(0, builtin.getId(), extraTool).isError());
         const std::optional<pdf::PDFToolCollectionRow> row = repository.getBuiltinOverride(builtin.getId());
         QVERIFY(row);
@@ -5364,8 +5433,8 @@ void AppDataTest::toolUsageClear()
     // Clear of Recent tools (Q2): only the use is deleted - the pins, the collections
     // and the pairs stay
     DataFixture fixture;
-    QVERIFY(!fixture.tools(100).recordUsage(QStringLiteral("pages.merge")).isError());
-    QVERIFY(!fixture.tools(200).recordUsage(QStringLiteral("optimize.compress")).isError());
+    QVERIFY(!fixture.usage(100).recordRun(QStringLiteral("pages.merge")).isError());
+    QVERIFY(!fixture.usage(200).recordRun(QStringLiteral("optimize.compress")).isError());
     QVERIFY(!fixture.tools().setPinned(QStringLiteral("pages.merge"), true).isError());
     QVERIFY(!fixture.collections().createCollection(QStringLiteral("Mine"), QString(), { QStringLiteral("pages.merge") }).isError());
     QVERIFY(AppDataTestHelper::execute(fixture.database.get(), "INSERT INTO tool_pair(from_tool, to_tool, count, last_used) VALUES ('pages.merge', 'optimize.compress', 3, 1)"));
@@ -5382,7 +5451,7 @@ void AppDataTest::toolUsageClear()
 
     // A clear of an empty list, a failed clear keeps the rows
     QVERIFY(!fixture.tools().clearUsage().isError());
-    QVERIFY(!fixture.tools(300).recordUsage(QStringLiteral("review.compare")).isError());
+    QVERIFY(!fixture.usage(300).recordRun(QStringLiteral("review.compare")).isError());
     QVERIFY(AppDataFault::abortWrites(fixture.database.get(), QStringLiteral("DELETE"), QStringLiteral("tool_usage")));
     QVERIFY(fixture.tools().clearUsage().isError());
     QVERIFY(AppDataFault::clear(fixture.database.get()));
@@ -5781,10 +5850,13 @@ void AppDataTest::mcpRepository()
     QTRY_VERIFY(!spy.isEmpty());
     QCOMPARE(spy.last().value(0).toString(), pdf::PDFMcpRepository::getServerTopic());
 
-    QVERIFY(!repository.setServerState(QStringLiteral("first"), pdf::PDFMcpServerRowState::Running, 9000, QStringLiteral("http://192.168.1.24:9000/mcp")).isError());
+    QVERIFY(!repository.claimServer(QStringLiteral("first"), pid, 9000, pdf::PDFMcpServerRowState::Running, QStringLiteral("http://192.168.1.24:9000/mcp"), &claimed).isError());
+    QVERIFY(claimed);
     QCOMPARE(repository.getServer().state, pdf::PDFMcpServerRowState::Running);
     QCOMPARE(repository.getServer().port, 9000);
-    QVERIFY(repository.setServerState(QStringLiteral("first"), pdf::PDFMcpServerRowState::Running, 70000, QString()).isError());
+    QVERIFY(repository.claimServer(QStringLiteral("first"), pid, 70000, pdf::PDFMcpServerRowState::Running, QString(), &claimed).isError());
+    QVERIFY(!claimed);
+    QCOMPARE(repository.getServer().port, 9000);
 
     // Another live instance cannot claim it; the owner itself can
     pdf::PDFMcpRepository other(fixture.database.get());

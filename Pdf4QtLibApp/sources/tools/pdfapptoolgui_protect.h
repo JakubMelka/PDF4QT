@@ -47,7 +47,6 @@ class PDFAppCanvasDrawToken;
 class PDFAppToolChecklist;
 class PDFDrawWidgetProxy;
 class PDFKeyValueList;
-class PDFLabel;
 class PDFListView;
 class PDFTileRow;
 class PDFWidget;
@@ -187,7 +186,6 @@ private:
 
     QPointer<PDFAppToolPanelPopup> m_presetPanel;
     std::map<Preset, QPointer<PDFTileRow>> m_presetRows;
-    QPointer<PDFAppToolPanelHeader> m_leftHeader;
     QPointer<PDFKeyValueList> m_scanRows;
     QPointer<QWidget> m_editingContent;
     QPointer<QWidget> m_resultContent;
@@ -232,7 +230,6 @@ public:
     const std::set<QString>& getKeptIds() const { return m_keptIds; }
 
     void setFilter(Filter filter);
-    Filter getFilter() const { return m_filter; }
 
     /// The link of a row, nullptr for a caption or an invalid row
     const PDFDocumentLinkOperations::ExternalLink* getLink(int row) const;
@@ -319,7 +316,6 @@ public:
 private:
     void updateCanvas();
 
-    QPointer<PDFWidget> m_pdfWidget;
     QPointer<PDFDrawWidgetProxy> m_proxy;
     QPointer<QWidget> m_drawWidget;
     QPointer<PDFAppToolPageCaption> m_caption;  ///< Child of the canvas area, owned by the overlay (setOwner)
@@ -366,7 +362,6 @@ public:
     QToolButton* getSelectAllButton() const { return m_selectAllButton.data(); }
     QToolButton* getSelectNoneButton() const { return m_selectNoneButton.data(); }
     QToolButton* getShowButton() const;
-    PDFAppToolPanelPopup* getShowPanel() const { return m_showPanel.data(); }
     PDFTileRow* getFilterRow(Filter filter) const;
 
     /// Links, which are removed / kept

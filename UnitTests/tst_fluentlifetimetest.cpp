@@ -1011,7 +1011,6 @@ public:
         m_action = std::move(action);
         m_actionContext = context;
     }
-    bool hasAction() const { return static_cast<bool>(m_action); }
 
     /// Returns the number of the windows shown since the start of the test
     int getShownCount() const { return m_shownCount; }
@@ -1322,7 +1321,6 @@ public:
 
     QWidget* getWindow() const { return m_window.data(); }
     QWidget* getPage() const { return m_page.data(); }
-    QScrollArea* getScrollArea() const { return m_scrollArea.data(); }
     const QString& getId() const { return m_id; }
 
     /// Returns the widget at the path of indices of child widgets from the page

@@ -77,12 +77,10 @@ public:
     static constexpr int CARD_RADIUS = 12;
     static constexpr int FRAME_RADIUS = 8;
     static constexpr int NOTE_RADIUS = 10;
-    static constexpr int DOCK_TITLE_HEIGHT = 40;
     static constexpr int DOCK_BUTTON = 24;
     static constexpr int STATUS_ITEM_HEIGHT = 22;
     static constexpr int STATUS_BAR_HEIGHT = 28;
     static constexpr int TOOLBOX_TAB_HEIGHT = 36;
-    static constexpr int TITLE_BAR_HEIGHT = 32;
 
 private:
     static constexpr const char* SAVED_MARGINS = "_pdf4qt_containerMargins";

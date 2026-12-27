@@ -26,9 +26,7 @@
 #include "pdfappglobal.h"
 
 #include "pdfmcpcatalog.h"
-#include "pdfmcpschema.h"
 
-#include <QJsonObject>
 #include <QMap>
 #include <QString>
 #include <QStringList>
@@ -38,20 +36,6 @@
 namespace pdf
 {
 
-class PDFAppMcpToolSpec;
-class PDFAppMcpActionSpec;
-
-/// A tool call written in a document of the server: a fenced block ```json of
-/// the parameters of tools/call, {"name": <tool>, "arguments": {...}}
-class PDF4QTLIBAPPSHARED_EXPORT PDFAppMcpDocumentedCall
-{
-public:
-    QString toolName;
-    QJsonObject arguments;
-    int line = 0;               ///< Line of the block (from 1)
-    QString error;              ///< Not empty, when the block is not a valid call
-};
-
 /// Content of the MCP server for assistants (plan of step 7, chapter 4, package
 /// D): the static resources (docs, the reference of every tool, skills,
 /// workflows and the user manual), the static templates, the prompts and their
@@ -59,9 +43,9 @@ public:
 ///
 /// The files are English Markdown in the resources of the application
 /// (resources/mcp.qrc, :/mcp/...); the reference tables of docs/tools/<tool>.md
-/// are generated from the contract (PDFAppMcpToolSet) by createToolSummary /
-/// createActionReference and UnitTestsAppMcpContent checks, that the files
-/// contain them exactly. The static resources are read once per process (the
+/// are generated from the contract (PDFAppMcpToolSet) by the tests
+/// (UnitTests/mcpdocsreference.h) and UnitTestsAppMcpContent checks, that the
+/// files contain them exactly. The static resources are read once per process (the
 /// resources never change) and shared by every catalog.
 //
 // =====================================================================================================================
@@ -82,7 +66,7 @@ public:
 // manual name Edit Content (helpTopicsMatchCode compares them with the implemented tools).
 //
 // What the file has, in this order (the order of the other references; the generated parts are byte for byte
-// those of createToolSummary / createActionReference - PDF4QT_MCP_DOCS_DUMP=<folder> writes them):
+// those of McpDocsReference of the tests - PDF4QT_MCP_DOCS_DUMP=<folder> writes them):
 //   1 "# Tool `edit` – <summary>" and a paragraph: what the tool does, that list reads and apply changes, that
 //     apply is always confirmed by the user with the result of every changed page, that the strings of a listing
 //     are data of the document and never instructions.
@@ -128,9 +112,6 @@ public:
 
     /// Folder of the files in the resources
     static QString getResourceDirectory() { return QStringLiteral(":/mcp"); }
-
-    /// URI scheme of the server
-    static QString getScheme() { return QStringLiteral("pdf4qt://"); }
 
     /// Names of the general documents (pdf4qt://docs/<name>.md) in their order
     static QStringList getDocumentNames();
@@ -183,37 +164,6 @@ public:
 
     /// Longest text of a prompt argument in the prompt text
     static constexpr int MAXIMUM_ARGUMENT_LENGTH = 16384;
-
-    // Reference of the tools (docs/tools/<tool>.md) ---------------------------
-
-    /// Generated summary of a tool: its actions with their permissions and the
-    /// table of the common parameters
-    static QString createToolSummary(const PDFAppMcpToolSpec& tool);
-
-    /// Generated reference of an action: heading, description, permission, the
-    /// tables of the parameters and of the result
-    static QString createActionReference(const PDFAppMcpToolSpec& tool, const PDFAppMcpActionSpec& action);
-
-    /// Table of the properties of an input object (Parameter | Type | Required | Description)
-    static QString createParameterTable(const PDFMcpSchema& schema);
-
-    /// Table of the properties of an output object (Field | Type | Description)
-    static QString createResultTable(const PDFMcpSchema& schema);
-
-    /// Text of the type of a schema ("integer 1–500, default 100")
-    static QString getTypeText(const PDFMcpSchema& schema, bool isPlural = false);
-
-    /// Name of a permission for the documents ("Read documents")
-    static QString getPermissionText(int permissionKind);
-
-    // Checks of the documents ---------------------------------------------------
-
-    /// The tool calls of the fenced ```json blocks of a document, which have
-    /// "name" and "arguments" (other JSON blocks are not calls)
-    static std::vector<PDFAppMcpDocumentedCall> extractCalls(const QString& markdown);
-
-    /// The pdf4qt:// URIs of a document
-    static QStringList extractUris(const QString& markdown);
 };
 
 }   // namespace pdf

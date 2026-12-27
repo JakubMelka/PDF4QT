@@ -49,7 +49,6 @@ class PDFAppContext;
 class PDFAppParagraph;
 class PDFAppSectionHeader;
 class PDFAppSettingControl;
-class PDFLabel;
 class PDFSearchQuery;
 class PDFTag;
 
@@ -128,7 +127,6 @@ public:
     const QString& getAnchor() const { return m_anchor; }
 
     QString getTitle() const;
-    void setTitle(const QString& title);
     QString getDescription() const;
     void setDescription(const QString& description);
 
@@ -138,7 +136,6 @@ public:
 
     PDFAppParagraph* getTitleLabel() const { return m_titleLabel; }
     PDFAppParagraph* getDescriptionLabel() const { return m_descriptionLabel; }
-    PDFTag* getTag() const { return m_tag; }
 
     /// Words of the search of a custom row (English, the definition of a row has
     /// its keywords and option titles)
@@ -167,7 +164,6 @@ public:
 
     /// The row never has the divider (the flat warning row of the page AI
     /// 653:6658 directly below the row above it)
-    bool isDividerSuppressed() const { return m_isDividerSuppressed; }
     void setDividerSuppressed(bool suppressed);
 
     /// The control is below the texts (a narrow row)
@@ -234,9 +230,6 @@ public:
 
     /// The title and the hint (a language change)
     void setTexts(const QString& title, const QString& hint);
-
-    PDFAppSectionHeader* getHeader() const { return m_header; }
-    PDFAppCard* getCard() const { return m_card; }
 
     /// Layout of the group: the header (index 0), the card (index 1) and the widgets
     /// of insertWidget

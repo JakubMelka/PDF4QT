@@ -46,11 +46,6 @@ public:
     PDFDocumentToolAudioBookStream() = default;
     explicit PDFDocumentToolAudioBookStream(PDFDocumentTextFlow flow);
 
-    /// \param flow The items, which are read (PDFDocumentTextFlowEditor::createEditedTextFlow)
-    /// \param itemCount All items of the stream of the panel, also the skipped ones (the fact
-    ///        Items read "1,712 of 1,840", 341:11159)
-    PDFDocumentToolAudioBookStream(PDFDocumentTextFlow flow, qint64 itemCount);
-
     /// The state of the editor of the panel (its items with their Read / Skip, texts and order;
     /// no selection), the item count its items. Undo and Redo of the panel restore the editor from
     /// the value. Only the editor is kept (its original flow is shared by all copies of the editor):

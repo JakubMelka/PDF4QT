@@ -219,9 +219,6 @@ public:
     /// Written Files never deletes them, K46)
     const QStringList& getOverwrittenFiles() const { return m_overwrittenFiles; }
 
-    /// Text of the last reason, why a file was not written (empty = none)
-    const QString& getLastProblem() const { return m_lastProblem; }
-
 protected:
     /// What happens with \p fileName, whose file exists (\p isProtected: it must never be
     /// overwritten); the default is the policy, Ask = Skip. A subclass may ask the user; it
@@ -247,7 +244,6 @@ private:
     QStringList m_conflictFiles;
     QStringList m_overwrittenFiles;
     QSet<QString> m_reservedNames;      ///< Names of the run (begin) and the names written, keys
-    QString m_lastProblem;
 };
 
 /// How a run renders pages (PDF to Images, Black & White, the size estimate of PDF to Images; step

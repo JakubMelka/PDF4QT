@@ -401,16 +401,6 @@ int PDFAppToolMergePageView::getInnerWidth() const
     return qMax(1, viewport()->width() - 2 * CARD_PADDING_SIDE);
 }
 
-int PDFAppToolMergePageView::getColumns(int group) const
-{
-    if (group >= 0 && size_t(group) < m_layouts.size())
-    {
-        return m_layouts[size_t(group)].columns;
-    }
-    const QSize tile = getTileSize();
-    return qMax(1, (getInnerWidth() + TILE_GAP) / qMax(1, tile.width() + TILE_GAP));
-}
-
 int PDFAppToolMergePageView::getCalloutHeight(int group, int width) const
 {
     using Helper = PDFAppToolMergeViewHelper;

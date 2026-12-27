@@ -452,7 +452,7 @@ void OCRLanguagesTest::runtimeRefusals()
     // The entries the language manager changes the models by and their refusals in the order of the contract: the end
     // of the application first, then a recognition that is prepared or runs (an import and a removal are refused;
     // canceling a download and hiding a model are not), then a work of the manager that runs (Busy). Package LANG has
-    // built the entries: where K12's row saw NotBuiltYet, the entry starts now (its work is the row's temporary folder).
+    // built the entries: the entry starts now (its work is the row's temporary folder).
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     LanguagesTestRuntime test(directory.path());

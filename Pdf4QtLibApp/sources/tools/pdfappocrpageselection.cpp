@@ -355,7 +355,6 @@ PDFAppOcrPageSelection::PDFAppOcrPageSelection(PDFAppOcrWorkspace* workspace, PD
     PDFAppFlowLayout* chipLayout = new PDFAppFlowLayout(chipRow, 6, 6);
     QButtonGroup* chipGroup = new QButtonGroup(this);
     chipGroup->setExclusive(true);
-    m_chipGroup = chipGroup;
     const QString chipTexts[4] = { tr("All"), tr("Will be skipped"), tr("Attention"), tr("To review") };
     const char* chipNames[4] = { "ocrChipAll", "ocrChipSkipped", "ocrChipAttention", "ocrChipToReview" };
     for (int i = 0; i < 4; ++i)

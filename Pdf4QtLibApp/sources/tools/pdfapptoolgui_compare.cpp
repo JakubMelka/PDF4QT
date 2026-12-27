@@ -143,11 +143,6 @@ public:
         return QString::fromLatin1(text);
     }
 
-    static int toInt(PDFInteger value)
-    {
-        return int(qBound(PDFInteger(0), value, PDFInteger(std::numeric_limits<int>::max())));
-    }
-
     /// The range of all pages ("1-24", "1"; ASCII digits - the syntax of the range, the old Diff)
     static QString getAllPagesText(PDFInteger pageCount)
     {
@@ -330,7 +325,6 @@ PDFAppCompareColorRow::PDFAppCompareColorRow(const QString& name, const QColor& 
     custom->setAccessibleName(tr("Custom color of %1…").arg(name));
     connect(custom, &QAbstractButton::clicked, this, &PDFAppCompareColorRow::onCustomClicked);
     layout->addWidget(custom);
-    m_custom = custom;
     setAccessibleName(name);
 }
 
@@ -375,11 +369,6 @@ void PDFAppCompareColorRow::setColor(const QColor& color)
 PDFColorSwatch* PDFAppCompareColorRow::getSwatch(int index) const
 {
     return index >= 0 && index < int(m_swatches.size()) ? m_swatches[size_t(index)].data() : nullptr;
-}
-
-QAbstractButton* PDFAppCompareColorRow::getCustomButton() const
-{
-    return m_custom.data();
 }
 
 void PDFAppCompareColorRow::onSwatchClicked()
@@ -2968,7 +2957,6 @@ void PDFAppToolGUICompare::describeRightPanel(PDFAppToolPanelBuilder& builder)
 
     connectList();
     readViewSettings();
-    m_rightPanel = builder.getWidget();
     m_rightLayout = qobject_cast<QVBoxLayout*>(builder.getWidget()->layout());
 
     // 492:18158: "Two documents are compared"

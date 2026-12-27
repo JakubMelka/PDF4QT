@@ -62,9 +62,6 @@ public:
     virtual PDFAnnotationStyle getStyle(const QString& styleId, const PDFAnnotationStyle& defaultStyle) const override;
     virtual void setStyle(const QString& styleId, const PDFAnnotationStyle& style) override;
 
-    /// Error of the last write (an empty error after a successful one)
-    const PDFDatabaseError& getLastError() const { return m_lastError; }
-
     /// Repository of the rows
     PDFAnnotationStyleRepository getRepository() const { return PDFAnnotationStyleRepository(m_database); }
 
@@ -83,7 +80,6 @@ public:
 
     /// Destination type of the Link to page tool (XYZ - keeps the zoom - by default)
     DestinationType getPageLinkDestinationType(DestinationType defaultType = DestinationType::XYZ) const;
-    void setPageLinkDestinationType(DestinationType type);
 
     /// Text markup type used last (Highlight, Underline, Squiggly, StrikeOut)
     AnnotationType getLastMarkupType(AnnotationType defaultType = AnnotationType::Highlight) const;

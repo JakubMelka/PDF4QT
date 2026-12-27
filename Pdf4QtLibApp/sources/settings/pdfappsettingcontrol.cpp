@@ -163,7 +163,6 @@ PDFAppSettingControl::PDFAppSettingControl(PDFAppContext* context, const PDFSett
 
 PDFAppSettingControl::PDFAppSettingControl(PDFAppContext* context, const PDFSettingDefinition& definition, QWidget* parent, std::shared_ptr<PDFAppValueStore> store) :
     BaseClass(parent),
-    m_context(context),
     m_store(store ? std::move(store) : std::make_shared<PDFAppSettingsValueStore>(context)),
     m_definition(definition),
     m_kind(getKind(definition))

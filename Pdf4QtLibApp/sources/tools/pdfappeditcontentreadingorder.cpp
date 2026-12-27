@@ -329,7 +329,7 @@ void PDFAppEditContentReadingOrderService::recompute()
         return;
     }
 
-    // One pass over the items; the first getMaximumNumbers get a box (the union of the boxes of their objects as the
+    // One pass over the items; the first m_maximumNumbers get a box (the union of the boxes of their objects as the
     // content draws them now - the boxes of the frame of the selection)
     m_isShown = true;
     m_pageBox = PDFAppEditContentCardTools::getPageBox(context);

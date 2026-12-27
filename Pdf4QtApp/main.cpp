@@ -37,6 +37,7 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QIcon>
 #include <QTimer>
 #include <QWidget>
 
@@ -54,6 +55,11 @@ public:
         QCoreApplication::setOrganizationName(QStringLiteral("MelkaJ"));
         QCoreApplication::setApplicationName(QStringLiteral("PDF4QT"));
         QCoreApplication::setApplicationVersion(QStringLiteral(PDF4QT_PROJECT_VERSION));
+
+        // The name of the desktop file: the desktop environments of Linux connect the windows with
+        // their launcher by it. Windows does so by the path of PDF4QT.exe (or by the identity of the
+        // MSIX package), the application sets no AppUserModelID.
+        QGuiApplication::setDesktopFileName(QStringLiteral("io.github.JakubMelka.Pdf4qt"));
 
         // The first use of the system locale is made here, before any thread of the application starts
         pdf::PDFSysUtils::prepareSystemLocale();
@@ -104,6 +110,7 @@ int main(int argc, char* argv[])
 
     QApplication application(argc, argv);
     PDFAppMain::setApplicationProperties();
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/pdf4qtapp/app-icon.ico")));
 
     // Invalid arguments are shown in the window, never a crash
     const pdf::PDFAppCommandLine commandLine = pdf::PDFAppCommandLine::parse(QCoreApplication::arguments(), QDir::currentPath());

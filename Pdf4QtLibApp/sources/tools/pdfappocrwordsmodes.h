@@ -146,9 +146,6 @@ public:
     void setPage(PDFInteger pageIndex) { m_pageIndex = pageIndex; }
     PDFInteger getPageIndex() const { return m_pageIndex; }
 
-    /// The band is drawn (a drag runs) / the band waits for the text of its line
-    bool isDrawing() const { return m_start.has_value(); }
-
     /// The rectangle waiting for its text (the dialog is open), in the page space
     const std::optional<PDFOCRQuad>& getPendingQuad() const { return m_pendingQuad; }
     void setPendingQuad(const std::optional<PDFOCRQuad>& quad) { m_pendingQuad = quad; }
@@ -204,7 +201,6 @@ public:
 
     PDFLineEdit* getField() const { return m_field.data(); }
     QPushButton* getInsertButton() const { return m_insertButton.data(); }
-    QPushButton* getCancelButton() const { return m_cancelButton.data(); }
 
 private:
     void onTextChanged();

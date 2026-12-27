@@ -87,7 +87,6 @@ public:
     static constexpr int CHIP_HEIGHT = 21;
     static constexpr int CHIP_PADDING = 10;
     static constexpr int CHIP_GAP = 4;          ///< Between the chips, which have no room in one line
-    static constexpr int CHIP_FONT_SIZE = 11;
     static constexpr int RENDER_DELAY = 150;    ///< Rest after a zoom or a scroll before the pages are rendered again (ms)
     static constexpr int KEY_STEP = 16;         ///< A step of the arrows (Shift: 1 px)
     static constexpr qint64 MAXIMUM_PIXELS = 16 * 1024 * 1024;  ///< Largest area of the images of one result
@@ -211,7 +210,6 @@ private:
     /// Width of a chip of the text
     int getChipWidth(const QString& text) const;
 
-    QPointer<PDFWidget> m_pdfWidget;
     QPointer<PDFDrawWidgetProxy> m_proxy;
     QPointer<QWidget> m_canvasArea;
     QPointer<QWidget> m_drawWidget;

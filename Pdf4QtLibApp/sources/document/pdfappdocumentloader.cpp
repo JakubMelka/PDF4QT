@@ -50,7 +50,6 @@ public:
     bool isRefused = false;     ///< The password of the request is not tried (too long)
     QString password;
     int calls = 0;
-    bool isAsked = false;       ///< The reader has asked for a password
     bool isWrong = false;       ///< The password of the request was refused
 };
 
@@ -68,7 +67,6 @@ public:
     QString operator()(bool* ok) const
     {
         ++m_state->calls;
-        m_state->isAsked = true;
 
         if (m_state->hasPassword && !m_state->isRefused && m_state->calls == 1)
         {
@@ -213,9 +211,7 @@ PDFAppDocumentLoader::~PDFAppDocumentLoader()
 {
     // A running reading is dropped (the worker finishes alone, nothing waits)
     cancel();
-    PDFSecureMemory::clear(m_password);
     PDFSecureMemory::clear(m_pendingPassword);
-    m_password.clear();
     m_pendingPassword.clear();
 }
 
@@ -230,8 +226,6 @@ void PDFAppDocumentLoader::start(const QString& filePath)
     const QString canonicalPath = fileInfo.canonicalFilePath();
     m_filePath = canonicalPath.isEmpty() ? fileInfo.absoluteFilePath() : canonicalPath;
     m_data.clear();
-    m_password.clear();
-    m_hasPassword = false;
 
     PDFAppDocumentReading::Request request;
     request.filePath = m_filePath;
@@ -242,7 +236,7 @@ void PDFAppDocumentLoader::start(const QString& filePath)
     m_document->setLoading(m_filePath);
     if (guard && !PDFDeferredDeletion::isRetired(this))
     {
-        startReading(std::move(request), false);
+        startReading(std::move(request));
     }
 }
 
@@ -265,13 +259,11 @@ bool PDFAppDocumentLoader::startFromMemory(QByteArray data, const QString& title
 
     m_filePath.clear();
     m_data.clear();
-    m_password.clear();
-    m_hasPassword = false;
 
     PDFAppDocumentReading::Request request;
     request.data = std::move(data);
     request.isFromMemory = true;
-    startReading(std::move(request), false);
+    startReading(std::move(request));
     return true;
 }
 
@@ -288,35 +280,12 @@ bool PDFAppDocumentLoader::setPassword(const QString& password)
     request.hasPassword = true;
     request.password = password;
 
-    // Kept for a reload of the file, if it is accepted
-    m_password = password;
-    m_hasPassword = true;
-
     QPointer<PDFAppDocumentLoader> guard(this);
     m_document->setLoading(m_filePath);
     if (guard && !PDFDeferredDeletion::isRetired(this))
     {
-        startReading(std::move(request), false);
+        startReading(std::move(request));
     }
-    return true;
-}
-
-bool PDFAppDocumentLoader::reload()
-{
-    if (!m_document || isRunning() || !m_document->isReady() || m_document->getFilePath().isEmpty())
-    {
-        return false;
-    }
-
-    m_filePath = m_document->getFilePath();
-    m_data.clear();
-
-    PDFAppDocumentReading::Request request;
-    request.filePath = m_filePath;
-    request.hasPassword = m_hasPassword;
-    request.password = m_password;
-    request.isOpenWithoutAttachments = m_isAttachmentsLocked;
-    startReading(std::move(request), true);
     return true;
 }
 
@@ -327,19 +296,17 @@ bool PDFAppDocumentLoader::openWithoutAttachments()
         return false;
     }
 
-    // No password: the attachments stay encrypted (Q5.9 c); nothing is kept for a reload
+    // No password: the attachments stay encrypted (Q5.9 c)
     PDFAppDocumentReading::Request request;
     request.filePath = m_filePath;
     request.data = m_data;
     request.isOpenWithoutAttachments = true;
-    m_password.clear();
-    m_hasPassword = false;
 
     QPointer<PDFAppDocumentLoader> guard(this);
     m_document->setLoading(m_filePath);
     if (guard && !PDFDeferredDeletion::isRetired(this))
     {
-        startReading(std::move(request), false);
+        startReading(std::move(request));
     }
     return true;
 }
@@ -361,7 +328,7 @@ bool PDFAppDocumentLoader::unlockAttachments(const QString& password)
     m_pendingPassword = password;
     m_isAttachmentsPasswordWrong = false;
     m_isAttachmentsUnlock = true;
-    startReading(std::move(request), true);
+    startReading(std::move(request));
     return true;
 }
 
@@ -389,9 +356,8 @@ void PDFAppDocumentLoader::cancel()
     }
 }
 
-void PDFAppDocumentLoader::startReading(PDFAppDocumentReading::Request request, bool isReload)
+void PDFAppDocumentLoader::startReading(PDFAppDocumentReading::Request request)
 {
-    m_isReload = isReload;
     m_progress = std::make_shared<PDFProgressCounter>();
     request.progress = m_progress;
 
@@ -411,7 +377,7 @@ void PDFAppDocumentLoader::startReading(PDFAppDocumentReading::Request request, 
 
 void PDFAppDocumentLoader::onProgressTimeout()
 {
-    if (m_document && m_progress && !m_isReload)
+    if (m_document && m_progress && !m_isAttachmentsUnlock)
     {
         // -1 until the reader has started (no bar of an unknown length)
         const PDFProgressCounter::Snapshot snapshot = m_progress->snapshot();
@@ -448,15 +414,12 @@ void PDFAppDocumentLoader::onReadingFinished()
         // unlockAttachments (Q5.9 c): the document is replaced only by the right password; the
         // lock is lifted after the replacement (both emit - the state is set first)
         m_isAttachmentsUnlock = false;
-        QString password = m_pendingPassword;
         PDFSecureMemory::clear(m_pendingPassword);
         m_pendingPassword.clear();
         if (result.status == PDFAppDocumentReading::Status::Loaded && !result.isAttachmentsLocked)
         {
             // Only the lock of the attachments goes: a lock of the user stays (owner 2026-11-15)
             const bool isUserLocked = isLockedByUser(m_document);
-            m_password = password;
-            m_hasPassword = true;
             m_isAttachmentsLocked = false;
             m_document->reload(result.document, std::move(result.data), result.isEncrypted, result.isPagedXFA, result.restoration, result.restorationReasons);
             if (guard && !PDFDeferredDeletion::isRetired(this) && m_document && !isUserLocked)
@@ -468,7 +431,6 @@ void PDFAppDocumentLoader::onReadingFinished()
         {
             m_isAttachmentsPasswordWrong = result.status != PDFAppDocumentReading::Status::Failed;
         }
-        PDFSecureMemory::clear(password);
         if (guard && !PDFDeferredDeletion::isRetired(this))
         {
             Q_EMIT finished();
@@ -481,14 +443,7 @@ void PDFAppDocumentLoader::onReadingFinished()
     {
         case PDFAppDocumentReading::Status::Loaded:
             m_isAttachmentsLocked = result.isAttachmentsLocked;
-            if (m_isReload)
-            {
-                m_document->reload(result.document, std::move(result.data), result.isEncrypted, result.isPagedXFA, result.restoration, result.restorationReasons);
-            }
-            else
-            {
-                m_document->setLoaded(result.document, std::move(result.data), m_filePath, result.isEncrypted, result.isPagedXFA, result.restoration, result.restorationReasons);
-            }
+            m_document->setLoaded(result.document, std::move(result.data), m_filePath, result.isEncrypted, result.isPagedXFA, result.restoration, result.restorationReasons);
 
             // Opened without its attachments: nothing is saved, the encrypted
             // attachments are never written as if they were plain
@@ -500,21 +455,12 @@ void PDFAppDocumentLoader::onReadingFinished()
 
         case PDFAppDocumentReading::Status::PasswordRequired:
         case PDFAppDocumentReading::Status::PasswordWrong:
-        {
-            // The password is not kept, when it does not open the file
-            const bool isWrong = result.status == PDFAppDocumentReading::Status::PasswordWrong && !m_isReload;
-            m_password.clear();
-            m_hasPassword = false;
-            m_document->setPasswordRequired(m_filePath, isWrong);
+            m_document->setPasswordRequired(m_filePath, result.status == PDFAppDocumentReading::Status::PasswordWrong);
             break;
-        }
 
         case PDFAppDocumentReading::Status::Failed:
-            if (!m_isReload)
-            {
-                m_data.clear();
-                m_document->setFailed(m_filePath, result.errorMessage);
-            }
+            m_data.clear();
+            m_document->setFailed(m_filePath, result.errorMessage);
             break;
     }
 

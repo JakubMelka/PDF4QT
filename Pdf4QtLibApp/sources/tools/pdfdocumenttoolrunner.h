@@ -177,7 +177,6 @@ public:
     /// the same id (a password accepted, a reading finished) is never served by an old preview.
     /// A new generation drops the shown preview and computes the requested one again.
     void setInputGeneration(quint64 generation);
-    quint64 getInputGeneration() const { return m_inputGeneration; }
 
     /// Starts the computation of the tool on the current version. The parameters are
     /// normalized and validated by the tool. \returns false, when it cannot start

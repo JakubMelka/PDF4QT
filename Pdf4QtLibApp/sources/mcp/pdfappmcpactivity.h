@@ -157,10 +157,6 @@ public:
     /// All rows held in the memory (tests)
     size_t getRowCount() const { return m_rows.size(); }
 
-Q_SIGNALS:
-    /// Rows were written
-    void written();
-
 private:
     class Row
     {

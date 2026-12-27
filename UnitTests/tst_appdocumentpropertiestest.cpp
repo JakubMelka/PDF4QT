@@ -1885,7 +1885,7 @@ void AppDocumentPropertiesTest::linkHover()
 #endif
     QVERIFY(view->getStatusBar()->getMessage().endsWith(QStringLiteral(" · ") + pdf::PDFAppDocumentActionHandler::getEditClickModifierName() + QStringLiteral("+click to edit")));
     pdf::PDFWidgetAnnotationManager* annotationManager = view->getAnnotationManager();
-    QVERIFY(annotationManager && annotationManager->isLinksSelectable());
+    QVERIFY(annotationManager);
     annotationManager->setReadOnly(true);
     PropertiesTestHelper::sendMouse(drawWidget, QEvent::MouseMove, PropertiesTestHelper::pagePoint(view, QPointF(100, 108)), Qt::NoButton, Qt::NoButton);
     QTRY_COMPARE(handler->getHoverTitle(), QStringLiteral("Page 3"));
@@ -2283,25 +2283,15 @@ void AppDocumentPropertiesTest::linkClickDeferred()
     toolManager->setActiveTool(pdf::PDFToolManager::SelectTextTool);
     pdf::PDFSelectTextTool* selectTextTool = toolManager->getSelectTextTool();
     QVERIFY(selectTextTool->isActive());
-    QVERIFY(selectTextTool->isLinksClickable());
 
     const QPoint goTo = PropertiesTestHelper::pagePoint(view, QPointF(100, 108));
     const QPoint webLink = PropertiesTestHelper::pagePoint(view, QPointF(100, 148));
 
-    // The tool of the old applications takes the press on a link: no action, a selection
-    selectTextTool->setLinksClickable(false);
-    PropertiesTestHelper::sendMouse(drawWidget, QEvent::MouseMove, goTo, Qt::NoButton, Qt::NoButton);
-    PropertiesTestHelper::sendMouse(drawWidget, QEvent::MouseButtonPress, goTo, Qt::LeftButton, Qt::LeftButton);
-    PropertiesTestHelper::sendMouse(drawWidget, QEvent::MouseButtonRelease, goTo, Qt::LeftButton, Qt::NoButton);
-    QVERIFY(!handler->hasPendingAction());
-    fixture.settle();
-    QCOMPARE(view->getCurrentPageIndex(), pdf::PDFInteger(0));
-
     // The tool lets the click on a link through: the annotation manager follows it
     // (from the event loop) and no selection starts
-    selectTextTool->setLinksClickable(true);
-    selectTextTool->deselect();
     QVERIFY(!selectTextTool->hasSelection());
+    QCOMPARE(view->getCurrentPageIndex(), pdf::PDFInteger(0));
+    PropertiesTestHelper::sendMouse(drawWidget, QEvent::MouseMove, goTo, Qt::NoButton, Qt::NoButton);
     PropertiesTestHelper::sendMouse(drawWidget, QEvent::MouseButtonPress, goTo, Qt::LeftButton, Qt::LeftButton);
     PropertiesTestHelper::sendMouse(drawWidget, QEvent::MouseButtonRelease, goTo, Qt::LeftButton, Qt::NoButton);
     QVERIFY(handler->hasPendingAction());

@@ -126,7 +126,7 @@ pdf::PDFDocumentToolResult OwnTabTestTool::execute(const pdf::PDFDocumentToolCon
     }
     if (progress)
     {
-        progress->start(1, pdf::ProgressStartupInfo());
+        progress->start(1);
         progress->step();
         progress->finish();
     }

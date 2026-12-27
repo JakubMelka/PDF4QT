@@ -3810,11 +3810,6 @@ bool ToolPagesLifetimeSteps::confirmDialog(ToolPagesLifetimeRun& run, pdf::PDFAp
     return ToolPagesLifetimeHelper::confirmDialog(run, dialog);
 }
 
-bool ToolPagesLifetimeSteps::clickTile(const ToolPagesLifetimeRun& run, int page, Qt::KeyboardModifiers modifiers)
-{
-    return ToolPagesLifetimeHelper::clickTile(run, page, modifiers);
-}
-
 QToolButton* ToolPagesLifetimeSteps::firstPanelButton(const ToolPagesLifetimeRun& run)
 {
     return ToolPagesLifetimeHelper::firstPanelButton(run);

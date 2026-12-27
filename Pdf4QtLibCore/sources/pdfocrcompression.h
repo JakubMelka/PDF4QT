@@ -95,8 +95,8 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRCompressionSettings
 
     /// R12c-3: a lossy mode keeps what the preview of the tool Recognize Text cannot show
     /// (PDFOCRImageCompressor::MaximumLossyPixels, MaximumLossyPageImages). Not stored in the JSON:
-    /// set only by the callers of that tool (its write, its preview, its estimate); the old Editor,
-    /// PdfTool and the batch leave it off and compress as before.
+    /// set only by the callers of that tool (its write, its preview, its estimate); PdfTool
+    /// and the batch leave it off.
     bool keepsUnpreviewableImages = false;
 
     bool isEnabled() const { return mode != PDFOCRCompressionMode::Off; }
@@ -116,9 +116,6 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRCompressionSettings
     QStringList validate() const;
 
     static QString getModeName(PDFOCRCompressionMode mode);
-    static QString getModeDescription(PDFOCRCompressionMode mode);
-    static QString getBitonalEncodingName(PDFOCRBitonalEncoding encoding);
-    static QString getThresholdMethodName(PDFOCRThresholdMethod method);
 
     bool operator==(const PDFOCRCompressionSettings&) const = default;
 };
@@ -155,9 +152,6 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRCompressionImageResult
     qint64 originalBytes = 0;
     qint64 newBytes = 0;
     QString message;
-
-    static QString getActionName(Action action);
-    static QString getImageClassName(ImageClass imageClass);
 };
 
 /// Report of the compression
@@ -207,8 +201,8 @@ public:
     ///    compression (each counted once, in the order the page draws them - the list of the preview).
     /// Off and Lossless are not changed. R12c-3: the rule holds only for settings with
     /// keepsUnpreviewableImages - the callers of the tool Recognize Text (its write, its preview, its
-    /// estimate) set it; the old Editor, PdfTool and the batch do not (their lossy modes compress
-    /// such an image as before stage O4).
+    /// estimate) set it; PdfTool and the batch do not (their lossy modes compress such an
+    /// image too).
     static constexpr qint64 MaximumLossyPixels = 80000000;
     static constexpr int MaximumLossyPageImages = 1000;
 

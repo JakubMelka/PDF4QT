@@ -76,7 +76,7 @@ public:
     static PDFAppPermissionRequest createTool(const QString& toolId, std::vector<PDFSecurityHandler::Permission> permissions, QVariantMap parameters);
 };
 
-/// The permissions of an encrypted document in the new application - the one place of
+/// The permissions of an encrypted document in the application - the one place of
 /// every check (owner 2026-11-08, package O of step 2 of phase 2):
 ///
 /// - The rule (isAllowed): the security handler of the document (ISO 32000-2, 7.6.4.2,
@@ -84,8 +84,7 @@ public:
 ///   session (PDFAppDocument::unlockWithOwnerPassword), allows everything. A handler of
 ///   revision 2 is read by the table of revision 2 (bits 9 to 12 by bits 3, 4, 5 and 6,
 ///   SECURITY_TODO 31): the rule of the core, PDFSecurityHandler::isAllowedByRevision, which
-///   the merge and the check of a tool before its run use too; the old applications keep
-///   their rule.
+///   the merge and the check of a tool before its run use too.
 /// - The question (request): an action, which is not allowed, offers the owner password
 ///   (PDFAppPasswordDialog in its document mode), when the document can be unlocked
 ///   (canUnlock: the standard security handler, opened by the user password). A document
@@ -152,9 +151,6 @@ public:
 
     /// Plain words of a permission ("printing"), translated
     static QString getPermissionName(Permission permission);
-
-    /// Plain words of a permission ("printing"), English (MCP)
-    static QString getPermissionNameEnglish(Permission permission);
 
     /// The translated names of the permissions joined into a sentence part ("printing and copying text and images")
     static QString joinNames(const std::vector<Permission>& permissions);

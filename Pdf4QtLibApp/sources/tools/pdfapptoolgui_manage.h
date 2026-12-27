@@ -70,7 +70,6 @@ class PDFAppToolInputList;
 class PDFAppToolOutputFilesSection;
 class PDFAppToolPanelPopup;
 class PDFAppToolTileSizeMenu;
-class PDFMessageBox;
 class PDFTileRow;
 
 /// The GUI of Manage Pages (plan of step 3b of phase 2, chapter 2, 4.5, QB1 B, QB7 b, RB2, RB3;
@@ -295,7 +294,6 @@ public:
 
     /// Show document titles (387:14220): the titles of the documents instead of the file names
     void setDocumentTitlesShown(bool isShown);
-    bool areDocumentTitlesShown() const { return m_areDocumentTitlesShown; }
 
     // ------------------------------------------------------------ the assembly file (409:32023)
 
@@ -335,13 +333,11 @@ public:
     // ------------------------------------------------------------ state (tests)
 
     const PDFDocumentAssembly& getAssembly() const { return m_assembly; }
-    PDFAppToolInputList* getSourceList() const { return m_list.data(); }
     QString getInputOfSource(const QString& sourceId) const;
     PDFAppManageCanvas* getCanvas() const { return m_canvas.data(); }
     PDFAppManageSourcesPanel* getSourcesPanel() const { return m_sourcesPanel.data(); }
     PDFAppManageResultPanel* getResultPanel() const { return m_resultPanel.data(); }
     PDFAppToolOutputFilesSection* getOutputFiles() const { return m_outputFiles.data(); }
-    PDFAppToolTileSizeMenu* getTileSizeMenu() const { return m_tileSizeMenu.data(); }
     PDFAppManageDialog* getDialog() const { return m_dialog.data(); }
     PDFAppDocumentChoiceDialog* getCloseDialog() const { return m_closeDialog.data(); }
     PDFAppManageSourcesDialog* getSourcesDialog() const { return m_sourcesDialog.data(); }
@@ -351,7 +347,6 @@ public:
     PDFTileRow* getPanelRow(const QString& name) const;
     QAction* getKeyAction(const QString& name) const;
     const QString& getStatusNote() const { return m_statusNote; }
-    const std::set<PDFObjectReference>& getNewTargetPages() const { return m_newTargetPages; }
 
 protected:
     virtual bool eventFilter(QObject* watched, QEvent* event) override;
@@ -427,6 +422,10 @@ private:
     QString getSourceDisplayName(int sourceIndex) const;
     void openAddPagesDialog(const QString& sourceKey, const QString& fileName, PDFInteger pageCount, bool isReplace);
     void openSourcesDialog(const PDFAppAssemblyLoadResult& result);
+
+    /// What of the opened file could not be opened as it was saved (PDFAppAssemblyLoadResult::problems, for example
+    /// pages, which are not in their file and went to Removed pages), in a message box (the last call)
+    void showLoadProblems(const PDFAppAssemblyLoadResult& result);
     void onSourcesDialogLocate(const QString& sourceId);
     void onLocateFileChosen(const QString& file);
     void onSourcesDialogOpenFromThere(const QString& sourceId);
@@ -495,7 +494,6 @@ private:
     void onEmptyStateAddFiles();
     void onEmptyStateAddDocument(const QString& documentId);
     void onEmptyStateOpenAssembly();
-    void onEmptyStateOpenRecent(const QString& filePath);
     void onLoaderLoaded(const pdf::PDFAppAssemblyLoadResult& result);
     void onRangeChosen(const pdf::PDFDocumentAssembly::SelectSettings& settings);
     void onBookmarksChosen(const pdf::PDFDocumentAssembly::RegroupSettings& settings);
@@ -573,7 +571,6 @@ private:
     std::map<QString, FileState> m_otherFileStates;     ///< The file states of the other instances of the undo history
     QString m_statusNote;
     quint64 m_documentVersion = 0;
-    int m_nextCheckpoint = 1;
 
     QPointer<PDFAppToolInputList> m_list;
     QPointer<PDFAppToolInputList> m_ownList;

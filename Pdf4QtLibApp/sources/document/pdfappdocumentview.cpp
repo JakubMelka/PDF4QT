@@ -56,7 +56,6 @@
 #include "pdfdrawspacecontroller.h"
 #include "pdfdrawwidget.h"
 #include "pdfexecutionpolicy.h"
-#include "pdfprogress.h"
 #include "pdfwidgetannotation.h"
 #include "pdfwidgetformmanager.h"
 #include "pdfwidgettool.h"
@@ -347,7 +346,6 @@ PDFAppDocumentView::PDFAppDocumentView(PDFAppContext* context, QWidget* parent) 
     // The installed profiles of the system are listed once per process (the cache
     // of the external profiles turned on by PDFAppContext)
     m_cmsManager = new PDFCMSManager(this);
-    m_progress = new PDFProgress(this);
 
     m_pdfWidget = new PDFWidget(m_cmsManager, RendererEngine::QPainter, m_canvasArea);
     m_pdfWidget->setObjectName(QStringLiteral("canvas"));
@@ -356,7 +354,6 @@ PDFAppDocumentView::PDFAppDocumentView(PDFAppContext* context, QWidget* parent) 
     m_sidebarWidth = PDFAppDocumentSidebar::DEFAULT_WIDTH;
 
     PDFDrawWidgetProxy* proxy = m_pdfWidget->getDrawWidgetProxy();
-    proxy->setProgress(m_progress);
 
     m_annotationManager = new PDFWidgetAnnotationManager(proxy, this);
     m_formManager = new PDFWidgetFormManager(proxy, this);
@@ -379,7 +376,7 @@ PDFAppDocumentView::PDFAppDocumentView(PDFAppContext* context, QWidget* parent) 
     }
 
     // Step 4: the controller of the annotations commits the changes of the engine
-    // and gives it the delegated user interface; the form and outline controllers
+    // and answers its requests for the user interface; the form and outline controllers
     // of the packages D and C
     m_annotationController = new PDFAppAnnotationController(this);
     m_formController = new PDFAppFormController(this);
@@ -1263,11 +1260,6 @@ QString PDFAppDocumentView::getPageLabel(PDFInteger pageIndex) const
     return label.isEmpty() ? QString::number(pageIndex + 1) : label;
 }
 
-int PDFAppDocumentView::getMagnifierRadius(int diameter)
-{
-    return qMax(diameter / 2, 1);
-}
-
 bool PDFAppDocumentView::hasPageLabels() const
 {
     const PDFDrawWidgetProxy* proxy = getProxy();
@@ -1468,14 +1460,8 @@ void PDFAppDocumentView::layoutInfoBars()
 
 // ------------------------------------------------------------------- colors
 
-void PDFAppDocumentView::updateViewColors()
+PDFViewColors PDFAppDocumentView::getThemeViewColors()
 {
-    PDFDrawWidgetProxy* proxy = getProxy();
-    if (!proxy)
-    {
-        return;
-    }
-
     // Colors of the theme, never of a palette (the palette of the application is
     // the violet leak color): the canvas bg/track (document-canvas 193:1256 and
     // 198:6240 - the white pages are seen on it), the selection of a text of a form
@@ -1489,6 +1475,18 @@ void PDFAppDocumentView::updateViewColors()
     colors.magnifierBorder = manager->getColor(PDFThemeColors::BorderStrong);
     colors.magnifierShadow = manager->getColor(PDFThemeColors::EffectShadow);
     PDFAppAnnotationController::applyThemeColors(colors);
+    return colors;
+}
+
+void PDFAppDocumentView::updateViewColors()
+{
+    PDFDrawWidgetProxy* proxy = getProxy();
+    if (!proxy)
+    {
+        return;
+    }
+
+    PDFViewColors colors = getThemeViewColors();
     if (m_presentation)
     {
         // The presentation is black in every theme, never a color of it: the surroundings of the page shine neither
@@ -1504,7 +1502,7 @@ void PDFAppDocumentView::updateViewColors()
     // fit zooms keep the margin free
     PDFPageDecoration decoration;
     decoration.margin = PAGE_MARGIN;
-    decoration.shadowColor = manager->getColor(PDFThemeColors::EffectShadow);
+    decoration.shadowColor = PDFThemeManager::getInstance()->getColor(PDFThemeColors::EffectShadow);
     decoration.shadowOffset = QPointF(0.0, PAGE_SHADOW_OFFSET_Y);
     decoration.shadowBlur = PAGE_SHADOW_BLUR;
     proxy->setPageDecoration(decoration);
@@ -1781,11 +1779,6 @@ QString PDFAppDocumentView::getCommandToolTip(const QString& commandId, bool isE
     // Undo and Redo of an open tool name its step (RB3 d); without a tool the target is null
     return formatCommandToolTip(m_context ? m_context->getCommandRegistry() : nullptr, commandId, m_userShortcuts, isEmptyWithoutShortcut,
                                 getToolUndoTitle(m_toolUndoTarget.data(), commandId));
-}
-
-QString PDFAppDocumentView::formatCommandToolTip(const PDFAppCommandRegistry* registry, const QString& commandId, const std::map<QString, QString>& userShortcuts, bool isEmptyWithoutShortcut)
-{
-    return formatCommandToolTip(registry, commandId, userShortcuts, isEmptyWithoutShortcut, QString());
 }
 
 QString PDFAppDocumentView::getToolUndoTitle(const PDFAppToolUndoTarget* target, const QString& commandId)
@@ -3247,11 +3240,8 @@ void PDFAppDocumentView::applySettings()
     // Magnifier (Settings › Viewing › Magnifier)
     if (PDFMagnifierTool* magnifier = m_toolManager->getMagnifierTool())
     {
-        // The setting is the diameter of the circle (magnifier 1234:164735 - 100 px),
-        // the tool takes its radius
-        // TODO(remove-old-apps): the tool takes the diameter, when the old Editor (its
-        // own setting is the radius) is gone
-        magnifier->setMagnifierSize(getMagnifierRadius(int(settings.getInteger(K::magnifierSize()))));
+        // The setting is the diameter of the circle (magnifier 1234:164735 - 100 px)
+        magnifier->setMagnifierSize(int(settings.getInteger(K::magnifierSize())));
         magnifier->setMagnifierZoom(settings.getReal(K::magnifierZoom()));
     }
 

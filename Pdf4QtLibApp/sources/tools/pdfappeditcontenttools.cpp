@@ -292,10 +292,9 @@ QCursor PDFAppEditContentTool::getCursor(const QPointF& scenePoint) const
     return QCursor(Qt::ArrowCursor);
 }
 
-void PDFAppEditContentTool::paint(QPainter* painter, const PDFAppEditContentToolPaintContext& paintContext) const
+void PDFAppEditContentTool::paint(QPainter* painter) const
 {
     Q_UNUSED(painter);
-    Q_UNUSED(paintContext);
 }
 
 QRectF PDFAppEditContentTool::getPreviewRectangle(qreal pixelSize) const
@@ -517,13 +516,7 @@ void PDFAppEditContentToolController::activateSelectTool()
 
 void PDFAppEditContentToolController::setMultiple(bool isMultiple)
 {
-    if (m_isMultiple == isMultiple)
-    {
-        return;
-    }
-
     m_isMultiple = isMultiple;
-    Q_EMIT multipleChanged(isMultiple);
 }
 
 void PDFAppEditContentToolController::finishGesture()
@@ -2303,12 +2296,12 @@ QCursor PDFAppEditContentSelectTool::getCursor(const QPointF& scenePoint) const
     return QCursor(Qt::ArrowCursor);
 }
 
-void PDFAppEditContentSelectTool::paint(QPainter* painter, const PDFAppEditContentToolPaintContext& paintContext) const
+void PDFAppEditContentSelectTool::paint(QPainter* painter) const
 {
     // Stage E4: the axis and the handles of the shading of the selection (the engine guards the painter state itself)
     if (m_shading->getTarget().hasHandles())
     {
-        m_shading->paint(painter, paintContext);
+        m_shading->paint(painter);
     }
 
     if (m_gesture != Gesture::RubberBand)

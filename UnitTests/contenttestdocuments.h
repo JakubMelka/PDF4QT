@@ -26,8 +26,7 @@
 // The test documents of the content editing (Edit Content, stage E0): the tests of the changes of
 // PDFPageContentProcessor and of the packages of the content tree, the operations, the text layout,
 // the structure, the commands and the round trip. The documents are built in memory from
-// hand-written objects and content streams, by the pattern createDocument(pageContent,
-// createResources) of tst_contenteditortest.cpp. Every number, which a test needs, is written
+// hand-written objects and content streams (createDocument). Every number, which a test needs, is written
 // in the comment of its function, so the expected values of a test are computed by hand from the
 // input and from ISO 32000-2, never taken from a run.
 //
@@ -45,6 +44,7 @@
 #include "pdfobject.h"
 
 #include <QByteArray>
+#include <QColorSpace>
 #include <QList>
 #include <QRectF>
 #include <QString>
@@ -1526,14 +1526,13 @@ public:
 
     /// The eight orientations of a 2 x 2 matrix with the entries 0, 1, -1 (four rotations, not
     /// mirrored and mirrored), each placed in a cell 50 x 100 of the page: the columns x 0, 50, 100,
-    /// 150, the rows y 0 and 100. "a b c d" of the cell i are orientationEntries()[4 i ... 4 i + 3]:
+    /// 150, the rows y 0 and 100. "a b c d" of the cells in this order:
     ///   1 0 0 1 (upright), -1 0 0 1 (mirrored left to right), 1 0 0 -1 (mirrored top to bottom),
     ///   -1 0 0 -1 (turned by 180 degrees), 0 1 -1 0 (turned by 90 degrees), 0 -1 1 0 (turned by
     ///   270 degrees), 0 1 1 0 and 0 -1 -1 0 (turned and mirrored).
     /// The old bug reports GE-413, GE-410 and GE-211 were images and texts turned
     /// or mirrored after an edit.
-    static inline std::vector<int> orientationEntries() { return { 1, 0, 0, 1, -1, 0, 0, 1, 1, 0, 0, -1, -1, 0, 0, -1, 0, 1, -1, 0, 0, -1, 1, 0, 0, 1, 1, 0, 0, -1, -1, 0 }; }
-
+    ///
     /// The samples of the image /Im1 of createImageOrientationsDocument: 2 x 2 pixels of
     /// DeviceRGB, 8 bits per component; the upper row red and green, the lower row blue and
     /// yellow (ISO 32000-2, 8.9.5.2: the first sample is the upper left corner of the unit square).
@@ -1809,6 +1808,393 @@ public:
             resources.addEntry(pdf::PDFInplaceOrMemoryString("Font"), createDictionaryObject({ { "F1", addStandardFontObject(builder, "Helvetica") } }));
             resources.addEntry(pdf::PDFInplaceOrMemoryString("Shading"), createDictionaryObject({ { "Sh1", std::move(shading) } }));
             resources.addEntry(pdf::PDFInplaceOrMemoryString("ColorSpace"), createDictionaryObject({ { "DefaultRGB", std::move(calRGB) } }));
+            return resources;
+        });
+    }
+
+    // ---------------------------------------------------------------------------------------
+    //  Documents of reported pages (the issues 204, 238 and 337): an editor of page contents
+    //  once changed how such a page is drawn
+    // ---------------------------------------------------------------------------------------
+
+    /// How the image of createPlacedImageDocument is drawn
+    enum class PlacedImageVariant
+    {
+        SoftMask,           ///< The image has a soft mask: the upper half is opaque, the lower half transparent
+        StencilMask,        ///< A stencil mask painted by black: the upper half paints
+        Form,               ///< The form /Fx1 (/Matrix [1 0 0 1 10 30]) draws the image
+        TilingPattern,      ///< A colored tiling pattern (one cell, /Matrix [1 0 0 1 10 30]) draws the image, as cairo writes it (issue 238)
+        RotatedTwice,       ///< Two rotations by 45 degrees: the matrix has values close to zero, but not zero
+        TransparentState    ///< Under an ExtGState (ca 0.2, CA 0.2, BM Multiply, AIS, op, OP, OPM 1) and the intent AbsoluteColorimetric
+    };
+
+    /// A page with an image of 4 x 4 pixels, the upper two rows red, the lower two blue (a stencil mask
+    /// of 4 x 4: the upper two rows paint), drawn on [10 30 90 70]: the middle of the upper half is
+    /// (50, 60), of the lower half (50, 40). RotatedTwice: turned by 90 degrees counterclockwise on
+    /// [30 10 70 90], the upper half of the image is the left half there: (40, 50) and (60, 50).
+    static inline pdf::PDFDocument createPlacedImageDocument(PlacedImageVariant variant)
+    {
+        QByteArray content = "q 80 0 0 40 10 30 cm /Im1 Do Q";
+        switch (variant)
+        {
+            case PlacedImageVariant::StencilMask:
+                content = "q 0 0 0 rg 80 0 0 40 10 30 cm /Im1 Do Q";
+                break;
+
+            case PlacedImageVariant::Form:
+                content = "q /Fx1 Do Q";
+                break;
+
+            case PlacedImageVariant::TilingPattern:
+                content = "q /Pattern cs /P1 scn 10 30 80 40 re f Q";
+                break;
+
+            case PlacedImageVariant::RotatedTwice:
+                content = "q 100 0 0 100 100 0 cm "
+                          "0.70710678118654746 0.70710678118654746 -0.70710678118654746 0.70710678118654746 0 0 cm "
+                          "0.70710678118654746 0.70710678118654746 -0.70710678118654746 0.70710678118654746 0 0 cm "
+                          "q 0.8 0 0 0.4 0.1 0.3 cm /Im1 Do Q Q";
+                break;
+
+            case PlacedImageVariant::TransparentState:
+                content = "q /GS0 gs /AbsoluteColorimetric ri 80 0 0 40 10 30 cm /Im1 Do Q";
+                break;
+
+            default:
+                break;
+        }
+
+        return createDocument(content, [variant](pdf::PDFDocumentBuilder* builder)
+        {
+            DictionaryEntries entries = { { "Type", pdf::PDFObject::createName("XObject") },
+                                          { "Subtype", pdf::PDFObject::createName("Image") },
+                                          { "Width", pdf::PDFObject::createInteger(4) },
+                                          { "Height", pdf::PDFObject::createInteger(4) } };
+            QByteArray data;
+            if (variant == PlacedImageVariant::StencilMask)
+            {
+                entries.push_back({ "ImageMask", pdf::PDFObject::createBool(true) });
+                entries.push_back({ "BitsPerComponent", pdf::PDFObject::createInteger(1) });
+                data = QByteArray::fromHex("0000ffff");
+            }
+            else
+            {
+                entries.push_back({ "ColorSpace", pdf::PDFObject::createName("DeviceRGB") });
+                entries.push_back({ "BitsPerComponent", pdf::PDFObject::createInteger(8) });
+                data = QByteArray::fromHex("ff0000").repeated(8) + QByteArray::fromHex("0000ff").repeated(8);
+            }
+            if (variant == PlacedImageVariant::SoftMask)
+            {
+                entries.push_back({ "SMask", addStreamObject(builder, { { "Type", pdf::PDFObject::createName("XObject") },
+                                                                        { "Subtype", pdf::PDFObject::createName("Image") },
+                                                                        { "Width", pdf::PDFObject::createInteger(4) },
+                                                                        { "Height", pdf::PDFObject::createInteger(4) },
+                                                                        { "ColorSpace", pdf::PDFObject::createName("DeviceGray") },
+                                                                        { "BitsPerComponent", pdf::PDFObject::createInteger(8) } }, QByteArray::fromHex("ffffffffffffffff0000000000000000")) });
+            }
+
+            pdf::PDFObject xObjects = createDictionaryObject({ { "Im1", addStreamObject(builder, std::move(entries), std::move(data)) } });
+            pdf::PDFDictionaryBuilder resources;
+            if (variant == PlacedImageVariant::Form)
+            {
+                pdf::PDFObject form = addStreamObject(builder, { { "Type", pdf::PDFObject::createName("XObject") },
+                                                                 { "Subtype", pdf::PDFObject::createName("Form") },
+                                                                 { "BBox", createNumberArrayObject({ 0, 0, 200, 200 }) },
+                                                                 { "Matrix", createNumberArrayObject({ 1, 0, 0, 1, 10, 30 }) },
+                                                                 { "Resources", createDictionaryObject({ { "XObject", std::move(xObjects) } }) } }, "q 80 0 0 40 0 0 cm /Im1 Do Q");
+                xObjects = createDictionaryObject({ { "Fx1", std::move(form) } });
+            }
+            if (variant == PlacedImageVariant::TilingPattern)
+            {
+                pdf::PDFObject pattern = addStreamObject(builder, { { "Type", pdf::PDFObject::createName("Pattern") },
+                                                                    { "PatternType", pdf::PDFObject::createInteger(1) },
+                                                                    { "PaintType", pdf::PDFObject::createInteger(1) },
+                                                                    { "TilingType", pdf::PDFObject::createInteger(1) },
+                                                                    { "BBox", createNumberArrayObject({ 0, 0, 80, 40 }) },
+                                                                    { "Matrix", createNumberArrayObject({ 1, 0, 0, 1, 10, 30 }) },
+                                                                    { "XStep", pdf::PDFObject::createReal(80.0) },
+                                                                    { "YStep", pdf::PDFObject::createReal(40.0) },
+                                                                    { "Resources", createDictionaryObject({ { "XObject", std::move(xObjects) } }) } }, "q 80 0 0 40 0 0 cm /Im1 Do Q");
+                resources.addEntry(pdf::PDFInplaceOrMemoryString("Pattern"), createDictionaryObject({ { "P1", std::move(pattern) } }));
+                return resources;
+            }
+            if (variant == PlacedImageVariant::TransparentState)
+            {
+                resources.addEntry(pdf::PDFInplaceOrMemoryString("ExtGState"), createDictionaryObject({ { "GS0", createDictionaryObject({ { "ca", pdf::PDFObject::createReal(0.2) },
+                                                                                                                                          { "CA", pdf::PDFObject::createReal(0.2) },
+                                                                                                                                          { "BM", pdf::PDFObject::createName("Multiply") },
+                                                                                                                                          { "AIS", pdf::PDFObject::createBool(true) },
+                                                                                                                                          { "OP", pdf::PDFObject::createBool(true) },
+                                                                                                                                          { "op", pdf::PDFObject::createBool(true) },
+                                                                                                                                          { "OPM", pdf::PDFObject::createInteger(1) } }) } }));
+            }
+            resources.addEntry(pdf::PDFInplaceOrMemoryString("XObject"), std::move(xObjects));
+            return resources;
+        });
+    }
+
+    /// The resources of a page with the font /F1 (Helvetica) only
+    static inline pdf::PDFDictionaryBuilder createHelveticaResources(pdf::PDFDocumentBuilder* builder)
+    {
+        pdf::PDFDictionaryBuilder resources;
+        resources.addEntry(pdf::PDFInplaceOrMemoryString("Font"), createDictionaryObject({ { "F1", addStandardFontObject(builder, "Helvetica") } }));
+        return resources;
+    }
+
+    /// Five texts: a text object, which ends with the text matrix of the next one (Tm after its Tj),
+    /// a font selected before Tm, Td, and a text shown at the identity text matrix. The text matrix
+    /// is the identity at every BT (ISO 32000-2, 9.4.1), never the one of the text object before.
+    static inline pdf::PDFDocument createTextMatricesDocument()
+    {
+        return createDocument("q 1 0 0 -1 0 200 cm "
+                              "BT /F1 12 Tf 1 0 0 -1 20 30 Tm (A) Tj 1 0 0 -1 60 30 Tm ET "
+                              "BT 1 0 0 -1 60 30 Tm (B) Tj ET "
+                              "BT /F1 12 Tf 1 0 0 -1 20 80 Tm (C) Tj ET "
+                              "Q "
+                              "BT /F1 12 Tf 40 150 Td (D) Tj ET "
+                              "q 1 0 0 1 100 100 cm BT (E) Tj ET Q", &createHelveticaResources);
+    }
+
+    /// Colors changed inside of one text object (issue 337): red, blue, gray, CMYK (1 0 1 0) and a
+    /// stroked text; the square [150 20 180 50] after it has the fill color of the text object, the
+    /// CMYK one - (0, 255, 0) of the device without a color management
+    static inline pdf::PDFDocument createTextColorsDocument()
+    {
+        return createDocument("BT /F1 24 Tf 20 170 Td "
+                              "1 0 0 rg (Red) Tj "
+                              "0 -35 Td 0 0 1 rg (Blue) Tj "
+                              "0 -35 Td 0.5 g (Gray) Tj "
+                              "0 -35 Td 1 0 1 0 k (Cmyk) Tj "
+                              "0 -35 Td 2 Tr 0 1 0 RG (Stroke) Tj ET "
+                              "150 20 30 30 re f", &createHelveticaResources);
+    }
+
+    /// A page with the form /Fm1, which has \p formContent, the box of the page and the entries \p formEntries
+    static inline pdf::PDFObject addPageFormObject(pdf::PDFDocumentBuilder* builder, DictionaryEntries formEntries, QByteArray formContent)
+    {
+        DictionaryEntries entries = { { "Type", pdf::PDFObject::createName("XObject") },
+                                      { "Subtype", pdf::PDFObject::createName("Form") },
+                                      { "BBox", createNumberArrayObject({ 0, 0, PAGE_SIZE, PAGE_SIZE }) } };
+        for (auto& entry : formEntries)
+        {
+            entries.push_back(std::move(entry));
+        }
+        return addStreamObject(builder, std::move(entries), std::move(formContent));
+    }
+
+    /// A form with fonts of its own (issue 337): /F1 is Helvetica in the resources of the page and
+    /// Courier in those of the form, /F2 (Times-Bold) is only in the form
+    static inline pdf::PDFDocument createFormFontsDocument()
+    {
+        return createDocument("BT /F1 16 Tf 20 160 Td (Page) Tj ET q /Fm1 Do Q", [](pdf::PDFDocumentBuilder* builder)
+        {
+            pdf::PDFObject formFonts = createDictionaryObject({ { "F1", addStandardFontObject(builder, "Courier") },
+                                                                { "F2", addStandardFontObject(builder, "Times-Bold") } });
+            pdf::PDFObject form = addPageFormObject(builder, { { "Resources", createDictionaryObject({ { "Font", std::move(formFonts) } }) } },
+                                                    "BT /F1 16 Tf 20 110 Td (Form) Tj /F2 16 Tf 0 -40 Td (Bold) Tj ET");
+            pdf::PDFDictionaryBuilder resources = createHelveticaResources(builder);
+            resources.addEntry(pdf::PDFInplaceOrMemoryString("XObject"), createDictionaryObject({ { "Fm1", std::move(form) } }));
+            return resources;
+        });
+    }
+
+    /// An axial shading of the color space, from the color c0 to c1 (each of its components)
+    static inline pdf::PDFObject createAxialShadingObject(pdf::PDFObject colorSpace, std::vector<pdf::PDFReal> coords, std::vector<pdf::PDFReal> c0, std::vector<pdf::PDFReal> c1)
+    {
+        pdf::PDFObject function = createDictionaryObject({ { "FunctionType", pdf::PDFObject::createInteger(2) },
+                                                           { "Domain", createNumberArrayObject({ 0, 1 }) },
+                                                           { "C0", createNumberArrayObject(std::move(c0)) },
+                                                           { "C1", createNumberArrayObject(std::move(c1)) },
+                                                           { "N", pdf::PDFObject::createInteger(1) } });
+        return createDictionaryObject({ { "ShadingType", pdf::PDFObject::createInteger(2) },
+                                        { "ColorSpace", std::move(colorSpace) },
+                                        { "Coords", createNumberArrayObject(std::move(coords)) },
+                                        { "Function", std::move(function) },
+                                        { "Extend", createArrayObject({ pdf::PDFObject::createBool(true), pdf::PDFObject::createBool(true) }) } });
+    }
+
+    /// The operator sh in the page and in a form, whose /Sh0 is another shading than the one of the
+    /// page (issue 337): on [20 20 180 90] from red (left) to blue (right), on [20 110 180 180] from
+    /// green (bottom) to yellow (top)
+    static inline pdf::PDFDocument createFormShadingDocument()
+    {
+        return createDocument("q 20 20 160 70 re W n /Sh0 sh Q q /Fm1 Do Q", [](pdf::PDFDocumentBuilder* builder)
+        {
+            pdf::PDFObject formShading = createAxialShadingObject(pdf::PDFObject::createName("DeviceRGB"), { 0, 110, 0, 180 }, { 0, 1, 0 }, { 1, 1, 0 });
+            pdf::PDFObject form = addPageFormObject(builder, { { "Resources", createDictionaryObject({ { "Shading", createDictionaryObject({ { "Sh0", std::move(formShading) } }) } }) } },
+                                                    "q 20 110 160 70 re W n /Sh0 sh Q");
+            pdf::PDFDictionaryBuilder resources;
+            resources.addEntry(pdf::PDFInplaceOrMemoryString("Shading"), createDictionaryObject({ { "Sh0", createAxialShadingObject(pdf::PDFObject::createName("DeviceRGB"), { 20, 0, 180, 0 }, { 1, 0, 0 }, { 0, 0, 1 }) } }));
+            resources.addEntry(pdf::PDFInplaceOrMemoryString("XObject"), createDictionaryObject({ { "Fm1", std::move(form) } }));
+            return resources;
+        });
+    }
+
+    /// Where the name /LocalRGB is in the color space of the shading of createShadingSpaceDocument
+    enum class ShadingSpaceVariant
+    {
+        Name,           ///< The color space is the name
+        Separation,     ///< The alternate space of a separation, whose tint 0 is red and 1 is blue
+        DeviceN,        ///< The alternate space of a DeviceN space of one colorant, the same tints
+        IccAlternate    ///< /Alternate of an ICC based space (the profile is sRGB)
+    };
+
+    /// A shading painted by a form, whose color space needs the resource /LocalRGB of the form (issue
+    /// 337): /DeviceRGB there, /DeviceGray in the resources of the page. On [20 20 180 180] from red
+    /// (left) to blue (right).
+    static inline pdf::PDFDocument createShadingSpaceDocument(ShadingSpaceVariant variant)
+    {
+        return createDocument("q /Fm1 Do Q", [variant](pdf::PDFDocumentBuilder* builder)
+        {
+            const pdf::PDFObject localRGB = pdf::PDFObject::createName("LocalRGB");
+            const auto createTintTransform = []()
+            {
+                return createDictionaryObject({ { "FunctionType", pdf::PDFObject::createInteger(2) },
+                                                { "Domain", createNumberArrayObject({ 0, 1 }) },
+                                                { "C0", createNumberArrayObject({ 1, 0, 0 }) },
+                                                { "C1", createNumberArrayObject({ 0, 0, 1 }) },
+                                                { "N", pdf::PDFObject::createInteger(1) } });
+            };
+
+            pdf::PDFObject colorSpace = localRGB;
+            std::vector<pdf::PDFReal> c0 = { 1, 0, 0 };
+            std::vector<pdf::PDFReal> c1 = { 0, 0, 1 };
+            switch (variant)
+            {
+                case ShadingSpaceVariant::Separation:
+                    colorSpace = createArrayObject({ pdf::PDFObject::createName("Separation"), pdf::PDFObject::createName("Spot"), localRGB, createTintTransform() });
+                    c0 = { 0 };
+                    c1 = { 1 };
+                    break;
+
+                case ShadingSpaceVariant::DeviceN:
+                    colorSpace = createArrayObject({ pdf::PDFObject::createName("DeviceN"), createArrayObject({ pdf::PDFObject::createName("Spot") }), localRGB, createTintTransform() });
+                    c0 = { 0 };
+                    c1 = { 1 };
+                    break;
+
+                case ShadingSpaceVariant::IccAlternate:
+                    colorSpace = createArrayObject({ pdf::PDFObject::createName("ICCBased"),
+                                                     addStreamObject(builder, { { "N", pdf::PDFObject::createInteger(3) }, { "Alternate", localRGB } }, QColorSpace(QColorSpace::SRgb).iccProfile()) });
+                    break;
+
+                default:
+                    break;
+            }
+
+            pdf::PDFObject shading = createAxialShadingObject(std::move(colorSpace), { 20, 0, 180, 0 }, std::move(c0), std::move(c1));
+            pdf::PDFObject form = addPageFormObject(builder, { { "Resources", createDictionaryObject({ { "Shading", createDictionaryObject({ { "Sh0", std::move(shading) } }) },
+                                                                                                       { "ColorSpace", createDictionaryObject({ { "LocalRGB", pdf::PDFObject::createName("DeviceRGB") } }) } }) } },
+                                                    "q 20 20 160 160 re W n /Sh0 sh Q");
+            pdf::PDFDictionaryBuilder resources;
+            resources.addEntry(pdf::PDFInplaceOrMemoryString("ColorSpace"), createDictionaryObject({ { "LocalRGB", pdf::PDFObject::createName("DeviceGray") } }));
+            resources.addEntry(pdf::PDFInplaceOrMemoryString("XObject"), createDictionaryObject({ { "Fm1", std::move(form) } }));
+            return resources;
+        });
+    }
+
+    /// The transparency groups of createGroupDocument (issue 337: a group is composed as a whole, its
+    /// blend mode and its constant alpha are not those of its objects)
+    enum class GroupVariant
+    {
+        Multiplied,     ///< A gray square 0.5 on [20 20 180 180], then a group (BM Multiply) of a white square [40 40 160 160] and a red one [80 80 120 120]
+        Composed,       ///< An isolated group (BM Multiply, ca 0.5) of a red square [20 20 140 140] and a blue one [60 60 180 180] over it
+        MiterJoin,      ///< An isolated group (ca 0.5, CA 0.5) of a blue line of the width 10 with a sharp miter join at (100, 160): the tip is at (100, 175) too
+        Nested,         ///< An isolated group (ca 0.5): a red square [20 20 140 140], then an isolated group without ca of a blue square [60 60 180 180] painted by BM Multiply
+        GraySpace,      ///< An isolated group of the space /DeviceGray with a red square [20 20 180 180]
+        LocalGraySpace  ///< The same, the space is a name of the resources of the form, which draws the group
+    };
+
+    static inline pdf::PDFDocument createGroupDocument(GroupVariant variant)
+    {
+        const QByteArray content = variant == GroupVariant::Multiplied ? QByteArray("0.5 g 20 20 160 160 re f q /GS1 gs /Fm1 Do Q") : QByteArray("q /GS1 gs /Fm1 Do Q");
+        return createDocument(content, [variant](pdf::PDFDocumentBuilder* builder)
+        {
+            const auto createGroup = [](bool isIsolated, const char* colorSpace)
+            {
+                DictionaryEntries group = { { "Type", pdf::PDFObject::createName("Group") }, { "S", pdf::PDFObject::createName("Transparency") }, { "I", pdf::PDFObject::createBool(isIsolated) } };
+                if (colorSpace)
+                {
+                    group.push_back({ "CS", pdf::PDFObject::createName(colorSpace) });
+                }
+                return createDictionaryObject(std::move(group));
+            };
+
+            DictionaryEntries state = { { "Type", pdf::PDFObject::createName("ExtGState") } };
+            pdf::PDFObject form;
+            switch (variant)
+            {
+                case GroupVariant::Multiplied:
+                    state.push_back({ "BM", pdf::PDFObject::createName("Multiply") });
+                    form = addPageFormObject(builder, { { "Group", createGroup(false, nullptr) } }, "1 g 40 40 120 120 re f 1 0 0 rg 80 80 40 40 re f");
+                    break;
+
+                case GroupVariant::Composed:
+                    state.push_back({ "BM", pdf::PDFObject::createName("Multiply") });
+                    state.push_back({ "ca", pdf::PDFObject::createReal(0.5) });
+                    form = addPageFormObject(builder, { { "Group", createGroup(true, nullptr) } }, "1 0 0 rg 20 20 120 120 re f 0 0 1 rg 60 60 120 120 re f");
+                    break;
+
+                case GroupVariant::MiterJoin:
+                    state.push_back({ "ca", pdf::PDFObject::createReal(0.5) });
+                    state.push_back({ "CA", pdf::PDFObject::createReal(0.5) });
+                    form = addPageFormObject(builder, { { "Group", createGroup(true, nullptr) } }, "0 0 1 RG 10 w 0 j 10 M 80 20 m 100 160 l 120 20 l S");
+                    break;
+
+                case GroupVariant::Nested:
+                {
+                    state.push_back({ "ca", pdf::PDFObject::createReal(0.5) });
+                    pdf::PDFObject multiply = createDictionaryObject({ { "Multiply", createDictionaryObject({ { "BM", pdf::PDFObject::createName("Multiply") } }) } });
+                    pdf::PDFObject inner = addPageFormObject(builder, { { "Group", createGroup(true, nullptr) }, { "Resources", createDictionaryObject({ { "ExtGState", std::move(multiply) } }) } },
+                                                             "q /Multiply gs 0 0 1 rg 60 60 120 120 re f Q");
+                    form = addPageFormObject(builder, { { "Group", createGroup(true, nullptr) }, { "Resources", createDictionaryObject({ { "XObject", createDictionaryObject({ { "Fm2", std::move(inner) } }) } }) } },
+                                             "1 0 0 rg 20 20 120 120 re f /Fm2 Do");
+                    break;
+                }
+
+                case GroupVariant::GraySpace:
+                    form = addPageFormObject(builder, { { "Group", createGroup(true, "DeviceGray") } }, "1 0 0 rg 20 20 160 160 re f");
+                    break;
+
+                case GroupVariant::LocalGraySpace:
+                {
+                    pdf::PDFObject inner = addPageFormObject(builder, { { "Group", createGroup(true, "LocalGray") } }, "1 0 0 rg 20 20 160 160 re f");
+                    form = addPageFormObject(builder, { { "Resources", createDictionaryObject({ { "ColorSpace", createDictionaryObject({ { "LocalGray", pdf::PDFObject::createName("DeviceGray") } }) },
+                                                                                                { "XObject", createDictionaryObject({ { "Fm2", std::move(inner) } }) } }) } }, "/Fm2 Do");
+                    break;
+                }
+            }
+
+            pdf::PDFDictionaryBuilder resources;
+            resources.addEntry(pdf::PDFInplaceOrMemoryString("ExtGState"), createDictionaryObject({ { "GS1", createDictionaryObject(std::move(state)) } }));
+            resources.addEntry(pdf::PDFInplaceOrMemoryString("XObject"), createDictionaryObject({ { "Fm1", std::move(form) } }));
+            return resources;
+        });
+    }
+
+    /// A blue square clipped by a ring of curves (the center (95, 95), the radii 50 and 25; the inner
+    /// circle is a hole by the nonzero winding number rule), by the boxes of nested forms, by
+    /// rectangles around it and by the band y 95 ... 125 (issue 204: a logo)
+    static inline pdf::PDFDocument createCurvedClipDocument()
+    {
+        return createDocument("q 0.5 0 0 0.5 20 20 cm /Fx1 Do Q", [](pdf::PDFDocumentBuilder* builder)
+        {
+            pdf::PDFObject inner = addStreamObject(builder, { { "Type", pdf::PDFObject::createName("XObject") },
+                                                              { "Subtype", pdf::PDFObject::createName("Form") },
+                                                              { "BBox", createNumberArrayObject({ -10, -10, 310, 310 }) } },
+                                                   "q -5 -5 m 305 -5 l 305 305 l -5 305 l h W* n "
+                                                   "0 150 300 60 re W n 0 0 1 rg -20 -20 340 340 re f Q");
+            pdf::PDFObject outer = addStreamObject(builder, { { "Type", pdf::PDFObject::createName("XObject") },
+                                                              { "Subtype", pdf::PDFObject::createName("Form") },
+                                                              { "BBox", createNumberArrayObject({ 0, 0, 300, 300 }) },
+                                                              { "Resources", createDictionaryObject({ { "XObject", createDictionaryObject({ { "Fm1", std::move(inner) } }) } }) } },
+                                                   "250 150 m 250 205.23 205.23 250 150 250 c 94.77 250 50 205.23 50 150 c "
+                                                   "50 94.77 94.77 50 150 50 c 205.23 50 250 94.77 250 150 c h "
+                                                   "200 150 m 200 122.39 177.61 100 150 100 c 122.39 100 100 122.39 100 150 c "
+                                                   "100 177.61 122.39 200 150 200 c 177.61 200 200 177.61 200 150 c h W n "
+                                                   "q 20 20 260 260 re W n /Fm1 Do Q");
+            pdf::PDFDictionaryBuilder resources;
+            resources.addEntry(pdf::PDFInplaceOrMemoryString("XObject"), createDictionaryObject({ { "Fx1", std::move(outer) } }));
             return resources;
         });
     }

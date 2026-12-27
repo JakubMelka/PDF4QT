@@ -5229,11 +5229,6 @@ public:
         return QRect(widget->mapTo(reference->window(), QPoint(0, 0)) - reference->mapTo(reference->window(), QPoint(0, 0)), widget->size());
     }
 
-    static QPoint globalCenter(const QWidget* widget)
-    {
-        return widget->mapToGlobal(widget->rect().center());
-    }
-
     /// Runs the tool: the Primary button, then waits for the dialog
     static PDFAppToolResultDialog* confirmAndWait(pdf::PDFDocumentToolShell* shell)
     {
@@ -5252,11 +5247,6 @@ public:
     static QColor token(pdf::PDFThemeColors::Color color)
     {
         return pdf::PDFThemeManager::getInstance()->getColor(color);
-    }
-
-    static QVariantMap modeTitle(const QString& title = QStringLiteral("New title"))
-    {
-        return AppToolShellFixture::parameters(QStringLiteral("title"), title);
     }
 };
 

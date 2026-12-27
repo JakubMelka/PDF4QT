@@ -956,12 +956,6 @@ std::shared_ptr<const PDFDocumentImageList> PDFAppMcpDocumentReader::collectImag
     return std::make_shared<const PDFDocumentImageList>(PDFDocumentImageList::create(document, PDFDocumentImageList::Options::createForExport(), control, nullptr));
 }
 
-QByteArray PDFAppMcpDocumentReader::getImages(const PDFAppMcpDocumentHeader& header, const PDFDocument* document, const PDFAppMcpImageQuery& query, const PDFOperationControl* control)
-{
-    const std::shared_ptr<const PDFDocumentImageList> list = collectImages(document, control);
-    return getImages(header, *list, query);
-}
-
 QByteArray PDFAppMcpDocumentReader::getImages(const PDFAppMcpDocumentHeader& header, const PDFDocumentImageList& list, const PDFAppMcpImageQuery& query)
 {
     using Support = PDFAppMcpReadSupport;

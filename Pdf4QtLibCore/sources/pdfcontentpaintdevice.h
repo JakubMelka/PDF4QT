@@ -203,8 +203,7 @@ namespace pdf
 //     its ratio (PDFImagePageFactory::getBoundedSize). The render target is the rectangle (0, 0, w, h) scaled so that
 //     its longer side is at most RENDER_SIZE units, and the recorded coordinates are scaled back to points. (The
 //     target does not bound a buffer of (f): the check pass leaves no node, which Qt would draw into one.)
-//  5. The device (PDFContentPaintDevice, a QPaintDevice with its own QPaintEngine; the pattern is
-//     PDFContentEditorPaintEngine of pdfpagecontenteditorcontentstreambuilder.h): every painted QPainterPath becomes
+//  5. The device (PDFContentPaintDevice, a QPaintDevice with its own QPaintEngine): every painted QPainterPath becomes
 //     one PDFContentVectorPath - its elements converted at once to a PDFContentPath in the space of the picture
 //     (points, the y axis UP: the y of Qt is flipped by the height), with the pen, the brush and the opacity of the
 //     state of the painter: fill = the color of a solid brush (a gradient: the color of its first stop, counted in

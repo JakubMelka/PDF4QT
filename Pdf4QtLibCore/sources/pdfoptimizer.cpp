@@ -144,10 +144,9 @@ void PDFOptimizer::optimize()
     }
     if (m_progress && activeStageCount > 0)
     {
-        m_progress->start(activeStageCount, ProgressStartupInfo());
+        m_progress->start(activeStageCount);
     }
 
-    Q_EMIT optimizationStarted();
     for (OptimizationFlags flags : stages)
     {
         if (isCanceled())
@@ -202,16 +201,6 @@ void PDFOptimizer::optimize()
         m_progress->finish();
     }
     Q_EMIT optimizationFinished();
-}
-
-PDFOptimizer::OptimizationFlags PDFOptimizer::getFlags() const
-{
-    return m_flags;
-}
-
-void PDFOptimizer::setFlags(OptimizationFlags flags)
-{
-    m_flags = flags;
 }
 
 void PDFOptimizer::reportProgress(const QString& text)

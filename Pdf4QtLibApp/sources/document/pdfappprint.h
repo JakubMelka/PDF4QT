@@ -382,7 +382,6 @@ private:
     QString m_printerName;
     QElapsedTimer m_jobTimer;
     PDFAppPrintJob::Result m_lastResult;
-    int m_lastCopies = 1;
 };
 
 }   // namespace pdf

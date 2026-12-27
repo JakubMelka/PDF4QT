@@ -64,7 +64,6 @@ public:
     static constexpr int PROGRESS_GROOVE = 4;
     static constexpr int PROGRESS_GROOVE_THIN = 2;
     static constexpr int PROGRESS_LABEL_GAP = 8;
-    static constexpr int SCROLLBAR_EXTENT = 12;
     static constexpr int SCROLLBAR_BAR = 6;
     static constexpr int SCROLLBAR_SLIDER_MIN = 32;
     static constexpr int BUSY_PERIOD = 1200;

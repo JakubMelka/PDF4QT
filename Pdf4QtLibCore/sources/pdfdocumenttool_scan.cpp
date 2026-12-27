@@ -140,7 +140,7 @@ std::optional<PDFDocument> PDFDocumentToolScan::createPagesDocument(const PDFOpe
     references.reserve(m_pages.size());
     if (progress)
     {
-        progress->start(m_pages.size(), ProgressStartupInfo());
+        progress->start(m_pages.size());
     }
     for (size_t i = 0; i < m_pages.size(); ++i)
     {

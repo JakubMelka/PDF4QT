@@ -76,7 +76,6 @@ public:
 
     /// The shown differences (a reset of the model)
     void setResult(const PDFDiffResult& result);
-    const PDFDiffResult& getResult() const { return m_result; }
 
     /// The change of the difference of the result
     static Change getChange(const PDFDiffResult& result, size_t index);
@@ -100,9 +99,6 @@ public:
 
     /// The difference of the row, std::nullopt for a group or an invalid index
     std::optional<size_t> getDifferenceIndex(const QModelIndex& index) const;
-
-    /// Number of the groups
-    int getGroupCount() const { return int(m_groups.size()); }
 
     virtual QModelIndex index(int row, int column, const QModelIndex& parent = QModelIndex()) const override;
     virtual QModelIndex parent(const QModelIndex& child) const override;

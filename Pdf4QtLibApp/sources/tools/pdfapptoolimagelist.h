@@ -101,9 +101,6 @@ public:
     /// The results of the started decodings are dropped
     void cancelAll();
 
-    /// A decoding runs
-    bool isBusy() const { return !m_jobs.empty(); }
-
     /// Most pixels of an image decoded without a maximum side (a larger one is scaled down)
     static constexpr qint64 MAXIMUM_PIXELS = 64 * 1024 * 1024;
 
@@ -280,7 +277,6 @@ public:
     virtual ~PDFAppToolImageListProxyModel() override;
 
     void setChipId(const QString& chipId);
-    const QString& getChipId() const { return m_chipId; }
 
     void setSort(Sort sort);
     Sort getSort() const { return m_sort; }
@@ -288,7 +284,6 @@ public:
     /// Only the images drawn on these pages (indices from 0) are shown (Extract Images, the menu
     /// Pages 341:7936); std::nullopt = every image
     void setPageFilter(std::optional<std::set<PDFInteger>> pages);
-    const std::optional<std::set<PDFInteger>>& getPageFilter() const { return m_pages; }
 
     /// The row of the source is shown by the chip (also without a proxy)
     static bool isAcceptedByChip(const QString& chipId, const QModelIndex& sourceIndex);
@@ -387,11 +382,7 @@ public:
     PDFAppToolImageListModel* getModel() const { return m_model; }
     PDFAppToolImageListProxyModel* getProxyModel() const { return m_proxy; }
     PDFAppPanelListView* getView() const { return m_view; }
-    PDFComboBox* getSortComboBox() const { return m_sort; }
-    PDFLabel* getTitleLabel() const { return m_title; }
     PDFLabel* getHeadLabel() const { return m_head; }
-    PDFAppParagraph* getTipLabel() const { return m_tip; }
-    PDFLabel* getEmptyLabel() const { return m_empty; }
 
     /// The button of the chip, nullptr = none
     QPushButton* getChipButton(const QString& chipId) const;

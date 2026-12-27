@@ -131,6 +131,7 @@ private slots:
     void closeQuestion();
     void closeQuestionGoesWithGui();
     void saveAndOpenAssembly();
+    void openAssemblyShowsProblems();
     void openAssemblyActivatesItsTab();
     void emptyState();
     void documentHost();
@@ -979,6 +980,77 @@ void AppToolManageTest::saveAndOpenAssembly()
     QCOMPARE(second->getCheckpoints().size(), size_t(1));
     QCOMPARE(second->getOwnTabTitle(), QStringLiteral("Tender_2026"));
     QVERIFY(!second->isAssemblyModified());
+}
+
+void AppToolManageTest::openAssemblyShowsProblems()
+{
+    // A file, whose items name pages over the page count of their source (written by hand, or damaged): the pages go
+    // to Removed pages, the checkpoint loses them, and the user is told so after the opening
+    AppToolOwnTabFixture fixture;
+    const QString contract = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Contract.pdf"), 3);
+    const QString path = fixture.folder() + QStringLiteral("/Tender_2026.pdfasm");
+    QVERIFY(H::writeAssembly(path, contract, 5));
+    QJsonObject root = QJsonDocument::fromJson(H::readFile(path)).object();
+    QJsonArray sources = root.value(QStringLiteral("sources")).toArray();
+    QCOMPARE(sources.size(), 1);
+    QJsonObject source = sources.at(0).toObject();
+    source.insert(QStringLiteral("pageCount"), 3);
+    sources.replace(0, source);
+    root.insert(QStringLiteral("sources"), sources);
+    root.insert(QStringLiteral("checkpoints"), QJsonArray({ QJsonObject({ { QStringLiteral("id"), QStringLiteral("c1") },
+                                                                          { QStringLiteral("name"), QStringLiteral("All pages") },
+                                                                          { QStringLiteral("time"), QStringLiteral("2026-12-01T10:00:00.000Z") },
+                                                                          { QStringLiteral("items"), root.value(QStringLiteral("items")) } }) }));
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QJsonDocument(root).toJson());
+    }
+
+    pdf::PDFAppToolTab* tab = H::open(fixture, { });
+    pdf::PDFAppManageToolGUI* gui = H::gui(tab);
+    QVERIFY(gui);
+    pdftest::NestedEventLoopGuard loopGuard;
+    QVERIFY(gui->openAssemblyFile(path));
+    QVERIFY(H::waitPages(gui, 3));
+    AppToolOwnTabFixture::settle();
+    QCOMPARE(gui->getAssembly().getRemovedItems().size(), size_t(2));
+
+    QPointer<pdf::PDFMessageBox> dialog = fixture.window->findChild<pdf::PDFMessageBox*>(QStringLiteral("manageLoadProblems"));
+    QVERIFY(dialog && dialog->isVisible());
+    QStringList texts;
+    for (const QLabel* label : dialog->findChildren<QLabel*>())
+    {
+        texts << label->text();
+    }
+    const QString text = texts.join(QLatin1Char('\n'));
+    QVERIFY2(text.contains(QStringLiteral("Tender_2026.pdfasm")), qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("pages of Contract.pdf are not in the file and were moved to Removed pages.")), qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("The checkpoint All pages has pages, which are not in their files; they were left out.")), qPrintable(text));
+    dialog->accept();
+    AppToolOwnTabFixture::settle();
+    QVERIFY(!dialog);
+
+    // The dialog belongs to its tool: it goes with the tab
+    pdf::PDFAppToolTab* secondTab = H::open(fixture, { });
+    QPointer<pdf::PDFAppManageToolGUI> second = H::gui(secondTab);
+    QVERIFY(second && second->openAssemblyFile(path));
+    QVERIFY(H::waitPages(second, 3));
+    AppToolOwnTabFixture::settle();
+    dialog = fixture.window->findChild<pdf::PDFMessageBox*>(QStringLiteral("manageLoadProblems"));
+    QVERIFY(dialog);
+    pdftest::AppDocumentFixture::deleteNow(secondTab->getShell());
+    AppToolOwnTabFixture::settle();
+    QVERIFY(!dialog);
+
+    // An assembly without a problem opens without a message
+    const QString goodPath = fixture.folder() + QStringLiteral("/Good.pdfasm");
+    QVERIFY(H::writeAssembly(goodPath, contract, 3));
+    pdf::PDFAppManageToolGUI* good = H::gui(H::open(fixture, { }));
+    QVERIFY(good && good->openAssemblyFile(goodPath));
+    QVERIFY(H::waitPages(good, 3));
+    AppToolOwnTabFixture::settle();
+    QVERIFY(!fixture.window->findChild<pdf::PDFMessageBox*>(QStringLiteral("manageLoadProblems")));
 }
 
 void AppToolManageTest::openAssemblyActivatesItsTab()

@@ -458,8 +458,7 @@ public:
     int getKind(const QModelIndex& index) const;
     PDFContentNodeId getObjectNode(const QModelIndex& index) const;
 
-    /// The objects of the rows Artifacts and Not tagged on the shown page (of the snapshot)
-    std::vector<PDFContentNodeId> getArtifactObjects() const;
+    /// The objects of the row Not tagged on the shown page (of the snapshot)
     std::vector<PDFContentNodeId> getNotTaggedObjects() const;
 
     /// The mark of the row of the selected object (dataChanged of the old and of the new row)
@@ -719,7 +718,6 @@ public:
     QPushButton* getEmptyButton() const { return m_emptyButton.data(); }
     QPushButton* getPageChip() const { return m_pageChip.data(); }
     QPushButton* getDocumentChip() const { return m_documentChip.data(); }
-    QToolButton* getReadingOrderButton() const { return m_readingOrderButton.data(); }
     QWidget* getNote() const { return m_note.data(); }
 
     /// The tree of the tab Structure of \p context lies under the point of the screen (QApplication::widgetAt; the tab

@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfwidgetformmanager.h"
+#include "pdfdeferreddeletion.h"
 #include "pdfdrawwidget.h"
 #include "pdftexteditpseudowidget.h"
 #include "pdfdrawspacecontroller.h"
@@ -54,7 +55,6 @@ public:
 
     inline bool isReadonly() const { return m_flags.testFlag(PDFFormField::ReadOnly); }
     inline bool isMultiSelect() const { return m_flags.testFlag(PDFFormField::MultiSelect); }
-    inline bool isCommitOnSelectionChange() const { return m_flags.testFlag(PDFFormField::CommitOnSelectionChange); }
 
     void shortcutOverrideEvent(QWidget* widget, QKeyEvent* event);
     void keyPressEvent(QWidget* widget, QKeyEvent* event);
@@ -552,11 +552,6 @@ PDFWidgetFormManager::PDFWidgetFormManager(PDFDrawWidgetProxy* proxy, QObject* p
     Q_ASSERT(proxy);
 }
 
-PDFWidgetAnnotationManager* PDFWidgetFormManager::getAnnotationManager() const
-{
-    return m_annotationManager;
-}
-
 void PDFWidgetFormManager::setAnnotationManager(PDFWidgetAnnotationManager* annotationManager)
 {
     m_annotationManager = annotationManager;
@@ -599,22 +594,18 @@ void PDFWidgetFormManager::mousePressEvent(QWidget* widget, QMouseEvent* event)
         Q_ASSERT(info.editor);
 
         // We try to set focus on editor (the loss of the focus of the previous
-        // editor commits its value: the application may delete this manager)
-        QPointer<PDFWidgetFormManager> self(this);
+        // editor commits its value: the application may close the view, a press in
+        // a retired view does nothing)
         if (event->button() == Qt::LeftButton)
         {
             setFocusToEditor(info.editor);
-            if (!self)
+            if (PDFDeferredDeletion::isRetired(this))
             {
                 return;
             }
         }
 
         info.editor->mousePressEvent(widget, event, info.mousePosition);
-        if (!self)
-        {
-            return;
-        }
         grabMouse(info, event);
     }
     else if (!isMouseGrabbed())
@@ -635,12 +626,7 @@ void PDFWidgetFormManager::mouseDoubleClickEvent(QWidget* widget, QMouseEvent* e
     if (info.isValid())
     {
         Q_ASSERT(info.editor);
-        QPointer<PDFWidgetFormManager> self(this);
         info.editor->mouseDoubleClickEvent(widget, event, info.mousePosition);
-        if (!self)
-        {
-            return;
-        }
 
         // If mouse is grabbed, then event is accepted always (because
         // we get Press event, when we grabbed the mouse, then we will
@@ -664,15 +650,7 @@ void PDFWidgetFormManager::mouseReleaseEvent(QWidget* widget, QMouseEvent* event
     if (info.isValid())
     {
         Q_ASSERT(info.editor);
-
-        // A click commits the value (a check box, a button): the application may
-        // delete this manager from the change of the document
-        QPointer<PDFWidgetFormManager> self(this);
         info.editor->mouseReleaseEvent(widget, event, info.mousePosition);
-        if (!self)
-        {
-            return;
-        }
         ungrabMouse(info, event);
     }
 }
@@ -823,7 +801,6 @@ PDFWidgetFormManager::MouseEventInfo PDFWidgetFormManager::getMouseEventInfo(QWi
 
                 if (path.contains(point))
                 {
-                    result.formField = formField;
                     result.deviceToWidget = widgetToDevice.inverted();
                     result.mousePosition = result.deviceToWidget.map(point);
                     result.editor = editor;
@@ -872,7 +849,7 @@ QString PDFWidgetFormManager::getTooltip() const
     return QString();
 }
 
-/// Helper of the tab order of the pages (PDFWidgetFormManager::setPageTabOrder)
+/// Helper of the tab order of the pages (PDFWidgetFormManager::focusNextPrevFormField)
 class PDFWidgetFormManagerTabOrderHelper
 {
 public:
@@ -948,7 +925,7 @@ public:
 std::vector<PDFFormFieldWidgetEditor*> PDFWidgetFormManager::getTabOrderEditors() const
 {
     const PDFDocument* document = getDocument();
-    if (!m_isPageTabOrder || !document)
+    if (!document)
     {
         return m_widgetEditors;
     }
@@ -1044,79 +1021,34 @@ bool PDFWidgetFormManager::focusNextPrevFormField(bool next)
         return false;
     }
 
-    if (m_isPageTabOrder)
+    // The order of the pages; after the last field (before the first one) the focus
+    // leaves the fields and the widget, so the keyboard is never trapped (WCAG 2.1.2)
+    const std::vector<PDFFormFieldWidgetEditor*> order = getTabOrderEditors();
+    if (order.empty())
     {
-        // The order of the pages; after the last field (before the first one) the focus
-        // leaves the fields and the widget, so the keyboard is never trapped (WCAG 2.1.2)
-        const std::vector<PDFFormFieldWidgetEditor*> order = getTabOrderEditors();
-        if (order.empty())
+        setFocusToEditor(nullptr);
+        return false;
+    }
+
+    auto it = m_focusedEditor ? std::find(order.cbegin(), order.cend(), m_focusedEditor) : order.cend();
+    size_t index = 0;
+    if (it == order.cend())
+    {
+        index = next ? 0 : order.size() - 1;
+    }
+    else
+    {
+        const size_t current = size_t(std::distance(order.cbegin(), it));
+        if (next ? current + 1 >= order.size() : current == 0)
         {
             setFocusToEditor(nullptr);
             return false;
         }
-
-        auto it = m_focusedEditor ? std::find(order.cbegin(), order.cend(), m_focusedEditor) : order.cend();
-        size_t index = 0;
-        if (it == order.cend())
-        {
-            index = next ? 0 : order.size() - 1;
-        }
-        else
-        {
-            const size_t current = size_t(std::distance(order.cbegin(), it));
-            if (next ? current + 1 >= order.size() : current == 0)
-            {
-                setFocusToEditor(nullptr);
-                return false;
-            }
-            index = next ? current + 1 : current - 1;
-        }
-
-        setFocusToEditor(order[index]);
-        return true;
+        index = next ? current + 1 : current - 1;
     }
 
-    std::vector<PDFFormFieldWidgetEditor*>::const_iterator newFocusIterator = m_widgetEditors.cend();
-
-    if (!m_focusedEditor)
-    {
-        // We are setting a new focus
-        if (next)
-        {
-            newFocusIterator = m_widgetEditors.cbegin();
-        }
-        else
-        {
-            newFocusIterator = std::prev(m_widgetEditors.cend());
-        }
-    }
-    else
-    {
-        std::vector<PDFFormFieldWidgetEditor*>::const_iterator it = std::find(m_widgetEditors.cbegin(), m_widgetEditors.cend(), m_focusedEditor);
-        Q_ASSERT(it != m_widgetEditors.cend());
-
-        if (next)
-        {
-            newFocusIterator = std::next(it);
-        }
-        else if (it != m_widgetEditors.cbegin())
-        {
-            newFocusIterator = std::prev(it);
-        }
-    }
-
-    if (newFocusIterator != m_widgetEditors.cend())
-    {
-        setFocusToEditor(*newFocusIterator);
-        return true;
-    }
-    else
-    {
-        // Jakub Melka: We must remove focus out of editor, because
-        setFocusToEditor(nullptr);
-    }
-
-    return false;
+    setFocusToEditor(order[index]);
+    return true;
 }
 
 void PDFWidgetFormManager::clearEditors()
@@ -1211,11 +1143,10 @@ void PDFWidgetFormManager::setFocusToEditor(PDFFormFieldWidgetEditor* editor)
     {
         if (m_focusedEditor)
         {
-            // The loss of the focus commits the edited value: the application may
-            // delete the widget (and this manager) from the change of the document
-            QPointer<PDFWidgetFormManager> self(this);
+            // The loss of the focus commits the edited value: the application may close
+            // the view from the change of the document, no other editor is entered then
             m_focusedEditor->setFocus(false);
-            if (!self)
+            if (PDFDeferredDeletion::isRetired(this))
             {
                 return;
             }
@@ -1229,8 +1160,10 @@ void PDFWidgetFormManager::setFocusToEditor(PDFFormFieldWidgetEditor* editor)
         }
 
         // Request repaint, because focus changed
-        Q_ASSERT(m_proxy);
-        m_proxy->repaintNeeded();
+        if (m_proxy)
+        {
+            Q_EMIT m_proxy->repaintNeeded();
+        }
     }
 }
 

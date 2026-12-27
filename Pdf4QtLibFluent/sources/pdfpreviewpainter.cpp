@@ -88,23 +88,25 @@ public:
     static constexpr int LOGO_CACHE_SIZE = 8;               ///< Count of the cached sizes of the logo
     static constexpr int LOGO_CACHE_MAX_EXTENT = 2048;      ///< Larger pictures are drawn from the SVG
 
-    /// Picture of the logo of a size of the device pixels
+    /// Picture of the logo of a theme and of a size of the device pixels
     struct LogoPicture
     {
+        QString path;
         QSize size;
         QImage image;
     };
 
-    /// Returns the picture of the logo of the size of the device pixels (the
+    /// Returns the picture of the logo of the current theme and of the size of the device pixels (the
     /// SVG is parsed only for a new size; without a lock - the painter is used
     /// only in the thread of the user interface)
     static QImage getLogoImage(const QSize& size)
     {
         static QList<LogoPicture> cache;
+        const QString path = PDFPreviewPainter::getLogoResourcePath();
 
         for (qsizetype i = 0; i < cache.size(); ++i)
         {
-            if (cache.at(i).size == size)
+            if (cache.at(i).size == size && cache.at(i).path == path)
             {
                 // The most recent size first
                 cache.move(i, 0);
@@ -112,7 +114,7 @@ public:
             }
         }
 
-        QSvgRenderer renderer(PDFPreviewPainter::getLogoResourcePath());
+        QSvgRenderer renderer(path);
         if (!renderer.isValid())
         {
             return QImage();
@@ -126,7 +128,7 @@ public:
             renderer.render(&imagePainter, QRectF(QPointF(0.0, 0.0), QSizeF(size)));
         }
 
-        cache.prepend(LogoPicture{ size, image });
+        cache.prepend(LogoPicture{ path, size, image });
         while (cache.size() > LOGO_CACHE_SIZE)
         {
             cache.removeLast();
@@ -494,7 +496,7 @@ QSize PDFPreviewPainter::getLogoSize()
 
 QString PDFPreviewPainter::getLogoResourcePath()
 {
-    return QStringLiteral(":/pdf4qtfluent/logo/pdf4qt-logo.svg");
+    return PDFThemeManager::getInstance()->getTheme().isDark() ? QStringLiteral(":/pdf4qtfluent/logo/symbol-dark.svg") : QStringLiteral(":/pdf4qtfluent/logo/symbol-light.svg");
 }
 
 void PDFPreviewPainter::paintLogo(QPainter* painter, const QRectF& rect)

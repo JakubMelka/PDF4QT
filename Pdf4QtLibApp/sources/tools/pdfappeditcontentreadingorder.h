@@ -206,7 +206,7 @@ public:
     /// The content of the page is known (the card shows the counts; else "...")
     bool isContentKnown() const { return m_isContentKnown; }
 
-    /// The items with a number on the canvas, in the reading order: at most getMaximumNumbers of them (the first
+    /// The items with a number on the canvas, in the reading order: at most as many as setMaximumNumbers allows (the first
     /// ones); empty while isShown is false
     const std::vector<Item>& getItems() const { return m_items; }
 
@@ -216,12 +216,11 @@ public:
     size_t getArtifactCount() const { return m_artifactCount; }
     size_t getNotTaggedCount() const { return m_notTaggedCount; }
 
-    /// The page has more items than getMaximumNumbers (the status text says so)
+    /// The page has more items than setMaximumNumbers allows (the status text says so)
     bool isBounded() const { return m_itemCount > m_items.size(); }
 
     /// The most items, which get a number (PDFAppEditContentReadingOrder::MAXIMUM_NUMBERS; a test lowers it by
     /// setMaximumNumbers, a hook of this class - not a switch of a library)
-    int getMaximumNumbers() const { return m_maximumNumbers; }
     void setMaximumNumbers(int maximumNumbers);
 
     // ---- geometry (pixels of the viewport of the canvas view) ----

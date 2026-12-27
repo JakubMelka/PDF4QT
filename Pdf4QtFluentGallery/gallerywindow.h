@@ -55,8 +55,6 @@ public:
     /// \returns Number of exported files
     int exportPages(const QString& directory, qreal scale);
 
-    const std::vector<GalleryPages::Page>& getPages() const { return m_pages; }
-
 private:
     void updateStatus();
 

@@ -58,7 +58,6 @@ class QAbstractButton;
 class QAction;
 class QMimeData;
 class QPushButton;
-class QButtonGroup;
 class QSlider;
 class QStackedWidget;
 class QToolButton;
@@ -102,8 +101,6 @@ public:
 
     virtual PDFDocumentToolResult execute(const PDFDocumentToolContext& context, const QVariantMap& parameters, const PDFOperationControl* control, PDFProgressSink* progress) const override;
 
-    const std::shared_ptr<PDFDiffResultCollector>& getCollector() const { return m_collector; }
-
 private:
     std::shared_ptr<PDFDiffResultCollector> m_collector;
 };
@@ -130,11 +127,8 @@ public:
     static std::array<QColor, 5> getSwatchColors(const QColor& defaultColor, int defaultSlot);
 
     void setColor(const QColor& color);
-    const QColor& getColor() const { return m_color; }
 
     PDFColorSwatch* getSwatch(int index) const;
-    QAbstractButton* getCustomButton() const;
-    PDFColorPickerDialog* getPickerDialog() const { return m_dialog.data(); }
 
 Q_SIGNALS:
     void colorChosen(const QColor& color);
@@ -146,7 +140,6 @@ private:
 
     QColor m_color;
     std::array<QPointer<PDFColorSwatch>, 5> m_swatches;
-    QPointer<QAbstractButton> m_custom;
     QPointer<PDFColorPickerDialog> m_dialog;
 };
 
@@ -445,10 +438,6 @@ public:
     int getCategoryCount(const QString& categoryId) const;
 
     /// The items of the menu Show
-    bool isHighlightsShown() const { return m_isHighlightsShown; }
-    bool isMarkersShown() const { return m_isMarkersShown; }
-    bool isOnlyChangedPagesShown() const { return m_isOnlyChangedPages; }
-    bool isSelectionFollowed() const { return m_isSelectionFollowed; }
     void setShowOption(const QString& settingName, bool isOn);
 
     const PDFDiffReportColors& getColors() const { return m_colors; }
@@ -718,7 +707,6 @@ private:
     QPointer<QToolButton> m_previousButton;
     QPointer<QToolButton> m_nextButton;
     QPointer<PDFAppToolCallout> m_infoCallout;
-    QPointer<QWidget> m_rightPanel;
     QPointer<QWidget> m_documentsSection;
     std::array<QPointer<PDFTileRow>, SlotCount> m_slotRows;
     std::array<QPointer<PDFLineEdit>, SlotCount> m_rangeFields;

@@ -71,6 +71,11 @@ public:
     /// the steps of the pipeline, the models and the parameters of the provenance
     static constexpr int MaximumListEntries = 64;
 
+    /// Nesting of the parameters of the provenance: they are the configuration of the recognition
+    /// (PDFOCRConfiguration::toParameterMap) with its objects and lists (languages, user words,
+    /// preprocessing, compression), which has at most 4 levels
+    static constexpr int MaximumParameterDepth = 8;
+
     /// The largest identifier of a region, a block, a line or a word and the largest next free
     /// identifier: the identifiers are made again by PDFOCRPageResult::assignIdentifiers, which
     /// counts above the largest one

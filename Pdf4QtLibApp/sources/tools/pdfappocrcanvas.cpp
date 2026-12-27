@@ -1642,9 +1642,7 @@ void PDFAppOcrCanvasPart::handleViewMouse(QMouseEvent* event)
                     break;
                 }
             }
-            pointer.button = event->button();
             pointer.buttons = event->buttons();
-            pointer.modifiers = event->modifiers();
             pointer.isDoubleClick = event->type() == QEvent::MouseButtonDblClick;
             isTaken = arbiter->mousePress(pointer);
             break;
@@ -1654,7 +1652,6 @@ void PDFAppOcrCanvasPart::handleViewMouse(QMouseEvent* event)
         {
             PDFAppOcrCanvasPointer pointer = m_dragPane ? createPointer(viewPoint, *m_dragPane) : createPointer(viewPoint);
             pointer.buttons = event->buttons();
-            pointer.modifiers = event->modifiers();
             isTaken = arbiter->mouseMove(pointer);
             break;
         }
@@ -1669,9 +1666,7 @@ void PDFAppOcrCanvasPart::handleViewMouse(QMouseEvent* event)
 
             PDFAppOcrCanvasPointer pointer = m_dragPane ? createPointer(viewPoint, *m_dragPane) : createPointer(viewPoint);
             m_dragPane.reset();
-            pointer.button = event->button();
             pointer.buttons = event->buttons();
-            pointer.modifiers = event->modifiers();
             isTaken = arbiter->mouseRelease(pointer);
             break;
         }

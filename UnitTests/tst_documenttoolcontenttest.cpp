@@ -111,7 +111,7 @@ private:
 class ContentToolTestProgress : public PDFProgressSink
 {
 public:
-    virtual void start(size_t stepCount, ProgressStartupInfo startupInfo) override { Q_UNUSED(startupInfo); ++starts; steps = stepCount; }
+    virtual void start(size_t stepCount) override { ++starts; steps = stepCount; }
     virtual void step() override { ++stepsDone; }
     virtual void finish() override { ++finishes; }
 

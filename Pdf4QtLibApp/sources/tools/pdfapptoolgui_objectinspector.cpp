@@ -743,7 +743,6 @@ PDFAppToolGUIObjectInspector::ContentResult PDFAppToolGUIObjectInspector::conten
     }
 
     const PDFObjectInspector::DecodedStream decoded = inspector->decodeStream(reference, PDFObjectInspector::INSPECTOR_MAXIMUM_DECODED_SIZE, cancel.get());
-    result.decodedSize = decoded.decodedSize;
     result.isTruncated = decoded.isTruncated;
     switch (decoded.status)
     {
@@ -898,7 +897,6 @@ void PDFAppToolGUIObjectInspector::onContentJobFinished()
         tab->image = result.image;
         tab->errorText = result.errorText;
         tab->isTruncated = result.isTruncated;
-        tab->decodedSize = result.decodedSize;
     }
     updateAll();
 }
@@ -965,7 +963,6 @@ void PDFAppToolGUIObjectInspector::loadTab(Tab& tab)
     tab.image = QImage();
     tab.errorText.clear();
     tab.isTruncated = false;
-    tab.decodedSize = 0;
     tab.inspector = tab.hasNode ? m_inspector : nullptr;
     if (!tab.hasNode || !m_inspector)
     {

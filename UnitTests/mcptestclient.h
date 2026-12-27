@@ -132,7 +132,6 @@ class McpTestClient
 public:
     explicit McpTestClient(quint16 port, McpTestEra era = McpTestEra::Modern, const QString& host = QStringLiteral("127.0.0.1"));
 
-    void setEra(McpTestEra era) { m_era = era; }
     McpTestEra getEra() const { return m_era; }
 
     /// Access token (Authorization: Bearer); empty = no header
@@ -144,14 +143,8 @@ public:
     /// Capabilities of the client (elicitation, extensions)
     void setCapabilities(const QJsonObject& capabilities) { m_capabilities = capabilities; }
 
-    /// Value of the Host header (default "<host>:<port>")
-    void setHostHeader(const QByteArray& host) { m_hostHeader = host; }
-
     /// Additional headers of every request (Origin, ...)
     void setExtraHeaders(const QList<QPair<QByteArray, QByteArray>>& headers) { m_extraHeaders = headers; }
-
-    /// Time limit of one response (ms, before the factor)
-    void setTimeout(int timeout) { m_timeout = timeout; }
 
     /// Answers of the elicitations of the server (legacy elicitation/create on
     /// the SSE stream and MRTR inputRequests): params -> result
@@ -251,7 +244,6 @@ private:
     QString m_clientVersion = QStringLiteral("1.0");
     QString m_clientTitle;
     QJsonObject m_capabilities;
-    QByteArray m_hostHeader;
     QList<QPair<QByteArray, QByteArray>> m_extraHeaders;
     QByteArray m_sessionId;
     int m_timeout = 10000;

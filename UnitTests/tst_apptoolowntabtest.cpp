@@ -264,12 +264,6 @@ public:
         return tab;
     }
 
-    /// The open result dialog of the window, nullptr = none
-    static pdf::PDFAppToolResultDialog* resultDialog()
-    {
-        return AppToolOwnTabFixture::waitForWidget<pdf::PDFAppToolResultDialog>();
-    }
-
     /// Runs the tool of the tab and waits for its result dialog
     static pdf::PDFAppToolResultDialog* runToDialog(pdf::PDFAppToolTab* tab)
     {

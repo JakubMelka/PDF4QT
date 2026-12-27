@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfappocrproject.h"
+#include "pdfappdocument.h"
 #include "pdfappdocumentpanels_common.h"
 #include "pdfappleaveflow.h"
 #include "pdfapplocale.h"
@@ -46,6 +47,8 @@
 #include <QStringList>
 #include <QVBoxLayout>
 
+#include <utility>
+
 namespace pdf
 {
 
@@ -54,6 +57,9 @@ class PDFAppOcrProjectHelper
 {
 public:
     PDFAppOcrProjectHelper() = delete;
+
+    /// The property of a document with the project, which waits for the tool (requestFile)
+    static constexpr const char* REQUESTED_FILE_PROPERTY = "pdfOcrRequestedProject";
 
     /// An item of frame 104: the two lines of the frame are its text and its tooltip; a disabled item has the
     /// reason as its tooltip and status tip, never grayed silently
@@ -310,12 +316,51 @@ PDFOCRPartOutcome PDFAppOcrProjectPart::askSave()
 
 PDFOCRPartOutcome PDFAppOcrProjectPart::askOpen()
 {
+    return startOpen(QString());
+}
+
+void PDFAppOcrProjectPart::openFile(const QString& fileName)
+{
+    if (!PDFDeferredDeletion::isRetired(this) && !fileName.isEmpty())
+    {
+        m_queuedFileName = fileName;
+        QMetaObject::invokeMethod(this, &PDFAppOcrProjectPart::onOpenFileQueued, Qt::QueuedConnection);
+    }
+}
+
+void PDFAppOcrProjectPart::requestFile(PDFAppDocument* document, const QWidget* tab, const QString& fileName)
+{
+    PDFAppOcrProjectPart* part = tab ? tab->findChild<PDFAppOcrProjectPart*>(QString::fromLatin1(OBJECT_NAME)) : nullptr;
+    if (part && part->getState() && !PDFDeferredDeletion::isRetired(part))
+    {
+        part->openFile(fileName);
+    }
+    else if (document)
+    {
+        document->setProperty(PDFAppOcrProjectHelper::REQUESTED_FILE_PROPERTY, fileName);
+    }
+}
+
+QString PDFAppOcrProjectPart::takeRequestedFile(PDFAppDocument* document)
+{
+    const QString fileName = document ? document->property(PDFAppOcrProjectHelper::REQUESTED_FILE_PROPERTY).toString() : QString();
+    if (!fileName.isEmpty())
+    {
+        document->setProperty(PDFAppOcrProjectHelper::REQUESTED_FILE_PROPERTY, QVariant());
+    }
+    return fileName;
+}
+
+PDFOCRPartOutcome PDFAppOcrProjectPart::startOpen(const QString& fileName)
+{
     const PDFOCRPartOutcome guard = getOpenGuard();
     if (!guard.isDone())
     {
         showRefusal(guard);
         return guard;
     }
+
+    m_requestedFileName = fileName;
 
     // Frame 106: the work, which the project would replace, is asked about first (the one rule)
     PDFOCRDocumentState* state = getState();
@@ -436,6 +481,12 @@ void PDFAppOcrProjectPart::chooseOpenFile()
     // R12a-2: the work as it is now was asked about (or needed no question); a change of it before the load
     // asks again
     m_openChangeCount = state ? state->getRecordChangeCount() : 0;
+    if (!m_requestedFileName.isEmpty())
+    {
+        // The file is known already (the last call)
+        onOpenFileChosen(std::exchange(m_requestedFileName, QString()));
+        return;
+    }
     if (!PDFAppPanelFileDialogs::requestOpenFileName(getDialogParent(), tr("Open OCR Project"), folder, PDFOCRProjectJob::getOpenFileFilter(), this, &PDFAppOcrProjectPart::onOpenFileChosen))
     {
         endFlow();
@@ -1084,6 +1135,15 @@ void PDFAppOcrProjectPart::onOpenQueued()
     if (!PDFDeferredDeletion::isRetired(this))
     {
         askOpen();
+    }
+}
+
+void PDFAppOcrProjectPart::onOpenFileQueued()
+{
+    const QString fileName = std::exchange(m_queuedFileName, QString());
+    if (!fileName.isEmpty() && !PDFDeferredDeletion::isRetired(this))
+    {
+        startOpen(fileName);
     }
 }
 

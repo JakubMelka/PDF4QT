@@ -327,7 +327,6 @@ public:
 
     PDFLineEdit* getPasswordField() const { return m_passwordField; }
     QPushButton* getUnlockButton() const { return m_unlockButton; }
-    QPushButton* getCancelButton() const { return m_cancelButton; }
 
     /// Text of the shown error (empty = none)
     QString getErrorText() const;
@@ -339,7 +338,6 @@ private:
     void onPasswordEdited();
     void onDocumentDestroyed();
 
-    QPointer<PDFAppDocument> m_document;
     QPointer<PDFAppDocumentLoader> m_loader;
     QPointer<PDFLineEdit> m_passwordField;
     QPointer<QWidget> m_errorRow;

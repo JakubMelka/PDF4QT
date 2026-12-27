@@ -40,7 +40,6 @@ namespace pdf
 {
 
 class PDFAppDocumentView;
-class PDFDrawWidgetProxy;
 class PDFToolManager;
 class PDFWidgetAnnotationManager;
 class PDFWidgetFormManager;
@@ -84,9 +83,8 @@ public:
 ///   of the color or the width of the annotation bar is one step, O20). A refused
 ///   commit (locked, blocked by an operation, stale version) shows a status
 ///   message and changes nothing; it never crashes.
-/// - **Delegated user interface.** The controller switches the engine to the
-///   delegated mode (E3 / E4 / E7): the engine shows no dialog and no menu, it asks
-///   for them. The requests are re-emitted as the signals of the controller
+/// - **User interface of the engine** (E3 / E4 / E7): the engine shows no dialog and
+///   no menu, it asks for them. The requests are re-emitted as the signals of the controller
 ///   **from the event loop** (queued), never inside of a mouse handler of the
 ///   engine - a slot may open a modal dialog or delete the tab.
 /// - **Lock and permissions (O8, O20).** A locked document, a document without
@@ -330,8 +328,6 @@ private:
     void onMenuRequested(const pdf::PDFAnnotationMenuRequest& request);
     void onPopupRequested(pdf::PDFObjectReference annotation, pdf::PDFObjectReference page, QPoint globalPosition);
     void onPropertiesRequested(pdf::PDFObjectReference annotation);
-    void onGeometryRequested(pdf::PDFObjectReference annotation);
-    void onCopyToPagesRequested();
     void onCreationRequestedQueued(const pdf::PDFAnnotationCreationRequest& request);
     void onMenuRequestedQueued(const pdf::PDFAnnotationMenuRequest& request);
     void onPopupRequestedQueued(pdf::PDFObjectReference annotation, pdf::PDFObjectReference page, QPoint globalPosition);

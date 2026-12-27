@@ -123,15 +123,6 @@ QStringList PDFAppToolPageRegistry::getToolsWithPage(PDFAppToolPageKind kind)
     return tools;
 }
 
-void PDFAppToolPageRegistry::clear()
-{
-    PDFAppToolPageRegistryHelper::Factories factories;
-    {
-        QMutexLocker locker(&PDFAppToolPageRegistryHelper::getMutex());
-        factories.swap(PDFAppToolPageRegistryHelper::getFactories());
-    }
-}
-
 PDFAppToolRoutePageFactory::PDFAppToolRoutePageFactory(PDFAppToolPageKind kind) :
     m_kind(kind)
 {

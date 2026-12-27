@@ -30,6 +30,7 @@
 #include "pdfobjectutils.h"
 #include "pdfoperationcontrol.h"
 #include "pdfpagedrawing.h"
+#include "pdfpkcs12reader.h"
 #include "pdfsignaturehandler.h"
 #include "pdftimestampclient.h"
 
@@ -113,12 +114,6 @@ public:
     static QString getString(const QVariantMap& parameters, const char* name)
     {
         return parameters.value(QString::fromLatin1(name)).toString();
-    }
-
-    static bool isSignMode(const QVariantMap& parameters, Tool::Mode mode)
-    {
-        Q_UNUSED(parameters);
-        return mode == Tool::Mode::Sign;
     }
 
     static bool isTimestamped(const QVariantMap& parameters, Tool::Mode mode)
@@ -685,13 +680,14 @@ std::vector<PDFDocumentToolParameterError> PDFDocumentToolSignature::validate(co
     {
         PDFCertificateInfo info;
         const PDFCertificateEntry* entry = Helper::findCertificate(context, fingerprint, password, &info);
+        bool isEncryptionUnsupported = false;
         if (!entry)
         {
             errors.push_back({ certificateParameter, tr("The chosen certificate is not available.") });
         }
-        else if (!entry->pkcs12.isEmpty() && !PDFSignatureFactory::isPasswordValid(entry->pkcs12, passwordData))
+        else if (!entry->pkcs12.isEmpty() && !PDFSignatureFactory::isPasswordValid(entry->pkcs12, passwordData, &isEncryptionUnsupported))
         {
-            errors.push_back({ passwordParameter, tr("Password to open certificate is invalid.") });
+            errors.push_back({ passwordParameter, isEncryptionUnsupported ? PDFPkcs12Reader::getUnsupportedEncryptionText() : tr("Password to open certificate is invalid.") });
         }
         else
         {

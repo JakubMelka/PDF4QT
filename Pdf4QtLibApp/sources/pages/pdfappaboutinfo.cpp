@@ -57,6 +57,9 @@ public:
     /// Resource of the bundled monospaced font JetBrains Mono (owner decision Q5 of step 7)
     static constexpr const char* JETBRAINS_MONO_RESOURCE = ":/pdf4qtfluent/fonts/JetBrainsMono-Regular.ttf";
 
+    /// Resource of one of the Liberation Fonts (Pdf4QtLibCore/fonts.qrc)
+    static constexpr const char* LIBERATION_RESOURCE = ":/fonts/liberation-fonts-ttf/LiberationSans-Regular.ttf";
+
     /// Licenses of the bundled fonts, a part of the same resources
     static constexpr const char* INTER_LICENSE_RESOURCE = ":/pdf4qtfluent/fonts/Inter-LICENSE.txt";
     static constexpr const char* JETBRAINS_MONO_LICENSE_RESOURCE = ":/pdf4qtfluent/fonts/JetBrainsMono-LICENSE.txt";
@@ -362,6 +365,53 @@ std::vector<PDFAppThirdPartyLibrary> PDFAppAboutInfo::getLibraries()
     standardFontMetrics.licenseFile = QDir(getLicenseDirectory()).filePath(QStringLiteral("Adobe_Core14_AFM_license.txt"));
     libraries.push_back(standardFontMetrics);
 
+    // The fonts for documents without embedded fonts and the character maps of PDF, resources of Pdf4QtLibCore
+    PDFAppThirdPartyLibrary liberationFonts;
+    liberationFonts.name = QStringLiteral("Liberation Fonts");
+    liberationFonts.version = PDFAppAboutInfoHelper::readResourceFontVersion(PDFAppAboutInfoHelper::LIBERATION_RESOURCE);
+    liberationFonts.purpose = tr("Substitutes of the standard fonts of PDF");
+    liberationFonts.license = QStringLiteral("OFL-1.1");
+    liberationFonts.homepage = QUrl(QStringLiteral("https://github.com/liberationfonts/liberation-fonts"));
+    liberationFonts.licenseFile = QDir(getLicenseDirectory()).filePath(QStringLiteral("Liberation_Fonts_LICENSE.txt"));
+    libraries.push_back(liberationFonts);
+
+    PDFAppThirdPartyLibrary characterMaps;
+    characterMaps.name = QStringLiteral("Adobe CMap Resources");
+    characterMaps.purpose = tr("Character maps of Asian fonts");
+    characterMaps.license = QStringLiteral("BSD-3-Clause");
+    characterMaps.homepage = QUrl(QStringLiteral("https://github.com/adobe-type-tools/cmap-resources"));
+    characterMaps.licenseFile = QDir(getLicenseDirectory()).filePath(QStringLiteral("Adobe_CMap_LICENSE.txt"));
+    libraries.push_back(characterMaps);
+
+    // Many icons of Pdf4QtLibFluent come from these sets, SOURCES.md next to the icons has the origin of each one
+    // (the text of Lucide has the license of Feather too)
+    PDFAppThirdPartyLibrary icons;
+    icons.name = QStringLiteral("Lucide and Feather");
+    icons.purpose = tr("Icons");
+    icons.license = QStringLiteral("ISC, MIT");
+    icons.homepage = QUrl(QStringLiteral("https://lucide.dev/"));
+    icons.licenseFile = QDir(getLicenseDirectory()).filePath(QStringLiteral("Lucide_LICENSE.txt"));
+    libraries.push_back(icons);
+
+    PDFAppThirdPartyLibrary tablerIcons;
+    tablerIcons.name = QStringLiteral("Tabler Icons");
+    tablerIcons.purpose = tr("Icons");
+    tablerIcons.license = QStringLiteral("MIT");
+    tablerIcons.homepage = QUrl(QStringLiteral("https://tabler.io/icons"));
+    tablerIcons.licenseFile = QDir(getLicenseDirectory()).filePath(QStringLiteral("Tabler_LICENSE.txt"));
+    libraries.push_back(tablerIcons);
+
+#if defined(Q_OS_LINUX)
+    // Qt for Linux loads ICU (the AppImage carries it); on Windows it is a part of the system
+    PDFAppThirdPartyLibrary unicode;
+    unicode.name = QStringLiteral("ICU");
+    unicode.purpose = tr("Unicode texts of Qt");
+    unicode.license = QStringLiteral("ICU");
+    unicode.homepage = QUrl(QStringLiteral("https://icu.unicode.org/"));
+    unicode.licenseFile = QDir(getLicenseDirectory()).filePath(QStringLiteral("ICU_LICENSE.txt"));
+    libraries.push_back(unicode);
+#endif
+
     if (PDFAppOcrEngine::isBuiltIn())
     {
         // The license texts are installed with the data of the text recognition
@@ -385,6 +435,35 @@ std::vector<PDFAppThirdPartyLibrary> PDFAppAboutInfo::getLibraries()
         leptonica.homepage = QUrl(QStringLiteral("https://github.com/DanBloomberg/leptonica"));
         leptonica.licenseFile = licenseDirectory.filePath(QStringLiteral("Leptonica_license.txt"));
         libraries.push_back(leptonica);
+
+        // The libraries, which Tesseract and Leptonica load; the application does not know their versions
+        struct EngineLibrary
+        {
+            const char* name;
+            const char* license;
+            const char* homepage;
+            const char* licenseFile;
+        };
+        constexpr EngineLibrary ENGINE_LIBRARIES[] = {
+            { "curl", "curl", "https://curl.se/", "curl_COPYING.txt" },
+            { "GIFLIB", "MIT", "https://giflib.sourceforge.net/", "giflib_COPYING.txt" },
+            { "libarchive", "BSD-2-Clause", "https://www.libarchive.org/", "libarchive_COPYING.txt" },
+            { "liblzma", "0BSD", "https://tukaani.org/xz/", "liblzma_COPYING.txt" },
+            { "LibTIFF", "libtiff", "https://libtiff.gitlab.io/libtiff/", "libtiff_LICENSE.txt" },
+            { "libwebp", "BSD-3-Clause", "https://chromium.googlesource.com/webm/libwebp", "libwebp_COPYING.txt" },
+            { "LZ4", "BSD-2-Clause", "https://lz4.org/", "lz4_LICENSE.txt" },
+            { "Zstandard", "BSD-3-Clause", "https://facebook.github.io/zstd/", "zstd_LICENSE.txt" }
+        };
+        for (const EngineLibrary& engineLibrary : ENGINE_LIBRARIES)
+        {
+            PDFAppThirdPartyLibrary library;
+            library.name = QString::fromLatin1(engineLibrary.name);
+            library.purpose = tr("Library used by the text recognition");
+            library.license = QString::fromLatin1(engineLibrary.license);
+            library.homepage = QUrl(QString::fromLatin1(engineLibrary.homepage));
+            library.licenseFile = QDir(getLicenseDirectory()).filePath(QString::fromLatin1(engineLibrary.licenseFile));
+            libraries.push_back(library);
+        }
 
         for (const PDFAppThirdPartyLibrary& models : getLanguageModels(ocrDirectory))
         {

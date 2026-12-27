@@ -27,6 +27,7 @@
 // the contracts of PDFOCRRegionEdits and hand-made pages of 200 x 100 points.
 
 #include "apptoolshellfixture.h"
+#include "testocrengine.h"
 
 #include "pdfapplocale.h"
 #include "pdfappocrcanvas.h"
@@ -195,7 +196,7 @@ private:
     static int countPixels(const QImage& image, const std::function<bool(QRgb)>& predicate);
 
     QTemporaryDir m_temporaryDirectory;
-    std::shared_ptr<pdf::PDFOCRTestEngineFactory> m_testEngine;
+    std::shared_ptr<pdftest::TestOcrEngineFactory> m_testEngine;
 };
 
 int AppToolOcrPageSettingsTest::timeout(int milliseconds)
@@ -209,7 +210,7 @@ void AppToolOcrPageSettingsTest::initTestCase()
     QVERIFY(m_temporaryDirectory.isValid());
     qputenv("PDF4QT_OCR_USER_DIRECTORY", m_temporaryDirectory.filePath(QStringLiteral("models-user")).toUtf8());
     qputenv("PDF4QT_OCR_DATA_DIRECTORY", m_temporaryDirectory.filePath(QStringLiteral("models-built-in")).toUtf8());
-    m_testEngine = std::make_shared<pdf::PDFOCRTestEngineFactory>();
+    m_testEngine = std::make_shared<pdftest::TestOcrEngineFactory>();
 
     // The numbers of the texts are those of the user interface (English, United States), not of the system
     pdf::PDFAppLocale::setUiLocale(pdf::PDFAppLocale::getDefaultUiLocale());
@@ -236,7 +237,7 @@ void AppToolOcrPageSettingsTest::init()
 
 void AppToolOcrPageSettingsTest::cleanup()
 {
-    pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER));
+    pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
     PDFAppOcrFeatures::reset();
     pdf::PDFAppOcrContributions::clear();
 }
@@ -277,7 +278,7 @@ AppToolOcrPageSettingsTest::Setup AppToolOcrPageSettingsTest::createSetup(AppToo
     Setup setup;
     setup.workspace = new pdf::PDFAppOcrWorkspace(fixture.context.get(), nullptr);
     pdf::PDFOCRConfiguration configuration = Binder::getConfiguration(setup.workspace);
-    configuration.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+    configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     configuration.languages = QStringList({ QStringLiteral("ces"), QStringLiteral("eng") });
     configuration.layout = pdf::PDFOCRLayout::Automatic;
     configuration.preprocessing.rotation = 0;
@@ -871,7 +872,7 @@ void AppToolOcrPageSettingsTest::languagesPanelAfterAnInstall()
     // installed while the list is open (an import of a model file of the test: no network, a validator of the test) is
     // listed after modelsRefreshed. The model folders are folders of the fixture. A build without the Tesseract adapter
     // gets a stand-in engine "tesseract" whose models the manager has (the list of a page needs one).
-    class ManagedTesseractStandIn : public pdf::PDFOCRTestEngineFactory
+    class ManagedTesseractStandIn : public pdftest::TestOcrEngineFactory
     {
     public:
         virtual QString getIdentifier() const override { return QStringLiteral("tesseract"); }

@@ -44,7 +44,7 @@ class PDFOCRModelManager;
 struct PDFOCRApplyRequest;
 struct PDFOCRRunPolicy;
 
-// The storage the settings are kept in (PDFOCRSettingsStorage, PDFOCRMemorySettingsStorage) is
+// The storage the settings are kept in (PDFOCRSettingsStorage) is
 // declared in pdfocrsettingsstorage.h: a header of Qt Core only.
 
 /// The export options the tool remembers (inventory 4.1, EX06)

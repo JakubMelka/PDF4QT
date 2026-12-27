@@ -3986,7 +3986,7 @@ class ContentLayersCancelingSink : public PDFProgressSink, public PDFOperationCo
 public:
     explicit ContentLayersCancelingSink(size_t stepCount) : m_stepCount(stepCount) { }
 
-    virtual void start(size_t stepCount, ProgressStartupInfo) override { m_current = stepCount; }
+    virtual void start(size_t stepCount) override { m_current = stepCount; }
     virtual void step() override
     {
         if (m_current == m_stepCount)

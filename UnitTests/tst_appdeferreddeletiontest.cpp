@@ -158,7 +158,6 @@ class AppDeferredDeletionTest : public QObject
 private Q_SLOTS:
     void canvasInputTokenEndsOnRetire();
     void canvasDrawTokenEndsOnRetire();
-    void statusMessageTokenGivesBackMessage();
     void cursorTokenGivesBackCursor();
     void dialogAnswerEndsOnRetiredDialog();
     void leaveFlowStepEndsOnRetiredReporter();
@@ -226,35 +225,6 @@ void AppDeferredDeletionTest::canvasDrawTokenEndsOnRetire()
     QCOMPARE(drawInterface.drawCount, drawCount);
     fixture.settle();
     QVERIFY(owner.isNull());
-}
-
-void AppDeferredDeletionTest::statusMessageTokenGivesBackMessage()
-{
-    pdftest::AppDocumentFixture fixture;
-    pdf::PDFAppDocumentView* view = AppDeferredDeletionTestHelper::openView(fixture);
-    QVERIFY(view);
-    pdf::PDFAppDocumentStatusBar* statusBar = view->getStatusBar();
-    QVERIFY(statusBar);
-    statusBar->showMessage(QStringLiteral("Before"));
-
-    QPointer<QObject> owner = new QObject();
-    pdf::PDFAppStatusMessageToken* token = new pdf::PDFAppStatusMessageToken(owner, statusBar, QStringLiteral("Hint of the overlay"));
-    QCOMPARE(statusBar->getMessage(), QStringLiteral("Hint of the overlay"));
-    token->setText(QStringLiteral("Second hint"));
-    QCOMPARE(statusBar->getMessage(), QStringLiteral("Second hint"));
-
-    pdf::PDFDeferredDeletion::retire(owner.data());
-    QCOMPARE(statusBar->getMessage(), QStringLiteral("Before"));
-    token->setText(QStringLiteral("After the release"));
-    QCOMPARE(statusBar->getMessage(), QStringLiteral("Before"));
-    fixture.settle();
-
-    // A newer message of somebody else stays
-    QObject secondOwner;
-    pdf::PDFAppStatusMessageToken* secondToken = new pdf::PDFAppStatusMessageToken(&secondOwner, statusBar, QStringLiteral("Hint"));
-    statusBar->showMessage(QStringLiteral("Somebody else"));
-    secondToken->releaseToken();
-    QCOMPARE(statusBar->getMessage(), QStringLiteral("Somebody else"));
 }
 
 void AppDeferredDeletionTest::cursorTokenGivesBackCursor()

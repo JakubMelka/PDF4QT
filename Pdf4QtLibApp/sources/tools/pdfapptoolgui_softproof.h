@@ -51,7 +51,6 @@ class PDFAppToolPanelPopup;
 class PDFColorSwatchRow;
 class PDFKeyValueList;
 class PDFLabel;
-class PDFTileRow;
 
 /// A color of a card of a right panel (color-Alarm color 497:19687 of Soft Proofing, the alarm colors of the
 /// warnings of Output Preview 474:9818, 474:10178): the label Regular 12 text/secondary with the name of the
@@ -73,9 +72,6 @@ public:
 
     /// The shown color (no signal)
     void setColor(const QColor& color);
-
-    PDFColorSwatchRow* getSwatchRow() const { return m_row.data(); }
-    PDFLabel* getNameLabel() const { return m_name.data(); }
 
 Q_SIGNALS:
     /// The user has chosen a color (emitted last)
@@ -110,7 +106,6 @@ public:
     void setTexts(const QString& title, const QString& hint);
 
     PDFLabel* getTitleLabel() const { return m_title.data(); }
-    PDFLabel* getHintLabel() const { return m_hint.data(); }
     PDFAppToolPagePicture* getPicture() const;
 
 protected:
@@ -200,8 +195,6 @@ public:
     PDFAppSoftProofCanvasPage* getCanvasPage() const { return m_canvasPage.data(); }
     PDFAppToolCallout* getCallout() const { return m_callout.data(); }
     PDFKeyValueList* getProofingRows() const { return m_proofingRows.data(); }
-    PDFAppProofColorField* getAlarmField() const { return m_alarmField.data(); }
-    PDFAppParagraph* getGamutText() const { return m_gamutText.data(); }
     PDFAppThumbnailsPanel* getThumbnailsPanel() const;
 
     /// Short and full names of an intent (the card "Relative", the menu "Relative colorimetric")

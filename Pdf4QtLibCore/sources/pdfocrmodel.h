@@ -116,7 +116,6 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRQuad
     std::array<QPointF, 4> points = { };
 
     static PDFOCRQuad fromRect(const QRectF& rect);
-    static PDFOCRQuad fromPolygon(const QPolygonF& polygon);
 
     /// Creates the smallest quad with the bottom edge running in given writing
     /// direction, which contains all the quads. Orientation of the text is kept
@@ -139,15 +138,8 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRQuad
     /// Distance between the bottom and the top edge (height perpendicular to the baseline)
     qreal height() const;
 
-    /// Bottom-left corner
-    const QPointF& origin() const { return points[0]; }
-
     /// Unit direction of the bottom edge (writing direction)
     QPointF direction() const;
-
-    /// Angle of the writing direction in degrees, counterclockwise
-    /// in the canonical space (0 = text runs along +x)
-    qreal angle() const;
 
     /// Translates the quad by given offset
     PDFOCRQuad translated(const QPointF& offset) const;

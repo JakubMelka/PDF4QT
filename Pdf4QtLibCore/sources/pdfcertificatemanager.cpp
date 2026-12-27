@@ -22,6 +22,7 @@
 
 #include "pdfcertificatemanager.h"
 #include "pdfexception.h"
+#include "pdfpkcs12reader.h"
 #include "pdfsecurityhandler.h"
 
 #include <QDir>
@@ -76,156 +77,6 @@ using openssl_ptr = std::unique_ptr<T, void(*)(T*)>;
 class PDFCertificateManagerHelper
 {
 public:
-    /// Frees a stack of certificates with the certificates (PKCS12_parse gives them owned)
-    static void freeCertificateStack(STACK_OF(X509)* certificates)
-    {
-        sk_X509_pop_free(certificates, X509_free);
-    }
-
-    /// Frees a stack of PKCS#7 objects with the objects
-    static void freePkcs7Stack(STACK_OF(PKCS7)* objects)
-    {
-        sk_PKCS7_pop_free(objects, PKCS7_free);
-    }
-
-    /// Frees a stack of safe bags with the bags
-    static void freeBagStack(STACK_OF(PKCS12_SAFEBAG)* bags)
-    {
-        sk_PKCS12_SAFEBAG_pop_free(bags, PKCS12_SAFEBAG_free);
-    }
-
-    /// The PKCS#12 of the data (exactly their length), null for anything else
-    static PKCS12* readPkcs12(const QByteArray& data)
-    {
-        if (data.isEmpty() || data.size() > PDFCertificateManager::MAXIMUM_CERTIFICATE_FILE_SIZE)
-        {
-            return nullptr;
-        }
-
-        const unsigned char* pointer = reinterpret_cast<const unsigned char*>(data.constData());
-        return d2i_PKCS12(nullptr, &pointer, long(data.size()));
-    }
-
-    /// An iteration count of at most MAXIMUM_PKCS12_ITERATIONS (absent = 1, RFC 7292)
-    static bool isIterationCountAcceptable(const ASN1_INTEGER* iterations)
-    {
-        if (!iterations)
-        {
-            return true;
-        }
-
-        int64_t value = 0;
-        return ASN1_INTEGER_get_int64(&value, iterations) == 1 && value >= 1 && value <= PDFCertificateManager::MAXIMUM_PKCS12_ITERATIONS;
-    }
-
-    /// A key derivation of PBES2 or PBMAC1: PBKDF2 by its iterations, scrypt by the product of its cost,
-    /// block size and parallelization; another one is refused
-    static bool isKeyDerivationAcceptable(const X509_ALGOR* algorithm)
-    {
-        if (!algorithm || !algorithm->parameter)
-        {
-            return false;
-        }
-
-        const int nid = OBJ_obj2nid(algorithm->algorithm);
-        if (nid == NID_id_pbkdf2)
-        {
-            PBKDF2PARAM* parameters = static_cast<PBKDF2PARAM*>(ASN1_TYPE_unpack_sequence(ASN1_ITEM_rptr(PBKDF2PARAM), algorithm->parameter));
-            const bool isAcceptable = parameters && isIterationCountAcceptable(parameters->iter);
-            PBKDF2PARAM_free(parameters);
-            return isAcceptable;
-        }
-
-#ifndef OPENSSL_NO_SCRYPT
-        if (nid == NID_id_scrypt)
-        {
-            SCRYPT_PARAMS* parameters = static_cast<SCRYPT_PARAMS*>(ASN1_TYPE_unpack_sequence(ASN1_ITEM_rptr(SCRYPT_PARAMS), algorithm->parameter));
-            uint64_t cost = 0;
-            uint64_t blockSize = 0;
-            uint64_t parallelization = 0;
-            bool isAcceptable = parameters &&
-                                ASN1_INTEGER_get_uint64(&cost, parameters->costParameter) == 1 &&
-                                ASN1_INTEGER_get_uint64(&blockSize, parameters->blockSize) == 1 &&
-                                ASN1_INTEGER_get_uint64(&parallelization, parameters->parallelizationParameter) == 1;
-            const uint64_t limit = uint64_t(PDFCertificateManager::MAXIMUM_PKCS12_ITERATIONS);
-            isAcceptable = isAcceptable && cost > 0 && blockSize > 0 && parallelization > 0 &&
-                           cost <= limit && blockSize <= limit / cost && parallelization <= limit / (cost * blockSize);
-            SCRYPT_PARAMS_free(parameters);
-            return isAcceptable;
-        }
-#endif
-
-        return false;
-    }
-
-    /// A password based encryption (PBES2, or PBES1 / the PBE of PKCS#12 with PBEPARAM)
-    static bool isEncryptionAcceptable(const X509_ALGOR* algorithm)
-    {
-        if (!algorithm || !algorithm->parameter)
-        {
-            return false;
-        }
-
-        if (OBJ_obj2nid(algorithm->algorithm) == NID_pbes2)
-        {
-            PBE2PARAM* parameters = static_cast<PBE2PARAM*>(ASN1_TYPE_unpack_sequence(ASN1_ITEM_rptr(PBE2PARAM), algorithm->parameter));
-            const bool isAcceptable = parameters && isKeyDerivationAcceptable(parameters->keyfunc);
-            PBE2PARAM_free(parameters);
-            return isAcceptable;
-        }
-
-        PBEPARAM* parameters = static_cast<PBEPARAM*>(ASN1_TYPE_unpack_sequence(ASN1_ITEM_rptr(PBEPARAM), algorithm->parameter));
-        const bool isAcceptable = parameters && isIterationCountAcceptable(parameters->iter);
-        PBEPARAM_free(parameters);
-        return isAcceptable;
-    }
-
-    /// The shrouded key bags of the bags and of their nested safe contents (depth limited)
-    static bool areBagsAcceptable(const STACK_OF(PKCS12_SAFEBAG)* bags, int depth)
-    {
-        constexpr int MAXIMUM_DEPTH = 4;
-        if (!bags || depth > MAXIMUM_DEPTH)
-        {
-            return false;
-        }
-
-        for (int i = 0; i < sk_PKCS12_SAFEBAG_num(bags); ++i)
-        {
-            const PKCS12_SAFEBAG* bag = sk_PKCS12_SAFEBAG_value(bags, i);
-            switch (PKCS12_SAFEBAG_get_nid(bag))
-            {
-                case NID_pkcs8ShroudedKeyBag:
-                {
-                    const X509_ALGOR* algorithm = nullptr;
-                    const X509_SIG* shroudedKey = PKCS12_SAFEBAG_get0_pkcs8(bag);
-                    if (!shroudedKey)
-                    {
-                        return false;
-                    }
-
-                    X509_SIG_get0(shroudedKey, &algorithm, nullptr);
-                    if (!isEncryptionAcceptable(algorithm))
-                    {
-                        return false;
-                    }
-                    break;
-                }
-
-                case NID_safeContentsBag:
-                    if (!areBagsAcceptable(PKCS12_SAFEBAG_get0_safes(bag), depth + 1))
-                    {
-                        return false;
-                    }
-                    break;
-
-                default:
-                    break;
-            }
-        }
-
-        return true;
-    }
-
     /// The callback of the generation of a key (EVP_PKEY_CTX_set_cb): 0 stops the generation, when
     /// the flag of the cancellation (the application data of the context) is set
     static int keyGenerationCallback(EVP_PKEY_CTX* context)
@@ -611,157 +462,38 @@ QStringList PDFCertificateManager::getOldCertificateDirectories()
 
 bool PDFCertificateManager::isPkcs12(const QByteArray& data)
 {
-    openssl_ptr<PKCS12> pkcs12(PDFCertificateManagerHelper::readPkcs12(data), &PKCS12_free);
+    if (data.isEmpty() || data.size() > MAXIMUM_CERTIFICATE_FILE_SIZE)
+    {
+        return false;
+    }
+
+    const unsigned char* pointer = reinterpret_cast<const unsigned char*>(data.constData());
+    openssl_ptr<PKCS12> pkcs12(d2i_PKCS12(nullptr, &pointer, long(data.size())), &PKCS12_free);
     ERR_clear_error();
     return pkcs12 != nullptr;
 }
 
-bool PDFCertificateManager::isPkcs12IterationCountAcceptable(const QByteArray& pkcs12Data, const QByteArray& password)
+std::optional<PDFCertificateInfo> PDFCertificateManager::readCertificate(const QByteArray& pkcs12Data, const QString& password, bool* isEncryptionUnsupported)
 {
-    using Helper = PDFCertificateManagerHelper;
-
-    ERR_clear_error();
-    openssl_ptr<PKCS12> pkcs12(Helper::readPkcs12(pkcs12Data), &PKCS12_free);
-    if (!pkcs12)
-    {
-        ERR_clear_error();
-        return false;
-    }
-
-    // The MAC (RFC 7292, 5.1; PBMAC1 of RFC 9579 by its PBKDF2)
-    if (PKCS12_mac_present(pkcs12.get()))
-    {
-        const ASN1_OCTET_STRING* mac = nullptr;
-        const X509_ALGOR* macAlgorithm = nullptr;
-        const ASN1_OCTET_STRING* salt = nullptr;
-        const ASN1_INTEGER* iterations = nullptr;
-        PKCS12_get0_mac(&mac, &macAlgorithm, &salt, &iterations, pkcs12.get());
-
-#if OPENSSL_VERSION_NUMBER >= 0x30400000L
-        if (macAlgorithm && OBJ_obj2nid(macAlgorithm->algorithm) == NID_pbmac1)
-        {
-            PBKDF2PARAM* parameters = PBMAC1_get1_pbkdf2_param(macAlgorithm);
-            const bool isAcceptable = parameters && Helper::isIterationCountAcceptable(parameters->iter);
-            PBKDF2PARAM_free(parameters);
-            if (!isAcceptable)
-            {
-                ERR_clear_error();
-                return false;
-            }
-        }
-        else
-#endif
-        if (!Helper::isIterationCountAcceptable(iterations))
-        {
-            return false;
-        }
-    }
-
-    openssl_ptr<STACK_OF(PKCS7)> authenticatedSafes(PKCS12_unpack_authsafes(pkcs12.get()), &Helper::freePkcs7Stack);
-    if (!authenticatedSafes)
-    {
-        ERR_clear_error();
-        return false;
-    }
-
-    for (int i = 0; i < sk_PKCS7_num(authenticatedSafes.get()); ++i)
-    {
-        PKCS7* safe = sk_PKCS7_value(authenticatedSafes.get(), i);
-        switch (OBJ_obj2nid(safe->type))
-        {
-            case NID_pkcs7_data:
-            {
-                openssl_ptr<STACK_OF(PKCS12_SAFEBAG)> bags(PKCS12_unpack_p7data(safe), &Helper::freeBagStack);
-                if (!Helper::areBagsAcceptable(bags.get(), 0))
-                {
-                    ERR_clear_error();
-                    return false;
-                }
-                break;
-            }
-
-            case NID_pkcs7_encrypted:
-            {
-                // The encryption of the safe itself, then (decrypted by its checked iterations) the
-                // shrouded keys inside it; a wrong password cannot decrypt it - PKCS12_parse then fails
-                // by the MAC before it decrypts anything
-                const X509_ALGOR* algorithm = (safe->d.encrypted && safe->d.encrypted->enc_data) ? safe->d.encrypted->enc_data->algorithm : nullptr;
-                if (!Helper::isEncryptionAcceptable(algorithm))
-                {
-                    ERR_clear_error();
-                    return false;
-                }
-
-                STACK_OF(PKCS12_SAFEBAG)* decryptedBags = PKCS12_unpack_p7encdata(safe, password.isEmpty() ? "" : password.constData(), int(password.size()));
-                if (!decryptedBags && password.isEmpty())
-                {
-                    decryptedBags = PKCS12_unpack_p7encdata(safe, nullptr, 0);
-                }
-
-                openssl_ptr<STACK_OF(PKCS12_SAFEBAG)> bags(decryptedBags, &Helper::freeBagStack);
-                if (bags && !Helper::areBagsAcceptable(bags.get(), 0))
-                {
-                    ERR_clear_error();
-                    return false;
-                }
-                break;
-            }
-
-            default:
-                // PKCS12_parse reads no other safe
-                ERR_clear_error();
-                return false;
-        }
-    }
-
-    ERR_clear_error();
-    return true;
-}
-
-std::optional<PDFCertificateInfo> PDFCertificateManager::readCertificate(const QByteArray& pkcs12Data, const QString& password)
-{
-    openssl_ptr<PKCS12> pkcs12(PDFCertificateManagerHelper::readPkcs12(pkcs12Data), &PKCS12_free);
-    if (!pkcs12)
-    {
-        ERR_clear_error();
-        return std::nullopt;
-    }
-
-    // B84: the password of a PKCS#12 is UTF-8 everywhere
+    // B84: the password of a PKCS#12 is UTF-8 everywhere; R6-28, 6.3: also the listing with the empty
+    // password limits the iterations
     QByteArray passwordUtf8 = password.toUtf8();
-    const char* passwordPointer = passwordUtf8.isEmpty() ? nullptr : passwordUtf8.constData();
-
-    // R6-28, 6.3: also the listing with the empty password limits the iterations
-    if (!isPkcs12IterationCountAcceptable(pkcs12Data, passwordUtf8))
-    {
-        PDFSecureMemory::clear(passwordUtf8);
-        return std::nullopt;
-    }
-
-    EVP_PKEY* keyPtr = nullptr;
-    X509* certificatePtr = nullptr;
-    STACK_OF(X509)* certificatesPtr = nullptr;
-    const bool isParsed = PKCS12_parse(pkcs12.get(), passwordPointer, &keyPtr, &certificatePtr, &certificatesPtr) == 1;
+    const PDFPkcs12Reader::Content content = PDFPkcs12Reader::read(pkcs12Data, passwordUtf8);
     PDFSecureMemory::clear(passwordUtf8);
 
-    openssl_ptr<EVP_PKEY> key(keyPtr, &EVP_PKEY_free);
-    openssl_ptr<X509> certificate(certificatePtr, &X509_free);
-    openssl_ptr<STACK_OF(X509)> certificates(certificatesPtr, &PDFCertificateManagerHelper::freeCertificateStack);
-
-    if (!isParsed || !key || !certificate)
+    if (isEncryptionUnsupported)
     {
-        ERR_clear_error();
-        return std::nullopt;
+        *isEncryptionUnsupported = content.status == PDFPkcs12Reader::Status::UnsupportedEncryption;
     }
 
     // The private key must belong to the certificate (a damaged file could pair them wrongly)
-    if (X509_check_private_key(certificate.get(), key.get()) != 1)
+    if (!content.isOpened() || !content.key || !content.certificate || X509_check_private_key(content.certificate.get(), content.key.get()) != 1)
     {
         ERR_clear_error();
         return std::nullopt;
     }
 
-    PDFCertificateInfo info = PDFCertificateInfo::getCertificateInfo(certificate.get());
+    PDFCertificateInfo info = PDFCertificateInfo::getCertificateInfo(content.certificate.get());
     if (info.getCertificateData().isEmpty())
     {
         return std::nullopt;
@@ -866,37 +598,31 @@ QString PDFCertificateManager::generateCertificateFileName()
     return QString();
 }
 
-bool PDFCertificateManager::isCertificateValid(const PDFCertificateEntry& certificateEntry, QString password)
+bool PDFCertificateManager::isCertificateValid(const PDFCertificateEntry& certificateEntry, QString password, bool* isEncryptionUnsupported)
 {
+    if (isEncryptionUnsupported)
+    {
+        *isEncryptionUnsupported = false;
+    }
+
     if (certificateEntry.pkcs12.isEmpty())
     {
         // A certificate of the system store: the system asks for its PIN itself
         return true;
     }
 
-    openssl_ptr<PKCS12> pkcs12(PDFCertificateManagerHelper::readPkcs12(certificateEntry.pkcs12), &PKCS12_free);
-    if (!pkcs12)
-    {
-        ERR_clear_error();
-        return false;
-    }
-
-    QByteArray passwordByteArray = password.isEmpty() ? QByteArray() : password.toUtf8();
+    // 6.3: no password is tried on a file of a hostile count of iterations. The UTF-8 copy of the password
+    // is no longer needed after it (plan of step 5 of phase 2, 6.1, S5.1; review RS5SEC L8)
+    QByteArray passwordByteArray = password.toUtf8();
     PDFSecureMemory::clear(password);
-
-    // 6.3: no password is tried on a file of a hostile count of iterations
-    bool isValid = isPkcs12IterationCountAcceptable(certificateEntry.pkcs12, passwordByteArray);
-    if (isValid)
-    {
-        const char* passwordPointer = passwordByteArray.isEmpty() ? nullptr : passwordByteArray.constData();
-        isValid = PKCS12_parse(pkcs12.get(), passwordPointer, nullptr, nullptr, nullptr) == 1;
-    }
-
-    // The UTF-8 copy of the password is no longer needed (plan of step 5 of phase 2, 6.1, S5.1;
-    // review RS5SEC L8)
+    const PDFPkcs12Reader::Content content = PDFPkcs12Reader::read(certificateEntry.pkcs12, passwordByteArray);
     PDFSecureMemory::clear(passwordByteArray);
-    ERR_clear_error();
-    return isValid;
+
+    if (isEncryptionUnsupported)
+    {
+        *isEncryptionUnsupported = content.status == PDFPkcs12Reader::Status::UnsupportedEncryption;
+    }
+    return content.isOpened();
 }
 
 /// The data of an unlocked key (PDFSigningKey): the EVP_PKEY of a .pfx with its certificate and chain,
@@ -1492,8 +1218,7 @@ bool PDFSignatureFactory::signWithTimestamp(const PDFCertificateEntry& certifica
         return false;
     }
 
-    // The client of the new application (SECURITY_TODO 52: the old applications call it from their
-    // thread of the user interface)
+    // The request blocks the calling thread (SECURITY_TODO 52: never the thread of the user interface)
     const PDFTimestampClient client(PDFTimestampClient::createNetworkTransport(), timestampSettings.timeoutMilliseconds);
     PDFSigningKey::Timestamp timestamp;
     timestamp.client = &client;
@@ -1539,8 +1264,6 @@ bool PDFSignatureFactory::verifyTimestampToken(const QByteArray& data, const QBy
 
 PDFSigningKey PDFSignatureFactory::unlock(const PDFCertificateEntry& entry, const QByteArray& password, quintptr parentWindow, QString* errorMessage)
 {
-    using Helper = PDFCertificateManagerHelper;
-
     QString dummy;
     QString& error = errorMessage ? *errorMessage : dummy;
     error.clear();
@@ -1552,31 +1275,24 @@ PDFSigningKey PDFSignatureFactory::unlock(const PDFCertificateEntry& entry, cons
     if (!entry.pkcs12.isEmpty())
     {
         // 6.3: a file of a hostile count of iterations is refused before its password is tried
-        openssl_ptr<PKCS12> pkcs12(Helper::readPkcs12(entry.pkcs12), &PKCS12_free);
-        if (!pkcs12 || !PDFCertificateManager::isPkcs12IterationCountAcceptable(entry.pkcs12, password))
+        PDFPkcs12Reader::Content content = PDFPkcs12Reader::read(entry.pkcs12, password);
+        switch (content.status)
         {
-            ERR_clear_error();
-            error = tr("The certificate file cannot be used.");
-            return key;
+            case PDFPkcs12Reader::Status::Opened:
+                break;
+            case PDFPkcs12Reader::Status::InvalidFile:
+                error = tr("The certificate file cannot be used.");
+                return key;
+            case PDFPkcs12Reader::Status::UnsupportedEncryption:
+                error = PDFPkcs12Reader::getUnsupportedEncryptionText();
+                return key;
+            case PDFPkcs12Reader::Status::WrongPassword:
+                // Figma 434:7143
+                error = tr("Password to open certificate is invalid.");
+                return key;
         }
 
-        EVP_PKEY* keyPtr = nullptr;
-        X509* certificatePtr = nullptr;
-        STACK_OF(X509)* certificatesPtr = nullptr;
-        const bool isParsed = PKCS12_parse(pkcs12.get(), password.isEmpty() ? nullptr : password.constData(), &keyPtr, &certificatePtr, &certificatesPtr) == 1;
-
-        openssl_ptr<EVP_PKEY> privateKey(keyPtr, &EVP_PKEY_free);
-        openssl_ptr<X509> certificate(certificatePtr, &X509_free);
-        openssl_ptr<STACK_OF(X509)> certificates(certificatesPtr, &Helper::freeCertificateStack);
-        if (!isParsed)
-        {
-            // Figma 434:7143
-            ERR_clear_error();
-            error = tr("Password to open certificate is invalid.");
-            return key;
-        }
-
-        if (!privateKey || !certificate || X509_check_private_key(certificate.get(), privateKey.get()) != 1)
+        if (!content.key || !content.certificate || X509_check_private_key(content.certificate.get(), content.key.get()) != 1)
         {
             ERR_clear_error();
             error = tr("The certificate file has no private key of its certificate.");
@@ -1584,29 +1300,22 @@ PDFSigningKey PDFSignatureFactory::unlock(const PDFCertificateEntry& entry, cons
         }
 
         // 5.3, 7.2: the chain of the PKCS#12 goes into the signature, at most 16 certificates and 256 KiB
-        const int chainCount = certificates ? sk_X509_num(certificates.get()) : 0;
         qint64 chainSize = 0;
-        if (chainCount > PDFCertificateManager::MAXIMUM_CHAIN_CERTIFICATES)
+        bool isChainAcceptable = content.chain.size() <= size_t(PDFCertificateManager::MAXIMUM_CHAIN_CERTIFICATES);
+        for (const QByteArray& chainCertificate : content.chain)
+        {
+            chainSize += chainCertificate.size();
+            isChainAcceptable = isChainAcceptable && !chainCertificate.isEmpty() && chainSize <= PDFCertificateManager::MAXIMUM_CHAIN_SIZE;
+        }
+        if (!isChainAcceptable)
         {
             error = tr("The certificate file has too many certificates.");
             return key;
         }
 
-        for (int i = 0; i < chainCount; ++i)
-        {
-            QByteArray chainCertificate = PDFSigningKeyHelper::encode<X509>(sk_X509_value(certificates.get(), i), &i2d_X509);
-            chainSize += chainCertificate.size();
-            if (chainCertificate.isEmpty() || chainSize > PDFCertificateManager::MAXIMUM_CHAIN_SIZE)
-            {
-                ERR_clear_error();
-                error = tr("The certificate file has too many certificates.");
-                return key;
-            }
-            impl->chain.emplace_back(std::move(chainCertificate));
-        }
-
-        impl->certificate = std::move(certificate);
-        impl->privateKey = std::move(privateKey);
+        impl->chain = std::move(content.chain);
+        impl->certificate = std::move(content.certificate);
+        impl->privateKey = std::move(content.key);
         impl->source = PDFSigningKey::Source::Pkcs12;
 
         if (!PDFSigningKeyHelper::checkCertificate(impl->certificate.get(), &error))
@@ -1644,28 +1353,16 @@ PDFSigningKey PDFSignatureFactory::unlock(const PDFCertificateEntry& entry, cons
     return key;
 }
 
-bool PDFSignatureFactory::isPasswordValid(const QByteArray& pkcs12Data, const QByteArray& password)
+bool PDFSignatureFactory::isPasswordValid(const QByteArray& pkcs12Data, const QByteArray& password, bool* isEncryptionUnsupported)
 {
-    using Helper = PDFCertificateManagerHelper;
-
-    openssl_ptr<PKCS12> pkcs12(Helper::readPkcs12(pkcs12Data), &PKCS12_free);
-    if (!pkcs12 || !PDFCertificateManager::isPkcs12IterationCountAcceptable(pkcs12Data, password))
+    // The key is dropped at once (6.3)
+    const PDFPkcs12Reader::Content content = PDFPkcs12Reader::read(pkcs12Data, password);
+    if (isEncryptionUnsupported)
     {
-        ERR_clear_error();
-        return false;
+        *isEncryptionUnsupported = content.status == PDFPkcs12Reader::Status::UnsupportedEncryption;
     }
 
-    EVP_PKEY* keyPtr = nullptr;
-    X509* certificatePtr = nullptr;
-    STACK_OF(X509)* certificatesPtr = nullptr;
-    const bool isParsed = PKCS12_parse(pkcs12.get(), password.isEmpty() ? nullptr : password.constData(), &keyPtr, &certificatePtr, &certificatesPtr) == 1;
-
-    // The key is dropped at once (6.3)
-    openssl_ptr<EVP_PKEY> privateKey(keyPtr, &EVP_PKEY_free);
-    openssl_ptr<X509> certificate(certificatePtr, &X509_free);
-    openssl_ptr<STACK_OF(X509)> certificates(certificatesPtr, &Helper::freeCertificateStack);
-
-    const bool isValid = isParsed && privateKey && certificate && X509_check_private_key(certificate.get(), privateKey.get()) == 1;
+    const bool isValid = content.isOpened() && content.key && content.certificate && X509_check_private_key(content.certificate.get(), content.key.get()) == 1;
     ERR_clear_error();
     return isValid;
 }

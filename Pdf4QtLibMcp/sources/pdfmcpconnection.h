@@ -102,9 +102,6 @@ public:
     /// Time of the last output (PDFMcpClock milliseconds; keep-alive)
     qint64 getLastWriteTime() const;
 
-    /// Version of the Server header
-    const QByteArray& getServerVersion() const { return m_serverVersion; }
-
     // Side of the connection (its I/O thread) ------------------------------
 
     /// Output, which was queued since the last call; \p isFinished / \p

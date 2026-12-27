@@ -24,10 +24,11 @@
 // The expected texts are the texts of the frames convert-ocr* (the table of the confirm
 // button 3.2, the status texts 3.1, the frames 1 convert-ocr-tabs-tooltip, 111 convert-ocr-close-unsaved, 116
 // convert-ocr-no-engine); the expected stages of the features are the stages of the plan. The rows of a real job use the
-// test engine of the core (PDFOCRTestEngineFactory); no row reads a model or a file outside of its temporary folder
+// test engine of the core (pdftest::TestOcrEngineFactory); no row reads a model or a file outside of its temporary folder
 // (PDF4QT_OCR_USER_DIRECTORY and PDF4QT_OCR_DATA_DIRECTORY point into it).
 
 #include "apptoolshellfixture.h"
+#include "testocrengine.h"
 #include "toolkeystester.h"
 
 #include "pdfappcommandline.h"
@@ -86,6 +87,10 @@
 #include "pdfappocrexport.h"
 #include "pdfappocrexportdialog.h"
 #include "pdfappocrproject.h"
+#include "pdfappocrprojectopener.h"
+#include "pdfappdocumentdialogs.h"
+#include "pdfocrproject.h"
+#include "pdfocrpagepreparer.h"
 #include "pdfappocrregionmodes.h"
 #include "pdfappocrregions.h"
 #include "pdfappocrwordsmodes.h"
@@ -581,6 +586,15 @@ private slots:
     // Stage O5 + O6 + O8, package WIRE (F-3 of the review of O4)
     void projectRefusalIsTheLastCall();
 
+    // A project opened from outside of the tool (a double click, the command line)
+    void projectFileOpensItsDocument();
+    void projectFileTwice_data();
+    void projectFileTwice();
+    void projectFileNamesAProject();
+    void projectFileDroppedOnWindow();
+    void projectFileOfOpenDialog();
+    void projectFileOfRefusedLeave();
+
     // FX13d (R13a-5 through the real tool)
     void recognizeRefusedWhileModelsChange();
 
@@ -658,7 +672,7 @@ private:
     /// declares it in the metadata of the catalog ("PDF/A": pdfaid:part 2, conformance B), empty = none
     static QString writeScan(const QString& folder, const QString& name, int pageCount, const QString& conformance = QString());
 
-    std::shared_ptr<pdf::PDFOCRTestEngineFactory> m_testEngine;
+    std::shared_ptr<pdftest::TestOcrEngineFactory> m_testEngine;
     QTemporaryDir m_temporaryDirectory;
     std::atomic<int> m_entered = { 0 };
     std::atomic<int> m_left = { 0 };
@@ -677,7 +691,7 @@ void AppToolOcrTest::initTestCase()
     qputenv("PDF4QT_OCR_USER_DIRECTORY", m_temporaryDirectory.filePath(QStringLiteral("models-user")).toUtf8());
     qputenv("PDF4QT_OCR_DATA_DIRECTORY", m_temporaryDirectory.filePath(QStringLiteral("models-built-in")).toUtf8());
 
-    m_testEngine = std::make_shared<pdf::PDFOCRTestEngineFactory>();
+    m_testEngine = std::make_shared<pdftest::TestOcrEngineFactory>();
 }
 
 void AppToolOcrTest::cleanupTestCase()
@@ -705,7 +719,7 @@ void AppToolOcrTest::init()
 void AppToolOcrTest::cleanup()
 {
     m_isGateOpen = true;
-    pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER));
+    pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
     PDFAppOcrFeatures::reset();
     pdf::PDFAppOcrContributions::clear();
 }
@@ -768,7 +782,7 @@ pdf::PDFAppToolGUIOcr* AppToolOcrTest::openOcr(AppToolShellFixture& fixture, int
 pdf::PDFOCRJobDescription AppToolOcrTest::createDescription(const std::vector<pdf::PDFInteger>& pages)
 {
     pdf::PDFOCRJobDescription description;
-    description.configuration.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+    description.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     description.configuration.languages = { QStringLiteral("eng") };
     description.configuration.workerCount = 1;
     description.configuration.detectBlankPages = false;
@@ -877,7 +891,7 @@ QString AppToolOcrTest::writeScan(const QString& folder, const QString& name, in
 void AppToolOcrTest::useTestEngine(pdf::PDFAppOcrWorkspace* workspace)
 {
     pdf::PDFOCRConfiguration configuration = workspace->getState()->getSession()->getConfiguration();
-    configuration.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+    configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     configuration.languages = { QStringLiteral("eng") };
     configuration.workerCount = 1;
     configuration.detectBlankPages = false;
@@ -1336,7 +1350,7 @@ void AppToolOcrTest::engineRegistration()
     // Without any available engine the application says so (the engine of the adapter may be registered and
     // available: it is taken out for the check)
     registry->unregisterFactory(tesseractId);
-    registry->unregisterFactory(QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER));
+    registry->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
     QVERIFY(!pdf::PDFAppOcrEngine::isEngineAvailable());
     registry->registerFactory(m_testEngine);
     QVERIFY(pdf::PDFAppOcrEngine::isEngineAvailable());
@@ -1518,7 +1532,7 @@ void AppToolOcrTest::panelCardSlotAndNotice()
         }
     });
     registry->unregisterFactory(tesseractId);
-    registry->unregisterFactory(QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER));
+    registry->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
 
     AppToolShellFixture fixture;
     registry->unregisterFactory(tesseractId);
@@ -1856,7 +1870,7 @@ void AppToolOcrTest::pageWithoutEngine()
 
     AppToolShellFixture fixture;
     registry->unregisterFactory(tesseractId);
-    registry->unregisterFactory(QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER));
+    registry->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
     QVERIFY(!pdf::PDFAppOcrEngine::isEngineAvailable());
 
     PDFDocumentToolShell* shell = nullptr;
@@ -3673,7 +3687,7 @@ void AppToolOcrTest::settingsReloadWaitsForNone()
 
     // A stored configuration with the test engine and the lossless compression, read as the untouched one
     pdf::PDFOCRConfiguration stored = session->getConfiguration();
-    stored.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+    stored.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     stored.languages = { QStringLiteral("eng") };
     stored.workerCount = 1;
     stored.detectBlankPages = false;
@@ -3836,7 +3850,7 @@ void AppToolOcrTest::writeProgressAndRetry()
         result.pageIndex = pageIndex;
         result.state = pdf::PDFOCRPageState::Done;
         result.pageFingerprint = state->getPageFingerprint(pageIndex);
-        result.provenance.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+        result.provenance.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
         result.generation = 1;
         pdf::PDFOCRBlock block;
         block.id = result.allocateId();
@@ -4146,7 +4160,7 @@ bool AppToolOcrTest::setWordResults(pdf::PDFAppOcrWorkspace* workspace, const st
         result.pageIndex = pageIndex;
         result.state = pdf::PDFOCRPageState::Done;
         result.pageFingerprint = state->getPageFingerprint(pageIndex);
-        result.provenance.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+        result.provenance.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
         result.generation = 1;
         pdf::PDFOCRBlock block;
         block.id = result.allocateId();
@@ -4451,7 +4465,7 @@ void AppToolOcrTest::statusTextsOfTheFacts()
     noText.pageIndex = 0;
     noText.state = pdf::PDFOCRPageState::NoText;
     noText.pageFingerprint = state->getPageFingerprint(0);
-    noText.provenance.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+    noText.provenance.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     noText.generation = 1;
     QVERIFY(state->setPageResult(state->getRevision(), noText));
     workspace->setCurrentPage(0);
@@ -5591,7 +5605,7 @@ void AppToolOcrTest::findCommandWithTheFirstResult()
 
     pdf::PDFOCRPageResult result = createResult(0);
     result.pageFingerprint = state->getPageFingerprint(0);
-    result.provenance.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+    result.provenance.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     pdf::PDFOCRBlock block;
     block.id = result.allocateId();
     pdf::PDFOCRLine line;
@@ -6159,7 +6173,7 @@ void AppToolOcrTest::noEngineOpensAProject()
 
     AppToolShellFixture fixture;
     registry->unregisterFactory(tesseractId);
-    registry->unregisterFactory(QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER));
+    registry->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
     pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 2);
     QVERIFY(gui);
     QPushButton* openProject = gui->getPanelPart()->getOpenProjectButton();
@@ -6615,6 +6629,256 @@ public:
     static inline bool s_wasBusy = true;
     static inline bool s_wasDialogOpen = true;
 };
+
+void AppToolOcrTest::projectFileOpensItsDocument()
+{
+    AppToolShellFixture fixture;
+    QVERIFY(setRegistered(fixture, true));
+    const QString documentPath = writeScan(fixture.folder(), QStringLiteral("Scan.pdf"), 2);
+    pdf::PDFDocumentReader reader(nullptr, nullptr, true, false);
+    const pdf::PDFDocument document = reader.readFromFile(documentPath);
+    QCOMPARE(reader.getReadingResult(), pdf::PDFDocumentReader::Result::OK);
+    const auto writeProject = [&fixture, &document](const QString& name, const std::vector<pdf::PDFInteger>& pages)
+    {
+        pdf::PDFOCRProject project;
+        project.document.fileName = QStringLiteral("Scan.pdf");
+        project.configuration.languages = { QStringLiteral("eng") };
+        for (const pdf::PDFInteger pageIndex : pages)
+        {
+            project.pages[pageIndex] = createResult(pageIndex);
+            project.pages[pageIndex].pageFingerprint = pdf::PDFOCRPagePreparer::computePageFingerprint(&document, pageIndex);
+            project.pages[pageIndex].provenance.parameters = project.configuration.toParameterMap();     // As the recognition writes them
+            project.selectedPages.push_back(pageIndex);
+        }
+        const QString fileName = QDir(fixture.folder()).filePath(name);
+        QDir().mkpath(QFileInfo(fileName).absolutePath());
+        return pdf::PDFOCRProjectSerializer::save(project, fileName, nullptr) ? fileName : QString();
+    };
+    const auto getResultPages = [&fixture]()
+    {
+        pdf::PDFAppDocumentTab* tab = qobject_cast<pdf::PDFAppDocumentTab*>(fixture.window->getCurrentTab());
+        PDFDocumentToolShell* shell = tab ? AppToolShellFixture::getShell(tab) : nullptr;
+        const pdf::PDFAppToolGUIOcr* gui = shell ? qobject_cast<const pdf::PDFAppToolGUIOcr*>(shell->getGUI()) : nullptr;
+        return gui && gui->getWorkspace() ? gui->getWorkspace()->getState()->getResultPages() : std::set<pdf::PDFInteger>();
+    };
+    int questions = 0;
+    QString title;
+    QString answer;
+    pdf::PDFAppPanelFileDialogs::setOpenHandler([&questions, &title, &answer](QWidget*, const QString& dialogTitle, const QString&, const QString&)
+    {
+        ++questions;
+        title = dialogTitle;
+        return answer;
+    });
+    auto resetHandler = qScopeGuard([]() { pdf::PDFAppPanelFileDialogs::setOpenHandler(pdf::PDFAppPanelFileDialogs::FileHandler()); });
+
+    // The PDF is beside the project: it opens with the tool and the project, nothing is asked
+    const qsizetype tabCount = fixture.window->getDocumentTabs().size();
+    const QString project = writeProject(QStringLiteral("Work.ocrproj"), { 0, 1 });
+    QVERIFY(!project.isEmpty());
+    fixture.window->openDocuments(QStringList({ project }), 0);
+    QTRY_COMPARE_WITH_TIMEOUT(getResultPages(), std::set<pdf::PDFInteger>({ 0, 1 }), timeout());
+    QCOMPARE(fixture.window->getDocumentTabs().size(), tabCount + 1);
+    QCOMPARE(QFileInfo(fixture.window->getDocumentTabs().back()->getDocument()->getFilePath()), QFileInfo(documentPath));
+    QCOMPARE(questions, 0);
+
+    // Another project of the document, whose tool is open: the same tab loads it
+    const QString second = writeProject(QStringLiteral("Second.ocrproj"), { 1 });
+    fixture.window->openDocuments(QStringList({ second }), 0);
+    QTRY_COMPARE_WITH_TIMEOUT(getResultPages(), std::set<pdf::PDFInteger>({ 1 }), timeout());
+    QCOMPARE(fixture.window->getDocumentTabs().size(), tabCount + 1);
+    QCOMPARE(questions, 0);
+
+    // The PDF is elsewhere: it is asked for; the canceled question opens nothing, the answer opens the project
+    const QString moved = writeProject(QStringLiteral("moved/Moved.ocrproj"), { 0 });
+    fixture.window->openDocuments(QStringList({ moved }), 0);
+    QTRY_COMPARE_WITH_TIMEOUT(questions, 1, timeout());
+    AppToolShellFixture::settle();
+    QCOMPARE(title, QStringLiteral("Choose the PDF of the Project Moved.ocrproj (Scan.pdf)"));
+    QCOMPARE(getResultPages(), std::set<pdf::PDFInteger>({ 1 }));
+    answer = documentPath;
+    fixture.window->openDocuments(QStringList({ moved }), 0);
+    QTRY_COMPARE_WITH_TIMEOUT(getResultPages(), std::set<pdf::PDFInteger>({ 0 }), timeout());
+    QCOMPARE(questions, 2);
+    QCOMPARE(fixture.window->getDocumentTabs().size(), tabCount + 1);
+    QVERIFY(!fixture.window->getOpenFailedDialog());
+
+    // A file, which is no project, is said with its reason
+    const QString damaged = QDir(fixture.folder()).filePath(QStringLiteral("Damaged.ocrproj"));
+    QFile file(damaged);
+    QVERIFY(file.open(QFile::WriteOnly) && file.write("{}") == 2);
+    file.close();
+    fixture.window->openDocuments(QStringList({ damaged }), 0);
+    QTRY_VERIFY_WITH_TIMEOUT(fixture.window->getOpenFailedDialog(), timeout());
+    const std::vector<pdf::PDFAppOpenFailure> failures = fixture.window->getOpenFailedDialog()->getFailures();
+    QCOMPARE(failures.size(), size_t(1));
+    QCOMPARE(QFileInfo(failures.front().name), QFileInfo(damaged));
+    QCOMPARE(failures.front().reason, QStringLiteral("The file is not an OCR project."));
+    QCOMPARE(questions, 2);
+    fixture.window->getOpenFailedDialog()->getCloseButton()->click();
+
+    // The openers are gone
+    QTRY_VERIFY_WITH_TIMEOUT(fixture.window->findChildren<pdf::PDFAppOcrProjectOpener*>().isEmpty(), timeout());
+}
+
+void AppToolOcrTest::projectFileTwice_data()
+{
+    QTest::addColumn<QStringList>("files");
+    QTest::newRow("project twice") << QStringList({ QStringLiteral("Work.ocrproj"), QStringLiteral("Work.ocrproj") });
+    QTest::newRow("document and project") << QStringList({ QStringLiteral("Scan.pdf"), QStringLiteral("Work.ocrproj") });
+}
+
+void AppToolOcrTest::projectFileTwice()
+{
+    // More files of one opening, which lead to the same document: the second request comes while the document is being
+    // read. One tab with the tool and the results, whichever request comes first
+    QFETCH(QStringList, files);
+    AppToolShellFixture fixture;
+    QVERIFY(setRegistered(fixture, true));
+    const QString documentPath = writeScan(fixture.folder(), QStringLiteral("Scan.pdf"), 1);
+    pdf::PDFDocumentReader reader(nullptr, nullptr, true, false);
+    const pdf::PDFDocument document = reader.readFromFile(documentPath);
+    pdf::PDFOCRProject project;
+    project.document.fileName = QStringLiteral("Scan.pdf");
+    project.configuration.languages = { QStringLiteral("eng") };
+    project.pages[0] = createResult(0);
+    project.pages[0].pageFingerprint = pdf::PDFOCRPagePreparer::computePageFingerprint(&document, 0);
+    project.pages[0].provenance.parameters = project.configuration.toParameterMap();
+    project.selectedPages = { 0 };
+    QVERIFY(pdf::PDFOCRProjectSerializer::save(project, QDir(fixture.folder()).filePath(QStringLiteral("Work.ocrproj")), nullptr));
+
+    QStringList paths;
+    for (const QString& file : files)
+    {
+        paths << QDir(fixture.folder()).filePath(file);
+    }
+    const qsizetype tabCount = fixture.window->getDocumentTabs().size();
+    fixture.window->openDocuments(paths, 0);
+    const auto getResultPages = [&fixture]()
+    {
+        pdf::PDFAppDocumentTab* tab = qobject_cast<pdf::PDFAppDocumentTab*>(fixture.window->getCurrentTab());
+        PDFDocumentToolShell* shell = tab ? AppToolShellFixture::getShell(tab) : nullptr;
+        const pdf::PDFAppToolGUIOcr* gui = shell ? qobject_cast<const pdf::PDFAppToolGUIOcr*>(shell->getGUI()) : nullptr;
+        return gui && gui->getWorkspace() ? gui->getWorkspace()->getState()->getResultPages() : std::set<pdf::PDFInteger>();
+    };
+    QVERIFY(AppToolShellFixture::waitFor([&getResultPages]() { return getResultPages() == std::set<pdf::PDFInteger>({ 0 }); }));
+    QCOMPARE(fixture.window->getDocumentTabs().size(), tabCount + 1);
+    QVERIFY(!fixture.window->getOpenFailedDialog());
+}
+
+void AppToolOcrTest::projectFileNamesAProject()
+{
+    // A project, whose document is the project itself (or another project), is not opened again and again: the PDF is
+    // asked for, and a chosen file, which is no PDF, is refused with its reason
+    AppToolShellFixture fixture;
+    QVERIFY(setRegistered(fixture, true));
+    pdf::PDFOCRProject project;
+    project.document.fileName = QStringLiteral("Loop.ocrproj");
+    project.pages[0] = createResult(0);
+    project.selectedPages = { 0 };
+    const QString fileName = QDir(fixture.folder()).filePath(QStringLiteral("Loop.ocrproj"));
+    QVERIFY(pdf::PDFOCRProjectSerializer::save(project, fileName, nullptr));
+
+    int questions = 0;
+    QString answer;
+    pdf::PDFAppPanelFileDialogs::setOpenHandler([&questions, &answer](QWidget*, const QString&, const QString&, const QString&)
+    {
+        ++questions;
+        return answer;
+    });
+    auto resetHandler = qScopeGuard([]() { pdf::PDFAppPanelFileDialogs::setOpenHandler(pdf::PDFAppPanelFileDialogs::FileHandler()); });
+    fixture.window->openDocuments(QStringList({ fileName }), 0);
+    QTRY_COMPARE_WITH_TIMEOUT(questions, 1, timeout());
+    QTRY_VERIFY_WITH_TIMEOUT(fixture.window->findChildren<pdf::PDFAppOcrProjectOpener*>().isEmpty(), timeout());
+    QVERIFY(!fixture.window->getOpenFailedDialog());
+
+    answer = fileName;
+    fixture.window->openDocuments(QStringList({ fileName }), 0);
+    QTRY_VERIFY_WITH_TIMEOUT(fixture.window->getOpenFailedDialog(), timeout());
+    QCOMPARE(questions, 2);
+    QCOMPARE(fixture.window->getOpenFailedDialog()->getFailures().front().reason, QStringLiteral("The chosen file Loop.ocrproj is not a PDF document"));
+    fixture.window->getOpenFailedDialog()->getCloseButton()->click();
+}
+
+void AppToolOcrTest::projectFileDroppedOnWindow()
+{
+    // A project dropped onto the window opens its PDF as a double click on it does; the inputs of a tool do not take it
+    AppToolShellFixture fixture;
+    QVERIFY(setRegistered(fixture, true));
+    const QString documentPath = writeScan(fixture.folder(), QStringLiteral("Dropped.pdf"), 1);
+    pdf::PDFOCRProject project;
+    project.document.fileName = QStringLiteral("Dropped.pdf");
+    project.pages[0] = createResult(0);
+    project.selectedPages = { 0 };
+    const QString fileName = QDir(fixture.folder()).filePath(QStringLiteral("Dropped.ocrproj"));
+    QVERIFY(pdf::PDFOCRProjectSerializer::save(project, fileName, nullptr));
+
+    QMimeData mimeData;
+    mimeData.setUrls({ QUrl::fromLocalFile(fileName) });
+    QCOMPARE(pdf::PDFAppFileDrop::getFiles(&mimeData, pdf::PDFAppFileDrop::MAXIMUM_FILES, true).refused.size(), size_t(1));
+    const qsizetype tabCount = fixture.window->getDocumentTabs().size();
+    const QPoint position(fixture.window->width() / 2, fixture.window->height() / 2);
+    QDragEnterEvent enter(position, Qt::CopyAction, &mimeData, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(fixture.window.data(), &enter);
+    QVERIFY(enter.isAccepted());
+    QDropEvent drop(QPointF(position), Qt::CopyAction, &mimeData, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(fixture.window.data(), &drop);
+    QTRY_COMPARE_WITH_TIMEOUT(fixture.window->getDocumentTabs().size(), tabCount + 1, timeout());
+    QCOMPARE(QFileInfo(fixture.window->getDocumentTabs().back()->getDocument()->getFilePath()), QFileInfo(documentPath));
+}
+
+void AppToolOcrTest::projectFileOfOpenDialog()
+{
+    // The dialog Open (Ctrl+O): it offers the projects, a chosen one opens its PDF with the tool and its results
+    AppToolShellFixture fixture;
+    QVERIFY(setRegistered(fixture, true));
+    pdf::PDFAppFileDialogRequest::Settings settings = pdf::PDFAppFileDialogs::getOpenDocumentFileNamesSettings(fixture.folder());
+    QVERIFY2(settings.filter.section(QStringLiteral(";;"), 0, 0).contains(QStringLiteral("*.ocrproj")), qPrintable(settings.filter));
+
+    const QString documentPath = writeScan(fixture.folder(), QStringLiteral("Chosen.pdf"), 1);
+    pdf::PDFOCRProject project;
+    project.document.fileName = QStringLiteral("Chosen.pdf");
+    project.pages[0] = createResult(0);
+    project.selectedPages = { 0 };
+    const QString fileName = QDir(fixture.folder()).filePath(QStringLiteral("Chosen.ocrproj"));
+    QVERIFY(pdf::PDFOCRProjectSerializer::save(project, fileName, nullptr));
+
+    const qsizetype tabCount = fixture.window->getDocumentTabs().size();
+    int dialogCount = 0;
+    pdf::PDFAppFileDialogs::setOpenFilesHandler([&dialogCount, fileName](QWidget*, const QString&) { ++dialogCount; return QStringList({ fileName }); });
+    auto resetHandler = qScopeGuard([]() { pdf::PDFAppFileDialogs::setOpenFilesHandler(pdf::PDFAppFileDialogs::OpenFilesHandler()); });
+    QTest::keyClick(fixture.window.data(), Qt::Key_O, Qt::ControlModifier);
+    QTRY_COMPARE_WITH_TIMEOUT(fixture.window->getDocumentTabs().size(), tabCount + 1, timeout());
+    QCOMPARE(dialogCount, 1);
+    pdf::PDFAppDocumentTab* tab = fixture.window->getDocumentTabs().back();
+    QCOMPARE(QFileInfo(tab->getDocument()->getFilePath()), QFileInfo(documentPath));
+    QTRY_VERIFY_WITH_TIMEOUT(AppToolShellFixture::getShell(tab), timeout());
+    QVERIFY(qobject_cast<const pdf::PDFAppToolGUIOcr*>(AppToolShellFixture::getShell(tab)->getGUI()));
+}
+
+void AppToolOcrTest::projectFileOfRefusedLeave()
+{
+    // The document is open and a question of its tab (the leave of another tool) is not answered: the project waits for
+    // the answer; a refused leave drops it, so a later start of Recognize Text does not load it
+    AppToolShellFixture fixture;
+    QVERIFY(setRegistered(fixture, true));
+    const QString documentPath = writeScan(fixture.folder(), QStringLiteral("Open.pdf"), 1);
+    fixture.window->openDocuments(QStringList({ documentPath }), 0);
+    pdf::PDFAppDocumentTab* tab = fixture.window->getDocumentTabs().back();
+    QTRY_VERIFY_WITH_TIMEOUT(tab->getDocument()->getDocument(), timeout());
+    AppToolShellFixture::settle();
+    QVERIFY(tab->getLeaveFlow()->start(pdf::PDFAppLeaveFlow::Goal::Navigate));
+
+    pdf::PDFAppOpenRequest request;
+    request.filePath = documentPath;
+    request.toolId = QString::fromLatin1(pdf::PDFDocumentToolOcr::TOOL_ID);
+    request.ocrProjectFile = QDir(fixture.folder()).filePath(QStringLiteral("Open.ocrproj"));
+    fixture.window->openDocuments(std::vector<pdf::PDFAppOpenRequest>({ request }));
+    QCOMPARE(pdf::PDFAppOcrProjectPart::takeRequestedFile(tab->getDocument()), request.ocrProjectFile);
+    fixture.window->openDocuments(std::vector<pdf::PDFAppOpenRequest>({ request }));
+    tab->getLeaveFlow()->finish(false);
+    QVERIFY(pdf::PDFAppOcrProjectPart::takeRequestedFile(tab->getDocument()).isEmpty());
+}
 
 void AppToolOcrTest::projectRefusalIsTheLastCall()
 {

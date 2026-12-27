@@ -33,6 +33,7 @@
 
 #include "apptoolpageslifetime.h"
 #include "ocrbatchscriptedjob.h"
+#include "testocrengine.h"
 
 #include "pdfappcontext.h"
 #include "pdfappmainwindow.h"
@@ -172,7 +173,7 @@ public:
     /// The test engine with the gated handler (two words a page) and the last settings of Recognize Text naming it
     static bool prepareRealEngine(ToolPagesLifetimeRun& run)
     {
-        static const std::shared_ptr<pdf::PDFOCRTestEngineFactory> engine = std::make_shared<pdf::PDFOCRTestEngineFactory>();
+        static const std::shared_ptr<pdftest::TestOcrEngineFactory> engine = std::make_shared<pdftest::TestOcrEngineFactory>();
         engine->setRecognitionDelay(0);
 
         // The gate scales as every time limit (R13b-12); read here, in the thread of the test
@@ -209,7 +210,7 @@ public:
         pdf::PDFOcrRepository repository(run.fixture->context->getDatabase());
         pdf::PDFOCRSettings settings(&repository);
         pdf::PDFOCRConfiguration configuration;
-        configuration.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+        configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
         configuration.languages = { QStringLiteral("eng") };
         configuration.workerCount = 1;
         configuration.detectBlankPages = false;

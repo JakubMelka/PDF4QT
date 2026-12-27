@@ -31,6 +31,7 @@
 #include "apptoolowntabfixture.h"
 #include "apptoolshellfixture.h"
 #include "ocrbatchscriptedjob.h"
+#include "testocrengine.h"
 
 #include "pdfappdocument.h"
 #include "pdfappdocumentdialogs.h"
@@ -151,7 +152,7 @@ private:
     /// Results of every page of the document put into the state of the tool
     static bool setResults(pdf::PDFAppOcrWorkspace* workspace, int words);
 
-    std::shared_ptr<pdf::PDFOCRTestEngineFactory> m_engine;
+    std::shared_ptr<pdftest::TestOcrEngineFactory> m_engine;
     QTemporaryDir m_temporaryDirectory;
 };
 
@@ -160,7 +161,7 @@ void AppToolOcrPerformanceTest::initTestCase()
     QVERIFY(m_temporaryDirectory.isValid());
     qputenv("PDF4QT_OCR_USER_DIRECTORY", m_temporaryDirectory.filePath(QStringLiteral("models-user")).toUtf8());
     qputenv("PDF4QT_OCR_DATA_DIRECTORY", m_temporaryDirectory.filePath(QStringLiteral("models-built-in")).toUtf8());
-    m_engine = std::make_shared<pdf::PDFOCRTestEngineFactory>();
+    m_engine = std::make_shared<pdftest::TestOcrEngineFactory>();
 }
 
 void AppToolOcrPerformanceTest::cleanupTestCase()
@@ -196,7 +197,7 @@ void AppToolOcrPerformanceTest::init()
 
 void AppToolOcrPerformanceTest::cleanup()
 {
-    pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER));
+    pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
 }
 
 void AppToolOcrPerformanceTest::record(const QString& part, const QString& what, double milliseconds, const QString& note)
@@ -341,7 +342,7 @@ pdf::PDFAppToolGUIOcr* AppToolOcrPerformanceTest::openOcr(AppToolShellFixture& f
     }
 
     pdf::PDFOCRConfiguration configuration = gui->getWorkspace()->getState()->getSession()->getConfiguration();
-    configuration.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+    configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     configuration.languages = { QStringLiteral("eng") };
     configuration.detectBlankPages = false;
     configuration.dpi = pdf::PDFOCRConfiguration::MinimumDpi;
@@ -599,7 +600,7 @@ void AppToolOcrPerformanceTest::batchOfManyFiles()
     pdf::PDFOcrRepository repository(fixture.context->getDatabase());
     pdf::PDFOCRSettings settings(&repository);
     pdf::PDFOCRConfiguration configuration;
-    configuration.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+    configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     configuration.languages = { QStringLiteral("eng") };
     configuration.workerCount = 1;
     QVERIFY(settings.saveConfiguration(configuration));

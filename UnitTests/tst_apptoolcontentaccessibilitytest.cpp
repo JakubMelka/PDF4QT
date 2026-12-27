@@ -162,7 +162,6 @@ public:
 
     static constexpr const char* TOOL_ID = "edit.content";
 
-    static int timeout(int milliseconds) { return int(milliseconds * pdftest::AppDocumentFixture::getTimeoutFactor()); }
     static void settle() { pdftest::AppToolShellFixture::settle(); }
     static bool waitFor(const std::function<bool()>& condition) { return pdftest::AppToolShellFixture::waitFor(condition); }
 

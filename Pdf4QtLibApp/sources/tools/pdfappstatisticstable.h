@@ -52,7 +52,6 @@ public:
     /// The shown message (an empty title = nothing is drawn but the background)
     void setMessage(const QString& iconName, const QString& title, const QString& text);
 
-    const QString& getIconName() const { return m_iconName; }
     const QString& getTitle() const { return m_title; }
     const QString& getText() const { return m_text; }
 
@@ -118,8 +117,6 @@ public:
     /// The data are gone (a new version of the document is being analyzed)
     void clear();
 
-    const QJsonObject& getData() const { return m_data; }
-    const QString& getView() const { return m_view; }
     bool isTypeView() const;
 
     /// The rows in their order (by the share, the largest first)

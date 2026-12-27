@@ -676,11 +676,6 @@ void PDFAppDocumentToolbar::updateCommandToolTips()
     }
 }
 
-PDFAppDocumentView* PDFAppDocumentToolbar::getView() const
-{
-    return m_view.data();
-}
-
 PDFLineEdit* PDFAppDocumentToolbar::getSearchField() const
 {
     return m_searchField.data();

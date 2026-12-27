@@ -480,32 +480,6 @@ public:
         return count;
     }
 
-    /// Runs \p action on the next modal dialog of the type (from the event loop of its exec)
-    template<typename Dialog>
-    static void onDialog(std::function<void(Dialog*)> action, int timeout = 10000)
-    {
-        auto check = std::make_shared<std::function<void(int)>>();
-        *check = [action, check, timeout](int elapsed)
-        {
-            Dialog* dialog = qobject_cast<Dialog*>(QApplication::activeModalWidget());
-            if (dialog && dialog->isVisible())
-            {
-                action(dialog);
-                *check = nullptr;
-                return;
-            }
-            if (elapsed < timeout)
-            {
-                QTimer::singleShot(10, [check, elapsed]() { if (*check) { (*check)(elapsed + 10); } });
-            }
-            else
-            {
-                *check = nullptr;
-            }
-        };
-        QTimer::singleShot(0, [check]() { if (*check) { (*check)(0); } });
-    }
-
     static void setSetting(pdftest::AppDocumentFixture& fixture, const QString& key, bool value)
     {
         QVERIFY(!fixture.context->getSettings().setValue(key, value).isError());

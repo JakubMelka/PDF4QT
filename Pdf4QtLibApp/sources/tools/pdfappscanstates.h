@@ -273,7 +273,6 @@ public:
 
     QPushButton* getPrimaryButton() const { return m_primaryButton.data(); }
     QPushButton* getSecondaryButton() const { return m_secondaryButton.data(); }
-    QRect getCardRect() const;
 
 Q_SIGNALS:
     void actionTriggered(pdf::PDFAppScanAction action);

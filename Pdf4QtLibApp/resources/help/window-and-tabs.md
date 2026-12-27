@@ -47,7 +47,7 @@ A click with the right mouse button on the free area of the top bar offers **New
 
 ## Drop files on the window
 
-Drop PDF files from the file manager anywhere on the window: each of them opens in its own tab (at most 100 files at once). An assembly file of [Manage Pages](/help/tool-pages-manage) (`.pdfasm`) opens in Manage Pages, or switches to its tab when it is open already. Only PDF files and assemblies on this computer are opened; folders, other files and files of other computers are left out and a message lists them.
+Drop PDF files from the file manager anywhere on the window: each of them opens in its own tab (at most 100 files at once). An assembly file of [Manage Pages](/help/tool-pages-manage) (`.pdfasm`) opens in Manage Pages, or switches to its tab when it is open already. A project of [Recognize Text](/help/tool-convert-ocr) (`.ocrproj`) opens its PDF with the tool. Only PDF files, assemblies and projects on this computer are opened; folders, other files and files of other computers are left out and a message lists them.
 
 ## Closing a tab and quitting
 

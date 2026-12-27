@@ -61,12 +61,6 @@ public:
     /// Tolerance of a named size in points (Letter is 612 x 792, A4 595.276 x 841.890)
     static constexpr double NAMED_SIZE_TOLERANCE = 1.0;
 
-    /// Position of the input in the list of the ids, -1 for none
-    static int indexOf(const QStringList& inputIds, const QString& inputId)
-    {
-        return int(inputIds.indexOf(inputId));
-    }
-
     /// Positions of the inputs by their ids
     static std::map<QString, int> createPositions(const QStringList& inputIds)
     {
@@ -174,18 +168,6 @@ PDFInteger PDFAppToolMergePlan::getPageCount() const
         count += item.isPending ? 0 : 1;
     }
     return count;
-}
-
-bool PDFAppToolMergePlan::hasPages() const
-{
-    for (const Item& item : m_items)
-    {
-        if (!item.isPending)
-        {
-            return true;
-        }
-    }
-    return false;
 }
 
 bool PDFAppToolMergePlan::isClone(size_t itemIndex) const
@@ -494,7 +476,7 @@ void PDFAppToolMergePlan::sortByPageNumber(const QStringList& inputIds)
 {
     using Helper = PDFAppToolMergeModelHelper;
 
-    // K13: the original page numbers, equal numbers by the order of the files (as PageMaster);
+    // K13: the original page numbers, equal numbers by the order of the files;
     // the pending inputs have no numbers yet, they go last
     const std::map<QString, int> positions = Helper::createPositions(inputIds);
     std::vector<std::pair<PDFInteger, int>> keys;

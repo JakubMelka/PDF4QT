@@ -345,7 +345,6 @@ PDFAnnotationProperties PDFAnnotationPropertyEditor::read(const PDFObjectStorage
         properties.blendMode = properties.type == AnnotationType::Highlight && !dictionary->hasKey("BM") ? QByteArray("Multiply") : QByteArray("Normal");
     }
     properties.flags = parsed->getFlags();
-    properties.modifiedDate = parsed->getLastModifiedDateTime();
     if (const PDFMarkupAnnotation* markup = parsed->asMarkupAnnotation())
     {
         properties.creationDate = markup->getCreationDate();

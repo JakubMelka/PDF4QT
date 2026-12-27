@@ -159,8 +159,6 @@ public:
         show();
     }
 
-    PDFThemeColors::Color getColor() const { return m_color; }
-
 protected:
     virtual bool eventFilter(QObject* watched, QEvent* event) override
     {
@@ -272,18 +270,6 @@ PDFAnchorGrid* PDFAppToolPanelBuilder::addAnchorMenu(const QString& parameter, c
     return panel->getGrid();
 }
 
-PDFAppToolAnchorField* PDFAppToolPanelBuilder::addAnchorField(const QString& parameter, const QString& label)
-{
-    if (!m_gui || !m_gui->getModel())
-    {
-        return nullptr;
-    }
-
-    PDFAppToolAnchorField* field = new PDFAppToolAnchorField(m_gui, parameter, label, m_widget);
-    addWidget(field);
-    return field;
-}
-
 PDFAppToolMarginFields* PDFAppToolPanelBuilder::addMarginFields(const QStringList& parameters, const QString& label)
 {
     if (!m_gui || !m_gui->getModel())
@@ -328,7 +314,6 @@ PDFAppToolMarginFields::PDFAppToolMarginFields(PDFDocumentToolGUI* gui, const QS
         PDFAppSettingControl* control = new PDFAppSettingControl(gui->getContext(), *setting, this, model->createValueStore());
         PDFDeferredDeletion::connect(model, &PDFAppToolParameterModel::changed, control, &PDFAppSettingControl::refresh);
         Row item;
-        item.control = control;
         if (definition->getType() == PDFDocumentToolParameterType::Bool)
         {
             // A check box with the title of the parameter (391:23146)
@@ -649,14 +634,6 @@ PDFAppToolAnchorField::PDFAppToolAnchorField(PDFDocumentToolGUI* gui, const QStr
 }
 
 PDFAppToolAnchorField::~PDFAppToolAnchorField() = default;
-
-void PDFAppToolAnchorField::openPanel()
-{
-    if (m_comboBox)
-    {
-        m_comboBox->showPopup();
-    }
-}
 
 // --------------------------------------------------------- PDFAppPageGeometryToolGUI
 

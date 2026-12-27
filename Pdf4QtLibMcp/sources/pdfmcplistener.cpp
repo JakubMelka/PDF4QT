@@ -55,11 +55,6 @@ PDFMcpControl::PDFMcpControl(quint64 run, std::shared_ptr<PDFMcpServerShared> sh
 
 PDFMcpControl::~PDFMcpControl() = default;
 
-PDFMcpDispatcher* PDFMcpControl::getDispatcher() const
-{
-    return m_dispatcher;
-}
-
 void PDFMcpControl::listen()
 {
     const PDFMcpServerConfig& config = m_shared->getConfig();

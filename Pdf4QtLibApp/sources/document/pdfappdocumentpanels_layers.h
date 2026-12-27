@@ -91,7 +91,6 @@ public:
     /// Number of the optional content groups
     int getLayerCount() const { return m_layerCount; }
 
-    PDFTreeView* getTreeView() const { return m_tree; }
     PDFAppLayersModel* getModel() const { return m_model; }
 
     /// The document has optional content groups

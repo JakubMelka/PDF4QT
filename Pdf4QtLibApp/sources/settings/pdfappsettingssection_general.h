@@ -63,9 +63,6 @@ public:
     QPushButton* getClearButton() const { return m_clearButton; }
     QPushButton* getCancelButton() const { return m_cancelButton; }
 
-    /// Number of the recorded runs shown
-    qint64 getRunCount() const { return m_runCount; }
-
     /// Reads the number of the runs again and updates the texts
     void updateTexts();
 

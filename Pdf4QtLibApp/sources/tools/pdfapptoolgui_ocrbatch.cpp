@@ -378,8 +378,6 @@ bool PDFAppToolGUIOcrBatch::requestPlanNow()
 
     // The source is read again: another tab may have changed the last settings or the profile
     loadSource();
-    m_requestedSettings = m_settings;
-    m_requestedGeneration = m_job->getListGeneration();
     m_isPlanPending = true;
 
     QPointer<PDFAppToolGUIOcrBatch> guard(this);

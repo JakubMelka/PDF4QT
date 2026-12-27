@@ -39,7 +39,6 @@
 class QAbstractButton;
 class QButtonGroup;
 class QCheckBox;
-class QGridLayout;
 class QHBoxLayout;
 class QScrollArea;
 class QSlider;
@@ -95,14 +94,8 @@ public:
     /// dialog, or nullptr, when it cannot be opened (no annotation, no document).
     static PDFAppAnnotationPropertiesDialog* open(PDFAppAnnotationController* controller, PDFObjectReference annotation, QWidget* parent);
 
-    PDFAppAnnotationController* getController() const;
-    PDFObjectReference getAnnotation() const { return m_annotation; }
-
     /// The dialog only shows the properties (a locked document, no permission)
     bool isReadOnly() const { return m_isReadOnly; }
-
-    /// Properties of the annotation, when the dialog was opened
-    const PDFAnnotationProperties& getOriginalProperties() const { return m_original; }
 
     /// Properties of the controls
     PDFAnnotationProperties getEditedProperties() const;

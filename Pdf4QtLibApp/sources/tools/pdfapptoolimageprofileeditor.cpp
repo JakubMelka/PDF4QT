@@ -442,7 +442,6 @@ void PDFAppToolImageProfileEditor::rebuild()
         }
     }
     m_controls.clear();
-    m_fieldLabels.clear();
     while (QLayoutItem* item = m_cardLayout->takeAt(0))
     {
         if (QWidget* widget = item->widget())
@@ -513,7 +512,6 @@ void PDFAppToolImageProfileEditor::addField(const char* field, const QString& ti
     PDFLabel* label = PDFAppPageWidgets::createLabel(title, QFont::Normal, 12, PDFThemeColors::TextSecondary, row);
     label->setMinimumWidth(1);
     rowLayout->addWidget(label, 1);
-    m_fieldLabels.push_back(label);
 
     PDFAppSettingControl* control = new PDFAppSettingControl(nullptr, *definition, row, createStore());
     m_controls.push_back(control);
@@ -551,7 +549,6 @@ void PDFAppToolImageProfileEditor::addThreshold()
     PDFLabel* label = PDFAppPageWidgets::createLabel(tr("Threshold"), QFont::Normal, 12, PDFThemeColors::TextSecondary, row);
     label->setMinimumWidth(1);
     rowLayout->addWidget(label, 1);
-    m_fieldLabels.push_back(label);
 
     m_thresholdSpinBox = new PDFSpinBox(row);
     m_thresholdSpinBox->setObjectName(QStringLiteral("toolImageProfileField-") + parameter);

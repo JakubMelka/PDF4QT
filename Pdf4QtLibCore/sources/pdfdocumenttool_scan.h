@@ -86,8 +86,6 @@ public:
     /// \param pages The pages in their order
     explicit PDFDocumentToolScan(std::vector<Page> pages);
 
-    const std::vector<Page>& getPages() const { return m_pages; }
-
     /// The pages are added to the open document
     static bool isAddedToDocument(const QVariantMap& parameters);
 

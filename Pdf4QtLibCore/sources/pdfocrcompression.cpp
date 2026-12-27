@@ -131,91 +131,9 @@ QString PDFOCRCompressionSettings::getModeName(PDFOCRCompressionMode mode)
     return QString();
 }
 
-QString PDFOCRCompressionSettings::getModeDescription(PDFOCRCompressionMode mode)
-{
-    switch (mode)
-    {
-        case PDFOCRCompressionMode::Off:
-            return PDFTranslationContext::tr("The scanned images are not changed.");
-        case PDFOCRCompressionMode::Lossless:
-            return PDFTranslationContext::tr("Lossless: black and white images are encoded by JBIG2 (generic region) or CCITT G4, gray and color images by Flate, only if the result is smaller. The pages look exactly the same.");
-        case PDFOCRCompressionMode::BitonalTextScans:
-            return PDFTranslationContext::tr("LOSSY: gray and color scans of a text are converted to black and white and encoded by JBIG2 or CCITT G4. Pictures are compressed losslessly. Check the preview.");
-        case PDFOCRCompressionMode::Custom:
-            return PDFTranslationContext::tr("Possibly LOSSY: the image optimizer chooses the encoding (JPEG for photos) and may downsample the images. Check the preview.");
-    }
-    return QString();
-}
-
-QString PDFOCRCompressionSettings::getBitonalEncodingName(PDFOCRBitonalEncoding encoding)
-{
-    switch (encoding)
-    {
-        case PDFOCRBitonalEncoding::Smallest:
-            return PDFTranslationContext::tr("Smallest of JBIG2, CCITT G4 and Flate");
-        case PDFOCRBitonalEncoding::JBIG2:
-            return PDFTranslationContext::tr("JBIG2 (generic region)");
-        case PDFOCRBitonalEncoding::CCITTGroup4:
-            return PDFTranslationContext::tr("CCITT G4");
-        case PDFOCRBitonalEncoding::Flate:
-            return PDFTranslationContext::tr("Flate");
-    }
-    return QString();
-}
-
-QString PDFOCRCompressionSettings::getThresholdMethodName(PDFOCRThresholdMethod method)
-{
-    switch (method)
-    {
-        case PDFOCRThresholdMethod::Automatic:
-            return PDFTranslationContext::tr("Automatic (Otsu)");
-        case PDFOCRThresholdMethod::Adaptive:
-            return PDFTranslationContext::tr("Adaptive");
-        case PDFOCRThresholdMethod::Manual:
-            return PDFTranslationContext::tr("Manual");
-    }
-    return QString();
-}
-
 // -------------------------------------------------------------------------
 // PDFOCRCompressionImageResult, PDFOCRCompressionReport
 // -------------------------------------------------------------------------
-
-QString PDFOCRCompressionImageResult::getActionName(Action action)
-{
-    switch (action)
-    {
-        case Action::Compressed:
-            return PDFTranslationContext::tr("compressed");
-        case Action::KeptLarger:
-            return PDFTranslationContext::tr("kept (the new encoding is not smaller)");
-        case Action::SkippedShared:
-            return PDFTranslationContext::tr("skipped (shared with a page, which is not written)");
-        case Action::SkippedExcluded:
-            return PDFTranslationContext::tr("skipped (excluded)");
-        case Action::SkippedUnsupported:
-            return PDFTranslationContext::tr("skipped (not supported)");
-        case Action::Failed:
-            return PDFTranslationContext::tr("failed");
-    }
-    return QString();
-}
-
-QString PDFOCRCompressionImageResult::getImageClassName(ImageClass imageClass)
-{
-    switch (imageClass)
-    {
-        case ImageClass::Bitonal:
-            return PDFTranslationContext::tr("black and white");
-        case ImageClass::TextScan:
-            return PDFTranslationContext::tr("scan of a text");
-        case ImageClass::Picture:
-            return PDFTranslationContext::tr("picture");
-        case ImageClass::Unknown:
-            return PDFTranslationContext::tr("unknown");
-    }
-    return QString();
-}
 
 int PDFOCRCompressionReport::getCount(PDFOCRCompressionImageResult::Action action) const
 {
@@ -551,9 +469,7 @@ bool PDFOCRImageCompressor::ImageCompressionJob::encode(const QImage& decoded, c
         PDFImageOptimizer::ImageInfo info;
         info.image = decoded;
         info.minimalDpi = dpi;
-        info.pixelSize = decoded.size();
         info.bitsPerComponent = bitsPerComponent;
-        info.filterName = filter;
         info.originalBytes = int(qMin<qint64>(encoded.result.originalBytes, std::numeric_limits<int>::max()));
 
         const PDFImageOptimizer::ResolvedPlan plan = PDFImageOptimizer::resolvePlan(info, optimizerSettings);

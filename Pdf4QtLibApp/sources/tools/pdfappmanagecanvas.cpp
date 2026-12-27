@@ -725,18 +725,6 @@ QString PDFAppManageItemModel::getItemId(int row) const
     return item >= 0 ? m_assembly.getItems()[size_t(item)].id : QString();
 }
 
-int PDFAppManageItemModel::getRowOfItem(const QString& itemId) const
-{
-    for (size_t row = 0; row < m_rows.size(); ++row)
-    {
-        if (m_assembly.getItems()[size_t(m_rows[row])].id == itemId)
-        {
-            return int(row);
-        }
-    }
-    return -1;
-}
-
 QString PDFAppManageItemModel::getItemName(const PDFDocumentAssembly& assembly, const PDFDocumentAssembly::Item& item)
 {
     // Owner Q5 of 12. 11. (plan 3b, 13 point 5), 387:15072: the own name as the user gave it, else
@@ -1141,7 +1129,7 @@ PDFAppManageCanvas::PDFAppManageCanvas(QWidget* parent) :
     m_searchHint->hide();
     thumbnailsLayout->addWidget(m_searchHint);
     m_stack->addWidget(m_thumbnailsPage);
-    m_scheduler = new PDFAppThumbnailScheduler(m_pageModel, m_pageView, this);
+    new PDFAppThumbnailScheduler(m_pageModel, m_pageView, this);
     connect(m_pageView->selectionModel(), &QItemSelectionModel::selectionChanged, this, &PDFAppManageCanvas::onPageSelectionChanged);
     connect(m_pageView.data(), &PDFAppToolMergePageView::moveRequested, this, &PDFAppManageCanvas::onPageMoveRequested);
     connect(m_pageView.data(), &PDFAppToolMergePageView::moveByRequested, this, &PDFAppManageCanvas::moveByRequested);

@@ -238,7 +238,7 @@ bool PDFDocumentXmlExport::write(const PDFDocument* document, const Options& opt
     const size_t stepSize = qMax<size_t>(1, count / 100);
     if (progress)
     {
-        progress->start(count / stepSize + 1, ProgressStartupInfo());
+        progress->start(count / stepSize + 1);
     }
 
     for (size_t i = 0; i < count; ++i)

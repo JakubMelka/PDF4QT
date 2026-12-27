@@ -2445,41 +2445,6 @@ QString PDFEncoding::convertSmartFromByteStringToRepresentableQString(const QByt
     return stream.toPercentEncoding(" ", QByteArray(), '%');
 }
 
-QString PDFEncoding::getEncodingCharacters(Encoding encoding)
-{
-    QString string;
-
-    if (const encoding::EncodingTable* table = getTableForEncoding(encoding))
-    {
-        for (const QChar& character : *table)
-        {
-            if (character != QChar(0xFFFD))
-            {
-                string += character;
-            }
-        }
-    }
-
-    return string;
-}
-
-QByteArray PDFEncoding::getPrintableCharacters()
-{
-    QByteArray result;
-
-    const char min = std::numeric_limits<char>::min();
-    const char max = std::numeric_limits<char>::max();
-    for (char i = min; i < max; ++i)
-    {
-        if (std::isprint(static_cast<unsigned char>(i)))
-        {
-            result.push_back(i);
-        }
-    }
-
-    return result;
-}
-
 bool PDFEncoding::hasUnicodeLeadMarkings(const QByteArray& stream)
 {
     if (stream.size() >= 2)

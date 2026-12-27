@@ -44,7 +44,6 @@ class PDFAppParagraph;
 class PDFAppScrollArea;
 class PDFAppShortcutListView;
 class PDFAppTab;
-class PDFIconBadge;
 class PDFTextLink;
 
 /// A row of the dialog Keyboard shortcuts (frames shortcuts-dialog-*): the action at the leading side, why it cannot run
@@ -190,7 +189,6 @@ private:
     QRect getVisualRect(const QRect& rect) const;
 
     PDFAppShortcutList m_list;
-    int m_listWidth = 0;
     int m_columnCount = 1;
     int m_currentRow = 0;
     QPointer<QWidget> m_tabPredecessor;

@@ -241,11 +241,6 @@ PDFAppMcpChangeJob::PDFAppMcpChangeJob(PDFAppMcpChangeContext context) :
 
 PDFAppMcpChangeJob::~PDFAppMcpChangeJob() = default;
 
-PDFAppMcpHost* PDFAppMcpChangeJob::getHost() const
-{
-    return m_host.data();
-}
-
 bool PDFAppMcpChangeJob::isHeavy() const
 {
     // A copy of a big document is a heavy job, and a change of many items (500
@@ -818,7 +813,6 @@ void PDFAppMcpChangeJob::commitChange()
     // Edit documents = Allow - owner Q3)
     PDFAppMcpCommitInfo info;
     info.document = document;
-    info.clientName = m_context.authorName;
     info.clientNameRaw = getCall()->getRequest().client.clientName;
     info.text = m_change.undoDescription;
     info.version = document->getVersion();

@@ -84,9 +84,6 @@ public:
     /// An invalid color = nothing under the pointer
     void setSample(const QColor& color, const QString& coverageText);
 
-    const QColor& getColor() const { return m_color; }
-    PDFLabel* getCoverageLabel() const { return m_coverage.data(); }
-
 protected:
     virtual void paintEvent(QPaintEvent* event) override;
 
@@ -225,7 +222,6 @@ public:
     virtual ~PDFAppPaperColorField() override;
 
     void setColor(const QColor& color);
-    const QColor& getColor() const { return m_color; }
 
     /// The presets of the paper (canonical values, written into the parameter) and their names
     static std::vector<std::pair<QColor, QString>> getPresets();
@@ -235,7 +231,6 @@ public:
 
     PDFLabel* getNameLabel() const { return m_name.data(); }
     QButtonGroup* getSwatchGroup() const { return m_group.data(); }
-    PDFColorPickerDialog* getPickerDialog() const { return m_dialog.data(); }
 
 Q_SIGNALS:
     void colorSelected(const QColor& color);
@@ -312,9 +307,6 @@ public:
     /// A rendering is running or waits for its delay
     bool isRenderingPending() const;
 
-    /// The color of the warnings (the alarm color of Coverage warning and Rich black warning)
-    const QColor& getWarningColor() const { return m_warningColor; }
-
     /// The pixel under the pointer (invalid = none) as the canvas reports it
     void setHoveredPixel(const QPoint& pixel);
 
@@ -322,18 +314,11 @@ public:
     PDFAppOutputPreviewCanvas* getCanvas() const { return m_canvas.data(); }
     QStandardItemModel* getInkModel() const { return m_inkModel.data(); }
     PDFTreeView* getInkView() const { return m_inkView.data(); }
-    PDFAppToolPanelHeader* getInksHeader() const { return m_inksHeader.data(); }
-    PDFAppToolCallout* getSpotLimitCallout() const { return m_spotCallout.data(); }
     QToolButton* getSimulateButton() const { return m_simulateButton.data(); }
     QToolButton* getPaperButton() const { return m_paperButton.data(); }
     PDFAppToolPanelPopup* getModePanel() const { return m_modePanel.data(); }
     PDFKeyValueList* getPreviewRows() const { return m_previewRows.data(); }
-    PDFAppOutputPreviewSample* getSample() const { return m_sample.data(); }
-    PDFAppOutputPreviewLegend* getLegend() const { return m_legend.data(); }
     PDFAppOutputPreviewLimitRows* getCoverageRows() const { return m_coverageRows.data(); }
-    PDFAppOutputPreviewLimitRows* getRichBlackRows() const { return m_richBlackRows.data(); }
-    PDFAppPaperColorField* getPaperField() const { return m_paperField.data(); }
-    PDFAppToolProgressCard* getProgressCard() const { return m_progressCard.data(); }
     QWidget* getSection(const QString& name) const;
 
     /// The names of the inks, which are unchecked (the parameter inactiveInks)

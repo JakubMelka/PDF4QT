@@ -1375,13 +1375,6 @@ void PDFAppToolPanelBuilder::setFillsPanel(QWidget* widget)
     m_widget->setSizePolicy(policy);
 }
 
-PDFAppToolChecklist* PDFAppToolPanelBuilder::addChecklist(std::vector<PDFAppToolFlagItem> items)
-{
-    PDFAppToolChecklist* list = new PDFAppToolChecklist(m_gui ? m_gui->getModel() : nullptr, std::move(items), m_widget);
-    addWidget(list);
-    return list;
-}
-
 PDFAppToolStepList* PDFAppToolPanelBuilder::addSteps(std::vector<PDFAppToolFlagItem> items)
 {
     PDFAppToolStepList* list = new PDFAppToolStepList(m_gui ? m_gui->getModel() : nullptr, std::move(items), m_widget);

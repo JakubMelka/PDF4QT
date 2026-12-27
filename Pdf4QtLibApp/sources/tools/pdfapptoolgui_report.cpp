@@ -488,7 +488,7 @@ void PDFAppToolGUIReport::describeRightPanel(PDFAppToolPanelBuilder& builder)
 
     // sidebar-right 484:15472: Output (Kind, Format, Dates, Sections, Pages), the character maps of the fonts
     // (497:22345), the note; for XML (484:18196): Output (Kind, Objects), XML options with its note
-    m_outputHeader = builder.addSection(tr("Output"));
+    builder.addSection(tr("Output"));
     m_outputRows = builder.addKeyValues();
     m_outputRows->setObjectName(QStringLiteral("reportOutput"));
     builder.endSection();
@@ -722,11 +722,6 @@ void PDFAppToolGUIReport::fillResultInput(PDFAppToolResultInput* input) const
         facts.push_back({ QStringLiteral("size"), tr("Size"), sizeText });
     }
     input->result.facts = std::move(facts);
-}
-
-void PDFAppToolGUIReport::onResultKept(const PDFDocumentToolResult& result)
-{
-    m_result = result;
 }
 
 bool PDFAppToolGUIReport::isResultStaleBy(const QString& parameterName) const

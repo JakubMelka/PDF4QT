@@ -40,7 +40,6 @@
 #include <vector>
 
 class QDialog;
-class QPushButton;
 
 namespace pdf
 {
@@ -136,7 +135,7 @@ public:
 /// the form manager) is performed after the input event has been delivered, from
 /// the event loop: its dialog never runs inside of the mouse handler of the
 /// canvas, which the deletion of the tab would leave with destroyed objects. The
-/// text selection lets a click on a link through (PDFSelectTextTool::setLinksClickable).
+/// text selection (PDFSelectTextTool) lets a click on a link through.
 ///
 /// Deferred deletion (step A): the confirmation belongs to the handler (setOwner); the hook hides the tooltip of a
 /// link (a window of the application, outside the tab) at once.
@@ -224,7 +223,6 @@ public:
     /// title and the description of the tooltip, the message of the status bar
     const QString& getHoverTitle() const { return m_hoverTitle; }
     const QString& getHoverDescription() const { return m_hoverDescription; }
-    const QString& getHoverStatus() const { return m_hoverStatus; }
 
     /// Describes the action for its hover (title, description and status message)
     void describe(const PDFAction* action, QString* title, QString* description, QString* status) const;
@@ -236,7 +234,6 @@ protected:
     virtual void retire() override;
 
 private:
-    PDFAppDocumentTab* getTab() const;
     PDFAppDocumentView* getView() const;
     PDFAppDocument* getDocument() const;
     QString getDocumentTitle() const;

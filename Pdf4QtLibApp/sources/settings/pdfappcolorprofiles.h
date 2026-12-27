@@ -153,7 +153,6 @@ public:
 
     /// The lists are being read: the stored values (key -> value) are offered
     void setLoading(std::map<QString, QString> storedValues);
-    bool isLoading() const { return m_isLoading; }
 
 private:
     std::shared_ptr<const PDFAppColorProfileList> m_list;

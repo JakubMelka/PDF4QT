@@ -75,8 +75,6 @@ public:
     /// Closes the listeners and stops the dispatcher (blocking queued from the GUI thread)
     void shutdown();
 
-    PDFMcpDispatcher* getDispatcher() const;
-
     /// The error of the bind of [::1]:port is ignored only when the computer has
     /// no IPv6 loopback (unsupported operation, address not available); a taken
     /// ::1 (another program would get the requests and the token of a client

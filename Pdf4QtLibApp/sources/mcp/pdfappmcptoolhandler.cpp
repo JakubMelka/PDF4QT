@@ -22,27 +22,10 @@
 
 
 #include "pdfappmcptoolhandler.h"
-#include "pdfappmcphost.h"
 
 namespace pdf
 {
 
 PDFAppMcpToolHandler::~PDFAppMcpToolHandler() = default;
-
-PDFAppMcpStubToolHandler::PDFAppMcpStubToolHandler(QString toolName) :
-    m_toolName(std::move(toolName))
-{
-
-}
-
-void PDFAppMcpStubToolHandler::handle(const PDFAppMcpToolInvocation& invocation)
-{
-    invocation.host->finishWithError(invocation.call, invocation.getActionId(), nullptr, getNotImplementedText(invocation.getActionId()));
-}
-
-QString PDFAppMcpStubToolHandler::getNotImplementedText(const QString& actionId)
-{
-    return QStringLiteral("The action %1 is not implemented in wave 0 of PDF4QT.").arg(actionId);
-}
 
 }   // namespace pdf

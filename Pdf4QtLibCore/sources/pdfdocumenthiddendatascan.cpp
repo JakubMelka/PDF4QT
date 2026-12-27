@@ -455,9 +455,7 @@ public:
 
         if (progress)
         {
-            ProgressStartupInfo info;
-            info.text = PDFDocumentHiddenDataScan::tr("Looking for hidden data");
-            progress->start(pageCount, std::move(info));
+            progress->start(pageCount);
         }
 
         ContentScan contentScan;

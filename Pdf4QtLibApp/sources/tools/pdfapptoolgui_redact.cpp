@@ -2094,7 +2094,7 @@ void PDFAppToolGUIRedact::describeLeftPanel(PDFAppToolPanelBuilder& builder)
 {
     if (!m_searchPart)
     {
-        m_searchPart = new PDFAppToolRedactSearchPart(getContext(), this);
+        m_searchPart = new PDFAppToolRedactSearchPart(this);
         connect(m_searchPart.data(), &PDFAppToolRedactSearchPart::markRequested, this, &PDFAppToolGUIRedact::onSearchMarkRequested);
         connect(m_searchPart.data(), &PDFAppToolRedactSearchPart::matchesChanged, this, &PDFAppToolGUIRedact::onSearchMatchesChanged);
         connect(m_searchPart.data(), &PDFAppToolRedactSearchPart::backRequested, this, &PDFAppToolGUIRedact::onSearchBackRequested);

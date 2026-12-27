@@ -591,7 +591,7 @@ PDFDocumentImageList PDFDocumentImageList::create(const PDFDocument* document, c
     const size_t pageCount = document->getCatalog()->getPageCount();
     if (progress && pageCount > 0)
     {
-        progress->start(pageCount, ProgressStartupInfo());
+        progress->start(pageCount);
     }
 
     // The layers of the second walk, which tells the drawings in visible layers: created here, only

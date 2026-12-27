@@ -36,6 +36,7 @@ class QKeyEvent;
 
 namespace pdf
 {
+struct PDFViewColors;
 
 /// "Pseudo" widget, which is emulating text editor, which can be single line, or multiline.
 /// Passwords can also be edited and editor can be read only.
@@ -50,17 +51,14 @@ public:
     inline bool isReadonly() const { return m_flags.testFlag(PDFFormField::ReadOnly); }
     inline bool isMultiline() const { return m_flags.testFlag(PDFFormField::Multiline); }
     inline bool isPassword() const { return m_flags.testFlag(PDFFormField::Password); }
-    inline bool isFileSelect() const { return m_flags.testFlag(PDFFormField::FileSelect); }
     inline bool isComb() const { return m_flags.testFlag(PDFFormField::Comb); }
 
     inline bool isEmpty() const { return m_editText.isEmpty(); }
     inline bool isTextSelected() const { return !isEmpty() && getSelectionLength() > 0; }
-    inline bool isWholeTextSelected() const { return !isEmpty() && getSelectionLength() == m_editText.length(); }
 
     inline int getTextLength() const { return m_editText.length(); }
     inline int getSelectionLength() const { return m_selectionEnd - m_selectionStart; }
 
-    inline int getPositionCursor() const { return m_positionCursor; }
     inline int getPositionStart() const { return 0; }
     inline int getPositionEnd() const { return getTextLength(); }
 
@@ -122,7 +120,6 @@ public:
     void performCut();
     void performCopy();
     void performPaste();
-    void performClear();
     void performSelectAll();
     void performBackspace();
     void performDelete();
@@ -132,6 +129,13 @@ public:
     /// Draw text edit using given parameters
     /// \param parameters Parameters
     void draw(AnnotationDrawParameters& parameters, bool edit) const;
+
+    /// Draws the text edit with the colors of the selection of a view (a text, which
+    /// belongs to no form)
+    /// \param parameters Parameters
+    /// \param edit Draw text edit or just the text
+    /// \param viewColors Colors of the view (PDFDrawWidgetProxy::getViewColors)
+    void draw(AnnotationDrawParameters& parameters, bool edit, const PDFViewColors& viewColors) const;
 
     /// Returns valid cursor position retrieved from position in the widget.
     /// \param point Point in page coordinate space
@@ -149,8 +153,6 @@ public:
     inline int getCursorDocumentEnd() const { return (getSingleStepForward() > 0) ? getPositionEnd() : getPositionStart(); }
     inline int getCursorLineStart() const { return (getSingleStepForward() > 0) ? getCurrentLineTextStart() : getCurrentLineTextEnd(); }
     inline int getCursorLineEnd() const { return (getSingleStepForward() > 0) ? getCurrentLineTextEnd() : getCurrentLineTextStart(); }
-    inline int getCursorNextLine() const { return getCurrentLineTextEnd(); }
-    inline int getCursorPreviousLine() const { return getNextPrevCursorPosition(getCurrentLineTextStart(), -1, QTextLayout::SkipCharacters); }
 
     const QRectF& getWidgetRect() const { return m_widgetRect; }
     QFont getFont() const { return m_textLayout.font(); }

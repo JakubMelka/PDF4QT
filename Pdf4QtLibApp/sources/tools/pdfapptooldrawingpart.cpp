@@ -799,10 +799,9 @@ void PDFAppToolDrawingHint::updatePlacement()
 
 // ------------------------------------------------------------ PDFAppToolDrawingPart
 
-PDFAppToolDrawingPart::PDFAppToolDrawingPart(PDFAppContext* context, Layout layout, QObject* parent) :
+PDFAppToolDrawingPart::PDFAppToolDrawingPart(Layout layout, QObject* parent) :
     BaseClass(parent),
     PDFRetirable(this),
-    m_context(context),
     m_layout(layout)
 {
     m_scene = new PDFPageContentScene(this);
@@ -852,7 +851,6 @@ void PDFAppToolDrawingPart::describeToolbar(PDFAppToolPanelBuilder& builder)
 {
     using Helper = PDFAppToolDrawingPartHelper;
 
-    m_drawRows.clear();
     m_arrangeRows.clear();
     m_elementButtons.clear();
 
@@ -872,7 +870,6 @@ void PDFAppToolDrawingPart::describeToolbar(PDFAppToolPanelBuilder& builder)
             row->setObjectName(QStringLiteral("drawElement-%1").arg(int(kind)));
             row->setProperty(Helper::KIND_PROPERTY, int(kind));
             connect(row, &PDFTileRow::clicked, this, &PDFAppToolDrawingPart::onDrawRowClicked);
-            m_drawRows[kind] = row;
         }
     }
     else
@@ -909,7 +906,6 @@ void PDFAppToolDrawingPart::describeToolbar(PDFAppToolPanelBuilder& builder)
             row->setObjectName(QStringLiteral("drawElement-%1").arg(int(kind)));
             row->setProperty(Helper::KIND_PROPERTY, int(kind));
             connect(row, &PDFTileRow::clicked, this, &PDFAppToolDrawingPart::onDrawRowClicked);
-            m_drawRows[kind] = row;
         }
     }
 
@@ -1107,16 +1103,16 @@ void PDFAppToolDrawingPart::createTools()
     }
 
     PDFDrawWidgetProxy* proxy = m_proxy.data();
-    m_tools[ElementKind::Text] = new PDFCreatePCElementTextTool(proxy, m_scene, nullptr, this);
-    m_tools[ElementKind::FreehandCurve] = new PDFCreatePCElementFreehandCurveTool(proxy, m_scene, nullptr, this);
-    m_tools[ElementKind::AcceptMark] = new PDFCreatePCElementImageTool(proxy, m_scene, nullptr, getMarkSvg(true), false, this);
-    m_tools[ElementKind::RejectMark] = new PDFCreatePCElementImageTool(proxy, m_scene, nullptr, getMarkSvg(false), false, this);
-    m_tools[ElementKind::Dot] = new PDFCreatePCElementDotTool(proxy, m_scene, nullptr, this);
-    m_tools[ElementKind::Rectangle] = new PDFCreatePCElementRectangleTool(proxy, m_scene, nullptr, false, this);
-    m_tools[ElementKind::RoundedRectangle] = new PDFCreatePCElementRectangleTool(proxy, m_scene, nullptr, true, this);
-    m_tools[ElementKind::Line] = new PDFCreatePCElementLineTool(proxy, m_scene, nullptr, false, false, this);
-    m_tools[ElementKind::HorizontalLine] = new PDFCreatePCElementLineTool(proxy, m_scene, nullptr, true, false, this);
-    m_tools[ElementKind::VerticalLine] = new PDFCreatePCElementLineTool(proxy, m_scene, nullptr, false, true, this);
+    m_tools[ElementKind::Text] = new PDFCreatePCElementTextTool(proxy, m_scene, this);
+    m_tools[ElementKind::FreehandCurve] = new PDFCreatePCElementFreehandCurveTool(proxy, m_scene, this);
+    m_tools[ElementKind::AcceptMark] = new PDFCreatePCElementImageTool(proxy, m_scene, getMarkSvg(true), this);
+    m_tools[ElementKind::RejectMark] = new PDFCreatePCElementImageTool(proxy, m_scene, getMarkSvg(false), this);
+    m_tools[ElementKind::Dot] = new PDFCreatePCElementDotTool(proxy, m_scene, this);
+    m_tools[ElementKind::Rectangle] = new PDFCreatePCElementRectangleTool(proxy, m_scene, false, this);
+    m_tools[ElementKind::RoundedRectangle] = new PDFCreatePCElementRectangleTool(proxy, m_scene, true, this);
+    m_tools[ElementKind::Line] = new PDFCreatePCElementLineTool(proxy, m_scene, false, false, this);
+    m_tools[ElementKind::HorizontalLine] = new PDFCreatePCElementLineTool(proxy, m_scene, true, false, this);
+    m_tools[ElementKind::VerticalLine] = new PDFCreatePCElementLineTool(proxy, m_scene, false, true, this);
     if (!m_imageData.isEmpty())
     {
         m_tools[ElementKind::Image] = createImageTool();
@@ -1149,37 +1145,19 @@ void PDFAppToolDrawingPart::deleteTools()
     // A tool may be inside of its own call (this part is deleted from a signal emitted by it, PDFCreatePCElementDotTool::
     // onPointPicked goes on with its members): it is deleted later, the manager forgets it at its destroyed. In the
     // hook of retire (step A) the tool stays a child of the part (a hook never moves an object out of the retired
-    // subtree): its signals into the manager are cut now (the manager keeps its entry until its destroyed), retire
-    // shuts it down with the part and it is deleted with the part.
+    // subtree): retire shuts it down with the part (the manager has forgotten it at its aboutToBeDeleted) and it is
+    // deleted with the part.
     const bool isRetiring = isRetireHookCalled();
     for (auto& item : m_tools)
     {
         if (item.second)
         {
             disconnect(item.second.data(), nullptr, this, nullptr);
-            if (isRetiring)
+            if (!isRetiring)
             {
-                if (m_toolManager)
-                {
-                    disconnect(item.second.data(), &PDFWidgetTool::toolActivityChanged, m_toolManager.data(), nullptr);
-                    disconnect(item.second.data(), &PDFWidgetTool::messageDisplayRequest, m_toolManager.data(), nullptr);
-                }
-                if (m_proxy)
-                {
-                    // The pick tool of a creation tool follows the draw space of the proxy (Pdf4QtLibWidgets connects
-                    // it directly, outside of the helper): the retired tools take no more of its signals
-                    QList<QObject*> objects = item.second->findChildren<QObject*>();
-                    objects.push_back(item.second.data());
-                    for (QObject* object : objects)
-                    {
-                        disconnect(m_proxy.data(), &PDFDrawWidgetProxy::drawSpaceChanged, object, nullptr);
-                        disconnect(m_proxy.data(), &PDFDrawWidgetProxy::pageImageChanged, object, nullptr);
-                    }
-                }
-                continue;
+                item.second->setParent(nullptr);
+                item.second->deleteLater();
             }
-            item.second->setParent(nullptr);
-            item.second->deleteLater();
         }
     }
     m_tools.clear();
@@ -1991,10 +1969,10 @@ PDFCreatePCElementTool* PDFAppToolDrawingPart::createImageTool()
 {
     if (PDFPageDrawing::getImageFormat(m_imageData).isEmpty())
     {
-        return new PDFCreatePCElementImageTool(m_proxy.data(), m_scene, nullptr, m_imageData, false, this);
+        return new PDFCreatePCElementImageTool(m_proxy.data(), m_scene, m_imageData, this);
     }
 
-    PDFCreatePCElementImageTool* tool = new PDFCreatePCElementImageTool(m_proxy.data(), m_scene, nullptr, QByteArray(), false, this);
+    PDFCreatePCElementImageTool* tool = new PDFCreatePCElementImageTool(m_proxy.data(), m_scene, QByteArray(), this);
     static_cast<PDFPageContentImageElement*>(tool->getElement())->setPicture(m_imageData, getShownImage(m_imageData, nullptr));
     return tool;
 }
@@ -2365,12 +2343,6 @@ QToolButton* PDFAppToolDrawingPart::getElementButton(ElementKind kind) const
 {
     auto it = m_elementButtons.find(kind);
     return it != m_elementButtons.end() ? it->second.data() : nullptr;
-}
-
-PDFTileRow* PDFAppToolDrawingPart::getDrawRow(ElementKind kind) const
-{
-    auto it = m_drawRows.find(kind);
-    return it != m_drawRows.end() ? it->second.data() : nullptr;
 }
 
 PDFTileRow* PDFAppToolDrawingPart::getArrangeRow(ArrangeOperation operation) const

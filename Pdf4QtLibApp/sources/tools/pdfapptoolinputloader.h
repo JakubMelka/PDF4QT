@@ -108,11 +108,6 @@ public:
     /// Most frames of a TIFF, which become pages (R15; the limit of the core, which writes them)
     static constexpr int MAXIMUM_IMAGE_FRAMES = PDFImagePageFactory::MAXIMUM_FRAME_COUNT;
 
-    /// Allocation limit of one decoded frame in MB (SECURITY_TODO 2; the limit of the core):
-    /// the default of the process of QImageReader::allocationLimit, which is never written
-    /// here (a static value of Qt - a write from a worker would race with its readers)
-    static constexpr int IMAGE_ALLOCATION_LIMIT_MB = PDFImagePageFactory::ALLOCATION_LIMIT_MB;
-
     /// Most pixels of one frame (the limit of the allocation in 32-bit pixels, R15)
     static constexpr qint64 MAXIMUM_IMAGE_PIXELS = PDFImagePageFactory::MAXIMUM_PIXEL_COUNT;
 

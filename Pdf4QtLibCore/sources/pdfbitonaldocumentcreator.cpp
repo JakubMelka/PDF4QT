@@ -475,7 +475,7 @@ bool PDFBitonalDocumentCreator::createBitonalDocumentFromImages(PDFDocumentBuild
         return false;
     }
 
-    startProgress(itemsToBeConverted.size(), PDFTranslationContext::tr("Converting images..."));
+    startProgress(itemsToBeConverted.size());
 
     // The progress must be finished even when an exception escapes from this function
     auto progressGuard = qScopeGuard([this]() { finishProgress(); });
@@ -611,7 +611,7 @@ bool PDFBitonalDocumentCreator::createBitonalDocumentFromPages(PDFDocumentBuilde
     // Rasterizing is the only expensive part of the conversion, so the progress counts
     // the rasterized pages. At least one step is needed even when all pages are only
     // filled, so the progress does not divide by a zero page count.
-    startProgress(qMax<size_t>(rasterizedPageIndices.size(), 1), PDFTranslationContext::tr("Converting pages..."));
+    startProgress(qMax<size_t>(rasterizedPageIndices.size(), 1));
 
     // The progress must be finished even when an exception escapes from this function
     auto progressGuard = qScopeGuard([this]() { finishProgress(); });
@@ -1774,7 +1774,6 @@ PDFBitonalDocumentCreator::BlankPageInfo PDFBitonalDocumentCreator::analyzeBiton
     }
 
     result.inkPixelCount = inkPixelCount;
-    result.inkRatio = areaPixelCount > 0 ? double(inkPixelCount) / double(areaPixelCount) : 0.0;
 
     if (isInkPixelLimitExceeded || PDFOperationControl::isOperationCanceled(operationControl))
     {
@@ -2268,9 +2267,7 @@ std::vector<PDFBitonalDocumentCreator::BlankPageResult> PDFBitonalDocumentCreato
 
     if (progress)
     {
-        ProgressStartupInfo info;
-        info.text = PDFTranslationContext::tr("Detecting blank pages");
-        progress->start(qMax<size_t>(renderedPages.size(), 1), std::move(info));
+        progress->start(qMax<size_t>(renderedPages.size(), 1));
     }
 
     if (m_rasterizerPool && !renderedPages.empty())
@@ -2374,17 +2371,6 @@ int PDFBitonalDocumentCreator::getEstimatedDpiResolution() const
     return qBound(DEFAULT_DPI_RESOLUTION, dpiResolution, MAXIMUM_DPI_RESOLUTION);
 }
 
-bool PDFBitonalDocumentCreator::isStencilMask(PDFObjectReference reference) const
-{
-    if (const PDFDictionary* dictionary = m_document->getDictionaryFromObject(m_document->getObjectByReference(reference)))
-    {
-        PDFDocumentDataLoaderDecorator loader(m_document);
-        return loader.readBooleanFromDictionary(dictionary, "ImageMask", false);
-    }
-
-    return false;
-}
-
 std::optional<PDFImage> PDFBitonalDocumentCreator::getImageFromReference(PDFObjectReference reference) const
 {
     std::optional<PDFImage> pdfImage;
@@ -2484,17 +2470,14 @@ QImage PDFBitonalDocumentCreator::getDecodedImage(PDFObjectReference reference, 
     }
 }
 
-void PDFBitonalDocumentCreator::startProgress(size_t stepCount, QString text)
+void PDFBitonalDocumentCreator::startProgress(size_t stepCount)
 {
     if (!m_progress)
     {
         return;
     }
 
-    ProgressStartupInfo info;
-    info.showDialog = true;
-    info.text = std::move(text);
-    m_progress->start(stepCount, std::move(info));
+    m_progress->start(stepCount);
 }
 
 void PDFBitonalDocumentCreator::stepProgress()

@@ -23,13 +23,10 @@
 #include "pdftextlayout.h"
 #include "pdffont.h"
 #include "pdfutils.h"
-#include "pdfexecutionpolicy.h"
 #include "pdfcms.h"
 
 #include <QtMath>
-#include <QMutex>
 #include <QPainter>
-#include <QMutexLocker>
 #include <QHashFunctions>
 #include <QRegularExpression>
 
@@ -777,38 +774,6 @@ PDFTextSelection PDFTextLayout::selectBlock(const size_t blockIndex, PDFInteger 
     ptrB.blockIndex = blockIndex;
     ptrB.lineIndex = textBlock.getLines().size() - 1;
     ptrB.characterIndex = textBlock.getLines().back().getCharacters().size() - 1;
-
-    selection.addItems({ PDFTextSelectionItem(ptrA, ptrB) }, color);
-    selection.build();
-    return selection;
-}
-
-PDFTextSelection PDFTextLayout::selectLineInBlock(const size_t blockIndex, const size_t lineIndex, PDFInteger pageIndex, QColor color) const
-{
-    PDFTextSelection selection;
-    if (blockIndex >= m_blocks.size())
-    {
-        return selection;
-    }
-
-    const PDFTextBlock& textBlock = m_blocks[blockIndex];
-    if (lineIndex >= textBlock.getLines().size())
-    {
-        return selection;
-    }
-
-    PDFCharacterPointer ptrA;
-    PDFCharacterPointer ptrB;
-
-    ptrA.pageIndex = pageIndex;
-    ptrA.blockIndex = blockIndex;
-    ptrA.lineIndex = lineIndex;
-    ptrA.characterIndex = 0;
-
-    ptrB.pageIndex = pageIndex;
-    ptrB.blockIndex = blockIndex;
-    ptrB.lineIndex = lineIndex;
-    ptrB.characterIndex = textBlock.getLines()[lineIndex].getCharacters().size() - 1;
 
     selection.addItems({ PDFTextSelectionItem(ptrA, ptrB) }, color);
     selection.build();
@@ -1670,64 +1635,6 @@ qint64 PDFTextLayoutStorage::getMemoryConsumptionEstimate() const
     return estimate;
 }
 
-PDFFindResults PDFTextLayoutStorage::find(const QString& text, Qt::CaseSensitivity caseSensitivity, PDFTextFlow::FlowFlags flowFlags) const
-{
-    PDFFindResults results;
-
-    QMutex resultsMutex;
-    auto findImpl = [this, flowFlags, caseSensitivity, &results, &resultsMutex, &text](size_t pageIndex)
-    {
-        PDFTextLayout textLayout = getTextLayout(pageIndex);
-        PDFTextFlows textFlows = PDFTextFlow::createTextFlows(textLayout, flowFlags, pageIndex);
-        for (const PDFTextFlow& textFlow : textFlows)
-        {
-            PDFFindResults flowResults = textFlow.find(text, caseSensitivity);
-
-            // Jakub Melka: Do not lock mutex, if we didn't find anything. In that case, just skip to next flow.
-            if (!flowResults.empty())
-            {
-                QMutexLocker lock(&resultsMutex);
-                results.insert(results.end(), flowResults.begin(), flowResults.end());
-            }
-        }
-    };
-
-    auto range = PDFIntegerRange<size_t>(0, m_pages.size());
-    PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Page, range.begin(), range.end(), findImpl);
-
-    std::sort(results.begin(), results.end());
-    return results;
-}
-
-PDFFindResults PDFTextLayoutStorage::find(const QRegularExpression& expression, PDFTextFlow::FlowFlags flowFlags) const
-{
-    PDFFindResults results;
-
-    QMutex resultsMutex;
-    auto findImpl = [this, flowFlags, &results, &resultsMutex, &expression](size_t pageIndex)
-    {
-        PDFTextLayout textLayout = getTextLayout(pageIndex);
-        PDFTextFlows textFlows = PDFTextFlow::createTextFlows(textLayout, flowFlags, pageIndex);
-        for (const PDFTextFlow& textFlow : textFlows)
-        {
-            PDFFindResults flowResults = textFlow.find(expression);
-
-            // Jakub Melka: Do not lock mutex, if we didn't find anything. In that case, just skip to next flow.
-            if (!flowResults.empty())
-            {
-                QMutexLocker lock(&resultsMutex);
-                results.insert(results.end(), flowResults.begin(), flowResults.end());
-            }
-        }
-    };
-
-    auto range = PDFIntegerRange<size_t>(0, m_pages.size());
-    PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Page, range.begin(), range.end(), findImpl);
-
-    std::sort(results.begin(), results.end());
-    return results;
-}
-
 void PDFTextSelection::addItems(const PDFTextSelectionItems& items, QColor color)
 {
     std::transform(items.cbegin(), items.cend(), std::back_inserter(m_items), [color] (const auto& item) { return PDFTextSelectionColoredItem(item.first, item.second, color); });
@@ -1783,11 +1690,6 @@ PDFTextSelection::iterator PDFTextSelection::nextPageRange(iterator currentPageR
     return it;
 }
 
-PDFFindResults PDFTextFlow::find(const QString& text, Qt::CaseSensitivity caseSensitivity) const
-{
-    return find(text, caseSensitivity, std::numeric_limits<size_t>::max());
-}
-
 PDFFindResults PDFTextFlow::find(const QString& text, Qt::CaseSensitivity caseSensitivity, size_t maximumResults) const
 {
     PDFFindResults results;
@@ -1805,11 +1707,6 @@ PDFFindResults PDFTextFlow::find(const QString& text, Qt::CaseSensitivity caseSe
     }
 
     return results;
-}
-
-PDFFindResults PDFTextFlow::find(const QRegularExpression& expression) const
-{
-    return find(expression, std::numeric_limits<size_t>::max());
 }
 
 PDFFindResults PDFTextFlow::find(const QRegularExpression& expression, size_t maximumResults) const
@@ -2061,11 +1958,6 @@ bool PDFFindResult::operator<(const PDFFindResult& other) const
     Q_ASSERT(!other.textSelectionItems.empty());
 
     return textSelectionItems.front() < other.textSelectionItems.front();
-}
-
-PDFTextLayout PDFTextLayoutStorageGetter::getTextLayoutImpl() const
-{
-    return m_storage ? m_storage->getTextLayout(m_pageIndex) : PDFTextLayout();
 }
 
 void PDFTextSelectionPainter::draw(QPainter* painter,

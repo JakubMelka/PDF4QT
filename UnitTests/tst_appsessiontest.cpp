@@ -876,7 +876,7 @@ void AppSessionTest::restorePassword()
     const QString path = SessionTestHelper::canonical(protectedFile);
     QVERIFY(!pdftest::TestSessions::close(fixture.context->getSessions(), { { path, 4 } }).isError());
     pdf::PDFAppOpenPage* page = SessionTestHelper::showPage<pdf::PDFAppOpenPage>(fixture, pdf::PDFAppRoutes::open());
-    page->restoreLastSession();
+    page->restoreSession(pdftest::TestSessions::getLast(fixture.context->getSessions())->id);
     QTRY_COMPARE(fixture.window->getDocumentTabs().size(), qsizetype(1));
     QTRY_COMPARE(fixture.window->getDocumentTabs().front()->getDocument()->getState(), pdf::PDFAppDocumentState::PasswordRequired);
     fixture.window->getSessionRecorder()->store();
@@ -905,7 +905,7 @@ void AppSessionTest::restoreClosedAtOnce()
     fixture.window->getSessionRecorder()->store();
     QVERIFY(!pdftest::TestSessions::close(fixture.context->getSessions(), { { SessionTestHelper::canonical(a), 1 }, { SessionTestHelper::canonical(b), 1 } }).isError());
     pdf::PDFAppOpenPage* page = SessionTestHelper::showPage<pdf::PDFAppOpenPage>(fixture, pdf::PDFAppRoutes::open());
-    page->restoreLastSession();
+    page->restoreSession(pdftest::TestSessions::getLast(fixture.context->getSessions())->id);
     QVERIFY(SessionTestHelper::waitReady(fixture.window, 2));
     for (pdf::PDFAppDocumentTab* tab : fixture.window->getDocumentTabs())
     {
@@ -968,7 +968,7 @@ void AppSessionTest::lastPagesOverLimit()
 
     pdf::PDFAppOpenPage* page = SessionTestHelper::showPage<pdf::PDFAppOpenPage>(fixture, pdf::PDFAppRoutes::open());
     QVERIFY(page);
-    page->restoreLastSession();
+    page->restoreSession(pdftest::TestSessions::getLast(fixture.context->getSessions())->id);
     QVERIFY(SessionTestHelper::waitReady(fixture.window, 5));
     QTRY_COMPARE(fixture.window->getDocumentTabs()[0]->getView()->getDisplayedPageIndex(), pdf::PDFInteger(1));
     for (int i = 0; i < 4; ++i)

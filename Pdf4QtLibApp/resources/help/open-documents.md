@@ -11,7 +11,7 @@ Every document opens in its own tab. A document that is already open in the wind
 ## Open a file
 
 1. Press **Ctrl+O** anywhere in PDF4QT, or click **Browse Files…** on the page [Open](/open).
-2. Choose a PDF file in the dialog of your system. Hold **Ctrl** or **Shift** to choose more files.
+2. Choose a PDF file in the dialog of your system. Hold **Ctrl** or **Shift** to choose more files. The dialog also offers the assemblies of [Manage Pages](/help/tool-pages-manage) (`.pdfasm`) and the projects of [Recognize Text](/help/tool-convert-ocr) (`.ocrproj`); they open with their tool.
 3. Confirm the dialog. Each file opens in its own tab.
 
 A file you opened recently is one click away in **Recent Files** on the pages Home and Open.

@@ -62,13 +62,6 @@ enum class AuthEvent
     EFOpen      ///< Authorize when accessing embedded file stream
 };
 
-enum class CryptFilterApplication
-{
-    String,         ///< Apply filter to decrypt/encrypt strings
-    Stream,         ///< Apply filter to decrypt/encrypt streams
-    EmbeddedFile    ///< Apply filter to decrypt/encrypt embedded file streams
-};
-
 struct CryptFilter
 {
     bool operator ==(const CryptFilter&) const = default;
@@ -236,8 +229,8 @@ public:
     /// The permission by the table of the revision of the standard security handler (ISO
     /// 32000-2, 7.6.4.2, Table 22): bits 9 to 12 exist from revision 3, a handler of revision
     /// 2 answers them by its bits 6, 5, 4 and 3 (getRevision2Permission). The one rule of the
-    /// new tools (the catalog, the merge, the new application; SECURITY_TODO 31) - isAllowed
-    /// keeps the literal bits of the old applications. A null handler allows everything (a
+    /// tools (the catalog, the merge, the application; SECURITY_TODO 31) - isAllowed answers
+    /// by the literal bits. A null handler allows everything (a
     /// document without encryption).
     static bool isAllowedByRevision(const PDFSecurityHandler* securityHandler, Permission permission);
 
@@ -328,12 +321,6 @@ public:
     /// \param encryptionDictionaryObject Encryption dictionary object
     /// \param id First part of the id of the document
     static PDFSecurityHandlerPointer createSecurityHandler(const PDFObject& encryptionDictionaryObject, const QByteArray& id);
-
-    /// Disable DRM mode of documents.
-    static void setNoDRMMode();
-
-    /// Returns true, if no DRM mode is enabled
-    static bool isNoDRM();
 
 protected:
     friend class PDFSecurityHandlerFactory;
@@ -605,6 +592,10 @@ public:
     /// (433:5811).
     const std::optional<PDFCertificateInfo>& getAuthorizedCertificate() const { return m_authorizedCertificate; }
 
+    /// The authentication left out a certificate file, whose encryption cannot be read here (the reason of the
+    /// failure may be that file, PDFPkcs12Reader::getUnsupportedEncryptionText)
+    bool isAnyCertificateUnsupported() const { return m_isAnyCertificateUnsupported; }
+
 private:
     friend class PDFSecurityHandler;
     friend class PDFSecurityHandlerFactory;
@@ -643,7 +634,8 @@ private:
     /// Opens the file encryption key by one PKCS#12 and its password (7.6.5.3); true on success. A
     /// PKCS#12 of more iterations than PDFCertificateManager::MAXIMUM_PKCS12_ITERATIONS is refused
     /// before its password is tried (plan of step 6 of phase 2, 6.3, R6-28).
-    /// \param isOpened The password opens the PKCS#12 (whether its key opens the document or not)
+    /// \param isOpened No other password has to be tried: the password opens the PKCS#12 (whether its key opens
+    ///        the document or not), or its encryption cannot be read here
     bool authenticateByPkcs12(const QByteArray& pkcs12Data, const QByteArray& passwordUtf8, bool* isOpened);
 
     /// Opens the file encryption key by the private key of a certificate of the system store (Q6.2),
@@ -665,6 +657,8 @@ private:
 
     /// The certificate of the authorized recipient (getAuthorizedCertificate)
     std::optional<PDFCertificateInfo> m_authorizedCertificate;
+
+    bool m_isAnyCertificateUnsupported = false;
 };
 
 /// Factory, which creates security handler based on settings.
@@ -715,7 +709,7 @@ public:
 
     /// Creates security handler based on given settings. If security handler cannot
     /// be created, then nullptr is returned. Unlike the overload with the reason, it does not
-    /// check the rules of validate (the old applications call validate first; the tests make
+    /// check the rules of validate (the caller calls validate first; the tests make
     /// documents of other producers by it) - the empty owner password is the user password
     /// all the same (B81, R5-2).
     /// \param settings Security handler settings
@@ -748,17 +742,6 @@ public:
     /// R5-17). The characters, which cannot be used, are appended to \p invalidCharacters (may be
     /// null; empty for a violation of the bidirectional rule). Another algorithm accepts everything.
     static bool isPasswordValid(const QString& password, Algorithm algorithm, QString* invalidCharacters);
-
-    /// Returns optimal number of bits (entropy) for strong password
-    static int getPasswordOptimalEntropy();
-
-    /// Calculates password entropy (number of bits), can be used
-    /// for ranking the password security. Encryption algorithm must be also
-    /// considered, because password is adjusted according to the specification
-    /// before it's entropy is being computed.
-    /// \param password Password to be scored
-    /// \param algorithm Encryption algorithm
-    static int getPasswordEntropy(const QString& password, Algorithm algorithm);
 
     /// Returns revision number of standard security handler for a given
     /// algorithm. If algorithm is invalid or None, zero is returned.

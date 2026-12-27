@@ -274,11 +274,6 @@ QString PDFAppEditContentAccessibility::getComplexPageSentence()
     return tr("Only the selected objects are listed here; the Objects tab lists every object.");
 }
 
-QString PDFAppEditContentAccessibility::getCanvasDescription(const PDFAppEditContentContext* context)
-{
-    return getCanvasDescription(context, getSelectionDescription(context));
-}
-
 QString PDFAppEditContentAccessibility::getCanvasDescription(const PDFAppEditContentContext* context, const QString& selectionDescription)
 {
     QString description = selectionDescription;

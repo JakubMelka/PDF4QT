@@ -60,7 +60,6 @@
 #include "pdfmeshqualitysettings.h"
 #include "pdfoperationcontrol.h"
 #include "pdfoptionalcontent.h"
-#include "pdfpagecontenteditorprocessor.h"
 #include "pdfpagecontentprocessor.h"
 #include "pdfrenderer.h"
 #include "pdfstructuretree.h"
@@ -780,8 +779,6 @@ private slots:
     void documentSoftMask();
 
     // The old content editor and the glyph procedures
-    void oldEditorKeepsType3Text_data();
-    void oldEditorKeepsType3Text();
 
 private:
     /// Offset right after the only occurrence of \p token in \p content: the end of an operator
@@ -5119,79 +5116,6 @@ void ContentProcessorTest::documentSoftMask()
     QVERIFY(recorder.paths[1].stroke);
     QVERIFY(isSameColor(recorder.paths[1].fillColor, 0, 0, 255));
     QVERIFY(isSameColor(recorder.paths[1].strokeColor, 0, 0, 255));
-}
-
-void ContentProcessorTest::oldEditorKeepsType3Text_data()
-{
-    QTest::addColumn<int>("variant");
-    QTest::addColumn<QList<QRectF>>("expectedPathBoxes");
-    QTest::addColumn<int>("expectedTextSequences");
-
-    // The old content editor (PDFPageContentEditorProcessor) makes one text element of a text
-    // object of the page and one path element of each path painted by a glyph procedure of a
-    // Type 3 font, before the text element. The page is "BT /T3 10 Tf 20 100 Td (AB) Tj ET": the
-    // glyph space is 0.1 of the page, so the square [0 0 50 50] of A is 5 x 5 at (20, 100) and
-    // the bar [0 0 20 100] of B is 2 x 10 at (26, 100).
-    QTest::newRow("glyphs without a text object") << int(ContentTestDocuments::Type3Variant::Plain)
-                                                  << QList<QRectF>{ QRectF(20, 100, 5, 5), QRectF(26, 100, 2, 10) } << 1;
-
-    // The procedure of A has a text object, which shows a small B at (30, 40) of its glyph
-    // space: 0.02 x 0.1 at (23, 104) of the page. The text object of the procedure neither begins
-    // a text element nor ends the one of the page; its text sequence is an item of that element
-    // (as before the procedures became content streams of their own for the processor).
-    QTest::newRow("glyph with a text object") << int(ContentTestDocuments::Type3Variant::InnerText)
-                                              << QList<QRectF>{ QRectF(20, 100, 5, 5), QRectF(23, 104, 0.02, 0.1), QRectF(26, 100, 2, 10) } << 2;
-}
-
-void ContentProcessorTest::oldEditorKeepsType3Text()
-{
-    QFETCH(int, variant);
-    QFETCH(QList<QRectF>, expectedPathBoxes);
-    QFETCH(int, expectedTextSequences);
-
-    PDFDocument document = ContentTestDocuments::createType3Document("BT /T3 10 Tf 20 100 Td (AB) Tj ET", ContentTestDocuments::Type3Variant(variant));
-
-    PDFCMSGeneric cms;
-    PDFFontCache fontCache(32, 32);
-    PDFICCProfileCache iccProfileCache;
-    PDFOptionalContentActivity activity(&document, OCUsage::View, nullptr);
-    fontCache.setDocument(PDFModifiedDocument(&document, &activity));
-    iccProfileCache.setDocument(PDFModifiedDocument(&document, &activity));
-
-    PDFPageContentEditorProcessor processor(document.getCatalog()->getPage(0), &document, &fontCache, &iccProfileCache, &cms, &activity, QTransform(), PDFMeshQualitySettings());
-    const QList<PDFRenderError> errors = processor.processContents();
-    const PDFEditedPageContent content = processor.takeEditedPageContent();
-    QVERIFY(errors.isEmpty());
-
-    // The path elements of the glyphs, then the one text element of the page
-    QCOMPARE(content.getElementCount(), size_t(expectedPathBoxes.size()) + 1);
-    for (qsizetype i = 0; i < expectedPathBoxes.size(); ++i)
-    {
-        const PDFEditedPageContentElement* element = content.getElement(size_t(i));
-        QVERIFY(element->asPath());
-        const QRectF box = element->getBoundingBox();
-        COMPARE_NEAR(box.left(), expectedPathBoxes[i].left());
-        COMPARE_NEAR(box.top(), expectedPathBoxes[i].top());
-        COMPARE_NEAR(box.width(), expectedPathBoxes[i].width());
-        COMPARE_NEAR(box.height(), expectedPathBoxes[i].height());
-    }
-
-    const PDFEditedPageContentElementText* textElement = content.getElement(content.getElementCount() - 1)->asText();
-    QVERIFY(textElement);
-
-    // Its first text sequence is the string of the page, the codes 65 and 66
-    std::vector<const TextSequence*> textSequences;
-    for (const PDFEditedPageContentElementText::Item& item : textElement->getItems())
-    {
-        if (item.isText)
-        {
-            textSequences.push_back(&item.textSequence);
-        }
-    }
-    QCOMPARE(textSequences.size(), size_t(expectedTextSequences));
-    QCOMPARE(textSequences[0]->items.size(), size_t(2));
-    QCOMPARE(textSequences[0]->items[0].code, 65u);
-    QCOMPARE(textSequences[0]->items[1].code, 66u);
 }
 
 QTEST_MAIN(ContentProcessorTest)

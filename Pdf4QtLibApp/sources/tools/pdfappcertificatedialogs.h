@@ -171,11 +171,7 @@ public:
     /// The errors shown under the fields (empty = none shown)
     QString getNameError() const;
     QString getEmailError() const;
-    QString getOrganizationError() const;
     QString getRepeatError() const;
-
-    /// The error of a failed creation shown above the buttons (empty = none)
-    QString getCreateError() const;
 
     /// The absolute path of the file, which will be created
     const QString& getFilePath() const { return m_filePath; }
@@ -288,7 +284,6 @@ public:
     void start();
 
     Outcome getOutcome() const { return m_outcome; }
-    const QString& getSourceFilePath() const { return m_sourceFilePath; }
     QPushButton* getChooseButton() const;
     QPushButton* getCancelButton() const;
 

@@ -22,7 +22,7 @@
 
 #include "pdfappannotationstylestorage.h"
 
-#include "pdfadvancedtools.h"
+#include "pdfannotationproperties.h"
 
 #include <QJsonValue>
 
@@ -247,12 +247,12 @@ PDFFreeTextStyle PDFAppAnnotationStyleStorage::getFreeTextStyle(const PDFFreeTex
     {
         *autoResize = isAutoResize;
     }
-    return PDFCreateFreeTextTool::boundFreeTextStyle(style);
+    return PDFAnnotationPropertyEditor::boundFreeTextStyle(style);
 }
 
 void PDFAppAnnotationStyleStorage::setFreeTextStyle(const PDFFreeTextStyle& style, bool autoResize)
 {
-    const PDFFreeTextStyle bounded = PDFCreateFreeTextTool::boundFreeTextStyle(style);
+    const PDFFreeTextStyle bounded = PDFAnnotationPropertyEditor::boundFreeTextStyle(style);
     QJsonObject value;
     value.insert(QStringLiteral("font"), bounded.fontFamily);
     value.insert(QStringLiteral("size"), bounded.fontSize);
@@ -265,15 +265,6 @@ void PDFAppAnnotationStyleStorage::setFreeTextStyle(const PDFFreeTextStyle& styl
 DestinationType PDFAppAnnotationStyleStorage::getPageLinkDestinationType(DestinationType defaultType) const
 {
     return getDestinationTypeFromName(getString(PDFAnnotationStyleRepository::toolPageLink(), QStringLiteral("destinationType"))).value_or(defaultType);
-}
-
-void PDFAppAnnotationStyleStorage::setPageLinkDestinationType(DestinationType type)
-{
-    const QString name = getDestinationTypeName(type);
-    if (!name.isEmpty())
-    {
-        setValue(PDFAnnotationStyleRepository::toolPageLink(), QJsonObject({ { QStringLiteral("destinationType"), name } }));
-    }
 }
 
 AnnotationType PDFAppAnnotationStyleStorage::getLastMarkupType(AnnotationType defaultType) const

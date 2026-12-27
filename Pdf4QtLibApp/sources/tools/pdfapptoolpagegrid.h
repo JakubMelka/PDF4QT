@@ -41,8 +41,6 @@
 #include <utility>
 #include <vector>
 
-class QScrollBar;
-class QSpacerItem;
 class QToolButton;
 class QVBoxLayout;
 
@@ -282,7 +280,6 @@ public:
     /// The color below the tiles: the veil of a muted page has it (bg/track for the grids on
     /// the canvas, the default; bg/surface for the tiles in the cards of a grouped view)
     void setBackgroundColor(PDFThemeColors::Color color) { m_backgroundColor = color; }
-    PDFThemeColors::Color getBackgroundColor() const { return m_backgroundColor; }
 
     /// The content of the tile with the slot of the row (SlotScaleRole, SquareSlotRole)
     PDFComponentPainter::PageTile getTileContent(const QModelIndex& index, bool withPixmap = true) const;
@@ -369,7 +366,6 @@ public:
     /// Stored value of a size ("small", "medium", "large", the state setting
     /// PDFSettingKeys::toolsPageGridSize) and back (an unknown text is Medium)
     static QString getTileSizeId(TileSize size);
-    static TileSize getTileSizeFromId(const QString& id);
 
     /// \param slotSize Slot of the page of the tiles in the size Small, the slot of the frames
     ///        (104 x 104 Rotate, 82 x 112 Remove); the grid starts in the size Medium
@@ -399,7 +395,6 @@ public:
 
     /// The gap of the tiles of the grid (TILE_SPACING; 4 in Split At selected pages 383:5715)
     void setTileSpacing(int spacing);
-    int getTileSpacing() const { return m_tileSpacing; }
 
     /// The hint above the tiles (383:5715, 10 above them) or below them (389:20890: 10, 385:9405:
     /// 12 below them) and its gap to the tiles
@@ -416,7 +411,6 @@ public:
     /// The size of the tiles: the slot of the delegate is the slot of Medium scaled, the
     /// tiles are laid out again and their pictures are rendered for the new size
     void setTileSize(TileSize size);
-    TileSize getTileSize() const { return m_tileSize; }
 
     /// Scrolls the grid or the grouped view to the tile of the page (the card of its group)
     void scrollToPage(int pageIndex);
@@ -425,7 +419,6 @@ public:
     PDFAppToolMergePageView* getGroupView() const;
     PDFAppToolPageGridModel* getModel() const { return m_model; }
     PDFPageTileDelegate* getDelegate() const { return m_delegate; }
-    PDFPageTileDelegate* getGroupDelegate() const { return m_groupDelegate; }
     PDFAppThumbnailScheduler* getScheduler() const { return m_scheduler; }
     PDFLabel* getHeaderLabel() const { return m_header; }
     PDFAppParagraph* getHintLabel() const { return m_hint; }
@@ -510,11 +503,9 @@ public:
 
     /// The chosen size shown by the button and the check of its row (no signal)
     void setSize(TileSize size);
-    TileSize getSize() const { return m_size; }
 
     /// The size of the tool without a choice of the user: its row says "The default size"
     void setDefaultSize(TileSize size);
-    TileSize getDefaultSize() const { return m_defaultSize; }
 
     QToolButton* getButton() const;
     PDFAppToolPanelPopup* getPanel() const;

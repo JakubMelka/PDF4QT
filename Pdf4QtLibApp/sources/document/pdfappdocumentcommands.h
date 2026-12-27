@@ -112,15 +112,10 @@ public:
     explicit PDFAppDocumentCommandHandler(PDFAppDocumentPackage package, PDFAppDocumentTab* tab);
     virtual ~PDFAppDocumentCommandHandler() override;
 
-    PDFAppDocumentPackage getPackage() const { return m_package; }
-
     /// The tab, its document and its view (nullptr, when the tab is being destroyed)
     PDFAppDocumentTab* getTab() const;
     PDFAppDocument* getDocument() const;
     PDFAppDocumentView* getView() const;
-
-    /// Commands of the handler (the commands of its package in the table)
-    QStringList getCommands() const;
 
     /// The handler handles the command
     bool handles(const QString& commandId) const;

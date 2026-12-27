@@ -103,9 +103,8 @@ public:
     }
 };
 
-PDFAppToolRedactSearchPart::PDFAppToolRedactSearchPart(PDFAppContext* context, QObject* parent) :
-    BaseClass(parent),
-    m_context(context)
+PDFAppToolRedactSearchPart::PDFAppToolRedactSearchPart(QObject* parent) :
+    BaseClass(parent)
 {
     m_model = new PDFAppDocumentSearchResultModel(this);
 }
@@ -389,23 +388,6 @@ bool PDFAppToolRedactSearchPart::isOptionChecked(Option option) const
     return option < Option::Count ? m_options[size_t(option)] : false;
 }
 
-void PDFAppToolRedactSearchPart::setOptionChecked(Option option, bool isChecked)
-{
-    if (option >= Option::IgnoreSoftHyphens)
-    {
-        // Always on (K6.21)
-        return;
-    }
-
-    if (QPushButton* button = m_optionButtons[size_t(option)].data())
-    {
-        // The chip writes the option and searches again (onOptionToggled)
-        button->setChecked(isChecked);
-        return;
-    }
-    m_options[size_t(option)] = isChecked;
-}
-
 QPushButton* PDFAppToolRedactSearchPart::getOptionButton(Option option) const
 {
     return option < Option::Count ? m_optionButtons[size_t(option)].data() : nullptr;
@@ -565,7 +547,6 @@ PDFAppToolRedactSearchPart::SearchResultsPointer PDFAppToolRedactSearchPart::run
 {
     std::shared_ptr<PDFAppDocumentSearchResults> results = std::make_shared<PDFAppDocumentSearchResults>();
     results->document = std::move(document);
-    results->options = options;
     if (!index)
     {
         return results;

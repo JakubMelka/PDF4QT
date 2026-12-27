@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "applocaleguard.h"
+#include "commandconflicts.h"
 #include "pdfappcommand.h"
 #include "pdfappcommandline.h"
 #include "pdfappcontext.h"
@@ -1151,7 +1152,7 @@ void AppCoreTest::commandRegistry()
     }
 
     // The built-in shortcuts do not conflict
-    QVERIFY(registry.findConflicts({}).empty());
+    QCOMPARE(pdftest::CommandConflicts::find(registry, {}), QStringList());
 
     // Registration of invalid and duplicate commands
     pdf::PDFAppCommand command;
@@ -1206,14 +1207,12 @@ void AppCoreTest::shortcutConflicts()
 
     pdf::PDFAppCommandRegistry::UserShortcuts user;
     user["window.quit"] = QStringLiteral("Ctrl+T");
-    std::vector<pdf::PDFAppShortcutConflict> conflicts = registry.findConflicts(user);
-    QCOMPARE(conflicts.size(), size_t(1));
-    QCOMPARE(conflicts[0].shortcut, QKeySequence(Qt::CTRL | Qt::Key_T));
-    QCOMPARE(conflicts[0].commandIds, QStringList({ "window.newTab", "window.quit" }));
+    QCOMPARE(pdftest::CommandConflicts::find(registry, user), QStringList({ "window.newTab | window.quit" }));
+    QCOMPARE(registry.getConflictingCommands("window.quit", QKeySequence(Qt::CTRL | Qt::Key_T), user), QStringList({ "window.newTab" }));
 
     // Removing the shortcut of one of them resolves the conflict
     user["window.newTab"] = QString();
-    QVERIFY(registry.findConflicts(user).empty());
+    QCOMPARE(pdftest::CommandConflicts::find(registry, user), QStringList());
 
     // Checking a candidate before it is assigned
     QCOMPARE(registry.getConflictingCommands("window.newTab", QKeySequence(Qt::CTRL | Qt::Key_K), user), QStringList({ "navigation.search" }));
@@ -1226,17 +1225,13 @@ void AppCoreTest::shortcutConflicts()
     QVERIFY(!pdf::PDFAppCommandRegistry::isConflict(QKeySequence(Qt::CTRL | Qt::Key_K), QKeySequence(Qt::CTRL | Qt::Key_D)));
     QVERIFY(!pdf::PDFAppCommandRegistry::isConflict(QKeySequence(), QKeySequence()));
     user["window.quit"] = QStringLiteral("Ctrl+K, Ctrl+Q");
-    conflicts = registry.findConflicts(user);
-    QCOMPARE(conflicts.size(), size_t(1));
-    QCOMPARE(conflicts[0].commandIds, QStringList({ "window.quit", "navigation.search" }));
+    QCOMPARE(pdftest::CommandConflicts::find(registry, user), QStringList({ "navigation.search | window.quit" }));
 
-    // Three commands with one shortcut = one conflict (F12 has no command)
+    // Three commands with one shortcut (F12 has no command)
     user["window.quit"] = QStringLiteral("F12");
     user["window.closeTab"] = QStringLiteral("F12");
     user["navigation.back"] = QStringLiteral("F12");
-    conflicts = registry.findConflicts(user);
-    QCOMPARE(conflicts.size(), size_t(1));
-    QCOMPARE(conflicts[0].commandIds.size(), 3);
+    QCOMPARE(pdftest::CommandConflicts::find(registry, user), QStringList({ "navigation.back | window.closeTab", "navigation.back | window.quit", "window.closeTab | window.quit" }));
 }
 
 void AppCoreTest::protocol()
@@ -3552,7 +3547,7 @@ void AppCoreTest::reviewShortcutScopes()
     QCOMPARE(properties->defaultShortcut, QKeySequence(Qt::Key_F2));
     QCOMPARE(rename->defaultShortcut, QKeySequence(Qt::Key_F2));
     QCOMPARE(registry.getShortcuts(properties->id, {}), QList<QKeySequence>({ QKeySequence(Qt::Key_F2), QKeySequence(Qt::ALT | Qt::Key_Return) }));
-    QVERIFY(registry.findConflicts({}).empty());
+    QCOMPARE(pdftest::CommandConflicts::find(registry, {}), QStringList());
 
     // P / W / H fit the page / width / height on the canvas only (the single keys of
     // the old applications; a field keeps its letters); Ctrl+P, Ctrl+W and Ctrl+H
@@ -3590,9 +3585,7 @@ void AppCoreTest::reviewShortcutScopes()
     QCOMPARE(registry.getConflictingCommands(pdf::PDFAppCommands::cut(), QKeySequence(Qt::ALT | Qt::Key_Return), {}), QStringList({ pdf::PDFAppCommands::annotationProperties() }));
     pdf::PDFAppCommandRegistry::UserShortcuts user;
     user[pdf::PDFAppCommands::cut()] = QStringLiteral("Alt+Return");
-    std::vector<pdf::PDFAppShortcutConflict> conflicts = registry.findConflicts(user);
-    QCOMPARE(conflicts.size(), size_t(1));
-    QCOMPARE(conflicts.front().commandIds.size(), 2);
+    QCOMPARE(pdftest::CommandConflicts::find(registry, user), QStringList({ pdf::PDFAppCommands::annotationProperties() + QStringLiteral(" | ") + pdf::PDFAppCommands::cut() }));
 
     // A shortcut of the user replaces all keys of the command (also an empty one)
     user.clear();

@@ -272,9 +272,6 @@ public:
     /// The filter of the controls
     PDFOCRModelViewFilter getFilter() const;
 
-    /// The rows again from the list of the runtime now (tests; the dialog does it from the event loop by itself)
-    void refresh();
-
     /// Close: the question of frame 121 while a download runs, else the end of the dialog
     void requestClose();
 
@@ -297,14 +294,12 @@ public:
 
     PDFOCRRuntime* getRuntime() const { return m_runtime.data(); }
     PDFLineEdit* getSearchField() const { return m_search.data(); }
-    PDFAppOcrChoiceBox* getModelsBox() const { return m_modelsBox.data(); }
     PDFAppOcrChoiceBox* getStateBox() const { return m_stateBox.data(); }
     PDFTreeView* getView() const { return m_view.data(); }
     PDFAppOcrLanguageTableModel* getModel() const { return m_model.data(); }
     PDFLabel* getDetailLabel() const { return m_detail.data(); }
     PDFLabel* getProgressLabel() const { return m_progressLabel.data(); }
     QProgressBar* getProgressBar() const { return m_progressBar.data(); }
-    QWidget* getErrorRow() const { return m_errorRow.data(); }
     QString getErrorText() const;
     PDFLabel* getFootnote() const { return m_footnote.data(); }
     QPushButton* getDownloadButton() const { return m_downloadButton.data(); }

@@ -82,7 +82,6 @@ public:
     /// The popover of the row, hidden while the dialog is open, is shown again
     /// after the dialog (the menu of Mark as annotations: its button applies the
     /// chosen color); off by default - a panel closes as after a choice
-    bool isPopupRestored() const { return m_isPopupRestored; }
     void setPopupRestored(bool isPopupRestored) { m_isPopupRestored = isPopupRestored; }
 
 protected:

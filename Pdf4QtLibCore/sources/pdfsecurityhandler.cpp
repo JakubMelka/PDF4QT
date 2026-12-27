@@ -27,6 +27,7 @@
 #include "pdfutils.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfcertificatemanager.h"
+#include "pdfpkcs12reader.h"
 
 #include <QtMath>
 #include <QtEndian>
@@ -59,8 +60,6 @@
 
 namespace pdf
 {
-
-static bool s_noDrmMode = false;
 
 template<typename T>
 using openssl_ptr = std::unique_ptr<T, void(*)(T*)>;
@@ -750,16 +749,6 @@ bool PDFSecurityHandler::isSameEncryption(const PDFSecurityHandler* other) const
 
     // A handler of the factory has no dictionary of a file: it is the same as no other handler
     return !m_encryptionDictionary.isNull() && m_encryptionDictionary == other->m_encryptionDictionary && m_encryptionDocumentId == other->m_encryptionDocumentId;
-}
-
-void PDFSecurityHandler::setNoDRMMode()
-{
-    s_noDrmMode = true;
-}
-
-bool PDFSecurityHandler::isNoDRM()
-{
-    return s_noDrmMode;
 }
 
 bool PDFSecurityHandler::isEmbeddedFilesOnlyEncryption() const
@@ -2036,7 +2025,7 @@ PDFSecurityHandler::AuthorizationResult PDFStandardSecurityHandler::authenticate
                     if (U == m_U)
                     {
                         // We have authorized user access
-                        const AuthorizationResult authorizationResult = isNoDRM() ? AuthorizationResult::OwnerAuthorized : AuthorizationResult::UserAuthorized;
+                        const AuthorizationResult authorizationResult = AuthorizationResult::UserAuthorized;
                         m_authorizationData.authorizationResult = authorizationResult;
                         m_authorizationData.fileEncryptionKey = fileEncryptionKey;
                         return authorizationResult;
@@ -2106,7 +2095,7 @@ PDFSecurityHandler::AuthorizationResult PDFStandardSecurityHandler::authenticate
                         AES_cbc_encrypt(convertByteArrayToUcharPtr(m_UE), convertByteArrayToUcharPtr(m_authorizationData.fileEncryptionKey), m_UE.size(), &key, aesInitializationVector, AES_DECRYPT);
 
                         // We have authorized user access
-                        const AuthorizationResult authorizationResult = isNoDRM() ? AuthorizationResult::OwnerAuthorized : AuthorizationResult::UserAuthorized;
+                        const AuthorizationResult authorizationResult = AuthorizationResult::UserAuthorized;
                         m_authorizationData.authorizationResult = authorizationResult;
                     }
                 }
@@ -2999,57 +2988,6 @@ PDFSecurityHandlerPointer PDFSecurityHandlerFactory::createSecurityHandlerUnchec
     return nullptr;
 }
 
-int PDFSecurityHandlerFactory::getPasswordOptimalEntropy()
-{
-    return 128;
-}
-
-int PDFSecurityHandlerFactory::getPasswordEntropy(const QString& password, Algorithm algorithm)
-{
-    if (algorithm == None)
-    {
-        return 0;
-    }
-
-    QByteArray adjustedPassword = PDFStandardSecurityHandler::adjustPassword(password, getRevisionFromAlgorithm(algorithm));
-
-    if (adjustedPassword.isEmpty())
-    {
-        return 0;
-    }
-
-    const int length = adjustedPassword.length();
-    std::sort(adjustedPassword.begin(), adjustedPassword.end());
-
-    int charCount = 0;
-    char lastChar = adjustedPassword.front();
-    PDFReal entropy = 0.0;
-
-    for (int i = 0; i < length; ++i)
-    {
-        const char currentChar = adjustedPassword[i];
-
-        if (currentChar == lastChar)
-        {
-            ++charCount;
-        }
-        else
-        {
-            const PDFReal probability = PDFReal(charCount) / PDFReal(length);
-            entropy += -probability * std::log2(probability);
-
-            charCount = 1;
-            lastChar = currentChar;
-        }
-    }
-
-    // Jakub Melka: last character
-    const PDFReal probability = PDFReal(charCount) / PDFReal(length);
-    entropy += -probability * std::log2(probability);
-
-    return entropy * length;
-}
-
 int PDFSecurityHandlerFactory::getRevisionFromAlgorithm(Algorithm algorithm)
 {
     switch (algorithm)
@@ -3212,33 +3150,27 @@ QByteArray PDFSecurityHandlerFactory::createRecipient(const PDFCertificateEntry&
         // The password of a PKCS#12 is UTF-8 (B84); 6.3 of step 6: a hostile count of iterations is
         // refused before the password is tried
         QByteArray passwordUtf8 = password.toUtf8();
-        const unsigned char* pkcs12Data = convertByteArrayToUcharPtr(certificate.pkcs12);
-        openssl_ptr<PKCS12> pkcs12(d2i_PKCS12(nullptr, &pkcs12Data, long(certificate.pkcs12.size())), &PKCS12_free);
-        if (!pkcs12 || !PDFCertificateManager::isPkcs12IterationCountAcceptable(certificate.pkcs12, passwordUtf8))
-        {
-            ERR_clear_error();
-            PDFSecureMemory::clear(passwordUtf8);
-            setError(tr("The certificate file is not a valid PKCS#12 file."));
-            return QByteArray();
-        }
-
-        EVP_PKEY* keyPtr = nullptr;
-        X509* certificatePtr = nullptr;
-        STACK_OF(X509)* certificatesPtr = nullptr;
-        const bool isParsed = PKCS12_parse(pkcs12.get(), passwordUtf8.isEmpty() ? nullptr : passwordUtf8.constData(), &keyPtr, &certificatePtr, &certificatesPtr) == 1;
+        PDFPkcs12Reader::Content content = PDFPkcs12Reader::read(certificate.pkcs12, passwordUtf8);
         PDFSecureMemory::clear(passwordUtf8);
 
-        openssl_ptr<EVP_PKEY> key(keyPtr, EVP_PKEY_free);
-        x509.reset(certificatePtr);
-        if (certificatesPtr)
+        switch (content.status)
         {
-            // The chain of the issuers is not needed (the recipient is the certificate itself)
-            sk_X509_pop_free(certificatesPtr, X509_free);
+            case PDFPkcs12Reader::Status::Opened:
+                // The chain of the issuers is not needed (the recipient is the certificate itself)
+                x509 = std::move(content.certificate);
+                break;
+            case PDFPkcs12Reader::Status::InvalidFile:
+                setError(tr("The certificate file is not a valid PKCS#12 file."));
+                return QByteArray();
+            case PDFPkcs12Reader::Status::UnsupportedEncryption:
+                setError(PDFPkcs12Reader::getUnsupportedEncryptionText());
+                return QByteArray();
+            case PDFPkcs12Reader::Status::WrongPassword:
+                break;
         }
 
-        if (!isParsed || !x509)
+        if (!x509)
         {
-            ERR_clear_error();
             setError(tr("The certificate cannot be opened with this password."));
             return QByteArray();
         }
@@ -3364,9 +3296,10 @@ bool PDFSecurityHandlerFactory::validate(const SecuritySettings& settings, QStri
                 return false;
             }
 
-            if (!pdf::PDFCertificateManager::isCertificateValid(settings.certificate, settings.userPassword))
+            bool isEncryptionUnsupported = false;
+            if (!pdf::PDFCertificateManager::isCertificateValid(settings.certificate, settings.userPassword, &isEncryptionUnsupported))
             {
-                setError(tr("Invalid certificate or password."));
+                setError(isEncryptionUnsupported ? PDFPkcs12Reader::getUnsupportedEncryptionText() : tr("Invalid certificate or password."));
                 return false;
             }
 
@@ -3408,6 +3341,7 @@ PDFSecurityHandler::AuthorizationResult PDFPublicKeySecurityHandler::authenticat
 {
     m_authorizationData = AuthorizationData();
     m_authorizedCertificate.reset();
+    m_isAnyCertificateUnsupported = false;
     m_isEmbeddedFilesLocked = false;
 
     // 7.6.5.3: SHA-1 for a key up to 160 bits (V 1 - 4), SHA-256 for 256 bits (V 5)
@@ -3509,40 +3443,18 @@ bool PDFPublicKeySecurityHandler::authenticateByPkcs12(const QByteArray& pkcs12D
 {
     *isOpened = false;
 
-    // 6.3, R6-28 of step 6: a hostile .pfx of millions of iterations would block the thread for
-    // minutes - refused before its password is tried
-    if (!PDFCertificateManager::isPkcs12IterationCountAcceptable(pkcs12Data, passwordUtf8))
-    {
-        return false;
-    }
-
     // B102: the private key is in the PKCS#12 of the entry (entry.pkcs12), never in the DER of
-    // its certificate
-    const unsigned char* data = convertByteArrayToUcharPtr(pkcs12Data);
-    openssl_ptr<PKCS12> pkcs12(d2i_PKCS12(nullptr, &data, long(pkcs12Data.size())), &PKCS12_free);
-    if (!pkcs12)
-    {
-        ERR_clear_error();
-        return false;
-    }
+    // its certificate. 6.3, R6-28 of step 6: a hostile .pfx of millions of iterations would block the
+    // thread for minutes - refused before its password is tried
+    const PDFPkcs12Reader::Content content = PDFPkcs12Reader::read(pkcs12Data, passwordUtf8);
 
-    EVP_PKEY* keyPtr = nullptr;
-    X509* certificatePtr = nullptr;
-    STACK_OF(X509)* certificatesPtr = nullptr;
-    const bool isParsed = PKCS12_parse(pkcs12.get(), passwordUtf8.isEmpty() ? nullptr : passwordUtf8.constData(), &keyPtr, &certificatePtr, &certificatesPtr) == 1;
+    m_isAnyCertificateUnsupported = m_isAnyCertificateUnsupported || content.status == PDFPkcs12Reader::Status::UnsupportedEncryption;
 
-    openssl_ptr<EVP_PKEY> key(keyPtr, EVP_PKEY_free);
-    openssl_ptr<X509> certificate(certificatePtr, X509_free);
-    if (certificatesPtr)
+    // Also a file without a key is opened: another password gives none. The same holds for a file of an
+    // encryption, which cannot be read here.
+    *isOpened = content.isOpened() || content.status == PDFPkcs12Reader::Status::UnsupportedEncryption;
+    if (!content.isOpened() || !content.key || !content.certificate)
     {
-        sk_X509_pop_free(certificatesPtr, X509_free);
-    }
-
-    // Also a file without a key is opened: another password gives none
-    *isOpened = isParsed;
-    if (!isParsed || !key || !certificate)
-    {
-        ERR_clear_error();
         return false;
     }
 
@@ -3559,7 +3471,7 @@ bool PDFPublicKeySecurityHandler::authenticateByPkcs12(const QByteArray& pkcs12D
         // With the certificate given, only the recipient info of its issuer and serial number is
         // decrypted (no RSA operation for the recipients of other users)
         openssl_ptr<BIO> dataBuffer(BIO_new(BIO_s_mem()), BIO_free_all);
-        if (!dataBuffer || PKCS7_decrypt(pkcs7.get(), key.get(), certificate.get(), dataBuffer.get(), PKCS7_BINARY) != 1)
+        if (!dataBuffer || PKCS7_decrypt(pkcs7.get(), content.key.get(), content.certificate.get(), dataBuffer.get(), PKCS7_BINARY) != 1)
         {
             ERR_clear_error();
             continue;
@@ -3573,7 +3485,7 @@ bool PDFPublicKeySecurityHandler::authenticateByPkcs12(const QByteArray& pkcs12D
         // the key is freed
         QByteArray decryptedData(memoryBuffer->data, int(memoryBuffer->length));
         PDFSecureMemory::clear(memoryBuffer->data, memoryBuffer->length);
-        if (authorizeByEnvelope(decryptedData, PDFCertificateInfo::getCertificateInfo(certificate.get())))
+        if (authorizeByEnvelope(decryptedData, PDFCertificateInfo::getCertificateInfo(content.certificate.get())))
         {
             return true;
         }
@@ -3617,7 +3529,7 @@ bool PDFPublicKeySecurityHandler::authorizeByEnvelope(QByteArray& decryptedData,
     m_permissions = (decryptedData.size() >= 24) ? qFromLittleEndian<uint32_t>(decryptedData.constData() + 20) : 0;
     PDFSecureMemory::clear(decryptedData);
 
-    const AuthorizationResult authorizationResult = isNoDRM() ? AuthorizationResult::OwnerAuthorized : AuthorizationResult::UserAuthorized;
+    const AuthorizationResult authorizationResult = AuthorizationResult::UserAuthorized;
     const int keyBytes = qMin(int(digestSize), m_keyLength / 8);
     m_authorizationData.fileEncryptionKey = QByteArray(reinterpret_cast<const char*>(digest.data()), keyBytes);
     m_authorizationData.authorizationResult = authorizationResult;

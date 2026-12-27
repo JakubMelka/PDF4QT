@@ -99,7 +99,6 @@ public:
     QJsonObject clientCapabilities;     ///< Capabilities of the client (of this request in the modern era)
     QString clientName;                 ///< clientInfo.name, sanitized (at most 64 characters), "MCP client" without it
     QString clientTitle;                ///< clientInfo.title, sanitized (may be empty)
-    QString clientVersion;              ///< clientInfo.version, sanitized (may be empty)
     QString remoteAddress;              ///< Address of the peer without the port ("127.0.0.1", "::1", "192.168.1.57")
     bool isRemote = false;              ///< The peer is not a loopback address
     QString logLevel;                   ///< Requested log level, empty = no notifications/message
@@ -136,7 +135,6 @@ public:
     QJsonObject requestState;       ///< Unsealed requestState (verified by the dispatcher; empty without a retry)
     PDFMcpClientContext client;
     PDFMcpRequestId id;
-    qint64 receivedAt = 0;          ///< Milliseconds since the epoch
 };
 
 /// One question of an elicitation (MRTR inputRequests entry or a legacy elicitation/create)

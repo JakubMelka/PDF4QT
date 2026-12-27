@@ -279,7 +279,6 @@ public:
         PDFDeferredDeletion::connect(PDFThemeManager::getInstance(), &PDFThemeManager::themeChanged, this, qOverload<>(&QWidget::update));
     }
 
-    PDFThemeColors::Color getFill() const { return m_fill; }
     void setFill(PDFThemeColors::Color fill)
     {
         if (m_fill != fill)
@@ -1642,7 +1641,6 @@ void PDFAppAiPage::updateActivity()
             m_activityRows[i]->setClickable(false);
         }
     }
-    m_activityItems = std::move(items);
 }
 
 void PDFAppAiPage::updateSetup()

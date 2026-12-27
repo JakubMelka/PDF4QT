@@ -31,6 +31,7 @@
 
 #include "apptoolpageslifetime.h"
 #include "ocrlanguagestestnetwork.h"
+#include "testocrengine.h"
 
 #include "pdfappcontext.h"
 #include "pdfappdocumentdialogs.h"
@@ -108,7 +109,7 @@ public:
             network->setResponse(QUrl(entry.url), response);
         }
 
-        static const std::shared_ptr<pdf::PDFOCRTestEngineFactory> engine = std::make_shared<pdf::PDFOCRTestEngineFactory>();
+        static const std::shared_ptr<pdftest::TestOcrEngineFactory> engine = std::make_shared<pdftest::TestOcrEngineFactory>();
         pdf::PDFOCREngineRegistry::getInstance()->registerFactory(engine);
 
         const bool isOpen = Steps::openTool(run);

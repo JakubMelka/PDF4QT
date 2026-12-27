@@ -21,9 +21,11 @@
 // SOFTWARE.
 
 #include "appdocumentfixture.h"
+#include "commandconflicts.h"
 #include "pdfdeferreddeletion.h"
 
 #include "pdfappannotationcontroller.h"
+#include "pdfappannotationinfo.h"
 #include "pdfappannotationoperations.h"
 #include "pdfapppassworddialog.h"
 #include "pdfappcommand.h"
@@ -666,6 +668,7 @@ private slots:
     void notesSelectionSync();
     void notesReplies();
     void notesContextMenu();
+    void notesUnselectableMenu();
     void notesDeleteKey();
     void notesFilterKeepsSelection();
     void notesHiddenRow();
@@ -720,7 +723,7 @@ void AppNotesOutlineTest::commandsRegistered()
     QCOMPARE(rename->defaultShortcut, QKeySequence(Qt::Key_F2));
     QVERIFY(fixture.window->getCommandAction(pdf::PDFAppCommands::outlineRename())->shortcut().isEmpty());
     QVERIFY(!tab->getView()->getCanvasAction(pdf::PDFAppCommands::outlineRename()));
-    QVERIFY(registry->findConflicts({}).empty());
+    QCOMPARE(pdftest::CommandConflicts::find(*registry, {}), QStringList());
 
     pdf::PDFAppOutlinePanel* outline = NotesOutlineTestHelper::outline(tab);
     QVERIFY(outline);
@@ -2523,6 +2526,131 @@ void AppNotesOutlineTest::notesContextMenu()
     fixture.settle();
 }
 
+void AppNotesOutlineTest::notesUnselectableMenu()
+{
+    // The rows without a place on the page (1026:21995): the menu by the right click and by the menu key, its
+    // actions; a Locked or ReadOnly annotation (ISO 32000-2, Table 167) is not changed
+    using H = NotesOutlineTestHelper;
+
+    pdftest::AppDocumentFixture fixture;
+    const QString filePath = pdftest::AppDocumentSamples::annotations(fixture.folder());
+    pdf::PDFAppDocumentTab* tab = fixture.open(filePath);
+    pdf::PDFAppNotesPanel* panel = H::notes(tab);
+    QVERIFY(panel);
+    fixture.settle();
+    pdf::PDFAppNotesModel* model = panel->getModel();
+    pdf::PDFAppDocument* document = tab->getDocument();
+    QListView* list = panel->getListView();
+    const int noteCount = model->getNoteCount();
+    const pdf::PDFObjectReference hidden = H::noteReference(model, QStringLiteral("Hidden"));
+    const pdf::PDFObjectReference reply = H::noteReference(model, QStringLiteral("Reply 1"));
+
+    const auto openMenu = [&](pdf::PDFObjectReference reference, QContextMenuEvent::Reason reason) -> QMenu*
+    {
+        const QModelIndex index = model->index(model->findRow(reference));
+        list->scrollTo(index);
+        QPoint point = list->visualRect(index).center();
+        QWidget* target = list->viewport();
+        if (reason == QContextMenuEvent::Keyboard)
+        {
+            // The menu key: Qt sends the place of the cursor of the widget with the focus
+            list->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
+            point = list->inputMethodQuery(Qt::ImCursorRectangle).toRect().center();
+            target = list;
+        }
+        else
+        {
+            panel->selectNotes({});
+        }
+        QContextMenuEvent event(reason, point, target->mapToGlobal(point));
+        QApplication::sendEvent(target, &event);
+        return panel->findChild<QMenu*>(QStringLiteral("notesContextMenu"));
+    };
+
+    for (const QContextMenuEvent::Reason reason : { QContextMenuEvent::Mouse, QContextMenuEvent::Keyboard })
+    {
+        QMenu* menu = openMenu(hidden, reason);
+        QVERIFY(menu);
+        QCOMPARE(panel->getSelectedNotes(), std::vector<pdf::PDFObjectReference>({ hidden }));
+        QCOMPARE(H::actionNames(menu), QStringList({ "notesShow", "notesProperties", "notesDelete" }));
+        menu->close();
+        fixture.settle();
+        menu = openMenu(reply, reason);
+        QVERIFY(menu);
+        QCOMPARE(panel->getSelectedNotes(), std::vector<pdf::PDFObjectReference>({ reply }));
+        QCOMPARE(H::actionNames(menu), QStringList({ "notesProperties", "notesDelete" }));
+        menu->close();
+        fixture.settle();
+    }
+
+    // Show on Page clears the flag in one step, Undo hides the annotation again
+    QMenu* menu = H::noteMenu(panel, { hidden });
+    H::findAction(menu, QStringLiteral("notesShow"))->trigger();
+    delete menu;
+    fixture.settle();
+    QVERIFY(!pdf::PDFAppAnnotationInfo::read(document->getDocument().data(), hidden).isHidden());
+    QCOMPARE(pdftest::AppDocumentFixture::undoCount(document), 1);
+    tab->executeCommand(pdf::PDFAppCommands::undo());
+    fixture.settle();
+    QVERIFY(pdf::PDFAppAnnotationInfo::read(document->getDocument().data(), hidden).isHidden());
+
+    // Delete of a reply: only the reply goes
+    menu = H::noteMenu(panel, { reply });
+    H::findAction(menu, QStringLiteral("notesDelete"))->trigger();
+    delete menu;
+    fixture.settle();
+    QCOMPARE(model->getNoteCount(), noteCount - 1);
+    QCOMPARE(model->findRow(reply), -1);
+    QVERIFY(H::findNote(model, QStringLiteral("Note with replies")) > 0);
+    QVERIFY(H::findNote(model, QStringLiteral("Reply 2")) > 0);
+
+    // Locked and ReadOnly: nothing is offered, which would do nothing; Delete of more notes counts the others
+    for (const QString& text : { QStringLiteral("Locked"), QStringLiteral("Read only") })
+    {
+        menu = H::noteMenu(panel, { H::noteReference(model, text) });
+        QCOMPARE(H::actionNames(menu), QStringList({ "notesOpenComment", "notesReply", "notesProperties" }));
+        delete menu;
+    }
+    menu = H::noteMenu(panel, { H::noteReference(model, QStringLiteral("Locked")), H::noteReference(model, QStringLiteral("Square")), hidden });
+    QCOMPARE(H::actionNames(menu), QStringList({ "notesShow", "notesHide", "notesDelete" }));
+    QCOMPARE(H::findAction(menu, QStringLiteral("notesDelete"))->text(), QStringLiteral("Delete 2 Notes"));
+    delete menu;
+
+    // A Locked note keeps its replies, a Locked hidden note is not shown
+    pdf::PDFDocumentReader reader(nullptr, nullptr, false, false);
+    const pdf::PDFDocument source = reader.readFromFile(filePath);
+    QCOMPARE(reader.getReadingResult(), pdf::PDFDocumentReader::Result::OK);
+    pdf::PDFDocumentBuilder builder(&source);
+    const auto lock = [&builder](pdf::PDFObjectReference reference, pdf::PDFInteger flags)
+    {
+        pdf::PDFObjectFactory factory;
+        factory.beginDictionary();
+        factory.beginDictionaryItem("F");
+        factory << flags;
+        factory.endDictionaryItem();
+        factory.endDictionary();
+        builder.mergeTo(reference, factory.takeObject());
+    };
+    lock(H::noteReference(model, QStringLiteral("Note with replies")), 4 | 128);
+    lock(hidden, 2 | 128);
+    const pdf::PDFDocument lockedDocument = builder.build();
+    const QString lockedPath = fixture.path(QStringLiteral("locked notes.pdf"));
+    QVERIFY(pdf::PDFDocumentWriter(nullptr).write(lockedPath, &lockedDocument, false));
+    pdf::PDFAppDocumentTab* lockedTab = fixture.open(lockedPath);
+    pdf::PDFAppNotesPanel* lockedPanel = H::notes(lockedTab);
+    QVERIFY(lockedPanel);
+    fixture.settle();
+    pdf::PDFAppNotesModel* lockedModel = lockedPanel->getModel();
+    menu = H::noteMenu(lockedPanel, { H::noteReference(lockedModel, QStringLiteral("Hidden")) });
+    QCOMPARE(H::actionNames(menu), QStringList({ "notesProperties" }));
+    delete menu;
+    lockedPanel->selectNotes({ H::noteReference(lockedModel, QStringLiteral("Note with replies")) });
+    QVERIFY(!lockedPanel->deleteSelectedNotes());
+    fixture.settle();
+    QCOMPARE(lockedModel->getNoteCount(), noteCount);
+    QCOMPARE(pdftest::AppDocumentFixture::undoCount(lockedTab->getDocument()), 0);
+}
+
 void AppNotesOutlineTest::notesDeleteKey()
 {
     using H = NotesOutlineTestHelper;
@@ -2710,8 +2838,15 @@ void AppNotesOutlineTest::notesLockedDocument()
     QVERIFY(restrictedPanel);
     fixture.settle();
     menu = H::noteMenu(restrictedPanel, { restrictedPanel->getModel()->getNote(1)->reference });
-    QCOMPARE(H::actionNames(menu), QStringList({ "notesOpenComment", "notesProperties" }));
+    QCOMPARE(H::actionNames(menu), QStringList({ "notesOpenComment", "notesProperties", "notesUnlock" }));
+    H::findAction(menu, QStringLiteral("notesUnlock"))->trigger();
     delete menu;
+    fixture.settle();
+    QPointer<pdf::PDFAppPasswordDialog> unlockDialog = pdftest::AppDocumentFixture::findDialog<pdf::PDFAppPasswordDialog>();
+    QVERIFY(unlockDialog && unlockDialog->isDocumentMode());
+    unlockDialog->reject();
+    fixture.settle();
+    QVERIFY(!unlockDialog);
     // Delete asks for the owner password (owner 2026-11-08); nothing is deleted
     QVERIFY(!restrictedPanel->deleteSelectedNotes());
     QPointer<pdf::PDFAppPasswordDialog> ownerDialog = pdftest::AppDocumentFixture::findDialog<pdf::PDFAppPasswordDialog>();

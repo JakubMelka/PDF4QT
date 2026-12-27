@@ -145,11 +145,6 @@ public:
     /// Height of the Back button of Link to page (btn-back 1170:27603)
     static constexpr int BACK_BUTTON_HEIGHT = 36;
 
-    /// The bar does not fit its parent with all its parts even with the swatches
-    /// folded: the name of the tool is in the tooltip of its icon, the Stroke /
-    /// Fill target shows only the icons and the width select only the value
-    bool isCompact() const { return m_isCompact; }
-
     // Parts (tests)
     PDFAppFloatingBarIcon* getIcon() const;
     PDFLabel* getNameLabel() const;

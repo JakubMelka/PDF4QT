@@ -595,14 +595,6 @@ PDFAppMcpSignatureWaiter::~PDFAppMcpSignatureWaiter()
     }
 }
 
-void PDFAppMcpSignatureWaiter::setWaitTime(int milliseconds)
-{
-    if (m_timer)
-    {
-        m_timer->start(milliseconds);
-    }
-}
-
 void PDFAppMcpSignatureWaiter::onVerificationChanged()
 {
     if (!m_verifier || !m_verifier->isVerifying())

@@ -31,10 +31,8 @@ class PDFStructureTreePrintVisitor : public pdf::PDFStructureTreeAbstractVisitor
 {
 public:
     explicit PDFStructureTreePrintVisitor(const pdf::PDFDocument* document,
-                                          const pdf::PDFStructureTree* tree,
                                           PDFOutputFormatter* formatter) :
         m_document(document),
-        m_tree(tree),
         m_formatter(formatter)
     {
 
@@ -47,7 +45,6 @@ public:
 
 private:
     const pdf::PDFDocument* m_document;
-    const pdf::PDFStructureTree* m_tree;
     PDFOutputFormatter* m_formatter;
     QLocale m_locale = QLocale::c(); ///< Q7.14: the numbers of PdfTool in the C locale
 };
@@ -282,7 +279,7 @@ int PDFToolInfoStructureTreeApplication::execute(const PDFToolOptions& options)
         PDFOutputFormatter formatter(options.outputStyle);
         formatter.beginDocument("info-structure-tree", PDFToolTranslationContext::tr("Structure tree in document %1").arg(options.document));
 
-        PDFStructureTreePrintVisitor visitor(&document, &structureTree, &formatter);
+        PDFStructureTreePrintVisitor visitor(&document, &formatter);
         structureTree.accept(&visitor);
 
         formatter.endDocument();

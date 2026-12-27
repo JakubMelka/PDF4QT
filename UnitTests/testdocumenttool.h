@@ -289,7 +289,7 @@ private:
         const qint64 repeat = parameters.value(QStringLiteral("repeat")).toLongLong();
         if (progress)
         {
-            progress->start(size_t(pages.size()) * size_t(repeat), pdf::ProgressStartupInfo());
+            progress->start(size_t(pages.size()) * size_t(repeat));
         }
 
         qint64 counted = 0;

@@ -42,96 +42,6 @@ namespace pdf
 
 class PDFOperationControl;
 
-/**
- * \brief Configuration for page geometry adjustments performed by PDFPageGeometry.
- *
- * This structure describes how selected pages should be resized, repositioned,
- * and optionally scaled. The operation can target one or more page boxes,
- * derive the placement from an existing reference box, restrict the affected
- * pages by range or subset, and optionally transform annotation geometry
- * together with page content.
- *
- * All user-facing dimensions are expressed in millimeters. They are converted
- * internally to the units of each page (its /UserUnit) before the modification is
- * written back to the document. The sizes, the margins, the anchor and the offset
- * are as the page is shown (its /Rotate applied; the offset Y points up).
- */
-struct PDF4QTLIBCORESHARED_EXPORT PDFPageGeometrySettings
-{
-    /**
-     * \brief Restricts the operation to a subset of pages.
-     */
-    enum class PageSubset
-    {
-        AllPages,          ///< Apply the operation to all selected pages.
-        OddPages,          ///< Apply the operation only to odd-numbered pages.
-        EvenPages,         ///< Apply the operation only to even-numbered pages.
-        PortraitPages,     ///< Apply the operation only to portrait pages.
-        LandscapePages     ///< Apply the operation only to landscape pages.
-    };
-
-    /**
-     * \brief Selects which page box is used as the source geometry reference.
-     */
-    enum class ReferenceBox
-    {
-        MediaBox,   ///< Use the page media box.
-        CropBox,    ///< Use the page crop box.
-        BleedBox,   ///< Use the page bleed box.
-        TrimBox,    ///< Use the page trim box.
-        ArtBox      ///< Use the page art box.
-    };
-
-    /**
-     * \brief Defines the alignment anchor inside the target inner rectangle.
-     *
-     * The anchor is used when the referenced source box is placed into the
-     * target area after margins are applied.
-     */
-    enum class Anchor
-    {
-        TopLeft,        ///< Align to the top-left corner.
-        TopCenter,      ///< Align to the top edge center.
-        TopRight,       ///< Align to the top-right corner.
-        MiddleLeft,     ///< Align to the left edge center.
-        MiddleCenter,   ///< Align to the center.
-        MiddleRight,    ///< Align to the right edge center.
-        BottomLeft,     ///< Align to the bottom-left corner.
-        BottomCenter,   ///< Align to the bottom edge center.
-        BottomRight     ///< Align to the bottom-right corner.
-    };
-
-    QString pageRange = "-";                          ///< Page range in the standard PDF4QT interval syntax.
-    bool isRangeLimitedToDocument = false;           ///< The pages of the range beyond the document are left out (PageMaster applies the settings to each output of an export, B27); false = such a range is an error (B46)
-    PageSubset pageSubset = PageSubset::AllPages;    ///< Additional subset filter applied after the page range.
-    ReferenceBox referenceBox = ReferenceBox::CropBox; ///< Source page box used to compute placement and scaling.
-
-    bool applyMediaBox = true;   ///< Rewrite the media box.
-    bool applyCropBox = true;    ///< Rewrite the crop box.
-    bool applyBleedBox = false;  ///< Rewrite the bleed box.
-    bool applyTrimBox = false;   ///< Rewrite the trim box.
-    bool applyArtBox = false;    ///< Rewrite the art box.
-
-    bool useTargetPageSize = false;                      ///< Use targetPageSizeMM instead of deriving the target size from the source box and margins.
-    QSizeF targetPageSizeMM = QSizeF(210.0, 297.0);     ///< Explicit output page size in millimeters.
-    QMarginsF marginsMM = QMarginsF(0.0, 0.0, 0.0, 0.0); ///< Inner margins in millimeters, ordered as left, top, right, bottom.
-
-    Anchor anchor = Anchor::MiddleCenter;             ///< Anchor used to place the transformed source box into the target inner rectangle.
-    QPointF offsetMM = QPointF(0.0, 0.0);             ///< Additional placement offset in millimeters.
-
-    bool scaleContent = false;                        ///< Scale page content to fit the target inner rectangle.
-    bool preserveAspectRatio = true;                  ///< Preserve the original aspect ratio when scaleContent is enabled.
-    bool scaleAnnotationsAndFormFields = true;        ///< Transform annotation and widget geometry together with scaled page content.
-
-    /**
-     * \brief Returns true if at least one output page box is selected.
-     */
-    bool hasAnyTargetBoxSelected() const
-    {
-        return applyMediaBox || applyCropBox || applyBleedBox || applyTrimBox || applyArtBox;
-    }
-};
-
 /// One change of the geometry of a page (PDFPageGeometry::applyChanges). The boxes are in the
 /// default user space of the page after the change (the units of the page); a box, which is not
 /// given, stays as it is. A content transform moves the content of the page (default user space
@@ -193,7 +103,15 @@ class PDF4QTLIBCORESHARED_EXPORT PDFPageGeometry
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFPageGeometry)
 
 public:
-    using Box = PDFPageGeometrySettings::ReferenceBox;
+    /// A box of a page (ISO 32000-2, 14.11.2)
+    enum class Box
+    {
+        MediaBox,
+        CropBox,
+        BleedBox,
+        TrimBox,
+        ArtBox
+    };
 
     /// Limits of a side of a written box in the units of the page (PDF Reference 1.7, Table C.1)
     static constexpr PDFReal MINIMUM_SIDE = 3.0;
@@ -246,7 +164,7 @@ public:
 
     /// The new crop box of \p page (default user space). \p referencePage is the page of the
     /// custom box (nullptr = \p page): the box is its shown visible area without the margins of
-    /// the box (a page of another size gets the same margins, as PageMaster does). std::nullopt,
+    /// the box (a page of another size gets the same margins). std::nullopt,
     /// when a margin is not a finite number or the visible area would have a side shorter than
     /// MINIMUM_SIDE (the tool says which pages).
     static std::optional<QRectF> computeCropBox(const PDFPage* page, const PDFPage* referencePage, const CropSettings& settings);
@@ -325,21 +243,6 @@ public:
     /// The changes move or scale an annotation (its /Rect changes): bit 6 of the permissions
     /// (Table 22, R4)
     static bool isAnnotationChanged(const PDFDocument* document, const std::vector<PDFPageGeometryChange>& changes);
-
-    /**
-     * \brief Applies page geometry settings to a document (the dialog Page Geometry of the
-     *        Editor and PageMaster). The selected boxes become the new sheet; with scaled
-     *        content the other boxes follow the content, without it they stay.
-     * \param document Document to modify.
-     * \param settings Geometry settings describing the requested transformation.
-     * \param modificationFlags Optional output flags describing what parts of the
-     *        document were modified.
-     * \return Operation result. On failure, the result contains a translated
-     *         error message suitable for presentation to the user.
-     */
-    static PDFOperationResult apply(PDFDocument* document,
-                                    const PDFPageGeometrySettings& settings,
-                                    PDFModifiedDocument::ModificationFlags* modificationFlags = nullptr);
 };
 
 }   // namespace pdf

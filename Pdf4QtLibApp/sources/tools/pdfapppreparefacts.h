@@ -104,7 +104,6 @@ public:
     int getCroppedPages() const { return m_croppedPages; }
     int getRemovedLayerPages() const { return m_removedLayerPages; }
     int getNotChangedPages() const { return m_notChangedPages; }
-    bool isLabelsRenumbered() const { return m_isLabelsRenumbered; }
     const PDFAppPrepareNotes& getNotes() const { return m_notes; }
 
     /// The notes of the run (fromResult; none for create)

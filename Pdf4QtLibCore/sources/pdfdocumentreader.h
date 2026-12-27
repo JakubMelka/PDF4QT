@@ -108,7 +108,6 @@ public:
     /// Opens a file of the encryption of the embedded files only without its password (the
     /// callback is not called for it); a file of another encryption is read as before
     void setOpenWithoutAttachments(bool openWithoutAttachments) { m_isOpenWithoutAttachments = openWithoutAttachments; }
-    bool isOpenWithoutAttachments() const { return m_isOpenWithoutAttachments; }
 
     /// After a reading (also a failed or canceled one): the encryption of the file covers only its
     /// embedded files - the password screen offers Open without attachments
@@ -225,7 +224,7 @@ private:
     /// \param buffer Buffer
     std::vector<std::pair<int, int>> findObjectByteOffsets(const QByteArray& buffer) const;
 
-    void progressStart(size_t stepCount, QString text);
+    void progressStart(size_t stepCount);
     void progressStep();
     void progressFinish();
 

@@ -1402,7 +1402,7 @@ void AppToolContentShapesTest::nodeToolCostIsLinear()
     image.fill(Qt::white);
     {
         QPainter painter(&image);
-        tool->paint(&painter, pdf::PDFAppEditContentToolPaintContext());
+        tool->paint(&painter);
     }
     const qint64 elapsed = timer.elapsed();
     qInfo("Ten moves and one paint of 20 000 nodes: %lld ms", elapsed);

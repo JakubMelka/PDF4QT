@@ -177,7 +177,8 @@ std::vector<PDFDatabaseTableInfo> PDFDatabaseSchema::getTables(int version)
 
     if (version == 6)
     {
-        // session_document has no triggers (SESSION_DOCUMENT_TABLE)
+        // session_document has no triggers: a running window stores its documents and pages continuously,
+        // that is no notification (a change of the offered sessions is a change of the table session)
         PDFDatabaseTableInfo info;
         info.name = QStringLiteral("session");
         info.keyExpression = QStringLiteral("CAST(%1.id AS TEXT)");

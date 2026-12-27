@@ -29,43 +29,12 @@ add_library(Pdf4QtLibWidgets SHARED
     sources/pdfwidgetutils.cpp
     sources/pdfwidgettool.h
     sources/pdfwidgetutils.h
-    sources/pdfcertificatemanagerdialog.cpp
-    sources/pdfcertificatemanagerdialog.h
-    sources/pdfcertificatemanagerdialog.ui
-    sources/pdfcreatecertificatedialog.cpp
-    sources/pdfcreatecertificatedialog.h
-    sources/pdfcreatecertificatedialog.ui
     sources/pdfdrawwidget.cpp
     sources/pdfdrawwidget.h
-    sources/pdfobjecteditorwidget.h
-    sources/pdfobjecteditorwidget_impl.h
-    sources/pdfobjecteditorwidget.cpp
-    sources/pdfpagecontenteditorstylesettings.h
-    sources/pdfpagecontenteditorstylesettings.cpp
-    sources/pdfpagecontenteditorstylesettings.ui
     sources/pdfpagecontenteditortools.cpp
-    sources/pdfpagecontenteditorwidget.cpp
     sources/pdfpagecontenteditortools.h
-    sources/pdfpagecontenteditorwidget.h
-    sources/pdfpagecontenteditorwidget.ui
-    sources/pdfrenderingerrorswidget.h
-    sources/pdfrenderingerrorswidget.cpp
-    sources/pdfrenderingerrorswidget.ui
-    sources/pdfselectpagesdialog.h
-    sources/pdfselectpagesdialog.cpp
-    sources/pdfselectpagesdialog.ui
-    sources/pdfpagerangewidget.h
-    sources/pdfpagerangewidget.cpp
-    sources/pdfpagerangewidget.ui
-    sources/insertpagenumbersdialog.h
-    sources/insertpagenumbersdialog.cpp
-    sources/insertpagenumbersdialog.ui
-    sources/pdfpagegeometrydialog.h
-    sources/pdfpagegeometrydialog.cpp
     sources/pdfwidgetannotation.h
     sources/pdfwidgetannotation.cpp
-    sources/pdfannotationgeometrydialog.h
-    sources/pdfannotationgeometrydialog.cpp
     sources/pdfpagecontentelements.cpp
     sources/pdfpagecontentelements.h
     sources/pdfitemmodels.cpp
@@ -80,9 +49,6 @@ add_library(Pdf4QtLibWidgets SHARED
     sources/pdfcompiler.h
     sources/pdfdocumentdrawinterface.h
     sources/pdfwidgetsglobal.h
-    sources/pdfcertificatelisthelper.h
-    sources/pdfcertificatelisthelper.cpp
-    sources/pdfpagecontenteditorediteditemsettings.h sources/pdfpagecontenteditorediteditemsettings.cpp sources/pdfpagecontenteditorediteditemsettings.ui
 )
 
 include(GenerateExportHeader)
@@ -92,17 +58,12 @@ GENERATE_EXPORT_HEADER(Pdf4QtLibWidgets
                        PDF4QTLIBWIDGETSSHARED_EXPORT
                        EXPORT_FILE_NAME "${CMAKE_BINARY_DIR}/${INSTALL_INCLUDEDIR}/pdf4qtlibwidgets_export.h")
 
-target_link_libraries(Pdf4QtLibWidgets PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Xml Qt6::Svg Qt6::Widgets)
+# Pdf4QtLibFluent (Qt only): the deferred deletion of the application, PDFDeferredDeletion
+target_link_libraries(Pdf4QtLibWidgets PRIVATE Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Svg Qt6::Widgets)
 
 if(LINUX_GCC)
     target_link_libraries(Pdf4QtLibWidgets PUBLIC TBB::tbb)
 endif()
-
-if(MINGW)
-    target_link_libraries(Pdf4QtLibWidgets PRIVATE Secur32 Mscms Gdi32 User32 crypt32)
-endif()
-
-target_link_libraries(Pdf4QtLibWidgets PRIVATE blend2d::blend2d)
 
 target_include_directories(Pdf4QtLibWidgets INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/sources)
 target_include_directories(Pdf4QtLibWidgets PUBLIC ${CMAKE_BINARY_DIR}/${INSTALL_INCLUDEDIR})

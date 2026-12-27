@@ -110,9 +110,7 @@ public:
     /// type, the color and the counts of the scopes
     void popup(QWidget* anchor, AnnotationType type, const QColor& color, const std::array<int, 3>& counts, Scope scope);
 
-    AnnotationType getType() const { return m_type; }
     QColor getColor() const;
-    Scope getScope() const { return m_scope; }
 
     PDFAppPanelMenuItem* getTypeItem(AnnotationType type) const;
     PDFAppPanelMenuItem* getScopeItem(Scope scope) const;
@@ -180,8 +178,6 @@ public:
     explicit PDFAppMarkResults(PDFAppDocumentView* view, QObject* parent);
     virtual ~PDFAppMarkResults() override;
 
-    PDFAppDocumentView* getView() const;
-
     /// Search of the tab (nullptr, when there is none)
     PDFAppDocumentSearchController* getSearchController() const;
 
@@ -236,12 +232,10 @@ private:
     void onProgressTimer();
     void onApplyRequested(pdf::AnnotationType type, const QColor& color, pdf::PDFAppMarkResultsMenu::Scope scope);
     void showStatusMessage(const QString& text);
-    void connectSearch();
 
     using Watcher = QFutureWatcher<PDFAppMarkResultsOutcome>;
 
     QPointer<PDFAppDocumentView> m_view;
-    QPointer<PDFAppDocumentSearchController> m_searchController;
     QPointer<PDFAppMarkResultsMenu> m_menu;
     QPointer<Watcher> m_watcher;
     QPointer<PDFAppDocumentOperation> m_operation;

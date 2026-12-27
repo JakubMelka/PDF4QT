@@ -75,8 +75,6 @@ public:
         bool isRight() const { return isRightValid() && !isLeftValid(); }
         bool isMatch() const { return isLeftValid() && isRightValid(); }
         bool isMovedLeft() const { return flags.testFlag(MovedLeft); }
-        bool isMovedRight() const { return flags.testFlag(MovedRight); }
-        bool isMoved() const { return flags.testFlag(Moved); }
         bool isAdded() const { return flags.testFlag(Added); }
         bool isRemoved() const { return flags.testFlag(Removed); }
         bool isReplaced() const { return flags.testFlag(Replaced); }

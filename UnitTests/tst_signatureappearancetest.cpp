@@ -24,7 +24,6 @@
 #include "pdfdocumentbuilder.h"
 #include "pdfdrawwidget.h"
 #include "pdfdrawspacecontroller.h"
-#include "pdfprogress.h"
 #include "pdfoptionalcontent.h"
 #include "pdfpagecontentelements.h"
 #include "pdfwidgetannotation.h"
@@ -39,7 +38,6 @@ class SignatureAppearanceTest : public QObject
 {
     Q_OBJECT
 private slots:
-    void strokeBounds();
     void rendering_data();
     void rendering();
     void fallback_data();
@@ -53,14 +51,12 @@ struct Fixture
     PDFDocument document;
     PDFOptionalContentActivity optionalContentActivity{&document, OCUsage::View, nullptr};
     PDFCMSManager cms{nullptr};
-    PDFProgress progress{nullptr};
     PDFWidget widget{&cms, RendererEngine::QPainter, nullptr};
     PDFWidgetAnnotationManager annotations{widget.getDrawWidgetProxy(), nullptr};
     PDFWidgetFormManager forms{widget.getDrawWidgetProxy(), nullptr};
 
     Fixture(PDFDocument doc, bool verified, bool valid) : document(std::move(doc))
     {
-        widget.getDrawWidgetProxy()->setProgress(&progress);
         widget.setAnnotationManager(&annotations);
         widget.setFormManager(&forms);
         forms.setAnnotationManager(&annotations);
@@ -115,55 +111,6 @@ PDFObjectReference makeAppearance(PDFDocumentBuilder& builder, QPointF origin)
 }   // namespace signatureappearancetest
 
 using namespace signatureappearancetest;
-
-void SignatureAppearanceTest::strokeBounds()
-{
-    for (int kind : {0, 1, 2})
-    {
-        PDFPageContentScene scene(nullptr);
-        PDFPageContentStyledElement* element = nullptr;
-        if (kind == 2)
-        {
-            auto* dot = new PDFPageContentElementDot();
-            dot->setPoint(QPointF(50, 50));
-            element = dot;
-        }
-        else
-        {
-            auto* line = new PDFPageContentElementLine();
-            line->setLine(kind == 0 ? QLineF(20, 50, 80, 50) : QLineF(50, 20, 50, 80));
-            element = line;
-        }
-        element->setPageIndex(0);
-        element->setPen(QPen(Qt::black, 6.0, Qt::SolidLine, Qt::SquareCap));
-        scene.addElement(element);
-        const QRectF bounds = scene.getBoundingBox(0, true);
-        QVERIFY(!bounds.isEmpty());
-        QCOMPARE(scene.getBoundingBox(0), element->getBoundingBox());
-        QVERIFY(scene.getBoundingBox(1, true).isEmpty());
-        QImage image(100, 100, QImage::Format_ARGB32_Premultiplied);
-        image.fill(Qt::white);
-        QPainter painter(&image);
-        PDFTextLayoutGetter getter(nullptr, 0);
-        QList<PDFRenderError> errors;
-        scene.drawElements(&painter, 0, getter, QTransform(), nullptr, PDFColorConvertor(), errors);
-        painter.end();
-        QVERIFY(errors.isEmpty());
-        int paintedPixels = 0;
-        for (int y = 0; y < image.height(); ++y)
-        {
-            for (int x = 0; x < image.width(); ++x)
-            {
-                if (image.pixelColor(x, y) != QColor(Qt::white))
-                {
-                    ++paintedPixels;
-                    QVERIFY(bounds.contains(QPointF(x + 0.5, y + 0.5)));
-                }
-            }
-        }
-        QVERIFY(paintedPixels > 0);
-    }
-}
 
 void SignatureAppearanceTest::rendering_data()
 {

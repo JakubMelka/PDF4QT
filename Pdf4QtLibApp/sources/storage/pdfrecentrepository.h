@@ -230,9 +230,6 @@ public:
     /// Recent folders, which are not standard folders of the system
     static constexpr int MAXIMUM_RECENT_FOLDERS = 20;
 
-    /// Rows of pinned locations, which are read
-    static constexpr int MAXIMUM_PINNED_LOCATIONS = 1000;
-
     /// Most rows of recent files, which a list reads (getFiles, getPinnedFiles,
     /// getContinueReading - LIMIT in their SQL): a database written by another
     /// program cannot make a page read an unbounded table
@@ -276,6 +273,7 @@ public:
 
     /// Order of the pinned files: the listed paths first in this order, the other
     /// pinned files after them in their previous order (unknown paths are ignored)
+    /// (the user interface is planned)
     PDFDatabaseError setPinnedOrder(const QStringList& paths);
 
     /// Reading state (step 3): last page shown (from 1) and the page count;
@@ -385,6 +383,7 @@ public:
     PDFDatabaseError removePinnedLocation(qint64 id);
 
     /// Order of the locations: the listed ids first, the others after them
+    /// (the user interface is planned)
     PDFDatabaseError setPinnedLocationOrder(const QList<qint64>& ids);
 
     /// A location with the path is pinned

@@ -46,8 +46,6 @@
 #include <vector>
 
 class QAction;
-class QHBoxLayout;
-class QStackedLayout;
 class QStackedWidget;
 
 namespace pdf
@@ -74,12 +72,12 @@ class PDFDocumentToolRenderContext;
 class PDFDrawWidgetProxy;
 class PDFSettingsRepository;
 class PDFModifiedDocument;
-class PDFProgress;
 class PDFToolManager;
 class PDFWidget;
 class PDFWidgetAnnotationManager;
 class PDFWidgetFormManager;
 class PDFWidgetTool;
+struct PDFViewColors;
 
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppInfoBarAction
 {
@@ -242,10 +240,9 @@ public:
     PDFWidgetAnnotationManager* getAnnotationManager() const { return m_annotationManager; }
     PDFWidgetFormManager* getFormManager() const { return m_formManager; }
     PDFCMSManager* getCMSManager() const { return m_cmsManager; }
-    PDFProgress* getProgress() const { return m_progress; }
 
-    /// Controller of the annotations (step 4): the commits of the engine, the
-    /// delegated user interface, the lock (nullptr only while the view is destroyed)
+    /// Controller of the annotations (step 4): the commits of the engine, its
+    /// requests for the user interface, the lock (nullptr only while the view is destroyed)
     PDFAppAnnotationController* getAnnotationController() const { return m_annotationController; }
 
     /// Form filling of the view (step 4, package D)
@@ -295,10 +292,6 @@ public:
     /// The document has page labels, which differ from the numbers of the pages
     bool hasPageLabels() const;
 
-    /// Radius of the circle of the magnifier (PDFMagnifierTool) of the setting
-    /// magnifier.size, which is its diameter (1234:164735); at least 1
-    static int getMagnifierRadius(int diameter);
-
     /// Page index of a text typed by the user: a page label of the document, or a
     /// number of the page from 1. std::nullopt for an unknown label or a number out of range.
     std::optional<PDFInteger> findPageIndex(const QString& text) const;
@@ -345,6 +338,10 @@ public:
     /// Sets the colors of the canvas from the theme (also called at a theme change)
     void updateViewColors();
 
+    /// The colors of a canvas by the theme (PDFDrawWidgetProxy::setViewColors): the document view and the
+    /// canvas of Compare Documents
+    static PDFViewColors getThemeViewColors();
+
     // ------------------------------------------------------------- commands
 
     /// Runs the command of the document tab (or of the window: Close tab, New tab).
@@ -372,11 +369,6 @@ public:
     /// the user are kept by the view (read again at a notification of the database,
     /// an unreadable database leaves the defaults) - shared by the toolbar and its panels.
     QString getCommandToolTip(const QString& commandId, bool isEmptyWithoutShortcut) const;
-
-    /// The same text for any place of a tool (the own tab of a tool has no view)
-    /// \param registry Commands of the application, may be null (empty text)
-    /// \param userShortcuts Shortcuts of the user (PDFAppCommandRegistry::UserShortcuts)
-    static QString formatCommandToolTip(const PDFAppCommandRegistry* registry, const QString& commandId, const std::map<QString, QString>& userShortcuts, bool isEmptyWithoutShortcut);
 
     /// The same text with another title of the command (\p title empty = the title of the command):
     /// Undo and Redo of a tool with the text of their step (getToolUndoTitle)
@@ -571,7 +563,6 @@ public:
     /// mode; the mode and setToolPageText end it.
     void setToolStatusItems(const QString& pageText, const QString& zoomText);
     bool hasToolStatusItems() const { return m_hasToolStatusItems; }
-    QString getToolZoomText() const { return m_toolZoomText; }
 
 Q_SIGNALS:
     /// The tool mode has been entered or left (also by itself: the document is gone, every
@@ -756,7 +747,6 @@ private:
     QPointer<PDFAppDocumentStatusBar> m_statusBar;
     QPointer<QAction> m_leaveFullScreenAction;
     PDFCMSManager* m_cmsManager = nullptr;
-    PDFProgress* m_progress = nullptr;
     PDFWidget* m_pdfWidget = nullptr;
     PDFWidgetAnnotationManager* m_annotationManager = nullptr;
     PDFWidgetFormManager* m_formManager = nullptr;

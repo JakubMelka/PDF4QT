@@ -42,10 +42,8 @@ class PDFAppAutoRefresh;
 class PDFAppDocumentOperation;
 class PDFAppDocumentSnapshot;
 class PDFAppDocumentTab;
-class PDFAppFileDialogRequest;
 class PDFAppPage;
 class PDFAppPrintController;
-class PDFAppRestoredFileBar;
 class PDFAppSendMail;
 class PDFMessageBox;
 
@@ -320,7 +318,6 @@ private:
     bool m_isFileIncremental = false;   ///< The file of the file dialog is written incrementally
     bool m_isFileWritten = false;       ///< hasWrittenFile
     QPointer<PDFMessageBox> m_dialog;
-    QPointer<PDFAppFileDialogRequest> m_fileRequest;    ///< The file dialog of Save as (a child of the saver)
     QPointer<QFutureWatcher<PDFAppDocumentFileWriter::Result>> m_watcher;
     QPointer<PDFAppDocumentOperation> m_operation;
 };
@@ -478,7 +475,6 @@ private:
     QPointer<PDFAppAutoRefresh> m_autoRefresh;
     QPointer<PDFAppPrintController> m_printController;
     QPointer<PDFAppSendMail> m_sendMail;
-    QPointer<PDFAppRestoredFileBar> m_restoredFileBar;
 };
 
 }   // namespace pdf

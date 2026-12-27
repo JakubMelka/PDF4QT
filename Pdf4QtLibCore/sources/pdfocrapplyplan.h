@@ -310,10 +310,8 @@ public:
 
     /// The texts of the gates (each one sentence)
     static QString getNoDocumentText();
-    static QString getNotPermittedText();
     static QString getCertifiedNoChangesText();
     static QString getCertifiedRemovalText();
-    static QString getCompressionNotAllowedText();
     static QString getNothingToWriteText();
     static QString getNoReviewedWordText();
     static QString getNoLayerToRemoveText();

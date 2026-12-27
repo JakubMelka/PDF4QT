@@ -49,11 +49,6 @@ public:
     Kind kind = Kind::Connected;
     QString key;                ///< Assistant key "a:…" / "s:…"
     QString name;               ///< clientInfo.name (sanitized)
-    QString title;              ///< clientInfo.title (sanitized, may be empty)
-    QString address;            ///< Remote address without the port
-    bool isRemote = false;
-    qint64 connectedAt = 0;     ///< Milliseconds since the epoch
-    PDFMcpEra era = PDFMcpEra::Modern;
 };
 
 /// Assistant known to the server (PDFMcpServer::getAssistants)

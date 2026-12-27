@@ -578,11 +578,10 @@ void AppAnnotateTest::annotationStyleStorageInstalled()
 {
     pdftest::AppDocumentFixture fixture;
 
-    // The context installs its storage of the styles (E1) and turns the old style window off
+    // The context installs its storage of the styles (E1)
     pdf::PDFAppAnnotationStyleStorage* storage = fixture.context->getAnnotationStyleStorage();
     QVERIFY(storage);
     QCOMPARE(pdf::PDFAnnotationStyleSettings::getStorage(), storage);
-    QVERIFY(!pdf::PDFAnnotationStyleManager::isStyleWindowEnabled());
 
     pdf::PDFAnnotationStyle style;
     style.strokeColor = QColor(0x12, 0x34, 0x56);
@@ -596,7 +595,7 @@ void AppAnnotateTest::annotationStyleStorageInstalled()
 
     fixture.context->close();
     QVERIFY(!fixture.context->getAnnotationStyleStorage());
-    QVERIFY(pdf::PDFAnnotationStyleSettings::isDefaultStorage());
+    QVERIFY(!pdf::PDFAnnotationStyleSettings::getStorage());
 }
 
 void AppAnnotateTest::operationsHostile()

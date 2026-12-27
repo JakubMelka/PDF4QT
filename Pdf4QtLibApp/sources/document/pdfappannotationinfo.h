@@ -55,11 +55,9 @@ public:
     static constexpr size_t MAXIMUM_REPLIES = 1000;
 
     PDFObjectReference reference;
-    PDFObjectReference pageReference;
     PDFInteger pageIndex = -1;
     AnnotationType type = AnnotationType::Invalid;
     QString author;
-    QString subject;
     QString contents;
     QDateTime created;
     QDateTime modified;

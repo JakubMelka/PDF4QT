@@ -26,7 +26,6 @@
 # Widgets); Pdf4QtLibCore only for PDFOperationControl (a call is the cancellation
 # of the Core functions).
 # The application side (host, tools, pages) is in Pdf4QtLibApp/sources/mcp.
-# Not installed in phase 1.
 
 set(PDF4QT_LIBMCP_SOURCES
     sources/pdfmcperrorcodes.h
@@ -109,5 +108,4 @@ set_target_properties(Pdf4QtLibMcp PROPERTIES
                       LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_LIB_DIR}
                       RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR})
 
-# No install rules: the library is used by the new application, which is started
-# from the build tree in phase 1
+install(TARGETS Pdf4QtLibMcp RUNTIME DESTINATION ${PDF4QT_INSTALL_BIN_DIR} LIBRARY DESTINATION ${PDF4QT_INSTALL_LIB_DIR})

@@ -83,19 +83,6 @@ public:
         refresh();
     }
 
-    QList<PDFRecentFileRow*> getRows() const
-    {
-        QList<PDFRecentFileRow*> rows;
-        for (const QPointer<PDFRecentFileRow>& row : m_rows)
-        {
-            if (row)
-            {
-                rows << row.data();
-            }
-        }
-        return rows;
-    }
-
     void refresh()
     {
         std::vector<PDFRecentAssembly> assemblies;

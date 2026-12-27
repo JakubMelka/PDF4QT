@@ -27,6 +27,7 @@
 #include "pdfparser.h"
 #include "pdfstreamfilters.h"
 #include "pdfexecutionpolicy.h"
+#include "pdfpkcs12reader.h"
 
 #include <QFile>
 #include <QCryptographicHash>
@@ -525,7 +526,7 @@ PDFDocumentReader::Result PDFDocumentReader::processReferenceTableEntries(PDFXRe
     // Now, we are ready to scan all objects
     if (!occupiedEntries.empty())
     {
-        progressStart(occupiedEntries.size(), PDFTranslationContext::tr("Reading contents of document..."));
+        progressStart(occupiedEntries.size());
         PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Unknown, occupiedEntries.cbegin(), occupiedEntries.cend(), processEntry);
         progressFinish();
     }
@@ -677,8 +678,17 @@ PDFDocumentReader::Result PDFDocumentReader::processSecurityHandler(const PDFObj
         if (m_securityHandler->getMode() == EncryptionMode::PublicKey)
         {
             // No password is wrong here (ISO 32000-2, 7.6.5): the private key of a recipient is missing
-            throw PDFException(m_authorizeOwnerOnly ? PDFTranslationContext::tr("Authorization failed. A document encrypted for a certificate has no owner password.")
-                                                    : PDFTranslationContext::tr("The document is encrypted for a certificate, and no certificate in this computer can open it. It needs the certificate file (.pfx) with the private key of a recipient."));
+            if (m_authorizeOwnerOnly)
+            {
+                throw PDFException(PDFTranslationContext::tr("Authorization failed. A document encrypted for a certificate has no owner password."));
+            }
+
+            QString message = PDFTranslationContext::tr("The document is encrypted for a certificate, and no certificate in this computer can open it. It needs the certificate file (.pfx) with the private key of a recipient.");
+            if (static_cast<const PDFPublicKeySecurityHandler*>(m_securityHandler.data())->isAnyCertificateUnsupported())
+            {
+                message += QLatin1Char(' ') + PDFPkcs12Reader::getUnsupportedEncryptionText();
+            }
+            throw PDFException(message);
         }
         throw PDFException(PDFTranslationContext::tr("Authorization failed. Bad password provided."));
     }
@@ -723,7 +733,7 @@ PDFDocumentReader::Result PDFDocumentReader::processSecurityHandler(const PDFObj
             objects[entry.reference.objectNumber].object = m_securityHandler->decryptObject(objects[entry.reference.objectNumber].object, entry.reference);
         };
 
-        progressStart(occupiedEntries.size(), PDFTranslationContext::tr("Decrypting encrypted contents of document..."));
+        progressStart(occupiedEntries.size());
         PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Unknown, occupiedEntries.cbegin(), occupiedEntries.cend(), decryptEntry);
         progressFinish();
     }
@@ -1666,15 +1676,11 @@ int PDFDocumentReader::findFromEnd(const char* what, const QByteArray& byteArray
     return FIND_NOT_FOUND_RESULT;
 }
 
-void PDFDocumentReader::progressStart(size_t stepCount, QString text)
+void PDFDocumentReader::progressStart(size_t stepCount)
 {
     if (m_progress)
     {
-        ProgressStartupInfo info;
-        info.showDialog = !text.isEmpty();
-        info.text = qMove(text);
-
-        m_progress->start(stepCount, qMove(info));
+        m_progress->start(stepCount);
     }
 }
 

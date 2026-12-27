@@ -54,7 +54,7 @@ public:
         Title,              ///< Bold 15 - titles of sections and cards
         DialogTitle,        ///< Semi Bold 16 - titles of dialogs
         TinySemiBold,       ///< Semi Bold 10 - name of the reading theme under its sample
-        BodyBold,           ///< Bold 13 - title of a resource card
+        BodyBold,           ///< Bold 13
         TileTitle,          ///< Bold 14 - title of a quick action tile and of a highlight card
         Display             ///< Bold 22 - sample letters of a reading theme card
     };

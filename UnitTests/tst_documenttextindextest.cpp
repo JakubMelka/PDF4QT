@@ -26,8 +26,8 @@
 #include "pdfdocumenttextindex.h"
 #include "pdfdocumentwriter.h"
 #include "pdfoperationcontrol.h"
-#include "pdfprogress.h"
 #include "pdfsignaturehandler.h"
+#include "testprogressrecorder.h"
 
 #include <QBuffer>
 #include <QDir>
@@ -215,12 +215,11 @@ void DocumentTextIndexTest::buildProgress()
     QCOMPARE(processed.load(), pdf::PDFInteger(40));
 
     // The progress of the core (started, a step per page, finished)
-    pdf::PDFProgress progress(nullptr);
-    QSignalSpy startedSpy(&progress, &pdf::PDFProgress::progressStarted);
-    QSignalSpy finishedSpy(&progress, &pdf::PDFProgress::progressFinished);
+    pdftest::TestProgressRecorder progress;
     QVERIFY(pdf::PDFDocumentTextIndex::build(&document, nullptr, nullptr, &progress));
-    QCOMPARE(startedSpy.count(), 1);
-    QCOMPARE(finishedSpy.count(), 1);
+    QCOMPARE(progress.startCount, 1);
+    QCOMPARE(progress.stepCount, 40);
+    QCOMPARE(progress.finishCount, 1);
 
     // A canceled build counts the pages too (each page is skipped quickly)
     CanceledOperation canceled;
@@ -596,18 +595,18 @@ void DocumentTextIndexTest::createPattern()
 void DocumentTextIndexTest::flowFindEmptyMatch()
 {
     // PDFTextFlow::find of an empty match used to read out of the characters of the
-    // flow (the old applications share it)
+    // flow
     const pdf::PDFDocument document = createDocument(QStringList({ QStringLiteral("abc") }));
     std::shared_ptr<const pdf::PDFDocumentTextIndex> index = pdf::PDFDocumentTextIndex::build(&document, nullptr, nullptr, nullptr);
     QVERIFY(index);
 
     const pdf::PDFTextFlows flows = pdf::PDFTextFlow::createTextFlows(index->getTextLayout(0), pdf::PDFTextFlow::SeparateBlocks, 0);
     QVERIFY(!flows.empty());
-    QVERIFY(flows.front().find(QRegularExpression(QStringLiteral("x*"))).empty());
-    QVERIFY(flows.front().find(QRegularExpression(QStringLiteral("$"))).empty());
-    QCOMPARE(flows.front().find(QRegularExpression(QStringLiteral("b"))).size(), size_t(1));
+    QVERIFY(flows.front().find(QRegularExpression(QStringLiteral("x*")), 10).empty());
+    QVERIFY(flows.front().find(QRegularExpression(QStringLiteral("$")), 10).empty());
+    QCOMPARE(flows.front().find(QRegularExpression(QStringLiteral("b")), 10).size(), size_t(1));
 
-    const pdf::PDFFindResults results = flows.front().find(QStringLiteral("bc"), Qt::CaseSensitive);
+    const pdf::PDFFindResults results = flows.front().find(QStringLiteral("bc"), Qt::CaseSensitive, 10);
     QCOMPARE(results.size(), size_t(1));
     QCOMPARE(results.front().context.mid(results.front().contextMatchStart, results.front().contextMatchLength), QStringLiteral("bc"));
 }
@@ -627,7 +626,7 @@ void DocumentTextIndexTest::flowFindLongLine()
     QCOMPARE(flows.size(), size_t(1));
     QCOMPARE(flows.front().getText().count(QLatin1Char('a')), length);
 
-    const pdf::PDFFindResults all = flows.front().find(QStringLiteral("a"), Qt::CaseSensitive);
+    const pdf::PDFFindResults all = flows.front().find(QStringLiteral("a"), Qt::CaseSensitive, size_t(2 * length));
     QCOMPARE(all.size(), size_t(length));
     const qsizetype maximumContext = qsizetype(2 * pdf::PDFTextFlow::MAXIMUM_CONTEXT_LENGTH + 1);
     for (const pdf::PDFFindResult& result : all)
@@ -647,7 +646,7 @@ void DocumentTextIndexTest::flowFindLongLine()
     // The limit of the occurrences of a flow (text and regular expression)
     QCOMPARE(flows.front().find(QStringLiteral("a"), Qt::CaseSensitive, 7).size(), size_t(7));
     QCOMPARE(flows.front().find(QRegularExpression(QStringLiteral("a")), 7).size(), size_t(7));
-    QCOMPARE(flows.front().find(QRegularExpression(QStringLiteral("a"))).size(), size_t(length));
+    QCOMPARE(flows.front().find(QRegularExpression(QStringLiteral("a")), size_t(2 * length)).size(), size_t(length));
 
     // The search of the index: the first occurrences, truncated; a match longer
     // than the window keeps the whole match
@@ -664,8 +663,8 @@ void DocumentTextIndexTest::flowFindLongLine()
 
 void DocumentTextIndexTest::aatlParameter()
 {
-    // The default keeps the behavior of the old applications (AATL with the
-    // system store); the new application trusts the AATL list always
+    // The default trusts the AATL list only with the system store; the application
+    // trusts it always
     const pdf::PDFSignatureHandler::Parameters parameters;
     QCOMPARE(parameters.aatlCertificates, pdf::PDFSignatureHandler::AATLCertificates::WithSystemStore);
     QVERIFY(parameters.useSystemCertificateStore);

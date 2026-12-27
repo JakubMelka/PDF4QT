@@ -81,13 +81,10 @@ public:
     explicit PDFAppAnnotationBar(PDFAppDocumentView* view, QWidget* parent);
     virtual ~PDFAppAnnotationBar() override;
 
-    PDFAppDocumentView* getView() const;
-
     /// Reads the selection again and shows / hides the bar
     void updateState();
 
     /// The bar edits the fill (else the stroke) of the selection
-    bool isFillTarget() const;
     void setFillTarget(bool isFill);
 
     /// Applies a color / a width to the selection as the controls of the bar do
@@ -114,10 +111,6 @@ public:
     /// (1015:17319 "Rectangle selected · drag to move, ...", 1018:18584
     /// "3 annotations selected on page 308 · ..."); empty = the bar shows none
     const QString& getStatusHint() const { return m_statusHint; }
-
-    /// Narrow canvas: 0 = everything, 1 = no author, 2 = no name of the type,
-    /// 3 = no Stroke / Fill target (the swatches fold into More first)
-    int getCompaction() const { return m_compaction; }
 
 protected:
     virtual bool event(QEvent* event) override;
@@ -179,7 +172,6 @@ private:
     bool m_isFillTarget = false;
     bool m_isAuthorShown = false;
     bool m_isTargetShown = false;
-    int m_compaction = 0;
     bool m_isUpdating = false;
 };
 

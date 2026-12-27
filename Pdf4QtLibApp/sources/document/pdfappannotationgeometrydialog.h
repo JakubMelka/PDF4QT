@@ -89,14 +89,10 @@ public:
     /// the annotation or the document cannot be changed).
     static PDFAppAnnotationGeometryDialog* open(PDFAppAnnotationController* controller, PDFObjectReference annotation, QWidget* parent);
 
-    PDFAppAnnotationController* getController() const;
-    PDFObjectReference getAnnotation() const { return m_annotation; }
-
     Unit getUnit() const { return m_unit; }
     void setUnit(Unit unit);
 
-    /// Rectangle of the annotation (page coordinates) and the rectangle of the fields
-    const QRectF& getOriginalRectangle() const { return m_originalRectangle; }
+    /// Rectangle of the fields (page coordinates)
     const QRectF& getRectangle() const { return m_rectangle; }
 
     /// Rotation clockwise in degrees (0, 90, 180, 270 or any angle)

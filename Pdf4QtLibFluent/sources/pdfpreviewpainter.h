@@ -113,13 +113,12 @@ public:
     /// illustration, at most \p getLockedDocumentOverflowMargins beyond the rectangle).
     static void paintLockedDocument(QPainter* painter, const QRectF& rect, LockedState state, bool paintOverflow = false);
 
-    /// Returns the size of the logo in the design (130 x 130; the logo is scaled freely)
+    /// Returns the size of the logo in the design (130 x 130, a square; the logo is scaled freely)
     static QSize getLogoSize();
 
     /// Returns the path of the SVG file of the logo in the resources of the
-    /// library (the export of the component Logo / PDF4QT 110:2154, its colors
-    /// are the values of brand/logo-red and brand/logo-green, which are equal
-    /// in both themes)
+    /// library: the symbol of the application (folder logo of the sources) for
+    /// a light or a dark background, by the current theme
     static QString getLogoResourcePath();
 
     /// Draws the logo into the rectangle (scaled up or down, keeping its aspect

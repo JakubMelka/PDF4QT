@@ -1673,8 +1673,8 @@ void AppToolContentStructureTest::tabKeysDeleteAndEnter()
 void AppToolContentStructureTest::tabKeyRowsListed()
 {
     // R27-3: the keys of the tree are a group of their own in the dialog Keyboard shortcuts (frame
-    // shortcuts-dialog-tool-many); none of them is a shortcut of the application or a key of the key table of the tool -
-    // Alt+Left / Alt+Right are Back / Forward, so the moves across the levels take Shift too
+    // shortcuts-dialog-tool-many); Alt+Left / Alt+Right are Back / Forward, so the moves across the levels take Shift
+    // too. These two are also Outdent / Indent of the outline (the same meaning): the tree with the focus takes them
     const PDFAppToolKeyGroup group = PDFAppEditContentStructureTab::getKeyGroup();
     QCOMPARE(group.title, QStringLiteral("In the Structure tab"));
     QCOMPARE(group.place, PDFAppToolKeyGroup::Place::Part);
@@ -1722,7 +1722,14 @@ void AppToolContentStructureTest::tabKeyRowsListed()
     QVERIFY(std::find(shortcuts.cbegin(), shortcuts.cend(), QKeySequence(Qt::ALT | Qt::Key_Right)) != shortcuts.cend());
     for (size_t i = 1; i < keys.size(); ++i)
     {
-        QVERIFY2(std::find(shortcuts.cbegin(), shortcuts.cend(), keys[i].first) == shortcuts.cend(), qPrintable(keys[i].first.toString()));
+        const QKeyCombination combination = keys[i].first[0];
+        const bool isKeyOfOutline = combination.keyboardModifiers() == (Qt::ALT | Qt::SHIFT);
+        QCOMPARE(std::find(shortcuts.cbegin(), shortcuts.cend(), keys[i].first) != shortcuts.cend(), isKeyOfOutline);
+
+        QKeyEvent overrideEvent(QEvent::ShortcutOverride, combination.key(), combination.keyboardModifiers());
+        overrideEvent.ignore();
+        QCoreApplication::sendEvent(setup.tree(), &overrideEvent);
+        QVERIFY2(overrideEvent.isAccepted(), qPrintable(keys[i].first.toString()));
     }
 }
 

@@ -51,6 +51,7 @@
 #include <QColorSpace>
 #include <QImage>
 #include <QPainterPath>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QSet>
 
@@ -134,7 +135,6 @@ private slots:
     void toUnicodeTextCodeLength();
     void toUnicodeTextLongestDestination();
     void toUnicodeTextCountLimit();
-    void toUnicodeTextSerialization();
     void toUnicodeTextSimpleFont_data();
     void toUnicodeTextSimpleFont();
     void toUnicodeTextSimpleFontCodeLength();
@@ -383,6 +383,23 @@ void ContentHelpersTest::formatNumber_data()
     // The rounding to nine digits carries into a new digit
     QTest::newRow("carry to 10") << 9.9999999996 << QByteArray("10");
     QTest::newRow("carry to 100000000") << 99999999.96 << QByteArray("100000000");
+    QTest::newRow("carry to ten digits") << 999999999.7 << QByteArray("1000000000");
+    QTest::newRow("carry over all digits") << 1.9999999996 << QByteArray("2");
+    QTest::newRow("carry below one") << 0.99999999996 << QByteArray("1");
+    QTest::newRow("carry behind zeros") << 0.0000999999999996 << QByteArray("0.0001");
+    QTest::newRow("carry of a negative value") << -9.9999999996 << QByteArray("-10");
+
+    // The boundaries of the rule of nine digits
+    QTest::newRow("nine nines stay") << 0.999999999 << QByteArray("0.999999999");
+    QTest::newRow("ten digits up") << 1.234567899 << QByteArray("1.2345679");
+    QTest::newRow("noise of a computed value") << 698.0000380436666 << QByteArray("698.000038");
+    QTest::newRow("trailing zeros removed") << 0.1000000000001 << QByteArray("0.1");
+    QTest::newRow("nine digits, fraction lost") << 123456789.4 << QByteArray("123456789");
+    QTest::newRow("long integral part") << 12345678901234.75 << QByteArray("12345678901235");
+    QTest::newRow("trailing zeros of an integral value kept") << 1200000000.25 << QByteArray("1200000000");
+    QTest::newRow("negative behind zeros") << -0.00012345678912 << QByteArray("-0.000123456789");
+    QTest::newRow("smallest single") << 1.1754943508e-38 << QByteArray("0.") + QByteArray(37, '0') + "117549435";
+    QTest::newRow("below the singles") << 1.234567891e-61 << QByteArray("0.") + QByteArray(60, '0') + "123456789";
 }
 
 void ContentHelpersTest::formatNumber()
@@ -417,6 +434,14 @@ void ContentHelpersTest::formatNumberSinglePrecision_data()
     QTest::newRow("smallest normal") << std::numeric_limits<float>::min();
     QTest::newRow("largest") << std::numeric_limits<float>::max();
     QTest::newRow("lowest") << std::numeric_limits<float>::lowest();
+
+    // Random values of every magnitude and of the range from 1000 to 1024, the hard one
+    QRandomGenerator generator(20261102);
+    for (int i = 0; i < 200; ++i)
+    {
+        const float value = i % 2 == 0 ? float(generator.generateDouble() * std::pow(10.0, generator.bounded(-6, 4))) : float(1000.0 + generator.generateDouble() * 24.0);
+        QTest::addRow("random %d", i) << value;
+    }
 }
 
 void ContentHelpersTest::formatNumberSinglePrecision()
@@ -445,7 +470,7 @@ void ContentHelpersTest::formatNumberSinglePrecision()
 
 void ContentHelpersTest::formatNumberNotFinite()
 {
-    // PDF has neither NaN nor an infinity: the old editor writes zero and the largest single
+    // PDF has neither NaN nor an infinity: the text is zero and the largest single
     // precision value with the sign of the infinity (PDFDocumentWriter::getRealNumberText)
     QCOMPARE(PDFContentStreamText::formatNumber(std::numeric_limits<double>::quiet_NaN()), QByteArray("0"));
 
@@ -1503,22 +1528,6 @@ void ContentHelpersTest::toUnicodeTextCountLimit()
     QCOMPARE(cmap.getToUnicodeText(0, 3), QStringLiteral("AB"));
     QCOMPARE(cmap.getToUnicodeText(limit - 1, 3), QStringLiteral("AB"));
     QCOMPARE(cmap.getToUnicodeText(limit, 3), QString());
-}
-
-void ContentHelpersTest::toUnicodeTextSerialization()
-{
-    // The texts are a part of the stored map
-    const PDFFontCMap cmap = PDFFontCMap::deserialize(PDFFontCMap::createFromData(getToUnicodeCMap()).serialize());
-    QVERIFY(cmap.isValid());
-
-    QCOMPARE(cmap.getToUnicodeText(0x0001, 2), QStringLiteral("ffi"));
-    QCOMPARE(cmap.getToUnicodeText(0x0002, 2), fromCodePoint(0x1F600));
-    QCOMPARE(cmap.getToUnicodeText(0x0003, 2), QStringLiteral("A"));
-    QCOMPARE(cmap.getToUnicodeText(0x0005, 2), QString());
-    QCOMPARE(cmap.getToUnicodeText(0x0012, 2), QStringLiteral("fc"));
-    QCOMPARE(cmap.getToUnicodeText(0x0022, 2), QStringLiteral("ffl"));
-    QCOMPARE(cmap.getToUnicodeText(0x0032, 2), QStringLiteral("C"));
-    QCOMPARE(cmap.getToUnicodeText(0x0001, 1), QString());
 }
 
 void ContentHelpersTest::toUnicodeTextSimpleFont_data()

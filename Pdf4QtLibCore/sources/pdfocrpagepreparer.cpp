@@ -84,14 +84,12 @@ public:
     int unmappedCharacterCount = 0;
     int imageCount = 0;
     int pathCount = 0;
-    int whitespaceCharacterCount = 0;
 
 protected:
     virtual void performOutputCharacter(const PDFTextCharacterInfo& info) override
     {
         if (info.character.isSpace())
         {
-            ++whitespaceCharacterCount;
             return;
         }
 
@@ -2204,29 +2202,6 @@ QImage PDFOCRPagePreparer::otsuBinarization(const QImage& grayscale, const PDFOp
     }
 
     return result;
-}
-
-bool PDFOCRPagePreparer::isDarkBackground(const QImage& grayscale)
-{
-    const QImage source = toGrayscale(grayscale);
-    if (source.isNull())
-    {
-        return false;
-    }
-
-    qint64 sum = 0;
-    qint64 count = 0;
-    for (int y = 0; y < source.height(); y += 4)
-    {
-        const uchar* line = source.constScanLine(y);
-        for (int x = 0; x < source.width(); x += 4)
-        {
-            sum += line[x];
-            ++count;
-        }
-    }
-
-    return count > 0 && (sum / count) < 96;
 }
 
 }   // namespace pdf

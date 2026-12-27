@@ -423,7 +423,6 @@ PDFAppSystemCertificates PDFAppSystemCertificatesTask::operator()() const
     // its state of the thread goes with the job, PDFExecutionPolicy::releaseThreadResources, ASan C)
     const auto threadResourcesGuard = qScopeGuard(&PDFExecutionPolicy::releaseThreadResources);
     PDFAppSystemCertificates result;
-    result.isSystemStoreUsed = m_isSystemStoreUsed;
     result.trustListCount = int(std::min<size_t>(PDFCertificateStore::getAATLCertificates().size(), size_t(std::numeric_limits<int>::max())));
 
     if (m_isSystemStoreUsed)

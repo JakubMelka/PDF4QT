@@ -1483,7 +1483,7 @@ void AppNavigationTest::navigationInvalidRoutes()
     }
 
     fixture.window->getHomeTab()->setNavItem(pdf::PDFAppNavItem::Ai);
-    fixture.navigator()->navigateLink(route);
+    fixture.navigator()->navigate(pdf::PDFAppRoute::parse(route));
 
     pdf::PDFPageNotFoundPage* page = qobject_cast<pdf::PDFPageNotFoundPage*>(fixture.currentPage());
     QVERIFY(page);
@@ -2941,7 +2941,7 @@ void AppNavigationTest::externalLinks()
     NavigationFixture fixture;
     QSignalSpy opened(fixture.navigator(), &pdf::PDFAppNavigator::externalUrlOpened);
 
-    fixture.navigator()->navigateLink(QStringLiteral("https://github.com/JakubMelka/PDF4QT"));
+    QVERIFY(fixture.navigator()->openExternalUrl(QUrl(QStringLiteral("https://github.com/JakubMelka/PDF4QT"), QUrl::StrictMode)));
     QCOMPARE(opened.count(), 1);
     QCOMPARE(opened.last().at(0).toUrl(), QUrl(QStringLiteral("https://github.com/JakubMelka/PDF4QT")));
 
@@ -2955,7 +2955,7 @@ void AppNavigationTest::externalLinks()
     QVERIFY(pdf::PDFAppNavigator::isExternalUrlAllowed(QUrl::fromLocalFile(QDir::tempPath())));
     QVERIFY(!pdf::PDFAppNavigator::isExternalUrlAllowed(QUrl(QStringLiteral("javascript:alert(1)"))));
     QVERIFY(!pdf::PDFAppNavigator::isExternalUrlAllowed(QUrl()));
-    fixture.navigator()->navigateLink(QStringLiteral("javascript:alert(1)"));
+    fixture.navigator()->navigate(pdf::PDFAppRoute::parse(QStringLiteral("javascript:alert(1)")));
     QVERIFY(qobject_cast<pdf::PDFPageNotFoundPage*>(fixture.currentPage()));
     QCOMPARE(opened.count(), 1);
 
@@ -2967,11 +2967,6 @@ void AppNavigationTest::externalLinks()
     QVERIFY(!pdf::PDFAppNavigator::isExternalUrlAllowed(QUrl::fromLocalFile(QStringLiteral("\\\\localhost\\C$\\Windows"))));
     QVERIFY(!pdf::PDFAppNavigator::isExternalUrlAllowed(QUrl::fromLocalFile(QStringLiteral("\\\\?\\C:\\Windows"))));
     QVERIFY(!pdf::PDFAppNavigator::isExternalUrlAllowed(QUrl(QStringLiteral("file:relative/folder"))));
-
-    // An overlong address is refused, not shortened into another one
-    QTest::ignoreMessage(QtWarningMsg, QRegularExpression("not allowed"));
-    fixture.navigator()->navigateLink(QStringLiteral("https://example.com/") + QString(pdf::PDFAppRoute::MAXIMUM_LENGTH, QLatin1Char('a')));
-    QCOMPARE(opened.count(), 1);
 
     // MIT License of the footer
     pdf::PDFAppFooter* footer = fixture.window->getHomeTab()->getFooter();

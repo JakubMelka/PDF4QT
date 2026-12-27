@@ -58,6 +58,8 @@
 #include "pdfocrsettings.h"
 #include "pdfocrtask.h"
 #include "pdfscanpreparationsession.h"
+#include "testocrengine.h"
+#include "testocrsettingsstorage.h"
 
 #include <QtTest>
 #include <QJsonDocument>
@@ -297,7 +299,7 @@ private:
     /// \p waitForModelList the first refresh of the list has been applied.
     std::unique_ptr<PDFOCRRuntime> createRuntime(bool waitForModelList = true);
 
-    std::shared_ptr<PDFOCRTestEngineFactory> m_testEngine;
+    std::shared_ptr<pdftest::TestOcrEngineFactory> m_testEngine;
     QTemporaryDir m_temporaryDirectory;
     std::atomic<int> m_entered = { 0 };     ///< Recognitions, which have started
     std::atomic<int> m_left = { 0 };        ///< Recognitions, which have returned
@@ -324,13 +326,13 @@ bool OCRWorkspaceTest::waitWithoutEvents(const std::function<bool()>& condition)
 void OCRWorkspaceTest::initTestCase()
 {
     QVERIFY(m_temporaryDirectory.isValid());
-    m_testEngine = std::make_shared<PDFOCRTestEngineFactory>();
+    m_testEngine = std::make_shared<pdftest::TestOcrEngineFactory>();
     PDFOCREngineRegistry::getInstance()->registerFactory(m_testEngine);
 }
 
 void OCRWorkspaceTest::cleanupTestCase()
 {
-    PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER));
+    PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
 }
 
 void OCRWorkspaceTest::init()
@@ -509,7 +511,7 @@ PDFOCRRevisionEnvironmentPointer OCRWorkspaceTest::createEnvironment(const PDFDo
 PDFOCRJobDescription OCRWorkspaceTest::createDescription(const std::vector<PDFInteger>& pages)
 {
     PDFOCRJobDescription description;
-    description.configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    description.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     description.configuration.languages = { QStringLiteral("eng") };
     description.configuration.workerCount = 1;
     description.configuration.detectBlankPages = false;
@@ -803,7 +805,7 @@ void OCRWorkspaceTest::environmentOutlivesNewRevision()
     state.setRevision(environmentA, PDFOCRDocumentFacts());
 
     QObject interested;
-    PDFOCRRuntimeRefusal refusal = PDFOCRRuntimeRefusal::NotBuiltYet;
+    PDFOCRRuntimeRefusal refusal = PDFOCRRuntimeRefusal::StartFailed;
     QPointer<PDFOCRRuntimeJob> job = runtime->startJob(environmentA, createDescription({ 0 }), &interested, &refusal);
     QVERIFY(job);
     QCOMPARE(refusal, PDFOCRRuntimeRefusal::None);
@@ -1273,12 +1275,12 @@ void OCRWorkspaceTest::runtimeModelManagementRefused()
     // Every refusal has its own text, none has the text of "no refusal"
     QVERIFY(PDFOCRRuntime::getRefusalText(PDFOCRRuntimeRefusal::None).isEmpty());
     QSet<QString> texts;
-    for (const PDFOCRRuntimeRefusal refusal : { PDFOCRRuntimeRefusal::ShutDown, PDFOCRRuntimeRefusal::NoEnvironment, PDFOCRRuntimeRefusal::StartFailed, PDFOCRRuntimeRefusal::RecognitionActive, PDFOCRRuntimeRefusal::NotBuiltYet, PDFOCRRuntimeRefusal::InvalidConfiguration })
+    for (const PDFOCRRuntimeRefusal refusal : { PDFOCRRuntimeRefusal::ShutDown, PDFOCRRuntimeRefusal::NoEnvironment, PDFOCRRuntimeRefusal::StartFailed, PDFOCRRuntimeRefusal::RecognitionActive, PDFOCRRuntimeRefusal::InvalidConfiguration })
     {
         QVERIFY(!PDFOCRRuntime::getRefusalText(refusal).isEmpty());
         texts.insert(PDFOCRRuntime::getRefusalText(refusal));
     }
-    QCOMPARE(texts.size(), 6);
+    QCOMPARE(texts.size(), 5);
 }
 
 void OCRWorkspaceTest::runtimeModelRefresh()
@@ -2570,7 +2572,7 @@ void OCRWorkspaceTest::settingsStorageNames()
     QVERIFY(!PDFOCRSettingsStorage::isValidName(QStringLiteral("tab\tname")));
     QVERIFY(!PDFOCRSettingsStorage::isValidName(QString(QChar(0x7F))));
 
-    PDFOCRMemorySettingsStorage storage;
+    pdftest::TestOcrSettingsStorage storage;
     QVERIFY(!storage.write(QStringLiteral("scope"), QString(), QByteArrayLiteral("v")));
     QVERIFY(!storage.write(QStringLiteral("sc\nope"), QStringLiteral("name"), QByteArrayLiteral("v")));
     QVERIFY(storage.write(QStringLiteral("scope"), QStringLiteral("b"), QByteArrayLiteral("2")));
@@ -2606,7 +2608,7 @@ void OCRWorkspaceTest::settingsWithoutStorage()
 
 void OCRWorkspaceTest::settingsLoadRules()
 {
-    PDFOCRMemorySettingsStorage storage;
+    pdftest::TestOcrSettingsStorage storage;
     PDFOCRSettings settings(&storage);
 
     PDFOCRSettingsContext context;
@@ -2681,7 +2683,7 @@ void OCRWorkspaceTest::settingsLoadRules()
 
 void OCRWorkspaceTest::settingsRoundTrip()
 {
-    PDFOCRMemorySettingsStorage storage;
+    pdftest::TestOcrSettingsStorage storage;
     PDFOCRSettings settings(&storage);
     PDFOCRSettingsContext context;
     context.availableEngines = { QStringLiteral("tesseract") };
@@ -2717,7 +2719,7 @@ void OCRWorkspaceTest::settingsRoundTrip()
 
 void OCRWorkspaceTest::settingsDamagedAndOversized()
 {
-    PDFOCRMemorySettingsStorage storage;
+    pdftest::TestOcrSettingsStorage storage;
     PDFOCRSettings settings(&storage);
     PDFOCRSettingsContext context;
     context.availableEngines = { QStringLiteral("tesseract") };
@@ -2767,7 +2769,7 @@ void OCRWorkspaceTest::settingsDamagedAndOversized()
 
 void OCRWorkspaceTest::settingsRefusedConfiguration()
 {
-    PDFOCRMemorySettingsStorage storage;
+    pdftest::TestOcrSettingsStorage storage;
     PDFOCRSettings settings(&storage);
     PDFOCRSettingsContext context;
     context.availableEngines = { QStringLiteral("tesseract") };
@@ -2802,7 +2804,7 @@ void OCRWorkspaceTest::settingsRefusedConfiguration()
 
 void OCRWorkspaceTest::settingsProfiles()
 {
-    PDFOCRMemorySettingsStorage storage;
+    pdftest::TestOcrSettingsStorage storage;
     PDFOCRSettings settings(&storage);
     const QString scope = QString::fromLatin1(PDFOCRSettings::SCOPE_PROFILE);
 
@@ -2919,7 +2921,7 @@ void OCRWorkspaceTest::settingsProfiles()
 
 void OCRWorkspaceTest::settingsProfileScopeFull()
 {
-    PDFOCRMemorySettingsStorage storage;
+    pdftest::TestOcrSettingsStorage storage;
     PDFOCRSettings settings(&storage);
 
     PDFOCRProfile profile;
@@ -2942,7 +2944,7 @@ void OCRWorkspaceTest::settingsProfileScopeFull()
 
 void OCRWorkspaceTest::settingsExportOptions()
 {
-    PDFOCRMemorySettingsStorage storage;
+    pdftest::TestOcrSettingsStorage storage;
     PDFOCRSettings settings(&storage);
     const QString scope = QString::fromLatin1(PDFOCRSettings::SCOPE_TOOL);
     const QString name = QString::fromLatin1(PDFOCRSettings::NAME_EXPORT_OPTIONS);

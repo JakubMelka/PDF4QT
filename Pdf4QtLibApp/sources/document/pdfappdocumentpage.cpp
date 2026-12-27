@@ -165,8 +165,10 @@ void PDFAppDocumentPage::applyRoute()
 
 void PDFAppDocumentPage::onDocumentStateChanged()
 {
+    // A page replaced by another one lives until the event loop retires it: the document read meanwhile belongs to
+    // the page, which is shown (a second request of the same tool would find the mode of the replaced page)
     PDFAppDocument* document = m_tab ? m_tab->getDocument() : nullptr;
-    if (m_isRoutePending && document && document->isReady())
+    if (m_isRoutePending && document && document->isReady() && !isClosed())
     {
         m_isRoutePending = false;
         applyRoute();

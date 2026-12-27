@@ -3923,20 +3923,6 @@ void AppContentTest::helpCatalog()
     const std::vector<const pdf::PDFAppHelpTopic*> lastCategory = catalog.getCategoryTopics(pdf::PDFAppHelpCatalog::getCategories().back().id);
     QVERIFY(!catalog.getNextTopic(lastCategory.back()->id));
     QCOMPARE(pdf::PDFAppHelpCatalog::getRoute(QStringLiteral("settings"), QStringLiteral("find-a-setting")), QStringLiteral("/help/settings#find-a-setting"));
-
-    // Search: titles before headings before keywords
-    const std::vector<pdf::PDFAppHelpMatch> portable = catalog.search(QStringLiteral("portable"));
-    QVERIFY(!portable.empty());
-    QCOMPARE(portable.front().topic->id, QStringLiteral("portable-mode"));
-    QCOMPARE(portable.front().score, 100);
-    const std::vector<pdf::PDFAppHelpMatch> heading = catalog.search(QStringLiteral("restore the last session"));
-    QVERIFY(!heading.empty());
-    QCOMPARE(heading.front().anchor, QStringLiteral("restore-the-last-session"));
-    QCOMPARE(heading.front().score, 80);
-    QVERIFY(!catalog.search(QStringLiteral("usb")).empty());
-    QVERIFY(catalog.search(QString()).empty());
-    QVERIFY(catalog.search(QStringLiteral("xyzzy-nothing")).empty());
-    (void)catalog.search(QString(100000, QLatin1Char('a')));
 }
 
 void AppContentTest::helpCatalogErrors_data()
@@ -4374,7 +4360,7 @@ void AppContentTest::helpImplementedToolsHaveTopics()
 void AppContentTest::helpCatalogLimits()
 {
     // A file larger than the limit; topics of one category with the same order are
-    // sorted by their identifiers; equal search scores by their texts
+    // sorted by their identifiers
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     const QDir folder(directory.path());
@@ -4395,12 +4381,6 @@ void AppContentTest::helpCatalogLimits()
     {
         QVERIFY2(error.startsWith(QStringLiteral("huge.md:")), qPrintable(error));
     }
-
-    const std::vector<pdf::PDFAppHelpMatch> matches = catalog.search(QStringLiteral("alpha"));
-    QCOMPARE(matches.size(), size_t(2));
-    QCOMPARE(matches[0].score, matches[1].score);
-    QCOMPARE(matches[0].topic->id, QStringLiteral("alpha"));
-    QCOMPARE(matches[1].topic->id, QStringLiteral("beta"));
 
     // A byte order mark, a header line without a colon, no output arguments
     const QString valid = QStringLiteral("---\ntitle: T\ncategory: settings\norder: 1\nsummary: S\n---\nBody.\n");

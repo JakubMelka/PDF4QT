@@ -109,7 +109,7 @@ protected:
 class RedactTestProgress : public PDFProgressSink
 {
 public:
-    virtual void start(size_t stepCount, ProgressStartupInfo startupInfo) override { Q_UNUSED(startupInfo); count = stepCount; }
+    virtual void start(size_t stepCount) override { count = stepCount; }
     virtual void step() override { ++steps; }
     virtual void finish() override { isFinished = true; }
 

@@ -79,8 +79,6 @@ struct PDFContentChange
     std::vector<PDFContentNodeReference> changedNodes;  ///< Data, override or position in the tree
     bool isLayersChanged = false;                       ///< The layers model (from stage E4)
     bool isStructureChanged = false;                    ///< The structure model
-
-    bool isEmpty() const { return containers.empty() && addedNodes.empty() && removedNodes.empty() && changedNodes.empty() && !isLayersChanged && !isStructureChanged; }
 };
 
 /// A change of the model. The GUI, undo / redo, the script of MCP and the tests all change the

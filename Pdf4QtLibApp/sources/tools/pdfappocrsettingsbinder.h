@@ -60,7 +60,6 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrPanelSessionData
     QByteArray profileConfiguration;        ///< Its configuration as it was loaded (compact JSON): another one = "(changed)"
     ProfileNotice profileNotice = ProfileNotice::None;
     QString noticeProfileName;              ///< The profile of the notice
-    QStringList noticeModels;               ///< The missing models of the notice
     std::optional<PDFOCRRunReport> lastReport;  ///< How the last run of this tool ended
     bool wasLastRunRepeated = false;        ///< The last run started over pages, which had results already
     bool isRunTracked = false;              ///< The pages of the run in progress were taken (below)
@@ -121,11 +120,6 @@ public:
 
     static PDFOCRApplyRequest getApplyRequest(PDFAppOcrWorkspace* workspace);
     static bool setOnlyReviewedWords(PDFAppOcrWorkspace* workspace, bool onlyReviewedWords);
-
-    /// The compression a write WITHOUT a confirmation of the preview takes from a configuration: its
-    /// own when the mode is Off or Lossless, else Off (PDFOCRApplyPlanner::getWriteCompression, the
-    /// rule of the headless run). The section Output shows the mode of the configuration itself.
-    static PDFOCRCompressionSettings getWriteCompression(const PDFOCRConfiguration& configuration);
 
     /// Takes \p compression as the compression of the configuration (setConfiguration). \returns
     /// false with the first error in \p error (may be nullptr) when it was refused

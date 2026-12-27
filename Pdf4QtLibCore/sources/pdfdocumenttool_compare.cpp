@@ -260,22 +260,6 @@ QString PDFDocumentToolCompare::getChangeId(PDFDiffResult::Type type)
     return QString();
 }
 
-QString PDFDocumentToolCompare::getKindDescription(const QString& kindId)
-{
-    using Type = PDFDiffResult::Type;
-    constexpr std::array types = { Type::PageMoved, Type::PageAdded, Type::PageRemoved, Type::RemovedTextCharContent, Type::RemovedVectorGraphicContent,
-                                   Type::RemovedImageContent, Type::RemovedShadingContent, Type::AddedTextCharContent, Type::AddedVectorGraphicContent,
-                                   Type::AddedImageContent, Type::AddedShadingContent, Type::TextReplaced, Type::TextAdded, Type::TextRemoved };
-    for (const Type type : types)
-    {
-        if (getKindId(type) == kindId)
-        {
-            return PDFDiffResult::getTypeDescription(type);
-        }
-    }
-    return QString();
-}
-
 PDFDiffReportView PDFDocumentToolCompare::getView(const QString& id)
 {
     if (id == QLatin1String(VIEW_ORIGINAL))

@@ -46,7 +46,6 @@ class PDFAppDocumentTab;
 class PDFAppDocumentView;
 class PDFAppTab;
 class PDFAppToolInputList;
-class PDFDrawWidgetProxy;
 class PDFWidget;
 
 /// The places of a window, in which the shell of a tool works (F17 of the plan of the

@@ -219,7 +219,6 @@ void PDFMcpDispatcher::handleModern(Request& request)
         client.clientName = PDFMcpAssistantRegistry::getDefaultClientName();
     }
     client.clientTitle = PDFMcpDispatcherProtocolHelper::getClientInfoText(clientInfo, "title");
-    client.clientVersion = PDFMcpDispatcherProtocolHelper::getClientInfoText(clientInfo, "version");
     client.remoteAddress = request.exchange->getPeerAddress();
     client.isRemote = request.exchange->isRemote();
     client.logLevel = logLevel;
@@ -296,7 +295,6 @@ void PDFMcpDispatcher::handleInitialize(Request& request)
         session->clientName = PDFMcpAssistantRegistry::getDefaultClientName();
     }
     session->clientTitle = PDFMcpDispatcherProtocolHelper::getClientInfoText(clientInfo, "title");
-    session->clientVersion = PDFMcpDispatcherProtocolHelper::getClientInfoText(clientInfo, "version");
     session->remoteAddress = request.exchange->getPeerAddress();
     session->isRemote = request.exchange->isRemote();
 

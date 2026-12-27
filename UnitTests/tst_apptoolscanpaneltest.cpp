@@ -701,7 +701,9 @@ void AppToolScanPanelTest::previewButton()
     button->click();
     QCOMPARE(workspace->getPhase(), Phase::Previewing);
     QVERIFY(!button->isChecked());
-    QCOMPARE(gui->getStatusText(), QStringLiteral("Scanning the preview"));
+
+    // The status waits for the scanner until its thread reports the first progress
+    QTRY_COMPARE(gui->getStatusText(), QStringLiteral("Scanning the preview"));
     QCOMPARE(gui->getStopText(), QStringLiteral("Stop"));
     fixture.scanner->releasePages();
     QTRY_VERIFY(!workspace->isScanning());

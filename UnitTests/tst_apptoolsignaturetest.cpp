@@ -30,6 +30,7 @@
 #include "apptestcertificatefolders.h"
 #include "apptestcertificates.h"
 #include "apptoolshellfixture.h"
+#include "testcertificatestore.h"
 #include "toolkeystester.h"
 
 #include "pdfappdocumentsearch.h"
@@ -66,10 +67,12 @@
 #include "pdffluentwidgets.h"
 #include "pdfform.h"
 #include "pdfmessagebox.h"
+#include "pdfpkcs12reader.h"
 #include "pdfsecurityhandler.h"
 #include "pdfthememanager.h"
 #include "pdfwidgetstyle.h"
 #include "pdfwidgetstyleproperties.h"
+#include "oldcertificatefiles.h"
 #include "pdfappcolorpicker.h"
 #include "pdfapptooldrawingpart.h"
 
@@ -421,6 +424,7 @@ private Q_SLOTS:
     void signNoCertificate();
     void signGuiDetails();
     void livePasswordCheck();
+    void oldCertificateFile();
     void invisibleAppearance();
     void timestampTypeAndAddress();
     void questionNoGraphics();
@@ -477,7 +481,7 @@ void AppToolSignatureTest::initTestCase()
     const QString filePath = AppTestCertificateFolders::create(folder.path(), QStringLiteral("store.pfx"), QStringLiteral("Store Holder"), H::password(), 2048);
     QFile file(filePath);
     QVERIFY(file.open(QFile::ReadOnly));
-    pdf::PDFPersonalCertificateStore::setStore(pdf::PDFPersonalCertificateStore::createMemoryStore(file.readAll(), H::password().toUtf8()));
+    pdf::PDFPersonalCertificateStore::setStore(pdftest::TestCertificateStore::create(file.readAll(), H::password().toUtf8()));
     pdf::PDFAppToolCertificateProvider::setSystemStoreIncluded(false);
 
     // The trusted root certificates of the system store of a run with an authority: those of the test only
@@ -693,6 +697,52 @@ void AppToolSignatureTest::livePasswordCheck()
 
     // 6.2: the password is never a value of the model
     QVERIFY(shell->getModel()->getValue(QString::fromLatin1(Tool::PARAMETER_CERTIFICATE_PASSWORD)).toString().isEmpty());
+}
+
+void AppToolSignatureTest::oldCertificateFile()
+{
+    // A .pfx file of the old encryption: its password opens it; without the library of the old algorithms the field
+    // and the status say that the file cannot be read here, not that the password is wrong
+    AppTestCertificateFolders folders;
+    QVERIFY(QDir().mkpath(folders.getApplicationFolder()));
+    QFile file(QDir(folders.getApplicationFolder()).filePath(QStringLiteral("old.pfx")));
+    QVERIFY(file.open(QFile::WriteOnly) && file.write(pdftest::OldCertificateFiles::getRc2()) > 0);
+    file.close();
+
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFDocumentToolShell* shell = H::open(fixture, Tool::Mode::Sign);
+    PDFAppToolGUISignature* gui = H::gui(shell);
+    QVERIFY(gui);
+    gui->getDrawingPart()->setDrawing(pdf::PDFPageDrawing());
+    H::typeText(gui->getPasswordCard()->getPasswordField(), pdftest::OldCertificateFiles::getPassword());
+    QVERIFY(H::waitForCheck(gui));
+    QCOMPARE(gui->getPasswordState(), PDFAppToolGUISignature::PasswordState::Valid);
+    QVERIFY(shell->getToolbar()->getConfirmButton()->isEnabled());
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    pdf::PDFPkcs12Reader::setModuleDirectory(directory.path());
+    auto restore = qScopeGuard([]() { pdf::PDFPkcs12Reader::setModuleDirectory(QString()); });
+#ifndef Q_OS_WIN
+    if (pdf::PDFSignatureFactory::isPasswordValid(pdftest::OldCertificateFiles::getRc2(), pdftest::OldCertificateFiles::getPassword().toUtf8()))
+    {
+        QSKIP("This OpenSSL is linked statically, it has the old algorithms in itself.");
+    }
+#endif
+    gui->getPasswordCard()->clear();
+    AppToolShellFixture::settle();
+    H::typeText(gui->getPasswordCard()->getPasswordField(), pdftest::OldCertificateFiles::getPassword());
+    QVERIFY(H::waitForCheck(gui));
+    QCOMPARE(gui->getPasswordState(), PDFAppToolGUISignature::PasswordState::Unsupported);
+    QCOMPARE(gui->getPasswordCard()->getErrorText(), pdf::PDFPkcs12Reader::getUnsupportedEncryptionText());
+    QCOMPARE(gui->getStatusText(), QStringLiteral("The chosen certificate file cannot be read here"));
+    QVERIFY(!shell->getToolbar()->getConfirmButton()->isEnabled());
+
+    // The unlock before a run (all tools with a certificate) gives the same reason
+    QString error;
+    const pdf::PDFAppToolCertificateProvider provider(nullptr);
+    QVERIFY(!provider.unlock(file.fileName(), pdftest::OldCertificateFiles::getPassword(), &error));
+    QCOMPARE(error, pdf::PDFPkcs12Reader::getUnsupportedEncryptionText());
 }
 
 void AppToolSignatureTest::invisibleAppearance()

@@ -64,7 +64,7 @@ Software have following features (the list is not complete):
 
 ## 4. THIRD PARTY LIBRARIES
 
-Several third-party libraries are used.
+Several third-party libraries are used. The texts of their licenses are in the folder `3rdparty_licenses` and in every package.
 
 1. libjpeg, see https://www.ijg.org/
 2. FreeType, see https://www.freetype.org/index.html, FTL license used
@@ -138,7 +138,7 @@ On Linux, a GCC version >= 8 should work, altough we tested it with GCC 11.
 
     For a debug build, append `-DCMAKE_BUILD_TYPE=Debug`.
 
-    It is recommended to set the VCPKG_OVERLAY_PORTS variable to 'PDF4QT/vcpkg/overlays' to prevent crashes due to the incompatible LIBPNG library on some Linux systems.
+    It is recommended to set the VCPKG_OVERLAY_PORTS variable to 'PDF4QT/vcpkg/overlays/linux' to prevent crashes due to the incompatible LIBPNG library on some Linux systems.
 
     2.3 Build
 
@@ -160,7 +160,8 @@ On Linux, a GCC version >= 8 should work, altough we tested it with GCC 11.
 ### CMAKE Compilation Options
 
 Several important compilation options are available and should be set before building. On Windows,
-CMake can prepare a Wix project to create a *.msi installer package.
+CMake can prepare a script to create a *.msi installer package (`WixInstaller/createInstaller.ps1` in the build
+directory, after the installation; it needs WiX Toolset 3.14 and Python).
 
 |                  Option                | Platform |     Description                                          |
 | ------------------------------------   | ---------|--------------------------------------------------------- |

@@ -107,7 +107,7 @@ void PDFAppToolGUISignByHand::ensureDrawingPart()
     }
 
     // Ownership: a child object of this GUI; it leaves the view, when it dies with the GUI
-    m_drawingPart = new PDFAppToolDrawingPart(getContext(), PDFAppToolDrawingPart::Layout::SignByHand, this);
+    m_drawingPart = new PDFAppToolDrawingPart(PDFAppToolDrawingPart::Layout::SignByHand, this);
     connect(m_drawingPart.data(), &PDFAppToolDrawingPart::drawingChanged, this, &PDFAppToolGUISignByHand::onDrawingChanged);
     connect(m_drawingPart.data(), &PDFAppToolDrawingPart::selectionChanged, this, &PDFAppToolGUISignByHand::onSelectionChanged);
     connect(m_drawingPart.data(), &PDFAppToolDrawingPart::clearRequested, this, &PDFAppToolGUISignByHand::onClearRequested);

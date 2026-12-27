@@ -197,7 +197,7 @@ PDFDocumentToolResult PDFDocumentToolOutputPreview::execute(const PDFDocumentToo
 
     if (progress)
     {
-        progress->start(1, ProgressStartupInfo());
+        progress->start(1);
     }
 
     const PDFInteger pageIndex = PDFInteger(parameters.value(QString::fromLatin1(PARAMETER_PAGE), 1).toLongLong()) - 1;

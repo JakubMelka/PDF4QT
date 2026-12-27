@@ -106,9 +106,6 @@ public:
     /// Most custom properties shown in the group Custom properties
     static constexpr int MAXIMUM_CUSTOM_PROPERTIES = 500;
 
-    /// Editable keys of the Info dictionary of the group Description
-    static QList<QByteArray> getEditableInfoKeys();
-
     /// Name of the standard paper format of a size in millimeters ("A4", either orientation),
     /// empty = no standard format (also the paper of a page in Remove Pages, 388:20614)
     static QString getPaperFormatName(const QSizeF& sizeMM);
@@ -180,8 +177,6 @@ public:
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppDocumentFontScanTask
 {
 public:
-    /// Deepest nesting of form XObjects of the old scan (the walk of the core has its own limit, PDFObjectWalk)
-    static constexpr int MAXIMUM_DEPTH = 16;
 
     /// Most fonts reported (a damaged document can have millions of entries)
     static constexpr int MAXIMUM_FONTS = 10000;

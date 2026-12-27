@@ -40,8 +40,6 @@
 #include <QPointer>
 #include <QWidget>
 
-class QBoxLayout;
-
 namespace pdf
 {
 

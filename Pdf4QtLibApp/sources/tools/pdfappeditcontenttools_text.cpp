@@ -541,9 +541,8 @@ QRectF PDFAppEditContentTextTool::getPreviewRectangle(qreal pixelSize) const
     return rectangle.adjusted(-margin, -margin, margin, margin);
 }
 
-void PDFAppEditContentTextTool::paint(QPainter* painter, const PDFAppEditContentToolPaintContext& paintContext) const
+void PDFAppEditContentTextTool::paint(QPainter* painter) const
 {
-    Q_UNUSED(paintContext);
     PDFPainterStateGuard guard(painter);
     painter->setBrush(Qt::NoBrush);
 

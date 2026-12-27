@@ -442,12 +442,6 @@ PDFAppOcrCardContent PDFAppOcrCardTexts::createRegionConflict(PDFInteger pageInd
 }
 
 PDFAppOcrRunFacts PDFAppOcrCardTexts::createRunFacts(const PDFOCRDocumentState* state, const PDFOCRRunReport& report, const std::vector<PDFInteger>& runPages,
-                                                     const std::vector<PDFInteger>& skippedPages, bool isRepeated)
-{
-    return createRunFacts(state, report, runPages, skippedPages, isRepeated, std::vector<PDFInteger>());
-}
-
-PDFAppOcrRunFacts PDFAppOcrCardTexts::createRunFacts(const PDFOCRDocumentState* state, const PDFOCRRunReport& report, const std::vector<PDFInteger>& runPages,
                                                      const std::vector<PDFInteger>& skippedPages, bool isRepeated, const std::vector<PDFInteger>& restoredPages)
 {
     PDFAppOcrRunFacts facts;
@@ -644,7 +638,6 @@ void PDFAppOcrResultCard::createResult()
     card->setObjectName(QStringLiteral("ocrResultCard"));
     card->setFieldSpacing();
     layout()->addWidget(card);
-    m_resultCard = card;
     QVBoxLayout* cardLayout = card->getBodyLayout();
 
     m_title = new PDFLabel(QString(), PDFThemeFonts::Role::BodySemiBold, PDFThemeColors::TextPrimary, card);

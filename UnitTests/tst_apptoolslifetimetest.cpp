@@ -69,6 +69,7 @@
 #include "pdfdatabasenotifier.h"
 #include "pdftoolcollectionrepository.h"
 #include "pdftoolrepository.h"
+#include "pdfdocumenttoolusage.h"
 
 #include "pdfcomponentbuttons.h"
 #include "pdfcomponentcards.h"
@@ -748,9 +749,9 @@ std::vector<ToolsLifetimeStep> ToolsLifetimeHelper::scenario(const QString& name
     if (name == QStringLiteral("catalog"))
     {
         // Recent tools (Clear), a custom collection (side column, the filter)
-        pdf::PDFToolRepository tools = fixture.tools();
-        tools.recordUsage(QStringLiteral("pages.merge"));
-        tools.recordUsage(QStringLiteral("optimize.compress"));
+        pdf::PDFDocumentToolUsage usage(fixture.context->getDatabase());
+        usage.recordRun(QStringLiteral("pages.merge"));
+        usage.recordRun(QStringLiteral("optimize.compress"));
         fixture.collections().createCollection(QStringLiteral("Invoices"), QStringLiteral("star"), { QStringLiteral("pages.merge"), QStringLiteral("optimize.compress") }, &run.customId);
         fixture.registerTestToolPage(QStringLiteral("pages.split"));
 
@@ -1060,8 +1061,9 @@ std::vector<ToolsLifetimeStep> ToolsLifetimeHelper::scenario(const QString& name
         {
             tools.setPinned(toolId, true);
         }
-        tools.recordUsage(QStringLiteral("pages.rotate"));
-        tools.recordUsage(QStringLiteral("convert.images-to-pdf"));
+        pdf::PDFDocumentToolUsage usage(fixture.context->getDatabase());
+        usage.recordRun(QStringLiteral("pages.rotate"));
+        usage.recordRun(QStringLiteral("convert.images-to-pdf"));
         fixture.registerTestToolPage(QStringLiteral("optimize.compress"), pdf::PDFAppToolPageKind::Document);
 
         QPointer<pdf::PDFAppDocumentTab> tab = fixture.openDocument();
@@ -1602,7 +1604,7 @@ void AppToolsLifetimeTest::openPopupsSurviveChanges()
     run.homeTab = fixture.window->getHomeTab();
 
     pdf::PDFToolRepository tools = fixture.tools();
-    QVERIFY(!tools.recordUsage(QStringLiteral("pages.merge")).isError());
+    QVERIFY(!pdf::PDFDocumentToolUsage(fixture.context->getDatabase()).recordRun(QStringLiteral("pages.merge")).isError());
     QVERIFY(!tools.setPinned(QStringLiteral("pages.split"), true).isError());
     QVERIFY(!fixture.collections().createCollection(QStringLiteral("Invoices"), QString(), { QStringLiteral("pages.merge"), QStringLiteral("pages.crop") }, &run.customId).isError());
 

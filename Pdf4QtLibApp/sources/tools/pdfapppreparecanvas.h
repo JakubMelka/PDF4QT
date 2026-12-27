@@ -227,9 +227,6 @@ public:
     /// The angle a key gives: \p angle by \p steps steps of ANGLE_STEP, rounded to the step
     static double getSteppedAngle(double angle, int steps);
 
-    /// The images of the page (tests)
-    PDFOCRCanvasImages* getImages() const { return m_images; }
-
     // ------------------------------------------------------------------ the zoom (build B-1, see the class)
 
     /// The limits and the step of the zoom (1.0 = 100 %), the logical pixels of 100 % per inch

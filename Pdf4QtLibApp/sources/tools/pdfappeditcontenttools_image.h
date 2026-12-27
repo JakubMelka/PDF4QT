@@ -262,10 +262,6 @@ public:
     /// else by PDFContentImageFactory::read (any thread)
     static ReadResult readData(const QByteArray& data, const QString& fileName);
 
-    /// The image of the document decoded and written to the file in a worker (any thread; the document is immutable
-    /// and kept alive by the pointer)
-    static SaveResult saveImage(PDFDocumentPointer document, PDFObjectReference image, const QString& filePath, const QByteArray& format);
-
     /// As above; with \p isNewFileOnly the file is written only when it does not exist yet (created by the open
     /// itself: QIODevice::NewOnly) - for a name the dialog did not show, so its question about an existing file was
     /// never asked for it

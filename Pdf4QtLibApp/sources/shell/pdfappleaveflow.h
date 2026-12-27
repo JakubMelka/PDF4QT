@@ -101,9 +101,6 @@ public:
     /// The watched dialog (nullptr after it has gone)
     QDialog* getDialog() const;
 
-    /// The answer has been delivered or is on its way (the dialog has ended)
-    bool isAnswered() const { return m_isAnswered; }
-
     /// The dialog is deleted (deleteLater) after its answer
     void setDeleteDialog(bool isDeleted) { m_isDialogDeleted = isDeleted; }
 

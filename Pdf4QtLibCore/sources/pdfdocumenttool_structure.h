@@ -96,7 +96,6 @@ public:
         QString parameter;
         QString title;          ///< "Embed simple objects"
         QString text;           ///< "1,204 objects embedded", "Skipped – not selected"
-        QString iconName;
         bool isRun = false;
     };
 

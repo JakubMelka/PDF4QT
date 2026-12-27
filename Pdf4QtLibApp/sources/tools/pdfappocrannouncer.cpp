@@ -148,7 +148,6 @@ void PDFAppOcrAnnouncer::onTurn()
         return;
     }
 
-    m_lastText = text;
     ++m_eventCount;
 
     // The last call: polite is the default of the event

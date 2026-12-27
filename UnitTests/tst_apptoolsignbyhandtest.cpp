@@ -208,6 +208,7 @@ private Q_SLOTS:
     void escapeKeyFromCanvasAsks();
     void escapeEndsElementTool();
     void escapeCancelsElementDrag();
+    void removedElementsLeaveDrawing();
     void escapeClearsSelection();
     void drawingFrozenWhileRunning();
     void unchangedStyleIsNoStep();
@@ -1090,7 +1091,7 @@ void AppToolSignByHandTest::viewDiesBeforeTool()
     // (activity, the widget was still there)
     std::vector<std::pair<bool, bool>> reports;
     QObject context;
-    QObject::connect(scene.data(), &pdf::PDFPageContentScene::sceneActiveStateChanged, &context, [&reports, &widget](bool isActive) { reports.emplace_back(isActive, !widget.isNull()); });
+    QObject::connect(scene.data(), &pdf::PDFPageContentScene::sceneChanged, &context, [&reports, &scene, &widget](bool) { reports.emplace_back(scene && scene->isActive(), !widget.isNull()); });
 
     pdftest::AppDocumentFixture::deleteNow(fixture.currentDocumentTab());
     QVERIFY(!widget);
@@ -1237,6 +1238,65 @@ void AppToolSignByHandTest::escapeCancelsElementDrag()
     AppToolShellFixture::settle();
     drag(false);
     QVERIFY(part->toDrawing().getElements().front().rectangle != text.rectangle);
+}
+
+void AppToolSignByHandTest::removedElementsLeaveDrawing()
+{
+    // The elements removed while they are selected or held by the mouse: Clear All, then a new element, Select All and
+    // Arrange; the key Delete with the mouse button pressed on the element, then a move of the mouse
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFDocumentToolShell* shell = H::open(fixture);
+    PDFAppToolGUISignByHand* gui = H::gui(shell);
+    QVERIFY(gui);
+    PDFAppToolDrawingPart* part = gui->getDrawingPart();
+    PDFPageDrawing::Element text;
+    text.kind = PDFPageDrawing::Kind::Text;
+    text.pageIndex = 0;
+    text.rectangle = QRectF(150, 280, 120, 30);
+    text.text = QStringLiteral("Signed");
+    text.style.penColor = QColor(Qt::black);
+    text.style.fontSize = 12.0;
+    part->setDrawing(PDFPageDrawing({ text }));
+    AppToolShellFixture::settle();
+    pdf::PDFAppDocumentView* view = fixture.currentDocumentTab()->getView();
+    pdf::PDFWidget* widget = view->getPdfWidget();
+    widget->setFocus();
+    QVERIFY(QTest::qWaitForWindowActive(fixture.window.data()));
+    QWidget* canvas = AppToolShellFixture::canvasWidget(view);
+
+    part->selectElements({ part->getElementIds().front() });
+    part->clearAll();
+    AppToolShellFixture::settle();
+    QCOMPARE(part->getElementCount(), 0);
+    QTest::mouseClick(part->getElementButton(PDFAppToolDrawingPart::ElementKind::Dot), Qt::LeftButton);
+    AppToolShellFixture::settle();
+    const QPointF dot(200, 300);
+    QVERIFY(H::moveAndClick(view, 0, dot));
+    AppToolShellFixture::settle();
+    QCOMPARE(part->getElementCount(), 1);
+    widget->setFocus();
+    QTest::keySequence(canvas, QKeySequence(QKeySequence::SelectAll));
+    AppToolShellFixture::settle();
+    QCOMPARE(part->getSelectedElements().size(), size_t(1));
+    part->arrange(PDFAppToolDrawingPart::ArrangeOperation::AlignLeft);
+    AppToolShellFixture::settle();
+    QCOMPARE(part->getElementCount(), 1);
+
+    bool ok = false;
+    const QPointF start = AppToolShellFixture::pageToWidget(view, 0, dot, &ok);
+    QVERIFY(ok);
+    QMouseEvent press(QEvent::MouseButtonPress, start, canvas->mapToGlobal(start), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(canvas, &press);
+    QTest::keyClick(canvas, Qt::Key_Delete);
+    QCOMPARE(part->getElementCount(), 0);
+    const QPointF end = start + QPointF(30, 30);
+    QMouseEvent move(QEvent::MouseMove, end, canvas->mapToGlobal(end), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(canvas, &move);
+    QMouseEvent release(QEvent::MouseButtonRelease, end, canvas->mapToGlobal(end), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(canvas, &release);
+    AppToolShellFixture::settle();
+    QCOMPARE(part->getElementCount(), 0);
+    QCOMPARE(shell->getState(), PDFDocumentToolShell::State::Editing);
 }
 
 void AppToolSignByHandTest::escapeClearsSelection()

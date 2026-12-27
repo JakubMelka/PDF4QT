@@ -61,7 +61,6 @@ public:
     explicit PDFAppRestoreDefaultsDialog(PDFAppSettingsSection* section, QWidget* parent);
     virtual ~PDFAppRestoreDefaultsDialog() override;
 
-    PDFAppSettingsSection* getSection() const { return m_section; }
     PDFKeyValueList* getFacts() const { return m_facts; }
     QPushButton* getRestoreButton() const { return m_restoreButton; }
     QPushButton* getCancelButton() const { return m_cancelButton; }

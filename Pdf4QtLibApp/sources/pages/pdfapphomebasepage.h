@@ -37,7 +37,6 @@
 #include <optional>
 #include <vector>
 
-class QAction;
 class QMenu;
 class QTimer;
 
@@ -166,9 +165,6 @@ public:
     /// Opens the documents of an ended session; each of them leaves the session, when it
     /// is shown (PDFAppSessionRecorder), the others stay in it
     void restoreSession(qint64 id);
-
-    /// The last ended session (nothing without one)
-    void restoreLastSession();
 
     /// Pins / unpins a recent file
     void setFilePinned(const QString& path, bool isPinned);

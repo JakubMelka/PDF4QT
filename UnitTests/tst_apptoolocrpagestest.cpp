@@ -40,6 +40,7 @@
 #include "pdfapptoolgui_ocr.h"
 #include "pdfapplocale.h"
 #include "pdfapptoolpanelpopup.h"
+#include "testocrengine.h"
 
 #include "pdfcatalog.h"
 #include "pdfdocumentbuilder.h"
@@ -229,7 +230,7 @@ private slots:
 private:
     static int timeout(int milliseconds = 15000);
 
-    std::shared_ptr<pdf::PDFOCRTestEngineFactory> m_testEngine;
+    std::shared_ptr<pdftest::TestOcrEngineFactory> m_testEngine;
     QLocale m_previousLocale;
 };
 
@@ -244,7 +245,7 @@ void AppToolOcrPagesTest::initTestCase()
     m_previousLocale = QLocale();
     QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
     pdf::PDFAppLocale::setUiLocale(QLocale(QLocale::English, QLocale::UnitedStates));
-    m_testEngine = std::make_shared<pdf::PDFOCRTestEngineFactory>();
+    m_testEngine = std::make_shared<pdftest::TestOcrEngineFactory>();
 }
 
 void AppToolOcrPagesTest::cleanupTestCase()
@@ -265,7 +266,7 @@ void AppToolOcrPagesTest::init()
 
 void AppToolOcrPagesTest::cleanup()
 {
-    pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER));
+    pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
     PDFAppOcrFeatures::reset();
     pdf::PDFAppOcrContributions::clear();
 }
@@ -1469,7 +1470,7 @@ void AppToolOcrPagesTest::rowMenuRecognize()
     OcrPagesFixture::settle();
 
     // Without an engine nothing starts (the entry is disabled)
-    pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER));
+    pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
     fixture.workspace->updateEngine();
     Q_EMIT view->customContextMenuRequested(view->visualRect(fixture.model()->index(1, 0)).center());
     menu = fixture.workspace->getMenu();

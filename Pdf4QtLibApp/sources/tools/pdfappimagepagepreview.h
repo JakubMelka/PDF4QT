@@ -76,8 +76,6 @@ public:
     /// The image shown (as it is shown: the orientation of EXIF applied) and its size in points
     /// by its resolution (PDFImagePageFactory::getPageSize)
     void setImage(const QImage& image, QSizeF imageSize);
-    const QImage& getImage() const { return m_image; }
-    QSizeF getImageSize() const { return m_imageSize; }
 
     /// The layout of the image on its page
     void setPageLayout(const PDFImagePageLayout& layout);
@@ -85,11 +83,9 @@ public:
 
     /// Fit (true, default) or the actual size (false)
     void setFit(bool isFit);
-    bool isFit() const { return m_isFit; }
 
     /// The shadow of the paper is drawn (default true)
     void setShadowVisible(bool isVisible);
-    bool isShadowVisible() const { return m_isShadowVisible; }
 
     /// Size of the page in points (PDFImagePageLayout::getPageSize)
     QSizeF getPageSize() const;

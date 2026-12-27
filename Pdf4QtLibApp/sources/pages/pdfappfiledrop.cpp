@@ -22,10 +22,12 @@
 
 #include "pdfappfiledrop.h"
 #include "pdfappassemblyloader.h"
+#include "pdfappocrprojectopener.h"
 #include "pdfappleaveflow.h"
 #include "pdfappmainwindow.h"
 #include "pdfdocumentassemblyfile.h"
 #include "pdfdatabase.h"
+#include "pdfocrproject.h"
 #include "pdfrepositoryhelper.h"
 
 #include <QClipboard>
@@ -95,7 +97,7 @@ bool PDFAppFileDrop::hasLocalFiles(const QMimeData* mimeData)
     return false;
 }
 
-PDFAppFileDrop::Result PDFAppFileDrop::getFiles(const QMimeData* mimeData, int maximumFiles, bool isImageAccepted, bool isAssemblyAccepted)
+PDFAppFileDrop::Result PDFAppFileDrop::getFiles(const QMimeData* mimeData, int maximumFiles, bool isImageAccepted, bool isOwnFileAccepted)
 {
     Result result;
     if (!mimeData || !mimeData->hasUrls())
@@ -136,9 +138,9 @@ PDFAppFileDrop::Result PDFAppFileDrop::getFiles(const QMimeData* mimeData, int m
             continue;
         }
 
-        // An assembly file is taken by its suffix (nothing is read; its loader checks the content)
-        const bool isAssembly = isAssemblyAccepted && PDFAppAssemblyLoader::isAssemblyFile(info.absoluteFilePath());
-        if (!isAssembly && !isPdfFile(info.absoluteFilePath()) && !(isImageAccepted && isImageFile(info.absoluteFilePath())))
+        // An assembly file and a project are taken by their suffix (nothing is read; their loaders check the content)
+        const bool isOwnFile = isOwnFileAccepted && (PDFAppAssemblyLoader::isAssemblyFile(info.absoluteFilePath()) || PDFAppOcrProjectOpener::isProjectFile(info.absoluteFilePath()));
+        if (!isOwnFile && !isPdfFile(info.absoluteFilePath()) && !(isImageAccepted && isImageFile(info.absoluteFilePath())))
         {
             PDFAppFileDropHelper::refuse(result, displayPath, isImageAccepted ? Refusal::NotPdfOrImage : Refusal::NotPdf);
             continue;
@@ -712,7 +714,8 @@ PDFAppFileDialogRequest* PDFAppFileDialogs::begin(QObject* requester, QWidget* p
 QString PDFAppFileDialogs::getOpenDocumentFilter()
 {
     const QString assemblies = QStringLiteral("*.") + QString::fromLatin1(PDFDocumentAssemblyFile::FILE_SUFFIX);
-    return QCoreApplication::translate("pdf::PDFAppFileDialogs", "PDF files and assemblies (*.pdf %1);;PDF files (*.pdf);;PDF4QT assemblies (%1);;All files (*)").arg(assemblies);
+    const QString projects = QStringLiteral("*.%1 *.%2").arg(QLatin1String(PDFOCRProject::TOOL_FILE_EXTENSION), QLatin1String(PDFOCRProject::FILE_EXTENSION));
+    return QCoreApplication::translate("pdf::PDFAppFileDialogs", "All supported files (*.pdf %1 %2);;PDF files (*.pdf);;PDF4QT assemblies (%1);;OCR projects (%2);;All files (*)").arg(assemblies, projects);
 }
 
 void PDFAppFileDialogs::setSaveFileHandler(SaveFileHandler handler)

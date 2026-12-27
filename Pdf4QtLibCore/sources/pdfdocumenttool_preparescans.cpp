@@ -230,7 +230,7 @@ PDFDocumentToolResult PDFDocumentToolPrepareScans::executePlan(const PDFDocument
     // header); every image and every content stream stays as it is
     if (progress)
     {
-        progress->start(1, ProgressStartupInfo{ false, tr("Preparing the pages") });
+        progress->start(1);
     }
     const PDFScanPreparation::Result prepared = PDFScanPreparation::apply(document, m_plan.plan, control);
     if (progress)

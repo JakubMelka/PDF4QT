@@ -81,9 +81,11 @@ public:
     PDFDatabaseError setValue(const QString& styleId, const QJsonObject& value);
 
     /// Removes the row of the style id (the default style applies)
+    /// (the user interface is planned)
     PDFDatabaseError removeValue(const QString& styleId);
 
     /// Removes all rows (Restore defaults)
+    /// (the user interface is planned)
     PDFDatabaseError resetAll();
 
     /// Valid style ids of the rows (sorted)

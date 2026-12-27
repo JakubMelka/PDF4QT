@@ -403,8 +403,7 @@ public:
 
     /// The question of the tool before its own tab closes, without a nested event loop (A0, RR3-M5), called only while
     /// hasOwnTabCloseQuestion. Done = the tab closes without another question (Don't Save, nothing to lose); Refused =
-    /// the tab stays (Cancel, the question could not be asked; or Save: the tool has started its asynchronous save and
-    /// closes the tab by closeOwnTab, when it has succeeded); Pending = the question of the tool is open (shown by
+    /// the tab stays (Cancel, the question could not be asked); Pending = the question of the tool is open (shown by
     /// PDFAppDocumentChoiceDialog::ask / PDFAppDialogAnswer - show, never exec): the tool reports its answer exactly
     /// once by \p flow->finishStep(this GUI, Done / Refused), never inside this call; a question deleted without an
     /// answer is Refused; a GUI deleted before it reports is Refused (the waiter of the step). The caller waits by
@@ -416,12 +415,6 @@ public:
     /// own tab - the assembly is no run to cancel; "Cancel" in the tab of a document, where it
     /// closes the tool, not the tab). Default: empty = "Cancel" of the toolbar.
     virtual QString getCancelText() const;
-
-    /// Closes the own tab of the tool as Cancel does (the close of the tab asks requestOwnTabClose
-    /// again): the end of a save started by requestOwnTabClose (Save). Nothing outside of an own tab
-    /// and outside of the state Editing. The shell, the GUI and the tab may be deleted by it (the
-    /// last call of the caller).
-    void closeOwnTab();
 
     /// One instance of the own tab of the tool in a window (Manage Certificates, plan of step 6 of
     /// phase 2, 4.5): a second start activates the tab (PDFAppMainWindow::createToolTab). Read from a

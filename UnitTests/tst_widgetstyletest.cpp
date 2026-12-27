@@ -50,6 +50,7 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QContextMenuEvent>
+#include <QDial>
 #include <QFocusFrame>
 #include <QGraphicsRectItem>
 #include <QGraphicsScene>
@@ -69,6 +70,7 @@
 #include <QScrollBar>
 #include <QSlider>
 #include <QStandardItemModel>
+#include <QStatusBar>
 #include <QTableView>
 #include <QTextBlock>
 #include <QToolTip>
@@ -201,7 +203,6 @@ private slots:
     void reviewFontsWithoutGuiApplication();
     void reviewIconCacheKeys();
     void reviewSegmentRemoval();
-    void reviewDialDeletedBySignal();
     void reviewClassFontsRestored();
     void searchFieldFocusIcon();
 
@@ -2118,11 +2119,12 @@ void WidgetStyleTest::widgets()
     QCOMPARE(messageBox.exec(), int(QDialog::Rejected));
     QCOMPARE(messageBox.getClickedStandardButton(), QDialogButtonBox::Cancel);
 
-    // Status bar
-    pdf::PDFStatusBar statusBar;
-    QToolButton* item = statusBar.createItem(QStringLiteral("151 %"), QString(), true);
-    QVERIFY(pdf::PDFWidgetStyleProperties::isSet(item, pdf::PDFWidgetStyleProperties::STATUS_ITEM));
-    statusBar.showMessage(QStringLiteral("Ready"));
+    // Status bar with an item
+    QStatusBar statusBar;
+    QToolButton* item = new QToolButton(&statusBar);
+    item->setProperty(pdf::PDFWidgetStyleProperties::STATUS_ITEM, true);
+    item->setText(QStringLiteral("151 %"));
+    statusBar.addPermanentWidget(item);
     statusBar.resize(400, statusBar.sizeHint().height());
     QCOMPARE(countLeakPixels(statusBar.grab().toImage()), 0);
     QVERIFY(statusBar.minimumHeight() <= 28);
@@ -3192,33 +3194,11 @@ void WidgetStyleTest::plainTextLines()
 
 void WidgetStyleTest::dial()
 {
-    // The value follows the pointer along the arc of 270 degrees, which the style draws
-    pdf::PDFDial dial;
+    QDial dial;
     dial.setRange(0, 100);
     dial.resize(64, 64);
     dial.show();
     QVERIFY(QTest::qWaitForWindowExposed(&dial));
-
-    auto getPoint = [](qreal clockwiseAngle)
-    {
-        const qreal angle = qDegreesToRadians(clockwiseAngle);
-        return QPointF(32.0 + 26.0 * qSin(angle), 32.0 - 26.0 * qCos(angle)).toPoint();
-    };
-
-    QTest::mouseClick(&dial, Qt::LeftButton, Qt::NoModifier, getPoint(225.0));
-    QCOMPARE(dial.value(), 0);
-    QTest::mouseClick(&dial, Qt::LeftButton, Qt::NoModifier, getPoint(135.0));
-    QCOMPARE(dial.value(), 100);
-    QTest::mouseClick(&dial, Qt::LeftButton, Qt::NoModifier, getPoint(0.0));
-    QVERIFY(qAbs(dial.value() - 50) <= 1);
-    QTest::mouseClick(&dial, Qt::LeftButton, Qt::NoModifier, getPoint(27.0));
-    QVERIFY(qAbs(dial.value() - 60) <= 1);
-
-    // The gap at the bottom belongs to the nearer end of the arc
-    QTest::mouseClick(&dial, Qt::LeftButton, Qt::NoModifier, getPoint(190.0));
-    QCOMPARE(dial.value(), 0);
-    QTest::mouseClick(&dial, Qt::LeftButton, Qt::NoModifier, getPoint(170.0));
-    QCOMPARE(dial.value(), 100);
 
     // The track is the whole ring
     const QImage image = dial.grab().toImage();
@@ -4769,37 +4749,6 @@ void WidgetStyleTest::reviewSegmentRemoval()
     QVERIFY(!buttons.at(2)->isChecked());
 }
 
-/// Gives the test the mouse handlers of the dial
-class WidgetStyleTestDial : public pdf::PDFDial
-{
-public:
-    using pdf::PDFDial::mousePressEvent;
-    using pdf::PDFDial::mouseReleaseEvent;
-};
-
-void WidgetStyleTest::reviewDialDeletedBySignal()
-{
-    // F05: a slot of valueChanged deletes the dial during the press and the release
-    for (const bool isPress : { true, false })
-    {
-        QPointer<WidgetStyleTestDial> dial = new WidgetStyleTestDial();
-        dial->resize(64, 64);
-        dial->setRange(0, 100);
-        connect(dial, &QDial::valueChanged, this, [dial]() { delete dial.data(); });
-        QMouseEvent event(isPress ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease, QPointF(32, 0), QPointF(32, 0),
-                          Qt::LeftButton, isPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
-        if (isPress)
-        {
-            dial->mousePressEvent(&event);
-        }
-        else
-        {
-            dial->mouseReleaseEvent(&event);
-        }
-        QVERIFY(dial.isNull());
-    }
-}
-
 void WidgetStyleTest::reviewClassFontsRestored()
 {
     // F13: unpolish gives the classes the fonts, which the application has set before
@@ -5034,18 +4983,6 @@ void WidgetStyleTest::rightToLeftAbsoluteText()
                 std::tie(left, right) = inkRange(image, isRightToLeft ? 0 : 24, isRightToLeft ? width - 24 : width, 0, 24, pixel(image, width / 2, 1));
                 QVERIFY2(left <= right, qPrintable(context));
                 QVERIFY2(isRightToLeft ? left > width / 2 : right < width / 2, qPrintable(QStringLiteral("check box %1: %2 - %3").arg(context).arg(left).arg(right)));
-
-                // Message of the status bar at the leading side (RFX5)
-                pdf::PDFStatusBar statusBar;
-                statusBar.setSizeGripEnabled(false);
-                statusBar.setLayoutDirection(widgetDirection);
-                statusBar.resize(width, 28);
-                statusBar.ensurePolished();
-                statusBar.showMessage(QStringLiteral("Abc"));
-                image = render([&statusBar](QPainter& painter) { statusBar.render(&painter); }, statusBar.size(), scale);
-                std::tie(left, right) = inkRange(image, 0, width, 4, 24, pixel(image, width / 2, 14));
-                QVERIFY2(left <= right, qPrintable(context));
-                QVERIFY2(isRightToLeft ? left > width / 2 : right < width / 2, qPrintable(QStringLiteral("status bar %1: %2 - %3").arg(context).arg(left).arg(right)));
             }
         }
     }

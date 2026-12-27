@@ -286,7 +286,6 @@ public:
 
     /// The identifier of a section ("basicInformation") and the section of an identifier
     static QString getSectionId(PDFDocumentReportSection section);
-    static std::optional<PDFDocumentReportSection> findSection(const QString& id);
 
     /// Every section in the order of the panel (484:15472)
     static std::vector<PDFDocumentReportSection> getSections();

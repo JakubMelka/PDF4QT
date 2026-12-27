@@ -277,7 +277,6 @@ void PDFAppContext::open(PDFDatabaseOptions options)
     // database (step 4, E1) and writes the author chosen in the settings
     m_annotationStyleStorage = std::make_unique<PDFAppAnnotationStyleStorage>(m_database);
     PDFAnnotationStyleSettings::setStorage(m_annotationStyleStorage.get());
-    PDFAnnotationStyleManager::setStyleWindowEnabled(false);
     applyAuthorSettings();
 
     applyColorScheme();
@@ -326,7 +325,7 @@ void PDFAppContext::close()
     closeScannerService();
 
     // The storage of the annotation styles is removed before the database closes
-    // (the engine falls back to its default storage)
+    // (the engine stores nothing then, the tools have their default styles)
     if (m_annotationStyleStorage)
     {
         // Only the context, whose storage the engine uses, gives the engine its
@@ -334,7 +333,6 @@ void PDFAppContext::close()
         if (PDFAnnotationStyleSettings::getStorage() == m_annotationStyleStorage.get())
         {
             PDFAnnotationStyleSettings::setStorage(nullptr);
-            PDFAnnotationStyleManager::setStyleWindowEnabled(true);
 
             // The author of the closed database is not written into documents
             // of the process any more
@@ -435,11 +433,6 @@ void PDFAppContext::setInstanceServer(PDFAppInstanceServer* server)
 QString PDFAppContext::getLogDirectory() const
 {
     return PDFAppLog::getLogDirectory();
-}
-
-QString PDFAppContext::getLogFile() const
-{
-    return PDFAppLog::getCurrentLogFile();
 }
 
 void PDFAppContext::applyColorScheme()

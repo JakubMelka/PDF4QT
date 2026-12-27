@@ -91,16 +91,9 @@ public:
     /// \param mode Blend mode
     static QPainter::CompositionMode getCompositionModeFromBlendMode(BlendMode mode);
 
-    /// Returns blend mode from QPainter's composition mode.
-    static BlendMode getBlendModeFromCompositionMode(QPainter::CompositionMode mode);
-
     /// Returns blend mode name
     /// \param mode Blend mode
     static QString getBlendModeName(BlendMode mode);
-
-    /// Returns blend mode translated name
-    /// \param mode Blend mode
-    static QString getBlendModeTranslatedName(BlendMode mode);
 
     /// Returns vector of all blend modes, excluding duplicate ones (for example,
     /// Compatible mode is equal to Normal blend mode)

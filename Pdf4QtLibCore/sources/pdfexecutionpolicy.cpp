@@ -85,11 +85,6 @@ bool PDFExecutionPolicy::isParallelizing(Scope scope)
     return false;
 }
 
-int PDFExecutionPolicy::getActiveThreadCount(Scope scope)
-{
-    return getThreadPool(scope)->activeThreadCount();
-}
-
 int PDFExecutionPolicy::getMaxThreadCount(Scope scope)
 {
     return getThreadPool(scope)->maxThreadCount();
@@ -100,27 +95,6 @@ void PDFExecutionPolicy::setMaxThreadCount(Scope scope, int count)
     // Sanitize value!
     count = qMax(count, 1);
     getThreadPool(scope)->setMaxThreadCount(count);
-}
-
-int PDFExecutionPolicy::getIdealThreadCount(Scope scope)
-{
-    Q_UNUSED(scope);
-    return QThread::idealThreadCount();
-}
-
-int PDFExecutionPolicy::getContentStreamCount()
-{
-    return s_execution_policy.policy.m_contentStreamsCount.load(std::memory_order_relaxed);
-}
-
-void PDFExecutionPolicy::startProcessingContentStream()
-{
-    ++s_execution_policy.policy.m_contentStreamsCount;
-}
-
-void PDFExecutionPolicy::endProcessingContentStream()
-{
-    --s_execution_policy.policy.m_contentStreamsCount;
 }
 
 void PDFExecutionPolicy::releaseThreadResources()
@@ -164,7 +138,6 @@ QThreadPool* PDFExecutionPolicy::getThreadPool(PDFExecutionPolicy::Scope scope)
 }
 
 PDFExecutionPolicy::PDFExecutionPolicy() :
-    m_contentStreamsCount(0),
     m_strategy(Strategy::PageMultithreaded)
 {
 

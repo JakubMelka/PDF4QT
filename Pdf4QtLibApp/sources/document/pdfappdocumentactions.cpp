@@ -52,7 +52,6 @@
 #include "pdfwidgetannotation.h"
 #include "pdfwidgetformmanager.h"
 #include "pdfwidgetstyleproperties.h"
-#include "pdfwidgettool.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -343,14 +342,6 @@ PDFAppDocumentActionHandler::PDFAppDocumentActionHandler(PDFAppDocumentTab* tab,
         }
         PDFDeferredDeletion::connect(view, &PDFAppDocumentView::infoBarActionTriggered, this, &PDFAppDocumentActionHandler::onInfoBarActionTriggered);
 
-        // The text selection is the tool of the canvas: a click on a link goes
-        // through it to the annotation manager, which follows the link
-        PDFToolManager* toolManager = view->getToolManager();
-        if (PDFSelectTextTool* selectTextTool = toolManager ? toolManager->getSelectTextTool() : nullptr)
-        {
-            selectTextTool->setLinksClickable(true);
-        }
-
         // The hover of the links: the events of the widget, which draws the pages
         PDFWidget* pdfWidget = view->getPdfWidget();
         if (pdfWidget && pdfWidget->getDrawWidget())
@@ -406,11 +397,6 @@ PDFAppDocumentActionHandler::~PDFAppDocumentActionHandler()
 QDialog* PDFAppDocumentActionHandler::getQuestion() const
 {
     return m_question.data();
-}
-
-PDFAppDocumentTab* PDFAppDocumentActionHandler::getTab() const
-{
-    return m_tab.data();
 }
 
 PDFAppDocumentView* PDFAppDocumentActionHandler::getView() const
@@ -1532,7 +1518,7 @@ void PDFAppDocumentActionHandler::updateHover(const QPoint& position)
     QString description;
     QString status;
     describe(action, &title, &description, &status);
-    if (!status.isEmpty() && annotationManager->isLinksSelectable() && annotationManager->isModificationAllowed())
+    if (!status.isEmpty() && annotationManager->isModificationAllowed())
     {
         // A plain click follows the link, Ctrl + click (Command + click on macOS)
         // selects it for editing (O20)

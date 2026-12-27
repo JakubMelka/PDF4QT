@@ -98,7 +98,6 @@ public:
 
     /// The smallest width and height of the box (units of the page, default 3, Table C.1)
     void setMinimumSize(qreal minimumSize);
-    qreal getMinimumSize() const { return m_minimumSize; }
 
     /// The box is shown dashed and gray and cannot be changed (Remove Crop, 405:32319)
     void setInactive(bool isInactive);

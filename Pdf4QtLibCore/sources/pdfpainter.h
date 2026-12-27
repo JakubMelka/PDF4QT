@@ -77,14 +77,16 @@ protected:
     /// Returns effective filling alpha from transparency groups and current graphic state
     PDFReal getEffectiveFillingAlpha() const;
 
+    /// Returns the image, whose opacity is multiplied by the constant alpha (the same image for the alpha 1.0)
+    /// \param image Image, with or without an alpha channel
+    /// \param alpha Constant alpha
+    static QImage getImageWithAlpha(const QImage& image, PDFReal alpha);
+
     /// Returns true, if blend mode can be set according the transparency group stack
     bool canSetBlendMode(BlendMode mode) const;
 
     /// Returns, if feature is turned on
     bool hasFeature(PDFRenderer::Feature feature) const { return m_features.testFlag(feature); }
-
-    /// Is transparency group active?
-    bool isTransparencyGroupActive() const { return !m_transparencyGroupDataStack.empty(); }
 
 private:
     /// Returns current pen (implementation)
@@ -273,8 +275,7 @@ public:
     /// Returns memory consumption estimate
     qint64 getMemoryConsumptionEstimate() const { return m_memoryConsumptionEstimate; }
 
-    /// Returns paper color
-    QColor getPaperColor() const { return m_paperColor; }
+    /// Sets paper color
     void setPaperColor(QColor paperColor) { m_paperColor = paperColor; }
 
     PDFSnapInfo* getSnapInfo() { return &m_snapInfo; }

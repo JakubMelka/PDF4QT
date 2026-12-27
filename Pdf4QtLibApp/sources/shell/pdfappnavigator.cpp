@@ -66,18 +66,6 @@ void PDFAppNavigator::navigate(const PDFAppRoute& route, PDFAppNavigationMode mo
     process(request);
 }
 
-void PDFAppNavigator::navigateLink(const QString& link, PDFAppNavigationMode mode, PDFAppTab* sourceTab)
-{
-    if (link.startsWith(QLatin1String("https://"), Qt::CaseInsensitive))
-    {
-        // An overlong address is refused, a shortened one would be another address
-        openExternalUrl(link.size() <= PDFAppRoute::MAXIMUM_LENGTH ? QUrl(link, QUrl::StrictMode) : QUrl());
-        return;
-    }
-
-    navigate(PDFAppRoute::parse(link), mode, sourceTab);
-}
-
 bool PDFAppNavigator::goBack(PDFAppTab* tab)
 {
     PDFAppTab* target = tab ? tab : (m_window ? m_window->getCurrentTab() : nullptr);

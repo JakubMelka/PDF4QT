@@ -598,8 +598,6 @@ PDFReal XFA_Measurement::getValuePt(const XFA_ParagraphSettings* paragraphSettin
 
 }   // namespace xfa
 
-/* START GENERATED CODE */
-
 namespace xfa
 {
 
@@ -9666,9 +9664,6 @@ std::optional<XFA_template> XFA_template::parse(const QDomElement& element)
 
 
 } // namespace xfa
-
-
-/* END GENERATED CODE */
 
 class PDFXFAEngineImpl
 {

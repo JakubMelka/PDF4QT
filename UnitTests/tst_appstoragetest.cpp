@@ -52,6 +52,32 @@
 #include <thread>
 
 /// Helper functions of the test and of its child processes
+/// A checkpoint of the write-ahead log: PRAGMA wal_checkpoint gives one row (busy, frames in the log, frames written back)
+class AppStorageCheckpoint
+{
+public:
+    bool isError = false;
+    bool busy = false;
+    int logFrames = -1;
+    int checkpointedFrames = -1;
+
+    /// passive = never waits for readers and writers
+    static AppStorageCheckpoint run(pdf::PDFDatabase* database, bool passive)
+    {
+        AppStorageCheckpoint result;
+        pdf::PDFDatabaseStatement statement(database->getConnection(), passive ? "PRAGMA wal_checkpoint(PASSIVE)" : "PRAGMA wal_checkpoint(FULL)");
+        if (!statement.next())
+        {
+            result.isError = true;
+            return result;
+        }
+        result.logFrames = int(statement.getInt64(1));
+        result.checkpointedFrames = int(statement.getInt64(2));
+        result.busy = statement.getInt64(0) != 0 || result.checkpointedFrames < result.logFrames;
+        return result;
+    }
+};
+
 class AppStorageTestHelper
 {
 public:
@@ -241,7 +267,7 @@ public:
                     return false;
                 }
             }
-            if (!transaction.commit() || database.checkpoint(false).busy || !database.getState().integrityChecked)
+            if (!transaction.commit() || AppStorageCheckpoint::run(&database, false).busy || !database.getState().integrityChecked)
             {
                 return false;
             }
@@ -2429,7 +2455,7 @@ void AppStorageTest::damagedFile()
                     QVERIFY(statement.execute());
                 }
                 QVERIFY(transaction.commit());
-                QVERIFY(!database.checkpoint(false).busy);
+                QVERIFY(!AppStorageCheckpoint::run(&database, false).busy);
             }
 
             QFile file(filePath);
@@ -2902,7 +2928,7 @@ void AppStorageTest::checkpointWithOpenRead()
     reader.open(AppStorageTestHelper::createOptions(filePath));
 
     QVERIFY(AppStorageTestHelper::execute(&writer, "INSERT INTO setting(key, value, modified) VALUES ('t.initial', 1, 0)"));
-    QVERIFY(!writer.checkpoint(true).busy);
+    QVERIFY(!AppStorageCheckpoint::run(&writer, true).busy);
 
     // An open read transaction holds its snapshot
     pdf::PDFDatabaseConnection* readerConnection = reader.getConnection();
@@ -2921,8 +2947,8 @@ void AppStorageTest::checkpointWithOpenRead()
         }
 
         // The checkpoint cannot pass the reader, but it does not fail
-        const pdf::PDFDatabaseCheckpointResult result = writer.checkpoint(true);
-        QVERIFY(!result.error.isError());
+        const AppStorageCheckpoint result = AppStorageCheckpoint::run(&writer, true);
+        QVERIFY(!result.isError);
         QVERIFY(result.logFrames > 0);
         QVERIFY(result.busy);
         QVERIFY(result.checkpointedFrames < result.logFrames);
@@ -2933,8 +2959,8 @@ void AppStorageTest::checkpointWithOpenRead()
     }
 
     // The reader is finished: the checkpoint completes
-    const pdf::PDFDatabaseCheckpointResult result = writer.checkpoint(true);
-    QVERIFY(!result.error.isError());
+    const AppStorageCheckpoint result = AppStorageCheckpoint::run(&writer, true);
+    QVERIFY(!result.isError);
     QVERIFY(!result.busy);
     QCOMPARE(result.checkpointedFrames, result.logFrames);
     QCOMPARE(readerConnection->queryInteger("SELECT COUNT(*) FROM setting", -1), qint64(51));
@@ -2945,7 +2971,7 @@ void AppStorageTest::checkpointWithOpenRead()
     {
     }
     QVERIFY(AppStorageTestHelper::execute(&writer, "INSERT INTO setting(key, value, modified) VALUES ('t.last', 1, 0)"));
-    QVERIFY(!writer.checkpoint(true).busy);
+    QVERIFY(!AppStorageCheckpoint::run(&writer, true).busy);
 }
 
 void AppStorageTest::threadConnectionsClosed()
@@ -3816,17 +3842,6 @@ public:
     {
         QFile file(filePath);
         return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(data) == data.size();
-    }
-
-    /// A database file of the application schema with \p sql executed (closed, the
-    /// write-ahead log checkpointed)
-    static bool createDatabaseFile(const QString& filePath, const char* sql, int version = pdf::PDFDatabaseSchema::getCurrentVersion())
-    {
-        if (!AppStorageTestHelper::createSchemaFile(filePath, version, "dark"))
-        {
-            return false;
-        }
-        return !sql || AppStorageTestHelper::executeOnFile(filePath, sql);
     }
 };
 

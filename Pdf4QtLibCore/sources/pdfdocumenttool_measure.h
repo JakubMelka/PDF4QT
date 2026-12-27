@@ -203,9 +203,6 @@ public:
     /// on the MediaBox of the page (PDFAppMeasureOverlay::addPoint).
     static std::optional<std::vector<PDFMeasureItem>> parseMeasurements(const QString& text, const PDFDocument* document, QString* errorMessage);
 
-    /// The JSON of the parameter "measurements" of the items (the page from 1)
-    static QString toJson(const std::vector<PDFMeasureItem>& items);
-
     /// The scale of a measurement on its page: the scale of the viewport of its first point (12.9.2; the
     /// name of the viewport into \p viewportName), else its own scale, else 1:1
     static PDFMeasureScale getEffectiveScale(const PDFDocument* document, const PDFMeasureItem& item, QString* viewportName);

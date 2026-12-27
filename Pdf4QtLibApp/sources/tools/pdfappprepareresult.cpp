@@ -453,7 +453,6 @@ void PDFAppPrepareResultView::onRequestQueued()
     m_awaitedRevision = session->getRevision();
     m_awaitedGeneration = session->getSettingsGeneration();
     m_requestedSize = size;
-    ++m_requestCount;
     if (m_state != State::Shown)
     {
         showState(State::Waiting, tr("Rendering the output pages…"));

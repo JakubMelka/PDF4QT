@@ -68,8 +68,6 @@ public:
     /// Property of a row of a menu: the identifier of its profile / intent
     static constexpr const char* ROW_ID_PROPERTY = "pdf4qtSoftProofId";
 
-    static QString name(const char* parameter) { return QString::fromLatin1(parameter); }
-
     /// The icon of an intent (497:19614): Auto monitor, Perceptual image, Relative intent, Absolute paper-white,
     /// Saturation bar-chart-2
     static QString getIntentIcon(RenderingIntent intent)
@@ -89,12 +87,6 @@ public:
                 break;
         }
         return QStringLiteral("intent");
-    }
-
-    /// The intents of the menu in the order of 497:19614
-    static std::vector<RenderingIntent> getIntents()
-    {
-        return { RenderingIntent::Auto, RenderingIntent::Perceptual, RenderingIntent::RelativeColorimetric, RenderingIntent::AbsoluteColorimetric, RenderingIntent::Saturation };
     }
 };
 

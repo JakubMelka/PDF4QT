@@ -238,22 +238,6 @@ PDFDocumentToolFileSink::ExistingFiles PDFDocumentToolFileOutput::getPolicy(cons
     return PDFDocumentToolFileSink::ExistingFiles::Ask;
 }
 
-QString PDFDocumentToolFileOutput::getPolicyId(PDFDocumentToolFileSink::ExistingFiles policy)
-{
-    switch (policy)
-    {
-        case PDFDocumentToolFileSink::ExistingFiles::Ask:
-            return QString::fromLatin1(EXISTING_ASK);
-        case PDFDocumentToolFileSink::ExistingFiles::Overwrite:
-            return QString::fromLatin1(EXISTING_OVERWRITE);
-        case PDFDocumentToolFileSink::ExistingFiles::Skip:
-            return QString::fromLatin1(EXISTING_SKIP);
-        case PDFDocumentToolFileSink::ExistingFiles::Rename:
-            return QString::fromLatin1(EXISTING_RENAME);
-    }
-    return QString::fromLatin1(EXISTING_ASK);
-}
-
 QString PDFDocumentToolFileOutput::formatFileNames(const QStringList& fileNames)
 {
     switch (fileNames.size())

@@ -73,15 +73,12 @@ namespace pdf
 class PDFContentDocumentWriterProgress
 {
 public:
-    explicit PDFContentDocumentWriterProgress(PDFProgressSink* progress, size_t stepCount, const QString& text) :
+    explicit PDFContentDocumentWriterProgress(PDFProgressSink* progress, size_t stepCount) :
         m_progress(progress)
     {
         if (m_progress)
         {
-            ProgressStartupInfo info;
-            info.showDialog = false;
-            info.text = text;
-            m_progress->start(stepCount, std::move(info));
+            m_progress->start(stepCount);
         }
     }
 
@@ -1575,7 +1572,7 @@ PDFContentWriteResult PDFContentDocumentWriter::write(const PDFDocument* documen
     }
 
     // One step for the fingerprint and one for the bytes of each container
-    PDFContentDocumentWriterProgress progressGuard(progress, 2 * snapshot.containers.size(), tr("Writing the content of the pages"));
+    PDFContentDocumentWriterProgress progressGuard(progress, 2 * snapshot.containers.size());
 
     // ---- (0) The fingerprints: the identifiers of the nodes of a container are valid only for
     //      the content it was built from (RE-15) ----

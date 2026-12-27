@@ -65,10 +65,10 @@ public:
         return QStringLiteral("%1 · %2 of %3").arg(snapshot.text, locale.toString(qulonglong(snapshot.done)), locale.toString(qulonglong(snapshot.count)));
     }
 
-    virtual void start(size_t count, pdf::ProgressStartupInfo startupInfo) override
+    virtual void start(size_t count) override
     {
         QMutexLocker locker(&m_mutex);
-        pdf::PDFProgressCounter::start(count, std::move(startupInfo));
+        pdf::PDFProgressCounter::start(count);
         ++startCount;
         record();
     }

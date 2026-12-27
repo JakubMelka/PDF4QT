@@ -972,6 +972,10 @@ void AppSearchTest::engineGroups()
     QCOMPARE(topic->meta, QStringLiteral("Manual"));
     QVERIFY(topic->subtitle.startsWith(QStringLiteral("User manual")));
 
+    // A heading with all words is found with its anchor, a word of the keywords finds the topic
+    QVERIFY(engine.search(QStringLiteral("restore the last session"), data).findResult(pdf::PDFAppSearchGroup::Help, QStringLiteral("/help/workspaces#restore-the-last-session")));
+    QVERIFY(engine.search(QStringLiteral("usb"), data).findResult(pdf::PDFAppSearchGroup::Help, QStringLiteral("/help/portable-mode")));
+
     bool hasHeading = false;
     const pdf::PDFAppSearchResults headingResults = engine.search(QStringLiteral("what is searched"), data);
     for (const pdf::PDFAppSearchResult& result : headingResults.getGroup(pdf::PDFAppSearchGroup::Help)->results)

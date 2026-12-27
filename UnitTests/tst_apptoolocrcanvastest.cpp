@@ -27,6 +27,7 @@
 // with a black rectangle at a known place.
 
 #include "apptoolshellfixture.h"
+#include "testocrengine.h"
 
 #include "pdfappdocument.h"
 #include "pdfappdocumenttab.h"
@@ -1612,9 +1613,9 @@ void AppToolOcrCanvasTest::rowMenuRefusalInTheTool()
     // of its parts, as the application registers it (init has cleared them)
     pdf::PDFAppToolGUIOcr::registerOcrTools(false);
     AppToolShellFixture fixture;
-    const std::shared_ptr<pdf::PDFOCRTestEngineFactory> engine = std::make_shared<pdf::PDFOCRTestEngineFactory>();
+    const std::shared_ptr<pdftest::TestOcrEngineFactory> engine = std::make_shared<pdftest::TestOcrEngineFactory>();
     pdf::PDFOCREngineRegistry::getInstance()->registerFactory(engine);
-    auto restore = qScopeGuard([]() { pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER)); });
+    auto restore = qScopeGuard([]() { pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER)); });
     QVERIFY(pdf::PDFAppToolGUIOcr::isOcrToolRegistered());
     AppToolShellFixture::settle();
     pdf::PDFAppDocumentTab* tab = fixture.open(AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Scan.pdf"), 3));
@@ -1631,7 +1632,7 @@ void AppToolOcrCanvasTest::rowMenuRefusalInTheTool()
 
     // The test engine, no language
     pdf::PDFOCRConfiguration configuration = workspace->getState()->getSession()->getConfiguration();
-    configuration.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+    configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     configuration.languages.clear();
     workspace->getState()->getSession()->setConfiguration(configuration);
     workspace->updateEngine();

@@ -46,8 +46,6 @@
 #include <memory>
 #include <optional>
 
-class QToolButton;
-
 namespace pdf
 {
 
@@ -130,7 +128,6 @@ public:
     virtual void prepareEnvironment(PDFAppToolRunEnvironment* environment) const override;
     virtual void fillResultInput(PDFAppToolResultInput* input) const override;
     virtual bool isResultKeptInTool() const override { return true; }
-    virtual void onResultKept(const PDFDocumentToolResult& result) override;
     virtual bool isResultStaleBy(const QString& parameterName) const override;
     virtual QString getStaleTitle() const override;
     virtual QString getStaleText() const override;
@@ -149,7 +146,6 @@ public:
     bool isSectionAvailable(PDFDocumentReportSection section) const;
 
     /// The row of the section, which the preview shows (a click on a row)
-    PDFDocumentReportSection getCurrentSection() const { return m_currentSection; }
     void setCurrentSection(PDFDocumentReportSection section);
 
     /// The preview of the parameters of now is being computed
@@ -250,7 +246,6 @@ private:
     quint64 m_factsVersion = 0;                 ///< The version of the document of m_facts (+1, 0 = none)
     QJsonObject m_previewData;
     QString m_xmlPreview;
-    std::optional<PDFDocumentToolResult> m_result;  ///< The kept result of the last run
     quint64 m_previewGeneration = 0;
     std::shared_ptr<PDFAppCancelFlag> m_previewCancel;
     QPointer<QFutureWatcher<PreviewResult>> m_previewWatcher;
@@ -267,7 +262,6 @@ private:
     QPointer<PDFAppToolPanelHeader> m_xmlHeader;
     QPointer<PDFAppParagraph> m_xmlText;
     QPointer<PDFAppToolCallout> m_xmlCallout;
-    QPointer<PDFAppToolSectionHeader> m_outputHeader;
     QPointer<PDFKeyValueList> m_outputRows;
     QPointer<QCheckBox> m_characterMapsCheckBox;
     QPointer<PDFAppParagraph> m_reportHint;

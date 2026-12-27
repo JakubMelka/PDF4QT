@@ -20,32 +20,38 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+#include "contenttestdocuments.h"
 #include "pdfadvancedtools.h"
 #include "pdfannotationmanipulator.h"
 #include "pdfannotationproperties.h"
 #include "pdfannotationstyle.h"
 #include "pdfcms.h"
 #include "pdfcompiler.h"
+#include "pdfdeferreddeletion.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfdrawspacecontroller.h"
 #include "pdfdrawwidget.h"
-#include "pdfprogress.h"
 #include "pdfsnapper.h"
 #include "pdfutils.h"
 #include "pdfwidgetannotation.h"
+#include "pdfwidgetformmanager.h"
 #include "pdfwidgettool.h"
 
 #include <QtTest>
-#include <QActionGroup>
 #include <QApplication>
 #include <QClipboard>
-#include <QDialog>
+#include <QDrag>
 #include <QElapsedTimer>
+#include <QFileInfo>
+#include <QLibraryInfo>
 #include <QMimeData>
 #include <QPainter>
-#include <QSettings>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QWindow>
 
 #include <algorithm>
 #include <array>
@@ -54,15 +60,17 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
+#include <optional>
 #include <thread>
 
 using namespace pdf;
 
-/// Tests of the annotation tools and of the opt-in switches of the annotation
-/// manager for the new application: tools without actions, the setters of the
-/// variants, the storage of the styles, the delegated user interface of the tools
-/// and of the manager, the read only mode, the new operations, the colors of the
-/// view, the lock badge and the annotations selectable by the text selection tool.
+/// Tests of the annotation tools and of the annotation manager: the activation of the
+/// tools, the setters of the variants, the storage of the styles, the requests of the
+/// tools and of the manager to the application, the read only mode, the operations, the
+/// colors of the view, the lock badge and the annotations selectable by the text
+/// selection tool.
 class AnnotationToolsTest : public QObject
 {
     Q_OBJECT
@@ -71,35 +79,41 @@ private slots:
     void initTestCase();
     void deletionRespectsFlags_data();
     void deletionRespectsFlags();
-    void activationDoesNotIndexDocument();
-    void toolsWithoutActions();
+    void activationOfTools();
     void variantSetters();
+    void freeTextStyleBounds();
     void styleStorageInterface();
-    void styleWindowDisabled();
-    void delegatedCreation();
-    void delegatedManagerUi();
+    void creationRequests();
+    void managerRequests();
     void menuRequestContext();
     void readOnlyManager();
     void fillAndHidden();
     void deleteAnnotationsOneStep();
     void viewColorsSelection();
     void lockBadge();
-    void designSelectionLook();
+    void selectionLook();
     void selectTextPassThrough();
-    void actionGroupsOfOldApplications();
     void persistentCreationTools();
     void toolDestroyedWhileActive();
     void reviewReadOnlyMultiSelection();
     void reviewHiddenLeavesSelection();
     void reviewAnnotationsOutsideOfView();
     void noteIconIsMemo();
-    void reviewLinksSelectable();
+    void reviewLinksSelected();
     void reviewLinksMovable();
     void reviewLinkDragPans();
-    void reviewOwnerDeletedFromEmissions();
-    void proxyOwnerDeletedFromEmissions();
+    void ownerRetiredFromEmissions_data();
+    void ownerRetiredFromEmissions();
+    void proxyOwnerRetiredFromEmissions_data();
+    void proxyOwnerRetiredFromEmissions();
+    void toolRetiredAlone_data();
+    void toolRetiredAlone();
+    void managerRetiredAlone();
+    void retiredCanvasIsInert();
+    void managersOutliveTheirProxy();
+    void viewClosedDuringDrag();
+    void viewClosedDuringDragLoop();
     void reviewHighlightedAnnotation();
-    void reviewPickTargetToolDeleted();
     void reviewSpecificationShapeTypes();
     void reviewPickToolViewColors();
     void snapPointsOfRotatedPage_data();
@@ -111,41 +125,28 @@ private slots:
     void reviewFreehandClickAndPreview();
     void reviewCursorFollowsState();
     void exactPagePoints();
-
-private:
-    QTemporaryDir m_settingsDirectory;
 };
 
 void AnnotationToolsTest::initTestCase()
 {
-    QVERIFY(m_settingsDirectory.isValid());
-    QStandardPaths::setTestModeEnabled(true);
-    QCoreApplication::setOrganizationName("PDF4QT-Tests");
-    QCoreApplication::setApplicationName("AnnotationTools");
-    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDirectory.path());
     qRegisterMetaType<PDFAnnotationCreationRequest>();
     qRegisterMetaType<PDFAnnotationMenuRequest>();
 }
 
-/// Fixture of the old tests - a document without the modifications applied
+/// Fixture with a document without the modifications applied
 struct AnnotationFixture
 {
     pdf::PDFDocument document;
     pdf::PDFCMSManager cms{nullptr};
-    pdf::PDFProgress progress{nullptr};
     pdf::PDFWidget widget{&cms, pdf::RendererEngine::QPainter, nullptr};
     pdf::PDFWidgetAnnotationManager annotations{widget.getDrawWidgetProxy(), nullptr};
-    std::array<QAction, 10> actions;
-    pdf::PDFToolManager tools{widget.getDrawWidgetProxy(),
-        { &actions[0], &actions[1], &actions[2], &actions[3], &actions[4], &actions[5],
-          &actions[6], &actions[7], &actions[8], &actions[9] }, nullptr, &widget};
+    pdf::PDFToolManager tools{widget.getDrawWidgetProxy(), nullptr};
 
     explicit AnnotationFixture(pdf::PDFDocument doc) : document(std::move(doc))
     {
         widget.resize(800, 800);
         widget.getDrawWidget()->getWidget()->resize(800, 800);
         widget.setAnnotationManager(&annotations);
-        widget.getDrawWidgetProxy()->setProgress(&progress);
         pdf::PDFModifiedDocument modified(&document, nullptr);
         widget.setDocument(modified, {});
         annotations.setDocument(modified);
@@ -161,14 +162,13 @@ struct AnnotationFixture
     }
 };
 
-/// Widget with the annotation manager and the tool manager of the new application
-/// (without actions). Modified documents of both managers are applied as the
-/// application does it. Input goes through the draw widget (tools, annotations).
+/// Widget with the annotation manager and the tool manager. Modified documents of both
+/// managers are applied as the application does it. Input goes through the draw widget
+/// (tools, annotations).
 struct ToolsFixture
 {
     PDFDocumentPointer document;
     PDFCMSManager cms{ nullptr };
-    PDFProgress progress{ nullptr };
     PDFWidget widget{ &cms, RendererEngine::QPainter, nullptr };
     PDFWidgetAnnotationManager annotations{ widget.getDrawWidgetProxy(), nullptr };
     PDFToolManager tools{ widget.getDrawWidgetProxy(), nullptr };
@@ -181,7 +181,6 @@ struct ToolsFixture
         widget.getDrawWidget()->getWidget()->resize(800, 800);
         widget.setAnnotationManager(&annotations);
         widget.setToolManager(&tools);
-        widget.getDrawWidgetProxy()->setProgress(&progress);
         apply(PDFModifiedDocument(document, nullptr));
 
         QObject::connect(&annotations, &PDFWidgetAnnotationManager::documentModified, &annotations, [this](PDFModifiedDocument modified) { onModified(modified); });
@@ -211,6 +210,14 @@ struct ToolsFixture
         widget.setDocument(modified, {});
         annotations.setDocument(modified);
         tools.setDocument(modified);
+    }
+
+    /// Adds a pick tool and activates it
+    PDFPickTool* startPick(PDFPickTool::Mode mode)
+    {
+        PDFPickTool* tool = addTool(new PDFPickTool(proxy(), mode, &tools));
+        tools.setActiveTool(tool);
+        return tool;
     }
 
     template<typename Tool>
@@ -362,6 +369,15 @@ public:
         builder.mergeTo(annotation, factory.takeObject());
     }
 
+    /// Changes one value of the style of the tool, as the tool bar of the application does it
+    template<typename Value>
+    static void setStyle(const PDFWidgetTool* tool, Value PDFAnnotationStyle::* member, Value value)
+    {
+        PDFAnnotationStyle style = tool->getStyleManager()->getStyle();
+        style.*member = value;
+        tool->getStyleManager()->setStyle(style);
+    }
+
     static bool fuzzyCompare(const QPointF& left, const QPointF& right, qreal tolerance = 1.5)
     {
         return std::abs(left.x() - right.x()) <= tolerance && std::abs(left.y() - right.y()) <= tolerance;
@@ -375,16 +391,6 @@ public:
             qWarning() << "Rectangles differ:" << left << right;
         }
         return result;
-    }
-
-    static int countVisibleStyleWindows(QWidget* parent)
-    {
-        int count = 0;
-        for (const PDFAnnotationStyleWidget* window : parent->findChildren<PDFAnnotationStyleWidget*>())
-        {
-            count += window->isVisible() ? 1 : 0;
-        }
-        return count;
     }
 };
 
@@ -435,40 +441,6 @@ struct StyleStorageGuard
     ~StyleStorageGuard() { PDFAnnotationStyleSettings::setStorage(nullptr); }
 };
 
-/// Turns the style window off for the lifetime of the guard
-struct StyleWindowGuard
-{
-    explicit StyleWindowGuard(bool enabled) { PDFAnnotationStyleManager::setStyleWindowEnabled(enabled); }
-    ~StyleWindowGuard() { PDFAnnotationStyleManager::setStyleWindowEnabled(true); }
-};
-
-/// Rejects every modal dialog and closes every popup, which appears (they run their
-/// own event loops), and counts them
-struct DialogWatcher
-{
-    QTimer timer;
-    int dialogs = 0;
-    int popups = 0;
-
-    DialogWatcher()
-    {
-        QObject::connect(&timer, &QTimer::timeout, &timer, [this]()
-        {
-            if (QDialog* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget()))
-            {
-                ++dialogs;
-                dialog->reject();
-            }
-            if (QWidget* popup = QApplication::activePopupWidget())
-            {
-                ++popups;
-                popup->close();
-            }
-        });
-        timer.start(5);
-    }
-};
-
 void AnnotationToolsTest::deletionRespectsFlags_data()
 {
     QTest::addColumn<int>("flags");
@@ -502,8 +474,7 @@ void AnnotationToolsTest::deletionRespectsFlags()
     const QPoint position = snapshot.items.front().pageToDeviceMatrix.map(QPointF(70, 60)).toPoint();
     QCOMPARE(proxy->getPageUnderPoint(position, nullptr), pdf::PDFInteger(0));
     QSignalSpy toolChanges(&fixture.tools, &pdf::PDFToolManager::documentModified);
-    QAction action;
-    pdf::PDFDeleteAnnotationTool tool(proxy, &fixture.tools, &action, nullptr);
+    pdf::PDFDeleteAnnotationTool tool(proxy, &fixture.tools, nullptr);
     tool.setDocument(pdf::PDFModifiedDocument(&fixture.document, nullptr));
     tool.setActive(true);
     QMouseEvent press(QEvent::MouseButtonPress, position, position, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
@@ -523,64 +494,30 @@ void AnnotationToolsTest::deletionRespectsFlags()
     QCOMPARE(keyChanges.count(), deletable ? 1 : 0);
 }
 
-void AnnotationToolsTest::activationDoesNotIndexDocument()
+void AnnotationToolsTest::activationOfTools()
 {
-    pdf::PDFDocumentBuilder builder;
-    for (int i = 0; i < 20; ++i)
-    {
-        builder.appendPage(QRectF(0, 0, 200, 200));
-    }
-    AnnotationFixture fixture(builder.build());
-    auto* proxy = fixture.widget.getDrawWidgetProxy();
-    QSignalSpy indexing(&fixture.progress, &pdf::PDFProgress::progressStarted);
-    QActionGroup group(nullptr);
-    pdf::PDFCreateHighlightTextTool highlight(proxy, &fixture.tools, &group, nullptr);
-    highlight.setDocument(pdf::PDFModifiedDocument(&fixture.document, nullptr));
-    highlight.setActive(true);
-    highlight.setActive(false);
-    QCOMPARE(indexing.count(), 0);
-
-    QAction action;
-    pdf::PDFCreateRedactTextTool redact(proxy, &fixture.tools, &action, nullptr);
-    redact.setDocument(pdf::PDFModifiedDocument(&fixture.document, nullptr));
-    redact.setActive(true);
-    redact.setActive(false);
-    QCOMPARE(indexing.count(), 0);
-}
-
-void AnnotationToolsTest::toolsWithoutActions()
-{
-    // Every tool accepts a missing action / action group - no connection to a null
-    // object (Qt would warn), the application activates them by the tool manager
+    // The application activates every tool by the tool manager
     QTest::failOnWarning(QRegularExpression("QObject::connect"));
-    StyleWindowGuard windowGuard(false);
-
     TwoSquares squares;
     ToolsFixture fixture(squares.document);
     PDFDrawWidgetProxy* proxy = fixture.proxy();
     PDFToolManager* tools = &fixture.tools;
 
     std::vector<PDFWidgetTool*> createdTools;
-    createdTools.push_back(fixture.addTool(new PDFCreateStickyNoteTool(proxy, tools, nullptr, tools)));
-    createdTools.push_back(fixture.addTool(new PDFCreateHyperlinkTool(proxy, tools, nullptr, tools)));
-    createdTools.push_back(fixture.addTool(new PDFCreateInDocumentHyperlinkTool(proxy, tools, nullptr, tools)));
-    createdTools.push_back(fixture.addTool(new PDFCreateFreeTextTool(proxy, tools, nullptr, tools)));
-    createdTools.push_back(fixture.addTool(new PDFCreateLineTypeTool(proxy, tools, PDFCreateLineTypeTool::Type::Line, nullptr, tools)));
-    createdTools.push_back(fixture.addTool(new PDFCreateLineTypeTool(proxy, tools, PDFCreateLineTypeTool::Type::PolyLine, nullptr, tools)));
-    createdTools.push_back(fixture.addTool(new PDFCreateLineTypeTool(proxy, tools, PDFCreateLineTypeTool::Type::Polygon, nullptr, tools)));
-    createdTools.push_back(fixture.addTool(new PDFCreateLineTypeTool(proxy, tools, PDFCreateLineTypeTool::Type::Rectangle, nullptr, tools)));
-    createdTools.push_back(fixture.addTool(new PDFCreateEllipseTool(proxy, tools, nullptr, tools)));
-    createdTools.push_back(fixture.addTool(new PDFCreateFreehandCurveTool(proxy, tools, nullptr, tools)));
-    createdTools.push_back(fixture.addTool(new PDFCreateStampTool(proxy, tools, nullptr, tools)));
-    createdTools.push_back(fixture.addTool(new PDFCreateHighlightTextTool(proxy, tools, nullptr, tools)));
-    createdTools.push_back(fixture.addTool(new PDFDeleteAnnotationTool(proxy, tools, nullptr, tools)));
-    createdTools.push_back(fixture.addTool(new PDFCreateRedactRectangleTool(proxy, tools, nullptr, tools)));
-    createdTools.push_back(fixture.addTool(new PDFCreateRedactTextTool(proxy, tools, nullptr, tools)));
+    createdTools.push_back(fixture.addTool(new PDFCreateStickyNoteTool(proxy, tools, tools)));
+    createdTools.push_back(fixture.addTool(new PDFCreateHyperlinkTool(proxy, tools, tools)));
+    createdTools.push_back(fixture.addTool(new PDFCreateLineTypeTool(proxy, tools, PDFCreateLineTypeTool::Type::Line, tools)));
+    createdTools.push_back(fixture.addTool(new PDFCreateLineTypeTool(proxy, tools, PDFCreateLineTypeTool::Type::PolyLine, tools)));
+    createdTools.push_back(fixture.addTool(new PDFCreateLineTypeTool(proxy, tools, PDFCreateLineTypeTool::Type::Polygon, tools)));
+    createdTools.push_back(fixture.addTool(new PDFCreateLineTypeTool(proxy, tools, PDFCreateLineTypeTool::Type::Rectangle, tools)));
+    createdTools.push_back(fixture.addTool(new PDFCreateEllipseTool(proxy, tools, tools)));
+    createdTools.push_back(fixture.addTool(new PDFCreateFreehandCurveTool(proxy, tools, tools)));
+    createdTools.push_back(fixture.addTool(new PDFCreateStampTool(proxy, tools, tools)));
+    createdTools.push_back(fixture.addTool(new PDFDeleteAnnotationTool(proxy, tools, tools)));
 
     QSignalSpy activeToolChanges(tools, &PDFToolManager::activeToolChanged);
     for (PDFWidgetTool* tool : createdTools)
     {
-        QVERIFY(!tool->getAction());
         tools->setActiveTool(tool);
         QCOMPARE(tools->getActiveTool(), tool);
         QVERIFY(tool->isActive());
@@ -598,15 +535,13 @@ void AnnotationToolsTest::variantSetters()
 {
     FakeStyleStorage storage;
     StyleStorageGuard storageGuard(&storage);
-    StyleWindowGuard windowGuard(false);
-
     TwoSquares squares;
     ToolsFixture fixture(squares.document);
     PDFDrawWidgetProxy* proxy = fixture.proxy();
     PDFToolManager* tools = &fixture.tools;
 
     // Sticky note
-    PDFCreateStickyNoteTool* sticky = fixture.addTool(new PDFCreateStickyNoteTool(proxy, tools, nullptr, tools));
+    PDFCreateStickyNoteTool* sticky = fixture.addTool(new PDFCreateStickyNoteTool(proxy, tools, tools));
     QCOMPARE(sticky->getIcon(), TextAnnotationIcon::Comment);
     sticky->setIcon(TextAnnotationIcon::Key);
     QCOMPARE(sticky->getIcon(), TextAnnotationIcon::Key);
@@ -617,7 +552,7 @@ void AnnotationToolsTest::variantSetters()
     QVERIFY(!sticky->getStyleManager());
 
     // Stamp
-    PDFCreateStampTool* stamp = fixture.addTool(new PDFCreateStampTool(proxy, tools, nullptr, tools));
+    PDFCreateStampTool* stamp = fixture.addTool(new PDFCreateStampTool(proxy, tools, tools));
     stamp->setStamp(Stamp::Draft);
     QCOMPARE(stamp->getStamp(), Stamp::Draft);
     stamp->setStamp(Stamp::TopSecret);
@@ -628,127 +563,14 @@ void AnnotationToolsTest::variantSetters()
     QCOMPARE(stamp->getStamp(), Stamp::TopSecret);
     QVERIFY(!stamp->getStyleManager());
 
-    // Text markup - each type has its own style
-    PDFCreateHighlightTextTool* highlight = fixture.addTool(new PDFCreateHighlightTextTool(proxy, tools, nullptr, tools));
-    QCOMPARE(highlight->getAnnotationType(), AnnotationType::Highlight);
-    QVERIFY(highlight->getStyleManager());
-    QCOMPARE(highlight->getStyleManager()->getStyle().strokeColor, QColor(Qt::yellow));
-    highlight->setAnnotationType(AnnotationType::Underline);
-    QCOMPARE(highlight->getAnnotationType(), AnnotationType::Underline);
-    QCOMPARE(highlight->getStyleManager()->getStyle().strokeColor, QColor(Qt::black));
-
-    PDFAnnotationStyle underline;
-    underline.strokeColor = Qt::blue;
-    storage.styles[PDFAnnotationStyleSettings::STYLE_UNDERLINE] = underline;
-    highlight->setAnnotationType(AnnotationType::StrikeOut);
-    QCOMPARE(highlight->getStyleManager()->getStyle().strokeColor, QColor(Qt::red));
-    highlight->setAnnotationType(AnnotationType::Underline);
-    QCOMPARE(highlight->getStyleManager()->getStyle().strokeColor, QColor(Qt::blue));
-    highlight->setAnnotationType(AnnotationType::Square);
-    QCOMPARE(highlight->getAnnotationType(), AnnotationType::Underline);
-    highlight->setAnnotationType(static_cast<AnnotationType>(1000));
-    QCOMPARE(highlight->getAnnotationType(), AnnotationType::Underline);
-    QVERIFY(PDFCreateHighlightTextTool::isTextMarkupType(AnnotationType::Squiggly));
-    QVERIFY(!PDFCreateHighlightTextTool::isTextMarkupType(AnnotationType::Ink));
-
-    // Link to a page
-    PDFCreateInDocumentHyperlinkTool* pageLink = fixture.addTool(new PDFCreateInDocumentHyperlinkTool(proxy, tools, nullptr, tools));
-    QCOMPARE(pageLink->getDestinationType(), DestinationType::Fit);
-    pageLink->setDestinationType(DestinationType::FitH);
-    QCOMPARE(pageLink->getDestinationType(), DestinationType::FitH);
-    pageLink->setDestinationType(DestinationType::Invalid);
-    QCOMPARE(pageLink->getDestinationType(), DestinationType::FitH);
-    pageLink->setDestinationType(DestinationType::Named);
-    QCOMPARE(pageLink->getDestinationType(), DestinationType::FitH);
-    pageLink->setDestinationType(static_cast<DestinationType>(77));
-    QCOMPARE(pageLink->getDestinationType(), DestinationType::FitH);
-    pageLink->setDestinationType(DestinationType::XYZ);
-    QCOMPARE(pageLink->getDestinationType(), DestinationType::XYZ);
-    QVERIFY(!pageLink->isInheritZoom());
-    pageLink->setInheritZoom(true);
-    QVERIFY(pageLink->isInheritZoom());
-    QVERIFY(!pageLink->getStyleManager());
-
-    // Free text - hostile style is bounded
-    PDFCreateFreeTextTool* freeText = fixture.addTool(new PDFCreateFreeTextTool(proxy, tools, nullptr, tools));
-    PDFFreeTextStyle style;
-    style.fontFamily = QString();
-    style.fontSize = std::numeric_limits<PDFReal>::quiet_NaN();
-    style.textColor = QColor();
-    style.textAlignment = TextAlignment(Qt::AlignBottom);
-    freeText->setFreeTextStyle(style);
-    QCOMPARE(freeText->getFreeTextStyle().fontFamily, QString("Helvetica"));
-    QCOMPARE(freeText->getFreeTextStyle().fontSize, 10.0);
-    QCOMPARE(freeText->getFreeTextStyle().textColor, QColor(Qt::black));
-    QCOMPARE(freeText->getFreeTextStyle().textAlignment, TextAlignment(Qt::AlignTop | Qt::AlignLeft));
-
-    style.fontFamily = QString(300, QChar('A'));
-    style.fontSize = 1000.0;
-    style.textColor = Qt::darkGreen;
-    style.textAlignment = TextAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    freeText->setFreeTextStyle(style);
-    QCOMPARE(freeText->getFreeTextStyle().fontFamily, QString("Helvetica"));
-    QCOMPARE(freeText->getFreeTextStyle().fontSize, 512.0);
-    QCOMPARE(freeText->getFreeTextStyle().textColor, QColor(Qt::darkGreen));
-    QCOMPARE(freeText->getFreeTextStyle().textAlignment, TextAlignment(Qt::AlignTop | Qt::AlignRight));
-
-    style.fontFamily = QStringLiteral("  Arial  ");
-    style.fontSize = 0.01;
-    style.textAlignment = TextAlignment(Qt::AlignLeft | Qt::AlignRight);
-    freeText->setFreeTextStyle(style);
-    QCOMPARE(freeText->getFreeTextStyle().fontFamily, QString("Arial"));
-    QCOMPARE(freeText->getFreeTextStyle().fontSize, 1.0);
-    QCOMPARE(freeText->getFreeTextStyle().textAlignment, TextAlignment(Qt::AlignTop | Qt::AlignLeft));
-    QVERIFY(freeText->isAutoResizeToContents());
-    freeText->setAutoResizeToContents(false);
-    QVERIFY(!freeText->isAutoResizeToContents());
-    QVERIFY(!freeText->getStyleManager());
-
-    // One rule of the text box style for the tool, its storage and the properties of an
-    // annotation: a family longer than the limit of a PDF name (127) is Helvetica, not
-    // a cut family; more horizontal alignments (left and right) are left
-    std::vector<PDFFreeTextStyle> styles(8);
-    styles[0].fontFamily = QString(200, QChar('A'));
-    styles[1].fontFamily = QString(128, QChar('B'));
-    styles[2].fontFamily = QString(127, QChar('C'));
-    styles[3].fontFamily = QStringLiteral(" Ari") + QChar(u'\0') + QStringLiteral("al ");
-    styles[4].textAlignment = TextAlignment(Qt::AlignLeft | Qt::AlignRight);
-    styles[5].textAlignment = TextAlignment(Qt::AlignHCenter | Qt::AlignRight | Qt::AlignBottom);
-    styles[6].textAlignment = TextAlignment(Qt::AlignJustify);
-    styles[7].fontSize = -std::numeric_limits<PDFReal>::infinity();
-    styles[7].textColor = QColor::fromCmykF(0.0, 1.0, 0.0, 0.0);
-    for (const PDFFreeTextStyle& hostile : styles)
-    {
-        PDFAnnotationProperties properties;
-        properties.freeTextStyle = hostile;
-        const PDFFreeTextStyle tool = PDFCreateFreeTextTool::boundFreeTextStyle(hostile);
-        const PDFFreeTextStyle core = PDFAnnotationPropertyEditor::bound(properties).freeTextStyle;
-        QCOMPARE(tool.fontFamily, core.fontFamily);
-        QCOMPARE(tool.fontSize, core.fontSize);
-        QCOMPARE(tool.textColor, core.textColor);
-        QCOMPARE(tool.textAlignment, core.textAlignment);
-        QCOMPARE(PDFCreateFreeTextTool::boundFreeTextStyle(tool).fontFamily, tool.fontFamily);
-    }
-    QCOMPARE(PDFCreateFreeTextTool::boundFreeTextStyle(styles[0]).fontFamily, QStringLiteral("Helvetica"));
-    QCOMPARE(PDFCreateFreeTextTool::boundFreeTextStyle(styles[1]).fontFamily, QStringLiteral("Helvetica"));
-    QCOMPARE(PDFCreateFreeTextTool::boundFreeTextStyle(styles[2]).fontFamily, QString(127, QChar('C')));
-    QCOMPARE(PDFCreateFreeTextTool::boundFreeTextStyle(styles[3]).fontFamily, QStringLiteral("Arial"));
-    QCOMPARE(PDFCreateFreeTextTool::boundFreeTextStyle(styles[4]).textAlignment, TextAlignment(Qt::AlignTop | Qt::AlignLeft));
-    QCOMPARE(PDFCreateFreeTextTool::boundFreeTextStyle(styles[5]).textAlignment, TextAlignment(Qt::AlignTop | Qt::AlignLeft));
-    QCOMPARE(PDFCreateFreeTextTool::boundFreeTextStyle(styles[6]).textAlignment, TextAlignment(Qt::AlignTop | Qt::AlignLeft));
-    QCOMPARE(PDFCreateFreeTextTool::boundFreeTextStyle(styles[7]).fontSize, 10.0);
-    QCOMPARE(PDFCreateFreeTextTool::boundFreeTextStyle(styles[7]).textColor.spec(), QColor::Rgb);
-
     // Tools with a style
-    PDFCreateLineTypeTool* polygon = fixture.addTool(new PDFCreateLineTypeTool(proxy, tools, PDFCreateLineTypeTool::Type::Polygon, nullptr, tools));
+    PDFCreateLineTypeTool* polygon = fixture.addTool(new PDFCreateLineTypeTool(proxy, tools, PDFCreateLineTypeTool::Type::Polygon, tools));
     QCOMPARE(polygon->getType(), PDFCreateLineTypeTool::Type::Polygon);
     QVERIFY(polygon->getStyleManager());
-    QVERIFY(fixture.addTool(new PDFCreateEllipseTool(proxy, tools, nullptr, tools))->getStyleManager());
-    QVERIFY(fixture.addTool(new PDFCreateFreehandCurveTool(proxy, tools, nullptr, tools))->getStyleManager());
-    QVERIFY(fixture.addTool(new PDFCreateRedactRectangleTool(proxy, tools, nullptr, tools))->getStyleManager());
-    QVERIFY(fixture.addTool(new PDFCreateRedactTextTool(proxy, tools, nullptr, tools))->getStyleManager());
-    QVERIFY(!fixture.addTool(new PDFCreateHyperlinkTool(proxy, tools, nullptr, tools))->getStyleManager());
-    QVERIFY(!fixture.addTool(new PDFDeleteAnnotationTool(proxy, tools, nullptr, tools))->getStyleManager());
+    QVERIFY(fixture.addTool(new PDFCreateEllipseTool(proxy, tools, tools))->getStyleManager());
+    QVERIFY(fixture.addTool(new PDFCreateFreehandCurveTool(proxy, tools, tools))->getStyleManager());
+    QVERIFY(!fixture.addTool(new PDFCreateHyperlinkTool(proxy, tools, tools))->getStyleManager());
+    QVERIFY(!fixture.addTool(new PDFDeleteAnnotationTool(proxy, tools, tools))->getStyleManager());
 
     // The stamp and the icon are used by the created annotations
     tools->setActiveTool(stamp);
@@ -760,10 +582,67 @@ void AnnotationToolsTest::variantSetters()
     QCOMPARE(static_cast<const PDFStampAnnotation*>(createdStamp.data())->getStamp(), Stamp::TopSecret);
 }
 
+void AnnotationToolsTest::freeTextStyleBounds()
+{
+    // The rule of the text box style for its storage and for the properties of an
+    // annotation: a family longer than the limit of a PDF name (127) is Helvetica, not
+    // a cut family; more horizontal alignments (left and right) are left
+    std::vector<PDFFreeTextStyle> styles(11);
+    styles[0].fontFamily = QString(200, QChar('A'));
+    styles[1].fontFamily = QString(128, QChar('B'));
+    styles[2].fontFamily = QString(127, QChar('C'));
+    styles[3].fontFamily = QStringLiteral(" Ari") + QChar(u'\0') + QStringLiteral("al ");
+    styles[4].textAlignment = TextAlignment(Qt::AlignLeft | Qt::AlignRight);
+    styles[5].textAlignment = TextAlignment(Qt::AlignHCenter | Qt::AlignRight | Qt::AlignBottom);
+    styles[6].textAlignment = TextAlignment(Qt::AlignJustify);
+    styles[7].fontSize = -std::numeric_limits<PDFReal>::infinity();
+    styles[7].textColor = QColor::fromCmykF(0.0, 1.0, 0.0, 0.0);
+    styles[8].fontFamily = QString();
+    styles[8].fontSize = std::numeric_limits<PDFReal>::quiet_NaN();
+    styles[8].textColor = QColor();
+    styles[8].textAlignment = TextAlignment(Qt::AlignBottom);
+    styles[9].fontSize = 1000.0;
+    styles[9].textColor = Qt::darkGreen;
+    styles[9].textAlignment = TextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    styles[10].fontFamily = QStringLiteral("  Arial  ");
+    styles[10].fontSize = 0.01;
+
+    std::vector<PDFFreeTextStyle> bounded;
+    for (const PDFFreeTextStyle& hostile : styles)
+    {
+        PDFAnnotationProperties properties;
+        properties.freeTextStyle = hostile;
+        const PDFFreeTextStyle style = PDFAnnotationPropertyEditor::boundFreeTextStyle(hostile);
+        const PDFFreeTextStyle propertiesStyle = PDFAnnotationPropertyEditor::bound(properties).freeTextStyle;
+        QCOMPARE(style.fontFamily, propertiesStyle.fontFamily);
+        QCOMPARE(style.fontSize, propertiesStyle.fontSize);
+        QCOMPARE(style.textColor, propertiesStyle.textColor);
+        QCOMPARE(style.textAlignment, propertiesStyle.textAlignment);
+        QCOMPARE(PDFAnnotationPropertyEditor::boundFreeTextStyle(style).fontFamily, style.fontFamily);
+        bounded.push_back(style);
+    }
+    QCOMPARE(bounded[0].fontFamily, QStringLiteral("Helvetica"));
+    QCOMPARE(bounded[1].fontFamily, QStringLiteral("Helvetica"));
+    QCOMPARE(bounded[2].fontFamily, QString(127, QChar('C')));
+    QCOMPARE(bounded[3].fontFamily, QStringLiteral("Arial"));
+    QCOMPARE(bounded[4].textAlignment, TextAlignment(Qt::AlignTop | Qt::AlignLeft));
+    QCOMPARE(bounded[5].textAlignment, TextAlignment(Qt::AlignTop | Qt::AlignLeft));
+    QCOMPARE(bounded[6].textAlignment, TextAlignment(Qt::AlignTop | Qt::AlignLeft));
+    QCOMPARE(bounded[7].fontSize, 10.0);
+    QCOMPARE(bounded[7].textColor.spec(), QColor::Rgb);
+    QCOMPARE(bounded[8].fontFamily, QStringLiteral("Helvetica"));
+    QCOMPARE(bounded[8].fontSize, 10.0);
+    QCOMPARE(bounded[8].textColor, QColor(Qt::black));
+    QCOMPARE(bounded[8].textAlignment, TextAlignment(Qt::AlignTop | Qt::AlignLeft));
+    QCOMPARE(bounded[9].fontSize, 512.0);
+    QCOMPARE(bounded[9].textColor, QColor(Qt::darkGreen));
+    QCOMPARE(bounded[9].textAlignment, TextAlignment(Qt::AlignTop | Qt::AlignRight));
+    QCOMPARE(bounded[10].fontFamily, QStringLiteral("Arial"));
+    QCOMPARE(bounded[10].fontSize, 1.0);
+}
+
 void AnnotationToolsTest::styleStorageInterface()
 {
-    StyleWindowGuard windowGuard(false);
-
     PDFAnnotationStyle style;
     style.strokeColor = Qt::blue;
     style.fillColor = Qt::green;
@@ -773,18 +652,9 @@ void AnnotationToolsTest::styleStorageInterface()
     defaultStyle.strokeColor = Qt::red;
     defaultStyle.penWidth = 2.0;
 
-    // The legacy redaction color of the old applications in QSettings
-    {
-        QSettings settings(QSettings::IniFormat, QSettings::UserScope, QCoreApplication::organizationName(), QCoreApplication::applicationName());
-        settings.beginGroup("RedactTool");
-        settings.setValue("redactColor", QColor(Qt::green));
-        settings.endGroup();
-    }
-
     FakeStyleStorage storage;
     {
         StyleStorageGuard storageGuard(&storage);
-        QVERIFY(!PDFAnnotationStyleSettings::isDefaultStorage());
         QCOMPARE(PDFAnnotationStyleSettings::getStorage(), static_cast<PDFAnnotationStyleStorage*>(&storage));
 
         PDFAnnotationStyleSettings::setStyle(PDFAnnotationStyleSettings::STYLE_SHAPE, style);
@@ -819,10 +689,10 @@ void AnnotationToolsTest::styleStorageInterface()
         // A tool reads and writes the installed storage
         TwoSquares squares;
         ToolsFixture fixture(squares.document);
-        PDFCreateLineTypeTool* line = fixture.addTool(new PDFCreateLineTypeTool(fixture.proxy(), &fixture.tools, PDFCreateLineTypeTool::Type::Line, nullptr, &fixture.tools));
-        QCOMPARE(line->getStrokeColor(), QColor(Qt::blue));
-        QCOMPARE(line->getPenWidth(), 3.0);
-        line->setStrokeColor(Qt::magenta);
+        PDFCreateLineTypeTool* line = fixture.addTool(new PDFCreateLineTypeTool(fixture.proxy(), &fixture.tools, PDFCreateLineTypeTool::Type::Line, &fixture.tools));
+        QCOMPARE(line->getStyleManager()->getStyle().strokeColor, QColor(Qt::blue));
+        QCOMPARE(line->getStyleManager()->getStyle().penWidth, 3.0);
+        AnnotationToolsTestHelper::setStyle(line, &PDFAnnotationStyle::strokeColor, QColor(Qt::magenta));
         QCOMPARE(storage.styles[PDFAnnotationStyleSettings::STYLE_SHAPE].strokeColor, QColor(Qt::magenta));
 
         // A change of another instance - the application reloads the style
@@ -830,88 +700,39 @@ void AnnotationToolsTest::styleStorageInterface()
         QSignalSpy styleChanges(line->getStyleManager(), &PDFAnnotationStyleManager::styleChanged);
         line->getStyleManager()->reloadStyle();
         QCOMPARE(styleChanges.count(), 1);
-        QCOMPARE(line->getStrokeColor(), QColor(Qt::cyan));
+        QCOMPARE(line->getStyleManager()->getStyle().strokeColor, QColor(Qt::cyan));
 
         // A style of the application is bounded too
         line->getStyleManager()->setStyle(hostile);
-        QCOMPARE(line->getStrokeColor(), QColor(Qt::red));
-        QCOMPARE(line->getPenWidth(), 1.0);
+        QCOMPARE(line->getStyleManager()->getStyle().strokeColor, QColor(Qt::red));
+        QCOMPARE(line->getStyleManager()->getStyle().penWidth, 1.0);
 
         // The tool shares the style with another shape tool
-        PDFCreateEllipseTool* ellipse = fixture.addTool(new PDFCreateEllipseTool(fixture.proxy(), &fixture.tools, nullptr, &fixture.tools));
+        PDFCreateEllipseTool* ellipse = fixture.addTool(new PDFCreateEllipseTool(fixture.proxy(), &fixture.tools, &fixture.tools));
         fixture.tools.setActiveTool(ellipse);
-        QCOMPARE(ellipse->getStrokeColor(), QColor(Qt::red));
+        QCOMPARE(ellipse->getStyleManager()->getStyle().strokeColor, QColor(Qt::red));
         fixture.tools.setActiveTool(nullptr);
-
-        // The storage of the application has no legacy redaction color
-        QCOMPARE(PDFCreateRedactRectangleTool::getRedactColor(), QColor(Qt::black));
     }
 
-    // Without a storage of the application the styles are in QSettings again
-    QVERIFY(PDFAnnotationStyleSettings::isDefaultStorage());
-    QVERIFY(PDFAnnotationStyleSettings::getStorage() != static_cast<PDFAnnotationStyleStorage*>(&storage));
-    QCOMPARE(PDFCreateRedactRectangleTool::getRedactColor(), QColor(Qt::green));
-
-    PDFAnnotationStyleSettings::setStyle("StorageTest", style);
-    {
-        QSettings settings(QSettings::IniFormat, QSettings::UserScope, QCoreApplication::organizationName(), QCoreApplication::applicationName());
-        QCOMPARE(settings.value("AnnotationStyles/StorageTest/penWidth").toDouble(), 3.0);
-        QCOMPARE(settings.value("AnnotationStyles/StorageTest/strokeColor").value<QColor>(), QColor(Qt::blue));
-    }
-    QVERIFY(PDFAnnotationStyleSettings::getStyle("StorageTest", defaultStyle) == style);
+    // Without a storage nothing is stored, every style is its default
+    QVERIFY(!PDFAnnotationStyleSettings::getStorage());
+    PDFAnnotationStyleSettings::setStyle(PDFAnnotationStyleSettings::STYLE_SHAPE, style);
     QCOMPARE(storage.writeCount, 3);
+    QVERIFY(PDFAnnotationStyleSettings::getStyle(PDFAnnotationStyleSettings::STYLE_SHAPE, defaultStyle) == defaultStyle);
 }
 
-void AnnotationToolsTest::styleWindowDisabled()
-{
-    TwoSquares squares;
-    ToolsFixture fixture(squares.document);
-    PDFCreateLineTypeTool* line = fixture.addTool(new PDFCreateLineTypeTool(fixture.proxy(), &fixture.tools, PDFCreateLineTypeTool::Type::Rectangle, nullptr, &fixture.tools));
-    PDFCreateHighlightTextTool* highlight = fixture.addTool(new PDFCreateHighlightTextTool(fixture.proxy(), &fixture.tools, nullptr, &fixture.tools));
-
-    {
-        StyleWindowGuard windowGuard(false);
-        QVERIFY(!PDFAnnotationStyleManager::isStyleWindowEnabled());
-
-        fixture.tools.setActiveTool(line);
-        QVERIFY(line->isActive());
-        QVERIFY(!line->getStyleManager()->isStyleWindowShown());
-        QCOMPARE(AnnotationToolsTestHelper::countVisibleStyleWindows(&fixture.widget), 0);
-
-        fixture.tools.setActiveTool(highlight);
-        QVERIFY(!highlight->getStyleManager()->isStyleWindowShown());
-        QCOMPARE(AnnotationToolsTestHelper::countVisibleStyleWindows(&fixture.widget), 0);
-        fixture.tools.setActiveTool(nullptr);
-    }
-
-    // The old applications show the window
-    QVERIFY(PDFAnnotationStyleManager::isStyleWindowEnabled());
-    fixture.tools.setActiveTool(line);
-    QVERIFY(line->getStyleManager()->isStyleWindowShown());
-    QCOMPARE(AnnotationToolsTestHelper::countVisibleStyleWindows(&fixture.widget), 1);
-    fixture.tools.setActiveTool(nullptr);
-    QVERIFY(!line->getStyleManager()->isStyleWindowShown());
-    QCOMPARE(AnnotationToolsTestHelper::countVisibleStyleWindows(&fixture.widget), 0);
-}
-
-void AnnotationToolsTest::delegatedCreation()
+void AnnotationToolsTest::creationRequests()
 {
     using Request = PDFAnnotationCreationRequest;
-
-    StyleWindowGuard windowGuard(false);
-    DialogWatcher watcher;
 
     TwoSquares squares;
     ToolsFixture fixture(squares.document);
     PDFDrawWidgetProxy* proxy = fixture.proxy();
     PDFToolManager* tools = &fixture.tools;
-    QVERIFY(!tools->isUserInterfaceDelegated());
-    tools->setUserInterfaceDelegated(true);
-    QVERIFY(tools->isUserInterfaceDelegated());
     QSignalSpy requests(tools, &PDFToolManager::annotationCreationRequested);
 
     // Sticky note - the point and the icon
-    PDFCreateStickyNoteTool* sticky = fixture.addTool(new PDFCreateStickyNoteTool(proxy, tools, nullptr, tools));
+    PDFCreateStickyNoteTool* sticky = fixture.addTool(new PDFCreateStickyNoteTool(proxy, tools, tools));
     sticky->setIcon(TextAnnotationIcon::Help);
     tools->setActiveTool(sticky);
     fixture.click(fixture.device(QPointF(230, 80)));
@@ -922,52 +743,28 @@ void AnnotationToolsTest::delegatedCreation()
     QCOMPARE(request.pageReference, squares.page);
     QVERIFY(AnnotationToolsTestHelper::fuzzyCompare(request.point, QPointF(230, 80)));
     QCOMPARE(request.icon, TextAnnotationIcon::Help);
-    QVERIFY(!sticky->isActive());
+    QVERIFY(sticky->isActive());
 
-    // Free text - the rectangle and the style
-    PDFCreateFreeTextTool* freeText = fixture.addTool(new PDFCreateFreeTextTool(proxy, tools, nullptr, tools));
-    PDFFreeTextStyle style;
-    style.fontSize = 14.0;
-    style.textColor = Qt::blue;
-    freeText->setFreeTextStyle(style);
-    freeText->setAutoResizeToContents(false);
-    tools->setActiveTool(freeText);
-    fixture.click(fixture.device(QPointF(200, 20)));
-    fixture.click(fixture.device(QPointF(280, 120)));
-    QCOMPARE(requests.count(), 2);
-    request = requests.at(1).at(0).value<Request>();
-    QCOMPARE(request.kind, Request::Kind::FreeText);
-    QCOMPARE(request.pageReference, squares.page);
-    QVERIFY(AnnotationToolsTestHelper::fuzzyCompare(request.rectangle, QRectF(QPointF(200, 20), QPointF(280, 120))));
-    QCOMPARE(request.freeTextStyle.fontSize, 14.0);
-    QCOMPARE(request.freeTextStyle.textColor, QColor(Qt::blue));
-    QVERIFY(!request.autoResizeToContents);
-    QVERIFY(!freeText->isActive());
-
-    // Hyperlink - the rectangle and the highlight mode
-    PDFCreateHyperlinkTool* hyperlink = fixture.addTool(new PDFCreateHyperlinkTool(proxy, tools, nullptr, tools));
-    hyperlink->setHighlightMode(LinkHighlightMode::Invert);
+    // Hyperlink - the rectangle
+    PDFCreateHyperlinkTool* hyperlink = fixture.addTool(new PDFCreateHyperlinkTool(proxy, tools, tools));
     tools->setActiveTool(hyperlink);
+    QVERIFY(!sticky->isActive());
     fixture.click(fixture.device(QPointF(20, 200)));
     fixture.click(fixture.device(QPointF(120, 260)));
-    QCOMPARE(requests.count(), 3);
-    request = requests.at(2).at(0).value<Request>();
+    QCOMPARE(requests.count(), 2);
+    request = requests.at(1).at(0).value<Request>();
     QCOMPARE(request.kind, Request::Kind::Hyperlink);
+    QCOMPARE(request.pageReference, squares.page);
     QVERIFY(AnnotationToolsTestHelper::fuzzyCompare(request.rectangle, QRectF(QPointF(20, 200), QPointF(120, 260))));
-    QCOMPARE(request.highlightMode, LinkHighlightMode::Invert);
-    QVERIFY(!hyperlink->isActive());
 
     // An empty rectangle asks for nothing, the tool stays active
-    tools->setActiveTool(hyperlink);
     fixture.click(fixture.device(QPointF(60, 220)));
     fixture.click(fixture.device(QPointF(60, 220)));
-    QCOMPARE(requests.count(), 3);
+    QCOMPARE(requests.count(), 2);
     QVERIFY(hyperlink->isActive());
     tools->setActiveTool(nullptr);
 
-    // No dialog has appeared and nothing has been created - the application creates the annotations
-    QCOMPARE(watcher.dialogs, 0);
-    QCOMPARE(watcher.popups, 0);
+    // Nothing has been created - the application creates the annotations
     QCOMPARE(fixture.modificationCount, 0);
 
     // The tool is deleted later by the receiver of its request
@@ -975,37 +772,19 @@ void AnnotationToolsTest::delegatedCreation()
     QPointer<PDFCreateStickyNoteTool> stickyGuard(sticky);
     tools->setActiveTool(sticky);
     fixture.click(fixture.device(QPointF(230, 120)));
-    QCOMPARE(requests.count(), 4);
+    QCOMPARE(requests.count(), 3);
     QTRY_VERIFY(stickyGuard.isNull());
-
-    // Without the delegation the tool shows its own dialog (the old applications)
-    tools->setUserInterfaceDelegated(false);
-    PDFCreateStickyNoteTool* oldSticky = fixture.addTool(new PDFCreateStickyNoteTool(proxy, tools, nullptr, tools));
-    tools->setActiveTool(oldSticky);
-    fixture.click(fixture.device(QPointF(230, 80)));
-    QCOMPARE(watcher.dialogs, 1);
-    QCOMPARE(requests.count(), 4);
-    QCOMPARE(fixture.modificationCount, 0);
-    QVERIFY(oldSticky->isActive());
-    tools->setActiveTool(nullptr);
 }
 
-void AnnotationToolsTest::delegatedManagerUi()
+void AnnotationToolsTest::managerRequests()
 {
-    DialogWatcher watcher;
-
     PDFDocumentBuilder builder;
     const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
     const PDFObjectReference first = builder.createAnnotationSquare(page, QRectF(50, 50, 60, 40), 1.0, Qt::yellow, Qt::black, "First", "Subject", "First contents");
     const PDFObjectReference second = builder.createAnnotationSquare(page, QRectF(150, 150, 40, 40), 1.0, Qt::green, Qt::black, "Second", "Subject", "Second contents");
-    const PDFObjectReference hidden = builder.createAnnotationSquare(page, QRectF(220, 40, 30, 30), 1.0, Qt::green, Qt::black, "Hidden", "Subject", "Hidden contents");
-    AnnotationToolsTestHelper::setFlags(builder, hidden, PDFAnnotation::Hidden);
     ToolsFixture fixture(builder.build());
     PDFWidgetAnnotationManager& annotations = fixture.annotations;
 
-    QVERIFY(!annotations.isUserInterfaceDelegated());
-    annotations.setUserInterfaceDelegated(true);
-    QVERIFY(annotations.isUserInterfaceDelegated());
     QSignalSpy menus(&annotations, &PDFWidgetAnnotationManager::menuRequested);
     QSignalSpy popups(&annotations, &PDFWidgetAnnotationManager::popupRequested);
     QSignalSpy properties(&annotations, &PDFWidgetAnnotationManager::propertiesRequested);
@@ -1051,38 +830,13 @@ void AnnotationToolsTest::delegatedManagerUi()
     QCOMPARE(popups.at(0).at(0).value<PDFObjectReference>(), second);
     QCOMPARE(popups.at(0).at(1).value<PDFObjectReference>(), page);
 
-    // Menu of a list (Notes): a hidden annotation cannot be selected
-    annotations.showAnnotationMenu(hidden, page, QPoint(10, 20));
-    QCOMPARE(menus.count(), 3);
-    request = menus.at(2).at(0).value<PDFAnnotationMenuRequest>();
-    QCOMPARE(request.kind, PDFAnnotationMenuRequest::Kind::Unselectable);
-    QCOMPARE(request.annotation, hidden);
-    QCOMPARE(request.pageReference, page);
-    QCOMPARE(request.globalPosition, QPoint(10, 20));
-    QVERIFY(!annotations.hasSelection());
-
-    annotations.showAnnotationMenu(second, page, QPoint(30, 40));
-    QCOMPARE(menus.count(), 4);
-    request = menus.at(3).at(0).value<PDFAnnotationMenuRequest>();
-    QCOMPARE(request.kind, PDFAnnotationMenuRequest::Kind::Selection);
-    QCOMPARE(request.annotation, second);
-    QVERIFY(annotations.isAnnotationSelected(second));
-
-    // No menu and no dialog of the manager has appeared
-    QCOMPARE(watcher.popups, 0);
-    QCOMPARE(watcher.dialogs, 0);
+    QCOMPARE(menus.count(), 2);
     QCOMPARE(fixture.modificationCount, 0);
 
     // An empty place of a page - the menu of the selection, while something can be selected
     QApplication::clipboard()->clear();
     annotations.clearSelection();
     QCOMPARE(annotations.getMenuRequest(fixture.device(QPointF(280, 280))).kind, PDFAnnotationMenuRequest::Kind::Selection);
-
-    // Without the delegation the manager shows its own menu (the old applications)
-    annotations.setUserInterfaceDelegated(false);
-    fixture.rightClick(firstPosition);
-    QCOMPARE(watcher.popups, 1);
-    QCOMPARE(menus.count(), 4);
 }
 
 void AnnotationToolsTest::menuRequestContext()
@@ -1095,7 +849,6 @@ void AnnotationToolsTest::menuRequestContext()
     const PDFObjectReference freeText = builder.createAnnotationFreeText(page, QRectF(180, 20, 100, 40), "Free text", "Subject", "Contents", PDFFreeTextStyle(), false);
     ToolsFixture fixture(builder.build());
     PDFWidgetAnnotationManager& annotations = fixture.annotations;
-    annotations.setUserInterfaceDelegated(true);
     QSignalSpy menus(&annotations, &PDFWidgetAnnotationManager::menuRequested);
     QApplication::clipboard()->clear();
 
@@ -1199,13 +952,9 @@ void AnnotationToolsTest::readOnlyManager()
     annotations.cutSelectedAnnotations();
     annotations.setSelectedAnnotationsColor(Qt::blue);
     annotations.setSelectedAnnotationsFillColor(Qt::blue);
-    annotations.setSelectedAnnotationsOpacity(0.5);
     annotations.rotateSelectedAnnotations(90.0);
     QVERIFY(!annotations.setAnnotationsHidden({ squares.first }, true));
     QVERIFY(!annotations.deleteAnnotations({ squares.first }));
-    QVERIFY(!annotations.addAnnotationReply(squares.first, "Reply"));
-    QVERIFY(!annotations.setAnnotationRectangle(squares.first, QRectF(10, 10, 20, 20)));
-    annotations.copySelectedAnnotationsToPages({ 0 });
     QCOMPARE(fixture.modificationCount, 0);
 
     // The copy works, the paste does not
@@ -1308,7 +1057,7 @@ void AnnotationToolsTest::deleteAnnotationsOneStep()
 
 void AnnotationToolsTest::viewColorsSelection()
 {
-    // Defaults are the colors of the old applications, also of a view, which sets only the colors of step 3
+    // The defaults of a view, which sets only some of the colors
     const PDFViewColors defaults = PDFViewColors::getDefaultColors();
     const PDFViewColors constructed;
     for (const PDFViewColors& colors : { defaults, constructed })
@@ -1316,10 +1065,9 @@ void AnnotationToolsTest::viewColorsSelection()
         QCOMPARE(colors.annotationSelection, QColor(0, 120, 215));
         QCOMPARE(colors.annotationHandle, QColor(Qt::white));
         QCOMPARE(colors.annotationPoint, QColor(220, 0, 0));
-        QCOMPARE(colors.annotationPointActive, QColor(Qt::white));
         QCOMPARE(colors.rubberBand, QColor(0, 120, 215));
         QCOMPARE(colors.snapMarker, QColor(0, 160, 0));
-        QVERIFY(!colors.lockBadge.isValid());
+        QVERIFY(colors.lockBadge.isValid());
     }
 
     PDFDocumentBuilder builder;
@@ -1329,8 +1077,8 @@ void AnnotationToolsTest::viewColorsSelection()
     PDFDrawWidgetProxy* proxy = fixture.proxy();
     fixture.annotations.setSelectedAnnotations({ polygon });
 
-    // Old colors
-    QVERIFY(!proxy->hasViewColors());
+    // Default colors
+    QCOMPARE(proxy->getViewColors(), defaults);
     QImage image = fixture.drawMarkers();
     QVERIFY(ToolsFixture::countColor(image, QColor(0, 120, 215)) > 0);
     QVERIFY(ToolsFixture::countColor(image, QColor(220, 0, 0)) > 0);
@@ -1342,7 +1090,7 @@ void AnnotationToolsTest::viewColorsSelection()
     colors.annotationHandle = QColor(250, 240, 20);
     colors.rubberBand = QColor(40, 40, 250);
     proxy->setViewColors(colors);
-    QVERIFY(proxy->hasViewColors());
+    QCOMPARE(proxy->getViewColors(), colors);
     image = fixture.drawMarkers();
     QVERIFY(ToolsFixture::countColor(image, QColor(200, 30, 90)) > 0);
     QVERIFY(ToolsFixture::countColor(image, QColor(10, 180, 40)) > 0);
@@ -1360,8 +1108,8 @@ void AnnotationToolsTest::viewColorsSelection()
     QVERIFY(ToolsFixture::countColor(image, QColor(40, 40, 250)) > 0);
     QVERIFY(fixture.annotationKey(Qt::Key_Escape));
 
-    // Back to the old colors
-    proxy->resetViewColors();
+    // Back to the default colors
+    proxy->setViewColors(defaults);
     fixture.annotations.setSelectedAnnotations({ polygon });
     image = fixture.drawMarkers();
     QVERIFY(ToolsFixture::countColor(image, QColor(0, 120, 215)) > 0);
@@ -1380,14 +1128,11 @@ void AnnotationToolsTest::lockBadge()
     ToolsFixture fixture(builder.build());
     const QColor badge(255, 0, 255);
 
-    // No badge by default (the old applications)
-    fixture.annotations.setSelectedAnnotations({ locked });
-    QCOMPARE(ToolsFixture::countColor(fixture.drawMarkers(), badge), 0);
-
-    // The color of the badge turns it on
+    // The badge has the colors of the view
     PDFViewColors colors = PDFViewColors::getDefaultColors();
     colors.lockBadge = badge;
     fixture.proxy()->setViewColors(colors);
+    fixture.annotations.setSelectedAnnotations({ locked });
     QVERIFY(ToolsFixture::countColor(fixture.drawMarkers(), badge) > 20);
 
     fixture.annotations.setSelectedAnnotations({ readOnly });
@@ -1405,10 +1150,9 @@ void AnnotationToolsTest::lockBadge()
     QVERIFY(ToolsFixture::countColor(fixture.drawMarkers(), badge) > 20);
 }
 
-void AnnotationToolsTest::designSelectionLook()
+void AnnotationToolsTest::selectionLook()
 {
-    // The look of the design of the new application (Figma 1015:17319, 1017:17699, 1018:18079,
-    // 1018:18584, 1026:21979) against the look of the old applications
+    // The look of the design (Figma 1015:17319, 1017:17699, 1018:18079, 1018:18584, 1026:21979)
     PDFDocumentBuilder builder;
     const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
     const PDFObjectReference square = builder.createAnnotationSquare(page, QRectF(50, 150, 100, 60), 1.0, Qt::yellow, Qt::black, "Square", "Subject", "Contents");
@@ -1428,7 +1172,6 @@ void AnnotationToolsTest::designSelectionLook()
     colors.annotationSelection = selection;
     colors.annotationHandle = handle;
     colors.annotationPoint = point;
-    colors.annotationPointActive = handle;
     colors.rubberBand = rubberBand;
     colors.lockBadge = badge;
     colors.lockBadgeBorder = badgeBorder;
@@ -1440,13 +1183,10 @@ void AnnotationToolsTest::designSelectionLook()
     const QColor infoShadow(255, 0, 0);
     colors.infoShadow = infoShadow;
     fixture.proxy()->setViewColors(colors);
-    QVERIFY(!annotations.isDesignSelectionLook());
 
     const QRectF frame = fixture.pageToDevice().mapRect(QRectF(50, 150, 100, 60)).normalized();
     const QPoint center = frame.center().toPoint();
     const QPoint rotationNear(qRound(frame.center().x()), qRound(frame.top() - 15.0));
-    const QPoint rotationOld(qRound(frame.center().x()), qRound(frame.top() - 26.0));
-    const QPoint rotationFar(qRound(frame.center().x()), qRound(frame.top() - 32.0));
     // The design: the frame 4 px outside of the annotation (1015:17767), the rotation handle 22 above it
     const QRectF designFrame = frame.adjusted(-4.0, -4.0, 4.0, 4.0);
     const QPoint rotationDesign(qRound(frame.center().x()), qRound(designFrame.top() - 22.0));
@@ -1469,24 +1209,10 @@ void AnnotationToolsTest::designSelectionLook()
         return gaps;
     };
 
-    // The old look: the fill 12 %, the rotation handle 5 at the distance 24, a point filled by its color
+    // The fill 6 %, the rotation handle 12 at the distance 22, a point filled by the
+    // handle color with the outline of the point color
     annotations.setSelectedAnnotations({ square });
     QImage image = fixture.drawMarkers();
-    QVERIFY(stemGaps(image) > 0);
-    QVERIFY(qAbs(image.pixelColor(center).alpha() - 31) <= 4);
-    QVERIFY(!annotations.isInteractionAt(rotationNear, Qt::NoModifier));
-    QVERIFY(annotations.isInteractionAt(rotationOld, Qt::NoModifier));
-
-    annotations.setSelectedAnnotations({ polygon });
-    image = fixture.drawMarkers();
-    QCOMPARE(image.pixelColor(fixture.device(QPointF(30, 30))).rgb(), point.rgb());
-
-    // The design: the fill 6 %, the rotation handle 12 at the distance 22, a point filled by the
-    // handle color with the outline of the point color
-    annotations.setDesignSelectionLook(true);
-    QVERIFY(annotations.isDesignSelectionLook());
-    annotations.setSelectedAnnotations({ square });
-    image = fixture.drawMarkers();
     QCOMPARE(stemGaps(image), 0);
     QVERIFY(qAbs(image.pixelColor(center).alpha() - 15) <= 4);
     QVERIFY(annotations.isInteractionAt(rotationDesign, Qt::NoModifier));
@@ -1591,8 +1317,10 @@ void AnnotationToolsTest::selectTextPassThrough()
     const QPoint onFirst = fixture.device(QPointF(80, 70));
     const QPoint emptyPlace = fixture.device(QPointF(250, 30));
 
-    // Off (the old applications): the tool takes the press, nothing is selected
-    QVERIFY(!textTool->isAnnotationsSelectable());
+    // Off (a text markup tool of the application is active): the tool takes the press,
+    // nothing is selected
+    QVERIFY(textTool->isAnnotationsSelectable());
+    textTool->setAnnotationsSelectable(false);
     fixture.click(onFirst);
     QVERIFY(!annotations.hasSelection());
 
@@ -1646,81 +1374,15 @@ void AnnotationToolsTest::selectTextPassThrough()
     QVERIFY(std::find(remaining.cbegin(), remaining.cend(), squares.second) == remaining.cend());
     QVERIFY(textTool->isActive());
 
-    // Off again: Escape turns the tool off (the old applications)
+    // Off again: Escape turns the tool off
     textTool->setAnnotationsSelectable(false);
     fixture.key(Qt::Key_Escape);
     QVERIFY(!textTool->isActive());
 }
 
-void AnnotationToolsTest::actionGroupsOfOldApplications()
-{
-    // The old applications choose the variants by the actions of the groups - unchanged
-    StyleWindowGuard windowGuard(false);
-
-    // The groups outlive the tools (the action manager of the old applications)
-    QActionGroup stickyGroup(nullptr);
-    QActionGroup stampGroup(nullptr);
-    QActionGroup highlightGroup(nullptr);
-    QActionGroup linkGroup(nullptr);
-
-    TwoSquares squares;
-    ToolsFixture fixture(squares.document);
-    PDFDrawWidgetProxy* proxy = fixture.proxy();
-    PDFToolManager* tools = &fixture.tools;
-
-    auto addAction = [](QActionGroup* group, int data)
-    {
-        QAction* action = new QAction(group);
-        action->setCheckable(true);
-        action->setData(data);
-        group->addAction(action);
-        return action;
-    };
-
-    addAction(&stickyGroup, int(TextAnnotationIcon::Comment));
-    QAction* keyAction = addAction(&stickyGroup, int(TextAnnotationIcon::Key));
-    PDFCreateStickyNoteTool* sticky = fixture.addTool(new PDFCreateStickyNoteTool(proxy, tools, &stickyGroup, tools));
-    keyAction->trigger();
-    QVERIFY(sticky->isActive());
-    QCOMPARE(sticky->getIcon(), TextAnnotationIcon::Key);
-    tools->setActiveTool(nullptr);
-    QVERIFY(!keyAction->isChecked());
-
-    QAction* draftAction = addAction(&stampGroup, int(Stamp::Draft));
-    QAction* invalidAction = addAction(&stampGroup, 1000);
-    PDFCreateStampTool* stamp = fixture.addTool(new PDFCreateStampTool(proxy, tools, &stampGroup, tools));
-    draftAction->trigger();
-    QVERIFY(stamp->isActive());
-    QCOMPARE(stamp->getStamp(), Stamp::Draft);
-    invalidAction->trigger();
-    QCOMPARE(stamp->getStamp(), Stamp::Draft);
-    tools->setActiveTool(nullptr);
-    QVERIFY(!draftAction->isChecked() && !invalidAction->isChecked());
-
-    QAction* squigglyAction = addAction(&highlightGroup, int(AnnotationType::Squiggly));
-    PDFCreateHighlightTextTool* highlight = fixture.addTool(new PDFCreateHighlightTextTool(proxy, tools, &highlightGroup, tools));
-    squigglyAction->trigger();
-    QVERIFY(highlight->isActive());
-    QCOMPARE(highlight->getAnnotationType(), AnnotationType::Squiggly);
-    tools->setActiveTool(nullptr);
-
-    QAction* fitHAction = addAction(&linkGroup, int(DestinationType::FitH));
-    fitHAction->setProperty("inheritZoom", true);
-    PDFCreateInDocumentHyperlinkTool* pageLink = fixture.addTool(new PDFCreateInDocumentHyperlinkTool(proxy, tools, &linkGroup, tools));
-    fitHAction->trigger();
-    QVERIFY(pageLink->isActive());
-    QCOMPARE(pageLink->getDestinationType(), DestinationType::FitH);
-    QVERIFY(pageLink->isInheritZoom());
-    tools->setActiveTool(nullptr);
-    QCOMPARE(fixture.modificationCount, 0);
-}
-
 void AnnotationToolsTest::persistentCreationTools()
 {
     using Request = PDFAnnotationCreationRequest;
-
-    StyleWindowGuard windowGuard(false);
-    DialogWatcher watcher;
 
     PDFDocumentBuilder builder;
     const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
@@ -1729,56 +1391,46 @@ void AnnotationToolsTest::persistentCreationTools()
     PDFToolManager* tools = &fixture.tools;
     QSignalSpy activeToolChanges(tools, &PDFToolManager::activeToolChanged);
 
-    // Off (the old applications): the tool is turned off after one annotation
-    QVERIFY(!tools->isCreationToolsPersistent());
-    PDFCreateEllipseTool* ellipse = fixture.addTool(new PDFCreateEllipseTool(proxy, tools, nullptr, tools));
-    tools->setActiveTool(ellipse);
-    fixture.click(fixture.device(QPointF(20, 20)));
-    fixture.click(fixture.device(QPointF(60, 50)));
-    QCOMPARE(fixture.modificationCount, 1);
-    QVERIFY(!ellipse->isActive());
-
-    // On: the ellipse stays active, a second ellipse is created, Escape turns it off
-    tools->setCreationToolsPersistent(true);
-    QVERIFY(tools->isCreationToolsPersistent());
+    // The ellipse stays active, a second ellipse is created, Escape turns the tool off
+    PDFCreateEllipseTool* ellipse = fixture.addTool(new PDFCreateEllipseTool(proxy, tools, tools));
     tools->setActiveTool(ellipse);
     activeToolChanges.clear();
     fixture.click(fixture.device(QPointF(20, 80)));
     fixture.click(fixture.device(QPointF(60, 110)));
-    QCOMPARE(fixture.modificationCount, 2);
+    QCOMPARE(fixture.modificationCount, 1);
     QVERIFY(ellipse->isActive());
     fixture.click(fixture.device(QPointF(20, 140)));
     fixture.click(fixture.device(QPointF(60, 170)));
-    QCOMPARE(fixture.modificationCount, 3);
+    QCOMPARE(fixture.modificationCount, 2);
     QVERIFY(ellipse->isActive());
     QCOMPARE(activeToolChanges.count(), 0);
     fixture.key(Qt::Key_Escape);
     QVERIFY(!ellipse->isActive());
-    QCOMPARE(fixture.pageAnnotations().size(), size_t(3));
+    QCOMPARE(fixture.pageAnnotations().size(), size_t(2));
 
     // Line - the pick tool starts again (the second line has its own two points)
-    PDFCreateLineTypeTool* line = fixture.addTool(new PDFCreateLineTypeTool(proxy, tools, PDFCreateLineTypeTool::Type::Line, nullptr, tools));
+    PDFCreateLineTypeTool* line = fixture.addTool(new PDFCreateLineTypeTool(proxy, tools, PDFCreateLineTypeTool::Type::Line, tools));
     tools->setActiveTool(line);
     fixture.click(fixture.device(QPointF(100, 20)));
     fixture.click(fixture.device(QPointF(140, 20)));
-    QCOMPARE(fixture.modificationCount, 4);
+    QCOMPARE(fixture.modificationCount, 3);
     QVERIFY(line->isActive());
     fixture.click(fixture.device(QPointF(100, 60)));
-    QCOMPARE(fixture.modificationCount, 4);
+    QCOMPARE(fixture.modificationCount, 3);
     fixture.click(fixture.device(QPointF(140, 60)));
-    QCOMPARE(fixture.modificationCount, 5);
+    QCOMPARE(fixture.modificationCount, 4);
     QVERIFY(line->isActive());
 
     // Rectangle
-    PDFCreateLineTypeTool* rectangle = fixture.addTool(new PDFCreateLineTypeTool(proxy, tools, PDFCreateLineTypeTool::Type::Rectangle, nullptr, tools));
+    PDFCreateLineTypeTool* rectangle = fixture.addTool(new PDFCreateLineTypeTool(proxy, tools, PDFCreateLineTypeTool::Type::Rectangle, tools));
     tools->setActiveTool(rectangle);
     fixture.click(fixture.device(QPointF(100, 100)));
     fixture.click(fixture.device(QPointF(130, 120)));
-    QCOMPARE(fixture.modificationCount, 6);
+    QCOMPARE(fixture.modificationCount, 5);
     QVERIFY(rectangle->isActive());
 
     // Freehand curve - two strokes
-    PDFCreateFreehandCurveTool* freehand = fixture.addTool(new PDFCreateFreehandCurveTool(proxy, tools, nullptr, tools));
+    PDFCreateFreehandCurveTool* freehand = fixture.addTool(new PDFCreateFreehandCurveTool(proxy, tools, tools));
     tools->setActiveTool(freehand);
     for (const qreal y : { 200.0, 240.0 })
     {
@@ -1788,64 +1440,23 @@ void AnnotationToolsTest::persistentCreationTools()
         fixture.mouse(QEvent::MouseMove, fixture.device(QPointF(200, y + 10)), Qt::NoButton, Qt::LeftButton);
         fixture.mouse(QEvent::MouseButtonRelease, fixture.device(QPointF(220, y + 15)), Qt::LeftButton, Qt::NoButton);
     }
-    QCOMPARE(fixture.modificationCount, 8);
+    QCOMPARE(fixture.modificationCount, 7);
     QVERIFY(freehand->isActive());
 
     // Stamp
-    PDFCreateStampTool* stamp = fixture.addTool(new PDFCreateStampTool(proxy, tools, nullptr, tools));
+    PDFCreateStampTool* stamp = fixture.addTool(new PDFCreateStampTool(proxy, tools, tools));
     stamp->setStamp(Stamp::Draft);
     tools->setActiveTool(stamp);
     fixture.click(fixture.device(QPointF(250, 30)));
     fixture.click(fixture.device(QPointF(250, 130)));
-    QCOMPARE(fixture.modificationCount, 10);
+    QCOMPARE(fixture.modificationCount, 9);
     QVERIFY(stamp->isActive());
     tools->setActiveTool(nullptr);
 
-    // Link to a page: the link rectangle, the target page, the tool is active again for the next link
-    PDFCreateInDocumentHyperlinkTool* pageLink = fixture.addTool(new PDFCreateInDocumentHyperlinkTool(proxy, tools, nullptr, tools));
-    pageLink->setDestinationType(DestinationType::Fit);
-    tools->setActiveTool(pageLink);
-    for (int i = 0; i < 2; ++i)
-    {
-        const qreal x = 20.0 + i * 50.0;
-        fixture.click(fixture.device(QPointF(x, 260)));
-        fixture.click(fixture.device(QPointF(x + 30, 280)));
-        QCOMPARE(tools->getActiveTool(), tools->getPredefinedTool(PDFToolManager::PickPageTool));
-
-        // The pick tool updates its point only after the mouse has moved (another place each time)
-        fixture.click(fixture.device(QPointF(150 + i * 20, 150)));
-        QCOMPARE(fixture.modificationCount, 11 + i);
-        QCOMPARE(tools->getActiveTool(), pageLink);
-    }
-
-    // An empty target rectangle (FitR) creates nothing, the tool stays for the next link
-    pageLink->setDestinationType(DestinationType::FitR);
-    fixture.click(fixture.device(QPointF(200, 260)));
-    fixture.click(fixture.device(QPointF(230, 280)));
-    QCOMPARE(tools->getActiveTool(), tools->getPredefinedTool(PDFToolManager::PickRectangleTool));
-    fixture.click(fixture.device(QPointF(150, 150)));
-    fixture.click(fixture.device(QPointF(150, 150)));
-    QCOMPARE(fixture.modificationCount, 12);
-    QCOMPARE(tools->getActiveTool(), pageLink);
-    fixture.key(Qt::Key_Escape);
-    QVERIFY(!tools->getActiveTool());
-
-    // Off again: the link to a page ends after its target (the old applications)
-    tools->setCreationToolsPersistent(false);
-    pageLink->setDestinationType(DestinationType::Fit);
-    tools->setActiveTool(pageLink);
-    fixture.click(fixture.device(QPointF(20, 230)));
-    fixture.click(fixture.device(QPointF(50, 250)));
-    fixture.click(fixture.device(QPointF(150, 150)));
-    QCOMPARE(fixture.modificationCount, 13);
-    QVERIFY(!tools->getActiveTool());
-    tools->setCreationToolsPersistent(true);
-
-    // Delegated creation: each place is one request, the tool stays active
-    tools->setUserInterfaceDelegated(true);
+    // The requests of the application: each place is one request, the tool stays active
     QSignalSpy requests(tools, &PDFToolManager::annotationCreationRequested);
 
-    PDFCreateStickyNoteTool* sticky = fixture.addTool(new PDFCreateStickyNoteTool(proxy, tools, nullptr, tools));
+    PDFCreateStickyNoteTool* sticky = fixture.addTool(new PDFCreateStickyNoteTool(proxy, tools, tools));
     tools->setActiveTool(sticky);
     fixture.click(fixture.device(QPointF(280, 200)));
     fixture.click(fixture.device(QPointF(280, 260)));
@@ -1855,58 +1466,44 @@ void AnnotationToolsTest::persistentCreationTools()
     QCOMPARE(requests.at(1).at(0).value<Request>().pageReference, page);
     QVERIFY(AnnotationToolsTestHelper::fuzzyCompare(requests.at(1).at(0).value<Request>().point, QPointF(280, 260)));
 
-    PDFCreateFreeTextTool* freeText = fixture.addTool(new PDFCreateFreeTextTool(proxy, tools, nullptr, tools));
-    tools->setActiveTool(freeText);
-    fixture.click(fixture.device(QPointF(10, 180)));
-    fixture.click(fixture.device(QPointF(40, 195)));
-    fixture.click(fixture.device(QPointF(10, 200)));
-    fixture.click(fixture.device(QPointF(40, 215)));
-    QCOMPARE(requests.count(), 4);
-    QVERIFY(freeText->isActive());
-    QVERIFY(AnnotationToolsTestHelper::fuzzyCompare(requests.at(3).at(0).value<Request>().rectangle, QRectF(QPointF(10, 200), QPointF(40, 215))));
-
-    PDFCreateHyperlinkTool* hyperlink = fixture.addTool(new PDFCreateHyperlinkTool(proxy, tools, nullptr, tools));
+    PDFCreateHyperlinkTool* hyperlink = fixture.addTool(new PDFCreateHyperlinkTool(proxy, tools, tools));
     tools->setActiveTool(hyperlink);
     fixture.click(fixture.device(QPointF(60, 180)));
     fixture.click(fixture.device(QPointF(90, 195)));
     fixture.click(fixture.device(QPointF(60, 200)));
     fixture.click(fixture.device(QPointF(90, 215)));
-    QCOMPARE(requests.count(), 6);
+    QCOMPARE(requests.count(), 4);
     QVERIFY(hyperlink->isActive());
+    QVERIFY(AnnotationToolsTestHelper::fuzzyCompare(requests.at(3).at(0).value<Request>().rectangle, QRectF(QPointF(60, 200), QPointF(90, 215))));
 
     // A receiver deleting the tool from its request - the tool is not touched any more
     QObject::connect(tools, &PDFToolManager::annotationCreationRequested, hyperlink, &QObject::deleteLater);
     QPointer<PDFCreateHyperlinkTool> hyperlinkGuard(hyperlink);
     fixture.click(fixture.device(QPointF(60, 230)));
     fixture.click(fixture.device(QPointF(90, 245)));
-    QCOMPARE(requests.count(), 7);
+    QCOMPARE(requests.count(), 5);
     QTRY_VERIFY(hyperlinkGuard.isNull());
     QVERIFY(!tools->getActiveTool());
 
-    // A receiver deleting the tool later from the modification of the document (no delegation)
-    tools->setUserInterfaceDelegated(false);
+    // A receiver deleting the tool later from the modification of the document
     QObject::connect(tools, &PDFToolManager::documentModified, stamp, &QObject::deleteLater);
     QPointer<PDFCreateStampTool> stampGuard(stamp);
     tools->setActiveTool(stamp);
     fixture.click(fixture.device(QPointF(250, 200)));
-    QCOMPARE(fixture.modificationCount, 14);
+    QCOMPARE(fixture.modificationCount, 10);
     QTRY_VERIFY(stampGuard.isNull());
     QVERIFY(!tools->getActiveTool());
     fixture.target()->grab();
-
-    QCOMPARE(watcher.dialogs, 0);
-    QCOMPARE(watcher.popups, 0);
 }
 
 void AnnotationToolsTest::toolDestroyedWhileActive()
 {
-    StyleWindowGuard windowGuard(false);
     TwoSquares squares;
     ToolsFixture fixture(squares.document);
     PDFToolManager* tools = &fixture.tools;
     QSignalSpy activeToolChanges(tools, &PDFToolManager::activeToolChanged);
 
-    PDFCreateEllipseTool* ellipse = fixture.addTool(new PDFCreateEllipseTool(fixture.proxy(), tools, nullptr, tools));
+    PDFCreateEllipseTool* ellipse = fixture.addTool(new PDFCreateEllipseTool(fixture.proxy(), tools, tools));
     tools->setActiveTool(ellipse);
     QCOMPARE(activeToolChanges.count(), 1);
     fixture.click(fixture.device(QPointF(220, 20)));
@@ -1923,7 +1520,7 @@ void AnnotationToolsTest::toolDestroyedWhileActive()
     QVERIFY(fixture.annotations.isAnnotationSelected(squares.first));
 
     // An inactive tool deleted - no notification
-    PDFCreateStampTool* stamp = fixture.addTool(new PDFCreateStampTool(fixture.proxy(), tools, nullptr, tools));
+    PDFCreateStampTool* stamp = fixture.addTool(new PDFCreateStampTool(fixture.proxy(), tools, tools));
     delete stamp;
     QCOMPARE(activeToolChanges.count(), 2);
     tools->setActiveTool(PDFToolManager::SelectTextTool);
@@ -2084,7 +1681,7 @@ void AnnotationToolsTest::noteIconIsMemo()
     }
 }
 
-void AnnotationToolsTest::reviewLinksSelectable()
+void AnnotationToolsTest::reviewLinksSelected()
 {
     // Page 300 x 300: a web link (50, 50, 60, 40), a square (150, 150, 40, 40)
     PDFDocumentBuilder builder;
@@ -2093,10 +1690,8 @@ void AnnotationToolsTest::reviewLinksSelectable()
     const PDFObjectReference square = builder.createAnnotationSquare(page, QRectF(150, 150, 40, 40), 1.0, Qt::yellow, Qt::black, "Square", "Subject", "Contents");
     ToolsFixture fixture(builder.build());
     PDFWidgetAnnotationManager& annotations = fixture.annotations;
-    annotations.setUserInterfaceDelegated(true);
     PDFSelectTextTool* textTool = fixture.tools.getSelectTextTool();
     QVERIFY(textTool);
-    textTool->setLinksClickable(true);
     textTool->setAnnotationsSelectable(true);
     fixture.tools.setActiveTool(PDFToolManager::SelectTextTool);
 
@@ -2105,31 +1700,14 @@ void AnnotationToolsTest::reviewLinksSelectable()
     QSignalSpy properties(&annotations, &PDFWidgetAnnotationManager::propertiesRequested);
     const QPoint onLink = fixture.device(QPointF(80, 70));
 
-    // Off (the old applications): a link is never selected, a click (also with Ctrl) follows it
-    QVERIFY(!annotations.isLinksSelectable());
-    QVERIFY(annotations.getSelectableAnnotationsAt(onLink).empty());
-    fixture.click(onLink, Qt::ControlModifier);
-    QVERIFY(!annotations.hasSelection());
-    fixture.click(onLink);
-    QCOMPARE(followed.count(), 2);
-    followed.clear();
-
-    // On: the link is selectable, a plain click still follows it and does not select it
-    annotations.setLinksSelectable(true);
-    QVERIFY(annotations.isLinksSelectable());
+    // The link is selectable, a plain click follows it and does not select it
     QCOMPARE(annotations.getSelectableAnnotationsAt(onLink), std::vector<PDFObjectReference>({ link }));
 
-    // A plain press on the link is not an interaction of the selection: the text tool
-    // decides by setLinksClickable - off (step 3), it takes the press, nothing is followed
+    // A plain press on the link is not an interaction of the selection
+    fixture.moveTo(onLink);
     QVERIFY(!annotations.isInteractionAt(onLink, Qt::NoModifier));
     QVERIFY(annotations.isInteractionAt(onLink, Qt::ControlModifier));
     QVERIFY(annotations.isInteractionAt(onLink, Qt::AltModifier));
-    textTool->setLinksClickable(false);
-    fixture.click(onLink);
-    QCOMPARE(followed.count(), 0);
-    QVERIFY(!annotations.hasSelection());
-    textTool->setLinksClickable(true);
-
     fixture.click(onLink);
     QCOMPARE(followed.count(), 1);
     QVERIFY(!annotations.hasSelection());
@@ -2192,21 +1770,7 @@ void AnnotationToolsTest::reviewLinksSelectable()
     QCOMPARE(fixture.modificationCount, 1);
     const std::vector<PDFObjectReference> remaining = fixture.pageAnnotations();
     QVERIFY(std::find(remaining.cbegin(), remaining.cend(), link) == remaining.cend());
-
-    // Off again: a selected link leaves the selection, the square stays
-    PDFDocumentBuilder secondBuilder;
-    const PDFObjectReference secondPage = secondBuilder.appendPage(QRectF(0, 0, 300, 300));
-    const PDFObjectReference secondLink = secondBuilder.createAnnotationLink(secondPage, QRectF(50, 50, 60, 40), QStringLiteral("https://example.com/"), LinkHighlightMode::Invert);
-    const PDFObjectReference secondSquare = secondBuilder.createAnnotationSquare(secondPage, QRectF(150, 150, 40, 40), 1.0, Qt::yellow, Qt::black, "Square", "Subject", "Contents");
-    ToolsFixture secondFixture(secondBuilder.build());
-    secondFixture.annotations.setLinksSelectable(true);
-    secondFixture.annotations.setSelectedAnnotations({ secondLink, secondSquare });
-    QCOMPARE(secondFixture.annotations.getSelectedAnnotations().size(), size_t(2));
-    QSignalSpy selectionChanges(&secondFixture.annotations, &PDFWidgetAnnotationManager::selectionChanged);
-    secondFixture.annotations.setLinksSelectable(false);
-    QCOMPARE(secondFixture.annotations.getSelectedAnnotations(), std::vector<PDFObjectReference>({ secondSquare }));
-    QCOMPARE(selectionChanges.count(), 1);
-    Q_UNUSED(square);
+    QVERIFY(std::find(remaining.cbegin(), remaining.cend(), square) != remaining.cend());
 }
 
 void AnnotationToolsTest::reviewLinkDragPans()
@@ -2215,7 +1779,7 @@ void AnnotationToolsTest::reviewLinkDragPans()
     // not selected, pans the page as a drag elsewhere - past the drag distance, from the
     // press on, with the closed hand - and follows nothing; a click (also with a jitter
     // below the distance) follows the link; a drag of a selected link is its drag, not
-    // a pan; the old applications (links not selectable) and Select text do not pan
+    // a pan; Select text does not pan
     PDFDocumentBuilder builder;
     const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
     builder.appendPage(QRectF(0, 0, 300, 300));
@@ -2223,7 +1787,6 @@ void AnnotationToolsTest::reviewLinkDragPans()
     const PDFObjectReference link = builder.createAnnotationLink(page, QRectF(50, 50, 60, 40), QStringLiteral("https://example.com/"), LinkHighlightMode::Invert);
     ToolsFixture fixture(builder.build());
     PDFWidgetAnnotationManager& annotations = fixture.annotations;
-    annotations.setUserInterfaceDelegated(true);
     QVERIFY(!fixture.tools.getActiveTool());
     QSignalSpy followed(&annotations, &PDFWidgetAnnotationManager::actionTriggered);
     QWidget* canvas = fixture.target();
@@ -2239,16 +1802,9 @@ void AnnotationToolsTest::reviewLinkDragPans()
         fixture.mouse(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
     };
 
-    // Old applications: the press over a link stays a press of the link, no pan
-    QPoint onLink = fixture.device(linkPoint);
-    drag(onLink, onLink + offset);
-    QCOMPARE(fixture.device(linkPoint), onLink);
-    QCOMPARE(followed.count(), 0);
-
-    annotations.setLinksSelectable(true);
-
     // Within the drag distance nothing moves, past it the page follows the pointer from
     // the press on with the closed hand; the release follows nothing
+    QPoint onLink = fixture.device(linkPoint);
     fixture.moveTo(onLink);
     fixture.mouse(QEvent::MouseButtonPress, onLink, Qt::LeftButton, Qt::LeftButton);
     fixture.mouse(QEvent::MouseMove, onLink + QPoint(0, -1), Qt::NoButton, Qt::LeftButton);
@@ -2292,7 +1848,6 @@ void AnnotationToolsTest::reviewLinkDragPans()
     // Select text (the links are clickable): a drag from a link neither pans nor selects
     PDFSelectTextTool* textTool = fixture.tools.getSelectTextTool();
     QVERIFY(textTool);
-    textTool->setLinksClickable(true);
     textTool->setAnnotationsSelectable(true);
     fixture.tools.setActiveTool(PDFToolManager::SelectTextTool);
     drag(onLink, onLink + offset);
@@ -2323,10 +1878,8 @@ void AnnotationToolsTest::reviewLinksMovable()
     AnnotationToolsTestHelper::setFlags(builder, locked, PDFAnnotation::Locked);
     ToolsFixture fixture(builder.build());
     PDFWidgetAnnotationManager& annotations = fixture.annotations;
-    annotations.setUserInterfaceDelegated(true);
     PDFSelectTextTool* textTool = fixture.tools.getSelectTextTool();
     QVERIFY(textTool);
-    textTool->setLinksClickable(true);
     textTool->setAnnotationsSelectable(true);
     fixture.tools.setActiveTool(PDFToolManager::SelectTextTool);
     PDFViewColors colors = PDFViewColors::getDefaultColors();
@@ -2354,18 +1907,26 @@ void AnnotationToolsTest::reviewLinksMovable()
         fixture.mouse(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
     };
 
-    // Off: a drag on a link, which is not selectable, changes nothing
+    // A drag on a link, which is not selected, changes nothing
     const QPoint onLink = fixture.device(QPointF(80, 70));
     drag(onLink, onLink + QPoint(40, 0));
     QCOMPARE(fixture.modificationCount, 0);
-    annotations.setLinksSelectable(true);
 
     // Selected (Ctrl + click), it has the handles of a box and it is moved by a drag
     // (the drag and drop of the annotations) - not followed - with its areas
     fixture.click(onLink, Qt::ControlModifier);
     QVERIFY(annotations.isAnnotationSelected(link));
-    const int handlePixels = ToolsFixture::countColor(fixture.drawMarkers(), colors.annotationHandle);
-    QVERIFY(handlePixels > 100);
+    auto hasHandles = [&fixture, &colors](const QRectF& rectangle)
+    {
+        // The handles at the corners and at the middles of the edges of the frame 4 px outside
+        const QImage image = fixture.drawMarkers();
+        const QRectF frame = fixture.pageToDevice().mapRect(rectangle).normalized().adjusted(-4.0, -4.0, 4.0, 4.0);
+        const std::array<QPointF, 4> places = { frame.bottomLeft(), frame.bottomRight(), QPointF(frame.center().x(), frame.bottom()), QPointF(frame.left(), frame.center().y()) };
+        const auto isHandle = [&image, &colors](const QPointF& place) { return image.pixelColor(place.toPoint()).rgb() == colors.annotationHandle.rgb(); };
+        const int count = int(std::count_if(places.cbegin(), places.cend(), isHandle));
+        return count == 0 ? std::optional<bool>(false) : (count == int(places.size()) ? std::optional<bool>(true) : std::nullopt);
+    };
+    QCOMPARE(hasHandles(readRectangle(link)), std::optional<bool>(true));
     fixture.mouse(QEvent::MouseButtonPress, onLink, Qt::LeftButton, Qt::LeftButton);
     std::unique_ptr<QMimeData> dragData(annotations.createAnnotationDragData());
     QVERIFY(dragData);
@@ -2405,7 +1966,7 @@ void AnnotationToolsTest::reviewLinksMovable()
     QVERIFY(annotations.isAnnotationSelected(locked));
     const QImage lockedImage = fixture.drawMarkers();
     QVERIFY(ToolsFixture::countColor(lockedImage, colors.lockBadge) > 0);
-    QVERIFY(ToolsFixture::countColor(lockedImage, colors.annotationHandle) < handlePixels / 2); // the padlock glyph only
+    QCOMPARE(hasHandles(readRectangle(locked)), std::optional<bool>(false));
     const QRectF lockedRectangle = readRectangle(locked);
     fixture.mouse(QEvent::MouseButtonPress, onLocked, Qt::LeftButton, Qt::LeftButton);
     std::unique_ptr<QMimeData> lockedData(annotations.createAnnotationDragData());
@@ -2433,11 +1994,11 @@ void AnnotationToolsTest::reviewLinksMovable()
 }
 
 /// A view, which owns the widget and its managers on the heap (as the document view of the
-/// application), so a receiver of their signals can delete it synchronously
-class DeletableToolsView : public QWidget
+/// application): a receiver of their signals closes it by the rule of the application
+class RetirableToolsView : public QWidget
 {
 public:
-    explicit DeletableToolsView(PDFDocument initialDocument) :
+    explicit RetirableToolsView(PDFDocument initialDocument) :
         QWidget(nullptr),
         document(new PDFDocument(std::move(initialDocument)))
     {
@@ -2448,14 +2009,13 @@ public:
         tools = new PDFToolManager(widget->getDrawWidgetProxy(), this);
         widget->setAnnotationManager(annotations);
         widget->setToolManager(tools);
-        widget->getDrawWidgetProxy()->setProgress(&progress);
         const PDFModifiedDocument modified(document, nullptr);
         widget->setDocument(modified, {});
         annotations->setDocument(modified);
         tools->setDocument(modified);
     }
 
-    virtual ~DeletableToolsView() override
+    virtual ~RetirableToolsView() override
     {
         // As the view of the application: nothing is emitted any more, the managers are
         // detached from the widget and the document, then they go
@@ -2474,101 +2034,268 @@ public:
         delete widget;
     }
 
+    /// The end of a view (of a tool) by the rule of the application
+    static void close(QObject* object)
+    {
+        PDFDeferredDeletion::retire(object);
+    }
+
+    QWidget* target() const { return widget->getDrawWidget()->getWidget(); }
+
+    /// No timer of the view runs (a retired view starts nothing)
+    bool hasActiveTimer() const
+    {
+        const QList<QTimer*> timers = findChildren<QTimer*>();
+        return std::any_of(timers.cbegin(), timers.cend(), [](const QTimer* timer) { return timer->isActive(); });
+    }
+
     QPoint device(const QPointF& pagePoint) const
     {
         const PDFWidgetSnapshot snapshot = widget->getDrawWidgetProxy()->getSnapshot();
         return snapshot.items.empty() ? QPoint() : snapshot.items.front().pageToDeviceMatrix.map(pagePoint).toPoint();
     }
 
+    static void mouse(const QPointer<RetirableToolsView>& view, QEvent::Type type, QPoint position, Qt::MouseButton button, Qt::MouseButtons buttons)
+    {
+        if (view && !PDFDeferredDeletion::isRetired(view))
+        {
+            QMouseEvent event(type, position, view->target()->mapToGlobal(position), button, buttons, Qt::NoModifier);
+            QCoreApplication::sendEvent(view->target(), &event);
+        }
+    }
+
+    static void click(const QPointer<RetirableToolsView>& view, QPoint position)
+    {
+        mouse(view, QEvent::MouseMove, position, Qt::NoButton, Qt::NoButton);
+        mouse(view, QEvent::MouseButtonPress, position, Qt::LeftButton, Qt::LeftButton);
+        mouse(view, QEvent::MouseButtonRelease, position, Qt::LeftButton, Qt::NoButton);
+    }
+
+    /// Adds a tool of the application, gives it the document and activates it
+    template<typename Tool>
+    Tool* start(Tool* tool)
+    {
+        tools->addTool(tool);
+        tool->setDocument(PDFModifiedDocument(document, nullptr));
+        tools->setActiveTool(tool);
+        return tool;
+    }
+
     PDFDocumentPointer document;
     PDFCMSManager cms{ nullptr };
-    PDFProgress progress{ nullptr };
     PDFWidget* widget = nullptr;
     PDFWidgetAnnotationManager* annotations = nullptr;
     PDFToolManager* tools = nullptr;
 };
 
-void AnnotationToolsTest::reviewOwnerDeletedFromEmissions()
+void AnnotationToolsTest::ownerRetiredFromEmissions_data()
 {
-    // The application commits a change from the signals and the callbacks of the engine
-    // and that can delete the tab (with the view, the widget and the managers) at once:
-    // the engine uses nothing after such an emission (review RT4: the pick callback in
-    // PDFPickTool::mousePressEvent, activeToolChanged, pasteAnnotations)
-    auto createDocument = []()
-    {
-        PDFDocumentBuilder builder;
-        const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
-        builder.createAnnotationSquare(page, QRectF(50, 50, 60, 40), 1.0, Qt::yellow, Qt::black, "Square", "Subject", "Contents");
-        return builder.build();
-    };
-    auto click = [](QPointer<DeletableToolsView> view, QPoint position)
-    {
-        QPointer<QWidget> target = view->widget->getDrawWidget()->getWidget();
-        QMouseEvent move(QEvent::MouseMove, position, target->mapToGlobal(position), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
-        QCoreApplication::sendEvent(target, &move);
-        QMouseEvent press(QEvent::MouseButtonPress, position, target->mapToGlobal(position), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-        QCoreApplication::sendEvent(target, &press);
-        if (target)
-        {
-            QMouseEvent release(QEvent::MouseButtonRelease, position, target->mapToGlobal(position), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
-            QCoreApplication::sendEvent(target, &release);
-        }
-    };
+    QTest::addColumn<QString>("site");
 
-    // The callback of the pick of a rectangle deletes the view
+    for (const char* site : { "rectanglePicked", "documentModified", "activeToolChanged", "paste", "deletedAnnotation", "textSelectionRepaint",
+                              "textSelectionChanged", "activationMessage", "copiedImage", "noteRequested", "ellipse", "freehand", "stamp" })
     {
-        QPointer<DeletableToolsView> view = new DeletableToolsView(createDocument());
-        const QPoint first = view->device(QPointF(150, 150));
-        const QPoint second = view->device(QPointF(200, 200));
-        bool isCalled = false;
-        view->tools->pickRectangle([view, &isCalled](PDFInteger, QRectF) { isCalled = true; delete view.data(); });
-        click(view, first);
-        QVERIFY(view);
-        click(view, second);
-        QVERIFY(isCalled);
-        QVERIFY(!view);
-    }
-
-    // The receiver of activeToolChanged deletes the view, when the rectangle tool ends
-    // after its annotation (the old one-shot behavior)
-    {
-        QPointer<DeletableToolsView> view = new DeletableToolsView(createDocument());
-        PDFCreateLineTypeTool* rectangle = new PDFCreateLineTypeTool(view->widget->getDrawWidgetProxy(), view->tools, PDFCreateLineTypeTool::Type::Rectangle, nullptr, view->tools);
-        view->tools->addTool(rectangle);
-        rectangle->setDocument(PDFModifiedDocument(view->document, nullptr));
-        view->tools->setActiveTool(rectangle);
-        int modifications = 0;
-        QObject::connect(view->tools, &PDFToolManager::documentModified, view->tools, [&modifications](const PDFModifiedDocument&) { ++modifications; });
-        QObject::connect(view->tools, &PDFToolManager::activeToolChanged, view->tools, [view](PDFWidgetTool* tool) { if (!tool) { delete view.data(); } });
-        click(view, view->device(QPointF(150, 150)));
-        QVERIFY(view);
-        click(view, view->device(QPointF(200, 200)));
-        QCOMPARE(modifications, 1);
-        QVERIFY(!view);
-    }
-
-    // The receiver of documentModified deletes the view during pasteAnnotations
-    {
-        QPointer<DeletableToolsView> view = new DeletableToolsView(createDocument());
-        const PDFObjectReference square = view->document->getCatalog()->getPage(0)->getAnnotations().front();
-        view->annotations->setSelectedAnnotations({ square });
-        view->annotations->copySelectedAnnotations();
-        QVERIFY(view->annotations->canPasteAnnotations());
-        QObject::connect(view->annotations, &PDFWidgetAnnotationManager::documentModified, view->annotations, [view](const PDFModifiedDocument&) { delete view.data(); });
-        view->annotations->pasteAnnotations(view->device(QPointF(200, 200)));
-        QVERIFY(!view);
+        QTest::newRow(site) << QString::fromLatin1(site);
     }
 }
 
-void AnnotationToolsTest::proxyOwnerDeletedFromEmissions()
+void AnnotationToolsTest::ownerRetiredFromEmissions()
 {
-    // Review RT6: the application deletes its view (the document tab, the window) from
-    // the signals of the proxy - drawSpaceChanged after the command Zoom In of the Tools
-    // panel. PDFDrawWidgetProxy::update emitted drawSpaceChanged inside of the scope of
-    // its PDFBoolGuard, whose destructor wrote into the deleted proxy. Every emission of
-    // every operation of the proxy (and of the input of the draw widget) deletes the
-    // owner once: the proxy, its controller and the draw widget use nothing after it
-    // (heap-use-after-free - run it under ASan)
+    // The application commits a change from the signals of the engine and that can close the tab
+    // (with the view, the widget and the managers): the tab is retired - inert at once, deleted from
+    // the event loop -, so the engine finishes its call on whole objects. It starts nothing in the
+    // retired view and nothing reaches the receivers any more. A deletion instead of the retire is
+    // a use of freed memory in every row (ASan)
+    QFETCH(QString, site);
+
+    PDFDocumentBuilder builder;
+    const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
+    {
+        PDFPageContentStreamBuilder contentBuilder(&builder);
+        QPainter* painter = contentBuilder.begin(page);
+        QVERIFY(painter);
+        QImage image(20, 20, QImage::Format_RGB888);
+        image.fill(Qt::darkGreen);
+        // The coordinates of Qt, the y axis points down: the picture is at y 200 - 260 of the page
+        painter->drawImage(QRectF(200, 40, 60, 60), image);
+        contentBuilder.end(painter);
+    }
+    const PDFObjectReference square = builder.createAnnotationSquare(page, QRectF(50, 50, 60, 40), 1.0, Qt::yellow, Qt::black, "Square", "Subject", "Contents");
+
+    // The rows of the text selection have a page with a text: (First) at 20 150, (Second) at 20 130
+    const bool isText = site.startsWith(QStringLiteral("textSelection"));
+    QPointer<RetirableToolsView> view = new RetirableToolsView(isText ? pdftest::ContentTestDocuments::createTaggedDocument() : builder.build());
+    PDFDrawWidgetProxy* proxy = view->widget->getDrawWidgetProxy();
+    PDFToolManager* tools = view->tools;
+
+    PDFDeferredDeletion::setTestMode(true);
+    const auto testModeGuard = qScopeGuard([]() { PDFDeferredDeletion::setTestMode(false); });
+    QTest::failOnWarning(QRegularExpression(QString::fromLatin1(PDFDeferredDeletion::DROPPED_EVENT_MESSAGE)));
+
+    // The receiver, which closes the view at the first call
+    int calls = 0;
+    auto close = [&view, &calls]()
+    {
+        if (++calls == 1)
+        {
+            RetirableToolsView::close(view.data());
+        }
+    };
+    auto dragRectangle = [&view]()
+    {
+        RetirableToolsView::click(view, view->device(QPointF(150, 150)));
+        if (view)
+        {
+            RetirableToolsView::click(view, view->device(QPointF(200, 200)));
+        }
+    };
+
+    if (site == QStringLiteral("rectanglePicked"))
+    {
+        PDFPickTool* pickTool = view->start(new PDFPickTool(proxy, PDFPickTool::Mode::Rectangles, tools));
+        QObject::connect(pickTool, &PDFPickTool::rectanglePicked, tools, close);
+        dragRectangle();
+    }
+    else if (site == QStringLiteral("documentModified"))
+    {
+        view->start(new PDFCreateLineTypeTool(proxy, tools, PDFCreateLineTypeTool::Type::Rectangle, tools));
+        QObject::connect(tools, &PDFToolManager::documentModified, tools, close);
+        dragRectangle();
+    }
+    else if (site == QStringLiteral("activeToolChanged"))
+    {
+        // Escape ends the tool
+        view->start(new PDFCreateLineTypeTool(proxy, tools, PDFCreateLineTypeTool::Type::Rectangle, tools));
+        QObject::connect(tools, &PDFToolManager::activeToolChanged, tools, close);
+        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(view->target(), &escape);
+    }
+    else if (site == QStringLiteral("paste"))
+    {
+        view->annotations->setSelectedAnnotations({ square });
+        view->annotations->copySelectedAnnotations();
+        QVERIFY(view->annotations->canPasteAnnotations());
+        QObject::connect(view->annotations, &PDFWidgetAnnotationManager::documentModified, view->annotations, close);
+        view->annotations->pasteAnnotations(view->device(QPointF(200, 200)));
+    }
+    else if (site == QStringLiteral("deletedAnnotation"))
+    {
+        view->start(new PDFDeleteAnnotationTool(proxy, tools, tools));
+        QObject::connect(tools, &PDFToolManager::documentModified, tools, close);
+        RetirableToolsView::click(view, view->device(QPointF(80, 70)));
+    }
+    else if (site == QStringLiteral("textSelectionRepaint") || site == QStringLiteral("textSelectionChanged"))
+    {
+        // The selection is dragged over the text; the first change of the selection closes the view
+        tools->setActiveTool(PDFToolManager::SelectTextTool);
+        PDFSelectTextTool* selectTextTool = tools->getSelectTextTool();
+        const QPoint first = view->device(QPointF(10, 170));
+        const QPoint last = view->device(QPointF(150, 120));
+        RetirableToolsView::mouse(view, QEvent::MouseMove, first, Qt::NoButton, Qt::NoButton);
+        RetirableToolsView::mouse(view, QEvent::MouseButtonPress, first, Qt::LeftButton, Qt::LeftButton);
+        bool isSelected = false;
+        auto closeWithSelection = [&]()
+        {
+            isSelected = isSelected || selectTextTool->hasSelection();
+            close();
+        };
+        if (site == QStringLiteral("textSelectionRepaint"))
+        {
+            QObject::connect(proxy, &PDFDrawWidgetProxy::repaintNeeded, tools, closeWithSelection);
+        }
+        else
+        {
+            QObject::connect(selectTextTool, &PDFSelectTextTool::selectionChanged, tools, closeWithSelection);
+        }
+        RetirableToolsView::mouse(view, QEvent::MouseButtonRelease, last, Qt::LeftButton, Qt::NoButton);
+        QVERIFY(isSelected);
+    }
+    else if (site == QStringLiteral("activationMessage"))
+    {
+        PDFCreateLineTypeTool* line = new PDFCreateLineTypeTool(proxy, tools, PDFCreateLineTypeTool::Type::Line, tools);
+        tools->addTool(line);
+        QObject::connect(tools, &PDFToolManager::messageDisplayRequest, tools, close);
+        line->setActive(true);
+    }
+    else if (site == QStringLiteral("copiedImage"))
+    {
+        // The change of the clipboard closes the view, before the tool says what it has copied
+        view->resize(800, 800);
+        view->show();
+        tools->setActiveTool(PDFToolManager::ExtractImageTool);
+        const QPoint position = view->device(QPointF(230, 230));
+        QTRY_VERIFY_WITH_TIMEOUT((view->grab(), RetirableToolsView::mouse(view, QEvent::MouseMove, position + QPoint(1, 1), Qt::NoButton, Qt::NoButton),
+                                  RetirableToolsView::mouse(view, QEvent::MouseMove, position, Qt::NoButton, Qt::NoButton),
+                                  !proxy->getSnapshot().items.empty() && proxy->getSnapshot().items.front().compiledPage), 10000);
+        RetirableToolsView::mouse(view, QEvent::MouseMove, position + QPoint(1, 1), Qt::NoButton, Qt::NoButton);
+        QObject::connect(QApplication::clipboard(), &QClipboard::dataChanged, tools, close);
+        RetirableToolsView::click(view, position);
+    }
+    else if (site == QStringLiteral("noteRequested"))
+    {
+        view->start(new PDFCreateStickyNoteTool(proxy, tools, tools));
+        QObject::connect(tools, &PDFToolManager::annotationCreationRequested, tools, close);
+        RetirableToolsView::click(view, view->device(QPointF(150, 150)));
+    }
+    else if (site == QStringLiteral("ellipse"))
+    {
+        view->start(new PDFCreateEllipseTool(proxy, tools, tools));
+        QObject::connect(tools, &PDFToolManager::documentModified, tools, close);
+        dragRectangle();
+    }
+    else if (site == QStringLiteral("freehand"))
+    {
+        view->start(new PDFCreateFreehandCurveTool(proxy, tools, tools));
+        QObject::connect(tools, &PDFToolManager::documentModified, tools, close);
+        const QPoint first = view->device(QPointF(100, 150));
+        const QPoint last = view->device(QPointF(200, 200));
+        RetirableToolsView::mouse(view, QEvent::MouseButtonPress, first, Qt::LeftButton, Qt::LeftButton);
+        RetirableToolsView::mouse(view, QEvent::MouseMove, (first + last) / 2, Qt::NoButton, Qt::LeftButton);
+        RetirableToolsView::mouse(view, QEvent::MouseButtonRelease, last, Qt::LeftButton, Qt::NoButton);
+    }
+    else if (site == QStringLiteral("stamp"))
+    {
+        view->start(new PDFCreateStampTool(proxy, tools, tools));
+        QObject::connect(tools, &PDFToolManager::documentModified, tools, close);
+        RetirableToolsView::click(view, view->device(QPointF(150, 150)));
+    }
+    else
+    {
+        QFAIL("Unknown site");
+    }
+
+    // One call: the retired view reports nothing more
+    QCOMPARE(calls, 1);
+    QVERIFY(view);
+    QVERIFY(PDFDeferredDeletion::isRetired(view));
+    QVERIFY(!view->hasActiveTimer());
+    PDFDeferredDeletion::flush();
+    QVERIFY(!view);
+}
+
+void AnnotationToolsTest::proxyOwnerRetiredFromEmissions_data()
+{
+    QTest::addColumn<QString>("operationName");
+
+    for (const char* operation : { "update", "zoom", "zoomAtPoint", "zoomIn", "zoomOut", "zoomFit", "zoomFitWidth", "zoomFitHeight", "rotateRight", "rotateLeft",
+                                   "documentStart", "documentEnd", "nextPage", "previousPage", "nextStep", "previousStep", "nextBlock", "goToPage", "goToPageFitWidth",
+                                   "goToPageBlock", "goToPageAndEnsureVisible", "goToPageAndEnsureVisibleBlock", "scrollByPixels", "singlePage", "twoColumns",
+                                   "customLayout", "destinationXYZ", "destinationXYZFitWidth", "destinationFit", "destinationFitH", "destinationFitV", "destinationFitR",
+                                   "pageDecoration", "setDocument", "keyPageDown", "keyDown", "wheelSmooth", "wheel", "wheelNextBlock", "wheelSmoothNextBlock" })
+    {
+        QTest::newRow(operation) << QString::fromLatin1(operation);
+    }
+}
+
+void AnnotationToolsTest::proxyOwnerRetiredFromEmissions()
+{
+    // Review RT6: the application closes its view (the document tab, the window) from the signals of
+    // the proxy - drawSpaceChanged after the command Zoom In of the Tools panel. Every emission of every
+    // operation of the proxy (and of the input of the draw widget) retires the owner once: the operation
+    // ends on the whole objects, it starts no timer in the retired view and emits nothing more; the
+    // view is deleted from the event loop
+    QFETCH(QString, operationName);
+
     auto createDocument = []()
     {
         PDFDocumentBuilder builder;
@@ -2578,20 +2305,20 @@ void AnnotationToolsTest::proxyOwnerDeletedFromEmissions()
         }
         return builder.build();
     };
-    auto pageReference = [](DeletableToolsView* view, size_t index)
+    auto pageReference = [](RetirableToolsView* view, size_t index)
     {
         return view->document->getCatalog()->getPage(index)->getPageReference();
     };
-    auto drawWidget = [](DeletableToolsView* view)
+    auto drawWidget = [](RetirableToolsView* view)
     {
         return view->widget->getDrawWidget()->getWidget();
     };
-    auto sendKey = [drawWidget](DeletableToolsView* view, Qt::Key key)
+    auto sendKey = [drawWidget](RetirableToolsView* view, Qt::Key key)
     {
         QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
         QCoreApplication::sendEvent(drawWidget(view), &press);
     };
-    auto sendWheel = [drawWidget](DeletableToolsView* view, int delta)
+    auto sendWheel = [drawWidget](RetirableToolsView* view, int delta)
     {
         QWidget* target = drawWidget(view);
         const QPointF position(200, 200);
@@ -2599,7 +2326,7 @@ void AnnotationToolsTest::proxyOwnerDeletedFromEmissions()
         QCoreApplication::sendEvent(target, &wheel);
     };
 
-    using Step = std::function<void(DeletableToolsView*)>;
+    using Step = std::function<void(RetirableToolsView*)>;
     struct Operation
     {
         const char* name;
@@ -2609,27 +2336,27 @@ void AnnotationToolsTest::proxyOwnerDeletedFromEmissions()
 
     auto performOperation = [](PDFDrawWidgetProxy::Operation operation) -> Step
     {
-        return [operation](DeletableToolsView* view) { view->widget->getDrawWidgetProxy()->performOperation(operation); };
+        return [operation](RetirableToolsView* view) { view->widget->getDrawWidgetProxy()->performOperation(operation); };
     };
     auto layout = [](PageLayout pageLayout) -> Step
     {
-        return [pageLayout](DeletableToolsView* view) { view->widget->getDrawWidgetProxy()->setPageLayout(pageLayout); };
+        return [pageLayout](RetirableToolsView* view) { view->widget->getDrawWidgetProxy()->setPageLayout(pageLayout); };
     };
-    const Step none = [](DeletableToolsView*) { };
+    const Step none = [](RetirableToolsView*) { };
     const Step fitWidth = performOperation(PDFDrawWidgetProxy::ZoomFitWidth);
-    const Step singlePageFit = [](DeletableToolsView* view)
+    const Step singlePageFit = [](RetirableToolsView* view)
     {
         view->widget->getDrawWidgetProxy()->setPageLayout(PageLayout::SinglePage);
         view->widget->getDrawWidgetProxy()->performOperation(PDFDrawWidgetProxy::ZoomFit);
     };
     const Step customLayout = layout(PageLayout::Custom);
-    const Step noSmoothScrolling = [](DeletableToolsView* view) { view->widget->setSmoothWheelScrolling(false); };
+    const Step noSmoothScrolling = [](RetirableToolsView* view) { view->widget->setSmoothWheelScrolling(false); };
 
     const std::vector<Operation> operations =
     {
-        { "update", none, [](DeletableToolsView* view) { view->widget->getDrawWidgetProxy()->update(); } },
-        { "zoom", none, [](DeletableToolsView* view) { PDFDrawWidgetProxy* proxy = view->widget->getDrawWidgetProxy(); proxy->zoom(proxy->getZoom() * 1.7); } },
-        { "zoomAtPoint", none, [](DeletableToolsView* view) { PDFDrawWidgetProxy* proxy = view->widget->getDrawWidgetProxy(); proxy->zoom(proxy->getZoom() * 1.7, QPointF(120, 150)); } },
+        { "update", none, [](RetirableToolsView* view) { view->widget->getDrawWidgetProxy()->update(); } },
+        { "zoom", none, [](RetirableToolsView* view) { PDFDrawWidgetProxy* proxy = view->widget->getDrawWidgetProxy(); proxy->zoom(proxy->getZoom() * 1.7); } },
+        { "zoomAtPoint", none, [](RetirableToolsView* view) { PDFDrawWidgetProxy* proxy = view->widget->getDrawWidgetProxy(); proxy->zoom(proxy->getZoom() * 1.7, QPointF(120, 150)); } },
         { "zoomIn", none, performOperation(PDFDrawWidgetProxy::ZoomIn) },
         { "zoomOut", none, performOperation(PDFDrawWidgetProxy::ZoomOut) },
         { "zoomFit", none, performOperation(PDFDrawWidgetProxy::ZoomFit) },
@@ -2644,15 +2371,15 @@ void AnnotationToolsTest::proxyOwnerDeletedFromEmissions()
         { "nextStep", none, performOperation(PDFDrawWidgetProxy::NavigateNextStep) },
         { "previousStep", none, performOperation(PDFDrawWidgetProxy::NavigatePreviousStep) },
         { "nextBlock", singlePageFit, performOperation(PDFDrawWidgetProxy::NavigateNextPage) },
-        { "goToPage", none, [](DeletableToolsView* view) { view->widget->getDrawWidgetProxy()->goToPage(4); } },
-        { "goToPageFitWidth", fitWidth, [](DeletableToolsView* view) { view->widget->getDrawWidgetProxy()->goToPage(4); } },
-        { "goToPageBlock", singlePageFit, [](DeletableToolsView* view) { view->widget->getDrawWidgetProxy()->goToPage(4); } },
-        { "goToPageAndEnsureVisible", none, [](DeletableToolsView* view) { view->widget->getDrawWidgetProxy()->goToPageAndEnsureVisible(5, QRectF(200, 20, 50, 50)); } },
-        { "goToPageAndEnsureVisibleBlock", singlePageFit, [](DeletableToolsView* view) { view->widget->getDrawWidgetProxy()->goToPageAndEnsureVisible(5, QRectF(200, 20, 50, 50)); } },
-        { "scrollByPixels", none, [](DeletableToolsView* view) { view->widget->getDrawWidgetProxy()->scrollByPixels(QPoint(-40, -300)); } },
+        { "goToPage", none, [](RetirableToolsView* view) { view->widget->getDrawWidgetProxy()->goToPage(4); } },
+        { "goToPageFitWidth", fitWidth, [](RetirableToolsView* view) { view->widget->getDrawWidgetProxy()->goToPage(4); } },
+        { "goToPageBlock", singlePageFit, [](RetirableToolsView* view) { view->widget->getDrawWidgetProxy()->goToPage(4); } },
+        { "goToPageAndEnsureVisible", none, [](RetirableToolsView* view) { view->widget->getDrawWidgetProxy()->goToPageAndEnsureVisible(5, QRectF(200, 20, 50, 50)); } },
+        { "goToPageAndEnsureVisibleBlock", singlePageFit, [](RetirableToolsView* view) { view->widget->getDrawWidgetProxy()->goToPageAndEnsureVisible(5, QRectF(200, 20, 50, 50)); } },
+        { "scrollByPixels", none, [](RetirableToolsView* view) { view->widget->getDrawWidgetProxy()->scrollByPixels(QPoint(-40, -300)); } },
         { "singlePage", none, layout(PageLayout::SinglePage) },
         { "twoColumns", none, layout(PageLayout::TwoColumnLeft) },
-        { "customLayout", customLayout, [](DeletableToolsView* view)
+        { "customLayout", customLayout, [](RetirableToolsView* view)
             {
                 PDFDrawSpaceController::LayoutItems items;
                 for (PDFInteger i = 0; i < 6; ++i)
@@ -2661,36 +2388,40 @@ void AnnotationToolsTest::proxyOwnerDeletedFromEmissions()
                 }
                 view->widget->getDrawWidgetProxy()->setCustomPageLayout(std::move(items));
             } },
-        { "destinationXYZ", none, [pageReference](DeletableToolsView* view) { view->widget->getDrawWidgetProxy()->goToDestination(PDFDestination::createXYZ(pageReference(view, 3), 20, 300, 2.0)); } },
-        { "destinationXYZFitWidth", fitWidth, [pageReference](DeletableToolsView* view) { view->widget->getDrawWidgetProxy()->goToDestination(PDFDestination::createXYZ(pageReference(view, 3), 20, 300, 0.0)); } },
-        { "destinationFit", none, [pageReference](DeletableToolsView* view) { view->widget->getDrawWidgetProxy()->goToDestination(PDFDestination::createFit(pageReference(view, 3))); } },
-        { "destinationFitH", none, [pageReference](DeletableToolsView* view) { view->widget->getDrawWidgetProxy()->goToDestination(PDFDestination::createFitH(pageReference(view, 3), 200)); } },
-        { "destinationFitV", none, [pageReference](DeletableToolsView* view) { view->widget->getDrawWidgetProxy()->goToDestination(PDFDestination::createFitV(pageReference(view, 3), 100)); } },
-        { "destinationFitR", none, [pageReference](DeletableToolsView* view) { view->widget->getDrawWidgetProxy()->goToDestination(PDFDestination::createFitR(pageReference(view, 3), 50, 100, 150, 200)); } },
-        { "pageDecoration", none, [](DeletableToolsView* view)
+        { "destinationXYZ", none, [pageReference](RetirableToolsView* view) { view->widget->getDrawWidgetProxy()->goToDestination(PDFDestination::createXYZ(pageReference(view, 3), 20, 300, 2.0)); } },
+        { "destinationXYZFitWidth", fitWidth, [pageReference](RetirableToolsView* view) { view->widget->getDrawWidgetProxy()->goToDestination(PDFDestination::createXYZ(pageReference(view, 3), 20, 300, 0.0)); } },
+        { "destinationFit", none, [pageReference](RetirableToolsView* view) { view->widget->getDrawWidgetProxy()->goToDestination(PDFDestination::createFit(pageReference(view, 3))); } },
+        { "destinationFitH", none, [pageReference](RetirableToolsView* view) { view->widget->getDrawWidgetProxy()->goToDestination(PDFDestination::createFitH(pageReference(view, 3), 200)); } },
+        { "destinationFitV", none, [pageReference](RetirableToolsView* view) { view->widget->getDrawWidgetProxy()->goToDestination(PDFDestination::createFitV(pageReference(view, 3), 100)); } },
+        { "destinationFitR", none, [pageReference](RetirableToolsView* view) { view->widget->getDrawWidgetProxy()->goToDestination(PDFDestination::createFitR(pageReference(view, 3), 50, 100, 150, 200)); } },
+        { "pageDecoration", none, [](RetirableToolsView* view)
             {
                 PDFPageDecoration decoration;
                 decoration.margin = 24;
                 view->widget->getDrawWidgetProxy()->setPageDecoration(decoration);
             } },
-        { "setDocument", none, [createDocument](DeletableToolsView* view)
+        { "setDocument", none, [createDocument](RetirableToolsView* view)
             {
                 view->document.reset(new PDFDocument(createDocument()));
                 view->widget->setDocument(PDFModifiedDocument(view->document, nullptr), {});
             } },
-        { "keyPageDown", none, [sendKey](DeletableToolsView* view) { sendKey(view, Qt::Key_PageDown); } },
-        { "keyDown", none, [sendKey](DeletableToolsView* view) { sendKey(view, Qt::Key_Down); } },
-        { "wheelSmooth", none, [sendWheel](DeletableToolsView* view) { sendWheel(view, -120); } },
-        { "wheel", noSmoothScrolling, [sendWheel](DeletableToolsView* view) { sendWheel(view, -120); } },
-        { "wheelNextBlock", [singlePageFit, noSmoothScrolling](DeletableToolsView* view) { singlePageFit(view); noSmoothScrolling(view); }, [sendWheel](DeletableToolsView* view) { sendWheel(view, -120); } },
-        { "wheelSmoothNextBlock", singlePageFit, [sendWheel](DeletableToolsView* view) { sendWheel(view, -120); } },
+        { "keyPageDown", none, [sendKey](RetirableToolsView* view) { sendKey(view, Qt::Key_PageDown); } },
+        { "keyDown", none, [sendKey](RetirableToolsView* view) { sendKey(view, Qt::Key_Down); } },
+        { "wheelSmooth", none, [sendWheel](RetirableToolsView* view) { sendWheel(view, -120); } },
+        { "wheel", noSmoothScrolling, [sendWheel](RetirableToolsView* view) { sendWheel(view, -120); } },
+        { "wheelNextBlock", [singlePageFit, noSmoothScrolling](RetirableToolsView* view) { singlePageFit(view); noSmoothScrolling(view); }, [sendWheel](RetirableToolsView* view) { sendWheel(view, -120); } },
+        { "wheelSmoothNextBlock", singlePageFit, [sendWheel](RetirableToolsView* view) { sendWheel(view, -120); } },
     };
+
+    auto operationIt = std::find_if(operations.cbegin(), operations.cend(), [&operationName](const Operation& item) { return operationName == QLatin1String(item.name); });
+    QVERIFY(operationIt != operations.cend());
+    const Operation& operation = *operationIt;
 
     // The view of each run: shown (the scroll bars are visible), zoomed in and in the
     // middle of the document, so every operation changes the draw space
     auto createView = [&createDocument](const Step& setup)
     {
-        QPointer<DeletableToolsView> view = new DeletableToolsView(createDocument());
+        QPointer<RetirableToolsView> view = new RetirableToolsView(createDocument());
         view->resize(800, 800);
         view->show();
         PDFDrawWidgetProxy* proxy = view->widget->getDrawWidgetProxy();
@@ -2700,16 +2431,15 @@ void AnnotationToolsTest::proxyOwnerDeletedFromEmissions()
         return view;
     };
 
-    // Deletes the view at the given emission of the signal (never for -1) and counts
-    // the emissions
-    auto connectDeletion = [](const QPointer<DeletableToolsView>& view, int signalIndex, int deleteAt, int* counter)
+    // Retires the view at the given emission of the signal (never for -1) and counts the emissions
+    auto connectClose = [](const QPointer<RetirableToolsView>& view, int signalIndex, int closeAt, int* counter)
     {
         PDFDrawWidgetProxy* proxy = view->widget->getDrawWidgetProxy();
-        auto slot = [view, deleteAt, counter]()
+        auto slot = [view, closeAt, counter]()
         {
-            if (++(*counter) == deleteAt && view)
+            if (++(*counter) == closeAt && view)
             {
-                delete view.data();
+                RetirableToolsView::close(view.data());
             }
         };
         switch (signalIndex)
@@ -2727,42 +2457,300 @@ void AnnotationToolsTest::proxyOwnerDeletedFromEmissions()
     };
     const std::array<const char*, 3> signalNames = { "drawSpaceChanged", "repaintNeeded", "pageLayoutChanged" };
 
+    PDFDeferredDeletion::setTestMode(true);
+    const auto testModeGuard = qScopeGuard([]() { PDFDeferredDeletion::setTestMode(false); });
+    QTest::failOnWarning(QRegularExpression(QString::fromLatin1(PDFDeferredDeletion::DROPPED_EVENT_MESSAGE)));
+
     int sites = 0;
-    for (const Operation& operation : operations)
+    for (int signalIndex = 0; signalIndex < int(signalNames.size()); ++signalIndex)
     {
-        for (int signalIndex = 0; signalIndex < int(signalNames.size()); ++signalIndex)
+        // The emissions of the operation (not of the destruction of the view)
+        int emissions = 0;
         {
-            // The emissions of the operation (not of the destruction of the view)
-            int emissions = 0;
-            {
-                int counter = 0;
-                QPointer<DeletableToolsView> view = createView(operation.setup);
-                connectDeletion(view, signalIndex, -1, &counter);
-                operation.run(view.data());
-                emissions = counter;
-                QVERIFY(view);
-                delete view.data();
-            }
+            int counter = 0;
+            QPointer<RetirableToolsView> view = createView(operation.setup);
+            connectClose(view, signalIndex, -1, &counter);
+            operation.run(view.data());
+            emissions = counter;
+            QVERIFY(view);
+            delete view.data();
+        }
 
-            for (int deleteAt = 1; deleteAt <= emissions; ++deleteAt)
-            {
-                int counter = 0;
-                QPointer<DeletableToolsView> view = createView(operation.setup);
-                connectDeletion(view, signalIndex, deleteAt, &counter);
-                operation.run(view.data());
-                QVERIFY2(!view, qPrintable(QStringLiteral("%1: %2 #%3").arg(QLatin1String(operation.name), QLatin1String(signalNames[signalIndex])).arg(deleteAt)));
-                ++sites;
-            }
+        for (int closeAt = 1; closeAt <= emissions; ++closeAt)
+        {
+            int counter = 0;
+            QPointer<RetirableToolsView> view = createView(operation.setup);
+            connectClose(view, signalIndex, closeAt, &counter);
+            operation.run(view.data());
 
-            if (signalIndex == 0 && qstrcmp(operation.name, "update") == 0)
-            {
-                QVERIFY(emissions > 0);
-            }
+            const QByteArray site = QStringLiteral("%1 #%2").arg(QLatin1String(signalNames[signalIndex])).arg(closeAt).toLatin1();
+            QVERIFY2(view, site.constData());
+            QVERIFY2(PDFDeferredDeletion::isRetired(view), site.constData());
+            QVERIFY2(counter == closeAt, site.constData());
+            QVERIFY2(!view->hasActiveTimer(), site.constData());
+            PDFDeferredDeletion::flush();
+            QVERIFY2(!view, site.constData());
+            ++sites;
         }
     }
+    QVERIFY2(sites > 0, qPrintable(operationName));
+}
 
-    // Most of the operations change the draw space at least once
-    QVERIFY2(sites > 2 * int(operations.size()), qPrintable(QString::number(sites)));
+/// A tool, which counts the draws and the moves of the mouse it gets
+class CountingTool : public PDFWidgetTool
+{
+public:
+    explicit CountingTool(PDFDrawWidgetProxy* proxy, QObject* parent) : PDFWidgetTool(proxy, parent) { }
+
+    virtual void drawPostRendering(QPainter*, QRect) const override { ++drawCount; }
+    virtual void mouseMoveEvent(QWidget*, QMouseEvent*) override { ++moveCount; }
+
+    mutable int drawCount = 0;
+    int moveCount = 0;
+};
+
+void AnnotationToolsTest::toolRetiredAlone_data()
+{
+    QTest::addColumn<bool>("isActive");
+    QTest::newRow("active") << true;
+    QTest::newRow("inactive") << false;
+}
+
+void AnnotationToolsTest::toolRetiredAlone()
+{
+    // The tools of a tool panel (Sign by Hand) belong to its part, not to the view: the part is retired
+    // and the view stays. The tool manager, the canvas and the proxy forget the tools at once - not when
+    // they are deleted -, the listeners learn that no tool is active
+    QFETCH(bool, isActive);
+
+    PDFDocumentBuilder builder;
+    builder.appendPage(QRectF(0, 0, 300, 300));
+    QPointer<RetirableToolsView> view = new RetirableToolsView(builder.build());
+    PDFDrawWidgetProxy* proxy = view->widget->getDrawWidgetProxy();
+    PDFToolManager* tools = view->tools;
+
+    QObject* part = new QObject();
+    QPointer<CountingTool> tool = new CountingTool(proxy, part);
+    QPointer<PDFPickTool> pickTool = new PDFPickTool(proxy, PDFPickTool::Mode::Points, part);
+    tools->addTool(tool);
+    tools->addTool(pickTool);
+    QCOMPARE(PDFDeferredDeletion::getConnectionCount(pickTool), 2);
+    if (isActive)
+    {
+        tools->setActiveTool(tool);
+        view->target()->grab();
+        QVERIFY(tool->drawCount > 0);
+    }
+
+    QSignalSpy activeToolChanges(tools, &PDFToolManager::activeToolChanged);
+    const int drawCount = tool->drawCount;
+    PDFDeferredDeletion::retire(part);
+    QVERIFY(tool);
+    QCOMPARE(PDFDeferredDeletion::getConnectionCount(pickTool), 0);
+    QVERIFY(!tools->getActiveTool());
+    QCOMPARE(activeToolChanges.count(), isActive ? 1 : 0);
+    if (isActive)
+    {
+        QVERIFY(!activeToolChanges.last().at(0).value<PDFWidgetTool*>());
+    }
+
+    // The view lives on: it draws and takes the input without the retired tool
+    view->target()->grab();
+    RetirableToolsView::click(view, view->device(QPointF(100, 100)));
+    QCOMPARE(tool->drawCount, drawCount);
+    QCOMPARE(tool->moveCount, 0);
+    tools->setActiveTool(PDFToolManager::SelectTextTool);
+    QCOMPARE(tools->getActiveTool(), static_cast<PDFWidgetTool*>(tools->getSelectTextTool()));
+    activeToolChanges.clear();
+
+    // The deletion says nothing more
+    PDFDeferredDeletion::flush();
+    QVERIFY(!tool);
+    QVERIFY(!pickTool);
+    QCOMPARE(activeToolChanges.count(), 0);
+    view->widget->getDrawWidgetProxy()->zoom(2.0);
+    tools->setDocument(PDFModifiedDocument());
+    delete view.data();
+}
+
+void AnnotationToolsTest::managerRetiredAlone()
+{
+    // The other way round: the view is closed and two tools of its manager belong to somebody else. The retired
+    // manager does not listen to them any more: it does not deactivate the one when the other is activated
+    PDFDocumentBuilder builder;
+    builder.appendPage(QRectF(0, 0, 300, 300));
+    QPointer<RetirableToolsView> view = new RetirableToolsView(builder.build());
+    QPointer<PDFToolManager> tools = view->tools;
+
+    QObject part;
+    CountingTool* tool = new CountingTool(view->widget->getDrawWidgetProxy(), &part);
+    CountingTool* otherTool = new CountingTool(view->widget->getDrawWidgetProxy(), &part);
+    tools->addTool(tool);
+    tools->addTool(otherTool);
+    tool->setActive(true);
+    QCOMPARE(tools->getActiveTool(), static_cast<PDFWidgetTool*>(tool));
+
+    PDFDeferredDeletion::retire(view);
+    QVERIFY(tools);
+    otherTool->setActive(true);
+    QVERIFY(tool->isActive());
+
+    // The tools outlive the view
+    PDFDeferredDeletion::flush();
+    QVERIFY(!tools);
+    tool->setActive(false);
+    otherTool->setActive(false);
+}
+
+void AnnotationToolsTest::retiredCanvasIsInert()
+{
+    // The automatic scrolling of the middle button and the smooth scrolling of the wheel run by timers of the draw widget:
+    // retire stops them, the retired canvas does not move until it is deleted
+    PDFDocumentBuilder builder;
+    for (int i = 0; i < 6; ++i)
+    {
+        builder.appendPage(QRectF(0, 0, 300, 400));
+    }
+    QPointer<RetirableToolsView> view = new RetirableToolsView(builder.build());
+    view->resize(800, 800);
+    view->show();
+    PDFDrawWidgetProxy* proxy = view->widget->getDrawWidgetProxy();
+    proxy->zoom(1.5);
+    proxy->goToPage(2);
+
+    auto position = [proxy]() { return proxy->getSnapshot().items.front().rect.top() + 100000.0 * PDFReal(proxy->getSnapshot().items.front().pageIndex); };
+    RetirableToolsView::mouse(view, QEvent::MouseButtonPress, QPoint(300, 300), Qt::MiddleButton, Qt::MiddleButton);
+    RetirableToolsView::mouse(view, QEvent::MouseMove, QPoint(300, 700), Qt::NoButton, Qt::MiddleButton);
+    const PDFReal start = position();
+    QTRY_VERIFY(position() != start);
+
+    // Eight notches at once: the smooth scrolling has most of its way before it, when the canvas is retired
+    const QPointF wheelPosition(200, 200);
+    QWheelEvent wheel(wheelPosition, view->target()->mapToGlobal(wheelPosition), QPoint(), QPoint(0, -960), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(view->target(), &wheel);
+    QVERIFY(view->hasActiveTimer());
+
+    PDFDeferredDeletion::retire(view);
+    QVERIFY(!view->hasActiveTimer());
+    const PDFReal retired = position();
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < 100)
+    {
+        // Plain passes: at the level 0 they deliver the timers, not the deferred deletions
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    }
+    QVERIFY(view);
+    QCOMPARE(position(), retired);
+    PDFDeferredDeletion::flush();
+    QVERIFY(!view);
+}
+
+void AnnotationToolsTest::managersOutliveTheirProxy()
+{
+    // The widget dies before its managers (their common parent deletes the older child first): the managers
+    // use the dead proxy no more, not in the change of their selection and not in their destructor
+    TwoSquares squares;
+    PDFCMSManager cms(nullptr);
+    PDFWidget* widget = new PDFWidget(&cms, RendererEngine::QPainter, nullptr);
+    std::unique_ptr<PDFWidgetAnnotationManager> annotations = std::make_unique<PDFWidgetAnnotationManager>(widget->getDrawWidgetProxy(), nullptr);
+    std::unique_ptr<PDFWidgetFormManager> forms = std::make_unique<PDFWidgetFormManager>(widget->getDrawWidgetProxy(), nullptr);
+    const PDFModifiedDocument modified(&squares.document, nullptr);
+    widget->setDocument(modified, {});
+    annotations->setDocument(modified);
+    forms->setDocument(modified);
+    annotations->setSelectedAnnotations({ squares.first });
+    QVERIFY(annotations->hasSelection());
+
+    delete widget;
+    QVERIFY(!forms->getProxy());
+    annotations->clearSelection();
+    QVERIFY(!annotations->hasSelection());
+    forms->setFocusToEditor(nullptr);
+    annotations.reset();
+    forms.reset();
+}
+
+void AnnotationToolsTest::viewClosedDuringDrag()
+{
+    // The drag of an annotation runs the only nested event loop of the library (QDrag::exec, a named exception):
+    // a tab closed inside of it (a program of an assistant, the end of a load) is deleted there, below the
+    // handler of the mouse. The platform offscreen has no drag loop, minimal has the one of Qt
+#ifdef Q_OS_WIN
+    const QString plugin = QStringLiteral("qminimal.dll");
+#else
+    const QString plugin = QStringLiteral("libqminimal.so");
+#endif
+    if (!QFileInfo::exists(QLibraryInfo::path(QLibraryInfo::PluginsPath) + QStringLiteral("/platforms/") + plugin))
+    {
+        QSKIP("The platform plugin minimal is not installed.");
+    }
+
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    const QString resultPath = folder.filePath(QStringLiteral("result.txt"));
+    QProcess process;
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("minimal"));
+    environment.insert(QStringLiteral("PDF4QT_TEST_DRAG_LOOP"), QStringLiteral("1"));
+    process.setProcessEnvironment(environment);
+    process.start(QCoreApplication::applicationFilePath(), { QStringLiteral("viewClosedDuringDragLoop"), QStringLiteral("-o"), resultPath + QStringLiteral(",txt") });
+    QVERIFY(process.waitForFinished(120000));
+    QFile result(resultPath);
+    QVERIFY(result.open(QIODevice::ReadOnly));
+    const QByteArray output = result.readAll();
+    QVERIFY2(process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0, output.constData());
+    QVERIFY2(output.contains("the view was deleted inside of the drag"), output.constData());
+}
+
+void AnnotationToolsTest::viewClosedDuringDragLoop()
+{
+    if (qEnvironmentVariableIsEmpty("PDF4QT_TEST_DRAG_LOOP"))
+    {
+        QSKIP("Run by viewClosedDuringDrag in its own process.");
+    }
+
+    TwoSquares squares;
+    QPointer<RetirableToolsView> view = new RetirableToolsView(squares.document);
+    view->resize(800, 800);
+    view->show();
+    view->annotations->setSelectedAnnotations({ squares.first });
+    const QPoint start = view->device(QPointF(80, 70));
+
+    // Closed from a timer inside of the drag loop; the drag ends by Escape, when the view is gone
+    bool isInsideDrag = false;
+    bool isDeletedInsideDrag = false;
+    QWidget other;
+    other.show();
+    QTimer closeTimer;
+    closeTimer.setInterval(20);
+    QObject::connect(&closeTimer, &QTimer::timeout, &closeTimer, [&]()
+    {
+        if (view && !PDFDeferredDeletion::isRetired(view))
+        {
+            if (view->findChild<QDrag*>())
+            {
+                isInsideDrag = true;
+                PDFDeferredDeletion::retire(view);
+            }
+            return;
+        }
+        closeTimer.stop();
+        isDeletedInsideDrag = view.isNull();
+        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(other.windowHandle(), &escape);
+    });
+    closeTimer.start();
+
+    RetirableToolsView::mouse(view, QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+    for (int i = 1; i <= 5 && view; ++i)
+    {
+        RetirableToolsView::mouse(view, QEvent::MouseMove, start + QPoint(10 * i, 0), Qt::NoButton, Qt::LeftButton);
+    }
+    QVERIFY(isInsideDrag);
+    QVERIFY(isDeletedInsideDrag);
+    QVERIFY(!view);
+    qInfo("the view was deleted inside of the drag");
 }
 
 void AnnotationToolsTest::reviewHighlightedAnnotation()
@@ -2798,118 +2786,81 @@ void AnnotationToolsTest::reviewHighlightedAnnotation()
     QCOMPARE(ToolsFixture::countDrawn(fixture.drawMarkers()), 0);
 }
 
-void AnnotationToolsTest::reviewPickTargetToolDeleted()
-{
-    // The link to a page picks its target with the pick tool of the tool manager; the
-    // application deletes the link tool meanwhile - the picked target creates nothing
-    StyleWindowGuard windowGuard(false);
-    TwoSquares squares;
-    ToolsFixture fixture(squares.document);
-    PDFToolManager* tools = &fixture.tools;
-    tools->setCreationToolsPersistent(true);
-
-    for (const DestinationType type : { DestinationType::Fit, DestinationType::FitR })
-    {
-        QPointer<PDFCreateInDocumentHyperlinkTool> pageLink = fixture.addTool(new PDFCreateInDocumentHyperlinkTool(fixture.proxy(), tools, nullptr, tools));
-        pageLink->setDestinationType(type);
-        tools->setActiveTool(pageLink.data());
-        fixture.click(fixture.device(QPointF(20, 230)));
-        fixture.click(fixture.device(QPointF(50, 250)));
-        const PDFToolManager::PredefinedTools pickTool = type == DestinationType::Fit ? PDFToolManager::PickPageTool : PDFToolManager::PickRectangleTool;
-        QCOMPARE(tools->getActiveTool(), tools->getPredefinedTool(pickTool));
-
-        delete pageLink.data();
-        QVERIFY(!pageLink);
-        fixture.click(fixture.device(QPointF(150, 30)));
-        fixture.click(fixture.device(QPointF(200, 80)));
-        QCOMPARE(fixture.modificationCount, 0);
-        tools->setActiveTool(nullptr);
-    }
-}
-
 void AnnotationToolsTest::reviewSpecificationShapeTypes()
 {
-    // Owner (O20): the new application creates a Square by the rectangle tool and an Ink
-    // by the freehand tool; the old applications keep a Polygon and a PolyLine
-    StyleWindowGuard windowGuard(false);
-    for (const bool isSpecification : { false, true })
+    // Owner (O20): the rectangle tool creates a Square, the freehand tool an Ink
+    FakeStyleStorage styleStorage;
+    StyleStorageGuard storageGuard(&styleStorage);
+
+    PDFDocumentBuilder builder;
+    builder.appendPage(QRectF(0, 0, 300, 300));
+    ToolsFixture fixture(builder.build());
+    PDFDrawWidgetProxy* proxy = fixture.proxy();
+    PDFToolManager* tools = &fixture.tools;
+
+    PDFCreateLineTypeTool* rectangle = fixture.addTool(new PDFCreateLineTypeTool(proxy, tools, PDFCreateLineTypeTool::Type::Rectangle, tools));
+    AnnotationToolsTestHelper::setStyle(rectangle, &PDFAnnotationStyle::penWidth, PDFReal(4.0));
+    AnnotationToolsTestHelper::setStyle(rectangle, &PDFAnnotationStyle::strokeColor, QColor(Qt::blue));
+    AnnotationToolsTestHelper::setStyle(rectangle, &PDFAnnotationStyle::fillColor, QColor(Qt::yellow));
+    tools->setActiveTool(rectangle);
+    fixture.click(fixture.device(QPointF(100, 100)));
+    fixture.click(fixture.device(QPointF(160, 140)));
+    QCOMPARE(fixture.modificationCount, 1);
+
+    PDFCreateFreehandCurveTool* freehand = fixture.addTool(new PDFCreateFreehandCurveTool(proxy, tools, tools));
+    tools->setActiveTool(freehand);
+    fixture.moveTo(fixture.device(QPointF(160, 200)));
+    fixture.mouse(QEvent::MouseButtonPress, fixture.device(QPointF(160, 200)), Qt::LeftButton, Qt::LeftButton);
+    fixture.mouse(QEvent::MouseMove, fixture.device(QPointF(180, 205)), Qt::NoButton, Qt::LeftButton);
+    fixture.mouse(QEvent::MouseMove, fixture.device(QPointF(200, 210)), Qt::NoButton, Qt::LeftButton);
+    fixture.mouse(QEvent::MouseButtonRelease, fixture.device(QPointF(220, 215)), Qt::LeftButton, Qt::NoButton);
+    QCOMPARE(fixture.modificationCount, 2);
+    tools->setActiveTool(nullptr);
+
+    const std::vector<PDFObjectReference> annotations = fixture.pageAnnotations();
+    QCOMPARE(annotations.size(), size_t(2));
+    const PDFAnnotationPtr shape = PDFAnnotation::parse(&fixture.document->getStorage(), annotations[0]);
+    const PDFAnnotationPtr curve = PDFAnnotation::parse(&fixture.document->getStorage(), annotations[1]);
+    QVERIFY(shape && curve);
+    QCOMPARE(shape->getType(), AnnotationType::Square);
+    QCOMPARE(curve->getType(), AnnotationType::Ink);
+    QVERIFY(fixture.entry(annotations[0], "AP").isDictionary());
+    QVERIFY(fixture.entry(annotations[1], "AP").isDictionary());
+
+    // The Square is the drawn rectangle; resized and moved by the handles (Box)
+    const QRectF expected(100, 100, 60, 40);
+    QVERIFY(AnnotationToolsTestHelper::fuzzyCompare(shape->getRectangle().normalized(), expected));
+    const PDFAnnotationManipulator::Capabilities capabilities = PDFAnnotationManipulator::getCapabilities(shape.data());
+    QVERIFY(capabilities.testFlag(PDFAnnotationManipulator::Move));
+    QVERIFY(capabilities.testFlag(PDFAnnotationManipulator::Resize));
+    QCOMPARE(fixture.entry(annotations[0], "IC").isArray(), true);
+
+    // Its border of the width 4 is drawn whole inside of the rectangle (the
+    // appearance stream is not cut by its bounding box)
+    QImage image(300, 300, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::white);
+    AnnotationDrawParameters parameters;
     {
-        PDFDocumentBuilder builder;
-        builder.appendPage(QRectF(0, 0, 300, 300));
-        ToolsFixture fixture(builder.build());
-        PDFDrawWidgetProxy* proxy = fixture.proxy();
-        PDFToolManager* tools = &fixture.tools;
-        QVERIFY(!tools->isSpecificationShapeTypes());
-        tools->setSpecificationShapeTypes(isSpecification);
-        QCOMPARE(tools->isSpecificationShapeTypes(), isSpecification);
-
-        PDFCreateLineTypeTool* rectangle = fixture.addTool(new PDFCreateLineTypeTool(proxy, tools, PDFCreateLineTypeTool::Type::Rectangle, nullptr, tools));
-        rectangle->setPenWidth(4.0);
-        rectangle->setStrokeColor(QColor(Qt::blue));
-        rectangle->setFillColor(QColor(Qt::yellow));
-        tools->setActiveTool(rectangle);
-        fixture.click(fixture.device(QPointF(100, 100)));
-        fixture.click(fixture.device(QPointF(160, 140)));
-        QCOMPARE(fixture.modificationCount, 1);
-
-        PDFCreateFreehandCurveTool* freehand = fixture.addTool(new PDFCreateFreehandCurveTool(proxy, tools, nullptr, tools));
-        tools->setActiveTool(freehand);
-        fixture.moveTo(fixture.device(QPointF(160, 200)));
-        fixture.mouse(QEvent::MouseButtonPress, fixture.device(QPointF(160, 200)), Qt::LeftButton, Qt::LeftButton);
-        fixture.mouse(QEvent::MouseMove, fixture.device(QPointF(180, 205)), Qt::NoButton, Qt::LeftButton);
-        fixture.mouse(QEvent::MouseMove, fixture.device(QPointF(200, 210)), Qt::NoButton, Qt::LeftButton);
-        fixture.mouse(QEvent::MouseButtonRelease, fixture.device(QPointF(220, 215)), Qt::LeftButton, Qt::NoButton);
-        QCOMPARE(fixture.modificationCount, 2);
-        tools->setActiveTool(nullptr);
-
-        const std::vector<PDFObjectReference> annotations = fixture.pageAnnotations();
-        QCOMPARE(annotations.size(), size_t(2));
-        const PDFAnnotationPtr shape = PDFAnnotation::parse(&fixture.document->getStorage(), annotations[0]);
-        const PDFAnnotationPtr curve = PDFAnnotation::parse(&fixture.document->getStorage(), annotations[1]);
-        QVERIFY(shape && curve);
-        QCOMPARE(shape->getType(), isSpecification ? AnnotationType::Square : AnnotationType::Polygon);
-        QCOMPARE(curve->getType(), isSpecification ? AnnotationType::Ink : AnnotationType::Polyline);
-        QVERIFY(fixture.entry(annotations[0], "AP").isDictionary());
-        QVERIFY(fixture.entry(annotations[1], "AP").isDictionary());
-
-        if (isSpecification)
-        {
-            // The Square is the drawn rectangle; resized and moved by the handles (Box)
-            const QRectF expected(100, 100, 60, 40);
-            QVERIFY(AnnotationToolsTestHelper::fuzzyCompare(shape->getRectangle().normalized(), expected));
-            const PDFAnnotationManipulator::Capabilities capabilities = PDFAnnotationManipulator::getCapabilities(shape.data());
-            QVERIFY(capabilities.testFlag(PDFAnnotationManipulator::Move));
-            QVERIFY(capabilities.testFlag(PDFAnnotationManipulator::Resize));
-            QCOMPARE(fixture.entry(annotations[0], "IC").isArray(), true);
-
-            // Its border of the width 4 is drawn whole inside of the rectangle (the
-            // appearance stream is not cut by its bounding box)
-            QImage image(300, 300, QImage::Format_ARGB32_Premultiplied);
-            image.fill(Qt::white);
-            AnnotationDrawParameters parameters;
-            {
-                QPainter painter(&image);
-                parameters.painter = &painter;
-                parameters.annotation = shape.data();
-                painter.setWorldTransform(QTransform(1, 0, 0, -1, 0, 300));
-                shape->draw(parameters);
-            }
-            QVERIFY(AnnotationToolsTestHelper::fuzzyCompare(parameters.boundingRectangle, expected));
-            const QColor border = image.pixelColor(QPoint(101, 300 - 120));
-            const QColor outside = image.pixelColor(QPoint(98, 300 - 120));
-            const QColor innerEdge = image.pixelColor(QPoint(103, 300 - 120));
-            QVERIFY2(border.blue() > 200 && border.red() < 60, qPrintable(border.name()));
-            QVERIFY2(innerEdge.blue() > 200 && innerEdge.red() < 60, qPrintable(innerEdge.name()));
-            QCOMPARE(outside, QColor(Qt::white));
-
-            // The Ink is one stroke through the points, moved and resized by its points
-            const PDFInkAnnotation* ink = dynamic_cast<const PDFInkAnnotation*>(curve.data());
-            QVERIFY(ink);
-            // A straight drag is a line (PDFGeometryUtils::simplifyHandDrawnPolyline)
-            QVERIFY(ink->getInkPath().elementCount() >= 2);
-            QVERIFY(PDFAnnotationManipulator::getCapabilities(curve.data()).testFlag(PDFAnnotationManipulator::Move));
-        }
+        QPainter painter(&image);
+        parameters.painter = &painter;
+        parameters.annotation = shape.data();
+        painter.setWorldTransform(QTransform(1, 0, 0, -1, 0, 300));
+        shape->draw(parameters);
     }
+    QVERIFY(AnnotationToolsTestHelper::fuzzyCompare(parameters.boundingRectangle, expected));
+    const QColor border = image.pixelColor(QPoint(101, 300 - 120));
+    const QColor outside = image.pixelColor(QPoint(98, 300 - 120));
+    const QColor innerEdge = image.pixelColor(QPoint(103, 300 - 120));
+    QVERIFY2(border.blue() > 200 && border.red() < 60, qPrintable(border.name()));
+    QVERIFY2(innerEdge.blue() > 200 && innerEdge.red() < 60, qPrintable(innerEdge.name()));
+    QCOMPARE(outside, QColor(Qt::white));
+
+    // The Ink is one stroke through the points, moved and resized by its points
+    const PDFInkAnnotation* ink = dynamic_cast<const PDFInkAnnotation*>(curve.data());
+    QVERIFY(ink);
+    // A straight drag is a line (PDFGeometryUtils::simplifyHandDrawnPolyline)
+    QVERIFY(ink->getInkPath().elementCount() >= 2);
+    QVERIFY(PDFAnnotationManipulator::getCapabilities(curve.data()).testFlag(PDFAnnotationManipulator::Move));
 }
 
 void AnnotationToolsTest::reviewInkStrokeSmooth()
@@ -3065,7 +3016,7 @@ void AnnotationToolsTest::inkPathDrawnByThreads()
 
 void AnnotationToolsTest::reviewInkMouseStrokes()
 {
-    // Strokes of the freehand tool (an Ink of the new application) drawn by the mouse the
+    // Strokes of the freehand tool (an Ink) drawn by the mouse the
     // way a hand moves: integer pixels of the widget, slow staircases with duplicate points
     // and jitter, a fast stroke of long and short segments, a sharp turn and a small loop,
     // at the zoom 100 % and 300 %. The uniform Catmull-Rom spline overshot between a short
@@ -3076,6 +3027,9 @@ void AnnotationToolsTest::reviewInkMouseStrokes()
     // covers the polyline, nothing is filled and the preview equals the result.
     // The helpers with hostile input: nothing, non finite points, no size of a pixel,
     // a slow movement in steps below a half of a pixel is not lost
+    FakeStyleStorage styleStorage;
+    StyleStorageGuard storageGuard(&styleStorage);
+
     const qreal nan = std::numeric_limits<qreal>::quiet_NaN();
     QVERIFY(PDFGeometryUtils::simplifyHandDrawnPolyline({}, 1.0).empty());
     QVERIFY(PDFGeometryUtils::createSmoothCurve({}).isEmpty());
@@ -3321,12 +3275,10 @@ void AnnotationToolsTest::reviewInkMouseStrokes()
         builder.appendPage(QRectF(0, 0, 300, 300));
         ToolsFixture fixture(builder.build());
         PDFToolManager* tools = &fixture.tools;
-        tools->setSpecificationShapeTypes(true);
-        tools->setCreationToolsPersistent(true);
         fixture.proxy()->zoom(zoom);
-        PDFCreateFreehandCurveTool* freehand = fixture.addTool(new PDFCreateFreehandCurveTool(fixture.proxy(), tools, nullptr, tools));
-        freehand->setPenWidth(WIDTH);
-        freehand->setStrokeColor(Qt::black);
+        PDFCreateFreehandCurveTool* freehand = fixture.addTool(new PDFCreateFreehandCurveTool(fixture.proxy(), tools, tools));
+        AnnotationToolsTestHelper::setStyle(freehand, &PDFAnnotationStyle::penWidth, PDFReal(WIDTH));
+        AnnotationToolsTestHelper::setStyle(freehand, &PDFAnnotationStyle::strokeColor, QColor(Qt::black));
         tools->setActiveTool(freehand);
 
         const QTransform pageToDevice = fixture.pageToDevice();
@@ -3643,15 +3595,11 @@ void AnnotationToolsTest::reviewInteractionHitTestCost()
 
 void AnnotationToolsTest::reviewPickToolViewColors()
 {
-    // The cross and the snap points of the pick tools: the colors of the old applications
-    // (a difference cross, a color per type of the point) without view colors, the colors
-    // of the theme of the application with them
+    // The cross and the snap points of the pick tools have the colors of the view; a view
+    // without a color of the cross draws it by the difference to the page
     TwoSquares squares;
     ToolsFixture fixture(squares.document);
-    PDFToolManager* tools = &fixture.tools;
-    tools->pickRectangle([](PDFInteger, QRectF) { });
-    PDFPickTool* pickTool = qobject_cast<PDFPickTool*>(tools->getPredefinedTool(PDFToolManager::PickRectangleTool));
-    QVERIFY(pickTool);
+    PDFPickTool* pickTool = fixture.startPick(PDFPickTool::Mode::Rectangles);
     QVERIFY(pickTool->isActive());
     fixture.moveTo(fixture.device(QPointF(150, 100)));
 
@@ -3669,48 +3617,37 @@ void AnnotationToolsTest::reviewPickToolViewColors()
     const QColor point(200, 10, 130);
     const QColor snapped(250, 140, 0);
 
-    const QImage oldImage = draw();
-    QVERIFY(ToolsFixture::countDrawn(oldImage) > 0);
-    QCOMPARE(ToolsFixture::countColor(oldImage, cross), 0);
+    const QImage differenceImage = draw();
+    QVERIFY(ToolsFixture::countDrawn(differenceImage) > 0);
 
     PDFViewColors colors = PDFViewColors::getDefaultColors();
     colors.pickCross = cross;
     colors.annotationPoint = point;
     colors.snapMarker = snapped;
     fixture.proxy()->setViewColors(colors);
-    const QImage themeImage = draw();
-    QVERIFY(ToolsFixture::countColor(themeImage, cross) > 10);
-    tools->setActiveTool(nullptr);
+    const QImage colorImage = draw();
+    QVERIFY(ToolsFixture::countColor(colorImage, cross) > 10);
+    QCOMPARE(ToolsFixture::countColor(differenceImage, cross), 0);
+    fixture.tools.setActiveTool(nullptr);
 
-    // The snap points (the corners of a page): blue of the old applications, the
-    // color of the theme for every point by the overload of the application
+    // The snap points (the corners of a page): the point under the mouse has its own color
     PDFSnapInfo info;
     info.addPageMediaBox(QRectF(100, 100, 200, 200));
     PDFSnapper snapper;
     snapper.setSnapPointPixelSize(10);
     snapper.addSnapInfo(0, QTransform(), info);
-    auto drawPoints = [&snapper](const QColor& pointColor, const QColor& snappedColor)
+    auto drawPoints = [&snapper, &point, &snapped]()
     {
         QImage image(400, 400, QImage::Format_ARGB32_Premultiplied);
         image.fill(Qt::white);
         QPainter painter(&image);
-        if (pointColor.isValid())
-        {
-            snapper.drawSnapPoints(&painter, pointColor, snappedColor);
-        }
-        else
-        {
-            snapper.drawSnapPoints(&painter);
-        }
+        snapper.drawSnapPoints(&painter, point, snapped);
         painter.end();
         return image;
     };
-    const QImage oldPoints = drawPoints(QColor(), QColor());
-    QVERIFY(ToolsFixture::countColor(oldPoints, QColor(Qt::blue), 40) > 0);
-    QCOMPARE(ToolsFixture::countColor(oldPoints, point), 0);
-    const QImage themePoints = drawPoints(point, snapped);
-    QVERIFY(ToolsFixture::countColor(themePoints, point, 40) > 0);
-    QCOMPARE(ToolsFixture::countColor(themePoints, QColor(Qt::blue), 40), 0);
+    const QImage points = drawPoints();
+    QVERIFY(ToolsFixture::countColor(points, point, 40) > 0);
+    QCOMPARE(ToolsFixture::countColor(points, snapped, 40), 0);
 }
 
 void AnnotationToolsTest::snapPointsOfRotatedPage_data()
@@ -3744,9 +3681,8 @@ void AnnotationToolsTest::snapPointsOfRotatedPage()
     };
     QTRY_VERIFY(getCompiledPage());
 
-    fixture.tools.pickRectangle([](PDFInteger, QRectF) { });
-    PDFPickTool* pickTool = qobject_cast<PDFPickTool*>(fixture.tools.getPredefinedTool(PDFToolManager::PickRectangleTool));
-    QVERIFY(pickTool && pickTool->isActive());
+    PDFPickTool* pickTool = fixture.startPick(PDFPickTool::Mode::Rectangles);
+    QVERIFY(pickTool->isActive());
 
     const QRectF rect = fixture.proxy()->getSnapshot().getPageSnapshot(0)->rect;
     const bool isLandscape = rotation == int(PageRotation::Rotate90) || rotation == int(PageRotation::Rotate270);
@@ -3773,20 +3709,21 @@ void AnnotationToolsTest::snapPointsOfRotatedPage()
 
 void AnnotationToolsTest::reviewFreehandClickAndPreview()
 {
-    // Freehand of the new application (owner 2026-10-25): an Ink needs at least two
+    // Freehand (owner 2026-10-25): an Ink needs at least two
     // points of its stroke and a stroke past the drag distance - a click, also with a
     // jitter of the hand, creates nothing and no change of the document. The preview
     // keeps the simplified stroke: repaints without a new position of the mouse compute
     // nothing again (the times are printed)
+    FakeStyleStorage styleStorage;
+    StyleStorageGuard storageGuard(&styleStorage);
+
     PDFDocumentBuilder builder;
     builder.appendPage(QRectF(0, 0, 300, 300));
     ToolsFixture fixture(builder.build());
     PDFToolManager* tools = &fixture.tools;
-    tools->setSpecificationShapeTypes(true);
-    tools->setCreationToolsPersistent(true);
-    PDFCreateFreehandCurveTool* freehand = fixture.addTool(new PDFCreateFreehandCurveTool(fixture.proxy(), tools, nullptr, tools));
-    freehand->setPenWidth(1.5);
-    freehand->setStrokeColor(Qt::black);
+    PDFCreateFreehandCurveTool* freehand = fixture.addTool(new PDFCreateFreehandCurveTool(fixture.proxy(), tools, tools));
+    AnnotationToolsTestHelper::setStyle(freehand, &PDFAnnotationStyle::penWidth, PDFReal(1.5));
+    AnnotationToolsTestHelper::setStyle(freehand, &PDFAnnotationStyle::strokeColor, QColor(Qt::black));
     tools->setActiveTool(freehand);
     const QPoint start = fixture.device(QPointF(50, 50));
     const int distance = QApplication::startDragDistance();
@@ -3893,10 +3830,11 @@ void AnnotationToolsTest::reviewCursorFollowsState()
     QCOMPARE(shape(), Qt::OpenHandCursor);
     QVERIFY(!fixture.annotations.hasSelection());
 
-    // Select text (the tool of the old applications): its cursor, the automatic
-    // scrolling shows its own cursor over the text tool
+    // Select text: its cursor, the automatic scrolling shows its own cursor over the
+    // text tool; no annotation is selectable by it
     fixture.tools.setActiveTool(PDFToolManager::SelectTextTool);
     PDFSelectTextTool* textTool = fixture.tools.getSelectTextTool();
+    textTool->setAnnotationsSelectable(false);
     fixture.moveTo(empty);
     QCOMPARE(shape(), Qt::ArrowCursor);
     press(empty, Qt::MiddleButton);
@@ -3955,9 +3893,8 @@ void AnnotationToolsTest::reviewCursorFollowsState()
     fixture.tools.setActiveTool(nullptr);
     QTRY_COMPARE(shape(), Qt::OpenHandCursor);
 
-    // A selectable annotation, which cannot be moved (read only - a locked document of
-    // the new application), shows the arrow: a press selects it, it does not pan the page
-    fixture.annotations.setUserInterfaceDelegated(true);
+    // A selectable annotation, which cannot be moved (read only - a locked
+    // document), shows the arrow: a press selects it, it does not pan the page
     fixture.annotations.setReadOnly(true);
     fixture.moveTo(onSquare);
     QCOMPARE(shape(), Qt::ArrowCursor);
@@ -3969,7 +3906,6 @@ void AnnotationToolsTest::reviewCursorFollowsState()
     QCOMPARE(shape(), Qt::ArrowCursor);
     textTool->setAnnotationsSelectable(false);
     fixture.annotations.setReadOnly(false);
-    fixture.annotations.setUserInterfaceDelegated(false);
 }
 
 void AnnotationToolsTest::exactPagePoints()
@@ -3978,7 +3914,6 @@ void AnnotationToolsTest::exactPagePoints()
     // (PDFDrawWidgetProxy::getPageUnderPoint maps a QPointF - QTransform::map(QPoint) rounded
     // it to whole points of the page, a staircase of 4 pixels at the zoom 300 %): the
     // points of a pick tool, of a created annotation and the offset of a drag
-    StyleWindowGuard windowGuard(false);
     for (const PDFReal zoom : { 1.0, 3.0 })
     {
         PDFDocumentBuilder builder;
@@ -4011,7 +3946,8 @@ void AnnotationToolsTest::exactPagePoints()
 
         // A pick tool (a rectangle - the callout, the link area, the redaction, ...)
         std::optional<QRectF> pickedRectangle;
-        fixture.tools.pickRectangle([&pickedRectangle](PDFInteger, QRectF rectangle) { pickedRectangle = rectangle; });
+        PDFPickTool* pickTool = fixture.startPick(PDFPickTool::Mode::Rectangles);
+        QObject::connect(pickTool, &PDFPickTool::rectanglePicked, pickTool, [&pickedRectangle](PDFInteger, QRectF rectangle) { pickedRectangle = rectangle; });
         fixture.click(first);
         fixture.click(second);
         QVERIFY(pickedRectangle.has_value());
@@ -4020,8 +3956,8 @@ void AnnotationToolsTest::exactPagePoints()
                  qPrintable(QString("%1 %2 %3 %4").arg(pickedRectangle->left()).arg(pickedRectangle->top()).arg(pickedRectangle->right()).arg(pickedRectangle->bottom())));
         fixture.tools.setActiveTool(nullptr);
 
-        // A created annotation (a polygon by the rectangle tool of the old applications)
-        PDFCreateLineTypeTool* rectangleTool = fixture.addTool(new PDFCreateLineTypeTool(proxy, &fixture.tools, PDFCreateLineTypeTool::Type::Rectangle, nullptr, &fixture.tools));
+        // A created annotation
+        PDFCreateLineTypeTool* rectangleTool = fixture.addTool(new PDFCreateLineTypeTool(proxy, &fixture.tools, PDFCreateLineTypeTool::Type::Rectangle, &fixture.tools));
         fixture.tools.setActiveTool(rectangleTool);
         fixture.click(first);
         fixture.click(second);
@@ -4029,19 +3965,12 @@ void AnnotationToolsTest::exactPagePoints()
         QCOMPARE(fixture.modificationCount, 1);
         const std::vector<PDFObjectReference> created = fixture.pageAnnotations();
         QCOMPARE(created.size(), size_t(2));
-        const PDFAnnotationPtr polygon = PDFAnnotation::parse(&fixture.document->getStorage(), created.back());
-        const PDFPolygonalGeometryAnnotation* polygonal = dynamic_cast<const PDFPolygonalGeometryAnnotation*>(polygon.data());
-        QVERIFY(polygonal);
-        const std::vector<QPointF>& vertices = polygonal->getVertices();
-        QVERIFY(!vertices.empty());
-        QPolygonF polygonPoints;
-        for (const QPointF& vertex : vertices)
-        {
-            polygonPoints << vertex;
-        }
-        const QRectF polygonBox = polygonPoints.boundingRect();
-        QVERIFY2(isSame(polygonBox.topLeft(), expectedRectangle.topLeft()) && isSame(polygonBox.bottomRight(), expectedRectangle.bottomRight()),
-                 qPrintable(QString("%1 %2 %3 %4").arg(polygonBox.left()).arg(polygonBox.top()).arg(polygonBox.right()).arg(polygonBox.bottom())));
+        const PDFAnnotationPtr createdSquare = PDFAnnotation::parse(&fixture.document->getStorage(), created.back());
+        QVERIFY(createdSquare);
+        QCOMPARE(createdSquare->getType(), AnnotationType::Square);
+        const QRectF createdRectangle = createdSquare->getRectangle().normalized();
+        QVERIFY2(isSame(createdRectangle.topLeft(), expectedRectangle.topLeft()) && isSame(createdRectangle.bottomRight(), expectedRectangle.bottomRight()),
+                 qPrintable(QString("%1 %2 %3 %4").arg(createdRectangle.left()).arg(createdRectangle.top()).arg(createdRectangle.right()).arg(createdRectangle.bottom())));
 
         // The drag of an annotation: moved exactly by the offset of the mouse (no snapping)
         const QPoint onSquare = fixture.device(QPointF(170.3, 170.6));

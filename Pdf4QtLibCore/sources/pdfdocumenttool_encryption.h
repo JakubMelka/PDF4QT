@@ -194,10 +194,7 @@ public:
         QString error;                              ///< Translated reason of a failure; never a password
         bool isStopped = false;                     ///< The run was canceled
         QStringList conformanceRemoved;             ///< The standards no longer declared (PDF/A, R5-6)
-        int removedCryptFilters = 0;                ///< Streams, whose /Crypt filter was decoded (R5-10)
-        int typedEmbeddedFiles = 0;                 ///< Embedded file streams, which got /Type /EmbeddedFile (R5-3)
         int embeddedFiles = 0;                      ///< Embedded file streams of the document (an encryption; R5-3)
-        int removedCheckSums = 0;                   ///< Parameters of embedded files, whose /CheckSum was removed (File attachments only, owner 2026-11-15)
     };
 
     /// The one implementation of a change of the encryption (the tools and PdfTool encrypt /
@@ -227,7 +224,7 @@ public:
     /// The security of the document may be changed (ISO 32000-2, 7.6.4.1: only the owner; Table 24:
     /// a recipient of a certificate only with bit 2; plan R5-4, owner answer Q5.3 b): a document
     /// without encryption, a standard handler authorized as the owner, a public-key handler, whose
-    /// recipient has bit 2. setNoDRMMode never counts.
+    /// recipient has bit 2.
     static bool isSecurityChangeAllowed(const PDFDocument* document);
 
     /// The permissions (mask of PDFSecurityHandler::Permission) the document gives to a user, who is

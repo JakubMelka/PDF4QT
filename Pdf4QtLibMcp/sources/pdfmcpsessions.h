@@ -52,7 +52,6 @@ public:
     QJsonObject clientCapabilities;
     QString clientName;                     ///< Sanitized clientInfo.name ("MCP client" without it)
     QString clientTitle;
-    QString clientVersion;
     QString remoteAddress;
     bool isRemote = false;
     QString logLevel;                       ///< logging/setLevel, empty = no notifications/message
@@ -107,8 +106,6 @@ public:
 
     /// Keys of every session
     std::vector<QString> getKeys() const;
-
-    int getSessionCount() const { return int(m_sessions.size()); }
 
     /// Every session (the dispatcher iterates them for the notifications)
     const std::map<QString, std::unique_ptr<PDFMcpSession>>& getSessions() const { return m_sessions; }

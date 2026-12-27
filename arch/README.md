@@ -4,7 +4,7 @@ High-level documentation: the modules, the main flows of data and threads, and w
 
 | File | Content |
 | --- | --- |
-| [build.md](build.md) | Configuration, precompiled headers, moc, the trees of the development machine |
+| [build.md](build.md) | Configuration, precompiled headers, moc, the packages of Windows, the icon, the trees of the development machine |
 | [checks.md](checks.md) | Who runs which check; ASan / UBSan, valgrind, TSan / helgrind / drd, coverage |
 | [tests.md](tests.md) | One row per test executable, facts needed to run them |
 | [layering.md](layering.md) | Modules, data and threads, the new application, the MCP library |

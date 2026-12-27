@@ -275,9 +275,7 @@ private:
     QPointer<PDFLabel> m_headingTitle;
     QPointer<PDFAppParagraph> m_headingText;
     QPointer<PDFAppToolPasswordCard> m_openCard;
-    QPointer<QWidget> m_openCardFrame;
     QPointer<PDFAppToolPasswordCard> m_ownerCard;
-    QPointer<QWidget> m_ownerCardFrame;
     QPointer<QCheckBox> m_ownerSameCheck;
     QPointer<PDFAppParagraph> m_ownerSameHint;
     QPointer<QCheckBox> m_requireOpenCheck;

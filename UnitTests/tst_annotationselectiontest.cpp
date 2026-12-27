@@ -27,30 +27,14 @@
 #include "pdfdrawwidget.h"
 #include "pdfdrawspacecontroller.h"
 #include "pdfwidgetannotation.h"
-#include "pdfannotationgeometrydialog.h"
 #include "pdfwidgettool.h"
 #include "pdfwidgetutils.h"
 #include "pdfcms.h"
-#include "pdfprogress.h"
-#include "pdfobjecteditormodel.h"
-#include "pdffile.h"
 
 #include <QtTest>
-#include <QAction>
 #include <QBuffer>
 #include <QClipboard>
 #include <QMimeData>
-#include <QMenu>
-#include <QTimer>
-#include <QPushButton>
-#include <QDoubleSpinBox>
-#include <QTextEdit>
-#include <QLabel>
-
-#include <array>
-#include <map>
-#include <set>
-#include <functional>
 
 using namespace pdf;
 
@@ -74,7 +58,6 @@ public:
     }
 
 private slots:
-    void initTestCase();
     void clickSelectsAnnotation();
     void modifierClickTogglesSelection();
     void rubberBandSelectsContainedAnnotations();
@@ -101,7 +84,6 @@ private slots:
     void selectionApiIgnoresUnselectableAnnotations();
     void pointEditWithoutPageEntry();
     void selectingAnnotationOverLinkDoesNotActivateLink();
-    void hiddenAnnotationAndReplyHaveMenu();
     void flipKeepsSideOfLeaderLines();
     void handleHasPrecedenceOverModifiers();
     void controlPressKeepsSelectionForDragging();
@@ -132,25 +114,13 @@ private slots:
     void partsAreDrawnByMouse();
     void inkIsErasedAndItsPointsAreEdited();
     void handlesOfLongMarkupAreNearCursor();
-    void replyIsWrittenInPopup();
-    void attachedFileIsReplaced();
     void pointSnapsToOtherAnnotation();
     void alignAndDistribute();
     void keyboardEditsPoints();
-    void copyToPagesAndPasteInPlace();
+    void pasteInPlace();
     void commonProperties();
-    void annotationRectangleTransformsGeometry();
-    void geometryDialog();
-    void geometryDialogReferencePointAndSegments();
-    void geometryDialogFromMenu();
-    void propertiesDialogRectangle();
-    void propertiesModelAttributes();
-    void propertiesDialogDocumentReplaced();
     void selectionIsDrawn();
     void editedDocumentIsSavedAndReopened();
-
-private:
-    QTemporaryDir m_settingsDirectory;
 };
 
 /// Widget with the annotation manager and a document. Modified documents emitted
@@ -160,14 +130,11 @@ struct SelectionFixture
 {
     PDFDocumentPointer document;
     PDFCMSManager cms{ nullptr };
-    PDFProgress progress{ nullptr };
     PDFWidget widget{ &cms, RendererEngine::QPainter, nullptr };
     PDFWidgetAnnotationManager annotations{ widget.getDrawWidgetProxy(), nullptr };
-    std::array<QAction, 10> actions;
-    PDFToolManager tools{ widget.getDrawWidgetProxy(),
-        { &actions[0], &actions[1], &actions[2], &actions[3], &actions[4], &actions[5],
-          &actions[6], &actions[7], &actions[8], &actions[9] }, nullptr, &widget };
+    PDFToolManager tools{ widget.getDrawWidgetProxy(), nullptr };
     int modificationCount = 0;
+    PDFAnnotationMenuRequest menuRequest;
 
     explicit SelectionFixture(PDFDocument initialDocument) :
         document(new PDFDocument(std::move(initialDocument)))
@@ -176,7 +143,6 @@ struct SelectionFixture
         widget.getDrawWidget()->getWidget()->resize(800, 800);
         widget.setAnnotationManager(&annotations);
         widget.setToolManager(&tools);
-        widget.getDrawWidgetProxy()->setProgress(&progress);
         apply(PDFModifiedDocument(document, nullptr));
 
         QObject::connect(&annotations, &PDFWidgetAnnotationManager::documentModified, &annotations, [this](PDFModifiedDocument modified)
@@ -186,6 +152,7 @@ struct SelectionFixture
             document = modified;
             apply(PDFModifiedDocument(document, nullptr, modified.getFlags()));
         });
+        QObject::connect(&annotations, &PDFWidgetAnnotationManager::menuRequested, &annotations, [this](const PDFAnnotationMenuRequest& request) { menuRequest = request; });
     }
 
     ~SelectionFixture()
@@ -246,6 +213,15 @@ struct SelectionFixture
         return accepted;
     }
 
+    /// Presses the right button and returns the request of the context menu (the kind None
+    /// without a request)
+    PDFAnnotationMenuRequest rightClick(QPoint position)
+    {
+        menuRequest = PDFAnnotationMenuRequest();
+        press(position, Qt::NoModifier, Qt::RightButton);
+        return menuRequest;
+    }
+
     bool key(int key, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
     {
         QKeyEvent event(QEvent::KeyPress, key, modifiers);
@@ -294,111 +270,6 @@ struct SelectionFixture
         const QTransform matrix = annotations.prepareTransformations(pageToDevice(), const_cast<PDFWidget*>(&widget), parsedAnnotation->getEffectiveFlags(),
                                                                      document->getCatalog()->getPage(pageIndex), annotationRectangle);
         return matrix.mapRect(annotationRectangle).normalized();
-    }
-
-    /// Calls the function, which shows a context menu, and returns the actions of the
-    /// menu (text and enabled state). The menu is closed at once. If no menu is shown,
-    /// then empty map is returned.
-    static std::map<QString, bool> menuActions(const std::function<void()>& showMenu)
-    {
-        std::map<QString, bool> result;
-
-        QTimer timer;
-        QObject::connect(&timer, &QTimer::timeout, [&result]()
-        {
-            if (QMenu* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget()))
-            {
-                for (const QAction* action : menu->actions())
-                {
-                    if (!action->isSeparator())
-                    {
-                        result[action->text()] = action->isEnabled();
-                    }
-                }
-                menu->close();
-            }
-        });
-        timer.start(1);
-        showMenu();
-        timer.stop();
-
-        return result;
-    }
-
-    /// Shows the menu, triggers its action with the text, and lets the function to operate the
-    /// modal dialogs opened by the action (the function is called once for each dialog, a dialog
-    /// without a function is rejected). Returns true, if the action has been triggered.
-    static bool triggerMenuAction(const std::function<void()>& showMenu, const QString& text, const std::function<void(QDialog*)>& onDialog)
-    {
-        bool isTriggered = false;
-        bool isMenuHandled = false;
-        std::set<QDialog*> handledDialogs;
-
-        QTimer timer;
-        QObject::connect(&timer, &QTimer::timeout, [&]()
-        {
-            // The popup window of an annotation is a dialog, which is a popup widget
-            QDialog* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog)
-            {
-                dialog = qobject_cast<QDialog*>(QApplication::activePopupWidget());
-            }
-
-            if (dialog)
-            {
-                if (handledDialogs.insert(dialog).second)
-                {
-                    if (onDialog)
-                    {
-                        onDialog(dialog);
-                    }
-                    else
-                    {
-                        dialog->reject();
-                    }
-                }
-                return;
-            }
-
-            QMenu* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
-            if (menu && !isMenuHandled)
-            {
-                isMenuHandled = true;
-
-                // The action can be in a submenu
-                QList<QAction*> actions = menu->actions();
-                for (qsizetype i = 0; i < actions.size(); ++i)
-                {
-                    if (actions[i]->menu())
-                    {
-                        actions.append(actions[i]->menu()->actions());
-                    }
-                }
-
-                for (QAction* action : actions)
-                {
-                    if (action->text() == text && action->isEnabled())
-                    {
-                        // A timer is not activated again, until its slot returns, so the action (which
-                        // opens a modal dialog operated by this timer) is triggered by another timer
-                        isTriggered = true;
-                        QTimer::singleShot(0, menu, [menu, action]()
-                        {
-                            action->trigger();
-                            menu->close();
-                        });
-                        return;
-                    }
-                }
-
-                menu->close();
-            }
-        });
-        timer.start(1);
-        showMenu();
-        timer.stop();
-
-        return isTriggered;
     }
 
     static void setEntry(PDFDocumentBuilder& builder, PDFObjectReference reference, const char* key, PDFObject value)
@@ -455,14 +326,6 @@ struct TwoSquares
         document = builder.build();
     }
 };
-
-void AnnotationSelectionTest::initTestCase()
-{
-    QVERIFY(m_settingsDirectory.isValid());
-    QCoreApplication::setOrganizationName("PDF4QT-Tests");
-    QCoreApplication::setApplicationName("AnnotationSelection");
-    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDirectory.path());
-}
 
 void AnnotationSelectionTest::clickSelectsAnnotation()
 {
@@ -608,7 +471,7 @@ void AnnotationSelectionTest::arrowKeysNudgeSelection()
 
 void AnnotationSelectionTest::arrowKeysClaimedFromShortcuts()
 {
-    // The new application scrolls the page by actions with the shortcuts Up and Down: the arrows, which move the
+    // The application scrolls the page by actions with the shortcuts Up and Down: the arrows, which move the
     // selection, are claimed before them, also while a tool edits the selection (setEditFilter; Redact Content). Without
     // a selection, with a locked annotation and with Ctrl or Alt they stay shortcuts.
     const auto isClaimed = [](SelectionFixture& fixture, Qt::Key key, Qt::KeyboardModifiers modifiers)
@@ -657,7 +520,7 @@ void AnnotationSelectionTest::arrowKeysClaimedFromShortcuts()
 void AnnotationSelectionTest::keysOfApplication()
 {
     // An application, whose commands have keys of the user (setKeySequences): only these keys act on the selection, the
-    // others stay with the shortcuts of the application. Without the keys everything is as in the old applications.
+    // others stay with the shortcuts of the application. Without them the commands have the standard keys.
     using KeyCommand = PDFWidgetAnnotationManager::KeyCommand;
     const auto isClaimed = [](SelectionFixture& fixture, Qt::Key key, Qt::KeyboardModifiers modifiers)
     {
@@ -1190,10 +1053,10 @@ void AnnotationSelectionTest::selectionSurvivesDocumentModification()
     fixture.annotations.setSelectedAnnotations({ squares.first, squares.second });
 
     // Modification of the annotations keeps the selection
-    fixture.annotations.translateSelectedAnnotations(QPointF(5.0, 5.0));
+    fixture.annotations.alignSelectedAnnotations(PDFWidgetAnnotationManager::Alignment::Left);
     QCOMPARE(fixture.modificationCount, 1);
     QCOMPARE(fixture.annotations.getSelectedAnnotations().size(), size_t(2));
-    QVERIFY(SelectionFixture::fuzzyCompare(fixture.rectangle(squares.second), QRectF(155, 155, 40, 40)));
+    QVERIFY(SelectionFixture::fuzzyCompare(fixture.rectangle(squares.second), QRectF(50, 150, 40, 40)));
 
     // Annotation removed by somebody else disappears from the selection
     QSignalSpy selectionChanges(&fixture.annotations, &PDFWidgetAnnotationManager::selectionChanged);
@@ -1216,18 +1079,19 @@ void AnnotationSelectionTest::selectionApiIgnoresUnselectableAnnotations()
     PDFDocumentBuilder builder;
     const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
     const PDFObjectReference note = builder.createAnnotationText(page, QRectF(50, 50, 20, 20), TextAnnotationIcon::Note, "Title", "Subject", "Contents", true);
-    const PDFObjectReference link = builder.createAnnotationLink(page, QRectF(100, 100, 50, 20), QString("https://example.com"), LinkHighlightMode::Invert);
+    const PDFObjectReference hidden = builder.createAnnotationSquare(page, QRectF(100, 100, 50, 20), 1.0, Qt::yellow, Qt::black, "Title", "Subject", "Contents");
+    SelectionFixture::setEntry(builder, hidden, "F", PDFObject::createInteger(PDFAnnotation::Hidden));
     SelectionFixture fixture(builder.build());
 
     PDFDocumentDataLoaderDecorator loader(fixture.document.data());
     const PDFObjectReference popup = loader.readReferenceFromDictionary(fixture.document->getDictionaryFromObject(fixture.document->getObjectByReference(note)), "Popup");
     QVERIFY(popup.isValid());
 
-    // Links, popups and invalid references cannot be selected, duplicates are ignored
-    fixture.annotations.setSelectedAnnotations({ link, popup, PDFObjectReference(), note, note });
+    // Hidden annotations, popups and invalid references cannot be selected, duplicates are ignored
+    fixture.annotations.setSelectedAnnotations({ hidden, popup, PDFObjectReference(), note, note });
     QVERIFY(fixture.annotations.getSelectedAnnotations() == std::vector<PDFObjectReference>{ note });
 
-    fixture.annotations.selectAnnotation(link, false);
+    fixture.annotations.selectAnnotation(hidden, false);
     QVERIFY(fixture.annotations.getSelectedAnnotations() == std::vector<PDFObjectReference>{ note });
 
     fixture.annotations.deselectAnnotation(note);
@@ -1297,47 +1161,6 @@ void AnnotationSelectionTest::selectingAnnotationOverLinkDoesNotActivateLink()
     fixture.move(fixture.device(QPointF(180, 170)));
     fixture.release(fixture.device(QPointF(180, 170)));
     QCOMPARE(actionCount, 1);
-}
-
-void AnnotationSelectionTest::hiddenAnnotationAndReplyHaveMenu()
-{
-    PDFDocumentBuilder builder;
-    const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
-    const PDFObjectReference hidden = builder.createAnnotationSquare(page, QRectF(50, 50, 60, 40), 1.0, Qt::yellow, Qt::black, "Hidden", "Subject", "Contents");
-    const PDFObjectReference note = builder.createAnnotationText(page, QRectF(150, 150, 20, 20), TextAnnotationIcon::Note, "Title", "Subject", "Contents", false);
-    const PDFObjectReference reply = builder.createAnnotationText(page, QRectF(150, 150, 20, 20), TextAnnotationIcon::Note, "Title", "Subject", "Reply", false);
-    const PDFObjectReference lockedReply = builder.createAnnotationText(page, QRectF(150, 150, 20, 20), TextAnnotationIcon::Note, "Title", "Subject", "Locked", false);
-    SelectionFixture::setEntry(builder, hidden, "F", PDFObject::createInteger(PDFAnnotation::Hidden));
-    SelectionFixture::setEntry(builder, reply, "IRT", PDFObject::createReference(note));
-    SelectionFixture::setEntry(builder, lockedReply, "IRT", PDFObject::createReference(note));
-    SelectionFixture::setEntry(builder, lockedReply, "F", PDFObject::createInteger(PDFAnnotation::Locked));
-    SelectionFixture fixture(builder.build());
-    fixture.annotations.setSelectedAnnotations({ note });
-
-    // The sidebar lists hidden annotations and replies. They cannot be selected on the page,
-    // but the user must be able to manage them - for example to make the annotation visible again.
-    std::map<QString, bool> actions = SelectionFixture::menuActions([&]() { fixture.annotations.showAnnotationMenu(hidden, page, QPoint(100, 100)); });
-    QVERIFY(actions.count("Edit...") && actions["Edit..."]);
-    QVERIFY(actions.count("Delete") && actions["Delete"]);
-    QVERIFY(!actions.count("Rotate 90° Clockwise"));
-    QVERIFY(!fixture.annotations.hasSelection());
-
-    actions = SelectionFixture::menuActions([&]() { fixture.annotations.showAnnotationMenu(reply, page, QPoint(100, 100)); });
-    QVERIFY(actions.count("Edit...") && actions["Edit..."]);
-    QVERIFY(actions.count("Delete") && actions["Delete"]);
-    QVERIFY(!actions.count("Show Popup Window"));
-
-    actions = SelectionFixture::menuActions([&]() { fixture.annotations.showAnnotationMenu(lockedReply, page, QPoint(100, 100)); });
-    QVERIFY(actions.count("Delete") && !actions["Delete"]);
-
-    // Annotation, which can be selected, gets the menu of the selection
-    actions = SelectionFixture::menuActions([&]() { fixture.annotations.showAnnotationMenu(note, page, QPoint(100, 100)); });
-    QVERIFY(actions.count("Copy") && actions["Copy"]);
-    QVERIFY(fixture.annotations.isAnnotationSelected(note));
-
-    // Invalid annotation or page
-    QVERIFY(SelectionFixture::menuActions([&]() { fixture.annotations.showAnnotationMenu(PDFObjectReference(), page, QPoint(100, 100)); }).empty());
-    QVERIFY(SelectionFixture::menuActions([&]() { fixture.annotations.showAnnotationMenu(note, PDFObjectReference(), QPoint(100, 100)); }).empty());
 }
 
 void AnnotationSelectionTest::flipKeepsSideOfLeaderLines()
@@ -1554,18 +1377,21 @@ void AnnotationSelectionTest::pointContextMenuHasPrecedence()
 
     // The vertex of the selected polygon is covered by another annotation. The right
     // click must offer the operations of the vertex and keep the selection.
-    std::map<QString, bool> actions = SelectionFixture::menuActions([&]() { fixture.press(fixture.device(QPointF(150, 150)), Qt::NoModifier, Qt::RightButton); });
-    QVERIFY(actions.count("Delete Point"));
+    PDFAnnotationMenuRequest request = fixture.rightClick(fixture.device(QPointF(150, 150)));
+    QCOMPARE(request.pointAnnotation, polygon);
+    QCOMPARE(request.removablePoint, 2);
     QVERIFY(fixture.annotations.isAnnotationSelected(polygon));
 
     // The same for a segment of the polygon
-    actions = SelectionFixture::menuActions([&]() { fixture.press(fixture.device(QPointF(150, 140)), Qt::NoModifier, Qt::RightButton); });
-    QVERIFY(actions.count("Insert Point"));
+    request = fixture.rightClick(fixture.device(QPointF(150, 140)));
+    QCOMPARE(request.pointAnnotation, polygon);
+    QCOMPARE(request.insertSegment, 1);
     QVERIFY(fixture.annotations.isAnnotationSelected(polygon));
 
     // Elsewhere, the right click selects the annotation under the cursor
-    actions = SelectionFixture::menuActions([&]() { fixture.press(fixture.device(QPointF(180, 180)), Qt::NoModifier, Qt::RightButton); });
-    QVERIFY(!actions.count("Insert Point"));
+    request = fixture.rightClick(fixture.device(QPointF(180, 180)));
+    QCOMPARE(request.insertSegment, -1);
+    QCOMPARE(request.removablePoint, -1);
     QVERIFY(fixture.annotations.getSelectedAnnotations() == std::vector<PDFObjectReference>{ square });
 }
 
@@ -1578,35 +1404,31 @@ void AnnotationSelectionTest::handlesFollowCapabilities()
     const PDFObjectReference square = builder.createAnnotationSquare(page, QRectF(50, 50, 60, 40), 1.0, Qt::yellow, Qt::black, "Title", "Subject", "Contents");
     SelectionFixture fixture(builder.build());
 
-    auto getMenuActions = [&fixture](PDFObjectReference annotation)
+    using Manipulator = PDFAnnotationManipulator;
+    auto getCapabilities = [&fixture](const std::vector<PDFObjectReference>& annotations)
     {
-        return SelectionFixture::menuActions([&]() { fixture.annotations.showAnnotationMenu(annotation, fixture.document->getCatalog()->getPage(0)->getPageReference(), QPoint(100, 100)); });
+        fixture.annotations.setSelectedAnnotations(annotations);
+        return fixture.annotations.getSelectionCapabilities();
     };
 
     // A sticky note can only be moved
-    std::map<QString, bool> actions = getMenuActions(note);
-    QVERIFY(actions.count("Rotate 90° Clockwise") && !actions["Rotate 90° Clockwise"]);
-    QVERIFY(actions.count("Flip Horizontal") && !actions["Flip Horizontal"]);
-    QVERIFY(actions.count("This annotation can only be moved, its size is fixed."));
+    QCOMPARE(getCapabilities({ note }), Manipulator::Capabilities(Manipulator::Move));
 
     // A text box can be resized, but it cannot be rotated (the text would not rotate)
-    actions = getMenuActions(freeText);
-    QVERIFY(!actions["Rotate 90° Clockwise"]);
-    QVERIFY(!actions["Flip Horizontal"]);
-    QVERIFY(actions.count("This annotation can be moved and resized, it cannot be rotated."));
+    Manipulator::Capabilities capabilities = getCapabilities({ freeText });
+    QVERIFY(capabilities.testFlag(Manipulator::Move));
+    QVERIFY(capabilities.testFlag(Manipulator::Resize));
+    QVERIFY(!capabilities.testAnyFlags(Manipulator::RotateRightAngle | Manipulator::RotateArbitrary | Manipulator::Mirror));
 
     // A square can be rotated by the right angle, mirroring does not change it
-    actions = getMenuActions(square);
-    QVERIFY(actions["Rotate 90° Clockwise"]);
-    QVERIFY(!actions["Flip Horizontal"]);
-    QVERIFY(actions.count("This annotation can be rotated only in steps of 90°."));
+    capabilities = getCapabilities({ square });
+    QVERIFY(capabilities.testFlag(Manipulator::RotateRightAngle));
+    QVERIFY(!capabilities.testAnyFlags(Manipulator::RotateArbitrary | Manipulator::Mirror));
 
     // The layout of a group can be always transformed
-    fixture.annotations.setSelectedAnnotations({ note, freeText });
-    actions = SelectionFixture::menuActions([&]() { fixture.press(fixture.device(QPointF(160, 210)), Qt::NoModifier, Qt::RightButton); });
-    QVERIFY(actions["Rotate 90° Clockwise"]);
-    QVERIFY(actions["Flip Horizontal"]);
-    QVERIFY(actions.count("Selected annotations: 2, pages: 1"));
+    capabilities = getCapabilities({ note, freeText });
+    QVERIFY(capabilities.testFlag(Manipulator::RotateRightAngle));
+    QVERIFY(capabilities.testFlag(Manipulator::Mirror));
 
     // The text box has no rotation handle - a press at its position hits an empty
     // area, so it is not accepted and the selection is cleared
@@ -1802,9 +1624,8 @@ void AnnotationSelectionTest::altClickCyclesOverlappingAnnotations()
     QVERIFY(fixture.click(position, Qt::AltModifier));
     QVERIFY(fixture.annotations.getSelectedAnnotations() == std::vector<PDFObjectReference>{ top });
 
-    // The same is offered by the context menu
-    const std::map<QString, bool> actions = SelectionFixture::menuActions([&]() { fixture.press(position, Qt::NoModifier, Qt::RightButton); });
-    QVERIFY(actions.count("Select Next Annotation at This Place"));
+    // The request of the context menu lists them, the topmost first
+    QCOMPARE(fixture.rightClick(position).annotationsUnderCursor, std::vector<PDFObjectReference>({ top, middle, bottom }));
     QCOMPARE(fixture.modificationCount, 0);
 }
 
@@ -1857,9 +1678,10 @@ void AnnotationSelectionTest::calloutLineCanBeAddedAndRemoved()
     SelectionFixture fixture(builder.build());
     fixture.annotations.setSelectedAnnotations({ freeText });
 
-    std::map<QString, bool> actions = SelectionFixture::menuActions([&]() { fixture.press(fixture.device(QPointF(200, 225)), Qt::NoModifier, Qt::RightButton); });
-    QVERIFY(actions.count("Add Callout Line"));
-    QVERIFY(!actions.count("Remove Callout Line"));
+    // The callout line needs a place outside of the text box
+    PDFAnnotationMenuRequest request = fixture.annotations.getMenuRequest(fixture.device(QPointF(50, 100)));
+    QVERIFY(request.canAddCalloutLine);
+    QVERIFY(!request.canRemoveCalloutLine);
 
     // The callout line ends at the nearest edge of the text box
     QVERIFY(!fixture.annotations.addAnnotationCalloutLine(freeText, QPointF(200, 225)));
@@ -1872,8 +1694,9 @@ void AnnotationSelectionTest::calloutLineCanBeAddedAndRemoved()
     QCOMPARE(calloutLine[1], 100.0);
     QVERIFY((calloutLine[2] == 150.0 && calloutLine[3] == 225.0) || (calloutLine[2] == 200.0 && calloutLine[3] == 200.0));
 
-    actions = SelectionFixture::menuActions([&]() { fixture.press(fixture.device(QPointF(200, 225)), Qt::NoModifier, Qt::RightButton); });
-    QVERIFY(actions.count("Remove Callout Line"));
+    request = fixture.rightClick(fixture.device(QPointF(200, 225)));
+    QVERIFY(request.canRemoveCalloutLine);
+    QVERIFY(!request.canAddCalloutLine);
 
     // The knee of the callout line is a point, which can be inserted and removed
     QVERIFY(fixture.annotations.insertAnnotationPoint(freeText, 0, QPointF(100, 225)));
@@ -1918,8 +1741,9 @@ void AnnotationSelectionTest::markedLineEndsAndParts()
     QCOMPARE(quadPoints[2], 250.0);
 
     // A single marked line can be deleted
-    const std::map<QString, bool> actions = SelectionFixture::menuActions([&]() { fixture.press(fixture.device(QPointF(100, 206)), Qt::NoModifier, Qt::RightButton); });
-    QVERIFY(actions.count("Delete This Marked Area"));
+    const PDFAnnotationMenuRequest request = fixture.rightClick(fixture.device(QPointF(100, 206)));
+    QCOMPARE(request.partAnnotation, highlight);
+    QCOMPARE(request.partIndex, 0);
 
     QVERIFY(fixture.annotations.removeAnnotationPart(highlight, 0));
     quadPoints = fixture.numbers(highlight, "QuadPoints");
@@ -1969,10 +1793,6 @@ void AnnotationSelectionTest::alignAndDistribute()
     const PDFObjectReference third = builder.createAnnotationSquare(page, QRectF(220, 140, 40, 40), 1.0, Qt::yellow, Qt::black, "Title", "Subject", "Contents");
     SelectionFixture fixture(builder.build());
     fixture.annotations.setSelectedAnnotations({ first, second, third });
-
-    const std::map<QString, bool> actions = SelectionFixture::menuActions([&]() { fixture.press(fixture.device(QPointF(60, 60)), Qt::NoModifier, Qt::RightButton); });
-    QVERIFY(actions.count("Align"));
-    QVERIFY(actions.count("Common Properties"));
 
     // The gaps between the annotations are the same, the first and the last one stay
     fixture.annotations.distributeSelectedAnnotations(Qt::Horizontal);
@@ -2052,30 +1872,18 @@ void AnnotationSelectionTest::keyboardEditsPoints()
     QVERIFY(!fixture.annotations.hasSelection());
 }
 
-void AnnotationSelectionTest::copyToPagesAndPasteInPlace()
+void AnnotationSelectionTest::pasteInPlace()
 {
     PDFDocumentBuilder builder;
     const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
-    builder.appendPage(QRectF(0, 0, 300, 300));
-    builder.appendPage(QRectF(0, 0, 300, 300));
     const PDFObjectReference note = builder.createAnnotationText(page, QRectF(50, 50, 20, 20), TextAnnotationIcon::Note, "Title", "Subject", "Contents", false);
     SelectionFixture fixture(builder.build());
     fixture.annotations.setSelectedAnnotations({ note });
 
-    // The annotation is copied with its popup window, its own page is skipped
-    fixture.annotations.copySelectedAnnotationsToPages({ 0, 1, 2, 7 });
-    QCOMPARE(fixture.modificationCount, 1);
-    QCOMPARE(fixture.pageAnnotations(0).size(), size_t(2));
-    QCOMPARE(fixture.pageAnnotations(1).size(), size_t(2));
-    QCOMPARE(fixture.pageAnnotations(2).size(), size_t(2));
-    QVERIFY(fixture.entry(fixture.pageAnnotations(1).front(), "Popup").isReference());
-
-    fixture.annotations.copySelectedAnnotationsToPages({ 0 });
-    QCOMPARE(fixture.modificationCount, 1);
-
     // Paste at the original position - the position of the cursor selects just the page
     fixture.annotations.copySelectedAnnotations();
     fixture.annotations.pasteAnnotations(fixture.device(QPointF(200, 200)), true);
+    QCOMPARE(fixture.modificationCount, 1);
     QCOMPARE(fixture.pageAnnotations(0).size(), size_t(4));
     const QRectF original = fixture.rectangle(note);
     const QRectF pasted = fixture.rectangle(fixture.annotations.getSelectedAnnotations().front());
@@ -2093,18 +1901,15 @@ void AnnotationSelectionTest::commonProperties()
     fixture.annotations.setSelectedAnnotations({ squares.first, squares.second, locked, note });
 
     fixture.annotations.setSelectedAnnotationsColor(Qt::red);
-    fixture.annotations.setSelectedAnnotationsOpacity(0.5);
     fixture.annotations.setSelectedAnnotationsBorderWidth(3.0);
     fixture.annotations.setSelectedAnnotationsColor(QColor());
-    QCOMPARE(fixture.modificationCount, 3);
+    QCOMPARE(fixture.modificationCount, 2);
 
     PDFDocumentDataLoaderDecorator loader(fixture.document.data());
     for (const PDFObjectReference& annotation : { squares.first, squares.second })
     {
         QVERIFY(fixture.numbers(annotation, "C") == (std::vector<PDFReal>{ 1.0, 0.0, 0.0 }));
         const PDFDictionary* dictionary = fixture.document->getDictionaryFromObject(fixture.document->getObjectByReference(annotation));
-        QCOMPARE(loader.readNumberFromDictionary(dictionary, "CA", 1.0), 0.5);
-        QCOMPARE(loader.readNumberFromDictionary(dictionary, "ca", 1.0), 0.5);
         QCOMPARE(loader.readNumberFromDictionary(fixture.document->getDictionaryFromObject(dictionary->get("BS")), "W", 0.0), 3.0);
     }
 
@@ -2112,492 +1917,6 @@ void AnnotationSelectionTest::commonProperties()
     QVERIFY(fixture.numbers(locked, "C") != (std::vector<PDFReal>{ 1.0, 0.0, 0.0 }));
     QVERIFY(fixture.numbers(note, "C") == (std::vector<PDFReal>{ 1.0, 0.0, 0.0 }));
     QVERIFY(fixture.entry(note, "BS").isNull());
-}
-
-void AnnotationSelectionTest::annotationRectangleTransformsGeometry()
-{
-    PDFDocumentBuilder builder;
-    const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 400, 400));
-    const PDFObjectReference line = builder.createAnnotationLine(page, QRectF(0, 0, 300, 300), QPointF(50, 150), QPointF(150, 150), 1.0, Qt::red, Qt::blue,
-                                                                 "Title", "Subject", "", AnnotationLineEnding::None, AnnotationLineEnding::None);
-    const PDFObjectReference note = builder.createAnnotationText(page, QRectF(50, 50, 20, 20), TextAnnotationIcon::Note, "Title", "Subject", "Contents", false);
-    SelectionFixture fixture(builder.build());
-
-    // The points of the line follow the rectangle. The rectangle is the line with a margin (the
-    // width of the line), which is not scaled - the rectangle is exactly, what has been asked for.
-    const QRectF lineRectangle = fixture.rectangle(line);
-    const QRectF newLineRectangle(lineRectangle.left() + 100.0, lineRectangle.top() + 50.0, lineRectangle.width() * 2.0, lineRectangle.height());
-    const PDFReal margin = 50.0 - lineRectangle.left();
-    QVERIFY(margin > 0.0);
-    QVERIFY(fixture.annotations.setAnnotationRectangle(line, newLineRectangle));
-    QVERIFY(SelectionFixture::fuzzyCompare(fixture.rectangle(line), newLineRectangle, 0.001));
-    const std::vector<PDFReal> points = fixture.numbers(line, "L");
-    QVERIFY(std::abs(points[0] - (newLineRectangle.left() + margin)) < 0.01);
-    QVERIFY(std::abs(points[2] - (newLineRectangle.right() - margin)) < 0.01);
-    QVERIFY(std::abs(points[1] - 200.0) < 0.01);
-
-    // A sticky note cannot be resized, so it is moved to the center of the rectangle
-    const QRectF noteRectangle = fixture.rectangle(note);
-    QVERIFY(fixture.annotations.setAnnotationRectangle(note, QRectF(100, 100, 200, 100)));
-    QVERIFY(SelectionFixture::fuzzyCompare(QRectF(QPointF(), fixture.rectangle(note).size()), QRectF(QPointF(), noteRectangle.size()), 0.01));
-    QVERIFY(QLineF(fixture.rectangle(note).center(), QPointF(200, 150)).length() < 0.01);
-
-    QVERIFY(!fixture.annotations.setAnnotationRectangle(note, QRectF()));
-    QVERIFY(!fixture.annotations.setAnnotationRectangle(PDFObjectReference(), QRectF(100, 100, 200, 100)));
-    QCOMPARE(fixture.modificationCount, 2);
-}
-
-void AnnotationSelectionTest::geometryDialog()
-{
-    using Manipulator = PDFAnnotationManipulator;
-
-    Manipulator::EditablePoints points;
-    points.points = { QPointF(10, 10), QPointF(110, 10) };
-    points.minimalCount = 2;
-    points.maximalCount = 2;
-
-    // Annotation, which supports everything
-    const Manipulator::Capabilities all = Manipulator::Move | Manipulator::Resize | Manipulator::RotateRightAngle | Manipulator::RotateArbitrary | Manipulator::Mirror | Manipulator::EditPoints;
-    {
-        PDFAnnotationGeometryDialog dialog(QRectF(5, 5, 110, 10), points, all, nullptr);
-        QVERIFY(!dialog.isRectangleChanged());
-        QVERIFY(!dialog.isPointsChanged());
-        QVERIFY(dialog.getLineInfo().contains("100"));
-
-        dialog.setRectangle(QRectF(20, 30, 220, 40));
-        QVERIFY(dialog.isRectangleChanged());
-        QVERIFY(SelectionFixture::fuzzyCompare(dialog.getRectangle(), QRectF(20, 30, 220, 40), 0.001));
-
-        dialog.setRotation(33.5);
-        QCOMPARE(dialog.getRotation(), 33.5);
-    }
-
-    // Units - the values are converted, the geometry stays in the page units
-    {
-        PDFAnnotationGeometryDialog dialog(QRectF(72, 72, 144, 72), points, all, nullptr);
-        dialog.setUnit(2);
-        QVERIFY(!dialog.isRectangleChanged());
-        dialog.setRectangle(QRectF(72, 72, 288, 72));
-        QVERIFY(SelectionFixture::fuzzyCompare(dialog.getRectangle(), QRectF(72, 72, 288, 72), 0.1));
-    }
-
-    // Points - the rectangle cannot be edited together with them
-    {
-        PDFAnnotationGeometryDialog dialog(QRectF(5, 5, 110, 10), points, all, nullptr);
-        dialog.setPoint(1, QPointF(210, 60));
-        dialog.setPoint(5, QPointF(0, 0));
-        QVERIFY(dialog.isPointsChanged());
-        QVERIFY(!dialog.isRectangleChanged());
-        QVERIFY(dialog.getPoints() == (std::vector<QPointF>{ QPointF(10, 10), QPointF(210, 60) }));
-    }
-
-    // Annotation, which can be rotated only by the right angle
-    {
-        PDFAnnotationGeometryDialog dialog(QRectF(5, 5, 110, 10), Manipulator::EditablePoints(), Manipulator::Move | Manipulator::Resize | Manipulator::RotateRightAngle, nullptr);
-        dialog.setRotation(100.0);
-        QCOMPARE(dialog.getRotation(), 90.0);
-        QVERIFY(dialog.getPoints().empty());
-    }
-
-    // Annotation, which can only be moved
-    {
-        PDFAnnotationGeometryDialog dialog(QRectF(5, 5, 20, 20), Manipulator::EditablePoints(), Manipulator::Capabilities(Manipulator::Move), nullptr);
-        dialog.setRectangle(QRectF(50, 60, 200, 200));
-        dialog.setRotation(45.0);
-        QVERIFY(SelectionFixture::fuzzyCompare(dialog.getRectangle(), QRectF(50, 60, 20, 20), 0.001));
-        QCOMPARE(dialog.getRotation(), 0.0);
-    }
-}
-
-void AnnotationSelectionTest::geometryDialogReferencePointAndSegments()
-{
-    using Manipulator = PDFAnnotationManipulator;
-    using ReferencePoint = PDFAnnotationGeometryDialog::ReferencePoint;
-    const Manipulator::Capabilities all = Manipulator::Move | Manipulator::Resize | Manipulator::RotateRightAngle | Manipulator::RotateArbitrary | Manipulator::Mirror | Manipulator::EditPoints;
-
-    // The reference point stays, when the size is changed. The y axis points upwards.
-    {
-        PDFAnnotationGeometryDialog dialog(QRectF(0, 0, 100, 50), Manipulator::EditablePoints(), all, nullptr);
-        QCOMPARE(dialog.getReferencePoint(QRectF(0, 0, 100, 50)), QPointF(50, 25));
-        dialog.setSize(QSizeF(200, 50));
-        QVERIFY(dialog.isRectangleChanged());
-        QVERIFY(SelectionFixture::fuzzyCompare(dialog.getRectangle(), QRectF(-50, 0, 200, 50), 0.001));
-
-        dialog.setReferencePoint(ReferencePoint::BottomLeft);
-        QCOMPARE(dialog.getReferencePoint(dialog.getRectangle()), QPointF(-50, 0));
-        QVERIFY(SelectionFixture::fuzzyCompare(dialog.getRectangle(), QRectF(-50, 0, 200, 50), 0.001));
-        dialog.setSize(QSizeF(100, 100));
-        QVERIFY(SelectionFixture::fuzzyCompare(dialog.getRectangle(), QRectF(-50, 0, 100, 100), 0.001));
-
-        dialog.setReferencePoint(ReferencePoint::TopRight);
-        QCOMPARE(dialog.getReferencePoint(dialog.getRectangle()), QPointF(50, 100));
-        dialog.setSize(QSizeF(50, 20));
-        QVERIFY(SelectionFixture::fuzzyCompare(dialog.getRectangle(), QRectF(0, 80, 50, 20), 0.001));
-
-        // The whole rectangle is set regardless of the reference point
-        dialog.setReferencePoint(ReferencePoint::Right);
-        dialog.setRectangle(QRectF(10, 20, 30, 40));
-        QVERIFY(SelectionFixture::fuzzyCompare(dialog.getRectangle(), QRectF(10, 20, 30, 40), 0.001));
-    }
-
-    // Length and angle of the line are typed directly - the start of the line stays
-    {
-        Manipulator::EditablePoints line;
-        line.points = { QPointF(10, 10), QPointF(110, 10) };
-        line.minimalCount = 2;
-        line.maximalCount = 2;
-
-        PDFAnnotationGeometryDialog dialog(QRectF(5, 5, 110, 10), line, all, nullptr);
-        dialog.setSegmentLength(50.0);
-        QVERIFY(dialog.isPointsChanged());
-        QVERIFY(!dialog.isRectangleChanged());
-        QVERIFY(QLineF(dialog.getPoints()[1], QPointF(60, 10)).length() < 0.001);
-
-        dialog.setSegmentAngle(90.0);
-        QVERIFY(QLineF(dialog.getPoints()[0], QPointF(10, 10)).length() < 0.001);
-        QVERIFY(QLineF(dialog.getPoints()[1], QPointF(10, 60)).length() < 0.001);
-        QVERIFY(dialog.getLineInfo().contains("90"));
-
-        // The length is typed in the selected unit
-        dialog.setUnit(2);
-        dialog.setSegmentLength(144.0);
-        QVERIFY(QLineF(dialog.getPoints()[1], QPointF(10, 154)).length() < 0.01);
-    }
-
-    // The closing segment of a polygon ends at its first point
-    {
-        Manipulator::EditablePoints polygon;
-        polygon.points = { QPointF(0, 0), QPointF(100, 0), QPointF(100, 100) };
-        polygon.isClosed = true;
-        polygon.minimalCount = 3;
-
-        PDFAnnotationGeometryDialog dialog(QRectF(0, 0, 100, 100), polygon, all, nullptr);
-        dialog.setSegment(2);
-        QVERIFY(dialog.getLineInfo().contains("141"));
-        dialog.setSegmentAngle(180.0);
-        dialog.setSegmentLength(100.0);
-        QVERIFY(QLineF(dialog.getPoints()[0], QPointF(0, 100)).length() < 0.001);
-        QVERIFY(QLineF(dialog.getPoints()[2], QPointF(100, 100)).length() < 0.001);
-
-        dialog.setSegment(7);
-        dialog.setSegment(1);
-        QVERIFY(dialog.getLineInfo().contains("100"));
-    }
-
-    // Points of an annotation, which does not allow to edit them, are read only
-    {
-        Manipulator::EditablePoints line;
-        line.points = { QPointF(10, 10), QPointF(110, 10) };
-        PDFAnnotationGeometryDialog dialog(QRectF(5, 5, 110, 10), line, Manipulator::Move | Manipulator::Resize, nullptr);
-        QVERIFY(!dialog.isPointsChanged());
-        QVERIFY(dialog.getLineInfo().contains("100"));
-    }
-}
-
-void AnnotationSelectionTest::geometryDialogFromMenu()
-{
-    PDFDocumentBuilder builder;
-    const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
-    const PDFObjectReference line = builder.createAnnotationLine(page, QRectF(0, 0, 300, 300), QPointF(50, 150), QPointF(150, 150), 1.0, Qt::red, Qt::blue,
-                                                                 "Title", "Subject", "", AnnotationLineEnding::None, AnnotationLineEnding::None);
-    const PDFObjectReference square = builder.createAnnotationSquare(page, QRectF(50, 50, 60, 40), 1.0, Qt::yellow, Qt::black, "Title", "Subject", "Contents");
-    SelectionFixture fixture(builder.build());
-
-    // The length and the angle of the line are typed in the dialog
-    fixture.annotations.setSelectedAnnotations({ line });
-    auto showLineMenu = [&]() { fixture.press(fixture.device(QPointF(100, 150)), Qt::NoModifier, Qt::RightButton); };
-    QVERIFY(SelectionFixture::triggerMenuAction(showLineMenu, "Geometry...", [](QDialog* dialog)
-    {
-        PDFAnnotationGeometryDialog* geometryDialog = qobject_cast<PDFAnnotationGeometryDialog*>(dialog);
-        if (!geometryDialog)
-        {
-            dialog->reject();
-            return;
-        }
-        geometryDialog->setSegmentLength(80.0);
-        geometryDialog->setSegmentAngle(90.0);
-        geometryDialog->accept();
-    }));
-    QCOMPARE(fixture.modificationCount, 1);
-    const std::vector<PDFReal> points = fixture.numbers(line, "L");
-    QVERIFY(std::abs(points[0] - 50.0) < 0.01 && std::abs(points[1] - 150.0) < 0.01);
-    QVERIFY(std::abs(points[2] - 50.0) < 0.01 && std::abs(points[3] - 230.0) < 0.01);
-
-    // The square is rotated around its corner
-    fixture.annotations.setSelectedAnnotations({ square });
-    auto showSquareMenu = [&]() { fixture.press(fixture.device(QPointF(80, 70)), Qt::NoModifier, Qt::RightButton); };
-    QVERIFY(SelectionFixture::triggerMenuAction(showSquareMenu, "Geometry...", [](QDialog* dialog)
-    {
-        PDFAnnotationGeometryDialog* geometryDialog = qobject_cast<PDFAnnotationGeometryDialog*>(dialog);
-        if (!geometryDialog)
-        {
-            dialog->reject();
-            return;
-        }
-        geometryDialog->setReferencePoint(PDFAnnotationGeometryDialog::ReferencePoint::BottomLeft);
-        geometryDialog->setRotation(-90.0);
-        geometryDialog->accept();
-    }));
-    QCOMPARE(fixture.modificationCount, 2);
-
-    // Counterclockwise rotation around the point (50, 50)
-    QVERIFY(SelectionFixture::fuzzyCompare(fixture.rectangle(square), QRectF(10, 50, 40, 60), 0.01));
-
-    // The dialog is canceled
-    QVERIFY(SelectionFixture::triggerMenuAction([&]() { fixture.press(fixture.device(QPointF(30, 80)), Qt::NoModifier, Qt::RightButton); }, "Geometry...", nullptr));
-    QVERIFY(!SelectionFixture::triggerMenuAction([&]() { fixture.press(fixture.device(QPointF(30, 80)), Qt::NoModifier, Qt::RightButton); }, "No Such Action", nullptr));
-    QCOMPARE(fixture.modificationCount, 2);
-}
-
-void AnnotationSelectionTest::propertiesDialogRectangle()
-{
-    PDFDocumentBuilder builder;
-    const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
-    const PDFObjectReference polygon = builder.createAnnotationPolygon(page, { QPointF(50, 50), QPointF(110, 50), QPointF(110, 90), QPointF(50, 90) }, 1.0, Qt::yellow, Qt::black, "Title", "Subject", "Contents");
-    SelectionFixture fixture(builder.build());
-    fixture.annotations.setSelectedAnnotations({ polygon });
-    const QRectF oldRectangle = fixture.rectangle(polygon);
-
-    // Jakub Melka: the real dialog of the properties is operated - the button of the rectangle
-    // opens the dialog with the coordinates, both dialogs are confirmed. The geometry of the
-    // annotation must follow the rectangle.
-    QDialog* propertiesDialog = nullptr;
-    bool isRectangleEdited = false;
-    auto onDialog = [&](QDialog* dialog)
-    {
-        if (!propertiesDialog)
-        {
-            propertiesDialog = dialog;
-
-            QPushButton* rectangleButton = nullptr;
-            for (QPushButton* button : dialog->findChildren<QPushButton*>())
-            {
-                if (button->text().startsWith(QChar('[')))
-                {
-                    rectangleButton = button;
-                }
-            }
-
-            if (!rectangleButton)
-            {
-                dialog->reject();
-                return;
-            }
-
-            // The click opens a modal dialog, so it cannot be done in the slot of the timer, which operates it
-            QTimer::singleShot(0, rectangleButton, &QPushButton::click);
-            return;
-        }
-
-        const QList<QDoubleSpinBox*> spinBoxes = dialog->findChildren<QDoubleSpinBox*>();
-        if (spinBoxes.size() == 4)
-        {
-            spinBoxes[0]->setValue(oldRectangle.left() + 100.0);
-            spinBoxes[1]->setValue(oldRectangle.top() + 120.0);
-            spinBoxes[2]->setValue(oldRectangle.width() * 2.0);
-            spinBoxes[3]->setValue(oldRectangle.height());
-            isRectangleEdited = true;
-            dialog->accept();
-        }
-        else
-        {
-            dialog->reject();
-        }
-
-        QTimer::singleShot(0, propertiesDialog, isRectangleEdited ? &QDialog::accept : &QDialog::reject);
-    };
-
-    auto showMenu = [&]() { fixture.press(fixture.device(QPointF(80, 70)), Qt::NoModifier, Qt::RightButton); };
-    QVERIFY(SelectionFixture::triggerMenuAction(showMenu, "Edit...", onDialog));
-    QVERIFY(isRectangleEdited);
-    QCOMPARE(fixture.modificationCount, 1);
-
-    const QRectF expectedRectangle(oldRectangle.left() + 100.0, oldRectangle.top() + 120.0, oldRectangle.width() * 2.0, oldRectangle.height());
-    QVERIFY(SelectionFixture::fuzzyCompare(fixture.rectangle(polygon), expectedRectangle, 0.01));
-
-    // The vertices follow the rectangle (the margin of the rectangle - the width of the line - is not scaled)
-    const std::vector<PDFReal> vertices = fixture.numbers(polygon, "Vertices");
-    QCOMPARE(vertices.size(), size_t(8));
-    const PDFReal margin = 50.0 - oldRectangle.left();
-    QVERIFY(margin > 0.0);
-    QVERIFY(std::abs(vertices[0] - (expectedRectangle.left() + margin)) < 0.01 && std::abs(vertices[1] - (expectedRectangle.top() + margin)) < 0.01);
-    QVERIFY(std::abs(vertices[4] - (expectedRectangle.right() - margin)) < 0.01 && std::abs(vertices[5] - (expectedRectangle.bottom() - margin)) < 0.01);
-
-    // The dialog is canceled
-    QVERIFY(SelectionFixture::triggerMenuAction([&]() { fixture.press(fixture.device(QPointF(vertices[0] + 20, vertices[1] + 20)), Qt::NoModifier, Qt::RightButton); }, "Edit...", nullptr));
-    QCOMPARE(fixture.modificationCount, 1);
-}
-
-void AnnotationSelectionTest::propertiesModelAttributes()
-{
-    PDFDocumentBuilder builder;
-    const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
-    const PDFObjectReference line = builder.createAnnotationLine(page, QRectF(0, 0, 300, 300), QPointF(50, 150), QPointF(150, 150), 1.0, Qt::red, Qt::blue,
-                                                                 "Title", "Subject", "Contents", AnnotationLineEnding::None, AnnotationLineEnding::None);
-    const PDFObjectReference freeText = builder.createAnnotationFreeText(page, QRectF(150, 200, 100, 50), "Title", "Subject", "Contents", Qt::AlignLeft);
-    const PDFObjectReference note = builder.createAnnotationText(page, QRectF(50, 50, 20, 20), TextAnnotationIcon::Note, "Title", "Subject", "Contents", false);
-
-    // A free text annotation, whose border style is an indirect object
-    const PDFObjectReference indirectFreeText = builder.createAnnotationFreeText(page, QRectF(150, 100, 100, 50), "Title", "Subject", "Contents", Qt::AlignLeft);
-    PDFObjectFactory borderStyleFactory;
-    borderStyleFactory.beginDictionary();
-    borderStyleFactory.beginDictionaryItem("W");
-    borderStyleFactory << 7.0;
-    borderStyleFactory.endDictionaryItem();
-    borderStyleFactory.endDictionary();
-    SelectionFixture::setEntry(builder, indirectFreeText, "BS", PDFObject::createReference(builder.addObject(borderStyleFactory.takeObject())));
-    const PDFDocument document = builder.build();
-
-    // The functions of the model are public in its base class
-    PDFObjectEditorAnnotationsModel model(nullptr);
-    PDFObjectEditorAbstractModel& baseModel = model;
-
-    auto findAttribute = [&model](const QString& subcategory, const QString& name)
-    {
-        for (size_t i = 0; i < model.getAttributeCount(); ++i)
-        {
-            if (model.getAttributeSubcategory(i) == subcategory && model.getAttributeName(i) == name)
-            {
-                return i;
-            }
-        }
-        return model.getAttributeCount();
-    };
-
-    const size_t borderWidth = findAttribute("Border Style", "Width");
-    const size_t leaderLength = findAttribute("Style", "Leader line length (negative for the other side)");
-    const size_t captionAlong = findAttribute("Text", "Caption offset along the line");
-    const size_t captionPerpendicular = findAttribute("Text", "Caption offset perpendicular to the line");
-    QVERIFY(borderWidth < model.getAttributeCount());
-    QVERIFY(leaderLength < model.getAttributeCount());
-    QVERIFY(captionAlong < model.getAttributeCount());
-    QVERIFY(captionPerpendicular < model.getAttributeCount());
-
-    // The attribute belongs to the annotation, if the type of the annotation
-    // has it, and if its selector (the border style is optional) is switched on
-    auto setEditedObject = [&model](const PDFObject& object)
-    {
-        model.setEditedObject(object);
-        for (const size_t selector : model.getSelectorAttributes())
-        {
-            model.setSelectorValue(selector, true);
-        }
-    };
-
-    // Free text annotation has the border style, a sticky note has none
-    setEditedObject(document.getObjectByReference(freeText));
-    QVERIFY(model.queryAttribute(borderWidth, PDFObjectEditorAbstractModel::Question::HasAttribute));
-    QVERIFY(!model.queryAttribute(leaderLength, PDFObjectEditorAbstractModel::Question::HasAttribute));
-    setEditedObject(document.getObjectByReference(note));
-    QVERIFY(!model.queryAttribute(borderWidth, PDFObjectEditorAbstractModel::Question::HasAttribute));
-
-    // The length of the leader lines is oriented
-    setEditedObject(document.getObjectByReference(line));
-    QVERIFY(model.queryAttribute(leaderLength, PDFObjectEditorAbstractModel::Question::HasAttribute));
-    QVERIFY(model.getMinimumValue(leaderLength).toDouble() < 0.0);
-
-    PDFDocumentDataLoaderDecorator loader(&document);
-    PDFObject object = baseModel.writeAttributeValueToObject(leaderLength, model.getEditedObject(), PDFObject::createReal(-12.0));
-    QCOMPARE(loader.readNumberFromDictionary(document.getDictionaryFromObject(object), "LL", 0.0), -12.0);
-
-    // The offset of the caption is an array of two numbers. If the second number is written
-    // into a missing array, then the first one is the default value (it is not a null object).
-    object = baseModel.writeAttributeValueToObject(captionPerpendicular, object, PDFObject::createReal(5.0));
-    const PDFObject captionOffset = document.getDictionaryFromObject(object)->get("CO");
-    QVERIFY(captionOffset.isArray());
-    QCOMPARE(captionOffset.getArray()->getCount(), size_t(2));
-    QVERIFY(captionOffset.getArray()->getItem(0).isReal() || captionOffset.getArray()->getItem(0).isInt());
-    QVERIFY(loader.readNumberArray(captionOffset) == (std::vector<PDFReal>{ 0.0, 5.0 }));
-
-    // The other items of the array are taken from the edited object
-    model.setEditedObject(object);
-    object = baseModel.writeAttributeValueToObject(captionAlong, object, PDFObject::createReal(-3.0));
-    QVERIFY(loader.readNumberArray(document.getDictionaryFromObject(object)->get("CO")) == (std::vector<PDFReal>{ -3.0, 5.0 }));
-
-    // The values are read back
-    model.setEditedObject(object);
-    QCOMPARE(loader.readNumber(baseModel.getValue(captionAlong, true), 0.0), -3.0);
-    QCOMPARE(loader.readNumber(baseModel.getValue(captionPerpendicular, true), 0.0), 5.0);
-
-    // The model always has a storage: an empty one, until the storage of the document is
-    // set - a reference of the edited object is a null object then (no call through null)
-    QVERIFY(baseModel.getStorage());
-    model.setEditedObject(document.getObjectByReference(indirectFreeText));
-    QVERIFY(document.getDictionaryFromObject(model.getEditedObject())->get("BS").isReference());
-    QVERIFY(baseModel.getValue(borderWidth, true).isNull());
-    baseModel.setStorage(&document.getStorage());
-    QCOMPARE(baseModel.getStorage(), &document.getStorage());
-    QCOMPARE(loader.readNumber(baseModel.getValue(borderWidth, true), 0.0), 7.0);
-    baseModel.setStorage(nullptr);
-    QVERIFY(baseModel.getStorage());
-    QVERIFY(baseModel.getValue(borderWidth, true).isNull());
-}
-
-void AnnotationSelectionTest::propertiesDialogDocumentReplaced()
-{
-    // The properties dialog of the old applications (Enter on the selected annotation) runs its
-    // own event loop, in which the document can be replaced and destroyed (the automatic reload
-    // of the file): the model of the dialog must not resolve the references of the annotation by
-    // the storage of the destroyed document (a use after free)
-    PDFDocumentBuilder builder;
-    const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
-    const PDFObjectReference freeText = builder.createAnnotationFreeText(page, QRectF(150, 100, 100, 50), "Title", "Subject", "Contents", Qt::AlignLeft);
-    PDFObjectFactory borderStyleFactory;
-    borderStyleFactory.beginDictionary();
-    borderStyleFactory.beginDictionaryItem("W");
-    borderStyleFactory << 7.0;
-    borderStyleFactory.endDictionaryItem();
-    borderStyleFactory.endDictionary();
-    SelectionFixture::setEntry(builder, freeText, "BS", PDFObject::createReference(builder.addObject(borderStyleFactory.takeObject())));
-    SelectionFixture fixture(builder.build());
-    fixture.annotations.setSelectedAnnotations({ freeText });
-    QVERIFY(!fixture.annotations.isUserInterfaceDelegated());
-
-    const PDFObjectStorage* oldStorage = &fixture.document->getStorage();
-    bool isDialogHandled = false;
-    bool hasModel = false;
-    bool isOldStorageUsed = true;
-    PDFReal borderWidthValue = 0.0;
-    QTimer timer;
-    QObject::connect(&timer, &QTimer::timeout, [&]()
-    {
-        QDialog* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-        if (!dialog || isDialogHandled)
-        {
-            return;
-        }
-        isDialogHandled = true;
-
-        // Another document replaces the edited one, which is destroyed
-        PDFDocumentBuilder otherBuilder;
-        otherBuilder.appendPage(QRectF(0, 0, 200, 200));
-        fixture.document.reset(new PDFDocument(otherBuilder.build()));
-        fixture.apply(PDFModifiedDocument(fixture.document, nullptr));
-
-        // The model still resolves the indirect border style of the edited annotation
-        if (PDFObjectEditorAbstractModel* model = dialog->findChild<PDFObjectEditorAbstractModel*>())
-        {
-            hasModel = true;
-            isOldStorageUsed = model->getStorage() == oldStorage;
-            for (size_t i = 0; !isOldStorageUsed && i < model->getAttributeCount(); ++i)
-            {
-                if (model->getAttributeSubcategory(i) == "Border Style" && model->getAttributeName(i) == "Width")
-                {
-                    PDFDocumentDataLoaderDecorator loader(model->getStorage());
-                    borderWidthValue = loader.readNumber(model->getValue(i, true), 0.0);
-                }
-            }
-        }
-        dialog->reject();
-    });
-    timer.start(10);
-    QVERIFY(fixture.key(Qt::Key_Return));
-    timer.stop();
-    QVERIFY(isDialogHandled);
-    QVERIFY(hasModel);
-    QVERIFY(!isOldStorageUsed);
-    QCOMPARE(borderWidthValue, 7.0);
-    QCOMPARE(fixture.modificationCount, 0);
 }
 
 void AnnotationSelectionTest::partsAreDrawnByMouse()
@@ -2634,11 +1953,11 @@ void AnnotationSelectionTest::partsAreDrawnByMouse()
     QVERIFY(!fixture.annotations.beginPartEdit(PartEdit::AddMarkedAreas));
     QCOMPARE(fixture.annotations.getPartEdit(), PartEdit::None);
 
-    // The menu offers it
-    std::map<QString, bool> actions = SelectionFixture::menuActions([&]() { fixture.press(fixture.device(QPointF(150, 100)), Qt::NoModifier, Qt::RightButton); });
-    QVERIFY(actions.count("Add Stroke"));
-    QVERIFY(actions.count("Erase Stroke at This Place"));
-    QVERIFY(!actions.count("Add Marked Text or Area"));
+    // The request of the menu offers it
+    PDFAnnotationMenuRequest request = fixture.rightClick(fixture.device(QPointF(150, 100)));
+    QVERIFY(request.canAddStroke);
+    QVERIFY(request.canEraseInk);
+    QVERIFY(!request.canAddMarkedAreas);
 
     // Escape cancels the edit, the selection stays
     QVERIFY(fixture.annotations.beginPartEdit(PartEdit::AddStroke));
@@ -2648,7 +1967,7 @@ void AnnotationSelectionTest::partsAreDrawnByMouse()
     QVERIFY(fixture.annotations.isAnnotationSelected(ink));
 
     // A new stroke is drawn by the mouse (even over another annotation, which is not selected by it)
-    QVERIFY(SelectionFixture::triggerMenuAction([&]() { fixture.press(fixture.device(QPointF(150, 100)), Qt::NoModifier, Qt::RightButton); }, "Add Stroke", nullptr));
+    QVERIFY(fixture.annotations.beginPartEdit(PartEdit::AddStroke));
     QCOMPARE(fixture.annotations.getPartEdit(), PartEdit::AddStroke);
     QVERIFY(fixture.move(fixture.device(QPointF(190, 190)), Qt::NoModifier, Qt::NoButton));
     QVERIFY(fixture.press(fixture.device(QPointF(190, 190))));
@@ -2699,10 +2018,9 @@ void AnnotationSelectionTest::partsAreDrawnByMouse()
     // Another area is marked (there is no text on the page, so the area itself is marked)
     fixture.annotations.setSelectedAnnotations({ highlight });
     QVERIFY(!fixture.annotations.beginPartEdit(PartEdit::AddStroke));
-    actions = SelectionFixture::menuActions([&]() { fixture.press(fixture.device(QPointF(100, 256)), Qt::NoModifier, Qt::RightButton); });
-    QVERIFY(actions.count("Add Marked Text or Area"));
-    QVERIFY(actions.count("Mark Another Text or Area Instead"));
-    QVERIFY(!actions.count("Add Stroke"));
+    request = fixture.rightClick(fixture.device(QPointF(100, 256)));
+    QVERIFY(request.canAddMarkedAreas);
+    QVERIFY(!request.canAddStroke);
 
     QVERIFY(fixture.annotations.beginPartEdit(PartEdit::AddMarkedAreas));
     QVERIFY(fixture.press(fixture.device(QPointF(50, 230))));
@@ -2753,7 +2071,9 @@ void AnnotationSelectionTest::inkIsErasedAndItsPointsAreEdited()
     auto getShapes = [&]() { return PDFAnnotationManipulator::getParts(&fixture.document->getStorage(), ink).shapes; };
 
     // The stroke is erased at the place of the menu, so it is split
-    QVERIFY(SelectionFixture::triggerMenuAction([&]() { fixture.press(fixture.device(QPointF(150, 100)), Qt::NoModifier, Qt::RightButton); }, "Erase Stroke at This Place", nullptr));
+    PDFAnnotationMenuRequest request = fixture.rightClick(fixture.device(QPointF(150, 100)));
+    QVERIFY(request.canEraseInk);
+    QVERIFY(fixture.annotations.eraseAnnotationInk(ink, request.eraseCenter, request.eraseRadius));
     QCOMPARE(fixture.modificationCount, 1);
     Polygons shapes = getShapes();
     QCOMPARE(shapes.size(), size_t(3));
@@ -2789,8 +2109,9 @@ void AnnotationSelectionTest::inkIsErasedAndItsPointsAreEdited()
     QCOMPARE(editedShapes.front(), shapes.front());
 
     // Points of an ink cannot be inserted, nor removed
-    std::map<QString, bool> actions = SelectionFixture::menuActions([&]() { fixture.press(fixture.device(editedShapes.back()[1]), Qt::NoModifier, Qt::RightButton); });
-    QVERIFY(!actions.count("Delete Point") || !actions["Delete Point"]);
+    request = fixture.rightClick(fixture.device(editedShapes.back()[1]));
+    QCOMPARE(request.removablePoint, -1);
+    QCOMPARE(request.insertSegment, -1);
 }
 
 void AnnotationSelectionTest::handlesOfLongMarkupAreNearCursor()
@@ -2850,101 +2171,6 @@ void AnnotationSelectionTest::handlesOfLongMarkupAreNearCursor()
     QCOMPARE(quadPoints.size(), size_t(320));
     QVERIFY(std::abs(quadPoints[39 * 8 + 2] - 200.0) < 2.0);
     QVERIFY(std::abs(quadPoints[38 * 8 + 2] - 250.0) < 0.01);
-}
-
-void AnnotationSelectionTest::replyIsWrittenInPopup()
-{
-    PDFDocumentBuilder builder;
-    const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
-    const PDFObjectReference square = builder.createAnnotationSquare(page, QRectF(50, 50, 60, 40), 1.0, Qt::yellow, Qt::black, "Title", "Subject", "Contents");
-    SelectionFixture fixture(builder.build());
-    fixture.annotations.setSelectedAnnotations({ square });
-
-    auto showMenu = [&]() { fixture.press(fixture.device(QPointF(80, 70)), Qt::NoModifier, Qt::RightButton); };
-
-    // The reply is written in the popup window of the annotation
-    bool isReplyWritten = false;
-    QVERIFY(SelectionFixture::triggerMenuAction(showMenu, "Show Popup Window", [&isReplyWritten](QDialog* dialog)
-    {
-        QTextEdit* replyEdit = dialog->findChild<QTextEdit*>("replyEdit");
-        QPushButton* replyButton = dialog->findChild<QPushButton*>("replyButton");
-        if (!replyEdit || !replyButton || replyButton->isEnabled())
-        {
-            dialog->reject();
-            return;
-        }
-
-        // Empty reply cannot be sent
-        replyEdit->setPlainText("   ");
-        if (replyButton->isEnabled())
-        {
-            dialog->reject();
-            return;
-        }
-
-        replyEdit->setPlainText("I do not agree.");
-        isReplyWritten = replyButton->isEnabled();
-        replyButton->click();
-    }));
-    QVERIFY(isReplyWritten);
-    QCOMPARE(fixture.modificationCount, 1);
-
-    const std::vector<PDFObjectReference> replies = PDFAnnotationManipulator::getReplies(&fixture.document->getStorage(), page, square);
-    QCOMPARE(replies.size(), size_t(1));
-    QCOMPARE(fixture.contents(replies.front()), QString("I do not agree."));
-    QVERIFY(fixture.annotations.isAnnotationSelected(square));
-
-    // The popup window displays the reply
-    bool isReplyDisplayed = false;
-    QVERIFY(SelectionFixture::triggerMenuAction(showMenu, "Show Popup Window", [&isReplyDisplayed](QDialog* dialog)
-    {
-        for (const QLabel* label : dialog->findChildren<QLabel*>())
-        {
-            isReplyDisplayed = isReplyDisplayed || label->text() == "I do not agree.";
-        }
-        dialog->reject();
-    }));
-    QVERIFY(isReplyDisplayed);
-    QCOMPARE(fixture.modificationCount, 1);
-
-    QVERIFY(!fixture.annotations.addAnnotationReply(square, QString()));
-    QVERIFY(!fixture.annotations.addAnnotationReply(PDFObjectReference(), "Text"));
-    QVERIFY(fixture.annotations.addAnnotationReply(replies.front(), "Why?"));
-    QCOMPARE(PDFAnnotationManipulator::getReplies(&fixture.document->getStorage(), page, square).size(), size_t(2));
-}
-
-void AnnotationSelectionTest::attachedFileIsReplaced()
-{
-    PDFDocumentBuilder builder;
-    const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
-    const PDFObjectReference fileSpecification = builder.createFileSpecification("old.txt");
-    const PDFObjectReference attachment = builder.createAnnotationFileAttachment(page, QPointF(100, 100), fileSpecification, FileAttachmentIcon::Paperclip, "Title", "Description");
-    const PDFObjectReference square = builder.createAnnotationSquare(page, QRectF(200, 200, 60, 40), 1.0, Qt::yellow, Qt::black, "Title", "Subject", "Contents");
-    SelectionFixture fixture(builder.build());
-
-    fixture.annotations.setSelectedAnnotations({ attachment });
-    const QRectF rectangle = fixture.rectangle(attachment);
-    std::map<QString, bool> actions = SelectionFixture::menuActions([&]() { fixture.press(fixture.device(rectangle.center()), Qt::NoModifier, Qt::RightButton); });
-    QVERIFY(actions.count("Replace Attached File..."));
-
-    fixture.annotations.setSelectedAnnotations({ square });
-    actions = SelectionFixture::menuActions([&]() { fixture.press(fixture.device(QPointF(230, 220)), Qt::NoModifier, Qt::RightButton); });
-    QVERIFY(!actions.count("Replace Attached File..."));
-
-    const QByteArray data = "Content of the new file";
-    QVERIFY(fixture.annotations.setAnnotationFileAttachment(attachment, "new.txt", data));
-    QVERIFY(!fixture.annotations.setAnnotationFileAttachment(square, "new.txt", data));
-    QVERIFY(!fixture.annotations.setAnnotationFileAttachment(PDFObjectReference(), "new.txt", data));
-    QCOMPARE(fixture.modificationCount, 1);
-
-    const PDFAnnotationPtr parsed = PDFAnnotation::parse(&fixture.document->getStorage(), attachment);
-    const PDFFileAttachmentAnnotation* fileAttachment = dynamic_cast<const PDFFileAttachmentAnnotation*>(parsed.data());
-    QVERIFY(fileAttachment);
-    QCOMPARE(fileAttachment->getFileSpecification().getPlatformFileName(), QString("new.txt"));
-    const PDFEmbeddedFile* embeddedFile = fileAttachment->getFileSpecification().getPlatformFile();
-    QVERIFY(embeddedFile && embeddedFile->isValid());
-    QCOMPARE(fixture.document->getDecodedStream(embeddedFile->getStream()), data);
-    QVERIFY(SelectionFixture::fuzzyCompare(fixture.rectangle(attachment), rectangle, 0.01));
 }
 
 void AnnotationSelectionTest::selectionIsDrawn()
@@ -3450,7 +2676,12 @@ void AnnotationSelectionTest::editedDocumentIsSavedAndReopened()
     QVERIFY(fixture.key(Qt::Key_Up, Qt::ShiftModifier));
     fixture.annotations.setSelectedAnnotations({ line });
     fixture.annotations.rotateSelectedAnnotations(90.0);
-    QVERIFY(fixture.annotations.setAnnotationRectangle(polygon, QRectF(40, 40, 150, 140)));
+    PDFDocumentModifier modifier(fixture.document.data());
+    modifier.markAnnotationsChanged();
+    QVERIFY(PDFAnnotationManipulator::setRectangle(modifier.getBuilder(), polygon, QRectF(40, 40, 150, 140)));
+    QVERIFY(modifier.finalize());
+    fixture.document = modifier.getDocument();
+    fixture.apply(PDFModifiedDocument(fixture.document, nullptr, modifier.getFlags()));
 
     // The document is written and read again
     QBuffer buffer;

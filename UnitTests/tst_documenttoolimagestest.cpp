@@ -30,7 +30,6 @@
 
 #include "mergetestpdf.h"
 
-#include "pdfdocumentmanipulator.h"
 #include "pdfdocumentmerger.h"
 #include "pdfdocumentpageplan.h"
 #include "pdfdocumenttool_images.h"
@@ -83,7 +82,6 @@ private Q_SLOTS:
     void pageContentFit();
     void pageContentTurned();
     void pageContentStretchedUnchanged();
-    void manipulatorKeepsRatio();
 
     // PDFDocumentPagePlan
     void planTextRoundTrip();
@@ -399,7 +397,7 @@ void DocumentToolImagesTest::layoutMarginsLeaveNoRoom()
 
 void DocumentToolImagesTest::layoutStretchedKeepsToday()
 {
-    // Merge and PageMaster (createStretched): the clip fills the whole page of the given size,
+    // Merge (createStretched): the clip fills the whole page of the given size,
     // a landscape image on a portrait page stays on the portrait page
     const QSizeF a4(210.0 * MILLIMETER, 297.0 * MILLIMETER);
     const Layout layout = Layout::createStretched(a4, QRectF(0.25, 0.0, 0.5, 1.0));
@@ -517,18 +515,6 @@ void DocumentToolImagesTest::pageContentStretchedUnchanged()
     QVERIFY(result.isSuccess);
     const QSizeF size = result.document.getCatalog()->getPage(0)->getMediaBox().size();
     QVERIFY(isNear(size.width(), 96.0) && isNear(size.height(), 72.0));
-}
-
-void DocumentToolImagesTest::manipulatorKeepsRatio()
-{
-    // B30: PageMaster gives a page 10 000 x 100 mm - the side above 14 400 points shrinks with the
-    // other one (the ratio 100 : 1 kept), the page is not 14 400 x 283.46
-    PDFDocumentManipulator manipulator;
-    PDFDocumentManipulator::AssembledPages pages = { PDFDocumentManipulator::createBlankPage(QSizeF(10000.0, 100.0), PageRotation::None) };
-    QVERIFY(manipulator.assemble(pages));
-    const QSizeF size = manipulator.getAssembledDocument().getCatalog()->getPage(0)->getMediaBox().size();
-    QVERIFY2(isNear(size.width(), 14400.0), qPrintable(QString::number(size.width())));
-    QVERIFY2(isNear(size.height(), 144.0), qPrintable(QString::number(size.height())));
 }
 
 // ------------------------------------------------------------------- the plan

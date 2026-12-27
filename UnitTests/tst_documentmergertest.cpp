@@ -69,7 +69,7 @@ private:
 class MergerTestProgress : public PDFProgressSink
 {
 public:
-    virtual void start(size_t stepCount, ProgressStartupInfo) override { m_stepCount = stepCount; }
+    virtual void start(size_t stepCount) override { m_stepCount = stepCount; }
     virtual void step() override { ++m_steps; }
     virtual void finish() override { m_isFinished = true; }
 
@@ -125,6 +125,8 @@ private slots:
     void leftOutInput();
     void cancellationAndProgress();
     void parallelMerges();
+    void cropMargins_data();
+    void cropMargins();
     void blankPages();
     void imageJpegUnchanged();
     void imageJpegOrientation();
@@ -1740,6 +1742,46 @@ void DocumentMergerTest::parallelMerges()
         QCOMPARE(result.statistics.fieldsRenamed, 2);
         QCOMPARE(result.statistics.destinationsRenamed, 2);
     }
+}
+
+void DocumentMergerTest::cropMargins_data()
+{
+    QTest::addColumn<QByteArray>("pageEntries");
+    QTest::addColumn<QMarginsF>("margins");
+    QTest::addColumn<QRectF>("expected");
+    QTest::addColumn<PageRotation>("rotation");
+
+    const double mm = 72.0 / 25.4;
+
+    // B14 (7.7.3.3, Table 31): the margins are cut from the crop box with its origin
+    QTest::newRow("from the crop box") << QByteArray("/MediaBox [0 0 600 800] /CropBox [100 100 400 500]") << QMarginsF(10.0, 20.0, 5.0, 15.0) * mm
+                                       << QRectF(100.0 + 10.0 * mm, 100.0 + 15.0 * mm, 300.0 - 15.0 * mm, 400.0 - 35.0 * mm) << PageRotation::None;
+
+    // The margins are as the page is shown: on a page of /Rotate 90 the left margin of the view is
+    // the bottom of the unrotated page
+    QTest::newRow("of a rotated page") << QByteArray("/Rotate 90") << QMarginsF(10.0, 0.0, 0.0, 0.0) * mm
+                                       << QRectF(0.0, 10.0 * mm, 600.0, 800.0 - 10.0 * mm) << PageRotation::Rotate90;
+}
+
+void DocumentMergerTest::cropMargins()
+{
+    QFETCH(QByteArray, pageEntries);
+    QFETCH(QMarginsF, margins);
+    QFETCH(QRectF, expected);
+    QFETCH(PageRotation, rotation);
+
+    const PDFDocumentPointer document = MergeTestPdf::createPages("A", 1, QByteArray(), { { 1, pageEntries } }).readPointer();
+    const std::vector<Merger::Source> sources = { Merger::Source::createDocument(document, QStringLiteral("A.pdf")) };
+    std::vector<Merger::Item> items(1);
+    items.front().cropMargins = margins;
+    const PDFDocument result = check(Merger::merge(sources, items, Merger::Settings(), nullptr, nullptr));
+
+    const PDFPage* page = result.getCatalog()->getPage(0);
+    const QRectF cropBox = page->getCropBox();
+    QVERIFY2(std::abs(cropBox.left() - expected.left()) < 0.01 && std::abs(cropBox.top() - expected.top()) < 0.01 &&
+             std::abs(cropBox.width() - expected.width()) < 0.01 && std::abs(cropBox.height() - expected.height()) < 0.01,
+             qPrintable(QStringLiteral("%1 %2 %3 %4").arg(cropBox.left()).arg(cropBox.top()).arg(cropBox.width()).arg(cropBox.height())));
+    QCOMPARE(page->getPageRotation(), rotation);
 }
 
 void DocumentMergerTest::blankPages()

@@ -54,6 +54,7 @@
 #include "pdfdocumenttoolcatalog.h"
 #include "pdfdocumenttoolregistry.h"
 #include "pdfimagepagefactory.h"
+#include "pdfmessagebox.h"
 #include "pdfoutlinebreakpoints.h"
 #include "pdfstylepainter.h"
 #include "pdfstylepainterguard.h"
@@ -102,12 +103,12 @@ public:
     /// Key of a source row of an input, which is not a source yet
     static constexpr const char* INPUT_PREFIX = "input:";
 
-    /// Most file names in the preview of Output files (the first and the last are shown)
-    static constexpr int MAXIMUM_PREVIEW_NAMES = 2;
-
     /// Most recent assemblies in the menu (409:32023) and in the empty state (409:32739)
     static constexpr int MENU_RECENT_COUNT = 2;
     static constexpr int EMPTY_RECENT_COUNT = 3;
+
+    /// Most problems of an opened assembly in the message box
+    static constexpr int MAXIMUM_SHOWN_PROBLEMS = 20;
 
     static QString name(const char* parameter) { return QString::fromLatin1(parameter); }
 
@@ -2997,6 +2998,35 @@ void PDFAppManageToolGUI::applyLoadedContent(const PDFAppAssemblyLoadResult& res
     {
         showMessage(refused.join(QStringLiteral(" · ")));
     }
+    if (!result.problems.empty() && !PDFDeferredDeletion::isRetired(this))
+    {
+        showLoadProblems(result);
+    }
+}
+
+void PDFAppManageToolGUI::showLoadProblems(const PDFAppAssemblyLoadResult& result)
+{
+    QStringList lines;
+    const size_t count = qMin(result.problems.size(), size_t(PDFAppManageToolGUIHelper::MAXIMUM_SHOWN_PROBLEMS));
+    for (size_t i = 0; i < count; ++i)
+    {
+        lines << result.problems[i].text.left(1024);
+    }
+    if (result.problems.size() > count)
+    {
+        lines << tr("… and %Ln more", nullptr, int(result.problems.size() - count));
+    }
+
+    PDFMessageBox* dialog = new PDFMessageBox(PDFThemeIcons::Badge::Warning, tr("The assembly was opened with changes"),
+                                              tr("Not everything in %1 could be opened as it was saved:").arg(QFileInfo(result.filePath).fileName()), QDialogButtonBox::Ok, getWindow());
+    dialog->setObjectName(QStringLiteral("manageLoadProblems"));
+    dialog->setDetailedText(lines.join(QLatin1Char('\n')));
+    dialog->setScrimTarget(getScrimTarget());
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    PDFDeferredDeletion::setOwner(dialog, this);
+
+    // Last: the dialog runs from the event loop (open, never exec)
+    dialog->open();
 }
 
 void PDFAppManageToolGUI::openAsAssembly()
@@ -4308,11 +4338,6 @@ void PDFAppManageToolGUI::onEmptyStateAddDocument(const QString& documentId)
 void PDFAppManageToolGUI::onEmptyStateOpenAssembly()
 {
     openAssemblyFromDialog();
-}
-
-void PDFAppManageToolGUI::onEmptyStateOpenRecent(const QString& filePath)
-{
-    openAssemblyFile(filePath);
 }
 
 void PDFAppManageToolGUI::onParametersChanged(const QString& name)

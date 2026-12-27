@@ -435,13 +435,6 @@ public:
         }
         return keys;
     }
-
-    /// Paints the canvas at its size
-    static QImage grabCanvas(PDFAppToolBeforeAfterOverlay* overlay, pdf::PDFAppDocumentTab* tab)
-    {
-        Q_UNUSED(overlay);
-        return AppDocumentFixture::canvasWidget(tab->getView())->grab().toImage().convertToFormat(QImage::Format_RGB32);
-    }
 };
 
 class AppToolCompressTest : public QObject

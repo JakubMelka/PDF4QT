@@ -104,7 +104,6 @@ private slots:
     void erasedInk();
     void inkPoints();
     void addedReply();
-    void replacedFileAttachment();
     void measurementAngle();
     void measurementPointCount();
     void measurementIsNotGuessed();
@@ -3403,41 +3402,6 @@ void AnnotationManipulatorTest::addedReply()
     QCOMPARE(entry(modified, nestedReply, "IRT"), PDFObject::createReference(reply));
     QCOMPARE(entry(modified, reply, "RT"), PDFObject::createName("R"));
     QCOMPARE(PDFAnnotationManipulator::findAnnotationPage(storage, reply), page);
-}
-
-void AnnotationManipulatorTest::replacedFileAttachment()
-{
-    PDFDocumentBuilder builder;
-    const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 400, 400));
-    const PDFObjectReference fileSpecification = builder.createFileSpecification("old.txt");
-    const PDFObjectReference attachment = builder.createAnnotationFileAttachment(page, QPointF(100, 100), fileSpecification, FileAttachmentIcon::Paperclip, "Title", "Description");
-    const PDFObjectReference square = builder.createAnnotationSquare(page, QRectF(100, 100, 50, 30), 2.0, Qt::yellow, Qt::black, "Title", "Subject", "Contents");
-    const PDFDocument document = builder.build();
-
-    const QByteArray data = "Content of the new file";
-    PDFDocumentBuilder modifyBuilder(&document);
-    QVERIFY(PDFAnnotationManipulator::setFileAttachment(&modifyBuilder, attachment, "new.txt", data));
-    QVERIFY(!PDFAnnotationManipulator::setFileAttachment(nullptr, attachment, "new.txt", data));
-    QVERIFY(!PDFAnnotationManipulator::setFileAttachment(&modifyBuilder, attachment, QString(), data));
-    QVERIFY(!PDFAnnotationManipulator::setFileAttachment(&modifyBuilder, square, "new.txt", data));
-    QVERIFY(!PDFAnnotationManipulator::setFileAttachment(&modifyBuilder, PDFObjectReference(), "new.txt", data));
-
-    // The document is written and read again, the attached file is the new file
-    const PDFDocument modified = modifyBuilder.build();
-    PDFDocumentReader reader(nullptr, [](bool*) { return QString(); }, true, false);
-    const PDFDocument reopened = reader.readFromBuffer(write(modified));
-    QCOMPARE(reader.getReadingResult(), PDFDocumentReader::Result::OK);
-
-    const PDFAnnotationPtr parsed = PDFAnnotation::parse(&reopened.getStorage(), pageAnnotations(reopened, 0).front());
-    const PDFFileAttachmentAnnotation* fileAttachment = dynamic_cast<const PDFFileAttachmentAnnotation*>(parsed.data());
-    QVERIFY(fileAttachment);
-
-    const PDFFileSpecification& specification = fileAttachment->getFileSpecification();
-    QCOMPARE(specification.getPlatformFileName(), QString("new.txt"));
-    const PDFEmbeddedFile* embeddedFile = specification.getPlatformFile();
-    QVERIFY(embeddedFile && embeddedFile->isValid());
-    QCOMPARE(embeddedFile->getSize(), PDFInteger(data.size()));
-    QCOMPARE(reopened.getDecodedStream(embeddedFile->getStream()), data);
 }
 
 void AnnotationManipulatorTest::linkGeometry()

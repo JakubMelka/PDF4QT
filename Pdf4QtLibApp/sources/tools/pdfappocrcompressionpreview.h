@@ -84,8 +84,8 @@ public:
     void clearImages();
     bool hasImages() const { return !m_before.isNull(); }
 
-    /// The text in the middle (empty = none); \p isOverImages draws it as a chip over the images
-    void setMessage(const QString& message, bool isOverImages);
+    /// The text in the middle (empty = none)
+    void setMessage(const QString& message);
     const QString& getMessage() const { return m_message; }
 
     /// The zoom in percent of the pixels of the image of the document, ZOOM_FIT = the image fits
@@ -145,7 +145,6 @@ private:
     QImage m_after;
     int m_reduction = 1;
     QString m_message;
-    bool m_isMessageOverImages = false;
     int m_zoom = ZOOM_FIT;
     double m_divider = 0.5;
     QPointF m_pan;
@@ -240,7 +239,6 @@ public:
     /// The pages of the list (the pages to write), ascending
     const std::vector<PDFInteger>& getPages() const { return m_pages; }
     PDFInteger getCurrentPage() const { return m_pageIndex; }
-    int getCurrentImage() const { return m_imageIndex; }
 
     /// The number of the request whose answer the dialog waits for (0 = none)
     quint64 getPendingRequest() const { return m_pendingRequest; }

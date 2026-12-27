@@ -40,6 +40,7 @@
 
 #include "appsettingsfixture.h"
 #include "lifetimevictimcheck.h"
+#include "testocrengine.h"
 
 #include "pdfappcertificatetable.h"
 #include "pdfappcommand.h"
@@ -1288,7 +1289,7 @@ void AppSettingsLifetimeTest::initTestCase()
     // A build without Tesseract (the ASan tree): the test engine keeps the button of the OCR languages enabled
     if (!pdf::PDFAppOcrEngine::isEngineAvailable())
     {
-        pdf::PDFOCREngineRegistry::getInstance()->registerFactory(std::make_shared<pdf::PDFOCRTestEngineFactory>());
+        pdf::PDFOCREngineRegistry::getInstance()->registerFactory(std::make_shared<pdftest::TestOcrEngineFactory>());
     }
 }
 

@@ -805,7 +805,7 @@ PDFDocumentToolResult PDFDocumentToolExtractImages::execute(const PDFDocumentToo
     phases.beginPhase(writePhase);
     if (writeProgress)
     {
-        writeProgress->start(images.size(), ProgressStartupInfo());
+        writeProgress->start(images.size());
     }
 
     // The images are decoded and encoded in the threads of the policy, a chunk at a time, and

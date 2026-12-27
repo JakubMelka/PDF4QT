@@ -306,61 +306,6 @@ bool PDFAppCommandRegistry::isScopeConflict(PDFAppCommandScope first, PDFAppComm
     return !isCanvasAndPanel;
 }
 
-std::vector<PDFAppShortcutConflict> PDFAppCommandRegistry::findConflicts(const UserShortcuts& userShortcuts) const
-{
-    // Every key of every command (the shortcut and the alternate keys)
-    struct Key
-    {
-        QString id;
-        QKeySequence shortcut;
-        PDFAppCommandScope scope = PDFAppCommandScope::Window;
-    };
-
-    std::vector<Key> shortcuts;
-    for (const PDFAppCommand& command : m_commands)
-    {
-        for (const QKeySequence& shortcut : getShortcuts(command.id, userShortcuts))
-        {
-            shortcuts.push_back(Key{ command.id, shortcut, command.scope });
-        }
-    }
-
-    std::vector<PDFAppShortcutConflict> conflicts;
-    std::vector<bool> isReported(shortcuts.size(), false);
-    for (size_t i = 0; i < shortcuts.size(); ++i)
-    {
-        if (isReported[i])
-        {
-            continue;
-        }
-
-        PDFAppShortcutConflict conflict;
-        conflict.shortcut = shortcuts[i].shortcut;
-        conflict.commandIds << shortcuts[i].id;
-        for (size_t j = i + 1; j < shortcuts.size(); ++j)
-        {
-            if (!isReported[j] && shortcuts[j].id != shortcuts[i].id &&
-                isScopeConflict(shortcuts[i].scope, shortcuts[j].scope) &&
-                isConflict(shortcuts[i].shortcut, shortcuts[j].shortcut))
-            {
-                if (!conflict.commandIds.contains(shortcuts[j].id))
-                {
-                    conflict.commandIds << shortcuts[j].id;
-                }
-                isReported[j] = true;
-            }
-        }
-
-        if (conflict.commandIds.size() > 1)
-        {
-            isReported[i] = true;
-            conflicts.push_back(std::move(conflict));
-        }
-    }
-
-    return conflicts;
-}
-
 QStringList PDFAppCommandRegistry::getConflictingCommands(const QString& id, const QKeySequence& shortcut, const UserShortcuts& userShortcuts) const
 {
     QStringList result;

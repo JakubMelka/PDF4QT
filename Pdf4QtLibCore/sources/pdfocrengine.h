@@ -240,9 +240,6 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRRecognitionInput
     /// Resolved models
     PDFOCRResolvedModelSet models;
 
-    /// Identifier of the coordinate space of the image (for diagnostics)
-    QString coordinateSpace = QStringLiteral("engine");
-
     /// Time remaining until the deadline of the page in milliseconds (-1 = unlimited).
     /// The deadline is shared by all phases of the page (orientation detection,
     /// preprocessing, every recognized rectangle), so the engine must stop the
@@ -403,43 +400,6 @@ private:
 
     mutable QMutex m_mutex;
     std::vector<std::shared_ptr<PDFOCREngineFactory>> m_factories;
-};
-
-/// Deterministic test engine (ARCH-05, AT-21, AT-24). It returns results
-/// provided by a handler function. It provides only line text, polygons
-/// and unknown (or weak) confidence.
-class PDF4QTLIBCORESHARED_EXPORT PDFOCRTestEngineFactory : public PDFOCREngineFactory
-{
-public:
-    using Handler = std::function<PDFOCRRecognitionOutput(const PDFOCRRecognitionInput&, const PDFOperationControl*)>;
-
-    static constexpr const char* IDENTIFIER = "test";
-
-    virtual QString getIdentifier() const override { return QLatin1String(IDENTIFIER); }
-    virtual QString getName() const override { return QStringLiteral("Test engine"); }
-    virtual QString getVersion() const override { return QStringLiteral("1.0"); }
-    virtual bool isAvailable(QString* reason) const override;
-    virtual PDFOCREngineCapabilities getCapabilities() const override;
-    virtual std::unique_ptr<PDFOCREngine> createEngine() const override;
-    virtual PDFOCRError validateModel(const QString& dataPath, const QString& language) const override;
-    virtual bool usesManagedModels() const override { return false; }
-
-    /// Sets the handler (thread safe)
-    void setHandler(Handler handler);
-    Handler getHandler() const;
-
-    /// Sets the delay of the recognition in milliseconds (for cancellation tests)
-    void setRecognitionDelay(int milliseconds);
-    int getRecognitionDelay() const;
-
-    /// Sets the maximal image size declared in the capabilities (empty = unlimited)
-    void setMaximumImageSize(QSize size);
-
-private:
-    mutable QMutex m_mutex;
-    Handler m_handler;
-    int m_recognitionDelay = 0;
-    QSize m_maximumImageSize;
 };
 
 }   // namespace pdf

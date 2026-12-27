@@ -68,14 +68,10 @@ public:
     virtual bool remove(const QString& scope, const QString& name) override;
     virtual QStringList list(const QString& scope) const override;
 
-    /// The error of the last call, which failed in the database (no error for a refused value)
-    const PDFDatabaseError& getLastError() const { return m_lastError; }
-
 private:
     PDFDatabaseConnection* getConnection() const;
 
     QPointer<PDFDatabase> m_database;
-    mutable PDFDatabaseError m_lastError;
 };
 
 }   // namespace pdf

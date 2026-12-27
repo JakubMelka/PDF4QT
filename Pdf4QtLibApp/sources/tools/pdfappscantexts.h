@@ -165,7 +165,6 @@ public:
     static QString getConfirmRefusal(const PDFAppScanWorkspace* workspace);
 
     /// The message of the status bar ("Scan to PDF · 3 pages scanned · about 2.4 MB")
-    static QString getStatusText(const PDFAppScanWorkspace* workspace);
     static QString getStatusText(const PDFAppScanWorkspace* workspace, const PDFAppScanDestination& destination);
 
 private:

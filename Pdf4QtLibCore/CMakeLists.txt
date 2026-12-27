@@ -41,14 +41,14 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfccittfaxencoder.h
     sources/pdfcertificatemanager.cpp
     sources/pdfcertificatemanager.h
+    sources/pdfpkcs12reader.cpp
+    sources/pdfpkcs12reader.h
     sources/pdfcms.cpp
     sources/pdfcms.h
     sources/pdfdiff.cpp
     sources/pdfdiff.h
     sources/pdfdocumentbuilder.cpp
     sources/pdfdocumentbuilder.h
-    sources/pdfdocumentmanipulator.cpp
-    sources/pdfdocumentmanipulator.h
     sources/pdfdocumentmerger.cpp
     sources/pdfdocumentmerger.h
     sources/pdfdocumentsigner.cpp
@@ -59,8 +59,6 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfdocumenttextindex.h
     sources/pdfdocumenttextflow.cpp
     sources/pdfdocumenttextflow.h
-    sources/pdfdocumenttextfloweditormodel.cpp
-    sources/pdfdocumenttextfloweditormodel.h
     sources/pdfdocumentwriter.cpp
     sources/pdfdocumentwriter.h
     sources/pdfdocumentsizebreakdown.cpp
@@ -222,8 +220,6 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfform.h
     sources/pdfformfieldformat.cpp
     sources/pdfformfieldformat.h
-    sources/pdficontheme.cpp
-    sources/pdficontheme.h
     sources/pdfjavascriptscanner.cpp
     sources/pdfjavascriptscanner.h
     sources/pdfjbig2decoder.cpp
@@ -238,8 +234,6 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfmultimedia.h
     sources/pdfobject.cpp
     sources/pdfobject.h
-    sources/pdfobjecteditormodel.cpp
-    sources/pdfobjecteditormodel.h
     sources/pdfobjectutils.cpp
     sources/pdfobjectutils.h
     sources/pdfoptimizer.cpp
@@ -248,8 +242,6 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfoptionalcontent.h
     sources/pdfoutline.cpp
     sources/pdfoutline.h
-    sources/pdfpagenavigation.cpp
-    sources/pdfpagenavigation.h
     sources/pdfpagetransition.cpp
     sources/pdfpagetransition.h
     sources/pdfpainterutils.cpp
@@ -264,8 +256,6 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfdocumentreader.h
     sources/pdfpattern.cpp
     sources/pdfpattern.h
-    sources/pdfplugin.cpp
-    sources/pdfplugin.h
     sources/pdfprogress.cpp
     sources/pdfprogress.h
     sources/pdfredact.cpp
@@ -458,16 +448,6 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfcertificatestore.cpp
     sources/pdfblpainter.h
     sources/pdfblpainter.cpp
-    sources/pdfpagecontenteditorprocessor.h
-    sources/pdfpagecontenteditorprocessor.cpp
-    sources/pdfpagecontenteditorcontentstreambuilder.h
-    sources/pdfpagecontenteditorcontentstreambuilder.cpp
-    sources/pdfeditorfallbackfont.h
-    sources/pdfeditorfallbackfont.cpp
-    sources/pdfapplicationtranslator.h
-    sources/pdfapplicationtranslator.cpp
-    sources/pdfsettings.h
-    sources/pdfsettings.cpp
     sources/pdfocrmodel.h
     sources/pdfocrmodel.cpp
     sources/pdfocrconfiguration.h
@@ -617,5 +597,15 @@ set_target_properties(Pdf4QtLibCore PROPERTIES
                       SOVERSION ${PDF4QT_VERSION}
                       LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_LIB_DIR}
                       RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR})
+
+# The provider of the old algorithms of OpenSSL (PDFPkcs12Reader) is loaded only from the folder of the program; no
+# import table names it, so nothing else copies it there. An OpenSSL linked statically has it in itself.
+if(WIN32 AND EXISTS "${OPENSSL_INCLUDE_DIR}/../bin/legacy.dll")
+    add_custom_command(TARGET Pdf4QtLibCore POST_BUILD
+                       COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                               "${OPENSSL_INCLUDE_DIR}/../$<$<CONFIG:Debug>:debug/>bin/legacy.dll"
+                               "$<TARGET_FILE_DIR:Pdf4QtLibCore>"
+                       VERBATIM)
+endif()
 
 install(TARGETS Pdf4QtLibCore RUNTIME DESTINATION ${PDF4QT_INSTALL_BIN_DIR} LIBRARY DESTINATION ${PDF4QT_INSTALL_LIB_DIR})

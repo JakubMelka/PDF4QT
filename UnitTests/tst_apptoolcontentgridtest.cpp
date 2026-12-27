@@ -157,19 +157,6 @@ public:
         }
         return false;
     }
-
-    /// The same in the row y - 1 .. y + 1 of the column
-    static bool hasColorNearRow(const QImage& image, int x, int y, const QColor& color, int tolerance)
-    {
-        for (int dy = -1; dy <= 1; ++dy)
-        {
-            if (x >= 0 && x < image.width() && y + dy >= 0 && y + dy < image.height() && isNearColor(image.pixelColor(x, y + dy), color, tolerance))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
 };
 
 /// A canvas and the stack of the cards over a context of the test registry

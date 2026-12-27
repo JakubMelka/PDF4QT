@@ -253,11 +253,6 @@ PDFAppOcrLanguageImportDialog::~PDFAppOcrLanguageImportDialog()
 
 }
 
-PDFAppFileDialogRequest* PDFAppOcrLanguageImportDialog::getFileRequest() const
-{
-    return m_fileRequest.data();
-}
-
 QString PDFAppOcrLanguageImportDialog::getFileFilter()
 {
     return tr("Tesseract models (*.traineddata);;All files (*)");

@@ -96,6 +96,7 @@ Closing the tool with a drawing asks **Discard the drawing of the appearance?** 
 | --- | --- |
 | **Save Signed Copy** is gray | Read the status bar: choose a certificate, type its password, or correct the address of the timestamp authority |
 | *Password to open certificate is invalid* | Check Caps Lock and type the password of the .pfx file again. It is not the password of the document |
+| *The certificate file uses an old or unknown encryption, which cannot be read here* | The password is not the problem: PDF4QT cannot read this .pfx file. Export the certificate again with a newer encryption (AES) where you got it, or install PDF4QT again when parts of it are missing |
 | *Expired on … – cannot be used*, *Not meant for signing – cannot be used* | Choose another certificate. When no certificate in the list can sign, **Create Certificate…** and **Import .pfx…** are below the list; otherwise use [Manage Certificates](/help/tool-protect-certificates#create-a-certificate) |
 | **The document cannot be signed** | The author certified the document and allows no change. A signature would break the certification |
 | **The timestamp authority cannot be contacted** | Check your connection and click **Try Again**, use **Change Authority**, or **Sign Without Timestamp** |

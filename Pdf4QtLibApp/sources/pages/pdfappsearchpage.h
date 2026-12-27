@@ -39,7 +39,6 @@
 
 class QAbstractButton;
 class QButtonGroup;
-class QVBoxLayout;
 
 namespace pdf
 {

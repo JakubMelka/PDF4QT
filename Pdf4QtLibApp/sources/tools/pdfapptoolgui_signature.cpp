@@ -41,6 +41,7 @@
 #include "pdfdocumenttoolshell.h"
 
 #include "pdfcertificatemanager.h"
+#include "pdfpkcs12reader.h"
 #include "pdfcomponentbadges.h"
 #include "pdfcomponentbuttons.h"
 #include "pdfcomponentpanels.h"
@@ -272,7 +273,7 @@ void PDFAppToolGUISignature::ensureParts()
 
     if (getMode() == Mode::Sign && !m_drawingPart)
     {
-        m_drawingPart = new PDFAppToolDrawingPart(getContext(), PDFAppToolDrawingPart::Layout::SignatureAppearance, this);
+        m_drawingPart = new PDFAppToolDrawingPart(PDFAppToolDrawingPart::Layout::SignatureAppearance, this);
         connect(m_drawingPart.data(), &PDFAppToolDrawingPart::drawingChanged, this, &PDFAppToolGUISignature::onDrawingChanged);
         connect(m_drawingPart.data(), &PDFAppToolDrawingPart::selectionChanged, this, &PDFAppToolGUISignature::onDrawingSelectionChanged);
         connect(m_drawingPart.data(), &PDFAppToolDrawingPart::clearRequested, this, &PDFAppToolGUISignature::onClearRequested);
@@ -874,6 +875,10 @@ void PDFAppToolGUISignature::updateParts()
                 // 434:7143
                 error = tr("Password to open certificate is invalid.");
             }
+            else if (error.isEmpty() && m_passwordState == PasswordState::Unsupported)
+            {
+                error = PDFPkcs12Reader::getUnsupportedEncryptionText();
+            }
             m_passwordCard->setErrorText(error);
         }
         if (m_noPasswordText)
@@ -1198,7 +1203,7 @@ bool PDFAppToolGUISignature::isConfirmEnabled() const
     {
         return true;
     }
-    return m_passwordCard && !m_passwordCard->isEmpty() && m_passwordState != PasswordState::Invalid;
+    return m_passwordCard && !m_passwordCard->isEmpty() && m_passwordState != PasswordState::Invalid && m_passwordState != PasswordState::Unsupported;
 }
 
 QString PDFAppToolGUISignature::getConfirmRefusalReason() const
@@ -1215,7 +1220,7 @@ QString PDFAppToolGUISignature::getConfirmRefusalReason() const
     if (getMode() == Mode::Sign)
     {
         const PDFAppToolCertificateItem* item = m_certificateList ? m_certificateList->getChosenItem() : nullptr;
-        return !item || !item->isChoosable() ? tr("Choose a certificate first") : tr("Enter the password first");
+        return !item || !item->isChoosable() || isCertificateFileUnsupported() ? tr("Choose a certificate first") : tr("Enter the password first");
     }
     return BaseClass::getConfirmRefusalReason();
 }
@@ -1262,6 +1267,10 @@ QString PDFAppToolGUISignature::getStatusText() const
     {
         // 434:6889; also when no certificate of the list can sign (the first one that can is always chosen)
         return tr("Create or import a certificate to sign");
+    }
+    if (isCertificateFileUnsupported())
+    {
+        return tr("The chosen certificate file cannot be read here");
     }
     if (m_passwordState == PasswordState::Invalid || !m_unlockError.isEmpty())
     {
@@ -2044,13 +2053,19 @@ void PDFAppToolGUISignature::onPasswordTimer()
     startPasswordCheck();
 }
 
-bool PDFAppToolGUISignature::checkPassword(QByteArray pkcs12, QByteArray password)
+PDFAppToolGUISignature::PasswordState PDFAppToolGUISignature::checkPassword(QByteArray pkcs12, QByteArray password)
 {
     // The job of the live check (6.3): copies of values only; the key is dropped at once by the core
-    const bool isValid = PDFSignatureFactory::isPasswordValid(pkcs12, password);
+    bool isEncryptionUnsupported = false;
+    const bool isValid = PDFSignatureFactory::isPasswordValid(pkcs12, password, &isEncryptionUnsupported);
     PDFSecureMemory::clear(password);
     PDFSignatureHandler::releaseThreadResources();
-    return isValid;
+    return isValid ? PasswordState::Valid : (isEncryptionUnsupported ? PasswordState::Unsupported : PasswordState::Invalid);
+}
+
+bool PDFAppToolGUISignature::isCertificateFileUnsupported() const
+{
+    return m_passwordState == PasswordState::Unsupported || m_unlockError == PDFPkcs12Reader::getUnsupportedEncryptionText();
 }
 
 void PDFAppToolGUISignature::startPasswordCheck()
@@ -2074,8 +2089,8 @@ void PDFAppToolGUISignature::startPasswordCheck()
     }
     if (!m_passwordWatcher)
     {
-        m_passwordWatcher = new QFutureWatcher<bool>(this);
-        connect(m_passwordWatcher.data(), &QFutureWatcher<bool>::finished, this, &PDFAppToolGUISignature::onPasswordCheckFinished);
+        m_passwordWatcher = new QFutureWatcher<PasswordState>(this);
+        connect(m_passwordWatcher.data(), &QFutureWatcher<PasswordState>::finished, this, &PDFAppToolGUISignature::onPasswordCheckFinished);
     }
     QString password = m_passwordCard->getPassword();
     QByteArray passwordData = password.toUtf8();
@@ -2091,14 +2106,14 @@ void PDFAppToolGUISignature::onPasswordCheckFinished()
     {
         return;
     }
-    const bool isValid = m_passwordWatcher->result();
+    const PasswordState state = m_passwordWatcher->result();
     if (m_passwordWatcher->property("generation").toInt() != m_passwordGeneration)
     {
         // A newer password: its check starts now
         startPasswordCheck();
         return;
     }
-    m_passwordState = isValid ? PasswordState::Valid : PasswordState::Invalid;
+    m_passwordState = state;
     updateParts();
     notifyStateChanged();
 }

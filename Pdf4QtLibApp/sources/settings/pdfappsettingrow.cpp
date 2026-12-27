@@ -217,14 +217,6 @@ QString PDFAppSettingRow::getTitle() const
     return m_titleLabel ? m_titleLabel->text() : QString();
 }
 
-void PDFAppSettingRow::setTitle(const QString& title)
-{
-    if (m_titleLabel)
-    {
-        m_titleLabel->setText(title);
-    }
-}
-
 QString PDFAppSettingRow::getDescription() const
 {
     return m_descriptionLabel ? m_descriptionLabel->text() : QString();

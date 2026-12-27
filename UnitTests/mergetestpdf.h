@@ -23,9 +23,9 @@
 #ifndef MERGETESTPDF_H
 #define MERGETESTPDF_H
 
-// The documents of the tests of the merge (UnitTestsDocumentMerger, UnitTestsDocumentToolMerge,
-// UnitTestsDocumentManipulator): PDF text of numbered objects written by the test, so every
-// object, which points at a page, is known, and the readers of the result.
+// The documents of the tests of the merge (UnitTestsDocumentMerger, UnitTestsDocumentToolMerge):
+// PDF text of numbered objects written by the test, so every object, which points at a page,
+// is known, and the readers of the result.
 
 #include "pdfcatalog.h"
 #include "pdfdocument.h"

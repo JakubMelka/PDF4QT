@@ -787,11 +787,6 @@ QSize PDFComponentPainter::getColorButtonMinimumSize(const ColorButton& button)
     return QSize(width, Helper::BUTTON_HEIGHT);
 }
 
-qreal PDFComponentPainter::getColorButtonRadius()
-{
-    return PDFComponentPanelPainterHelper::BUTTON_RADIUS;
-}
-
 void PDFComponentPainter::paintColorButton(QPainter* painter, const QRectF& rect, const ColorButton& button, const State& state)
 {
     using Helper = PDFComponentPanelPainterHelper;

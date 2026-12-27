@@ -1089,7 +1089,6 @@ void PDFAppPrintController::startJob(std::shared_ptr<QPrinter> printer, const PD
     data.state->totalCount = int(m_items.size());
     m_state = data.state;
     m_printerName = printerName;
-    m_lastCopies = settings.copies;
     m_jobTimer.start();
 
     // The document stays usable: the job prints its snapshot. The document

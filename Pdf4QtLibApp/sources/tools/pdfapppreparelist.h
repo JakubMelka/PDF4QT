@@ -52,7 +52,6 @@ class PDFAppToolGUIPrepareScans;
 /// PDFScanPreparationPageFacts and the settings of the page (PDFAppPreparePageListModel::getRow).
 struct PDF4QTLIBAPPSHARED_EXPORT PDFAppPreparePageRow
 {
-    PDFInteger pageIndex = -1;
     QString title;                  ///< "Page 3"
     bool isChecked = false;
     bool isCurrent = false;         ///< The page the canvas shows (the selection fill, the title in the accent color)
@@ -149,7 +148,6 @@ public:
     PDFAppPreparePageRow getRow(PDFInteger pageIndex) const;
 
     Filter getFilter() const { return m_filter; }
-    double getSkewThreshold() const { return m_skewThreshold; }
 
     /// The filter of the rows; the threshold of Skew in degrees (finite, 0 - MaximumDeskewAngle)
     void setFilter(Filter filter, double skewThreshold);
@@ -248,10 +246,6 @@ public:
     QPushButton* getAllButton() const { return m_allButton.data(); }
     QPushButton* getNoneButton() const { return m_noneButton.data(); }
     QPushButton* getInvertButton() const { return m_invertButton.data(); }
-    PDFLabel* getLegend() const { return m_legend.data(); }
-
-    /// The choices of the filter list (frame -menus)
-    static std::vector<PDFAppPreparePageListModel::Filter> getFilters();
 
 private:
     void onAllClicked();

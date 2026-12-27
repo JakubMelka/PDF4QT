@@ -44,8 +44,6 @@ class QButtonGroup;
 namespace pdf
 {
 
-class PDFAppGrid;
-
 /// Section Color modes (160:4203, package B of step 5):
 ///  - Color modes: the six cards of the modes (Color mode card 171:4545 =
 ///    PDFPreviewCard, an exclusive static group) - the key viewing.colorMode, the

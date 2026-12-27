@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "appmcpfixture.h"
+#include "mcpdocsreference.h"
 
 #include "pdfappcontext.h"
 #include "pdfapphelpcatalog.h"
@@ -146,11 +147,11 @@ void AppMcpContentTest::initTestCase()
         {
             QFile file(QDir(dumpDirectory).filePath(tool.name + QStringLiteral(".md")));
             QVERIFY(file.open(QFile::WriteOnly | QFile::Truncate));
-            QString text = pdf::PDFAppMcpContent::createToolSummary(tool);
+            QString text = pdftest::McpDocsReference::createToolSummary(tool);
             for (const pdf::PDFAppMcpActionSpec& action : tool.actions)
             {
                 text += QStringLiteral("\n@@ACTION %1@@\n").arg(action.name);
-                text += pdf::PDFAppMcpContent::createActionReference(tool, action);
+                text += pdftest::McpDocsReference::createActionReference(tool, action);
             }
             file.write(text.toUtf8());
         }
@@ -630,7 +631,7 @@ void AppMcpContentTest::docsLinksAndNames()
         const QString& text = file.second;
 
         // Every pdf4qt:// address is a static resource, a template or a URI of a template
-        for (const QString& link : pdf::PDFAppMcpContent::extractUris(text))
+        for (const QString& link : pdftest::McpDocsReference::extractUris(text))
         {
             bool isKnown = pdf::PDFAppMcpContent::findStaticResource(link) != nullptr;
             for (const pdf::PDFMcpResourceTemplateDefinition& resourceTemplate : templates)
@@ -702,11 +703,11 @@ void AppMcpContentTest::docsLinksAndNames()
         const pdf::PDFMcpResourceDefinition* resource = pdf::PDFAppMcpContent::findStaticResource(QStringLiteral("pdf4qt://docs/tools/%1.md").arg(tool.name));
         QVERIFY2(resource, qPrintable(tool.name));
         const QString text = QString::fromUtf8(resource->content);
-        QVERIFY2(text.contains(pdf::PDFAppMcpContent::createToolSummary(tool)),
+        QVERIFY2(text.contains(pdftest::McpDocsReference::createToolSummary(tool)),
                  qPrintable(QStringLiteral("docs/tools/%1.md: the generated summary differs, update it (PDF4QT_MCP_DOCS_DUMP)").arg(tool.name)));
         for (const pdf::PDFAppMcpActionSpec& action : tool.actions)
         {
-            QVERIFY2(text.contains(pdf::PDFAppMcpContent::createActionReference(tool, action)),
+            QVERIFY2(text.contains(pdftest::McpDocsReference::createActionReference(tool, action)),
                      qPrintable(QStringLiteral("docs/tools/%1.md: the generated reference of %2 differs, update it (PDF4QT_MCP_DOCS_DUMP)").arg(tool.name, action.name)));
         }
     }
@@ -748,12 +749,12 @@ void AppMcpContentTest::docsLinksAndNames()
 
     // The generator itself: escaping of cells, empty objects, inline objects
     pdf::PDFMcpSchema schema = pdf::PDFMcpSchemaBuilder::object();
-    QCOMPARE(pdf::PDFAppMcpContent::createParameterTable(schema), QStringLiteral("No parameters.\n"));
-    QCOMPARE(pdf::PDFAppMcpContent::createResultTable(schema), QStringLiteral("No fields.\n"));
+    QCOMPARE(pdftest::McpDocsReference::createParameterTable(schema), QStringLiteral("No parameters.\n"));
+    QCOMPARE(pdftest::McpDocsReference::createResultTable(schema), QStringLiteral("No fields.\n"));
     schema.addProperty(QStringLiteral("a"), pdf::PDFMcpSchemaBuilder::string(QStringLiteral("x | y"), 5).setDefault(QStringLiteral("q")), true);
-    const QString table = pdf::PDFAppMcpContent::createParameterTable(schema);
+    const QString table = pdftest::McpDocsReference::createParameterTable(schema);
     QVERIFY(table.contains(QStringLiteral("| `a` | string, at most 5 characters, default `q` | yes | x \\| y |")));
-    QCOMPARE(pdf::PDFAppMcpContent::getPermissionText(99), QString());
+    QCOMPARE(pdftest::McpDocsReference::getPermissionText(99), QString());
 }
 
 void AppMcpContentTest::examplesValidate()
@@ -765,7 +766,7 @@ void AppMcpContentTest::examplesValidate()
     const std::vector<pdf::PDFAppMcpToolSpec> specs = getAllSpecs();
     for (const auto& file : getContentFiles())
     {
-        for (const pdf::PDFAppMcpDocumentedCall& call : pdf::PDFAppMcpContent::extractCalls(file.second))
+        for (const pdftest::McpDocumentedCall& call : pdftest::McpDocsReference::extractCalls(file.second))
         {
             const QString context = QStringLiteral("%1:%2").arg(file.first).arg(call.line);
             QVERIFY2(call.error.isEmpty(), qPrintable(context + QStringLiteral(": ") + call.error));
@@ -819,7 +820,7 @@ void AppMcpContentTest::examplesValidate()
     }
 
     // The extraction itself: invalid JSON is reported, other blocks are not calls
-    const std::vector<pdf::PDFAppMcpDocumentedCall> extracted = pdf::PDFAppMcpContent::extractCalls(
+    const std::vector<pdftest::McpDocumentedCall> extracted = pdftest::McpDocsReference::extractCalls(
         QStringLiteral("a\n```json\n{\"name\": \"text\", \"arguments\": {\"action\": \"search\"}}\n```\n```json\n{\"mcpServers\": {}}\n```\n```json\n{oops\n```\n```json\n{\"name\": 1, \"arguments\": {}}\n```\n```json\n[1]\n```\n```json\n{\"name\": \"x\", \"arguments\": {}, \"extra\": 1}\n```\n```json\nnot closed"));
     QCOMPARE(extracted.size(), size_t(6));
     QCOMPARE(extracted[0].toolName, QStringLiteral("text"));
@@ -837,9 +838,9 @@ void AppMcpContentTest::examplesValidate()
     {
         hostile += QStringLiteral("```json\n{\"name\":\"text\",\"arguments\":{}}\n```\npdf4qt://x.\n");
     }
-    QCOMPARE(pdf::PDFAppMcpContent::extractCalls(hostile).size(), size_t(20000));
-    QCOMPARE(pdf::PDFAppMcpContent::extractUris(hostile).size(), 20000);
-    QCOMPARE(pdf::PDFAppMcpContent::extractUris(hostile).front(), QStringLiteral("pdf4qt://x"));
+    QCOMPARE(pdftest::McpDocsReference::extractCalls(hostile).size(), size_t(20000));
+    QCOMPARE(pdftest::McpDocsReference::extractUris(hostile).size(), 20000);
+    QCOMPARE(pdftest::McpDocsReference::extractUris(hostile).front(), QStringLiteral("pdf4qt://x"));
 }
 
 void AppMcpContentTest::skillsFormat()
@@ -879,7 +880,7 @@ void AppMcpContentTest::skillsFormat()
         {
             QVERIFY2(!getSection(text, section).trimmed().isEmpty(), qPrintable(uri + QStringLiteral(": ") + section));
         }
-        QVERIFY2(!pdf::PDFAppMcpContent::extractCalls(getSection(text, QStringLiteral("Tool calls"))).empty(), qPrintable(uri));
+        QVERIFY2(!pdftest::McpDocsReference::extractCalls(getSection(text, QStringLiteral("Tool calls"))).empty(), qPrintable(uri));
     }
 }
 
@@ -920,7 +921,7 @@ void AppMcpContentTest::workflowsEqualPrompts()
 
         // The steps are numbered and call tools
         QVERIFY2(getSection(text, QStringLiteral("Steps")).contains(QStringLiteral("\n1. ")), qPrintable(uri));
-        QVERIFY2(!pdf::PDFAppMcpContent::extractCalls(text).empty(), qPrintable(uri));
+        QVERIFY2(!pdftest::McpDocsReference::extractCalls(text).empty(), qPrintable(uri));
 
         // The text of prompts/get names the workflow and the arguments
         QMap<QString, QString> arguments;

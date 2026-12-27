@@ -125,7 +125,7 @@ public:
     virtual QString getModeIconName() const override;
     virtual PDFAppEditContentToolSelectionInfo getSelectionInfo() const override;
     virtual QCursor getCursor(const QPointF& scenePoint) const override;
-    virtual void paint(QPainter* painter, const PDFAppEditContentToolPaintContext& paintContext) const override;
+    virtual void paint(QPainter* painter) const override;
     virtual QRectF getPreviewRectangle(qreal pixelSize) const override;
     virtual void modelChanged(const PDFContentChange& change) override;
 

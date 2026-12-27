@@ -138,7 +138,6 @@ PDFAppAnnotationInfo PDFAppAnnotationInfo::read(const PDFDocument* document, PDF
 
     const size_t pageIndex = document->getCatalog()->getPageIndexFromPageReference(page);
     info.reference = annotation;
-    info.pageReference = page;
     info.pageIndex = pageIndex < document->getCatalog()->getPageCount() ? PDFInteger(pageIndex) : PDFInteger(-1);
     info.type = parsed->getType();
     info.contents = H::sanitizeText(parsed->getContents(), MAXIMUM_CONTENTS_LENGTH);
@@ -151,7 +150,6 @@ PDFAppAnnotationInfo PDFAppAnnotationInfo::read(const PDFDocument* document, PDF
         info.isMarkup = true;
         info.isReply = markup->getInReplyTo().isValid();
         info.author = H::sanitizeLine(markup->getWindowTitle(), MAXIMUM_NAME_LENGTH);
-        info.subject = H::sanitizeLine(markup->getSubject(), MAXIMUM_NAME_LENGTH);
         info.created = markup->getCreationDate();
     }
 

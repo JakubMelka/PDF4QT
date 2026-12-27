@@ -933,11 +933,6 @@ void PDFAppImagesToPdfCanvas::setEmpty(bool isEmpty)
     m_zoom->setVisible(!isEmpty);
 }
 
-bool PDFAppImagesToPdfCanvas::isEmpty() const
-{
-    return !m_emptyState->isHidden();
-}
-
 void PDFAppImagesToPdfCanvas::setCropMode(bool isCropMode)
 {
     m_preview->setVisible(!isCropMode);
@@ -1752,12 +1747,6 @@ void PDFAppImagesToPdfToolGUI::setCropRect(const QRect& rect, bool isEqualMargin
     }
 }
 
-void PDFAppImagesToPdfToolGUI::setCropAppliedToAll(bool isAllImages)
-{
-    m_isCropAll = isAllImages;
-    updateCropPanel();
-}
-
 void PDFAppImagesToPdfToolGUI::resetCrop()
 {
     const PDFAppToolInput* input = m_list ? m_list->findInput(m_selectedId) : nullptr;
@@ -1997,21 +1986,6 @@ void PDFAppImagesToPdfToolGUI::sortBy(int key)
     {
         applyChange(ids, m_adjustments);
     }
-}
-
-void PDFAppImagesToPdfToolGUI::sortByName()
-{
-    sortBy(PDFAppImagesToPdfToolGUIHelper::SortByName);
-}
-
-void PDFAppImagesToPdfToolGUI::sortByFolder()
-{
-    sortBy(PDFAppImagesToPdfToolGUIHelper::SortByFolder);
-}
-
-void PDFAppImagesToPdfToolGUI::sortByType()
-{
-    sortBy(PDFAppImagesToPdfToolGUIHelper::SortByType);
 }
 
 void PDFAppImagesToPdfToolGUI::reverseOrder()

@@ -106,7 +106,6 @@ public:
     /// Replaces the actions of the tool (nullptr = none and no third divider); the old
     /// ones are deleted later (they may be the sender of the change)
     void setToolActions(QWidget* actions);
-    QWidget* getToolActions() const { return m_actions.data(); }
 
     void setMode(Mode mode);
     Mode getMode() const { return m_mode; }

@@ -235,10 +235,6 @@ public:
     static constexpr qint64 MAXIMUM_PAGE_COUNT = 10000;
     static constexpr qint64 DEFAULT_PAGE_COUNT = 1;
 
-    /// Limits of a side of a page in points (K26, PDFPageSizePresets)
-    static constexpr double MINIMUM_SIDE_POINTS = PDFPageSizePresets::MINIMUM_SIDE_POINTS;
-    static constexpr double MAXIMUM_SIDE_POINTS = PDFPageSizePresets::MAXIMUM_SIDE_POINTS;
-
     /// Limits of a side of a custom size in millimeters (3 and 14 400 points)
     static constexpr double MINIMUM_SIDE_MILLIMETERS = PDFPageSizePresets::MINIMUM_SIDE_MILLIMETERS;
     static constexpr double MAXIMUM_SIDE_MILLIMETERS = PDFPageSizePresets::MAXIMUM_SIDE_MILLIMETERS;

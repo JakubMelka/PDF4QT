@@ -35,7 +35,6 @@ class QWidget;
 namespace pdf
 {
 
-class PDFAction;
 class PDFActionResetForm;
 class PDFAppAnnotationController;
 class PDFAppDocument;

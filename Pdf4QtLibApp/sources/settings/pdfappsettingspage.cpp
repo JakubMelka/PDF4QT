@@ -355,7 +355,6 @@ void PDFAppSettingsPage::clearContent()
 void PDFAppSettingsPage::connectSection(PDFAppSettingsSection* section)
 {
     connect(section, &PDFAppSettingsSection::statusMessageRequested, this, &PDFAppSettingsPage::onStatusMessageRequested);
-    connect(section, &PDFAppSettingsSection::navigationRequested, this, &PDFAppSettingsPage::onSectionNavigationRequested);
 }
 
 void PDFAppSettingsPage::showSection(const QString& sectionId, const QString& anchor)
@@ -1027,11 +1026,6 @@ void PDFAppSettingsPage::onEverythingChanged()
 void PDFAppSettingsPage::onStatusMessageRequested(const QString& message)
 {
     showStatusMessage(message);
-}
-
-void PDFAppSettingsPage::onSectionNavigationRequested(const PDFAppRoute& route)
-{
-    navigateTo(route, PDFAppNavigationMode::Push, PendingFocus::None);
 }
 
 void PDFAppSettingsPage::onStatusTimeout()

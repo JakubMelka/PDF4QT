@@ -271,7 +271,6 @@ public:
     /// The review page of the tool (its slot holds the cards); the tool contribution sets it in
     /// attach and attachPanel
     void setReviewPage(QWidget* reviewPage);
-    QWidget* getReviewPage() const { return m_reviewPage.data(); }
 
     /// The parent of the dialogs (its window), when there is no review page
     void setDialogParent(QWidget* widget);
@@ -360,7 +359,6 @@ private:
     QPointer<QWidget> m_dialogParent;
     QPointer<QDialog> m_dialog;             ///< The open dialog of the part (parented to the window, owned by the part)
     QPointer<QWidget> m_card;               ///< The card of the part in the slot of the review page
-    QPointer<QPushButton> m_stopButton;
     PDFInteger m_askPage = -1;              ///< The word of the queued question / of the open question of frame 77
     int m_askWord = 0;
     bool m_isAskQueued = false;

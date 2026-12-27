@@ -411,26 +411,6 @@ std::optional<PDFSpeechVoice> PDFSpeechVoiceSelector::selectVoice(const std::vec
     return std::nullopt;
 }
 
-QString PDFSpeechVoiceSelector::getDescription(const PDFSpeechVoice& voice)
-{
-    QStringList attributes;
-    if (!voice.languageCode.isEmpty())
-    {
-        attributes << voice.languageCode;
-    }
-    const QString gender = PDFQtSpeechHelper::getGenderText(voice.gender);
-    if (!gender.isEmpty())
-    {
-        attributes << gender;
-    }
-    const QString age = PDFQtSpeechHelper::getAgeText(voice.age);
-    if (!age.isEmpty())
-    {
-        attributes << age;
-    }
-    return attributes.isEmpty() ? voice.name : QStringLiteral("%1 (%2)").arg(voice.name, attributes.join(QStringLiteral(", ")));
-}
-
 QString PDFSpeechVoiceSelector::getNames(const std::vector<PDFSpeechVoice>& voices)
 {
     QStringList names;

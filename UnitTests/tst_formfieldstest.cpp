@@ -21,26 +21,24 @@
 // SOFTWARE.
 
 #include "pdfcms.h"
+#include "pdfdeferreddeletion.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfdocumentreader.h"
 #include "pdfdocumentwriter.h"
 #include "pdfdrawwidget.h"
 #include "pdfdrawspacecontroller.h"
 #include "pdfform.h"
-#include "pdfprogress.h"
 #include "pdfwidgetannotation.h"
 #include "pdfwidgetformmanager.h"
 #include "pdfwidgettool.h"
 #include "xfatestsamples.h"
 
 #include <QtTest>
-#include <QAction>
 #include <QBuffer>
 #include <QLayout>
 #include <QPainter>
 
 #include <algorithm>
-#include <array>
 #include <limits>
 #include <memory>
 #include <set>
@@ -80,6 +78,7 @@ private slots:
     void readOnlyFormFlag();
     void pageTabOrder_data();
     void pageTabOrder();
+    void editorNotEnteredInRetiredView();
     void emptyFieldVisit();
     void xfaPaging_data();
     void xfaPaging();
@@ -506,14 +505,10 @@ struct FormFixture
 {
     PDFDocumentPointer document;
     PDFCMSManager cms{ nullptr };
-    PDFProgress progress{ nullptr };
     PDFWidget widget{ &cms, RendererEngine::QPainter, nullptr };
     PDFWidgetAnnotationManager annotations{ widget.getDrawWidgetProxy(), nullptr };
     PDFWidgetFormManager forms{ widget.getDrawWidgetProxy(), nullptr };
-    std::array<QAction, 10> actions;
-    PDFToolManager tools{ widget.getDrawWidgetProxy(),
-        { &actions[0], &actions[1], &actions[2], &actions[3], &actions[4], &actions[5],
-          &actions[6], &actions[7], &actions[8], &actions[9] }, nullptr, &widget };
+    PDFToolManager tools{ widget.getDrawWidgetProxy(), nullptr };
     int modificationCount = 0;
 
     explicit FormFixture(PDFDocument initialDocument) :
@@ -524,7 +519,6 @@ struct FormFixture
         widget.setAnnotationManager(&annotations);
         widget.setFormManager(&forms);
         widget.setToolManager(&tools);
-        widget.getDrawWidgetProxy()->setProgress(&progress);
         forms.setAnnotationManager(&annotations);
         annotations.setFormManager(&forms);
 
@@ -1354,8 +1348,8 @@ void FormFieldsTest::damagedFieldTree()
 
 void FormFieldsTest::pageDecorationDefault()
 {
-    // The decoration of the pages (margin and shadow, PDFPageDecoration) is off by default,
-    // so the old applications draw the pages as before: a decoration set and removed again
+    // The decoration of the pages (margin and shadow, PDFPageDecoration) is off by default (the
+    // presentation, Compare Documents): a decoration set and removed again
     // gives the same pixels as the view, which never had any
     FormFixture fixture(FormFieldsTestHelper::createCheckBoxDocument(FormFieldsTestHelper::Appearance::SingleStream, "Yes", "Off", QByteArray(), "Off"));
     PDFDrawWidgetProxy* proxy = fixture.widget.getDrawWidgetProxy();
@@ -1623,21 +1617,9 @@ void FormFieldsTest::pageTabOrder()
         return result;
     };
 
-    // Off (the old applications): the order of the field tree, every widget, the focus
-    // leaves the fields after the last one
-    QVERIFY(!forms.isPageTabOrder());
-    QCOMPARE(names(forms.getTabOrder()), QStringList({ "f", "e", "d", "c", "b", "a", "ro", "hidden" }));
-    for (int i = 0; i < 8; ++i)
-    {
-        QVERIFY(forms.focusNextPrevFormField(true));
-    }
-    QVERIFY(!forms.focusNextPrevFormField(true));
-    QVERIFY(!forms.getFocusedWidget().isValid());
-
-    // On: the order of the pages and of their entry Tabs, without the read only field
+    // The order of the pages and of their entry Tabs, without the read only field
     // and the hidden widget; after the last field the focus leaves the fields (no
     // keyboard trap, WCAG 2.1.2) and the next Tab starts at the first one again
-    forms.setPageTabOrder(true);
     QCOMPARE(names(forms.getTabOrder()), expected);
     for (int round = 0; round < 2; ++round)
     {
@@ -1679,20 +1661,47 @@ void FormFieldsTest::pageTabOrder()
     QCOMPARE(fixture.modificationCount, 0);
 }
 
+void FormFieldsTest::editorNotEnteredInRetiredView()
+{
+    // A click into another field commits the edited one and the application closes the view from the change of the
+    // document: the retired manager enters no other editor and gives it no press
+    FormFixture fixture(FormFieldsTabOrderHelper::createDocument(QByteArray(), 0));
+    PDFWidgetFormManager& forms = fixture.forms;
+    QVERIFY(forms.focusNextPrevFormField(true));
+    const PDFObjectReference first = forms.getFocusedWidget();
+    QVERIFY(forms.focusNextPrevFormField(true));
+    const PDFObjectReference second = forms.getFocusedWidget();
+    QVERIFY(forms.focusNextPrevFormField(false));
+    QCOMPARE(forms.getFocusedWidget(), first);
+
+    QKeyEvent key(QEvent::KeyPress, Qt::Key_A, Qt::NoModifier, QStringLiteral("a"));
+    forms.keyPressEvent(&fixture.widget, &key);
+    int modifications = 0;
+    QObject::connect(&forms, &PDFFormManager::documentModified, &fixture.widget, [&forms, &modifications]()
+    {
+        ++modifications;
+        PDFDeferredDeletion::retire(&forms);
+    });
+    fixture.click(fixture.rectangle(second).center());
+    QCOMPARE(modifications, 1);
+    QVERIFY(PDFDeferredDeletion::isRetired(&forms));
+    QVERIFY(forms.getFocusedWidget() != second);
+
+    // The fixture holds the manager on its stack: its deferred deletion is taken back
+    QCoreApplication::removePostedEvents(&forms, QEvent::DeferredDelete);
+}
+
 void FormFieldsTest::emptyFieldVisit()
 {
-    // The old applications (no tab order of the pages, default flags): a text field
-    // without a value, which is only visited - by a click, Tab or keys, which leave its
-    // text empty -, and left by any loss of the focus is no change of the document (the
-    // fix of step 4; before it, every visit wrote an empty value /V () and the document
-    // was modified - the Editor showed unsaved changes after a click into a field)
+    // A text field without a value, which is only visited - by a click, Tab or keys, which
+    // leave its text empty -, and left by any loss of the focus is no change of the
+    // document (an empty value /V () would be an unsaved change after a click into a field)
     FormFixture fixture(FormFieldsTabOrderHelper::createDocument(QByteArray(), 0));
     PDFWidgetFormManager& forms = fixture.forms;
     QWidget* target = fixture.widget.getDrawWidget()->getWidget();
     const PDFObjectReference a = fixture.widgetReference(1);
     const QPointF center(40, 160);
     const QPointF outside(100, 60);
-    QVERIFY(!forms.isPageTabOrder());
     QVERIFY(fixture.dictionary(a)->get("V").isNull());
 
     auto key = [target](Qt::Key key, const QString& text)
@@ -1711,8 +1720,8 @@ void FormFieldsTest::emptyFieldVisit()
     QCOMPARE(fixture.modificationCount, 0);
     QVERIFY(fixture.dictionary(a)->get("V").isNull());
 
-    // Tab through every field and out of them
-    for (int i = 0; i < 8; ++i)
+    // Tab through every field and out of them (without the read only field and the hidden widget)
+    for (int i = 0; i < 6; ++i)
     {
         QVERIFY(forms.focusNextPrevFormField(true));
     }
@@ -1753,7 +1762,7 @@ void FormFieldsTest::emptyFieldVisit()
 }
 
 /// The paging of PDFFormManager::performPaging before it was shared by PDFXFAPaging
-/// (step 8) - the reference of the old applications
+/// (step 8) - the reference of the test
 class XFAPagingReference
 {
 public:
@@ -1874,7 +1883,7 @@ void FormFieldsTest::xfaPaging()
         QCOMPARE(PDFXFAPaging::getLayoutPageSizes(paged.data()), expectedPages);
         QVERIFY(!PDFXFAPaging::createPagedDocument(paged.data()));
 
-        // The same result as the paging of the old applications
+        // The same result as the reference
         const PDFDocumentPointer reference = XFAPagingReference::page(&document, layout);
         QVERIFY(XFAPagingReference::isSame(paged.data(), reference.data()));
     }
@@ -1886,7 +1895,7 @@ void FormFieldsTest::xfaPaging()
 
 void FormFieldsTest::xfaPagingFormManager()
 {
-    // PDFFormManager::performPaging of the old applications (the form manager lays
+    // PDFFormManager::performPaging (the form manager lays
     // out the form of the document and emits the paged document)
     using S = pdftest::XFATestSamples;
     PDFDocument document = S::createDocument({ S::a4() }, S::pagedTemplate(3));
@@ -1917,8 +1926,8 @@ void FormFieldsTest::xfaPagingFormManager()
     manager.performPaging();
     QVERIFY(emitted.empty());
 
-    // A damaged template is not paged (the old applications made a document
-    // without pages of it)
+    // A damaged template is not paged (never a document without
+    // pages)
     PDFDocument garbage = S::createDocument({ S::letter() }, S::garbageTemplate());
     manager.setDocument(PDFModifiedDocument(&garbage, nullptr));
     QVERIFY(manager.hasXFAForm());
@@ -1934,7 +1943,7 @@ void FormFieldsTest::xfaPagingHostile()
     // the layout ends at the limit (no exception of a page behind the last one)
     for (const int occurrences : { 127, 128, 129, 1000, 3000 })
     {
-        // The form manager of the old applications lays out the same template (an
+        // The form manager lays out the same template (an
         // exception of the layout escaped from it before)
         {
             PDFFormManager manager(nullptr);

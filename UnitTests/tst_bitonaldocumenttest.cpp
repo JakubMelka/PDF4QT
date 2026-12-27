@@ -1790,7 +1790,7 @@ void BitonalDocumentTest::test_progress_steps_are_serialized()
     class CountingProgress : public pdf::PDFProgressSink
     {
     public:
-        virtual void start(size_t, pdf::ProgressStartupInfo) override { }
+        virtual void start(size_t) override { }
         virtual void step() override
         {
             // Not atomic on purpose: two threads at once would lose a step

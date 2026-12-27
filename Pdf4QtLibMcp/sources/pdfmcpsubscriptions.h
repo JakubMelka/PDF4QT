@@ -85,10 +85,6 @@ public:
     /// Removes a URI (false = not subscribed)
     bool remove(const QString& uri);
 
-    bool contains(const QString& uri) const { return m_uris.contains(uri); }
-    const QStringList& getUris() const { return m_uris; }
-    int getSubscriptionCount() const { return int(m_uris.size()); }
-
     /// An update: the subscribed URIs, which are sent now (the others wait)
     QStringList update(const QString& updatedUri, qint64 now, qint64 interval);
 

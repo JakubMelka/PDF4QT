@@ -444,7 +444,6 @@ private Q_SLOTS:
     void changeSecurityDialog();
     void changeSecurityToolEntry();
     void restrictPermissionsButton();
-    void noDrmMode();
 
     // Step 6 of phase 2, the skeleton (R6-8): the permissions of a run by its parameters
     void toolPermissionsOfParameters();
@@ -480,7 +479,7 @@ void AppOwnerPasswordTest::ruleOfRevision2()
     QVERIFY(PDFAppDocumentPermissions::isAllowed(document.data(), Permission::CopyContent));
     QVERIFY(!PDFAppDocumentPermissions::isAllowed(document.data(), PDFAppPermissionRequest::createTool(QStringLiteral("pages.rotate"))));
 
-    // The core still reads the bits literally (the old applications, phase 3)
+    // PDFSecurityHandler::isAllowed of the core reads the bits literally
     QVERIFY(handler->isAllowed(Permission::Assemble));
 }
 
@@ -1734,21 +1733,6 @@ void AppOwnerPasswordTest::restrictPermissionsButton()
     QVERIFY(!ownerDialog->getRestrictPermissionsButton());
     ownerDialog->reject();
     AppToolShellFixture::settle();
-}
-
-void AppOwnerPasswordTest::noDrmMode()
-{
-    // Plan 4.6, 6.8 (Q21 of step 2): the new application never ignores the permissions - the core
-    // switch of the old applications stays off after the start, the opening of documents and an
-    // unlock by the owner password
-    using CH = AppChangeSecurityHelper;
-    AppToolShellFixture fixture;
-    QVERIFY(!pdf::PDFSecurityHandler::isNoDRM());
-    pdf::PDFAppDocumentTab* tab = CH::openUserPassword(fixture);
-    QVERIFY(tab);
-    QVERIFY(tab->getDocument()->unlockWithOwnerPassword(AppDocumentSamples::getOwnerPassword()));
-    QVERIFY(H::openReady(fixture, H::sample(fixture.folder(), QStringLiteral("4-aes"))));
-    QVERIFY(!pdf::PDFSecurityHandler::isNoDRM());
 }
 
 void AppOwnerPasswordTest::toolPermissionsOfParameters()

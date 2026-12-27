@@ -34,15 +34,6 @@ class PDFFunction;
 class PDFDocument;
 class PDFParsingContext;
 
-enum class FunctionType
-{
-    Identity = -1,
-    Sampled = 0,
-    Exponential = 2,
-    Stitching = 3,
-    PostScript = 4
-};
-
 using PDFFunctionPtr = std::shared_ptr<PDFFunction>;
 
 /// Represents PDF function, as defined in Adobe PDF Reference 1.7, chapter 3.9.

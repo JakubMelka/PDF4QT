@@ -98,6 +98,7 @@
 #include "pdfrecentrepository.h"
 #include "pdfsettingsrepository.h"
 #include "pdftoolrepository.h"
+#include "pdfdocumenttoolusage.h"
 #include "pdfupdatechecker.h"
 #include "pdfwhatsnew.h"
 #include "pdfworkspacerepository.h"
@@ -1323,7 +1324,7 @@ public:
             fixture.context->getWorkspaces().saveWorkspace(QStringLiteral("Reading"), { workspaceDocument }, true).isError() ||
             pdftest::TestSessions::close(fixture.context->getSessions(), { workspaceDocument, { run.recentFiles.back(), 1 } }, 1000).isError() ||
             pdftest::TestSessions::close(fixture.context->getSessions(), { workspaceDocument, { run.recentFiles.back(), 2 } }, 2000).isError() ||
-            tools.recordUsage(QStringLiteral("pages.merge")).isError() || tools.setPinned(QStringLiteral("optimize.compress"), true).isError())
+            pdf::PDFDocumentToolUsage(fixture.context->getDatabase()).recordRun(QStringLiteral("pages.merge")).isError() || tools.setPinned(QStringLiteral("optimize.compress"), true).isError())
         {
             return false;
         }
@@ -2727,9 +2728,8 @@ void AppPagesLifetimeTest::victimCheckSelfTest()
 
     for (const bool isFromEventLoop : { false, true })
     {
-        // (7) The named exception: the worker thread of a page compiler of the victim started on the stack of the close
-        // (PDFDrawWidgetProxy::setDocument starts its compiler after the signal, whose slot closed the tab) is no
-        // finding; a compiler thread started after the event loop has come still is
+        // (7) The worker thread of a page compiler of the victim, started on the stack of the close or after the event
+        // loop has come: a retired canvas starts nothing (PDFDrawWidgetProxy::setDocument, whose signal has closed the tab)
         Check check(&fixture);
         pdf::PDFLifetimeTestVictim* victim = new pdf::PDFLifetimeTestVictim(documentTab);
         pdf::PDFDrawWidgetProxy* proxy = new pdf::PDFDrawWidgetProxy(victim);
@@ -2742,15 +2742,8 @@ void AppPagesLifetimeTest::victimCheckSelfTest()
         proxy->getCompiler()->start();
         PagesLifetimeHelper::settle();
         const QStringList findings = findingsOf(check.finish(), QStringLiteral("(7)"));
-        if (isFromEventLoop)
-        {
-            QCOMPARE(findings.size(), 1);
-            QVERIFY2(findings.front().contains(QStringLiteral("pdf::PDFAsynchronousPageCompilerWorkerThread")), qPrintable(findings.front()));
-        }
-        else
-        {
-            QCOMPARE(findings, QStringList());
-        }
+        QCOMPARE(findings.size(), 1);
+        QVERIFY2(findings.front().contains(QStringLiteral("pdf::PDFAsynchronousPageCompilerWorkerThread")), qPrintable(findings.front()));
     }
 
     {
@@ -2834,9 +2827,8 @@ void AppPagesLifetimeTest::victimCheckSelfTest()
     }
 
     {
-        // (9) The own manipulator of a page content scene (a value member, connected by the scene to itself) is the
-        // named exception; another manipulator, connected to the retired scene, is still reported - the only findings,
-        // after the close and at the deletion
+        // (9) The own manipulator of a page content scene, a value member, is a child of the scene; another manipulator,
+        // connected to the retired scene, is reported - the only findings, after the close and at the deletion
         Check check(&fixture);
         pdf::PDFPageContentScene* scene = new pdf::PDFPageContentScene(documentTab);
         pdf::PDFPageContentElementManipulator foreignManipulator(scene, nullptr);
@@ -2854,10 +2846,9 @@ void AppPagesLifetimeTest::victimCheckSelfTest()
     }
 
     {
-        // (9) The named exceptions 1 and 2 (RB-L5): the scroll timers of the draw widget and the watcher of the text
-        // layout compiler, value members of their receivers, are no finding at the real close of a document tab; a
-        // timer and a watcher outside, connected to the same receivers, are reported - the only findings, after the
-        // close and at the deletion
+        // (9) The scroll timers of the draw widget and the watcher of the text layout compiler, value members of their
+        // receivers, are their children: no finding at the real close of a document tab. A timer and a watcher
+        // outside, connected to the same receivers, are reported - the only findings, after the close and at the deletion
         QPointer<pdf::PDFAppDocumentTab> tab = fixture.openDocument(1);
         QVERIFY(tab);
         QVERIFY(QTest::qWaitFor([&tab]() { return !tab || (tab->getDocument() && tab->getDocument()->isReady()); }, PagesLifetimeHelper::timeout(20000)));

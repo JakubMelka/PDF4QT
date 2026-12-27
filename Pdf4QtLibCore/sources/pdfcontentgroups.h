@@ -420,7 +420,6 @@ struct PDFContentSharedOwners
     struct Owner
     {
         PDFContentContainerKey container;       ///< The owner as a container of the editor (a page, a form, a pattern cell); not valid for an owner, which is none (an appearance stream, a Type 3 glyph, a soft mask group)
-        PDFObjectReference reference;           ///< The owner object, when it is an indirect object
         std::vector<PDFInteger> pages;          ///< The pages, which are or reach the owner, ascending
     };
 

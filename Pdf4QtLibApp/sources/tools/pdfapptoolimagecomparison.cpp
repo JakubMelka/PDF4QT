@@ -567,11 +567,6 @@ void PDFAppToolImageComparison::setCaptions(const QString& beforeTitle, const QS
     m_afterPane->setTexts(afterTitle, afterDetail);
 }
 
-void PDFAppToolImageComparison::setFooterText(const QString& text)
-{
-    setFooterTexts(text, QString());
-}
-
 void PDFAppToolImageComparison::setFooterTexts(const QString& text, const QString& detail)
 {
     m_footer->setText(text);
@@ -587,8 +582,6 @@ void PDFAppToolImageComparison::setTitle(const QString& title)
 
 void PDFAppToolImageComparison::setPlaceholderTexts(const QString& before, const QString& after)
 {
-    m_beforePlaceholder = before;
-    m_afterPlaceholder = after;
     m_beforePane->getView()->setPlaceholderText(before);
     m_afterPane->getView()->setPlaceholderText(after);
 }

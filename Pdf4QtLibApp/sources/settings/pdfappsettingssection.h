@@ -87,7 +87,6 @@ public:
 
     /// Builds the content once (the factory calls it after the construction)
     void initialize();
-    bool isInitialized() const { return m_isInitialized; }
 
     const QString& getSectionId() const { return m_sectionId; }
     PDFAppContext* getContext() const { return m_context; }
@@ -156,15 +155,9 @@ public:
     /// Adds a group before \p before (nullptr = at the end)
     PDFAppSettingGroup* addGroup(const QString& key, const QString& title, const QString& hint, PDFAppSettingGroup* before = nullptr);
 
-    /// Layout of the groups
-    QVBoxLayout* getContentLayout() const { return m_layout; }
-
 Q_SIGNALS:
     /// A value could not be stored: the page shows the message
     void statusMessageRequested(const QString& message);
-
-    /// The section asks for a route (a link of a custom row)
-    void navigationRequested(const pdf::PDFAppRoute& route);
 
 protected:
     /// Builds the groups and the rows

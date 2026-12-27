@@ -91,11 +91,9 @@ public:
     QList<PDFLinkRow*> getLearnRows() const;
     QList<PDFRecentToolRow*> getRecentToolRows() const;
     PDFAppDropZone* getDropZone() const { return m_dropZone; }
-    PDFAppColumns* getColumns() const { return m_columns; }
     QWidget* getRecentFilesCard() const { return m_recentFilesCard; }
     QWidget* getRecentToolsCard() const { return m_recentToolsCard; }
     QWidget* getLearnCard() const { return m_learnCard; }
-    QWidget* getTilesGrid() const { return m_tiles; }
     PDFAppEmptyState* getRecentToolsEmptyState() const { return m_recentToolsEmpty; }
     PDFAppEmptyState* getRecentFilesEmptyState() const { return m_recentFilesEmpty; }
 
@@ -127,7 +125,6 @@ private:
 
     QPointer<PDFAppContinueBand> m_continueBand;
     QPointer<PDFAppColumns> m_columns;
-    QPointer<QWidget> m_tiles;
     QList<QPointer<PDFQuickActionTile>> m_quickActionTiles;
     QPointer<QWidget> m_recentFilesCard;
     QPointer<QVBoxLayout> m_recentFilesLayout;

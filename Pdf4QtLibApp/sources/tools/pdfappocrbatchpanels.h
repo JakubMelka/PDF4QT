@@ -151,7 +151,6 @@ public:
 
     const QStringList& getChecked() const { return m_checked; }
     std::vector<QCheckBox*> getBoxes() const;
-    PDFLabel* getHintLabel() const { return m_hint; }
 
     /// The text of a language: "Czech (ces)", the code without a name
     static QString getLanguageText(const PDFOCRLanguageEntry& entry);
@@ -232,7 +231,6 @@ public:
 
     PDFAppToolCallout* getBlockedCallout() const { return m_blockedCallout; }
     PDFAppToolCallout* getFinishedCallout() const { return m_finishedCallout; }
-    PDFAppToolCallout* getStoppedCallout() const { return m_stoppedCallout; }
     PDFAppToolProgressCard* getProgressCard() const { return m_progressCard; }
     PDFAppOcrProfileBox* getLanguagesBox() const { return m_languagesBox; }
     PDFTextLink* getManageLink() const { return m_manageLink; }

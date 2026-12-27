@@ -83,7 +83,7 @@ class DocumentToolPageNumbersTestStopper : public PDFProgressSink
 public:
     explicit DocumentToolPageNumbersTestStopper(DocumentToolPageNumbersTestControl* control, int stopAfter) : m_control(control), m_stopAfter(stopAfter) { }
 
-    virtual void start(size_t, ProgressStartupInfo) override { }
+    virtual void start(size_t) override { }
     virtual void step() override
     {
         if (++steps == m_stopAfter)
@@ -129,7 +129,7 @@ class DocumentToolPageNumbersArmingProgress : public PDFProgressSink
 public:
     DocumentToolPageNumbersArmingProgress(DocumentToolPageNumbersOneShotControl* control, int armAt) : m_control(control), m_armAt(armAt) { }
 
-    virtual void start(size_t, ProgressStartupInfo) override { }
+    virtual void start(size_t) override { }
     virtual void step() override
     {
         if (++m_steps == m_armAt)
@@ -175,10 +175,8 @@ public:
     /// Points of the paper in one millimeter
     static constexpr PDFReal POINTS_PER_MM = 72.0 / 25.4;
 
-    /// The defaults of the tool in points: the distance 12 mm, the box 200 x 24 pt (the frame edit-page-numbers)
+    /// The default distance of the tool in points: 12 mm (the frame edit-page-numbers)
     static constexpr PDFReal DISTANCE = 12.0 * POINTS_PER_MM;
-    static constexpr PDFReal BOX_WIDTH = 200.0;
-    static constexpr PDFReal BOX_HEIGHT = 24.0;
 
     /// One page of a document of a row
     struct Page

@@ -84,6 +84,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** `QTranslator::load(QLocale, "PDF4QT", "_", path)` and `load(fileName, path)` try many names (`<name>.qm` before `<name>`, then shorter names cut at `_` / `.`), so another file of the folder than the expected one may be loaded, without a size limit. A `.qm` file with a block of dependencies (tag 0x96) makes Qt load every file it names - a relative name from the folder, an absolute one from anywhere, also a UNC path of another computer (credentials of the user sent to it). Needs write access to the folder of the translations (installation folder, a portable copy).
 - **Today:** the new application (`PDFAppTranslator`, step 5) loads only the exact file of a fixed language id (`load(path, QString(), "", "")`), refuses files larger than 64 MB and files with a block of dependencies (review RS5).
 - **Fix:** the same in the old translator; report the unbounded dependency loading of a crafted `.qm` to Qt.
+- **Status:** removed (phase 3, 2026-12-27): `PDFApplicationTranslator` is deleted, the application loads its translations only by `PDFAppTranslator`; the report to Qt is still open.
 
 ### 12. Page ranges parsed without bounds
 
@@ -234,6 +235,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** a user exports some pages of a confidential document. The copy of a page followed every reference, also `/Parent` of the page: the page tree of the source came with it, and with it every page the user left out. `finalizeDocument` removed only the objects nothing referred to, so a page, which a link, a named destination, a field with a widget on it, a bead of an article or a popup reached, stayed in the file (with one document even the outline below its first level and `/Names /Dests`, B7). The text of the left out pages was in the file the user gave away.
 - **Fix:** the pages not taken go through the removal of Remove Pages (`PDFDocumentPageOperations::removePages`), the rest is copied by a mapping of its own objects, the page tree is never followed.
 - **Status:** fixed in phase 2, step 2 by P2S2CORE (2026-11-07): `PDFDocumentManipulator` is the adapter of `PDFDocumentMerger` (phase 1 = `removePages` of the complement of the pages, phase 2 = the copy without `/Parent`); tests `UnitTestsDocumentMerger` (`unselectedPagesNeverInResult`, `singleDocumentWithOmittedPages`, `cloneCopiesOnlyThePage`), `UnitTestsDocumentManipulator` (`unselectedPageOfOneDocument`, `cloneOfPage`). PdfTool `unite` takes every page, it was not affected. The item stays for the security check of documents.
+- **Status:** the adapter `PDFDocumentManipulator` and its test are deleted in phase 3 (2026-12-27), nothing used them after the removal of PageMaster; `PDFDocumentMerger` with its tests stays.
 
 ### 35. A merged document loses the restrictions of its inputs
 
@@ -257,6 +259,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** with the option, PageMaster ignores the permissions of every opened document: a document, which forbids the assembly, printing or copying, is split, merged and written without encryption and without its owner password; the result has no restriction at all. The check of the core merge (item 35) asks `PDFSecurityHandler`, which then allows everything.
 - **Fix:** never in the new application (owner, Q21 of step 2: no "ignore DRM" option ever, a forbidden action offers the owner password dialog); in the old applications remove the option or limit it to documents whose owner password was given (phase 3).
 - **Status:** removed with the old applications (phase 3, 2026-12-27): PageMaster and its option `--no-drm` are gone, the unified application has no such option. The item stays for the security check of documents.
+- **Status:** `PDFSecurityHandler::setNoDRMMode` itself is deleted too (phase 3, 2026-12-27), so no caller can turn the permissions off.
 
 ### 38. The old Editor changes a document, which does not allow changes
 
@@ -693,6 +696,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Fix:** a bound on the words of a line that an edit accepts (above it the line is replaced without the alignment); the review order kept by page (the new tool does it: `PDFOCRReviewCursor`); predecessors of a replaced line bounded; an empty text refused by `setWordText`.
 - **Status:** open (recorded 2026-12-18). The new tool does not call `findReviewItem` (its cursor replaces it) and never passes an empty text; the old Editor dialog and (a), (c) are unchanged.
 - **Addition (2026-12-18, review R11a of stage O3):** (a) and (c) are reachable from the new tool - a rerun of a line (`replaceLineWords`), a typed text with a space, the field Line and a Replace All of a phrase (`applyLineText`). The fix wave of the stage bounds the words of a line in the NEW callers (the edit is refused above the bound); the session itself stays as it is. (e) `PDFOCRSession::edit` (about line 388) copies every page of a step twice, with `originalBlocks`, and the history is bounded only by 200 steps: one Replace All over 2 000 pages holds four copies of the document's words; the fix wave adds a byte budget of the history.
+- **Status:** (b) removed (phase 3, 2026-12-27): `findReviewItem` is deleted, as is the old Editor dialog; (a), (c), (d), (e) stay open.
 
 ### 101. Text of a document, which forbids copying of its content, can be copied from dialogs and item views
 
@@ -860,3 +864,10 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** a link with a coordinate such as `1e300`: the conversion of a number out of the range of `int` is undefined behavior; in practice the view jumps to a wrong place.
 - **Fix:** the check of `PDFAppDocumentInitialView` (finite numbers, bounds by the page, limits of the zoom) in one place of the library for every destination, together with the defects of the same function in the roadmap.
 - **Status:** open (recorded 2026-12-26). Low.
+
+### 124. A certificate file with many encrypted safes keeps the processor busy
+
+- **Where:** `PDFPkcs12Reader` (`pdfpkcs12reader.cpp`) and the listing of the certificates of a `.pfx` / `.p12` file. Found by the review of phase 3, step 3 (2026-12-27), read in the code, not exercised.
+- **Attack:** a file of at most 1 MiB holds many encrypted safes, each with the highest number of iterations that is accepted (10,000,000). The limit holds for each safe, not for their sum, so the listing of the certificates or one try of a password may take very long; the second pass for the old files (RC2-40) doubles it.
+- **Fix:** a limit of the sum of the iterations of the whole file, checked before the password is tried.
+- **Status:** open (recorded 2026-12-27). Low.

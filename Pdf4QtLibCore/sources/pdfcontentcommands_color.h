@@ -372,7 +372,6 @@ public:
     static constexpr const char* KEY_STROKE = "stroke";
     static constexpr const char* KEY_SPACE = "space";
     static constexpr const char* KEY_SPACE_OF = "spaceOf";
-    static constexpr const char* KEY_COMPONENTS = "components";
     static constexpr const char* KEY_OVERPRINT_FILL = "overprintFill";
     static constexpr const char* KEY_OVERPRINT_STROKE = "overprintStroke";
     static constexpr const char* KEY_OVERPRINT_MODE = "overprintMode";

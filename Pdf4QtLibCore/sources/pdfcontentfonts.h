@@ -43,7 +43,7 @@ class PDFDocument;
 struct PDFContentEmbeddedFontVersion;
 
 // Edit Content, stage E2, package P21 (the core of the text). The fallback fonts:
-// PDFContentFontProvider, an extension of PDFEditorFallbackFontManager, one provider per session and
+// PDFContentFontProvider, one provider per session and
 // per run, fonts shared between pages as indirect objects, fsType of the system font (S-68), a
 // glyph, which no font has, is reported, never made empty. Decision QE.1 (new and fallback text is
 // an embedded subset of a TrueType font, else a Type 3 font - contract 3 below).
@@ -360,7 +360,6 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFContentFontRequest
 /// Threads and ownership: a plain value; it shares the font by a shared pointer.
 struct PDFContentFallbackGlyph
 {
-    char32_t codePoint = 0;
     bool isEncoded = false;         ///< false: no system font has a glyph of the code point (step 3: a glyph "without a font"); the other fields are empty then
     PDFObjectReference font;        ///< The provisional reference of the font: a Type 3 font, or with \p isEmbedded the font object of an embedded font (a new object of the session, PDFContentEditSession::addNewObject)
     PDFFontPointer fontPointer;     ///< The font read from that object (PDFFont::createFont): its widths, encoding and /ToUnicode are those of the object
@@ -372,8 +371,7 @@ struct PDFContentFallbackGlyph
 /// The fallback fonts of one session, made for the characters of a new text
 /// and for those, which the font of a text cannot write: an embedded subset of the TrueType face
 /// of a system font (contract 3 above), and - for a face, which cannot be embedded - a Type 3 font,
-/// whose glyph procedures are the outlines of a system font (the extraction of
-/// PDFEditorFallbackFontManager). The points below are the Type 3 fonts; an embedded font is a
+/// whose glyph procedures are the outlines of a system font. The points below are the Type 3 fonts; an embedded font is a
 /// version of six objects the same way (contract 3).
 ///
 /// - A font holds the codes FIRST_CODE ... LAST_CODE (223 glyphs); a request with more characters

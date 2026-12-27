@@ -46,7 +46,6 @@
 #include <memory>
 
 class QAbstractButton;
-class QAction;
 class QDialog;
 class QMenu;
 

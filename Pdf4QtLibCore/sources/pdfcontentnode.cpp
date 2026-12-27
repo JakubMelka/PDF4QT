@@ -469,30 +469,7 @@ public:
         return data.kind != PDFContentNodeKind::Root && !PDFContentNode::isLeafKind(data.kind) && !data.prefix.isEmpty() && data.suffix.isEmpty();
     }
 
-    /// Nothing can be written behind the node: it is the rest of an inline image without an
-    /// end, or an unclosed node, whose last child is such a node (the chain of the last children
-    /// is followed; it is as long as the tree is deep at most)
-    static bool isSwallowingEnd(const PDFContentNode* node, const PDFContentOperationList& operations)
-    {
-        while (node)
-        {
-            if (PDFContentNode::isLeafKind(node->getKind()))
-            {
-                return isInlineImageRest(node->getData(), operations);
-            }
-
-            if (!isUnclosed(node->getData()) || node->getChildren().empty())
-            {
-                return false;
-            }
-
-            node = node->getChildren().back().get();
-        }
-
-        return false;
-    }
-
-    /// New content must not be written behind the node: isSwallowingEnd, or a node at which the
+    /// New content must not be written behind the node: the rest of an inline image without an end, or a node at which the
     /// content ends with something left open (PDFContentNode::isOpenEnd), or an unclosed node,
     /// whose last child is such a node (the chain of the last children, as deep as the tree).
     /// The clip of an unclosed text object (the one open end, which is a TextObject) ends with
@@ -915,8 +892,7 @@ public:
     void updateParentOfData(WorkNode* node);
 
     /// Nothing can be written behind the node: the rest of an inline image without an end, or
-    /// an unclosed node, whose last child is such a node (PDFContentNodeEndHelper::isSwallowingEnd
-    /// for the tree being changed)
+    /// an unclosed node, whose last child is such a node
     bool isSwallowingEnd(const WorkNode* node);
 
     /// Gives the unclosed nodes, behind whose end an operation is written or which have an

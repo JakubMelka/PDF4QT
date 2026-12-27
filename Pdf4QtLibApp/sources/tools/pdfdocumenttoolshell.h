@@ -50,8 +50,6 @@
 #include <vector>
 
 class QAction;
-class QTimer;
-class QBoxLayout;
 class QEvent;
 
 namespace pdf
@@ -137,10 +135,6 @@ public:
     virtual void redo() override;
     virtual QString getUndoText() const override;
     virtual QString getRedoText() const override;
-
-    /// Steps, which Undo / Redo can reach (tests)
-    size_t getUndoStepCount() const { return m_undoSteps.size(); }
-    size_t getRedoStepCount() const { return m_redoSteps.size(); }
 
 private:
     enum class Source
@@ -333,9 +327,6 @@ public:
 
     /// A choice of the question waits for the end of the leave (deferCloseQuestionAction, finishLeave)
     bool hasDeferredCloseQuestionAction() const { return m_isCloseQuestionActionDeferred; }
-
-    /// The question of PDFDocumentToolGUI::askClose is being asked (the re-entry guard)
-    bool isAskingClose() const { return m_isAskingClose; }
 
     /// The open question of PDFDocumentToolGUI::askClose (nullptr = none)
     QDialog* getCloseQuestion() const { return m_closeQuestion.data(); }

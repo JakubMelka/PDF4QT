@@ -97,15 +97,6 @@ public:
     static bool isValidId(const QString& id);
 };
 
-/// Two or more commands with the same shortcut (or one shortcut is the beginning
-/// of the other one, Ctrl+K and Ctrl+K, Ctrl+D)
-class PDF4QTLIBAPPSHARED_EXPORT PDFAppShortcutConflict
-{
-public:
-    QKeySequence shortcut;
-    QStringList commandIds;
-};
-
 /// Registry of the commands of the application. Commands are registered at the start
 /// (PDFAppCommands::registerBuiltinCommands); pointers stay valid for the lifetime of
 /// the registry. Shortcuts of the user come from PDFShortcutRepository::getShortcuts
@@ -150,13 +141,10 @@ public:
     /// The first key of getActiveShortcuts of the command (for a menu, a tooltip), empty = none
     QKeySequence getActiveShortcut(const QString& id, const UserShortcuts& userShortcuts) const;
 
-    /// Conflicts of the effective shortcuts (and of the alternate keys) of all
-    /// commands. A key of the canvas and a key of a panel of the sidebar do not
-    /// conflict (they work in different widgets, isScopeConflict).
-    std::vector<PDFAppShortcutConflict> findConflicts(const UserShortcuts& userShortcuts) const;
-
     /// Commands, whose keys conflict with \p shortcut, if it is assigned to the
-    /// command \p id (the command itself is not reported)
+    /// command \p id (the command itself is not reported). A key of the canvas and a
+    /// key of a panel of the sidebar do not conflict (they work in different widgets,
+    /// isScopeConflict).
     QStringList getConflictingCommands(const QString& id, const QKeySequence& shortcut, const UserShortcuts& userShortcuts) const;
 
     /// Text of the shortcut for the table shortcut

@@ -262,26 +262,11 @@ public:
         std::sort(std::execution::seq, first, last, f);
     }
 
-    /// Returns number of active threads for given scope
-    static int getActiveThreadCount(Scope scope);
-
     /// Returns maximal number of threads for given scope
     static int getMaxThreadCount(Scope scope);
 
     /// Sets maximal number of threads for given scope
     static void setMaxThreadCount(Scope scope, int count);
-
-    /// Returns ideal thread count for given scope
-    static int getIdealThreadCount(Scope scope);
-
-    /// Returns number of currently processed content streams
-    static int getContentStreamCount();
-
-    /// Starts processing content stream
-    static void startProcessingContentStream();
-
-    /// Ends processing content stream
-    static void endProcessingContentStream();
 
     /// Finalize multithreading - must be called at the end of program. A post routine of
     /// the application (the start of the destructor of QApplication / QCoreApplication)
@@ -300,7 +285,6 @@ private:
 
     explicit PDFExecutionPolicy();
 
-    std::atomic<int> m_contentStreamsCount;
     std::atomic<Strategy> m_strategy;
 };
 

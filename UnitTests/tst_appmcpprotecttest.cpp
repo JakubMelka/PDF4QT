@@ -38,7 +38,9 @@
 
 #include "appmcpstep5.h"
 #include "appmcpstep6.h"
+#include "mcpdocsreference.h"
 #include "mergetestpdf.h"
+#include "testcertificatestore.h"
 
 #include "pdfappbuiltintools.h"
 #include "pdfappdocument.h"
@@ -375,10 +377,10 @@ void AppMcpProtectTest::docsReference()
         QDir().mkpath(dumpDirectory);
         QFile file(QDir(dumpDirectory).filePath(QStringLiteral("protect.md")));
         QVERIFY(file.open(QFile::WriteOnly | QFile::Truncate));
-        QString text = pdf::PDFAppMcpContent::createToolSummary(*spec);
+        QString text = pdftest::McpDocsReference::createToolSummary(*spec);
         for (const pdf::PDFAppMcpActionSpec& action : spec->actions)
         {
-            text += QStringLiteral("\n@@ACTION %1@@\n").arg(action.name) + pdf::PDFAppMcpContent::createActionReference(*spec, action);
+            text += QStringLiteral("\n@@ACTION %1@@\n").arg(action.name) + pdftest::McpDocsReference::createActionReference(*spec, action);
         }
         file.write(text.toUtf8());
     }
@@ -386,14 +388,14 @@ void AppMcpProtectTest::docsReference()
     const pdf::PDFMcpResourceDefinition* resource = pdf::PDFAppMcpContent::findStaticResource(QStringLiteral("pdf4qt://docs/tools/protect.md"));
     QVERIFY(resource);
     const QString text = QString::fromUtf8(resource->content);
-    QVERIFY2(text.contains(pdf::PDFAppMcpContent::createToolSummary(*spec)), "the generated summary differs (PDF4QT_MCP_DOCS_DUMP)");
+    QVERIFY2(text.contains(pdftest::McpDocsReference::createToolSummary(*spec)), "the generated summary differs (PDF4QT_MCP_DOCS_DUMP)");
 
     // Every action of the category in the order of its table in protect.md - the four of the encryption
     // (step 5), the five of step 6 and the two of the first batch - with its generated reference
     QStringList names;
     for (const pdf::PDFAppMcpActionSpec& action : spec->actions)
     {
-        QVERIFY2(text.contains(pdf::PDFAppMcpContent::createActionReference(*spec, action)), qPrintable(action.name));
+        QVERIFY2(text.contains(pdftest::McpDocsReference::createActionReference(*spec, action)), qPrintable(action.name));
         names << action.name;
     }
     QCOMPARE(names, QStringList({ QStringLiteral("password"), QStringLiteral("permissions"), QStringLiteral("certificate-encrypt"), QStringLiteral("unlock"),
@@ -404,7 +406,7 @@ void AppMcpProtectTest::docsReference()
     // common parameters, the other actions do
     for (const pdf::PDFAppMcpActionSpec& action : spec->actions)
     {
-        const QString reference = pdf::PDFAppMcpContent::createActionReference(*spec, action);
+        const QString reference = pdftest::McpDocsReference::createActionReference(*spec, action);
         if (action.name == QLatin1String("certificates"))
         {
             QVERIFY2(reference.contains(QStringLiteral("- Common parameters: none\n")), qPrintable(reference.left(400)));
@@ -1644,7 +1646,7 @@ void AppMcpProtectTest::certificateEncryptSystemStore()
     const QString source = pdftest::AppTestCertificateFolders::create(fixture.folder(), QStringLiteral("company.pfx"), QStringLiteral("Jane Novak – Company ID"),
                                                              QStringLiteral("store-password"), 2048);
     QVERIFY(!source.isEmpty());
-    std::shared_ptr<const pdf::PDFPersonalCertificateStore> store = pdf::PDFPersonalCertificateStore::createMemoryStore(AppMcpStep5::readFile(source), QByteArrayLiteral("store-password"));
+    std::shared_ptr<const pdf::PDFPersonalCertificateStore> store = pdftest::TestCertificateStore::create(AppMcpStep5::readFile(source), QByteArrayLiteral("store-password"));
     if (!store)
     {
         QSKIP("No store of the system on this platform (Q6.2: Windows only)");
@@ -1693,7 +1695,7 @@ void AppMcpProtectTest::certificateEncryptSystemStore()
     // not open it
     QVERIFY(AppMcpStep5::opensWithoutPassword(copyPath));
     const QString other = pdftest::AppTestCertificateFolders::create(fixture.folder(), QStringLiteral("other.pfx"), QStringLiteral("Somebody Else"), QStringLiteral("store-password"), 2048);
-    std::shared_ptr<const pdf::PDFPersonalCertificateStore> otherStore = pdf::PDFPersonalCertificateStore::createMemoryStore(AppMcpStep5::readFile(other), QByteArrayLiteral("store-password"));
+    std::shared_ptr<const pdf::PDFPersonalCertificateStore> otherStore = pdftest::TestCertificateStore::create(AppMcpStep5::readFile(other), QByteArrayLiteral("store-password"));
     QVERIFY(otherStore);
     pdf::PDFPersonalCertificateStore::setStore(otherStore);
     QVERIFY(!AppMcpStep5::opensWithoutPassword(copyPath));

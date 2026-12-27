@@ -199,7 +199,6 @@ PDFAppCertificateDetails::~PDFAppCertificateDetails() = default;
 
 void PDFAppCertificateDetails::setCertificate(const std::optional<PDFAppToolCertificateItem>& certificate)
 {
-    m_certificate = certificate;
     clearParts();
 
     if (!certificate)
@@ -274,7 +273,6 @@ void PDFAppCertificateDetails::setCertificate(const std::optional<PDFAppToolCert
 
 void PDFAppCertificateDetails::setTrustedCertificate(const PDFAppCertificateEntry& entry)
 {
-    m_certificate.reset();
     clearParts();
 
     const bool isUser = entry.type == PDFAppCertificateEntry::Type::User;

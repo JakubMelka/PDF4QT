@@ -51,9 +51,7 @@
 namespace pdf
 {
 
-class PDFAppParagraph;
 class PDFAppSplitBookmarkModel;
-class PDFAppThumbnailScheduler;
 class PDFAppToolInputList;
 class PDFAppToolPageGridView;
 class PDFAppToolPageRangeField;
@@ -63,7 +61,6 @@ class PDFKeyValueList;
 class PDFLabel;
 class PDFLineEdit;
 class PDFSpinBox;
-class PDFTextLink;
 
 /// The dialogs of Manage Pages (plan of step 3b of phase 2, chapter 2; package M3): the six of
 /// 387:15926 - Select page range, Regroup by bookmarks, Add pages of a PDF, Properties, Regroup
@@ -170,9 +167,7 @@ public:
 
     PDFAppToolPageRangeField* getRangeField() const { return m_range.data(); }
     QRadioButton* getPositionRadio() const { return m_positionRadio.data(); }
-    QRadioButton* getOriginalRadio() const { return m_originalRadio.data(); }
     QRadioButton* getReplaceRadio() const { return m_replaceRadio.data(); }
-    QRadioButton* getAddRadio() const { return m_addRadio.data(); }
     PDFLabel* getStatusLabel() const { return m_status.data(); }
 
     /// The values of the form now
@@ -214,9 +209,6 @@ public:
 
     explicit PDFAppManageBookmarksDialog(const QString& fileName, std::vector<PDFOutlineBreakPoints::Bookmark> bookmarks, std::vector<PDFInteger> pages, QWidget* scrimTarget, QWidget* parent);
     virtual ~PDFAppManageBookmarksDialog() override;
-
-    PDFAppSplitBookmarkModel* getModel() const { return m_model.data(); }
-    QListView* getView() const { return m_view.data(); }
 
     /// Toggles the bookmark of the row; the links
     void toggleRow(int row);
@@ -279,8 +271,6 @@ public:
     /// The input of the list, whose pages the previews show (nullptr / empty = no previews)
     void setPreviewSource(PDFAppToolInputList* list, const QString& inputId);
 
-    QRadioButton* getAllRadio() const { return m_allRadio.data(); }
-    QRadioButton* getRangeRadio() const { return m_rangeRadio.data(); }
     PDFAppToolPageRangeField* getRangeField() const { return m_range.data(); }
     PDFLabel* getStatusLabel() const { return m_status.data(); }
     QWidget* getFacts() const { return m_facts.data(); }
@@ -312,7 +302,6 @@ private:
     QPointer<PDFAppToolPageGridView> m_previewView;
     QPointer<PDFAppInsertSourceModel> m_previewModel;
     QPointer<PDFAppToolPageTileDelegate> m_previewDelegate;
-    QPointer<PDFAppThumbnailScheduler> m_previewScheduler;
     QPointer<PDFAppToolInputList> m_previewList;
     QPointer<PDFLabel> m_status;
 };
@@ -431,9 +420,6 @@ public:
 
     explicit PDFAppManageCropDialog(const QMarginsF& marginsInPoints, QWidget* scrimTarget, QWidget* parent);
     virtual ~PDFAppManageCropDialog() override;
-
-    PDFDoubleSpinBox* getField(int index) const;
-    QCheckBox* getSameSourceBox() const { return m_sameSource.data(); }
 
     /// The margins in points
     QMarginsF getMargins() const;

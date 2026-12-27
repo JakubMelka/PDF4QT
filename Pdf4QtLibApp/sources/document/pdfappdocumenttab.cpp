@@ -201,19 +201,6 @@ bool PDFAppDocumentTab::isStateScreenShown() const
     return m_stack && m_stateScreen && m_stack->currentWidget() == m_stateScreen;
 }
 
-std::vector<PDFAppDocumentCommandHandler*> PDFAppDocumentTab::getHandlers() const
-{
-    std::vector<PDFAppDocumentCommandHandler*> handlers;
-    for (const QPointer<PDFAppDocumentCommandHandler>& handler : m_handlers)
-    {
-        if (handler)
-        {
-            handlers.push_back(handler.data());
-        }
-    }
-    return handlers;
-}
-
 PDFAppDocumentCommandHandler* PDFAppDocumentTab::findHandler(const QString& commandId) const
 {
     for (const QPointer<PDFAppDocumentCommandHandler>& handler : m_handlers)
@@ -583,12 +570,6 @@ void PDFAppDocumentTab::onCloseUnsavedChosen(PDFAppDocumentChoice choice)
             break;
     }
     flow->finish(false);
-}
-
-bool PDFAppDocumentTab::save()
-{
-    PDFAppDocumentFileCommandHandler* handler = prepareSave();
-    return handler && handler->save();
 }
 
 PDFAppDocumentFileCommandHandler* PDFAppDocumentTab::prepareSave()
@@ -1023,7 +1004,6 @@ void PDFAppDocumentTab::onHandlerStateChanged()
 
 void PDFAppDocumentTab::onCurrentPageChanged()
 {
-    m_isReadingStatePending = true;
     if (m_readingStateTimer)
     {
         m_readingStateTimer->start();
@@ -1032,7 +1012,6 @@ void PDFAppDocumentTab::onCurrentPageChanged()
 
 void PDFAppDocumentTab::writeReadingState()
 {
-    m_isReadingStatePending = false;
     if (m_readingStateTimer)
     {
         m_readingStateTimer->stop();

@@ -106,7 +106,8 @@ public:
     {
         NotChecked, ///< Nothing typed, no file chosen, or the check waits / runs
         Valid,      ///< The password opens the .pfx file
-        Invalid     ///< 434:7143 "Password to open certificate is invalid."
+        Invalid,    ///< 434:7143 "Password to open certificate is invalid."
+        Unsupported ///< The encryption of the .pfx file cannot be read here, no password helps
     };
 
     /// The pause of the live check after the last key (6.3)
@@ -163,8 +164,6 @@ public:
     PDFAppToolCallout* getNoCertificateNeededCallout() const { return m_noCertificateCallout.data(); }
     PDFKeyValueList* getSummaryRows() const { return m_summaryRows.data(); }
     QWidget* getElementsSection() const { return m_elementsSection.data(); }
-    QWidget* getStyleSection() const { return m_styleSection.data(); }
-    PDFAppToolPanelPopup* getAppearancePanel() const { return m_appearancePanel.data(); }
     PDFTileRow* getAppearanceRow(const QString& id) const;
     const std::vector<QPointer<PDFSignatureCard>>& getSignatureCards() const { return m_signatureCards; }
     PDFMessageBox* getQuestionDialog() const { return m_questionDialog.data(); }
@@ -286,7 +285,10 @@ private:
     QWidget* getDialogParent() const;
 
     void startPasswordCheck();
-    static bool checkPassword(QByteArray pkcs12, QByteArray password);
+    static PasswordState checkPassword(QByteArray pkcs12, QByteArray password);
+
+    /// The chosen .pfx file cannot be read here (the live check, or the unlock of a run)
+    bool isCertificateFileUnsupported() const;
 
     void onCertificateChosen();
     void onPasswordChanged();
@@ -318,7 +320,6 @@ private:
     QPointer<PDFAppToolDrawingPart> m_drawingPart;                  ///< Child object (Sign)
     QPointer<PDFAppToolTimestampAuthorityPart> m_authorityPart;     ///< Child object
     QPointer<PDFAppToolCertificateList> m_certificateList;
-    QPointer<QWidget> m_signerSection;
     QPointer<QWidget> m_emptyState;                 ///< Create and Import, when no certificate of the list can sign
     QPointer<PDFLabel> m_emptyTitle;
     QPointer<QWidget> m_passwordFrame;
@@ -352,7 +353,7 @@ private:
     mutable Question m_pendingQuestion = Question::None;    ///< prepareEnvironment asks it (the run is refused)
 
     QPointer<QTimer> m_passwordTimer;
-    QPointer<QFutureWatcher<bool>> m_passwordWatcher;
+    QPointer<QFutureWatcher<PasswordState>> m_passwordWatcher;
     int m_passwordGeneration = 0;
     PasswordState m_passwordState = PasswordState::NotChecked;
     QString m_unlockError;

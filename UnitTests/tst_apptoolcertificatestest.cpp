@@ -25,7 +25,7 @@
 // of the tab, the deletion only of the own folder, Add Trusted…, the table shared with Settings ›
 // Security, portable mode (Q6.13), the core tool of protect.certificates. The certificates are made by
 // the test at run time under its temporary folder (pdftest::AppTestCertificateFolders); the system store
-// is a store in the memory of the process (PDFPersonalCertificateStore::createMemoryStore), never the
+// is a store in the memory of the process (pdftest::TestCertificateStore::create), never the
 // store of the machine; the system rows of the trusted view come from a provider of the test.
 
 #include "appasyncdialogs.h"
@@ -33,6 +33,7 @@
 #include "apptestcertificatefolders.h"
 #include "apptestcertificates.h"
 #include "apptoolowntabfixture.h"
+#include "testcertificatestore.h"
 
 #include "pdfappcertificatedetails.h"
 #include "pdfappcertificatedialogs.h"
@@ -756,7 +757,7 @@ void AppToolCertificatesTest::systemStoreRows()
     pdftest::AppTestCertificateFolders folders;
     const QString source = H::create(fixture.folder(), QStringLiteral("company.pfx"), QStringLiteral("Jane Novak – Company ID"), QStringLiteral("store-password"));
     QVERIFY(!source.isEmpty());
-    std::shared_ptr<const pdf::PDFPersonalCertificateStore> store = pdf::PDFPersonalCertificateStore::createMemoryStore(H::read(source), QByteArrayLiteral("store-password"));
+    std::shared_ptr<const pdf::PDFPersonalCertificateStore> store = pdftest::TestCertificateStore::create(H::read(source), QByteArrayLiteral("store-password"));
     if (!store)
     {
         QSKIP("No store of the system on this platform (Q6.2: Windows only)");

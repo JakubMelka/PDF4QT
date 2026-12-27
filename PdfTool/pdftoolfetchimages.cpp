@@ -83,7 +83,7 @@ int PDFToolFetchImages::execute(const PDFToolOptions& options)
 
     QString errorMessage;
     Options optionFlags = getOptionsFlags();
-    if (!options.imageExportSettings.validate(&errorMessage, false, optionFlags.testFlag(ImageExportSettingsFiles), optionFlags.testFlag(ImageExportSettingsResolution)))
+    if (!options.imageExportSettings.validate(&errorMessage, optionFlags.testFlag(ImageExportSettingsFiles), optionFlags.testFlag(ImageExportSettingsResolution)))
     {
         PDFConsole::writeError(errorMessage, options.outputCodec);
         return ErrorInvalidArguments;

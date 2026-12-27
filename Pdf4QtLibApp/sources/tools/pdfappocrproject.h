@@ -184,6 +184,17 @@ public:
     /// "Open project…" and "Open Project…" of frame 116 (see the class); \returns the refusal or Done
     PDFOCRPartOutcome askOpen();
 
+    /// Opens \p fileName as askOpen does, without its file dialog (a double click on a project,
+    /// PDFAppOcrProjectOpener). Starts from the event loop.
+    void openFile(const QString& fileName);
+
+    /// The project \p fileName waits for Recognize Text of \p document: a tool open in \p tab opens it,
+    /// otherwise the tool takes it when it starts (takeRequestedFile)
+    static void requestFile(PDFAppDocument* document, const QWidget* tab, const QString& fileName);
+
+    /// The project, which waits for the tool of \p document (empty = none); it is given once
+    static QString takeRequestedFile(PDFAppDocument* document);
+
     /// The save of the leave (frame 111, see the class); \returns Done (the "saving" dialog is shown)
     /// or the refusal (nothing is shown: the gate, something runs)
     PDFOCRPartOutcome startLeaveSave(QWidget* dialogParent);
@@ -289,8 +300,7 @@ private:
         Saving,             ///< The job writes
         ChooseOpenFile,
         Opening,            ///< The job reads
-        AskMismatch,        ///< Frame 107
-        ShowFailure         ///< A failure dialog (no flow)
+        AskMismatch         ///< Frame 107
     };
 
     /// Why a save runs
@@ -305,6 +315,7 @@ private:
     void onOpenTriggered();
     void onSaveTriggered();
     void onOpenQueued();
+    void onOpenFileQueued();
     void onSaveQueued();
     void onLeaveStartQueued();
     void onUnsavedAnswered(pdf::PDFAppDocumentChoice choice);
@@ -317,6 +328,9 @@ private:
     void onJobSaved(const pdf::PDFOCRPartOutcome& outcome);
     void onJobOpened();
     void onRevisionChanged();
+
+    /// The open of \p fileName (empty = the file dialog chooses it)
+    PDFOCRPartOutcome startOpen(const QString& fileName);
 
     /// The save after its gate and the question of an encrypted document
     void beginSave(SavePurpose purpose);
@@ -363,6 +377,8 @@ private:
     QPointer<PDFAppCardDialog> m_leaveDialog;   ///< The "saving" dialog of the leave (owned by the part)
     Step m_step = Step::None;
     SavePurpose m_savePurpose = SavePurpose::Plain;
+    QString m_requestedFileName;                ///< The file of the running open, which was not chosen by the dialog
+    QString m_queuedFileName;                   ///< The file of openFile until the event loop runs
     bool m_isOpenQueued = false;
     bool m_isSaveQueued = false;
     bool m_isClosingLeaveDialog = false;        ///< The part closes the "saving" dialog itself

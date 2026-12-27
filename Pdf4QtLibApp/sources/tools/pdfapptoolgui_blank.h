@@ -364,7 +364,6 @@ private:
     QPointer<QToolButton> m_landscapeButton;
     QPointer<QWidget> m_widthGroup;
     QPointer<QWidget> m_heightGroup;
-    QPointer<QWidget> m_widthDivider;
     QPointer<PDFToolBarField> m_pagesField;
     QPointer<PDFToolBarField> m_widthField;
     QPointer<PDFToolBarField> m_heightField;
@@ -384,7 +383,6 @@ private:
     QString m_runError;     ///< The reason of the last failed run, empty = none
     int m_currentPage = 0;
     bool m_isPageChangeQueued = false;
-    bool m_isUpdatingFields = false;
 };
 
 }   // namespace pdf

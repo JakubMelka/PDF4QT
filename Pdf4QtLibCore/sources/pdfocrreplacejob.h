@@ -61,7 +61,7 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRReplaceReport
 
 /// REPLACE ALL OUTSIDE OF THE GUI THREAD (stage O7). The tab Find owns one job and calls it in place of PDFOCRSession::replaceAll in
 /// PDFAppOcrFindPart::runReplaceConfirmed; the dialog, its texts and its pages do not change. The synchronous
-/// replaceAll stays as it is for its other callers (the dialog of the old application, UnitTestsOCR).
+/// replaceAll stays as it is (UnitTestsOCR).
 ///
 ///  - P1 THE NEW RECORDS ARE COMPUTED IN A WORK of one PDFOCRTaskRunner from copies of the records of the pages, at
 ///    most WINDOW_PAGES pages copied and computed at once (the next window is copied in the slot of finished), so the

@@ -29,6 +29,7 @@
 // row starts a recognition.
 
 #include "apptoolowntabfixture.h"
+#include "testocrengine.h"
 #include "toolkeystester.h"
 #include "ocrbatchscriptedjob.h"
 
@@ -124,7 +125,7 @@ public:
 using RealBatchFiles = pdftest::OcrBatchTestFiles;
 
 /// The test engine with models of the model manager (as Tesseract): a plan of a batch checks its missing models
-class ManagedTestEngineFactory : public pdf::PDFOCRTestEngineFactory
+class ManagedTestEngineFactory : public pdftest::TestOcrEngineFactory
 {
 public:
     static constexpr const char* MANAGED_IDENTIFIER = "test-managed";
@@ -219,7 +220,7 @@ private:
     static bool runToTheEnd(RealTab& batch);
 
     /// The test engine of the real rows (blocks while \p m_allowed pages are in work)
-    std::shared_ptr<pdf::PDFOCRTestEngineFactory> m_engine;
+    std::shared_ptr<pdftest::TestOcrEngineFactory> m_engine;
     std::atomic<int> m_entered = 0;
     std::atomic<int> m_allowed = 1000000;
 
@@ -250,21 +251,6 @@ private:
     /// The settings stored in the database of the fixture
     static QJsonObject storedSettings(AppToolShellFixture& fixture);
 
-    /// The visible top-level dialog of the type and object name (nullptr = none)
-    template<typename T>
-    static T* findDialog(const QString& objectName)
-    {
-        for (QWidget* widget : QApplication::topLevelWidgets())
-        {
-            T* dialog = qobject_cast<T*>(widget);
-            if (dialog && dialog->isVisible() && dialog->objectName() == objectName)
-            {
-                return dialog;
-            }
-        }
-        return nullptr;
-    }
-
     QTemporaryDir m_temporaryDirectory;
     QPointer<pdftest::OcrBatchScriptedJob> m_lastJob;
     std::vector<std::pair<pdf::PDFAppToolGUIOcrBatch::ResultTarget, QString>> m_opened;
@@ -282,7 +268,7 @@ void AppToolOcrBatchTest::cleanupTestCase()
 {
     if (m_engine)
     {
-        pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER));
+        pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
         m_engine.reset();
     }
     qunsetenv("PDF4QT_OCR_USER_DIRECTORY");
@@ -1382,9 +1368,9 @@ void AppToolOcrBatchTest::dropAddsFilesAndFolders()
 void AppToolOcrBatchTest::sourceMenuOfTheProfiles()
 {
     // A saved profile of Recognize Text of the test engine (no managed models)
-    const std::shared_ptr<pdf::PDFOCRTestEngineFactory> engine = std::make_shared<pdf::PDFOCRTestEngineFactory>();
+    const std::shared_ptr<pdftest::TestOcrEngineFactory> engine = std::make_shared<pdftest::TestOcrEngineFactory>();
     pdf::PDFOCREngineRegistry::getInstance()->registerFactory(engine);
-    auto restore = qScopeGuard([]() { pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER)); });
+    auto restore = qScopeGuard([]() { pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER)); });
 
     AppToolOwnTabFixture fixture;
     {
@@ -1392,7 +1378,7 @@ void AppToolOcrBatchTest::sourceMenuOfTheProfiles()
         pdf::PDFOCRSettings settings(&repository);
         pdf::PDFOCRProfile profile;
         profile.name = QStringLiteral("Invoices");
-        profile.configuration.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+        profile.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
         profile.configuration.languages = QStringList({ QStringLiteral("eng") });
         profile.configuration.dpi = 400.0;
         QVERIFY(settings.saveProfile(profile));
@@ -1434,7 +1420,7 @@ void AppToolOcrBatchTest::sourceMenuOfTheProfiles()
     batch.gui->addFiles(fileNames(1));
     processQueued();
     QCOMPARE(batch.job->lastSource.dpi, 400.0);
-    QCOMPARE(batch.job->lastSource.engineId, QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER));
+    QCOMPARE(batch.job->lastSource.engineId, QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
 
     // Back to the last settings
     toolbar->openSourcePanel();
@@ -1649,7 +1635,7 @@ bool AppToolOcrBatchTest::openReal(AppToolOwnTabFixture& fixture, RealTab* batch
     m_allowed = 1000000;
     if (!m_engine)
     {
-        m_engine = std::make_shared<pdf::PDFOCRTestEngineFactory>();
+        m_engine = std::make_shared<pdftest::TestOcrEngineFactory>();
         pdf::PDFOCREngineRegistry::getInstance()->registerFactory(m_engine);
     }
     m_engine->setRecognitionDelay(0);
@@ -1702,7 +1688,7 @@ bool AppToolOcrBatchTest::openReal(AppToolOwnTabFixture& fixture, RealTab* batch
     pdf::PDFOcrRepository repository(fixture.context->getDatabase());
     pdf::PDFOCRSettings settings(&repository);
     pdf::PDFOCRConfiguration configuration;
-    configuration.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+    configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     configuration.languages = { QStringLiteral("eng") };
     configuration.workerCount = 1;
     configuration.detectBlankPages = false;
@@ -1725,7 +1711,7 @@ bool AppToolOcrBatchTest::openReal(AppToolOwnTabFixture& fixture, RealTab* batch
 
     // The default factory made the class of the core over the runtime of the application
     return batch->job && batch->job->metaObject() == &pdf::PDFOCRBatchJob::staticMetaObject && batch->job->getRuntime() == fixture.context->getOcrRuntime() &&
-           batch->gui->getSourceConfiguration().engineId == QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+           batch->gui->getSourceConfiguration().engineId == QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
 }
 
 QString AppToolOcrBatchTest::createFolder(const QString& name) const
@@ -2510,7 +2496,7 @@ void AppToolOcrBatchTest::unknownSourceLanguageIsShown()
     if (!m_engine)
     {
         // The test engine of the program (cleanupTestCase unregisters it)
-        m_engine = std::make_shared<pdf::PDFOCRTestEngineFactory>();
+        m_engine = std::make_shared<pdftest::TestOcrEngineFactory>();
         pdf::PDFOCREngineRegistry::getInstance()->registerFactory(m_engine);
     }
     AppToolOwnTabFixture fixture;
@@ -2518,13 +2504,13 @@ void AppToolOcrBatchTest::unknownSourceLanguageIsShown()
         pdf::PDFOcrRepository repository(fixture.context->getDatabase());
         pdf::PDFOCRSettings storedSettings(&repository);
         pdf::PDFOCRConfiguration configuration;
-        configuration.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+        configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
         configuration.languages = { QStringLiteral("eng") };
         QVERIFY(storedSettings.saveConfiguration(configuration));
     }
     ScriptedTab batch;
     QVERIFY(openScripted(fixture, &batch));
-    QCOMPARE(batch.gui->getSourceConfiguration().engineId, QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER));
+    QCOMPARE(batch.gui->getSourceConfiguration().engineId, QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
     pdf::PDFOCRBatchSettings settings = batch.gui->getSettings();
     settings.languages = QStringList({ QStringLiteral("xyz") });
     batch.gui->setSettings(settings);

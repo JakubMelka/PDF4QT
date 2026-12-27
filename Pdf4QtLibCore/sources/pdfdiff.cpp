@@ -31,7 +31,8 @@
 #include "pdfpainter.h"
 #include "pdfdocumenttooltablewriter.h"
 
-#include <QtConcurrent/QtConcurrent>
+#include <QCryptographicHash>
+#include <QMutex>
 #include <QXmlStreamWriter>
 
 #include <numeric>
@@ -147,51 +148,14 @@ public:
     static PDFDiffResult::RectInfos getTextRectangles(const PDFDocumentTextFlow& textFlow);
 };
 
-PDFDiff::PDFDiff(QObject* parent) :
-    BaseClass(parent),
+PDFDiff::PDFDiff() :
     m_progress(nullptr),
     m_leftDocument(nullptr),
     m_rightDocument(nullptr),
-    m_options(Asynchronous | PC_Text | PC_VectorGraphics | PC_Images | CompareWords),
-    m_epsilon(0.001),
-    m_textAnalysisAlgorithm(PDFDocumentTextFlowFactory::Algorithm::Layout)
+    m_options(PC_Text | PC_VectorGraphics | PC_Images | CompareWords),
+    m_epsilon(0.001)
 {
 
-}
-
-PDFDiff::~PDFDiff()
-{
-    stop();
-}
-
-void PDFDiff::setLeftDocument(const PDFDocument* leftDocument)
-{
-    if (m_leftDocument != leftDocument)
-    {
-        stop();
-        m_leftDocument = leftDocument;
-    }
-}
-
-void PDFDiff::setRightDocument(const PDFDocument* rightDocument)
-{
-    if (m_rightDocument != rightDocument)
-    {
-        stop();
-        m_rightDocument = rightDocument;
-    }
-}
-
-void PDFDiff::setPagesForLeftDocument(PDFClosedIntervalSet pagesForLeftDocument)
-{
-    stop();
-    m_pagesForLeftDocument = std::move(pagesForLeftDocument);
-}
-
-void PDFDiff::setPagesForRightDocument(PDFClosedIntervalSet pagesForRightDocument)
-{
-    stop();
-    m_pagesForRightDocument = std::move(pagesForRightDocument);
 }
 
 PDFDiffResult PDFDiff::compare(const PDFDocument* leftDocument,
@@ -202,56 +166,16 @@ PDFDiffResult PDFDiff::compare(const PDFDocument* leftDocument,
                                const PDFOperationControl* control,
                                PDFProgressSink* progress)
 {
-    // R7-15: the comparison in the thread of the caller; the engine object is local to this call (it
-    // lives and dies in this thread, no signal of it is connected)
-    PDFDiff diff(nullptr);
+    // R7-15: the comparison in the thread of the caller; the engine object is local to this call
+    PDFDiff diff;
     diff.m_leftDocument = leftDocument;
     diff.m_rightDocument = rightDocument;
     diff.m_pagesForLeftDocument = leftPages;
     diff.m_pagesForRightDocument = rightPages;
     diff.m_options = options;
-    diff.m_options.setFlag(Asynchronous, false);
     diff.m_progress = progress;
     diff.m_control = control;
     return diff.perform();
-}
-
-void PDFDiff::start()
-{
-    // Jakub Melka: First, we must ensure, that comparation
-    // process is finished, otherwise we must wait for end.
-    // Then, create a new future watcher.
-    stop();
-
-    m_cancelControl.canceled = false;
-    m_control = &m_cancelControl;
-
-    if (m_options.testFlag(Asynchronous))
-    {
-        m_futureWatcher = std::nullopt;
-        m_futureWatcher.emplace();
-
-        m_future = QtConcurrent::run(std::bind(&PDFDiff::perform, this));
-        connect(&*m_futureWatcher, &QFutureWatcher<PDFDiffResult>::finished, this, &PDFDiff::onComparationPerformed);
-        m_futureWatcher->setFuture(m_future);
-    }
-    else
-    {
-        // Just do comparation immediately
-        m_result = perform();
-        Q_EMIT comparationFinished();
-    }
-}
-
-void PDFDiff::stop()
-{
-    if (m_futureWatcher && !m_futureWatcher->isFinished())
-    {
-        // Do stop only if process doesn't finished already.
-        // If we are finished, we do not want to set canceled state.
-        m_cancelControl.canceled = true;
-        m_futureWatcher->waitForFinished();
-    }
 }
 
 PDFDiffResult PDFDiff::perform()
@@ -304,10 +228,7 @@ PDFDiffResult PDFDiff::perform()
 
     if (m_progress)
     {
-        ProgressStartupInfo info;
-        info.showDialog = false;
-        info.text = tr("Comparing documents.");
-        m_progress->start(StepLast, std::move(info));
+        m_progress->start(StepLast);
     }
 
     performSteps(leftPages, rightPages, result);
@@ -580,7 +501,7 @@ void PDFDiff::performSteps(const std::vector<PDFInteger>& leftPages,
         pdf::PDFDocumentTextFlowFactory factoryLeftDocumentTextFlow;
         factoryLeftDocumentTextFlow.setCalculateBoundingBoxes(true);
         factoryLeftDocumentTextFlow.setOperationControl(m_control);
-        PDFDocumentTextFlow leftTextFlow = factoryLeftDocumentTextFlow.create(m_leftDocument, leftPages, m_textAnalysisAlgorithm);
+        PDFDocumentTextFlow leftTextFlow = factoryLeftDocumentTextFlow.create(m_leftDocument, leftPages, PDFDocumentTextFlowFactory::Algorithm::Layout);
         std::map<PDFInteger, PDFDocumentTextFlow> splittedText = leftTextFlow.split(PDFDocumentTextFlow::Text);
         for (PDFDiffPageContext& leftContext : leftPreparedPages)
         {
@@ -600,7 +521,7 @@ void PDFDiff::performSteps(const std::vector<PDFInteger>& leftPages,
         pdf::PDFDocumentTextFlowFactory factoryRightDocumentTextFlow;
         factoryRightDocumentTextFlow.setCalculateBoundingBoxes(true);
         factoryRightDocumentTextFlow.setOperationControl(m_control);
-        PDFDocumentTextFlow rightTextFlow = factoryRightDocumentTextFlow.create(m_rightDocument, rightPages, m_textAnalysisAlgorithm);
+        PDFDocumentTextFlow rightTextFlow = factoryRightDocumentTextFlow.create(m_rightDocument, rightPages, PDFDocumentTextFlowFactory::Algorithm::Layout);
         std::map<PDFInteger, PDFDocumentTextFlow> splittedText = rightTextFlow.split(PDFDocumentTextFlow::Text);
         for (PDFDiffPageContext& rightContext : rightPreparedPages)
         {
@@ -1152,13 +1073,6 @@ void PDFDiff::finalizeGraphicsPieces(PDFDiffPageContext& context)
     std::copy(hash.data(), hash.data() + size, context.pageHash.data());
 }
 
-void PDFDiff::onComparationPerformed()
-{
-    m_cancelControl.canceled = false;
-    m_result = m_future.result();
-    Q_EMIT comparationFinished();
-}
-
 PDFReal PDFDiff::calculateEpsilonForPage(const PDFPage* page) const
 {
     Q_ASSERT(page);
@@ -1170,16 +1084,6 @@ PDFReal PDFDiff::calculateEpsilonForPage(const PDFPage* page) const
     PDFReal factor = qMax(width, height);
 
     return factor * m_epsilon;
-}
-
-PDFDocumentTextFlowFactory::Algorithm PDFDiff::getTextAnalysisAlgorithm() const
-{
-    return m_textAnalysisAlgorithm;
-}
-
-void PDFDiff::setTextAnalysisAlgorithm(PDFDocumentTextFlowFactory::Algorithm textAnalysisAlgorithm)
-{
-    m_textAnalysisAlgorithm = textAnalysisAlgorithm;
 }
 
 PDFDiffResult::PDFDiffResult() :
@@ -1523,16 +1427,6 @@ void PDFDiffResult::finalize()
     };
 
     std::stable_sort(m_differences.begin(), m_differences.end(), predicate);
-    updateTypeFlags();
-}
-
-void PDFDiffResult::updateTypeFlags()
-{
-    m_typeFlags = 0;
-    for (const Difference& difference : m_differences)
-    {
-        m_typeFlags |= static_cast<uint32_t>(difference.type);
-    }
 }
 
 uint32_t PDFDiffResult::getTypeFlags(size_t index) const
@@ -1888,7 +1782,6 @@ PDFDiffResult PDFDiffResult::filter(bool filterPageMoveDifferences,
         return (uint32_t(difference.type) & typeFlags) == 0;
     };
     filteredResult.m_differences.erase(std::remove_if(filteredResult.m_differences.begin(), filteredResult.m_differences.end(), remove), filteredResult.m_differences.end());
-    filteredResult.updateTypeFlags();
 
     return filteredResult;
 }
@@ -1917,21 +1810,9 @@ void PDFDiffResult::setPageSequence(PageSequence pageSequence)
     m_pageSequence = pageSequence;
 }
 
-void PDFDiffResult::saveToXML(QIODevice* device) const
-{
-    QXmlStreamWriter stream(device);
-    saveToStream(&stream);
-}
-
 void PDFDiffResult::saveToXML(QByteArray* byteArray) const
 {
     QXmlStreamWriter stream(byteArray);
-    saveToStream(&stream);
-}
-
-void PDFDiffResult::saveToXML(QString* string) const
-{
-    QXmlStreamWriter stream(string);
     saveToStream(&stream);
 }
 
@@ -2333,98 +2214,4 @@ void PDFDiffHelper::refineTextRectangles(PDFDiffResult::RectInfos& items)
     items = std::move(refinedItems);
 }
 
-PDFDiffResultNavigator::PDFDiffResultNavigator(QObject* parent) :
-    QObject(parent),
-    m_diffResult(nullptr),
-    m_currentIndex(0)
-{
-
-}
-
-PDFDiffResultNavigator::~PDFDiffResultNavigator()
-{
-
-}
-
-void PDFDiffResultNavigator::setResult(const PDFDiffResult* diffResult)
-{
-    if (m_diffResult != diffResult)
-    {
-        // B175: the selection of an earlier result is never an index past the end of this one
-        m_diffResult = diffResult;
-        const size_t limit = getLimit();
-        m_currentIndex = (limit > 0) ? qMin(m_currentIndex, limit - 1) : 0;
-        Q_EMIT selectionChanged(m_currentIndex);
-    }
-}
-
-bool PDFDiffResultNavigator::isSelected() const
-{
-    const size_t limit = getLimit();
-    return m_currentIndex < limit;
-}
-
-bool PDFDiffResultNavigator::canGoNext() const
-{
-    const size_t limit = getLimit();
-    return limit > 0 && m_currentIndex + 1 < limit;
-}
-
-bool PDFDiffResultNavigator::canGoPrevious() const
-{
-    const size_t limit = getLimit();
-    return limit > 0 && m_currentIndex > 0;
-}
-
-void PDFDiffResultNavigator::goNext()
-{
-    if (!canGoNext())
-    {
-        return;
-    }
-
-    ++m_currentIndex;
-    Q_EMIT selectionChanged(m_currentIndex);
-}
-
-void PDFDiffResultNavigator::goPrevious()
-{
-    if (!canGoPrevious())
-    {
-        return;
-    }
-
-    const size_t limit = getLimit();
-    if (m_currentIndex >= limit)
-    {
-        m_currentIndex = limit - 1;
-    }
-    else
-    {
-        --m_currentIndex;
-    }
-    Q_EMIT selectionChanged(m_currentIndex);
-}
-
-void PDFDiffResultNavigator::update()
-{
-    const size_t limit = getLimit();
-    if (limit > 0 && m_currentIndex >= limit)
-    {
-        m_currentIndex = limit - 1;
-        Q_EMIT selectionChanged(m_currentIndex);
-    }
-}
-
-void PDFDiffResultNavigator::select(size_t currentIndex)
-{
-    if (currentIndex < getLimit() && m_currentIndex != currentIndex)
-    {
-        m_currentIndex = currentIndex;
-        Q_EMIT selectionChanged(m_currentIndex);
-    }
-}
-
 }   // namespace pdf
-
-#include "moc_pdfdiff.cpp"

@@ -28,6 +28,7 @@
 // file outside of its temporary folder.
 
 #include "appdocumentfixture.h"
+#include "testocrengine.h"
 
 #include "pdfappocrcontributions.h"
 #include "pdfappocrrerun.h"
@@ -90,7 +91,7 @@ public:
         }
 
         PDFOCRConfiguration configuration = workspace->getState()->getSession()->getConfiguration();
-        configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+        configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
         configuration.languages = { QStringLiteral("eng") };
         configuration.workerCount = 1;
         configuration.detectBlankPages = false;
@@ -247,7 +248,7 @@ private:
     /// m_lineText (empty: no word); waits for the gate while it is closed (or the stop)
     void setHandler();
 
-    std::shared_ptr<PDFOCRTestEngineFactory> m_testEngine;
+    std::shared_ptr<pdftest::TestOcrEngineFactory> m_testEngine;
     QTemporaryDir m_temporaryDirectory;
     std::atomic<bool> m_isGateOpen = { true };
     std::atomic<int> m_entered = { 0 };
@@ -261,7 +262,7 @@ void AppToolOcrRerunTest::initTestCase()
     QVERIFY(m_temporaryDirectory.isValid());
     qputenv("PDF4QT_OCR_USER_DIRECTORY", m_temporaryDirectory.filePath(QStringLiteral("models-user")).toUtf8());
     qputenv("PDF4QT_OCR_DATA_DIRECTORY", m_temporaryDirectory.filePath(QStringLiteral("models-built-in")).toUtf8());
-    m_testEngine = std::make_shared<PDFOCRTestEngineFactory>();
+    m_testEngine = std::make_shared<pdftest::TestOcrEngineFactory>();
 }
 
 void AppToolOcrRerunTest::cleanupTestCase()
@@ -287,7 +288,7 @@ void AppToolOcrRerunTest::init()
 void AppToolOcrRerunTest::cleanup()
 {
     m_isGateOpen = true;
-    PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER));
+    PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
     PDFAppOcrContributions::clear();
 }
 

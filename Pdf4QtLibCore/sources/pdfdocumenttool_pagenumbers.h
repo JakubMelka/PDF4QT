@@ -114,8 +114,6 @@ struct PDFDocumentToolPageNumberSettings
 struct PDFDocumentToolPageNumberPlacement
 {
     bool isValid = false;                   ///< false: no number (the page is not selected, the parameters are not valid, the page has no visible area)
-    PDFInteger pageIndex = -1;              ///< The page (index from 0)
-    PDFInteger number = 0;                  ///< firstNumber + the position of the page among the selected pages
     QString text;                           ///< The written text (formatNumber)
     QSizeF pageSizeMM;                      ///< The size of the visible page
     QRectF boxMM;                           ///< The box in the visible page (millimeters, the origin top left, y down), after the mirror and the move inside

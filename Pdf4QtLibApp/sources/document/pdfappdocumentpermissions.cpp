@@ -421,11 +421,6 @@ QString PDFAppDocumentPermissions::getPermissionName(Permission permission)
     return QCoreApplication::translate("pdf::PDFAppDocumentPermissions", PDFAppDocumentPermissionsHelper::getNameSource(permission));
 }
 
-QString PDFAppDocumentPermissions::getPermissionNameEnglish(Permission permission)
-{
-    return QString::fromLatin1(PDFAppDocumentPermissionsHelper::getNameSource(permission));
-}
-
 QString PDFAppDocumentPermissions::joinNames(const std::vector<Permission>& permissions)
 {
     QStringList names;

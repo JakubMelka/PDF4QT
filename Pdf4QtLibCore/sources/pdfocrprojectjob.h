@@ -85,6 +85,13 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRProjectSaveReport
     int correctedPages = 0;                     ///< Of them with a manual correction (PDFOCRSession::hasManualCorrections)
 };
 
+/// The document of a project file as the file names it (PDFOCRProjectJob::readDocumentName)
+struct PDF4QTLIBCORESHARED_EXPORT PDFOCRProjectDocumentName
+{
+    PDFOCRPartOutcome outcome;                  ///< Done or Failed (the reason)
+    QString fileName;                           ///< The name without a folder; empty = the document had no file, or no name of a file is written
+};
+
 /// How the user answered the match
 enum class PDFOCRProjectLoadChoice
 {
@@ -116,8 +123,8 @@ enum class PDFOCRProjectLoadChoice
 ///
 /// THE FILE NAMES (owner 2026-12-19). The tool SAVES "*.ocrproj" (PDFOCRProject::
 /// TOOL_FILE_EXTENSION; getFileNameWithExtension adds it to a name that has neither extension) and
-/// OPENS "*.ocrproj" and the old "*.pdf4qt-ocr" (PDFOCRProject::FILE_EXTENSION, which stays the
-/// extension of the old Editor). The FORMAT INSIDE IS NOT CHANGED: the same serializer
+/// OPENS "*.ocrproj" and the old "*.pdf4qt-ocr" (PDFOCRProject::FILE_EXTENSION, the extension
+/// of the versions before 2.0). The FORMAT INSIDE IS NOT CHANGED: the same serializer
 /// (PDFOCRProjectSerializer), the same FORMAT_VERSION and the same FORMAT_IDENTIFIER
 /// "pdf4qt-ocr-project" - the identifier can stay: it is a key inside of the JSON, shown to nobody,
 /// it is the ONLY thing by which a file is recognized as a project (never the name of the file),
@@ -215,6 +222,14 @@ public:
     /// (*.ocrproj *.pdf4qt-ocr)" for an open
     static QString getSaveFileFilter();
     static QString getOpenFileFilter();
+
+    /// The longest name of a document, which readDocumentName accepts (the limit of the file systems)
+    static constexpr int MAXIMUM_DOCUMENT_NAME_LENGTH = 255;
+
+    /// Reads which document the project file \p projectFileName belongs to (a double click on the file: the
+    /// program looks for the PDF). Untrusted input within the bounds of open up to the parser; the
+    /// rest of the project is not looked at. Any thread; reads the whole file.
+    static PDFOCRProjectDocumentName readDocumentName(const QString& projectFileName);
 
     /// What the last save wrote (outcome NotBuilt before the package)
     PDFOCRProjectSaveReport getSaveReport() const;

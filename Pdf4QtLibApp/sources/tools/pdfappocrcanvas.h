@@ -52,7 +52,6 @@ namespace pdf
 
 class PDFAppOcrAccessibleWords;
 class PDFAppOcrWorkspace;
-class PDFLabel;
 class PDFOCRDocumentState;
 class PDFOCRReviewCursor;
 
@@ -87,9 +86,7 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrCanvasPointer
     QPointF viewPoint;                  ///< In the coordinates of the view (PDFAppOcrCanvasView)
     QTransform pageToView;              ///< Of the pane (identity without a page)
     qreal tolerance = 0.0;              ///< PDFAppOcrCanvasPart::HIT_TOLERANCE pixels as a length of the page space
-    Qt::MouseButton button = Qt::NoButton;
     Qt::MouseButtons buttons = Qt::NoButton;
-    Qt::KeyboardModifiers modifiers = Qt::NoModifier;
     bool isDoubleClick = false;         ///< The press is the second click of a double click (stage O4: the dialog of a region)
 };
 

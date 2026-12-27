@@ -172,10 +172,6 @@ public:
         return region;
     }
 
-    /// A square of the side 10 far to the right (x from 1 000 000 + 20 i), whose bounds meet no other operand of the
-    /// rows of the work (Qt joins such operands without dividing them into lines: the rows run fast)
-    static PDFContentPathRegion farSquare(int i) { return square(1000000 + 20 * i, 0, 1000010 + 20 * i, 10); }
-
     /// The triangle (x0, y0), (x1, y0), (x0, y1): an operand, which is no rectangle (QPathClipper has shortcuts for a
     /// rectangle operand of Intersect)
     static PDFContentPathRegion triangle(qreal x0, qreal y0, qreal x1, qreal y1)

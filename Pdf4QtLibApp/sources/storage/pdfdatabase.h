@@ -407,16 +407,6 @@ public:
     static constexpr int TEST_EXIT_CODE = 87;
 };
 
-/// Result of PDFDatabase::checkpoint
-class PDF4QTLIBAPPSHARED_EXPORT PDFDatabaseCheckpointResult
-{
-public:
-    PDFDatabaseError error;
-    int logFrames = -1;             ///< Frames in the WAL (-1 = not a WAL database)
-    int checkpointedFrames = -1;    ///< Frames written back into the database file
-    bool busy = false;              ///< The checkpoint could not run to completion (a reader or a writer)
-};
-
 /// One connection to the database. It belongs to one thread, it is created by
 /// PDFDatabase::getConnection and closed when its thread ends, when the database
 /// is closed or reopened. Never keep the pointer: ask PDFDatabase::getConnection
@@ -535,10 +525,6 @@ public:
     /// Number of open connections of all threads (without the connection, which
     /// keeps the memory database alive)
     int getConnectionCount() const;
-
-    /// Runs a checkpoint of the WAL on the connection of the current thread
-    /// (passive = never waits for readers and writers)
-    PDFDatabaseCheckpointResult checkpoint(bool passive = true);
 
     /// Generation of the database, it is increased by each open / retryOpen
     quint64 getGeneration() const { return m_generation.load(); }

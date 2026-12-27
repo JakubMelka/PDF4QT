@@ -118,7 +118,6 @@ public:
     /// The lock of the detection (PDFAppPrepareTableView::setEditLocked): no cell is editable, setData refuses with
     /// \p reason (editResult)
     void setEditLocked(bool isLocked, const QString& reason);
-    bool isEditLocked() const { return m_isEditLocked; }
 
     /// The texts of a cell of the frame (pure: from the values of the page)
     static QString getCellText(Column column, PDFInteger pageIndex, const PDFScanPreparationPageFacts& facts, const PDFScanPreparationPageSettings& settings);
