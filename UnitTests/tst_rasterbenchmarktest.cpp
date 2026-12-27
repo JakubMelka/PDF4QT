@@ -776,6 +776,7 @@ void RasterBenchmarkTest::resultFile()
     const std::optional<RasterBenchmarkResult> read = RasterBenchmarkResult::fromCsv(result.toCsv());
     QVERIFY(read.has_value());
     QCOMPARE(read->toCsv(), result.toCsv());
+    QCOMPARE(result.toCsv(), QByteArray("a_ b_.pdf #1,4096,Blend2D compiled,all,ok,5,1.250,10.500,9.750,128.5\n"));
     QCOMPARE(read->getKey(), QString("a_ b_.pdf #1/4096/Blend2D compiled/all"));
     QVERIFY(!RasterBenchmarkResult::fromCsv(RasterBenchmarkResult::getCsvHeader()).has_value());
     QCOMPARE(RasterBenchmarkResult::getCsvHeader().count(','), result.toCsv().count(','));

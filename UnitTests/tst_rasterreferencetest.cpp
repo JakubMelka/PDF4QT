@@ -875,14 +875,14 @@ void RasterReferenceTest::overprintByHand()
     result = cmyk.compositePage({ backdrop, Element::fill(state, 1.0, spot) });
     COMPARE_VALUES(result.process, { 0.52, 0.52, 0.52, 0.52 });
 
-    // A blend mode that is not white-preserving is replaced by Normal for the spot ink: over the tint 0.2, Difference with
-    // the tint 0.6 gives 0.6
-    const Element spotBackdrop = Element::fill(ElementState(), 1.0, Color::separation("Spot", 0.2, RasterColorSpace::cmyk(), { 0.0, 0.0, 0.0, 0.0 }));
+    // A blend mode that is not white-preserving is replaced by Normal for the spot ink: over the tint 0.3, Difference with
+    // the tint 0.6 gives 0.6 (the function itself would give the additive 0.7 - 0.4 = 0.3, the tint 0.7)
+    const Element spotBackdrop = Element::fill(ElementState(), 1.0, Color::separation("Spot", 0.3, RasterColorSpace::cmyk(), { 0.0, 0.0, 0.0, 0.0 }));
     ElementState difference;
     difference.blendMode = Mode::Difference;
     COMPARE_VALUES(cmyk.compositePage({ spotBackdrop, Element::fill(difference, 1.0, spot) }).spots, { 0.6 });
     difference.blendMode = Mode::Multiply;
-    COMPARE_VALUES(cmyk.compositePage({ spotBackdrop, Element::fill(difference, 1.0, spot) }).spots, { 1.0 - 0.8 * 0.4 });
+    COMPARE_VALUES(cmyk.compositePage({ spotBackdrop, Element::fill(difference, 1.0, spot) }).spots, { 1.0 - 0.7 * 0.4 });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1499,10 +1499,17 @@ void RasterReferenceTest::sceneAreas()
 
     // The rectangles of a pattern are repeated: the cell 40 x 40 with a square 16 x 16 in the middle
     scene.children = { RasterSceneNode::tilingPattern(QRectF(40, 40, 80, 80), QRectF(0, 0, 40, 40), { RasterSceneNode::fill(QRectF(12, 12, 16, 16), Color::rgb(1.0, 0.0, 0.0)) }) };
+    // The edges in both directions: 0, 40, 52, 68, 80, 92, 108, 120, 200
     int redAreas = 0;
-    for (const RasterTestArea& area : scene.getAreas())
+    const std::vector<RasterTestArea> patternAreas = scene.getAreas();
+    QCOMPARE(patternAreas.size(), size_t(64));
+    for (const RasterTestArea& area : patternAreas)
     {
-        redAreas += area.pageGroup->alpha == 1.0 ? 1 : 0;
+        if (area.pageGroup->alpha == 1.0)
+        {
+            QCOMPARE(area.rect.size(), QSizeF(16, 16));
+            ++redAreas;
+        }
     }
     QCOMPARE(redAreas, 4);
 
