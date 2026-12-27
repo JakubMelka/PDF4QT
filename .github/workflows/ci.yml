@@ -228,6 +228,13 @@ jobs:
         run: |
           cmake --install build --config Release
 
+      # The kernels of the renderer: their values in every instruction set of the runner, and the gate of the machine
+      # code - vectorized, no AVX outside of the classes of AVX2 and AVX-512 (it would end the program on an older computer)
+      - name: Check graphics kernel
+        working-directory: pdf4qt
+        run: |
+          ctest --test-dir build -C Release -R "^UnitTestsGraphicsKernel" --no-tests=error --output-on-failure
+
       # Issue #436: the Linux libraries must not export the symbols of the statically linked dependencies
       # (they would interpose the system libraries); the Windows package has every library, plugin and license
       # text, also the TLS backend of Qt
