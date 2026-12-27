@@ -858,14 +858,21 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Fix:** compare the numbers listed in the stream with the numbers of the dangling references, and keep the stream only when they meet; the reading of damaged files that unpacks object streams would make the whole safeguard needless. A test that searches the unpacked streams of the output for the deleted text.
 - **Status:** open (recorded 2026-12-25).
 
-### 123. The coordinates of a clicked link are rounded to integers unchecked
+### 123. The old transparency renderer ends the process by an integer division by zero
+
+- **Where:** `PDFTransparencyRenderer` (`Pdf4QtLibCore/sources/pdftransparencyrenderer.cpp`), used by *Output Preview*, *Ink Coverage*, PdfTool `ink-coverage` and the preview of *Edit Content*. Two ways: (a) a stencil mask painted by a pattern - the color is converted from the space Pattern, which has 0 components (`performOriginalImagePainting`); (b) a form with `/Group << /CS /Pattern >>` (`PDFPageContentProcessor::processForm` does not refuse the space). Both reproduced on Windows Release (`C0000094`).
+- **Attack:** a page of a few hundred bytes ends the application, unsaved work is lost. The content of (a) is valid, so an ordinary document can do it too.
+- **Fix:** defects 41 and 1 of [transparency-renderer-speed.md](transparency-renderer-speed.md): the renderer is replaced; (b) is fixed in the shared code.
+- **Status:** open (recorded 2026-12-27), fixed together with the new transparency renderer (owner 2026-12-27).
+
+### 124. The coordinates of a clicked link are rounded to integers unchecked
 
 - **Where:** `Pdf4QtLibWidgets/sources/pdfdrawspacecontroller.cpp`, `PDFDrawWidgetProxy::goToDestination` (about line 2179) and what it calls (`alignViewToPagePoint`, `zoomImpl`): the numbers of a destination of the document go through the matrix of the page into `qRound` to `int`. Found by the agent who made the first view of a document (2026-12-26); the new first view checks and bounds the values itself. Read in the code, not exercised.
 - **Attack:** a link with a coordinate such as `1e300`: the conversion of a number out of the range of `int` is undefined behavior; in practice the view jumps to a wrong place.
 - **Fix:** the check of `PDFAppDocumentInitialView` (finite numbers, bounds by the page, limits of the zoom) in one place of the library for every destination, together with the defects of the same function in the roadmap.
 - **Status:** open (recorded 2026-12-26). Low.
 
-### 124. A certificate file with many encrypted safes keeps the processor busy
+### 125. A certificate file with many encrypted safes keeps the processor busy
 
 - **Where:** `PDFPkcs12Reader` (`pdfpkcs12reader.cpp`) and the listing of the certificates of a `.pfx` / `.p12` file. Found by the review of phase 3, step 3 (2026-12-27), read in the code, not exercised.
 - **Attack:** a file of at most 1 MiB holds many encrypted safes, each with the highest number of iterations that is accepted (10,000,000). The limit holds for each safe, not for their sum, so the listing of the certificates or one try of a password may take very long; the second pass for the old files (RC2-40) doubles it.
