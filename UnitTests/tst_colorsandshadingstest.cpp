@@ -39,6 +39,7 @@
 #include "pdfexception.h"
 #include "pdfflatarray.h"
 #include "pdffont.h"
+#include "pdfimage.h"
 #include "pdfoptionalcontent.h"
 #include "pdfpage.h"
 #include "pdfpainter.h"
@@ -365,12 +366,14 @@ private slots:
     void labColors();
     void labImages();
     void indexedImageDecode();
+    void jpeg2000Decode();
     void whitePoint();
     void colorSpaceTransform();
     void genericTransferFunction();
     void bradfordAdaptation();
 
     void softMaskOverMask();
+    void softMaskValues();
     void matte_data();
     void matte();
     void matteWithAnotherSize();
@@ -825,6 +828,13 @@ void ColorsAndShadingsTest::geometryRange()
         }
     }
 
+    // A small area, which is crossed only by some of the circles
+    const PDFShadingGeometry growing = PDFShadingGeometry::createRadial(QPointF(0, 0), 0, QPointF(0, 0), 100, false, false);
+    QVERIFY(growing.isTouched(QRectF(50, 0, 1, 1), { 0.0, 1.0 }));
+    QVERIFY(growing.isTouched(QRectF(50, 0, 1, 1), { 0.4, 0.6 }));
+    QVERIFY(!growing.isTouched(QRectF(50, 0, 1, 1), { 0.0, 0.4 }));
+    QVERIFY(!growing.isTouched(QRectF(50, 0, 1, 1), { 0.6, 1.0 }));
+
     // Circles out of the area, and circles around the area
     QVERIFY(!geometries[0].isTouched(QRectF(0, 0, 10, 10), { 0.0, 1.0 }));
     const PDFShadingGeometry large = PDFShadingGeometry::createRadial(QPointF(0, 0), 100, QPointF(0, 0), 200, false, false);
@@ -848,7 +858,7 @@ void ColorsAndShadingsTest::labColors_data()
     QTest::newRow("ICCBased") << spaces << QByteArray("/I cs 60 20 -30 scn 0 0 200 200 re f") << QList<double>{ 60, 20, -30 };
 
     // Table 64: the default range is -100 to 100, values out of the range are adjusted
-    QTest::newRow("range") << spaces << QByteArray("/D cs 90 -10 150 scn 0 0 200 200 re f") << QList<double>{ 90, -10, 100 };
+    QTest::newRow("range") << spaces << QByteArray("/D cs 20 0 -120 scn 0 0 200 200 re f") << QList<double>{ 20, 0, -100 };
 
     const QByteArray function = "/Function << /FunctionType 2 /N 1 /Domain [0 1] /C0 [40 20 -30] /C1 [80 20 -30] >>";
     QTest::newRow("shading") << QByteArray("/Shading << /S << /ShadingType 2 /ColorSpace " + range + " /Coords [0 0 0 200] " + function + " >> >>")
@@ -939,6 +949,26 @@ void ColorsAndShadingsTest::indexedImageDecode()
             const QByteArray difference = Helper::compare(Helper::createDocument("/XObject << /I 5 0 R >>", "200 0 0 200 0 0 cm /I Do", { image, maskImage }), points, 0.012);
             QVERIFY2(difference.isEmpty(), (decode.first + mask + ": " + difference).constData());
         }
+    }
+}
+
+void ColorsAndShadingsTest::jpeg2000Decode()
+{
+    // Table 87: /Decode is ignored, when the filter is JPXDecode and /ColorSpace is absent
+    QImage picture(64, 64, QImage::Format_RGB888);
+    picture.fill(QColor(204, 102, 51));
+    PDFImage::ImageEncodeOptions options;
+    options.compression = PDFImage::ImageCompression::JPEG2000;
+    const PDFStream stream = PDFImage::createStreamFromImage(picture, options);
+    const QByteArray data = *stream.getContent();
+
+    const Helper::Color color = { 0.8, 0.4, 0.2 };
+    const Helper::Color inverted = { 0.2, 0.6, 0.8 };
+    for (const auto& [space, expected] : { std::make_pair(QByteArray(), color), std::make_pair(QByteArray("/ColorSpace /DeviceRGB "), inverted) })
+    {
+        const QByteArray image = Helper::createImage(64, 64, space + "/Filter /JPXDecode /Decode [1 0 1 0 1 0]", data);
+        const QByteArray difference = Helper::compare(Helper::createDocument("/XObject << /I 5 0 R >>", "200 0 0 200 0 0 cm /I Do", { image }), { { 100.5, 100.5, expected } }, 0.012);
+        QVERIFY2(difference.isEmpty(), (space + ": " + difference).constData());
     }
 }
 
@@ -1111,6 +1141,33 @@ void ColorsAndShadingsTest::softMaskOverMask()
     const QByteArray difference = Helper::compare(Helper::createDocument("/XObject << /I 5 0 R >>", "200 0 0 200 0 0 cm /I Do", { image, softMask, stencilMask }),
                                                   { { 50.5, 100.5, { 1, 1, 1 } }, { 150.5, 100.5, { 1, 0, 0 } } }, 0.006);
     QVERIFY2(difference.isEmpty(), difference.constData());
+}
+
+void ColorsAndShadingsTest::softMaskValues()
+{
+    // The opacity of a sample v of n bits is v / (2^n - 1), or its /Decode, rounded to 8 bits: with [1 0] and 8 bits it
+    // is exactly 255 - v, with 4 bits it is 255 - 17 v
+    QByteArray samples8(256, 0);
+    QByteArray samples4(8, 0);
+    for (int i = 0; i < 256; ++i)
+    {
+        samples8[i] = char(i);
+    }
+    for (int i = 0; i < 8; ++i)
+    {
+        samples4[i] = char((2 * i) * 16 + 2 * i + 1);
+    }
+
+    const QImage mask8 = PDFAbstractColorSpace::createAlphaMask(PDFImageData(1, 8, 256, 1, 256, PDFImageData::MaskingType::None, samples8, { }, { 1.0, 0.0 }, { }));
+    for (int i = 0; i < 256; ++i)
+    {
+        QCOMPARE(int(mask8.constScanLine(0)[i]), 255 - i);
+    }
+    const QImage mask4 = PDFAbstractColorSpace::createAlphaMask(PDFImageData(1, 4, 16, 1, 8, PDFImageData::MaskingType::None, samples4, { }, { 1.0, 0.0 }, { }));
+    for (int i = 0; i < 16; ++i)
+    {
+        QCOMPARE(int(mask4.constScanLine(0)[i]), 255 - 17 * i);
+    }
 }
 
 void ColorsAndShadingsTest::matte_data()
@@ -1577,7 +1634,7 @@ void ColorsAndShadingsTest::shadingSmallGradient()
         const double s = (i + 0.5) / 64.0;
         points.push_back({ 96.0 + 8.0 * s, 100.1, { s, s, s } });
     }
-    const QByteArray difference = Helper::compare(Helper::createDocument(resources, "/S sh", { }), points, 0.06, 8);
+    const QByteArray difference = Helper::compare(Helper::createDocument(resources, "/S sh", { }), points, 0.02, 8);
     QVERIFY2(difference.isEmpty(), difference.constData());
 }
 
