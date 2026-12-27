@@ -4,11 +4,9 @@ The sources of all pictures of the application. Nothing here is drawn by hand an
 
 | File | Use |
 | --- | --- |
-| `../Pdf4QtApp/app-icon.ico` | Icon on Windows, without a tile: the program, its windows and the installer; a finished file, the same drawing as the two below |
-| `app-icon-windows.svg` | The same icon for the package for Microsoft Store, from 50 px |
-| `app-icon-windows-small.svg` | The same without gradients: the pictures up to 48 px |
-| `app-icon.svg` | Icon on Linux, with a tile: the launchers, and the source of the pictures from 50 px |
-| `app-icon-small.svg` | The same without gradients: the pictures up to 48 px |
+| `../Pdf4QtApp/app-icon.ico` | Icon on Windows: the program, its windows and the installer; a finished file, the same drawing as the two below |
+| `app-icon.svg` | Icon of the launchers on Linux, and the source of the pictures of the packages from 50 px |
+| `app-icon-small.svg` | The same without gradients: the source of the pictures up to 48 px |
 | `app-icon-dark.svg` | Icon for dark places, not used yet |
 | `app-icon.icns` | Icon for macOS, not used yet |
 | `symbol-light.svg`, `symbol-dark.svg` | Symbol without a tile inside the application, by the theme (`PDFPreviewPainter::paintLogo`) |
