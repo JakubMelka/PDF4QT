@@ -212,6 +212,8 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfmeasurewriter.h
     sources/pdfexecutionpolicy.cpp
     sources/pdfexecutionpolicy.h
+    sources/pdfgraphicskernelaccess.cpp
+    sources/pdfgraphicskernelaccess.h
     sources/pdfthreadannotations.cpp
     sources/pdfthreadannotations.h
     sources/pdffile.cpp

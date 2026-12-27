@@ -20,8 +20,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# The tests of Pdf4QtGraphicsKernel, included by CMakeLists.txt. They need only Qt Core and Qt Test, and no other library
-# of PDF4QT.
+# The tests of Pdf4QtGraphicsKernel, included by CMakeLists.txt. They need only Qt Core and Qt Test and no other library of
+# PDF4QT, except the one of the access from Pdf4QtLibCore.
 
 add_executable(UnitTestsGraphicsKernel
     "${CMAKE_CURRENT_LIST_DIR}/tst_graphicskerneltest.cpp"
@@ -36,6 +36,24 @@ set_target_properties(UnitTestsGraphicsKernel PROPERTIES
     QT_EXCLUDE_FROM_TRANSLATION ON
 )
 add_test(NAME UnitTestsGraphicsKernel COMMAND UnitTestsGraphicsKernel)
+
+# The access of the core library to the kernels, the chosen instruction set in the log
+if(TARGET Pdf4QtLibCore)
+    add_executable(UnitTestsGraphicsKernelAccess
+        "${CMAKE_CURRENT_LIST_DIR}/tst_graphicskernelaccesstest.cpp"
+    )
+
+    target_link_libraries(UnitTestsGraphicsKernelAccess PRIVATE Pdf4QtLibCore Pdf4QtGraphicsKernel Qt6::Core Qt6::Gui Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsGraphicsKernelAccess REUSE_FROM UnitTestsPchCore)
+
+    set_target_properties(UnitTestsGraphicsKernelAccess PROPERTIES
+        VERSION ${PDF4QT_VERSION}
+        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_LIB_DIR}
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+        QT_EXCLUDE_FROM_TRANSLATION ON
+    )
+    add_test(NAME UnitTestsGraphicsKernelAccess COMMAND UnitTestsGraphicsKernelAccess)
+endif()
 
 # The gate of the machine code of the library (packed instructions, no mixing of the instruction sets, no link-time
 # optimization) and its bad examples, which it has to refuse. Pdf4QtGraphicsKernel/CMakeLists.txt writes its input.
