@@ -642,9 +642,6 @@ QString PDFOCRRuntime::getRefusalText(PDFOCRRuntimeRefusal refusal)
         case PDFOCRRuntimeRefusal::RecognitionActive:
             return PDFTranslationContext::tr("A recognition is being prepared or is running. The language models can be changed after it finishes.");
 
-        case PDFOCRRuntimeRefusal::NotBuiltYet:
-            return PDFTranslationContext::tr("This function is not available yet.");
-
         case PDFOCRRuntimeRefusal::InvalidConfiguration:
             return PDFTranslationContext::tr("The settings of the recognition are not valid.");
 

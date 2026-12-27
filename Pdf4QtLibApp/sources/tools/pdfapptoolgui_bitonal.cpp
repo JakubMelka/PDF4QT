@@ -277,10 +277,6 @@ QToolButton* PDFAppToolGUIBitonal::getMethodButton() const { return m_methodButt
 QToolButton* PDFAppToolGUIBitonal::getCompressionButton() const { return m_compressionButton.data(); }
 QToolButton* PDFAppToolGUIBitonal::getModeButton() const { return m_modeButton.data(); }
 QToolButton* PDFAppToolGUIBitonal::getBlankPagesButton() const { return m_blankPagesButton.data(); }
-PDFAppToolBitonalMenuPanel* PDFAppToolGUIBitonal::getSourcePanel() const { return m_sourcePanel.data(); }
-PDFAppToolBitonalMenuPanel* PDFAppToolGUIBitonal::getMethodPanel() const { return m_methodPanel.data(); }
-PDFAppToolBitonalMenuPanel* PDFAppToolGUIBitonal::getCompressionPanel() const { return m_compressionPanel.data(); }
-PDFAppToolBitonalMenuPanel* PDFAppToolGUIBitonal::getModePanel() const { return m_modePanel.data(); }
 QSpinBox* PDFAppToolGUIBitonal::getResolutionSpinBox() const { return m_resolutionSpinBox.data(); }
 QSpinBox* PDFAppToolGUIBitonal::getThresholdSpinBox() const { return m_thresholdSpinBox.data(); }
 PDFAppToolPanelHeader* PDFAppToolGUIBitonal::getLeftHeader() const { return m_leftHeader.data(); }
@@ -1001,7 +997,6 @@ QWidget* PDFAppToolGUIBitonal::createCanvasPage(QWidget* parent)
     connect(m_comparison.data(), &PDFAppToolImageComparison::zoomChanged, this, &PDFAppToolGUIBitonal::onComparisonZoomChanged);
     connect(m_comparison.data(), &PDFAppToolImageComparison::showOnPageRequested, this, &PDFAppToolGUIBitonal::onShowOnPage);
     m_canvasTitle = m_comparison->getTitleLabel();
-    m_canvas = m_comparison.data();
     QWidget* canvas = m_comparison.data();
 
     // The first state: nothing is emitted by the updates

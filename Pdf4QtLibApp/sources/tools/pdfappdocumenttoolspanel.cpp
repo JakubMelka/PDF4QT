@@ -62,9 +62,6 @@ class PDFAppDocumentToolsPanelHelper
 public:
     PDFAppDocumentToolsPanelHelper() = delete;
 
-    /// Context of the texts shared with the other panels (addText)
-    static constexpr const char* PANEL_CONTEXT = "pdf::PDFAppDocumentPanelPopup";
-
     /// Longest search text shown in the message of no results
     static constexpr qsizetype MAXIMUM_SHOWN_TEXT = 64;
 

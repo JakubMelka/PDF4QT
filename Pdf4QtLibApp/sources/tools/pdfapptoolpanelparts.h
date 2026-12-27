@@ -128,8 +128,6 @@ public:
     explicit PDFAppToolSidePanel(Side side, int spacing, QWidget* parent);
     virtual ~PDFAppToolSidePanel() override;
 
-    Side getSide() const { return m_side; }
-
     /// Parent of the content and of the card of the progress
     QWidget* getContentParent() const { return m_body; }
 

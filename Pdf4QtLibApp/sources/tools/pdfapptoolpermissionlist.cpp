@@ -243,11 +243,6 @@ void PDFAppToolPermissionList::setValues(const QVariantMap& values)
     refresh();
 }
 
-QVariantMap PDFAppToolPermissionList::getValues() const
-{
-    return m_values;
-}
-
 int PDFAppToolPermissionList::getAllowedCount() const
 {
     // The accessibility is always allowed (Q5.2): it counts in "N of 8"

@@ -166,9 +166,6 @@ public:
     /// The service of the context (nullptr: none registered, or the context is gone)
     static PDFAppEditContentTextEditor* get(const PDFAppEditContentContext* context);
 
-    /// Out of line: QPointer<T>::data needs the whole type, which this header does not include (R32-9)
-    PDFAppEditContentContext* getContext() const;
-
     // ------------------------------------------------------------- typing
 
     /// Typing in the text object begins (the tool of typing calls it from its activate): the text
@@ -633,7 +630,6 @@ private:
     std::vector<QGraphicsItem*> m_glyphItems;       ///< The children of the line of the caret
     size_t m_glyphLine = size_t(-1);                ///< The line of the children
     quint64 m_glyphVersion = 0;                     ///< The version of the container of the children
-    int m_clickCount = 0;                           ///< A triple click: the press after a double click
     qint64 m_lastDoubleClick = 0;
     bool m_isDragging = false;
     bool m_isWidthDragging = false;                 ///< The handle of the width is dragged

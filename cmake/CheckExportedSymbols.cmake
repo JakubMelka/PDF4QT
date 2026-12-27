@@ -39,8 +39,9 @@ if(NOT FILES)
     message(FATAL_ERROR "No file to check, set the variable FILES.")
 endif()
 
-# OpenSSL, freetype, libpng, libjpeg, openjpeg, lcms2, zlib, libtiff, leptonica, blend2d
-set(PDF4QT_FORBIDDEN_SYMBOLS "^(OPENSSL_|SSL_|SSL_CTX_|TLS_|DTLS_|EVP_|X509_|X509|CRYPTO_|ERR_|BIO_|PEM_|OSSL_|i2d_|d2i_|FT_|png_|jpeg_|opj_|cms[A-Z]|inflate|deflate|crc32|adler32|TIFF|pix[A-Z]|box[A-Z]|lept_|bl[A-Z])")
+# OpenSSL, freetype, libpng, libjpeg, openjpeg, lcms2, zlib, libtiff, leptonica, blend2d,
+# SQLite, libcurl, libarchive, bzip2, liblzma, lz4, zstd, brotli, libwebp, libxml2
+set(PDF4QT_FORBIDDEN_SYMBOLS "^(OPENSSL_|SSL_|SSL_CTX_|TLS_|DTLS_|EVP_|X509_|X509|CRYPTO_|ERR_|BIO_|PEM_|OSSL_|i2d_|d2i_|FT_|png_|jpeg_|opj_|cms[A-Z]|inflate|deflate|crc32|adler32|TIFF|pix[A-Z]|box[A-Z]|lept_|bl[A-Z]|sqlite3_|curl_|archive_|BZ2_|lzma_|LZ4_|ZSTD_|Brotli|WebP|xml[A-Z])")
 
 set(PDF4QT_CHECK_FAILED OFF)
 foreach(PDF4QT_FILE IN LISTS FILES)

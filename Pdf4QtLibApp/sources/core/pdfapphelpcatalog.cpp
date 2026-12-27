@@ -47,8 +47,6 @@ public:
     static bool isTopicId(const QString& id);
     static int getCategoryIndex(const QString& id);
     static bool isBefore(const PDFAppHelpTopic& left, const PDFAppHelpTopic& right);
-    static bool isBetterMatch(const PDFAppHelpMatch& left, const PDFAppHelpMatch& right);
-    static bool containsAllWords(const QString& text, const QStringList& words);
     static QString readFile(const QString& path);
 
     /// The catalog a test gave the pages of the tools (setToolPageCatalog), null = the built-in one
@@ -89,27 +87,6 @@ bool PDFAppHelpCatalogHelper::isBefore(const PDFAppHelpTopic& left, const PDFApp
         return left.order < right.order;
     }
     return left.id < right.id;
-}
-
-bool PDFAppHelpCatalogHelper::isBetterMatch(const PDFAppHelpMatch& left, const PDFAppHelpMatch& right)
-{
-    if (left.score != right.score)
-    {
-        return left.score > right.score;
-    }
-    return left.text < right.text;
-}
-
-bool PDFAppHelpCatalogHelper::containsAllWords(const QString& text, const QStringList& words)
-{
-    for (const QString& word : words)
-    {
-        if (!text.contains(word, Qt::CaseInsensitive))
-        {
-            return false;
-        }
-    }
-    return !words.isEmpty();
 }
 
 QString PDFAppHelpCatalogHelper::readFile(const QString& path)
@@ -453,62 +430,6 @@ QString PDFAppHelpCatalog::getRoute(const QString& id, const QString& anchor)
         route += QChar(u'#') + anchor;
     }
     return route;
-}
-
-std::vector<PDFAppHelpMatch> PDFAppHelpCatalog::search(const QString& text) const
-{
-    std::vector<PDFAppHelpMatch> matches;
-    const QStringList words = text.simplified().left(256).split(QChar(u' '), Qt::SkipEmptyParts);
-    if (words.isEmpty())
-    {
-        return matches;
-    }
-
-    for (const PDFAppHelpTopic& topic : m_topics)
-    {
-        PDFAppHelpMatch match;
-        match.topic = &topic;
-        match.text = topic.title;
-
-        if (PDFAppHelpCatalogHelper::containsAllWords(topic.title, words))
-        {
-            match.score = 100;
-        }
-        else if (PDFAppHelpCatalogHelper::containsAllWords(topic.keywords.join(QChar(u' ')), words))
-        {
-            match.score = 60;
-        }
-        else if (PDFAppHelpCatalogHelper::containsAllWords(topic.summary, words))
-        {
-            match.score = 40;
-        }
-        else if (PDFAppHelpCatalogHelper::containsAllWords(topic.markdown, words))
-        {
-            match.score = 10;
-        }
-
-        if (match.score > 0)
-        {
-            matches.push_back(match);
-        }
-
-        // Headings are results of their own (they lead to the anchor)
-        for (const PDFAppMarkdownHeading& heading : topic.headings)
-        {
-            if (PDFAppHelpCatalogHelper::containsAllWords(heading.text, words))
-            {
-                PDFAppHelpMatch headingMatch;
-                headingMatch.topic = &topic;
-                headingMatch.anchor = heading.anchor;
-                headingMatch.text = heading.text;
-                headingMatch.score = 80;
-                matches.push_back(headingMatch);
-            }
-        }
-    }
-
-    std::stable_sort(matches.begin(), matches.end(), &PDFAppHelpCatalogHelper::isBetterMatch);
-    return matches;
 }
 
 }   // namespace pdf

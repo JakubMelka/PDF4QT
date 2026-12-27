@@ -47,7 +47,7 @@ A click with the right mouse button on the free area of the top bar offers **New
 
 ## Drop files on the window
 
-Drop PDF files from the file manager anywhere on the window: each of them opens in its own tab (at most 100 files at once). An assembly file of [Manage Pages](/help/tool-pages-manage) (`.pdfasm`) opens in Manage Pages, or switches to its tab when it is open already. Only PDF files and assemblies on this computer are opened; folders, other files and files of other computers are left out and a message lists them.
+Drop PDF files from the file manager anywhere on the window: each of them opens in its own tab (at most 100 files at once). An assembly file of [Manage Pages](/help/tool-pages-manage) (`.pdfasm`) opens in Manage Pages, or switches to its tab when it is open already. A project of [Recognize Text](/help/tool-convert-ocr) (`.ocrproj`) opens its PDF with the tool. Only PDF files, assemblies and projects on this computer are opened; folders, other files and files of other computers are left out and a message lists them.
 
 ## Closing a tab and quitting
 
@@ -72,5 +72,6 @@ Each window of PDF4QT is a separate instance of the application:
 - To get a second window, for example to see two documents side by side, start PDF4QT once more from its icon or from the start menu.
 - Opening files from the file manager or from the command line passes them to the window that is already running; they open there as new tabs and the window comes to the front.
 - The option `--new-window` of the command line starts a separate window that does not receive the files of other starts.
+- The option `--config` of the command line starts a window with [another folder of the data](/help/data-storage#another-folder-for-the-data). It shares nothing with the windows of other folders.
 
-All windows share the same settings and history, see [Where PDF4QT keeps your data](/help/data-storage).
+All windows of the same data folder share the settings and the history, see [Where PDF4QT keeps your data](/help/data-storage).

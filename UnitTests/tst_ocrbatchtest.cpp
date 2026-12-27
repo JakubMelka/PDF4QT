@@ -31,7 +31,7 @@
 // stop and its end), the list of the batch (adds, duplicates by the path key, the bound, the folder scan without links),
 // the plan with the blocks of SECURITY_TODO 96, the run of the files (one lease, the gates of SECURITY_TODO 95 per
 // output, a password, a broken file, existing outputs, stop) and the commit of the files of one input. The recognition
-// is the test engine (PDFOCRTestEngineFactory); every file of a row is under the temporary folder of the test - no
+// is the test engine (pdftest::TestOcrEngineFactory); every file of a row is under the temporary folder of the test - no
 // network, no host, nothing outside of it.
 
 #include "pdfdocument.h"
@@ -54,6 +54,7 @@
 #include "pdfocrruntime.h"
 #include "pdfocrtextlayerwriter.h"
 #include "pdfsecurityhandler.h"
+#include "testocrengine.h"
 
 #include <QtTest>
 #include <QDir>
@@ -92,7 +93,7 @@
 using namespace pdf;
 
 /// The test engine under the identifier of the engine with managed models (the check of the models of a run)
-class OCRBatchManagedEngineFactory : public PDFOCRTestEngineFactory
+class OCRBatchManagedEngineFactory : public pdftest::TestOcrEngineFactory
 {
 public:
     virtual QString getIdentifier() const override { return QStringLiteral("tesseract"); }
@@ -287,7 +288,7 @@ private:
     static QByteArray readBytes(const QString& fileName);
     static bool writeBytes(const QString& fileName, const QByteArray& data);
 
-    std::shared_ptr<PDFOCRTestEngineFactory> m_testEngine;
+    std::shared_ptr<pdftest::TestOcrEngineFactory> m_testEngine;
 
     /// Runs in the worker at the start of every recognition of the engine of the test (set before a run, cleared after)
     std::function<void()> m_recognitionHook;
@@ -673,13 +674,13 @@ int OCRBatchTest::timeout(int milliseconds)
 void OCRBatchTest::initTestCase()
 {
     QVERIFY(m_temporaryDirectory.isValid());
-    m_testEngine = std::make_shared<PDFOCRTestEngineFactory>();
+    m_testEngine = std::make_shared<pdftest::TestOcrEngineFactory>();
     PDFOCREngineRegistry::getInstance()->registerFactory(m_testEngine);
 }
 
 void OCRBatchTest::cleanupTestCase()
 {
-    PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER));
+    PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
 }
 
 void OCRBatchTest::init()
@@ -843,7 +844,7 @@ PDFDocumentPointer OCRBatchTest::readDocument(const QString& fileName)
 PDFOCRConfiguration OCRBatchTest::createConfiguration()
 {
     PDFOCRConfiguration configuration;
-    configuration.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     configuration.languages = { QStringLiteral("eng") };
     configuration.workerCount = 1;
     configuration.detectBlankPages = false;

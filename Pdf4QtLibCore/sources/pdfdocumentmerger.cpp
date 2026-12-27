@@ -73,16 +73,6 @@ PDFDocumentMerger::Source PDFDocumentMerger::Source::createImage(const QByteArra
     return source;
 }
 
-PDFDocumentMerger::Source PDFDocumentMerger::Source::createImage(const QImage& image, double dotsPerInch, const QString& name)
-{
-    Source source;
-    source.kind = Kind::Image;
-    source.image = image;
-    source.dotsPerInch = dotsPerInch;
-    source.name = name;
-    return source;
-}
-
 PDFDocumentMerger::Source PDFDocumentMerger::Source::createBlank()
 {
     return Source();
@@ -377,7 +367,7 @@ public:
         return QByteArray();
     }
 
-    /// The crop margins as the page is shown, mapped to the unrotated page (PageMaster)
+    /// The crop margins as the page is shown, mapped to the unrotated page
     static QMarginsF mapCropMarginsToUnrotatedPage(QMarginsF cropMargins, PageRotation visualRotation)
     {
         switch (visualRotation)
@@ -509,8 +499,6 @@ private:
         bool isLeftOut = false;
         QString reason;
         bool hadStructureTree = false;
-        bool hadThreads = false;
-        bool hadDocumentActions = false;
         bool hadDocumentPartsRemoved = false;       ///< Phase 1 removed the document parts (damaged or without a page)
 
         // Phase 2
@@ -542,7 +530,6 @@ private:
     /// An image input
     struct ImageInput
     {
-        size_t source = 0;
         std::map<PDFInteger, PDFImagePageFactory::Frame> frames;
         bool isLeftOut = false;
         QString reason;
@@ -730,7 +717,7 @@ PDFDocumentMerger::Result PDFDocumentMergerRun::run()
 
         if (m_progress)
         {
-            m_progress->start(m_items.size(), ProgressStartupInfo());
+            m_progress->start(m_items.size());
         }
 
         cleanInputs();
@@ -851,7 +838,7 @@ bool PDFDocumentMergerRun::validate(QString* errorMessage)
             {
                 if (frameCounts[item.source] < 0)
                 {
-                    frameCounts[item.source] = source.imageData.isEmpty() ? (source.image.isNull() ? 0 : 1) : PDFImagePageFactory::readInfo(source.imageData, source.imageFormat).frameCount;
+                    frameCounts[item.source] = PDFImagePageFactory::readInfo(source.imageData, source.imageFormat).frameCount;
                 }
                 // An image, which cannot be read, is left out with its reason (prepareImages)
                 if (frameCounts[item.source] > 0 && (item.pageIndex < 0 || item.pageIndex >= frameCounts[item.source]))
@@ -960,8 +947,6 @@ void PDFDocumentMergerRun::cleanInputs()
                 }
                 input->cleaned = std::make_shared<PDFDocument>(std::move(cleaned));
                 input->document = input->cleaned.get();
-                input->hadThreads = removal.threadsRemoved;
-                input->hadDocumentActions = removal.documentActionsRemoved;
                 input->hadDocumentPartsRemoved = removal.documentPartsRemoved;
                 m_statistics.scriptsRemoved = m_statistics.scriptsRemoved || removal.documentActionsRemoved;
             }
@@ -1000,7 +985,6 @@ void PDFDocumentMergerRun::prepareImages()
         if (m_sources[item.source].kind == Merger::Source::Kind::Image)
         {
             ImageInput& image = m_images[item.source];
-            image.source = item.source;
             image.frames.emplace(item.pageIndex, PDFImagePageFactory::Frame());
             ++itemCounts[item.source];
         }
@@ -1019,39 +1003,23 @@ void PDFDocumentMergerRun::prepareImages()
         // frames of one file are read by one reader (a TIFF of thousands of pages in one pass)
         const Merger::Source& source = m_sources[sourceIndex];
         QString error;
-        if (source.imageData.isEmpty())
+        std::vector<int> frameIndices;
+        for (const auto& [frameIndex, frame] : image.frames)
         {
-            std::optional<PDFImagePageFactory::Frame> decoded = PDFImagePageFactory::createFrame(source.image, source.dotsPerInch, &error);
-            if (decoded)
-            {
-                PDFImagePageFactory::compact(&decoded.value());
-                for (auto& [frameIndex, frame] : image.frames)
-                {
-                    frame = *decoded;
-                }
-            }
-            image.isLeftOut = !decoded;
+            frameIndices.push_back(frameIndex >= 0 && frameIndex <= std::numeric_limits<int>::max() ? int(frameIndex) : -1);
         }
-        else
+        std::vector<PDFImagePageFactory::Frame> frames;
+        image.isLeftOut = !PDFImagePageFactory::readFrames(source.imageData, source.imageFormat, frameIndices, source.dotsPerInch, m_control, &frames, &error);
+        if (isCanceled())
         {
-            std::vector<int> frameIndices;
-            for (const auto& [frameIndex, frame] : image.frames)
+            return;
+        }
+        if (!image.isLeftOut)
+        {
+            auto decoded = frames.begin();
+            for (auto& [frameIndex, frame] : image.frames)
             {
-                frameIndices.push_back(frameIndex >= 0 && frameIndex <= std::numeric_limits<int>::max() ? int(frameIndex) : -1);
-            }
-            std::vector<PDFImagePageFactory::Frame> frames;
-            image.isLeftOut = !PDFImagePageFactory::readFrames(source.imageData, source.imageFormat, frameIndices, source.dotsPerInch, m_control, &frames, &error);
-            if (isCanceled())
-            {
-                return;
-            }
-            if (!image.isLeftOut)
-            {
-                auto decoded = frames.begin();
-                for (auto& [frameIndex, frame] : image.frames)
-                {
-                    frame = std::move(*decoded++);
-                }
+                frame = std::move(*decoded++);
             }
         }
         image.reason = error;
@@ -1250,7 +1218,7 @@ void PDFDocumentMergerRun::setPageGeometry(PDFObjectReference page, const Merger
         update.addEntry(Helper::key("Rotate"), PDFObject());
     }
 
-    // Margins of PageMaster and of Manage Pages: from the visible area with its origin (B14, B28;
+    // The margins of the page: from the visible area with its origin (B14, B28;
     // 14.11.2: the effective crop box is the crop box within the media box - a crop box larger than
     // the media box shows the media box, and the margins are measured on what the page shows)
     const QMarginsF& margins = item.cropMargins;

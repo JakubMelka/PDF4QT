@@ -51,6 +51,7 @@
 #include "pdfdocumenttoolrunner.h"
 #include "pdfscannerservice.h"
 #include "pdfwidgetstyle.h"
+#include "testpoolblocker.h"
 
 #include <QApplication>
 #include <QElapsedTimer>
@@ -744,8 +745,11 @@ void AppToolScanLeaveTest::sessionEndOfOwnTab()
     {
         QVERIFY(fixture.scanSheets(scan, 3));
     }
+    // The job waits for a thread until the question is open, otherwise the PDF may be finished before it
+    std::unique_ptr<pdftest::TestPoolBlocker> blocker;
     if (moment == 2)
     {
+        blocker = std::make_unique<pdftest::TestPoolBlocker>();
         scan.shell()->confirm();
         QCOMPARE(scan.shell()->getState(), ShellState::Running);
     }
@@ -757,6 +761,7 @@ void AppToolScanLeaveTest::sessionEndOfOwnTab()
     QVERIFY2(Dialogs::isNothingOpen(), "no question inside of the handler of the system");
     LeaveFixture::settle();
     QVERIFY2(LeaveFixture::asksAbout(scan, 3), qPrintable(Dialogs::describeOpen().join(QLatin1Char(' '))));
+    blocker.reset();
 
     // The system asks once more over the open question: the same one, not a second
     const QDialog* question = scan.question();

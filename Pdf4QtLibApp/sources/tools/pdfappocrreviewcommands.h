@@ -115,9 +115,6 @@ public:
     /// refusal, which is told (see the class). \p dialogParent gives the window of a dialog.
     PDFOCRPartOutcome run(Command command, const PDFAppOcrMenuTarget& target, QWidget* dialogParent);
 
-    /// The outcome of the last run or answer
-    const PDFOCRPartOutcome& getLastOutcome() const { return m_lastOutcome; }
-
     /// The open dialog of Move line to block… or Confirm all on page… (nullptr = none)
     QDialog* getDialog() const { return m_dialog.data(); }
 
@@ -189,7 +186,6 @@ private:
     bool m_isQueued = false;
     PDFOCRPartOutcome m_lastOutcome;
     QPointer<QDialog> m_dialog;                 ///< Parented to the window, owned by the commands (setOwner)
-    Command m_dialogCommand = Command::MoveLineToBlock;
     PDFAppOcrMenuTarget m_dialogTarget;
     QPointer<QLineEdit> m_splitField;
     PDFOCRReviewWord m_splitWord;

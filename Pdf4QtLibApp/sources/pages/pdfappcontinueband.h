@@ -103,7 +103,6 @@ public:
 
     /// Shows the session; \p olderSessions are in the menu
     void setSession(const PDFSession& session, const std::vector<PDFSession>& olderSessions, qint64 now);
-    qint64 getSessionId() const { return m_session.id; }
     void updateTime(qint64 now);
 
     QString getDocumentsText() const;
@@ -210,14 +209,10 @@ public:
     /// Formats the times against \p now again
     void updateTimes(qint64 now);
 
-    /// The band has something to continue
-    bool hasContent() const { return m_hasContent; }
-
     PDFAppContinueReadingCard* getReadingCard() const { return m_readingCard; }
     PDFAppLastSessionCard* getSessionCard() const { return m_sessionCard; }
     QList<PDFAppWorkspaceCard*> getWorkspaceCards() const;
     PDFTextLink* getWorkspacesLink() const { return m_link; }
-    PDFAppCardRow* getRow() const { return m_row; }
 
 Q_SIGNALS:
     void continueRequested();

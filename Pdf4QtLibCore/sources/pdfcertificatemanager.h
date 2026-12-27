@@ -168,8 +168,8 @@ public:
         long serialNumber = 1;                          ///< 1 (the default) = a random serial number of 127 bits (RFC 5280, 4.1.2.2)
     };
 
-    /// Shortest and longest RSA key of a certificate created by createCertificate (the old applications
-    /// and the tests) in bits; the new application offers only RSA_KEY_LENGTHS (owner answer Q6.14)
+    /// Shortest and longest RSA key of a certificate created by createCertificate in bits; the
+    /// application offers only RSA_KEY_LENGTHS (owner answer Q6.14)
     static constexpr int MINIMUM_RSA_KEY_LENGTH = 1024;
     static constexpr int MAXIMUM_RSA_KEY_LENGTH = 16384;
 
@@ -194,22 +194,13 @@ public:
     static constexpr int MAXIMUM_CHAIN_CERTIFICATES = 16;
     static constexpr qint64 MAXIMUM_CHAIN_SIZE = 256 * 1024;
 
-    /// True, if the PKCS#12 does not need more than MAXIMUM_PKCS12_ITERATIONS iterations of its MAC and
-    /// of each password based encryption, which can be read (6.3): the MAC, the encrypted safes and the
-    /// shrouded key bags; the bags of an encrypted safe are inspected after its decryption by
-    /// \p password. Data, which are no PKCS#12, or an algorithm, whose iterations cannot be read, give
-    /// false. Called before every PKCS12_parse of this class (also the listing with the empty password).
-    /// \param pkcs12 The PKCS#12 data
-    /// \param password The password in UTF-8 (empty = none)
-    static bool isPkcs12IterationCountAcceptable(const QByteArray& pkcs12, const QByteArray& password);
-
     /// Creates a self-signed certificate with its private key into the PKCS#12 file of
     /// \p info.fileName, protected by \p info.privateKeyPasword (UTF-8): the certificate of
     /// PDFSignatureFactory::createCertificate (X.509 version 3, keyUsage digitalSignature,
     /// nonRepudiation, keyEncipherment - a recipient of the encryption by a certificate, ISO 32000-2,
     /// 7.6.5, B99 -, basicConstraints CA:FALSE, SKI, AKI; B130), a key of MINIMUM_RSA_KEY_LENGTH to
-    /// MAXIMUM_RSA_KEY_LENGTH bits (the old applications). The generation runs in the calling thread. An
-    /// existing file is replaced (the caller asks before). The password buffers are cleared.
+    /// MAXIMUM_RSA_KEY_LENGTH bits. The generation runs in the calling thread. An existing file is replaced
+    /// (the caller asks before). The password buffers are cleared.
     /// \param info The certificate
     /// \param errorMessage Translated reason of a failure (may be null); never contains the password
     /// \returns true, when the file was written
@@ -253,7 +244,11 @@ public:
     static void setCertificateDirectories(const QString& directory, const QStringList& oldDirectories);
 
     static QString generateCertificateFileName();
-    static bool isCertificateValid(const PDFCertificateEntry& certificateEntry, QString password);
+
+    /// True, if the password opens the PKCS#12 of the entry (always true for a certificate of the system store)
+    /// \param[out] isEncryptionUnsupported The file uses an encryption, which cannot be read here
+    ///             (PDFPkcs12Reader::getUnsupportedEncryptionText), so no password can open it (may be null)
+    static bool isCertificateValid(const PDFCertificateEntry& certificateEntry, QString password, bool* isEncryptionUnsupported = nullptr);
 
     /// Reads the certificate of a PKCS#12 by its password (B103, owner answer Q5.11): the
     /// password is UTF-8 (B84); the PKCS#12 must hold the certificate and its private key. The
@@ -261,8 +256,10 @@ public:
     /// buffers are cleared (PDFSecureMemory).
     /// \param pkcs12 The PKCS#12 data (at most MAXIMUM_CERTIFICATE_FILE_SIZE bytes are accepted)
     /// \param password The password (empty = a file without a password)
-    /// \returns the certificate, std::nullopt for a wrong password, damaged data or no private key
-    static std::optional<PDFCertificateInfo> readCertificate(const QByteArray& pkcs12, const QString& password);
+    /// \param[out] isEncryptionUnsupported See isCertificateValid (may be null)
+    /// \returns the certificate, std::nullopt for a wrong password, damaged data, an encryption, which cannot be
+    ///          read here, or no private key
+    static std::optional<PDFCertificateInfo> readCertificate(const QByteArray& pkcs12, const QString& password, bool* isEncryptionUnsupported = nullptr);
 
     /// True, if the data are a PKCS#12 (d2i_PKCS12 parses them; no password is needed) of at most
     /// MAXIMUM_CERTIFICATE_FILE_SIZE bytes - the one check of a .pfx file of the folders
@@ -317,8 +314,8 @@ public:
         int timeoutMilliseconds = 15000;
     };
 
-    /// Creates the signature adbe.pkcs7.detached of the data (the old applications and the tests; the new
-    /// application signs by unlock and PDFSigningKey::sign, which this function calls: one unlock, the
+    /// Creates the signature adbe.pkcs7.detached of the data (the application signs by unlock and
+    /// PDFSigningKey::sign, which this function calls: one unlock, the
     /// format Pkcs7, no timestamp). Fails for a certificate, which unlock refuses.
     /// \param certificateEntry Certificate used for the signing
     /// \param password Password of the certificate (its copies are cleared)
@@ -384,7 +381,8 @@ public:
 
     /// The password opens the PKCS#12 (the live check of the password of Sign with Certificate,
     /// 434:7143, 6.3: one job, the key is dropped at once; the limit of the iterations of unlock)
-    static bool isPasswordValid(const QByteArray& pkcs12, const QByteArray& password);
+    /// \param[out] isEncryptionUnsupported See PDFCertificateManager::isCertificateValid (may be null)
+    static bool isPasswordValid(const QByteArray& pkcs12, const QByteArray& password, bool* isEncryptionUnsupported = nullptr);
 
     /// The /SubFilter of a format ("ETSI.CAdES.detached", "adbe.pkcs7.detached")
     static QByteArray getSubFilter(PDFSignatureFormat format);

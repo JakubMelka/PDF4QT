@@ -31,7 +31,6 @@
 #include "pdfocrtask.h"
 
 #include <QTimer>
-#include <QUuid>
 
 #include <algorithm>
 #include <numeric>
@@ -452,7 +451,6 @@ PDFOCRRunProgress PDFOCRRun::getProgress() const
     progress.totalPages = m_totalPages;
     progress.finishedPages = m_finishedPages;
     progress.failedPages = m_failedPages;
-    progress.elapsedMilliseconds = m_timer.isValid() ? m_timer.elapsed() : 0;
 
     // The pages that failed before the job plus the pages of the job: the workers count a page
     // before its result reaches this thread
@@ -803,8 +801,6 @@ void PDFOCRRun::startJob(const PDFOCRResolvedModelSet& models)
 
     // The description of the job (RN12), one task per page to recognize
     PDFOCRJobDescription description;
-    description.jobId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    description.documentFingerprint = m_state->getDocumentFingerprint();
     description.configuration = m_plan.configuration;
     description.models = models;
 

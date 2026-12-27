@@ -20,13 +20,27 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# Executable of the new application PDF4QT: a thin main.cpp over Pdf4QtLibApp. It
-# is not installed in
-# phase 1 (decision 13), it is started from the build tree.
+# Executable of the application PDF4QT: a thin main.cpp over Pdf4QtLibApp, with the icon of the
+# application (the picture and the sizes made from it: AppIconGenerator/CMakeLists.txt).
 
 add_executable(Pdf4QtApp
     main.cpp
 )
+
+qt_add_resources(Pdf4QtApp appicon
+    PREFIX "/pdf4qtapp"
+    FILES app-icon.ico
+)
+
+if(WIN32)
+    # The icon and the version information of PDF4QT.exe
+    string(REPLACE "." "," PDF4QT_VERSION_COMMAS ${PDF4QT_VERSION})
+    configure_file(app.rc.in app.rc @ONLY)
+    target_sources(Pdf4QtApp PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/app.rc)
+endif()
+if(MSVC)
+    target_sources(Pdf4QtApp PRIVATE app.manifest)
+endif()
 
 target_link_libraries(Pdf4QtApp PRIVATE Pdf4QtLibApp Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets)
 
@@ -37,3 +51,5 @@ set_target_properties(Pdf4QtApp PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_LIB_DIR}
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
 )
+
+install(TARGETS Pdf4QtApp RUNTIME DESTINATION ${PDF4QT_INSTALL_BIN_DIR} LIBRARY DESTINATION ${PDF4QT_INSTALL_LIB_DIR})

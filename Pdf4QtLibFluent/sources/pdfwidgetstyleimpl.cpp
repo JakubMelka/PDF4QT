@@ -237,12 +237,10 @@ PDFStyleState PDFWidgetStyleImpl::getState(const QStyleOption* option, const QWi
     state.enabled = flags.testFlag(QStyle::State_Enabled);
     state.hover = state.enabled && flags.testFlag(QStyle::State_MouseOver);
     state.pressed = state.enabled && flags.testFlag(QStyle::State_Sunken);
-    state.hasFocus = flags.testFlag(QStyle::State_HasFocus);
     state.focusVisible = isFocusVisible(option, widget);
     state.on = flags.testFlag(QStyle::State_On);
     state.partial = flags.testFlag(QStyle::State_NoChange);
     state.selected = flags.testFlag(QStyle::State_Selected);
-    state.active = flags.testFlag(QStyle::State_Active);
     state.rightToLeft = option->direction == Qt::RightToLeft;
     return state;
 }

@@ -44,9 +44,7 @@
 
 #include <vector>
 
-class QAbstractButton;
 class QButtonGroup;
-class QLineEdit;
 class QPushButton;
 class QRadioButton;
 class QStackedLayout;
@@ -210,7 +208,6 @@ public:
     QList<QPushButton*> getVariantChips() const;
     QList<PDFCodeBox*> getCodeBoxes() const;
     QPushButton* getCopySetupButton() const { return m_copySetupButton; }
-    QPushButton* getDocumentationButton() const { return m_documentationButton; }
     QWidget* getSetupCard() const { return m_setupCard; }
 
     /// Height of the content of the setup card at the width of the card content
@@ -350,7 +347,6 @@ private:
     QPointer<PDFTextLink> m_clearLink;
     QPointer<QWidget> m_activityCard;
     QList<QPointer<PDFActivityRow>> m_activityRows;
-    std::vector<ActivityItem> m_activityItems;
     QPointer<PDFAppEmptyState> m_activityEmpty;
     QPointer<PDFTintedCard> m_note;
     QPointer<PDFIconBadge> m_noteIcon;

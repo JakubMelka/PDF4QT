@@ -340,11 +340,6 @@ PDFAppToolCallout* PDFAppToolPasswordCard::getLengthCallout() const
     return m_lengthCallout.data();
 }
 
-PDFAppParagraph* PDFAppToolPasswordCard::getHintText() const
-{
-    return m_hintText.data();
-}
-
 void PDFAppToolPasswordCard::changeEvent(QEvent* event)
 {
     BaseClass::changeEvent(event);

@@ -132,6 +132,18 @@ These keys work when the page has the keyboard focus (click the page first).
 
 **Copy**, **Cut**, **Paste** and **Delete** work on the selected annotations, **Copy** also on the selected text. **Esc** ends the active tool, clears the selection of the text or leaves the full screen.
 
+## Full screen
+
+These keys turn the pages of a [presentation](/help/read-documents#present-a-document) in the full screen. They are fixed, but a key you have given to a command runs the command.
+
+| To | Keys |
+| --- | --- |
+| Next page | Right, Down, Enter, Space, PgDown |
+| Previous page | Left, Up, Shift+Enter, Shift+Space, Backspace, PgUp |
+| First page | Home |
+| Last page | End |
+| Leave the full screen | Esc, F11 |
+
 ## Mouse on the pages
 
 These are fixed and cannot be changed.

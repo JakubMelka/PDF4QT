@@ -83,7 +83,6 @@ public:
 
     /// The dialog over the scrim (a child of the scrim, centered)
     void setDialog(QWidget* dialog);
-    QWidget* getDialog() const { return m_dialog.data(); }
 
     /// Places the dialog again (its size changed)
     void placeDialog();

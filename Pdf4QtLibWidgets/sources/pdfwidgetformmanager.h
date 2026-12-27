@@ -27,6 +27,8 @@
 #include "pdfform.h"
 #include "pdfdocumentdrawinterface.h"
 
+#include <QPointer>
+
 namespace pdf
 {
 class PDFDrawWidgetProxy;
@@ -106,22 +108,17 @@ public:
 
     /// Tries to set focus on next/previous form field in the focus chain.
     /// Function returns true, if focus has been successfully set.
-    /// \param next Focus next (true) or previous (false) widget
-    bool focusNextPrevFormField(bool next);
-
+    ///
     /// Tab order of the pages (ISO 32000-2, 12.5.1, entry Tabs of the page): Tab moves
     /// through the fields page by page, on a page in the order of its entry Tabs (R rows,
     /// C columns; S, A, W or no entry - the order of the array Annots), it skips read
     /// only fields and hidden widgets; after the last field (Shift+Tab: before the first
     /// one) the focus leaves the fields to the next widget of the window, the keyboard is
-    /// never trapped (focusNextPrevFormField). Off by default: the order of the field
-    /// tree with every field (the old applications).
-    // TODO(remove-old-apps): the tab order of the pages becomes the only order - the switch and the order of the field tree go
-    void setPageTabOrder(bool pageTabOrder) { m_isPageTabOrder = pageTabOrder; }
-    bool isPageTabOrder() const { return m_isPageTabOrder; }
+    /// never trapped.
+    /// \param next Focus next (true) or previous (false) widget
+    bool focusNextPrevFormField(bool next);
 
-    /// Returns the widget annotations in the order of Tab (setPageTabOrder; without it
-    /// the order of the field tree with every widget)
+    /// Returns the widget annotations in the order of Tab
     std::vector<PDFObjectReference> getTabOrder() const;
 
     /// Sets focus to the editor. Is is allowed to pass nullptr to this
@@ -149,12 +146,8 @@ public:
 
     struct MouseEventInfo
     {
-        /// Form field under mouse event, nullptr, if
-        /// no form field is under mouse button.
-        PDFFormField* formField = nullptr;
-
-        /// Form field widget editor, which is associated
-        /// with given form field.
+        /// Form field widget editor of the form field under the
+        /// mouse, nullptr, if no form field is under it.
         PDFFormFieldWidgetEditor* editor = nullptr;
 
         /// Mouse position in form field coordinate space
@@ -172,10 +165,9 @@ public:
     virtual bool isEditorDrawEnabled(const PDFFormField* formField) const override;
     virtual void drawFormField(const PDFFormField* formField, AnnotationDrawParameters& parameters, bool edit) const override;
 
-    PDFWidgetAnnotationManager* getAnnotationManager() const;
     void setAnnotationManager(PDFWidgetAnnotationManager* annotationManager);
 
-    PDFDrawWidgetProxy* getProxy() const { return m_proxy; }
+    PDFDrawWidgetProxy* getProxy() const { return m_proxy.data(); }
 
 protected:
     virtual void updateFieldValues() override;
@@ -185,7 +177,7 @@ protected:
 private:
     void updateFormWidgetEditors();
 
-    /// Returns the editors in the order of Tab (see setPageTabOrder)
+    /// Returns the editors in the order of Tab (focusNextPrevFormField)
     std::vector<PDFFormFieldWidgetEditor*> getTabOrderEditors() const;
 
     /// Releases all form widget editors
@@ -216,12 +208,11 @@ private:
     void ungrabMouse(const MouseEventInfo& info, QMouseEvent* event);
 
     PDFWidgetAnnotationManager* m_annotationManager;
-    PDFDrawWidgetProxy* m_proxy;
+    QPointer<PDFDrawWidgetProxy> m_proxy;   ///< The view may die before the manager
     MouseGrabInfo m_mouseGrabInfo;
     std::optional<QCursor> m_mouseCursor;
     std::vector<PDFFormFieldWidgetEditor*> m_widgetEditors;
     PDFFormFieldWidgetEditor* m_focusedEditor;
-    bool m_isPageTabOrder = false;
 };
 
 }   // namespace pdf

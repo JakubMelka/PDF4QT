@@ -239,6 +239,7 @@ void PDFAppToolMergePageView::setEditable(bool isEditable)
     {
         const bool wasDragging = m_gesture.isDragging();
         m_gesture.reset();
+        m_fileDropRow = -1;
         m_autoScrollTimer->stop();
         viewport()->unsetCursor();
         viewport()->update();
@@ -336,6 +337,7 @@ void PDFAppToolMergePageView::reset()
     BaseClass::reset();
     const bool wasDragging = m_gesture.isDragging();
     m_gesture.reset();
+    m_fileDropRow = -1;
     m_hoverRow = -1;
     layoutGroups();
     if (wasDragging)
@@ -397,16 +399,6 @@ int PDFAppToolMergePageView::getTileGapOfRow(int row) const
 int PDFAppToolMergePageView::getInnerWidth() const
 {
     return qMax(1, viewport()->width() - 2 * CARD_PADDING_SIDE);
-}
-
-int PDFAppToolMergePageView::getColumns(int group) const
-{
-    if (group >= 0 && size_t(group) < m_layouts.size())
-    {
-        return m_layouts[size_t(group)].columns;
-    }
-    const QSize tile = getTileSize();
-    return qMax(1, (getInnerWidth() + TILE_GAP) / qMax(1, tile.width() + TILE_GAP));
 }
 
 int PDFAppToolMergePageView::getCalloutHeight(int group, int width) const
@@ -1089,7 +1081,7 @@ void PDFAppToolMergePageView::mouseMoveEvent(QMouseEvent* event)
 void PDFAppToolMergePageView::updateDrag(const QPoint& viewportPosition)
 {
     m_lastDragPosition = viewportPosition;
-    m_gesture.setTargetRow(getDropRow(viewportPosition));
+    setDropTargetRow(getDropRow(viewportPosition));
 
     // At the edge the view scrolls while the pointer stays
     if (viewportPosition.y() < AUTO_SCROLL_MARGIN)
@@ -1118,14 +1110,54 @@ void PDFAppToolMergePageView::updateDrag(const QPoint& viewportPosition)
 
 void PDFAppToolMergePageView::onAutoScroll()
 {
-    if (!m_gesture.isDragging() || m_autoScrollDelta == 0)
+    if (getDropTargetRow() < 0 || m_autoScrollDelta == 0)
     {
         m_autoScrollTimer->stop();
         return;
     }
     verticalScrollBar()->setValue(verticalScrollBar()->value() + m_autoScrollDelta);
-    m_gesture.setTargetRow(getDropRow(m_lastDragPosition));
+    setDropTargetRow(getDropRow(m_lastDragPosition));
     viewport()->update();
+}
+
+void PDFAppToolMergePageView::setDropTargetRow(int row)
+{
+    if (m_gesture.isDragging())
+    {
+        m_gesture.setTargetRow(row);
+    }
+    else
+    {
+        m_fileDropRow = row;
+    }
+}
+
+void PDFAppToolMergePageView::showFileDrop(const QPoint& position)
+{
+    if (m_isEditable && !m_gesture.isDragging())
+    {
+        updateDrag(position);
+    }
+}
+
+void PDFAppToolMergePageView::showFileDropAtEnd()
+{
+    if (m_isEditable && !m_gesture.isDragging())
+    {
+        m_autoScrollTimer->stop();
+        m_fileDropRow = model() ? model()->rowCount() : 0;
+        viewport()->update();
+    }
+}
+
+void PDFAppToolMergePageView::hideFileDrop()
+{
+    if (m_fileDropRow >= 0)
+    {
+        m_autoScrollTimer->stop();
+        m_fileDropRow = -1;
+        viewport()->update();
+    }
 }
 
 void PDFAppToolMergePageView::mouseReleaseEvent(QMouseEvent* event)
@@ -1216,7 +1248,8 @@ int PDFAppToolMergePageView::getDropRow(const QPoint& position) const
     const int columns = layout.columns;
     const int lines = (item.rowCount + columns - 1) / columns;
     const int line = qBound(0, (content.y() - layout.tilesTop) / (tile.height() + layout.gap), lines - 1);
-    const int column = qBound(0, (content.x() - layout.inset + layout.gap / 2) / (tile.width() + layout.gap), columns);
+    const int columnWidth = tile.width() + layout.gap;
+    const int column = qBound(0, (content.x() - layout.inset + columnWidth - tile.width() / 2) / columnWidth, columns);
     const int lineFirst = line * columns;
     const int lineLast = qMin(item.rowCount, lineFirst + columns);
     const int index = qBound(lineFirst, lineFirst + column, lineLast);
@@ -1581,13 +1614,13 @@ void PDFAppToolMergePageView::paintTiles(QPainter* painter, int group, const QRe
 
 void PDFAppToolMergePageView::paintDropLine(QPainter* painter)
 {
-    if (!m_gesture.isDragging() || !m_mergeModel)
+    const int target = getDropTargetRow();
+    if (!m_mergeModel)
     {
         return;
     }
 
     const int rowCount = model()->rowCount();
-    const int target = m_gesture.getTargetRow();
     if (target < 0 || rowCount == 0)
     {
         return;
@@ -1664,6 +1697,7 @@ void PDFAppToolMergeDetailsView::setEditable(bool isEditable)
     {
         const bool wasDragging = m_gesture.isDragging();
         m_gesture.reset();
+        m_fileDropRow = -1;
         viewport()->unsetCursor();
         viewport()->update();
         if (wasDragging)
@@ -1845,6 +1879,33 @@ void PDFAppToolMergeDetailsView::keyPressEvent(QKeyEvent* event)
     BaseClass::keyPressEvent(event);
 }
 
+void PDFAppToolMergeDetailsView::showFileDrop(const QPoint& position)
+{
+    if (m_isEditable && !m_gesture.isDragging())
+    {
+        m_fileDropRow = getDropRow(position);
+        viewport()->update();
+    }
+}
+
+void PDFAppToolMergeDetailsView::showFileDropAtEnd()
+{
+    if (m_isEditable && !m_gesture.isDragging())
+    {
+        m_fileDropRow = model() ? model()->rowCount() : 0;
+        viewport()->update();
+    }
+}
+
+void PDFAppToolMergeDetailsView::hideFileDrop()
+{
+    if (m_fileDropRow >= 0)
+    {
+        m_fileDropRow = -1;
+        viewport()->update();
+    }
+}
+
 void PDFAppToolMergeDetailsView::cancelToolDrag()
 {
     // The rows stay, where they are; the release drops nothing
@@ -1873,14 +1934,14 @@ bool PDFAppToolMergeDetailsView::event(QEvent* event)
 void PDFAppToolMergeDetailsView::paintEvent(QPaintEvent* event)
 {
     BaseClass::paintEvent(event);
-    if (!m_gesture.isDragging() || !model())
+    const int target = getDropTargetRow();
+    if (!model() || (target < 0 && !m_gesture.isDragging()))
     {
         return;
     }
 
     // The line of the drop between two rows (bg/accent)
     const int rowCount = model()->rowCount();
-    const int target = m_gesture.getTargetRow();
     int y = 0;
     if (target < rowCount && target >= 0)
     {

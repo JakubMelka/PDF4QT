@@ -188,10 +188,8 @@ public:
     PDFAppOcrChoiceBox* getLayoutBox() const { return m_layout; }
     PDFAppOcrChoiceBox* getExistingTextBox() const { return m_existingText; }
     PDFAppOcrChoiceBox* getMixedPagesBox() const { return m_mixedPages; }
-    PDFLabel* getNoteLabel() const { return m_note; }
     PDFLabel* getErrorLabel() const { return m_error; }
     QToolButton* getAdvancedButton() const { return m_advancedButton; }
-    QWidget* getAdvancedContent() const { return m_advancedContent; }
     PDFLabel* getEngineLabel() const { return m_engine; }
     PDFAppOcrChoiceBox* getEngineModeBox() const { return m_engineMode; }
     PDFSpinBox* getReviewThresholdBox() const { return m_reviewThreshold; }

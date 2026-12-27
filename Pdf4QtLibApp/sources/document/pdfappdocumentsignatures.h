@@ -41,7 +41,6 @@
 #include <memory>
 #include <vector>
 
-class QLabel;
 class QScrollArea;
 class QVBoxLayout;
 

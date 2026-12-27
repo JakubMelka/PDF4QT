@@ -45,13 +45,13 @@
 #include "pdfsecurityhandler.h"
 
 #include "testdocumenttool.h"
+#include "testprogressrecorder.h"
 #include "mergetestpdf.h"
 
 #include <QBuffer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRandomGenerator>
-#include <QSignalSpy>
 #include <QTranslator>
 #include <QtTest>
 
@@ -1088,7 +1088,7 @@ void DocumentToolTest::progressPhases()
     pdf::PDFProgressSink* firstProgress = phases.getPhase(first);
     QVERIFY(firstProgress);
     QCOMPARE(counter.snapshot().phase, -1);
-    firstProgress->start(2, pdf::ProgressStartupInfo());
+    firstProgress->start(2);
     pdf::PDFProgressCounter::Snapshot snapshot = counter.snapshot();
     QCOMPARE(snapshot.phase, first);
     QCOMPARE(snapshot.text, QStringLiteral("First"));
@@ -1106,7 +1106,7 @@ void DocumentToolTest::progressPhases()
 
     // The phase, which did not run, is passed: the third phase starts at 50 %, with its count
     pdf::PDFProgressSink* countedProgress = phases.getPhase(counted);
-    countedProgress->start(4, pdf::ProgressStartupInfo());
+    countedProgress->start(4);
     snapshot = counter.snapshot();
     QCOMPARE(snapshot.phase, counted);
     QCOMPARE(snapshot.text, QStringLiteral("Counted"));
@@ -1153,7 +1153,7 @@ void DocumentToolTest::progressPhases()
     pdf::PDFProgressCounter zeroCounter;
     pdf::PDFProgressPhases zeroPhases(&zeroCounter);
     const int zeroPhase = zeroPhases.addPhase(0, QStringLiteral("Zero"), false);
-    zeroPhases.getPhase(zeroPhase)->start(2, pdf::ProgressStartupInfo());
+    zeroPhases.getPhase(zeroPhase)->start(2);
     zeroPhases.getPhase(zeroPhase)->step();
     QCOMPARE(zeroCounter.snapshot().percentage, 0);
     QCOMPARE(zeroCounter.snapshot().text, QStringLiteral("Zero"));
@@ -1168,7 +1168,7 @@ void DocumentToolTest::progressCounter()
     pdf::PDFProgressCounter counter;
     counter.step();
     QCOMPARE(counter.snapshot().percentage, 0);
-    counter.start(4, pdf::ProgressStartupInfo());
+    counter.start(4);
     counter.step();
     pdf::PDFProgressCounter::Snapshot snapshot = counter.snapshot();
     QCOMPARE(snapshot.phase, -1);
@@ -1181,7 +1181,7 @@ void DocumentToolTest::progressCounter()
     counter.step();
     QCOMPARE(counter.snapshot().percentage, 100);
 
-    counter.start(10, pdf::ProgressStartupInfo());
+    counter.start(10);
     counter.step();
     snapshot = counter.snapshot();
     QCOMPARE(snapshot.done, size_t(1));
@@ -1190,7 +1190,7 @@ void DocumentToolTest::progressCounter()
 
     // More steps than the count: the done steps of a snapshot stay within the count
     pdf::PDFProgressCounter over;
-    over.start(1, pdf::ProgressStartupInfo());
+    over.start(1);
     over.step();
     over.step();
     QCOMPARE(over.snapshot().done, size_t(1));
@@ -1198,7 +1198,7 @@ void DocumentToolTest::progressCounter()
 
     // finish fills the part without steps
     pdf::PDFProgressCounter finished;
-    finished.start(3, pdf::ProgressStartupInfo());
+    finished.start(3);
     finished.finish();
     QCOMPARE(finished.snapshot().percentage, 100);
 
@@ -1216,24 +1216,27 @@ void DocumentToolTest::progressCounter()
     table.finish();
     QCOMPARE(table.snapshot().percentage, 100);
 
-    // The old progress of the old applications is a progress of the run too (it ignores
-    // the phases): its signals still tell the start, the percentage and the end
-    pdf::PDFProgress progress(nullptr);
-    QSignalSpy started(&progress, &pdf::PDFProgress::progressStarted);
-    QSignalSpy steps(&progress, &pdf::PDFProgress::progressStep);
-    QSignalSpy ended(&progress, &pdf::PDFProgress::progressFinished);
-    pdf::PDFProgressPhases oldPhases(&progress);
-    const int oldPhase = oldPhases.addPhase(1, QStringLiteral("Old"), true);
-    pdf::PDFProgressSink* oldSink = oldPhases.getPhase(oldPhase);
-    oldSink->start(2, pdf::ProgressStartupInfo());
-    oldSink->step();
-    oldSink->step();
-    oldSink->finish();
-    oldPhases.finish();
-    QCOMPARE(started.count(), 1);
-    QCOMPARE(steps.count(), 2);
-    QCOMPARE(steps.last().first().toInt(), 100);
-    QCOMPARE(ended.count(), 1);
+    // A sink, which knows nothing of the phases (PdfTool), is a progress of the run too: it
+    // is still told the start, the steps and the end
+    class PlainSink : public pdf::PDFProgressSink
+    {
+    public:
+        virtual void start(size_t stepCount) override { calls << QStringLiteral("start %1").arg(stepCount); }
+        virtual void step() override { calls << QStringLiteral("step"); }
+        virtual void finish() override { calls << QStringLiteral("finish"); }
+
+        QStringList calls;
+    };
+    PlainSink plainSink;
+    pdf::PDFProgressPhases plainPhases(&plainSink);
+    const int plainPhase = plainPhases.addPhase(1, QStringLiteral("Plain"), true);
+    pdf::PDFProgressSink* phaseSink = plainPhases.getPhase(plainPhase);
+    phaseSink->start(2);
+    phaseSink->step();
+    phaseSink->step();
+    phaseSink->finish();
+    plainPhases.finish();
+    QCOMPARE(plainSink.calls, QStringList({ "start 2", "step", "step", "finish" }));
 }
 
 void DocumentToolTest::progressFromThreads()
@@ -1275,14 +1278,14 @@ void DocumentToolTest::progressFromThreads()
 
     std::vector<int> items(FIRST_STEPS);
     pdf::PDFProgressSink* first = phases.getPhase(firstPhase);
-    first->start(FIRST_STEPS, pdf::ProgressStartupInfo());
+    first->start(FIRST_STEPS);
     pdf::PDFExecutionPolicy::execute(pdf::PDFExecutionPolicy::Scope::Unknown, items.begin(), items.end(), [first](int&) { first->step(); });
     first->finish();
     const pdf::PDFProgressCounter::Snapshot afterFirst = counter.snapshot();
 
     items.resize(SECOND_STEPS);
     pdf::PDFProgressSink* second = phases.getPhase(secondPhase);
-    second->start(SECOND_STEPS, pdf::ProgressStartupInfo());
+    second->start(SECOND_STEPS);
     pdf::PDFExecutionPolicy::execute(pdf::PDFExecutionPolicy::Scope::Unknown, items.begin(), items.end(), [second](int&) { second->step(); });
     const pdf::PDFProgressCounter::Snapshot afterSecond = counter.snapshot();
     phases.beginPhase(lastPhase);
@@ -1412,7 +1415,7 @@ void DocumentToolTest::finalPreview()
         {
             if (progress)
             {
-                progress->start(1, pdf::ProgressStartupInfo());
+                progress->start(1);
                 progress->step();
                 progress->finish();
             }
@@ -1440,13 +1443,12 @@ void DocumentToolTest::finalPreview()
     const pdf::PDFDocumentToolContext context = pdf::PDFDocumentToolContext::create(pdf::PDFDocumentToolInputDocument::create(document, QByteArray(), QString(), false));
 
     // A final preview is the result, with its progress
-    pdf::PDFProgress progress(nullptr);
-    QSignalSpy steps(&progress, &pdf::PDFProgress::progressStep);
+    pdftest::TestProgressRecorder progress;
     const pdf::PDFDocumentToolResult final = PreviewTool(true, document).runPreview(context, QVariantMap(), nullptr, &progress);
     QCOMPARE(final.status, pdf::PDFDocumentToolResultStatus::Success);
     QCOMPARE(final.documents.size(), size_t(1));
     QCOMPARE(final.outputs.size(), size_t(1));
-    QCOMPARE(steps.count(), 1);
+    QCOMPARE(progress.stepCount, 1);
 
     // An inconsistent final preview is refused as a run is
     QCOMPARE(PreviewTool(true, document, 5).runPreview(context, QVariantMap(), nullptr).status, pdf::PDFDocumentToolResultStatus::Failed);
@@ -2837,18 +2839,15 @@ void DocumentToolTest::testToolExecute()
     parameters.insert(QStringLiteral("repeat"), 3);
     parameters.insert(QStringLiteral("detailed"), true);
 
-    pdf::PDFProgress progress(nullptr);
-    QSignalSpy started(&progress, &pdf::PDFProgress::progressStarted);
-    QSignalSpy steps(&progress, &pdf::PDFProgress::progressStep);
-    QSignalSpy finished(&progress, &pdf::PDFProgress::progressFinished);
+    pdftest::TestProgressRecorder progress;
     result = tool.run(context, parameters, nullptr, &progress);
     QCOMPARE(result.status, Status::Success);
     QCOMPARE(result.data.value(QStringLiteral("counted")).toInt(), 6);
     QCOMPARE(result.data.value(QStringLiteral("pages")).toArray(), QJsonArray({ 2, 4 }));
-    QCOMPARE(started.size(), 1);
-    QCOMPARE(finished.size(), 1);
-    QVERIFY(!steps.isEmpty());
-    QCOMPARE(steps.last().value(0).toInt(), 100);
+    QCOMPARE(progress.startCount, 1);
+    QCOMPARE(progress.finishCount, 1);
+    QCOMPARE(progress.stepCount, 6);
+    QCOMPARE(progress.percentages.last(), 100);
 
     // Copy only: the new version is a separate document, the input is unchanged
     parameters.clear();

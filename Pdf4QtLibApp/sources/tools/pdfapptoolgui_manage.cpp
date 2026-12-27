@@ -54,6 +54,7 @@
 #include "pdfdocumenttoolcatalog.h"
 #include "pdfdocumenttoolregistry.h"
 #include "pdfimagepagefactory.h"
+#include "pdfmessagebox.h"
 #include "pdfoutlinebreakpoints.h"
 #include "pdfstylepainter.h"
 #include "pdfstylepainterguard.h"
@@ -102,12 +103,12 @@ public:
     /// Key of a source row of an input, which is not a source yet
     static constexpr const char* INPUT_PREFIX = "input:";
 
-    /// Most file names in the preview of Output files (the first and the last are shown)
-    static constexpr int MAXIMUM_PREVIEW_NAMES = 2;
-
     /// Most recent assemblies in the menu (409:32023) and in the empty state (409:32739)
     static constexpr int MENU_RECENT_COUNT = 2;
     static constexpr int EMPTY_RECENT_COUNT = 3;
+
+    /// Most problems of an opened assembly in the message box
+    static constexpr int MAXIMUM_SHOWN_PROBLEMS = 20;
 
     static QString name(const char* parameter) { return QString::fromLatin1(parameter); }
 
@@ -991,11 +992,10 @@ PDFDocumentAssembly::Source PDFAppManageToolGUI::createSource(const QString& inp
     return source;
 }
 
-void PDFAppManageToolGUI::addResults(const std::vector<std::pair<QString, int>>& added, PendingAddition::Kind kind, const QStringList& refusedTexts)
+void PDFAppManageToolGUI::addResults(const std::vector<std::pair<QString, int>>& added, PendingAddition::Kind kind, const QStringList& refusedTexts, const InsertionPlace& place)
 {
     // \p added: the ids of the new inputs (empty with the refusal of the list) and their refusal
     QStringList refused = refusedTexts;
-    const PDFDocumentAssembly::Selection selection = getSelection();
     for (const auto& [inputId, refusal] : added)
     {
         if (inputId.isEmpty())
@@ -1005,7 +1005,7 @@ void PDFAppManageToolGUI::addResults(const std::vector<std::pair<QString, int>>&
         PendingAddition pending;
         pending.inputId = inputId;
         pending.kind = kind;
-        pending.selection = selection;
+        pending.place = place;
         m_pending.push_back(pending);
     }
 
@@ -1051,11 +1051,11 @@ void PDFAppManageToolGUI::onProcessPending()
 
     // The files of an addition keep the order, in which they were given (387:12569: the sources
     // A, B, C and their pages in that order), not the order, in which their readings finish: a
-    // file waits while a file before it is read, and a file, which waits, follows the pages added
-    // before it (not the selection of the request). A file, which needs a password, does not
+    // file waits while a file before it is read, and it follows the pages added before it at the same
+    // place (not the place of the request itself). A file, which needs a password, does not
     // hold the others (it comes when the password is given).
     bool isEarlierRead = false;
-    std::vector<std::pair<PDFDocumentAssembly::Selection, PDFDocumentAssembly::Selection>> followedSelections;
+    std::vector<std::pair<InsertionPlace, PDFDocumentAssembly::Selection>> followedPlaces;
     for (const PendingAddition& pending : m_pending)
     {
         const PDFAppToolInput* input = m_list->findInput(pending.inputId);
@@ -1134,15 +1134,22 @@ void PDFAppManageToolGUI::onProcessPending()
             pages.push_back(page);
         }
         PDFDocumentAssembly::Edit edit;
-        const PDFDocumentAssembly::Selection after = hasChange ? selection : pending.selection;
-        assembly = PDFDocumentAssembly::insertPages(withSource, after, sourceId, pages, &edit);
+        InsertionPlace place = pending.place;
+        for (const auto& [requested, addedItems] : followedPlaces)
+        {
+            if (requested == pending.place)
+            {
+                place = InsertionPlace{ addedItems };
+            }
+        }
+        assembly = insertPagesAt(withSource, place, sourceId, pages, &edit);
         if (!edit.errorMessage.isEmpty())
         {
             refused << edit.errorMessage;
             assembly = withSource;
             continue;
         }
-        followedSelections.emplace_back(pending.selection, edit.selection);
+        followedPlaces.emplace_back(pending.place, edit.selection);
         selection = edit.selection;
         hasChange = true;
         isInitialOnly = isInitialOnly && pending.isInitial;
@@ -1150,12 +1157,12 @@ void PDFAppManageToolGUI::onProcessPending()
     for (PendingAddition& pending : waiting)
     {
         // The files after the added ones follow their pages (the last added file of the request)
-        const PDFDocumentAssembly::Selection requestedSelection = pending.selection;
-        for (const auto& [requested, added] : followedSelections)
+        const InsertionPlace requestedPlace = pending.place;
+        for (const auto& [requested, addedItems] : followedPlaces)
         {
-            if (pending.kind == PendingAddition::Kind::AllPages && requestedSelection == requested)
+            if (pending.kind == PendingAddition::Kind::AllPages && requestedPlace == requested)
             {
-                pending.selection = added;
+                pending.place = InsertionPlace{ addedItems };
             }
         }
     }
@@ -1330,7 +1337,44 @@ QString PDFAppManageToolGUI::getSourceDisplayName(int sourceIndex) const
     return source.name;
 }
 
+PDFAppManageToolGUI::InsertionPlace PDFAppManageToolGUI::getPlaceBefore(const QString& beforeItemId) const
+{
+    const std::vector<PDFDocumentAssembly::Item>& items = m_assembly.getItems();
+    if (items.empty())
+    {
+        return InsertionPlace();
+    }
+    for (size_t i = 0; i < items.size() && !beforeItemId.isEmpty(); ++i)
+    {
+        if (items[i].id == beforeItemId)
+        {
+            return i == 0 ? InsertionPlace{ PDFDocumentAssembly::Selection(), true } : InsertionPlace{ { items[i - 1].id } };
+        }
+    }
+
+    // The end is said by the last item: the selection does not take the pages
+    return InsertionPlace{ { items.back().id } };
+}
+
+PDFDocumentAssembly PDFAppManageToolGUI::insertPagesAt(const PDFDocumentAssembly& assembly, const InsertionPlace& place, const QString& sourceId, const std::vector<PDFInteger>& pages, PDFDocumentAssembly::Edit* edit)
+{
+    const PDFDocumentAssembly result = PDFDocumentAssembly::insertPages(assembly, place.selection, sourceId, pages, edit);
+    if (!place.isAtStart || assembly.isEmpty() || !edit->errorMessage.isEmpty())
+    {
+        return result;
+    }
+
+    // No item is before the start: the added pages move there
+    const PDFDocumentAssembly::Selection addedItems = edit->selection;
+    return PDFDocumentAssembly::move(result, addedItems, assembly.getItems().front().id, edit);
+}
+
 void PDFAppManageToolGUI::addFiles(const QStringList& filePaths)
+{
+    addFilesAt(filePaths, InsertionPlace{ getSelection() });
+}
+
+void PDFAppManageToolGUI::addFilesAt(const QStringList& filePaths, InsertionPlace place)
 {
     if (!m_list || !isEditable() || filePaths.isEmpty())
     {
@@ -1340,7 +1384,7 @@ void PDFAppManageToolGUI::addFiles(const QStringList& filePaths)
     // B52: a file, which is a source already, adds its pages again (no second reading)
     QStringList newFiles;
     PDFDocumentAssembly assembly = m_assembly;
-    PDFDocumentAssembly::Selection selection = getSelection();
+    PDFDocumentAssembly::Selection selection;
     bool hasExisting = false;
     QString errorMessage;
     for (const QString& filePath : filePaths)
@@ -1358,10 +1402,15 @@ void PDFAppManageToolGUI::addFiles(const QStringList& filePaths)
             pages.push_back(page);
         }
         PDFDocumentAssembly::Edit edit;
-        assembly = PDFDocumentAssembly::insertPages(assembly, selection, sourceId, pages, &edit);
+        assembly = insertPagesAt(assembly, place, sourceId, pages, &edit);
         errorMessage = edit.errorMessage;
-        selection = edit.selection;
-        hasExisting = hasExisting || edit.errorMessage.isEmpty();
+        if (edit.errorMessage.isEmpty())
+        {
+            // The next files follow the added pages
+            selection = edit.selection;
+            place = InsertionPlace{ selection };
+            hasExisting = true;
+        }
     }
 
     if (hasExisting)
@@ -1394,7 +1443,7 @@ void PDFAppManageToolGUI::addFiles(const QStringList& filePaths)
         }
         added.emplace_back(result.id, int(result.refusal));
     }
-    addResults(added, PendingAddition::Kind::AllPages, refused);
+    addResults(added, PendingAddition::Kind::AllPages, refused, place);
 }
 
 void PDFAppManageToolGUI::addFilesFromDialog()
@@ -1459,7 +1508,7 @@ void PDFAppManageToolGUI::addPagesOfFile(const QString& filePath)
         return;
     }
     m_isChangingList = false;
-    addResults({ { result.id, int(result.refusal) } }, PendingAddition::Kind::ChoosePages, result.id.isEmpty() ? QStringList(PDFAppToolInputList::getRefusalText(result.refusal, result.name)) : QStringList());
+    addResults({ { result.id, int(result.refusal) } }, PendingAddition::Kind::ChoosePages, result.id.isEmpty() ? QStringList(PDFAppToolInputList::getRefusalText(result.refusal, result.name)) : QStringList(), InsertionPlace{ getSelection() });
 }
 
 void PDFAppManageToolGUI::openAddPagesDialog(const QString& sourceKey, const QString& fileName, PDFInteger pageCount, bool isReplace)
@@ -1554,7 +1603,7 @@ void PDFAppManageToolGUI::pasteImage()
         return;
     }
     m_isChangingList = false;
-    addResults({ { result.id, int(result.refusal) } }, PendingAddition::Kind::AllPages, result.id.isEmpty() ? QStringList(PDFAppToolInputList::getRefusalText(result.refusal, result.name)) : QStringList());
+    addResults({ { result.id, int(result.refusal) } }, PendingAddition::Kind::AllPages, result.id.isEmpty() ? QStringList(PDFAppToolInputList::getRefusalText(result.refusal, result.name)) : QStringList(), InsertionPlace{ getSelection() });
 }
 
 void PDFAppManageToolGUI::addOpenDocument(const QString& documentId)
@@ -1574,10 +1623,10 @@ void PDFAppManageToolGUI::addOpenDocument(const QString& documentId)
         return;
     }
     m_isChangingList = false;
-    addResults({ { result.id, int(result.refusal) } }, PendingAddition::Kind::AllPages, result.id.isEmpty() ? QStringList(PDFAppToolInputList::getRefusalText(result.refusal, result.name)) : QStringList());
+    addResults({ { result.id, int(result.refusal) } }, PendingAddition::Kind::AllPages, result.id.isEmpty() ? QStringList(PDFAppToolInputList::getRefusalText(result.refusal, result.name)) : QStringList(), InsertionPlace{ getSelection() });
 }
 
-bool PDFAppManageToolGUI::dropFiles(const QMimeData* mimeData)
+bool PDFAppManageToolGUI::dropFiles(const QMimeData* mimeData, const QString& beforeItemId)
 {
     if (!PDFAppFileDrop::hasLocalFiles(mimeData) || !isEditable())
     {
@@ -1591,7 +1640,7 @@ bool PDFAppManageToolGUI::dropFiles(const QMimeData* mimeData)
     {
         refused << tr("%1 – %2").arg(item.text, PDFAppFileDrop::getRefusalText(item.refusal));
     }
-    addFiles(result.files);
+    addFilesAt(result.files, getPlaceBefore(beforeItemId));
     if (!PDFDeferredDeletion::isRetired(this) && !refused.isEmpty())
     {
         showMessage(refused.join(QStringLiteral(" · ")));
@@ -1709,9 +1758,11 @@ void PDFAppManageToolGUI::selectLandscape()
 
 void PDFAppManageToolGUI::selectSearchResults()
 {
-    PDFDocumentAssembly::SelectSettings settings;
-    settings.searchText = m_canvas ? m_canvas->getSearchText() : QString();
-    select(PDFDocumentAssembly::SelectRule::SearchResults, settings);
+    // The rule of the shown pages (the canvas knows the sizes)
+    if (m_canvas)
+    {
+        setSelection(m_canvas->findItems(m_canvas->getSearchText()));
+    }
 }
 
 void PDFAppManageToolGUI::openRangeDialog()
@@ -1769,15 +1820,24 @@ void PDFAppManageToolGUI::regroup(PDFDocumentAssembly::RegroupMode mode, const P
     applyEdit(result, edit, tr("Regroup"));
 }
 
-int PDFAppManageToolGUI::getSelectedPageCount() const
+int PDFAppManageToolGUI::getRegroupPageCount() const
 {
-    // Regroup and Sort work with the selection, with less than two items with everything (387:13288)
-    const PDFDocumentAssembly::Selection& selection = getSelection();
-    if (selection.size() < 2)
-    {
-        return PDFAppManageToolGUIHelper::toInt(PDFAppManageToolGUIHelper::getPageCount(m_assembly.getItems()));
-    }
+    const PDFDocumentAssembly::Selection selection = PDFDocumentAssembly::getRegroupSelection(m_assembly, getSelection());
     return PDFAppManageToolGUIHelper::toInt(PDFAppManageToolGUIHelper::getSelectionPageCount(m_assembly, selection));
+}
+
+QString PDFAppManageToolGUI::getRegroupCaption() const
+{
+    switch (PDFDocumentAssembly::getRegroupExtent(m_assembly, getSelection()))
+    {
+        case PDFDocumentAssembly::RegroupExtent::AllPages:
+            return tr("Regroup all pages");
+        case PDFDocumentAssembly::RegroupExtent::SelectedGroup:
+            return tr("Regroup the selected group");
+        case PDFDocumentAssembly::RegroupExtent::SelectedItems:
+            return tr("Regroup the selected items");
+    }
+    return QString();
 }
 
 void PDFAppManageToolGUI::openEveryDialog()
@@ -1786,7 +1846,7 @@ void PDFAppManageToolGUI::openEveryDialog()
     {
         return;
     }
-    PDFAppManageNumberDialog* dialog = new PDFAppManageNumberDialog(PDFAppManageNumberDialog::Mode::EveryPages, getSelectedPageCount(), 6, getScrimTarget(), getWindow());
+    PDFAppManageNumberDialog* dialog = new PDFAppManageNumberDialog(PDFAppManageNumberDialog::Mode::EveryPages, getRegroupPageCount(), 6, getScrimTarget(), getWindow());
     connect(dialog, &PDFAppManageNumberDialog::numberChosen, this, &PDFAppManageToolGUI::onEveryChosen);
     showDialog(dialog);
 }
@@ -1804,7 +1864,7 @@ void PDFAppManageToolGUI::openNumbersDialog()
     {
         return;
     }
-    PDFAppManageTextDialog* dialog = new PDFAppManageTextDialog(PDFAppManageTextDialog::Mode::PageNumbers, tr("Regroup at page numbers"), tr("Regroup"), QString(), getSelectedPageCount(), getScrimTarget(), getWindow());
+    PDFAppManageTextDialog* dialog = new PDFAppManageTextDialog(PDFAppManageTextDialog::Mode::PageNumbers, tr("Regroup at page numbers"), tr("Regroup"), QString(), getRegroupPageCount(), getScrimTarget(), getWindow());
     connect(dialog, &PDFAppManageTextDialog::textChosen, this, &PDFAppManageToolGUI::onNumbersChosen);
     showDialog(dialog);
 }
@@ -1813,7 +1873,7 @@ void PDFAppManageToolGUI::onNumbersChosen(const QString& text)
 {
     QString errorMessage;
     PDFDocumentAssembly::RegroupSettings settings;
-    settings.positions = PDFAppManageDialogs::parsePositions(text, getSelectedPageCount(), &errorMessage);
+    settings.positions = PDFAppManageDialogs::parsePositions(text, getRegroupPageCount(), &errorMessage);
     if (!errorMessage.isEmpty())
     {
         showMessage(errorMessage);
@@ -1829,15 +1889,14 @@ void PDFAppManageToolGUI::openBookmarksDialog()
         return;
     }
 
-    // One PDF source in the selection (all items with less than two selected): its bookmarks and
-    // the pages of it in the selection
-    const PDFDocumentAssembly::Selection& selection = getSelection();
+    // One PDF source in the items Regroup works with: its bookmarks and the pages of it in them
+    const PDFDocumentAssembly::Selection selection = PDFDocumentAssembly::getRegroupSelection(m_assembly, getSelection());
     const std::set<QString> selected(selection.cbegin(), selection.cend());
     int input = -2;
     std::vector<PDFInteger> pages;
     for (const PDFDocumentAssembly::Item& item : m_assembly.getItems())
     {
-        if (selection.size() >= 2 && !selected.count(item.id))
+        if (!selected.count(item.id))
         {
             continue;
         }
@@ -2040,7 +2099,7 @@ void PDFAppManageToolGUI::onReplaceFileChosen(const QString& file)
         return;
     }
     m_isChangingList = false;
-    addResults({ { result.id, int(result.refusal) } }, PendingAddition::Kind::ReplacePages, result.id.isEmpty() ? QStringList(PDFAppToolInputList::getRefusalText(result.refusal, result.name)) : QStringList());
+    addResults({ { result.id, int(result.refusal) } }, PendingAddition::Kind::ReplacePages, result.id.isEmpty() ? QStringList(PDFAppToolInputList::getRefusalText(result.refusal, result.name)) : QStringList(), InsertionPlace{ getSelection() });
 }
 
 void PDFAppManageToolGUI::crop(const QMarginsF& margins, bool isSameSource)
@@ -2939,6 +2998,35 @@ void PDFAppManageToolGUI::applyLoadedContent(const PDFAppAssemblyLoadResult& res
     {
         showMessage(refused.join(QStringLiteral(" · ")));
     }
+    if (!result.problems.empty() && !PDFDeferredDeletion::isRetired(this))
+    {
+        showLoadProblems(result);
+    }
+}
+
+void PDFAppManageToolGUI::showLoadProblems(const PDFAppAssemblyLoadResult& result)
+{
+    QStringList lines;
+    const size_t count = qMin(result.problems.size(), size_t(PDFAppManageToolGUIHelper::MAXIMUM_SHOWN_PROBLEMS));
+    for (size_t i = 0; i < count; ++i)
+    {
+        lines << result.problems[i].text.left(1024);
+    }
+    if (result.problems.size() > count)
+    {
+        lines << tr("… and %Ln more", nullptr, int(result.problems.size() - count));
+    }
+
+    PDFMessageBox* dialog = new PDFMessageBox(PDFThemeIcons::Badge::Warning, tr("The assembly was opened with changes"),
+                                              tr("Not everything in %1 could be opened as it was saved:").arg(QFileInfo(result.filePath).fileName()), QDialogButtonBox::Ok, getWindow());
+    dialog->setObjectName(QStringLiteral("manageLoadProblems"));
+    dialog->setDetailedText(lines.join(QLatin1Char('\n')));
+    dialog->setScrimTarget(getScrimTarget());
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    PDFDeferredDeletion::setOwner(dialog, this);
+
+    // Last: the dialog runs from the event loop (open, never exec)
+    dialog->open();
 }
 
 void PDFAppManageToolGUI::openAsAssembly()
@@ -3175,7 +3263,13 @@ QWidget* PDFAppManageToolGUI::createToolActions(QWidget* parent)
         connectRows(Helper::addRows(groupPanel, {
             { "group", tr("Group"), tr("Selected pages become one item"), QStringLiteral("group"), QString() },
             { "ungroup", tr("Ungroup"), tr("One item per page"), QStringLiteral("ungroup"), QString() },
-            { "regroupOddEven", tr("Odd and even pages"), tr("Two groups"), QStringLiteral("interleave"), QString(), true, tr("Regroup the selection into groups") },
+        }));
+
+        // The caption says, what Regroup works with (updateToolbar)
+        groupPanel->addGroupDivider();
+        m_regroupCaption = groupPanel->addGroupCaption(getRegroupCaption());
+        connectRows(Helper::addRows(groupPanel, {
+            { "regroupOddEven", tr("Odd and even pages"), tr("Two groups"), QStringLiteral("interleave"), QString() },
             { "regroupPairs", tr("Page pairs"), tr("Groups of two pages"), QStringLiteral("page-pair"), QString() },
             { "regroupEvery", tr("Every N pages…"), tr("Groups with the same number of pages"), QString(), QStringLiteral("N") },
             { "regroupNumbers", tr("At page numbers…"), tr("A new group starts at each page you enter"), QString(), QStringLiteral("p.") },
@@ -4004,10 +4098,21 @@ bool PDFAppManageToolGUI::eventFilter(QObject* watched, QEvent* event)
                 if (isEditable() && PDFAppFileDrop::hasLocalFiles(dropEvent->mimeData()))
                 {
                     dropEvent->acceptProposedAction();
+                    if (m_canvas)
+                    {
+                        m_canvas->showFileDrop(m_keyWidget->mapToGlobal(dropEvent->position().toPoint()));
+                    }
                     return true;
                 }
                 break;
             }
+
+            case QEvent::DragLeave:
+                if (m_canvas)
+                {
+                    m_canvas->hideFileDrop();
+                }
+                break;
 
             case QEvent::Drop:
             {
@@ -4016,7 +4121,13 @@ bool PDFAppManageToolGUI::eventFilter(QObject* watched, QEvent* event)
                 {
                     // The files are added from the event handler, the last thing
                     dropEvent->acceptProposedAction();
-                    dropFiles(dropEvent->mimeData());
+                    QString beforeItemId;
+                    if (m_canvas)
+                    {
+                        beforeItemId = m_canvas->getFileDropItemId(m_keyWidget->mapToGlobal(dropEvent->position().toPoint()));
+                        m_canvas->hideFileDrop();
+                    }
+                    dropFiles(dropEvent->mimeData(), beforeItemId);
                     return true;
                 }
                 break;
@@ -4227,11 +4338,6 @@ void PDFAppManageToolGUI::onEmptyStateAddDocument(const QString& documentId)
 void PDFAppManageToolGUI::onEmptyStateOpenAssembly()
 {
     openAssemblyFromDialog();
-}
-
-void PDFAppManageToolGUI::onEmptyStateOpenRecent(const QString& filePath)
-{
-    openAssemblyFile(filePath);
 }
 
 void PDFAppManageToolGUI::onParametersChanged(const QString& name)
@@ -5123,6 +5229,11 @@ void PDFAppManageToolGUI::updateToolbar()
             isEnabled = isEnabled && !m_assembly.isEmpty();
         }
         button->setEnabled(isEnabled);
+    }
+
+    if (m_regroupCaption)
+    {
+        m_regroupCaption->setText(getRegroupCaption());
     }
 
     // "Output: One PDF" (387:12589), "Output: One per group" (396:26763)

@@ -44,6 +44,8 @@ list(APPEND PDF4QT_LIBAPP_PAGES_SOURCES
     sources/pages/pdfappaboutpage.h
     sources/pages/pdfappinfowidgets.cpp
     sources/pages/pdfappinfowidgets.h
+    sources/pages/pdfappnoticesdialog.cpp
+    sources/pages/pdfappnoticesdialog.h
     sources/pages/pdfappsponsorpage.cpp
     sources/pages/pdfappsponsorpage.h
     sources/pages/pdfappsupportpage.cpp

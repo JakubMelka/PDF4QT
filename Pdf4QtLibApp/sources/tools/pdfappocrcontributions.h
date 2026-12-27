@@ -153,7 +153,6 @@ public:
 /// The objects of ONE open tool, which a tool contribution attaches to (PDFAppOcrToolContribution)
 struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrToolParts
 {
-    PDFDocumentToolGUI* gui = nullptr;
     PDFAppOcrWorkspace* workspace = nullptr;
     PDFAppOcrCanvasArbiter* arbiter = nullptr;  ///< The arbiter of the canvas (a child of the workspace)
     QWidget* canvas = nullptr;                  ///< The canvas of the tool (PDFAppOcrCanvasPart); nullptr while the feature CanvasImages is not built (the view of the tab shows the page)

@@ -908,18 +908,6 @@ void PDFAppToolPageCanvas::setBottomWidget(QWidget* widget)
     stage->setTexts(getStageTitleLabel(0), { widget, getCaptionLabel(0) }, getStageCount() == 1 ? SINGLE_TEXT_GAP : DOUBLE_TEXT_GAP);
 }
 
-void PDFAppToolPageCanvas::setZoom(PDFAppToolPageStage::Zoom zoom)
-{
-    // The segments write the mode (onZoomIndexChanged)
-    m_zoomControl->setCurrentIndex(zoom == PDFAppToolPageStage::Zoom::Fit ? 0 : 1);
-    onZoomIndexChanged(m_zoomControl->getCurrentIndex());
-}
-
-PDFAppToolPageStage::Zoom PDFAppToolPageCanvas::getZoom() const
-{
-    return m_zoomControl && m_zoomControl->getCurrentIndex() == 1 ? PDFAppToolPageStage::Zoom::Actual : PDFAppToolPageStage::Zoom::Fit;
-}
-
 PDFAppToolPageStage* PDFAppToolPageCanvas::getStage(int index) const
 {
     return index >= 0 && size_t(index) < m_stages.size() ? m_stages[size_t(index)].data() : nullptr;

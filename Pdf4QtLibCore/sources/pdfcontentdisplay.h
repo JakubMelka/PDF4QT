@@ -318,7 +318,6 @@ struct PDFContentDisplayShading
     {
         Done,
         NotShading,         ///< Neither a Shading node nor a node painted with a shading pattern; or the container or the document is missing
-        NotImplemented,     ///< Not returned any more (every type is drawn since the fix package FX1 of stage E1); kept for the callers
         TooLarge,           ///< A mesh above MAXIMUM_MESH_TRIANGLES (refused while it is meshed, before it is painted), or no picture fits the limit of pixels
         Failed,             ///< The shading cannot be read or meshed (\p errorText), or the extent of its picture is empty
         Canceled
@@ -372,7 +371,6 @@ struct PDFContentDisplayTilingCell
     {
         Done,
         NotTilingPattern,   ///< The node is not painted with a tiling pattern; or the container or the document is missing
-        NotImplemented,
         TooLarge,
         Failed,
         Canceled

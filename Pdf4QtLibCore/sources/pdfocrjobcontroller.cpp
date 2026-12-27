@@ -103,7 +103,6 @@ bool PDFOCRJobController::start(PDFOCRJobDescription description, int* generatio
     job->environment = m_environment;
     job->generation = ++m_generation;
     job->cancelToken = std::make_shared<PDFOCRCancelToken>();
-    job->summary.generation = job->generation;
     job->summary.totalPages = int(job->description.pages.size());
     job->timer.start();
 
@@ -217,13 +216,11 @@ PDFOCRJobController::Progress PDFOCRJobController::getProgress() const
         return progress;
     }
 
-    progress.generation = m_job->generation;
     progress.isRunning = isRunning();
     progress.isStopping = progress.isRunning && m_job->stopRequested.load(std::memory_order_acquire);
     progress.totalPages = m_job->summary.totalPages;
     progress.finishedPages = m_job->finishedPages;
     progress.failedPages = m_job->summary.errorPages;
-    progress.elapsedMilliseconds = progress.isRunning ? m_job->timer.elapsed() : m_job->summary.elapsedMilliseconds;
     progress.workerCount = m_job->summary.workerCount;
     progress.activePages.reserve(m_job->inProgress.size());
     for (PDFInteger pageIndex : m_job->inProgress)
@@ -250,12 +247,6 @@ std::vector<PDFInteger> PDFOCRJobController::getPendingPages() const
         }
     }
     return result;
-}
-
-bool PDFOCRJobController::isPageInProgress(PDFInteger pageIndex) const
-{
-    QMutexLocker lock(&m_mutex);
-    return m_job && isRunning() && m_job->inProgress.count(pageIndex) > 0;
 }
 
 bool PDFOCRJobController::isPagePending(PDFInteger pageIndex) const
@@ -1021,15 +1012,9 @@ PDFOCRPageResult PDFOCRJobController::processPage(Job& job, const PDFOCRPageTask
             {
                 total = int((100 * currentRectangle + qBound(0, percent, 100)) / rectangleCount);
             }
-            {
-                // The value for a reader, which polls (getProgress)
-                QMutexLocker lock(&m_mutex);
-                job.pagePercent[task.pageIndex] = total;
-            }
-            {
-                PDFThreadAnnotations::TransportScope transportScope; // queued, see finishPage
-                Q_EMIT pageProgress(job.generation, task.pageIndex, total);
-            }
+            // The value for a reader, which polls (getProgress)
+            QMutexLocker lock(&m_mutex);
+            job.pagePercent[task.pageIndex] = total;
         };
 
         PDFOCRRecognitionOutput output = engine->recognize(input, operationControl, progressCallback);

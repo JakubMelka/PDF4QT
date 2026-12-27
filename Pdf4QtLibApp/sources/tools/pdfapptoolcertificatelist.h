@@ -255,9 +255,6 @@ public:
     /// The row of the index of getCertificates (tests), nullptr = none
     PDFTileRow* getRow(size_t index) const;
 
-    /// The caption of the card ("Certificate"; the confirmation of MCP may name it otherwise)
-    void setCaption(const QString& caption);
-
     using Usage = PDFAppToolCertificateUsage;
 
     /// What the certificates are for (default Encryption; Sign with Certificate sets Signing - plan of
@@ -360,9 +357,6 @@ public:
     /// Reads the list again (a file created, imported or removed outside); the choice stays
     void refresh();
 
-    /// Chooses the row of the file (as a click; emits stateChanged)
-    void choose(const QString& filePath);
-
     /// Opens Create a self-signed certificate (436:10081) / the file dialog and the import of a
     /// .pfx file (436:11538); nothing in portable mode (isCreationAvailable)
     void openCreateDialog();
@@ -398,8 +392,6 @@ public:
     PDFLabel* getPasswordLabel() const;
     PDFAppToolCallout* getCopyCallout() const;
     PDFAppToolCallout* getRestrictionCallout() const;
-    QToolButton* getCreateButton() const;
-    QToolButton* getImportButton() const;
     PDFAppCertificateCreateDialog* getCreateDialog() const;
     PDFAppCertificateImportDialog* getImportDialog() const;
 

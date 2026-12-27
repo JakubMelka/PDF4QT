@@ -92,23 +92,6 @@ public:
     QString language;
 };
 
-/// Result of the search in the manual
-class PDF4QTLIBAPPSHARED_EXPORT PDFAppHelpMatch
-{
-public:
-    /// The topic (pointer into the catalog)
-    const PDFAppHelpTopic* topic = nullptr;
-
-    /// Anchor of the matched heading (empty = the topic itself)
-    QString anchor;
-
-    /// Text of the match (the title of the topic or the matched heading)
-    QString text;
-
-    /// Higher is better (title > heading > keyword > summary > text)
-    int score = 0;
-};
-
 /// The user manual /help (Markdown files :/help/<topic>.md, translations
 /// <topic>.<language>.md with the fallbacks pt_BR -> pt -> English as the What's
 /// New files). The resources do not change while the application runs, so the
@@ -116,8 +99,7 @@ public:
 /// category (getCategories) and by their order.
 ///
 /// API for the global search: getTopics (id, title, summary, keywords, headings
-/// with anchors), search (scored matches of a text), getRoute (route of a topic and
-/// of an anchor).
+/// with anchors), getRoute (route of a topic and of an anchor).
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppHelpCatalog
 {
 public:
@@ -178,10 +160,6 @@ public:
 
     /// Route of the topic, with the anchor of a heading ("/help/settings#storage")
     static QString getRoute(const QString& id, const QString& anchor = QString());
-
-    /// Topics and headings, which contain all words of the text (case insensitive),
-    /// sorted by the score
-    std::vector<PDFAppHelpMatch> search(const QString& text) const;
 
     /// Errors of the files of the last load
     const QStringList& getErrors() const { return m_errors; }

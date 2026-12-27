@@ -57,7 +57,6 @@ public:
     virtual std::vector<PDFInteger> getCurrentPages() const = 0;
 
     /// Runs event on this widget
-    virtual bool doEvent(QEvent* event) = 0;
 };
 
 class PDF4QTLIBWIDGETSSHARED_EXPORT PDFWidget : public QWidget
@@ -127,11 +126,7 @@ public:
     void removeInputInterface(IDrawWidgetInputInterface* inputInterface);
     void addInputInterface(IDrawWidgetInputInterface* inputInterface);
 
-    /// Returns true, if any scene is active
-    bool isAnySceneActive(PDFPageContentScene* sceneToSkip) const;
-
 signals:
-    void sceneActivityChanged();
     void pageRenderingErrorsChanged(pdf::PDFInteger pageIndex, int errorsCount);
 
 protected:
@@ -140,11 +135,11 @@ protected:
 private:
     void onRenderingError(PDFInteger pageIndex, const QList<PDFRenderError>& errors);
     void onPageImageChanged(bool all, const std::vector<PDFInteger>& pages);
-    void onSceneActiveStateChanged(bool);
     void onActiveToolChanged();
 
     const PDFCMSManager* m_cmsManager;
     PDFToolManager* m_toolManager;
+    QMetaObject::Connection m_activeToolConnection;
     PDFWidgetAnnotationManager* m_annotationManager;
     PDFWidgetFormManager* m_formManager;
     IDrawWidget* m_drawWidget;
@@ -153,7 +148,6 @@ private:
     PDFDrawWidgetProxy* m_proxy;
     PageRenderingErrors m_pageRenderingErrors;
     std::vector<IDrawWidgetInputInterface*> m_inputInterfaces;
-    std::vector<PDFPageContentScene*> m_scenes;
     RendererEngine m_rendererEngine;
 };
 
@@ -184,7 +178,6 @@ public:
 
     virtual QSize minimumSizeHint() const override;
     virtual QWidget* getWidget() override { return this; }
-    virtual bool doEvent(QEvent* event) override { return this->event(event); }
 
     /// Shows the cursor of the current state: the cursor of an own operation of the
     /// widget (dragging of the page - closed hand, automatic scrolling) wins, otherwise

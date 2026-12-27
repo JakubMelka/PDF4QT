@@ -411,12 +411,6 @@ public:
     const std::map<PDFObjectReference, PDFContentLayerContentMode>& getDeletedLayers() const { return m_deletedLayers; }
     bool isDeleted(PDFObjectReference reference) const { return m_deletedLayers.count(reference) > 0; }
 
-    /// What the reading found wrong (translated; shown by nobody in this stage, for the tests and the log)
-    const std::vector<QString>& getIssues() const { return m_issues; }
-
-    /// The number the next new layer gets (PDFContentLayer::newIndex)
-    PDFInteger getNextNewIndex() const { return m_nextNewIndex; }
-
     /// The name of a layer in a script (the head of this file); "none" for a reference, which is not valid
     QString getLayerText(PDFObjectReference reference) const;
 
@@ -457,7 +451,6 @@ private:
     std::map<PDFObjectReference, size_t> m_layerIndex;  ///< The index of a layer of m_layers by its reference
     std::vector<PDFContentLayerOrderItem> m_order;
     std::map<PDFObjectReference, PDFContentLayerContentMode> m_deletedLayers;
-    std::vector<QString> m_issues;
     PDFInteger m_nextNewIndex = 1;
     bool m_hasProperties = false;
     bool m_isComplete = true;
@@ -580,7 +573,6 @@ public:
         bool isLayer = false;                   ///< A group of the model
         bool isMembership = false;              ///< A membership dictionary (/Type /OCMD) or anything else, which is no group of the model
         bool isOfXObject = false;               ///< Given by /OC of the XObject of the node
-        bool isDeleted = false;                 ///< A layer deleted in this session (PDFContentLayersModel::isDeleted)
     };
 
     /// The layer of a node (the head of this file, "The layer of a node"); no layer for an unknown node

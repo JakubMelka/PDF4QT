@@ -166,7 +166,6 @@ public:
     PDFUpdateStatus getStatus() const;
 
     /// Address of the request (tests: a loopback server)
-    QUrl getUrl() const { return m_url; }
     void setUrl(const QUrl& url) { m_url = url; }
 
     /// Clock in milliseconds since the epoch (tests); an empty function = the real clock

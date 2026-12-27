@@ -56,20 +56,16 @@
 #include <set>
 #include <vector>
 
-class QPushButton;
 class QToolButton;
 
 namespace pdf
 {
 
-class PDFAppAccessibleCheck;
 class PDFAppCancelFlag;
 class PDFAppMeasurePresetsDialog;
 class PDFAppMeasureScaleDialog;
 class PDFAppParagraph;
-class PDFAppSettingControl;
 class PDFAppToolCallout;
-class PDFAppToolCard;
 class PDFAppToolEnumMenu;
 class PDFAppToolPanelHeader;
 class PDFAppToolPanelPopup;
@@ -376,10 +372,7 @@ public:
     PDFTextLink* getOwnerPasswordLink() const { return m_ownerPasswordLink.data(); }
     PDFLabel* getScaleRatioLabel() const { return m_scaleRatio.data(); }
     PDFLabel* getScaleSubtitleLabel() const { return m_scaleSubtitle.data(); }
-    PDFLabel* getDefaultScaleLabel() const { return m_defaultScale.data(); }
     PDFComboBox* getFontBox() const { return m_fontBox.data(); }
-    PDFColorSwatchRow* getTextColorRow() const { return m_textColorRow.data(); }
-    PDFColorSwatchRow* getBackgroundColorRow() const { return m_backgroundColorRow.data(); }
     PDFAppMeasureOverlay* getOverlay() const { return m_overlay.data(); }
 
     // ------------------------------------------------------------- dialogs
@@ -395,7 +388,6 @@ public:
     PDFAppMeasureScaleDialog* openCalibrationDialog(PDFReal length);
     PDFAppMeasureScaleDialog* getScaleDialog() const { return m_scaleDialog.data(); }
     PDFAppMeasureScaleDialog* getCalibrationDialog() const { return m_calibrationDialog.data(); }
-    PDFAppMeasurePresetsDialog* getPresetsDialog() const { return m_presetsDialog.data(); }
     PDFMessageBox* getZeroLengthDialog() const { return m_zeroLengthDialog.data(); }
 
     /// The question after Save and Close, which could not store all measurements (askIncompleteClose)

@@ -132,14 +132,6 @@ public:
     /// \returns Unicode string or string converted to percentage representation
     static QString convertSmartFromByteStringToRepresentableQString(const QByteArray& stream);
 
-    /// Returns all characters of the given encoding
-    /// \param encoding Encoding
-    /// \returns All characters reprezentable by encoding.
-    static QString getEncodingCharacters(Encoding encoding);
-
-    /// Returns all printable characters
-    static QByteArray getPrintableCharacters();
-
     /// The glyph name of a code of an encoding of the Latin character set by ISO 32000-2, Annex D.2
     /// (Table D.2): StandardEncoding, MacRomanEncoding and WinAnsiEncoding, with the duplicate codes
     /// of its notes 5 and 6 (space at 312 in MacRomanEncoding and at 240 in WinAnsiEncoding, hyphen at

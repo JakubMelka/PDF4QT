@@ -52,10 +52,6 @@ public:
 
     static PDFObject replaceReferences(const PDFObject& object, const std::map<PDFObjectReference, PDFObjectReference>& referenceMapping);
 
-    /// Returns name for object type
-    /// \param type Type
-    static QString getObjectTypeName(PDFObject::Type type);
-
     /// Returns a builder with a copy of the dictionary of the object (a reference is
     /// dereferenced), or an empty builder, if the object is not a dictionary.
     /// \param storage Storage
@@ -191,7 +187,7 @@ private:
 };
 
 /// Classifies the objects of a document by their function (plan of step 7 of phase 2, 4.2; Document
-/// Statistics, the views of Object Inspector, the old ObjectInspectorPlugin and PdfTool `statistics`).
+/// Statistics, the views of Object Inspector and PdfTool `statistics`).
 ///
 /// Two results:
 ///  - the roots of a class (getObjectsByType, hasType): the objects, which are used directly as such - the

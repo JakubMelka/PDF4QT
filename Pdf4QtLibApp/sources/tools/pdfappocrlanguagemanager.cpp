@@ -1469,11 +1469,6 @@ void PDFAppOcrLanguageManagerDialog::onRequesterDeleted()
     }
 }
 
-void PDFAppOcrLanguageManagerDialog::refresh()
-{
-    rebuildRows();
-}
-
 void PDFAppOcrLanguageManagerDialog::rebuildRows()
 {
     if (!m_model || PDFDeferredDeletion::isRetired(this))

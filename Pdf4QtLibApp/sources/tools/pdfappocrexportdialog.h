@@ -209,7 +209,6 @@ public:
     QWidget* getErrorRow() const { return m_errorRow.data(); }
     PDFAppParagraph* getErrorText() const;
     QWidget* getFolderErrorRow() const { return m_folderErrorRow.data(); }
-    PDFAppParagraph* getFolderErrorText() const;
     PDFLabel* getProgressLabel() const;
 
 protected:

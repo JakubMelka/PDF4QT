@@ -24,8 +24,11 @@
 #define PDFAPPPATHS_H
 
 #include "pdfappglobal.h"
+#include "pdfappcommandline.h"
 
 #include <QString>
+
+#include <optional>
 
 namespace pdf
 {
@@ -39,8 +42,25 @@ public:
 
     /// Local (not roaming) data folder of the user: AppLocalDataLocation.
     /// The environment variable PDF4QT_APP_DATA_DIRECTORY
-    /// replaces it (tests, a second profile).
+    /// replaces it (tests, a second profile), so does the option --config.
     static QString getDataDirectory();
+
+    /// Sets the folder of all data of the application (--config; main, once at the start,
+    /// before the first use of a path and before any thread). It writes the environment
+    /// variable PDF4QT_APP_DATA_DIRECTORY, so the option wins over the variable and every
+    /// process started from the application (a file opened by the system in PDF4QT) keeps
+    /// the folder. The folder is created, when it does not exist, and a file is written
+    /// into it and removed. The portable mode writes nothing: the folder is neither created
+    /// nor tested, only its certificates are read.
+    /// \returns the error, nothing is set then (std::nullopt = the folder is set)
+    static std::optional<PDFAppCommandLineError> setDataDirectory(const QString& directory, bool isPortable);
+
+    /// Identity of the folder of the data for the name, by which the instances find each
+    /// other: empty for the normal folder of the user (also when it is given explicitly).
+    /// The same folder written in another way (a link, "..", a trailing separator, an
+    /// 8.3 name and the case of letters on Windows) has the same identity, also before
+    /// the folder exists.
+    static QString getDataDirectoryIdentity();
 
     /// File of the database of the schema version of the application:
     /// <data>/pdf4qt-<schema>.db (owner decision O19, PDFDatabaseFiles). The
@@ -50,14 +70,16 @@ public:
 
     /// Folder of the logs: Linux (and other Unix systems except macOS) the state
     /// directory of XDG (StateLocation/logs, ~/.local/state/...), elsewhere
-    /// <data>/logs. With PDF4QT_APP_DATA_DIRECTORY it is <data>/logs.
+    /// <data>/logs. With PDF4QT_APP_DATA_DIRECTORY it is <data>/logs (the normal folder
+    /// of the user given explicitly is the profile of the user, not another one).
     static QString getLogDirectory();
 
     /// Folder of the digital IDs (.pfx) of the application: empty = the folder of the
     /// user account, PDFCertificateManager::getCertificateDirectory (the roaming data of
     /// PDF4QT, also in the portable mode, which has no data folder). With
     /// PDF4QT_APP_DATA_DIRECTORY (a second profile, tests) it is <data>/certificates,
-    /// so such a profile never writes into the certificates of the user.
+    /// so such a profile never writes into the certificates of the user. The normal folder
+    /// given explicitly is the profile of the user with the certificates of the user.
     static QString getCertificateDirectory();
 
     /// Sets the certificate folders of the application (main, once at the start, before

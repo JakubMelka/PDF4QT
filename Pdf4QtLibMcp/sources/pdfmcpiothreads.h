@@ -82,9 +82,6 @@ public:
     /// Closes every connection and joins the threads
     void stop();
 
-    int getThreadCount() const { return int(m_threads.size()); }
-    bool isRunning() const { return !m_threads.empty(); }
-
 private:
     std::vector<QThread*> m_threads;
     std::vector<PDFMcpIoWorker*> m_workers;

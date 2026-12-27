@@ -50,7 +50,6 @@ class QTimer;
 
 namespace pdf
 {
-class PDFProgress;
 class PDFWidget;
 class PDFCMSManager;
 class PDFTextLayoutGetter;
@@ -141,6 +140,12 @@ public:
     /// any page on the screen will fit this bounding box, regardless of mode (single/two columns, etc.).
     QSizeF getReferenceBoundingBox() const;
 
+    /// Returns the size (in millimeters), which the zoom modes fit, when the page is shown: the size of the page,
+    /// in the layouts of two pages (and two columns) the size of its whole pair with the gap between the pages.
+    /// A page alone in its pair (a cover, the last page) counts as a pair of two such pages, so it has the same
+    /// zoom as its neighbors. Returns invalid size, if the page is not in the layout.
+    QSizeF getFitSize(PDFInteger pageIndex) const;
+
     /// Returns page rotation
     PageRotation getPageRotation() const { return m_pageRotation; }
 
@@ -158,8 +163,6 @@ public:
 
 signals:
     void drawSpaceChanged();
-    void repaintNeeded();
-    void pageImageChanged(bool all, const std::vector<PDFInteger>& pages);
 
 private:
     /// Recalculates the draw space. Preserves setted page rotation.
@@ -198,11 +201,11 @@ private:
 };
 
 /// Colors of the view of a document, which are not colors of the document: the
-/// canvas around the pages and the selection inside of the form fields. An
-/// application sets them by PDFDrawWidgetProxy::setViewColors (the new application
-/// takes them from its theme). Without them the view keeps the colors of the old
-/// applications: the canvas gray of PDFWidgetUtils::isDarkTheme and the selection
-/// colors of the palette of the application.
+/// canvas around the pages, the selection inside of the form fields and the markers of
+/// the annotations and of the tools. The application sets them by
+/// PDFDrawWidgetProxy::setViewColors from its theme; they are the colors of the screen,
+/// never adjusted by the color mode of the pages. A view without them has the colors of
+/// getDefaultColors.
 struct PDF4QTLIBWIDGETSSHARED_EXPORT PDFViewColors
 {
     /// Background around the pages
@@ -214,67 +217,55 @@ struct PDF4QTLIBWIDGETSSHARED_EXPORT PDFViewColors
     /// Selected text of a form field
     QColor selectionText;
 
-    /// Colors of the selection of annotations (PDFWidgetAnnotationManager). The
-    /// defaults are the colors of the old applications, so a view, which sets only
-    /// the colors above, keeps them.
+    // Colors of the selection of annotations (PDFWidgetAnnotationManager)
 
     /// Frames of the selected and of the hovered annotation, the selection frame,
-    /// the outline of the resize and rotation handles (its fill is 12 % of it)
+    /// the outline of the resize and rotation handles (its fill is 6 % of it)
     QColor annotationSelection = QColor(0, 120, 215);
 
-    /// Fill of the resize and rotation handles, outline of the point handles
+    /// Fill of the handles and of the lock badge
     QColor annotationHandle = QColor(Qt::white);
 
-    /// Point handles (vertices of a polygon, ends of a line, ...) and the shape of a dragged point
+    /// Outline of the point handles (vertices of a polygon, ends of a line, ...), the shape of
+    /// a dragged point, the snap points of the pick tools
     QColor annotationPoint = QColor(220, 0, 0);
 
-    /// Fill of the point handle under the cursor / dragged
-    QColor annotationPointActive = QColor(Qt::white);
-
-    /// Rubber band selecting the annotations (its fill is 12 % of it)
+    /// Rubber band selecting the annotations (its fill is 8 % of it)
     QColor rubberBand = QColor(0, 120, 215);
 
     /// Marker of the place, to which a dragged handle / point / annotation snaps
     QColor snapMarker = QColor(0, 160, 0);
 
-    /// Badge of a selected or hovered locked annotation (flags Locked / ReadOnly).
-    /// An invalid color (the default) draws no badge, as in the old applications.
-    QColor lockBadge;
+    /// Padlock of the badge of a selected or hovered locked annotation (flags Locked / ReadOnly)
+    QColor lockBadge = QColor(Qt::darkGray);
 
     /// Cross of the pick tools (the point of a created shape, the target of a link).
-    /// An invalid color (the default) draws the cross of the old applications (white in
-    /// the difference composition mode).
+    /// An invalid color (the default) draws the cross in the difference composition mode.
     QColor pickCross;
 
-    /// Outline of the lock badge and the dashed frame of a selected locked annotation in the look
-    /// of the design (PDFWidgetAnnotationManager::setDesignSelectionLook); an invalid color (the
-    /// default) takes the color of the lock badge
-    QColor lockBadgeBorder;
+    /// Outline of the lock badge and the dashed frame of a selected locked annotation
+    QColor lockBadgeBorder = QColor(Qt::darkGray);
 
     /// Text, fill and outline of the box with the numbers of a drag (the length and the angle
-    /// of a dragged point, the size of a resized selection) in the look of the design
-    /// (PDFWidgetAnnotationManager::setDesignSelectionLook); invalid text or fill (the
-    /// default) = the box of the old applications
-    QColor infoText;
-    QColor infoBackground;
-    QColor infoBorder;
+    /// of a dragged point, the size of a resized selection)
+    QColor infoText = QColor(Qt::black);
+    QColor infoBackground = QColor(Qt::white);
+    QColor infoBorder = QColor(Qt::darkGray);
 
-    /// Shadow of the box with the numbers of a drag in the look of the design (0 / 4 / 16 of
-    /// drag-tooltip 1017:18217); an invalid color (the default) draws no shadow
+    /// Shadow of the box with the numbers of a drag (0 / 4 / 16 of drag-tooltip 1017:18217);
+    /// an invalid color (the default) draws no shadow
     QColor infoShadow;
 
-    /// Outline and shadow (0 / 4 / 16) of the circle of the magnifier (PDFMagnifierTool) in
-    /// the look of the design (magnifier 1234:164735); an invalid outline (the default) draws
-    /// the white line in the difference composition mode of the old applications, an invalid
-    /// shadow draws no shadow
-    QColor magnifierBorder;
+    /// Outline and shadow (0 / 4 / 16) of the circle of the magnifier (PDFMagnifierTool,
+    /// magnifier 1234:164735); an invalid shadow (the default) draws no shadow
+    QColor magnifierBorder = QColor(Qt::darkGray);
     QColor magnifierShadow;
 
     bool operator==(const PDFViewColors&) const = default;
 
-    /// Colors of the old applications (canvas gray of the dark / light theme,
-    /// highlight colors of the palette of the application)
-    // TODO(remove-old-apps): the default colors go - the new application always sets the colors of its theme (setViewColors)
+    /// Colors of a view without setViewColors (no view of the application): the canvas is a
+    /// gray of the color scheme of the system, the selection of a text has the highlight
+    /// colors of the palette
     static PDFViewColors getDefaultColors();
 
     /// Colors for drawing of a form field: the colors of the proxy of the form
@@ -284,10 +275,9 @@ struct PDF4QTLIBWIDGETSSHARED_EXPORT PDFViewColors
 
 /// Decoration of the pages of a view: a margin of the canvas around the pages
 /// and a shadow below each page. An application turns it on by
-/// PDFDrawWidgetProxy::setPageDecoration (the new application takes the values
-/// from its design and the color of the shadow from its theme). The default
-/// decoration is off - no margin and no shadow, as in the old applications.
-// TODO(remove-old-apps): the decoration of the design becomes the default - the off state of the old applications goes
+/// PDFDrawWidgetProxy::setPageDecoration (it takes the values from its design and the
+/// color of the shadow from its theme). The default decoration is off - no margin
+/// and no shadow, as the presentation and Compare Documents show the pages.
 struct PDF4QTLIBWIDGETSSHARED_EXPORT PDFPageDecoration
 {
     /// Margin of the canvas around the pages [pixels of the widget]. The fit
@@ -398,11 +388,6 @@ public:
         FitHeight
     };
 
-    /// Calculates zoom using given hint (i.e. to fill whole space, fill vertical,
-    /// or fill horizontal).
-    /// \param hint Zoom hint type
-    PDFReal getZoomHint(ZoomHint hint) const;
-
     /// Returns the fit, which the zoom follows (the zoom is computed again, when
     /// the widget or the layout changes), std::nullopt for a custom zoom
     std::optional<ZoomHint> getZoomFitHint() const;
@@ -490,8 +475,6 @@ public:
     const PDFMeshQualitySettings& getMeshQualitySettings() const { return m_meshQualitySettings; }
     PDFAsynchronousPageCompiler* getCompiler() const { return m_compiler; }
     const PDFCMSManager* getCMSManager() const;
-    PDFProgress* getProgress() const { return m_progress; }
-    void setProgress(PDFProgress* progress) { m_progress = progress; }
     PDFAsynchronousTextLayoutCompiler* getTextLayoutCompiler() const { return m_textLayoutCompiler; }
     PDFWidget* getWidget() const { return m_widget; }
     RendererEngine getRendererEngine() const { return m_rendererEngine; }
@@ -514,15 +497,8 @@ public:
     /// Sets the colors of the view (canvas, selection of form fields); repaints
     void setViewColors(const PDFViewColors& colors);
 
-    /// Removes the colors set by setViewColors (the default colors are used)
-    void resetViewColors();
-
     /// Colors of the view: the colors of setViewColors, or the default colors
     PDFViewColors getViewColors() const;
-
-    /// Returns true, if the colors are set by setViewColors (colors of the theme of the
-    /// application - the markers drawn by them are not adjusted by the color mode of the pages)
-    bool hasViewColors() const { return m_viewColors.has_value(); }
 
     /// Sets the decoration of the pages (margin around the pages, shadow below
     /// them). Values out of their limits are bounded (the margin to 0 - 512
@@ -796,9 +772,6 @@ private:
     /// independent on the zoom, so the downscaled images cannot be stored in them;
     /// this cache is not counted into the memory limit of their cache either.
     PDFScaledImageCache m_scaledImageCache;
-
-    /// Progress
-    PDFProgress* m_progress;
 
     /// Cache clear timer
     QTimer* m_cacheClearTimer;

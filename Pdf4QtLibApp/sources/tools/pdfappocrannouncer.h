@@ -100,8 +100,7 @@ public:
     /// to be forgotten
     bool isWorkWanted() const;
 
-    /// The last text sent and the number of the events sent (tests)
-    const QString& getLastText() const { return m_lastText; }
+    /// The number of the events sent (tests)
     int getEventCount() const { return m_eventCount; }
 
 private:
@@ -109,7 +108,6 @@ private:
 
     QPointer<QWidget> m_widget;
     QStringList m_texts;
-    QString m_lastText;
     int m_progressStep = 0;         ///< The last told step (1 = 10 %)
     int m_eventCount = 0;
     bool m_isTurnQueued = false;

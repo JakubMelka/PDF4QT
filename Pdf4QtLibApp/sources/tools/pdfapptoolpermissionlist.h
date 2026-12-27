@@ -66,13 +66,8 @@ public:
     explicit PDFAppToolPermissionList(Layout layout, QWidget* parent);
     virtual ~PDFAppToolPermissionList() override;
 
-    Layout getLayout() const { return m_layout; }
-
     /// Shows the values of the permission parameters (a preset, Undo, Redo); emits nothing
     void setValues(const QVariantMap& values);
-
-    /// The shown values of the permission parameters
-    QVariantMap getValues() const;
 
     /// The allowed actions of PERMISSION_COUNT, the accessibility included ("3 of 8 actions")
     int getAllowedCount() const;

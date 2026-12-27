@@ -38,7 +38,7 @@ class PDFDocument;
 
 /// The pages of the bookmarks of a document as the places, where a new file or group starts
 /// (plan of step 3 of phase 2, 4.3, 5.6): Split At bookmarks (383:6771), Manage Pages By
-/// bookmarks, PageMaster.
+/// bookmarks.
 ///
 /// The outline (ISO 32000-2, 12.3.3) is read raw by one PDFObjectWalk for the whole walk (an
 /// item is read once, also when more items lead to it - a hostile outline, whose /First or

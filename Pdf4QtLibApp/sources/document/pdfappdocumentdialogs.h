@@ -91,7 +91,6 @@ public:
     /// Open without attachments (owner answer Q5.9 c, R5-8; no frame): shown for a file, whose
     /// encryption covers only its embedded files (PDFAppDocumentLoader::isEmbeddedFilesOnlyEncryption)
     QPushButton* getWithoutAttachmentsButton() const { return m_withoutAttachmentsButton; }
-    PDFLabel* getWithoutAttachmentsHint() const { return m_withoutAttachmentsHint; }
 
 Q_SIGNALS:
     /// The user has entered the password (Open document, Enter)

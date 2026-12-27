@@ -17,7 +17,7 @@ permissions:
 
 env:
   QT_VERSION: '6.11.3'
-  QT_MODULES: 'qtspeech qtmultimedia'
+  QT_MODULES: 'qtspeech qtmultimedia qtimageformats'
 
 jobs:
   build:
@@ -42,7 +42,7 @@ jobs:
             # Directory of the installed Qt under qt/Qt/<version>
             qt-arch-dir: gcc_64
             aqtsource: ''
-            cmake-args: -DPDF4QT_INSTALL_QT_DEPENDENCIES=OFF -DPDF4QT_SCANNER_REQUIRED=ON
+            cmake-args: -DPDF4QT_INSTALL_QT_DEPENDENCIES=OFF -DPDF4QT_OCR_REQUIRED=ON -DPDF4QT_SCANNER_REQUIRED=ON
           - name: Windows
             os: windows-latest
             triplet: x64-windows-release
@@ -229,17 +229,17 @@ jobs:
           cmake --install build --config Release
 
       # Issue #436: the Linux libraries must not export the symbols of the statically linked dependencies
-      # (they would interpose the system libraries), the Windows package must contain the TLS backend of Qt
+      # (they would interpose the system libraries); the Windows package has every library, plugin and license
+      # text, also the TLS backend of Qt
       - name: Check package
         working-directory: pdf4qt/build
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
-            files="$(find install/usr/lib -maxdepth 2 -type f \( -name 'libPdf4Qt*.so*' -o -path '*/pdf4qt/*.so*' \) | sort | paste -sd ';')"
+            files="$(find install/usr/lib -maxdepth 1 -type f -name 'libPdf4Qt*.so*' | sort | paste -sd ';')"
             if [ -z "$files" ]; then echo "::error::No library of PDF4QT was found in install/usr/lib"; exit 1; fi
             cmake -DFILES="$files" -P ../cmake/CheckExportedSymbols.cmake
+            cmake -DPREFIX=install/usr -P ../cmake/CheckLinuxPackage.cmake
+            install/usr/bin/PDF4QT --version
           elif [ "$RUNNER_OS" = "Windows" ]; then
-            if [ ! -f install/usr/bin/tls/qschannelbackend.dll ]; then
-              echo "::error::The TLS backend of Qt (tls/qschannelbackend.dll) is missing in the package"
-              exit 1
-            fi
+            python ../WixInstaller/check_package.py install/usr/bin
           fi

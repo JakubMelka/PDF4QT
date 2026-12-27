@@ -106,9 +106,6 @@ public:
     /// The open dialog (nullptr without one or after the answer)
     PDFAppDocumentChoiceDialog* getDialog() const;
 
-    /// The answer has been delivered or is on its way
-    bool isAnswered() const { return m_isAnswered; }
-
     /// The object names of the dialog and of its buttons (tests, accessibility)
     static constexpr const char* DIALOG_NAME = "prepareLayerQuestion";
     static constexpr const char* CANCEL_NAME = "prepareLayerCancel";

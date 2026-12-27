@@ -2955,9 +2955,6 @@ public:
                                           const PDFOptionalContentActivity* activity,
                                           const PDFOperationControl* control);
 
-    /// Paints the cell; an uncolored cell (/PaintType 2) in \p color (ISO 32000-2, 8.7.3.3)
-    void paintCell(const PDFTilingPattern& pattern, const QColor& color);
-
     /// The cell with the content and the resources given (the cell of an edit session, F1) instead of those of the
     /// pattern; the box, the paint type and the rest are of the pattern
     void paintCell(const PDFTilingPattern& pattern, const QColor& color, const PDFObject& resources, const QByteArray& content);
@@ -2976,11 +2973,6 @@ PDFContentDisplayCellPainter::PDFContentDisplayCellPainter(QPainter* painter,
                patternToImage, page, document, fontCache, iccProfileCache, cms, activity, PDFMeshQualitySettings())
 {
     setOperationControl(control);
-}
-
-void PDFContentDisplayCellPainter::paintCell(const PDFTilingPattern& pattern, const QColor& color)
-{
-    paintCell(pattern, color, pattern.getResources(), pattern.getContent());
 }
 
 void PDFContentDisplayCellPainter::paintCell(const PDFTilingPattern& pattern, const QColor& color, const PDFObject& resources, const QByteArray& content)

@@ -413,7 +413,7 @@ private Q_SLOTS:
     void addImageFrame();
     void addImageEmptyAndRules();
     void addImageRunToDialog();
-    void builderElements();
+    void panelElements();
     void tileDelegateMarks();
     void themesDirectionAndScale();
     void languageChange();
@@ -1147,7 +1147,8 @@ void AppToolInsertTest::addImageDividesHeight()
     }
     gui->addFiles(files.mid(0, 2));
     QVERIFY(H::waitLoaded(gui->getSourceList()));
-    QVERIFY(isPanelFilled());
+    // The layout of the panel follows the last image from the event loop
+    QTRY_VERIFY(isPanelFilled());
     QVERIFY(!images->verticalScrollBar()->isVisible());
     QVERIFY(H::inWindow(gui->getImagesPanel()->getRows()[1]).bottom() <= H::inWindow(images).bottom());
     QVERIFY(strip->height() > 800);
@@ -1156,7 +1157,7 @@ void AppToolInsertTest::addImageDividesHeight()
     gui->addFiles(files.mid(2));
     QVERIFY(H::waitLoaded(gui->getSourceList()));
     QCOMPARE(gui->getImagesPanel()->getRows().size(), size_t(100));
-    QVERIFY(isPanelFilled());
+    QTRY_VERIFY(isPanelFilled());
     QVERIFY(images->verticalScrollBar()->isVisible());
     QVERIFY(strip->verticalScrollBar()->isVisible());
     QVERIFY(qAbs(images->height() - strip->height()) <= 1);
@@ -1983,48 +1984,38 @@ void AppToolInsertTest::addImageRunToDialog()
     QVERIFY(qAbs(portrait.width() - 595.276) < 0.5 && qAbs(portrait.height() - 841.89) < 0.5);
 }
 
-void AppToolInsertTest::builderElements()
+void AppToolInsertTest::panelElements()
 {
-    // R1 d: the elements of package C bound to parameters - the switch of an Enum parameter and the
-    // field of a Text parameter (one undo step, Undo shown; an error disables the Primary button)
-    AppToolShellFixture fixture(QSize(1440, 960));
-    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writeA4(fixture.path(QStringLiteral("Handbook.pdf")), 48), 12);
-    QVERIFY(tab);
-    PDFDocumentToolShell* shell = fixture.openTool(tab, H::INSERT_ID);
-    PDFAppInsertToolGUI* gui = H::gui<PDFAppInsertToolGUI>(shell);
-    QVERIFY(gui);
-    gui->addBlankPages();
-    AppToolShellFixture::settle();
+    // The elements of package C: the switch of the options and the field of an ordered page range
+    pdf::PDFAppToolChoiceSwitch choice(nullptr);
+    choice.addOption(QStringLiteral("portrait"), QStringLiteral("Portrait"));
+    choice.addOption(QStringLiteral("landscape"), QStringLiteral("Landscape"));
+    QCOMPARE(choice.getOptionIds(), QStringList({ QStringLiteral("portrait"), QStringLiteral("landscape") }));
+    QSignalSpy choiceSpy(&choice, &pdf::PDFAppToolChoiceSwitch::choiceChanged);
+    choice.setChoice(QStringLiteral("portrait"));
+    QCOMPARE(choice.getChoice(), QStringLiteral("portrait"));
+    QCOMPARE(choiceSpy.count(), 0);
+    choice.getButton(QStringLiteral("landscape"))->click();
+    QCOMPARE(choice.getChoice(), QStringLiteral("landscape"));
+    QCOMPARE(choiceSpy.count(), 1);
+    QCOMPARE(choiceSpy.last().at(0).toString(), QStringLiteral("landscape"));
 
-    QWidget host;
-    pdf::PDFAppToolPanelBuilder builder(gui, &host, Qt::Vertical, 8);
-    pdf::PDFAppToolChoiceSwitch* choice = builder.addChoiceSwitch(QStringLiteral("blankOrientation"), QStringLiteral("Orientation"));
-    QVERIFY(choice);
-    QCOMPARE(choice->getOptionIds(), QStringList({ QStringLiteral("portrait"), QStringLiteral("landscape") }));
-    QCOMPARE(choice->getChoice(), QStringLiteral("portrait"));
-    choice->getButton(QStringLiteral("landscape"))->click();
-    AppToolShellFixture::settle();
-    QCOMPARE(H::parameter(shell, "blankOrientation"), QStringLiteral("landscape"));
-    shell->getModel()->undo();
-    AppToolShellFixture::settle();
-    QCOMPARE(choice->getChoice(), QStringLiteral("portrait"));
-
-    pdf::PDFAppToolPageRangeField* field = builder.addPageRangeField(QStringLiteral("sourcePages"), QStringLiteral("Pages"), QStringLiteral("Examples: 2-4"));
-    QVERIFY(field);
-    QCOMPARE(field->getExamplesLabel()->text(), QStringLiteral("Examples: 2-4"));
-    QCOMPARE(field->getPageCount(), 48);
-    QVERIFY(shell->getToolbar()->getConfirmButton()->isEnabled());
-    field->getField()->setFocus();
-    QTest::keyClicks(field->getField(), QStringLiteral("49"));
-    AppToolShellFixture::settle();
-    QCOMPARE(field->getError(), QStringLiteral("Page 49 does not exist – the document has 48 pages"));
-    QVERIFY(!shell->getToolbar()->getConfirmButton()->isEnabled());
-    field->getField()->clear();
-    QTest::keyClicks(field->getField(), QStringLiteral("2-4"));
-    field->flush();
-    AppToolShellFixture::settle();
-    QCOMPARE(H::parameter(shell, "sourcePages"), QStringLiteral("2-4"));
-    QCOMPARE(field->getStatusLabel()->text(), QStringLiteral("3 of 48 pages selected"));
+    pdf::PDFAppToolPageRangeField field(nullptr);
+    field.setExamples(QStringLiteral("Examples: 2-4"));
+    field.setPageCount(48);
+    QCOMPARE(field.getExamplesLabel()->text(), QStringLiteral("Examples: 2-4"));
+    QCOMPARE(field.getPageCount(), 48);
+    QSignalSpy rangeSpy(&field, &pdf::PDFAppToolPageRangeField::rangeChosen);
+    QTest::keyClicks(field.getField(), QStringLiteral("49"));
+    field.flush();
+    QCOMPARE(field.getError(), QStringLiteral("Page 49 does not exist – the document has 48 pages"));
+    QCOMPARE(rangeSpy.count(), 0);
+    field.getField()->clear();
+    QTest::keyClicks(field.getField(), QStringLiteral("2-4"));
+    field.flush();
+    QCOMPARE(rangeSpy.count(), 1);
+    QCOMPARE(rangeSpy.last().at(0).toString(), QStringLiteral("2-4"));
+    QCOMPARE(field.getStatusLabel()->text(), QStringLiteral("3 of 48 pages selected"));
 }
 
 void AppToolInsertTest::tileDelegateMarks()

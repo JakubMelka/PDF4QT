@@ -1078,29 +1078,7 @@ QString PDFOCRTextExporter::exportText(const std::vector<const PDFOCRPageResult*
         if (report)
         {
             report->exportedPages.push_back(page->pageIndex);
-            report->pageDescriptions << description;
             report->wordCount += page->getWordCount();
-
-            QStringList regionNames;
-            for (const PDFOCRBlock& block : page->blocks)
-            {
-                if (block.regionId != -1)
-                {
-                    if (const PDFOCRRegion* region = page->findRegion(block.regionId))
-                    {
-                        const QString name = region->name.isEmpty() ? PDFTranslationContext::tr("Region %1").arg(region->id) : region->name;
-                        if (!regionNames.contains(name))
-                        {
-                            regionNames << name;
-                        }
-                    }
-                }
-            }
-
-            if (!regionNames.isEmpty())
-            {
-                report->regionOrders << QStringLiteral("%1: %2").arg(description, regionNames.join(QStringLiteral(", ")));
-            }
         }
     }
 

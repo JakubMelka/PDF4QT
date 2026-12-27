@@ -41,7 +41,7 @@ namespace pdf
 /// ONE answer to "is there an engine": isEngineAvailable() - the registry of the core has a
 /// factory that says it is available. The page of the tool, the suggestions of the result dialog
 /// (PDFDocumentToolAvailability::isTesseractAvailable) and from stage O7 the assistant read this
-/// one function. (A test registers PDFOCRTestEngineFactory in the registry, or takes the factories
+/// one function. (A test registers its own factory in the registry, or takes the factories
 /// out of it, and gets the other answer.)
 ///
 /// The built-in models come from PDFOCRModelManager::getDefaultBuiltInDirectory: the folder
@@ -60,6 +60,11 @@ public:
 
     /// The application was built with an engine
     static bool isBuiltIn();
+
+    /// Version of the linked Tesseract ("5.5.1") and of its library Leptonica ("1.85.0");
+    /// empty without an engine
+    static QString getTesseractVersion();
+    static QString getLeptonicaVersion();
 
     /// An engine is registered and available now
     static bool isEngineAvailable();

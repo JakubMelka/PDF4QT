@@ -62,7 +62,6 @@ public:
     static constexpr const char* USER_UNIT = "user-unit";           ///< KE.20 (state; P14)
     static constexpr const char* STALE_DOCUMENT = "stale-document"; ///< The document changed under the tool with work (state; P14)
     static constexpr const char* COMMAND_REFUSED = "command-refused";   ///< A refused command (event; P14 from commandRefused)
-    static constexpr const char* LOCKED_OBJECT = "locked-object";   ///< A click on a locked object (event; P11)
 };
 
 /// The notices of the tool: what is asked to be shown and what is shown.

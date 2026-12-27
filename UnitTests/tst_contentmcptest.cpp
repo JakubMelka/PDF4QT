@@ -195,30 +195,6 @@ public:
         return ids;
     }
 
-    /// The decoded content of a page
-    static QByteArray pageContent(const pdf::PDFDocument& document, size_t pageIndex)
-    {
-        const pdf::PDFObject& contents = document.getObject(document.getCatalog()->getPage(pageIndex)->getContents());
-        if (contents.isStream())
-        {
-            return document.getDecodedStream(contents.getStream());
-        }
-
-        QByteArray data;
-        if (contents.isArray())
-        {
-            for (size_t i = 0; i < contents.getArray()->getCount(); ++i)
-            {
-                const pdf::PDFObject& item = document.getObject(contents.getArray()->getItem(i));
-                if (item.isStream())
-                {
-                    data += document.getDecodedStream(item.getStream()) + "\n";
-                }
-            }
-        }
-        return data;
-    }
-
     /// A PNG of 2 x 2 pixels as a file of a run
     static pdf::PDFDocumentToolInputImage createPng()
     {

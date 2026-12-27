@@ -47,7 +47,6 @@
 class QAbstractItemModel;
 class QBoxLayout;
 class QButtonGroup;
-class QVBoxLayout;
 
 namespace pdf
 {
@@ -55,10 +54,7 @@ namespace pdf
 class PDFAnchorGrid;
 class PDFAppSettingControl;
 class PDFAppValueStore;
-class PDFAppToolAnchorField;
-class PDFAppToolChoiceSwitch;
 class PDFAppToolMarginFields;
-class PDFAppToolPageRangeField;
 class PDFAppToolParameterModel;
 class PDFAppToolSelectedItemCard;
 class PDFDocument;
@@ -458,9 +454,6 @@ public:
     /// Page selection of a PageSelection parameter with its label ("Pages to rotate")
     PDFPageSelection* addPageSelection(const QString& parameter, const QString& label);
 
-    /// Check list of Bool parameters in a card (438:13119)
-    PDFAppToolChecklist* addChecklist(std::vector<PDFAppToolFlagItem> items);
-
     /// Steps of the Bool parameters in a card (steps 319:7343)
     PDFAppToolStepList* addSteps(std::vector<PDFAppToolFlagItem> items);
 
@@ -488,24 +481,10 @@ public:
     /// 40 x 40 cells. Defined by package B (pdfapptoolgui_geometry.cpp).
     PDFAnchorGrid* addAnchorMenu(const QString& parameter, const QString& titleFormat, int panelWidth);
 
-    /// Anchor of an Enum parameter of the nine anchors as a combo of a panel with the grid in
-    /// its popover (Add Image 388:18837, Images to PDF 356:9556: 36 x 36 cells). Defined by
-    /// package B (pdfapptoolgui_geometry.cpp).
-    PDFAppToolAnchorField* addAnchorField(const QString& parameter, const QString& label);
-
     /// Four margins of Real parameters in millimeters - left, top, right, bottom (Resize
     /// "Margins" 391:23146, Set Page Boxes "New box = trim box +" 391:26688; never mirrored for
     /// right-to-left, they belong to the page). Defined by package B (pdfapptoolgui_geometry.cpp).
     PDFAppToolMarginFields* addMarginFields(const QStringList& parameters, const QString& label);
-
-    /// Switch of the options of an Enum parameter inside of a panel (the source of Insert
-    /// Pages: All pages / Page range, 388:15487). Defined by package C (pdfapptoolgui_insert.cpp).
-    PDFAppToolChoiceSwitch* addChoiceSwitch(const QString& parameter, const QString& label);
-
-    /// Field of an ordered page range of a Text parameter (PDFPageRangeList, K23: "1-5, 7,
-    /// 10-, odd, even", the examples below the field, 388:15487) - not the page selection the
-    /// other tools share. Defined by package C (pdfapptoolgui_insert.cpp).
-    PDFAppToolPageRangeField* addPageRangeField(const QString& parameter, const QString& label, const QString& hint);
 
     /// Section of the selected item (Selected image 336:1976: the Tag "1 of 6", the link
     /// Rename, the rows Name, Folder, Pixels, Rotation, Crop, Page; also the Selection of Manage

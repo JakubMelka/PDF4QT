@@ -130,11 +130,6 @@ PDFAppAnnotationBar::PDFAppAnnotationBar(PDFAppDocumentView* view, QWidget* pare
 
 PDFAppAnnotationBar::~PDFAppAnnotationBar() = default;
 
-PDFAppDocumentView* PDFAppAnnotationBar::getView() const
-{
-    return m_view.data();
-}
-
 PDFAppAnnotationController* PDFAppAnnotationBar::getController() const
 {
     return m_view ? m_view->getAnnotationController() : nullptr;
@@ -284,11 +279,6 @@ PDFIconButton* PDFAppAnnotationBar::getCommentButton() const
 PDFIconButton* PDFAppAnnotationBar::getPropertiesButton() const
 {
     return getCommandButton(PDFAppCommands::annotationProperties());
-}
-
-bool PDFAppAnnotationBar::isFillTarget() const
-{
-    return m_isFillTarget;
 }
 
 void PDFAppAnnotationBar::setFillTarget(bool isFill)
@@ -653,7 +643,6 @@ void PDFAppAnnotationBar::updateCompaction()
             break;
         }
     }
-    m_compaction = level;
     applyCompaction(level);
     row->setVisibleSwatchLimit(oldLimit);
 }

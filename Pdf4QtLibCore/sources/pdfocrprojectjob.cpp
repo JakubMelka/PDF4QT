@@ -34,6 +34,7 @@
 #include "pdfocrtask.h"
 #include "pdfpage.h"
 
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -102,6 +103,10 @@ public:
 
     // ------------------------------------------------------------------ the file before the old loader
 
+    /// Reads and parses the file: its size, then checkJsonContainers, then the parser. \returns false with
+    /// the refusal in \p reason (or, when canceled, with an empty one).
+    static bool readRoot(const QString& fileName, const PDFOCRTaskControl* control, QJsonObject* root, qint64* fileSize, QString* reason);
+
     /// R12a-1: the objects and arrays of the raw bytes of the file ('{' and '[' outside of strings)
     /// within PDFOCRProjectRules::getJsonContainerBudget of its size - one pass, nothing allocated,
     /// BEFORE the parser builds its tree; \p reason gets the refusal
@@ -119,6 +124,13 @@ public:
     /// The blocks of one page (the editable ones or the original recognition); \p units gets the
     /// blocks, lines and words added
     static bool checkJsonBlocks(const QJsonArray& blocks, int pageNumber, qint64* units, QString* reason);
+
+    /// A value of the parameters of the provenance with the values in it: the nesting, the lists and the texts are
+    /// bounded; \p depth is 0 for the object of the parameters
+    static bool checkJsonParameter(const QJsonValue& value, int pageNumber, int depth, QString* reason);
+
+    /// The texts and the numbers of a parameter with the values in it (its nesting is bounded by checkJsonParameter)
+    static bool isValidParameter(const QVariant& value);
 
     /// A number the old loader converts to an integer: absent, not a number (the loader takes its
     /// default), or a magnitude of at most PDFOCRProjectRules::MaximumInteger
@@ -142,7 +154,6 @@ public:
 
     static bool isValidString(const QString& text) { return text.size() <= PDFOCRValidator::MaximumTextLength && PDFOCRValidator::isValidText(text); }
     static bool isValidStringList(const QStringList& texts);
-    static bool isFinite(double value) { return std::isfinite(value); }
     static bool isFinite(const std::optional<double>& value) { return !value || std::isfinite(*value); }
     static bool isGeometryValid(const PDFOCRQuad& quad);
     static bool isGeometryValid(const QRectF& rect);
@@ -209,6 +220,49 @@ std::any PDFOCRProjectJobHelper::save(const SaveInput& input, PDFOCRTaskControl*
 // The work of an open
 // -------------------------------------------------------------------------
 
+bool PDFOCRProjectJobHelper::readRoot(const QString& fileName, const PDFOCRTaskControl* control, QJsonObject* root, qint64* fileSize, QString* reason)
+{
+    // The size is checked before anything is read
+    QFile file(fileName);
+    if (!file.open(QFile::ReadOnly))
+    {
+        *reason = PDFOCRProjectJob::tr("The file %1 cannot be opened: %2").arg(QFileInfo(fileName).fileName(), file.errorString());
+        return false;
+    }
+    if (file.size() > PDFOCRValidator::MaximumProjectFileSize)
+    {
+        *reason = PDFOCRProjectJob::tr("The file is too large for an OCR project (%1 MB, at most %2 MB).")
+                      .arg(file.size() / (1024 * 1024))
+                      .arg(PDFOCRValidator::MaximumProjectFileSize / (1024 * 1024));
+        return false;
+    }
+
+    QByteArray data = file.readAll();
+    file.close();
+    if (control && control->isOperationCanceled())
+    {
+        return false;
+    }
+
+    // R12a-1: the tree the parser would build is bounded by the size of the file before it is built
+    *fileSize = data.size();
+    if (!checkJsonContainers(data, reason))
+    {
+        return false;
+    }
+
+    // The parser of Qt refuses a nesting deeper than its limit (1024)
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(data, &parseError);
+    if (document.isNull() || !document.isObject())
+    {
+        *reason = PDFOCRProjectJob::tr("The file is not an OCR project: %1").arg(document.isNull() ? parseError.errorString() : PDFOCRProjectJob::tr("no object"));
+        return false;
+    }
+    *root = document.object();
+    return true;
+}
+
 std::any PDFOCRProjectJobHelper::open(const OpenInput& input, PDFOCRTaskControl* control)
 {
     PDFOCRProjectJobOpenResult result;
@@ -220,44 +274,13 @@ std::any PDFOCRProjectJobHelper::open(const OpenInput& input, PDFOCRTaskControl*
         return result;
     };
 
-    // The size is checked before anything is read
-    QFile file(input.fileName);
-    if (!file.open(QFile::ReadOnly))
-    {
-        return fail(PDFOCRProjectJob::tr("The file %1 cannot be opened: %2").arg(QFileInfo(input.fileName).fileName(), file.errorString()));
-    }
-    if (file.size() > PDFOCRValidator::MaximumProjectFileSize)
-    {
-        return fail(PDFOCRProjectJob::tr("The file is too large for an OCR project (%1 MB, at most %2 MB).")
-                            .arg(file.size() / (1024 * 1024))
-                            .arg(PDFOCRValidator::MaximumProjectFileSize / (1024 * 1024)));
-    }
-
-    QByteArray data = file.readAll();
-    file.close();
-    if (control->isOperationCanceled())
-    {
-        return std::any();
-    }
-
-    // R12a-1: the tree the parser would build is bounded by the size of the file before it is built
-    const qint64 fileSize = data.size();
+    QJsonObject root;
+    qint64 fileSize = 0;
     QString reason;
-    if (!checkJsonContainers(data, &reason))
+    if (!readRoot(input.fileName, control, &root, &fileSize, &reason))
     {
-        return fail(reason);
+        return control->isOperationCanceled() ? std::any() : fail(reason);
     }
-
-    // The parser of Qt refuses a nesting deeper than its limit (1024)
-    QJsonParseError parseError;
-    QJsonDocument document = QJsonDocument::fromJson(data, &parseError);
-    data = QByteArray();
-    if (document.isNull() || !document.isObject())
-    {
-        return fail(PDFOCRProjectJob::tr("The file is not an OCR project: %1").arg(document.isNull() ? parseError.errorString() : PDFOCRProjectJob::tr("no object")));
-    }
-    QJsonObject root = document.object();
-    document = QJsonDocument();
 
     if (!checkJson(root, fileSize, control, &reason))
     {
@@ -508,20 +531,42 @@ bool PDFOCRProjectJobHelper::checkJsonPage(const QJsonObject& page, int pageNumb
         return false;
     }
 
-    // The parameters of the provenance: a flat object of a few values
-    const QJsonObject parameters = provenance.value(QStringLiteral("parameters")).toObject();
-    if (parameters.size() > PDFOCRProjectRules::MaximumListEntries)
+    // The parameters of the provenance: the configuration of the recognition
+    return checkJsonParameter(provenance.value(QStringLiteral("parameters")).toObject(), pageNumber, 0, reason);
+}
+
+bool PDFOCRProjectJobHelper::checkJsonParameter(const QJsonValue& value, int pageNumber, int depth, QString* reason)
+{
+    const bool isContainer = value.isObject() || value.isArray();
+    if ((isContainer && depth > PDFOCRProjectRules::MaximumParameterDepth) || (value.isString() && value.toString().size() > PDFOCRValidator::MaximumTextLength))
+    {
+        *reason = PDFOCRProjectJob::tr("Record %1 of the project has an invalid parameter.").arg(pageNumber);
+        return false;
+    }
+
+    const QJsonObject object = value.toObject();
+    const QJsonArray array = value.toArray();
+    if (object.size() > PDFOCRProjectRules::MaximumListEntries || array.size() > PDFOCRConfiguration::MaximumUserEntryCount)
     {
         *reason = PDFOCRProjectJob::tr("Record %1 of the project has a list longer than allowed.").arg(pageNumber);
         return false;
     }
-    for (auto it = parameters.begin(); it != parameters.end(); ++it)
+    for (auto it = object.begin(); it != object.end(); ++it)
     {
-        const QJsonValue parameter = it.value();
-        if (it.key().size() > PDFOCRValidator::MaximumTextLength || parameter.isArray() || parameter.isObject() ||
-            (parameter.isString() && parameter.toString().size() > PDFOCRValidator::MaximumTextLength))
+        if (it.key().size() > PDFOCRValidator::MaximumTextLength)
         {
             *reason = PDFOCRProjectJob::tr("Record %1 of the project has an invalid parameter.").arg(pageNumber);
+            return false;
+        }
+        if (!checkJsonParameter(it.value(), pageNumber, depth + 1, reason))
+        {
+            return false;
+        }
+    }
+    for (const QJsonValue& item : array)
+    {
+        if (!checkJsonParameter(item, pageNumber, depth + 1, reason))
+        {
             return false;
         }
     }
@@ -735,6 +780,40 @@ QRectF PDFOCRProjectJobHelper::getCropBox(const PDFDocument* document, PDFIntege
     return page ? page->getCropBox().normalized() : QRectF();
 }
 
+bool PDFOCRProjectJobHelper::isValidParameter(const QVariant& value)
+{
+    switch (value.typeId())
+    {
+        case QMetaType::QString:
+            return isValidString(value.toString());
+
+        case QMetaType::Double:
+            return std::isfinite(value.toDouble());
+
+        case QMetaType::QVariantList:
+        {
+            const QVariantList list = value.toList();
+            return std::all_of(list.cbegin(), list.cend(), [](const QVariant& item) { return isValidParameter(item); });
+        }
+
+        case QMetaType::QVariantMap:
+        {
+            const QVariantMap map = value.toMap();
+            for (auto it = map.cbegin(); it != map.cend(); ++it)
+            {
+                if (!isValidString(it.key()) || !isValidParameter(it.value()))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        default:
+            return true;
+    }
+}
+
 bool PDFOCRProjectJobHelper::checkRecord(PDFOCRPageResult& record, const QRectF& cropBox, int* droppedRegions, int* droppedRedactionMarks, QString* reason)
 {
     const PDFInteger pageIndex = record.pageIndex;
@@ -746,14 +825,7 @@ bool PDFOCRProjectJobHelper::checkRecord(PDFOCRPageResult& record, const QRectF&
                                  isValidStringList(record.geometry.pipeline) && isValidString(record.provenance.engineId) &&
                                  isValidString(record.provenance.engineVersion) && isValidString(record.provenance.modelSetHash) &&
                                  isValidStringList(record.provenance.modelIds) && (!record.orientation || isValidString(record.orientation->script));
-    bool areParametersValid = true;
-    for (auto it = record.provenance.parameters.cbegin(); it != record.provenance.parameters.cend(); ++it)
-    {
-        // Bounded by PDFOCRProjectRules::MaximumListEntries (checkJsonPage); a number is finite
-        const QVariant& value = it.value();
-        areParametersValid = areParametersValid && isValidString(it.key()) && (value.typeId() != QMetaType::QString || isValidString(value.toString())) &&
-                             (value.typeId() != QMetaType::Double || std::isfinite(value.toDouble()));
-    }
+    const bool areParametersValid = isValidParameter(record.provenance.parameters);
     bool areRegionNamesValid = true;
     for (const PDFOCRRegion& region : record.regions)
     {
@@ -1182,6 +1254,41 @@ PDFOCRPartOutcome PDFOCRProjectJob::open(const QString& fileName)
     m_openFileName = fileName;
     m_runner->start([input](PDFOCRTaskControl* control) { return PDFOCRProjectJobHelper::open(input, control); });
     return PDFOCRPartOutcome::done();
+}
+
+PDFOCRProjectDocumentName PDFOCRProjectJob::readDocumentName(const QString& projectFileName)
+{
+    PDFOCRProjectDocumentName result;
+    QJsonObject root;
+    qint64 fileSize = 0;
+    QString reason;
+    if (!PDFOCRProjectJobHelper::readRoot(projectFileName, nullptr, &root, &fileSize, &reason))
+    {
+        result.outcome = PDFOCRPartOutcome::failed(reason);
+        return result;
+    }
+    if (root.value(QStringLiteral("format")).toString() != QLatin1String(PDFOCRProject::FORMAT_IDENTIFIER))
+    {
+        result.outcome = PDFOCRPartOutcome::failed(tr("The file is not an OCR project."));
+        return result;
+    }
+
+    // Only the name: a folder (also a drive or a share) written into the file by somebody else is never visited. The
+    // name is shown to the user, so a name, which no file has, is none.
+    result.outcome = PDFOCRPartOutcome::done();
+    const QString path = QDir::fromNativeSeparators(PDFOCRDocumentIdentity::fromJson(root.value(QStringLiteral("document")).toObject()).fileName);
+    const QString name = path.mid(path.lastIndexOf(QLatin1Char('/')) + 1);
+#ifdef Q_OS_WIN
+    const bool hasDriveOrStream = name.contains(QLatin1Char(':'));
+#else
+    const bool hasDriveOrStream = false;
+#endif
+    const bool isName = !hasDriveOrStream && name.size() <= MAXIMUM_DOCUMENT_NAME_LENGTH && std::all_of(name.cbegin(), name.cend(), [](QChar character) { return character.isPrint(); });
+    if (isName && name != QLatin1String(".") && name != QLatin1String(".."))
+    {
+        result.fileName = name;
+    }
+    return result;
 }
 
 PDFOCRPartOutcome PDFOCRProjectJob::load(PDFOCRProjectLoadChoice choice)

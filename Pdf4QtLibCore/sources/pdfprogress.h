@@ -25,7 +25,7 @@
 
 #include "pdfglobal.h"
 
-#include <QObject>
+#include <QString>
 
 #include <atomic>
 #include <memory>
@@ -33,12 +33,6 @@
 
 namespace pdf
 {
-
-struct ProgressStartupInfo
-{
-    bool showDialog = false;
-    QString text;
-};
 
 /// One phase of a run (a tool of the catalog): its part of the bar and its text
 class PDF4QTLIBCORESHARED_EXPORT PDFProgressPhase
@@ -68,7 +62,7 @@ public:
     PDFProgressSink& operator=(const PDFProgressSink&) = delete;
 
     /// Starts a part of \p stepCount steps (of the current phase, when there are phases)
-    virtual void start(size_t stepCount, ProgressStartupInfo startupInfo) = 0;
+    virtual void start(size_t stepCount) = 0;
 
     /// One step of the part is done
     virtual void step() = 0;
@@ -89,40 +83,6 @@ public:
     /// A text of the done work ("Unused objects removed: 12"), for a log of the caller.
     /// The default ignores it.
     virtual void addMessage(const QString& message);
-};
-
-/// Progress of the old applications: the signals tell the start, the percentage and the
-/// end. They are emitted in the thread, which calls start, step and finish - also in the
-/// threads of a parallel loop -, so the receivers live in the GUI thread and take them
-/// queued (the automatic connection), never by Qt::DirectConnection. The new
-/// application reads a PDFProgressCounter instead.
-class PDF4QTLIBCORESHARED_EXPORT PDFProgress : public QObject, public PDFProgressSink
-{
-    Q_OBJECT
-
-public:
-    explicit PDFProgress(QObject* parent);
-
-    virtual void start(size_t stepCount, ProgressStartupInfo startupInfo) override;
-    virtual void step() override;
-    virtual void finish() override;
-
-    /// Number of the finished steps
-    size_t getCurrentStep() const { return m_currentStep.load(); }
-
-    /// Number of the steps given to start
-    size_t getStepCount() const { return m_stepCount.load(); }
-
-signals:
-    // Namespace pdf:: must be here, due to queued signals calling
-    void progressStarted(pdf::ProgressStartupInfo info);
-    void progressStep(int percentage);
-    void progressFinished();
-
-private:
-    std::atomic<size_t> m_currentStep = 0;
-    std::atomic<size_t> m_stepCount = 0;
-    std::atomic<int> m_percentage = 0;
 };
 
 /// Progress of a run read by polling (the pull model of the new application): the
@@ -149,7 +109,7 @@ public:
     PDFProgressCounter();
     virtual ~PDFProgressCounter() override;
 
-    virtual void start(size_t stepCount, ProgressStartupInfo startupInfo) override;
+    virtual void start(size_t stepCount) override;
     virtual void step() override;
     virtual void finish() override;
     virtual void setPhases(std::vector<PDFProgressPhase> phases) override;
@@ -228,7 +188,5 @@ private:
 };
 
 }   // namespace pdf
-
-Q_DECLARE_METATYPE(pdf::ProgressStartupInfo)
 
 #endif // PDFPROGRESS_H

@@ -52,6 +52,7 @@
 
 #include "appmcpfixture.h"
 #include "contenttestdocuments.h"
+#include "mcpdocsreference.h"
 
 #include "pdfappbuiltintools.h"
 #include "pdfappmcpcatalogtools.h"
@@ -157,7 +158,7 @@ private:
     static std::vector<OperationRow> getOperationRows(const QString& markdown, QString* errorText);
 
     /// The calls of the tool "edit" of a text
-    static std::vector<pdf::PDFAppMcpDocumentedCall> getCalls(const QString& markdown);
+    static std::vector<pdftest::McpDocumentedCall> getCalls(const QString& markdown);
 
     /// The texts quoted in the first column of the table of a section ("…" stands for a variable part)
     static QStringList getQuotedTexts(const QString& markdown);
@@ -460,10 +461,10 @@ std::vector<AppMcpEditDocsTest::OperationRow> AppMcpEditDocsTest::getOperationRo
     return rows;
 }
 
-std::vector<pdf::PDFAppMcpDocumentedCall> AppMcpEditDocsTest::getCalls(const QString& markdown)
+std::vector<pdftest::McpDocumentedCall> AppMcpEditDocsTest::getCalls(const QString& markdown)
 {
-    std::vector<pdf::PDFAppMcpDocumentedCall> calls;
-    for (pdf::PDFAppMcpDocumentedCall& call : pdf::PDFAppMcpContent::extractCalls(markdown))
+    std::vector<pdftest::McpDocumentedCall> calls;
+    for (pdftest::McpDocumentedCall& call : pdftest::McpDocsReference::extractCalls(markdown))
     {
         calls.push_back(std::move(call));
     }
@@ -814,11 +815,11 @@ void AppMcpEditDocsTest::initTestCase()
     {
         QDir().mkpath(dumpDirectory);
         const pdf::PDFAppMcpToolSpec spec = getSpec();
-        QString text = pdf::PDFAppMcpContent::createToolSummary(spec);
+        QString text = pdftest::McpDocsReference::createToolSummary(spec);
         for (const pdf::PDFAppMcpActionSpec& action : spec.actions)
         {
             text += QStringLiteral("\n@@ACTION %1@@\n").arg(action.name);
-            text += pdf::PDFAppMcpContent::createActionReference(spec, action);
+            text += pdftest::McpDocsReference::createActionReference(spec, action);
         }
 
         QFile file(QDir(dumpDirectory).filePath(QStringLiteral("edit.md")));
@@ -897,10 +898,10 @@ void AppMcpEditDocsTest::generatedPartsMatch()
     QCOMPARE(spec.actions.size(), size_t(2));
     QCOMPARE(spec.actions[0].name, QStringLiteral("content"));
     QCOMPARE(spec.actions[1].name, QStringLiteral("page-numbers"));
-    QVERIFY2(text.contains(pdf::PDFAppMcpContent::createToolSummary(spec)), "docs/tools/edit.md: the generated summary differs, update it (PDF4QT_MCP_DOCS_DUMP)");
+    QVERIFY2(text.contains(pdftest::McpDocsReference::createToolSummary(spec)), "docs/tools/edit.md: the generated summary differs, update it (PDF4QT_MCP_DOCS_DUMP)");
     for (const pdf::PDFAppMcpActionSpec& action : spec.actions)
     {
-        QVERIFY2(text.contains(pdf::PDFAppMcpContent::createActionReference(spec, action)), qPrintable(QStringLiteral("docs/tools/edit.md: the generated reference of %1 differs, update it (PDF4QT_MCP_DOCS_DUMP)").arg(action.name)));
+        QVERIFY2(text.contains(pdftest::McpDocsReference::createActionReference(spec, action)), qPrintable(QStringLiteral("docs/tools/edit.md: the generated reference of %1 differs, update it (PDF4QT_MCP_DOCS_DUMP)").arg(action.name)));
     }
 }
 
@@ -1077,7 +1078,7 @@ void AppMcpEditDocsTest::examplesValidate()
     // Every call of the file validates against the input schema of edit (the rule of examplesValidate of
     // UnitTestsAppMcpContent); at least two calls of the mode list and eight of the mode apply. A call of the action
     // page-numbers is one of its section (its calls run in UnitTestsAppMcpEditPageNumbers, documentExamplesRun)
-    const std::vector<pdf::PDFAppMcpDocumentedCall> calls = getCalls(getReference());
+    const std::vector<pdftest::McpDocumentedCall> calls = getCalls(getReference());
     const pdf::PDFMcpSchema schema = getInputSchema();
     const QString reference = getReference();
     const int pageNumbersLine = int(reference.left(reference.indexOf(QStringLiteral("\n## `edit.page-numbers`\n")) + 1).count(QLatin1Char('\n'))) + 1;
@@ -1085,7 +1086,7 @@ void AppMcpEditDocsTest::examplesValidate()
     QVERIFY(pageNumbersLine > 1 && pageNumbersLine < errorsLine);
     int listCalls = 0;
     int applyCalls = 0;
-    for (const pdf::PDFAppMcpDocumentedCall& call : calls)
+    for (const pdftest::McpDocumentedCall& call : calls)
     {
         const QString context = QStringLiteral("edit.md:%1").arg(call.line);
         QVERIFY2(call.error.isEmpty(), qPrintable(context + QStringLiteral(": ") + call.error));
@@ -1123,7 +1124,7 @@ void AppMcpEditDocsTest::listExamplesRun()
     // Every call of the mode list runs against the fixture and its answer has the members of its section: pages with
     // their revision and objects, the layers or the tags with their revision and items
     int runs = 0;
-    for (const pdf::PDFAppMcpDocumentedCall& call : getCalls(getReference()))
+    for (const pdftest::McpDocumentedCall& call : getCalls(getReference()))
     {
         const QJsonObject content = call.arguments.value(QStringLiteral("content")).toObject();
         if (call.arguments.value(QStringLiteral("action")).toString() != QStringLiteral("content") || content.value(QStringLiteral("mode")).toString() != QStringLiteral("list"))
@@ -1190,7 +1191,7 @@ void AppMcpEditDocsTest::applyExamplesRun()
     const QByteArray image = png.readAll();
 
     size_t index = 0;
-    for (const pdf::PDFAppMcpDocumentedCall& call : getCalls(getReference()))
+    for (const pdftest::McpDocumentedCall& call : getCalls(getReference()))
     {
         // The calls of the action page-numbers run in UnitTestsAppMcpEditPageNumbers (documentExamplesRun)
         QJsonObject content = call.arguments.value(QStringLiteral("content")).toObject();
@@ -1468,7 +1469,7 @@ void AppMcpEditDocsTest::linksAndNames()
     const QString text = getReference();
     const std::vector<pdf::PDFMcpResourceTemplateDefinition> templates = pdf::PDFAppMcpContent::createStaticTemplates();
     int links = 0;
-    for (const QString& link : pdf::PDFAppMcpContent::extractUris(text))
+    for (const QString& link : pdftest::McpDocsReference::extractUris(text))
     {
         bool isKnown = pdf::PDFAppMcpContent::findStaticResource(link) != nullptr;
         for (const pdf::PDFMcpResourceTemplateDefinition& resourceTemplate : templates)
@@ -1539,7 +1540,7 @@ void AppMcpEditDocsTest::linksAndNames()
     // The keys of the answers to the examples (a listing of every section, the data of every apply)
     QMap<QString, QString> revisions = getRevisions(*m_document, &errorText);
     QVERIFY2(errorText.isEmpty(), qPrintable(errorText));
-    for (const pdf::PDFAppMcpDocumentedCall& call : getCalls(text))
+    for (const pdftest::McpDocumentedCall& call : getCalls(text))
     {
         if (call.arguments.value(QStringLiteral("action")).toString() != QStringLiteral("content"))
         {

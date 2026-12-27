@@ -94,9 +94,6 @@ public:
     template<typename T>
     using openssl_ptr = std::unique_ptr<T, void(*)(T*)>;
 
-    /// Frees a stack of certificates with the certificates
-    static void freeCertificateStack(STACK_OF(X509)* certificates) { sk_X509_pop_free(certificates, X509_free); }
-
     /// Frees only the stack (the certificates belong to somebody else)
     static void freeStackOnly(STACK_OF(X509)* certificates) { sk_X509_free(certificates); }
 
@@ -388,8 +385,8 @@ PDFTimestampTransport::Response PDFTimestampNetworkTransport::post(const Request
     pollTimer.start();
     if (!reply->isFinished())
     {
-        // A local loop of the thread of the run; the GUI thread of the new application never gets here
-        // (the old applications do - SECURITY_TODO 52)
+        // A local loop of the thread of the run; the GUI thread of the application never gets here
+        // (SECURITY_TODO 52)
         eventLoop.exec(QEventLoop::ExcludeUserInputEvents);
     }
     pollTimer.stop();
@@ -579,7 +576,7 @@ QString PDFTimestampClient::getDisplayUrl(const QUrl& url)
 
 QStringList PDFTimestampClient::getPresetUrls()
 {
-    // Figma 434:6241, the old signing dialog (signdialog.cpp): the first one is the default
+    // Figma 434:6241, the old signing dialog: the first one is the default
     return { QStringLiteral("http://timestamp.digicert.com"), QStringLiteral("http://timestamp.sectigo.com"), QStringLiteral("https://freetsa.org/tsr") };
 }
 

@@ -187,7 +187,6 @@ std::vector<PDFDocumentToolStructure::StepRow> PDFDocumentToolStructure::getStep
         StepRow row;
         row.parameter = PDFDocumentToolStructureHelper::name(step.parameter);
         row.title = getStepTitle(step);
-        row.iconName = QString::fromLatin1(step.iconName);
         row.isRun = value.value(QStringLiteral("run")).toBool();
         row.text = row.isRun ? PDFDocumentToolStructureHelper::getCountText(step.flag, value.value(QStringLiteral("count")).toInteger()) : tr("Skipped – not selected");
         rows.push_back(std::move(row));

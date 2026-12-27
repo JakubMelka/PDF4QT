@@ -60,7 +60,6 @@ public:
     /// Row of a result (result-*): 44 high, paddings 10 / 7, the badge 28, gap 12, radius 8
     static constexpr int ROW_HEIGHT = 44;
     static constexpr int ROW_PADDING_HORIZONTAL = 10;
-    static constexpr int ROW_PADDING_VERTICAL = 7;
     static constexpr int ROW_GAP = 12;
     static constexpr int ROW_RADIUS = 8;
     static constexpr int BADGE_SIZE = 28;
@@ -203,7 +202,6 @@ private:
 public:
     explicit PDFAppSearchGroupHeader(const QString& title, const QString& count, QWidget* parent = nullptr);
 
-    const QString& getTitle() const { return m_title; }
     const QString& getCount() const { return m_count; }
 
     virtual QSize sizeHint() const override;
@@ -429,8 +427,6 @@ public:
     /// Controller of the field (nullptr, if it has none)
     static PDFAppSearchController* find(const QWidget* field);
 
-    PDFLineEdit* getField() const { return m_field; }
-
     /// The popup (nullptr before the first search)
     PDFAppSearchPopup* getPopup() const { return m_popup; }
     bool isPopupOpen() const;
@@ -440,9 +436,6 @@ public:
 
     /// Closes the popup
     void closePopup();
-
-    /// Time of "Opened yesterday" (tests; an invalid time = the clock)
-    void setCurrentTime(const QDateTime& now) { m_now = now; }
 
     /// The search is waiting for its delay
     bool isSearchPending() const;

@@ -310,9 +310,6 @@ public:
     /// The confirmation button of the result dialog by the mouse, then the end of the shell
     static bool confirmDialog(ToolPagesLifetimeRun& run, pdf::PDFAppToolResultDialog* dialog);
 
-    /// A click on the tile of the page in the grid of a page marking tool (PDFAppPageMarkingToolGUI)
-    static bool clickTile(const ToolPagesLifetimeRun& run, int page, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
-
     /// The first panel button of the toolbar of the tool, nullptr = none
     static QToolButton* firstPanelButton(const ToolPagesLifetimeRun& run);
 };

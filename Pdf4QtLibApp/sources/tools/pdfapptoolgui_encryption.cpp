@@ -266,20 +266,6 @@ public:
         const QString list = PDFAppToolGUIEncryption::tr("%1 and %2", "The last group of the restricted permissions").arg(groups.join(PDFAppToolGUIEncryption::tr(", ", "Separator of the groups of the restricted permissions")), last);
         return PDFAppToolGUIEncryption::tr("%1 are restricted now", "A list of the groups of the restricted permissions, the first one capitalized").arg(list.left(1).toUpper() + list.mid(1));
     }
-
-    /// The forbidden permissions of the values of the permission parameters
-    static std::vector<PDFSecurityHandler::Permission> getForbidden(const QVariantMap& values)
-    {
-        std::vector<PDFSecurityHandler::Permission> forbidden;
-        for (const auto& item : Tool::getPermissionParameters())
-        {
-            if (!values.value(name(item.first)).toBool())
-            {
-                forbidden.push_back(item.second);
-            }
-        }
-        return forbidden;
-    }
 };
 
 // ---------------------------------------------------------- PDFAppToolProtectionFacts
@@ -808,7 +794,6 @@ QWidget* PDFAppToolGUIEncryption::createOwnerPasswordCard(QWidget* parent)
     m_ownerCard->setAlgorithm(getAlgorithm());
     connect(m_ownerCard.data(), &PDFAppToolPasswordCard::passwordChanged, this, &PDFAppToolGUIEncryption::onPasswordChanged);
     card->getBodyLayout()->addWidget(m_ownerCard);
-    m_ownerCardFrame = card;
     return card;
 }
 
@@ -843,7 +828,6 @@ QWidget* PDFAppToolGUIEncryption::createOpenPasswordCard(QWidget* parent)
     m_openCard->setAlgorithm(getAlgorithm());
     connect(m_openCard.data(), &PDFAppToolPasswordCard::passwordChanged, this, &PDFAppToolGUIEncryption::onPasswordChanged);
     card->getBodyLayout()->addWidget(m_openCard);
-    m_openCardFrame = card;
     return card;
 }
 
@@ -1013,7 +997,6 @@ void PDFAppToolGUIEncryption::buildPasswordForm(QWidget* form)
     connect(m_openCard.data(), &PDFAppToolPasswordCard::passwordChanged, this, &PDFAppToolGUIEncryption::onPasswordChanged);
     openCard->getBodyLayout()->addWidget(m_openCard);
     layout->addWidget(openCard);
-    m_openCardFrame = openCard;
 
     // card-owner-password 430:1241 / 430:2228: the text, the check box, the owner password
     PDFAppToolCard* ownerCard = Helper::createCanvasCard(QStringLiteral("encryptionOwnerPasswordCard"), tr("Owner password"), form, nullptr);
@@ -1038,7 +1021,6 @@ void PDFAppToolGUIEncryption::buildPasswordForm(QWidget* form)
     connect(m_ownerCard.data(), &PDFAppToolPasswordCard::passwordChanged, this, &PDFAppToolGUIEncryption::onPasswordChanged);
     ownerCard->getBodyLayout()->addWidget(m_ownerCard);
     layout->addWidget(ownerCard);
-    m_ownerCardFrame = ownerCard;
 
     // 430:1776 a weak password (amber), 430:1999 RC4 (red)
     m_weakCallout = Helper::createCallout(PDFAccentHue::Amber, QStringLiteral("alert-triangle"), QStringLiteral("encryptionWeakCallout"), form);

@@ -83,7 +83,7 @@ private slots:
     void unmeasuredPageAndRenderingIssue();
     void cancellationAndCollector();
     void exportFixedNames();
-    void calculatorSettings();
+    void analyzerSettings();
     void pdfToolInkCoverage();
     void factsInCLocale();
 
@@ -453,46 +453,41 @@ void InkCoverageTest::exportFixedNames()
     QVERIFY(lines.at(3).contains(QString::number(areaMM(150, 100), 'f', 2).toLatin1()));
 }
 
-void InkCoverageTest::calculatorSettings()
+void InkCoverageTest::analyzerSettings()
 {
-    // B199: the calculator of the old plugin uses its settings (vector graphics off = nothing measured)
-    // and its cancellation; B169: the ratio of the trim box
+    // B199: the measurement follows the settings of the content (vector graphics off = nothing measured)
+    // and the cancellation; B169: the ratio of the trim box
     OutputPreviewTestPdf pdf;
     pdf.addPage("1 0 0 0 k 0 0 120 120 re f", "<< >>", "/TrimBox [10 10 110 110]", "[0 0 120 120]");
     const PDFDocument document = pdf.read();
 
-    PDFOptionalContentActivity optionalContentActivity(&document, OCUsage::Print, nullptr);
-    PDFCMSManager cmsManager(nullptr);
-    cmsManager.setDocument(&document);
-    cmsManager.setSettings(PDFCMSSettings());
-    PDFFontCache fontCache(DEFAULT_FONT_CACHE_LIMIT, DEFAULT_REALIZED_FONT_CACHE_LIMIT);
-    PDFICCProfileCache iccProfileCache;
-    const PDFModifiedDocument modifiedDocument(const_cast<PDFDocument*>(&document), &optionalContentActivity);
-    fontCache.setDocument(modifiedDocument);
-    iccProfileCache.setDocument(modifiedDocument);
-    PDFInkMapper inkMapper(&cmsManager, &document);
-    inkMapper.createSpotColors(true);
+    const auto findCyan = [](const PDFOutputPreviewResult& result)
+    {
+        const auto it = std::find_if(result.inks.cbegin(), result.inks.cend(), [](const PDFOutputPreviewInk& ink) { return ink.name == "Cyan"; });
+        return it != result.inks.cend() ? &*it : nullptr;
+    };
 
-    PDFInkCoverageCalculator calculator(&document, &fontCache, &iccProfileCache, &cmsManager, &optionalContentActivity, &inkMapper, nullptr, PDFTransparencyRendererSettings());
-    calculator.perform(QSize(120, 120), { 0 });
-    const auto* coverage = calculator.getInkCoverage(0);
-    const auto* cyan = PDFInkCoverageCalculator::findCoverageInfoByName(*coverage, "Cyan");
+    PDFOutputPreviewSettings settings;
+    settings.resolution = 120;
+    const PDFOutputPreviewResult measured = PDFOutputPreviewAnalyzer::render(&document, 0, settings, nullptr);
+    QVERIFY(measured.isRendered());
+    const PDFOutputPreviewInk* cyan = findCyan(measured);
     QVERIFY(cyan);
-    QVERIFY2(qAbs(cyan->ratio - 1.0) < 0.0001, qPrintable(QString::number(cyan->ratio)));
-    QVERIFY(qAbs(cyan->coveredArea - areaMM(120, 120)) < 0.01);
+    QVERIFY2(qAbs(cyan->ratio - 100.0) < 0.01, qPrintable(QString::number(cyan->ratio)));
+    QVERIFY(qAbs(cyan->area - areaMM(120, 120)) < 0.01);
 
-    PDFTransparencyRendererSettings settings;
-    settings.flags.setFlag(PDFTransparencyRendererSettings::DisplayVectorGraphics, false);
-    PDFInkCoverageCalculator withoutVectors(&document, &fontCache, &iccProfileCache, &cmsManager, &optionalContentActivity, &inkMapper, nullptr, settings);
-    withoutVectors.perform(QSize(120, 120), { 0 });
-    QCOMPARE(PDFInkCoverageCalculator::findCoverageInfoByName(*withoutVectors.getInkCoverage(0), "Cyan")->coveredArea, 0.0f);
+    PDFOutputPreviewSettings withoutVectors = settings;
+    withoutVectors.content &= ~uint32_t(PDFOutputPreviewContent::Vectors);
+    const PDFOutputPreviewResult unmeasured = PDFOutputPreviewAnalyzer::render(&document, 0, withoutVectors, nullptr);
+    QVERIFY(unmeasured.isRendered());
+    QVERIFY(findCyan(unmeasured));
+    QCOMPARE(findCyan(unmeasured)->area, 0.0);
 
     InkCoverageTestControl control;
     control.isCanceled = true;
-    PDFInkCoverageCalculator canceled(&document, &fontCache, &iccProfileCache, &cmsManager, &optionalContentActivity, &inkMapper, nullptr, PDFTransparencyRendererSettings());
-    canceled.setOperationControl(&control);
-    canceled.perform(QSize(120, 120), { 0 });
-    QVERIFY(canceled.getInkCoverage(0)->empty());
+    const PDFOutputPreviewResult canceled = PDFOutputPreviewAnalyzer::render(&document, 0, settings, &control);
+    QVERIFY(canceled.isCanceled);
+    QVERIFY(!canceled.isRendered());
 }
 
 void InkCoverageTest::pdfToolInkCoverage()

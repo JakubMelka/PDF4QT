@@ -59,6 +59,10 @@ add_executable(PdfTool
     pdftoolocr.h
 )
 
+if(MSVC)
+    target_sources(PdfTool PRIVATE PdfTool.manifest)
+endif()
+
 target_link_libraries(PdfTool PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Xml)
 
 # The commands audio-book and audio-book-voices on every platform (step 4 of phase 2, Q4.3, R4-2 b):

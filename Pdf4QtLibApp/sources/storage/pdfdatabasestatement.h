@@ -92,7 +92,6 @@ public:
     bool isNull(int column) const;
     qint64 getInt64(int column) const;
     bool getBool(int column) const { return getInt64(column) != 0; }
-    double getDouble(int column) const;
     QString getText(int column) const;
     QByteArray getBlob(int column) const;
 

@@ -42,7 +42,6 @@
 #include <vector>
 
 class QPushButton;
-class QVBoxLayout;
 
 namespace pdf
 {

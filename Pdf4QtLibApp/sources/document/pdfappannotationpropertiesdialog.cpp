@@ -385,11 +385,6 @@ PDFAppAnnotationPropertiesDialog* PDFAppAnnotationPropertiesDialog::open(PDFAppA
     return dialog;
 }
 
-PDFAppAnnotationController* PDFAppAnnotationPropertiesDialog::getController() const
-{
-    return m_controller.data();
-}
-
 QString PDFAppAnnotationPropertiesDialog::getDestinationTypeName(DestinationType type)
 {
     switch (type)

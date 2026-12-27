@@ -674,7 +674,7 @@ PDFAppManageAddPagesDialog::PDFAppManageAddPagesDialog(const QString& sourceId, 
     m_previewView->setModel(m_previewModel);
     m_previewView->setItemDelegate(m_previewDelegate);
     m_previewModel->setPictureSize(PREVIEW_SLOT, devicePixelRatioF());
-    m_previewScheduler = new PDFAppThumbnailScheduler(m_previewModel, m_previewView, m_previewView);
+    new PDFAppThumbnailScheduler(m_previewModel, m_previewView, m_previewView);
     layout->addWidget(m_previewView);
 
     m_status = createStatus();
@@ -965,11 +965,6 @@ PDFAppManageCropDialog::PDFAppManageCropDialog(const QMarginsF& marginsInPoints,
 }
 
 PDFAppManageCropDialog::~PDFAppManageCropDialog() = default;
-
-PDFDoubleSpinBox* PDFAppManageCropDialog::getField(int index) const
-{
-    return index >= 0 && index < 4 ? m_fields[index].data() : nullptr;
-}
 
 QMarginsF PDFAppManageCropDialog::getMargins() const
 {

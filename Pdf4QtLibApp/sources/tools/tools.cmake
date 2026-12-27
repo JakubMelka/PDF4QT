@@ -521,6 +521,8 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     # O4 package PROJECT: the items of the menu Project, the questions, the save of the leave
     sources/tools/pdfappocrproject.cpp
     sources/tools/pdfappocrproject.h
+    sources/tools/pdfappocrprojectopener.cpp
+    sources/tools/pdfappocrprojectopener.h
     # Joint stage O5 + O6 + O8: one marked place per package, a package adds its files after its own line
     # ---- K12 (skeletons): the tab of Batch Recognize Text, the page of Prepare Scanned Pages
     sources/tools/pdfapptoolgui_ocrbatch.cpp

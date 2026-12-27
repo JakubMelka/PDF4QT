@@ -615,6 +615,14 @@ void PDFAppThumbnailer::startThread()
 
 void PDFAppThumbnailer::stop()
 {
+    if (m_thread)
+    {
+        // The GUI thread waits for the worker from now on. With the low priority, the
+        // worker would not run at all on a fully loaded computer and the closing would
+        // take the whole wait time. The worker runs certainly: only this function ends it.
+        m_thread->setPriority(QThread::NormalPriority);
+    }
+
     int stopWaitTime = 0;
     {
         QMutexLocker locker(&m_state->mutex);

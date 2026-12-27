@@ -1153,7 +1153,6 @@ bool PDFAppToolGUIInkCoverage::exportTable(PDFDocumentToolTableFormat format)
     exportResult.facts.push_back({ QStringLiteral("pages"), tr("Pages"), tr("%1 and the Total row").arg(PDFAppLocale::formatNumber(m_tableData.measuredCount)) });
     exportResult.facts.push_back({ QStringLiteral("inks"), tr("Inks"), tr("%1 process, %2 spot").arg(PDFAppLocale::formatNumber(m_tableData.getProcessCount()), PDFAppLocale::formatNumber(m_tableData.getSpotCount())) });
     exportResult.facts.push_back({ QStringLiteral("format"), tr("Format"), formatText });
-    m_exportFormat = format;
     return openExport(exportResult);
 }
 

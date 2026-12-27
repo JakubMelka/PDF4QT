@@ -34,7 +34,6 @@
 #include <QString>
 #include <QWidget>
 
-class QHBoxLayout;
 class QMenu;
 class QPushButton;
 class QScrollArea;
@@ -49,7 +48,6 @@ class PDFAppDocumentView;
 class PDFIconButton;
 class PDFLabel;
 class PDFLineEdit;
-class PDFModifiedDocument;
 class PDFPlainTextEdit;
 class PDFToolBadge;
 
@@ -154,7 +152,6 @@ public:
     explicit PDFAppCommentPopup(PDFAppDocumentView* view, QWidget* parent);
     virtual ~PDFAppCommentPopup() override;
 
-    PDFAppDocumentView* getView() const;
     Mode getMode() const { return m_mode; }
 
     /// Annotation of the thread (invalid in the compose mode)
@@ -273,7 +270,6 @@ private:
 
     void createWidgets();
     void hidePopup();
-    void finishHiding();
     void updateContents();
     void updateReplies();
     void updateButtons();

@@ -24,6 +24,7 @@
 #include "pdfapplocale.h"
 #include "pdfappannotationcontroller.h"
 #include "pdfappannotationinfo.h"
+#include "pdfappannotationoperations.h"
 #include "pdfappdocument.h"
 #include "pdfappdocumentpanels_common.h"
 #include "pdfappdocumentstatusbar.h"
@@ -1044,18 +1045,38 @@ void PDFAppNotesPanel::activateRow(int row)
     }
 }
 
+std::vector<PDFObjectReference> PDFAppNotesPanel::getChangeableNotes() const
+{
+    std::vector<PDFObjectReference> references;
+    for (const PDFObjectReference& reference : getSelectedNotes())
+    {
+        const PDFAppNote* note = m_model->getNote(m_model->findRow(reference));
+        if (note && PDFAnnotation::isTypeEditable(note->type) && PDFAppAnnotationOperations::canModifyAnnotation(m_document, reference))
+        {
+            references.push_back(reference);
+        }
+    }
+    return references;
+}
+
 bool PDFAppNotesPanel::deleteSelectedNotes()
 {
     PDFAppAnnotationController* controller = getController();
     PDFWidgetAnnotationManager* manager = controller ? controller->getAnnotationManager() : nullptr;
-    const std::vector<PDFObjectReference> selection = getSelectedNotes();
-    if (!controller || !manager || !m_model || selection.empty())
+    if (!controller || !manager || !m_model || getSelectedNotes().empty())
     {
         return false;
     }
     if (!controller->requestAnnotationEditing())
     {
         // The reason in the status bar, or the owner password dialog (the shared check)
+        return false;
+    }
+
+    // A locked note stays with its replies
+    const std::vector<PDFObjectReference> selection = getChangeableNotes();
+    if (selection.empty())
+    {
         return false;
     }
 
@@ -1121,7 +1142,8 @@ QMenu* PDFAppNotesPanel::createContextMenu()
     const bool isEditable = controller->isAnnotationEditingAllowed();
     bool hasVisible = false;
     bool hasHidden = false;
-    for (const PDFObjectReference& reference : selection)
+    const std::vector<PDFObjectReference> changeable = getChangeableNotes();
+    for (const PDFObjectReference& reference : changeable)
     {
         const PDFAppNote* note = m_model->getNote(m_model->findRow(reference));
         if (note && !note->isReply)
@@ -1154,7 +1176,7 @@ QMenu* PDFAppNotesPanel::createContextMenu()
     // 1026:21995: the row of a hidden annotation has Show on Page, Properties… and
     // Delete, without separators
     const bool isHiddenSingle = single && !single->isReply && single->isHidden;
-    if (isHiddenSingle && isEditable)
+    if (isHiddenSingle && hasHidden && isEditable)
     {
         QAction* show = menu->addAction(PDFThemeIcons::getIcon(QStringLiteral("eye")), tr("Show on Page"));
         show->setObjectName(QStringLiteral("notesShow"));
@@ -1169,7 +1191,7 @@ QMenu* PDFAppNotesPanel::createContextMenu()
         connect(properties, &QAction::triggered, this, &PDFAppNotesPanel::onMenuProperties);
     }
 
-    if (isEditable)
+    if (isEditable && !changeable.empty())
     {
         // Show on Page of hidden annotations, Hide on Page of the others
         if (hasHidden || hasVisible)
@@ -1193,13 +1215,22 @@ QMenu* PDFAppNotesPanel::createContextMenu()
         {
             menu->addSeparator();
         }
-        QAction* remove = menu->addAction(PDFThemeIcons::getIcon(QStringLiteral("trash")), selection.size() == 1 ? tr("Delete") : tr("Delete %Ln Notes", nullptr, int(selection.size())));
+        QAction* remove = menu->addAction(PDFThemeIcons::getIcon(QStringLiteral("trash")), changeable.size() == 1 ? tr("Delete") : tr("Delete %Ln Notes", nullptr, int(changeable.size())));
         remove->setObjectName(QStringLiteral("notesDelete"));
         remove->setShortcut(QKeySequence(Qt::Key_Delete));
         remove->setShortcutContext(Qt::WidgetShortcut);
         remove->setShortcutVisibleInContextMenu(true);
         remove->setProperty(PDFWidgetStyleProperties::DESTRUCTIVE, true);
         connect(remove, &QAction::triggered, this, &PDFAppNotesPanel::onMenuDelete);
+    }
+
+    // Refused only by the permissions of the document: its owner password lifts them (as in the menu on the page)
+    if (!isEditable && controller->isAnnotationEditingAvailable())
+    {
+        menu->addSeparator();
+        QAction* unlock = menu->addAction(PDFThemeIcons::getIcon(QStringLiteral("key")), tr("Unlock with Owner Password…"));
+        unlock->setObjectName(QStringLiteral("notesUnlock"));
+        connect(unlock, &QAction::triggered, this, &PDFAppNotesPanel::onMenuUnlock);
     }
 
     if (menu->actions().isEmpty())
@@ -1264,6 +1295,15 @@ void PDFAppNotesPanel::onMenuDelete()
 {
     restoreSelection(m_menuNotes);
     deleteSelectedNotes();
+}
+
+void PDFAppNotesPanel::onMenuUnlock()
+{
+    // The dialog of the shared check (it opens without a loop)
+    if (PDFAppAnnotationController* controller = getController())
+    {
+        controller->requestAnnotationEditing();
+    }
 }
 
 void PDFAppNotesPanel::onContextMenuRequested(const QPoint& position)

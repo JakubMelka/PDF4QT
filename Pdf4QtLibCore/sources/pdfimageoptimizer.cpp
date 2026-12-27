@@ -713,7 +713,6 @@ PDFImageOptimizer::ImageInfo PDFImageOptimizerHelper::createImageInfo(const PDFD
     info.reference = statistics.reference;
     info.image = std::move(statistics.image);
     info.minimalDpi = statistics.minimalDpi;
-    info.pixelSize = info.image.size();
     info.hasTransparency = hasNonOpaquePixel(info.image);
     info.analysis = PDFImageOptimizer::analyzeImage(info.image);
     info.grayTable = deviceColors.grayTable;
@@ -728,7 +727,6 @@ PDFImageOptimizer::ImageInfo PDFImageOptimizerHelper::createImageInfo(const PDFD
         info.originalBytes = stream->getContent() ? stream->getContent()->size() : 0;
         if (dictionary)
         {
-            info.filterName = PDFImageOptimizer::readFilterName(document, dictionary);
             info.colorSpaceName = readNameFromColorSpace(document, dictionary->get("ColorSpace"));
             info.bitsPerComponent = PDFDocumentDataLoaderDecorator(document).readIntegerFromDictionary(dictionary, "BitsPerComponent", 8);
             info.isImageMask = PDFDocumentDataLoaderDecorator(document).readBooleanFromDictionary(dictionary, "ImageMask", false);
@@ -739,7 +737,6 @@ PDFImageOptimizer::ImageInfo PDFImageOptimizerHelper::createImageInfo(const PDFD
             const PDFObject& maskObject = document->getObject(dictionary->get("SMask"));
             if (maskObject.isStream())
             {
-                info.hasSoftMask = true;
                 const PDFStream* maskStream = maskObject.getStream();
                 if (maskStream && maskStream->getContent())
                 {
@@ -783,7 +780,6 @@ PDFImageOptimizerHelper::EncodedImage PDFImageOptimizerHelper::encodeImage(const
 
     const PDFImageOptimizer::Settings& effectiveSettings = (overrideIt != overrides.end() && overrideIt->second.useCustomSettings) ? overrideIt->second.settings : settings;
     PDFImageOptimizer::ResolvedPlan plan = PDFImageOptimizer::resolvePlan(info, effectiveSettings);
-    plan.originalBytes = info.originalBytes;
 
     // A decoded image holds the colors, which are shown: written as DeviceRGB under an output intent of
     // another RGB space it would go through that space again. The stream of the file stays.
@@ -1115,7 +1111,6 @@ PDFImageOptimizer::ResolvedPlan PDFImageOptimizer::resolvePlan(const ImageInfo& 
                                                               const Settings& settings)
 {
     ResolvedPlan plan;
-    plan.originalBytes = info.originalBytes;
     ImageAnalysis analysis = info.analysis ? *info.analysis : analyzeImage(info.image);
 
     // The analysis looks at a sample of a large image, it may miss a few transparent pixels
@@ -1384,10 +1379,7 @@ PDFDocument PDFImageOptimizer::optimize(const PDFDocument* document,
 
     if (progress)
     {
-        ProgressStartupInfo info;
-        info.showDialog = true;
-        info.text = PDFTranslationContext::tr("Optimizing images...");
-        progress->start(placements.size(), std::move(info));
+        progress->start(placements.size());
     }
 
     std::vector<PDFImageOptimizerHelper::EncodedImage> encodedResults;
@@ -1476,7 +1468,7 @@ PDFDocument PDFImageOptimizer::optimize(const PDFDocument* document,
         {
             if (results)
             {
-                ImageResult kept{ encoded.reference, true, encoded.originalBytes, encoded.newBytes, QString() };
+                ImageResult kept{ encoded.reference, true, encoded.originalBytes, encoded.newBytes };
                 kept.skipReason = encoded.skipReason;
                 results->push_back(std::move(kept));
             }
@@ -1512,7 +1504,7 @@ PDFDocument PDFImageOptimizer::optimize(const PDFDocument* document,
 
         if (results)
         {
-            results->push_back(ImageResult{ encoded.reference, false, encoded.originalBytes, encoded.newBytes, QString() });
+            results->push_back(ImageResult{ encoded.reference, false, encoded.originalBytes, encoded.newBytes });
         }
     }
 

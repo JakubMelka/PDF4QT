@@ -122,9 +122,6 @@ public:
     /// The search field has a text: the results replace the sections
     bool isSearching() const;
 
-    /// Results of the last search (empty without a text)
-    const PDFAppSearchResults& getSearchResults() const { return m_results; }
-
     /// The tool can be opened from the panel (a locked document disables the tools,
     /// which change it)
     bool isToolAvailable(const QString& toolId) const;

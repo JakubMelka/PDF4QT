@@ -74,7 +74,6 @@ public:
     /// Block of the export
     struct ExportBlock
     {
-        const PDFOCRBlock* block = nullptr;
         std::vector<ExportLine> lines;
         QRect box;
     };
@@ -86,7 +85,6 @@ public:
         std::vector<ExportBlock> blocks;
         QSize size;
         double dpi = 0.0;
-        QString description;
     };
 
     /// Returns the coordinates of the box as "left top right bottom" (exclusive right/bottom)
@@ -166,7 +164,6 @@ bool PDFOCRStructuredExporterHelper::preparePage(const PDFDocument* document, co
 {
     exportPage.page = &page;
     exportPage.dpi = PDFOCRStructuredExporter::getExportDpi(page, options);
-    exportPage.description = getPageDescription(page);
 
     QTransform pageToExport;
     if (!PDFOCRStructuredExporter::getPageTransform(document, page.pageIndex, exportPage.dpi, &pageToExport, &exportPage.size))
@@ -177,7 +174,6 @@ bool PDFOCRStructuredExporterHelper::preparePage(const PDFDocument* document, co
     for (const PDFOCRBlock& block : page.blocks)
     {
         ExportBlock exportBlock;
-        exportBlock.block = &block;
 
         for (const PDFOCRLine& line : block.lines)
         {
@@ -742,7 +738,6 @@ QByteArray PDFOCRStructuredExporter::exportPages(const PDFDocument* document,
             }
 
             report->exportedPages.push_back(page->pageIndex);
-            report->pageDescriptions << description;
             for (const PDFOCRStructuredExporterHelper::ExportBlock& block : exportPage.blocks)
             {
                 for (const PDFOCRStructuredExporterHelper::ExportLine& line : block.lines)
@@ -949,20 +944,6 @@ bool PDFOCRStructuredExporter::writeFile(const QString& fileName, const QByteArr
     }
 
     return true;
-}
-
-QString PDFOCRStructuredExporter::getFileFilter(Format format)
-{
-    switch (format)
-    {
-        case Format::Hocr:
-            return PDFTranslationContext::tr("hOCR (*.hocr *.html)");
-        case Format::Alto:
-            return PDFTranslationContext::tr("ALTO XML (*.xml)");
-        case Format::Tsv:
-            return PDFTranslationContext::tr("Tab separated values (*.tsv)");
-    }
-    return QString();
 }
 
 }   // namespace pdf

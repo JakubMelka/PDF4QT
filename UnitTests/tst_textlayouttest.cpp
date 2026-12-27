@@ -650,7 +650,12 @@ void TextLayoutTest::storageRoundTrip()
         QCOMPARE(text, original.getTextFromSelection(original.selectBlock(blockIndex, 1, Qt::yellow), 1));
     }
 
-    const pdf::PDFFindResults findResults = storage.find(QString("ABCD"), Qt::CaseSensitive, pdf::PDFTextFlow::SeparateBlocks);
+    pdf::PDFFindResults findResults;
+    for (const pdf::PDFTextFlow& flow : pdf::PDFTextFlow::createTextFlows(layout, pdf::PDFTextFlow::SeparateBlocks, 1))
+    {
+        const pdf::PDFFindResults flowResults = flow.find(QString("ABCD"), Qt::CaseSensitive, 10);
+        findResults.insert(findResults.end(), flowResults.begin(), flowResults.end());
+    }
     QCOMPARE(findResults.size(), size_t(1));
     QCOMPARE(findResults.front().textSelectionItems.front().first.pageIndex, pdf::PDFInteger(1));
 
@@ -923,11 +928,6 @@ void TextLayoutTest::documentBenchmark()
     }
     const qint64 readTime = readTimer.nsecsElapsed();
 
-    QElapsedTimer findTimer;
-    findTimer.start();
-    const pdf::PDFFindResults findResults = storage.find(QString("a"), Qt::CaseInsensitive, pdf::PDFTextFlow::FlowFlags(pdf::PDFTextFlow::SeparateBlocks) | pdf::PDFTextFlow::RemoveSoftHyphen);
-    const qint64 findTime = findTimer.nsecsElapsed();
-
     auto toMilliseconds = [](qint64 nanoseconds) { return double(nanoseconds) / 1000000.0; };
     auto toMegabytes = [](qint64 bytes) { return double(bytes) / (1024.0 * 1024.0); };
 
@@ -937,7 +937,7 @@ void TextLayoutTest::documentBenchmark()
     qInfo().noquote() << QString("  layout algorithm (summed over threads):   %1 ms").arg(toMilliseconds(layoutTime), 0, 'f', 1);
     qInfo().noquote() << QString("  setTextLayout (summed over threads):      %1 ms").arg(toMilliseconds(storeTime), 0, 'f', 1);
     qInfo().noquote() << QString("Storage: %1 MB, private memory growth: %2 MB").arg(toMegabytes(storage.getMemoryConsumptionEstimate()), 0, 'f', 1).arg(toMegabytes(memoryAfter - memoryBefore), 0, 'f', 1);
-    qInfo().noquote() << QString("Reading of all layouts: %1 ms, find: %2 ms (%3 results)").arg(toMilliseconds(readTime), 0, 'f', 1).arg(toMilliseconds(findTime), 0, 'f', 1).arg(findResults.size());
+    qInfo().noquote() << QString("Reading of all layouts: %1 ms").arg(toMilliseconds(readTime), 0, 'f', 1);
     qInfo().noquote() << QString("Text fingerprint: %1").arg(QString::fromLatin1(textHash.result().toHex()));
     qInfo().noquote() << QString("Geometry sum: %1 (created layouts), %2 (layouts from the storage)").arg(std::accumulate(directGeometrySums.cbegin(), directGeometrySums.cend(), 0.0), 0, 'f', 3).arg(geometrySum, 0, 'f', 3);
 }

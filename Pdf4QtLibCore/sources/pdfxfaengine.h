@@ -72,14 +72,9 @@ private:
     std::unique_ptr<PDFXFAEngineImpl> m_impl;
 };
 
-/* START GENERATED CODE */
-
 namespace xfa
 {
 } // namespace xfa
-
-
-/* END GENERATED CODE */
 
 }   // namespace pdf
 

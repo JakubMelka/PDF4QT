@@ -39,7 +39,6 @@
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QTimer>
-#include <QUuid>
 #include <QEventLoop>
 
 #include <algorithm>
@@ -579,8 +578,6 @@ PDFOCRDocumentRunner::Result PDFOCRDocumentRunner::runImpl(const PDFDocument* do
 
         // Job description, the same as in the dialog
         PDFOCRJobDescription description;
-        description.jobId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        description.documentFingerprint = identity.fingerprint;
         description.configuration = configuration;
         description.models = models;
 

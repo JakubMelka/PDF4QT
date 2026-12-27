@@ -286,13 +286,7 @@ PDFScanPreparation::PageAnalysis PDFScanPreparation::analyzePage(const PDFOCRPag
                                                    contentAnalysis.contentClass == PDFOCRPageContentClass::InvisibleText);
     analysis.hasOwnOCRLayer = contentAnalysis.hasOwnOCRLayer;
     analysis.hasText = contentAnalysis.visibleCharacterCount > 0 || (contentAnalysis.invisibleCharacterCount > 0 && !contentAnalysis.hasOwnOCRLayer);
-    analysis.hasAnnotations = contentAnalysis.hasAnnotations;
     analysis.notes = contentAnalysis.notes;
-
-    if (const PDFDictionary* pageDictionary = document->getDictionaryFromObject(document->getObjectByReference(page->getPageReference())))
-    {
-        analysis.isTagged = pageDictionary->hasKey("StructParents");
-    }
 
     // Balance of the content: the deskew encloses the content, a stray "Q" would end it too early
     QByteArray content;

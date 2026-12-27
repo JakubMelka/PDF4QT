@@ -646,7 +646,7 @@ void AppDocumentSearchTest::searchRoute()
     pdf::PDFAppDocumentSearchController* controller = handler(tab)->getSearchController();
 
     QSignalSpy textSpy(handler(tab), &pdf::PDFAppDocumentSearchCommandHandler::searchTextChanged);
-    fixture.window->getNavigator()->navigateLink(QStringLiteral("/document/%1?q=beta").arg(tab->getDocumentId()), pdf::PDFAppNavigationMode::Push, tab);
+    fixture.window->getNavigator()->navigate(pdf::PDFAppRoute::parse(QStringLiteral("/document/%1?q=beta").arg(tab->getDocumentId())), pdf::PDFAppNavigationMode::Push, tab);
     fixture.settle();
     QVERIFY(waitForSearch(controller));
     QCOMPARE(controller->getQuery(), QStringLiteral("beta"));
@@ -690,7 +690,7 @@ void AppDocumentSearchTest::hostileRouteQuery()
     QVERIFY(waitForSearch(controller));
     QCOMPARE(controller->getResultCount(), 0);
 
-    fixture.window->getNavigator()->navigateLink(QStringLiteral("/document/%1?q=%25%00%FF").arg(tab->getDocumentId()), pdf::PDFAppNavigationMode::Push, tab);
+    fixture.window->getNavigator()->navigate(pdf::PDFAppRoute::parse(QStringLiteral("/document/%1?q=%25%00%FF").arg(tab->getDocumentId())), pdf::PDFAppNavigationMode::Push, tab);
     fixture.settle();
 }
 
@@ -2264,9 +2264,9 @@ void AppDocumentSearchTest::trustedRepository()
     certificates = repository.getCertificates();
     QCOMPARE(certificates.size(), size_t(1));
 
-    QVERIFY(!repository.removeCertificate(certificates.front().id).isError());
+    QVERIFY(!repository.removeRows(certificates).isError());
     QVERIFY(!repository.contains(data));
-    QVERIFY(!repository.removeCertificate(123456).isError());
+    QVERIFY(!repository.removeRows(certificates).isError());
 
     // Without a database
     pdf::PDFTrustedCertificateRepository none(nullptr);
@@ -2910,7 +2910,7 @@ void AppDocumentSearchTest::reviewTrustedRepositoryLimit()
     QCOMPARE(pdf::PDFAppDocumentSignatureVerifier::readSettings(fixture.context.get()).trustedCertificates.size(), size_t(1));
 
     // Over the limit: refused with an error instead of a row, which nobody reads
-    QVERIFY(!repository.removeCertificate(certificates.front().id).isError());
+    QVERIFY(!repository.removeRows(certificates).isError());
     QVERIFY(insertRows(5, "INSERT INTO trusted_certificate(data, added) VALUES (x'0102', 0)"));
     const pdf::PDFDatabaseError error = repository.addCertificate(data);
     QVERIFY(error.isError());

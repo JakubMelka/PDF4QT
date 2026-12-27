@@ -245,15 +245,6 @@ public:
     /// \returns Reference of the reply, or invalid reference, if the reply cannot be added
     static PDFObjectReference addReply(PDFDocumentBuilder* builder, PDFObjectReference annotation, const QString& author, const QString& contents);
 
-    /// Replaces the file, which is attached by a file attachment annotation. The file
-    /// is embedded into the document. The old embedded file is not referenced any more.
-    /// \param builder Document builder
-    /// \param annotation File attachment annotation
-    /// \param fileName Name of the file (without a path)
-    /// \param data Content of the file
-    /// \returns true, if the annotation has been modified
-    static bool setFileAttachment(PDFDocumentBuilder* builder, PDFObjectReference annotation, const QString& fileName, const QByteArray& data);
-
     /// Returns the parts of the annotation
     /// \param storage Object storage
     /// \param annotation Annotation

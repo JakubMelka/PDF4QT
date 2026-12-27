@@ -8,7 +8,7 @@ permissions:
 
 env:
   QT_VERSION: '6.11.3'
-  QT_MODULES: 'qtspeech qtmultimedia'
+  QT_MODULES: 'qtspeech qtmultimedia qtimageformats'
   # Release only triplet, the dependencies are built once, not in the debug and release configuration
   VCPKG_TRIPLET: x64-linux-release
 
@@ -205,7 +205,7 @@ jobs:
         working-directory: pdf4qt
         run: |
           # The dependencies are already installed, CMake must not run vcpkg install again into the build tree
-          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET -DVCPKG_HOST_TRIPLET=$VCPKG_TRIPLET -DVCPKG_INSTALLED_DIR="$VCPKG_INSTALLED_DIR" -DVCPKG_MANIFEST_INSTALL=OFF -DPDF4QT_INSTALL_QT_DEPENDENCIES=OFF -DPDF4QT_INSTALL_TO_USR=ON -DPDF4QT_SCANNER_REQUIRED=ON -DPDF4QT_BUILD_TESTS=OFF
+          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET -DVCPKG_HOST_TRIPLET=$VCPKG_TRIPLET -DVCPKG_INSTALLED_DIR="$VCPKG_INSTALLED_DIR" -DVCPKG_MANIFEST_INSTALL=OFF -DPDF4QT_INSTALL_QT_DEPENDENCIES=OFF -DPDF4QT_INSTALL_TO_USR=ON -DPDF4QT_INSTALL_INCLUDE=OFF -DPDF4QT_OCR_REQUIRED=ON -DPDF4QT_SCANNER_REQUIRED=ON -DPDF4QT_BUILD_TESTS=OFF
           # The package must never contain an unoptimized build
           grep -qx 'CMAKE_BUILD_TYPE:STRING=Release' build/CMakeCache.txt || { echo "::error::The build type is not Release"; exit 1; }
           cmake --build build --target all release_translations --parallel "$(nproc)"
@@ -217,7 +217,7 @@ jobs:
       - name: Check exported symbols
         working-directory: pdf4qt/build
         run: |
-          files="$(find install/usr/lib -maxdepth 2 -type f \( -name 'libPdf4Qt*.so*' -o -path '*/pdf4qt/*.so*' \) | sort | paste -sd ';')"
+          files="$(find install/usr/lib -maxdepth 1 -type f -name 'libPdf4Qt*.so*' | sort | paste -sd ';')"
           if [ -z "$files" ]; then echo "::error::No library of PDF4QT was found in install/usr/lib"; exit 1; fi
           cmake -DFILES="$files" -P ../cmake/CheckExportedSymbols.cmake
 
@@ -238,11 +238,23 @@ jobs:
           wget -q -O deploy.AppImage https://github.com/probonopd/linuxdeployqt/releases/download/continuous/linuxdeployqt-continuous-x86_64.AppImage
           chmod +x deploy.AppImage
           ./deploy.AppImage install/usr/share/applications/io.github.JakubMelka.Pdf4qt.desktop -executable-dir=install/usr/bin -bundle-non-qt-libs -extra-plugins=iconengines,imageformats,texttospeech
+          # linuxdeployqt adds all plugins of Qt Multimedia and of Qt TextToSpeech: the player of videos with FFmpeg
+          # and Qt Quick, which nothing here uses (about 36 MB, further licenses), and the engine of the tests of Qt
+          rm -rf install/usr/plugins/multimedia install/usr/plugins/texttospeech/libqtexttospeech_mock.so
+          rm -f install/usr/lib/libav{codec,format,util}.so* install/usr/lib/libsw{resample,scale}.so* \
+            install/usr/lib/libQt6{FFmpegStub-,Quick,Qml,OpenGL}*.so*
           # .DirIcon (the icon of the AppImage in file managers) must be a PNG, linuxdeployqt makes it from
           # the SVG icon of the application
           rm -f install/.DirIcon
           rsvg-convert -w 256 -h 256 install/io.github.JakubMelka.Pdf4qt.svg -o install/.DirIcon
           file install/.DirIcon
+
+      # The application, its libraries and data, the plugins of Qt, no library taken from the build environment
+      - name: Check package
+        working-directory: pdf4qt/build
+        run: |
+          cmake -DPREFIX=install/usr -DBUNDLED_QT=ON -P ../cmake/CheckLinuxPackage.cmake
+          env -u LD_LIBRARY_PATH -u QT_PLUGIN_PATH install/AppRun --version
 
       - name: Sign and Repack AppImage
         working-directory: pdf4qt/build

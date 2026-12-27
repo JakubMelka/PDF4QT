@@ -87,12 +87,6 @@ public:
     /// \param factor The correction factor used for adjusting contrast.
     void setHighContrastBrightnessFactor(float factor);
 
-    /// Retrieves the current bitonal threshold value used for determining lightness levels.
-    /// This threshold helps in differentiating between light and dark areas in an image processing context.
-    /// \returns The current bitonal threshold value as an integer. This value is used to classify pixels
-    /// as either light or dark based on their lightness.
-    int getBitonalThreshold() const;
-
     /// Sets a new bitonal threshold value to be used in image processing.
     /// This threshold determines how lightness levels are classified into binary categories (light or dark).
     /// \param newBitonalThreshold The new threshold value as an integer. It should be chosen carefully
@@ -106,9 +100,6 @@ public:
     /// Set foreground color
     /// \param newForegroundColor Foreground color
     void setForegroundColor(const QColor& newForegroundColor);
-
-    QColor getBackgroundColor() const;
-    QColor getForegroundColor() const;
 
     QPen convert(const QPen& pen, bool background = false, bool foreground = true) const;
     QBrush convert(const QBrush& brush, bool background = false, bool foreground = true) const;

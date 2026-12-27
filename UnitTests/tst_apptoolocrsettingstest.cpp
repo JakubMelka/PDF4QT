@@ -27,6 +27,9 @@
 
 #include "apptoolshellfixture.h"
 #include "applocaleguard.h"
+#include "testocrengine.h"
+#include "testocrsettingsstorage.h"
+#include "testpoolblocker.h"
 
 #include "pdfappcontext.h"
 #include "pdfapplocale.h"
@@ -213,7 +216,7 @@ private:
     /// The row of a card by its object name (nullptr = none)
     static pdf::PDFTileRow* findRow(pdf::PDFAppOcrResultCard* card, const QString& objectName);
 
-    std::shared_ptr<pdf::PDFOCRTestEngineFactory> m_testEngine;
+    std::shared_ptr<pdftest::TestOcrEngineFactory> m_testEngine;
     QTemporaryDir m_temporaryDirectory;
     std::atomic<int> m_entered = { 0 };
     std::atomic<bool> m_isGateOpen = { false };
@@ -230,7 +233,7 @@ void AppToolOcrSettingsTest::initTestCase()
     QVERIFY(m_temporaryDirectory.isValid());
     qputenv("PDF4QT_OCR_USER_DIRECTORY", m_temporaryDirectory.filePath(QStringLiteral("models-user")).toUtf8());
     qputenv("PDF4QT_OCR_DATA_DIRECTORY", m_temporaryDirectory.filePath(QStringLiteral("models-built-in")).toUtf8());
-    m_testEngine = std::make_shared<pdf::PDFOCRTestEngineFactory>();
+    m_testEngine = std::make_shared<pdftest::TestOcrEngineFactory>();
 
     // The numbers of the texts are those of the user interface (English, United States), not of the system
     pdf::PDFAppLocale::setUiLocale(pdf::PDFAppLocale::getDefaultUiLocale());
@@ -253,7 +256,7 @@ void AppToolOcrSettingsTest::init()
 
 void AppToolOcrSettingsTest::cleanup()
 {
-    pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER));
+    pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
     PDFAppOcrFeatures::reset();
     pdf::PDFAppOcrContributions::clear();
 }
@@ -261,7 +264,7 @@ void AppToolOcrSettingsTest::cleanup()
 bool AppToolOcrSettingsTest::useTestEngine(pdf::PDFAppOcrWorkspace* workspace, const QStringList& languages)
 {
     pdf::PDFOCRConfiguration configuration = Binder::getConfiguration(workspace);
-    configuration.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+    configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     configuration.languages = languages;
     return Binder::setConfiguration(workspace, configuration, nullptr);
 }
@@ -580,7 +583,7 @@ bool AppToolOcrSettingsTest::useGatedEngine(pdf::PDFAppOcrWorkspace* workspace)
     });
 
     pdf::PDFOCRConfiguration configuration = Binder::getConfiguration(workspace);
-    configuration.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+    configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     configuration.languages = { QStringLiteral("eng") };
     configuration.workerCount = 1;
     configuration.detectBlankPages = false;
@@ -1116,7 +1119,7 @@ void AppToolOcrSettingsTest::imageTexts()
 
 void AppToolOcrSettingsTest::runPolicyLoadRules()
 {
-    pdf::PDFOCRMemorySettingsStorage storage;
+    pdftest::TestOcrSettingsStorage storage;
     pdf::PDFOCRSettings settings(&storage);
 
     // Nothing stored: Skip and the reduced resolution on (frame convert-ocr-section-image)
@@ -1428,7 +1431,7 @@ void AppToolOcrSettingsTest::recognitionCardBoundsAndRefusal()
         }
     });
     registry->unregisterFactory(QStringLiteral("tesseract"));
-    registry->unregisterFactory(QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER));
+    registry->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
     workspace.updateEngine();
     QTRY_VERIFY_WITH_TIMEOUT(!card->isEnabled(), timeout());
 }
@@ -2563,7 +2566,7 @@ void AppToolOcrSettingsTest::cardOfARunOfChosenPages()
     auto restore = qScopeGuard([this]()
     {
         m_isGateOpen = true;
-        m_testEngine->setHandler(pdf::PDFOCRTestEngineFactory::Handler());
+        m_testEngine->setHandler(pdftest::TestOcrEngineFactory::Handler());
     });
     pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
     QVERIFY(useGatedEngine(&workspace));
@@ -2620,7 +2623,7 @@ void AppToolOcrSettingsTest::cardOfPagesTheAnalysisSkipped()
     auto restore = qScopeGuard([this]()
     {
         m_isGateOpen = true;
-        m_testEngine->setHandler(pdf::PDFOCRTestEngineFactory::Handler());
+        m_testEngine->setHandler(pdftest::TestOcrEngineFactory::Handler());
     });
     pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
     QVERIFY(useGatedEngine(&workspace));
@@ -2791,7 +2794,7 @@ void AppToolOcrSettingsTest::forecastKeptOverARun()
     {
         PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OnlyReviewedWords, wasBuilt);
         m_isGateOpen = true;
-        m_testEngine->setHandler(pdf::PDFOCRTestEngineFactory::Handler());
+        m_testEngine->setHandler(pdftest::TestOcrEngineFactory::Handler());
     });
     pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
     QVERIFY(useGatedEngine(&workspace));
@@ -3202,6 +3205,8 @@ void AppToolOcrSettingsTest::previewConfirmWaitsForThePreview()
     host.show();
     QVERIFY(QTest::qWaitForWindowExposed(&host));
 
+    // The threads of the pool are held: the preview cannot be finished while the test waits for the window
+    pdftest::TestPoolBlocker blocker;
     block->requestPreview();
     QPointer<Dialog> dialog = block->getPreviewDialog();
     QVERIFY(dialog);
@@ -3212,6 +3217,7 @@ void AppToolOcrSettingsTest::previewConfirmWaitsForThePreview()
     QVERIFY(!dialog->getConfirmButton()->isEnabled());
     QCOMPARE(dialog->getConfirmButton()->accessibleDescription(), Dialog::getPreviewComputedText());
     QCOMPARE(dialog->getConfirmButton()->statusTip(), Dialog::getPreviewComputedText());
+    blocker.release();
     QTRY_VERIFY_WITH_TIMEOUT(dialog->getPendingRequest() == 0, timeout());
     QVERIFY(dialog->getConfirmButton()->isEnabled());
     QVERIFY(dialog->getConfirmButton()->statusTip().isEmpty());
@@ -3391,7 +3397,7 @@ void AppToolOcrSettingsTest::comparisonHalves()
 
     // Without images the message is drawn instead (the reason of an image above the bound)
     comparison->clearImages();
-    comparison->setMessage(QStringLiteral("The image has 9000 × 9000 pixels"), false);
+    comparison->setMessage(QStringLiteral("The image has 9000 × 9000 pixels"));
     QVERIFY(!comparison->hasImages());
     QVERIFY(comparison->getImageRect().isEmpty());
 }

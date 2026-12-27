@@ -992,7 +992,7 @@ void PDFAppMcpConfirmationUi::showContentPage(const Entry& entry, PDFAppDocument
     const PDFInteger pageIndex = contentPreview->pages[position].pageIndex;
     if (PDFAppMcpPreviewBar* bar = m_previewBar.data())
     {
-        bar->setContentPage(pageIndex + 1, int(position) + 1, int(contentPreview->pages.size()));
+        bar->setContentPage(pageIndex + 1, int(contentPreview->pages.size()));
     }
     if (PDFDrawWidgetProxy* proxy = view->getProxy())
     {
@@ -1200,19 +1200,6 @@ void PDFAppMcpConfirmationUi::showDialog(quint64 confirmationId)
         }
     }
     refresh();
-}
-
-bool PDFAppMcpConfirmationUi::showDialogOfActivity(qint64 activityId)
-{
-    for (const Entry& entry : m_entries)
-    {
-        if (activityId > 0 && entry.confirmation->activityId == activityId)
-        {
-            showDialog(entry.confirmation->id);
-            return true;
-        }
-    }
-    return false;
 }
 
 PDFAppMcpConfirmDialog* PDFAppMcpConfirmationUi::getDialog() const

@@ -202,9 +202,6 @@ public:
     /// The open dialog (nullptr before it is shown and after its answer)
     PDFAppQuitUnsavedDialog* getDialog() const;
 
-    /// Save All of the question runs
-    bool isSaving() const { return m_isSaving; }
-
 private:
     void ask();
     void onChosen(pdf::PDFAppDocumentChoice choice);
@@ -240,7 +237,6 @@ private:
     QPointer<PDFAppPage> m_askedTool;                   ///< The tool, whose question is open
     QPointer<PDFAppDocumentTab> m_savingTab;
     int m_saveAttempts = 0;
-    bool m_isSaving = false;
     bool m_isShutdownBlocked = false;
     bool m_isEnded = false;
 };

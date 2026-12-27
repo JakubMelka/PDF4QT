@@ -86,6 +86,99 @@ public:
         return format == "jpg" || format == "jpeg";
     }
 
+    /// The segment of a JPEG says nothing about the picture itself: the segments of applications (EXIF and XMP with the
+    /// place and the device, IPTC, previews) and a comment. Kept are JFIF, the ICC profile and the Adobe marker, which
+    /// tells the coding of the colors. \p content is the segment behind its length.
+    static bool isHiddenJpegSegment(uchar marker, QByteArrayView content)
+    {
+        switch (marker)
+        {
+            case 0xE0:
+                return !content.startsWith(QByteArrayView("JFIF\0", 5));
+            case 0xE2:
+                return !content.startsWith(QByteArrayView("ICC_PROFILE\0", 12));
+            case 0xEE:
+                return !content.startsWith(QByteArrayView("Adobe", 5));
+            default:
+                return marker == 0xFE || (marker >= 0xE0 && marker <= 0xEF);
+        }
+    }
+
+    /// The bytes of a JPEG without its hidden data (isHiddenJpegSegment), without the preview of JFIF and without
+    /// everything behind the end of the picture (a phone adds more pictures or a video there). The picture is not
+    /// coded again, its samples stay the same. The header of \p data was accepted by readJpegHeader; from a place which
+    /// cannot be followed the bytes stay as they are, the decoder decides about a damaged picture.
+    static QByteArray removeHiddenJpegData(const QByteArray& data)
+    {
+        // ITU-T T.81, B.1.1.3: SOI, then the segments; SOS is followed by the coded data up to the next marker
+        QByteArray result;
+        result.reserve(data.size());
+        result.append(QByteArrayView(data).first(2));
+
+        const qsizetype size = data.size();
+        qsizetype position = 2;
+        while (position + 2 <= size && uchar(data[position]) == 0xFF)
+        {
+            const uchar marker = uchar(data[position + 1]);
+            if (marker == 0xFF)
+            {
+                // A fill byte
+                ++position;
+                continue;
+            }
+            if (marker == 0xD9)
+            {
+                result.append(QByteArrayView(data).sliced(position, 2));
+                return result;
+            }
+            if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8))
+            {
+                result.append(QByteArrayView(data).sliced(position, 2));
+                position += 2;
+                continue;
+            }
+
+            const qsizetype length = position + 4 <= size ? readBigEndian16(data, position + 2) : 0;
+            if (length < 2 || position + 2 + length > size)
+            {
+                break;
+            }
+
+            const QByteArrayView content = QByteArrayView(data).sliced(position + 4, length - 2);
+            if (marker == 0xE0 && !isHiddenJpegSegment(marker, content) && content.size() > 14)
+            {
+                // JFIF (ITU-T T.871, 10.1): identifier 5, version 2, units 1, density 4, size of the preview 2 bytes
+                result.append(QByteArrayView("\xFF\xE0\x00\x10", 4));
+                result.append(content.first(12));
+                result.append(QByteArrayView("\x00\x00", 2));
+            }
+            else if (!isHiddenJpegSegment(marker, content))
+            {
+                result.append(QByteArrayView(data).sliced(position, 2 + length));
+            }
+            position += 2 + length;
+
+            if (marker == 0xDA)
+            {
+                // B.1.1.5: a byte FF of the coded data is followed by 00, RSTm markers belong to the data
+                qsizetype end = data.indexOf('\xFF', position);
+                while (end >= 0 && end + 1 < size && (uchar(data[end + 1]) == 0x00 || (uchar(data[end + 1]) >= 0xD0 && uchar(data[end + 1]) <= 0xD7)))
+                {
+                    end = data.indexOf('\xFF', end + 2);
+                }
+                if (end < 0)
+                {
+                    break;
+                }
+                result.append(QByteArrayView(data).sliced(position, end - position));
+                position = end;
+            }
+        }
+
+        result.append(QByteArrayView(data).sliced(position));
+        return result;
+    }
+
     static quint16 readBigEndian16(const QByteArray& data, qsizetype offset)
     {
         return quint16((uchar(data[offset]) << 8) | uchar(data[offset + 1]));
@@ -258,7 +351,7 @@ public:
         return PDFObject::createArray(std::move(array));
     }
 
-    /// The image XObject of a JPEG written unchanged (DCTDecode, 7.4.8; /Decode of an Adobe CMYK)
+    /// The image XObject of a JPEG written with its own coding (DCTDecode, 7.4.8; /Decode of an Adobe CMYK)
     static PDFObject createJpegImage(const PDFImagePageFactory::Frame& frame, PDFObject colorSpace)
     {
         PDFDictionaryBuilder dictionary;
@@ -737,7 +830,8 @@ std::optional<PDFImagePageFactory::Frame> PDFImagePageFactory::decodeFrame(QImag
     frame.resolutionX = getResolution(resolutionX);
     frame.resolutionY = getResolution(resolutionY);
 
-    // A JPEG keeps its bytes (no new coding, 5.3): only the coding DCTDecode reads
+    // A JPEG keeps its coding (no new coding, 5.3): only the coding DCTDecode reads. The place, the time and the
+    // device of a photo would go into a document, which is sent to others: they are left out.
     JpegHeader header;
     if (Helper::isJpeg(format) && frameIndex == 0 && readJpegHeader(data, &header) &&
         header.precision == 8 && header.isSequentialOrProgressiveHuffman &&
@@ -747,7 +841,7 @@ std::optional<PDFImagePageFactory::Frame> PDFImagePageFactory::decodeFrame(QImag
         const QSize shownSize = transformation.testFlag(QImageIOHandler::TransformationRotate90) ? storedSize.transposed() : storedSize;
         if (shownSize == frame.image.size())
         {
-            frame.jpegData = data;
+            frame.jpegData = Helper::removeHiddenJpegData(data);
             frame.jpegSize = storedSize;
             frame.jpegComponents = header.components;
             frame.isAdobeCmyk = header.components == 4 && header.hasAdobeMarker;

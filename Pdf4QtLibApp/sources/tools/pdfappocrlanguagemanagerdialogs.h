@@ -104,13 +104,10 @@ public:
     /// Why Import Model is disabled (empty: enabled)
     QString getRefusal() const;
 
-    PDFSegmentedControl* getProfileControl() const { return m_profile.data(); }
     PDFLineEdit* getFileNameField() const { return m_fileNameField.data(); }
     PDFLineEdit* getFolderField() const { return m_folderField.data(); }
     QPushButton* getBrowseButton() const { return m_browseButton.data(); }
     QPushButton* getImportButton() const { return m_importButton.data(); }
-    QPushButton* getCancelButton() const { return m_cancelButton.data(); }
-    PDFAppFileDialogRequest* getFileRequest() const;
 
     /// The filter of the file dialog: Tesseract models, all files
     static QString getFileFilter();

@@ -34,9 +34,7 @@ namespace pdf
 
 /// The estimate of the strength of a password (plan of step 5 of phase 2, 6.6, B92, owner answer
 /// Q5.8, R5-20; package P1a): the Strength meter of Figma (455:1270, "Very strong · 118 of 128
-/// bits", the labels 12+ characters, Aa, 123, #$&) reads it. It replaces the Shannon estimate of
-/// PDFSecurityHandlerFactory::getPasswordEntropy for the new application (the old one stays for the
-/// old applications).
+/// bits", the labels 12+ characters, Aa, 123, #$&) reads it.
 ///
 /// The rule (Q5.8): the entropy is the effective length times log2 of the size of the union of the
 /// used character classes, with a penalty for repetitions and sequences (aaa, 123, abc, qwerty), at

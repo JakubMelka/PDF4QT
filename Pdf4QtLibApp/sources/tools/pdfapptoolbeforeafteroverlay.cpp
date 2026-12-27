@@ -190,7 +190,6 @@ private:
 PDFAppToolBeforeAfterOverlay::PDFAppToolBeforeAfterOverlay(PDFWidget* pdfWidget, QWidget* canvasArea) :
     BaseClass(canvasArea),
     PDFRetirable(this),
-    m_pdfWidget(pdfWidget),
     m_proxy(pdfWidget ? pdfWidget->getDrawWidgetProxy() : nullptr),
     m_canvasArea(canvasArea),
     m_drawWidget(pdfWidget && pdfWidget->getDrawWidget() ? pdfWidget->getDrawWidget()->getWidget() : nullptr),

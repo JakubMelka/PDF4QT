@@ -68,9 +68,6 @@ public:
 
     /// Tools, which have a page of the kind (in the order of the catalog)
     static QStringList getToolsWithPage(PDFAppToolPageKind kind);
-
-    /// Removes every factory (tests)
-    static void clear();
 };
 
 /// Factory of the routes of the tool pages (registered by PDFAppPageRegistry for

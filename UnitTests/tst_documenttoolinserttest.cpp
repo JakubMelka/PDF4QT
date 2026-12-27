@@ -180,17 +180,6 @@ public:
         return data;
     }
 
-    /// The number of the objects of the document, which are not null
-    static size_t objectCount(const PDFDocument& document)
-    {
-        size_t count = 0;
-        for (const PDFObjectStorage::Entry& entry : document.getStorage().getObjects())
-        {
-            count += entry.object.isNull() ? 0 : 1;
-        }
-        return count;
-    }
-
     /// A fake certification signature: the field "cert" with its value 61 and /Perms /DocMDP
     static MergeTestPdf createCertified(const QByteArray& references)
     {

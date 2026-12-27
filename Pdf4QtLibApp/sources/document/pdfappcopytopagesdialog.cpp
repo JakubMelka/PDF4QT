@@ -164,11 +164,6 @@ PDFAppCopyToPagesDialog* PDFAppCopyToPagesDialog::open(PDFAppAnnotationControlle
     return dialog;
 }
 
-PDFAppAnnotationController* PDFAppCopyToPagesDialog::getController() const
-{
-    return m_controller.data();
-}
-
 PDFPageSelection* PDFAppCopyToPagesDialog::getPageSelection() const
 {
     return m_pageSelection.data();

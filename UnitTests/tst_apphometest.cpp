@@ -67,6 +67,7 @@
 #include "pdfsettingdefinitions.h"
 #include "pdfsettingsrepository.h"
 #include "pdftoolrepository.h"
+#include "pdfdocumenttoolusage.h"
 #include "pdfworkspacerepository.h"
 
 #include "pdfdocumentbuilder.h"
@@ -438,14 +439,14 @@ public:
             pdftest::TestSessions::close(fixture.sessions(), { documents[0], documents[1], documents[2] }, HomeFixture::at(0, 10, 24));
         }
 
-        pdf::PDFToolRepository tools(fixture.context->getDatabase());
+        pdf::PDFDocumentToolUsage tools(fixture.context->getDatabase());
         const std::pair<const char*, qint64> usage[] = { { "convert.pdf-to-images", HomeFixture::at(5, 10, 0) }, { "convert.ocr", HomeFixture::at(2, 11, 0) },
                                                          { "pages.manage", HomeFixture::at(1, 16, 15) }, { "protect.sign", HomeFixture::at(0, 9, 40) },
                                                          { "optimize.compress", HomeFixture::at(0, 11, 2) } };
         for (const auto& tool : usage)
         {
             tools.setCurrentTime(tool.second);
-            tools.recordUsage(QString::fromLatin1(tool.first));
+            tools.recordRun(QString::fromLatin1(tool.first));
         }
 
         fixture.waitIdle();
@@ -2789,6 +2790,8 @@ void AppHomeTest::restoreAndOpenWorkspace()
 
     // Restore of the last session opens its documents; the session goes, when they are shown
     page = fixture.page<pdf::PDFAppOpenPage>();
+    QVERIFY(fixture.lastSession());
+    const qint64 restored = fixture.lastSession()->id;
     page->getSessionRow()->getRestoreButton()->click();
     HomeFixture::settle();
     QVERIFY(fixture.window->getRequestedFiles().contains(sample.technical));
@@ -2798,7 +2801,7 @@ void AppHomeTest::restoreAndOpenWorkspace()
     QVERIFY(!fixture.page<pdf::PDFAppOpenPage>()->getSessionRow()->isVisible());
 
     // Restore without a session (another instance restored it) does nothing
-    fixture.page<pdf::PDFAppOpenPage>()->restoreLastSession();
+    fixture.page<pdf::PDFAppOpenPage>()->restoreSession(restored);
     QCOMPARE(fixture.closeMessageBoxes(), 0);
 
     // Recent: the workspace row and Restore of the side column
@@ -3515,9 +3518,9 @@ void AppHomeTest::notificationsFromOtherConnection()
     fixture.navigate(QStringLiteral("/home"));
     HomeTestHelper::runInThread([database]()
     {
-        pdf::PDFToolRepository tools(database);
+        pdf::PDFDocumentToolUsage tools(database);
         tools.setCurrentTime(HomeFixture::at(0, 11, 20));
-        tools.recordUsage(QStringLiteral("pages.merge"));
+        tools.recordRun(QStringLiteral("pages.merge"));
     });
     fixture.waitIdle(200);
     pdf::PDFAppHomePage* home = fixture.page<pdf::PDFAppHomePage>();
@@ -4662,7 +4665,7 @@ void AppHomeTest::deleteWindow()
     open.refreshNow();
     recent.refreshNow();
     open.openWorkspace(1);
-    open.restoreLastSession();
+    open.restoreSession(1);
     open.setFilePinned(sample.invoice, true);
     open.setFolderPinned(sample.invoice, true);
     open.addPinnedLocation();
@@ -5867,7 +5870,7 @@ void AppHomeTest::withoutDatabase()
             }
         }
         page->openWorkspace(1);
-        page->restoreLastSession();
+        page->restoreSession(1);
         page->setFilePinned(path, true);
         page->setFolderPinned(QDir::tempPath(), true);
         page->setFolderPinned(QDir::tempPath(), false);
@@ -6254,7 +6257,10 @@ void AppHomeTest::databaseFaults()
     QVERIFY(invalid);
     const qsizetype requested = fixture.window->getRequestedFiles().size();
     page->openWorkspace(invalid->id);
-    page->restoreLastSession();
+    for (qint64 id = 0; id < 100; ++id)
+    {
+        page->restoreSession(id);
+    }
     HomeFixture::settle();
     QCOMPARE(fixture.window->getRequestedFiles().size(), requested);
     QVERIFY(fixture.workspaces().getWorkspace(invalid->id)->opened > 1);

@@ -56,11 +56,10 @@ public:
 
     }
 
-    virtual void start(size_t stepCount, ProgressStartupInfo startupInfo) override
+    virtual void start(size_t stepCount) override
     {
         // The count is started by the processor (the pages of the write)
         Q_UNUSED(stepCount);
-        Q_UNUSED(startupInfo);
     }
 
     virtual void step() override
@@ -383,7 +382,6 @@ PDFOCRApplyProcessor::Result PDFOCRApplyProcessor::execute(const Context& contex
 PDFOCRApplyProcessor::Result PDFOCRApplyProcessor::execute(const Context& context, const Plan& plan, const PDFOperationControl* operationControl, PDFProgressSink* progress)
 {
     Result result;
-    result.copyFileName = plan.copyFileName;
 
     const PDFDocument* document = context.document;
     if (!document)
@@ -436,7 +434,7 @@ PDFOCRApplyProcessor::Result PDFOCRApplyProcessor::execute(const Context& contex
         PDFProgressSink* const passProgress = progress ? &pageProgress : nullptr;
         if (progress)
         {
-            progress->start(pages.size(), ProgressStartupInfo());
+            progress->start(pages.size());
         }
 
         // Compression of the scanned images before the text layer, so the layer is bound

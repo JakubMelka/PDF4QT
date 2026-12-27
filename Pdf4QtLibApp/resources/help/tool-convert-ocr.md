@@ -125,7 +125,7 @@ The export needs the permission to copy the content of the document.
 
 ### OCR projects
 
-Results that were not written or saved are lost when the tool closes; it asks before that. **Save project…** in the menu **Project** keeps the settings, the results and your corrections in a file `.ocrproj`; **Open project…** loads it again, so the work can go on another day. The project does not contain the PDF. Like the export, saving it needs the permission to copy the content of the document. When pages of the document have changed since, the tool asks whether to load only the matching pages, or all of them for review and export.
+Results that were not written or saved are lost when the tool closes; it asks before that. **Save project…** in the menu **Project** keeps the settings, the results and your corrections in a file `.ocrproj`; **Open project…** loads it again, so the work can go on another day. The project does not contain the PDF: open the project like a document (Ctrl+O) or from the file manager, and PDF4QT opens the PDF beside it with Recognize Text, or asks where the PDF is. Like the export, saving it needs the permission to copy the content of the document. When pages of the document have changed since, the tool asks whether to load only the matching pages, or all of them for review and export.
 
 > [!WARNING] A project is readable
 > The project and the exported files hold the recognized text without encryption, also when the document is encrypted. Save them only where the text may be read.

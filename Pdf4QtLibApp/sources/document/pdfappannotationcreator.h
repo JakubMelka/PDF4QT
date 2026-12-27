@@ -259,17 +259,12 @@ public:
     virtual ~PDFAppAnnotationCreator() override;
 
     PDFAppDocumentView* getView() const;
-    PDFAppAnnotationController* getController() const;
     PDFAppContext* getContext() const;
 
     // ------------------------------------------------------------------ tools
 
     /// Active tool of the creator (None = the text selection of the view)
     PDFAppAnnotationToolKind getActiveKind() const { return m_activeKind; }
-
-    /// Tool of the last activation (also after the tool has ended) - the active
-    /// tile of the panels
-    PDFAppAnnotationToolKind getLastKind() const { return m_lastKind; }
 
     /// Annotations can be created (PDFAppAnnotationController::isAnnotationEditingAllowed)
     bool isCreationAllowed() const;
@@ -457,7 +452,6 @@ private:
     QPointer<PDFAppWebLinkDialog> m_webLinkDialog;
 
     PDFAppAnnotationToolKind m_activeKind = PDFAppAnnotationToolKind::None;
-    PDFAppAnnotationToolKind m_lastKind = PDFAppAnnotationToolKind::None;
     PDFAppAnnotationToolKind m_requestedKind = PDFAppAnnotationToolKind::None;
     ColorTarget m_colorTarget = ColorTarget::Stroke;
     ComposeKind m_composeKind = ComposeKind::None;

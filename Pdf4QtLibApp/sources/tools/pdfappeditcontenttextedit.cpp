@@ -152,20 +152,6 @@ public:
         return model.getLineOfPosition(position);
     }
 
-    /// The number of code points of a text, which are items (a line break is none)
-    static size_t getItemCodePoints(const QString& text)
-    {
-        size_t count = 0;
-        for (const char32_t codePoint : text.toUcs4())
-        {
-            if (codePoint != U'\n' && codePoint != U'\r' && codePoint != 0x2028)
-            {
-                ++count;
-            }
-        }
-        return count;
-    }
-
     /// The name of the font at a place of the text (the card, the notices); "the font" without one
     static QString getFontName(const PDFContentTextModel& model, size_t first, size_t count)
     {
@@ -367,11 +353,6 @@ PDFAppEditContentTextEditor::PDFAppEditContentTextEditor(PDFAppEditContentContex
 
 // The menu is owned (setOwner): the retire of this object retires it, a delete without a retire deletes it later
 PDFAppEditContentTextEditor::~PDFAppEditContentTextEditor() = default;
-
-PDFAppEditContentContext* PDFAppEditContentTextEditor::getContext() const
-{
-    return m_context.data();
-}
 
 PDFAppEditContentTextEditor* PDFAppEditContentTextEditor::get(const PDFAppEditContentContext* context)
 {

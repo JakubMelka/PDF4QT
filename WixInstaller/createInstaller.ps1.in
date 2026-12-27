@@ -1,2 +1,52 @@
-candle -d"DevEnvDir=C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\IDE\\" -d"SolutionDir=${PDF4QT_WIX_DIR}" -d"SolutionExt=.sln" -d"SolutionFileName=PDF4QT.sln" -d"SolutionName=PDF4QT" -d"SolutionPath=PDF4QT.sln" -d"Configuration=Release" -d"OutDir=bin\Release\" -d"Platform=x86" -d"ProjectDir=${PDF4QT_WIX_DIR}" -d"ProjectExt=.wixproj" -d"ProjectFileName=PDF4QT.wixproj" -d"ProjectName=PDF4QT" -d"ProjectPath=PDF4QT.wixproj" -d"TargetDir=bin\Release\" -d"TargetExt=.msi" -d"TargetFileName=PDF4QT.msi" -d"TargetName=PDF4QT" -d"TargetPath=bin\Release\PDF4QT.msi" -out obj\Release\ -arch x86 -ext "C:\Program Files (x86)\WiX Toolset v3.11\bin\\WixUIExtension.dll" Product.wxs
-Light -out .\bin\Release\PDF4QT.msi -pdbout .\bin\Release\PDF4QT.wixpdb -cultures:null -ext "C:\Program Files (x86)\WiX Toolset v3.11\bin\\WixUIExtension.dll" -contentsfile obj\Release\PDF4QT.wixproj.BindContentsFileListnull.txt -outputsfile obj\Release\PDF4QT.wixproj.BindOutputsFileListnull.txt -builtoutputsfile obj\Release\PDF4QT.wixproj.BindBuiltOutputsFileListnull.txt -wixprojectfile .\PDF4QT.wixproj obj\Release\Product.wixobj
+# MIT License
+#
+# Copyright (c) 2018-2026 Jakub Melka and Contributors
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+
+# Builds the installer from the installed files (cmake --install) and checks it; the description is in
+# WixInstaller/CMakeLists.txt. Needs WiX Toolset 3.14 and Python.
+param([string]$Output = "@CMAKE_INSTALL_PREFIX@/JakubMelka.PDF4QT_@PDF4QT_VERSION@.msi")
+
+$ErrorActionPreference = "Stop"
+$packageDir = "@PDF4QT_PACKAGE_DIR@"
+$sourceDir = "@CMAKE_CURRENT_SOURCE_DIR@"
+$workDir = "@CMAKE_CURRENT_BINARY_DIR@"
+
+# WIX is set by the installation of the toolset
+$wixDir = if ($env:WIX) { Join-Path $env:WIX "bin" } else {
+  Get-ChildItem "${env:ProgramFiles(x86)}\WiX Toolset v3.*\bin" -Directory -ErrorAction SilentlyContinue | Select-Object -Last 1 -ExpandProperty FullName
+}
+if (-not $wixDir -or -not (Test-Path (Join-Path $wixDir "candle.exe"))) {
+  Write-Host "WiX Toolset 3 was not found."
+  exit 1
+}
+
+& "@CMAKE_COMMAND@" "-DPACKAGE_DIR=$packageDir" "-DOUTPUT=$workDir/Files.wxs" -P "$sourceDir/GenerateFiles.cmake"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+& (Join-Path $wixDir "candle.exe") -nologo -arch x64 -ext WixUIExtension -out "$workDir/obj/" "$workDir\Product.wxs" "$workDir\Files.wxs"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+# ICE40 and ICE61 only warn of REINSTALLMODE and of the upgrade of the same version, both are intended (Product.wxs)
+& (Join-Path $wixDir "light.exe") -nologo -sice:ICE40 -sice:ICE61 -cultures:en-us -ext WixUIExtension -b "$workDir" -pdbout "$workDir\obj\PDF4QT.wixpdb" -out "$Output" "$workDir\obj\Product.wixobj" "$workDir\obj\Files.wixobj"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+python "$sourceDir/check_package.py" "$packageDir" "$Output"
+exit $LASTEXITCODE

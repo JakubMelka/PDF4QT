@@ -827,17 +827,6 @@ public:
         }
         return QStringLiteral("at %1, removed [%2], inserted [%3]").arg(difference.position).arg(removed.join(QLatin1Char(' ')), inserted.join(QLatin1Char(' ')));
     }
-
-    /// The events a turn sends of the children of the canvas (no object; ObjectDestroyed is not counted)
-    static int childEventCount(const AccessibleObjectsTestClient& client)
-    {
-        int count = 0;
-        for (const AccessibleObjectsTestEvent& event : client.events())
-        {
-            count += (!event.object && event.id != 0 && event.type != QAccessible::ObjectDestroyed) ? 1 : 0;
-        }
-        return count;
-    }
 };
 
 /// A canvas over a free context (no tab, no shell, no tool GUI), as the fixtures of tst_apptoolcontentlayerstest.cpp

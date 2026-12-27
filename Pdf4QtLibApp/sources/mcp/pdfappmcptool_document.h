@@ -57,9 +57,6 @@ public:
     /// The longest wait for a running verification of the signatures
     static constexpr int SIGNATURE_WAIT_TIME = 10000;
 
-    /// The lists of the images of list_images (shared with its jobs, RS4APP)
-    const std::shared_ptr<PDFAppMcpImageListCache>& getImageListCache() const { return m_imageListCache; }
-
 private:
     std::shared_ptr<PDFAppMcpImageListCache> m_imageListCache = std::make_shared<PDFAppMcpImageListCache>();
 };
@@ -137,9 +134,6 @@ private:
 public:
     PDFAppMcpSignatureWaiter(PDFAppMcpHost* host, std::shared_ptr<PDFMcpCall> call, PDFAppDocument* document, PDFAppDocumentSignatureVerifier* verifier);
     virtual ~PDFAppMcpSignatureWaiter() override;
-
-    /// Shortens the wait (tests)
-    void setWaitTime(int milliseconds);
 
 private:
     void onVerificationChanged();

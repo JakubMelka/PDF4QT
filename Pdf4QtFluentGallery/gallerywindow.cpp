@@ -35,6 +35,7 @@
 #include <QJsonDocument>
 #include <QScreen>
 #include <QScrollArea>
+#include <QStatusBar>
 #include <QTabWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -103,8 +104,10 @@ GalleryWindow::GalleryWindow(QWidget* parent) :
     centralLayout->addWidget(m_tabWidget, 1);
     setCentralWidget(central);
 
-    pdf::PDFStatusBar* statusBar = new pdf::PDFStatusBar(this);
-    m_themeItem = statusBar->createItem(QString());
+    QStatusBar* statusBar = new QStatusBar(this);
+    m_themeItem = new QToolButton(statusBar);
+    m_themeItem->setProperty(pdf::PDFWidgetStyleProperties::STATUS_ITEM, true);
+    statusBar->addPermanentWidget(m_themeItem);
     setStatusBar(statusBar);
 
     connect(m_themeControl, &pdf::PDFSegmentedControl::currentIndexChanged, this, [this](int index)

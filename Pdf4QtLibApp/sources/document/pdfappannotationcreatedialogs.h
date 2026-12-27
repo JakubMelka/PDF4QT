@@ -279,7 +279,6 @@ public:
     /// Shows the menu with the chosen target below the anchor (4 px gap)
     void popup(QWidget* anchor, DestinationType type, bool keepZoom, PDFReal zoom);
 
-    DestinationType getType() const { return m_type; }
     bool isKeepZoom() const;
 
     PDFAppPageLinkTargetItem* getItem(DestinationType type) const;
@@ -293,13 +292,9 @@ Q_SIGNALS:
     /// A target has been chosen (or the check box changed)
     void targetChosen(pdf::DestinationType type, bool keepZoom);
 
-    /// The menu has been closed (from the event loop)
-    void closed();
-
 protected:
     virtual void paintEvent(QPaintEvent* event) override;
     virtual void keyPressEvent(QKeyEvent* event) override;
-    virtual void hideEvent(QHideEvent* event) override;
     virtual void changeEvent(QEvent* event) override;
 
 private:
@@ -307,7 +302,6 @@ private:
     void updateState();
     void onItemClicked();
     void onKeepZoomToggled(bool checked);
-    void onClosedQueued();
 
     std::map<DestinationType, QPointer<PDFAppPageLinkTargetItem>> m_items;
     QPointer<PDFLabel> m_caption;
@@ -335,7 +329,6 @@ public:
     DestinationType getType() const;
     void setType(DestinationType type);
 
-    bool isKeepZoom() const { return m_keepZoom; }
     void setKeepZoom(bool keepZoom) { m_keepZoom = keepZoom; }
 
     /// Zoom shown in the hint of Keep the reader's zoom

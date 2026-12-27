@@ -36,7 +36,6 @@
 #include <QHash>
 #include <QPolygonF>
 #include <QTimer>
-#include <QUuid>
 
 #include <algorithm>
 #include <cmath>
@@ -282,7 +281,6 @@ public:
 PDFOCRRerun::PDFOCRRerun(PDFOCRDocumentState* state, PDFOCRRuntime* runtime, QObject* parent) :
     QObject(parent),
     m_state(state),
-    m_runtime(runtime),
     m_runtimeGuard(runtime),
     m_lastOutcome(PDFOCRPartOutcome::refused(getNoCandidateText()))
 {
@@ -814,8 +812,6 @@ void PDFOCRRerun::startJob(const PDFOCRResolvedModelSet& models)
     task.skipBlankDetection = true;
 
     PDFOCRJobDescription description;
-    description.jobId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    description.documentFingerprint = m_state->getDocumentFingerprint();
     description.configuration = m_configuration;
     description.models = models;
     description.pages.push_back(std::move(task));

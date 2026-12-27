@@ -41,6 +41,8 @@
 namespace pdf
 {
 
+class PDFAppNoticesDialog;
+
 /// Model of the table Third-party libraries (Library row 110:2158): the columns
 /// Library (Semi Bold 12 text/primary), Version (text/secondary), Purpose
 /// (text/tertiary) and License (text/secondary, aligned to the trailing edge).
@@ -69,8 +71,6 @@ public:
     virtual int columnCount(const QModelIndex& parent = QModelIndex()) const override;
     virtual QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
     virtual QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
-
-    const std::vector<PDFAppThirdPartyLibrary>& getLibraries() const { return m_libraries; }
 
 private:
     std::vector<PDFAppThirdPartyLibrary> m_libraries;
@@ -129,7 +129,8 @@ public:
     virtual QString getHeaderTitle() const override;
     virtual QString getHeaderSubtitle() const override;
 
-    /// Address of the license texts of the third-party libraries (Third-party notices)
+    /// Address of the license texts of the third-party libraries (View on GitHub of the
+    /// dialog Third-party notices)
     static QUrl getThirdPartyNoticesUrl();
 
     /// Parts of the page (tests)
@@ -145,6 +146,7 @@ public:
     QPushButton* getSponsorButton() const { return m_sponsorButton; }
     PDFTextLink* getNoticesLink() const { return m_noticesLink; }
     PDFTextLink* getLicenseLink() const { return m_licenseLink; }
+    PDFAppNoticesDialog* getNoticesDialog() const;
     QList<PDFLinkRow*> getLinkRows() const;
     PDFAppColumns* getColumns() const { return m_columns; }
 
@@ -173,6 +175,7 @@ private:
     void updateBuildInfo();
     void onStorageStateChanged();
     void onCopyClicked();
+    void onNoticesClicked();
 
     QPointer<PDFAppColumns> m_columns;
     QPointer<QWidget> m_appCard;
@@ -186,6 +189,7 @@ private:
     QPointer<QPushButton> m_profileButton;
     QPointer<QPushButton> m_sponsorButton;
     QPointer<PDFTextLink> m_noticesLink;
+    QPointer<PDFAppNoticesDialog> m_noticesDialog;
     QPointer<PDFTextLink> m_licenseLink;
     QList<QPointer<PDFLinkRow>> m_linkRows;
     QList<PDFAppBuildInfoRow> m_buildRows;

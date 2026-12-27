@@ -144,13 +144,9 @@ public:
     PDFAppToolImageList* getImageListWidget() const { return m_imageList.data(); }
     PDFAppToolImageComparison* getComparison() const { return m_comparison.data(); }
     PDFAppToolImageProfileEditor* getProfileEditor() const { return m_profileEditor.data(); }
-    PDFAppToolSelectedItemCard* getSelectedCard() const { return m_selectedCard.data(); }
     QCheckBox* getEnableCheckBox() const { return m_enableCheckBox.data(); }
     QCheckBox* getOverrideCheckBox() const { return m_overrideCheckBox.data(); }
     PDFKeyValueList* getSummaryValues() const { return m_summaryValues.data(); }
-    PDFAppToolProgressCard* getMeasuringCard() const { return m_measuringCard.data(); }
-    PDFAppToolCallout* getNotReducedCallout() const { return m_notReducedCallout.data(); }
-    PDFAppToolCallout* getInfoCallout() const { return m_infoCallout.data(); }
     QToolButton* getExcludeButton() const { return m_excludeButton.data(); }
     QToolButton* getOverrideButton() const { return m_overrideButton.data(); }
     QToolButton* getColorButton() const;
@@ -219,7 +215,6 @@ private:
     void onShowOnPage();
 
     bool isExcluded(const PDFDocumentImageList::Key& key) const;
-    bool hasOverride(const PDFDocumentImageList::Key& key) const;
     bool isChangeable(const PDFDocumentImageList::Item& item) const;
 
     /// Writes the exclusion of the images (one undo step)
@@ -247,7 +242,6 @@ private:
 
     std::shared_ptr<const PDFDocumentImageList> m_list;
     quint64 m_listVersion = 0;
-    bool m_isCollecting = false;
     QPointer<QFutureWatcher<PDFAppToolImageListCollection>> m_collectionWatcher;
     std::shared_ptr<PDFAppToolImageCollectionControl> m_collectionControl;
 

@@ -61,7 +61,6 @@ public:
 
     /// The chip of the rendering (empty = none) over the dimmed picture
     void setRenderingText(const QString& text);
-    const QString& getRenderingText() const { return m_renderingText; }
 
     /// Rectangle of the image in the widget (empty without an image)
     QRect getImageRect() const;
@@ -118,7 +117,6 @@ public:
     void setError(const QString& title, const QString& text);
 
     PDFLabel* getTitleLabel() const { return m_title.data(); }
-    PDFAppToolCallout* getErrorCallout() const { return m_error.data(); }
     PDFAppOutputPreviewPicture* getPicture() const { return m_picture.data(); }
 
     /// The keys of the canvas for the dialog Keyboard shortcuts; the handler reads the same table

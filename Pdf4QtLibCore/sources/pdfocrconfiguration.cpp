@@ -350,24 +350,6 @@ QStringList PDFOCRConfiguration::validateEngineParameters(const QVariantMap& par
     return accepted;
 }
 
-bool PDFOCRConfiguration::isBasicLayout(PDFOCRLayout layout)
-{
-    switch (layout)
-    {
-        case PDFOCRLayout::Automatic:
-        case PDFOCRLayout::SingleColumn:
-        case PDFOCRLayout::SingleBlock:
-        case PDFOCRLayout::SingleLine:
-        case PDFOCRLayout::SparseText:
-            return true;
-
-        default:
-            break;
-    }
-
-    return false;
-}
-
 QString PDFOCRConfiguration::getLayoutName(PDFOCRLayout layout)
 {
     switch (layout)
@@ -400,43 +382,6 @@ QString PDFOCRConfiguration::getLayoutName(PDFOCRLayout layout)
             return PDFTranslationContext::tr("Sparse text with orientation detection");
         case PDFOCRLayout::RawLine:
             return PDFTranslationContext::tr("Raw line");
-    }
-
-    return QString();
-}
-
-QString PDFOCRConfiguration::getLayoutDescription(PDFOCRLayout layout)
-{
-    switch (layout)
-    {
-        case PDFOCRLayout::OrientationOnly:
-            return PDFTranslationContext::tr("Detects only the orientation and the script of the page, no text is recognized.");
-        case PDFOCRLayout::AutomaticWithOrientation:
-            return PDFTranslationContext::tr("Automatic page segmentation with orientation and script detection performed by the engine.");
-        case PDFOCRLayout::SegmentationOnly:
-            return PDFTranslationContext::tr("Automatic page segmentation without orientation detection and without text recognition.");
-        case PDFOCRLayout::Automatic:
-            return PDFTranslationContext::tr("Fully automatic page segmentation without orientation detection. Recommended for most documents.");
-        case PDFOCRLayout::SingleColumn:
-            return PDFTranslationContext::tr("Single column of text of variable sizes.");
-        case PDFOCRLayout::VerticalBlock:
-            return PDFTranslationContext::tr("Single uniform block of vertically aligned text.");
-        case PDFOCRLayout::SingleBlock:
-            return PDFTranslationContext::tr("Single uniform block of text, for example a cropped paragraph.");
-        case PDFOCRLayout::SingleLine:
-            return PDFTranslationContext::tr("Image contains a single text line.");
-        case PDFOCRLayout::SingleWord:
-            return PDFTranslationContext::tr("Image contains a single word.");
-        case PDFOCRLayout::CircleWord:
-            return PDFTranslationContext::tr("Image contains a single word placed in a circle.");
-        case PDFOCRLayout::SingleCharacter:
-            return PDFTranslationContext::tr("Image contains a single character.");
-        case PDFOCRLayout::SparseText:
-            return PDFTranslationContext::tr("Finds as much text as possible without a particular order (forms, posters).");
-        case PDFOCRLayout::SparseTextWithOrientation:
-            return PDFTranslationContext::tr("Sparse text with orientation and script detection.");
-        case PDFOCRLayout::RawLine:
-            return PDFTranslationContext::tr("Single text line, bypassing engine specific hacks.");
     }
 
     return QString();

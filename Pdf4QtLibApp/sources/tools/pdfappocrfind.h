@@ -168,7 +168,6 @@ public:
     void cancel();
 
     bool isRunning() const { return m_isRunning; }
-    quint64 getGeneration() const { return m_generation; }
 
     /// The pages of the request and the pages of it counted so far (the info line "Searching…")
     qint64 getRequestPageCount() const { return qint64(m_requestPages.size()); }

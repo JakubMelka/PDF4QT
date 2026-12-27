@@ -543,7 +543,6 @@ void PDFAppShortcutListView::setList(const PDFAppShortcutList& list, const PDFAp
     }
 
     m_list = list.filtered(matcher);
-    m_listWidth = listWidth;
     m_decorations.clear();
     m_rowRects.clear();
 

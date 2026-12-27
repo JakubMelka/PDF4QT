@@ -46,6 +46,7 @@
 #include "contenttestdocuments.h"
 #include "lifetimevictimcheck.h"
 #include "ocrmodelfolderguard.h"
+#include "testocrengine.h"
 
 #include "testdocumenttool.h"
 
@@ -216,9 +217,6 @@ public:
             s_active = nullptr;
         }
     }
-
-    /// The recorder of the running scenario (nullptr = none)
-    static McpLifetimeRecorder* getActive() { return s_active; }
 
     /// The victim of the running replay is gone (the waits of the steps end)
     static bool isActiveFired() { return s_active && s_active->isFired(); }
@@ -794,7 +792,7 @@ public:
 
     static void install()
     {
-        const std::shared_ptr<pdf::PDFOCRTestEngineFactory> factory = std::make_shared<pdf::PDFOCRTestEngineFactory>();
+        const std::shared_ptr<pdftest::TestOcrEngineFactory> factory = std::make_shared<pdftest::TestOcrEngineFactory>();
         factory->setHandler(&McpLifetimeOcrEngine::recognize);
         pdf::PDFOCREngineRegistry::getInstance()->registerFactory(factory);
     }
@@ -977,7 +975,7 @@ std::vector<McpLifetimeStep> McpLifetimeHelper::scenario(const QString& name, Mc
         McpLifetimeOcrEngine::isGated = false;
         pdf::PDFOcrRepository repository(fixture.context->getDatabase());
         pdf::PDFOCRConfiguration configuration;
-        configuration.engineId = QString::fromLatin1(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+        configuration.engineId = QString::fromLatin1(pdftest::TestOcrEngineFactory::IDENTIFIER);
         configuration.languages = { QStringLiteral("eng") };
         configuration.workerCount = 1;
         configuration.detectBlankPages = false;

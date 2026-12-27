@@ -73,7 +73,7 @@ class PDFTileRow;
 
 /// The tools pages.crop, pages.resize and pages.boxes (package B of step 3a of phase 2, plan
 /// 9.2); its file defines the elements of the panel builder of package B (addAnchorMenu,
-/// addAnchorField, addMarginFields)
+/// addMarginFields)
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppToolGUIGeometry
 {
 public:
@@ -128,7 +128,6 @@ public:
 private:
     struct Row
     {
-        QPointer<PDFAppSettingControl> control;
         QPointer<QWidget> label;
         QPointer<QWidget> editor;
     };
@@ -217,7 +216,7 @@ private:
 /// (Regular 13 text/secondary) and the combo box PDFAppToolAnchorComboBox of 140 at the end, as
 /// the other fields of the card (field-Anchor 336:2317).
 ///
-/// Ownership: built by PDFAppToolPanelBuilder::addAnchorField; the combo box is its child. No signals.
+/// Ownership: a child of its card; the combo box is its child. No signals.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppToolAnchorField : public QWidget
 {
     Q_OBJECT
@@ -228,12 +227,6 @@ private:
 public:
     explicit PDFAppToolAnchorField(PDFDocumentToolGUI* gui, const QString& parameter, const QString& label, QWidget* parent);
     virtual ~PDFAppToolAnchorField() override;
-
-    PDFAppToolAnchorComboBox* getComboBox() const { return m_comboBox; }
-    PDFAppToolAnchorPanel* getPanel() const { return m_comboBox ? m_comboBox->getPanel() : nullptr; }
-
-    /// Opens the panel below the combo box
-    void openPanel();
 
 private:
     QPointer<PDFAppToolAnchorComboBox> m_comboBox;
@@ -524,7 +517,6 @@ public:
     void toggleWriteTo(PDFPageGeometry::Box box);
 
     /// The boxes are shown in the preview (the toggle of the toolbar)
-    bool isBoxesShown() const { return m_isBoxesShown; }
     void setBoxesShown(bool isShown);
 
     /// Parts (nullptr = none)

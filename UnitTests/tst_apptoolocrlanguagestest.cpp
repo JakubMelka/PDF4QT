@@ -29,6 +29,7 @@
 
 #include "apptoolshellfixture.h"
 #include "ocrlanguagestestnetwork.h"
+#include "testocrengine.h"
 
 #include "pdfappcontext.h"
 #include "pdfappdocument.h"
@@ -69,7 +70,7 @@
 /// An engine "tesseract" with models of the manager for a build without the Tesseract adapter (PDF4QT_ENABLE_OCR off):
 /// the language lists of the toolbar panel need an engine whose models the manager has; with the adapter the real
 /// factory is used and this one is not registered
-class ManagedTesseractStandIn : public pdf::PDFOCRTestEngineFactory
+class ManagedTesseractStandIn : public pdftest::TestOcrEngineFactory
 {
 public:
     virtual QString getIdentifier() const override { return QStringLiteral("tesseract"); }

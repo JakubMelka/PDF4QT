@@ -152,9 +152,6 @@ public:
     /// 430:2969: a wrong password changes the title and the text)
     bool isChangeSecurity() const;
 
-    /// The last password was wrong (the title of 430:2969 in the mode ChangeSecurity)
-    bool isWrongPassword() const { return m_isWrongPassword; }
-
     /// Text of the error below the field (empty = no error shown)
     QString getErrorText() const;
 

@@ -63,11 +63,6 @@ public:
     /// the document cannot be changed).
     static PDFAppCopyToPagesDialog* open(PDFAppAnnotationController* controller, QWidget* parent);
 
-    PDFAppAnnotationController* getController() const;
-
-    /// Annotations, which are copied (the selection, when the dialog opened)
-    const std::vector<PDFObjectReference>& getAnnotations() const { return m_annotations; }
-
     PDFPageSelection* getPageSelection() const;
     QPushButton* getCopyButton() const;
 

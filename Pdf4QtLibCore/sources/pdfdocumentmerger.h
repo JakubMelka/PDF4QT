@@ -45,8 +45,7 @@ class PDFProgressSink;
 class PDFSecurityHandler;
 
 /// One implementation of the assembly of documents (plan of step 2 of phase 2, chapter 5,
-/// R1-R10): Merge, Blank PDF, the old PageMaster (PDFDocumentManipulator is its adapter),
-/// PdfTool unite and Diff call it.
+/// R1-R10): Merge, Manage Pages, Blank PDF and PdfTool unite call it.
 ///
 /// Phase 1 (R1): a PDF input, of which not every page is taken, goes through
 /// PDFDocumentPageOperations::removePages with the complement of its pages - the outline of
@@ -77,7 +76,7 @@ class PDFSecurityHandler;
 ///
 /// The input documents are never changed. Reentrant: the state of a merge is local, one
 /// merge runs in one thread. The images of the result are optimized by the caller
-/// (PDFImageOptimizer, Merge: Optimize, K24), as PageMaster did.
+/// (PDFImageOptimizer, Merge: Optimize, K24).
 class PDF4QTLIBCORESHARED_EXPORT PDFDocumentMerger
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFDocumentMerger)
@@ -107,14 +106,12 @@ public:
         PDFDocumentPointer document;    ///< Kind::Document: the document (shared, immutable)
         QByteArray imageData;           ///< Kind::Image: bytes of the image file
         QByteArray imageFormat;         ///< Kind::Image: format of QImageReader, empty = by the content
-        QImage image;                   ///< Kind::Image: a decoded image (used when \p imageData is empty)
         double dotsPerInch = 0.0;       ///< Kind::Image: resolution given by the caller, 0 = of the file
         QString name;                   ///< Name of the file ("Contract.pdf"): the captions of the parts, the left out inputs
         bool isOwnerPasswordVerified = false;   ///< Kind::Document: the owner password of its original file was verified (Q15), the permission check accepts it (getPermission)
 
         static Source createDocument(PDFDocumentPointer document, const QString& name);
         static Source createImage(const QByteArray& data, const QByteArray& format, double dotsPerInch, const QString& name);
-        static Source createImage(const QImage& image, double dotsPerInch, const QString& name);
         static Source createBlank();
     };
 
@@ -130,7 +127,7 @@ public:
 
         /// Image page: the layout of the image on its page (Add Image as Page, Images to PDF, the
         /// images of Insert Pages; plan of step 3 of phase 2, R1 a); std::nullopt = \p imageClip
-        /// fills the page of \p pageSize (Merge, PageMaster - PDFImagePageLayout::createStretched)
+        /// fills the page of \p pageSize (Merge - PDFImagePageLayout::createStretched)
         std::optional<PDFImagePageLayout> imageLayout;
 
         /// Document page: a further occurrence of the page, made by Clone (PDFDocumentPagePlan::Item::isClone;

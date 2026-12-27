@@ -1289,7 +1289,6 @@ std::vector<PDFDocumentSanitizer::SanitizationFlag> PDFDocumentSanitizer::getSte
 void PDFDocumentSanitizer::sanitize()
 {
     m_removedDocumentInfoProperties.clear();
-    Q_EMIT sanitizationStarted();
 
     for (SanitizationFlag step : getSteps(m_flags))
     {
@@ -1357,11 +1356,6 @@ void PDFDocumentSanitizer::sanitize()
     Q_EMIT sanitizationFinished();
 }
 
-PDFDocumentSanitizer::SanitizationFlags PDFDocumentSanitizer::getFlags() const
-{
-    return m_flags;
-}
-
 void PDFDocumentSanitizer::setFlags(SanitizationFlags flags)
 {
     m_flags = flags;
@@ -1386,7 +1380,7 @@ void PDFDocumentSanitizer::performSanitizeDocumentInfo()
     }
 
     // The entry /Info of the trailer is removed after the last step (removeDocumentInfoEntry).
-    // The texts of the log of the old Editor come last.
+    // The texts of the log come last.
     PDFDocumentBuilder builder(m_storage, PDFVersion(2, 0));
     const bool hasDocumentInfo = builder.getDocumentInfo().isValid();
     if (hasDocumentInfo)

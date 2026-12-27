@@ -81,6 +81,7 @@ public:
     PDFDatabaseError recordOpened(const QString& filePath, int pageCount);
 
     /// Removes the file from the list
+    /// (the user interface is planned)
     PDFDatabaseError remove(const QString& filePath);
 
     /// Pins or unpins the file

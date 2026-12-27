@@ -102,8 +102,6 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRPageTask
 /// Description of the job (JOB-02)
 struct PDF4QTLIBCORESHARED_EXPORT PDFOCRJobDescription
 {
-    QString jobId;
-    QByteArray documentFingerprint;
     PDFOCRConfiguration configuration;
     PDFOCRResolvedModelSet models;
     std::vector<PDFOCRPageTask> pages;
@@ -113,7 +111,6 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRJobDescription
 /// Summary of the finished job (JOB-04, JOB-07)
 struct PDF4QTLIBCORESHARED_EXPORT PDFOCRJobSummary
 {
-    int generation = 0;
     int totalPages = 0;
     int donePages = 0;
     int noTextPages = 0;
@@ -146,7 +143,7 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRJobSummary
 ///
 /// Thread affinity: the control functions (setEnvironment, start, stop,
 /// waitForFinished) must be called from the thread of the controller. The query
-/// functions (isRunning, isStopping, getGeneration, getPendingPages, isPageInProgress,
+/// functions (isRunning, isStopping, getGeneration, getPendingPages,
 /// isPagePending) can be called from any thread. isRunning() == false means, that
 /// the workers have finished, not that the receiver has processed all queued results
 /// and the signal jobFinished.
@@ -183,21 +180,17 @@ public:
     /// Returns true, if the stop of the running job was requested
     bool isStopping() const;
 
-    int getGeneration() const { return m_generation.load(std::memory_order_acquire); }
-
     /// Progress of the job started last, as values (the new application polls them by a timer of
     /// its thread instead of counting the progress signals, which are emitted in the workers).
     /// Any thread; one lock of the controller, no foreign code. The active pages are at most as
     /// many as the workers (64).
     struct Progress
     {
-        int generation = 0;                 ///< 0 = no job was started yet
         bool isRunning = false;
         bool isStopping = false;
         int totalPages = 0;
         int finishedPages = 0;              ///< Pages in any final state
         int failedPages = 0;                ///< Of them the pages, which ended with an error
-        qint64 elapsedMilliseconds = 0;     ///< Since the start; of the whole job, when it has ended
         int workerCount = 0;                ///< Workers actually used by the job (PDFOCRJobSummary::workerCount, set at its start)
 
         /// Pages being processed with their percent (-1 = indeterminate), ascending by the page
@@ -207,9 +200,6 @@ public:
 
     /// Returns page indices, which are still queued or being processed
     std::vector<PDFInteger> getPendingPages() const;
-
-    /// Returns true, if page is currently being processed
-    bool isPageInProgress(PDFInteger pageIndex) const;
 
     /// Returns true, if page is queued or being processed
     bool isPagePending(PDFInteger pageIndex) const;
@@ -221,9 +211,6 @@ public:
 signals:
     /// Page entered a new state (Preparing, Recognizing)
     void pageStateChanged(int generation, qint64 pageIndex, int state, QString phase);
-
-    /// Progress of the page (percent, -1 = indeterminate)
-    void pageProgress(int generation, qint64 pageIndex, int percent);
 
     /// Page was finished (in any final state)
     void pageFinished(int generation, pdf::PDFOCRPageResult result);

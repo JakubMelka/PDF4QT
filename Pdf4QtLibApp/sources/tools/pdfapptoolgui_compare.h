@@ -58,7 +58,6 @@ class QAbstractButton;
 class QAction;
 class QMimeData;
 class QPushButton;
-class QButtonGroup;
 class QSlider;
 class QStackedWidget;
 class QToolButton;
@@ -102,8 +101,6 @@ public:
 
     virtual PDFDocumentToolResult execute(const PDFDocumentToolContext& context, const QVariantMap& parameters, const PDFOperationControl* control, PDFProgressSink* progress) const override;
 
-    const std::shared_ptr<PDFDiffResultCollector>& getCollector() const { return m_collector; }
-
 private:
     std::shared_ptr<PDFDiffResultCollector> m_collector;
 };
@@ -130,11 +127,8 @@ public:
     static std::array<QColor, 5> getSwatchColors(const QColor& defaultColor, int defaultSlot);
 
     void setColor(const QColor& color);
-    const QColor& getColor() const { return m_color; }
 
     PDFColorSwatch* getSwatch(int index) const;
-    QAbstractButton* getCustomButton() const;
-    PDFColorPickerDialog* getPickerDialog() const { return m_dialog.data(); }
 
 Q_SIGNALS:
     void colorChosen(const QColor& color);
@@ -146,7 +140,6 @@ private:
 
     QColor m_color;
     std::array<QPointer<PDFColorSwatch>, 5> m_swatches;
-    QPointer<QAbstractButton> m_custom;
     QPointer<PDFColorPickerDialog> m_dialog;
 };
 
@@ -329,6 +322,11 @@ public:
     /// as the same one, an input changed by the user) or an input, which cannot be read, ends the request unfulfilled
     static constexpr const char* START_PROPERTY = "pdf4qtCompareStart";
 
+    /// The dynamic property of the input list of a tab: the id of its only input, which is the Revised (the user has
+    /// chosen it first, the Original is empty). The list has no empty places, so its first input is the Original
+    /// otherwise; an id, which is not the only one, says nothing (getSlotIds)
+    static constexpr const char* REVISED_PROPERTY = "pdf4qtCompareRevised";
+
     /// Names of the view settings stored as the last values of the tool (not parameters of the core)
     static constexpr const char* SETTING_COLOR_REMOVED = "viewColorRemoved";
     static constexpr const char* SETTING_COLOR_ADDED = "viewColorAdded";
@@ -440,10 +438,6 @@ public:
     int getCategoryCount(const QString& categoryId) const;
 
     /// The items of the menu Show
-    bool isHighlightsShown() const { return m_isHighlightsShown; }
-    bool isMarkersShown() const { return m_isMarkersShown; }
-    bool isOnlyChangedPagesShown() const { return m_isOnlyChangedPages; }
-    bool isSelectionFollowed() const { return m_isSelectionFollowed; }
     void setShowOption(const QString& settingName, bool isOn);
 
     const PDFDiffReportColors& getColors() const { return m_colors; }
@@ -568,6 +562,10 @@ private:
     void onDocumentRemoved(const QString& documentId);
     void onRegistryChanged();
     void setInputIds(const QStringList& ids);
+
+    /// The ids of the inputs of the slots (SlotCount ones, empty = the slot is empty) and their change
+    QStringList getSlotIds() const;
+    void setSlotIds(const QStringList& slotIds);
     void onInputsReplaced();
     void startWhenRequested();
     void onStartQueued();
@@ -709,7 +707,6 @@ private:
     QPointer<QToolButton> m_previousButton;
     QPointer<QToolButton> m_nextButton;
     QPointer<PDFAppToolCallout> m_infoCallout;
-    QPointer<QWidget> m_rightPanel;
     QPointer<QWidget> m_documentsSection;
     std::array<QPointer<PDFTileRow>, SlotCount> m_slotRows;
     std::array<QPointer<PDFLineEdit>, SlotCount> m_rangeFields;

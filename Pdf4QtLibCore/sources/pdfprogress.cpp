@@ -50,57 +50,12 @@ void PDFProgressSink::addMessage(const QString& message)
     Q_UNUSED(message);
 }
 
-PDFProgress::PDFProgress(QObject* parent) :
-    QObject(parent)
-{
-    qRegisterMetaType<pdf::ProgressStartupInfo>();
-}
-
-void PDFProgress::start(size_t stepCount, ProgressStartupInfo startupInfo)
-{
-    Q_ASSERT(stepCount > 0);
-
-    m_currentStep = 0;
-    m_stepCount = stepCount;
-    m_percentage = 0;
-
-    Q_EMIT progressStarted(qMove(startupInfo));
-}
-
-void PDFProgress::step()
-{
-    // Atomically increment by one. We must add + 1 to the current step,
-    // because fetch_add will return old value. Then we must test, if percentage
-    // has been changed.
-    size_t currentStep = m_currentStep.fetch_add(1) + 1;
-
-    int newPercentage = int((size_t(100) * currentStep) / m_stepCount);
-    int oldPercentage = m_percentage.load(std::memory_order_acquire);
-    bool emitSignal = oldPercentage < newPercentage;
-    do
-    {
-        emitSignal = oldPercentage < newPercentage;
-    } while (oldPercentage < newPercentage && !m_percentage.compare_exchange_weak(oldPercentage, newPercentage, std::memory_order_release, std::memory_order_relaxed));
-
-    if (emitSignal)
-    {
-        Q_EMIT progressStep(newPercentage);
-    }
-}
-
-void PDFProgress::finish()
-{
-    Q_EMIT progressFinished();
-}
-
 PDFProgressCounter::PDFProgressCounter() = default;
 
 PDFProgressCounter::~PDFProgressCounter() = default;
 
-void PDFProgressCounter::start(size_t stepCount, ProgressStartupInfo startupInfo)
+void PDFProgressCounter::start(size_t stepCount)
 {
-    Q_UNUSED(startupInfo);
-
     // The steps of the part come after its start (the same thread, or a parallel loop started after it)
     m_done.store(0, std::memory_order_relaxed);
     m_count.store(stepCount, std::memory_order_release);
@@ -234,10 +189,10 @@ public:
 
     }
 
-    virtual void start(size_t stepCount, ProgressStartupInfo startupInfo) override
+    virtual void start(size_t stepCount) override
     {
         m_target->beginPhase(m_index);
-        m_target->start(stepCount, std::move(startupInfo));
+        m_target->start(stepCount);
     }
 
     virtual void step() override
@@ -321,5 +276,3 @@ void PDFProgressPhases::finish()
 }
 
 } // namespace pdf
-
-#include "moc_pdfprogress.cpp"

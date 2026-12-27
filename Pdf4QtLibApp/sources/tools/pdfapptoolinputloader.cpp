@@ -180,7 +180,7 @@ public:
 
         // The allocation limit of Qt is one value of the process (QImageReader::setAllocationLimit
         // is static): it is never written by a worker - the write would race with every reader
-        // of it in the other workers (the core keeps the default, IMAGE_ALLOCATION_LIMIT_MB);
+        // of it in the other workers (the core keeps the default, PDFImagePageFactory::ALLOCATION_LIMIT_MB);
         // the pixel limit is checked below before the frame is decoded
         if (!reader.canRead())
         {

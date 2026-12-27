@@ -983,7 +983,7 @@ PDFDocumentToolTableWriter::Result PDFDocumentToolTablePdfWriter::write(const PD
 
         if (options.progress)
         {
-            options.progress->start(size_t(layout.getPageCount()), ProgressStartupInfo());
+            options.progress->start(size_t(layout.getPageCount()));
         }
         QPainter painter;
         if (!painter.begin(&writer))

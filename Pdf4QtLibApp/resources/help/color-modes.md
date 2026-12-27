@@ -31,7 +31,7 @@ The same modes are in [Settings › Color modes](/settings/color-modes#color-mod
 
 You can give each mode a shortcut in [Settings › Shortcuts](/settings/shortcuts); the first two are called **Normal colors** and **Inverted colors** there.
 
-Annotations (highlights, comments, stamps) keep their own colors over the recolored page. To recolor them too, turn on [Adjust colors of annotations](/settings/viewing#adjust-colors-of-annotations) in Settings › Viewing.
+Annotations (highlights, comments, stamps) are recolored with the page. To see them in their own colors over the recolored page, turn off [Adjust colors of annotations](/settings/viewing#adjust-colors-of-annotations) in Settings › Viewing.
 
 ## Custom colors and the reading themes
 

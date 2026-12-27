@@ -199,9 +199,7 @@ public:
 
     /// Parts (nullptr = none)
     PDFAppToolImageList* getImageListWidget() const { return m_imageList.data(); }
-    PDFAppToolPageCanvas* getCanvas() const { return m_canvas.data(); }
     PDFAppToolImagePlacementOverlay* getOverlay() const { return m_overlay.data(); }
-    PDFAppToolSelectedItemCard* getSelectedCard() const { return m_selectedCard.data(); }
     PDFAppSettingControl* getCompressionControl() const { return m_compressionControl.data(); }
     PDFAppSettingControl* getQualityControl() const { return m_qualityControl.data(); }
     QToolButton* getPagesButton() const;
@@ -213,7 +211,6 @@ public:
     PDFTileRow* getFormatRow(const QString& format) const;
     PDFAppToolImageFormatMenu* getFormatMenu() const { return m_formatMenu.data(); }
     QLineEdit* getRangeField() const { return m_rangeField.data(); }
-    QWidget* getEmptyState() const { return m_emptyState.data(); }
 
     virtual QWidget* createCanvasPage(QWidget* parent) override;
     virtual bool isConfirmEnabled() const override;
@@ -265,7 +262,6 @@ private:
     std::optional<PDFDocumentToolExtractImages::ExportPlan> m_plan;
     QString m_planError;
     bool m_isComputing = false;
-    bool m_isRunning = false;
     quint64 m_serial = 0;
     QPointer<QFutureWatcher<PDFAppToolExtractCollection>> m_watcher;
     std::shared_ptr<PDFAppToolExtractCollectionControl> m_control;

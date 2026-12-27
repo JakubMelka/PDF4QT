@@ -35,10 +35,9 @@ namespace pdftool
 class PDFToolOptimizeMessages : public pdf::PDFProgressSink
 {
 public:
-    virtual void start(size_t stepCount, pdf::ProgressStartupInfo startupInfo) override
+    virtual void start(size_t stepCount) override
     {
         Q_UNUSED(stepCount);
-        Q_UNUSED(startupInfo);
     }
 
     virtual void step() override { }

@@ -88,10 +88,9 @@ public:
     bool operator==(const PDFAppCompareOverlaySettings&) const = default;
 };
 
-/// The page layout of the views of Compare (a rewrite of ComparedDocumentMapper of Pdf4QtDiff/utils.cpp, plan 4.9 -
-/// not a copy): the custom layout of PDFDrawWidgetProxy for the document of a view (PDFDiffReportBuilder::
-/// createCombinedDocument) and the mapping between its pages and the pages of the two inputs. The pairs of the page
-/// sequence of the result are laid out top down, 5 mm apart:
+/// The page layout of the views of Compare (plan 4.9): the custom layout of PDFDrawWidgetProxy for the document of a
+/// view (PDFDiffReportBuilder::createCombinedDocument) and the mapping between its pages and the pages of the two
+/// inputs. The pairs of the page sequence of the result are laid out top down, 5 mm apart:
 ///  - SideBySide: the original page left of the axis, the revised page right of it (10 mm apart);
 ///  - Original / Revised: the pages of one document centered on the axis;
 ///  - Overlay: a pair is two pages of the groups 1 (original) and 2 (revised) over each other - the sizes by
@@ -146,7 +145,7 @@ private:
     std::map<PDFInteger, PDFInteger> m_pageOfRevised;       ///< Page of the revised → page of the shown document
 };
 
-/// What the canvas of Compare draws over the pages (the old DifferencesDrawInterface rewritten, plan 4.9; 492:19314):
+/// What the canvas of Compare draws over the pages (plan 4.9; 492:19314):
 /// a rectangle of each shown difference in the color of its kind with 50 % opacity (Difference Highlights), a
 /// marker at the edge of the view at its height (Markers at the Edge: an arrow at the left edge for an original
 /// page, at the right edge for a revised page), the bubble of a moved, added or removed page ("5 → 6", "+", "−")
@@ -280,16 +279,12 @@ public:
     double getZoom() const;
 
     const PDFAppCompareLayout& getLayout() const { return m_layout; }
-    const PDFAppCompareDrawInterface& getDrawInterface() const { return m_drawInterface; }
     PDFWidget* getPdfWidget() const { return m_pdfWidget.data(); }
     PDFLabel* getTitleLabel() const { return m_title.data(); }
     PDFLabel* getDetailLabel() const { return m_detail.data(); }
-    PDFLabel* getOriginalCaption() const { return m_originalCaption.data(); }
-    PDFLabel* getRevisedCaption() const { return m_revisedCaption.data(); }
     PDFAppToolCallout* getInfoCallout() const { return m_info.data(); }
     PDFLabel* getMessageTitle() const { return m_messageTitle.data(); }
     PDFAppParagraph* getMessageText() const { return m_messageText.data(); }
-    PDFAppToolCallout* getErrorCallout() const { return m_error.data(); }
 
 protected:
     virtual void paintEvent(QPaintEvent* event) override;
@@ -299,6 +294,9 @@ private:
     void updateLayout();
     void updateTransparency();
     void updateCaptions();
+
+    /// The canvas has the colors of the theme (also called at a theme change)
+    void updateViewColors();
 
     /// The zoom fits the rows of the layout (a pair of pages, one page, the overlay) into the canvas: at once, when the
     /// canvas is shown, else at its first show; afterwards with its size, until the user zooms

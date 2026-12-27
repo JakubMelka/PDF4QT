@@ -4405,15 +4405,13 @@ public:
     /// State of one computation of the fingerprint
     struct FingerprintWalk
     {
-        explicit FingerprintWalk(const PDFObjectStorage* storage) :
-            storage(storage),
+        explicit FingerprintWalk() :
             hash(QCryptographicHash::Sha256),
             walk(MAXIMUM_FINGERPRINT_DEPTH)
         {
 
         }
 
-        const PDFObjectStorage* storage;
         QCryptographicHash hash;
         PDFObjectWalk walk;                                         ///< The one visited set of the walk
         std::deque<std::pair<PDFObjectReference, int>> pending;     ///< Entered objects to hash, with their depth
@@ -4506,7 +4504,7 @@ public:
         }
 
         const PDFObjectStorage* storage = document ? &document->getStorage() : nullptr;
-        FingerprintWalk walk(storage);
+        FingerprintWalk walk;
         walk.hash.addData(QByteArrayView("PDF4QT structure fingerprint 1"));
 
         const PDFDictionary* trailer = storage ? storage->getDictionaryFromObject(storage->getTrailerDictionary()) : nullptr;

@@ -2446,7 +2446,6 @@ void PDFAppEditContentObjectsModel::addFormRows(FormBuild& build, quintptr paren
         formRow.useId = build.use.node.value;
         formRow.container = container;
         formRow.nodeId = rowNode->getId().value;
-        formRow.placeId = child->getId().value;
         formRow.row = int(rows->size());
         formRow.path = parentPath;
         formRow.path.push_back(formRow.nodeId);

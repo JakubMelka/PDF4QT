@@ -60,10 +60,6 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRPageFacts
     int wordCount = 0;
     int reviewWordCount = 0;
     bool isCorrected = false;
-    bool isReviewOnly = false;
-    bool hasOwnSettings = false;                ///< A page exception is switched on
-    bool hasPerspective = false;
-    int regionCount = 0;
     int regionsWithoutText = 0;                 ///< Inclusive regions of a recognized page without a word (EDIT-11)
     std::optional<double> skewAngle;            ///< Degrees, from the analysis or the last recognition - a value, never parsed from a text (D10)
     bool isEmptyResultOfNonEmptyPage = false;   ///< "No text was found, although the page is not empty"

@@ -29,6 +29,7 @@
 // folders of the fixture.
 
 #include "apptoolpageslifetime.h"
+#include "testocrengine.h"
 
 #include "appdocumentfixture.h"
 #include "pdfappcommand.h"
@@ -178,7 +179,7 @@ public:
             return false;
         }
 
-        static const std::shared_ptr<pdf::PDFOCRTestEngineFactory> engine = std::make_shared<pdf::PDFOCRTestEngineFactory>();
+        static const std::shared_ptr<pdftest::TestOcrEngineFactory> engine = std::make_shared<pdftest::TestOcrEngineFactory>();
         pdf::PDFOCREngineRegistry::getInstance()->registerFactory(engine);
 
         if (!setRegistered(true))
@@ -329,7 +330,7 @@ public:
         }
 
         pdf::PDFOCRJobDescription description;
-        description.configuration.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+        description.configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
         description.configuration.languages = { QStringLiteral("eng") };
         description.configuration.workerCount = 1;
         description.configuration.detectBlankPages = false;
@@ -415,7 +416,7 @@ public:
             return false;
         }
 
-        static const std::shared_ptr<pdf::PDFOCRTestEngineFactory> engine = std::make_shared<pdf::PDFOCRTestEngineFactory>();
+        static const std::shared_ptr<pdftest::TestOcrEngineFactory> engine = std::make_shared<pdftest::TestOcrEngineFactory>();
         engine->setRecognitionDelay(0);
         engine->setHandler([](const pdf::PDFOCRRecognitionInput& input, const pdf::PDFOperationControl* control)
         {
@@ -454,7 +455,7 @@ public:
             return false;
         }
         pdf::PDFOCRConfiguration configuration = workspace->getState()->getSession()->getConfiguration();
-        configuration.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+        configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
         configuration.languages = { QStringLiteral("eng") };
         configuration.workerCount = 1;
         configuration.detectBlankPages = false;

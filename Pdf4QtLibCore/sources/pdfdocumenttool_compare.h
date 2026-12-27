@@ -174,10 +174,6 @@ public:
     static QString getCategoryId(PDFDiffResult::Type type);
     static QString getChangeId(PDFDiffResult::Type type);
 
-    /// The translated title of the kind of a difference of the data ("Text replaced"; empty for an
-    /// unknown id) - PdfTool diff lists the data by it
-    static QString getKindDescription(const QString& kindId);
-
     /// The view of the id of the parameter view (side-by-side for an unknown id)
     static PDFDiffReportView getView(const QString& id);
 

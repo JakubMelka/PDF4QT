@@ -107,7 +107,7 @@ void PDFAppToolGUISignByHand::ensureDrawingPart()
     }
 
     // Ownership: a child object of this GUI; it leaves the view, when it dies with the GUI
-    m_drawingPart = new PDFAppToolDrawingPart(getContext(), PDFAppToolDrawingPart::Layout::SignByHand, this);
+    m_drawingPart = new PDFAppToolDrawingPart(PDFAppToolDrawingPart::Layout::SignByHand, this);
     connect(m_drawingPart.data(), &PDFAppToolDrawingPart::drawingChanged, this, &PDFAppToolGUISignByHand::onDrawingChanged);
     connect(m_drawingPart.data(), &PDFAppToolDrawingPart::selectionChanged, this, &PDFAppToolGUISignByHand::onSelectionChanged);
     connect(m_drawingPart.data(), &PDFAppToolDrawingPart::clearRequested, this, &PDFAppToolGUISignByHand::onClearRequested);
@@ -146,7 +146,7 @@ void PDFAppToolGUISignByHand::describeLeftPanel(PDFAppToolPanelBuilder& builder)
     tile->setRadius(Helper::EMPTY_TILE_RADIUS);
     empty->getBodyLayout()->addWidget(tile, 0, Qt::AlignHCenter);
     empty->getBodyLayout()->addWidget(PDFAppPageWidgets::createLabel(tr("Draw your signature"), QFont::DemiBold, 13, PDFThemeColors::TextPrimary, empty), 0, Qt::AlignHCenter);
-    PDFAppParagraph* emptyText = PDFAppPageWidgets::createText(tr("Use the freehand curve to sign with the mouse or a pen, add your name as a text label, or insert an SVG image of your signature."),
+    PDFAppParagraph* emptyText = PDFAppPageWidgets::createText(tr("Use the freehand curve to sign with the mouse or a pen, add your name as a text label, or insert an image of your signature."),
                                                                PDFThemeFonts::getFont(QFont::Normal, 11), 13, PDFThemeColors::TextSecondary, empty);
     emptyText->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
     emptyText->setMinimumWidth(1);

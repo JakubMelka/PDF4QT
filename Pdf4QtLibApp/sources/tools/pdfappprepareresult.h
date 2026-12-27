@@ -53,10 +53,8 @@ public:
     explicit PDFAppPrepareResultPicture(QWidget* parent);
     virtual ~PDFAppPrepareResultPicture() override;
 
-    const QImage& getImage() const { return m_image; }
     void setImage(const QImage& image);
 
-    const QString& getCaption() const { return m_caption; }
     void setCaption(const QString& caption);
 
     /// The rectangle of the picture in the widget (empty without one)
@@ -150,9 +148,6 @@ public:
     /// device pixels, at least 1 x 1, at most MAXIMUM_PREVIEW_PIXELS pixels
     static QSize getRequestSize(QSize area, qreal devicePixelRatio, int pictureCount);
 
-    /// The renders asked since the creation (tests)
-    int getRequestCount() const { return m_requestCount; }
-
 Q_SIGNALS:
     /// getStatusText changed
     void statusTextChanged();
@@ -194,7 +189,6 @@ private:
     State m_state = State::Empty;
     int m_shownPictureCount = 0;
     bool m_isRequestQueued = false;
-    int m_requestCount = 0;
 
     // The awaited render
     bool m_isAwaiting = false;

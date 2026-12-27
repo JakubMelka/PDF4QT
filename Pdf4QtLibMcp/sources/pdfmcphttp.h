@@ -190,8 +190,6 @@ public:
     /// Clears everything
     void clear();
 
-    const PDFMcpHttpParserLimits& getLimits() const { return m_limits; }
-
 private:
     enum class State
     {

@@ -829,7 +829,7 @@ public:
         const std::vector<PDFInteger> pages(pageSet.cbegin(), pageSet.cend());
         if (progress)
         {
-            progress->start(pages.size(), ProgressStartupInfo());
+            progress->start(pages.size());
         }
 
         PDFDocumentPointer current = written;

@@ -4071,9 +4071,9 @@ PDFJBIG2ReferencedSegments PDFJBIG2Decoder::getReferencedSegments(const PDFJBIG2
         if (it != m_segments.cend())
         {
             const PDFJBIG2Segment* referredSegment = it->second.get();
-            if (const PDFJBIG2Bitmap* bitmap = referredSegment->asBitmap())
+            if (referredSegment->asBitmap())
             {
-                segments.bitmaps.push_back(bitmap);
+                // A refinement finds the bitmap by itself
             }
             else if (const PDFJBIG2HuffmanCodeTable* huffmanCodeTable = referredSegment->asHuffmanCodeTable())
             {

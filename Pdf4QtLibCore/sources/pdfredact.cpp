@@ -627,10 +627,7 @@ PDFRedact::Result PDFRedact::perform(const Settings& settings, const PDFOperatio
 
     if (progress)
     {
-        ProgressStartupInfo info;
-        info.showDialog = false;
-        info.text = tr("Redacting pages");
-        progress->start(pageCount, std::move(info));
+        progress->start(pageCount);
     }
 
     // The pages in parallel by chunks (the compiled pages of a chunk are held until they are written):

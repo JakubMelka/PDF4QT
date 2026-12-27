@@ -40,6 +40,7 @@
 #include "pdfdeferreddeletion.h"
 #include "pdfdocumenttool_encryption.h"
 #include "pdffluentwidgets.h"
+#include "pdfpkcs12reader.h"
 #include "pdfsecurityhandler.h"
 #include "pdfthemefonts.h"
 
@@ -350,13 +351,15 @@ std::optional<PDFCertificateEntry> PDFAppToolCertificateProvider::findEntry(cons
 std::optional<PDFCertificateEntry> PDFAppToolCertificateProvider::unlock(const QString& filePath, const QString& password, QString* errorMessage) const
 {
     std::optional<PDFCertificateEntry> entry = findEntry(filePath);
-    std::optional<PDFCertificateInfo> info = entry ? PDFCertificateManager::readCertificate(entry->pkcs12, password) : std::nullopt;
+    bool isEncryptionUnsupported = false;
+    std::optional<PDFCertificateInfo> info = entry ? PDFCertificateManager::readCertificate(entry->pkcs12, password, &isEncryptionUnsupported) : std::nullopt;
     if (!entry || !info)
     {
-        // 433:3972: one text for a wrong password and a damaged file (no hint for a guesser)
+        // 433:3972: one text for a wrong password and a damaged file (no hint for a guesser); only a file, which
+        // no password can open here, has its own
         if (errorMessage)
         {
-            *errorMessage = tr("Invalid certificate or password.");
+            *errorMessage = isEncryptionUnsupported ? PDFPkcs12Reader::getUnsupportedEncryptionText() : tr("Invalid certificate or password.");
         }
         return std::nullopt;
     }
@@ -655,14 +658,6 @@ const PDFAppToolCertificateItem* PDFAppToolCertificateList::getChosenItem() cons
 PDFTileRow* PDFAppToolCertificateList::getRow(size_t index) const
 {
     return index < m_rows.size() ? m_rows[index].data() : nullptr;
-}
-
-void PDFAppToolCertificateList::setCaption(const QString& caption)
-{
-    if (m_caption)
-    {
-        m_caption->setTitle(caption);
-    }
 }
 
 void PDFAppToolCertificateList::rebuildRows()
@@ -1106,16 +1101,6 @@ PDFAppToolCallout* PDFAppToolCertificatePresetPart::getRestrictionCallout() cons
     return m_restrictionCallout.data();
 }
 
-QToolButton* PDFAppToolCertificatePresetPart::getCreateButton() const
-{
-    return m_createButton.data();
-}
-
-QToolButton* PDFAppToolCertificatePresetPart::getImportButton() const
-{
-    return m_importButton.data();
-}
-
 PDFAppCertificateCreateDialog* PDFAppToolCertificatePresetPart::getCreateDialog() const
 {
     return m_createDialog.data();
@@ -1190,21 +1175,6 @@ void PDFAppToolCertificatePresetPart::refresh()
     reload(QString());
     updateParts();
     notifyStateChanged();
-}
-
-void PDFAppToolCertificatePresetPart::choose(const QString& filePath)
-{
-    if (!m_list)
-    {
-        return;
-    }
-
-    const QString previous = m_list->getChosenFilePath();
-    m_list->choose(filePath);
-    if (m_list->getChosenFilePath() != previous)
-    {
-        onCertificateChosen();
-    }
 }
 
 void PDFAppToolCertificatePresetPart::openCreateDialog()

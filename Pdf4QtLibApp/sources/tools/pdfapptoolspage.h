@@ -45,7 +45,6 @@
 
 class QAbstractButton;
 class QButtonGroup;
-class QHBoxLayout;
 class QPushButton;
 class QVBoxLayout;
 
@@ -223,7 +222,6 @@ public:
     /// the section below the empty state and its tool rows, the best first
     QWidget* getNearestSection() const { return m_nearestSection; }
     QList<PDFToolRow*> getNearestRows() const;
-    PDFAppToolFocusGroup* getNearestFocusGroup() const { return m_nearestGroup; }
 
     /// Number of the rebuilds of the tool rows (tests: a pin never rebuilds them)
     int getRowBuildCount() const { return m_rowBuildCount; }

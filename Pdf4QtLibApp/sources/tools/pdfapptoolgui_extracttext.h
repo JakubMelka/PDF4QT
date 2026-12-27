@@ -40,7 +40,6 @@
 #include <optional>
 
 class QScrollArea;
-class QStackedWidget;
 
 namespace pdf
 {
@@ -177,7 +176,6 @@ public:
     QScrollArea* getPictureArea() const { return m_pictureArea; }
     PDFLabel* getPageFooter() const { return m_pageFooter; }
     PDFAppParagraph* getTextLabel() const { return m_text; }
-    QScrollArea* getTextArea() const { return m_textArea; }
     PDFLabel* getTextFooter() const { return m_textFooter; }
     PDFLabel* getEstimateLabel() const { return m_estimate; }
     PDFLabel* getEstimateDetailLabel() const { return m_estimateDetail; }
@@ -210,7 +208,6 @@ private:
     QPointer<QScrollArea> m_pictureArea;
     QPointer<PDFAppToolPagePicture> m_picture;
     QPointer<PDFLabel> m_pageFooter;
-    QPointer<QScrollArea> m_textArea;
     QPointer<PDFAppParagraph> m_text;
     QPointer<PDFLabel> m_textFooter;
     QPointer<PDFLabel> m_estimate;

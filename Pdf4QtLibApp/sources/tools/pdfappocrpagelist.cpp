@@ -59,11 +59,6 @@ public:
         return int(qBound(PDFInteger(0), count, PDFInteger(std::numeric_limits<int>::max())));
     }
 
-    static bool isRunning(PDFOCRActivity activity)
-    {
-        return activity == PDFOCRActivity::Preparing || activity == PDFOCRActivity::Recognizing || activity == PDFOCRActivity::Stopping;
-    }
-
     /// A result, which needs the attention of the user (frames 50 - 57: without text, failed, outdated)
     static bool needsAttention(const PDFOCRPageFacts& facts)
     {
@@ -785,7 +780,6 @@ PDFAppOcrPageListPart::PDFAppOcrPageListPart(PDFAppOcrWorkspace* workspace, QWid
 
     // A reset of the model: the view (connected first) has forgotten its current row and its selection
     connect(m_model, &QAbstractItemModel::modelReset, this, &PDFAppOcrPageListPart::onModelReset);
-    m_shownRevision = workspace ? workspace->getState()->getRevision() : 0;
 
     // The visible rows ask for their thumbnails (once per turn of the event loop)
     connect(m_model, &QAbstractItemModel::modelReset, this, &PDFAppOcrPageListPart::onViewportChanged);
@@ -937,7 +931,6 @@ void PDFAppOcrPageListPart::onModelReset()
     // of the selection of the user (R10c-3). The current row is set without selecting it, the rows of
     // the selection of the list are selected again with the relay blocked, so the checks of the mode
     // Selected stay (they change only by the user) and the view shows them.
-    m_shownRevision = state->getRevision();
     const QModelIndex currentIndex = m_model->getIndex(m_workspace->getCurrentPage());
     if (currentIndex.isValid() && view->currentIndex() != currentIndex)
     {

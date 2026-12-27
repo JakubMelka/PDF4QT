@@ -43,7 +43,6 @@ class QToolButton;
 namespace pdf
 {
 
-class PDFAppCard;
 class PDFAppParagraph;
 class PDFAppToolGroupedPageModel;
 class PDFAppToolMergePageModel;
@@ -209,7 +208,14 @@ public:
 
     /// The place of a drop is shown (a drag runs)
     bool isDragging() const { return m_gesture.isDragging(); }
-    int getDropTargetRow() const { return m_gesture.isDragging() ? m_gesture.getTargetRow() : -1; }
+    int getDropTargetRow() const { return m_gesture.isDragging() ? m_gesture.getTargetRow() : m_fileDropRow; }
+
+    /// Files are dragged from the file manager over the pages: the place of their drop is shown as the one of the moved
+    /// pages - under the pointer at \p position of the viewport (the view scrolls at its edges), or after the last page.
+    /// The drag is not of the view: its owner says every move and the end (hideFileDrop).
+    void showFileDrop(const QPoint& position);
+    void showFileDropAtEnd();
+    void hideFileDrop();
 
     // IPDFAppToolDragSource: Esc during a drag of the pages leaves them in place
     virtual bool isToolDragActive() const override { return m_gesture.isDragging(); }
@@ -310,7 +316,6 @@ private:
     void updateActionButtons();
     void positionActionButtons();
     QSize getTileSize() const;
-    int getColumns(int group) const;
 
     /// The tiles of the group are loose pages (a plain group of SquareSlotRole, 387:12937)
     bool isLooseGroup(int group) const;
@@ -344,6 +349,9 @@ private:
     int getNeighborRow(int row, int lineDelta) const;
     void updateDrag(const QPoint& viewportPosition);
 
+    /// The row of the drop of the drag, which runs (of the pages, else of files)
+    void setDropTargetRow(int row);
+
     QPointer<PDFAppToolGroupedPageModel> m_mergeModel;  ///< The groups of the model (the interface of the grouped view, R1 b of step 3)
     QPointer<PDFPageTileDelegate> m_delegate;
     QPointer<QTimer> m_autoScrollTimer;
@@ -358,6 +366,7 @@ private:
     int m_anchorRow = -1;
     int m_hoverRow = -1;
     int m_autoScrollDelta = 0;
+    int m_fileDropRow = -1;     ///< Place of the files dragged over the view (showFileDrop), -1 = none
     bool m_isEditable = true;
     bool m_isScrollBarInPadding = false;
     bool m_areActionsEnabled = true;
@@ -401,6 +410,12 @@ public:
     int getDropRow(const QPoint& position) const;
 
     bool isDragging() const { return m_gesture.isDragging(); }
+    int getDropTargetRow() const { return m_gesture.isDragging() ? m_gesture.getTargetRow() : m_fileDropRow; }
+
+    /// Files are dragged from the file manager over the rows (as PDFAppToolMergePageView::showFileDrop)
+    void showFileDrop(const QPoint& position);
+    void showFileDropAtEnd();
+    void hideFileDrop();
 
     // IPDFAppToolDragSource: Esc during a drag of the rows leaves them in place
     virtual bool isToolDragActive() const override { return m_gesture.isDragging(); }
@@ -437,6 +452,7 @@ private:
     std::vector<int> getSelectedRows() const;
 
     PDFAppToolMergeDragGesture m_gesture;
+    int m_fileDropRow = -1;     ///< Place of the files dragged over the rows (showFileDrop), -1 = none
     bool m_isEditable = true;
 };
 
@@ -491,7 +507,6 @@ public:
 
     /// The size of the tiles: the slot of Small scaled (PDFAppToolPageGrid::getTileScale)
     void setTileSize(PDFAppToolPageGrid::TileSize size);
-    PDFAppToolPageGrid::TileSize getTileSize() const { return m_tileSize; }
 
     /// The pages can be changed (false while the tool runs: the bar is disabled too)
     void setEditable(bool isEditable);

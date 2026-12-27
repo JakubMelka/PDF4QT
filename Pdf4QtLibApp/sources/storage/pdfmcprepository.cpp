@@ -324,26 +324,6 @@ PDFDatabaseError PDFMcpRepository::heartbeat(const QString& instance, bool* isOw
     return PDFDatabaseError();
 }
 
-PDFDatabaseError PDFMcpRepository::setServerState(const QString& instance, PDFMcpServerRowState state, int port, const QString& address)
-{
-    if (port < 0 || port > 65535)
-    {
-        return PDFMcpRepositoryHelper::invalidValue();
-    }
-
-    PDFDatabaseStatement statement(getConnection(), "UPDATE mcp_server SET state = ?2, port = ?3, address = ?4, heartbeat = ?5 WHERE id = 1 AND instance = ?1");
-    statement.bindText(1, instance);
-    statement.bindText(2, getStateName(state));
-    statement.bindInt64(3, port);
-    statement.bindText(4, PDFMcpRepositoryHelper::sanitize(address, MAXIMUM_ADDRESS_LENGTH));
-    statement.bindInt64(5, getCurrentTime());
-    if (!statement.execute())
-    {
-        return statement.getError();
-    }
-    return PDFDatabaseError();
-}
-
 PDFDatabaseError PDFMcpRepository::releaseServer(const QString& instance)
 {
     PDFDatabaseConnection* connection = getConnection();
@@ -687,10 +667,8 @@ std::vector<PDFMcpRequestRow> PDFMcpRepository::takeRequests()
         }
 
         PDFMcpRequestRow request;
-        request.id = id;
         request.kind = *kind;
         request.key = (*kind == PDFMcpRequestKind::Disconnect) ? key : QString();
-        request.created = created;
         requests.push_back(request);
     }
 

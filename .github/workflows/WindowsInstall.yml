@@ -197,38 +197,20 @@ jobs:
         working-directory: pdf4qt
         run: |
           # The dependencies are already installed, CMake must not run vcpkg install again into the build tree
-          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET -DVCPKG_HOST_TRIPLET=$VCPKG_TRIPLET -DVCPKG_INSTALLED_DIR="$VCPKG_INSTALLED_DIR" -DVCPKG_MANIFEST_INSTALL=OFF -DPDF4QT_INSTALL_QT_DEPENDENCIES=ON -DPDF4QT_INSTALL_DEPENDENCIES=ON -DPDF4QT_QT_ROOT="$QT_ROOT_DIR" -DPDF4QT_INSTALL_MSVC_REDISTRIBUTABLE=ON -DPDF4QT_INSTALL_PREPARE_WIX_INSTALLER=ON -DPDF4QT_INSTALL_TO_USR=ON -DPDF4QT_BUILD_TESTS=OFF
+          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET -DVCPKG_HOST_TRIPLET=$VCPKG_TRIPLET -DVCPKG_INSTALLED_DIR="$VCPKG_INSTALLED_DIR" -DVCPKG_MANIFEST_INSTALL=OFF -DPDF4QT_INSTALL_QT_DEPENDENCIES=ON -DPDF4QT_INSTALL_DEPENDENCIES=ON -DPDF4QT_QT_ROOT="$QT_ROOT_DIR" -DPDF4QT_INSTALL_MSVC_REDISTRIBUTABLE=ON -DPDF4QT_INSTALL_PREPARE_WIX_INSTALLER=ON -DPDF4QT_INSTALL_TO_USR=ON -DPDF4QT_OCR_REQUIRED=ON -DPDF4QT_BUILD_TESTS=OFF
           # The target release_translations generates only the .qm files (lrelease), the .ts files are not updated
           cmake --build build --target release_translations --config Release --parallel "$(nproc)"
           cmake --build build --config Release --parallel "$(nproc)"
           cmake --install build --config Release
 
-      # The generator of Visual Studio is multi-configuration, the configuration is given by --config. The check
-      # of the installed binaries is the real guarantee: a debug build (also a debug Qt) links the debug runtime.
-      - name: Check release build
+      # The libraries, plugins, data and license texts of the installed folder: nothing is missing, nothing is
+      # extra, nothing is a debug build (the generator of Visual Studio is multi-configuration)
+      - name: Check installed files
+        run: python pdf4qt/WixInstaller/check_package.py pdf4qt/build/install/usr/bin
+
+      - name: Check runtime of MSVC
         shell: pwsh
         run: |
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
-          $failed = $false
-          foreach ($binary in @("Pdf4QtLibCore.dll", "Pdf4QtLibGui.dll", "Pdf4QtEditor.exe", "Pdf4QtViewer.exe")) {
-            $dependents = & $dumpbin.FullName /dependents "pdf4qt\build\install\usr\bin\$binary" | Out-String
-            if ($LASTEXITCODE -ne 0) { Write-Error "dumpbin failed for $binary"; exit 1 }
-            if ($dependents -match '(?i)\b(VCRUNTIME140D|VCRUNTIME140_1D|MSVCP140D|UCRTBASED)\.dll') {
-              Write-Host "::error::$binary is a debug build:`n$dependents"
-              $failed = $true
-            }
-          }
-          if ($failed) { exit 1 }
-          Write-Host "Release binaries confirmed"
-
-          # Without a TLS backend of Qt every https request fails with "TLS initialization failed" (issue #436)
-          if (-not (Test-Path "pdf4qt\build\install\usr\bin\tls\qschannelbackend.dll")) {
-            Write-Host "::error::The TLS backend of Qt (tls\qschannelbackend.dll) is missing in the package"
-            exit 1
-          }
-          Write-Host "TLS backend of Qt confirmed"
-
           # The shipped runtime of MSVC must not be older than the compiler (compiler 19.xx belongs to the
           # runtime 14.xx)
           $compilerFile = Get-ChildItem "pdf4qt\build\CMakeFiles\*\CMakeCXXCompiler.cmake" | Select-Object -First 1
@@ -249,26 +231,10 @@ jobs:
           echo "msipackagefilename=JakubMelka.PDF4QT_${version}.msi" >> $env:GITHUB_ENV
           Write-Host "MSI package file name: JakubMelka.PDF4QT_${version}.msi"
 
-      - name: Find WiXUIExtension.dll
-        shell: pwsh
-        run: |
-          $wixPath = "C:\Program Files (x86)\WiX Toolset v3.*\bin\WiXUIExtension.dll"
-          $wixUIExtensionPath = Get-ChildItem -Path $wixPath -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($null -eq $wixUIExtensionPath) {
-            Write-Error "WiXUIExtension.dll not found in the expected path."
-            exit 1
-          }
-          Write-Output "Found WiXUIExtension.dll at: $($wixUIExtensionPath.FullName)"
-          echo "wixuiextpath=$($wixUIExtensionPath.FullName)" >> $env:GITHUB_ENV
-
+      # The script compares the finished MSI with the installed files
       - name: Create MSI Package
-        working-directory: pdf4qt\build\WixInstaller
         shell: pwsh
-        run: |
-          candle -v -d"SolutionDir=." -d"SolutionExt=.sln" -d"SolutionFileName=PDF4QT.sln" -d"SolutionName=PDF4QT" -d"SolutionPath=PDF4QT.sln" -d"Configuration=Release" -d"OutDir=bin\Release\" -d"Platform=x86" -d"ProjectDir=." -d"ProjectExt=.wixproj" -d"ProjectFileName=PDF4QT.wixproj" -d"ProjectName=PDF4QT" -d"ProjectPath=PDF4QT.wixproj" -d"TargetDir=bin\Release\" -d"TargetExt=.msi" -d"TargetFileName=${{ env.msipackagefilename }}" -d"TargetName=PDF4QT" -d"TargetPath=bin\Release\${{ env.msipackagefilename }}" -out obj\Release\ -arch x86 -ext "${{ env.wixuiextpath }}" Product.wxs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Light -v -out ${{ github.workspace }}\pdf4qt\build\install\${{ env.msipackagefilename }} -pdbout .\bin\Release\PDF4QT.wixpdb -cultures:null -ext "${{ env.wixuiextpath }}" -contentsfile obj\Release\PDF4QT.wixproj.BindContentsFileListnull.txt -outputsfile obj\Release\PDF4QT.wixproj.BindOutputsFileListnull.txt -builtoutputsfile obj\Release\PDF4QT.wixproj.BindBuiltOutputsFileListnull.txt -wixprojectfile .\PDF4QT.wixproj obj\Release\Product.wixobj
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: .\pdf4qt\build\WixInstaller\createInstaller.ps1 -Output "${{ github.workspace }}\pdf4qt\build\install\${{ env.msipackagefilename }}"
 
       - name: Create MSIX Package
         shell: pwsh
@@ -282,8 +248,13 @@ jobs:
         shell: pwsh
         working-directory: pdf4qt\build\install\usr\bin
         run: |
-          7z a -tzip -mx=9 "..\..\PDF4QT-Windows-${{ env.pdf4qt_version }}.zip" *
+          # The manifest and the pictures belong only to the MSIX package
+          7z a -tzip -mx=9 "..\..\PDF4QT-Windows-${{ env.pdf4qt_version }}.zip" * -x!AppxManifest.xml -x!assets
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Check MSIX package and ZIP archive
+        working-directory: pdf4qt/build/install
+        run: python ../../WixInstaller/check_package.py usr/bin "JakubMelka.PDF4QT_$pdf4qt_version.msix" "PDF4QT-Windows-$pdf4qt_version.zip"
 
       # The transparency log of Sigstore fails sometimes (HTTP 500), the attestation is tried once more
       - name: Attest packages

@@ -63,8 +63,6 @@ class PDFAppAnnotationCreateDialogsHelper
 public:
     PDFAppAnnotationCreateDialogsHelper() = delete;
 
-    static constexpr const char* CONTEXT = "pdf::PDFAppTextBoxPopup";
-
     /// Padding 12 inside of the border 1, gap 10 (1168:26450)
     static constexpr int PADDING = 13;
     static constexpr int GAP = 10;
@@ -1228,20 +1226,6 @@ void PDFAppPageLinkTargetMenu::keyPressEvent(QKeyEvent* event)
             break;
     }
     BaseClass::keyPressEvent(event);
-}
-
-void PDFAppPageLinkTargetMenu::hideEvent(QHideEvent* event)
-{
-    BaseClass::hideEvent(event);
-    QMetaObject::invokeMethod(this, &PDFAppPageLinkTargetMenu::onClosedQueued, Qt::QueuedConnection);
-}
-
-void PDFAppPageLinkTargetMenu::onClosedQueued()
-{
-    if (!isVisible())
-    {
-        Q_EMIT closed();
-    }
 }
 
 void PDFAppPageLinkTargetMenu::changeEvent(QEvent* event)

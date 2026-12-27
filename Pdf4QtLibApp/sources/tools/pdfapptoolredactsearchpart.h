@@ -47,7 +47,6 @@ namespace pdf
 {
 
 class PDFAppCancelFlag;
-class PDFAppContext;
 class PDFAppDocument;
 class PDFAppDocumentSearchResultModel;
 class PDFAppDocumentSearchResults;
@@ -127,7 +126,7 @@ public:
     using SearchResultsPointer = std::shared_ptr<const PDFAppDocumentSearchResults>;
     using Watcher = QFutureWatcher<SearchResultsPointer>;
 
-    explicit PDFAppToolRedactSearchPart(PDFAppContext* context, QObject* parent);
+    explicit PDFAppToolRedactSearchPart(QObject* parent);
     virtual ~PDFAppToolRedactSearchPart() override;
 
     /// The document and the view of the tab (its text index); a search of another document is forgotten
@@ -163,7 +162,6 @@ public:
     bool isTruncated() const;
 
     bool isOptionChecked(Option option) const;
-    void setOptionChecked(Option option, bool isChecked);
 
     /// Select all of the results (the link of 437:12113)
     void selectAll();
@@ -227,7 +225,6 @@ private:
     void onMarkClicked();
     void onBackClicked();
 
-    QPointer<PDFAppContext> m_context;
     QPointer<PDFAppDocument> m_document;
     QPointer<PDFAppDocumentView> m_view;
     QPointer<PDFAppDocumentTextIndexer> m_indexer;

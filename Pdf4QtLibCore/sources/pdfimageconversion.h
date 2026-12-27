@@ -98,9 +98,6 @@ public:
     /// \param alphaMode Alpha mode to be set.
     void setAlphaMode(AlphaMode alphaMode);
 
-    /// Returns the mode, in which the alpha channel of the source image is treated.
-    AlphaMode getAlphaMode() const { return m_alphaMode; }
-
     /// This method converts the image into a bitonal (monochromatic) format. If
     /// the automatic threshold calculation is enabled, it executes Otsu's 1D algorithm
     /// to determine the threshold. When the manual conversion method is selected,

@@ -207,7 +207,6 @@ public:
     QWidget* getFixedIssuesSection() const { return m_fixedIssuesSection; }
     PDFAppScrollArea* getIssueScrollArea() const { return m_issueScrollArea; }
     PDFAppUpdateStatusCard* getUpdateStatusCard() const { return m_updateCard; }
-    QWidget* getLinksSection() const { return m_linksSection; }
     PDFAppVersionHistory* getVersionHistory() const { return m_versionHistory; }
     PDFTextLink* getViewAllIssuesLink() const { return m_viewAllIssuesLink; }
     QList<PDFHighlightCard*> getHighlightCards() const;

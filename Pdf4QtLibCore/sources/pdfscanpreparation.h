@@ -90,8 +90,6 @@ public:
         bool isScan = false;            ///< The page is a scan (image, possibly with text); deskew is offered by default
         bool hasOwnOCRLayer = false;    ///< Own OCR layer of PDF4QT
         bool hasText = false;           ///< Digital or foreign invisible text
-        bool isTagged = false;          ///< The page is a part of the structure tree (/StructParents)
-        bool hasAnnotations = false;
         bool hasUnbalancedContent = false; ///< Content with Q/ET/EMC without the opening operator (deskew is refused)
 
         QSizeF visibleSize;             ///< Size of the visible page in points

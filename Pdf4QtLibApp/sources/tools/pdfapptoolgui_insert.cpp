@@ -217,21 +217,6 @@ public:
         return PageRotation::None;
     }
 
-    static QString getTurnValue(PageRotation turn)
-    {
-        switch (turn)
-        {
-            case PageRotation::Rotate90:
-                return QStringLiteral("90");
-            case PageRotation::Rotate180:
-                return QStringLiteral("180");
-            case PageRotation::Rotate270:
-                return QStringLiteral("270");
-            default:
-                return QStringLiteral("0");
-        }
-    }
-
     static int getTurnAngle(PageRotation turn)
     {
         switch (turn)
@@ -387,20 +372,6 @@ void PDFAppToolGUIInsert::registerInsertTools()
 
 // ------------------------------------------------------------- PDFAppToolChoiceSwitch
 
-PDFAppToolChoiceSwitch* PDFAppToolPanelBuilder::addChoiceSwitch(const QString& parameter, const QString& label)
-{
-    // Plan of step 3, R1 d: the element of package C (its class lives in this file)
-    PDFAppToolChoiceSwitch* choiceSwitch = new PDFAppToolChoiceSwitch(getWidget());
-    choiceSwitch->setObjectName(QStringLiteral("toolChoice-") + parameter);
-    choiceSwitch->setAccessibleName(label);
-    if (m_gui && m_gui->getModel())
-    {
-        choiceSwitch->bindParameter(m_gui->getModel(), parameter);
-    }
-    addWidget(choiceSwitch);
-    return choiceSwitch;
-}
-
 PDFAppToolChoiceSwitch::PDFAppToolChoiceSwitch(QWidget* parent) :
     BaseClass(parent)
 {
@@ -475,26 +446,6 @@ QRadioButton* PDFAppToolChoiceSwitch::getButton(const QString& id) const
     return nullptr;
 }
 
-void PDFAppToolChoiceSwitch::bindParameter(PDFAppToolParameterModel* model, const QString& parameter)
-{
-    m_model = model;
-    m_parameter = parameter;
-    const PDFDocumentToolParameterDefinition* definition = model ? PDFDocumentToolParameters::find(model->getDefinitions(), parameter) : nullptr;
-    if (!definition)
-    {
-        return;
-    }
-    if (m_buttons.empty())
-    {
-        for (const PDFDocumentToolParameterOption& option : definition->getOptions())
-        {
-            addOption(option.id, option.getTitle());
-        }
-    }
-    PDFDeferredDeletion::connect(model, &PDFAppToolParameterModel::changed, this, &PDFAppToolChoiceSwitch::onParameterChanged);
-    setChoice(model->getValue(parameter).toString());
-}
-
 void PDFAppToolChoiceSwitch::onButtonClicked()
 {
     const QObject* button = sender();
@@ -504,46 +455,10 @@ void PDFAppToolChoiceSwitch::onButtonClicked()
         return;
     }
 
-    // A bound switch writes its parameter (one undo step); the model announces it to its
-    // readers, which may retire the switch
-    if (m_model && !m_parameter.isEmpty())
-    {
-        m_model->setValue(m_parameter, id);
-        if (PDFDeferredDeletion::isRetired(this))
-        {
-            return;
-        }
-    }
     Q_EMIT choiceChanged(id);
 }
 
-void PDFAppToolChoiceSwitch::onParameterChanged(const QString& name)
-{
-    if (name == m_parameter && m_model)
-    {
-        setChoice(m_model->getValue(m_parameter).toString());
-    }
-}
-
 // ------------------------------------------------------------- PDFAppToolPageRangeField
-
-PDFAppToolPageRangeField* PDFAppToolPanelBuilder::addPageRangeField(const QString& parameter, const QString& label, const QString& hint)
-{
-    // Plan of step 3, R1 d: the element of package C (its class lives in this file)
-    PDFAppToolPageRangeField* field = new PDFAppToolPageRangeField(getWidget());
-    field->setObjectName(QStringLiteral("toolPageRange-") + parameter);
-    field->getField()->setAccessibleName(label);
-    if (!hint.isEmpty())
-    {
-        field->setExamples(hint);
-    }
-    if (m_gui)
-    {
-        field->bindParameter(m_gui, parameter);
-    }
-    addWidget(field);
-    return field;
-}
 
 PDFAppToolPageRangeField::PDFAppToolPageRangeField(QWidget* parent) :
     BaseClass(parent)
@@ -664,21 +579,6 @@ void PDFAppToolPageRangeField::updateStatus()
     m_status->setTextColor(PDFThemeColors::TextAccent);
 }
 
-void PDFAppToolPageRangeField::bindParameter(PDFDocumentToolGUI* gui, const QString& parameter)
-{
-    m_gui = gui;
-    m_model = gui ? gui->getModel() : nullptr;
-    m_parameter = parameter;
-    m_isEmptyAllowed = true;
-    const PDFAppDocument* document = gui ? gui->getDocument() : nullptr;
-    m_pageCount = document ? document->getPageCount() : 0;
-    if (m_model)
-    {
-        connect(m_model.data(), &PDFAppToolParameterModel::changed, this, &PDFAppToolPageRangeField::onParameterChanged);
-        setText(m_model->getValue(parameter).toString());
-    }
-}
-
 void PDFAppToolPageRangeField::onTextEdited(const QString& text)
 {
     Q_UNUSED(text);
@@ -687,15 +587,6 @@ void PDFAppToolPageRangeField::onTextEdited(const QString& text)
     validate();
     m_timer->start();
 
-    // A bound field says its error to the GUI (the Primary button), then to its readers - last
-    if (m_gui && !m_parameter.isEmpty())
-    {
-        m_gui->setInputError(m_parameter, m_error);
-        if (PDFDeferredDeletion::isRetired(this))
-        {
-            return;
-        }
-    }
     if (previousError != m_error)
     {
         Q_EMIT errorChanged(m_error);
@@ -722,28 +613,7 @@ void PDFAppToolPageRangeField::onWriteTimer()
     }
 
     m_chosenText = text;
-    if (m_model && !m_parameter.isEmpty())
-    {
-        m_model->setValue(m_parameter, text);
-        if (PDFDeferredDeletion::isRetired(this))
-        {
-            return;
-        }
-    }
     Q_EMIT rangeChosen(text);
-}
-
-void PDFAppToolPageRangeField::onParameterChanged(const QString& name)
-{
-    // Undo and Redo of the bound parameter; a text being typed stays
-    if (name == m_parameter && m_model && !m_timer->isActive())
-    {
-        const QString value = m_model->getValue(m_parameter).toString();
-        if (value != getText().trimmed())
-        {
-            setText(value);
-        }
-    }
 }
 
 // ------------------------------------------------------------- PDFAppInsertSourceModel
@@ -1064,7 +934,7 @@ PDFAppInsertCanvas::PDFAppInsertCanvas(QWidget* parent) :
     stageLayout->addWidget(m_pageView, 1);
     connect(m_pageView.data(), &PDFAppToolMergePageView::contentHeightChanged, this, &PDFAppInsertCanvas::onContentHeightChanged);
     connect(m_pageView.data(), &PDFAppToolMergePageView::actionTriggered, this, &PDFAppInsertCanvas::groupActionTriggered);
-    m_scheduler = new PDFAppThumbnailScheduler(m_model, m_pageView, this);
+    new PDFAppThumbnailScheduler(m_model, m_pageView, this);
     m_hint = PDFAppPageWidgets::createText(QString(), PDFThemeFonts::getFont(QFont::Normal, 11), 13, PDFThemeColors::TextTertiary, m_stage);
     m_hint->setObjectName(QStringLiteral("insertHint"));
     m_hint->setMinimumWidth(1);
@@ -4442,9 +4312,8 @@ void PDFAppAddImageToolGUI::describeRightPanel(PDFAppToolPanelBuilder& builder)
         editor->setObjectName(QStringLiteral("addImageField-") + Helper::name(field.parameter));
         Helper::addFieldRow(field.grid, field.row, field.label, editor, card);
     }
-    // Anchor: the field of PDFAnchorGrid (K14; PDFAppToolPanelBuilder::addAnchorField puts it below
-    // the card, 388:18837 has it as the third row of the card - the same field, its combo box of
-    // 140 at the end as the other fields, in the grid)
+    // Anchor: the field of PDFAnchorGrid (K14) as the third row of the card (388:18837), its combo box of
+    // 140 at the end as the other fields, in the grid
     m_anchorField = new PDFAppToolAnchorField(this, Helper::name(PDFDocumentToolAddImage::PARAMETER_ANCHOR), tr("Anchor"), card);
     m_anchorField->setObjectName(QStringLiteral("addImageAnchor"));
     grid->addWidget(m_anchorField, 2, 0, 1, 2);
@@ -4676,15 +4545,6 @@ void PDFAppAddImageToolGUI::turnCurrent(bool isClockwise)
     std::map<QString, QString> values = getSourceValues();
     values[m_currentInput] = QString::number(angle);
     applySources(getModelInputIds(), values);
-}
-
-void PDFAppAddImageToolGUI::setFit(bool isFit)
-{
-    m_isFit = isFit;
-    if (m_canvas)
-    {
-        m_canvas->setFit(isFit);
-    }
 }
 
 QImage PDFAppAddImageToolGUI::getPreviewImage(const PDFAppToolInput& input)

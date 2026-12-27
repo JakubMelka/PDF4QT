@@ -99,7 +99,6 @@ class PDF4QTLIBAPPSHARED_EXPORT PDFAppSystemCertificates
 public:
     std::vector<PDFAppCertificateEntry> entries;
     int trustListCount = 0;
-    bool isSystemStoreUsed = false;
 };
 
 /// Model of the table (columns Type, Certificate, Organization, Valid from, Valid

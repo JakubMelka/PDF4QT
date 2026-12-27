@@ -92,9 +92,6 @@ public:
     /// Keep-alive comments of the SSE streams (ms)
     static constexpr int KEEP_ALIVE_INTERVAL = 15000;
 
-    /// Longest value of traceparent / tracestate / baggage, which is accepted
-    static constexpr int MAXIMUM_TRACE_HEADER_LENGTH = 512;
-
     /// Fixed pool of the I/O threads
     static constexpr int IO_THREAD_COUNT = 4;
 

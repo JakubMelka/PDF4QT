@@ -26,6 +26,8 @@ Right-click a note for its menu:
 | Hide on Page, Show on Page | Hides the note on the page or shows it again; the note stays in the document |
 | Delete | Deletes the selected notes with their replies. The Delete key does the same |
 
+The menu key of the keyboard opens the menu of the selected note. The menu of a hidden note and of a reply has only the actions that make sense without a place on the page: **Show on Page** (a hidden note), **Properties…** and **Delete**. A note locked by its author cannot be hidden, shown or deleted. When the author of the document did not allow changes, the menu offers **Unlock with Owner Password…**, if the document has such a password.
+
 ## Outline
 
 **Outline** is the table of contents of the document. Its readers click an item to go to the chapter.

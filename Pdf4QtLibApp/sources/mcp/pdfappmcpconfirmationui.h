@@ -57,7 +57,6 @@ class PDFAppMcpNotificationBar;
 class PDFAppMcpPreviewBar;
 class PDFAppTab;
 class PDFAppWorkspaceTab;
-class PDFDrawWidgetProxy;
 class PDFLabel;
 
 /// Banner of a request waiting in a document tab, at the top of the Home tab, of a
@@ -164,12 +163,6 @@ public:
     void setClock(std::function<qint64()> clock);
     qint64 getTime() const;
 
-    void setTimeout(int timeout) { m_timeout = qMax(0, timeout); }
-    int getTimeout() const { return m_timeout; }
-
-    void setQueueTimeout(int timeout) { m_queueTimeout = qMax(0, timeout); }
-    int getQueueTimeout() const { return m_queueTimeout; }
-
     /// Remaining time of a waiting request in ms (its dialog shown: of the
     /// DEFAULT_TIMEOUT, otherwise of the DEFAULT_QUEUE_TIMEOUT; -1 = no such request)
     qint64 getRemainingTime(quint64 confirmationId) const;
@@ -182,7 +175,6 @@ public:
     bool isWaitingForModalDialog() const { return m_isWaitingForModal; }
 
     void setInputDelay(int delay) { m_inputDelay = qMax(0, delay); }
-    int getInputDelay() const { return m_inputDelay; }
 
     void setNotificationTimeout(int timeout) { m_notificationTimeout = qMax(0, timeout); }
 
@@ -198,9 +190,6 @@ public:
     /// Shows the request: switches to its tab and gives the dialog back from its
     /// preview (the status item, the banner, Show of the AI page)
     void showDialog(quint64 confirmationId);
-
-    /// Shows the request of a waiting activity row (Show of the AI page)
-    bool showDialogOfActivity(qint64 activityId);
 
     /// Answers a request as its buttons do
     void answer(quint64 confirmationId, PDFAppMcpDecision decision);

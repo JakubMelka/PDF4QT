@@ -56,6 +56,7 @@ private slots:
     void test_unit_labels();
     void test_scale_values();
     void test_scale_from_measure();
+    void test_scale_from_anisotropic_measure();
     void test_geometry_values();
     void test_geometry_points();
     void test_writer_distance();
@@ -590,7 +591,7 @@ void MeasureTest::test_viewport_missing()
 void MeasureTest::test_measure_units()
 {
     // The units of Measure (plan of step 7 of phase 2, 4.8; Figma 473:8597: 9 lengths, 11 areas, 3 angles) with
-    // the ids of the old DimensionsPlugin; the factors are units per point of the default user space by the exact
+    // the ids of the old Dimensions plugin; the factors are units per point of the default user space by the exact
     // definitions: 1 in = 72 pt (ISO 32000-2, 8.3.2.3), 1 in = 25.4 mm, 1 ft = 12 in, 1 yd = 36 in, 1 mi = 63 360 in,
     // 1 ha = 10 000 m², 1 acre = 43 560 ft², 1 rad = 180/π °, 1 gon = 0.9 °
     using pdf::PDFMeasureQuantity;
@@ -835,6 +836,58 @@ void MeasureTest::test_scale_from_measure()
     QVERIFY(!pdf::PDFMeasureScale::createFromMeasure(pdf::PDFMeasure::parse(&storage, createViewportMeasure("smoots", 1.0, "RL", "")), 1.0).isValid());
     QVERIFY(!pdf::PDFMeasureScale::createFromMeasure(pdf::PDFMeasure::parse(&storage, createViewportMeasure("mm", 0.0, "RL", "")), 1.0).isValid());
     QVERIFY(!pdf::PDFMeasureScale::createFromMeasure(pdf::PDFMeasure(), 1.0).isValid());
+}
+
+void MeasureTest::test_scale_from_anisotropic_measure()
+{
+    pdf::PDFObjectStorage storage;
+
+    // A measure in millimeters: \p factorY units per user space unit of the y axis, \p factorYX the entry /CYX
+    auto createMeasure = [](pdf::PDFReal factorX, pdf::PDFReal factorY, pdf::PDFReal factorYX)
+    {
+        pdf::PDFObjectFactory factory;
+        factory.beginDictionary();
+        factory.beginDictionaryItem("Type");
+        factory << pdf::WrapName("Measure");
+        factory.endDictionaryItem();
+        factory.beginDictionaryItem("Subtype");
+        factory << pdf::WrapName("RL");
+        factory.endDictionaryItem();
+        factory.beginDictionaryItem("R");
+        factory << QString("1 mm = 1 mm");
+        factory.endDictionaryItem();
+        factory.beginDictionaryItem("X");
+        factory << createArray({ createNumberFormat("mm", factorX) });
+        factory.endDictionaryItem();
+        factory.beginDictionaryItem("Y");
+        factory << createArray({ createNumberFormat("mm", factorY) });
+        factory.endDictionaryItem();
+        factory.beginDictionaryItem("CYX");
+        factory << factorYX;
+        factory.endDictionaryItem();
+        factory.endDictionary();
+        return factory.takeObject();
+    };
+
+    // The same conversion of both axes is one factor of the lengths: 1 unit = 1/72 in = 1 mm, 1:(72 / 25.4)
+    const pdf::PDFMeasure isotropic = pdf::PDFMeasure::parse(&storage, createMeasure(1.0, 1.0, 1.0));
+    QVERIFY(isotropic.isValid());
+    QVERIFY(!isotropic.isAnisotropic());
+    const pdf::PDFMeasureScale scale = pdf::PDFMeasureScale::createFromMeasure(isotropic, 1.0);
+    QVERIFY(scale.isValid());
+    QVERIFY(qFuzzyCompare(scale.getScaleFactor(), 72.0 / 25.4));
+
+    // ISO 32000-2, Table 267: /Y converts the y axis - different axes have no single factor, no scale
+    const pdf::PDFMeasure anisotropic = pdf::PDFMeasure::parse(&storage, createMeasure(1.0, 2.0, 1.0));
+    QVERIFY(anisotropic.isValid());
+    QVERIFY(anisotropic.isAnisotropic());
+    QVERIFY(!pdf::PDFMeasureScale::createFromMeasure(anisotropic, 1.0).isValid());
+
+    // /CYX (the units of the y axis in the units of the x axis) alone makes the axes different as well
+    const pdf::PDFMeasure withFactorYX = pdf::PDFMeasure::parse(&storage, createMeasure(1.0, 1.0, 2.0));
+    QVERIFY(withFactorYX.isValid());
+    QVERIFY(withFactorYX.isAnisotropic());
+    QVERIFY(!pdf::PDFMeasureScale::createFromMeasure(withFactorYX, 1.0).isValid());
 }
 
 void MeasureTest::test_geometry_values()

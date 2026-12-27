@@ -71,7 +71,6 @@ public:
         QString language;   ///< Reading stream: BCP 47 language of the text (/Lang of its structure element, inherited, or of the catalog, ISO 32000-2 14.9.2); empty = not known
 
         bool isText() const { return flags.testFlag(Text); }
-        bool isSpecial() const { return !isText(); }
         bool isTitle() const { return flags.testFlag(StructureTitle); }
         bool isLanguage() const { return flags.testFlag(StructureLanguage); }
     };
@@ -143,9 +142,6 @@ public:
     /// \param document Document
     /// \param algorithm Algorithm
     PDFDocumentTextFlow create(const PDFDocument* document, Algorithm algorithm);
-
-    /// Has some error/warning occured during text layout creation?
-    bool hasError() const { return !m_errors.isEmpty(); }
 
     /// Returns a list of errors/warnings
     const QList<PDFRenderError>& getErrors() const { return m_errors; }
@@ -234,10 +230,6 @@ public:
     /// \param textFlow Text flow
     void setTextFlow(PDFDocumentTextFlow textFlow);
 
-    /// Marks selected item as active or inactive
-    /// \param active Active
-    void setSelectionActive(bool active);
-
     /// Selects or deselects item
     /// \param index Index
     /// \param select Select (true) or deselect (false)
@@ -295,18 +287,9 @@ public:
     /// Sets edited text for a given index
     void setText(const QString& text, size_t index);
 
-    /// Returns true, if text flow is empty
-    bool isEmpty() const { return !m_originalTextFlow || m_originalTextFlow->isEmpty(); }
-
     /// The original text flow (nullptr = none). It is immutable and shared by the copies of the
     /// editor: a copy (a step of Undo of Audio Book) holds its own edited items only.
     const PDFDocumentTextFlow* getOriginalTextFlow() const { return m_originalTextFlow.get(); }
-
-    /// Returns true, if text selection is empty
-    bool isSelectionEmpty() const;
-
-    /// Returns true, if selection contains modified items
-    bool isSelectionModified() const;
 
     /// Returns item count in edited text flow
     size_t getItemCount() const { return m_editedTextFlow.size(); }
@@ -316,25 +299,6 @@ public:
     PDFInteger getPageIndex(size_t index) const { return getEditedItem(index)->pageIndex; }
 
     bool isItemTypeText(size_t index) const { return getEditedItem(index)->isText(); }
-    bool isItemTypeSpecial(size_t index) const { return getEditedItem(index)->isSpecial(); }
-    bool isItemTypeTitle(size_t index) const { return getEditedItem(index)->isTitle(); }
-    bool isItemTypeLanguage(size_t index) const { return getEditedItem(index)->isLanguage(); }
-
-    /// Selects items contained in a rectangle
-    /// \param rectangle Selection rectangle
-    void selectByRectangle(QRectF rectangle);
-
-    /// Select items which contains text
-    /// \param text Text
-    void selectByContainedText(QString text);
-
-    /// Select items which matches regular expression
-    /// \param expression Regular expression
-    void selectByRegularExpression(const QRegularExpression& expression);
-
-    /// Select all items on a given page indices
-    /// \param indices Indices
-    void selectByPageIndices(const PDFClosedIntervalSet& indices);
 
     /// Restores original texts in selected items
     void restoreOriginalTexts();

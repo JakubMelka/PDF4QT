@@ -3,12 +3,12 @@ title: What's New and updates
 category: getting-started
 order: 50
 summary: The release notes of every version, the check for a newer version and how to install it.
-keywords: update, upgrade, new version, latest version, install, download, release, changelog, release notes, github, check for updates, which version
-related: /whats-new, /settings/general#check-for-updates
+keywords: update, upgrade, new version, latest version, install, download, release, changelog, release notes, github, check for updates, which version, about, libraries, licenses, third-party notices
+related: /whats-new, /about, /settings/general#check-for-updates
 ---
 The page [What's New](/whats-new) shows what changed in the version you are running: its overview, the highlights, the new tools and the fixed issues. **Read full release notes** opens all notes of the release, **Explore new tools** goes to the new tools.
 
-The number of your version is at the bottom of the pages of the Home tab.
+The number of your version is at the bottom of the pages of the Home tab. The page [About](/about) shows it with the information about the build and with the open-source libraries of PDF4QT; **Third-party notices** there shows the texts of their licenses that are a part of the installation, also without a connection to the internet.
 
 ## Update to a newer version
 

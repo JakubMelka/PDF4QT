@@ -22,6 +22,7 @@
 
 #include "pdfappinstance.h"
 #include "pdfappcommandline.h"
+#include "pdfapppaths.h"
 
 #include "pdfdeferreddeletion.h"
 
@@ -647,6 +648,20 @@ bool PDFAppInstanceProtocol::decodeReply(const QByteArray& payload, bool* ok, QS
     return true;
 }
 
+QByteArray PDFAppInstanceProtocol::encodeConfirmation()
+{
+    QJsonObject object;
+    object.insert(QStringLiteral("version"), VERSION);
+    object.insert(QStringLiteral("confirmed"), true);
+    return QJsonDocument(object).toJson(QJsonDocument::Compact);
+}
+
+bool PDFAppInstanceProtocol::isConfirmation(const QByteArray& payload)
+{
+    const QJsonObject object = QJsonDocument::fromJson(payload).object();
+    return object.value(QStringLiteral("version")).toDouble() == double(VERSION) && object.value(QStringLiteral("confirmed")).toBool();
+}
+
 PDFAppInstanceServer::PDFAppInstanceServer(QObject* parent) :
     QObject(parent)
 {
@@ -875,7 +890,13 @@ void PDFAppInstanceServer::quit()
             return;
         }
 
-        if (connection && !connection->isFinished())
+        if (connection && connection->isConfirmed())
+        {
+            // Its process has ended: as a file opened just before the end of the window
+            qCWarning(lcPdf4QtInstance) << "A confirmed request is not opened, the instance is quitting.";
+            connection->finishConfirmed();
+        }
+        else if (connection && !connection->isFinished())
         {
             connection->refuse(QStringLiteral("The running instance is quitting."));
         }
@@ -899,7 +920,7 @@ int PDFAppInstanceServer::getHeldRequestCount() const
     int count = 0;
     for (const QPointer<PDFAppInstanceConnection>& connection : getConnections())
     {
-        if (connection && connection->isHeld())
+        if (connection && (connection->isHeld() || connection->isConfirmed()))
         {
             ++count;
         }
@@ -922,14 +943,14 @@ QList<QPointer<PDFAppInstanceConnection>> PDFAppInstanceServer::getConnections()
 
 void PDFAppInstanceServer::deliver(PDFAppInstanceConnection* connection)
 {
-    if (!connection || !connection->isHeld())
+    if (!connection || !connection->isConfirmed())
     {
         return;
     }
 
     // The request is copied: the connection, which owns it, may be deleted by a slot
     const PDFAppInstanceRequest request = connection->getRequest();
-    connection->acknowledge();
+    connection->finishConfirmed();
     Q_EMIT openRequested(request);
 }
 
@@ -946,6 +967,11 @@ void PDFAppInstanceServer::deliverHeldRequests()
         }
 
         if (connection && connection->isHeld())
+        {
+            // Delivered, when its client has confirmed it
+            connection->acknowledge();
+        }
+        else if (connection && connection->isConfirmed())
         {
             deliver(connection);
         }
@@ -1001,6 +1027,7 @@ void PDFAppInstanceServer::onNewConnection()
         // of its notifier - emitted from the notifier's destructor, it is never retired - never QObject::destroyed
         connect(PDFDeferredDeletion::getNotifier(connection), &PDFLifetimeNotifier::aboutToBeDeleted, this, &PDFAppInstanceServer::onConnectionDestroyed);
         connect(connection, &PDFAppInstanceConnection::requestReady, this, &PDFAppInstanceServer::onRequestReady);
+        connect(connection, &PDFAppInstanceConnection::requestConfirmed, this, &PDFAppInstanceServer::onRequestConfirmed);
         connect(connection, &PDFAppInstanceConnection::requestRefused, this, &PDFAppInstanceServer::onRequestRefused);
     }
 }
@@ -1038,6 +1065,19 @@ void PDFAppInstanceServer::onRequestReady()
     if (m_isHolding)
     {
         // Answered by resume or quit
+        return;
+    }
+
+    connection->acknowledge();
+}
+
+void PDFAppInstanceServer::onRequestConfirmed()
+{
+    // The connections do not identify themselves in the signal
+    PDFAppInstanceConnection* connection = qobject_cast<PDFAppInstanceConnection*>(sender());
+    if (!connection || !m_connections.contains(connection) || m_isHolding)
+    {
+        // A request confirmed during the questions of the quitting waits for resume or quit
         return;
     }
 
@@ -1086,6 +1126,12 @@ PDFAppInstanceConnection::~PDFAppInstanceConnection()
 
 void PDFAppInstanceConnection::onReadyRead()
 {
+    if (m_isAcknowledged)
+    {
+        readConfirmation();
+        return;
+    }
+
     if (m_isFinished || m_isHeld || !m_socket)
     {
         if (m_socket)
@@ -1110,7 +1156,7 @@ void PDFAppInstanceConnection::onReadyRead()
 void PDFAppInstanceConnection::processBuffer()
 {
     m_isProcessingScheduled = false;
-    if (m_isFinished || m_isHeld || !m_socket)
+    if (m_isFinished || m_isHeld || m_isAcknowledged || m_isConfirmed || !m_socket)
     {
         return;
     }
@@ -1145,8 +1191,8 @@ void PDFAppInstanceConnection::processBuffer()
     // The server answers the request (at once, or later while the application is
     // quitting). A held request is refused before its process gives up: the client
     // waits about the read timeout from its connection (PDFAppInstanceClient::
-    // DEFAULT_TIMEOUT); an acknowledgment after that would open the files twice -
-    // here and in the process, which has started by itself.
+    // DEFAULT_TIMEOUT), so the process starts by itself without waiting to the end
+    // of its time limit.
     m_request = std::move(request);
     m_isHeld = true;
     m_buffer.clear();
@@ -1167,29 +1213,97 @@ void PDFAppInstanceConnection::acknowledge()
         return;
     }
 
-    // Acknowledgment first, then the application opens the files
+    // Acknowledgment first; the application opens the files, when the client has
+    // confirmed, that it has got it - it may have given up meanwhile
     m_isHeld = false;
-    m_isFinished = true;
-    m_timer.stop();
-    if (m_socket)
+    m_isAcknowledged = true;
+    if (!isOpen())
     {
-        m_socket->write(PDFAppInstanceProtocol::createFrame(PDFAppInstanceProtocol::encodeReply(true, QString())));
-        m_socket->flush();
+        endAcknowledged();
+        return;
     }
-    finish();
+    m_timer.start(m_readTimeout);
+    m_socket->write(PDFAppInstanceProtocol::createFrame(PDFAppInstanceProtocol::encodeReply(true, QString())));
+    m_socket->flush();
 }
 
-void PDFAppInstanceConnection::refuse(const QString& reason)
+void PDFAppInstanceConnection::finishConfirmed()
 {
-    if (m_isFinished)
+    if (!m_isConfirmed)
     {
         return;
     }
 
+    m_isConfirmed = false;
+    m_isFinished = true;
+    if (m_socket)
+    {
+        m_socket->abort();
+    }
+    deleteLater();
+}
+
+void PDFAppInstanceConnection::readConfirmation()
+{
+    if (!m_socket || m_socket->bytesAvailable() <= 0)
+    {
+        return;
+    }
+
+    // More than the confirmation is of no interest
+    const qsizetype limit = PDFAppInstanceProtocol::HEADER_SIZE + PDFAppInstanceProtocol::MAXIMUM_REPLY_SIZE;
+    const QByteArray data = m_socket->readAll();
+    m_buffer.append(data.left(qMax(qsizetype(0), limit - m_buffer.size())));
+}
+
+void PDFAppInstanceConnection::endAcknowledged()
+{
+    m_timer.stop();
+    m_isAcknowledged = false;
+
+    QByteArray payload;
+    if (PDFAppInstanceProtocol::readFrame(m_buffer, PDFAppInstanceProtocol::MAXIMUM_REPLY_SIZE, &payload) == PDFAppInstanceProtocol::FrameResult::Complete &&
+        PDFAppInstanceProtocol::isConfirmation(payload))
+    {
+        // Outside of the signals of the socket: a slot of the application may delete
+        // the server (and this socket) synchronously
+        m_isConfirmed = true;
+        QMetaObject::invokeMethod(this, &PDFAppInstanceConnection::onConfirmed, Qt::QueuedConnection);
+        return;
+    }
+
+    // The client has given up (its time limit), it starts by itself
+    qCInfo(lcPdf4QtInstance) << "The request of another instance is dropped: its process has not confirmed it.";
+    m_isFinished = true;
+    if (m_socket)
+    {
+        m_socket->abort();
+    }
+    deleteLater();
+}
+
+void PDFAppInstanceConnection::onConfirmed()
+{
+    if (m_isConfirmed)
+    {
+        Q_EMIT requestConfirmed();
+    }
+}
+
+void PDFAppInstanceConnection::refuse(const QString& reason)
+{
+    if (m_isFinished || m_isConfirmed)
+    {
+        return;
+    }
+
+    // An acknowledged request has its answer: the end of the connection refuses it
+    const bool isAnswered = m_isAcknowledged;
     m_isHeld = false;
+    m_isAcknowledged = false;
     m_isFinished = true;
     m_timer.stop();
-    if (m_socket)
+    if (m_socket && !isAnswered)
     {
         m_socket->write(PDFAppInstanceProtocol::createFrame(PDFAppInstanceProtocol::encodeReply(false, reason)));
         m_socket->flush();
@@ -1225,6 +1339,21 @@ void PDFAppInstanceConnection::finish()
 
 void PDFAppInstanceConnection::onTimeout()
 {
+    if (m_isAcknowledged)
+    {
+        // The event loop may have been blocked for the whole time limit: what has come
+        // meanwhile is processed first
+        readConfirmation();
+        if (!m_isConfirmationOverdue)
+        {
+            m_isConfirmationOverdue = true;
+            m_timer.start(m_readTimeout);
+            return;
+        }
+        endAcknowledged();
+        return;
+    }
+
     if (!m_isFinished)
     {
         refuse(m_isHeld ? QStringLiteral("The running instance is busy.") : QStringLiteral("Timeout of the message."));
@@ -1241,14 +1370,22 @@ void PDFAppInstanceConnection::onTimeout()
 
 void PDFAppInstanceConnection::onDisconnected()
 {
-    // A message read before is still processed (the queued call runs before the
-    // deferred deletion); a held request is dropped (its peer has given up and
-    // starts by itself)
-    if (m_isHeld)
+    if (m_isAcknowledged)
     {
-        m_isHeld = false;
-        m_isFinished = true;
+        readConfirmation();
+        endAcknowledged();
+        return;
     }
+    if (m_isConfirmed)
+    {
+        // The server takes the request (finishConfirmed)
+        return;
+    }
+
+    // A message, which is read or held without an answer, is dropped (its peer has
+    // given up and starts by itself)
+    m_isHeld = false;
+    m_isFinished = true;
     m_timer.stop();
     deleteLater();
 }
@@ -1388,6 +1525,25 @@ PDFAppInstanceClient::Result PDFAppInstanceClient::send(const QString& serverNam
         if (error)
         {
             *error = errorText.isEmpty() ? QStringLiteral("The running instance has refused the request.") : errorText;
+        }
+        socket.abort();
+        return Result::Failed;
+    }
+
+    // The server opens the files only after the confirmation: before it this process may
+    // still give up, after it the files are the ones of the server. The server closes the
+    // connection first only, when it has given the request up.
+    const QDeadlineTimer confirmationDeadline(CONFIRMATION_TIMEOUT);
+    bool isConfirmed = socket.write(PDFAppInstanceProtocol::createFrame(PDFAppInstanceProtocol::encodeConfirmation())) > 0;
+    while (isConfirmed && socket.bytesToWrite() > 0)
+    {
+        isConfirmed = socket.waitForBytesWritten(int(qMax<qint64>(1, confirmationDeadline.remainingTime())));
+    }
+    if (!isConfirmed || socket.state() != QLocalSocket::ConnectedState)
+    {
+        if (error)
+        {
+            *error = QStringLiteral("The running instance has given the request up.");
         }
         socket.abort();
         return Result::Failed;
@@ -1801,6 +1957,14 @@ QString PDFAppInstanceGuard::getServerName()
 #else
     identity = "uid-" + QByteArray::number(quint64(getuid())) + "/wayland-" + qgetenv("WAYLAND_DISPLAY") + "/x11-" + qgetenv("DISPLAY");
 #endif
+
+    // Another folder of the data is another profile: its files are never opened in a
+    // window of this one. The normal folder adds nothing.
+    const QString dataDirectoryIdentity = PDFAppPaths::getDataDirectoryIdentity();
+    if (!dataDirectoryIdentity.isEmpty())
+    {
+        identity += "/data-" + dataDirectoryIdentity.toUtf8();
+    }
 
     const QByteArray hash = QCryptographicHash::hash(identity, QCryptographicHash::Sha256).toHex().left(16);
     const QString name = QStringLiteral("pdf4qt-%1").arg(QString::fromLatin1(hash));

@@ -26,9 +26,6 @@
 #include "pdfwidgetformmanager.h"
 #include "pdfwidgettool.h"
 #include "pdfdrawspacecontroller.h"
-#include "pdfselectpagesdialog.h"
-#include "pdfobjecteditorwidget.h"
-#include "pdfannotationgeometrydialog.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfannotationmanipulator.h"
 #include "pdfcms.h"
@@ -41,31 +38,17 @@
 #include <set>
 #include <cmath>
 #include <QImage>
-#include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPainterPathStroker>
 #include <QPixmap>
-#include <QDialog>
 #include <QApplication>
 #include <QClipboard>
 #include <QMouseEvent>
-#include <QGroupBox>
-#include <QScrollArea>
-#include <QTextEdit>
-#include <QVBoxLayout>
-#include <QLabel>
-#include <QStyleOptionButton>
 #include <QDrag>
 #include <QMimeData>
 #include <QDataStream>
 #include <QLocale>
-#include <QColorDialog>
-#include <QInputDialog>
-#include <QFileDialog>
-#include <QFileInfo>
-#include <QMessageBox>
-#include <QPushButton>
 #include <QPointer>
 #include <QThread>
 #include <QtMath>
@@ -73,7 +56,7 @@
 namespace pdf
 {
 
-/// Drawing of the selection in the look of the design (PDFWidgetAnnotationManager::setDesignSelectionLook)
+/// Drawing of the selection in the look of the design (PDFWidgetAnnotationManager::drawSelection)
 class PDFWidgetAnnotationDesignHelper
 {
 public:
@@ -142,8 +125,6 @@ public:
                 return PDFWidgetAnnotationManager::tr("snapped to a line");
             case SnapType::Annotation:
                 return PDFWidgetAnnotationManager::tr("snapped to a point of an annotation");
-            case SnapType::Custom:
-                break;
         }
         return PDFWidgetAnnotationManager::tr("snapped");
     }
@@ -320,7 +301,10 @@ PDFWidgetAnnotationManager::PDFWidgetAnnotationManager(PDFDrawWidgetProxy* proxy
 
 PDFWidgetAnnotationManager::~PDFWidgetAnnotationManager()
 {
-    m_proxy->unregisterDrawInterface(this);
+    if (m_proxy)
+    {
+        m_proxy->unregisterDrawInterface(this);
+    }
 }
 
 void PDFWidgetAnnotationManager::setDocument(const PDFModifiedDocument& document)
@@ -331,8 +315,6 @@ void PDFWidgetAnnotationManager::setDocument(const PDFModifiedDocument& document
 
     if (document.hasReset() || document.getFlags().testFlag(PDFModifiedDocument::Annotation))
     {
-        m_editableAnnotation = PDFObjectReference();
-        m_editableAnnotationPage = PDFObjectReference();
         m_hoveredAnnotation = HoveredAnnotation();
         m_hoveredHandle = Handle::None;
         m_hoveredPoint = -1;
@@ -494,7 +476,7 @@ bool PDFWidgetAnnotationManager::isClickableLink(const PageAnnotation& annotatio
 {
     // A selectable link is always followed by a plain click (a link without an action
     // is selected by it - there is nothing to follow), Ctrl / Shift + click selects it
-    return m_isLinksSelectable && annotation.annotation && annotation.annotation->getType() == AnnotationType::Link &&
+    return annotation.annotation && annotation.annotation->getType() == AnnotationType::Link &&
            getLinkActionAtPosition(widgetPos);
 }
 
@@ -502,29 +484,6 @@ bool PDFWidgetAnnotationManager::isFollowedLink(const PageAnnotation& annotation
 {
     // A plain press on a selected link may also start its drag (mousePressEvent)
     return isClickableLink(annotation, widgetPos) && !isAnnotationSelected(annotation.annotation->getSelfReference());
-}
-
-void PDFWidgetAnnotationManager::setLinksSelectable(bool linksSelectable)
-{
-    if (m_isLinksSelectable == linksSelectable)
-    {
-        return;
-    }
-
-    m_isLinksSelectable = linksSelectable;
-    m_hoveredAnnotation = HoveredAnnotation();
-
-    // Selected links are not selectable any more (selectionChanged runs the code of the application)
-    QPointer<PDFWidgetAnnotationManager> self(this);
-    if (!m_isLinksSelectable && m_document)
-    {
-        updateSelectionAfterDocumentChange();
-    }
-
-    if (self)
-    {
-        requestRepaint();
-    }
 }
 
 void PDFWidgetAnnotationManager::setHighlightedAnnotation(PDFObjectReference annotation)
@@ -569,8 +528,7 @@ bool PDFWidgetAnnotationManager::isAnnotationSelectable(const PageAnnotation& an
         return false;
     }
 
-    const AnnotationType type = annotation.annotation->getType();
-    if (!PDFAnnotation::isTypeEditable(type) || (type == AnnotationType::Link && !m_isLinksSelectable))
+    if (!PDFAnnotation::isTypeEditable(annotation.annotation->getType()))
     {
         return false;
     }
@@ -705,7 +663,6 @@ PDFWidgetAnnotationManager::TextBoxInfo PDFWidgetAnnotationManager::getTextBoxIn
     if (textRectangle.isValid())
     {
         info.pageIndex = item.pageIndex;
-        info.annotation = item.annotation;
         info.textRectangle = textRectangle;
     }
 
@@ -820,30 +777,6 @@ void PDFWidgetAnnotationManager::setSelectedAnnotationsColor(const QColor& color
     });
 }
 
-void PDFWidgetAnnotationManager::setSelectedAnnotationsOpacity(PDFReal opacity)
-{
-    opacity = qBound(0.0, opacity, 1.0);
-
-    modifySelectedAnnotations([opacity](PDFDocumentBuilder* builder, const PageAnnotation& pageAnnotation)
-    {
-        const PDFObjectReference annotation = pageAnnotation.annotation->getSelfReference();
-
-        // Opacity of the strokes and of the fills
-        PDFObjectFactory factory;
-        factory.beginDictionary();
-        factory.beginDictionaryItem("CA");
-        factory << opacity;
-        factory.endDictionaryItem();
-        factory.beginDictionaryItem("ca");
-        factory << opacity;
-        factory.endDictionaryItem();
-        factory.endDictionary();
-        builder->mergeTo(annotation, factory.takeObject());
-        builder->updateAnnotationAppearanceStreams(annotation);
-        return true;
-    });
-}
-
 void PDFWidgetAnnotationManager::setSelectedAnnotationsBorderWidth(PDFReal width)
 {
     width = qMax(0.0, width);
@@ -882,37 +815,6 @@ void PDFWidgetAnnotationManager::setSelectedAnnotationsBorderWidth(PDFReal width
         builder->updateAnnotationAppearanceStreams(annotation);
         return true;
     });
-}
-
-bool PDFWidgetAnnotationManager::setAnnotationRectangle(PDFObjectReference annotation, const QRectF& rectangle)
-{
-    const PDFInteger pageIndex = findAnnotationPage(annotation);
-    const PageAnnotation* pageAnnotation = pageIndex != -1 ? findPageAnnotation(pageIndex, annotation) : nullptr;
-    const QRectF newRectangle = rectangle.normalized();
-    if (!pageAnnotation || !newRectangle.isValid())
-    {
-        return false;
-    }
-
-    const PDFAnnotationManipulator::Capabilities capabilities = getAnnotationCapabilities(*pageAnnotation);
-    const QRectF oldRectangle = pageAnnotation->annotation->getRectangle().normalized();
-    if (!capabilities.testFlag(PDFAnnotationManipulator::Move) || !oldRectangle.isValid())
-    {
-        return false;
-    }
-
-    // Jakub Melka: the rectangle is not just overwritten, the annotation is transformed,
-    // so its geometry (points, callout line, ...) follows the rectangle
-    PDFDocumentModifier modifier(m_document);
-    modifier.markAnnotationsChanged();
-
-    if (!PDFAnnotationManipulator::setRectangle(modifier.getBuilder(), annotation, newRectangle) || !modifier.finalize())
-    {
-        return false;
-    }
-
-    Q_EMIT documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-    return true;
 }
 
 bool PDFWidgetAnnotationManager::setAnnotationTextRectangle(PDFObjectReference annotation, const QRectF& textRectangle)
@@ -1130,46 +1032,6 @@ bool PDFWidgetAnnotationManager::eraseAnnotationInk(PDFObjectReference annotatio
     return true;
 }
 
-bool PDFWidgetAnnotationManager::addAnnotationReply(PDFObjectReference annotation, const QString& contents)
-{
-    if (!m_document || !isModificationAllowed())
-    {
-        return false;
-    }
-
-    PDFDocumentModifier modifier(m_document);
-    modifier.markAnnotationsChanged();
-
-    if (!PDFAnnotationManipulator::addReply(modifier.getBuilder(), annotation, PDFAuthorSettings::getAuthorName(), contents).isValid() || !modifier.finalize())
-    {
-        return false;
-    }
-
-    Q_EMIT documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-    return true;
-}
-
-bool PDFWidgetAnnotationManager::setAnnotationFileAttachment(PDFObjectReference annotation, const QString& fileName, const QByteArray& data)
-{
-    const PDFInteger pageIndex = findAnnotationPage(annotation);
-    const PageAnnotation* pageAnnotation = pageIndex != -1 ? findPageAnnotation(pageIndex, annotation) : nullptr;
-    if (!pageAnnotation || !canModifyAnnotation(*pageAnnotation))
-    {
-        return false;
-    }
-
-    PDFDocumentModifier modifier(m_document);
-    modifier.markAnnotationsChanged();
-
-    if (!PDFAnnotationManipulator::setFileAttachment(modifier.getBuilder(), annotation, fileName, data) || !modifier.finalize())
-    {
-        return false;
-    }
-
-    Q_EMIT documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-    return true;
-}
-
 bool PDFWidgetAnnotationManager::beginPartEdit(PartEdit partEdit)
 {
     m_partEdit = PartEdit::None;
@@ -1375,7 +1237,7 @@ QString PDFWidgetAnnotationManager::getCapabilitiesHint(const PageAnnotation& an
             return tr("This annotation is locked and cannot be modified.");
         }
 
-        // A link keeps its place on the page, its properties can be changed (setLinksSelectable)
+        // A link keeps its place on the page, its properties can be changed
         if (annotation.annotation && annotation.annotation->getType() == AnnotationType::Link)
         {
             return tr("The link cannot be moved or resized, change it in its properties.");
@@ -2126,12 +1988,12 @@ PDFWidgetAnnotationManager::HandleLayout PDFWidgetAnnotationManager::computeHand
         layout.hasRotationHandle = false;
     }
 
-    // Design of the new application (1015:17767): handles 7, the rotation handle 12 with
+    // The design (1015:17767): handles 7, the rotation handle 12 with
     // its center 22 above the frame (a stem of 16)
     const QWidget* widget = m_proxy->getWidget();
-    layout.handleSize = PDFWidgetUtils::scaleDPI_x(widget, m_isDesignSelectionLook ? 7 : 8);
-    layout.rotationHandleRadius = PDFWidgetUtils::scaleDPI_x(widget, m_isDesignSelectionLook ? 6 : 5);
-    const qreal rotationHandleDistance = PDFWidgetUtils::scaleDPI_x(widget, m_isDesignSelectionLook ? 22 : 24);
+    layout.handleSize = PDFWidgetUtils::scaleDPI_x(widget, 7);
+    layout.rotationHandleRadius = PDFWidgetUtils::scaleDPI_x(widget, 6);
+    const qreal rotationHandleDistance = PDFWidgetUtils::scaleDPI_x(widget, 22);
 
     layout.isValid = true;
     layout.frame = frame;
@@ -2139,7 +2001,7 @@ PDFWidgetAnnotationManager::HandleLayout PDFWidgetAnnotationManager::computeHand
     // The design (1015:17767, 1018:19099): the frame and its handles lie 4 px outside of
     // the annotation; the handles still move the edges of the annotation (layout.frame). The
     // annotations of an open tool have the handles on their outline (setEditFilter)
-    layout.frameOutset = (m_isDesignSelectionLook && !m_editFilter) ? PDFWidgetUtils::scaleDPI_x(widget, 4) : 0.0;
+    layout.frameOutset = m_editFilter ? 0.0 : PDFWidgetUtils::scaleDPI_x(widget, 4);
     const QRectF drawnFrame = layout.getDrawnFrame();
     layout.handles[0] = drawnFrame.topLeft();
     layout.handles[1] = QPointF(drawnFrame.center().x(), drawnFrame.top());
@@ -2274,7 +2136,10 @@ const QCursor& PDFWidgetAnnotationManager::getRotationCursor() const
 
 void PDFWidgetAnnotationManager::requestRepaint()
 {
-    Q_EMIT m_proxy->repaintNeeded();
+    if (m_proxy)
+    {
+        Q_EMIT m_proxy->repaintNeeded();
+    }
 }
 
 void PDFWidgetAnnotationManager::keyPressEvent(QWidget* widget, QKeyEvent* event)
@@ -2354,25 +2219,12 @@ void PDFWidgetAnnotationManager::keyPressEvent(QWidget* widget, QKeyEvent* event
 
         // Properties of the selected annotation
         const bool isEditKey = isCommandKey(event, KeyCommand::Properties);
-        if (isEditKey && m_selection.size() == 1 && m_isUserInterfaceDelegated)
+        if (isEditKey && m_selection.size() == 1)
         {
             // The properties are shown also in the read only mode (read only)
             event->accept();
             Q_EMIT propertiesRequested(m_selection.front().annotation);
             return;
-        }
-
-        if (isEditKey && m_selection.size() == 1 && isModificationAllowed())
-        {
-            const SelectedAnnotation& item = m_selection.front();
-            if (const PageAnnotation* pageAnnotation = findPageAnnotation(item.pageIndex, item.annotation))
-            {
-                m_editableAnnotation = item.annotation;
-                m_editableAnnotationPage = getPageReference(item.pageIndex, *pageAnnotation);
-                event->accept();
-                onEditAnnotation();
-                return;
-            }
         }
 
         // Context menu of the selection from the keyboard
@@ -2486,10 +2338,7 @@ void PDFWidgetAnnotationManager::keyPressEvent(QWidget* widget, QKeyEvent* event
                 continue;
             }
 
-            m_editableAnnotation = pageAnnotation.annotation->getSelfReference();
-            m_editableAnnotationPage = getPageReference(pageIndex, pageAnnotation);
-
-            onDeleteAnnotation();
+            deleteAnnotation(pageAnnotation.annotation->getSelfReference(), getPageReference(pageIndex, pageAnnotation));
             event->accept();
             return;
         }
@@ -2649,7 +2498,7 @@ void PDFWidgetAnnotationManager::mousePressEvent(QWidget* widget, QMouseEvent* e
         }
 
         // 3) Selectable annotation under the cursor (a plain click on a link always follows
-        //    the link, Ctrl / Shift + click selects it - setLinksSelectable; a plain press
+        //    the link, Ctrl / Shift + click selects it; a plain press
         //    on a selected link can also start its drag, its release without the drag
         //    follows the link)
         const PageAnnotation* pressedAnnotation = findSelectableAnnotation(event->pos(), &pageIndex);
@@ -2703,12 +2552,12 @@ void PDFWidgetAnnotationManager::mousePressEvent(QWidget* widget, QMouseEvent* e
 
         // 4) Links. Without a tool (Hand), a press on a link, which is not selected, is
         //    still a pan of the page, when it moves past the drag distance (owner
-        //    2026-10-25, setLinksSelectable) - mouseMoveEvent gives it to the draw widget
+        //    2026-10-25) - mouseMoveEvent gives it to the draw widget
         if (getLinkActionAtPosition(event->pos()))
         {
             const PDFToolManager* toolManager = m_proxy->getWidget()->getToolManager();
             m_isLinkPressed = true;
-            m_isLinkPressPannable = m_isLinksSelectable && (!toolManager || !toolManager->getActiveTool());
+            m_isLinkPressPannable = !toolManager || !toolManager->getActiveTool();
             m_linkPressPosition = event->pos();
             event->accept();
             return;
@@ -2764,7 +2613,7 @@ void PDFWidgetAnnotationManager::mousePressEvent(QWidget* widget, QMouseEvent* e
         // to another annotation, which overlaps the point.
         PointMenuContext pointContext = getPointMenuContext(event->pos());
 
-        if (m_isUserInterfaceDelegated && !pointContext.annotation.isValid())
+        if (!pointContext.annotation.isValid())
         {
             // Overlapping annotations - the application lets the user choose one,
             // the selection is not changed (the condition of createMenuRequest, the
@@ -2802,457 +2651,18 @@ void PDFWidgetAnnotationManager::mousePressEvent(QWidget* widget, QMouseEvent* e
 
 void PDFWidgetAnnotationManager::requestSelectionMenu(QPoint globalPosition, std::optional<QPoint> widgetPosition, const PointMenuContext& pointContext)
 {
-    if (m_isUserInterfaceDelegated)
+    PDFAnnotationMenuRequest request = createMenuRequest(globalPosition, widgetPosition, pointContext);
+    if (request.kind == PDFAnnotationMenuRequest::Kind::Overlap)
     {
-        PDFAnnotationMenuRequest request = createMenuRequest(globalPosition, widgetPosition, pointContext);
-        if (request.kind == PDFAnnotationMenuRequest::Kind::Overlap)
-        {
-            // The selection has been made already (the request of the keyboard, or
-            // after the selection of the annotation under the cursor)
-            request.kind = PDFAnnotationMenuRequest::Kind::Selection;
-        }
-
-        if (request.kind != PDFAnnotationMenuRequest::Kind::None)
-        {
-            Q_EMIT menuRequested(request);
-        }
-        return;
+        // The selection has been made already (the request of the keyboard, or
+        // after the selection of the annotation under the cursor)
+        request.kind = PDFAnnotationMenuRequest::Kind::Selection;
     }
 
-    showSelectionMenu(globalPosition, widgetPosition, pointContext);
-}
-
-void PDFWidgetAnnotationManager::showAnnotationMenu(PDFObjectReference annotationReference,
-                                                    PDFObjectReference pageReference,
-                                                    QPoint globalMenuPosition)
-{
-    if (!m_document || !annotationReference.isValid())
+    if (request.kind != PDFAnnotationMenuRequest::Kind::None)
     {
-        return;
+        Q_EMIT menuRequested(request);
     }
-
-    const size_t pageIndex = m_document->getCatalog()->getPageIndexFromPageReference(pageReference);
-    if (pageIndex == PDFCatalog::INVALID_PAGE_INDEX)
-    {
-        return;
-    }
-
-    const PageAnnotation* pageAnnotation = findPageAnnotation(PDFInteger(pageIndex), annotationReference);
-    if (!pageAnnotation)
-    {
-        return;
-    }
-
-    if (!isAnnotationSelectable(*pageAnnotation))
-    {
-        if (m_isUserInterfaceDelegated)
-        {
-            QPointer<PDFWidgetAnnotationManager> self(this);
-            clearSelection();
-            if (!self)
-            {
-                return;
-            }
-
-            PDFAnnotationMenuRequest request;
-            request.kind = PDFAnnotationMenuRequest::Kind::Unselectable;
-            request.globalPosition = globalMenuPosition;
-            request.annotation = annotationReference;
-            request.pageReference = pageReference;
-            request.pageIndex = PDFInteger(pageIndex);
-            request.canPaste = canPasteAnnotations();
-            request.isModificationAllowed = isModificationAllowed();
-            Q_EMIT menuRequested(request);
-            return;
-        }
-
-        // Jakub Melka: hidden annotations and replies are listed by the sidebar, but
-        // they cannot be selected on the page. The user must still be able to manage
-        // them - otherwise a hidden annotation could never be made visible again.
-        showUnselectableAnnotationMenu(*pageAnnotation, pageReference, globalMenuPosition);
-        return;
-    }
-
-    QPointer<PDFWidgetAnnotationManager> self(this);
-    m_selection = { SelectedAnnotation{ annotationReference, PDFInteger(pageIndex) } };
-    m_activePoint = -1;
-    Q_EMIT selectionChanged();
-    if (!self)
-    {
-        return;
-    }
-    requestRepaint();
-
-    requestSelectionMenu(globalMenuPosition, std::nullopt, PointMenuContext());
-}
-
-void PDFWidgetAnnotationManager::showUnselectableAnnotationMenu(const PageAnnotation& annotation, PDFObjectReference pageReference, QPoint globalPosition)
-{
-    clearSelection();
-
-    m_editableAnnotation = annotation.annotation->getSelfReference();
-    m_editableAnnotationPage = pageReference;
-    m_editableAnnotationGlobalPosition = globalPosition;
-
-    QMenu menu(tr("Annotation"), m_proxy->getWidget());
-
-    if (annotation.annotation->asMarkupAnnotation() && !annotation.annotation->isReplyTo())
-    {
-        QAction* showPopupAction = menu.addAction(tr("Show Popup Window"));
-        connect(showPopupAction, &QAction::triggered, this, &PDFWidgetAnnotationManager::onShowPopupAnnotation);
-    }
-
-    QAction* editAction = menu.addAction(tr("Edit..."));
-    editAction->setEnabled(isModificationAllowed());
-    connect(editAction, &QAction::triggered, this, &PDFWidgetAnnotationManager::onEditAnnotation);
-
-    QAction* deleteAction = menu.addAction(tr("Delete"));
-    deleteAction->setEnabled(canModifyAnnotation(annotation));
-    connect(deleteAction, &QAction::triggered, this, &PDFWidgetAnnotationManager::onDeleteAnnotation);
-
-    menu.exec(globalPosition);
-}
-
-void PDFWidgetAnnotationManager::showSelectionMenu(QPoint globalPosition, std::optional<QPoint> widgetPosition, const PointMenuContext& pointContext)
-{
-    PDFWidget* pdfWidget = m_proxy->getWidget();
-    QMenu menu(tr("Annotation"), pdfWidget);
-
-    const bool hasSingleSelection = m_selection.size() == 1;
-    const PageAnnotation* singleAnnotation = hasSingleSelection ? findPageAnnotation(m_selection.front().pageIndex, m_selection.front().annotation) : nullptr;
-
-    m_editableAnnotation = PDFObjectReference();
-    m_editableAnnotationPage = PDFObjectReference();
-    m_editableAnnotationGlobalPosition = globalPosition;
-
-    if (m_selection.size() > 1)
-    {
-        // Extent of the selection - operations of the menu are applied to all
-        // selected annotations, also to the annotations on the pages, which are not displayed
-        std::vector<PDFInteger> pages;
-        size_t lockedCount = 0;
-        for (const SelectedAnnotation& item : m_selection)
-        {
-            if (std::find(pages.cbegin(), pages.cend(), item.pageIndex) == pages.cend())
-            {
-                pages.push_back(item.pageIndex);
-            }
-
-            const PageAnnotation* pageAnnotation = findPageAnnotation(item.pageIndex, item.annotation);
-            if (pageAnnotation && !canModifyAnnotation(*pageAnnotation))
-            {
-                ++lockedCount;
-            }
-        }
-
-        QString title = tr("Selected annotations: %1, pages: %2").arg(m_selection.size()).arg(pages.size());
-        if (lockedCount > 0)
-        {
-            title = tr("%1 (%2 cannot be modified and will be skipped)").arg(title).arg(lockedCount);
-        }
-
-        QAction* titleAction = menu.addAction(title);
-        titleAction->setEnabled(false);
-        menu.addSeparator();
-    }
-
-    if (singleAnnotation)
-    {
-        m_editableAnnotation = m_selection.front().annotation;
-        m_editableAnnotationPage = getPageReference(m_selection.front().pageIndex, *singleAnnotation);
-
-        if (singleAnnotation->annotation->asMarkupAnnotation())
-        {
-            QAction* showPopupAction = menu.addAction(tr("Show Popup Window"));
-            connect(showPopupAction, &QAction::triggered, this, &PDFWidgetAnnotationManager::onShowPopupAnnotation);
-        }
-
-        QAction* editAction = menu.addAction(tr("Edit..."));
-        editAction->setShortcut(QKeySequence(Qt::Key_F2));
-        editAction->setEnabled(isModificationAllowed());
-        connect(editAction, &QAction::triggered, this, &PDFWidgetAnnotationManager::onEditAnnotation);
-
-        // Exact position, size, rotation and coordinates of the points
-        QAction* geometryAction = menu.addAction(tr("Geometry..."));
-        geometryAction->setEnabled(canTransformAnnotation(*singleAnnotation));
-        connect(geometryAction, &QAction::triggered, this, &PDFWidgetAnnotationManager::onEditGeometry);
-
-        menu.addSeparator();
-    }
-
-    const bool canDeleteAny = !getDeletableSelectedAnnotations().empty();
-    const PDFAnnotationManipulator::Capabilities capabilities = getSelectionCapabilities();
-    const bool canRotate = capabilities.testFlag(PDFAnnotationManipulator::RotateRightAngle);
-    const bool canMirror = capabilities.testFlag(PDFAnnotationManipulator::Mirror);
-
-    QAction* cutAction = menu.addAction(tr("Cut"));
-    cutAction->setShortcut(QKeySequence::Cut);
-    cutAction->setEnabled(canDeleteAny);
-    connect(cutAction, &QAction::triggered, this, &PDFWidgetAnnotationManager::cutSelectedAnnotations);
-
-    QAction* copyAction = menu.addAction(tr("Copy"));
-    copyAction->setShortcut(QKeySequence::Copy);
-    copyAction->setEnabled(hasSelection());
-    connect(copyAction, &QAction::triggered, this, &PDFWidgetAnnotationManager::copySelectedAnnotations);
-
-    QAction* pasteAction = menu.addAction(tr("Paste"));
-    pasteAction->setShortcut(QKeySequence::Paste);
-    pasteAction->setEnabled(canPasteAnnotations());
-    connect(pasteAction, &QAction::triggered, this, [this, widgetPosition]() { pasteAnnotations(widgetPosition); });
-
-    QAction* pasteInPlaceAction = menu.addAction(tr("Paste at Original Position"));
-    pasteInPlaceAction->setEnabled(canPasteAnnotations());
-    connect(pasteInPlaceAction, &QAction::triggered, this, [this, widgetPosition]() { pasteAnnotations(widgetPosition, true); });
-
-    if (hasSelection())
-    {
-        QAction* copyToPagesAction = menu.addAction(tr("Copy to Multiple Pages..."));
-        copyToPagesAction->setEnabled(isModificationAllowed());
-        connect(copyToPagesAction, &QAction::triggered, this, &PDFWidgetAnnotationManager::onCopyAnnotation);
-    }
-
-    menu.addSeparator();
-
-    // Jakub Melka: only the operations, which really change the selection, are
-    // enabled (for example, a sticky note or a text box cannot be rotated)
-    QAction* rotateClockwiseAction = menu.addAction(tr("Rotate 90° Clockwise"));
-    rotateClockwiseAction->setEnabled(canRotate);
-    connect(rotateClockwiseAction, &QAction::triggered, this, [this]() { rotateSelectedAnnotations(90.0); });
-
-    QAction* rotateCounterclockwiseAction = menu.addAction(tr("Rotate 90° Counterclockwise"));
-    rotateCounterclockwiseAction->setEnabled(canRotate);
-    connect(rotateCounterclockwiseAction, &QAction::triggered, this, [this]() { rotateSelectedAnnotations(-90.0); });
-
-    QAction* rotate180Action = menu.addAction(tr("Rotate 180°"));
-    rotate180Action->setEnabled(canRotate);
-    connect(rotate180Action, &QAction::triggered, this, [this]() { rotateSelectedAnnotations(180.0); });
-
-    QAction* flipHorizontalAction = menu.addAction(tr("Flip Horizontal"));
-    flipHorizontalAction->setEnabled(canMirror);
-    connect(flipHorizontalAction, &QAction::triggered, this, [this]() { flipSelectedAnnotations(Qt::Horizontal); });
-
-    QAction* flipVerticalAction = menu.addAction(tr("Flip Vertical"));
-    flipVerticalAction->setEnabled(canMirror);
-    connect(flipVerticalAction, &QAction::triggered, this, [this]() { flipSelectedAnnotations(Qt::Vertical); });
-
-    if (singleAnnotation)
-    {
-        const QString hint = getCapabilitiesHint(*singleAnnotation);
-        if (!hint.isEmpty())
-        {
-            QAction* hintAction = menu.addAction(hint);
-            hintAction->setEnabled(false);
-        }
-    }
-
-    // Alignment of several annotations (as the user sees them on the screen)
-    bool canAlign = false;
-    bool canDistribute = false;
-    for (const SelectedAnnotation& item : m_selection)
-    {
-        const size_t count = getSelectedAnnotations(item.pageIndex, true).size();
-        canAlign = canAlign || count >= 2;
-        canDistribute = canDistribute || count >= 3;
-    }
-
-    if (canAlign)
-    {
-        QMenu* alignMenu = menu.addMenu(tr("Align"));
-        const std::array<std::pair<QString, Alignment>, 6> alignments = { std::make_pair(tr("Left"), Alignment::Left),
-                                                                          std::make_pair(tr("Center Horizontally"), Alignment::HorizontalCenter),
-                                                                          std::make_pair(tr("Right"), Alignment::Right),
-                                                                          std::make_pair(tr("Top"), Alignment::Top),
-                                                                          std::make_pair(tr("Center Vertically"), Alignment::VerticalCenter),
-                                                                          std::make_pair(tr("Bottom"), Alignment::Bottom) };
-        for (const auto& [text, alignment] : alignments)
-        {
-            const Alignment currentAlignment = alignment;
-            QAction* alignAction = alignMenu->addAction(text);
-            connect(alignAction, &QAction::triggered, this, [this, currentAlignment]() { alignSelectedAnnotations(currentAlignment); });
-        }
-
-        alignMenu->addSeparator();
-        QAction* distributeHorizontallyAction = alignMenu->addAction(tr("Distribute Horizontally"));
-        distributeHorizontallyAction->setEnabled(canDistribute);
-        connect(distributeHorizontallyAction, &QAction::triggered, this, [this]() { distributeSelectedAnnotations(Qt::Horizontal); });
-
-        QAction* distributeVerticallyAction = alignMenu->addAction(tr("Distribute Vertically"));
-        distributeVerticallyAction->setEnabled(canDistribute);
-        connect(distributeVerticallyAction, &QAction::triggered, this, [this]() { distributeSelectedAnnotations(Qt::Vertical); });
-    }
-
-    if (m_selection.size() > 1)
-    {
-        // Properties, which can be set to several annotations at once
-        QMenu* propertiesMenu = menu.addMenu(tr("Common Properties"));
-        propertiesMenu->setEnabled(isModificationAllowed());
-
-        QAction* colorAction = propertiesMenu->addAction(tr("Color..."));
-        connect(colorAction, &QAction::triggered, this, [this]()
-        {
-            setSelectedAnnotationsColor(QColorDialog::getColor(Qt::yellow, m_proxy->getWidget(), tr("Color of Annotations")));
-        });
-
-        QAction* opacityAction = propertiesMenu->addAction(tr("Opacity..."));
-        connect(opacityAction, &QAction::triggered, this, [this]()
-        {
-            bool ok = false;
-            const double opacity = QInputDialog::getDouble(m_proxy->getWidget(), tr("Opacity of Annotations"), tr("Opacity (%)"), 100.0, 0.0, 100.0, 0, &ok);
-            if (ok)
-            {
-                setSelectedAnnotationsOpacity(opacity / 100.0);
-            }
-        });
-
-        QAction* borderWidthAction = propertiesMenu->addAction(tr("Line Width..."));
-        connect(borderWidthAction, &QAction::triggered, this, [this]()
-        {
-            bool ok = false;
-            const double width = QInputDialog::getDouble(m_proxy->getWidget(), tr("Line Width of Annotations"), tr("Line width (pt)"), 1.0, 0.0, 100.0, 1, &ok);
-            if (ok)
-            {
-                setSelectedAnnotationsBorderWidth(width);
-            }
-        });
-    }
-
-    // Content of a file attachment
-    if (singleAnnotation && singleAnnotation->annotation->getType() == AnnotationType::FileAttachment && canModifyAnnotation(*singleAnnotation))
-    {
-        const PDFObjectReference annotation = m_selection.front().annotation;
-        QAction* replaceFileAction = menu.addAction(tr("Replace Attached File..."));
-        connect(replaceFileAction, &QAction::triggered, this, [this, annotation]()
-        {
-            const QString fileName = QFileDialog::getOpenFileName(m_proxy->getWidget(), tr("Select File to Be Attached"));
-            if (fileName.isEmpty())
-            {
-                return;
-            }
-
-            QFile file(fileName);
-            if (!file.open(QFile::ReadOnly))
-            {
-                QMessageBox::critical(m_proxy->getWidget(), tr("Error"), tr("File '%1' cannot be read: %2").arg(fileName, file.errorString()));
-                return;
-            }
-
-            setAnnotationFileAttachment(annotation, QFileInfo(fileName).fileName(), file.readAll());
-        });
-    }
-
-    // Parts of the annotation under the cursor, callout line of a free text annotation
-    if (singleAnnotation && canTransformAnnotation(*singleAnnotation))
-    {
-        const PDFObjectReference annotation = m_selection.front().annotation;
-        const PDFInteger annotationPageIndex = m_selection.front().pageIndex;
-
-        PDFObjectReference partAnnotation;
-        const int partIndex = widgetPosition ? hitTestPart(*widgetPosition, &partAnnotation) : -1;
-        if (partIndex != -1)
-        {
-            const bool isInk = singleAnnotation->annotation->getType() == AnnotationType::Ink;
-            QAction* removePartAction = menu.addAction(isInk ? tr("Delete This Stroke") : tr("Delete This Marked Area"));
-            connect(removePartAction, &QAction::triggered, this, [this, partAnnotation, partIndex]() { removeAnnotationPart(partAnnotation, size_t(partIndex)); });
-        }
-
-        // New parts are drawn by the mouse
-        const PDFAnnotationManipulator::Parts parts = PDFAnnotationManipulator::getParts(&m_document->getStorage(), annotation);
-        if (parts.isSupported && !parts.isFilled)
-        {
-            QPointF center;
-            PDFReal radius = 0.0;
-            if (getMenuInkEraser(annotation, annotationPageIndex, widgetPosition, center, radius))
-            {
-                QAction* eraseAction = menu.addAction(tr("Erase Stroke at This Place"));
-                connect(eraseAction, &QAction::triggered, this, [this, annotation, center, radius]() { eraseAnnotationInk(annotation, center, radius); });
-            }
-
-            QAction* addStrokeAction = menu.addAction(tr("Add Stroke"));
-            addStrokeAction->setToolTip(tr("Draw the new stroke by the mouse. Escape cancels it."));
-            connect(addStrokeAction, &QAction::triggered, this, [this]() { beginPartEdit(PartEdit::AddStroke); });
-        }
-        else if (parts.isSupported)
-        {
-            QAction* addAreaAction = menu.addAction(tr("Add Marked Text or Area"));
-            addAreaAction->setToolTip(tr("Drag the mouse over the text (or over an area without a text), which should be marked too. Escape cancels it."));
-            connect(addAreaAction, &QAction::triggered, this, [this]() { beginPartEdit(PartEdit::AddMarkedAreas); });
-
-            QAction* replaceAreaAction = menu.addAction(tr("Mark Another Text or Area Instead"));
-            replaceAreaAction->setToolTip(tr("Drag the mouse over the text (or over an area without a text), which should be marked instead of the text, which is marked now. Escape cancels it."));
-            connect(replaceAreaAction, &QAction::triggered, this, [this]() { beginPartEdit(PartEdit::ReplaceMarkedAreas); });
-        }
-
-        if (singleAnnotation->annotation->getType() == AnnotationType::FreeText)
-        {
-            if (getTextBoxInfo().isValid())
-            {
-                QAction* removeCalloutAction = menu.addAction(tr("Remove Callout Line"));
-                connect(removeCalloutAction, &QAction::triggered, this, [this, annotation]() { removeAnnotationCalloutLine(annotation); });
-            }
-            else
-            {
-                const QPointF tip = getMenuCalloutTip(annotation, annotationPageIndex, widgetPosition, nullptr);
-                QAction* addCalloutAction = menu.addAction(tr("Add Callout Line"));
-                connect(addCalloutAction, &QAction::triggered, this, [this, annotation, tip]() { addAnnotationCalloutLine(annotation, tip); });
-            }
-        }
-    }
-
-    if (pointContext.annotation.isValid() && (pointContext.insertSegment != -1 || pointContext.removedPoint != -1))
-    {
-        menu.addSeparator();
-
-        if (pointContext.insertSegment != -1)
-        {
-            QAction* insertPointAction = menu.addAction(tr("Insert Point"));
-            connect(insertPointAction, &QAction::triggered, this, [this, pointContext]() { insertAnnotationPoint(pointContext.annotation, size_t(pointContext.insertSegment), pointContext.insertPosition); });
-        }
-
-        if (pointContext.removedPoint != -1)
-        {
-            QAction* removePointAction = menu.addAction(tr("Delete Point"));
-            connect(removePointAction, &QAction::triggered, this, [this, pointContext]() { removeAnnotationPoint(pointContext.annotation, size_t(pointContext.removedPoint)); });
-        }
-    }
-
-    menu.addSeparator();
-
-    if (widgetPosition)
-    {
-        // Annotations, which overlap under the cursor
-        PDFInteger pageIndex = -1;
-        if (findSelectableAnnotations(*widgetPosition, &pageIndex).size() > 1)
-        {
-            const QPoint position = *widgetPosition;
-            QAction* selectNextAction = menu.addAction(tr("Select Next Annotation at This Place"));
-            connect(selectNextAction, &QAction::triggered, this, [this, position]()
-            {
-                PDFInteger nextPageIndex = -1;
-                if (const PageAnnotation* pageAnnotation = findNextSelectableAnnotation(position, &nextPageIndex))
-                {
-                    selectAnnotation(pageAnnotation->annotation->getSelfReference(), true);
-                }
-            });
-        }
-    }
-
-    QAction* selectAllAction = menu.addAction(tr("Select All on Displayed Pages"));
-    selectAllAction->setShortcut(QKeySequence::SelectAll);
-    selectAllAction->setEnabled(hasSelectableAnnotation());
-    connect(selectAllAction, &QAction::triggered, this, &PDFWidgetAnnotationManager::selectAllAnnotations);
-
-    QAction* deleteAction = menu.addAction(tr("Delete"));
-    deleteAction->setShortcut(QKeySequence::Delete);
-    deleteAction->setEnabled(canDeleteAny);
-    connect(deleteAction, &QAction::triggered, this, &PDFWidgetAnnotationManager::deleteSelectedAnnotations);
-
-    // Shortcuts are displayed only, they are handled by the key press event of the widget
-    for (QAction* action : menu.actions())
-    {
-        action->setShortcutContext(Qt::WidgetShortcut);
-    }
-
-    menu.exec(globalPosition);
 }
 
 void PDFWidgetAnnotationManager::mouseDoubleClickEvent(QWidget* widget, QMouseEvent* event)
@@ -3285,43 +2695,22 @@ void PDFWidgetAnnotationManager::mouseDoubleClickEvent(QWidget* widget, QMouseEv
                 continue;
             }
 
-            if (m_isUserInterfaceDelegated)
-            {
-                // The position of the popup window, as the popup dialog of the old applications has it
-                QPoint popupPoint = event->globalPosition().toPoint();
-                if (const PageAnnotation* popupAnnotation = pageAnnotations.getPopupAnnotation(pageAnnotation))
-                {
-                    popupPoint = pdfWidget->mapToGlobal(snapshotItem.pageToDeviceMatrix.map(popupAnnotation->annotation->getRectangle().bottomLeft()).toPoint());
-                }
-                else if (markupAnnotation->getRectangle().isValid())
-                {
-                    popupPoint = pdfWidget->mapToGlobal(snapshotItem.pageToDeviceMatrix.map(markupAnnotation->getRectangle().bottomRight()).toPoint());
-                }
-
-                const PDFObjectReference annotationReference = pageAnnotation.annotation->getSelfReference();
-                const PDFObjectReference pageReference = getPageReference(snapshotItem.pageIndex, pageAnnotation);
-                event->accept();
-                Q_EMIT popupRequested(annotationReference, pageReference, popupPoint);
-                return;
-            }
-
-            QDialog* dialog = createDialogForMarkupAnnotations(pdfWidget, pageAnnotation, pageAnnotations);
-
+            // The position of the popup window: the popup annotation of the document, or the
+            // corner of the annotation
+            QPoint popupPoint = event->globalPosition().toPoint();
             if (const PageAnnotation* popupAnnotation = pageAnnotations.getPopupAnnotation(pageAnnotation))
             {
-                QPoint popupPoint = snapshotItem.pageToDeviceMatrix.map(popupAnnotation->annotation->getRectangle().bottomLeft()).toPoint();
-                popupPoint = pdfWidget->mapToGlobal(popupPoint);
-                dialog->move(popupPoint);
+                popupPoint = pdfWidget->mapToGlobal(snapshotItem.pageToDeviceMatrix.map(popupAnnotation->annotation->getRectangle().bottomLeft()).toPoint());
             }
             else if (markupAnnotation->getRectangle().isValid())
             {
-                QPoint popupPoint = snapshotItem.pageToDeviceMatrix.map(markupAnnotation->getRectangle().bottomRight()).toPoint();
-                popupPoint = pdfWidget->mapToGlobal(popupPoint);
-                dialog->move(popupPoint);
+                popupPoint = pdfWidget->mapToGlobal(snapshotItem.pageToDeviceMatrix.map(markupAnnotation->getRectangle().bottomRight()).toPoint());
             }
 
+            const PDFObjectReference annotationReference = pageAnnotation.annotation->getSelfReference();
+            const PDFObjectReference pageReference = getPageReference(snapshotItem.pageIndex, pageAnnotation);
             event->accept();
-            dialog->exec();
+            Q_EMIT popupRequested(annotationReference, pageReference, popupPoint);
             return;
         }
     }
@@ -3486,13 +2875,8 @@ bool PDFWidgetAnnotationManager::handleAnnotationDrop(const QMimeData* data, con
 
     if (modifier.finalize())
     {
-        // A slot of the application may delete the manager (its tab) synchronously
-        QPointer<PDFWidgetAnnotationManager> guard(this);
         Q_EMIT documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-        if (guard)
-        {
-            setSelectedAnnotations(resultAnnotations);
-        }
+        setSelectedAnnotations(resultAnnotations);
     }
 
     return true;
@@ -3736,10 +3120,9 @@ void PDFWidgetAnnotationManager::mouseReleaseEvent(QWidget* widget, QMouseEvent*
             return;
         }
 
-        // A press, which has moved past the drag distance, is no click on a selectable
-        // link - it may be a drag of the text tool, of the pan or of the link itself.
-        // TODO(remove-old-apps): the old applications follow the link at any release over it
-        const bool isClick = !m_isLinksSelectable || (event->pos() - m_linkPressPosition).manhattanLength() < QApplication::startDragDistance();
+        // A press, which has moved past the drag distance, is no click on a link - it may
+        // be a drag of the text tool, of the pan or of the link itself.
+        const bool isClick = (event->pos() - m_linkPressPosition).manhattanLength() < QApplication::startDragDistance();
         if (isLinkPressed)
         {
             const PDFAction* linkAction = isClick ? getLinkActionAtPosition(event->pos()) : nullptr;
@@ -4059,12 +3442,12 @@ void PDFWidgetAnnotationManager::updateFromMouseEvent(QMouseEvent* event)
                 {
                     m_cursor = QCursor(Qt::SizeAllCursor);
                 }
-                else if (m_isUserInterfaceDelegated && !m_cursor)
+                else if (!m_cursor)
                 {
                     // A press selects the annotation, which cannot be moved (a locked
                     // annotation or document) - the open hand of the draw widget would
                     // promise a drag of the page, the I-beam of the text tool a selection
-                    // of the text. TODO(remove-old-apps): always the arrow
+                    // of the text
                     m_cursor = QCursor(Qt::ArrowCursor);
                 }
 
@@ -5035,13 +4418,8 @@ void PDFWidgetAnnotationManager::duplicateSelectedAnnotations(PDFInteger pageInd
         return;
     }
 
-    // A slot of the application may delete the manager (its tab) synchronously
-    QPointer<PDFWidgetAnnotationManager> guard(this);
     Q_EMIT documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-    if (guard)
-    {
-        setSelectedAnnotations(copies);
-    }
+    setSelectedAnnotations(copies);
 }
 
 void PDFWidgetAnnotationManager::transformSelectedAnnotations(PDFInteger pageIndex, const QTransform& transform)
@@ -5116,16 +4494,6 @@ void PDFWidgetAnnotationManager::transformSelectedAnnotations(const std::functio
     {
         Q_EMIT documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
     }
-}
-
-void PDFWidgetAnnotationManager::translateSelectedAnnotations(const QPointF& offset)
-{
-    if (qFuzzyIsNull(offset.x()) && qFuzzyIsNull(offset.y()))
-    {
-        return;
-    }
-
-    transformSelectedAnnotations([offset](const QRectF&, PDFInteger) { return QTransform::fromTranslate(offset.x(), offset.y()); });
 }
 
 void PDFWidgetAnnotationManager::nudgeSelectedAnnotations(const QPointF& deviceDirection, PDFReal distance)
@@ -5364,13 +4732,8 @@ void PDFWidgetAnnotationManager::pasteAnnotations(std::optional<QPoint> widgetPo
 
     if (!insertedAnnotations.empty() && modifier.finalize())
     {
-        // A slot of the application may delete the manager (its tab) synchronously
-        QPointer<PDFWidgetAnnotationManager> guard(this);
         Q_EMIT documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-        if (guard)
-        {
-            setSelectedAnnotations(insertedAnnotations);
-        }
+        setSelectedAnnotations(insertedAnnotations);
     }
 }
 
@@ -5437,8 +4800,6 @@ bool PDFWidgetAnnotationManager::beginAnnotationDrag(QMouseEvent* event, PDFInte
     m_dragState.isCopy = event->modifiers().testFlag(Qt::ControlModifier);
     m_dragState.startDevicePos = event->pos();
     m_dragState.pageIndex = pageIndex;
-    m_dragState.pageToDevice = snapshotItem->pageToDeviceMatrix;
-    m_dragState.deviceToPage = deviceToPage;
     m_dragState.pageReference = getPageReference(pageIndex, *annotations.front());
 
     for (const PageAnnotation* pageAnnotation : annotations)
@@ -5533,7 +4894,15 @@ void PDFWidgetAnnotationManager::startAnnotationDrag(QMouseEvent* event)
 
     const Qt::DropAction defaultAction = m_dragState.isCopy ? Qt::CopyAction : Qt::MoveAction;
     m_suppressLinkActivationOnRelease = true;
+
+    // The only nested event loop of the library: a tab closed inside of it (by an assistant, by the end of
+    // a load) is retired and also deleted there, so the manager may not exist after the call
+    QPointer<PDFWidgetAnnotationManager> self(this);
     drag->exec(Qt::CopyAction | Qt::MoveAction, defaultAction);
+    if (!self)
+    {
+        return;
+    }
 
     m_dragState = DragState();
     m_cursor = std::nullopt;
@@ -5672,315 +5041,19 @@ const PDFAction* PDFWidgetAnnotationManager::getLinkActionAtPosition(QPoint widg
     return nullptr;
 }
 
-void PDFWidgetAnnotationManager::onShowPopupAnnotation()
+void PDFWidgetAnnotationManager::deleteAnnotation(PDFObjectReference annotation, PDFObjectReference page)
 {
-    PDFWidgetSnapshot snapshot = m_proxy->getSnapshot();
-    for (const PDFWidgetSnapshot::SnapshotItem& snapshotItem : snapshot.items)
-    {
-        PageAnnotations& pageAnnotations = getPageAnnotations(snapshotItem.pageIndex);
-        for (PageAnnotation& pageAnnotation : pageAnnotations.annotations)
-        {
-            if (pageAnnotation.annotation->isReplyTo())
-            {
-                // Annotation is reply to another annotation, do not interact with it
-                continue;
-            }
-
-            if (pageAnnotation.annotation->getSelfReference() == m_editableAnnotation)
-            {
-                QDialog* dialog = createDialogForMarkupAnnotations(m_proxy->getWidget(), pageAnnotation, pageAnnotations);
-                dialog->move(m_editableAnnotationGlobalPosition);
-                dialog->exec();
-                return;
-            }
-        }
-    }
-}
-
-void PDFWidgetAnnotationManager::onCopyAnnotation()
-{
-    pdf::PDFSelectPagesDialog dialog(tr("Copy Annotations"), tr("Copy Annotations onto Multiple Pages"),
-                                     m_document->getCatalog()->getPageCount(), m_proxy->getWidget()->getDrawWidget()->getCurrentPages(), m_proxy->getWidget());
-    if (dialog.exec() == QDialog::Accepted)
-    {
-        // The dialog returns page numbers
-        std::vector<PDFInteger> pages = dialog.getSelectedPages();
-        for (PDFInteger& pageIndex : pages)
-        {
-            --pageIndex;
-        }
-
-        copySelectedAnnotationsToPages(pages);
-    }
-}
-
-void PDFWidgetAnnotationManager::copySelectedAnnotationsToPages(const std::vector<PDFInteger>& pageIndices)
-{
-    if (!m_document || !hasSelection() || !isModificationAllowed())
-    {
-        return;
-    }
-
-    PDFDocumentModifier modifier(m_document);
-    modifier.markAnnotationsChanged();
-
-    // Jakub Melka: the same function, which is used by the clipboard and by the drag and
-    // drop, so the copies have their popup windows, replies and unique names
-    bool isModified = false;
-    const PDFInteger pageCount = PDFInteger(m_document->getCatalog()->getPageCount());
-    for (const SelectedAnnotation& item : m_selection)
-    {
-        for (const PDFInteger pageIndex : pageIndices)
-        {
-            if (pageIndex < 0 || pageIndex >= pageCount || pageIndex == item.pageIndex)
-            {
-                continue;
-            }
-
-            const PDFObjectReference pageReference = m_document->getCatalog()->getPage(pageIndex)->getPageReference();
-            isModified = PDFAnnotationManipulator::copyAnnotation(modifier.getBuilder(), item.annotation, pageReference).isValid() || isModified;
-        }
-    }
-
-    if (isModified && modifier.finalize())
-    {
-        Q_EMIT documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-    }
-}
-
-void PDFWidgetAnnotationManager::onEditAnnotation()
-{
-    // The dialog runs its own event loop, in which the document can be replaced (and
-    // destroyed) - its model resolves the references by a copy of the storage
-    const PDFObjectStorage storage = m_document->getStorage();
-    PDFEditObjectDialog dialog(EditObjectType::Annotation, m_proxy->getWidget());
-    dialog.setStorage(&storage);
-
-    PDFObject originalObject = m_document->getObjectByReference(m_editableAnnotation);
-    dialog.setObject(originalObject);
-
-    if (dialog.exec() == PDFEditObjectDialog::Accepted)
-    {
-        PDFObject object = dialog.getObject();
-        if (object != originalObject)
-        {
-            // Jakub Melka: if the rectangle was edited, then it must not be just overwritten - the
-            // geometry of the annotation (points, callout line, ...) would stay at the old place.
-            // So the object is stored with the old rectangle and the annotation is transformed.
-            PDFDocumentDataLoaderDecorator loader(m_document);
-            const PDFDictionary* originalDictionary = m_document->getDictionaryFromObject(originalObject);
-            const PDFDictionary* editedDictionary = m_document->getDictionaryFromObject(object);
-            const QRectF oldRectangle = originalDictionary ? loader.readRectangle(originalDictionary->get("Rect"), QRectF()).normalized() : QRectF();
-            const QRectF newRectangle = editedDictionary ? loader.readRectangle(editedDictionary->get("Rect"), QRectF()).normalized() : QRectF();
-            const bool isRectangleChanged = oldRectangle.isValid() && newRectangle.isValid() && oldRectangle != newRectangle;
-
-            if (isRectangleChanged)
-            {
-                PDFDictionaryBuilder dictionary(*editedDictionary);
-                dictionary.setEntry(PDFInplaceOrMemoryString("Rect"), PDFObject(originalDictionary->get("Rect")));
-                object = PDFObject::createDictionary(std::move(dictionary));
-            }
-
-            PDFDocumentModifier modifier(m_document);
-            modifier.markAnnotationsChanged();
-            modifier.getBuilder()->setObject(m_editableAnnotation, object);
-            modifier.getBuilder()->updateAnnotationAppearanceStreams(m_editableAnnotation);
-
-            if (isRectangleChanged)
-            {
-                PDFAnnotationManipulator::setRectangle(modifier.getBuilder(), m_editableAnnotation, newRectangle);
-            }
-
-            if (modifier.finalize())
-            {
-                Q_EMIT documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-            }
-        }
-    }
-}
-
-void PDFWidgetAnnotationManager::onEditGeometry()
-{
-    const PDFInteger pageIndex = findAnnotationPage(m_editableAnnotation);
-    const PageAnnotation* pageAnnotation = pageIndex != -1 ? findPageAnnotation(pageIndex, m_editableAnnotation) : nullptr;
-    if (!pageAnnotation || !canTransformAnnotation(*pageAnnotation))
-    {
-        return;
-    }
-
-    const PDFObjectReference annotation = m_editableAnnotation;
-    const QRectF rectangle = pageAnnotation->annotation->getRectangle().normalized();
-    const PDFAnnotationManipulator::Capabilities capabilities = getAnnotationCapabilities(*pageAnnotation);
-    const PDFAnnotationManipulator::EditablePoints points = PDFAnnotationManipulator::getEditablePoints(pageAnnotation->annotation.data());
-
-    PDFAnnotationGeometryDialog dialog(rectangle, points, capabilities, m_proxy->getWidget());
-    if (dialog.exec() != QDialog::Accepted)
-    {
-        return;
-    }
-
-    // All changes are a single modification of the document. The page annotation
-    // is not valid any more, when the document is changed.
-    PDFDocumentModifier modifier(m_document);
-    modifier.markAnnotationsChanged();
-    PDFDocumentBuilder* builder = modifier.getBuilder();
-
-    bool isModified = false;
-    if (dialog.isPointsChanged())
-    {
-        isModified = PDFAnnotationManipulator::setEditablePoints(builder, annotation, dialog.getPoints());
-    }
-    else if (dialog.isRectangleChanged())
-    {
-        isModified = PDFAnnotationManipulator::setRectangle(builder, annotation, dialog.getRectangle());
-    }
-
-    if (!qFuzzyIsNull(dialog.getRotation()))
-    {
-        // The annotation is rotated around the reference point of its (new) rectangle. Positive angle
-        // is clockwise on the screen, which is a negative angle in the page coordinate system.
-        const PDFDictionary* dictionary = builder->getStorage()->getDictionaryFromObject(builder->getStorage()->getObject(annotation));
-        PDFDocumentDataLoaderDecorator loader(builder->getStorage());
-        const QPointF center = dialog.getReferencePoint(loader.readRectangle(dictionary->get("Rect"), rectangle));
-        const QTransform rotation = QTransform::fromTranslate(-center.x(), -center.y()) * QTransform().rotate(-dialog.getRotation()) * QTransform::fromTranslate(center.x(), center.y());
-        isModified = PDFAnnotationManipulator::transformAnnotation(builder, annotation, rotation) || isModified;
-    }
-
-    if (isModified && modifier.finalize())
-    {
-        Q_EMIT documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
-    }
-}
-
-void PDFWidgetAnnotationManager::onDeleteAnnotation()
-{
-    if (m_editableAnnotation.isValid())
+    if (annotation.isValid())
     {
         PDFDocumentModifier modifier(m_document);
         modifier.markAnnotationsChanged();
-        modifier.getBuilder()->removeAnnotation(m_editableAnnotationPage, m_editableAnnotation);
+        modifier.getBuilder()->removeAnnotation(page, annotation);
 
         if (modifier.finalize())
         {
             Q_EMIT documentModified(PDFModifiedDocument(modifier.getDocument(), nullptr, modifier.getFlags()));
         }
     }
-}
-
-QDialog* PDFWidgetAnnotationManager::createDialogForMarkupAnnotations(PDFWidget* widget,
-                                                                      const PageAnnotation& pageAnnotation,
-                                                                      const PageAnnotations& pageAnnotations)
-{
-    QDialog* dialog = new QDialog(widget->getDrawWidget()->getWidget(), Qt::Popup);
-    dialog->setAttribute(Qt::WA_DeleteOnClose, true);
-    createWidgetsForMarkupAnnotations(dialog, pageAnnotation, pageAnnotations);
-    return dialog;
-}
-
-void PDFWidgetAnnotationManager::createWidgetsForMarkupAnnotations(QWidget* parentWidget,
-                                                                   const PageAnnotation& pageAnnotation,
-                                                                   const PageAnnotations& pageAnnotations)
-{
-    std::vector<const PageAnnotation*> replies = pageAnnotations.getReplies(pageAnnotation);
-    replies.insert(replies.begin(), &pageAnnotation);
-
-    QScrollArea* scrollArea = new QScrollArea(parentWidget);
-    scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    scrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-
-    QVBoxLayout* layout = new QVBoxLayout(parentWidget);
-    layout->addWidget(scrollArea);
-    layout->setContentsMargins(QMargins());
-
-    QWidget* frameWidget = new QWidget(scrollArea);
-    QVBoxLayout* frameLayout = new QVBoxLayout(frameWidget);
-    frameLayout->setSpacing(0);
-    scrollArea->setWidget(frameWidget);
-
-    const PDFMarkupAnnotation* markupMainAnnotation = pageAnnotation.annotation->asMarkupAnnotation();
-    QColor color = markupMainAnnotation->getDrawColorFromAnnotationColor(markupMainAnnotation->getColor(), 1.0);
-    QColor titleColor = QColor::fromHslF(color.hueF(), color.saturationF(), 0.2f, 1.0f);
-    QColor backgroundColor = QColor::fromHslF(color.hueF(), color.saturationF(), 0.9f, 1.0f);
-
-    QString style = "QGroupBox { "
-                    "border: 2px solid black; "
-                    "border-color: rgb(%4, %5, %6); "
-                    "margin-top: 3ex; "
-                    "background-color: rgb(%1, %2, %3); "
-                    "}"
-                    "QGroupBox::title { "
-                    "subcontrol-origin: margin; "
-                    "subcontrol-position: top center; "
-                    "padding: 0px 8192px; "
-                    "background-color: rgb(%4, %5, %6); "
-                    "color: #FFFFFF;"
-                    "}";
-    style = style.arg(backgroundColor.red()).arg(backgroundColor.green()).arg(backgroundColor.blue()).arg(titleColor.red()).arg(titleColor.green()).arg(titleColor.blue());
-
-    for (const PageAnnotation* annotation : replies)
-    {
-        const PDFMarkupAnnotation* markupAnnotation = annotation->annotation->asMarkupAnnotation();
-
-        if (!markupAnnotation)
-        {
-            // This should not happen...
-            continue;
-        }
-
-        QGroupBox* groupBox = new QGroupBox(scrollArea);
-        frameLayout->addWidget(groupBox);
-
-        QString title = markupAnnotation->getWindowTitle();
-        if (title.isEmpty())
-        {
-            title = markupAnnotation->getSubject();
-        }
-
-        QString dateTimeString = QLocale::system().toString(markupAnnotation->getCreationDate().toLocalTime(), QLocale::LongFormat);
-        title = QString("%1 (%2)").arg(title, dateTimeString).trimmed();
-
-        groupBox->setStyleSheet(style);
-        groupBox->setTitle(title);
-        QVBoxLayout* groupBoxLayout = new QVBoxLayout(groupBox);
-
-        QLabel* label = new QLabel(groupBox);
-        label->setTextInteractionFlags(Qt::TextBrowserInteraction);
-        label->setWordWrap(true);
-        label->setText(markupAnnotation->getContents());
-        label->setFixedWidth(PDFWidgetUtils::scaleDPI_x(label, 250));
-        label->setMinimumHeight(label->sizeHint().height());
-        groupBoxLayout->addWidget(label);
-    }
-
-    if (isModificationAllowed())
-    {
-        // Jakub Melka: the reply is written directly in the popup window. The document is changed
-        // by the reply, so the popup window is closed (the annotations displayed by it are not valid).
-        const PDFObjectReference annotationReference = pageAnnotation.annotation->getSelfReference();
-
-        QTextEdit* replyEdit = new QTextEdit(frameWidget);
-        replyEdit->setObjectName("replyEdit");
-        replyEdit->setAcceptRichText(false);
-        replyEdit->setPlaceholderText(tr("Write a reply..."));
-        replyEdit->setFixedSize(PDFWidgetUtils::scaleDPI(replyEdit, QSize(270, 60)));
-        frameLayout->addWidget(replyEdit);
-
-        QPushButton* replyButton = new QPushButton(tr("Reply"), frameWidget);
-        replyButton->setObjectName("replyButton");
-        replyButton->setEnabled(false);
-        frameLayout->addWidget(replyButton);
-
-        connect(replyEdit, &QTextEdit::textChanged, replyButton, [replyEdit, replyButton]() { replyButton->setEnabled(!replyEdit->toPlainText().trimmed().isEmpty()); });
-        connect(replyButton, &QPushButton::clicked, this, [this, parentWidget, replyEdit, annotationReference]()
-        {
-            const QString contents = replyEdit->toPlainText();
-            parentWidget->close();
-            addAnnotationReply(annotationReference, contents);
-        });
-    }
-
-    frameWidget->setFixedSize(frameWidget->minimumSizeHint());
-    parentWidget->setFixedSize(scrollArea->sizeHint());
 }
 
 void PDFWidgetAnnotationManager::drawPage(QPainter* painter,
@@ -6013,8 +5086,8 @@ void PDFWidgetAnnotationManager::drawPostRendering(QPainter* painter, QRect rect
         return;
     }
 
-    // Jakub Melka: the same color convertor as the one used for the pages, so the
-    // markers are adjusted in the dark mode the same way as the other tools do it
+    // Jakub Melka: the same color convertor as the one used for the pages, so the text
+    // box of the drag and drop is adjusted in the dark mode
     PDFCMSPointer cms = m_proxy->getCMSManager()->getCurrentCMS();
     PDFColorConvertor convertor = cms->getColorConvertor();
     PDFRenderer::applyFeaturesToColorConvertor(m_proxy->getFeatures(), convertor);
@@ -6022,7 +5095,7 @@ void PDFWidgetAnnotationManager::drawPostRendering(QPainter* painter, QRect rect
     const PDFWidgetSnapshot snapshot = m_proxy->getSnapshot();
     for (const PDFWidgetSnapshot::SnapshotItem& snapshotItem : snapshot.items)
     {
-        drawSelection(painter, snapshotItem.pageIndex, snapshotItem.pageToDeviceMatrix, convertor);
+        drawSelection(painter, snapshotItem.pageIndex, snapshotItem.pageToDeviceMatrix);
     }
 
     if (m_dropFeedback.isActive)
@@ -6035,7 +5108,7 @@ void PDFWidgetAnnotationManager::drawPostRendering(QPainter* painter, QRect rect
         if (m_dropFeedback.isSnapped)
         {
             const qreal radius = PDFWidgetUtils::scaleDPI_x(m_proxy->getWidget(), 4);
-            painter->setPen(QPen(getMarkerColor(m_proxy->getViewColors().snapMarker, convertor, true), 2.0));
+            painter->setPen(QPen(m_proxy->getViewColors().snapMarker, 2.0));
             painter->setBrush(Qt::NoBrush);
             painter->drawEllipse(m_dropFeedback.snappedDevicePoint, radius + 5.0, radius + 5.0);
         }
@@ -6056,51 +5129,38 @@ void PDFWidgetAnnotationManager::drawPostRendering(QPainter* painter, QRect rect
     }
 }
 
-void PDFWidgetAnnotationManager::drawInfoText(QPainter* painter, const QString& text, const PDFColorConvertor& convertor) const
+void PDFWidgetAnnotationManager::drawInfoText(QPainter* painter, const QString& text) const
 {
+    // drag-tooltip 1017:18217: Regular 11 in text/secondary, padding 8 / 5, radius 6,
+    // bg/surface with the outline border/default; the parts separated by a middle dot
+    const PDFViewColors viewColors = m_proxy->getViewColors();
+    const QWidget* widget = m_proxy->getWidget();
     const QPointF textPosition = QPointF(m_interaction.currentDevicePosition) + QPointF(16.0, 16.0);
 
-    const PDFViewColors viewColors = m_proxy->getViewColors();
-    if (m_isDesignSelectionLook && viewColors.infoBackground.isValid() && viewColors.infoText.isValid())
+    PDFPainterStateGuard guard(painter);
+    QFont font = painter->font();
+    font.setPixelSize(PDFWidgetUtils::scaleDPI_y(widget, 11));
+    painter->setFont(font);
+    const QString shownText = QString(text).replace(QStringLiteral(" | "), QStringLiteral(" ") + QChar(0x00B7) + QStringLiteral(" "));
+    const QFontMetricsF metrics(font);
+    const QRectF textBox(textPosition, QSizeF(metrics.horizontalAdvance(shownText), metrics.height()));
+    // padding 8 / 5 inside of the border of 1 px (330 x 25 of the design)
+    const QRectF box = textBox.adjusted(-9.0, -6.0, 9.0, 6.0);
+
+    // Shadow 0 / 4 / 16 of effect/shadow
+    if (viewColors.infoShadow.isValid())
     {
-        // drag-tooltip 1017:18217: Regular 11 in text/secondary, padding 8 / 5, radius 6,
-        // bg/surface with the outline border/default; the parts separated by a middle dot
-        PDFPainterStateGuard guard(painter);
-        QFont font = painter->font();
-        font.setPixelSize(PDFWidgetUtils::scaleDPI_y(m_proxy->getWidget(), 11));
-        painter->setFont(font);
-        const QString shownText = QString(text).replace(QStringLiteral(" | "), QStringLiteral(" ") + QChar(0x00B7) + QStringLiteral(" "));
-        const QFontMetricsF metrics(font);
-        const QRectF textBox(textPosition, QSizeF(metrics.horizontalAdvance(shownText), metrics.height()));
-        // padding 8 / 5 inside of the border of 1 px (330 x 25 of the design)
-        const QRectF box = textBox.adjusted(-9.0, -6.0, 9.0, 6.0);
-
-        // Shadow 0 / 4 / 16 of effect/shadow
-        if (viewColors.infoShadow.isValid())
-        {
-            const QWidget* widget = m_proxy->getWidget();
-            PDFDrawWidgetProxy::drawShadow(painter, box.translated(0.0, PDFWidgetUtils::scaleDPI_y(widget, 4)), getMarkerColor(viewColors.infoShadow, convertor, false),
-                                           PDFWidgetUtils::scaleDPI_x(widget, 16));
-        }
-
-        painter->setRenderHint(QPainter::Antialiasing, true);
-        QPen borderPen(getMarkerColor(viewColors.infoBorder.isValid() ? viewColors.infoBorder : viewColors.infoText, convertor, true), 1.0);
-        borderPen.setCosmetic(true);
-        painter->setPen(borderPen);
-        painter->setBrush(getMarkerColor(viewColors.infoBackground, convertor, false));
-        painter->drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), 6.0, 6.0);
-        painter->setPen(getMarkerColor(viewColors.infoText, convertor, true));
-        painter->drawText(textBox, Qt::AlignLeft | Qt::AlignVCenter, shownText);
-        return;
+        PDFDrawWidgetProxy::drawShadow(painter, box.translated(0.0, PDFWidgetUtils::scaleDPI_y(widget, 4)), viewColors.infoShadow, PDFWidgetUtils::scaleDPI_x(widget, 16));
     }
 
-    const QRectF textRectangle = painter->fontMetrics().boundingRect(text).adjusted(-4.0, -2.0, 4.0, 2.0).translated(textPosition.x() + 4.0, textPosition.y());
-
-    painter->setPen(Qt::NoPen);
-    painter->setBrush(convertor.convert(QColor(255, 255, 255, 220), false, false));
-    painter->drawRoundedRect(textRectangle, 3.0, 3.0);
-    painter->setPen(convertor.convert(QColor(Qt::black), false, true));
-    painter->drawText(textRectangle, Qt::AlignCenter, text);
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    QPen borderPen(viewColors.infoBorder, 1.0);
+    borderPen.setCosmetic(true);
+    painter->setPen(borderPen);
+    painter->setBrush(viewColors.infoBackground);
+    painter->drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), 6.0, 6.0);
+    painter->setPen(viewColors.infoText);
+    painter->drawText(textBox, Qt::AlignLeft | Qt::AlignVCenter, shownText);
 }
 
 bool PDFWidgetAnnotationManager::drawInteractionPreview(QPainter* painter, PDFObjectReference annotation, PDFInteger pageIndex, const QTransform& annotationToDevice) const
@@ -6143,8 +5203,7 @@ void PDFWidgetAnnotationManager::drawAnnotationPreview(QPainter* painter, const 
 
 void PDFWidgetAnnotationManager::drawSelection(QPainter* painter,
                                                PDFInteger pageIndex,
-                                               const QTransform& pagePointToDevicePointMatrix,
-                                               const PDFColorConvertor& convertor) const
+                                               const QTransform& pagePointToDevicePointMatrix) const
 {
     const std::vector<const PageAnnotation*> selectedAnnotations = getSelectedAnnotations(pageIndex, false);
     const bool hasRubberBand = m_interaction.type == Interaction::RubberBand && m_interaction.pageIndex == pageIndex;
@@ -6157,20 +5216,17 @@ void PDFWidgetAnnotationManager::drawSelection(QPainter* painter,
         return;
     }
 
-    // Jakub Melka: these are UI markers, so the colors are adjusted for the dark
-    // mode always (the same way as the markers of the other tools). Colors of the
-    // theme of the application (PDFDrawWidgetProxy::setViewColors) are not adjusted.
-    const PDFViewColors viewColors = m_proxy->getViewColors();
-    const QColor selectionColor = getMarkerColor(viewColors.annotationSelection, convertor, true);
-    const QColor snapColor = getMarkerColor(viewColors.snapMarker, convertor, true);
-    const QColor rubberBandColor = getMarkerColor(viewColors.rubberBand, convertor, true);
-    // The design of the new application (setDesignSelectionLook): the frame 1.5 px with
+    // Jakub Melka: these are UI markers - the colors of the theme of the application
+    // (PDFDrawWidgetProxy::setViewColors) are drawn as they are, never adjusted by the
+    // color mode of the pages.
+    // The design (1015:17319, 1017:17699, 1018:18079, 1018:18584): the frame 1.5 px with
     // 6 % fill, the rubber band 8 %, thin solid outlines of the members and the candidates
-    const bool isDesign = m_isDesignSelectionLook;
+    const PDFViewColors viewColors = m_proxy->getViewColors();
+    const QColor selectionColor = viewColors.annotationSelection;
     QColor fillColor = selectionColor;
-    fillColor.setAlphaF(isDesign ? 0.06f : 0.12f);
-    QColor rubberBandFillColor = rubberBandColor;
-    rubberBandFillColor.setAlphaF(isDesign ? 0.08f : 0.12f);
+    fillColor.setAlphaF(0.06f);
+    QColor rubberBandFillColor = viewColors.rubberBand;
+    rubberBandFillColor.setAlphaF(0.08f);
 
     QPen solidPen(selectionColor, 1.0);
     solidPen.setCosmetic(true);
@@ -6179,23 +5235,19 @@ void PDFWidgetAnnotationManager::drawSelection(QPainter* painter,
     dashedPen.setCosmetic(true);
     dashedPen.setStyle(Qt::DashLine);
 
-    QPen framePen(selectionColor, isDesign ? 1.5 : 1.0);
+    // The selection frame and its handles
+    QPen framePen(selectionColor, 1.5);
     framePen.setCosmetic(true);
-    framePen.setStyle(isDesign ? Qt::SolidLine : Qt::DashLine);
-
-    QPen handlePen(selectionColor, isDesign ? 1.5 : 1.0);
-    handlePen.setCosmetic(true);
 
     // Members of a multiple selection have thin outlines and the selection frame holds the
-    // fill; a single annotation is the frame itself (the old look fills every member)
-    const bool isMultipleDesign = isDesign && selectedAnnotations.size() > 1;
-    const QPen memberPen = (isDesign && !isMultipleDesign) ? framePen : solidPen;
-    const QBrush memberBrush = isMultipleDesign ? QBrush(Qt::NoBrush) : QBrush(fillColor);
-    const qreal designFrameOutset = PDFWidgetUtils::scaleDPI_x(m_proxy->getWidget(), 4);
+    // fill; a single annotation is the frame itself, 4 px outside of it
+    const bool isMultipleSelection = selectedAnnotations.size() > 1;
+    const QPen memberPen = isMultipleSelection ? solidPen : framePen;
+    const QBrush memberBrush = isMultipleSelection ? QBrush(Qt::NoBrush) : QBrush(fillColor);
+    const qreal memberFrameOutset = isMultipleSelection ? 0.0 : PDFWidgetUtils::scaleDPI_x(m_proxy->getWidget(), 4);
 
     // 1026:21990: a locked annotation has a dashed gray frame (the color of the outline of the lock badge)
-    const QColor lockedFrameColor = getMarkerColor(viewColors.lockBadgeBorder.isValid() ? viewColors.lockBadgeBorder : viewColors.lockBadge, convertor, true);
-    QPen lockedFramePen(lockedFrameColor, 1.5);
+    QPen lockedFramePen(viewColors.lockBadgeBorder, 1.5);
     lockedFramePen.setCosmetic(true);
     lockedFramePen.setDashPattern({ 3.0, 2.0 });
 
@@ -6208,7 +5260,7 @@ void PDFWidgetAnnotationManager::drawSelection(QPainter* painter,
         if (const PageAnnotation* pageAnnotation = findPageAnnotation(pageIndex, m_hoveredAnnotation.annotation))
         {
             const QTransform matrix = getAnnotationToDeviceMatrix(*pageAnnotation, pageIndex, pagePointToDevicePointMatrix);
-            painter->setPen(isDesign ? solidPen : dashedPen);
+            painter->setPen(solidPen);
             painter->setBrush(Qt::NoBrush);
             painter->drawPolygon(matrix.map(QPolygonF(pageAnnotation->annotation->getRectangle().normalized())));
         }
@@ -6271,24 +5323,22 @@ void PDFWidgetAnnotationManager::drawSelection(QPainter* painter,
             // An annotation of an open tool has its own outline instead of the frame (one look of the
             // selection: the outline with the handles on it; a locked one has its lock badge below)
             PDFPainterStateGuard guard(painter);
-            QPen outlinePen(getMarkerColor(outline.color, convertor, true), outline.width);
+            QPen outlinePen(outline.color, outline.width);
             outlinePen.setCosmetic(true);
             outlinePen.setJoinStyle(Qt::MiterJoin);
             painter->setPen(outlinePen);
             painter->setBrush(Qt::NoBrush);
             painter->drawPath(matrix.map(outline.path));
         }
-        else if (isDesign && lockedFrameColor.isValid() &&
-                 (pageAnnotation->annotation->getEffectiveFlags().testFlag(PDFAnnotation::Locked) || pageAnnotation->annotation->getEffectiveFlags().testFlag(PDFAnnotation::ReadOnly)))
+        else if (pageAnnotation->annotation->getEffectiveFlags().testFlag(PDFAnnotation::Locked) || pageAnnotation->annotation->getEffectiveFlags().testFlag(PDFAnnotation::ReadOnly))
         {
             PDFPainterStateGuard guard(painter);
             painter->setPen(lockedFramePen);
-            painter->drawPolygon(PDFWidgetAnnotationDesignHelper::getOutsetPolygon(matrix, rectangle, isMultipleDesign ? 0.0 : designFrameOutset));
+            painter->drawPolygon(PDFWidgetAnnotationDesignHelper::getOutsetPolygon(matrix, rectangle, memberFrameOutset));
         }
         else
         {
-            // A single annotation of the design is the selection frame 4 px outside of it
-            painter->drawPolygon(PDFWidgetAnnotationDesignHelper::getOutsetPolygon(matrix, rectangle, (isDesign && !isMultipleDesign) ? designFrameOutset : 0.0));
+            painter->drawPolygon(PDFWidgetAnnotationDesignHelper::getOutsetPolygon(matrix, rectangle, memberFrameOutset));
         }
     }
 
@@ -6305,10 +5355,9 @@ void PDFWidgetAnnotationManager::drawSelection(QPainter* painter,
 
             if (m_interaction.isSnapped)
             {
-                // Target of the snapping (the design: a circle of 16 px, 1.5 px)
-                const qreal radius = PDFWidgetUtils::scaleDPI_x(m_proxy->getWidget(), 4);
-                const qreal snapRadius = isDesign ? PDFWidgetUtils::scaleDPI_x(m_proxy->getWidget(), 8) : radius + 5.0;
-                painter->setPen(QPen(snapColor, isDesign ? 1.5 : 2.0));
+                // Target of the snapping (a circle of 16 px, 1.5 px)
+                const qreal snapRadius = PDFWidgetUtils::scaleDPI_x(m_proxy->getWidget(), 8);
+                painter->setPen(QPen(viewColors.snapMarker, 1.5));
                 painter->drawEllipse(m_interaction.snappedDevicePoint, snapRadius, snapRadius);
             }
 
@@ -6326,7 +5375,7 @@ void PDFWidgetAnnotationManager::drawSelection(QPainter* painter,
             }
 
             const QString scopeText = getInteractionScopeText(pageIndex);
-            drawInfoText(painter, scopeText.isEmpty() ? text : QString("%1 | %2").arg(text, scopeText), convertor);
+            drawInfoText(painter, scopeText.isEmpty() ? text : QString("%1 | %2").arg(text, scopeText));
         }
         else if (m_interaction.type == Interaction::None && !m_dragState.isDragging)
         {
@@ -6339,7 +5388,7 @@ void PDFWidgetAnnotationManager::drawSelection(QPainter* painter,
                 if (!m_editFilter)
                 {
                     painter->setPen(framePen);
-                    painter->setBrush(isMultipleDesign ? QBrush(fillColor) : QBrush(Qt::NoBrush));
+                    painter->setBrush(isMultipleSelection ? QBrush(fillColor) : QBrush(Qt::NoBrush));
                     painter->drawRect(layout.getDrawnFrame());
                 }
 
@@ -6349,8 +5398,8 @@ void PDFWidgetAnnotationManager::drawSelection(QPainter* painter,
                     painter->drawLine(layout.rotationHandleBase, layout.rotationHandle);
                 }
 
-                painter->setPen(handlePen);
-                painter->setBrush(getMarkerColor(viewColors.annotationHandle, convertor, false));
+                painter->setPen(framePen);
+                painter->setBrush(viewColors.annotationHandle);
 
                 if (layout.hasResizeHandles)
                 {
@@ -6385,9 +5434,7 @@ void PDFWidgetAnnotationManager::drawSelection(QPainter* painter,
             devicePoints << pointToDeviceMatrix.map(point);
         }
 
-        // Jakub Melka: handles of the points are red, so they can be distinguished
-        // at first sight from the blue handles of the selection frame
-        const QColor pointColor = getMarkerColor(viewColors.annotationPoint, convertor, true);
+        const QColor pointColor = viewColors.annotationPoint;
 
         if (hasPointPreview)
         {
@@ -6428,10 +5475,9 @@ void PDFWidgetAnnotationManager::drawSelection(QPainter* painter,
             }
         }
 
-        const QColor handleColor = getMarkerColor(viewColors.annotationHandle, convertor, false);
-        const QColor activeHandleColor = getMarkerColor(viewColors.annotationPointActive, convertor, false);
-        // The design: points of 9 px (an outline of 1.5 px)
-        const qreal radius = isDesign ? PDFWidgetUtils::scaleDPI_x(m_proxy->getWidget(), 9) * 0.5 : PDFWidgetUtils::scaleDPI_x(m_proxy->getWidget(), 4);
+        const QColor handleColor = viewColors.annotationHandle;
+        // Points of 9 px (an outline of 1.5 px)
+        const qreal radius = PDFWidgetUtils::scaleDPI_x(m_proxy->getWidget(), 9) * 0.5;
         const int activePoint = hasPointPreview ? m_interaction.pointIndex : m_hoveredPoint;
         // Jakub Melka: a text markup of a long text has a lot of marked lines. All their handles
         // would cover the annotation, so only the handles near to the cursor are displayed.
@@ -6447,18 +5493,10 @@ void PDFWidgetAnnotationManager::drawSelection(QPainter* painter,
                 continue;
             }
 
-            if (isDesign)
-            {
-                // A point is filled by the handle color with the outline of the point color,
-                // the dragged / hovered point is filled by the point color (1017:18213)
-                painter->setPen(QPen(isActive ? handleColor : pointColor, 1.5));
-                painter->setBrush(isActive ? pointColor : handleColor);
-            }
-            else
-            {
-                painter->setPen(isActive ? QPen(pointColor, 2.0) : QPen(handleColor, 1.0));
-                painter->setBrush(isActive ? activeHandleColor : pointColor);
-            }
+            // A point is filled by the handle color with the outline of the point color,
+            // the dragged / hovered point is filled by the point color (1017:18213)
+            painter->setPen(QPen(isActive ? handleColor : pointColor, 1.5));
+            painter->setBrush(isActive ? pointColor : handleColor);
             painter->drawEllipse(devicePoints[i], radius, radius);
 
             if (int(i) == m_activePoint && !hasPointPreview)
@@ -6476,45 +5514,44 @@ void PDFWidgetAnnotationManager::drawSelection(QPainter* painter,
 
             if (m_interaction.isSnapped)
             {
-                // Target of the snapping (the design: a circle of 16 px, 1.5 px - 1017:18214)
-                const qreal snapRadius = isDesign ? PDFWidgetUtils::scaleDPI_x(m_proxy->getWidget(), 8) : radius + 5.0;
-                painter->setPen(QPen(snapColor, isDesign ? 1.5 : 2.0));
+                // Target of the snapping (a circle of 16 px, 1.5 px - 1017:18214)
+                const qreal snapRadius = PDFWidgetUtils::scaleDPI_x(m_proxy->getWidget(), 8);
+                painter->setPen(QPen(viewColors.snapMarker, 1.5));
                 painter->setBrush(Qt::NoBrush);
                 painter->drawEllipse(devicePoints[qsizetype(pointIndex)], snapRadius, snapRadius);
             }
 
-            // Numeric feedback - position of the point and the length of the segment, which ends at it
+            // Numeric feedback - position of the point, or its name and the length of the segment,
+            // which ends at it (drag-tooltip 1017:18217: whole degrees, the kind of the snapped
+            // point; the parts are joined by a middle dot in drawInfoText; the locale of the
+            // application, O17)
             const QPointF point = points[pointIndex];
-            QString text = QString("%1; %2 pt").arg(QLocale::system().toString(point.x(), 'f', 1), QLocale::system().toString(point.y(), 'f', 1));
+            QString text;
             if (!m_interaction.isPreviewQuadEnds && points.size() >= 2)
             {
                 const QPointF neighbor = points[pointIndex > 0 ? pointIndex - 1 : (m_interaction.isPreviewClosed ? points.size() - 1 : 1)];
                 const QLineF segment(neighbor, point);
-                text = tr("%1 | length %2 pt, angle %3°").arg(text, QLocale::system().toString(segment.length(), 'f', 1), QLocale::system().toString(std::fmod(360.0 - segment.angle(), 360.0), 'f', 1));
-
-                if (isDesign)
+                const QLocale locale;
+                const int angle = qRound(std::fmod(360.0 - segment.angle(), 360.0)) % 360;
+                text = tr("%1 | length %2 pt, angle %3°").arg(PDFWidgetAnnotationDesignHelper::getPointName(pointInfo.points, pointIndex), locale.toString(segment.length(), 'f', 1), locale.toString(angle));
+                const QString snapText = m_interaction.isSnapped ? PDFWidgetAnnotationDesignHelper::getSnapText(m_snapper.getSnappedPointType()) : QString();
+                if (!snapText.isEmpty())
                 {
-                    // drag-tooltip 1017:18217: the name of the point instead of its position,
-                    // whole degrees, the kind of the snapped point (the parts are joined by
-                    // a middle dot in drawInfoText); the locale of the application (O17)
-                    const QLocale locale;
-                    const int angle = qRound(std::fmod(360.0 - segment.angle(), 360.0)) % 360;
-                    text = tr("%1 | length %2 pt, angle %3°").arg(PDFWidgetAnnotationDesignHelper::getPointName(pointInfo.points, pointIndex), locale.toString(segment.length(), 'f', 1), locale.toString(angle));
-                    const QString snapText = m_interaction.isSnapped ? PDFWidgetAnnotationDesignHelper::getSnapText(m_snapper.getSnappedPointType()) : QString();
-                    if (!snapText.isEmpty())
-                    {
-                        text = QString("%1 | %2").arg(text, snapText);
-                    }
+                    text = QString("%1 | %2").arg(text, snapText);
                 }
             }
-            drawInfoText(painter, text, convertor);
+            else
+            {
+                text = QString("%1; %2 pt").arg(QLocale::system().toString(point.x(), 'f', 1), QLocale::system().toString(point.y(), 'f', 1));
+            }
+            drawInfoText(painter, text);
         }
     }
 
     // New part of the annotation, which is being drawn
     if (m_interaction.type == Interaction::Part && m_interaction.pageIndex == pageIndex)
     {
-        QPen partPen(getMarkerColor(viewColors.annotationPoint, convertor, true), 1.5);
+        QPen partPen(viewColors.annotationPoint, 1.5);
         partPen.setCosmetic(true);
         painter->setPen(partPen);
 
@@ -6545,26 +5582,18 @@ void PDFWidgetAnnotationManager::drawSelection(QPainter* painter,
         const QRectF rubberBand = getRubberBandRectangle();
         if (rubberBand.isValid())
         {
-            QPen rubberBandPen(rubberBandColor, 1.0);
+            // 1018:18580: dashes 4 / 3
+            QPen rubberBandPen(viewColors.rubberBand, 1.0);
             rubberBandPen.setCosmetic(true);
-            if (isDesign)
-            {
-                // 1018:18580: dashes 4 / 3
-                rubberBandPen.setDashPattern({ 4.0, 3.0 });
-            }
-            else
-            {
-                rubberBandPen.setStyle(Qt::DashLine);
-            }
+            rubberBandPen.setDashPattern({ 4.0, 3.0 });
             painter->setPen(rubberBandPen);
             painter->setBrush(QBrush(rubberBandFillColor));
             painter->drawRect(pagePointToDevicePointMatrix.mapRect(rubberBand));
         }
     }
 
-    // Lock badges of the selected and of the hovered locked annotations (the colors
-    // of the theme are drawn as they are, an invalid color draws no badge)
-    if (viewColors.lockBadge.isValid() && m_interaction.type == Interaction::None && !m_dragState.isDragging)
+    // Lock badges of the selected and of the hovered locked annotations
+    if (m_interaction.type == Interaction::None && !m_dragState.isDragging)
     {
         std::vector<const PageAnnotation*> badgeAnnotations = selectedAnnotations;
         if (isHoveredOnPage)
@@ -6575,8 +5604,6 @@ void PDFWidgetAnnotationManager::drawSelection(QPainter* painter,
             }
         }
 
-        const QColor badgeColor = getMarkerColor(viewColors.lockBadge, convertor, true);
-        const QColor glyphColor = getMarkerColor(viewColors.annotationHandle, convertor, false);
         for (const PageAnnotation* pageAnnotation : badgeAnnotations)
         {
             const PDFAnnotation::Flags flags = pageAnnotation->annotation->getEffectiveFlags();
@@ -6584,7 +5611,7 @@ void PDFWidgetAnnotationManager::drawSelection(QPainter* painter,
             if ((flags.testFlag(PDFAnnotation::Locked) || flags.testFlag(PDFAnnotation::ReadOnly)) && rectangle.isValid())
             {
                 const QTransform matrix = getAnnotationToDeviceMatrix(*pageAnnotation, pageIndex, pagePointToDevicePointMatrix);
-                drawLockBadge(painter, matrix.mapRect(rectangle).normalized(), badgeColor, glyphColor);
+                drawLockBadge(painter, matrix.mapRect(rectangle).normalized());
             }
         }
     }
@@ -6592,84 +5619,40 @@ void PDFWidgetAnnotationManager::drawSelection(QPainter* painter,
     painter->restore();
 }
 
-QColor PDFWidgetAnnotationManager::getMarkerColor(const QColor& color, const PDFColorConvertor& convertor, bool isForeground) const
-{
-    // Colors of the theme of the application are already the colors of the screen
-    if (m_proxy->hasViewColors())
-    {
-        return color;
-    }
-
-    return convertor.convert(color, false, isForeground);
-}
-
-void PDFWidgetAnnotationManager::drawLockBadge(QPainter* painter, const QRectF& deviceRectangle, const QColor& badgeColor, const QColor& glyphColor) const
+void PDFWidgetAnnotationManager::drawLockBadge(QPainter* painter, const QRectF& deviceRectangle) const
 {
     PDFPainterStateGuard guard(painter);
 
-    if (m_isDesignSelectionLook)
-    {
-        // 1026:21991: a circle of 20 px filled by the handle color with an outline of 1 px
-        // on the top right corner of the annotation, the padlock 12 px (icon/lock, stroke 2)
-        // in the color of the badge
-        const PDFViewColors viewColors = m_proxy->getViewColors();
-        const QColor borderColor = viewColors.lockBadgeBorder.isValid() ? viewColors.lockBadgeBorder : badgeColor;
-        const qreal size = PDFWidgetUtils::scaleDPI_x(m_proxy->getWidget(), 20);
-        const QRectF badge(deviceRectangle.right() - size * 0.5, deviceRectangle.top() - size * 0.5, size, size);
-
-        painter->setRenderHint(QPainter::Antialiasing, true);
-        QPen borderPen(borderColor, 1.0);
-        borderPen.setCosmetic(true);
-        painter->setPen(borderPen);
-        painter->setBrush(glyphColor);
-        painter->drawEllipse(badge.adjusted(0.5, 0.5, -0.5, -0.5));
-
-        // The path of icon/lock in its box of 12 x 12
-        const qreal unit = size / 20.0;
-        const QPointF origin = badge.center() - QPointF(6.0 * unit, 6.0 * unit);
-        QPainterPath lockPath;
-        lockPath.moveTo(origin + QPointF(3.5, 5.5) * unit);
-        lockPath.lineTo(origin + QPointF(3.5, 3.5) * unit);
-        lockPath.arcTo(QRectF(origin + QPointF(3.5, 1.0) * unit, QSizeF(5.0, 5.0) * unit), 180.0, -180.0);
-        lockPath.lineTo(origin + QPointF(8.5, 5.5) * unit);
-        lockPath.addRoundedRect(QRectF(origin + QPointF(1.5, 5.5) * unit, QSizeF(9.0, 5.5) * unit), unit, unit);
-
-        QPen lockPen(badgeColor, 2.0 * unit);
-        lockPen.setCapStyle(Qt::RoundCap);
-        lockPen.setJoinStyle(Qt::RoundJoin);
-        painter->setPen(lockPen);
-        painter->setBrush(Qt::NoBrush);
-        painter->drawPath(lockPath);
-        return;
-    }
-
-    // The badge sits on the top right corner of the annotation
-    const qreal size = PDFWidgetUtils::scaleDPI_x(m_proxy->getWidget(), 16);
+    // 1026:21991: a circle of 20 px filled by the handle color with an outline of 1 px
+    // on the top right corner of the annotation, the padlock 12 px (icon/lock, stroke 2)
+    // in the color of the badge
+    const PDFViewColors viewColors = m_proxy->getViewColors();
+    const qreal size = PDFWidgetUtils::scaleDPI_x(m_proxy->getWidget(), 20);
     const QRectF badge(deviceRectangle.right() - size * 0.5, deviceRectangle.top() - size * 0.5, size, size);
 
     painter->setRenderHint(QPainter::Antialiasing, true);
-    painter->setPen(Qt::NoPen);
-    painter->setBrush(badgeColor);
-    painter->drawRoundedRect(badge, size * 0.25, size * 0.25);
+    QPen borderPen(viewColors.lockBadgeBorder, 1.0);
+    borderPen.setCosmetic(true);
+    painter->setPen(borderPen);
+    painter->setBrush(viewColors.annotationHandle);
+    painter->drawEllipse(badge.adjusted(0.5, 0.5, -0.5, -0.5));
 
-    // Padlock: the body and the shackle
-    const qreal unit = size / 16.0;
-    const QRectF body(badge.left() + 4.0 * unit, badge.top() + 7.5 * unit, 8.0 * unit, 5.5 * unit);
-    const QRectF shackle(badge.left() + 5.5 * unit, badge.top() + 3.0 * unit, 5.0 * unit, 7.0 * unit);
+    // The path of icon/lock in its box of 12 x 12
+    const qreal unit = size / 20.0;
+    const QPointF origin = badge.center() - QPointF(6.0 * unit, 6.0 * unit);
+    QPainterPath lockPath;
+    lockPath.moveTo(origin + QPointF(3.5, 5.5) * unit);
+    lockPath.lineTo(origin + QPointF(3.5, 3.5) * unit);
+    lockPath.arcTo(QRectF(origin + QPointF(3.5, 1.0) * unit, QSizeF(5.0, 5.0) * unit), 180.0, -180.0);
+    lockPath.lineTo(origin + QPointF(8.5, 5.5) * unit);
+    lockPath.addRoundedRect(QRectF(origin + QPointF(1.5, 5.5) * unit, QSizeF(9.0, 5.5) * unit), unit, unit);
 
-    painter->setBrush(glyphColor);
-    painter->drawRoundedRect(body, unit, unit);
-
-    QPen shacklePen(glyphColor, 1.5 * unit);
-    shacklePen.setCapStyle(Qt::FlatCap);
-    painter->setPen(shacklePen);
+    QPen lockPen(viewColors.lockBadge, 2.0 * unit);
+    lockPen.setCapStyle(Qt::RoundCap);
+    lockPen.setJoinStyle(Qt::RoundJoin);
+    painter->setPen(lockPen);
     painter->setBrush(Qt::NoBrush);
-    QPainterPath shacklePath;
-    shacklePath.moveTo(shackle.left(), body.top());
-    shacklePath.lineTo(shackle.left(), shackle.center().y());
-    shacklePath.arcTo(QRectF(shackle.left(), shackle.top(), shackle.width(), shackle.width()), 180.0, -180.0);
-    shacklePath.lineTo(shackle.right(), body.top());
-    painter->drawPath(shacklePath);
+    painter->drawPath(lockPath);
 }
 
 void PDFWidgetAnnotationManager::setReadOnly(bool readOnly)
@@ -6942,8 +5925,7 @@ bool PDFWidgetAnnotationManager::isInteractionAt(QPoint widgetPos, Qt::KeyboardM
     }
 
     // Selectable annotation (also a cycling by Alt). A plain press on a link, which is
-    // followed (setLinksSelectable), is no interaction of the selection - the tool
-    // decides about the links (PDFSelectTextTool::setLinksClickable)
+    // followed, is no interaction of the selection
     const std::vector<const PageAnnotation*> selectableAnnotations = findSelectableAnnotations(widgetPos, nullptr);
     if (!selectableAnnotations.empty())
     {

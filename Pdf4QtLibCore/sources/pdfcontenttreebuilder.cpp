@@ -110,7 +110,6 @@ public:
     QString error;                          ///< Why it does not
     PDFContentContainerKey key;
     const PDFPage* page = nullptr;          ///< Kind::Page: the page
-    const PDFStream* stream = nullptr;      ///< Kind::Form, Kind::PatternCell: the stream
     bool isUncoloredPatternCell = false;    ///< Kind::PatternCell: the pattern is uncolored (/PaintType 2), its cell specifies no color
     std::vector<Stream> streams;           ///< The streams of the content in their order (a page: the items of /Contents)
     bool isReadOnly = false;                ///< A stream cannot be decoded, /Contents is neither a stream nor an array, or the content is larger than MAXIMUM_CONTENT_SIZE
@@ -288,7 +287,6 @@ PDFContentTreeBuilderSource PDFContentTreeBuilderSource::readUnchecked(const PDF
                 source.isUncoloredPatternCell = paintType == PDFInteger(PDFTilingPattern::PaintType::Uncolored);
             }
 
-            source.stream = stream;
             source.addStream(document, object, decodedStreams);
             source.resources = dictionary->get("Resources");
             if (document->getObject(source.resources).isNull())
@@ -4750,7 +4748,7 @@ PDFContentBuildResult PDFContentTreeBuilder::build(const PDFDocument* document,
 
     if (progress)
     {
-        progress->start(1, ProgressStartupInfo());
+        progress->start(1);
     }
 
     PDFContentTreeBuilderProcessor processor(&source, page, document, context, options, control);

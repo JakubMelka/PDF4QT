@@ -72,7 +72,8 @@ public:
     quint64 getSerial() const { return m_serial; }
 
     /// The motion of the user interface (busy indicators, delayed hover effects)
-    /// is reduced. It is set by the application from its settings.
+    /// is reduced: "Animation effects" of Windows are off when the program starts
+    /// (the constructor reads it); setReducedMotion is for the gallery and the tests
     bool isReducedMotion() const { return m_reducedMotion; }
     void setReducedMotion(bool reducedMotion);
 

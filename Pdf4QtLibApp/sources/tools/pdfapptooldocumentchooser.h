@@ -261,9 +261,6 @@ private:
     using BaseClass = QWidget;
 
 public:
-    /// Least number of inputs of Merge (two, 551:149074); the chooser takes the rules of its tool
-    /// (getInputRules, K41)
-    static constexpr int MINIMUM_INPUTS = 2;
 
     /// The rules of the inputs of a tool (PDFDocumentToolGUI::getInputRules of its GUI, made only
     /// for them and deleted at once; a tool without a GUI has the defaults)
@@ -272,9 +269,6 @@ public:
     /// The reason of an input of a kind, which the tool does not take ("Interleave Pages needs PDF
     /// files", K29), empty when it takes both kinds
     static QString getUnsupportedReason(const QString& toolId, const PDFAppToolInputRules& rules);
-
-    /// The rules of the chooser
-    const PDFAppToolInputRules& getRules() const { return m_rules; }
 
     /// \param context Context of the application
     /// \param toolId Id of the tool
@@ -293,7 +287,6 @@ public:
 
     PDFLabel* getDocumentGroupLabel() const { return m_documentGroupLabel.data(); }
     PDFLabel* getFileGroupLabel() const { return m_fileGroupLabel.data(); }
-    QPushButton* getAddFilesButton() const { return m_addFilesButton.data(); }
     PDFAppDropZone* getDropZone() const { return m_dropZone.data(); }
     PDFLabel* getSummaryLabel() const { return m_summaryLabel.data(); }
     QPushButton* getOpenToolButton() const { return m_openToolButton.data(); }

@@ -35,7 +35,6 @@
 
 #include <vector>
 
-class QHBoxLayout;
 class QVBoxLayout;
 
 namespace pdf

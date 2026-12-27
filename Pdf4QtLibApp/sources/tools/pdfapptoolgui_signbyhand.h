@@ -37,7 +37,7 @@ class PDFMessageBox;
 
 /// The GUI of Sign by Hand (plan of step 6 of phase 2, 2.3, 4.5, K6.2, K6.3, K6.10, R6-24; package P4
 /// implements it; Figma 435:8619 ... 435:10812): the drawing of PDFAppToolDrawingPart over the pages of
-/// the document (the toolbar Text label, Freehand curve, SVG image…, Accept mark, Reject mark, Dot, the
+/// the document (the toolbar Text label, Freehand curve, Image…, Accept mark, Reject mark, Dot, the
 /// menus Shapes and Arrange, Clear All; the list of the elements by pages, Style), Undo of the drawing,
 /// the question at the close (435:10500 "Discard the drawing?") and the result dialog of a changed
 /// document (Keep in this tab preselected, Then continue with). The confirmation is Apply to Pages.

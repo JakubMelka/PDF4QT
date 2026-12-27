@@ -107,11 +107,7 @@ public:
     /// this function call.
     PDFDocument takeOptimizedDocument() { return PDFDocument(qMove(m_storage), PDFVersion(2, 0), QByteArray()); }
 
-    OptimizationFlags getFlags() const;
-    void setFlags(OptimizationFlags flags);
-
 signals:
-    void optimizationStarted();
     void optimizationProgress(QString progressText);
     void optimizationFinished();
 

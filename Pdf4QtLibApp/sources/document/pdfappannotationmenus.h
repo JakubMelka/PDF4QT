@@ -41,7 +41,7 @@ class PDFAppDocumentView;
 
 /// Context menus of the annotations on the page (Figma 1019:18817 single,
 /// 1019:19473 multiple with Align, 1019:20171 the chooser of overlapping
-/// annotations, 1026:21995 hidden annotations and replies; note 1030:161012):
+/// annotations; note 1030:161012; the hidden annotations and the replies have the menu of the panel Notes):
 /// built from a PDFAnnotationMenuRequest of the engine (E4). The items run the
 /// commands of package B from the event loop (a command may open a dialog or delete
 /// the tab); the items of a point, a part or a callout line call the engine.
@@ -106,7 +106,6 @@ private:
     QAction* addOperation(QMenu* menu, const QString& id, const QString& text, const QString& iconName, QAction* before = nullptr);
     void addSection(QMenu* menu, const QString& text);
     void fillSelectionMenu(QMenu* menu, const PDFAnnotationMenuRequest& request, PDFObjectReference annotation, bool isChooser);
-    void fillUnselectableMenu(QMenu* menu, const PDFAnnotationMenuRequest& request);
     void fillChooserMenu(QMenu* menu, const PDFAnnotationMenuRequest& request);
     void fillEngineItems(QMenu* menu, const PDFAnnotationMenuRequest& request);
     QMenu* createRotateMenu(QMenu* parent, PDFObjectReference annotation, bool isEnabled);

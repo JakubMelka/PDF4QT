@@ -145,8 +145,7 @@ public:
 // ------------------------------------------------------------ PDFAppPanelMenuItem
 
 PDFAppPanelMenuItem::PDFAppPanelMenuItem(const QString& iconName, QWidget* parent) :
-    BaseClass(parent),
-    m_iconName(iconName)
+    BaseClass(parent)
 {
     setFocusPolicy(Qt::TabFocus);
     setAttribute(Qt::WA_Hover, true);

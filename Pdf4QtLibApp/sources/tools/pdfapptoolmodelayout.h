@@ -98,12 +98,9 @@ public:
     /// widgets, so the order of the keyboard focus stays the order of the places)
     PDFAppDocumentStatusBar* createStatusBar(QBoxLayout* hostLayout);
 
-    QWidget* getHost() const { return m_host.data(); }
     QStackedWidget* getToolbarStack() const { return m_toolbarStack.data(); }
-    QHBoxLayout* getBodyLayout() const { return m_bodyLayout.data(); }
     QSplitter* getSplitter() const { return m_splitter.data(); }
     QWidget* getCanvasArea() const { return m_canvasArea.data(); }
-    QStackedLayout* getCanvasLayout() const { return m_canvasLayout.data(); }
     PDFAppDocumentStatusBar* getStatusBar() const { return m_statusBar.data(); }
 
     /// Base widgets shown outside of the mode and in the place of a missing part. The
@@ -113,9 +110,6 @@ public:
     void setBaseToolbar(QWidget* toolbar);
     void setBaseLeftWidget(QWidget* leftWidget);
     void setBaseCanvas(QWidget* canvas);
-    QWidget* getBaseToolbar() const { return m_baseToolbar.data(); }
-    QWidget* getBaseLeftWidget() const { return m_baseLeftWidget.data(); }
-    QWidget* getBaseCanvas() const { return m_baseCanvas.data(); }
 
     /// Puts the widget parts into their places (the undo target is the owner's). The left
     /// panel starts with DEFAULT_LEFT_WIDTH and replaces the base left widget, which the
@@ -205,7 +199,6 @@ public:
     /// band shows the canvas area (bg/track), the info bars keep their place below the toolbar. 0 =
     /// none (the default). The function emits nothing.
     void setCanvasTopInset(int inset);
-    int getCanvasTopInset() const { return m_canvasTopInset; }
 
     /// The layout, whose canvas area is \p canvasArea (a child of an ancestor widget of the area),
     /// nullptr = none

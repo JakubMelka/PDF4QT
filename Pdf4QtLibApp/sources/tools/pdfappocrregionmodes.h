@@ -103,7 +103,6 @@ public:
     /// The page and the type of the next activation
     void setTarget(PDFInteger pageIndex, PDFOCRRegionType type);
     PDFInteger getPageIndex() const { return m_pageIndex; }
-    PDFOCRRegionType getType() const { return m_type; }
 
     /// A band is dragged
     bool isDrawing() const { return m_start.has_value(); }

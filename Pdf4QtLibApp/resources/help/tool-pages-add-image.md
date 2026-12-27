@@ -47,7 +47,7 @@ Above the preview, **Fit** shows each new page whole and **100 %** in its real s
 
 ### What happens to the document
 
-- Your picture files are not changed. A JPEG photo is put into the document as it is, without a loss of quality.
+- Your picture files are not changed. A JPEG photo is put into the document without a loss of quality. Its hidden data – the place and the time it was taken, the phone – are left out.
 - The document keeps its bookmarks, links, form fields and password.
 - A signed document stays signed: the new pages are added after the signed part of the file. A certified document can be saved only as a copy without its signatures, see [When only a copy can be saved](/help/tools#when-only-a-copy-can-be-saved).
 - A document declared as PDF/A stays declared so; the result says that the new pages were not checked.

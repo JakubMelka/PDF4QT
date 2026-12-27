@@ -783,7 +783,7 @@ public:
     /// state of the command from isVisible / isEnabled of this entry, handleApplicationCommand
     /// runs trigger (queued, as triggerAction). A command answered by no entry (and not by the
     /// active tool) is not handled: the application acts as without the tool ("hidden, not
-    /// disabled"). The rules (PDFAppEditContentKeyTable::checkApplicationCommands): a command is
+    /// disabled"). The rules (EditContentKeyCheck::checkApplicationCommands of the tests): a command is
     /// answered by one entry at most; never edit.undo, edit.redo, file.save, file.saveAs (the shell
     /// answers them); and the entry does not take a shortcut of a command it answers as its own key
     /// - a Window / Document shortcut (Ctrl+F) is delivered by the application, a Canvas one
@@ -1046,44 +1046,6 @@ public:
     /// The rows of the registry: the tools in their order, then the actions in the order of
     /// their registration
     static std::vector<PDFAppEditContentKeyRow> getRows(const PDFAppEditContentRegistry& registry);
-
-    /// Unmodified keys of the canvas, which the view and the active tool handle themselves and no
-    /// entry may take (P of Preview is an action; the arrows, Enter,
-    /// Delete, Backspace, Tab belong to the tools)
-    static std::vector<QKeySequence> getReservedCanvasKeys();
-
-    /// Shortcuts, which the shell handles while the tool is open, and no entry may take: Esc,
-    /// Ctrl+Return and Ctrl+Enter (PDFDocumentToolShell)
-    static std::vector<QKeySequence> getShellKeys();
-
-    /// The problems of the rows: an empty key, a key of more than one combination, a key used
-    /// twice in one scope, a key of the scope Canvas with a modifier other than Shift or a
-    /// reserved canvas key, a key of the scope Tool without Ctrl or Alt (except the function
-    /// keys), a key of getShellKeys or of \p applicationShortcuts (the default shortcuts of the
-    /// commands of the application, which act in the whole window: PDFAppCommandRegistry).
-    /// Empty = the table is valid. The texts are for a test log (English, not translated).
-    static QStringList check(const std::vector<PDFAppEditContentKeyRow>& rows, const std::vector<QKeySequence>& applicationShortcuts);
-
-    /// The problems of the application commands answered by the action entries of the registry
-    /// (PDFAppEditContentActionEntry::getApplicationCommandIds): a command, which is not in
-    /// \p commandShortcuts (the shortcuts of every command of the application, of every scope:
-    /// PDFAppCommandRegistry, the default and the alternate ones), a command answered by two entries,
-    /// a command of the shell (edit.undo, edit.redo, file.save, file.saveAs), and a key of an entry
-    /// (of either scope), which is a shortcut of a command the entry answers. Empty = valid. English
-    /// texts for a test log.
-    static QStringList checkApplicationCommands(const PDFAppEditContentRegistry& registry, const std::map<QString, std::vector<QKeySequence>>& commandShortcuts);
-
-    /// The canvas keys of the registry (the keys of the tool entries and the keys of the scope
-    /// Canvas of the action entries), which equal a shortcut of the scope Canvas of a command of
-    /// the application, which an action entry of the registry answers (R6-6): on the canvas of
-    /// the tool the key of the registry wins (the view asks the keys of the tool entries and the
-    /// canvas keys of the registry before the Canvas-scope commands of the application), so the
-    /// command is reachable there only by the menu, the status bar and MCP. Every such key is
-    /// reported; a test accepts only the ones the plan decided (P = Preview over view.fitPage).
-    /// \p canvasCommandShortcuts are the shortcuts of the commands of
-    /// the scope Canvas (default and alternate ones, PDFAppCommandRegistry); a command no entry
-    /// answers is no conflict (its key never reaches the tool canvas). English texts for a test log.
-    static QStringList checkCanvasKeys(const PDFAppEditContentRegistry& registry, const std::map<QString, std::vector<QKeySequence>>& canvasCommandShortcuts);
 
     /// The commands of the application, which the shell of the tool answers itself and no entry
     /// may answer: edit.undo, edit.redo (the own undo target of the tool), file.save, file.saveAs

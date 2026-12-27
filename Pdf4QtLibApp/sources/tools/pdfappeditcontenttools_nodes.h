@@ -101,10 +101,6 @@ public:
     /// Moves a node with its control points
     void moveNode(size_t index, const QPointF& point);
 
-    /// Sets a control point of a node (\p isOut: the outgoing one); \p isMirrored: the other control point goes to the
-    /// mirror of it (a smooth node stays smooth; Alt breaks it)
-    void setControlPoint(size_t index, bool isOut, const QPointF& point, bool isMirrored);
-
     /// A corner: both control points at the point
     void setCorner(size_t index);
 
@@ -178,7 +174,7 @@ public:
     virtual QString getModeIconName() const override;
     virtual PDFAppEditContentToolSelectionInfo getSelectionInfo() const override;
     virtual QCursor getCursor(const QPointF& scenePoint) const override;
-    virtual void paint(QPainter* painter, const PDFAppEditContentToolPaintContext& paintContext) const override;
+    virtual void paint(QPainter* painter) const override;
     virtual QRectF getPreviewRectangle(qreal pixelSize) const override;
     virtual void modelChanged(const PDFContentChange& change) override;
     virtual void selectionChanged() override;
@@ -273,7 +269,6 @@ private:
     bool m_isDragged = false;
     bool m_isExecuting = false;
     QPointF m_pressPoint;
-    QPointF m_currentPoint;
     Qt::KeyboardModifiers m_modifiers = Qt::NoModifier;
     PDFAppEditContentNodePath m_dragStart;          ///< The nodes at the press of a drag
 };

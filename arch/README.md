@@ -4,7 +4,7 @@ High-level documentation: the modules, the main flows of data and threads, and w
 
 | File | Content |
 | --- | --- |
-| [build.md](build.md) | Configuration, precompiled headers, moc, the trees of the development machine |
+| [build.md](build.md) | Configuration, precompiled headers, moc, the packages of Windows, the icon, the trees of the development machine |
 | [checks.md](checks.md) | Who runs which check; ASan / UBSan, valgrind, TSan / helgrind / drd, coverage |
 | [tests.md](tests.md) | One row per test executable, facts needed to run them |
 | [layering.md](layering.md) | Modules, data and threads, the new application, the MCP library |
@@ -14,5 +14,4 @@ High-level documentation: the modules, the main flows of data and threads, and w
 | [ocr.md](ocr.md) | OCR core, engine, text layer, models |
 | [scanner.md](scanner.md) | Scan to PDF: the library of the scanners, threads, why no system window can open |
 | [fluent-style.md](fluent-style.md) | Style and components of the GUI overhaul, Qt pitfalls |
-| [plugins.md](plugins.md) | Plugins of the Editor |
 | [conventions.md](conventions.md) | Details and reasons of the conventions |

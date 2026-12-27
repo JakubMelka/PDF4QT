@@ -714,23 +714,6 @@ public:
     virtual void* openStore() const override;
 };
 
-/// A store in the memory of the process (PDFPersonalCertificateStore::createMemoryStore); it owns the
-/// handle of the store, the copies of openStore are duplicates of it
-class PDFMemoryPersonalCertificateStore : public PDFPersonalCertificateStore
-{
-public:
-    explicit PDFMemoryPersonalCertificateStore(void* store) : m_store(store) { }
-    virtual ~PDFMemoryPersonalCertificateStore() override;
-
-    PDFMemoryPersonalCertificateStore(const PDFMemoryPersonalCertificateStore&) = delete;
-    PDFMemoryPersonalCertificateStore& operator=(const PDFMemoryPersonalCertificateStore&) = delete;
-
-    virtual void* openStore() const override;
-
-private:
-    void* m_store = nullptr;
-};
-
 /// The injected store of PDFPersonalCertificateStore::setStore
 class PDFPersonalCertificateStoreHelper
 {
@@ -784,59 +767,6 @@ void* pdf::PDFSystemPersonalCertificateStore::openStore() const
     // Read only: nothing of the store of the user is ever changed
     return CertOpenStore(CERT_STORE_PROV_SYSTEM, 0, NULL, CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_READONLY_FLAG | CERT_STORE_OPEN_EXISTING_FLAG, L"MY");
 #else
-    return nullptr;
-#endif
-}
-
-pdf::PDFMemoryPersonalCertificateStore::~PDFMemoryPersonalCertificateStore()
-{
-#ifdef Q_OS_WIN
-    if (m_store)
-    {
-        CertCloseStore(static_cast<HCERTSTORE>(m_store), 0);
-    }
-#endif
-}
-
-void* pdf::PDFMemoryPersonalCertificateStore::openStore() const
-{
-#ifdef Q_OS_WIN
-    return m_store ? CertDuplicateStore(static_cast<HCERTSTORE>(m_store)) : nullptr;
-#else
-    return nullptr;
-#endif
-}
-
-std::shared_ptr<const pdf::PDFPersonalCertificateStore> pdf::PDFPersonalCertificateStore::createMemoryStore(const QByteArray& pkcs12, const QByteArray& password)
-{
-#ifdef Q_OS_WIN
-    if (pkcs12.isEmpty() || pkcs12.size() > 1024 * 1024)
-    {
-        return nullptr;
-    }
-
-    QString passwordText = QString::fromUtf8(password);
-    std::wstring passwordWide = passwordText.toStdWString();
-    PDFSecureMemory::clear(passwordText);
-
-    CRYPT_DATA_BLOB blob = { };
-    blob.cbData = DWORD(pkcs12.size());
-    blob.pbData = reinterpret_cast<BYTE*>(const_cast<char*>(pkcs12.constData()));
-
-    // PKCS12_NO_PERSIST_KEY: the keys live only in the memory of this process (no key container, the
-    // store of the machine is never touched)
-    HCERTSTORE store = PFXImportCertStore(&blob, passwordWide.c_str(), PKCS12_NO_PERSIST_KEY | PKCS12_ALWAYS_CNG_KSP);
-    PDFSecureMemory::clear(passwordWide.data(), passwordWide.size() * sizeof(wchar_t));
-
-    if (!store)
-    {
-        return nullptr;
-    }
-
-    return std::make_shared<const PDFMemoryPersonalCertificateStore>(store);
-#else
-    Q_UNUSED(pkcs12);
-    Q_UNUSED(password);
     return nullptr;
 #endif
 }

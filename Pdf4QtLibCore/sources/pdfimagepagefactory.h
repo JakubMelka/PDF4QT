@@ -102,7 +102,7 @@ public:
 
     bool operator==(const PDFImagePageLayout&) const = default;
 
-    /// The layout of the image pages of today (Merge, PageMaster): the part \p imageClip of the
+    /// The layout of the image pages of Merge: the part \p imageClip of the
     /// image fills the whole page of \p stretchedPageSize (empty = by the resolution of the
     /// image); the orientation keeps the given size
     static PDFImagePageLayout createStretched(QSizeF stretchedPageSize, QRectF imageClip);
@@ -138,13 +138,13 @@ public:
 };
 
 /// Pages made of images (plan of step 2 of phase 2, 5.3, R15, owner answer Q6): the one
-/// place, which turns an image file into a page. Merge and the old PageMaster use it,
-/// Images to PDF and Add Image as Page will add a layout on the page.
+/// place, which turns an image file into a page. Merge uses it, Images to PDF and Add Image
+/// as Page add a layout on the page.
 ///
 ///  - Every format of QImageReader; the first frame of an animated image, every frame of
 ///    a multi-page TIFF (at most MAXIMUM_FRAME_COUNT). A frame, whose header has more pixels
 ///    than MAXIMUM_PIXEL_COUNT, is refused before it is decoded, and Qt decodes under its
-///    allocation limit (SECURITY_TODO 2); an already decoded image (the clipboard, PageMaster)
+///    allocation limit (SECURITY_TODO 2); an already decoded image (the clipboard)
 ///    has the same limit of its pixels. A frame waiting for its page is compacted (coded,
 ///    its pixels freed); the frames of a file are read by one reader (readFrames).
 ///  - The size of the page by the resolution of the image (Q6): pixels / dpi x 72 points.
@@ -152,9 +152,10 @@ public:
 ///    72 to 2400 dpi, is 300 dpi. A page side out of 3 to 14 400 points is scaled into the
 ///    limits keeping the aspect ratio (no /UserUnit).
 ///  - The orientation of EXIF is applied (QImageReader::setAutoTransform).
-///  - A JPEG (DCTDecode, ISO 32000-2, 7.4.8) is written with its bytes unchanged: Gray,
-///    RGB or CMYK, an Adobe CMYK (APP14) with /Decode [1 0 1 0 1 0 1 0]; the orientation
-///    of EXIF is then the matrix of the page content. Another image is coded losslessly
+///  - A JPEG (DCTDecode, ISO 32000-2, 7.4.8) is written with its own coding, without a loss:
+///    Gray, RGB or CMYK, an Adobe CMYK (APP14) with /Decode [1 0 1 0 1 0 1 0]; the orientation
+///    of EXIF is then the matrix of the page content. Its hidden data (EXIF with the place and
+///    the device, XMP, IPTC, comments, previews) are left out. Another image is coded losslessly
 ///    (Flate with the PNG predictor, PDFImage::createStreamFromImage), 16 bits become 8,
 ///    the alpha channel becomes a soft mask /SMask (11.6.5.3).
 ///  - An ICC profile of the image (QColorSpace::iccProfile) with the number of the
@@ -213,7 +214,7 @@ public:
         PDFObject codedImage;               ///< The samples coded by compact (a stream of the image XObject without its color space); null = not coded
         PDFObject codedMask;                ///< The soft mask coded by compact (a stream); null = none
         int codedComponents = 0;            ///< Components of the coded samples (1 or 3)
-        QByteArray jpegData;                ///< Bytes of a JPEG written unchanged (empty = \p image is coded)
+        QByteArray jpegData;                ///< Bytes of a JPEG with its own coding, without its hidden data (empty = \p image is coded)
         QSize jpegSize;                     ///< Pixels of the JPEG as they are stored
         int jpegComponents = 0;             ///< Components of the JPEG (1, 3, 4)
         bool isAdobeCmyk = false;           ///< A JPEG with Adobe APP14 and four components (inverted samples)
@@ -245,7 +246,7 @@ public:
     static bool readFrames(const QByteArray& data, const QByteArray& format, const std::vector<int>& frameIndices, double dotsPerInch,
                            const PDFOperationControl* control, std::vector<Frame>* frames, QString* errorMessage);
 
-    /// A frame of a decoded image (the clipboard, PageMaster); its resolution is the one of an
+    /// A frame of a decoded image (the clipboard); its resolution is the one of an
     /// image without it, unless \p dotsPerInch is valid
     static std::optional<Frame> createFrame(const QImage& image, double dotsPerInch, QString* errorMessage);
 

@@ -43,14 +43,12 @@ class QListView;
 namespace pdf
 {
 
-class PDFAppSettingControl;
 class PDFAppThumbnailListView;
 class PDFAppThumbnailScheduler;
 class PDFAppThumbnailsModel;
 class PDFAppToolParameterModel;
 class PDFDocumentToolRunner;
 class PDFTextLink;
-class PDFThumbnailDelegate;
 
 /// A number of an Integer or Real parameter in a toolbar (component Toolbar field: "12 pages per
 /// file" 383:3315 M13, "10 MB" 383:7775): the value Semi Bold 13 and its suffix, no arrows, as
@@ -99,8 +97,7 @@ public:
     /// Roles of a row
     enum Role
     {
-        NumberRole = Qt::UserRole + 1,  ///< QString: "2.1"
-        LevelRole,                      ///< int: 0 = top level
+        LevelRole = Qt::UserRole + 1,   ///< int: 0 = top level
         PageTextRole                    ///< QString: "p. 8", empty for a bookmark without a page
     };
 
@@ -130,7 +127,6 @@ public:
 
 private:
     std::vector<PDFOutlineBreakPoints::Bookmark> m_bookmarks;
-    std::vector<QString> m_numbers;
     std::vector<char> m_checked;
 };
 

@@ -54,7 +54,6 @@ namespace pdf
 {
 
 class PDFAppPageNumberOverlay;
-class PDFAppParagraph;
 class PDFAppSettingControl;
 class PDFAppToolCallout;
 class PDFAppToolPageCanvas;
@@ -112,7 +111,6 @@ public:
 
     /// The chosen position (no signal); an empty or a custom position chooses no cell
     void setPosition(const QString& position);
-    const QString& getPosition() const { return m_position; }
 
     /// The cell of the keyboard and the cell under the pointer (-1 = none)
     int getFocusIndex() const { return m_focusIndex; }
@@ -305,7 +303,6 @@ public:
     PDFLabel* getPreviewLabel() const { return m_previewText; }
     PDFLabel* getPreviewCaption() const { return m_previewCaption; }
     PDFKeyValueList* getSummary() const { return m_summary; }
-    PDFAppToolCallout* getErrorCallout() const { return m_errorCallout; }
     PDFAppToolPageCanvas* getCanvas() const { return m_canvas; }
     PDFAppPageNumberOverlay* getOverlay() const { return m_overlay; }
     PDFAppToolCallout* getEmptyCallout() const { return m_emptyCallout; }
@@ -380,7 +377,6 @@ private:
     std::vector<QPointer<PDFTileRow>> m_formatRows;
     QPointer<QToolButton> m_positionButton;
     QPointer<PDFAppPageNumberPositionPanel> m_positionPanel;
-    QPointer<QButtonGroup> m_alignmentGroup;
     std::map<QString, QPointer<QToolButton>> m_alignmentButtons;
 
     // Left panel

@@ -152,10 +152,6 @@ public:
     /// The confirmation of Sign with Certificate (the list of the certificates in the signing mode)
     bool isSigning() const { return m_isSigning; }
 
-    /// The tools, whose confirmation this dialog is (the four tools of the encryption without Remove
-    /// Password, Sign with Certificate)
-    static bool isSupported(const QString& toolId);
-
     /// The call has ended without the user: the dialog ends Withdrawn and closes (deleteLater)
     void withdraw();
 
@@ -241,7 +237,6 @@ private:
     void finish(Outcome outcome);
 
     QPointer<PDFAppContext> m_context;
-    QString m_toolId;
     QVariantMap m_parameters;
     std::optional<PDFDocumentToolEncryption::Mode> m_mode;
     bool m_isSigning = false;               ///< Sign with Certificate (the list in the signing mode)

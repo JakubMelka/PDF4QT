@@ -179,7 +179,6 @@ public:
 
     /// Folder and current file of the logs (About), empty in the portable mode
     QString getLogDirectory() const;
-    QString getLogFile() const;
 
     /// Applies the color scheme of the settings (or of the system for Auto)
     void applyColorScheme();

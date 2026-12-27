@@ -77,7 +77,7 @@ class PDFAppEditContentRegistry;
 ///
 /// Threads and ownership: a child of the context (created by its service entry, deleted by the context). GUI thread.
 /// It holds the context by QPointer and connects to the context, its options, its selection, its controller and its
-/// session by PDFDeferredDeletion::connect. Emits guidesChanged last; a query emits nothing.
+/// session by PDFDeferredDeletion::connect. It emits nothing.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentSnapping : public PDFAppEditContentSnapService
 {
     Q_OBJECT
@@ -125,15 +125,14 @@ public:
     std::vector<PDFReal> getGuides(Qt::Orientation orientation) const;
 
     /// Adds a guide to the shown page. \returns its index, -1 = refused (no page, a position, which is not finite, or
-    /// MAXIMUM_GUIDES guides of the direction). Emits guidesChanged last.
+    /// MAXIMUM_GUIDES guides of the direction)
     int addGuide(Qt::Orientation orientation, PDFReal position);
 
-    /// Moves / removes the guide of the index (nothing for an index out of range). Emit guidesChanged last.
-    void moveGuide(Qt::Orientation orientation, int index, PDFReal position);
+    /// Removes the guide of the index (nothing for an index out of range)
     void removeGuide(Qt::Orientation orientation, int index);
 
     /// Moves the guide of the index of the page \p pageIndex (the page of a drag, which the shown page may not be any
-    /// more: a drag ended by a change of the page puts the guide of its own page back). Emits guidesChanged last.
+    /// more: a drag ended by a change of the page puts the guide of its own page back)
     void moveGuide(PDFInteger pageIndex, Qt::Orientation orientation, int index, PDFReal position);
 
     /// The guide of the shown page nearest to the point within the tolerance (units of the page): its direction and
@@ -154,10 +153,6 @@ public:
     /// The index of the last query (nullptr before the first one) and how many times an index was built
     const PDFContentSnapIndex* getIndex() const { return m_index.get(); }
     int getIndexBuildCount() const { return m_indexBuildCount; }
-
-Q_SIGNALS:
-    /// A guide was added, moved or removed, or the shown page changed (the rulers and the status follow)
-    void guidesChanged();
 
 private:
     /// The guides of a page

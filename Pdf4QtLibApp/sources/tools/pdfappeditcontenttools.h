@@ -73,14 +73,6 @@ public:
     QVariant argument;                  ///< A value of the tool (the eyedropper: "fill" / "stroke", the row its button is in)
 };
 
-/// What a tool gets to paint its preview with
-class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentToolPaintContext
-{
-public:
-    qreal pixelSize = 1.0;      ///< The size of a pixel of the view in the units of the scene (a line of 1 px on the screen has this width)
-    bool isFocused = false;     ///< The canvas has the keyboard focus
-};
-
 /// Stage E3: what the card Selection shows for the state of the active tool instead of the description of the
 /// selection (PDFAppEditContentTool::getSelectionInfo; the frames of row 4 and of the images: "New rectangle",
 /// "Path - editing nodes", "New clipping path", "Image - cropping", "New image"). A plain value of translated
@@ -262,7 +254,7 @@ public:
 
     /// Paints the preview of the tool in the coordinates of the scene (see the class). The
     /// painter state is saved and restored by the caller. Default: nothing.
-    virtual void paint(QPainter* painter, const PDFAppEditContentToolPaintContext& paintContext) const;
+    virtual void paint(QPainter* painter) const;
 
     /// The rectangle of the scene, which paint covers now (\p pixelSize: a pixel of the view in the
     /// units of the scene, for the widths of the pens); the scene repaints only the old and the new
@@ -471,9 +463,6 @@ Q_SIGNALS:
     /// The status text, the mode label, the cursor or the preview of the active tool may have changed
     void stateChanged();
 
-    /// setMultiple
-    void multipleChanged(bool isMultiple);
-
 protected:
     virtual void retire() override;
 
@@ -539,7 +528,7 @@ public:
     virtual bool isDragActive() const override;
     virtual QString getStatusText() const override;
     virtual QCursor getCursor(const QPointF& scenePoint) const override;
-    virtual void paint(QPainter* painter, const PDFAppEditContentToolPaintContext& paintContext) const override;
+    virtual void paint(QPainter* painter) const override;
     virtual QRectF getPreviewRectangle(qreal pixelSize) const override;
     virtual void modelChanged(const PDFContentChange& change) override;
     virtual void selectionChanged() override;

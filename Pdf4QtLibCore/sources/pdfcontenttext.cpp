@@ -495,7 +495,6 @@ void PDFContentTextModelBuilder::build(const PDFContentNodePointer& textObject)
                 wrap.node = child->getId();
                 wrap.tag = data.tag;
                 wrap.mcid = data.mcid;
-                wrap.optionalContent = data.optionalContent;
                 wrap.actualText = data.actualText;
                 m_model.m_wraps.push_back(std::move(wrap));
 
@@ -793,7 +792,6 @@ void PDFContentTextModelBuilder::processShow(const PDFContentNode& node)
             spacer.advance = origin->x();
             const PDFReal unit = Helper::GLYPH_UNIT * run.textState.fontSize * run.textState.horizontalScaling * Helper::PERCENT;
             spacer.adjustment = (unit != 0.0 && std::isfinite(unit)) ? -origin->x() / unit : 0.0;
-            spacer.sourceIndex = 0;
             m_model.m_items.push_back(std::move(spacer));
         }
     }
@@ -806,8 +804,6 @@ void PDFContentTextModelBuilder::processShow(const PDFContentNode& node)
 
         Item item;
         item.run = runIndex;
-        item.sourceShow = node.getId();
-        item.sourceIndex = index;
 
         if (textItem.kind == PDFContentTextItem::Kind::Glyph)
         {
@@ -1688,11 +1684,6 @@ PDFContentTextModel PDFContentTextModel::removed(size_t first, size_t count) con
     return result;
 }
 
-PDFContentTextModel PDFContentTextModel::inserted(size_t position, std::vector<PDFContentTextModelItem> items) const
-{
-    return inserted(position, std::move(items), false);
-}
-
 PDFContentTextModel PDFContentTextModel::inserted(size_t position, std::vector<PDFContentTextModelItem> items, bool isLineStart) const
 {
     PDFContentTextModel result = *this;
@@ -1765,93 +1756,6 @@ PDFContentTextModel PDFContentTextModel::withRun(PDFContentTextRun run, size_t* 
     return result;
 }
 
-PDFContentTextModel PDFContentTextModel::splitLine(size_t position) const
-{
-    PDFContentTextModel result = *this;
-    const std::optional<size_t> runIndex = getRunAt(position);
-    if (!runIndex)
-    {
-        return result;
-    }
-
-    if (result.m_items.empty())
-    {
-        result.m_items.push_back(PDFContentTextModelHelper::createLineMarker(*runIndex, m_startMatrix));
-        result.computeLines();
-        position = 1;
-    }
-
-    position = std::min(position, result.m_items.size());
-    const size_t lineIndex = result.getLineOfPosition(position);
-    const PDFContentTextLine line = result.m_lines[lineIndex];
-    const PDFReal leading = PDFContentTextModelHelper::getLeading(result.m_runs[*runIndex]);
-
-    bool isInvertible = false;
-    const QTransform inverseLine = line.matrix.inverted(&isInvertible);
-    if (!isInvertible)
-    {
-        return result;
-    }
-
-    const QTransform newLineStart = QTransform::fromTranslate(0.0, -leading) * line.matrix;
-    const QTransform objectMove = inverseLine * QTransform::fromTranslate(0.0, -leading) * line.matrix;
-    const size_t lineEnd = line.firstItem + line.itemCount;
-
-    // The lines behind move down by the leading
-    for (size_t i = lineEnd; i < result.m_items.size(); ++i)
-    {
-        result.m_items[i].textMatrix = result.m_items[i].textMatrix * objectMove;
-    }
-
-    if (position < lineEnd)
-    {
-        PDFContentTextModelHelper::moveBlock(result.m_items, position, lineEnd, newLineStart);
-
-        // R9-4: the new line begins after a hard line end
-        const bool isParagraphStart = result.m_items[position].isParagraphStart;
-        result.m_items[position].isParagraphStart = true;
-        if (position == line.firstItem)
-        {
-            // The line itself stays as an empty line (with the line end in front of it)
-            PDFContentTextModelItem marker = PDFContentTextModelHelper::createLineMarker(*runIndex, line.matrix);
-            marker.isParagraphStart = isParagraphStart;
-            result.m_items.insert(result.m_items.begin() + std::ptrdiff_t(position), std::move(marker));
-            for (PDFContentTextWrap& wrap : result.m_wraps)
-            {
-                if (wrap.firstItem >= position)
-                {
-                    wrap.firstItem += 1;
-                }
-                else if (wrap.firstItem + wrap.itemCount > position)
-                {
-                    wrap.itemCount += 1;
-                }
-            }
-        }
-    }
-    else
-    {
-        // Enter at the end of a line: a new empty line (after a hard line end, R9-4)
-        PDFContentTextModelItem marker = PDFContentTextModelHelper::createLineMarker(*runIndex, newLineStart);
-        marker.isParagraphStart = true;
-        result.m_items.insert(result.m_items.begin() + std::ptrdiff_t(lineEnd), std::move(marker));
-        for (PDFContentTextWrap& wrap : result.m_wraps)
-        {
-            if (wrap.firstItem > lineEnd || (wrap.firstItem == lineEnd && wrap.itemCount == 0))
-            {
-                wrap.firstItem += 1;
-            }
-            else if (wrap.firstItem + wrap.itemCount >= lineEnd && wrap.firstItem < lineEnd)
-            {
-                wrap.itemCount += 1;
-            }
-        }
-    }
-
-    result.computeLines();
-    return result;
-}
-
 PDFContentTextModel PDFContentTextModel::withRuns(std::vector<PDFContentTextRun> runs, const std::vector<size_t>& itemRuns) const
 {
     PDFContentTextModel result = *this;
@@ -1893,11 +1797,6 @@ PDFReal PDFContentTextModel::getBlockLeft(PDFReal width, int alignment) const
         return 0.0;
     }
     return -PDFContentTextModelHelper::getAlignmentOffset(width, lineWidth, alignment);
-}
-
-PDFContentTextModel PDFContentTextModel::wrapped(PDFReal width, int alignment) const
-{
-    return wrapped(width, alignment, getBlockLeft(width, alignment));
 }
 
 PDFContentTextModel PDFContentTextModel::wrapped(PDFReal width, int alignment, PDFReal left) const
@@ -2176,30 +2075,6 @@ PDFContentTextModel PDFContentTextModel::withLinePitch(const std::vector<size_t>
             result.m_items[i].textMatrix = result.m_items[i].textMatrix * move;
         }
         previousNew = lineNew;
-    }
-
-    result.computeLines();
-    return result;
-}
-
-PDFContentTextModel PDFContentTextModel::appended(const PDFContentTextModel& other, const QTransform& matrix) const
-{
-    PDFContentTextModel result = *this;
-    const size_t runOffset = result.m_runs.size();
-    const size_t itemOffset = result.m_items.size();
-
-    result.m_runs.insert(result.m_runs.end(), other.m_runs.cbegin(), other.m_runs.cend());
-    for (PDFContentTextModelItem item : other.m_items)
-    {
-        item.textMatrix = item.textMatrix * matrix;
-        item.run += runOffset;
-        result.m_items.push_back(std::move(item));
-    }
-
-    for (PDFContentTextWrap wrap : other.m_wraps)
-    {
-        wrap.firstItem += itemOffset;
-        result.m_wraps.push_back(std::move(wrap));
     }
 
     result.computeLines();

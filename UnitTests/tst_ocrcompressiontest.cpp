@@ -1298,7 +1298,7 @@ void OCRCompressionTest::unknownFilterNameShownByItsLetters()
 
 void OCRCompressionTest::otherCallersCompressAsBefore()
 {
-    // R12c-3: the compressor driven as PDFOCRApplyProcessor of "PdfTool ocr" and the old Editor drive it (their settings,
+    // R12c-3: the compressor driven as PDFOCRApplyProcessor of "PdfTool ocr" drives it (its settings,
     // keepsUnpreviewableImages off) compresses as before stage O4: an image of 90 megapixels by its dictionary is not
     // kept by the rule of the tool (which reports it as kept by its dictionary, nothing decoded) - the walk of the page
     // reads it as before and leaves it out of the report, as its 10 bytes of samples are too short for its size (no

@@ -67,8 +67,6 @@ public:
 
     explicit PDFAppPanelMenuItem(const QString& iconName, QWidget* parent = nullptr);
 
-    const QString& getIconName() const { return m_iconName; }
-
     /// Text of the shortcut at the trailing side (empty = none)
     const QString& getShortcutText() const { return m_shortcutText; }
     void setShortcutText(const QString& text);
@@ -82,7 +80,6 @@ protected:
     virtual bool event(QEvent* event) override;
 
 private:
-    QString m_iconName;
     QString m_shortcutText;
 };
 

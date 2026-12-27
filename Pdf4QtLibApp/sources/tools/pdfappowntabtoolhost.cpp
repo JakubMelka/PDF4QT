@@ -56,7 +56,6 @@ PDFAppToolTabView::PDFAppToolTabView(QWidget* parent) :
     // of the mode the canvas area is empty: its bg/track is drawn by the layout.
     m_layout = new PDFAppToolModeLayout(this, layout);
     connect(m_layout.data(), &PDFAppToolModeLayout::partDestroyed, this, &PDFAppToolTabView::onPartDestroyed);
-    connect(m_layout.data(), &PDFAppToolModeLayout::infoBarActionTriggered, this, &PDFAppToolTabView::infoBarActionTriggered);
 
     m_emptyCanvas = new QWidget(m_layout->getCanvasArea());
     m_emptyCanvas->setObjectName(QStringLiteral("emptyCanvas"));

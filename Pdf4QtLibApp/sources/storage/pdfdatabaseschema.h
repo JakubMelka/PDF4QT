@@ -103,9 +103,6 @@ public:
     /// Reads PRAGMA user_version (-1 on an error)
     static int readVersion(sqlite3* handle);
 
-    /// Name of the table of the change log (it has no triggers)
-    static constexpr const char* CHANGE_LOG_TABLE = "change_log";
-
     /// Internal state of the storage (key, value). It has no triggers:
     /// its changes are no notifications and Restore defaults never deletes it.
     static constexpr const char* MAINTENANCE_TABLE = "storage_maintenance";
@@ -121,11 +118,6 @@ public:
     /// Markers of the thumbnails being rendered (PDFRecentRepository::beginRendering).
     /// It has no triggers: a marker is no notification.
     static constexpr const char* THUMBNAIL_RENDERING_TABLE = "thumbnail_rendering";
-
-    /// Documents of the sessions of the windows (PDFSessionRepository). It has no triggers:
-    /// a running window stores its documents and pages continuously, that is no notification
-    /// (a change of the offered sessions is a change of the table session).
-    static constexpr const char* SESSION_DOCUMENT_TABLE = "session_document";
 
 private:
     static QByteArray createVersion1();

@@ -642,7 +642,6 @@ PDFOCRPartOutcome PDFOCRHeadlessRun::start(const PDFOCRHeadlessRequest& request)
     m_result = PDFOCRHeadlessResult();
     m_result.isSourceEncrypted = request.facts.isEncrypted;
     m_commit.reset();
-    m_exportTemporaryNames.clear();
     m_nextExport = 0;
     m_pendingReport.reset();
     m_applyOutcome.reset();
@@ -674,7 +673,6 @@ PDFOCRPartOutcome PDFOCRHeadlessRun::start(const PDFOCRHeadlessRequest& request)
     m_isRunning = true;
     m_isStopping = false;
     m_stage = Stage::Recognizing;
-    m_timer.start();
 
     QPointer<PDFOCRHeadlessRun> self(this);
     runtime->acquireRecognitionLease(this);
@@ -797,7 +795,6 @@ void PDFOCRHeadlessRun::abandon()
 
     // The holder of the files not committed removes them; a write in progress removes its own with its canceled work
     m_commit.reset();
-    m_exportTemporaryNames.clear();
     m_result = PDFOCRHeadlessResult();
     m_request = PDFOCRHeadlessRequest();
 
@@ -839,7 +836,6 @@ PDFOCRHeadlessProgress PDFOCRHeadlessRun::getProgress() const
         return progress;
     }
 
-    progress.elapsedMilliseconds = m_timer.isValid() ? m_timer.elapsed() : 0;
     if (m_run)
     {
         progress.run = m_run->getProgress();
@@ -1349,8 +1345,6 @@ void PDFOCRHeadlessRun::finish(PDFOCRHeadlessResult result)
     m_isStopping = false;
     m_stage = Stage::Idle;
     m_pendingReport.reset();
-    result.gate = PDFOCRHeadlessGate::None;
-    result.elapsedMilliseconds = m_timer.isValid() ? m_timer.elapsed() : 0;
     if (!result.outcome.isDone())
     {
         // Nothing of a run that did not end Done is in place: its holder removes the temporary files

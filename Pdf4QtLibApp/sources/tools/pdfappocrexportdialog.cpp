@@ -425,7 +425,6 @@ QPushButton* PDFAppOcrExportDialog::getExportButton() const { return m_exportBut
 QPushButton* PDFAppOcrExportDialog::getCancelButton() const { return m_cancelButton.data(); }
 PDFAppToolCallout* PDFAppOcrExportDialog::getEncryptedCallout() const { return m_encryptedCallout.data(); }
 PDFAppParagraph* PDFAppOcrExportDialog::getErrorText() const { return m_errorText.data(); }
-PDFAppParagraph* PDFAppOcrExportDialog::getFolderErrorText() const { return m_folderErrorText.data(); }
 PDFLabel* PDFAppOcrExportDialog::getProgressLabel() const { return m_progressLabel.data(); }
 
 QWidget* PDFAppOcrExportDialog::createScopeBlock()

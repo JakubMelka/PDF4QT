@@ -248,9 +248,11 @@ QString PDFOCRModelManager::getApplicationDataRoot()
 
     QString location = QDir::fromNativeSeparators(locations.front());
 
-    // All PDF4QT applications share the OCR data of the editor (the models downloaded
-    // in the editor are available in the command line tool and vice versa). Other
-    // hosts (for example the unit tests) keep their own application directory.
+    // All PDF4QT applications share the folder of the OCR data (the models downloaded
+    // in the application are available in the command line tool and vice versa). It has
+    // the name of the old Editor, so its users keep the models they have downloaded - the
+    // name must not be changed. Other hosts (for example the unit tests) keep their own
+    // application directory.
     static const QString SharedApplicationName = QStringLiteral("PDF4QT Editor");
     const QString applicationName = QCoreApplication::applicationName();
     if (QCoreApplication::organizationName() == QLatin1String("MelkaJ") &&
@@ -1273,25 +1275,6 @@ bool PDFOCRModelManager::isRuntimeSetInUse(const QString& setDirectory)
     return false;
 }
 
-QString PDFOCRModelManager::getLanguageWithoutImport(const QString& language, QString* importId) const
-{
-    const int index = language.indexOf(QChar('@'));
-    if (index == -1)
-    {
-        if (importId)
-        {
-            importId->clear();
-        }
-        return language;
-    }
-
-    if (importId)
-    {
-        *importId = language.mid(index + 1);
-    }
-    return language.left(index);
-}
-
 QStringList PDFOCRModelManager::getMissingModels(const QString& engineId, const QStringList& languages, PDFOCRModelProfile profile) const
 {
     QStringList missing;
@@ -1725,16 +1708,6 @@ void PDFOCRModelManager::setNetworkAccessManager(QNetworkAccessManager* manager)
         m_ownsNetworkAccessManager = false;
     }
     m_networkAccessManager = manager;
-}
-
-QString PDFOCRModelManager::getBuiltInSetId(const QString& engineId) const
-{
-    QFile manifestFile(m_builtInDirectory + QStringLiteral("/") + sanitizeIdentifier(engineId) + QStringLiteral("/fast/manifest.json"));
-    if (manifestFile.open(QFile::ReadOnly))
-    {
-        return QJsonDocument::fromJson(manifestFile.readAll()).object().value(QStringLiteral("setId")).toString();
-    }
-    return QString();
 }
 
 void PDFOCRModelManager::setMaximumParallelDownloads(int count)

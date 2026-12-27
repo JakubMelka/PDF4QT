@@ -143,13 +143,6 @@ public:
     bool isKeepZoom() const { return m_keepZoom; }
     void setKeepZoom(bool keepZoom) { m_keepZoom = keepZoom; }
 
-    /// Link area of the step 2
-    PDFInteger getLinkPageIndex() const { return m_linkPageIndex; }
-    const QRectF& getLinkRectangle() const { return m_linkRectangle; }
-
-    /// Sets the link area as if it was drawn (the step 2 starts)
-    void setLinkArea(PDFInteger pageIndex, const QRectF& rectangle);
-
     /// Picks the target as if the user clicked (\p point) or drew the area
     /// (\p rectangle, Area only) on the page
     void pickTarget(PDFInteger pageIndex, const QPointF& point, const QRectF& rectangle);

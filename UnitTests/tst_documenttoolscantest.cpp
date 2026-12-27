@@ -83,7 +83,7 @@ class ScanToolProgress : public pdf::PDFProgressSink, public pdf::PDFOperationCo
 public:
     explicit ScanToolProgress(int count) : m_count(count) { }
 
-    virtual void start(size_t stepCount, pdf::ProgressStartupInfo) override { m_starts.push_back(stepCount); }
+    virtual void start(size_t stepCount) override { m_starts.push_back(stepCount); }
     virtual void step() override { ++m_steps; }
     virtual void finish() override { }
     virtual bool isOperationCanceled() const override { return m_steps >= m_count; }

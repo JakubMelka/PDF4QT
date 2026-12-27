@@ -35,10 +35,12 @@
 #include "pdfthemefonts.h"
 #include "pdfthememanager.h"
 
+#include <QAbstractScrollArea>
 #include <QHeaderView>
 #include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QPainter>
+#include <QRegularExpression>
 #include <QStackedLayout>
 #include <QTimer>
 #include <QToolButton>
@@ -56,6 +58,27 @@ class PDFAppManageCanvasHelper
 {
 public:
     PDFAppManageCanvasHelper() = delete;
+
+    /// The text of a search with the sizes of pages as words of createSizeWords: "A4 · 210 × 297 mm" -> "A4 210x297"
+    static QString getSizeSearchText(const QString& text)
+    {
+        // Two numbers (with the separators of thousands, "1,189") with a cross between them and the unit after them
+        const QString number = QStringLiteral("(\\d[\\d.,'\\x{2019}\\x{00A0}\\x{202F}]*)");
+        const QRegularExpression expression(number + QStringLiteral("\\s*[x\\x{00D7}*]\\s*") + number + QStringLiteral("(?:\\s*mm(?!\\p{L}))?"), QRegularExpression::CaseInsensitiveOption);
+        static const QRegularExpression separators(QStringLiteral("[^\\d]"));
+
+        QString result;
+        qsizetype position = 0;
+        for (QRegularExpressionMatchIterator it = expression.globalMatch(text); it.hasNext();)
+        {
+            const QRegularExpressionMatch match = it.next();
+            result += QStringView(text).mid(position, match.capturedStart() - position);
+            result += match.captured(1).remove(separators) + QLatin1Char('x') + match.captured(2).remove(separators);
+            position = match.capturedEnd();
+        }
+        result += QStringView(text).mid(position);
+        return result.replace(QStringLiteral(" · "), QStringLiteral(" "));
+    }
 
     static int toInt(qint64 value)
     {
@@ -702,18 +725,6 @@ QString PDFAppManageItemModel::getItemId(int row) const
     return item >= 0 ? m_assembly.getItems()[size_t(item)].id : QString();
 }
 
-int PDFAppManageItemModel::getRowOfItem(const QString& itemId) const
-{
-    for (size_t row = 0; row < m_rows.size(); ++row)
-    {
-        if (m_assembly.getItems()[size_t(m_rows[row])].id == itemId)
-        {
-            return int(row);
-        }
-    }
-    return -1;
-}
-
 QString PDFAppManageItemModel::getItemName(const PDFDocumentAssembly& assembly, const PDFDocumentAssembly::Item& item)
 {
     // Owner Q5 of 12. 11. (plan 3b, 13 point 5), 387:15072: the own name as the user gave it, else
@@ -1118,7 +1129,7 @@ PDFAppManageCanvas::PDFAppManageCanvas(QWidget* parent) :
     m_searchHint->hide();
     thumbnailsLayout->addWidget(m_searchHint);
     m_stack->addWidget(m_thumbnailsPage);
-    m_scheduler = new PDFAppThumbnailScheduler(m_pageModel, m_pageView, this);
+    new PDFAppThumbnailScheduler(m_pageModel, m_pageView, this);
     connect(m_pageView->selectionModel(), &QItemSelectionModel::selectionChanged, this, &PDFAppManageCanvas::onPageSelectionChanged);
     connect(m_pageView.data(), &PDFAppToolMergePageView::moveRequested, this, &PDFAppManageCanvas::onPageMoveRequested);
     connect(m_pageView.data(), &PDFAppToolMergePageView::moveByRequested, this, &PDFAppManageCanvas::moveByRequested);
@@ -1195,13 +1206,122 @@ std::set<QString> PDFAppManageCanvas::getShownItems() const
     {
         return shown;
     }
-    PDFDocumentAssembly::SelectSettings settings;
-    settings.searchText = m_appliedSearch;
-    for (const QString& id : PDFDocumentAssembly::select(m_assembly, PDFDocumentAssembly::Selection(), PDFDocumentAssembly::SelectRule::SearchResults, settings))
-    {
-        shown.insert(id);
-    }
+    const PDFDocumentAssembly::Selection found = findItems(m_appliedSearch);
+    shown.insert(found.cbegin(), found.cend());
     return shown;
+}
+
+std::vector<QStringList> PDFAppManageCanvas::createSizeWords() const
+{
+    // One pass over all the pages: the words are made once for a size (a document has a few of them)
+    std::map<std::pair<double, double>, QStringList> wordsOfSizes;
+    std::vector<QStringList> words;
+    words.reserve(m_assembly.getItems().size());
+    for (const PDFDocumentAssembly::Item& item : m_assembly.getItems())
+    {
+        QStringList itemWords;
+        for (const PDFDocumentAssembly::Page& page : item.pages)
+        {
+            const QSizeF size = PDFAppManagePageModel::getPageSize(m_assembly, page, m_sources);
+            const QSize millimeters = PDFAppToolMergePageModel::getSizeInMillimeters(size);
+            if (!millimeters.isValid())
+            {
+                continue;
+            }
+            const auto [it, isNew] = wordsOfSizes.try_emplace(std::make_pair(size.width(), size.height()));
+            if (isNew)
+            {
+                const QString width = QString::number(millimeters.width());
+                const QString height = QString::number(millimeters.height());
+                it->second = { width + QLatin1Char('x') + height, width, height };
+                if (const QString name = PDFAppToolMergePageModel::getSizeName(size); !name.isEmpty())
+                {
+                    it->second << name;
+                }
+            }
+            if (itemWords.isEmpty() || !itemWords.contains(it->second.front()))
+            {
+                itemWords << it->second;
+            }
+        }
+        words.push_back(std::move(itemWords));
+    }
+    return words;
+}
+
+PDFDocumentAssembly::Selection PDFAppManageCanvas::findItems(const QString& text) const
+{
+    using Rule = PDFDocumentAssembly::SelectRule;
+
+    PDFDocumentAssembly::SelectSettings settings;
+    settings.searchText = text;
+    settings.searchWords = createSizeWords();
+    const PDFDocumentAssembly::Selection found = PDFDocumentAssembly::select(m_assembly, PDFDocumentAssembly::Selection(), Rule::SearchResults, settings);
+
+    // A size as it is shown ("A4 · 210 × 297 mm") is one word of the search; the text as it is stays for the names
+    settings.searchText = PDFAppManageCanvasHelper::getSizeSearchText(text);
+    if (settings.searchText == text)
+    {
+        return found;
+    }
+    const PDFDocumentAssembly::Selection foundBySize = PDFDocumentAssembly::select(m_assembly, PDFDocumentAssembly::Selection(), Rule::SearchResults, settings);
+    std::set<QString> ids(found.cbegin(), found.cend());
+    ids.insert(foundBySize.cbegin(), foundBySize.cend());
+    PDFDocumentAssembly::Selection result;
+    for (const PDFDocumentAssembly::Item& item : m_assembly.getItems())
+    {
+        if (ids.count(item.id))
+        {
+            result.push_back(item.id);
+        }
+    }
+    return result;
+}
+
+std::optional<QPoint> PDFAppManageCanvas::getPagesPosition(const QPoint& globalPosition) const
+{
+    const QAbstractScrollArea* view = isDetailsShown() ? static_cast<const QAbstractScrollArea*>(m_detailsView.data()) : m_pageView.data();
+    if (m_emptyState || !view || !view->isVisible() || !rect().contains(mapFromGlobal(globalPosition)))
+    {
+        return std::nullopt;
+    }
+
+    // The padding of the canvas beside a line of the pages belongs to the line
+    const QWidget* viewport = view->viewport();
+    const QPoint position = viewport->mapFromGlobal(globalPosition);
+    if (position.y() < 0 || position.y() >= viewport->height())
+    {
+        return std::nullopt;
+    }
+    return QPoint(qBound(0, position.x(), qMax(0, viewport->width() - 1)), position.y());
+}
+
+void PDFAppManageCanvas::showFileDrop(const QPoint& globalPosition)
+{
+    if (const std::optional<QPoint> position = getPagesPosition(globalPosition))
+    {
+        isDetailsShown() ? m_detailsView->showFileDrop(*position) : m_pageView->showFileDrop(*position);
+    }
+    else
+    {
+        isDetailsShown() ? m_detailsView->showFileDropAtEnd() : m_pageView->showFileDropAtEnd();
+    }
+}
+
+void PDFAppManageCanvas::hideFileDrop()
+{
+    m_detailsView->hideFileDrop();
+    m_pageView->hideFileDrop();
+}
+
+QString PDFAppManageCanvas::getFileDropItemId(const QPoint& globalPosition) const
+{
+    const std::optional<QPoint> position = getPagesPosition(globalPosition);
+    if (!position)
+    {
+        return QString();
+    }
+    return isDetailsShown() ? getItemIdBeforeDetailsRow(m_detailsView->getDropRow(*position)) : getItemIdBeforeRow(m_pageView->getDropRow(*position));
 }
 
 int PDFAppManageCanvas::getShownItemCount() const
@@ -1385,12 +1505,24 @@ void PDFAppManageCanvas::onQueuedSelectionChanged()
 void PDFAppManageCanvas::onPageMoveRequested(const std::vector<int>& rows, int targetRow)
 {
     Q_UNUSED(rows);
+    const QString beforeItemId = getItemIdBeforeRow(targetRow);
+    if (!m_selection.empty())
+    {
+        Q_EMIT moveRequested(m_selection, beforeItemId);
+    }
+}
 
-    // The selected items go in front of the item of the target row; a drop inside of a card goes
+QString PDFAppManageCanvas::getItemIdBeforeRow(int targetRow) const
+{
+    // The dropped items go in front of the item of the target row; a drop inside of a card goes
     // after that card (an item is never split by a drag)
     QString beforeItemId;
     const int rowCount = m_pageModel->rowCount();
-    if (targetRow >= 0 && targetRow < rowCount)
+    if (targetRow >= rowCount && rowCount > 0)
+    {
+        beforeItemId = getItemIdAfter(m_pageModel->getItemId(rowCount - 1));
+    }
+    else if (targetRow >= 0 && targetRow < rowCount)
     {
         const QString itemId = m_pageModel->getItemId(targetRow);
         const std::vector<int> itemRows = m_pageModel->getRowsOfItem(itemId);
@@ -1400,19 +1532,37 @@ void PDFAppManageCanvas::onPageMoveRequested(const std::vector<int>& rows, int t
         }
         else if (!itemRows.empty())
         {
-            beforeItemId = m_pageModel->getItemId(itemRows.back() + 1);
+            beforeItemId = getItemIdAfter(itemId);
         }
     }
-    if (!m_selection.empty())
+    return beforeItemId;
+}
+
+QString PDFAppManageCanvas::getItemIdBeforeDetailsRow(int targetRow) const
+{
+    const int rowCount = m_itemModel->rowCount();
+    return targetRow >= rowCount && rowCount > 0 ? getItemIdAfter(m_itemModel->getItemId(rowCount - 1)) : m_itemModel->getItemId(targetRow);
+}
+
+QString PDFAppManageCanvas::getItemIdAfter(const QString& itemId) const
+{
+    // The next item of the assembly, not of the shown ones: a search may hide it, and the dropped items go beside the
+    // item, at which their place is shown
+    const std::vector<PDFDocumentAssembly::Item>& items = m_assembly.getItems();
+    for (size_t i = 0; i + 1 < items.size(); ++i)
     {
-        Q_EMIT moveRequested(m_selection, beforeItemId);
+        if (items[i].id == itemId)
+        {
+            return items[i + 1].id;
+        }
     }
+    return QString();
 }
 
 void PDFAppManageCanvas::onDetailsMoveRequested(const std::vector<int>& rows, int targetRow)
 {
     Q_UNUSED(rows);
-    const QString beforeItemId = m_itemModel->getItemId(targetRow);
+    const QString beforeItemId = getItemIdBeforeDetailsRow(targetRow);
     if (!m_selection.empty())
     {
         Q_EMIT moveRequested(m_selection, beforeItemId);

@@ -2382,7 +2382,7 @@ QJsonObject PDFDocumentReport::createData(const PDFDocument* document, const Opt
 
     if (progress)
     {
-        progress->start(options.sections.size(), ProgressStartupInfo());
+        progress->start(options.sections.size());
     }
 
     for (const PDFDocumentReportSection section : options.sections)
@@ -2632,18 +2632,6 @@ QString PDFDocumentReport::getSectionId(PDFDocumentReportSection section)
             return QStringLiteral("fonts");
     }
     return QString();
-}
-
-std::optional<PDFDocumentReportSection> PDFDocumentReport::findSection(const QString& id)
-{
-    for (const PDFDocumentReportSection section : getSections())
-    {
-        if (getSectionId(section) == id)
-        {
-            return section;
-        }
-    }
-    return std::nullopt;
 }
 
 std::vector<PDFDocumentReportSection> PDFDocumentReport::getSections()

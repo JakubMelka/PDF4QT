@@ -94,9 +94,6 @@ Q_SIGNALS:
     /// The result of canUndo / canRedo of the target may have changed (also the target is gone)
     void undoStateChanged();
 
-    /// A button of an info bar has been clicked (see PDFAppToolModeLayout)
-    void infoBarActionTriggered(const QString& infoBarId, const QString& actionId);
-
 protected:
     virtual bool eventFilter(QObject* watched, QEvent* event) override;
 
@@ -137,8 +134,6 @@ public:
     explicit PDFAppOwnTabToolHost(PDFAppToolTab* tab, PDFAppToolTabView* view, QObject* parent);
     virtual ~PDFAppOwnTabToolHost() override;
 
-    PDFAppToolTabView* getTabView() const { return m_view.data(); }
-
     virtual PDFAppContext* getContext() const override;
     virtual PDFAppDocument* getDocument() const override;
     virtual PDFAppDocumentTab* getDocumentTab() const override;
@@ -176,7 +171,6 @@ public:
     /// The tool runs or its result dialog is open: Undo and Redo of the tool are off (the
     /// page of the tab says it from the state of the shell)
     void setBusy(bool isBusy);
-    bool isBusy() const { return m_isBusy; }
 
     /// Longest time of a transient message (ms)
     static constexpr int MESSAGE_TIMEOUT = 8000;

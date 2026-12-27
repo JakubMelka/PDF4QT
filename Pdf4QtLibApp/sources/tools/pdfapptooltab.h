@@ -172,8 +172,6 @@ public:
     explicit PDFAppToolTabPage(PDFAppContext* context, const QString& toolId, QWidget* parent = nullptr);
     virtual ~PDFAppToolTabPage() override;
 
-    const QString& getToolId() const { return m_toolId; }
-
     /// The own tab of the page (nullptr outside of one)
     PDFAppToolTab* getToolTab() const;
 
@@ -247,7 +245,6 @@ private:
     void onCloseRequested(const pdf::PDFAppToolCloseRequest& request);
     void onShellStateChanged();
     void onProgressChanged();
-    void onRestartQueued();
 
     /// What the close waits for
     enum class LeaveStage
@@ -303,7 +300,6 @@ private:
     QPointer<PDFAppLeaveFlow> m_leaveFlow;      ///< The flow, whose step this page has left Pending; not owned
     LeaveStage m_leaveStage = LeaveStage::None;
     QPointer<PDFAppDocumentChoiceDialog> m_lossDialog;  ///< The question of K16, a child, deletes itself
-    bool m_isRestartQueued = false;
     bool m_isLeavingTool = false;   ///< requestClose runs for requestLeave: only the tool closes, the tab stays
     bool m_isLeaveAnswered = false;     ///< The question of the close of the tab was answered by closing (owner 2026-11-24: final)
     bool m_isLeaveRunStopped = false;   ///< The answer was Stop and Leave: the end of the stopped run is no work of the user

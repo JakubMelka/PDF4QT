@@ -139,7 +139,6 @@ public:
     PDFTreeView* getTable() const { return m_table.data(); }
     QWidget* getTableArea() const { return m_tableArea.data(); }
     QWidget* getDropZone() const { return m_dropZone.data(); }
-    PDFLabel* getHintLabel() const { return m_hint.data(); }
     QPushButton* getAddFilesButton() const { return m_addFilesButton.data(); }
     QPushButton* getAddFolderButton() const { return m_addFolderButton.data(); }
 

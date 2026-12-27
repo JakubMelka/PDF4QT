@@ -76,7 +76,7 @@ class PDFForm;
 ///    against the security handler of the document (B135).
 ///  - The space of /Contents is either computed by the caller (B134: no trial
 ///    signature, which would contact a timestamp authority or a smart card) or
-///    measured by a trial signature (the old applications). /Contents is always
+///    measured by a trial signature. /Contents is always
 ///    a hexadecimal string (B121), /ByteRange and /Contents are found inside the
 ///    written signature dictionary (B122).
 ///  - The signer knows no password: a file with an open password, which cannot
@@ -122,7 +122,6 @@ public:
         bool hasChanges = false;                ///< The document differs from the original data: the result includes the unsaved changes (Q6.17)
         bool isChangesRevisionWritten = false;  ///< The unsaved changes of the document went into their own revision before the revision of the signature (R6-4)
         PDFObjectReference signatureField;      ///< The field of the new signature (createSignatureFieldFunction)
-        PDFObjectReference signatureDictionary; ///< The new signature dictionary
     };
 
     /// Largest DER of a signature, for which the space is reserved (plan 7.2: the verifier accepts
@@ -163,13 +162,13 @@ public:
         /// by the caller (PDFSigningKey::estimateSignatureSize): no trial signature is made, and a
         /// signature, which does not fit, gets one more attempt with its measured size (R6-28: at
         /// most one more contact of a timestamp authority). 0 = a trial signature of the sign
-        /// function measures it (the old applications).
+        /// function measures it.
         qint64 estimatedSignatureSize = 0;
 
         /// B135: the permissions of an encrypted document (ISO 32000-2, Table 22), which the
         /// signature needs - a new signature field bits 4 and 6 -, checked against the security
         /// handler of the document (PDFSecurityHandler::isAllowedByRevision); empty = no check (the
-        /// dialog of an old application has checked them)
+        /// caller has checked them)
         std::vector<PDFSecurityHandler::Permission> requiredPermissions;
 
         /// Permissions of Table 22, of which any one is enough besides requiredPermissions (an existing

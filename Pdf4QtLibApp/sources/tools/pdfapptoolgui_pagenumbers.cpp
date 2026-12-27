@@ -190,17 +190,6 @@ public:
         return control;
     }
 
-    /// The color of a value of the model (a QColor or "#RRGGBB")
-    static QColor toColor(const QVariant& value)
-    {
-        if (value.metaType().id() == QMetaType::QColor)
-        {
-            return value.value<QColor>();
-        }
-        const QColor color = QColor::fromString(value.toString());
-        return color.isValid() ? color : QColor(0, 0, 0);
-    }
-
     /// Points of a length in millimeters, rounded to whole points ("200 × 24 pt" of the frames)
     static qint64 toPoints(double millimeters)
     {
@@ -891,7 +880,6 @@ void PDFAppPageNumbersToolGUI::describeToolbar(PDFAppToolPanelBuilder& builder)
     builder.addActionDivider();
     QButtonGroup* group = new QButtonGroup(builder.getWidget());
     group->setExclusive(true);
-    m_alignmentGroup = group;
     m_alignmentButtons.clear();
     const std::vector<std::pair<const char*, const char*>> alignments = { { PDFDocumentToolPageNumbers::ALIGNMENT_LEFT, "align-left" },
                                                                           { PDFDocumentToolPageNumbers::ALIGNMENT_CENTER, "text-align-center" },

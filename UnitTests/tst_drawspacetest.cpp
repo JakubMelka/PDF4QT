@@ -29,7 +29,6 @@
 #include "pdfannotation.h"
 #include "pdfitemmodels.h"
 #include "pdfoptionalcontent.h"
-#include "pdfprogress.h"
 
 #include <QtTest>
 #include <QLayout>
@@ -48,25 +47,28 @@ private slots:
     void fitWidthFillsViewportWidth();
     void fitHeightFillsViewportHeight();
     void fitPageFillsViewport();
+    void fitPageFollowsShownPage();
+    void scrollbarsWithoutSpace();
+    void fitTakesWholePair_data();
+    void fitTakesWholePair();
     void fitIsIndependentOfLogicalSizeZooming();
     void fitDoesNotOscillate();
     void compilerServesRequestsOfIdleWorker();
     void compilerStoppedDuringCompilation();
     void activityDiesBeforeItsHolders();
+    void wheelUsesModifiersOfEvent();
 };
 
 struct DrawSpaceFixture
 {
     pdf::PDFDocument document;
     pdf::PDFCMSManager cms{nullptr};
-    pdf::PDFProgress progress{nullptr};
     pdf::PDFWidget widget{&cms, pdf::RendererEngine::QPainter, nullptr};
 
     explicit DrawSpaceFixture(pdf::PDFDocument doc, pdf::PageLayout pageLayout, QSize size) :
         document(std::move(doc))
     {
         widget.resize(size);
-        widget.getDrawWidgetProxy()->setProgress(&progress);
         widget.setDocument(pdf::PDFModifiedDocument(&document, nullptr), {});
         widget.getDrawWidgetProxy()->setPageLayout(pageLayout);
         settle();
@@ -229,6 +231,139 @@ void DrawSpaceTest::fitPageFillsViewport()
 
     // No page of the document may be clipped horizontally
     QVERIFY(fixture.widget.getHorizontalScrollbar()->isHidden());
+}
+
+void DrawSpaceTest::fitPageFollowsShownPage()
+{
+    // The pages of a document have different sizes: the page, which is being shown, is fitted, not
+    // the page, which the widget leaves
+    pdf::PDFDocumentBuilder builder;
+    builder.appendPage(QRectF(0, 0, 595, 842));
+    builder.appendPage(QRectF(0, 0, 1200, 400));
+    builder.appendPage(QRectF(0, 0, 595, 842));
+    DrawSpaceFixture fixture(builder.build(), pdf::PageLayout::SinglePage, QSize(800, 600));
+    fixture.performOperation(pdf::PDFDrawWidgetProxy::ZoomFit);
+    pdf::PDFDrawWidgetProxy* proxy = fixture.widget.getDrawWidgetProxy();
+    const QSize availableSize = fixture.getAvailableSize();
+
+    // No settle after the movement: nothing else computes the zoom again
+    fixture.widget.getVerticalScrollbar()->setValue(1);
+    pdf::PDFWidgetSnapshot snapshot = proxy->getSnapshot();
+    QCOMPARE(snapshot.items.size(), size_t(1));
+    QCOMPARE(snapshot.items.front().pageIndex, pdf::PDFInteger(1));
+    QVERIFY_FITS(snapshot.items.front().rect.width(), availableSize.width());
+    QVERIFY(snapshot.items.front().rect.height() <= availableSize.height());
+
+    proxy->goToPage(2);
+    snapshot = proxy->getSnapshot();
+    QCOMPARE(snapshot.items.size(), size_t(1));
+    QCOMPARE(snapshot.items.front().pageIndex, pdf::PDFInteger(2));
+    QVERIFY_FITS(snapshot.items.front().rect.height(), availableSize.height());
+    QVERIFY(snapshot.items.front().rect.width() <= availableSize.width());
+}
+
+void DrawSpaceTest::scrollbarsWithoutSpace()
+{
+    // A scrollbar without a space (its maximum size) leaves the whole widget to the page and still
+    // switches the pages
+    pdf::PDFDocumentBuilder builder;
+    builder.appendPage(QRectF(0, 0, 800, 600));
+    builder.appendPage(QRectF(0, 0, 800, 600));
+    DrawSpaceFixture fixture(builder.build(), pdf::PageLayout::SinglePage, QSize(800, 600));
+    fixture.widget.getVerticalScrollbar()->setMaximumWidth(0);
+    fixture.widget.getHorizontalScrollbar()->setMaximumHeight(0);
+    fixture.performOperation(pdf::PDFDrawWidgetProxy::ZoomFit);
+
+    QVERIFY_FITS(fixture.getPageSizeInPixels().width(), 800);
+    QVERIFY_FITS(fixture.getPageSizeInPixels().height(), 600);
+    QCOMPARE(fixture.widget.getDrawWidget()->getWidget()->width(), 800);
+
+    fixture.widget.getVerticalScrollbar()->setValue(1);
+    QCOMPARE(fixture.widget.getDrawWidgetProxy()->getSnapshot().items.front().pageIndex, pdf::PDFInteger(1));
+}
+
+void DrawSpaceTest::fitTakesWholePair_data()
+{
+    QTest::addColumn<int>("pageLayout");
+    QTest::addColumn<int>("pageIndex");
+    QTest::addColumn<bool>("isAlone");
+
+    // Five pages: "left" has the pairs 1 2, 3 4 and 5 alone, "right" 1 alone, 2 3 and 4 5
+    QTest::newRow("two-pages-left") << int(pdf::PageLayout::TwoPagesLeft) << 0 << false;
+    QTest::newRow("two-pages-left-second") << int(pdf::PageLayout::TwoPagesLeft) << 3 << false;
+    QTest::newRow("two-pages-left-last") << int(pdf::PageLayout::TwoPagesLeft) << 4 << true;
+    QTest::newRow("two-pages-right-cover") << int(pdf::PageLayout::TwoPagesRight) << 0 << true;
+    QTest::newRow("two-pages-right") << int(pdf::PageLayout::TwoPagesRight) << 1 << false;
+    QTest::newRow("two-columns-left") << int(pdf::PageLayout::TwoColumnLeft) << 2 << false;
+    QTest::newRow("two-columns-left-last") << int(pdf::PageLayout::TwoColumnLeft) << 4 << true;
+    QTest::newRow("two-columns-right-cover") << int(pdf::PageLayout::TwoColumnRight) << 0 << true;
+}
+
+void DrawSpaceTest::fitTakesWholePair()
+{
+    // In the layouts of two pages the fit takes both pages with the gap between them; a page alone in its pair has the
+    // size it has beside its neighbors
+    QFETCH(int, pageLayout);
+    QFETCH(int, pageIndex);
+    QFETCH(bool, isAlone);
+
+    DrawSpaceFixture fixture(createDocument(5), pdf::PageLayout(pageLayout), QSize(800, 600));
+    pdf::PDFDrawWidgetProxy* proxy = fixture.widget.getDrawWidgetProxy();
+    const auto pairRect = [proxy, pageIndex, isAlone]()
+    {
+        // The rectangle of the shown pair: the pages in the line of the page
+        const pdf::PDFWidgetSnapshot snapshot = proxy->getSnapshot();
+        QRectF pair = snapshot.getPageSnapshot(pageIndex) ? snapshot.getPageSnapshot(pageIndex)->rect : QRectF();
+        const qreal top = pair.top();
+        int count = 0;
+        for (const pdf::PDFWidgetSnapshot::SnapshotItem& item : snapshot.items)
+        {
+            if (item.rect.top() == top)
+            {
+                pair = pair.united(item.rect);
+                ++count;
+            }
+        }
+        return count == (isAlone ? 1 : 2) ? pair : QRectF();
+    };
+
+    for (const pdf::PDFDrawWidgetProxy::Operation operation : { pdf::PDFDrawWidgetProxy::ZoomFitWidth, pdf::PDFDrawWidgetProxy::ZoomFit })
+    {
+        fixture.performOperation(operation);
+        proxy->goToPage(pageIndex);
+        fixture.settle();
+        const QRectF pair = pairRect();
+        const QSize availableSize = fixture.getAvailableSize();
+        QVERIFY(!pair.isEmpty());
+        QVERIFY(pair.width() <= availableSize.width());
+        QVERIFY(fixture.widget.getHorizontalScrollbar()->isHidden());
+
+        // A4 pages: two of them side by side are wider than the widget 800 x 600 is, so the width is the limit of both
+        // fits. The page has the same size alone and in a pair.
+        const QSizeF page = fixture.getPageSizeInPixels();
+        const qreal gap = proxy->transformDeviceSpaceToPixel(1.0);
+        QVERIFY2(2.0 * page.width() <= availableSize.width(), qPrintable(QString::number(page.width())));
+        if (operation == pdf::PDFDrawWidgetProxy::ZoomFitWidth)
+        {
+            QVERIFY2(2.0 * page.width() + gap >= availableSize.width() - FIT_TOLERANCE, qPrintable(QString::number(page.width())));
+        }
+        else
+        {
+            QVERIFY(page.height() <= availableSize.height());
+        }
+    }
+
+    // The zoom does not depend on the page of the document, also when the pair is left for the page alone
+    fixture.performOperation(pdf::PDFDrawWidgetProxy::ZoomFitWidth);
+    proxy->goToPage(0);
+    fixture.settle();
+    const pdf::PDFReal zoom = proxy->getZoom();
+    for (int i = 1; i < 5; ++i)
+    {
+        proxy->goToPage(i);
+        fixture.settle();
+        QCOMPARE(proxy->getZoom(), zoom);
+    }
 }
 
 void DrawSpaceTest::fitIsIndependentOfLogicalSizeZooming()
@@ -424,6 +559,39 @@ void DrawSpaceTest::activityDiesBeforeItsHolders()
     QVERIFY(annotationManager.getOptionalActivity() == nullptr);
     QCOMPARE(row.data(Qt::CheckStateRole).toInt(), int(Qt::PartiallyChecked));
     QVERIFY(!model.setData(row, int(Qt::Unchecked), Qt::CheckStateRole));
+}
+
+void DrawSpaceTest::wheelUsesModifiersOfEvent()
+{
+    // The modifiers of the application are those of its last key event: after a shortcut with Ctrl, whose release
+    // went to another window, a notch of the wheel without Ctrl zoomed instead of scrolling
+    DrawSpaceFixture fixture(createDocument(4), pdf::PageLayout::OneColumn, QSize(600, 600));
+    fixture.widget.setSmoothWheelScrolling(false);
+    pdf::PDFDrawWidgetProxy* proxy = fixture.widget.getDrawWidgetProxy();
+    proxy->zoom(1.0);
+    fixture.settle();
+
+    QWidget* target = fixture.widget.getDrawWidget()->getWidget();
+    auto notch = [target](Qt::KeyboardModifiers modifiers)
+    {
+        const QPointF position(100, 100);
+        QWheelEvent event(position, target->mapToGlobal(position), QPoint(), QPoint(0, -QWheelEvent::DefaultDeltasPerStep), Qt::NoButton, modifiers, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(target, &event);
+    };
+    auto top = [proxy]() { return proxy->getSnapshot().items.front().rect.top(); };
+
+    QTest::keyClick(target, Qt::Key_Z, Qt::ControlModifier);
+    QVERIFY(QApplication::keyboardModifiers().testFlag(Qt::ControlModifier));
+    const qreal topBefore = top();
+    notch(Qt::NoModifier);
+    QCOMPARE(proxy->getZoom(), 1.0);
+    QVERIFY(top() < topBefore);
+
+    // Ctrl of the event zooms, whatever the application remembers
+    QTest::keyClick(target, Qt::Key_Z);
+    QVERIFY(!QApplication::keyboardModifiers().testFlag(Qt::ControlModifier));
+    notch(Qt::ControlModifier);
+    QCOMPARE(proxy->getZoom(), 1.0 / pdf::PDFDrawWidgetProxy::ZOOM_STEP);
 }
 
 QTEST_MAIN(DrawSpaceTest)

@@ -58,11 +58,11 @@ void PDFSettingDefinitions::registerGeneral(PDFSettingRegistry* registry)
     // the section (Language, sidebar) comes with the Settings page (step 5).
     const QString section = sectionGeneral();
 
-    // Language of the user interface (step 5, owner decision O12: English by
-    // default; the options of 944:8916 - the native name first, the English one
+    // Language of the user interface (step 5; the language of the system by
+    // default, owner 2026-12-26; the options of 944:8916 - the native name first, the English one
     // after it). The tag "Restart required" of Figma is not set: the language
     // switches at once (owner question Q2).
-    add(registry, PDFSettingDefinition::createOption(PDFSettingKeys::appearanceLanguage(), PDFSettingValues::languageEnglish(),
+    add(registry, PDFSettingDefinition::createOption(PDFSettingKeys::appearanceLanguage(), PDFSettingValues::languageAuto(),
                                                      { { PDFSettingValues::languageAuto(), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Automatic")), false },
                                                        { PDFSettingValues::languageEnglish(), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "English")), false },
                                                        { QStringLiteral("de"), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Deutsch – German")), false },
@@ -73,7 +73,8 @@ void PDFSettingDefinitions::registerGeneral(PDFSettingRegistry* registry)
                                                        { QStringLiteral("zh_TW"), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "繁體中文 – Chinese (Traditional)")), false },
                                                        { QStringLiteral("fr"), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Français – French")), false },
                                                        { QStringLiteral("tr"), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Türkçe – Turkish")), false },
-                                                       { QStringLiteral("ru"), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Русский – Russian")), false } })
+                                                       { QStringLiteral("ru"), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Русский – Russian")), false },
+                                                       { QStringLiteral("it"), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Italiano – Italian")), false } })
                       .setSection(section, QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Application")))
                       .setAnchor(QStringLiteral("language"))
                       .setTitle(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Language"))
@@ -175,7 +176,7 @@ void PDFSettingDefinitions::registerDocument(PDFSettingRegistry* registry)
                       .setTitle(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Display annotations"))
                       .setDescription(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Show comments, highlights and form widgets"))
                       .setKeywords({ QStringLiteral("comments"), QStringLiteral("markup"), QStringLiteral("forms") }));
-    add(registry, PDFSettingDefinition::createBool(PDFSettingKeys::renderingColorAdjustAnnotations(), false)
+    add(registry, PDFSettingDefinition::createBool(PDFSettingKeys::renderingColorAdjustAnnotations(), true)
                       .setSection(sectionViewing(), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Page display")))
                       .setAnchor(QStringLiteral("adjust-colors-of-annotations"))
                       .setTitle(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Adjust colors of annotations"))
@@ -238,14 +239,15 @@ void PDFSettingDefinitions::registerDocument(PDFSettingRegistry* registry)
                       .setDescription(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Keeps text selectable in printed and exported files"))
                       .setKeywords({ QStringLiteral("print"), QStringLiteral("export"), QStringLiteral("text") }));
 
-    // The panel of /PageMode of a document opened for the first time (owner 2026-12-24, no Figma frame). It only
-    // chooses the panel; viewing.showSidebar decides, whether the sidebar is shown
+    // The first view, which the author has stored in the document, of a document opened for the first time (no Figma
+    // frame): the panel of /PageMode, the page and the zoom of /OpenAction and the layout of /PageLayout. The panel is
+    // only chosen; viewing.showSidebar decides, whether the sidebar is shown
     add(registry, PDFSettingDefinition::createBool(PDFSettingKeys::viewingUseDocumentPanel(), true)
                       .setSection(sectionViewing(), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Documents")))
-                      .setAnchor(QStringLiteral("open-the-panel-that-the-document-asks-for"))
-                      .setTitle(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Open the panel that the document asks for"))
-                      .setDescription(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "For example the outline. When off, a document opened for the first time shows Thumbnails."))
-                      .setKeywords({ QStringLiteral("sidebar"), QStringLiteral("bookmarks"), QStringLiteral("layers"), QStringLiteral("attachments"), QStringLiteral("page mode"), QStringLiteral("initial view") }));
+                      .setAnchor(QStringLiteral("open-a-document-the-way-its-author-chose"))
+                      .setTitle(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Open a document the way its author chose"))
+                      .setDescription(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "The panel, the page, the zoom and the page layout of a document opened for the first time"))
+                      .setKeywords({ QStringLiteral("sidebar"), QStringLiteral("bookmarks"), QStringLiteral("layers"), QStringLiteral("attachments"), QStringLiteral("outline"), QStringLiteral("page mode"), QStringLiteral("page layout"), QStringLiteral("open action"), QStringLiteral("initial view") }));
 
     // Settings › Color modes
     add(registry, PDFSettingDefinition::createOption(PDFSettingKeys::viewingColorMode(), QStringLiteral("normal"),

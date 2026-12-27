@@ -640,8 +640,8 @@ PDFAppLeaveResult PDFAppToolTabPage::requestClose(PDFAppLeaveFlow* flow)
 
     // RB3 c of step 3b: the tool asks its own question first (Manage Pages 405:30894 "Save the
     // assembly …?"; shown, never exec); its call runs foreign code - the page, the shell and the GUI may be gone.
-    // Done = Close (nothing to lose, Don't Save, a saved assembly); Refused = Cancel, or Saving (the tool closes
-    // the tab after its save, PDFDocumentToolGUI::closeOwnTab).
+    // Done = Close (nothing to lose, Don't Save, a saved assembly); Refused = Cancel;
+    // Pending = the tool reports its answer later (after its save).
     if (PDFDocumentToolGUI* gui = m_shell->getGUI(); gui && gui->hasOwnTabCloseQuestion())
     {
         QPointer<PDFDocumentToolGUI> guiGuard(gui);

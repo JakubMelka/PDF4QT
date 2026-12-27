@@ -43,6 +43,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Where:** signature verification of `Pdf4QtLibGui` (`PDFProgramController`, a worker at the opening of a document).
 - **Problem:** OpenSSL keeps an error state per thread; a pool thread alive at the exit of the process leaks it (seen by valgrind in the new application, fixed there by `PDFSignatureHandler::releaseThreadResources()` called at the end of the worker).
 - **Fix:** call `PDFSignatureHandler::releaseThreadResources()` at the end of every worker function, which runs OpenSSL, also in the old applications.
+- **Status:** removed with the old applications (phase 3, 2026-12-27): `Pdf4QtLibGui` and its worker are gone, the worker of the unified application releases the state of its thread. The item stays for the security check of documents.
 
 ### 6. Print permission of low resolution
 
@@ -83,6 +84,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** `QTranslator::load(QLocale, "PDF4QT", "_", path)` and `load(fileName, path)` try many names (`<name>.qm` before `<name>`, then shorter names cut at `_` / `.`), so another file of the folder than the expected one may be loaded, without a size limit. A `.qm` file with a block of dependencies (tag 0x96) makes Qt load every file it names - a relative name from the folder, an absolute one from anywhere, also a UNC path of another computer (credentials of the user sent to it). Needs write access to the folder of the translations (installation folder, a portable copy).
 - **Today:** the new application (`PDFAppTranslator`, step 5) loads only the exact file of a fixed language id (`load(path, QString(), "", "")`), refuses files larger than 64 MB and files with a block of dependencies (review RS5).
 - **Fix:** the same in the old translator; report the unbounded dependency loading of a crafted `.qm` to Qt.
+- **Status:** removed (phase 3, 2026-12-27): `PDFApplicationTranslator` is deleted, the application loads its translations only by `PDFAppTranslator`; the report to Qt is still open.
 
 ### 12. Page ranges parsed without bounds
 
@@ -233,6 +235,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** a user exports some pages of a confidential document. The copy of a page followed every reference, also `/Parent` of the page: the page tree of the source came with it, and with it every page the user left out. `finalizeDocument` removed only the objects nothing referred to, so a page, which a link, a named destination, a field with a widget on it, a bead of an article or a popup reached, stayed in the file (with one document even the outline below its first level and `/Names /Dests`, B7). The text of the left out pages was in the file the user gave away.
 - **Fix:** the pages not taken go through the removal of Remove Pages (`PDFDocumentPageOperations::removePages`), the rest is copied by a mapping of its own objects, the page tree is never followed.
 - **Status:** fixed in phase 2, step 2 by P2S2CORE (2026-11-07): `PDFDocumentManipulator` is the adapter of `PDFDocumentMerger` (phase 1 = `removePages` of the complement of the pages, phase 2 = the copy without `/Parent`); tests `UnitTestsDocumentMerger` (`unselectedPagesNeverInResult`, `singleDocumentWithOmittedPages`, `cloneCopiesOnlyThePage`), `UnitTestsDocumentManipulator` (`unselectedPageOfOneDocument`, `cloneOfPage`). PdfTool `unite` takes every page, it was not affected. The item stays for the security check of documents.
+- **Status:** the adapter `PDFDocumentManipulator` and its test are deleted in phase 3 (2026-12-27), nothing used them after the removal of PageMaster; `PDFDocumentMerger` with its tests stays.
 
 ### 35. A merged document loses the restrictions of its inputs
 
@@ -255,6 +258,8 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Where:** `Pdf4QtPageMaster/main.cpp` (`--no-drm` calls `PDFSecurityHandler::setNoDRMMode`); B35 of the plan of step 3 of phase 2, read from the code.
 - **Attack:** with the option, PageMaster ignores the permissions of every opened document: a document, which forbids the assembly, printing or copying, is split, merged and written without encryption and without its owner password; the result has no restriction at all. The check of the core merge (item 35) asks `PDFSecurityHandler`, which then allows everything.
 - **Fix:** never in the new application (owner, Q21 of step 2: no "ignore DRM" option ever, a forbidden action offers the owner password dialog); in the old applications remove the option or limit it to documents whose owner password was given (phase 3).
+- **Status:** removed with the old applications (phase 3, 2026-12-27): PageMaster and its option `--no-drm` are gone, the unified application has no such option. The item stays for the security check of documents.
+- **Status:** `PDFSecurityHandler::setNoDRMMode` itself is deleted too (phase 3, 2026-12-27), so no caller can turn the permissions off.
 
 ### 38. The old Editor changes a document, which does not allow changes
 
@@ -262,6 +267,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** a document, which forbids changes (bit 4 Modify, bit 6 ModifyInteractiveItems of ISO 32000-2, Table 22) and opens without a password, is changed and saved by these actions of the old Editor, and the result keeps or loses its restrictions without the owner password ever being asked.
 - **Fix:** the old actions check the permissions of their tools of the new application (catalog masks: Compress, Optimize Structure, Remove Hidden Data Modify, Remove External Links ModifyInteractiveItems) or are removed with the old applications at the end of phase 2; the new application already checks them (phase 3).
 - **Status:** partly fixed in phase 2, step 4 (P2S4P3, P2S4INT, 2026-11-14): the new tools of the old actions *Create Bitonal Document* and *Optimize Images* - `optimize.bitonal`, `optimize.images`, `optimize.grayscale` - enforce bit 4 Modify by their catalog masks in the application, in MCP and (Black & White, B78) in PdfTool `bitonal`, which runs on the core tool now (tests `UnitTestsDocumentToolBitonal` `permission`, `UnitTestsDocumentTool` `catalogPermissions`, `UnitTestsAppMcpOptimize` `refusedWithoutModify`). The actions of the old Editor stay as they are until the old applications are deleted at the end of phase 2. The item stays for the security check of documents.
+- **Status:** removed with the old applications (phase 3, 2026-12-27): the actions of the old Editor are gone, the tools of the unified application check the permissions. The item stays for the security check of documents.
 
 ### 39. A local path of an assembly source, which is a link to a network share, is followed
 
@@ -374,6 +380,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Where:** `Pdf4QtEditorPlugins/SignaturePlugin/signatureplugin.cpp` (`:398-403`): the bytes of the incremental update are read from the file at the moment of the signing, not from the bytes the document was read from; R6-31 of the plan of step 6 of phase 2.
 - **Attack:** the file is replaced on the disk between the opening and the signing (another program, a synchronized folder): the signature covers bytes the user never saw.
 - **Fix:** sign over the bytes the document was read from (the new application does: `PDFDocumentToolInputDocument::originalData`); the old plugin goes with the end of phase 2.
+- **Status:** removed with the old applications (phase 3, 2026-12-27): the plugin is gone, the unified application signs the bytes the document was read from. The item stays for the security check of documents.
 
 ### 57. The verification takes the form and `/DSS` of the last revision, not of the signed one
 
@@ -555,6 +562,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Fix:** the check pass the new tool makes before the renderer sees the bytes (`pdfcontentpaintdevice.h`, the contract of the SVG import: gzip, a stylesheet instruction, an `image` with another address than `data:`, too many elements, the weight and the cycles of `<use>` are refused; a file size limit), shared by the old element; or the old editor is removed with the old applications.
 - **Added 2026-12-02 (package P33 of Edit Content, while it wrote the check pass of the new tool):** an `image` with a `data:` address is no safe case by itself - Qt gives an SVG payload of a data URL to the SVG image plugin, a nested renderer with default options, which reads files again (shown by a test of the new tool: with the check left out the nested SVG was rendered and a local file named by an `<image>` was loaded); and when a data URL cannot be decoded, Qt falls back to `QImage(fileName)` with the text of the address (read in `qsvghandler.cpp`, not exercised). So the check must accept a data URL only when it decodes to a picture that is no SVG.
 - **Added 2026-12-02 (review R16 of stage E3):** the check pass as first written did not bound what the renderer does (identifiers by `xml:id`, markers, pattern fills, off-screen buffers of opacity groups / masks / filters, text, pictures of data URLs) and is being reworked; the old element must take the reworked pass (the one `pdfcontentpaintdevice.h` describes after the fixes of stage E3), not the first one.
+- **Added 2026-12-26 (check before the removal of the old applications):** the item does not end with the old editor. The new tools Sign by Hand and Sign with Certificate give an SVG file of the user to the same element; their own check (`isSvgSafe` in `Pdf4QtLibCore/sources/pdfpagedrawing.cpp`) limits the size to 4 MB, refuses a DTD and an `href` to a file, but lets every `data:` address and an `<?xml-stylesheet?>` instruction through and does not bound `<use>`. Read in the code, not exercised. The fix is the shared check pass of the new Edit Content tool.
 - **Status:** open (recorded 2026-12-02; the new tool Edit Content checks the bytes itself in stage E3).
 
 ### 83. Qt's SVG image plugin is deployed: every reader of an image file of the user renders an SVG unchecked
@@ -688,6 +696,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Fix:** a bound on the words of a line that an edit accepts (above it the line is replaced without the alignment); the review order kept by page (the new tool does it: `PDFOCRReviewCursor`); predecessors of a replaced line bounded; an empty text refused by `setWordText`.
 - **Status:** open (recorded 2026-12-18). The new tool does not call `findReviewItem` (its cursor replaces it) and never passes an empty text; the old Editor dialog and (a), (c) are unchanged.
 - **Addition (2026-12-18, review R11a of stage O3):** (a) and (c) are reachable from the new tool - a rerun of a line (`replaceLineWords`), a typed text with a space, the field Line and a Replace All of a phrase (`applyLineText`). The fix wave of the stage bounds the words of a line in the NEW callers (the edit is refused above the bound); the session itself stays as it is. (e) `PDFOCRSession::edit` (about line 388) copies every page of a step twice, with `originalBlocks`, and the history is bounded only by 200 steps: one Replace All over 2 000 pages holds four copies of the document's words; the fix wave adds a byte budget of the history.
+- **Status:** (b) removed (phase 3, 2026-12-27): `findReviewItem` is deleted, as is the old Editor dialog; (a), (c), (d), (e) stay open.
 
 ### 101. Text of a document, which forbids copying of its content, can be copied from dialogs and item views
 
@@ -848,3 +857,17 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** none against the machine; data the user deleted stay readable. A document with an unrelated dangling reference has a deleted object (a text, an annotation) in an old object stream: the stream is copied to the new file as it is, and whoever unpacks it reads the deleted object.
 - **Fix:** compare the numbers listed in the stream with the numbers of the dangling references, and keep the stream only when they meet; the reading of damaged files that unpacks object streams would make the whole safeguard needless. A test that searches the unpacked streams of the output for the deleted text.
 - **Status:** open (recorded 2026-12-25).
+
+### 123. The coordinates of a clicked link are rounded to integers unchecked
+
+- **Where:** `Pdf4QtLibWidgets/sources/pdfdrawspacecontroller.cpp`, `PDFDrawWidgetProxy::goToDestination` (about line 2179) and what it calls (`alignViewToPagePoint`, `zoomImpl`): the numbers of a destination of the document go through the matrix of the page into `qRound` to `int`. Found by the agent who made the first view of a document (2026-12-26); the new first view checks and bounds the values itself. Read in the code, not exercised.
+- **Attack:** a link with a coordinate such as `1e300`: the conversion of a number out of the range of `int` is undefined behavior; in practice the view jumps to a wrong place.
+- **Fix:** the check of `PDFAppDocumentInitialView` (finite numbers, bounds by the page, limits of the zoom) in one place of the library for every destination, together with the defects of the same function in the roadmap.
+- **Status:** open (recorded 2026-12-26). Low.
+
+### 124. A certificate file with many encrypted safes keeps the processor busy
+
+- **Where:** `PDFPkcs12Reader` (`pdfpkcs12reader.cpp`) and the listing of the certificates of a `.pfx` / `.p12` file. Found by the review of phase 3, step 3 (2026-12-27), read in the code, not exercised.
+- **Attack:** a file of at most 1 MiB holds many encrypted safes, each with the highest number of iterations that is accepted (10,000,000). The limit holds for each safe, not for their sum, so the listing of the certificates or one try of a password may take very long; the second pass for the old files (RC2-40) doubles it.
+- **Fix:** a limit of the sum of the iterations of the whole file, checked before the password is tried.
+- **Status:** open (recorded 2026-12-27). Low.

@@ -29,6 +29,7 @@
 #include "pdfapptab.h"
 #include "pdfapptoolpresentation.h"
 #include "pdfdatabasenotifier.h"
+#include "pdfdocumenttoolusage.h"
 
 #include "pdfcomponentrows.h"
 
@@ -228,9 +229,9 @@ bool AppToolsFixture::recordUsageFromOtherConnection(const QString& toolId, qint
 {
     return writeFromOtherConnection([toolId, time](pdf::PDFDatabase* database)
                                     {
-                                        pdf::PDFToolRepository repository(database);
-                                        repository.setCurrentTime(time);
-                                        return repository.recordUsage(toolId);
+                                        pdf::PDFDocumentToolUsage usage(database);
+                                        usage.setCurrentTime(time);
+                                        return usage.recordRun(toolId);
                                     },
                                     pdf::PDFToolRepository::getUsageTopic());
 }

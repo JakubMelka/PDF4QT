@@ -48,6 +48,7 @@
 #include "pdfdocumenttoolgui.h"
 #include "pdfdocumenttoolregistry.h"
 #include "pdfdocumenttoolshell.h"
+#include "pdfdocumenttoolusage.h"
 #include "pdfencoding.h"
 #include "pdfocrruntime.h"
 #include "pdfoutline.h"
@@ -137,9 +138,9 @@ public:
     /// Records the use of the tool at the time (the connection of the window)
     static bool use(pdftest::AppToolsFixture& fixture, const QString& toolId, qint64 time)
     {
-        pdf::PDFToolRepository repository = fixture.tools();
-        repository.setCurrentTime(time);
-        const bool isOk = !repository.recordUsage(toolId).isError();
+        pdf::PDFDocumentToolUsage usage(fixture.context->getDatabase());
+        usage.setCurrentTime(time);
+        const bool isOk = !usage.recordRun(toolId).isError();
         pdftest::AppDocumentFixture::settle();
         return isOk;
     }

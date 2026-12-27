@@ -1,3 +1,6 @@
+Build (replace PDF4QT_LAST_COMMIT in the manifest by a commit; the option --device-if of the manifest needs
+flatpak 1.17 or newer, remove the line for an older one):
+
 flatpak-builder --sandbox --force-clean  build-dir io.github.JakubMelka.Pdf4qt.json 
 
 
@@ -6,4 +9,31 @@ flatpak-builder --repo=repo --sandbox --force-clean  build-dir io.github.JakubMe
 flatpak build-bundle repo io.github.JakubMelka.Pdf4qt.flatpak io.github.JakubMelka.Pdf4qt
 
 
+Permissions (finish-args) and why the application needs them:
 
+--socket=wayland, --socket=fallback-x11   the window; X11 only when the session has no Wayland
+--share=ipc                               shared memory of X11
+--share=network                           update check, language models of the text recognition, timestamps and
+                                          certificates of signatures, network scanners; the MCP server listens
+                                          on the loopback of the host, so the assistants of the host reach it
+--socket=cups                             the print dialog of the application lists the printers itself, it does
+                                          not use the print portal
+--device=usb                              scanners connected by USB (Scan to PDF, SANE), flatpak 1.15.11 or newer
+--device-if=all:!has-usb-device           the same with a flatpak of the user that does not know --device=usb: it
+                                          knows only all devices; a newer flatpak never gives this permission
+--system-talk-name=org.freedesktop.Avahi  discovery of network scanners (SANE backends escl and airscan)
+--filesystem=host                         files are opened again by their paths: recent files, the restored session,
+                                          sources of an assembly (.pdfasm), the document of an OCR project
+                                          (.ocrproj), images and folders of the tools, automatic refresh
+--filesystem=xdg-run/speech-dispatcher    reading aloud by the speech dispatcher of the host
+
+Not needed:
+
+- a permission for passing files to a running instance: the socket is in XDG_RUNTIME_DIR, which flatpak shares
+  between the instances of one application
+- --device=dri: the pages and the user interface are drawn by the processor
+- --socket=pulseaudio: the speech dispatcher of the host plays the sound
+
+
+SANE: the flatpak contains the drivers of sane-backends and sane-airscan (driverless scanning). The drivers of a
+manufacturer (for example hplip with hpaio) are not included, the drivers of the host cannot be used in the sandbox.

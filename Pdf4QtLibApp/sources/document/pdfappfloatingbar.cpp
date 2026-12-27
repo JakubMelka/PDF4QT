@@ -178,15 +178,6 @@ PDFAppFloatingBarDivider* PDFAppFloatingBar::addDivider()
     return divider;
 }
 
-void PDFAppFloatingBar::addSpacing(int spacing)
-{
-    if (m_layout)
-    {
-        m_layout->addSpacing(qBound(0, spacing, 1000));
-        updatePlacement();
-    }
-}
-
 void PDFAppFloatingBar::setFoldableSwatchRow(PDFColorSwatchRow* row)
 {
     if (m_foldableRow == row)
@@ -200,11 +191,6 @@ void PDFAppFloatingBar::setFoldableSwatchRow(PDFColorSwatchRow* row)
     }
     m_foldableRow = row;
     updatePlacement();
-}
-
-PDFColorSwatchRow* PDFAppFloatingBar::getFoldableSwatchRow() const
-{
-    return m_foldableRow.data();
 }
 
 void PDFAppFloatingBar::placeAtTop()

@@ -25,7 +25,6 @@
 #include "pdfexception.h"
 #include "pdfimage.h"
 #include "pdfpattern.h"
-#include "pdfexecutionpolicy.h"
 #include "pdfstreamfilters.h"
 
 #include <QScopeGuard>
@@ -364,8 +363,6 @@ PDFPageContentProcessor::PDFPageContentProcessor(const PDFPage* page,
 
     m_structuralParentKey = page->getStructureParentKey();
 
-    PDFExecutionPolicy::startProcessingContentStream();
-
     QPainterPath pageRectPath;
     pageRectPath.addRect(m_page->getMediaBox());
     m_pageBoundingRectDeviceSpace = pagePointToDevicePointMatrix.map(pageRectPath).boundingRect();
@@ -457,10 +454,7 @@ const PDFDictionary* PDFPageContentProcessor::getInheritedDictionary(const PDFDi
     return it->second.getDictionary();
 }
 
-PDFPageContentProcessor::~PDFPageContentProcessor()
-{
-    PDFExecutionPolicy::endProcessingContentStream();
-}
+PDFPageContentProcessor::~PDFPageContentProcessor() = default;
 
 void PDFPageContentProcessor::initializeProcessor()
 {
@@ -748,7 +742,6 @@ PDFPageContentProcessor::PDFTransparencyGroup PDFPageContentProcessor::parseTran
         if (!colorSpaceObject.isNull())
         {
             group.colorSpacePointer = PDFAbstractColorSpace::createColorSpace(m_colorSpaceDictionary, m_document, m_iccProfileCache, colorSpaceObject);
-            group.colorSpaceObject = transparencyDictionary->get("CS");
 
             if (group.colorSpacePointer && !group.colorSpacePointer->isBlendColorSpace())
             {
@@ -1227,7 +1220,6 @@ void PDFPageContentProcessor::processForm(const QTransform& matrix,
         if (!colorSpaceObject.isNull())
         {
             group.colorSpacePointer = PDFAbstractColorSpace::createColorSpace(m_colorSpaceDictionary, m_document, m_iccProfileCache, colorSpaceObject);
-            group.colorSpaceObject = transparencyDictionary->get("CS");
         }
         group.isolated = loader.readBooleanFromDictionary(transparencyDictionary, "I", false);
         group.knockout = loader.readBooleanFromDictionary(transparencyDictionary, "K", false);
@@ -2470,7 +2462,7 @@ void PDFPageContentProcessor::processApplyGraphicState(const PDFDictionary* grap
                 fontObject = &fontItem;
 
                 // The identifier of the font is its name in the font resources, as Tf gives it, when the
-                // resources have the font (the old content editor writes the font under its identifier)
+                // resources have the font (the content editor of the versions 1.x wrote the font under its identifier)
                 for (size_t i = 0, count = m_fontDictionary ? m_fontDictionary->getCount() : 0; i < count; ++i)
                 {
                     const PDFObject& resourceFontObject = m_fontDictionary->getValue(i);

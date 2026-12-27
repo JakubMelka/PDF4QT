@@ -111,7 +111,6 @@ public:
     /// The algorithm of the encryption: the allowed characters (PDFDocEncoding of revision 4), the
     /// effective length and the meter (PDFPasswordStrength::evaluate)
     void setAlgorithm(PDFSecurityHandlerFactory::Algorithm algorithm);
-    PDFSecurityHandlerFactory::Algorithm getAlgorithm() const { return m_algorithm; }
 
     /// An error of the validation of the tool shown at the field (432:3721; empty = none); the
     /// text never contains the password
@@ -150,7 +149,6 @@ public:
     PDFLineEdit* getRepeatField() const;
     PDFStrengthMeter* getStrengthMeter() const;
     PDFAppToolCallout* getLengthCallout() const;
-    PDFAppParagraph* getHintText() const;
 
     /// The title of an algorithm in the texts of the card ("RC4 128-bit", 430:1999)
     static QString getAlgorithmTitle(PDFSecurityHandlerFactory::Algorithm algorithm);

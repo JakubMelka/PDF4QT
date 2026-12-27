@@ -171,7 +171,7 @@ public:
         return indices;
     }
 
-    /// The selected indices, or all items when less than two are selected (Sort, Regroup; 387:13288)
+    /// The selected indices, or all items when less than two are selected (Sort; 387:13288)
     static std::vector<size_t> getSelectedOrAll(const std::vector<Item>& items, const Selection& selection)
     {
         std::vector<size_t> indices = getSelectedIndices(items, selection);
@@ -184,6 +184,13 @@ public:
             }
         }
         return indices;
+    }
+
+    /// The indices Regroup works with: one selected group of more pages alone, else as Sort
+    static std::vector<size_t> getRegroupIndices(const std::vector<Item>& items, const Selection& selection)
+    {
+        const std::vector<size_t> indices = getSelectedIndices(items, selection);
+        return indices.size() == 1 && items[indices.front()].pages.size() > 1 ? indices : getSelectedOrAll(items, selection);
     }
 
     /// The ids of the items of the indices
@@ -797,8 +804,9 @@ public:
         return references;
     }
 
-    /// Text of a search of the canvas (387:15594): every word matches the item
-    static bool isSearchMatch(const Assembly& assembly, const Item& item, const QStringList& words)
+    /// Text of a search of the canvas (387:15594): every word matches the item, \p itemWords are the further words
+    /// of the item (SelectSettings::searchWords)
+    static bool isSearchMatch(const Assembly& assembly, const Item& item, const QStringList& words, const QStringList& itemWords)
     {
         const QString name = Assembly::getItemName(assembly, item);
         for (const QString& word : words)
@@ -828,7 +836,7 @@ public:
             }
             if (!isMatch)
             {
-                isMatch = name.contains(word, Qt::CaseInsensitive);
+                isMatch = name.contains(word, Qt::CaseInsensitive) || itemWords.contains(word, Qt::CaseInsensitive);
                 for (size_t i = 0; i < item.pages.size() && !isMatch; ++i)
                 {
                     const int input = item.pages[i].plan.input;
@@ -1173,11 +1181,30 @@ PDFDocumentAssembly PDFDocumentAssembly::rename(const PDFDocumentAssembly& assem
     return Helper::accept(Helper::createValue(assembly, std::move(data)), { itemId }, edit);
 }
 
+PDFDocumentAssembly::RegroupExtent PDFDocumentAssembly::getRegroupExtent(const PDFDocumentAssembly& assembly, const Selection& selection)
+{
+    using Helper = PDFDocumentAssemblyHelper;
+
+    const std::vector<Item>& items = assembly.getItems();
+    const std::vector<size_t> indices = Helper::getSelectedIndices(items, selection);
+    if (indices.size() >= 2)
+    {
+        return RegroupExtent::SelectedItems;
+    }
+    return indices.size() == 1 && items[indices.front()].pages.size() > 1 ? RegroupExtent::SelectedGroup : RegroupExtent::AllPages;
+}
+
+PDFDocumentAssembly::Selection PDFDocumentAssembly::getRegroupSelection(const PDFDocumentAssembly& assembly, const Selection& selection)
+{
+    using Helper = PDFDocumentAssemblyHelper;
+    return Helper::getIds(assembly.getItems(), Helper::getRegroupIndices(assembly.getItems(), selection));
+}
+
 PDFDocumentAssembly PDFDocumentAssembly::regroup(const PDFDocumentAssembly& assembly, const Selection& selection, RegroupMode mode, const RegroupSettings& settings, Edit* edit)
 {
     using Helper = PDFDocumentAssemblyHelper;
 
-    const std::vector<size_t> indices = Helper::getSelectedOrAll(assembly.getItems(), selection);
+    const std::vector<size_t> indices = Helper::getRegroupIndices(assembly.getItems(), selection);
     if (indices.empty())
     {
         return Helper::refuse(assembly, selection, edit, tr("The assembly has no pages."));
@@ -1889,7 +1916,7 @@ PDFDocumentAssembly::Selection PDFDocumentAssembly::select(const PDFDocumentAsse
             const QStringList words = settings.searchText.split(QLatin1Char(' '), Qt::SkipEmptyParts);
             for (size_t i = 0; i < items.size() && !words.isEmpty(); ++i)
             {
-                result[i] = Helper::isSearchMatch(assembly, items[i], words);
+                result[i] = Helper::isSearchMatch(assembly, items[i], words, i < settings.searchWords.size() ? settings.searchWords[i] : QStringList());
             }
             break;
         }

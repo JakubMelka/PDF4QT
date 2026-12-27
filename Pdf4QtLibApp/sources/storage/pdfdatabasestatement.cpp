@@ -260,11 +260,6 @@ qint64 PDFDatabaseStatement::getInt64(int column) const
     return isColumnValid(column) ? sqlite3_column_int64(m_statement, column) : 0;
 }
 
-double PDFDatabaseStatement::getDouble(int column) const
-{
-    return isColumnValid(column) ? sqlite3_column_double(m_statement, column) : 0.0;
-}
-
 QString PDFDatabaseStatement::getText(int column) const
 {
     if (!isColumnValid(column))

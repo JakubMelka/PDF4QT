@@ -119,8 +119,6 @@ struct PDFContentTextModelItem
     size_t line = 0;                        ///< Index of its line (PDFContentTextModel::getLines)
     QTransform textMatrix;                  ///< Tm before the item: its text space -> the object space
     PDFReal advance = 0.0;                  ///< The move of Tm along x of the text space by ISO 32000-2, 9.4.4: ((w0 - Tj / 1000) x Tfs + Tc + Tw) x Th
-    PDFContentNodeId sourceShow;            ///< The TextShow node the item was read from; not valid for an item made by an edit
-    size_t sourceIndex = 0;                 ///< Its index in the text items of that show (PDFContentNode::Data::textItems); a spacer of a Td jump has the index of the next item
 
     /// The item begins a line after a hard line end (R9-4): Enter (PDFContentTextModel::splitLine,
     /// insertedLines) or, read from the content, a line begun by Tm. A line begun by the wrap (and in
@@ -154,7 +152,6 @@ struct PDFContentTextWrap
     PDFContentNodeId node;                  ///< The MarkedContent node
     QByteArray tag;
     std::optional<PDFInteger> mcid;
-    PDFObjectReference optionalContent;     ///< The OCG / OCMD of a tag OC
     std::optional<QString> actualText;      ///< /ActualText of its properties
     PDFObject newProperties;                ///< Set by a command only (an updated /ActualText): the property list the rewrite writes inline in a new BDC; null = the original BDC / BMC is copied
 };
@@ -374,26 +371,11 @@ public:
     /// back by the advance of the removed ones (along the line), the other lines stay
     PDFContentTextModel removed(size_t first, size_t count) const;
 
-    /// Items inserted at a position (their run, text, codes, widths and advances set by the
-    /// caller; their text matrices are computed): the items behind them on the same line move by
-    /// the sum of their advances
-    PDFContentTextModel inserted(size_t position, std::vector<PDFContentTextModelItem> items) const;
-
     /// A new run added (its index is the old count)
     PDFContentTextModel withRun(PDFContentTextRun run, size_t* index) const;
 
-    /// A line break at a position (Enter): the items behind it go to a new line, whose origin is
-    /// the origin of the line of the position moved by the leading (TL of the run at the
-    /// position, 1.2 x its font size, when TL is 0) down its y axis; the following lines of the
-    /// object move down by the same distance
-    PDFContentTextModel splitLine(size_t position) const;
-
     /// Replaces the runs of the items (an index per item); used by a change of properties
     PDFContentTextModel withRuns(std::vector<PDFContentTextRun> runs, const std::vector<size_t>& itemRuns) const;
-
-    /// Greedy line breaking at spaces to a width (measured in the line space of the first line),
-    /// with an alignment: 0 left, 1 center, 2 right
-    PDFContentTextModel wrapped(PDFReal width, int alignment) const;
 
     // ---- additions after "HEADERS IN" ----
 
@@ -471,11 +453,6 @@ public:
     /// which is not finite, and when the matrix of a line cannot be inverted.
     /// Bound of the work: the items and the lines of the model, each once.
     PDFContentTextModel withLinePitch(const std::vector<size_t>& lines, PDFReal pitch) const;
-
-    /// A model with the items of another one appended (MergeTexts): their text matrices mapped by
-    /// \p matrix (the object space of \p other -> the object space of this model), their runs and
-    /// wraps appended
-    PDFContentTextModel appended(const PDFContentTextModel& other, const QTransform& matrix) const;
 
     /// A model with other runs only (the items keep their run indices)
     PDFContentTextModel withRunsOnly(std::vector<PDFContentTextRun> runs) const;

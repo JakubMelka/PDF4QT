@@ -379,7 +379,7 @@ void PDFAppToolGUISanitize::describeLeftPanel(PDFAppToolPanelBuilder& builder)
     PDFAppToolGUIProtectHelper::setLeftPadding(builder);
 
     const PDFAppDocument* document = getDocument();
-    m_leftHeader = builder.addPanelHeader(tr("Hidden data"), tr("Found in %1").arg(document ? document->getTitle() : QString()));
+    builder.addPanelHeader(tr("Hidden data"), tr("Found in %1").arg(document ? document->getTitle() : QString()));
 
     // section-Scan 438:12690
     builder.addSection(tr("Scan"));
@@ -1102,7 +1102,6 @@ Qt::ItemFlags PDFAppToolLinkListModel::flags(const QModelIndex& index) const
 
 PDFAppToolLinkOverlay::PDFAppToolLinkOverlay(PDFWidget* pdfWidget, QWidget* canvasArea) :
     BaseClass(canvasArea),
-    m_pdfWidget(pdfWidget),
     m_proxy(pdfWidget ? pdfWidget->getDrawWidgetProxy() : nullptr),
     m_drawWidget(pdfWidget && pdfWidget->getDrawWidget() ? pdfWidget->getDrawWidget()->getWidget() : nullptr)
 {

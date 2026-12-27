@@ -27,9 +27,9 @@
 #include "pdfwidgetutils.h"
 #include "pdfutils.h"
 #include "pdfcms.h"
-#include "pdfpagecontenteditorprocessor.h"
 
 #include <QBuffer>
+#include <QPointer>
 #include <QPainter>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -348,10 +348,11 @@ PDFPageContentScene::PDFPageContentScene(QObject* parent) :
     QObject(parent),
     m_firstFreeId(1),
     m_isActive(false),
-    m_isPageContentDrawSuppressed(false),
     m_widget(nullptr),
     m_manipulator(this, nullptr)
 {
+    // A member by value in the subtree of the scene (PDFDeferredDeletion::retire works on the children)
+    m_manipulator.setParent(this);
     connect(&m_manipulator, &PDFPageContentElementManipulator::selectionChanged, this, &PDFPageContentScene::onSelectionChanged);
 }
 
@@ -435,17 +436,6 @@ PDFPageContentElement* PDFPageContentScene::getElementById(PDFInteger id) const
     }
 
     return nullptr;
-}
-
-void PDFPageContentScene::clear()
-{
-    if (!m_elements.empty())
-    {
-        m_manipulator.reset();
-        m_elements.clear();
-        m_firstFreeId = 1;
-        Q_EMIT sceneChanged(false);
-    }
 }
 
 void PDFPageContentScene::shortcutOverrideEvent(QWidget* widget, QKeyEvent* event)
@@ -535,7 +525,7 @@ void PDFPageContentScene::mousePressEvent(QWidget* widget, QMouseEvent* event)
 
             if (!m_manipulator.isManipulationInProgress())
             {
-                Qt::KeyboardModifiers keyboardModifiers = QApplication::keyboardModifiers();
+                const Qt::KeyboardModifiers keyboardModifiers = event->modifiers();
                 const bool isCtrl = keyboardModifiers.testFlag(Qt::ControlModifier);
                 const bool isShift = keyboardModifiers.testFlag(Qt::ShiftModifier);
 
@@ -554,6 +544,12 @@ void PDFPageContentScene::mousePressEvent(QWidget* widget, QMouseEvent* event)
             }
 
             event->accept();
+
+            // A receiver of the selection may take the scene out of the view (it closes the tool)
+            if (!isActive())
+            {
+                return;
+            }
         }
 
         grabMouse(info, event);
@@ -561,9 +557,13 @@ void PDFPageContentScene::mousePressEvent(QWidget* widget, QMouseEvent* event)
     else if (event->button() == Qt::LeftButton)
     {
         m_manipulator.deselectAll();
+        if (!isActive())
+        {
+            return;
+        }
     }
 
-    updateMouseCursor(info, getSnapPointDistanceThreshold());
+    updateMouseCursor(info, getSnapPointDistanceThreshold(), event->modifiers());
 }
 
 void PDFPageContentScene::mouseDoubleClickEvent(QWidget* widget, QMouseEvent* event)
@@ -611,8 +611,14 @@ void PDFPageContentScene::mouseReleaseEvent(QWidget* widget, QMouseEvent* event)
                 QPointF pagePoint;
                 const PDFInteger pageIndex = m_widget->getDrawWidgetProxy()->getPageUnderPoint(event->position(), &pagePoint);
                 m_mouseGrabInfo.info.widgetMouseCurrentPos = event->pos();
-                bool isCopyCreated = QApplication::keyboardModifiers().testFlag(Qt::ControlModifier);
+                const bool isCopyCreated = event->modifiers().testFlag(Qt::ControlModifier);
                 m_manipulator.finishManipulation(pageIndex, m_mouseGrabInfo.info.pagePos, pagePoint, isCopyCreated);
+
+                // A receiver of the change may take the scene out of the view (it closes the tool)
+                if (!isActive())
+                {
+                    return;
+                }
             }
         }
 
@@ -620,7 +626,7 @@ void PDFPageContentScene::mouseReleaseEvent(QWidget* widget, QMouseEvent* event)
     }
 
     MouseEventInfo info = getMouseEventInfo(widget, event->pos());
-    updateMouseCursor(info, getSnapPointDistanceThreshold());
+    updateMouseCursor(info, getSnapPointDistanceThreshold(), event->modifiers());
 }
 
 void PDFPageContentScene::mouseMoveEvent(QWidget* widget, QMouseEvent* event)
@@ -660,7 +666,7 @@ void PDFPageContentScene::mouseMoveEvent(QWidget* widget, QMouseEvent* event)
     }
 
     MouseEventInfo info = getMouseEventInfo(widget, event->pos());
-    updateMouseCursor(info, threshold);
+    updateMouseCursor(info, threshold, event->modifiers());
 
     // If mouse is grabbed, then event is accepted always (because
     // we get Press event, when we grabbed the mouse, then we will
@@ -707,11 +713,6 @@ const std::optional<QCursor>& PDFPageContentScene::getCursor() const
 int PDFPageContentScene::getInputPriority() const
 {
     return ToolPriority + 1;
-}
-
-bool PDFPageContentScene::isPageContentDrawSuppressed() const
-{
-    return isActive() && m_isPageContentDrawSuppressed;
 }
 
 void PDFPageContentScene::drawElements(QPainter* painter,
@@ -848,13 +849,19 @@ void PDFPageContentScene::ungrabMouse(const MouseEventInfo& info, QMouseEvent* e
     Q_ASSERT(m_mouseGrabInfo.mouseGrabNesting >= 0);
 }
 
-void PDFPageContentScene::updateMouseCursor(const MouseEventInfo& info, PDFReal snapPointDistanceThreshold)
+void PDFPageContentScene::updateMouseCursor(const MouseEventInfo& info, PDFReal snapPointDistanceThreshold, Qt::KeyboardModifiers keyboardModifiers)
 {
     std::optional<Qt::CursorShape> cursorShapeValue;
 
     for (const PDFInteger id : info.hoveredElementIds)
     {
-        PDFPageContentElement* element = getElementById(id);
+        const PDFPageContentElement* element = getElementById(id);
+        if (!element)
+        {
+            // Removed while the mouse button is held on it (the key Delete, an Undo)
+            continue;
+        }
+
         uint manipulationMode = element->getManipulationMode(info.pagePos, snapPointDistanceThreshold);
 
         if (manipulationMode > 0)
@@ -876,7 +883,7 @@ void PDFPageContentScene::updateMouseCursor(const MouseEventInfo& info, PDFReal 
     if (cursorShapeValue && cursorShapeValue.value() == Qt::ArrowCursor &&
         m_manipulator.isManipulationInProgress())
     {
-        const bool isCopy = QApplication::keyboardModifiers().testFlag(Qt::ControlModifier);
+        const bool isCopy = keyboardModifiers.testFlag(Qt::ControlModifier);
         cursorShapeValue = isCopy ? Qt::DragCopyCursor : Qt::DragMoveCursor;
     }
 
@@ -895,11 +902,6 @@ void PDFPageContentScene::onSelectionChanged()
 {
     Q_EMIT sceneChanged(true);
     Q_EMIT selectionChanged();
-}
-
-void PDFPageContentScene::setIsPageContentDrawSuppressed(bool newIsPageContentDrawSuppressed)
-{
-    m_isPageContentDrawSuppressed = newIsPageContentDrawSuppressed;
 }
 
 PDFWidget* PDFPageContentScene::widget() const
@@ -930,7 +932,6 @@ void PDFPageContentScene::setActive(bool newIsActive)
         }
 
         Q_EMIT sceneChanged(false);
-        Q_EMIT sceneActiveStateChanged(newIsActive);
     }
 }
 
@@ -973,32 +974,6 @@ std::set<PDFInteger> PDFPageContentScene::getPageIndices() const
     return result;
 }
 
-std::map<PDFInteger, std::vector<const PDFPageContentElement*>> PDFPageContentScene::getElementsByPage() const
-{
-    std::map<PDFInteger, std::vector<const PDFPageContentElement*>> result;
-
-    for (const auto& elementHandle : m_elements)
-    {
-        result[elementHandle->getPageIndex()].push_back(elementHandle.get());
-    }
-
-    return result;
-}
-
-PDFPageContentScene::SceneState PDFPageContentScene::captureState() const
-{
-    SceneState state;
-    state.selectedElementIds = getSelectedElementIds();
-    state.elements.reserve(m_elements.size());
-
-    for (const auto& element : m_elements)
-    {
-        state.elements.emplace_back(element->clone());
-    }
-
-    return state;
-}
-
 void PDFPageContentScene::restoreState(SceneState state)
 {
     m_manipulator.reset();
@@ -1014,38 +989,6 @@ void PDFPageContentScene::restoreState(SceneState state)
     setSelectedElementIds(state.selectedElementIds);
 }
 
-QRectF PDFPageContentScene::getBoundingBox(PDFInteger pageIndex, bool includeStroke) const
-{
-    QRectF rect;
-
-    for (const auto& element : m_elements)
-    {
-        if (element->getPageIndex() == pageIndex)
-        {
-            QRectF elementRect = element->getBoundingBox();
-            if (includeStroke)
-            {
-                if (const auto* styled = dynamic_cast<const PDFPageContentStyledElement*>(element.get()))
-                {
-                    const QPen& pen = styled->getPen();
-                    if (pen.style() != Qt::NoPen)
-                    {
-                        // Conservative bounds include square caps and miter joins, and
-                        // keep horizontal/vertical lines and dots from being clipped away.
-                        const bool miterJoin = pen.joinStyle() == Qt::MiterJoin || pen.joinStyle() == Qt::SvgMiterJoin;
-                        const qreal joinExtent = miterJoin ? qMax(qreal(1.0), pen.miterLimit()) : 1.0;
-                        const qreal margin = qMax(qreal(1.0), pen.widthF()) * joinExtent;
-                        elementRect.adjust(-margin, -margin, margin, margin);
-                    }
-                }
-            }
-            rect = rect.united(elementRect);
-        }
-    }
-
-    return rect;
-}
-
 void PDFPageContentScene::setSelectedElementIds(const std::set<PDFInteger>& selectedElementIds)
 {
     m_manipulator.selectNew(selectedElementIds);
@@ -1059,7 +1002,14 @@ void PDFPageContentScene::removeElementsById(const std::vector<PDFInteger>& sele
 
     if (newSize < oldSize)
     {
-        Q_EMIT sceneChanged(false);
+        // The removed elements leave the selection, too: an operation takes each selected element of the scene. A copy
+        // of the ids, the argument may be the selection itself
+        QPointer<PDFPageContentScene> guard(this);
+        m_manipulator.deselect(std::set<PDFInteger>(selection.cbegin(), selection.cend()));
+        if (guard)
+        {
+            Q_EMIT sceneChanged(false);
+        }
     }
 }
 
@@ -1271,7 +1221,14 @@ PDFPageContentImageElement* PDFPageContentImageElement::clone() const
     copy->setElementId(getElementId());
     copy->setPageIndex(getPageIndex());
     copy->setRectangle(getRectangle());
-    copy->setContent(getContent());
+    if (m_isPicture)
+    {
+        copy->setPicture(m_content, m_image);
+    }
+    else
+    {
+        copy->setContent(getContent());
+    }
     return copy;
 }
 
@@ -1332,6 +1289,10 @@ void PDFPageContentImageElement::drawPage(QPainter* painter,
         painter->scale(1.0, -1.0);
         targetRenderBox.moveTopLeft(QPointF(0, 0));
 
+        if (m_isPicture)
+        {
+            painter->setRenderHint(QPainter::SmoothPixmapTransform);
+        }
         QImage image = convertor.convert(m_image);
         painter->drawImage(targetRenderBox, image);
     }
@@ -1372,6 +1333,7 @@ void PDFPageContentImageElement::setContent(const QByteArray& newContent)
     if (m_content != newContent)
     {
         m_content = newContent;
+        m_isPicture = false;
 
         m_renderer = std::make_unique<QSvgRenderer>();
 
@@ -1398,6 +1360,14 @@ void PDFPageContentImageElement::setContent(const QByteArray& newContent)
             buffer.close();;
         }
     }
+}
+
+void PDFPageContentImageElement::setPicture(const QByteArray& content, const QImage& picture)
+{
+    m_content = content;
+    m_image = picture;
+    m_isPicture = true;
+    m_renderer = std::make_unique<QSvgRenderer>();
 }
 
 const QRectF& PDFPageContentImageElement::getRectangle() const
@@ -1639,59 +1609,6 @@ void PDFPageContentElementManipulator::reset()
     deselectAll();
 }
 
-void PDFPageContentElementManipulator::update(PDFInteger id, SelectionModes modes)
-{
-    bool modified = false;
-
-    if (modes.testFlag(Clear))
-    {
-        modified = !m_selection.empty();
-        m_selection.clear();
-    }
-
-    // Is id valid?
-    if (id > 0)
-    {
-        if (modes.testFlag(Select))
-        {
-            if (!isSelected(id))
-            {
-                modified = true;
-                m_selection.push_back(id);
-            }
-        }
-
-        if (modes.testFlag(Deselect))
-        {
-            if (isSelected(id))
-            {
-                modified = true;
-                eraseSelectedElementById(id);
-            }
-        }
-
-        if (modes.testFlag(Toggle))
-        {
-            if (isSelected(id))
-            {
-                eraseSelectedElementById(id);
-            }
-            else
-            {
-                m_selection.push_back(id);
-            }
-
-            // When toggle is performed, selection is always changed
-            modified = true;
-        }
-    }
-
-    if (modified)
-    {
-        Q_EMIT selectionChanged();
-    }
-}
-
 void PDFPageContentElementManipulator::update(const std::set<PDFInteger>& ids, SelectionModes modes)
 {
     bool modified = false;
@@ -1728,24 +1645,6 @@ void PDFPageContentElementManipulator::update(const std::set<PDFInteger>& ids, S
                 }
             }
         }
-
-        if (modes.testFlag(Toggle))
-        {
-            for (auto id : ids)
-            {
-                if (isSelected(id))
-                {
-                    eraseSelectedElementById(id);
-                }
-                else
-                {
-                    m_selection.push_back(id);
-                }
-
-                // When toggle is performed, selection is always changed
-                modified = true;
-            }
-        }
     }
 
     if (modified)
@@ -1754,29 +1653,14 @@ void PDFPageContentElementManipulator::update(const std::set<PDFInteger>& ids, S
     }
 }
 
-void PDFPageContentElementManipulator::select(PDFInteger id)
-{
-    update(id, Select);
-}
-
 void PDFPageContentElementManipulator::select(const std::set<PDFInteger>& ids)
 {
     update(ids, Select);
 }
 
-void PDFPageContentElementManipulator::selectNew(PDFInteger id)
-{
-    update(id, SelectionModes(Select | Clear));
-}
-
 void PDFPageContentElementManipulator::selectNew(const std::set<PDFInteger>& ids)
 {
     update(ids, SelectionModes(Select | Clear));
-}
-
-void PDFPageContentElementManipulator::deselect(PDFInteger id)
-{
-    update(id, Deselect);
 }
 
 void PDFPageContentElementManipulator::deselect(const std::set<PDFInteger>& ids)
@@ -1792,7 +1676,7 @@ void PDFPageContentElementManipulator::selectAll()
 
 void PDFPageContentElementManipulator::deselectAll()
 {
-    update(-1, Clear);
+    update({ }, Clear);
 }
 
 bool PDFPageContentElementManipulator::isManipulationAllowed(PDFInteger pageIndex) const
@@ -2362,7 +2246,6 @@ void PDFPageContentElementManipulator::startManipulation(PDFInteger pageIndex,
         m_isManipulationInProgress = true;
         m_lastUpdatedPoint = startPoint;
         updateManipulation(pageIndex, startPoint, currentPoint);
-        Q_EMIT stateChanged();
     }
 }
 
@@ -2383,7 +2266,6 @@ void PDFPageContentElementManipulator::updateManipulation(PDFInteger pageIndex,
     }
 
     m_lastUpdatedPoint = currentPoint;
-    Q_EMIT stateChanged();
 }
 
 void PDFPageContentElementManipulator::finishManipulation(PDFInteger pageIndex,
@@ -2425,7 +2307,6 @@ void PDFPageContentElementManipulator::cancelManipulation()
         m_isManipulationInProgress = false;
         m_manipulatedElements.clear();
         m_manipulationModes.clear();
-        Q_EMIT stateChanged();
     }
 
     Q_ASSERT(!m_isManipulationInProgress);
@@ -2707,172 +2588,6 @@ const Qt::Alignment& PDFPageContentElementTextBox::getAlignment() const
 void PDFPageContentElementTextBox::setAlignment(const Qt::Alignment& newAlignment)
 {
     m_alignment = newAlignment;
-}
-
-PDFPageContentElementEdited::PDFPageContentElementEdited(const PDFEditedPageContentElement* element) :
-    m_element(element->clone())
-{
-
-}
-
-PDFPageContentElementEdited::~PDFPageContentElementEdited()
-{
-
-}
-
-PDFPageContentElementEdited* PDFPageContentElementEdited::clone() const
-{
-    PDFPageContentElementEdited* copy = new PDFPageContentElementEdited(m_element.get());
-    copy->setElementId(getElementId());
-    copy->setPageIndex(getPageIndex());
-    return copy;
-}
-
-void PDFPageContentElementEdited::drawPage(QPainter* painter,
-                                           const pdf::PDFPageContentScene* scene,
-                                           PDFInteger pageIndex,
-                                           const PDFPrecompiledPage* compiledPage,
-                                           PDFTextLayoutGetter& layoutGetter,
-                                           const QTransform& pagePointToDevicePointMatrix,
-                                           const PDFColorConvertor& convertor,
-                                           QList<PDFRenderError>& errors) const
-{
-    PDFPainterStateGuard guard(painter);
-
-    Q_UNUSED(pageIndex);
-    Q_UNUSED(compiledPage);
-    Q_UNUSED(layoutGetter);
-    Q_UNUSED(errors);
-
-    painter->setWorldTransform(QTransform(pagePointToDevicePointMatrix), true);
-    painter->setPen(convertor.convert(QPen(Qt::SolidLine)));
-    painter->setBrush(Qt::NoBrush);
-    painter->setFont(QApplication::font());
-    painter->setRenderHint(QPainter::Antialiasing);
-
-    const pdf::PDFPage* page = scene->getDocument()->getCatalog()->getPage(pageIndex);
-    QRectF mediaBox = page->getMediaBox();
-    if (mediaBox.isValid())
-    {
-        QPainterPath path;
-        path.addPolygon(mediaBox);
-
-        painter->setClipPath(path, Qt::IntersectClip);
-    }
-
-    painter->setTransform(m_element->getTransform(), true);
-
-    // The element clip path is expressed in the element coordinate space,
-    // so it is applied after the element transformation.
-    const QPainterPath& elementClipPath = m_element->getClipPath();
-    if (!elementClipPath.isEmpty())
-    {
-        painter->setClipPath(elementClipPath, Qt::IntersectClip);
-    }
-
-    if (const PDFEditedPageContentElementImage* imageElement = m_element->asImage())
-    {
-        QRectF rect(0, 0, 1, 1);
-        painter->translate(rect.bottomLeft());
-        painter->scale(1.0, -1.0);
-
-        QRect transformedRect(0.0, 0.0, rect.width(), rect.height());
-
-        QImage image = convertor.convert(imageElement->getImage());
-        painter->fillRect(transformedRect, Qt::white);
-        painter->drawImage(transformedRect, image);
-    }
-
-    if (const PDFEditedPageContentElementPath* pathElement = m_element->asPath())
-    {
-        const PDFPageContentProcessorState& state = m_element->getState();
-        QPen pen = convertor.convert(pdf::PDFPainterHelper::createPenFromState(&state, state.getAlphaStroking()));
-        QBrush brush = convertor.convert(pdf::PDFPainterHelper::createBrushFromState(&state, state.getAlphaFilling()));
-        painter->setPen(pathElement->getStrokePath() ? pen : QPen(Qt::NoPen));
-        painter->setBrush(pathElement->getFillPath() ? brush : QBrush(Qt::NoBrush));
-        painter->drawPath(pathElement->getPath());
-    }
-
-    if (const PDFEditedPageContentElementText* textElement = m_element->asText())
-    {
-        const PDFPageContentProcessorState& state = m_element->getState();
-        painter->setBrush(convertor.convert(pdf::PDFPainterHelper::createBrushFromState(&state, state.getAlphaFilling())));
-        painter->fillPath(textElement->getTextPath(), painter->brush());
-    }
-
-    if (const PDFEditedPageContentElementShading* shadingElement = m_element->asShading())
-    {
-        shadingElement->paint(painter, convertor);
-    }
-}
-
-uint PDFPageContentElementEdited::getManipulationMode(const QPointF& point, PDFReal snapPointDistanceThreshold) const
-{
-    Q_UNUSED(point);
-    Q_UNUSED(snapPointDistanceThreshold);
-
-    if (getBoundingBox().contains(point))
-    {
-        return Translate;
-    }
-
-    return None;
-}
-
-void PDFPageContentElementEdited::performManipulation(uint mode, const QPointF& offset)
-{
-    switch (mode)
-    {
-    case None:
-        break;
-
-    case Translate:
-    {
-        QTransform transform = m_element->getTransform();
-        QTransform updatedTransform(transform.m11(), transform.m12(), transform.m21(), transform.m22(), transform.dx() + offset.x(), transform.dy() + offset.y());
-        m_element->setTransform(updatedTransform);
-        break;
-    }
-
-    default:
-        Q_ASSERT(false);
-        break;
-    }
-}
-
-QRectF PDFPageContentElementEdited::getBoundingBox() const
-{
-    return m_element->getBoundingBox();
-}
-
-void PDFPageContentElementEdited::setSize(QSizeF size)
-{
-    Q_UNUSED(size);
-}
-
-QString PDFPageContentElementEdited::getDescription() const
-{
-    if (m_element->asImage())
-    {
-        return formatDescription(PDFTranslationContext::tr("Image"));
-    }
-
-    if (m_element->asText())
-    {
-        return formatDescription(PDFTranslationContext::tr("Text"));
-    }
-
-    if (m_element->asPath())
-    {
-        return formatDescription(PDFTranslationContext::tr("Path"));
-    }
-
-    if (m_element->asShading())
-    {
-        return formatDescription(PDFTranslationContext::tr("Shading"));
-    }
-
-    return formatDescription(PDFTranslationContext::tr("Unknown"));
 }
 
 }   // namespace pdf

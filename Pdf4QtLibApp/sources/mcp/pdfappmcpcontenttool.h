@@ -485,9 +485,6 @@ public:
     /// The text of a run with a changed document and no preview at all (a defect: the hook D1 makes one for every such run)
     static QString getPreviewMissingText();
 
-    /// The note of data, which were left out for their size (L6), of the mode list
-    static QString getDataOmittedNote(qint64 megabytes);
-
     /// The note of data, which were left out for their size: its advice names what the mode of the call takes (list:
     /// fewer pages or a smaller maximumObjects; apply: fewer operations - apply refuses maximumObjects)
     static QString getDataOmittedNote(qint64 megabytes, bool isListing);

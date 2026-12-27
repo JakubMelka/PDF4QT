@@ -165,29 +165,6 @@ PDFDatabaseError PDFTrustedCertificateRepository::addCertificate(const QByteArra
     return PDFDatabaseError();
 }
 
-PDFDatabaseError PDFTrustedCertificateRepository::removeCertificate(qint64 id)
-{
-    PDFDatabaseConnection* connection = getConnection();
-    PDFDatabaseTransaction transaction(connection);
-    if (!transaction.isActive())
-    {
-        return transaction.getError();
-    }
-
-    PDFDatabaseStatement statement(connection, "DELETE FROM trusted_certificate WHERE id = ?1");
-    statement.bindInt64(1, id);
-    if (!statement.execute())
-    {
-        return statement.getError();
-    }
-
-    if (!transaction.commit())
-    {
-        return transaction.getError();
-    }
-    return PDFDatabaseError();
-}
-
 PDFDatabaseError PDFTrustedCertificateRepository::removeRows(const std::vector<PDFTrustedCertificate>& rows)
 {
     PDFDatabaseConnection* connection = getConnection();

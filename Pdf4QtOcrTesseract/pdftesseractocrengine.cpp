@@ -543,7 +543,6 @@ public:
                                        PDFTranslationContext::tr("Initialization"));
         }
 
-        m_configuration = configuration;
         m_models = models;
 
         // The dictionary information is meaningful only with the word dictionary loaded
@@ -1004,7 +1003,6 @@ private:
     std::shared_ptr<const PDFTesseractOCREngineFactory> m_factory;
     std::unique_ptr<tesseract::TessBaseAPI> m_api;
     std::unique_ptr<tesseract::TessBaseAPI> m_orientationApi;
-    PDFOCRConfiguration m_configuration;
     PDFOCRResolvedModelSet m_models;
     QString m_userWordsFile;
     QString m_userPatternsFile;

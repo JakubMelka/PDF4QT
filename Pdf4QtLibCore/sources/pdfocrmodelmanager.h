@@ -62,8 +62,6 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRCatalogEntry
     QString sha256;
     QString license;
     QStringList dependencies;
-
-    bool isOrientationData() const { return language == QStringLiteral("osd"); }
 };
 
 /// Model catalog shipped with the application (LANG-09, LANG-11)
@@ -158,7 +156,7 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRModelInfo
 /// that changes something - it goes through PDFOCRRuntime, part (e) (pdfocrruntime.h), which keeps
 /// the gate of the running recognitions, moves the file work of an import and of a removal off the
 /// GUI thread and coalesces the signals of a download. What the package LANG adds HERE, as
-/// additions that leave the old Editor and PdfTool as they are: the bound of the downloaded bytes
+/// additions that leave PdfTool as it is: the bound of the downloaded bytes
 /// for an entry of the catalog without a size and the bound of the redirects (both in the request
 /// and the progress of a download), and - where the runtime needs it - the two-step form of a
 /// removal as createImportTask is for an import. Read through the const queries only.
@@ -362,9 +360,6 @@ public:
     /// Allows plain http for tests (loopback only)
     void setAllowInsecureLoopback(bool allow) { m_allowInsecureLoopback = allow; }
 
-    /// Returns the version of the built-in model set (from the manifest)
-    QString getBuiltInSetId(const QString& engineId) const;
-
     /// Validator of the model (engine dependent). If not set, the engine factory
     /// registered in the registry is used.
     using ModelValidator = std::function<PDFOCRError(const QString& engineId, const QString& dataPath, const QString& language)>;
@@ -373,7 +368,7 @@ public:
     // ------------------------------------------------------------------ stage O5 (package LANG)
     //
     // Additions for the language manager of the new application (PDFOCRRuntime, part (e)). The
-    // three bounds hold for every caller (also the old Editor and PdfTool); the rest is used only
+    // three bounds hold for every caller (also PdfTool); the rest is used only
     // by the runtime.
 
     /// The bound of the bytes of one model file: a download of an entry of the catalog without a
@@ -566,7 +561,6 @@ private:
     /// Removes the runtime set (its models are read-only). The marker of the complete
     /// set is removed first, so a partially removed set is never taken as complete.
     static bool removeRuntimeSet(const QString& setDirectory);
-    QString getLanguageWithoutImport(const QString& language, QString* importId) const;
 
     /// Stage O5: a redirect of the reply of the download (counted, see isRedirectAllowed)
     void onDownloadRedirected(Download* download, const QUrl& target);

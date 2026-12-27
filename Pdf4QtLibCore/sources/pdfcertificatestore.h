@@ -240,7 +240,7 @@ class PDF4QTLIBCORESHARED_EXPORT PDFCertificateStore
 public:
     explicit inline PDFCertificateStore() = default;
 
-    /// Largest file of the store (TrustedCertStorage.bin of the old applications and PdfTool) and most
+    /// Largest file of the store (TrustedCertStorage.bin of PdfTool) and most
     /// of its entries (plan of step 6 of phase 2, B131, SECURITY_TODO 53): a larger file, more entries,
     /// another version of the format or damaged data give an empty store
     static constexpr qint64 MAXIMUM_STORE_FILE_SIZE = 4 * 1024 * 1024;
@@ -322,7 +322,7 @@ private:
 /// decrypts, and asks for a PIN in its own dialog. Other systems have no such store (PKCS#11 and the
 /// keychain of macOS later, Q6.2).
 ///
-/// The tests inject a store in the memory of the process (createMemoryStore, setStore) and never read or
+/// The tests inject a store in the memory of the process (setStore) and never read or
 /// change the store of the machine (the owner rule of the tests).
 ///
 /// An implementation is immutable; the functions of this class are thread-safe.
@@ -338,13 +338,6 @@ public:
     /// The store of the system: "MY" of the current user of Windows (on other systems a store, whose
     /// openStore gives null)
     static std::shared_ptr<const PDFPersonalCertificateStore> createSystemStore();
-
-    /// A store in the memory of the process, made of a PKCS#12 by PFXImportCertStore with
-    /// PKCS12_NO_PERSIST_KEY: nothing is written to the store of the machine or to a key container
-    /// (Windows only; null elsewhere or on a failure)
-    /// \param pkcs12 The PKCS#12 data (at most PDFCertificateManager::MAXIMUM_CERTIFICATE_FILE_SIZE)
-    /// \param password Its password (UTF-8)
-    static std::shared_ptr<const PDFPersonalCertificateStore> createMemoryStore(const QByteArray& pkcs12, const QByteArray& password);
 
     /// The store used by PDFCertificateStore::getPersonalCertificates, the signing and decryptEnvelope:
     /// the injected one (setStore), else the store of the system

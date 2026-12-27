@@ -657,11 +657,6 @@ QByteArray PDFAppEditContentImageService::getSaveFormat(QString* filePath)
     return QByteArray("png");
 }
 
-PDFAppEditContentImageService::SaveResult PDFAppEditContentImageService::saveImage(PDFDocumentPointer document, PDFObjectReference image, const QString& filePath, const QByteArray& format)
-{
-    return saveImage(std::move(document), image, filePath, format, false);
-}
-
 PDFAppEditContentImageService::SaveResult PDFAppEditContentImageService::saveImage(PDFDocumentPointer document, PDFObjectReference image, const QString& filePath, const QByteArray& format, bool isNewFileOnly)
 {
     // A worker: the core of convert.extract-images decodes the image of the document (its masks as the alpha; its
@@ -1139,9 +1134,8 @@ public:
         return rectangle.adjusted(-4.0 * pixelSize, -margin, qMax(4.0 * pixelSize, 300.0 * pixelSize - rectangle.width()), margin);
     }
 
-    virtual void paint(QPainter* painter, const PDFAppEditContentToolPaintContext& paintContext) const override
+    virtual void paint(QPainter* painter) const override
     {
-        Q_UNUSED(paintContext);
         const QRectF rectangle = getPlacementRectangle();
         const PDFAppEditContentImageService* service = getService();
         if (rectangle.isNull() || !service)
@@ -1449,9 +1443,8 @@ public:
         return box.adjusted(-margin, -margin, qMax(margin, 200.0 * pixelSize), margin);
     }
 
-    virtual void paint(QPainter* painter, const PDFAppEditContentToolPaintContext& paintContext) const override
+    virtual void paint(QPainter* painter) const override
     {
-        Q_UNUSED(paintContext);
         const PDFAppEditContentImageService* service = getService();
         const std::optional<QTransform> matrix = getImageToPage();
         if (!service || !matrix)

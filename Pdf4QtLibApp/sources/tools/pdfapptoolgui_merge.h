@@ -61,11 +61,9 @@ class PDFAppFileDialogRequest;
 class PDFAppParagraph;
 class PDFAppPasswordDialog;
 class PDFAppToolCallout;
-class PDFAppToolCard;
 class PDFAppToolInputList;
 class PDFAppToolMergeCanvas;
 class PDFAppToolPanelPopup;
-class PDFAppToolSectionHeader;
 class PDFAppToolTileSizeMenu;
 class PDFKeyValueList;
 class PDFLabel;
@@ -93,7 +91,6 @@ public:
     static constexpr int PADDING_BOTTOM = 25;  ///< Padding 24 + the border
     static constexpr int GAP = 12;
     static constexpr int ICON_TILE = 44;
-    static constexpr int ROW_HEIGHT = PDFAppToolOpenDocumentRow::HEIGHT;
 
     /// An open document, which can be added ("9 pages · 15.3 MB", "3 pages · the current unsaved state is used")
     using Document = PDFAppToolOpenDocumentRow::Document;

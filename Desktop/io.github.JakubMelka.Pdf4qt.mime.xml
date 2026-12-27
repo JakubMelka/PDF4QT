@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 Jakub Melka -->
+<!-- The own file formats of the application. Both are JSON in UTF-8, the magic is the value of the key "format"
+     (PDFDocumentAssemblyFile::FORMAT_NAME, PDFOCRProject::FORMAT_IDENTIFIER). The keys are sorted by their names, so
+     something stands before it: a file with a long part before the key is recognized only by its extension.
+     The names of the types do not contain the name of the product. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-pdf-assembly">
+    <comment>PDF assembly</comment>
+    <sub-class-of type="application/json"/>
+    <generic-icon name="x-office-document"/>
+    <magic priority="60">
+      <match type="string" offset="0" value="{">
+        <match type="string" offset="1:4096" value="&quot;format&quot;: &quot;PDF Assembly&quot;"/>
+      </match>
+    </magic>
+    <glob pattern="*.pdfasm"/>
+  </mime-type>
+  <mime-type type="application/x-ocr-project">
+    <comment>OCR project</comment>
+    <sub-class-of type="application/json"/>
+    <generic-icon name="x-office-document"/>
+    <magic priority="60">
+      <match type="string" offset="0" value="{">
+        <match type="string" offset="1:4096" value="&quot;format&quot;:&quot;pdf4qt-ocr-project&quot;"/>
+      </match>
+    </magic>
+    <glob pattern="*.ocrproj"/>
+  </mime-type>
+</mime-info>

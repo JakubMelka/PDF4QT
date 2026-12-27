@@ -238,7 +238,7 @@ PDFDocumentSplitter::Result PDFDocumentSplitter::split(const PDFDocument* docume
 
     if (progress)
     {
-        progress->start(parts.size(), ProgressStartupInfo());
+        progress->start(parts.size());
     }
 
     for (size_t start = 0; start < parts.size(); start += windowSize)

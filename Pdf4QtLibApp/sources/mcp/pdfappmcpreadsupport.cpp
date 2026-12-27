@@ -92,17 +92,6 @@ private:
     std::shared_ptr<PDFAppMcpDeferredRead> m_continuation;
 };
 
-void PDFAppMcpReadSupport::writeDocumentHeader(PDFMcpJsonWriter& writer, const PDFAppDocument* document)
-{
-    if (!document)
-    {
-        return;
-    }
-
-    writer.writeMember(QLatin1StringView("documentId"), QStringView(document->getId()));
-    writer.writeMember(QLatin1StringView("title"), sanitizeName(document->getTitle(), 256));
-}
-
 double PDFAppMcpReadSupport::round(double value)
 {
     if (!std::isfinite(value))

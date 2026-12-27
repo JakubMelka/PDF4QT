@@ -432,11 +432,6 @@ size_t PDFAppAudioBookItemModel::getReadCount() const
     return count;
 }
 
-size_t PDFAppAudioBookItemModel::getSkippedCount() const
-{
-    return m_editor.getItemCount() - getReadCount();
-}
-
 size_t PDFAppAudioBookItemModel::getModifiedCount() const
 {
     size_t count = 0;

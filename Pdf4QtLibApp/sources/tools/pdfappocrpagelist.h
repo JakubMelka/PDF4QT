@@ -133,7 +133,6 @@ public:
     const Counts& getCounts() const { return m_counts; }
 
     /// The filter of the rows (the chips); the list is reset when its rows change
-    PDFAppOcrPageSelectionData::ListFilter getListFilter() const { return m_listFilter; }
     void setListFilter(PDFAppOcrPageSelectionData::ListFilter filter);
 
     /// The rows the view shows now (inclusive; -1 = none) and the size of a thumbnail in device pixels:
@@ -285,7 +284,6 @@ private:
     QPointer<PDFAppOcrPageSelection> m_selection;
     QPointer<PDFLabel> m_footer;
     QPointer<PDFAppOcrPageDelegate> m_delegate;
-    quint64 m_shownRevision = 0;                    ///< The revision whose rows the view shows (a reset of another revision is not a filter)
     bool m_isVisibleRowsQueued = false;
 };
 

@@ -88,9 +88,6 @@ public:
     /// Number of the pages (pending items are no pages)
     PDFInteger getPageCount() const;
 
-    /// The plan has a page (Create PDF needs one)
-    bool hasPages() const;
-
     /// The item is a further occurrence of a page (a clone): the same page of the same input
     /// is before it in the plan
     bool isClone(size_t itemIndex) const;
@@ -213,8 +210,6 @@ public:
     /// tile (K45; PDFComponentRoles::HueRole, the int of PDFAccentHue). One dataChanged of all
     /// rows. Empty captions and no dots = the tiles of Merge.
     void setTileMarks(QStringList captions, bool areSourceDotsShown);
-    const QStringList& getTileCaptions() const { return m_tileCaptions; }
-    bool areSourceDotsShown() const { return m_areSourceDotsShown; }
 
     /// Item of the plan of the row (-1 for an invalid row)
     int getItemIndex(int row) const;
@@ -249,6 +244,12 @@ public:
 
     /// "A4 · 210 × 297 mm", "216 × 279 mm" (a named size of Blank PDF in either orientation)
     static QString getSizeText(const QSizeF& sizeInPoints, bool withName);
+
+    /// The size in whole millimeters, as getSizeText shows it (invalid for an unknown size)
+    static QSize getSizeInMillimeters(const QSizeF& sizeInPoints);
+
+    /// The name of a named size in one of its orientations ("A4"), empty for another size
+    static QString getSizeName(const QSizeF& sizeInPoints);
 
     /// "Portrait", "Landscape", "Square"
     static QString getOrientationText(const QSizeF& size);

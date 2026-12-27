@@ -34,8 +34,11 @@
 #include "pdfsignaturehandler.h"
 #include "pdfcertificatemanager.h"
 #include "pdfcertificatestore.h"
+#include "pdfpkcs12reader.h"
+#include "testcertificatestore.h"
 
 #include "mergetestpdf.h"
+#include "oldcertificatefiles.h"
 
 #include <QtTest>
 #include <QCryptographicHash>
@@ -806,6 +809,7 @@ private Q_SLOTS:
     void authenticatedHandlerOfCertificate();
     void certificateOfSystemStore();
     void certificateIterationLimit();
+    void certificateOldFile();
     void poolTasksReleaseOpenSslState_data();
     void poolTasksReleaseOpenSslState();
 
@@ -2136,7 +2140,7 @@ void SecurityHandlerTest::certificateOfSystemStore()
     // decryptEnvelope). The store of the machine is never used: a store in the memory of the process.
     const QByteArray pfxPassword = QByteArrayLiteral("system-store-test");
     const QByteArray pkcs12 = H::createPkcs12(QString::fromLatin1(pfxPassword));
-    std::shared_ptr<const pdf::PDFPersonalCertificateStore> store = pdf::PDFPersonalCertificateStore::createMemoryStore(pkcs12, pfxPassword);
+    std::shared_ptr<const pdf::PDFPersonalCertificateStore> store = pdftest::TestCertificateStore::create(pkcs12, pfxPassword);
     QVERIFY(store);
     struct StoreGuard
     {
@@ -2146,7 +2150,7 @@ void SecurityHandlerTest::certificateOfSystemStore()
     // The encryption needs the public certificate only (the addendum of the owner of 15. 11.): the store
     // of the encryption has not its key at all (a store of another certificate)
     const QByteArray unrelatedPkcs12 = H::createPkcs12(QString::fromLatin1(pfxPassword));
-    pdf::PDFPersonalCertificateStore::setStore(pdf::PDFPersonalCertificateStore::createMemoryStore(unrelatedPkcs12, pfxPassword));
+    pdf::PDFPersonalCertificateStore::setStore(pdftest::TestCertificateStore::create(unrelatedPkcs12, pfxPassword));
 
     const std::optional<pdf::PDFCertificateInfo> info = pdf::PDFCertificateManager::readCertificate(pkcs12, QString::fromLatin1(pfxPassword));
     QVERIFY(info);
@@ -2178,7 +2182,7 @@ void SecurityHandlerTest::certificateOfSystemStore()
 
     // Another certificate of the store is no recipient: not opened, and no password is asked (no .pfx)
     const QByteArray otherPkcs12 = H::createPkcs12(QString::fromLatin1(pfxPassword));
-    pdf::PDFPersonalCertificateStore::setStore(pdf::PDFPersonalCertificateStore::createMemoryStore(otherPkcs12, pfxPassword));
+    pdf::PDFPersonalCertificateStore::setStore(pdftest::TestCertificateStore::create(otherPkcs12, pfxPassword));
     const std::optional<pdf::PDFCertificateInfo> otherInfo = pdf::PDFCertificateManager::readCertificate(otherPkcs12, QString::fromLatin1(pfxPassword));
     QVERIFY(otherInfo);
     pdf::PDFCertificateEntry otherEntry = systemEntry;
@@ -2222,6 +2226,50 @@ void SecurityHandlerTest::certificateIterationLimit()
     settings.certificate = H::createEntry(hostile);
     QVERIFY(!Factory::createSecurityHandler(settings, nullptr));
     QVERIFY2(timer.elapsed() < 1500 * timeoutFactor, qPrintable(QString::number(timer.elapsed())));
+}
+
+void SecurityHandlerTest::certificateOldFile()
+{
+    // A certificate file of the old encryption (RC2-40) is a recipient and opens the document
+    const QString password = pdftest::OldCertificateFiles::getPassword();
+    Factory::SecuritySettings settings = H::settings(Factory::Certificate, password, QString(), H::allPermissions());
+    settings.certificate = H::createEntry(pdftest::OldCertificateFiles::getRc2());
+    QString errorMessage;
+    QVERIFY2(Factory::validate(settings, &errorMessage), qPrintable(errorMessage));
+    const pdf::PDFSecurityHandlerPointer handler = Factory::createSecurityHandler(settings, &errorMessage);
+    QVERIFY2(handler, qPrintable(errorMessage));
+    const QByteArray bytes = H::encryptDocument(H::createPlain(), handler.data());
+
+    const pdf::PDFCertificateEntries certificates = { settings.certificate };
+    const H::ReadResult read = H::read(bytes, password, false, &certificates);
+    QVERIFY2(read.result == pdf::PDFDocumentReader::Result::OK, qPrintable(read.errorMessage));
+    QCOMPARE(H::read(bytes, QStringLiteral("wrong"), false, &certificates).result, pdf::PDFDocumentReader::Result::Canceled);
+
+    // Without the library of the old algorithms no password helps: the user is not asked again and again, and
+    // learns the reason
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    pdf::PDFPkcs12Reader::setModuleDirectory(directory.path());
+    auto restore = qScopeGuard([]() { pdf::PDFPkcs12Reader::setModuleDirectory(QString()); });
+#ifndef Q_OS_WIN
+    if (pdf::PDFCertificateManager::isCertificateValid(settings.certificate, password))
+    {
+        QSKIP("This OpenSSL is linked statically, it has the old algorithms in itself.");
+    }
+#endif
+    const QString text = pdf::PDFPkcs12Reader::getUnsupportedEncryptionText();
+    QVERIFY(!Factory::validate(settings, &errorMessage));
+    QCOMPARE(errorMessage, text);
+    QVERIFY(!Factory::createSecurityHandler(settings, &errorMessage));
+    QCOMPARE(errorMessage, text);
+    const H::ReadResult unsupported = H::read(bytes, password, false, &certificates);
+    QCOMPARE(unsupported.result, pdf::PDFDocumentReader::Result::Failed);
+    QCOMPARE(unsupported.callbackCount, 0);
+    QVERIFY2(unsupported.errorMessage.endsWith(text), qPrintable(unsupported.errorMessage));
+
+    // With another file, which a password may open, the password is asked for
+    const pdf::PDFCertificateEntries both = { settings.certificate, H::createEntry(m_pkcs12) };
+    QVERIFY(H::read(bytes, H::pfxPassword(), false, &both).callbackCount > 0);
 }
 
 void SecurityHandlerTest::poolTasksReleaseOpenSslState_data()

@@ -32,14 +32,9 @@ message("VCPKG Enabled: " ${VCPKG_TOOLCHAIN})
 option(PDF4QT_INSTALL_DEPENDENCIES "Install dependencies" ${VCPKG_TOOLCHAIN})
 option(PDF4QT_INSTALL_QT_DEPENDENCIES "Install Qt dependencies" ${VCPKG_TOOLCHAIN})
 option(PDF4QT_INSTALL_INCLUDE "Install include headers" ON)
-option(PDF4QT_FLATPAK_BUILD "Special flag for Flatpak" OFF)
 
 add_compile_definitions(PDF4QT_PROJECT_VERSION="${PDF4QT_VERSION}")
 add_compile_definitions(QT_NO_EMIT)
-
-if(PDF4QT_FLATPAK_BUILD)
-    add_compile_definitions(PDF4QT_FLATPAK_BUILD)
-endif()
 
 if(WIN32 AND MSVC)
     option(PDF4QT_INSTALL_MSVC_REDISTRIBUTABLE "Install MSVC redistributable package" ON)
@@ -319,10 +314,8 @@ else()
 endif()
 
 if(PDF4QT_LINUX)
-    set(PDF4QT_PLUGINS_DIR ${PDF4QT_INSTALL_LIB_DIR}/pdf4qt)
     set(PDF4QT_INSTALL_TRANS_DIR ${PDF4QT_INSTALL_SHARE_DIR}/pdf4qt/translations)
 else()
-    set(PDF4QT_PLUGINS_DIR ${PDF4QT_INSTALL_LIB_DIR}/pdfplugins)
     set(PDF4QT_INSTALL_TRANS_DIR ${PDF4QT_INSTALL_BIN_DIR}/translations)
 endif()
 
@@ -333,7 +326,7 @@ else()
     set(PDF4QT_INSTALL_OCR_DIR ${PDF4QT_INSTALL_BIN_DIR}/ocr)
 endif()
 
-# License texts of the third-party data, which every build carries in its binaries
+# License texts of the third-party libraries and data
 if(PDF4QT_LINUX)
     set(PDF4QT_INSTALL_LICENSES_DIR ${PDF4QT_INSTALL_SHARE_DIR}/pdf4qt/licenses)
 else()
@@ -341,25 +334,44 @@ else()
 endif()
 
 # Relative paths are used by the config
-cmake_path(RELATIVE_PATH PDF4QT_PLUGINS_DIR
-           BASE_DIRECTORY "${PDF4QT_INSTALL_BIN_DIR}"
-           OUTPUT_VARIABLE PDF4QT_PLUGINS_RELATIVE_PATH)
 cmake_path(RELATIVE_PATH PDF4QT_INSTALL_TRANS_DIR
            BASE_DIRECTORY "${PDF4QT_INSTALL_BIN_DIR}"
            OUTPUT_VARIABLE PDF4QT_TRANSLATIONS_RELATIVE_PATH)
 cmake_path(RELATIVE_PATH PDF4QT_INSTALL_OCR_DIR
            BASE_DIRECTORY "${PDF4QT_INSTALL_BIN_DIR}"
            OUTPUT_VARIABLE PDF4QT_OCR_DATA_RELATIVE_PATH)
+cmake_path(RELATIVE_PATH PDF4QT_INSTALL_LICENSES_DIR
+           BASE_DIRECTORY "${PDF4QT_INSTALL_BIN_DIR}"
+           OUTPUT_VARIABLE PDF4QT_LICENSES_RELATIVE_PATH)
 configure_file(config.h.cmake config.h)
 
 add_subdirectory(Pdf4QtLibCore)
 
-# The Adobe Core 14 AFM font metrics (Pdf4QtLibCore/afm, compiled into Pdf4QtLibCore by
-# afm.qrc together with their license file MustRead.html) may not be distributed without
-# their license. Its text is copied into every build tree and installed with every
-# configuration (also with the core library alone and without OCR).
-set(PDF4QT_ALWAYS_DISTRIBUTED_LICENSE_FILES Adobe_Core14_AFM_license.txt)
-foreach(PDF4QT_LICENSE_FILE IN LISTS PDF4QT_ALWAYS_DISTRIBUTED_LICENSE_FILES)
+# License texts of the third-party libraries, fonts and data, which the packages carry. They are
+# copied into every build tree and installed with every configuration; the dialog Third-party
+# notices shows them (Pdf4QtLibApp/sources/pages/pdfappthirdparty.cpp names the files). They are
+# collected by 3rdparty_licenses/collect_licenses.py. The licenses of Tesseract, Leptonica and of
+# the language models are installed with the OCR data below.
+set(PDF4QT_LICENSE_FILES
+    Adobe_CMap_LICENSE.txt Adobe_Core14_AFM_license.txt Adobe_Glyph_List_LICENSE.txt AsmJit_LICENSE.txt
+    Blend2D_LICENSE.txt
+    Brotli_LICENSE.txt bzip2_LICENSE.txt Clipper2_LICENSE.txt freetype_FTL.TXT
+    Liberation_Fonts_LICENSE.txt libjpeg_README.txt libjpeg-turbo_LICENSE.txt libpng_LICENSE.txt
+    LittleCMS_COPYING.txt Lucide_LICENSE.txt OpenJPEG_LICENSE.txt OpenSSL_license.txt Qt_LICENSE.txt
+    Qt_third_party_notices.txt SQLite_LICENSE.txt Tabler_LICENSE.txt zlib_LICENSE.txt)
+if(LINUX_GCC)
+    list(APPEND PDF4QT_LICENSE_FILES oneTBB_LICENSE.txt)
+endif()
+if(PDF4QT_LINUX)
+    # Qt of the AppImage has its own ICU, Qt of Windows takes the one of the system
+    list(APPEND PDF4QT_LICENSE_FILES ICU_LICENSE.txt)
+endif()
+if(PDF4QT_ENABLE_OCR)
+    list(APPEND PDF4QT_LICENSE_FILES curl_COPYING.txt giflib_COPYING.txt libarchive_COPYING.txt liblzma_COPYING.txt
+         libtiff_LICENSE.txt libwebp_COPYING.txt lz4_LICENSE.txt zstd_LICENSE.txt)
+endif()
+install(FILES LICENSE DESTINATION ${PDF4QT_INSTALL_LICENSES_DIR} RENAME PDF4QT_LICENSE.txt)
+foreach(PDF4QT_LICENSE_FILE IN LISTS PDF4QT_LICENSE_FILES)
     file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty_licenses/${PDF4QT_LICENSE_FILE} DESTINATION ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_LICENSES_DIR})
     install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty_licenses/${PDF4QT_LICENSE_FILE} DESTINATION ${PDF4QT_INSTALL_LICENSES_DIR})
 endforeach()
@@ -531,17 +543,10 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_subdirectory(Pdf4QtScanner)
     add_subdirectory(Pdf4QtLibApp)
     add_subdirectory(Pdf4QtApp)
-    add_subdirectory(CodeGenerator)
-    add_subdirectory(JBIG2_Viewer)
+    add_subdirectory(Pdf4QtJbig2Viewer)
     add_subdirectory(PdfExampleGenerator)
     add_subdirectory(PdfTool)
-    add_subdirectory(Pdf4QtLibGui)
-    add_subdirectory(Pdf4QtEditorPlugins)
-    add_subdirectory(Pdf4QtEditor)
-    add_subdirectory(Pdf4QtViewer)
-    add_subdirectory(Pdf4QtPageMaster)
-    add_subdirectory(Pdf4QtDiff)
-    add_subdirectory(Pdf4QtLaunchPad)
+    add_subdirectory(AppIconGenerator)
     add_subdirectory(WixInstaller)
 endif()
 
@@ -562,7 +567,7 @@ set(PDF4QT_TRANSLATION_QM_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_
 message("PDF4QT_TRANSLATION_TS_OUTPUT_DIRECTORY" ${PDF4QT_TRANSLATION_TS_OUTPUT_DIRECTORY})
 message("PDF4QT_TRANSLATION_QM_OUTPUT_DIRECTORY" ${PDF4QT_TRANSLATION_QM_OUTPUT_DIRECTORY})
 
-qt_add_translations(TARGETS Pdf4QtEditor Pdf4QtViewer Pdf4QtPageMaster Pdf4QtDiff PdfTool Pdf4QtApp
+qt_add_translations(TARGETS PdfTool Pdf4QtApp
                     SOURCE_TARGETS ${i18n_targets}
                     MERGE_QT_TRANSLATIONS
                     LUPDATE_OPTIONS -no-obsolete
@@ -600,41 +605,26 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
             DESTINATION ${PDF4QT_INSTALL_TRANS_DIR})
 
     if(WIN32)
-        install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Desktop/44x44/
-                RUNTIME DESTINATION ${PDF4QT_INSTALL_BIN_DIR}/assets/44x44
-                FILES_MATCHING
-                PATTERN *.png)
-
-        install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Desktop/150x150/
-                RUNTIME DESTINATION ${PDF4QT_INSTALL_BIN_DIR}/assets/150x150
-                FILES_MATCHING
-                PATTERN *.png)
-
-        configure_file(${CMAKE_CURRENT_SOURCE_DIR}/AppxManifest.xml.in ${CMAKE_CURRENT_BINARY_DIR}/AppxManifest.xml)
+        # The manifest and the pictures of the MSIX package (the MSI and the ZIP leave them out)
+        foreach(PDF4QT_ICON_SIZE 44x44 50x50 150x150)
+            install(FILES Desktop/${PDF4QT_ICON_SIZE}/io.github.JakubMelka.Pdf4qt.png
+                    DESTINATION ${PDF4QT_INSTALL_BIN_DIR}/assets/${PDF4QT_ICON_SIZE})
+        endforeach()
+        configure_file(AppxManifest.xml.in AppxManifest.xml)
         install(FILES ${CMAKE_CURRENT_BINARY_DIR}/AppxManifest.xml DESTINATION ${PDF4QT_INSTALL_BIN_DIR})
-        install(FILES assets/logo.png DESTINATION ${PDF4QT_INSTALL_BIN_DIR}/assets)
     else()
-        configure_file(make-package.sh.in make-package.sh)
-
-        install(FILES Desktop/io.github.JakubMelka.Pdf4qt.Pdf4QtDiff.desktop
-                      Desktop/io.github.JakubMelka.Pdf4qt.Pdf4QtPageMaster.desktop
-                      Desktop/io.github.JakubMelka.Pdf4qt.Pdf4QtViewer.desktop
-                      Desktop/io.github.JakubMelka.Pdf4qt.Pdf4QtEditor.desktop
-                      Desktop/io.github.JakubMelka.Pdf4qt.desktop
-                      DESTINATION ${PDF4QT_INSTALL_SHARE_DIR}/applications)
-        install(FILES Desktop/io.github.JakubMelka.Pdf4qt.Pdf4QtDiff.svg
-                      Desktop/io.github.JakubMelka.Pdf4qt.Pdf4QtPageMaster.svg
-                      Desktop/io.github.JakubMelka.Pdf4qt.Pdf4QtViewer.svg
-                      Desktop/io.github.JakubMelka.Pdf4qt.Pdf4QtEditor.svg
-                      Desktop/io.github.JakubMelka.Pdf4qt.svg
-                      DESTINATION ${PDF4QT_INSTALL_SHARE_DIR}/icons/hicolor/scalable/apps)
+        install(FILES Desktop/io.github.JakubMelka.Pdf4qt.desktop
+                DESTINATION ${PDF4QT_INSTALL_SHARE_DIR}/applications)
+        install(FILES logo/app-icon.svg
+                DESTINATION ${PDF4QT_INSTALL_SHARE_DIR}/icons/hicolor/scalable/apps
+                RENAME io.github.JakubMelka.Pdf4qt.svg)
         install(FILES Desktop/io.github.JakubMelka.Pdf4qt.appdata.xml DESTINATION ${PDF4QT_INSTALL_SHARE_DIR}/metainfo)
-        install(FILES Desktop/128x128/io.github.JakubMelka.Pdf4qt.Pdf4QtDiff.png
-                      Desktop/128x128/io.github.JakubMelka.Pdf4qt.Pdf4QtPageMaster.png
-                      Desktop/128x128/io.github.JakubMelka.Pdf4qt.Pdf4QtViewer.png
-                      Desktop/128x128/io.github.JakubMelka.Pdf4qt.Pdf4QtEditor.png
-                      Desktop/128x128/io.github.JakubMelka.Pdf4qt.png
-                      DESTINATION ${PDF4QT_INSTALL_SHARE_DIR}/icons/hicolor/128x128/apps)
+        # File types of the application (.pdfasm, .ocrproj); Flatpak exports only a file named by the application id
+        install(FILES Desktop/io.github.JakubMelka.Pdf4qt.mime.xml
+                DESTINATION ${PDF4QT_INSTALL_SHARE_DIR}/mime/packages
+                RENAME io.github.JakubMelka.Pdf4qt.xml)
+        install(FILES Desktop/128x128/io.github.JakubMelka.Pdf4qt.png
+                DESTINATION ${PDF4QT_INSTALL_SHARE_DIR}/icons/hicolor/128x128/apps)
     endif()
 
 endif()
@@ -646,6 +636,8 @@ if(PDF4QT_INSTALL_DEPENDENCIES AND NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         PATTERN "*.dll"
         PATTERN "*.so"
         PATTERN "*.dylib"
+        # Libraries of the packages of vcpkg, which nothing of PDF4QT loads (checked by WixInstaller/check_package.py)
+        REGEX "/(tbb[a-z0-9_]*|hwloc[-0-9]*|turbojpeg|spng|libwebpdecoder|libwebpdemux|brotlienc|libssl[-_a-z0-9]*)\\.dll$" EXCLUDE
     )
 
     if("${PDF4QT_QT_ROOT}" STREQUAL "")
@@ -709,12 +701,14 @@ if(PDF4QT_INSTALL_DEPENDENCIES AND NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
             PATTERN "*.pdb" EXCLUDE
         )
 
+        # The engine mock of the tests of Qt says nothing, but the settings would offer it
         install(DIRECTORY ${PDF4QT_QT_ROOT}/plugins/texttospeech/
             RUNTIME DESTINATION ${PDF4QT_INSTALL_LIB_DIR}/texttospeech/
             FILES_MATCHING
             PATTERN "*.dll"
             PATTERN "*.so"
             PATTERN "*.dylib"
+            PATTERN "*qtexttospeech_mock*" EXCLUDE
             REGEX "d\\..*" EXCLUDE
             PATTERN "*.pdb" EXCLUDE
         )
@@ -725,15 +719,29 @@ if(PDF4QT_INSTALL_DEPENDENCIES AND NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
             set(MSVC_REDISTRIBUTABLES_PATH $ENV{MSVC_REDISTRIBUTABLES_PATH})
             message(STATUS "Using existing MSVC Redistributable Package Path = ${MSVC_REDISTRIBUTABLES_PATH}")
         else()
-            get_filename_component(MSVC_REDISTRIBUTABLES_PATH $ENV{VCToolsRedistDir}/$ENV{VSCMD_ARG_TGT_ARCH}/Microsoft.VC${MSVC_TOOLSET_VERSION}.CRT/ ABSOLUTE)
+            # The developer prompt names the runtime of its toolset; without it the default one of the
+            # Visual Studio of the compiler. The number in the name of the folder is the toolset.
+            file(TO_CMAKE_PATH "$ENV{VCToolsRedistDir}" MSVC_REDISTRIBUTABLES_ROOT)
+            string(REGEX REPLACE "/Tools/MSVC/.*" "" MSVC_VC_DIR "${CMAKE_CXX_COMPILER}")
+            set(MSVC_REDISTRIBUTABLES_VERSION_FILE "${MSVC_VC_DIR}/Auxiliary/Build/Microsoft.VCRedistVersion.default.txt")
+            if(NOT MSVC_REDISTRIBUTABLES_ROOT AND EXISTS "${MSVC_REDISTRIBUTABLES_VERSION_FILE}")
+                file(READ "${MSVC_REDISTRIBUTABLES_VERSION_FILE}" MSVC_REDISTRIBUTABLES_VERSION)
+                string(STRIP "${MSVC_REDISTRIBUTABLES_VERSION}" MSVC_REDISTRIBUTABLES_VERSION)
+                set(MSVC_REDISTRIBUTABLES_ROOT "${MSVC_VC_DIR}/Redist/MSVC/${MSVC_REDISTRIBUTABLES_VERSION}")
+            endif()
+            file(GLOB MSVC_REDISTRIBUTABLES_PATH "${MSVC_REDISTRIBUTABLES_ROOT}/x64/Microsoft.VC*.CRT")
             message(STATUS "MSVC Redistributable Package Path = ${MSVC_REDISTRIBUTABLES_PATH}")
         endif()
 
-        install(DIRECTORY ${MSVC_REDISTRIBUTABLES_PATH}/
-            RUNTIME DESTINATION ${PDF4QT_INSTALL_LIB_DIR}/
-            FILES_MATCHING
-            PATTERN "*.dll"
-        )
+        if(MSVC_REDISTRIBUTABLES_PATH)
+            install(DIRECTORY ${MSVC_REDISTRIBUTABLES_PATH}/
+                RUNTIME DESTINATION ${PDF4QT_INSTALL_LIB_DIR}/
+                FILES_MATCHING
+                PATTERN "*.dll"
+            )
+        else()
+            message(WARNING "The redistributable runtime of MSVC was not found, it is not installed.")
+        endif()
     endif()
 endif()
 

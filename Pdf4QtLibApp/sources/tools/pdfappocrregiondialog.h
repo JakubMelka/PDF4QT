@@ -94,8 +94,6 @@ public:
     /// The languages panel of the select (nullptr before it was opened)
     PDFAppOcrPageLanguagesPanel* getLanguagesPanel() const;
 
-    PDFInteger getPageIndex() const { return m_pageIndex; }
-
     /// The region of the fields (the id and the rectangle of the region the dialog was opened for)
     PDFOCRRegion getRegion() const;
 

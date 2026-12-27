@@ -35,10 +35,8 @@
 #include <memory>
 #include <vector>
 
-class QLabel;
 class QPushButton;
 class QScrollArea;
-class QStandardItemModel;
 class QVBoxLayout;
 
 namespace pdf
@@ -51,7 +49,6 @@ class PDFLabel;
 class PDFNavList;
 class PDFPageThumbnail;
 class PDFPlainTextEdit;
-class PDFPropertyRow;
 
 /// Bar of the page Document properties (properties-bar 236:9026): 52 px,
 /// bg/subtle with the border at the bottom
@@ -116,7 +113,6 @@ public:
     virtual QVariantMap saveViewState() const override;
     virtual void restoreViewState(const QVariantMap& state) override;
 
-    Section getSection() const { return m_section; }
     QString getSectionId() const;
 
     /// Tab of the page (nullptr, when the page is not in a document tab)

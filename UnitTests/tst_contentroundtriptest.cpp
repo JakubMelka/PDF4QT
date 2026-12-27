@@ -96,12 +96,15 @@
 #include "pdfsecurityhandler.h"
 
 #include <QtTest>
+#include <QBuffer>
 #include <QByteArray>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QPageSize>
 #include <QPainter>
+#include <QPdfWriter>
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
@@ -287,10 +290,9 @@ private:
     /// Largest number of files of the list of the corpus
     static constexpr int CORPUS_MAXIMUM_FILE_COUNT = 20;
 
-    /// The time limit of the row of the time limit, which takes the time: a few milliseconds,
-    /// less than the gate needs for the two pages of createTimeLimitDocument (a page is rendered
-    /// nine times, each takes more)
-    static constexpr qint64 TIME_LIMIT_ROW_MILLISECONDS = 3;
+    /// The time limit of the row of the time limit, which takes the time: one millisecond, less than
+    /// the gate needs for the two pages of createTimeLimitDocument (4 - 5 ms on a fast idle computer)
+    static constexpr qint64 TIME_LIMIT_ROW_MILLISECONDS = 1;
 
     // ---- the documents ----
 
@@ -326,6 +328,9 @@ private:
 
     /// Two pages of two rectangles each: the document of the rows of the time limit
     static PDFDocument createTimeLimitDocument();
+
+    /// A page of another producer (QPdfWriter): a text, a rectangle and an image
+    static PDFDocument createQtDocument();
 
     // ---- the checks ----
 
@@ -771,6 +776,45 @@ std::vector<std::pair<QString, std::function<PDFDocument()>>> ContentRoundTripTe
                                                                  "q 0.5 0 0 0.5 0 100 cm /FmP Do Q\n"));
     });
 
+    // The pages of reported issues, which an editor once changed (tst_contentrenderingtest.cpp checks how they are drawn)
+    using ImageVariant = Documents::PlacedImageVariant;
+    const std::vector<std::pair<QString, ImageVariant>> imageVariants = { { QStringLiteral("image with a soft mask"), ImageVariant::SoftMask },
+                                                                          { QStringLiteral("stencil mask"), ImageVariant::StencilMask },
+                                                                          { QStringLiteral("image of a form"), ImageVariant::Form },
+                                                                          { QStringLiteral("image of a tiling pattern"), ImageVariant::TilingPattern },
+                                                                          { QStringLiteral("image rotated twice"), ImageVariant::RotatedTwice },
+                                                                          { QStringLiteral("image with a transparent state"), ImageVariant::TransparentState } };
+    for (const auto& variant : imageVariants)
+    {
+        documents.emplace_back(variant.first, [value = variant.second]() { return Documents::createPlacedImageDocument(value); });
+    }
+    documents.emplace_back(QStringLiteral("text matrices"), &Documents::createTextMatricesDocument);
+    documents.emplace_back(QStringLiteral("text colors"), &Documents::createTextColorsDocument);
+    documents.emplace_back(QStringLiteral("fonts of a form"), &Documents::createFormFontsDocument);
+    documents.emplace_back(QStringLiteral("shading of a form"), &Documents::createFormShadingDocument);
+    using SpaceVariant = Documents::ShadingSpaceVariant;
+    const std::vector<std::pair<QString, SpaceVariant>> spaceVariants = { { QStringLiteral("shading space of a form"), SpaceVariant::Name },
+                                                                          { QStringLiteral("shading separation of a form"), SpaceVariant::Separation },
+                                                                          { QStringLiteral("shading DeviceN of a form"), SpaceVariant::DeviceN },
+                                                                          { QStringLiteral("shading ICC alternate of a form"), SpaceVariant::IccAlternate } };
+    for (const auto& variant : spaceVariants)
+    {
+        documents.emplace_back(variant.first, [value = variant.second]() { return Documents::createShadingSpaceDocument(value); });
+    }
+    using GroupVariant = Documents::GroupVariant;
+    const std::vector<std::pair<QString, GroupVariant>> groupVariants = { { QStringLiteral("group multiplied"), GroupVariant::Multiplied },
+                                                                          { QStringLiteral("group composed"), GroupVariant::Composed },
+                                                                          { QStringLiteral("group miter join"), GroupVariant::MiterJoin },
+                                                                          { QStringLiteral("group nested"), GroupVariant::Nested },
+                                                                          { QStringLiteral("group gray space"), GroupVariant::GraySpace },
+                                                                          { QStringLiteral("group local gray space"), GroupVariant::LocalGraySpace } };
+    for (const auto& variant : groupVariants)
+    {
+        documents.emplace_back(variant.first, [value = variant.second]() { return Documents::createGroupDocument(value); });
+    }
+    documents.emplace_back(QStringLiteral("curved clip"), &Documents::createCurvedClipDocument);
+    documents.emplace_back(QStringLiteral("Qt document"), &ContentRoundTripTest::createQtDocument);
+
     // Broken and hostile input: a page, whose /Contents cannot be read whole (read-only, never
     // written), hostile operators, a cycle of forms
     documents.emplace_back(QStringLiteral("broken contents"), []() { return Documents::createBrokenContentsDocument("1 0 0 rg", "0 0 5 5 re f", &Documents::createNoResources); });
@@ -790,6 +834,29 @@ std::vector<std::pair<QString, std::function<PDFDocument()>>> ContentRoundTripTe
     // of its first use
     documents.emplace_back(QStringLiteral("state of the use"), &ContentRoundTripTest::createStateOfTheUseDocument);
     return documents;
+}
+
+PDFDocument ContentRoundTripTest::createQtDocument()
+{
+    QByteArray data;
+    {
+        QBuffer buffer(&data);
+        buffer.open(QIODevice::WriteOnly);
+        QPdfWriter writer(&buffer);
+        writer.setPageSize(QPageSize(QPageSize::A4));
+        writer.setResolution(72);
+
+        QImage image(4, 4, QImage::Format_RGB888);
+        image.fill(Qt::red);
+        image.setPixelColor(0, 3, Qt::blue);
+
+        QPainter painter(&writer);
+        painter.setPen(Qt::black);
+        painter.drawText(QPointF(50, 50), QStringLiteral("Test text"));
+        painter.drawRect(QRectF(50, 100, 200, 50));
+        painter.drawImage(QRectF(50, 200, 160, 80), image);
+    }
+    return PDFDocumentReader(nullptr, [](bool*) { return QString(); }, true, false).readFromBuffer(data);
 }
 
 void ContentRoundTripTest::addDocumentRows()
@@ -1569,7 +1636,7 @@ QStringList ContentRoundTripTest::comparePatternCopies(const PDFDocument& origin
 
 QImage ContentRoundTripTest::renderPage(const PDFDocument& document, PDFInteger pageIndex)
 {
-    // The way of tst_contenteditortest.cpp: PDFRenderer with the default features into an image
+    // The way of tst_contentrenderingtest.cpp: PDFRenderer with the default features into an image
     // filled white, the caches of the call only (the same settings for every rendering)
     const PDFPage* page = document.getCatalog()->getPage(size_t(pageIndex));
     const QSizeF pageSize = page ? page->getRotatedMediaBox().size() : QSizeF();
@@ -2729,9 +2796,9 @@ void ContentRoundTripTest::timeLimitEndsTheGate_data()
     QTest::newRow("moved containers") << QByteArray("(c2) written containers") << 0 << prefix + QStringLiteral("(c2) written containers: 0 of ");
     QTest::newRow("whole file") << QByteArray("the whole file") << 5 << prefix + QStringLiteral("the whole file: 5 of 5 parts done, after ");
 
-    // A limit of a few milliseconds: the gate needs more for the two pages (nine renderings a
+    // A limit of one millisecond: the gate needs more for the two pages (nine renderings a
     // page), so the limit passes somewhere - wherever it is, one TIME LIMIT and nothing else
-    QTest::newRow("a few milliseconds") << QByteArray() << 0 << prefix;
+    QTest::newRow("one millisecond") << QByteArray() << 0 << prefix;
 }
 
 void ContentRoundTripTest::timeLimitEndsTheGate()

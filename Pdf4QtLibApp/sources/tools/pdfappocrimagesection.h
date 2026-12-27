@@ -99,12 +99,8 @@ public:
     PDFAppOcrChoiceBox* getBinarizationBox() const { return m_binarization; }
     PDFLabel* getPageSizeLabel() const { return m_pageSize; }
     QCheckBox* getReduceCheckBox() const { return m_reduce; }
-    PDFAppToolCallout* getTooLargeCallout() const { return m_tooLarge; }
-    QCheckBox* getAutoOrientationCheckBox() const { return m_autoOrientation; }
     QCheckBox* getDeskewCheckBox() const { return m_deskew; }
     QCheckBox* getGrayscaleCheckBox() const { return m_grayscale; }
-    QCheckBox* getDenoiseCheckBox() const { return m_denoise; }
-    QCheckBox* getInvertCheckBox() const { return m_invert; }
     QCheckBox* getBlankPagesCheckBox() const { return m_blankPages; }
 
     /// Commits a custom resolution the user has typed and not confirmed yet, as Enter would

@@ -37,7 +37,7 @@ namespace pdf
 
 /// Template of the names of the files of a tool, which writes more files (plan of step 3 of
 /// phase 2, 4.2, K25, R14; B25, B26): Split, Extract one file per page, the outputs of Manage
-/// Pages, the exports of Convert; PageMaster and PdfTool separate call it too.
+/// Pages, the exports of Convert; PdfTool separate calls it too.
 ///
 /// Contract (the skeleton of step 3a declares the class, package A implements it):
 ///  - Tokens (K25, nothing is lost): "#" the number of the output from 1, "##..." the number
@@ -83,9 +83,6 @@ public:
     /// \param pattern The template written by the user ("Handbook_#")
     /// \param extension Extension of every file with its dot (".pdf")
     PDFFileNameTemplate(QString pattern, QString extension);
-
-    const QString& getPattern() const { return m_pattern; }
-    const QString& getExtension() const { return m_extension; }
 
     /// The template can name files: not empty, no character, which no file name may have,
     /// outside of the tokens; false and the translated reason

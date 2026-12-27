@@ -35,12 +35,11 @@ namespace pdf
 {
 class IDocumentDrawInterface;
 class IDrawWidgetInputInterface;
-class PDFAppDocumentStatusBar;
 class PDFDrawWidgetProxy;
 class PDFWidget;
 
 /// Registrations of the application outside the subtree of their owner as tokens (step A):
-/// thin App wrappers over the calls of Pdf4QtLibWidgets (Widgets is not changed). A token is a child of the
+/// thin App wrappers over the calls of Pdf4QtLibWidgets (its own tools register themselves). A token is a child of the
 /// registering object (the owner); PDFDeferredDeletion::retire of the owner (or of an ancestor, or of its logical
 /// owner) ends the registration at once (step 4), otherwise the destruction of the token does, or releaseToken().
 /// The registration starts in the constructor. The interface / the registered object is not owned and must live as
@@ -93,35 +92,6 @@ protected:
 private:
     QPointer<PDFDrawWidgetProxy> m_proxy;
     IDocumentDrawInterface* m_drawInterface = nullptr;
-};
-
-/// A message of the owner in the status bar of a document view (PDFAppDocumentStatusBar::showMessage): the release
-/// gives back the message shown before the token, when the bar still shows the owner's message (a newer message of
-/// somebody else stays)
-class PDF4QTLIBAPPSHARED_EXPORT PDFAppStatusMessageToken : public PDFLifetimeToken
-{
-private:
-    using BaseClass = PDFLifetimeToken;
-
-public:
-    /// \param owner The registering object (the parent of the token)
-    /// \param statusBar The status bar (nullptr = nothing is shown)
-    /// \param text The message (shown at once, permanent)
-    explicit PDFAppStatusMessageToken(QObject* owner, PDFAppDocumentStatusBar* statusBar, const QString& text);
-    virtual ~PDFAppStatusMessageToken() override;
-
-    /// Shows another message of the owner (nothing after the release)
-    void setText(const QString& text);
-
-    const QString& getText() const { return m_text; }
-
-protected:
-    virtual void release() override;
-
-private:
-    QPointer<PDFAppDocumentStatusBar> m_statusBar;
-    QString m_text;
-    QString m_previousText;
 };
 
 /// A cursor set by the owner on a foreign widget (QWidget::setCursor): the release gives back the cursor of the

@@ -251,14 +251,8 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRConfiguration
                                                 const std::vector<PDFOCREngineParameterDescriptor>& descriptors,
                                                 QStringList* errors);
 
-    /// Returns true, if the layout is one of the basic layouts (offered without expert knowledge)
-    static bool isBasicLayout(PDFOCRLayout layout);
-
     /// Returns human readable, translated name of the layout
     static QString getLayoutName(PDFOCRLayout layout);
-
-    /// Returns translated description of the layout
-    static QString getLayoutDescription(PDFOCRLayout layout);
 
     /// Returns all layouts
     static const std::vector<PDFOCRLayout>& getLayouts();
@@ -275,9 +269,6 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRConfiguration
     /// Returns identifier of the profile ("fast", "standard", "best")
     static QString getProfileIdentifier(PDFOCRModelProfile profile);
     static PDFOCRModelProfile parseProfileIdentifier(const QString& identifier);
-
-    /// Returns the languages joined with '+' (e.g. "ces+eng")
-    QString getLanguageString() const { return languages.join(QChar('+')); }
 
     QJsonObject toJson() const;
     static PDFOCRConfiguration fromJson(const QJsonObject& object);

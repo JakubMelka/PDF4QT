@@ -228,7 +228,6 @@ public:
     virtual ~PDFAppToolRedactOverlay() override;
 
     void setInput(Input input);
-    Input getInput() const { return m_input; }
 
     /// The marks drawn over the pages (their paths); \p selectedMark is framed (only, when the engine of
     /// the annotations shows no selection - it draws the selected mark itself)
@@ -239,7 +238,6 @@ public:
 
     /// Preview result: the areas filled by \p fill (No fill = white)
     void setPreview(bool isPreview, const QColor& fill);
-    bool isPreview() const { return m_isPreview; }
 
     /// The caption of the shown page (437:10607, the pages lie below its band)
     void setPageText(const QString& text);
@@ -390,7 +388,7 @@ private:
 /// R6-15, R6-19, R6-24; package P5; Figma 437:10393 ... 448:17473 with the corrections of P2S6FIGMA).
 ///
 /// The marks are the Redact annotations of the document. While the tool is open, the document is in the
-/// mode of the tool (the controller of the annotations and the creation tools of the Editor refuse the
+/// mode of the tool (the controller of the annotations and the creation tools of the canvas refuse the
 /// changes of the user), so the GUI writes the marks itself: a finished pick of Area or Text, Pages… and
 /// Mark N Selected Matches make the annotations by PDFDocumentModifier and commit them as the change of
 /// the tool (PDFAppDocument::commit, PDFAppChangeSource::Tool) - one Undo step of the document each, the

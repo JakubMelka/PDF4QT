@@ -230,9 +230,6 @@ public:
         cancelOwners();
     }
 
-    /// The owners of the document collected so far (nullptr: none yet - the uses count the loaded containers only)
-    const PDFContentSharedOwners* getOwners() const { return m_owners.get(); }
-
     /// R20-18: the uses of a shared object (PDFContentSharedContent::getUses walks every loaded container) are kept
     /// while nothing they depend on changes - the session, the loaded containers and their versions, the owners and the
     /// table of the replaced objects (checked at every call, so a part asking inside of a slot of modelChanged before

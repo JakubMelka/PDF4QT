@@ -177,11 +177,6 @@ void PDFRenderer::applyFeaturesToAnnotationColorConvertor(const Features& featur
     applyFeaturesToColorConvertor(features, convertor);
 }
 
-const PDFOperationControl* PDFRenderer::getOperationControl() const
-{
-    return m_operationControl;
-}
-
 void PDFRenderer::setOperationControl(const PDFOperationControl* newOperationControl)
 {
     m_operationControl = newOperationControl;
@@ -200,23 +195,6 @@ QList<PDFRenderError> PDFRenderer::render(QPainter* painter, const QRectF& recta
     Q_ASSERT(page);
 
     QTransform matrix = createPagePointToDevicePointMatrix(page, rectangle);
-
-    PDFPainter processor(painter, m_features, matrix, page, m_document, m_fontCache, m_iccProfileCache, m_cms, m_optionalContentActivity, m_meshQualitySettings);
-    processor.setOperationControl(m_operationControl);
-    return processor.processContents();
-}
-
-QList<PDFRenderError> PDFRenderer::render(QPainter* painter, const QTransform& matrix, size_t pageIndex) const
-{
-    const PDFCatalog* catalog = m_document->getCatalog();
-    if (pageIndex >= catalog->getPageCount() || !catalog->getPage(pageIndex))
-    {
-        // Invalid page index
-        return { PDFRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Page %1 doesn't exist.").arg(pageIndex + 1)) };
-    }
-
-    const PDFPage* page = catalog->getPage(pageIndex);
-    Q_ASSERT(page);
 
     PDFPainter processor(painter, m_features, matrix, page, m_document, m_fontCache, m_iccProfileCache, m_cms, m_optionalContentActivity, m_meshQualitySettings);
     processor.setOperationControl(m_operationControl);
@@ -347,14 +325,6 @@ QImage PDFRasterizer::render(PDFInteger pageIndex,
     return image;
 }
 
-bool PDFRenderedPageImage::hasSevereError() const
-{
-    return std::any_of(errors.cbegin(), errors.cend(), [](const PDFRenderError& error)
-    {
-        return error.type == RenderErrorType::Error || error.type == RenderErrorType::NotImplemented;
-    });
-}
-
 QList<PDFRenderError> PDFRenderedPageImage::getReportedErrors() const
 {
     QList<PDFRenderError> result;
@@ -429,10 +399,7 @@ void PDFRasterizerPool::render(const std::vector<PDFInteger>& pageIndices,
 
     if (progress)
     {
-        ProgressStartupInfo info;
-        info.showDialog = true;
-        info.text = PDFTranslationContext::tr("Rendering document into images.");
-        progress->start(pageIndices.size(), qMove(info));
+        progress->start(pageIndices.size());
     }
     auto processPage = [this, progress, operationControl, &imageSizeGetter, &processImage](const PDFInteger pageIndex)
     {
@@ -603,10 +570,7 @@ void PDFRasterizerPool::renderOrdered(const std::vector<PDFInteger>& pageIndices
 
     if (progress)
     {
-        ProgressStartupInfo info;
-        info.showDialog = true;
-        info.text = PDFTranslationContext::tr("Rendering document into images.");
-        progress->start(pageIndices.size(), qMove(info));
+        progress->start(pageIndices.size());
     }
 
     OrderedState state;
@@ -846,7 +810,6 @@ void PDFImageWriterSettings::selectFormat(const QByteArray& format)
 
         m_compression = 0;
         m_quality = 0;
-        m_gamma = 0;
         m_optimizedWrite = false;
         m_progressiveScanWrite = false;
         m_subtypes = writer.supportedSubTypes();
@@ -864,7 +827,6 @@ void PDFImageWriterSettings::selectFormat(const QByteArray& format)
         {
             m_compression = 50;
             m_quality = 50;
-            m_gamma = 0;
         }
         else if (format == "tif" || format == "tiff")
         {
@@ -908,16 +870,6 @@ void PDFImageWriterSettings::setQuality(int quality)
     m_quality = quality;
 }
 
-float PDFImageWriterSettings::getGamma() const
-{
-    return m_gamma;
-}
-
-void PDFImageWriterSettings::setGamma(float gamma)
-{
-    m_gamma = gamma;
-}
-
 bool PDFImageWriterSettings::hasOptimizedWrite() const
 {
     return m_optimizedWrite;
@@ -953,8 +905,7 @@ void PDFImageWriterSettings::setCurrentSubtype(const QByteArray& currentSubtype)
     m_currentSubtype = currentSubtype;
 }
 
-PDFPageImageExportSettings::PDFPageImageExportSettings(const PDFDocument* document) :
-    m_document(document)
+PDFPageImageExportSettings::PDFPageImageExportSettings()
 {
     m_fileTemplate = PDFTranslationContext::tr("Image_%");
 }
@@ -967,16 +918,6 @@ PDFPageImageExportSettings::ResolutionMode PDFPageImageExportSettings::getResolu
 void PDFPageImageExportSettings::setResolutionMode(ResolutionMode resolution)
 {
     m_resolutionMode = resolution;
-}
-
-PDFPageImageExportSettings::PageSelectionMode PDFPageImageExportSettings::getPageSelectionMode() const
-{
-    return m_pageSelectionMode;
-}
-
-void PDFPageImageExportSettings::setPageSelectionMode(PageSelectionMode pageSelectionMode)
-{
-    m_pageSelectionMode = pageSelectionMode;
 }
 
 QString PDFPageImageExportSettings::getDirectory() const
@@ -999,16 +940,6 @@ void PDFPageImageExportSettings::setFileTemplate(const QString& fileTemplate)
     m_fileTemplate = fileTemplate;
 }
 
-QString PDFPageImageExportSettings::getPageSelection() const
-{
-    return m_pageSelection;
-}
-
-void PDFPageImageExportSettings::setPageSelection(const QString& pageSelection)
-{
-    m_pageSelection = pageSelection;
-}
-
 int PDFPageImageExportSettings::getDpiResolution() const
 {
     return m_dpiResolution;
@@ -1029,7 +960,7 @@ void PDFPageImageExportSettings::setPixelResolution(int pixelResolution)
     m_pixelResolution = pixelResolution;
 }
 
-bool PDFPageImageExportSettings::validate(QString* errorMessagePtr, bool validatePageSelection, bool validateFileSettings, bool validateResolution) const
+bool PDFPageImageExportSettings::validate(QString* errorMessagePtr, bool validateFileSettings, bool validateResolution) const
 {
     QString dummy;
     QString& errorMessage = errorMessagePtr ? *errorMessagePtr : dummy;
@@ -1063,26 +994,6 @@ bool PDFPageImageExportSettings::validate(QString* errorMessagePtr, bool validat
         }
     }
 
-    // Check page selection
-    if (validatePageSelection)
-    {
-        if (m_pageSelectionMode == PageSelectionMode::Selection)
-        {
-            std::vector<PDFInteger> pages = getPages();
-            if (pages.empty())
-            {
-                errorMessage = PDFTranslationContext::tr("Page list is invalid. It should have form such as '1-12,17,24,27-29'.");
-                return false;
-            }
-
-            if (pages.back() >= PDFInteger(m_document->getCatalog()->getPageCount()))
-            {
-                errorMessage = PDFTranslationContext::tr("Page list contains page, which is not in the document (%1).").arg(pages.back());
-                return false;
-            }
-        }
-    }
-
     if (validateResolution)
     {
         if (m_resolutionMode == ResolutionMode::DPI && (m_dpiResolution < getMinDPIResolution() || m_dpiResolution > getMaxDPIResolution()))
@@ -1099,102 +1010,6 @@ bool PDFPageImageExportSettings::validate(QString* errorMessagePtr, bool validat
     }
 
     return true;
-}
-
-std::vector<PDFInteger> PDFPageImageExportSettings::getPages() const
-{
-    std::vector<PDFInteger> result;
-
-    switch (m_pageSelectionMode)
-    {
-        case PageSelectionMode::All:
-        {
-            result.resize(m_document->getCatalog()->getPageCount(), 0);
-            std::iota(result.begin(), result.end(), 0);
-            break;
-        }
-
-        case PageSelectionMode::Selection:
-        {
-            bool ok = false;
-            QStringList parts = m_pageSelection.split(QChar(','), Qt::SkipEmptyParts, Qt::CaseSensitive);
-            for (const QString& part : parts)
-            {
-                QStringList numbers = part.split(QChar('-'), Qt::KeepEmptyParts, Qt::CaseSensitive);
-                switch (numbers.size())
-                {
-                    case 1:
-                    {
-                        const QString& numberString = numbers.front();
-                        result.push_back(numberString.toLongLong(&ok) - 1);
-                        break;
-                    }
-
-                    case 2:
-                    {
-                        bool ok1 = false;
-                        bool ok2 = false;
-                        const QString& lowString = numbers.front();
-                        const QString& highString = numbers.back();
-                        const PDFInteger low = lowString.toLongLong(&ok1) - 1;
-                        const PDFInteger high = highString.toLongLong(&ok2) - 1;
-                        ok = ok1 && ok2 && low <= high && low >= 0;
-                        if (ok)
-                        {
-                            const PDFInteger count = high - low + 1;
-                            result.resize(result.size() + count, 0);
-                            std::iota(std::prev(result.end(), count), result.end(), low);
-                        }
-                        break;
-                    }
-
-                    default:
-                    {
-                        ok = true;
-                        break;
-                    }
-                }
-
-                // If error is detected, do not continue in parsing
-                if (!ok)
-                {
-                    break;
-                }
-
-                // We must remove duplicate pages
-                std::sort(result.begin(), result.end());
-                result.erase(std::unique(result.begin(), result.end()), result.end());
-            }
-
-            if (!ok)
-            {
-                result.clear();
-            }
-
-            break;
-        }
-
-        default:
-            break;
-    }
-
-    return result;
-}
-
-QString PDFPageImageExportSettings::getOutputFileName(PDFInteger pageIndex, const QByteArray& outputFormat) const
-{
-    QString fileName = m_fileTemplate;
-    fileName.replace('%', QString::number(pageIndex + 1));
-
-    QFileInfo fileInfo(fileName);
-    if (fileInfo.suffix() != outputFormat)
-    {
-        fileName = QString("%1.%2").arg(fileName, QString::fromLatin1(outputFormat));
-    }
-
-    // Add directory
-    QString fileNameWithDirectory = QString("%1/%2").arg(m_directory, fileName);
-    return QDir::toNativeSeparators(fileNameWithDirectory);
 }
 
 PDFRasterizerPool::PDFRasterizerPool(const PDFDocument* document,

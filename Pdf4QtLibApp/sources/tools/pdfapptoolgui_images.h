@@ -218,7 +218,6 @@ public:
 
     /// The stage is shown (an image), else the drop zone
     void setEmpty(bool isEmpty);
-    bool isEmpty() const;
 
     /// The crop of an image (336:3159): the stage of the crop with the image alone and the box
     /// of PDFAppCropOverlay instead of the page; Fit / 100 % work for it the same way
@@ -227,11 +226,9 @@ public:
     PDFAppToolPageStage* getCropStage() const { return m_cropStage.data(); }
 
     PDFLabel* getTitleLabel() const { return m_title.data(); }
-    PDFSegmentedControl* getZoomControl() const { return m_zoom.data(); }
     PDFAppImagePagePreview* getPreview() const { return m_preview.data(); }
     PDFLabel* getCaptionLabel() const { return m_caption.data(); }
     QScrollArea* getScrollArea() const { return m_scrollArea.data(); }
-    QWidget* getEmptyState() const { return m_emptyState.data(); }
     QPushButton* getAddImagesButton() const { return m_addImagesButton.data(); }
 
 Q_SIGNALS:
@@ -311,9 +308,6 @@ public:
     QRadioButton* getBoxRadio() const { return m_boxRadio.data(); }
     PDFSpinBox* getMarginField() const { return m_marginField.data(); }
     PDFSpinBox* getLeftField() const { return m_leftField.data(); }
-    PDFSpinBox* getTopField() const { return m_topField.data(); }
-    PDFSpinBox* getWidthField() const { return m_widthField.data(); }
-    PDFSpinBox* getHeightField() const { return m_heightField.data(); }
     PDFComboBox* getApplyToField() const { return m_applyToField.data(); }
     PDFKeyValueList* getResult() const { return m_result.data(); }
     QPushButton* getResetButton() const { return m_resetButton.data(); }
@@ -469,11 +463,7 @@ public:
     /// Moves the image to the index (one undo step; its adjustment goes with it)
     void moveImage(const QString& inputId, int targetIndex);
 
-    /// Sort (336:2639): by the file name (natural order), by the folder then the file name, by the
-    /// file type, the current order reversed (each one undo step)
-    void sortByName();
-    void sortByFolder();
-    void sortByType();
+    /// Sort (336:2639): the current order reversed (one undo step)
     void reverseOrder();
 
     /// The selected image (its page in the preview); the selection of more images is only it
@@ -510,7 +500,6 @@ public:
     /// values of the panel, no undo step until Apply Crop)
     void setCropRect(const QRect& rect, bool isEqualMargins);
     QRect getCropRect() const { return m_cropRect; }
-    void setCropAppliedToAll(bool isAllImages);
 
     /// Reset Crop: the box is the whole image again (Apply Crop writes it)
     void resetCrop();

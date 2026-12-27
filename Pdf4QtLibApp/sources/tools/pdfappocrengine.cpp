@@ -51,6 +51,26 @@ bool PDFAppOcrEngine::isBuiltIn()
 #endif
 }
 
+QString PDFAppOcrEngine::getTesseractVersion()
+{
+#ifdef PDF4QT_OCR_TESSERACT
+    return PDFTesseractOCREngineFactory().getVersion();
+#else
+    return QString();
+#endif
+}
+
+QString PDFAppOcrEngine::getLeptonicaVersion()
+{
+#ifdef PDF4QT_OCR_TESSERACT
+    // The library names itself: "leptonica-1.85.0"
+    const QString version = PDFTesseractOCREngineFactory::getLeptonicaVersion();
+    return version.mid(version.lastIndexOf(QLatin1Char('-')) + 1);
+#else
+    return QString();
+#endif
+}
+
 bool PDFAppOcrEngine::isEngineAvailable()
 {
     return PDFOCREngineRegistry::getInstance()->hasAvailableEngine();

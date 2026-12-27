@@ -149,13 +149,6 @@ public:
                         QByteArray::number(level) + " >> >>] >>");
         return pdf;
     }
-
-    /// Writes the bytes into the file; the path, or empty on an error
-    static QString write(const QString& filePath, const QByteArray& data)
-    {
-        QFile file(filePath);
-        return file.open(QFile::WriteOnly | QFile::Truncate) && file.write(data) == data.size() ? filePath : QString();
-    }
 };
 
 }   // namespace pdftest

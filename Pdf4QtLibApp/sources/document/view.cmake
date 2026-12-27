@@ -28,6 +28,8 @@ list(APPEND PDF4QT_LIBAPP_DOCUMENT_SOURCES
     sources/document/pdfappdocumentcanvaskeys.h
     sources/document/pdfappdocumentinfobar.cpp
     sources/document/pdfappdocumentinfobar.h
+    sources/document/pdfappdocumentinitialview.cpp
+    sources/document/pdfappdocumentinitialview.h
     sources/document/pdfappdocumentmenus.cpp
     sources/document/pdfappdocumentmenus.h
     sources/document/pdfappdocumentsoftproof.cpp

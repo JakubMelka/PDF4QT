@@ -963,10 +963,9 @@ QRectF PDFAppEditContentShadingTool::getPreviewRectangle(qreal pixelSize) const
     return result.adjusted(-margin, -margin, margin, margin);
 }
 
-void PDFAppEditContentShadingTool::paint(QPainter* painter, const PDFAppEditContentToolPaintContext& paintContext) const
+void PDFAppEditContentShadingTool::paint(QPainter* painter) const
 {
     using H = PDFAppEditContentShadingToolsHelper;
-    Q_UNUSED(paintContext);
     if (!m_target.hasHandles())
     {
         return;

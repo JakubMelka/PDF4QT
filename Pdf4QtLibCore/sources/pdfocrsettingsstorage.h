@@ -38,7 +38,7 @@ namespace pdf
 
 /// WHERE THE TOOL KEEPS ITS SETTINGS (requirement W09): values of bytes by a scope and a name.
 /// The core knows only this interface; the new application implements it over its SQLite storage
-/// (PDFOcrRepository), a test or a tool without a storage uses PDFOCRMemorySettingsStorage. The
+/// (PDFOcrRepository). The
 /// header needs Qt Core only (the storage of the application and its tests include it without the
 /// types of the recognition); what is stored and how it is validated is PDFOCRSettings
 /// (pdfocrsettings.h). The functions are implemented in pdfocrsettings.cpp.
@@ -86,23 +86,6 @@ public:
 
     /// The names of the scope, ascending by their code points, at most MAXIMUM_NAMES
     virtual QStringList list(const QString& scope) const = 0;
-};
-
-/// A storage in memory (tests; a caller without the storage of the application)
-class PDF4QTLIBCORESHARED_EXPORT PDFOCRMemorySettingsStorage : public PDFOCRSettingsStorage
-{
-public:
-    virtual std::optional<QByteArray> read(const QString& scope, const QString& name) const override;
-    virtual bool write(const QString& scope, const QString& name, const QByteArray& value) override;
-    virtual bool remove(const QString& scope, const QString& name) override;
-    virtual QStringList list(const QString& scope) const override;
-
-    /// Puts a value in as it is, past the checks of write (a test of a damaged or oversized
-    /// stored value)
-    void setRawValue(const QString& scope, const QString& name, const QByteArray& value);
-
-private:
-    std::map<std::pair<QString, QString>, QByteArray> m_values;
 };
 
 }   // namespace pdf

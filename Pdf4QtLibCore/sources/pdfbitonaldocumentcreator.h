@@ -157,10 +157,6 @@ public:
 
         /// Returns true, if the item is filled by the black color
         bool isFilledByBlack() const { return mode == ItemMode::FillBlack; }
-
-        /// Returns true, if the black and the white pixels of the converted item are
-        /// swapped after the conversion
-        bool isInverted() const { return mode == ItemMode::AlgorithmInverted; }
     };
 
     /// All inputs of the conversion. The structure is copyable and it does not refer
@@ -348,10 +344,6 @@ public:
     /// the default one - the returned value is never lower than the default resolution.
     int getEstimatedDpiResolution() const;
 
-    /// Returns true, if the image is a stencil mask
-    /// \param reference Reference to the image object
-    bool isStencilMask(PDFObjectReference reference) const;
-
     /// Decodes an image of the document into a QImage, including its transparency,
     /// which is decoded into the alpha channel. Returns a null image, when the image
     /// cannot be decoded or when it is too large (isImageTooLarge: nothing is allocated).
@@ -485,7 +477,6 @@ public:
         bool isBlank = false;               ///< True, when the page carries no content
         uint64_t contentComponentCount = 0;  ///< Number of the found spots, which are large enough to be a content
         uint64_t inkPixelCount = 0;          ///< Number of the black pixels of the analyzed area. It is a lower estimate for a page, which obviously is not a blank one, because the counting stops as soon as that is decided.
-        double inkRatio = 0.0;              ///< Ratio of the black pixels to all pixels of the analyzed area
     };
 
     /// Decides, whether a rasterized page is a scan of a blank sheet of paper. A scan
@@ -614,8 +605,7 @@ private:
 
     /// Starts the progress, when it is available
     /// \param stepCount Number of steps
-    /// \param text Text displayed by the progress
-    void startProgress(size_t stepCount, QString text);
+    void startProgress(size_t stepCount);
 
     /// Performs one step of the progress, when it is available
     void stepProgress();

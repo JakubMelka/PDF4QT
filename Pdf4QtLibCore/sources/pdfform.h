@@ -718,7 +718,7 @@ public:
     static std::vector<QSizeF> getLayoutPageSizes(const PDFDocument* document);
 
     /// The pages of the layout \p pageSizes differ from the pages of \p document -
-    /// in their count or in their sizes (the comparison of the old applications).
+    /// in their count or in their sizes.
     /// False for a document without pages, for an empty layout, a layout with more
     /// than MAXIMUM_PAGE_COUNT pages or with a page, which is not a valid size.
     static bool isPagingNeeded(const PDFDocument* document, const std::vector<QSizeF>& pageSizes);

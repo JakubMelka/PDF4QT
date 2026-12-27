@@ -526,7 +526,6 @@ void PDFAppSessionEndQuestion::onChosen(PDFAppDocumentChoice choice)
 
         case PDFAppDocumentChoice::Save:
             // Save All: the documents one by one (a save may ask: Save As of a copy, a signed document)
-            m_isSaving = true;
             m_saveQueue = m_tabs;
             saveNext();
             return;
@@ -594,7 +593,6 @@ void PDFAppSessionEndQuestion::saveNext()
     // Every document is saved: the work of the tools, which the list has named, is not asked again (a save does not
     // keep it); the application does not quit by itself. Work, which exists nowhere else, is not given up by a save of
     // the document: its tool asks now.
-    m_isSaving = false;
     std::vector<QPointer<const PDFAppPage>> discardedPages;
     std::vector<QPointer<PDFAppPage>> askedPages;
     for (const QPointer<const PDFAppPage>& toolPage : m_toolPages)
@@ -760,7 +758,6 @@ void PDFAppSessionEndQuestion::end(bool isDone)
         return;
     }
     m_isEnded = true;
-    m_isSaving = false;
     m_saveQueue.clear();
     m_toolQueue.clear();
     setShutdownBlocked(false);

@@ -214,12 +214,6 @@ bool PDFAppOcrSettingsBinder::setOnlyReviewedWords(PDFAppOcrWorkspace* workspace
     return isStored;
 }
 
-PDFOCRCompressionSettings PDFAppOcrSettingsBinder::getWriteCompression(const PDFOCRConfiguration& configuration)
-{
-    // The rule of a write without a confirmation (owner E: only Off and Lossless) is the planner's
-    return PDFOCRApplyPlanner::getWriteCompression(configuration);
-}
-
 bool PDFAppOcrSettingsBinder::setCompression(PDFAppOcrWorkspace* workspace, const PDFOCRCompressionSettings& compression, QString* error)
 {
     if (!PDFAppOcrSettingsBinderHelper::isUsable(workspace))
@@ -427,7 +421,6 @@ PDFOCRLoadedProfile::Status PDFAppOcrSettingsBinder::chooseProfile(PDFAppOcrWork
             const bool hasMissingModels = loaded.status == PDFOCRLoadedProfile::Status::MissingModels;
             data->profileNotice = hasMissingModels ? PDFAppOcrPanelSessionData::ProfileNotice::MissingModels : PDFAppOcrPanelSessionData::ProfileNotice::None;
             data->noticeProfileName = hasMissingModels ? loaded.profile.name : QString();
-            data->noticeModels = loaded.missingModels;
             workspace->invalidate();
             break;
         }
@@ -436,7 +429,6 @@ PDFOCRLoadedProfile::Status PDFAppOcrSettingsBinder::chooseProfile(PDFAppOcrWork
             // Not loaded: the current settings stay as they are (frame convert-ocr-profile-other-engine)
             data->profileNotice = PDFAppOcrPanelSessionData::ProfileNotice::OtherEngine;
             data->noticeProfileName = loaded.profile.name.isEmpty() ? name.trimmed() : loaded.profile.name;
-            data->noticeModels.clear();
             workspace->invalidate();
             break;
 

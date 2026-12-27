@@ -39,9 +39,7 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QSpinBox>
-#include <QStatusBar>
 #include <QStyledItemDelegate>
-#include <QDial>
 #include <QTextEdit>
 #include <QTreeView>
 
@@ -285,7 +283,6 @@ class PDF4QTLIBFLUENTSHARED_EXPORT PDFTextEdit : public QTextEdit
 
 public:
     explicit PDFTextEdit(QWidget* parent = nullptr);
-    explicit PDFTextEdit(const QString& text, QWidget* parent = nullptr);
 
 protected:
     virtual void changeEvent(QEvent* event) override;
@@ -554,7 +551,6 @@ public:
     explicit PDFDateTimeEdit(QWidget* parent = nullptr);
     explicit PDFDateTimeEdit(QDate date, QWidget* parent = nullptr);
     explicit PDFDateTimeEdit(QTime time, QWidget* parent = nullptr);
-    explicit PDFDateTimeEdit(const QDateTime& dateTime, QWidget* parent = nullptr);
 
     /// Shows the button of the calendar instead of the stepper
     void setCalendarPopupEnabled(bool enabled);
@@ -620,21 +616,6 @@ private:
     QString m_mixedDescription;         ///< The description set by the state (empty: none)
 };
 
-/// Status bar. It draws the message by the colors of the theme.
-class PDF4QTLIBFLUENTSHARED_EXPORT PDFStatusBar : public QStatusBar
-{
-    Q_OBJECT
-
-public:
-    explicit PDFStatusBar(QWidget* parent = nullptr);
-
-    /// Creates an item of the status bar (text with an optional icon of the design)
-    QToolButton* createItem(const QString& text, const QString& iconName = QString(), bool isWarning = false);
-
-protected:
-    virtual void paintEvent(QPaintEvent* event) override;
-};
-
 /// Segmented control: exclusive segments on a track
 class PDF4QTLIBFLUENTSHARED_EXPORT PDFSegmentedControl : public QWidget
 {
@@ -683,25 +664,6 @@ private:
     QPointer<QHBoxLayout> m_layout;
     /// A member, not a child: the application cannot reach it by children() and delete it
     QButtonGroup m_group;
-};
-
-/// Dial. The value follows the pointer along the arc of the design, which has
-/// 270 degrees. QDial maps the pointer to an arc of 300 degrees, so the handle
-/// of a plain QDial drawn by the style does not lie exactly below the pointer.
-class PDF4QTLIBFLUENTSHARED_EXPORT PDFDial : public QDial
-{
-    Q_OBJECT
-
-public:
-    explicit PDFDial(QWidget* parent = nullptr);
-
-protected:
-    virtual void mousePressEvent(QMouseEvent* event) override;
-    virtual void mouseMoveEvent(QMouseEvent* event) override;
-    virtual void mouseReleaseEvent(QMouseEvent* event) override;
-
-private:
-    int getValueFromPoint(const QPointF& point) const;
 };
 
 /// List view with the inner margin of the design around its rows

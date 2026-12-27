@@ -179,8 +179,6 @@ public:
     explicit PDFAppRenameBookmarkDialog(PDFAppContext* context, qint64 bookmarkId, const QString& title, QWidget* parent);
     virtual ~PDFAppRenameBookmarkDialog() override;
 
-    qint64 getBookmarkId() const { return m_bookmarkId; }
-
 protected:
     virtual bool submitName(const QString& name, QString* error) override;
 

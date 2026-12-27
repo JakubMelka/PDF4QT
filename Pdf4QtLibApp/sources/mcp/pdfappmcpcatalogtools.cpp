@@ -897,6 +897,7 @@ public:
                 case PDFPageDrawing::Kind::AcceptMark:
                 case PDFPageDrawing::Kind::RejectMark:
                 case PDFPageDrawing::Kind::SvgImage:
+                case PDFPageDrawing::Kind::Image:
                     ghost.shape = PDFAppMcpGhost::Shape::Rectangle;
                     ghost.points << element.rectangle.topLeft() << element.rectangle.bottomRight();
                     break;
@@ -3091,7 +3092,6 @@ private:
             const PDFAppMcpClientInfo client = PDFAppMcpHost::getClientInfo(call->getRequest().client);
             PDFAppMcpCommitInfo info;
             info.document = document;
-            info.clientName = client.displayName;
             info.clientNameRaw = call->getRequest().client.clientName;
             info.text = undoDescription;
             info.version = document->getVersion();

@@ -66,9 +66,6 @@ public:
     /// reason (the names of the voices) when none matches or a criterion has an unknown value
     static std::optional<PDFSpeechVoice> selectVoice(const std::vector<PDFSpeechVoice>& voices, const Criteria& criteria, QString* errorMessage);
 
-    /// "Microsoft Zira (en-US, female, adult)": a voice in a list of PdfTool and of an error
-    static QString getDescription(const PDFSpeechVoice& voice);
-
     /// The names of the voices, separated by commas (the reason of an unknown voice, for MCP)
     static QString getNames(const std::vector<PDFSpeechVoice>& voices);
 };

@@ -233,7 +233,6 @@ PDFAppMcpSecretConfirmation::PDFAppMcpSecretConfirmation(PDFAppContext* context,
                                                          const QVariantMap& parameters, QWidget* parent) :
     BaseClass(prepareConfirmation(std::move(confirmation), toolId, parameters), nullptr, parent),
     m_context(context),
-    m_toolId(toolId),
     m_parameters(parameters),
     m_mode(PDFDocumentToolEncryption::findMode(toolId)),
     m_isSigning(PDFDocumentToolSignature::findMode(toolId) == PDFDocumentToolSignature::Mode::Sign)
@@ -1083,12 +1082,6 @@ void PDFAppMcpSecretConfirmation::changeEvent(QEvent* event)
         updateTexts();
         onTick();
     }
-}
-
-bool PDFAppMcpSecretConfirmation::isSupported(const QString& toolId)
-{
-    const std::optional<PDFDocumentToolEncryption::Mode> mode = PDFDocumentToolEncryption::findMode(toolId);
-    return (mode && *mode != PDFDocumentToolEncryption::Mode::Unlock) || PDFDocumentToolSignature::findMode(toolId) == PDFDocumentToolSignature::Mode::Sign;
 }
 
 void PDFAppMcpSecretConfirmation::setTimeout(int timeout)

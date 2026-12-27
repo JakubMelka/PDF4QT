@@ -108,8 +108,8 @@ public:
     /// labels (each page, which stays, keeps its label), the document parts (14.12: a part
     /// keeps the pages of its range, which stay - its /Start and /End move to the first and
     /// the last of them, a part without a page is removed with the nodes left without a
-    /// part; a damaged hierarchy is removed whole with /DPart of the pages). As the old
-    /// PageMaster, the structure tree, the articles and the document actions are removed
+    /// part; a damaged hierarchy is removed whole with /DPart of the pages). The structure
+    /// tree, the articles and the document actions are removed
     /// (owner answer Q8). The objects, which nothing refers to any more, are null; the
     /// pages of the result are one flat page tree. Removing every page throws PDFException.
     /// \param document The document
@@ -129,12 +129,6 @@ public:
     class PDF4QTLIBCORESHARED_EXPORT PageIndex
     {
     public:
-        /// The document of the index (its page tree flat, the object numbers of the document)
-        const PDFDocument& getFlattenedDocument() const { return m_flattenedDocument; }
-
-        /// Pages of the document
-        size_t getPageCount() const { return m_pageCount; }
-
     private:
         friend class PDFDocumentPageOperations;
         friend class PDFDocumentPageRemoval;

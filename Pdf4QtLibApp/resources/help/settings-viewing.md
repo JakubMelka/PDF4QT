@@ -2,8 +2,8 @@
 title: Viewing settings
 category: settings
 order: 13
-summary: How pages are drawn, how the mouse wheel scrolls them, the magnifier, the text of printed pages and the panel a document opens with.
-keywords: viewing, display, rendering, antialiasing, smooth, text, pictures, images, annotations, crop box, layers, optional content, logical pixels, zoom, display scaling, dpi, scrolling, mouse wheel, speed, magnifier, loupe, print, real text, sidebar, panel, outline, initial view, page mode
+summary: How pages are drawn, how the mouse wheel scrolls them, the magnifier, the text of printed pages and the view a document opens with.
+keywords: viewing, display, rendering, antialiasing, smooth, text, pictures, images, annotations, crop box, layers, optional content, logical pixels, zoom, display scaling, dpi, scrolling, mouse wheel, speed, magnifier, loupe, print, real text, sidebar, panel, outline, initial view, page mode, page layout, first page
 related: /settings/viewing, /help/settings, /help/read-documents, /help/color-modes
 ---
 [Settings › Viewing](/settings/viewing) decides how the pages of documents are drawn on the screen. A change applies at once to every open document (only the setting in the group [Documents](#documents) waits for the next document you open); the documents themselves are not changed.
@@ -16,7 +16,7 @@ related: /settings/viewing, /help/settings, /help/read-documents, /help/color-mo
 | [Text antialiasing](/settings/viewing#text-antialiasing) | Smooths the edges of letters | On |
 | [Smooth pictures](/settings/viewing#smooth-pictures) | Pictures are scaled by a high-quality method, so they are not jagged when the zoom differs from their resolution | On |
 | [Display annotations](/settings/viewing#display-annotations) | Shows comments, highlights, stamps, links and form fields over the pages | On |
-| [Adjust colors of annotations](/settings/viewing#adjust-colors-of-annotations) | A [color mode](/help/color-modes) recolors the annotations too, not only the page | Off |
+| [Adjust colors of annotations](/settings/viewing#adjust-colors-of-annotations) | A [color mode](/help/color-modes) recolors the annotations too, not only the page | On |
 | [Clip to crop box](/settings/viewing#clip-to-crop-box) | Hides the content outside of the crop box (the visible area the page is cut to), for example printer marks | On |
 | [Ignore optional content](/settings/viewing#ignore-optional-content) | Shows the content of all layers, also of the layers that are switched off | Off |
 | [Use logical pixels when zooming](/settings/viewing#use-logical-pixels-when-zooming) | The zoom 100 % follows the display scaling of your system | On |
@@ -54,6 +54,12 @@ The magnifier is a round glass that enlarges the pages under the pointer. Turn i
 
 ## Documents
 
-The author of a document can choose the panel of the sidebar it opens with: **Outline**, **Thumbnails**, **Layers** or **Attachments**. [Open the panel that the document asks for](/settings/viewing#open-the-panel-that-the-document-asks-for) (on by default) follows this choice when you open the document for the first time. A document that does not ask for a panel, or that has nothing in the panel it asks for, opens with **Thumbnails**. Turn the setting off to open every document with **Thumbnails**.
+The author of a document can choose how it opens. [Open a document the way its author chose](/settings/viewing#open-a-document-the-way-its-author-chose) (on by default) follows this choice when you open the document for the first time:
 
-What you choose yourself is more important: a document you have already opened comes back with the panel you left it with, as long as it is in the list of [Recent files](/help/recent-files). The document chooses only the panel. Whether the sidebar is shown at all depends on **Show sidebar when opening documents** in [Settings › General](/settings/general#show-sidebar-when-opening-documents) and on **F4**.
+- the panel of the sidebar – **Outline**, **Thumbnails**, **Layers** or **Attachments**,
+- the page and its zoom, for example the third page fitted to the window,
+- the page layout, for example two pages side by side with the cover alone.
+
+A document that does not ask for something opens as usual: on its first page, in one long column, fitted to the width of the window and with **Thumbnails**. The same applies when the choice is damaged or when the document has nothing in the panel it asks for. Turn the setting off to open every document this way. Nothing else happens when a document opens: a link, a program or a script the author has stored for the opening is never started.
+
+What you choose yourself is more important: a document you have already opened comes back with the page and the view you left it with, as long as it is in the list of [Recent files](/help/recent-files), and a page given on the [command line](/help/open-documents) is shown in the usual view. The document chooses only which panel is shown. Whether the sidebar is shown at all depends on **Show sidebar when opening documents** in [Settings › General](/settings/general#show-sidebar-when-opening-documents) and on **F4**.

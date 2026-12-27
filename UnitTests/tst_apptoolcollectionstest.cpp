@@ -92,12 +92,6 @@ public:
         return fixture.page<pdf::PDFAppToolCollectionsPage>();
     }
 
-    static pdf::PDFAppToolCollectionEditor* editor(pdftest::AppToolsFixture& fixture)
-    {
-        pdf::PDFAppToolCollectionsPage* page = fixture.page<pdf::PDFAppToolCollectionsPage>();
-        return page ? page->getEditor() : nullptr;
-    }
-
     static void activate(pdftest::AppToolsFixture& fixture)
     {
         fixture.window->activateWindow();

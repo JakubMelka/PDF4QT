@@ -64,9 +64,6 @@ public:
 
     explicit PDFToolRepository(PDFDatabase* database);
 
-    /// Fixed time of the writes (tests); 0 = the current time
-    void setCurrentTime(qint64 time) { m_currentTime = time; }
-
     /// Pinned tools in their order
     QStringList getPinnedTools() const;
 
@@ -76,6 +73,7 @@ public:
     PDFDatabaseError setPinned(const QString& toolId, bool pinned);
 
     /// Order of the pinned tools: the listed ids first, the other pinned tools after them
+    /// (the user interface is planned)
     PDFDatabaseError setPinnedOrder(const QStringList& toolIds);
 
     /// Use of the tools, the most recently used first (Recent Tools of Home: the first rows)
@@ -83,10 +81,6 @@ public:
 
     /// Identifiers of the tools, which were ever used (filter For you of Support)
     QStringList getUsedTools() const;
-
-    /// Records an accepted result of the tool: count + 1, last_used = now (phase 2;
-    /// the runs of MCP are not recorded)
-    PDFDatabaseError recordUsage(const QString& toolId);
 
     /// Topic of the pairs of the tools run one after another (table tool_pair)
     static QString getPairTopic() { return QStringLiteral("tool_pair"); }
@@ -114,11 +108,9 @@ public:
     std::vector<PDFDocumentToolPair> getPairs(const QStringList& fromToolIds = QStringList()) const;
 
 private:
-    qint64 getCurrentTime() const;
     PDFDatabaseConnection* getConnection() const;
 
     QPointer<PDFDatabase> m_database;
-    qint64 m_currentTime = 0;
 };
 
 }   // namespace pdf

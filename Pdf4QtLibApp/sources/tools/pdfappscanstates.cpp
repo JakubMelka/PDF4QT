@@ -753,11 +753,6 @@ void PDFAppScanMessageView::setContent(const PDFAppScanMessageContent& content)
     placeCard();
 }
 
-QRect PDFAppScanMessageView::getCardRect() const
-{
-    return m_card->geometry();
-}
-
 void PDFAppScanMessageView::placeCard()
 {
     // Buttons, which do not fit into one row, stand below each other (BottomToTop: the Primary one, the last of the row,

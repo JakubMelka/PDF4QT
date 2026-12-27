@@ -82,9 +82,6 @@ public:
     /// Shows a trusted certificate (436:12086)
     void setTrustedCertificate(const PDFAppCertificateEntry& entry);
 
-    /// The shown certificate of My certificates, std::nullopt = none (also while a trusted one is shown)
-    const std::optional<PDFAppToolCertificateItem>& getCertificate() const { return m_certificate; }
-
     /// Parts (tests; nullptr = not shown)
     PDFAppToolPanelHeader* getHeader() const { return m_header.data(); }
     PDFAppToolCallout* getValidityCallout() const { return m_validityCallout.data(); }
@@ -120,7 +117,6 @@ private:
     void showSubject(const PDFCertificateInfo& info);
     void showValidityCallout(const QDateTime& validFrom, const QDateTime& validTo);
 
-    std::optional<PDFAppToolCertificateItem> m_certificate;
     QPointer<QVBoxLayout> m_layout;
     QPointer<PDFAppToolPanelHeader> m_header;
     QPointer<PDFAppToolCallout> m_validityCallout;

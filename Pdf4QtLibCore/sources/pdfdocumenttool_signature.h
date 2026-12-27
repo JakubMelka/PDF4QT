@@ -166,8 +166,6 @@ public:
 
     explicit PDFDocumentToolSignature(Mode mode);
 
-    Mode getMode() const { return m_mode; }
-
     /// The id of the tool of a mode (TOOL_ID_*)
     static QString getToolId(Mode mode);
 

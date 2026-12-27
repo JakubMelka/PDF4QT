@@ -583,8 +583,6 @@ PDFAppDocumentSearchResultsPointer PDFAppDocumentSearchController::runSearch(std
 {
     std::shared_ptr<PDFAppDocumentSearchResults> results = std::make_shared<PDFAppDocumentSearchResults>();
     results->document = std::move(document);
-    results->query = query;
-    results->options = options;
     if (index)
     {
         // An exception must not leave the worker: the watcher would throw it again

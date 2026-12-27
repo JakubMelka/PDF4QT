@@ -366,7 +366,6 @@ private:
     bool isRerunAlive(const QPointer<PDFOCRRerun>& self, quint64 generation) const;
 
     PDFOCRDocumentState* m_state = nullptr;
-    PDFOCRRuntime* m_runtime = nullptr;             ///< Kept as given (the contract of O1); read through m_runtimeGuard
     QPointer<PDFOCRRuntime> m_runtimeGuard;
     QPointer<PDFOCRRuntimeJob> m_job;
     const QObject* m_jobObject = nullptr;           ///< The address of the job (compared only)

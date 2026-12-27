@@ -20,8 +20,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-"""Inventory for step A (deferred deletion at one place, PDFDeferredDeletion::retire) in Pdf4QtLibApp and
-Pdf4QtLibFluent.
+"""Inventory for step A (deferred deletion at one place, PDFDeferredDeletion::retire) in Pdf4QtLibApp,
+Pdf4QtLibFluent and Pdf4QtLibWidgets.
 
 Usage (only the standard library; run it with python -I):
 
@@ -59,7 +59,7 @@ Sections (none given = all of them):
 --owned         dialogs, message boxes, menus and popups created with the window / getDialogParent (OWNED-WINDOW), a
                 foreign / created parent (OWNED-FOREIGN), an unknown parent (OWNED-UNKNOWN) or no parent
                 (OWNED-NONE) - RR2-H2 setOwner candidates; QObjects owned without a parent (new without a parent by the
-                constructor definitions of App / Fluent and not handed to a layout / setParent / add* / set*Widget;
+                constructor definitions of the libraries and not handed to a layout / setParent / add* / set*Widget;
                 std::unique_ptr / make_unique of a QObject: OWNED-NOPARENT); members of a logically owned kind
                 (overlay, canvas, part, holder, bar, chip, caption, hint, panel, highlight, popup) parented outside
                 this (OWNED-MEMBER).
@@ -113,7 +113,7 @@ import os
 import re
 import sys
 
-LIBRARIES = ('Pdf4QtLibApp', 'Pdf4QtLibFluent')
+LIBRARIES = ('Pdf4QtLibApp', 'Pdf4QtLibFluent', 'Pdf4QtLibWidgets')
 HIERARCHY_LIBRARIES = ('Pdf4QtLibApp', 'Pdf4QtLibFluent', 'Pdf4QtLibWidgets', 'Pdf4QtLibCore')
 EXTENSIONS = ('.cpp', '.h')
 SECTIONS = ('connections', 'filters', 'owned', 'timers', 'external', 'sync-deletes', 'destroyed', 'members')

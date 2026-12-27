@@ -183,11 +183,6 @@ public:
     /// "PDF4QT does not fall back to the Fast models."; another sentence when the Fast models are the missing ones
     static QString getNoOtherModelsText(PDFOCRModelProfile profile);
 
-    /// The facts of the run that ended with \p report from the state (bounded by the pages of the
-    /// state; the statistics of the words are linear in the words of the pages of the run)
-    static PDFAppOcrRunFacts createRunFacts(const PDFOCRDocumentState* state, const PDFOCRRunReport& report, const std::vector<PDFInteger>& runPages,
-                                            const std::vector<PDFInteger>& skippedPages, bool isRepeated);
-
     /// The same; a page of \p restoredPages (PDFOCRRunData::restoredPages: the run never reached it, its
     /// old state came back) is not recognized yet by this run, whatever its record says (R10c-6)
     static PDFAppOcrRunFacts createRunFacts(const PDFOCRDocumentState* state, const PDFOCRRunReport& report, const std::vector<PDFInteger>& runPages,
@@ -230,7 +225,6 @@ public:
     PDFAppToolProgressCard* getProgressCard() const { return m_progress; }
     PDFAppToolCallout* getCallout() const { return m_callout; }
     PDFLabel* getTitleLabel() const { return m_title; }
-    PDFLabel* getFooterLabel() const { return m_footer; }
     std::vector<PDFTileRow*> getRows() const;
     QPushButton* getReviewButton() const { return m_reviewButton; }
     QPushButton* getManageButton() const { return m_manageButton; }
@@ -268,7 +262,6 @@ private:
     PDFAppOcrCardContent m_content;
     QPointer<PDFAppToolProgressCard> m_progress;
     QPointer<PDFAppToolCallout> m_callout;
-    QPointer<QWidget> m_resultCard;
     QPointer<PDFLabel> m_title;
     QPointer<PDFLabel> m_footer;
     std::vector<QPointer<PDFTileRow>> m_rows;

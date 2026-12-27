@@ -28,6 +28,7 @@
 #include "appdocumentfixture.h"
 #include "apptoolshellfixture.h"
 #include "contenttestdocuments.h"
+#include "editcontentkeycheck.h"
 
 #include "pdfappcommand.h"
 #include "pdfappcontext.h"
@@ -84,6 +85,7 @@ using ToolEntry = pdf::PDFAppEditContentToolEntry;
 using ActionEntry = pdf::PDFAppEditContentActionEntry;
 using KeyScope = pdf::PDFAppEditContentKeyScope;
 using KeyTable = pdf::PDFAppEditContentKeyTable;
+using KeyCheck = pdftest::EditContentKeyCheck;
 using Context = pdf::PDFAppEditContentContext;
 
 /// The translator of the parameter definitions of the test
@@ -1398,12 +1400,12 @@ void AppToolContentSkeletonTest::keyTableRows()
     QCOMPARE(rows[2].title, QStringLiteral("Hide"));
     QCOMPARE(rows[3].actionId, QStringLiteral("preview"));
     QVERIFY(rows[3].scope == KeyScope::Canvas);
-    QCOMPARE(KeyTable::check(rows, std::vector<QKeySequence>()), QStringList());
+    QCOMPARE(KeyCheck::check(rows, std::vector<QKeySequence>()), QStringList());
 }
 
 void AppToolContentSkeletonTest::keyTableProblem_data()
 {
-    // pdfappeditcontentregistry.h, PDFAppEditContentKeyTable::check: one hand-made row per kind of problem
+    // editcontentkeycheck.h, EditContentKeyCheck::check: one hand-made row per kind of problem
     QTest::addColumn<QKeySequence>("sequence");
     QTest::addColumn<int>("scope");
     QTest::addColumn<QString>("problem");
@@ -1436,7 +1438,7 @@ void AppToolContentSkeletonTest::keyTableProblem()
     row.sequence = sequence;
     row.scope = KeyScope(scope);
     row.actionId = QStringLiteral("probe");
-    const QStringList problems = KeyTable::check({ row }, { QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Q) });
+    const QStringList problems = KeyCheck::check({ row }, { QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Q) });
     if (problem.isEmpty())
     {
         QCOMPARE(problems, QStringList());
@@ -1459,11 +1461,11 @@ void AppToolContentSkeletonTest::keyTableKeyTwiceInScope()
     pdf::PDFAppEditContentKeyRow other = first;
     other.scope = KeyScope::Tool;
     other.toolId = QStringLiteral("other");
-    QCOMPARE(KeyTable::check({ first, other }, { }), QStringList());
+    QCOMPARE(KeyCheck::check({ first, other }, { }), QStringList());
 
     pdf::PDFAppEditContentKeyRow second = first;
     second.toolId = QStringLiteral("second");
-    const QStringList problems = KeyTable::check({ first, other, second }, { });
+    const QStringList problems = KeyCheck::check({ first, other, second }, { });
     QCOMPARE(problems.size(), 1);
     QVERIFY2(problems.front().contains(QStringLiteral("tool 'second'")) && problems.front().contains(QStringLiteral("used twice in the scope Canvas")), qPrintable(problems.front()));
 }
@@ -1495,7 +1497,7 @@ void AppToolContentSkeletonTest::keyTableAgainstApplication()
     // Go to page is Ctrl+G of the application: the list holds the window shortcuts
     QVERIFY(std::find(shortcuts.cbegin(), shortcuts.cend(), QKeySequence(Qt::CTRL | Qt::Key_G)) != shortcuts.cend());
 
-    const QStringList problems = KeyTable::check(KeyTable::getRows(Registry::getInstance()), shortcuts);
+    const QStringList problems = KeyCheck::check(KeyTable::getRows(Registry::getInstance()), shortcuts);
     QVERIFY2(problems.isEmpty(), qPrintable(problems.join(QLatin1Char('\n'))));
 
     // Every one of them is refused, when a row of the tool takes it
@@ -1505,7 +1507,7 @@ void AppToolContentSkeletonTest::keyTableAgainstApplication()
         row.sequence = shortcut;
         row.scope = KeyScope::Tool;
         row.actionId = QStringLiteral("probe");
-        QVERIFY2(KeyTable::check({ row }, shortcuts).join(QLatin1Char('\n')).contains(QStringLiteral("shortcut of a command of the application")), qPrintable(shortcut.toString()));
+        QVERIFY2(KeyCheck::check({ row }, shortcuts).join(QLatin1Char('\n')).contains(QStringLiteral("shortcut of a command of the application")), qPrintable(shortcut.toString()));
     }
 
     // The application commands answered by the entries of the registry of the application (R3-1): known commands,
@@ -1520,7 +1522,7 @@ void AppToolContentSkeletonTest::keyTableAgainstApplication()
         }
         keys.insert(keys.end(), command->alternateShortcuts.cbegin(), command->alternateShortcuts.cend());
     }
-    const QStringList commandProblems = KeyTable::checkApplicationCommands(Registry::getInstance(), commandShortcuts);
+    const QStringList commandProblems = KeyCheck::checkApplicationCommands(Registry::getInstance(), commandShortcuts);
     QVERIFY2(commandProblems.isEmpty(), qPrintable(commandProblems.join(QLatin1Char('\n'))));
 
     // The commands of the shell exist in the application
@@ -1554,7 +1556,7 @@ void AppToolContentSkeletonTest::keyTableApplicationCommands()
         QVERIFY(registry.addAction(std::make_unique<E>(QStringLiteral("select-all"), QStringList({ "edit.selectAll" }))));
         QVERIFY(registry.addAction(std::make_unique<E>(QStringLiteral("zoom"), QStringList({ "view.zoomIn" }), nullptr,
                                                         std::vector<ActionEntry::Key>({ H::key(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Z), KeyScope::Tool) }))));
-        const QStringList problems = KeyTable::checkApplicationCommands(registry, shortcuts);
+        const QStringList problems = KeyCheck::checkApplicationCommands(registry, shortcuts);
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join(QLatin1Char('\n'))));
         QCOMPARE(registry.findActionByApplicationCommand(QStringLiteral("edit.selectAll"))->getId(), QStringLiteral("select-all"));
         QCOMPARE(registry.findActionByApplicationCommand(QStringLiteral("view.zoomIn"))->getId(), QStringLiteral("zoom"));
@@ -1570,7 +1572,7 @@ void AppToolContentSkeletonTest::keyTableApplicationCommands()
     QVERIFY(registry.addAction(std::make_unique<E>(QStringLiteral("save"), QStringList({ "file.save" }))));
     QVERIFY(registry.addAction(std::make_unique<E>(QStringLiteral("ghost"), QStringList({ "edit.nothing" }))));
     QVERIFY(registry.addAction(std::make_unique<E>(QStringLiteral("delete"), QStringList({ "edit.delete" }), nullptr, std::vector<ActionEntry::Key>({ H::key(remove, KeyScope::Canvas) }))));
-    const QStringList problems = KeyTable::checkApplicationCommands(registry, shortcuts);
+    const QStringList problems = KeyCheck::checkApplicationCommands(registry, shortcuts);
     const QStringList expected = {
         QStringLiteral("action 'find' takes the key 'Ctrl+F' of the command 'search.find', which it answers"),
         QStringLiteral("action 'copy' takes the key 'Ctrl+C' of the command 'edit.copy', which it answers"),
@@ -1608,14 +1610,14 @@ void AppToolContentSkeletonTest::keyTableCanvasKeys()
         QVERIFY(registry.addAction(std::make_unique<A>(QStringLiteral("preview"), std::vector<ActionEntry::Key>({ H::key(QKeySequence(Qt::Key_P), KeyScope::Canvas) }))));
         QVERIFY(registry.addAction(std::make_unique<A>(QStringLiteral("tool-key"), std::vector<ActionEntry::Key>({ H::key(QKeySequence(Qt::CTRL | Qt::Key_W), KeyScope::Tool) }))));
         QVERIFY(registry.addTool(std::make_unique<E>(QStringLiteral("wide"), ToolEntry::Place::Toolbar, 100, QKeySequence(Qt::Key_W))));
-        QVERIFY(KeyTable::checkCanvasKeys(registry, canvasShortcuts).isEmpty());
+        QVERIFY(KeyCheck::checkCanvasKeys(registry, canvasShortcuts).isEmpty());
 
         QVERIFY(registry.addAction(std::make_unique<C>(QStringLiteral("fit-page"), QStringList({ "view.fitPage" }))));
-        QCOMPARE(KeyTable::checkCanvasKeys(registry, canvasShortcuts),
+        QCOMPARE(KeyCheck::checkCanvasKeys(registry, canvasShortcuts),
                  QStringList({ QStringLiteral("action 'preview': the canvas key 'P' is the Canvas shortcut of the command 'view.fitPage', which the action 'fit-page' answers") }));
 
         QVERIFY(registry.addAction(std::make_unique<C>(QStringLiteral("fit-width"), QStringList({ "view.fitWidth" }))));
-        QCOMPARE(KeyTable::checkCanvasKeys(registry, canvasShortcuts),
+        QCOMPARE(KeyCheck::checkCanvasKeys(registry, canvasShortcuts),
                  QStringList({ QStringLiteral("tool 'wide': the canvas key 'W' is the Canvas shortcut of the command 'view.fitWidth', which the action 'fit-width' answers"),
                                QStringLiteral("action 'preview': the canvas key 'P' is the Canvas shortcut of the command 'view.fitPage', which the action 'fit-page' answers") }));
     }
@@ -1641,7 +1643,7 @@ void AppToolContentSkeletonTest::keyTableCanvasKeys()
     }
     const std::vector<QKeySequence>& fitPageKeys = applicationCanvasShortcuts[QStringLiteral("view.fitPage")];
     QVERIFY(std::find(fitPageKeys.cbegin(), fitPageKeys.cend(), QKeySequence(Qt::Key_P)) != fitPageKeys.cend());
-    const QStringList problems = KeyTable::checkCanvasKeys(Registry::getInstance(), applicationCanvasShortcuts);
+    const QStringList problems = KeyCheck::checkCanvasKeys(Registry::getInstance(), applicationCanvasShortcuts);
     QVERIFY2(problems.size() == 1, qPrintable(problems.join(QLatin1Char('\n'))));
     QVERIFY2(problems.front().startsWith(QStringLiteral("action 'preview': the canvas key 'P' is the Canvas shortcut of the command 'view.fitPage', which the action ")), qPrintable(problems.front()));
 }

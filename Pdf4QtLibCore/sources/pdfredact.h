@@ -125,7 +125,7 @@ public:
     Result perform(const Settings& settings, const PDFOperationControl* control, PDFProgressSink* progress) const;
 
     /// The redacted document of the Redact annotations of the document with the fill of the
-    /// constructor (the old interface of the Editor and of PdfTool)
+    /// constructor
     pdf::PDFDocument perform(Options options);
 
     /// The areas of the Redact annotations (the marks, ISO 32000-2, 12.5.6.23) of the document: the

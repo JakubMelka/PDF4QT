@@ -61,12 +61,6 @@ public:
     /// Tolerance of a named size in points (Letter is 612 x 792, A4 595.276 x 841.890)
     static constexpr double NAMED_SIZE_TOLERANCE = 1.0;
 
-    /// Position of the input in the list of the ids, -1 for none
-    static int indexOf(const QStringList& inputIds, const QString& inputId)
-    {
-        return int(inputIds.indexOf(inputId));
-    }
-
     /// Positions of the inputs by their ids
     static std::map<QString, int> createPositions(const QStringList& inputIds)
     {
@@ -174,18 +168,6 @@ PDFInteger PDFAppToolMergePlan::getPageCount() const
         count += item.isPending ? 0 : 1;
     }
     return count;
-}
-
-bool PDFAppToolMergePlan::hasPages() const
-{
-    for (const Item& item : m_items)
-    {
-        if (!item.isPending)
-        {
-            return true;
-        }
-    }
-    return false;
 }
 
 bool PDFAppToolMergePlan::isClone(size_t itemIndex) const
@@ -494,7 +476,7 @@ void PDFAppToolMergePlan::sortByPageNumber(const QStringList& inputIds)
 {
     using Helper = PDFAppToolMergeModelHelper;
 
-    // K13: the original page numbers, equal numbers by the order of the files (as PageMaster);
+    // K13: the original page numbers, equal numbers by the order of the files;
     // the pending inputs have no numbers yet, they go last
     const std::map<QString, int> positions = Helper::createPositions(inputIds);
     std::vector<std::pair<PDFInteger, int>> keys;
@@ -838,20 +820,33 @@ bool PDFAppToolMergePageModel::isRowSelected(int row) const
 
 QString PDFAppToolMergePageModel::getSizeText(const QSizeF& sizeInPoints, bool withName)
 {
-    using Helper = PDFAppToolMergeModelHelper;
-
-    if (!sizeInPoints.isValid() || !std::isfinite(sizeInPoints.width()) || !std::isfinite(sizeInPoints.height()))
+    const QSize size = getSizeInMillimeters(sizeInPoints);
+    if (!size.isValid())
     {
         return QString();
     }
 
-    // Whole millimeters as the frames (210 × 297 mm; K25: Letter 216 × 279 mm)
-    const QString dimensions = tr("%1 × %2 mm").arg(PDFAppLocale::formatNumber(qRound64(Helper::getMillimeters(sizeInPoints.width()))),
-                                                    PDFAppLocale::formatNumber(qRound64(Helper::getMillimeters(sizeInPoints.height()))));
-    if (!withName)
+    const QString dimensions = tr("%1 × %2 mm").arg(PDFAppLocale::formatNumber(size.width()), PDFAppLocale::formatNumber(size.height()));
+    const QString name = withName ? getSizeName(sizeInPoints) : QString();
+    return name.isEmpty() ? dimensions : tr("%1 · %2").arg(name, dimensions);
+}
+
+QSize PDFAppToolMergePageModel::getSizeInMillimeters(const QSizeF& sizeInPoints)
+{
+    using Helper = PDFAppToolMergeModelHelper;
+
+    if (!sizeInPoints.isValid() || !std::isfinite(sizeInPoints.width()) || !std::isfinite(sizeInPoints.height()))
     {
-        return dimensions;
+        return QSize();
     }
+
+    // Whole millimeters as the frames (210 × 297 mm; K25: Letter 216 × 279 mm)
+    return QSize(qRound(Helper::getMillimeters(sizeInPoints.width())), qRound(Helper::getMillimeters(sizeInPoints.height())));
+}
+
+QString PDFAppToolMergePageModel::getSizeName(const QSizeF& sizeInPoints)
+{
+    using Helper = PDFAppToolMergeModelHelper;
 
     struct NamedSize
     {
@@ -876,11 +871,11 @@ QString PDFAppToolMergePageModel::getSizeText(const QSizeF& sizeInPoints, bool w
         {
             if (qAbs(oriented.width() - sizeInPoints.width()) <= Helper::NAMED_SIZE_TOLERANCE && qAbs(oriented.height() - sizeInPoints.height()) <= Helper::NAMED_SIZE_TOLERANCE)
             {
-                return tr("%1 · %2").arg(namedSize.name, dimensions);
+                return namedSize.name;
             }
         }
     }
-    return dimensions;
+    return QString();
 }
 
 QString PDFAppToolMergePageModel::getOrientationText(const QSizeF& size)

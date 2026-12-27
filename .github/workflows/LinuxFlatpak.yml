@@ -12,7 +12,8 @@ env:
 
 jobs:
   build_ubuntu:
-    runs-on: ubuntu-latest
+    # The permission --device=usb of the manifest (scanners) needs flatpak 1.15.11 or newer (ubuntu-24.04 has 1.14)
+    runs-on: ubuntu-26.04
     timeout-minutes: 150
 
     defaults:
@@ -63,6 +64,14 @@ jobs:
           echo "Current commit hash: $COMMIT_HASH"
           sed -i "s/PDF4QT_LAST_COMMIT/$COMMIT_HASH/g" ./Flatpak/$APP_ID.json
 
+      # The conditional permission is for the users of an old flatpak, but it can be written only by flatpak 1.17
+      # or newer. Without it, the scanners connected by USB do not work with an old flatpak of the user.
+      - name: Adapt the permissions to flatpak of the runner
+        run: |
+          if ! flatpak build-finish --help | grep -q -- '--device-if='; then
+            sed -i '/"--device-if=/d' ./Flatpak/$APP_ID.json
+          fi
+
       - name: Build Flatpak
         run: |
           flatpak-builder --repo=repo --sandbox --force-clean build-dir ./Flatpak/$APP_ID.json 2>&1 | tee flatpak-builder.log
@@ -71,6 +80,14 @@ jobs:
           if grep -q "Building module pdf4qt" flatpak-builder.log; then
             grep -q "Build type - CMAKE_BUILD_TYPE: Release" flatpak-builder.log || { echo "::error::The build type of pdf4qt is not Release"; exit 1; }
           fi
+
+      # Checked in the finished sandbox: the clean up of the manifest must not remove a needed library
+      - name: Check package
+        run: |
+          flatpak build --filesystem="$PWD:ro" build-dir cmake -DPREFIX=/app -P "$PWD/cmake/CheckLinuxPackage.cmake"
+          flatpak build --runtime build-dir PDF4QT --version
+          # Scan to PDF loads SANE at run time
+          flatpak build --runtime build-dir sh -c 'ls /app/lib/libsane.so.1 /app/lib/sane/libsane-escl.so.1 /app/lib/sane/libsane-airscan.so.1 /app/etc/sane.d/dll.conf'
 
       # Saved only after a successful build, a cache with an exact key is never saved again and so it must
       # contain all modules

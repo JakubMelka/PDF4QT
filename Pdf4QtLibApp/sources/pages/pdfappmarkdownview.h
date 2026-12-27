@@ -77,12 +77,10 @@ public:
 
     /// Shows the parsed document
     void setDocument(const PDFAppMarkdownDocument& document);
-    const PDFAppMarkdownDocument& getDocument() const { return m_document; }
 
     /// Folder of the resources, against which the relative paths of the pictures
     /// are resolved (":/help/"). Only pictures of the resources are shown.
     void setResourceBase(const QString& base);
-    const QString& getResourceBase() const { return m_resourceBase; }
 
     /// The card around the content is drawn (default true)
     void setCardVisible(bool isVisible);

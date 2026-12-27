@@ -8,11 +8,11 @@
 
 **https://jakubmelka.github.io/**
 
-This software is consisting of PDF rendering library, and several
-applications, such as advanced document viewer, command line tool,
-and document page manipulator application. Software is implementing PDF
-functionality based on PDF Reference 2.0. It is written and maintained
-by Jakub Melka.
+This software is consisting of PDF rendering library, desktop application
+PDF4QT, and command line tool PdfTool. PDF4QT is one application for viewing,
+editing, page manipulation and comparison of PDF documents. Software is
+implementing PDF functionality based on PDF Reference 2.0. It is written and
+maintained by Jakub Melka.
 
 *Software works on Microsoft Windows / Linux.*
 
@@ -64,7 +64,7 @@ Software have following features (the list is not complete):
 
 ## 4. THIRD PARTY LIBRARIES
 
-Several third-party libraries are used.
+Several third-party libraries are used. The texts of their licenses are in the folder `3rdparty_licenses` and in every package.
 
 1. libjpeg, see https://www.ijg.org/
 2. FreeType, see https://www.freetype.org/index.html, FTL license used
@@ -78,6 +78,7 @@ Several third-party libraries are used.
 10. Leptonica, http://www.leptonica.org/, BSD 2-clause license (dependency of Tesseract)
 11. Tesseract language models (tessdata_fast / tessdata_best), https://github.com/tesseract-ocr/tessdata_fast, Apache 2.0 license
 12. Adobe Core 14 AFM font metrics, https://download.macromedia.com/pub/developer/opentype/tech-notes/Core14_AFMs.zip, Adobe AFM license (APAFML), see `Pdf4QtLibCore/afm` and `3rdparty_licenses/Adobe_Core14_AFM_license.txt`
+13. Adobe CMap Resources, https://github.com/adobe-type-tools/cmap-resources, and Adobe Glyph List, https://github.com/adobe-type-tools/agl-aglfn, BSD 3-clause license
 
 ## 5. CONTRIBUTIONS
 
@@ -103,7 +104,7 @@ A [pdf4qt-git](https://aur.archlinux.org/packages/pdf4qt-git) package is availab
 For other Linux distributions, there are two options available. A Flatpak package can be accessed at [Flathub](https://flathub.org/apps/io.github.JakubMelka.Pdf4qt).
 Alternatively, an AppImage is available in the Releases section. The AppImage format is designed to work on nearly all Linux systems.
 Historically, a .deb package was also offered, but it has been discontinued due to compatibility issues with some Linux distributions.
-The executable names are: Pdf4QtEditor, Pdf4QtDiff, Pdf4QtLaunchPad, Pdf4QtPageMaster, Pdf4QtViewer, and PdfTool.
+The executable names are: PDF4QT and PdfTool. Releases before the version 2.0 contain several applications (Editor, Viewer, PageMaster, Diff and LaunchPad) instead of PDF4QT.
 
 ## 7. COMPILING
 
@@ -138,7 +139,7 @@ On Linux, a GCC version >= 8 should work, altough we tested it with GCC 11.
 
     For a debug build, append `-DCMAKE_BUILD_TYPE=Debug`.
 
-    It is recommended to set the VCPKG_OVERLAY_PORTS variable to 'PDF4QT/vcpkg/overlays' to prevent crashes due to the incompatible LIBPNG library on some Linux systems.
+    It is recommended to set the VCPKG_OVERLAY_PORTS variable to 'PDF4QT/vcpkg/overlays/linux' to prevent crashes due to the incompatible LIBPNG library on some Linux systems.
 
     2.3 Build
 
@@ -160,7 +161,8 @@ On Linux, a GCC version >= 8 should work, altough we tested it with GCC 11.
 ### CMAKE Compilation Options
 
 Several important compilation options are available and should be set before building. On Windows,
-CMake can prepare a Wix project to create a *.msi installer package.
+CMake can prepare a script to create a *.msi installer package (`WixInstaller/createInstaller.ps1` in the build
+directory, after the installation; it needs WiX Toolset 3.14 and Python).
 
 |                  Option                | Platform |     Description                                          |
 | ------------------------------------   | ---------|--------------------------------------------------------- |

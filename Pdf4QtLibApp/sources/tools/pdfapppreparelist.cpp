@@ -212,7 +212,6 @@ PDFAppPreparePageRow PDFAppPreparePageListModel::getRow(PDFInteger pageIndex) co
 {
     PDFAppPreparePageRow row;
     const PDFScanPreparationSession* session = getSession();
-    row.pageIndex = pageIndex;
     row.title = PDFAppPrepareListTexts::getPageTitle(pageIndex);
     row.isCurrent = pageIndex == m_currentPage;
     if (!session || pageIndex < 0 || pageIndex >= m_pageCount)
@@ -787,12 +786,6 @@ PDFAppPreparePagesPanel::PDFAppPreparePagesPanel(PDFAppToolGUIPrepareScans* gui,
 PDFAppPreparePagesPanel::~PDFAppPreparePagesPanel()
 {
 
-}
-
-std::vector<PDFAppPreparePageListModel::Filter> PDFAppPreparePagesPanel::getFilters()
-{
-    using Filter = PDFAppPreparePageListModel::Filter;
-    return { Filter::All, Filter::Changed, Filter::Skew, Filter::Warnings };
 }
 
 void PDFAppPreparePagesPanel::updateHeader()

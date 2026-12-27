@@ -294,9 +294,6 @@ public:
     /// Applies global Otsu binarization, returns 8-bit grayscale image with values 0/255
     static QImage otsuBinarization(const QImage& grayscale, const PDFOperationControl* operationControl);
 
-    /// Returns true, if image has light text on dark background (mean luminance below 128)
-    static bool isDarkBackground(const QImage& grayscale);
-
 private:
     const PDFDocument* m_document;
     const PDFFontCache* m_fontCache;

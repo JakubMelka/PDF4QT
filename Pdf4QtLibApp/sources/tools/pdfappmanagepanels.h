@@ -42,7 +42,6 @@ namespace pdf
 
 class PDFAppParagraph;
 class PDFAppToolCallout;
-class PDFAppToolCard;
 class PDFAppToolOutputFilesSection;
 class PDFAppToolSelectedItemCard;
 class PDFDocumentToolGUI;
@@ -88,11 +87,6 @@ public:
 
     const Content& getContent() const { return m_content; }
     void setContent(const Content& content);
-
-    PDFTextLink* getLink() const { return m_link.data(); }
-    PDFLabel* getTitleLabel() const { return m_title.data(); }
-    PDFLabel* getTextLabel() const { return m_text.data(); }
-    PDFIconBadge* getTile() const { return m_tile.data(); }
 
 Q_SIGNALS:
     void clicked(const QString& key);
@@ -151,19 +145,14 @@ public:
     bool isRemovedExpanded() const { return m_isRemovedExpanded; }
     void setRemovedExpanded(bool isExpanded);
 
-    /// The current source (the source of the current page)
-    void setCurrentSource(const QString& sourceId);
-
     /// The links and the rows can be used (false while the tool runs)
     void setEditable(bool isEditable);
 
     PDFAppToolInputFilesPanel* getSourcesPanel() const { return m_sources.data(); }
-    PDFTextLink* getSaveCheckpointLink() const { return m_saveCheckpoint.data(); }
     std::vector<PDFAppManageListRow*> getCheckpointRows() const;
     PDFAppManageListRow* getRemovedRow() const { return m_removedRow.data(); }
     std::vector<PDFAppManageListRow*> getRemovedItemRows() const;
     PDFLabel* getCheckpointsTitle() const { return m_checkpointsTitle.data(); }
-    PDFLabel* getRemovedTitle() const { return m_removedTitle.data(); }
 
 Q_SIGNALS:
     void sourceClicked(const QString& sourceId);
@@ -245,12 +234,9 @@ public:
     const Content& getContent() const { return m_content; }
 
     PDFAppToolSelectedItemCard* getSelectionCard() const { return m_selection.data(); }
-    QWidget* getResultSection() const { return m_resultSection.data(); }
-    PDFKeyValueList* getResultValues() const { return m_resultValues.data(); }
     PDFAppToolCallout* getInfoCallout() const { return m_infoCallout.data(); }
     PDFAppToolCallout* getLockCallout() const { return m_lockCallout.data(); }
     PDFTextLink* getCalloutLink() const { return m_calloutLink.data(); }
-    PDFAppParagraph* getNote() const { return m_note.data(); }
     QWidget* getHowSection() const { return m_howSection.data(); }
 
 Q_SIGNALS:

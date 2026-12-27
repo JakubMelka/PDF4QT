@@ -84,10 +84,6 @@ public:
     PDFAppEditContentClipNode& operator=(const PDFAppEditContentClipNode&) = delete;
 
     const std::shared_ptr<const PDFAppEditContentClipNode>& getParent() const { return m_parent; }
-    const QPainterPath& getPath() const { return m_path; }
-
-    /// The intersection of the bounding rectangles of this clip and of all clips before it
-    const QRectF& getBounds() const { return m_bounds; }
 
     /// Number of the clips of the chain (this one included)
     size_t getLength() const { return m_length; }
@@ -140,11 +136,9 @@ enum class PDFAppEditContentDecodeKind
 /// result of a worker; item 2 of the fix package): a brush in the default space of the container
 struct PDFAppEditContentPatternPaint
 {
-    bool isDone = false;                ///< The worker has answered (\p brush may still be empty: a placeholder)
     bool isPainted = false;             ///< \p brush paints the pattern (else the neutral gray placeholder)
     QBrush brush;                       ///< Texture or gradient, its transform maps it into the default space of the container
     QColor backgroundColor;             ///< /Background of a shading pattern (invalid without one)
-    qint64 pixels = 0;                  ///< The budget of pixels the picture was made for (the zoom step)
 };
 
 /// The base of the scene items, which draw nodes of the content.
@@ -314,7 +308,7 @@ public:
 
     /// The paint of the result of a worker for a pattern (a tiling cell repeated by its steps, a
     /// gradient, a picture of a shading); an empty brush when the result cannot be drawn
-    static PDFAppEditContentPatternPaint createPatternPaint(const PDFContentDisplayTilingCell& cell, const PDFContentDisplayShading& shading, qint64 pixels);
+    static PDFAppEditContentPatternPaint createPatternPaint(const PDFContentDisplayTilingCell& cell, const PDFContentDisplayShading& shading);
 };
 
 /// The item of a Path (fill, stroke, both, neither; also with a clip, which is not a clipping path
@@ -413,9 +407,6 @@ public:
     /// The text of the core (computed at the first use; nullptr when it cannot be)
     const PDFContentDisplayTextPointer& getText() const;
 
-    /// The text is invisible (rendering mode 3 only)
-    bool isInvisible() const;
-
     /// The clip the text sets at its end (ISO 32000-2, 9.3.6: the glyphs of the shows of the
     /// rendering modes 4 - 7, in the default space of the container); nullopt = it sets none
     std::optional<QPainterPath> getTextClip() const;
@@ -433,9 +424,7 @@ private:
     void setData(const PDFContentNode& node, const PDFContentContainer& container, const PDFContentDisplayContext& context);
     void buildLine(size_t lineIndex) const;
 
-    PDFContentContainerKey m_containerKey;
     QRectF m_builderBox;                                ///< The box of the builder (before the text is computed)
-    mutable bool m_isTextComputed = false;
     mutable PDFContentDisplayTextPointer m_text;
     mutable std::vector<LinePaths> m_linePaths;
     QRectF m_boundingRect;

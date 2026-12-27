@@ -136,7 +136,6 @@ public:
     /// Counts of the stream: all items, the read ones, the skipped and the modified ones
     size_t getItemCount() const { return m_editor.getItemCount(); }
     size_t getReadCount() const;
-    size_t getSkippedCount() const;
     size_t getModifiedCount() const;
 
     /// Characters of the read items (the estimate of the length)
@@ -231,7 +230,6 @@ public:
     PDFSegmentedControl* getZoomControl() const { return m_zoom; }
     PDFAppToolPagePicture* getPicture() const { return m_picture; }
     PDFAppAudioBookOverlay* getOverlay() const { return m_overlay; }
-    QScrollArea* getPictureArea() const { return m_pictureArea; }
     PDFLabel* getRectangleHint() const { return m_rectangleHint; }
 
     void setTitle(const QString& text);
@@ -294,7 +292,6 @@ public:
     PDFLineEdit* getField() const { return m_field; }
     PDFLabel* getCheckLabel() const { return m_check; }
     QPushButton* getSelectButton() const { return m_selectButton; }
-    QPushButton* getCancelButton() const { return m_cancelButton; }
 
     /// The result of the check of the field: a valid text says what it selects, an invalid one why
     void setCheck(bool isValid, const QString& text);
@@ -394,7 +391,6 @@ public:
     PDFLabel* getStreamCount() const { return m_streamCount; }
     PDFTextLink* getRebuildLink() const { return m_rebuildLink; }
     QPushButton* getFilterChip(PDFAppAudioBookItemModel::Filter filter) const;
-    PDFAppParagraph* getListHint() const { return m_listHint; }
     PDFLabel* getEmptyLabel() const { return m_emptyLabel; }
     PDFAppAudioBookCanvas* getCanvas() const { return m_canvas; }
     PDFAppAudioBookOverlay* getOverlay() const;
@@ -402,20 +398,15 @@ public:
     PDFTextLink* getRestoreLink() const { return m_restoreLink; }
     PDFPlainTextEdit* getTextEditor() const { return m_textEditor; }
     QCheckBox* getReadCheckBox() const { return m_readCheckBox; }
-    QSlider* getSpeedSlider() const { return m_speedSlider; }
-    QSlider* getVolumeSlider() const { return m_volumeSlider; }
     PDFLabel* getSpeedLabel() const { return m_speedLabel; }
     PDFLabel* getVolumeLabel() const { return m_volumeLabel; }
     PDFComboBox* getFormatCombo() const { return m_formatCombo; }
     QPushButton* getPlaySampleButton() const { return m_playSampleButton; }
     PDFKeyValueList* getSummaryRows() const { return m_summaryRows; }
-    QWidget* getSelectedSection() const { return m_selectedSection; }
     QToolButton* getReadButton() const { return m_readButton; }
     QToolButton* getSkipButton() const { return m_skipButton; }
     QToolButton* getMoveUpButton() const { return m_moveUpButton; }
     QToolButton* getMoveDownButton() const { return m_moveDownButton; }
-    PDFAppToolPanelPopup* getSelectMenu() const { return m_selectMenu; }
-    PDFAppToolPanelPopup* getSyncMenu() const { return m_syncMenu; }
     PDFAppToolEnumMenu* getOrderMenu() const { return m_orderMenu; }
     PDFAppToolPanelPopup* getVoiceMenu() const { return m_voiceMenu; }
     PDFAppAudioBookSelectPopover* getSelectPopover() const { return m_selectPopover; }
@@ -434,11 +425,6 @@ public:
     /// The voices are being looked for: one job, when the tool opens (the engine of the system
     /// starts in seconds the first time); the voice states follow its end
     bool isProbingVoices() const { return m_voicesWatcher != nullptr; }
-
-    /// Sync (341:9657): the list shows the page of its selected item, a click on the page shows
-    /// the item in the list
-    bool isListToPage() const { return m_isListToPage; }
-    bool isPageToList() const { return m_isPageToList; }
 
     /// The check of a text of a popover of Select (341:10217): \p isValid and the text of the line
     /// ("134 items match · they replace the current selection", "Page 1700 is not in the document

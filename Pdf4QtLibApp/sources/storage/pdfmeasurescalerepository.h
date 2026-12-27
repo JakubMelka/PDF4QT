@@ -36,18 +36,23 @@
 
 namespace pdf
 {
+class PDFAppNetworkPaths;
 
 /// The scales of the tool Measure (the tables measure_scale_preset, measure_scale_state and
 /// measure_document_scale of migration 4; plan of step 7 of phase 2, 4.8, owner answer Q7.4): the presets of the
 /// menu Scale (471:6943) and of Manage Presets (473:7412, 473:7860, 473:8249 Restore Defaults), the default scale
 /// (473:92070) and the scale remembered for a document (Remember for this document, 473:9500). It replaces the
-/// QSettings of the old DimensionsPlugin. A scale is never written into a document (Q7.4: no /VP).
+/// QSettings of the old Dimensions plugin. A scale is never written into a document (Q7.4: no /VP).
 ///
 /// A document is identified by its path and the first identifier of its /ID (ISO 32000-2, 14.4: the bytes of the
 /// first string): a document without a file or without /ID cannot be remembered (isDocumentIdentifiable; the state
 /// 473:89712 "scale not remembered"). At most MAXIMUM_DOCUMENT_SCALES documents are kept: a write prunes the least
 /// recently used rows (LRU by last_used: set by setDocumentScale and by markDocumentScaleUsed, when the tool takes the
 /// remembered scale of a document; a read of findDocumentScale does not write).
+///
+/// A renamed or moved file keeps its scale (takeMovedDocumentScale): the first identifier of /ID survives it. The
+/// identifier alone is not enough, a copy of the file has the same one and may be a drawing of another scale: the
+/// scale is taken over only from a file which does not exist any more.
 ///
 /// The presets: the built-in ones (PDFMeasureScale::getDefaultPresets) until the user edits the list
 /// (arePresetsEdited); restoreDefaultPresets returns to them. At most MAXIMUM_PRESETS. A preset and the default
@@ -116,6 +121,17 @@ public:
     /// The scale remembered for the document, std::nullopt = none (or a damaged row)
     std::optional<PDFMeasureScale> findDocumentScale(const QString& path, const QByteArray& documentId) const;
 
+    /// The scale of a renamed or moved document, for which findDocumentScale found nothing: the scale remembered for
+    /// the same identifier under a path whose file does not exist any more (the last used one of more such paths). The
+    /// row gets the path of now. std::nullopt = none, for example a copy of a file which still exists. A failed write
+    /// does not take the scale away, it is only looked for again the next time.
+    std::optional<PDFMeasureScale> takeMovedDocumentScale(const QString& path, const QByteArray& documentId);
+
+    /// The file of \p storedPath may be asked for on the disk, when the document \p openedPath is opened: a local file,
+    /// or a file of the same network share (or mapped drive, or mount) as the opened document. A server which does not
+    /// answer would block the application, so another share is never contacted. Reads only the two texts.
+    static bool isFileCheckAllowed(const QString& storedPath, const QString& openedPath, const PDFAppNetworkPaths& networkPaths);
+
     /// Remembers the scale of the document (a valid scale, an identifiable document); prunes to
     /// MAXIMUM_DOCUMENT_SCALES rows
     PDFDatabaseError setDocumentScale(const QString& path, const QByteArray& documentId, const PDFMeasureScale& scale);
@@ -126,6 +142,7 @@ public:
     PDFDatabaseError markDocumentScaleUsed(const QString& path, const QByteArray& documentId);
 
     /// Forgets the scale of the document
+    /// (the user interface is planned)
     PDFDatabaseError removeDocumentScale(const QString& path, const QByteArray& documentId);
 
 private:

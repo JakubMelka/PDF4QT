@@ -1684,7 +1684,6 @@ void DocumentToolCompressTest::softMaskNotShifted()
     }
     pdf::PDFImageOptimizer::ImageInfo info;
     info.image = image;
-    info.pixelSize = image.size();
     info.hasTransparency = true;
     info.minimalDpi = QPointF(72, 72);
     std::shared_ptr<std::array<uchar, 256>> table = std::make_shared<std::array<uchar, 256>>();
@@ -2159,7 +2158,7 @@ void DocumentToolCompressTest::jpegQualityShownIsUsed()
 
 void DocumentToolCompressTest::jpegQualityOfOldCallers()
 {
-    // The old applications and pdftool optimize: the goal still shifts the quality
+    // The callers, which set no quality (pdftool optimize): the goal shifts the quality
     pdf::PDFDocumentBuilder builder;
     const pdf::PDFObjectReference page = builder.appendPage(QRectF(0, 0, 200, 200));
     const pdf::PDFObjectReference image = CompressTestHelper::addImage(builder, CompressTestHelper::createPhoto(256, 32));
@@ -2626,18 +2625,14 @@ void DocumentToolCompressTest::optimizerCancellationAndCounters()
     QCOMPARE(onlyUnused.getStatistics().unusedObjectsRemoved, qint64(0));
 
     // Progress: a step per stage with something to run
-    pdf::PDFProgress progress(nullptr);
-    QSignalSpy stepSpy(&progress, &pdf::PDFProgress::progressStep);
-    QSignalSpy startSpy(&progress, &pdf::PDFProgress::progressStarted);
-    QSignalSpy finishSpy(&progress, &pdf::PDFProgress::progressFinished);
+    pdftest::TestProgressRecorder progress;
     pdf::PDFOptimizer withProgress(pdf::PDFOptimizer::All, nullptr);
     withProgress.setProgress(&progress);
     withProgress.setDocument(&rich);
     withProgress.optimize();
-    QCOMPARE(startSpy.count(), 1);
-    QCOMPARE(finishSpy.count(), 1);
-    QCOMPARE(stepSpy.count(), 5);
-    QCOMPARE(stepSpy.last().first().toInt(), 100);
+    QCOMPARE(progress.startCount, 1);
+    QCOMPARE(progress.finishCount, 1);
+    QCOMPARE(progress.percentages, QList<int>({ 0, 20, 40, 60, 80, 100, 100 })); // The start, the steps, the end
 
     // Canceled by the first progress text of the first stage: the later stages run
     // nothing, the signals stay balanced
@@ -2879,11 +2874,10 @@ void DocumentToolCompressTest::collectImagesSameAsPlacements()
     const pdf::PDFDocument document = CompressTestHelper::createPhotoDocument(3, 144);
 
     pdf::PDFImageCompressor compressor;
-    pdf::PDFProgress progress(nullptr);
-    QSignalSpy startSpy(&progress, &pdf::PDFProgress::progressStarted);
+    pdftest::TestProgressRecorder progress;
     const pdf::PDFImageCompressor::ImageStatisticsList images = compressor.collectImages(&document, nullptr, &progress);
     QCOMPARE(images.size(), size_t(3));
-    QCOMPARE(startSpy.count(), 2); // The pages, then the images
+    QCOMPARE(progress.startCount, 2); // The pages, then the images
     for (size_t i = 0; i < images.size(); ++i)
     {
         QCOMPARE(images[i].image.width(), 144);
@@ -5332,8 +5326,7 @@ void DocumentToolCompressTest::fileStructureOldCallers()
 {
     using Helper = FileStructureTestHelper;
 
-    // The old applications write what they have read: the writer and the optimizer
-    // without its steps drop nothing by themselves
+    // The writer and the optimizer without its steps drop nothing by themselves
     Helper::FileOptions options;
     options.paddingSize = Helper::PADDING_SIZE;
     const QByteArray file = Helper::createFile(Helper::createDocument(), options);

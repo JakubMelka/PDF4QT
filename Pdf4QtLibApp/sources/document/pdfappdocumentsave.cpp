@@ -509,16 +509,11 @@ void PDFAppDocumentSaver::chooseFileAndWrite(bool isIncremental)
     // never inside this call. The request is a child of the saver: a saver deleted meanwhile
     // gets nothing (the dialog stays, until the user closes it). The handler of the tests is
     // foreign code, which may delete the saver.
-    PDFAppFileDialogRequest* request = PDFAppFileDialogs::requestSaveFileName(getDialogParent(), getProposedFilePath(), this, &PDFAppDocumentSaver::onFileChosen);
-    if (guard)
-    {
-        m_fileRequest = request;
-    }
+    PDFAppFileDialogs::requestSaveFileName(getDialogParent(), getProposedFilePath(), this, &PDFAppDocumentSaver::onFileChosen);
 }
 
 void PDFAppDocumentSaver::onFileChosen(const QString& filePath)
 {
-    m_fileRequest = nullptr;
     if (m_step != Step::FileDialog)
     {
         return;
@@ -1195,7 +1190,7 @@ PDFAppDocumentFileCommandHandler::PDFAppDocumentFileCommandHandler(PDFAppDocumen
     m_autoRefresh = new PDFAppAutoRefresh(tab, this);
     m_printController = new PDFAppPrintController(tab, this);
     m_sendMail = new PDFAppSendMail(tab, m_saver, this);
-    m_restoredFileBar = new PDFAppRestoredFileBar(tab, this);
+    new PDFAppRestoredFileBar(tab, this);
 
     connect(m_saver, &PDFAppDocumentSaver::stateChanged, this, &PDFAppDocumentFileCommandHandler::onPartStateChanged);
     connect(m_saver, &PDFAppDocumentSaver::finished, this, &PDFAppDocumentFileCommandHandler::onSaverFinished);

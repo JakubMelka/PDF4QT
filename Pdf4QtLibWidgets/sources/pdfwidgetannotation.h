@@ -49,7 +49,7 @@ struct PDFWidgetSnapshot;
 class PDFDrawWidgetProxy;
 
 /// Request of the annotation manager to show a context menu
-/// (PDFWidgetAnnotationManager::setUserInterfaceDelegated): the application builds
+/// (PDFWidgetAnnotationManager::menuRequested): the application builds
 /// the menu from the request and performs its items by the public functions of the
 /// manager. The request describes the place, where the menu was asked for.
 struct PDF4QTLIBWIDGETSSHARED_EXPORT PDFAnnotationMenuRequest
@@ -58,7 +58,6 @@ struct PDF4QTLIBWIDGETSSHARED_EXPORT PDFAnnotationMenuRequest
     {
         None,           ///< No menu (nothing selected, nothing to paste, nothing selectable)
         Selection,      ///< Menu of the current selection (single or several annotations)
-        Unselectable,   ///< Menu of an annotation, which cannot be selected on the page (hidden annotation, reply)
         Overlap         ///< Several selectable annotations overlap at the position and the topmost one is not selected - the application offers a choice
     };
 
@@ -80,8 +79,8 @@ struct PDF4QTLIBWIDGETSSHARED_EXPORT PDFAnnotationMenuRequest
     /// Selected annotations, when the request was made
     std::vector<PDFObjectReference> selection;
 
-    /// Annotation of the menu: the annotation of Unselectable, the single selected annotation
-    /// of Selection (invalid for several), the topmost annotation of Overlap; and its page
+    /// Annotation of the menu: the single selected annotation of Selection (invalid for
+    /// several), the topmost annotation of Overlap; and its page
     PDFObjectReference annotation;
     PDFObjectReference pageReference;
 
@@ -171,6 +170,9 @@ public:
 ///    shapes (lines, outlines of polygons, ink) are selected by a click near
 ///    the shape, so they do not block the annotations inside their rectangle;
 ///    Alt + click selects the next annotation under the cursor,
+///  - a plain left click on a link follows it (at the release, also on a selected link);
+///    Ctrl/Shift + click, Alt + click, the right button, the rubber band and the keyboard
+///    select a link, a link without an action is selected as every other annotation,
 ///  - selected annotations can be dragged to a new position (also to another
 ///    page, or to another document; holding Ctrl while dropping copies them),
 ///    resized using the handles of the selection frame and rotated using the
@@ -244,18 +246,6 @@ public:
 
     virtual int getInputPriority() const override { return AnnotationPriority; }
 
-    /// Shows the context menu for the annotation. If the annotation can be selected,
-    /// then it is selected and the menu of the selection is displayed. Annotations, which
-    /// cannot be selected on the page (hidden annotations, replies), get a menu with the
-    /// operations, which do not need the geometry (properties, deleting) - so a hidden
-    /// annotation can be made visible again from the list of the annotations.
-    /// \param annotationReference Annotation
-    /// \param pageReference Page of the annotation
-    /// \param globalMenuPosition Position of the menu in global coordinates
-    void showAnnotationMenu(pdf::PDFObjectReference annotationReference,
-                            pdf::PDFObjectReference pageReference,
-                            QPoint globalMenuPosition);
-
     bool canAcceptAnnotationDrag(const QMimeData* data) const;
     bool handleAnnotationDrop(const QMimeData* data, const QPoint& widgetPos, Qt::DropAction action, bool isSnappingEnabled = true);
 
@@ -292,7 +282,7 @@ public:
     bool canDeleteAnnotation(const PageAnnotation& annotation) const;
 
     /// Returns true, if the annotation can be selected by the user - it must be
-    /// of an editable type (links - unless setLinksSelectable -, widgets and popups
+    /// of an editable type (widgets and popups
     /// are excluded), it must not be a reply to another annotation and it must be visible.
     bool isAnnotationSelectable(const PageAnnotation& annotation) const;
 
@@ -367,17 +357,8 @@ public:
     /// \param keepPosition Paste the annotations at their original position (the widget position selects just the page)
     void pasteAnnotations(std::optional<QPoint> widgetPosition, bool keepPosition = false);
 
-    /// Copies the selected annotations (with their popup windows and replies)
-    /// onto the pages. An annotation is not copied onto its own page.
-    /// \param pageIndices Indices of the target pages
-    void copySelectedAnnotationsToPages(const std::vector<PDFInteger>& pageIndices);
-
     /// Deletes the selected annotations, which can be deleted
     void deleteSelectedAnnotations();
-
-    /// Moves the selected annotations by an offset given in the page coordinates
-    /// \param offset Offset
-    void translateSelectedAnnotations(const QPointF& offset);
 
     /// Moves the selected annotations in a direction given on the screen. The
     /// direction is converted to the page coordinates for each page separately,
@@ -418,14 +399,6 @@ public:
     /// \param orientation Orientation (on the screen)
     void distributeSelectedAnnotations(Qt::Orientation orientation);
 
-    /// Sets the rectangle of the annotation (position and size). The geometry of
-    /// the annotation (its points) is transformed together with the rectangle. If the
-    /// annotation cannot be resized, then it is just moved to the center of the rectangle.
-    /// \param annotation Annotation
-    /// \param rectangle New rectangle (page coordinates)
-    /// \returns true, if the annotation has been modified
-    bool setAnnotationRectangle(PDFObjectReference annotation, const QRectF& rectangle);
-
     /// Sets the text box of a free text annotation, the tip of its callout line stays
     /// \returns true, if the annotation has been modified
     bool setAnnotationTextRectangle(PDFObjectReference annotation, const QRectF& textRectangle);
@@ -457,15 +430,6 @@ public:
     /// \returns true, if the annotation has been modified
     bool eraseAnnotationInk(PDFObjectReference annotation, const QPointF& center, PDFReal radius);
 
-    /// Adds a reply to the markup annotation (the author is the author from the settings). The
-    /// reply is displayed in the popup window of the annotation, where the user can write it.
-    /// \returns true, if the reply has been added
-    bool addAnnotationReply(PDFObjectReference annotation, const QString& contents);
-
-    /// Replaces the file attached by a file attachment annotation
-    /// \returns true, if the annotation has been modified
-    bool setAnnotationFileAttachment(PDFObjectReference annotation, const QString& fileName, const QByteArray& data);
-
     /// Edit of the parts of the selected annotation, which is done by the next dragging of the mouse
     enum class PartEdit
     {
@@ -489,10 +453,6 @@ public:
 
     /// Sets the color of the selected annotations
     void setSelectedAnnotationsColor(const QColor& color);
-
-    /// Sets the opacity of the selected annotations
-    /// \param opacity Opacity (from 0 to 1)
-    void setSelectedAnnotationsOpacity(PDFReal opacity);
 
     /// Sets the width of the border (line) of the selected annotations, which have a border
     void setSelectedAnnotationsBorderWidth(PDFReal width);
@@ -647,23 +607,6 @@ public:
     /// status text of the tool of the filter says so
     bool isInteractionActive() const { return m_interaction.type != Interaction::None; }
 
-    /// The manager hands its menus and dialogs to the application: instead of the QMenu and the
-    /// Qt dialogs it emits menuRequested, popupRequested, propertiesRequested, geometryRequested
-    /// and copyToPagesRequested. Off by default.
-    // TODO(remove-old-apps): the delegation becomes the only behavior - showSelectionMenu, showUnselectableAnnotationMenu, the popup dialog of the markup annotations, PDFEditObjectDialog, PDFAnnotationGeometryDialog, PDFSelectPagesDialog and the Qt dialogs of the menus go
-    void setUserInterfaceDelegated(bool delegated) { m_isUserInterfaceDelegated = delegated; }
-    bool isUserInterfaceDelegated() const { return m_isUserInterfaceDelegated; }
-
-    /// Link annotations can be selected (their properties, copy, delete, the menus):
-    /// a press with Ctrl / Shift or Alt, the right button, the rubber band and the
-    /// keyboard select a link; a plain press of the left button on a link, which is
-    /// not selected, still follows the link (at the release), and the cursor over it
-    /// is not outlined as a selectable annotation. Off by default (the old applications
-    /// never select links).
-    // TODO(remove-old-apps): links are always selectable - the switch goes
-    void setLinksSelectable(bool linksSelectable);
-    bool isLinksSelectable() const { return m_isLinksSelectable; }
-
     /// Outlines the annotation (bg/accent of the view colors, a solid line), even when
     /// it is neither selected nor under the cursor - the application shows, which of
     /// the overlapping annotations a row of its chooser menu means. An invalid reference
@@ -671,17 +614,6 @@ public:
     /// page, is not outlined.
     void setHighlightedAnnotation(PDFObjectReference annotation);
     PDFObjectReference getHighlightedAnnotation() const { return m_highlightedAnnotation; }
-
-    /// The selection is drawn as in the design of the new application (Figma 1015:17319, 1017:17699,
-    /// 1018:18079, 1018:18584): a solid selection frame of 1.5 px filled by 6 % of the selection color,
-    /// thin outlines of the members of a multiple selection, square handles of 7 px and the round
-    /// rotation handle of 12 px on a stem of 16 px (outlines 1.5 px), points of 9 px filled by the
-    /// handle color with an outline of the point color (a dragged point the other way round), the
-    /// rubber band filled by 8 % with an outline dashed 4 / 3 and the snap marker of 16 px.
-    /// Off by default (the look of the old applications).
-    // TODO(remove-old-apps): the look of the design becomes the only one
-    void setDesignSelectionLook(bool designLook) { m_isDesignSelectionLook = designLook; }
-    bool isDesignSelectionLook() const { return m_isDesignSelectionLook; }
 
     /// Returns the request of the context menu for the widget position and the current selection
     /// (the selection is not changed). Kind None, if no menu would be shown.
@@ -699,30 +631,20 @@ signals:
     void documentModified(PDFModifiedDocument document);
     void selectionChanged();
 
-    /// The application shows the context menu (setUserInterfaceDelegated). Emitted from the handling
+    /// The application shows the context menu. Emitted from the handling
     /// of a mouse or key event: the receiver must not open the menu synchronously and must not delete
     /// the manager synchronously (queue it). The same holds for the other requests below.
     void menuRequested(const pdf::PDFAnnotationMenuRequest& request);
 
-    /// The application shows the popup window (comment thread) of the markup annotation
-    /// (setUserInterfaceDelegated) - a double click, Show Popup Window
+    /// The application shows the popup window (comment thread) of the markup annotation -
+    /// a double click
     /// \param annotation Annotation
     /// \param page Page of the annotation
     /// \param globalPosition Suggested position of the popup window (global coordinates)
     void popupRequested(pdf::PDFObjectReference annotation, pdf::PDFObjectReference page, QPoint globalPosition);
 
-    /// The application shows the properties of the annotation (setUserInterfaceDelegated) - F2 / Enter
+    /// The application shows the properties of the annotation - F2 / Enter
     void propertiesRequested(pdf::PDFObjectReference annotation);
-
-    /// The application shows the geometry of the annotation (setUserInterfaceDelegated).
-    /// Reserved: the engine has no trigger of its own in the delegated mode (the dialogs are
-    /// opened from the menus of the application), so it is not emitted yet - the same holds
-    /// for copyToPagesRequested
-    void geometryRequested(pdf::PDFObjectReference annotation);
-
-    /// The application asks for the pages, onto which the selection is copied
-    /// (copySelectedAnnotationsToPages; setUserInterfaceDelegated)
-    void copyToPagesRequested();
 
 private:
     /// Selected annotation
@@ -822,7 +744,6 @@ private:
     struct TextBoxInfo
     {
         PDFInteger pageIndex = -1;
-        PDFObjectReference annotation;
         QRectF textRectangle;
 
         bool isValid() const { return pageIndex != -1; }
@@ -861,8 +782,6 @@ private:
         bool isCopy = false;
         QPoint startDevicePos;
         PDFInteger pageIndex = -1;
-        QTransform pageToDevice;
-        QTransform deviceToPage;
         std::vector<PDFObjectReference> annotations;
         std::vector<QRectF> rectangles;
         PDFObjectReference pageReference;
@@ -972,7 +891,7 @@ private:
     bool handlePointKeys(QKeyEvent* event);
 
     /// Draws a text with the numeric feedback next to the mouse cursor
-    void drawInfoText(QPainter* painter, const QString& text, const PDFColorConvertor& convertor) const;
+    void drawInfoText(QPainter* painter, const QString& text) const;
 
     /// Draws the annotation, as it will look like after the transformation
     /// \param isDrawnDirectly The annotation is not drawn by its appearance stream (it is an annotation of a preview, its appearance stream is not in the document)
@@ -1003,8 +922,7 @@ private:
     /// \param pointContext Point or segment of the selected annotation under the position
     PDFAnnotationMenuRequest createMenuRequest(QPoint globalPosition, std::optional<QPoint> widgetPosition, const PointMenuContext& pointContext) const;
 
-    /// Returns the eraser of the strokes of the context menu (the menu of the manager and the
-    /// request of the application): the place, where the menu was opened, and the radius given
+    /// Returns the eraser of the strokes of the context menu: the place, where the menu was opened, and the radius given
     /// on the screen, both in the coordinate system of the annotation. Returns false, if the
     /// menu was not opened over the page of the annotation, or if there is nothing to erase.
     bool getMenuInkEraser(PDFObjectReference annotation, PDFInteger pageIndex, std::optional<QPoint> widgetPosition, QPointF& center, PDFReal& radius) const;
@@ -1015,8 +933,7 @@ private:
     /// \param textRectangle Receives the rectangle of the text box (may be nullptr)
     QPointF getMenuCalloutTip(PDFObjectReference annotation, PDFInteger pageIndex, std::optional<QPoint> widgetPosition, QRectF* textRectangle) const;
 
-    /// Asks for the context menu of the selection: emits menuRequested (setUserInterfaceDelegated),
-    /// or shows the menu of the manager
+    /// Asks for the context menu of the selection: emits menuRequested
     void requestSelectionMenu(QPoint globalPosition, std::optional<QPoint> widgetPosition, const PointMenuContext& pointContext);
 
     /// Returns true, if the text selection tool, which lets the annotations be selected
@@ -1024,7 +941,7 @@ private:
     bool isTextToolActive() const;
 
     /// Returns true, if a plain click of the left button at the position follows the
-    /// link: a selectable link (setLinksSelectable) with an action at the position,
+    /// link: a link with an action at the position,
     /// selected or not (Ctrl / Shift + click selects it)
     bool isClickableLink(const PageAnnotation& annotation, QPoint widgetPos) const;
 
@@ -1033,12 +950,8 @@ private:
     /// selected (a plain press on a selected link can also start its drag)
     bool isFollowedLink(const PageAnnotation& annotation, QPoint widgetPos) const;
 
-    /// Returns the color of a marker: a color of the theme (PDFDrawWidgetProxy::setViewColors)
-    /// as it is, a default color adjusted by the color convertor of the pages
-    QColor getMarkerColor(const QColor& color, const PDFColorConvertor& convertor, bool isForeground) const;
-
     /// Draws a lock badge at the corner of the rectangle (device coordinates)
-    void drawLockBadge(QPainter* painter, const QRectF& deviceRectangle, const QColor& badgeColor, const QColor& glyphColor) const;
+    void drawLockBadge(QPainter* painter, const QRectF& deviceRectangle) const;
 
     /// Returns the page of the annotation (findAnnotationPage), or searches the arrays Annots of
     /// all pages for an annotation without the entry P, which is not on a displayed page; -1 if none
@@ -1163,63 +1076,25 @@ private:
     /// \param transformFactory Function creating the transformation from the bounding rectangle and the page index
     void transformSelectedAnnotations(const std::function<QTransform(const QRectF&, PDFInteger)>& transformFactory);
 
-    /// Shows the context menu for an annotation, which cannot be selected
-    // TODO(remove-old-apps): the QMenu goes - the application builds the menus (menuRequested)
-    void showUnselectableAnnotationMenu(const PageAnnotation& annotation, PDFObjectReference pageReference, QPoint globalPosition);
-
-    // TODO(remove-old-apps): the QMenu and the QColorDialog / QInputDialog / QFileDialog / QMessageBox of its items go - the application builds the menus (menuRequested)
-    /// Shows the context menu for the current selection
-    /// \param globalPosition Position of the menu
-    /// \param widgetPosition Position of the mouse in the widget (for pasting)
-    /// \param pointContext Point or segment of the selected annotation under the mouse
-    void showSelectionMenu(QPoint globalPosition, std::optional<QPoint> widgetPosition, const PointMenuContext& pointContext);
-
     /// Draws the selection, the selection frame with handles, the preview of
     /// the manipulated annotations and the rubber band.
     void drawSelection(QPainter* painter,
                        PDFInteger pageIndex,
-                       const QTransform& pagePointToDevicePointMatrix,
-                       const PDFColorConvertor& convertor) const;
+                       const QTransform& pagePointToDevicePointMatrix) const;
 
     /// Requests repaint of the widget
     void requestRepaint();
 
-    // TODO(remove-old-apps): the handlers of the old menus with their Qt dialogs (popup dialog, PDFSelectPagesDialog, PDFEditObjectDialog, PDFAnnotationGeometryDialog) go - the application has its own dialogs
-    void onShowPopupAnnotation();
-    void onCopyAnnotation();
-    void onEditAnnotation();
-    void onEditGeometry();
-    void onDeleteAnnotation();
+    /// Deletes the annotation of the page (nothing for an invalid reference)
+    void deleteAnnotation(PDFObjectReference annotation, PDFObjectReference page);
 
-    // TODO(remove-old-apps): the popup dialog of the markup annotations (with its widgets) goes - the application shows its comment popup (popupRequested)
-    /// Creates dialog for markup annotations. This function is used only for markup annotations,
-    /// do not use them for other annotations (function can crash).
-    /// \param widget Dialog's parent widget
-    /// \param pageAnnotation Markup annotation
-    /// \param pageAnnotations Page annotations
-    QDialog* createDialogForMarkupAnnotations(PDFWidget* widget,
-                                              const PageAnnotation& pageAnnotation,
-                                              const PageAnnotations& pageAnnotations);
-
-    /// Creates widgets for markup annotation main popup widget. Also sets
-    /// default size of parent widget.
-    /// \param parentWidget Parent widget, where widgets are created
-    /// \param pageAnnotation Markup annotation
-    /// \param pageAnnotations Page annotations
-    void createWidgetsForMarkupAnnotations(QWidget* parentWidget,
-                                           const PageAnnotation& pageAnnotation,
-                                           const PageAnnotations& pageAnnotations);
-
-    PDFDrawWidgetProxy* m_proxy;
+    QPointer<PDFDrawWidgetProxy> m_proxy;   ///< The view may die before the manager
     QString m_tooltip;
     std::optional<QCursor> m_cursor;
-    QPoint m_editableAnnotationGlobalPosition; ///< Position, where action on annotation was executed
-    PDFObjectReference m_editableAnnotation;    ///< Annotation to be edited or deleted
-    PDFObjectReference m_editableAnnotationPage;    ///< Page of annotation above
     bool m_suppressLinkActivationOnRelease = false;
     bool m_isLinkPressed = false;               ///< The mouse button was pressed over a link (so its release can activate it)
-    QPoint m_linkPressPosition;                 ///< Position of the press over a link (a release past the drag distance is no click - setLinksSelectable)
-    bool m_isLinkPressPannable = false;         ///< The press over a link, which is not selected, without a tool (Hand) - its drag pans the page (setLinksSelectable)
+    QPoint m_linkPressPosition;                 ///< Position of the press over a link (a release past the drag distance is no click)
+    bool m_isLinkPressPannable = false;         ///< The press over a link, which is not selected, without a tool (Hand) - its drag pans the page
     PDFObjectReference m_pendingDeselection;    ///< Selected annotation clicked with a modifier, it is deselected on release (if it is not dragged)
 
     std::vector<SelectedAnnotation> m_selection;
@@ -1245,9 +1120,6 @@ private:
 
     std::array<std::optional<QList<QKeySequence>>, size_t(KeyCommand::Last)> m_keySequences;    ///< setKeySequences
     bool m_isReadOnly = false;
-    bool m_isUserInterfaceDelegated = false;
-    bool m_isDesignSelectionLook = false;
-    bool m_isLinksSelectable = false;
     const IAnnotationEditFilter* m_editFilter = nullptr;   ///< Not owned (setEditFilter)
     PDFObjectReference m_highlightedAnnotation;
     mutable MouseMoveCache m_mouseMoveCache;

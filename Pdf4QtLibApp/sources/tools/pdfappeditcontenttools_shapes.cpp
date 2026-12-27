@@ -433,9 +433,8 @@ public:
         return rectangle.adjusted(-margin, -margin - 30.0 * pixelSize, margin + 200.0 * pixelSize, margin + 30.0 * pixelSize);
     }
 
-    virtual void paint(QPainter* painter, const PDFAppEditContentToolPaintContext& paintContext) const override
+    virtual void paint(QPainter* painter) const override
     {
-        Q_UNUSED(paintContext);
         PDFPainterStateGuard guard(painter);
         painter->setRenderHint(QPainter::Antialiasing);
         painter->setBrush(Qt::NoBrush);
@@ -977,9 +976,8 @@ public:
         return QRectF(QPointF(left, top), QPointF(right, bottom)).adjusted(-margin, -margin, margin, margin);
     }
 
-    virtual void paint(QPainter* painter, const PDFAppEditContentToolPaintContext& paintContext) const override
+    virtual void paint(QPainter* painter) const override
     {
-        Q_UNUSED(paintContext);
         PDFPainterStateGuard guard(painter);
         painter->setRenderHint(QPainter::Antialiasing);
         painter->setBrush(Qt::NoBrush);
@@ -1355,9 +1353,8 @@ public:
     /// The points taken so far (tests)
     size_t getPointCount() const { return m_points.size(); }
 
-    virtual void paint(QPainter* painter, const PDFAppEditContentToolPaintContext& paintContext) const override
+    virtual void paint(QPainter* painter) const override
     {
-        Q_UNUSED(paintContext);
         if (m_points.size() < 2)
         {
             return;

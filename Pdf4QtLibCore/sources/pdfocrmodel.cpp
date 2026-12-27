@@ -82,25 +82,6 @@ PDFOCRQuad PDFOCRQuad::fromRect(const QRectF& rect)
     return quad;
 }
 
-PDFOCRQuad PDFOCRQuad::fromPolygon(const QPolygonF& polygon)
-{
-    PDFOCRQuad quad;
-
-    if (polygon.size() >= 4)
-    {
-        for (int i = 0; i < 4; ++i)
-        {
-            quad.points[i] = polygon[i];
-        }
-    }
-    else if (!polygon.isEmpty())
-    {
-        quad = fromRect(polygon.boundingRect());
-    }
-
-    return quad;
-}
-
 QRectF PDFOCRQuad::boundingRect() const
 {
     return toPolygon().boundingRect();
@@ -214,12 +195,6 @@ QPointF PDFOCRQuad::direction() const
         return QPointF(1.0, 0.0);
     }
     return QPointF(line.dx() / length, line.dy() / length);
-}
-
-qreal PDFOCRQuad::angle() const
-{
-    const QPointF d = direction();
-    return qRadiansToDegrees(std::atan2(d.y(), d.x()));
 }
 
 PDFOCRQuad PDFOCRQuad::translated(const QPointF& offset) const

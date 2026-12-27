@@ -57,7 +57,7 @@ public:
         PageLabels          = 0x0080, ///< Remove page labels
         InvisibleText       = 0x0100, ///< Remove text-showing operators executed with rendering mode Tr = 3 from page and form content streams, and the private data of an own OCR layer of a page
         SignatureFields     = 0x0200, ///< Remove the signature fields, their widgets and signature values (names, reasons, certificates), /Perms and /DSS (owner answer Q10: only when it is chosen)
-        All                 = 0x01FF, ///< The nine kinds of the old applications; SignatureFields is never a part of it (owner answer Q10)
+        All                 = 0x01FF, ///< The nine kinds above; SignatureFields is never a part of it (owner answer Q10)
     };
     Q_DECLARE_FLAGS(SanitizationFlags, SanitizationFlag)
 
@@ -158,15 +158,9 @@ public:
     /// Returns object storage by move semantics, old object storage is destroyed
     PDFObjectStorage takeStorage() { return qMove(m_storage); }
 
-    /// Returns sanitized document. Object storage is cleared after
-    /// this function call.
-    PDFDocument takeSanitizedDocument() { return PDFDocument(qMove(m_storage), PDFVersion(2, 0), QByteArray()); }
-
-    SanitizationFlags getFlags() const;
     void setFlags(SanitizationFlags flags);
 
 signals:
-    void sanitizationStarted();
     void sanitizationProgress(QString progressText);
     void sanitizationFinished();
 

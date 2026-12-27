@@ -81,7 +81,7 @@ class SplitToolTestProgress : public PDFProgressSink
 public:
     explicit SplitToolTestProgress(const SplitToolTestSink* sink) : m_sink(sink) { }
 
-    virtual void start(size_t count, ProgressStartupInfo startupInfo) override { Q_UNUSED(count); Q_UNUSED(startupInfo); ++startCount; }
+    virtual void start(size_t count) override { Q_UNUSED(count); ++startCount; }
     virtual void step() override { ++stepCount; }
     virtual void finish() override { }
     virtual void setPhases(std::vector<PDFProgressPhase> phases) override

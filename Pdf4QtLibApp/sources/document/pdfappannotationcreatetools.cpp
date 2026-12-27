@@ -386,11 +386,6 @@ void PDFAppPageLinkTool::setDestinationType(DestinationType type)
     }
 }
 
-void PDFAppPageLinkTool::setLinkArea(PDFInteger pageIndex, const QRectF& rectangle)
-{
-    onLinkRectanglePicked(pageIndex, rectangle);
-}
-
 void PDFAppPageLinkTool::pickTarget(PDFInteger pageIndex, const QPointF& point, const QRectF& rectangle)
 {
     if (m_step != Step::Target)

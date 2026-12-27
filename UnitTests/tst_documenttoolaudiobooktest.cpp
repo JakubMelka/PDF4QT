@@ -98,6 +98,21 @@ public:
     AudioBookTestControl* cancelAtSecondText = nullptr;
     int synthesisCount = 0;
     QString defaultVoice;                       ///< The default voice of the engine (empty = not known)
+    qint64 peakMemory = 0;                      ///< The most memory of the process at the start of a text (Windows only)
+
+    /// The private memory of the process now, 0 on the other systems. Not the peak of the process: an earlier
+    /// test could have raised it.
+    static qint64 getMemory()
+    {
+#ifdef Q_OS_WIN
+        PROCESS_MEMORY_COUNTERS counters = { };
+        if (GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters)))
+        {
+            return qint64(counters.PagefileUsage);
+        }
+#endif
+        return 0;
+    }
 };
 
 /// A synthesizer, whose audio is a constant value 1000 of 16 bit mono, as many frames as the text
@@ -125,6 +140,7 @@ public:
     {
         m_state->texts.push_back(text);
         m_state->voices.push_back(m_voice);
+        m_state->peakMemory = qMax(m_state->peakMemory, FakeEngineState::getMemory());
         const int index = m_state->synthesisCount++;
         if (index == 1 && m_state->cancelAtSecondText)
         {
@@ -719,7 +735,7 @@ void DocumentToolAudioBookTest::twentyMinutes()
     using H = AudioBookTestHelper;
 
     // R4-21: 20 minutes of fake PCM (120 items of 10 s, 38.4 MB): the PCM goes into the file at
-    // once - the peak of the memory of the process grows by much less than the file
+    // once - the memory of the process, measured at the start of every item, grows by much less than the file
     pdf::PDFDocumentTextFlow::Items items;
     for (int i = 0; i < 120; ++i)
     {
@@ -733,10 +749,7 @@ void DocumentToolAudioBookTest::twentyMinutes()
     QVariantMap parameters;
     parameters.insert(QStringLiteral("editedStream"), QVariant::fromValue(pdf::PDFDocumentToolAudioBookStream(pdf::PDFDocumentTextFlow(std::move(items)))));
 
-#ifdef Q_OS_WIN
-    PROCESS_MEMORY_COUNTERS before = { };
-    QVERIFY(GetProcessMemoryInfo(GetCurrentProcess(), &before, sizeof(before)));
-#endif
+    const qint64 memoryBefore = FakeEngineState::getMemory();
 
     QElapsedTimer timer;
     timer.start();
@@ -755,10 +768,9 @@ void DocumentToolAudioBookTest::twentyMinutes()
     QVERIFY2(timer.elapsed() < qint64(60000 * factor), qPrintable(QString::number(timer.elapsed())));
 
 #ifdef Q_OS_WIN
-    PROCESS_MEMORY_COUNTERS after = { };
-    QVERIFY(GetProcessMemoryInfo(GetCurrentProcess(), &after, sizeof(after)));
-    const qint64 growth = qint64(after.PeakWorkingSetSize) - qint64(before.WorkingSetSize);
-    QVERIFY2(growth < fileSize / 2, qPrintable(QStringLiteral("peak growth %1 of a file of %2").arg(growth).arg(fileSize)));
+    QVERIFY(memoryBefore > 0 && state->peakMemory > 0);
+    const qint64 growth = state->peakMemory - memoryBefore;
+    QVERIFY2(growth < fileSize / 2, qPrintable(QStringLiteral("growth %1 of a file of %2").arg(growth).arg(fileSize)));
 #endif
 }
 

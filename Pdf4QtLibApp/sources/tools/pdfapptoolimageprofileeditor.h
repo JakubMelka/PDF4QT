@@ -49,7 +49,6 @@ class QVBoxLayout;
 namespace pdf
 {
 
-class PDFAppContext;
 class PDFAppParagraph;
 class PDFAppSettingControl;
 class PDFAppToolCard;
@@ -125,15 +124,12 @@ public:
         SingleProfile   ///< Grayscale: one gray profile (no prefix of the parameters)
     };
 
-    static constexpr int FIELD_LABEL_WIDTH = 111;
     static constexpr int FIELD_WIDTH = 140;
     static constexpr int FIELD_HEIGHT = 34;
     static constexpr int FIELD_GAP = 10;
 
     explicit PDFAppToolImageProfileEditor(PDFAppToolParameterModel* model, Mode mode, QWidget* parent);
     virtual ~PDFAppToolImageProfileEditor() override;
-
-    Mode getMode() const { return m_mode; }
 
     /// The profile shown (PDFDocumentToolOptimizeImages::PROFILE_COLOR, _GRAY, _BITONAL); ignored by SingleProfile
     QString getProfile() const { return m_profile; }
@@ -148,10 +144,7 @@ public:
     QString getParameterName(const char* field) const;
 
     /// Parts (tests)
-    PDFLabel* getTitleLabel() const { return m_title; }
     PDFTag* getScopeTag() const { return m_scopeTag; }
-    PDFAppParagraph* getNoteLabel() const { return m_note; }
-    PDFAppParagraph* getHelpLabel() const { return m_help; }
     QPushButton* getProfileChip(const QString& profile) const;
     QCheckBox* getThresholdAutoCheckBox() const { return m_thresholdAuto; }
     PDFSpinBox* getThresholdSpinBox() const { return m_thresholdSpinBox; }
@@ -208,7 +201,6 @@ private:
     QPointer<QCheckBox> m_thresholdAuto;
     QPointer<PDFSpinBox> m_thresholdSpinBox;
     std::vector<QPointer<PDFAppSettingControl>> m_controls;
-    std::vector<QPointer<PDFLabel>> m_fieldLabels;
     bool m_isUpdating = false;
     std::optional<int> m_pendingThreshold;                      ///< The threshold to be written (-1 = Auto)
     std::shared_ptr<PDFAppValueStore> m_pendingThresholdStore;  ///< The store of the target of the change

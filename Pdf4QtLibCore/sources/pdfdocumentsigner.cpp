@@ -287,7 +287,7 @@ PDFDocumentSigner::Result PDFDocumentSigner::sign(const Parameters& parameters, 
     }
 
     // The space of the signature: computed by the caller (B134, no trial signature, one more
-    // attempt at most - R6-28), or measured by a trial signature (the old applications). The size
+    // attempt at most - R6-28), or measured by a trial signature. The size
     // of a signature is not stable, so a trial signature is enlarged by a reserve.
     qint64 reservedSignatureSize = 0;
     int attemptCount = MAXIMAL_ATTEMPT_COUNT;
@@ -537,7 +537,6 @@ PDFDocumentSigner::Result PDFDocumentSigner::signAttempt(const Parameters& param
 
     details.isIncrementalUpdate = isIncrementalUpdate;
     details.signatureField = signatureField;
-    details.signatureDictionary = signatureDictionary;
     signedDocument = std::move(data);
     return Result::OK;
 }

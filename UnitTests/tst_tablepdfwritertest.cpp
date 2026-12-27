@@ -205,9 +205,8 @@ public:
 class TablePdfWriterTestProgress : public PDFProgressSink
 {
 public:
-    virtual void start(size_t stepCount, ProgressStartupInfo startupInfo) override
+    virtual void start(size_t stepCount) override
     {
-        Q_UNUSED(startupInfo);
         started = stepCount;
     }
     virtual void step() override { ++steps; }

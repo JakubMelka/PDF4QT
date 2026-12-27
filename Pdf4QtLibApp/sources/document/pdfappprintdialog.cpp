@@ -226,10 +226,8 @@ PDFAppPrintDialog::PDFAppPrintDialog(PDFAppDocument* document, PDFInteger curren
               tr("Print %1").arg(document ? document->getTitle() : QString()),
               tr("%1 · the printers of this computer").arg(PDFAppPrintDialogHelper::getPagesText(document ? int(qMin<PDFInteger>(document->getPageCount(), INT_MAX)) : 0)),
               QDialogButtonBox::NoButton, parent),
-    m_document(document),
     m_pdfDocument(document ? document->getDocument() : PDFDocumentPointer()),
-    m_cmsSettings(cmsSettings),
-    m_currentPage(currentPage)
+    m_cmsSettings(cmsSettings)
 {
     setObjectName(QStringLiteral("printDialog"));
     setBadgeIconName(QStringLiteral("printer"));

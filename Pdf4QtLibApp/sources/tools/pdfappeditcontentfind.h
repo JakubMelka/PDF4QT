@@ -51,7 +51,6 @@ namespace pdf
 {
 
 class PDFAppCancelFlag;
-class PDFAppEditContentCanvas;
 class PDFAppEditContentContext;
 class PDFAppEditContentRegistry;
 class PDFDocumentTextIndex;

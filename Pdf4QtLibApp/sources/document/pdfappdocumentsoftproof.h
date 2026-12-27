@@ -131,7 +131,6 @@ public:
 
     /// The name of the profile for the user (the description of the profile or its file name, Q7.11; the
     /// status item "Soft proof: Coated FOGRA39")
-    const QString& getProfileTitle() const { return m_state.profileTitle; }
     void setProfileTitle(const QString& title);
 
     /// The rendering intent of the proof

@@ -22,10 +22,12 @@
 
 #include "appasyncdialogs.h"
 #include "appdocumentfixture.h"
+#include "commandconflicts.h"
 #include "testsessions.h"
 
 #include "pdfappannotationcontroller.h"
 #include "pdfappannotationstylestorage.h"
+#include "pdfappautorefresh.h"
 #include "pdfappcommand.h"
 #include "pdfappcommandline.h"
 #include "pdfappcontext.h"
@@ -73,15 +75,14 @@
 #include "pdfutils.h"
 #include "pdfwidgetannotation.h"
 #include "pdfoptionalcontent.h"
+#include "testpoolblocker.h"
 
 #include <QClipboard>
-#include <QDateTime>
 #include <QElapsedTimer>
 #include <QFileOpenEvent>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QStackedWidget>
-#include <QSemaphore>
 #include <QThreadPool>
 #include <QMimeData>
 #include <QLabel>
@@ -89,7 +90,6 @@
 #include <QPushButton>
 #include <QtTest>
 
-#include <functional>
 #include <optional>
 
 #ifdef Q_OS_WIN
@@ -194,7 +194,6 @@ public:
         request.client.remoteAddress = QStringLiteral("127.0.0.1");
         request.client.assistantKey = pdf::PDFMcpAssistantRegistry::createModernKey(QByteArray(), request.client.clientName, request.client.remoteAddress);
         request.id = pdf::PDFMcpRequestId::createInteger(1);
-        request.receivedAt = QDateTime::currentMSecsSinceEpoch();
         std::shared_ptr<pdf::PDFMcpCall> call = pdf::PDFMcpCall::create(request);
         host->handleCall(call);
 
@@ -231,32 +230,6 @@ public:
         builder.setDocumentTitle(title);
         pdf::PDFDocumentPointer changed(new pdf::PDFDocument(builder.build()));
         return document->commit(pdf::PDFModifiedDocument(changed, nullptr, pdf::PDFModifiedDocument::None), title, document->getVersion(), pdf::PDFAppChangeSource::User);
-    }
-
-    /// Runs \p action on the next modal dialog of the type (from the event loop of its exec)
-    template<typename Dialog>
-    static void onDialog(std::function<void(Dialog*)> action, int timeout = 10000)
-    {
-        auto check = std::make_shared<std::function<void(int)>>();
-        *check = [action, check, timeout](int elapsed)
-        {
-            Dialog* dialog = qobject_cast<Dialog*>(QApplication::activeModalWidget());
-            if (dialog && dialog->isVisible())
-            {
-                action(dialog);
-                *check = nullptr;
-                return;
-            }
-            if (elapsed < timeout)
-            {
-                QTimer::singleShot(10, [check, elapsed]() { if (*check) { (*check)(elapsed + 10); } });
-            }
-            else
-            {
-                *check = nullptr;
-            }
-        };
-        QTimer::singleShot(0, [check]() { if (*check) { (*check)(0); } });
     }
 
     /// The open (visible) dialog of the type, nullptr = none (A0: a flow shows its question and returns)
@@ -297,23 +270,6 @@ public:
         }
         pdftest::AppAsyncDialogs::settle();
         return true;
-    }
-
-    /// Clicks the button of the choice of the next choice dialog
-    template<typename Dialog>
-    static void choose(pdf::PDFAppDocumentChoice choice)
-    {
-        onDialog<Dialog>([choice](Dialog* dialog)
-        {
-            if (choice == pdf::PDFAppDocumentChoice::Cancel)
-            {
-                dialog->reject();
-            }
-            else if (QPushButton* button = dialog->getChoiceButton(choice))
-            {
-                button->click();
-            }
-        });
     }
 
     /// Texts of the labels of a widget
@@ -525,7 +481,7 @@ private slots:
     void homePageSurvivesOpening();
     void largeDocument();
     void registry();
-    void loaderReload();
+    void documentReload();
     void loaderReadingFailures();
     void screenshots();
 
@@ -592,7 +548,7 @@ void AppDocumentTest::commandTable()
     }
 
     // No two default shortcuts conflict
-    QVERIFY(registry->findConflicts(pdf::PDFAppCommandRegistry::UserShortcuts()).empty());
+    QCOMPARE(pdftest::CommandConflicts::find(*registry, {}), QStringList());
 
     // Without a document the commands of the documents are disabled
     QVERIFY(!fixture.window->getCommandAction(pdf::PDFAppCommands::zoomIn())->isEnabled());
@@ -2350,7 +2306,7 @@ void AppDocumentTest::lastSession()
     fixture.settle();
     pdf::PDFAppHomeBasePage* page = qobject_cast<pdf::PDFAppHomeBasePage*>(fixture.window->getHomeTab()->getPage());
     QVERIFY(page);
-    page->restoreLastSession();
+    page->restoreSession(session->id);
     QTRY_COMPARE(fixture.window->getDocumentTabs().size(), qsizetype(2));
     for (pdf::PDFAppDocumentTab* tab : fixture.window->getDocumentTabs())
     {
@@ -2515,7 +2471,7 @@ void AppDocumentTest::deletionDuringLoad()
     }
 
     // The window deleted while the password is checked (the second read), the tab
-    // deleted while the file is read again (a reload)
+    // deleted while the file is read again (the automatic refresh)
     for (int scenario = 0; scenario < 2; ++scenario)
     {
         pdftest::AppDocumentFixture fixture;
@@ -2530,8 +2486,10 @@ void AppDocumentTest::deletionDuringLoad()
         else
         {
             QVERIFY(tab->getDocument()->isReady());
-            QVERIFY(tab->getLoader()->reload());
-            QVERIFY(tab->getLoader()->isRunning());
+            pdf::PDFAppAutoRefresh* refresh = tab->findChild<pdf::PDFAppAutoRefresh*>();
+            QVERIFY(refresh);
+            refresh->checkNow();
+            QVERIFY(refresh->isChecking());
             AppDocumentTestHelper::deleteNow(tab);
         }
         fixture.settle();
@@ -2794,7 +2752,7 @@ void AppDocumentTest::deletionFromOwnSignals()
         else if (signal == QStringLiteral("reload"))
         {
             connect(document, &pdf::PDFAppDocument::documentChanged, &receiver, deleteNow);
-            QVERIFY(tab->getLoader()->reload());
+            document->reload(document->getDocument(), document->getOriginalData(), false);
         }
         else if (signal == QStringLiteral("signatures"))
         {
@@ -3286,22 +3244,20 @@ void AppDocumentTest::loaderReadingFailures()
     pdf::PDFAppDocumentLoader* loader = tab->getLoader();
     QVERIFY(tab->getDocument()->isReady());
     QVERIFY(!loader->setPassword(QStringLiteral("x")));
-    QVERIFY(loader->reload());
+    loader->start(file);
     QVERIFY(loader->isRunning());
-    QVERIFY(!loader->reload());
     loader->start(file);
     QVERIFY(loader->isRunning());
     QTRY_VERIFY_WITH_TIMEOUT(!loader->isRunning(), 30000);
     QVERIFY(tab->getDocument()->isReady());
 
-    // A document, which is not shown, is not read again
+    // A document without a file has no password
     pdf::PDFAppDocument document(fixture.context.get(), nullptr);
     pdf::PDFAppDocumentLoader standalone(&document);
-    QVERIFY(!standalone.reload());
     QVERIFY(!standalone.setPassword(QStringLiteral("x")));
 }
 
-void AppDocumentTest::loaderReload()
+void AppDocumentTest::documentReload()
 {
     // A reload (automatic refresh) replaces the document, keeps the view, clears the undo
     pdftest::AppDocumentFixture fixture;
@@ -3321,9 +3277,11 @@ void AppDocumentTest::loaderReload()
 
     QVERIFY(QFile::remove(file));
     QVERIFY(!pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Reload.pdf"), 4).isEmpty());
-    QVERIFY(tab->getLoader()->reload());
-    QVERIFY(!tab->getLoader()->reload());
-    QTRY_VERIFY(!tab->getLoader()->isRunning());
+    pdf::PDFAppDocumentReading::Request request;
+    request.filePath = file;
+    const pdf::PDFAppDocumentReading::Result result = pdf::PDFAppDocumentReading::read(request);
+    QCOMPARE(result.status, pdf::PDFAppDocumentReading::Status::Loaded);
+    document->reload(result.document, result.data, result.isEncrypted);
     QCOMPARE(document->getPageCount(), pdf::PDFInteger(4));
     QVERIFY(!document->isModified());
     QVERIFY(!document->getUndoStack()->canUndo());
@@ -3331,37 +3289,19 @@ void AppDocumentTest::loaderReload()
     QVERIFY(changes >= 1);
     QVERIFY(isPreserveView);
 
-    // A damaged file keeps the shown document
-    QFile damaged(file);
-    QVERIFY(damaged.open(QIODevice::WriteOnly));
-    damaged.write("%PDF-1.7 damaged");
-    damaged.close();
-    QVERIFY(tab->getLoader()->reload());
-    QTRY_VERIFY(!tab->getLoader()->isRunning());
+    // A cancel drops a running reading: the shown document stays
+    pdf::PDFAppDocumentLoader* loader = tab->getLoader();
+    loader->start(file);
+    QVERIFY(loader->isRunning());
+    loader->cancel();
+    QVERIFY(!loader->isRunning());
+    QTest::qWait(100);
     QVERIFY(document->isReady());
     QCOMPARE(document->getPageCount(), pdf::PDFInteger(4));
 
-    // A password protected file is read again with the accepted password
-    pdf::PDFAppDocumentTab* protectedTab = fixture.open(pdftest::AppDocumentSamples::userPassword(fixture.folder()));
-    QVERIFY(protectedTab);
-    QVERIFY(protectedTab->getLoader()->setPassword(pdftest::AppDocumentSamples::getUserPassword()));
-    QVERIFY(AppDocumentTestHelper::waitLoaded(protectedTab));
-    QVERIFY(protectedTab->getDocument()->isReady());
-    QVERIFY(protectedTab->getLoader()->reload());
-    QTRY_VERIFY(!protectedTab->getLoader()->isRunning());
-    QVERIFY(protectedTab->getDocument()->isReady());
-
-    // A cancel drops a running reading
-    QVERIFY(protectedTab->getLoader()->reload());
-    protectedTab->getLoader()->cancel();
-    QVERIFY(!protectedTab->getLoader()->isRunning());
-    QTest::qWait(100);
-    QVERIFY(protectedTab->getDocument()->isReady());
-
-    // A document without a file cannot be reloaded
+    // A copy has no file and no password
     pdf::PDFAppDocumentTab* copy = fixture.window->openDocumentCopy(document);
     QVERIFY(copy);
-    QVERIFY(!copy->getLoader()->reload());
     QVERIFY(!copy->getLoader()->setPassword(QStringLiteral("x")));
 }
 
@@ -3488,42 +3428,6 @@ void AppDocumentTest::screenshots()
     AppDocumentTestHelper::deleteNow(failed.data());
 }
 
-/// Occupies every thread of the global thread pool, so a task started meanwhile
-/// (the writer of a save) waits in its queue until release()
-class AppDocumentPoolBlocker
-{
-public:
-    AppDocumentPoolBlocker()
-    {
-        QThreadPool* pool = QThreadPool::globalInstance();
-        m_count = pool->maxThreadCount();
-        for (int i = 0; i < m_count; ++i)
-        {
-            pool->start([this]() { m_started.release(); m_release.acquire(); });
-        }
-        m_started.acquire(m_count);
-    }
-
-    ~AppDocumentPoolBlocker()
-    {
-        release();
-    }
-
-    void release()
-    {
-        if (m_count > 0)
-        {
-            m_release.release(m_count);
-            m_count = 0;
-        }
-    }
-
-private:
-    int m_count = 0;
-    QSemaphore m_started;
-    QSemaphore m_release;
-};
-
 void AppDocumentTest::quitSaveAllTabDeleted()
 {
     // A0: Save All of quit-unsaved waits for each save by its request of package E - a tab deleted while its save is
@@ -3539,7 +3443,7 @@ void AppDocumentTest::quitSaveAllTabDeleted()
     pdftest::NestedEventLoopGuard loopGuard;
     {
         // The save of the first document waits for the pool of threads
-        AppDocumentPoolBlocker blocker;
+        pdftest::TestPoolBlocker blocker;
         QVERIFY(!fixture.window->close());
         QVERIFY(AppDocumentTestHelper::answer<pdf::PDFAppQuitUnsavedDialog>(pdf::PDFAppDocumentChoice::Save));
         QVERIFY(pdf::PDFAppLeaveFlow::isRunningIn(fixture.window.data()));
@@ -3577,7 +3481,7 @@ void AppDocumentTest::closeSaveLetsOthersGo()
 
     pdftest::NestedEventLoopGuard loopGuard;
     {
-        AppDocumentPoolBlocker blocker;
+        pdftest::TestPoolBlocker blocker;
         QCOMPARE(fixture.window->requestCloseTab(tab), pdf::PDFAppLeaveResult::Pending);
         QVERIFY(AppDocumentTestHelper::answer<pdf::PDFAppCloseUnsavedDialog>(pdf::PDFAppDocumentChoice::Save));
         QVERIFY(guard);
@@ -3836,7 +3740,7 @@ void AppDocumentTest::tabCloseDuringQuitSaveAll()
 
     pdftest::NestedEventLoopGuard loopGuard;
     {
-        AppDocumentPoolBlocker blocker;
+        pdftest::TestPoolBlocker blocker;
         QVERIFY(!fixture.window->close());
         QVERIFY(AppDocumentTestHelper::answer<pdf::PDFAppQuitUnsavedDialog>(pdf::PDFAppDocumentChoice::Save));
         QVERIFY(pdf::PDFAppLeaveFlow::isRunningIn(fixture.window.data()));
@@ -3955,7 +3859,7 @@ void AppDocumentTest::saveAgainAfterRunningSave()
     QVERIFY(AppDocumentTestHelper::change(document, QStringLiteral("First title")));
 
     {
-        AppDocumentPoolBlocker blocker;
+        pdftest::TestPoolBlocker blocker;
         QVERIFY(tab->executeCommand(pdf::PDFAppCommands::save()));
         QVERIFY(!tab->isCommandEnabled(pdf::PDFAppCommands::save()));
         QVERIFY(AppDocumentTestHelper::change(document, QStringLiteral("Second title")));
@@ -3976,7 +3880,7 @@ void AppDocumentTest::saveAgainAfterRunningSave()
     // saves the current version and closes
     QVERIFY(AppDocumentTestHelper::change(reopened->getDocument(), QStringLiteral("Third title")));
     {
-        AppDocumentPoolBlocker blocker;
+        pdftest::TestPoolBlocker blocker;
         QVERIFY(reopened->executeCommand(pdf::PDFAppCommands::save()));
         QVERIFY(AppDocumentTestHelper::change(reopened->getDocument(), QStringLiteral("Fourth title")));
         QVERIFY(!fixture.window->close());
@@ -4467,7 +4371,6 @@ void AppDocumentTest::reviewContextCloseKeepsOtherStorage()
     secondOptions.memoryName = QStringLiteral("/pdf4qt-review-second-%1").arg(QCoreApplication::applicationPid());
     second.open(secondOptions);
     QCOMPARE(pdf::PDFAnnotationStyleSettings::getStorage(), second.getAnnotationStyleStorage());
-    QVERIFY(!pdf::PDFAnnotationStyleManager::isStyleWindowEnabled());
 
     QVERIFY(!second.getSettings().setValue(pdf::PDFSettingKeys::annotationsCustomAuthorName(), QStringLiteral("Second")).isError());
     QVERIFY(!second.getSettings().setValue(pdf::PDFSettingKeys::annotationsAuthorMode(), pdf::PDFSettingValues::authorModeCustomName()).isError());
@@ -4476,12 +4379,10 @@ void AppDocumentTest::reviewContextCloseKeepsOtherStorage()
 
     first.close();
     QCOMPARE(pdf::PDFAnnotationStyleSettings::getStorage(), second.getAnnotationStyleStorage());
-    QVERIFY(!pdf::PDFAnnotationStyleManager::isStyleWindowEnabled());
     QCOMPARE(pdf::PDFAuthorSettings::getAuthorName(), QStringLiteral("Second"));
 
     second.close();
-    QVERIFY(pdf::PDFAnnotationStyleSettings::isDefaultStorage());
-    QVERIFY(pdf::PDFAnnotationStyleManager::isStyleWindowEnabled());
+    QVERIFY(!pdf::PDFAnnotationStyleSettings::getStorage());
     QCOMPARE(pdf::PDFAuthorSettings::getAuthorNameMode(), pdf::PDFAuthorSettings::AuthorNameMode::Anonymous);
     QCOMPARE(pdf::PDFAuthorSettings::getAuthorName(), pdf::PDFAuthorSettings::getAnonymousAuthorName());
 }

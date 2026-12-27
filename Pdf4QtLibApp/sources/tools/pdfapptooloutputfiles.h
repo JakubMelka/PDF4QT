@@ -41,10 +41,8 @@ class PDFAppToolPanelBuilder;
 class PDFAppToolPanelPopup;
 class PDFAppParagraph;
 class PDFDocumentToolGUI;
-class PDFLineEdit;
 class PDFTextLink;
 
-class PDFAppSettingControl;
 class PDFAppToolCallout;
 
 /// The section Output files of the right panel of every tool, which writes more files (383:3315,

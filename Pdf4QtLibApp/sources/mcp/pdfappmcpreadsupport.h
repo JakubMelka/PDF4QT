@@ -46,7 +46,6 @@ namespace pdf
 
 class PDFAppDocument;
 class PDFAppMcpHost;
-class PDFDocument;
 class PDFMcpJsonWriter;
 
 /// What a read call does after its read approval (plan 2.7): the deferred part
@@ -99,9 +98,6 @@ public:
     static constexpr qsizetype MAXIMUM_CONTENTS_LENGTH = 64 * 1024;
 
     // JSON --------------------------------------------------------------------
-
-    /// documentId and title of the document (every document result, plan 3.0)
-    static void writeDocumentHeader(PDFMcpJsonWriter& writer, const PDFAppDocument* document);
 
     /// A coordinate rounded to 1/1000 of a point (the outputs stay short)
     static double round(double value);

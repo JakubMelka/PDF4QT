@@ -171,10 +171,7 @@ REVIEWED = {
     ('pdfappeditcontentaccessibleobjects.cpp', 'PDFAppEditContentAccessibleObject::keyBindingsForAction'): ('Return F10', 'getPageGroup, for a screen reader'),
     ('pdfappeditcontentaccessibleobjects.cpp', 'PDFAppEditContentAccessibleObjectsData::runAction'): ('Return', 'the action of a screen reader sent as the key'),
 
-    # Edit Content: the rules of its key table
-    ('pdfappeditcontentregistry.cpp', 'PDFAppEditContentKeyTable::getReservedCanvasKeys'): (ARROWS + ' Return Enter Delete Backspace Tab Backtab Escape Space', 'the keys no entry may take'),
-    ('pdfappeditcontentregistry.cpp', 'PDFAppEditContentKeyTable::getShellKeys'): ('Return Enter Escape', 'the keys no entry may take'),
-    ('pdfappeditcontentregistry.cpp', 'PDFAppEditContentKeyTable::check'): ('F1 F35', 'the range of the function keys'),
+    # Edit Content: its menus
     ('pdfappeditcontentmenus.cpp', 'PDFAppEditContentMenus::getShownKey'): ('Delete', 'the key shown in a menu without the application (a test)'),
 
     # Edit Content: its panels, cards and dialogs

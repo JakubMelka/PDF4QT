@@ -155,7 +155,6 @@ public:
         layout->addWidget(m_locked);
         layout->addWidget(PDFAppEditContentCardTools::createNote(tr("Initial state, printing and exporting are written into the document. The editor eye is not."), layer));
         m_section->setExpandedWidget(layer);
-        m_layerContent = layer;
 
         // Content of the layer
         m_countSection = addSection(tr("Content of the layer"), QStringLiteral("content"));
@@ -375,7 +374,6 @@ private:
     PDFExpanderCard* m_section = nullptr;
     PDFExpanderCard* m_countSection = nullptr;
     PDFExpanderCard* m_actionSection = nullptr;
-    QWidget* m_layerContent = nullptr;
     PDFLineEdit* m_name = nullptr;
     QCheckBox* m_visible = nullptr;
     PDFComboBox* m_initialState = nullptr;

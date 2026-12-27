@@ -144,7 +144,6 @@ public:
     explicit PDFAppFloatingBar(Size size, QWidget* parent);
     virtual ~PDFAppFloatingBar() override;
 
-    Size getSize() const { return m_size; }
     int getCardHeight() const;
     int getRadius() const;
 
@@ -162,22 +161,15 @@ public:
     /// Adds a divider to the end of the row
     PDFAppFloatingBarDivider* addDivider();
 
-    /// Adds a fixed space to the end of the row
-    void addSpacing(int spacing);
-
     /// Swatch row, whose swatches are folded into its More button, when the bar
     /// is wider than its parent (nullptr = none)
     void setFoldableSwatchRow(PDFColorSwatchRow* row);
-    PDFColorSwatchRow* getFoldableSwatchRow() const;
 
     /// Places the bar 12 px below the top of the parent, centered
     void placeAtTop();
 
     /// Places the bar at the rectangle \p anchor (coordinates of the parent)
     void placeAnchored(const QRect& anchor);
-
-    Placement getPlacement() const { return m_placement; }
-    const QRect& getAnchor() const { return m_anchor; }
 
     /// Places the bar again (its size, the folding, the placement)
     void updatePlacement();

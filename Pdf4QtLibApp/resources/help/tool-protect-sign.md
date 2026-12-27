@@ -38,7 +38,7 @@ You need a certificate with a private key: a .pfx file you got from a certificat
 ### Draw the visible signature
 
 1. Go to the page where the signature should be.
-2. Click **Draw** and choose what to draw: **Freehand curve** to sign with the mouse or a pen, **Text label** to type your name, **SVG image…** to insert a picture of your signature, or a mark or a shape.
+2. Click **Draw** and choose what to draw: **Freehand curve** to sign with the mouse or a pen, **Text label** to type your name, **Image…** to insert a picture of your signature, such as a scan or a photo, or a mark or a shape.
 3. Draw it on the page. The drawing works the same way as in Sign by Hand: how to place each element, move it, resize it and change its style is in [Draw on the page](/help/tool-protect-sign-by-hand#draw-on-the-page).
 
 A signature has one appearance. All elements on one page together make it. When you draw on more pages, only the first of these pages is used, and PDF4QT asks before it leaves out the others. When you draw nothing, it asks *Sign without a visible appearance?*: **Back** lets you draw, **Sign Invisibly** signs without a picture.
@@ -96,6 +96,7 @@ Closing the tool with a drawing asks **Discard the drawing of the appearance?** 
 | --- | --- |
 | **Save Signed Copy** is gray | Read the status bar: choose a certificate, type its password, or correct the address of the timestamp authority |
 | *Password to open certificate is invalid* | Check Caps Lock and type the password of the .pfx file again. It is not the password of the document |
+| *The certificate file uses an old or unknown encryption, which cannot be read here* | The password is not the problem: PDF4QT cannot read this .pfx file. Export the certificate again with a newer encryption (AES) where you got it, or install PDF4QT again when parts of it are missing |
 | *Expired on … – cannot be used*, *Not meant for signing – cannot be used* | Choose another certificate. When no certificate in the list can sign, **Create Certificate…** and **Import .pfx…** are below the list; otherwise use [Manage Certificates](/help/tool-protect-certificates#create-a-certificate) |
 | **The document cannot be signed** | The author certified the document and allows no change. A signature would break the certification |
 | **The timestamp authority cannot be contacted** | Check your connection and click **Try Again**, use **Change Authority**, or **Sign Without Timestamp** |

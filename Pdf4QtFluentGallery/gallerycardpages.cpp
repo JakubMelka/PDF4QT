@@ -901,14 +901,6 @@ QWidget* GalleryPages::createHomeSample(QWidget* parent)
     QVBoxLayout* learnAndSupport = new QVBoxLayout();
     learnAndSupport->setContentsMargins(0, 0, 0, 0);
     learnAndSupport->setSpacing(12);
-    learnAndSupport->addLayout(sectionHeader(QStringLiteral("Learn & Resources"), QStringLiteral("View all resources")));
-    QHBoxLayout* resources = new QHBoxLayout();
-    resources->setSpacing(12);
-    resources->addWidget(new pdf::PDFResourceCard(QStringLiteral("Video Tutorials"), QStringLiteral("Watch step-by-step guides"), QStringLiteral("play-circle"), pdf::PDFAccentHue::Violet, workspace));
-    resources->addWidget(new pdf::PDFResourceCard(QStringLiteral("User Manual"), QStringLiteral("Detailed documentation"), QStringLiteral("book-open"), pdf::PDFAccentHue::Green, workspace));
-    resources->addWidget(new pdf::PDFResourceCard(QStringLiteral("Getting Started"), QStringLiteral("New to PDF4QT? Start here"), QStringLiteral("help-circle"), pdf::PDFAccentHue::Amber, workspace));
-    learnAndSupport->addLayout(resources);
-    learnAndSupport->addSpacing(8);
     learnAndSupport->addLayout(sectionHeader(QStringLiteral("Support"), QString()));
     QWidget* supportCard = Helper::createCard(workspace, 6, 0);
     pdf::PDFLinkRow* reportIssue = new pdf::PDFLinkRow(QStringLiteral("Report Issue"), QStringLiteral("Tell us about a problem"), QStringLiteral("alert-circle"), supportCard);
@@ -1090,44 +1082,6 @@ void GalleryPages::addCatalogCards(GalleryBuilder& builder)
     hoverDialog->layout()->addWidget(pressedChoice);
     builder.live(QStringLiteral("Live hover, selected hover"), hoverDialog);
     builder.row();
-
-    // Resource card: Hue x State, the cards of a row share the width and the height
-    builder.block(QStringLiteral("Resource card (PDFResourceCard) - Hue x State, on bg/canvas"), QStringLiteral("50:242"));
-    static constexpr Helper::HueNodes resourceHues[] =
-    {
-        { "Neutral", pdf::PDFAccentHue::Neutral, { "50:163", "50:165", "50:172", "50:179" } },
-        { "Green", pdf::PDFAccentHue::Green, { "50:186", "50:193", "50:200", "50:207" } },
-        { "Amber", pdf::PDFAccentHue::Amber, { "50:214", "50:221", "50:228", "50:235" } },
-        { "Violet", pdf::PDFAccentHue::Violet, { "773:147242", "773:147249", "773:147256", "773:147263" } }
-    };
-    for (const Helper::HueNodes& hue : resourceHues)
-    {
-        const Painter::ResourceCard card{ QStringLiteral("User Manual"), QStringLiteral("Detailed documentation"), QStringLiteral("book-open"), hue.hue };
-        Helper::stateSpecimens(builder, QString::fromLatin1(hue.name), Painter::getResourceCardSize(card), hue.nodes, false, 0,
-                               [card](QPainter& painter, const QRectF& rect, const Painter::State& state) { Painter::paintResourceCard(&painter, rect, card, state); });
-    }
-    const Painter::ResourceCard videoResource{ QStringLiteral("Video Tutorials"), QStringLiteral("Watch step-by-step guides"), QStringLiteral("play-circle"), pdf::PDFAccentHue::Violet };
-    Helper::specimen(builder, QStringLiteral("112 wide (Home)"), QSize(112, Painter::getResourceCardHeight(videoResource, 112)), false, GalleryPages::Default,
-                     [videoResource](QPainter& painter, const QRectF& rect, const Painter::State& state) { Painter::paintResourceCard(&painter, rect, videoResource, state); });
-    Helper::specimen(builder, QStringLiteral("Right-to-left"), Painter::getResourceCardSize(videoResource), false, GalleryPages::Default,
-                     [videoResource](QPainter& painter, const QRectF& rect, const Painter::State& state) { Painter::paintResourceCard(&painter, rect, videoResource, state); }, QString(), Qt::RightToLeft);
-    builder.row();
-    QWidget* resourceRow = new QWidget(page);
-    QHBoxLayout* resourceRowLayout = new QHBoxLayout(resourceRow);
-    resourceRowLayout->setContentsMargins(0, 0, 0, 0);
-    resourceRowLayout->setSpacing(12);
-    resourceRowLayout->addWidget(new pdf::PDFResourceCard(QStringLiteral("Video Tutorials"), QStringLiteral("Watch step-by-step guides"), QStringLiteral("play-circle"), pdf::PDFAccentHue::Violet, resourceRow));
-    resourceRowLayout->addWidget(new pdf::PDFResourceCard(QStringLiteral("User Manual"), QStringLiteral("Detailed documentation"), QStringLiteral("book-open"), pdf::PDFAccentHue::Green, resourceRow));
-    resourceRowLayout->addWidget(new pdf::PDFResourceCard(QStringLiteral("Getting Started"), QStringLiteral("New to PDF4QT? Start here"), QStringLiteral("help-circle"), pdf::PDFAccentHue::Amber, resourceRow));
-    resourceRow->setFixedWidth(360);
-    builder.live(QStringLiteral("Live row of three (equal height)"), resourceRow);
-    builder.row();
-    Helper::liveStates(builder, false, [page]()
-    {
-        pdf::PDFResourceCard* card = new pdf::PDFResourceCard(QStringLiteral("User Manual"), QStringLiteral("Detailed documentation"), QStringLiteral("book-open"), pdf::PDFAccentHue::Neutral, page);
-        card->setFixedWidth(116);
-        return card;
-    });
 
     // Highlight card: Hue (no states)
     builder.block(QStringLiteral("Highlight card (PDFHighlightCard) - Hue, not interactive, on bg/canvas"), QStringLiteral("103:1894"));

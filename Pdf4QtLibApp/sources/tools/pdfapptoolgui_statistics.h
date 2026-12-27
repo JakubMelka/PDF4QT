@@ -95,7 +95,6 @@ public:
 
     /// The statistics are shown (a successful preview of the version of now)
     bool hasStatistics() const { return m_statistics.has_value(); }
-    const std::optional<PDFDocumentToolResult>& getStatistics() const { return m_statistics; }
 
     /// Opens the dialog of the export of the shown statistics (the rows of the menu Export). \returns the dialog
     /// was opened; false without statistics, when the file cannot be written (the reason goes to the status bar)
@@ -115,7 +114,6 @@ public:
     PDFKeyValueList* getFileRows() const { return m_fileRows.data(); }
     PDFAppToolSectionHeader* getSelectedHeader() const { return m_selectedHeader.data(); }
     PDFKeyValueList* getSelectedRows() const { return m_selectedRows.data(); }
-    PDFAppParagraph* getSelectedNote() const { return m_selectedNote.data(); }
     PDFAppToolProgressCard* getProgressCard() const { return m_progressCard.data(); }
 
     /// The texts of a format of the export ("CSV", "Text", "HTML", "XML")

@@ -27,7 +27,6 @@
 #include "pdfdeferreddeletion.h"
 
 #include <QByteArray>
-#include <QObject>
 #include <QRegularExpression>
 #include <QTest>
 
@@ -120,39 +119,6 @@ public:
         }
         *ok = false;
         return DEFAULT_MODE;
-    }
-
-    /// The victim action at the site of an emission, by getMode(), without the checks of LifetimeVictimCheck. It
-    /// never settles (the site is inside an emission): the sweep settles, when the step has returned to the test
-    /// body (arch/tests.md, RR2-L6). \returns false, when the deferred close was refused (a question stays open)
-    static bool act(QObject* victim, AppDocumentFixture* fixture)
-    {
-        if (!victim)
-        {
-            return false;
-        }
-
-        switch (getMode())
-        {
-            case Mode::Deferred:
-                if (fixture)
-                {
-                    return fixture->retire(victim);
-                }
-                pdf::PDFDeferredDeletion::retire(victim);
-                return true;
-
-            case Mode::Retire:
-                pdf::PDFDeferredDeletion::retire(victim);
-                return true;
-
-            case Mode::Synchronous:
-                break;
-        }
-
-        pdf::PDFDeferredDeletion::SynchronousDeletionScope scope;
-        delete victim;
-        return true;
     }
 
     /// The detector reports in the App fixtures: PDF4QT_SYNCHRONOUS_DELETION_CHECK=1 / 0, otherwise

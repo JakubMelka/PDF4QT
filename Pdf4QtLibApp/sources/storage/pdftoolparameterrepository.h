@@ -68,6 +68,7 @@ public:
     PDFDatabaseError setValue(const QString& toolId, const PDFDocumentToolParameterDefinition& definition, const QVariant& value);
 
     /// Deletes the stored values of the tool (the defaults apply)
+    /// (the user interface is planned)
     PDFDatabaseError clearValues(const QString& toolId);
 
 private:

@@ -403,7 +403,7 @@ void AppToolsTest::toolPageRegistryEdges()
     QCOMPARE(noDatabase.collections.size(), pdf::PDFAppBuiltinToolCollections::getCollections().size());
 
     // The last use of a tool, which was never used, and of a used one
-    QVERIFY(!fixture.tools().recordUsage(QStringLiteral("pages.merge")).isError());
+    QVERIFY(!pdf::PDFDocumentToolUsage(fixture.context->getDatabase()).recordRun(QStringLiteral("pages.merge")).isError());
     const pdf::PDFAppToolState state = pdf::PDFAppToolState::read(fixture.context->getDatabase());
     QCOMPARE(state.getLastUsed(QStringLiteral("pages.split")), qint64(0));
     QVERIFY(state.getLastUsed(QStringLiteral("pages.merge")) > 0);
@@ -675,11 +675,6 @@ public:
         return counts;
     }
 
-    static pdf::PDFAppTab* homeTab(pdftest::AppToolsFixture& fixture)
-    {
-        return fixture.window ? fixture.window->getHomeTab() : nullptr;
-    }
-
     static void hideBanner(pdftest::AppToolsFixture& fixture)
     {
         if (fixture.window && fixture.window->getHomeTab() && fixture.window->getHomeTab()->getBanner())
@@ -687,16 +682,6 @@ public:
             fixture.window->getHomeTab()->getBanner()->hide();
         }
         pdftest::AppDocumentFixture::settle();
-    }
-
-    static bool sendKey(QWidget* widget, int key, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
-    {
-        if (!widget)
-        {
-            return false;
-        }
-        QTest::keyClick(widget, Qt::Key(key), modifiers);
-        return true;
     }
 
     /// Accepted run of Compress after Merge (a pair of Then continue with and a
@@ -1874,7 +1859,10 @@ void AppToolsTest::addToCollectionMenu()
     QVERIFY(!fixture.collections().saveCollection(renamed).isError());
     QVERIFY(!fixture.collections().setToolIncluded(0, QStringLiteral("fix-a-scan"), QStringLiteral("pages.merge"), false).isError());
     QVERIFY(fixture.collections().getBuiltinOverride(QStringLiteral("fix-a-scan")));
-    QVERIFY(!fixture.collections().resetBuiltin(QStringLiteral("fix-a-scan")).isError());
+    renamed.name = pdf::PDFAppBuiltinToolCollections::findCollection(renamed.builtinId)->getSourceName();
+    renamed.toolIds = pdf::PDFAppBuiltinToolCollections::findCollection(renamed.builtinId)->getToolIds();
+    QVERIFY(!fixture.collections().saveCollection(renamed).isError());
+    QVERIFY(!fixture.collections().getBuiltinOverride(QStringLiteral("fix-a-scan")));
     pdftest::AppDocumentFixture::settle();
 
     // The last tool of a custom collection is not removed: a message
@@ -1910,7 +1898,7 @@ void AppToolsTest::toolActivationRoutes()
     pdftest::AppToolsFixture fixture;
     withoutPage.remove();
     QVERIFY(!fixture.tools().setPinned(QStringLiteral("optimize.compress"), true).isError());
-    QVERIFY(!fixture.tools().recordUsage(QStringLiteral("review.compare")).isError());
+    QVERIFY(!pdf::PDFDocumentToolUsage(fixture.context->getDatabase()).recordRun(QStringLiteral("review.compare")).isError());
     pdf::PDFAppToolsPage* page = AppToolsPageTestHelper::open(fixture);
     QVERIFY(page);
 
@@ -2197,7 +2185,7 @@ void AppToolsTest::deletionMatrix()
     QFETCH(QString, victim);
 
     pdftest::AppToolsFixture fixture;
-    QVERIFY(!fixture.tools().recordUsage(QStringLiteral("pages.merge")).isError());
+    QVERIFY(!pdf::PDFDocumentToolUsage(fixture.context->getDatabase()).recordRun(QStringLiteral("pages.merge")).isError());
     QPointer<pdf::PDFAppToolsPage> page = AppToolsPageTestHelper::open(fixture);
     QVERIFY(page);
 
@@ -2271,7 +2259,7 @@ void AppToolsTest::deleteFromOwnSignals()
     QFETCH(QString, site);
 
     pdftest::AppToolsFixture fixture;
-    QVERIFY(!fixture.tools().recordUsage(QStringLiteral("pages.merge")).isError());
+    QVERIFY(!pdf::PDFDocumentToolUsage(fixture.context->getDatabase()).recordRun(QStringLiteral("pages.merge")).isError());
     const QString route = site == QStringLiteral("route-replaced") ? QStringLiteral("/tools?q=merge")
                         : site.startsWith(QStringLiteral("nearest-")) ? QStringLiteral("/tools?q=spliting")
                         : QStringLiteral("/tools");
@@ -2377,7 +2365,7 @@ void AppToolsTest::themesAndScales()
     pdftest::AppToolsFixture fixture;
     pdf::PDFThemeManager::getInstance()->setScheme(isDark ? pdf::PDFThemeColors::Scheme::Dark : pdf::PDFThemeColors::Scheme::Light);
     QVERIFY(!fixture.tools().setPinned(QStringLiteral("pages.merge"), true).isError());
-    QVERIFY(!fixture.tools().recordUsage(QStringLiteral("review.compare")).isError());
+    QVERIFY(!pdf::PDFDocumentToolUsage(fixture.context->getDatabase()).recordRun(QStringLiteral("review.compare")).isError());
 
     const QStringList routes({ "/tools", "/tools?category=convert&q=image", "/tools?collection=fix-a-scan", "/tools?q=zzqqxx" });
     for (const QString& route : routes)
@@ -2469,7 +2457,7 @@ void AppToolsTest::keyboardAndAccessibility()
     pdftest::AppToolsFixture fixture;
     QVERIFY(!fixture.tools().setPinned(QStringLiteral("pages.merge"), true).isError());
     QVERIFY(!fixture.tools().setPinned(QStringLiteral("convert.ocr"), true).isError());
-    QVERIFY(!fixture.tools().recordUsage(QStringLiteral("review.compare")).isError());
+    QVERIFY(!pdf::PDFDocumentToolUsage(fixture.context->getDatabase()).recordRun(QStringLiteral("review.compare")).isError());
     pdf::PDFAppToolsPage* page = AppToolsPageTestHelper::open(fixture);
     QVERIFY(page);
     pdftest::AppDocumentFixture::settle();
@@ -2552,7 +2540,7 @@ void AppToolsTest::languageChange()
 
     // The dialog is translated while open
     QCoreApplication::removeTranslator(&translator);
-    QVERIFY(!fixture.tools().recordUsage(QStringLiteral("pages.merge")).isError());
+    QVERIFY(!pdf::PDFDocumentToolUsage(fixture.context->getDatabase()).recordRun(QStringLiteral("pages.merge")).isError());
     page->refresh();
     pdf::PDFAppClearRecentToolsDialog* dialog = page->openClearRecentDialog();
     QVERIFY(dialog);

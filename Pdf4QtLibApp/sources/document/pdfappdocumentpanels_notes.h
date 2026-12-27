@@ -211,7 +211,9 @@ protected:
 /// the filter keeps it. The context menu has Open Comment, Reply, Properties…,
 /// Show / Hide on Page and Delete (1026:21995: a hidden annotation and a reply
 /// have no comment on the page); Del deletes the selected notes with their
-/// replies (one undo step). A locked document keeps Open Comment and Properties….
+/// replies (one undo step). A locked document keeps Open Comment and Properties…,
+/// a document restricted by its permissions offers its unlock by the owner password
+/// (as the menu on the page). A Locked or ReadOnly annotation is not changed.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppNotesPanel : public PDFAppDocumentPanel
 {
     Q_OBJECT
@@ -271,9 +273,14 @@ private:
     void onMenuShow();
     void onMenuHide();
     void onMenuDelete();
+    void onMenuUnlock();
     void rebuild();
     void restoreSelection(const std::vector<PDFObjectReference>& references);
     PDFObjectReference getMenuNote() const;
+
+    /// The selected notes, which can be hidden, shown and deleted: not Locked and not
+    /// ReadOnly (ISO 32000-2, Table 167) and of a type, which the engine changes
+    std::vector<PDFObjectReference> getChangeableNotes() const;
 
     QPointer<PDFLineEdit> m_searchField;
     QPointer<PDFAppPanelListView> m_view;

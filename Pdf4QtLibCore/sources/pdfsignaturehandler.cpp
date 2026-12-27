@@ -331,7 +331,7 @@ public:
 
             for (PDFInteger i = offsetStart + analyzer.pos(); i < eofOffset; ++i)
             {
-                if (!PDFLexicalAnalyzer::isWhitespace(data[i]))
+                if (!PDFLexicalAnalyzer::isWhitespace(data.at(i)))
                 {
                     return -1;
                 }
@@ -358,11 +358,11 @@ public:
                 Revision revision;
                 revision.eofEnd = position + eofMark.size();
                 revision.end = revision.eofEnd;
-                if (revision.end < data.size() && data[revision.end] == '\r')
+                if (revision.end < data.size() && data.at(revision.end) == '\r')
                 {
                     ++revision.end;
                 }
-                if (revision.end < data.size() && data[revision.end] == '\n')
+                if (revision.end < data.size() && data.at(revision.end) == '\n')
                 {
                     ++revision.end;
                 }
@@ -715,7 +715,7 @@ public:
             return layout;
         }
 
-        if (data[a] != '<' || data[b - 1] != '>')
+        if (data.at(a) != '<' || data.at(b - 1) != '>')
         {
             layout.error = PDFTranslationContext::tr("The gap of the byte range of the signature is not a hexadecimal string.");
             return layout;
@@ -3485,34 +3485,6 @@ bool PDFSignatureHandler_adbe_pkcs7_rsa_sha1::getMessageDigestAlgorithm(ASN1_OCT
 PDFCertificateInfo PDFPublicKeySignatureHandler::getCertificateInfo(X509* certificate)
 {
     return PDFCertificateInfo::getCertificateInfo(certificate);
-}
-
-QString PDFPublicKeySignatureHandler::getStringFromX509Name(X509_NAME* name, int nid)
-{
-    QString result;
-
-    const int stringLocation = X509_NAME_get_index_by_NID(name, nid, -1);
-    X509_NAME_ENTRY* entry = X509_NAME_get_entry(name, stringLocation);
-    return getStringFromASN1_STRING(X509_NAME_ENTRY_get_data(entry));
-}
-
-QString pdf::PDFPublicKeySignatureHandler::getStringFromASN1_STRING(ASN1_STRING* string)
-{
-    QString result;
-
-    if (string)
-    {
-        // Jakub Melka: we must convert entry to UTF8 encoding using function ASN1_STRING_to_UTF8
-        unsigned char* utf8Buffer = nullptr;
-        int errorCodeOrLength = ASN1_STRING_to_UTF8(&utf8Buffer, string);
-        if (errorCodeOrLength > 0)
-        {
-            result = QString::fromUtf8(reinterpret_cast<const char*>(utf8Buffer), errorCodeOrLength);
-        }
-        OPENSSL_free(utf8Buffer);
-    }
-
-    return result;
 }
 
 QDateTime PDFPublicKeySignatureHandler::getDateTimeFromASN(const ASN1_TIME* time)

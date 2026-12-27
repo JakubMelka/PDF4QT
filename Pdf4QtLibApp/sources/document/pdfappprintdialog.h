@@ -192,7 +192,6 @@ protected:
     virtual bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
-    void createHead();
     QWidget* createPreviewColumn();
     QWidget* createSettingsColumn();
     QWidget* createRow(const QString& label, QWidget* control, bool isTopAligned);
@@ -232,20 +231,15 @@ private:
     /// Pages of the result (from 0)
     std::vector<PDFInteger> getResultPages() const;
 
-    QPointer<PDFAppDocument> m_document;
     PDFDocumentPointer m_pdfDocument;
     PDFCMSSettings m_cmsSettings;
-    PDFInteger m_currentPage = 0;
     bool m_isLowResolution = false;
     bool m_isRealText = false;
     std::vector<PDFAppPrinterInfo> m_printers;
     std::shared_ptr<QPrinter> m_printer;
     int m_previewIndex = 0;
-    int m_previewRequest = 0;
     bool m_isPreviewPending = false;
 
-    QPointer<PDFLabel> m_titleLabel;
-    QPointer<PDFLabel> m_subtitleLabel;
     QPointer<QScrollArea> m_scrollArea;
     QPointer<QWidget> m_previewColumn;
     QPointer<PDFAppPrintPreview> m_preview;

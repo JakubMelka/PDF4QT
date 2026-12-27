@@ -21,8 +21,8 @@
 // SOFTWARE.
 
 // The page geometry of the core and the tools Crop, Resize, Set Page Boxes (package B of step 3a
-// of phase 2, plan 5.1-5.5, 8): every key, /Rotate, /UserUnit, the destinations, the Editor Page
-// Geometry. The expected values come from ISO 32000-2 (14.11.2, Table 31, 12.3.2.2, 12.5, 12.9,
+// of phase 2, plan 5.1-5.5, 8): every key, /Rotate, /UserUnit, the destinations.
+// The expected values come from ISO 32000-2 (14.11.2, Table 31, 12.3.2.2, 12.5, 12.9,
 // 12.4.3, 8.4.2, 8.7.2, 14.8.5.4.3) and from the numbers of the plan and the frames.
 
 #include "pdfcatalog.h"
@@ -252,12 +252,7 @@ private Q_SLOTS:
     void boxesOutsideMediaIsWrittenWithWarning();
     void boxesTwoBoxesAndDefaultTrim();
     void boxesWriteToErrors();
-
-    // The dialog Page Geometry of the Editor (B42 - B46)
-    void editorGeometryRotatedMargins();
-    void editorGeometryScaleMovesOtherBoxesAndDestinations();
-    void editorGeometryRangeOutsideIsError();
-    void pageMasterGeometryRangeLimitedToEachOutput();
+    void boxesRangeOutsideIsError();
 
     // Hostile input
     void hostileBoxesAndParentCycle();
@@ -302,7 +297,7 @@ void DocumentPageGeometryTest::hostileUserUnitIsOne()
 
 void DocumentPageGeometryTest::oldGettersKeepTheirMeaning()
 {
-    // R6: getCropBox and getRectMM stay as the renderer, the merger and the old applications read them
+    // R6: getCropBox and getRectMM stay as the renderer and the merger read them
     const PDFDocument document = GeometryTestPdf::createPage("/MediaBox [0 0 600 800] /CropBox [-10 -10 700 900] /UserUnit 2").read();
     const PDFPage* page = document.getCatalog()->getPage(0);
     QVERIFY(GeometryTestHelper::isNear(page->getCropBox(), QRectF(-10, -10, 710, 910)));
@@ -1004,85 +999,22 @@ void DocumentPageGeometryTest::boxesWriteToErrors()
     QVERIFY(result.message.contains(QStringLiteral("sheet")));
 }
 
-void DocumentPageGeometryTest::editorGeometryRotatedMargins()
+void DocumentPageGeometryTest::boxesRangeOutsideIsError()
 {
-    // B42: the dialog Page Geometry works as the page is shown - a left margin of 10 mm of a page
-    // with /Rotate 90 makes the sheet larger at its unrotated bottom edge
-    PDFDocument document = GeometryTestPdf::createPage("/MediaBox [0 0 600 800] /Rotate 90").read();
-    PDFPageGeometrySettings settings;
-    settings.referenceBox = PDFPageGeometrySettings::ReferenceBox::MediaBox;
-    settings.marginsMM = QMarginsF(10, 0, 0, 0);
-    settings.anchor = PDFPageGeometrySettings::Anchor::MiddleCenter;
-    QVERIFY(bool(PDFPageGeometry::apply(&document, settings)));
-    QVERIFY(GeometryTestHelper::isNear(document.getCatalog()->getPage(0)->getMediaBox(), QRectF(QPointF(0, -GeometryTestHelper::mm(10)), QPointF(600, 800))));
-}
+    // B46: a range outside of the document is an error, which names the page, not "no page"; a huge
+    // range is refused before its pages are listed
+    const PDFDocument document = GeometryTestPdf::createPage("/MediaBox [0 0 600 800]").read();
+    QVariantMap parameters;
+    parameters.insert(QStringLiteral("pages"), QStringLiteral("60"));
+    parameters.insert(QStringLiteral("writeTo"), QStringLiteral("trim"));
+    PDFDocumentToolSetPageBoxes tool;
+    PDFDocumentToolResult result = tool.run(GeometryTestHelper::context(document), parameters, nullptr, nullptr);
+    QCOMPARE(result.status, PDFDocumentToolResultStatus::Failed);
+    QVERIFY2(result.message.contains(QStringLiteral("60")), qPrintable(result.message));
 
-void DocumentPageGeometryTest::editorGeometryScaleMovesOtherBoxesAndDestinations()
-{
-    // B43, B44: with scaled content the boxes, which are not selected, follow the content, and so
-    // do the destinations; the selected boxes are the new sheet
-    GeometryTestPdf pdf = GeometryTestPdf::createPage("/MediaBox [0 0 600 800] /TrimBox [100 100 500 700]", QByteArray(), "0 0 m S", "/Dests << /a [3 0 R /XYZ 100 200 0] >>");
-    PDFDocument document = pdf.read();
-    PDFPageGeometrySettings settings;
-    settings.referenceBox = PDFPageGeometrySettings::ReferenceBox::MediaBox;
-    settings.useTargetPageSize = true;
-    settings.targetPageSizeMM = QSizeF(PDFPageSizePresets::getMillimeters(300), PDFPageSizePresets::getMillimeters(400));
-    settings.scaleContent = true;
-    QVERIFY(bool(PDFPageGeometry::apply(&document, settings)));
-
-    const PDFPage* page = document.getCatalog()->getPage(0);
-    QVERIFY(GeometryTestHelper::isNear(page->getMediaBox(), QRectF(0, 0, 300, 400)));
-    QVERIFY(GeometryTestHelper::isNear(page->getCropBox(), QRectF(0, 0, 300, 400)));
-    QVERIFY(GeometryTestHelper::isNear(page->getTrimBox(), QRectF(50, 50, 200, 300)));
-    const PDFArray* destination = document.getObject(document.getDictionaryFromObject(GeometryTestHelper::dictionary(document, 1)->get("Dests"))->get("a")).getArray();
-    QCOMPARE(document.getObject(destination->getItem(2)).getReal(), 50.0);
-    QCOMPARE(document.getObject(destination->getItem(3)).getReal(), 100.0);
-}
-
-void DocumentPageGeometryTest::editorGeometryRangeOutsideIsError()
-{
-    // B46: a range outside of the document is an error, not "no page"
-    PDFDocument document = GeometryTestPdf::createPage("/MediaBox [0 0 600 800]").read();
-    PDFPageGeometrySettings settings;
-    settings.pageRange = QStringLiteral("60");
-    const PDFOperationResult result = PDFPageGeometry::apply(&document, settings);
-    QVERIFY(!bool(result));
-    QVERIFY(result.getErrorMessage().contains(QStringLiteral("60")));
-
-    settings.pageRange = QStringLiteral("1-1000000000");
-    QVERIFY(!bool(PDFPageGeometry::apply(&document, settings)));
-}
-
-void DocumentPageGeometryTest::pageMasterGeometryRangeLimitedToEachOutput()
-{
-    // B27 (review RS3CORE): PageMaster applies its Page Geometry to each output of an export; an
-    // output shorter than the range is no error (B46 would refuse the whole export) - its pages
-    // of the range change, the pages beyond it are left out, an output without a page of the
-    // range stays as it is (never "every page")
-    PDFPageGeometrySettings settings;
-    settings.marginsMM = QMarginsF(10.0, 10.0, 10.0, 10.0);
-    settings.applyCropBox = false;
-    settings.isRangeLimitedToDocument = true;
-
-    // The range covers the page: the sheet is the page with 10 mm around it (the content stays)
-    PDFDocument document = GeometryTestPdf::createPage("/MediaBox [0 0 600 800]").read();
-    settings.pageRange = QStringLiteral("1-5");
-    PDFOperationResult result = PDFPageGeometry::apply(&document, settings);
-    QVERIFY2(bool(result), qPrintable(result.getErrorMessage()));
-    const double margin = GeometryTestHelper::mm(10.0);
-    QVERIFY(GeometryTestHelper::isNear(document.getCatalog()->getPage(0)->getMediaBox(), QRectF(-margin, -margin, 600.0 + 2.0 * margin, 800.0 + 2.0 * margin)));
-
-    // The range is beyond the output: nothing changes, no error
-    PDFDocument beyond = GeometryTestPdf::createPage("/MediaBox [0 0 600 800]").read();
-    settings.pageRange = QStringLiteral("3-5");
-    result = PDFPageGeometry::apply(&beyond, settings);
-    QVERIFY2(bool(result), qPrintable(result.getErrorMessage()));
-    QCOMPARE(beyond.getCatalog()->getPage(0)->getMediaBox(), QRectF(0, 0, 600, 800));
-
-    // The dialog of the Editor keeps the error of B46
-    settings.isRangeLimitedToDocument = false;
-    settings.pageRange = QStringLiteral("1-5");
-    QVERIFY(!bool(PDFPageGeometry::apply(&beyond, settings)));
+    parameters.insert(QStringLiteral("pages"), QStringLiteral("1-1000000000"));
+    result = tool.run(GeometryTestHelper::context(document), parameters, nullptr, nullptr);
+    QCOMPARE(result.status, PDFDocumentToolResultStatus::Failed);
 }
 
 void DocumentPageGeometryTest::hostileBoxesAndParentCycle()

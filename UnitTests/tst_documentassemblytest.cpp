@@ -62,6 +62,8 @@ private slots:
     void regroupAlternate();
     void regroupByBookmarks();
     void regroupAtPlaceOfSelection();
+    void regroupOneSelectedItem();
+    void searchByWordsOfItems();
     void sortNaturalStableInPositions();
     void cloneAndOriginal();
     void insertAfterSelection();
@@ -551,6 +553,57 @@ void DocumentAssemblyTest::regroupAtPlaceOfSelection()
     const Assembly regrouped = Assembly::regroup(assembly, select(assembly, { 1, 2, 4 }), Assembly::RegroupMode::PagePairs, { }, &edit);
     QCOMPARE(describe(regrouped), QStringList({ QStringLiteral("A1"), QStringLiteral("{A2,A3}"), QStringLiteral("{A5}"), QStringLiteral("A4"), QStringLiteral("A6") }));
     QCOMPARE(indicesOf(regrouped, edit.selection), QList<int>({ 1, 2 }));
+}
+
+void DocumentAssemblyTest::regroupOneSelectedItem()
+{
+    // One selected group of more pages is regrouped alone, the other items keep their order and their groups; one single
+    // page (also a group made of one page) or nothing is no choice of pages: everything is regrouped. Sort of one
+    // selected group still orders everything (387:13288).
+    std::vector<Item> items;
+    items.push_back(createItem(QStringLiteral("g1"), { createPage(0, 0), createPage(0, 1), createPage(0, 2) }, QStringLiteral("One"), true));
+    items.push_back(createItem(QStringLiteral("g2"), { createPage(0, 3), createPage(0, 4), createPage(0, 5) }, QStringLiteral("Two"), true));
+    items.push_back(createItem(QStringLiteral("p1"), { createPage(0, 6) }));
+    items.push_back(createItem(QStringLiteral("g3"), { createPage(0, 7) }, QStringLiteral("Three"), true));
+    const Assembly assembly = createAssembly({ createSource(QStringLiteral("s1"), QStringLiteral("a.pdf"), 8) }, std::move(items));
+
+    Edit edit;
+    const Assembly regrouped = Assembly::regroup(assembly, select(assembly, { 1 }), Assembly::RegroupMode::PagePairs, { }, &edit);
+    QCOMPARE(describe(regrouped), QStringList({ QStringLiteral("One{A1,A2,A3}"), QStringLiteral("{A4,A5}"), QStringLiteral("{A6}"), QStringLiteral("A7"), QStringLiteral("Three{A8}") }));
+    QCOMPARE(indicesOf(regrouped, edit.selection), QList<int>({ 1, 2 }));
+    QCOMPARE(Assembly::getRegroupExtent(assembly, select(assembly, { 1 })), Assembly::RegroupExtent::SelectedGroup);
+    QCOMPARE(Assembly::getRegroupSelection(assembly, select(assembly, { 1 })), select(assembly, { 1 }));
+
+    const QStringList allPairs = { QStringLiteral("{A1,A2}"), QStringLiteral("{A3,A4}"), QStringLiteral("{A5,A6}"), QStringLiteral("{A7,A8}") };
+    for (const Assembly::Selection& selection : { Assembly::Selection(), select(assembly, { 2 }), select(assembly, { 3 }) })
+    {
+        QCOMPARE(describe(Assembly::regroup(assembly, selection, Assembly::RegroupMode::PagePairs, { }, &edit)), allPairs);
+        QCOMPARE(Assembly::getRegroupExtent(assembly, selection), Assembly::RegroupExtent::AllPages);
+        QCOMPARE(Assembly::getRegroupSelection(assembly, selection).size(), size_t(4));
+    }
+    QCOMPARE(Assembly::getRegroupExtent(assembly, select(assembly, { 1, 2 })), Assembly::RegroupExtent::SelectedItems);
+
+    const Assembly sorted = Assembly::sort(assembly, select(assembly, { 1 }), Assembly::SortKey::Reverse, &edit);
+    QCOMPARE(describe(sorted), QStringList({ QStringLiteral("Three{A8}"), QStringLiteral("A7"), QStringLiteral("Two{A4,A5,A6}"), QStringLiteral("One{A1,A2,A3}") }));
+}
+
+void DocumentAssemblyTest::searchByWordsOfItems()
+{
+    // The further words of the items (the sizes of the application): a word matches one of them as a whole, together
+    // with the names and the other words
+    const Assembly assembly = createAssembly({ createSource(QStringLiteral("s1"), QStringLiteral("a.pdf"), 2), createSource(QStringLiteral("s2"), QStringLiteral("b.pdf"), 1) },
+                                             { createItem(QStringLiteral("p1"), { createPage(0, 0) }), createItem(QStringLiteral("p2"), { createPage(0, 1) }), createItem(QStringLiteral("p3"), { createPage(1, 0) }) });
+    Assembly::SelectSettings search;
+    search.searchWords = { { QStringLiteral("A4"), QStringLiteral("210x297") }, { QStringLiteral("A3"), QStringLiteral("297x420") }, { QStringLiteral("A3"), QStringLiteral("420x297") } };
+    const auto find = [&assembly, &search](const QString& text)
+    {
+        search.searchText = text;
+        return indicesOf(assembly, Assembly::select(assembly, { }, Assembly::SelectRule::SearchResults, search));
+    };
+    QCOMPARE(find(QStringLiteral("a3")), QList<int>({ 1, 2 }));
+    QCOMPARE(find(QStringLiteral("a3 b.pdf")), QList<int>({ 2 }));
+    QCOMPARE(find(QStringLiteral("210X297")), QList<int>({ 0 }));
+    QCOMPARE(find(QStringLiteral("297")), QList<int>());
 }
 
 void DocumentAssemblyTest::sortNaturalStableInPositions()

@@ -40,7 +40,11 @@
 #include "pdfdocumenttool_signature.h"
 #include "pdfdocumentwriter.h"
 #include "pdfoperationcontrol.h"
+#include "pdfpkcs12reader.h"
+#include "pdfsignaturehandler.h"
 #include "pdftimestampclient.h"
+#include "oldcertificatefiles.h"
+#include "testcertificatestore.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -74,7 +78,13 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <thread>
 #include <vector>
+
+#ifdef Q_OS_WIN
+#include <Windows.h>
+#undef interface
+#endif
 
 namespace timestampclienttest
 {
@@ -862,6 +872,11 @@ private Q_SLOTS:
     void unlockChecksCertificate();
     void moveOnlyKey();
     void pkcs12IterationLimit();
+    void oldPkcs12_data();
+    void oldPkcs12();
+    void oldPkcs12InThreads();
+    void oldPkcs12WithoutProvider();
+    void oldPkcs12ModuleFolder();
     void systemStore();
     void trustedStoreLimits();
 
@@ -1515,7 +1530,7 @@ void TimestampClientTest::createCertificateCancel()
 
 void TimestampClientTest::createCertificateFile()
 {
-    // The old applications and the tests: the file of PDFCertificateManager::createCertificate has the
+    // The file of PDFCertificateManager::createCertificate has the
     // same certificate of version 3 (B130), 1024 bits are still accepted there
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
@@ -1635,7 +1650,7 @@ void TimestampClientTest::signPkcs7()
     QVERIFY(getAttributeValue(parts.signerInfo, NID_id_smime_aa_signingCertificateV2, true).isEmpty());
     QCOMPARE(getAttributeValue(parts.signerInfo, NID_pkcs9_messageDigest, true), encodeOctetString(sha256(data)));
 
-    // The readers of PKCS#7 (the verifier of the old applications) verify it too
+    // The readers of PKCS#7 verify it too
     const unsigned char* pointer = reinterpret_cast<const unsigned char*>(signature.data.constData());
     openssl_ptr<PKCS7> pkcs7(d2i_PKCS7(nullptr, &pointer, long(signature.data.size())), &PKCS7_free);
     QVERIFY(pkcs7);
@@ -1867,7 +1882,7 @@ void TimestampClientTest::pkcs12IterationLimit()
     // empty password) and by the live check of the password
     const qint64 limit = pdf::PDFCertificateManager::MAXIMUM_PKCS12_ITERATIONS;
     QCOMPARE(limit, qint64(10000000));
-    QVERIFY(pdf::PDFCertificateManager::isPkcs12IterationCountAcceptable(m_pkcs12, m_password));
+    QVERIFY(pdf::PDFPkcs12Reader::isIterationCountAcceptable(m_pkcs12, m_password));
 
     const QByteArray atLimitMac = setMacIterations(m_pkcs12, limit);
     const QByteArray hostileMac = setMacIterations(m_pkcs12, limit + 1);
@@ -1876,11 +1891,11 @@ void TimestampClientTest::pkcs12IterationLimit()
     QVERIFY(!hostileMac.isEmpty());
     QVERIFY(!hostileKey.isEmpty());
 
-    QVERIFY(pdf::PDFCertificateManager::isPkcs12IterationCountAcceptable(atLimitMac, m_password));
-    QVERIFY(pdf::PDFCertificateManager::isPkcs12IterationCountAcceptable(atLimitKey, m_password));
-    QVERIFY(!pdf::PDFCertificateManager::isPkcs12IterationCountAcceptable(hostileMac, m_password));
-    QVERIFY(!pdf::PDFCertificateManager::isPkcs12IterationCountAcceptable(hostileKey, m_password));
-    QVERIFY(!pdf::PDFCertificateManager::isPkcs12IterationCountAcceptable(QByteArrayLiteral("no PKCS#12"), m_password));
+    QVERIFY(pdf::PDFPkcs12Reader::isIterationCountAcceptable(atLimitMac, m_password));
+    QVERIFY(pdf::PDFPkcs12Reader::isIterationCountAcceptable(atLimitKey, m_password));
+    QVERIFY(!pdf::PDFPkcs12Reader::isIterationCountAcceptable(hostileMac, m_password));
+    QVERIFY(!pdf::PDFPkcs12Reader::isIterationCountAcceptable(hostileKey, m_password));
+    QVERIFY(!pdf::PDFPkcs12Reader::isIterationCountAcceptable(QByteArrayLiteral("no PKCS#12"), m_password));
 
     for (const QByteArray& hostile : { hostileMac, hostileKey })
     {
@@ -1902,15 +1917,197 @@ void TimestampClientTest::pkcs12IterationLimit()
     }
 }
 
+void TimestampClientTest::oldPkcs12_data()
+{
+    QTest::addColumn<QByteArray>("pkcs12");
+    QTest::addColumn<QString>("password");
+    QTest::newRow("RC2-40 and 3DES") << pdftest::OldCertificateFiles::getRc2() << pdftest::OldCertificateFiles::getPassword();
+    QTest::newRow("RC2-40") << pdftest::OldCertificateFiles::getRc2Key() << pdftest::OldCertificateFiles::getPassword();
+    QTest::newRow("3DES") << pdftest::OldCertificateFiles::getTripleDes() << pdftest::OldCertificateFiles::getPassword();
+    QTest::newRow("AES-256") << m_pkcs12 << QString::fromUtf8(m_password);
+}
+
+void TimestampClientTest::oldPkcs12()
+{
+    // The certificate files of the old encryptions open by their password; the old algorithms do not leave the
+    // reading of the file
+    QFETCH(QByteArray, pkcs12);
+    QFETCH(QString, password);
+    const QByteArray passwordData = password.toUtf8();
+    pdf::PDFCertificateEntry entry;
+    entry.pkcs12 = pkcs12;
+
+    bool isUnsupported = true;
+    const std::optional<pdf::PDFCertificateInfo> info = pdf::PDFCertificateManager::readCertificate(pkcs12, password, &isUnsupported);
+    QVERIFY(info);
+    QVERIFY(!isUnsupported);
+    QVERIFY(pdf::PDFCertificateManager::isCertificateValid(entry, password));
+    QVERIFY(pdf::PDFSignatureFactory::isPasswordValid(pkcs12, passwordData));
+
+    // A wrong password is a wrong password, not an unsupported file
+    isUnsupported = true;
+    QVERIFY(!pdf::PDFCertificateManager::readCertificate(pkcs12, QStringLiteral("wrong"), &isUnsupported));
+    QVERIFY(!isUnsupported);
+    isUnsupported = true;
+    QVERIFY(!pdf::PDFSignatureFactory::isPasswordValid(pkcs12, QByteArrayLiteral("wrong"), &isUnsupported));
+    QVERIFY(!isUnsupported);
+    QString error;
+    QVERIFY(!pdf::PDFSignatureFactory::unlock(entry, QByteArrayLiteral("wrong"), 0, &error).isValid());
+    QCOMPARE(error, QStringLiteral("Password to open certificate is invalid."));
+
+    // The key signs in the default context, after the context of the reading has ended
+    const pdf::PDFSigningKey key = pdf::PDFSignatureFactory::unlock(entry, passwordData, 0, &error);
+    QVERIFY2(key.isValid(), qPrintable(error));
+    QCOMPARE(key.getCertificateData(), info->getCertificateData());
+    const QByteArray data = QByteArrayLiteral("covered bytes");
+    const pdf::PDFSigningKey::Signature signature = key.sign(data, pdf::PDFSignatureFormat::PAdES, nullptr, nullptr);
+    QVERIFY2(signature.isSigned(), qPrintable(signature.errorMessage));
+    QVERIFY(verifySignature(parseSignature(signature.data), data));
+
+    // The default context has its modern algorithms only (on Windows the library shares its OpenSSL with the test)
+    for (const char* name : { "RC2-40-CBC", "RC2-CBC", "RC4", "DES-CBC" })
+    {
+        QVERIFY2(!openssl_ptr<EVP_CIPHER>(EVP_CIPHER_fetch(nullptr, name, nullptr), &EVP_CIPHER_free), name);
+    }
+    QVERIFY(!openssl_ptr<EVP_MD>(EVP_MD_fetch(nullptr, "MD4", nullptr), &EVP_MD_free));
+    QVERIFY(openssl_ptr<EVP_CIPHER>(EVP_CIPHER_fetch(nullptr, "AES-256-CBC", nullptr), &EVP_CIPHER_free));
+    ERR_clear_error();
+
+    // A new file is written by AES (PBES2), not by the encryption of the old ones
+    pdf::PDFCertificateManager::NewCertificateInfo newInfo;
+    newInfo.privateKeyPasword = QStringLiteral("new");
+    newInfo.certCommonName = QStringLiteral("New");
+    const QByteArray newPkcs12 = pdf::PDFSignatureFactory::createCertificate(newInfo, nullptr, &error);
+    const unsigned char* pointer = reinterpret_cast<const unsigned char*>(newPkcs12.constData());
+    openssl_ptr<PKCS12> decoded(d2i_PKCS12(nullptr, &pointer, long(newPkcs12.size())), &PKCS12_free);
+    QVERIFY(decoded);
+    openssl_ptr<STACK_OF(PKCS7)> safes(PKCS12_unpack_authsafes(decoded.get()), [](STACK_OF(PKCS7)* stack) { sk_PKCS7_pop_free(stack, PKCS7_free); });
+    int encryptedCount = 0;
+    for (int i = 0; i < sk_PKCS7_num(safes.get()); ++i)
+    {
+        const PKCS7* safe = sk_PKCS7_value(safes.get(), i);
+        if (OBJ_obj2nid(safe->type) == NID_pkcs7_encrypted)
+        {
+            ++encryptedCount;
+            QCOMPARE(OBJ_obj2nid(safe->d.encrypted->enc_data->algorithm->algorithm), NID_pbes2);
+        }
+    }
+    QCOMPARE(encryptedCount, 1);
+}
+
+void TimestampClientTest::oldPkcs12InThreads()
+{
+    // Files of both kinds read by more threads at once (the live check of a password, the runs of the tools)
+    const QByteArray password = pdftest::OldCertificateFiles::getPassword().toUtf8();
+    std::atomic<int> openedCount = 0;
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 8; ++i)
+    {
+        threads.emplace_back([&]()
+        {
+            for (int j = 0; j < 5; ++j)
+            {
+                openedCount += pdf::PDFSignatureFactory::isPasswordValid(pdftest::OldCertificateFiles::getRc2(), password) ? 1 : 0;
+                openedCount += pdf::PDFSignatureFactory::isPasswordValid(m_pkcs12, m_password) ? 1 : 0;
+            }
+            pdf::PDFSignatureHandler::releaseThreadResources();
+        });
+    }
+    for (std::thread& thread : threads)
+    {
+        thread.join();
+    }
+    QCOMPARE(openedCount.load(), 80);
+}
+
+void TimestampClientTest::oldPkcs12WithoutProvider()
+{
+    // Without the library of the old algorithms the user learns the reason, never "wrong password". Neither the
+    // variable of OpenSSL nor the current folder is a place, from which the library is loaded.
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString previousFolder = QDir::currentPath();
+    const QByteArray previousModules = qgetenv("OPENSSL_MODULES");
+    qputenv("OPENSSL_MODULES", QFile::encodeName(QCoreApplication::applicationDirPath()));
+    QDir::setCurrent(QCoreApplication::applicationDirPath());
+    pdf::PDFPkcs12Reader::setModuleDirectory(directory.path());
+    auto restore = qScopeGuard([&]()
+    {
+        pdf::PDFPkcs12Reader::setModuleDirectory(QString());
+        QDir::setCurrent(previousFolder);
+        previousModules.isNull() ? qunsetenv("OPENSSL_MODULES") : qputenv("OPENSSL_MODULES", previousModules);
+    });
+
+    pdf::PDFCertificateEntry entry;
+    entry.pkcs12 = pdftest::OldCertificateFiles::getRc2();
+    const QString password = pdftest::OldCertificateFiles::getPassword();
+#ifndef Q_OS_WIN
+    if (pdf::PDFCertificateManager::isCertificateValid(entry, password))
+    {
+        QSKIP("This OpenSSL is linked statically, it has the old algorithms in itself.");
+    }
+#endif
+
+    const QString text = QStringLiteral("The certificate file uses an old or unknown encryption, which cannot be read here.");
+    QCOMPARE(pdf::PDFPkcs12Reader::getUnsupportedEncryptionText(), text);
+    for (const QString& testedPassword : { password, QStringLiteral("wrong"), QString() })
+    {
+        bool isUnsupported = false;
+        QVERIFY(!pdf::PDFCertificateManager::readCertificate(entry.pkcs12, testedPassword, &isUnsupported));
+        QVERIFY(isUnsupported);
+        isUnsupported = false;
+        QVERIFY(!pdf::PDFCertificateManager::isCertificateValid(entry, testedPassword, &isUnsupported));
+        QVERIFY(isUnsupported);
+        isUnsupported = false;
+        QVERIFY(!pdf::PDFSignatureFactory::isPasswordValid(entry.pkcs12, testedPassword.toUtf8(), &isUnsupported));
+        QVERIFY(isUnsupported);
+        QString error;
+        QVERIFY(!pdf::PDFSignatureFactory::unlock(entry, testedPassword.toUtf8(), 0, &error).isValid());
+        QCOMPARE(error, text);
+    }
+
+    // The other files do not need it
+    QVERIFY(pdf::PDFSignatureFactory::isPasswordValid(pdftest::OldCertificateFiles::getTripleDes(), password.toUtf8()));
+    QVERIFY(pdf::PDFSignatureFactory::isPasswordValid(m_pkcs12, m_password));
+}
+
+void TimestampClientTest::oldPkcs12ModuleFolder()
+{
+#ifdef Q_OS_WIN
+    // The folder of the program may have a name, which the code page of the system cannot hold
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString folder = directory.filePath(QStringLiteral("P\u0159\u00EDli\u0161 \u8A3C\u660E\u66F8"));
+    QVERIFY(QDir().mkpath(folder));
+    const QString library = QDir(folder).filePath(QStringLiteral("legacy.dll"));
+    QVERIFY(QFile::copy(QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("legacy.dll")), library));
+
+    pdf::PDFPkcs12Reader::setModuleDirectory(folder);
+    const bool isValid = pdf::PDFSignatureFactory::isPasswordValid(pdftest::OldCertificateFiles::getRc2(), pdftest::OldCertificateFiles::getPassword().toUtf8());
+    pdf::PDFPkcs12Reader::setModuleDirectory(QString());
+
+    // The program keeps the library loaded; the test releases it to delete its folder
+    const HMODULE module = GetModuleHandleW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(library).utf16()));
+    if (module)
+    {
+        FreeLibrary(module);
+    }
+    QVERIFY(isValid);
+    QVERIFY(module);
+#else
+    QSKIP("OpenSSL itself takes any path on the other systems.");
+#endif
+}
+
 void TimestampClientTest::systemStore()
 {
 #ifdef Q_OS_WIN
     // Q6.2: the store of the system is replaced by a store in the memory of the process (the owner rule:
     // never the store of the machine); the key stays in CNG, the signature and the decryption are made
     // by the system
-    std::shared_ptr<const pdf::PDFPersonalCertificateStore> store = pdf::PDFPersonalCertificateStore::createMemoryStore(m_pkcs12, m_password);
+    std::shared_ptr<const pdf::PDFPersonalCertificateStore> store = pdftest::TestCertificateStore::create(m_pkcs12, m_password);
     QVERIFY(store);
-    QVERIFY(!pdf::PDFPersonalCertificateStore::createMemoryStore(m_pkcs12, QByteArrayLiteral("wrong")));
+    QVERIFY(!pdftest::TestCertificateStore::create(m_pkcs12, QByteArrayLiteral("wrong")));
     pdf::PDFPersonalCertificateStore::setStore(store);
 
     const QByteArray certificateData = getPkcs12Certificate(m_pkcs12, m_password);

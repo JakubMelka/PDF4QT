@@ -118,10 +118,8 @@ enum class PDFMcpRequestKind
 class PDF4QTLIBAPPSHARED_EXPORT PDFMcpRequestRow
 {
 public:
-    qint64 id = 0;
     PDFMcpRequestKind kind = PDFMcpRequestKind::DisconnectAll;
     QString key;            ///< Assistant key of Disconnect
-    qint64 created = 0;
 };
 
 /// Storage of the MCP server (tables mcp_server, mcp_client, mcp_activity,
@@ -184,9 +182,6 @@ public:
     /// Writes the heartbeat of the owner (only when the instance owns the row;
     /// \p isOwner false otherwise)
     PDFDatabaseError heartbeat(const QString& instance, bool* isOwner = nullptr);
-
-    /// Changes the state, the port and the address of the owned row
-    PDFDatabaseError setServerState(const QString& instance, PDFMcpServerRowState state, int port, const QString& address);
 
     /// Releases the owned row (state stopped) and deletes the client rows (step 8 of the quit order)
     PDFDatabaseError releaseServer(const QString& instance);

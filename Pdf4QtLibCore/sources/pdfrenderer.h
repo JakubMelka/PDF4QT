@@ -100,11 +100,6 @@ public:
     /// \param pageIndex Index of the page to be painted
     QList<PDFRenderError> render(QPainter* painter, const QRectF& rectangle, size_t pageIndex) const;
 
-    /// Paints desired page onto the painter. Page is painted using \p matrix, which maps page coordinates
-    /// to the device coordinates. If the page doesn't exist, then error is returned. No exception is thrown.
-    /// Rendering errors are reported and returned in the error list. If no error occured, empty list is returned.
-    QList<PDFRenderError> render(QPainter* painter, const QTransform& matrix, size_t pageIndex) const;
-
     /// Compiles page (i.e. prepares compiled page). \p page should be empty page, onto which
     /// are graphics commands written. No exception is thrown. Rendering errors are reported and written
     /// to the compiled page.
@@ -142,12 +137,6 @@ public:
     /// Returns default renderer features
     static constexpr Features getDefaultFeatures() { return Features(Antialiasing | TextAntialiasing | ClipToCropBox | DisplayAnnotations | ColorAdjust_Annotations); }
 
-    /// Returns color transformation features. These features are mutually exclusive - they
-    /// select the color conversion mode. ColorAdjust_Annotations is deliberately not a part
-    /// of this set, because it is a modifier of the selected mode, not a mode itself.
-    static constexpr Features getColorFeatures() { return Features(ColorAdjust_Invert | ColorAdjust_Grayscale | ColorAdjust_HighContrast | ColorAdjust_Bitonal | ColorAdjust_CustomColors); }
-
-    const PDFOperationControl* getOperationControl() const;
     void setOperationControl(const PDFOperationControl* newOperationControl);
 
 private:
@@ -220,14 +209,8 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFRenderedPageImage
     /// Errors reported while the page has been compiled. The renderer does not
     /// stop at an error - the content, which cannot be processed, is skipped and
     /// the rest of the page is rendered - so the image can be incomplete even
-    /// when it is not null. \sa hasSevereError
+    /// when it is not null.
     QList<PDFRenderError> errors;
-
-    /// Returns true, if the errors indicate, that a part of the content of the page
-    /// is missing in the image - an error, or a feature, which is not implemented.
-    /// Warnings and unsupported features, which are rendered approximately, do not
-    /// count.
-    bool hasSevereError() const;
 
     /// The errors a tool reports as the problems of the page (Rendering issues of the result
     /// dialog, step 4 of phase 2, R4-16): every error except the level Information
@@ -258,7 +241,7 @@ struct PDFRenderedPageOutput
 ///
 /// Memory (owner answer Q4.7 of step 4 of phase 2, R4-16): besides the semaphore of the
 /// rasterizers, the pool has a budget of the bytes of the page images, which exist at once
-/// (getImageDataBudget, getDefaultImageDataBudget = a quarter of the physical memory, at least
+/// (getDefaultImageDataBudget = a quarter of the physical memory, at least
 /// 2 GiB, owner 14. 11.): a page waits, until
 /// its image fits into the budget; a page larger than the whole budget runs alone (it waits,
 /// until no other image exists). The bytes of a page are taken before its rasterization and
@@ -384,7 +367,6 @@ public:
     /// The budget of the bytes of the page images existing at once (see the class); a value
     /// smaller than 1 is 1. Set it before a rendering.
     void setImageDataBudget(qint64 budget);
-    qint64 getImageDataBudget() const { return m_imageDataBudget; }
 
     /// The number of rasterizers of the pool
     int getRasterizerCount() const { return m_rasterizerCount; }
@@ -478,9 +460,6 @@ public:
     int getQuality() const;
     void setQuality(int quality);
 
-    float getGamma() const;
-    void setGamma(float gamma);
-
     bool hasOptimizedWrite() const;
     void setOptimizedWrite(bool optimizedWrite);
 
@@ -495,7 +474,6 @@ public:
 private:
     int m_compression = 9;
     int m_quality = 100;
-    float m_gamma = 1.0;
     bool m_optimizedWrite = false;
     bool m_progressiveScanWrite = false;
     QByteArray m_currentFormat;
@@ -510,14 +488,7 @@ private:
 class PDF4QTLIBCORESHARED_EXPORT PDFPageImageExportSettings
 {
 public:
-    explicit PDFPageImageExportSettings() : PDFPageImageExportSettings(nullptr) { }
-    explicit PDFPageImageExportSettings(const PDFDocument* document);
-
-    enum class PageSelectionMode
-    {
-        All,
-        Selection
-    };
+    explicit PDFPageImageExportSettings();
 
     enum class ResolutionMode
     {
@@ -528,17 +499,11 @@ public:
     ResolutionMode getResolutionMode() const;
     void setResolutionMode(ResolutionMode resolution);
 
-    PageSelectionMode getPageSelectionMode() const;
-    void setPageSelectionMode(PageSelectionMode pageSelectionMode);
-
     QString getDirectory() const;
     void setDirectory(const QString& directory);
 
     QString getFileTemplate() const;
     void setFileTemplate(const QString& fileTemplate);
-
-    QString getPageSelection() const;
-    void setPageSelection(const QString& pageSelection);
 
     int getDpiResolution() const;
     void setDpiResolution(int dpiResolution);
@@ -547,13 +512,7 @@ public:
     void setPixelResolution(int pixelResolution);
 
     /// Validates the settings, if they can be used for image generation
-    bool validate(QString* errorMessagePtr, bool validatePageSelection = true, bool validateFileSettings = true, bool validateResolution = true) const;
-
-    /// Returns list of selected pages
-    std::vector<PDFInteger> getPages() const;
-
-    /// Returns output file name for given page
-    QString getOutputFileName(PDFInteger pageIndex, const QByteArray& outputFormat) const;
+    bool validate(QString* errorMessagePtr, bool validateFileSettings = true, bool validateResolution = true) const;
 
     static constexpr int getMinDPIResolution() { return 72; }
     static constexpr int getMaxDPIResolution() { return 6000; }
@@ -562,12 +521,9 @@ public:
     static constexpr int getMaxPixelResolution() { return 16384; }
 
 private:
-    const PDFDocument* m_document;
     ResolutionMode m_resolutionMode = ResolutionMode::DPI;
-    PageSelectionMode m_pageSelectionMode = PageSelectionMode::All;
     QString m_directory;
     QString m_fileTemplate;
-    QString m_pageSelection;
     int m_dpiResolution = 300;
     int m_pixelResolution = 100;
 };

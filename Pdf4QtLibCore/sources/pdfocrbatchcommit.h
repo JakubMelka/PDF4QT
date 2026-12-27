@@ -55,7 +55,7 @@ namespace pdf
 ///     that failed - every older output is as it was and no new file is left. A backup that cannot be renamed back is
 ///     named in the reason (the file is kept under that name, never removed);
 ///   - after a successful commit the backups are removed (finalize; a backup that cannot be removed is named in the
-///     notice), or everything is put back (rollback: the owner was stopped between the commit and its end).
+///     notice).
 ///
 /// The destructor removes every temporary file that was not committed: a run that failed, was stopped or whose owner
 /// is gone leaves no file of its own and no half file under a final name. A file the run did not create is never
@@ -112,9 +112,6 @@ public:
     /// removed (it stays beside the target under its backup name); empty = none.
     void finalize(QString* notice);
 
-    /// After a successful commit instead of finalize: the new files are removed and the replaced ones put back
-    void rollback();
-
     /// The targets in place after the commit, in the order they were added (the PDF first)
     QStringList getWrittenFiles() const;
 
@@ -144,7 +141,7 @@ private:
 
     std::vector<Entry> m_entries;
     QString m_protectedKey;         ///< The path key of the input, never a target (empty = none)
-    bool m_isCommitted = false;     ///< commit succeeded; finalize or rollback not called yet
+    bool m_isCommitted = false;     ///< commit succeeded; finalize not called yet
 };
 
 }   // namespace pdf

@@ -144,10 +144,10 @@ public:
     QPushButton* getAllowButton() const;
     QPushButton* getDenyButton() const;
 
-    /// The page of a change of the content, to which the view went (the number from 1, its position among the changed
-    /// pages from 1, their count): the message of the bar becomes the text of a change of the content with the count
+    /// The page of a change of the content, to which the view went (the number from 1, the count
+    /// of the changed pages): the message of the bar becomes the text of a change of the content with the count
     /// (PDFAppMcpContentTool::getPreviewBarText; it names no single page - every changed page shows its result)
-    void setContentPage(PDFInteger pageNumber, int position, int count);
+    void setContentPage(PDFInteger pageNumber, int count);
 
 Q_SIGNALS:
     void allowed(quint64 confirmationId);
@@ -165,7 +165,6 @@ private:
     QString m_clientName;
     QString m_summary;
     PDFInteger m_contentPageNumber = 0;     ///< 0: the bar of the ghosts of annotations
-    int m_contentPagePosition = 0;
     int m_contentPageCount = 0;
     QPointer<QPushButton> m_allowButton;
     QPointer<QPushButton> m_denyButton;

@@ -326,6 +326,9 @@ void AppSettingsRenderingTest::viewingRowsApplyToView()
     pdf::PDFAppDocumentView* view = tab->getView();
     QVERIFY(fixture.openSettings(QStringLiteral("viewing")));
 
+    // Program default: a color mode recolors the annotations with the page
+    QVERIFY(view->getProxy()->getFeatures().testFlag(Feature::ColorAdjust_Annotations));
+
     // Each check box of Page display switches its feature of the renderer
     const std::pair<QString, Feature> features[] =
     {
@@ -350,9 +353,9 @@ void AppSettingsRenderingTest::viewingRowsApplyToView()
     // Program default (owner Q5): the content outside of the crop box is hidden
     QVERIFY(fixture.context->getSettingRegistry()->findDefinition(pdf::PDFSettingKeys::renderingClipToCropBox())->getDefaultValue().toBool());
 
-    // The magnifier: the setting is the diameter, the tool takes the radius
+    // The magnifier
     QVERIFY(pdftest::AppSettingsFixture::setControlValue(fixture.findRow(QStringLiteral("magnifier-size")), qint64(240)));
-    QTRY_COMPARE(view->getToolManager()->getMagnifierTool()->getMagnifierSize(), pdf::PDFAppDocumentView::getMagnifierRadius(240));
+    QTRY_COMPARE(view->getToolManager()->getMagnifierTool()->getMagnifierSize(), 240);
     QVERIFY(pdftest::AppSettingsFixture::setControlValue(fixture.findRow(QStringLiteral("magnifier-zoom")), 3.5));
     QTRY_COMPARE(view->getToolManager()->getMagnifierTool()->getMagnifierZoom(), 3.5);
 

@@ -53,7 +53,6 @@ public:
     /// \p reason is a short translated text ("Nothing to redo"); an empty one gets the general reason
     static PDFAppCommandAvailability unavailable(const QString& reason);
 
-    State getState() const { return m_state; }
     bool isAvailable() const { return m_state == State::Available; }
     bool isNeverHere() const { return m_state == State::NeverHere; }
 

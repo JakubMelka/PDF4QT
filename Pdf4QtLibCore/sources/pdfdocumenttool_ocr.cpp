@@ -58,11 +58,11 @@ public:
 
     }
 
-    virtual void start(size_t stepCount, ProgressStartupInfo startupInfo) override
+    virtual void start(size_t stepCount) override
     {
         if (m_sink)
         {
-            m_sink->start(stepCount, std::move(startupInfo));
+            m_sink->start(stepCount);
         }
         if (m_outcome)
         {
@@ -157,7 +157,7 @@ void PDFDocumentToolOcrHelper::startProgress(PDFProgressSink* progress, const QS
         phase.text = text;
         progress->setPhases({ phase });
         progress->beginPhase(0);
-        progress->start(1, ProgressStartupInfo{ false, text });
+        progress->start(1);
     }
 }
 
@@ -389,7 +389,7 @@ PDFDocumentToolResult PDFDocumentToolOcrHelper::executeApply(const PDFOCRToolPla
         // Frame 90: the same text layer is in the document already
         if (progress)
         {
-            progress->start(1, ProgressStartupInfo{ false, tr("Writing the text layer") });
+            progress->start(1);
         }
         finishProgress(progress);
         if (!report.unchangedPages.empty())

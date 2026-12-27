@@ -77,6 +77,7 @@ private slots:
     void test_header_regexp();
     void test_parser_nesting();
     void test_flat_map();
+    void test_integer_range_iterator();
     void test_lzw_filter();
     void test_flate_filter_truncated();
     void test_sampled_function();
@@ -910,6 +911,22 @@ void LexicalAnalyzerTest::test_flat_map()
 
         } while (std::next_permutation(items.begin(), items.end()));
     }
+}
+
+void LexicalAnalyzerTest::test_integer_range_iterator()
+{
+    // The operations of a random access iterator (C++20, [random.access.iterators]), which the parallel algorithms of
+    // the standard libraries may use; nothing in the code of PDF4QT calls all of them
+    const pdf::PDFIntegerRange<int> range(3, 10);
+    const auto begin = range.begin();
+    const auto end = range.end();
+
+    QCOMPARE(end - begin, std::ptrdiff_t(7));
+    QCOMPARE(*(2 + begin), 5);
+    QVERIFY(2 + begin == begin + 2);
+    QCOMPARE(*(end - 1), 9);
+    QCOMPARE(begin[4], 7);
+    QVERIFY(begin < end && end > begin && begin <= begin && end >= end);
 }
 
 void LexicalAnalyzerTest::test_lzw_filter()

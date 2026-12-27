@@ -107,9 +107,6 @@ public:
     /// Returns the default suffix of the file of the format (without the dot)
     static QString getFileSuffix(Format format);
 
-    /// Returns the filter of the file dialog of the format
-    static QString getFileFilter(Format format);
-
     /// Returns the name of the file of a page, when the pages are exported into
     /// separate files: the physical page number is appended to the base name
     /// ("book.xml" -> "book_p007.xml"), padded to the digits of the page count

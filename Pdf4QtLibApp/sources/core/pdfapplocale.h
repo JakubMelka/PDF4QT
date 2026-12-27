@@ -50,7 +50,7 @@ namespace pdf
 /// getRegionalLocale() - the system.
 ///
 /// The locale is the locale of the shown translation (PDFAppTranslator applies the
-/// setting appearance.language, O12: English by default), English (United States)
+/// setting appearance.language, the language of the system by default), English (United States)
 /// for English. Thread safe: the formatting functions may be called from worker
 /// threads.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppLocale

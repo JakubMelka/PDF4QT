@@ -37,6 +37,7 @@
 #include "pdfstylepainterguard.h"
 #include "pdfthemefonts.h"
 #include "pdfthemeiconengine.h"
+#include "pdfpreviewpainter.h"
 #include "pdfthememanager.h"
 #include "pdfwidgetstyleproperties.h"
 
@@ -124,8 +125,6 @@ public:
         setAttribute(Qt::WA_TransparentForMouseEvents);
         PDFDeferredDeletion::connect(PDFThemeManager::getInstance(), &PDFThemeManager::themeChanged, this, qOverload<>(&PDFAppFooterLogo::update));
     }
-
-    const QString& getIconName() const { return m_iconName; }
 
 protected:
     virtual void paintEvent(QPaintEvent* event) override
@@ -365,13 +364,9 @@ void PDFAppLogoTile::paintEvent(QPaintEvent* event)
 {
     Q_UNUSED(event);
 
-    // logo-icon-bg: bg/accent, radius 8, icon file-text 20 in icon/on-accent
+    // The picture has free space around the symbol (1/10 of its width on each side): it goes over the edges
     QPainter painter(this);
-    PDFStylePainterGuard guard(&painter);
-    painter.setRenderHint(QPainter::Antialiasing);
-    const QRectF rect(0, 0, 36, 36);
-    PDFStylePainter::fill(&painter, rect, PDFStylePainter::Radii(8.0), PDFThemeColors::BgAccent);
-    PDFStylePainter::icon(&painter, PDFStylePainter::centered(rect, QSizeF(20.0, 20.0)), QStringLiteral("file-text"), PDFThemeColors::IconOnAccent);
+    PDFPreviewPainter::paintLogo(&painter, QRectF(rect()).adjusted(-4.0, -4.0, 4.0, 4.0));
 }
 
 PDFAppParagraph::PDFAppParagraph(const QFont& font, int lineHeight, PDFThemeColors::Color color, QWidget* parent) :

@@ -101,9 +101,8 @@ PDFAppAnnotationController::PDFAppAnnotationController(PDFAppDocumentView* view)
 
 PDFAppAnnotationController::~PDFAppAnnotationController()
 {
-    // The controller is deleted by the view before its managers (the managers keep
-    // the delegated user interface, they are deleted right after the controller);
-    // only the connections and the filter of the canvas are removed
+    // The controller is deleted by the view before its managers (they are deleted right
+    // after the controller); only the connections and the filter of the canvas are removed
     if (m_mergeSessionCanvas)
     {
         m_mergeSessionCanvas->removeEventFilter(this);
@@ -132,40 +131,22 @@ PDFAppAnnotationController::~PDFAppAnnotationController()
 
 void PDFAppAnnotationController::connectEngine()
 {
-    // Delegated user interface of the engine (E3, E4, E7): no dialog and no menu
-    // of the engine, the requests come to the controller
+    // The user interface of the engine (E3, E4, E7): the engine has no dialog and no menu,
+    // its requests come to the controller
     if (m_toolManager)
     {
-        m_toolManager->setUserInterfaceDelegated(true);
-
-        // A creation tool stays active until Esc or another tool
-        m_toolManager->setCreationToolsPersistent(true);
-
-        // Rectangle = Square, freehand = Ink, as the specification intends (owner, O20)
-        m_toolManager->setSpecificationShapeTypes(true);
         PDFDeferredDeletion::connect(m_toolManager.data(), &PDFToolManager::documentModified, this, &PDFAppAnnotationController::onToolDocumentModified);
         PDFDeferredDeletion::connect(m_toolManager.data(), &PDFToolManager::annotationCreationRequested, this, &PDFAppAnnotationController::onCreationRequested);
         PDFDeferredDeletion::connect(m_toolManager.data(), &PDFToolManager::activeToolChanged, this, &PDFAppAnnotationController::onActiveToolChanged);
-        if (PDFSelectTextTool* selectTextTool = m_toolManager->getSelectTextTool())
-        {
-            selectTextTool->setAnnotationsSelectable(true);
-        }
     }
 
     if (m_annotationManager)
     {
-        m_annotationManager->setUserInterfaceDelegated(true);
-        m_annotationManager->setDesignSelectionLook(true);
-
-        // Links are selectable (their properties 1171:28262), a plain click follows them
-        m_annotationManager->setLinksSelectable(true);
         PDFDeferredDeletion::connect(m_annotationManager.data(), &PDFWidgetAnnotationManager::documentModified, this, &PDFAppAnnotationController::onAnnotationDocumentModified);
         PDFDeferredDeletion::connect(m_annotationManager.data(), &PDFWidgetAnnotationManager::selectionChanged, this, &PDFAppAnnotationController::onEngineSelectionChanged);
         PDFDeferredDeletion::connect(m_annotationManager.data(), &PDFWidgetAnnotationManager::menuRequested, this, &PDFAppAnnotationController::onMenuRequested);
         PDFDeferredDeletion::connect(m_annotationManager.data(), &PDFWidgetAnnotationManager::popupRequested, this, &PDFAppAnnotationController::onPopupRequested);
         PDFDeferredDeletion::connect(m_annotationManager.data(), &PDFWidgetAnnotationManager::propertiesRequested, this, &PDFAppAnnotationController::onPropertiesRequested);
-        PDFDeferredDeletion::connect(m_annotationManager.data(), &PDFWidgetAnnotationManager::geometryRequested, this, &PDFAppAnnotationController::onGeometryRequested);
-        PDFDeferredDeletion::connect(m_annotationManager.data(), &PDFWidgetAnnotationManager::copyToPagesRequested, this, &PDFAppAnnotationController::onCopyToPagesRequested);
     }
 
     if (m_formManager)
@@ -789,7 +770,6 @@ void PDFAppAnnotationController::applyThemeColors(PDFViewColors& colors)
     colors.annotationSelection = manager->getColor(PDFThemeColors::BgAccent);
     colors.annotationHandle = manager->getColor(PDFThemeColors::BgSurface);
     colors.annotationPoint = manager->getColor(PDFThemeColors::BgAccent);
-    colors.annotationPointActive = manager->getColor(PDFThemeColors::BgSurface);
     colors.rubberBand = manager->getColor(PDFThemeColors::BgAccent);
     colors.snapMarker = manager->getColor(PDFThemeColors::BgAccent);
     // cross of the pick tools of the shapes and of the link targets (the C key: whole canvas)
@@ -1108,16 +1088,6 @@ void PDFAppAnnotationController::onPopupRequested(PDFObjectReference annotation,
 void PDFAppAnnotationController::onPropertiesRequested(PDFObjectReference annotation)
 {
     requestProperties(annotation);
-}
-
-void PDFAppAnnotationController::onGeometryRequested(PDFObjectReference annotation)
-{
-    requestGeometry(annotation);
-}
-
-void PDFAppAnnotationController::onCopyToPagesRequested()
-{
-    requestCopyToPages();
 }
 
 void PDFAppAnnotationController::onCreationRequestedQueued(const PDFAnnotationCreationRequest& request)

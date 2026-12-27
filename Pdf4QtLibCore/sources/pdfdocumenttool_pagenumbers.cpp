@@ -546,8 +546,6 @@ PDFDocumentToolPageNumberPlacement PDFDocumentToolPageNumbers::computePlacement(
     using Anchor = PDFContentAppenderLinePlacement::HorizontalAnchor;
 
     PDFDocumentToolPageNumberPlacement placement;
-    placement.pageIndex = pageIndex;
-    placement.number = number;
     placement.text = formatNumber(settings.format, settings.style, number, total);
     if (!page)
     {
@@ -648,7 +646,6 @@ PDFDocumentToolPageNumberPlacement PDFDocumentToolPageNumbers::computePlacement(
 PDFDocumentToolPageNumberPlacement PDFDocumentToolPageNumbers::getPlacement(const PDFDocument* document, const QVariantMap& parameters, PDFInteger pageIndex)
 {
     PDFDocumentToolPageNumberPlacement invalid;
-    invalid.pageIndex = pageIndex;
     if (!document || pageIndex < 0 || size_t(pageIndex) >= document->getCatalog()->getPageCount())
     {
         return invalid;
@@ -941,7 +938,7 @@ PDFDocumentToolResult PDFDocumentToolPageNumbers::execute(const PDFDocumentToolC
 
     if (progress)
     {
-        progress->start(pages.size(), ProgressStartupInfo());
+        progress->start(pages.size());
     }
 
     // Bound of the work: one add per selected page (at most the pages of the document), in ascending order

@@ -286,9 +286,6 @@ Q_SIGNALS:
     /// The detection started, ended, or its polled progress changed
     void detectionStateChanged();
 
-    /// The message of the status bar changed (showMessage)
-    void messageChanged();
-
 protected:
     virtual void retire() override;
 

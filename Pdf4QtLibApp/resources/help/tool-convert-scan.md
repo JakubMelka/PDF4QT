@@ -145,6 +145,7 @@ After an error the pages scanned so far stay in the tool. **Try Again** scans on
 | *The scanner service of Windows is not running* | Start the service named in the message in the services of Windows, then reload the devices |
 | *This scanner cannot be used* | It works only with the program of its manufacturer. Scan with that program, save the pages as pictures and use [Images to PDF](/help/tool-convert-images-to-pdf) |
 | *Scanning needs the SANE library* (Linux) | Install the package `libsane1` (Debian, Ubuntu, Linux Mint), `sane-backends` (Fedora, openSUSE) or `sane` (Arch Linux), then click **Try Again** |
+| The scanner works in other programs, but PDF4QT installed from Flatpak does not find it (Linux) | PDF4QT from Flatpak uses only the drivers in its package, never those installed in the system. Most scanners work with them, also in the network. When yours needs a driver of its manufacturer, use the AppImage of PDF4QT |
 | *Scanning is not available on this system* | This version cannot use a scanner here. Scan with another program and use [Images to PDF](/help/tool-convert-images-to-pdf) |
 | *The scanned page cannot be read* | Try again, or choose another resolution or mode |
 | *The scanned page is too large* | Choose a lower resolution or a smaller paper, then scan again |

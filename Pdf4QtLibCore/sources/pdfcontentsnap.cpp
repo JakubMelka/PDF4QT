@@ -513,8 +513,6 @@ public:
         return isTolerance && (m_options.isSnapToObjects || isGrid() || m_options.isSnapToGuides);
     }
 
-    PDFReal getTolerance() const { return m_options.tolerance; }
-
     bool isGrid() const { return m_options.isSnapToGrid && std::isfinite(m_options.gridSpacing) && m_options.gridSpacing > 0.0 && std::isfinite(m_options.gridOrigin.x()) && std::isfinite(m_options.gridOrigin.y()); }
 
     bool isExcluded(PDFContentNodeId node) const { return m_options.excludedNodes.count(node) > 0; }

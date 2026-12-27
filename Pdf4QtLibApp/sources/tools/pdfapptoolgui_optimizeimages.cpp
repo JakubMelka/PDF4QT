@@ -390,11 +390,6 @@ bool PDFAppToolGUIOptimizeImages::isExcluded(const PDFDocumentImageList::Key& ke
     return PDFAppToolGUIOptimizeImagesHelper::contains(getExcludedKeys(), key);
 }
 
-bool PDFAppToolGUIOptimizeImages::hasOverride(const PDFDocumentImageList::Key& key) const
-{
-    return PDFAppToolGUIOptimizeImagesHelper::contains(getOverrideKeys(), key);
-}
-
 bool PDFAppToolGUIOptimizeImages::isChangeable(const PDFDocumentImageList::Item& item) const
 {
     // R4-8: an inline image is never changed; Grayscale converts only the color images (R4-5)
@@ -642,7 +637,6 @@ void PDFAppToolGUIOptimizeImages::startCollection()
     job.version = snapshot.version;
     job.control = std::make_shared<PDFAppToolImageCollectionControl>();
     m_collectionControl = job.control;
-    m_isCollecting = true;
 
     // Owner 2026-11-09: one asynchronous job may be QtConcurrent::run (its walk over the pages is
     // PDFExecutionPolicy); the watcher is a child of the GUI, its signal comes in the GUI thread
@@ -667,12 +661,10 @@ void PDFAppToolGUIOptimizeImages::onCollectionFinished()
     if (!document || collection.version != document->getVersion() || (m_collectionControl && m_collectionControl->isOperationCanceled()))
     {
         // A newer version is collected (onDocumentChanged starts it)
-        m_isCollecting = false;
         startCollection();
         return;
     }
 
-    m_isCollecting = false;
     m_list = collection.list;
     m_listVersion = collection.version;
 

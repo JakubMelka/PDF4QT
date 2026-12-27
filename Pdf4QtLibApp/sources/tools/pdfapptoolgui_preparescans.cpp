@@ -561,9 +561,6 @@ void PDFAppToolGUIPrepareScans::showMessage(const QString& text)
 
     m_message = text;
     updateStatusText();
-
-    // The last statement
-    Q_EMIT messageChanged();
 }
 
 bool PDFAppToolGUIPrepareScans::isDetectionPolled() const

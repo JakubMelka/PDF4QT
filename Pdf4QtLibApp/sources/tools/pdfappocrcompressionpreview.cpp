@@ -145,10 +145,9 @@ void PDFAppOcrCompressionComparison::clearImages()
     update();
 }
 
-void PDFAppOcrCompressionComparison::setMessage(const QString& message, bool isOverImages)
+void PDFAppOcrCompressionComparison::setMessage(const QString& message)
 {
     m_message = message;
-    m_isMessageOverImages = isOverImages;
     update();
 }
 
@@ -896,13 +895,13 @@ void PDFAppOcrCompressionPreviewDialog::onImagePreviewReady(quint64 request)
         if (m_shown.outcome.isDone())
         {
             m_comparison->setImages(m_shown.before, m_shown.after, m_shown.reduction);
-            m_comparison->setMessage(QString(), false);
+            m_comparison->setMessage(QString());
         }
         else
         {
             // An image above the bound, a page without an image: the reason instead of a picture
             m_comparison->clearImages();
-            m_comparison->setMessage(m_shown.outcome.reason, false);
+            m_comparison->setMessage(m_shown.outcome.reason);
         }
     }
     updateImageList();
@@ -994,7 +993,7 @@ void PDFAppOcrCompressionPreviewDialog::requestPreview()
         // The last images stay while the new ones are computed; the dialog stays usable
         if (m_comparison)
         {
-            m_comparison->setMessage(getComputingText(), true);
+            m_comparison->setMessage(getComputingText());
         }
     }
     else
@@ -1004,7 +1003,7 @@ void PDFAppOcrCompressionPreviewDialog::requestPreview()
         if (m_comparison)
         {
             m_comparison->clearImages();
-            m_comparison->setMessage(outcome.reason, false);
+            m_comparison->setMessage(outcome.reason);
         }
         updateImageList();
     }

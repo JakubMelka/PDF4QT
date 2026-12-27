@@ -30,6 +30,7 @@
 #include "ocraccessibilityclient.h"
 #include "ocrbatchscriptedjob.h"
 #include "ocrlanguagestestnetwork.h"
+#include "testocrengine.h"
 
 #include "pdfappcontext.h"
 #include "pdfappdocument.h"
@@ -436,7 +437,7 @@ private:
 
     static QByteArray join(const QStringList& problems) { return QByteArrayLiteral("\n") + problems.join(QLatin1Char('\n')).toLocal8Bit(); }
 
-    std::shared_ptr<pdf::PDFOCRTestEngineFactory> m_engine;
+    std::shared_ptr<pdftest::TestOcrEngineFactory> m_engine;
     std::atomic<int> m_allowedPages = 0;        ///< The pages the engine may finish
     std::atomic<int> m_finishedPages = 0;
     std::atomic<bool> m_isFailing = false;
@@ -450,7 +451,7 @@ void AppToolOcrAccessibilityTest::initTestCase()
     qputenv("PDF4QT_OCR_USER_DIRECTORY", m_temporaryDirectory.filePath(QStringLiteral("models-user")).toUtf8());
     qputenv("PDF4QT_OCR_DATA_DIRECTORY", m_temporaryDirectory.filePath(QStringLiteral("models-built-in")).toUtf8());
     pdf::PDFAppLocale::setUiLocale(pdf::PDFAppLocale::getDefaultUiLocale());
-    m_engine = std::make_shared<pdf::PDFOCRTestEngineFactory>();
+    m_engine = std::make_shared<pdftest::TestOcrEngineFactory>();
 }
 
 void AppToolOcrAccessibilityTest::cleanupTestCase()
@@ -499,7 +500,7 @@ void AppToolOcrAccessibilityTest::init()
 void AppToolOcrAccessibilityTest::cleanup()
 {
     m_allowedPages = 1000000;
-    pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER));
+    pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER));
     pdf::PDFAppToolGUIOcrBatch::setJobFactory(pdf::PDFAppToolGUIOcrBatch::JobFactory());
 }
 
@@ -529,7 +530,7 @@ bool AppToolOcrAccessibilityTest::openOcr(AppToolShellFixture& fixture, int page
     // The test engine, one worker; the pass over the pages is over
     pdf::PDFOCRDocumentState* state = tool->workspace->getState();
     pdf::PDFOCRConfiguration configuration = state->getSession()->getConfiguration();
-    configuration.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+    configuration.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     configuration.languages = { QStringLiteral("eng") };
     configuration.workerCount = 1;
     configuration.detectBlankPages = false;

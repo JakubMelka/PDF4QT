@@ -75,7 +75,6 @@ public:
 
     /// The chosen format: the check mark of its rows and the text of the button
     void setFormat(const QByteArray& format);
-    const QByteArray& getFormat() const { return m_format; }
 
     /// More formats: ALL FORMATS in place of the common rows (until the menu closes)
     void showAllFormats();

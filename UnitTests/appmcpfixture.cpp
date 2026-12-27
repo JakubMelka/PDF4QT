@@ -214,7 +214,6 @@ pdf::PDFMcpCallRequest AppMcpFixture::createRequest(const QString& toolName, con
     }
     request.client.assistantKey = pdf::PDFMcpAssistantRegistry::createModernKey(keyToken, m_clientName, request.client.remoteAddress);
     request.id = pdf::PDFMcpRequestId::createInteger(1);
-    request.receivedAt = QDateTime::currentMSecsSinceEpoch();
     return request;
 }
 

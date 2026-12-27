@@ -30,6 +30,8 @@
 #include "pdfdeferreddeletion.h"
 #include "pdfpagedrawing.h"
 
+#include <QByteArray>
+#include <QImage>
 #include <QPointer>
 #include <QVariant>
 #include <QWidget>
@@ -38,17 +40,15 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <utility>
 #include <vector>
 
-class QAbstractButton;
 class QToolButton;
 
 namespace pdf
 {
 
-class PDFAppContext;
 class PDFAppFileDialogRequest;
-class PDFAppParagraph;
 class PDFAppToolCard;
 class PDFAppToolPanelBuilder;
 class PDFAppToolPanelPopup;
@@ -57,7 +57,6 @@ class PDFAppToolSectionHeader;
 class PDFColorSwatchRow;
 class PDFComboBox;
 class PDFCreatePCElementTool;
-class PDFDocument;
 class PDFDoubleSpinBox;
 class PDFDrawWidgetProxy;
 class PDFLabel;
@@ -141,15 +140,12 @@ public:
     PDFComboBox* getFontCombo() const { return m_fontCombo.data(); }
     PDFDoubleSpinBox* getFontSizeSpin() const { return m_fontSizeSpin.data(); }
     PDFColorSwatchRow* getTextColorRow() const { return m_textColorRow.data(); }
-    PDFLabel* getTextColorName() const { return m_textColorName.data(); }
     PDFSegmentedControl* getAlignmentControl() const { return m_alignmentControl.data(); }
     PDFDoubleSpinBox* getAngleSpin() const { return m_angleSpin.data(); }
     PDFColorSwatchRow* getPenColorRow() const { return m_penColorRow.data(); }
     PDFLabel* getPenColorName() const { return m_penColorName.data(); }
     PDFDoubleSpinBox* getPenWidthSpin() const { return m_penWidthSpin.data(); }
     PDFComboBox* getFillCombo() const { return m_fillCombo.data(); }
-    QWidget* getTextCard() const { return m_textCard.data(); }
-    QWidget* getPenCard() const { return m_penCard.data(); }
 
     /// The name of a color for the user ("Black", the names of the swatches; a custom color is its
     /// hexadecimal value)
@@ -216,7 +212,7 @@ private:
 /// implements it): a scene of the page content elements of Pdf4QtLibWidgets (PDFPageContentScene, the
 /// tools of pdfpagecontenteditortools as a drawing surface only - Edit Content is not designed, O32),
 /// the toolbar of its layout (Sign: the menu Draw of 11 elements, Arrange, Clear All; Sign by Hand: the
-/// buttons Text label, Freehand curve, SVG image…, Accept mark, Reject mark, Dot, the menus Shapes and
+/// buttons Text label, Freehand curve, Image…, Accept mark, Reject mark, Dot, the menus Shapes and
 /// Arrange, Clear All - Arrange by PDFPageContentElementManipulator), the list of the elements by pages
 /// in the left panel (in sync with the selection, a double click edits a text - the old dock Signature
 /// Toolbox, R6-24) and the style of the right panel (Pen color, Pen width, Fill, the font, the alignment,
@@ -256,7 +252,7 @@ public:
     {
         Text,
         FreehandCurve,
-        SvgImage,
+        Image,          ///< An SVG image or a picture (PNG, JPEG, ...) of a file
         AcceptMark,
         RejectMark,
         Dot,
@@ -293,10 +289,14 @@ public:
     static constexpr int ARRANGE_PANEL_WIDTH = 230;
     static constexpr int SHAPES_PANEL_WIDTH = 250;
 
-    /// Largest SVG image (PDFPageDrawing::MAXIMUM_SVG_SIZE, plan 7.2)
+    /// Largest SVG image (PDFPageDrawing::MAXIMUM_SVG_SIZE, plan 7.2) and picture
     static constexpr qint64 MAXIMUM_SVG_SIZE = PDFPageDrawing::MAXIMUM_SVG_SIZE;
+    static constexpr qint64 MAXIMUM_IMAGE_SIZE = PDFPageDrawing::MAXIMUM_IMAGE_SIZE;
 
-    explicit PDFAppToolDrawingPart(PDFAppContext* context, Layout layout, QObject* parent);
+    /// The longer side of a picture as the scene shows it (pixels); the document gets the whole picture
+    static constexpr int MAXIMUM_SHOWN_IMAGE_SIDE = 1600;
+
+    explicit PDFAppToolDrawingPart(Layout layout, QObject* parent);
     virtual ~PDFAppToolDrawingPart() override;
 
     Layout getLayout() const { return m_layout; }
@@ -345,8 +345,8 @@ public:
     /// Removes the elements (one Undo step); the parts follow from the event loop
     void removeElements(const std::set<PDFInteger>& ids);
 
-    /// Activates the creation tool of the kind (getKindUsage says how it is drawn). The SVG
-    /// image asks for its file first (chooseSvgImage).
+    /// Activates the creation tool of the kind (getKindUsage says how it is drawn). The image
+    /// asks for its file first (chooseImage).
     void startElement(ElementKind kind);
 
     /// The kind, whose creation tool is active, std::nullopt = none
@@ -366,14 +366,14 @@ public:
     /// clearSelection): "Esc ends Freehand curve", "Esc clears the selection", empty = nothing
     QString getEscapeHint() const;
 
-    /// The file dialog of an SVG image (A0: the file comes later from the event loop, one dialog at a
-    /// time) and its check (the size, the external references by PDFPageDrawing::isValid); a valid
-    /// image activates the tool placing it, a file, which is not used, says why (a message box), a
-    /// canceled dialog says nothing
-    void chooseSvgImage();
+    /// The file dialog of an image (A0: the file comes later from the event loop, one dialog at a
+    /// time) and its check (the size, the format by the bytes, the external references of an SVG image,
+    /// the pixels of a picture by PDFPageDrawing::isValid); a valid image activates the tool placing it,
+    /// a file, which is not used, says why (a message box), a canceled dialog says nothing
+    void chooseImage();
 
-    /// Uses the bytes of an SVG image (the check of chooseSvgImage); the tool placing it is active
-    bool startSvgImage(const QByteArray& data, QString* errorMessage);
+    /// Uses the bytes of an image (the check of chooseImage); the tool placing it is active
+    bool startImage(const QByteArray& data, QString* errorMessage);
 
     /// An operation of Arrange over the selected elements (one Undo step)
     void arrange(ArrangeOperation operation);
@@ -437,7 +437,6 @@ public:
     PDFAppToolPanelPopup* getArrangePanel() const { return m_arrangePanel.data(); }
     QToolButton* getClearButton() const { return m_clearButton.data(); }
     QToolButton* getElementButton(ElementKind kind) const;
-    PDFTileRow* getDrawRow(ElementKind kind) const;
     PDFTileRow* getArrangeRow(ArrangeOperation operation) const;
     PDFAppToolDrawingElementList* getElementList() const { return m_elementList.data(); }
     PDFAppToolDrawingStylePanel* getStylePanel() const { return m_stylePanel.data(); }
@@ -494,22 +493,29 @@ private:
     void applyDrawing(const PDFPageDrawing& drawing);
 
     /// The elements of the scene made of a drawing and back
-    static std::vector<std::unique_ptr<PDFPageContentElement>> createElements(const PDFPageDrawing& drawing);
+    std::vector<std::unique_ptr<PDFPageContentElement>> createElements(const PDFPageDrawing& drawing);
     static std::optional<PDFPageDrawing::Element> createDrawingElement(const PDFPageContentElement* element);
     static std::optional<ElementKind> getKindOfElement(const PDFPageContentElement* element);
 
     /// Applies the style of the next element to the creation tools
     void updateToolStyles();
 
-    /// The reason, why the chosen SVG image is not used (a message box; the last call of its caller)
-    void showSvgError(const QString& errorMessage);
+    /// The reason, why the chosen image is not used (a message box; the last call of its caller)
+    void showImageError(const QString& errorMessage);
 
-    /// The answer of the file dialog of chooseSvgImage (empty = canceled)
-    void onSvgFileChosen(const QString& filePath);
+    /// The answer of the file dialog of chooseImage (empty = canceled)
+    void onImageFileChosen(const QString& filePath);
 
-    /// Reads the SVG file (at most MAXIMUM_SVG_SIZE) and uses it by startSvgImage. \returns false and the reason, when
+    /// Reads the file (at most MAXIMUM_IMAGE_SIZE) and uses it by startImage. \returns false and the reason, when
     /// the file is not used
-    bool useSvgFile(const QString& filePath, QString* errorMessage);
+    bool useImageFile(const QString& filePath, QString* errorMessage);
+
+    /// The picture shown for the bytes of its file: decoded once, a step taken back gives the scene the same one
+    /// \returns a null image and the reason for a picture, which cannot be used
+    QImage getShownImage(const QByteArray& data, QString* errorMessage);
+
+    /// Creates the creation tool of the image m_imageData
+    PDFCreatePCElementTool* createImageTool();
 
     /// Changes the style of the selected elements by \p change (one Undo step)
     void changeSelectedStyle(int property, const QVariant& value);
@@ -534,7 +540,6 @@ private:
     void onProxyDestroyed();
     void onEditTextAccepted();
 
-    QPointer<PDFAppContext> m_context;
     Layout m_layout;
     PDFPageContentScene* m_scene = nullptr;     ///< Child object; the destructor detaches it and deletes it later (it may be inside of its own call)
     QPointer<PDFDrawWidgetProxy> m_proxy;
@@ -545,19 +550,19 @@ private:
     PDFPageDrawing m_lastWrittenDrawing;        ///< The value the part wrote into the model last (its identity)
     PDFPageDrawing::Style m_nextStyle;
     std::map<ElementKind, QPointer<PDFCreatePCElementTool>> m_tools;
-    QByteArray m_svgData;                       ///< The image of the SVG tool
+    QByteArray m_imageData;                     ///< The image of the image tool (an SVG image or a picture)
+    std::vector<std::pair<QByteArray, QImage>> m_shownImages;   ///< The pictures of the drawing: the bytes and what is shown (getShownImage)
     QPointer<PDFAppToolPanelPopup> m_drawPanel;
     QPointer<PDFAppToolPanelPopup> m_shapesPanel;
     QPointer<PDFAppToolPanelPopup> m_arrangePanel;
     QPointer<QToolButton> m_clearButton;
     std::map<ElementKind, QPointer<QToolButton>> m_elementButtons;
-    std::map<ElementKind, QPointer<PDFTileRow>> m_drawRows;
     std::map<ArrangeOperation, QPointer<PDFTileRow>> m_arrangeRows;
     QPointer<PDFAppToolDrawingElementList> m_elementList;
     QPointer<PDFAppToolDrawingStylePanel> m_stylePanel;
     QPointer<PDFAppToolDrawingHint> m_canvasHint;
     QPointer<QWidget> m_editDialog;             ///< The form of editText (new, deletes itself on close)
-    QPointer<PDFAppFileDialogRequest> m_fileRequest;    ///< The file dialog of an SVG image waiting for its answer (a child of the part, A0)
+    QPointer<PDFAppFileDialogRequest> m_fileRequest;    ///< The file dialog of an image waiting for its answer (a child of the part, A0)
     QString m_canvasHintText;
     bool m_isApplying = false;      ///< applyDrawing changes the scene: no step of the model
     bool m_isDetaching = false;     ///< detachFromView: the scene reports nothing

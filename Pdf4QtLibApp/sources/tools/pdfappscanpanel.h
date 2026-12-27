@@ -61,7 +61,6 @@ public:
 
     /// The offered resolutions in ascending order, empty = not known (nothing to step to)
     void setResolutions(const std::vector<int>& resolutions);
-    const std::vector<int>& getResolutions() const { return m_resolutions; }
 
     /// The resolution \p steps places from \p resolution (which need not be offered), within the list
     static int getNeighbor(const std::vector<int>& resolutions, int resolution, int steps);
@@ -95,7 +94,6 @@ public:
     virtual ~PDFAppScanPanel() override;
 
     void setDestination(const PDFAppScanDestination& destination);
-    const PDFAppScanDestination& getDestination() const { return m_destination; }
 
     /// A number typed into Resolution or Sheets and not confirmed yet becomes the setting (the scan starts from the
     /// toolbar or by its key, the field keeps the focus then). Slots of the workspace run.

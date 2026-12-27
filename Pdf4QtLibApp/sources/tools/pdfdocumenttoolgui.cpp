@@ -442,18 +442,6 @@ QString PDFDocumentToolGUI::getCancelText() const
     return QString();
 }
 
-void PDFDocumentToolGUI::closeOwnTab()
-{
-    // Cancel of the toolbar closes the own tab (PDFAppToolTabPage::onCloseRequested): the last
-    // statement, the slots may delete the shell and this GUI
-    PDFDocumentToolShell* shell = getShell();
-    const PDFAppToolHost* host = getHost();
-    if (shell && host && host->isOwnTab() && shell->getState() == PDFDocumentToolShell::State::Editing)
-    {
-        shell->cancel();
-    }
-}
-
 bool PDFDocumentToolGUI::isSingleOwnTab() const
 {
     return false;

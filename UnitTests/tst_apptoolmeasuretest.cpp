@@ -468,6 +468,7 @@ private slots:
     void presets();
     void presetDescription();
     void scaleRememberedForDocument();
+    void scaleFollowsRenamedDocument();
     void scaleFromDocument();
     void escapeOrder();
     void quitSaveAndCloseThenKeep();
@@ -1164,6 +1165,36 @@ void AppToolMeasureTest::scaleRememberedForDocument()
     QCOMPARE(gui->getScaleSource(), PDFAppToolGUIMeasure::ScaleSource::Session);
     QCOMPARE(gui->getScaleSubtitleLabel()->text(), QStringLiteral("Metric 1:50 · not remembered"));
     QCOMPARE(repository.findDocumentScale(pdf::PDFRepositoryHelper::normalizePath(filePath), pdf->getIdPart(0))->getName(), QStringLiteral("Metric 1:100"));
+}
+
+void AppToolMeasureTest::scaleFollowsRenamedDocument()
+{
+    // The file is renamed between two uses of the tool: the scale is remembered for the document, not for its name
+    AppToolShellFixture fixture;
+    const QString filePath = H::write(fixture.path(QStringLiteral("Identified.pdf")), false, 0);
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    QPointer<PDFDocumentToolShell> shell = H::open(fixture, filePath, &tab);
+    PDFAppToolGUIMeasure* gui = H::gui(shell);
+    QVERIFY(gui);
+    gui->setScale(H::metric100());
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getScaleSource(), PDFAppToolGUIMeasure::ScaleSource::Remembered);
+    shell->close();
+    AppToolShellFixture::settle();
+
+    // A copy beside the original starts with the default scale, the renamed original with the remembered one
+    const QString copyPath = fixture.path(QStringLiteral("Copy.pdf"));
+    QVERIFY(QFile::copy(filePath, copyPath));
+    gui = H::gui(H::open(fixture, copyPath));
+    QVERIFY(gui);
+    QCOMPARE(gui->getScaleSource(), PDFAppToolGUIMeasure::ScaleSource::Default);
+
+    const QString renamedPath = fixture.path(QStringLiteral("Renamed.pdf"));
+    QVERIFY(QFile::rename(filePath, renamedPath));
+    gui = H::gui(H::open(fixture, renamedPath));
+    QVERIFY(gui);
+    QCOMPARE(gui->getScaleSource(), PDFAppToolGUIMeasure::ScaleSource::Remembered);
+    QVERIFY(qAbs(gui->getScale().getScaleFactor() - 100.0) < 1e-9);
 }
 
 void AppToolMeasureTest::scaleFromDocument()

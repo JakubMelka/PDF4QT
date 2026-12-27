@@ -6,7 +6,7 @@
 - `PDFPrecompiledPageGenerator` → `PDFPrecompiledPage` - a replayable instruction list; the viewer caches it and plays it for fast repaints.
 - `PDFTransparencyRenderer` - full transparency groups, blend modes and spot colors, rasterized in software.
 - `PDFBLPainter` - a Blend2D `QPaintEngine`, an alternative backend.
-- Non-drawing consumers: text layout, the page content editor, the JavaScript scanner, image extraction.
+- Non-drawing consumers: text layout, the content tree of Edit Content, the JavaScript scanner, image extraction.
 
 A new operator or graphic feature goes into the processor first, then into each painter that needs it.
 
@@ -32,4 +32,4 @@ The installed ICC profiles (`PDFCMSManager::listExternalProfiles`): Windows by i
 
 ## Widget layer
 
-`PDFDrawSpaceController` lays the pages out in millimeters (zoom independent, block based), `PDFDrawWidgetProxy` maps that space to widget pixels, and `PDFAsynchronousPageCompiler` / `PDFAsynchronousTextLayoutCompiler` ([pdfcompiler.h](../Pdf4QtLibWidgets/sources/pdfcompiler.h)) compile pages on worker threads into a size-limited cache. Long operations honor `PDFOperationControl` for cancellation and report through `PDFProgress`. Thread fan-out is centralized in `PDFExecutionPolicy` ([pdfexecutionpolicy.h](../Pdf4QtLibCore/sources/pdfexecutionpolicy.h)), which leaves a thread to the canvas.
+`PDFDrawSpaceController` lays the pages out in millimeters (zoom independent, block based), `PDFDrawWidgetProxy` maps that space to widget pixels, and `PDFAsynchronousPageCompiler` / `PDFAsynchronousTextLayoutCompiler` ([pdfcompiler.h](../Pdf4QtLibWidgets/sources/pdfcompiler.h)) compile pages on worker threads into a size-limited cache. Long operations honor `PDFOperationControl` for cancellation and report through `PDFProgressSink`. Thread fan-out is centralized in `PDFExecutionPolicy` ([pdfexecutionpolicy.h](../Pdf4QtLibCore/sources/pdfexecutionpolicy.h)), which leaves a thread to the canvas.

@@ -84,8 +84,6 @@ public:
     /// Mode of the platform of the application
     static Mode getPlatformMode();
 
-    Mode getMode() const { return m_mode; }
-
     /// Sets the flags of the window (before it is shown); called again, when the
     /// native window has been created again (QEvent::WinIdChange)
     void initialize();

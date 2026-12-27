@@ -120,7 +120,6 @@ public:
         }
     }
 
-    bool isDone() const { return m_isDone; }
     int getAborts() const { return m_aborts; }
     int getRedirectsFollowed() const { return m_redirect; }
     qint64 getDelivered() const { return m_delivered; }

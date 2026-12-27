@@ -586,7 +586,7 @@ private:
 
         // The allocation limit of Qt is one value of the process (static): never written by a
         // worker (the write would race with the readers of it); the default of the process is
-        // the limit of the inputs (PDFAppToolInputLoader::IMAGE_ALLOCATION_LIMIT_MB), the pixel
+        // the limit of the inputs (PDFImagePageFactory::ALLOCATION_LIMIT_MB), the pixel
         // limit of the frame is checked before it is decoded
         if (page.source.pageIndex > 0 && !reader.jumpToImage(page.source.pageIndex))
         {

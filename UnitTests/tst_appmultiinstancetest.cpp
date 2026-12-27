@@ -1464,7 +1464,7 @@ void AppMultiInstanceTest::settingsFollowOtherInstance()
 
     const QJsonObject initialState = reader->state();
     const QString defaultTheme = initialState.value(QStringLiteral("theme")).toString();
-    QCOMPARE(initialState.value(QStringLiteral("language")).toString(), pdf::PDFSettingValues::languageEnglish());
+    QCOMPARE(initialState.value(QStringLiteral("language")).toString(), pdf::PDFSettingValues::languageAuto());
     const QString otherScheme = defaultTheme == QLatin1String("dark") ? QStringLiteral("light") : QStringLiteral("dark");
 
     // The color scheme
@@ -1499,7 +1499,7 @@ void AppMultiInstanceTest::settingsFollowOtherInstance()
     // instance are the defaults again, the settings of other sections stay
     QVERIFY(writer->call({ QStringLiteral("restore"), pdf::PDFSettingDefinitions::sectionGeneral() }).value(QStringLiteral("error")).toString().isEmpty());
     QTRY_COMPARE_WITH_TIMEOUT(reader->state().value(QStringLiteral("theme")).toString(), defaultTheme, MultiInstanceHelper::timeout(10000));
-    QTRY_COMPARE_WITH_TIMEOUT(reader->state().value(QStringLiteral("language")).toString(), pdf::PDFSettingValues::languageEnglish(), MultiInstanceHelper::timeout(10000));
+    QTRY_COMPARE_WITH_TIMEOUT(reader->state().value(QStringLiteral("language")).toString(), pdf::PDFSettingValues::languageAuto(), MultiInstanceHelper::timeout(10000));
     QCOMPARE(reader->mcp().value(QStringLiteral("edit")).toString(), pdf::PDFSettingValues::permissionDeny());
     QCOMPARE(reader->call({ QStringLiteral("action"), command }).value(QStringLiteral("shortcut")).toString(), keys);
 
@@ -2018,9 +2018,9 @@ void AppMultiInstanceTest::portableInstance()
     const QString later = first->call({ QStringLiteral("recent-open"), fixture.root.filePath(QStringLiteral("later.pdf")) }).value(QStringLiteral("path")).toString();
     QTRY_VERIFY_WITH_TIMEOUT(second->recentPaths().contains(later), MultiInstanceHelper::timeout(10000));
     QVERIFY(!second->recentPaths().contains(hidden));
-    QCOMPARE(second->state().value(QStringLiteral("language")).toString(), pdf::PDFSettingValues::languageEnglish());
+    QCOMPARE(second->state().value(QStringLiteral("language")).toString(), pdf::PDFSettingValues::languageAuto());
     QVERIFY(fixture.openDatabase());
-    QCOMPARE(fixture.settings().getString(pdf::PDFSettingKeys::appearanceLanguage()), pdf::PDFSettingValues::languageEnglish());
+    QCOMPARE(fixture.settings().getString(pdf::PDFSettingKeys::appearanceLanguage()), pdf::PDFSettingValues::languageAuto());
     for (const pdf::PDFRecentFile& file : fixture.recent().getFiles())
     {
         QVERIFY(file.path != hidden);

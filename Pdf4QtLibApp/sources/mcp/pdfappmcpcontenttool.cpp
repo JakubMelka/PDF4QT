@@ -770,11 +770,6 @@ QString PDFAppMcpContentTool::getPreviewMissingText()
     return QStringLiteral("The result of the operations cannot be shown to the user, so nothing was written.");
 }
 
-QString PDFAppMcpContentTool::getDataOmittedNote(qint64 megabytes)
-{
-    return getDataOmittedNote(megabytes, true);
-}
-
 QString PDFAppMcpContentTool::getDataOmittedNote(qint64 megabytes, bool isListing)
 {
     // The advice names a parameter of the mode of the call (T7 of the triage): apply refuses maximumObjects

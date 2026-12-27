@@ -442,19 +442,9 @@ QString PDFAppCertificateCreateDialog::getEmailError() const
     return m_emailError && !m_emailError->isHidden() ? m_emailError->text() : QString();
 }
 
-QString PDFAppCertificateCreateDialog::getOrganizationError() const
-{
-    return m_organizationError && !m_organizationError->isHidden() ? m_organizationError->text() : QString();
-}
-
 QString PDFAppCertificateCreateDialog::getRepeatError() const
 {
     return m_repeatError && !m_repeatError->isHidden() ? m_repeatError->text() : QString();
-}
-
-QString PDFAppCertificateCreateDialog::getCreateError() const
-{
-    return m_createError && !m_createError->isHidden() ? m_createError->text() : QString();
 }
 
 bool PDFAppCertificateCreateDialog::isFormValid() const

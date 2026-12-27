@@ -43,8 +43,6 @@ class PDFCMS;
 class PDFWidget;
 class PDFDocument;
 class PDFPageContentScene;
-class PDFEditedPageContentElement;
-class PDFPageContentElementEdited;
 class PDFPageContentElementRectangle;
 class PDFPageContentElementLine;
 class PDFPageContentElementDot;
@@ -119,7 +117,6 @@ public:
         Pt2
     };
 
-    virtual const PDFPageContentElementEdited* asElementEdited() const { return nullptr; }
     virtual const PDFPageContentElementRectangle* asElementRectangle() const { return nullptr; }
     virtual const PDFPageContentElementLine* asElementLine() const { return nullptr; }
     virtual const PDFPageContentElementDot* asElementDot() const { return nullptr ; }
@@ -338,16 +335,20 @@ public:
     const QByteArray& getContent() const;
     void setContent(const QByteArray& newContent);
 
+    /// Sets the bytes of the file of a picture and the picture shown for it, which the caller has decoded (its
+    /// checks, the orientation of EXIF, a size fit for the screen); the element never decodes the bytes itself
+    void setPicture(const QByteArray& content, const QImage& picture);
+
     const QRectF& getRectangle() const;
     void setRectangle(const QRectF& newRectangle);
 
-    const QSvgRenderer* getRenderer() const { return m_renderer.get(); }
     const QImage& getImage() const { return m_image; }
 
 private:
     QRectF m_rectangle;
     QByteArray m_content;
     QImage m_image;
+    bool m_isPicture = false;   ///< setPicture
     std::unique_ptr<QSvgRenderer> m_renderer;
 };
 
@@ -399,35 +400,6 @@ private:
     Qt::Alignment m_alignment = Qt::AlignCenter;
 };
 
-class PDF4QTLIBWIDGETSSHARED_EXPORT PDFPageContentElementEdited : public PDFPageContentElement
-{
-public:
-    PDFPageContentElementEdited(const PDFEditedPageContentElement* element);
-    virtual ~PDFPageContentElementEdited();
-
-    virtual PDFPageContentElementEdited* clone() const override;
-    virtual void drawPage(QPainter* painter,
-                          const PDFPageContentScene* scene,
-                          PDFInteger pageIndex,
-                          const PDFPrecompiledPage* compiledPage,
-                          PDFTextLayoutGetter& layoutGetter,
-                          const QTransform& pagePointToDevicePointMatrix,
-                          const PDFColorConvertor& convertor,
-                          QList<PDFRenderError>& errors) const override;
-    virtual uint getManipulationMode(const QPointF& point, PDFReal snapPointDistanceThreshold) const override;
-    virtual void performManipulation(uint mode, const QPointF& offset) override;
-    virtual QRectF getBoundingBox() const override;
-    virtual void setSize(QSizeF size) override;
-    virtual QString getDescription() const override;
-    virtual const PDFPageContentElementEdited* asElementEdited() const { return this; }
-
-    const PDFEditedPageContentElement* getElement() const { return m_element.get(); }
-    PDFEditedPageContentElement* getElement() { return m_element.get(); }
-
-private:
-    std::unique_ptr<PDFEditedPageContentElement> m_element;
-};
-
 class PDF4QTLIBWIDGETSSHARED_EXPORT PDFPageContentElementManipulator : public QObject
 {
     Q_OBJECT
@@ -457,11 +429,9 @@ public:
 
     enum SelectionMode
     {
-        NoUpdate = 0x0000,
         Clear    = 0x0001,  ///< Clears current selection
         Select   = 0x0002,  ///< Selects item
-        Deselect = 0x0004,  ///< Deselects item
-        Toggle   = 0x0008,  ///< Toggles selection of the item
+        Deselect = 0x0004   ///< Deselects item
     };
     Q_DECLARE_FLAGS(SelectionModes, SelectionMode)
 
@@ -479,13 +449,9 @@ public:
     /// Clear all selection, stop manipulation
     void reset();
 
-    void update(PDFInteger id, SelectionModes modes);
     void update(const std::set<PDFInteger>& ids, SelectionModes modes);
-    void select(PDFInteger id);
     void select(const std::set<PDFInteger>& ids);
-    void selectNew(PDFInteger id);
     void selectNew(const std::set<PDFInteger>& ids);
-    void deselect(PDFInteger id);
     void deselect(const std::set<PDFInteger>& ids);
     void selectAll();
     void deselectAll();
@@ -528,7 +494,6 @@ public:
 
 signals:
     void selectionChanged();
-    void stateChanged();
 
 private:
     void eraseSelectedElementById(PDFInteger id);
@@ -566,8 +531,6 @@ public:
     explicit PDFPageContentScene(QObject* parent);
     virtual ~PDFPageContentScene();
 
-    static constexpr PDFInteger INVALID_ELEMENT_ID = 0;
-
     /// Add new element to page content scene, scene
     /// takes ownership over the element.
     /// \param element Element
@@ -590,9 +553,6 @@ public:
     /// \param id Element id
     PDFPageContentElement* getElementById(PDFInteger id) const;
 
-    /// Clear whole scene - remove all page content elements
-    void clear();
-
     /// Returns true, if scene is empty
     bool isEmpty() const { return m_elements.empty(); }
 
@@ -608,19 +568,9 @@ public:
     /// Returns set of involved pages
     std::set<PDFInteger> getPageIndices() const;
 
-    std::map<PDFInteger, std::vector<const PDFPageContentElement*>> getElementsByPage() const;
-
-    /// Captures a full snapshot of the scene including current selection.
-    /// \return Move-only snapshot of the current scene state
-    SceneState captureState() const;
-
-    /// Restores the scene from a previously captured snapshot.
-    /// \param state Snapshot to be restored
+    /// Replaces the elements and the selection of the scene.
+    /// \param state New state of the scene
     void restoreState(SceneState state);
-
-    /// Returns bounding box of elements on page.
-    /// Include stroke extents when exporting graphics to an appearance stream.
-    QRectF getBoundingBox(PDFInteger pageIndex, bool includeStroke = false) const;
 
     /// Set selected items
     void setSelectedElementIds(const std::set<PDFInteger>& selectedElementIds);
@@ -648,7 +598,6 @@ public:
     virtual QString getTooltip() const override;
     virtual const std::optional<QCursor>& getCursor() const override;
     virtual int getInputPriority() const override;
-    virtual bool isPageContentDrawSuppressed() const;
 
     virtual void drawPage(QPainter* painter,
                           PDFInteger pageIndex,
@@ -669,8 +618,6 @@ public:
                       const PDFColorConvertor& convertor,
                       QList<PDFRenderError>& errors) const;
 
-    void setIsPageContentDrawSuppressed(bool newIsPageContentDrawSuppressed);
-
 signals:
     /// This signal is emitted when scene has changed (including graphics)
     void sceneChanged(bool graphicsOnly);
@@ -679,8 +626,6 @@ signals:
 
     /// Request to edit the elements
     void editElementRequest(const std::set<PDFInteger>& elements);
-
-    void sceneActiveStateChanged(bool activated);
 
 private:
 
@@ -723,15 +668,15 @@ private:
 
     /// Updates mouse cursor
     /// \param info Mouse event info
-    /// \param snapPointDistanceTreshold Snap point threshold
-    void updateMouseCursor(const MouseEventInfo& info, PDFReal snapPointDistanceThreshold);
+    /// \param snapPointDistanceThreshold Snap point threshold
+    /// \param keyboardModifiers Modifiers of the mouse event
+    void updateMouseCursor(const MouseEventInfo& info, PDFReal snapPointDistanceThreshold, Qt::KeyboardModifiers keyboardModifiers);
 
     /// Reaction on selection changed
     void onSelectionChanged();
 
     PDFInteger m_firstFreeId;
     bool m_isActive;
-    bool m_isPageContentDrawSuppressed;
     PDFWidget* m_widget;
     std::vector<std::unique_ptr<PDFPageContentElement>> m_elements;
     std::optional<QCursor> m_cursor;

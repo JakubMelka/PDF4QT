@@ -84,7 +84,6 @@ public:
     /// \param chosenValue The value with the check mark, std::nullopt = none
     void setRows(const std::vector<PDFAppScanMenuRow>& rows, std::optional<int> chosenValue);
     const std::vector<PDFAppScanMenuRow>& getRowData() const { return m_rowData; }
-    std::optional<int> getChosenValue() const { return m_chosenValue; }
 
     /// The row of the value, nullptr = none
     PDFTileRow* findRow(int value) const;

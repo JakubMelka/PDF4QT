@@ -1544,7 +1544,7 @@ PDFDocument PDFDocumentPageRemoval::run(PDFDocumentPageOperations::RemovalStatis
         return PDFDocument();
     }
 
-    // As PDFDocumentManipulator of the old PageMaster (owner answer Q8)
+    // As the old PageMaster (owner answer Q8)
     const PDFDictionaryBuilder catalog = getCatalog();
     m_statistics.structureTreeRemoved = catalog.hasKey("StructTreeRoot");
     m_statistics.threadsRemoved = catalog.hasKey("Threads");

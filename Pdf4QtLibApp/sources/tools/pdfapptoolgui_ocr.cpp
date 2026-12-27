@@ -350,6 +350,12 @@ bool PDFAppToolGUIOcr::ensureWorkspace()
     const PDFAppToolHost* host = getHost();
     const PDFInteger currentPage = host ? host->getCurrentPage() : -1;
     m_workspace->setCurrentPage(currentPage >= 0 ? currentPage : 0);
+
+    // A project, by which the document was opened (a double click on the project)
+    if (PDFAppOcrProjectPart* part = qobject_cast<PDFAppOcrProjectPart*>(m_connectedProject.data()))
+    {
+        part->openFile(PDFAppOcrProjectPart::takeRequestedFile(getDocument()));
+    }
     return true;
 }
 
@@ -428,7 +434,6 @@ QWidget* PDFAppToolGUIOcr::createRightPanel(QWidget* parent)
 PDFAppOcrToolParts PDFAppToolGUIOcr::createToolParts()
 {
     PDFAppOcrToolParts parts;
-    parts.gui = this;
     parts.workspace = m_workspace;
     parts.arbiter = m_workspace ? m_workspace->getArbiter() : nullptr;
     parts.canvas = m_canvasPart.data();

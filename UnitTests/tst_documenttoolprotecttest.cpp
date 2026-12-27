@@ -602,7 +602,7 @@ void DocumentToolProtectTest::removeLinksRefusals()
 
 void DocumentToolProtectTest::removeLinksOldCommandUnchanged()
 {
-    // PdfTool remove-external-links and the Editor: the annotations of the arrays of references
+    // PdfTool remove-external-links: the annotations of the arrays of references
     // only (a direct annotation stays, as before the tools of phase 2), the page tree flattened
     const pdf::PDFDocument document = ProtectTestHelper::read(ProtectTestHelper::createLinkDocument());
     const pdf::PDFDocumentLinkOperations::RemovalResult result = pdf::PDFDocumentLinkOperations::removeExternalLinkAnnotations(&document);

@@ -62,12 +62,10 @@ struct PDFStyleState
     bool enabled = true;        ///< State_Enabled
     bool hover = false;         ///< State_MouseOver of an enabled control
     bool pressed = false;       ///< State_Sunken of an enabled control
-    bool hasFocus = false;      ///< State_HasFocus
     bool focusVisible = false;  ///< Focus obtained by the keyboard, the focus ring is to be shown
     bool on = false;            ///< State_On
     bool partial = false;       ///< State_NoChange
     bool selected = false;      ///< State_Selected
-    bool active = true;         ///< State_Active
     bool rightToLeft = false;   ///< Layout direction of the option
 };
 

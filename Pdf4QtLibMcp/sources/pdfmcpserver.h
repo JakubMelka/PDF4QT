@@ -230,8 +230,6 @@ public:
     /// Configuration of the last run
     const PDFMcpServerConfig& getConfig() const { return m_config; }
 
-    PDFMcpHost* getHost() const { return m_host; }
-
     /// Publishes a new catalog (thread safe; atomic swap - the list_changed
     /// notifications are derived by the dispatcher from the difference)
     void publishCatalog(std::shared_ptr<const PDFMcpCatalog> catalog);

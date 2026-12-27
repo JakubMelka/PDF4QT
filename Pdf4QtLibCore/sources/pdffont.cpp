@@ -39,7 +39,6 @@
 #include <QFontDatabase>
 #include <QMutex>
 #include <QPainterPath>
-#include <QDataStream>
 
 #include <limits>
 #include <algorithm>
@@ -585,7 +584,6 @@ private:
     struct CallbackInfo
     {
         PDFSystemFontInfoStorage* storage = nullptr;
-        HDC hdc = nullptr;
         std::set<QString> usedFonts;
     };
 
@@ -1074,7 +1072,7 @@ PDFSystemFontInfoStorage::PDFSystemFontInfoStorage()
 
     HDC hdc = GetDC(NULL);
 
-    CallbackInfo callbackInfo{ this, hdc, std::set<QString>() };
+    CallbackInfo callbackInfo{ this, std::set<QString>() };
     EnumFontFamiliesEx(hdc, &logfont, &PDFSystemFontInfoStorage::enumerateFontProc, reinterpret_cast<LPARAM>(&callbackInfo), 0);
 
     ReleaseDC(NULL, hdc);
@@ -1472,19 +1470,14 @@ public:
 class PDFRealizedType3FontImpl : public IRealizedFontImpl
 {
 public:
-    explicit PDFRealizedType3FontImpl(PDFFontPointer parentFont, PDFReal pixelSize) : m_pixelSize(pixelSize), m_parentFont(parentFont) { }
+    explicit PDFRealizedType3FontImpl(PDFFontPointer parentFont) : m_parentFont(parentFont) { }
     virtual ~PDFRealizedType3FontImpl() override = default;
-
-    PDFReal getPixelSize() const { return m_pixelSize; }
 
     virtual void fillTextSequence(const QByteArray& byteArray, TextSequence& textSequence, PDFRenderErrorReporter* reporter) override;
     virtual bool isHorizontalWritingSystem() const override;
     virtual CharacterInfos getCharacterInfos() const override;
 
 private:
-    /// Pixel size of the font
-    PDFReal m_pixelSize = 0.0;
-
     /// Parent font
     PDFFontPointer m_parentFont;
 };
@@ -2287,11 +2280,6 @@ bool PDFRealizedFont::isHorizontalWritingSystem() const
     return m_impl->isHorizontalWritingSystem();
 }
 
-void PDFRealizedFont::dumpFontToTreeItem(ITreeFactory* treeFactory) const
-{
-    m_impl->dumpFontToTreeItem(treeFactory);
-}
-
 QString PDFRealizedFont::getPostScriptName() const
 {
     return m_impl->getPostScriptName();
@@ -2313,7 +2301,7 @@ PDFRealizedFontPointer PDFRealizedFont::createRealizedFont(PDFFontPointer font, 
 
     if (font->getFontType() == FontType::Type3)
     {
-        result.reset(new PDFRealizedFont(new PDFRealizedType3FontImpl(font, pixelSize)));
+        result.reset(new PDFRealizedFont(new PDFRealizedType3FontImpl(font)));
     }
     else
     {
@@ -2595,40 +2583,6 @@ QString PDFFontEncodingTextHelper::getText(const PDFFontEncodingTexts& encodingT
 
     const QChar character = encodingTexts.characters[code];
     return character.isNull() ? QString() : QString(character);
-}
-
-PDFEncodedText PDFFont::encodeText(const QString& text) const
-{
-    PDFEncodedText result;
-    result.isValid = true;
-
-    for (qsizetype i = 0, size = text.size(); i < size; ++i)
-    {
-        const QChar character = text[i];
-        char32_t codePoint = character.unicode();
-        QString sourceCharacter = character;
-
-        if (character.isHighSurrogate() && i + 1 < size && text[i + 1].isLowSurrogate())
-        {
-            codePoint = QChar::surrogateToUcs4(character, text[i + 1]);
-            sourceCharacter += text[i + 1];
-            ++i;
-        }
-
-        QByteArray encoded = encodeCharacter(codePoint);
-        if (!encoded.isEmpty())
-        {
-            result.encodedText.append(encoded);
-            result.errorString += "_";
-        }
-        else
-        {
-            result.isValid = false;
-            result.errorString += sourceCharacter;
-        }
-    }
-
-    return result;
 }
 
 PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, const PDFDocument* document)
@@ -3447,7 +3401,7 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
         case FontType::Type1:
         case FontType::MMType1:
         {
-            PDFType1Font* font = new PDFType1Font(fontType, qMove(fontId), qMove(cidSystemInfo), qMove(fontDescriptor), qMove(name), qMove(baseFont), firstChar, lastChar, qMove(widths), encoding, simpleFontEncodingTable, simpleFontToUnicodeTable, hasToUnicode, standardFont, glyphIndexArray, qMove(glyphNameArray));
+            PDFType1Font* font = new PDFType1Font(fontType, qMove(fontId), qMove(cidSystemInfo), qMove(fontDescriptor), firstChar, lastChar, qMove(widths), encoding, simpleFontEncodingTable, simpleFontToUnicodeTable, hasToUnicode, standardFont, glyphIndexArray, qMove(glyphNameArray));
             PDFFontPointer fontPointer(font);
             font->setBaseEncoding(baseEncoding, isDifferencesGlyphName);
             if (hasToUnicode)
@@ -3463,7 +3417,7 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
 
         case FontType::TrueType:
         {
-            PDFTrueTypeFont* font = new PDFTrueTypeFont(qMove(cidSystemInfo), qMove(fontId), qMove(fontDescriptor), qMove(name), qMove(baseFont), firstChar, lastChar, qMove(widths), encoding, simpleFontEncodingTable, simpleFontToUnicodeTable, hasToUnicode, standardFont, glyphIndexArray, qMove(glyphNameArray));
+            PDFTrueTypeFont* font = new PDFTrueTypeFont(qMove(cidSystemInfo), qMove(fontId), qMove(fontDescriptor), firstChar, lastChar, qMove(widths), encoding, simpleFontEncodingTable, simpleFontToUnicodeTable, hasToUnicode, standardFont, glyphIndexArray, qMove(glyphNameArray));
             PDFFontPointer fontPointer(font);
             font->setBaseEncoding(baseEncoding, isDifferencesGlyphName);
             if (hasToUnicode)
@@ -3490,8 +3444,6 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
 PDFSimpleFont::PDFSimpleFont(CIDSystemInfo cidSystemInfo,
                              QByteArray fontId,
                              FontDescriptor fontDescriptor,
-                             QByteArray name,
-                             QByteArray baseFont,
                              PDFInteger firstChar,
                              PDFInteger lastChar,
                              std::vector<PDFReal> widths,
@@ -3503,8 +3455,6 @@ PDFSimpleFont::PDFSimpleFont(CIDSystemInfo cidSystemInfo,
                              GlyphIndices glyphIndices,
                              GlyphNames glyphNames) :
     PDFFont(qMove(cidSystemInfo), qMove(fontId), qMove(fontDescriptor)),
-    m_name(qMove(name)),
-    m_baseFont(qMove(baseFont)),
     m_firstChar(firstChar),
     m_lastChar(lastChar),
     m_widths(qMove(widths)),
@@ -3704,8 +3654,6 @@ PDFType1Font::PDFType1Font(FontType fontType,
                            QByteArray fontId,
                            CIDSystemInfo cidSystemInfo,
                            FontDescriptor fontDescriptor,
-                           QByteArray name,
-                           QByteArray baseFont,
                            PDFInteger firstChar,
                            PDFInteger lastChar,
                            std::vector<PDFReal> widths,
@@ -3716,7 +3664,7 @@ PDFType1Font::PDFType1Font(FontType fontType,
                            StandardFontType standardFontType,
                            GlyphIndices glyphIndices,
                            GlyphNames glyphNames) :
-    PDFSimpleFont(qMove(cidSystemInfo), qMove(fontId), qMove(fontDescriptor), qMove(name), qMove(baseFont), firstChar, lastChar, qMove(widths), encodingType, encoding, toUnicode, hasToUnicode, standardFontType, glyphIndices, qMove(glyphNames)),
+    PDFSimpleFont(qMove(cidSystemInfo), qMove(fontId), qMove(fontDescriptor), firstChar, lastChar, qMove(widths), encodingType, encoding, toUnicode, hasToUnicode, standardFontType, glyphIndices, qMove(glyphNames)),
     m_fontType(fontType)
 {
 
@@ -4362,82 +4310,6 @@ PDFFontCMap PDFFontCMap::createFromData(const QByteArray& data)
     return result;
 }
 
-QByteArray PDFFontCMap::serialize() const
-{
-    QByteArray result;
-
-    {
-        QDataStream stream(&result, QIODevice::WriteOnly);
-        stream << m_maxKeyLength;
-        stream << m_vertical;
-        stream << m_unicodeEncoded;
-        stream << m_entries.size();
-        for (const Entry& entry : m_entries)
-        {
-            stream << entry.from;
-            stream << entry.to;
-            stream << entry.byteCount;
-            stream << entry.cid;
-        }
-        stream << m_textEntries.size();
-        for (const TextEntry& textEntry : m_textEntries)
-        {
-            stream << textEntry.code;
-            stream << textEntry.byteCount;
-            stream << textEntry.text;
-        }
-    }
-
-    return qCompress(result, 9);
-}
-
-PDFFontCMap PDFFontCMap::deserialize(const QByteArray& byteArray)
-{
-    PDFFontCMap result;
-    QByteArray decompressed = qUncompress(byteArray);
-    QDataStream stream(&decompressed, QIODevice::ReadOnly);
-    stream >> result.m_maxKeyLength;
-    stream >> result.m_vertical;
-    stream >> result.m_unicodeEncoded;
-
-    Entries::size_type size = 0;
-    stream >> size;
-    result.m_entries.reserve(size);
-    for (Entries::size_type i = 0; i < size; ++i)
-    {
-        Entry entry;
-        stream >> entry.from;
-        stream >> entry.to;
-        stream >> entry.byteCount;
-        stream >> entry.cid;
-        result.m_entries.push_back(entry);
-    }
-
-    // The texts of more code units (absent in the data of an older serialization)
-    TextEntries::size_type textSize = 0;
-    if (!stream.atEnd())
-    {
-        stream >> textSize;
-    }
-    for (TextEntries::size_type i = 0; i < textSize && i < MAXIMUM_TO_UNICODE_TEXT_COUNT && stream.status() == QDataStream::Ok; ++i)
-    {
-        TextEntry textEntry;
-        stream >> textEntry.code;
-        stream >> textEntry.byteCount;
-        stream >> textEntry.text;
-        if (stream.status() == QDataStream::Ok && textEntry.text.size() <= MAXIMUM_TO_UNICODE_TEXT_LENGTH)
-        {
-            result.m_textEntries.push_back(qMove(textEntry));
-        }
-    }
-    std::stable_sort(result.m_textEntries.begin(), result.m_textEntries.end());
-
-    // The lookups are not serialized: they are made of the entries and the texts again
-    result.initializeLookup();
-
-    return result;
-}
-
 std::vector<CID> PDFFontCMap::interpret(const QByteArray& byteArray) const
 {
     std::vector<CID> result;
@@ -4495,36 +4367,6 @@ std::vector<PDFFontCMap::MappedCode> PDFFontCMap::interpretWithCode(const QByteA
     return result;
 }
 
-QByteArray PDFFontCMap::encode(CID cid) const
-{
-    QByteArray byteArray;
-
-    for (const auto& entry : m_entries)
-    {
-        // Entry maps codes [from, to] to CIDs [cid, cid + (to - from)]
-        unsigned int minPossibleValue = entry.cid;
-        unsigned int maxPossibleValue = entry.cid + (entry.to - entry.from);
-
-        if (cid >= minPossibleValue && cid <= maxPossibleValue)
-        {
-            // Calculate the original value from cid
-            unsigned int value = cid - entry.cid + entry.from;
-
-            byteArray.reserve(entry.byteCount);
-
-            // Construct byte array for this value based on the entry's byteCount
-            for (int i = entry.byteCount - 1; i >= 0; --i)
-            {
-                byteArray.append(static_cast<char>((value >> (8 * i)) & 0xFF));
-            }
-
-            break;
-        }
-    }
-
-    return byteArray;
-}
-
 QChar PDFFontCMap::getToUnicode(CID cid) const
 {
     return getToUnicode(cid, 0);
@@ -4570,29 +4412,6 @@ QString PDFFontCMap::getToUnicodeText(unsigned int code, unsigned int byteCount)
 
     const QChar character = getToUnicode(code, byteCount);
     return character.isNull() ? QString() : QString(character);
-}
-
-CID PDFFontCMap::getFromUnicode(QChar character) const
-{
-    if (!character.isNull())
-    {
-        char16_t ucs4 = character.unicode();
-        const CID unicodeCID = ucs4;
-
-        for (const Entry& entry : m_entries)
-        {
-            const CID minUnicodeCID = entry.cid;
-            const CID maxUnicodeCID = (entry.to - entry.from) + entry.cid;
-
-            if (unicodeCID >= minUnicodeCID && unicodeCID <= maxUnicodeCID)
-            {
-                const CID cid = unicodeCID + entry.from - entry.cid;
-                return cid;
-            }
-        }
-    }
-
-    return CID();
 }
 
 QChar PDFFontCMap::getUnicodeFromCode(unsigned int code) const
@@ -4780,64 +4599,6 @@ PDFFontCMap::Entries PDFFontCMap::optimize(const PDFFontCMap::Entries& entries)
 
     result.shrink_to_fit();
     return result;
-}
-
-PDFFontCMapRepository* PDFFontCMapRepository::getInstance()
-{
-    static PDFFontCMapRepository repository;
-    return &repository;
-}
-
-void PDFFontCMapRepository::saveToFile(const QString& fileName) const
-{
-    QFile file(fileName);
-    if (file.open(QFile::WriteOnly | QFile::Truncate))
-    {
-        size_t size = m_cmaps.size();
-
-        {
-            QDataStream stream(&file);
-            stream << size;
-            for (const auto& item : m_cmaps)
-            {
-                stream << item.first;
-                stream << item.second;
-            }
-        }
-
-        file.close();
-    }
-}
-
-bool PDFFontCMapRepository::loadFromFile(const QString& fileName)
-{
-    QFile file(fileName);
-    if (file.open(QFile::ReadOnly))
-    {
-        {
-            QDataStream stream(&file);
-            size_t size = 0;
-            stream >> size;
-            for (size_t i = 0; i < size; ++i)
-            {
-                QByteArray key;
-                QByteArray value;
-                stream >> key;
-                stream >> value;
-                m_cmaps[qMove(key)] = qMove(value);
-            }
-        }
-
-        file.close();
-        return true;
-    }
-
-    return false;
-}
-
-PDFFontCMapRepository::PDFFontCMapRepository()
-{
-
 }
 
 /// Repository of CID to unicode mappings of the predefined Adobe character collections.
@@ -5241,18 +5002,6 @@ CharacterInfos PDFRealizedType3FontImpl::getCharacterInfos() const
     }
 
     return result;
-}
-
-QByteArray PDFSystemFont::getFontData(const QByteArray& fontName)
-{
-    const PDFSystemFontInfoStorage* storage = PDFSystemFontInfoStorage::getInstance();
-
-    CIDSystemInfo systemInfo;
-    PDFRenderErrorReporterDummy reporter;
-    FontDescriptor descriptor;
-    descriptor.fontName = fontName;
-
-    return storage->loadFont(&systemInfo, &descriptor, StandardFontType::Invalid, &reporter).data;
 }
 
 }   // namespace pdf

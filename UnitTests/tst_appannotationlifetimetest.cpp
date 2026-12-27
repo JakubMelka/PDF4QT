@@ -129,13 +129,11 @@ public:
         m_mode(mode)
     {
         qApp->installEventFilter(this);
-        s_current = this;
     }
 
     virtual ~AnnotationLifetimeRecorder() override
     {
         qApp->removeEventFilter(this);
-        s_current = nullptr;
     }
 
     /// Sites, where the victim is deleted by deleteLater instead of synchronously
@@ -158,9 +156,6 @@ public:
         return false;
     }
 
-    /// The recorder of the running scenario (nullptr without one)
-    static AnnotationLifetimeRecorder* getCurrent() { return s_current; }
-
     void setTarget(const Site& site, std::function<bool(bool)> action)
     {
         m_target = site;
@@ -169,7 +164,6 @@ public:
 
     void setStep(int step) { m_step = step; }
     bool isFired() const { return m_isFired; }
-    bool isStopped() const { return m_isStopped; }
     const std::vector<Site>& getSites() const { return m_sites; }
 
     /// Stops the recording (the end of the scenario, the fixture is destroyed)
@@ -329,7 +323,6 @@ private:
     bool m_isStopped = false;
     Site m_target;
     std::function<bool(bool)> m_action;
-    static inline AnnotationLifetimeRecorder* s_current = nullptr;
     std::vector<Site> m_sites;
     QSet<QString> m_seen;
     QHash<QObject*, QPointer<QObject>> m_hooked;

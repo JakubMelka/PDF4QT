@@ -68,9 +68,6 @@ public:
     /// Shows the view of the inspector (a new set of the opened references); null = an empty tree
     void setInspector(std::shared_ptr<const PDFObjectInspector> inspector, PDFObjectInspectorView view);
 
-    const std::shared_ptr<const PDFObjectInspector>& getInspector() const { return m_inspector; }
-    PDFObjectInspectorView getView() const { return m_view; }
-
     /// The node of a row, nullptr for an invalid index
     const PDFObjectInspectorNode* getNode(const QModelIndex& index) const;
 
@@ -80,7 +77,6 @@ public:
 
     /// Number of the roots of the view and of the roots loaded
     qint64 getRootCount() const { return m_rootCount; }
-    int getLoadedRootCount() const { return int(m_roots.size()); }
 
     /// The text of a row of a node ("/Root 1 0 R  Dictionary [6 items]")
     /// \param inspector The inspector (the description of a container, the syntax of a value)

@@ -5,23 +5,46 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <name>PDF4QT</name>
-  <summary>Open Source PDF Editor</summary>
+  <summary>View, edit and sign PDF documents</summary>
   <description>
     <p>
-      Unleash the power of PDF4QT: Your go-to open source PDF editor. Beyond its capabilities in encryption, optimization, advanced annotations, editing, and signing, PDF4QT offers an extensive range of features to enhance your PDF experience. With intuitive PDF viewing/editing applications and a handy command-line tool, PDF4QT streamlines your PDF interactions. Discover its vast potential today.
+      PDF4QT is one application for the whole work with PDF documents: you read, fill in, edit, sign, compare and convert them in the tabs of one window. Documents are processed on your computer, no account is needed.
+    </p>
+    <ul>
+      <li>Read documents: search with regular expressions, layers, attachments, reading aloud, light and dark theme</li>
+      <li>Fill in forms, add notes, highlights, drawings and stamps</li>
+      <li>Edit the content of pages: text, images and vector graphics</li>
+      <li>Merge, split, rotate, crop and rearrange pages, also from several documents at once</li>
+      <li>Recognize the text of scanned pages (OCR), scan paper pages to PDF, convert images to PDF and pages to images</li>
+      <li>Sign documents digitally or by hand and verify signatures</li>
+      <li>Encrypt documents, redact content and remove hidden data before you share them</li>
+      <li>Compress and optimize documents, compare two versions, check colors and inks before printing</li>
+      <li>Optionally, let AI assistants work with the open documents through a local MCP server, within the permissions you give</li>
+    </ul>
+    <p>
+      The package also contains PdfTool, a command line tool for the automated processing of documents.
     </p>
   </description>
   <categories>
     <category>Office</category>
     <category>Utility</category>
   </categories>
-  <developer_name>Jakub Melka</developer_name>
+  <developer id="io.github.jakubmelka">
+    <name>Jakub Melka</name>
+  </developer>
   <url type="homepage">https://jakubmelka.github.io/</url>
   <url type="bugtracker">https://github.com/JakubMelka/PDF4QT/issues</url>
   <url type="help">https://github.com/JakubMelka/PDF4QT/discussions</url>
   <update_contact>Mgr.Jakub.Melka_AT_gmail.com</update_contact>
   <content_rating type="oars-1.1"/>
   <launchable type="desktop-id">io.github.JakubMelka.Pdf4qt.desktop</launchable>
+  <provides>
+    <binary>PDF4QT</binary>
+    <binary>PdfTool</binary>
+    <mediatype>application/pdf</mediatype>
+    <mediatype>application/x-pdf-assembly</mediatype>
+    <mediatype>application/x-ocr-project</mediatype>
+  </provides>
   <releases>
     <release version="1.7.2.0" date="2026-12-13">
       <description>
@@ -371,13 +394,4 @@
       </description>
     </release>
   </releases>
-  <screenshots>
-    <screenshot type="default"><caption>Edit content of PDF documents</caption><image>https://jakubmelka.github.io/assets/flatpak/profi-editor.png</image></screenshot>
-	<screenshot><caption>Browse PDF files easily and efficiently</caption><image>https://jakubmelka.github.io/assets/flatpak/profi-default.png</image></screenshot>
-    <screenshot><caption>Utilize the 'magnifying glass' feature to zoom in on specific sections of the page</caption><image>https://jakubmelka.github.io/assets/flatpak/profi-magnifier.png</image></screenshot>
-    <screenshot><caption>Display statistics for various content types within the PDF file</caption><image>https://jakubmelka.github.io/assets/flatpak/profi-object-statistics.png</image></screenshot>
-    <screenshot><caption>View the document details</caption><image>https://jakubmelka.github.io/assets/flatpak/profi-properties.png</image></screenshot>
-    <screenshot><caption>List of add-ons available for the PDF editor</caption><image>https://jakubmelka.github.io/assets/flatpak/profi-addons.png</image></screenshot>
-	<screenshot><caption>Search PDF documents using regular expressions</caption><image>https://jakubmelka.github.io/assets/flatpak/profi-search-regex.png</image></screenshot>
-  </screenshots>
 </component>

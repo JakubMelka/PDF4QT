@@ -230,7 +230,7 @@ PDFDocumentToolResult PDFDocumentToolInkCoverage::measure(const PDFDocumentToolC
 
     if (progress)
     {
-        progress->start(pages.size(), ProgressStartupInfo());
+        progress->start(pages.size());
     }
 
     // The pages in parallel within the budget of the images (plan 4.5): a batch of pages, whose

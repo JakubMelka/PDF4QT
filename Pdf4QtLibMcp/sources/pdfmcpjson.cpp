@@ -210,7 +210,6 @@ private:
         {
             m_result->errorCode = code;
             m_result->errorMessage = QString::fromLatin1(message);
-            m_result->errorOffset = m_position;
             m_result->hasId = false;
             m_result->id = PDFMcpRequestId();
         }

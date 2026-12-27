@@ -42,11 +42,10 @@
 #include <QWidget>
 
 #include <map>
+#include <optional>
 #include <vector>
 
 class QAction;
-class QHBoxLayout;
-class QStackedLayout;
 class QStackedWidget;
 
 namespace pdf
@@ -57,6 +56,7 @@ class PDFAppCommandRegistry;
 class PDFAppCommentPopup;
 class PDFAppContext;
 class PDFAppDocument;
+class PDFAppDocumentInitialView;
 class PDFAppDocumentSidebar;
 class PDFAppDocumentTab;
 class PDFAppDocumentToolbar;
@@ -72,12 +72,12 @@ class PDFDocumentToolRenderContext;
 class PDFDrawWidgetProxy;
 class PDFSettingsRepository;
 class PDFModifiedDocument;
-class PDFProgress;
 class PDFToolManager;
 class PDFWidget;
 class PDFWidgetAnnotationManager;
 class PDFWidgetFormManager;
 class PDFWidgetTool;
+struct PDFViewColors;
 
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppInfoBarAction
 {
@@ -240,10 +240,9 @@ public:
     PDFWidgetAnnotationManager* getAnnotationManager() const { return m_annotationManager; }
     PDFWidgetFormManager* getFormManager() const { return m_formManager; }
     PDFCMSManager* getCMSManager() const { return m_cmsManager; }
-    PDFProgress* getProgress() const { return m_progress; }
 
-    /// Controller of the annotations (step 4): the commits of the engine, the
-    /// delegated user interface, the lock (nullptr only while the view is destroyed)
+    /// Controller of the annotations (step 4): the commits of the engine, its
+    /// requests for the user interface, the lock (nullptr only while the view is destroyed)
     PDFAppAnnotationController* getAnnotationController() const { return m_annotationController; }
 
     /// Form filling of the view (step 4, package D)
@@ -293,10 +292,6 @@ public:
     /// The document has page labels, which differ from the numbers of the pages
     bool hasPageLabels() const;
 
-    /// Radius of the circle of the magnifier (PDFMagnifierTool) of the setting
-    /// magnifier.size, which is its diameter (1234:164735); at least 1
-    static int getMagnifierRadius(int diameter);
-
     /// Page index of a text typed by the user: a page label of the document, or a
     /// number of the page from 1. std::nullopt for an unknown label or a number out of range.
     std::optional<PDFInteger> findPageIndex(const QString& text) const;
@@ -343,6 +338,10 @@ public:
     /// Sets the colors of the canvas from the theme (also called at a theme change)
     void updateViewColors();
 
+    /// The colors of a canvas by the theme (PDFDrawWidgetProxy::setViewColors): the document view and the
+    /// canvas of Compare Documents
+    static PDFViewColors getThemeViewColors();
+
     // ------------------------------------------------------------- commands
 
     /// Runs the command of the document tab (or of the window: Close tab, New tab).
@@ -370,11 +369,6 @@ public:
     /// the user are kept by the view (read again at a notification of the database,
     /// an unreadable database leaves the defaults) - shared by the toolbar and its panels.
     QString getCommandToolTip(const QString& commandId, bool isEmptyWithoutShortcut) const;
-
-    /// The same text for any place of a tool (the own tab of a tool has no view)
-    /// \param registry Commands of the application, may be null (empty text)
-    /// \param userShortcuts Shortcuts of the user (PDFAppCommandRegistry::UserShortcuts)
-    static QString formatCommandToolTip(const PDFAppCommandRegistry* registry, const QString& commandId, const std::map<QString, QString>& userShortcuts, bool isEmptyWithoutShortcut);
 
     /// The same text with another title of the command (\p title empty = the title of the command):
     /// Undo and Redo of a tool with the text of their step (getToolUndoTitle)
@@ -427,7 +421,10 @@ public:
     void setSidebarVisible(bool isVisible);
 
     /// Full screen (F11, Esc leaves it): the top bar of the window, the toolbar,
-    /// the sidebar and the status bar are hidden
+    /// the sidebar and the status bar are hidden and the document is presented: one page at
+    /// a time, fitted to the screen, on black, the keys of PDFAppDocumentCanvasKeys::getPresentationKeys
+    /// turn the pages. The layout, the zoom and the background come back at the end, the page of the
+    /// presentation stays; getViewState says the state below the presentation all the time.
     bool isFullScreen() const { return m_isFullScreen; }
     void setFullScreen(bool isFullScreen);
 
@@ -480,6 +477,11 @@ public:
     /// State of the view (Recent - package A stores it) and its application
     PDFAppViewState getViewState() const;
     void applyViewState(const PDFAppViewState& state);
+
+    /// Applies the first view, which the author has stored in the shown document (PDFAppDocumentInitialView):
+    /// the layout, the page and its zoom. Nothing, when the setting viewing.useDocumentPanel is off. The panel of
+    /// the document is chosen by the sidebar. A slot may delete the view.
+    void applyInitialView();
 
     /// Reads the settings of the application and applies them to the canvas
     /// (called at each change of the settings)
@@ -561,7 +563,6 @@ public:
     /// mode; the mode and setToolPageText end it.
     void setToolStatusItems(const QString& pageText, const QString& zoomText);
     bool hasToolStatusItems() const { return m_hasToolStatusItems; }
-    QString getToolZoomText() const { return m_toolZoomText; }
 
 Q_SIGNALS:
     /// The tool mode has been entered or left (also by itself: the document is gone, every
@@ -608,6 +609,7 @@ Q_SIGNALS:
 
 protected:
     virtual void resizeEvent(QResizeEvent* event) override;
+    virtual void keyPressEvent(QKeyEvent* event) override;
     virtual void hideEvent(QHideEvent* event) override;
     virtual bool eventFilter(QObject* watched, QEvent* event) override;
     virtual void changeEvent(QEvent* event) override;
@@ -646,8 +648,24 @@ private:
     struct PageAnchor
     {
         PDFInteger pageIndex = -1;
+        double left = 0.0;
         double top = 0.0;
-        double height = 0.0;
+        double height = 0.0;        ///< 0 = no place, the page goes to the top as at every movement to a page
+    };
+
+    /// The presentation of the full screen: what comes back at its end
+    struct Presentation
+    {
+        PDFAppViewState viewState;  ///< The layout and the zoom below the presentation
+        PageAnchor anchor;          ///< The page shown at the start and its place
+    };
+
+    /// The page kept in its place, while the canvas gets its size after the full screen (the size of the window
+    /// and of its parts changes later, in more steps); the first movement of the user ends it
+    struct KeptPage
+    {
+        PageAnchor anchor;
+        QSize canvasSize;
     };
 
     void onDocumentChanged(const pdf::PDFModifiedDocument& modified);
@@ -692,6 +710,17 @@ private:
     void layoutInfoBars();
     void connectTab();
     void leaveFullScreen();
+    void beginPresentation();
+    void endPresentation();
+    /// The scroll bars take no space beside the fitted page of the presentation; they come back, when the user
+    /// chooses another layout or zoom
+    void updatePresentationScrollBars();
+    void applyZoom(const PDFAppViewState& state);
+    PageAnchor capturePagePlace(PDFInteger pageIndex) const;
+    /// Goes to the page and puts it to its place; a receiver of the signals of the proxy may delete the view
+    void placePage(const PageAnchor& anchor);
+    void goToInitialPage(const PDFAppDocumentInitialView& initialView);
+    QSize getCanvasSize() const;
     void updateSidebarVisibility();
     void applySplitterSizes();
     void onSplitterMoved(int position, int index);
@@ -718,7 +747,6 @@ private:
     QPointer<PDFAppDocumentStatusBar> m_statusBar;
     QPointer<QAction> m_leaveFullScreenAction;
     PDFCMSManager* m_cmsManager = nullptr;
-    PDFProgress* m_progress = nullptr;
     PDFWidget* m_pdfWidget = nullptr;
     PDFWidgetAnnotationManager* m_annotationManager = nullptr;
     PDFWidgetFormManager* m_formManager = nullptr;
@@ -737,6 +765,8 @@ private:
     PDFAppViewLayout m_layout = PDFAppViewLayout::Continuous;
     bool m_isFirstPageRight = false;
     bool m_isFullScreen = false;
+    std::optional<Presentation> m_presentation;     ///< Set during the full screen
+    std::optional<KeptPage> m_keptPage;
     bool m_isDefaultViewApplied = false;
     bool m_isRestoringPageAnchor = false;     ///< The layout changes under the anchored page (no signals of the current page)
     bool m_isHandMode = true;

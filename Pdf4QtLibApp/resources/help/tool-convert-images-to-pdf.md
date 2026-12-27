@@ -66,9 +66,11 @@ The settings are the same for all pages. **Original size** and **Fit to image** 
 
 | Optimize | What it does |
 | --- | --- |
-| **Off** (default) | The images are stored without a loss, a JPEG with its own bytes |
+| **Off** (default) | The images are stored without a loss of quality |
 | **Prefer quality** | Large photos are reduced to 200 dpi, JPEG quality 80 |
 | **Minimum size** | 110 dpi, JPEG quality 60 – for e-mail |
+
+The hidden data of a photo – the place and the time it was taken, the phone – are not put into the PDF.
 
 ### Keyboard and mouse
 

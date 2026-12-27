@@ -67,8 +67,8 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRProject
     static constexpr const char* FORMAT_IDENTIFIER = "pdf4qt-ocr-project";
     static constexpr const char* FILE_EXTENSION = "pdf4qt-ocr";
 
-    /// The extension the tool Recognize Text of the new application SAVES (owner 2026-12-19: no
-    /// product name in it). It opens both this one and FILE_EXTENSION of the old Editor; the
+    /// The extension the tool Recognize Text SAVES (owner 2026-12-19: no
+    /// product name in it). It opens both this one and FILE_EXTENSION of the versions before 2.0; the
     /// format inside is the same - a project is recognized by FORMAT_IDENTIFIER, never by the
     /// name of its file.
     static constexpr const char* TOOL_FILE_EXTENSION = "ocrproj";
@@ -222,9 +222,6 @@ public:
         std::vector<PDFInteger> exportedPages;
         std::vector<PDFInteger> skippedPages;
 
-        /// Human readable descriptions of pages (physical number and label)
-        QStringList pageDescriptions;
-
         /// Human readable descriptions of the skipped pages with the reason
         /// ("page <physical number> (<label>): <reason>"), one item per item
         /// of skippedPages (EXPORT-02)
@@ -233,9 +230,6 @@ public:
         /// Human readable descriptions of the exported pages without text
         /// (state NoText), with the reason (EXPORT-02)
         QStringList noTextDescriptions;
-
-        /// Region order per page (human readable)
-        QStringList regionOrders;
 
         /// Number of exported words
         int wordCount = 0;

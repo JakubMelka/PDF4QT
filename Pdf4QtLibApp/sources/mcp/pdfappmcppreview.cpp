@@ -482,10 +482,9 @@ void PDFAppMcpPreviewBar::updateTexts()
     setMessage(m_summary.isEmpty() ? tr("%1 wants to add these").arg(m_clientName) : tr("%1 wants to add these · %2").arg(m_clientName, m_summary));
 }
 
-void PDFAppMcpPreviewBar::setContentPage(PDFInteger pageNumber, int position, int count)
+void PDFAppMcpPreviewBar::setContentPage(PDFInteger pageNumber, int count)
 {
     m_contentPageNumber = pageNumber;
-    m_contentPagePosition = position;
     m_contentPageCount = count;
     updateTexts();
 }

@@ -20,8 +20,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-"""Inventory of the entry points of nested event loops in Pdf4QtLibApp and Pdf4QtLibFluent (A0;
-the rule of CLAUDE.md: no nested event loop in App / Fluent).
+"""Inventory of the entry points of nested event loops in Pdf4QtLibApp, Pdf4QtLibFluent and
+Pdf4QtLibWidgets (A0; the rule of CLAUDE.md: no nested event loop).
 
 Usage (only the standard library; run it with python -I):
 
@@ -49,8 +49,7 @@ It lists, with the file and the line (comments and string literals are skipped):
   the text drags of QTextEdit / QPlainTextEdit), DocumentPropertiesW with DM_IN_PROMPT (the native properties
   of a printer) and QSessionManager::allowsInteraction of XSMP (a loop of Qt on X11) - each with a guard after
   the call;
-- INFO (with --all): a loop of Pdf4QtLibWidgets in a class, which the application uses (RR3-L5: reachable only
-  without PDFToolManager / PDFWidgetAnnotationManager::setUserInterfaceDelegated(true), which the script checks).
+- COVERED (with --all): a spin box, a calendar or a setMenu of an own class without the loop of Qt.
 
 The exit code is 1 with --strict, when an ENTRY is found (the integration of A0 requires none), else 0.
 
@@ -63,8 +62,7 @@ import os
 import re
 import sys
 
-LIBRARIES = ('Pdf4QtLibApp', 'Pdf4QtLibFluent')
-WIDGETS = 'Pdf4QtLibWidgets'
+LIBRARIES = ('Pdf4QtLibApp', 'Pdf4QtLibFluent', 'Pdf4QtLibWidgets')
 EXTENSIONS = ('.cpp', '.h')
 
 STATIC_DIALOGS = (
@@ -92,9 +90,7 @@ WRAPPERS = (
     (re.compile(r'\bsaveAndWait\s*\('), 'saveAndWait (QEventLoop)'),
 )
 
-# The exec calls of Pdf4QtLibWidgets (INFO rows: a receiver variable)
-EXEC_CALL = re.compile(r'([A-Za-z_]\w*)\s*(?:\(\s*\))?\s*(?:->|\.)\s*exec\s*\(')
-# App / Fluent: every exec token, whatever its receiver (a variable, a cast, a findChild, an element, this, a base
+# Every exec token, whatever its receiver (a variable, a cast, a findChild, an element, this, a base
 # class, the static QMenu::exec); only a function definition / declaration and a QDrag receiver are not an entry
 EXEC_TOKEN = re.compile(r'\bexec\s*\(')
 QEVENTLOOP_TOKEN = re.compile(r'\bQEventLoop\b')
@@ -495,42 +491,6 @@ def scan(root):
             else:
                 entries.append(Entry('ENTRY', path, line, 'QCalendarWidget (month menu, year spin box)', '{} : {} (no HAS_OWN_MONTH_MENU / HAS_OWN_YEAR_EDITOR)'.format(class_name, base)))
 
-    entries.extend(scan_widgets(root, sources))
-    return entries
-
-
-def scan_widgets(root, app_sources):
-    """RR3-L5: the loops of Pdf4QtLibWidgets in the classes, which App / Fluent use"""
-    entries = []
-    widgets_sources = {}
-    for path in collect_files(root, WIDGETS):
-        with open(path, encoding='utf-8', errors='replace') as file:
-            widgets_sources[os.path.relpath(path, root).replace('\\', '/')] = strip_code(file.read())
-
-    all_app_code = '\n'.join(app_sources.values())
-    delegated = len(re.findall(r'setUserInterfaceDelegated\s*\(\s*true\s*\)', all_app_code))
-
-    for path, code in widgets_sources.items():
-        if not path.endswith('.cpp'):
-            continue
-        header = header_of(widgets_sources, path)
-        loops = []
-        for match in EXEC_CALL.finditer(code):
-            type_name = declared_type(code, match.group(1), header)
-            if type_name != 'QDrag':
-                loops.append((match.start(), 'exec of ' + (type_name or match.group(1))))
-        for regex, kind in STATIC_DIALOGS:
-            for match in regex.finditer(code):
-                loops.append((match.start(), kind))
-        for offset, kind in loops:
-            functions = list(FUNCTION_DEFINITION.finditer(code, 0, offset))
-            class_name = functions[-1].group(1) if functions else ''
-            method = functions[-1].group(2) if functions else ''
-            if class_name and re.search(r'\b' + re.escape(class_name) + r'\b', all_app_code):
-                note = 'the class is used by App / Fluent'
-                if class_name == 'PDFWidgetAnnotationManager' or path.endswith('pdfadvancedtools.cpp'):
-                    note += '; setUserInterfaceDelegated(true) called {} times in App'.format(delegated)
-                entries.append(Entry('INFO', path, line_of(code, offset), 'Widgets loop: ' + kind, '{}::{} - {}'.format(class_name, method, note)))
     return entries
 
 
@@ -578,10 +538,10 @@ def self_test(probe_root):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Entry points of nested event loops in Pdf4QtLibApp and Pdf4QtLibFluent (A0)')
+    parser = argparse.ArgumentParser(description='Entry points of nested event loops in Pdf4QtLibApp, Pdf4QtLibFluent and Pdf4QtLibWidgets (A0)')
     parser.add_argument('--root', default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), help='the working copy')
     parser.add_argument('--strict', action='store_true', help='exit code 1 when an ENTRY is found')
-    parser.add_argument('--all', action='store_true', help='also the covered spin boxes and the reachable loops of Pdf4QtLibWidgets')
+    parser.add_argument('--all', action='store_true', help='also the covered spin boxes, calendars and menus')
     parser.add_argument('--self-test', action='store_true', help='check the detection on the probe snippets (UnitTests/nested_event_loops_probe)')
     arguments = parser.parse_args()
 
@@ -590,7 +550,7 @@ def main():
 
     entries = scan(arguments.root)
     shown = [entry for entry in entries if arguments.all or entry.status in ('ENTRY', 'EXCEPTION')]
-    order = {'ENTRY': 0, 'EXCEPTION': 1, 'COVERED': 2, 'INFO': 3}
+    order = {'ENTRY': 0, 'EXCEPTION': 1, 'COVERED': 2}
     shown.sort(key=lambda entry: (order[entry.status], entry.kind, entry.path, entry.line))
 
     current = None
@@ -603,7 +563,7 @@ def main():
     counts = {}
     for entry in entries:
         counts[entry.status] = counts.get(entry.status, 0) + 1
-    print('\nSummary: {} ENTRY, {} EXCEPTION, {} COVERED, {} INFO'.format(counts.get('ENTRY', 0), counts.get('EXCEPTION', 0), counts.get('COVERED', 0), counts.get('INFO', 0)))
+    print('\nSummary: {} ENTRY, {} EXCEPTION, {} COVERED'.format(counts.get('ENTRY', 0), counts.get('EXCEPTION', 0), counts.get('COVERED', 0)))
     return 1 if arguments.strict and counts.get('ENTRY', 0) else 0
 
 

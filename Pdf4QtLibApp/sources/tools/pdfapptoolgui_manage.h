@@ -70,7 +70,6 @@ class PDFAppToolInputList;
 class PDFAppToolOutputFilesSection;
 class PDFAppToolPanelPopup;
 class PDFAppToolTileSizeMenu;
-class PDFMessageBox;
 class PDFTileRow;
 
 /// The GUI of Manage Pages (plan of step 3b of phase 2, chapter 2, 4.5, QB1 B, QB7 b, RB2, RB3;
@@ -214,7 +213,7 @@ public:
 
     // ------------------------------------------------------------ the sources (Add, 387:13288)
 
-    /// Files… (Ctrl+I) and a drop: the files become sources, their pages go after the selection
+    /// Files… (Ctrl+I): the files become sources, their pages go after the selection
     void addFiles(const QStringList& filePaths);
     void addFilesFromDialog();
 
@@ -227,8 +226,9 @@ public:
     void pasteImage();
     void addOpenDocument(const QString& documentId);
 
-    /// A drop of files anywhere in the tab; \returns true for files
-    bool dropFiles(const QMimeData* mimeData);
+    /// A drop of files anywhere in the tab: their pages go before the item \p beforeItemId, empty = to the end
+    /// \returns true for files
+    bool dropFiles(const QMimeData* mimeData, const QString& beforeItemId = QString());
 
     // ------------------------------------------------------------ the selection (Select)
 
@@ -294,7 +294,6 @@ public:
 
     /// Show document titles (387:14220): the titles of the documents instead of the file names
     void setDocumentTitlesShown(bool isShown);
-    bool areDocumentTitlesShown() const { return m_areDocumentTitlesShown; }
 
     // ------------------------------------------------------------ the assembly file (409:32023)
 
@@ -334,13 +333,11 @@ public:
     // ------------------------------------------------------------ state (tests)
 
     const PDFDocumentAssembly& getAssembly() const { return m_assembly; }
-    PDFAppToolInputList* getSourceList() const { return m_list.data(); }
     QString getInputOfSource(const QString& sourceId) const;
     PDFAppManageCanvas* getCanvas() const { return m_canvas.data(); }
     PDFAppManageSourcesPanel* getSourcesPanel() const { return m_sourcesPanel.data(); }
     PDFAppManageResultPanel* getResultPanel() const { return m_resultPanel.data(); }
     PDFAppToolOutputFilesSection* getOutputFiles() const { return m_outputFiles.data(); }
-    PDFAppToolTileSizeMenu* getTileSizeMenu() const { return m_tileSizeMenu.data(); }
     PDFAppManageDialog* getDialog() const { return m_dialog.data(); }
     PDFAppDocumentChoiceDialog* getCloseDialog() const { return m_closeDialog.data(); }
     PDFAppManageSourcesDialog* getSourcesDialog() const { return m_sourcesDialog.data(); }
@@ -350,18 +347,33 @@ public:
     PDFTileRow* getPanelRow(const QString& name) const;
     QAction* getKeyAction(const QString& name) const;
     const QString& getStatusNote() const { return m_statusNote; }
-    const std::set<PDFObjectReference>& getNewTargetPages() const { return m_newTargetPages; }
 
 protected:
     virtual bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    /// Where added pages go: after the last item of the selection (without one to the end), or before every item
+    struct InsertionPlace
+    {
+        PDFDocumentAssembly::Selection selection;
+        bool isAtStart = false;
+
+        bool operator==(const InsertionPlace&) const = default;
+    };
+
+    /// The place before an item (the end for an empty or an unknown one)
+    InsertionPlace getPlaceBefore(const QString& beforeItemId) const;
+    void addFilesAt(const QStringList& filePaths, InsertionPlace place);
+
+    /// PDFDocumentAssembly::insertPages at a place
+    static PDFDocumentAssembly insertPagesAt(const PDFDocumentAssembly& assembly, const InsertionPlace& place, const QString& sourceId, const std::vector<PDFInteger>& pages, PDFDocumentAssembly::Edit* edit);
+
     /// An added input, which becomes a source when it is read
     struct PendingAddition
     {
         enum class Kind
         {
-            AllPages,       ///< Files…, a drop, an open document, Paste image: all pages after the selection
+            AllPages,       ///< Files…, a drop, an open document, Paste image: all pages at the place
             ChoosePages,    ///< Pages of a PDF…: the dialog of its pages
             ReplacePages,   ///< Replace selection…: the dialog of its pages
             Bind            ///< A source of a read assembly file: only its input
@@ -369,7 +381,7 @@ private:
 
         QString inputId;
         Kind kind = Kind::AllPages;
-        PDFDocumentAssembly::Selection selection;   ///< The selection at the time of the request
+        InsertionPlace place;                       ///< The place of the request (the selection of its time, the place of a drop)
         QString sourceId;                           ///< Bind: the source
         bool isInitial = false;                     ///< The inputs, which the tab came with (no undo step, K21)
     };
@@ -400,7 +412,7 @@ private:
     void applyEdit(const PDFDocumentAssembly& assembly, const PDFDocumentAssembly::Edit& edit, const QString& stepText);
 
     // The sources
-    void addResults(const std::vector<std::pair<QString, int>>& added, PendingAddition::Kind kind, const QStringList& refusedTexts);
+    void addResults(const std::vector<std::pair<QString, int>>& added, PendingAddition::Kind kind, const QStringList& refusedTexts, const InsertionPlace& place);
     void queueProcessPending();
     void onProcessPending();
     PDFDocumentAssembly::Source createSource(const QString& inputId) const;
@@ -410,6 +422,10 @@ private:
     QString getSourceDisplayName(int sourceIndex) const;
     void openAddPagesDialog(const QString& sourceKey, const QString& fileName, PDFInteger pageCount, bool isReplace);
     void openSourcesDialog(const PDFAppAssemblyLoadResult& result);
+
+    /// What of the opened file could not be opened as it was saved (PDFAppAssemblyLoadResult::problems, for example
+    /// pages, which are not in their file and went to Removed pages), in a message box (the last call)
+    void showLoadProblems(const PDFAppAssemblyLoadResult& result);
     void onSourcesDialogLocate(const QString& sourceId);
     void onLocateFileChosen(const QString& file);
     void onSourcesDialogOpenFromThere(const QString& sourceId);
@@ -478,7 +494,6 @@ private:
     void onEmptyStateAddFiles();
     void onEmptyStateAddDocument(const QString& documentId);
     void onEmptyStateOpenAssembly();
-    void onEmptyStateOpenRecent(const QString& filePath);
     void onLoaderLoaded(const pdf::PDFAppAssemblyLoadResult& result);
     void onRangeChosen(const pdf::PDFDocumentAssembly::SelectSettings& settings);
     void onBookmarksChosen(const pdf::PDFDocumentAssembly::RegroupSettings& settings);
@@ -534,7 +549,11 @@ private:
     QString getOutlineText() const;
     QString getImagesText() const;
     int getOutputFileCount() const;
-    int getSelectedPageCount() const;
+    /// The pages Regroup works with (PDFDocumentAssembly::getRegroupExtent)
+    int getRegroupPageCount() const;
+
+    /// The caption of Regroup in the menu Group: what it works with now
+    QString getRegroupCaption() const;
     std::vector<PDFDocumentToolFileOutput::File> createOutputFiles() const;
 
     PDFDocumentAssembly m_assembly;
@@ -552,7 +571,6 @@ private:
     std::map<QString, FileState> m_otherFileStates;     ///< The file states of the other instances of the undo history
     QString m_statusNote;
     quint64 m_documentVersion = 0;
-    int m_nextCheckpoint = 1;
 
     QPointer<PDFAppToolInputList> m_list;
     QPointer<PDFAppToolInputList> m_ownList;
@@ -578,6 +596,7 @@ private:
     std::map<QString, QPointer<QToolButton>> m_actions;
     std::map<QString, QPointer<PDFAppToolPanelPopup>> m_panels;
     std::map<QString, QPointer<PDFTileRow>> m_panelRows;
+    QPointer<PDFLabel> m_regroupCaption;
     std::vector<QPointer<PDFTileRow>> m_openDocumentRows;
     std::vector<QPointer<PDFTileRow>> m_recentRows;
     std::map<QString, QPointer<QAction>> m_keyActions;

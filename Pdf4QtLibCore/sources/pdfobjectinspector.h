@@ -46,7 +46,7 @@ namespace pdf
 class PDFOperationControl;
 class PDFDocumentToolValueFormatter;
 
-/// The views of the Object Inspector (482:15054, the 13 modes of the old ObjectInspectorPlugin): the
+/// The views of the Object Inspector (482:15054, the 13 modes of the old Editor): the
 /// document from the trailer, the objects of one class of PDFObjectClassifier, the list of all objects
 enum class PDFObjectInspectorView
 {

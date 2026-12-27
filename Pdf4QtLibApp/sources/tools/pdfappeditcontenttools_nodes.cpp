@@ -323,18 +323,6 @@ void PDFAppEditContentNodePath::moveNode(size_t index, const QPointF& point)
     }
 }
 
-void PDFAppEditContentNodePath::setControlPoint(size_t index, bool isOut, const QPointF& point, bool isMirrored)
-{
-    if (Node* node = getMutableNode(index))
-    {
-        (isOut ? node->out : node->in) = point;
-        if (isMirrored)
-        {
-            (isOut ? node->in : node->out) = node->point * 2.0 - point;
-        }
-    }
-}
-
 void PDFAppEditContentNodePath::setCorner(size_t index)
 {
     if (Node* node = getMutableNode(index))
@@ -872,7 +860,6 @@ void PDFAppEditContentNodeTool::mousePress(QMouseEvent* event, const QPointF& sc
     m_isPressed = hit != HitKind::None;
     m_isDragged = false;
     m_pressPoint = scenePoint;
-    m_currentPoint = scenePoint;
     m_dragStart = m_nodePath;
     update();
 }
@@ -913,7 +900,6 @@ void PDFAppEditContentNodeTool::mouseMove(QMouseEvent* event, const QPointF& sce
                 node->out += delta;
             }
         }
-        m_currentPoint = target;
     }
     else if (PDFAppEditContentNodePath::Node* node = getIndexedNode(m_nodePath, m_dragNode))
     {
@@ -925,7 +911,6 @@ void PDFAppEditContentNodeTool::mouseMove(QMouseEvent* event, const QPointF& sce
         {
             (isOut ? node->in : node->out) = node->point * 2.0 - scenePoint;
         }
-        m_currentPoint = scenePoint;
     }
     update();
 }
@@ -1212,10 +1197,9 @@ QRectF PDFAppEditContentNodeTool::getPreviewRectangle(qreal pixelSize) const
     return QRectF(QPointF(left, top), QPointF(right, bottom)).adjusted(-margin, -margin, margin, margin);
 }
 
-void PDFAppEditContentNodeTool::paint(QPainter* painter, const PDFAppEditContentToolPaintContext& paintContext) const
+void PDFAppEditContentNodeTool::paint(QPainter* painter) const
 {
     using H = PDFAppEditContentNodeToolsHelper;
-    Q_UNUSED(paintContext);
     if (!m_target.isValid())
     {
         return;

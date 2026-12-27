@@ -58,7 +58,6 @@ class PDFAppCard;
 class PDFAppCollectionIconChooser;
 class PDFAppCollectionToolList;
 class PDFAppInfoBar;
-class PDFAppParagraph;
 class PDFIconButton;
 class PDFLabel;
 class PDFLineEdit;
@@ -172,8 +171,7 @@ public:
     /// instance, while its draft was changed)
     bool isNewCollection() const { return m_isNew; }
 
-    /// The shown collection (its route id, built-in id and row id; empty / 0 for a new one)
-    const QString& getRouteId() const { return m_routeId; }
+    /// The shown collection (its built-in id and row id; empty / 0 for a new one)
     const QString& getBuiltinId() const { return m_builtinId; }
     qint64 getRowId() const { return m_rowId; }
     bool isBuiltin() const { return !m_builtinId.isEmpty(); }

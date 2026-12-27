@@ -40,7 +40,6 @@
 
 class QTimer;
 class QToolButton;
-class QItemSelection;
 
 namespace pdf
 {
@@ -391,7 +390,6 @@ private:
         quint64 useId = 0;                      ///< The use row of the edited container, under which the row lies
         PDFContentContainerPointer container;   ///< The version of the container the node is of (held: the node stays readable)
         quint64 nodeId = 0;                     ///< The node of the row; 0 for the row "… and N more"
-        quint64 placeId = 0;                    ///< The node among the children of its parent (getPlaceId)
         int hiddenCount = 0;                    ///< The row "… and N more": the rows, which are not listed
         int row = 0;                            ///< The row in the parent (the rows of a parent are built at once)
         std::vector<quintptr> children;         ///< The rows of a group, the rows of a listed use of a form

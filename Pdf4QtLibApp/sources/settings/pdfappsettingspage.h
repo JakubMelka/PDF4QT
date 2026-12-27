@@ -224,7 +224,6 @@ private:
     void onDatabaseChanged(const QString& topic, const QString& key);
     void onEverythingChanged();
     void onStatusMessageRequested(const QString& message);
-    void onSectionNavigationRequested(const PDFAppRoute& route);
     void onStatusTimeout();
 
     static PendingFocus s_pendingFocus;

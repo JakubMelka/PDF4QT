@@ -544,7 +544,7 @@ PDFOCRToolPlan PDFOCRApplyPlanner::createPlan(const PDFOCRDocumentState* state, 
         processorRequest.compression = work.compression;
 
         // R12c-3: a lossy write of this tool keeps what its preview cannot show (the other callers of
-        // the compressor - the old Editor, PdfTool, the batch - do not set it)
+        // the compressor - PdfTool, the batch - do not set it)
         processorRequest.compression.keepsUnpreviewableImages = true;
         processorRequest.memoryBudget = configuration.memoryBudget;
         processorRequest.usedAllResults = forecast.usedAllResults;
@@ -754,11 +754,6 @@ QString PDFOCRApplyPlanner::getNoDocumentText()
     return tr("There is no document to write into.");
 }
 
-QString PDFOCRApplyPlanner::getNotPermittedText()
-{
-    return tr("The permissions of the document do not allow changing it, so the text layer cannot be written or removed.");
-}
-
 QString PDFOCRApplyPlanner::getCertifiedNoChangesText()
 {
     return tr("The document is certified without permitted changes: the recognized text can be reviewed and exported, Apply to PDF stays unavailable.");
@@ -767,11 +762,6 @@ QString PDFOCRApplyPlanner::getCertifiedNoChangesText()
 QString PDFOCRApplyPlanner::getCertifiedRemovalText()
 {
     return tr("The document is certified: its certification does not permit removing the text layer.");
-}
-
-QString PDFOCRApplyPlanner::getCompressionNotAllowedText()
-{
-    return tr("The scanned images can only be written without compression or with the lossless compression.");
 }
 
 QString PDFOCRApplyPlanner::getNothingToWriteText()

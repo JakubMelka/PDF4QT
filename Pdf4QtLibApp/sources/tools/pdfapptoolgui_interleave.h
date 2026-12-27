@@ -95,7 +95,6 @@ public:
     PDFAppToolMergePageModel* getModel() const { return m_model.data(); }
     PDFPageTileDelegate* getDelegate() const { return m_delegate.data(); }
     PDFAppParagraph* getHintLabel() const { return m_hint.data(); }
-    QWidget* getEmptyState() const { return m_emptyState.data(); }
     QPushButton* getChooseFilesButton() const { return m_chooseFilesButton.data(); }
 
 protected:
@@ -106,7 +105,6 @@ private:
     QPointer<PDFAppToolPageGridView> m_view;
     QPointer<PDFAppToolMergePageModel> m_model;
     QPointer<PDFPageTileDelegate> m_delegate;
-    QPointer<PDFAppThumbnailScheduler> m_scheduler;
     QPointer<PDFAppParagraph> m_hint;
     QPointer<QWidget> m_emptyState;
     QPointer<QPushButton> m_chooseFilesButton;
@@ -206,8 +204,6 @@ public:
     PDFKeyValueList* getSummary() const { return m_summary.data(); }
     PDFAppToolCallout* getUnevenCallout() const { return m_unevenCallout.data(); }
     QWidget* getHowSection() const { return m_howSection.data(); }
-    PDFAppToolPanelPopup* getChangePanel() const { return m_changePanel.data(); }
-    PDFAppToolTileSizeMenu* getTileSizeMenu() const { return m_tileSizeMenu.data(); }
 
 protected:
     virtual void describeToolbar(PDFAppToolPanelBuilder& builder) override;

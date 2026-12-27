@@ -182,7 +182,6 @@ public:
     bool isStopped = false;         ///< Finished after a stop
     PDFScannerError error;          ///< Finished: why the scan has ended early (None = as asked, or stopped)
 
-    bool isRunning() const { return state == State::Waiting || state == State::Scanning || state == State::Stopping; }
     bool operator==(const PDFScanSnapshot&) const = default;
 };
 

@@ -1250,10 +1250,6 @@ PDFContentLayersModelPointer PDFContentLayersModel::read(const PDFDocument* docu
     const PDFObject& propertiesObject = catalog ? document->getObject(catalog->get("OCProperties")) : PDFObject();
     if (!propertiesObject.isDictionary())
     {
-        if (!propertiesObject.isNull())
-        {
-            model->m_issues.push_back(tr("The optional content properties of the document are not a dictionary."));
-        }
         return model;
     }
 
@@ -1276,12 +1272,10 @@ PDFContentLayersModelPointer PDFContentLayersModel::read(const PDFDocument* docu
             const PDFDictionary* dictionary = item.isReference() ? Helper::getDictionary(document, item) : nullptr;
             if (!dictionary)
             {
-                model->m_issues.push_back(tr("An item of the list of the optional content groups is no reference to a group."));
                 continue;
             }
             if (model->m_layerIndex.count(item.getReference()))
             {
-                model->m_issues.push_back(tr("The optional content group %1 is listed twice.").arg(item.getReference().objectNumber));
                 continue;
             }
             if (model->m_layers.size() >= MAXIMUM_LAYERS)
@@ -1978,11 +1972,7 @@ PDFContentLayers::NodeLayer PDFContentLayers::getLayerOfNode(const PDFContentEdi
     {
         result.isLayer = true;
     }
-    else if (model && model->isDeleted(result.reference))
-    {
-        result.isDeleted = true;
-    }
-    else
+    else if (!model || !model->isDeleted(result.reference))
     {
         result.isMembership = true;
     }

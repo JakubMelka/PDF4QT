@@ -30,13 +30,8 @@
 #include "pdfdocumenttextflow.h"
 #include "pdfoperationcontrol.h"
 
-#include <QObject>
-#include <QFuture>
-#include <QFutureWatcher>
+#include <QCoreApplication>
 
-#include <atomic>
-
-class QIODevice;
 class QXmlStreamWriter;
 
 namespace pdf
@@ -153,12 +148,6 @@ public:
     bool isRemoveDifference(size_t index) const;
     bool isReplaceDifference(size_t index) const;
 
-    bool hasPageMoveDifferences() const { return m_typeFlags & FLAGS_PAGE_MOVE; }
-    bool hasTextDifferences() const { return m_typeFlags & FLAGS_TEXT; }
-    bool hasVectorGraphicsDifferences() const { return m_typeFlags & FLAGS_VECTOR_GRAPHICS; }
-    bool hasImageDifferences() const { return m_typeFlags & FLAGS_IMAGE; }
-    bool hasShadingDifferences() const { return m_typeFlags & FLAGS_SHADING; }
-
     /// Returns sorted changed page indices from left document
     std::vector<PDFInteger> getChangedLeftPageIndices() const;
 
@@ -180,23 +169,9 @@ public:
     const PageSequence& getPageSequence() const;
     void setPageSequence(PageSequence pageSequence);
 
-    /// Saves all differences to a XML stream
-    /// represented by device. The element "difference" has the attributes "type", "left",
-    /// "right" (pages from 1) and the elements "text-added", "text-removed" as before step 7c of
-    /// phase 2; since then it has an element "rect" per rectangle (attributes "side" left / right,
-    /// "page" from 1, "x", "y", "width", "height" in points of the page, C locale) and the
-    /// attribute "text-too-large" for a text, which was not compared word by word - a reader of
-    /// the old form, which skips unknown elements and attributes, reads it as before.
-    /// \param device Output device
-    void saveToXML(QIODevice* device) const;
-
     /// Saves all differences to a byte array
     /// \param byteArray Output byte array
     void saveToXML(QByteArray* byteArray) const;
-
-    /// Saves all differences to a string
-    /// \param string Output string
-    void saveToXML(QString* string) const;
 
 private:
     friend class PDFDiff;
@@ -245,9 +220,6 @@ private:
 
     void saveToStream(QXmlStreamWriter* stream) const;
 
-    /// The type flags of the differences (after a change of the list)
-    void updateTypeFlags();
-
     void finalize();
 
     uint32_t getTypeFlags(size_t index) const;
@@ -281,73 +253,18 @@ private:
     RectInfos m_rects; ///< Rectangles with page indices
     PDFOperationResult m_result;
     QStringList m_strings;
-    uint32_t m_typeFlags = 0;
     PageSequence m_pageSequence;
 };
 
-/// Class for result navigation, can go to next, or previous result.
-class PDF4QTLIBCORESHARED_EXPORT PDFDiffResultNavigator : public QObject
-{
-    Q_OBJECT
-
-public:
-    explicit PDFDiffResultNavigator(QObject* parent);
-    virtual ~PDFDiffResultNavigator() override;
-
-    void setResult(const PDFDiffResult* diffResult);
-
-    /// Returns true, if valid result is selected
-    bool isSelected() const;
-
-    /// Returns true if action go to next result can be performed,
-    /// otherwise false is returned.
-    bool canGoNext() const;
-
-    /// Returns true if action go to previous result can be performed,
-    /// otherwise false is returned.
-    bool canGoPrevious() const;
-
-    /// Goes to next result. If action cannot be performed,
-    /// nothing happens and signal is not emitted.
-    void goNext();
-
-    /// Goes to previous result. If action cannot be performed,
-    /// nothing happens and signal is not emitted.
-    void goPrevious();
-
-    /// Updates selection, if difference result was changed
-    void update();
-
-    /// Selects current index
-    /// \param currentIndex
-    void select(size_t currentIndex);
-
-signals:
-    void selectionChanged(size_t currentIndex);
-
-private:
-    size_t getLimit() const { return m_diffResult ? m_diffResult->getDifferencesCount() : 0; }
-
-    const PDFDiffResult* m_diffResult;
-    size_t m_currentIndex;
-};
-
 /// Diff engine for comparing two pdf documents.
-class PDF4QTLIBCORESHARED_EXPORT PDFDiff : public QObject
+class PDF4QTLIBCORESHARED_EXPORT PDFDiff
 {
-    Q_OBJECT
-
-private:
-    using BaseClass = QObject;
+    Q_DECLARE_TR_FUNCTIONS(pdf::PDFDiff)
 
 public:
-    explicit PDFDiff(QObject* parent);
-    virtual ~PDFDiff() override;
-
     enum Option
     {
         None                    = 0x0000,
-        Asynchronous            = 0x0001,   ///< Compare document asynchronously
         PC_Text                 = 0x0002,   ///< Use text to compare pages (determine, which pages correspond to each other)
         PC_VectorGraphics       = 0x0004,   ///< Use vector graphics to compare pages (determine, which pages correspond to each other)
         PC_Images               = 0x0008,   ///< Use images to compare pages (determine, which pages correspond to each other)
@@ -357,39 +274,6 @@ public:
     };
     Q_DECLARE_FLAGS(Options, Option)
 
-    /// Source document (left)
-    /// \param leftDocument Document
-    void setLeftDocument(const PDFDocument* leftDocument);
-
-    /// Source document (right)(
-    /// \param rightDocument Document
-    void setRightDocument(const PDFDocument* rightDocument);
-
-    /// Source pages to be compared (left document)
-    /// \param pagesForLeftDocument Page indices
-    void setPagesForLeftDocument(PDFClosedIntervalSet pagesForLeftDocument);
-
-    /// Source pages to be compared (right document)
-    /// \param pagesForRightDocument Page indices
-    void setPagesForRightDocument(PDFClosedIntervalSet pagesForRightDocument);
-
-    /// Sets progress object
-    /// \param progress Progress object
-    void setProgress(PDFProgressSink* progress) { m_progress = progress; }
-
-    /// Enables or disables comparator engine option
-    /// \param option Option
-    /// \param enable Enable or disable option?
-    void setOption(Option option, bool enable) { m_options.setFlag(option, enable); }
-
-    /// Starts comparator engine. If asynchronous engine option
-    /// is enabled, then separate thread is started, in which two
-    /// document is compared, and then signal \p comparationFinished,
-    /// otherwise this function is blocking until comparation process
-    /// is finished. The old Diff application uses it (a thin wrapper of
-    /// compare since step 7c of phase 2, R7-15).
-    void start();
-
     /// The synchronous comparison of two documents in the thread of the caller (plan of step 7 of phase 2,
     /// R7-15: the tool Compare runs it in the job of its runner, never in a nested job; PDFDocumentToolCompare,
     /// PdfTool diff). The documents are immutable snapshots of the caller, read only. The page sets hold
@@ -398,7 +282,7 @@ public:
     /// error. The cancellation is checked in every long loop (the compilation of the pages, the text flow, the
     /// LCS - B193); a canceled comparison returns at once, the caller sees it by
     /// PDFOperationControl::isOperationCanceled and never reports it as "no differences" (B173). The text is
-    /// compared within the budget of the LCS (B191, R7-6). Option Asynchronous is ignored.
+    /// compared within the budget of the LCS (B191, R7-6).
     /// \param leftDocument The original document
     /// \param rightDocument The revised document
     /// \param leftPages Pages of the original document (indices from 0)
@@ -414,19 +298,8 @@ public:
                                  const PDFOperationControl* control,
                                  PDFProgressSink* progress);
 
-    /// Stops comparator engine. Result data are cleared.
-    void stop();
-
-    /// Returns result of a comparation process
-    const PDFDiffResult& getResult() const { return m_result; }
-
-    PDFDocumentTextFlowFactory::Algorithm getTextAnalysisAlgorithm() const;
-    void setTextAnalysisAlgorithm(PDFDocumentTextFlowFactory::Algorithm textAnalysisAlgorithm);
-
-signals:
-    void comparationFinished();
-
 private:
+    PDFDiff();
 
     enum Steps
     {
@@ -437,15 +310,6 @@ private:
         StepExtractTextRightDocument,
         StepCompare,
         StepLast
-    };
-
-    /// The cancellation of start / stop (the old Diff): a flag read by the threads of the comparison
-    class CancelControl : public PDFOperationControl
-    {
-    public:
-        virtual bool isOperationCanceled() const override { return canceled.load(); }
-
-        std::atomic_bool canceled = false;
     };
 
     PDFDiffResult perform();
@@ -473,8 +337,6 @@ private:
                         PDFDiffResult& result);
     void finalizeGraphicsPieces(PDFDiffPageContext& context);
 
-    void onComparationPerformed();
-
     /// Calculates real epsilon for a page. Epsilon is used in page
     /// comparation process, where points closer that epsilon
     /// are recognized as equal.
@@ -488,13 +350,7 @@ private:
     PDFClosedIntervalSet m_pagesForRightDocument;
     Options m_options;
     PDFReal m_epsilon;
-    CancelControl m_cancelControl;                  ///< Cancellation of start / stop
-    const PDFOperationControl* m_control = nullptr; ///< Cancellation of the running comparison (m_cancelControl of start, the control of compare)
-    PDFDiffResult m_result;
-    PDFDocumentTextFlowFactory::Algorithm m_textAnalysisAlgorithm;
-
-    QFuture<PDFDiffResult> m_future;
-    std::optional<QFutureWatcher<PDFDiffResult>> m_futureWatcher;
+    const PDFOperationControl* m_control = nullptr; ///< Cancellation of the running comparison
 };
 
 }   // namespace pdf

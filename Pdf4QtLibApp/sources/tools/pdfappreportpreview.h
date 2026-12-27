@@ -69,11 +69,9 @@ public:
 
     /// The shown report (a copy of the model) and the format of its dates
     void setReport(const PDFDocumentToolTableSection& report, PDFDocumentToolDateFormat dateFormat = PDFDocumentToolDateFormat::Short);
-    const PDFDocumentToolTableSection& getReport() const { return m_report; }
 
     /// The preview is dimmed while the report is created (484:18372)
     void setDimmed(bool isDimmed);
-    bool isDimmed() const { return m_isDimmed; }
 
     /// The top of the heading of the section of the name (the first one), -1 = none (the GUI scrolls to it)
     int getSectionTop(const QString& sectionName) const;

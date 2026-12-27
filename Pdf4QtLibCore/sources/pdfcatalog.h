@@ -53,15 +53,6 @@ enum class PageLayout
     Custom              ///< Custom layout, multiple columns can be used, -1 as page index means page is omitted
 };
 
-class PDF4QTLIBCORESHARED_EXPORT PDFPageLayoutUtils
-{
-public:
-    PDFPageLayoutUtils() = delete;
-
-    static QString convertPageLayoutToString(PageLayout pageLayout);
-    static PageLayout convertStringToPageLayout(const QString& text, PageLayout defaultPageLayout);
-};
-
 /// Specifies, how the document should be displayed in the viewer application.
 enum class PageMode
 {
@@ -654,6 +645,11 @@ public:
     const QByteArray& getVersion() const { return m_version; }
 
     PageLayout getPageLayout() const { return m_pageLayout; }
+
+    /// Returns true, if the catalog contains a valid /PageLayout. Otherwise getPageLayout
+    /// returns only the default value of the specification.
+    bool hasPageLayout() const { return m_hasPageLayout; }
+
     PageMode getPageMode() const { return m_pageMode; }
     const QByteArray& getBaseURI() const { return m_baseURI; }
     const std::map<QByteArray, PDFFileSpecification>& getEmbeddedFiles() const { return m_namedEmbeddedFiles; }
@@ -771,6 +767,7 @@ private:
     PDFActionPtr m_openAction;
     std::array<PDFActionPtr, LastDocumentAction> m_documentActions;
     PageLayout m_pageLayout = PageLayout::SinglePage;
+    bool m_hasPageLayout = false;
     PageMode m_pageMode = PageMode::UseNone;
     QByteArray m_baseURI;
     PDFObject m_formObject;

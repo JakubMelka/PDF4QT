@@ -120,11 +120,9 @@ public:
 
     /// The area, which the box never leaves (the page)
     void setBounds(const QRectF& bounds);
-    const QRectF& getBounds() const { return m_bounds; }
 
     /// The smallest width and height of the box (units of the page)
     void setMinimumSize(qreal minimumSize);
-    qreal getMinimumSize() const { return m_minimumSize; }
 
     /// The placed box (mode Placed, no signal; a drawing in progress ends)
     void setPlaced(const QRectF& rect);
@@ -165,7 +163,6 @@ public:
     /// color and the horizontal anchor of the line in the box
     void setNumber(const QString& text, const QString& family, qreal fontSize, const QColor& color, PDFContentAppenderLinePlacement::HorizontalAnchor alignment);
     const QString& getText() const { return m_text; }
-    const QString& getFamily() const { return m_family; }
     qreal getFontSize() const { return m_fontSize; }
     const QColor& getColor() const { return m_color; }
     PDFContentAppenderLinePlacement::HorizontalAnchor getAlignment() const { return m_alignment; }

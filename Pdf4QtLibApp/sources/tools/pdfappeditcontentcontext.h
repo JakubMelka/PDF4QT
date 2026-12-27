@@ -125,7 +125,6 @@ class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentPatternChoice
 public:
     QString id;             ///< What PDFAppEditContentPatternService::choose gets
     QString title;          ///< Translated ("Tiling pattern 2", "Axial shading 1", "New axial shading")
-    QString iconName;       ///< Icon of the Fluent set; empty = none
     bool isSeparated = false;   ///< A divider stands in front of the row (the new shadings after the patterns of the document)
     bool isCurrent = false;     ///< The pattern the paint of the selection has now
 };

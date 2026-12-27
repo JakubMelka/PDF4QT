@@ -3266,8 +3266,7 @@ void FluentComponentsTest::galleryPages()
                                   "93:1387", "93:1395", "93:1403", "93:1411", "63:517", "63:527", "63:537", "63:547", "63:557", "63:567", "63:577", "63:587",
                                   "72:878", "72:888", "72:898", "72:908", "72:918", "72:928", "72:938", "72:948", "79:1027", "79:1049", "79:1071", "79:1093",
                                   "89:1368", "89:1376", "89:1384", "89:1392", "89:1400", "89:1408", "89:1416", "417:994", "417:999", "706:146750", "706:146766",
-                                  "706:146755", "706:146773", "706:146760", "706:146780", "50:163", "50:165", "50:172", "50:179", "50:186", "50:193", "50:200",
-                                  "50:207", "50:214", "50:221", "50:228", "50:235", "773:147242", "773:147249", "773:147256", "773:147263", "103:1845", "103:1852",
+                                  "706:146755", "706:146773", "706:146760", "706:146780", "103:1845", "103:1852",
                                   "103:1859", "103:1866", "103:1873", "103:1880", "103:1887", "116:2354", "116:2370", "116:2386", "116:2402", "110:2154",
                                   "156:4146", "156:4154", "156:4162", "156:4170", "156:4178", "156:4188", "156:4198", "156:4208", "171:4413", "171:4429",
                                   "171:4445", "171:4461", "171:4477", "171:4494", "171:4511", "171:4528", "171:4367", "171:4376", "171:4385", "171:4394",
@@ -5684,7 +5683,6 @@ public:
     }
 
     static Painter::ToolChoice choice() { return Painter::ToolChoice{ QStringLiteral("Add Page Numbers"), QStringLiteral("grid"), pdf::PDFAccentHue::Blue }; }
-    static Painter::ResourceCard resource() { return Painter::ResourceCard{ QStringLiteral("User Manual"), QStringLiteral("Detailed documentation"), QStringLiteral("book-open"), pdf::PDFAccentHue::Neutral }; }
 
     static Painter::HighlightCard highlight()
     {
@@ -5719,7 +5717,6 @@ void FluentComponentsTest::cardSizes()
     QCOMPARE(Painter::getPinnedCardSize(CardSamples::pinned()), QSize(259, 100));
     QCOMPARE(Painter::getToolCategoryHeaderSize(CardSamples::header()), QSize(393, 61));
     QCOMPARE(Painter::getToolChoiceSize(CardSamples::choice()), QSize(154, 48));
-    QCOMPARE(Painter::getResourceCardSize(CardSamples::resource()), QSize(116, 124));
     QCOMPARE(Painter::getHighlightCardSize(CardSamples::highlight()), QSize(259, 137));
     QCOMPARE(Painter::getVideoCardSize(CardSamples::video()), QSize(272, 258));
     QCOMPARE(Painter::getReadingThemeCardSize(CardSamples::reading()), QSize(159, 86));
@@ -5729,14 +5726,7 @@ void FluentComponentsTest::cardSizes()
     QCOMPARE(pdf::PDFPreviewPainter::getLogoSize(), QSize(130, 130));
     QCOMPARE(Painter::getToolChoiceRadius(), 10.0);
 
-    // Heights follow the widths: wrapped texts of the resource, highlight and video cards
-    Painter::ResourceCard resource = CardSamples::resource();
-    QCOMPARE(Painter::getResourceCardHeight(resource, 116), 124);
-    QVERIFY(Painter::getResourceCardHeight(resource, 60) > 124);
-    resource.description.clear();
-    QCOMPARE(Painter::getResourceCardHeight(resource, 116), 16 + 32 + 12 + 16 + 16);
-    resource.title.clear();
-    QCOMPARE(Painter::getResourceCardHeight(resource, 116), 16 + 32 + 12 + 16);
+    // Heights follow the widths: wrapped texts of the highlight and video cards
     Painter::HighlightCard highlight = CardSamples::highlight();
     QCOMPARE(Painter::getHighlightCardHeight(highlight, 259), 137);
     QCOMPARE(Painter::getHighlightCardHeight(highlight, 2000), 137 - 16);
@@ -5814,17 +5804,6 @@ void FluentComponentsTest::cardSizes()
     QCOMPARE(choice.property(pdf::PDFWidgetStyleProperties::RADIUS).toReal(), 10.0);
     QCOMPARE(choice.getSelectionBehavior(), pdf::PDFComponentButton::SelectionBehavior::Deselectable);
 
-    pdf::PDFResourceCard resourceCard(QStringLiteral("User Manual"), QStringLiteral("Detailed documentation"), QStringLiteral("book-open"), pdf::PDFAccentHue::Neutral);
-    QCOMPARE(resourceCard.sizeHint(), QSize(116, 124));
-    QVERIFY(resourceCard.hasHeightForWidth());
-    QVERIFY(resourceCard.sizePolicy().hasHeightForWidth());
-    QCOMPARE(resourceCard.heightForWidth(116), 124);
-    QVERIFY(resourceCard.heightForWidth(60) > 124);
-    static_cast<QAbstractButton&>(resourceCard).setText(QStringLiteral("A much longer title of the resource card, which wraps"));
-    QVERIFY(resourceCard.heightForWidth(116) > 124);
-    resourceCard.setTitle(QStringLiteral("User Manual"));
-    QCOMPARE(resourceCard.heightForWidth(116), 124);
-
     pdf::PDFHighlightCard highlightCard(QStringLiteral("One app for everything"), CardSamples::highlight().description, QStringLiteral("grid"), pdf::PDFAccentHue::Blue);
     QCOMPARE(highlightCard.sizeHint(), QSize(259, 137));
     QCOMPARE(highlightCard.heightForWidth(259), 137);
@@ -5852,8 +5831,7 @@ void FluentComponentsTest::cardSizes()
     QCOMPARE(picture.sizeHint(), QSize(160, 160));
     QCOMPARE(picture.getState(), pdf::PDFLockedDocumentPicture::State::Locked);
 
-    // Resource cards of a row share the height of the tallest one (as on the
-    // Home screen); the window is higher, a stretch below the row takes the rest
+    // Highlight cards of a row share the height of the tallest one; the window is higher, a stretch below the row takes the rest
     QWidget window;
     QVBoxLayout* windowLayout = new QVBoxLayout(&window);
     windowLayout->setContentsMargins(0, 0, 0, 0);
@@ -5861,8 +5839,8 @@ void FluentComponentsTest::cardSizes()
     QHBoxLayout* rowLayout = new QHBoxLayout(row);
     rowLayout->setContentsMargins(0, 0, 0, 0);
     rowLayout->setSpacing(12);
-    pdf::PDFResourceCard* shortCard = new pdf::PDFResourceCard(QStringLiteral("Manual"), QStringLiteral("Docs"), QStringLiteral("book-open"), pdf::PDFAccentHue::Green, row);
-    pdf::PDFResourceCard* tallCard = new pdf::PDFResourceCard(QStringLiteral("Getting Started"), QStringLiteral("New to PDF4QT? Start here and learn the basics"), QStringLiteral("help-circle"), pdf::PDFAccentHue::Amber, row);
+    pdf::PDFHighlightCard* shortCard = new pdf::PDFHighlightCard(QStringLiteral("Manual"), QStringLiteral("Docs"), QStringLiteral("book-open"), pdf::PDFAccentHue::Green, row);
+    pdf::PDFHighlightCard* tallCard = new pdf::PDFHighlightCard(QStringLiteral("Getting Started"), QStringLiteral("New to PDF4QT? Start here and learn the basics"), QStringLiteral("help-circle"), pdf::PDFAccentHue::Amber, row);
     rowLayout->addWidget(shortCard);
     rowLayout->addWidget(tallCard);
     windowLayout->addWidget(row);
@@ -5885,13 +5863,12 @@ void FluentComponentsTest::cardSizeStability()
     pdf::PDFPinnedCard pinned(QStringLiteral("Report.pdf"), QStringLiteral("C:\\Users"), QStringLiteral("Page 1"), 0.1);
     pdf::PDFToolCategoryHeader header(QStringLiteral("Pages"), QStringLiteral("Merge"), QStringLiteral("6 tools"), QStringLiteral("grid"), pdf::PDFAccentHue::Blue);
     pdf::PDFToolChoice choice(QStringLiteral("Add Page Numbers"), QStringLiteral("grid"), pdf::PDFAccentHue::Blue);
-    pdf::PDFResourceCard resource(QStringLiteral("User Manual"), QStringLiteral("Detailed documentation"), QStringLiteral("book-open"), pdf::PDFAccentHue::Neutral);
     pdf::PDFHighlightCard highlight(QStringLiteral("One app"), QStringLiteral("Editor and Viewer are one."), QStringLiteral("grid"), pdf::PDFAccentHue::Blue);
     pdf::PDFVideoCard video(QStringLiteral("Getting started"), QStringLiteral("A quick tour"), QStringLiteral("2:45"), { QStringLiteral("OCR") });
     pdf::PDFReadingThemeCard reading(QStringLiteral("Paper"), Color::ReadingPaperPage, Color::ReadingPaperText);
     pdf::PDFPreviewCard preview(pdf::PDFPreviewPainter::Preview::ModeNormal);
 
-    for (QAbstractButton* button : std::initializer_list<QAbstractButton*>{ &tile, &folder, &pinned, &header, &choice, &resource, &highlight, &video, &reading, &preview })
+    for (QAbstractButton* button : std::initializer_list<QAbstractButton*>{ &tile, &folder, &pinned, &header, &choice, &highlight, &video, &reading, &preview })
     {
         const QSize size = button->sizeHint();
         button->setAttribute(Qt::WA_UnderMouse, true);
@@ -5926,7 +5903,6 @@ void FluentComponentsTest::cardSizeStability()
     QCOMPARE(tile.sizeHint(), QSize(224, 88));
     QCOMPARE(choice.sizeHint(), QSize(154, 48));
     QCOMPARE(reading.sizeHint(), QSize(159, 86));
-    QCOMPARE(resource.heightForWidth(116), 124);
 }
 
 void FluentComponentsTest::cardPixels_data()
@@ -6077,24 +6053,7 @@ void FluentComponentsTest::cardPixels()
     QVERIFY(isNear(pixel(image, 81, 2), token(Color::BorderFocus)));
     QVERIFY(isNear(pixel(image, 81, 4), token(Color::BgAccent)));
 
-    // Resource card and Highlight card
-    auto renderResource = [&](pdf::PDFAccentHue hue, QStyle::State flags)
-    {
-        Painter::ResourceCard card = CardSamples::resource();
-        card.hue = hue;
-        return render([&](QPainter& painter) { Painter::paintResourceCard(&painter, QRectF(4, 4, 116, 124), card, state(flags)); }, QSize(124, 132), scale);
-    };
-    for (const pdf::PDFAccentHue hue : { pdf::PDFAccentHue::Neutral, pdf::PDFAccentHue::Green, pdf::PDFAccentHue::Amber, pdf::PDFAccentHue::Violet })
-    {
-        image = renderResource(hue, none);
-        QVERIFY(isNear(pixel(image, 104, 10), hueColor(hue, Role::Background)));
-        QVERIFY(isNear(pixel(image, 60, 4), hueColor(hue, Role::Border)));
-        QVERIFY(colorDistance(strongestInk(image, QRect(24, 24, 24, 24), hueColor(hue, Role::Background)), hueColor(hue, Role::Background)) > 60);
-        image = renderResource(hue, over);
-        QVERIFY(isNear(pixel(image, 104, 10), hueColor(hue, Role::BackgroundHover)));
-        image = renderResource(hue, down);
-        QVERIFY(isNear(pixel(image, 104, 10), hueColor(hue, Role::BackgroundPressed)));
-    }
+    // Highlight card
     Painter::HighlightCard highlight = CardSamples::highlight();
     highlight.hue = pdf::PDFAccentHue::Teal;
     image = render([&](QPainter& painter) { Painter::paintHighlightCard(&painter, QRectF(4, 4, 259, 137), highlight, state(over)); }, QSize(267, 145), scale);
@@ -6199,8 +6158,6 @@ void FluentComponentsTest::cardWidgetsMatchPainter()
     reading->setGeometry(300, 200, 159, 86);
     pdf::PDFPreviewCard* preview = new pdf::PDFPreviewCard(pdf::PDFPreviewPainter::Preview::LayoutTwoColumns, &window);
     preview->setGeometry(500, 200, 125, 122);
-    pdf::PDFResourceCard* resource = new pdf::PDFResourceCard(QStringLiteral("User Manual"), QStringLiteral("Detailed documentation"), QStringLiteral("book-open"), pdf::PDFAccentHue::Amber, &window);
-    resource->setGeometry(650, 200, 116, 124);
     pdf::PDFHighlightCard* highlight = new pdf::PDFHighlightCard(QStringLiteral("One app"), QStringLiteral("All in one."), QStringLiteral("grid"), pdf::PDFAccentHue::Red, &window);
     highlight->setGeometry(0, 400, 259, 137);
     pdf::PDFToolCategoryHeader* header = new pdf::PDFToolCategoryHeader(QStringLiteral("Pages"), QStringLiteral("Merge"), QStringLiteral("6 tools"), QStringLiteral("grid"), pdf::PDFAccentHue::Amber, &window);
@@ -6216,7 +6173,7 @@ void FluentComponentsTest::cardWidgetsMatchPainter()
 
         for (const bool hovered : { false, true })
         {
-            for (QWidget* card : std::initializer_list<QWidget*>{ tile, folder, pinned, video, choice, reading, preview, resource })
+            for (QWidget* card : std::initializer_list<QWidget*>{ tile, folder, pinned, video, choice, reading, preview })
             {
                 card->setAttribute(Qt::WA_UnderMouse, hovered);
             }
@@ -6257,9 +6214,6 @@ void FluentComponentsTest::cardWidgetsMatchPainter()
             QVERIFY2(difference.isEmpty(), qPrintable(difference));
 
             difference = compare(preview, [&](QPainter& painter) { Painter::paintPreviewCard(&painter, QRectF(0, 0, 125, 122), preview->getContent(), state(flags)); }, "Color mode card");
-            QVERIFY2(difference.isEmpty(), qPrintable(difference));
-
-            difference = compare(resource, [&](QPainter& painter) { Painter::paintResourceCard(&painter, QRectF(0, 0, 116, 124), resource->getContent(), state(flags)); }, "Resource card");
             QVERIFY2(difference.isEmpty(), qPrintable(difference));
 
             // Not interactive: no hover
@@ -6573,8 +6527,6 @@ void FluentComponentsTest::cardAccessibility()
     choice.setSelected(true);
     QVERIFY(accessible->state().checked);
 
-    pdf::PDFResourceCard resource(QStringLiteral("User Manual"), QStringLiteral("Detailed documentation"), QStringLiteral("book-open"), pdf::PDFAccentHue::Green);
-    QCOMPARE(QAccessible::queryAccessibleInterface(&resource)->text(QAccessible::Description), QStringLiteral("Detailed documentation"));
     pdf::PDFHighlightCard highlight(QStringLiteral("One app"), QStringLiteral("All in one"), QStringLiteral("grid"), pdf::PDFAccentHue::Blue);
     accessible = QAccessible::queryAccessibleInterface(&highlight);
     QCOMPARE(accessible->role(), QAccessible::StaticText);
@@ -6673,7 +6625,6 @@ void FluentComponentsTest::cardDefensive()
     Painter::paintPinnedCard(nullptr, QRectF(0, 0, 259, 100), CardSamples::pinned(), normal);
     Painter::paintToolCategoryHeader(nullptr, QRectF(0, 0, 393, 61), CardSamples::header(), normal);
     Painter::paintToolChoice(nullptr, QRectF(0, 0, 154, 48), CardSamples::choice(), normal);
-    Painter::paintResourceCard(nullptr, QRectF(0, 0, 116, 124), CardSamples::resource(), normal);
     Painter::paintHighlightCard(nullptr, QRectF(0, 0, 259, 137), CardSamples::highlight(), normal);
     Painter::paintVideoCard(nullptr, QRectF(0, 0, 272, 258), CardSamples::video(), normal);
     Painter::paintReadingThemeCard(nullptr, QRectF(0, 0, 159, 86), CardSamples::reading(), normal);
@@ -6694,7 +6645,6 @@ void FluentComponentsTest::cardDefensive()
         Painter::paintPinnedCard(&painter, rect, CardSamples::pinned(), full);
         Painter::paintToolCategoryHeader(&painter, rect, CardSamples::header(), full);
         Painter::paintToolChoice(&painter, rect, CardSamples::choice(), full);
-        Painter::paintResourceCard(&painter, rect, CardSamples::resource(), full);
         Painter::paintHighlightCard(&painter, rect, CardSamples::highlight(), full);
         Painter::paintVideoCard(&painter, rect, CardSamples::video(), full);
         Painter::paintReadingThemeCard(&painter, rect, CardSamples::reading(), full);
@@ -6753,7 +6703,6 @@ void FluentComponentsTest::cardDefensive()
         Painter::paintPinnedCard(&painter, QRectF(0, 0, 259, 100), Painter::PinnedCard{ QString(), QString(), QString(), qQNaN(), QPixmap(), true, true }, normal);
         Painter::paintToolCategoryHeader(&painter, QRectF(0, 0, 393, 61), Painter::ToolCategoryHeader{ QString(), QString(), QString(), QString(), static_cast<pdf::PDFAccentHue>(99), qQNaN() }, normal);
         Painter::paintToolChoice(&painter, QRectF(0, 0, 154, 48), Painter::ToolChoice{ QString(), QStringLiteral("no-such-icon"), static_cast<pdf::PDFAccentHue>(8) }, normal);
-        Painter::paintResourceCard(&painter, QRectF(0, 0, 116, 124), Painter::ResourceCard{ QString(), QString(), QString(), static_cast<pdf::PDFAccentHue>(8) }, normal);
         Painter::paintHighlightCard(&painter, QRectF(0, 0, 259, 137), Painter::HighlightCard{ QString(), QString(), QString(), static_cast<pdf::PDFAccentHue>(8) }, normal);
         Painter::paintVideoCard(&painter, QRectF(0, 0, 272, 258), Painter::VideoCard{ QString(), QString(), QString(), { QString(), QString() }, QPixmap(), true }, normal);
         Painter::ReadingThemeCard invalid;
@@ -6774,12 +6723,9 @@ void FluentComponentsTest::cardDefensive()
     QCOMPARE(Painter::normalizedProgress(0.25), 0.25);
     QCOMPARE(Painter::normalizedFolderHue(pdf::PDFAccentHue::Red), pdf::PDFAccentHue::Neutral);
     QCOMPARE(Painter::normalizedFolderHue(pdf::PDFAccentHue::Violet), pdf::PDFAccentHue::Violet);
-    QCOMPARE(Painter::normalizedResourceHue(pdf::PDFAccentHue::Blue), pdf::PDFAccentHue::Neutral);
-    QCOMPARE(Painter::normalizedResourceHue(pdf::PDFAccentHue::Amber), pdf::PDFAccentHue::Amber);
     QCOMPARE(pdf::PDFPreviewPainter::normalized(static_cast<pdf::PDFPreviewPainter::Preview>(-1)), pdf::PDFPreviewPainter::Preview::ModeNormal);
     QCOMPARE(pdf::PDFPreviewPainter::normalized(static_cast<pdf::PDFPreviewPainter::LockedState>(3)), pdf::PDFPreviewPainter::LockedState::Locked);
     QCOMPARE(Painter::getVideoCardTags(Painter::VideoCard{ QString(), QString(), QString(), { QString(), QStringLiteral("A"), QStringLiteral("  ") }, QPixmap(), true }), QStringList{ QStringLiteral("A") });
-    QCOMPARE(Painter::getResourceCardHeight(CardSamples::resource(), -100), Painter::getResourceCardHeight(CardSamples::resource(), 0));
     QCOMPARE(Painter::getVideoCardHeight(CardSamples::video(), std::numeric_limits<int>::min()), Painter::getVideoCardHeight(CardSamples::video(), 0));
     QVERIFY(Painter::getVideoCardTagRects(QRectF(), CardSamples::video(), normal).at(0).isEmpty());
 
@@ -6804,11 +6750,8 @@ void FluentComponentsTest::cardDefensive()
     pdf::PDFToolChoice choice;
     choice.setHue(static_cast<pdf::PDFAccentHue>(-2));
     QCOMPARE(choice.getHue(), pdf::PDFAccentHue::Neutral);
-    pdf::PDFResourceCard resource;
-    resource.setHue(pdf::PDFAccentHue::Red);
-    QCOMPARE(resource.getHue(), pdf::PDFAccentHue::Neutral);
-    QCOMPARE(resource.heightForWidth(-10), resource.heightForWidth(0));
     pdf::PDFHighlightCard highlight;
+    QCOMPARE(highlight.heightForWidth(-10), highlight.heightForWidth(0));
     pdf::PDFVideoCard video;
     video.setTags({ QString(), QStringLiteral(" "), QString() });
     QCOMPARE(video.getTagWidgets().size(), 0);
@@ -6823,7 +6766,7 @@ void FluentComponentsTest::cardDefensive()
     picture.setState(static_cast<pdf::PDFLockedDocumentPicture::State>(9));
     QCOMPARE(picture.getState(), pdf::PDFLockedDocumentPicture::State::Locked);
 
-    for (QWidget* widget : std::initializer_list<QWidget*>{ &tile, &folder, &pinned, &header, &choice, &resource, &highlight, &video, &reading, &preview, &picture })
+    for (QWidget* widget : std::initializer_list<QWidget*>{ &tile, &folder, &pinned, &header, &choice, &highlight, &video, &reading, &preview, &picture })
     {
         for (const QSize& size : { QSize(0, 0), QSize(1, 1), QSize(30, 10), QSize(500, 40) })
         {
@@ -6966,16 +6909,34 @@ void FluentComponentsTest::previewPainter()
         QVERIFY(isNear(pixel(centered, 10, 90), surface));
     }
 
-    // The logo: the SVG of the resources, red and green of the brand
-    pdf::PDFThemeManager::getInstance()->setScheme(pdf::PDFThemeColors::Scheme::Light);
-    QVERIFY(QFile::exists(pdf::PDFPreviewPainter::getLogoResourcePath()));
-    const QImage logo = render([](QPainter& painter) { pdf::PDFPreviewPainter::paintLogo(&painter, QRectF(0, 0, 130, 130)); }, QSize(130, 130));
-    QVERIFY(isNear(pixel(logo, 115, 90), token(Color::BrandLogoRed), 8));
-    QVERIFY(isNear(pixel(logo, 120, 35), token(Color::BrandLogoGreen), 8));
-    QVERIFY(isNear(pixel(logo, 30, 30), token(Color::BgSurface)));
-    const QImage wideLogo = render([](QPainter& painter) { pdf::PDFPreviewPainter::paintLogo(&painter, QRectF(0, 0, 260, 130)); }, QSize(260, 130));
-    QVERIFY(isNear(pixel(wideLogo, 20, 65), token(Color::BgSurface)));
-    QVERIFY(isNear(pixel(wideLogo, 65 + 115, 90), token(Color::BrandLogoRed), 8));
+    // The logo: the symbol for a light and for a dark background, by the theme. The points lie in
+    // the left wing and in the fold below it, the colors between the ends of their gradients.
+    struct LogoColors
+    {
+        pdf::PDFThemeColors::Scheme scheme;
+        QColor wing[2];
+        QColor fold[2];
+    };
+    for (const LogoColors& colors : { LogoColors{ pdf::PDFThemeColors::Scheme::Light, { QColor("#0754E9"), QColor("#167BEF") }, { QColor("#239AF0"), QColor("#56D5F9") } },
+                                      LogoColors{ pdf::PDFThemeColors::Scheme::Dark, { QColor("#1463EF"), QColor("#428BFF") }, { QColor("#3CC0F7"), QColor("#84E5FF") } },
+                                      LogoColors{ pdf::PDFThemeColors::Scheme::Light, { QColor("#0754E9"), QColor("#167BEF") }, { QColor("#239AF0"), QColor("#56D5F9") } } })
+    {
+        auto isBetween = [](const QColor& color, const QColor (&ends)[2])
+        {
+            return color.red() >= ends[0].red() - 3 && color.red() <= ends[1].red() + 3 &&
+                   color.green() >= ends[0].green() - 3 && color.green() <= ends[1].green() + 3 &&
+                   color.blue() >= ends[0].blue() - 3 && color.blue() <= ends[1].blue() + 3;
+        };
+        pdf::PDFThemeManager::getInstance()->setScheme(colors.scheme);
+        QVERIFY(QFile::exists(pdf::PDFPreviewPainter::getLogoResourcePath()));
+        const QImage logo = render([](QPainter& painter) { pdf::PDFPreviewPainter::paintLogo(&painter, QRectF(0, 0, 130, 130)); }, QSize(130, 130));
+        QVERIFY2(isBetween(pixel(logo, 38, 58), colors.wing), qPrintable(pixel(logo, 38, 58).name()));
+        QVERIFY2(isBetween(pixel(logo, 45, 88), colors.fold), qPrintable(pixel(logo, 45, 88).name()));
+        QVERIFY(isNear(pixel(logo, 10, 10), token(Color::BgSurface)));
+        const QImage wideLogo = render([](QPainter& painter) { pdf::PDFPreviewPainter::paintLogo(&painter, QRectF(0, 0, 260, 130)); }, QSize(260, 130));
+        QVERIFY(isNear(pixel(wideLogo, 20, 65), token(Color::BgSurface)));
+        QVERIFY(isBetween(pixel(wideLogo, 65 + 38, 58), colors.wing));
+    }
 }
 
 void FluentComponentsTest::cardMenuDeletion()
@@ -7130,14 +7091,12 @@ void FluentComponentsTest::cardHeightForWidth()
 {
     // Each change of the content of a card, whose height follows its width,
     // gives the height of the painter (the cached height is invalidated, review C10 / C11 / C24)
-    pdf::PDFResourceCard resource(QStringLiteral("User Manual"), QStringLiteral("Docs"), QStringLiteral("book-open"), pdf::PDFAccentHue::Neutral);
     pdf::PDFHighlightCard highlight(QStringLiteral("One app"), QStringLiteral("All in one"), QStringLiteral("grid"), pdf::PDFAccentHue::Blue);
     pdf::PDFVideoCard video(QStringLiteral("Getting started"), QStringLiteral("A tour"), QStringLiteral("2:45"), {});
     pdf::PDFVersionRow version(QStringLiteral("v1.5.3"), QStringLiteral("Sep 14"), QStringLiteral("Short"));
 
     auto check = [&](int width)
     {
-        QCOMPARE(resource.heightForWidth(width), Painter::getResourceCardHeight(resource.getContent(), width));
         QCOMPARE(highlight.heightForWidth(width), Painter::getHighlightCardHeight(highlight.getContent(), width));
         QCOMPARE(video.heightForWidth(width), Painter::getVideoCardHeight(video.getContent(), width));
         QCOMPARE(version.heightForWidth(width), Painter::getVersionRowHeight(version.getContent(), width));
@@ -7149,9 +7108,6 @@ void FluentComponentsTest::cardHeightForWidth()
     }
 
     const QString longText = QStringLiteral("A much longer description of the card, which wraps into several lines of the text");
-    const int resourceHeight = resource.heightForWidth(116);
-    resource.setDescription(longText);
-    QVERIFY(resource.heightForWidth(116) > resourceHeight);
     const int highlightHeight = highlight.heightForWidth(259);
     highlight.setDescription(longText);
     QVERIFY(highlight.heightForWidth(259) > highlightHeight);
@@ -7179,23 +7135,21 @@ void FluentComponentsTest::cardHeightForWidth()
 
     // The minimal height is the height of the fixed parts and of one line of each
     // text, not the height of texts wrapped at the minimal width (review C4)
-    pdf::PDFResourceCard wrapping(QStringLiteral("Video Tutorials"), QStringLiteral("Watch step-by-step guides"), QStringLiteral("play-circle"), pdf::PDFAccentHue::Violet);
-    QCOMPARE(wrapping.minimumSizeHint().height(), 16 + 32 + 12 + 16 + 4 + 14 + 16);
-    QVERIFY(wrapping.heightForWidth(wrapping.minimumSizeHint().width()) > wrapping.minimumSizeHint().height());
     pdf::PDFHighlightCard wrappingHighlight(QStringLiteral("Faster loading"), longText, QStringLiteral("zap"), pdf::PDFAccentHue::Amber);
     QCOMPARE(wrappingHighlight.minimumSizeHint().height(), 2 * 17 + 40 + 10 + 17 + 4 + 16);
-    QCOMPARE(Painter::getResourceCardMinimumSize(Painter::ResourceCard{ QString(), QString(), QString(), pdf::PDFAccentHue::Neutral }).height(), 16 + 32 + 12 + 16);
+    QVERIFY(wrappingHighlight.heightForWidth(wrappingHighlight.minimumSizeHint().width()) > wrappingHighlight.minimumSizeHint().height());
     QCOMPARE(Painter::getHighlightCardMinimumSize(Painter::HighlightCard{ QString(), longText, QString(), pdf::PDFAccentHue::Blue }).height(), 2 * 17 + 40 + 10 + 16);
 
-    // A row of resource cards in a layout without the height for width (a box
+    // A row of highlight cards in a layout without the height for width (a box
     // layout makes its hint from the minimum of its items)
     QWidget row;
     QHBoxLayout* layout = new QHBoxLayout(&row);
     for (int i = 0; i < 3; ++i)
     {
-        layout->addWidget(new pdf::PDFResourceCard(QStringLiteral("Video Tutorials"), QStringLiteral("Watch step-by-step guides"), QStringLiteral("play-circle"), pdf::PDFAccentHue::Violet, &row));
+        layout->addWidget(new pdf::PDFHighlightCard(QStringLiteral("Video Tutorials"), QStringLiteral("Watch step-by-step guides"), QStringLiteral("play-circle"), pdf::PDFAccentHue::Violet, &row));
     }
-    QVERIFY(row.minimumSizeHint().height() < 150);
+    layout->setContentsMargins(0, 0, 0, 0);
+    QCOMPARE(row.minimumSizeHint().height(), 2 * 17 + 40 + 10 + 17 + 4 + 16);
 }
 
 void FluentComponentsTest::cardStates()
@@ -7375,8 +7329,9 @@ void FluentComponentsTest::scaledPictures()
     const QImage logo = render([](QPainter& painter) { pdf::PDFPreviewPainter::paintLogo(&painter, QRectF(0, 0, 130, 130)); }, QSize(130, 130));
     QCOMPARE(render([](QPainter& painter) { pdf::PDFPreviewPainter::paintLogo(&painter, QRectF(0, 0, 130, 130)); }, QSize(130, 130)), logo);
     const QImage scaledLogo = render([](QPainter& painter) { painter.scale(2.0, 2.0); pdf::PDFPreviewPainter::paintLogo(&painter, QRectF(0, 0, 65, 65)); }, QSize(130, 130));
-    QVERIFY(describeDifference(scaledLogo, logo, 24).isEmpty() || colorDistance(pixel(scaledLogo, 115, 90), token(Color::BrandLogoRed)) < 24);
-    QVERIFY(isNear(pixel(scaledLogo, 115, 90), token(Color::BrandLogoRed), 8));
+    const QColor logoColor = pixel(logo, 38, 58);
+    QVERIFY(!isNear(logoColor, token(Color::BgSurface), 24));
+    QVERIFY(isNear(pixel(scaledLogo, 38, 58), logoColor, 8));
     QImage threadLogo(130, 130, QImage::Format_ARGB32_Premultiplied);
     const QColor surface = token(Color::BgSurface);
     std::thread worker([&threadLogo, surface]()
@@ -7387,7 +7342,7 @@ void FluentComponentsTest::scaledPictures()
         pdf::PDFPreviewPainter::paintLogo(&painter, QRectF(0, 0, 130, 130));
     });
     worker.join();
-    QVERIFY(isNear(pixel(threadLogo, 115, 90), token(Color::BrandLogoRed), 8));
+    QVERIFY(isNear(pixel(threadLogo, 38, 58), logoColor, 8));
     const QImage rotatedLogo = render([](QPainter& painter) { painter.translate(65, 65); painter.rotate(90.0); painter.translate(-65, -65); pdf::PDFPreviewPainter::paintLogo(&painter, QRectF(0, 0, 130, 130)); }, QSize(130, 130));
     QCOMPARE(countLeakPixels(rotatedLogo), 0);
     QVERIFY(rotatedLogo != logo);
@@ -23794,17 +23749,17 @@ void FluentComponentsTest::pathBarFocus()
 
 void FluentComponentsTest::editContentIcons()
 {
-    // The 40 icons of Components / Icons (1617:1626 - 1617:1743) of Edit Content: each one
+    // The 38 icons of Components / Icons (1617:1626 - 1617:1743) of Edit Content, which are used: each one
     // exists, is a stroke of the design (2 units of 24) and takes the color of the theme
     const QList<const char*> names =
     {
         "object-tree", "clip-path", "bezier-pen", "shape-ellipse", "shapes", "node-edit", "node-corner", "node-smooth",
         "node-add", "node-remove", "eyedropper", "path-union", "path-subtract", "path-intersect", "path-exclude", "bring-front",
         "send-back", "bring-forward", "send-backward", "structure-tag", "artifact", "reading-order", "rulers", "guides",
-        "grid-lines", "preview-exact", "find-replace", "text-wrap", "text-to-path", "marked-content", "transparency-group", "layer-add",
-        "make-unique", "annotations-underlay", "paste-in-place", "image-save", "image-crop", "group-enter", "flip-h", "flip-v"
+        "grid-lines", "preview-exact", "find-replace", "text-to-path", "marked-content", "transparency-group", "layer-add",
+        "annotations-underlay", "paste-in-place", "image-save", "image-crop", "group-enter", "flip-h", "flip-v"
     };
-    QCOMPARE(int(names.size()), 40);
+    QCOMPARE(int(names.size()), 38);
     checkDesignIcons(names);
 }
 

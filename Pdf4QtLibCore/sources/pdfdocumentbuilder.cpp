@@ -369,71 +369,6 @@ PDFAnnotationDefaultAppearance PDFDocumentBuilder::getDefaultFreeTextAppearance(
     return PDFAnnotationDefaultAppearance::parse(appearanceString);
 }
 
-QColor PDFDocumentBuilder::readColorFromPDFObject(const PDFObjectStorage* storage, PDFObject object, QColor defaultColor)
-{
-    if (object.isArray())
-    {
-        const PDFArray* array = object.getArray();
-        std::vector<PDFReal> components;
-        components.reserve(array->getCount());
-        for (size_t i = 0; i < array->getCount(); ++i)
-        {
-            const PDFObject& item = array->getItem(i);
-            if (item.isReal())
-            {
-                components.push_back(item.getReal());
-            }
-            else if (item.isInt())
-            {
-                components.push_back(item.getInteger());
-            }
-            else
-            {
-                return defaultColor;
-            }
-        }
-
-        if (components.size() == 3)
-        {
-            return QColor::fromRgbF(qBound(0.0, components[0], 1.0),
-                                    qBound(0.0, components[1], 1.0),
-                                    qBound(0.0, components[2], 1.0));
-        }
-        if (components.size() == 1)
-        {
-            const PDFReal gray = qBound(0.0, components[0], 1.0);
-            return QColor::fromRgbF(gray, gray, gray);
-        }
-    }
-
-    if (storage)
-    {
-        PDFDocumentDataLoaderDecorator loader(storage);
-        const std::vector<PDFReal> components = loader.readNumberArray(object, { });
-        if (components.size() == 3)
-        {
-            return QColor::fromRgbF(qBound(0.0, components[0], 1.0),
-                                    qBound(0.0, components[1], 1.0),
-                                    qBound(0.0, components[2], 1.0));
-        }
-        if (components.size() == 1)
-        {
-            const PDFReal gray = qBound(0.0, components[0], 1.0);
-            return QColor::fromRgbF(gray, gray, gray);
-        }
-    }
-
-    return defaultColor;
-}
-
-PDFObject PDFDocumentBuilder::createPDFColor(const QColor& color)
-{
-    const QColor effectiveColor = color.isValid() ? color : QColor(Qt::black);
-    PDFObjectFactory factory;
-    factory << std::initializer_list<PDFReal>{ effectiveColor.redF(), effectiveColor.greenF(), effectiveColor.blueF() };
-    return factory.takeObject();
-}
-
 void PDFObjectFactory::beginArray()
 {
     m_items.emplace_back(ItemType::Array, PDFArrayBuilder());
@@ -1160,75 +1095,6 @@ PDFDocument PDFDocumentBuilder::build()
 {
     updateTrailerDictionary(m_storage.getObjects().size());
     return PDFDocument(PDFObjectStorage(m_storage), m_version, QByteArray());
-}
-
-void PDFDocumentBuilder::replaceObjectsByReferences(PDFDictionaryBuilder& dictionary)
-{
-    for (size_t i = 0; i < dictionary.getCount(); ++i)
-    {
-        const PDFObject& object = dictionary.getValue(i);
-        if (!object.isReference())
-        {
-            auto key = dictionary.getKey(i);
-            dictionary.setEntry(key, PDFObject::createReference(addObject(replaceNestedStreamsByReferences(object))));
-        }
-    }
-}
-
-PDFObject PDFDocumentBuilder::replaceNestedStreamsByReferences(const PDFObject& object)
-{
-    auto processChild = [this](const PDFObject& child) -> PDFObject
-    {
-        if (child.isStream())
-        {
-            return PDFObject::createReference(addObject(replaceNestedStreamsByReferences(child)));
-        }
-
-        if (child.isDictionary() || child.isArray())
-        {
-            return replaceNestedStreamsByReferences(child);
-        }
-
-        return child;
-    };
-
-    switch (object.getType())
-    {
-        case PDFObject::Type::Dictionary:
-        {
-            const PDFDictionary* dictionary = object.getDictionary();
-            std::vector<PDFDictionary::DictionaryEntry> entries;
-            entries.reserve(dictionary->getCount());
-            for (size_t i = 0; i < dictionary->getCount(); ++i)
-            {
-                entries.emplace_back(dictionary->getKey(i), processChild(dictionary->getValue(i)));
-            }
-            return PDFObject::createDictionary(qMove(entries));
-        }
-
-        case PDFObject::Type::Array:
-        {
-            const PDFArray* array = object.getArray();
-            std::vector<PDFObject> items;
-            items.reserve(array->getCount());
-            for (size_t i = 0; i < array->getCount(); ++i)
-            {
-                items.emplace_back(processChild(array->getItem(i)));
-            }
-            return PDFObject::createArray(qMove(items));
-        }
-
-        case PDFObject::Type::Stream:
-        {
-            const PDFStream* stream = object.getStream();
-            PDFObject processedDictionary = replaceNestedStreamsByReferences(PDFObject::createDictionary(PDFDictionaryBuilder(*stream->getDictionary())));
-            Q_ASSERT(processedDictionary.isDictionary());
-            return PDFObject::createStream(PDFStream(PDFDictionaryBuilder(*processedDictionary.getDictionary()), QByteArray(*stream->getContent())));
-        }
-
-        default:
-            return object;
-    }
 }
 
 QByteArray PDFDocumentBuilder::getDecodedStream(const PDFStream* stream) const
@@ -3068,8 +2934,6 @@ bool PDFDocumentModifier::finalize()
 
     return false;
 }
-
-/* START GENERATED CODE */
 
 PDFObjectReference PDFDocumentBuilder::appendPage(QRectF mediaBox)
 {
@@ -6656,9 +6520,6 @@ void PDFDocumentBuilder::removePageThumbnail(PDFObjectReference pageReference)
     PDFObject updatedPageObject = objectBuilder.takeObject();
     mergeTo(pageReference, updatedPageObject);
 }
-
-
-/* END GENERATED CODE */
 
 PDFObjectReference PDFDocumentBuilder::createSignatureDictionary(QByteArray filter,
                                                                  QByteArray subfilter,

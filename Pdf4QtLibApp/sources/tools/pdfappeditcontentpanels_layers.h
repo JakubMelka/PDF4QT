@@ -56,7 +56,6 @@ class PDFAppHeaderText;
 class PDFContentEditSession;
 class PDFLineEdit;
 class PDFMessageBox;
-class PDFParagraph;
 class PDFTreeView;
 struct PDFContentChange;
 

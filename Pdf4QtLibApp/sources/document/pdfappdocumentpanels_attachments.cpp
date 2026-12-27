@@ -805,8 +805,7 @@ void PDFAppAttachmentsPanel::rebuild()
 // ------------------------------------------------------ PDFAppAttachmentsPasswordDialog
 
 PDFAppAttachmentsPasswordDialog::PDFAppAttachmentsPasswordDialog(PDFAppDocument* document, QWidget* parent) :
-    BaseClass(PDFThemeIcons::Badge::Warning, true, QString(), QString(), 460, parent),
-    m_document(document)
+    BaseClass(PDFThemeIcons::Badge::Warning, true, QString(), QString(), 460, parent)
 {
     setObjectName(QStringLiteral("attachmentsPasswordDialog"));
     m_loader = document ? document->findChild<PDFAppDocumentLoader*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
@@ -944,13 +943,12 @@ void PDFAppAttachmentsPasswordDialog::onPasswordEdited()
 
 void PDFAppAttachmentsPasswordDialog::onDocumentDestroyed()
 {
-    // A dialog retired with the panel is closed by the retire. Otherwise only the pointer is forgotten
-    // here; the dialog closes from the event loop
+    // A dialog retired with the panel is closed by the retire. Otherwise the dialog closes from the
+    // event loop
     if (PDFDeferredDeletion::isRetired(this))
     {
         return;
     }
-    m_document = nullptr;
     QMetaObject::invokeMethod(this, &PDFAppAttachmentsPasswordDialog::reject, Qt::QueuedConnection);
 }
 

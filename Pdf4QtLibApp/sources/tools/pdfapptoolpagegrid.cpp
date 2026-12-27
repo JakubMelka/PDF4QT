@@ -619,18 +619,6 @@ QString PDFAppToolPageGrid::getTileSizeId(TileSize size)
     return QStringLiteral("medium");
 }
 
-PDFAppToolPageGrid::TileSize PDFAppToolPageGrid::getTileSizeFromId(const QString& id)
-{
-    for (const TileSize size : { TileSize::Small, TileSize::Medium, TileSize::Large })
-    {
-        if (getTileSizeId(size) == id)
-        {
-            return size;
-        }
-    }
-    return TileSize::Medium;
-}
-
 PDFAppToolPageGrid::PDFAppToolPageGrid(const QSize& slotSize, QWidget* parent) :
     BaseClass(parent),
     m_baseSlotSize(slotSize)

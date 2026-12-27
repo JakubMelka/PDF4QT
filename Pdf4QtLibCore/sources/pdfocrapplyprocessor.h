@@ -198,7 +198,6 @@ public:
         /// Error (translated); the document was not changed at all then (PDF-03)
         QString errorMessage;
 
-        QString copyFileName;
         bool conformanceRemoved = false;
 
         /// Fingerprints of the written pages in the result document. They differ from

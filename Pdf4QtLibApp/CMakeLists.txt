@@ -24,17 +24,21 @@
 # storage (SQLite in WAL, sources/storage), the core of the application (setting
 # definitions, command registry, command line, forwarding to a running instance,
 # logs, application context - sources/core) and the window shell with the router
-# and the pages (sources/shell). The library is not installed yet (decision 13 of
-# the plan: installation after phase 2).
+# and the pages (sources/shell).
 
-# SQLite of vcpkg, or the one of the system (Flatpak builds without vcpkg, the SDK contains SQLite);
-# sqlite3_serialize is in the default build of SQLite since 3.36
+# SQLite of vcpkg, or the one of the system (Flatpak and the distributions build without vcpkg);
+# sqlite3_serialize and sqlite3_deserialize are in the default build of SQLite since 3.36
 find_package(unofficial-sqlite3 CONFIG QUIET)
 if(TARGET unofficial::sqlite3::sqlite3)
     set(PDF4QT_SQLITE_TARGET unofficial::sqlite3::sqlite3)
 else()
     find_package(SQLite3 3.36 REQUIRED)
-    set(PDF4QT_SQLITE_TARGET SQLite::SQLite3)
+    if(TARGET SQLite3::SQLite3)
+        set(PDF4QT_SQLITE_TARGET SQLite3::SQLite3)
+    else()
+        # Name of the target before CMake 4.3
+        set(PDF4QT_SQLITE_TARGET SQLite::SQLite3)
+    endif()
 endif()
 message(STATUS "SQLite of the application: ${PDF4QT_SQLITE_TARGET}")
 
@@ -106,6 +110,8 @@ set(PDF4QT_LIBAPP_CORE_SOURCES
     sources/core/pdfappminuteticker.h
     sources/core/pdfapppaths.cpp
     sources/core/pdfapppaths.h
+    sources/core/pdfappstartupmessage.cpp
+    sources/core/pdfappstartupmessage.h
     sources/core/pdfappsysteminfo.cpp
     sources/core/pdfappsysteminfo.h
     sources/core/pdfappthumbnailer.cpp
@@ -241,4 +247,4 @@ set_target_properties(Pdf4QtLibApp PROPERTIES
                       LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_LIB_DIR}
                       RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR})
 
-# No install rules: the application is started from the build tree in phase 1
+install(TARGETS Pdf4QtLibApp RUNTIME DESTINATION ${PDF4QT_INSTALL_BIN_DIR} LIBRARY DESTINATION ${PDF4QT_INSTALL_LIB_DIR})

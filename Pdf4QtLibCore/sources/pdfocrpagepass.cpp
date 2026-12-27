@@ -396,19 +396,11 @@ PDFOCRPageFacts PDFOCRPagePass::getPageFacts(PDFInteger pageIndex, bool isReview
 
     facts.match = m_state->getResultMatch(pageIndex);
 
-    if (std::optional<PDFOCRPageOverride> pageOverride = session->getPageOverride(pageIndex))
-    {
-        facts.hasOwnSettings = true;
-        facts.hasPerspective = pageOverride->perspective.has_value();
-    }
-
     const PDFOCRPageResult* result = session->getPage(pageIndex);
     if (result)
     {
         facts.state = result->state;
         facts.hasResult = result->hasResult();
-        facts.isReviewOnly = result->reviewOnly;
-        facts.regionCount = int(result->regions.size());
         if (result->hasResult() || result->state == PDFOCRPageState::Stale)
         {
             facts.wordCount = result->getWordCount();

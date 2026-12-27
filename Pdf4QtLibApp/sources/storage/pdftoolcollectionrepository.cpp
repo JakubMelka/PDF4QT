@@ -756,38 +756,6 @@ PDFDatabaseError PDFToolCollectionRepository::deleteCustomCollection(qint64 id, 
     return PDFDatabaseError();
 }
 
-PDFDatabaseError PDFToolCollectionRepository::resetBuiltin(const QString& builtinId)
-{
-    if (!PDFAppBuiltinToolCollections::findCollection(builtinId))
-    {
-        return PDFToolCollectionRepositoryHelper::notFound();
-    }
-
-    PDFDatabaseConnection* connection = getConnection();
-    PDFDatabaseTransaction transaction(connection);
-    if (!transaction.isActive())
-    {
-        return transaction.getError();
-    }
-
-    for (const char* sql : { "DELETE FROM tool_collection_item WHERE collection_id IN (SELECT id FROM tool_collection WHERE builtin_id = ?1)",
-                             "DELETE FROM tool_collection WHERE builtin_id = ?1" })
-    {
-        PDFDatabaseStatement statement(connection, sql);
-        statement.bindText(1, builtinId);
-        if (!statement.execute())
-        {
-            return statement.getError();
-        }
-    }
-
-    if (!transaction.commit())
-    {
-        return transaction.getError();
-    }
-    return PDFDatabaseError();
-}
-
 PDFDatabaseError PDFToolCollectionRepository::setToolIncluded(qint64 collectionId, const QString& builtinId, const QString& toolId, bool isIncluded)
 {
     using Helper = PDFToolCollectionRepositoryHelper;

@@ -27,13 +27,14 @@
 # The front end took 4272 s, the back end 787 s; 2481 s of the front end was the
 # parsing of the headers of Qt, of the C++ standard library and of the C runtime.
 # A header is in a list below, when our code includes it directly and at least 30 %
-# of the TUs of some group of targets (Core, Widgets, Gui, Fluent, Mcp, App, the
-# applications, the plugins, the groups of the tests) parse it; a header used by one
-# group only is left out. Only stable third-party headers are listed: Qt and the
-# standard library, never a header of PDF4QT (a change of it would compile everything
-# again), never <windows.h> or another header of the system (macros as min / max),
-# never OpenSSL / vcpkg headers. Most of the standard library comes through the Qt
-# headers; the list of it holds the headers our code includes before any Qt header.
+# of the TUs of some group of targets (Core, Widgets, Fluent, Mcp, App, the
+# applications, the groups of the tests; then also the old applications, removed
+# later) parse it; a header used by one group only is left out. Only stable
+# third-party headers are listed: Qt and the standard library, never a header of
+# PDF4QT (a change of it would compile everything again), never <windows.h> or another
+# header of the system (macros as min / max), never OpenSSL / vcpkg headers. Most of
+# the standard library comes through the Qt headers; the list of it holds the headers
+# our code includes before any Qt header.
 # A list of a module is used only by the targets, which link the module.
 #
 # Every source must compile without the precompiled headers as well (no hidden missing

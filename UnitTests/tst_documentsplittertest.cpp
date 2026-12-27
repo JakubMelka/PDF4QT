@@ -125,28 +125,6 @@ private:
     std::map<int, QByteArray> m_objects;
 };
 
-/// A file sink of the memory: the files by their names
-class SplitterTestMemorySink : public PDFDocumentToolFileSink
-{
-public:
-    explicit SplitterTestMemorySink(int stopAfter = -1) : PDFDocumentToolFileSink(ExistingFiles::Overwrite), m_stopAfter(stopAfter) { }
-
-    virtual bool write(const QString& fileName, const QByteArray& data, QString* errorText) override
-    {
-        Q_UNUSED(errorText);
-        files.emplace_back(fileName, data);
-        addWrittenFile(QStringLiteral("/memory/") + fileName);
-        return true;
-    }
-
-    virtual bool isStopped() const override { return m_stopAfter >= 0 && int(files.size()) >= m_stopAfter; }
-
-    std::vector<std::pair<QString, QByteArray>> files;
-
-private:
-    int m_stopAfter;
-};
-
 /// Helpers of the test
 class SplitterTestHelper
 {
@@ -365,7 +343,7 @@ void DocumentSplitterTest::templatePadding()
     values.outputCount = 4;
     QCOMPARE(PDFFileNameTemplate(QStringLiteral("a##"), QStringLiteral(".pdf")).createFileName(values), QStringLiteral("a07.pdf"));
 
-    // '@' and '%' are padded to the width of their run (PageMaster)
+    // '@' and '%' are padded to the width of their run
     values.pageNumber = 5;
     values.sourceIndex = 3;
     QCOMPARE(PDFFileNameTemplate(QStringLiteral("@@@_%%"), QStringLiteral(".pdf")).createFileName(values), QStringLiteral("005_03.pdf"));

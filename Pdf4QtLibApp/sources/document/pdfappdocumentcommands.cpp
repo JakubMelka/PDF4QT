@@ -176,11 +176,6 @@ PDFAppDocumentView* PDFAppDocumentCommandHandler::getView() const
     return m_tab ? m_tab->getView() : nullptr;
 }
 
-QStringList PDFAppDocumentCommandHandler::getCommands() const
-{
-    return PDFAppDocumentCommandTable::getCommands(m_package);
-}
-
 bool PDFAppDocumentCommandHandler::handles(const QString& commandId) const
 {
     return PDFAppDocumentCommandTable::isCommandOf(m_package, commandId);

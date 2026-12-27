@@ -68,7 +68,6 @@ void PDFMcpDispatcher::startCall(Request& request, PDFMcpCallRequest callRequest
 
     callRequest.client = request.client;
     callRequest.id = request.id;
-    callRequest.receivedAt = PDFMcpClock::now();
 
     std::unique_ptr<PendingCall> pending = std::make_unique<PendingCall>();
     pending->id = ++m_nextPendingId;
@@ -638,7 +637,6 @@ void PDFMcpDispatcher::redispatch(PendingCall& pending, const QJsonObject& answe
     state.insert(QStringLiteral("allowedValues"), pending.allowedValues);
     pending.request.inputResponses = accepted;
     pending.request.requestState = state;
-    pending.request.receivedAt = PDFMcpClock::now();
     launchCall(pending);
 }
 

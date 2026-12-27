@@ -43,8 +43,6 @@
 namespace pdf
 {
 
-class PDFAppParagraph;
-
 /// The tool PDF to Images (convert.pdf-to-images, Figma 339:3546 ... 339:7293; plan of step 4 of
 /// phase 2, 4.4, K4.9, K4.11, R4-10 b, R4-19; package P1): the left panel has the page selection
 /// and the thumbnails (the clicked one is the page of the preview, as Crop Pages), the canvas the
@@ -105,7 +103,6 @@ public:
 
     /// The names of the files of the pages of the selection and the error of the template
     const QStringList& getFileNames() const { return m_fileNames; }
-    const QString& getNamesError() const { return m_namesError; }
 
     /// The estimated bytes of all images, -1 = not known yet
     qint64 getEstimatedSize() const;
@@ -120,11 +117,9 @@ public:
     void selectResolution(int dpi);
 
     /// Parts (nullptr = none)
-    PDFAppToolOutputFilesSection* getOutputFiles() const { return m_outputFiles; }
     QToolButton* getFormatButton() const;
     QToolButton* getResolutionButton() const;
     PDFAppToolPanelPopup* getFormatPanel() const { return m_formatMenu ? m_formatMenu->getPanel() : nullptr; }
-    PDFAppToolImageFormatMenu* getFormatMenu() const { return m_formatMenu; }
     PDFAppToolPanelPopup* getResolutionPanel() const { return m_resolutionPanel; }
     QComboBox* getSubtypeComboBox() const { return m_subtypeComboBox; }
     PDFAppSettingControl* getCompressionControl() const { return m_compressionControl; }

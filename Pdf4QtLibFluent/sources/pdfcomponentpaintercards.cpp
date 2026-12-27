@@ -62,9 +62,7 @@ public:
     static constexpr int LINE_12 = 15;
     static constexpr int LINE_BOLD_14 = 17;
     static constexpr int LINE_BOLD_15 = 18;
-    static constexpr int LINE_BOLD_13 = 16;
     static constexpr int LINE_12_WRAPPED = 16;      ///< Regular 12 / 130 % and 135 % (15.6 and 16.2)
-    static constexpr int LINE_11_WRAPPED = 14;      ///< Regular 11 / 130 % (14.3)
 
     // Quick action tile 46:431: 224 x 88, padding 16 (the border is not counted
     // in the layout), circle 40 with an icon 20, gap 12, title Bold 14 and the
@@ -137,18 +135,6 @@ public:
         return width - 2 * CHOICE_SIDE - CHOICE_BADGE - 2 * CHOICE_GAP - CHOICE_CHECK;
     }
 
-    // Resource card 50:242: 116 wide, padding 16, 14 (the border is not
-    // counted), icon 24 in the place 36 x 32, gap 12, title Bold 13 and the
-    // description Regular 11 / 130 % with a gap of 4
-    static constexpr int RESOURCE_WIDTH = 116;
-    static constexpr int RESOURCE_TOP = 16;
-    static constexpr int RESOURCE_SIDE = 14;
-    static constexpr int RESOURCE_ICON_WIDTH = 36;
-    static constexpr int RESOURCE_ICON_HEIGHT = 32;
-    static constexpr int RESOURCE_ICON = 24;
-    static constexpr int RESOURCE_GAP = 12;
-    static constexpr int RESOURCE_TEXT_GAP = 4;
-
     // Highlight card 103:1894: 259 wide, border 1 counted, padding 16, circle 40
     // with an icon 20, gap 10, title Bold 14 and the description Regular 12 /
     // 130 % with a gap of 4
@@ -209,9 +195,6 @@ public:
 
     /// Returns the color of an icon (icon/disabled for a disabled component)
     static Color icon(const State& state, Color color) { return state.isEnabled() ? color : Color::IconDisabled; }
-
-    /// Returns the alignment of the trailing edge
-    static Qt::Alignment trailingAlignment(const State& state) { return state.trailingAlignment(); }
 
     /// Returns the logical rectangle of the height centered vertically in the outer rectangle
     static QRectF line(const QRectF& outer, qreal left, qreal width, qreal height)
@@ -371,8 +354,8 @@ public:
         return State(cardState.flags & (QStyle::State_Enabled | QStyle::State_MouseOver | QStyle::State_Sunken), cardState.direction);
     }
 
-    /// Fills a card of a hue by the recipe of Quick action tile, Folder card and
-    /// Resource card: at rest bg and border, under the pointer bg-hover and
+    /// Fills a card of a hue by the recipe of Quick action tile and Folder
+    /// card: at rest bg and border, under the pointer bg-hover and
     /// border-strong, pressed bg-pressed and border-strong; the focus ring outside
     /// replaces the border (drawn only with \p paintFocusRing)
     static void paintHuedCard(QPainter* painter, const QRectF& rect, PDFAccentHue hue, const State& state, bool paintFocusRing)
@@ -486,14 +469,6 @@ public:
         {
             PDFComponentPainter::paintFocusRingOutside(painter, rect, radii);
         }
-    }
-
-    /// Returns the height of the text block of a resource card of the width
-    static TextBlock resourceBlock(const PDFComponentPainter::ResourceCard& card, qreal width)
-    {
-        return layoutBlock(card.title, font(PDFThemeFonts::Role::BodyBold), LINE_BOLD_13, UNLIMITED,
-                           card.description, font(PDFThemeFonts::Role::CaptionRegular), LINE_11_WRAPPED, UNLIMITED,
-                           RESOURCE_TEXT_GAP, width, UNLIMITED);
     }
 
     /// Returns the text block of a highlight card of the width
@@ -1051,90 +1026,6 @@ void PDFComponentPainter::paintToolChoice(QPainter* painter, const QRectF& rect,
     }
 }
 
-// ---------------------------------------------------------------- Resource card
-
-PDFAccentHue PDFComponentPainter::normalizedResourceHue(PDFAccentHue hue)
-{
-    switch (hue)
-    {
-        case PDFAccentHue::Neutral:
-        case PDFAccentHue::Green:
-        case PDFAccentHue::Amber:
-        case PDFAccentHue::Violet:
-            return hue;
-
-        default:
-            break;
-    }
-
-    return PDFAccentHue::Neutral;
-}
-
-QSize PDFComponentPainter::getResourceCardSize(const ResourceCard& card)
-{
-    const int width = PDFComponentCardPainterHelper::RESOURCE_WIDTH;
-    return QSize(width, getResourceCardHeight(card, width));
-}
-
-int PDFComponentPainter::getResourceCardHeight(const ResourceCard& card, int width)
-{
-    using Helper = PDFComponentCardPainterHelper;
-    const qreal textWidth = Helper::validWidth(width) - 2 * Helper::RESOURCE_SIDE;
-    return Helper::RESOURCE_TOP + Helper::RESOURCE_ICON_HEIGHT + Helper::RESOURCE_GAP + Helper::resourceBlock(card, textWidth).height() + Helper::RESOURCE_TOP;
-}
-
-QSize PDFComponentPainter::getResourceCardMinimumSize(const ResourceCard& card)
-{
-    // The height of the fixed parts and of one line of each text: the height
-    // at the minimal width would be the height of texts wrapped into many short
-    // lines, which a layout without the height for width would take as the
-    // minimum (the layout of the height for width gives the real height)
-    using Helper = PDFComponentCardPainterHelper;
-    const int width = 2 * Helper::RESOURCE_SIDE + qMax(Helper::RESOURCE_ICON_WIDTH, Helper::MIN_TEXT);
-    Helper::TextBlock block;
-    block.titleLine = Helper::LINE_BOLD_13;
-    block.descriptionLine = Helper::LINE_11_WRAPPED;
-    block.gap = Helper::RESOURCE_TEXT_GAP;
-    block.title = card.title.isEmpty() ? QStringList() : QStringList{ card.title };
-    block.description = card.description.isEmpty() ? QStringList() : QStringList{ card.description };
-    return QSize(width, 2 * Helper::RESOURCE_TOP + Helper::RESOURCE_ICON_HEIGHT + Helper::RESOURCE_GAP + block.height());
-}
-
-void PDFComponentPainter::paintResourceCard(QPainter* painter, const QRectF& rect, const ResourceCard& card, const State& state, bool paintFocusRing)
-{
-    if (!painter || !PDFComponentCardPainterHelper::isDrawable(rect))
-    {
-        return;
-    }
-
-    const DirectionGuard directionGuard(painter, state);
-
-    using Helper = PDFComponentCardPainterHelper;
-    using Color = PDFThemeColors::Color;
-
-    const PDFAccentHue hue = normalizedResourceHue(card.hue);
-
-    const PDFStylePainterGuard guard(painter);
-    painter->setRenderHint(QPainter::Antialiasing, true);
-    Helper::paintHuedCard(painter, rect, hue, state, paintFocusRing);
-
-    const PDFStylePainterGuard innerGuard(painter);
-    painter->setClipRect(rect, Qt::IntersectClip);
-
-    // The icon without a circle, the texts below it from the top of the card
-    const QRectF iconPlace(rect.left() + Helper::RESOURCE_SIDE, rect.top() + Helper::RESOURCE_TOP, Helper::RESOURCE_ICON_WIDTH, Helper::RESOURCE_ICON_HEIGHT);
-    Helper::drawIcon(painter, state, rect, alignedCentered(iconPlace, QSizeF(Helper::RESOURCE_ICON, Helper::RESOURCE_ICON)), card.iconName,
-                     Helper::icon(state, PDFAccentHueColors::getColor(hue, PDFAccentHueColors::Role::Icon)));
-
-    const qreal textLeft = rect.left() + Helper::RESOURCE_SIDE;
-    const qreal textWidth = rect.width() - 2 * Helper::RESOURCE_SIDE;
-    const Helper::TextBlock block = Helper::resourceBlock(card, textWidth);
-    const qreal top = iconPlace.bottom() + Helper::RESOURCE_GAP;
-    Helper::drawLines(painter, state, rect, textLeft, top, textWidth, block.titleLine, block.title, Helper::font(PDFThemeFonts::Role::BodyBold), Helper::text(state, Color::TextPrimary));
-    const qreal descriptionTop = top + block.title.size() * block.titleLine + (block.title.isEmpty() ? 0 : block.gap);
-    Helper::drawLines(painter, state, rect, textLeft, descriptionTop, textWidth, block.descriptionLine, block.description, Helper::font(PDFThemeFonts::Role::CaptionRegular), Helper::text(state, Color::TextTertiary));
-}
-
 // --------------------------------------------------------------- Highlight card
 
 QSize PDFComponentPainter::getHighlightCardSize(const HighlightCard& card)
@@ -1152,7 +1043,10 @@ int PDFComponentPainter::getHighlightCardHeight(const HighlightCard& card, int w
 
 QSize PDFComponentPainter::getHighlightCardMinimumSize(const HighlightCard& card)
 {
-    // The height of the fixed parts and of one line of each text (as Resource card)
+    // The height of the fixed parts and of one line of each text: the height
+    // at the minimal width would be the height of texts wrapped into many short
+    // lines, which a layout without the height for width would take as the
+    // minimum (the layout of the height for width gives the real height)
     using Helper = PDFComponentCardPainterHelper;
     const int width = 2 * Helper::HIGHLIGHT_INSET + qMax(Helper::HIGHLIGHT_CIRCLE, Helper::MIN_TEXT);
     Helper::TextBlock block;

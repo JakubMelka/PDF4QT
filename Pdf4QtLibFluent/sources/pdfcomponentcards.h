@@ -400,48 +400,6 @@ private:
     PDFComponentPainter::ToolChoice m_choice;
 };
 
-/// Card of Learn & Resources (component Resource card 50:242): the icon, the
-/// title and the description, which wrap; the height follows the width (the
-/// cards of a row in a layout share their height, the content lies at the top).
-/// Hue Violet is video tutorials, Green documentation, Amber getting started,
-/// Neutral anything else.
-class PDF4QTLIBFLUENTSHARED_EXPORT PDFResourceCard : public PDFCardButton
-{
-    Q_OBJECT
-
-private:
-    using BaseClass = PDFCardButton;
-
-public:
-    explicit PDFResourceCard(QWidget* parent = nullptr);
-    explicit PDFResourceCard(const QString& title, const QString& description, const QString& iconName, PDFAccentHue hue, QWidget* parent = nullptr);
-
-    QString getTitle() const { return text(); }
-    void setTitle(const QString& title);
-
-    /// Description (also the accessible description)
-    const QString& getDescription() const { return m_card.description; }
-    void setDescription(const QString& description);
-
-    const QString& getIconName() const { return m_card.iconName; }
-    void setIconName(const QString& iconName);
-
-    /// Hue: Neutral, Green, Amber or Violet (any other value is Neutral)
-    PDFAccentHue getHue() const { return m_card.hue; }
-    void setHue(PDFAccentHue hue);
-
-    PDFComponentPainter::ResourceCard getContent() const;
-
-protected:
-    virtual void paintContent(QPainter* painter, const QRect& rect, const PDFComponentPainter::State& state) const override;
-    virtual QSize getContentSizeHint() const override;
-    virtual QSize getContentMinimumSizeHint() const override;
-    virtual int computeHeightForWidth(int width) const override;
-
-private:
-    PDFComponentPainter::ResourceCard m_card;
-};
-
 /// Highlight of a release on the What's New page (component Highlight card
 /// 103:1894): a white card with the icon in a circle of the hue, the title and
 /// the description, which wrap. Not interactive (the design has no states): it

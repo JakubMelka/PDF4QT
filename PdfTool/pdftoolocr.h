@@ -77,7 +77,6 @@ private:
         };
 
         QString input;
-        QString output;
         Status status = Status::Failed;
         QString message;
         int pageCount = 0;

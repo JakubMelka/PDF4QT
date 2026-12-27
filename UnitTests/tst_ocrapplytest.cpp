@@ -38,6 +38,7 @@
 #include "pdfocrpagepreparer.h"
 #include "pdfocrtextlayerwriter.h"
 #include "pdfprogress.h"
+#include "testocrengine.h"
 
 #include <QtTest>
 #include <QJsonArray>
@@ -76,9 +77,8 @@ private:
 class OCRApplyCountingSink : public PDFProgressSink
 {
 public:
-    virtual void start(size_t stepCount, ProgressStartupInfo startupInfo) override
+    virtual void start(size_t stepCount) override
     {
-        Q_UNUSED(startupInfo);
         m_count = int(stepCount);
         ++m_starts;
     }
@@ -106,10 +106,9 @@ class OCRApplyAbandoningSink : public PDFProgressSink
 public:
     explicit OCRApplyAbandoningSink(PDFOCRApplyOutcomePointer outcome, bool atEnd = false) : m_outcome(std::move(outcome)), m_atEnd(atEnd) { }
 
-    virtual void start(size_t stepCount, ProgressStartupInfo startupInfo) override
+    virtual void start(size_t stepCount) override
     {
         Q_UNUSED(stepCount);
-        Q_UNUSED(startupInfo);
         if (!m_atEnd)
         {
             m_outcome->abandon();
@@ -140,7 +139,7 @@ private:
 };
 
 /// An engine whose results can only be exported (PDFOCREngineCapabilities::isExportOnly)
-class OCRApplyExportOnlyEngineFactory : public PDFOCRTestEngineFactory
+class OCRApplyExportOnlyEngineFactory : public pdftest::TestOcrEngineFactory
 {
 public:
     static constexpr const char* EXPORT_ONLY_IDENTIFIER = "test-export-only";
@@ -149,7 +148,7 @@ public:
 
     virtual PDFOCREngineCapabilities getCapabilities() const override
     {
-        PDFOCREngineCapabilities capabilities = PDFOCRTestEngineFactory::getCapabilities();
+        PDFOCREngineCapabilities capabilities = pdftest::TestOcrEngineFactory::getCapabilities();
         capabilities.isExportOnly = true;
         return capabilities;
     }
@@ -429,7 +428,7 @@ PDFOCRPageResult OCRApplyTest::createResult(const PDFDocument* document, PDFInte
     result.pageIndex = pageIndex;
     result.state = words.empty() ? PDFOCRPageState::NoText : PDFOCRPageState::Done;
     result.pageFingerprint = PDFOCRPagePreparer::computePageFingerprint(document, pageIndex);
-    result.provenance.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    result.provenance.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     result.provenance.engineVersion = QStringLiteral("1.0");
     result.generation = 1;
 

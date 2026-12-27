@@ -181,9 +181,6 @@ public:
         /// Returns the cache of the fonts of the walk
         const PDFFontCache* getFontCache() const { return m_fontCache.get(); }
 
-        /// Returns the layers of the walk of processPage and processPagePlacements (OCUsage::Export)
-        const PDFOptionalContentActivity* getOptionalContentActivity() const { return m_optionalContentActivity.get(); }
-
     private:
         const PDFDocument* m_document;
         PDFCMSPointer m_cms;

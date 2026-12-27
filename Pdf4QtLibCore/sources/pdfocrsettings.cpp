@@ -118,59 +118,6 @@ bool PDFOCRSettingsStorage::isValidName(const QString& name)
 }
 
 // -------------------------------------------------------------------------
-// PDFOCRMemorySettingsStorage
-// -------------------------------------------------------------------------
-
-std::optional<QByteArray> PDFOCRMemorySettingsStorage::read(const QString& scope, const QString& name) const
-{
-    auto it = m_values.find(std::make_pair(scope, name));
-    if (it == m_values.end() || it->second.size() > MAXIMUM_VALUE_SIZE)
-    {
-        return std::nullopt;
-    }
-    return it->second;
-}
-
-bool PDFOCRMemorySettingsStorage::write(const QString& scope, const QString& name, const QByteArray& value)
-{
-    if (!isValidName(scope) || !isValidName(name) || value.size() > MAXIMUM_VALUE_SIZE)
-    {
-        return false;
-    }
-
-    const auto key = std::make_pair(scope, name);
-    if (m_values.count(key) == 0 && list(scope).size() >= MAXIMUM_NAMES)
-    {
-        return false;
-    }
-
-    m_values[key] = value;
-    return true;
-}
-
-bool PDFOCRMemorySettingsStorage::remove(const QString& scope, const QString& name)
-{
-    m_values.erase(std::make_pair(scope, name));
-    return true;
-}
-
-QStringList PDFOCRMemorySettingsStorage::list(const QString& scope) const
-{
-    // The map is ordered by the scope and the name: the names of a scope are one ascending range
-    QStringList names;
-    for (auto it = m_values.lower_bound(std::make_pair(scope, QString())); it != m_values.end() && it->first.first == scope && names.size() < MAXIMUM_NAMES; ++it)
-    {
-        names << it->first.second;
-    }
-    return names;
-}
-
-void PDFOCRMemorySettingsStorage::setRawValue(const QString& scope, const QString& name, const QByteArray& value)
-{
-    m_values[std::make_pair(scope, name)] = value;
-}
-
-// -------------------------------------------------------------------------
 // PDFOCRExportOptions
 // -------------------------------------------------------------------------
 

@@ -1003,12 +1003,13 @@ void AppAssemblyTest::openAssemblyByDropAndDialog()
     QCOMPARE(windowDrop.refused.size(), size_t(1));
     QCOMPARE(windowDrop.refused.front().refusal, pdf::PDFAppFileDrop::Refusal::NotPdf);
 
-    // The first filter of the dialog takes both kinds of files, the others each of them alone
+    // The first filter of the dialog takes all kinds of files, the others each of them alone
     const QStringList filters = pdf::PDFAppFileDialogs::getOpenDocumentFilter().split(QStringLiteral(";;"));
-    QCOMPARE(filters.size(), qsizetype(4));
-    QVERIFY2(filters[0].contains(QStringLiteral("*.pdf ")) && filters[0].contains(QStringLiteral("*.pdfasm")), qPrintable(filters[0]));
+    QCOMPARE(filters.size(), qsizetype(5));
+    QVERIFY2(filters[0].contains(QStringLiteral("*.pdf ")) && filters[0].contains(QStringLiteral("*.pdfasm ")) && filters[0].contains(QStringLiteral("*.ocrproj")), qPrintable(filters[0]));
     QVERIFY2(filters[1].contains(QStringLiteral("(*.pdf)")), qPrintable(filters[1]));
     QVERIFY2(filters[2].contains(QStringLiteral("(*.pdfasm)")), qPrintable(filters[2]));
+    QVERIFY2(filters[3].contains(QStringLiteral("(*.ocrproj *.pdf4qt-ocr)")), qPrintable(filters[3]));
 
     // The tool is registered with a GUI, which leaves the requested file on the list (as in
     // openAssemblyFile)

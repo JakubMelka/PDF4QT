@@ -29,11 +29,15 @@ You know that the mode is on by the tag **Portable** next to the version at the 
 - No log files are written; the messages go only to the standard error output.
 - Your digital IDs (certificate files .pfx) stay in the certificate folder of your user account: Encrypt with Certificate lists them and uses them as usual. **Create Certificate…** and **Import…** are not available: a new private key would stay on a computer that you may only borrow and that may not be safe. Create or import your certificate in PDF4QT started without `--portable`. The details of a certificate that PDF4QT remembers after its first use last only until PDF4QT is closed.
 
+Together with `--config <folder>` the portable mode still writes nothing: the folder is not created and its settings are not read. Only the digital IDs in it are used instead of those of your user account.
+
 ## Take your settings with you
 
 1. On your own computer, open [Settings › Storage](/settings/storage) and click **Export…**. Save the backup, for example on your USB stick.
 2. On the other computer, start PDF4QT with `--portable`, open Settings › Storage, click **Import…** and choose the backup. It is loaded into the running PDF4QT only; nothing is written to the computer.
 3. If you changed something that you want to keep, click **Export…** again before you close PDF4QT.
+
+When PDF4QT may write to your USB stick, use the option `--config` with a folder of the stick instead: the settings and the history are kept there. See [Another folder for the data](/help/data-storage#another-folder-for-the-data).
 
 See [Where PDF4QT keeps your data](/help/data-storage).
 

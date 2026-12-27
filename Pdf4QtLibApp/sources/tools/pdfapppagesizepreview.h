@@ -77,7 +77,6 @@ public:
 
     /// Size of the page in points (an empty or invalid size draws no paper)
     void setPageSize(const QSizeF& size);
-    const QSizeF& getPageSize() const { return m_pageSize; }
 
     /// Texts of the width, of the height and of the caption
     void setTexts(const QString& widthText, const QString& heightText, const QString& caption);
@@ -165,7 +164,6 @@ public:
     void setPage(const QSizeF& size, const QString& widthText, const QString& heightText, const QString& caption);
 
     /// Fit (true) or 100 % (false); the segments follow
-    void setFit(bool isFit);
     bool isFit() const;
 
     /// Zoom of the paper (getZoom of the stage)

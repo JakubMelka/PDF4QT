@@ -3,15 +3,15 @@ title: Open documents
 category: open-and-view
 order: 10
 summary: The page Open, drag and drop, the file manager and the command line, passwords and files that cannot be opened.
-keywords: open, browse, drag, drop, file, command line, page, arguments, pdf, ctrl+o, password, protected, encrypted, locked, unlock, edit a copy, could not be opened, network share, compare, default program, default pdf viewer, attachments
-related: /open, /help/recent-files, /help/workspaces
+keywords: open, browse, drag, drop, file, command line, page, arguments, options, help, version, config, profile, pdf, ctrl+o, password, protected, encrypted, locked, unlock, edit a copy, could not be opened, network share, compare, default program, default pdf viewer, attachments
+related: /open, /help/recent-files, /help/workspaces, /help/data-storage
 ---
 Every document opens in its own tab. A document that is already open in the window is not opened twice: PDF4QT switches to its tab.
 
 ## Open a file
 
 1. Press **Ctrl+O** anywhere in PDF4QT, or click **Browse Files…** on the page [Open](/open).
-2. Choose a PDF file in the dialog of your system. Hold **Ctrl** or **Shift** to choose more files.
+2. Choose a PDF file in the dialog of your system. Hold **Ctrl** or **Shift** to choose more files. The dialog also offers the assemblies of [Manage Pages](/help/tool-pages-manage) (`.pdfasm`) and the projects of [Recognize Text](/help/tool-convert-ocr) (`.ocrproj`); they open with their tool.
 3. Confirm the dialog. Each file opens in its own tab.
 
 A file you opened recently is one click away in **Recent Files** on the pages Home and Open.
@@ -34,7 +34,7 @@ A file is taken when its name ends with *.pdf* or when its content is a PDF docu
 
 ## From the file manager
 
-When you open a PDF file with PDF4QT from the file manager of your system and PDF4QT is already running, the file opens as a new tab of the running window, which comes to the front.
+When you open a PDF file with PDF4QT from the file manager of your system and PDF4QT is already running, the file opens as a new tab of the running window, which comes to the front. A window started with `--config` receives only the files of starts with the same folder.
 
 > [!TIP] Always open PDF files with PDF4QT
 > The program that opens a file by a double-click is a setting of your system. On Windows, right-click a PDF file, choose **Open with** and then another app, and select PDF4QT there.
@@ -43,6 +43,7 @@ When you open a PDF file with PDF4QT from the file manager of your system and PD
 
 ```
 PDF4QT [file…] [--page <n>] [--compare <original> <revised>] [--portable] [--new-window]
+       [--config <folder>] [--help] [--version]
 ```
 
 | Option | Meaning |
@@ -52,9 +53,14 @@ PDF4QT [file…] [--page <n>] [--compare <original> <revised>] [--portable] [--n
 | `--compare <original> <revised>` | Compare two files in the tool [Compare](/help/tool-review-compare); they are not opened as documents |
 | `--portable` | Write nothing to the disk, see [Portable mode](/help/portable-mode) |
 | `--new-window` | Start a separate window that does not receive the files of other starts |
+| `--config <folder>`, `--config=<folder>` or `-c <folder>` | Keep the settings, the history and the logs in this folder, see [Another folder for the data](/help/data-storage#another-folder-for-the-data) |
+| `--help`, `-h` or `-?` | Show the options of the command line and quit |
+| `--version` or `-v` | Show the version of PDF4QT and quit |
 | `--` | Everything after it is a file, also a name starting with `-` |
 
-A missing file or an invalid argument never stops PDF4QT: the window that opens the files lists them in one message.
+A missing file or an invalid argument never stops PDF4QT: the window that opens the files lists them in one message. Only a folder of `--config` that cannot be used stops it: PDF4QT says why and does not start, so your normal settings are never used by mistake.
+
+The answer to `--help` and `--version` is written to the command line, also into a file or another program (`PDF4QT --version > version.txt`). On Windows the command line does not wait for PDF4QT, so the text may appear after its next prompt; press **Enter** to get a new one. Started from a shortcut, PDF4QT shows the text in a window.
 
 ## While a document opens
 

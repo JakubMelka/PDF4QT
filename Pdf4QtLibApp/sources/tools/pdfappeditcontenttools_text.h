@@ -103,7 +103,7 @@ public:
     virtual bool isDragActive() const override;
     virtual QString getStatusText() const override;
     virtual QCursor getCursor(const QPointF& scenePoint) const override;
-    virtual void paint(QPainter* painter, const PDFAppEditContentToolPaintContext& paintContext) const override;
+    virtual void paint(QPainter* painter) const override;
     virtual QRectF getPreviewRectangle(qreal pixelSize) const override;
     virtual PDFAppToolCommandState getApplicationCommandState(const QString& commandId) const override;
     virtual void handleApplicationCommand(const QString& commandId) override;

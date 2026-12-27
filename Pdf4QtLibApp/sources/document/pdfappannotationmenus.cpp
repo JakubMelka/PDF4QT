@@ -284,9 +284,6 @@ QMenu* PDFAppAnnotationMenus::createMenu(const PDFAnnotationMenuRequest& request
             fillSelectionMenu(menu, request, request.annotation, false);
             fillEngineItems(menu, request);
             break;
-        case PDFAnnotationMenuRequest::Kind::Unselectable:
-            fillUnselectableMenu(menu, request);
-            break;
         case PDFAnnotationMenuRequest::Kind::Overlap:
             fillChooserMenu(menu, request);
             break;
@@ -456,34 +453,6 @@ QMenu* PDFAppAnnotationMenus::createAlignMenu(QMenu* parent, bool isEnabled)
     return submenu;
 }
 
-void PDFAppAnnotationMenus::fillUnselectableMenu(QMenu* menu, const PDFAnnotationMenuRequest& request)
-{
-    // A hidden annotation, a reply (1026:21995): Open Comment, Show on Page, Properties, Delete
-    const PDFAppAnnotationController* controller = m_view->getAnnotationController();
-    const PDFAppDocument* document = controller->getDocument();
-    const PDFDocumentPointer pdfDocument = document ? document->getDocument() : PDFDocumentPointer();
-    const PDFAppAnnotationInfo info = PDFAppAnnotationInfo::read(pdfDocument.data(), request.annotation);
-    if (!info.isValid())
-    {
-        return;
-    }
-
-    const bool canChange = controller->isAnnotationEditingAllowed() && PDFAppAnnotationOperations::canModifyAnnotation(pdfDocument, request.annotation);
-    addOperation(menu, QStringLiteral("annotation.openComment"), tr("Open Comment"), QStringLiteral("message-square"));
-    if (info.isHidden() && canChange)
-    {
-        addOperation(menu, QStringLiteral("annotation.show"), tr("Show on Page"), QStringLiteral("eye"));
-    }
-    addOperation(menu, QStringLiteral("annotation.openProperties"), tr("Properties…"), QStringLiteral("info"));
-    if (canChange)
-    {
-        menu->addSeparator();
-        QAction* action = addOperation(menu, QStringLiteral("annotation.remove"), tr("Delete"), QStringLiteral("trash"));
-        action->setProperty(PDFWidgetStyleProperties::DESTRUCTIVE, true);
-    }
-    setPanelWidth(menu, SINGLE_WIDTH);
-}
-
 void PDFAppAnnotationMenus::fillChooserMenu(QMenu* menu, const PDFAnnotationMenuRequest& request)
 {
     // chooser-menu 1019:20673: "2 annotations at this place", a row per annotation
@@ -632,8 +601,7 @@ void PDFAppAnnotationMenus::runOperation(const QString& id)
     PDFAppDocumentView* view = m_view.data();
     PDFAppAnnotationController* controller = view ? view->getAnnotationController() : nullptr;
     PDFWidgetAnnotationManager* manager = controller ? controller->getAnnotationManager() : nullptr;
-    PDFAppDocument* document = controller ? controller->getDocument() : nullptr;
-    if (!manager || !document)
+    if (!manager || !controller->getDocument())
     {
         return;
     }
@@ -642,32 +610,10 @@ void PDFAppAnnotationMenus::runOperation(const QString& id)
     // is announced by beginEngineChange and finished at the end
     const PDFAnnotationMenuRequest request = m_request;
     QPointer<PDFAppAnnotationController> controllerGuard(controller);
-    if (id == QStringLiteral("annotation.openComment"))
-    {
-        controller->requestComment(request.annotation, false);
-    }
-    else if (id == QStringLiteral("annotation.unlock"))
+    if (id == QStringLiteral("annotation.unlock"))
     {
         // The dialog of the shared check (it opens without a loop, the guard below holds)
         controller->requestAnnotationEditing();
-    }
-    else if (id == QStringLiteral("annotation.openProperties"))
-    {
-        controller->requestProperties(request.annotation);
-    }
-    else if (id == QStringLiteral("annotation.show"))
-    {
-        if (const PDFAppAnnotationResult result = PDFAppAnnotationOperations::setAnnotationsHidden(document->getDocument(), { request.annotation }, false))
-        {
-            controller->commit(*result, PDFAppAnnotationChangeKind::Annotation, tr("Show annotation"));
-        }
-    }
-    else if (id == QStringLiteral("annotation.remove"))
-    {
-        if (const PDFAppAnnotationResult result = PDFAppAnnotationOperations::deleteAnnotations(document->getDocument(), { request.annotation }))
-        {
-            controller->commit(*result, PDFAppAnnotationChangeKind::Annotation, tr("Delete annotation"));
-        }
     }
     else if (id == QStringLiteral("point.remove"))
     {

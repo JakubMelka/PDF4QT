@@ -33,6 +33,8 @@
 #include "pdfapphomedialogs.h"
 #include "pdfapphomewidgets.h"
 #include "pdfappnavigator.h"
+#include "pdfappocrproject.h"
+#include "pdfappocrprojectopener.h"
 #include "pdfappowntabtoolhost.h"
 #include "pdfappsessionend.h"
 #include "pdfappsessionrecorder.h"
@@ -1904,6 +1906,18 @@ void PDFAppMainWindow::openDocuments(const std::vector<PDFAppOpenRequest>& reque
             continue;
         }
 
+        // A project of Recognize Text opens its PDF with the tool; the project is read in a worker
+        if (PDFAppOcrProjectOpener::isProjectFile(file))
+        {
+            PDFAppOcrProjectOpener* opener = new PDFAppOcrProjectOpener(this);
+            opener->open(file);
+            if (!guard)
+            {
+                return;
+            }
+            continue;
+        }
+
         // A file without the extension .pdf and without the signature of a PDF is refused
         if (!PDFAppFileDrop::isPdfFile(file))
         {
@@ -2051,6 +2065,12 @@ void PDFAppMainWindow::openDocument(const PDFAppOpenRequest& request, std::vecto
             }
             else if (m_navigator && !request.toolId.isEmpty())
             {
+                if (!request.ocrProjectFile.isEmpty())
+                {
+                    // The user may refuse to leave another tool: the project does not wait for a later start then
+                    connect(tab->getLeaveFlow(), &PDFAppLeaveFlow::finished, this, &PDFAppMainWindow::onOcrProjectLeaveFinished, Qt::UniqueConnection);
+                    PDFAppOcrProjectPart::requestFile(document, tab, request.ocrProjectFile);
+                }
                 m_navigator->navigate(PDFAppRoutes::documentTool(document->getId(), request.toolId), PDFAppNavigationMode::Push, tab);
             }
             else if (m_navigator && request.page > 0)
@@ -2071,8 +2091,14 @@ void PDFAppMainWindow::openDocument(const PDFAppOpenRequest& request, std::vecto
                 if (tab)
                 {
                     m_lastOpenedTitle = tab->getTabTitle();
+                    const QPointer<PDFAppMainWindow> windowGuard(window);
                     window->activateTab(tab);
                     PDFAppActivation::activateWindow(window, QString());
+                    if (windowGuard && !request.ocrProjectFile.isEmpty())
+                    {
+                        // The project is loaded there (the last call)
+                        windowGuard->openDocuments(std::vector<PDFAppOpenRequest>({ request }));
+                    }
                     return;
                 }
             }
@@ -2113,6 +2139,9 @@ void PDFAppMainWindow::openDocument(const PDFAppOpenRequest& request, std::vecto
     QPointer<PDFAppDocumentTab> tab(documentTab);
     connectDocumentTab(documentTab);
 
+    // The caller or the restored tab says, what is shown: the first view of the author is not used
+    documentTab->setInitialViewUsed(page == 0 && request.fallbackPage <= 0 && request.sessionId == 0 && request.tabIndex < 0);
+
     // A tab opened at its former place (Reopen Closed Tab) replaces nothing
     QPointer<PDFAppTab> emptyTab = replacedTab && request.tabIndex < 0 ? *replacedTab : nullptr;
     const int emptyTabIndex = emptyTab ? findTabIndex(emptyTab->getId()) : -1;
@@ -2128,6 +2157,10 @@ void PDFAppMainWindow::openDocument(const PDFAppOpenRequest& request, std::vecto
     }
 
     m_lastOpenedTitle = tab->getTabTitle();
+    if (!request.ocrProjectFile.isEmpty())
+    {
+        PDFAppOcrProjectPart::requestFile(tab->getDocument(), nullptr, request.ocrProjectFile);
+    }
     if (m_navigator)
     {
         // A route of a tool waits until the document is shown (PDFAppDocumentPage)
@@ -2144,6 +2177,21 @@ void PDFAppMainWindow::openDocument(const PDFAppOpenRequest& request, std::vecto
     {
         *replacedTab = nullptr;
         closeTab(emptyTab);
+    }
+}
+
+void PDFAppMainWindow::onOcrProjectLeaveFinished(bool isDone)
+{
+    // The flow is a child of its tab
+    const PDFAppLeaveFlow* flow = qobject_cast<const PDFAppLeaveFlow*>(sender());
+    if (flow)
+    {
+        disconnect(flow, &PDFAppLeaveFlow::finished, this, &PDFAppMainWindow::onOcrProjectLeaveFinished);
+    }
+    const PDFAppDocumentTab* tab = flow ? qobject_cast<const PDFAppDocumentTab*>(flow->parent()) : nullptr;
+    if (tab && !isDone)
+    {
+        PDFAppOcrProjectPart::takeRequestedFile(tab->getDocument());
     }
 }
 
@@ -3551,7 +3599,7 @@ void PDFAppMainWindow::dropEvent(QDropEvent* event)
         event->ignore();
         return;
     }
-    // PDF files and the assembly files of Manage Pages (openDocuments hands them to openAssembly)
+    // PDF files, the assembly files of Manage Pages and the projects of Recognize Text (openDocuments opens them)
     const PDFAppFileDrop::Result result = PDFAppFileDrop::getFiles(event->mimeData(), PDFAppFileDrop::MAXIMUM_FILES, false, true);
     event->setDropAction(Qt::CopyAction);
     event->accept();
@@ -3565,7 +3613,7 @@ void PDFAppMainWindow::dropEvent(QDropEvent* event)
             items << tr("%1 – %2").arg(item.text, PDFAppFileDrop::getRefusalText(item.refusal));
         }
         showMessage(int(PDFThemeIcons::Badge::Warning), tr("Some items were not opened"),
-                    tr("Only PDF files and assemblies on this computer can be opened. These items were left out:"),
+                    tr("Only PDF files, assemblies and OCR projects on this computer can be opened. These items were left out:"),
                     PDFAppMainWindowHelper::createList(items, 20));
     }
 

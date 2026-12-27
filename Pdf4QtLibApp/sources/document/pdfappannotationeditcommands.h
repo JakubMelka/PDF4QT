@@ -36,10 +36,7 @@ namespace pdf
 {
 
 class PDFAppAnnotationBar;
-class PDFAppAnnotationGeometryDialog;
 class PDFAppAnnotationMenus;
-class PDFAppAnnotationPropertiesDialog;
-class PDFAppCopyToPagesDialog;
 
 /// Commands of package B of step 4 (PDFAppDocumentPackage::AnnotationEdit): the
 /// clipboard of the annotations (Ctrl+X / Ctrl+V / Ctrl+Shift+V / Del on the

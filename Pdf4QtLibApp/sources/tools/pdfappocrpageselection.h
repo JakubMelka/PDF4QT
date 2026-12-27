@@ -262,7 +262,6 @@ private:
     QPointer<QLabel> m_statusIcon;
     QPointer<QToolButton> m_checkPagesButton;
     QPointer<PDFAppToolPanelPopup> m_panel;
-    QPointer<QButtonGroup> m_chipGroup;         ///< A child
     QPointer<QPushButton> m_chips[4];
     QString m_statusText;
     bool m_isUpdating = false;                  ///< The selection writes the state or its controls itself

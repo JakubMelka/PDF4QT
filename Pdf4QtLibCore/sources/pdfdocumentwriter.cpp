@@ -167,8 +167,6 @@ public:
     virtual void visitStream(const PDFStream* stream) override;
     virtual void visitReference(const PDFObjectReference reference) override;
 
-    PDFObject getDecryptedObject();
-
 private:
     void writeName(const QByteArray& string);
 

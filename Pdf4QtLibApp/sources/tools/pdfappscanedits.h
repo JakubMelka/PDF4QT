@@ -94,7 +94,6 @@ public:
 private:
     bool removePages(const std::set<quint64>& pageIds, const QString& stepText);
     bool turnPages(bool isRight);
-    bool replacePage();
 
     /// The present pages with the selected ones moved by one place; a page at the edge stays, the gaps between the
     /// selected pages are kept

@@ -59,13 +59,11 @@ public:
     static constexpr int SEPARATOR_HEIGHT = 7;
     static constexpr int SEPARATOR_MARGIN = 4;
     static constexpr int TITLE_HEIGHT = 24;
-    static constexpr int SCROLLER_HEIGHT = 20;
     static constexpr int MENUBAR_HEIGHT = 36;
     static constexpr int MENUBAR_ITEM_HEIGHT = 28;
     static constexpr int MENUBAR_ITEM_PADDING = 10;
 
 private:
-    static bool hasRightSlot(const QStyleOptionMenuItem* option);
     static bool isDestructive(const QStyleOptionMenuItem* option, const QWidget* widget);
 
     /// The action of a row with the name of a file (MENU_FILE_NAME), nullptr for the others: the menu
@@ -86,13 +84,6 @@ private:
 std::unique_ptr<PDFWidgetStyleArea> PDFWidgetStyleAreas::createMenus(PDFWidgetStyleImpl* impl)
 {
     return std::make_unique<PDFWidgetStyleMenus>(impl);
-}
-
-bool PDFWidgetStyleMenus::hasRightSlot(const QStyleOptionMenuItem* option)
-{
-    // The right slot holds the check mark or the arrow of a submenu
-    return option->menuItemType == QStyleOptionMenuItem::SubMenu ||
-           (option->checkType == QStyleOptionMenuItem::NonExclusive && option->checked);
 }
 
 bool PDFWidgetStyleMenus::isDestructive(const QStyleOptionMenuItem* option, const QWidget* widget)

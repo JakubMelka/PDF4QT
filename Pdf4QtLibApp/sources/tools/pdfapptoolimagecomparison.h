@@ -74,11 +74,9 @@ public:
     const QImage& getImage() const { return m_image; }
 
     void setPlaceholderText(const QString& text);
-    const QString& getPlaceholderText() const { return m_placeholderText; }
 
     /// Fit (true) or 100 %
     void setFit(bool isFit);
-    bool isFit() const { return m_isFit; }
 
     /// The point of the image in the middle of the area (fractions of the image)
     void setCenter(const QPointF& center);
@@ -231,9 +229,6 @@ public:
     /// The captions of the cards ("BEFORE", "2480 × 3508 px · DeviceRGB · DCTDecode · 1.2 MB")
     void setCaptions(const QString& beforeTitle, const QString& beforeDetail, const QString& afterTitle, const QString& afterDetail);
 
-    /// The line below the cards
-    void setFooterText(const QString& text);
-
     /// The line below the cards in its two parts: the estimate (Semi Bold) and its detail
     /// ("Estimated size: 1.2 MB → 310 KB", "74 % smaller · downsampled from 300 to 200 dpi")
     void setFooterTexts(const QString& text, const QString& detail);
@@ -248,7 +243,6 @@ public:
     void setZoom(Zoom zoom);
 
     /// Sync zoom (304:5102): both cards show the same part; the control is shown only by Black & White
-    bool isSyncZoom() const { return m_isSyncZoom; }
     void setSyncZoom(bool isSyncZoom);
     void setSyncZoomVisible(bool isVisible);
 
@@ -298,8 +292,6 @@ private:
     bool m_isSyncZoom = true;
     bool m_isUpdatingControls = false;
     bool m_isZoomChangePending = false;
-    QString m_beforePlaceholder;
-    QString m_afterPlaceholder;
 
     QPointer<PDFLabel> m_title;
     QPointer<PDFSegmentedControl> m_zoomControl;

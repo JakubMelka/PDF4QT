@@ -88,6 +88,7 @@
 #include <QBuffer>
 #include <QClipboard>
 #include <QDir>
+#include <QDropEvent>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -102,6 +103,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSemaphore>
+#include <QSpinBox>
 #include <QStyle>
 #include <QThreadPool>
 #include <QTimer>
@@ -129,6 +131,7 @@ private slots:
     void closeQuestion();
     void closeQuestionGoesWithGui();
     void saveAndOpenAssembly();
+    void openAssemblyShowsProblems();
     void openAssemblyActivatesItsTab();
     void emptyState();
     void documentHost();
@@ -162,6 +165,11 @@ private slots:
     void canvasSelectionFromEventLoop();
     void dropsOfTheNextTool_data();
     void dropsOfTheNextTool();
+    void searchBySizeOfPages();
+    void filesDroppedAtTheirPlace_data();
+    void filesDroppedAtTheirPlace();
+    void droppedWhileSearching();
+    void regroupOfOneGroup();
 
     // The fixed keys in the dialog Keyboard shortcuts
     void listedKeysReasons();
@@ -383,6 +391,35 @@ public:
         QFile file(filePath);
         const QByteArray data = pdf::PDFDocumentAssemblyFile::write(content, QFileInfo(filePath).absolutePath());
         return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+    }
+
+    /// A document of pages of the sizes (points)
+    static QString pagesOfSizes(const QString& folder, const QString& name, const QList<QSizeF>& sizes)
+    {
+        pdf::PDFDocumentBuilder builder;
+        for (const QSizeF& size : sizes)
+        {
+            builder.appendPage(QRectF(QPointF(0, 0), size));
+        }
+        pdf::PDFDocument document = builder.build();
+        const QString path = folder + QLatin1Char('/') + name;
+        return AppDocumentSamples::write(document, path) ? path : QString();
+    }
+
+    /// The items as "<letter of the source><page>", a group in braces
+    static QString describe(const pdf::PDFDocumentAssembly& assembly)
+    {
+        QStringList items;
+        for (const pdf::PDFDocumentAssembly::Item& item : assembly.getItems())
+        {
+            QStringList pages;
+            for (const pdf::PDFDocumentAssembly::Page& page : item.pages)
+            {
+                pages << QChar(char16_t('A' + page.plan.input)) + QString::number(page.plan.pageIndex + 1);
+            }
+            items << (item.isGroup() ? QStringLiteral("{%1}").arg(pages.join(QLatin1Char(','))) : pages.join(QLatin1Char(',')));
+        }
+        return items.join(QLatin1Char(' '));
     }
 
     static QByteArray readFile(const QString& filePath)
@@ -943,6 +980,77 @@ void AppToolManageTest::saveAndOpenAssembly()
     QCOMPARE(second->getCheckpoints().size(), size_t(1));
     QCOMPARE(second->getOwnTabTitle(), QStringLiteral("Tender_2026"));
     QVERIFY(!second->isAssemblyModified());
+}
+
+void AppToolManageTest::openAssemblyShowsProblems()
+{
+    // A file, whose items name pages over the page count of their source (written by hand, or damaged): the pages go
+    // to Removed pages, the checkpoint loses them, and the user is told so after the opening
+    AppToolOwnTabFixture fixture;
+    const QString contract = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Contract.pdf"), 3);
+    const QString path = fixture.folder() + QStringLiteral("/Tender_2026.pdfasm");
+    QVERIFY(H::writeAssembly(path, contract, 5));
+    QJsonObject root = QJsonDocument::fromJson(H::readFile(path)).object();
+    QJsonArray sources = root.value(QStringLiteral("sources")).toArray();
+    QCOMPARE(sources.size(), 1);
+    QJsonObject source = sources.at(0).toObject();
+    source.insert(QStringLiteral("pageCount"), 3);
+    sources.replace(0, source);
+    root.insert(QStringLiteral("sources"), sources);
+    root.insert(QStringLiteral("checkpoints"), QJsonArray({ QJsonObject({ { QStringLiteral("id"), QStringLiteral("c1") },
+                                                                          { QStringLiteral("name"), QStringLiteral("All pages") },
+                                                                          { QStringLiteral("time"), QStringLiteral("2026-12-01T10:00:00.000Z") },
+                                                                          { QStringLiteral("items"), root.value(QStringLiteral("items")) } }) }));
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QJsonDocument(root).toJson());
+    }
+
+    pdf::PDFAppToolTab* tab = H::open(fixture, { });
+    pdf::PDFAppManageToolGUI* gui = H::gui(tab);
+    QVERIFY(gui);
+    pdftest::NestedEventLoopGuard loopGuard;
+    QVERIFY(gui->openAssemblyFile(path));
+    QVERIFY(H::waitPages(gui, 3));
+    AppToolOwnTabFixture::settle();
+    QCOMPARE(gui->getAssembly().getRemovedItems().size(), size_t(2));
+
+    QPointer<pdf::PDFMessageBox> dialog = fixture.window->findChild<pdf::PDFMessageBox*>(QStringLiteral("manageLoadProblems"));
+    QVERIFY(dialog && dialog->isVisible());
+    QStringList texts;
+    for (const QLabel* label : dialog->findChildren<QLabel*>())
+    {
+        texts << label->text();
+    }
+    const QString text = texts.join(QLatin1Char('\n'));
+    QVERIFY2(text.contains(QStringLiteral("Tender_2026.pdfasm")), qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("pages of Contract.pdf are not in the file and were moved to Removed pages.")), qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("The checkpoint All pages has pages, which are not in their files; they were left out.")), qPrintable(text));
+    dialog->accept();
+    AppToolOwnTabFixture::settle();
+    QVERIFY(!dialog);
+
+    // The dialog belongs to its tool: it goes with the tab
+    pdf::PDFAppToolTab* secondTab = H::open(fixture, { });
+    QPointer<pdf::PDFAppManageToolGUI> second = H::gui(secondTab);
+    QVERIFY(second && second->openAssemblyFile(path));
+    QVERIFY(H::waitPages(second, 3));
+    AppToolOwnTabFixture::settle();
+    dialog = fixture.window->findChild<pdf::PDFMessageBox*>(QStringLiteral("manageLoadProblems"));
+    QVERIFY(dialog);
+    pdftest::AppDocumentFixture::deleteNow(secondTab->getShell());
+    AppToolOwnTabFixture::settle();
+    QVERIFY(!dialog);
+
+    // An assembly without a problem opens without a message
+    const QString goodPath = fixture.folder() + QStringLiteral("/Good.pdfasm");
+    QVERIFY(H::writeAssembly(goodPath, contract, 3));
+    pdf::PDFAppManageToolGUI* good = H::gui(H::open(fixture, { }));
+    QVERIFY(good && good->openAssemblyFile(goodPath));
+    QVERIFY(H::waitPages(good, 3));
+    AppToolOwnTabFixture::settle();
+    QVERIFY(!fixture.window->findChild<pdf::PDFMessageBox*>(QStringLiteral("manageLoadProblems")));
 }
 
 void AppToolManageTest::openAssemblyActivatesItsTab()
@@ -3337,6 +3445,246 @@ void AppToolManageTest::dropsOfTheNextTool()
     AppToolOwnTabFixture::settle();
     QVERIFY(!AppToolOwnTabFixture::getShell(documentTab));
     QVERIFY(!view->acceptDrops());
+}
+
+void AppToolManageTest::searchBySizeOfPages()
+{
+    // The search field finds the pages by their size as the tool shows it (Details "210 × 297 mm", the name of the size):
+    // ISO 216 A4 210 × 297 mm, A3 297 × 420 mm, ANSI Letter 216 × 279 mm; Select › Search results selects what is shown
+    AppToolOwnTabFixture fixture;
+    const double point = 72.0 / 25.4;
+    const QString file = H::pagesOfSizes(fixture.folder(), QStringLiteral("Plan.pdf"), { QSizeF(210 * point, 297 * point), QSizeF(297 * point, 420 * point), QSizeF(612, 792), QSizeF(297 * point, 210 * point), QSizeF(841 * point, 1189 * point) });
+    const QString named = H::pagesOfSizes(fixture.folder(), QStringLiteral("Label 210x297.pdf"), { QSizeF(100, 100) });
+    pdf::PDFAppToolTab* tab = H::open(fixture, { file, named });
+    pdf::PDFAppManageToolGUI* gui = H::gui(tab);
+    QVERIFY(gui);
+    QVERIFY(H::waitPages(gui, 6));
+    pdf::PDFAppManageCanvas* canvas = gui->getCanvas();
+    const pdf::PDFAppManageItemModel* details = canvas->getItemModel();
+    QCOMPARE(details->index(4, pdf::PDFAppManageItemModel::SizeColumn).data().toString(), QStringLiteral("841 × 1,189 mm"));
+
+    // The name of the last file has all the words of a few of the searches (the words of a name have no order)
+    const std::vector<std::pair<QString, std::vector<int>>> searches = {
+        { QStringLiteral("A4"), { 0, 3 } },
+        { QStringLiteral("a3"), { 1 } },
+        { QStringLiteral("letter"), { 2 } },
+        { QStringLiteral("210 × 297 mm"), { 0, 5 } },
+        { QStringLiteral("297 x 210"), { 3, 5 } },
+        { QStringLiteral("210x297"), { 0, 5 } },
+        { QStringLiteral("A4 · 210 × 297 mm"), { 0 } },
+        { QStringLiteral("A4 landscape"), { 3 } },
+        { QStringLiteral("841 × 1,189 mm"), { 4 } },
+        { QStringLiteral("420"), { 1 } },
+        { QStringLiteral("A5"), { } },
+        { QStringLiteral("plan"), { 0, 1, 2, 3, 4 } },
+    };
+    for (const auto& [text, indices] : searches)
+    {
+        canvas->setSearchText(text);
+        gui->selectSearchResults();
+        QVERIFY2(gui->getSelection() == H::items(gui, indices), qPrintable(text));
+        QVERIFY2(canvas->getShownItemCount() == int(indices.size()), qPrintable(text));
+    }
+}
+
+void AppToolManageTest::filesDroppedAtTheirPlace_data()
+{
+    // The assembly A1 A2 A3 {A4,A5} A6 with A2 selected; X = the two pages of the dropped file
+    QTest::addColumn<bool>("isDetails");
+    QTest::addColumn<int>("row");               // the row of the thumbnails (a page) or of Details (an item), -1 = the toolbar
+    QTest::addColumn<bool>("isTrailing");       // on the trailing half of the tile, on the lower half of the row
+    QTest::addColumn<bool>("isKnownFile");      // the file is a source already
+    QTest::addColumn<int>("targetRow");
+    QTest::addColumn<QString>("result");
+    QTest::newRow("before-first") << false << 0 << false << false << 0 << QStringLiteral("X1 X2 A1 A2 A3 {A4,A5} A6");
+    QTest::newRow("before-first-known") << false << 0 << false << true << 0 << QStringLiteral("A1 A2 A3 A4 A5 A6 A1 A2 A3 {A4,A5} A6");
+    QTest::newRow("after-first") << false << 0 << true << false << 1 << QStringLiteral("A1 X1 X2 A2 A3 {A4,A5} A6");
+    QTest::newRow("before-third") << false << 2 << false << false << 2 << QStringLiteral("A1 A2 X1 X2 A3 {A4,A5} A6");
+    QTest::newRow("inside-group") << false << 3 << true << false << 4 << QStringLiteral("A1 A2 A3 {A4,A5} X1 X2 A6");
+    QTest::newRow("after-last") << false << 5 << true << false << 6 << QStringLiteral("A1 A2 A3 {A4,A5} A6 X1 X2");
+    QTest::newRow("toolbar") << false << -1 << false << false << 6 << QStringLiteral("A1 A2 A3 {A4,A5} A6 X1 X2");
+    QTest::newRow("details-before-first") << true << 0 << false << false << 0 << QStringLiteral("X1 X2 A1 A2 A3 {A4,A5} A6");
+    QTest::newRow("details-before-group") << true << 3 << false << false << 3 << QStringLiteral("A1 A2 A3 X1 X2 {A4,A5} A6");
+    QTest::newRow("details-after-last") << true << 4 << true << false << 5 << QStringLiteral("A1 A2 A3 {A4,A5} A6 X1 X2");
+}
+
+void AppToolManageTest::filesDroppedAtTheirPlace()
+{
+    // Files dragged from the file manager go where they are dropped, whatever is selected, with the mark of the place of
+    // moved pages while they are over the tool; outside of the pages they go to the end; one step of Undo
+    QFETCH(bool, isDetails);
+    QFETCH(int, row);
+    QFETCH(bool, isTrailing);
+    QFETCH(bool, isKnownFile);
+    QFETCH(int, targetRow);
+    QFETCH(QString, result);
+
+    AppToolOwnTabFixture fixture;
+    const QString contract = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Contract.pdf"), 6);
+    const QString annex = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Annex.pdf"), 2);
+    pdf::PDFAppToolTab* tab = H::open(fixture, { contract });
+    pdf::PDFAppManageToolGUI* gui = H::gui(tab);
+    QVERIFY(gui);
+    QVERIFY(H::waitPages(gui, 6));
+    gui->setSelection(H::items(gui, { 3, 4 }));
+    gui->group();
+    AppToolOwnTabFixture::settle();
+    gui->setSelection(H::items(gui, { 1 }));
+    pdf::PDFAppManageCanvas* canvas = gui->getCanvas();
+    canvas->setDetailsShown(isDetails);
+    AppToolOwnTabFixture::settle();
+    const QString before = H::describe(gui->getAssembly());
+    QCOMPARE(before, QStringLiteral("A1 A2 A3 {A4,A5} A6"));
+
+    // The position in the widget, which takes the drops of the tool
+    QWidget* target = nullptr;
+    for (QWidget* widget = canvas; widget && !target; widget = widget->parentWidget())
+    {
+        target = widget->acceptDrops() ? widget : nullptr;
+    }
+    QVERIFY(target);
+    QAbstractItemView* view = isDetails ? static_cast<QAbstractItemView*>(canvas->getDetailsView()) : canvas->getPageView();
+    QPoint position;
+    if (row >= 0)
+    {
+        const QRect rect = view->visualRect(view->model()->index(row, 0));
+        const QPoint inView = isDetails ? QPoint(rect.center().x(), isTrailing ? rect.bottom() - 2 : rect.top() + 2) : QPoint(isTrailing ? rect.right() - rect.width() / 4 : rect.left() + rect.width() / 4, rect.center().y());
+        position = target->mapFromGlobal(view->viewport()->mapToGlobal(inView));
+    }
+    else
+    {
+        position = target->mapFromGlobal(canvas->getBar()->mapToGlobal(QPoint(5, 5)));
+    }
+
+    QMimeData mimeData;
+    mimeData.setUrls({ QUrl::fromLocalFile(isKnownFile ? contract : annex) });
+    const auto shownRow = [canvas, isDetails]() { return isDetails ? canvas->getDetailsView()->getDropTargetRow() : canvas->getPageView()->getDropTargetRow(); };
+    QCOMPARE(shownRow(), -1);
+    QDragEnterEvent enter(position, Qt::CopyAction, &mimeData, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(target, &enter);
+    QVERIFY(enter.isAccepted());
+    QDragMoveEvent move(position, Qt::CopyAction, &mimeData, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(target, &move);
+    QCOMPARE(shownRow(), targetRow);
+
+    // Leaving the tool takes the mark away
+    QDragLeaveEvent leave;
+    QCoreApplication::sendEvent(target, &leave);
+    QCOMPARE(shownRow(), -1);
+    QCoreApplication::sendEvent(target, &enter);
+    QCOMPARE(shownRow(), targetRow);
+
+    QDropEvent drop(position, Qt::CopyAction, &mimeData, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(target, &drop);
+    QCOMPARE(shownRow(), -1);
+    QVERIFY(H::waitPages(gui, isKnownFile ? 12 : 8));
+    AppToolOwnTabFixture::settle();
+    QCOMPARE(H::describe(gui->getAssembly()), QString(result).replace(QLatin1Char('X'), QLatin1Char('B')));
+    H::model(gui)->undo();
+    AppToolOwnTabFixture::settle();
+    QCOMPARE(H::describe(gui->getAssembly()), before);
+}
+
+void AppToolManageTest::droppedWhileSearching()
+{
+    // A search shows a part of the pages: what is dropped after the last shown page goes after this page, where the mark
+    // of the place is, not behind the pages the search hides
+    AppToolOwnTabFixture fixture;
+    const QString contract = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Contract.pdf"), 3);
+    const QString plan = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Plan.pdf"), 2);
+    const QString annex = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Annex.pdf"), 1);
+    for (const bool isDetails : { false, true })
+    {
+        pdf::PDFAppToolTab* tab = H::open(fixture, { contract, plan });
+        pdf::PDFAppManageToolGUI* gui = H::gui(tab);
+        QVERIFY(gui);
+        QVERIFY(H::waitPages(gui, 5));
+        pdf::PDFAppManageCanvas* canvas = gui->getCanvas();
+        canvas->setDetailsShown(isDetails);
+        canvas->setSearchText(QStringLiteral("Contract"));
+        AppToolOwnTabFixture::settle();
+        QCOMPARE(canvas->getShownItemCount(), 3);
+
+        QAbstractItemView* view = isDetails ? static_cast<QAbstractItemView*>(canvas->getDetailsView()) : canvas->getPageView();
+        const auto dropAfterLast = [view, isDetails]()
+        {
+            const QRect rect = view->visualRect(view->model()->index(2, 0));
+            return isDetails ? QPoint(rect.center().x(), rect.bottom() - 2) : QPoint(rect.right() - rect.width() / 4, rect.center().y());
+        };
+        QMimeData mimeData;
+        mimeData.setUrls({ QUrl::fromLocalFile(annex) });
+        gui->dropFiles(&mimeData, canvas->getFileDropItemId(view->viewport()->mapToGlobal(dropAfterLast())));
+        QVERIFY(H::waitPages(gui, 6));
+        AppToolOwnTabFixture::settle();
+        QCOMPARE(H::describe(gui->getAssembly()), QStringLiteral("A1 A2 A3 C1 B1 B2"));
+
+        // The first page moved to the same place
+        gui->setSelection(H::items(gui, { 0 }));
+        AppToolOwnTabFixture::settle();
+        const QPoint from = view->visualRect(view->model()->index(0, 0)).center();
+        QTest::mousePress(view->viewport(), Qt::LeftButton, Qt::NoModifier, from);
+        QTest::mouseMove(view->viewport(), from + QPoint(20, 20));
+        QTest::mouseMove(view->viewport(), dropAfterLast());
+        QTest::mouseRelease(view->viewport(), Qt::LeftButton, Qt::NoModifier, dropAfterLast());
+        AppToolOwnTabFixture::settle();
+        QCOMPARE(H::describe(gui->getAssembly()), QStringLiteral("A2 A3 A1 C1 B1 B2"));
+    }
+}
+
+void AppToolManageTest::regroupOfOneGroup()
+{
+    // One selected group: Regroup and its dialog work with its pages only, in one step of Undo; the menu says before,
+    // what it works with
+    AppToolOwnTabFixture fixture;
+    pdf::PDFAppToolTab* tab = H::open(fixture, { AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Contract.pdf"), 8) });
+    pdf::PDFAppManageToolGUI* gui = H::gui(tab);
+    QVERIFY(gui);
+    QVERIFY(H::waitPages(gui, 8));
+    for (const std::vector<int>& indices : { std::vector<int>{ 0, 1, 2 }, std::vector<int>{ 1, 2, 3, 4 } })
+    {
+        gui->setSelection(H::items(gui, indices));
+        gui->group();
+        AppToolOwnTabFixture::settle();
+    }
+    const QString before = H::describe(gui->getAssembly());
+    QCOMPARE(before, QStringLiteral("{A1,A2,A3} {A4,A5,A6,A7} A8"));
+
+    const QWidget* groupPanel = gui->getPanelRow(QStringLiteral("regroupPairs"))->window();
+    const auto caption = [groupPanel]()
+    {
+        const pdf::PDFLabel* label = groupPanel->findChild<pdf::PDFLabel*>(QStringLiteral("toolPanelGroupCaption"));
+        return label ? label->text() : QString();
+    };
+    const std::vector<std::pair<std::vector<int>, QString>> extents = {
+        { { }, QStringLiteral("Regroup all pages") },
+        { { 2 }, QStringLiteral("Regroup all pages") },
+        { { 0, 2 }, QStringLiteral("Regroup the selected items") },
+        { { 1 }, QStringLiteral("Regroup the selected group") },
+    };
+    for (const auto& [indices, text] : extents)
+    {
+        // The selection of the user (the canvas tells it from the event loop)
+        gui->setSelection(H::items(gui, indices));
+        AppToolOwnTabFixture::settle();
+        QCOMPARE(caption(), text);
+    }
+
+    // The dialog of Every N pages counts the pages of the group
+    gui->openEveryDialog();
+    AppToolOwnTabFixture::settle();
+    pdf::PDFAppManageNumberDialog* dialog = fixture.window->findChild<pdf::PDFAppManageNumberDialog*>(QStringLiteral("manageEveryDialog"));
+    QVERIFY(dialog);
+    QSpinBox* field = dialog->findChild<QSpinBox*>(QStringLiteral("manageNumberField"));
+    QVERIFY(field);
+    QCOMPARE(field->maximum(), 4);
+    field->setValue(3);
+    Q_EMIT dialog->numberChosen(3);
+    dialog->close();
+    AppToolOwnTabFixture::settle();
+    QCOMPARE(H::describe(gui->getAssembly()), QStringLiteral("{A1,A2,A3} {A4,A5,A6} {A7} A8"));
+    H::model(gui)->undo();
+    AppToolOwnTabFixture::settle();
+    QCOMPARE(H::describe(gui->getAssembly()), before);
 }
 
 QTEST_MAIN(AppToolManageTest)

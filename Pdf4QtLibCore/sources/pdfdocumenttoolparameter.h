@@ -252,9 +252,6 @@ public:
     /// Range of Integer, which is exact in JSON (doubles of the clients)
     static constexpr qint64 MAXIMUM_SAFE_INTEGER = 9007199254740991;
 
-    /// Translation context of the messages
-    static constexpr const char* TRANSLATION_CONTEXT = "pdf::PDFDocumentToolParameterDefinition";
-
     PDFDocumentToolParameterDefinition() = default;
 
     // translator is the function tr of the tool, title and description are written by QT_TR_NOOP

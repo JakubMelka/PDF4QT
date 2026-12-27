@@ -1084,7 +1084,7 @@ public:
     // ============================================== tiles and cards (step 3)
     //
     // Cards with a border, which their focus ring outside replaces (Quick action
-    // tile, Folder card, Pinned card, Resource card, Video card), take the flag
+    // tile, Folder card, Pinned card, Video card), take the flag
     // State_HasFocus and \p paintFocusRing: with the flag the border is left out,
     // the ring itself is drawn only with \p paintFocusRing (the focus frame of the
     // style draws it around a widget). Choice cards (Tool choice, Reading theme
@@ -1281,38 +1281,6 @@ public:
     /// Draws the choice into the rectangle
     static void paintToolChoice(QPainter* painter, const QRectF& rect, const ToolChoice& choice, const State& state);
 
-    // -------------------------------------------------------- Resource card
-
-    /// Content of a card of Learn & Resources (component Resource card 50:242):
-    /// the icon 24, the title Bold 13 and the description Regular 11 (lines of
-    /// 14 px), which wrap; the height follows the width. Hues Neutral, Green,
-    /// Amber and Violet, one recipe of the hue.
-    struct ResourceCard
-    {
-        QString title;
-        QString description;
-        QString iconName = QStringLiteral("book-open");
-        PDFAccentHue hue = PDFAccentHue::Neutral;
-    };
-
-    /// Returns the hue of a resource card: Neutral, Green, Amber or Violet (any other value is Neutral)
-    static PDFAccentHue normalizedResourceHue(PDFAccentHue hue);
-
-    /// Returns the size of the card of the default width (116 x 124 for the texts of two lines)
-    static QSize getResourceCardSize(const ResourceCard& card);
-
-    /// Returns the height of the card of the given width (the texts wrap)
-    static int getResourceCardHeight(const ResourceCard& card, int width);
-
-    /// Returns the minimal size of the card: the minimal width and the height of
-    /// the fixed parts and of one line of each text (a layout of the height for
-    /// width gives the real height)
-    static QSize getResourceCardMinimumSize(const ResourceCard& card);
-
-    /// Draws the card into the rectangle (the content lies at the top, a taller
-    /// card of a row of cards keeps the space below it)
-    static void paintResourceCard(QPainter* painter, const QRectF& rect, const ResourceCard& card, const State& state, bool paintFocusRing = true);
-
     // ------------------------------------------------------- Highlight card
 
     /// Content of a highlight of a release (component Highlight card 103:1894):
@@ -1333,7 +1301,8 @@ public:
     static int getHighlightCardHeight(const HighlightCard& card, int width);
 
     /// Returns the minimal size of the card: the minimal width and the height of
-    /// the fixed parts and of one line of each text (as Resource card)
+    /// the fixed parts and of one line of each text (a layout of the
+    /// height for width gives the real height)
     static QSize getHighlightCardMinimumSize(const HighlightCard& card);
 
     /// Draws the card into the rectangle (the content lies at the top)
@@ -1558,9 +1527,6 @@ public:
 
     /// Returns the minimal size of the color button (the name is elided)
     static QSize getColorButtonMinimumSize(const ColorButton& button);
-
-    /// Returns the radius of the color button (8)
-    static qreal getColorButtonRadius();
 
     /// Draws the color button into the rectangle
     static void paintColorButton(QPainter* painter, const QRectF& rect, const ColorButton& button, const State& state);
@@ -2594,12 +2560,6 @@ public:
     /// (gap 8) the card bg/surface with border/default, radius 10, padding 12
     /// inside of the border, its items 8 apart; the summary of a collapsed card
     /// Regular 11 text/tertiary.
-
-    /// Returns the font of the heading of a section (Semi Bold 13)
-    static QFont getExpanderTitleFont();
-
-    /// Returns the font of the summary of a collapsed card (Regular 11)
-    static QFont getExpanderSummaryFont();
 
     /// Returns the gap of the items of the header and between the header and the card (8)
     static int getExpanderSpacing();

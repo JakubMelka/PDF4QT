@@ -171,7 +171,6 @@ class PDF4QTLIBAPPSHARED_EXPORT PDFAppMcpCommitInfo
 {
 public:
     QPointer<PDFAppDocument> document;
-    QString clientName;                     ///< Display name
     QString clientNameRaw;                  ///< clientInfo.name (the monogram)
     QString text;                           ///< "Claude Code added 3 highlights and 1 note"
     quint64 version = 0;                    ///< Version of the document after the commit (Undo only while it is on top)
@@ -215,7 +214,6 @@ public:
     virtual ~PDFAppMcpChangeJob() override;
 
     const PDFAppMcpChangeContext& getContext() const { return m_context; }
-    const PDFAppMcpChange& getChange() const { return m_change; }
 
     virtual bool isHeavy() const override;
     virtual void execute() override;
@@ -286,8 +284,6 @@ protected:
     /// Ends the call successfully (the activity row of the confirmation is
     /// updated, else a row is recorded)
     void succeed(const PDFMcpCallResult& result);
-
-    PDFAppMcpHost* getHost() const;
 
 private:
     void proceed();

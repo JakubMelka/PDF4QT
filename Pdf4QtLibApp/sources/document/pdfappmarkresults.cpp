@@ -66,7 +66,6 @@ class PDFAppMarkResultsHelper
 public:
     PDFAppMarkResultsHelper() = delete;
 
-    static constexpr const char* CONTEXT = "pdf::PDFAppMarkResults";
     static constexpr const char* VALUE_PROPERTY = "pdf4qtMarkValue";
 
     /// Menu 737:9221: padding 6 inside of the border, gap 1
@@ -496,11 +495,6 @@ void PDFAppMarkResults::retire()
     // The tab closes: the worker is stopped and the operation of the document ends at
     // once (another user of the document must not find it busy); no own signal
     cancel();
-}
-
-PDFAppDocumentView* PDFAppMarkResults::getView() const
-{
-    return m_view.data();
 }
 
 PDFAppDocumentSearchController* PDFAppMarkResults::getSearchController() const

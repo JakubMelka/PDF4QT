@@ -49,8 +49,7 @@ enum class SnapType
     ImageCenter,       ///< Center of image
     LineCenter,        ///< Center of line
     GeneratedLineProjection,   ///< Generated point to line projections
-    Annotation,        ///< Annotation geometry point
-    Custom  ///< Custom snap point
+    Annotation         ///< Annotation geometry point
 };
 
 /// Contain informations for snap points in the pdf page. Snap points
@@ -140,7 +139,6 @@ public:
 
     struct ViewportSnapImage : public PDFSnapInfo::SnapImage
     {
-        PDFInteger pageIndex;
         QPainterPath viewportPath;
     };
 
@@ -151,14 +149,9 @@ public:
     /// Returns snap point pixel size
     int getSnapPointPixelSize() const { return m_snapPointPixelSize; }
 
-    /// Draws snapping points onto the painter. This function needs valid snap points,
+    /// Draws snapping points onto the painter: every snap point by \p pointColor, the
+    /// snapped point by \p snappedColor. This function needs valid snap points,
     /// so \p m_snapPoints must be valid before this function is called.
-    /// \param painter Painter
-    void drawSnapPoints(QPainter* painter) const;
-
-    /// Draws snapping points by the colors of the application (its theme): every snap
-    /// point by \p pointColor, the snapped point by \p snappedColor. An invalid color
-    /// is the color of the old applications (a color per type of the point, yellow).
     /// \param painter Painter
     /// \param pointColor Color of the snap points
     /// \param snappedColor Color of the snapped point
@@ -196,11 +189,6 @@ public:
     /// \param info Snap info in page coordinates
     void addSnapInfo(PDFInteger pageIndex, const QTransform& pageToDeviceMatrix, const PDFSnapInfo& info);
 
-    /// Returns current snap point tolerance (while aiming with the mouse cursor,
-    /// when mouse cursor is at most tolerance distance from some snap point,
-    /// it is snapped.
-    int getSnapPointTolerance() const;
-
     /// Sets snap point tolerance
     void setSnapPointTolerance(int snapPointTolerance);
 
@@ -223,24 +211,9 @@ public:
     /// Clears all snapped data, including snap points, images and referenced data.
     void clear();
 
-    /// Returns a vector of custom snap points
-    const std::vector<QPointF>& getCustomSnapPoints() const;
-
-    /// Sets custom set of snap points. Snap points are always referred to current
-    /// page index. If page index changes, then custom snap points are cleared.
-    /// \param customSnapPoints Custom snap points
-    void setCustomSnapPoints(const std::vector<QPointF>& customSnapPoints);
-
 private:
-    struct SnappedPoint
-    {
-        PDFInteger pageIndex = -1;
-        QPointF snappedPoint;
-    };
-
     std::vector<ViewportSnapPoint> m_snapPoints;
     std::vector<ViewportSnapImage> m_snapImages;
-    std::vector<QPointF> m_customSnapPoints;
     std::optional<ViewportSnapPoint> m_snappedPoint;
     std::optional<ViewportSnapImage> m_snappedImage;
     QPointF m_mousePoint;
@@ -249,7 +222,8 @@ private:
     int m_snapPointPixelSize = 0;
     int m_snapPointTolerance = 0;
 
-    void addSnapInfoImpl(PDFInteger pageIndex, const QTransform& pageToDeviceMatrix, const PDFSnapInfo& info, bool includeCustomSnapPoints);
+    /// Adds the snap points, the snapped point is not updated
+    void addSnapInfoImpl(PDFInteger pageIndex, const QTransform& pageToDeviceMatrix, const PDFSnapInfo& info);
 };
 
 }   // namespace pdf

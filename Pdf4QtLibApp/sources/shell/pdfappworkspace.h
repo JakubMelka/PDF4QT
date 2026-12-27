@@ -46,8 +46,8 @@
 namespace pdf
 {
 
-/// Tile of the application in the sidebar (logo-icon-bg of pdf4qt-home 28:4):
-/// bg/accent 36 x 36 with the radius 8 and the icon file-text 20 in icon/on-accent
+/// Symbol of the application in the sidebar (the place of logo-icon-bg of
+/// pdf4qt-home 28:4, 36 x 36)
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppLogoTile : public QWidget
 {
     Q_OBJECT

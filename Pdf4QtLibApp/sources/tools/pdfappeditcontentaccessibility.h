@@ -134,11 +134,6 @@ public:
     /// owner's decision 4), the tree of the tab Objects has them all
     static QString getComplexPageSentence();
 
-    /// The accessible description of the canvas: getSelectionDescription and, while the scene of the context shows a
-    /// complex page (PDFAppEditContentScene::isComplexPage), one space and getComplexPageSentence. The announcements
-    /// of the selection and of the mode stay getSelectionDescription (the sentence is not read with every change).
-    static QString getCanvasDescription(const PDFAppEditContentContext* context);
-
     /// The same, from the description of the selection the caller has made already (\p selectionDescription is
     /// getSelectionDescription(context)): the view makes it once per turn for the description and the announcement
     static QString getCanvasDescription(const PDFAppEditContentContext* context, const QString& selectionDescription);

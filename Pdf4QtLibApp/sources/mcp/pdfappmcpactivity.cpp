@@ -506,7 +506,6 @@ void PDFAppMcpActivityLog::flush()
 
     std::vector<qint64> newIds;
     std::vector<PDFMcpActivityRow> newRows;
-    bool isWritten = false;
     bool isRefused = false;
 
     for (auto& item : m_rows)
@@ -526,11 +525,7 @@ void PDFAppMcpActivityLog::flush()
         if (row.databaseId > 0)
         {
             bool isUpdated = false;
-            if (!repository.updateActivity(row.databaseId, row.entry.status, detail, &isUpdated).isError())
-            {
-                isWritten = isWritten || isUpdated;
-            }
-            else
+            if (repository.updateActivity(row.databaseId, row.entry.status, detail, &isUpdated).isError())
             {
                 // A refused write: the change stays for the next flush
                 isRefused = true;
@@ -571,7 +566,6 @@ void PDFAppMcpActivityLog::flush()
                 row.databaseId = databaseIds[i];
                 row.isDirty = false;
             }
-            isWritten = true;
         }
         else
         {
@@ -591,11 +585,6 @@ void PDFAppMcpActivityLog::flush()
         {
             m_timer->start(RETRY_INTERVAL);
         }
-    }
-
-    if (isWritten)
-    {
-        Q_EMIT written();
     }
 }
 

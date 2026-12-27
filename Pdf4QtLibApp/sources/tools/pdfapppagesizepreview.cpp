@@ -339,13 +339,6 @@ void PDFAppPageSizePreview::setPage(const QSizeF& size, const QString& widthText
     m_stage->setPageSize(size);
 }
 
-void PDFAppPageSizePreview::setFit(bool isFit)
-{
-    // The segments write the mode (onZoomIndexChanged)
-    m_zoom->setCurrentIndex(isFit ? 0 : 1);
-    updateStageMode();
-}
-
 bool PDFAppPageSizePreview::isFit() const
 {
     return m_stage->isFit();

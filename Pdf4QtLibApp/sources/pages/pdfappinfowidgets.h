@@ -42,9 +42,6 @@
 
 #include <optional>
 
-class QBoxLayout;
-class QScrollArea;
-
 namespace pdf
 {
 

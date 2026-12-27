@@ -134,7 +134,6 @@ struct TextSequenceItem
     inline bool isContentStream() const { return characterContentStream; }
     inline bool isCharacter() const { return glyph; }
     inline bool isAdvance() const { return advance != 0.0; }
-    inline bool isNull() const { return !isCharacter() && !isAdvance(); }
 
     /// Outline of the glyph. It is owned by the realized font, which created the text
     /// sequence, so the font must be alive, while this pointer is used. Outline is
@@ -289,12 +288,8 @@ struct PDF4QTLIBCORESHARED_EXPORT FontDescriptor
     bool isFixedPitch() const { return flags & 1 << 0; }
     bool isSerif() const { return flags & 1 << 1; }
     bool isSymbolic() const { return flags & 1 << 2; }
-    bool isScript() const { return flags & 1 << 3; }
     bool isNonSymbolic() const { return flags & 1 << 5; }
     bool isItalic() const { return flags & 1 << 6; }
-    bool isAllCap() const { return flags & 1 << 16; }
-    bool isSmallCap() const { return flags & 1 << 17; }
-    bool isForceBold() const { return flags & 1 << 18; }
 
     QByteArray fontName;
     QByteArray fontFamily;
@@ -375,9 +370,6 @@ public:
     /// Return true, if we have horizontal writing system
     bool isHorizontalWritingSystem() const;
 
-    /// Adds information about the font into tree item
-    void dumpFontToTreeItem(ITreeFactory* treeFactory) const;
-
     /// Returns postscript name of the font
     QString getPostScriptName() const;
 
@@ -393,13 +385,6 @@ private:
     explicit PDFRealizedFont(IRealizedFontImpl* impl) : m_impl(impl) { }
 
     IRealizedFontImpl* m_impl;
-};
-
-struct PDFEncodedText
-{
-    QByteArray encodedText;
-    QString errorString;
-    bool isValid = false;
 };
 
 /// Base  class representing font in the PDF file
@@ -477,10 +462,6 @@ public:
     /// Returns font id from the font dictionary
     QByteArray getFontId() const;
 
-    /// Encodes text into font encoding. Text is processed by unicode code points,
-    /// characters, which cannot be encoded, are reported in the error string.
-    PDFEncodedText encodeText(const QString& text) const;
-
     /// Encodes a single unicode code point into font encoding. Returns empty
     /// byte array, if the code point cannot be encoded by this font.
     virtual QByteArray encodeCharacter(char32_t codePoint) const = 0;
@@ -501,8 +482,6 @@ public:
     explicit PDFSimpleFont(CIDSystemInfo cidSystemInfo,
                            QByteArray fontId,
                            FontDescriptor fontDescriptor,
-                           QByteArray name,
-                           QByteArray baseFont,
                            PDFInteger firstChar,
                            PDFInteger lastChar,
                            std::vector<PDFReal> widths,
@@ -597,8 +576,6 @@ public:
     void setBaseEncoding(PDFEncoding::Encoding baseEncodingType, const std::array<bool, 256>& isDifferencesGlyphName);
 
 protected:
-    QByteArray m_name;
-    QByteArray m_baseFont;
     PDFInteger m_firstChar;
     PDFInteger m_lastChar;
     std::vector<PDFReal> m_widths;
@@ -624,8 +601,6 @@ public:
                           QByteArray fontId,
                           CIDSystemInfo cidSystemInfo,
                           FontDescriptor fontDescriptor,
-                          QByteArray name,
-                          QByteArray baseFont,
                           PDFInteger firstChar,
                           PDFInteger lastChar,
                           std::vector<PDFReal> widths,
@@ -873,20 +848,11 @@ public:
     /// Creates mapping from data (data must be a byte array containing the CMap)
     static PDFFontCMap createFromData(const QByteArray& data);
 
-    /// Serializes the CMap to the byte array
-    QByteArray serialize() const;
-
-    /// Deserializes the CMap from the byte array
-    static PDFFontCMap deserialize(const QByteArray& byteArray);
-
     /// Converts byte array to array of CIDs
     std::vector<CID> interpret(const QByteArray& byteArray) const;
 
     /// Converts byte array to mapped CIDs with original character codes
     std::vector<MappedCode> interpretWithCode(const QByteArray& byteArray) const;
-
-    /// Encodes character to byte array
-    QByteArray encode(CID cid) const;
 
     /// Converts CID to QChar, use only on ToUnicode CMaps
     QChar getToUnicode(CID cid) const;
@@ -908,9 +874,6 @@ public:
     /// the number of the texts (the destinations over it are not mapped)
     static constexpr qsizetype MAXIMUM_TO_UNICODE_TEXT_LENGTH = 256;
     static constexpr size_t MAXIMUM_TO_UNICODE_TEXT_COUNT = 65536;
-
-    /// Converts QChar to CID, use only on ToUnicode CMaps
-    CID getFromUnicode(QChar character) const;
 
     /// Converts original character code to Unicode for Unicode predefined CMaps
     QChar getUnicodeFromCode(unsigned int code) const;
@@ -998,7 +961,7 @@ private:
     using EntryLookup = std::vector<EntryLookupPiece>;
 
     /// Builds m_entryLookup, m_anyByteCountLookup and m_textEntryCodeOrder from the entries and
-    /// the texts. It is called, when they are complete (createFromData, deserialize), never
+    /// the texts. It is called, when they are complete (createFromData), never
     /// later: the map is immutable data shared by threads.
     void initializeLookup();
 
@@ -1163,38 +1126,6 @@ private:
 
     mutable std::once_flag m_cidToUnicodeFlag;
     mutable const std::unordered_map<CID, char16_t>* m_cidToUnicode = nullptr;
-};
-
-/// Repository with predefined CMaps
-class PDF4QTLIBCORESHARED_EXPORT PDFFontCMapRepository
-{
-public:
-    /// Returns instance of CMAP repository
-    static PDFFontCMapRepository* getInstance();
-
-    /// Adds CMAP to the repository
-    void add(const QByteArray& key, QByteArray value) { m_cmaps[key] = qMove(value); }
-
-    /// Clears the repository
-    void clear() { m_cmaps.clear(); }
-
-    /// Saves the repository content to the file
-    void saveToFile(const QString& fileName) const;
-
-    /// Loads the repository content from the file
-    bool loadFromFile(const QString& fileName);
-
-private:
-    explicit PDFFontCMapRepository();
-
-    /// Storage for predefined cmaps
-    std::map<QByteArray, QByteArray> m_cmaps;
-};
-
-class PDF4QTLIBCORESHARED_EXPORT PDFSystemFont
-{
-public:
-    static QByteArray getFontData(const QByteArray& fontName);
 };
 
 }   // namespace pdf

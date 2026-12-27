@@ -448,11 +448,9 @@ QCursor PDFAppEditContentEyedropperTool::getCursor(const QPointF& scenePoint) co
     return QCursor(Qt::CrossCursor);
 }
 
-void PDFAppEditContentEyedropperTool::paint(QPainter* painter, const PDFAppEditContentToolPaintContext& paintContext) const
+void PDFAppEditContentEyedropperTool::paint(QPainter* painter) const
 {
     using Helper = PDFAppEditContentEyedropperHelper;
-    Q_UNUSED(paintContext);
-
     if (m_hoverBox.isNull())
     {
         return;

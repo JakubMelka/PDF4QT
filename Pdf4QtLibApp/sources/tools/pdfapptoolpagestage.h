@@ -118,7 +118,6 @@ public:
     bool isImageShown() const { return !m_imagePixelSize.isEmpty(); }
 
     void setZoom(Zoom zoom);
-    Zoom getZoom() const { return m_zoom; }
 
     /// The box of the page, which is shown (the crop box; the media box for Set Page Boxes and
     /// for Remove Crop - what is outside of the crop box is drawn then)
@@ -141,7 +140,6 @@ public:
     /// sizes to be compared, have one scale (Resize Pages, Now and After 391:23146); an empty
     /// extent = the sheet. The sheet stays centered.
     void setFitExtent(const QSizeF& extent);
-    const QSizeF& getFitExtent() const { return m_fitExtent; }
 
     /// The view of the document, whose settings the picture follows (the color management, the
     /// features, the paper color; nullptr = the defaults)
@@ -182,7 +180,6 @@ public:
     /// Qt::AlignTrailing - the sheet touches that side of the stage, its texts are centered on it
     /// (Resize 391:23594: Now and After at the chevron between them, gap 20 + 20 + 20)
     void setHorizontalAlignment(Qt::Alignment alignment);
-    Qt::Alignment getHorizontalAlignment() const { return m_horizontalAlignment; }
 
     /// The texts have changed (their heights or visibility): the sheet and the texts are placed
     /// again
@@ -300,17 +297,11 @@ public:
     /// A widget below the captions (the legend of the boxes); the canvas takes it
     void setBottomWidget(QWidget* widget);
 
-    /// The zoom of all stages; the segments follow
-    void setZoom(PDFAppToolPageStage::Zoom zoom);
-    PDFAppToolPageStage::Zoom getZoom() const;
-
     int getStageCount() const { return int(m_stages.size()); }
     PDFAppToolPageStage* getStage(int index) const;
     PDFLabel* getTitleLabel() const { return m_title; }
     PDFLabel* getStageTitleLabel(int index) const;
     PDFLabel* getCaptionLabel(int index) const;
-    PDFSegmentedControl* getZoomControl() const { return m_zoomControl; }
-    QScrollArea* getScrollArea() const { return m_scrollArea; }
 
 protected:
     virtual void paintEvent(QPaintEvent* event) override;

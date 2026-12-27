@@ -56,7 +56,6 @@ public:
 
     /// Sets the document snapshot and its identity
     void setDocument(const PDFDocument* document, PDFOCRDocumentIdentity identity);
-    const PDFDocument* getDocument() const { return m_document; }
     const PDFOCRDocumentIdentity& getDocumentIdentity() const { return m_identity; }
 
     // Configuration ------------------------------------------------------
@@ -72,8 +71,6 @@ public:
     /// Returns effective configuration of the page (profile -> job -> page)
     PDFOCRConfiguration getEffectiveConfiguration(PDFInteger pageIndex) const;
 
-    double getReviewThreshold() const { return m_configuration.reviewThreshold; }
-
     /// Returns the criteria of the review: the score threshold, the dictionary
     /// criterion and the user words of the configuration (accepted words)
     PDFOCRReviewCriteria getReviewCriteria() const;
@@ -88,9 +85,6 @@ public:
 
     /// Returns pages with any record
     std::vector<PDFInteger> getPages() const;
-
-    /// Returns pages with valid result (Done or NoText)
-    std::vector<PDFInteger> getPagesWithResults() const;
 
     /// Sets the result of the page (from the job). Regions of the existing
     /// record are preserved, if the result has none. The review-only flag of
@@ -169,7 +163,6 @@ public:
     bool setLineText(PDFInteger pageIndex, int lineId, const QString& text);
     bool moveBlock(PDFInteger pageIndex, int blockId, int newIndex);
     bool moveLine(PDFInteger pageIndex, int lineId, int newIndex);
-    bool setLineBaseline(PDFInteger pageIndex, int lineId, const QLineF& baseline);
 
     /// Merges two lines of the same block (EDIT-02): the words of the second line
     /// are appended after the words of the first line and keep their identifiers,
@@ -303,17 +296,6 @@ public:
 
     // Review navigation ----------------------------------------------------
 
-    struct WordReference
-    {
-        PDFInteger pageIndex = -1;
-        int wordId = 0;
-
-        bool isValid() const { return pageIndex >= 0 && wordId > 0; }
-    };
-
-    /// Finds next/previous word requiring a review, starting after the given word
-    std::optional<WordReference> findReviewItem(const std::vector<PDFInteger>& pages, const WordReference& start, bool forward) const;
-
     /// Returns all words requiring a review on the page
     std::vector<int> getReviewWords(PDFInteger pageIndex) const;
 
@@ -382,7 +364,6 @@ signals:
     void pageChanged(qint64 pageIndex);
     void pagesChanged();
     void undoRedoChanged();
-    void dirtyChanged(bool dirty);
     void configurationChanged();
 
 private:

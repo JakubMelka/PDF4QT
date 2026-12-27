@@ -593,7 +593,6 @@ PDFAppToolTextPreviewPage::PDFAppToolTextPreviewPage(QWidget* parent) :
         else
         {
             // area 339:8711: bg/surface, padding 14, Regular 12 text/primary in lines of 18
-            m_textArea = area;
             QWidget* textHolder = new QWidget(area);
             QVBoxLayout* textLayout = new QVBoxLayout(textHolder);
             textLayout->setContentsMargins(Helper::AREA_PADDING, Helper::AREA_PADDING, Helper::AREA_PADDING, Helper::AREA_PADDING);

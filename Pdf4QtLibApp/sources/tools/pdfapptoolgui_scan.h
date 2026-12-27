@@ -81,7 +81,6 @@ public:
 
     /// The workspace (made at the first call after the shell has the GUI)
     PDFAppScanWorkspace* getWorkspace();
-    PDFAppScanEdits* getEdits() const { return m_edits; }
 
     PDFAppScanPageList* getPageList() const { return m_pageList.data(); }
     PDFAppScanCanvas* getCanvas() const { return m_canvas.data(); }

@@ -83,7 +83,6 @@ enum class PDFOCRRuntimeRefusal
     NoEnvironment,          ///< A job needs the environment of a held revision
     StartFailed,            ///< The job controller refused the job
     RecognitionActive,      ///< Model management while a recognition is prepared or runs (W19, T4)
-    NotBuiltYet,            ///< The function belongs to a later stage of the tool
     InvalidConfiguration,   ///< The configuration of the job or of one of its pages fails PDFOCRConfiguration::validate
     Busy,                   ///< Stage O5: a work of the language manager still runs (an import, a removal, Hide / Show); for a recognition: an import or a removal
     TooManyModels           ///< Stage O5: a request of the language manager names more than PDFOCRRuntime::MAXIMUM_MODELS_PER_REQUEST models
@@ -126,9 +125,9 @@ public:
 /// without the call, releases the job the same way.
 ///
 /// T6 (what happens with the signals the controller emits in its workers): the controller is not
-/// changed - its signals stay for the old Editor and PdfTool. This class receives pageFinished and
+/// changed - its signals stay for PdfTool. This class receives pageFinished and
 /// jobFinished by QUEUED connections in the thread of the runtime (results: plain values, delivered
-/// in the thread of the owner) and connects NOTHING to pageStateChanged, pageProgress and
+/// in the thread of the owner) and connects NOTHING to pageStateChanged and
 /// jobProgress: the progress is the value getProgress (PDFOCRJobController::getProgress, one lock,
 /// any thread), which the GUI reads by its timer. No slot of the new application ever runs in a
 /// worker.
@@ -331,7 +330,6 @@ public:
     // THE CONTRACT OF STAGE O5 (K12; package LANG builds exactly this). The dialog of the
     // application (frames convert-ocr-languages*) reads the models through getModelManager and
     // PDFOCRModelView and CHANGES them only through the entries below - never through the manager.
-    // Until LANG builds them, each entry that changes something answers NotBuiltYet.
     //
     // THE NETWORK. The QNetworkAccessManager of the downloads is the one of the model manager (made
     // at the first download, a child of the manager, so it dies with the runtime and no reply
@@ -401,7 +399,7 @@ public:
     void setNetworkAccessManager(QNetworkAccessManager* manager);
 
     /// Cancels the downloads of the models (an empty list: all of them). Never refused by a
-    /// recognition. \returns None, ShutDown or NotBuiltYet
+    /// recognition. \returns None or ShutDown
     PDFOCRRuntimeRefusal cancelDownloads(const QStringList& modelIds);
 
     /// A download runs or waits (PDFOCRModelManager::isDownloading)
@@ -423,13 +421,13 @@ public:
     PDFOCRRuntimeRefusal setModelsHidden(const QStringList& modelIds, bool isHidden);
 
     /// "Import from File…": starts the import off this thread; modelImportFinished comes when it
-    /// has ended. \returns None (started), RecognitionActive, ShutDown, Busy or NotBuiltYet
+    /// has ended. \returns None (started), RecognitionActive, ShutDown or Busy
     PDFOCRRuntimeRefusal importModel(const QString& fileName, const QString& engineId, PDFOCRModelProfile profile);
 
     /// "Remove User Model": removes downloaded or imported models off this thread;
     /// modelRemovalFinished comes when it has ended. At most MAXIMUM_MODELS_PER_REQUEST models; a
     /// built-in model and an unknown identifier fail the whole request before anything is removed.
-    /// \returns None (started), RecognitionActive, ShutDown, Busy or NotBuiltYet
+    /// \returns None (started), RecognitionActive, ShutDown or Busy
     PDFOCRRuntimeRefusal removeUserModels(const QStringList& modelIds);
 
     /// A work of the language manager runs (an import, a removal or the state file of Hide / Show)

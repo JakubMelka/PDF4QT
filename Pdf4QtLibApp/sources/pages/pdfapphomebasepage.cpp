@@ -460,18 +460,6 @@ void PDFAppHomeBasePage::restoreSession(qint64 id)
     PDFAppDocumentActions::openRequests(this, PDFAppDocumentActions::getRequests(session->documents, session->id));
 }
 
-void PDFAppHomeBasePage::restoreLastSession()
-{
-    PDFAppContext* context = getContext();
-    const std::vector<PDFSession> sessions = context && context->getDatabase() ? context->getSessions().getSessions() : std::vector<PDFSession>();
-    if (sessions.empty())
-    {
-        scheduleRefresh();
-        return;
-    }
-    restoreSession(sessions.front().id);
-}
-
 bool PDFAppHomeBasePage::isOpenInTab(const QString& path) const
 {
     const PDFAppDocumentRegistry* registry = getContext() ? getContext()->getDocumentRegistry() : nullptr;

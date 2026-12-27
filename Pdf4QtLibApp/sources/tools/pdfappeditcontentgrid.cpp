@@ -784,13 +784,7 @@ int PDFAppEditContentSnapping::addGuide(Qt::Orientation orientation, PDFReal pos
     {
         m_context->getToolController()->requestStateUpdate();
     }
-    Q_EMIT guidesChanged();
     return index;
-}
-
-void PDFAppEditContentSnapping::moveGuide(Qt::Orientation orientation, int index, PDFReal position)
-{
-    moveGuide(m_context ? m_context->getPageIndex() : -1, orientation, index, position);
 }
 
 void PDFAppEditContentSnapping::moveGuide(PDFInteger pageIndex, Qt::Orientation orientation, int index, PDFReal position)
@@ -809,7 +803,6 @@ void PDFAppEditContentSnapping::moveGuide(PDFInteger pageIndex, Qt::Orientation 
 
     positions[size_t(index)] = position;
     updateWholeScene();
-    Q_EMIT guidesChanged();
 }
 
 void PDFAppEditContentSnapping::removeGuide(Qt::Orientation orientation, int index)
@@ -833,7 +826,6 @@ void PDFAppEditContentSnapping::removeGuide(Qt::Orientation orientation, int ind
     {
         m_context->getToolController()->requestStateUpdate();
     }
-    Q_EMIT guidesChanged();
 }
 
 std::optional<std::pair<Qt::Orientation, int>> PDFAppEditContentSnapping::findGuide(const QPointF& pagePoint, qreal tolerance) const
@@ -945,7 +937,6 @@ void PDFAppEditContentSnapping::onPageChanged()
     endSnap();
     m_draggedGuide.reset();
     updateWholeScene();
-    Q_EMIT guidesChanged();
 }
 
 void PDFAppEditContentSnapping::onContainerChanged()

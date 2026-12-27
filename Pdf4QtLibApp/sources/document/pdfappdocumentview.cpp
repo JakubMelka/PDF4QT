@@ -31,7 +31,9 @@
 #include "pdfappcontext.h"
 #include "pdfappdeveloperoverlay.h"
 #include "pdfappdocument.h"
+#include "pdfappdocumentcanvaskeys.h"
 #include "pdfappdocumentcommands.h"
+#include "pdfappdocumentinitialview.h"
 #include "pdfappdocumentpermissions.h"
 #include "pdfappdocumentinfobar.h"
 #include "pdfappdocumentmenus.h"
@@ -54,7 +56,6 @@
 #include "pdfdrawspacecontroller.h"
 #include "pdfdrawwidget.h"
 #include "pdfexecutionpolicy.h"
-#include "pdfprogress.h"
 #include "pdfwidgetannotation.h"
 #include "pdfwidgetformmanager.h"
 #include "pdfwidgettool.h"
@@ -65,8 +66,10 @@
 #include <QAction>
 #include <QHBoxLayout>
 #include <QHideEvent>
+#include <QKeyEvent>
 #include <QLocale>
 #include <QPainter>
+#include <QScrollBar>
 #include <QSplitter>
 #include <QStackedLayout>
 #include <QStackedWidget>
@@ -343,7 +346,6 @@ PDFAppDocumentView::PDFAppDocumentView(PDFAppContext* context, QWidget* parent) 
     // The installed profiles of the system are listed once per process (the cache
     // of the external profiles turned on by PDFAppContext)
     m_cmsManager = new PDFCMSManager(this);
-    m_progress = new PDFProgress(this);
 
     m_pdfWidget = new PDFWidget(m_cmsManager, RendererEngine::QPainter, m_canvasArea);
     m_pdfWidget->setObjectName(QStringLiteral("canvas"));
@@ -352,7 +354,6 @@ PDFAppDocumentView::PDFAppDocumentView(PDFAppContext* context, QWidget* parent) 
     m_sidebarWidth = PDFAppDocumentSidebar::DEFAULT_WIDTH;
 
     PDFDrawWidgetProxy* proxy = m_pdfWidget->getDrawWidgetProxy();
-    proxy->setProgress(m_progress);
 
     m_annotationManager = new PDFWidgetAnnotationManager(proxy, this);
     m_formManager = new PDFWidgetFormManager(proxy, this);
@@ -375,7 +376,7 @@ PDFAppDocumentView::PDFAppDocumentView(PDFAppContext* context, QWidget* parent) 
     }
 
     // Step 4: the controller of the annotations commits the changes of the engine
-    // and gives it the delegated user interface; the form and outline controllers
+    // and answers its requests for the user interface; the form and outline controllers
     // of the packages D and C
     m_annotationController = new PDFAppAnnotationController(this);
     m_formController = new PDFAppFormController(this);
@@ -672,6 +673,9 @@ void PDFAppDocumentView::onDocumentChanged(const PDFModifiedDocument& modified)
         signatures = m_document->getSignatureResults();
     }
 
+    // The place kept after the full screen belongs to the version, which goes
+    m_keptPage.reset();
+
     // A new version of the shown document with another layout (Rotate, undo / redo of
     // it) keeps the page the user looks at in its place; the layout changes in steps,
     // the current page of a step is not announced
@@ -716,7 +720,14 @@ void PDFAppDocumentView::onDocumentChanged(const PDFModifiedDocument& modified)
 
     if (modified.getDocument() && !m_isDefaultViewApplied)
     {
+        // Another document in the full screen: its own view lies below the presentation
+        const bool isPresented = m_presentation.has_value();
+        m_presentation.reset();
         applyDefaultView();
+        if (guard && !PDFDeferredDeletion::isRetired(this) && isPresented)
+        {
+            beginPresentation();
+        }
         if (!guard || PDFDeferredDeletion::isRetired(this))
         {
             return;
@@ -809,6 +820,31 @@ void PDFAppDocumentView::restorePageAnchor(const PageAnchor& anchor)
     if (delta != 0)
     {
         proxy->scrollByPixels(QPoint(0, delta));
+        if (!guard || PDFDeferredDeletion::isRetired(this))
+        {
+            return;
+        }
+    }
+    if (anchor.top < 0.0)
+    {
+        return;
+    }
+
+    // The page was the first one on the canvas. The gap above it changes with the zoom, which fits its new size: the
+    // pages above it stay hidden (goToPage has the same rule), else one of them would become the current page
+    const PDFWidgetSnapshot placedSnapshot = proxy->getSnapshot();
+    const PDFWidgetSnapshot::SnapshotItem* placedItem = placedSnapshot.getPageSnapshot(anchor.pageIndex);
+    double visibleBottom = 0.0;
+    for (const PDFWidgetSnapshot::SnapshotItem& otherItem : placedSnapshot.items)
+    {
+        if (placedItem && otherItem.rect.bottom() <= placedItem->rect.top())
+        {
+            visibleBottom = qMax(visibleBottom, otherItem.rect.bottom());
+        }
+    }
+    if (visibleBottom > 0.0)
+    {
+        proxy->scrollByPixels(QPoint(0, -int(std::ceil(visibleBottom))));
     }
 }
 
@@ -918,6 +954,152 @@ void PDFAppDocumentView::applyDefaultView()
 
     // The chosen mode of the canvas - Hand in a new tab (Select menu 198:5517)
     activateDefaultCanvasTool();
+}
+
+void PDFAppDocumentView::applyInitialView()
+{
+    // The setting is read when the document is shown: a change applies to documents opened later
+    const PDFDrawWidgetProxy* proxy = getProxy();
+    if (!proxy || !proxy->getDocument() || (m_context && !m_context->getSettings().getBool(PDFSettingKeys::viewingUseDocumentPanel())))
+    {
+        return;
+    }
+
+    const PDFAppDocumentInitialView initialView = PDFAppDocumentInitialView::read(proxy->getDocument());
+    if (initialView.isEmpty())
+    {
+        return;
+    }
+
+    // A slot of the changes may close the view (the tab)
+    QPointer<PDFAppDocumentView> guard(this);
+    if (initialView.layout)
+    {
+        m_layout = *initialView.layout;
+        m_isFirstPageRight = initialView.firstPageRight.value_or(m_isFirstPageRight);
+        applyPageLayout();
+        if (!guard || PDFDeferredDeletion::isRetired(this))
+        {
+            return;
+        }
+    }
+    goToInitialPage(initialView);
+    if (guard && !PDFDeferredDeletion::isRetired(this))
+    {
+        emitViewStateChanged();
+    }
+}
+
+void PDFAppDocumentView::goToInitialPage(const PDFAppDocumentInitialView& initialView)
+{
+    using Zoom = PDFAppDocumentInitialView::Zoom;
+
+    PDFDrawWidgetProxy* proxy = getProxy();
+    if (!proxy || initialView.pageIndex < 0 || initialView.pageIndex >= getPageCount())
+    {
+        return;
+    }
+
+    // Each step announces the change, whose receiver may delete the view
+    QPointer<PDFAppDocumentView> guard(this);
+    const PDFPage* page = proxy->getDocument()->getCatalog()->getPage(size_t(initialView.pageIndex));
+    const QRectF pageBox = page->getMediaBox().normalized();
+    std::optional<double> left = initialView.left;
+    std::optional<double> top = initialView.top;
+    QPoint centering;
+
+    switch (initialView.zoom)
+    {
+        case Zoom::Keep:
+            break;
+
+        case Zoom::Custom:
+            proxy->zoom(initialView.zoomFactor);
+            break;
+
+        case Zoom::FitPage:
+            proxy->performOperation(PDFDrawWidgetProxy::ZoomFit);
+            break;
+
+        case Zoom::FitWidth:
+            proxy->performOperation(PDFDrawWidgetProxy::ZoomFitWidth);
+            break;
+
+        case Zoom::FitHeight:
+            proxy->performOperation(PDFDrawWidgetProxy::ZoomFitHeight);
+            break;
+
+        case Zoom::FitRectangle:
+        {
+            // The rectangle as it lies on the screen: a rotated page has another corner at the left top
+            const QRectF& rectangle = initialView.rectangle;
+            QSizeF sizeMM = page->getRectMM(rectangle).size();
+            QPointF corner;
+            switch (page->getPageRotation())
+            {
+                case PageRotation::None:
+                    corner = QPointF(rectangle.left(), rectangle.bottom());
+                    break;
+                case PageRotation::Rotate90:
+                    corner = QPointF(rectangle.left(), rectangle.top());
+                    sizeMM.transpose();
+                    break;
+                case PageRotation::Rotate180:
+                    corner = QPointF(rectangle.right(), rectangle.top());
+                    break;
+                case PageRotation::Rotate270:
+                    corner = QPointF(rectangle.right(), rectangle.bottom());
+                    sizeMM.transpose();
+                    break;
+            }
+
+            const QSizeF viewport(m_pdfWidget->width() - m_pdfWidget->getVerticalScrollbar()->sizeHint().width(),
+                                  m_pdfWidget->height() - m_pdfWidget->getHorizontalScrollbar()->sizeHint().height());
+            const QSizeF sizePixels = sizeMM * proxy->getPixelPerMM();
+            if (sizePixels.isEmpty() || viewport.isEmpty())
+            {
+                return;
+            }
+
+            // A rectangle, which would need a zoom out of the bounds, is damaged: the usual first view stays
+            const double zoom = qMin(viewport.width() / sizePixels.width(), viewport.height() / sizePixels.height());
+            if (!(zoom >= PDFDrawWidgetProxy::getMinZoom() && zoom <= PDFDrawWidgetProxy::getMaxZoom()))
+            {
+                return;
+            }
+            proxy->zoom(zoom);
+            left = corner.x();
+            top = corner.y();
+            centering = QPoint(qRound((viewport.width() - sizePixels.width() * zoom) / 2.0), qRound((viewport.height() - sizePixels.height() * zoom) / 2.0));
+            break;
+        }
+    }
+    if (!guard || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    // The page of the document is shown first: a fit then follows its size
+    placePage(PageAnchor{ initialView.pageIndex });
+    if (!guard || PDFDeferredDeletion::isRetired(this) || (!left && !top))
+    {
+        return;
+    }
+
+    // A missing coordinate is the edge of the page, which lies at the left or at the top of the screen
+    const PageRotation rotation = page->getPageRotation();
+    const bool isRightEdge = rotation == PageRotation::Rotate180 || rotation == PageRotation::Rotate270;
+    const bool isLowerEdge = rotation == PageRotation::Rotate90 || rotation == PageRotation::Rotate180;
+    PDFDestination destination;
+    destination.setDestinationType(DestinationType::XYZ);
+    destination.setPageIndex(initialView.pageIndex);
+    destination.setLeft(left.value_or(isRightEdge ? pageBox.right() : pageBox.left()));
+    destination.setTop(top.value_or(isLowerEdge ? pageBox.top() : pageBox.bottom()));
+    proxy->goToDestination(destination);
+    if (guard && !PDFDeferredDeletion::isRetired(this) && !centering.isNull())
+    {
+        proxy->scrollByPixels(centering);
+    }
 }
 
 void PDFAppDocumentView::applyPageLayout()
@@ -1076,11 +1258,6 @@ QString PDFAppDocumentView::getPageLabel(PDFInteger pageIndex) const
     // the page fields ("1,500" would not be found by findPageIndex)
     const QString label = document->getCatalog()->getPageLabel(pageIndex);
     return label.isEmpty() ? QString::number(pageIndex + 1) : label;
-}
-
-int PDFAppDocumentView::getMagnifierRadius(int diameter)
-{
-    return qMax(diameter / 2, 1);
 }
 
 bool PDFAppDocumentView::hasPageLabels() const
@@ -1283,14 +1460,8 @@ void PDFAppDocumentView::layoutInfoBars()
 
 // ------------------------------------------------------------------- colors
 
-void PDFAppDocumentView::updateViewColors()
+PDFViewColors PDFAppDocumentView::getThemeViewColors()
 {
-    PDFDrawWidgetProxy* proxy = getProxy();
-    if (!proxy)
-    {
-        return;
-    }
-
     // Colors of the theme, never of a palette (the palette of the application is
     // the violet leak color): the canvas bg/track (document-canvas 193:1256 and
     // 198:6240 - the white pages are seen on it), the selection of a text of a form
@@ -1304,13 +1475,34 @@ void PDFAppDocumentView::updateViewColors()
     colors.magnifierBorder = manager->getColor(PDFThemeColors::BorderStrong);
     colors.magnifierShadow = manager->getColor(PDFThemeColors::EffectShadow);
     PDFAppAnnotationController::applyThemeColors(colors);
+    return colors;
+}
+
+void PDFAppDocumentView::updateViewColors()
+{
+    PDFDrawWidgetProxy* proxy = getProxy();
+    if (!proxy)
+    {
+        return;
+    }
+
+    PDFViewColors colors = getThemeViewColors();
+    if (m_presentation)
+    {
+        // The presentation is black in every theme, never a color of it: the surroundings of the page shine neither
+        // on the screen nor from a projector, and a screen of another shape than the page looks as its edge
+        colors.canvas = Qt::black;
+        proxy->setViewColors(colors);
+        proxy->setPageDecoration(PDFPageDecoration());
+        return;
+    }
     proxy->setViewColors(colors);
 
     // The pages lie on the canvas with a margin and a shadow (O18, 193:1257), the
     // fit zooms keep the margin free
     PDFPageDecoration decoration;
     decoration.margin = PAGE_MARGIN;
-    decoration.shadowColor = manager->getColor(PDFThemeColors::EffectShadow);
+    decoration.shadowColor = PDFThemeManager::getInstance()->getColor(PDFThemeColors::EffectShadow);
     decoration.shadowOffset = QPointF(0.0, PAGE_SHADOW_OFFSET_Y);
     decoration.shadowBlur = PAGE_SHADOW_BLUR;
     proxy->setPageDecoration(decoration);
@@ -1326,8 +1518,36 @@ void PDFAppDocumentView::onDrawSpaceChanged()
     QPointer<PDFAppDocumentView> guard(this);
     if (m_isRestoringPageAnchor)
     {
-        // The pages are placed again (onDocumentChanged announces the result)
+        // The pages are placed again (onDocumentChanged and the presentation announce the result)
         return;
+    }
+    updatePresentationScrollBars();
+
+    if (m_keptPage)
+    {
+        // The canvas got another size after the full screen: the page is put to its place again. A change without it is
+        // a movement of the user.
+        const QSize canvasSize = getCanvasSize();
+        if (canvasSize == m_keptPage->canvasSize)
+        {
+            m_keptPage.reset();
+        }
+        else
+        {
+            m_keptPage->canvasSize = canvasSize;
+            const PageAnchor anchor = m_keptPage->anchor;
+            m_isRestoringPageAnchor = true;
+            placePage(anchor);
+            if (!guard)
+            {
+                return;
+            }
+            m_isRestoringPageAnchor = false;
+            if (PDFDeferredDeletion::isRetired(this))
+            {
+                return;
+            }
+        }
     }
 
     const PDFInteger pageIndex = getCurrentPageIndex();
@@ -1559,11 +1779,6 @@ QString PDFAppDocumentView::getCommandToolTip(const QString& commandId, bool isE
     // Undo and Redo of an open tool name its step (RB3 d); without a tool the target is null
     return formatCommandToolTip(m_context ? m_context->getCommandRegistry() : nullptr, commandId, m_userShortcuts, isEmptyWithoutShortcut,
                                 getToolUndoTitle(m_toolUndoTarget.data(), commandId));
-}
-
-QString PDFAppDocumentView::formatCommandToolTip(const PDFAppCommandRegistry* registry, const QString& commandId, const std::map<QString, QString>& userShortcuts, bool isEmptyWithoutShortcut)
-{
-    return formatCommandToolTip(registry, commandId, userShortcuts, isEmptyWithoutShortcut, QString());
 }
 
 QString PDFAppDocumentView::getToolUndoTitle(const PDFAppToolUndoTarget* target, const QString& commandId)
@@ -2214,7 +2429,7 @@ void PDFAppDocumentView::setFullScreen(bool isFullScreen)
         return;
     }
 
-    PDFAppMainWindow* mainWindow = qobject_cast<PDFAppMainWindow*>(window());
+    QPointer<PDFAppMainWindow> mainWindow = qobject_cast<PDFAppMainWindow*>(window());
     if (isFullScreen && (!mainWindow || !isVisible()))
     {
         // Only a shown view of a window covers the screen
@@ -2222,6 +2437,15 @@ void PDFAppDocumentView::setFullScreen(bool isFullScreen)
     }
 
     m_isFullScreen = isFullScreen;
+    if (isFullScreen)
+    {
+        // Before the canvas changes its size: the place of the page is remembered
+        beginPresentation();
+        if (!guard || PDFDeferredDeletion::isRetired(this) || !m_isFullScreen)
+        {
+            return;
+        }
+    }
     if (m_toolbarStack)
     {
         m_toolbarStack->setVisible(!isFullScreen);
@@ -2246,9 +2470,18 @@ void PDFAppDocumentView::setFullScreen(bool isFullScreen)
     }
     if (!guard || PDFDeferredDeletion::isRetired(this))
     {
+        // A retired view stays as it is: getViewState says the state below the presentation
         return;
     }
 
+    if (!isFullScreen)
+    {
+        endPresentation();
+        if (!guard || PDFDeferredDeletion::isRetired(this))
+        {
+            return;
+        }
+    }
     if (isFullScreen && m_pdfWidget)
     {
         m_pdfWidget->setFocus(Qt::OtherFocusReason);
@@ -2261,6 +2494,170 @@ void PDFAppDocumentView::setFullScreen(bool isFullScreen)
 void PDFAppDocumentView::leaveFullScreen()
 {
     setFullScreen(false);
+}
+
+void PDFAppDocumentView::beginPresentation()
+{
+    PDFDrawWidgetProxy* proxy = getProxy();
+    if (m_presentation || !proxy)
+    {
+        return;
+    }
+
+    const PDFInteger pageIndex = getDisplayedPageIndex();
+    Presentation presentation;
+    presentation.viewState = getViewState();
+    presentation.anchor = capturePagePlace(pageIndex);
+    m_keptPage.reset();
+    m_presentation = std::move(presentation);
+
+    // The steps are not announced by the view; the signals of the proxy may still close it (the tab)
+    QPointer<PDFAppDocumentView> guard(this);
+    m_isRestoringPageAnchor = true;
+    m_layout = PDFAppViewLayout::SinglePage;
+    applyPageLayout();
+    if (guard && !PDFDeferredDeletion::isRetired(this))
+    {
+        updateViewColors();
+    }
+    if (guard && !PDFDeferredDeletion::isRetired(this))
+    {
+        proxy->performOperation(PDFDrawWidgetProxy::ZoomFit);
+    }
+    if (guard && !PDFDeferredDeletion::isRetired(this))
+    {
+        updatePresentationScrollBars();
+        placePage(PageAnchor{ pageIndex });
+    }
+    if (!guard)
+    {
+        return;
+    }
+    m_isRestoringPageAnchor = false;
+    if (!PDFDeferredDeletion::isRetired(this))
+    {
+        onDrawSpaceChanged();
+    }
+}
+
+void PDFAppDocumentView::endPresentation()
+{
+    if (!m_presentation)
+    {
+        return;
+    }
+
+    // The page of the presentation stays: at the place it had before, when it is the same page
+    const PDFInteger pageIndex = getDisplayedPageIndex();
+    const Presentation presentation = std::move(*m_presentation);
+    m_presentation.reset();
+    KeptPage keptPage;
+    keptPage.anchor = pageIndex == presentation.anchor.pageIndex ? presentation.anchor : PageAnchor{ pageIndex };
+    if (m_chosenPageIndex != pageIndex)
+    {
+        m_chosenPageIndex = -1;
+    }
+
+    QPointer<PDFAppDocumentView> guard(this);
+    m_isRestoringPageAnchor = true;
+    m_layout = presentation.viewState.layout.value_or(m_layout);
+    m_isFirstPageRight = presentation.viewState.firstPageRight.value_or(m_isFirstPageRight);
+    applyPageLayout();
+    if (guard && !PDFDeferredDeletion::isRetired(this))
+    {
+        updatePresentationScrollBars();
+        updateViewColors();
+    }
+    if (guard && !PDFDeferredDeletion::isRetired(this))
+    {
+        applyZoom(presentation.viewState);
+    }
+    if (guard && !PDFDeferredDeletion::isRetired(this))
+    {
+        placePage(keptPage.anchor);
+    }
+    if (!guard)
+    {
+        return;
+    }
+    m_isRestoringPageAnchor = false;
+    if (PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+    onDrawSpaceChanged();
+    if (guard && !PDFDeferredDeletion::isRetired(this) && !m_presentation && pageIndex >= 0)
+    {
+        keptPage.canvasSize = getCanvasSize();
+        m_keptPage = keptPage;
+    }
+}
+
+void PDFAppDocumentView::updatePresentationScrollBars()
+{
+    if (!m_pdfWidget)
+    {
+        return;
+    }
+
+    const PDFDrawWidgetProxy* proxy = getProxy();
+    const bool isWithoutSpace = m_presentation && proxy->getPageLayout() == PageLayout::SinglePage && proxy->getZoomFitHint() == PDFDrawWidgetProxy::ZoomHint::Fit;
+    const int maximumSize = isWithoutSpace ? 0 : QWIDGETSIZE_MAX;
+    if (m_pdfWidget->getVerticalScrollbar()->maximumWidth() != maximumSize)
+    {
+        m_pdfWidget->getVerticalScrollbar()->setMaximumWidth(maximumSize);
+        m_pdfWidget->getHorizontalScrollbar()->setMaximumHeight(maximumSize);
+    }
+}
+
+QSize PDFAppDocumentView::getCanvasSize() const
+{
+    return m_pdfWidget ? m_pdfWidget->getDrawWidget()->getWidget()->size() : QSize();
+}
+
+PDFAppDocumentView::PageAnchor PDFAppDocumentView::capturePagePlace(PDFInteger pageIndex) const
+{
+    PageAnchor anchor;
+    anchor.pageIndex = pageIndex;
+    const PDFWidgetSnapshot snapshot = getProxy()->getSnapshot();
+    if (const PDFWidgetSnapshot::SnapshotItem* item = snapshot.getPageSnapshot(pageIndex))
+    {
+        anchor.left = item->rect.left();
+        anchor.top = item->rect.top();
+        anchor.height = item->rect.height();
+    }
+    return anchor;
+}
+
+void PDFAppDocumentView::placePage(const PageAnchor& anchor)
+{
+    PDFDrawWidgetProxy* proxy = getProxy();
+    if (!proxy || anchor.pageIndex < 0 || anchor.pageIndex >= getPageCount())
+    {
+        return;
+    }
+
+    // The first movement fits the size of the page, which is being left; the second one the size of the shown page
+    QPointer<PDFAppDocumentView> guard(this);
+    proxy->goToPage(anchor.pageIndex);
+    if (guard && !PDFDeferredDeletion::isRetired(this) && proxy->getZoomFitHint())
+    {
+        proxy->goToPage(anchor.pageIndex);
+    }
+    if (!guard || PDFDeferredDeletion::isRetired(this) || anchor.height <= 0.0)
+    {
+        return;
+    }
+
+    const PDFWidgetSnapshot snapshot = proxy->getSnapshot();
+    if (const PDFWidgetSnapshot::SnapshotItem* item = snapshot.getPageSnapshot(anchor.pageIndex))
+    {
+        const QPoint offset(int(std::lround(anchor.left - item->rect.left())), int(std::lround(anchor.top - item->rect.top())));
+        if (!offset.isNull())
+        {
+            proxy->scrollByPixels(offset);
+        }
+    }
 }
 
 PDFWidgetTool* PDFAppDocumentView::getActiveTool() const
@@ -2540,6 +2937,15 @@ PDFAppViewState PDFAppDocumentView::getViewState() const
                 break;
         }
     }
+
+    // The presentation of the full screen is never the state of the view, which is stored
+    if (m_presentation)
+    {
+        state.layout = m_presentation->viewState.layout;
+        state.firstPageRight = m_presentation->viewState.firstPageRight;
+        state.zoomMode = m_presentation->viewState.zoomMode;
+        state.zoom = m_presentation->viewState.zoom;
+    }
     return state;
 }
 
@@ -2547,15 +2953,32 @@ void PDFAppDocumentView::applyViewState(const PDFAppViewState& state)
 {
     // Every value is applied only when it is set (the text of the database is
     // untrusted, PDFAppViewState::fromText has validated it)
-    if (state.layout)
+    if (m_presentation)
     {
-        m_layout = *state.layout;
+        // The layout and the zoom belong to the view below the presentation (a tool gives them back, when it returns
+        // to the full screen)
+        PDFAppViewState& viewState = m_presentation->viewState;
+        viewState.layout = state.layout ? state.layout : viewState.layout;
+        viewState.firstPageRight = state.firstPageRight ? state.firstPageRight : viewState.firstPageRight;
+        if (state.zoomMode)
+        {
+            viewState.zoomMode = state.zoomMode;
+            viewState.zoom = state.zoom;
+        }
+        m_presentation->anchor = PageAnchor();
     }
-    if (state.firstPageRight)
+    else
     {
-        m_isFirstPageRight = *state.firstPageRight;
+        if (state.layout)
+        {
+            m_layout = *state.layout;
+        }
+        if (state.firstPageRight)
+        {
+            m_isFirstPageRight = *state.firstPageRight;
+        }
+        applyPageLayout();
     }
-    applyPageLayout();
 
     PDFDrawWidgetProxy* proxy = getProxy();
     if (proxy && state.rotation && *state.rotation % 90 == 0 && *state.rotation >= 0 && *state.rotation < 360)
@@ -2567,26 +2990,9 @@ void PDFAppDocumentView::applyViewState(const PDFAppViewState& state)
         }
     }
 
-    if (proxy && state.zoomMode)
+    if (!m_presentation)
     {
-        switch (*state.zoomMode)
-        {
-            case PDFAppViewZoomMode::FitPage:
-                proxy->performOperation(PDFDrawWidgetProxy::ZoomFit);
-                break;
-            case PDFAppViewZoomMode::FitWidth:
-                proxy->performOperation(PDFDrawWidgetProxy::ZoomFitWidth);
-                break;
-            case PDFAppViewZoomMode::FitHeight:
-                proxy->performOperation(PDFDrawWidgetProxy::ZoomFitHeight);
-                break;
-            case PDFAppViewZoomMode::Custom:
-                if (state.zoom)
-                {
-                    setZoom(*state.zoom);
-                }
-                break;
-        }
+        applyZoom(state);
     }
 
     if (state.sidebarWidth)
@@ -2620,6 +3026,34 @@ void PDFAppDocumentView::applyViewState(const PDFAppViewState& state)
     }
 
     emitViewStateChanged();
+}
+
+void PDFAppDocumentView::applyZoom(const PDFAppViewState& state)
+{
+    PDFDrawWidgetProxy* proxy = getProxy();
+    if (!proxy || !state.zoomMode)
+    {
+        return;
+    }
+
+    switch (*state.zoomMode)
+    {
+        case PDFAppViewZoomMode::FitPage:
+            proxy->performOperation(PDFDrawWidgetProxy::ZoomFit);
+            break;
+        case PDFAppViewZoomMode::FitWidth:
+            proxy->performOperation(PDFDrawWidgetProxy::ZoomFitWidth);
+            break;
+        case PDFAppViewZoomMode::FitHeight:
+            proxy->performOperation(PDFDrawWidgetProxy::ZoomFitHeight);
+            break;
+        case PDFAppViewZoomMode::Custom:
+            if (state.zoom)
+            {
+                setZoom(*state.zoom);
+            }
+            break;
+    }
 }
 
 // ------------------------------------------------------------------ settings
@@ -2806,11 +3240,8 @@ void PDFAppDocumentView::applySettings()
     // Magnifier (Settings › Viewing › Magnifier)
     if (PDFMagnifierTool* magnifier = m_toolManager->getMagnifierTool())
     {
-        // The setting is the diameter of the circle (magnifier 1234:164735 - 100 px),
-        // the tool takes its radius
-        // TODO(remove-old-apps): the tool takes the diameter, when the old Editor (its
-        // own setting is the radius) is gone
-        magnifier->setMagnifierSize(getMagnifierRadius(int(settings.getInteger(K::magnifierSize()))));
+        // The setting is the diameter of the circle (magnifier 1234:164735 - 100 px)
+        magnifier->setMagnifierSize(int(settings.getInteger(K::magnifierSize())));
         magnifier->setMagnifierZoom(settings.getReal(K::magnifierZoom()));
     }
 
@@ -2831,6 +3262,44 @@ void PDFAppDocumentView::resizeEvent(QResizeEvent* event)
 {
     BaseClass::resizeEvent(event);
     layoutInfoBars();
+}
+
+void PDFAppDocumentView::keyPressEvent(QKeyEvent* event)
+{
+    // The keys of the presentation come last: a shortcut of a command runs before the key press, and the canvas gives the
+    // key to the active tool, a form field and a selected annotation first
+    PDFAppToolKeyGroup keys;
+    if (m_presentation)
+    {
+        keys = PDFAppDocumentCanvasKeys::getPresentationKeys();
+    }
+
+    const PDFAppToolKey* key = keys.findKey(event);
+    PDFDrawWidgetProxy* proxy = getProxy();
+    if (!key || !proxy)
+    {
+        BaseClass::keyPressEvent(event);
+        return;
+    }
+
+    event->accept();
+    switch (key->id)
+    {
+        case PDFAppDocumentCanvasKeys::KeyNextPage:
+            proxy->performOperation(PDFDrawWidgetProxy::NavigateNextPage);
+            break;
+        case PDFAppDocumentCanvasKeys::KeyPreviousPage:
+            proxy->performOperation(PDFDrawWidgetProxy::NavigatePreviousPage);
+            break;
+        case PDFAppDocumentCanvasKeys::KeyFirstPage:
+            proxy->performOperation(PDFDrawWidgetProxy::NavigateDocumentStart);
+            break;
+        case PDFAppDocumentCanvasKeys::KeyLastPage:
+            proxy->performOperation(PDFDrawWidgetProxy::NavigateDocumentEnd);
+            break;
+        default:
+            break;
+    }
 }
 
 void PDFAppDocumentView::hideEvent(QHideEvent* event)

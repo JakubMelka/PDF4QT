@@ -36,11 +36,9 @@
 #include "pdfapptoolresultdialog.h"
 #include "pdfapptooltab.h"
 #include "pdfappnavigator.h"
-#include "pdfcompiler.h"
 #include "pdfdeferreddeletion.h"
 #include "pdfdocumenttoolshell.h"
 #include "pdfdrawwidget.h"
-#include "pdfpagecontentelements.h"
 
 #include <QAbstractEventDispatcher>
 #include <QAbstractItemModel>
@@ -74,7 +72,7 @@
 #define PDF4QT_LIFETIME_CONNECTION_CHECK 0
 #endif
 
-// The exact address of the expand animation of a QTreeView (named exception 3 of check 9), when the private headers of
+// The exact address of the expand animation of a QTreeView (the named exception of check 9), when the private headers of
 // QtWidgets are on the include path (Qt6::WidgetsPrivate); otherwise the exception is not made (fails closed, RB-L3):
 // the connection is reported with the reason
 #if PDF4QT_LIFETIME_CONNECTION_CHECK && __has_include(<QtWidgets/private/qtreeview_p.h>)
@@ -111,7 +109,7 @@ namespace pdftest
 ///      spontaneous event: QThreadData::scopeLevel, isTopLevelDispatch) - decided by the stack, not by the order of
 ///      the events (RB-M4). A call queued at the close stays a fallback;
 ///  (9) no object of an application class in a retired subtree has an incoming connection from a living sender outside
-///      of the retired objects (except QObject::destroyed and the named exceptions), nor an object of Qt from a sender
+///      of the retired objects (except QObject::destroyed and the expand animation of a QTreeView), nor an object of Qt from a sender
 ///      of the application - right after the close (a victim retired later: once the stack of its retire has returned)
 ///      and at the deletion (only with the private headers of QtCore, PDF4QT_LIFETIME_CONNECTION_CHECK);
 /// (10) a close is refused only by a tab, whose leave flow ran before the close (it waited for a visible question, or
@@ -156,33 +154,6 @@ public:
 
     LifetimeVictimCheck(const LifetimeVictimCheck&) = delete;
     LifetimeVictimCheck& operator=(const LifetimeVictimCheck&) = delete;
-
-    /// A named exception of check 9: a connection of a living sender into a retired subtree, which is no error
-    struct ConnectionException
-    {
-        const char* senderClass;        ///< Class name of the sender (exact)
-        const char* signal;             ///< Name of the signal
-        const char* receiverClass;      ///< Class name of the receiver (exact)
-        std::ptrdiff_t receiverSize;    ///< Size of the receiver class: the sender (a value member) lies inside it
-        const char* reason;
-    };
-
-    /// The named exceptions of check 9 (besides QObject::destroyed, the expand animation of a QTreeView,
-    /// isTreeViewOwnAnimation, and the manipulator of a page content scene, isContentSceneOwnManipulator). Each is a
-    /// value member of the receiver: the sender has no parent and lies inside the receiver object (RB-L5) - the same
-    /// signal of another object of the class is still reported.
-    static const std::vector<ConnectionException>& getConnectionExceptions()
-    {
-        static const std::vector<ConnectionException> exceptions = {
-            { "QTimer", "timeout", "pdf::PDFDrawWidget", std::ptrdiff_t(sizeof(pdf::PDFDrawWidget)),
-              "the auto scroll and wheel scroll timers are members of the draw widget (no parent, deleted with it; "
-              "Pdf4QtLibWidgets is not changed in step A)" },
-            { "QFutureWatcherBase", "finished", "pdf::PDFAsynchronousTextLayoutCompiler", std::ptrdiff_t(sizeof(pdf::PDFAsynchronousTextLayoutCompiler)),
-              "the watcher of the text layout is a member of the compiler (no parent, deleted with it; Pdf4QtLibWidgets is not "
-              "changed in step A)" },
-        };
-        return exceptions;
-    }
 
     /// Closes \p victim at the site of an emission by the mode of LifetimeDeletionMode (deferred: the real close of
     /// AppDocumentFixture::retire - the own tab of a tool closed as confirmed (setCloseConfirmed, as the application
@@ -438,9 +409,6 @@ public:
     /// leaves the victim listed
     void setCloseFunction(std::function<bool(QObject*)> close) { m_closeFunction = std::move(close); }
 
-    /// The victim has been closed by retire
-    bool isStarted() const { return m_isStarted; }
-
     /// Why retire returned false
     enum class Refusal
     {
@@ -506,8 +474,6 @@ public:
         }
         return m_findings;
     }
-
-    const QStringList& getFindings() const { return m_findings; }
 
     /// The end of the application after a step (the victim "end", RR-M7): the window is closed as the user closes it
     /// (its questions answered by Quit Without Saving / Stop, new ones only) and the events are processed; the fixture
@@ -613,16 +579,6 @@ protected:
                 if (m_victim && !m_isLastLookDone && isVictimOrAncestor(watched))
                 {
                     lastLook();
-                }
-                break;
-
-            case QEvent::ChildAdded:
-                // (7) a worker thread of a page compiler started on the stack of the close (isCompilerThreadOfClose); the
-                // child is not constructed yet here, its class is read at the last look
-                if (m_isStackOpen && watched && qstrcmp(watched->metaObject()->className(), "pdf::PDFAsynchronousPageCompiler") == 0)
-                {
-                    // RB-L3: a guarded pointer - a later child at the address of a dead one is not taken for it
-                    m_childrenAddedOnStack << QPointer<QObject>(static_cast<QChildEvent*>(event)->child());
                 }
                 break;
 
@@ -1093,24 +1049,6 @@ private:
         return false;
     }
 
-    /// (7) The named exception of the new children: the worker thread of a page compiler of the victim, created on the
-    /// stack of the close. PDFDrawWidgetProxy::setDocument (Pdf4QtLibWidgets, not changed in step A) emits the change
-    /// of the draw space (the view sends viewChanged, whose slot closes the tab) and then starts its compiler
-    /// (PDFAsynchronousPageCompiler::start, a new PDFAsynchronousPageCompilerWorkerThread) - no code of the application
-    /// runs after the close; the compiler stops the thread in its destructor (and ~PDFDrawWidgetProxy before it). A
-    /// compiler thread started later (from the event loop) in a retired subtree is still a finding.
-    bool isCompilerThreadOfClose(const QObject* object) const
-    {
-        const QObject* parent = object->parent();
-        bool isAddedOnStack = false;
-        for (const QPointer<QObject>& child : m_childrenAddedOnStack)
-        {
-            isAddedOnStack = isAddedOnStack || child.data() == object;
-        }
-        return isAddedOnStack && qstrcmp(object->metaObject()->className(), "pdf::PDFAsynchronousPageCompilerWorkerThread") == 0 && parent &&
-               qstrcmp(parent->metaObject()->className(), "pdf::PDFAsynchronousPageCompiler") == 0;
-    }
-
     /// (7) \p object was in the subtree of the victim at its retire - the same object, not a new one at the address of
     /// a dead one (RB-L3: the snapshot holds guarded pointers)
     bool isInRetiredSnapshot(const QObject* object) const
@@ -1195,7 +1133,7 @@ private:
 
         for (const QObject* object : std::as_const(subtree))
         {
-            if (!isInRetiredSnapshot(object) && !pdf::PDFDeferredDeletion::isHelperObject(object) && !isCompilerThreadOfClose(object))
+            if (!isInRetiredSnapshot(object) && !pdf::PDFDeferredDeletion::isHelperObject(object))
             {
                 addFinding(QStringLiteral("(7) a new child %1 appeared in %2 after its close").arg(describe(object), m_victimName));
             }
@@ -1261,7 +1199,7 @@ private:
         return QMetaMethod();
     }
 
-    /// The named exception 3 of check 9 (besides getConnectionExceptions): QTreeView connects QVariantAnimation::finished
+    /// The named exception of check 9: QTreeView connects QVariantAnimation::finished
     /// of its expand animation (QTreeViewPrivate::animatedOperation, a value member of its private part without a
     /// parent) to its own private slot QTreeViewPrivate::endAnimatedOperation (QTreeViewPrivate::initialize,
     /// QObjectPrivate::connect, the context is the view). The sender is a part of the view itself, unreachable without
@@ -1290,44 +1228,6 @@ private:
     static bool isTreeViewAnimationCandidate(const QObject* sender, const QByteArray& signal, const QObject* receiver, bool isSlotObject)
     {
         return isSlotObject && signal == "finished" && !sender->parent() && sender->inherits("QVariantAnimation") && receiver->inherits("QTreeView");
-    }
-
-    /// The named exception 4 of check 9: PDFPageContentScene connects PDFPageContentElementManipulator::selectionChanged
-    /// of its manipulator (m_manipulator, a value member of the scene without a parent, deleted with it) to its own slot
-    /// onSelectionChanged (pdfpagecontentelements.cpp, the constructor of the scene). The sender is a part of the scene
-    /// itself and Pdf4QtLibWidgets is not changed in step A (owner QR.5) - harmless. Matched narrowly: the exact sender
-    /// class, the signal selectionChanged, a receiver, which is a PDFPageContentScene, a sender without a parent, whose
-    /// address lies inside the scene object (its value member); a manipulator outside the scene connected to a retired
-    /// scene is still reported.
-    static bool isContentSceneOwnManipulator(const QObject* sender, const QByteArray& signal, QObject* receiver)
-    {
-        const pdf::PDFPageContentScene* scene = qobject_cast<const pdf::PDFPageContentScene*>(receiver);
-        if (!scene || signal != "selectionChanged" || sender->parent() || qstrcmp(sender->metaObject()->className(), "pdf::PDFPageContentElementManipulator") != 0)
-        {
-            return false;
-        }
-
-        const char* sceneStart = reinterpret_cast<const char*>(scene);
-        const char* address = reinterpret_cast<const char*>(sender);
-        return address > sceneStart && address - sceneStart < std::ptrdiff_t(sizeof(pdf::PDFPageContentScene));
-    }
-
-    /// A named exception of getConnectionExceptions: the exact classes and signal, the sender without a parent lies
-    /// inside the receiver object (its value member, RB-L5)
-    static bool isConnectionException(const QObject* sender, const QByteArray& signal, const QObject* receiver)
-    {
-        const char* address = reinterpret_cast<const char*>(sender);
-        const char* receiverStart = reinterpret_cast<const char*>(receiver);
-        for (const ConnectionException& exception : getConnectionExceptions())
-        {
-            if (qstrcmp(exception.senderClass, sender->metaObject()->className()) == 0 && signal == exception.signal &&
-                qstrcmp(exception.receiverClass, receiver->metaObject()->className()) == 0 && !sender->parent() && address > receiverStart &&
-                address - receiverStart < exception.receiverSize)
-            {
-                return true;
-            }
-        }
-        return false;
     }
 
     /// A connection, which Qt makes from a model or a selection model to its views (QAbstractItemView::setModel,
@@ -1374,8 +1274,7 @@ private:
 
             const QMetaMethod signal = getSignal(sender->metaObject(), connection->signal_index);
             const QByteArray signalName = signal.isValid() ? signal.name() : QByteArray("?");
-            if (signalName == "destroyed" || isConnectionException(sender, signalName, receiver) || isTreeViewOwnAnimation(sender, signalName, receiver, connection->isSlotObject) ||
-                isContentSceneOwnManipulator(sender, signalName, receiver))
+            if (signalName == "destroyed" || isTreeViewOwnAnimation(sender, signalName, receiver, connection->isSlotObject))
             {
                 continue;
             }
@@ -1414,7 +1313,6 @@ private:
     qint64 m_shownBefore = 0;
     QList<QPointer<QWidget>> m_showsAtClose;   ///< (4) the widgets in a show in progress at the close
     qint64 m_finishedShows = 0;                ///< (4) the Show events of the shows in progress at the close, dropped by the gate
-    QList<QPointer<QObject>> m_childrenAddedOnStack; ///< (7) the children added to a page compiler on the stack of the close
     QStringList m_findings;
 
     static inline int s_pageFallbackCount = 0;

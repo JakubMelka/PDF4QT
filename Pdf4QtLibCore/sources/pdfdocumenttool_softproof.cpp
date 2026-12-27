@@ -440,7 +440,7 @@ PDFDocumentToolResult PDFDocumentToolSoftProof::execute(const PDFDocumentToolCon
 
     if (progress)
     {
-        progress->start(pages.size(), ProgressStartupInfo());
+        progress->start(pages.size());
     }
 
     // The groups of pages: both images of each page exist at once, the first images of a group are kept

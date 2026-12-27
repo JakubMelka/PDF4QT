@@ -43,6 +43,7 @@
 #include "pdfocrreviewedits.h"
 #include "pdfocrrunplanner.h"
 #include "pdfocrsession.h"
+#include "testocrengine.h"
 
 #include <QtTest>
 #include <QSignalSpy>
@@ -219,7 +220,7 @@ PDFOCRPageResult OCRRegionsTest::createResult(PDFInteger pageIndex, const QByteA
     result.pageIndex = pageIndex;
     result.state = PDFOCRPageState::Done;
     result.pageFingerprint = fingerprint;
-    result.provenance.engineId = QLatin1String(PDFOCRTestEngineFactory::IDENTIFIER);
+    result.provenance.engineId = QLatin1String(pdftest::TestOcrEngineFactory::IDENTIFIER);
     result.provenance.engineVersion = QStringLiteral("1.0");
     result.generation = 1;
 

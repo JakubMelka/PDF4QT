@@ -489,17 +489,6 @@ void PDFTextEditPseudowidget::performPaste()
     performInsertText(QApplication::clipboard()->text(QClipboard::Clipboard));
 }
 
-void PDFTextEditPseudowidget::performClear()
-{
-    if (isReadonly())
-    {
-        return;
-    }
-
-    performSelectAll();
-    performRemoveSelectedText();
-}
-
 void PDFTextEditPseudowidget::performSelectAll()
 {
     m_selectionStart = getPositionStart();
@@ -659,6 +648,11 @@ std::vector<int> PDFTextEditPseudowidget::getCursorPositions() const
 
 void PDFTextEditPseudowidget::draw(AnnotationDrawParameters& parameters, bool edit) const
 {
+    draw(parameters, edit, PDFViewColors::getColors(parameters.formManager));
+}
+
+void PDFTextEditPseudowidget::draw(AnnotationDrawParameters& parameters, bool edit, const PDFViewColors& viewColors) const
+{
     pdf::PDFPainterStateGuard guard(parameters.painter);
 
     if (parameters.annotation)
@@ -666,8 +660,6 @@ void PDFTextEditPseudowidget::draw(AnnotationDrawParameters& parameters, bool ed
         parameters.boundingRectangle = parameters.annotation->getRectangle();
     }
 
-    // Selection colors of the application (PDFDrawWidgetProxy::setViewColors) or of its palette
-    const PDFViewColors viewColors = PDFViewColors::getColors(parameters.formManager);
     QPainter* painter = parameters.painter;
 
     if (edit)

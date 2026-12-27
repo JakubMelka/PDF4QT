@@ -52,7 +52,6 @@ namespace pdf
 
 class PDFAppOcrCanvasPart;
 class PDFAppOcrChoiceBox;
-class PDFAppOcrReviewDelegate;
 class PDFAppOcrWordSnippetView;
 class PDFOCRCanvasSnippets;
 class PDFAppOcrReviewField;

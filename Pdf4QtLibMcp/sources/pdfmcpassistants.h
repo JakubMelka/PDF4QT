@@ -103,7 +103,7 @@ public:
     bool remove(const QString& key);
 
     /// Modern assistants idle for \p idleTime (no request, no stream, no call)
-    /// are removed; their events Idle are returned (and emitted by assistantIdle)
+    /// are removed; their events Idle are returned
     std::vector<PDFMcpAssistantEvent> removeIdle(qint64 now, qint64 idleTime);
 
     /// Removes every assistant
@@ -118,7 +118,6 @@ public:
 
 Q_SIGNALS:
     void assistantConnected(const pdf::PDFMcpAssistantEvent& event);
-    void assistantIdle(const pdf::PDFMcpAssistantEvent& event);
 
 private:
     class Entry
