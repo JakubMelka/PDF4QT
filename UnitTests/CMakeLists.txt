@@ -648,6 +648,22 @@ set_target_properties(UnitTestsTransparencyRenderer PROPERTIES
 add_test(UnitTestsTransparencyRenderer "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsTransparencyRenderer")
 set_tests_properties(UnitTestsTransparencyRenderer PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+# Pages with computed colors drawn by QPainter, from the compiled page and by Blend2D; the hooks of the content processor;
+# the minimal width and the dashes of the lines (PDFDeviceGeometry)
+add_executable(UnitTestsPageDrawing
+    tst_pagedrawingtest.cpp
+)
+target_link_libraries(UnitTestsPageDrawing PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+pdf4qt_target_precompile_headers(UnitTestsPageDrawing REUSE_FROM UnitTestsPchCore)
+set_target_properties(UnitTestsPageDrawing PROPERTIES
+    WIN32_EXECUTABLE OFF
+    MACOSX_BUNDLE OFF
+    QT_EXCLUDE_FROM_TRANSLATION ON
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+)
+add_test(UnitTestsPageDrawing "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsPageDrawing")
+set_tests_properties(UnitTestsPageDrawing PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 add_executable(UnitTestsMeasure
 	tst_measuretest.cpp
 )

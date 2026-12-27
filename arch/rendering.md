@@ -10,6 +10,23 @@
 
 A new operator or graphic feature goes into the processor first, then into each painter that needs it.
 
+### What the processor tells to its descendants
+
+Beside the hooks of single objects there are pairs of calls around compound ones; they are paired also when the painting fails. The exact order is in the comments of the header.
+
+- `performBeginFillAndStroke` / `performEndFillAndStroke`: the fill and the stroke of one operator (`B`, text modes 2 and 6), also with patterns, are one object.
+- `performBeginTilingPattern` / `performEndTilingPattern`: all cells of a tiling pattern are one group. Alpha, blend mode and soft mask of the painted object belong to this group (`PDFTilingPatternPainting`); a cell starts with the graphic state of the beginning of its parent content and with the initial parameters of the transparency.
+- `performClipping` gets a path in the user space. `W` clips after the painting operator that ends the path. A clip without an area is `performClipEverything`, the glyphs of a text object come once at its end by `performTextClipping`.
+- The soft mask of the graphic state has its own matrix, that of the moment of `gs` (`PDFPageContentProcessorState::getSoftMaskMatrix`). Both are saved and restored together.
+
+### Lines and areas in pixels
+
+`PDFDeviceGeometry` ([pdfpainterutils.h](../Pdf4QtLibCore/sources/pdfpainterutils.h)) holds the rule that no line or area is thinner than one pixel, and it creates the dashes and the points of zero length. Its comment states the rule exactly. Everything that draws the content of a page into pixels has to use it, so that the engines agree; `PDFPainterHelper::drawPath` does it for `QPainter`. Glyphs, clips, images and shadings have no minimal width. A device that keeps the vector graphics (a PDF writer, a printer) gets the paths as they are.
+
+### Blend2D
+
+Blend2D can clip only by a rectangle. Under a clip of another shape the paint engine draws the objects as if there was no clip, and then mixes the result with the saved previous pixels by the mask of the clip (`PDFBLClip` in [pdfblpainter.cpp](../Pdf4QtLibCore/sources/pdfblpainter.cpp)). The mixing is done when something is drawn under another clip or at the end, and only in the tiles touched by the objects. The context draws asynchronously, so the engine flushes it before it reads or writes the pixels itself; the mask and the saved pixels are never given to the context. An image given to the context is held until the context releases it.
+
 ## Caches
 
 Data derived from a document are neither held by `PDFDocument` nor global: they are separate objects created where the pages are processed and passed to the processors - `PDFFontCache` and `PDFICCProfileCache` (decoded ICC profiles; also passed to the creation of color spaces and patterns, may be `nullptr`). Each belongs to one version of the document: call `setDocument` for each new version.

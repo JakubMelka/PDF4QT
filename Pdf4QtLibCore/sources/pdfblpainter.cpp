@@ -30,7 +30,13 @@
 #include <QPaintEngine>
 #include <QPainterPathStroker>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <memory>
 #include <utility>
+#include <vector>
 
 #if __has_include(<blend2d/blend2d.h>)
   #include <blend2d/blend2d.h>
@@ -483,6 +489,172 @@ void set_focal_radius(T& values, double focalRadius)
 namespace pdf
 {
 
+/// Clipping of the paint engine of Blend2D. Its context can clip only by a rectangle. A clip of another
+/// shape is a mask, by which the finished result is mixed with the previous content of the buffer:
+///
+///  - Before the first object under a clip is drawn, the pixels it can touch are saved. The objects are then
+///    drawn directly to the buffer, as if there was no clip (all composition modes work).
+///  - When something with another clip is going to be drawn (or at the end), each saved pixel becomes
+///    saved * (1 - mask) + drawn * mask.
+///
+/// So the edge of the clip is smoothed only once for all the objects under it, a path is never cut, and a page
+/// without such a clip pays nothing. The buffer is divided into tiles; only the tiles touched by the objects are
+/// saved, and those, which are completely inside of the clip, are neither saved nor mixed.
+///
+/// The context of Blend2D draws asynchronously in its threads. It is therefore flushed before the first pixel
+/// is saved and before the pixels are mixed; the tiles added later need no flush, because the commands
+/// waiting in the context do not touch them. The mask and the saved pixels are never given to the context.
+class PDFBLClip
+{
+public:
+    static constexpr int TILE_SIZE = 64;
+
+    /// Shape of a clip with its coverage. The coverage is computed when it is needed, only for the needed part.
+    class Mask
+    {
+    public:
+        /// \param path Path in pixels
+        /// \param parent Mask, which is cut by the path (nullptr = none)
+        /// \param deviceRect Rectangle of the buffer
+        explicit Mask(const QPainterPath& path, const Mask* parent, const QRect& deviceRect);
+
+        /// Pixels, outside of which is the mask zero
+        const QRect& getBounds() const { return m_bounds; }
+
+        /// Computes the coverage of the rectangle (a part of the bounds)
+        void prepare(const QRect& rect);
+
+        /// Returns the coverage of the row from the pixel x. The pixel must be prepared.
+        const uint8_t* getRow(int x, int y) const { return m_coverage.data() + size_t(y - m_preparedRect.top()) * size_t(m_preparedRect.width()) + size_t(x - m_preparedRect.left()); }
+
+    private:
+        /// Paths with more elements are not intersected, their coverages are multiplied
+        static constexpr int MAXIMUM_INTERSECTED_ELEMENTS = 512;
+
+        /// Most paths, whose coverages are multiplied
+        static constexpr size_t MAXIMUM_PATH_COUNT = 16;
+
+        /// The intersection of two paths. The curves are divided in a finer grid than PDFPathBoolean would divide them.
+        static QPainterPath intersect(const QPainterPath& left, const QPainterPath& right);
+
+        static QPainterPath flatten(const QPainterPath& path);
+
+        std::vector<QPainterPath> m_paths;  ///< The mask is the product of the coverages of these paths
+        QRect m_bounds;
+        QRect m_preparedRect;
+        std::vector<uint8_t> m_coverage;    ///< Coverage of m_preparedRect
+    };
+
+    /// The clip in effect: the intersection of a rectangle and of a mask
+    struct Node
+    {
+        // How was the clip created, for its search in the cache. The parent is not held: a content can have any
+        // number of clips one after another.
+        quint64 id = 0;
+        quint64 parentId = 0;           ///< Identifier of the clip, which was cut by this one, 0 = none
+        QPainterPath sourcePath;
+        QTransform sourceMatrix;
+
+        QRectF rectangle;               ///< Rectangle in pixels, a part of the buffer. Empty = everything is clipped.
+        std::shared_ptr<Mask> mask;     ///< nullptr = the clip is only the rectangle
+    };
+
+    using NodePointer = std::shared_ptr<const Node>;
+
+    /// Returns true, if the path is a rectangle with the sides parallel to the axes
+    static bool isRectangle(const QPainterPath& path, QRectF* rectangle);
+};
+
+PDFBLClip::Mask::Mask(const QPainterPath& path, const Mask* parent, const QRect& deviceRect)
+{
+    m_bounds = path.controlPointRect().intersected(QRectF(deviceRect)).toAlignedRect().intersected(deviceRect);
+
+    if (parent)
+    {
+        m_bounds = m_bounds.intersected(parent->m_bounds);
+        m_paths = parent->m_paths;
+    }
+
+    if (m_bounds.isEmpty())
+    {
+        m_paths.clear();
+        return;
+    }
+
+    // The intersection of the shapes is exact also at a common edge, the product of the coverages is not
+    const bool isSimple = !m_paths.empty() && path.elementCount() <= MAXIMUM_INTERSECTED_ELEMENTS && m_paths.back().elementCount() <= MAXIMUM_INTERSECTED_ELEMENTS;
+    if (isSimple || m_paths.size() >= MAXIMUM_PATH_COUNT)
+    {
+        m_paths.back() = intersect(path, m_paths.back());
+        if (m_paths.back().isEmpty())
+        {
+            m_paths.clear();
+            m_bounds = QRect();
+        }
+    }
+    else
+    {
+        m_paths.push_back(path);
+    }
+}
+
+QPainterPath PDFBLClip::Mask::flatten(const QPainterPath& path)
+{
+    constexpr qreal PRECISION = 8.0;
+    const QTransform backward = QTransform::fromScale(1.0 / PRECISION, 1.0 / PRECISION);
+
+    QPainterPath result;
+    result.setFillRule(path.fillRule());
+    for (const QPolygonF& polygon : path.toSubpathPolygons(QTransform::fromScale(PRECISION, PRECISION)))
+    {
+        result.addPolygon(backward.map(polygon));
+        result.closeSubpath();
+    }
+    return result;
+}
+
+QPainterPath PDFBLClip::Mask::intersect(const QPainterPath& left, const QPainterPath& right)
+{
+    return PDFPathBoolean::intersect(flatten(left), flatten(right));
+}
+
+bool PDFBLClip::isRectangle(const QPainterPath& path, QRectF* rectangle)
+{
+    int elementCount = path.elementCount();
+    if (elementCount < 4 || elementCount > 5)
+    {
+        return false;
+    }
+
+    std::array<QPointF, 5> points;
+    for (int i = 0; i < elementCount; ++i)
+    {
+        const QPainterPath::Element element = path.elementAt(i);
+        if (element.type != (i == 0 ? QPainterPath::MoveToElement : QPainterPath::LineToElement))
+        {
+            return false;
+        }
+        points[size_t(i)] = QPointF(element.x, element.y);
+    }
+
+    // A thousandth of a pixel: the matrices are not exact
+    auto isEqual = [](qreal left, qreal right) { return std::abs(left - right) < 0.001; };
+    if (elementCount == 5 && !(isEqual(points[0].x(), points[4].x()) && isEqual(points[0].y(), points[4].y())))
+    {
+        return false;
+    }
+
+    const bool isFirstHorizontal = isEqual(points[0].y(), points[1].y()) && isEqual(points[1].x(), points[2].x()) && isEqual(points[2].y(), points[3].y()) && isEqual(points[3].x(), points[0].x());
+    const bool isFirstVertical = isEqual(points[0].x(), points[1].x()) && isEqual(points[1].y(), points[2].y()) && isEqual(points[2].x(), points[3].x()) && isEqual(points[3].y(), points[0].y());
+    if (!isFirstHorizontal && !isFirstVertical)
+    {
+        return false;
+    }
+
+    *rectangle = QRectF(points[0], points[2]).normalized();
+    return true;
+}
+
 class PDFBLPaintEngine : public QPaintEngine
 {
 public:
@@ -510,6 +682,9 @@ public:
 
     static PaintEngineFeatures getStaticFeatures();
 
+    /// Get BL path from path
+    static BLPath getBLPath(const QPainterPath& path);
+
 private:
 
     /// Get BL matrix from transformation
@@ -522,9 +697,6 @@ private:
 
     /// Get BL rect from regular rect
     static BLRect getBLRect(QRectF rect);
-
-    /// Get BL path from path
-    static BLPath getBLPath(const QPainterPath& path);
 
     /// Set pen to the context. The context never gets a dash array: the stroker
     /// of Blend2D does not draw dashes, and its asynchronous rendering copies the
@@ -569,7 +741,7 @@ private:
     /// Releases the image held by the Blend2D image \sa createSharedBLImage
     static void BL_CDECL destroySharedBLImage(void* impl, void* externalData, void* userData) noexcept;
 
-    void drawPathImpl(const QPainterPath& path, bool enableStroke, bool enableFill, bool forceFill = false);
+    void drawPathImpl(const QPainterPath& path, bool enableStroke, bool enableFill);
 
     void setFillRule(Qt::FillRule fillRule);
     void updateFont(QFont newFont);
@@ -581,17 +753,29 @@ private:
     bool isStrokeActive() const { return m_currentPen.style() != Qt::NoPen; }
     bool isFillActive() const { return m_currentBrush.style() != Qt::NoBrush; }
 
-    enum class ClipMode
-    {
-        NoClip,
-        NotVisible,
-        NeedsResolve
-    };
+    /// Fills or strokes nothing, only prepares the clip for an object, which is going to be drawn: finishes the
+    /// objects of another mask, saves the pixels, and sets the rectangular clip of the context.
+    /// \param deviceRect Bounding rectangle of the object in pixels
+    /// \returns false, if the object is not visible
+    bool prepareClipping(const QRectF& deviceRect);
 
-    ClipMode resolveClipping(const QLineF& line) const;
-    ClipMode resolveClipping(const QPointF& point) const;
-    ClipMode resolveClipping(const QRectF& rect) const;
-    ClipMode resolveClipping(const QPainterPath& path) const;
+    /// Returns the bounding rectangle in pixels, with the pen, when it is active
+    QRectF getDeviceRect(const QRectF& rect, bool isStroked) const;
+
+    /// Mixes the objects drawn under the current mask with the saved pixels
+    void finishMask();
+
+    /// Waits, until all commands of the context are finished
+    void flush();
+
+    static constexpr size_t CLIP_CACHE_SIZE = 8;
+
+    /// Pixels saved before the drawing under the mask
+    struct SavedTile
+    {
+        QRect rect;
+        size_t offset = 0;  ///< Offset of its pixels in m_savedPixels
+    };
 
     QImage& m_qtOffscreenBuffer;
     std::optional<BLContext> m_blContext;
@@ -603,10 +787,21 @@ private:
     QFont m_currentFont;
     QTransform m_currentTransform;
 
+    uchar* m_bufferPixels = nullptr;            ///< Pixels of the buffer, the context writes to them
+    qsizetype m_bufferBytesPerLine = 0;
+    bool m_isFlushed = true;                    ///< Nothing has been drawn since the last flush of the context
+
     bool m_currentIsClipEnabled = false;
-    bool m_clipSingleRect = false;
-    std::optional<QPainterPath> m_finalClipPath;
-    QRectF m_finalClipPathBoundingBox;
+    PDFBLClip::NodePointer m_clip;              ///< Current clip, nullptr = no clip
+    quint64 m_lastClipId = 0;
+    std::vector<PDFBLClip::NodePointer> m_clipCache;    ///< Last created clips, the last one is the newest
+    QRectF m_contextClipRect;                   ///< Rectangular clip set to the context, null = none
+
+    std::shared_ptr<PDFBLClip::Mask> m_activeMask;      ///< Mask, under which the objects are being drawn
+    std::vector<uint8_t> m_tileFlags;           ///< Tiles of the buffer, which have been prepared for m_activeMask
+    std::vector<int> m_flaggedTiles;            ///< Indices of the nonzero items of m_tileFlags
+    std::vector<SavedTile> m_savedTiles;
+    std::vector<uint32_t> m_savedPixels;
 };
 
 PDFBLPaintDevice::PDFBLPaintDevice(QImage& offscreenBuffer, bool isMultithreaded) :
@@ -705,10 +900,17 @@ bool PDFBLPaintEngine::begin(QPaintDevice*)
 
     blcompat::set_hint(*m_blContext, BL_CONTEXT_HINT_RENDERING_QUALITY, BL_RENDERING_QUALITY_MAX_VALUE);
 
-    blcompat::create_from_data(*m_blOffscreenBuffer, m_qtOffscreenBuffer.width(), m_qtOffscreenBuffer.height(), BL_FORMAT_PRGB32, m_qtOffscreenBuffer.bits(), m_qtOffscreenBuffer.bytesPerLine());
+    m_bufferPixels = m_qtOffscreenBuffer.bits();
+    m_bufferBytesPerLine = m_qtOffscreenBuffer.bytesPerLine();
+    blcompat::create_from_data(*m_blOffscreenBuffer, m_qtOffscreenBuffer.width(), m_qtOffscreenBuffer.height(), BL_FORMAT_PRGB32, m_bufferPixels, m_bufferBytesPerLine);
     if (m_blContext->begin(m_blOffscreenBuffer.value(), info) == BL_SUCCESS)
     {
         blcompat::clear_all(*m_blContext);
+        m_isFlushed = false;
+        m_clip.reset();
+        m_clipCache.clear();
+        m_contextClipRect = QRectF();
+        m_tileFlags.assign(size_t((m_qtOffscreenBuffer.width() + PDFBLClip::TILE_SIZE - 1) / PDFBLClip::TILE_SIZE) * size_t((m_qtOffscreenBuffer.height() + PDFBLClip::TILE_SIZE - 1) / PDFBLClip::TILE_SIZE), 0);
 
         // Jakub Melka: the device pixel ratio is deliberately not applied here. The paint
         // device reports it to the painter (see PDFBLPaintDevice::metric), so the painter
@@ -736,9 +938,13 @@ bool PDFBLPaintEngine::end()
         return false;
     }
 
+    finishMask();
     m_blContext->end();
     m_blContext.reset();
     m_blOffscreenBuffer.reset();
+    m_clip.reset();
+    m_clipCache.clear();
+    m_bufferPixels = nullptr;
     return true;
 }
 
@@ -823,37 +1029,20 @@ void PDFBLPaintEngine::updateState(const QPaintEngineState& updatedState)
 
 void PDFBLPaintEngine::drawRects(const QRect* rects, int rectCount)
 {
-    QRect boundingRect;
+    QRectF boundingRect;
 
     BLArray<BLRectI> blRects;
     blRects.reserve(rectCount);
 
     for (int i = 0; i < rectCount; ++i)
     {
-        boundingRect = boundingRect.united(rects[i]);
+        boundingRect = boundingRect.united(QRectF(rects[i]));
         blRects.append(getBLRect(rects[i]));
     }
 
-    QRect mappedBoundingRect = m_currentTransform.mapRect(boundingRect);
-    ClipMode clipMode = resolveClipping(mappedBoundingRect);
-    switch (clipMode)
+    if (!prepareClipping(getDeviceRect(boundingRect, isStrokeActive())))
     {
-        case ClipMode::NoClip:
-            break;
-
-        case ClipMode::NotVisible:
-            return;
-
-        case ClipMode::NeedsResolve:
-        {
-            for (int i = 0; i < rectCount; ++i)
-            {
-                QPainterPath path;
-                path.addRect(rects[i]);
-                drawPathImpl(path, true, true);
-            }
-            return;
-        }
+        return;
     }
 
     if (isFillActive())
@@ -888,30 +1077,13 @@ void PDFBLPaintEngine::drawRects(const QRectF* rects, int rectCount)
 
     for (int i = 0; i < rectCount; ++i)
     {
-        boundingRect = boundingRect.united(rects[i]);
+        boundingRect = boundingRect.united(QRectF(rects[i]));
         blRects.append(getBLRect(rects[i]));
     }
 
-    QRectF mappedBoundingRect = m_currentTransform.mapRect(boundingRect);
-    ClipMode clipMode = resolveClipping(mappedBoundingRect);
-    switch (clipMode)
+    if (!prepareClipping(getDeviceRect(boundingRect, isStrokeActive())))
     {
-        case ClipMode::NoClip:
-            break;
-
-        case ClipMode::NotVisible:
-            return;
-
-        case ClipMode::NeedsResolve:
-        {
-            for (int i = 0; i < rectCount; ++i)
-            {
-                QPainterPath path;
-                path.addRect(rects[i]);
-                drawPathImpl(path, true, true);
-            }
-            return;
-        }
+        return;
     }
 
     if (isFillActive())
@@ -939,62 +1111,14 @@ void PDFBLPaintEngine::drawRects(const QRectF* rects, int rectCount)
 
 void PDFBLPaintEngine::drawLines(const QLine* lines, int lineCount)
 {
-    if (!isStrokeActive())
-    {
-        return;
-    }
-
+    std::vector<QLineF> linesF;
+    linesF.reserve(size_t(qMax(lineCount, 0)));
     for (int i = 0; i < lineCount; ++i)
     {
-        const QLine& line = lines[i];
-        ClipMode clipMode = resolveClipping(m_currentTransform.map(line));
-
-        switch (clipMode)
-        {
-            case ClipMode::NoClip:
-                // Do as normal
-                break;
-
-            case ClipMode::NotVisible:
-                // Graphics is not visible
-                return;
-
-            case ClipMode::NeedsResolve:
-            {
-                QLineF lineF = line.toLineF();
-                if (m_finalClipPath->isEmpty() || qFuzzyIsNull(lineF.length()))
-                {
-                    return;
-                }
-
-                QLineF normalVectorLine = lineF.normalVector().unitVector();
-                QPointF normalVector = normalVectorLine.p2() - normalVectorLine.p1();
-                qreal widthF = m_currentPen.widthF() * 0.5;
-
-                QPainterPath path;
-                path.moveTo(lineF.p1() + normalVector * widthF);
-                path.lineTo(lineF.p2() + normalVector * widthF);
-                path.lineTo(lineF.p2() - normalVector * widthF);
-                path.lineTo(lineF.p1() - normalVector * widthF);
-                path.closeSubpath();
-
-                drawPathImpl(path, true, false);
-                return;
-            }
-        }
-
-        if (isStrokeOutlined())
-        {
-            QPainterPath path;
-            path.moveTo(line.p1());
-            path.lineTo(line.p2());
-            strokeDashedPath(path);
-        }
-        else
-        {
-            blcompat::stroke_line(*m_blContext, line.x1(), line.y1(), line.x2(), line.y2());
-        }
+        linesF.push_back(lines[i].toLineF());
     }
+
+    drawLines(linesF.data(), lineCount);
 }
 
 void PDFBLPaintEngine::drawLines(const QLineF* lines, int lineCount)
@@ -1007,39 +1131,10 @@ void PDFBLPaintEngine::drawLines(const QLineF* lines, int lineCount)
     for (int i = 0; i < lineCount; ++i)
     {
         const QLineF& line = lines[i];
-
-        ClipMode clipMode = resolveClipping(m_currentTransform.map(line));
-        switch (clipMode)
+        if (!prepareClipping(getDeviceRect(QRectF(line.p1(), line.p2()).normalized(), true)))
         {
-            case ClipMode::NoClip:
-                // Do as normal
-                break;
-
-            case ClipMode::NotVisible:
-                // Graphics is not visible
-                return;
-
-            case ClipMode::NeedsResolve:
-            {
-                if (m_finalClipPath->isEmpty() || qFuzzyIsNull(line.length()))
-                {
-                    return;
-                }
-
-                QLineF normalVectorLine = line.normalVector().unitVector();
-                QPointF normalVector = normalVectorLine.p2() - normalVectorLine.p1();
-                qreal widthF = m_currentPen.widthF() * 0.5;
-
-                QPainterPath path;
-                path.moveTo(line.p1() + normalVector * widthF);
-                path.lineTo(line.p2() + normalVector * widthF);
-                path.lineTo(line.p2() - normalVector * widthF);
-                path.lineTo(line.p1() - normalVector * widthF);
-                path.closeSubpath();
-
-                drawPathImpl(path, true, false);
-                return;
-            }
+            // Only this line is not visible
+            continue;
         }
 
         if (isStrokeOutlined())
@@ -1075,74 +1170,29 @@ void PDFBLPaintEngine::drawPath(const QPainterPath& path)
     drawPathImpl(path, true, true);
 }
 
-void PDFBLPaintEngine::drawPathImpl(const QPainterPath& path, bool enableStroke, bool enableFill, bool forceFill)
+void PDFBLPaintEngine::drawPathImpl(const QPainterPath& path, bool enableStroke, bool enableFill)
 {
-    QPainterPath transformedPath = m_currentTransform.map(path);
-    ClipMode clipMode = resolveClipping(transformedPath);
-
-    setFillRule(path.fillRule());
-
-    switch (clipMode)
+    const bool isFilled = isFillActive() && enableFill;
+    const bool isStroked = isStrokeActive() && enableStroke;
+    if ((!isFilled && !isStroked) || path.isEmpty())
     {
-        case ClipMode::NoClip:
-            // Do as normal
-            break;
+        return;
+    }
 
-        case ClipMode::NotVisible:
-            // Graphics is not visible
-            return;
-
-        case ClipMode::NeedsResolve:
-        {
-            if (m_finalClipPath->isEmpty())
-            {
-                return;
-            }
-
-            if ((isFillActive() && enableFill) || forceFill)
-            {
-                QPainterPath fillPath = PDFPathBoolean::intersect(transformedPath, m_finalClipPath.value());
-
-                if (!fillPath.isEmpty())
-                {
-                    m_blContext->save();
-                    blcompat::reset_transform(*m_blContext);
-                    blcompat::fill_path(*m_blContext, getBLPath(fillPath));
-                    m_blContext->restore();
-                }
-            }
-
-            if (isStrokeActive() && enableStroke)
-            {
-                // A cosmetic pen is stroked in the device space (its width in pixels)
-                QPainterPathStroker stroker(m_currentPen);
-                const bool isCosmetic = m_currentPen.isCosmetic();
-                QPainterPath strokedPath = stroker.createStroke(isCosmetic ? transformedPath : path);
-                QPainterPath transformedStrokedPath = isCosmetic ? strokedPath : m_currentTransform.map(strokedPath);
-                QPainterPath finalTransformedStrokedPath = PDFPathBoolean::intersect(transformedStrokedPath, m_finalClipPath.value());
-
-                if (!finalTransformedStrokedPath.isEmpty())
-                {
-                    m_blContext->save();
-                    blcompat::reset_transform(*m_blContext);
-                    setBLBrush(m_blContext.value(), m_currentPen.brush());
-                    blcompat::fill_path(*m_blContext, getBLPath(finalTransformedStrokedPath));
-                    m_blContext->restore();
-                }
-            }
-
-            return;
-        }
+    if (!prepareClipping(getDeviceRect(path.controlPointRect(), isStroked)))
+    {
+        return;
     }
 
     BLPath blPath = getBLPath(path);
 
-    if ((isFillActive() && enableFill) || forceFill)
+    if (isFilled)
     {
+        setFillRule(path.fillRule());
         blcompat::fill_path(*m_blContext, blPath);
     }
 
-    if (isStrokeActive() && enableStroke)
+    if (isStroked)
     {
         if (isStrokeOutlined())
         {
@@ -1157,44 +1207,38 @@ void PDFBLPaintEngine::drawPathImpl(const QPainterPath& path, bool enableStroke,
 
 void PDFBLPaintEngine::drawPoints(const QPointF* points, int pointCount)
 {
-    m_blContext->save();
-    blcompat::set_fill_style(*m_blContext, BLRgba32(m_currentPen.color().rgba()));
-
     for (int i = 0; i < pointCount; ++i)
     {
-        const QPointF& c = points[i];
-
-        if (resolveClipping(m_currentTransform.map(c)) == ClipMode::NotVisible)
+        const QPointF c(points[i]);
+        if (!prepareClipping(getDeviceRect(QRectF(c, QSizeF(0.0, 0.0)), true)))
         {
             continue;
         }
 
+        m_blContext->save();
+        blcompat::set_fill_style(*m_blContext, BLRgba32(m_currentPen.color().rgba()));
         BLEllipse blEllipse(c.x(), c.y(), m_currentPen.widthF() * 0.5, m_currentPen.widthF() * 0.5);
         blcompat::fill_ellipse(*m_blContext, blEllipse);
+        m_blContext->restore();
     }
-
-    m_blContext->restore();
 }
 
 void PDFBLPaintEngine::drawPoints(const QPoint* points, int pointCount)
 {
-    m_blContext->save();
-    blcompat::set_fill_style(*m_blContext, BLRgba32(m_currentPen.color().rgba()));
-
     for (int i = 0; i < pointCount; ++i)
     {
-        const QPointF& c = points[i];
-
-        if (resolveClipping(m_currentTransform.map(c)) == ClipMode::NotVisible)
+        const QPointF c(points[i]);
+        if (!prepareClipping(getDeviceRect(QRectF(c, QSizeF(0.0, 0.0)), true)))
         {
             continue;
         }
 
+        m_blContext->save();
+        blcompat::set_fill_style(*m_blContext, BLRgba32(m_currentPen.color().rgba()));
         BLEllipse blEllipse(c.x(), c.y(), m_currentPen.widthF() * 0.5, m_currentPen.widthF() * 0.5);
         blcompat::fill_ellipse(*m_blContext, blEllipse);
+        m_blContext->restore();
     }
-
-    m_blContext->restore();
 }
 
 void PDFBLPaintEngine::drawPolygon(const QPointF* points, int pointCount, PolygonDrawMode mode)
@@ -1251,8 +1295,10 @@ void PDFBLPaintEngine::drawTiledPixmap(const QRectF& r, const QPixmap& pixmap, c
         image.convertTo(QImage::Format_ARGB32_Premultiplied);
     }
 
-    int tilesX = qCeil(r.width() / pixmap.width());
-    int tilesY = qCeil(r.height() / pixmap.height());
+    if (image.isNull() || !prepareClipping(getDeviceRect(r, false)))
+    {
+        return;
+    }
 
     BLImage blDrawImage;
     if (!createSharedBLImage(blDrawImage, image))
@@ -1260,29 +1306,23 @@ void PDFBLPaintEngine::drawTiledPixmap(const QRectF& r, const QPixmap& pixmap, c
         return;
     }
 
-    for (int x = 0; x < tilesX; ++x)
-    {
-        for (int y = 0; y < tilesY; ++y)
-        {
-            QPointF tilePos = QPointF(r.left() + x * pixmap.width() + s.x(),
-                                      r.top() + y * pixmap.height() + s.y());
+    // The rectangle is filled by the repeated pixmap, its point s is in the left top corner of the rectangle. The size
+    // of the pixmap is in the logical pixels.
+    const qreal pixelRatio = pixmap.devicePixelRatio();
+    BLMatrix2D patternTransform;
+    patternTransform.reset(1.0 / pixelRatio, 0.0, 0.0, 1.0 / pixelRatio, r.x() - s.x(), r.y() - s.y());
 
-            if (tilePos.x() < r.right() && tilePos.y() < r.bottom())
-            {
-                blcompat::blit_image(*m_blContext, getBLPoint(tilePos), blDrawImage);
-            }
-        }
-    }
+    BLPattern pattern;
+    pattern.create(blDrawImage, BL_EXTEND_MODE_REPEAT, patternTransform);
+
+    blcompat::fill_rect(*m_blContext, getBLRect(r), pattern);
 }
 
 void PDFBLPaintEngine::drawImage(const QRectF& r, const QImage& pm, const QRectF& sr, Qt::ImageConversionFlags flags)
 {
     Q_UNUSED(flags);
 
-    QRectF transformedRect = m_currentTransform.mapRect(r);
-    ClipMode clipMode = resolveClipping(transformedRect);
-
-    if (clipMode == ClipMode::NotVisible)
+    if (pm.isNull() || !prepareClipping(getDeviceRect(r, false)))
     {
         return;
     }
@@ -1292,26 +1332,6 @@ void PDFBLPaintEngine::drawImage(const QRectF& r, const QImage& pm, const QRectF
     if (image.format() != QImage::Format_ARGB32_Premultiplied)
     {
         image.convertTo(QImage::Format_ARGB32_Premultiplied);
-    }
-
-    if (clipMode == ClipMode::NeedsResolve)
-    {
-        QImage mask(image.size(), QImage::Format_ARGB32);
-        mask.fill(Qt::transparent);
-
-        QPainter maskPainter(&mask);
-        maskPainter.setCompositionMode(QPainter::CompositionMode_Source);
-
-        QPainterPath path = m_finalClipPath.value();
-        path = m_currentTransform.inverted().map(path);
-
-        maskPainter.fillPath(path, Qt::white);
-        maskPainter.end();
-
-        QPainter imagePainter(&image);
-        imagePainter.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-        imagePainter.drawImage(0, 0, mask);
-        imagePainter.end();
     }
 
     const QRect sourceRect(int(sr.x()), int(sr.y()), int(sr.width()), int(sr.height()));
@@ -1386,6 +1406,7 @@ BLPath PDFBLPaintEngine::getBLPath(const QPainterPath& path)
     BLPath blPath;
 
     int elementCount = path.elementCount();
+    int subpathStart = 0;
     for (int i = 0; i < elementCount; ++i) {
         const QPainterPath::Element& element = path.elementAt(i);
 
@@ -1393,6 +1414,7 @@ BLPath PDFBLPaintEngine::getBLPath(const QPainterPath& path)
         {
         case QPainterPath::MoveToElement:
             blcompat::move_to(blPath, element.x, element.y);
+            subpathStart = i;
             break;
 
         case QPainterPath::LineToElement:
@@ -1413,6 +1435,18 @@ BLPath PDFBLPaintEngine::getBLPath(const QPainterPath& path)
             Q_ASSERT(false);
             break;
         }
+
+        // QPainterPath closes a subpath by a segment to its first point. A stroke has a join there, not two caps
+        // (QPainter does the same).
+        if (i - subpathStart > 1 && (i + 1 == elementCount || path.elementAt(i + 1).isMoveTo()))
+        {
+            const QPainterPath::Element& start = path.elementAt(subpathStart);
+            const QPainterPath::Element& end = path.elementAt(i);
+            if (start.x == end.x && start.y == end.y)
+            {
+                blPath.close();
+            }
+        }
     }
 
     return blPath;
@@ -1426,7 +1460,8 @@ void PDFBLPaintEngine::setBLPen(BLContext& context, const QPen& pen)
     const qreal width = pen.widthF();
     const qreal miterLimit = pen.miterLimit();
 
-    blcompat::set_stroke_alpha(context, pen.color().alphaF());
+    // The alpha of the pen is in the color of the stroke style (below)
+    blcompat::set_stroke_alpha(context, 1.0);
     blcompat::set_stroke_width(context, width);
     blcompat::set_stroke_miter_limit(context, miterLimit);
 
@@ -1458,7 +1493,8 @@ void PDFBLPaintEngine::setBLPen(BLContext& context, const QPen& pen)
         blcompat::set_stroke_join(context, BL_STROKE_JOIN_ROUND);
         break;
     case Qt::SvgMiterJoin:
-        blcompat::set_stroke_join(context, BL_STROKE_JOIN_MITER_CLIP);
+        // A miter over the limit is replaced by a bevel
+        blcompat::set_stroke_join(context, BL_STROKE_JOIN_MITER_BEVEL);
         break;
     default:
         Q_ASSERT(false);
@@ -1510,7 +1546,6 @@ void PDFBLPaintEngine::strokeDashedPath(const QPainterPath& path)
     // The outline of the dashes in the user space (the stroke options of the
     // context have the transform order "after"), or in the device space for
     // a cosmetic pen, filled by the color of the pen as the stroke draws it
-    // (style and alpha)
     QPainterPathStroker stroker(m_currentPen);
     const QPainterPath outline = stroker.createStroke(strokedPath);
     if (outline.isEmpty())
@@ -1524,7 +1559,6 @@ void PDFBLPaintEngine::strokeDashedPath(const QPainterPath& path)
         blcompat::reset_transform(*m_blContext);
     }
     blcompat::set_fill_style(*m_blContext, BLRgba32(m_currentPen.color().rgba()));
-    blcompat::set_fill_alpha(*m_blContext, m_currentPen.color().alphaF());
     blcompat::set_fill_rule(*m_blContext, BL_FILL_RULE_NON_ZERO);
     blcompat::fill_path(*m_blContext, getBLPath(outline));
     m_blContext->restore();
@@ -1707,163 +1741,317 @@ void PDFBLPaintEngine::updateClipping(std::optional<QRegion> clipRegion,
                                       std::optional<QPainterPath> clipPath,
                                       Qt::ClipOperation clipOperation)
 {
-    QPainterPath finalClipPath;
-
-    if (clipRegion.has_value())
+    if (clipOperation == Qt::NoClip)
     {
-        finalClipPath.addRegion(clipRegion.value());
+        m_clip.reset();
+        return;
     }
 
-    if (clipPath.has_value())
+    // The path of the clip keeps its fill rule
+    QPainterPath sourcePath;
+    if (clipPath)
     {
-        finalClipPath.addPath(clipPath.value());
+        sourcePath = qMove(*clipPath);
+    }
+    else if (clipRegion)
+    {
+        sourcePath.setFillRule(Qt::WindingFill);
+        sourcePath.addRegion(*clipRegion);
     }
 
-    finalClipPath = m_currentTransform.map(finalClipPath);
+    const PDFBLClip::NodePointer parent = clipOperation == Qt::IntersectClip ? m_clip : nullptr;
+    const quint64 parentId = parent ? parent->id : 0;
 
-    switch (clipOperation)
+    // QPainter has no clip of the engine in its saved state. When it restores a state, it sets all the clips of
+    // the state again, one after another. They (and their masks) are found here.
+    for (auto it = m_clipCache.rbegin(); it != m_clipCache.rend(); ++it)
     {
-        case Qt::NoClip:
-            m_finalClipPath.reset();
-            m_finalClipPathBoundingBox = QRectF();
-            m_clipSingleRect = false;
-            blcompat::restore_clipping(*m_blContext);
+        const PDFBLClip::NodePointer& node = *it;
+        if (node->parentId == parentId && node->sourceMatrix == m_currentTransform && node->sourcePath == sourcePath)
+        {
+            m_clip = node;
             return;
-
-        case Qt::ReplaceClip:
-        {
-            m_finalClipPath = std::move(finalClipPath);
-            break;
-        }
-
-        case Qt::IntersectClip:
-        {
-            if (m_finalClipPath.has_value())
-            {
-                m_finalClipPath = m_finalClipPath->intersected(finalClipPath);
-            }
-            else
-            {
-                m_finalClipPath = std::move(finalClipPath);
-            }
-            break;
         }
     }
 
-    m_clipSingleRect = false;
-    m_finalClipPathBoundingBox = m_finalClipPath->controlPointRect();
+    const QRect deviceRect(QPoint(0, 0), m_qtOffscreenBuffer.size());
 
-    if (m_finalClipPath->elementCount() == 5)
+    std::shared_ptr<PDFBLClip::Node> node = std::make_shared<PDFBLClip::Node>();
+    node->id = ++m_lastClipId;
+    node->parentId = parentId;
+    node->sourcePath = sourcePath;
+    node->sourceMatrix = m_currentTransform;
+    node->rectangle = parent ? parent->rectangle : QRectF(deviceRect);
+    node->mask = parent ? parent->mask : nullptr;
+
+    const QPainterPath path = m_currentTransform.map(sourcePath);
+    const QRectF boundingRect = path.controlPointRect();
+    QRectF rectangle;
+    if (path.isEmpty() || !(boundingRect.width() > 0.0) || !(boundingRect.height() > 0.0))
     {
-        QRectF testRect = m_finalClipPathBoundingBox.adjusted(1.0, 1.0, -2.0, -2.0);
-        m_clipSingleRect = m_finalClipPath->contains(testRect);
+        node->rectangle = QRectF();
+    }
+    else if (PDFBLClip::isRectangle(path, &rectangle))
+    {
+        node->rectangle = node->rectangle.intersected(rectangle);
+    }
+    else if (!node->rectangle.isEmpty())
+    {
+        node->mask = std::make_shared<PDFBLClip::Mask>(path, node->mask.get(), deviceRect);
+        node->rectangle = node->rectangle.intersected(QRectF(node->mask->getBounds()));
     }
 
-    if (m_clipSingleRect)
+    if (m_clipCache.size() >= CLIP_CACHE_SIZE)
     {
-        BLMatrix2D matrix = blcompat::user_transform(*m_blContext);
-        blcompat::reset_transform(*m_blContext);
-        blcompat::clip_to_rect(*m_blContext, getBLRect(m_finalClipPath->boundingRect()));
-        blcompat::set_transform(*m_blContext, matrix);
+        m_clipCache.erase(m_clipCache.begin());
     }
-    else
+    m_clipCache.push_back(node);
+    m_clip = qMove(node);
+}
+
+void PDFBLPaintEngine::flush()
+{
+    if (!m_isFlushed)
     {
+        m_blContext->flush(BL_CONTEXT_FLUSH_SYNC);
+        m_isFlushed = true;
+    }
+}
+
+QRectF PDFBLPaintEngine::getDeviceRect(const QRectF& rect, bool isStroked) const
+{
+    QRectF deviceRect = m_currentTransform.mapRect(rect);
+    qreal margin = 1.0;
+    if (isStroked)
+    {
+        const qreal scale = m_currentPen.isCosmetic() ? 1.0 : std::hypot(std::hypot(m_currentTransform.m11(), m_currentTransform.m12()), std::hypot(m_currentTransform.m21(), m_currentTransform.m22()));
+        const bool isMiter = m_currentPen.joinStyle() == Qt::MiterJoin || m_currentPen.joinStyle() == Qt::SvgMiterJoin;
+        const qreal extent = isMiter ? qMax(m_currentPen.miterLimit(), qreal(2.0)) : 2.0;
+        margin += qMax(m_currentPen.widthF(), qreal(1.0)) * scale * extent;
+    }
+    return deviceRect.adjusted(-margin, -margin, margin, margin);
+}
+
+bool PDFBLPaintEngine::prepareClipping(const QRectF& deviceRect)
+{
+    const PDFBLClip::Node* clip = m_currentIsClipEnabled ? m_clip.get() : nullptr;
+    if (!clip)
+    {
+        finishMask();
+        if (!m_contextClipRect.isNull())
+        {
+            blcompat::restore_clipping(*m_blContext);
+            m_contextClipRect = QRectF();
+        }
+        m_isFlushed = false;
+        return true;
+    }
+
+    // The comparison is written so, that a rectangle, which is not a number, is visible
+    const QRectF& clipRect = clip->rectangle;
+    if (clipRect.isEmpty() || deviceRect.right() <= clipRect.left() || deviceRect.left() >= clipRect.right() || deviceRect.bottom() <= clipRect.top() || deviceRect.top() >= clipRect.bottom())
+    {
+        return false;
+    }
+
+    if (m_activeMask != clip->mask)
+    {
+        finishMask();
+    }
+
+    if (clip->mask)
+    {
+        // Pixels, which can be changed by the object
+        QRect rect = clipRect.toAlignedRect().intersected(clip->mask->getBounds());
+        const QRectF visibleRect = deviceRect.intersected(QRectF(rect));
+        if (std::isfinite(visibleRect.width()) && std::isfinite(visibleRect.height()) && std::isfinite(visibleRect.left()) && std::isfinite(visibleRect.top()))
+        {
+            rect = visibleRect.toAlignedRect().intersected(rect);
+        }
+        if (rect.isEmpty())
+        {
+            return false;
+        }
+
+        if (!m_activeMask)
+        {
+            // The commands drawn before the mask must not be waiting: the pixels are read here
+            flush();
+            m_activeMask = clip->mask;
+        }
+
+        const QRect bufferRect(QPoint(0, 0), m_qtOffscreenBuffer.size());
+        const QPoint firstTile(rect.left() / PDFBLClip::TILE_SIZE, rect.top() / PDFBLClip::TILE_SIZE);
+        const QPoint lastTile(rect.right() / PDFBLClip::TILE_SIZE, rect.bottom() / PDFBLClip::TILE_SIZE);
+        const QRect tilesRect(firstTile * PDFBLClip::TILE_SIZE, (lastTile + QPoint(1, 1)) * PDFBLClip::TILE_SIZE - QPoint(1, 1));
+        m_activeMask->prepare(tilesRect.intersected(m_activeMask->getBounds()));
+
+        const int tileColumns = (bufferRect.width() + PDFBLClip::TILE_SIZE - 1) / PDFBLClip::TILE_SIZE;
+        for (int tileY = firstTile.y(); tileY <= lastTile.y(); ++tileY)
+        {
+            for (int tileX = firstTile.x(); tileX <= lastTile.x(); ++tileX)
+            {
+                const int tileIndex = tileY * tileColumns + tileX;
+                if (m_tileFlags[size_t(tileIndex)])
+                {
+                    continue;
+                }
+                m_tileFlags[size_t(tileIndex)] = 1;
+                m_flaggedTiles.push_back(tileIndex);
+
+                const QRect fullTileRect(tileX * PDFBLClip::TILE_SIZE, tileY * PDFBLClip::TILE_SIZE, PDFBLClip::TILE_SIZE, PDFBLClip::TILE_SIZE);
+                const QRect tileRect = fullTileRect.intersected(bufferRect);
+                const QRect maskRect = tileRect.intersected(m_activeMask->getBounds());
+
+                bool isInside = maskRect == tileRect;
+                for (int y = tileRect.top(); y <= tileRect.bottom() && isInside; ++y)
+                {
+                    const uint8_t* row = m_activeMask->getRow(tileRect.left(), y);
+                    isInside = std::all_of(row, row + tileRect.width(), [](uint8_t value) { return value == 255; });
+                }
+                if (isInside)
+                {
+                    continue;
+                }
+
+                SavedTile tile;
+                tile.rect = tileRect;
+                tile.offset = m_savedPixels.size();
+                m_savedPixels.resize(m_savedPixels.size() + size_t(tileRect.width()) * size_t(tileRect.height()));
+                uint32_t* target = m_savedPixels.data() + tile.offset;
+                for (int y = tileRect.top(); y <= tileRect.bottom(); ++y)
+                {
+                    std::memcpy(target, m_bufferPixels + qsizetype(y) * m_bufferBytesPerLine + qsizetype(tileRect.left()) * 4, size_t(tileRect.width()) * 4);
+                    target += tileRect.width();
+                }
+                m_savedTiles.push_back(tile);
+            }
+        }
+    }
+
+    if (m_contextClipRect != clipRect)
+    {
+        const BLMatrix2D matrix = blcompat::user_transform(*m_blContext);
         blcompat::restore_clipping(*m_blContext);
+        blcompat::reset_transform(*m_blContext);
+        blcompat::clip_to_rect(*m_blContext, getBLRect(clipRect));
+        blcompat::set_transform(*m_blContext, matrix);
+        m_contextClipRect = clipRect;
     }
+
+    m_isFlushed = false;
+    return true;
 }
 
-PDFBLPaintEngine::ClipMode PDFBLPaintEngine::resolveClipping(const QLineF& line) const
+void PDFBLPaintEngine::finishMask()
 {
-    if (!m_currentIsClipEnabled || m_clipSingleRect || !m_finalClipPath.has_value())
+    if (!m_activeMask)
     {
-        return ClipMode::NoClip;
+        return;
     }
 
-    if (m_finalClipPath->isEmpty())
+    if (!m_savedTiles.empty())
     {
-        return ClipMode::NotVisible;
+        flush();
+
+        for (const SavedTile& tile : m_savedTiles)
+        {
+            const QRect maskRect = tile.rect.intersected(m_activeMask->getBounds());
+            const uint32_t* saved = m_savedPixels.data() + tile.offset;
+            for (int y = tile.rect.top(); y <= tile.rect.bottom(); ++y, saved += tile.rect.width())
+            {
+                uint32_t* pixels = reinterpret_cast<uint32_t*>(m_bufferPixels + qsizetype(y) * m_bufferBytesPerLine) + tile.rect.left();
+                const bool isRowMasked = y >= maskRect.top() && y <= maskRect.bottom();
+                const uint8_t* mask = isRowMasked ? m_activeMask->getRow(maskRect.left(), y) : nullptr;
+                const int maskBegin = maskRect.left() - tile.rect.left();
+                const int maskEnd = maskBegin + maskRect.width();
+                for (int x = 0; x < tile.rect.width(); ++x)
+                {
+                    const uint32_t coverage = isRowMasked && x >= maskBegin && x < maskEnd ? mask[x - maskBegin] : 0;
+                    if (coverage == 255 || pixels[x] == saved[x])
+                    {
+                        continue;
+                    }
+                    if (coverage == 0)
+                    {
+                        pixels[x] = saved[x];
+                        continue;
+                    }
+
+                    // Four components at once: (drawn * coverage + saved * (255 - coverage)) / 255, rounded
+                    const uint32_t inverse = 255 - coverage;
+                    uint32_t low = (pixels[x] & 0x00FF00FFu) * coverage + (saved[x] & 0x00FF00FFu) * inverse + 0x00800080u;
+                    uint32_t high = ((pixels[x] >> 8) & 0x00FF00FFu) * coverage + ((saved[x] >> 8) & 0x00FF00FFu) * inverse + 0x00800080u;
+                    low = ((low + ((low >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
+                    high = (high + ((high >> 8) & 0x00FF00FFu)) & 0xFF00FF00u;
+                    pixels[x] = low | high;
+                }
+            }
+        }
     }
 
-    QRectF clipRect = m_finalClipPathBoundingBox;
-
-    qreal minX = qMin(line.x1(), line.x2());
-    qreal maxX = qMax(line.x1(), line.x2());
-    qreal minY = qMin(line.y1(), line.y2());
-    qreal maxY = qMax(line.y1(), line.y2());
-
-    QRectF rect(minX, minY, maxX - minX + 1.0, maxY - minY + 1.0);
-
-    if (!rect.intersects(clipRect))
+    for (const int tileIndex : m_flaggedTiles)
     {
-        return ClipMode::NotVisible;
+        m_tileFlags[size_t(tileIndex)] = 0;
     }
-
-    return ClipMode::NeedsResolve;
+    m_flaggedTiles.clear();
+    m_savedTiles.clear();
+    m_savedPixels.clear();
+    m_activeMask.reset();
 }
 
-PDFBLPaintEngine::ClipMode PDFBLPaintEngine::resolveClipping(const QPointF& point) const
+void PDFBLClip::Mask::prepare(const QRect& rect)
 {
-    if (!m_currentIsClipEnabled || m_clipSingleRect || !m_finalClipPath.has_value())
+    if (rect.isEmpty() || m_preparedRect.contains(rect))
     {
-        return ClipMode::NoClip;
+        return;
     }
 
-    if (m_finalClipPath->isEmpty())
+    // The part grows at least twice, so the shape is not drawn many times
+    QRect newRect = m_preparedRect.united(rect);
+    if (!m_preparedRect.isEmpty())
     {
-        return ClipMode::NotVisible;
+        newRect = newRect.adjusted(-newRect.width() / 2, -newRect.height() / 2, newRect.width() / 2, newRect.height() / 2);
     }
+    newRect = newRect.intersected(m_bounds);
 
-    if (!m_finalClipPath->contains(point))
+    m_preparedRect = newRect;
+    m_coverage.assign(size_t(newRect.width()) * size_t(newRect.height()), 0);
+
+    std::vector<uint8_t> coverage;
+    for (size_t i = 0; i < m_paths.size(); ++i)
     {
-        return ClipMode::NotVisible;
+        const bool isFirst = i == 0;
+        if (!isFirst)
+        {
+            coverage.assign(m_coverage.size(), 0);
+        }
+        std::vector<uint8_t>& target = isFirst ? m_coverage : coverage;
+
+        // The mask is drawn synchronously by its own context
+        BLImage image;
+        BLContext context;
+        if (blcompat::create_from_data(image, newRect.width(), newRect.height(), BL_FORMAT_A8, target.data(), intptr_t(newRect.width())) != BL_SUCCESS || context.begin(image) != BL_SUCCESS)
+        {
+            // Nothing is visible under such a clip
+            std::fill(m_coverage.begin(), m_coverage.end(), uint8_t(0));
+            return;
+        }
+        context.translate(-newRect.left(), -newRect.top());
+        blcompat::set_fill_rule(context, m_paths[i].fillRule() == Qt::WindingFill ? BL_FILL_RULE_NON_ZERO : BL_FILL_RULE_EVEN_ODD);
+        blcompat::set_fill_style(context, BLRgba32(0xFFFFFFFFu));
+        blcompat::fill_path(context, PDFBLPaintEngine::getBLPath(m_paths[i]));
+        context.end();
+
+        if (!isFirst)
+        {
+            for (size_t j = 0; j < m_coverage.size(); ++j)
+            {
+                const uint32_t product = uint32_t(m_coverage[j]) * coverage[j] + 128;
+                m_coverage[j] = uint8_t((product + (product >> 8)) >> 8);
+            }
+        }
     }
-
-    return ClipMode::NoClip;
-}
-
-PDFBLPaintEngine::ClipMode PDFBLPaintEngine::resolveClipping(const QRectF& rect) const
-{
-    if (!m_currentIsClipEnabled || m_clipSingleRect || !m_finalClipPath.has_value())
-    {
-        return ClipMode::NoClip;
-    }
-
-    if (m_finalClipPath->isEmpty())
-    {
-        return ClipMode::NotVisible;
-    }
-
-    QRectF clipRect = m_finalClipPathBoundingBox;
-
-    if (!rect.intersects(clipRect))
-    {
-        return ClipMode::NotVisible;
-    }
-
-    return ClipMode::NeedsResolve;
-}
-
-PDFBLPaintEngine::ClipMode PDFBLPaintEngine::resolveClipping(const QPainterPath& path) const
-{
-    if (!m_currentIsClipEnabled || m_clipSingleRect || !m_finalClipPath.has_value())
-    {
-        return ClipMode::NoClip;
-    }
-
-    if (m_finalClipPath->isEmpty())
-    {
-        return ClipMode::NotVisible;
-    }
-
-    QRectF clipRect = m_finalClipPathBoundingBox;
-    QRectF pathRect = path.controlPointRect();
-
-    if (!pathRect.intersects(clipRect))
-    {
-        return ClipMode::NotVisible;
-    }
-
-    return ClipMode::NeedsResolve;
 }
 
 void PDFBLPaintEngine::setFillRule(Qt::FillRule fillRule)

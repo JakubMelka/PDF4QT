@@ -133,44 +133,24 @@ QBrush PDFPainterBase::getCurrentBrushImpl() const
     return PDFPainterHelper::createBrushFromState(getGraphicState(), getEffectiveFillingAlpha());
 }
 
+PDFReal PDFPainterBase::getGroupAlpha() const
+{
+    PDFReal alpha = 1.0;
+    for (const PDFTransparencyGroupPainterData& transparencyGroup : m_transparencyGroupDataStack)
+    {
+        alpha *= transparencyGroup.alpha;
+    }
+    return alpha;
+}
+
 PDFReal PDFPainterBase::getEffectiveStrokingAlpha() const
 {
-    PDFReal alpha = getGraphicState()->getAlphaStroking();
-
-    auto it = m_transparencyGroupDataStack.crbegin();
-    auto itEnd = m_transparencyGroupDataStack.crend();
-    for (; it != itEnd; ++it)
-    {
-        const PDFTransparencyGroupPainterData& transparencyGroup = *it;
-        alpha *= transparencyGroup.alphaStroke;
-
-        if (transparencyGroup.group.isolated)
-        {
-            break;
-        }
-    }
-
-    return alpha;
+    return getGraphicState()->getAlphaStroking() * getGroupAlpha();
 }
 
 PDFReal PDFPainterBase::getEffectiveFillingAlpha() const
 {
-    PDFReal alpha = getGraphicState()->getAlphaFilling();
-
-    auto it = m_transparencyGroupDataStack.crbegin();
-    auto itEnd = m_transparencyGroupDataStack.crend();
-    for (; it != itEnd; ++it)
-    {
-        const PDFTransparencyGroupPainterData& transparencyGroup = *it;
-        alpha *= transparencyGroup.alphaFill;
-
-        if (transparencyGroup.group.isolated)
-        {
-            break;
-        }
-    }
-
-    return alpha;
+    return getGraphicState()->getAlphaFilling() * getGroupAlpha();
 }
 
 QImage PDFPainterBase::getImageWithAlpha(const QImage& image, PDFReal alpha)
@@ -200,16 +180,31 @@ bool PDFPainterBase::canSetBlendMode(BlendMode mode) const
     return std::all_of(m_transparencyGroupDataStack.cbegin(), m_transparencyGroupDataStack.cend(), [](const PDFTransparencyGroupPainterData& group) { return group.blendMode == BlendMode::Normal || group.blendMode == BlendMode::Compatible; });
 }
 
+void PDFPainterBase::beginGroup(PDFTransparencyGroupPainterData data)
+{
+    m_transparencyGroupDataStack.emplace_back(qMove(data));
+    m_currentPen.dirty();
+    m_currentBrush.dirty();
+}
+
+void PDFPainterBase::endGroup()
+{
+    m_transparencyGroupDataStack.pop_back();
+    m_currentPen.dirty();
+    m_currentBrush.dirty();
+}
+
 void PDFPainterBase::performBeginTransparencyGroup(ProcessOrder order, const PDFTransparencyGroup& transparencyGroup)
 {
+    Q_UNUSED(transparencyGroup);
+
     if (order == ProcessOrder::BeforeOperation)
     {
+        // ISO 32000-2, 11.6.6: the group as a whole has the nonstroking alpha
         PDFTransparencyGroupPainterData data;
-        data.group = transparencyGroup;
-        data.alphaFill = getGraphicState()->getAlphaFilling();
-        data.alphaStroke = getGraphicState()->getAlphaStroking();
+        data.alpha = getGraphicState()->getAlphaFilling();
         data.blendMode = getGraphicState()->getBlendMode();
-        m_transparencyGroupDataStack.emplace_back(qMove(data));
+        beginGroup(qMove(data));
     }
 }
 
@@ -219,8 +214,23 @@ void PDFPainterBase::performEndTransparencyGroup(ProcessOrder order, const PDFTr
 
     if (order == ProcessOrder::AfterOperation)
     {
-        m_transparencyGroupDataStack.pop_back();
+        endGroup();
     }
+}
+
+void PDFPainterBase::performBeginTilingPattern(const PDFTilingPatternPainting& painting)
+{
+    // The cells are approximated as the objects of a group: each of them gets the alpha of the pattern
+    PDFTransparencyGroupPainterData data;
+    data.alpha = painting.alpha;
+    data.blendMode = painting.blendMode;
+    beginGroup(qMove(data));
+}
+
+void PDFPainterBase::performEndTilingPattern(const PDFTilingPatternPainting& painting)
+{
+    Q_UNUSED(painting);
+    endGroup();
 }
 
 PDFPainter::PDFPainter(QPainter* painter,
@@ -274,26 +284,22 @@ void PDFPainter::performPathPainting(const QPainterPath& path, bool stroke, bool
     // the same rule which PDFPrecompiledPage::convertColors uses for the page content,
     // so a content stream is converted the same way, no matter whether it is played
     // from a precompiled page or painted directly by this painter.
-    if (stroke)
+    QPen pen = stroke ? getCurrentPen() : QPen(Qt::NoPen);
+    QBrush brush = fill ? getCurrentBrush() : QBrush(Qt::NoBrush);
+    if (m_colorConvertor.isActive())
     {
-        m_painter->setPen(m_colorConvertor.isActive() ? m_colorConvertor.convert(getCurrentPen(), false, text) : getCurrentPen());
-    }
-    else
-    {
-        m_painter->setPen(Qt::NoPen);
-    }
-
-    if (fill)
-    {
-        m_painter->setBrush(m_colorConvertor.isActive() ? m_colorConvertor.convert(getCurrentBrush(), false, text) : getCurrentBrush());
-    }
-    else
-    {
-        m_painter->setBrush(Qt::NoBrush);
+        if (stroke)
+        {
+            pen = m_colorConvertor.convert(pen, false, text);
+        }
+        if (fill)
+        {
+            brush = m_colorConvertor.convert(brush, false, text);
+        }
     }
 
     Q_ASSERT(path.fillRule() == fillRule);
-    m_painter->drawPath(path);
+    PDFPainterHelper::drawPath(m_painter, path, pen, brush, text, 0.0);
 }
 
 bool PDFPainter::performTextCharacterDrawing(const PDFRealTextDrawInfo& info)
@@ -306,6 +312,12 @@ bool PDFPainter::performTextCharacterDrawing(const PDFRealTextDrawInfo& info)
     if (isContentSuppressed())
     {
         return false;
+    }
+
+    if (getCurrentBrush().style() == Qt::NoBrush)
+    {
+        // The color paints nothing (the color space /None)
+        return true;
     }
 
     const PDFFontCache::TextDrawingFontInfo* fontInfo = getFontCache()->getFontForTextDrawing(info.font, this);
@@ -357,6 +369,11 @@ void PDFPainter::performClipping(const QPainterPath& path, Qt::FillRule fillRule
 {
     Q_ASSERT(path.fillRule() == fillRule);
     m_painter->setClipPath(path, Qt::IntersectClip);
+}
+
+void PDFPainter::performClipEverything()
+{
+    m_painter->setClipRect(QRectF(0.0, 0.0, 0.0, 0.0), Qt::IntersectClip);
 }
 
 void PDFPainter::performImagePainting(const QImage& image)
@@ -489,13 +506,27 @@ void PDFPrecompiledPageGenerator::performPathPainting(const QPainterPath& path, 
 
     QPen pen = stroke ? getCurrentPen() : QPen(Qt::NoPen);
     QBrush brush = fill ? getCurrentBrush() : QBrush(Qt::NoBrush);
-    m_precompiledPage->addPath(qMove(pen), qMove(brush), path, text);
+    if (pen.style() == Qt::NoPen && brush.style() == Qt::NoBrush)
+    {
+        // The color paints nothing (the color space /None)
+        return;
+    }
+
+    // The width of the thinnest part of the path is computed only once here. It is compared with a pixel, when the
+    // page is drawn.
+    const PDFReal minimumFillWidth = fill && !text ? PDFDeviceGeometry::getMinimumSubpathWidth(path, getCurrentWorldMatrix()) : 0.0;
+    m_precompiledPage->addPath(qMove(pen), qMove(brush), path, text, minimumFillWidth);
 }
 
 void PDFPrecompiledPageGenerator::performClipping(const QPainterPath& path, Qt::FillRule fillRule)
 {
     Q_ASSERT(path.fillRule() == fillRule);
     m_precompiledPage->addClip(path);
+}
+
+void PDFPrecompiledPageGenerator::performClipEverything()
+{
+    m_precompiledPage->addClip(QPainterPath());
 }
 
 void PDFPrecompiledPageGenerator::performImagePainting(const QImage& image)
@@ -567,6 +598,9 @@ void PDFPrecompiledPage::draw(QPainter* painter,
     painter->setWorldTransform(QTransform());
     painter->setOpacity(opacity);
 
+    // Scale of the page in pixels, for the test of the thin areas
+    const PDFReal pageScale = PDFDeviceGeometry(pagePointToDevicePointMatrix * painter->deviceTransform()).getMinimumScale();
+
     if (features.testFlag(PDFRenderer::ClipToCropBox))
     {
         if (cropBox.isValid())
@@ -591,9 +625,7 @@ void PDFPrecompiledPage::draw(QPainter* painter,
                 // Set antialiasing
                 const bool antialiasing = (data.isText && features.testFlag(PDFRenderer::TextAntialiasing)) || (!data.isText && features.testFlag(PDFRenderer::Antialiasing));
                 painter->setRenderHint(QPainter::Antialiasing, antialiasing);
-                painter->setPen(data.pen);
-                painter->setBrush(data.brush);
-                painter->drawPath(data.path);
+                PDFPainterHelper::drawPath(painter, data.path, data.pen, data.brush, data.isText, data.minimumFillWidth * pageScale);
                 break;
             }
 
@@ -1318,13 +1350,10 @@ void PDFPrecompiledPage::redact(const QPainterPath& redactPath, const QRectF& ke
                 {
                     // B141: the outline of the stroke loses the region and is filled by the color of
                     // the pen - an open path stays open, the dashes, the caps and the joins are kept
-                    QPainterPathStroker stroker(data.pen);
-                    if (!(data.pen.widthF() > 0.0) || data.pen.isCosmetic())
-                    {
-                        stroker.setWidth(Helper::HAIRLINE_WIDTH / scale);
-                    }
-                    QPainterPath outline = stroker.createStroke(data.path);
-                    outline.setFillRule(Qt::WindingFill);
+                    // The thinnest line has HAIRLINE_WIDTH, a wider line keeps its width.
+                    const bool isHairline = !(data.pen.widthF() > 0.0) || data.pen.isCosmetic();
+                    const PDFDeviceGeometry geometry(userToPage, isHairline ? Helper::HAIRLINE_WIDTH : 0.0);
+                    const QPainterPath outline = geometry.getStrokeOutline(data.path, data.pen);
                     QPainterPath strokedPath = PDFPathBoolean::subtract(outline, userRegion);
                     if (!strokedPath.isEmpty())
                     {
@@ -1436,10 +1465,10 @@ void PDFPrecompiledPage::redact(const QPainterPath& redactPath, const QRectF& ke
     m_paths = std::move(paths);
 }
 
-void PDFPrecompiledPage::addPath(QPen pen, QBrush brush, QPainterPath path, bool isText)
+void PDFPrecompiledPage::addPath(QPen pen, QBrush brush, QPainterPath path, bool isText, PDFReal minimumFillWidth)
 {
     m_instructions.emplace_back(InstructionType::DrawPath, m_paths.size());
-    m_paths.emplace_back(qMove(pen), qMove(brush), qMove(path), isText);
+    m_paths.emplace_back(qMove(pen), qMove(brush), qMove(path), isText, minimumFillWidth);
 }
 
 void PDFPrecompiledPage::addClip(QPainterPath path)

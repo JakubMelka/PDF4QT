@@ -62,6 +62,8 @@ protected:
     virtual void performUpdateGraphicsState(const PDFPageContentProcessorState& state) override;
     virtual void performBeginTransparencyGroup(ProcessOrder order, const PDFTransparencyGroup& transparencyGroup) override;
     virtual void performEndTransparencyGroup(ProcessOrder order, const PDFTransparencyGroup& transparencyGroup) override;
+    virtual void performBeginTilingPattern(const PDFTilingPatternPainting& painting) override;
+    virtual void performEndTilingPattern(const PDFTilingPatternPainting& painting) override;
     virtual void setWorldMatrix(const QTransform& matrix) = 0;
     virtual void setCompositionMode(QPainter::CompositionMode mode) = 0;
 
@@ -71,10 +73,12 @@ protected:
     /// Returns current brush
     const QBrush& getCurrentBrush() { return m_currentBrush.get(this, &PDFPainterBase::getCurrentBrushImpl); }
 
-    /// Returns effective stroking alpha from transparency groups and current graphic state
+    /// Returns effective stroking alpha from transparency groups and current graphic state. A group is painted
+    /// as a whole with the nonstroking alpha of its Do (ISO 32000-2, 11.6.6), whether it is isolated or not. The
+    /// painters approximate it by multiplying the alphas of its objects.
     PDFReal getEffectiveStrokingAlpha() const;
 
-    /// Returns effective filling alpha from transparency groups and current graphic state
+    /// Returns effective filling alpha from transparency groups and current graphic state, see \p getEffectiveStrokingAlpha
     PDFReal getEffectiveFillingAlpha() const;
 
     /// Returns the image, whose opacity is multiplied by the constant alpha (the same image for the alpha 1.0)
@@ -95,13 +99,18 @@ private:
     /// Returns current brush (implementation)
     QBrush getCurrentBrushImpl() const;
 
+    /// Returns the alpha, by which all the current transparency groups are painted
+    PDFReal getGroupAlpha() const;
+
+    /// Transparency group, or a tiling pattern, whose cells are a group too
     struct PDFTransparencyGroupPainterData
     {
-        PDFTransparencyGroup group;
-        PDFReal alphaStroke = 1.0;
-        PDFReal alphaFill = 1.0;
-        BlendMode blendMode = BlendMode::Normal;
+        PDFReal alpha = 1.0;                        ///< Alpha of the group as a whole
+        BlendMode blendMode = BlendMode::Normal;    ///< Blend mode of the group as a whole
     };
+
+    void beginGroup(PDFTransparencyGroupPainterData data);
+    void endGroup();
 
     PDFRenderer::Features m_features;
     PDFCachedItem<QPen> m_currentPen;
@@ -155,6 +164,7 @@ public:
 protected:
     virtual void performPathPainting(const QPainterPath& path, bool stroke, bool fill, bool text, Qt::FillRule fillRule) override;
     virtual void performClipping(const QPainterPath& path, Qt::FillRule fillRule) override;
+    virtual void performClipEverything() override;
     virtual void performImagePainting(const QImage& image) override;
     virtual void performMeshPainting(const PDFMesh& mesh) override;
     virtual void performSaveGraphicState(ProcessOrder order) override;
@@ -243,7 +253,14 @@ public:
     /// \param imageFillColor Color of the redacted pixels of the images; invalid = the paper (white)
     void redact(const QPainterPath& redactPath, const QRectF& keptRect, const QTransform& matrix, QColor imageFillColor);
 
-    void addPath(QPen pen, QBrush brush, QPainterPath path, bool isText);
+    /// Adds a path
+    /// \param pen Pen
+    /// \param brush Brush
+    /// \param path Path
+    /// \param isText Is the path a glyph?
+    /// \param minimumFillWidth Known lower bound of the width of the filled subpaths in the space of the page
+    ///        (PDFDeviceGeometry::getMinimumSubpathWidth), 0 = not known
+    void addPath(QPen pen, QBrush brush, QPainterPath path, bool isText, PDFReal minimumFillWidth = 0.0);
     void addClip(QPainterPath path);
     void addImage(QImage image);
     void addMesh(PDFMesh mesh, PDFReal alpha);
@@ -334,10 +351,11 @@ private:
     struct PathPaintData
     {
         inline PathPaintData() = default;
-        inline PathPaintData(QPen pen, QBrush brush, QPainterPath path, bool isText) :
+        inline PathPaintData(QPen pen, QBrush brush, QPainterPath path, bool isText, PDFReal minimumFillWidth = 0.0) :
             pen(qMove(pen)),
             brush(qMove(brush)),
             path(qMove(path)),
+            minimumFillWidth(minimumFillWidth),
             isText(isText)
         {
 
@@ -346,6 +364,10 @@ private:
         QPen pen;
         QBrush brush;
         QPainterPath path;
+
+        /// Known lower bound of the width of the filled subpaths in the space of the page (0 = not known): the
+        /// test of the thin areas is not repeated for each drawing
+        PDFReal minimumFillWidth = 0.0;
         bool isText = false;
     };
 
@@ -428,12 +450,16 @@ public:
 protected:
     virtual void performPathPainting(const QPainterPath& path, bool stroke, bool fill, bool text, Qt::FillRule fillRule) override;
     virtual void performClipping(const QPainterPath& path, Qt::FillRule fillRule) override;
+    virtual void performClipEverything() override;
     virtual void performImagePainting(const QImage& image) override;
     virtual void performMeshPainting(const PDFMesh& mesh) override;
     virtual void performSaveGraphicState(ProcessOrder order) override;
     virtual void performRestoreGraphicState(ProcessOrder order) override;
     virtual void setWorldMatrix(const QTransform& matrix) override;
     virtual void setCompositionMode(QPainter::CompositionMode mode) override;
+
+    /// The page is compiled before its zoom is known: the thinnest line painted by a pattern is a half of a point
+    virtual PDFReal getMinimumPatternStrokeWidth() const override { return 0.5; }
 
 private:
     PDFPrecompiledPage* m_precompiledPage;
