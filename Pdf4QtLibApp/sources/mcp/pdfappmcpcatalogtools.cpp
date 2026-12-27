@@ -897,6 +897,7 @@ public:
                 case PDFPageDrawing::Kind::AcceptMark:
                 case PDFPageDrawing::Kind::RejectMark:
                 case PDFPageDrawing::Kind::SvgImage:
+                case PDFPageDrawing::Kind::Image:
                     ghost.shape = PDFAppMcpGhost::Shape::Rectangle;
                     ghost.points << element.rectangle.topLeft() << element.rectangle.bottomRight();
                     break;

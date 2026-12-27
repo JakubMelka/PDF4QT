@@ -2806,13 +2806,14 @@ void ContentImagesTest::replaceDropsExternalData()
 void ContentImagesTest::replaceWithOrientation()
 {
     // ReplaceImage of a JPEG of 2 x 1 stored pixels with the EXIF orientation 6 (shown turned by 90 degrees
-    // clockwise: 1 x 2): the JPEG data stay unchanged and the orientation matrix O = [0 -1 1 0 0 1] of the unit square
+    // clockwise: 1 x 2): the JPEG keeps its coding without EXIF and the orientation matrix O = [0 -1 1 0 0 1] of the unit square
     // (pdfcontentimages.h, item 5; the row jpegOrientation) is put in front of the matrix of the node, so the
     // picture stands upright in the same frame [200 0 0 100 50 60]. The corners of the unit square of the new image,
     // (u, v) -> (v, 1 - u) -> (50 + 200 v, 60 + 100 (1 - u)): (0, 0) -> (50, 160) - the lower left corner of the stored
     // picture is the upper left corner of the frame after the turn - (1, 0) -> (50, 60), (0, 1) -> (250, 160),
     // (1, 1) -> (250, 60)
-    const QByteArray jpeg = ContentImagesTestData::insertExifOrientation(ContentImagesTestData::encode(ContentImagesTestData::createRgbImage(2, 1), "jpeg", 90), 6);
+    const QByteArray plainJpeg = ContentImagesTestData::encode(ContentImagesTestData::createRgbImage(2, 1), "jpeg", 90);
+    const QByteArray jpeg = ContentImagesTestData::insertExifOrientation(plainJpeg, 6);
     QString errorText;
     const PDFContentImageSourcePointer source = PDFContentImageFactory::read(jpeg, QString(), &errorText);
     QVERIFY2(source, qPrintable(errorText));
@@ -2833,7 +2834,7 @@ void ContentImagesTest::replaceWithOrientation()
         QVERIFY2(std::abs(mapped.x() - corner.second.x()) < 1e-9 && std::abs(mapped.y() - corner.second.y()) < 1e-9,
                  qPrintable(QStringLiteral("%1 %2").arg(mapped.x()).arg(mapped.y())));
     }
-    QCOMPARE(*fixture.image("Im2").getStream()->getContent(), jpeg);
+    QCOMPARE(*fixture.image("Im2").getStream()->getContent(), plainJpeg);
 }
 
 void ContentImagesTest::replaceOverOrientedImage()

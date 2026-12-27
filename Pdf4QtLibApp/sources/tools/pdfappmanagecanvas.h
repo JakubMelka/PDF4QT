@@ -39,6 +39,7 @@
 #include <QWidget>
 
 #include <map>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -317,6 +318,18 @@ public:
     void clearSearch();
     int getShownItemCount() const;
 
+    /// The items the search of the text finds (Select › Search results of the core: the names, the sources, the words)
+    /// and the sizes of their pages as they are shown: "A4", "210 × 297 mm", also "210x297" or one of the numbers
+    PDFDocumentAssembly::Selection findItems(const QString& text) const;
+
+    /// Files are dragged from the file manager over the tool: the place of their drop at the global position is shown
+    /// in the pages as the one of moved pages, outside of the pages it is the end; hideFileDrop ends it
+    void showFileDrop(const QPoint& globalPosition);
+    void hideFileDrop();
+
+    /// The item before which files dropped at the global position go; empty = the end of the assembly
+    QString getFileDropItemId(const QPoint& globalPosition) const;
+
     /// The empty state in the place of the bar and of the pages (nullptr: the pages); the canvas
     /// takes it over, an old one is deleted later (it may be the sender)
     void setEmptyState(QWidget* emptyState);
@@ -389,6 +402,20 @@ private:
     void selectPageRows(const std::set<QString>& itemIds);
     static QItemSelection createRanges(const QAbstractItemModel* model, const std::set<QString>& itemIds, int columnCount);
     std::set<QString> getShownItems() const;
+
+    /// The words of the sizes of the pages of each item (PDFDocumentAssembly::SelectSettings::searchWords)
+    std::vector<QStringList> createSizeWords() const;
+
+    /// The item before which a drop at the row of the thumbnails goes (after a card for a row inside of it); after
+    /// the last row it is the item, which follows the last shown one, also when a search hides it
+    QString getItemIdBeforeRow(int targetRow) const;
+    QString getItemIdBeforeDetailsRow(int targetRow) const;
+
+    /// The item of the assembly after the item (empty = it is the last one)
+    QString getItemIdAfter(const QString& itemId) const;
+
+    /// The position of the viewport of the shown view, when the global position is over its pages
+    std::optional<QPoint> getPagesPosition(const QPoint& globalPosition) const;
 
     void onPageSelectionChanged();
     void onDetailsSelectionChanged();

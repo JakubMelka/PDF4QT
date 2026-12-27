@@ -60,7 +60,8 @@ namespace pdf
 ///    documents of the sources by its context (PDFDocumentPointer, shared and immutable).
 ///  - Operations are static functions of the class (no free functions): GUI, MCP and tests call
 ///    the same ones. An operation with a selection of less than two items over Sort and Regroup
-///    works with all items (387:13288). New items go after the selection, without a selection
+///    works with all items (387:13288); Regroup of one selected group of more pages works with
+///    this group only (getRegroupExtent). New items go after the selection, without a selection
 ///    at the end (B19); new groups at the place of the first selected item (B50).
 ///  - Hostile values (a file, MCP): the limits below are checked by every operation that adds;
 ///    an operation never throws, a refused one returns the same value with the reason.
@@ -233,7 +234,7 @@ public:
         Even,
         Portrait,       ///< After the turn and the crop (B31); a square is both
         Landscape,
-        SearchResults   ///< The items matching SelectSettings::searchText (grouped, ungrouped, portrait, landscape, image, blank, a name)
+        SearchResults   ///< The items matching SelectSettings::searchText (grouped, ungrouped, portrait, landscape, image, blank, a name) or SelectSettings::searchWords
     };
 
     /// Values of a Select
@@ -244,6 +245,7 @@ public:
         QString sourceId;       ///< PageRange: the pages of this source by their original numbers; empty = positions in the assembly
         bool isAdded = false;   ///< PageRange: add to the selection (Add), else replace it
         QString searchText;     ///< SearchResults
+        std::vector<QStringList> searchWords;   ///< SearchResults: further words of each item by its index, a word of the text matches one of them as a whole (the sizes of the pages, as the application shows them); empty = none
     };
 
     /// The summary of the panels (387:12569: "Sources · 3 files · 16 of 31 pages used", Removed
@@ -308,7 +310,21 @@ public:
     /// Rename… (F2): the own name of an item (at most MAXIMUM_NAME_LENGTH characters)
     static PDFDocumentAssembly rename(const PDFDocumentAssembly& assembly, const QString& itemId, const QString& name, Edit* edit);
 
-    /// Regroup the selection (all items with less than two selected) at its place (B50)
+    /// What Regroup works with
+    enum class RegroupExtent
+    {
+        AllPages,       ///< Nothing or one single page is selected: every item
+        SelectedGroup,  ///< One selected group of more pages: only its pages
+        SelectedItems   ///< Two or more selected items
+    };
+
+    /// The extent of Regroup for a selection (regroup uses the same rule)
+    static RegroupExtent getRegroupExtent(const PDFDocumentAssembly& assembly, const Selection& selection);
+
+    /// The items Regroup works with, in the order of the assembly
+    static Selection getRegroupSelection(const PDFDocumentAssembly& assembly, const Selection& selection);
+
+    /// Regroup the selection (its extent by getRegroupExtent) at its place (B50)
     static PDFDocumentAssembly regroup(const PDFDocumentAssembly& assembly, const Selection& selection, RegroupMode mode, const RegroupSettings& settings, Edit* edit);
 
     /// Sort the selection (all items with less than two selected) in its positions, stable

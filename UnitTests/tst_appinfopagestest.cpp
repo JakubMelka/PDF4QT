@@ -39,6 +39,8 @@
 #include "pdfapplog.h"
 #include "pdfappmainwindow.h"
 #include "pdfappnavigator.h"
+#include "pdfappnoticesdialog.h"
+#include "pdfappocrengine.h"
 #include "pdfapppagenotfound.h"
 #include "pdfapppaths.h"
 #include "pdfapproute.h"
@@ -653,6 +655,11 @@ private slots:
     void copyBuildInfo();
     void libraries();
     void libraryModel();
+    void ocrLibraries();
+    void languageModels();
+    void readLicense();
+    void noticesDialog();
+    void noticesDialogLifetime();
     void fontVersion();
     void fontVersionRecords_data();
     void fontVersionRecords();
@@ -1093,6 +1100,11 @@ void AppInfoPagesTest::libraries()
             QCOMPARE(library.license, QStringLiteral("APAFML"));
             QCOMPARE(library.homepage, QUrl(QStringLiteral("https://download.macromedia.com/pub/developer/opentype/tech-notes/Core14_AFMs.zip")));
         }
+        else if (library.name.startsWith(QLatin1String("Tesseract models")))
+        {
+            // The first digits of a commit, a letter may be the first one
+            QVERIFY2(!library.version.isEmpty(), qPrintable(library.name));
+        }
         else if (library.name != QLatin1String("Brotli") && library.name != QLatin1String("bzip2"))
         {
             QVERIFY2(!library.version.isEmpty(), qPrintable(library.name));
@@ -1124,7 +1136,8 @@ void AppInfoPagesTest::libraries()
     pdf::PDFAppAboutPage* page = fixture.page<pdf::PDFAppAboutPage>();
     QVERIFY(page && page->getLibraryView() && page->getLibraryView()->model());
     QAbstractItemModel* model = page->getLibraryView()->model();
-    QCOMPARE(model->rowCount(), int(libraries.size()));
+    // Read again: the fixture has its own empty folder of the built-in language models
+    QCOMPARE(model->rowCount(), int(pdf::PDFAppAboutInfo::getLibraries().size()));
     QCOMPARE(model->columnCount(), 4);
     QCOMPARE(model->headerData(3, Qt::Horizontal).toString(), QStringLiteral("License"));
     QCOMPARE(model->data(model->index(0, 0)).toString(), QStringLiteral("Qt"));
@@ -1224,6 +1237,251 @@ void AppInfoPagesTest::libraryModel()
     QCOMPARE(view.header()->sectionResizeMode(Model::PurposeColumn), QHeaderView::Stretch);
     QCOMPARE(view.header()->sectionSize(Model::LibraryColumn), pdf::PDFAppLibraryView::LIBRARY_WIDTH);
     QCOMPARE(view.header()->sectionSize(Model::LicenseColumn), pdf::PDFAppLibraryView::LICENSE_WIDTH);
+}
+
+void AppInfoPagesTest::ocrLibraries()
+{
+    std::map<QString, pdf::PDFAppThirdPartyLibrary> libraries;
+    for (const pdf::PDFAppThirdPartyLibrary& library : pdf::PDFAppAboutInfo::getLibraries())
+    {
+        libraries[library.name] = library;
+    }
+
+    // Only a build with the text recognition has its engine
+    const bool isBuiltIn = pdf::PDFAppOcrEngine::isBuiltIn();
+    QCOMPARE(libraries.count(QStringLiteral("Tesseract OCR")) > 0, isBuiltIn);
+    QCOMPARE(libraries.count(QStringLiteral("Leptonica")) > 0, isBuiltIn);
+    QCOMPARE(pdf::PDFAppOcrEngine::getTesseractVersion().isEmpty(), !isBuiltIn);
+    QCOMPARE(pdf::PDFAppOcrEngine::getLeptonicaVersion().isEmpty(), !isBuiltIn);
+    if (!isBuiltIn)
+    {
+        QSKIP("The application is built without the text recognition");
+    }
+
+    // The versions of the linked libraries: numbers without the name
+    const pdf::PDFAppThirdPartyLibrary& tesseract = libraries[QStringLiteral("Tesseract OCR")];
+    const pdf::PDFAppThirdPartyLibrary& leptonica = libraries[QStringLiteral("Leptonica")];
+    QVERIFY2(QVersionNumber::fromString(tesseract.version).majorVersion() >= 5, qPrintable(tesseract.version));
+    QVERIFY2(QVersionNumber::fromString(leptonica.version).segmentCount() >= 2, qPrintable(leptonica.version));
+    QCOMPARE(tesseract.license, QStringLiteral("Apache-2.0"));
+    QCOMPARE(leptonica.license, QStringLiteral("BSD-2-Clause"));
+
+    // The texts of the licenses in the folder of the data of the text recognition of this build
+    QString error;
+    QVERIFY(pdf::PDFAppAboutInfo::readLicense(tesseract, &error).contains(QStringLiteral("Apache License")));
+    QVERIFY(pdf::PDFAppAboutInfo::readLicense(leptonica, &error).contains(QStringLiteral("Leptonica")));
+    QVERIFY(error.isEmpty());
+}
+
+void AppInfoPagesTest::languageModels()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto writeFile = [&directory](const QString& path, const QByteArray& content)
+    {
+        const QString filePath = directory.filePath(path);
+        QFile file(filePath);
+        return QDir().mkpath(QFileInfo(filePath).absolutePath()) && file.open(QFile::WriteOnly) && file.write(content) == content.size();
+    };
+
+    // No folder, no manifest, a damaged one and one without models: no row
+    QVERIFY(pdf::PDFAppAboutInfo::getLanguageModels(directory.filePath(QStringLiteral("missing"))).empty());
+    QVERIFY(writeFile(QStringLiteral("tesseract/fast/manifest.json"), "{ damaged"));
+    QVERIFY(writeFile(QStringLiteral("tesseract/standard/manifest.json"), "{\"license\": \"MIT\", \"models\": []}"));
+    QVERIFY(pdf::PDFAppAboutInfo::getLanguageModels(directory.path()).empty());
+
+    // Two sets: what the manifest declares; the license file is beside the manifest, never elsewhere
+    QVERIFY(writeFile(QStringLiteral("tesseract/fast/manifest.json"),
+                      "{\"license\": \"Apache-2.0\", \"licenseFile\": \"LICENSE\", \"models\": ["
+                      "{\"version\": \"87416418657359cb625c412a48b6e1d6d41c29bd\", \"source\": \"https://github.com/tesseract-ocr/tessdata_fast\"},"
+                      "{\"version\": \"87416418657359cb625c412a48b6e1d6d41c29bd\", \"source\": \"https://github.com/tesseract-ocr/tessdata_fast\"}]}"));
+    QVERIFY(writeFile(QStringLiteral("tesseract/best/manifest.json"),
+                      "{\"license\": \"MIT\", \"licenseFile\": \"../../secret.txt\", \"models\": [{\"version\": \"4.1\", \"source\": \"file:///c:/x\"}]}"));
+    const std::vector<pdf::PDFAppThirdPartyLibrary> models = pdf::PDFAppAboutInfo::getLanguageModels(directory.path());
+    QCOMPARE(models.size(), size_t(2));
+    QCOMPARE(models[0].name, QStringLiteral("Tesseract models (Fast)"));
+    QCOMPARE(models[0].version, QStringLiteral("8741641865"));
+    QCOMPARE(models[0].purpose, QStringLiteral("2 built-in languages of the text recognition"));
+    QCOMPARE(models[0].license, QStringLiteral("Apache-2.0"));
+    QCOMPARE(models[0].homepage, QUrl(QStringLiteral("https://github.com/tesseract-ocr/tessdata_fast")));
+    QCOMPARE(QDir::cleanPath(models[0].licenseFile), QDir::cleanPath(directory.filePath(QStringLiteral("tesseract/fast/LICENSE"))));
+    QCOMPARE(models[1].name, QStringLiteral("Tesseract models (Quality)"));
+    QCOMPARE(models[1].version, QStringLiteral("4.1"));
+    QCOMPARE(models[1].purpose, QStringLiteral("1 built-in language of the text recognition"));
+    QCOMPARE(models[1].license, QStringLiteral("MIT"));
+    QCOMPARE(models[1].homepage.scheme(), QStringLiteral("https"));
+    QCOMPARE(QDir::cleanPath(models[1].licenseFile), QDir::cleanPath(directory.filePath(QStringLiteral("tesseract/best/secret.txt"))));
+}
+
+void AppInfoPagesTest::readLicense()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString filePath = directory.filePath(QStringLiteral("license.txt"));
+    const auto writeFile = [&filePath](const QByteArray& content)
+    {
+        QFile file(filePath);
+        return file.open(QFile::WriteOnly) && file.write(content) == content.size();
+    };
+
+    pdf::PDFAppThirdPartyLibrary library;
+    QString error;
+    QVERIFY(pdf::PDFAppAboutInfo::readLicense(library, &error).isEmpty());
+    QCOMPARE(error, QStringLiteral("The text of this license is not a part of the installation."));
+
+    // A missing file, a folder and an empty file are said with the path
+    library.licenseFile = filePath;
+    error.clear();
+    QVERIFY(pdf::PDFAppAboutInfo::readLicense(library, &error).isEmpty());
+    QCOMPARE(error, QStringLiteral("The text of this license is missing in the installation: %1").arg(QDir::toNativeSeparators(filePath)));
+    QVERIFY(writeFile(" \r\n"));
+    error.clear();
+    QVERIFY(pdf::PDFAppAboutInfo::readLicense(library, &error).isEmpty());
+    QCOMPARE(error, QStringLiteral("The text of this license cannot be read: %1").arg(QDir::toNativeSeparators(filePath)));
+
+    // UTF-8, and Latin-1 for data, which are no UTF-8
+    error.clear();
+    QVERIFY(writeFile("Copyright \xC2\xA9 A"));
+    QCOMPARE(pdf::PDFAppAboutInfo::readLicense(library, &error), QString::fromUtf8("Copyright © A"));
+    QVERIFY(writeFile("Copyright \xA9 B"));
+    QCOMPARE(pdf::PDFAppAboutInfo::readLicense(library, &error), QString::fromUtf8("Copyright © B"));
+    QVERIFY(error.isEmpty());
+
+    // The limit of the size
+    QVERIFY(writeFile(QByteArray(pdf::PDFAppAboutInfo::MAXIMUM_LICENSE_SIZE, 'a')));
+    QCOMPARE(pdf::PDFAppAboutInfo::readLicense(library, &error).size(), pdf::PDFAppAboutInfo::MAXIMUM_LICENSE_SIZE);
+    QVERIFY(error.isEmpty());
+    QVERIFY(writeFile(QByteArray(pdf::PDFAppAboutInfo::MAXIMUM_LICENSE_SIZE + 1, 'a')));
+    QVERIFY(pdf::PDFAppAboutInfo::readLicense(library, &error).isEmpty());
+    QVERIFY(!error.isEmpty());
+
+    // The texts, which every build has: the metrics of Adobe (a file of the installation) and the bundled fonts
+    int found = 0;
+    for (const pdf::PDFAppThirdPartyLibrary& installed : pdf::PDFAppAboutInfo::getLibraries())
+    {
+        error.clear();
+        if (installed.license == QLatin1String("APAFML"))
+        {
+            QVERIFY(pdf::PDFAppAboutInfo::readLicense(installed, &error).contains(QStringLiteral("Adobe Systems")));
+            ++found;
+        }
+        else if (installed.license == QLatin1String("OFL-1.1"))
+        {
+            QVERIFY(pdf::PDFAppAboutInfo::readLicense(installed, &error).contains(QStringLiteral("SIL OPEN FONT LICENSE")));
+            ++found;
+        }
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+    }
+    QCOMPARE(found, 3);
+}
+
+void AppInfoPagesTest::noticesDialog()
+{
+    InfoFixture fixture;
+    fixture.navigate(QStringLiteral("/about"));
+    pdf::PDFAppAboutPage* page = fixture.page<pdf::PDFAppAboutPage>();
+    QVERIFY(page && page->getNoticesLink());
+    QVERIFY(!page->getNoticesDialog());
+    QSignalSpy external(fixture.navigator(), &pdf::PDFAppNavigator::externalUrlOpened);
+
+    QTest::mouseClick(page->getNoticesLink(), Qt::LeftButton);
+    QPointer<pdf::PDFAppNoticesDialog> dialog = page->getNoticesDialog();
+    QVERIFY(dialog);
+    QVERIFY(dialog->isVisible());
+    QCOMPARE(external.size(), 0);
+    InfoFixture::settle();
+
+    // Every library of the table with its license and either the text, or the statement that it is not installed
+    const std::vector<pdf::PDFAppThirdPartyLibrary> libraries = pdf::PDFAppAboutInfo::getLibraries();
+    QCOMPARE(dialog->getLibraryField()->count(), int(libraries.size()));
+    QVERIFY(dialog->getTextView()->isReadOnly());
+    int texts = 0;
+    int missing = 0;
+    for (int i = 0; i < int(libraries.size()); ++i)
+    {
+        const pdf::PDFAppThirdPartyLibrary& library = libraries[size_t(i)];
+        dialog->getLibraryField()->setCurrentIndex(i);
+        QVERIFY(dialog->getLibraryField()->currentText().startsWith(library.name));
+        QVERIFY(dialog->getLicenseText().contains(library.licenseDetails.isEmpty() ? library.license : library.licenseDetails));
+
+        const QString shown = dialog->getTextView()->toPlainText();
+        QString error;
+        QString text = pdf::PDFAppAboutInfo::readLicense(library, &error);
+        if (text.isEmpty())
+        {
+            QVERIFY2(shown.contains(error) && shown.contains(library.homepage.toString()), qPrintable(shown));
+            ++missing;
+        }
+        else
+        {
+            QCOMPARE(shown, text.replace(QStringLiteral("\r\n"), QStringLiteral("\n")));
+            QCOMPARE(dialog->getTextView()->verticalScrollBar()->value(), 0);
+            ++texts;
+        }
+    }
+    QVERIFY(texts >= 3);
+    QVERIFY(missing > 0);
+
+    // The card stays in the window, also in the minimal one; the buttons have their names
+    QVERIFY(!InfoTestHelper::accessibleName(dialog->getLibraryField()).isEmpty());
+    QVERIFY(!InfoTestHelper::accessibleName(dialog->getTextView()).isEmpty());
+    QTest::keyClick(dialog.data(), Qt::Key_Escape);
+    QTRY_VERIFY(dialog.isNull());
+    QVERIFY(!page->getNoticesDialog());
+
+    fixture.window->resize(fixture.window->minimumSize());
+    InfoFixture::settle();
+    page->getNoticesLink()->click();
+    dialog = page->getNoticesDialog();
+    QVERIFY(dialog);
+    InfoFixture::settle();
+    const QMargins shadow = dialog->getShadowMargins();
+    QVERIFY(dialog->width() - shadow.left() - shadow.right() <= fixture.window->width());
+    QVERIFY2(dialog->height() - shadow.top() - shadow.bottom() <= fixture.window->height(), qPrintable(QStringLiteral("%1 in %2").arg(dialog->height()).arg(fixture.window->height())));
+    QVERIFY(dialog->getTextView()->height() >= pdf::PDFAppNoticesDialog::MINIMUM_TEXT_HEIGHT);
+
+    // Close closes it
+    QTest::mouseClick(dialog->getCloseButton(), Qt::LeftButton);
+    QTRY_VERIFY(dialog.isNull());
+}
+
+void AppInfoPagesTest::noticesDialogLifetime()
+{
+    // The page goes by a navigation: its dialog goes with it
+    InfoFixture fixture;
+    fixture.navigate(QStringLiteral("/about"));
+    pdf::PDFAppAboutPage* page = fixture.page<pdf::PDFAppAboutPage>();
+    QVERIFY(page);
+    page->getNoticesLink()->click();
+    QPointer<pdf::PDFAppNoticesDialog> dialog = page->getNoticesDialog();
+    QVERIFY(dialog);
+
+    // A second click opens no second dialog
+    page->getNoticesLink()->click();
+    QCOMPARE(page->getNoticesDialog(), dialog.data());
+    QCOMPARE(fixture.window->findChildren<pdf::PDFAppNoticesDialog*>().size(), 1);
+
+    // The language: the page is built again, the dialog keeps its library
+    dialog->getLibraryField()->setCurrentIndex(2);
+    QEvent languageChange(QEvent::LanguageChange);
+    QCoreApplication::sendEvent(dialog.data(), &languageChange);
+    QCoreApplication::sendEvent(page, &languageChange);
+    InfoFixture::settle();
+    QVERIFY(dialog && dialog->isVisible());
+    QCOMPARE(dialog->getLibraryField()->currentIndex(), 2);
+
+    fixture.navigate(QStringLiteral("/sponsor"));
+    QTRY_VERIFY(dialog.isNull());
+
+    // The window goes with an open dialog
+    fixture.navigate(QStringLiteral("/about"));
+    page = fixture.page<pdf::PDFAppAboutPage>();
+    QVERIFY(page);
+    page->getNoticesLink()->click();
+    dialog = page->getNoticesDialog();
+    QVERIFY(dialog);
+    pdftest::AppDocumentFixture::deleteNow(fixture.window.data());
+    QVERIFY(dialog.isNull());
 }
 
 void AppInfoPagesTest::fontVersion()
@@ -1638,6 +1896,11 @@ void AppInfoPagesTest::aboutLinks()
     QTest::mouseClick(page->getGitHubButton(), Qt::LeftButton);
     QTest::mouseClick(page->getProfileButton(), Qt::LeftButton);
     QTest::mouseClick(page->getNoticesLink(), Qt::LeftButton);
+    QCOMPARE(external.size(), 3);
+    QVERIFY(page->getNoticesDialog());
+    QTest::mouseClick(page->getNoticesDialog()->getGitHubButton(), Qt::LeftButton);
+    QTest::mouseClick(page->getNoticesDialog()->getCloseButton(), Qt::LeftButton);
+    QTRY_VERIFY(!page->getNoticesDialog());
     QTest::mouseClick(page->getLicenseLink(), Qt::LeftButton);
     const QList<pdf::PDFLinkRow*> rows = page->getLinkRows();
     QCOMPARE(rows.size(), 5);
@@ -4294,6 +4557,30 @@ void AppInfoPagesTest::screenshots()
             }
         }
         pdf::PDFThemeManager::getInstance()->setScheme(pdf::PDFThemeColors::Scheme::Light);
+    }
+
+    // Third-party notices: an installed text and a text, which is not installed
+    fixture.window->resize(1440, 1067);
+    fixture.navigate(QStringLiteral("/about"));
+    pdf::PDFAppAboutPage* page = fixture.page<pdf::PDFAppAboutPage>();
+    QVERIFY(page);
+    page->getNoticesLink()->click();
+    pdf::PDFAppNoticesDialog* dialog = page->getNoticesDialog();
+    QVERIFY(dialog);
+    for (const QString& name : { QStringLiteral("Qt"), QStringLiteral("Inter") })
+    {
+        dialog->getLibraryField()->setCurrentIndex(dialog->getLibraryField()->findText(name, Qt::MatchStartsWith));
+        for (const pdf::PDFThemeColors::Scheme scheme : { pdf::PDFThemeColors::Scheme::Light, pdf::PDFThemeColors::Scheme::Dark })
+        {
+            pdf::PDFThemeManager::getInstance()->setScheme(scheme);
+            InfoFixture::settle();
+            const QImage image = InfoTestHelper::render(dialog, 1.0);
+            QCOMPARE(InfoTestHelper::countLeakPixels(image), 0);
+            if (!folder.isEmpty())
+            {
+                QVERIFY(image.save(QDir(folder).filePath(QStringLiteral("notices-%1-%2.png").arg(name, scheme == pdf::PDFThemeColors::Scheme::Light ? QStringLiteral("light") : QStringLiteral("dark")))));
+            }
+        }
     }
 }
 

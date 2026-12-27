@@ -32,6 +32,7 @@
 #include "pdfapphomewidgets.h"
 #include "pdfappminuteticker.h"
 #include "pdfapppaths.h"
+#include "pdfappstartupmessage.h"
 #include "pdfappmainwindow.h"
 #include "pdfcertificatemanager.h"
 #include "pdfexecutionpolicy.h"
@@ -42,6 +43,7 @@
 #include "pdfthememanager.h"
 
 #include <QApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -52,6 +54,7 @@
 #include <QProcess>
 #include <QProxyStyle>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QSignalSpy>
@@ -64,9 +67,12 @@
 
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <thread>
 
-#if !defined(Q_OS_WIN)
+#if defined(Q_OS_WIN)
+#include <qt_windows.h>
+#else
 #include <unistd.h>
 #endif
 
@@ -132,6 +138,13 @@ public:
         return false;
     }
 
+    /// Confirms the acknowledgment as PDFAppInstanceClient does it: the confirmation, then the end of the connection
+    static void confirm(QLocalSocket& socket)
+    {
+        socket.write(pdf::PDFAppInstanceProtocol::createFrame(pdf::PDFAppInstanceProtocol::encodeConfirmation()));
+        socket.disconnectFromServer();
+    }
+
     /// Sends raw bytes and returns the reply (blocking, in a thread)
     static QByteArray sendRaw(const QString& serverName, const QByteArray& data, int timeout)
     {
@@ -155,6 +168,74 @@ public:
         }
         reply += socket.readAll();
         return reply;
+    }
+
+    /// Environment of the executable PDF4QT: the folder of the data by the variable, the name of the
+    /// instance is the one of the folder, the application quits after the time
+    static QProcessEnvironment createEnvironment(const QString& dataDirectory, int quitAfter)
+    {
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(QStringLiteral("PDF4QT_APP_DATA_DIRECTORY"), dataDirectory);
+        environment.remove(QStringLiteral("PDF4QT_APP_INSTANCE_NAME"));
+        environment.insert(QStringLiteral("PDF4QT_APP_QUIT_AFTER_MS"), QString::number(quitAfter));
+        environment.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+        return environment;
+    }
+
+    /// Sets the variable of the folder of the data for the lifetime of the object
+    class DataDirectoryGuard
+    {
+    public:
+        DataDirectoryGuard() : m_previous(qEnvironmentVariable("PDF4QT_APP_DATA_DIRECTORY")), m_isSet(qEnvironmentVariableIsSet("PDF4QT_APP_DATA_DIRECTORY")) { }
+        ~DataDirectoryGuard()
+        {
+            qunsetenv("PDF4QT_APP_DATA_DIRECTORY");
+            if (m_isSet)
+            {
+                qputenv("PDF4QT_APP_DATA_DIRECTORY", m_previous.toLocal8Bit());
+            }
+        }
+        DataDirectoryGuard(const DataDirectoryGuard&) = delete;
+        DataDirectoryGuard& operator=(const DataDirectoryGuard&) = delete;
+
+    private:
+        QString m_previous;
+        bool m_isSet = false;
+    };
+
+    /// Waits until a server listens at the name
+    static bool waitForServer(const QString& serverName, int timeout)
+    {
+        QDeadlineTimer deadline(timeout);
+        while (!deadline.hasExpired())
+        {
+            QLocalSocket socket;
+            socket.connectToServer(serverName);
+            const bool isConnected = socket.waitForConnected(100);
+            socket.abort();
+            if (isConnected)
+            {
+                return true;
+            }
+            QThread::msleep(50);
+        }
+        return false;
+    }
+
+    /// All logs of a folder of the data
+    static QByteArray readLogs(const QString& dataDirectory)
+    {
+        QByteArray content;
+        const QDir directory(QDir(dataDirectory).filePath(QStringLiteral("logs")));
+        for (const QString& log : directory.entryList({ QStringLiteral("pdf4qt-*.log") }, QDir::Files))
+        {
+            QFile file(directory.filePath(log));
+            if (file.open(QIODevice::ReadOnly))
+            {
+                content += file.readAll();
+            }
+        }
+        return content;
     }
 
     static QString getExecutablePath()
@@ -346,6 +427,15 @@ private Q_SLOTS:
     void commandLineSpecialCases();
     void commandLineCompare();
     void commandLineRandom();
+    void commandLineInformation_data();
+    void commandLineInformation();
+    void commandLineTexts();
+    void commandLineDataDirectory_data();
+    void commandLineDataDirectory();
+    void dataDirectory();
+    void dataDirectoryErrors();
+    void dataDirectoryIdentity();
+    void startupMessage();
     void commandRegistry();
     void shortcutConflicts();
     void protocol();
@@ -358,6 +448,8 @@ private Q_SLOTS:
     void instanceClientTimeout();
     void instanceNoServer();
     void instanceDeletedFromSlot();
+    void instanceRequestGivenUp();
+    void instanceConfirmation();
     void guardCrossProcess();
     void guardStaleEndpoint();
     void guardConcurrentStart();
@@ -387,6 +479,12 @@ private Q_SLOTS:
     void languageDefinition();
     void executableSmoke();
     void executablePortable();
+    void executableInformation_data();
+    void executableInformation();
+    void executableDataDirectory();
+    void executableDataDirectoryErrors_data();
+    void executableDataDirectoryErrors();
+    void executableProfiles();
     void startupNotificationMessages();
     void activationPlatforms();
     void applicationEndWaitsForJobs();
@@ -601,10 +699,10 @@ void AppCoreTest::commandLineCompare()
     QVERIFY(pdf::PDFAppInstanceProtocol::decodeRequest(pdf::PDFAppInstanceProtocol::encodeRequest(request), &decoded, &error));
     QCOMPARE(decoded, request);
 
-    const QList<QByteArray> invalidRequests = { QByteArrayLiteral("{\"version\":1,\"files\":[],\"compareFiles\":[\"relative.pdf\",\"other.pdf\"]}"),
-                                                QByteArrayLiteral("{\"version\":1,\"files\":[],\"compareFiles\":[\"/a.pdf\"]}"),
-                                                QByteArrayLiteral("{\"version\":1,\"files\":[],\"compareFiles\":\"/a.pdf\"}"),
-                                                QByteArrayLiteral("{\"version\":1,\"files\":[],\"compareFiles\":[\"/a.pdf\",7]}") };
+    const QList<QByteArray> invalidRequests = { QByteArrayLiteral("{\"version\": 2,\"files\":[],\"compareFiles\":[\"relative.pdf\",\"other.pdf\"]}"),
+                                                QByteArrayLiteral("{\"version\": 2,\"files\":[],\"compareFiles\":[\"/a.pdf\"]}"),
+                                                QByteArrayLiteral("{\"version\": 2,\"files\":[],\"compareFiles\":\"/a.pdf\"}"),
+                                                QByteArrayLiteral("{\"version\": 2,\"files\":[],\"compareFiles\":[\"/a.pdf\",7]}") };
     for (const QByteArray& invalidRequest : invalidRequests)
     {
         QVERIFY2(!pdf::PDFAppInstanceProtocol::decodeRequest(invalidRequest, &decoded, &error), invalidRequest.constData());
@@ -615,7 +713,7 @@ void AppCoreTest::commandLineRandom()
 {
     // Random command lines never crash and every file is absolute
     QRandomGenerator random(20261019);
-    const QStringList pieces = { "--page", "--page=", "--portable", "--new-window", "--", "-", "file:", "file:///", "x.pdf", "..", "/", "\\", "C:",
+    const QStringList pieces = { "--config", "--config=", "-c", "--help", "--page", "--page=", "--portable", "--new-window", "--", "-", "file:", "file:///", "x.pdf", "..", "/", "\\", "C:",
                                  "%00", "existing.pdf", "folder", "-1", "0", "1", "2147483648", "\u0161", "\n", " ", "*", "?" };
     for (int i = 0; i < 3000; ++i)
     {
@@ -642,10 +740,375 @@ void AppCoreTest::commandLineRandom()
         {
             QVERIFY2(QDir::isAbsolutePath(file), qPrintable(file));
         }
+        QVERIFY(commandLine.getDataDirectory().isEmpty() || QDir::isAbsolutePath(commandLine.getDataDirectory()));
         for (const pdf::PDFAppCommandLineError& error : commandLine.getErrors())
         {
             QVERIFY(!error.getMessage().isEmpty());
         }
+    }
+}
+
+void AppCoreTest::commandLineInformation_data()
+{
+    QTest::addColumn<QStringList>("arguments");
+    QTest::addColumn<bool>("help");
+    QTest::addColumn<bool>("version");
+
+    QTest::newRow("none") << QStringList({ "existing.pdf" }) << false << false;
+    QTest::newRow("-h") << QStringList({ "-h" }) << true << false;
+    QTest::newRow("-?") << QStringList({ "-?" }) << true << false;
+    QTest::newRow("--help") << QStringList({ "existing.pdf", "--help", "--unknown" }) << true << false;
+    QTest::newRow("-v") << QStringList({ "-v" }) << false << true;
+    QTest::newRow("--version") << QStringList({ "--portable", "--version" }) << false << true;
+    QTest::newRow("both") << QStringList({ "--help", "--version" }) << true << true;
+    QTest::newRow("after the end of the options") << QStringList({ "--", "--help", "-v" }) << false << false;
+    QTest::newRow("value of --page") << QStringList({ "--page", "-h" }) << false << false;
+    QTest::newRow("files of --compare") << QStringList({ "--compare", "-h", "-v" }) << false << false;
+    QTest::newRow("instead of the folder") << QStringList({ "--config", "--help" }) << true << false;
+    QTest::newRow("case") << QStringList({ "-H", "--Help", "-V" }) << false << false;
+}
+
+void AppCoreTest::commandLineInformation()
+{
+    QFETCH(QStringList, arguments);
+    QFETCH(bool, help);
+    QFETCH(bool, version);
+
+    arguments.prepend(QStringLiteral("PDF4QT"));
+    const pdf::PDFAppCommandLine commandLine = pdf::PDFAppCommandLine::parse(arguments, m_directory.path());
+    QCOMPARE(commandLine.isHelpRequested(), help);
+    QCOMPARE(commandLine.isVersionRequested(), version);
+    QCOMPARE(commandLine.isInformationRequested(), help || version);
+
+    const QString expected = version ? QStringLiteral("PDF4QT 1.2.3.4") : help ? pdf::PDFAppCommandLine::getHelpText() : QString();
+    QCOMPARE(commandLine.getInformationText(QStringLiteral("1.2.3.4")), expected);
+
+    // The arguments of the process, before the application object exists: never fewer than the parser finds
+    QList<QByteArray> data;
+    std::vector<const char*> argv;
+    for (const QString& argument : arguments)
+    {
+        data << argument.toLocal8Bit();
+    }
+    for (const QByteArray& argument : data)
+    {
+        argv.push_back(argument.constData());
+    }
+    argv.push_back(nullptr);
+    const bool hasArgument = pdf::PDFAppCommandLine::hasInformationArgument(int(arguments.size()), argv.data());
+    QVERIFY(hasArgument || !(help || version));
+    if (!arguments.join(QLatin1Char(' ')).contains(QRegularExpression(QStringLiteral(" -(h|v|\\?|-help|-version)( |$)"))))
+    {
+        QVERIFY(!hasArgument);
+    }
+}
+
+void AppCoreTest::commandLineTexts()
+{
+    // Every argument is in the line of the usage and explained by --help; every explained option is known to the parser
+    const QString usage = pdf::PDFAppCommandLine::getUsage();
+    const QString help = pdf::PDFAppCommandLine::getHelpText();
+    QVERIFY(help.startsWith(usage));
+    for (const char* argument : { "file...", "--page <n>", "--compare <original> <revised>", "--portable", "--new-window", "--config <folder>", "--help", "--version" })
+    {
+        QVERIFY2(usage.contains(QLatin1String(argument)), argument);
+        QVERIFY2(help.mid(usage.size()).contains(QLatin1String(argument)), argument);
+    }
+    for (const char* argument : { "-c", "-h", "-?", "-v", "--" })
+    {
+        QVERIFY2(help.mid(usage.size()).contains(QLatin1Char('\n') + QLatin1String(argument)) || help.contains(QLatin1Char(' ') + QLatin1String(argument)), argument);
+    }
+
+    const QRegularExpression optionExpression(QStringLiteral("(?:^|[\\s\\[])(-[-a-z?]+)"));
+    QRegularExpressionMatchIterator it = optionExpression.globalMatch(help);
+    int count = 0;
+    while (it.hasNext())
+    {
+        const QString option = it.next().captured(1);
+        const pdf::PDFAppCommandLine commandLine = pdf::PDFAppCommandLine::parse({ QStringLiteral("PDF4QT"), option, QStringLiteral("1"), QStringLiteral("2") }, m_directory.path());
+        for (const pdf::PDFAppCommandLineError& error : commandLine.getErrors())
+        {
+            QVERIFY2(error.kind != pdf::PDFAppCommandLineError::Kind::UnknownArgument, qPrintable(option));
+        }
+        ++count;
+    }
+    QVERIFY(count >= 17);
+
+    QCOMPARE(pdf::PDFAppCommandLine::getVersionText(QStringLiteral("2.0.0.0")), QStringLiteral("PDF4QT 2.0.0.0"));
+}
+
+void AppCoreTest::commandLineDataDirectory_data()
+{
+    QTest::addColumn<QStringList>("arguments");
+    QTest::addColumn<QString>("folder");        // Relative to the working directory, empty = none
+    QTest::addColumn<int>("error");             // -1 = none
+
+    using Kind = pdf::PDFAppCommandLineError::Kind;
+    QTest::newRow("none") << QStringList() << QString() << -1;
+    QTest::newRow("--config") << QStringList({ "--config", "profile" }) << "profile" << -1;
+    QTest::newRow("-c") << QStringList({ "-c", "profile" }) << "profile" << -1;
+    QTest::newRow("--config=") << QStringList({ "--config=profile" }) << "profile" << -1;
+    QTest::newRow("equal sign in the name") << QStringList({ "--config=a=b" }) << "a=b" << -1;
+    QTest::newRow("space in the name") << QStringList({ "--config", "my profile" }) << "my profile" << -1;
+    QTest::newRow("cleaned") << QStringList({ "--config", "x/../profile/" }) << "profile" << -1;
+    QTest::newRow("the last one") << QStringList({ "--config", "first", "-c", "second" }) << "second" << -1;
+    QTest::newRow("minus with =") << QStringList({ "--config=-profile" }) << "-profile" << -1;
+    QTest::newRow("working directory") << QStringList({ "--config", "." }) << "." << -1;
+    QTest::newRow("no value") << QStringList({ "--config" }) << QString() << int(Kind::MissingValue);
+    QTest::newRow("empty value") << QStringList({ "--config", "" }) << QString() << int(Kind::MissingValue);
+    QTest::newRow("empty value with =") << QStringList({ "--config=" }) << QString() << int(Kind::MissingValue);
+    QTest::newRow("option instead of the value") << QStringList({ "-c", "--portable" }) << QString() << int(Kind::MissingValue);
+    QTest::newRow("null character") << QStringList({ QStringLiteral("--config=a") + QChar(0) + QStringLiteral("b") }) << QString() << int(Kind::InvalidArgument);
+    QTest::newRow("too long") << QStringList({ "--config", QString(100000, QLatin1Char('a')) }) << QString() << int(Kind::InvalidArgument);
+    QTest::newRow("after the end of the options") << QStringList({ "--", "--config=profile" }) << QString() << -1;
+#if defined(Q_OS_WIN)
+    QTest::newRow("backslashes") << QStringList({ "--config", "x\\..\\profile\\" }) << "profile" << -1;
+    QTest::newRow("device path") << QStringList({ "--config", "\\\\.\\PhysicalDrive0" }) << QString() << int(Kind::InvalidArgument);
+#endif
+}
+
+void AppCoreTest::commandLineDataDirectory()
+{
+    QFETCH(QStringList, arguments);
+    QFETCH(QString, folder);
+    QFETCH(int, error);
+
+    arguments.prepend(QStringLiteral("PDF4QT"));
+    const pdf::PDFAppCommandLine commandLine = pdf::PDFAppCommandLine::parse(arguments, m_directory.path());
+    QCOMPARE(commandLine.getDataDirectory(), folder.isEmpty() ? QString() : QDir::cleanPath(m_directory.filePath(folder)));
+    QCOMPARE(commandLine.getDataDirectoryError().has_value(), error >= 0);
+    if (error >= 0)
+    {
+        QCOMPARE(int(commandLine.getDataDirectoryError()->kind), error);
+        const QString message = commandLine.getDataDirectoryError()->getMessage();
+        QVERIFY(!message.isEmpty() && message.size() < 1000);
+        if (error == int(pdf::PDFAppCommandLineError::Kind::MissingValue))
+        {
+            // The message names the option as it was written
+            QVERIFY2(message.contains(arguments[1].section(QLatin1Char('='), 0, 0)), qPrintable(message));
+        }
+    }
+
+    // The error is not one of the messages of the window, and the parser creates nothing
+    if (!arguments.contains(QStringLiteral("--")))
+    {
+        QVERIFY(!commandLine.hasErrors());
+        QVERIFY(commandLine.getFiles().isEmpty());
+    }
+    QVERIFY(folder.isEmpty() || folder == QLatin1String(".") || !QFileInfo::exists(m_directory.filePath(folder)));
+}
+
+void AppCoreTest::dataDirectory()
+{
+    AppCoreTestHelper::DataDirectoryGuard guard;
+
+    // The option wins over the variable; the name has characters outside of the code page of the system
+    qputenv("PDF4QT_APP_DATA_DIRECTORY", QByteArrayLiteral("from-the-variable"));
+    const QString folder = m_directory.filePath(QString::fromUtf8("nested/Профиль 配置 é"));
+    QVERIFY(!pdf::PDFAppPaths::setDataDirectory(folder, false));
+    QVERIFY(QFileInfo(folder).isDir());
+    QVERIFY(QDir(folder).isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System));
+
+    QCOMPARE(pdf::PDFAppPaths::getDataDirectory(), QDir::cleanPath(folder));
+    QCOMPARE(QFileInfo(pdf::PDFAppPaths::getDatabaseFilePath()).path(), QDir::cleanPath(folder));
+    QCOMPARE(pdf::PDFAppPaths::getLogDirectory(), QDir(folder).filePath(QStringLiteral("logs")));
+    QCOMPARE(pdf::PDFAppPaths::getCertificateDirectory(), QDir(folder).filePath(QStringLiteral("certificates")));
+
+    // A process started from this one gets the folder
+    QCOMPARE(QProcessEnvironment::systemEnvironment().value(QStringLiteral("PDF4QT_APP_DATA_DIRECTORY")), folder);
+
+    // An existing folder keeps its files
+    QFile file(QDir(folder).filePath(QStringLiteral("kept.txt")));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.close();
+    QVERIFY(!pdf::PDFAppPaths::setDataDirectory(folder, false));
+    QCOMPARE(QDir(folder).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System), QStringList({ QStringLiteral("kept.txt") }));
+
+    // The portable mode writes nothing: the folder is not created
+    const QString portableFolder = m_directory.filePath(QStringLiteral("portable-profile"));
+    QVERIFY(!pdf::PDFAppPaths::setDataDirectory(portableFolder, true));
+    QVERIFY(!QFileInfo::exists(portableFolder));
+    QCOMPARE(pdf::PDFAppPaths::getCertificateDirectory(), QDir(portableFolder).filePath(QStringLiteral("certificates")));
+}
+
+void AppCoreTest::dataDirectoryErrors()
+{
+    using Kind = pdf::PDFAppCommandLineError::Kind;
+    AppCoreTestHelper::DataDirectoryGuard guard;
+    const QString previous = m_directory.filePath(QStringLiteral("previous"));
+    qputenv("PDF4QT_APP_DATA_DIRECTORY", previous.toLocal8Bit());
+
+    // A file, also in the portable mode
+    for (const bool isPortable : { false, true })
+    {
+        const std::optional<pdf::PDFAppCommandLineError> error = pdf::PDFAppPaths::setDataDirectory(m_existingFile, isPortable);
+        QVERIFY(error);
+        QCOMPARE(error->kind, Kind::NotAFolder);
+        QCOMPARE(error->getMessage(), QStringLiteral("%1 is not a folder.").arg(QDir::toNativeSeparators(m_existingFile)));
+    }
+
+    // A folder below a file cannot be created
+    const QString belowFile = m_existingFile + QStringLiteral("/profile");
+    std::optional<pdf::PDFAppCommandLineError> error = pdf::PDFAppPaths::setDataDirectory(belowFile, false);
+    QVERIFY(error);
+    QCOMPARE(error->kind, Kind::FolderNotCreated);
+    QCOMPARE(error->getMessage(), QStringLiteral("The folder %1 cannot be created.").arg(QDir::toNativeSeparators(belowFile)));
+
+    // A folder, in which the user may not write
+    const QString readOnly = m_directory.filePath(QStringLiteral("read-only"));
+    QVERIFY(QDir().mkdir(readOnly));
+#if defined(Q_OS_WIN)
+    // Everyone is denied to add a file
+    const auto runIcacls = [&readOnly](const QStringList& arguments)
+    {
+        return QProcess::execute(QStringLiteral("icacls.exe"), QStringList({ QDir::toNativeSeparators(readOnly) }) + arguments) == 0;
+    };
+    const auto restore = qScopeGuard([&runIcacls]() { runIcacls({ QStringLiteral("/remove:d"), QStringLiteral("*S-1-1-0") }); });
+    QVERIFY(runIcacls({ QStringLiteral("/deny"), QStringLiteral("*S-1-1-0:(WD)") }));
+    const bool isWritableAlways = false;
+#else
+    const auto restore = qScopeGuard([&readOnly]() { QFile::setPermissions(readOnly, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner); });
+    QVERIFY(QFile::setPermissions(readOnly, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+    const bool isWritableAlways = getuid() == 0;
+#endif
+    if (!isWritableAlways)
+    {
+        error = pdf::PDFAppPaths::setDataDirectory(readOnly, false);
+        QVERIFY(error);
+        QCOMPARE(error->kind, Kind::FolderNotWritable);
+        QCOMPARE(error->getMessage(), QStringLiteral("PDF4QT cannot write into the folder %1.").arg(QDir::toNativeSeparators(readOnly)));
+    }
+
+    // Nothing is set by an error
+    QCOMPARE(pdf::PDFAppPaths::getDataDirectory(), QDir::cleanPath(previous));
+    QVERIFY(!QFileInfo::exists(previous));
+}
+
+void AppCoreTest::dataDirectoryIdentity()
+{
+    // The name, by which files are handed over to a running instance, is the one of the profile
+    AppCoreTestHelper::DataDirectoryGuard guard;
+    const QByteArray instanceName = qgetenv("PDF4QT_APP_INSTANCE_NAME");
+    const auto restore = qScopeGuard([&instanceName]()
+    {
+        if (!instanceName.isEmpty())
+        {
+            qputenv("PDF4QT_APP_INSTANCE_NAME", instanceName);
+        }
+    });
+    qunsetenv("PDF4QT_APP_INSTANCE_NAME");
+
+    const auto getName = [](const QString& folder)
+    {
+        return pdf::PDFAppPaths::setDataDirectory(folder, true) ? QString() : pdf::PDFAppInstanceGuard::getServerName();
+    };
+
+    // The normal folder: the name of the user and of the session alone, also when it is written explicitly
+    qunsetenv("PDF4QT_APP_DATA_DIRECTORY");
+    const QString normalFolder = pdf::PDFAppPaths::getDataDirectory();
+    const QString normalName = pdf::PDFAppInstanceGuard::getServerName();
+    const QString normalLogs = pdf::PDFAppPaths::getLogDirectory();
+    QVERIFY(!normalName.isEmpty());
+    QVERIFY(pdf::PDFAppPaths::getDataDirectoryIdentity().isEmpty());
+#if defined(Q_OS_WIN)
+    // Released name of the endpoint: user name + session, SHA-256, 16 digits
+    DWORD sessionId = 0;
+    QVERIFY(ProcessIdToSessionId(GetCurrentProcessId(), &sessionId));
+    wchar_t userName[256 + 1] = { };
+    DWORD userNameSize = 256 + 1;
+    QVERIFY(GetUserNameW(userName, &userNameSize));
+    const QByteArray identity = QString::fromWCharArray(userName).toUtf8() + "/session-" + QByteArray::number(quint64(sessionId));
+    QCOMPARE(normalName, QStringLiteral("pdf4qt-") + QString::fromLatin1(QCryptographicHash::hash(identity, QCryptographicHash::Sha256).toHex().left(16)));
+#endif
+    QCOMPARE(getName(normalFolder), normalName);
+    QCOMPARE(getName(normalFolder + QStringLiteral("/x/..")), normalName);
+
+    // It is the profile of the user: with the digital IDs and the logs of the user (empty = the folder of the user account)
+    QCOMPARE(getName(normalFolder), normalName);
+    QCOMPARE(pdf::PDFAppPaths::getCertificateDirectory(), QString());
+    QCOMPARE(pdf::PDFAppPaths::getLogDirectory(), normalLogs);
+
+    // Two profiles, first before their folders exist
+    const QString first = m_directory.filePath(QStringLiteral("Profiles/First"));
+    const QString second = m_directory.filePath(QStringLiteral("Profiles/Second"));
+    const QString firstName = getName(first);
+    const QString secondName = getName(second);
+    QCOMPARE(QFileInfo(firstName).fileName().size(), 23);
+    QVERIFY(firstName != normalName);
+    QVERIFY(secondName != normalName);
+    QVERIFY(firstName != secondName);
+#if defined(Q_OS_WIN)
+    QCOMPARE(getName(first.toUpper()), firstName);
+#endif
+    QVERIFY(QDir().mkpath(first));
+    QVERIFY(QDir().mkpath(second));
+    QCOMPARE(getName(first), firstName);
+    QCOMPARE(getName(second), secondName);
+
+    // The same folder written in another way
+    QCOMPARE(getName(first + QLatin1Char('/')), firstName);
+    QCOMPARE(getName(first + QStringLiteral("/../First")), firstName);
+    QCOMPARE(getName(second + QStringLiteral("/../First/.")), firstName);
+#if defined(Q_OS_WIN)
+    QCOMPARE(getName(first.toUpper()), firstName);
+    QCOMPARE(getName(QDir::toNativeSeparators(first) + QLatin1Char('\\')), firstName);
+#endif
+
+    // A link to the folder, and a folder below a link
+    const QString link = m_directory.filePath(QStringLiteral("profile-link"));
+#if defined(Q_OS_WIN)
+    QProcess junction;
+    junction.setProgram(QStringLiteral("cmd.exe"));
+    junction.setNativeArguments(QStringLiteral("/c mklink /J \"%1\" \"%2\"").arg(QDir::toNativeSeparators(link), QDir::toNativeSeparators(first)));
+    junction.start();
+    QVERIFY(junction.waitForFinished(30000 * AppCoreTestHelper::getTimeoutFactor()));
+#else
+    QVERIFY(QFile::link(first, link));
+#endif
+    QVERIFY(QFileInfo(link).isDir());
+    QCOMPARE(getName(link), firstName);
+    QCOMPARE(getName(link + QStringLiteral("/new")), getName(first + QStringLiteral("/new")));
+    QVERIFY(getName(link + QStringLiteral("/new")) != firstName);
+
+    // The name of the tests wins
+    qputenv("PDF4QT_APP_INSTANCE_NAME", "custom-name");
+    QCOMPARE(getName(first), QStringLiteral("custom-name"));
+    qunsetenv("PDF4QT_APP_INSTANCE_NAME");
+}
+
+void AppCoreTest::startupMessage()
+{
+    using Message = pdf::PDFAppStartupMessage;
+#if defined(Q_OS_WIN)
+    QCOMPARE(Message::encode(QString::fromUtf8("a\né")), QByteArray("a\r\n\xC3\xA9\r\n"));
+#else
+    QCOMPARE(Message::encode(QStringLiteral("a\nb")), QByteArray("a\nb\n"));
+#endif
+
+    for (const Message::Kind kind : { Message::Kind::Information, Message::Kind::Error })
+    {
+        const QString text = kind == Message::Kind::Information ? pdf::PDFAppCommandLine::getHelpText() : QStringLiteral("The folder X cannot be created.");
+        QPointer<QWidget> window = Message::createWindow(text, kind);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.data()));
+
+        bool hasText = false;
+        for (const QLabel* label : window->findChildren<QLabel*>())
+        {
+            hasText = hasText || (label->isVisible() && label->text() == text);
+        }
+        QVERIFY(hasText);
+
+        const QString folder = qEnvironmentVariable("PDF4QT_APP_SCREENSHOTS");
+        if (!folder.isEmpty())
+        {
+            QDir().mkpath(folder);
+            QVERIFY(window->grab().save(QDir(folder).filePath(QStringLiteral("startup-message-%1.png").arg(int(kind)))));
+        }
+
+        // Escape closes it, the closed window is deleted
+        QTest::keyClick(window.data(), Qt::Key_Escape);
+        QTRY_VERIFY(window.isNull());
     }
 }
 
@@ -811,17 +1274,17 @@ void AppCoreTest::protocol()
         "",
         "[]",
         "{}",
-        "{\"version\": 2, \"files\": []}",
-        "{\"version\": \"1\", \"files\": []}",
-        "{\"version\": 1}",
-        "{\"version\": 1, \"files\": \"/a.pdf\"}",
-        "{\"version\": 1, \"files\": [1]}",
-        "{\"version\": 1, \"files\": [\"relative.pdf\"]}",
-        "{\"version\": 1, \"files\": [\"\"]}",
-        "{\"version\": 1, \"files\": [], \"page\": -1}",
-        "{\"version\": 1, \"files\": [], \"page\": 1.5}",
-        "{\"version\": 1, \"files\": [], \"page\": \"2\"}",
-        "{\"version\": 1, \"files\": [], \"page\": 1e30}",
+        "{\"version\": 1, \"files\": []}",
+        "{\"version\": \"2\", \"files\": []}",
+        "{\"version\": 2}",
+        "{\"version\": 2, \"files\": \"/a.pdf\"}",
+        "{\"version\": 2, \"files\": [1]}",
+        "{\"version\": 2, \"files\": [\"relative.pdf\"]}",
+        "{\"version\": 2, \"files\": [\"\"]}",
+        "{\"version\": 2, \"files\": [], \"page\": -1}",
+        "{\"version\": 2, \"files\": [], \"page\": 1.5}",
+        "{\"version\": 2, \"files\": [], \"page\": \"2\"}",
+        "{\"version\": 2, \"files\": [], \"page\": 1e30}",
     };
     for (const QByteArray& invalidRequest : invalidRequests)
     {
@@ -844,18 +1307,18 @@ void AppCoreTest::protocol()
 
     const QByteArray invalidExtensions[] =
     {
-        "{\"version\": 1, \"files\": [], \"activationToken\": 5}",
-        "{\"version\": 1, \"files\": [], \"activationToken\": \"with space\"}",
-        "{\"version\": 1, \"files\": [], \"activationToken\": \"" + QByteArray(pdf::PDFAppInstanceProtocol::MAXIMUM_TOKEN_LENGTH + 1, 'a') + "\"}",
-        "{\"version\": 1, \"files\": [], \"errors\": \"text\"}",
-        "{\"version\": 1, \"files\": [], \"errors\": [1]}",
-        "{\"version\": 1, \"files\": [], \"errors\": [\"" + QByteArray(pdf::PDFAppInstanceProtocol::MAXIMUM_ERROR_LENGTH + 1, 'e') + "\"]}",
+        "{\"version\": 2, \"files\": [], \"activationToken\": 5}",
+        "{\"version\": 2, \"files\": [], \"activationToken\": \"with space\"}",
+        "{\"version\": 2, \"files\": [], \"activationToken\": \"" + QByteArray(pdf::PDFAppInstanceProtocol::MAXIMUM_TOKEN_LENGTH + 1, 'a') + "\"}",
+        "{\"version\": 2, \"files\": [], \"errors\": \"text\"}",
+        "{\"version\": 2, \"files\": [], \"errors\": [1]}",
+        "{\"version\": 2, \"files\": [], \"errors\": [\"" + QByteArray(pdf::PDFAppInstanceProtocol::MAXIMUM_ERROR_LENGTH + 1, 'e') + "\"]}",
         // A NUL is never a part of an error of a command line (no argument has one):
         // the text of a foreign process, which would be shown cut, is refused
-        "{\"version\": 1, \"files\": [], \"errors\": [\"shown\\u0000hidden\"]}",
-        "{\"version\": 1, \"files\": [\"//./PhysicalDrive0\"]}",
-        "{\"version\": 1, \"files\": [\"\\\\\\\\.\\\\pipe\\\\x\"]}",
-        "{\"version\": 1, \"files\": [\"//?/GLOBALROOT/x.pdf\"]}",
+        "{\"version\": 2, \"files\": [], \"errors\": [\"shown\\u0000hidden\"]}",
+        "{\"version\": 2, \"files\": [\"//./PhysicalDrive0\"]}",
+        "{\"version\": 2, \"files\": [\"\\\\\\\\.\\\\pipe\\\\x\"]}",
+        "{\"version\": 2, \"files\": [\"//?/GLOBALROOT/x.pdf\"]}",
     };
     for (const QByteArray& invalidRequest : invalidExtensions)
     {
@@ -897,7 +1360,7 @@ void AppCoreTest::protocol()
     QVERIFY(created.activationToken.isEmpty());
 
     // Unknown keys are ignored (a newer client of the same version)
-    QVERIFY(pdf::PDFAppInstanceProtocol::decodeRequest("{\"version\": 1, \"files\": [], \"extra\": true}", &decoded, &error));
+    QVERIFY(pdf::PDFAppInstanceProtocol::decodeRequest("{\"version\": 2, \"files\": [], \"extra\": true}", &decoded, &error));
     QVERIFY(decoded.files.isEmpty());
     QCOMPARE(decoded.page, 0);
 
@@ -972,7 +1435,7 @@ void AppCoreTest::instanceInProcess()
     });
     QVERIFY(AppCoreTestHelper::waitForThread(thread, isFinished, 30000 * AppCoreTestHelper::getTimeoutFactor()));
     QCOMPARE(result, pdf::PDFAppInstanceClient::Result::Delivered);
-    QCOMPARE(openSpy.count(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(openSpy.count(), 1, 10000 * AppCoreTestHelper::getTimeoutFactor());
     QCOMPARE(openSpy[0][0].value<pdf::PDFAppInstanceRequest>(), request);
 
     // The owner of the server was checked (Windows: the process of the pipe, Linux:
@@ -994,7 +1457,7 @@ void AppCoreTest::instanceInProcess()
     });
     QVERIFY(AppCoreTestHelper::waitForThread(raiseThread, isFinished, 30000 * AppCoreTestHelper::getTimeoutFactor()));
     QVERIFY2(result == pdf::PDFAppInstanceClient::Result::Delivered, qPrintable(raiseError));
-    QCOMPARE(openSpy.count(), 2);
+    QTRY_COMPARE_WITH_TIMEOUT(openSpy.count(), 2, 10000 * AppCoreTestHelper::getTimeoutFactor());
     QVERIFY(openSpy[1][0].value<pdf::PDFAppInstanceRequest>().files.isEmpty());
 
     // The connections are closed after the reply
@@ -1015,7 +1478,7 @@ void AppCoreTest::instanceMalformedMessages_data()
     QTest::newRow("oversized payload") << pdf::PDFAppInstanceProtocol::createFrame(QByteArray(pdf::PDFAppInstanceProtocol::MAXIMUM_MESSAGE_SIZE + 10, 'a'));
     QTest::newRow("not json") << pdf::PDFAppInstanceProtocol::createFrame("not json");
     QTest::newRow("wrong version") << pdf::PDFAppInstanceProtocol::createFrame("{\"version\": 99, \"files\": []}");
-    QTest::newRow("relative path") << pdf::PDFAppInstanceProtocol::createFrame("{\"version\": 1, \"files\": [\"a.pdf\"]}");
+    QTest::newRow("relative path") << pdf::PDFAppInstanceProtocol::createFrame("{\"version\": 2, \"files\": [\"a.pdf\"]}");
 }
 
 void AppCoreTest::instanceMalformedMessages()
@@ -1063,7 +1526,7 @@ void AppCoreTest::instanceStalledMessage()
     std::atomic<bool> isFinished = false;
     std::thread thread([&]()
     {
-        AppCoreTestHelper::sendRaw(serverName, pdf::PDFAppInstanceProtocol::createFrame("{\"version\": 1, \"files\": []}").left(12), 3000 * AppCoreTestHelper::getTimeoutFactor());
+        AppCoreTestHelper::sendRaw(serverName, pdf::PDFAppInstanceProtocol::createFrame("{\"version\": 2, \"files\": []}").left(12), 3000 * AppCoreTestHelper::getTimeoutFactor());
         isFinished = true;
     });
     QVERIFY(AppCoreTestHelper::waitForThread(thread, isFinished, 60000 * AppCoreTestHelper::getTimeoutFactor()));
@@ -1208,6 +1671,148 @@ void AppCoreTest::instanceDeletedFromSlot()
     QVERIFY(AppCoreTestHelper::waitForThread(thread, isFinished, 30000 * AppCoreTestHelper::getTimeoutFactor()));
     QCOMPARE(result, pdf::PDFAppInstanceClient::Result::Delivered);
     QTRY_VERIFY(!server);
+}
+
+void AppCoreTest::instanceRequestGivenUp()
+{
+    // The event loop of the running instance is blocked longer than the starting process waits: that process starts
+    // by itself with its files, so the request, which the server reads afterwards, must not open them a second time
+    const int factor = AppCoreTestHelper::getTimeoutFactor();
+    const QString serverName = AppCoreTestHelper::createServerName(QStringLiteral("givenup"));
+    pdf::PDFAppInstanceServer server;
+    QVERIFY(server.listen(serverName));
+    QSignalSpy openSpy(&server, &pdf::PDFAppInstanceServer::openRequested);
+    QSignalSpy refusedSpy(&server, &pdf::PDFAppInstanceServer::requestRefused);
+
+    pdf::PDFAppInstanceRequest request;
+    request.files << m_existingFile;
+    pdf::PDFAppInstanceClient::Result result = pdf::PDFAppInstanceClient::Result::Delivered;
+    std::thread thread([&]()
+    {
+        result = pdf::PDFAppInstanceClient::send(serverName, request, 300, nullptr);
+    });
+    // No event of the server is processed
+    thread.join();
+    QCOMPARE(result, pdf::PDFAppInstanceClient::Result::Failed);
+
+    // The connection is accepted and ends, nothing is opened
+    QTest::qWait(300);
+    QTRY_COMPARE_WITH_TIMEOUT(server.getConnectionCount(), 0, 10000 * factor);
+    QCOMPARE(openSpy.count(), 0);
+    QCOMPARE(refusedSpy.count(), 0);
+
+    // The process ends between the acknowledgment and its confirmation: it has not got the answer
+    QLocalSocket silent;
+    silent.connectToServer(serverName);
+    QVERIFY(silent.waitForConnected(5000 * factor));
+    silent.write(pdf::PDFAppInstanceProtocol::createFrame(pdf::PDFAppInstanceProtocol::encodeRequest(request)));
+    silent.flush();
+    bool ok = false;
+    QString error;
+    QVERIFY(AppCoreTestHelper::readReply(silent, 10000 * factor, &ok, &error));
+    QVERIFY(ok);
+    QTest::qWait(100);
+    QCOMPARE(openSpy.count(), 0);
+    silent.abort();
+    QTRY_COMPARE_WITH_TIMEOUT(server.getConnectionCount(), 0, 10000 * factor);
+    QCOMPARE(openSpy.count(), 0);
+
+    // The server receives the next request
+    std::atomic<bool> isFinished = false;
+    std::thread nextThread([&]()
+    {
+        result = pdf::PDFAppInstanceClient::send(serverName, request, 10000 * factor, nullptr);
+        isFinished = true;
+    });
+    QVERIFY(AppCoreTestHelper::waitForThread(nextThread, isFinished, 30000 * factor));
+    QCOMPARE(result, pdf::PDFAppInstanceClient::Result::Delivered);
+    QTRY_COMPARE_WITH_TIMEOUT(openSpy.count(), 1, 10000 * factor);
+}
+
+void AppCoreTest::instanceConfirmation()
+{
+    QVERIFY(pdf::PDFAppInstanceProtocol::isConfirmation(pdf::PDFAppInstanceProtocol::encodeConfirmation()));
+    QVERIFY(!pdf::PDFAppInstanceProtocol::isConfirmation(QByteArray()));
+    QVERIFY(!pdf::PDFAppInstanceProtocol::isConfirmation("not json"));
+    QVERIFY(!pdf::PDFAppInstanceProtocol::isConfirmation("{\"version\": 2, \"confirmed\": false}"));
+    QVERIFY(!pdf::PDFAppInstanceProtocol::isConfirmation("{\"version\": 99, \"confirmed\": true}"));
+
+    const int factor = AppCoreTestHelper::getTimeoutFactor();
+    pdf::PDFAppInstanceRequest request;
+    request.files << m_existingFile;
+    const QByteArray message = pdf::PDFAppInstanceProtocol::createFrame(pdf::PDFAppInstanceProtocol::encodeRequest(request));
+    bool ok = false;
+    QString error;
+
+    // The quitting starts between the acknowledgment and the confirmation: the process of the request ends, because its
+    // files were taken, so the request waits for the answer of the user and it is opened, when the quitting is canceled
+    {
+        const QString serverName = AppCoreTestHelper::createServerName(QStringLiteral("confirmed"));
+        pdf::PDFAppInstanceServer server;
+        QVERIFY(server.listen(serverName));
+        QSignalSpy openSpy(&server, &pdf::PDFAppInstanceServer::openRequested);
+        QLocalSocket socket;
+        socket.connectToServer(serverName);
+        QVERIFY(socket.waitForConnected(5000 * factor));
+        socket.write(message);
+        socket.flush();
+        QVERIFY(AppCoreTestHelper::readReply(socket, 10000 * factor, &ok, &error));
+        QVERIFY(ok);
+
+        server.suspend();
+        QCOMPARE(server.getHeldRequestCount(), 0);
+        AppCoreTestHelper::confirm(socket);
+        QTRY_COMPARE_WITH_TIMEOUT(server.getHeldRequestCount(), 1, 10000 * factor);
+        QTest::qWait(100);
+        QCOMPARE(openSpy.count(), 0);
+
+        server.resume(5000 * factor, &error);
+        QCOMPARE(openSpy.count(), 1);
+        QCOMPARE(openSpy.at(0).at(0).value<pdf::PDFAppInstanceRequest>(), request);
+        QCOMPARE(server.getHeldRequestCount(), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(server.isListening(), 10000 * factor);
+        QTRY_COMPARE_WITH_TIMEOUT(server.getConnectionCount(), 0, 10000 * factor);
+    }
+
+    // The quitting is accepted between the acknowledgment and the confirmation: the end of the connection says it, so the
+    // process, which confirms too late, starts by itself
+    {
+        const QString serverName = AppCoreTestHelper::createServerName(QStringLiteral("late"));
+        pdf::PDFAppInstanceServer server;
+        QVERIFY(server.listen(serverName));
+        QSignalSpy openSpy(&server, &pdf::PDFAppInstanceServer::openRequested);
+        QLocalSocket socket;
+        socket.connectToServer(serverName);
+        QVERIFY(socket.waitForConnected(5000 * factor));
+        socket.write(message);
+        socket.flush();
+        QVERIFY(AppCoreTestHelper::readReply(socket, 10000 * factor, &ok, &error));
+        QVERIFY(ok);
+
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Request of another instance refused.*quitting"));
+        server.quit();
+        QTRY_COMPARE_WITH_TIMEOUT(socket.state(), QLocalSocket::UnconnectedState, 10000 * factor);
+        QTRY_COMPARE_WITH_TIMEOUT(server.getConnectionCount(), 0, 10000 * factor);
+        QCOMPARE(openSpy.count(), 0);
+    }
+
+    // A process, which neither confirms nor closes, does not hold the connection for ever
+    {
+        const QString serverName = AppCoreTestHelper::createServerName(QStringLiteral("unconfirmed"));
+        pdf::PDFAppInstanceServer server;
+        server.setReadTimeout(200);
+        QVERIFY(server.listen(serverName));
+        QSignalSpy openSpy(&server, &pdf::PDFAppInstanceServer::openRequested);
+        QLocalSocket socket;
+        socket.connectToServer(serverName);
+        QVERIFY(socket.waitForConnected(5000 * factor));
+        socket.write(message);
+        socket.flush();
+        QVERIFY(AppCoreTestHelper::readReply(socket, 10000 * factor, &ok, &error));
+        QVERIFY(ok);
+        QTRY_COMPARE_WITH_TIMEOUT(server.getConnectionCount(), 0, 10000 * factor);
+        QCOMPARE(openSpy.count(), 0);
+    }
 }
 
 void AppCoreTest::guardCrossProcess()
@@ -1376,14 +1981,15 @@ void AppCoreTest::suspendAndResume()
     // window; the server listens again - at once, or when its last connection has
     // closed (on Windows the open instance of the pipe holds the name)
     first.resume(5000 * factor, &error);
-    QCOMPARE(firstSpy.count(), 1);
-    QCOMPARE(firstSpy.at(0).at(0).value<pdf::PDFAppInstanceRequest>().page, 2);
     QCOMPARE(first.getHeldRequestCount(), 0);
     bool ok = false;
     QString replyError;
     QVERIFY(AppCoreTestHelper::readReply(pending, 10000 * factor, &ok, &replyError));
     QVERIFY(ok);
-    pending.abort();
+    QCOMPARE(firstSpy.count(), 0);
+    AppCoreTestHelper::confirm(pending);
+    QTRY_COMPARE_WITH_TIMEOUT(firstSpy.count(), 1, 10000 * factor);
+    QCOMPARE(firstSpy.at(0).at(0).value<pdf::PDFAppInstanceRequest>().page, 2);
     QTRY_COMPARE_WITH_TIMEOUT(first.getConnectionCount(), 0, 10000 * factor);
     QTRY_VERIFY_WITH_TIMEOUT(first.isListening(), 10000 * factor);
     QVERIFY(!first.isSuspended());
@@ -1421,7 +2027,7 @@ void AppCoreTest::suspendAndResume()
     });
     QVERIFY(AppCoreTestHelper::waitForThread(thread, isFinished, 30000 * factor));
     QCOMPARE(result, pdf::PDFAppInstanceClient::Result::Delivered);
-    QCOMPARE(firstSpy.count(), 2);
+    QTRY_COMPARE_WITH_TIMEOUT(firstSpy.count(), 2, 10000 * factor);
 
     // Defensive cases
     pdf::PDFAppInstanceServer neverListened;
@@ -1596,11 +2202,11 @@ void AppCoreTest::suspendResumeDetails()
 
         // Canceled again: the held request is opened, the server listens again
         first.resume(5000 * factor, &error);
-        QCOMPARE(openSpy.count(), 1);
         bool ok = false;
         QVERIFY(AppCoreTestHelper::readReply(pending, 10000 * factor, &ok, &error));
         QVERIFY(ok);
-        pending.abort();
+        AppCoreTestHelper::confirm(pending);
+        QTRY_COMPARE_WITH_TIMEOUT(openSpy.count(), 1, 10000 * factor);
         QTRY_VERIFY_WITH_TIMEOUT(first.isListening(), 10000 * factor);
     }
 
@@ -1630,7 +2236,19 @@ void AppCoreTest::suspendResumeDetails()
             ++opened;
             server.suspend();
         });
-        QVERIFY(!server.resume(5000 * factor, &error));
+        QSignalSpy openSpy(&server, &pdf::PDFAppInstanceServer::openRequested);
+        server.resume(5000 * factor, &error);
+        for (QLocalSocket* socket : { &a, &b })
+        {
+            bool ok = false;
+            QVERIFY(AppCoreTestHelper::readReply(*socket, 10000 * factor, &ok, &error));
+            QVERIFY(ok);
+        }
+        AppCoreTestHelper::confirm(a);
+        AppCoreTestHelper::confirm(b);
+        QTRY_COMPARE_WITH_TIMEOUT(opened, 1, 10000 * factor);
+        QTRY_COMPARE_WITH_TIMEOUT(server.getHeldRequestCount(), 1, 10000 * factor);
+        QTest::qWait(100);
         QCOMPARE(opened, 1);
         QCOMPARE(server.getHeldRequestCount(), 1);
         QVERIFY(!server.isListening());
@@ -1639,15 +2257,14 @@ void AppCoreTest::suspendResumeDetails()
 
         server.resume(5000 * factor, &error);
         QCOMPARE(opened, 1);
+        QCOMPARE(openSpy.count(), 2);
         QCOMPARE(server.getHeldRequestCount(), 0);
-        a.abort();
-        b.abort();
         QTRY_VERIFY_WITH_TIMEOUT(server.isListening(), 10000 * factor);
     }
 
     // A held request is refused before its process gives up (the client waits the
-    // read timeout from its connection): an acknowledgment after it would open the
-    // files twice - in this window and in the process, which has started by itself
+    // read timeout from its connection), so the process does not wait to the end of
+    // its time limit
     {
         const int readTimeout = 2000 * factor;
         const QString serverName = AppCoreTestHelper::createServerName(QStringLiteral("margin"));
@@ -1776,7 +2393,7 @@ void AppCoreTest::instanceBusyPipe()
     });
     QVERIFY(AppCoreTestHelper::waitForThread(thread, isFinished, 30000 * factor));
     QCOMPARE(delivered, pdf::PDFAppInstanceClient::Result::Delivered);
-    QCOMPARE(openSpy.count(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(openSpy.count(), 1, 10000 * factor);
 
 #if defined(Q_OS_WIN)
     // A live server, whose instances of the pipe are all taken, creates a new one
@@ -1888,12 +2505,12 @@ void AppCoreTest::resumeWhileLocked()
     QVERIFY(!server.resume(retryLimit, &error));
     qInfo("resume with the lock held and a held request: %lld ms", timer.elapsed());
     QVERIFY2(timer.elapsed() < 500 * factor, qPrintable(QStringLiteral("resume took %1 ms").arg(timer.elapsed())));
-    QCOMPARE(openSpy.count(), 1);
-    QCOMPARE(openSpy.at(0).at(0).value<pdf::PDFAppInstanceRequest>().page, 4);
     bool ok = false;
     QVERIFY(AppCoreTestHelper::readReply(pending, 10000 * factor, &ok, &error));
     QVERIFY(ok);
-    pending.abort();
+    AppCoreTestHelper::confirm(pending);
+    QTRY_COMPARE_WITH_TIMEOUT(openSpy.count(), 1, 10000 * factor);
+    QCOMPARE(openSpy.at(0).at(0).value<pdf::PDFAppInstanceRequest>().page, 4);
     QTRY_COMPARE_WITH_TIMEOUT(server.getConnectionCount(), 0, 10000 * factor);
     QTest::qWait(3 * retryInterval);
     QVERIFY(!server.isListening());
@@ -1929,7 +2546,7 @@ void AppCoreTest::resumeWhileLocked()
     });
     QVERIFY(AppCoreTestHelper::waitForThread(thread, isFinished, 30000 * factor));
     QCOMPARE(result, pdf::PDFAppInstanceClient::Result::Delivered);
-    QCOMPARE(openSpy.count(), 2);
+    QTRY_COMPARE_WITH_TIMEOUT(openSpy.count(), 2, 10000 * factor);
 
     // The quitting is accepted during the attempts: the server never listens again
     server.suspend();
@@ -3168,6 +3785,190 @@ void AppCoreTest::executablePortable()
 
     // Nothing on the disk
     QVERIFY(!QDir(dataDirectory).exists());
+}
+
+void AppCoreTest::executableInformation_data()
+{
+    QTest::addColumn<QStringList>("arguments");
+    QTest::addColumn<QStringList>("texts");
+
+    const QString version = QStringLiteral("PDF4QT ") + QStringLiteral(PDF4QT_PROJECT_VERSION);
+    const QStringList options = { QStringLiteral("--page <n>"), QStringLiteral("--compare <original> <revised>"), QStringLiteral("--config <folder>") };
+    QTest::newRow("--version") << QStringList({ "--version" }) << QStringList({ version });
+    QTest::newRow("-v") << QStringList({ "missing.pdf", "-v" }) << QStringList({ version });
+    QTest::newRow("--help") << QStringList({ "--help" }) << options;
+    QTest::newRow("-h") << QStringList({ "-h" }) << options;
+    QTest::newRow("-?") << QStringList({ "-?" }) << options;
+    QTest::newRow("--config") << QStringList({ "--config", "information-profile", "--version" }) << QStringList({ version });
+}
+
+void AppCoreTest::executableInformation()
+{
+    QFETCH(QStringList, arguments);
+    QFETCH(QStringList, texts);
+
+    const QString executable = AppCoreTestHelper::getExecutablePath();
+    if (!QFile::exists(executable))
+    {
+        QSKIP("PDF4QT executable is not built");
+    }
+
+    // The platform plugin does not exist: a program, which needs a screen, would end with an error
+    const int factor = AppCoreTestHelper::getTimeoutFactor();
+    const QString dataDirectory = m_directory.filePath(QStringLiteral("informationdata"));
+    QProcessEnvironment environment = AppCoreTestHelper::createEnvironment(dataDirectory, 60000);
+    environment.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("no-such-platform"));
+
+    QProcess process;
+    process.setProcessEnvironment(environment);
+    process.setWorkingDirectory(m_directory.path());
+    process.start(executable, arguments);
+    QVERIFY(process.state() == QProcess::NotRunning || process.waitForFinished(60000 * factor));
+    QCOMPARE(process.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(process.exitCode(), 0);
+
+    const QString output = QString::fromUtf8(process.readAllStandardOutput());
+    for (const QString& text : texts)
+    {
+        QVERIFY2(output.contains(text), qPrintable(output));
+    }
+    if (texts.size() == 1)
+    {
+        QCOMPARE(output.trimmed(), texts.front());
+    }
+
+    // No folder, no database, no log
+    QVERIFY(!QFileInfo::exists(dataDirectory));
+    QVERIFY(!QFileInfo::exists(m_directory.filePath(QStringLiteral("information-profile"))));
+}
+
+void AppCoreTest::executableDataDirectory()
+{
+    const QString executable = AppCoreTestHelper::getExecutablePath();
+    if (!QFile::exists(executable))
+    {
+        QSKIP("PDF4QT executable is not built");
+    }
+
+    // A folder relative to the working directory of the caller wins over the variable
+    const int factor = AppCoreTestHelper::getTimeoutFactor();
+    const QString variableDirectory = m_directory.filePath(QStringLiteral("variabledata"));
+    const QString optionDirectory = m_directory.filePath(QString::fromUtf8("option/Профиль"));
+    QProcess process;
+    process.setProcessEnvironment(AppCoreTestHelper::createEnvironment(variableDirectory, 1500 * factor));
+    process.setWorkingDirectory(m_directory.path());
+    process.start(executable, { QStringLiteral("--config"), QString::fromUtf8("option/Профиль") });
+    QVERIFY(process.state() == QProcess::NotRunning || process.waitForFinished(60000 * factor));
+    QCOMPARE(process.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(process.exitCode(), 0);
+
+    QVERIFY(QFile::exists(QDir(optionDirectory).filePath(QStringLiteral("pdf4qt-%1.db").arg(pdf::PDFDatabaseSchema::getCurrentVersion()))));
+    QVERIFY(QFileInfo(QDir(optionDirectory).filePath(QStringLiteral("logs"))).isDir());
+    QVERIFY(!QFileInfo::exists(variableDirectory));
+
+    // The portable mode writes nothing, also with the folder
+    const QString portableDirectory = m_directory.filePath(QStringLiteral("option-portable"));
+    process.start(executable, { QStringLiteral("--portable"), QStringLiteral("--config=option-portable") });
+    QVERIFY(process.state() == QProcess::NotRunning || process.waitForFinished(60000 * factor));
+    QCOMPARE(process.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(process.exitCode(), 0);
+    QVERIFY(!QFileInfo::exists(portableDirectory));
+    QVERIFY(!QFileInfo::exists(variableDirectory));
+}
+
+void AppCoreTest::executableDataDirectoryErrors_data()
+{
+    QTest::addColumn<QStringList>("arguments");
+    QTest::addColumn<QString>("text");
+
+    QTest::newRow("file") << QStringList({ "--config", "existing.pdf" }) << "existing.pdf";
+    QTest::newRow("below a file") << QStringList({ "--config=existing.pdf/profile" }) << "profile";
+    QTest::newRow("no value") << QStringList({ "--config" }) << "--config";
+    QTest::newRow("empty") << QStringList({ "-c", "", "existing.pdf" }) << "-c";
+}
+
+void AppCoreTest::executableDataDirectoryErrors()
+{
+    QFETCH(QStringList, arguments);
+    QFETCH(QString, text);
+
+    const QString executable = AppCoreTestHelper::getExecutablePath();
+    if (!QFile::exists(executable))
+    {
+        QSKIP("PDF4QT executable is not built");
+    }
+
+    // The message, the exit code 1 and nothing written: the folder of the variable (as the normal one) is not used
+    const int factor = AppCoreTestHelper::getTimeoutFactor();
+    const QString dataDirectory = m_directory.filePath(QStringLiteral("errordata"));
+    QProcess process;
+    process.setProcessEnvironment(AppCoreTestHelper::createEnvironment(dataDirectory, 1500 * factor));
+    process.setWorkingDirectory(m_directory.path());
+    process.start(executable, arguments);
+    QVERIFY(process.state() == QProcess::NotRunning || process.waitForFinished(60000 * factor));
+    QCOMPARE(process.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(process.exitCode(), 1);
+    const QString output = QString::fromUtf8(process.readAllStandardError());
+    QVERIFY2(output.contains(text), qPrintable(output));
+    QVERIFY(!QFileInfo::exists(dataDirectory));
+}
+
+void AppCoreTest::executableProfiles()
+{
+    // A file of one profile is never opened by the window of another one, the same profile gets it
+    const QString executable = AppCoreTestHelper::getExecutablePath();
+    if (!QFile::exists(executable))
+    {
+        QSKIP("PDF4QT executable is not built");
+    }
+
+    const int factor = AppCoreTestHelper::getTimeoutFactor();
+    const QString firstDirectory = m_directory.filePath(QStringLiteral("profile1"));
+    const QString secondDirectory = m_directory.filePath(QStringLiteral("profile2"));
+    const QString variableDirectory = m_directory.filePath(QStringLiteral("profile0"));
+    const QByteArray forwardedText = "Files were passed to the running instance";
+    const QByteArray requestedText = "Open requested by another process";
+
+    QString firstName;
+    {
+        AppCoreTestHelper::DataDirectoryGuard guard;
+        qunsetenv("PDF4QT_APP_INSTANCE_NAME");
+        QVERIFY(!pdf::PDFAppPaths::setDataDirectory(firstDirectory, true));
+        firstName = pdf::PDFAppInstanceGuard::getServerName();
+    }
+
+    QProcess first;
+    first.setProcessEnvironment(AppCoreTestHelper::createEnvironment(variableDirectory, 12000 * factor));
+    first.setWorkingDirectory(m_directory.path());
+    first.start(executable, { QStringLiteral("--config"), QStringLiteral("profile1") });
+    QVERIFY(first.waitForStarted(30000 * factor));
+    QVERIFY(AppCoreTestHelper::waitForServer(firstName, 30000 * factor));
+
+    // Another profile opens its file itself
+    QProcess second;
+    second.setProcessEnvironment(AppCoreTestHelper::createEnvironment(variableDirectory, 1500 * factor));
+    second.setWorkingDirectory(m_directory.path());
+    second.start(executable, { QStringLiteral("--config"), QStringLiteral("profile2"), QStringLiteral("existing.pdf") });
+    QVERIFY(second.state() == QProcess::NotRunning || second.waitForFinished(60000 * factor));
+    QCOMPARE(second.exitCode(), 0);
+    QVERIFY(!AppCoreTestHelper::readLogs(secondDirectory).contains(forwardedText));
+    QVERIFY(QFileInfo::exists(secondDirectory));
+
+    // The same profile, written in another way, hands its file over
+    QCOMPARE(first.state(), QProcess::Running);
+    QProcess third;
+    third.setProcessEnvironment(AppCoreTestHelper::createEnvironment(variableDirectory, 1500 * factor));
+    third.setWorkingDirectory(m_directory.path());
+    third.start(executable, { QStringLiteral("--config=folder/../profile1/"), QStringLiteral("existing.pdf") });
+    QVERIFY(third.state() == QProcess::NotRunning || third.waitForFinished(60000 * factor));
+    QCOMPARE(third.exitCode(), 0);
+
+    QVERIFY(first.state() == QProcess::NotRunning || first.waitForFinished(60000 * factor));
+    QCOMPARE(first.exitCode(), 0);
+    const QByteArray logs = AppCoreTestHelper::readLogs(firstDirectory);
+    QCOMPARE(logs.count(forwardedText), 1);
+    QCOMPARE(logs.count(requestedText), 1);
+    QVERIFY(!QFileInfo::exists(variableDirectory));
 }
 
 /// X11 messages of the activation recorded instead of being sent to the X server

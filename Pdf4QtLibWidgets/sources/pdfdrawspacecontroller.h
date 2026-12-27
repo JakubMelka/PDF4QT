@@ -141,6 +141,12 @@ public:
     /// any page on the screen will fit this bounding box, regardless of mode (single/two columns, etc.).
     QSizeF getReferenceBoundingBox() const;
 
+    /// Returns the size (in millimeters), which the zoom modes fit, when the page is shown: the size of the page,
+    /// in the layouts of two pages (and two columns) the size of its whole pair with the gap between the pages.
+    /// A page alone in its pair (a cover, the last page) counts as a pair of two such pages, so it has the same
+    /// zoom as its neighbors. Returns invalid size, if the page is not in the layout.
+    QSizeF getFitSize(PDFInteger pageIndex) const;
+
     /// Returns page rotation
     PageRotation getPageRotation() const { return m_pageRotation; }
 

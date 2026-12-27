@@ -250,6 +250,12 @@ public:
     /// "A4 · 210 × 297 mm", "216 × 279 mm" (a named size of Blank PDF in either orientation)
     static QString getSizeText(const QSizeF& sizeInPoints, bool withName);
 
+    /// The size in whole millimeters, as getSizeText shows it (invalid for an unknown size)
+    static QSize getSizeInMillimeters(const QSizeF& sizeInPoints);
+
+    /// The name of a named size in one of its orientations ("A4"), empty for another size
+    static QString getSizeName(const QSizeF& sizeInPoints);
+
     /// "Portrait", "Landscape", "Square"
     static QString getOrientationText(const QSizeF& size);
 

@@ -599,7 +599,7 @@ void AppSettingsTest::hostileStoredValues()
 
     QVERIFY(fixture.openSettings(QStringLiteral("general")));
     QCOMPARE(fixture.findRow(QStringLiteral("color-scheme"))->getControl()->getShownValue(), QVariant(QStringLiteral("auto")));
-    QCOMPARE(fixture.findRow(QStringLiteral("language"))->getControl()->getShownValue(), QVariant(QStringLiteral("en")));
+    QCOMPARE(fixture.findRow(QStringLiteral("language"))->getControl()->getShownValue(), QVariant(pdf::PDFSettingValues::languageAuto()));
     QVERIFY(!fixture.findRow(QStringLiteral("language"))->getControl()->isNotAvailableShown());
 
     QVERIFY(fixture.openSettings(QStringLiteral("editing")));
@@ -833,10 +833,10 @@ void AppSettingsTest::restoreDefaultsDialog()
 
 void AppSettingsTest::documentPanelRow()
 {
-    // Settings › Viewing, the panel of /PageMode (owner 2026-12-24): on at first; its effect on the documents is
-    // tested by UnitTestsAppDocumentPanels (documentPanelSetting)
+    // Settings › Viewing, the first view stored in a document: on at first; its effect on the documents is tested by
+    // UnitTestsAppDocumentPanels (documentPanelSetting) and UnitTestsAppDocumentView (initialViewPrecedence)
     const QString key = pdf::PDFSettingKeys::viewingUseDocumentPanel();
-    const QString anchor = QStringLiteral("open-the-panel-that-the-document-asks-for");
+    const QString anchor = QStringLiteral("open-a-document-the-way-its-author-chose");
     pdftest::AppSettingsFixture fixture;
     QVERIFY(fixture.settings().getBool(key));
     pdf::PDFAppSettingsPage* page = fixture.openSettings(QStringLiteral("viewing"), anchor);
@@ -844,8 +844,8 @@ void AppSettingsTest::documentPanelRow()
     pdf::PDFAppSettingRow* row = fixture.findRow(anchor);
     QVERIFY(row && row->isVisible());
     QVERIFY(row->isHighlighted());
-    QCOMPARE(row->getTitle(), QStringLiteral("Open the panel that the document asks for"));
-    QCOMPARE(row->getDescription(), QStringLiteral("For example the outline. When off, a document opened for the first time shows Thumbnails."));
+    QCOMPARE(row->getTitle(), QStringLiteral("Open a document the way its author chose"));
+    QCOMPARE(row->getDescription(), QStringLiteral("The panel, the page, the zoom and the page layout of a document opened for the first time"));
     QCOMPARE(row->getControl()->getShownValue(), QVariant(true));
     fixture.screenshot(QStringLiteral("settings-document-panel-light"));
     pdf::PDFThemeManager::getInstance()->setScheme(pdf::PDFThemeColors::Scheme::Dark);
@@ -862,7 +862,7 @@ void AppSettingsTest::documentPanelRow()
     QVERIFY(page->openRestoreDefaultsDialog());
     pdf::PDFAppRestoreDefaultsDialog* dialog = page->getRestoreDialog();
     QCOMPARE(dialog->getFacts()->getRowCount(), 1);
-    QCOMPARE(dialog->getFacts()->getKey(0), QStringLiteral("Open the panel that the document asks for"));
+    QCOMPARE(dialog->getFacts()->getKey(0), QStringLiteral("Open a document the way its author chose"));
     QCOMPARE(dialog->getFacts()->getValue(0), QString::fromUtf8("Off → On"));
     QTest::mouseClick(dialog->getRestoreButton(), Qt::LeftButton);
     fixture.settle();
@@ -870,7 +870,7 @@ void AppSettingsTest::documentPanelRow()
     QTRY_COMPARE(fixture.findRow(anchor)->getControl()->getShownValue(), QVariant(true));
 
     // The search of Settings finds it by its title, its note and its keywords
-    for (const QString& query : { QStringLiteral("document asks for"), QStringLiteral("outline"), QStringLiteral("page mode"), QStringLiteral("sidebar") })
+    for (const QString& query : { QStringLiteral("author chose"), QStringLiteral("outline"), QStringLiteral("page layout"), QStringLiteral("page mode"), QStringLiteral("sidebar") })
     {
         page = fixture.openFilter(query);
         QVERIFY(page);

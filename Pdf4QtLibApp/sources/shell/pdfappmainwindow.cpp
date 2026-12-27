@@ -2113,6 +2113,9 @@ void PDFAppMainWindow::openDocument(const PDFAppOpenRequest& request, std::vecto
     QPointer<PDFAppDocumentTab> tab(documentTab);
     connectDocumentTab(documentTab);
 
+    // The caller or the restored tab says, what is shown: the first view of the author is not used
+    documentTab->setInitialViewUsed(page == 0 && request.fallbackPage <= 0 && request.sessionId == 0 && request.tabIndex < 0);
+
     // A tab opened at its former place (Reopen Closed Tab) replaces nothing
     QPointer<PDFAppTab> emptyTab = replacedTab && request.tabIndex < 0 ? *replacedTab : nullptr;
     const int emptyTabIndex = emptyTab ? findTabIndex(emptyTab->getId()) : -1;

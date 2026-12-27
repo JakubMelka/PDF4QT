@@ -22,12 +22,23 @@
 
 #include "pdfappaboutinfo.h"
 #include "pdfappcontext.h"
+#include "pdfappocrengine.h"
 #include "pdfappworkspace.h"
 #include "pdfupdatechecker.h"
 #include "pdfwhatsnew.h"
 
+#include "pdfocrconfiguration.h"
+#include "pdfocrmodelmanager.h"
+
+#include "config.h"
+
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QStringDecoder>
 #include <QSysInfo>
 #include <QtEndian>
 
@@ -45,6 +56,13 @@ public:
 
     /// Resource of the bundled monospaced font JetBrains Mono (owner decision Q5 of step 7)
     static constexpr const char* JETBRAINS_MONO_RESOURCE = ":/pdf4qtfluent/fonts/JetBrainsMono-Regular.ttf";
+
+    /// Licenses of the bundled fonts, a part of the same resources
+    static constexpr const char* INTER_LICENSE_RESOURCE = ":/pdf4qtfluent/fonts/Inter-LICENSE.txt";
+    static constexpr const char* JETBRAINS_MONO_LICENSE_RESOURCE = ":/pdf4qtfluent/fonts/JetBrainsMono-LICENSE.txt";
+
+    /// Length of the version of the language models: the first digits of the commit, from which they come
+    static constexpr int COMMIT_LENGTH = 10;
 
     /// Version of a font of the resources from its name table (empty, when it cannot be read)
     static QString readResourceFontVersion(const char* resource)
@@ -321,6 +339,7 @@ std::vector<PDFAppThirdPartyLibrary> PDFAppAboutInfo::getLibraries()
     inter.purpose = tr("Font of the user interface");
     inter.license = QStringLiteral("OFL-1.1");
     inter.homepage = QUrl(QStringLiteral("https://rsms.me/inter/"));
+    inter.licenseFile = QString::fromLatin1(PDFAppAboutInfoHelper::INTER_LICENSE_RESOURCE);
     libraries.push_back(inter);
 
     PDFAppThirdPartyLibrary jetBrainsMono;
@@ -329,6 +348,7 @@ std::vector<PDFAppThirdPartyLibrary> PDFAppAboutInfo::getLibraries()
     jetBrainsMono.purpose = tr("Monospaced font of addresses, commands and code");
     jetBrainsMono.license = QStringLiteral("OFL-1.1");
     jetBrainsMono.homepage = QUrl(QStringLiteral("https://github.com/JetBrains/JetBrainsMono"));
+    jetBrainsMono.licenseFile = QString::fromLatin1(PDFAppAboutInfoHelper::JETBRAINS_MONO_LICENSE_RESOURCE);
     libraries.push_back(jetBrainsMono);
 
     // The metrics of the 14 standard fonts of PDF are data of Pdf4QtLibCore (afm.qrc, with their license file;
@@ -339,8 +359,124 @@ std::vector<PDFAppThirdPartyLibrary> PDFAppAboutInfo::getLibraries()
     standardFontMetrics.purpose = tr("Glyph widths of the 14 standard fonts of PDF");
     standardFontMetrics.license = QStringLiteral("APAFML");
     standardFontMetrics.homepage = QUrl(QStringLiteral("https://download.macromedia.com/pub/developer/opentype/tech-notes/Core14_AFMs.zip"));
+    standardFontMetrics.licenseFile = QDir(getLicenseDirectory()).filePath(QStringLiteral("Adobe_Core14_AFM_license.txt"));
     libraries.push_back(standardFontMetrics);
+
+    if (PDFAppOcrEngine::isBuiltIn())
+    {
+        // The license texts are installed with the data of the text recognition
+        const QString ocrDirectory = PDFOCRModelManager::getDefaultBuiltInDirectory();
+        const QDir licenseDirectory(QDir(ocrDirectory).filePath(QStringLiteral("licenses")));
+
+        PDFAppThirdPartyLibrary tesseract;
+        tesseract.name = QStringLiteral("Tesseract OCR");
+        tesseract.version = PDFAppOcrEngine::getTesseractVersion();
+        tesseract.purpose = tr("Text recognition");
+        tesseract.license = QStringLiteral("Apache-2.0");
+        tesseract.homepage = QUrl(QStringLiteral("https://github.com/tesseract-ocr/tesseract"));
+        tesseract.licenseFile = licenseDirectory.filePath(QStringLiteral("Tesseract_LICENSE.txt"));
+        libraries.push_back(tesseract);
+
+        PDFAppThirdPartyLibrary leptonica;
+        leptonica.name = QStringLiteral("Leptonica");
+        leptonica.version = PDFAppOcrEngine::getLeptonicaVersion();
+        leptonica.purpose = tr("Image processing of the text recognition");
+        leptonica.license = QStringLiteral("BSD-2-Clause");
+        leptonica.homepage = QUrl(QStringLiteral("https://github.com/DanBloomberg/leptonica"));
+        leptonica.licenseFile = licenseDirectory.filePath(QStringLiteral("Leptonica_license.txt"));
+        libraries.push_back(leptonica);
+
+        for (const PDFAppThirdPartyLibrary& models : getLanguageModels(ocrDirectory))
+        {
+            libraries.push_back(models);
+        }
+    }
     return libraries;
+}
+
+std::vector<PDFAppThirdPartyLibrary> PDFAppAboutInfo::getLanguageModels(const QString& ocrDirectory)
+{
+    std::vector<PDFAppThirdPartyLibrary> libraries;
+    for (const PDFOCRModelProfile profile : PDFOCRConfiguration::getProfiles())
+    {
+        const QDir profileDirectory(QDir(ocrDirectory).filePath(QStringLiteral("tesseract/") + PDFOCRConfiguration::getProfileIdentifier(profile)));
+        QFile file(profileDirectory.filePath(QStringLiteral("manifest.json")));
+        if (!file.open(QFile::ReadOnly) || file.size() > MAXIMUM_MANIFEST_SIZE)
+        {
+            continue;
+        }
+
+        const QJsonObject manifest = QJsonDocument::fromJson(file.read(MAXIMUM_MANIFEST_SIZE)).object();
+        const QJsonArray models = manifest.value(QStringLiteral("models")).toArray();
+        if (models.isEmpty())
+        {
+            continue;
+        }
+
+        PDFAppThirdPartyLibrary library;
+        library.name = tr("Tesseract models (%1)").arg(PDFOCRConfiguration::getProfileName(profile));
+        const int count = int(models.size());
+        library.purpose = count == 1 ? tr("%Ln built-in language of the text recognition", nullptr, count) : tr("%Ln built-in languages of the text recognition", nullptr, count);
+        library.license = manifest.value(QStringLiteral("license")).toString(QStringLiteral("Apache-2.0"));
+
+        // The models of a set come from one commit of one repository
+        const QJsonObject model = models.first().toObject();
+        library.version = model.value(QStringLiteral("version")).toString().left(PDFAppAboutInfoHelper::COMMIT_LENGTH);
+        library.homepage = QUrl(model.value(QStringLiteral("source")).toString(), QUrl::StrictMode);
+        if (library.homepage.scheme() != QLatin1String("https"))
+        {
+            library.homepage = QUrl(QStringLiteral("https://github.com/tesseract-ocr"));
+        }
+
+        // The license of the models is not the license of the engine; only a file beside the manifest
+        const QString licenseFile = QFileInfo(manifest.value(QStringLiteral("licenseFile")).toString()).fileName();
+        library.licenseFile = licenseFile.isEmpty() ? QDir(ocrDirectory).filePath(QStringLiteral("licenses/tessdata_LICENSE.txt")) : profileDirectory.filePath(licenseFile);
+        libraries.push_back(library);
+    }
+    return libraries;
+}
+
+QString PDFAppAboutInfo::getLicenseDirectory()
+{
+    return QDir::cleanPath(QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(QStringLiteral(PDF4QT_LICENSES_RELATIVE_PATH)));
+}
+
+QString PDFAppAboutInfo::readLicense(const PDFAppThirdPartyLibrary& library, QString* error)
+{
+    if (library.licenseFile.isEmpty())
+    {
+        *error = tr("The text of this license is not a part of the installation.");
+        return QString();
+    }
+
+    const QString filePath = QDir::toNativeSeparators(library.licenseFile);
+    const QFileInfo fileInfo(library.licenseFile);
+    if (!fileInfo.isFile())
+    {
+        *error = tr("The text of this license is missing in the installation: %1").arg(filePath);
+        return QString();
+    }
+
+    QFile file(library.licenseFile);
+    if (fileInfo.size() > MAXIMUM_LICENSE_SIZE || !file.open(QFile::ReadOnly))
+    {
+        *error = tr("The text of this license cannot be read: %1").arg(filePath);
+        return QString();
+    }
+
+    const QByteArray data = file.read(MAXIMUM_LICENSE_SIZE);
+    QStringDecoder decoder(QStringDecoder::Utf8);
+    QString text = decoder(data);
+    if (decoder.hasError())
+    {
+        text = QString::fromLatin1(data);
+    }
+    if (text.trimmed().isEmpty())
+    {
+        *error = tr("The text of this license cannot be read: %1").arg(filePath);
+        return QString();
+    }
+    return text;
 }
 
 QString PDFAppAboutInfo::getFontVersion(const QByteArray& fontData)

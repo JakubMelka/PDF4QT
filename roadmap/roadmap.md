@@ -8,8 +8,8 @@ What is planned for PDF4QT: the work that remains before the release of the unif
 
 | Priority | Task | What it brings | State | Depends on |
 | --- | --- | --- | --- | --- |
-| P1 | [Final checks of all tools](#final-checks) | Memory and thread checks on Windows and Linux, manual testing on real systems | Planned | - |
-| P1 | [Removal of the old applications](#removal-of-the-old-applications) | One application instead of Editor, Viewer, PageMaster, Diff and LaunchPad | Planned | Final checks |
+| P1 | [Final checks of all tools](#final-checks) | Memory and thread checks on Windows and Linux, manual testing on real systems | Planned | Removal of the old applications |
+| P1 | [Removal of the old applications](#removal-of-the-old-applications) | One application instead of Editor, Viewer, PageMaster, Diff and LaunchPad | In progress | - |
 | P1 | Security fixes ([SECURITY_TODO.md](SECURITY_TODO.md)) | Protection against damaged and hostile documents | Planned, some fixed | Removal of the old applications |
 | P1 | [Installers and file types](#installers-and-file-types) | Packages for Windows and Linux, association of the file types | Planned | Removal of the old applications |
 | P1 | [Texts, help and videos](#texts-help-and-videos) | Consistent texts, ready to be translated, and real videos in place of the samples | Planned | - |
@@ -21,6 +21,7 @@ What is planned for PDF4QT: the work that remains before the release of the unif
 | P2 - P3 | [New tools](#new-tools) | Watermark, header and footer, flattening, forms, PDF/A, conversions and more | Proposals | - |
 | P2 | [Batch processing](#functions-across-the-tools) | One tool over many files or a folder | Proposal | - |
 | P3 | [Barcodes](#6-barcodes) | Reading and creating barcodes and QR codes | Planned | - |
+| P3 | [Version for macOS](#7-version-for-macos) | PDF4QT on the third desktop system | Trial build first | Release for Windows and Linux |
 | P3 | [PaddleOCR](#4-paddleocr) | A second recognition engine, mainly for Asian scripts and difficult pictures | Trial first | - |
 
 The chapters below say what each part should bring, where the project stands today and what has to be decided first.
@@ -29,7 +30,7 @@ The chapters below say what each part should bring, where the project stands tod
 
 ### Final checks
 
-They run once over the final sources, after the last tool is finished. How to run them is in [arch/checks.md](../arch/checks.md).
+They run once over the final sources, after the removal of the old applications and the cleaning of the libraries. How to run them is in [arch/checks.md](../arch/checks.md).
 
 | Task | What to do, what to look out for | Priority |
 | --- | --- | --- |
@@ -69,9 +70,9 @@ The order matters: first the texts, then the update of the translations ([Transl
 
 ### Removal of the old applications
 
-It begins only when all tools of the unified application are finished. Order:
+All tools of the unified application are finished. Order:
 
-1. **Check of completeness:** every function of Editor, Viewer, PageMaster and Diff has its place in the unified application; what is missing is decided before the removal.
+1. **Check of completeness:** every function of Editor, Viewer, PageMaster and Diff has its place in the unified application; what is missing is decided before the removal. *Done 2026-12-26: 544 functions compared, nothing prevents the removal. The small gaps are added before it, the others are in [Known defects and small tasks](#known-defects-and-small-tasks). Not taken over: files `.pagemaster`, bookmarks exported by the old Viewer, `--theme-light` / `--theme-dark` and the old default shortcuts. The release notes say it.*
 2. **One separate commit** removes the applications Editor, Viewer, PageMaster, Diff and LaunchPad, the library `Pdf4QtLibGui`, the plugins (`Pdf4QtEditorPlugins`, `PDFPlugin`) and what belongs to them: CMake targets, desktop files, installers, CI, documentation. The core, `Pdf4QtLibWidgets` and `PdfTool` stay.
 3. **Cleaning of `Pdf4QtLibWidgets`:** the places marked `TODO(remove-old-apps)`, among them `PDFWidgetAnnotationManager::showSelectionMenu` and `showUnselectableAnnotationMenu`, which show a menu by `exec()` and are used only by the old applications. Then the deferred deletion ([arch/conventions.md](../arch/conventions.md)) also in this library, in place of its own lifetime guards. This changes the ownership of objects, so the lifetime tests and the memory checks run again after it.
 4. **[SECURITY_TODO.md](SECURITY_TODO.md):** the items that concern only the old applications get the status *removed with the old applications*. They are not deleted.
@@ -86,6 +87,7 @@ Today the packages contain only the old applications; `PDF4QT` runs from the bui
 | Task | What to do | Priority |
 | --- | --- | --- |
 | Packages | Windows installer (WiX), Flatpak and AppImage with the unified application. Installation beside an older version, removal of the application, signing by [Release_Process.txt](../Release_Process.txt). | P1 |
+| License texts | The dialog *Third-party notices* reads the license texts installed with the program, but only those of the text recognition and of the Adobe font metrics are installed. Six others are ready in `3rdparty_licenses`; the rest (Qt among them) is to be added, and all of them go to every package. | P1 |
 | Association of files | `.pdf`, `.pdfasm` (an assembly of *Manage Pages*) and `.ocrproj` (a project of *Recognize Text*). Windows: `MultiSelectModel=Player`, so that more selected files start one process. Linux: `%F` in the desktop file and MIME types of the two own formats. Verify that each of them opens by a double click. | P1 |
 | Identity of the application | `Pdf4QtApp/main.cpp` sets neither `QGuiApplication::setDesktopFileName` nor the icon of the window, and the executable has no icon resource on Windows. Without them the taskbar and the dock do not connect the window with its launcher. | P1 |
 
@@ -101,7 +103,7 @@ Today the packages contain only the old applications; `PDF4QT` runs from the bui
 
 **Goal:** a new or changed text of the application gets into every language by a repeatable process, not by a manual effort before a release.
 
-**Today:** ten languages in `translations/*.ts`. The files are updated by the target `PDF4QT_lupdate` and built by `release_translations`, both started by hand. A large part of the texts has no translation, and the texts of the new application have not been processed yet. The user guide and What's New are Markdown files in English; the application can already load translated versions of both.
+**Today:** eleven languages in `translations/*.ts`. The files are updated by the target `PDF4QT_lupdate` and built by `release_translations`, both started by hand. A large part of the texts has no translation, and the texts of the new application have not been processed yet. The user guide and What's New are Markdown files in English; the application can already load translated versions of both.
 
 **Scope**
 
@@ -111,7 +113,7 @@ Today the packages contain only the old applications; `PDF4QT` runs from the bui
 - Automatic checks: placeholders (`%1`, `%Ln`), plural forms, keyboard mnemonics, HTML tags, length of the texts of buttons.
 - A report of the completeness of each language, and a rule from which level a language is offered to the users.
 - The English plural forms, which come from `PDF4QT_en.ts` as well. Until that file is updated, new texts with `%Ln` show "1 files".
-- The order of the update and the removal of the old applications: `PDF4QT_lupdate` runs with `-no-obsolete`, so the first run after the removal drops the translations of the old applications, also those that could be used again for the same texts of the new one. Keep them as a translation memory first.
+- **All translations are made anew** (decided 2026-12-26). The present files hold translations of the old applications and a part of them is by a machine without a review, so they are not taken over: every language starts from an empty `.ts` file, made after the removal of the old applications. `PDF4QT_lupdate` alone is not enough for it, because it keeps the texts of the remaining classes and offers translations of the same texts elsewhere.
 
 **Before the first run:** the tasks of the chapter [Texts, help and videos](#texts-help-and-videos).
 
@@ -241,6 +243,31 @@ Today the packages contain only the old applications; `PDF4QT` runs from the bui
 - Safety: a link read from a code is only text until the user opens it, and it goes through the same rules as the links of the document.
 
 **First step:** reading and creating as two simple functions; the series and the use in other tools after that.
+
+### 7. Version for macOS
+
+**Goal:** the unified application on macOS, with the behavior its users expect.
+
+**Today:** nothing has ever been built there. Qt and all libraries support the system, and the code already counts with it in many places (folders, keyboard, buttons of the window, opening of a file from Finder). All of this comes from reading the code.
+
+| Part | What to do | Effort |
+| --- | --- | --- |
+| Build | The parallel algorithms of the standard library (`std::execution`: `pdfvisitor.h`, `pdfexecutionpolicy.h`) are not offered by the compiler of Apple by default; the few places need another way. A job in CI. | Low |
+| Fonts | The search for substitute fonts uses fontconfig on every system but Windows (`pdffont.cpp`). Use Core Text, otherwise some documents are shown with another font. | Medium |
+| Look and behavior | Menu bar of the system, closing of windows, full screen, gestures of the trackpad, sending by e-mail. It cannot be checked without a real computer. | Medium |
+| Certificates | Connection to Keychain. Certificates from files are enough for the first version. | Medium |
+| Scanning | *Scan to PDF* needs a third backend (ImageCaptureCore), without any window of the system. The application can be built without scanning, so the first version may do without it. | Medium to high |
+| Package | An application bundle in a disk image, signed and notarized by Apple, for Apple silicon and possibly for Intel too. | Medium |
+
+**First step:** a trial build with the tests in CI, which offers macOS. It needs no computer of Apple and shows the real extent.
+
+**To decide after it**
+
+- Purchase of a computer for the testing and of the yearly Apple Developer account. Without a signature the system blocks the application.
+- Who will test it and report defects: a third system is a permanent work, not a single task.
+- The oldest supported version of macOS (given mostly by Qt) and whether Intel is supported.
+
+**Done when** the application installs from a signed package, the tests pass in CI, and the manual testing has been done on a real computer.
 
 ## New tools
 
@@ -414,6 +441,17 @@ Wide lines, the spacing of glyphs and the decoding of images are in [High-qualit
 | **Own colors for reading are lost.** A preset overwrites the two colors of the user, and *Custom...* does not return them. Store them separately. | `pdfappsettingssection_colormodes.cpp` | P3 |
 | **Custom properties.** *Properties* changes the existing custom properties of a document but cannot add a new one. | `pdfappdocumentpropertiespage.cpp` | P3 |
 | **Settings.** Separate the built-in, system and own profiles in the lists of color profiles. The import of a backup checks a large file twice in the main thread (seconds for 128 MB). The list of the watched security settings is in two places. The page *Storage* reads its files at every show, and the focus can jump away from *Delete...*. | `pdfappsettingssection_colormanagement.cpp`, `pdfappsettingssection_storage.cpp`, `pdfdatabase.cpp` | P3 |
+| **Printing on Linux** has no duplex, no more pages on a sheet, no properties of the printer and no print to a PDF file; the old applications had them by the dialog of Qt. Before the release for Linux. | `pdfappprint*` | P1 |
+| **Clicked links.** A destination `/FitR` only goes to the page and does not fit its rectangle, `/XYZ null null null` may scroll to the middle of the page, and a link to a missing page goes to page 1. Destinations written as `<< /D [...] >>` in the old dictionary `/Dests` are not read (ISO 32000-2, 12.3.2.4). | `PDFDrawWidgetProxy::goToDestination`, `PDFCatalog` | P2 |
+| **Fit width with pages of different widths** in the continuous layout may keep the zoom of the previous page. | `pdfdrawspacecontroller.cpp` | P3 |
+| **Shortcuts of tools.** No tool can get a keyboard shortcut, nor can *Settings* and *Manage Certificates*. The old applications allowed it for every action. | `pdfappcommand.cpp`, `pdfappsettingssection_shortcuts.cpp` | P2 |
+| **Scale of a renamed document.** *Measure* finds the remembered scale by the path and the identifier of the document together, so a renamed or moved file loses it. Look for the identifier alone, when the path is not known. | `PDFMeasureScaleRepository::findDocumentScale` | P2 |
+| **Annotations:** opacity of more annotations at once, *Replace Attached File...* of a file attachment and the cloudy border of shapes. The first two have their functions in the library. | properties of annotations | P3 |
+| ***Manage Pages*:** export of the selected part only, a command that makes one group of each file, *Crop* with the choice of the box and a preview, pixel size of a picture and the content of a group in *Properties*, dropping of a picture from a browser. Sorting by a column in *Details* moves the items one by one and may be slow with tens of thousands of pages (not measured). | `pdfappmanagecanvas.cpp`, `pdfdocumentassembly.cpp` | P3 |
+| **Certificate of a signature.** The panel *Signatures* shows only the name, the kind of the key and the end of the validity. Open the complete details, which *Manage Certificates* already has. | `pdfappdocumentsignatures.cpp`, `PDFAppCertificateDetails` | P3 |
+| **Unsupported requirements.** A document with `/Requirements` that the application does not support opens without a notice. | catalog of the document | P3 |
+| **Magnifier** is at most 400 px wide, the old one was up to 2,000 px. | `pdfappdocumentview.cpp` | P3 |
+| **Progress on the taskbar button** of Windows, as the old applications had. | `PDFAppMainWindow` | P3 |
 | **Thumbnails** use the common pool of threads, so opening, saving and the tools wait for them. Give them their own pool, when a measurement shows that it can be felt. | `pdfappdocumentpanels_thumbnails.cpp` | P3 |
 
 ### Assistant (MCP)
@@ -455,8 +493,8 @@ Wide lines, the spacing of glyphs and the decoding of images are in [High-qualit
 Before the release:
 
 1. The **object streams**, which change how every file is written and repaired.
-2. **Final checks** and the start of the manual testing.
-3. **Removal of the old applications**, then the **security fixes**, so that nothing is fixed in a code that goes away.
+2. **Removal of the old applications** with the cleaning of the libraries, then the **security fixes**, so that nothing is fixed in a code that goes away.
+3. **Final checks** and the start of the manual testing.
 4. **Texts**, then the **Translation pipeline**: every release without it leaves more texts untranslated.
 5. **Installers and file types**, a beta, the release.
 
@@ -467,3 +505,4 @@ After it:
 3. **The most wanted tools:** watermark, header and footer and flattening need the least new code; forms, PDF/A and the office formats are projects of their own.
 4. **Barcodes**, a self-contained topic that can be done at any time.
 5. **PaddleOCR** after the trial has shown whether it is worth it.
+6. **macOS**: the trial build can be done any time after the release, the rest after its result.

@@ -3,7 +3,7 @@ title: Sign by Hand
 category: tools
 order: 43
 summary: Draw your signature, text and marks on the pages.
-keywords: sign by hand, sign with a pen, sign a contract by hand, handwritten signature, draw signature, my signature, signature image, picture of a signature, initials, add a date, type my name, freehand, check mark, cross, fill in a form without fields, svg signature
+keywords: sign by hand, sign with a pen, sign a contract by hand, handwritten signature, draw signature, my signature, signature image, picture of a signature, scanned signature, photo of a signature, png signature, initials, add a date, type my name, freehand, check mark, cross, fill in a form without fields, svg signature
 related: /tools/protect.sign-by-hand, /tools/protect.sign, /help/forms, /help/tools
 ---
 Sign by Hand draws your signature on a page, as with a pen on paper. You can also type your name and the date, insert a picture of your signature, and put check marks and crosses into a form that has no fields.
@@ -30,14 +30,14 @@ Hold the pointer over a button of the toolbar to read its name. Each element is 
 | --- | --- |
 | **Text label** | Click one corner of the place for the text, then click the opposite corner. Type the text and press **Enter**, or click outside. **Esc** throws the text away |
 | **Freehand curve** | Hold the mouse button and draw. The button stays on, so you can draw more strokes; each stroke is one element. **Esc** ends it |
-| **SVG image…** | Choose the file with the picture of your signature, then click two opposite corners of its place |
+| **Image…** | Choose the file with the picture of your signature, then click two opposite corners of its place. The picture keeps its proportions |
 | **Accept mark** (a check mark), **Reject mark** (a cross) | Click two opposite corners. The marks are always black |
 | **Dot** | Click once. Its size is the **Pen width** |
 | **Shapes**: **Rectangle**, **Rounded rectangle**, **Line**, **Horizontal line**, **Vertical line** | Click the first corner or end, then the opposite one |
 
 Click both corners, do not drag from one to the other. A click with the right button cancels a corner you clicked by mistake. After one element the tool is finished; click its button again for the next one.
 
-A picture must be an SVG file of at most 4 MB that does not refer to other files. A photo or a scan (PNG, JPEG) cannot be inserted here.
+A picture can be a photo or a scan – a PNG, JPEG, BMP, TIFF or WebP file of at most 32 MB – or a drawing in an SVG file of at most 4 MB that does not refer to other files. A PNG with a transparent background is the best choice: the page stays visible around the signature. A photo on white paper covers what is below it. The hidden data of a photo, such as the place it was taken, are not put into the document.
 
 ### Change what you have drawn
 
@@ -77,6 +77,6 @@ The settings of the text appear after you click **Text label** or select a text.
 | --- | --- |
 | **Apply to Pages** is gray | Nothing is drawn yet |
 | Nothing appears after a drag | The element needs two clicks. Click the opposite corner |
-| **The SVG image cannot be used** | The dialog says why. The file is not an SVG image, it is larger than 4 MB, or it refers to other files |
+| **The image cannot be used** | The dialog says why. The file is not a picture, it is damaged or too large, or it is an SVG file that refers to other files |
 | **Discard the drawing?** | You are leaving the tool and the drawing is not applied yet. **Keep Drawing** returns to it, **Discard Drawing** throws it away |
 | **Owner password for …** | The author does not allow changes. See [The document does not allow it](/help/tools#the-document-does-not-allow-it) |

@@ -11,7 +11,7 @@ Compare finds the differences between two versions of a document: changed text, 
 ### Step by step
 
 1. Open [Tools](/tools) in the sidebar of the Home tab and click **Compare**. Or press **Ctrl+K** and type *compare*. Under **Choose documents**, click two open documents or add files by **Add files…**, then click **Open Compare with 2 Documents**. The first document is the **Original** (the older version), the second one is the **Revised** (the newer version). Compare opens in its own tab.
-2. If a document is still missing, choose it in the tab: drop a PDF onto the card **Original** or **Revised**, click **Choose File…**, or click one of the **OPEN TABS**.
+2. If a document is still missing, choose it in the tab: drop a PDF onto the card **Original** or **Revised**, click **Choose File…**, or click one of the **OPEN TABS**. You can start with either of the two.
 3. Look at **Documents** at the right. Are the two documents the wrong way around? Click **Swap**. Do you want to compare only some pages? Type them in **Pages**, for example `1-10, 15`.
 4. Click **Compare** (F5). **Stop** ends a long comparison without a result.
 5. The differences are listed at the left, grouped by pages, for example *Text 'Q3' replaced by 'Q4'*. Click one to see it on the page, or press **F6** for the next one and **Shift+F6** for the previous one.
@@ -108,7 +108,7 @@ When you close Compare after you have chosen other documents, it asks *Discard t
 
 ### Command line
 
-`PDF4QT --compare original.pdf revised.pdf` opens Compare and starts the comparison. `pdftool diff original.pdf revised.pdf` writes the list of the differences without a window.
+`PDF4QT --compare original.pdf revised.pdf` opens Compare and starts the comparison. A program that waits for the end of the comparison, for example `git difftool`, needs `PDF4QT --new-window --compare original.pdf revised.pdf`: without `--new-window` a running PDF4QT takes the files over and the command ends at once. `pdftool diff original.pdf revised.pdf` writes the list of the differences without a window.
 
 ### Assistants
 

@@ -25,10 +25,13 @@
 #include "pdfappinstance.h"
 #include "pdfapplog.h"
 #include "pdfapppaths.h"
+#include "pdfappstartupmessage.h"
+#include "pdfapptranslator.h"
 #include "pdfappwindowfactory.h"
 #include "pdfupdatechecker.h"
 
 #include "pdfdeferreddeletion.h"
+#include "pdfsettingdefinitions.h"
 #include "pdfutils.h"
 #include "pdfwidgetstyle.h"
 
@@ -38,6 +41,55 @@
 #include <QWidget>
 
 #include <memory>
+#include <optional>
+
+/// Parts of the start of the application
+class PDFAppMain
+{
+public:
+    PDFAppMain() = delete;
+
+    static void setApplicationProperties()
+    {
+        QCoreApplication::setOrganizationName(QStringLiteral("MelkaJ"));
+        QCoreApplication::setApplicationName(QStringLiteral("PDF4QT"));
+        QCoreApplication::setApplicationVersion(QStringLiteral(PDF4QT_PROJECT_VERSION));
+
+        // The first use of the system locale is made here, before any thread of the application starts
+        pdf::PDFSysUtils::prepareSystemLocale();
+    }
+
+    /// Writes the answer to --help or --version. No screen is needed and nothing of the
+    /// application is touched - neither the settings, so the text is in the language of the
+    /// system. \returns false, when the options are not given, or when a window has to show it.
+    static bool writeInformation(int argc, char* argv[])
+    {
+        if (!pdf::PDFAppCommandLine::hasInformationArgument(argc, argv))
+        {
+            return false;
+        }
+
+        QCoreApplication application(argc, argv);
+        setApplicationProperties();
+        const pdf::PDFAppCommandLine commandLine = pdf::PDFAppCommandLine::parse(QCoreApplication::arguments(), QDir::currentPath());
+        if (!commandLine.isInformationRequested())
+        {
+            return false;
+        }
+
+        pdf::PDFAppTranslator translator;
+        translator.setLanguage(pdf::PDFSettingValues::languageAuto());
+        return pdf::PDFAppStartupMessage::write(commandLine.getInformationText(QCoreApplication::applicationVersion()), pdf::PDFAppStartupMessage::Kind::Information);
+    }
+
+    /// Shows the text in a window of its own until the user closes it
+    static void showMessage(QApplication* application, const QString& text, pdf::PDFAppStartupMessage::Kind kind)
+    {
+        QApplication::setStyle(new pdf::PDFWidgetStyle());
+        pdf::PDFAppStartupMessage::createWindow(text, kind)->show();
+        application->exec();
+    }
+};
 
 int main(int argc, char* argv[])
 {
@@ -45,17 +97,46 @@ int main(int argc, char* argv[])
     // the platform plugin consumes it (X11) - it is forwarded with the files
     const QString activationToken = pdf::PDFAppActivation::readStartupToken();
 
+    if (PDFAppMain::writeInformation(argc, argv))
+    {
+        return 0;
+    }
+
     QApplication application(argc, argv);
-
-    QCoreApplication::setOrganizationName(QStringLiteral("MelkaJ"));
-    QCoreApplication::setApplicationName(QStringLiteral("PDF4QT"));
-    QCoreApplication::setApplicationVersion(QStringLiteral(PDF4QT_PROJECT_VERSION));
-
-    // The first use of the system locale is made here, before any thread of the application starts
-    pdf::PDFSysUtils::prepareSystemLocale();
+    PDFAppMain::setApplicationProperties();
 
     // Invalid arguments are shown in the window, never a crash
     const pdf::PDFAppCommandLine commandLine = pdf::PDFAppCommandLine::parse(QCoreApplication::arguments(), QDir::currentPath());
+
+    // The messages before the settings are open: in the language of the system
+    if (commandLine.isInformationRequested())
+    {
+        pdf::PDFAppTranslator translator;
+        translator.setLanguage(pdf::PDFSettingValues::languageAuto());
+        PDFAppMain::showMessage(&application, commandLine.getInformationText(QCoreApplication::applicationVersion()), pdf::PDFAppStartupMessage::Kind::Information);
+        return 0;
+    }
+
+    // --config: the folder of the data before anything reads its path. When it cannot be used,
+    // the application ends - it never continues with the settings of the normal folder.
+    std::optional<pdf::PDFAppCommandLineError> dataDirectoryError = commandLine.getDataDirectoryError();
+    if (!dataDirectoryError && !commandLine.getDataDirectory().isEmpty())
+    {
+        dataDirectoryError = pdf::PDFAppPaths::setDataDirectory(commandLine.getDataDirectory(), commandLine.isPortable());
+    }
+    if (dataDirectoryError)
+    {
+        pdf::PDFAppTranslator translator;
+        translator.setLanguage(pdf::PDFSettingValues::languageAuto());
+        const QString message = dataDirectoryError->getMessage();
+        const bool isWritten = pdf::PDFAppStartupMessage::write(message, pdf::PDFAppStartupMessage::Kind::Error);
+        const QString platform = QGuiApplication::platformName();
+        if (!isWritten && platform != QLatin1String("offscreen") && platform != QLatin1String("minimal"))
+        {
+            PDFAppMain::showMessage(&application, message, pdf::PDFAppStartupMessage::Kind::Error);
+        }
+        return 1;
+    }
 
     pdf::PDFAppLogOptions logOptions;
     logOptions.directory = pdf::PDFAppPaths::getLogDirectory();

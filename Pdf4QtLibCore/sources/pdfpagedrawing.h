@@ -29,11 +29,13 @@
 #include <QByteArray>
 #include <QColor>
 #include <QCoreApplication>
+#include <QImage>
 #include <QJsonArray>
 #include <QMetaType>
 #include <QPointF>
 #include <QRectF>
 #include <QString>
+#include <QStringList>
 
 #include <memory>
 #include <optional>
@@ -63,7 +65,8 @@ class PDFDocumentBuilder;
 /// Limits (plan 7.2, untrusted input of MCP and of a stored scene): at most MAXIMUM_ELEMENT_COUNT
 /// elements, MAXIMUM_POINT_COUNT points of all curves together, MAXIMUM_TEXT_LENGTH characters of a
 /// text, an SVG image at most MAXIMUM_SVG_SIZE bytes without external references (xlink:href only
-/// data:) and drawn with a limited size of its image.
+/// data:) and drawn with a limited size of its image, a picture at most MAXIMUM_IMAGE_SIZE bytes of a
+/// format of getImageFormat and PDFImagePageFactory::MAXIMUM_PIXEL_COUNT pixels by its header.
 ///
 /// Secrets: a drawing holds no secret (S6.2); its JSON (toJson) is safe in MCP, but a drawing of a
 /// signature is a sensitive value (PDFDocumentToolParameterDefinition::setSensitive, R6-19): it is
@@ -78,9 +81,10 @@ public:
     static constexpr int MAXIMUM_POINT_COUNT = 100000;
     static constexpr int MAXIMUM_TEXT_LENGTH = 4096;
     static constexpr qint64 MAXIMUM_SVG_SIZE = 4 * 1024 * 1024;
+    static constexpr qint64 MAXIMUM_IMAGE_SIZE = 32 * 1024 * 1024;
 
     /// Kind of an element (the tools of the old Signature plugin and of Figma 434:4951, 435:8619:
-    /// Text label, Freehand curve, SVG image, Accept mark, Reject mark, Dot; the shapes Rectangle,
+    /// Text label, Freehand curve, Image, Accept mark, Reject mark, Dot; the shapes Rectangle,
     /// Rounded rectangle, Horizontal / Vertical / free Line)
     enum class Kind
     {
@@ -92,7 +96,8 @@ public:
         Dot,                ///< A filled circle in \p rectangle
         AcceptMark,         ///< A check mark in \p rectangle
         RejectMark,         ///< A cross in \p rectangle
-        SvgImage            ///< \p svgData drawn into \p rectangle (never through MCP, Q6.7)
+        SvgImage,           ///< \p svgData drawn into \p rectangle with its aspect ratio (never through MCP, Q6.7)
+        Image               ///< The picture \p imageData drawn into \p rectangle with its aspect ratio (never through MCP, Q6.7)
     };
 
     /// Horizontal alignment of a text label
@@ -127,6 +132,7 @@ public:
         double cornerRadius = 0.0;          ///< Radius of a rounded rectangle
         QString text;                       ///< The text of a text label
         QByteArray svgData;                 ///< The bytes of an SVG image
+        QByteArray imageData;               ///< The bytes of the file of a picture (a format of getImageFormat)
         Style style;
 
         bool operator==(const Element&) const = default;
@@ -168,12 +174,14 @@ public:
     /// \param builder The builder of the document
     /// \param pageIndex The page, whose elements are written
     /// \param isOpaqueRequired No transparency is written (PDF/A-1)
-    /// \returns the reference of the form XObject, an invalid reference on a failure
+    /// \returns the reference of the form XObject, an invalid reference on a failure (also of a picture, which
+    ///          cannot be decoded)
     PDFObjectReference createFormXObject(PDFDocumentBuilder* builder, PDFInteger pageIndex, bool isOpaqueRequired) const;
 
     /// Appends the elements of every page to the content of its page (Sign by Hand, the old Sign
     /// Electronically): PDFPageContentStreamBuilder::Mode::PlaceAfter, wrapped in q … Q, so the
-    /// graphics state of the page does not change; an SVG image as a form XObject
+    /// graphics state of the page does not change; an SVG image as paths, a picture as an image XObject
+    /// (ISO 32000-2, 8.9.5) of its own pixels, its alpha channel as /SMask, a JPEG with its bytes unchanged
     /// \param builder The builder of the document
     /// \param errorMessage Translated reason of a failure (a page without a valid media box, R6-17)
     /// \returns false on a failure (nothing is half written: the caller drops the builder)
@@ -182,13 +190,28 @@ public:
     /// The JSON of the elements for MCP (the parameter elements of Sign by Hand, Q6.7): an array of
     /// objects { "kind", "page" (from 1), "rect" [x, y, width, height] or "points" [[x, y], ...],
     /// "text", "style" { "penColor" "#rrggbb", "penWidth", "fillColor", "fontSize", "alignment",
-    /// "angle" } }; an SVG image is never in it
+    /// "angle" } }; an SVG image or a picture is never in it
     QJsonArray toJson() const;
 
     /// A drawing of the JSON of toJson, read strictly (an unknown key, a wrong type, a value out of
-    /// its range, a kind svg-image - Q6.7 -, more than the limits: std::nullopt and the translated
+    /// its range, a kind svg-image or image - Q6.7 -, more than the limits: std::nullopt and the translated
     /// reason). The pages are not checked against a document here (isValid).
     static std::optional<PDFPageDrawing> fromJson(const QJsonArray& json, QString* errorMessage);
+
+    /// The format of a picture (Kind::Image) by the first bytes of its file, never by its name: "png",
+    /// "jpeg", "bmp", "tiff" or "webp"; empty for everything else. An SVG never has one of them, so it never
+    /// gets to the decoders of the pictures (the image plugin of Qt opens the files an SVG refers to).
+    static QByteArray getImageFormat(const QByteArray& data);
+
+    /// The suffixes of the files of the pictures this installation reads ("png", "jpg", ...), for a file dialog
+    static QStringList getImageSuffixes();
+
+    /// Decodes a picture for the screen: checked as isValid does it, the orientation of EXIF applied.
+    /// \param data The bytes of the file
+    /// \param maximumSide The longer side of a larger picture is made smaller to it (pixels)
+    /// \param errorMessage Translated reason of a failure
+    /// \returns a null image for a picture, which cannot be used
+    static QImage readImage(const QByteArray& data, int maximumSide, QString* errorMessage);
 
 private:
     struct Data

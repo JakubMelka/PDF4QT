@@ -326,6 +326,9 @@ void AppSettingsRenderingTest::viewingRowsApplyToView()
     pdf::PDFAppDocumentView* view = tab->getView();
     QVERIFY(fixture.openSettings(QStringLiteral("viewing")));
 
+    // Program default: a color mode recolors the annotations with the page
+    QVERIFY(view->getProxy()->getFeatures().testFlag(Feature::ColorAdjust_Annotations));
+
     // Each check box of Page display switches its feature of the renderer
     const std::pair<QString, Feature> features[] =
     {

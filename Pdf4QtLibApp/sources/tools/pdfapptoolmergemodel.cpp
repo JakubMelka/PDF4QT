@@ -838,20 +838,33 @@ bool PDFAppToolMergePageModel::isRowSelected(int row) const
 
 QString PDFAppToolMergePageModel::getSizeText(const QSizeF& sizeInPoints, bool withName)
 {
-    using Helper = PDFAppToolMergeModelHelper;
-
-    if (!sizeInPoints.isValid() || !std::isfinite(sizeInPoints.width()) || !std::isfinite(sizeInPoints.height()))
+    const QSize size = getSizeInMillimeters(sizeInPoints);
+    if (!size.isValid())
     {
         return QString();
     }
 
-    // Whole millimeters as the frames (210 × 297 mm; K25: Letter 216 × 279 mm)
-    const QString dimensions = tr("%1 × %2 mm").arg(PDFAppLocale::formatNumber(qRound64(Helper::getMillimeters(sizeInPoints.width()))),
-                                                    PDFAppLocale::formatNumber(qRound64(Helper::getMillimeters(sizeInPoints.height()))));
-    if (!withName)
+    const QString dimensions = tr("%1 × %2 mm").arg(PDFAppLocale::formatNumber(size.width()), PDFAppLocale::formatNumber(size.height()));
+    const QString name = withName ? getSizeName(sizeInPoints) : QString();
+    return name.isEmpty() ? dimensions : tr("%1 · %2").arg(name, dimensions);
+}
+
+QSize PDFAppToolMergePageModel::getSizeInMillimeters(const QSizeF& sizeInPoints)
+{
+    using Helper = PDFAppToolMergeModelHelper;
+
+    if (!sizeInPoints.isValid() || !std::isfinite(sizeInPoints.width()) || !std::isfinite(sizeInPoints.height()))
     {
-        return dimensions;
+        return QSize();
     }
+
+    // Whole millimeters as the frames (210 × 297 mm; K25: Letter 216 × 279 mm)
+    return QSize(qRound(Helper::getMillimeters(sizeInPoints.width())), qRound(Helper::getMillimeters(sizeInPoints.height())));
+}
+
+QString PDFAppToolMergePageModel::getSizeName(const QSizeF& sizeInPoints)
+{
+    using Helper = PDFAppToolMergeModelHelper;
 
     struct NamedSize
     {
@@ -876,11 +889,11 @@ QString PDFAppToolMergePageModel::getSizeText(const QSizeF& sizeInPoints, bool w
         {
             if (qAbs(oriented.width() - sizeInPoints.width()) <= Helper::NAMED_SIZE_TOLERANCE && qAbs(oriented.height() - sizeInPoints.height()) <= Helper::NAMED_SIZE_TOLERANCE)
             {
-                return tr("%1 · %2").arg(namedSize.name, dimensions);
+                return namedSize.name;
             }
         }
     }
-    return dimensions;
+    return QString();
 }
 
 QString PDFAppToolMergePageModel::getOrientationText(const QSizeF& size)

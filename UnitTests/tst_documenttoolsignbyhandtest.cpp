@@ -32,12 +32,20 @@
 #include "pdfdocumentwriter.h"
 #include "pdfdocmdppermissions.h"
 #include "pdfcatalog.h"
+#include "pdfcms.h"
+#include "pdffont.h"
+#include "pdfoptionalcontent.h"
+#include "pdfrenderer.h"
 
 #include "mergetestpdf.h"
 
 #include <QBuffer>
+#include <QCryptographicHash>
+#include <QImage>
+#include <QImageWriter>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPainter>
 #include <QtTest>
 
 class DocumentToolSignByHandTest : public QObject
@@ -55,6 +63,16 @@ private Q_SLOTS:
     void jsonStrict_data();
     void jsonStrict();
     void svgSafety();
+    void pictureSafety_data();
+    void pictureSafety();
+    void pictureKeepsAlphaAndRatio();
+    void pictureOfPhoto();
+    void pictureOpaque();
+    void svgKeepsRatio();
+    void marksKeepRatio_data();
+    void marksKeepRatio();
+    void pictureOpaqueOfCmyk();
+    void pictureLeavesImagesOfPage();
     void appendedAfterContent_data();
     void appendedAfterContent();
     void pageWithoutMediaBox();
@@ -72,6 +90,18 @@ private:
     static QByteArray write(const pdf::PDFDocument& document);
     static pdf::PDFDocument read(const QByteArray& data);
 
+    /// An element with the bytes of a picture in the rectangle of the page 1
+    static Drawing::Element createPicture(QRectF rectangle, const QByteArray& data);
+
+    /// The image coded by QImageWriter
+    static QByteArray encode(const QImage& image, const char* format);
+
+    /// The only image XObject of the resources
+    static pdf::PDFObject findImage(const pdf::PDFObjectStorage* storage, const pdf::PDFObject& resources);
+
+    /// The first page on white, one pixel is one point
+    static QImage render(const pdf::PDFDocument& document);
+
     /// The decoded streams of /Contents of the page in their order
     static QList<QByteArray> getContentStreams(const pdf::PDFDocument& document, size_t pageIndex);
 };
@@ -84,6 +114,60 @@ pdf::PDFPageDrawing::Element DocumentToolSignByHandTest::createRectangle(pdf::PD
     element.rectangle = rectangle;
     element.style.penWidth = penWidth;
     return element;
+}
+
+pdf::PDFPageDrawing::Element DocumentToolSignByHandTest::createPicture(QRectF rectangle, const QByteArray& data)
+{
+    Drawing::Element element;
+    element.kind = Drawing::Kind::Image;
+    element.rectangle = rectangle;
+    element.imageData = data;
+    return element;
+}
+
+QByteArray DocumentToolSignByHandTest::encode(const QImage& image, const char* format)
+{
+    QByteArray data;
+    QBuffer buffer(&data);
+    buffer.open(QIODevice::WriteOnly);
+    QImageWriter writer(&buffer, format);
+    writer.setQuality(100);
+    return writer.write(image) ? data : QByteArray();
+}
+
+pdf::PDFObject DocumentToolSignByHandTest::findImage(const pdf::PDFObjectStorage* storage, const pdf::PDFObject& resources)
+{
+    pdf::PDFObject image;
+    const pdf::PDFDictionary* dictionary = storage->getDictionaryFromObject(resources);
+    const pdf::PDFDictionary* xObjects = dictionary ? storage->getDictionaryFromObject(dictionary->get("XObject")) : nullptr;
+    int count = 0;
+    for (size_t i = 0; xObjects && i < xObjects->getCount(); ++i)
+    {
+        const pdf::PDFObject object = storage->getObject(xObjects->getValue(i));
+        if (object.isStream() && object.getStream()->getDictionary()->get("Subtype").getString() == "Image")
+        {
+            image = object;
+            ++count;
+        }
+    }
+    return count == 1 ? image : pdf::PDFObject();
+}
+
+QImage DocumentToolSignByHandTest::render(const pdf::PDFDocument& document)
+{
+    pdf::PDFDocument copy = document;
+    pdf::PDFCMSGeneric cms;
+    pdf::PDFFontCache fontCache(32, 32);
+    pdf::PDFOptionalContentActivity activity(&copy, pdf::OCUsage::View, nullptr);
+    fontCache.setDocument(pdf::PDFModifiedDocument(&copy, &activity));
+    pdf::PDFRenderer renderer(&copy, &fontCache, nullptr, &cms, &activity, pdf::PDFRenderer::Features(), pdf::PDFMeshQualitySettings());
+
+    QImage image(copy.getCatalog()->getPage(0)->getMediaBox().size().toSize(), QImage::Format_RGB32);
+    image.fill(Qt::white);
+    QPainter painter(&image);
+    renderer.render(&painter, QRectF(image.rect()), 0);
+    painter.end();
+    return image;
 }
 
 QByteArray DocumentToolSignByHandTest::write(const pdf::PDFDocument& document)
@@ -385,6 +469,306 @@ void DocumentToolSignByHandTest::svgSafety()
 
     image.svgData = QByteArray("<svg xmlns=\"http://www.w3.org/2000/svg\"><!--") + QByteArray(Drawing::MAXIMUM_SVG_SIZE, 'a') + QByteArray("--></svg>");
     QVERIFY(!Drawing({ image }).isValid(nullptr, &error));
+}
+
+void DocumentToolSignByHandTest::pictureSafety_data()
+{
+    QTest::addColumn<QByteArray>("data");
+    QTest::addColumn<QByteArray>("format");
+    QTest::addColumn<bool>("isValid");
+
+    QImage image(4, 2, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QTest::newRow("png") << encode(image, "png") << QByteArray("png") << true;
+    QTest::newRow("jpeg") << encode(image, "jpeg") << QByteArray("jpeg") << true;
+    QTest::newRow("bmp") << encode(image, "bmp") << QByteArray("bmp") << true;
+
+    // Everything else is refused by its bytes, above all an SVG: its image plugin opens the files it refers to
+    QTest::newRow("empty") << QByteArray() << QByteArray() << false;
+    QTest::newRow("svg") << QByteArray(R"(<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"><rect width="4" height="2"/></svg>)") << QByteArray() << false;
+    QTest::newRow("svgz") << QByteArray::fromHex("1f8b0800000000000000") << QByteArray() << false;
+    QTest::newRow("gif") << QByteArray::fromHex("47494638396101000100800000ffffff00000021f90400000000002c00000000010001000002024401003b") << QByteArray() << false;
+    QTest::newRow("pdf") << QByteArray("%PDF-1.7\n") << QByteArray() << false;
+    QTest::newRow("text") << QByteArray("A text, no image") << QByteArray() << false;
+    QTest::newRow("riff-without-webp") << QByteArray("RIFF\0\0\0\0WAVEfmt ", 16) << QByteArray() << false;
+
+    // The start of the file only
+    QTest::newRow("png-signature-only") << encode(image, "png").left(8) << QByteArray("png") << false;
+
+    // A header of 70 000 x 70 000 pixels without any pixel data (PNG, 11.2.2): refused before it is decoded
+    QTest::newRow("png-too-many-pixels") << QByteArray::fromHex("89504e470d0a1a0a0000000d4948445200011170000111700802000000b05ca39c") << QByteArray("png") << false;
+
+    QTest::newRow("bmp-too-large-file") << QByteArray("BM") + QByteArray(Drawing::MAXIMUM_IMAGE_SIZE, '\0') << QByteArray("bmp") << false;
+}
+
+void DocumentToolSignByHandTest::pictureSafety()
+{
+    QFETCH(QByteArray, data);
+    QFETCH(QByteArray, format);
+    QFETCH(bool, isValid);
+
+    QCOMPARE(Drawing::getImageFormat(data), format);
+    QString error;
+    QCOMPARE(Drawing({ createPicture(QRectF(0, 0, 50, 40), data) }).isValid(nullptr, &error), isValid);
+    QCOMPARE(error.isEmpty(), isValid);
+    QCOMPARE(Drawing::readImage(data, 100, &error).isNull(), !isValid);
+    QCOMPARE(error.isEmpty(), isValid);
+
+    // The data of a picture belong to a picture only, and the assistant never gets or gives one (Q6.7)
+    Drawing::Element rectangle = createRectangle(0, QRectF(10, 10, 20, 20), 1.0);
+    rectangle.imageData = data;
+    QCOMPARE(Drawing({ rectangle }).isValid(nullptr, &error), data.isEmpty());
+    QVERIFY(Drawing({ createPicture(QRectF(0, 0, 50, 40), data) }).toJson().isEmpty());
+    QVERIFY(!Drawing::fromJson(QJsonDocument::fromJson(R"([{"kind": "image", "page": 1, "rect": [0, 0, 10, 10]}])").array(), &error));
+}
+
+void DocumentToolSignByHandTest::pictureKeepsAlphaAndRatio()
+{
+    // ISO 32000-2, 8.9.5 and 11.6.5.3: a picture is an image XObject of its own pixels, its alpha channel the soft mask.
+    // The picture 4 x 2 lies in the middle of its box 40 x 80 as 40 x 20; an element drawn later covers it.
+    QImage image(4, 2, QImage::Format_ARGB32);
+    image.fill(QColor(0, 200, 0, 255));
+    image.setPixelColor(3, 0, QColor(0, 200, 0, 0));
+    image.setPixelColor(3, 1, QColor(0, 200, 0, 128));
+
+    pdf::PDFDocumentBuilder builder;
+    builder.appendPage(QRectF(0, 0, 100, 100));
+    Drawing::Element cover = createRectangle(0, QRectF(10, 40, 10, 10), 0.0);
+    cover.style.fillColor = Qt::black;
+    QString error;
+    QVERIFY2(Drawing({ createPicture(QRectF(10, 10, 40, 80), encode(image, "png")), cover }).appendToPages(&builder, &error), qPrintable(error));
+    const pdf::PDFDocument document = read(write(builder.build()));
+
+    const pdf::PDFObject object = findImage(&document.getStorage(), document.getCatalog()->getPage(0)->getResources());
+    QVERIFY(object.isStream());
+    const pdf::PDFDictionary* dictionary = object.getStream()->getDictionary();
+    QCOMPARE(dictionary->get("Width").getInteger(), pdf::PDFInteger(4));
+    QCOMPARE(dictionary->get("Height").getInteger(), pdf::PDFInteger(2));
+    const pdf::PDFObject mask = document.getObject(dictionary->get("SMask"));
+    QVERIFY(mask.isStream());
+    QCOMPARE(mask.getStream()->getDictionary()->get("Width").getInteger(), pdf::PDFInteger(4));
+
+    // The y axis of the page goes up: the picture is at y 40 to 60 on both sides of the middle of the box
+    const QImage page = render(document);
+    QCOMPARE(page.pixelColor(15, 45), QColor(0, 200, 0));
+    QCOMPARE(page.pixelColor(25, 55), QColor(0, 200, 0));
+    QCOMPARE(page.pixelColor(15, 55), QColor(Qt::black));
+    QCOMPARE(page.pixelColor(25, 37), QColor(Qt::white));
+    QCOMPARE(page.pixelColor(25, 63), QColor(Qt::white));
+    QCOMPARE(page.pixelColor(45, 44), QColor(Qt::white));
+    const QColor half = page.pixelColor(45, 56);
+    QVERIFY2(qAbs(half.red() - 127) <= 2 && qAbs(half.blue() - 127) <= 2 && half.green() > 220, qPrintable(half.name()));
+}
+
+void DocumentToolSignByHandTest::pictureOfPhoto()
+{
+    // A JPEG keeps its coding (7.4.8) without EXIF, whose orientation is applied: the stored picture 40 x 20 is red on the left
+    // and blue on the right; turned by 90 degrees clockwise it is 20 x 40, red at the top and blue at the bottom
+    QImage image(40, 20, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QPainter painter(&image);
+    painter.fillRect(20, 0, 20, 20, Qt::blue);
+    painter.end();
+
+    // The segment APP1 behind SOI (EXIF 2.32, 4.6.4): one entry of the IFD, Orientation (0x0112), SHORT, the value 6
+    const QByteArray exif = QByteArray::fromHex("ffe1002245786966" "0000" "4d4d002a00000008" "0001" "0112000300000001" "00060000" "00000000");
+    const QByteArray jpeg = encode(image, "jpeg");
+    const QByteArray data = jpeg.left(2) + exif + jpeg.mid(2);
+    QCOMPARE(exif.size(), 0x22 + 2);
+
+    pdf::PDFDocumentBuilder builder;
+    builder.appendPage(QRectF(0, 0, 100, 100));
+    QString error;
+    QVERIFY2(Drawing({ createPicture(QRectF(10, 10, 40, 80), data) }).appendToPages(&builder, &error), qPrintable(error));
+    const pdf::PDFDocument document = read(write(builder.build()));
+    const pdf::PDFObject object = findImage(&document.getStorage(), document.getCatalog()->getPage(0)->getResources());
+    QVERIFY(object.isStream());
+    QCOMPARE(object.getStream()->getDictionary()->get("Filter").getString(), QByteArray("DCTDecode"));
+    QCOMPARE(object.getStream()->getDictionary()->get("Width").getInteger(), pdf::PDFInteger(40));
+    QCOMPARE(*object.getStream()->getContent(), jpeg);
+
+    const auto isColor = [](QColor color, QColor expected) { return qAbs(color.red() - expected.red()) < 20 && qAbs(color.green() - expected.green()) < 20 && qAbs(color.blue() - expected.blue()) < 20; };
+    const QImage page = render(document);
+    QVERIFY(isColor(page.pixelColor(20, 20), Qt::red));
+    QVERIFY(isColor(page.pixelColor(40, 40), Qt::red));
+    QVERIFY(isColor(page.pixelColor(20, 60), Qt::blue));
+    QVERIFY(isColor(page.pixelColor(40, 80), Qt::blue));
+
+    // The screen shows the same picture, a large one made smaller
+    const QImage shown = Drawing::readImage(data, 100, &error);
+    QCOMPARE(shown.size(), QSize(20, 40));
+    QVERIFY(isColor(shown.pixelColor(10, 5), Qt::red));
+    QCOMPARE(Drawing::readImage(data, 20, &error).size(), QSize(10, 20));
+
+    // A file cut in the middle of its header is damaged
+    pdf::PDFDocumentBuilder failing;
+    failing.appendPage(QRectF(0, 0, 100, 100));
+    QVERIFY(!Drawing({ createPicture(QRectF(10, 10, 40, 80), data.left(20)) }).appendToPages(&failing, &error));
+    QVERIFY(!error.isEmpty());
+}
+
+void DocumentToolSignByHandTest::pictureOpaque()
+{
+    // The appearance of a signature: the form XObject has the image in its resources; PDF/A-1 (ISO 19005-1, 6.4) allows
+    // no /SMask - the picture is put on white
+    QImage image(2, 2, QImage::Format_ARGB32);
+    image.fill(QColor(255, 0, 0, 128));
+    for (const bool isOpaqueRequired : { false, true })
+    {
+        pdf::PDFDocumentBuilder builder;
+        builder.appendPage(QRectF(0, 0, 100, 100));
+        const pdf::PDFObjectReference form = Drawing({ createPicture(QRectF(10, 10, 40, 40), encode(image, "png")) }).createFormXObject(&builder, 0, isOpaqueRequired);
+        QVERIFY(form.isValid());
+        const pdf::PDFObject formObject = builder.getObjectByReference(form);
+        const pdf::PDFObject object = findImage(builder.getStorage(), formObject.getStream()->getDictionary()->get("Resources"));
+        QVERIFY(object.isStream());
+        QCOMPARE(object.getStream()->getDictionary()->hasKey("SMask"), !isOpaqueRequired);
+        const QByteArray samples = builder.getStorage()->getDecodedStream(object.getStream());
+        QCOMPARE(samples.size(), 12);
+        const int green = uchar(samples[1]);
+        QVERIFY2(isOpaqueRequired ? qAbs(green - 127) <= 1 : green == 0, qPrintable(QString::number(green)));
+    }
+}
+
+void DocumentToolSignByHandTest::svgKeepsRatio()
+{
+    // An SVG image of the view box 4 x 2 lies in the middle of its box 40 x 80 as 40 x 20, as the page of the tool
+    // shows it before the run
+    Drawing::Element image = createRectangle(0, QRectF(10, 10, 40, 80), 0.0);
+    image.kind = Drawing::Kind::SvgImage;
+    image.svgData = R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 2"><rect width="4" height="2" fill="#00c800"/></svg>)";
+    pdf::PDFDocumentBuilder builder;
+    builder.appendPage(QRectF(0, 0, 100, 100));
+    QString error;
+    QVERIFY2(Drawing({ image }).appendToPages(&builder, &error), qPrintable(error));
+    const QImage page = render(read(write(builder.build())));
+    QCOMPARE(page.pixelColor(12, 43), QColor(0, 200, 0));
+    QCOMPARE(page.pixelColor(47, 57), QColor(0, 200, 0));
+    QCOMPARE(page.pixelColor(30, 37), QColor(Qt::white));
+    QCOMPARE(page.pixelColor(30, 63), QColor(Qt::white));
+}
+
+void DocumentToolSignByHandTest::marksKeepRatio_data()
+{
+    QTest::addColumn<int>("kind");
+    QTest::newRow("accept") << int(Drawing::Kind::AcceptMark);
+    QTest::newRow("reject") << int(Drawing::Kind::RejectMark);
+}
+
+void DocumentToolSignByHandTest::marksKeepRatio()
+{
+    // A mark lies in the middle of its box 80 x 40 as a square 40 x 40 (x 30 to 70, y 10 to 50), as the page of the
+    // tool shows it before the run
+    QFETCH(int, kind);
+
+    Drawing::Element mark = createRectangle(0, QRectF(10, 10, 80, 40), 2.0);
+    mark.kind = Drawing::Kind(kind);
+    pdf::PDFDocumentBuilder builder;
+    builder.appendPage(QRectF(0, 0, 100, 100));
+    QString error;
+    QVERIFY2(Drawing({ mark }).appendToPages(&builder, &error), qPrintable(error));
+    const QImage page = render(read(write(builder.build())));
+    QRect painted;
+    for (int y = 0; y < page.height(); ++y)
+    {
+        for (int x = 0; x < page.width(); ++x)
+        {
+            if (page.pixelColor(x, y).lightness() < 128)
+            {
+                painted |= QRect(x, y, 1, 1);
+            }
+        }
+    }
+    QVERIFY(!painted.isEmpty());
+    QVERIFY2(QRect(30, 50, 40, 40).contains(painted), qPrintable(QStringLiteral("%1 %2 %3 %4").arg(painted.left()).arg(painted.top()).arg(painted.width()).arg(painted.height())));
+    QVERIFY(painted.width() >= 20 && painted.height() >= 20);
+    QVERIFY(qAbs(painted.center().x() - 50) <= 2);
+}
+
+void DocumentToolSignByHandTest::pictureOpaqueOfCmyk()
+{
+    // A JPEG of CMYK keeps its bytes and its color space; PDF/A-1 (ISO 19005-1, 6.2.3) allows only the device color
+    // space of the output intent, which is the one of the other elements - the picture is written in RGB
+    QImage image(8, 8, QImage::Format_CMYK8888);
+    for (int y = 0; y < image.height(); ++y)
+    {
+        for (int x = 0; x < image.width(); ++x)
+        {
+            // Magenta and yellow: red
+            uchar* pixel = image.scanLine(y) + 4 * x;
+            pixel[0] = 0;
+            pixel[1] = 255;
+            pixel[2] = 255;
+            pixel[3] = 0;
+        }
+    }
+    const QByteArray data = encode(image, "jpeg");
+    QVERIFY(!data.isEmpty());
+    for (const bool isOpaqueRequired : { false, true })
+    {
+        pdf::PDFDocumentBuilder builder;
+        builder.appendPage(QRectF(0, 0, 100, 100));
+        const pdf::PDFObjectReference form = Drawing({ createPicture(QRectF(10, 10, 40, 40), data) }).createFormXObject(&builder, 0, isOpaqueRequired);
+        QVERIFY(form.isValid());
+        const pdf::PDFObject formObject = builder.getObjectByReference(form);
+        const pdf::PDFObject object = findImage(builder.getStorage(), formObject.getStream()->getDictionary()->get("Resources"));
+        QVERIFY(object.isStream());
+        QCOMPARE(object.getStream()->getDictionary()->get("ColorSpace").getString(), isOpaqueRequired ? QByteArray("DeviceRGB") : QByteArray("DeviceCMYK"));
+        if (isOpaqueRequired)
+        {
+            const QByteArray samples = builder.getStorage()->getDecodedStream(object.getStream());
+            QCOMPARE(samples.size(), 8 * 8 * 3);
+            QVERIFY(uchar(samples[0]) > 200 && uchar(samples[1]) < 60 && uchar(samples[2]) < 60);
+        }
+    }
+}
+
+void DocumentToolSignByHandTest::pictureLeavesImagesOfPage()
+{
+    // The page has images of its own; whatever their pixels are (also those, which the drawing uses inside of the run),
+    // the picture never takes the place of one of them
+    pdf::PDFDocumentBuilder builder;
+    const pdf::PDFObjectReference page = builder.appendPage(QRectF(0, 0, 100, 100));
+    const QByteArray pixels = QCryptographicHash::hash("PDFPageDrawing 0", QCryptographicHash::Sha384);
+    pdf::PDFDictionaryBuilder dictionary;
+    dictionary.addEntry(pdf::PDFInplaceOrMemoryString("Type"), pdf::PDFObject::createName("XObject"));
+    dictionary.addEntry(pdf::PDFInplaceOrMemoryString("Subtype"), pdf::PDFObject::createName("Image"));
+    dictionary.addEntry(pdf::PDFInplaceOrMemoryString("ColorSpace"), pdf::PDFObject::createName("DeviceRGB"));
+    dictionary.addEntry(pdf::PDFInplaceOrMemoryString("Width"), pdf::PDFObject::createInteger(16));
+    dictionary.addEntry(pdf::PDFInplaceOrMemoryString("Height"), pdf::PDFObject::createInteger(1));
+    dictionary.addEntry(pdf::PDFInplaceOrMemoryString("BitsPerComponent"), pdf::PDFObject::createInteger(8));
+    dictionary.addEntry(pdf::PDFInplaceOrMemoryString("Length"), pdf::PDFObject::createInteger(pixels.size()));
+    QByteArray content = pixels;
+    const pdf::PDFObjectReference pageImage = builder.addObject(pdf::PDFObject::createStream(pdf::PDFStream(std::move(dictionary), std::move(content))));
+
+    pdf::PDFObjectFactory resources;
+    resources.beginDictionary();
+    resources.beginDictionaryItem("Resources");
+    resources.beginDictionary();
+    resources.beginDictionaryItem("XObject");
+    resources.beginDictionary();
+    for (const char* name : { "A0", "zz" })
+    {
+        resources.beginDictionaryItem(name);
+        resources << pageImage;
+        resources.endDictionaryItem();
+    }
+    resources.endDictionary();
+    resources.endDictionaryItem();
+    resources.endDictionary();
+    resources.endDictionaryItem();
+    resources.endDictionary();
+    builder.mergeTo(page, resources.takeObject());
+
+    QImage image(4, 2, QImage::Format_RGB32);
+    image.fill(QColor(0, 200, 0));
+    QString error;
+    QVERIFY2(Drawing({ createPicture(QRectF(10, 10, 40, 20), encode(image, "png")) }).appendToPages(&builder, &error), qPrintable(error));
+    const pdf::PDFObject object = builder.getObjectByReference(pageImage);
+    QVERIFY(object.isStream());
+    QCOMPARE(object.getStream()->getDictionary()->get("Width").getInteger(), pdf::PDFInteger(16));
+    QCOMPARE(*object.getStream()->getContent(), pixels);
+    QCOMPARE(render(read(write(builder.build()))).pixelColor(30, 80), QColor(0, 200, 0));
 }
 
 void DocumentToolSignByHandTest::appendedAfterContent_data()

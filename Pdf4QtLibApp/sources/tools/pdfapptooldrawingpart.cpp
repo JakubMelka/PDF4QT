@@ -34,6 +34,7 @@
 
 #include "pdfcomponentpanels.h"
 #include "pdfcomponentrows.h"
+#include "pdfcontentimages.h"
 #include "pdfdeferreddeletion.h"
 #include "pdfdrawspacecontroller.h"
 #include "pdfdrawwidget.h"
@@ -47,7 +48,6 @@
 
 #include <QEvent>
 #include <QFile>
-#include <QFileInfo>
 #include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -85,6 +85,9 @@ public:
         Alignment,
         Angle
     };
+
+    /// Bytes read for the first character of an XML file (startImage)
+    static constexpr qsizetype XML_START_LENGTH = 4096;
 
     /// card-elements 435:8765: padding 6 + the border, the rows 2 apart
     static constexpr int LIST_PADDING = 7;
@@ -227,11 +230,11 @@ public:
         return std::isfinite(rect.x()) && std::isfinite(rect.y()) && std::isfinite(rect.width()) && std::isfinite(rect.height());
     }
 
-    /// The kinds of the menu Draw of Sign (434:5346) with the dividers after Svg image and Dot
+    /// The kinds of the menu Draw of Sign (434:5346) with the dividers after Image and Dot
     static std::vector<PDFAppToolDrawingPart::ElementKind> getDrawKinds()
     {
         using Kind = PDFAppToolDrawingPart::ElementKind;
-        return { Kind::Text, Kind::FreehandCurve, Kind::SvgImage, Kind::AcceptMark, Kind::RejectMark, Kind::Dot,
+        return { Kind::Text, Kind::FreehandCurve, Kind::Image, Kind::AcceptMark, Kind::RejectMark, Kind::Dot,
                  Kind::Rectangle, Kind::RoundedRectangle, Kind::Line, Kind::HorizontalLine, Kind::VerticalLine };
     }
 
@@ -239,7 +242,7 @@ public:
     static std::vector<PDFAppToolDrawingPart::ElementKind> getButtonKinds()
     {
         using Kind = PDFAppToolDrawingPart::ElementKind;
-        return { Kind::Text, Kind::FreehandCurve, Kind::SvgImage, Kind::AcceptMark, Kind::RejectMark, Kind::Dot };
+        return { Kind::Text, Kind::FreehandCurve, Kind::Image, Kind::AcceptMark, Kind::RejectMark, Kind::Dot };
     }
 
     /// The kinds of the menu Shapes of Sign by Hand (435:9472)
@@ -855,7 +858,7 @@ void PDFAppToolDrawingPart::describeToolbar(PDFAppToolPanelBuilder& builder)
 
     if (m_layout == Layout::SignatureAppearance)
     {
-        // 434:5346 Draw the appearance: 11 elements, dividers after SVG image… and Dot
+        // 434:5346 Draw the appearance: 11 elements, dividers after Image… and Dot
         m_drawPanel = builder.addMenu(QStringLiteral("draw"), QStringLiteral("pen-tool"), tr("Draw"), DRAW_PANEL_WIDTH);
         m_drawPanel->addGroupCaption(tr("Draw the appearance"));
         for (const ElementKind kind : Helper::getDrawKinds())
@@ -864,7 +867,7 @@ void PDFAppToolDrawingPart::describeToolbar(PDFAppToolPanelBuilder& builder)
             {
                 m_drawPanel->addGroupDivider();
             }
-            const QString title = kind == ElementKind::SvgImage ? tr("SVG image…") : getKindTitle(kind);
+            const QString title = kind == ElementKind::Image ? tr("Image…") : getKindTitle(kind);
             PDFTileRow* row = m_drawPanel->addRow(title, getKindDescription(kind), getKindIconName(kind), PDFTileRow::Kind::MenuItem);
             row->setObjectName(QStringLiteral("drawElement-%1").arg(int(kind)));
             row->setProperty(Helper::KIND_PROPERTY, int(kind));
@@ -874,14 +877,14 @@ void PDFAppToolDrawingPart::describeToolbar(PDFAppToolPanelBuilder& builder)
     }
     else
     {
-        // 435:8712 ... 435:8741: icon buttons, the divider after SVG image…
+        // 435:8712 ... 435:8741: icon buttons, the divider after Image…
         for (const ElementKind kind : Helper::getButtonKinds())
         {
             if (kind == ElementKind::AcceptMark)
             {
                 builder.addActionDivider();
             }
-            const QString title = kind == ElementKind::SvgImage ? tr("SVG image…") : getKindTitle(kind);
+            const QString title = kind == ElementKind::Image ? tr("Image…") : getKindTitle(kind);
             QToolButton* button = builder.addAction(title, getKindIconName(kind), this, &PDFAppToolDrawingPart::onElementButtonClicked);
             button->setObjectName(QStringLiteral("drawButton-%1").arg(int(kind)));
 
@@ -1114,9 +1117,9 @@ void PDFAppToolDrawingPart::createTools()
     m_tools[ElementKind::Line] = new PDFCreatePCElementLineTool(proxy, m_scene, nullptr, false, false, this);
     m_tools[ElementKind::HorizontalLine] = new PDFCreatePCElementLineTool(proxy, m_scene, nullptr, true, false, this);
     m_tools[ElementKind::VerticalLine] = new PDFCreatePCElementLineTool(proxy, m_scene, nullptr, false, true, this);
-    if (!m_svgData.isEmpty())
+    if (!m_imageData.isEmpty())
     {
-        m_tools[ElementKind::SvgImage] = new PDFCreatePCElementImageTool(proxy, m_scene, nullptr, m_svgData, false, this);
+        m_tools[ElementKind::Image] = createImageTool();
     }
 
     for (auto& item : m_tools)
@@ -1349,6 +1352,15 @@ std::vector<std::unique_ptr<PDFPageContentElement>> PDFAppToolDrawingPart::creat
                 element = std::move(image);
                 break;
             }
+
+            case Kind::Image:
+            {
+                auto image = std::make_unique<PDFPageContentImageElement>();
+                image->setRectangle(source.rectangle);
+                image->setPicture(source.imageData, getShownImage(source.imageData, nullptr));
+                element = std::move(image);
+                break;
+            }
         }
 
         if (element)
@@ -1406,7 +1418,7 @@ std::optional<PDFAppToolDrawingPart::ElementKind> PDFAppToolDrawingPart::getKind
         {
             return ElementKind::RejectMark;
         }
-        return ElementKind::SvgImage;
+        return ElementKind::Image;
     }
     return std::nullopt;
 }
@@ -1481,15 +1493,19 @@ std::optional<PDFPageDrawing::Element> PDFAppToolDrawingPart::createDrawingEleme
 
         case ElementKind::AcceptMark:
         case ElementKind::RejectMark:
-        case ElementKind::SvgImage:
+        {
+            result.kind = *kind == ElementKind::AcceptMark ? Kind::AcceptMark : Kind::RejectMark;
+            result.rectangle = element->asElementImage()->getRectangle().normalized();
+            break;
+        }
+
+        case ElementKind::Image:
         {
             const PDFPageContentImageElement* image = element->asElementImage();
-            result.kind = *kind == ElementKind::AcceptMark ? Kind::AcceptMark : (*kind == ElementKind::RejectMark ? Kind::RejectMark : Kind::SvgImage);
+            const bool isPicture = !PDFPageDrawing::getImageFormat(image->getContent()).isEmpty();
+            result.kind = isPicture ? Kind::Image : Kind::SvgImage;
             result.rectangle = image->getRectangle().normalized();
-            if (result.kind == Kind::SvgImage)
-            {
-                result.svgData = image->getContent();
-            }
+            (isPicture ? result.imageData : result.svgData) = image->getContent();
             break;
         }
     }
@@ -1585,8 +1601,8 @@ QString PDFAppToolDrawingPart::getKindTitle(ElementKind kind)
             return tr("Text label");
         case ElementKind::FreehandCurve:
             return tr("Freehand curve");
-        case ElementKind::SvgImage:
-            return tr("SVG image");
+        case ElementKind::Image:
+            return tr("Image");
         case ElementKind::AcceptMark:
             return tr("Accept mark");
         case ElementKind::RejectMark:
@@ -1616,7 +1632,7 @@ QString PDFAppToolDrawingPart::getKindDescription(ElementKind kind)
             return tr("Typed name, date or note");
         case ElementKind::FreehandCurve:
             return tr("Draw with the mouse or a pen");
-        case ElementKind::SvgImage:
+        case ElementKind::Image:
             return tr("Insert a picture of your signature");
         case ElementKind::AcceptMark:
             return tr("A check mark");
@@ -1646,7 +1662,7 @@ QString PDFAppToolDrawingPart::getKindIconName(ElementKind kind)
             return QStringLiteral("type");
         case ElementKind::FreehandCurve:
             return QStringLiteral("scribble");
-        case ElementKind::SvgImage:
+        case ElementKind::Image:
             return QStringLiteral("image");
         case ElementKind::AcceptMark:
             return QStringLiteral("check");
@@ -1686,10 +1702,10 @@ void PDFAppToolDrawingPart::startElement(ElementKind kind)
     {
         return;
     }
-    if (kind == ElementKind::SvgImage)
+    if (kind == ElementKind::Image)
     {
-        // The file dialog of the image; its answer comes later (onSvgFileChosen)
-        chooseSvgImage();
+        // The file dialog of the image; its answer comes later (onImageFileChosen)
+        chooseImage();
         return;
     }
 
@@ -1748,7 +1764,7 @@ QString PDFAppToolDrawingPart::getKindUsage(ElementKind kind)
             return tr("Click two opposite corners of the text label, then type the text");
         case ElementKind::FreehandCurve:
             return tr("Hold the left mouse button and draw on the page");
-        case ElementKind::SvgImage:
+        case ElementKind::Image:
             return tr("Click two opposite corners of the image on the page");
         case ElementKind::AcceptMark:
         case ElementKind::RejectMark:
@@ -1812,26 +1828,31 @@ QString PDFAppToolDrawingPart::getEscapeHint() const
     return getSelectedElements().empty() ? QString() : tr("Esc clears the selection");
 }
 
-void PDFAppToolDrawingPart::chooseSvgImage()
+void PDFAppToolDrawingPart::chooseImage()
 {
-    // Plan 7.2: the file only from the file dialog of the user. A0: the dialog answers onSvgFileChosen (the request is
-    // a child of the part: a part gone meanwhile gets nothing); one file dialog at a time
+    // Plan 7.2: the file only from the file dialog of the user. A0: the dialog answers onImageFileChosen (the request
+    // is a child of the part: a part gone meanwhile gets nothing); one file dialog at a time
     if (m_fileRequest && m_fileRequest->isPending())
     {
         return;
     }
+    QStringList patterns = { QStringLiteral("*.svg") };
+    for (const QString& suffix : PDFPageDrawing::getImageSuffixes())
+    {
+        patterns << QStringLiteral("*.") + suffix;
+    }
     QWidget* parent = m_widget ? m_widget->window() : nullptr;
-    m_fileRequest = PDFAppPanelFileDialogs::requestOpenFileName(parent, tr("Insert SVG Image"), QString(), tr("SVG images (*.svg)"), this,
-                                                                &PDFAppToolDrawingPart::onSvgFileChosen);
+    m_fileRequest = PDFAppPanelFileDialogs::requestOpenFileName(parent, tr("Insert Image"), QString(), tr("Images (%1)").arg(patterns.join(QLatin1Char(' '))), this,
+                                                                &PDFAppToolDrawingPart::onImageFileChosen);
 }
 
-void PDFAppToolDrawingPart::onSvgFileChosen(const QString& filePath)
+void PDFAppToolDrawingPart::onImageFileChosen(const QString& filePath)
 {
     // The state again: the drawing still takes the input (a run started meanwhile takes no image). A file, which
     // cannot be used, says why (review RS6APP: the reason was dropped) - the message is the last call; a canceled
     // dialog gives the button its state back.
     QString errorMessage;
-    const bool isStarted = !filePath.isEmpty() && m_isActionsEnabled && m_isInputEnabled && useSvgFile(filePath, &errorMessage);
+    const bool isStarted = !filePath.isEmpty() && m_isActionsEnabled && m_isInputEnabled && useImageFile(filePath, &errorMessage);
     if (isStarted || PDFDeferredDeletion::isRetired(this))
     {
         return;
@@ -1839,69 +1860,96 @@ void PDFAppToolDrawingPart::onSvgFileChosen(const QString& filePath)
     updateActions();
     if (!errorMessage.isEmpty())
     {
-        showSvgError(errorMessage);
+        showImageError(errorMessage);
     }
 }
 
-bool PDFAppToolDrawingPart::useSvgFile(const QString& filePath, QString* errorMessage)
+bool PDFAppToolDrawingPart::useImageFile(const QString& filePath, QString* errorMessage)
 {
     QFile file(filePath);
-    const QFileInfo info(filePath);
-    if (info.size() > MAXIMUM_SVG_SIZE)
-    {
-        if (errorMessage)
-        {
-            *errorMessage = tr("The SVG image is larger than 4 MB.");
-        }
-        return false;
-    }
     if (!file.open(QFile::ReadOnly))
     {
         if (errorMessage)
         {
-            *errorMessage = tr("The SVG image cannot be read.");
+            *errorMessage = tr("The image cannot be read.");
         }
         return false;
     }
-    const QByteArray data = file.read(MAXIMUM_SVG_SIZE + 1);
+
+    // The size first: a larger file is refused without a byte read, a file, which grows meanwhile, by the check
+    // of startImage
+    if (file.size() > MAXIMUM_IMAGE_SIZE)
+    {
+        if (errorMessage)
+        {
+            *errorMessage = tr("The image is larger than %1 MB.").arg(MAXIMUM_IMAGE_SIZE / (1024 * 1024));
+        }
+        return false;
+    }
+    const QByteArray data = file.read(MAXIMUM_IMAGE_SIZE + 1);
     file.close();
-    return startSvgImage(data, errorMessage);
+    return startImage(data, errorMessage);
 }
 
-bool PDFAppToolDrawingPart::startSvgImage(const QByteArray& data, QString* errorMessage)
+bool PDFAppToolDrawingPart::startImage(const QByteArray& data, QString* errorMessage)
 {
-    if (data.isEmpty() || data.size() > MAXIMUM_SVG_SIZE)
+    // What the file is, its bytes say, never its name: a picture of an allowed format, else an SVG image (XML)
+    const bool isPicture = !PDFPageDrawing::getImageFormat(data).isEmpty();
+    const bool isSvg = !isPicture && (PDFContentImageFactory::isSvg(data) || data.left(PDFAppToolDrawingPartHelper::XML_START_LENGTH).trimmed().startsWith('<'));
+    QString error;
+    if (data.isEmpty())
+    {
+        error = tr("The image is empty.");
+    }
+    else if (!isPicture && !isSvg)
+    {
+        QStringList formats = { QStringLiteral("SVG"), QStringLiteral("PNG"), QStringLiteral("JPEG"), QStringLiteral("BMP") };
+        const QStringList suffixes = PDFPageDrawing::getImageSuffixes();
+        if (suffixes.contains(QLatin1String("tiff")))
+        {
+            formats << QStringLiteral("TIFF");
+        }
+        if (suffixes.contains(QLatin1String("webp")))
+        {
+            formats << QStringLiteral("WebP");
+        }
+        error = tr("The file is not an image of a supported format (%1).").arg(formats.join(tr(", ", "separator of a list")));
+    }
+    else if (isSvg && data.size() > MAXIMUM_SVG_SIZE)
+    {
+        error = tr("The SVG image is larger than 4 MB.");
+    }
+    else
+    {
+        // The rules of the core (plan 7.2: no external reference, a valid image, the size of a picture by its
+        // header): a drawing of the one image on the first page is checked against the document of the view
+        PDFPageDrawing::Element element;
+        element.kind = isPicture ? PDFPageDrawing::Kind::Image : PDFPageDrawing::Kind::SvgImage;
+        element.pageIndex = 0;
+        element.rectangle = QRectF(0, 0, 100, 50);
+        (isPicture ? element.imageData : element.svgData) = data;
+        const PDFPageDrawing check({ element });
+        const PDFDocument* document = m_proxy ? m_proxy->getDocument() : nullptr;
+
+        // A picture is decoded now, so a damaged one is refused here and not by the run
+        if (check.isValid(document, &error) && isPicture)
+        {
+            getShownImage(data, &error);
+        }
+    }
+    if (!error.isEmpty())
     {
         if (errorMessage)
         {
-            *errorMessage = data.isEmpty() ? tr("The SVG image is empty.") : tr("The SVG image is larger than 4 MB.");
+            *errorMessage = error;
         }
         return false;
     }
 
-    // The rules of the core (plan 7.2: no external reference, a valid image): a drawing of the one
-    // image on the first page is checked against the document of the view
-    PDFPageDrawing::Element element;
-    element.kind = PDFPageDrawing::Kind::SvgImage;
-    element.pageIndex = 0;
-    element.rectangle = QRectF(0, 0, 100, 50);
-    element.svgData = data;
-    const PDFPageDrawing check({ element });
-    QString checkError;
-    const PDFDocument* document = m_proxy ? m_proxy->getDocument() : nullptr;
-    if (!check.isValid(document, &checkError))
-    {
-        if (errorMessage)
-        {
-            *errorMessage = checkError;
-        }
-        return false;
-    }
-
-    m_svgData = data;
+    m_imageData = data;
     if (m_proxy && m_toolManager)
     {
-        auto it = m_tools.find(ElementKind::SvgImage);
+        auto it = m_tools.find(ElementKind::Image);
         if (it != m_tools.end() && it->second)
         {
             if (m_toolManager->getActiveTool() == it->second.data())
@@ -1912,13 +1960,43 @@ bool PDFAppToolDrawingPart::startSvgImage(const QByteArray& data, QString* error
             it->second->setParent(nullptr);
             it->second->deleteLater();
         }
-        PDFCreatePCElementImageTool* tool = new PDFCreatePCElementImageTool(m_proxy.data(), m_scene, nullptr, m_svgData, false, this);
-        m_tools[ElementKind::SvgImage] = tool;
+        PDFCreatePCElementTool* tool = createImageTool();
+        m_tools[ElementKind::Image] = tool;
         m_toolManager->addTool(tool);
         connect(tool, &PDFWidgetTool::toolActivityChanged, this, &PDFAppToolDrawingPart::onToolActivityChanged);
         m_toolManager->setActiveTool(tool);
     }
     return true;
+}
+
+QImage PDFAppToolDrawingPart::getShownImage(const QByteArray& data, QString* errorMessage)
+{
+    for (const auto& [imageData, image] : m_shownImages)
+    {
+        if (imageData == data)
+        {
+            return image;
+        }
+    }
+
+    const QImage image = PDFPageDrawing::readImage(data, MAXIMUM_SHOWN_IMAGE_SIDE, errorMessage);
+    if (!image.isNull())
+    {
+        m_shownImages.emplace_back(data, image);
+    }
+    return image;
+}
+
+PDFCreatePCElementTool* PDFAppToolDrawingPart::createImageTool()
+{
+    if (PDFPageDrawing::getImageFormat(m_imageData).isEmpty())
+    {
+        return new PDFCreatePCElementImageTool(m_proxy.data(), m_scene, nullptr, m_imageData, false, this);
+    }
+
+    PDFCreatePCElementImageTool* tool = new PDFCreatePCElementImageTool(m_proxy.data(), m_scene, nullptr, QByteArray(), false, this);
+    static_cast<PDFPageContentImageElement*>(tool->getElement())->setPicture(m_imageData, getShownImage(m_imageData, nullptr));
+    return tool;
 }
 
 void PDFAppToolDrawingPart::arrange(ArrangeOperation operation)
@@ -2219,11 +2297,11 @@ void PDFAppToolDrawingPart::setInputEnabled(bool isEnabled)
     updateActions();
 }
 
-void PDFAppToolDrawingPart::showSvgError(const QString& errorMessage)
+void PDFAppToolDrawingPart::showImageError(const QString& errorMessage)
 {
     QWidget* parent = m_widget ? m_widget->window() : nullptr;
-    PDFMessageBox* dialog = new PDFMessageBox(PDFThemeIcons::Badge::Critical, tr("The SVG image cannot be used"), errorMessage, QDialogButtonBox::Ok, parent);
-    dialog->setObjectName(QStringLiteral("drawingSvgErrorDialog"));
+    PDFMessageBox* dialog = new PDFMessageBox(PDFThemeIcons::Badge::Critical, tr("The image cannot be used"), errorMessage, QDialogButtonBox::Ok, parent);
+    dialog->setObjectName(QStringLiteral("drawingImageErrorDialog"));
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     PDFDeferredDeletion::setOwner(dialog, this);
     dialog->open();

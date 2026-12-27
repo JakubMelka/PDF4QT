@@ -42,6 +42,7 @@
 #include <QWidget>
 
 #include <map>
+#include <optional>
 #include <vector>
 
 class QAction;
@@ -57,6 +58,7 @@ class PDFAppCommandRegistry;
 class PDFAppCommentPopup;
 class PDFAppContext;
 class PDFAppDocument;
+class PDFAppDocumentInitialView;
 class PDFAppDocumentSidebar;
 class PDFAppDocumentTab;
 class PDFAppDocumentToolbar;
@@ -427,7 +429,10 @@ public:
     void setSidebarVisible(bool isVisible);
 
     /// Full screen (F11, Esc leaves it): the top bar of the window, the toolbar,
-    /// the sidebar and the status bar are hidden
+    /// the sidebar and the status bar are hidden and the document is presented: one page at
+    /// a time, fitted to the screen, on black, the keys of PDFAppDocumentCanvasKeys::getPresentationKeys
+    /// turn the pages. The layout, the zoom and the background come back at the end, the page of the
+    /// presentation stays; getViewState says the state below the presentation all the time.
     bool isFullScreen() const { return m_isFullScreen; }
     void setFullScreen(bool isFullScreen);
 
@@ -480,6 +485,11 @@ public:
     /// State of the view (Recent - package A stores it) and its application
     PDFAppViewState getViewState() const;
     void applyViewState(const PDFAppViewState& state);
+
+    /// Applies the first view, which the author has stored in the shown document (PDFAppDocumentInitialView):
+    /// the layout, the page and its zoom. Nothing, when the setting viewing.useDocumentPanel is off. The panel of
+    /// the document is chosen by the sidebar. A slot may delete the view.
+    void applyInitialView();
 
     /// Reads the settings of the application and applies them to the canvas
     /// (called at each change of the settings)
@@ -608,6 +618,7 @@ Q_SIGNALS:
 
 protected:
     virtual void resizeEvent(QResizeEvent* event) override;
+    virtual void keyPressEvent(QKeyEvent* event) override;
     virtual void hideEvent(QHideEvent* event) override;
     virtual bool eventFilter(QObject* watched, QEvent* event) override;
     virtual void changeEvent(QEvent* event) override;
@@ -646,8 +657,24 @@ private:
     struct PageAnchor
     {
         PDFInteger pageIndex = -1;
+        double left = 0.0;
         double top = 0.0;
-        double height = 0.0;
+        double height = 0.0;        ///< 0 = no place, the page goes to the top as at every movement to a page
+    };
+
+    /// The presentation of the full screen: what comes back at its end
+    struct Presentation
+    {
+        PDFAppViewState viewState;  ///< The layout and the zoom below the presentation
+        PageAnchor anchor;          ///< The page shown at the start and its place
+    };
+
+    /// The page kept in its place, while the canvas gets its size after the full screen (the size of the window
+    /// and of its parts changes later, in more steps); the first movement of the user ends it
+    struct KeptPage
+    {
+        PageAnchor anchor;
+        QSize canvasSize;
     };
 
     void onDocumentChanged(const pdf::PDFModifiedDocument& modified);
@@ -692,6 +719,17 @@ private:
     void layoutInfoBars();
     void connectTab();
     void leaveFullScreen();
+    void beginPresentation();
+    void endPresentation();
+    /// The scroll bars take no space beside the fitted page of the presentation; they come back, when the user
+    /// chooses another layout or zoom
+    void updatePresentationScrollBars();
+    void applyZoom(const PDFAppViewState& state);
+    PageAnchor capturePagePlace(PDFInteger pageIndex) const;
+    /// Goes to the page and puts it to its place; a receiver of the signals of the proxy may delete the view
+    void placePage(const PageAnchor& anchor);
+    void goToInitialPage(const PDFAppDocumentInitialView& initialView);
+    QSize getCanvasSize() const;
     void updateSidebarVisibility();
     void applySplitterSizes();
     void onSplitterMoved(int position, int index);
@@ -737,6 +775,8 @@ private:
     PDFAppViewLayout m_layout = PDFAppViewLayout::Continuous;
     bool m_isFirstPageRight = false;
     bool m_isFullScreen = false;
+    std::optional<Presentation> m_presentation;     ///< Set during the full screen
+    std::optional<KeptPage> m_keptPage;
     bool m_isDefaultViewApplied = false;
     bool m_isRestoringPageAnchor = false;     ///< The layout changes under the anchored page (no signals of the current page)
     bool m_isHandMode = true;

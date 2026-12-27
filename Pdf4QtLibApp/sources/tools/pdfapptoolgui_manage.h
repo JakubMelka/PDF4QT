@@ -214,7 +214,7 @@ public:
 
     // ------------------------------------------------------------ the sources (Add, 387:13288)
 
-    /// Files… (Ctrl+I) and a drop: the files become sources, their pages go after the selection
+    /// Files… (Ctrl+I): the files become sources, their pages go after the selection
     void addFiles(const QStringList& filePaths);
     void addFilesFromDialog();
 
@@ -227,8 +227,9 @@ public:
     void pasteImage();
     void addOpenDocument(const QString& documentId);
 
-    /// A drop of files anywhere in the tab; \returns true for files
-    bool dropFiles(const QMimeData* mimeData);
+    /// A drop of files anywhere in the tab: their pages go before the item \p beforeItemId, empty = to the end
+    /// \returns true for files
+    bool dropFiles(const QMimeData* mimeData, const QString& beforeItemId = QString());
 
     // ------------------------------------------------------------ the selection (Select)
 
@@ -356,12 +357,28 @@ protected:
     virtual bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    /// Where added pages go: after the last item of the selection (without one to the end), or before every item
+    struct InsertionPlace
+    {
+        PDFDocumentAssembly::Selection selection;
+        bool isAtStart = false;
+
+        bool operator==(const InsertionPlace&) const = default;
+    };
+
+    /// The place before an item (the end for an empty or an unknown one)
+    InsertionPlace getPlaceBefore(const QString& beforeItemId) const;
+    void addFilesAt(const QStringList& filePaths, InsertionPlace place);
+
+    /// PDFDocumentAssembly::insertPages at a place
+    static PDFDocumentAssembly insertPagesAt(const PDFDocumentAssembly& assembly, const InsertionPlace& place, const QString& sourceId, const std::vector<PDFInteger>& pages, PDFDocumentAssembly::Edit* edit);
+
     /// An added input, which becomes a source when it is read
     struct PendingAddition
     {
         enum class Kind
         {
-            AllPages,       ///< Files…, a drop, an open document, Paste image: all pages after the selection
+            AllPages,       ///< Files…, a drop, an open document, Paste image: all pages at the place
             ChoosePages,    ///< Pages of a PDF…: the dialog of its pages
             ReplacePages,   ///< Replace selection…: the dialog of its pages
             Bind            ///< A source of a read assembly file: only its input
@@ -369,7 +386,7 @@ private:
 
         QString inputId;
         Kind kind = Kind::AllPages;
-        PDFDocumentAssembly::Selection selection;   ///< The selection at the time of the request
+        InsertionPlace place;                       ///< The place of the request (the selection of its time, the place of a drop)
         QString sourceId;                           ///< Bind: the source
         bool isInitial = false;                     ///< The inputs, which the tab came with (no undo step, K21)
     };
@@ -400,7 +417,7 @@ private:
     void applyEdit(const PDFDocumentAssembly& assembly, const PDFDocumentAssembly::Edit& edit, const QString& stepText);
 
     // The sources
-    void addResults(const std::vector<std::pair<QString, int>>& added, PendingAddition::Kind kind, const QStringList& refusedTexts);
+    void addResults(const std::vector<std::pair<QString, int>>& added, PendingAddition::Kind kind, const QStringList& refusedTexts, const InsertionPlace& place);
     void queueProcessPending();
     void onProcessPending();
     PDFDocumentAssembly::Source createSource(const QString& inputId) const;
@@ -534,7 +551,11 @@ private:
     QString getOutlineText() const;
     QString getImagesText() const;
     int getOutputFileCount() const;
-    int getSelectedPageCount() const;
+    /// The pages Regroup works with (PDFDocumentAssembly::getRegroupExtent)
+    int getRegroupPageCount() const;
+
+    /// The caption of Regroup in the menu Group: what it works with now
+    QString getRegroupCaption() const;
     std::vector<PDFDocumentToolFileOutput::File> createOutputFiles() const;
 
     PDFDocumentAssembly m_assembly;
@@ -578,6 +599,7 @@ private:
     std::map<QString, QPointer<QToolButton>> m_actions;
     std::map<QString, QPointer<PDFAppToolPanelPopup>> m_panels;
     std::map<QString, QPointer<PDFTileRow>> m_panelRows;
+    QPointer<PDFLabel> m_regroupCaption;
     std::vector<QPointer<PDFTileRow>> m_openDocumentRows;
     std::vector<QPointer<PDFTileRow>> m_recentRows;
     std::map<QString, QPointer<QAction>> m_keyActions;

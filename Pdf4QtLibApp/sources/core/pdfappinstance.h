@@ -74,17 +74,21 @@ public:
 };
 
 /// Messages between the instances. A frame is the magic "P4QI", the length of the
-/// payload (32 bits, big endian) and the payload: JSON {"version": 1, "files": [...],
+/// payload (32 bits, big endian) and the payload: JSON {"version": 2, "files": [...],
 /// "page": n, "activationToken": "...", "errors": [...]}; the reply is
-/// {"version": 1, "ok": true} or {"ok": false, "error": "..."}. Everything received is
-/// untrusted: version, sizes, types, absolute paths (no device paths of Windows), the
-/// range of the page, the token and the errors are checked.
+/// {"version": 2, "ok": true} or {"ok": false, "error": "..."}. The client confirms the
+/// acknowledgment by {"version": 2, "confirmed": true} and closes the connection; only
+/// then the server opens the files. A client, which has given up waiting (it starts by
+/// itself), never confirms, so the files are never opened twice: neither by a server,
+/// which reads the request too late, nor when the acknowledgment is lost. Everything
+/// received is untrusted: version, sizes, types, absolute paths (no device paths of
+/// Windows), the range of the page, the token and the errors are checked.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppInstanceProtocol
 {
 public:
     PDFAppInstanceProtocol() = delete;
 
-    static constexpr int VERSION = 1;
+    static constexpr int VERSION = 2;
     static constexpr qsizetype HEADER_SIZE = 8;
     static constexpr qsizetype MAXIMUM_MESSAGE_SIZE = 1024 * 1024;
     static constexpr qsizetype MAXIMUM_REPLY_SIZE = 4096;
@@ -126,18 +130,23 @@ public:
 
     static QByteArray encodeReply(bool ok, const QString& error);
     static bool decodeReply(const QByteArray& payload, bool* ok, QString* error);
+
+    static QByteArray encodeConfirmation();
+    static bool isConfirmation(const QByteArray& payload);
 };
 
 class PDFAppInstanceConnection;
 
 /// Server of the running instance (QLocalServer, accessible only by the user).
-/// It answers each valid request with an acknowledgment and then emits
-/// openRequested; the shell opens the files and raises the window. Invalid,
-/// oversized and stalled messages are refused, nothing else happens. While the
+/// It answers each valid request with an acknowledgment and, when the client has
+/// confirmed it, emits openRequested; the shell opens the files and raises the window.
+/// Invalid, oversized and stalled messages are refused, nothing else happens. While the
 /// application is quitting (suspend), valid requests are held without an answer:
 /// a canceled quitting (resume) acknowledges and opens them, an accepted one
 /// (quit) refuses them - the other process then starts by itself, so it never
-/// thinks its files were delivered to a window, which is closing.
+/// thinks its files were delivered to a window, which is closing. A request confirmed
+/// during the questions of the quitting (it was acknowledged before them) waits for
+/// their answer too.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppInstanceServer : public QObject
 {
     Q_OBJECT
@@ -179,9 +188,10 @@ public:
     /// a canceled quitting yet, holds the requests again (and does not listen).
     void suspend();
 
-    /// The user has canceled the quitting: the held requests are acknowledged and
-    /// emitted (openRequested) and the server listens again under the name of the
-    /// last listen, unless another instance has taken the name meanwhile (then the
+    /// The user has canceled the quitting: the held requests are acknowledged (each is
+    /// emitted by openRequested from the event loop, when its client has confirmed it;
+    /// the ones confirmed already at once) and the server listens again under the name of
+    /// the last listen, unless another instance has taken the name meanwhile (then the
     /// application runs without the forwarding). An open connection of this server
     /// holds the name too (an instance of the pipe on Windows): the server tries to
     /// listen again, when its last connection has closed. The call never waits for
@@ -202,7 +212,8 @@ public:
     /// The quitting has been accepted (quit)
     bool isQuitting() const { return m_isQuitting; }
 
-    /// Number of the held requests (suspended server)
+    /// Number of the held requests (suspended server): the not answered ones and the
+    /// confirmed ones, which are not opened yet
     int getHeldRequestCount() const;
 
     /// The server was suspended and it has not listened again
@@ -223,7 +234,8 @@ public:
     int getConnectionCount() const;
 
 Q_SIGNALS:
-    /// A valid request has been acknowledged (open the files, raise the window)
+    /// A valid request has been acknowledged and its client has confirmed it (open the
+    /// files, raise the window)
     void openRequested(const pdf::PDFAppInstanceRequest& request);
 
     /// A message was refused (for the log and the tests)
@@ -234,16 +246,18 @@ private:
 
     void onNewConnection();
     void onRequestReady();
+    void onRequestConfirmed();
     void onRequestRefused(const QString& reason);
     void onConnectionDestroyed(QObject* object);
 
     void closeServer();
 
-    /// Acknowledges the request of the connection and emits openRequested (the
+    /// Emits openRequested with the confirmed request of the connection, which ends (the
     /// server may be deleted then)
     void deliver(PDFAppInstanceConnection* connection);
 
-    /// Delivers all held requests (the server may be deleted then)
+    /// Acknowledges all held requests and delivers the confirmed ones (the server may be
+    /// deleted then)
     void deliverHeldRequests();
 
     /// A suspended server, whose quitting was canceled, listens again, when its last
@@ -276,9 +290,12 @@ private:
 
 /// One connection of the server: reads one message, tells the server, that the
 /// request is ready (the server acknowledges it at once, holds it while the
-/// application is quitting, or refuses it), answers it and closes. A held request
-/// is refused (the peer starts by itself) three quarters of the read timeout after
-/// the connection was accepted, so before its client gives up waiting.
+/// application is quitting, or refuses it) and answers it. A refused connection closes;
+/// an acknowledged one waits for the confirmation of its client, which closes the
+/// connection, and tells the server, that the request is confirmed - the server never
+/// closes it before the client, so the client always knows, whether it was confirmed. A
+/// held request is refused (the peer starts by itself) three quarters of the read timeout
+/// after the connection was accepted, so before its client gives up waiting.
 class PDFAppInstanceConnection : public QObject
 {
     Q_OBJECT
@@ -290,17 +307,23 @@ public:
     /// A valid request has been read and it waits for the answer
     bool isHeld() const { return m_isHeld; }
 
+    /// The request is acknowledged and its client has confirmed it (it waits for the server)
+    bool isConfirmed() const { return m_isConfirmed; }
+
     /// The connection has answered
     bool isFinished() const { return m_isFinished; }
 
     /// The socket is not closed yet
     bool isOpen() const;
 
-    /// Request of a held connection
+    /// Request of a held or confirmed connection
     const PDFAppInstanceRequest& getRequest() const { return m_request; }
 
-    /// Answers the held request with the acknowledgment and closes
+    /// Answers the held request with the acknowledgment and waits for the confirmation
     void acknowledge();
+
+    /// Ends the connection of a confirmed request (the server has taken it)
+    void finishConfirmed();
 
     /// Answers with the refusal (also before the message was read) and closes;
     /// emits requestRefused (the connection may be deleted then)
@@ -309,11 +332,22 @@ public:
 Q_SIGNALS:
     /// A valid request has been read (isHeld), the server answers it
     void requestReady();
+
+    /// The client has confirmed the acknowledged request (isConfirmed) and closed the connection
+    void requestConfirmed();
     void requestRefused(const QString& reason);
 
 private:
     void onReadyRead();
     void processBuffer();
+
+    /// Reads what the client has sent after the acknowledgment
+    void readConfirmation();
+
+    /// The connection of an acknowledged request ends: a confirmed one is told to the
+    /// server from the event loop, one without the confirmation is dropped
+    void endAcknowledged();
+    void onConfirmed();
     void onTimeout();
     void onDisconnected();
     void finish();
@@ -326,6 +360,9 @@ private:
     int m_readTimeout = PDFAppInstanceServer::DEFAULT_READ_TIMEOUT;
     bool m_isFinished = false;
     bool m_isHeld = false;
+    bool m_isAcknowledged = false;          ///< Answered, the confirmation is awaited
+    bool m_isConfirmed = false;
+    bool m_isConfirmationOverdue = false;   ///< The first time limit of the confirmation has passed
     bool m_isProcessingScheduled = false;
 };
 
@@ -338,9 +375,9 @@ public:
 
     enum class Result
     {
-        Delivered,  ///< The running instance has acknowledged the request
+        Delivered,  ///< The running instance has acknowledged the request and this process has confirmed it
         NoServer,   ///< No instance listens (or a stale endpoint of a crashed one)
-        Failed      ///< A server exists, but it has not acknowledged in time or refused
+        Failed      ///< A server exists, but it has not acknowledged in time or refused (it opens nothing)
     };
 
     /// Default time to wait for the acknowledgment
@@ -354,7 +391,12 @@ public:
     /// whole timeout.
     static constexpr int PIPE_WAIT_LIMIT = 1000;
 
-    /// Sends the request. The server must be a process of the same user (Windows: the
+    /// The longest wait for the writing of the confirmation. The server reads it in its
+    /// event loop; the connection stays open meanwhile, so an end of it means, that the
+    /// server has given the request up.
+    static constexpr int CONFIRMATION_TIMEOUT = 2000;
+
+    /// Sends the request and confirms its acknowledgment. The server must be a process of the same user (Windows: the
     /// owner of the process of the pipe, Linux: the credentials of the socket), else
     /// nothing is sent (Failed). On Windows the server process is then allowed to bring
     /// its window to the foreground (AllowSetForegroundWindow) before the request is
@@ -501,7 +543,9 @@ public:
 
     /// Name of the endpoint of the user and of the session (Windows: the session id,
     /// Unix: $WAYLAND_DISPLAY and $DISPLAY), so files are never opened on another
-    /// screen. Windows: a named pipe accessible only by the user. Unix: the full path
+    /// screen, and of the folder of the data, when it is not the normal one of the user
+    /// (PDFAppPaths::getDataDirectoryIdentity), so a file is never opened by an instance
+    /// with other settings. Windows: a named pipe accessible only by the user. Unix: the full path
     /// of the socket in the runtime directory of the user (never the shared /tmp, where
     /// another user could take the name). Empty, when there is no safe runtime
     /// directory (no forwarding then). PDF4QT_APP_INSTANCE_NAME overrides it (tests).

@@ -213,6 +213,9 @@ private Q_SLOTS:
     void unchangedStyleIsNoStep();
     void svgErrorShown();
     void svgFileWithoutNestedLoop();
+    void pictureFromFile();
+    void pictureRefused_data();
+    void pictureRefused();
 
     // Review RS6FIGMA
     void screenshots();
@@ -267,7 +270,7 @@ void AppToolSignByHandTest::startState()
     QCOMPARE(gui->getStatusText(), QStringLiteral("Pick a tool and draw on the page"));
 
     // The toolbar 435:8712 ... 435:8756: six element buttons, Shapes, Arrange, Clear All
-    for (const PDFAppToolDrawingPart::ElementKind kind : { PDFAppToolDrawingPart::ElementKind::Text, PDFAppToolDrawingPart::ElementKind::FreehandCurve, PDFAppToolDrawingPart::ElementKind::SvgImage,
+    for (const PDFAppToolDrawingPart::ElementKind kind : { PDFAppToolDrawingPart::ElementKind::Text, PDFAppToolDrawingPart::ElementKind::FreehandCurve, PDFAppToolDrawingPart::ElementKind::Image,
                                                            PDFAppToolDrawingPart::ElementKind::AcceptMark, PDFAppToolDrawingPart::ElementKind::RejectMark, PDFAppToolDrawingPart::ElementKind::Dot })
     {
         QToolButton* button = part->getElementButton(kind);
@@ -276,7 +279,7 @@ void AppToolSignByHandTest::startState()
 
         // 435:8712: an icon button - its title is its tooltip and its accessible name
         QVERIFY(button->text().isEmpty());
-        QCOMPARE(button->accessibleName(), PDFAppToolDrawingPart::getKindTitle(kind) + (kind == PDFAppToolDrawingPart::ElementKind::SvgImage ? QStringLiteral("…") : QString()));
+        QCOMPARE(button->accessibleName(), PDFAppToolDrawingPart::getKindTitle(kind) + (kind == PDFAppToolDrawingPart::ElementKind::Image ? QStringLiteral("…") : QString()));
     }
     QCOMPARE(part->getShapesPanel()->getButton()->text(), QStringLiteral("Shapes"));
     QCOMPARE(part->getShapesPanel()->getRows().size(), size_t(5));
@@ -1388,18 +1391,18 @@ void AppToolSignByHandTest::svgErrorShown()
     pdf::PDFAppPanelFileDialogs::setOpenHandler([path](QWidget*, const QString&, const QString&, const QString&) { return path; });
     const QScopeGuard restore([]() { pdf::PDFAppPanelFileDialogs::setOpenHandler(pdf::PDFAppPanelFileDialogs::FileHandler()); });
 
-    QToolButton* button = part->getElementButton(PDFAppToolDrawingPart::ElementKind::SvgImage);
+    QToolButton* button = part->getElementButton(PDFAppToolDrawingPart::ElementKind::Image);
     QVERIFY(button);
     QTest::mouseClick(button, Qt::LeftButton);
     AppToolShellFixture::settle();
-    pdf::PDFMessageBox* dialog = fixture.window->findChild<pdf::PDFMessageBox*>(QStringLiteral("drawingSvgErrorDialog"));
+    pdf::PDFMessageBox* dialog = fixture.window->findChild<pdf::PDFMessageBox*>(QStringLiteral("drawingImageErrorDialog"));
     QVERIFY(dialog && dialog->isVisible());
     QStringList texts;
     for (const QLabel* label : dialog->findChildren<QLabel*>())
     {
         texts << label->text();
     }
-    QVERIFY2(texts.contains(QStringLiteral("The SVG image is empty.")), qPrintable(texts.join(QLatin1Char('|'))));
+    QVERIFY2(texts.contains(QStringLiteral("The image is empty.")), qPrintable(texts.join(QLatin1Char('|'))));
     QVERIFY(!part->getActiveElementKind());
     QVERIFY(!button->isChecked());
     dialog->reject();
@@ -1408,7 +1411,7 @@ void AppToolSignByHandTest::svgErrorShown()
 
 void AppToolSignByHandTest::svgFileWithoutNestedLoop()
 {
-    // A0: SVG image… opens the file dialog and returns at once (no nested event loop);
+    // A0: Image… opens the file dialog and returns at once (no nested event loop);
     // the file comes later. A canceled dialog activates nothing; a file answered after the drawing stopped taking the
     // input (a run started meanwhile) is not used; a valid file answered while editing activates the tool placing it.
     AppToolShellFixture fixture(QSize(1440, 960));
@@ -1416,7 +1419,7 @@ void AppToolSignByHandTest::svgFileWithoutNestedLoop()
     PDFAppToolGUISignByHand* gui = H::gui(shell);
     QVERIFY(gui);
     PDFAppToolDrawingPart* part = gui->getDrawingPart();
-    QToolButton* button = part->getElementButton(PDFAppToolDrawingPart::ElementKind::SvgImage);
+    QToolButton* button = part->getElementButton(PDFAppToolDrawingPart::ElementKind::Image);
     QVERIFY(button);
 
     const QString path = QDir(fixture.folder()).absoluteFilePath(QStringLiteral("mark.svg"));
@@ -1431,13 +1434,13 @@ void AppToolSignByHandTest::svgFileWithoutNestedLoop()
     QTest::mouseClick(button, Qt::LeftButton);
     pdf::PDFAppFileDialogRequest* request = pdftest::AppAsyncDialogs::findFileRequest();
     QVERIFY(request);
-    QCOMPARE(request->getSettings().title, QStringLiteral("Insert SVG Image"));
+    QCOMPARE(request->getSettings().title, QStringLiteral("Insert Image"));
     QCOMPARE(request->getSettings().mode, pdf::PDFAppFileDialogRequest::Mode::OpenFile);
     QVERIFY(!part->getActiveElementKind());
     QVERIFY(pdftest::AppAsyncDialogs::cancelFile());
     QVERIFY(!part->getActiveElementKind());
     QVERIFY(!button->isChecked());
-    QVERIFY(!fixture.window->findChild<pdf::PDFMessageBox*>(QStringLiteral("drawingSvgErrorDialog")));
+    QVERIFY(!fixture.window->findChild<pdf::PDFMessageBox*>(QStringLiteral("drawingImageErrorDialog")));
 
     // The drawing stops taking the input while the dialog is open: the file is not used
     QTest::mouseClick(button, Qt::LeftButton);
@@ -1446,18 +1449,122 @@ void AppToolSignByHandTest::svgFileWithoutNestedLoop()
     QVERIFY(pdftest::AppAsyncDialogs::answerFile(path));
     QVERIFY(!part->getActiveElementKind());
     QVERIFY(!button->isChecked());
-    QVERIFY(!fixture.window->findChild<pdf::PDFMessageBox*>(QStringLiteral("drawingSvgErrorDialog")));
+    QVERIFY(!fixture.window->findChild<pdf::PDFMessageBox*>(QStringLiteral("drawingImageErrorDialog")));
     part->setInputEnabled(true);
     AppToolShellFixture::settle();
 
     // Editing: the image is placed by its tool
     QTest::mouseClick(button, Qt::LeftButton);
     QVERIFY(pdftest::AppAsyncDialogs::answerFile(path));
-    QCOMPARE(part->getActiveElementKind(), std::optional<PDFAppToolDrawingPart::ElementKind>(PDFAppToolDrawingPart::ElementKind::SvgImage));
+    QCOMPARE(part->getActiveElementKind(), std::optional<PDFAppToolDrawingPart::ElementKind>(PDFAppToolDrawingPart::ElementKind::Image));
     QVERIFY(button->isChecked());
     QVERIFY(part->endActiveElement());
     AppToolShellFixture::settle();
     QVERIFY(!pdftest::AppAsyncDialogs::findFileRequest());
+}
+
+void AppToolSignByHandTest::pictureFromFile()
+{
+    // A picture is an image of the drawing as an SVG image is: the bytes of the file say what it is, not its name; two
+    // clicks place it, the drawing has the bytes of the file unchanged and Undo and Redo keep them
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFDocumentToolShell* shell = H::open(fixture, 1);
+    PDFAppToolGUISignByHand* gui = H::gui(shell);
+    QVERIFY(gui);
+    PDFAppToolDrawingPart* part = gui->getDrawingPart();
+    pdf::PDFAppDocumentView* view = fixture.currentDocumentTab()->getView();
+
+    QImage image(3000, 1000, QImage::Format_ARGB32);
+    image.fill(QColor(0, 0, 200, 100));
+    const QString path = QDir(fixture.folder()).absoluteFilePath(QStringLiteral("signature.svg"));
+    QVERIFY(image.save(path, "PNG"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const QByteArray data = file.readAll();
+    file.close();
+
+    QTest::mouseClick(part->getElementButton(PDFAppToolDrawingPart::ElementKind::Image), Qt::LeftButton);
+    pdf::PDFAppFileDialogRequest* request = pdftest::AppAsyncDialogs::findFileRequest();
+    QVERIFY(request);
+    for (const QString& pattern : { QStringLiteral("*.svg"), QStringLiteral("*.png"), QStringLiteral("*.jpg"), QStringLiteral("*.jpeg") })
+    {
+        QVERIFY2(request->getSettings().filter.contains(pattern), qPrintable(request->getSettings().filter));
+    }
+    QVERIFY(pdftest::AppAsyncDialogs::answerFile(path));
+    AppToolShellFixture::settle();
+    QCOMPARE(part->getActiveElementKind(), std::optional<PDFAppToolDrawingPart::ElementKind>(PDFAppToolDrawingPart::ElementKind::Image));
+
+    QVERIFY(H::moveAndClick(view, 0, QPointF(180, 260)));
+    AppToolShellFixture::settle();
+    QVERIFY(H::moveAndClick(view, 0, QPointF(260, 320)));
+    AppToolShellFixture::settle();
+    QCOMPARE(part->getElementCount(), 1);
+    const PDFPageDrawing::Element element = part->toDrawing().getElements().front();
+    QCOMPARE(element.kind, PDFPageDrawing::Kind::Image);
+    QCOMPARE(element.imageData, data);
+    QVERIFY(element.svgData.isEmpty());
+    QCOMPARE(part->getElementTitle(part->getElementIds().front()), QStringLiteral("Image"));
+
+    // The scene shows a smaller picture, the drawing keeps the whole one
+    const auto shownSize = [part]()
+    {
+        const pdf::PDFPageContentImageElement* shown = part->getScene()->getElementById(part->getElementIds().front())->asElementImage();
+        return shown ? shown->getImage().size() : QSize();
+    };
+    QCOMPARE(shownSize(), QSize(1600, 533));
+
+    pdf::PDFAppToolParameterModel* model = shell->getModel();
+    model->undo();
+    AppToolShellFixture::settle();
+    QCOMPARE(part->getElementCount(), 0);
+    model->redo();
+    AppToolShellFixture::settle();
+    QCOMPARE(part->getElementCount(), 1);
+    QCOMPARE(shownSize(), QSize(1600, 533));
+    QCOMPARE(part->toDrawing().getElements().front().imageData, data);
+}
+
+void AppToolSignByHandTest::pictureRefused_data()
+{
+    QTest::addColumn<QString>("name");
+    QTest::addColumn<QByteArray>("data");
+    QTest::addColumn<QString>("text");
+    QTest::newRow("text-named-png") << QStringLiteral("a.png") << QByteArray("no image at all") << QStringLiteral("The file is not an image of a supported format");
+    QTest::newRow("svg-named-png") << QStringLiteral("b.png") << QByteArray(R"(<svg xmlns="http://www.w3.org/2000/svg"><image href="secret.png"/></svg>)") << QStringLiteral("The SVG image refers to an external file, which is not allowed.");
+    QTest::newRow("damaged-jpeg") << QStringLiteral("c.jpg") << QByteArray::fromHex("ffd8ffe000104a46494600010100000100010000") << QString();
+}
+
+void AppToolSignByHandTest::pictureRefused()
+{
+    // A file, which cannot be used, says why; no tool is active
+    QFETCH(QString, name);
+    QFETCH(QByteArray, data);
+    QFETCH(QString, text);
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFDocumentToolShell* shell = H::open(fixture);
+    PDFAppToolGUISignByHand* gui = H::gui(shell);
+    QVERIFY(gui);
+    PDFAppToolDrawingPart* part = gui->getDrawingPart();
+    const QString path = QDir(fixture.folder()).absoluteFilePath(name);
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly) && file.write(data) == data.size());
+    file.close();
+
+    QTest::mouseClick(part->getElementButton(PDFAppToolDrawingPart::ElementKind::Image), Qt::LeftButton);
+    QVERIFY(pdftest::AppAsyncDialogs::answerFile(path));
+    AppToolShellFixture::settle();
+    pdf::PDFMessageBox* dialog = fixture.window->findChild<pdf::PDFMessageBox*>(QStringLiteral("drawingImageErrorDialog"));
+    QVERIFY(dialog && dialog->isVisible());
+    QStringList texts;
+    for (const QLabel* label : dialog->findChildren<QLabel*>())
+    {
+        texts << label->text();
+    }
+    QVERIFY(texts.contains(QStringLiteral("The image cannot be used")));
+    QVERIFY2(texts.join(QLatin1Char('|')).contains(text), qPrintable(texts.join(QLatin1Char('|'))));
+    QVERIFY(!part->getActiveElementKind());
+    dialog->reject();
+    AppToolShellFixture::settle();
 }
 
 void AppToolSignByHandTest::screenshots()

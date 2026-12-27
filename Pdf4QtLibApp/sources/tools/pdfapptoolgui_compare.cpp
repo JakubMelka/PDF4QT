@@ -878,10 +878,10 @@ void PDFAppToolGUICompare::connectList()
         PDFDeferredDeletion::connect(m_list.data(), &PDFAppToolInputList::inputsChanged, this, &PDFAppToolGUICompare::onListChanged);
         PDFDeferredDeletion::connect(m_list.data(), &PDFAppToolInputList::inputChanged, this, &PDFAppToolGUICompare::onListInputChanged);
         connect(m_list.data(), &QObject::destroyed, this, &PDFAppToolGUICompare::onListDestroyed);
-        m_lastInputIds = m_list->getInputIds();
+        m_lastInputIds = getSlotIds();
         for (int slot = 0; slot < SlotCount; ++slot)
         {
-            const PDFAppToolInput* input = m_list->getInput(slot);
+            const PDFAppToolInput* input = getSlotInput(Slot(slot));
             if (input && input->pageCount > 0)
             {
                 m_rangeTexts[size_t(slot)] = PDFAppToolGUICompareHelper::getAllPagesText(input->pageCount);
@@ -907,8 +907,7 @@ void PDFAppToolGUICompare::onListChanged()
     {
         return;
     }
-    const QStringList ids = m_list ? m_list->getInputIds() : QStringList();
-    if (ids == m_lastInputIds)
+    if (getSlotIds() == m_lastInputIds)
     {
         updateAll();
         return;
@@ -919,7 +918,7 @@ void PDFAppToolGUICompare::onListChanged()
 void PDFAppToolGUICompare::onInputsReplaced()
 {
     const QStringList oldIds = m_lastInputIds;
-    m_lastInputIds = m_list ? m_list->getInputIds() : QStringList();
+    m_lastInputIds = getSlotIds();
 
     // The page range of a slot, whose input changed, is all its pages again (the old Diff), the overlay resets
     for (int slot = 0; slot < SlotCount; ++slot)
@@ -1041,7 +1040,7 @@ void PDFAppToolGUICompare::onDocumentRemoved(const QString& documentId)
         return;
     }
 
-    QStringList ids = m_list->getInputIds();
+    QStringList ids = getSlotIds();
     bool isRemoved = false;
     for (int slot = 0; slot < SlotCount; ++slot)
     {
@@ -1066,13 +1065,42 @@ void PDFAppToolGUICompare::onDocumentRemoved(const QString& documentId)
             return;
         }
     }
-    ids.removeAll(QString());
-    setInputIds(ids);
+    setSlotIds(ids);
 }
 
 void PDFAppToolGUICompare::onRegistryChanged()
 {
     updateChoice();
+}
+
+QStringList PDFAppToolGUICompare::getSlotIds() const
+{
+    const PDFAppToolInputList* list = m_list ? m_list.data() : getInputList();
+    QStringList ids = list ? list->getInputIds() : QStringList();
+    if (ids.size() == 1 && list->property(REVISED_PROPERTY).toString() == ids.front())
+    {
+        ids.prepend(QString());
+    }
+    while (ids.size() < SlotCount)
+    {
+        ids << QString();
+    }
+    return ids;
+}
+
+void PDFAppToolGUICompare::setSlotIds(const QStringList& slotIds)
+{
+    if (!m_list)
+    {
+        return;
+    }
+
+    // The list has no empty places: a Revised alone is said beside it (before the list tells its change)
+    const QString revisedId = slotIds.value(RevisedSlot);
+    m_list->setProperty(REVISED_PROPERTY, slotIds.value(OriginalSlot).isEmpty() && !revisedId.isEmpty() ? QVariant(revisedId) : QVariant());
+    QStringList ids = slotIds;
+    ids.removeAll(QString());
+    setInputIds(ids);
 }
 
 void PDFAppToolGUICompare::setInputIds(const QStringList& ids)
@@ -1153,7 +1181,8 @@ void PDFAppToolGUICompare::onStartQueued()
 const PDFAppToolInput* PDFAppToolGUICompare::getSlotInput(Slot slot) const
 {
     const PDFAppToolInputList* list = m_list ? m_list.data() : getInputList();
-    return list ? list->getInput(int(slot)) : nullptr;
+    const QString inputId = getSlotIds().value(int(slot));
+    return list && !inputId.isEmpty() ? list->findInput(inputId) : nullptr;
 }
 
 bool PDFAppToolGUICompare::isSlotComparable(Slot slot) const
@@ -1175,13 +1204,13 @@ void PDFAppToolGUICompare::swapSlots()
     }
 
     // The ranges go with their documents; the result is of the swapped documents (FC-4)
-    QStringList ids = m_list->getInputIds();
+    QStringList ids = getSlotIds();
     std::swap(ids[0], ids[1]);
     const std::array<QString, SlotCount> texts = { m_rangeTexts[1], m_rangeTexts[0] };
     const std::array<QString, SlotCount> errors = { m_rangeErrors[1], m_rangeErrors[0] };
 
     ChangingListGuard changing(this);
-    setInputIds(ids);
+    setSlotIds(ids);
     if (PDFDeferredDeletion::isRetired(this))
     {
         return;
@@ -1228,7 +1257,7 @@ void PDFAppToolGUICompare::addSlotInput(Slot slot, const QString& filePath, cons
     // The list holds two inputs at most: the old input of the slot is parked first (the list is not full then), the
     // new one is added, a refusal takes the old one back
     QPointer<PDFAppToolInputList> list(m_list);
-    const QStringList oldIds = list->getInputIds();
+    const QStringList oldIds = getSlotIds();
     const QString oldId = oldIds.value(int(slot));
 
     // The steps of the change are one change of the inputs (onInputsReplaced once, at the end); the guard ends the
@@ -1261,7 +1290,7 @@ void PDFAppToolGUICompare::addSlotInput(Slot slot, const QString& filePath, cons
     if (result.id.isEmpty())
     {
         // Refused (the same file in the other slot, FC-3): the slot keeps its input
-        setInputIds(oldIds);
+        setSlotIds(oldIds);
         if (PDFDeferredDeletion::isRetired(this))
         {
             return;
@@ -1274,20 +1303,10 @@ void PDFAppToolGUICompare::addSlotInput(Slot slot, const QString& filePath, cons
         return;
     }
 
-    // The order of the list is the order of the slots; an empty Original is no place in the list, so a Revised alone
-    // is in the first place until the Original comes
+    // The other slot keeps its input, also a Revised chosen before the Original
     QStringList ids = oldIds;
-    while (ids.size() < SlotCount)
-    {
-        ids << QString();
-    }
     ids[int(slot)] = result.id;
-    if (slot == RevisedSlot && oldIds.isEmpty())
-    {
-        ids = QStringList{ result.id };
-    }
-    ids.removeAll(QString());
-    setInputIds(ids);
+    setSlotIds(ids);
     if (PDFDeferredDeletion::isRetired(this))
     {
         return;
@@ -1378,9 +1397,9 @@ void PDFAppToolGUICompare::onPasswordRemoveRequested(const QString& inputId)
     {
         return;
     }
-    QStringList ids = m_list->getInputIds();
-    ids.removeAll(inputId);
-    setInputIds(ids);
+    QStringList ids = getSlotIds();
+    std::replace(ids.begin(), ids.end(), inputId, QString());
+    setSlotIds(ids);
 }
 
 void PDFAppToolGUICompare::setPageRangeText(Slot slot, const QString& text)

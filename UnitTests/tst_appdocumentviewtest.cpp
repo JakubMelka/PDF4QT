@@ -42,6 +42,7 @@
 #include "pdfappdocumenttoolbar.h"
 #include "pdfappdocumenttoolspanel.h"
 #include "pdfappdocumentview.h"
+#include "pdfappfiledrop.h"
 #include "pdfappnavigator.h"
 #include "pdfapppassworddialog.h"
 #include "pdfappsearchengine.h"
@@ -52,8 +53,11 @@
 
 #include "pdfcms.h"
 #include "pdfcompiler.h"
+#include "pdfdocumentbuilder.h"
 #include "pdfdrawspacecontroller.h"
 #include "pdfdrawwidget.h"
+#include "pdfparser.h"
+#include "pdfwidgetannotation.h"
 #include "pdfwidgetformmanager.h"
 #include "pdfwidgettool.h"
 
@@ -80,6 +84,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QLabel>
+#include <QScrollBar>
 #include <QSplitter>
 #include <QStyleOption>
 #include <QTimer>
@@ -234,6 +239,68 @@ public:
     }
 };
 
+/// Documents of the tests of the first view and of the presentation
+class ViewTestDocuments
+{
+public:
+    ViewTestDocuments() = delete;
+
+    /// Writes a document with empty pages of the given rectangles; \p catalog are entries of the catalog in the syntax
+    /// of PDF, P1, P2, ... are the references of the pages
+    static QString write(const pdftest::AppDocumentFixture& fixture, const QString& name, const std::vector<QRectF>& pages, QByteArray catalog = QByteArray(), int rotatedPage = -1)
+    {
+        pdf::PDFDocumentBuilder builder;
+        for (size_t i = 0; i < pages.size(); ++i)
+        {
+            const pdf::PDFObjectReference page = builder.appendPage(pages[i]);
+            if (int(i) == rotatedPage)
+            {
+                builder.setPageRotation(page, pdf::PageRotation::Rotate90);
+            }
+            catalog.replace("P" + QByteArray::number(qulonglong(i + 1)), QByteArray::number(qlonglong(page.objectNumber)) + " " + QByteArray::number(qlonglong(page.generation)) + " R");
+        }
+        if (!catalog.isEmpty())
+        {
+            const QByteArray text = "<< " + catalog + " >>";
+            pdf::PDFParser parser(text, nullptr, pdf::PDFParser::None);
+            builder.mergeTo(builder.getCatalogReference(), parser.getObject());
+        }
+        pdf::PDFDocument document = builder.build();
+        const QString path = fixture.path(name);
+        return pdftest::AppDocumentSamples::write(document, path) ? path : QString();
+    }
+
+    static std::vector<QRectF> fivePages() { return std::vector<QRectF>(5, QRectF(0, 0, 300, 400)); }
+
+    /// Portrait, landscape 16 : 9, portrait and square pages
+    static std::vector<QRectF> differentPages() { return { QRectF(0, 0, 300, 400), QRectF(0, 0, 960, 540), QRectF(0, 0, 595, 842), QRectF(0, 0, 500, 500) }; }
+
+    /// Place of the page on the canvas (empty, when it is not shown)
+    static QRectF pageRect(const pdf::PDFAppDocumentView* view, pdf::PDFInteger pageIndex)
+    {
+        const pdf::PDFWidgetSnapshot snapshot = view->getProxy()->getSnapshot();
+        const pdf::PDFWidgetSnapshot::SnapshotItem* item = snapshot.getPageSnapshot(pageIndex);
+        return item ? item->rect : QRectF();
+    }
+
+    /// The only shown page is fitted to the canvas and lies in its middle
+    static bool isPresented(const pdf::PDFAppDocumentView* view, pdf::PDFInteger pageIndex)
+    {
+        const QRectF rect = pageRect(view, pageIndex);
+        const QSizeF canvas = view->getPdfWidget()->getDrawWidget()->getWidget()->size();
+        const bool isFitted = rect.width() <= canvas.width() && rect.height() <= canvas.height() && (rect.width() >= canvas.width() - 3.0 || rect.height() >= canvas.height() - 3.0);
+        return view->getShownPages() == std::vector<pdf::PDFInteger>{ pageIndex } && isFitted &&
+               qAbs(rect.center().x() - canvas.width() / 2.0) <= 1.5 && qAbs(rect.center().y() - canvas.height() / 2.0) <= 1.5;
+    }
+
+    static void press(pdf::PDFAppDocumentView* view, Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+    {
+        QWidget* canvas = view->getPdfWidget()->getDrawWidget()->getWidget();
+        QTest::keyClick(canvas, key, modifiers);
+        pdftest::AppDocumentFixture::settle();
+    }
+};
+
 /// Helpers of the switch of the panels of the toolbar (menu bar behavior)
 class PanelSwitchHelper
 {
@@ -246,8 +313,16 @@ public:
     /// an open panel grabs the mouse, the window of the toolbar gives it the move
     static void hover(QWidget* widget)
     {
+        // A pointer, which an earlier test left at the same place, would not move: a pixel beside it first
         QWidget* window = widget->window();
-        QTest::mouseMove(window->windowHandle(), window->mapFromGlobal(widget->mapToGlobal(widget->rect().center())));
+        const QPoint position = window->mapFromGlobal(widget->mapToGlobal(widget->rect().center()));
+        const QPointer<QWindow> handle(window->windowHandle());
+        QTest::mouseMove(handle, position + QPoint(1, 0));
+        if (handle)
+        {
+            // The first move may already delete the window (panelSwitchDeletion)
+            QTest::mouseMove(handle, position);
+        }
     }
 
     /// Clicks \p widget through the window system (an open panel takes the press)
@@ -358,7 +433,18 @@ private slots:
     void colorModesAndAnnotations();
     void settingsApplied();
     void sidebarToggle();
+    void initialView_data();
+    void initialView();
+    void initialViewRectangle();
+    void initialViewOfRotatedPage();
+    void initialViewPrecedence();
     void fullScreen();
+    void presentation();
+    void presentationKeys_data();
+    void presentationKeys();
+    void presentationKeysTaken();
+    void presentationChangedByUser();
+    void presentationNotStored();
     void fullScreenTabSwitch();
     void fullScreenTabClosed();
     void helpKeyInFullScreen();
@@ -1378,6 +1464,9 @@ void AppDocumentViewTest::selectMenuTools()
     fixture.settle();
     QVERIFY(!menu->isVisible());
     QVERIFY(!selectButton->isDown());
+    // The button of the mouse does not stay pressed for the next tests
+    QTest::mouseRelease(selectButton, Qt::LeftButton);
+    QVERIFY(!menu->isVisible());
     QVERIFY(panel.isValid());
     QCOMPARE(panel.width(), pdf::PDFAppDocumentSelectMenu::PANEL_WIDTH);
     pdf::PDFAppDocumentToolbar* toolbar = view->getToolbar();
@@ -2180,6 +2269,563 @@ void AppDocumentViewTest::sidebarToggle()
     QVERIFY(!second->getView()->getSidebar()->isVisible());
 }
 
+void AppDocumentViewTest::initialView_data()
+{
+    using Layout = pdf::PDFAppViewLayout;
+    using Zoom = pdf::PDFAppViewZoomMode;
+
+    QTest::addColumn<QByteArray>("catalog");
+    QTest::addColumn<int>("pageIndex");
+    QTest::addColumn<int>("zoomMode");
+    QTest::addColumn<double>("zoom");
+    QTest::addColumn<double>("top");
+    QTest::addColumn<int>("layout");
+    QTest::addColumn<bool>("firstPageRight");
+
+    // The usual first view: the first page, fitted to the width, continuous. \p top is the coordinate of the page at the
+    // top edge of the canvas (-1 = the page as at every movement to a page)
+    struct Expected
+    {
+        int pageIndex = 0;
+        Zoom zoomMode = Zoom::FitWidth;
+        double zoom = 0.0;
+        double top = -1.0;
+        Layout layout = Layout::Continuous;
+        bool firstPageRight = false;
+    };
+    auto row = [](const char* name, const char* catalog, const Expected& expected)
+    {
+        QTest::newRow(name) << QByteArray(catalog) << expected.pageIndex << int(expected.zoomMode) << expected.zoom << expected.top << int(expected.layout) << expected.firstPageRight;
+    };
+    const Expected usual;
+
+    row("nothing", "", usual);
+
+    // ISO 32000-2, Table 29 /OpenAction: an array is a destination, a dictionary an action; Table 149 the destinations
+    row("fit", "/OpenAction [P3 /Fit]", { 2, Zoom::FitPage });
+    row("fitB", "/OpenAction [P3 /FitB]", { 2, Zoom::FitPage });
+    row("fitH", "/OpenAction << /S /GoTo /D [P4 /FitH 200] >>", { 3, Zoom::FitWidth, 0.0, 200.0 });
+    row("fitH-null", "/OpenAction [P4 /FitH null]", { 3, Zoom::FitWidth });
+    row("fitV", "/OpenAction [P2 /FitV 0]", { 1, Zoom::FitHeight });
+    row("xyz", "/OpenAction << /S /GoTo /D [P2 /XYZ 0 300 2.5] >>", { 1, Zoom::Custom, 2.5, 300.0 });
+    row("xyz-null", "/OpenAction [P4 /XYZ null null null]", { 3 });
+    row("xyz-zero-zoom", "/OpenAction [P4 /XYZ 0 400 0]", { 3 });
+    row("xyz-top-only", "/OpenAction [P4 /XYZ null 100 null]", { 3, Zoom::FitWidth, 0.0, 100.0 });
+    row("page-number", "/OpenAction [2 /Fit]", { 2, Zoom::FitPage });
+    row("named-destination", "/Dests << /chapter [P3 /Fit] >> /OpenAction << /S /GoTo /D /chapter >>", { 2, Zoom::FitPage });
+    row("named-destination-tree", "/Names << /Dests << /Names [(chapter) << /D [P3 /Fit] >>] >> >> /OpenAction << /S /GoTo /D (chapter) >>", { 2, Zoom::FitPage });
+
+    // Table 215: only the page moves, the document is on its first page
+    row("next-page", "/OpenAction << /S /Named /N /NextPage >>", { 1 });
+    row("last-page", "/OpenAction << /S /Named /N /LastPage >>", { 4 });
+    row("first-page", "/OpenAction << /S /Named /N /FirstPage >>", usual);
+    row("previous-page", "/OpenAction << /S /Named /N /PrevPage >>", usual);
+    row("other-named", "/OpenAction << /S /Named /N /Print >>", usual);
+
+    // Nothing else is performed, nor what follows it
+    row("uri", "/OpenAction << /S /URI /URI (https://example.com/) /Next << /S /GoTo /D [P3 /Fit] >> >>", usual);
+    row("launch", "/OpenAction << /S /Launch /F (notepad.exe) >>", usual);
+    row("javascript", "/OpenAction << /S /JavaScript /JS (app.alert\\('x'\\)) >>", usual);
+    row("goToR", "/OpenAction << /S /GoToR /F (other.pdf) /D [2 /Fit] >>", usual);
+    row("submit", "/OpenAction << /S /SubmitForm /F (https://example.com/) >>", usual);
+
+    // A damaged destination leaves the usual first view
+    row("missing-page", "/OpenAction [999 0 R /Fit]", usual);
+    row("page-out-of-range", "/OpenAction [5 /Fit]", usual);
+    row("page-negative", "/OpenAction [-1 /Fit]", usual);
+    row("page-huge", "/OpenAction [9223372036854775807 /Fit]", usual);
+    row("unknown-type", "/OpenAction [P3 /Fill]", usual);
+    row("short-array", "/OpenAction [P3]", usual);
+    row("wrong-type", "/OpenAction 5", usual);
+    row("name-to-itself", "/Dests << /a /a >> /OpenAction << /S /GoTo /D /a >>", usual);
+    row("missing-name", "/OpenAction << /S /GoTo /D (nowhere) >>", usual);
+    row("zoom-huge", "/OpenAction [P3 /XYZ 0 100 100000]", usual);
+    row("zoom-tiny", "/OpenAction [P3 /XYZ 0 100 0.00001]", usual);
+    row("zoom-negative", "/OpenAction [P3 /XYZ 0 100 -2]", usual);
+    row("rectangle-empty", "/OpenAction [P3 /FitR 50 50 50 50]", usual);
+    row("rectangle-tiny", "/OpenAction [P3 /FitR 50 50 50.001 50.001]", usual);
+    row("rectangle-outside", "/OpenAction [P3 /FitR 5000 5000 6000 6000]", usual);
+    row("rectangle-incomplete", "/OpenAction [P3 /FitR 50 50]", usual);
+
+    // A position outside of the page is left out, the page has its usual place
+    row("position-above", "/OpenAction [P4 /XYZ -5000 90000000000000000000 null]", { 3 });
+    row("position-below", "/OpenAction [P2 /XYZ 0 -90000000000000000000 null]", { 1 });
+
+    // Table 29 /PageLayout
+    row("SinglePage", "/PageLayout /SinglePage", { 0, Zoom::FitWidth, 0.0, -1.0, Layout::SinglePage });
+    row("OneColumn", "/PageLayout /OneColumn", { 0, Zoom::FitWidth, 0.0, -1.0, Layout::Continuous });
+    row("TwoColumnLeft", "/PageLayout /TwoColumnLeft", { 0, Zoom::FitWidth, 0.0, -1.0, Layout::TwoColumns });
+    row("TwoColumnRight", "/PageLayout /TwoColumnRight", { 0, Zoom::FitWidth, 0.0, -1.0, Layout::TwoColumns, true });
+    row("TwoPageLeft", "/PageLayout /TwoPageLeft", { 0, Zoom::FitWidth, 0.0, -1.0, Layout::TwoPages });
+    row("TwoPageRight", "/PageLayout /TwoPageRight", { 0, Zoom::FitWidth, 0.0, -1.0, Layout::TwoPages, true });
+    row("layout-unknown", "/PageLayout /ThreePages", usual);
+    row("layout-wrong-type", "/PageLayout 1", usual);
+    row("layout-and-page", "/PageLayout /SinglePage /OpenAction [P4 /Fit]", { 3, Zoom::FitPage, 0.0, -1.0, Layout::SinglePage });
+}
+
+void AppDocumentViewTest::initialView()
+{
+    QFETCH(QByteArray, catalog);
+    QFETCH(int, pageIndex);
+    QFETCH(int, zoomMode);
+    QFETCH(double, zoom);
+    QFETCH(double, top);
+    QFETCH(int, layout);
+    QFETCH(bool, firstPageRight);
+
+    pdftest::AppDocumentFixture fixture;
+    const QString file = ViewTestDocuments::write(fixture, QStringLiteral("Initial.pdf"), ViewTestDocuments::fivePages(), catalog);
+    QVERIFY(!file.isEmpty());
+    pdf::PDFAppDocumentTab* tab = ViewTestHelper::openReady(fixture, file);
+    QVERIFY(tab);
+    pdf::PDFAppDocumentView* view = tab->getView();
+
+    const pdf::PDFAppViewState state = view->getViewState();
+    QCOMPARE(view->getCurrentPageIndex(), pdf::PDFInteger(pageIndex));
+    QCOMPARE(int(*state.zoomMode), zoomMode);
+    QCOMPARE(int(*state.layout), layout);
+    QCOMPARE(*state.firstPageRight, firstPageRight);
+    if (zoom > 0.0)
+    {
+        QCOMPARE(view->getZoom(), zoom);
+    }
+
+    // The place of the page: its coordinate at the top edge of the canvas, or its top edge below the margin
+    const QRectF rect = ViewTestDocuments::pageRect(view, pageIndex);
+    if (top >= 0.0)
+    {
+        QVERIFY2(qAbs(rect.top() + (400.0 - top) / 400.0 * rect.height()) <= 1.5, qPrintable(QStringLiteral("%1 %2").arg(rect.top()).arg(rect.height())));
+    }
+    else if (layout == int(pdf::PDFAppViewLayout::Continuous))
+    {
+        QVERIFY2(rect.top() >= 0.0 && rect.top() <= 24.0, qPrintable(QString::number(rect.top())));
+    }
+
+    // The usual fit to the width shows both pages of a pair (a cover alone in the size of its neighbors)
+    if (layout == int(pdf::PDFAppViewLayout::TwoPages) || layout == int(pdf::PDFAppViewLayout::TwoColumns))
+    {
+        const double canvasWidth = view->getPdfWidget()->getDrawWidget()->getWidget()->width();
+        QVERIFY(rect.left() >= 0.0 && rect.width() <= canvasWidth / 2.0);
+        if (!firstPageRight)
+        {
+            const QRectF secondRect = ViewTestDocuments::pageRect(view, pageIndex + 1);
+            QVERIFY(!secondRect.isEmpty() && secondRect.left() >= rect.right() && secondRect.right() <= canvasWidth);
+        }
+    }
+
+    // No question, no other tab and no other program
+    QCOMPARE(fixture.window->getDocumentTabs().size(), size_t(1));
+    QVERIFY(!QApplication::activeModalWidget());
+    QVERIFY(!QApplication::activePopupWidget());
+}
+
+void AppDocumentViewTest::initialViewRectangle()
+{
+    // Table 149 /FitR: the rectangle fits into the window and lies in the middle of it, also on a rotated page
+    pdftest::AppDocumentFixture fixture;
+    for (int rotatedPage : { -1, 2 })
+    {
+        const QString file = ViewTestDocuments::write(fixture, QStringLiteral("Rectangle%1.pdf").arg(rotatedPage), ViewTestDocuments::fivePages(), "/OpenAction [P3 /FitR 100 150 180 200]", rotatedPage);
+        pdf::PDFAppDocumentTab* tab = ViewTestHelper::openReady(fixture, file);
+        QVERIFY(tab);
+        pdf::PDFAppDocumentView* view = tab->getView();
+        QCOMPARE(view->getCurrentPageIndex(), pdf::PDFInteger(2));
+
+        bool ok = false;
+        const QPoint first = pdftest::AppDocumentFixture::pageToWidget(view, 2, QPointF(100, 150), &ok);
+        QVERIFY(ok);
+        const QPoint second = pdftest::AppDocumentFixture::pageToWidget(view, 2, QPointF(180, 200), &ok);
+        QVERIFY(ok);
+        const QRect rectangle = QRect(first, second).normalized();
+        const QRect canvas = view->getPdfWidget()->getDrawWidget()->getWidget()->rect();
+        QVERIFY(canvas.adjusted(-1, -1, 1, 1).contains(rectangle));
+        QVERIFY(rectangle.width() >= canvas.width() - 4 || rectangle.height() >= canvas.height() - 4);
+        QVERIFY((rectangle.center() - canvas.center()).manhattanLength() <= 4);
+    }
+}
+
+void AppDocumentViewTest::initialViewOfRotatedPage()
+{
+    // Table 149 /XYZ with one coordinate on a page rotated by 90 degrees (300 x 400, shown as 400 x 300, larger than the
+    // window at 600 %): the coordinate, which is missing, leaves the page at its left or top edge of the screen
+    pdftest::AppDocumentFixture fixture;
+    for (const bool isLeftGiven : { true, false })
+    {
+        const QByteArray catalog = isLeftGiven ? "/OpenAction [P3 /XYZ 100 null 6]" : "/OpenAction [P3 /XYZ null 150 6]";
+        pdf::PDFAppDocumentTab* tab = ViewTestHelper::openReady(fixture, ViewTestDocuments::write(fixture, isLeftGiven ? QStringLiteral("Left.pdf") : QStringLiteral("Top.pdf"), ViewTestDocuments::fivePages(), catalog, 2));
+        QVERIFY(tab);
+        pdf::PDFAppDocumentView* view = tab->getView();
+        QCOMPARE(view->getCurrentPageIndex(), pdf::PDFInteger(2));
+        QCOMPARE(view->getZoom(), 6.0);
+        const QRectF rect = ViewTestDocuments::pageRect(view, 2);
+        const QRectF canvas = view->getPdfWidget()->getDrawWidget()->getWidget()->rect();
+        QVERIFY(rect.width() > canvas.width() && rect.height() > canvas.height());
+
+        // The page turned clockwise: its x axis goes down, its y axis to the right
+        const double left = isLeftGiven ? 0.0 : 150.0 / 400.0 * rect.width();
+        const double top = isLeftGiven ? 100.0 / 300.0 * rect.height() : 0.0;
+        QVERIFY2(qAbs(rect.left() + left) <= 1.5, qPrintable(QString::number(rect.left())));
+        QVERIFY2(qAbs(rect.top() + top) <= 1.5, qPrintable(QString::number(rect.top())));
+    }
+}
+
+void AppDocumentViewTest::initialViewPrecedence()
+{
+    using Layout = pdf::PDFAppViewLayout;
+
+    pdftest::AppDocumentFixture fixture;
+    const QByteArray catalog = "/PageLayout /TwoColumnRight /OpenAction [P4 /Fit]";
+    auto create = [&fixture, &catalog](const char* name) { return ViewTestDocuments::write(fixture, QString::fromLatin1(name), ViewTestDocuments::fivePages(), catalog); };
+
+    // A page asked by the caller: the first one too
+    for (int page : { 1, 3 })
+    {
+        pdf::PDFAppDocumentTab* tab = ViewTestHelper::openReady(fixture, create(page == 1 ? "Page1.pdf" : "Page3.pdf"), page);
+        QVERIFY(tab);
+        QCOMPARE(tab->getView()->getCurrentPageIndex(), pdf::PDFInteger(page - 1));
+        QCOMPARE(tab->getView()->getViewLayout(), Layout::Continuous);
+        QCOMPARE(*tab->getView()->getViewState().zoomMode, pdf::PDFAppViewZoomMode::FitWidth);
+    }
+
+    // A page of a workspace or of a session
+    pdf::PDFAppOpenRequest request;
+    request.filePath = create("Session.pdf");
+    request.fallbackPage = 1;
+    fixture.window->openDocuments(std::vector<pdf::PDFAppOpenRequest>{ request });
+    pdf::PDFAppDocumentTab* restored = fixture.currentDocumentTab();
+    QVERIFY(restored);
+    QTRY_VERIFY(restored->getDocument()->isReady());
+    fixture.settle();
+    QCOMPARE(restored->getView()->getCurrentPageIndex(), pdf::PDFInteger(0));
+    QCOMPARE(restored->getView()->getViewLayout(), Layout::Continuous);
+
+    // The view the user has left: the second opening asks the document no more, though the user went to the first page
+    const QString file = create("Remembered.pdf");
+    pdf::PDFAppDocumentTab* tab = ViewTestHelper::openReady(fixture, file);
+    QVERIFY(tab);
+    QVERIFY(tab->getView()->getProxy()->getSnapshot().hasPage(3));
+    const QRectF page = ViewTestDocuments::pageRect(tab->getView(), 3);
+    QVERIFY(QRectF(tab->getView()->getPdfWidget()->getDrawWidget()->getWidget()->rect()).contains(page));
+    QCOMPARE(*tab->getView()->getViewState().zoomMode, pdf::PDFAppViewZoomMode::FitPage);
+    QCOMPARE(tab->getView()->getViewLayout(), Layout::TwoColumns);
+    QVERIFY(tab->getView()->isFirstPageRight());
+    tab->getView()->setViewLayout(Layout::SinglePage);
+    tab->getView()->goToPage(0);
+    fixture.settle();
+    QVERIFY(fixture.window->closeTab(tab));
+    fixture.settle();
+    tab = ViewTestHelper::openReady(fixture, file);
+    QVERIFY(tab);
+    QCOMPARE(tab->getView()->getCurrentPageIndex(), pdf::PDFInteger(0));
+    QCOMPARE(tab->getView()->getViewLayout(), Layout::SinglePage);
+
+    // The setting turned off
+    QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::viewingUseDocumentPanel(), false).isError());
+    tab = ViewTestHelper::openReady(fixture, create("Off.pdf"));
+    QVERIFY(tab);
+    QCOMPARE(tab->getView()->getCurrentPageIndex(), pdf::PDFInteger(0));
+    QCOMPARE(tab->getView()->getViewLayout(), Layout::Continuous);
+}
+
+void AppDocumentViewTest::presentation()
+{
+    pdftest::AppDocumentFixture fixture;
+    pdf::PDFAppDocumentTab* tab = ViewTestHelper::openReady(fixture, ViewTestDocuments::write(fixture, QStringLiteral("Presentation.pdf"), ViewTestDocuments::differentPages()));
+    QVERIFY(tab);
+    pdf::PDFAppDocumentView* view = tab->getView();
+    QWidget* canvas = view->getPdfWidget()->getDrawWidget()->getWidget();
+
+    // The reader is in the middle of the page 3, fitted by its width
+    view->goToPage(2);
+    view->goToPage(2);
+    view->getProxy()->scrollByPixels(QPoint(0, -150));
+    fixture.settle();
+    QCOMPARE(view->getCurrentPageIndex(), pdf::PDFInteger(2));
+    const QRectF place = ViewTestDocuments::pageRect(view, 2);
+    const pdf::PDFAppViewState stateBefore = view->getViewState();
+    const double zoomBefore = view->getZoom();
+
+    // One page fitted to the screen in the middle of black, nothing beside it
+    ViewTestHelper::trigger(fixture, pdf::PDFAppCommands::fullScreen());
+    QVERIFY(view->isFullScreen());
+    QVERIFY(ViewTestDocuments::isPresented(view, 2));
+    QCOMPARE(QRect(canvas->mapTo(fixture.window.data(), QPoint(0, 0)), canvas->size()), fixture.window->rect());
+    for (pdf::PDFThemeColors::Scheme scheme : { pdf::PDFThemeColors::Scheme::Light, pdf::PDFThemeColors::Scheme::Dark, pdf::PDFThemeColors::Scheme::Light })
+    {
+        pdf::PDFThemeManager::getInstance()->setScheme(scheme);
+        fixture.settle();
+        QTRY_COMPARE(ViewTestHelper::pixel(ViewTestHelper::render(fixture.window.data()), fixture.window->rect().center()), QColor(Qt::white));
+        const QImage image = ViewTestHelper::render(fixture.window.data());
+        QCOMPARE(ViewTestHelper::countLeakPixels(image), 0);
+        for (const QPoint& corner : { fixture.window->rect().topLeft(), fixture.window->rect().topRight(), fixture.window->rect().bottomLeft(), fixture.window->rect().bottomRight() })
+        {
+            QCOMPARE(ViewTestHelper::pixel(image, corner), QColor(Qt::black));
+        }
+        // No shadow around the page
+        QCOMPARE(ViewTestHelper::pixel(image, QPoint(int(ViewTestDocuments::pageRect(view, 2).left()) - 4, image.height() / 2)), QColor(Qt::black));
+    }
+
+    // Every page is fitted by its own size
+    for (int pageIndex : { 3, 2, 1, 0, 1 })
+    {
+        ViewTestDocuments::press(view, pageIndex > view->getCurrentPageIndex() ? Qt::Key_Right : Qt::Key_Left);
+        QVERIFY2(ViewTestDocuments::isPresented(view, pageIndex), qPrintable(QString::number(pageIndex)));
+    }
+
+    // Another page at the end: it stays, the view is as before
+    ViewTestDocuments::press(view, Qt::Key_Escape);
+    QVERIFY(!view->isFullScreen());
+    QCOMPARE(view->getViewState(), stateBefore);
+    QCOMPARE(view->getDisplayedPageIndex(), pdf::PDFInteger(1));
+    QCOMPARE(ViewTestDocuments::pageRect(view, 1).left(), 24.0);
+    QCOMPARE(view->getProxy()->getViewColors().canvas, ViewTestHelper::token(pdf::PDFThemeColors::BgTrack));
+    QCOMPARE(view->getProxy()->getPageDecoration().margin, 24);
+
+    // The same page at the end: it stays at its place
+    view->goToPage(2);
+    view->goToPage(2);
+    view->getProxy()->scrollByPixels(QPoint(0, -150));
+    fixture.settle();
+    QCOMPARE(ViewTestDocuments::pageRect(view, 2), place);
+    ViewTestHelper::trigger(fixture, pdf::PDFAppCommands::fullScreen());
+    ViewTestHelper::trigger(fixture, pdf::PDFAppCommands::fullScreen());
+    QVERIFY(!view->isFullScreen());
+    QCOMPARE(ViewTestDocuments::pageRect(view, 2), place);
+    QCOMPARE(view->getZoom(), zoomBefore);
+
+    // A custom zoom and another layout come back too
+    view->setViewLayout(pdf::PDFAppViewLayout::TwoColumns);
+    view->setZoom(0.75);
+    fixture.settle();
+    ViewTestHelper::trigger(fixture, pdf::PDFAppCommands::fullScreen());
+    QVERIFY(ViewTestDocuments::isPresented(view, view->getCurrentPageIndex()));
+    ViewTestHelper::trigger(fixture, pdf::PDFAppCommands::fullScreen());
+    QCOMPARE(view->getViewLayout(), pdf::PDFAppViewLayout::TwoColumns);
+    QCOMPARE(view->getZoom(), 0.75);
+
+    // The first movement of the user after the presentation is not taken back by the next size of the window
+    view->setViewLayout(pdf::PDFAppViewLayout::Continuous);
+    view->goToPage(1);
+    ViewTestHelper::trigger(fixture, pdf::PDFAppCommands::fullScreen());
+    ViewTestHelper::trigger(fixture, pdf::PDFAppCommands::fullScreen());
+    QCOMPARE(view->getDisplayedPageIndex(), pdf::PDFInteger(1));
+    view->goToPage(0);
+    fixture.settle();
+    fixture.window->resize(fixture.window->size() - QSize(100, 100));
+    fixture.settle();
+    QCOMPARE(view->getDisplayedPageIndex(), pdf::PDFInteger(0));
+}
+
+void AppDocumentViewTest::presentationKeys_data()
+{
+    QTest::addColumn<int>("key");
+    QTest::addColumn<int>("modifiers");
+    QTest::addColumn<int>("pageIndex");
+
+    // From the page 3 of 5
+    QTest::newRow("Right") << int(Qt::Key_Right) << int(Qt::NoModifier) << 3;
+    QTest::newRow("Down") << int(Qt::Key_Down) << int(Qt::NoModifier) << 3;
+    QTest::newRow("Return") << int(Qt::Key_Return) << int(Qt::NoModifier) << 3;
+    QTest::newRow("Enter") << int(Qt::Key_Enter) << int(Qt::KeypadModifier) << 3;
+    QTest::newRow("Space") << int(Qt::Key_Space) << int(Qt::NoModifier) << 3;
+    QTest::newRow("PageDown") << int(Qt::Key_PageDown) << int(Qt::NoModifier) << 3;
+    QTest::newRow("Left") << int(Qt::Key_Left) << int(Qt::NoModifier) << 1;
+    QTest::newRow("Up") << int(Qt::Key_Up) << int(Qt::NoModifier) << 1;
+    QTest::newRow("Shift+Return") << int(Qt::Key_Return) << int(Qt::ShiftModifier) << 1;
+    QTest::newRow("Shift+Enter") << int(Qt::Key_Enter) << int(Qt::ShiftModifier | Qt::KeypadModifier) << 1;
+    QTest::newRow("Shift+Space") << int(Qt::Key_Space) << int(Qt::ShiftModifier) << 1;
+    QTest::newRow("Backspace") << int(Qt::Key_Backspace) << int(Qt::NoModifier) << 1;
+    QTest::newRow("PageUp") << int(Qt::Key_PageUp) << int(Qt::NoModifier) << 1;
+    QTest::newRow("Home") << int(Qt::Key_Home) << int(Qt::NoModifier) << 0;
+    QTest::newRow("End") << int(Qt::Key_End) << int(Qt::NoModifier) << 4;
+    QTest::newRow("Ctrl+Right") << int(Qt::Key_Right) << int(Qt::ControlModifier) << 2;
+}
+
+void AppDocumentViewTest::presentationKeys()
+{
+    using C = pdf::PDFAppCommands;
+
+    QFETCH(int, key);
+    QFETCH(int, modifiers);
+    QFETCH(int, pageIndex);
+
+    // With the default shortcuts and without the shortcuts of the navigation: the full screen has these keys itself
+    pdftest::AppDocumentFixture fixture;
+    pdf::PDFAppDocumentTab* tab = ViewTestHelper::openReady(fixture, ViewTestDocuments::write(fixture, QStringLiteral("Keys.pdf"), ViewTestDocuments::fivePages()));
+    QVERIFY(tab);
+    pdf::PDFAppDocumentView* view = tab->getView();
+    ViewTestHelper::trigger(fixture, C::fullScreen());
+    for (bool isWithoutShortcuts : { false, true })
+    {
+        if (isWithoutShortcuts)
+        {
+            for (const QString& commandId : { C::firstPage(), C::lastPage(), C::nextPage(), C::previousPage(), C::nextLine(), C::previousLine() })
+            {
+                QVERIFY(!fixture.context->getShortcuts().setShortcut(commandId, QString()).isError());
+            }
+            fixture.settle();
+        }
+        view->goToPage(2);
+        ViewTestDocuments::press(view, Qt::Key(key), Qt::KeyboardModifiers(modifiers));
+        QCOMPARE(view->getCurrentPageIndex(), pdf::PDFInteger(pageIndex));
+        QVERIFY(ViewTestDocuments::isPresented(view, pageIndex));
+        QVERIFY(view->isFullScreen());
+    }
+
+    // Out of the full screen the keys, which are no shortcuts, do nothing
+    view->setFullScreen(false);
+    fixture.settle();
+    view->goToPage(2);
+    fixture.settle();
+    const QRectF place = ViewTestDocuments::pageRect(view, 2);
+    if (key == Qt::Key_Right || key == Qt::Key_Left || key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Space || key == Qt::Key_Backspace)
+    {
+        ViewTestDocuments::press(view, Qt::Key(key), Qt::KeyboardModifiers(modifiers));
+        QCOMPARE(ViewTestDocuments::pageRect(view, 2), place);
+    }
+}
+
+void AppDocumentViewTest::presentationKeysTaken()
+{
+    using C = pdf::PDFAppCommands;
+
+    pdftest::AppDocumentFixture fixture;
+    pdf::PDFAppDocumentTab* tab = ViewTestHelper::openReady(fixture, pdftest::AppDocumentSamples::annotations(fixture.folder()));
+    QVERIFY(tab);
+    pdf::PDFAppDocumentView* view = tab->getView();
+    pdf::PDFWidgetAnnotationManager* manager = view->getAnnotationManager();
+    ViewTestHelper::trigger(fixture, C::fullScreen());
+
+    // The arrows move the selected annotation, the page stays; without a selection they turn the pages
+    view->getAnnotationController()->selectAnnotations({ tab->getDocument()->getDocument()->getCatalog()->getPage(0)->getAnnotations().front() });
+    fixture.settle();
+    QVERIFY(manager->hasSelection());
+    ViewTestDocuments::press(view, Qt::Key_Right);
+    QCOMPARE(view->getCurrentPageIndex(), pdf::PDFInteger(0));
+    QTRY_COMPARE(pdftest::AppDocumentFixture::undoCount(tab->getDocument()), 1);
+    manager->clearSelection();
+    ViewTestDocuments::press(view, Qt::Key_Right);
+    QCOMPARE(view->getCurrentPageIndex(), pdf::PDFInteger(1));
+
+    // A locked document is presented as well
+    tab->getDocument()->setLocked(true);
+    fixture.settle();
+    ViewTestDocuments::press(view, Qt::Key_Space);
+    QCOMPARE(view->getCurrentPageIndex(), pdf::PDFInteger(2));
+    ViewTestDocuments::press(view, Qt::Key_Backspace);
+    QCOMPARE(view->getCurrentPageIndex(), pdf::PDFInteger(1));
+
+    // A shortcut of the user goes first
+    QVERIFY(!fixture.context->getShortcuts().setShortcut(C::rotateViewRight(), QStringLiteral("Right")).isError());
+    fixture.settle();
+    fixture.window->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(fixture.window.data()));
+    QWidget* canvas = view->getPdfWidget()->getDrawWidget()->getWidget();
+    canvas->setFocus();
+    QTRY_VERIFY(canvas->hasFocus());
+    ViewTestDocuments::press(view, Qt::Key_Right);
+    QCOMPARE(view->getCurrentPageIndex(), pdf::PDFInteger(1));
+    QCOMPARE(view->getRotation(), 90);
+    ViewTestDocuments::press(view, Qt::Key_Space);
+    QCOMPARE(view->getCurrentPageIndex(), pdf::PDFInteger(2));
+}
+
+void AppDocumentViewTest::presentationChangedByUser()
+{
+    using C = pdf::PDFAppCommands;
+
+    pdftest::AppDocumentFixture fixture;
+    pdf::PDFAppDocumentTab* tab = ViewTestHelper::openReady(fixture, ViewTestDocuments::write(fixture, QStringLiteral("User.pdf"), ViewTestDocuments::fivePages()));
+    QVERIFY(tab);
+    pdf::PDFAppDocumentView* view = tab->getView();
+    QWidget* canvas = view->getPdfWidget()->getDrawWidget()->getWidget();
+    QScrollBar* scrollBar = view->getPdfWidget()->getVerticalScrollbar();
+    const pdf::PDFAppViewState stateBefore = view->getViewState();
+    ViewTestHelper::trigger(fixture, C::fullScreen());
+
+    // One notch of the wheel turns one page
+    auto wheel = [canvas](int delta)
+    {
+        const QPointF position = canvas->rect().center();
+        QWheelEvent event(position, canvas->mapToGlobal(position), QPoint(), QPoint(0, delta), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(canvas, &event);
+        pdftest::AppDocumentFixture::settle();
+    };
+    wheel(-120);
+    QVERIFY(ViewTestDocuments::isPresented(view, 1));
+    wheel(-120);
+    QVERIFY(ViewTestDocuments::isPresented(view, 2));
+    wheel(120);
+    QVERIFY(ViewTestDocuments::isPresented(view, 1));
+    QCOMPARE(scrollBar->width(), 0);
+
+    // The zoom of the user is kept on the next pages and it has its scroll bars, black stays
+    ViewTestHelper::trigger(fixture, C::zoomIn());
+    ViewTestHelper::trigger(fixture, C::zoomIn());
+    const double zoom = view->getZoom();
+    QVERIFY(scrollBar->width() > 0);
+    ViewTestDocuments::press(view, Qt::Key_Right);
+    QCOMPARE(view->getCurrentPageIndex(), pdf::PDFInteger(2));
+    QCOMPARE(view->getZoom(), zoom);
+    QCOMPARE(view->getProxy()->getViewColors().canvas, QColor(Qt::black));
+
+    // The layout of the user too, Fit page of a single page is the presentation again
+    ViewTestHelper::trigger(fixture, C::layoutTwoPages());
+    QCOMPARE(view->getProxy()->getPageLayout(), pdf::PageLayout::TwoPagesLeft);
+    ViewTestDocuments::press(view, Qt::Key_Right);
+    QVERIFY(view->isPageShown(4));
+    ViewTestHelper::trigger(fixture, C::layoutSinglePage());
+    ViewTestDocuments::press(view, Qt::Key_P);
+    QCOMPARE(scrollBar->width(), 0);
+    QVERIFY(ViewTestDocuments::isPresented(view, view->getCurrentPageIndex()));
+
+    // Nothing of it is left after the full screen
+    ViewTestHelper::trigger(fixture, C::layoutTwoColumns());
+    ViewTestHelper::trigger(fixture, C::fullScreen());
+    QCOMPARE(view->getViewState(), stateBefore);
+    QVERIFY(scrollBar->width() > 0);
+
+    // A state given back during the presentation (a tool, which returns to the full screen) belongs to the view below it
+    ViewTestHelper::trigger(fixture, C::fullScreen());
+    pdf::PDFAppViewState state;
+    state.layout = pdf::PDFAppViewLayout::TwoPages;
+    state.zoomMode = pdf::PDFAppViewZoomMode::Custom;
+    state.zoom = 0.5;
+    view->applyViewState(state);
+    fixture.settle();
+    QVERIFY(ViewTestDocuments::isPresented(view, view->getCurrentPageIndex()));
+    ViewTestHelper::trigger(fixture, C::fullScreen());
+    QCOMPARE(view->getViewLayout(), pdf::PDFAppViewLayout::TwoPages);
+    QCOMPARE(view->getZoom(), 0.5);
+}
+
+void AppDocumentViewTest::presentationNotStored()
+{
+    pdftest::AppDocumentFixture fixture;
+    const QString file = ViewTestDocuments::write(fixture, QStringLiteral("Stored.pdf"), ViewTestDocuments::fivePages());
+    pdf::PDFAppDocumentTab* tab = ViewTestHelper::openReady(fixture, file);
+    QVERIFY(tab);
+    pdf::PDFAppDocumentView* view = tab->getView();
+    view->setViewLayout(pdf::PDFAppViewLayout::TwoColumns);
+    view->setZoom(1.5);
+    fixture.settle();
+    const pdf::PDFAppViewState stateBefore = view->getViewState();
+    ViewTestHelper::trigger(fixture, pdf::PDFAppCommands::fullScreen());
+    ViewTestDocuments::press(view, Qt::Key_End);
+    QCOMPARE(view->getCurrentPageIndex(), pdf::PDFInteger(4));
+    QCOMPARE(view->getViewState(), stateBefore);
+
+    // Closed in the full screen: the layout and the zoom of the reading, the page of the presentation
+    QVERIFY(fixture.window->closeTab(tab));
+    fixture.settle();
+    QVERIFY(!fixture.window->isFullScreenMode());
+    const std::optional<pdf::PDFRecentFile> recent = fixture.context->getRecent().getFile(QFileInfo(file).canonicalFilePath());
+    QVERIFY(recent);
+    QCOMPARE(pdf::PDFAppViewState::fromText(recent->viewState), stateBefore);
+    QCOMPARE(recent->lastPage, 5);
+    QVERIFY(fixture.context->getSettings().getChangedKeys(pdf::PDFSettingDefinitions::sectionViewing()).isEmpty());
+}
+
 void AppDocumentViewTest::fullScreen()
 {
     pdftest::AppDocumentFixture fixture;
@@ -2198,8 +2844,8 @@ void AppDocumentViewTest::fullScreen()
     QVERIFY(fixture.window->getCommandAction(pdf::PDFAppCommands::fullScreen())->isChecked());
 
     // pdf4qt-document-full-screen 1234:29322: only the canvas - it covers the whole
-    // window (no top bar, toolbar, sidebar, splitter or status bar), the first page
-    // centered 24 px below the top, no hint of Esc
+    // window (no top bar, toolbar, sidebar, splitter or status bar), the presented page
+    // is in its middle, no hint of Esc
     fixture.settle();
     {
         QWidget* pdfWidget = view->getPdfWidget();
@@ -2209,11 +2855,8 @@ void AppDocumentViewTest::fullScreen()
         fixture.settle();
         const pdf::PDFWidgetSnapshot snapshot = view->getProxy()->getSnapshot();
         QVERIFY(!snapshot.items.empty());
-        const QRect page = snapshot.items.front().rect.toRect();
         QCOMPARE(snapshot.items.front().pageIndex, pdf::PDFInteger(0));
-        QCOMPARE(page.top(), 24);
-        QWidget* drawWidget = view->getPdfWidget()->getDrawWidget()->getWidget();
-        QVERIFY(qAbs(page.center().x() - drawWidget->width() / 2) <= 1);
+        QVERIFY(ViewTestDocuments::isPresented(view, 0));
         for (QSplitterHandle* handle : view->findChildren<QSplitterHandle*>())
         {
             QVERIFY(!handle->isVisible());
@@ -4107,6 +4750,24 @@ void AppDocumentViewTest::screenshots()
     if (folder.isEmpty())
     {
         QSKIP("PDF4QT_APP_SCREENSHOTS is not set");
+    }
+
+    {
+        // The first view of the author (two pages with the cover alone, the page 4) and the presentation
+        pdftest::AppDocumentFixture fixture;
+        pdf::PDFAppDocumentTab* tab = ViewTestHelper::openReady(fixture, ViewTestDocuments::write(fixture, QStringLiteral("Author.pdf"), ViewTestDocuments::fivePages(), "/PageLayout /TwoPageRight /OpenAction [P4 /Fit]"));
+        QVERIFY(tab);
+        QTest::qWait(200);
+        ViewTestHelper::save(folder, QStringLiteral("view-author-fit"), ViewTestHelper::render(fixture.window));
+        tab = ViewTestHelper::openReady(fixture, ViewTestDocuments::write(fixture, QStringLiteral("Layout.pdf"), ViewTestDocuments::fivePages(), "/PageLayout /TwoPageLeft"));
+        QVERIFY(tab);
+        QTest::qWait(200);
+        ViewTestHelper::save(folder, QStringLiteral("view-author-layout"), ViewTestHelper::render(fixture.window));
+        tab = ViewTestHelper::openReady(fixture, pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Presented.pdf"), 3));
+        QVERIFY(tab);
+        ViewTestHelper::trigger(fixture, pdf::PDFAppCommands::fullScreen());
+        QTest::qWait(200);
+        ViewTestHelper::save(folder, QStringLiteral("view-presentation"), ViewTestHelper::render(fixture.window));
     }
 
     for (pdf::PDFThemeColors::Scheme scheme : { pdf::PDFThemeColors::Scheme::Light, pdf::PDFThemeColors::Scheme::Dark })

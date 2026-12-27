@@ -128,6 +128,7 @@ private slots:
     void blankPages();
     void imageJpegUnchanged();
     void imageJpegOrientation();
+    void imageJpegHiddenData();
     void imageJpegCmyk();
     void imageAlphaAndProfile();
     void imageResolution();
@@ -1826,14 +1827,15 @@ void DocumentMergerTest::imageJpegUnchanged()
 
 void DocumentMergerTest::imageJpegOrientation()
 {
-    // 5.3: the orientation of EXIF (6 = rotate 90 degrees clockwise) - the bytes stay, the content
+    // 5.3: the orientation of EXIF (6 = rotate 90 degrees clockwise) - the coding stays, EXIF goes, the content
     // matrix turns the image: the stored 120 x 80 image is shown 80 x 120, the unit square maps by
     // [0 -H W 0 0 H] (8.3.3 and 8.9.4: the image space has its origin at the bottom left)
     QImage image(120, 80, QImage::Format_RGB32);
     image.fill(Qt::blue);
     image.setDotsPerMeterX(11811);
     image.setDotsPerMeterY(11811);
-    QByteArray jpeg = encodeImage(image, "jpeg");
+    const QByteArray plainJpeg = encodeImage(image, "jpeg");
+    QByteArray jpeg = plainJpeg;
 
     // APP1 Exif after SOI (CIPA DC-008, 4.6.4: the TIFF header and one IFD with Orientation = 6)
     const QByteArray exif = QByteArray::fromHex("457869660000" "49492a0008000000" "0100" "120103000100000006000000" "00000000");
@@ -1846,7 +1848,7 @@ void DocumentMergerTest::imageJpegOrientation()
     std::optional<PDFImagePageFactory::Frame> frame = PDFImagePageFactory::readFrame(jpeg, QByteArray(), 0, 0.0, nullptr);
     QVERIFY(frame);
     QCOMPARE(frame->image.size(), QSize(80, 120));
-    QCOMPARE(frame->jpegData, jpeg);
+    QCOMPARE(frame->jpegData, plainJpeg);
     QCOMPARE(frame->transformation, QImageIOHandler::TransformationRotate90);
 
     std::vector<Merger::Source> sources = { Merger::Source::createImage(jpeg, QByteArray(), 0.0, QString()) };
@@ -1864,6 +1866,74 @@ void DocumentMergerTest::imageJpegOrientation()
     {
         QVERIFY2(std::abs(tokens[cm - 6 + qsizetype(i)].toDouble() - expected[i]) < 0.001, content.constData());
     }
+}
+
+void DocumentMergerTest::imageJpegHiddenData()
+{
+    // The place, the time and the device of a photo (EXIF, XMP, IPTC), its comment, its previews and what a phone adds
+    // behind the picture do not go into a document; the coding of the picture stays byte for byte (ITU-T T.81, B.1.1)
+    const auto createSegment = [](char marker, const QByteArray& content)
+    {
+        const qsizetype length = content.size() + 2;
+        return QByteArray("\xFF", 1) + marker + char(length >> 8) + char(length & 0xFF) + content;
+    };
+    const auto read = [](const QByteArray& data)
+    {
+        const std::optional<PDFImagePageFactory::Frame> frame = PDFImagePageFactory::readFrame(data, QByteArray(), 0, 0.0, nullptr);
+        return frame ? frame->jpegData : QByteArray("not read");
+    };
+
+    QImage image(64, 48, QImage::Format_RGB32);
+    for (int y = 0; y < image.height(); ++y)
+    {
+        for (int x = 0; x < image.width(); ++x)
+        {
+            image.setPixel(x, y, qRgb(4 * x, 5 * y, (x * y) & 0xFF));
+        }
+    }
+    image.setColorSpace(QColorSpace(QColorSpace::AdobeRgb));
+
+    for (const bool isProgressive : { false, true })
+    {
+        QByteArray jpeg;
+        QBuffer buffer(&jpeg);
+        QImageWriter writer(&buffer, "jpeg");
+        writer.setProgressiveScanWrite(isProgressive);
+        QVERIFY(writer.write(image));
+        QVERIFY(jpeg.mid(6, 5) == QByteArray("JFIF", 5) && jpeg.contains("ICC_PROFILE"));
+        QCOMPARE(read(jpeg), jpeg);
+
+        // Behind SOI and JFIF (2 + 18 bytes), before the start of a scan, behind the end of the picture
+        const QByteArray hidden = createSegment('\xE1', QByteArray("Exif\0\0MM\0*\0\0\0\x08\0\0\0\0\0\0", 20) + "SECRET gps") +
+                                  createSegment('\xE1', "http://ns.adobe.com/xap/1.0/ SECRET") + createSegment('\xED', "Photoshop 3.0 SECRET") +
+                                  createSegment('\xE2', "MPF SECRET") + createSegment('\xE0', "JFXX SECRET preview") + createSegment('\xEE', "SECRET") +
+                                  createSegment('\xFE', "SECRET comment");
+        QByteArray photo = jpeg;
+        const qsizetype lastScan = photo.lastIndexOf(QByteArray("\xFF\xDA", 2));
+        QCOMPARE(photo.indexOf(QByteArray("\xFF\xDA", 2)) != lastScan, isProgressive);
+        photo.insert(lastScan, createSegment('\xFE', "SECRET between the scans"));
+        photo.insert(20, hidden);
+        photo += "SECRET video";
+        const QByteArray stored = read(photo);
+        QVERIFY(!stored.contains("SECRET"));
+        QCOMPARE(stored, jpeg);
+
+        // The preview of JFIF (T.871, 10.1: 1 x 2 pixels of RGB): only its size remains, zero
+        QByteArray preview = jpeg;
+        preview.replace(2, 18, createSegment('\xE0', jpeg.mid(6, 12) + QByteArray("\x01\x02SECRET", 8)));
+        QCOMPARE(read(preview), jpeg);
+
+        // A picture without its end is read as it was, its hidden data go too
+        const QByteArray cut = photo.left(photo.size() - 12 - 2);
+        QCOMPARE(read(cut), jpeg.left(jpeg.size() - 2));
+    }
+
+    // The Adobe marker says that the samples of CMYK are inverted: it stays
+    QImage cmyk(16, 16, QImage::Format_CMYK8888);
+    cmyk.fill(QColor::fromCmyk(10, 20, 30, 40));
+    const QByteArray cmykJpeg = encodeImage(cmyk, "jpeg");
+    QVERIFY(cmykJpeg.contains("Adobe"));
+    QCOMPARE(read(cmykJpeg.left(2) + createSegment('\xFE', "SECRET") + cmykJpeg.mid(2)), cmykJpeg);
 }
 
 void DocumentMergerTest::imageJpegCmyk()

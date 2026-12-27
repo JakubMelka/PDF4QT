@@ -329,6 +329,11 @@ public:
     /// as the same one, an input changed by the user) or an input, which cannot be read, ends the request unfulfilled
     static constexpr const char* START_PROPERTY = "pdf4qtCompareStart";
 
+    /// The dynamic property of the input list of a tab: the id of its only input, which is the Revised (the user has
+    /// chosen it first, the Original is empty). The list has no empty places, so its first input is the Original
+    /// otherwise; an id, which is not the only one, says nothing (getSlotIds)
+    static constexpr const char* REVISED_PROPERTY = "pdf4qtCompareRevised";
+
     /// Names of the view settings stored as the last values of the tool (not parameters of the core)
     static constexpr const char* SETTING_COLOR_REMOVED = "viewColorRemoved";
     static constexpr const char* SETTING_COLOR_ADDED = "viewColorAdded";
@@ -568,6 +573,10 @@ private:
     void onDocumentRemoved(const QString& documentId);
     void onRegistryChanged();
     void setInputIds(const QStringList& ids);
+
+    /// The ids of the inputs of the slots (SlotCount ones, empty = the slot is empty) and their change
+    QStringList getSlotIds() const;
+    void setSlotIds(const QStringList& slotIds);
     void onInputsReplaced();
     void startWhenRequested();
     void onStartQueued();

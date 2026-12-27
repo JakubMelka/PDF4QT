@@ -133,6 +133,18 @@ PDFAppToolKeyGroup PDFAppDocumentCanvasKeys::getActiveToolGroup(const PDFAppDocu
     return group;
 }
 
+PDFAppToolKeyGroup PDFAppDocumentCanvasKeys::getPresentationKeys()
+{
+    PDFAppToolKeyGroup group(tr("In the full screen"), QString(), PDFAppToolKeyGroup::Place::Canvas);
+    group.add(KeyNextPage, tr("Next page"), { QKeySequence(Qt::Key_Right), QKeySequence(Qt::Key_Down), QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter),
+                                              QKeySequence(Qt::Key_Space), QKeySequence(Qt::Key_PageDown) });
+    group.add(KeyPreviousPage, tr("Previous page"), { QKeySequence(Qt::Key_Left), QKeySequence(Qt::Key_Up), QKeySequence(Qt::SHIFT | Qt::Key_Return), QKeySequence(Qt::SHIFT | Qt::Key_Enter),
+                                                      QKeySequence(Qt::SHIFT | Qt::Key_Space), QKeySequence(Qt::Key_Backspace), QKeySequence(Qt::Key_PageUp) });
+    group.add(KeyFirstPage, tr("First page"), { QKeySequence(Qt::Key_Home) });
+    group.add(KeyLastPage, tr("Last page"), { QKeySequence(Qt::Key_End) });
+    return group;
+}
+
 bool PDFAppDocumentCanvasKeys::isWithoutSequence(const PDFAppToolKey& key)
 {
     return key.sequences.isEmpty();
@@ -158,7 +170,7 @@ void PDFAppDocumentCanvasKeys::removeTakenKeys(const PDFAppDocumentView* view, s
         {
             for (PDFAppToolKey& key : group.keys)
             {
-                if (key.id == KeyFree)
+                if (key.id != KeyClaimed)
                 {
                     for (const QKeySequence& shortcut : shortcuts)
                     {
@@ -204,7 +216,21 @@ std::vector<PDFAppToolKeyGroup> PDFAppDocumentCanvasKeys::getKeyGroups(const PDF
     }
     if (view->isFullScreen())
     {
-        PDFAppToolKeyGroup group(tr("In the full screen"), QString(), PDFAppToolKeyGroup::Place::Canvas);
+        // A selected annotation and an active tool have their keys first
+        PDFAppToolKeyGroup group = getPresentationKeys();
+        for (const PDFAppToolKeyGroup& otherGroup : groups)
+        {
+            for (const PDFAppToolKey& otherKey : otherGroup.keys)
+            {
+                for (PDFAppToolKey& key : group.keys)
+                {
+                    for (const QKeySequence& sequence : otherKey.sequences)
+                    {
+                        key.sequences.removeAll(sequence);
+                    }
+                }
+            }
+        }
         group.add(KeyFree, tr("Leave the full screen"), { QKeySequence(Qt::Key_Escape) });
         groups.push_back(std::move(group));
     }

@@ -176,7 +176,7 @@ void PDFSettingDefinitions::registerDocument(PDFSettingRegistry* registry)
                       .setTitle(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Display annotations"))
                       .setDescription(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Show comments, highlights and form widgets"))
                       .setKeywords({ QStringLiteral("comments"), QStringLiteral("markup"), QStringLiteral("forms") }));
-    add(registry, PDFSettingDefinition::createBool(PDFSettingKeys::renderingColorAdjustAnnotations(), false)
+    add(registry, PDFSettingDefinition::createBool(PDFSettingKeys::renderingColorAdjustAnnotations(), true)
                       .setSection(sectionViewing(), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Page display")))
                       .setAnchor(QStringLiteral("adjust-colors-of-annotations"))
                       .setTitle(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Adjust colors of annotations"))
@@ -239,14 +239,15 @@ void PDFSettingDefinitions::registerDocument(PDFSettingRegistry* registry)
                       .setDescription(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Keeps text selectable in printed and exported files"))
                       .setKeywords({ QStringLiteral("print"), QStringLiteral("export"), QStringLiteral("text") }));
 
-    // The panel of /PageMode of a document opened for the first time (owner 2026-12-24, no Figma frame). It only
-    // chooses the panel; viewing.showSidebar decides, whether the sidebar is shown
+    // The first view, which the author has stored in the document, of a document opened for the first time (no Figma
+    // frame): the panel of /PageMode, the page and the zoom of /OpenAction and the layout of /PageLayout. The panel is
+    // only chosen; viewing.showSidebar decides, whether the sidebar is shown
     add(registry, PDFSettingDefinition::createBool(PDFSettingKeys::viewingUseDocumentPanel(), true)
                       .setSection(sectionViewing(), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Documents")))
-                      .setAnchor(QStringLiteral("open-the-panel-that-the-document-asks-for"))
-                      .setTitle(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Open the panel that the document asks for"))
-                      .setDescription(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "For example the outline. When off, a document opened for the first time shows Thumbnails."))
-                      .setKeywords({ QStringLiteral("sidebar"), QStringLiteral("bookmarks"), QStringLiteral("layers"), QStringLiteral("attachments"), QStringLiteral("page mode"), QStringLiteral("initial view") }));
+                      .setAnchor(QStringLiteral("open-a-document-the-way-its-author-chose"))
+                      .setTitle(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Open a document the way its author chose"))
+                      .setDescription(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "The panel, the page, the zoom and the page layout of a document opened for the first time"))
+                      .setKeywords({ QStringLiteral("sidebar"), QStringLiteral("bookmarks"), QStringLiteral("layers"), QStringLiteral("attachments"), QStringLiteral("outline"), QStringLiteral("page mode"), QStringLiteral("page layout"), QStringLiteral("open action"), QStringLiteral("initial view") }));
 
     // Settings › Color modes
     add(registry, PDFSettingDefinition::createOption(PDFSettingKeys::viewingColorMode(), QStringLiteral("normal"),
