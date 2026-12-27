@@ -29,6 +29,7 @@
 #include "applocaleguard.h"
 #include "testocrengine.h"
 #include "testocrsettingsstorage.h"
+#include "testpoolblocker.h"
 
 #include "pdfappcontext.h"
 #include "pdfapplocale.h"
@@ -3204,6 +3205,8 @@ void AppToolOcrSettingsTest::previewConfirmWaitsForThePreview()
     host.show();
     QVERIFY(QTest::qWaitForWindowExposed(&host));
 
+    // The threads of the pool are held: the preview cannot be finished while the test waits for the window
+    pdftest::TestPoolBlocker blocker;
     block->requestPreview();
     QPointer<Dialog> dialog = block->getPreviewDialog();
     QVERIFY(dialog);
@@ -3214,6 +3217,7 @@ void AppToolOcrSettingsTest::previewConfirmWaitsForThePreview()
     QVERIFY(!dialog->getConfirmButton()->isEnabled());
     QCOMPARE(dialog->getConfirmButton()->accessibleDescription(), Dialog::getPreviewComputedText());
     QCOMPARE(dialog->getConfirmButton()->statusTip(), Dialog::getPreviewComputedText());
+    blocker.release();
     QTRY_VERIFY_WITH_TIMEOUT(dialog->getPendingRequest() == 0, timeout());
     QVERIFY(dialog->getConfirmButton()->isEnabled());
     QVERIFY(dialog->getConfirmButton()->statusTip().isEmpty());

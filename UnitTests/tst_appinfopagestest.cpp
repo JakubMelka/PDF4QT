@@ -1120,7 +1120,7 @@ void AppInfoPagesTest::libraries()
     // The libraries, which Pdf4QtLibCore and Pdf4QtLibApp link on every platform, the bundled fonts and the bundled
     // font metrics of Adobe (the row belongs to the data)
     for (const char* name : { "Qt", "FreeType", "OpenSSL", "Little CMS", "zlib", "libjpeg-turbo", "OpenJPEG", "Blend2D", "Clipper2", "SQLite", "Inter", "JetBrains Mono",
-                              "Adobe Core 14 AFM font metrics", "Liberation Fonts", "Adobe CMap Resources", "Qt third-party code", "Lucide and Feather", "Tabler Icons" })
+                              "Adobe Core 14 AFM font metrics", "Liberation Fonts", "Adobe CMap Resources", "Adobe Glyph List", "Qt third-party code", "Lucide and Feather", "Tabler Icons" })
     {
         QVERIFY2(names.contains(QString::fromLatin1(name)), name);
     }

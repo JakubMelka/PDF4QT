@@ -29,6 +29,8 @@
 namespace pdf
 {
 
+// The Adobe Glyph List 2.0 with some names added, and the list of ZapfDingbats below, come from
+// https://github.com/adobe-type-tools/agl-aglfn (3rdparty_licenses/Adobe_Glyph_List_LICENSE.txt)
 static constexpr const std::array<std::pair<QChar, const char*>, 4285>  glyphNameToUnicode = {
     std::pair<QChar, const char*>{ QChar(0x0041), "A" },                            // Character 'A' Letter, Uppercase
     std::pair<QChar, const char*>{ QChar(0x00C6), "AE" },                           // Character 'Æ' Letter, Uppercase

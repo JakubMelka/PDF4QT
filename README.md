@@ -78,6 +78,7 @@ Several third-party libraries are used. The texts of their licenses are in the f
 10. Leptonica, http://www.leptonica.org/, BSD 2-clause license (dependency of Tesseract)
 11. Tesseract language models (tessdata_fast / tessdata_best), https://github.com/tesseract-ocr/tessdata_fast, Apache 2.0 license
 12. Adobe Core 14 AFM font metrics, https://download.macromedia.com/pub/developer/opentype/tech-notes/Core14_AFMs.zip, Adobe AFM license (APAFML), see `Pdf4QtLibCore/afm` and `3rdparty_licenses/Adobe_Core14_AFM_license.txt`
+13. Adobe CMap Resources, https://github.com/adobe-type-tools/cmap-resources, and Adobe Glyph List, https://github.com/adobe-type-tools/agl-aglfn, BSD 3-clause license
 
 ## 5. CONTRIBUTIONS
 

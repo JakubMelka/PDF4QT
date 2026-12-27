@@ -42,7 +42,7 @@ The install rules (the root `CMakeLists.txt`) make one folder, `<prefix>/usr/bin
 - License texts: [3rdparty_licenses/collect_licenses.py](../3rdparty_licenses/collect_licenses.py) collects them from vcpkg and from the sources of Qt; run it after an update of them.
 - Types of files: `.pdfasm` and `.ocrproj` belong to PDF4QT, for `.pdf` it only offers itself (`Capabilities`, `OpenWithProgids`). The names of the types (`JakubMelka.*`) never change. The application sets no AppUserModelID: the taskbar groups its windows by the path of `PDF4QT.exe` or by the identity of the MSIX package.
 - Manifests of the programs: `Pdf4QtApp/app.manifest`, `PdfTool/PdfTool.manifest` (Windows 10 / 11, long paths, for PDF4QT Common Controls 6 and the DPI awareness, which Qt sets too). They hold also in the MSIX package, `AppxManifest.xml.in` has no such entries. No `activeCodePage`: the printer drivers in the process expect the code page of the system.
-- Icon: the sources are in [logo](../logo/README.md); the target `app_icons` makes all sizes from them ([AppIconGenerator/CMakeLists.txt](../AppIconGenerator/CMakeLists.txt)).
+- Icon: the sources are in [logo](../logo/README.md); Windows uses the finished `Pdf4QtApp/app-icon.ico`, the target `app_icons` makes the PNG pictures of the packages ([AppIconGenerator/CMakeLists.txt](../AppIconGenerator/CMakeLists.txt)).
 
 ## Translations
 

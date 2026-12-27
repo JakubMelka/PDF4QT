@@ -383,6 +383,16 @@ std::vector<PDFAppThirdPartyLibrary> PDFAppAboutInfo::getLibraries()
     characterMaps.licenseFile = QDir(getLicenseDirectory()).filePath(QStringLiteral("Adobe_CMap_LICENSE.txt"));
     libraries.push_back(characterMaps);
 
+    // The table of pdfnametounicode.cpp in Pdf4QtLibCore
+    PDFAppThirdPartyLibrary glyphList;
+    glyphList.name = QStringLiteral("Adobe Glyph List");
+    glyphList.version = QStringLiteral("2.0");
+    glyphList.purpose = tr("Characters of the glyph names of fonts");
+    glyphList.license = QStringLiteral("BSD-3-Clause");
+    glyphList.homepage = QUrl(QStringLiteral("https://github.com/adobe-type-tools/agl-aglfn"));
+    glyphList.licenseFile = QDir(getLicenseDirectory()).filePath(QStringLiteral("Adobe_Glyph_List_LICENSE.txt"));
+    libraries.push_back(glyphList);
+
     // Many icons of Pdf4QtLibFluent come from these sets, SOURCES.md next to the icons has the origin of each one
     // (the text of Lucide has the license of Feather too)
     PDFAppThirdPartyLibrary icons;

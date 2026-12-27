@@ -75,6 +75,7 @@
 #include "pdfutils.h"
 #include "pdfwidgetannotation.h"
 #include "pdfoptionalcontent.h"
+#include "testpoolblocker.h"
 
 #include <QClipboard>
 #include <QElapsedTimer>
@@ -82,7 +83,6 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QStackedWidget>
-#include <QSemaphore>
 #include <QThreadPool>
 #include <QMimeData>
 #include <QLabel>
@@ -3428,42 +3428,6 @@ void AppDocumentTest::screenshots()
     AppDocumentTestHelper::deleteNow(failed.data());
 }
 
-/// Occupies every thread of the global thread pool, so a task started meanwhile
-/// (the writer of a save) waits in its queue until release()
-class AppDocumentPoolBlocker
-{
-public:
-    AppDocumentPoolBlocker()
-    {
-        QThreadPool* pool = QThreadPool::globalInstance();
-        m_count = pool->maxThreadCount();
-        for (int i = 0; i < m_count; ++i)
-        {
-            pool->start([this]() { m_started.release(); m_release.acquire(); });
-        }
-        m_started.acquire(m_count);
-    }
-
-    ~AppDocumentPoolBlocker()
-    {
-        release();
-    }
-
-    void release()
-    {
-        if (m_count > 0)
-        {
-            m_release.release(m_count);
-            m_count = 0;
-        }
-    }
-
-private:
-    int m_count = 0;
-    QSemaphore m_started;
-    QSemaphore m_release;
-};
-
 void AppDocumentTest::quitSaveAllTabDeleted()
 {
     // A0: Save All of quit-unsaved waits for each save by its request of package E - a tab deleted while its save is
@@ -3479,7 +3443,7 @@ void AppDocumentTest::quitSaveAllTabDeleted()
     pdftest::NestedEventLoopGuard loopGuard;
     {
         // The save of the first document waits for the pool of threads
-        AppDocumentPoolBlocker blocker;
+        pdftest::TestPoolBlocker blocker;
         QVERIFY(!fixture.window->close());
         QVERIFY(AppDocumentTestHelper::answer<pdf::PDFAppQuitUnsavedDialog>(pdf::PDFAppDocumentChoice::Save));
         QVERIFY(pdf::PDFAppLeaveFlow::isRunningIn(fixture.window.data()));
@@ -3517,7 +3481,7 @@ void AppDocumentTest::closeSaveLetsOthersGo()
 
     pdftest::NestedEventLoopGuard loopGuard;
     {
-        AppDocumentPoolBlocker blocker;
+        pdftest::TestPoolBlocker blocker;
         QCOMPARE(fixture.window->requestCloseTab(tab), pdf::PDFAppLeaveResult::Pending);
         QVERIFY(AppDocumentTestHelper::answer<pdf::PDFAppCloseUnsavedDialog>(pdf::PDFAppDocumentChoice::Save));
         QVERIFY(guard);
@@ -3776,7 +3740,7 @@ void AppDocumentTest::tabCloseDuringQuitSaveAll()
 
     pdftest::NestedEventLoopGuard loopGuard;
     {
-        AppDocumentPoolBlocker blocker;
+        pdftest::TestPoolBlocker blocker;
         QVERIFY(!fixture.window->close());
         QVERIFY(AppDocumentTestHelper::answer<pdf::PDFAppQuitUnsavedDialog>(pdf::PDFAppDocumentChoice::Save));
         QVERIFY(pdf::PDFAppLeaveFlow::isRunningIn(fixture.window.data()));
@@ -3895,7 +3859,7 @@ void AppDocumentTest::saveAgainAfterRunningSave()
     QVERIFY(AppDocumentTestHelper::change(document, QStringLiteral("First title")));
 
     {
-        AppDocumentPoolBlocker blocker;
+        pdftest::TestPoolBlocker blocker;
         QVERIFY(tab->executeCommand(pdf::PDFAppCommands::save()));
         QVERIFY(!tab->isCommandEnabled(pdf::PDFAppCommands::save()));
         QVERIFY(AppDocumentTestHelper::change(document, QStringLiteral("Second title")));
@@ -3916,7 +3880,7 @@ void AppDocumentTest::saveAgainAfterRunningSave()
     // saves the current version and closes
     QVERIFY(AppDocumentTestHelper::change(reopened->getDocument(), QStringLiteral("Third title")));
     {
-        AppDocumentPoolBlocker blocker;
+        pdftest::TestPoolBlocker blocker;
         QVERIFY(reopened->executeCommand(pdf::PDFAppCommands::save()));
         QVERIFY(AppDocumentTestHelper::change(reopened->getDocument(), QStringLiteral("Fourth title")));
         QVERIFY(!fixture.window->close());

@@ -1147,7 +1147,8 @@ void AppToolInsertTest::addImageDividesHeight()
     }
     gui->addFiles(files.mid(0, 2));
     QVERIFY(H::waitLoaded(gui->getSourceList()));
-    QVERIFY(isPanelFilled());
+    // The layout of the panel follows the last image from the event loop
+    QTRY_VERIFY(isPanelFilled());
     QVERIFY(!images->verticalScrollBar()->isVisible());
     QVERIFY(H::inWindow(gui->getImagesPanel()->getRows()[1]).bottom() <= H::inWindow(images).bottom());
     QVERIFY(strip->height() > 800);
@@ -1156,7 +1157,7 @@ void AppToolInsertTest::addImageDividesHeight()
     gui->addFiles(files.mid(2));
     QVERIFY(H::waitLoaded(gui->getSourceList()));
     QCOMPARE(gui->getImagesPanel()->getRows().size(), size_t(100));
-    QVERIFY(isPanelFilled());
+    QTRY_VERIFY(isPanelFilled());
     QVERIFY(images->verticalScrollBar()->isVisible());
     QVERIFY(strip->verticalScrollBar()->isVisible());
     QVERIFY(qAbs(images->height() - strip->height()) <= 1);

@@ -353,7 +353,8 @@ add_subdirectory(Pdf4QtLibCore)
 # collected by 3rdparty_licenses/collect_licenses.py. The licenses of Tesseract, Leptonica and of
 # the language models are installed with the OCR data below.
 set(PDF4QT_LICENSE_FILES
-    Adobe_CMap_LICENSE.txt Adobe_Core14_AFM_license.txt AsmJit_LICENSE.txt Blend2D_LICENSE.txt
+    Adobe_CMap_LICENSE.txt Adobe_Core14_AFM_license.txt Adobe_Glyph_List_LICENSE.txt AsmJit_LICENSE.txt
+    Blend2D_LICENSE.txt
     Brotli_LICENSE.txt bzip2_LICENSE.txt Clipper2_LICENSE.txt freetype_FTL.TXT
     Liberation_Fonts_LICENSE.txt libjpeg_README.txt libjpeg-turbo_LICENSE.txt libpng_LICENSE.txt
     LittleCMS_COPYING.txt Lucide_LICENSE.txt OpenJPEG_LICENSE.txt OpenSSL_license.txt Qt_LICENSE.txt
