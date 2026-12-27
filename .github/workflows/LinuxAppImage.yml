@@ -205,10 +205,10 @@ jobs:
         working-directory: pdf4qt
         run: |
           # The dependencies are already installed, CMake must not run vcpkg install again into the build tree
-          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET -DVCPKG_HOST_TRIPLET=$VCPKG_TRIPLET -DVCPKG_INSTALLED_DIR="$VCPKG_INSTALLED_DIR" -DVCPKG_MANIFEST_INSTALL=OFF -DPDF4QT_INSTALL_QT_DEPENDENCIES=OFF -DPDF4QT_INSTALL_TO_USR=ON -DPDF4QT_SCANNER_REQUIRED=ON
+          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET -DVCPKG_HOST_TRIPLET=$VCPKG_TRIPLET -DVCPKG_INSTALLED_DIR="$VCPKG_INSTALLED_DIR" -DVCPKG_MANIFEST_INSTALL=OFF -DPDF4QT_INSTALL_QT_DEPENDENCIES=OFF -DPDF4QT_INSTALL_TO_USR=ON -DPDF4QT_SCANNER_REQUIRED=ON -DPDF4QT_BUILD_TESTS=OFF
           # The package must never contain an unoptimized build
           grep -qx 'CMAKE_BUILD_TYPE:STRING=Release' build/CMakeCache.txt || { echo "::error::The build type is not Release"; exit 1; }
-          cmake --build build --target all release_translations -j6
+          cmake --build build --target all release_translations --parallel "$(nproc)"
           cmake --install build
 
       # The libraries must not export the symbols of the statically linked dependencies, they would interpose

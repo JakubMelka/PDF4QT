@@ -219,8 +219,9 @@ jobs:
       - name: Build
         working-directory: pdf4qt
         run: |
-          cmake --build build --config Release --target release_translations -j6
-          cmake --build build --config Release -j6
+          # The target release_translations generates only the .qm files (lrelease), the .ts files are not updated
+          cmake --build build --config Release --target release_translations --parallel "$(nproc)"
+          cmake --build build --config Release --parallel "$(nproc)"
 
       - name: Install
         working-directory: pdf4qt

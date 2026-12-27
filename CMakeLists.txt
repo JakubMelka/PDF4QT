@@ -159,6 +159,13 @@ set(CMAKE_AUTORCC_OPTIONS "--threshold;0;--compress;9")
 
 if (MSVC)
     add_compile_options(/bigobj /W4 /wd5054 /wd4127 /wd4702)
+    if(CMAKE_GENERATOR MATCHES "Visual Studio")
+        # MSBuild runs in parallel only whole projects, the sources of one project are compiled in parallel by
+        # /MP. The two together would start up to (projects x processors) compilers; the scheduler of MultiToolTask
+        # keeps one limit (the number of the processors) for all projects. Ninja needs none of this.
+        add_compile_options(/MP)
+        list(APPEND CMAKE_VS_GLOBALS "UseMultiToolTask=true" "EnforceProcessCountAcrossBuilds=true")
+    endif()
 endif()
 
 if(PDF4QT_ENABLE_MSVC_ASAN)

@@ -13,6 +13,7 @@ What is planned for PDF4QT: the work that remains before the release of the unif
 | P1 | Security fixes ([SECURITY_TODO.md](SECURITY_TODO.md)) | Protection against damaged and hostile documents | Planned, some fixed | Removal of the old applications |
 | P1 | [Installers and file types](#installers-and-file-types) | Packages for Windows and Linux, association of the file types | Planned | Removal of the old applications |
 | P1 | [Texts, help and videos](#texts-help-and-videos) | Consistent texts, ready to be translated, and real videos in place of the samples | Planned | - |
+| P1 | [Speed of the transparency renderer](transparency-renderer-speed.md) | *Output Preview*, *Ink Coverage* and the preview of *Edit Content* several times faster | Planned | - |
 | P1 | [Translation pipeline](#1-translation-pipeline) | Complete and current translations for every release | Planned | Texts |
 | P1 - P3 | [Known defects and small tasks](#known-defects-and-small-tasks) | Fixes that do not need a plan of their own | Planned | - |
 | P2 | [High-quality rendering](#2-high-quality-rendering) | Pages that look right on the screen and on paper, transparency and overprint included | Planned | - |
@@ -86,6 +87,7 @@ Today the packages contain only the old applications; `PDF4QT` runs from the bui
 | Task | What to do | Priority |
 | --- | --- | --- |
 | Packages | Windows installer (WiX), Flatpak and AppImage with the unified application. Installation beside an older version, removal of the application, signing by [Release_Process.txt](../Release_Process.txt). | P1 |
+| Scanners in Flatpak | *Scan to PDF* is not available in the Flatpak package: the KDE SDK has no SANE, so `Pdf4QtScanner` is built without a backend. Add the modules `sane-backends`, `sane-airscan` (network scanners without a driver of the manufacturer) and `avahi` (search in the network) to the manifest, and the permissions `--device=usb` with `--device=all` for older versions of Flatpak (as NAPS2 does) and `--system-talk-name=org.freedesktop.Avahi`; then set `PDF4QT_SCANNER_REQUIRED=ON`. Only the bundled drivers work in Flatpak, never those installed in the system; the help should say it. To be tried with a real scanner, by USB and in the network. | P2 |
 | Association of files | `.pdf`, `.pdfasm` (an assembly of *Manage Pages*) and `.ocrproj` (a project of *Recognize Text*). Windows: `MultiSelectModel=Player`, so that more selected files start one process. Linux: `%F` in the desktop file and MIME types of the two own formats. Verify that each of them opens by a double click. | P1 |
 | Identity of the application | `Pdf4QtApp/main.cpp` sets neither `QGuiApplication::setDesktopFileName` nor the icon of the window, and the executable has no icon resource on Windows. Without them the taskbar and the dock do not connect the window with its launcher. | P1 |
 
@@ -136,6 +138,7 @@ Today the packages contain only the old applications; `PDF4QT` runs from the bui
 - **Spacing of glyphs:** the advance of a glyph of an embedded font comes from the font program, not from `/Widths` and `/W` (`PDFRealizedFontImpl::fillTextSequence`). A document in which they differ gets another spacing than in viewers that use the dictionary. For simple fonts this is a deliberate deviation in [NOTES.txt](../NOTES.txt), for Type 0 fonts it is not recorded. Either record it, or use the dictionary; that changes the rendering of existing documents, so it needs a test with a font whose widths differ and a comparison over real documents.
 - **Appearance:** sharp small text, thin lines with automatic stroke adjustment, smooth downscaling of images and scans, gradients without banding.
 - **Speed:** a decision for each page - simple pages by the fast path, pages with transparency by the full one; tiles and a progressive preview for heavy pages; possibly the GPU.
+- **Speed of the existing transparency renderer:** a task of its own with a higher priority (P1), described step by step in [transparency-renderer-speed.md](transparency-renderer-speed.md).
 - **Faster decoding of images:** `PDFAbstractColorSpace::getImage` reads and converts each pixel separately; a black and white scan of 4368 x 6375 pixels takes almost 4 seconds, and *Stop* waits for it. An image with one component of at most 8 bits has at most 256 values: compute their colors once and copy them. The result must be the same pixel by pixel, also with `/Decode` and `/Indexed`.
 - **Consistency:** the same result on the screen, in print, in thumbnails and in exported pictures.
 - **Measurement:** a set of reference pages compared automatically with approved pictures, and a time budget for each page, so that every improvement and every regression is visible.
@@ -457,8 +460,9 @@ Before the release:
 1. The **object streams**, which change how every file is written and repaired.
 2. **Final checks** and the start of the manual testing.
 3. **Removal of the old applications**, then the **security fixes**, so that nothing is fixed in a code that goes away.
-4. **Texts**, then the **Translation pipeline**: every release without it leaves more texts untranslated.
-5. **Installers and file types**, a beta, the release.
+4. **[Speed of the transparency renderer](transparency-renderer-speed.md)**, together with item 59 of the security fixes: both change the bitmaps of the groups.
+5. **Texts**, then the **Translation pipeline**: every release without it leaves more texts untranslated.
+6. **Installers and file types**, a beta, the release.
 
 After it:
 

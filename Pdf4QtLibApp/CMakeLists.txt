@@ -27,7 +27,16 @@
 # and the pages (sources/shell). The library is not installed yet (decision 13 of
 # the plan: installation after phase 2).
 
-find_package(unofficial-sqlite3 CONFIG REQUIRED)
+# SQLite of vcpkg, or the one of the system (Flatpak builds without vcpkg, the SDK contains SQLite);
+# sqlite3_serialize is in the default build of SQLite since 3.36
+find_package(unofficial-sqlite3 CONFIG QUIET)
+if(TARGET unofficial::sqlite3::sqlite3)
+    set(PDF4QT_SQLITE_TARGET unofficial::sqlite3::sqlite3)
+else()
+    find_package(SQLite3 3.36 REQUIRED)
+    set(PDF4QT_SQLITE_TARGET SQLite::SQLite3)
+endif()
+message(STATUS "SQLite of the application: ${PDF4QT_SQLITE_TARGET}")
 
 set(PDF4QT_LIBAPP_STORAGE_SOURCES
     sources/storage/pdfannotationstylerepository.cpp
@@ -182,7 +191,7 @@ target_link_libraries(Pdf4QtLibApp PRIVATE Pdf4QtSpeech)
 
 # Scan to PDF: the scanners (public: the headers of the tool use its values)
 target_link_libraries(Pdf4QtLibApp PUBLIC Pdf4QtScanner)
-target_link_libraries(Pdf4QtLibApp PRIVATE unofficial::sqlite3::sqlite3)
+target_link_libraries(Pdf4QtLibApp PRIVATE ${PDF4QT_SQLITE_TARGET})
 
 # Recognize Text (stage O1): the adapter of the engine is optional; without it the tool shows that the
 # installation has no OCR engine (sources/tools/pdfappocrengine.cpp is the only file that names it)

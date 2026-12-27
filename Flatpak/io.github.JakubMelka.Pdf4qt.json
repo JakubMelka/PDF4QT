@@ -298,6 +298,7 @@
                 "-DPDF4QT_INSTALL_QT_DEPENDENCIES=OFF",
                 "-DPDF4QT_INSTALL_DEPENDENCIES=OFF",
                 "-DPDF4QT_INSTALL_TO_USR=OFF",
+                "-DPDF4QT_BUILD_TESTS=OFF",
                 "-DCMAKE_VERBOSE_MAKEFILE=OFF"
             ],
             "build-commands": [

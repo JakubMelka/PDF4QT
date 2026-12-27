@@ -13,6 +13,12 @@ The vcpkg toolchain is required; Qt 6.9 is the minimum of the project. Options: 
 - A tree configured by `CMAKE_PREFIX_PATH` to the `vcpkg_installed` of the Qt Creator tree (no vcpkg toolchain) in RelWithDebInfo needs `"-DCMAKE_MAP_IMPORTED_CONFIG_RELWITHDEBINFO=RelWithDebInfo;Release;None"` (quoted: semicolons; the toolchain sets it); otherwise the debug libraries of vcpkg are linked (LNK2038 `_ITERATOR_DEBUG_LEVEL` with `Clipper2.lib`).
 - Executables need Qt's `bin` on `PATH`; QtTest stdout is swallowed by some shells here, so run with `-o result.txt,txt` and read the file.
 
+## GitHub workflows
+
+- Windows (`ci.yml`, `WindowsInstall.yml`) builds by the generator of Visual Studio. MSBuild runs in parallel only whole projects; the sources of one project are compiled in parallel by `/MP`, and `UseMultiToolTask` + `EnforceProcessCountAcrossBuilds` (`CMAKE_VS_GLOBALS`) keep one limit of the compilers for all projects. [CMakeLists.txt](../CMakeLists.txt) sets them for this generator only.
+- The number of the jobs is the number of the processors of the runner (`--parallel "$(nproc)"`), never a constant; `-j` without a number is unlimited for Makefiles. Flatpak uses the default of Ninja.
+- The workflows of the packages (Windows_MSI, Linux_AppImage, Linux_Flatpak) build without the tests (`PDF4QT_BUILD_TESTS=OFF`), only `ci.yml` builds them.
+
 ## Precompiled headers
 
 `PDF4QT_ENABLE_PCH` precompiles the headers of Qt and of the standard library listed in [cmake/PrecompiledHeaders.cmake](../cmake/PrecompiledHeaders.cmake), chosen by measured parse times (the method is in the file) - never a header of PDF4QT or of the system (`<windows.h>`). A clean Release build went from 217 s to 138 s on 32 threads. `CMAKE_DISABLE_PRECOMPILE_HEADERS=ON` turns them off too.
