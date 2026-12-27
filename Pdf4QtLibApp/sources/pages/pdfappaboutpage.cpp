@@ -22,6 +22,7 @@
 
 #include "pdfappaboutpage.h"
 #include "pdfappcontext.h"
+#include "pdfappnoticesdialog.h"
 #include "pdfappworkspace.h"
 
 #include "pdfaccenthue.h"
@@ -486,7 +487,7 @@ QWidget* PDFAppAboutPage::createLibrariesSection(QWidget* parent)
 
     m_noticesLink = new PDFTextLink(tr("Third-party notices"));
     m_noticesLink->setObjectName(QStringLiteral("noticesLink"));
-    withLink(m_noticesLink, getThirdPartyNoticesUrl().toString());
+    connect(m_noticesLink.data(), &QAbstractButton::clicked, this, &PDFAppAboutPage::onNoticesClicked);
     layout->addWidget(PDFAppPageWidgets::createSectionHeader(tr("Third-party libraries"), m_noticesLink, m_librariesSection));
 
     // libraries-list 111:2290: card 303 high, padding 8 (the table scrolls in it)
@@ -618,6 +619,27 @@ void PDFAppAboutPage::updateBuildInfo()
 void PDFAppAboutPage::onStorageStateChanged()
 {
     updateBuildInfo();
+}
+
+PDFAppNoticesDialog* PDFAppAboutPage::getNoticesDialog() const
+{
+    return m_noticesDialog;
+}
+
+void PDFAppAboutPage::onNoticesClicked()
+{
+    if (m_noticesDialog)
+    {
+        return;
+    }
+
+    // The dialog lives in the window and belongs to the page: the retire of the page closes it
+    PDFAppNoticesDialog* dialog = new PDFAppNoticesDialog(PDFAppAboutInfo::getLibraries(), window());
+    m_noticesDialog = dialog;
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    PDFDeferredDeletion::setOwner(dialog, this);
+    withLink(dialog->getGitHubButton(), getThirdPartyNoticesUrl().toString());
+    dialog->open();
 }
 
 void PDFAppAboutPage::onCopyClicked()

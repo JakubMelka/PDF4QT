@@ -28,6 +28,8 @@
 #include <QFileInfo>
 #include <QUrl>
 
+#include <utility>
+
 namespace pdf
 {
 
@@ -56,6 +58,12 @@ QString PDFAppCommandLineError::getMessage() const
             return QCoreApplication::translate("pdf::PDFAppCommandLine", "Too many files. At most %1 files can be opened at once.").arg(PDFAppCommandLine::MAXIMUM_FILES);
         case Kind::InvalidArgument:
             return QCoreApplication::translate("pdf::PDFAppCommandLine", "Invalid argument %1.").arg(shownArgument);
+        case Kind::NotAFolder:
+            return QCoreApplication::translate("pdf::PDFAppCommandLine", "%1 is not a folder.").arg(QDir::toNativeSeparators(shownArgument));
+        case Kind::FolderNotCreated:
+            return QCoreApplication::translate("pdf::PDFAppCommandLine", "The folder %1 cannot be created.").arg(QDir::toNativeSeparators(shownArgument));
+        case Kind::FolderNotWritable:
+            return QCoreApplication::translate("pdf::PDFAppCommandLine", "PDF4QT cannot write into the folder %1.").arg(QDir::toNativeSeparators(shownArgument));
     }
 
     return QString();
@@ -63,7 +71,69 @@ QString PDFAppCommandLineError::getMessage() const
 
 QString PDFAppCommandLine::getUsage()
 {
-    return QCoreApplication::translate("pdf::PDFAppCommandLine", "Usage: PDF4QT [file...] [--page <n>] [--compare <original> <revised>] [--portable] [--new-window]");
+    return QCoreApplication::translate("pdf::PDFAppCommandLine", "Usage: PDF4QT [file...] [--page <n>] [--compare <original> <revised>] [--portable] [--new-window] [--config <folder>] [--help] [--version]");
+}
+
+QString PDFAppCommandLine::getHelpText()
+{
+    using Item = std::pair<QString, QString>;
+    const std::vector<Item> items =
+    {
+        Item(QStringLiteral("file..."), QCoreApplication::translate("pdf::PDFAppCommandLine", "Files to open, at most %1. A running PDF4QT opens them in its window.").arg(MAXIMUM_FILES)),
+        Item(QStringLiteral("--page <n>"), QCoreApplication::translate("pdf::PDFAppCommandLine", "Open the files at the page n. The first page is 1.")),
+        Item(QStringLiteral("--compare <original> <revised>"), QCoreApplication::translate("pdf::PDFAppCommandLine", "Compare two files.")),
+        Item(QStringLiteral("--portable"), QCoreApplication::translate("pdf::PDFAppCommandLine", "Write no settings, no history and no logs to the disk.")),
+        Item(QStringLiteral("--new-window"), QCoreApplication::translate("pdf::PDFAppCommandLine", "Open a separate window.")),
+        Item(QStringLiteral("-c, --config <folder>"), QCoreApplication::translate("pdf::PDFAppCommandLine", "Keep the settings, the history, the certificates and the logs in this folder. It is created when it does not exist.")),
+        Item(QStringLiteral("-h, -?, --help"), QCoreApplication::translate("pdf::PDFAppCommandLine", "Show this help and quit.")),
+        Item(QStringLiteral("-v, --version"), QCoreApplication::translate("pdf::PDFAppCommandLine", "Show the version and quit.")),
+        Item(QStringLiteral("--"), QCoreApplication::translate("pdf::PDFAppCommandLine", "Everything after it is a file."))
+    };
+
+    QStringList lines = { getUsage() };
+    for (const Item& item : items)
+    {
+        lines << QString() << item.first << QStringLiteral("    ") + item.second;
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
+QString PDFAppCommandLine::getVersionText(const QString& version)
+{
+    return QStringLiteral("PDF4QT %1").arg(version);
+}
+
+QString PDFAppCommandLine::getInformationText(const QString& version) const
+{
+    if (m_version)
+    {
+        return getVersionText(version);
+    }
+    return m_help ? getHelpText() : QString();
+}
+
+bool PDFAppCommandLine::isHelpArgument(const QString& argument)
+{
+    return argument == QLatin1String("--help") || argument == QLatin1String("-h") || argument == QLatin1String("-?");
+}
+
+bool PDFAppCommandLine::isVersionArgument(const QString& argument)
+{
+    return argument == QLatin1String("--version") || argument == QLatin1String("-v");
+}
+
+bool PDFAppCommandLine::hasInformationArgument(int argc, const char* const* argv)
+{
+    // The options are ASCII, so the encoding of the arguments does not matter
+    for (int i = 1; i < argc && argv[i]; ++i)
+    {
+        const QString argument = QString::fromLatin1(argv[i]);
+        if (isHelpArgument(argument) || isVersionArgument(argument))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 void PDFAppCommandLine::addError(PDFAppCommandLineError::Kind kind, const QString& argument)
@@ -90,6 +160,30 @@ void PDFAppCommandLine::parsePage(const QString& value, const QString& argument)
         return;
     }
     m_page = int(page);
+}
+
+void PDFAppCommandLine::parseDataDirectory(const QString& value, const QString& option, const QString& workingDirectory)
+{
+    PDFAppCommandLineError error;
+    if (value.isEmpty())
+    {
+        // Also --config "%FOLDER%" of a script with an empty variable: never the normal folder
+        error.kind = PDFAppCommandLineError::Kind::MissingValue;
+        error.argument = option;
+        m_dataDirectoryError = std::move(error);
+        return;
+    }
+
+    const QDir baseDirectory(workingDirectory.isEmpty() ? QDir::currentPath() : workingDirectory);
+    const QString path = QDir::cleanPath(baseDirectory.absoluteFilePath(QDir::fromNativeSeparators(value)));
+    if (PDFAppInstanceProtocol::isDevicePath(value) || !PDFAppInstanceProtocol::isAcceptedPath(path))
+    {
+        error.kind = PDFAppCommandLineError::Kind::InvalidArgument;
+        error.argument = value.left(MAXIMUM_ARGUMENT_LENGTH);
+        m_dataDirectoryError = std::move(error);
+        return;
+    }
+    m_dataDirectory = path;
 }
 
 void PDFAppCommandLine::addFile(const QString& argument, const QString& workingDirectory)
@@ -232,6 +326,26 @@ PDFAppCommandLine PDFAppCommandLine::parse(const QStringList& arguments, const Q
                     commandLine.m_compareFiles = compareFiles;
                 }
             }
+        }
+        else if (isHelpArgument(argument))
+        {
+            commandLine.m_help = true;
+        }
+        else if (isVersionArgument(argument))
+        {
+            commandLine.m_version = true;
+        }
+        else if (argument == QLatin1String("--config") || argument == QLatin1String("-c"))
+        {
+            // An option instead of the folder: the folder was forgotten
+            const bool hasValue = i + 1 < arguments.size() && !arguments[i + 1].startsWith(QLatin1Char('-'));
+            commandLine.parseDataDirectory(hasValue ? arguments[i + 1] : QString(), argument, workingDirectory);
+            i += hasValue ? 1 : 0;
+        }
+        else if (argument.startsWith(QLatin1String("--config=")) || argument.startsWith(QLatin1String("-c=")))
+        {
+            const qsizetype separator = argument.indexOf(QLatin1Char('='));
+            commandLine.parseDataDirectory(argument.mid(separator + 1), argument.left(separator), workingDirectory);
         }
         else if (argument == QLatin1String("--new-window"))
         {

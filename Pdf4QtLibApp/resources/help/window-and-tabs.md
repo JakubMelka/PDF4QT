@@ -72,5 +72,6 @@ Each window of PDF4QT is a separate instance of the application:
 - To get a second window, for example to see two documents side by side, start PDF4QT once more from its icon or from the start menu.
 - Opening files from the file manager or from the command line passes them to the window that is already running; they open there as new tabs and the window comes to the front.
 - The option `--new-window` of the command line starts a separate window that does not receive the files of other starts.
+- The option `--config` of the command line starts a window with [another folder of the data](/help/data-storage#another-folder-for-the-data). It shares nothing with the windows of other folders.
 
-All windows share the same settings and history, see [Where PDF4QT keeps your data](/help/data-storage).
+All windows of the same data folder share the settings and the history, see [Where PDF4QT keeps your data](/help/data-storage).

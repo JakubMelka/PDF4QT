@@ -1919,6 +1919,30 @@ void AppNavigationTest::replaceRouteToolPages()
     // all of them match /tools/{toolId}, the page of a tool replaces its route only
     // by a route of the same tool
     NavigationFixture fixture;
+
+    // The registry belongs to the process: the pages of the application come back for the next tests
+    struct RegistryGuard
+    {
+        RegistryGuard()
+        {
+            for (const QString& toolId : { QStringLiteral("pages.merge"), QStringLiteral("pages.split") })
+            {
+                factories[toolId] = pdf::PDFAppToolPageRegistry::getFactory(pdf::PDFAppToolPageKind::Start, toolId);
+            }
+        }
+        ~RegistryGuard()
+        {
+            for (const auto& [toolId, factory] : factories)
+            {
+                pdf::PDFAppToolPageRegistry::unregisterFactory(pdf::PDFAppToolPageKind::Start, toolId);
+                if (factory)
+                {
+                    pdf::PDFAppToolPageRegistry::registerFactory(pdf::PDFAppToolPageKind::Start, toolId, factory);
+                }
+            }
+        }
+        std::map<QString, std::shared_ptr<const pdf::PDFAppPageFactory>> factories;
+    } registryGuard;
     auto merge = std::make_shared<NavigationTestFactory>("Merge");
     QVERIFY(pdf::PDFAppToolPageRegistry::registerFactory(pdf::PDFAppToolPageKind::Start, QStringLiteral("pages.merge"), merge));
     QVERIFY(pdf::PDFAppToolPageRegistry::registerFactory(pdf::PDFAppToolPageKind::Start, QStringLiteral("pages.split"), std::make_shared<NavigationTestFactory>("Split")));
@@ -1959,7 +1983,6 @@ void AppNavigationTest::replaceRouteToolPages()
     NavigationRegistryUserFactory::hadPage = false;
     QVERIFY(pdf::PDFAppToolPageRegistry::registerFactory(pdf::PDFAppToolPageKind::Start, QStringLiteral("pages.merge"), merge));
     QVERIFY(NavigationRegistryUserFactory::hadPage);
-    pdf::PDFAppToolPageRegistry::clear();
 }
 
 void AppNavigationTest::replacedPageRetiredFromEventLoop()
@@ -4606,11 +4629,13 @@ void AppNavigationTest::quitWithPendingRequests()
         }
         else
         {
-            // The server listens again, when its own connections have closed (on
-            // Windows an open instance of the pipe looks like a server of the name)
-            QCOMPARE(openSpy.count(), 1);
+            // The process confirms the acknowledgment and ends. The server listens again, when
+            // its own connections have closed (on Windows an open instance of the pipe looks
+            // like a server of the name)
+            pending.write(pdf::PDFAppInstanceProtocol::createFrame(pdf::PDFAppInstanceProtocol::encodeConfirmation()));
+            pending.disconnectFromServer();
+            QTRY_COMPARE_WITH_TIMEOUT(openSpy.count(), 1, 10000);
             QCOMPARE(window->getForwardedErrors(), QStringList({ QStringLiteral("Unknown argument --pending.") }));
-            pending.abort();
             QTRY_VERIFY_WITH_TIMEOUT(server->isListening(), 10000);
             QVERIFY(!server->isSuspended());
         }

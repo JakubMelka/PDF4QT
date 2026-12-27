@@ -1271,7 +1271,14 @@ PDFPageContentImageElement* PDFPageContentImageElement::clone() const
     copy->setElementId(getElementId());
     copy->setPageIndex(getPageIndex());
     copy->setRectangle(getRectangle());
-    copy->setContent(getContent());
+    if (m_isPicture)
+    {
+        copy->setPicture(m_content, m_image);
+    }
+    else
+    {
+        copy->setContent(getContent());
+    }
     return copy;
 }
 
@@ -1332,6 +1339,10 @@ void PDFPageContentImageElement::drawPage(QPainter* painter,
         painter->scale(1.0, -1.0);
         targetRenderBox.moveTopLeft(QPointF(0, 0));
 
+        if (m_isPicture)
+        {
+            painter->setRenderHint(QPainter::SmoothPixmapTransform);
+        }
         QImage image = convertor.convert(m_image);
         painter->drawImage(targetRenderBox, image);
     }
@@ -1372,6 +1383,7 @@ void PDFPageContentImageElement::setContent(const QByteArray& newContent)
     if (m_content != newContent)
     {
         m_content = newContent;
+        m_isPicture = false;
 
         m_renderer = std::make_unique<QSvgRenderer>();
 
@@ -1398,6 +1410,14 @@ void PDFPageContentImageElement::setContent(const QByteArray& newContent)
             buffer.close();;
         }
     }
+}
+
+void PDFPageContentImageElement::setPicture(const QByteArray& content, const QImage& picture)
+{
+    m_content = content;
+    m_image = picture;
+    m_isPicture = true;
+    m_renderer = std::make_unique<QSvgRenderer>();
 }
 
 const QRectF& PDFPageContentImageElement::getRectangle() const

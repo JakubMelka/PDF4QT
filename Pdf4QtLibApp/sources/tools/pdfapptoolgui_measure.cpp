@@ -470,7 +470,13 @@ void PDFAppToolGUIMeasure::loadScale()
     // 473:9500: a scale remembered for the document first, then the one scale of its viewports, then the default
     if (isRemembering && isDocumentIdentifiable())
     {
-        if (const std::optional<PDFMeasureScale> scale = repository.findDocumentScale(getDocumentPath(), getDocumentId()))
+        std::optional<PDFMeasureScale> scale = repository.findDocumentScale(getDocumentPath(), getDocumentId());
+        if (!scale)
+        {
+            // The file may have been renamed or moved since the last time
+            scale = repository.takeMovedDocumentScale(getDocumentPath(), getDocumentId());
+        }
+        if (scale)
         {
             m_scale = *scale;
             m_scaleSource = ScaleSource::Remembered;

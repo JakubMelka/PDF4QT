@@ -152,9 +152,10 @@ public:
 ///    72 to 2400 dpi, is 300 dpi. A page side out of 3 to 14 400 points is scaled into the
 ///    limits keeping the aspect ratio (no /UserUnit).
 ///  - The orientation of EXIF is applied (QImageReader::setAutoTransform).
-///  - A JPEG (DCTDecode, ISO 32000-2, 7.4.8) is written with its bytes unchanged: Gray,
-///    RGB or CMYK, an Adobe CMYK (APP14) with /Decode [1 0 1 0 1 0 1 0]; the orientation
-///    of EXIF is then the matrix of the page content. Another image is coded losslessly
+///  - A JPEG (DCTDecode, ISO 32000-2, 7.4.8) is written with its own coding, without a loss:
+///    Gray, RGB or CMYK, an Adobe CMYK (APP14) with /Decode [1 0 1 0 1 0 1 0]; the orientation
+///    of EXIF is then the matrix of the page content. Its hidden data (EXIF with the place and
+///    the device, XMP, IPTC, comments, previews) are left out. Another image is coded losslessly
 ///    (Flate with the PNG predictor, PDFImage::createStreamFromImage), 16 bits become 8,
 ///    the alpha channel becomes a soft mask /SMask (11.6.5.3).
 ///  - An ICC profile of the image (QColorSpace::iccProfile) with the number of the
@@ -213,7 +214,7 @@ public:
         PDFObject codedImage;               ///< The samples coded by compact (a stream of the image XObject without its color space); null = not coded
         PDFObject codedMask;                ///< The soft mask coded by compact (a stream); null = none
         int codedComponents = 0;            ///< Components of the coded samples (1 or 3)
-        QByteArray jpegData;                ///< Bytes of a JPEG written unchanged (empty = \p image is coded)
+        QByteArray jpegData;                ///< Bytes of a JPEG with its own coding, without its hidden data (empty = \p image is coded)
         QSize jpegSize;                     ///< Pixels of the JPEG as they are stored
         int jpegComponents = 0;             ///< Components of the JPEG (1, 3, 4)
         bool isAdobeCmyk = false;           ///< A JPEG with Adobe APP14 and four components (inverted samples)

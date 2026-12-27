@@ -42,6 +42,7 @@
 #include "pdfobjectutils.h"
 
 #include <QBuffer>
+#include <QImage>
 #include <QJsonArray>
 #include <QtTest>
 
@@ -734,7 +735,7 @@ void DocumentToolSignatureTest::signDocument()
 void DocumentToolSignatureTest::signIntoField()
 {
     // Q6.3: the value of the empty field is the new signature, no new field; the appearance fills
-    // /Rect of its widget; bit 9 is enough (Table 22)
+    // /Rect of its widget; bit 9 is enough (Table 22). A picture of the drawing is an image XObject of the appearance.
     pdf::PDFCertificateEntry entry;
     QString password;
     QVERIFY2(createCertificate(&entry, &password), "the key of P1b");
@@ -748,9 +749,16 @@ void DocumentToolSignatureTest::signIntoField()
     dot.kind = pdf::PDFPageDrawing::Kind::Dot;
     dot.rectangle = QRectF(10, 10, 20, 20);
     QVariantMap parameters = createSignParameters(entry, password);
+    pdf::PDFPageDrawing::Element picture;
+    picture.kind = pdf::PDFPageDrawing::Kind::Image;
+    picture.rectangle = QRectF(40, 10, 60, 20);
+    QImage image(6, 2, QImage::Format_RGB32);
+    image.fill(Qt::blue);
+    QBuffer imageBuffer(&picture.imageData);
+    QVERIFY(imageBuffer.open(QIODevice::WriteOnly) && image.save(&imageBuffer, "JPEG"));
     parameters.insert(QStringLiteral("field"), QStringLiteral("Empty"));
     parameters.insert(QStringLiteral("appearance"), QStringLiteral("visible"));
-    parameters.insert(QStringLiteral("drawing"), QVariant::fromValue(pdf::PDFPageDrawing({ dot })));
+    parameters.insert(QStringLiteral("drawing"), QVariant::fromValue(pdf::PDFPageDrawing({ dot, picture })));
 
     const Tool tool(Tool::Mode::Sign);
     const pdf::PDFDocumentToolResult result = tool.run(context, parameters, nullptr, nullptr);
@@ -773,9 +781,20 @@ void DocumentToolSignatureTest::signIntoField()
     });
     QVERIFY(signedField && !signedField->getSignature().getContents().isEmpty());
     const pdf::PDFDictionary* widget = signedDocument->getDictionaryFromObject(signedDocument->getObjectByReference(signedField->getSelfReference()));
-    QVERIFY(signedDocument->getDictionaryFromObject(widget->get("AP")));
+    const pdf::PDFDictionary* appearances = signedDocument->getDictionaryFromObject(widget->get("AP"));
+    QVERIFY(appearances);
     pdf::PDFDocumentDataLoaderDecorator loader(signedDocument.data());
     QCOMPARE(loader.readRectangle(widget->get("Rect"), QRectF()), QRectF(100, 100, 200, 50));
+
+    const pdf::PDFObject appearance = signedDocument->getObject(appearances->get("N"));
+    QVERIFY(appearance.isStream());
+    const pdf::PDFDictionary* resources = signedDocument->getDictionaryFromObject(appearance.getStream()->getDictionary()->get("Resources"));
+    const pdf::PDFDictionary* xObjects = resources ? signedDocument->getDictionaryFromObject(resources->get("XObject")) : nullptr;
+    QVERIFY(xObjects);
+    QCOMPARE(xObjects->getCount(), size_t(1));
+    const pdf::PDFObject imageObject = signedDocument->getObject(xObjects->getValue(0));
+    QVERIFY(imageObject.isStream());
+    QCOMPARE(*imageObject.getStream()->getContent(), picture.imageData);
 }
 
 void DocumentToolSignatureTest::signTaggedDocument()

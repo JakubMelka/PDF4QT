@@ -1058,7 +1058,15 @@ void AppShortcutsTest::activeToolKeys()
     QVERIFY(!view->hasTextSelection());
     view->setFullScreen(true);
     AppDocumentFixture::settle();
-    QCOMPARE(getRows(QStringLiteral("In the full screen")), QStringList({ "Leave the full screen | Esc" }));
+    QCOMPARE(getRows(QStringLiteral("In the full screen")), QStringList({ "Next page | Right or Enter or Space", "Previous page | Left or Shift+Enter or Shift+Space or Backspace", "Leave the full screen | Esc" }));
+
+    // Without the shortcuts of the navigation the full screen has their keys itself
+    for (const QString& commandId : { C::firstPage(), C::lastPage(), C::nextPage(), C::previousPage(), C::nextLine(), C::previousLine() })
+    {
+        QVERIFY(H::setShortcut(fixture, commandId, QString()));
+    }
+    QCOMPARE(getRows(QStringLiteral("In the full screen")).size(), 5);
+    QVERIFY(getRows(QStringLiteral("In the full screen")).contains(QStringLiteral("Last page | End")));
     QVERIFY(H::focus(fixture, canvas));
     H::press(canvas, QKeySequence(Qt::Key_Escape));
     QVERIFY(!view->isFullScreen());

@@ -53,7 +53,7 @@ When you type a **Name** in **Calibrate Scale…** or **Custom Scale…**, the s
 
 Which scale a document starts with:
 
-1. The scale you used for it the last time, when **Remember the scale per document** is checked (it is at first). PDF4QT remembers it for the last 200 documents; it is not written into the document.
+1. The scale you used for it the last time, when **Remember the scale per document** is checked (it is at first). PDF4QT remembers it for the last 200 documents, also when you rename or move the file; it is not written into the document. A copy of the file starts without it.
 2. The scale stored in the document itself, when its author defined it. The button then says **From the document**, or **Several (from the document)**. A measurement inside a part of the page with its own scale (a *viewport*) always uses the scale of this part.
 3. The **Default scale**, real size (1:1) at first. **Change…** beside it sets another one, for example when all your plans are 1:100.
 

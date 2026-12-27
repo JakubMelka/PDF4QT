@@ -38,7 +38,7 @@ You need a certificate with a private key: a .pfx file you got from a certificat
 ### Draw the visible signature
 
 1. Go to the page where the signature should be.
-2. Click **Draw** and choose what to draw: **Freehand curve** to sign with the mouse or a pen, **Text label** to type your name, **SVG image…** to insert a picture of your signature, or a mark or a shape.
+2. Click **Draw** and choose what to draw: **Freehand curve** to sign with the mouse or a pen, **Text label** to type your name, **Image…** to insert a picture of your signature, such as a scan or a photo, or a mark or a shape.
 3. Draw it on the page. The drawing works the same way as in Sign by Hand: how to place each element, move it, resize it and change its style is in [Draw on the page](/help/tool-protect-sign-by-hand#draw-on-the-page).
 
 A signature has one appearance. All elements on one page together make it. When you draw on more pages, only the first of these pages is used, and PDF4QT asks before it leaves out the others. When you draw nothing, it asks *Sign without a visible appearance?*: **Back** lets you draw, **Sign Invisibly** signs without a picture.

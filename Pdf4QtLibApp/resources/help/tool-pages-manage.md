@@ -45,11 +45,11 @@ To join whole files once, [Merge](/help/tool-pages-merge) is simpler.
 | **Output** | What is created, the bookmarks and the pictures (only in a tab of its own) |
 | **Open as an Assembly** | Opens a new assembly with the pages of this document; the document is not changed (only in the tab of a document) |
 
-The most important commands are also in the menu of a page (right click). Dropping files anywhere on the tool adds them. **Undo** and **Redo** go through all your steps.
+The most important commands are also in the menu of a page (right click). Files dropped from the file manager on the pages go where you drop them; a line shows the place. Dropped anywhere else on the tool, they go to the end. **Undo** and **Redo** go through all your steps.
 
 Above the pages:
 
-- **Search pages** shows only the pages that match: type a name, a size or one of the words *grouped*, *portrait*, *landscape*, *image*, *blank*. **Select › Search results** selects all of them, **Esc** in the field clears the search.
+- **Search pages** shows only the pages that match: type a name, a size as **Details** shows it (*210 × 297 mm*, or *A4*) or one of the words *grouped*, *portrait*, *landscape*, *image*, *blank*. **Select › Search results** selects all of them, **Esc** in the field clears the search.
 - **Size** makes the thumbnails **Small**, **Medium** or **Large**.
 - **Details** shows a table instead of the thumbnails. A click on the heading of a column sorts only this view, not the pages.
 
@@ -65,7 +65,7 @@ A group holds pages together: you move, turn or remove it as one item, it can be
 - Select the pages and choose **Group › Group** (Ctrl+G). **Ungroup** (Ctrl+Shift+G) makes single pages of it again.
 - **Rename** on the right (F2) gives the group a name.
 
-The other commands of the menu **Group** make groups of the selected pages at once; when fewer than two pages are selected, of all pages:
+The other commands of the menu **Group** make new groups at once. The line above them says of which pages: **Regroup the selected items**, **Regroup the selected group** – when you have selected one group, the other pages do not change –, or **Regroup all pages**, when nothing or only one page is selected.
 
 | Command | Groups |
 | --- | --- |

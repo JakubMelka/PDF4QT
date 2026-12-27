@@ -99,6 +99,11 @@ public:
     /// Recent). \returns false, when the tab has a document already
     bool openFromMemory(QByteArray bytes, const QString& title, const QString& originFilePath);
 
+    /// The first view of the document stored by its author (PDFAppDocumentView::applyInitialView) is used, when the
+    /// document is shown and Recent remembers no view of its file (the default). A caller, which opens a page of
+    /// its own (--page, a link, a restored session), turns it off before open.
+    void setInitialViewUsed(bool isUsed) { m_isInitialViewUsed = isUsed; }
+
     /// The view is shown (the page of the tab is the document page and the
     /// document is shown)
     bool isViewShown() const;
@@ -260,6 +265,7 @@ private:
     QPointer<QTimer> m_readingStateTimer;
     std::vector<QPointer<PDFAppDocumentCommandHandler>> m_handlers;
     bool m_isShown = false;             ///< The document has been shown once
+    bool m_isInitialViewUsed = true;    ///< setInitialViewUsed
     bool m_isCloseConfirmed = false;    ///< The questions have been answered (closing after the last answer or the save)
     bool m_isClosingAfterSave = false;  ///< Save of close-unsaved runs (the tab closes after it)
     std::vector<QPointer<PDFAppPage>> m_closeFinishedPages;    ///< The pages ended by true by the last close, which has not closed the tab yet (endUnfinishedClose)

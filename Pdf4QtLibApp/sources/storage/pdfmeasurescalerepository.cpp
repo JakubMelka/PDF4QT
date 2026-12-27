@@ -23,9 +23,12 @@
 #include "pdfmeasurescalerepository.h"
 #include "pdfdatabasestatement.h"
 #include "pdfrepositoryhelper.h"
+#include "pdfappsysteminfo.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
 
 #include <cmath>
 
@@ -128,6 +131,70 @@ public:
     {
         return scale.isValid() && scale.getName().size() <= PDFMeasureScaleRepository::MAXIMUM_NAME_LENGTH &&
                scale.getDescription().size() <= PDFMeasureScaleRepository::MAXIMUM_DESCRIPTION_LENGTH;
+    }
+
+    /// Writes the scale of a document inside of an open transaction
+    static PDFDatabaseError writeDocumentScale(PDFDatabaseConnection* connection, const QString& path, const QByteArray& documentId, const PDFMeasureScale& scale, qint64 time)
+    {
+        PDFDatabaseStatement statement(connection, "INSERT INTO measure_document_scale(path, document_id, name, paper_value, paper_unit, real_value, real_unit, last_used) "
+                                                   "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(path, document_id) DO UPDATE SET name = excluded.name, "
+                                                   "paper_value = excluded.paper_value, paper_unit = excluded.paper_unit, real_value = excluded.real_value, "
+                                                   "real_unit = excluded.real_unit, last_used = excluded.last_used");
+        statement.bindText(1, path);
+        statement.bindBlob(2, documentId);
+        bindScale(statement, 3, scale);
+        statement.bindInt64(8, time);
+        if (!statement.execute())
+        {
+            return statement.getError();
+        }
+        return PDFDatabaseError();
+    }
+
+    /// Deletes the scale of a document inside of an open transaction
+    static PDFDatabaseError deleteDocumentScale(PDFDatabaseConnection* connection, const QString& path, const QByteArray& documentId)
+    {
+        PDFDatabaseStatement statement(connection, "DELETE FROM measure_document_scale WHERE path = ?1 AND document_id = ?2");
+        statement.bindText(1, path);
+        statement.bindBlob(2, documentId);
+        if (!statement.execute())
+        {
+            return statement.getError();
+        }
+        return PDFDatabaseError();
+    }
+
+    /// The network share, the mapped drive or the network mount of a path; empty for another path
+    static QString getNetworkVolume(const QString& path, const PDFAppNetworkPaths& networkPaths)
+    {
+        const QString cleanPath = QDir::cleanPath(QDir::fromNativeSeparators(path));
+        if (cleanPath.startsWith(QLatin1String("//")))
+        {
+            // "//server/share/..."
+            return cleanPath.count(QLatin1Char('/')) >= 4 ? cleanPath.section(QLatin1Char('/'), 0, 3) : QString();
+        }
+        if (cleanPath.size() >= 2 && cleanPath[1] == QLatin1Char(':'))
+        {
+            return cleanPath.left(2);
+        }
+        for (const PDFAppMount& mount : networkPaths.getNetworkMounts())
+        {
+            if (cleanPath.startsWith(mount.mountPoint + QLatin1Char('/')))
+            {
+                return mount.mountPoint;
+            }
+        }
+        return QString();
+    }
+
+    /// The file does not exist and its drive is there: a drive, which is only disconnected, may still have the file
+    static bool isFileGone(const QString& path)
+    {
+        if (path.size() >= 3 && path[1] == QLatin1Char(':') && !QFileInfo::exists(path.left(2) + QLatin1Char('/')))
+        {
+            return false;
+        }
+        return !QFileInfo::exists(path);
     }
 
     /// Runs one statement inside of an open transaction
@@ -345,6 +412,71 @@ std::optional<PDFMeasureScale> PDFMeasureScaleRepository::findDocumentScale(cons
     return scale;
 }
 
+bool PDFMeasureScaleRepository::isFileCheckAllowed(const QString& storedPath, const QString& openedPath, const PDFAppNetworkPaths& networkPaths)
+{
+    if (!networkPaths.isNetworkPath(storedPath))
+    {
+        return true;
+    }
+
+    // The document was just read from the share, so its server answers
+    const QString volume = PDFMeasureScaleRepositoryHelper::getNetworkVolume(storedPath, networkPaths);
+    return !volume.isEmpty() && PDFRepositoryHelper::isSamePath(volume, PDFMeasureScaleRepositoryHelper::getNetworkVolume(openedPath, networkPaths));
+}
+
+std::optional<PDFMeasureScale> PDFMeasureScaleRepository::takeMovedDocumentScale(const QString& path, const QByteArray& documentId)
+{
+    using Helper = PDFMeasureScaleRepositoryHelper;
+
+    if (!isDocumentIdentifiable(path, documentId))
+    {
+        return std::nullopt;
+    }
+
+    PDFDatabaseConnection* connection = getConnection();
+    QString oldPath;
+    std::optional<PDFMeasureScale> scale;
+    {
+        const PDFAppNetworkPaths networkPaths;
+        PDFDatabaseStatement statement(connection, "SELECT path, name, paper_value, paper_unit, real_value, real_unit FROM measure_document_scale "
+                                                   "WHERE document_id = ?1 AND path <> ?2 ORDER BY last_used DESC, rowid DESC LIMIT ?3");
+        statement.bindBlob(1, documentId);
+        statement.bindText(2, path);
+        statement.bindInt64(3, MAXIMUM_DOCUMENT_SCALES);
+        while (!scale && statement.next())
+        {
+            oldPath = PDFRepositoryHelper::readText(statement, 0, PDFRepositoryHelper::MAXIMUM_PATH_LENGTH);
+            if (!PDFRepositoryHelper::isValidStoredPath(oldPath))
+            {
+                continue;
+            }
+
+            // The same path is a file, of which only the case of the letters was changed (Windows, macOS)
+            const bool isMoved = PDFRepositoryHelper::isSamePath(oldPath, path) ||
+                                 (isFileCheckAllowed(oldPath, path, networkPaths) && Helper::isFileGone(oldPath));
+            if (isMoved)
+            {
+                scale = Helper::readScale(statement, 1);
+            }
+        }
+        statement.reset();
+    }
+
+    if (!scale)
+    {
+        return std::nullopt;
+    }
+
+    // The scale goes with the document: a row left at the old path would be offered to a later copy of the document
+    PDFDatabaseTransaction transaction(connection);
+    if (transaction.isActive() && !Helper::deleteDocumentScale(connection, oldPath, documentId).isError() &&
+        !Helper::writeDocumentScale(connection, path, documentId, *scale, getCurrentTime()).isError())
+    {
+        transaction.commit();
+    }
+    return scale;
+}
+
 PDFDatabaseError PDFMeasureScaleRepository::setDocumentScale(const QString& path, const QByteArray& documentId, const PDFMeasureScale& scale)
 {
     if (!isDocumentIdentifiable(path, documentId) || !PDFMeasureScaleRepositoryHelper::isWritable(scale))
@@ -359,17 +491,10 @@ PDFDatabaseError PDFMeasureScaleRepository::setDocumentScale(const QString& path
         return transaction.getError();
     }
 
-    PDFDatabaseStatement statement(connection, "INSERT INTO measure_document_scale(path, document_id, name, paper_value, paper_unit, real_value, real_unit, last_used) "
-                                               "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(path, document_id) DO UPDATE SET name = excluded.name, "
-                                               "paper_value = excluded.paper_value, paper_unit = excluded.paper_unit, real_value = excluded.real_value, "
-                                               "real_unit = excluded.real_unit, last_used = excluded.last_used");
-    statement.bindText(1, path);
-    statement.bindBlob(2, documentId);
-    PDFMeasureScaleRepositoryHelper::bindScale(statement, 3, scale);
-    statement.bindInt64(8, getCurrentTime());
-    if (!statement.execute())
+    const PDFDatabaseError error = PDFMeasureScaleRepositoryHelper::writeDocumentScale(connection, path, documentId, scale, getCurrentTime());
+    if (error.isError())
     {
-        return statement.getError();
+        return error;
     }
 
     // Plan 4.8: at most MAXIMUM_DOCUMENT_SCALES documents, the least recently used ones go
@@ -433,12 +558,10 @@ PDFDatabaseError PDFMeasureScaleRepository::removeDocumentScale(const QString& p
         return transaction.getError();
     }
 
-    PDFDatabaseStatement statement(connection, "DELETE FROM measure_document_scale WHERE path = ?1 AND document_id = ?2");
-    statement.bindText(1, path);
-    statement.bindBlob(2, documentId);
-    if (!statement.execute())
+    const PDFDatabaseError error = PDFMeasureScaleRepositoryHelper::deleteDocumentScale(connection, path, documentId);
+    if (error.isError())
     {
-        return statement.getError();
+        return error;
     }
 
     if (!transaction.commit())

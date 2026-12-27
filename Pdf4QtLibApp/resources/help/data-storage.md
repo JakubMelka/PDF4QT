@@ -3,8 +3,8 @@ title: Where PDF4QT keeps your data
 category: settings
 order: 30
 summary: One database of your settings and history, shared by all windows, its backup, the older files and the logs.
-keywords: database, data, storage, settings database, state, history, logs, log file, folder, backup, restore, export settings, import settings, new computer, transfer settings, older files, other database files, delete, damaged, read only, in memory, try again
-related: /settings/storage, /about, /help/portable-mode, /help/settings
+keywords: database, data, storage, settings database, state, history, logs, log file, folder, backup, restore, export settings, import settings, new computer, transfer settings, older files, other database files, config, profile, second profile, another folder, usb, delete, damaged, read only, in memory, try again
+related: /settings/storage, /about, /help/portable-mode, /help/open-documents, /help/settings
 ---
 PDF4QT keeps your settings, the history of documents, pinned files, workspaces and the thumbnails of pages in one database file of your user account. All open windows of PDF4QT use the same file, so a change made in one window is seen in the others at once. Settings are saved as soon as you change them; there is nothing to confirm. Your documents are never stored there, only their paths.
 
@@ -66,9 +66,26 @@ Each version of the database has its own file. A new version of PDF4QT starts fr
 
 When you do not need the older version any more, you can delete its file: **Delete…** asks *Delete the older database file?* and **Delete File** removes it. That version then starts with the default settings. A file that a running PDF4QT uses cannot be deleted. The file of a newer version has the tag *Newer version* and it cannot be deleted here: the newer PDF4QT keeps it up to date.
 
+## Another folder for the data
+
+Start PDF4QT with the option `--config` to keep the settings, the history, the workspaces, the digital IDs and the logs in a folder of your choice, for example on a USB stick or for a second profile with its own settings:
+
+```
+PDF4QT --config D:\PDF4QT-Data
+```
+
+- The folder is created when it does not exist. A relative path is relative to the current folder of the command line. A folder whose name starts with `-` is written as `--config=-name`.
+- When the folder cannot be used – it is a file, it cannot be created or written to, or its name is missing – PDF4QT says so and does not start. It never uses your normal settings instead.
+- Each folder is a profile of its own. A file opened with `--config` goes to the running window of the same folder, never to a window with other settings. To open files of a profile, always start PDF4QT with its `--config`; a double-click on a file uses the normal folder.
+- To start a profile by a double-click on Windows, make a shortcut to PDF4QT, open its properties and add `--config` and the folder at the end of the field **Target**. Put a folder with spaces in quotation marks.
+- The environment variable `PDF4QT_APP_DATA_DIRECTORY` sets the folder too; the option wins when both are given.
+- The languages of the text recognition you download are shared by all profiles and stay in your user account.
+
+To write nothing at all, use the [portable mode](/help/portable-mode).
+
 ## Digital IDs
 
-Your certificate files (.pfx) that [Encrypt with Certificate](/help/tool-protect-certificate-encrypt) lists, creates and imports are files of your user account, not a part of the database: the folder *certificates* of the roaming data of PDF4QT. They are not a part of a backup, so keep your own copy of them – a document encrypted with a certificate cannot be opened without it. The certificate folders of the older PDF4QT Editor and Viewer are read too, never changed; PDF4QT offers to copy such a file into its own folder. The database keeps only the public part of a certificate after its first use (the name, the organization and the date of validity), never its private key or password. A second profile of PDF4QT with its own data folder (the environment variable `PDF4QT_APP_DATA_DIRECTORY`) keeps its certificates in the folder *certificates* there.
+Your certificate files (.pfx) that [Encrypt with Certificate](/help/tool-protect-certificate-encrypt) lists, creates and imports are files of your user account, not a part of the database: the folder *certificates* of the roaming data of PDF4QT. They are not a part of a backup, so keep your own copy of them – a document encrypted with a certificate cannot be opened without it. The certificate folders of the older PDF4QT Editor and Viewer are read too, never changed; PDF4QT offers to copy such a file into its own folder. The database keeps only the public part of a certificate after its first use (the name, the organization and the date of validity), never its private key or password. A profile of PDF4QT with [its own data folder](#another-folder-for-the-data) keeps its certificates in the folder *certificates* there.
 
 ## Logs
 

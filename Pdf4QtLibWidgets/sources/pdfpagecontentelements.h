@@ -338,6 +338,10 @@ public:
     const QByteArray& getContent() const;
     void setContent(const QByteArray& newContent);
 
+    /// Sets the bytes of the file of a picture and the picture shown for it, which the caller has decoded (its
+    /// checks, the orientation of EXIF, a size fit for the screen); the element never decodes the bytes itself
+    void setPicture(const QByteArray& content, const QImage& picture);
+
     const QRectF& getRectangle() const;
     void setRectangle(const QRectF& newRectangle);
 
@@ -348,6 +352,7 @@ private:
     QRectF m_rectangle;
     QByteArray m_content;
     QImage m_image;
+    bool m_isPicture = false;   ///< setPicture
     std::unique_ptr<QSvgRenderer> m_renderer;
 };
 

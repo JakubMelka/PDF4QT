@@ -318,7 +318,13 @@ PDFCatalog PDFCatalog::parse(const PDFObject& catalog, const PDFDocument* docume
             std::pair<const char*, PageLayout>{ "TwoPageRight", PageLayout::TwoPagesRight }
         };
 
-        catalogObject.m_pageLayout = loader.readEnumByName(catalogDictionary->get("PageLayout"), pageLayouts.begin(), pageLayouts.end(), PageLayout::SinglePage);
+        // No name of the specification gives the custom layout
+        const PageLayout pageLayout = loader.readEnumByName(catalogDictionary->get("PageLayout"), pageLayouts.begin(), pageLayouts.end(), PageLayout::Custom);
+        if (pageLayout != PageLayout::Custom)
+        {
+            catalogObject.m_pageLayout = pageLayout;
+            catalogObject.m_hasPageLayout = true;
+        }
     }
 
     if (catalogDictionary->hasKey("PageMode"))

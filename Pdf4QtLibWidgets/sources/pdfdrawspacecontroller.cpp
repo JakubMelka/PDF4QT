@@ -168,6 +168,42 @@ QSizeF PDFDrawSpaceController::getReferenceBoundingBox() const
     return rect.size();
 }
 
+QSizeF PDFDrawSpaceController::getFitSize(PDFInteger pageIndex) const
+{
+    const LayoutItem item = getLayoutItemForPage(pageIndex);
+    if (!item.isValid())
+    {
+        return QSizeF();
+    }
+
+    switch (m_pageLayoutMode)
+    {
+        case PageLayout::TwoColumnLeft:
+        case PageLayout::TwoColumnRight:
+        case PageLayout::TwoPagesLeft:
+        case PageLayout::TwoPagesRight:
+        {
+            // Both pages of a pair have the same top and they follow each other
+            for (const PDFInteger otherPageIndex : { pageIndex - 1, pageIndex + 1 })
+            {
+                const LayoutItem otherItem = getLayoutItemForPage(otherPageIndex);
+                if (otherItem.isValid() && otherItem.blockIndex == item.blockIndex && otherItem.pageRectMM.top() == item.pageRectMM.top())
+                {
+                    return item.pageRectMM.united(otherItem.pageRectMM).size();
+                }
+            }
+            return QSizeF(2.0 * item.pageRectMM.width() + m_horizontalSpacingMM, item.pageRectMM.height());
+        }
+
+        case PageLayout::SinglePage:
+        case PageLayout::OneColumn:
+        case PageLayout::Custom:
+            break;
+    }
+
+    return item.pageRectMM.size();
+}
+
 void PDFDrawSpaceController::setPageRotation(PageRotation pageRotation)
 {
     if (m_pageRotation != pageRotation)
@@ -1733,17 +1769,18 @@ QSizeF PDFDrawWidgetProxy::getViewportSize(bool verticalScrollbar, bool horizont
 
     // Draw widget and both scrollbars are placed in a grid layout without any margins
     // or spacing, so the whole widget area is available for the pages, decreased by the
-    // scrollbars which are visible.
+    // scrollbars which are visible. An application can give them no space by their maximum
+    // size (a presentation), they still switch the blocks and scroll then.
     QSizeF size = m_widget->size();
 
     if (verticalScrollbar && m_verticalScrollbar)
     {
-        size.rwidth() -= m_verticalScrollbar->sizeHint().width();
+        size.rwidth() -= m_verticalScrollbar->sizeHint().boundedTo(m_verticalScrollbar->maximumSize()).width();
     }
 
     if (horizontalScrollbar && m_horizontalScrollbar)
     {
-        size.rheight() -= m_horizontalScrollbar->sizeHint().height();
+        size.rheight() -= m_horizontalScrollbar->sizeHint().boundedTo(m_horizontalScrollbar->maximumSize()).height();
     }
 
     return size;
@@ -1838,11 +1875,7 @@ PDFReal PDFDrawWidgetProxy::getZoomHintForPage(ZoomHint hint, PDFInteger pageInd
     QSizeF referenceSize;
     if (pageIndex >= 0)
     {
-        PDFDrawSpaceController::LayoutItem layoutItem = m_controller->getLayoutItemForPage(pageIndex);
-        if (layoutItem.isValid())
-        {
-            referenceSize = layoutItem.pageRectMM.size();
-        }
+        referenceSize = m_controller->getFitSize(pageIndex);
     }
 
     if (!referenceSize.isValid())
@@ -2022,6 +2055,17 @@ PDFInteger PDFDrawWidgetProxy::getPreferredPageForZoom(PDFInteger preferredPageI
     if (preferredPageIndex >= 0)
     {
         return preferredPageIndex;
+    }
+
+    if (isBlockMode() && m_currentBlock != INVALID_BLOCK_INDEX && m_currentBlock < m_controller->getBlockCount())
+    {
+        // The pages of the block, which is being shown: the layout of the widget still has
+        // the pages of the previous block, when the block changes, and their size can differ
+        const PDFDrawSpaceController::LayoutItems items = m_controller->getLayoutItems(m_currentBlock);
+        if (!items.empty())
+        {
+            return items.front().pageIndex;
+        }
     }
 
     if (m_widget)

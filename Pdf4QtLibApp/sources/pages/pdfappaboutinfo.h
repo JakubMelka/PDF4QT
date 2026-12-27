@@ -64,6 +64,10 @@ public:
 
     /// Home page of the library (https)
     QUrl homepage;
+
+    /// File with the text of the license, which is a part of the installation (or of the
+    /// resources of the application); empty = the installation has no text of it
+    QString licenseFile;
 };
 
 /// Row of the build information (label and value)
@@ -141,8 +145,27 @@ public:
     /// Text copied by Copy build info ("Key: value" lines)
     static QString toText(const QList<PDFAppBuildInfoRow>& rows);
 
-    /// Libraries of the table Third-party libraries in the order of the table
+    /// Largest text of a license, which is read (the longest one has about 20 kB)
+    static constexpr qint64 MAXIMUM_LICENSE_SIZE = 1024 * 1024;
+
+    /// Largest manifest of a set of the language models, which is read
+    static constexpr qint64 MAXIMUM_MANIFEST_SIZE = 4 * 1024 * 1024;
+
+    /// Libraries of the table Third-party libraries in the order of the table; a build with
+    /// the text recognition has also its engine and the built-in language models
     static std::vector<PDFAppThirdPartyLibrary> getLibraries();
+
+    /// Sets of the language models in the folder of the built-in data of the text
+    /// recognition, one entry for each manifest: the version and the license are those,
+    /// which the manifest declares
+    static std::vector<PDFAppThirdPartyLibrary> getLanguageModels(const QString& ocrDirectory);
+
+    /// Folder of the license texts installed with every build
+    static QString getLicenseDirectory();
+
+    /// Reads the text of the license. \returns an empty text with the reason in \p error,
+    /// when the installation has no text, or when it cannot be read.
+    static QString readLicense(const PDFAppThirdPartyLibrary& library, QString* error);
 
     /// Version of a TrueType / OpenType font from its name table (name id 5,
     /// "Version 4.001;git..." gives "4.001"); empty for damaged data

@@ -601,7 +601,7 @@ void PDFAppToolGUISignature::describeSignRightPanel(PDFAppToolPanelBuilder& buil
 
     // 434:6889: No appearance drawn
     m_noAppearanceCallout = builder.addCallout(PDFAccentHue::Blue, QStringLiteral("info"), tr("No appearance drawn"),
-                                               tr("Use Draw to add text, a freehand curve, marks, shapes or an SVG image. Without graphics the signature is saved as invisible."));
+                                               tr("Use Draw to add text, a freehand curve, marks, shapes or an image. Without graphics the signature is saved as invisible."));
     m_noAppearanceCallout->setObjectName(QStringLiteral("signatureNoAppearanceCallout"));
 
     // section-Elements 434:5207

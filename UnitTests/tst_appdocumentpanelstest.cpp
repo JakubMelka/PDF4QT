@@ -4043,9 +4043,11 @@ void AppDocumentPanelsTest::deletionFromOwnSignals()
     }
     else if (signal == QStringLiteral("rightPageChosen") || signal == QStringLiteral("chosenPageLeft"))
     {
-        // Rows (0, 1), (2, 3), (4) of the 5 pages
+        // Rows (0, 1), (2, 3), (4) of the 5 pages, twice as large as Fit width has them: a page leaves the window with
+        // its row
         pdf::PDFAppDocumentView* view = tab->getView();
         view->setViewLayout(pdf::PDFAppViewLayout::TwoColumns);
+        view->setZoom(2.0 * view->getZoom());
         fixture.settle();
         const bool isLeft = signal == QStringLiteral("chosenPageLeft");
         if (isLeft)

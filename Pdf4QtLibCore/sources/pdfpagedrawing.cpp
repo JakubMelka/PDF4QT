@@ -23,10 +23,15 @@
 #include "pdfpagedrawing.h"
 #include "pdfdocument.h"
 #include "pdfdocumentbuilder.h"
+#include "pdfimagepagefactory.h"
 #include "pdfobjectutils.h"
 #include "pdfpage.h"
 #include "pdfpainterutils.h"
 
+#include <QBuffer>
+#include <QColorSpace>
+#include <QCryptographicHash>
+#include <QImageReader>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QPainter>
@@ -42,6 +47,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <map>
 
 namespace pdf
 {
@@ -64,8 +70,11 @@ public:
     /// 14 400 units of user space; a drawing far away from every page is an error)
     static constexpr double MAXIMUM_COORDINATE = 1.0e6;
 
+    /// Pixels of the place keeper of a picture (createPicturePlaceholder): the 48 bytes of its hash
+    static constexpr int PLACEHOLDER_WIDTH = 16;
+
     /// The ids of the kinds in the JSON of MCP (the parameter elements of Sign by Hand)
-    static constexpr std::array<std::pair<Kind, const char*>, 9> KIND_IDS = { { { Kind::Text, "text" },
+    static constexpr std::array<std::pair<Kind, const char*>, 10> KIND_IDS = { { { Kind::Text, "text" },
                                                                               { Kind::FreehandCurve, "freehand-curve" },
                                                                               { Kind::Line, "line" },
                                                                               { Kind::Rectangle, "rectangle" },
@@ -73,7 +82,8 @@ public:
                                                                               { Kind::Dot, "dot" },
                                                                               { Kind::AcceptMark, "accept-mark" },
                                                                               { Kind::RejectMark, "reject-mark" },
-                                                                              { Kind::SvgImage, "svg-image" } } };
+                                                                              { Kind::SvgImage, "svg-image" },
+                                                                               { Kind::Image, "image" } } };
 
     static QString getKindId(Kind kind)
     {
@@ -148,6 +158,7 @@ public:
 
             case Kind::Dot:
             case Kind::SvgImage:
+            case Kind::Image:
                 return element.rectangle.normalized();
 
             case Kind::Rectangle:
@@ -202,6 +213,86 @@ public:
         return true;
     }
 
+    /// The picture keeps the limits: at most MAXIMUM_IMAGE_SIZE bytes of an allowed format, and a header, which
+    /// gives a size within the pixel limit - nothing is decoded here
+    static bool isImageSafe(const QByteArray& data, QString* errorMessage)
+    {
+        if (data.isEmpty() || data.size() > PDFPageDrawing::MAXIMUM_IMAGE_SIZE)
+        {
+            *errorMessage = PDFPageDrawing::tr("The image is empty or larger than %1 MB.").arg(PDFPageDrawing::MAXIMUM_IMAGE_SIZE / (1024 * 1024));
+            return false;
+        }
+
+        const QByteArray format = PDFPageDrawing::getImageFormat(data);
+        if (format.isEmpty())
+        {
+            *errorMessage = PDFPageDrawing::tr("The file is not an image of a supported format.");
+            return false;
+        }
+
+        const PDFImagePageFactory::ImageInfo info = PDFImagePageFactory::readInfo(data, format);
+        if (info.frameCount <= 0)
+        {
+            *errorMessage = info.error;
+            return false;
+        }
+        if (info.size.isEmpty())
+        {
+            *errorMessage = PDFPageDrawing::tr("The image is damaged.");
+            return false;
+        }
+        return true;
+    }
+
+    /// The largest rectangle of the ratio of \p size in the middle of \p rectangle (an image and a mark keep their
+    /// ratio, as the scene of the application shows them)
+    static QRectF getFittedRectangle(const QRectF& rectangle, QSizeF size)
+    {
+        if (size.isEmpty())
+        {
+            return rectangle;
+        }
+        QRectF fitted(QPointF(), size.scaled(rectangle.size(), Qt::KeepAspectRatio));
+        fitted.moveCenter(rectangle.center());
+        return fitted;
+    }
+
+    /// The picture of an element ready to be written (the first frame of its file). PDF/A-1 has no soft mask and
+    /// only ICC profiles of the version 2 (ISO 19005-1, 6.4, 6.2.3.2; Qt writes the version 4): the picture is then
+    /// put on white in the device color space of the other elements (a CMYK picture too).
+    static std::optional<PDFImagePageFactory::Frame> readPicture(const Element& element, bool isOpaqueRequired)
+    {
+        QString error;
+        if (!isImageSafe(element.imageData, &error))
+        {
+            return std::nullopt;
+        }
+
+        std::optional<PDFImagePageFactory::Frame> frame = PDFImagePageFactory::readFrame(element.imageData, PDFPageDrawing::getImageFormat(element.imageData), 0, 0.0, &error);
+        const bool isCmyk = frame && (frame->jpegComponents == 4 || frame->image.format() == QImage::Format_CMYK8888);
+        if (!frame || !isOpaqueRequired || (!frame->image.hasAlphaChannel() && frame->iccProfile.isEmpty() && !isCmyk))
+        {
+            return frame;
+        }
+
+        QImage image = frame->image;
+        if (image.colorSpace().isValid())
+        {
+            image.convertToColorSpace(QColorSpace(QColorSpace::SRgb), QImage::Format_ARGB32);
+        }
+        if (image.format() == QImage::Format_CMYK8888)
+        {
+            image = image.convertToFormat(QImage::Format_RGB32);
+        }
+        QImage opaqueImage(image.size(), QImage::Format_RGB32);
+        opaqueImage.fill(Qt::white);
+        {
+            QPainter painter(&opaqueImage);
+            painter.drawImage(QRect(QPoint(0, 0), image.size()), image);
+        }
+        return PDFImagePageFactory::createFrame(opaqueImage, 0.0, &error);
+    }
+
     /// Checks one element (plan 7.2); the page is checked by the caller
     static bool isElementValid(const Element& element, qsizetype* pointCount, QString* errorMessage)
     {
@@ -252,6 +343,15 @@ public:
             if (element.kind != Kind::SvgImage)
             {
                 *errorMessage = PDFPageDrawing::tr("Only an SVG image of the drawing has the data of an image.");
+            }
+            return false;
+        }
+
+        if (element.kind == Kind::Image ? !isImageSafe(element.imageData, errorMessage) : !element.imageData.isEmpty())
+        {
+            if (element.kind != Kind::Image)
+            {
+                *errorMessage = PDFPageDrawing::tr("Only an image of the drawing has the data of an image.");
             }
             return false;
         }
@@ -352,10 +452,11 @@ public:
 
             case Kind::AcceptMark:
             {
-                // A check mark (the y axis goes up: the bottom of the box is its top() value)
-                const QPointF points[3] = { QPointF(rectangle.left() + rectangle.width() * 0.15, rectangle.top() + rectangle.height() * 0.5),
-                                            QPointF(rectangle.left() + rectangle.width() * 0.4, rectangle.top() + rectangle.height() * 0.2),
-                                            QPointF(rectangle.left() + rectangle.width() * 0.85, rectangle.top() + rectangle.height() * 0.85) };
+                // A check mark (the y axis goes up: the bottom of the box is its top() value); a mark is square
+                const QRectF box = getFittedRectangle(rectangle, QSizeF(1.0, 1.0));
+                const QPointF points[3] = { QPointF(box.left() + box.width() * 0.15, box.top() + box.height() * 0.5),
+                                            QPointF(box.left() + box.width() * 0.4, box.top() + box.height() * 0.2),
+                                            QPointF(box.left() + box.width() * 0.85, box.top() + box.height() * 0.85) };
                 painter->setBrush(Qt::NoBrush);
                 painter->drawPolyline(points, 3);
                 break;
@@ -363,7 +464,8 @@ public:
 
             case Kind::RejectMark:
             {
-                const QRectF inner = rectangle.adjusted(rectangle.width() * 0.15, rectangle.height() * 0.15, -rectangle.width() * 0.15, -rectangle.height() * 0.15);
+                const QRectF box = getFittedRectangle(rectangle, QSizeF(1.0, 1.0));
+                const QRectF inner = box.adjusted(box.width() * 0.15, box.height() * 0.15, -box.width() * 0.15, -box.height() * 0.15);
                 painter->drawLine(inner.topLeft(), inner.bottomRight());
                 painter->drawLine(inner.bottomLeft(), inner.topRight());
                 break;
@@ -374,13 +476,137 @@ public:
                 QSvgRenderer renderer(element.svgData);
                 if (renderer.isValid())
                 {
-                    painter->translate(rectangle.left(), rectangle.bottom());
+                    const QRectF fitted = getFittedRectangle(rectangle, renderer.viewBoxF().size());
+                    painter->translate(fitted.left(), fitted.bottom());
                     painter->scale(1.0, -1.0);
-                    renderer.render(painter, QRectF(0.0, 0.0, rectangle.width(), rectangle.height()));
+                    renderer.render(painter, QRectF(0.0, 0.0, fitted.width(), fitted.height()));
                 }
                 break;
             }
+
+            case Kind::Image:
+                // Its pixels are no work of the painter (drawPicture)
+                Q_ASSERT(false);
+                break;
         }
+    }
+
+    /// The place keeper of a picture in a content stream of QPdfWriter: \p index gives its pixels, so each one is
+    /// found by them again (insertPictures)
+    static QImage createPicturePlaceholder(int index)
+    {
+        const QByteArray pixels = getPlaceholderPixels(index);
+        QImage image(PLACEHOLDER_WIDTH, 1, QImage::Format_RGB32);
+        for (int i = 0; i < PLACEHOLDER_WIDTH; ++i)
+        {
+            image.setPixel(i, 0, qRgb(uchar(pixels[3 * i]), uchar(pixels[3 * i + 1]), uchar(pixels[3 * i + 2])));
+        }
+        return image;
+    }
+
+    /// The samples of the place keeper (RGB, 8 bits)
+    static QByteArray getPlaceholderPixels(int index)
+    {
+        return QCryptographicHash::hash("PDFPageDrawing " + QByteArray::number(index), QCryptographicHash::Sha384);
+    }
+
+    /// Paints the place keeper of a picture into the box of its element (the painter has the y axis upward)
+    static void drawPicture(QPainter* painter, const Element& element, const PDFImagePageFactory::Frame& frame, int index)
+    {
+        PDFPainterStateGuard guard(painter);
+
+        // The unit square of the shown picture, its first row at the top; a JPEG written unchanged is turned in it
+        // by its orientation of EXIF (the matrix is of the image space, whose y axis goes up)
+        const QRectF rectangle = getFittedRectangle(element.rectangle.normalized(), frame.size);
+        painter->translate(rectangle.left(), rectangle.top());
+        painter->scale(rectangle.width(), rectangle.height());
+        if (!frame.jpegData.isEmpty())
+        {
+            painter->setTransform(PDFImagePageFactory::getOrientationMatrix(frame.transformation), true);
+        }
+        painter->translate(0.0, 1.0);
+        painter->scale(1.0, -1.0);
+        painter->drawImage(QRectF(0.0, 0.0, 1.0, 1.0), createPicturePlaceholder(index));
+    }
+
+    /// Paints the elements of a page; the pictures get their place keepers, \p pictures the pictures themselves
+    /// \returns false for a picture, which cannot be decoded
+    static bool drawElements(QPainter* painter, const std::vector<Element>& elements, PDFInteger pageIndex, bool isOpaqueRequired, std::vector<PDFImagePageFactory::Frame>* pictures)
+    {
+        for (const Element& element : elements)
+        {
+            if (element.pageIndex != pageIndex)
+            {
+                continue;
+            }
+
+            if (element.kind != Kind::Image)
+            {
+                drawElement(painter, element, isOpaqueRequired);
+                continue;
+            }
+
+            std::optional<PDFImagePageFactory::Frame> picture = readPicture(element, isOpaqueRequired);
+            if (!picture)
+            {
+                return false;
+            }
+            drawPicture(painter, element, *picture, int(pictures->size()));
+
+            // Coded now: a drawing of more pictures does not hold the pixels of all of them
+            PDFImagePageFactory::compact(&*picture);
+            pictures->push_back(std::move(*picture));
+        }
+        return true;
+    }
+
+    /// Writes the pictures into the places of their place keepers: the image XObjects of the resources of the
+    /// painted content (QPdfWriter codes a picture again, and a photo without loss is many times larger than its file).
+    /// The place keepers are among the objects from the number \p firstObject: the resources of a page have also the
+    /// images of the page, which are never read nor changed.
+    /// \returns false, when a place keeper is missing
+    static bool insertPictures(PDFDocumentBuilder* builder, const PDFObject& resources, size_t firstObject, const std::vector<PDFImagePageFactory::Frame>& pictures)
+    {
+        if (pictures.empty())
+        {
+            return true;
+        }
+
+        const PDFDictionary* resourcesDictionary = builder->getDictionaryFromObject(resources);
+        const PDFDictionary* xObjects = resourcesDictionary ? builder->getDictionaryFromObject(resourcesDictionary->get("XObject")) : nullptr;
+        std::map<QByteArray, PDFObjectReference> placeholders;
+        for (size_t i = 0; xObjects && i < xObjects->getCount(); ++i)
+        {
+            const PDFObject& value = xObjects->getValue(i);
+            const PDFObject object = builder->getObject(value);
+            if (!value.isReference() || value.getReference().objectNumber < PDFInteger(firstObject) || !object.isStream())
+            {
+                continue;
+            }
+
+            const PDFDictionary* dictionary = object.getStream()->getDictionary();
+            const PDFObject width = builder->getObject(dictionary->get("Width"));
+            const PDFObject height = builder->getObject(dictionary->get("Height"));
+            if (width.isInt() && width.getInteger() == PLACEHOLDER_WIDTH && height.isInt() && height.getInteger() == 1)
+            {
+                placeholders[builder->getStorage()->getDecodedStream(object.getStream())] = value.getReference();
+            }
+        }
+
+        for (size_t i = 0; i < pictures.size(); ++i)
+        {
+            const auto it = placeholders.find(getPlaceholderPixels(int(i)));
+            if (it == placeholders.end())
+            {
+                return false;
+            }
+
+            // The number of the place keeper is the one the content names; the number of the new image is free
+            const PDFObjectReference image = PDFImagePageFactory::createImageXObject(builder, pictures[i]);
+            builder->setObject(it->second, builder->getObjectByReference(image));
+            builder->setObject(image, PDFObject());
+        }
+        return true;
     }
 
     /// The media box of a page, inherited of the page tree (Table 31) - one walk with a visited
@@ -562,7 +788,7 @@ public:
         }
 
         // Owner answer Q6.7, R6-20: an assistant never places an image (a signature of another person could be pasted)
-        if (*kind == Kind::SvgImage)
+        if (*kind == Kind::SvgImage || *kind == Kind::Image)
         {
             *errorMessage = PDFPageDrawing::tr("Images are not allowed in a drawing of the assistant.");
             return std::nullopt;
@@ -791,17 +1017,18 @@ PDFObjectReference PDFPageDrawing::createFormXObject(PDFDocumentBuilder* builder
     PDFContentStreamBuilder contentBuilder(mediaBox.size(), PDFContentStreamBuilder::CoordinateSystem::PDF);
     QPainter* painter = contentBuilder.begin();
     painter->translate(-mediaBox.topLeft());
-    for (const Element& element : m_data->elements)
-    {
-        if (element.pageIndex == pageIndex)
-        {
-            PDFPageDrawingHelper::drawElement(painter, element, isOpaqueRequired);
-        }
-    }
+    std::vector<PDFImagePageFactory::Frame> pictures;
+    const bool isDrawn = PDFPageDrawingHelper::drawElements(painter, m_data->elements, pageIndex, isOpaqueRequired, &pictures);
     PDFContentStreamBuilder::ContentStream contentStream = contentBuilder.end(painter);
+    if (!isDrawn)
+    {
+        return PDFObjectReference();
+    }
 
+    const size_t firstObject = builder->getStorage()->getObjects().size();
     const std::vector<PDFObject> copiedObjects = builder->copyFrom({ contentStream.resources, contentStream.contents }, contentStream.document.getStorage(), true);
-    if (copiedObjects.size() != 2 || !copiedObjects[0].isReference() || !copiedObjects[1].isReference())
+    if (copiedObjects.size() != 2 || !copiedObjects[0].isReference() || !copiedObjects[1].isReference() ||
+        !PDFPageDrawingHelper::insertPictures(builder, copiedObjects[0], firstObject, pictures))
     {
         return PDFObjectReference();
     }
@@ -869,20 +1096,22 @@ bool PDFPageDrawing::appendToPages(PDFDocumentBuilder* builder, QString* errorMe
         }
 
         painter->translate(-mediaBox.topLeft());
-        for (const Element& element : m_data->elements)
-        {
-            if (element.pageIndex == pageIndex)
-            {
-                PDFPageDrawingHelper::drawElement(painter, element, false);
-            }
-        }
+        std::vector<PDFImagePageFactory::Frame> pictures;
+        const bool isDrawn = PDFPageDrawingHelper::drawElements(painter, m_data->elements, pageIndex, false, &pictures);
+        const size_t firstObject = builder->getStorage()->getObjects().size();
         pageBuilder.end(painter);
+        if (!isDrawn)
+        {
+            *errorMessage = tr("An image of the drawing on page %1 cannot be read.").arg(pageIndex + 1);
+            return false;
+        }
 
         // 5.5: the old content keeps its graphics state to itself - [q, old content, Q, the drawing
         // in q … Q moved to the origin of the media box]; the state of the page does not change
         const PDFDictionary* updatedPage = builder->getDictionaryFromObject(builder->getObjectByReference(page));
         const PDFObject contentsObject = updatedPage ? builder->getObject(updatedPage->get("Contents")) : PDFObject();
-        if (!contentsObject.isArray() || contentsObject.getArray()->getCount() == 0)
+        if (!contentsObject.isArray() || contentsObject.getArray()->getCount() == 0 ||
+            !PDFPageDrawingHelper::insertPictures(builder, PDFObject(updatedPage->get("Resources")), firstObject, pictures))
         {
             *errorMessage = tr("The drawing could not be added to page %1.").arg(pageIndex + 1);
             return false;
@@ -914,7 +1143,7 @@ QJsonArray PDFPageDrawing::toJson() const
     for (const Element& element : m_data->elements)
     {
         // Q6.7: an image is never in the JSON of MCP
-        if (element.kind == Kind::SvgImage)
+        if (element.kind == Kind::SvgImage || element.kind == Kind::Image)
         {
             continue;
         }
@@ -1000,6 +1229,77 @@ std::optional<PDFPageDrawing> PDFPageDrawing::fromJson(const QJsonArray& json, Q
         return std::nullopt;
     }
     return PDFPageDrawing(std::move(elements));
+}
+
+QByteArray PDFPageDrawing::getImageFormat(const QByteArray& data)
+{
+    if (data.startsWith(QByteArrayLiteral("\x89PNG\r\n\x1A\n")))
+    {
+        return "png";
+    }
+    if (data.startsWith(QByteArrayLiteral("\xFF\xD8\xFF")))
+    {
+        return "jpeg";
+    }
+    if (data.startsWith("BM"))
+    {
+        return "bmp";
+    }
+    if (data.startsWith(QByteArrayLiteral("II*\0")) || data.startsWith(QByteArrayLiteral("MM\0*")) ||
+        data.startsWith(QByteArrayLiteral("II+\0")) || data.startsWith(QByteArrayLiteral("MM\0+")))
+    {
+        return "tiff";
+    }
+    if (data.startsWith("RIFF") && data.mid(8, 4) == "WEBP")
+    {
+        return "webp";
+    }
+    return QByteArray();
+}
+
+QStringList PDFPageDrawing::getImageSuffixes()
+{
+    const QList<QByteArray> supportedFormats = QImageReader::supportedImageFormats();
+    QStringList suffixes;
+    for (const char* suffix : { "png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp" })
+    {
+        if (supportedFormats.contains(suffix))
+        {
+            suffixes << QString::fromLatin1(suffix);
+        }
+    }
+    return suffixes;
+}
+
+QImage PDFPageDrawing::readImage(const QByteArray& data, int maximumSide, QString* errorMessage)
+{
+    QString message;
+    QImage image;
+    if (PDFPageDrawingHelper::isImageSafe(data, &message))
+    {
+        QByteArray bytes = data;
+        QBuffer buffer(&bytes);
+        buffer.open(QBuffer::ReadOnly);
+        QImageReader reader(&buffer, getImageFormat(data));
+        reader.setAutoTransform(true);
+        const QSize size = reader.size();
+        if (qMax(size.width(), size.height()) > maximumSide)
+        {
+            const QSize scaledSize = size.scaled(maximumSide, maximumSide, Qt::KeepAspectRatio);
+            reader.setScaledSize(scaledSize.expandedTo(QSize(1, 1)));
+        }
+        image = reader.read();
+        if (image.isNull())
+        {
+            message = tr("The image cannot be read: %1").arg(reader.errorString());
+        }
+    }
+
+    if (errorMessage)
+    {
+        *errorMessage = message;
+    }
+    return image;
 }
 
 }   // namespace pdf

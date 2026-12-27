@@ -57,6 +57,8 @@
 #include "pdfdrawwidget.h"
 
 #include <QDir>
+#include <QDropEvent>
+#include <QMimeData>
 #include <QPainter>
 #include <QThreadPool>
 #include <QTranslator>
@@ -100,6 +102,8 @@ private slots:
     void reportFactsOfTheJob();
     void figmaChosenInputRow();
     void figmaZoomInStatusBar();
+    void revisedChosenFirst();
+    void originalRemoved();
 };
 
 /// Pseudo translation of the texts of PDF4QT: "[text]"
@@ -370,6 +374,106 @@ void AppToolCompareTest::choiceOfTheDocuments()
     {
         QCOMPARE(gui->getCompareView()->getLayout().getLayout().size(), size_t(5));
     }
+}
+
+void AppToolCompareTest::revisedChosenFirst()
+{
+    // A Revised chosen first stays the Revised and the Original is empty, until it is chosen: then the two documents are
+    // in the slots they were chosen for
+    using Gui = pdf::PDFAppToolGUICompare;
+    AppToolOwnTabFixture fixture;
+    const QString a = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("a.pdf"), 2);
+    const QString b = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("b.pdf"), 5);
+    const QString c = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("c.pdf"), 3);
+    pdf::PDFAppToolTab* tab = H::open(fixture, {});
+    Gui* gui = H::gui(tab);
+    QVERIFY(gui);
+    const auto name = [gui](Gui::Slot slot) { const pdf::PDFAppToolInput* input = gui->getSlotInput(slot); return input ? input->name : QString(); };
+    const auto settle = [tab]() { const bool isLoaded = H::waitLoaded(tab->getInputList()); AppToolOwnTabFixture::settle(); return isLoaded; };
+
+    gui->setSlotFile(Gui::RevisedSlot, b);
+    QVERIFY(settle());
+    QCOMPARE(name(Gui::OriginalSlot), QString());
+    QCOMPARE(name(Gui::RevisedSlot), QStringLiteral("b.pdf"));
+    QCOMPARE(H::status(tab), QStringLiteral("Revised: b.pdf. Choose the Original document."));
+    QVERIFY(gui->getCanvas()->isChoiceShown());
+    QVERIFY(!gui->getCanvas()->getSlotCard(0)->getDropArea()->isHidden());
+    QVERIFY(gui->getCanvas()->getSlotCard(1)->getDropArea()->isHidden());
+    QCOMPARE(gui->getCanvas()->getSlotCard(1)->getInputRow()->getTitle(), QStringLiteral("b.pdf"));
+    QCOMPARE(gui->getPageRangeText(Gui::OriginalSlot), QString());
+    QCOMPARE(gui->getPageRangeText(Gui::RevisedSlot), QStringLiteral("1-5"));
+    QVERIFY(!gui->isConfirmEnabled());
+    QVERIFY(!gui->getSwapButton()->isEnabled());
+
+    // Another file for the Revised stays there, the same file is refused as the Original
+    gui->setSlotFile(Gui::RevisedSlot, c);
+    QVERIFY(settle());
+    QCOMPARE(name(Gui::OriginalSlot), QString());
+    QCOMPARE(name(Gui::RevisedSlot), QStringLiteral("c.pdf"));
+    gui->setSlotFile(Gui::OriginalSlot, c);
+    QVERIFY(settle());
+    QCOMPARE(name(Gui::OriginalSlot), QString());
+    QCOMPARE(name(Gui::RevisedSlot), QStringLiteral("c.pdf"));
+
+    gui->setSlotFile(Gui::OriginalSlot, a);
+    QVERIFY(settle());
+    QCOMPARE(name(Gui::OriginalSlot), QStringLiteral("a.pdf"));
+    QCOMPARE(name(Gui::RevisedSlot), QStringLiteral("c.pdf"));
+    QCOMPARE(gui->getPageRangeText(Gui::OriginalSlot), QStringLiteral("1-2"));
+    QCOMPARE(gui->getPageRangeText(Gui::RevisedSlot), QStringLiteral("1-3"));
+    QVERIFY(gui->isConfirmEnabled());
+    gui->getSwapButton()->click();
+    AppToolOwnTabFixture::settle();
+    QCOMPARE(name(Gui::OriginalSlot), QStringLiteral("c.pdf"));
+    QCOMPARE(name(Gui::RevisedSlot), QStringLiteral("a.pdf"));
+
+    // Files dropped outside of the cards fill the empty Original first
+    pdf::PDFAppToolTab* second = H::open(fixture, {});
+    Gui* secondGui = H::gui(second);
+    QVERIFY(secondGui);
+    secondGui->setSlotFile(Gui::RevisedSlot, b);
+    QVERIFY(H::waitLoaded(second->getInputList()));
+    QMimeData mimeData;
+    mimeData.setUrls({ QUrl::fromLocalFile(a) });
+    QWidget* target = secondGui->getCanvas();
+    while (target && !target->acceptDrops())
+    {
+        target = target->parentWidget();
+    }
+    QVERIFY(target);
+    const QPoint position = secondGui->getCanvas()->mapTo(target, QPoint(2, 2));
+    QDragEnterEvent enter(position, Qt::CopyAction, &mimeData, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(target, &enter);
+    QDropEvent drop(position, Qt::CopyAction, &mimeData, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(target, &drop);
+    QVERIFY(H::waitLoaded(second->getInputList()));
+    AppToolOwnTabFixture::settle();
+    QVERIFY(secondGui->getSlotInput(Gui::OriginalSlot) && secondGui->getSlotInput(Gui::RevisedSlot));
+    QCOMPARE(secondGui->getSlotInput(Gui::OriginalSlot)->name, QStringLiteral("a.pdf"));
+    QCOMPARE(secondGui->getSlotInput(Gui::RevisedSlot)->name, QStringLiteral("b.pdf"));
+}
+
+void AppToolCompareTest::originalRemoved()
+{
+    // FC-5: the close of the source tab of the Original empties this slot, the Revised stays where it is
+    AppToolOwnTabFixture fixture;
+    pdf::PDFAppDocumentTab* documentTab = fixture.open(AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Source.pdf"), 2));
+    QVERIFY(documentTab);
+    pdf::PDFAppToolTab* tab = H::open(fixture, {});
+    pdf::PDFAppToolGUICompare* gui = H::gui(tab);
+    QVERIFY(gui);
+    gui->setSlotDocument(pdf::PDFAppToolGUICompare::OriginalSlot, documentTab->getDocument()->getId());
+    gui->setSlotFile(pdf::PDFAppToolGUICompare::RevisedSlot, AppDocumentSamples::simple(fixture.folder(), QStringLiteral("b.pdf"), 5));
+    QVERIFY(H::waitLoaded(tab->getInputList()));
+    AppToolOwnTabFixture::settle();
+    QVERIFY(gui->isConfirmEnabled());
+
+    QVERIFY(fixture.window->closeTab(documentTab));
+    QVERIFY(AppToolOwnTabFixture::waitFor([gui]() { return !gui->getSlotInput(pdf::PDFAppToolGUICompare::OriginalSlot); }));
+    AppToolOwnTabFixture::settle();
+    QVERIFY(gui->getSlotInput(pdf::PDFAppToolGUICompare::RevisedSlot));
+    QCOMPARE(H::status(tab), QStringLiteral("Revised: b.pdf. Choose the Original document."));
+    QCOMPARE(gui->getPageRangeText(pdf::PDFAppToolGUICompare::RevisedSlot), QStringLiteral("1-5"));
 }
 
 void AppToolCompareTest::openTabsAndUsedDocument()

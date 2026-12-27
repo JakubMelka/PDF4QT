@@ -106,6 +106,8 @@ set(PDF4QT_LIBAPP_CORE_SOURCES
     sources/core/pdfappminuteticker.h
     sources/core/pdfapppaths.cpp
     sources/core/pdfapppaths.h
+    sources/core/pdfappstartupmessage.cpp
+    sources/core/pdfappstartupmessage.h
     sources/core/pdfappsysteminfo.cpp
     sources/core/pdfappsysteminfo.h
     sources/core/pdfappthumbnailer.cpp

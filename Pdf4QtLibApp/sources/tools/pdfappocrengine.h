@@ -61,6 +61,11 @@ public:
     /// The application was built with an engine
     static bool isBuiltIn();
 
+    /// Version of the linked Tesseract ("5.5.1") and of its library Leptonica ("1.85.0");
+    /// empty without an engine
+    static QString getTesseractVersion();
+    static QString getLeptonicaVersion();
+
     /// An engine is registered and available now
     static bool isEngineAvailable();
 };

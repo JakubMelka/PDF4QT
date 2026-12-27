@@ -25,12 +25,15 @@
 // PDFMeasureScaleRepository (package P7: the presets, the default scale, the scales of the documents by the path and
 // /ID[0], at most 200 by LRU, hostile rows).
 
+#include "pdfappsysteminfo.h"
 #include "pdfdatabase.h"
 #include "pdfdatabaseschema.h"
 #include "pdfmeasurescalerepository.h"
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -72,7 +75,125 @@ private slots:
     void repository();
     void description();
     void lruByUse();
+    void movedDocument();
+    void movedDocumentNetwork();
 };
+
+void MeasureScaleRepositoryTest::movedDocument()
+{
+    using H = MeasureScaleRepositoryTestHelper;
+    using pdf::PDFMeasureScale;
+    using pdf::PDFMeasureScaleRepository;
+
+    // A renamed or moved file keeps its scale by the first identifier of /ID (ISO 32000-2, 14.4: it stays the same);
+    // a copy has the same identifier, so a file which still exists never gives its scale away
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString folder = QDir::cleanPath(QFileInfo(directory.path()).canonicalFilePath()) + QStringLiteral("/");
+    QVERIFY(QDir(folder).mkdir(QStringLiteral("other")));
+    pdf::PDFDatabase database;
+    database.open(H::createFileOptions(folder + QStringLiteral("moved.db")));
+    PDFMeasureScaleRepository repository(&database);
+    const QByteArray id = QByteArray::fromHex("00112233445566778899aabbccddeeff");
+    const QByteArray otherId = QByteArray::fromHex("ffeeddccbbaa99887766554433221100");
+    const PDFMeasureScale metric50(1.0, "mm", 50.0, "mm", QStringLiteral("Metric 1:50"));
+    const PDFMeasureScale metric75(1.0, "mm", 75.0, "mm", QStringLiteral("Metric 1:75"));
+
+    const QString plan = folder + QStringLiteral("Plan.pdf");
+    const QString copy = folder + QStringLiteral("Copy.pdf");
+    const QString moved = folder + QStringLiteral("other/Renamed.pdf");
+    QFile file(plan);
+    QVERIFY(file.open(QFile::WriteOnly) && file.write("plan") == 4);
+    file.close();
+    repository.setCurrentTime(1000);
+    QVERIFY(!repository.setDocumentScale(plan, id, metric50).isError());
+
+    // A copy: the original exists, nothing is taken over and nothing changes
+    QVERIFY(QFile::copy(plan, copy));
+    QVERIFY(!repository.takeMovedDocumentScale(copy, id));
+    QCOMPARE(repository.findDocumentScale(plan, id), std::optional<PDFMeasureScale>(metric50));
+    QCOMPARE(H::queryInteger(&database, "SELECT COUNT(*) FROM measure_document_scale"), qint64(1));
+
+    // Moved and renamed: another document does not get the scale, the document does, and its row goes with it
+    QVERIFY(QFile::rename(plan, moved));
+    QVERIFY(!repository.takeMovedDocumentScale(moved, otherId));
+    repository.setCurrentTime(2000);
+    QCOMPARE(repository.takeMovedDocumentScale(moved, id), std::optional<PDFMeasureScale>(metric50));
+    QCOMPARE(repository.findDocumentScale(moved, id), std::optional<PDFMeasureScale>(metric50));
+    QVERIFY(!repository.findDocumentScale(plan, id));
+    QCOMPARE(H::queryInteger(&database, "SELECT COUNT(*) FROM measure_document_scale"), qint64(1));
+    QCOMPARE(H::queryInteger(&database, "SELECT last_used FROM measure_document_scale"), qint64(2000));
+
+    // The copy, opened after it, is still a copy
+    QVERIFY(!repository.takeMovedDocumentScale(copy, id));
+
+    // More files, which are gone: the scale used last, not the one written first
+    repository.setCurrentTime(4000);
+    QVERIFY(!repository.setDocumentScale(folder + QStringLiteral("Late.pdf"), id, metric75).isError());
+    repository.setCurrentTime(3000);
+    QVERIFY(!repository.setDocumentScale(folder + QStringLiteral("Early.pdf"), id, metric50).isError());
+    QCOMPARE(repository.takeMovedDocumentScale(copy, id), std::optional<PDFMeasureScale>(metric75));
+
+    // Hostile rows are skipped: a path which is no document, a scale which is none
+    QVERIFY(H::execute(&database, "DELETE FROM measure_document_scale"));
+    QVERIFY(H::execute(&database, "INSERT INTO measure_document_scale(path, document_id, name, paper_value, paper_unit, real_value, real_unit, last_used) VALUES ('Relative.pdf', x'01', '', 1, 'mm', 50, 'mm', 3)"));
+    const QString hostileRow = QStringLiteral("INSERT INTO measure_document_scale(path, document_id, name, paper_value, paper_unit, real_value, real_unit, last_used) VALUES ('%1Gone.pdf', x'01', '', 1, 'mm', -50, 'mm', 2)");
+    QVERIFY(H::execute(&database, hostileRow.arg(folder).toUtf8().constData()));
+    QVERIFY(!repository.takeMovedDocumentScale(copy, QByteArray(1, '\x01')));
+    QVERIFY(!repository.takeMovedDocumentScale(QString(), id));
+    QVERIFY(!repository.takeMovedDocumentScale(copy, QByteArray()));
+
+#if defined(Q_OS_WIN)
+    // Only the case of the letters was changed: the old path still finds the file
+    QVERIFY(!repository.setDocumentScale(folder + QStringLiteral("COPY.pdf"), id, metric50).isError());
+    QCOMPARE(repository.takeMovedDocumentScale(copy, id), std::optional<PDFMeasureScale>(metric50));
+
+    // A drive, which is not connected now, may still have the file
+    QString letters = QStringLiteral("QRSTUVWXYZ");
+    for (const QFileInfo& drive : QDir::drives())
+    {
+        letters.remove(drive.absolutePath().left(1), Qt::CaseInsensitive);
+    }
+    if (!letters.isEmpty())
+    {
+        QVERIFY(H::execute(&database, "DELETE FROM measure_document_scale"));
+        QVERIFY(!repository.setDocumentScale(letters.right(1) + QStringLiteral(":/Plan.pdf"), id, metric50).isError());
+        QVERIFY(!repository.takeMovedDocumentScale(copy, id));
+    }
+#endif
+    database.close();
+}
+
+void MeasureScaleRepositoryTest::movedDocumentNetwork()
+{
+    // Texts only, no path is asked for: a file of another server is never looked for, because a server which does not
+    // answer blocks the application; the share of the opened document answers
+    const pdf::PDFAppNetworkPaths networkPaths({ pdf::PDFAppMount{ QStringLiteral("/mnt/plans"), QStringLiteral("nfs4") }, pdf::PDFAppMount{ QStringLiteral("/mnt/archive"), QStringLiteral("cifs") } }, QStringLiteral("XY"));
+    const auto isAllowed = [&networkPaths](const char* storedPath, const char* openedPath)
+    {
+        return pdf::PDFMeasureScaleRepository::isFileCheckAllowed(QString::fromLatin1(storedPath), QString::fromLatin1(openedPath), networkPaths);
+    };
+
+    // A local file always
+    QVERIFY(isAllowed("C:/a/Plan.pdf", "C:/b/Plan.pdf"));
+    QVERIFY(isAllowed("C:/a/Plan.pdf", "//server/share/Plan.pdf"));
+    QVERIFY(isAllowed("/home/user/Plan.pdf", "/mnt/plans/Plan.pdf"));
+
+    // The same share, mapped drive, mount
+    QVERIFY(isAllowed("//server/share/a/Plan.pdf", "//server/share/b/Plan.pdf"));
+    QVERIFY(isAllowed("X:/a/Plan.pdf", "X:/b/Plan.pdf"));
+    QVERIFY(isAllowed("/mnt/plans/a/Plan.pdf", "/mnt/plans/b/Plan.pdf"));
+
+    // Another one, or a location without a volume
+    QVERIFY(!isAllowed("//server/share/Plan.pdf", "C:/Plan.pdf"));
+    QVERIFY(!isAllowed("//server/share/Plan.pdf", "//server/other/Plan.pdf"));
+    QVERIFY(!isAllowed("//server/share/Plan.pdf", "//another/share/Plan.pdf"));
+    QVERIFY(!isAllowed("X:/Plan.pdf", "Y:/Plan.pdf"));
+    QVERIFY(!isAllowed("X:/Plan.pdf", "C:/Plan.pdf"));
+    QVERIFY(!isAllowed("/mnt/plans/Plan.pdf", "/mnt/archive/Plan.pdf"));
+    QVERIFY(!isAllowed("/mnt/plans/Plan.pdf", "/home/user/Plan.pdf"));
+    QVERIFY(!isAllowed("smb://server/share/Plan.pdf", "smb://server/share/Other.pdf"));
+}
 
 void MeasureScaleRepositoryTest::lruByUse()
 {
