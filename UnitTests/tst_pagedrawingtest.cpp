@@ -778,6 +778,11 @@ void PageDrawingTest::coveredArea_data()
     QTest::newRow("thin slanted line") << QByteArray("0.2 w 20 20 m 120 120 l S") << 200 << 141.42 << 2.9;
     QTest::newRow("thin line under a clip") << QByteArray("50 0 m 150 0 l 150 200 l 50 200 l 49 100 l h W n 0.2 w 20 50.5 m 180 50.5 l S") << 200 << 100.5 << 2.0;
     QTest::newRow("dashes of a thin line") << QByteArray("0.2 w [10 10] 0 d 20 100 m 180 100 l S") << 200 << 80.0 << 1.6;
+    // The fill and the stroke of one color are one shape, which is not thin, so the stroke keeps its width: 50.2 * 50.2. The
+    // stroke of another color (red around black) is one pixel wide and its center is on the edge: 51 * 51.
+    QTest::newRow("thin stroke of a filled area") << QByteArray("0.2 w 50 50 50 50 re B") << 200 << 50.2 * 50.2 << 3.0;
+    QTest::newRow("thin stroke of another color") << QByteArray("0.2 w 1 0 0 RG 50 50 50 50 re B") << 200 << 51.0 * 51.0 << 5.0;
+    QTest::newRow("stroke of zero width of a filled area") << QByteArray("0 w 50 50 50 50 re B") << 200 << 51.0 * 51.0 << 5.0;
     QTest::newRow("line, which is not thin") << QByteArray("2 w 20 100 m 180 100 l S") << 200 << 320.0 << 3.2;
     // The matrix has the scales 1 and 0.01, so the pen of the width 20 is an ellipse of 20 x 0.2 pixels. Its shorter axis is
     // lengthened: a horizontal line has the thickness 1, a vertical one 20.

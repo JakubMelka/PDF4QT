@@ -501,9 +501,12 @@ namespace pdf
 /// without such a clip pays nothing. The buffer is divided into tiles; only the tiles touched by the objects are
 /// saved, and those, which are completely inside of the clip, are neither saved nor mixed.
 ///
-/// The context of Blend2D draws asynchronously in its threads. It is therefore flushed before the first pixel
-/// is saved and before the pixels are mixed; the tiles added later need no flush, because the commands
-/// waiting in the context do not touch them. The mask and the saved pixels are never given to the context.
+/// The context of Blend2D can draw asynchronously in its threads. Waiting for the threads is expensive (0.1 ms and
+/// more), and a page can have a thousand of small clips. The objects under a mask are therefore drawn by a second,
+/// synchronous context to the same buffer: the asynchronous one is flushed before the first pixel is saved, and it gets no
+/// command until the pixels are mixed, so only one of the two works at a time. The masks one after another need
+/// no other flush. When there are many objects under one mask, they are given back to the asynchronous context, which is
+/// flushed at the end of the mask. The mask and the saved pixels are never given to any of the contexts.
 class PDFBLClip
 {
 public:
@@ -765,8 +768,15 @@ private:
     /// Mixes the objects drawn under the current mask with the saved pixels
     void finishMask();
 
-    /// Waits, until all commands of the context are finished
+    /// Waits, until all commands of the asynchronous context are finished
     void flush();
+
+    /// Sets the context, which gets the next commands. The commands of the previous one are finished, and the
+    /// new one gets the current state of the engine.
+    void activateContext(BLContext* context);
+
+    /// Number of the objects under one mask, which are drawn synchronously; the others use the threads
+    static constexpr int MAXIMUM_SYNCHRONOUS_OBJECTS = 256;
 
     static constexpr size_t CLIP_CACHE_SIZE = 8;
 
@@ -787,9 +797,15 @@ private:
     QFont m_currentFont;
     QTransform m_currentTransform;
 
-    uchar* m_bufferPixels = nullptr;            ///< Pixels of the buffer, the context writes to them
+    std::optional<BLContext> m_blMaskContext;   ///< Synchronous context for the objects under a mask, it is created, when it is needed
+    std::optional<BLImage> m_blMaskBuffer;      ///< The buffer for this context
+    BLContext* m_context = nullptr;             ///< The context, which gets the commands
+    QPainter::CompositionMode m_currentCompositionMode = QPainter::CompositionMode_SourceOver;
+    qreal m_currentOpacity = 1.0;
+
+    uchar* m_bufferPixels = nullptr;            ///< Pixels of the buffer, the contexts write to them
     qsizetype m_bufferBytesPerLine = 0;
-    bool m_isFlushed = true;                    ///< Nothing has been drawn since the last flush of the context
+    bool m_isFlushed = true;                    ///< Nothing has been drawn since the last flush of the asynchronous context
 
     bool m_currentIsClipEnabled = false;
     PDFBLClip::NodePointer m_clip;              ///< Current clip, nullptr = no clip
@@ -798,6 +814,7 @@ private:
     QRectF m_contextClipRect;                   ///< Rectangular clip set to the context, null = none
 
     std::shared_ptr<PDFBLClip::Mask> m_activeMask;      ///< Mask, under which the objects are being drawn
+    int m_maskObjectCount = 0;                  ///< Number of the objects drawn under it
     std::vector<uint8_t> m_tileFlags;           ///< Tiles of the buffer, which have been prepared for m_activeMask
     std::vector<int> m_flaggedTiles;            ///< Indices of the nonzero items of m_tileFlags
     std::vector<SavedTile> m_savedTiles;
@@ -906,6 +923,7 @@ bool PDFBLPaintEngine::begin(QPaintDevice*)
     if (m_blContext->begin(m_blOffscreenBuffer.value(), info) == BL_SUCCESS)
     {
         blcompat::clear_all(*m_blContext);
+        m_context = &m_blContext.value();
         m_isFlushed = false;
         m_clip.reset();
         m_clipCache.clear();
@@ -939,6 +957,13 @@ bool PDFBLPaintEngine::end()
     }
 
     finishMask();
+    m_context = nullptr;
+    if (m_blMaskContext)
+    {
+        m_blMaskContext->end();
+        m_blMaskContext.reset();
+        m_blMaskBuffer.reset();
+    }
     m_blContext->end();
     m_blContext.reset();
     m_blOffscreenBuffer.reset();
@@ -968,29 +993,31 @@ void PDFBLPaintEngine::updateState(const QPaintEngineState& updatedState)
     if (updatedState.state().testFlag(QPaintEngine::DirtyPen))
     {
         m_currentPen = updatedState.pen();
-        setBLPen(m_blContext.value(), updatedState.pen());
+        setBLPen(*m_context, updatedState.pen());
     }
 
     if (updatedState.state().testFlag(QPaintEngine::DirtyBrush))
     {
         m_currentBrush = updatedState.brush();
-        setBLBrush(m_blContext.value(), updatedState.brush());
+        setBLBrush(*m_context, updatedState.brush());
     }
 
     if (updatedState.state().testFlag(QPaintEngine::DirtyCompositionMode))
     {
-        blcompat::set_comp_op(*m_blContext, getBLCompOp(updatedState.compositionMode()));
+        m_currentCompositionMode = updatedState.compositionMode();
+        blcompat::set_comp_op(*m_context, getBLCompOp(m_currentCompositionMode));
     }
 
     if (updatedState.state().testFlag(QPaintEngine::DirtyOpacity))
     {
-        blcompat::set_global_alpha(*m_blContext, updatedState.opacity());
+        m_currentOpacity = updatedState.opacity();
+        blcompat::set_global_alpha(*m_context, m_currentOpacity);
     }
 
     if (updatedState.state().testFlag(QPaintEngine::DirtyTransform))
     {
         m_currentTransform = updatedState.transform();
-        blcompat::set_transform(*m_blContext, getBLMatrix(updatedState.transform()));
+        blcompat::set_transform(*m_context, getBLMatrix(updatedState.transform()));
     }
 
     if (updatedState.state().testFlag(QPaintEngine::DirtyFont))
@@ -1047,7 +1074,7 @@ void PDFBLPaintEngine::drawRects(const QRect* rects, int rectCount)
 
     if (isFillActive())
     {
-        blcompat::fill_rect_array(*m_blContext, blRects.view());
+        blcompat::fill_rect_array(*m_context, blRects.view());
     }
 
     if (isStrokeActive())
@@ -1063,7 +1090,7 @@ void PDFBLPaintEngine::drawRects(const QRect* rects, int rectCount)
         }
         else
         {
-            blcompat::stroke_rect_array(*m_blContext, blRects.view());
+            blcompat::stroke_rect_array(*m_context, blRects.view());
         }
     }
 }
@@ -1088,7 +1115,7 @@ void PDFBLPaintEngine::drawRects(const QRectF* rects, int rectCount)
 
     if (isFillActive())
     {
-        blcompat::fill_rect_array(*m_blContext, blRects.view());
+        blcompat::fill_rect_array(*m_context, blRects.view());
     }
 
     if (isStrokeActive())
@@ -1104,7 +1131,7 @@ void PDFBLPaintEngine::drawRects(const QRectF* rects, int rectCount)
         }
         else
         {
-            blcompat::stroke_rect_array(*m_blContext, blRects.view());
+            blcompat::stroke_rect_array(*m_context, blRects.view());
         }
     }
 }
@@ -1146,7 +1173,7 @@ void PDFBLPaintEngine::drawLines(const QLineF* lines, int lineCount)
         }
         else
         {
-            blcompat::stroke_line(*m_blContext, line.x1(), line.y1(), line.x2(), line.y2());
+            blcompat::stroke_line(*m_context, line.x1(), line.y1(), line.x2(), line.y2());
         }
     }
 }
@@ -1189,7 +1216,7 @@ void PDFBLPaintEngine::drawPathImpl(const QPainterPath& path, bool enableStroke,
     if (isFilled)
     {
         setFillRule(path.fillRule());
-        blcompat::fill_path(*m_blContext, blPath);
+        blcompat::fill_path(*m_context, blPath);
     }
 
     if (isStroked)
@@ -1200,7 +1227,7 @@ void PDFBLPaintEngine::drawPathImpl(const QPainterPath& path, bool enableStroke,
         }
         else
         {
-            blcompat::stroke_path(*m_blContext, blPath);
+            blcompat::stroke_path(*m_context, blPath);
         }
     }
 }
@@ -1215,11 +1242,11 @@ void PDFBLPaintEngine::drawPoints(const QPointF* points, int pointCount)
             continue;
         }
 
-        m_blContext->save();
-        blcompat::set_fill_style(*m_blContext, BLRgba32(m_currentPen.color().rgba()));
+        m_context->save();
+        blcompat::set_fill_style(*m_context, BLRgba32(m_currentPen.color().rgba()));
         BLEllipse blEllipse(c.x(), c.y(), m_currentPen.widthF() * 0.5, m_currentPen.widthF() * 0.5);
-        blcompat::fill_ellipse(*m_blContext, blEllipse);
-        m_blContext->restore();
+        blcompat::fill_ellipse(*m_context, blEllipse);
+        m_context->restore();
     }
 }
 
@@ -1233,11 +1260,11 @@ void PDFBLPaintEngine::drawPoints(const QPoint* points, int pointCount)
             continue;
         }
 
-        m_blContext->save();
-        blcompat::set_fill_style(*m_blContext, BLRgba32(m_currentPen.color().rgba()));
+        m_context->save();
+        blcompat::set_fill_style(*m_context, BLRgba32(m_currentPen.color().rgba()));
         BLEllipse blEllipse(c.x(), c.y(), m_currentPen.widthF() * 0.5, m_currentPen.widthF() * 0.5);
-        blcompat::fill_ellipse(*m_blContext, blEllipse);
-        m_blContext->restore();
+        blcompat::fill_ellipse(*m_context, blEllipse);
+        m_context->restore();
     }
 }
 
@@ -1315,7 +1342,7 @@ void PDFBLPaintEngine::drawTiledPixmap(const QRectF& r, const QPixmap& pixmap, c
     BLPattern pattern;
     pattern.create(blDrawImage, BL_EXTEND_MODE_REPEAT, patternTransform);
 
-    blcompat::fill_rect(*m_blContext, getBLRect(r), pattern);
+    blcompat::fill_rect(*m_context, getBLRect(r), pattern);
 }
 
 void PDFBLPaintEngine::drawImage(const QRectF& r, const QImage& pm, const QRectF& sr, Qt::ImageConversionFlags flags)
@@ -1362,7 +1389,7 @@ void PDFBLPaintEngine::drawImage(const QRectF& r, const QImage& pm, const QRectF
     BLPattern pattern;
     pattern.create(blDrawImage, BL_EXTEND_MODE_PAD, patternTransform);
 
-    blcompat::fill_rect(*m_blContext, BLRect(r.x(), r.y(), r.width(), r.height()), pattern);
+    blcompat::fill_rect(*m_context, BLRect(r.x(), r.y(), r.width(), r.height()), pattern);
 }
 
 QPaintEngine::Type PDFBLPaintEngine::type() const
@@ -1530,15 +1557,15 @@ void PDFBLPaintEngine::strokeDashedPath(const QPainterPath& path)
         if (isCosmetic)
         {
             // Solid in the device space (the width in pixels)
-            m_blContext->save();
-            blcompat::reset_transform(*m_blContext);
-            blcompat::set_stroke_width(*m_blContext, width);
-            blcompat::stroke_path(*m_blContext, getBLPath(strokedPath));
-            m_blContext->restore();
+            m_context->save();
+            blcompat::reset_transform(*m_context);
+            blcompat::set_stroke_width(*m_context, width);
+            blcompat::stroke_path(*m_context, getBLPath(strokedPath));
+            m_context->restore();
         }
         else
         {
-            blcompat::stroke_path(*m_blContext, getBLPath(path));
+            blcompat::stroke_path(*m_context, getBLPath(path));
         }
         return;
     }
@@ -1553,15 +1580,15 @@ void PDFBLPaintEngine::strokeDashedPath(const QPainterPath& path)
         return;
     }
 
-    m_blContext->save();
+    m_context->save();
     if (isCosmetic)
     {
-        blcompat::reset_transform(*m_blContext);
+        blcompat::reset_transform(*m_context);
     }
-    blcompat::set_fill_style(*m_blContext, BLRgba32(m_currentPen.color().rgba()));
-    blcompat::set_fill_rule(*m_blContext, BL_FILL_RULE_NON_ZERO);
-    blcompat::fill_path(*m_blContext, getBLPath(outline));
-    m_blContext->restore();
+    blcompat::set_fill_style(*m_context, BLRgba32(m_currentPen.color().rgba()));
+    blcompat::set_fill_rule(*m_context, BL_FILL_RULE_NON_ZERO);
+    blcompat::fill_path(*m_context, getBLPath(outline));
+    m_context->restore();
 }
 
 void PDFBLPaintEngine::setBLBrush(BLContext& context, const QBrush& brush)
@@ -1818,6 +1845,33 @@ void PDFBLPaintEngine::flush()
     }
 }
 
+void PDFBLPaintEngine::activateContext(BLContext* context)
+{
+    if (m_context == context)
+    {
+        return;
+    }
+
+    if (m_context == &m_blContext.value())
+    {
+        flush();
+    }
+    else
+    {
+        // The commands of the synchronous context are finished already, this only confirms it
+        m_context->flush(BL_CONTEXT_FLUSH_SYNC);
+    }
+
+    m_context = context;
+    blcompat::restore_clipping(*m_context);
+    m_contextClipRect = QRectF();
+    blcompat::set_comp_op(*m_context, getBLCompOp(m_currentCompositionMode));
+    blcompat::set_global_alpha(*m_context, m_currentOpacity);
+    blcompat::set_transform(*m_context, getBLMatrix(m_currentTransform));
+    setBLPen(*m_context, m_currentPen);
+    setBLBrush(*m_context, m_currentBrush);
+}
+
 QRectF PDFBLPaintEngine::getDeviceRect(const QRectF& rect, bool isStroked) const
 {
     QRectF deviceRect = m_currentTransform.mapRect(rect);
@@ -1838,9 +1892,10 @@ bool PDFBLPaintEngine::prepareClipping(const QRectF& deviceRect)
     if (!clip)
     {
         finishMask();
+        activateContext(&m_blContext.value());
         if (!m_contextClipRect.isNull())
         {
-            blcompat::restore_clipping(*m_blContext);
+            blcompat::restore_clipping(*m_context);
             m_contextClipRect = QRectF();
         }
         m_isFlushed = false;
@@ -1878,7 +1933,24 @@ bool PDFBLPaintEngine::prepareClipping(const QRectF& deviceRect)
             // The commands drawn before the mask must not be waiting: the pixels are read here
             flush();
             m_activeMask = clip->mask;
+            m_maskObjectCount = 0;
+
+            // A context without threads draws synchronously by itself
+            if (m_isMultithreaded && !m_blMaskContext)
+            {
+                m_blMaskContext.emplace();
+                m_blMaskBuffer.emplace();
+                if (blcompat::create_from_data(*m_blMaskBuffer, m_qtOffscreenBuffer.width(), m_qtOffscreenBuffer.height(), BL_FORMAT_PRGB32, m_bufferPixels, m_bufferBytesPerLine) != BL_SUCCESS ||
+                    m_blMaskContext->begin(*m_blMaskBuffer) != BL_SUCCESS)
+                {
+                    m_blMaskContext.reset();
+                    m_blMaskBuffer.reset();
+                }
+            }
         }
+
+        const bool isSynchronous = m_blMaskContext && ++m_maskObjectCount <= MAXIMUM_SYNCHRONOUS_OBJECTS;
+        activateContext(isSynchronous ? &m_blMaskContext.value() : &m_blContext.value());
 
         const QRect bufferRect(QPoint(0, 0), m_qtOffscreenBuffer.size());
         const QPoint firstTile(rect.left() / PDFBLClip::TILE_SIZE, rect.top() / PDFBLClip::TILE_SIZE);
@@ -1899,11 +1971,11 @@ bool PDFBLPaintEngine::prepareClipping(const QRectF& deviceRect)
                 m_tileFlags[size_t(tileIndex)] = 1;
                 m_flaggedTiles.push_back(tileIndex);
 
+                // Nothing is drawn outside of the bounds of the mask (the context is clipped by them)
                 const QRect fullTileRect(tileX * PDFBLClip::TILE_SIZE, tileY * PDFBLClip::TILE_SIZE, PDFBLClip::TILE_SIZE, PDFBLClip::TILE_SIZE);
-                const QRect tileRect = fullTileRect.intersected(bufferRect);
-                const QRect maskRect = tileRect.intersected(m_activeMask->getBounds());
+                const QRect tileRect = fullTileRect.intersected(m_activeMask->getBounds());
 
-                bool isInside = maskRect == tileRect;
+                bool isInside = true;
                 for (int y = tileRect.top(); y <= tileRect.bottom() && isInside; ++y)
                 {
                     const uint8_t* row = m_activeMask->getRow(tileRect.left(), y);
@@ -1929,17 +2001,25 @@ bool PDFBLPaintEngine::prepareClipping(const QRectF& deviceRect)
         }
     }
 
+    if (!clip->mask)
+    {
+        activateContext(&m_blContext.value());
+    }
+
     if (m_contextClipRect != clipRect)
     {
-        const BLMatrix2D matrix = blcompat::user_transform(*m_blContext);
-        blcompat::restore_clipping(*m_blContext);
-        blcompat::reset_transform(*m_blContext);
-        blcompat::clip_to_rect(*m_blContext, getBLRect(clipRect));
-        blcompat::set_transform(*m_blContext, matrix);
+        const BLMatrix2D matrix = blcompat::user_transform(*m_context);
+        blcompat::restore_clipping(*m_context);
+        blcompat::reset_transform(*m_context);
+        blcompat::clip_to_rect(*m_context, getBLRect(clipRect));
+        blcompat::set_transform(*m_context, matrix);
         m_contextClipRect = clipRect;
     }
 
-    m_isFlushed = false;
+    if (m_context == &m_blContext.value())
+    {
+        m_isFlushed = false;
+    }
     return true;
 }
 
@@ -1953,38 +2033,53 @@ void PDFBLPaintEngine::finishMask()
     if (!m_savedTiles.empty())
     {
         flush();
+        if (m_blMaskContext)
+        {
+            m_blMaskContext->flush(BL_CONTEXT_FLUSH_SYNC);
+        }
 
         for (const SavedTile& tile : m_savedTiles)
         {
-            const QRect maskRect = tile.rect.intersected(m_activeMask->getBounds());
             const uint32_t* saved = m_savedPixels.data() + tile.offset;
-            for (int y = tile.rect.top(); y <= tile.rect.bottom(); ++y, saved += tile.rect.width())
+            const int width = tile.rect.width();
+            for (int y = tile.rect.top(); y <= tile.rect.bottom(); ++y, saved += width)
             {
                 uint32_t* pixels = reinterpret_cast<uint32_t*>(m_bufferPixels + qsizetype(y) * m_bufferBytesPerLine) + tile.rect.left();
-                const bool isRowMasked = y >= maskRect.top() && y <= maskRect.bottom();
-                const uint8_t* mask = isRowMasked ? m_activeMask->getRow(maskRect.left(), y) : nullptr;
-                const int maskBegin = maskRect.left() - tile.rect.left();
-                const int maskEnd = maskBegin + maskRect.width();
-                for (int x = 0; x < tile.rect.width(); ++x)
+                const uint8_t* mask = m_activeMask->getRow(tile.rect.left(), y);
+                for (int x = 0; x < width;)
                 {
-                    const uint32_t coverage = isRowMasked && x >= maskBegin && x < maskEnd ? mask[x - maskBegin] : 0;
-                    if (coverage == 255 || pixels[x] == saved[x])
+                    // Eight pixels at once, which are completely inside or outside of the clip
+                    if (x + 8 <= width)
                     {
-                        continue;
+                        uint64_t block = 0;
+                        std::memcpy(&block, mask + x, sizeof(block));
+                        if (block == ~uint64_t(0))
+                        {
+                            x += 8;
+                            continue;
+                        }
+                        if (block == 0)
+                        {
+                            std::memcpy(pixels + x, saved + x, 8 * sizeof(uint32_t));
+                            x += 8;
+                            continue;
+                        }
                     }
-                    if (coverage == 0)
+
+                    const int column = x++;
+                    const uint32_t coverage = mask[column];
+                    if (coverage == 255 || pixels[column] == saved[column])
                     {
-                        pixels[x] = saved[x];
                         continue;
                     }
 
                     // Four components at once: (drawn * coverage + saved * (255 - coverage)) / 255, rounded
                     const uint32_t inverse = 255 - coverage;
-                    uint32_t low = (pixels[x] & 0x00FF00FFu) * coverage + (saved[x] & 0x00FF00FFu) * inverse + 0x00800080u;
-                    uint32_t high = ((pixels[x] >> 8) & 0x00FF00FFu) * coverage + ((saved[x] >> 8) & 0x00FF00FFu) * inverse + 0x00800080u;
+                    uint32_t low = (pixels[column] & 0x00FF00FFu) * coverage + (saved[column] & 0x00FF00FFu) * inverse + 0x00800080u;
+                    uint32_t high = ((pixels[column] >> 8) & 0x00FF00FFu) * coverage + ((saved[column] >> 8) & 0x00FF00FFu) * inverse + 0x00800080u;
                     low = ((low + ((low >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
                     high = (high + ((high >> 8) & 0x00FF00FFu)) & 0xFF00FF00u;
-                    pixels[x] = low | high;
+                    pixels[column] = low | high;
                 }
             }
         }
@@ -2073,7 +2168,7 @@ void PDFBLPaintEngine::setFillRule(Qt::FillRule fillRule)
         break;
     }
 
-    blcompat::set_fill_rule(*m_blContext, blFillRule);
+    blcompat::set_fill_rule(*m_context, blFillRule);
 }
 
 }   // namespace pdf

@@ -924,8 +924,8 @@ void PDFPainterHelper::drawPath(QPainter* painter, const QPainterPath& path, con
     PDFDeviceGeometry::Stroke stroke;
     if (isStroked)
     {
-        // A thin stroke of a filled glyph is not widened
-        const bool isWidened = !isText || !isFilled || !(pen.widthF() > 0.0);
+        // The fill and the stroke of the same color are one shape
+        const bool isWidened = !isFilled || pen.color() != brush.color() || !(pen.widthF() > 0.0);
         stroke = isWidened ? geometry.getStroke(path, pen) : PDFDeviceGeometry(painter->deviceTransform(), 0.0).getStroke(path, pen);
         if (isFilled && stroke.isUserSpace && fill.thinPath.isEmpty() && stroke.path == path)
         {

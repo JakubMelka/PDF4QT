@@ -105,9 +105,10 @@ public:
 ///    the matrix maps it to an ellipse of the device. Each of the two axes of the ellipse, which is shorter
 ///    than the minimal width, is lengthened to the minimal width (its direction stays), the other one does not
 ///    change. The line width 0 has both axes of the minimal width (8.4.3.2). The center line of the path and
-///    the lengths of the dashes do not change. A text, which is only stroked (rendering modes 1 and 5), is a stroke
-///    as any other. The stroke of a text, which is filled too (modes 2 and 6), keeps its width, unless it is 0: the glyph
-///    cannot disappear, and its thin stroke is used to make the glyph a little bolder.
+///    the lengths of the dashes do not change. A stroked text is a stroke as any other. Exception: an object, which is
+///    filled and stroked by one operator (B, text rendering modes 2 and 6) with the same color and alpha, is one shape
+///    and its fill has the minimal width already. Its stroke keeps its width, unless it is 0. (A thin stroke of this
+///    kind makes letters a little bolder.)
 ///  - **Fill, except of the glyphs of a text** (10.7.4 leaves them to another algorithm). Each subpath is taken
 ///    alone. The direction u is the one of its longest straight segment (of a segment of the control polygon
 ///    for a curve), n is perpendicular to it, both in the device. A subpath, whose extent along n is shorter
@@ -129,7 +130,7 @@ class PDF4QTLIBCORESHARED_EXPORT PDFDeviceGeometry
 {
 public:
     /// \param userToDevice Matrix of the user space of the paths to the pixels of the device
-    /// \param minimumWidth Minimal width of a shape in pixels
+    /// \param minimumWidth Minimal width of a shape in pixels, 0 = a stroke keeps its width
     explicit PDFDeviceGeometry(const QTransform& userToDevice, PDFReal minimumWidth = 1.0);
 
     /// Line to be stroked
