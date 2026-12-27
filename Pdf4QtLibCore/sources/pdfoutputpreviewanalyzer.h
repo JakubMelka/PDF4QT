@@ -176,10 +176,10 @@ private:
 /// The analysis of Output Preview (plan of step 7 of phase 2, 4.6, 9.3): one page rendered by
 /// PDFTransparencyRenderer as separations with the simulation of the paper and the chosen content and inks;
 /// from the bitmap the separations, the map of the coverage, the shape and opacity channels, the warnings of
-/// the coverage (TAC) and of the rich black, the areas under and over the limits and the value under a
-/// point. The move of outputpreviewwidget.cpp:632-840 and outputpreviewdialog.cpp:340-388, with B168
-/// (rich black only against C, M, Y; Q7.7), B169 (the box of Q7.6), B211 (overprint mode 1 only for
-/// DeviceCMYK and not for images and shadings, ISO 32000-2 8.6.7, 11.7.4.4, R7-7).
+/// the coverage (TAC) and of the rich black, the areas under and over the limits and the value under a point.
+/// The computations of the old Output Preview, with B168 (rich black only against C, M, Y; Q7.7), B169 (the
+/// box of Q7.6), B211 (overprint mode 1 only for DeviceCMYK and not for images and shadings, ISO 32000-2
+/// 8.6.7, 11.7.4.4, R7-7).
 ///
 /// Threads: render is reentrant over the shared immutable document, it runs in one job of the GUI
 /// (QtConcurrent::run, a new picture cancels the old one - plan 6.3) or in the run of the tool; never on the

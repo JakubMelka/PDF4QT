@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-PDF4QT: a C++20 / Qt 6 PDF library, desktop applications and the command line tool PdfTool; the new unified application `PDF4QT` is being built. Single author (Jakub Melka), MIT licensed. Architecture and the reasons behind the rules: [arch/README.md](arch/README.md).
+PDF4QT: a C++20 / Qt 6 PDF library, the desktop application `PDF4QT` and the command line tool PdfTool. Single author (Jakub Melka), MIT licensed. Architecture and the reasons behind the rules: [arch/README.md](arch/README.md).
 
 ## GitHub issues
 
@@ -21,12 +21,11 @@ A change is finished only when it builds warning-free (MSVC `/W4`) and the relev
 
 - `Pdf4QtLibCore` - the PDF engine without Widgets: objects, parsing, rendering, fonts, color, security, forms, annotations, optimization, XFA, OCR core, content editing, document tools ([document-model](arch/document-model.md), [rendering](arch/rendering.md), [ocr](arch/ocr.md), [content-editing](arch/content-editing.md)).
 - `Pdf4QtLibWidgets` - draw widget, asynchronous page compilers, tools, annotation / form managers.
-- `Pdf4QtLibGui` - shell of the old Editor and Viewer.
 - `Pdf4QtLibFluent` - style and components of the GUI overhaul, Qt only ([fluent-style](arch/fluent-style.md)).
 - `Pdf4QtLibMcp` - MCP server, transport and protocol only.
 - `Pdf4QtScanner` - the scanners of Scan to PDF (WIA, SANE), the only library with their headers; no window of the system or of a driver ever, gate `scanner_no_dialogs.py` ([scanner](arch/scanner.md)).
-- `Pdf4QtLibApp` + `PDF4QT` - the new application (storage, shell, document tab, settings, tools, MCP, pages).
-- Applications Editor, Viewer, PageMaster, Diff, LaunchPad, PdfTool; [plugins](arch/plugins.md); dev tools FluentGallery, CodeGenerator, JBIG2_Viewer, PdfExampleGenerator.
+- `Pdf4QtLibApp` + `PDF4QT` - the application (storage, shell, document tab, settings, tools, MCP, pages).
+- PdfTool; dev tools FluentGallery, CodeGenerator, JBIG2_Viewer, PdfExampleGenerator.
 
 ## Conventions ([arch/conventions.md](arch/conventions.md))
 

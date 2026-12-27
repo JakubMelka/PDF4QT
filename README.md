@@ -8,11 +8,11 @@
 
 **https://jakubmelka.github.io/**
 
-This software is consisting of PDF rendering library, and several
-applications, such as advanced document viewer, command line tool,
-and document page manipulator application. Software is implementing PDF
-functionality based on PDF Reference 2.0. It is written and maintained
-by Jakub Melka.
+This software is consisting of PDF rendering library, desktop application
+PDF4QT, and command line tool PdfTool. PDF4QT is one application for viewing,
+editing, page manipulation and comparison of PDF documents. Software is
+implementing PDF functionality based on PDF Reference 2.0. It is written and
+maintained by Jakub Melka.
 
 *Software works on Microsoft Windows / Linux.*
 
@@ -103,7 +103,7 @@ A [pdf4qt-git](https://aur.archlinux.org/packages/pdf4qt-git) package is availab
 For other Linux distributions, there are two options available. A Flatpak package can be accessed at [Flathub](https://flathub.org/apps/io.github.JakubMelka.Pdf4qt).
 Alternatively, an AppImage is available in the Releases section. The AppImage format is designed to work on nearly all Linux systems.
 Historically, a .deb package was also offered, but it has been discontinued due to compatibility issues with some Linux distributions.
-The executable names are: Pdf4QtEditor, Pdf4QtDiff, Pdf4QtLaunchPad, Pdf4QtPageMaster, Pdf4QtViewer, and PdfTool.
+The executable names are: PDF4QT and PdfTool. Releases before the version 2.0 contain several applications (Editor, Viewer, PageMaster, Diff and LaunchPad) instead of PDF4QT.
 
 ## 7. COMPILING
 

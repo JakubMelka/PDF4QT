@@ -42,7 +42,7 @@ class PDFAppNetworkPaths;
 /// measure_document_scale of migration 4; plan of step 7 of phase 2, 4.8, owner answer Q7.4): the presets of the
 /// menu Scale (471:6943) and of Manage Presets (473:7412, 473:7860, 473:8249 Restore Defaults), the default scale
 /// (473:92070) and the scale remembered for a document (Remember for this document, 473:9500). It replaces the
-/// QSettings of the old DimensionsPlugin. A scale is never written into a document (Q7.4: no /VP).
+/// QSettings of the old Dimensions plugin. A scale is never written into a document (Q7.4: no /VP).
 ///
 /// A document is identified by its path and the first identifier of its /ID (ISO 32000-2, 14.4: the bytes of the
 /// first string): a document without a file or without /ID cannot be remembered (isDocumentIdentifiable; the state

@@ -283,8 +283,7 @@ enum class PDFMeasureQuantity
     Angle       ///< Angles (/T)
 };
 
-/// A unit of measurement (plan of step 7 of phase 2, 4.8; the units of the old DimensionsPlugin,
-/// dimensionunits.cpp, moved to the core). A plain value.
+/// A unit of measurement (plan of step 7 of phase 2, 4.8). A plain value.
 class PDF4QTLIBCORESHARED_EXPORT PDFMeasureUnit
 {
 public:
@@ -403,10 +402,9 @@ public:
     static QString formatNumber(PDFReal value, int decimals);
 };
 
-/// Scale of a drawing (plan of step 7 of phase 2, 4.8; DimensionScale of the old plugin moved to the core): an
-/// equality of a distance on the paper and the real distance it stands for, "1 mm = 50 mm" for 1:50, with an
-/// optional name of a preset ("Metric 1:50", 471:6943). A default constructed scale is invalid (no scale is
-/// known); createIdentity is 1:1. A plain value.
+/// Scale of a drawing (plan of step 7 of phase 2, 4.8): an equality of a distance on the paper and the real
+/// distance it stands for, "1 mm = 50 mm" for 1:50, with an optional name of a preset ("Metric 1:50",
+/// 471:6943). A default constructed scale is invalid (no scale is known); createIdentity is 1:1. A plain value.
 ///
 /// The scale lives only in the application (owner answer Q7.4: PDFMeasureScaleRepository, never written into
 /// the document as /VP); an annotation written by PDFMeasureWriter carries it in its own /Measure dictionary.

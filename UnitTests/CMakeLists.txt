@@ -677,25 +677,6 @@ set_target_properties(UnitTestsPathBoolean PROPERTIES
 )
 add_test(UnitTestsPathBoolean  "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsPathBoolean")
 
-add_executable(UnitTestsDimensions
-	tst_dimensionstest.cpp
-	../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsettings.cpp
-	../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionunits.cpp
-)
-
-target_include_directories(UnitTestsDimensions PRIVATE ${CMAKE_SOURCE_DIR}/Pdf4QtEditorPlugins/DimensionsPlugin)
-
-target_link_libraries(UnitTestsDimensions PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
-pdf4qt_target_precompile_headers(UnitTestsDimensions REUSE_FROM UnitTestsPchCore)
-
-set_target_properties(UnitTestsDimensions PROPERTIES
-    WIN32_EXECUTABLE OFF
-    MACOSX_BUNDLE OFF
-    LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_LIB_DIR}
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
-)
-add_test(UnitTestsDimensions  "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsDimensions")
-
 add_executable(UnitTestsFormFieldFormat
 	tst_formfieldformattest.cpp
 )
@@ -801,17 +782,6 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     )
     add_test(UnitTestsAnnotationSelection "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAnnotationSelection")
     set_tests_properties(UnitTestsAnnotationSelection PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-
-    add_executable(UnitTestsAnnotationIntegration tst_annotationintegrationtest.cpp)
-    target_link_libraries(UnitTestsAnnotationIntegration PRIVATE Pdf4QtLibGui Pdf4QtLibWidgets Pdf4QtLibCore Qt6::Widgets Qt6::Test)
-    pdf4qt_target_precompile_headers(UnitTestsAnnotationIntegration REUSE_FROM UnitTestsPchWidgets)
-    set_target_properties(UnitTestsAnnotationIntegration PROPERTIES
-        WIN32_EXECUTABLE OFF
-        MACOSX_BUNDLE OFF
-        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
-    )
-    add_test(UnitTestsAnnotationIntegration "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAnnotationIntegration")
-    set_tests_properties(UnitTestsAnnotationIntegration PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     add_executable(UnitTestsFormFields tst_formfieldstest.cpp)
     target_link_libraries(UnitTestsFormFields PRIVATE Pdf4QtLibWidgets Pdf4QtLibCore Qt6::Widgets Qt6::Test)
@@ -1029,26 +999,6 @@ if(PDF4QT_OCR_REQUIRED)
 endif()
 add_test(UnitTestsOCR "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsOCR")
 set_tests_properties(UnitTestsOCR PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;PDF4QT_OCR_DATA_DIRECTORY=${PDF4QT_OCR_BUILD_DATA_DIR}")
-
-if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
-    add_executable(UnitTestsOCRDialog tst_ocrdialogtest.cpp)
-    target_link_libraries(UnitTestsOCRDialog PRIVATE Pdf4QtLibGui Pdf4QtLibWidgets Pdf4QtLibCore Qt6::Widgets Qt6::Test)
-    pdf4qt_target_precompile_headers(UnitTestsOCRDialog REUSE_FROM UnitTestsPchWidgets)
-    if(PDF4QT_ENABLE_OCR)
-        target_link_libraries(UnitTestsOCRDialog PRIVATE Pdf4QtOcrTesseract)
-        target_compile_definitions(UnitTestsOCRDialog PRIVATE PDF4QT_OCR_TESSERACT)
-    endif()
-    set_target_properties(UnitTestsOCRDialog PROPERTIES
-        WIN32_EXECUTABLE OFF
-        MACOSX_BUNDLE OFF
-        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
-    )
-    if(PDF4QT_OCR_REQUIRED)
-        target_compile_definitions(UnitTestsOCRDialog PRIVATE PDF4QT_OCR_TESTS_REQUIRED)
-    endif()
-    add_test(UnitTestsOCRDialog "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsOCRDialog")
-    set_tests_properties(UnitTestsOCRDialog PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;PDF4QT_OCR_DATA_DIRECTORY=${PDF4QT_OCR_BUILD_DATA_DIR}")
-endif()
 
 # Recognize Text, stage O3: the contracts of the review - the guard of an edit and the special edits, the cursor of
 # the review with its counts and commands, the rules against an apply, a run and a new revision, and the points of
@@ -1279,12 +1229,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY AND PDF4QT_ENABLE_OCR)
 endif()
 
 if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
-    add_executable(UnitTestsSignatureAppearance
-        tst_signatureappearancetest.cpp
-        ../Pdf4QtEditorPlugins/SignaturePlugin/signdialog.cpp
-        ../Pdf4QtEditorPlugins/SignaturePlugin/signdialog.ui
-    )
-    target_include_directories(UnitTestsSignatureAppearance PRIVATE ${CMAKE_SOURCE_DIR}/Pdf4QtEditorPlugins/SignaturePlugin)
+    add_executable(UnitTestsSignatureAppearance tst_signatureappearancetest.cpp)
     target_link_libraries(UnitTestsSignatureAppearance PRIVATE Pdf4QtLibWidgets Pdf4QtLibCore Qt6::Widgets Qt6::Test)
     pdf4qt_target_precompile_headers(UnitTestsSignatureAppearance REUSE_FROM UnitTestsPchWidgets)
     set_target_properties(UnitTestsSignatureAppearance PROPERTIES
@@ -1297,9 +1242,8 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
 endif()
 
 if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
-    # The overlay and the views of Compare (step 7c of phase 2, plan 4.9, package P6): rewritten from the old
-    # Diff application to PDFAppCompareView, it no longer compiles the sources of Pdf4QtDiff (defined after
-    # the fixtures of the application, whose precompiled header it reuses)
+    # The overlay and the views of Compare (step 7c of phase 2, plan 4.9, package P6; defined after the
+    # fixtures of the application, whose precompiled header it reuses)
     set(PDF4QT_DIFF_OVERLAY_TEST ON)
 endif()
 
@@ -1307,9 +1251,8 @@ endif()
 # which would interpose the system libraries (issue #436)
 if(PDF4QT_LINUX)
     set(PDF4QT_EXPORT_CHECK_FILES "")
-    foreach(PDF4QT_EXPORT_CHECK_TARGET IN ITEMS Pdf4QtLibCore Pdf4QtLibWidgets Pdf4QtLibGui Pdf4QtOcrTesseract
-                                                AudioBookPlugin DimensionsPlugin EditorPlugin ObjectInspectorPlugin
-                                                OutputPreviewPlugin RedactPlugin ScannerPlugin SignaturePlugin SoftProofingPlugin)
+    foreach(PDF4QT_EXPORT_CHECK_TARGET IN ITEMS Pdf4QtLibCore Pdf4QtLibWidgets Pdf4QtLibFluent Pdf4QtLibMcp
+                                                Pdf4QtLibApp Pdf4QtSpeech Pdf4QtScanner Pdf4QtOcrTesseract)
         if(TARGET ${PDF4QT_EXPORT_CHECK_TARGET})
             list(APPEND PDF4QT_EXPORT_CHECK_FILES $<TARGET_FILE:${PDF4QT_EXPORT_CHECK_TARGET}>)
         endif()

@@ -80,6 +80,7 @@
 #include <QToolButton>
 #include <QtTest>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 
@@ -282,6 +283,7 @@ private slots:
     void copyToPagesOneStep();
     void hideOnPage();
     void clipboardCommands();
+    void cutOfThreadIsUndone();
     void dragBetweenTabs();
     void keyboardNudge();
     void lockedDocument();
@@ -2571,6 +2573,55 @@ void AppAnnotationEditTest::clipboardCommands()
     QVERIFY(!tab->isCommandEnabled(C::paste()));
     QVERIFY(!tab->isCommandEnabled(C::deleteSelection()));
     document->setLocked(false);
+}
+
+void AppAnnotationEditTest::cutOfThreadIsUndone()
+{
+    using H = AppAnnotationEditTestHelper;
+    using C = pdf::PDFAppCommands;
+
+    pdftest::AppDocumentFixture fixture;
+    pdf::PDFAppDocumentTab* tab = H::openAnnotations(fixture);
+    QVERIFY(tab);
+    pdf::PDFAppDocument* document = tab->getDocument();
+    pdf::PDFAppAnnotationController* controller = tab->getView()->getAnnotationController();
+    auto pageAnnotations = [document]() { return document->getDocument()->getCatalog()->getPage(0)->getAnnotations(); };
+    const std::vector<pdf::PDFObjectReference> original = pageAnnotations();
+
+    // The sticky note of the sample with its two replies: Cut takes the whole thread in one step
+    const pdf::PDFObjectReference note = H::find(document, 0, QStringLiteral("text"));
+    const std::vector<pdf::PDFAppAnnotationInfo> replies = pdf::PDFAppAnnotationInfo::readReplies(document->getDocument().data(), note);
+    QCOMPARE(replies.size(), size_t(2));
+    controller->selectAnnotations({ note });
+    fixture.settle();
+    QVERIFY(tab->executeCommand(C::cut()));
+    fixture.settle();
+    QCOMPARE(pdftest::AppDocumentFixture::undoCount(document), 1);
+    auto isOnPage = [&pageAnnotations](pdf::PDFObjectReference annotation)
+    {
+        const std::vector<pdf::PDFObjectReference> annotations = pageAnnotations();
+        return std::find(annotations.cbegin(), annotations.cend(), annotation) != annotations.cend();
+    };
+    QVERIFY(!isOnPage(note));
+    QVERIFY(!isOnPage(replies[0].reference));
+    QVERIFY(!isOnPage(replies[1].reference));
+
+    // Undo returns the note with both replies, their texts and their links to the note
+    QVERIFY(document->getUndoStack()->undo());
+    fixture.settle();
+    QVERIFY(pageAnnotations() == original);
+    QCOMPARE(pdf::PDFAppAnnotationInfo::read(document->getDocument().data(), note).contents, QStringLiteral("Note with replies"));
+    const std::vector<pdf::PDFAppAnnotationInfo> restored = pdf::PDFAppAnnotationInfo::readReplies(document->getDocument().data(), note);
+    QCOMPARE(restored.size(), size_t(2));
+    QCOMPARE(restored[0].contents, QStringLiteral("Reply 1"));
+    QCOMPARE(restored[1].contents, QStringLiteral("Reply 2"));
+
+    // Redo cuts the whole thread again
+    QVERIFY(document->getUndoStack()->redo());
+    fixture.settle();
+    QVERIFY(!isOnPage(note));
+    QVERIFY(!isOnPage(replies[0].reference));
+    QVERIFY(!isOnPage(replies[1].reference));
 }
 
 void AppAnnotationEditTest::dragBetweenTabs()

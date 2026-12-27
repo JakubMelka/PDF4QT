@@ -454,9 +454,6 @@ const PDFViewport* PDFViewport::findViewportForPoint(const std::vector<PDFViewpo
 }
 
 // ------------------------------------------------------- Units and scales (step 7c of phase 2, 4.8)
-//
-// The units and the scales of the old DimensionsPlugin (dimensionunits.cpp) moved to the core; the plugin
-// calls these classes until it is deleted in phase 3.
 
 QString PDFMeasureUnit::getSymbol() const
 {

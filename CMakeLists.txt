@@ -32,14 +32,9 @@ message("VCPKG Enabled: " ${VCPKG_TOOLCHAIN})
 option(PDF4QT_INSTALL_DEPENDENCIES "Install dependencies" ${VCPKG_TOOLCHAIN})
 option(PDF4QT_INSTALL_QT_DEPENDENCIES "Install Qt dependencies" ${VCPKG_TOOLCHAIN})
 option(PDF4QT_INSTALL_INCLUDE "Install include headers" ON)
-option(PDF4QT_FLATPAK_BUILD "Special flag for Flatpak" OFF)
 
 add_compile_definitions(PDF4QT_PROJECT_VERSION="${PDF4QT_VERSION}")
 add_compile_definitions(QT_NO_EMIT)
-
-if(PDF4QT_FLATPAK_BUILD)
-    add_compile_definitions(PDF4QT_FLATPAK_BUILD)
-endif()
 
 if(WIN32 AND MSVC)
     option(PDF4QT_INSTALL_MSVC_REDISTRIBUTABLE "Install MSVC redistributable package" ON)
@@ -312,10 +307,8 @@ else()
 endif()
 
 if(PDF4QT_LINUX)
-    set(PDF4QT_PLUGINS_DIR ${PDF4QT_INSTALL_LIB_DIR}/pdf4qt)
     set(PDF4QT_INSTALL_TRANS_DIR ${PDF4QT_INSTALL_SHARE_DIR}/pdf4qt/translations)
 else()
-    set(PDF4QT_PLUGINS_DIR ${PDF4QT_INSTALL_LIB_DIR}/pdfplugins)
     set(PDF4QT_INSTALL_TRANS_DIR ${PDF4QT_INSTALL_BIN_DIR}/translations)
 endif()
 
@@ -334,9 +327,6 @@ else()
 endif()
 
 # Relative paths are used by the config
-cmake_path(RELATIVE_PATH PDF4QT_PLUGINS_DIR
-           BASE_DIRECTORY "${PDF4QT_INSTALL_BIN_DIR}"
-           OUTPUT_VARIABLE PDF4QT_PLUGINS_RELATIVE_PATH)
 cmake_path(RELATIVE_PATH PDF4QT_INSTALL_TRANS_DIR
            BASE_DIRECTORY "${PDF4QT_INSTALL_BIN_DIR}"
            OUTPUT_VARIABLE PDF4QT_TRANSLATIONS_RELATIVE_PATH)
@@ -531,13 +521,6 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_subdirectory(JBIG2_Viewer)
     add_subdirectory(PdfExampleGenerator)
     add_subdirectory(PdfTool)
-    add_subdirectory(Pdf4QtLibGui)
-    add_subdirectory(Pdf4QtEditorPlugins)
-    add_subdirectory(Pdf4QtEditor)
-    add_subdirectory(Pdf4QtViewer)
-    add_subdirectory(Pdf4QtPageMaster)
-    add_subdirectory(Pdf4QtDiff)
-    add_subdirectory(Pdf4QtLaunchPad)
     add_subdirectory(WixInstaller)
 endif()
 
@@ -558,7 +541,7 @@ set(PDF4QT_TRANSLATION_QM_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_
 message("PDF4QT_TRANSLATION_TS_OUTPUT_DIRECTORY" ${PDF4QT_TRANSLATION_TS_OUTPUT_DIRECTORY})
 message("PDF4QT_TRANSLATION_QM_OUTPUT_DIRECTORY" ${PDF4QT_TRANSLATION_QM_OUTPUT_DIRECTORY})
 
-qt_add_translations(TARGETS Pdf4QtEditor Pdf4QtViewer Pdf4QtPageMaster Pdf4QtDiff PdfTool Pdf4QtApp
+qt_add_translations(TARGETS PdfTool Pdf4QtApp
                     SOURCE_TARGETS ${i18n_targets}
                     MERGE_QT_TRANSLATIONS
                     LUPDATE_OPTIONS -no-obsolete
@@ -612,25 +595,13 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     else()
         configure_file(make-package.sh.in make-package.sh)
 
-        install(FILES Desktop/io.github.JakubMelka.Pdf4qt.Pdf4QtDiff.desktop
-                      Desktop/io.github.JakubMelka.Pdf4qt.Pdf4QtPageMaster.desktop
-                      Desktop/io.github.JakubMelka.Pdf4qt.Pdf4QtViewer.desktop
-                      Desktop/io.github.JakubMelka.Pdf4qt.Pdf4QtEditor.desktop
-                      Desktop/io.github.JakubMelka.Pdf4qt.desktop
-                      DESTINATION ${PDF4QT_INSTALL_SHARE_DIR}/applications)
-        install(FILES Desktop/io.github.JakubMelka.Pdf4qt.Pdf4QtDiff.svg
-                      Desktop/io.github.JakubMelka.Pdf4qt.Pdf4QtPageMaster.svg
-                      Desktop/io.github.JakubMelka.Pdf4qt.Pdf4QtViewer.svg
-                      Desktop/io.github.JakubMelka.Pdf4qt.Pdf4QtEditor.svg
-                      Desktop/io.github.JakubMelka.Pdf4qt.svg
-                      DESTINATION ${PDF4QT_INSTALL_SHARE_DIR}/icons/hicolor/scalable/apps)
+        install(FILES Desktop/io.github.JakubMelka.Pdf4qt.desktop
+                DESTINATION ${PDF4QT_INSTALL_SHARE_DIR}/applications)
+        install(FILES Desktop/io.github.JakubMelka.Pdf4qt.svg
+                DESTINATION ${PDF4QT_INSTALL_SHARE_DIR}/icons/hicolor/scalable/apps)
         install(FILES Desktop/io.github.JakubMelka.Pdf4qt.appdata.xml DESTINATION ${PDF4QT_INSTALL_SHARE_DIR}/metainfo)
-        install(FILES Desktop/128x128/io.github.JakubMelka.Pdf4qt.Pdf4QtDiff.png
-                      Desktop/128x128/io.github.JakubMelka.Pdf4qt.Pdf4QtPageMaster.png
-                      Desktop/128x128/io.github.JakubMelka.Pdf4qt.Pdf4QtViewer.png
-                      Desktop/128x128/io.github.JakubMelka.Pdf4qt.Pdf4QtEditor.png
-                      Desktop/128x128/io.github.JakubMelka.Pdf4qt.png
-                      DESTINATION ${PDF4QT_INSTALL_SHARE_DIR}/icons/hicolor/128x128/apps)
+        install(FILES Desktop/128x128/io.github.JakubMelka.Pdf4qt.png
+                DESTINATION ${PDF4QT_INSTALL_SHARE_DIR}/icons/hicolor/128x128/apps)
     endif()
 
 endif()

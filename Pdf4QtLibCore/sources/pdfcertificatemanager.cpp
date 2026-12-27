@@ -597,6 +597,7 @@ QStringList PDFCertificateManager::getOldCertificateDirectories()
     const QDir organizationDirectory(QFileInfo(QStandardPaths::standardLocations(QStandardPaths::AppDataLocation).front()).absolutePath());
 
     QStringList directories;
+    // The names of the removed applications are data: their users have the certificates there
     for (const char* applicationName : { "PDF4QT Editor", "PDF4QT Viewer" })
     {
         const QString directory = QDir(organizationDirectory.absoluteFilePath(QString::fromLatin1(applicationName)) + "/certificates/").absolutePath();

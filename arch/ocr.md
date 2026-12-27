@@ -4,7 +4,6 @@
 
 - **Core** (`pdfocr*.h` in Pdf4QtLibCore, engine independent): the data model in the canonical unrotated PDF user space (word quads ordered bottom-left, bottom-right, top-right, top-left of the reading direction); engines return raw pixel-space output, which `PDFOCRPagePreparer` maps back by `pageToRaster * rasterToEngine`. The job controller runs a worker pool with one engine instance per worker, a memory budget and cancellation; the session holds results and corrections with undo / redo.
 - **Engine**: the Tesseract adapter is the separate shared library [Pdf4QtOcrTesseract](../Pdf4QtOcrTesseract/) (option `PDF4QT_ENABLE_OCR`, define `PDF4QT_OCR_TESSERACT`). Nothing else includes Tesseract or Leptonica headers. PdfTool links it only with the option and registers the engine in `main`.
-- **Dialogs** in Pdf4QtLibGui. Keep the object names of the two large `.ui` files stable: the dialog test looks the widgets up by name.
 - **Command line**: `PdfTool ocr` / `ocr-models` use the synchronous `PDFOCRDocumentRunner` (it runs its own event loop - call it from a thread with an event dispatcher); a download never happens without `--accept-download`.
 
 ## Recognize Text in the new application
@@ -73,5 +72,5 @@ Everything of the stage is built: the action `ocr` of the assistant, the three h
 - The built-in models are committed as one xz archive per model; CMake extracts them into `<build>/<PDF4QT_INSTALL_OCR_DIR>`, which is installed and read by the tests.
 - [ocr/tools/generate_catalog.py](../ocr/tools/generate_catalog.py) generates the catalog, manifests, licenses and archives (`--fetch-builtin` restores an archive without the 3 GB cache, `--<profile>-commit` moves a pinned commit, `--builtin-<profile>` changes a built-in set - then update [WixInstaller/Product.wxs.in](../WixInstaller/Product.wxs.in) by hand).
 - Downloads over https; runtime sets are built in place under a lock and published by `complete.json` written last - never renamed.
-- The OCR data root is shared by all applications (`getApplicationDataRoot` maps them to `PDF4QT Editor`), so PdfTool sees the models downloaded in the editor.
+- The OCR data root is shared by the application and PdfTool (`getApplicationDataRoot` maps them to `PDF4QT Editor`, the folder of the old Editor), so PdfTool sees the downloaded models and the users of the old versions keep theirs. The name must stay.
 - Dictionary flags of the words come from the model (no extra dictionary library); words outside it need a review by default.

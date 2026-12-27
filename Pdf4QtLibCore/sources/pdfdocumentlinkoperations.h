@@ -39,12 +39,12 @@ namespace pdf
 class PDFAnnotation;
 class PDFOperationControl;
 
-/// The external links of a document (Remove External Links, plan of the first batch of phase
-/// 2, chapters 2.7 and 7): a link annotation, whose action leaves the document - an URI action
-/// (PDFAnnotation::isExternalLinkAnnotation). The same rule is used by the old applications
-/// (PdfTool remove-external-links, Edit > Remove External Links of the Editor), they call
-/// removeExternalLinkAnnotations. Every function only reads its document and builds a new one;
-/// the document is untrusted: the texts are sanitized and bounded, the lists are bounded.
+/// The external links of a document (Remove External Links, plan of the first batch of phase 2,
+/// chapters 2.7 and 7): a link annotation, whose action leaves the document - an URI action
+/// (PDFAnnotation::isExternalLinkAnnotation). The same rule is used by PdfTool
+/// (remove-external-links), which calls removeExternalLinkAnnotations. Every function only
+/// reads its document and builds a new one; the document is untrusted: the texts are sanitized
+/// and bounded, the lists are bounded.
 class PDF4QTLIBCORESHARED_EXPORT PDFDocumentLinkOperations
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFDocumentLinkOperations)
@@ -122,10 +122,9 @@ public:
     /// \param links Links to remove
     static RemovalResult removeLinks(const PDFDocument* document, const std::vector<ExternalLink>& links);
 
-    /// The command of the old applications (PdfTool remove-external-links, the Editor): every
-    /// external link of a page with an array of references /Annots is removed by
-    /// PDFDocumentBuilder::removeAnnotation after the page tree is flattened (the behavior of
-    /// these applications before the tools of phase 2, unchanged)
+    /// The command of PdfTool (remove-external-links): every external link of a page with an
+    /// array of references /Annots is removed by PDFDocumentBuilder::removeAnnotation after the
+    /// page tree is flattened (the behavior before the tools of phase 2, unchanged)
     static RemovalResult removeExternalLinkAnnotations(const PDFDocument* document);
 
     /// The links as data of a result (the preview of the tool) and back

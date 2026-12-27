@@ -73,7 +73,7 @@ The order matters: first the texts, then the update of the translations ([Transl
 All tools of the unified application are finished. Order:
 
 1. **Check of completeness:** every function of Editor, Viewer, PageMaster and Diff has its place in the unified application; what is missing is decided before the removal. *Done 2026-12-26: 544 functions compared, nothing prevents the removal. The small gaps are added before it, the others are in [Known defects and small tasks](#known-defects-and-small-tasks). Not taken over: files `.pagemaster`, bookmarks exported by the old Viewer, `--theme-light` / `--theme-dark` and the old default shortcuts. The release notes say it.*
-2. **One separate commit** removes the applications Editor, Viewer, PageMaster, Diff and LaunchPad, the library `Pdf4QtLibGui`, the plugins (`Pdf4QtEditorPlugins`, `PDFPlugin`) and what belongs to them: CMake targets, desktop files, installers, CI, documentation. The core, `Pdf4QtLibWidgets` and `PdfTool` stay.
+2. **One separate commit** removes the applications Editor, Viewer, PageMaster, Diff and LaunchPad, the library `Pdf4QtLibGui`, the plugins (`Pdf4QtEditorPlugins`, `PDFPlugin`) and what belongs to them: CMake targets, tests, documentation. The core, `Pdf4QtLibWidgets` and `PdfTool` stay. *Done 2026-12-27; the desktop files, the installers and the CI still name the old applications, they follow with the [packages](#installers-and-file-types).*
 3. **Cleaning of `Pdf4QtLibWidgets`:** the places marked `TODO(remove-old-apps)`, among them `PDFWidgetAnnotationManager::showSelectionMenu` and `showUnselectableAnnotationMenu`, which show a menu by `exec()` and are used only by the old applications. Then the deferred deletion ([arch/conventions.md](../arch/conventions.md)) also in this library, in place of its own lifetime guards. This changes the ownership of objects, so the lifetime tests and the memory checks run again after it.
 4. **[SECURITY_TODO.md](SECURITY_TODO.md):** the items that concern only the old applications get the status *removed with the old applications*. They are not deleted.
 5. The remaining security fixes.
@@ -82,7 +82,7 @@ Must not be lost: the language models of the text recognition downloaded by the 
 
 ### Installers and file types
 
-Today the packages contain only the old applications; `PDF4QT` runs from the build tree and has no installation rule.
+Today no package can be built: the files of WiX, MSIX, Flatpak and AppImage and the workflow of the Windows installer still name the removed applications; `PDF4QT` runs from the build tree and has no installation rule.
 
 | Task | What to do | Priority |
 | --- | --- | --- |

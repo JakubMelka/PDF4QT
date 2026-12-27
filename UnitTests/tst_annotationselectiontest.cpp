@@ -22,6 +22,8 @@
 
 #include "pdfannotationmanipulator.h"
 #include "pdfdocumentbuilder.h"
+#include "pdfdocumentreader.h"
+#include "pdfdocumentwriter.h"
 #include "pdfdrawwidget.h"
 #include "pdfdrawspacecontroller.h"
 #include "pdfwidgetannotation.h"
@@ -35,6 +37,7 @@
 
 #include <QtTest>
 #include <QAction>
+#include <QBuffer>
 #include <QClipboard>
 #include <QMimeData>
 #include <QMenu>
@@ -144,6 +147,7 @@ private slots:
     void propertiesModelAttributes();
     void propertiesDialogDocumentReplaced();
     void selectionIsDrawn();
+    void editedDocumentIsSavedAndReopened();
 
 private:
     QTemporaryDir m_settingsDirectory;
@@ -3402,6 +3406,109 @@ void AnnotationSelectionTest::previewIsResultOfOperation()
     QVERIFY(!fixture.annotations.getInteractionPreview(stamp));
     QVERIFY(fixture.key(Qt::Key_Escape));
     QCOMPARE(fixture.modificationCount, 1);
+}
+
+void AnnotationSelectionTest::editedDocumentIsSavedAndReopened()
+{
+    // Annotations, which are hard to edit - the annotation does not refer to its page, the media box
+    // of the page is inherited, and the polygon is defined by a path without the vertices
+    PDFDocumentBuilder builder;
+    const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
+    const PDFObjectReference polygon = builder.createAnnotationPolygon(page, { QPointF(50, 50), QPointF(150, 50), QPointF(100, 150) }, 1.0, Qt::yellow, Qt::black, "Title", "Subject", "Contents");
+    const PDFObjectReference line = builder.createAnnotationLine(page, QRectF(0, 0, 300, 300), QPointF(50, 200), QPointF(150, 200), 1.0, Qt::red, Qt::blue,
+                                                                 "Title", "Subject", "100 pt", AnnotationLineEnding::None, AnnotationLineEnding::None, 0.0, 0.0, 0.0, true, true);
+
+    PDFObjectFactory pathFactory;
+    pathFactory.beginArray();
+    pathFactory << std::vector<PDFReal>{ 50, 50 } << std::vector<PDFReal>{ 150, 50 } << std::vector<PDFReal>{ 100, 150 };
+    pathFactory.endArray();
+    SelectionFixture::setEntry(builder, polygon, "Path", pathFactory.takeObject());
+    SelectionFixture::setEntry(builder, polygon, "Vertices", PDFObject());
+    SelectionFixture::setEntry(builder, polygon, "P", PDFObject());
+    SelectionFixture::setEntry(builder, line, "P", PDFObject());
+    SelectionFixture::setEntry(builder, line, "IT", PDFObject::createName("LineDimension"));
+
+    // The media box is moved to the node of the page tree
+    const PDFObject pageObject = builder.getObjectByReference(page);
+    const PDFDictionary* pageDictionary = builder.getDictionaryFromObject(pageObject);
+    const PDFObject parentObject = pageDictionary->get("Parent");
+    QVERIFY(parentObject.isReference());
+    PDFObjectFactory mediaBoxFactory;
+    mediaBoxFactory.beginDictionary();
+    mediaBoxFactory.beginDictionaryItem("MediaBox");
+    mediaBoxFactory << QRectF(0, 0, 300, 300);
+    mediaBoxFactory.endDictionaryItem();
+    mediaBoxFactory.endDictionary();
+    builder.mergeTo(parentObject.getReference(), mediaBoxFactory.takeObject());
+    SelectionFixture::setEntry(builder, page, "MediaBox", PDFObject());
+
+    SelectionFixture fixture(builder.build());
+
+    // The annotations are edited by the manager
+    fixture.annotations.setSelectedAnnotations({ polygon });
+    QVERIFY(fixture.key(Qt::Key_Left, Qt::AltModifier));
+    QVERIFY(fixture.key(Qt::Key_Up, Qt::ShiftModifier));
+    fixture.annotations.setSelectedAnnotations({ line });
+    fixture.annotations.rotateSelectedAnnotations(90.0);
+    QVERIFY(fixture.annotations.setAnnotationRectangle(polygon, QRectF(40, 40, 150, 140)));
+
+    // The document is written and read again
+    QBuffer buffer;
+    QVERIFY(buffer.open(QBuffer::ReadWrite));
+    PDFDocumentWriter writer(nullptr);
+    QVERIFY(writer.write(&buffer, fixture.document.data()));
+
+    PDFDocumentReader reader(nullptr, [](bool*) { return QString(); }, true, false);
+    const PDFDocument reopened = reader.readFromBuffer(buffer.data());
+    QCOMPARE(reader.getReadingResult(), PDFDocumentReader::Result::OK);
+
+    // The annotations of the reopened document are the edited annotations - the geometry, the
+    // text and also the appearance streams (they are, what is displayed) are the same
+    bool hasAppearance = false;
+    const std::vector<PDFObjectReference> oldAnnotations = fixture.pageAnnotations();
+    const std::vector<PDFObjectReference> newAnnotations = reopened.getCatalog()->getPage(0)->getAnnotations();
+    QCOMPARE(newAnnotations.size(), oldAnnotations.size());
+    QVERIFY(!oldAnnotations.empty());
+
+    // Content of the normal appearance stream of the annotation
+    auto getAppearance = [](const PDFDocument& currentDocument, PDFObjectReference annotation)
+    {
+        const PDFDictionary* dictionary = currentDocument.getDictionaryFromObject(currentDocument.getObjectByReference(annotation));
+        const PDFDictionary* appearanceDictionary = dictionary ? currentDocument.getDictionaryFromObject(dictionary->get("AP")) : nullptr;
+        const PDFObject appearance = appearanceDictionary ? currentDocument.getObject(appearanceDictionary->get("N")) : PDFObject();
+        return appearance.isStream() ? currentDocument.getDecodedStream(appearance.getStream()) : QByteArray();
+    };
+
+    for (size_t i = 0; i < oldAnnotations.size(); ++i)
+    {
+        const PDFAnnotationPtr oldAnnotation = PDFAnnotation::parse(&fixture.document->getStorage(), oldAnnotations[i]);
+        const PDFAnnotationPtr newAnnotation = PDFAnnotation::parse(&reopened.getStorage(), newAnnotations[i]);
+        QVERIFY(oldAnnotation && newAnnotation);
+        QCOMPARE(newAnnotation->getType(), oldAnnotation->getType());
+        QCOMPARE(newAnnotation->getContents(), oldAnnotation->getContents());
+
+        const QRectF oldRectangle = oldAnnotation->getRectangle();
+        const QRectF newRectangle = newAnnotation->getRectangle();
+        QVERIFY(QLineF(oldRectangle.topLeft(), newRectangle.topLeft()).length() < 0.01);
+        QVERIFY(QLineF(oldRectangle.bottomRight(), newRectangle.bottomRight()).length() < 0.01);
+
+        const std::vector<QPointF> oldPoints = PDFAnnotationManipulator::getEditablePoints(oldAnnotation.data()).points;
+        const std::vector<QPointF> newPoints = PDFAnnotationManipulator::getEditablePoints(newAnnotation.data()).points;
+        QCOMPARE(newPoints.size(), oldPoints.size());
+        for (size_t j = 0; j < oldPoints.size(); ++j)
+        {
+            QVERIFY(QLineF(oldPoints[j], newPoints[j]).length() < 0.01);
+        }
+
+        QCOMPARE(getAppearance(reopened, newAnnotations[i]), getAppearance(*fixture.document, oldAnnotations[i]));
+        hasAppearance = hasAppearance || !getAppearance(reopened, newAnnotations[i]).isEmpty();
+    }
+    QVERIFY(hasAppearance);
+
+    // The edited annotations are there
+    const PDFAnnotationPtr reopenedPolygon = PDFAnnotation::parse(&reopened.getStorage(), newAnnotations.front());
+    QVERIFY(QLineF(reopenedPolygon->getRectangle().normalized().topLeft(), QPointF(40, 40)).length() < 0.01);
+    QVERIFY(QLineF(reopenedPolygon->getRectangle().normalized().bottomRight(), QPointF(190, 180)).length() < 0.01);
 }
 
 QTEST_MAIN(AnnotationSelectionTest)

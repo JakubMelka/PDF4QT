@@ -191,7 +191,7 @@ private:
 };
 
 /// Classifies the objects of a document by their function (plan of step 7 of phase 2, 4.2; Document
-/// Statistics, the views of Object Inspector, the old ObjectInspectorPlugin and PdfTool `statistics`).
+/// Statistics, the views of Object Inspector and PdfTool `statistics`).
 ///
 /// Two results:
 ///  - the roots of a class (getObjectsByType, hasType): the objects, which are used directly as such - the
