@@ -500,9 +500,10 @@ PDFRGB PDFBlendFunction::nonseparable_cmyk2rgb(PDFCMYK cmyk)
     const PDFColorComponent c = qBound<PDFColorComponent>(0.0f, cmyk[0], 1.0f);
     const PDFColorComponent m = qBound<PDFColorComponent>(0.0f, cmyk[1], 1.0f);
     const PDFColorComponent y = qBound<PDFColorComponent>(0.0f, cmyk[2], 1.0f);
-    const PDFColorComponent k = qBound<PDFColorComponent>(0.0f, cmyk[3], 1.0f);
 
-    return PDFRGB{ (1.0f - c) * (1.0f - k), (1.0f - m) * (1.0f - k), (1.0f - y) * (1.0f - k) };
+    // ISO 32000-2, 11.3.5.3: only the colorants C, M and Y are complemented, the black colorant
+    // doesn't take part in the blending (it is taken from the backdrop, or from the source)
+    return PDFRGB{ 1.0f - c, 1.0f - m, 1.0f - y };
 }
 
 PDFCMYK PDFBlendFunction::nonseparable_rgb2cmyk(PDFRGB rgb, PDFColorComponent K)
@@ -512,18 +513,7 @@ PDFCMYK PDFBlendFunction::nonseparable_rgb2cmyk(PDFRGB rgb, PDFColorComponent K)
     const PDFColorComponent b = qBound<PDFColorComponent>(0.0f, rgb[2], 1.0f);
     const PDFColorComponent k = qBound<PDFColorComponent>(0.0f, K, 1.0f);
 
-    if (k >= 0.99999f)
-    {
-        return PDFCMYK{ 0.0f, 0.0f, 0.0f, 1.0f };
-    }
-
-    const PDFColorComponent denominator = 1.0f - k;
-    return PDFCMYK{
-        qBound<PDFColorComponent>(0.0f, 1.0f - r / denominator, 1.0f),
-        qBound<PDFColorComponent>(0.0f, 1.0f - g / denominator, 1.0f),
-        qBound<PDFColorComponent>(0.0f, 1.0f - b / denominator, 1.0f),
-        k
-    };
+    return PDFCMYK{ 1.0f - r, 1.0f - g, 1.0f - b, k };
 }
 
 PDFColorComponent PDFBlendFunction::nonseparable_Lum(PDFRGB rgb)
@@ -568,6 +558,7 @@ PDFRGB PDFBlendFunction::nonseparable_SetSat(PDFRGB C, PDFColorComponent s)
     {
         *it_mid = (*it_mid - *it_min) * s / (*it_max - *it_min);
         *it_max = s;
+        *it_min = 0.0f;
         result = C;
     }
     else
