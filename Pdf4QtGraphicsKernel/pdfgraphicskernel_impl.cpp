@@ -70,18 +70,20 @@ public:
 
 private:
     static constexpr float EPSILON = 0.000001f;    ///< Smallest divisor
+    static constexpr float ROUNDING = 1.0f / 262144.0f; ///< 32 units of the last place of 1, \sa removeRounding
+    static constexpr float GRAY = 1.0f / 65536.0f;      ///< Saturation of a gray, one step of 16 bits, \sa getSaturationFactor
     static constexpr int ROW_MASK = ~15;           ///< A multiple of 16 pixels, then the compilers add no loop for the rest
     static constexpr int BLOCK_SIZE = 64;          ///< Pixels of a row computed in more steps
 
 #if !defined(NDEBUG)
-    /// The first pixel of a row and the size of a pixel
+    /// The first pixel of a row and the size of a pixel, which can have more values
     struct Row
     {
-        Row(const float* data);
-        Row(const int* data);
-        Row(const unsigned int* data);
-        Row(const unsigned short* data);
-        Row(const unsigned char* data);
+        Row(const float* data, int valueCount = 1);
+        Row(const int* data, int valueCount = 1);
+        Row(const unsigned int* data, int valueCount = 1);
+        Row(const unsigned short* data, int valueCount = 1);
+        Row(const unsigned char* data, int valueCount = 1);
 
         const char* m_begin;
         int m_pixelSize;
@@ -99,7 +101,9 @@ private:
     static int toInteger(float value, float maximum);
     static float getLuminosity(float r, float g, float b);
     static float getSaturation(float r, float g, float b);
+    static float getSaturationFactor(float required, float saturation);
     static float getClip(float luminosity, float dr, float dg, float db);
+    static float removeRounding(float value, float ab);
     static float modeMultiply(float pb, float ab, float cs);
     static float modeScreen(float pb, float ab, float cs);
     static float modeOverlay(float pb, float ab, float cs);
@@ -175,6 +179,8 @@ private:
     static void convertFromUInt16(float* PDF4QT_RESTRICT target, const unsigned short* PDF4QT_RESTRICT source, float scale, float offset, int count);
     static void extractFromUInt8(float* PDF4QT_RESTRICT target, const unsigned char* PDF4QT_RESTRICT source, int stride, float scale, float offset, int count);
     static void extractFromUInt16(float* PDF4QT_RESTRICT target, const unsigned short* PDF4QT_RESTRICT source, int stride, float scale, float offset, int count);
+    static void interleave(float* PDF4QT_RESTRICT target, const float* const* sources, int sourceCount, float scale, int count);
+    static void deinterleave(float* const* targets, int targetCount, const float* PDF4QT_RESTRICT source, float scale, int count);
     static void convertToUInt8(unsigned char* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, int count);
     static void convertToUInt16(unsigned short* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, int count);
     static void packArgb32(unsigned int* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT red, const float* PDF4QT_RESTRICT green, const float* PDF4QT_RESTRICT blue, const float* PDF4QT_RESTRICT alpha, int count);
@@ -192,33 +198,33 @@ private:
 };
 
 #if !defined(NDEBUG)
-PDF4QT_KERNEL_CLASS::Row::Row(const float* data) :
+PDF4QT_KERNEL_CLASS::Row::Row(const float* data, int valueCount) :
     m_begin(reinterpret_cast<const char*>(data)),
-    m_pixelSize(static_cast<int>(sizeof(*data)))
+    m_pixelSize(valueCount * static_cast<int>(sizeof(*data)))
 {
 }
 
-PDF4QT_KERNEL_CLASS::Row::Row(const int* data) :
+PDF4QT_KERNEL_CLASS::Row::Row(const int* data, int valueCount) :
     m_begin(reinterpret_cast<const char*>(data)),
-    m_pixelSize(static_cast<int>(sizeof(*data)))
+    m_pixelSize(valueCount * static_cast<int>(sizeof(*data)))
 {
 }
 
-PDF4QT_KERNEL_CLASS::Row::Row(const unsigned int* data) :
+PDF4QT_KERNEL_CLASS::Row::Row(const unsigned int* data, int valueCount) :
     m_begin(reinterpret_cast<const char*>(data)),
-    m_pixelSize(static_cast<int>(sizeof(*data)))
+    m_pixelSize(valueCount * static_cast<int>(sizeof(*data)))
 {
 }
 
-PDF4QT_KERNEL_CLASS::Row::Row(const unsigned short* data) :
+PDF4QT_KERNEL_CLASS::Row::Row(const unsigned short* data, int valueCount) :
     m_begin(reinterpret_cast<const char*>(data)),
-    m_pixelSize(static_cast<int>(sizeof(*data)))
+    m_pixelSize(valueCount * static_cast<int>(sizeof(*data)))
 {
 }
 
-PDF4QT_KERNEL_CLASS::Row::Row(const unsigned char* data) :
+PDF4QT_KERNEL_CLASS::Row::Row(const unsigned char* data, int valueCount) :
     m_begin(reinterpret_cast<const char*>(data)),
-    m_pixelSize(static_cast<int>(sizeof(*data)))
+    m_pixelSize(valueCount * static_cast<int>(sizeof(*data)))
 {
 }
 
@@ -287,6 +293,15 @@ PDF4QT_KERNEL_INLINE float PDF4QT_KERNEL_CLASS::getSaturation(float r, float g, 
     return max(max(r, g), b) - min(min(r, g), b);
 }
 
+// The number that changes the given saturation to the required one in SetSat. The components of a gray differ by rounding,
+// and a division by this difference would make a color of it. So a saturation up to GRAY gives 0, as of a gray, and from
+// 2 * GRAY the number is exact.
+PDF4QT_KERNEL_INLINE float PDF4QT_KERNEL_CLASS::getSaturationFactor(float required, float saturation)
+{
+    const float weight = min(max(saturation - GRAY, 0.0f) * (1.0f / GRAY), 1.0f);
+    return required * weight / max(saturation, GRAY);
+}
+
 // ClipColor in the function SetLum: dr, dg, db are the distances of the color from its luminosity, which will be the
 // given one. Returns the number they have to be multiplied by, so that no component is under 0 or over 1. The limits
 // are the same for the complements.
@@ -327,14 +342,23 @@ PDF4QT_KERNEL_INLINE float PDF4QT_KERNEL_CLASS::modeLighten(float pb, float ab, 
     return max(pb, ab * cs);
 }
 
+// The part of the backdrop that ColorDodge and ColorBurn divide by a number down to EPSILON: a value of a few units of the
+// last place of ab, which is only the rounding of the alpha and of the color of a full backdrop, must be 0, or it would be
+// magnified to a visible color. A value under ab * ROUNDING is 0, from 2 * ab * ROUNDING (a half of a step of 16 bits) it
+// is exact.
+PDF4QT_KERNEL_INLINE float PDF4QT_KERNEL_CLASS::removeRounding(float value, float ab)
+{
+    return max(min(2.0f * (value - ab * ROUNDING), value), 0.0f);
+}
+
 PDF4QT_KERNEL_INLINE float PDF4QT_KERNEL_CLASS::modeColorDodge(float pb, float ab, float cs)
 {
-    return min(pb / max(1.0f - cs, EPSILON), ab);
+    return min(removeRounding(pb, ab) / max(1.0f - cs, EPSILON), ab);
 }
 
 PDF4QT_KERNEL_INLINE float PDF4QT_KERNEL_CLASS::modeColorBurn(float pb, float ab, float cs)
 {
-    return max(ab - (ab - pb) / max(cs, EPSILON), 0.0f);
+    return max(ab - removeRounding(ab - pb, ab) / max(cs, EPSILON), 0.0f);
 }
 
 PDF4QT_KERNEL_INLINE float PDF4QT_KERNEL_CLASS::modeHardLight(float pb, float ab, float cs)
@@ -911,7 +935,7 @@ void PDF4QT_KERNEL_CLASS::blendHue(float* PDF4QT_RESTRICT red, float* PDF4QT_RES
         const float sg = sourceGreen[i];
         const float sb = sourceBlue[i];
         const float lowest = min(min(sr, sg), sb);
-        const float factor = getSaturation(br, bg, bb) / max(getSaturation(sr, sg, sb), EPSILON);
+        const float factor = getSaturationFactor(getSaturation(br, bg, bb), getSaturation(sr, sg, sb));
         const float cr = (sr - lowest) * factor;
         const float cg = (sg - lowest) * factor;
         const float cb = (sb - lowest) * factor;
@@ -939,7 +963,7 @@ void PDF4QT_KERNEL_CLASS::blendHueConstant(float* PDF4QT_RESTRICT red, float* PD
         const float bg = backdropGreen[i] / divisor;
         const float bb = backdropBlue[i] / divisor;
         const float lowest = min(min(sourceRed, sourceGreen), sourceBlue);
-        const float factor = getSaturation(br, bg, bb) / max(getSaturation(sourceRed, sourceGreen, sourceBlue), EPSILON);
+        const float factor = getSaturationFactor(getSaturation(br, bg, bb), getSaturation(sourceRed, sourceGreen, sourceBlue));
         const float cr = (sourceRed - lowest) * factor;
         const float cg = (sourceGreen - lowest) * factor;
         const float cb = (sourceBlue - lowest) * factor;
@@ -970,7 +994,7 @@ void PDF4QT_KERNEL_CLASS::blendSaturation(float* PDF4QT_RESTRICT red, float* PDF
         const float sg = sourceGreen[i];
         const float sb = sourceBlue[i];
         const float lowest = min(min(br, bg), bb);
-        const float factor = getSaturation(sr, sg, sb) / max(getSaturation(br, bg, bb), EPSILON);
+        const float factor = getSaturationFactor(getSaturation(sr, sg, sb), getSaturation(br, bg, bb));
         const float cr = (br - lowest) * factor;
         const float cg = (bg - lowest) * factor;
         const float cb = (bb - lowest) * factor;
@@ -998,7 +1022,7 @@ void PDF4QT_KERNEL_CLASS::blendSaturationConstant(float* PDF4QT_RESTRICT red, fl
         const float bg = backdropGreen[i] / divisor;
         const float bb = backdropBlue[i] / divisor;
         const float lowest = min(min(br, bg), bb);
-        const float factor = getSaturation(sourceRed, sourceGreen, sourceBlue) / max(getSaturation(br, bg, bb), EPSILON);
+        const float factor = getSaturationFactor(getSaturation(sourceRed, sourceGreen, sourceBlue), getSaturation(br, bg, bb));
         const float cr = (br - lowest) * factor;
         const float cg = (bg - lowest) * factor;
         const float cb = (bb - lowest) * factor;
@@ -1168,6 +1192,98 @@ void PDF4QT_KERNEL_CLASS::extractFromUInt16(float* PDF4QT_RESTRICT target, const
     }
 }
 
+void PDF4QT_KERNEL_CLASS::interleave(float* PDF4QT_RESTRICT target, const float* const* sources, int sourceCount, float scale, int count)
+{
+    const int end = count & ROW_MASK;
+    if (sourceCount == 3)
+    {
+        const float* PDF4QT_RESTRICT source0 = sources[0];
+        const float* PDF4QT_RESTRICT source1 = sources[1];
+        const float* PDF4QT_RESTRICT source2 = sources[2];
+        PDF4QT_CHECK_ROWS(1, Row(target, 3), source0, source1, source2);
+        for (int i = 0; i < end; ++i) // NOT VECTORIZED: the writes are interleaved
+        {
+            target[3 * i] = source0[i] * scale;
+            target[3 * i + 1] = source1[i] * scale;
+            target[3 * i + 2] = source2[i] * scale;
+        }
+        return;
+    }
+
+    if (sourceCount == 4)
+    {
+        const float* PDF4QT_RESTRICT source0 = sources[0];
+        const float* PDF4QT_RESTRICT source1 = sources[1];
+        const float* PDF4QT_RESTRICT source2 = sources[2];
+        const float* PDF4QT_RESTRICT source3 = sources[3];
+        PDF4QT_CHECK_ROWS(1, Row(target, 4), source0, source1, source2, source3);
+        for (int i = 0; i < end; ++i) // NOT VECTORIZED: the writes are interleaved
+        {
+            target[4 * i] = source0[i] * scale;
+            target[4 * i + 1] = source1[i] * scale;
+            target[4 * i + 2] = source2[i] * scale;
+            target[4 * i + 3] = source3[i] * scale;
+        }
+        return;
+    }
+
+    for (int j = 0; j < sourceCount; ++j) // NOT VECTORIZED: a loop over the rows
+    {
+        const float* PDF4QT_RESTRICT source = sources[j];
+        PDF4QT_CHECK_ROWS(1, Row(target, sourceCount), source);
+        for (int i = 0; i < end; ++i) // NOT VECTORIZED: the writes are interleaved
+        {
+            target[i * sourceCount + j] = source[i] * scale;
+        }
+    }
+}
+
+void PDF4QT_KERNEL_CLASS::deinterleave(float* const* targets, int targetCount, const float* PDF4QT_RESTRICT source, float scale, int count)
+{
+    const int end = count & ROW_MASK;
+    if (targetCount == 3)
+    {
+        float* PDF4QT_RESTRICT target0 = targets[0];
+        float* PDF4QT_RESTRICT target1 = targets[1];
+        float* PDF4QT_RESTRICT target2 = targets[2];
+        PDF4QT_CHECK_ROWS(3, target0, target1, target2, Row(source, 3));
+        for (int i = 0; i < end; ++i) // NOT VECTORIZED: the reads are interleaved
+        {
+            target0[i] = source[3 * i] * scale;
+            target1[i] = source[3 * i + 1] * scale;
+            target2[i] = source[3 * i + 2] * scale;
+        }
+        return;
+    }
+
+    if (targetCount == 4)
+    {
+        float* PDF4QT_RESTRICT target0 = targets[0];
+        float* PDF4QT_RESTRICT target1 = targets[1];
+        float* PDF4QT_RESTRICT target2 = targets[2];
+        float* PDF4QT_RESTRICT target3 = targets[3];
+        PDF4QT_CHECK_ROWS(4, target0, target1, target2, target3, Row(source, 4));
+        for (int i = 0; i < end; ++i) // NOT VECTORIZED: the reads are interleaved
+        {
+            target0[i] = source[4 * i] * scale;
+            target1[i] = source[4 * i + 1] * scale;
+            target2[i] = source[4 * i + 2] * scale;
+            target3[i] = source[4 * i + 3] * scale;
+        }
+        return;
+    }
+
+    for (int j = 0; j < targetCount; ++j) // NOT VECTORIZED: a loop over the rows
+    {
+        float* PDF4QT_RESTRICT target = targets[j];
+        PDF4QT_CHECK_ROWS(1, target, Row(source, targetCount));
+        for (int i = 0; i < end; ++i) // NOT VECTORIZED: the reads are interleaved
+        {
+            target[i] = source[i * targetCount + j] * scale;
+        }
+    }
+}
+
 void PDF4QT_KERNEL_CLASS::convertToUInt8(unsigned char* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, int count)
 {
     PDF4QT_CHECK_ROWS(1, target, source);
@@ -1204,7 +1320,7 @@ void PDF4QT_KERNEL_CLASS::packArgb32(unsigned int* PDF4QT_RESTRICT target, const
 
 void PDF4QT_KERNEL_CLASS::packRgba64(unsigned short* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT red, const float* PDF4QT_RESTRICT green, const float* PDF4QT_RESTRICT blue, const float* PDF4QT_RESTRICT alpha, int count)
 {
-    PDF4QT_CHECK_ROWS(1, target, red, green, blue, alpha);
+    PDF4QT_CHECK_ROWS(1, Row(target, 4), red, green, blue, alpha);
     const int end = count & ROW_MASK;
     for (int start = 0; start < end; start += BLOCK_SIZE) // NOT VECTORIZED: a loop over the blocks
     {
@@ -1236,7 +1352,7 @@ void PDF4QT_KERNEL_CLASS::packRgba64(unsigned short* PDF4QT_RESTRICT target, con
 
 void PDF4QT_KERNEL_CLASS::reduceHalf(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT upper, const float* PDF4QT_RESTRICT lower, int count)
 {
-    PDF4QT_CHECK_ROWS(1, target, upper, lower);
+    PDF4QT_CHECK_ROWS(1, target, Row(upper, 2), Row(lower, 2));
     const int end = count & ROW_MASK;
     for (int start = 0; start < end; start += BLOCK_SIZE) // NOT VECTORIZED: a loop over the blocks
     {
@@ -1486,6 +1602,8 @@ constinit const PDFGraphicsKernelTable PDF4QT_KERNEL_CLASS::s_table =
     .convertFromUInt16 = convertFromUInt16,
     .extractFromUInt8 = extractFromUInt8,
     .extractFromUInt16 = extractFromUInt16,
+    .interleave = interleave,
+    .deinterleave = deinterleave,
     .convertToUInt8 = convertToUInt8,
     .convertToUInt16 = convertToUInt16,
     .packArgb32 = packArgb32,

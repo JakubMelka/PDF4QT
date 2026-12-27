@@ -1,0 +1,60 @@
+Listing for graphics_kernel_code.py --self-test, dumpbin /disasm
+
+?wrong0@PDFGraphicsKernelAvx2@pdf@@CAXXZ (private: static void __cdecl pdf::PDFGraphicsKernelAvx2::wrong0(void)):
+  0000000000000000: 62 F2 F5 28 40 C2  vpmullq     ymm0,ymm1,ymm2
+  0000000000000006: C3                 ret
+
+?wrong1@PDFGraphicsKernelAvx2@pdf@@CAXXZ (private: static void __cdecl pdf::PDFGraphicsKernelAvx2::wrong1(void)):
+  0000000000000000: 62 F1 74 28 58 C2  vaddps      ymm0,ymm1,ymm2
+  0000000000000006: C3                 ret
+
+?wrong2@PDFGraphicsKernelAvx2@pdf@@CAXXZ (private: static void __cdecl pdf::PDFGraphicsKernelAvx2::wrong2(void)):
+  0000000000000000: C5 FB 92 C8        kmovd       k1,eax
+  0000000000000004: C3                 ret
+
+?wrong3@PDFGraphicsKernelAvx2@pdf@@CAXXZ (private: static void __cdecl pdf::PDFGraphicsKernelAvx2::wrong3(void)):
+  0000000000000000: C4 E2 75 50 C2     vpdpbusd    ymm0,ymm1,ymm2
+  0000000000000005: C3                 ret
+
+?wrong4@PDFGraphicsKernelAvx2@pdf@@CAXXZ (private: static void __cdecl pdf::PDFGraphicsKernelAvx2::wrong4(void)):
+  0000000000000000: C4 E2 75 DC C2     vaesenc     ymm0,ymm1,ymm2
+  0000000000000005: C3                 ret
+
+?right5@PDFGraphicsKernelAvx2@pdf@@CAXXZ (private: static void __cdecl pdf::PDFGraphicsKernelAvx2::right5(void)):
+  0000000000000000: C5 F4 59 C2        vmulps      ymm0,ymm1,ymm2
+  0000000000000004: C3                 ret
+
+?right6@PDFGraphicsKernelAvx2@pdf@@CAXXZ (private: static void __cdecl pdf::PDFGraphicsKernelAvx2::right6(void)):
+  0000000000000000: C4 E2 7D 13 C1     vcvtph2ps   ymm0,xmm1
+  0000000000000005: C3                 ret
+
+?wrong7@PDFGraphicsKernelAvx512@pdf@@CAXXZ (private: static void __cdecl pdf::PDFGraphicsKernelAvx512::wrong7(void)):
+  0000000000000000: 62 92 75 48 50 0C  vpdpbusd    zmm1,zmm1,zmmword ptr [r9+r10*4]
+                    91
+  0000000000000007: C3                 ret
+
+?wrong8@PDFGraphicsKernelAvx512@pdf@@CAXXZ (private: static void __cdecl pdf::PDFGraphicsKernelAvx512::wrong8(void)):
+  0000000000000000: 62 F2 75 48 8D C1  vpermb      zmm0,zmm1,zmm1
+  0000000000000006: C3                 ret
+
+?right9@PDFGraphicsKernelAvx512@pdf@@CAXXZ (private: static void __cdecl pdf::PDFGraphicsKernelAvx512::right9(void)):
+  0000000000000000: 62 F1 74 48 59 C2  vmulps      zmm0,zmm1,zmm2
+  0000000000000006: C3                 ret
+
+?wrong10@PDFGraphicsKernelSse2@pdf@@CAXXZ (private: static void __cdecl pdf::PDFGraphicsKernelSse2::wrong10(void)):
+  0000000000000000: 66 0F 38 DC C9     aesenc      xmm1,xmm1
+  0000000000000005: C3                 ret
+
+?wrong11@PDFGraphicsKernelSse2@pdf@@CAXXZ (private: static void __cdecl pdf::PDFGraphicsKernelSse2::wrong11(void)):
+  0000000000000000: 66 0F 3A 44 C9 01  pclmulqdq   xmm1,xmm1,1
+  0000000000000006: C3                 ret
+
+?wrong12@PDFGraphicsKernelSse2@pdf@@CAXXZ (private: static void __cdecl pdf::PDFGraphicsKernelSse2::wrong12(void)):
+  0000000000000000: 66 43 0F 38 2A 04  movntdqa    xmm0,xmmword ptr [r11+r9*4]
+                    8B
+  0000000000000007: C3                 ret
+
+?right13@PDFGraphicsKernelSse2@pdf@@CAXXZ (private: static void __cdecl pdf::PDFGraphicsKernelSse2::right13(void)):
+  0000000000000000: 0F 59 C1           mulps       xmm0,xmm1
+  0000000000000003: C3                 ret
+

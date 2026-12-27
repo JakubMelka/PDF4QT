@@ -140,11 +140,12 @@ struct PDFGraphicsKernelTable
     /// target = target * source
     void (*multiplyBy)(float* target, const float* source, int count);
 
-    /// target = first + second - first * second. Union of shapes and of alphas (0 to 1): the alpha of the backdrop
-    /// ab from the alpha of the group a and of its initial backdrop a0.
+    /// target = first + second - first * second, computed as (1 - second) * first + second. Union of shapes and of alphas
+    /// (0 to 1). The alpha of the backdrop: first = a0 (initial backdrop), second = a (group). In this order it is rounded
+    /// as its color times alpha in \p over, so a full plane is exactly full; in the other one it differs by rounding.
     void (*unite)(float* target, const float* first, const float* second, int count);
 
-    /// target = target + source - target * source
+    /// target = target + source - target * source, rounded as \p accumulatePremultiplied with keep = source
     void (*uniteWith)(float* target, const float* source, int count);
 
     /// target = 1 - source. Additive values to tints and back.
@@ -196,7 +197,8 @@ struct PDFGraphicsKernelTable
     void (*mixConstant)(float* target, const float* firstWeight, float first, const float* secondWeight, float second, int count);
 
     /// target = source / max(alpha, 0.000001) limited to 0 ... 1. The color of a group from the color times alpha;
-    /// 0 for the alpha 0.
+    /// 0 for the alpha 0. An image with /Matte m (its samples are c' = m + alpha * (c - m)) has the color
+    /// unpremultiply(overConstant(c', alpha, -m), alpha).
     void (*unpremultiply)(float* target, const float* source, const float* alpha, int count);
 
     using BlendFunction = void (*)(float* result, const float* backdrop, const float* backdropAlpha, const float* source, int count);
@@ -204,7 +206,8 @@ struct PDFGraphicsKernelTable
 
     /// S for a separable blend mode, [PDFGraphicsKernelPlane][PDFGraphicsKernelBlendMode]: result = S, backdrop = Pb,
     /// backdropAlpha = ab, source = Cs. In a plane of tints the blend function gets the complements and its result is
-    /// complemented, so S is a tint too.
+    /// complemented, so S is a tint too. ColorDodge and ColorBurn take a backdrop closer than 0.000004 to 0 or 1 as 0 or 1,
+    /// else a small source would magnify its rounding.
     BlendFunction blend[static_cast<int>(PDFGraphicsKernelPlane::Count)][static_cast<int>(PDFGraphicsKernelBlendMode::Count)];
     BlendConstantFunction blendConstant[static_cast<int>(PDFGraphicsKernelPlane::Count)][static_cast<int>(PDFGraphicsKernelBlendMode::Count)];
 
@@ -218,7 +221,8 @@ struct PDFGraphicsKernelTable
     /// S for a nonseparable blend mode, [PDFGraphicsKernelNonseparableBlendMode], the same rows for each of the three
     /// components. The functions are the same for red, green, blue and for their complements, so C, M and Y are passed
     /// as they are. K of CMYK and a gray plane: \p over with Pb, ab and Cs for Hue, Saturation and Color, S = Cs for
-    /// Luminosity.
+    /// Luminosity. In Hue and Saturation, a color whose components differ by 0.000015 or less (one step of 16 bits) is a
+    /// gray, else the rounding of a gray would become a color.
     BlendNonseparableFunction blendNonseparable[static_cast<int>(PDFGraphicsKernelNonseparableBlendMode::Count)];
     BlendNonseparableConstantFunction blendNonseparableConstant[static_cast<int>(PDFGraphicsKernelNonseparableBlendMode::Count)];
 
@@ -235,6 +239,13 @@ struct PDFGraphicsKernelTable
     /// points to the component of the first pixel and is not aligned.
     void (*extractFromUInt8)(float* target, const unsigned char* source, int stride, float scale, float offset, int count);
     void (*extractFromUInt16)(float* target, const unsigned short* source, int stride, float scale, float offset, int count);
+
+    /// Pixels with interleaved floats for LittleCMS (TYPE_RGB_FLT, TYPE_CMYK_FLT, ...), from separate rows and back:
+    /// target[i * sourceCount + j] = sources[j][i] * scale, targets[j][i] = source[i * targetCount + j] * scale.
+    /// The row of the pixels has count * number of components values and is aligned. Three and four components are the
+    /// fastest. LittleCMS has the inks in percents (scale 100 and 0.01) and the others in 0 to 1.
+    void (*interleave)(float* target, const float* const* sources, int sourceCount, float scale, int count);
+    void (*deinterleave)(float* const* targets, int targetCount, const float* source, float scale, int count);
 
     /// target = source * 255 or 65535 rounded to the nearest number, a half up; the source is limited to 0 ... 1, not a
     /// number gives 0
@@ -311,6 +322,9 @@ public:
 
     /// Kernels of a set; nullptr, when the set is not built or this processor does not have it
     PDF4QTGRAPHICSKERNELSHARED_EXPORT static const PDFGraphicsKernelTable* getTable(PDFGraphicsKernelSet set);
+
+    /// The same for a processor with the given sets (bits 1 << set)
+    PDF4QTGRAPHICSKERNELSHARED_EXPORT static const PDFGraphicsKernelTable* getTable(PDFGraphicsKernelSet set, unsigned int supportedSets);
 
     /// Name of a set: scalar, default, sse2, avx2, avx512, neon
     PDF4QTGRAPHICSKERNELSHARED_EXPORT static const char* getName(PDFGraphicsKernelSet set);

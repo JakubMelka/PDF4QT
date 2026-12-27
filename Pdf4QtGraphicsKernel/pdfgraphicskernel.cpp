@@ -141,8 +141,13 @@ PDFGraphicsKernelSelection PDFGraphicsKernel::getSelection()
 
 const PDFGraphicsKernelTable* PDFGraphicsKernel::getTable(PDFGraphicsKernelSet set)
 {
+    return getTable(set, getSupportedSets());
+}
+
+const PDFGraphicsKernelTable* PDFGraphicsKernel::getTable(PDFGraphicsKernelSet set, unsigned int supportedSets)
+{
     if (set < PDFGraphicsKernelSet::Scalar || set >= PDFGraphicsKernelSet::Count ||
-        !PDFGraphicsKernelHelper::hasBits(getSupportedSets(), PDFGraphicsKernelHelper::getBit(set)))
+        !PDFGraphicsKernelHelper::hasBits(supportedSets, PDFGraphicsKernelHelper::getBit(set)))
     {
         return nullptr;
     }

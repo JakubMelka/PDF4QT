@@ -47,6 +47,13 @@
 #include <random>
 #include <vector>
 
+#if defined(Q_OS_WIN)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 using namespace pdf;
 
 /// Aligned memory with its exact size (an access behind it is found by ASan)
@@ -99,10 +106,8 @@ public:
                std::memcmp(data() + m_size, reference.m_row.data(), BORDER * sizeof(T)) == 0;
     }
 
-    bool isEqual(const TestTarget<T>& other) const
-    {
-        return m_row.size() == other.m_row.size() && std::memcmp(m_row.data(), other.m_row.data(), m_row.size() * sizeof(T)) == 0;
-    }
+    /// The row with its borders
+    QByteArrayView getBytes() const { return QByteArrayView(reinterpret_cast<const char*>(m_row.data()), qsizetype(m_row.size() * sizeof(T))); }
 
 private:
     static constexpr size_t BORDER = 64 / sizeof(T);
@@ -126,6 +131,7 @@ struct TestData
     static constexpr int IMAGE_WIDTH = 37;
     static constexpr int IMAGE_HEIGHT = 11;
     static constexpr int TABLE_SIZE = 33;
+    static constexpr int MAXIMUM_COMPONENTS = 5;
 
     TestData(int count, TestValues values, unsigned int seed);
 
@@ -150,13 +156,34 @@ struct TestData
     TestRow<int> row;
     TestRow<int> index;                             ///< Pixel of the image, its right and lower neighbors exist
     TestRow<float> table;
+    int componentCount;                             ///< Components of the interleaved pixels, 1 to MAXIMUM_COMPONENTS by the seed
+    TestRow<float> interleaved;                     ///< componentCount * count
 
     std::array<TestTarget<float>, 3> target;        ///< Starts as the backdrop
     TestTarget<int> targetIntegers;                 ///< Starts as the column
     TestTarget<unsigned char> targetBytes;
     TestTarget<unsigned short> targetShorts;        ///< 4 * count
     TestTarget<unsigned int> targetPixels;
+    TestTarget<float> targetInterleaved;            ///< componentCount * count
+    std::array<TestTarget<float>, MAXIMUM_COMPONENTS> targetComponents;
     float sum = 0.0f;
+
+    /// Calls the function for every output
+    template<typename Function>
+    void forEachTarget(Function function) const
+    {
+        std::for_each(target.begin(), target.end(), function);
+        std::for_each(targetComponents.begin(), targetComponents.end(), function);
+        function(targetIntegers);
+        function(targetBytes);
+        function(targetShorts);
+        function(targetPixels);
+        function(targetInterleaved);
+    }
+
+    /// Hash of all outputs with the memory around them
+    QByteArray getDigest() const;
+    bool isBorderIntact() const;
 };
 
 TestData::TestData(int count, TestValues values, unsigned int seed) :
@@ -169,10 +196,13 @@ TestData::TestData(int count, TestValues values, unsigned int seed) :
     row(count),
     index(count),
     table(TABLE_SIZE),
+    componentCount(1 + static_cast<int>(seed % MAXIMUM_COMPONENTS)),
+    interleaved(componentCount * count),
     targetIntegers(count),
     targetBytes(count),
     targetShorts(4 * count),
-    targetPixels(count)
+    targetPixels(count),
+    targetInterleaved(componentCount * count)
 {
     static constexpr float LIMITS[] = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f };
     static constexpr float CLOSE[] = { 0.0f, 1.0f, 1.0e-30f, 1.0e-7f, 9.0e-7f, 1.1e-6f, 0.24999999f, 0.25000003f, 0.49999997f, 0.50000006f, 0.9999989f, 0.99999994f };
@@ -204,6 +234,10 @@ TestData::TestData(int count, TestValues values, unsigned int seed) :
         source[i] = TestRow<float>(count);
         backdrop[i] = TestRow<float>(count);
         target[i] = TestTarget<float>(count);
+    }
+    for (TestTarget<float>& current : targetComponents)
+    {
+        current = TestTarget<float>(count);
     }
     for (TestRow<float>& current : mask)
     {
@@ -250,6 +284,10 @@ TestData::TestData(int count, TestValues values, unsigned int seed) :
         bytes[i] = static_cast<unsigned char>(generator());
         shorts[i] = static_cast<unsigned short>(generator());
     }
+    for (size_t i = 0; i < interleaved.size(); ++i)
+    {
+        interleaved[i] = getValue(static_cast<int>(i % 7));
+    }
     for (size_t i = 0; i < image.size(); ++i)
     {
         image[i] = static_cast<float>(generator() % 65) / 64.0f;
@@ -264,17 +302,28 @@ TestData::TestData(int count, TestValues values, unsigned int seed) :
 
 void TestData::resetTargets()
 {
+    forEachTarget([](const auto& current) { current.clear(); });
     for (int j = 0; j < 3; ++j)
     {
-        target[j].clear();
         std::copy_n(backdrop[j].data(), count, target[j].data());
     }
-    targetIntegers.clear();
     std::copy_n(column.data(), count, targetIntegers.data());
-    targetBytes.clear();
-    targetShorts.clear();
-    targetPixels.clear();
     sum = 0.0f;
+}
+
+QByteArray TestData::getDigest() const
+{
+    QCryptographicHash hash(QCryptographicHash::Sha1);
+    forEachTarget([&hash](const auto& current) { hash.addData(current.getBytes()); });
+    hash.addData(QByteArrayView(reinterpret_cast<const char*>(&sum), sizeof(sum)));
+    return hash.result();
+}
+
+bool TestData::isBorderIntact() const
+{
+    bool isIntact = true;
+    forEachTarget([&isIntact](const auto& current) { isIntact = isIntact && current.isBorderIntact(); });
+    return isIntact;
 }
 
 /// The definitions of ISO 32000-2, 11.3.5, for additive values
@@ -441,7 +490,7 @@ public:
 /// One function of the table
 struct TestKernel
 {
-    using Result = std::array<double, 4>;
+    using Result = std::array<double, 5>;
 
     std::string name;
     std::function<void(const PDFGraphicsKernelTable& table, TestData& data)> run;
@@ -476,6 +525,14 @@ private slots:
     void closeValuesAreFinite();
     void coverageZero_data();
     void coverageZero();
+    void fullBackdrop_data();
+    void fullBackdrop();
+    void grayStaysGray_data();
+    void grayStaysGray();
+    void smallDivisors_data();
+    void smallDivisors();
+    void unions_data();
+    void unions();
     void nonseparableBlendExample_data();
     void nonseparableBlendExample();
     void recipes_data();
@@ -488,6 +545,7 @@ private slots:
     void imagePositions();
     void sums_data();
     void sums();
+    void detection();
     void setsOfProcessor_data();
     void setsOfProcessor();
     void selection_data();
@@ -569,8 +627,8 @@ std::vector<TestKernel> GraphicsKernelTest::createKernels()
         [](const Data& d, int i) { return d.alpha[i] > 0.0f ? double(d.backdrop[1][i]) / d.alpha[i] : 0.0; });
 
     // Blend modes
-    static const char* const PLANES[] = { "Additive", "Tint" };
-    static const char* const MODES[] = { "Multiply", "Screen", "Overlay", "Darken", "Lighten", "ColorDodge", "ColorBurn", "HardLight", "SoftLight", "Difference", "Exclusion" };
+    static const char* const PLANE_NAMES[] = { "Additive", "Tint" };
+    static const char* const MODE_NAMES[] = { "Multiply", "Screen", "Overlay", "Darken", "Lighten", "ColorDodge", "ColorBurn", "HardLight", "SoftLight", "Difference", "Exclusion" };
     static const char* const NONSEPARABLE_MODES[] = { "Hue", "Saturation", "Color", "Luminosity" };
     for (int plane = 0; plane < int(PDFGraphicsKernelPlane::Count); ++plane)
     {
@@ -580,7 +638,7 @@ std::vector<TestKernel> GraphicsKernelTest::createKernels()
             {
                 return { TestSpecification::getSourceColor(PDFGraphicsKernelPlane(plane), PDFGraphicsKernelBlendMode(mode), d.backdrop[1][i], d.alpha[i], cs), d.target[1][i], d.target[2][i], 0.0 };
             };
-            const std::string name = std::string("blend") + PLANES[plane] + MODES[mode];
+            const std::string name = std::string("blend") + PLANE_NAMES[plane] + MODE_NAMES[mode];
             kernels.push_back({ name,
                 [plane, mode](const Table& t, Data& d) { t.blend[plane][mode](d.target[0].data(), d.backdrop[1].data(), d.alpha.data(), d.source[0].data(), d.count); },
                 [getExpected](const Data& d, int i) { return getExpected(d, i, d.source[0][i]); }, getFloats, 5.0e-6 });
@@ -624,6 +682,43 @@ std::vector<TestKernel> GraphicsKernelTest::createKernels()
         [](const Data& d, int i) { return d.bytes[i * Data::STRIDE] / 255.0; });
     add("extractFromUInt16", [](const Table& t, Data& d) { t.extractFromUInt16(d.target[0].data(), d.shorts.data(), Data::STRIDE, -1.0f / 65535.0f, 1.0f, d.count); },
         [](const Data& d, int i) { return 1.0 - d.shorts[i * Data::STRIDE] / 65535.0; });
+
+    kernels.push_back({ "interleave", [](const Table& t, Data& d)
+        {
+            const float* const sources[] = { d.source[0].data(), d.source[1].data(), d.source[2].data(), d.mask[0].data(), d.mask[1].data() };
+            t.interleave(d.targetInterleaved.data(), sources, d.componentCount, 100.0f, d.count);
+        },
+        [](const Data& d, int i) -> Result
+        {
+            const std::array<float, Data::MAXIMUM_COMPONENTS> values = { d.source[0][i], d.source[1][i], d.source[2][i], d.mask[0][i], d.mask[1][i] };
+            Result result = { };
+            std::transform(values.begin(), values.begin() + d.componentCount, result.begin(), [](float value) { return 100.0 * value; });
+            return result;
+        },
+        [](const Data& d, int i) -> Result
+        {
+            Result result = { };
+            std::copy_n(d.targetInterleaved.data() + i * d.componentCount, d.componentCount, result.begin());
+            return result;
+        }, 1.0e-5 });
+    kernels.push_back({ "deinterleave", [](const Table& t, Data& d)
+        {
+            std::array<float*, Data::MAXIMUM_COMPONENTS> targets = { };
+            std::transform(d.targetComponents.begin(), d.targetComponents.end(), targets.begin(), [](const TestTarget<float>& target) { return target.data(); });
+            t.deinterleave(targets.data(), d.componentCount, d.interleaved.data(), 0.01f, d.count);
+        },
+        [](const Data& d, int i) -> Result
+        {
+            Result result = { };
+            std::transform(d.interleaved.data() + i * d.componentCount, d.interleaved.data() + (i + 1) * d.componentCount, result.begin(), [](float value) { return 0.01 * value; });
+            return result;
+        },
+        [](const Data& d, int i) -> Result
+        {
+            Result result = { };
+            std::transform(d.targetComponents.begin(), d.targetComponents.begin() + d.componentCount, result.begin(), [i](const TestTarget<float>& target) { return target[i]; });
+            return result;
+        } });
 
     const auto toInteger = [](double value, double maximum) { return std::floor(std::clamp(value, 0.0, 1.0) * maximum + 0.5); };
     kernels.push_back({ "convertToUInt8", [](const Table& t, Data& d) { t.convertToUInt8(d.targetBytes.data(), d.source[0].data(), d.count); },
@@ -713,19 +808,13 @@ void GraphicsKernelTest::printDigests()
         for (size_t i = 0; table && i < kernels.size(); ++i)
         {
             QCryptographicHash hash(QCryptographicHash::Sha1);
-            const auto addTarget = [&hash](const auto& target, int size) { hash.addData(QByteArrayView(reinterpret_cast<const char*>(target.data()), qsizetype(size * sizeof(target[0])))); };
             for (const TestValues values : { TestValues::Steps, TestValues::Limits, TestValues::Close })
             {
                 for (unsigned int seed = 0; seed < 50; ++seed)
                 {
                     TestData data(256, values, seed);
                     kernels[i].run(*table, data);
-                    std::for_each(data.target.begin(), data.target.end(), [&](const TestTarget<float>& target) { addTarget(target, data.count); });
-                    addTarget(data.targetIntegers, data.count);
-                    addTarget(data.targetBytes, data.count);
-                    addTarget(data.targetShorts, 4 * data.count);
-                    addTarget(data.targetPixels, data.count);
-                    hash.addData(QByteArrayView(reinterpret_cast<const char*>(&data.sum), sizeof(data.sum)));
+                    hash.addData(data.getDigest());
                 }
             }
             std::printf("%s %s %s\n", PDFGraphicsKernel::getName(table->set), kernels[i].name.c_str(), hash.result().toHex().constData());
@@ -789,11 +878,8 @@ void GraphicsKernelTest::sameBits()
                     kernel.run(*table, actual);
                     kernel.run(*scalar, expected);
 
-                    const auto isEqual = [](const auto& first, const auto& second) { return std::equal(first.begin(), first.end(), second.begin(), [](const auto& l, const auto& r) { return l.isEqual(r); }); };
-                    const bool isSame = isEqual(actual.target, expected.target) && actual.targetIntegers.isEqual(expected.targetIntegers) && actual.targetBytes.isEqual(expected.targetBytes) &&
-                                        actual.targetShorts.isEqual(expected.targetShorts) && actual.targetPixels.isEqual(expected.targetPixels) && std::memcmp(&actual.sum, &expected.sum, sizeof(float)) == 0;
-                    const bool isBorderIntact = std::all_of(actual.target.begin(), actual.target.end(), [](const auto& row) { return row.isBorderIntact(); }) && actual.targetIntegers.isBorderIntact() &&
-                                                actual.targetBytes.isBorderIntact() && actual.targetShorts.isBorderIntact() && actual.targetPixels.isBorderIntact();
+                    const bool isSame = actual.getDigest() == expected.getDigest();
+                    const bool isBorderIntact = actual.isBorderIntact();
                     const auto isSameRow = [count](const TestRow<float>& first, const TestRow<float>& second) { return std::memcmp(first.data(), second.data(), size_t(count) * sizeof(float)) == 0; };
                     const bool isInputIntact = std::equal(actual.source.begin(), actual.source.end(), untouched.source.begin(), isSameRow) && std::equal(actual.backdrop.begin(), actual.backdrop.end(), untouched.backdrop.begin(), isSameRow) &&
                                                std::equal(actual.mask.begin(), actual.mask.end(), untouched.mask.begin(), isSameRow) && isSameRow(actual.alpha, untouched.alpha);
@@ -847,6 +933,16 @@ void GraphicsKernelTest::values()
         QVERIFY2(limits.isEmpty(), qPrintable(limits));
         const QString steps = compareValues(kernels, *table, 128, TestValues::Steps, seed);
         QVERIFY2(steps.isEmpty(), qPrintable(steps));
+    }
+
+    // All pixels of the rows that are not a multiple of the blocks of 64 pixels: the scalar set would have the same error
+    for (const int count : { 16, 48, 64, 80 })
+    {
+        for (unsigned int seed = 0; seed < 10; ++seed)
+        {
+            const QString steps = compareValues(kernels, *table, count, TestValues::Steps, seed);
+            QVERIFY2(steps.isEmpty(), qPrintable("count " + QString::number(count) + ", " + steps));
+        }
     }
 }
 
@@ -914,6 +1010,281 @@ void GraphicsKernelTest::coverageZero()
         table->accumulatePremultiplied(group, alpha.data(), color.data(), 256);
 
         QCOMPARE(std::memcmp(group, original.backdrop[0].data(), 256 * sizeof(float)), 0);
+    }
+}
+
+void GraphicsKernelTest::fullBackdrop_data()
+{
+    addSets();
+}
+
+void GraphicsKernelTest::fullBackdrop()
+{
+    // White under ColorBurn stays white and the full ink of a tint is the same case; 0 under ColorDodge and no ink stay as
+    // they are. The backdrop is made by nested non-isolated groups, so its color times alpha and its alpha are rounded by
+    // different ways. The source is the worst one: it divides by 0.
+    const PDFGraphicsKernelTable* table = getTestedTable();
+    static constexpr int COUNT = 256;
+    static constexpr int BURN = int(PDFGraphicsKernelBlendMode::ColorBurn);
+    static constexpr int DODGE = int(PDFGraphicsKernelBlendMode::ColorDodge);
+    std::mt19937 generator(1);
+
+    const TestRow<float> white(COUNT);
+    table->fill(white.data(), 1.0f, COUNT);
+    for (int repetition = 0; repetition < 200; ++repetition)
+    {
+        // The alphas of the backdrop united in the order of the header and in the other one, and a color converted between
+        // color spaces, which is a few units of the last place under or over its alpha
+        for (const int kind : { 0, 1, 2 })
+        {
+            const TestRow<float> backdrop(COUNT);       // P0 of a level, then Pb over it
+            const TestRow<float> backdropAlpha(COUNT);
+            const int depth = 1 + repetition % 4;
+            for (int level = 0; level < depth; ++level)
+            {
+                const TestRow<float> group(COUNT);
+                const TestRow<float> groupAlpha(COUNT);
+                for (int element = 0; element <= repetition % 7; ++element)
+                {
+                    // A white element: the color and the alpha of the group by the kernels for them
+                    const TestRow<float> alpha(COUNT);
+                    for (int i = 0; i < COUNT; ++i)
+                    {
+                        alpha[i] = float(generator() >> 8) / 16777216.0f;
+                    }
+                    table->accumulate(group.data(), alpha.data(), alpha.data(), white.data(), COUNT);
+                    table->accumulatePremultiplied(groupAlpha.data(), alpha.data(), alpha.data(), COUNT);
+                }
+
+                const TestRow<float> nextBackdrop(COUNT);
+                const TestRow<float> nextAlpha(COUNT);
+                table->over(nextBackdrop.data(), group.data(), groupAlpha.data(), backdrop.data(), COUNT);
+                const float* first = kind == 0 ? backdropAlpha.data() : groupAlpha.data();
+                const float* second = kind == 0 ? groupAlpha.data() : backdropAlpha.data();
+                table->unite(nextAlpha.data(), first, second, COUNT);
+                std::copy_n(nextBackdrop.data(), COUNT, backdrop.data());
+                std::copy_n(nextAlpha.data(), COUNT, backdropAlpha.data());
+            }
+
+            for (int i = 0; kind == 2 && i < COUNT; ++i)
+            {
+                backdrop[i] = backdropAlpha[i] * (1.0f + float(int(generator() % 33) - 16) / 8388608.0f);
+            }
+
+            // ColorBurn in additive values (cb = 1, cs = 0) and ColorDodge in tints (tb = 1, ts = 0): B is 1, S = ab.
+            // The two other functions (cb = 1, ts = 1) take the complement, B is 0 and S = 0.
+            const TestTarget<float> result(COUNT);
+            for (const bool isConstant : { false, true })
+            {
+                const TestRow<float> zero(COUNT);
+                const auto blend = [&](PDFGraphicsKernelPlane plane, int mode)
+                {
+                    if (isConstant)
+                    {
+                        table->blendConstant[int(plane)][mode](result.data(), backdrop.data(), backdropAlpha.data(), 0.0f, COUNT);
+                    }
+                    else
+                    {
+                        table->blend[int(plane)][mode](result.data(), backdrop.data(), backdropAlpha.data(), zero.data(), COUNT);
+                    }
+                };
+                for (const auto& [plane, mode] : { std::make_pair(PDFGraphicsKernelPlane::Additive, BURN), std::make_pair(PDFGraphicsKernelPlane::Tint, DODGE) })
+                {
+                    blend(plane, mode);
+                    for (int i = 0; i < COUNT; ++i)
+                    {
+                        QVERIFY(result[i] == backdropAlpha[i]);
+                    }
+                }
+            }
+
+            // A backdrop, which is 0 up to the rounding: the difference of the two planes above. ColorDodge with the
+            // source 1 keeps it 0.
+            const TestRow<float> rounding(COUNT);
+            table->subtract(rounding.data(), backdropAlpha.data(), backdrop.data(), COUNT);
+            table->blendConstant[int(PDFGraphicsKernelPlane::Additive)][DODGE](result.data(), rounding.data(), backdropAlpha.data(), 1.0f, COUNT);
+            for (int i = 0; i < COUNT; ++i)
+            {
+                QVERIFY(result[i] == 1.0f - backdropAlpha[i]);
+            }
+            table->blendConstant[int(PDFGraphicsKernelPlane::Tint)][BURN](result.data(), rounding.data(), backdropAlpha.data(), 1.0f, COUNT);
+            for (int i = 0; i < COUNT; ++i)
+            {
+                QVERIFY(result[i] == 1.0f - backdropAlpha[i]);
+            }
+        }
+    }
+}
+
+void GraphicsKernelTest::grayStaysGray_data()
+{
+    addSets();
+}
+
+void GraphicsKernelTest::grayStaysGray()
+{
+    // The three components of a gray are rounded by different ways: a conversion by a matrix, whose rows have the sum 1, and
+    // groups painted over a backdrop with random alphas. SetSat of a gray is black (11.3.5.3), so its hue does not appear:
+    // Saturation over a gray returns the gray, Hue of a gray gives the luminosity of the backdrop.
+    const PDFGraphicsKernelTable* table = getTestedTable();
+    static constexpr int COUNT = 256;
+    static constexpr int HUE = int(PDFGraphicsKernelNonseparableBlendMode::Hue);
+    static constexpr int SATURATION = int(PDFGraphicsKernelNonseparableBlendMode::Saturation);
+    static constexpr float MATRIX[3][4] = { { 0.41f, 0.36f, 0.23f, 0.0f }, { 0.21f, 0.72f, 0.07f, 0.0f }, { 0.02f, 0.12f, 0.86f, 0.0f } };
+    std::mt19937 generator(3);
+    const auto fillRandom = [&](const TestRow<float>& row, float minimum)
+    {
+        for (int i = 0; i < COUNT; ++i)
+        {
+            row[i] = minimum + (1.0f - minimum) * float(generator() >> 8) / 16777216.0f;
+        }
+    };
+
+    for (int repetition = 0; repetition < 100; ++repetition)
+    {
+        const TestRow<float> gray(COUNT);
+        const TestRow<float> alpha(COUNT);
+        const TestRow<float> initialAlpha(COUNT);
+        const TestRow<float> backdropAlpha(COUNT);
+        fillRandom(gray, 0.0f);
+        fillRandom(alpha, 0.1f);
+        fillRandom(initialAlpha, 0.1f);
+        table->unite(backdropAlpha.data(), alpha.data(), initialAlpha.data(), COUNT);
+
+        std::array<TestRow<float>, 3> color = { TestRow<float>(COUNT), TestRow<float>(COUNT), TestRow<float>(COUNT) };
+        std::array<TestRow<float>, 3> backdrop = { TestRow<float>(COUNT), TestRow<float>(COUNT), TestRow<float>(COUNT) };
+        for (int j = 0; j < 3; ++j)
+        {
+            const TestRow<float> group(COUNT);
+            const TestRow<float> initialBackdrop(COUNT);
+            table->combine3(color[j].data(), gray.data(), gray.data(), gray.data(), MATRIX[j], COUNT);
+            table->accumulate(group.data(), alpha.data(), alpha.data(), color[j].data(), COUNT);
+            table->multiply(initialBackdrop.data(), initialAlpha.data(), color[j].data(), COUNT);
+            table->over(backdrop[j].data(), group.data(), alpha.data(), initialBackdrop.data(), COUNT);
+        }
+
+        std::array<TestTarget<float>, 3> result = { TestTarget<float>(COUNT), TestTarget<float>(COUNT), TestTarget<float>(COUNT) };
+        const auto isExpected = [&](int i, double r, double g, double b)
+        {
+            return std::abs(result[0][i] - r) < 1.0e-5 && std::abs(result[1][i] - g) < 1.0e-5 && std::abs(result[2][i] - b) < 1.0e-5;
+        };
+
+        // A saturated source over the gray
+        table->blendNonseparableConstant[SATURATION](result[0].data(), result[1].data(), result[2].data(), backdrop[0].data(), backdrop[1].data(), backdrop[2].data(), backdropAlpha.data(), 1.0f, 0.0f, 0.0f, COUNT);
+        for (int i = 0; i < COUNT; ++i)
+        {
+            const double ab = backdropAlpha[i];
+            QVERIFY(isExpected(i, (1.0 - ab) + ab * gray[i], ab * gray[i], ab * gray[i]));
+        }
+
+        // The gray as the source over an opaque red
+        const TestRow<float> one(COUNT);
+        const TestRow<float> zero(COUNT);
+        table->fill(one.data(), 1.0f, COUNT);
+        table->blendNonseparable[HUE](result[0].data(), result[1].data(), result[2].data(), one.data(), zero.data(), zero.data(), one.data(), color[0].data(), color[1].data(), color[2].data(), COUNT);
+        for (int i = 0; i < COUNT; ++i)
+        {
+            QVERIFY(isExpected(i, 0.3, 0.3, 0.3));
+        }
+    }
+
+    // A weakly saturated color is not a gray: two steps of 16 bits, one step of 8 bits. Hue takes its hue exactly.
+    for (const float saturation : { 2.0f / 65536.0f, 1.0f / 255.0f })
+    {
+        const TestRow<float> one(16);
+        const TestRow<float> zero(16);
+        std::array<TestTarget<float>, 3> result = { TestTarget<float>(16), TestTarget<float>(16), TestTarget<float>(16) };
+        table->fill(one.data(), 1.0f, 16);
+        table->blendNonseparableConstant[HUE](result[0].data(), result[1].data(), result[2].data(), one.data(), zero.data(), zero.data(), one.data(), 0.5f, 0.5f + saturation, 0.5f, 16);
+        const TestSpecification::Color expected = TestSpecification::blend(PDFGraphicsKernelNonseparableBlendMode::Hue, { 1.0, 0.0, 0.0 }, { 0.5, 0.5 + saturation, 0.5 });
+        for (int j = 0; j < 3; ++j)
+        {
+            QVERIFY2(std::abs(result[j][15] - expected[j]) < 1.0e-4, qPrintable(QString::number(result[j][15])));
+        }
+    }
+}
+
+void GraphicsKernelTest::smallDivisors_data()
+{
+    addSets();
+}
+
+void GraphicsKernelTest::smallDivisors()
+{
+    const PDFGraphicsKernelTable* table = getTestedTable();
+    const TestRow<float> alpha(16);
+    const TestRow<float> backdrop(16);
+    const TestTarget<float> result(16);
+
+    // Exact values of 11.3.5.2 for a small source and a backdrop one step of 16 bits from white (ColorBurn) or black
+    // (ColorDodge): B = 1 - (1 - cb) / cs and B = cb / (1 - cs)
+    table->fill(alpha.data(), 1.0f, 16);
+    const float step = 1.0f / 65536.0f;
+    for (const float divisor : { 2.0f * step, 4.0f * step, 0.001953125f })
+    {
+        const double expected = double(step) / divisor;
+        table->fill(backdrop.data(), 1.0f - step, 16);
+        table->blendConstant[int(PDFGraphicsKernelPlane::Additive)][int(PDFGraphicsKernelBlendMode::ColorBurn)](result.data(), backdrop.data(), alpha.data(), divisor, 16);
+        QVERIFY2(std::abs(result[15] - (1.0 - expected)) < 1.0e-6, qPrintable(QString::number(result[15])));
+        table->fill(backdrop.data(), step, 16);
+        table->blendConstant[int(PDFGraphicsKernelPlane::Additive)][int(PDFGraphicsKernelBlendMode::ColorDodge)](result.data(), backdrop.data(), alpha.data(), 1.0f - divisor, 16);
+        QVERIFY2(std::abs(result[15] - expected) < 1.0e-6, qPrintable(QString::number(result[15])));
+    }
+
+    // The color of a group with a small alpha: exact from the alpha 0.000001, under it source / 0.000001
+    for (const float value : { 1.0e-5f, 2.0e-6f })
+    {
+        table->fill(alpha.data(), value, 16);
+        table->fill(backdrop.data(), 0.5f * value, 16);
+        table->unpremultiply(result.data(), backdrop.data(), alpha.data(), 16);
+        QVERIFY2(std::abs(result[15] - 0.5) < 1.0e-6, qPrintable(QString::number(result[15])));
+    }
+    table->fill(alpha.data(), 1.0e-9f, 16);
+    table->unpremultiply(result.data(), alpha.data(), alpha.data(), 16);
+    QVERIFY2(std::abs(result[15] - 0.001) < 1.0e-9, qPrintable(QString::number(result[15])));
+
+    // A color over its alpha by rounding is limited to 1
+    table->fill(alpha.data(), 0.5f, 16);
+    table->fill(backdrop.data(), 0.50000006f, 16);
+    table->unpremultiply(result.data(), backdrop.data(), alpha.data(), 16);
+    QVERIFY(result[15] == 1.0f);
+    table->fill(backdrop.data(), -0.1f, 16);
+    table->unpremultiply(result.data(), backdrop.data(), alpha.data(), 16);
+    QVERIFY(result[15] == 0.0f);
+}
+
+void GraphicsKernelTest::unions_data()
+{
+    addSets();
+}
+
+void GraphicsKernelTest::unions()
+{
+    // The rounding promised by the header: the alphas are computed by the same operations as the colors times alpha, so a
+    // plane of the color 1 has the bits of its alpha
+    const PDFGraphicsKernelTable* table = getTestedTable();
+    std::mt19937 generator(7);
+    const TestRow<float> a(256);
+    const TestRow<float> a0(256);
+    for (int repetition = 0; repetition < 50; ++repetition)
+    {
+        for (int i = 0; i < 256; ++i)
+        {
+            a[i] = float(generator() >> 8) / 16777216.0f;
+            a0[i] = float(generator() >> 8) / 16777216.0f;
+        }
+
+        const TestRow<float> expected(256);
+        const TestRow<float> actual(256);
+        table->over(expected.data(), a.data(), a.data(), a0.data(), 256);
+        table->unite(actual.data(), a0.data(), a.data(), 256);
+        QCOMPARE(std::memcmp(actual.data(), expected.data(), 256 * sizeof(float)), 0);
+
+        std::copy_n(a0.data(), 256, expected.data());
+        std::copy_n(a0.data(), 256, actual.data());
+        table->accumulatePremultiplied(expected.data(), a.data(), a.data(), 256);
+        table->uniteWith(actual.data(), a.data(), 256);
+        QCOMPARE(std::memcmp(actual.data(), expected.data(), 256 * sizeof(float)), 0);
     }
 }
 
@@ -1070,6 +1441,24 @@ void GraphicsKernelTest::recipes()
             }
         }
 
+        // An image with /Matte m (11.6.5.3): the samples are c' = m + alpha * (c - m), the result is c times alpha again and c
+        {
+            const float matte = d.constant[0];
+            const TestRow<float> alphaRow(COUNT);
+            for (int i = 0; i < COUNT; ++i)
+            {
+                alphaRow[i] = std::max(d.mask[0][i], 1.0f / 64.0f);
+                first[i] = float(matte + double(alphaRow[i]) * (double(d.source[0][i]) - matte));
+            }
+            table->overConstant(second.data(), first.data(), alphaRow.data(), -matte, COUNT);
+            table->unpremultiply(third.data(), second.data(), alphaRow.data(), COUNT);
+            for (int i = 0; i < COUNT; ++i)
+            {
+                QVERIFY(isClose(second[i], double(alphaRow[i]) * d.source[0][i]));
+                QVERIFY(std::abs(third[i] - d.source[0][i]) <= 2.0e-5);
+            }
+        }
+
         // The mean of four pixels weighted by their alpha
         {
             const TestRow<float>& alpha = d.doubleRow[0];
@@ -1110,7 +1499,7 @@ void GraphicsKernelTest::conversions()
         table->convertFromUInt8(values.data(), source.data(), 1.0f / 255.0f, 0.0f, 256);
         table->convertToUInt8(target.data(), values.data(), 256);
         QCOMPARE(std::memcmp(source.data(), target.data(), 256), 0);
-        QCOMPARE(values[0], 0.0f);
+        QVERIFY(values[0] == 0.0f);
         QVERIFY(values[255] == 1.0f);
     }
     {
@@ -1187,17 +1576,17 @@ void GraphicsKernelTest::notANumber()
     table->convertToUInt16(shorts.data(), source.data(), 64);
     for (int i = 0; i < 64; ++i)
     {
-        QCOMPARE(target[i], 0.25f);
+        QVERIFY(target[i] == 0.25f);
         QCOMPARE(int(bytes[i]), 0);
         QCOMPARE(int(shorts[i]), 0);
     }
 
     table->clamp(target.data(), source.data(), 0.5f, 1.0f, 64);
-    QCOMPARE(target[63], 0.5f);
+    QVERIFY(target[63] == 0.5f);
 
     table->imagePositions(index.data(), target.data(), std::numeric_limits<double>::quiet_NaN(), 1.0, 0, 9.0, 8, 64);
     QCOMPARE(index[63], 0);
-    QCOMPARE(target[63], 0.0f);
+    QVERIFY(target[63] == 0.0f);
 }
 
 void GraphicsKernelTest::imagePositions_data()
@@ -1229,6 +1618,17 @@ void GraphicsKernelTest::imagePositions()
         QCOMPARE(index[i], int(std::floor(1999999000.25 + (1000 + i) / 3.0)));
     }
 
+    // A pixel number and an offset of a row over 2^24, which a float cannot hold
+    table->imagePositions(index.data(), fraction.data(), 0.0, 1.0, 20000001, SIZE - 1, SIZE - 1, 64);
+    QCOMPARE(index[0], 20000001);
+    QCOMPARE(index[63], 20000064);
+    const TestRow<int> row(16);
+    const TestTarget<int> offset(16);
+    std::fill_n(row.data(), 16, 9999);
+    std::fill_n(offset.data(), 16, 20002);
+    table->addRowOffset(offset.data(), row.data(), 200003, 16);
+    QCOMPARE(offset[15], 9999 * 200003 + 20002);
+
     // Both ends of an image of 10 pixels: the nearest pixel and the interpolation
     table->imagePositions(index.data(), fraction.data(), -2.0, 1.0, 0, 9.0, 9, 64);
     QCOMPARE(index[0], 0);
@@ -1237,11 +1637,11 @@ void GraphicsKernelTest::imagePositions()
     QCOMPARE(index[63], 9);
     table->imagePositions(index.data(), fraction.data(), -2.25, 0.5, 0, 9.0, 8, 64);
     QCOMPARE(index[0], 0);
-    QCOMPARE(fraction[0], 0.0f);
+    QVERIFY(fraction[0] == 0.0f);
     QCOMPARE(index[8], 1);
-    QCOMPARE(fraction[8], 0.75f);
+    QVERIFY(fraction[8] == 0.75f);
     QCOMPARE(index[63], 8);
-    QCOMPARE(fraction[63], 1.0f);
+    QVERIFY(fraction[63] == 1.0f);
 
     // An image of one pixel, steps without a limit
     for (const double value : { 1.0e300, -1.0e300, std::numeric_limits<double>::infinity(), 0.25 })
@@ -1249,7 +1649,7 @@ void GraphicsKernelTest::imagePositions()
         table->imagePositions(index.data(), fraction.data(), value, value, 0, 0.0, 0, 64);
         QCOMPARE(index[0], 0);
         QCOMPARE(index[63], 0);
-        QCOMPARE(fraction[63], 0.0f);
+        QVERIFY(fraction[63] == 0.0f);
     }
 }
 
@@ -1277,8 +1677,42 @@ void GraphicsKernelTest::sums()
     {
         table->fill(source.data(), 0.0f, 256);
         source[i] = 1.0f;
-        QCOMPARE(table->sum(source.data(), 256), 1.0f);
+        QVERIFY(table->sum(source.data(), 256) == 1.0f);
     }
+}
+
+void GraphicsKernelTest::detection()
+{
+    // The sets of this processor by the operating system or by the compiler, which read the processor by their own code. A
+    // set that is not found would only make the program slower and nobody would see it.
+    const auto isSupported = [](PDFGraphicsKernelSet set) { return PDFGraphicsKernel::getTable(set) != nullptr; };
+#if defined(Q_PROCESSOR_X86_64) && defined(Q_OS_WIN)
+    // Processors with AVX2 have the other instructions of its set, those with AVX-512 F, on which Windows 10 and newer run
+    // as a desktop, too
+    QVERIFY(isSupported(PDFGraphicsKernelSet::Sse2));
+    QCOMPARE(isSupported(PDFGraphicsKernelSet::Avx2), IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE) != FALSE);
+    QCOMPARE(isSupported(PDFGraphicsKernelSet::Avx512), IsProcessorFeaturePresent(PF_AVX512F_INSTRUCTIONS_AVAILABLE) != FALSE);
+#elif defined(Q_PROCESSOR_X86_64)
+    __builtin_cpu_init();
+    const bool isAvx2 = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma") && __builtin_cpu_supports("bmi") && __builtin_cpu_supports("bmi2") && __builtin_cpu_supports("popcnt");
+    const bool isAvx512 = isAvx2 && __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512cd") && __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("avx512dq") && __builtin_cpu_supports("avx512vl");
+    QVERIFY(isSupported(PDFGraphicsKernelSet::Sse2));
+    QCOMPARE(isSupported(PDFGraphicsKernelSet::Avx2), isAvx2);
+    QCOMPARE(isSupported(PDFGraphicsKernelSet::Avx512), isAvx512);
+#elif defined(Q_PROCESSOR_ARM_64)
+    QVERIFY(isSupported(PDFGraphicsKernelSet::Neon));
+#else
+    QVERIFY(isSupported(PDFGraphicsKernelSet::Default));
+#endif
+
+    // A set that the processor does not have is not given, although it is built
+    const unsigned int scalar = 1u << int(PDFGraphicsKernelSet::Scalar);
+    for (int set = 0; set < int(PDFGraphicsKernelSet::Count); ++set)
+    {
+        const PDFGraphicsKernelTable* table = PDFGraphicsKernel::getTable(PDFGraphicsKernelSet(set), scalar);
+        QCOMPARE(table != nullptr, set == int(PDFGraphicsKernelSet::Scalar));
+    }
+    QVERIFY(!PDFGraphicsKernel::getTable(PDFGraphicsKernelSet::Count));
 }
 
 void GraphicsKernelTest::setsOfProcessor_data()
@@ -1291,6 +1725,12 @@ void GraphicsKernelTest::setsOfProcessor_data()
     const int sse2 = int(PDFGraphicsKernelSet::Sse2);
     const int avx2 = int(PDFGraphicsKernelSet::Avx2);
     QTest::newRow("all") << 0 << -1 << int(PDFGraphicsKernelSet::Avx512);
+    QTest::newRow("SSE3") << 0 << 0 << sse2;
+    QTest::newRow("SSSE3") << 0 << 9 << sse2;
+    QTest::newRow("CMPXCHG16B") << 0 << 13 << sse2;
+    QTest::newRow("SSE4.1") << 0 << 19 << sse2;
+    QTest::newRow("SSE4.2") << 0 << 20 << sse2;
+    QTest::newRow("LAHF") << 2 << 0 << sse2;
     QTest::newRow("FMA") << 0 << 12 << sse2;
     QTest::newRow("MOVBE") << 0 << 22 << sse2;
     QTest::newRow("POPCNT") << 0 << 23 << sse2;
@@ -1439,6 +1879,9 @@ void GraphicsKernelTest::brokenRules_data()
     QTest::newRow("alignment") << QString("alignment") << true;
     QTest::newRow("count") << QString("count") << true;
     QTest::newRow("overlap") << QString("overlap") << true;
+    QTest::newRow("overlap behind the first half of a source of reduceHalf") << QString("reduceHalf") << true;
+    QTest::newRow("overlap behind the first quarter of the target of packRgba64") << QString("packRgba64") << true;
+    QTest::newRow("overlap in the interleaved pixels") << QString("interleave") << true;
 }
 
 void GraphicsKernelTest::brokenRules()
@@ -1465,7 +1908,10 @@ void GraphicsKernelTest::memory()
     QCOMPARE(PDFGraphicsKernelMemory::getRowLength(17, 4), 32);
     QCOMPARE(PDFGraphicsKernelMemory::getRowLength(33, 2), 64);
     QCOMPARE(PDFGraphicsKernelMemory::getRowLength(65, 1), 128);
-    QCOMPARE(PDFGraphicsKernelMemory::getRowLength(std::numeric_limits<int>::max(), 4), std::numeric_limits<int>::max() - 15);
+    QCOMPARE(PDFGraphicsKernelMemory::getRowLength(2147483632, 4), 2147483632);
+    QCOMPARE(PDFGraphicsKernelMemory::getRowLength(2147483633, 4), 0);
+    QCOMPARE(PDFGraphicsKernelMemory::getRowLength(std::numeric_limits<int>::max(), 1), 0);
+    QCOMPARE(PDFGraphicsKernelMemory::getRowLength(16, 0), 0);
 
     PDFGraphicsKernelMemory memory;
     QCOMPARE(memory.getSize(), 0ull);
@@ -1503,8 +1949,12 @@ void GraphicsKernelTest::memory()
     // The buffers of a nested group are released
     memory.release(mark);
     QCOMPARE(static_cast<void*>(memory.takeShorts(32)), static_cast<void*>(shorts));
-    memory.release(5000);
-    QCOMPARE(memory.getMark(), 256ull);
+    // A mark over the present one would give the released planes back
+    for (const PDFGraphicsKernelMemory::Mark higherMark : { 257ull, 320ull, 1024ull, 5000ull })
+    {
+        memory.release(higherMark);
+        QCOMPARE(memory.getMark(), 256ull);
+    }
 
     // A smaller size keeps the block, a larger one replaces it, an impossible one is refused
     QVERIFY(memory.allocate(64));
@@ -1590,9 +2040,30 @@ int main(int argc, char* argv[])
 #endif
         const std::string rule = argv[1] + 13;
         const TestRow<float> rows(128);
+        PDFGraphicsKernelMemory memory;
+        memory.allocate(4096);
         const PDFGraphicsKernelTable& table = PDFGraphicsKernel::get();
         const int count = rule == "count" ? 17 : 32;
-        table.scale(rows.data() + (rule == "alignment" ? 1 : 0), rows.data() + (rule == "overlap" ? 16 : 64), 1.0f, count);
+        if (rule == "reduceHalf")
+        {
+            table.reduceHalf(rows.data() + 16, rows.data(), rows.data() + 64, 16);
+        }
+        else if (rule == "packRgba64")
+        {
+            // The target has 128 bytes, a source starts in its second half
+            unsigned short* target = memory.takeShorts(1024);
+            const float* source = reinterpret_cast<const float*>(target + 32);
+            table.packRgba64(target, source, rows.data(), rows.data() + 16, rows.data() + 32, 16);
+        }
+        else if (rule == "interleave")
+        {
+            const float* const sources[] = { rows.data() + 32, rows.data() + 64, rows.data() + 80 };
+            table.interleave(rows.data(), sources, 3, 1.0f, 16);
+        }
+        else
+        {
+            table.scale(rows.data() + (rule == "alignment" ? 1 : 0), rows.data() + (rule == "overlap" ? 16 : 64), 1.0f, count);
+        }
         return 0;
     }
 

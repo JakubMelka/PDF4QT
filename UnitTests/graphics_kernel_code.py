@@ -33,7 +33,9 @@ Clang (binutils). The checks:
 1. No object contains code for the link-time optimization.
 2. No object of a set defines a shared (COMDAT, weak) function, every defined name contains the name of the set.
 3. In the finished library, AVX instructions are only in the functions of the AVX2 and AVX-512 classes, AVX-512 only in
-   the AVX-512 class, and the others have nothing newer than SSE2.
+   the AVX-512 class (recognized by the encoding EVEX, so also with short registers), and the others have nothing newer
+   than SSE2. No class has an extension that the program does not ask the processor for (VNNI, VBMI, AES, ...), and no set
+   has a function that runs when the library is loaded.
 4. The headers have no code: no function body, template or inline function in their text, and an object made from them
    alone is empty; pdfgraphicskernel_impl.cpp includes no other header.
 5. The compiler reports every loop of the kernels as vectorized, except the loops marked NOT VECTORIZED in the source.
@@ -69,7 +71,7 @@ KERNELS.update({'blend' + mode + variant: 'float' for variant in ('', 'Constant'
     Multiply Screen Overlay Darken Lighten ColorDodge ColorBurn HardLight SoftLight Difference Exclusion
     TintSoftLight TintDifference TintExclusion Hue Saturation Color Luminosity
     '''.split()})
-KERNELS.update({'imagePositions': 'double', 'addRowOffset': 'double', 'fill': 'move', 'gather': 'nothing'})
+KERNELS.update({'imagePositions': 'double', 'addRowOffset': 'double', 'fill': 'move', 'gather': 'nothing', 'interleave': 'nothing', 'deinterleave': 'nothing'})
 
 # Functions the compilers add for the security of the stack; they are at the end of a kernel, not in its loop
 ALLOWED_CALLS = ('__stack_chk_fail', '__security_check_cookie', '__chkstk')
@@ -100,14 +102,26 @@ PACKED = {
 
 JOINED = re.compile(r'^(?:vfn?m(?:add|sub)|fn?madd|fn?msub|fml[as])')
 AVX = re.compile(r'^v[a-z]')
-AVX_512 = re.compile(r'zmm|\{%?k[0-7]\}|[xy]mm(?:1[6-9]|2\d|3[01])\b|\{[1-9][a-z0-9]*to\d+\}')
 
-# Instructions after SSE2, which the compilers use when they are allowed to (SSE3 - SSE4.2, BMI, MOVBE, LZCNT). TZCNT is not
+# Instructions with masks have the encoding VEX, the others of AVX-512 EVEX (\sa Instruction.is_evex)
+MASK = re.compile(r'^k(?:mov|and|or|not|x?n?or|xor|add|shift|unpck|test)')
+
+# Extensions that PDFGraphicsKernel::getX64Sets does not test, by their mnemonics: VNNI, IFMA, VBMI, VBMI2, BITALG, VPOPCNTDQ,
+# BF16, FP16, VP2INTERSECT, ER, PF, AES, PCLMUL, GFNI, SHA
+UNTESTED = re.compile(r'''^(?:v?aes\w+|v?pclmul\w+|v?gf2p8\w+|v?sha\d+\w+|vsm[34]\w+|vpdp\w+|vpmadd52\w+|vpermb|vperm[it]2b|vpmultishiftqb|
+    vpcompress[bw]|vpexpand[bw]|vpsh[lr]d[vwdq]\w*|vpopcnt[bwdq]|vpshufbitqmb|vcvtne\w+|vdpbf16ps|vp2intersect[dq]|
+    v(?:add|sub|mul|div|min|max|sqrt|rcp|rsqrt|cmp\w*|fn?m(?:add|sub)\w*|reduce|rndscale|scalef)(?:ph|sh)|vexp2p[sd]|vrcp28\w+|vrsqrt28\w+|
+    v(?:gather|scatter)pf\w+)$''', re.VERBOSE)
+
+# A function made by the compiler for a variable, whose value is computed when the library is loaded: on every processor
+INITIALIZER = re.compile(r'\?\?__[EF]|_GLOBAL__(?:sub_)?[ID]_|__cxx_global_var_init')
+
+# Instructions after SSE2, which the compilers use when they are allowed to (SSE3 - SSE4.2, SSE4a, BMI, MOVBE, LZCNT). TZCNT is not
 # here: an older processor runs it as BSF, and the compilers use it so.
-NEWER_THAN_SSE2 = re.compile(r'''^(?:addsubp[sd]|haddp[sd]|hsubp[sd]|lddqu|movddup|movs[hl]dup|pshufb|palignr|pabs[bwd]|phadd\w+|
+NEWER_THAN_SSE2 = re.compile(r'''^(?:addsubp[sd]|haddp[sd]|hsubp[sd]|lddqu|movntdqa|movddup|movs[hl]dup|pshufb|palignr|pabs[bwd]|phadd\w+|
     phsub\w+|pmulhrsw|pmaddubsw|psign[bwd]|blendv?p[sd]|pblendvb|pblendw|dpp[sd]|round[ps][sd]|insertps|extractps|pinsr[bdq]|
     pextr[bdq]|pmulld|pmuldq|pminsb|pminsd|pminu[dw]|pmaxsb|pmaxsd|pmaxu[dw]|packusdw|pmov[sz]x\w+|ptest|pcmpeqq|pcmpgtq|mpsadbw|
-    popcnt|crc32\w*|andn[lq]?|bextr|bls(?:i|r|msk)\w?|bzhi|mulx|pdep|pext|rorx|sarx|shlx|shrx|lzcnt\w?|movbe\w?)$''', re.VERBOSE)
+    popcnt|crc32\w*|andn[lq]?|bextr|bls(?:i|r|msk)\w?|bzhi|mulx|pdep|pext|rorx|sarx|shlx|shrx|lzcnt\w?|movbe\w?|adcx\w?|adox\w?|rdrand\w?|rdseed\w?|extrq|insertq|movnts[sd]|cmpxchg16b)$''', re.VERBOSE)
 
 # Counters, runtime and initialization of the sanitizers and of the coverage
 INSTRUMENTATION = re.compile(r'__|_sub_[ID]_')
@@ -119,8 +133,21 @@ class GateError(Exception):
     """The gate cannot check anything (a missing tool or file, a failed command)"""
 
 
+class Instruction:
+    """An instruction, code is its first byte"""
+
+    def __init__(self, mnemonic, operands, code=''):
+        self.mnemonic = mnemonic
+        self.operands = operands
+        # The first byte of EVEX; in the 64-bit mode nothing else starts so
+        self.is_evex = code.lower() == '62'
+
+    def __str__(self):
+        return (self.mnemonic + ' ' + self.operands).strip()
+
+
 class Function:
-    """A function in the machine code: its name as in the object and its instructions (mnemonic, operands)"""
+    """A function in the machine code: its name as in the object and its instructions"""
 
     def __init__(self, name):
         self.name = name
@@ -244,7 +271,7 @@ class Toolchain:
         """Functions with their instructions; a library of Windows needs the map of the linker"""
         if self.is_msvc_like:
             return parse_dumpbin(self.run([self.dumpbin, '/nologo', '/disasm', path]), read_map(map_path) if map_path else None)
-        return parse_objdump(self.run([self.objdump, '-d', '-r', '--no-show-raw-insn', path]))
+        return parse_objdump(self.run([self.objdump, '-d', '-r', path]))
 
 
 BIG_OBJECT_CLASS = bytes.fromhex('c7a1bad1eebaa94baf20faf66aa4dcb8')
@@ -321,7 +348,7 @@ def parse_dumpbin(text, symbols=None):
                 if current is None:
                     current = Function('')
                     functions.append(current)
-                current.instructions.append((mnemonic, operands.strip()))
+                current.instructions.append(Instruction(mnemonic, operands.strip(), match.group(2)[:2]))
             continue
         match = re.match(r'^([^\s:]+)(?: \(.*\))?:$', line)
         if match and symbols is None:
@@ -342,14 +369,14 @@ def parse_objdump(text):
         match = re.match(r'^\s*[0-9a-f]+:\s+R_\w+\s+(\S+)', line)
         if match:
             if current and current.instructions:
-                mnemonic, operands = current.instructions[-1]
-                current.instructions[-1] = (mnemonic, operands + ' <' + re.split(r'[-+]0x', match.group(1))[0] + '>')
+                current.instructions[-1].operands += ' <' + re.split(r'[-+]0x', match.group(1))[0] + '>'
             continue
-        match = re.match(r'^\s*[0-9a-f]+:\s+(.*)$', line)
+        # Address, bytes, instruction; the second line of a long instruction has only bytes
+        match = re.match(r'^\s*[0-9a-f]+:\s*([0-9a-f]{2,8})[0-9a-f ]*\t(.*)$', line)
         if match and current:
-            parts = [part for part in match.group(1).split('#')[0].split() if part not in ('rep', 'repz', 'repnz', 'lock', 'bnd', 'notrack', 'data16', 'cs')]
+            parts = [part for part in match.group(2).split('#')[0].split() if part not in ('rep', 'repz', 'repnz', 'lock', 'bnd', 'notrack', 'data16', 'cs', '{vex}', '{evex}')]
             if parts:
-                current.instructions.append((parts[0], ' '.join(parts[1:])))
+                current.instructions.append(Instruction(parts[0], ' '.join(parts[1:]), match.group(1)))
     return functions
 
 
@@ -370,7 +397,9 @@ def check_object(toolchain, path, set_name, is_debug, is_instrumented=False):
         if is_instrumented and INSTRUMENTATION.match(symbol.name) and set_name not in symbol.name:
             continue
         if symbol.is_code:
-            if set_name not in symbol.name:
+            if INITIALIZER.search(symbol.name):
+                problems.append('{}: the function {} runs when the library is loaded, on every processor'.format(path, symbol.name))
+            elif set_name not in symbol.name:
                 problems.append('{}: the function {} does not belong to the set {}'.format(path, symbol.name, set_name))
             # The helpers are not inlined in a debug build; their names differ in each set
             elif symbol.is_shared and not is_debug:
@@ -387,16 +416,20 @@ def check_mixing(functions, place, is_x64):
         return problems
     for function in functions:
         set_name = function.get_set()
-        for mnemonic, operands in function.instructions:
-            text = '{}: {} in {}'.format(place, (mnemonic + ' ' + operands).strip(), function.name)
-            if AVX.match(mnemonic) or mnemonic.startswith('kmov'):
-                if set_name not in ('Avx2', 'Avx512'):
-                    problems.append(text + ', an AVX instruction outside of the AVX2 and AVX-512 classes')
-                    break
-                if set_name == 'Avx2' and (AVX_512.search(operands) or mnemonic.startswith('kmov')):
-                    problems.append(text + ', an AVX-512 instruction in the AVX2 class')
-                    break
-            elif NEWER_THAN_SSE2.match(mnemonic) and set_name not in ('Avx2', 'Avx512'):
+        for instruction in function.instructions:
+            mnemonic = instruction.mnemonic
+            text = '{}: {} in {}'.format(place, instruction, function.name)
+            is_avx = AVX.match(mnemonic) or MASK.match(mnemonic) or instruction.is_evex
+            if UNTESTED.match(mnemonic):
+                problems.append(text + ', an extension that the program does not test')
+                break
+            if is_avx and set_name not in ('Avx2', 'Avx512'):
+                problems.append(text + ', an AVX instruction outside of the AVX2 and AVX-512 classes')
+                break
+            if set_name == 'Avx2' and (instruction.is_evex or MASK.match(mnemonic)):
+                problems.append(text + ', an AVX-512 instruction in the AVX2 class')
+                break
+            if NEWER_THAN_SSE2.match(mnemonic) and set_name not in ('Avx2', 'Avx512'):
                 problems.append(text + ', an instruction newer than SSE2')
                 break
     return problems
@@ -408,18 +441,18 @@ def check_kernels(functions, set_name, place, kernels=None):
     problems = []
     found = set()
     for function in functions:
-        for mnemonic, operands in function.instructions:
-            if JOINED.match(mnemonic):
-                problems.append('{}: {} joins a multiplication and an addition in {}'.format(place, mnemonic, function.name))
-                break
+        joined = [instruction for instruction in function.instructions if JOINED.match(instruction.mnemonic)]
+        if joined:
+            problems.append('{}: {} joins a multiplication and an addition in {}'.format(place, joined[0], function.name))
         kernel = function.get_kernel()
         if kernel is None or function.get_set() != set_name:
             continue
-        has_square_root = any(mnemonic == 'call' and operands == ALLOWED_REMAINDER_CALL for mnemonic, operands in function.instructions)
-        for mnemonic, operands in function.instructions:
-            is_call = mnemonic in ('call', 'callq', 'bl', 'blr')
+        has_square_root = any(instruction.mnemonic == 'call' and instruction.operands == ALLOWED_REMAINDER_CALL for instruction in function.instructions)
+        for instruction in function.instructions:
+            operands = instruction.operands
+            is_call = instruction.mnemonic in ('call', 'callq', 'bl', 'blr')
             # A jump out of the function has a relocation or a name instead of an address
-            is_jump = mnemonic in ('jmp', 'jmpq', 'b') and ('?' in operands or re.search(r'<(?!.*' + re.escape(function.name) + ')', operands) is not None)
+            is_jump = instruction.mnemonic in ('jmp', 'jmpq', 'b') and ('?' in operands or re.search(r'<(?!.*' + re.escape(function.name) + ')', operands) is not None)
             if set_name != 'Scalar' and (is_call or is_jump) and operands != ALLOWED_REMAINDER_CALL and not any(name in operands for name in ALLOWED_CALLS):
                 problems.append('{}: the kernel {} calls {}'.format(place, kernel, operands))
         if kernel not in kernels:
@@ -429,7 +462,7 @@ def check_kernels(functions, set_name, place, kernels=None):
         if set_name in ('Scalar', 'Default') or kernels[kernel] == 'nothing':
             continue
         pattern, register = PACKED[kernels[kernel]][set_name]
-        packed = {mnemonic for mnemonic, operands in function.instructions if re.match(pattern, mnemonic) and re.search(register, mnemonic + ' ' + operands)}
+        packed = {instruction.mnemonic for instruction in function.instructions if re.match(pattern, instruction.mnemonic) and re.search(register, str(instruction))}
         if has_square_root and not any('sqrt' in mnemonic for mnemonic in packed):
             problems.append('{}: the kernel {} calls sqrtf and has no packed square root'.format(place, kernel))
         if not packed:
@@ -636,6 +669,20 @@ def self_test(config, folder):
         avx512_flags = ['/arch:AVX512'] if toolchain.is_msvc else ['/clang:-march=x86-64-v4', '/clang:-mprefer-vector-width=512'] if toolchain.is_msvc_like else ['-march=x86-64-v4', '-mprefer-vector-width=512']
         _, target, _ = compile_probe('probe_good.cpp', avx512_flags)
         expect('AVX-512 in the AVX2 class', check_mixing(toolchain.get_functions(target), 'probe', True), 'an AVX-512 instruction')
+
+    # A variable computed when the library is loaded
+    _, target, _ = compile_probe('probe_initializer.cpp', set_flags)
+    expect('initializer', check_object(toolchain, target, set_name, False), 'runs when the library is loaded')
+
+    # Instructions that the compilers do not use by the flags of the sets: listings of both tools with one instruction in a
+    # function, its name says whether it is right
+    for name, parse in (('listing_dumpbin.txt', parse_dumpbin), ('listing_objdump.txt', parse_objdump)):
+        with open(os.path.join(probes, name), encoding='ascii') as file:
+            functions = parse(file.read())
+        expect(name + ', all functions are read', [] if len(functions) == 14 else ['{} functions'.format(len(functions))], None)
+        for function in functions:
+            is_right = 'right' in function.name
+            expect('{}, {} in {}'.format(name, function.instructions[0], function.name), check_mixing([function], name, True), None if is_right else re.escape(str(function.instructions[0])))
 
     # Code in a header, and a header of the standard library in the source of the kernels
     expect('code in a header', check_header_text(os.path.join(probes, 'probe_header.h')), 'with a body')

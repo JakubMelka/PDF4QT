@@ -65,7 +65,7 @@ int PDFGraphicsKernelMemory::getRowLength(int count, int pixelSize)
 
     const int unit = pixelSize < 4 ? 64 / pixelSize : 16;
     const int maximumLength = (std::numeric_limits<int>::max)() / unit * unit;
-    return count > maximumLength ? maximumLength : ((count - 1) / unit + 1) * unit;
+    return count > maximumLength ? 0 : ((count - 1) / unit + 1) * unit;
 }
 
 bool PDFGraphicsKernelMemory::allocate(Mark size)

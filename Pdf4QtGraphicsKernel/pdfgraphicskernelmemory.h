@@ -49,7 +49,8 @@ public:
     PDFGraphicsKernelMemory& operator=(const PDFGraphicsKernelMemory&) = delete;
 
     /// Number of the pixels of a row in the memory, so that every row of a plane is aligned: the smallest multiple of 16
-    /// floats, 32 shorts or 64 bytes not under \p count (0 for a negative one). \p pixelSize is 4, 2 or 1.
+    /// floats, 32 shorts or 64 bytes not under \p count. \p pixelSize is 4, 2 or 1. Returns 0 for a count that is not positive
+    /// or whose multiple does not fit into int.
     PDF4QTGRAPHICSKERNELSHARED_EXPORT static int getRowLength(int count, int pixelSize);
 
     /// Allocates a block of at least \p size bytes and releases all planes. The block is kept, when it is large enough.
@@ -69,7 +70,7 @@ public:
     /// Bytes taken from the block, a multiple of 64
     PDF4QTGRAPHICSKERNELSHARED_EXPORT Mark getMark() const;
 
-    /// Releases everything taken after the mark
+    /// Releases everything taken after the mark, a mark returned by \p getMark. A mark over the present one does nothing.
     PDF4QTGRAPHICSKERNELSHARED_EXPORT void release(Mark mark);
 
 private:
