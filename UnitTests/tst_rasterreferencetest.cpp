@@ -422,6 +422,10 @@ void RasterReferenceTest::propertiesOfModes()
         }
     }
 
+    // A color out of the range by its rounding (11.3.2)
+    QCOMPARE(RasterReferenceBlend::blendComponent(Mode::ColorDodge, -1e-17, 1.0), 0.0);
+    QCOMPARE(RasterReferenceBlend::blendComponent(Mode::ColorBurn, 1.0 + 1e-15, 0.0), 1.0);
+
     // 11.7.4.2: which modes are used for the spot inks
     int spotModes = 0;
     for (Mode mode : RasterReferenceBlend::getAllModes())
@@ -1532,7 +1536,8 @@ void RasterReferenceTest::randomScenesParse()
         {
             for (double value : *area.paper)
             {
-                QVERIFY2(value >= -1e-9 && value <= 1.0 + 1e-9, qPrintable(description));
+                QVERIFY2(value >= -1e-9 && value <= 1.0 + 1e-9, qPrintable(QString("Seed %1, [%2 %3], value %4, alpha %5, process %6\n%7").arg(seed + quint64(i)).arg(area.rect.left()).arg(area.rect.top()).arg(value, 0, 'g', 15)
+                                                                                                                           .arg(area.pageGroup->alpha).arg(QString::fromLatin1(Helper::toText(area.pageGroup->process)), description)));
             }
             QCOMPARE(area.pageGroup->spots.size(), scene.getInks().size());
         }
@@ -1698,10 +1703,11 @@ void RasterReferenceTest::catalogPages()
                 QVERIFY(value >= -1e-9 && value <= 1.0 + 1e-9);
             }
 
-            // The page is 200 x 200 units and pixels
-            for (int y = int(std::floor(200.0 - area.rect.bottom())); y < int(std::ceil(200.0 - area.rect.top())); ++y)
+            // The page has 200 x 200 units
+            const double scale = image.width / 200.0;
+            for (int y = std::max(0, int(std::floor((200.0 - area.rect.bottom()) * scale))); y < std::min(image.height, int(std::ceil((200.0 - area.rect.top()) * scale))); ++y)
             {
-                for (int x = int(std::floor(area.rect.left())); x < int(std::ceil(area.rect.right())); ++x)
+                for (int x = std::max(0, int(std::floor(area.rect.left() * scale))); x < std::min(image.width, int(std::ceil(area.rect.right() * scale))); ++x)
                 {
                     for (size_t i = 0; i < values.size(); ++i)
                     {

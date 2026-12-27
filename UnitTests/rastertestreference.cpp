@@ -103,6 +103,11 @@ RasterBlendMode RasterReferenceBlend::getSpotMode(RasterBlendMode mode)
 
 double RasterReferenceBlend::blendComponent(RasterBlendMode mode, double cb, double cs)
 {
+    // A computed color can be out of the range by its rounding. ColorDodge and ColorBurn would then divide by zero
+    // (a backdrop -1e-17 and a source 1), which 11.3.2 does not allow.
+    cb = std::clamp(cb, 0.0, 1.0);
+    cs = std::clamp(cs, 0.0, 1.0);
+
     switch (mode)
     {
         case RasterBlendMode::Normal:
