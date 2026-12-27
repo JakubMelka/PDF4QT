@@ -25,7 +25,7 @@ Beside the hooks of single objects there are pairs of calls around compound ones
 
 ### Blend2D
 
-Blend2D can clip only by a rectangle. Under a clip of another shape the paint engine draws the objects as if there was no clip, and then mixes the result with the saved previous pixels by the mask of the clip (`PDFBLClip` in [pdfblpainter.cpp](../Pdf4QtLibCore/sources/pdfblpainter.cpp)). The mixing is done when something is drawn under another clip or at the end, and only in the tiles touched by the objects. The context draws asynchronously, so the engine flushes it before it reads or writes the pixels itself; the mask and the saved pixels are never given to the context. An image given to the context is held until the context releases it.
+Blend2D can clip only by a rectangle. Under a clip of another shape the paint engine draws the objects as if there was no clip, and then mixes the result with the saved previous pixels by the mask of the clip (`PDFBLClip` in [pdfblpainter.cpp](../Pdf4QtLibCore/sources/pdfblpainter.cpp)). The mixing is done when something is drawn under another clip or at the end, and only in the tiles touched by the objects. The context draws asynchronously and a flush costs 0.1 ms or more, therefore the objects under a mask are drawn by a second, synchronous context to the same buffer. The first one is flushed before that, only one of the two works at a time, and the mask and the saved pixels are never given to them. An image given to the context is held until the context releases it.
 
 ## Caches
 

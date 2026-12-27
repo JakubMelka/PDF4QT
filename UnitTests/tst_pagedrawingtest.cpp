@@ -828,12 +828,17 @@ void PageDrawingTest::smallTextIsNotWidened()
     const std::vector<PageObject> objects = Helper::createFont(5);
     const PDFDocument large = Helper::createDocument({ "/Font << /T 5 0 R >>", "BT /T 100 Tf 80 50 Td (l) Tj ET", objects });
     const PDFDocument small = Helper::createDocument({ "/Font << /T 5 0 R >>", "BT /T 5 Tf 80 50 Td (l) Tj ET", objects });
+    const PDFDocument smallStroked = Helper::createDocument({ "/Font << /T 5 0 R >>", "0.001 w BT /T 5 Tf 2 Tr 80 50 Td (l) Tj ET", objects });
     for (const TestEngine engine : TEST_ENGINES)
     {
         const double largeInk = Helper::getInk(Helper::draw(large, engine), QRect(0, 0, 200, 200));
         const double smallInk = Helper::getInk(Helper::draw(small, engine), QRect(0, 0, 200, 200));
         QVERIFY2(largeInk > 500.0, qPrintable(QString::number(largeInk)));
         QVERIFY2(std::abs(smallInk - largeInk / 400.0) <= 0.1 * largeInk / 400.0, qPrintable(QString("%1: %2, expected %3").arg(Helper::getEngineName(engine)).arg(smallInk).arg(largeInk / 400.0)));
+
+        // The same glyph with a stroke, which adds nothing to be seen: the width is 0.001
+        const double strokedInk = Helper::getInk(Helper::draw(smallStroked, engine), QRect(0, 0, 200, 200));
+        QVERIFY2(std::abs(strokedInk - largeInk / 400.0) <= 0.1 * largeInk / 400.0, qPrintable(QString("%1, stroked: %2, expected %3").arg(Helper::getEngineName(engine)).arg(strokedInk).arg(largeInk / 400.0)));
     }
 }
 
