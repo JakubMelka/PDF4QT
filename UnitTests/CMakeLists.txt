@@ -663,6 +663,24 @@ set_target_properties(UnitTestsMeasure PROPERTIES
 )
 add_test(UnitTestsMeasure  "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsMeasure")
 
+# Colors, images and shadings of the page view, the blend functions and the geometry of the shadings (step 0 of the new
+# transparency renderer)
+add_executable(UnitTestsColorsAndShadings
+	tst_colorsandshadingstest.cpp
+)
+
+target_link_libraries(UnitTestsColorsAndShadings PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+pdf4qt_target_precompile_headers(UnitTestsColorsAndShadings REUSE_FROM UnitTestsPchCore)
+
+set_target_properties(UnitTestsColorsAndShadings PROPERTIES
+    WIN32_EXECUTABLE OFF
+    MACOSX_BUNDLE OFF
+    LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_LIB_DIR}
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+)
+add_test(UnitTestsColorsAndShadings "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsColorsAndShadings")
+set_tests_properties(UnitTestsColorsAndShadings PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 add_executable(UnitTestsPathBoolean
 	tst_pathbooleantest.cpp
 )
