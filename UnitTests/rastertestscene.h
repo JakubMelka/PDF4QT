@@ -38,12 +38,15 @@
 #include "rastertestpages.h"
 #include "rastertestreference.h"
 
+#include <QPointF>
 #include <QRectF>
 #include <QString>
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <random>
+#include <utility>
 #include <vector>
 
 namespace pdftest

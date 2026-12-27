@@ -51,6 +51,7 @@
 #include <QByteArray>
 #include <QByteArrayList>
 #include <QMap>
+#include <QRect>
 #include <QRectF>
 #include <QSize>
 #include <QString>

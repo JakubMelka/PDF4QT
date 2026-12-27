@@ -40,8 +40,13 @@
 #include "pdfdocument.h"
 #include "pdfpage.h"
 
+#include <QMap>
+#include <QSet>
+
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <random>
 

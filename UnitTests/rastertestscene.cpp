@@ -24,6 +24,7 @@
 #include "rastertestscene.h"
 
 #include <QDateTime>
+#include <QMap>
 
 #include <algorithm>
 #include <array>
