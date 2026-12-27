@@ -29,10 +29,8 @@
 #include "pdfpagecontentelements.h"
 #include "pdfwidgetannotation.h"
 #include "pdfwidgetformmanager.h"
-#include "signdialog.h"
 
 #include <QtTest>
-#include <QComboBox>
 #include <QPainter>
 
 using namespace pdf;
@@ -42,7 +40,6 @@ class SignatureAppearanceTest : public QObject
     Q_OBJECT
 private slots:
     void strokeBounds();
-    void dialogMethods();
     void rendering_data();
     void rendering();
     void fallback_data();
@@ -165,22 +162,6 @@ void SignatureAppearanceTest::strokeBounds()
             }
         }
         QVERIFY(paintedPixels > 0);
-    }
-}
-
-void SignatureAppearanceTest::dialogMethods()
-{
-    for (bool empty : {false, true})
-    {
-        pdfplugin::SignDialog dialog(nullptr, empty);
-        auto* combo = dialog.findChild<QComboBox*>("methodCombo");
-        QVERIFY(combo);
-        QCOMPARE(combo->count(), 2);
-        QCOMPARE(dialog.getSignMethod(), empty ? pdfplugin::SignDialog::SignDigitallyInvisible : pdfplugin::SignDialog::SignDigitally);
-        combo->setCurrentIndex(0);
-        QCOMPARE(dialog.getSignMethod(), pdfplugin::SignDialog::SignDigitally);
-        combo->setCurrentIndex(1);
-        QCOMPARE(dialog.getSignMethod(), pdfplugin::SignDialog::SignDigitallyInvisible);
     }
 }
 

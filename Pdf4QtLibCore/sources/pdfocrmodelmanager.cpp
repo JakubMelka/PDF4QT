@@ -248,9 +248,11 @@ QString PDFOCRModelManager::getApplicationDataRoot()
 
     QString location = QDir::fromNativeSeparators(locations.front());
 
-    // All PDF4QT applications share the OCR data of the editor (the models downloaded
-    // in the editor are available in the command line tool and vice versa). Other
-    // hosts (for example the unit tests) keep their own application directory.
+    // All PDF4QT applications share the folder of the OCR data (the models downloaded
+    // in the application are available in the command line tool and vice versa). It has
+    // the name of the old Editor, so its users keep the models they have downloaded - the
+    // name must not be changed. Other hosts (for example the unit tests) keep their own
+    // application directory.
     static const QString SharedApplicationName = QStringLiteral("PDF4QT Editor");
     const QString applicationName = QCoreApplication::applicationName();
     if (QCoreApplication::organizationName() == QLatin1String("MelkaJ") &&

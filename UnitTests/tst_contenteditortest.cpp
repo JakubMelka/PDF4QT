@@ -2328,7 +2328,7 @@ void ContentEditorTest::test_refreshed_text_element_uses_valid_fonts()
         const pdf::PDFEditedPageContentElementText* sourceElement = temporaryContent.getElement(0)->asText();
         QVERIFY(sourceElement);
 
-        // The same refresh, as EditorPlugin::updateTextElement performs
+        // The refresh of an element from its newly processed content
         targetElement->setState(sourceElement->getState());
         targetElement->setTextPath(sourceElement->getTextPath());
         targetElement->setItems(sourceElement->getItems());

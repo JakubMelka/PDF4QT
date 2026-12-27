@@ -579,7 +579,7 @@ QString PDFTimestampClient::getDisplayUrl(const QUrl& url)
 
 QStringList PDFTimestampClient::getPresetUrls()
 {
-    // Figma 434:6241, the old signing dialog (signdialog.cpp): the first one is the default
+    // Figma 434:6241, the old signing dialog: the first one is the default
     return { QStringLiteral("http://timestamp.digicert.com"), QStringLiteral("http://timestamp.sectigo.com"), QStringLiteral("https://freetsa.org/tsr") };
 }
 

@@ -14,5 +14,4 @@ High-level documentation: the modules, the main flows of data and threads, and w
 | [ocr.md](ocr.md) | OCR core, engine, text layer, models |
 | [scanner.md](scanner.md) | Scan to PDF: the library of the scanners, threads, why no system window can open |
 | [fluent-style.md](fluent-style.md) | Style and components of the GUI overhaul, Qt pitfalls |
-| [plugins.md](plugins.md) | Plugins of the Editor |
 | [conventions.md](conventions.md) | Details and reasons of the conventions |

@@ -20,13 +20,12 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The overlay and the views of Compare (plan of step 7 of phase 2, 4.9, 8; package P6): the test of the overlay of
-// the old Diff application, rewritten against PDFAppCompareView before Pdf4QtDiff is deleted (the test no longer
-// compiles the sources of Pdf4QtDiff). The behavior kept is the one of the old test (eb3bc9c2): the integration of
-// the canvas (the fit of the two pages of a pair on the screen), the fit of the page sizes of a pair, the manual
-// scale and shift, the layout of the original sizes and the other views, the unpaired and the filtered pages, the
-// controls and Reset (now the section Overlay of the right panel of the tab, 493:18777); and the drawing of the
-// differences (the colors of the kinds, the bubble of a page).
+// The overlay and the views of Compare (plan of step 7 of phase 2, 4.9, 8; package P6): the behavior of the overlay
+// of the old Diff (its test: eb3bc9c2) in PDFAppCompareView - the integration of the canvas (the fit of the two pages
+// of a pair on the screen), the fit of the page sizes of a pair, the manual scale and shift, the layout of the
+// original sizes and the other views, the unpaired and the filtered pages, the controls and Reset (now the section
+// Overlay of the right panel of the tab, 493:18777); and the drawing of the differences (the colors of the kinds, the
+// bubble of a page).
 
 #include "apptoolowntabfixture.h"
 

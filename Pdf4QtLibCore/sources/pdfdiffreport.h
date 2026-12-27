@@ -92,8 +92,7 @@ public:
 };
 
 /// The documents of Compare built from the two inputs and a result of PDFDiff (plan of step 7 of phase 2, 4.9,
-/// 9.3; the code of the old Diff, Pdf4QtDiff/utils.cpp and mainwindow.cpp, moved to the core and corrected - it is
-/// not copied):
+/// 9.3):
 ///  - createCombinedDocument: the document, which the view of the tab of Compare shows (PDFAppCompareView) - the
 ///    pages of the view in the order of the page sequence, merged by PDFDocumentMerger (the one merger of Merge);
 ///    a failure is an error (B162), never an empty document with a page sequence;

@@ -53,8 +53,7 @@ enum class PDFMeasureKind
     Angle       ///< /PolyLine without /IT, /Subj "Angle", 3 points (the vertex in the middle); /Measure /T (the convention of the readers, NOTES.txt)
 };
 
-/// The computations of the measurements (plan of step 7 of phase 2, 4.8; the computations of the old
-/// DimensionsPlugin, dimensiontool.cpp:219-272, moved to the core): the points of a kind, the value in points
+/// The computations of the measurements (plan of step 7 of phase 2, 4.8): the points of a kind, the value in points
 /// (lengths × the effective /UserUnit, B209), its conversion by a scale and a unit, its text. Reentrant.
 class PDF4QTLIBCORESHARED_EXPORT PDFMeasureGeometry
 {
@@ -147,7 +146,7 @@ public:
     static constexpr qsizetype MAXIMUM_TEXT_LENGTH = 1024;
 
     /// Most vertices of a measurement annotation, which is read (review RS7CCORE L6): the annotations of other
-    /// producers and of the old DimensionsPlugin may have more vertices than the tool writes (200), so the reading
+    /// producers and of the old Dimensions plugin may have more vertices than the tool writes (200), so the reading
     /// limit is larger - bounded, a /Vertices array is untrusted
     static constexpr int MAXIMUM_READ_POINT_COUNT = 10000;
 
@@ -219,15 +218,14 @@ public:
     static QColor getWrittenColor(const QColor& color, bool isOpaqueRequired);
 };
 
-/// Writes the measurement annotations (plan of step 7 of phase 2, 4.8, 5.1; the code of the old DimensionsPlugin,
-/// dimensionsplugin.cpp:813-1080, moved to the core and corrected): the annotation of PDFMeasureKind on its page
-/// with its /Measure dictionary of the subtype RL (Table 266, 267) - /R by PDFMeasureScale::getDocumentRatioText
-/// (the C locale, B183), the required /R, /X, /D, /A, /T always (R7-12 (e)), /X with the effective /UserUnit of
-/// the page (B209), the number formats with the defaults of Table 268 (/D 16 for /F /F, /SS a space - B208, R7-12
-/// (d)), the unit labels of PDFMeasureDisplayUnits - and its appearance stream /AP (12.5.5; PDF/A) and /Contents
-/// with the measured text (the alternate description of PDF/UA, ISO 14289-1 7.18). In a tagged document the
-/// annotation gets its structure element /Annot with /OBJR as the annotations of the panel Annotate do (P7
-/// checks them first, 5.1).
+/// Writes the measurement annotations (plan of step 7 of phase 2, 4.8, 5.1): the annotation of PDFMeasureKind
+/// on its page with its /Measure dictionary of the subtype RL (Table 266, 267) - /R by
+/// PDFMeasureScale::getDocumentRatioText (the C locale, B183), the required /R, /X, /D, /A, /T always (R7-12
+/// (e)), /X with the effective /UserUnit of the page (B209), the number formats with the defaults of Table 268
+/// (/D 16 for /F /F, /SS a space - B208, R7-12 (d)), the unit labels of PDFMeasureDisplayUnits - and its
+/// appearance stream /AP (12.5.5; PDF/A) and /Contents with the measured text (the alternate description of
+/// PDF/UA, ISO 14289-1 7.18). In a tagged document the annotation gets its structure element /Annot with /OBJR
+/// as the annotations of the panel Annotate do (P7 checks them first, 5.1).
 ///
 /// A measurement lies on one page (FM-9 cancelled by the owner on 17. 11.: the measurements of a document may lie
 /// on different pages, each one on exactly one page). Reentrant; the caller owns the builder and uses it in one

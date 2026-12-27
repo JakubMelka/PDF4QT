@@ -66,7 +66,7 @@ private:
 
 Manipulator::AssembledPage DocumentManipulatorTest::documentPage(const PDFDocument& document, int documentIndex, int pageIndex, PageRotation turn)
 {
-    // As PageItemModel::createAssembledPage: the rotation of the page combined with its turn
+    // As the old PageMaster assembled a page: the rotation of the page combined with its turn
     const PDFPage* page = document.getCatalog()->getPage(size_t(pageIndex));
     Manipulator::AssembledPage assembledPage = Manipulator::createDocumentPage(documentIndex, pageIndex, page->getRotatedMediaBoxMM().size(), getPageRotationCombined(page->getPageRotation(), turn));
     assembledPage.sourcePageRotation = page->getPageRotation();

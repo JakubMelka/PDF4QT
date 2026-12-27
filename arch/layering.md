@@ -6,18 +6,16 @@ Strictly layered: each library is a shared library depending only on the ones ab
 | --- | --- |
 | [Pdf4QtLibCore](../Pdf4QtLibCore/) | The PDF engine, no Qt Widgets (Core, Gui, Svg, Xml, Network), buildable alone: parsing, object model, rendering, fonts, color management, encryption, signatures, forms, annotations, optimization, XFA, the OCR core and the document tools of the catalog. |
 | [Pdf4QtLibWidgets](../Pdf4QtLibWidgets/) | Page draw widget, draw space, asynchronous page compilers, tool framework, annotation / form widget managers, page content editor tools. |
-| [Pdf4QtLibGui](../Pdf4QtLibGui/) | Shell of the old Editor and Viewer: program controller, actions, settings, sidebar, dialogs, text to speech. |
-| [Pdf4QtLibFluent](../Pdf4QtLibFluent/) | Style and components of the GUI overhaul ([fluent-style.md](fluent-style.md)). Only Qt (Core, Gui, Widgets, Svg), not Pdf4QtLibCore, so every application can link it. Not installed. |
-| [Pdf4QtLibMcp](../Pdf4QtLibMcp/) | MCP server: transport and protocol, no document logic. QtCore, QtNetwork and Pdf4QtLibCore only for `PDFOperationControl`. Not installed in phase 1. |
+| [Pdf4QtLibFluent](../Pdf4QtLibFluent/) | Style and components of the GUI overhaul ([fluent-style.md](fluent-style.md)). Only Qt (Core, Gui, Widgets, Svg), not Pdf4QtLibCore, so every application can link it. Not installed yet. |
+| [Pdf4QtLibMcp](../Pdf4QtLibMcp/) | MCP server: transport and protocol, no document logic. QtCore, QtNetwork and Pdf4QtLibCore only for `PDFOperationControl`. Not installed yet. |
 | [Pdf4QtScanner](../Pdf4QtScanner/) | The scanners of the system for Scan to PDF, no user interface ([scanner.md](scanner.md)). QtCore, QtGui and Pdf4QtLibCore; the only library which may include WIA or SANE headers. Linked by Pdf4QtLibApp only. |
-| [Pdf4QtLibApp](../Pdf4QtLibApp/), [Pdf4QtApp](../Pdf4QtApp/) | The new unified application `PDF4QT` ([roadmap/roadmap.md](../roadmap/roadmap.md)). Not installed in phase 1. With `PDF4QT_ENABLE_OCR` Pdf4QtLibApp links Pdf4QtOcrTesseract and registers its engine ([ocr.md](ocr.md)). |
-| Applications | Editor and Viewer (thin `main.cpp` over Pdf4QtLibGui, the Viewer read-only), PageMaster, Diff, LaunchPad, PdfTool (one self-registering `pdftool*.cpp` per command). |
-| Plugins | [plugins.md](plugins.md). |
+| [Pdf4QtLibApp](../Pdf4QtLibApp/), [Pdf4QtApp](../Pdf4QtApp/) | The new unified application `PDF4QT` ([roadmap/roadmap.md](../roadmap/roadmap.md)). Not installed yet. With `PDF4QT_ENABLE_OCR` Pdf4QtLibApp links Pdf4QtOcrTesseract and registers its engine ([ocr.md](ocr.md)). |
+| [PdfTool](../PdfTool/) | The command line tool (one self-registering `pdftool*.cpp` per command). |
 | Dev tools | Pdf4QtFluentGallery (everything the style draws; `--theme <id> --export <dir> --scale <n>`, `--screenshot <file>`), CodeGenerator (generates the builder API, [document-model.md](document-model.md)), JBIG2_Viewer, PdfExampleGenerator. |
 
-Namespaces: `pdf`, `pdfviewer` (Gui layer), `pdfplugin`. Export macros: `PDF4QTLIBCORESHARED_EXPORT`, `PDF4QTLIBWIDGETSSHARED_EXPORT`, `PDF4QTLIBGUILIBSHARED_EXPORT`, `PDF4QTLIBFLUENTSHARED_EXPORT`, `PDF4QTLIBMCPSHARED_EXPORT`, `PDF4QTSCANNERSHARED_EXPORT`, `PDF4QTLIBAPPSHARED_EXPORT`.
+Namespace: `pdf`. Export macros: `PDF4QTLIBCORESHARED_EXPORT`, `PDF4QTLIBWIDGETSSHARED_EXPORT`, `PDF4QTLIBFLUENTSHARED_EXPORT`, `PDF4QTLIBMCPSHARED_EXPORT`, `PDF4QTSCANNERSHARED_EXPORT`, `PDF4QTLIBAPPSHARED_EXPORT`.
 
-The new application replaces the Editor, Viewer and the others: one application, whose features are gated by the lock of a document, not by the application. The old applications are not reused; they keep working and no old functionality is deleted until the end of phase 2. Logic used by both lives once in Pdf4QtLibCore, the old place calls it.
+The new application replaced the Editor, Viewer, PageMaster, Diff and LaunchPad with the plugins of the Editor (removed in phase 3): one application, whose features are gated by the lock of a document, not by the application. Logic used by the application and by PdfTool lives once in Pdf4QtLibCore.
 
 ## Data and threads
 

@@ -43,6 +43,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Where:** signature verification of `Pdf4QtLibGui` (`PDFProgramController`, a worker at the opening of a document).
 - **Problem:** OpenSSL keeps an error state per thread; a pool thread alive at the exit of the process leaks it (seen by valgrind in the new application, fixed there by `PDFSignatureHandler::releaseThreadResources()` called at the end of the worker).
 - **Fix:** call `PDFSignatureHandler::releaseThreadResources()` at the end of every worker function, which runs OpenSSL, also in the old applications.
+- **Status:** removed with the old applications (phase 3, 2026-12-27): `Pdf4QtLibGui` and its worker are gone, the worker of the unified application releases the state of its thread. The item stays for the security check of documents.
 
 ### 6. Print permission of low resolution
 
@@ -255,6 +256,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Where:** `Pdf4QtPageMaster/main.cpp` (`--no-drm` calls `PDFSecurityHandler::setNoDRMMode`); B35 of the plan of step 3 of phase 2, read from the code.
 - **Attack:** with the option, PageMaster ignores the permissions of every opened document: a document, which forbids the assembly, printing or copying, is split, merged and written without encryption and without its owner password; the result has no restriction at all. The check of the core merge (item 35) asks `PDFSecurityHandler`, which then allows everything.
 - **Fix:** never in the new application (owner, Q21 of step 2: no "ignore DRM" option ever, a forbidden action offers the owner password dialog); in the old applications remove the option or limit it to documents whose owner password was given (phase 3).
+- **Status:** removed with the old applications (phase 3, 2026-12-27): PageMaster and its option `--no-drm` are gone, the unified application has no such option. The item stays for the security check of documents.
 
 ### 38. The old Editor changes a document, which does not allow changes
 
@@ -262,6 +264,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** a document, which forbids changes (bit 4 Modify, bit 6 ModifyInteractiveItems of ISO 32000-2, Table 22) and opens without a password, is changed and saved by these actions of the old Editor, and the result keeps or loses its restrictions without the owner password ever being asked.
 - **Fix:** the old actions check the permissions of their tools of the new application (catalog masks: Compress, Optimize Structure, Remove Hidden Data Modify, Remove External Links ModifyInteractiveItems) or are removed with the old applications at the end of phase 2; the new application already checks them (phase 3).
 - **Status:** partly fixed in phase 2, step 4 (P2S4P3, P2S4INT, 2026-11-14): the new tools of the old actions *Create Bitonal Document* and *Optimize Images* - `optimize.bitonal`, `optimize.images`, `optimize.grayscale` - enforce bit 4 Modify by their catalog masks in the application, in MCP and (Black & White, B78) in PdfTool `bitonal`, which runs on the core tool now (tests `UnitTestsDocumentToolBitonal` `permission`, `UnitTestsDocumentTool` `catalogPermissions`, `UnitTestsAppMcpOptimize` `refusedWithoutModify`). The actions of the old Editor stay as they are until the old applications are deleted at the end of phase 2. The item stays for the security check of documents.
+- **Status:** removed with the old applications (phase 3, 2026-12-27): the actions of the old Editor are gone, the tools of the unified application check the permissions. The item stays for the security check of documents.
 
 ### 39. A local path of an assembly source, which is a link to a network share, is followed
 
@@ -374,6 +377,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Where:** `Pdf4QtEditorPlugins/SignaturePlugin/signatureplugin.cpp` (`:398-403`): the bytes of the incremental update are read from the file at the moment of the signing, not from the bytes the document was read from; R6-31 of the plan of step 6 of phase 2.
 - **Attack:** the file is replaced on the disk between the opening and the signing (another program, a synchronized folder): the signature covers bytes the user never saw.
 - **Fix:** sign over the bytes the document was read from (the new application does: `PDFDocumentToolInputDocument::originalData`); the old plugin goes with the end of phase 2.
+- **Status:** removed with the old applications (phase 3, 2026-12-27): the plugin is gone, the unified application signs the bytes the document was read from. The item stays for the security check of documents.
 
 ### 57. The verification takes the form and `/DSS` of the last revision, not of the signed one
 

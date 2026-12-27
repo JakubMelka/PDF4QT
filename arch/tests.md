@@ -65,17 +65,15 @@ Facts needed to run them:
 | `UnitTestsTransparencyRenderer` | [tst_transparencyrenderertest.cpp](../UnitTests/tst_transparencyrenderertest.cpp) | The compositing of `PDFTransparencyRenderer` pixel by pixel from ISO 32000-2: a group in a knockout / non-knockout parent, the text group (9.3.8), the luminosity and alpha soft masks with `/BC`. |
 | `UnitTestsContentRoundTrip` | [tst_contentroundtriptest.cpp](../UnitTests/tst_contentroundtriptest.cpp) | Edit Content: the round trip gate of stage E0 - unchanged is not written, a forced rewrite keeps the bytes, an identity wrap, a move away and back and undo / redo keep the rendering pixel for pixel; `corpus` by `PDF4QT_ROUNDTRIP_CORPUS` (a list of at most 20 files), 600 s a file x `PDF4QT_TEST_TIMEOUT_FACTOR`, needs `QTEST_FUNCTION_TIMEOUT` > (600 + 120) x 1000 x the factor (e.g. 1500000 with factor 2). |
 | `UnitTestsMeasure` | [tst_measuretest.cpp](../UnitTests/tst_measuretest.cpp) | Measurement: number formats, measures, viewports, the units, the annotations and the tool Measure of the core (step 7c, P7). |
-| `UnitTestsDimensions` | [tst_dimensionstest.cpp](../UnitTests/tst_dimensionstest.cpp) | The old Dimensions plugin over the core of Measure (step 7c). |
 | `UnitTestsSignatureBuilder` | [tst_signaturebuildertest.cpp](../UnitTests/tst_signaturebuildertest.cpp) | Document signer, incremental updates, signatures of restored (damaged) files. |
+| `UnitTestsSignatureAppearance` | [tst_signatureappearancetest.cpp](../UnitTests/tst_signatureappearancetest.cpp) | The picture of a signature: the bounds of its strokes, the drawn appearance on rotated pages with a moved origin, the fallback for a missing or damaged `/AP`. |
 | `UnitTestsTimestamp` | [tst_timestamptest.cpp](../UnitTests/tst_timestamptest.cpp) | RFC 3161 timestamps against a loopback authority; a public one only with `PDF4QT_TIMESTAMP_TEST_URL`. |
 | `UnitTestsPageContentEditorTools` | [tst_pagecontenteditortoolstest.cpp](../UnitTests/tst_pagecontenteditortoolstest.cpp) | Page content creation tools. |
 | `UnitTestsAnnotationManipulator` | [tst_annotationmanipulatortest.cpp](../UnitTests/tst_annotationmanipulatortest.cpp) | Geometry editing of annotations; keeps its source at 100 % line / branch / MC/DC coverage. |
-| `UnitTestsAnnotationSelection` | [tst_annotationselectiontest.cpp](../UnitTests/tst_annotationselectiontest.cpp) | Selection and editing in the annotation manager of the widgets. |
-| `UnitTestsAnnotationIntegration` | [tst_annotationintegrationtest.cpp](../UnitTests/tst_annotationintegrationtest.cpp) | Annotation editing with the old application shell. |
+| `UnitTestsAnnotationSelection` | [tst_annotationselectiontest.cpp](../UnitTests/tst_annotationselectiontest.cpp) | Selection and editing in the annotation manager of the widgets; the edited annotations saved and read again. |
 | `UnitTestsAnnotationTools` | [tst_annotationtoolstest.cpp](../UnitTests/tst_annotationtoolstest.cpp) | Annotation tools and the opt-in engine switches of the new application; owner-deleted cases for ASan. |
 | `UnitTestsFormFields` | [tst_formfieldstest.cpp](../UnitTests/tst_formfieldstest.cpp) | Form fields filled by the mouse, damaged field trees, tab order, XFA paging. |
 | `UnitTestsOCR` | [tst_ocrtest.cpp](../UnitTests/tst_ocrtest.cpp) | OCR core; the benchmark only with `PDF4QT_OCR_BENCHMARK`. |
-| `UnitTestsOCRDialog` | [tst_ocrdialogtest.cpp](../UnitTests/tst_ocrdialogtest.cpp) | OCR dialogs; user data redirected by `PDF4QT_OCR_USER_DIRECTORY`. |
 | `UnitTestsScanPreparation` | [tst_scanpreparationtest.cpp](../UnitTests/tst_scanpreparationtest.cpp) | Crop / split / deskew of scans before OCR. |
 | `UnitTestsOCRWorkspace` | [tst_ocrworkspacetest.cpp](../UnitTests/tst_ocrworkspacetest.cpp) | Recognize Text, the core parts of stage O1: task runner, revision environment, runtime (jobs, release, shutdown), document state, cancelable fingerprints, configuration bounds, settings, the tool; a test engine, so it runs without `PDF4QT_ENABLE_OCR` too. |
 | `UnitTestsOCRApply` | [tst_ocrapplytest.cpp](../UnitTests/tst_ocrapplytest.cpp) | Recognize Text, stage O2: the apply planner (pages, reasons, gates) and the run of the core tool - write, removal of the layer, cancel, compression (the mode a write used, stage O4), signed / certified / PDF/A inputs; no engine needed. |
@@ -89,7 +87,7 @@ Facts needed to run them:
 | `PdfToolOcrSmoke` | [pdftoolocrsmoke.cmake](../UnitTests/pdftoolocrsmoke.cmake) | CMake script test of `PdfTool ocr` / `ocr-models`. |
 | `PdfToolOptimizeSmoke` | [pdftooloptimizesmoke.cmake](../UnitTests/pdftooloptimizesmoke.cmake) | CMake script test of `PdfTool optimize` (= Compress of the core). |
 | `PdfToolEncrypt` | [pdftoolencrypt.cmake](../UnitTests/pdftoolencrypt.cmake) | CMake script test of `PdfTool encrypt` / `decrypt`: a document with an identifier (`/ID`) encrypted by each algorithm, opened by both passwords and decrypted. |
-| `ExportedSymbols` | [CheckExportedSymbols.cmake](../cmake/CheckExportedSymbols.cmake) | Linux only: the shared libraries and plugins export no C symbol of the statically linked dependencies (it would interpose the system library, issue #436; all Linux links use `--exclude-libs,ALL`). `ci.yml` and the AppImage workflow run the script on the installed libraries too. |
+| `ExportedSymbols` | [CheckExportedSymbols.cmake](../cmake/CheckExportedSymbols.cmake) | Linux only: the shared libraries export no C symbol of the statically linked dependencies (it would interpose the system library, issue #436; all Linux links use `--exclude-libs,ALL`). `ci.yml` and the AppImage workflow run the script on the installed libraries too. |
 | `UnitTestsDocumentWriter` | [tst_documentwritertest.cpp](../UnitTests/tst_documentwritertest.cpp) | Writer, permissive reading of damaged files; size benchmark only with `PDF4QT_WRITER_SIZE_FILES`. |
 | `UnitTestsWidgetStyle` | [tst_widgetstyletest.cpp](../UnitTests/tst_widgetstyletest.cpp) | The Fluent style and its Qt workarounds; run `contextMenus` also on the native platform. |
 | `UnitTestsFluentComponents` | [tst_fluentcomponentstest.cpp](../UnitTests/tst_fluentcomponentstest.cpp) | Components and delegates of Pdf4QtLibFluent against Figma. |
@@ -130,9 +128,9 @@ Facts needed to run them:
 | `UnitTestsDocumentTool` | [tst_documenttooltest.cpp](../UnitTests/tst_documenttooltest.cpp) | Core of the tools: catalog, parameters, schema, registry, suggestions, the test tool. |
 | `UnitTestsDocumentToolCompress` | [tst_documenttoolcompresstest.cpp](../UnitTests/tst_documenttoolcompresstest.cpp) | Compress; `memoryBound` is skipped under the sanitizers. |
 | `UnitTestsDocumentToolPages` | [tst_documenttoolpagestest.cpp](../UnitTests/tst_documenttoolpagestest.cpp) | Rotate Pages, Remove Pages. |
-| `UnitTestsDocumentMerger` | [tst_documentmergertest.cpp](../UnitTests/tst_documentmergertest.cpp) | The merger of Merge, Blank PDF, PageMaster, PdfTool unite and Diff; image pages. |
+| `UnitTestsDocumentMerger` | [tst_documentmergertest.cpp](../UnitTests/tst_documentmergertest.cpp) | The merger of Merge, Blank PDF, PdfTool unite and Compare; image pages. |
 | `UnitTestsDocumentToolMerge` | [tst_documenttoolmergetest.cpp](../UnitTests/tst_documenttoolmergetest.cpp) | The tools Merge and Blank PDF of the core, PdfTool unite. |
-| `UnitTestsDocumentManipulator` | [tst_documentmanipulatortest.cpp](../UnitTests/tst_documentmanipulatortest.cpp) | PageMaster's PDFDocumentManipulator over the merger. |
+| `UnitTestsDocumentManipulator` | [tst_documentmanipulatortest.cpp](../UnitTests/tst_documentmanipulatortest.cpp) | `PDFDocumentManipulator` (the assembly of the removed PageMaster) over the merger. |
 | `UnitTestsDocumentToolProtect` | [tst_documenttoolprotecttest.cpp](../UnitTests/tst_documenttoolprotecttest.cpp) | Remove Hidden Data, Remove External Links. |
 | `UnitTestsDocumentToolStructure` | [tst_documenttoolstructuretest.cpp](../UnitTests/tst_documenttoolstructuretest.cpp) | Optimize Structure. |
 | `UnitTestsDocumentToolExtractText` | [tst_documenttoolextracttexttest.cpp](../UnitTests/tst_documenttoolextracttexttest.cpp) | Extract Text and the exporter of PdfTool fetch-text. |
@@ -218,7 +216,7 @@ Facts needed to run them:
 | `UnitTestsDiff` | [tst_difftest.cpp](../UnitTests/tst_difftest.cpp) | The comparison of documents, its report and the tool Compare of the core (step 7c, P5). |
 | `UnitTestsColorProfiles` | [tst_colorprofilestest.cpp](../UnitTests/tst_colorprofilestest.cpp) | The folders of the installed ICC profiles of Linux and macOS and their walk (step 7c, skeleton). |
 | `UnitTestsAppToolCompare` | [tst_apptoolcomparetest.cpp](../UnitTests/tst_apptoolcomparetest.cpp) | GUI of Compare in its own tab, PDF4QT --compare (step 7c, P6). |
-| `UnitTestsDiffOverlay` | [tst_diffoverlaytest.cpp](../UnitTests/tst_diffoverlaytest.cpp) | The views and the overlay of the canvas of Compare (step 7c, P6; formerly of the old Diff). |
+| `UnitTestsDiffOverlay` | [tst_diffoverlaytest.cpp](../UnitTests/tst_diffoverlaytest.cpp) | The views and the overlay of the canvas of Compare (step 7c, P6). |
 | `UnitTestsAppToolMeasure` | [tst_apptoolmeasuretest.cpp](../UnitTests/tst_apptoolmeasuretest.cpp) | GUI of Measure, its drawing and dialogs (step 7c, P7). |
 | `UnitTestsAppToolLeave` | [tst_apptoolleavetest.cpp](../UnitTests/tst_apptoolleavetest.cpp) | Every way of leaving a tool asks only about the unsaved work of the user; an interactive tool is a use when left (owner 2026-11-20). |
 | `UnitTestsAppToolHooks` | [tst_apptoolhookstest.cpp](../UnitTests/tst_apptoolhookstest.cpp) | Hooks of a tool with its own model (Edit Content E1): own undo target, routed document commands, save question, builder buttons, label priority, image filter; the open close question ends before the GUI of a tool is destroyed. |

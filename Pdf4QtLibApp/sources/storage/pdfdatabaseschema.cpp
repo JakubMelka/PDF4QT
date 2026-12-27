@@ -504,7 +504,7 @@ CREATE INDEX certificate_cache_fingerprint ON certificate_cache(fingerprint);
 QByteArray PDFDatabaseSchema::createVersion4()
 {
     // Measure (plan of step 7 of phase 2, 4.8, owner answer Q7.4; PDFMeasureScaleRepository): the scales of
-    // the application, never written into a document (they replace the QSettings of the old DimensionsPlugin).
+    // the application, never written into a document (they replace the QSettings of the old Dimensions plugin).
     //  - measure_scale_preset: the presets of the menu Scale and of Manage Presets (471:6943, 473:7412) in their
     //    order (position); the built-in presets are offered until the user edits the list.
     //  - measure_scale_state: one row (id 1): presets_edited = the user edited the presets (an empty table is

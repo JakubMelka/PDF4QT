@@ -102,9 +102,9 @@ public:
     /// --new-window: a separate instance, no forwarding, no listening
     bool isNewWindow() const { return m_newWindow; }
 
-    /// --compare <original> <revised> (plan of step 7 of phase 2, owner answer Q7.13; the old Pdf4QtDiff a.pdf
-    /// b.pdf compared at once): the two files of the comparison - absolute cleaned paths as getFiles, in the
-    /// order original, revised; empty without the option. The tab Compare opens with both inputs and starts the
+    /// --compare <original> <revised> (plan of step 7 of phase 2, owner answer Q7.13; the old Diff compared two
+    /// files of its command line at once too): the two files of the comparison - absolute cleaned paths as
+    /// getFiles, in the order original, revised; empty without the option. The tab Compare opens with both inputs and starts the
     /// comparison; the files are not opened as document tabs. Package P6 parses the option (its errors: a
     /// missing file argument is MissingValue, a missing file FileNotFound), forwards it to the running
     /// instance and opens the tab; the skeleton of step 7c has only this interface (always empty).
