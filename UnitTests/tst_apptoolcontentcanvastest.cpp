@@ -60,6 +60,7 @@
 #include "pdffont.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfdocumentwriter.h"
+#include "pdfpainterutils.h"
 
 #include <QAction>
 #include <QApplication>
@@ -879,6 +880,14 @@ void AppToolContentCanvasTest::penOfTheState()
     QCOMPARE(thinPen.dashPattern(), QList<qreal>({ 8.0, 4.0 }));
     QCOMPARE(thinPen.dashOffset(), 6.0);
     QCOMPARE(thinPen.joinStyle(), Qt::RoundJoin);
+
+    // QPen has no width of 32768 and more, such a pen is in the unit of PDFPainterHelper::getPenUnit
+    state.lineWidth = 40000.0;
+    state.dashPattern = pdf::PDFLineDashPattern({ 80000.0, 40000.0 }, 60000.0);
+    const QPen widePen = pdf::PDFAppEditContentDisplayAccess::createPen(state, Qt::red);
+    QCOMPARE(widePen.widthF() * pdf::PDFPainterHelper::getPenUnit(40000.0), 40000.0);
+    QCOMPARE(widePen.dashPattern(), QList<qreal>({ 2.0, 1.0 }));
+    QCOMPARE(widePen.dashOffset(), 1.5);
 }
 
 void AppToolContentCanvasTest::hitByShape()

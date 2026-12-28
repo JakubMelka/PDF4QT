@@ -161,6 +161,8 @@ private slots:
     void bubble_data();
     void bubble();
     void penAndBrushOfState();
+    void unitOfWidePen_data();
+    void unitOfWidePen();
     void pixelDevices_data();
     void pixelDevices();
     void rectangles_data();
@@ -275,6 +277,55 @@ void PainterUtilsTest::penAndBrushOfState()
     QCOMPARE(dashedPen.joinStyle(), Qt::RoundJoin);
     state.setLineDashPattern(PDFLineDashPattern({ 0.0, 0.0 }, 3.0));
     QCOMPARE(PDFPainterHelper::createPenFromState(&state, 1.0).style(), Qt::SolidLine);
+}
+
+void PainterUtilsTest::unitOfWidePen_data()
+{
+    QTest::addColumn<double>("width");
+    QTest::addColumn<double>("unit");
+
+    // QPen has widths under 32768 = 2^15; the unit of the others is a power of two, which makes them 512 = 2^9 to 1024
+    QTest::newRow("0") << 0.0 << 1.0;
+    QTest::newRow("1") << 1.0 << 1.0;
+    QTest::newRow("under 2^15") << 32767.99 << 1.0;
+    QTest::newRow("2^15") << 32768.0 << 64.0;
+    QTest::newRow("40000") << 40000.0 << 64.0;
+    QTest::newRow("under 2^16") << 65535.0 << 64.0;
+    QTest::newRow("2^16") << 65536.0 << 128.0;
+    QTest::newRow("2^100") << std::ldexp(1.0, 100) << std::ldexp(1.0, 91);
+    QTest::newRow("infinity") << std::numeric_limits<double>::infinity() << 1.0;
+    QTest::newRow("not a number") << std::numeric_limits<double>::quiet_NaN() << 1.0;
+}
+
+void PainterUtilsTest::unitOfWidePen()
+{
+    QFETCH(double, width);
+    QFETCH(double, unit);
+    QCOMPARE(PDFPainterHelper::getPenUnit(width), unit);
+
+    if (!std::isfinite(width) || !(width > 0.0))
+    {
+        return;
+    }
+
+    // The dashes are in units of the width, so they do not depend on the unit
+    PDFPageContentProcessorState state;
+    state.setStrokeColor(Qt::black, PDFColor());
+    state.setLineWidth(width);
+    state.setLineDashPattern(PDFLineDashPattern({ 2.0 * width, 3.0 * width }, 0.5 * width));
+    const QPen pen = PDFPainterHelper::createPenFromState(&state, 1.0);
+    QCOMPARE(pen.widthF() * unit, width);
+    QCOMPARE(pen.dashPattern(), QList<qreal>({ 2.0, 3.0 }));
+    QCOMPARE(pen.dashOffset(), 0.5);
+
+    // The outline of a line of ten widths, in the user space: the first dash begins at 0, the last one is from 9.5 to its end
+    QPainterPath line;
+    line.lineTo(10.0 * width, 0.0);
+    const QRectF box = PDFDeviceGeometry(QTransform::fromScale(100.0 / width, 100.0 / width)).getStrokeOutline(line, pen, unit).boundingRect();
+    const QRectF expectedBox(0.0, -0.5 * width, 10.0 * width, width);
+    const PDFReal tolerance = 1e-9 * width;
+    QVERIFY(std::abs(box.left() - expectedBox.left()) <= tolerance && std::abs(box.right() - expectedBox.right()) <= tolerance);
+    QVERIFY(std::abs(box.top() - expectedBox.top()) <= tolerance && std::abs(box.bottom() - expectedBox.bottom()) <= tolerance);
 }
 
 void PainterUtilsTest::pixelDevices_data()

@@ -65,6 +65,9 @@ public:
     /// Length of a dash, which stands for a dash of zero length, in units of the line width
     static constexpr PDFReal POINT_DASH_LENGTH = 0.01;
 
+    /// QPen::setWidthF refuses this width and larger ones
+    static constexpr PDFReal MAXIMUM_PEN_WIDTH = 32768.0;
+
     struct Subpath
     {
         int begin = 0;  ///< Index of the first element
@@ -472,7 +475,7 @@ PDFDeviceGeometry::Stroke PDFDeviceGeometry::getStroke(const QPainterPath& path,
     constexpr PDFReal TOLERANCE = 1e-6;
     if (!(width * m_minimumScale >= minimumWidth * (1.0 - TOLERANCE)))
     {
-        if (m_maximumScale - m_minimumScale <= 1e-3 * m_maximumScale && m_matrix.isInvertible())
+        if (m_maximumScale - m_minimumScale <= 1e-3 * m_maximumScale && m_matrix.isInvertible() && minimumWidth < Helper::MAXIMUM_PEN_WIDTH * m_maximumScale)
         {
             // The pen stays a circle also in the device
             stroke.pen.setWidthF(minimumWidth / m_maximumScale);
@@ -626,8 +629,18 @@ PDFDeviceGeometry::Stroke PDFDeviceGeometry::getStroke(const QPainterPath& path,
     return stroke;
 }
 
-QPainterPath PDFDeviceGeometry::getStrokeOutline(const QPainterPath& path, const QPen& pen) const
+QPainterPath PDFDeviceGeometry::getStrokeOutline(const QPainterPath& path, const QPen& pen, PDFReal penUnit) const
 {
+    if (penUnit != 1.0)
+    {
+        // The user space with the unit of the pen
+        PDFDeviceGeometry geometry = *this;
+        geometry.m_matrix = QTransform::fromScale(penUnit, penUnit) * m_matrix;
+        geometry.m_minimumScale *= penUnit;
+        geometry.m_maximumScale *= penUnit;
+        return QTransform::fromScale(penUnit, penUnit).map(geometry.getStrokeOutline(QTransform::fromScale(1.0 / penUnit, 1.0 / penUnit).map(path), pen));
+    }
+
     const Stroke stroke = getStroke(path, pen);
     if (stroke.path.isEmpty() || !m_matrix.isInvertible())
     {
@@ -889,6 +902,19 @@ QRect PDFPainterHelper::drawBubble(QPainter* painter, QPoint point, QColor color
     return rectangle;
 }
 
+PDFReal PDFPainterHelper::getPenUnit(PDFReal lineWidth)
+{
+    if (!(lineWidth >= PDFDeviceGeometryHelper::MAXIMUM_PEN_WIDTH) || !std::isfinite(lineWidth))
+    {
+        return 1.0;
+    }
+
+    // The width in the unit is from 512 to 1024
+    int exponent = 0;
+    std::frexp(lineWidth, &exponent);
+    return std::ldexp(1.0, exponent - 10);
+}
+
 QPen PDFPainterHelper::createPenFromState(const PDFPageContentProcessorState* graphicState, double alpha)
 {
     return createPenFromState(graphicState->getStrokeColor(), graphicState, alpha);
@@ -905,7 +931,8 @@ QPen PDFPainterHelper::createPenFromState(QColor color, const PDFPageContentProc
 
         QPen pen(color);
 
-        pen.setWidthF(lineWidth);
+        const PDFReal unit = getPenUnit(lineWidth);
+        pen.setWidthF(lineWidth / unit);
         pen.setCapStyle(graphicState->getLineCapStyle());
 
         // 8.4.3.5: a miter over the limit is a bevel (Qt::MiterJoin clips the miter instead)
@@ -921,8 +948,8 @@ QPen PDFPainterHelper::createPenFromState(QColor color, const PDFPageContentProc
         else
         {
             pen.setStyle(Qt::CustomDashLine);
-            pen.setDashPattern(lineDashPattern.createForQPen(pen.widthF()));
-            pen.setDashOffset(lineDashPattern.createOffsetForQPen(pen.widthF()));
+            pen.setDashPattern(lineDashPattern.createForQPen(pen.widthF() * unit));
+            pen.setDashOffset(lineDashPattern.createOffsetForQPen(pen.widthF() * unit));
         }
 
         return pen;
@@ -1056,8 +1083,16 @@ void PDFPainterHelper::intersectClip(QPainter* painter, const QPainterPath& path
     painter->setClipPath(path, Qt::IntersectClip);
 }
 
-void PDFPainterHelper::drawPath(QPainter* painter, const QPainterPath& path, const QPen& pen, const QBrush& brush, bool isText, PDFReal minimumFillWidth)
+void PDFPainterHelper::drawPath(QPainter* painter, const QPainterPath& path, const QPen& pen, const QBrush& brush, bool isText, PDFReal minimumFillWidth, PDFReal penUnit)
 {
+    if (penUnit != 1.0)
+    {
+        PDFPainterStateGuard guard(painter);
+        painter->setWorldTransform(QTransform::fromScale(penUnit, penUnit), true);
+        drawPath(painter, QTransform::fromScale(1.0 / penUnit, 1.0 / penUnit).map(path), pen, brush, isText, minimumFillWidth);
+        return;
+    }
+
     const bool isFilled = brush.style() != Qt::NoBrush;
     const bool isStroked = pen.style() != Qt::NoPen;
 

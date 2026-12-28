@@ -406,7 +406,7 @@ protected:
             // The line of the width 0 has no area on the page, a narrow one stands for it. The others are not widened.
             constexpr PDFReal PIXEL_SIZE = 0.01;
             const QPen pen = PDFPainterHelper::createPenFromState(getGraphicState(), 1.0);
-            checkArea(matrix.map(PDFDeviceGeometry(matrix, PIXEL_SIZE, false).getStrokeOutline(path, pen)));
+            checkArea(matrix.map(PDFDeviceGeometry(matrix, PIXEL_SIZE, false).getStrokeOutline(path, pen, PDFPainterHelper::getPenUnit(getGraphicState()->getLineWidth()))));
         }
     }
 

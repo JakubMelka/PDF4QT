@@ -502,6 +502,9 @@ private slots:
     // Areas of thin lines, thin shapes and clips
     void coveredArea_data();
     void coveredArea();
+    void wideLines_data();
+    void wideLines();
+    void wideLineOnVectorDevice();
     void smallTextIsNotWidened();
     void strokeOfFilledText();
     void thinPatternAreas_data();
@@ -938,6 +941,102 @@ void PageDrawingTest::coveredArea()
         }
         QVERIFY2(std::abs(ink - area) <= tolerance, qPrintable(QString("%1: the area is %2, expected %3").arg(Helper::getEngineName(engine)).arg(ink).arg(area)));
     }
+}
+
+void PageDrawingTest::wideLines_data()
+{
+    QTest::addColumn<QByteArray>("content");
+    QTest::addColumn<double>("area");
+    QTest::addColumn<double>("tolerance");
+    QTest::addColumn<std::vector<TestColor>>("colors");
+
+    // 8.4.3.2: the line width is a length of the user space, so under the matrix 0.001 the width 40000 is 40 pixels. All the expected values
+    // are of the page: the line from 20 to 180 is the rectangle 160 x 40 around y = 100.
+    const QByteArray matrix = "0.001 0 0 0.001 0 0 cm ";
+    const QByteArray line = "20000 100000 m 180000 100000 l S";
+    const std::vector<TestColor> wholeLine = { { 25, 85, 0, 0, 0 }, { 100, 115, 0, 0, 0 }, { 175, 85, 0, 0, 0 }, { 100, 75, 1, 1, 1 }, { 100, 125, 1, 1, 1 }, { 10, 100, 1, 1, 1 } };
+    QTest::newRow("line") << matrix + "40000 w " + line << 160.0 * 40.0 << 2.5 << wholeLine;
+    QTest::newRow("largest width of a pen") << matrix + "32767 w " + line << 160.0 * 32.767 << 5.0 << std::vector<TestColor>{ { 100, 86, 0, 0, 0 }, { 100, 114, 0, 0, 0 }, { 100, 80, 1, 1, 1 } };
+    QTest::newRow("first larger width") << matrix + "32768 w " + line << 160.0 * 32.768 << 5.0 << std::vector<TestColor>{ { 100, 86, 0, 0, 0 }, { 100, 114, 0, 0, 0 }, { 100, 80, 1, 1, 1 } };
+    QTest::newRow("matrix 0.00001") << QByteArray("0.00001 0 0 0.00001 0 0 cm 4000000 w 2000000 10000000 m 18000000 10000000 l S") << 160.0 * 40.0 << 2.5 << wholeLine;
+    // The pen is an ellipse 400 x 40, a horizontal line has the thickness 40
+    QTest::newRow("matrix of two scales") << QByteArray("0.01 0 0 0.001 0 0 cm 40000 w 2000 100000 m 18000 100000 l S") << 160.0 * 40.0 << 2.5 << wholeLine;
+    QTest::newRow("line after it") << "q " + matrix + "40000 w " + line + " Q 2 w 20 20 m 180 20 l S" << 160.0 * 42.0 << 2.5 << wholeLine;
+
+    // 8.4.3.6: the dashes are lengths of the user space too. The phase 40 is the beginning of the gap 20 - 60, then the dash 60 - 100.
+    const std::vector<TestColor> dashes = { { 40, 100, 1, 1, 1 }, { 80, 85, 0, 0, 0 }, { 120, 100, 1, 1, 1 }, { 160, 115, 0, 0, 0 } };
+    QTest::newRow("dashes") << matrix + "40000 w [40000 40000] 40000 d " + line << 80.0 * 40.0 << 2.5 << dashes;
+    QTest::newRow("phase of many periods") << matrix + "40000 w [40000 40000] 80000040000 d " + line << 80.0 * 40.0 << 2.5 << dashes;
+    QTest::newRow("dashes much shorter than the width") << matrix + "40000 w [2000 2000] 0 d " + line << 80.0 * 40.0 << 2.5 << std::vector<TestColor>{ { 20.5, 85, 0, 0, 0 }, { 23.5, 85, 1, 1, 1 } };
+    // The line is 0.08 wide, so it is widened to 0.1
+    QTest::newRow("dashes of a thin line") << QByteArray("0.000002 0 0 0.000002 0 0 cm 40000 w [20000000 20000000] 0 d 10000000 50250000 m 90000000 50250000 l S") << 80.0 * 0.1 << 1.3 << std::vector<TestColor>();
+
+    // 8.4.3.3, 8.5.3.2: a point with round caps is a circle of the radius 20 (a line of 0.01 of its width stands for the point: 0.4 x 40 more)
+    QTest::newRow("point with round caps") << matrix + "40000 w 1 J 100000 100000 m 100000 100000 l S" << 400.0 * 3.14159265 << 16.0 << std::vector<TestColor>{ { 100, 118, 0, 0, 0 }, { 116, 116, 1, 1, 1 } };
+
+    // 8.4.3.5: a right angle in (60, 60) has the miter length sqrt(2) of the width, its corner is (40, 40); a bevel ends at the line from (40, 60) to
+    // (60, 40), half of the square 20 x 20 is missing. The line has 2 x 80 x 40, the common part 20 x 20 and the corner 20 x 20.
+    const QByteArray corner = "60000 140000 m 60000 60000 l 140000 60000 l S";
+    const double cornerArea = 2.0 * 80.0 * 40.0 - 20.0 * 20.0 + 20.0 * 20.0;
+    QTest::newRow("miter join") << matrix + "40000 w 10 M " + corner << cornerArea << 2.5 << std::vector<TestColor>{ { 43, 43, 0, 0, 0 } };
+    QTest::newRow("miter join of a huge limit") << matrix + "40000 w 1000000000 M " + corner << cornerArea << 2.5 << std::vector<TestColor>{ { 43, 43, 0, 0, 0 } };
+    QTest::newRow("miter join over the limit") << matrix + "40000 w 1.4 M " + corner << cornerArea - 200.0 << 2.5 << std::vector<TestColor>{ { 43, 43, 1, 1, 1 }, { 53, 53, 0, 0, 0 } };
+
+    // A square from 60 to 140: with the line it is a square from 40 to 160
+    QTest::newRow("filled and stroked") << matrix + "40000 w 60000 60000 80000 80000 re B" << 120.0 * 120.0 << 2.5 << std::vector<TestColor>{ { 45, 45, 0, 0, 0 }, { 100, 100, 0, 0, 0 } };
+    QTest::newRow("stroked by a pattern") << matrix + "/Pattern CS /P SCN 40000 w " + line << 160.0 * 40.0 << 2.5 << wholeLine;
+    // The glyph "B" is the square from 60 to 180 in the size 200, the hole of its stroke is from 80 to 160; the page ends at 200
+    QTest::newRow("stroked text") << matrix + "40000 w BT /T 200 Tf 1000 0 0 1000 0 0 Tm 1 Tr (B) Tj ET" << 160.0 * 160.0 - 80.0 * 80.0 << 5.0 << std::vector<TestColor>{ { 45, 100, 0, 0, 0 }, { 75, 100, 0, 0, 0 }, { 120, 120, 1, 1, 1 } };
+    QTest::newRow("filled and stroked text") << matrix + "40000 w BT /T 200 Tf 1000 0 0 1000 0 0 Tm 2 Tr (B) Tj ET" << 160.0 * 160.0 << 5.0 << std::vector<TestColor>{ { 45, 100, 0, 0, 0 }, { 120, 120, 0, 0, 0 } };
+    QTest::newRow("text stroked by a pattern") << matrix + "/Pattern CS /P SCN 40000 w BT /T 200 Tf 1000 0 0 1000 0 0 Tm 1 Tr (B) Tj ET" << 160.0 * 160.0 - 80.0 * 80.0 << 5.0 << std::vector<TestColor>{ { 45, 100, 0, 0, 0 }, { 120, 120, 1, 1, 1 } };
+
+    // The minimal width 0.1 of a thin line is 50000 units of this space
+    QTest::newRow("thin line of a small matrix") << QByteArray("0.000002 0 0 0.000002 0 0 cm 1 w 10000000 50250000 m 90000000 50250000 l S") << 16.0 << 2.5 << std::vector<TestColor>();
+}
+
+void PageDrawingTest::wideLines()
+{
+    QFETCH(QByteArray, content);
+    QFETCH(double, area);
+    QFETCH(double, tolerance);
+    QFETCH(std::vector<TestColor>, colors);
+
+    std::vector<PageObject> objects = Helper::createFont(5, Helper::createOverlappingFont(), "0 ");
+    objects.push_back(PageObject::tiling(200, "/PaintType 1 /Resources << >>", "0 0 200 200 re f"));
+    const TestPage page{ "/Font << /T 5 0 R >> /Pattern << /P 8 0 R >>", content, objects };
+    const PDFDocument document = Helper::createDocument(page);
+    for (const TestEngine engine : TEST_ENGINES)
+    {
+        const QImage image = Helper::draw(document, engine);
+        const double ink = Helper::getInk(image, image.rect());
+        QVERIFY2(std::abs(ink - area) <= tolerance, qPrintable(QString("%1: the area is %2, expected %3").arg(Helper::getEngineName(engine)).arg(ink).arg(area)));
+    }
+    const QByteArray difference = Helper::check(page, colors);
+    QVERIFY2(difference.isEmpty(), difference.constData());
+}
+
+void PageDrawingTest::wideLineOnVectorDevice()
+{
+    // The compiled page drawn to a device, which keeps the lines: the line of the width 40, then a rectangle, whose matrix is not changed by it
+    const PDFDocument document = Helper::createDocument({ "", "0.001 0 0 0.001 0 0 cm 40000 w 20000 100000 m 180000 100000 l S 20000 20000 160000 10000 re f", {} });
+    Helper::Context context(&document);
+    const PDFRenderer renderer(&document, &context.fontCache, &context.iccProfileCache, &context.cms, &context.activity, PDFRenderer::getDefaultFeatures(), PDFMeshQualitySettings());
+    PDFPrecompiledPage compiledPage;
+    renderer.compile(&compiledPage, 0);
+    QPicture picture;
+    {
+        QPainter painter(&picture);
+        compiledPage.draw(&painter, context.page->getCropBox(), QTransform(), PDFRenderer::getDefaultFeatures(), 1.0);
+    }
+
+    QImage image(200, 200, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::white);
+    {
+        QPainter painter(&image);
+        painter.drawPicture(0, 0, picture);
+    }
+    const double ink = Helper::getInk(image, image.rect());
+    QVERIFY2(std::abs(ink - 160.0 * 50.0) <= 5.0, qPrintable(QString::number(ink)));
 }
 
 void PageDrawingTest::smallTextIsNotWidened()

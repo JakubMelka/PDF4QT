@@ -1586,7 +1586,7 @@ PDFDeviceGeometry PDFPageContentProcessor::createPatternGeometry(bool isWidened)
 QPainterPath PDFPageContentProcessor::createStrokeOutline(const QPainterPath& path, bool isWidened) const
 {
     const QPen pen = PDFPainterHelper::createPenFromState(QColor(Qt::black), getGraphicState(), 1.0);
-    return createPatternGeometry(isWidened).getStrokeOutline(path, pen);
+    return createPatternGeometry(isWidened).getStrokeOutline(path, pen, PDFPainterHelper::getPenUnit(getGraphicState()->getLineWidth()));
 }
 
 void PDFPageContentProcessor::processClipping(const QPainterPath& path)

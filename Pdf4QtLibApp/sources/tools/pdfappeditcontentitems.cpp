@@ -484,8 +484,10 @@ QPen PDFAppEditContentDisplayAccess::createPen(const PDFContentDisplayState& sta
     // As the renderer of the project (PDFPainterHelper::createPenFromState): the values of the state in the space of the
     // node; the line width 0 is the thinnest line of the device; the dash array by the core (item 7 of the fix package). A
     // miter over the limit is a bevel (ISO 32000-2, 8.4.3.5, Qt::MiterJoin clips the miter instead).
+    // The width is in the unit PDFPainterHelper::getPenUnit.
     QPen pen(color);
-    pen.setWidthF(qMax(state.lineWidth, 0.0));
+    const PDFReal unit = PDFPainterHelper::getPenUnit(state.lineWidth);
+    pen.setWidthF(qMax(state.lineWidth, 0.0) / unit);
     pen.setCapStyle(state.lineCap);
     pen.setJoinStyle(state.lineJoin == Qt::MiterJoin ? Qt::SvgMiterJoin : state.lineJoin);
     pen.setMiterLimit(state.miterLimit);
@@ -496,8 +498,8 @@ QPen PDFAppEditContentDisplayAccess::createPen(const PDFContentDisplayState& sta
     else
     {
         pen.setStyle(Qt::CustomDashLine);
-        pen.setDashPattern(state.dashPattern.createForQPen(pen.widthF()));
-        pen.setDashOffset(state.dashPattern.createOffsetForQPen(pen.widthF()));
+        pen.setDashPattern(state.dashPattern.createForQPen(pen.widthF() * unit));
+        pen.setDashOffset(state.dashPattern.createOffsetForQPen(pen.widthF() * unit));
     }
     return pen;
 }
@@ -805,7 +807,7 @@ void PDFAppEditContentPathItem::paint(QPainter* painter, const QStyleOptionGraph
             }
             if (pen.brush().style() == Qt::SolidPattern)
             {
-                PDFPainterHelper::drawPath(painter, m_path, pen, Qt::NoBrush, false, 0.0);
+                PDFPainterHelper::drawPath(painter, m_path, pen, Qt::NoBrush, false, 0.0, PDFPainterHelper::getPenUnit(m_state->lineWidth));
             }
             else
             {
@@ -815,7 +817,13 @@ void PDFAppEditContentPathItem::paint(QPainter* painter, const QStyleOptionGraph
                 {
                     pen.setStyle(Qt::SolidLine);
                 }
-                painter->strokePath(m_path, pen);
+                const PDFReal penUnit = PDFPainterHelper::getPenUnit(m_state->lineWidth);
+                const QTransform toPenUnit = QTransform::fromScale(1.0 / penUnit, 1.0 / penUnit);
+                QBrush brush = pen.brush();
+                brush.setTransform(brush.transform() * toPenUnit);
+                pen.setBrush(brush);
+                painter->setWorldTransform(QTransform::fromScale(penUnit, penUnit), true);
+                painter->strokePath(toPenUnit.map(m_path), pen);
             }
         }
     }
@@ -1165,7 +1173,7 @@ void PDFAppEditContentTextItem::paint(QPainter* painter, const QStyleOptionGraph
                 }
                 scaled.dashPattern = PDFLineDashPattern(dashArray, state.dashPattern.getDashOffset() * scale);
                 const QPen pen = PDFAppEditContentDisplayAccess::createPen(scaled, PDFAppEditContentDisplayAccess::getColor(state.strokeColor, state.alphaStroking));
-                PDFPainterHelper::drawPath(painter, paths.runPaths[i], pen, Qt::NoBrush, true, 0.0);
+                PDFPainterHelper::drawPath(painter, paths.runPaths[i], pen, Qt::NoBrush, true, 0.0, PDFPainterHelper::getPenUnit(scaled.lineWidth));
             }
         }
 

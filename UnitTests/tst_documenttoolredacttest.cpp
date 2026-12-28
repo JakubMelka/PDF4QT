@@ -311,6 +311,9 @@ void DocumentToolRedactTest::verifierKnowsWhatIsPainted_data()
     QTest::newRow("line of zero width, gap in the area") << QByteArray("1 G 0 w [40 130] 0 d 5 100 m 195 100 l S") << true;
     QTest::newRow("line of zero width, dash in the area") << QByteArray("1 G 0 w [40 130] 40 d 5 100 m 195 100 l S") << false;
     QTest::newRow("wide line, gap in the area") << QByteArray("1 G 4 w [40 130] 0 d 5 100 m 195 100 l S") << true;
+    // 8.4.3.2: the width 120000 is 120 under the matrix 0.001, so the line at the bottom of the page reaches 60; the width 80000 only 40
+    QTest::newRow("line of a small matrix") << QByteArray("0.001 0 0 0.001 0 0 cm 1 G 120000 w 5000 0 m 195000 0 l S") << false;
+    QTest::newRow("line of a small matrix beside the area") << QByteArray("0.001 0 0 0.001 0 0 cm 1 G 80000 w 5000 0 m 195000 0 l S") << true;
     // 8.5.3.2: a point of round caps is a circle, of butt caps nothing
     QTest::newRow("point, round caps") << QByteArray("1 G 20 w 1 J 100 100 m 100 100 l S") << false;
     QTest::newRow("point, butt caps") << QByteArray("1 G 20 w 0 J 100 100 m 100 100 l S") << true;

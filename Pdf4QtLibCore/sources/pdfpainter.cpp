@@ -336,7 +336,7 @@ void PDFPainter::performPathPainting(const QPainterPath& path, bool stroke, bool
     }
 
     Q_ASSERT(path.fillRule() == fillRule);
-    PDFPainterHelper::drawPath(m_painter, path, pen, brush, text, 0.0);
+    PDFPainterHelper::drawPath(m_painter, path, pen, brush, text, 0.0, stroke ? PDFPainterHelper::getPenUnit(getGraphicState()->getLineWidth()) : 1.0);
 }
 
 bool PDFPainter::performTextCharacterDrawing(const PDFRealTextDrawInfo& info)
@@ -591,6 +591,17 @@ void PDFPrecompiledPageGenerator::performPathPainting(const QPainterPath& path, 
     // The width of the thinnest part of the path is computed only once here. It is compared with a pixel, when the
     // page is drawn.
     const PDFReal minimumFillWidth = fill && !text ? PDFDeviceGeometry::getMinimumSubpathWidth(path, getCurrentWorldMatrix()) : 0.0;
+
+    const PDFReal penUnit = stroke ? PDFPainterHelper::getPenUnit(getGraphicState()->getLineWidth()) : 1.0;
+    if (penUnit != 1.0)
+    {
+        // The space of the page has the unit of the pen for this path
+        const QTransform matrix = getCurrentWorldMatrix();
+        m_precompiledPage->addSetWorldMatrix(QTransform::fromScale(penUnit, penUnit) * matrix);
+        m_precompiledPage->addPath(qMove(pen), qMove(brush), QTransform::fromScale(1.0 / penUnit, 1.0 / penUnit).map(path), text, minimumFillWidth);
+        m_precompiledPage->addSetWorldMatrix(matrix);
+        return;
+    }
     m_precompiledPage->addPath(qMove(pen), qMove(brush), path, text, minimumFillWidth);
 }
 

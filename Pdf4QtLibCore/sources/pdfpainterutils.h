@@ -65,7 +65,15 @@ public:
     /// \param alignment Bubble alignment relative to the bubble position point
     static QRect drawBubble(QPainter* painter, QPoint point, QColor color, QString text, Qt::Alignment alignment);
 
-    /// Creates pen from painter graphicState (NoPen, if the stroking color is transparent - the color space /None)
+    /// QPen refuses a width of 32768 and more and keeps its old one, but a line of a content can have any width (a matrix makes
+    /// it smaller). A pen of such a width is in a larger unit, a power of two: the path is divided by it, the
+    /// matrix is multiplied by it, and the result is the same. All the other widths have the unit 1.
+    /// \param lineWidth Line width in the user space
+    /// \returns Size of the unit of the pen in the user space
+    static PDFReal getPenUnit(PDFReal lineWidth);
+
+    /// Creates pen from painter graphicState (NoPen, if the stroking color is transparent - the color space /None). Its width
+    /// is in the unit \p getPenUnit of the line width of the state.
     static QPen createPenFromState(const PDFPageContentProcessorState* graphicState, double alpha);
 
     /// Creates pen of the given color with the line parameters of the graphicState
@@ -103,7 +111,8 @@ public:
     /// \param isText The path is a glyph (the glyphs are not widened)
     /// \param minimumFillWidth Known lower bound of the width of the subpaths in pixels
     ///        (\p PDFDeviceGeometry::getMinimumSubpathWidth), 0 = not known
-    static void drawPath(QPainter* painter, const QPainterPath& path, const QPen& pen, const QBrush& brush, bool isText, PDFReal minimumFillWidth);
+    /// \param penUnit Size of the unit of the pen in the user space (\p getPenUnit). The brush is a plain color, if it is not 1.
+    static void drawPath(QPainter* painter, const QPainterPath& path, const QPen& pen, const QBrush& brush, bool isText, PDFReal minimumFillWidth, PDFReal penUnit = 1.0);
 };
 
 /// Geometry of the lines and of the areas on a device of pixels: the rule, that no shape disappears because
@@ -188,7 +197,10 @@ public:
 
     /// Returns the area covered by the stroke of the path in the user space (nonzero rule). It is empty, if the
     /// matrix is not invertible.
-    QPainterPath getStrokeOutline(const QPainterPath& path, const QPen& pen) const;
+    /// \param path Path in the user space
+    /// \param pen Pen, see \p getStroke
+    /// \param penUnit Size of the unit of the pen in the user space (\p PDFPainterHelper::getPenUnit)
+    QPainterPath getStrokeOutline(const QPainterPath& path, const QPen& pen, PDFReal penUnit = 1.0) const;
 
     /// Returns the area of the filled path as one path with its own fill rule. It is the path itself, unless it has
     /// a thin subpath.
