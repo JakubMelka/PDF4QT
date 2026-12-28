@@ -130,6 +130,7 @@ private slots:
     void nestedCellOfSession();
     void nestedCellCycleAndSharedNode();
     void nestedCellDepthBound();
+    void cellOutsideOfThePage();
     void boundingBoxOfMiterAndUnpaintedPath();
     void boundingBoxOfLongStrokedPath();
     void clippedNodesOfTextInMarkedContent();
@@ -2579,6 +2580,34 @@ void ContentDisplayTest::nestedCellDepthBound()
     const PDFContentContainerPointer page = session.getContainer(pageKey);
     const PDFContentDisplayTilingCell cell = PDFContentDisplay::getTilingCell(document.get(), page, Documents::findNodes(*page, PDFContentNodeKind::Path)[0]->getId(), false, options, nullptr, cells);
     QCOMPARE(cell.status, PDFContentDisplayTilingCell::Status::Done);
+}
+
+void ContentDisplayTest::cellOutsideOfThePage()
+{
+    // The box of the cell is [-60 -60 -40 -40] of the pattern space (ISO 32000-2, 8.7.3.1), a page would not show it: the picture of
+    // the cell shows its left half filled by a pattern of red cells 4 x 4 and its right half by a blue shading (the operator sh)
+    const QByteArray content = "/Pattern cs /N scn -60 -60 10 20 re f -50 -60 10 20 re W n /S sh";
+    const QByteArray cell = "<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox [-60 -60 -40 -40] /XStep 20 /YStep 20 /Resources << /Pattern << /N 6 0 R >> /Shading << /S 7 0 R >> >> /Length " +
+                            QByteArray::number(content.size()) + " >>\nstream\n" + content + "\nendstream";
+    const QByteArray nestedContent = "1 0 0 rg 0 0 4 4 re f";
+    const QByteArray nestedCell = "<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 4 4] /XStep 4 /YStep 4 /Resources << >> /Length " + QByteArray::number(nestedContent.size()) + " >>\nstream\n" + nestedContent + "\nendstream";
+    const QByteArray shading = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [-60 0 -40 0] /Extend [true true] /Function << /FunctionType 2 /N 1 /Domain [0 1] /C0 [0 0 1] /C1 [0 0 1] >> >>";
+    const PDFDocumentPointer document(new PDFDocument(createRawDocument("/Pattern cs /P scn 0 0 40 40 re f\n", "<< /Pattern << /P 5 0 R >> >>", { cell, nestedCell, shading })));
+    const PDFContentContainerPointer page = build(*document, pageKey(*document));
+    QVERIFY(page);
+
+    PDFContentDisplayImageOptions options;
+    options.maximumPixels = 400;
+    const PDFContentDisplayTilingCell result = PDFContentDisplay::getTilingCell(document.get(), page, Documents::findNodes(*page, PDFContentNodeKind::Path)[0]->getId(), false, options, nullptr);
+    QCOMPARE(result.status, PDFContentDisplayTilingCell::Status::Done);
+    QCOMPARE(result.picture.size(), QSize(20, 20));
+    for (const int row : { 2, 10, 17 })
+    {
+        QCOMPARE(getPixel(result.picture, 2, row), QByteArray("255 0 0 255"));
+        QCOMPARE(getPixel(result.picture, 7, row), QByteArray("255 0 0 255"));
+        QCOMPARE(getPixel(result.picture, 12, row), QByteArray("0 0 255 255"));
+        QCOMPARE(getPixel(result.picture, 17, row), QByteArray("0 0 255 255"));
+    }
 }
 
 void ContentDisplayTest::patternOfMovedObject()

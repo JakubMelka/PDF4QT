@@ -535,6 +535,15 @@ private slots:
     void tilingPatternDrawsItself_data();
     void tilingPatternDrawsItself();
     void tilingPatternsNestedTooDeeply();
+    void visibleTilingCells_data();
+    void visibleTilingCells();
+    void visibleTilingCellsOfHugeNumbers();
+
+    // Only the visible cells of a tiling pattern are painted, the picture is the same
+    void visibleTilingCellsPicture_data();
+    void visibleTilingCellsPicture();
+    void magnifiedStencilMaskOfPattern_data();
+    void magnifiedStencilMaskOfPattern();
 
     // A stencil mask, whose shape is too complex for a path, painted by a pattern
     void noisyStencilMask_data();
@@ -1672,6 +1681,157 @@ void PageDrawingTest::tilingPatternsNestedTooDeeply()
     QCOMPARE(int(errors.size()), 1);
     // Eight of the first chain, and twice the last two patterns
     QCOMPARE(int(processor.tilingPatterns.size()), 8 + 2 * 2);
+}
+
+void PageDrawingTest::visibleTilingCells_data()
+{
+    QTest::addColumn<QByteArray>("content");
+    QTest::addColumn<int>("cellCount");
+
+    // 8.7.3.1: the cell k of the step 20 is 20 k - 20 k + 20. The painted area is much larger than the page 0 - 200; with the margin of two pixels
+    // the cells -1 to 10 of each axis are painted. In the clip 45 - 55 it is the cell 2.
+    const QByteArray fill = "/Pattern cs /P scn -100000 -100000 200000 200000 re f ";
+    const QByteArray clip = "45 45 10 10 re W n ";
+    QTest::newRow("page") << fill << 12 * 12;
+    QTest::newRow("magnified") << QByteArray("/Pattern cs /P scn 10000000000 0 0 10000000000 0 0 cm -1 -1 2 2 re f") << 12 * 12;
+    QTest::newRow("stroke") << QByteArray("/Pattern CS /P SCN 1000 w 0 100 m 200 100 l S") << 10 * 12;
+    QTest::newRow("area smaller than the page") << QByteArray("/Pattern cs /P scn 41 41 30 10 re f") << 2;
+    QTest::newRow("clip") << clip + fill << 1;
+    QTest::newRow("clip of a magnified space") << "q 10 0 0 10 0 0 cm 4.5 4.5 1 1 re W n " + fill + "Q" << 1;
+    QTest::newRow("clip restored") << "q " + clip + fill + "Q " + fill << 1 + 12 * 12;
+    QTest::newRow("larger clip inside of a clip") << clip + "0 0 200 200 re W n " + fill << 1;
+    QTest::newRow("clips, which do not overlap") << clip + "100 45 10 10 re W n " + fill << 0;
+    QTest::newRow("clip without an area") << "45 45 10 0 re W n " + fill << 0;
+    QTest::newRow("clip outside of the page") << "300 45 10 10 re W n " + fill << 0;
+    QTest::newRow("form") << QByteArray("/X Do ") + fill << 1 + 12 * 12;
+    // The glyph "B" is the square 30 - 90, with the margin the cells 1 to 4
+    QTest::newRow("clip by a text") << "BT /T 100 Tf 7 Tr (B) Tj ET " + fill << 4 * 4;
+    // Of the cell 2 (40 - 60) only 43 - 57 is visible, so the cells 8 to 11 of the step 5
+    QTest::newRow("pattern in a pattern") << clip + "/Pattern cs /Q scn 0 0 200 200 re f" << 4 * 4;
+    QTest::newRow("cells without an area") << QByteArray("/Pattern cs /Z scn 0 0 200 200 re f") << 0;
+}
+
+void PageDrawingTest::visibleTilingCells()
+{
+    QFETCH(QByteArray, content);
+    QFETCH(int, cellCount);
+
+    std::vector<PageObject> objects = { PageObject::tiling(20, "/PaintType 1 /Resources << >>", "0 0 20 20 re f"),
+                                        PageObject::tiling(20, "/PaintType 1 /Resources << /Pattern << /N 7 0 R >> >>", "/Pattern cs /N scn -1000 -1000 3000 3000 re f"),
+                                        PageObject::tiling(5, "/PaintType 1 /Resources << >>", "0 0 5 5 re f"),
+                                        PageObject::tiling(20, "/PaintType 1 /Resources << >> /Matrix [1 0 0 0 0 0]", "0 0 20 20 re f"),
+                                        PageObject::stream("/Type /XObject /Subtype /Form /BBox [45 45 55 55] /Resources << /Pattern << /P 5 0 R >> >>", "/Pattern cs /P scn -100000 -100000 200000 200000 re f") };
+    const std::vector<PageObject> font = Helper::createFont(10, Helper::createOverlappingFont(), "0 ");
+    objects.insert(objects.end(), font.begin(), font.end());
+    const PDFDocument document = Helper::createDocument({ "/Pattern << /P 5 0 R /Q 6 0 R /Z 8 0 R >> /XObject << /X 9 0 R >> /Font << /T 10 0 R >>", content, objects });
+    Helper::Context context(&document);
+    RecordingProcessor processor(&context);
+    const QList<PDFRenderError> errors = processor.processContents();
+    QCOMPARE(int(errors.size()), 0);
+    QCOMPARE(int(processor.events.count("paint fill w1 ca1")), cellCount);
+}
+
+void PageDrawingTest::visibleTilingCellsOfHugeNumbers()
+{
+    // The matrix of the page is 10^200 (two operators cm, a real number of a document has no exponent), so the coordinates of the area overflow in the
+    // space of the pattern: they are not known, and the pattern is painted in the whole page. The third area is finite and covers the
+    // part of the page from the point 0 0. The next object is painted too.
+    const QByteArray scale = "1" + QByteArray(100, '0') + " 0 0 1" + QByteArray(100, '0') + " 0 0 cm ";
+    const QByteArray number = "1" + QByteArray(120, '0');
+    const std::vector<std::pair<QByteArray, int>> areas = { { "0 0 " + number + " " + number, 12 * 12 }, { "-" + number + " 0 " + number + " 1", 12 * 12 }, { "0 0 1 1", 11 * 11 } };
+    for (const auto& [path, cellCount] : areas)
+    {
+        const PDFDocument document = Helper::createDocument({ "/Pattern << /P 5 0 R >>", "q " + scale + scale + "/Pattern cs /P scn " + path + " re f Q 0 g 10 10 20 20 re f", { PageObject::tiling(20, "/PaintType 1 /Resources << >>", "0 0 20 20 re f") } });
+        Helper::Context context(&document);
+        RecordingProcessor processor(&context);
+        processor.processContents();
+        QCOMPARE(int(processor.events.count("paint fill w1 ca1")), cellCount + 1);
+        QCOMPARE(processor.events.last(), QString("paint fill w1 ca1"));
+    }
+}
+
+void PageDrawingTest::visibleTilingCellsPicture_data()
+{
+    QTest::addColumn<QByteArray>("matrix");
+    QTest::addColumn<QByteArray>("box");
+    QTest::addColumn<QByteArray>("clip");
+
+    const QByteArray identity = "1 0 0 1 0 0";
+    const QByteArray box = "0 0 20 20";
+    QTest::newRow("page") << identity << box << QByteArray();
+    QTest::newRow("clip at the edges of cells inside of pixels") << QByteArray("1 0 0 1 0.5 0.5") << box << QByteArray("40.5 60.5 80 60 re W n ");
+    QTest::newRow("clip inside of pixels") << QByteArray("1 0 0 1 0.3 0.7") << box << QByteArray("41.2 62.4 77.7 58.1 re W n ");
+    QTest::newRow("clip at the edges of slightly rotated cells") << QByteArray("1 0.001 -0.001 1 0.5 0.5") << box << QByteArray("40.5 60.5 80 60 re W n ");
+    QTest::newRow("rotated") << QByteArray("0.8 0.6 -0.6 0.8 10 5") << box << QByteArray("30 30 120 90 re W n ");
+    QTest::newRow("mirrored") << QByteArray("-1.5 0 0 2 200 0") << box << QByteArray();
+    QTest::newRow("cells, which overlap") << identity << QByteArray("-7 -7 27 27") << QByteArray("40 40 60 60 re W n ");
+    QTest::newRow("cells with gaps") << identity << QByteArray("3 3 17 17") << QByteArray();
+}
+
+void PageDrawingTest::visibleTilingCellsPicture()
+{
+    QFETCH(QByteArray, matrix);
+    QFETCH(QByteArray, box);
+    QFETCH(QByteArray, clip);
+
+    // 8.7.3.1: the pattern is the cell painted at all points of the lattice, here a form drawn at the points -15 to 15 of both axes, which cover
+    // more than the page
+    const QByteArray cell = "1 0 0 rg -5 -5 20 12 re f 0 0 1 rg 25 5 m 2 24 l 11 11 l f";
+    const QByteArray boundingBox = "/BBox [" + box + "] ";
+    const PDFDocument pattern = Helper::createDocument({ "/Pattern << /P 5 0 R >>", clip + "/Pattern cs /P scn 1000000 0 0 1000000 0 0 cm -1 -1 2 2 re f",
+                                                         { PageObject::stream("/PatternType 1 /PaintType 1 /TilingType 1 /XStep 20 /YStep 20 /Resources << >> /Matrix [" + matrix + "] " + boundingBox, cell) } });
+    QByteArray content = clip + matrix + " cm ";
+    for (int column = -15; column <= 15; ++column)
+    {
+        for (int row = -15; row <= 15; ++row)
+        {
+            content += "q 1 0 0 1 " + QByteArray::number(20 * column) + " " + QByteArray::number(20 * row) + " cm /X Do Q ";
+        }
+    }
+    const PDFDocument forms = Helper::createDocument({ "/XObject << /X 5 0 R >>", content, { PageObject::stream("/Type /XObject /Subtype /Form " + boundingBox, cell) } });
+
+    for (const TestEngine engine : TEST_ENGINES)
+    {
+        const QImage image = Helper::draw(pattern, engine);
+        QVERIFY(Helper::getInk(image, image.rect()) > 500.0);
+        QVERIFY2(image == Helper::draw(forms, engine), Helper::getEngineName(engine));
+    }
+    QVERIFY(Helper::drawTransparency(pattern) == Helper::drawTransparency(forms));
+}
+
+void PageDrawingTest::magnifiedStencilMaskOfPattern_data()
+{
+    QTest::addColumn<QByteArray>("matrix");
+    QTest::addColumn<std::vector<TestColor>>("colors");
+
+    // A mask of 200 x 200 samples, a chessboard. Its lower left sample is painted. The pattern has the cells 200 x 200, the left half of a cell is
+    // red, the right one cyan. Under the magnification 20000 a sample is 100 x 100.
+    const std::vector<TestColor> pattern = { { 10, 10, 1, 0, 0 }, { 90, 190, 1, 0, 0 }, { 110, 10, 0, 1, 1 }, { 190, 190, 0, 1, 1 } };
+    QTest::newRow("20000") << QByteArray("20000 0 0 20000 0 0") << std::vector<TestColor>{ { 10, 10, 1, 0, 0 }, { 90, 90, 1, 0, 0 }, { 110, 110, 0, 1, 1 }, { 190, 190, 0, 1, 1 }, { 50, 150, 1, 1, 1 }, { 150, 50, 1, 1, 1 } };
+    QTest::newRow("20000, moved by a sample") << QByteArray("20000 0 0 20000 -10000 -10100") << std::vector<TestColor>{ { 50, 150, 1, 0, 0 }, { 150, 50, 0, 1, 1 }, { 50, 50, 1, 1, 1 }, { 150, 150, 1, 1, 1 } };
+    QTest::newRow("20000, turned") << QByteArray("0 20000 -20000 0 200 0") << std::vector<TestColor>{ { 50, 150, 1, 0, 0 }, { 150, 50, 0, 1, 1 }, { 50, 50, 1, 1, 1 }, { 150, 150, 1, 1, 1 } };
+    // The page is inside of one sample.
+    QTest::newRow("10^6") << QByteArray("1000000 0 0 1000000 0 0") << pattern;
+    QTest::newRow("10^8") << QByteArray("100000000 0 0 100000000 0 0") << pattern;
+    QTest::newRow("10^10") << QByteArray("10000000000 0 0 10000000000 0 0") << pattern;
+    QTest::newRow("10^10 in one direction") << QByteArray("10000000000 0 0 200 0 0") << std::vector<TestColor>{ { 50, 0.5, 1, 0, 0 }, { 150, 0.5, 0, 1, 1 }, { 50, 1.5, 1, 1, 1 }, { 50, 100.5, 1, 0, 0 } };
+}
+
+void PageDrawingTest::magnifiedStencilMaskOfPattern()
+{
+    QFETCH(QByteArray, matrix);
+    QFETCH(std::vector<TestColor>, colors);
+
+    // The mask is painted by a picture of the pattern (it has too many samples for a path)
+    QByteArray samples;
+    for (int row = 0; row < 200; ++row)
+    {
+        samples += QByteArray(row % 2 == 0 ? "\xAA" : "\x55").repeated(25);
+    }
+    const TestPage page{ "/XObject << /X 5 0 R >> /Pattern << /P 6 0 R >>", "/Pattern cs /P scn " + matrix + " cm /X Do",
+                         { PageObject::stream("/Type /XObject /Subtype /Image /Width 200 /Height 200 /BitsPerComponent 1 /ImageMask true", samples), PageObject::tiling(200, "/PaintType 1 /Resources << >>", "0 1 1 rg 0 0 200 200 re f 1 0 0 rg 0 0 100 200 re f") } };
+    const QByteArray difference = Helper::check(page, colors);
+    QVERIFY2(difference.isEmpty(), difference.constData());
 }
 
 void PageDrawingTest::noisyStencilMask_data()

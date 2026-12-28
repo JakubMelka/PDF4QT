@@ -298,6 +298,11 @@ public:
     bool isTransformationMatrixSingular() const { return m_isTransformationMatrixSingular; }
     void setTransformationMatrixSingular(bool isSingular) { m_isTransformationMatrixSingular = isSingular; }
 
+    /// The bounding box of the clipping path in the space of the device (an empty rectangle: nothing is visible), std::nullopt
+    /// for a content, which was not clipped yet. The clipping path itself belongs to the descendants of the processor.
+    const std::optional<QRectF>& getClippingArea() const { return m_clippingArea; }
+    void setClippingArea(const std::optional<QRectF>& clippingArea) { m_clippingArea = clippingArea; }
+
     /// Reference to the pattern of the stroking color space. It has a meaning only for a pattern color space; it is
     /// invalid, when the pattern is not an indirect object.
     PDFObjectReference getStrokePatternReference() const { return m_strokePatternReference; }
@@ -362,6 +367,7 @@ private:
     const PDFDictionary* m_softMask;
     QTransform m_softMaskMatrix;
     bool m_isTransformationMatrixSingular = false;
+    std::optional<QRectF> m_clippingArea;
     PDFObjectReference m_strokePatternReference;
     PDFObjectReference m_fillPatternReference;
     BlackPointCompensationMode m_blackPointCompensationMode;
@@ -1033,6 +1039,14 @@ protected:
     /// Returns page bounding rectangle in device space
     const QRectF& getPageBoundingRectDeviceSpace() const { return m_pageBoundingRectDeviceSpace; }
 
+    /// Sets another area of the device than the media box of the page, for a processor, whose content is not the page. Nothing
+    /// is visible outside of it: the operator sh fills it, and the cells of the tiling patterns are painted only in it.
+    void setPageBoundingRectDeviceSpace(const QRectF& boundingRect) { m_pageBoundingRectDeviceSpace = boundingRect; }
+
+    /// The area of the device, in which something can be visible: the page within the clipping area, with a
+    /// margin of two pixels (a pixel, which the clip covers partly, is painted whole). Empty = nothing is visible.
+    QRectF getVisibleArea() const;
+
     /// Returns current procedure sets. Procedure sets are deprecated in PDF 2.0 and are here
     /// only for compatibility purposes. See chapter 14.2 in PDF 2.0 specification.
     ProcedureSets getProcedureSets() const { return m_procedureSets; }
@@ -1302,6 +1316,9 @@ private:
 
     /// Clips by the path (performClipping, or performClipEverything for a path without an area)
     void processClipping(const QPainterPath& path);
+
+    /// Limits the clipping area of the graphic state by the box in the current user space
+    void limitClippingArea(const QRectF& boundingBox);
 
     /// Returns the area of the stroke of the path by the current graphic state, in the user space
     /// \param isWidened Has a thin line the minimal width?
