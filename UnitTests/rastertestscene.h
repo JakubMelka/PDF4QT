@@ -32,8 +32,9 @@
 //
 // RasterSceneGenerator makes random scenes from a seed, RasterSceneReducer makes a failing scene smaller.
 //
-// All coordinates are those of the page [0 0 200 200] (inside of a pattern cell those of the cell). An edge of any
-// rectangle divides the page into areas; the middle of an area is far enough from every edge.
+// All coordinates are those of the content stream that the object is in: the page [0 0 200 200], a form with its /Matrix, a
+// cell of a pattern. The matrices keep the rectangles parallel to the axes. An edge of any rectangle divides the page into
+// areas; the middle of an area is far enough from every edge.
 
 #include "rastertestpages.h"
 #include "rastertestreference.h"
@@ -41,6 +42,7 @@
 #include <QPointF>
 #include <QRectF>
 #include <QString>
+#include <QTransform>
 
 #include <functional>
 #include <memory>
@@ -79,12 +81,21 @@ struct RasterSceneNode
         Stroke,             ///< The stroke of the rectangles (lineWidth), colors[0]
         FillStroke,         ///< The operator B: the fill colors[0], the stroke colors[1]
         Text,               ///< One text object: every rectangle is one glyph of a Type 3 font, with a color of its own
-        Shading,            ///< The operator sh with a constant color colors[0], the rectangle rects[0] is its /BBox
+        Shading,            ///< The operator sh with a constant color colors[0] in the rectangle rects[0]. With colors[1] the rectangle is /BBox of the shading and the color its /Background, which sh ignores.
         ShadingPattern,     ///< A fill of rects[0] by a shading of the area rects[1], colors[0], with the optional /Background colors[1]
-        TilingPattern,      ///< A fill of rects[0] by a pattern: the cell is rects[1], repeated by its size, the children are in the coordinates of the page
+        TilingPattern,      ///< A fill of rects[0] by a pattern: the cell is rects[1], repeated by step, the children are in the coordinates of the cell
         Image,              ///< An image of rects[0], divided into equal columns, one for each color; imageMask has one value for each column
+        Stencil,            ///< A stencil mask of rects[0] painted by colors[0]; imageMask has 1 for a painted column, else 0
         Form,               ///< A form without a group
         Group               ///< A transparency group
+    };
+
+    /// What is painted by a pattern: rects[0] is filled or stroked (lineWidth), or it is one glyph
+    enum class Paint
+    {
+        Fill,
+        Stroke,
+        Text
     };
 
     Type type = Type::Fill;
@@ -95,6 +106,21 @@ struct RasterSceneNode
 
     /// /SMask of an image, one value for each column; empty = none
     std::vector<double> imageMask;
+
+    /// /SMask has only one sample for each column, the image one for each unit of the page
+    bool isCoarseMask = false;
+
+    /// The object painted by a pattern
+    Paint paint = Paint::Fill;
+
+    /// /XStep and /YStep of a tiling pattern, at least the size of the cell, or negative; 0 = the size of the cell
+    QSizeF step = QSizeF(0.0, 0.0);
+
+    /// /Matrix of a form, of a group or of a pattern
+    QTransform matrix;
+
+    /// /BBox of a form or of a group in its own coordinates; empty = everything
+    std::optional<QRectF> box;
 
     /// /TK of a text object
     bool isTextKnockout = true;
@@ -116,6 +142,10 @@ struct RasterSceneNode
     static RasterSceneNode tilingPattern(QRectF rect, QRectF cell, std::vector<RasterSceneNode> children, RasterSceneState state = RasterSceneState());
     static RasterSceneNode group(bool isIsolated, bool isKnockout, std::vector<RasterSceneNode> children, RasterSceneState state = RasterSceneState(), std::optional<RasterColorSpace> colorSpace = std::nullopt);
     static RasterSceneNode form(std::vector<RasterSceneNode> children, RasterSceneState state = RasterSceneState());
+    static RasterSceneNode stencil(QRectF rect, std::vector<double> columns, RasterSourceColor color, RasterSceneState state = RasterSceneState());
+
+    /// The node with /Matrix and /BBox
+    RasterSceneNode with(const QTransform& nodeMatrix, std::optional<QRectF> nodeBox = std::nullopt) const;
 };
 
 /// A soft mask dictionary of a scene
@@ -123,7 +153,7 @@ struct RasterSceneMask
 {
     RasterReferenceMask::Type type = RasterReferenceMask::Type::Luminosity;
 
-    /// The node of the type Group with a color space; its state is not used
+    /// The node of the type Group with a color space, also with /Matrix and /BBox; its state is not used
     RasterSceneNode group;
 
     /// /BC; empty = none
@@ -145,11 +175,16 @@ struct RasterScene
     /// /K of the page group
     bool isPageKnockout = false;
 
+    /// The parameters with their initial values are not written, where they have these values already: all of them on the
+    /// page, only the blend mode, the alpha constants and the soft mask in a group, in a mask and in a cell of a pattern
+    /// (11.6.6, 11.6.7: AIS, the overprint and the others are inherited). In a form everything is written.
+    bool isInitialStateOmitted = false;
+
     std::vector<RasterSceneNode> children;
 
     /// An ink of the scenes: its color for the tint 1 in DeviceCMYK (the alternate space of its Separation and DeviceN
-    /// spaces). The names are Orange, Lime, Violet and Silver (and
-    /// Green: an ink with the name of an additive primary).
+    /// spaces). The names are Orange, Lime, Violet and Silver, and Red, Green, Blue: inks with the names of the additive
+    /// primaries.
     static RasterColorValues getInkColor(const QByteArray& name);
 
     /// A color of one ink; \p name can be also a process colorant, All and None
@@ -175,6 +210,7 @@ struct RasterScene
     /// apart (else an exception), so that every area has pixels inside.
     /// \param inks The available spot inks for the result of the page group; the color on the paper is computed without
     ///             any, because an additive device shows the alternate color (8.6.6.4)
+    /// An area whose result is ill-conditioned is marked (RasterTestArea::isIllConditioned).
     std::vector<RasterTestArea> getAreas(const std::vector<QByteArray>& inks) const;
 
     /// The areas with all inks of the scene (getInks)
@@ -205,7 +241,8 @@ struct RasterSceneOptions
     bool isSoftMask = true;
     bool isClip = true;
     bool isGroup = true;
-    bool isGroupColorSpace = false; ///< /CS of isolated groups other than that of the page
+    bool isGroupColorSpace = true;  ///< /CS of groups other than that of the page, also of non-isolated ones, which ignore it
+    bool isMatrix = true;           ///< /Matrix and /BBox of forms, groups and patterns, steps of patterns
     bool isText = true;
     bool isStroke = true;
     bool isPattern = true;
@@ -215,9 +252,13 @@ struct RasterSceneOptions
     /// Everything of the model for the page space with \p inkCount inks
     static RasterSceneOptions complete(RasterColorSpace pageSpace, int inkCount);
 
-    /// What the normal view draws exactly: opaque fills and strokes, clips, forms, opaque text and images in DeviceRGB,
-    /// Normal fills with an alpha (no other object with an alpha)
+    /// What the normal view draws exactly: opaque fills and strokes, clips, forms, opaque text, images, stencil masks and
+    /// tiling patterns in DeviceRGB, Normal fills with an alpha (no other object with an alpha)
     static RasterSceneOptions simple();
+
+    /// The options of the random pages that a transparency renderer has to draw: all three process spaces, with and
+    /// without spot inks, and pages with a profile, where a device space of the same kind is the space of the profile
+    static const std::vector<RasterSceneOptions>& getRandomSets();
 };
 
 /// Random scenes. The same seed gives the same scene on every platform (no distribution of the standard library).
@@ -233,6 +274,12 @@ private:
     bool isChance(int percent) { return getInteger(100) < percent; }
     double getAlpha();
     QRectF getRect(const QRectF& area);
+    QTransform getMatrix();
+    RasterBlendMode getBlendMode();
+    std::vector<double> getColumns(int count, bool isStencil);
+
+    /// Another color of the same space, for /Background
+    RasterSourceColor getBackground(RasterSourceColor color);
     RasterSourceColor getColor(const RasterColorSpace& space, bool isSpotAllowed);
     RasterSceneState getState(const QRectF& area, int depth, bool isMaskAllowed);
     RasterSceneNode getNode(const QRectF& area, const RasterColorSpace& space, int depth, bool isMaskContent);
@@ -271,6 +318,13 @@ public:
 
     /// Checks one page: returns an empty text for a success, else the reason
     using Check = std::function<QString(const RasterScene&)>;
+
+    /// Draws the page of the scene and compares its areas with \p tolerance. A rendering error is a failure. The colors on
+    /// the paper of a page with a profile are less exact (the tables of the profile).
+    static QString checkScene(const RasterScene& scene, const RasterTestDrawer& drawer, double tolerance);
+
+    /// Checks \p count random pages of every set of RasterSceneOptions::getRandomSets by the drawer
+    static QString runSets(quint64 firstSeed, int count, const RasterTestDrawer& drawer, double tolerance);
 
     /// Checks the random pages of the seeds firstSeed, firstSeed + 1, ... The first failing one is reduced; the result
     /// is its seed, the reason and the content of the reduced page. Empty = all pages passed.

@@ -58,6 +58,8 @@ private Q_SLOTS:
     void verifierFindsVectorUnderFill();
     void verifierKnowsWhatIsPainted_data();
     void verifierKnowsWhatIsPainted();
+    void verifierFindsStencilMaskUnderFill_data();
+    void verifierFindsStencilMaskUnderFill();
     void verifierFindsFillOutsideArea();
     void verifierFindsMeshUnderFill();
     void verifierFindsText();
@@ -338,6 +340,42 @@ void DocumentToolRedactTest::verifierKnowsWhatIsPainted()
                                         { 11, mergetest::MergeTestPdf::stream("1 g 0 0 200 200 re f", "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 200 200] /XStep 200 /YStep 200 /Resources << >>") } }).write();
     const PDFRedactionVerifier::Result result = PDFRedactionVerifier::verify(&source, getCenterArea(), copy, PDFRedactionVerifier::Options(), nullptr, nullptr);
     QVERIFY2(result.isVerified() == isVerified, qPrintable(result.errors.empty() ? QStringLiteral("verified") : result.errors.front().message));
+}
+
+void DocumentToolRedactTest::verifierFindsStencilMaskUnderFill_data()
+{
+    QTest::addColumn<QColor>("fillColor");
+    QTest::newRow("black") << QColor(Qt::black);
+    QTest::newRow("white") << QColor(Qt::white);
+    QTest::newRow("dark red, light green and blue") << QColor(20, 200, 220);
+    QTest::newRow("light red, dark green and blue") << QColor(200, 20, 30);
+}
+
+void DocumentToolRedactTest::verifierFindsStencilMaskUnderFill()
+{
+    // 8.9.6.2: a stencil mask of noise painted by a white pattern is not seen on the paper, and the fill of the area hides it too. It is found among the
+    // objects, whatever is the color of the fill. Without the mask the copy is right.
+    QFETCH(QColor, fillColor);
+
+    QByteArray samples;
+    for (int row = 0; row < 128; ++row)
+    {
+        samples += QByteArray::fromHex(row % 2 == 0 ? "55" : "AA").repeated(16);
+    }
+    const QByteArray color = QByteArray::number(fillColor.redF()) + " " + QByteArray::number(fillColor.greenF()) + " " + QByteArray::number(fillColor.blueF()) + " rg ";
+    const QByteArray fill = "q " + color + "50 50 m 150 50 l 150 150 l 50 150 l h f Q";
+    PDFRedactionVerifier::Options options;
+    options.fillColor = fillColor;
+
+    const PDFDocument source = createPdf({ "" }, "<< >>").read();
+    for (const bool isMaskLeft : { false, true })
+    {
+        const QByteArray copy = createPdf({ isMaskLeft ? QByteArray("q /Pattern cs /P scn 60 0 0 60 70 70 cm /X Do Q") : QByteArray(), fill }, "<< /XObject << /X 10 0 R >> /Pattern << /P 11 0 R >> >>",
+                                          { { 10, mergetest::MergeTestPdf::stream(samples, "/Type /XObject /Subtype /Image /Width 128 /Height 128 /BitsPerComponent 1 /ImageMask true") },
+                                            { 11, mergetest::MergeTestPdf::stream("1 g 0 0 200 200 re f", "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 200 200] /XStep 200 /YStep 200 /Resources << >>") } }).write();
+        const PDFRedactionVerifier::Result result = PDFRedactionVerifier::verify(&source, getCenterArea(), copy, options, nullptr, nullptr);
+        QVERIFY2(result.isVerified() == !isMaskLeft, qPrintable(result.errors.empty() ? QStringLiteral("verified") : result.errors.front().message));
+    }
 }
 
 void DocumentToolRedactTest::verifierFindsFillOutsideArea()

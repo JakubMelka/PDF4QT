@@ -779,28 +779,17 @@ bool PDFPageContentProcessor::isNoneColorSpace(const PDFAbstractColorSpace* colo
     switch (colorSpace->getColorSpace())
     {
         case PDFAbstractColorSpace::ColorSpace::Separation:
-        {
-            const PDFSeparationColorSpace* separationColorSpace = dynamic_cast<const PDFSeparationColorSpace*>(colorSpace);
-            return separationColorSpace && separationColorSpace->isNone();
-        }
+            return static_cast<const PDFSeparationColorSpace*>(colorSpace)->isNone();
 
         case PDFAbstractColorSpace::ColorSpace::DeviceN:
-        {
-            const PDFDeviceNColorSpace* deviceNColorSpace = dynamic_cast<const PDFDeviceNColorSpace*>(colorSpace);
-            return deviceNColorSpace && deviceNColorSpace->isNone();
-        }
+            return static_cast<const PDFDeviceNColorSpace*>(colorSpace)->isNone();
 
         case PDFAbstractColorSpace::ColorSpace::Indexed:
-        {
-            const PDFIndexedColorSpace* indexedColorSpace = dynamic_cast<const PDFIndexedColorSpace*>(colorSpace);
-            return indexedColorSpace && isNoneColorSpace(indexedColorSpace->getBaseColorSpace().data());
-        }
+            return isNoneColorSpace(static_cast<const PDFIndexedColorSpace*>(colorSpace)->getBaseColorSpace().data());
 
         default:
-            break;
+            return false;
     }
-
-    return false;
 }
 
 bool PDFPageContentProcessor::isContentSuppressed() const
@@ -1548,16 +1537,9 @@ void PDFPageContentProcessor::processPatternPainting(const PDFPatternColorSpace*
             break;
         }
 
-        case PatternType::Invalid:
-        {
-            throw PDFException(PDFTranslationContext::tr("Invalid pattern."));
-            break;
-        }
-
         default:
         {
-            Q_ASSERT(false);
-            break;
+            throw PDFException(PDFTranslationContext::tr("Invalid pattern."));
         }
     }
 }
@@ -3962,24 +3944,20 @@ void PDFPageContentProcessor::processStencilMaskPainting(QImage mask)
         path = createStencilMaskPath(mask);
     }
 
-    const PDFPatternColorSpace* patternColorSpace = m_graphicState.getFillColorSpace()->asPatternColorSpace();
-    if (patternColorSpace && !path->isEmpty())
+    if (!path->isEmpty())
     {
         // The mask is an image, its samples are not widened
-        processPatternPainting(patternColorSpace, *path, false, false);
+        processPatternPainting(m_graphicState.getFillColorSpace()->asPatternColorSpace(), *path, false, false);
         performFinishPathPainting();
     }
 }
 
 void PDFPageContentProcessor::processStencilMaskPattern()
 {
-    if (const PDFPatternColorSpace* patternColorSpace = m_graphicState.getFillColorSpace()->asPatternColorSpace())
-    {
-        QPainterPath path;
-        path.setFillRule(Qt::WindingFill);
-        path.addRect(QRectF(0.0, 0.0, 1.0, 1.0));
-        processPatternPainting(patternColorSpace, path, false, false);
-    }
+    QPainterPath path;
+    path.setFillRule(Qt::WindingFill);
+    path.addRect(QRectF(0.0, 0.0, 1.0, 1.0));
+    processPatternPainting(m_graphicState.getFillColorSpace()->asPatternColorSpace(), path, false, false);
 }
 
 std::optional<QPainterPath> PDFPageContentProcessor::createStencilMaskPath(const QImage& mask)
@@ -4678,12 +4656,7 @@ const QPainterPath& PDFPageContentProcessor::getGlyphPath(const PDFGlyphOutline&
 
 const QPainterPath& PDFPageContentProcessor::getClippingGlyphPath(const PDFGlyphOutline& outline)
 {
-    const QPainterPath& glyphPath = getGlyphPath(outline);
-    if (glyphPath.fillRule() == Qt::WindingFill)
-    {
-        return glyphPath;
-    }
-
+    // The paths of the glyphs have the even-odd rule
     auto it = m_clippingGlyphPaths.find(outline.getId());
     if (it == m_clippingGlyphPaths.end())
     {
@@ -4692,6 +4665,7 @@ const QPainterPath& PDFPageContentProcessor::getClippingGlyphPath(const PDFGlyph
             m_clippingGlyphPaths.clear();
         }
 
+        const QPainterPath& glyphPath = getGlyphPath(outline);
         it = m_clippingGlyphPaths.emplace(outline.getId(), PDFPathBoolean::unite(glyphPath, glyphPath)).first;
     }
 

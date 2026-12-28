@@ -37,7 +37,7 @@
 //
 // Readings of the text, where it leaves a question open:
 //  - R1. The hard clip is a part of the object shape (11.5.1, NOTE 2 calls it a mask of shapes); a group and an implicit
-//        group get it once, as a whole.
+//        group get it once, as a whole. So does a text object with text knockout: the clip cannot change inside of it.
 //  - R2. A mask of an image (/SMask) stands in the place of the soft mask of the graphics state (11.6.4.3), so AIS
 //        decides about it too.
 //  - R3. A combined fill and stroke with overprint and equal alphas (11.7.4.4, first item): the soft mask of the
@@ -54,6 +54,12 @@
 //        row). The objects inside of the cell use the overprint of their own graphics state.
 //  - R8. The colorants Cyan, Magenta, Yellow and Black of a Separation or DeviceN space are the process components of any
 //        blending space of the CMYK kind (11.7.2); in a gray or an RGB one the color reverts to its alternate space.
+//  - R9. The conversion of DeviceCMYK to RGB is that of 10.4.2.5, 1 - min(1, c + k) (owner 2026-12-28). It is only in
+//        convertDeviceColor. The cases of the catalog compare the process colors of a CMYK page too, which do not need it.
+//
+// The blend functions ColorDodge, ColorBurn, Hue and Saturation have a jump, or divide by a small difference of colors. A
+// difference up to RasterReferenceBlend::DEAD_ZONE is taken for a rounding of this code. Where the inputs are so near to
+// a jump that also a correct renderer in 32-bit floats can give another color, the result is marked (isIllConditioned).
 
 #include <QByteArray>
 
@@ -96,6 +102,10 @@ class RasterReferenceBlend
 public:
     RasterReferenceBlend() = delete;
 
+    /// Differences up to this number come from the rounding of doubles: a color 1e-17 is 0 for ColorDodge, two components
+    /// that differ by 1e-17 are equal for SetSat
+    static constexpr double DEAD_ZONE = 1e-9;
+
     /// All 16 blend modes
     static const std::vector<RasterBlendMode>& getAllModes();
 
@@ -120,6 +130,12 @@ public:
 
     /// The luminosity of a color, the weights 0.3, 0.59, 0.11 (11.3.5.3)
     static double getLuminosity(const RasterColorValues& rgb);
+
+    /// Is the separable function so steep at this place that an error of a few units of 1e-6 is visible in its result?
+    static bool isIllConditioned(RasterBlendMode mode, double cb, double cs);
+
+    /// The same for a nonseparable mode: a nearly neutral color, whose saturation is magnified by SetSat
+    static bool isIllConditionedRgb(RasterBlendMode mode, const RasterColorValues& cb, const RasterColorValues& cs);
 
 private:
     static RasterColorValues setLuminosity(const RasterColorValues& color, double luminosity);
@@ -261,9 +277,10 @@ struct RasterReferenceElement
     /// A transparency group XObject painted by Do (11.6.6)
     static RasterReferenceElement group(const RasterReferenceState& state, bool isIsolated, bool isKnockout, std::vector<RasterReferenceElement> elements, std::optional<RasterColorSpace> colorSpace = std::nullopt);
 
-    /// A text object with text knockout (9.3.8); the glyphs carry the parameters of their graphics state. With
-    /// TK false the glyphs are elements of the parent, so nothing is created for them.
-    static RasterReferenceElement textKnockout(std::vector<RasterReferenceElement> glyphs);
+    /// A text object with text knockout (9.3.8); the glyphs carry the parameters of their graphics state but the clip,
+    /// which belongs to the whole object (R1). With TK false the glyphs are elements of the parent, each with its clip, so
+    /// nothing is created for them.
+    static RasterReferenceElement textKnockout(std::vector<RasterReferenceElement> glyphs, double clip = 1.0);
 
     /// An object painted by a tiling pattern: \p cell are the elements of the cell at this point (11.6.7)
     static RasterReferenceElement tilingPattern(const RasterReferenceState& state, double shape, std::vector<RasterReferenceElement> cell, bool isStroke = false);
@@ -326,6 +343,9 @@ public:
         RasterColorValues spots;
         double shape = 0.0;
         double alpha = 0.0;
+
+        /// A blend function was used near to its jump (RasterReferenceBlend::isIllConditioned), so a renderer may differ
+        bool isIllConditioned = false;
     };
 
     explicit RasterReferenceCompositor(Settings settings);
@@ -343,7 +363,8 @@ public:
     Result compositeGroup(const Result& backdrop, const std::vector<RasterReferenceElement>& elements, bool isIsolated, bool isKnockout, const Spaces& spaces) const;
 
     /// The value of a soft mask (11.5.2, 11.5.3)
-    double getMaskValue(const RasterReferenceMask& mask) const;
+    /// \param isIllConditioned Is set to true, if the value is ill-conditioned (Result::isIllConditioned)
+    double getMaskValue(const RasterReferenceMask& mask, bool* isIllConditioned = nullptr) const;
 
     /// The result of the page group on an opaque paper of the color \p paper (of the space of the page group), 11.4.7
     RasterColorValues compositeOnPaper(const Result& page, const RasterColorValues& paper) const;
@@ -353,7 +374,7 @@ public:
     RasterColorValues compositeOnWhitePaperRgb(const Result& page) const;
 
     /// The simple conversions of 10.4.2 between device spaces. RGB to CMYK: black generation and undercolor removal are
-    /// the identity.
+    /// the identity. The only place of these conversions in the test base (R9).
     static RasterColorValues convertDeviceColor(const RasterColorValues& values, const RasterColorSpace& from, const RasterColorSpace& to);
 
     /// The luminosity of a color of a device space (11.5.3, 10.4.2.2, 10.4.2.3)

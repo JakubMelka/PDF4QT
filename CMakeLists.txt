@@ -237,6 +237,10 @@ if(PDF4QT_ENABLE_COVERAGE)
                         OUTPUT_VARIABLE PDF4QT_CLANG_RESOURCE_DIR
                         OUTPUT_STRIP_TRAILING_WHITESPACE)
         link_directories("${PDF4QT_CLANG_RESOURCE_DIR}/lib/windows")
+
+        # With clang the library of MSVC 14.51 takes std::find of a structure with a default comparison
+        # (PDFCharacterPointer) for a vectorized one, and refuses its size
+        add_compile_definitions(_USE_STD_VECTOR_ALGORITHMS=0)
     else()
         add_link_options(-fprofile-instr-generate)
     endif()

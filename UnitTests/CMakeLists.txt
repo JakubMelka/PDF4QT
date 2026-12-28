@@ -634,7 +634,8 @@ endforeach()
 
 # The test base of the new transparency renderer (roadmap/transparency-renderer-speed.md, chapter 7): the reference
 # compositor, the synthetic and the random pages and the catalog of the cases, shared by the tests of the renderer. The
-# profiles of the pages are made by LittleCMS (its header is found by the target, or in the prefix of the library).
+# profiles of the pages are made by LittleCMS (its header is found by the target, or in the prefix of the library), the
+# JPEG 2000 images with an opacity channel by OpenJPEG.
 find_path(PDF4QT_LCMS2_INCLUDE_DIR lcms2.h)
 add_library(UnitTestsRasterTestBase OBJECT
     rastertestcatalog.cpp
@@ -646,7 +647,7 @@ add_library(UnitTestsRasterTestBase OBJECT
     rastertestscene.cpp
     rastertestscene.h
 )
-target_link_libraries(UnitTestsRasterTestBase PUBLIC Pdf4QtLibCore ${LCMS2_LIBRARIES} Qt6::Core Qt6::Gui Qt6::Test)
+target_link_libraries(UnitTestsRasterTestBase PUBLIC Pdf4QtLibCore ${LCMS2_LIBRARIES} openjp2 Qt6::Core Qt6::Gui Qt6::Test)
 target_include_directories(UnitTestsRasterTestBase PRIVATE $<$<BOOL:${PDF4QT_LCMS2_INCLUDE_DIR}>:${PDF4QT_LCMS2_INCLUDE_DIR}>)
 set_target_properties(UnitTestsRasterTestBase PROPERTIES QT_EXCLUDE_FROM_TRANSLATION ON)
 pdf4qt_target_precompile_headers(UnitTestsRasterTestBase REUSE_FROM UnitTestsPchCore)
@@ -701,6 +702,23 @@ set_target_properties(UnitTestsPageDrawing PROPERTIES
 )
 add_test(UnitTestsPageDrawing "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsPageDrawing")
 set_tests_properties(UnitTestsPageDrawing PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# The paint engine of Blend2D used by a QPainter (pdfblpainter.*: BlendPaintEngine) and the helpers of the painters, the thin
+# shapes and the dashes above all (pdfpainterutils.*: PainterUtils)
+foreach(PDF4QT_PAINTER_TEST IN ITEMS BlendPaintEngine PainterUtils)
+    string(TOLOWER ${PDF4QT_PAINTER_TEST} PDF4QT_PAINTER_TEST_FILE)
+    add_executable(UnitTests${PDF4QT_PAINTER_TEST} tst_${PDF4QT_PAINTER_TEST_FILE}test.cpp)
+    target_link_libraries(UnitTests${PDF4QT_PAINTER_TEST} PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTests${PDF4QT_PAINTER_TEST} REUSE_FROM UnitTestsPchCore)
+    set_target_properties(UnitTests${PDF4QT_PAINTER_TEST} PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTests${PDF4QT_PAINTER_TEST} "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTests${PDF4QT_PAINTER_TEST}")
+    set_tests_properties(UnitTests${PDF4QT_PAINTER_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endforeach()
 
 add_executable(UnitTestsMeasure
 	tst_measuretest.cpp

@@ -1713,6 +1713,20 @@ void GraphicsKernelTest::detection()
         QCOMPARE(table != nullptr, set == int(PDFGraphicsKernelSet::Scalar));
     }
     QVERIFY(!PDFGraphicsKernel::getTable(PDFGraphicsKernelSet::Count));
+
+    // A processor that claims all sets gets only those which are built, and there is nothing outside of the enumeration
+    for (int set = -1; set <= int(PDFGraphicsKernelSet::Count); ++set)
+    {
+#if defined(Q_PROCESSOR_X86_64)
+        const bool isBuilt = set == int(PDFGraphicsKernelSet::Scalar) || set == int(PDFGraphicsKernelSet::Sse2) || set == int(PDFGraphicsKernelSet::Avx2) || set == int(PDFGraphicsKernelSet::Avx512);
+#elif defined(Q_PROCESSOR_ARM_64)
+        const bool isBuilt = set == int(PDFGraphicsKernelSet::Scalar) || set == int(PDFGraphicsKernelSet::Neon);
+#else
+        const bool isBuilt = set == int(PDFGraphicsKernelSet::Scalar) || set == int(PDFGraphicsKernelSet::Default);
+#endif
+        QCOMPARE(PDFGraphicsKernel::getTable(PDFGraphicsKernelSet(set), ~0u) != nullptr, isBuilt);
+        QCOMPARE(PDFGraphicsKernel::getName(PDFGraphicsKernelSet(set))[0] != 0, set >= 0 && set < int(PDFGraphicsKernelSet::Count));
+    }
 }
 
 void GraphicsKernelTest::setsOfProcessor_data()

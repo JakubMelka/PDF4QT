@@ -415,10 +415,6 @@ bool PDFPainter::performPatternStencilMaskPainting(const QImage& mask)
     }
 
     QImage image(imageRect.right() + 1, imageRect.bottom() + 1, QImage::Format_ARGB32_Premultiplied);
-    if (image.isNull())
-    {
-        return false;
-    }
     image.setDevicePixelRatio(pixelRatio);
     image.fill(Qt::transparent);
 
@@ -622,10 +618,6 @@ bool PDFPrecompiledPageGenerator::performPatternStencilMaskPainting(const QImage
     }
 
     QImage image(size, QImage::Format_ARGB32_Premultiplied);
-    if (image.isNull())
-    {
-        return false;
-    }
     image.fill(Qt::transparent);
 
     const QTransform squareToImage(size.width(), 0.0, 0.0, -size.height(), 0.0, size.height());
@@ -1674,8 +1666,7 @@ void PDFPrecompiledPage::mergeClips()
         PathPaintData& fill = m_paths[m_instructions[fillIndex].dataIndex];
         QPainterPath& clipPath = m_clips[instruction.dataIndex].clipPath;
         QRectF rectangle;
-        if (fill.isText || fill.pen.style() != Qt::NoPen || fill.brush.style() != Qt::SolidPattern || clipPath.isEmpty() || !fillMatrix.isInvertible() ||
-            PDFPainterHelper::isRectangle(clipPath, &rectangle))
+        if (fill.pen.style() != Qt::NoPen || clipPath.isEmpty() || PDFPainterHelper::isRectangle(clipPath, &rectangle))
         {
             continue;
         }

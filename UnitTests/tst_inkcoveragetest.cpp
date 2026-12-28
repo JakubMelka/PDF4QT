@@ -79,6 +79,7 @@ private slots:
     void spotInksOfEveryResource();
     void hostileSpotColors();
     void sharedColorSpacesParsedOnce();
+    void spotInksWithoutColorManagement();
     void pageGroupRgb();
     void unmeasuredPageAndRenderingIssue();
     void cancellationAndCollector();
@@ -330,6 +331,30 @@ void InkCoverageTest::sharedColorSpacesParsedOnce()
     both.addPage(content, "<< /ColorSpace " + OutputPreviewTestPdf::ref(bothDictionary) + " /XObject " + OutputPreviewTestPdf::ref(bothDictionary) + " >>");
     size_t bothCount = 0;
     QCOMPARE(getSpotColors(both.read(), &bothCount).first, QStringList({ QStringLiteral("Spot00"), QStringLiteral("ImageSpot") }));
+}
+
+void InkCoverageTest::spotInksWithoutColorManagement()
+{
+    // The names of the inks of a Separation and of a DeviceN space are known also without a color management system, only their colors
+    // are not
+    OutputPreviewTestPdf pdf;
+    const int function = pdf.add("<< /FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1 0 1] /Length 10 >>\nstream\n{0 exch 0}\nendstream");
+    pdf.addPage("", "<< /ColorSpace << /A " + OutputPreviewTestPdf::separation("SpotA") + " /B [/DeviceN [/SpotB /Cyan] /DeviceCMYK " + OutputPreviewTestPdf::ref(function) + "] >> >>");
+    const PDFDocument document = pdf.read();
+
+    PDFCMSManager cmsManager(nullptr);
+    cmsManager.setDocument(&document);
+    for (const bool hasColorManagement : { true, false })
+    {
+        PDFInkMapper inkMapper(hasColorManagement ? &cmsManager : nullptr, &document);
+        inkMapper.createSpotColors(true);
+        const auto& spotColors = inkMapper.getSpotColors();
+        QCOMPARE(spotColors.size(), size_t(2));
+        QCOMPARE(spotColors[0].name, QByteArray("SpotA"));
+        QCOMPARE(spotColors[1].name, QByteArray("SpotB"));
+        QCOMPARE(spotColors[0].color.isValid(), hasColorManagement);
+        QCOMPARE(spotColors[1].color.isValid(), hasColorManagement);
+    }
 }
 
 void InkCoverageTest::pageGroupRgb()

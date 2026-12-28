@@ -51,6 +51,7 @@
 #include <QByteArray>
 #include <QByteArrayList>
 #include <QMap>
+#include <QPointF>
 #include <QRect>
 #include <QRectF>
 #include <QSize>
@@ -125,6 +126,33 @@ struct RasterTestImageData
 
     /// More entries of the dictionary: /Decode, /Mask, /SMask, /ImageMask, /Matte, ...
     QByteArray entries;
+};
+
+/// The data of a mesh shading (types 4 to 7): one item after another. The coordinates and the components have 16 bits, the
+/// flag 8 bits, so every item has whole bytes (8.7.4.5.5).
+class RasterTestMeshData
+{
+public:
+    /// \param step The coordinates are multiples of the step from \p origin; 1 / 256 or another power of two gives them exactly
+    explicit RasterTestMeshData(double origin = 0.0, double step = 1.0 / 256.0) : m_origin(origin), m_step(step) { }
+
+    RasterTestMeshData& addFlag(int flag);
+    RasterTestMeshData& addPoint(const QPointF& point);
+
+    /// Components of a color, or the parameter of /Function, 0 - 1
+    RasterTestMeshData& addColor(const std::vector<double>& components);
+
+    const QByteArray& getData() const { return m_data; }
+
+    /// /BitsPerCoordinate, /BitsPerComponent and /Decode; /BitsPerFlag is not in the type 5
+    QByteArray getEntries(int componentCount, bool isFlag = true) const;
+
+private:
+    void addNumber(double value);
+
+    double m_origin;
+    double m_step;
+    QByteArray m_data;
 };
 
 /// A builder of a document with one page. All resources are in one dictionary used by the page, by its forms, patterns,
@@ -206,10 +234,22 @@ public:
     /// A shading for the operator sh
     QByteArray addShading(const QByteArray& entries);
 
+    /// A mesh shading (types 4 to 7) for the operator sh; its /ColorSpace, /ShadingType and so on are in \p entries
+    QByteArray addMeshShading(const QByteArray& entries, const RasterTestMeshData& mesh, int componentCount, bool isFlag = true);
+
+    /// An image in JPEG 2000 with 8 bits in DeviceRGB, whose fourth component is the opacity (/SMaskInData). All pixels are equal.
+    QByteArray addJpeg2000Image(int size, const std::vector<unsigned int>& components, const QByteArray& entries);
+
     /// A shading pattern
     /// \param shading The entries of the shading
     /// \param entries More entries of the pattern (/Matrix, /ExtGState)
     QByteArray addShadingPattern(const QByteArray& shading, const QByteArray& entries = QByteArray());
+
+    /// A shading pattern of the shading added by addShading or addMeshShading
+    QByteArray addPatternOfShading(const QByteArray& shading, const QByteArray& entries = QByteArray());
+
+    /// The output intent of the document (14.11.5) with the profile
+    RasterTestPage& setOutputIntent(const QByteArray& profile, int componentCount);
 
     /// A Type 3 font with the glyphs from the character A on; the glyph space is the text space (/FontMatrix is the
     /// identity) and the width of a glyph is 1
@@ -273,6 +313,7 @@ private:
     QByteArray m_content;
     QByteArray m_groupEntries;
     QByteArray m_pageEntries;
+    QByteArray m_outputIntent;
     QMap<QByteArray, QMap<QByteArray, QByteArray>> m_resourceTexts;
     QByteArrayList m_layers;
     QByteArrayList m_hiddenLayers;
@@ -368,6 +409,10 @@ struct RasterTestArea
     /// The pixels nearer to the edge of the area are not compared (pixels)
     double margin = 1.0;
 
+    /// A correct renderer may have another color here (RasterReferenceCompositor::Result::isIllConditioned), so the area
+    /// is not compared. Only random pages have such areas, a page without any other area is an error.
+    bool isIllConditioned = false;
+
     QString description;
 };
 
@@ -380,6 +425,17 @@ public:
 
     /// The tolerance for a picture with 8 bits per channel: one step and a half
     static constexpr double TOLERANCE_8_BIT = 1.5 / 255.0;
+
+    /// The tolerance for the result of the page group, which is in floats: several steps of 16 bits, which the samples of
+    /// images have, magnified by the blend functions. A renderer that rounds a color, an alpha or a mask to 8 bits
+    /// anywhere on the way does not pass.
+    static constexpr double TOLERANCE_PAGE_GROUP = 1e-4;
+
+    /// The tolerance for an image of this kind
+    static double getTolerance(RasterTestImage::Kind kind, double paperTolerance = TOLERANCE_8_BIT, double groupTolerance = TOLERANCE_PAGE_GROUP)
+    {
+        return kind == RasterTestImage::Kind::PageGroup ? groupTolerance : paperTolerance;
+    }
 
     /// At most so many differences are described
     static constexpr int MAXIMUM_DIFFERENCES = 6;
