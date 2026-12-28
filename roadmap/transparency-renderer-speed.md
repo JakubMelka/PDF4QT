@@ -172,6 +172,8 @@ To be confirmed by a test first:
 - DeviceGray is converted to CMYK through the color profiles. PR 6.2.2 gives `K = 1 - gray` only, and the patches 3.0 and 23.0 of the Ghent suite expect it.
 - `/BM` of a printed annotation is not used by `processPrintedAnnotation`.
 - `PDFFlatArray::get<index>()` returns the item at `size()`, and `resize` to a smaller and then a larger size leaves old values ([pdfflatarray.h](../Pdf4QtLibCore/sources/pdfflatarray.h)).
+- JPEG 2000 images with fewer than 8 bits: the samples are only shifted to 8 bits, so white of a 1-bit image is 128 in place of 255 (found 2026-12-28, for the wave of the images).
+- JPEG 2000 image masks are always refused, because the samples are converted to 8 bits first. ISO 32000-2, Table 87 expects them.
 
 ### Ghent Output Suite 5.0
 
