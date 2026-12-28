@@ -30,6 +30,7 @@
 
 #include <QtTest>
 
+#include "pdfblpainter.h"
 #include "pdfcolorconvertor.h"
 #include "pdfexecutionpolicy.h"
 #include "pdffunction.h"
@@ -42,6 +43,7 @@
 #include <QBuffer>
 #include <QImage>
 #include <QPainter>
+#include <QPdfWriter>
 #include <QPicture>
 #include <QScopeGuard>
 #include <QSvgGenerator>
@@ -235,6 +237,7 @@ private slots:
     void painterZoom();
     void painterTable();
     void strips();
+    void stripsWithGap();
     void stripsLimit();
     void shapes_data();
     void shapes();
@@ -255,6 +258,9 @@ private slots:
     void meshPrinterResolution();
     void meshNothingToPaint();
     void meshMemory();
+    void meshShapesOfTriangles();
+    void meshConvertColors();
+    void meshBlend2D();
 };
 
 void ShadingGradientTest::breakPoints()
@@ -324,6 +330,20 @@ void ShadingGradientTest::breakPointsLimit()
     }
     const PDFStitchingFunction stitching(1, 1, { 0, 1 }, { }, std::move(parts));
     const PDFSampledFunction sampled(1, 1, { 0, 1 }, { 0, 1 }, { 5 }, { 0, 1, 0, 1, 0 }, { 0, 4 }, { 0, 1 }, 1.0, 1);
+
+    // The array contains points of other functions, and it is full, or it has a place for one more point
+    for (const size_t count : { 99, 100 })
+    {
+        std::vector<PDFFunction::BreakPoint> points(count);
+        QVERIFY(!sampled.addBreakPoints(-1, 2, 100, points));
+        QCOMPARE(points.size(), size_t(100));
+        points.resize(count);
+        QVERIFY(!sampled.addBreakPoints(0.1, 0.9, 100, points));
+    }
+
+    // A function with an empty domain has a single value, it isn't handled here
+    std::vector<PDFFunction::BreakPoint> emptyPoints;
+    QVERIFY(!PDFSampledFunction(1, 1, { 1, 1 }, { 0, 1 }, { 2 }, { 0, 1 }, { 0, 1 }, { 0, 1 }, 1.0, 1).addBreakPoints(0, 2, 100, emptyPoints));
 
     const PDFFunctionPtr exponential = Helper::createExponential(0.25, 0.75);
     for (const PDFFunction* function : std::initializer_list<const PDFFunction*>{ &stitching, &sampled, exponential.get() })
@@ -435,6 +455,8 @@ void ShadingGradientTest::colorsJump()
     }
 
     // Two close points, only one of them is a jump: it must not be lost
+    // (and two close points without a jump don't make one)
+    QVERIFY(Helper::createColors(Helper::getSmoothColor, { { 0.4, false }, { 0.4 + 1e-12, false } }).getJumps().empty());
     const PDFShadingColors close = Helper::createColors(Helper::getJumpingColor, { { 0.35 - 1e-12, false }, { 0.35, true }, { 0.6, true } });
     QCOMPARE(close.getJumps().size(), size_t(2));
 }
@@ -662,6 +684,35 @@ void ShadingGradientTest::strips()
     QVERIFY(touched.back().start <= std::hypot(80, 10) / 100.0 && touched.back().end < 0.9);
 }
 
+void ShadingGradientTest::stripsWithGap()
+{
+    // A circle with the radius 50 moves from x = 0 to 200. The point (100, 0) is touched by its right side for s = 0.25, then it is inside of the
+    // circle, and then it is touched by the left side for s = 0.75. The last color is visible.
+    const PDFShadingGeometry geometry = PDFShadingGeometry::createRadial(QPointF(0, 0), 50, QPointF(200, 0), 50, false, false);
+    const PDFShadingGradient gradient(geometry, Helper::createColors(Helper::getSmoothColor), QTransform(), QRectF(99, -1, 2, 2));
+    const std::vector<PDFShadingGradient::Strip> strips = gradient.createStrips();
+    int gapCount = 0;
+    for (size_t i = 1; i < strips.size(); ++i)
+    {
+        gapCount += strips[i].start > strips[i - 1].end ? 1 : 0;
+    }
+    QCOMPARE(gapCount, 1);
+    QVERIFY(strips.front().start > 0.2 && strips.back().end < 0.8);
+
+    // The shapes before the gap are not extended over it
+    QImage image = Helper::createImage(200, 100, Qt::white);
+    {
+        QPainter painter(&image);
+        painter.translate(0, 50);
+        for (const PDFShadingGradient::Shape& shape : gradient.createShapes())
+        {
+            painter.fillPath(shape.path, QColor(shape.color));
+        }
+    }
+    QVERIFY(Helper::getDifference(Helper::toColor(image.pixel(100, 50)), Helper::getSmoothColor(0.7525)) < 0.02f);
+    QCOMPARE(image.pixel(100, 3), qRgb(255, 255, 255));
+}
+
 void ShadingGradientTest::stripsLimit()
 {
     // A thousand of black and white stripes has the variation 1000, so the strips would have only 3 levels each: their number is limited
@@ -754,6 +805,24 @@ void ShadingGradientTest::triangles()
             const QByteArray difference = Helper::compare(image, geometries[i], Helper::getSmoothColor, matrix, { 0, 1, 0 }, 0.02f, 0.2f);
             QVERIFY2(difference.isEmpty(), (QByteArray::number(int(i)) + (isExtended ? ", extended: " : ": ") + difference).constData());
         }
+    }
+
+    // Rings with the radius from 400 to 600 around the area: only the quads, which touch it, are created, from each side
+    for (const QPointF& center : { QPointF(-400, 100), QPointF(600, 100), QPointF(100, -400), QPointF(100, 600) })
+    {
+        PDFMesh part;
+        const PDFShadingGeometry ring = PDFShadingGeometry::createRadial(center, 400, center, 600, false, false);
+        PDFShadingGradient(ring, Helper::createColors(Helper::getSmoothColor), QTransform(), area).addTriangles(part);
+        QVERIFY(!part.getTriangles().empty());
+        for (const PDFMesh::Triangle& triangle : part.getTriangles())
+        {
+            // A quad is up to 11 points long
+            const QRectF box = QPolygonF({ part.getVertex(triangle.v1), part.getVertex(triangle.v2), part.getVertex(triangle.v3) }).boundingRect();
+            QVERIFY(box.intersects(area.adjusted(-12, -12, 12, 12)));
+        }
+        const QImage image = Helper::paint(part, 200, 200, QTransform(), 1.0, Qt::green);
+        const QByteArray difference = Helper::compare(image, ring, Helper::getSmoothColor, QTransform(), { 0, 1, 0 }, 0.02f, 0.2f);
+        QVERIFY2(difference.isEmpty(), difference.constData());
     }
 
     // Nothing touches the area
@@ -944,8 +1013,11 @@ void ShadingGradientTest::meshTransform()
     triangles.setArea(QRectF(0, 0, 50, 50));
     triangles.addTriangle({ triangles.addVertex(QPointF(5, 5)), triangles.addVertex(QPointF(45, 10)), triangles.addVertex(QPointF(20, 60)), qRgb(255, 0, 0) });
 
+    PDFMesh withoutArea = triangles;
+    withoutArea.setArea(QRectF());
+
     const QTransform matrix(3, 0, 0, -2, 10, 110);
-    for (PDFMesh* current : { &mesh, &triangles })
+    for (PDFMesh* current : { &mesh, &triangles, &withoutArea })
     {
         const QImage expected = Helper::paint(*current, 180, 120, matrix, 0.7);
         current->transform(matrix);
@@ -1124,6 +1196,17 @@ void ShadingGradientTest::meshVectorFileWithOpacity()
                 QSvgRenderer(data).render(&painter, QRectF(0, 0, 100, 100));
             }
 
+            // A PDF file: the shapes are in the content of the page, the picture is an image with a mask
+            QByteArray pdfData;
+            QBuffer pdfBuffer(&pdfData);
+            pdfBuffer.open(QIODevice::WriteOnly);
+            {
+                QPdfWriter writer(&pdfBuffer);
+                QPainter painter(&writer);
+                mesh->paint(&painter, alpha);
+            }
+            QCOMPARE(pdfData.contains("/Subtype /Image"), alpha < 1.0);
+
             const int expected = qRound(255.0 * (1.0 - alpha));
             for (const QImage& image : { pictureImage, svgImage })
             {
@@ -1210,6 +1293,105 @@ void ShadingGradientTest::meshNothingToPaint()
 
     QPainter inactive;
     mesh.paint(&inactive, 1.0);
+
+    // A viewport without a size, and a picture of a vector file, which would have an absurd size
+    QImage viewportImage = white;
+    {
+        QPainter painter(&viewportImage);
+        painter.setWindow(0, 0, 50, 50);
+        painter.setViewport(0, 0, 0, 0);
+        mesh.paint(&painter, 1.0);
+    }
+    QVERIFY(viewportImage == white);
+    QPicture picture;
+    {
+        QPainter painter(&picture);
+        painter.scale(1e8, 1e8);
+        mesh.paint(&painter, 0.5);
+    }
+    QVERIFY(picture.size() < 1000);
+}
+
+void ShadingGradientTest::meshShapesOfTriangles()
+{
+    // A device, which collects shapes, gets the background, and the triangles of the mesh, or those of the gradient, without outlines, in the
+    // bounding path. Here it is a picture, so there are seams between the triangles, where the background is a bit visible.
+    QPainterPath background;
+    background.addRect(0, 0, 100, 100);
+    QPainterPath bounds;
+    bounds.addRect(10, 10, 80, 80);
+
+    PDFMesh gradient = Helper::createGradientMesh(PDFShadingGeometry::createAxial(QPointF(50, 0), QPointF(80, 0), false, false), Helper::createColors(Helper::getSmoothColor), QTransform(), QRectF(0, 0, 100, 100));
+    PDFMesh triangle;
+    triangle.addTriangle({ triangle.addVertex(QPointF(50, 0)), triangle.addVertex(QPointF(80, 0)), triangle.addVertex(QPointF(80, 300)), qRgb(127, 32, 127) });
+    for (PDFMesh* mesh : { &gradient, &triangle })
+    {
+        mesh->setBackgroundPath(background);
+        mesh->setBackgroundColor(Qt::yellow);
+        mesh->setBoundingPath(bounds);
+
+        QImage image = Helper::createImage(100, 100, Qt::white);
+        {
+            QPainter painter(&image);
+            mesh->paintTriangles(&painter);
+        }
+        QCOMPARE(image.pixel(5, 50), qRgb(255, 255, 255));
+        QCOMPARE(image.pixel(30, 50), qRgb(255, 255, 0));
+        QCOMPARE(image.pixel(85, 50), qRgb(255, 255, 0));
+        QVERIFY(Helper::getDifference(Helper::toColor(image.pixel(65, 20)), Helper::getSmoothColor(15.5 / 30.0)) < 0.3f);
+    }
+}
+
+void ShadingGradientTest::meshConvertColors()
+{
+    // All parts of a mesh are converted: the background, the triangles and the gradient
+    PDFColorConvertor convertor;
+    convertor.setMode(PDFColorConvertor::Mode::InvertedColors);
+    QPainterPath background;
+    background.addRect(0, 0, 100, 100);
+
+    PDFMesh gradient = Helper::createGradientMesh(PDFShadingGeometry::createAxial(QPointF(50, 0), QPointF(80, 0), false, false), Helper::createColors([](double) { return Helper::Color{ 1, 1, 1 }; }), QTransform(), QRectF(0, 0, 100, 100));
+    PDFMesh triangle;
+    triangle.addTriangle({ triangle.addVertex(QPointF(50, 0)), triangle.addVertex(QPointF(80, 0)), triangle.addVertex(QPointF(80, 300)), qRgb(255, 255, 255) });
+    for (PDFMesh* mesh : { &gradient, &triangle })
+    {
+        mesh->setBackgroundPath(background);
+        mesh->setBackgroundColor(Qt::black);
+        mesh->convertColors(convertor);
+        const QImage image = Helper::paint(*mesh, 100, 100, QTransform(), 1.0, Qt::red);
+        QCOMPARE(image.pixel(30, 50), convertor.convert(QColor(Qt::black), true, false).rgb());
+        QCOMPARE(image.pixel(65, 20), convertor.convert(QColor(Qt::white), false, false).rgb());
+    }
+}
+
+void ShadingGradientTest::meshBlend2D()
+{
+    // Blend2D with more threads draws the bands later, so each band needs its own memory. The mesh has only two small triangles in a
+    // large picture, so there are bands without any of them.
+    PDFMesh gradient = Helper::createGradientMesh(PDFShadingGeometry::createRadial(QPointF(500, 700), 20, QPointF(700, 900), 500, true, false), Helper::createColors(Helper::getSmoothColor), QTransform(), QRectF(0, 0, 1500, 2000));
+    PDFMesh triangles;
+    for (const double top : { 10.0, 1900.0 })
+    {
+        triangles.addTriangle({ triangles.addVertex(QPointF(10, top)), triangles.addVertex(QPointF(1400, top + 10)), triangles.addVertex(QPointF(700, top + 50)), qRgb(255, 0, 0) });
+    }
+    for (const PDFMesh* mesh : std::initializer_list<const PDFMesh*>{ &gradient, &triangles })
+    {
+        const QImage expected = Helper::paint(*mesh, 1500, 2000, QTransform(), 1.0);
+        QImage image = Helper::createImage(1500, 2000, Qt::white);
+        {
+            PDFBLPaintDevice device(image, true);
+            QPainter painter(&device);
+            painter.fillRect(0, 0, 1500, 2000, Qt::white);
+            mesh->paint(&painter, 1.0);
+        }
+        int differenceCount = 0;
+        for (int i = 0; i < 1500 * 2000; ++i)
+        {
+            differenceCount += Helper::getDifference(Helper::toColor(image.pixel(i % 1500, i / 1500)), Helper::toColor(expected.pixel(i % 1500, i / 1500))) > 0.01f ? 1 : 0;
+        }
+        QCOMPARE(differenceCount, 0);
+        QCOMPARE(image.pixel(700, 1000) == qRgb(255, 255, 255), mesh == &triangles);
+    }
 }
 
 void ShadingGradientTest::meshMemory()

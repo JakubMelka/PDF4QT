@@ -30,7 +30,7 @@
 namespace pdf
 {
 
-struct PDFMeshQualitySettings
+struct PDF4QTLIBCORESHARED_EXPORT PDFMeshQualitySettings
 {
     /// Initializes default resolution
     void initResolution();

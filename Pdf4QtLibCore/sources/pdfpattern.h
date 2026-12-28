@@ -212,7 +212,7 @@ private:
 };
 
 /// Represents tiling/shading pattern
-class PDFPattern
+class PDF4QTLIBCORESHARED_EXPORT PDFPattern
 {
 public:
     explicit PDFPattern() = default;
@@ -393,7 +393,7 @@ public:
     /// limit->isExceeded and returns an empty mesh. The triangles the data define are counted
     /// before anything is allocated for them (type 4: the vertices of the data - 2; type 5: two per
     /// cell of the lattice; types 6, 7: two per patch the data can hold, the patches of the least
-    /// size; type 1: two per cell of the grid of the resolution tried; types 2, 3: their strips);
+    /// size; type 1: two per cell of the grid of the resolution tried);
     /// their subdivision is counted as it goes. A meshing with a limit is canceled by
     /// \p operationControl between blocks of triangles (an empty mesh). Without a limit (nullptr)
     /// the mesh is the one of the renderer: only what touches the meshing area is

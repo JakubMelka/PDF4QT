@@ -103,36 +103,25 @@ void PDFShadingGeometry::getParameters(const QPointF& startPoint, const QPointF&
         return;
     }
 
-    switch (m_type)
+    if (m_type == Type::Axial)
     {
-        case Type::Empty:
-            break;
-
-        case Type::Axial:
+        const PDFReal parameter = (x * m_dx + y * m_dy) / m_a;
+        const PDFReal parameterStep = (step.x() * m_dx + step.y() * m_dy) / m_a;
+        for (size_t i = 0; i < count; ++i)
         {
-            const PDFReal parameter = (x * m_dx + y * m_dy) / m_a;
-            const PDFReal parameterStep = (step.x() * m_dx + step.y() * m_dy) / m_a;
-            for (size_t i = 0; i < count; ++i)
-            {
-                parameters[i] = parameter + PDFReal(int(i)) * parameterStep;
-            }
-            boundParameters(parameters, count);
-            break;
+            parameters[i] = parameter + PDFReal(int(i)) * parameterStep;
         }
-
-        case Type::Radial:
+        boundParameters(parameters, count);
+    }
+    else if (m_isSimple)
+    {
+        getSimpleRadialParameters(x, y, step, count, parameters);
+    }
+    else
+    {
+        for (size_t i = 0; i < count; ++i)
         {
-            if (m_isSimple)
-            {
-                getSimpleRadialParameters(x, y, step, count, parameters);
-                break;
-            }
-
-            for (size_t i = 0; i < count; ++i)
-            {
-                parameters[i] = getRadialParameter(x + PDFReal(i) * step.x(), y + PDFReal(i) * step.y());
-            }
-            break;
+            parameters[i] = getRadialParameter(x + PDFReal(i) * step.x(), y + PDFReal(i) * step.y());
         }
     }
 }
@@ -356,13 +345,11 @@ PDFReal PDFShadingGeometry::getExtension(const QRectF& area) const
         PDFReal lastParameter = 1.0;
         for (const QPointF& corner : corners)
         {
+            // The corner lies always on two circles, one of them has a negative radius
             PDFReal parameter1 = 0.0;
             PDFReal parameter2 = 0.0;
-            if (getCircles(corner.x() - m_x, corner.y() - m_y, parameter1, parameter2) == 2)
-            {
-                // One of the circles has a negative radius
-                lastParameter = qMax(lastParameter, m_r + parameter1 * m_dr >= 0.0 ? parameter1 : parameter2);
-            }
+            getCircles(corner.x() - m_x, corner.y() - m_y, parameter1, parameter2);
+            lastParameter = qMax(lastParameter, m_r + parameter1 * m_dr >= 0.0 ? parameter1 : parameter2);
         }
 
         // Arcs are replaced by lines, so we must go a bit farther
@@ -370,7 +357,7 @@ PDFReal PDFShadingGeometry::getExtension(const QRectF& area) const
     }
 
     // Keep the numbers reasonable
-    return std::isfinite(extension) ? qBound(0.0, extension, 1e9) : 0.0;
+    return qBound(0.0, extension, 1e9);
 }
 
 PDFShadingGeometry::Range PDFShadingGeometry::getParameterRange(const QRectF& area) const

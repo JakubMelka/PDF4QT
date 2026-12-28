@@ -808,6 +808,26 @@ PDFMesh PDFFunctionShading::createMesh(const PDFMeshQualitySettings& settings,
         QMutex functionErrorMutex;
         PDFFunction::FunctionResult functionError(true);
 
+        // Computes the color in the point of the domain. The first error is stored.
+        auto evaluateFunctions = [this, isSingleFunction, &functionErrorMutex, &functionError](const QPointF& point, PDFReal* colorBegin, PDFReal* colorEnd)
+        {
+            const std::array<PDFReal, 2> uv = { point.x(), point.y() };
+            for (const PDFFunctionPtr& function : m_functions)
+            {
+                PDFReal* functionEnd = isSingleFunction ? colorEnd : colorBegin + 1;
+                const PDFFunction::FunctionResult result = function->apply(uv.data(), uv.data() + uv.size(), colorBegin, functionEnd);
+                if (!result)
+                {
+                    QMutexLocker lock(&functionErrorMutex);
+                    if (functionError)
+                    {
+                        functionError = result;
+                    }
+                }
+                colorBegin = functionEnd;
+            }
+        };
+
         auto setColor = [&](size_t index)
         {
             auto [row, column] = indexToRowColumn(index);
@@ -821,35 +841,7 @@ PDFMesh PDFFunctionShading::createMesh(const PDFMeshQualitySettings& settings,
             PDFReal* sourceColorBegin = sourceColorBuffer.data() + colorComponentIndex;
             PDFReal* sourceColorEnd = sourceColorBegin + colorComponents;
 
-            std::array<PDFReal, 2> uv = { node.x(), node.y() };
-
-            if (isSingleFunction)
-            {
-                PDFFunction::FunctionResult result = m_functions.front()->apply(uv.data(), uv.data() + uv.size(), sourceColorBegin, sourceColorEnd);
-                if (!result)
-                {
-                    QMutexLocker lock(&functionErrorMutex);
-                    if (!functionError)
-                    {
-                        functionError = result;
-                    }
-                }
-            }
-            else
-            {
-                for (size_t i = 0, count = colorComponents; i < count; ++i)
-                {
-                    PDFFunction::FunctionResult result = m_functions[i]->apply(uv.data(), uv.data() + uv.size(), sourceColorBegin + i, sourceColorBegin + i + 1);
-                    if (!result)
-                    {
-                        QMutexLocker lock(&functionErrorMutex);
-                        if (!functionError)
-                        {
-                            functionError = result;
-                        }
-                    }
-                }
-            }
+            evaluateFunctions(node, sourceColorBegin, sourceColorEnd);
         };
 
         PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Content, indices.cbegin(), indices.cend(), setColor);
@@ -936,36 +928,7 @@ PDFMesh PDFFunctionShading::createMesh(const PDFMeshQualitySettings& settings,
                 QPointF centerDS = mesh.getTriangleCenter(triangle);
                 QPointF center = deviceSpaceToDomainMatrix.map(centerDS);
 
-                std::array<PDFReal, 2> uv = { center.x(), center.y() };
-
-                if (isSingleFunction)
-                {
-                    PDFFunction::FunctionResult result = m_functions.front()->apply(uv.data(), uv.data() + uv.size(), colorBuffer.data(), colorBuffer.data() + colorBuffer.size());
-                    if (!result)
-                    {
-                        QMutexLocker lock(&functionErrorMutex);
-                        if (!functionError)
-                        {
-                            functionError = result;
-                        }
-                    }
-                }
-                else
-                {
-                    for (size_t i = 0, count = colorComponents; i < count; ++i)
-                    {
-                        PDFFunction::FunctionResult result = m_functions[i]->apply(uv.data(), uv.data() + uv.size(), colorBuffer.data() + i, colorBuffer.data() + i + 1);
-                        if (!result)
-                        {
-                            QMutexLocker lock(&functionErrorMutex);
-                            if (!functionError)
-                            {
-                                functionError = result;
-                            }
-                        }
-                    }
-                }
-
+                evaluateFunctions(center, colorBuffer.data(), colorBuffer.data() + colorBuffer.size());
                 return m_colorSpace->getColor(PDFAbstractColorSpace::convertToColor(colorBuffer), cms, intent, reporter);
             };
 
@@ -1157,7 +1120,7 @@ PDFShadingGeometry PDFRadialShading::getGeometry() const
 
 void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
 {
-    if ((isEmpty() && !hasBackground()) || !painter->isActive())
+    if ((m_triangles.empty() && m_gradient.isEmpty() && !hasBackground()) || !painter->isActive())
     {
         return;
     }
@@ -2606,6 +2569,11 @@ PDFTensorPatches PDFTensorProductPatchShading::createPatches(QTransform userSpac
     while (!reader.isAtEnd())
     {
         const uint8_t flags = readFlag(reader);
+        if (flags != 0 && patches.empty())
+        {
+            throw PDFException(PDFTranslationContext::tr("Nonzero flag for first patch (flags = %1).").arg(flags));
+        }
+
         switch (flags)
         {
             case 0:
@@ -2641,11 +2609,6 @@ PDFTensorPatches PDFTensorProductPatchShading::createPatches(QTransform userSpac
 
             case 1:
             {
-                if (patches.empty())
-                {
-                    throw PDFException(PDFTranslationContext::tr("Nonzero flag for first patch (flags = %1).").arg(flags));
-                }
-
                 const PDFTensorPatch& previousPatch = patches.back();
                 const PDFTensorPatch::PointMatrix& PPrevious = previousPatch.getP();
                 const PDFTensorPatch::Colors& colorsPrevious = previousPatch.getColors();
@@ -2684,11 +2647,6 @@ PDFTensorPatches PDFTensorProductPatchShading::createPatches(QTransform userSpac
 
             case 2:
             {
-                if (patches.empty())
-                {
-                    throw PDFException(PDFTranslationContext::tr("Nonzero flag for first patch (flags = %1).").arg(flags));
-                }
-
                 const PDFTensorPatch& previousPatch = patches.back();
                 const PDFTensorPatch::PointMatrix& PPrevious = previousPatch.getP();
                 const PDFTensorPatch::Colors& colorsPrevious = previousPatch.getColors();
@@ -2727,11 +2685,6 @@ PDFTensorPatches PDFTensorProductPatchShading::createPatches(QTransform userSpac
 
             case 3:
             {
-                if (patches.empty())
-                {
-                    throw PDFException(PDFTranslationContext::tr("Nonzero flag for first patch (flags = %1).").arg(flags));
-                }
-
                 const PDFTensorPatch& previousPatch = patches.back();
                 const PDFTensorPatch::PointMatrix& PPrevious = previousPatch.getP();
                 const PDFTensorPatch::Colors& colorsPrevious = previousPatch.getColors();
@@ -3344,6 +3297,11 @@ PDFTensorPatches PDFCoonsPatchShading::createPatches(QTransform userSpaceToDevic
     while (!reader.isAtEnd())
     {
         const uint8_t flags = readFlag(reader);
+        if (flags != 0 && patches.empty())
+        {
+            throw PDFException(PDFTranslationContext::tr("Nonzero flag for first patch (flags = %1).").arg(flags));
+        }
+
         switch (flags)
         {
             case 0:

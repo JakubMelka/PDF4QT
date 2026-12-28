@@ -189,12 +189,14 @@ public:
 
     }
 
-    /// Returns the value of the color component for the sample (only for an image with one component)
-    float decode(PDFBitReader::Value sample) const
+    /// Returns the index for the sample of an image with an Indexed color space
+    float decodeIndex(PDFBitReader::Value sample) const
     {
+        // The indices are never fractions of 1, so they have always a decoding
+        Q_ASSERT(m_decodeTransform.hasDecode());
+
         const PDFBitReader reader(&m_imageData.getData(), m_imageData.getBitsPerComponent());
-        const double maximum = reader.max();
-        return m_decodeTransform.hasDecode() ? m_decodeTransform.decode(sample, 0, maximum) : float(sample / maximum);
+        return m_decodeTransform.decode(sample, 0, reader.max());
     }
 
     /// Reads the row of the image
@@ -1220,16 +1222,11 @@ bool PDFAbstractColorSpace::transform(const PDFAbstractColorSpace* source,
             return false;
         }
 
-        // Counts of the channels identify the color spaces here: 1 is gray, 3 is RGB, 4 is CMYK (ISO 32000-2, 10.4.2)
+        // Counts of the channels identify the color spaces here: 1 is gray, 3 is RGB, 4 is CMYK (ISO 32000-2, 10.4.2). They
+        // are different, the same color spaces don't need a transformation.
         auto convertColor = [sourceColorChannelCount, targetColorChannelCount](const PDFColorComponent* sourceColor, PDFColorComponent* targetColor)
         {
             using Conversion = PDFDeviceColorConversion;
-
-            if (sourceColorChannelCount == targetColorChannelCount)
-            {
-                std::transform(sourceColor, sourceColor + sourceColorChannelCount, targetColor, [](PDFColorComponent value) { return clip01(value); });
-                return;
-            }
 
             const bool isTargetGray = targetColorChannelCount == 1;
             const bool isTargetRGB = targetColorChannelCount == 3;
@@ -2226,7 +2223,7 @@ QImage PDFIndexedColorSpace::getImage(const PDFImageData& imageData,
     for (unsigned int sample = 0; sample < (1u << imageData.getBitsPerComponent()); ++sample)
     {
         const bool isMasked = colorKeyMask.size() == 2 && PDFInteger(sample) >= colorKeyMask[0] && PDFInteger(sample) <= colorKeyMask[1];
-        sampleColors.push_back(palette[getColorIndex(rowReader.decode(sample))]);
+        sampleColors.push_back(palette[getColorIndex(rowReader.decodeIndex(sample))]);
         sampleAlphaValues.push_back(isMasked ? 0x00 : 0xFF);
     }
 

@@ -30,6 +30,7 @@
 #include <QPainterPath>
 #include <QTransform>
 
+#include <array>
 #include <vector>
 
 namespace pdf

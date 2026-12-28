@@ -42,7 +42,9 @@
 #include "pdfimage.h"
 #include "pdfoptionalcontent.h"
 #include "pdfpage.h"
+#include "pdfoperationcontrol.h"
 #include "pdfpainter.h"
+#include "pdfpattern.h"
 #include "pdfrenderer.h"
 #include "pdfshadinggeometry.h"
 #include "pdftransparencyrenderer.h"
@@ -309,6 +311,27 @@ public:
         return PDFAbstractColorSpace::createColorSpace(colorSpaces, &document, nullptr, document.getObject(colorSpaces->get("C")));
     }
 
+    /// Creates the shading /S of the page
+    static PDFPatternPtr createShading(const PDFDocument& document)
+    {
+        const PDFCMSGeneric cms;
+        PDFRenderErrorReporterDummy reporter;
+        const PDFDictionary* resources = document.getDictionaryFromObject(document.getCatalog()->getPage(0)->getResources());
+        const PDFDictionary* shadings = document.getDictionaryFromObject(resources->get("Shading"));
+        return PDFPattern::createShadingPattern(nullptr, &document, nullptr, shadings->get("S"), QTransform(), PDFObject(), &cms, RenderingIntent::Perceptual, &reporter, false);
+    }
+
+    /// Creates the mesh of the shading for the whole page
+    static PDFMesh createMesh(const PDFPatternPtr& pattern, PDFMeshLimit* limit = nullptr)
+    {
+        const PDFCMSGeneric cms;
+        PDFRenderErrorReporterDummy reporter;
+        PDFMeshQualitySettings settings;
+        settings.deviceSpaceMeshingArea = QRectF(0, 0, PAGE_SIZE, PAGE_SIZE);
+        settings.initResolution();
+        return pattern->getShadingPattern()->createMesh(settings, &cms, RenderingIntent::Perceptual, &reporter, nullptr, limit);
+    }
+
     /// The parameter of a point of a radial shading by its definition (8.7.4.5.4): the greatest allowed s, for which
     /// the point lies on the circle. It is found by a search from the greatest s to the least one, not by the solution of an
     /// equation. It returns nullopt, when the point is close to a place, where the result changes, so
@@ -398,6 +421,8 @@ private slots:
     void radialGeometry();
     void radialGeometryDegenerated();
     void radialGeometryApex();
+    void radialGeometryAlmostTangent();
+    void geometryInvalid();
     void geometryRange();
 
     void labColors_data();
@@ -416,6 +441,8 @@ private slots:
     void separationAll();
     void indexedImages();
     void colorKeyMask();
+    void imageErrors();
+    void colorSpaceEquality();
 
     void softMaskOverMask();
     void softMaskValues();
@@ -451,6 +478,13 @@ private slots:
     void shadingComparison();
     void shadingThinArea();
     void shadingUnderClip();
+    void shadingFunctions_data();
+    void shadingFunctions();
+    void shadingWithoutArea();
+    void shadingMeshNone();
+    void shadingMeshOfManyParts();
+    void shadingPatchShapes();
+    void shadingInvalidData();
 };
 
 void ColorsAndShadingsTest::flatArray()
@@ -860,6 +894,87 @@ void ColorsAndShadingsTest::radialGeometryApex()
         QCOMPARE(geometry.getParameter(QPointF(infinity, 0)), PDFShadingGeometry::NOT_PAINTED);
         QCOMPARE(geometry.getParameter(QPointF(0, std::numeric_limits<double>::quiet_NaN())), PDFShadingGeometry::NOT_PAINTED);
     }
+}
+
+void ColorsAndShadingsTest::radialGeometryAlmostTangent()
+{
+    // The distance of the centers is almost the difference of the radii: 30 and 30 +- 0.01 (a cone, and a circle inside of another one). A point
+    // of the circle s has the parameter s, or a greater one, on whose circle it lies too.
+    std::mt19937 generator(7);
+    std::uniform_real_distribution<double> distribution(0.0, 1.0);
+    for (const double distance : { 30.01, 29.99 })
+    {
+        for (const bool isReversed : { false, true })
+        {
+            const QPointF c0(100, 100);
+            const QPointF c1(100 + distance, 100);
+            const PDFShadingGeometry geometry = isReversed ? PDFShadingGeometry::createRadial(c1, 40, c0, 10, false, false) : PDFShadingGeometry::createRadial(c0, 10, c1, 40, false, false);
+            for (int i = 0; i < 2000; ++i)
+            {
+                const double s = 0.001 + 0.998 * distribution(generator);
+                const double angle = 2.0 * M_PI * distribution(generator);
+                const QPointF point = geometry.getCenter(s) + geometry.getRadius(s) * QPointF(std::cos(angle), std::sin(angle));
+                const double parameter = geometry.getParameter(point);
+                QVERIFY(parameter >= s - 1e-6);
+                const QPointF vector = point - geometry.getCenter(parameter);
+                QVERIFY(std::abs(std::hypot(vector.x(), vector.y()) - geometry.getRadius(parameter)) < 1e-6);
+            }
+
+            // Points out of all circles, and inside of all of them
+            QCOMPARE(geometry.getParameter(QPointF(80, 100)), PDFShadingGeometry::NOT_PAINTED);
+            QCOMPARE(geometry.getParameter(QPointF(100, 160)), PDFShadingGeometry::NOT_PAINTED);
+            QCOMPARE(geometry.getParameter(QPointF(100, 100)), PDFShadingGeometry::NOT_PAINTED);
+        }
+    }
+
+    // On the line through the apex, perpendicular to the axis, there is no circle
+    QCOMPARE(PDFShadingGeometry::createRadial(QPointF(100, 100), 0, QPointF(130.01, 100), 30, true, true).getParameter(QPointF(100, 150)), PDFShadingGeometry::NOT_PAINTED);
+
+    // The start circle is a point: it lies on the circle 0, and also the apex, where all circles are closer to each other
+    for (const double distance : { 30.01, 29.99 })
+    {
+        const PDFShadingGeometry point = PDFShadingGeometry::createRadial(QPointF(100, 100), 0, QPointF(100 + distance, 100), 30, true, true);
+        QVERIFY(PDFShadingGeometry::isPainted(point.getParameter(QPointF(100, 100))));
+        const PDFShadingGeometry apex = PDFShadingGeometry::createRadial(QPointF(100 + distance, 100), 45, QPointF(100, 100), 15, true, true);
+        QVERIFY(PDFShadingGeometry::isPainted(apex.getParameter(QPointF(100 - 0.5 * distance, 100))));
+    }
+}
+
+void ColorsAndShadingsTest::geometryInvalid()
+{
+    // Coordinates, which are not finite, and radii, which are not allowed, paint nothing
+    const double infinity = std::numeric_limits<double>::infinity();
+    const QPointF point(10, 20);
+    for (const QPointF& invalid : { QPointF(infinity, 20), QPointF(10, infinity) })
+    {
+        QVERIFY(PDFShadingGeometry::createAxial(invalid, point, true, true).isEmpty());
+        QVERIFY(PDFShadingGeometry::createAxial(point, invalid, true, true).isEmpty());
+        QVERIFY(PDFShadingGeometry::createRadial(invalid, 1, point, 2, true, true).isEmpty());
+        QVERIFY(PDFShadingGeometry::createRadial(point, 1, invalid, 2, true, true).isEmpty());
+    }
+    QVERIFY(PDFShadingGeometry::createRadial(point, infinity, point, 2, true, true).isEmpty());
+    QVERIFY(PDFShadingGeometry::createRadial(point, -1, QPointF(0, 0), 2, true, true).isEmpty());
+    QVERIFY(PDFShadingGeometry::createRadial(point, 2, QPointF(0, 0), -1, true, true).isEmpty());
+
+    // An empty geometry has no range of parameters, and touches nothing. The parameters of a row with an invalid step.
+    const PDFShadingGeometry empty;
+    const QRectF area(0, 0, 200, 200);
+    QVERIFY(empty.getParameterRange(area).start > empty.getParameterRange(area).end);
+    QVERIFY(!empty.isTouched(area, { 0.0, 1.0 }));
+    const PDFShadingGeometry axial = PDFShadingGeometry::createAxial(QPointF(100, 0), QPointF(200, 0), false, false);
+    for (const QPointF& step : { QPointF(infinity, 0), QPointF(0, infinity) })
+    {
+        std::vector<PDFReal> parameters(3, 5.0);
+        axial.getParameters(QPointF(150, 0), step, parameters.size(), parameters.data());
+        QCOMPARE(parameters, std::vector<PDFReal>(3, PDFShadingGeometry::NOT_PAINTED));
+    }
+
+    // Lines of the axial geometry: the area from 120 to 140 has the parameters 0.2 to 0.4
+    const QRectF part(120, 0, 20, 10);
+    QVERIFY(axial.isTouched(part, { 0.0, 0.25 }));
+    QVERIFY(axial.isTouched(part, { 0.3, 0.9 }));
+    QVERIFY(!axial.isTouched(part, { 0.0, 0.19 }));
+    QVERIFY(!axial.isTouched(part, { 0.41, 0.9 }));
 }
 
 void ColorsAndShadingsTest::geometryRange()
@@ -1398,6 +1513,13 @@ void ColorsAndShadingsTest::deviceColorConversion()
     QCOMPARE(transform(rgb, cmyk, { 0.2f, 0.5f, 0.6f }), QByteArray("0.400 0.100 0.000 0.400"));
     QCOMPARE(transform(cmyk, gray, { 0.2f, 0.5f, 0.6f, 0.1f }), QByteArray("0.479"));       // 1 - (0.06 + 0.295 + 0.066 + 0.1)
     QCOMPARE(transform(cmyk, rgb, { 0.2f, 0.5f, 0.6f, 0.45f }), QByteArray("0.350 0.050 0.000"));
+
+    // A spot color goes through its alternate color space: the tint 0.5 is the magenta 0.5
+    const PDFColorSpacePointer spot = Helper::createColorSpace("[/Separation /Spot /DeviceCMYK << /FunctionType 2 /N 1 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0 0.2] >>]");
+    QCOMPARE(transform(spot, rgb, { 0.5f }), QByteArray("0.900 0.400 0.900"));
+
+    // Colors by CIE can't be converted without color profiles here, and it is reported
+    QVERIFY(transform(Helper::createColorSpace("[/Lab << /WhitePoint [0.9505 1 1.089] >>]"), rgb, { 50, 0, 0 }).startsWith("wrong"));
 }
 
 void ColorsAndShadingsTest::deviceCMYKColors()
@@ -1535,6 +1657,84 @@ void ColorsAndShadingsTest::colorKeyMask()
                                                       { { 20.5, 100, testCase.first }, { 60.5, 100, white }, { 100.5, 100, white }, { 140.5, 100, white }, { 180.5, 100, testCase.last } }, 0.012);
         QVERIFY2(difference.isEmpty(), (testCase.image.left(140).simplified() + ": " + difference).constData());
     }
+}
+
+void ColorsAndShadingsTest::imageErrors()
+{
+    // Images, whose data don't agree with their description, are refused by an exception, and they are never read out of their data
+    class CanceledControl : public PDFOperationControl
+    {
+    public:
+        virtual bool isOperationCanceled() const override { return true; }
+    };
+
+    const PDFCMSGeneric cms;
+    PDFRenderErrorReporterDummy reporter;
+    using MaskingType = PDFImageData::MaskingType;
+    const PDFColorSpacePointer rgb = Helper::createColorSpace("/DeviceRGB");
+    const PDFColorSpacePointer indexed = Helper::createColorSpace("[/Indexed /DeviceRGB 1 <FF000000FF00>]");
+    auto getImage = [&](const PDFColorSpacePointer& colorSpace, const PDFImageData& data, const PDFImageData& mask = PDFImageData(), const PDFOperationControl* control = nullptr)
+    {
+        return colorSpace->getImage(data, mask, &cms, RenderingIntent::Perceptual, &reporter, control);
+    };
+    const QByteArray pixels = Helper::toBytes({ 255, 0, 0, 0, 255, 0 });
+
+    // Correct ones: a red and a green pixel
+    QCOMPARE(getImage(rgb, PDFImageData(3, 8, 2, 1, 6, MaskingType::None, pixels, { }, { }, { })).pixel(1, 0), qRgb(0, 255, 0));
+    QCOMPARE(getImage(indexed, PDFImageData(1, 8, 2, 1, 2, MaskingType::None, Helper::toBytes({ 0, 1 }), { }, { }, { })).pixel(1, 0), qRgb(0, 255, 0));
+
+    // Without a size
+    QVERIFY(getImage(rgb, PDFImageData()).isNull());
+    QVERIFY(getImage(indexed, PDFImageData()).isNull());
+
+    // Another number of components, a wrong size of /Decode and of the color key mask, a stencil mask, too few data
+    QVERIFY_THROWS_EXCEPTION(PDFException, getImage(rgb, PDFImageData(1, 8, 2, 1, 2, MaskingType::None, pixels, { }, { }, { })));
+    QVERIFY_THROWS_EXCEPTION(PDFException, getImage(rgb, PDFImageData(3, 8, 2, 1, 6, MaskingType::None, pixels, { }, { 0.0, 1.0 }, { })));
+    QVERIFY_THROWS_EXCEPTION(PDFException, getImage(rgb, PDFImageData(3, 8, 2, 1, 6, MaskingType::ColorKeyMasking, pixels, { 0, 1 }, { }, { })));
+    QVERIFY_THROWS_EXCEPTION(PDFException, getImage(indexed, PDFImageData(1, 8, 2, 1, 2, MaskingType::ColorKeyMasking, pixels, { 0 }, { }, { })));
+    QVERIFY_THROWS_EXCEPTION(PDFRendererException, getImage(rgb, PDFImageData(3, 8, 2, 1, 6, MaskingType::ImageMask, pixels, { }, { }, { })));
+    QVERIFY_THROWS_EXCEPTION(PDFException, getImage(indexed, PDFImageData(1, 8, 2, 100, 2, MaskingType::None, pixels, { }, { }, { })));
+
+    // A canceled operation gives an image of the right size, whose pixels are not converted
+    const CanceledControl control;
+    QCOMPARE(getImage(rgb, PDFImageData(3, 8, 2, 1, 6, MaskingType::None, pixels, { }, { }, { }), PDFImageData(), &control).pixel(1, 0), qRgb(255, 255, 255));
+
+    // 11.6.5.2: under the alpha 0 the preblended color is the matte color, and nothing is divided by zero. The pixel is transparent. A
+    // matte color of a mask without data is not used.
+    const PDFImageData matteMask(1, 8, 2, 1, 2, MaskingType::None, Helper::toBytes({ 255, 0 }), { }, { }, { 0.0, 1.0, 0.0 });
+    const QImage image = getImage(rgb, PDFImageData(3, 8, 2, 1, 6, MaskingType::SoftMask, pixels, { }, { }, { }), matteMask);
+    QCOMPARE(image.pixel(0, 0), qRgb(255, 0, 0));
+    QCOMPARE(qAlpha(image.pixel(1, 0)), 0);
+    QVERIFY_THROWS_EXCEPTION(PDFException, getImage(rgb, PDFImageData(3, 8, 2, 1, 6, MaskingType::SoftMask, pixels, { }, { }, { }), PDFImageData(1, 8, 0, 0, 0, MaskingType::None, QByteArray(), { }, { }, { 0.0, 1.0, 0.0 })));
+}
+
+void ColorsAndShadingsTest::colorSpaceEquality()
+{
+    // Color spaces with the same parameters are equal, so a color isn't converted between them
+    const std::vector<QByteArray> definitions =
+    {
+        "[/CalRGB << /WhitePoint [0.9505 1 1.089] >>]", "[/CalRGB << /WhitePoint [0.9642 1 0.8249] >>]", "[/CalGray << /WhitePoint [0.9505 1 1.089] >>]",
+        "[/CalGray << /WhitePoint [0.9642 1 0.8249] >>]", "[/Lab << /WhitePoint [0.9505 1 1.089] >>]", "[/Lab << /WhitePoint [0.9642 1 0.8249] >>]", "/DeviceRGB"
+    };
+    for (size_t i = 0; i < definitions.size(); ++i)
+    {
+        for (size_t j = 0; j < definitions.size(); ++j)
+        {
+            QCOMPARE(Helper::createColorSpace(definitions[i])->equals(Helper::createColorSpace(definitions[j]).data()), i == j);
+        }
+    }
+
+    // 8.6.5.2: the values of the white point must be positive, a wrong one is replaced by D65
+    const PDFColorSpacePointer standard = Helper::createColorSpace("[/CalGray << /WhitePoint [0.9505 1 1.089] >>]");
+    for (const QByteArray& whitePoint : { QByteArray("[0 1 1.089]"), QByteArray("[0.9 -1 1.089]"), "[0.9 1 1" + QByteArray(40, '0') + "]" })
+    {
+        QVERIFY(Helper::createColorSpace("[/CalGray << /WhitePoint " + whitePoint + " >>]")->equals(standard.data()));
+    }
+
+    // The range of the component of an Indexed color space is the range of the indices
+    const std::pair<PDFColorComponent, PDFColorComponent> range = Helper::createColorSpace("[/Indexed /DeviceGray 5 <000102030405>]")->getColorComponentRange(0);
+    QCOMPARE(range.first, 0.0f);
+    QCOMPARE(range.second, 5.0f);
 }
 
 void ColorsAndShadingsTest::softMaskOverMask()
@@ -2390,6 +2590,13 @@ void ColorsAndShadingsTest::shadingIndexed()
         QByteArray difference = Helper::compare(document, points, 0.015);
         QVERIFY2(difference.isEmpty(), (QByteArray::number(int(i)) + ": " + difference).constData());
 
+        // Without a background, by the operator sh
+        points[0].color = { 1, 1, 1 };
+        QByteArray shading = shadings[i];
+        shading.replace("/Background [1]", "");
+        difference = Helper::compare(Helper::createDocument("/Shading << /S 5 0 R >>", "/S sh", { shading }), points, 0.015);
+        QVERIFY2(difference.isEmpty(), (QByteArray::number(int(i)) + ": " + difference).constData());
+
         // The sampler of the transparency renderer, it has a background for types 1 - 3 only
         points.erase(points.begin());
         difference = Helper::compare(document, points, 0.015, 1, { Helper::Engine::Transparency });
@@ -2588,6 +2795,240 @@ void ColorsAndShadingsTest::shadingUnderClip()
             QVERIFY(qGreen(twoObjects.pixel(point)) <= green + 12 || point.y() >= 190);
         }
         QVERIFY(edgeCount > 100);
+    }
+}
+
+void ColorsAndShadingsTest::shadingFunctions_data()
+{
+    QTest::addColumn<QByteArray>("shading");
+    QTest::addColumn<QByteArray>("data");
+
+    const QByteArray meshEntries = " /BitsPerCoordinate 8 /BitsPerComponent 8 /Decode [0 200 0 200 0 1]";
+    QTest::newRow("function based") << QByteArray("/ShadingType 1 /Matrix [200 0 0 200 0 0]") << QByteArray();
+    QTest::newRow("axial") << QByteArray("/ShadingType 2 /Coords [0 0 200 0]") << QByteArray();
+    QTest::newRow("radial") << QByteArray("/ShadingType 3 /Coords [0 100 0 0 100 200]") << QByteArray();
+    QTest::newRow("free-form triangles") << QByteArray("/ShadingType 4 /BitsPerFlag 8" + meshEntries) << Helper::toBytes({ 0, 0, 0, 0, 0, 255, 0, 255, 0, 255, 255, 255, 2, 0, 255, 0 });
+    QTest::newRow("lattice") << QByteArray("/ShadingType 5 /VerticesPerRow 2" + meshEntries) << Helper::toBytes({ 0, 0, 0, 255, 0, 255, 0, 255, 0, 255, 255, 255 });
+    QTest::newRow("Coons patch") << QByteArray("/ShadingType 6 /BitsPerFlag 8" + meshEntries) << Helper::toBytes({ 0, 0, 0, 0, 85, 0, 170, 0, 255, 85, 255, 170, 255, 255, 255, 255, 170, 255, 85, 255, 0, 170, 0, 85, 0, 0, 0, 255, 255 });
+}
+
+void ColorsAndShadingsTest::shadingFunctions()
+{
+    QFETCH(QByteArray, shading);
+    QFETCH(QByteArray, data);
+
+    // An array of functions, each one gives one component: (1 - t, 0.5 t, t) with t = x / 200. The function based shading has two inputs, the
+    // other one is ignored.
+    const bool isFunctionBased = shading.contains("/ShadingType 1 ");
+    const QByteArray entries = isFunctionBased ? "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1]" : "/FunctionType 4 /Domain [0 1] /Range [0 1]";
+    const QByteArray drop = isFunctionBased ? "pop " : "";
+    const std::vector<QByteArray> functions = { Helper::createStream(entries, "{ " + drop + "1 exch sub }"), Helper::createStream(entries, "{ " + drop + "0.5 mul }"), Helper::createStream(entries, "{ " + drop + "}"),
+                                                Helper::createStream(entries, "{ " + drop + "pop pop pop }"), Helper::createStream(isFunctionBased ? "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]" : "/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1]", "{ pop pop pop pop }") };
+    auto createDocument = [&](const QByteArray& function)
+    {
+        const QByteArray dictionary = shading + " /ColorSpace /DeviceRGB /Function " + function;
+        std::vector<QByteArray> objects = functions;
+        objects.push_back(data.isEmpty() ? "<< " + dictionary + " >>" : Helper::createStream(dictionary, data));
+        return Helper::createDocument("/Shading << /S 10 0 R >>", "/S sh 0 0 1 rg 0 180 20 20 re f", objects);
+    };
+
+    std::vector<Helper::Point> points = { { 10.5, 190.5, { 0, 0, 1 } } };
+    std::vector<Helper::Point> unpainted = points;
+    for (const double x : { 20.5, 100.5, 180.5 })
+    {
+        points.push_back({ x, 100.1, { 1.0 - x / 200.0, 0.5 * x / 200.0, x / 200.0 } });
+        unpainted.push_back({ x, 100.1, { 1, 1, 1 } });
+    }
+    std::vector<Helper::Engine> engines = Helper::getViewEngines();
+    engines.push_back(Helper::Engine::Transparency);
+    QByteArray difference = Helper::compare(createDocument("[5 0 R 6 0 R 7 0 R]"), points, 0.02, 1, engines);
+    QVERIFY2(difference.isEmpty(), difference.constData());
+
+    // A function, which fails (alone, and as one of the array), and a wrong number of functions: the shading isn't painted, the rest of the page is
+    for (const QByteArray& function : { QByteArray("9 0 R"), QByteArray("[5 0 R 6 0 R 8 0 R]") })
+    {
+        difference = Helper::compare(createDocument(function), unpainted, 0.0);
+        QVERIFY2(difference.isEmpty(), (function + ": " + difference).constData());
+
+        if (data.isEmpty())
+        {
+            difference = Helper::compare(createDocument(function), unpainted, 0.0, 1, { Helper::Engine::Transparency });
+            QVERIFY2(difference.isEmpty(), (function + ": " + difference).constData());
+        }
+    }
+    if (data.isEmpty())
+    {
+        difference = Helper::compare(createDocument("[5 0 R 6 0 R]"), unpainted, 0.0);
+        QVERIFY2(difference.isEmpty(), difference.constData());
+    }
+}
+
+void ColorsAndShadingsTest::shadingWithoutArea()
+{
+    // A matrix without an inverse maps the shading to a line, and a shading out of the page isn't visible: only the background is painted
+    const QByteArray calculator = Helper::createStream("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]", "{ pop pop 1 0 0 }");
+    const QByteArray function = " /Function << /FunctionType 2 /N 1 /Domain [0 1] /C0 [1 0 0] /C1 [1 0 0] >>";
+    const QByteArray mesh = " /BitsPerFlag 8 /BitsPerCoordinate 8 /BitsPerComponent 8 /Background [0 1 0] /ColorSpace /DeviceRGB /Decode [300 400 0 100 0 1 0 1 0 1]";
+    const QByteArray patch = Helper::toBytes({ 0, 0, 0, 0, 85, 0, 170, 0, 255, 85, 255, 170, 255, 255, 255, 255, 170, 255, 85, 255, 0, 170, 0, 85, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0 });
+    const std::vector<std::pair<QByteArray, QByteArray>> testCases =
+    {
+        { "[1 0 1 0 0 0]", "<< /ShadingType 1 /Background [0 1 0] /ColorSpace /DeviceRGB /Matrix [100 0 0 100 0 0] /Function 5 0 R >>" },
+        { "[1 0 0 1 0 0]", "<< /ShadingType 1 /Background [0 1 0] /ColorSpace /DeviceRGB /Matrix [100 0 0 100 300 0] /Function 5 0 R >>" },
+        { "[1 0 1 0 0 0]", "<< /ShadingType 2 /Background [0 1 0] /ColorSpace /DeviceRGB /Extend [true true] /Coords [0 0 100 0]" + function + " >>" },
+        { "[1 0 1 0 0 0]", "<< /ShadingType 3 /Background [0 1 0] /ColorSpace /DeviceRGB /Extend [true true] /Coords [0 0 0 100 0 50]" + function + " >>" },
+        { "[1 0 0 1 0 0]", Helper::createStream("/ShadingType 6" + mesh, patch) },
+        { "[1 0 0 1 0 0]", Helper::createStream("/ShadingType 4" + mesh, Helper::toBytes({ 0, 0, 0, 255, 0, 0, 0, 255, 0, 255, 0, 0, 0, 0, 255, 255, 0, 0 })) }
+    };
+    std::vector<Helper::Engine> engines = Helper::getViewEngines();
+    for (const auto& [matrix, shading] : testCases)
+    {
+        const QByteArray difference = Helper::compare(Helper::createDocument("/Pattern << /P << /PatternType 2 /Matrix " + matrix + " /Shading 6 0 R >> >>", "/Pattern cs /P scn 0 0 200 200 re f", { calculator, shading }),
+                                                      { { 50.5, 50.5, { 0, 1, 0 } }, { 150.5, 0.5, { 0, 1, 0 } } }, 0.0);
+        QVERIFY2(difference.isEmpty(), (shading.left(60).simplified() + ": " + difference).constData());
+    }
+
+    // The sampler of the transparency renderer with a matrix without an inverse
+    const QByteArray difference = Helper::compare(Helper::createDocument("/Pattern << /P << /PatternType 2 /Matrix [1 0 1 0 0 0] /Shading 6 0 R >> >>", "/Pattern cs /P scn 0 0 200 200 re f", { calculator, testCases[2].second }),
+                                                  { { 50.5, 50.5, { 0, 1, 0 } } }, 0.0, 1, { Helper::Engine::Transparency });
+    QVERIFY2(difference.isEmpty(), difference.constData());
+}
+
+void ColorsAndShadingsTest::shadingMeshNone()
+{
+    // 8.6.6.4: the shadings themselves paint nothing in the color space None, not even the background, whoever creates their mesh
+    const QByteArray space = " /Background [1] /ColorSpace [/Separation /None /DeviceGray << /FunctionType 2 /N 1 /Domain [0 1] /C0 [1] /C1 [0] >>]";
+    const QByteArray allSpace = " /Background [1] /ColorSpace [/Separation /All /DeviceGray << /FunctionType 2 /N 1 /Domain [0 1] /C0 [1] /C1 [0] >>]";
+    const QByteArray function = " /Function << /FunctionType 2 /N 1 /Domain [0 1] /C0 [1] /C1 [1] >>";
+    const QByteArray mesh = " /BitsPerFlag 8 /VerticesPerRow 2 /BitsPerCoordinate 8 /BitsPerComponent 8 /Decode [0 200 0 200 0 1]";
+    const QByteArray patch = Helper::toBytes({ 0, 0, 0, 0, 85, 0, 170, 0, 255, 85, 255, 170, 255, 255, 255, 255, 170, 255, 85, 255, 0, 170, 0, 85, 0 });
+    const std::vector<std::pair<QByteArray, QByteArray>> shadings =
+    {
+        { "/ShadingType 1 /Matrix [200 0 0 200 0 0] /Function 5 0 R", "" },
+        { "/ShadingType 2 /Coords [0 0 200 0]" + function, "" },
+        { "/ShadingType 3 /Coords [100 100 0 100 100 100]" + function, "" },
+        { "/ShadingType 4" + mesh, Helper::toBytes({ 0, 0, 0, 9, 0, 255, 0, 9, 0, 0, 255, 9 }) },
+        { "/ShadingType 5" + mesh, Helper::toBytes({ 0, 0, 9, 255, 0, 9, 0, 255, 9, 255, 255, 9 }) },
+        { "/ShadingType 6" + mesh, patch + Helper::toBytes({ 9, 9, 9, 9 }) },
+        { "/ShadingType 7" + mesh, patch + Helper::toBytes({ 85, 85, 85, 170, 170, 170, 170, 85, 9, 9, 9, 9 }) }
+    };
+    const QByteArray surface = Helper::createStream("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1]", "{ pop }");
+    for (const auto& [entries, data] : shadings)
+    {
+        for (const bool isNone : { true, false })
+        {
+            const QByteArray dictionary = entries + (isNone ? space : allSpace);
+            const PDFDocument document = Helper::createDocument("/Shading << /S 6 0 R >>", QByteArray(), { surface, data.isEmpty() ? "<< " + dictionary + " >>" : Helper::createStream(dictionary, data) });
+            const PDFMesh result = Helper::createMesh(Helper::createShading(document));
+            QImage image(10, 10, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::white);
+            {
+                QPainter painter(&image);
+                result.paint(&painter, 1.0);
+            }
+            QCOMPARE(result.isEmpty(), isNone);
+            QCOMPARE(image.pixel(5, 5) == qRgb(255, 255, 255), isNone);
+        }
+    }
+}
+
+void ColorsAndShadingsTest::shadingMeshOfManyParts()
+{
+    // More parts of the data than MAXIMUM_TRIANGLE_COUNT: none of them is divided, and none of them is lost. A lattice
+    // of 400 x 400 vertices has 2 x 399 x 399 triangles. The colors of neighbors are black and white.
+    QByteArray vertices;
+    for (int row = 0; row < 400; ++row)
+    {
+        for (int column = 0; column < 400; ++column)
+        {
+            const int x = column * 65535 / 399;
+            const int y = row * 65535 / 399;
+            vertices += Helper::toBytes({ x >> 8, x & 0xFF, y >> 8, y & 0xFF, (row + column) % 2 ? 255 : 0 });
+        }
+    }
+    const QByteArray lattice = Helper::createStream("/ShadingType 5 /VerticesPerRow 400 /BitsPerCoordinate 16 /BitsPerComponent 8 /ColorSpace /DeviceGray /Decode [0 200 0 200 0 1]", vertices);
+    const PDFMesh latticeMesh = Helper::createMesh(Helper::createShading(Helper::createDocument("/Shading << /S 5 0 R >>", QByteArray(), { lattice })));
+    QCOMPARE(latticeMesh.getTriangles().size(), size_t(2 * 399 * 399));
+
+    // 140 000 patches folded over themselves (a "bow tie" with crossed edges): two triangles for each of them. Coordinates and colors have one bit, so
+    // the patch has 4 + 24 + 4 bits: the flag 0, the points, the colors.
+    // Points 1 - 4 go from (0, 0) to (0, 1), 7 is (1, 0) and 10 is (1, 1).
+    const QByteArray patch = Helper::toBytes({ 0x00, 0x55, 0x1A, 0xB5 });
+    const QByteArray patches = Helper::createStream("/ShadingType 6 /BitsPerFlag 4 /BitsPerCoordinate 1 /BitsPerComponent 1 /ColorSpace /DeviceGray /Decode [0 200 0 200 0 1]", patch.repeated(140000));
+    const PDFPatternPtr pattern = Helper::createShading(Helper::createDocument("/Shading << /S 5 0 R >>", QByteArray(), { patches }));
+    QCOMPARE(Helper::createMesh(pattern).getTriangles().size(), size_t(2 * 140000));
+
+    // The limit of the caller: refused, also if it is exceeded by the smallest number of triangles in the data
+    for (const QByteArray& type : { QByteArray("4"), QByteArray("5 /VerticesPerRow 2"), QByteArray("6"), QByteArray("7") })
+    {
+        PDFMeshLimit limit;
+        limit.maximumTriangleCount = 100;
+        const QByteArray data = Helper::createStream("/ShadingType " + type + " /BitsPerFlag 8 /BitsPerCoordinate 8 /BitsPerComponent 8 /ColorSpace /DeviceGray /Decode [0 200 0 200 0 1]", QByteArray(10000, char(0)));
+        QVERIFY(Helper::createMesh(Helper::createShading(Helper::createDocument("/Shading << /S 5 0 R >>", QByteArray(), { data })), &limit).isEmpty());
+        QVERIFY(limit.isExceeded);
+    }
+}
+
+void ColorsAndShadingsTest::shadingPatchShapes()
+{
+    const QByteArray entries = "/ShadingType 6 /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /ColorSpace /DeviceRGB /Decode [0 255 0 255 0 1 0 1 0 1]";
+    const QByteArray colors = Helper::toBytes({ 255, 0, 0, 255, 0, 0, 0, 0, 255, 0, 0, 255 });
+    const Helper::Color white = { 1, 1, 1 };
+
+    // The control points of the edges in the direction u go 20, 140, 60, 180, so back and forth, but the edge itself goes only forth: x = 20 + 360 u (1 - u)^2 + 120 u^2 (1 - u) +
+    // 160 u^3, so the patch isn't folded. The color is by u: x(0.25) = 78.4, x(0.5) = 100, x(0.75) = 121.6.
+    const QByteArray straight = Helper::toBytes({ 0, 20, 20, 20, 73, 20, 127, 20, 180, 140, 180, 60, 180, 180, 180, 180, 127, 180, 73, 180, 20, 60, 20, 140, 20 });
+    std::vector<Helper::Point> points = { { 15.5, 100.5, white }, { 185.5, 100.5, white } };
+    for (const double u : { 0.05, 0.25, 0.5, 0.75, 0.95 })
+    {
+        points.push_back({ 20.0 + 360.0 * u * (1 - u) * (1 - u) + 120.0 * u * u * (1 - u) + 160.0 * u * u * u, 100.5, { 1.0 - u, 0, u } });
+    }
+    QByteArray difference = Helper::compare(Helper::createDocument("/Shading << /S 5 0 R >>", "/S sh", { Helper::createStream(entries, straight + colors) }), points, 0.03, 4);
+    QVERIFY2(difference.isEmpty(), difference.constData());
+
+    // The edge 1 - 4 is a loop from the point (100, 100) back to it with the control points (20, 180) and (180, 180), its top is in
+    // the height 100 + 0.75 * 80 = 160. All other points are (100, 100). The patch fills the loop.
+    QByteArray loop = Helper::toBytes({ 0, 100, 100, 20, 180, 180, 180 });
+    for (int i = 0; i < 9; ++i)
+    {
+        loop += Helper::toBytes({ 100, 100 });
+    }
+    const Helper::Color red = { 1, 0, 0 };
+    difference = Helper::compare(Helper::createDocument("/Shading << /S 5 0 R >>", "/S sh", { Helper::createStream(entries, loop + colors.left(3) + colors.left(3) + colors.left(6)) }),
+                                 { { 100.1, 110.5, red }, { 100.1, 140.5, red }, { 100.1, 159.5, red }, { 100.1, 160.5, white }, { 100.1, 95.5, white }, { 60.5, 130.5, white } }, 0.0, 4);
+    QVERIFY2(difference.isEmpty(), difference.constData());
+
+    // A small patch, which is divided only because its edge isn't straight: (x, y) becomes (98 + x / 50, 98 + y / 50). The edge 1 - 4 is the point A = (82, 140), the
+    // opposite one is the loop from above, and lines go from A to the loop, so the patch isn't folded. Both triangles of the corners have no area, but
+    // the middle of the loop is (100, 160), so the triangle A, (100, 100), (100, 160) is painted.
+    QByteArray smallEntries = entries;
+    smallEntries.replace("/Decode [0 255 0 255", "/Decode [98 103.1 98 103.1");
+    const QByteArray smallLoop = Helper::toBytes({ 0, 82, 140, 82, 140, 82, 140, 82, 140, 88, 127, 94, 113, 100, 100, 180, 180, 20, 180, 100, 100, 94, 113, 88, 127 });
+    difference = Helper::compare(Helper::createDocument("/Shading << /S 5 0 R >>", "/S sh", { Helper::createStream(smallEntries, smallLoop + colors.left(3) + colors.left(3) + colors.left(6)) }),
+                                 { { 99.85, 100.8, red }, { 99.85, 101.5, white }, { 99.4, 100.8, white } }, 0.0, 8);
+    QVERIFY2(difference.isEmpty(), difference.constData());
+}
+
+void ColorsAndShadingsTest::shadingInvalidData()
+{
+    // Data, which don't contain the declared parts, are refused, and the rest of the page is painted: triangles without the end of the first one after
+    // another flag, a lattice with one row, patches without a first one (the flag 1), no patches
+    const QByteArray entries = " /VerticesPerRow 2 /BitsPerFlag 8 /BitsPerCoordinate 8 /BitsPerComponent 8 /ColorSpace /DeviceGray /Decode [0 200 0 200 0 1]";
+    const std::vector<QByteArray> shadings =
+    {
+        Helper::createStream("/ShadingType 4" + entries, Helper::toBytes({ 0, 0, 0, 0, 0, 255, 0, 0, 0, 0, 255, 0, 0, 0, 0, 0 })),
+        Helper::createStream("/ShadingType 5" + entries, Helper::toBytes({ 0, 0, 0, 255, 0, 0 })),
+        Helper::createStream("/ShadingType 6" + entries, Helper::toBytes({ 1, 85, 255, 170, 255, 255, 255, 255, 170, 255, 85, 255, 0, 170, 0, 85, 0, 9, 9 })),
+        Helper::createStream("/ShadingType 7" + entries, Helper::toBytes({ 2, 85, 255, 170, 255, 255, 255, 255, 170, 255, 85, 255, 0, 170, 0, 85, 0, 85, 85, 85, 170, 170, 170, 170, 85, 9, 9 })),
+        Helper::createStream("/ShadingType 7" + entries, Helper::toBytes({ 3, 85, 255, 170, 255, 255, 255, 255, 170, 255, 85, 255, 0, 170, 0, 85, 0, 85, 85, 85, 170, 170, 170, 170, 85, 9, 9 })),
+        Helper::createStream("/ShadingType 6" + entries, QByteArray()),
+        Helper::createStream("/ShadingType 7" + entries, QByteArray())
+    };
+    std::vector<Helper::Engine> engines = Helper::getViewEngines();
+    engines.push_back(Helper::Engine::Transparency);
+    for (size_t i = 0; i < shadings.size(); ++i)
+    {
+        const QByteArray difference = Helper::compare(Helper::createDocument("/Shading << /S 5 0 R >>", "/S sh 0 0 1 rg 0 0 50 50 re f", { shadings[i] }), { { 25.5, 25.5, { 0, 0, 1 } }, { 60.5, 60.5, { 1, 1, 1 } } }, 0.0, 1, engines);
+        QVERIFY2(difference.isEmpty(), (QByteArray::number(int(i)) + ": " + difference).constData());
     }
 }
 
