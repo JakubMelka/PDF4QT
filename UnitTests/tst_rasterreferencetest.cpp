@@ -271,6 +271,7 @@ private slots:
     void groupsByHand();
     void nestedGroupInKnockout();
     void colorSpacesOfGroups();
+    void deadZones();
     void softMasks();
     void implicitGroups();
     void patterns();
@@ -295,6 +296,8 @@ private slots:
     void profiles();
     void comparison();
     void sceneAreas();
+    void sceneMatrices();
+    void writtenStates();
     void randomScenesParse();
     void randomSimplePages();
     void reduction();
@@ -625,6 +628,65 @@ void RasterReferenceTest::colorSpacesOfGroups()
     const RasterColorSpace cie = RasterColorSpace::cie(RasterColorSpace::Model::RGB, "rgb");
     QCOMPARE(Compositor::getEffectiveSpace(RasterColorSpace::rgb(), { cie, RasterColorSpace::gray() }) == cie, true);
     QCOMPARE(Compositor::getEffectiveSpace(RasterColorSpace::cmyk(), { cie }) == RasterColorSpace::cmyk(), true);
+
+    // So /CS /DeviceRGB of a group in a CIE-based RGB group needs no conversion, neither for the group nor for its objects
+    int conversions = 0;
+    const Compositor cieCompositor({ cie, { }, [&conversions](const RasterColorValues& values, const RasterColorSpace&, const RasterColorSpace&) { ++conversions; return values; }, nullptr });
+    COMPARE_VALUES(cieCompositor.compositePage({ Element::group(ElementState(), true, false, elements, RasterColorSpace::rgb()) }).process, { 0.5, 0.2, 0.1 });
+    QCOMPARE(conversions, 0);
+
+    // OPM 1 is for a color given in DeviceCMYK itself, not for one of an ICCBased space with four components (8.6.7),
+    // here in the group of the same space (R6)
+    const RasterColorSpace cieCmyk = RasterColorSpace::cie(RasterColorSpace::Model::CMYK, "cmyk");
+    const std::vector<bool> isDevicePainted = cieCompositor.resolveColor(Color::cmyk(0.2, 0.0, 0.7, 0.0), { cieCmyk }, 1).isProcessPainted;
+    const std::vector<bool> isIccPainted = cieCompositor.resolveColor(Color::process(cieCmyk, { 0.2, 0.0, 0.7, 0.0 }), { cieCmyk }, 1).isProcessPainted;
+    QVERIFY(isDevicePainted == std::vector<bool>({ true, false, true, false }));
+    QVERIFY(isIccPainted == std::vector<bool>({ true, true, true, true }));
+}
+
+void RasterReferenceTest::deadZones()
+{
+    // A difference that comes only from the rounding of doubles is zero: the backdrop 1e-16 stays 0 by ColorDodge under the
+    // source 1, and a gray with such a difference of its components has no hue
+    QCOMPARE(RasterReferenceBlend::blendComponent(Mode::ColorDodge, 1e-16, 1.0), 0.0);
+    QCOMPARE(RasterReferenceBlend::blendComponent(Mode::ColorBurn, 1.0 - 1e-16, 0.0), 1.0);
+    COMPARE_VALUES(RasterReferenceBlend::blendRgb(Mode::Hue, { 0.6, 0.4, 0.2 }, { 0.5, 0.5 + 1e-15, 0.5 }), { 0.438, 0.438, 0.438 });
+    COMPARE_VALUES(RasterReferenceBlend::blendRgb(Mode::Saturation, { 0.5, 0.5 + 1e-15, 0.5 }, { 0.6, 0.4, 0.2 }), { 0.5, 0.5, 0.5 });
+
+    // Beyond it the functions are exact: 1e-7 / 0.5; the hue of (0, 1e-6, 0) is a full green
+    QCOMPARE(RasterReferenceBlend::blendComponent(Mode::ColorDodge, 1e-7, 0.5), 2e-7);
+    QCOMPARE(RasterReferenceBlend::blendComponent(Mode::ColorDodge, 1e-7, 1.0), 1.0);
+    COMPARE_VALUES(RasterReferenceBlend::blendRgb(Mode::Hue, { 0.6, 0.4, 0.2 }, { 0.0, 1e-6, 0.0 }), { 0.202, 0.602, 0.202 });
+
+    // There a renderer in floats can have another result, so such places are marked: 1e-5 / 0.05 and 0.005 / 0.01, but not
+    // 0.2 / 0.5, the backdrop 0 and a result limited to 1
+    QVERIFY(RasterReferenceBlend::isIllConditioned(Mode::ColorDodge, 1e-5, 0.95));
+    QVERIFY(RasterReferenceBlend::isIllConditioned(Mode::ColorDodge, 0.005, 0.99));
+    QVERIFY(RasterReferenceBlend::isIllConditioned(Mode::ColorBurn, 1.0 - 1e-5, 0.05));
+    QVERIFY(!RasterReferenceBlend::isIllConditioned(Mode::ColorDodge, 0.2, 0.5));
+    QVERIFY(!RasterReferenceBlend::isIllConditioned(Mode::ColorDodge, 0.0, 1.0));
+    QVERIFY(!RasterReferenceBlend::isIllConditioned(Mode::ColorDodge, 0.5, 1.0));
+    QVERIFY(!RasterReferenceBlend::isIllConditioned(Mode::Multiply, 1e-5, 0.95));
+    QVERIFY(RasterReferenceBlend::isIllConditionedRgb(Mode::Hue, { 0.6, 0.4, 0.2 }, { 0.5, 0.50001, 0.5 }));
+    QVERIFY(!RasterReferenceBlend::isIllConditionedRgb(Mode::Hue, { 0.6, 0.4, 0.2 }, { 0.5, 0.5, 0.5 }));
+    QVERIFY(!RasterReferenceBlend::isIllConditionedRgb(Mode::Color, { 0.6, 0.4, 0.2 }, { 0.5, 0.50001, 0.5 }));
+
+    // The mark goes through a group and through a mask to the page, but not from an object that is not seen
+    const RasterReferenceCompositor& compositor = Helper::getCompositor();
+    ElementState dodge;
+    dodge.blendMode = Mode::ColorDodge;
+    const Helper::Elements steep = { Element::fill(ElementState(), 1.0, Color::rgb(1e-5, 0.5, 0.5)), Element::fill(dodge, 1.0, Color::rgb(0.95, 0.0, 0.0)) };
+    const Element group = Element::group(ElementState(), true, false, steep, RasterColorSpace::rgb());
+    QVERIFY(compositor.compositePage({ group }).isIllConditioned);
+    ElementState masked;
+    auto mask = std::make_shared<RasterReferenceMask>();
+    mask->group = group;
+    masked.softMask = mask;
+    QVERIFY(compositor.compositePage({ Element::fill(masked, 1.0, Color::rgb(1.0, 0.0, 0.0)) }).isIllConditioned);
+    ElementState hidden;
+    hidden.clip = 0.0;
+    QVERIFY(!compositor.compositePage({ Element::group(hidden, true, false, steep) }).isIllConditioned);
+    QVERIFY(!compositor.compositePage({ steep.front() }).isIllConditioned);
 }
 
 void RasterReferenceTest::softMasks()
@@ -720,6 +782,28 @@ void RasterReferenceTest::implicitGroups()
     COMPARE_VALUES(result.process, { 0.8, 0.7, 0.0, 0.0 });
     QCOMPARE(result.alpha, 0.5);
 
+    // The clip and the soft mask are applied once, to the group: 0.5 x 0.6 x the alpha 0.5
+    ElementState masked = overprint;
+    masked.clip = 0.5;
+    auto mask = std::make_shared<RasterReferenceMask>();
+    mask->group = Element::group(ElementState(), true, false, { Element::fill(ElementState(), 1.0, Color::gray(0.6)) }, RasterColorSpace::gray());
+    masked.softMask = mask;
+    result = cmyk.compositePage({ Element::fillAndStroke(masked, 1.0, cyan, 1.0, magenta) });
+    COMPARE_VALUES(result.process, { 0.8, 0.7, 0.0, 0.0 });
+    QCOMPARE(result.shape, 0.5);
+    QVERIFY(std::abs(result.alpha - 0.15) < 1e-12);
+
+    // The same for the knockout group of B without overprint, and for a text object with text knockout: the clip 0.5 is the
+    // alpha of the whole object, two opaque glyphs do not give 0.75
+    ElementState clipped;
+    clipped.clip = 0.5;
+    result = compositor.compositePage({ Element::fillAndStroke(clipped, 1.0, red, 1.0, blue) });
+    COMPARE_VALUES(result.process, { 0.0, 0.0, 1.0 });
+    QCOMPARE(result.alpha, 0.5);
+    result = compositor.compositePage({ Element::textKnockout({ Element::fill(ElementState(), 1.0, red), Element::fill(ElementState(), 1.0, blue) }, 0.5) });
+    COMPARE_VALUES(result.process, { 0.0, 0.0, 1.0 });
+    QCOMPARE(result.alpha, 0.5);
+
     // With only one of the parameters, or with different alphas, the stroke knocks the fill out
     overprint.isFillOverprint = false;
     COMPARE_VALUES(cmyk.compositePage({ Element::fillAndStroke(overprint, 1.0, cyan, 1.0, magenta) }).process, { 0.0, 0.7, 0.0, 0.0 });
@@ -756,6 +840,22 @@ void RasterReferenceTest::patterns()
     QCOMPARE(result.alpha, 0.5);
     const Element group = Element::group(half, false, true, { Element::fill(ElementState(), 1.0, createGray(0.2)), Element::fill(ElementState(), 0.25, createGray(0.6)) });
     QVERIFY(Helper::isEqual(compositor.compositePage({ page, shading }), compositor.compositePage({ page, group })));
+
+    // A stroke by a pattern uses CA, 0.8, not ca, 0.5
+    ElementState different = half;
+    different.strokeAlpha = 0.8;
+    QCOMPARE(compositor.compositePage({ Element::tilingPattern(different, 1.0, cell, true) }).alpha, 0.8);
+    QCOMPARE(compositor.compositePage({ Element::tilingPattern(different, 1.0, cell, false) }).alpha, 0.5);
+    QCOMPARE(compositor.compositePage({ Element::shadingPattern(different, 1.0, 1.0, createGray(0.6), std::nullopt, true) }).alpha, 0.8);
+
+    // A shading is not a color given directly, so OPM 1 does not keep the components 0 of the backdrop (8.6.7)
+    const RasterReferenceCompositor cmyk({ RasterColorSpace::cmyk(), { }, nullptr, nullptr });
+    ElementState overprint;
+    overprint.isFillOverprint = true;
+    overprint.overprintMode = 1;
+    const Element inks = Element::fill(ElementState(), 1.0, Color::cmyk(0.5, 0.5, 0.5, 0.5));
+    COMPARE_VALUES(cmyk.compositePage({ inks, Element::shadingPattern(overprint, 1.0, 1.0, Color::cmyk(0.2, 0.0, 0.7, 0.0), std::nullopt) }).process, { 0.2, 0.0, 0.7, 0.0 });
+    COMPARE_VALUES(cmyk.compositePage({ inks, Element::fill(overprint, 1.0, Color::cmyk(0.2, 0.0, 0.7, 0.0)) }).process, { 0.2, 0.5, 0.7, 0.5 });
 
     // Without a background the shape is that of the shading
     QCOMPARE(compositor.compositePage({ Element::shadingPattern(half, 1.0, 0.0, createGray(0.6), std::nullopt) }).shape, 0.0);
@@ -1093,13 +1193,17 @@ void RasterReferenceTest::shortcutText()
     {
         ElementState state = helper.getState(Helper::Options());
         state.isAlphaShape = false;
-        state.clip = 1.0;
         const Color color = helper.getColor();
         const double firstShape = helper.getFactor();
         const double secondShape = helper.getFactor();
         const double shape = firstShape + secondShape - firstShape * secondShape;
         const bool isParentKnockout = helper.isChance(50);
-        const auto createText = [&](const ElementState& glyphState) { return Element::textKnockout({ Element::fill(glyphState, firstShape, color), Element::fill(glyphState, secondShape, color) }); };
+        const auto createText = [&](ElementState glyphState)
+        {
+            // The clip belongs to the whole text object (R1), also with a smoothed edge
+            glyphState.clip = 1.0;
+            return Element::textKnockout({ Element::fill(glyphState, firstShape, color), Element::fill(glyphState, secondShape, color) }, state.clip);
+        };
         QVERIFY2(helper.isEqualInStack({ createText(state) }, { Element::fill(state, shape, color) }, isParentKnockout), QByteArray::number(i).constData());
 
         // It does not hold with AIS and an alpha (or a mask) under 1: the shapes of overlapping glyphs accumulate
@@ -1112,10 +1216,23 @@ void RasterReferenceTest::shortcutText()
         opaque.isOpacity = false;
         opaque.isOverprint = false;
         opaque.maximumDepth = 0;
-        const Helper::Elements glyphs = helper.getElements(opaque);
+        Helper::Elements glyphs = helper.getElements(opaque);
+        for (Element& glyph : glyphs)
+        {
+            glyph.clip = 1.0;
+        }
         QVERIFY2(helper.isEqualInStack({ Element::textKnockout(glyphs) }, glyphs, isParentKnockout), QByteArray::number(i).constData());
     }
     QVERIFY(accumulatedShapes > 1000);
+
+    // The limit of the row 2: at a smoothed edge of the clip two overlapping glyphs painted directly have the alpha
+    // 1 - 0.5 x 0.5, the text object 0.5
+    ElementState clipped;
+    clipped.clip = 0.5;
+    const Element red = Element::fill(ElementState(), 1.0, Color::rgb(1.0, 0.0, 0.0));
+    const Element blue = Element::fill(ElementState(), 1.0, Color::rgb(0.0, 0.0, 1.0));
+    QCOMPARE(Helper::getCompositor().compositePage({ Element::textKnockout({ red, blue }, 0.5) }).alpha, 0.5);
+    QCOMPARE(Helper::getCompositor().compositePage({ Element::fill(clipped, 1.0, red.color), Element::fill(clipped, 1.0, blue.color) }).alpha, 0.75);
 
     // The counterexample: two opaque glyphs over each other with ca 0.5 and AIS. Each has the shape 0.5, the text object
     // 1 - 0.5 x 0.5 = 0.75, but one object of the united outline has 0.5.
@@ -1475,6 +1592,27 @@ void RasterReferenceTest::comparison()
     area.pageGroup->alpha = 0.12;
     QVERIFY(!RasterTestComparison::compareAreas(groupImage, pdfPage, { area }, 0.01).isEmpty());
 
+    // The result of a page group is in floats: the value 0.6 rounded to 8 bits of a color 0.6 + 0.4 / 255 is an error, on the
+    // paper it is not
+    QCOMPARE(RasterTestComparison::getTolerance(RasterTestImage::Kind::PageGroup), RasterTestComparison::TOLERANCE_PAGE_GROUP);
+    QCOMPARE(RasterTestComparison::getTolerance(RasterTestImage::Kind::Paper), RasterTestComparison::TOLERANCE_8_BIT);
+    for (int i = 0; i < 400; ++i)
+    {
+        groupImage.values[size_t(2 * i)] = 0.6f;
+        groupImage.values[size_t(2 * i + 1)] = 1.0f;
+    }
+    area.pageGroup->process = { 0.6 + 0.4 / 255.0 };
+    area.pageGroup->alpha = 1.0;
+    QVERIFY(!RasterTestComparison::compareAreas(groupImage, pdfPage, { area }, RasterTestComparison::TOLERANCE_PAGE_GROUP).isEmpty());
+    QCOMPARE(RasterTestComparison::compareAreas(groupImage, pdfPage, { area }, RasterTestComparison::TOLERANCE_8_BIT), QString());
+
+    // An ill-conditioned area is not compared, but a page without another one is an error
+    RasterTestArea exactArea = area;
+    exactArea.pageGroup->process = { 0.6 };
+    area.isIllConditioned = true;
+    QCOMPARE(RasterTestComparison::compareAreas(groupImage, pdfPage, { area, exactArea }, RasterTestComparison::TOLERANCE_PAGE_GROUP), QString());
+    QVERIFY(!RasterTestComparison::compareAreas(groupImage, pdfPage, { area }, RasterTestComparison::TOLERANCE_PAGE_GROUP).isEmpty());
+
     // Whole pictures
     RasterTestImage whiteImage = image;
     whiteImage.values.assign(whiteImage.values.size(), 1.0f);
@@ -1528,24 +1666,209 @@ void RasterReferenceTest::sceneAreas()
     QVERIFY(RasterSceneGenerator(17, options).create().toString() != RasterSceneGenerator(18, options).create().toString());
 }
 
+void RasterReferenceTest::sceneMatrices()
+{
+    using Node = RasterSceneNode;
+    const Color red = Color::rgb(1.0, 0.0, 0.0);
+    const Color blue = Color::rgb(0.0, 0.0, 1.0);
+
+    // The bounding rectangle of the areas with this color on the paper
+    const auto getBounds = [](const RasterScene& scene, const RasterColorValues& color)
+    {
+        QRectF bounds;
+        for (const RasterTestArea& area : scene.getAreas())
+        {
+            if (Helper::isNear(*area.paper, color))
+            {
+                bounds = bounds.united(area.rect);
+            }
+        }
+        return bounds;
+    };
+    RasterScene scene;
+    scene.pageSpace = RasterColorSpace::rgb();
+
+    // The rectangle [10 20 40 60] cut by the box [16 0 100 48] to [16 20 40 48] and mapped by x' = 200 - y, y' = x
+    // (a quarter of a turn): [152 16 180 40]. The same for a form and for a group.
+    const QTransform turned(0.0, 1.0, -1.0, 0.0, 200.0, 0.0);
+    const Node rectangle = Node::fill(QRectF(10, 20, 30, 40), red);
+    for (const Node& node : { Node::form({ rectangle }), Node::group(true, false, { rectangle }) })
+    {
+        scene.children = { node.with(turned, QRectF(16, 0, 84, 48)) };
+        QCOMPARE(getBounds(scene, { 1.0, 0.0, 0.0 }), QRectF(152, 16, 28, 24));
+    }
+
+    // Both matrices: x'' = 2 (x + 8) + 20
+    scene.children = { Node::form({ Node::form({ rectangle }).with(QTransform::fromTranslate(8, 0)) }).with(QTransform(2.0, 0.0, 0.0, 2.0, 20.0, 0.0)) };
+    QCOMPARE(getBounds(scene, { 1.0, 0.0, 0.0 }), QRectF(56, 40, 60, 80));
+
+    // A mask with a box: inside the luminosity 1, outside that of /BC, 0.5
+    auto mask = std::make_shared<RasterSceneMask>();
+    mask->group = Node::group(true, false, { Node::fill(QRectF(0, 0, 200, 200), Color::gray(1.0)) }, RasterSceneState(), RasterColorSpace::gray()).with(QTransform::fromTranslate(20, 0), QRectF(20, 40, 60, 80));
+    mask->backdrop = { 0.5 };
+    RasterSceneState masked;
+    masked.softMask = mask;
+    scene.children = { Node::fill(QRectF(0, 0, 200, 200), red, masked) };
+    QCOMPARE(getBounds(scene, { 1.0, 0.0, 0.0 }), QRectF(40, 40, 60, 80));
+    QCOMPARE(getBounds(scene, { 1.0, 0.5, 0.5 }), QRectF(0, 0, 200, 200));
+
+    // The cells [0 0 24 24] with the steps 40 and 32, moved by (10, 6): in the object [0 0 100 40] the columns 10 - 34,
+    // 50 - 74, 90 - 100 and the rows 6 - 30, 38 - 40 (too narrow for an area of a scene, so the object ends at 36). The
+    // signs of the steps have no influence.
+    for (double sign : { 1.0, -1.0 })
+    {
+        Node pattern = Node::tilingPattern(QRectF(0, 0, 100, 36), QRectF(0, 0, 24, 24), { Node::fill(QRectF(0, 0, 24, 24), red) }).with(QTransform::fromTranslate(10, 6));
+        pattern.step = QSizeF(sign * 40.0, sign * 32.0);
+        scene.children = { pattern };
+        double redSize = 0.0;
+        for (const RasterTestArea& area : scene.getAreas())
+        {
+            redSize += area.pageGroup->alpha * area.rect.width() * area.rect.height();
+        }
+        QCOMPARE(redSize, (24.0 + 24.0 + 10.0) * 24.0);
+        QCOMPARE(getBounds(scene, { 1.0, 0.0, 0.0 }), QRectF(10, 6, 90, 24));
+    }
+
+    // A pattern as the paint of a stroke of the width 20: only its frame, [30 30 170 170] without [50 50 150 150]
+    Node stroke = Node::shadingPattern(QRectF(40, 40, 120, 120), QRectF(0, 0, 100, 200), red, blue);
+    stroke.paint = Node::Paint::Stroke;
+    stroke.lineWidth = 20.0;
+    scene.children = { stroke };
+    QCOMPARE(getBounds(scene, { 1.0, 0.0, 0.0 }), QRectF(30, 30, 70, 140));
+    QCOMPARE(getBounds(scene, { 0.0, 0.0, 1.0 }), QRectF(100, 30, 70, 140));
+    QCOMPARE(getBounds(scene, { 1.0, 1.0, 1.0 }), QRectF(0, 0, 200, 200));
+
+    // The column 1 of a stencil is not painted
+    scene.children = { Node::stencil(QRectF(20, 20, 160, 100), { 1.0, 0.0 }, blue) };
+    QCOMPARE(getBounds(scene, { 0.0, 0.0, 1.0 }), QRectF(20, 20, 80, 100));
+
+    // Overlapping cells have no defined order, so a scene refuses them
+    Node overlapping = Node::tilingPattern(QRectF(0, 0, 100, 40), QRectF(0, 0, 24, 24), { Node::fill(QRectF(0, 0, 24, 24), red) });
+    overlapping.step = QSizeF(16.0, 24.0);
+    scene.children = { overlapping };
+    QVERIFY_THROWS_EXCEPTION(std::invalid_argument, scene.getAreas());
+}
+
+void RasterReferenceTest::writtenStates()
+{
+    // The parameters of a scene get to the page: the dictionaries are read back
+    RasterSceneState state;
+    state.blendMode = Mode::Multiply;
+    state.fillAlpha = 0.25;
+    state.strokeAlpha = 0.75;
+    state.isAlphaShape = true;
+    state.isFillOverprint = true;
+    state.isStrokeOverprint = false;
+    state.overprintMode = 1;
+    auto mask = std::make_shared<RasterSceneMask>();
+    mask->group = RasterSceneNode::group(false, true, { RasterSceneNode::fill(QRectF(0, 0, 100, 100), Color::gray(1.0)) }, RasterSceneState(), RasterColorSpace::gray())
+        .with(QTransform::fromTranslate(8, 16), QRectF(0, 0, 40, 80));
+    mask->backdrop = { 0.625 };
+    mask->transfer = std::make_pair(1.0, 0.25);
+    state.softMask = mask;
+    RasterScene scene;
+    scene.pageSpace = RasterColorSpace::cmyk();
+    scene.isPageKnockout = true;
+    scene.children = { RasterSceneNode::group(true, false, { RasterSceneNode::fill(QRectF(0, 0, 100, 100), Color::gray(0.0)) }, state, RasterColorSpace::rgb()) };
+
+    // Finds the only dictionary of a resource category that satisfies the condition
+    using Condition = std::function<bool(const pdf::PDFDictionary&)>;
+    const auto find = [](const pdf::PDFDocument& document, const char* category, const Condition& condition) -> const pdf::PDFDictionary*
+    {
+        const pdf::PDFDictionary* resources = document.getDictionaryFromObject(document.getCatalog()->getPage(0)->getResources());
+        const pdf::PDFDictionary* entries = document.getDictionaryFromObject(resources->get(category));
+        const pdf::PDFDictionary* result = nullptr;
+        for (size_t i = 0; entries && i < entries->getCount(); ++i)
+        {
+            const pdf::PDFDictionary* dictionary = document.getDictionaryFromObject(entries->getValue(i));
+            if (dictionary && condition(*dictionary))
+            {
+                if (result)
+                {
+                    return nullptr;
+                }
+                result = dictionary;
+            }
+        }
+        return result;
+    };
+    const auto isMultiply = [](const pdf::PDFDictionary& dictionary) { return dictionary.get("BM").isName() && dictionary.get("BM").getString() == "Multiply"; };
+    const auto checkGroup = [](const pdf::PDFDocument& document, const pdf::PDFDictionary* form, bool isIsolated, bool isKnockout, const QByteArray& space)
+    {
+        const pdf::PDFDictionary* group = document.getDictionaryFromObject(form->get("Group"));
+        return group && group->get("I") == pdf::PDFObject::createBool(isIsolated) && group->get("K") == pdf::PDFObject::createBool(isKnockout) && document.getObject(group->get("CS")).getString() == space;
+    };
+
+    const pdf::PDFDocument document = scene.createPage();
+    const pdf::PDFDocumentDataLoaderDecorator loader(&document);
+    const pdf::PDFDictionary* written = find(document, "ExtGState", isMultiply);
+    QVERIFY(written);
+    QCOMPARE(loader.readNumberFromDictionary(written, "ca", 0.0), 0.25);
+    QCOMPARE(loader.readNumberFromDictionary(written, "CA", 0.0), 0.75);
+    QCOMPARE(loader.readBooleanFromDictionary(written, "AIS", false), true);
+    QCOMPARE(loader.readBooleanFromDictionary(written, "op", false), true);
+    QCOMPARE(loader.readBooleanFromDictionary(written, "OP", true), false);
+    QCOMPARE(loader.readIntegerFromDictionary(written, "OPM", 0), pdf::PDFInteger(1));
+    const pdf::PDFDictionary* softMask = document.getDictionaryFromObject(written->get("SMask"));
+    QVERIFY(softMask);
+    QCOMPARE(softMask->get("S").getString(), QByteArray("Luminosity"));
+    QVERIFY(loader.readNumberArrayFromDictionary(softMask, "BC") == std::vector<double>({ 0.625 }));
+    const pdf::PDFDictionary* transfer = document.getDictionaryFromObject(softMask->get("TR"));
+    QVERIFY(transfer);
+    QVERIFY(loader.readNumberArrayFromDictionary(transfer, "C0") == std::vector<double>({ 1.0 }) && loader.readNumberArrayFromDictionary(transfer, "C1") == std::vector<double>({ 0.25 }));
+
+    // The group of the mask and the group of the scene
+    const pdf::PDFDictionary* maskForm = document.getDictionaryFromObject(softMask->get("G"));
+    QVERIFY(maskForm && checkGroup(document, maskForm, false, true, "DeviceGray"));
+    QVERIFY(loader.readNumberArrayFromDictionary(maskForm, "BBox") == std::vector<double>({ 0.0, 0.0, 40.0, 80.0 }));
+    QVERIFY(loader.readNumberArrayFromDictionary(maskForm, "Matrix") == std::vector<double>({ 1.0, 0.0, 0.0, 1.0, 8.0, 16.0 }));
+    QVERIFY(find(document, "XObject", [&](const pdf::PDFDictionary& form) { return checkGroup(document, &form, true, false, "DeviceRGB"); }));
+    const pdf::PDFDictionary* pageGroup = document.getDictionaryFromObject(document.getCatalog()->getPage(0)->getTransparencyGroup(&document.getStorage()));
+    QVERIFY(pageGroup && pageGroup->get("K") == pdf::PDFObject::createBool(true));
+
+    // The page of defect 27 is written by hand: one state has the mask together with all the other parameters
+    const pdf::PDFDocument defect = RasterTestCatalog::getCase("defect-27-mask-with-blend-mode").createDocument();
+    written = find(defect, "ExtGState", isMultiply);
+    QVERIFY(written);
+    for (const char* key : { "SMask", "ca", "AIS", "op" })
+    {
+        QVERIFY2(written->hasKey(key), key);
+    }
+}
+
 void RasterReferenceTest::randomScenesParse()
 {
     // The random pages with everything are read without an error and have finite expected values. They have to contain
     // every kind of an object, else the generator lost something.
-    const std::vector<std::pair<RasterColorSpace, int>> spaces = { { RasterColorSpace::rgb(), 0 }, { RasterColorSpace::cmyk(), 3 }, { RasterColorSpace::rgb(), 1 }, { RasterColorSpace::gray(), 0 } };
+    const std::vector<RasterSceneOptions>& sets = RasterSceneOptions::getRandomSets();
     QString descriptions;
-    const int count = RasterRandomPages::getCount(100);
+    size_t areaCount = 0;
+    size_t illConditionedCount = 0;
+    int imagesWithColumns = 0;
+    int stencilsWithColumns = 0;
+    const std::function<void(const std::vector<RasterSceneNode>&)> countColumns = [&](const std::vector<RasterSceneNode>& nodes)
+    {
+        for (const RasterSceneNode& node : nodes)
+        {
+            imagesWithColumns += node.type == RasterSceneNode::Type::Image && node.colors.size() > 1 ? 1 : 0;
+            stencilsWithColumns += node.type == RasterSceneNode::Type::Stencil && node.imageMask.size() > 1 ? 1 : 0;
+            countColumns(node.children);
+        }
+    };
+    const int count = RasterRandomPages::getCount(200);
     const quint64 seed = RasterRandomPages::getFirstSeed(1000);
     for (int i = 0; i < count; ++i)
     {
-        const auto& [space, inkCount] = spaces[size_t(i) % spaces.size()];
-        const RasterScene scene = RasterSceneGenerator(seed + quint64(i), RasterSceneOptions::complete(space, inkCount)).create();
+        const RasterScene scene = RasterSceneGenerator(seed + quint64(i), sets[size_t(i) % sets.size()]).create();
+        countColumns(scene.children);
         const QString description = scene.toString();
         descriptions += description;
         const QStringList errors = RasterTestComparison::getPageErrors(scene.createPage(), 0);
         QVERIFY2(errors.isEmpty(), qPrintable(QString("Seed %1: %2\n%3").arg(seed + quint64(i)).arg(errors.join("; "), description)));
         for (const RasterTestArea& area : scene.getAreas())
         {
+            ++areaCount;
+            illConditionedCount += area.isIllConditioned ? 1 : 0;
             for (double value : *area.paper)
             {
                 QVERIFY2(value >= -1e-9 && value <= 1.0 + 1e-9, qPrintable(QString("Seed %1, [%2 %3], value %4, alpha %5, process %6\n%7").arg(seed + quint64(i)).arg(area.rect.left()).arg(area.rect.top()).arg(value, 0, 'g', 15)
@@ -1556,10 +1879,16 @@ void RasterReferenceTest::randomScenesParse()
     }
 
     for (const char* text : { "Fill ", "Stroke ", "FillStroke ", "Text ", "Shading ", "ShadingPattern ", "TilingPattern ", "Image ", "Form", "Group ", "SMask Alpha", "SMask Luminosity", "BC=", "TR=", "clip=", "AIS", "op=1", "OPM=1",
-                              "Orange=", "Cyan=", "I=1 K=0", "I=0 K=1", "I=0 K=0", "I=1 K=1", "Page K=1", "Luminosity", "ColorBurn", "TK=0", "mask=" })
+                              "Orange=", "Cyan=", "I=1 K=0", "I=0 K=1", "I=0 K=0", "I=1 K=1", "Page K=1", "Luminosity", "ColorBurn", "TK=0", "mask=", "Stencil ", "matrix=", "box=", "step=", "paint=stroke",
+                              "paint=text", "coarse", "I=1 K=0 CS=Gray", "I=1 K=0 CS=CMYK", "I=0 K=0 CS=", "K=0 CS=CMYK " })
     {
-        QVERIFY2(count < 100 || descriptions.contains(text), text);
+        QVERIFY2(count < 200 || descriptions.contains(text), text);
     }
+    QVERIFY(count < 200 || (imagesWithColumns > 10 && stencilsWithColumns > 10));
+
+    // Nearly everything can be compared
+    qInfo("%d random pages: %d areas, %d of them ill-conditioned", count, int(areaCount), int(illConditionedCount));
+    QVERIFY(illConditionedCount * 100 <= areaCount);
 }
 
 void RasterReferenceTest::randomSimplePages()
@@ -1567,36 +1896,19 @@ void RasterReferenceTest::randomSimplePages()
     // The description and the page agree: what the normal view can draw - opaque objects, clips, constant alphas of
     // fills, images, forms - has the expected colors in all its three ways of drawing
     const RasterTestDrawer::Drawers drawers = RasterTestDrawer::createNormalDrawers();
-    size_t drawerCount = drawers.size();
-    const auto check = [&drawers, &drawerCount](const RasterScene& scene)
+    const auto check = [&drawers](const RasterScene& scene)
     {
-        const pdf::PDFDocument document = scene.createPage();
-        const std::vector<RasterTestArea> areas = scene.getAreas();
-        for (size_t i = 0; i < drawerCount; ++i)
+        for (const auto& drawer : drawers)
         {
-            const auto& drawer = drawers[i];
-            const RasterTestImage image = drawer->draw(document, 0, RasterTestDrawOptions());
-            const QString difference = RasterTestComparison::compareAreas(image, document.getCatalog()->getPage(0), areas, 2.5 / 255.0);
+            const QString difference = RasterRandomPages::checkScene(scene, *drawer, 2.5 / 255.0);
             if (!difference.isEmpty())
             {
-                return drawer->getName() + ": " + difference;
+                return difference;
             }
         }
         return QString();
     };
-    const quint64 seed = RasterRandomPages::getFirstSeed(5000);
-    const int count = RasterRandomPages::getCount(40);
-    RasterSceneOptions options = RasterSceneOptions::simple();
-    options.isStroke = false;
-    QString failure = RasterRandomPages::run(seed, count, options, check);
-    QVERIFY2(failure.isEmpty(), qPrintable(failure));
-
-    // The strokes only by both ways of QPainter, Blend2D (the last way) does not close the subpaths
-    // (PDFBLPaintEngine::getBLPath), so the first corner of a stroked rectangle is missing. The number of the ways has to
-    // be the full one, when this is fixed.
-    options.isStroke = true;
-    drawerCount = drawers.size() - 1;
-    failure = RasterRandomPages::run(seed, count, options, check);
+    const QString failure = RasterRandomPages::run(RasterRandomPages::getFirstSeed(5000), RasterRandomPages::getCount(80), RasterSceneOptions::simple(), check);
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
 }
 
@@ -1633,6 +1945,35 @@ void RasterReferenceTest::reduction()
     const QString message = RasterRandomPages::run(1, 50, RasterSceneOptions::simple(), [](const RasterScene& scene) { return scene.toString().contains("Stroke") ? QString("the reason") : QString(); });
     QVERIFY2(message.contains("Seed ") && message.contains("to 1 objects") && message.contains("the reason") && message.contains(" re S"), qPrintable(message));
     QCOMPARE(RasterRandomPages::run(1, 5, RasterSceneOptions::simple(), [](const RasterScene&) { return QString(); }), QString());
+
+    // A scene drawn by a way that gives an empty page: right for an empty scene, but not with a rendering error, and wrong
+    // for an object. The sets of the random pages report the failure of the first page.
+    class EmptyDrawer : public RasterTestDrawer
+    {
+    public:
+        virtual QString getName() const override { return "Empty"; }
+        virtual RasterTestImage::Kind getKind() const override { return RasterTestImage::Kind::Paper; }
+        virtual RasterTestImage draw(const pdf::PDFDocument&, pdf::PDFInteger, const RasterTestDrawOptions& options) const override
+        {
+            RasterTestImage image;
+            image.width = options.size.width();
+            image.height = options.size.height();
+            image.channels = RasterTestImage::getProcessChannels(RasterColorSpace::Model::RGB);
+            image.values.assign(size_t(image.width) * size_t(image.height) * 3, 1.0f);
+            image.errors = errors;
+            return image;
+        }
+        QStringList errors;
+    };
+    EmptyDrawer drawer;
+    RasterScene scene;
+    QCOMPARE(RasterRandomPages::checkScene(scene, drawer, 0.001), QString());
+    drawer.errors = { "a part is missing" };
+    QVERIFY(RasterRandomPages::checkScene(scene, drawer, 0.001).contains("a part is missing"));
+    drawer.errors.clear();
+    scene.children = { RasterSceneNode::fill(QRectF(20, 20, 100, 100), Color::rgb(1.0, 0.0, 0.0)) };
+    QVERIFY(RasterRandomPages::checkScene(scene, drawer, 0.001).contains("Empty: "));
+    QVERIFY(RasterRandomPages::runSets(1, 2, drawer, 0.001).contains("Seed 1"));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1647,7 +1988,13 @@ void RasterReferenceTest::catalogTopics()
     {
         QVERIFY2(!names.contains(testCase.name), testCase.name.constData());
         names.insert(testCase.name);
-        QVERIFY2(!testCase.topics.isEmpty() && !testCase.clauses.isEmpty(), testCase.name.constData());
+        QVERIFY2(!testCase.topics.isEmpty() && !testCase.clauses.isEmpty() && !testCase.wrongRenderer.isEmpty(), testCase.name.constData());
+
+        // The areas of the catalog are chosen, so all of them are compared; the group has a larger tolerance only for a reason
+        QVERIFY2(std::none_of(testCase.areas.cbegin(), testCase.areas.cend(), [](const RasterTestArea& area) { return area.isIllConditioned; }), testCase.name.constData());
+        const bool isGradient = testCase.topics.contains("model Mesh shading") || testCase.topics.contains("model Shading pattern");
+        const bool isConverted = testCase.options.colorManagement == RasterTestDrawOptions::ColorManagement::LittleCms;
+        QVERIFY2(testCase.groupTolerance == RasterTestComparison::TOLERANCE_PAGE_GROUP || isGradient || isConverted || testCase.topics.contains("model Partial coverage"), testCase.name.constData());
         topics += testCase.topics;
     }
 
