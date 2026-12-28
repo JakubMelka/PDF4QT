@@ -636,6 +636,7 @@ void PageDrawingTest::addColorRows()
     addRow("image in Indexed over None", { "/XObject << /X 5 0 R >>", "200 0 0 200 0 0 cm /X Do", { PageObject::image("/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace [/Indexed [/Separation /None /DeviceGray " + tint + "] 1 <FFFF>]", "00>") } }, { { 100, 100, 1, 1, 1 } });
     // The samples cannot be decoded and there is no color space: nothing is painted, the next object is
     addRow("wrong image without a color space", { "/XObject << /X 5 0 R >>", "q 200 0 0 200 0 0 cm /X Do Q 1 0 0 rg 0 0 100 100 re f", { PageObject::stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /Filter /JPXDecode", "wrong") } }, { { 50, 50, 1, 0, 0 }, { 150, 150, 1, 1, 1 } });
+    addRow("damaged JPEG without a color space", { "/XObject << /X 5 0 R >>", "q 200 0 0 200 0 0 cm /X Do Q 1 0 0 rg 0 0 100 100 re f", { PageObject::stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /Filter /DCTDecode", "wrong") } }, { { 50, 50, 1, 0, 0 }, { 150, 150, 1, 1, 1 } });
     addRow("image in Indexed", { "/XObject << /X 5 0 R >>", "200 0 0 200 0 0 cm /X Do", { PageObject::image("/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace [/Indexed [/Separation /Spot /DeviceGray " + tint + "] 1 <FFFF>]", "00>") } }, { { 100, 100, 0, 0, 0 } });
     addRow("shading in None", { "/Shading << /S << /ShadingType 2 /ColorSpace [/Separation /None /DeviceGray " + tint + "] /Coords [0 0 200 0] /Function << /FunctionType 2 /N 1 /Domain [0 1] /C0 [1] /C1 [1] >> >> >>", "/S sh", {} }, { { 100, 100, 1, 1, 1 } });
 
@@ -1688,7 +1689,7 @@ void PageDrawingTest::noisyStencilMaskIsAveraged()
     for (int row = 0; row < size; ++row)
     {
         const QByteArray chessboard = QByteArray(row % 2 == 0 ? "\x55" : "\xAA").repeated(size / 8);
-        samples += row < size / 2 ? QByteArray(size / 16, char(0xFF)) + chessboard.mid(size / 16) : chessboard;
+        samples += row < size / 2 ? QByteArray(size / 16, '\xFF') + chessboard.mid(size / 16) : chessboard;
     }
     const QByteArray number = QByteArray::number(size);
     const PDFDocument document = Helper::createDocument({ "/XObject << /X 5 0 R >> /Pattern << /P 6 0 R >>", "/Pattern cs /P scn 200 0 0 200 0 0 cm /X Do",
