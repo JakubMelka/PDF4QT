@@ -90,6 +90,8 @@ private slots:
     void fillAndHidden();
     void deleteAnnotationsOneStep();
     void viewColorsSelection();
+    void liveMove();
+    void liveMoveCallout();
     void lockBadge();
     void selectionLook();
     void selectTextPassThrough();
@@ -1790,7 +1792,7 @@ void AnnotationToolsTest::reviewLinkDragPans()
     QVERIFY(!fixture.tools.getActiveTool());
     QSignalSpy followed(&annotations, &PDFWidgetAnnotationManager::actionTriggered);
     QWidget* canvas = fixture.target();
-    const QPointF linkPoint(80, 70);
+    QPointF linkPoint(80, 70);
     const int distance = QApplication::startDragDistance();
     const QPoint offset(0, -(distance + 30));
 
@@ -1829,14 +1831,17 @@ void AnnotationToolsTest::reviewLinkDragPans()
     QCOMPARE(followed.count(), 2);
     QCOMPARE(fixture.device(linkPoint), onLink);
 
-    // A selected link is dragged as an annotation (the drag and drop of the engine,
-    // which offscreen drops nowhere), not panned, not followed
+    // A selected link is dragged as an annotation (over its page it is moved by the view),
+    // not panned, not followed
     fixture.click(onLink, Qt::ControlModifier);
     QVERIFY(annotations.isAnnotationSelected(link));
     drag(onLink, onLink + offset);
     QCOMPARE(fixture.device(linkPoint), onLink);
     QCOMPARE(followed.count(), 2);
+    QCOMPARE(fixture.modificationCount, 1);
     annotations.clearSelection();
+    onLink += offset;
+    linkPoint = fixture.pageToDevice().inverted().map(QPointF(onLink));
 
     // A lost release: a move without the button pans nothing
     fixture.moveTo(onLink);
@@ -2747,10 +2752,128 @@ void AnnotationToolsTest::viewClosedDuringDragLoop()
     {
         RetirableToolsView::mouse(view, QEvent::MouseMove, start + QPoint(10 * i, 0), Qt::NoButton, Qt::LeftButton);
     }
+    if (view)
+    {
+        // Over its page the annotation is moved by the view, the drag begins beside of the page
+        RetirableToolsView::mouse(view, QEvent::MouseMove, QPoint(-20, -20), Qt::NoButton, Qt::LeftButton);
+    }
     QVERIFY(isInsideDrag);
     QVERIFY(isDeletedInsideDrag);
     QVERIFY(!view);
     qInfo("the view was deleted inside of the drag");
+}
+
+void AnnotationToolsTest::liveMove()
+{
+    // A moved annotation is drawn at its new place, while the button is pressed; the release is one change of
+    // the document, Escape is none, Ctrl copies
+    TwoSquares squares;
+    ToolsFixture fixture(squares.document);
+    fixture.annotations.setSelectedAnnotations({ squares.first });
+    const QPoint start = fixture.device(QPointF(80, 70));
+    const QPoint end = fixture.device(QPointF(80, 170));
+    const QRectF before = PDFAnnotation::parse(&fixture.document->getStorage(), squares.first)->getRectangle();
+    const QPoint inside = fixture.device(before.center() + QPointF(0, 100));
+    const QRect target(inside - QPoint(25, 25), QSize(50, 50));
+    const int emptyPixels = ToolsFixture::countDrawn(fixture.drawMarkers().copy(target));
+
+    auto drag = [&](Qt::KeyboardModifiers modifiers)
+    {
+        fixture.mouse(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+        for (int i = 1; i <= 10; ++i)
+        {
+            fixture.mouse(QEvent::MouseMove, start + (end - start) * i / 10, Qt::NoButton, Qt::LeftButton, Qt::ShiftModifier | modifiers);
+        }
+    };
+
+    drag(Qt::NoModifier);
+    QCOMPARE(fixture.modificationCount, 0);
+    QVERIFY(ToolsFixture::countDrawn(fixture.drawMarkers().copy(target)) > emptyPixels);
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    fixture.annotations.keyPressEvent(fixture.target(), &escape);
+    QVERIFY(escape.isAccepted());
+    QCOMPARE(ToolsFixture::countDrawn(fixture.drawMarkers().copy(target)), emptyPixels);
+    fixture.mouse(QEvent::MouseButtonRelease, end, Qt::LeftButton, Qt::NoButton);
+    QCOMPARE(fixture.modificationCount, 0);
+
+    // The right button and a lost release (a menu took it) cancel the move too
+    drag(Qt::NoModifier);
+    fixture.mouse(QEvent::MouseButtonPress, end, Qt::RightButton, Qt::LeftButton | Qt::RightButton);
+    QCOMPARE(ToolsFixture::countDrawn(fixture.drawMarkers().copy(target)), emptyPixels);
+    fixture.mouse(QEvent::MouseButtonRelease, end, Qt::LeftButton, Qt::NoButton);
+    QCOMPARE(fixture.modificationCount, 0);
+    drag(Qt::NoModifier);
+    fixture.mouse(QEvent::MouseMove, end + QPoint(5, 0), Qt::NoButton, Qt::NoButton);
+    QCOMPARE(ToolsFixture::countDrawn(fixture.drawMarkers().copy(target)), emptyPixels);
+    fixture.mouse(QEvent::MouseButtonRelease, end, Qt::LeftButton, Qt::NoButton);
+    QCOMPARE(fixture.modificationCount, 0);
+
+    drag(Qt::NoModifier);
+    fixture.mouse(QEvent::MouseButtonRelease, end, Qt::LeftButton, Qt::NoButton, Qt::ShiftModifier);
+    QCOMPARE(fixture.modificationCount, 1);
+    const QRectF after = PDFAnnotation::parse(&fixture.document->getStorage(), squares.first)->getRectangle();
+    QVERIFY(qAbs(after.top() - before.top() - 100.0) < 1.0);
+    QVERIFY(qAbs(after.left() - before.left()) < 1.0);
+    QCOMPARE(after.size(), before.size());
+
+    // The same gesture again works (no state is left) and a copy keeps the original
+    const size_t count = fixture.pageAnnotations().size();
+    fixture.mouse(QEvent::MouseButtonPress, end, Qt::LeftButton, Qt::LeftButton);
+    fixture.mouse(QEvent::MouseMove, (start + end) / 2, Qt::NoButton, Qt::LeftButton, Qt::ControlModifier | Qt::ShiftModifier);
+    fixture.mouse(QEvent::MouseMove, start, Qt::NoButton, Qt::LeftButton, Qt::ControlModifier | Qt::ShiftModifier);
+    fixture.mouse(QEvent::MouseButtonRelease, start, Qt::LeftButton, Qt::NoButton, Qt::ControlModifier | Qt::ShiftModifier);
+    QCOMPARE(fixture.modificationCount, 2);
+    QCOMPARE(fixture.pageAnnotations().size(), count + 1);
+}
+
+void AnnotationToolsTest::liveMoveCallout()
+{
+    // The text box of a callout is moved, the tip of its line stays, the preview shows the stretched line
+    PDFDocumentBuilder builder;
+    const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
+    const PDFObjectReference annotation = builder.createAnnotationFreeText(page, QRectF(150, 150, 80, 30), QStringLiteral("T"), QString(), QStringLiteral("Text"), TextAlignment(Qt::AlignLeft));
+    ToolsFixture fixture(builder.build());
+    fixture.annotations.setSelectedAnnotations({ annotation });
+    QVERIFY(fixture.annotations.addAnnotationCalloutLine(annotation, QPointF(40, 40)));
+    fixture.modificationCount = 0;
+    const auto points = [&]() { return PDFAnnotationManipulator::getEditablePoints(PDFAnnotation::parse(&fixture.document->getStorage(), annotation).data()).points; };
+    const std::vector<QPointF> before = points();
+    QVERIFY(before.size() >= 2);
+    const QRectF boxBefore = PDFAnnotationManipulator::getFreeTextRectangle(&fixture.document->getStorage(), annotation);
+
+    const QPoint start = fixture.device(boxBefore.center());
+    const QPoint end = fixture.device(boxBefore.center() + QPointF(0, 80));
+    fixture.mouse(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+    fixture.mouse(QEvent::MouseMove, (start + end) / 2, Qt::NoButton, Qt::LeftButton, Qt::ShiftModifier);
+    fixture.mouse(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton, Qt::ShiftModifier);
+
+    // The middle of the last part of the moved line
+    const QPointF movedStart = before.size() == 2 ? before[0] : before[1] + QPointF(0, 80);
+    const QPoint middle = fixture.device((movedStart + before.back() + QPointF(0, 80)) / 2);
+    QVERIFY(ToolsFixture::countDrawn(fixture.drawMarkers().copy(QRect(middle - QPoint(3, 3), QSize(7, 7)))) > 0);
+    const QPoint text = fixture.device(boxBefore.center() + QPointF(0, 80));
+    const int boxWidth = qRound(80 * fixture.pageToDevice().m11()) - 8;
+    QVERIFY(ToolsFixture::countDrawn(fixture.drawMarkers().copy(QRect(text - QPoint(boxWidth / 2, 20), QSize(boxWidth, 40)))) > 0);
+
+    fixture.mouse(QEvent::MouseButtonRelease, end, Qt::LeftButton, Qt::NoButton, Qt::ShiftModifier);
+    QCOMPARE(fixture.modificationCount, 1);
+    const std::vector<QPointF> after = points();
+    QCOMPARE(after.size(), before.size());
+    QVERIFY(QLineF(after.front(), before.front()).length() < 0.01);
+    QVERIFY(QLineF(after.back(), before.back() + QPointF(0, 80)).length() < 1.0);
+
+    // With Alt the whole annotation is moved, also the tip
+    const QPoint wholeStart = fixture.device(boxBefore.center() + QPointF(0, 80));
+    const QPoint wholeEnd = fixture.device(boxBefore.center() + QPointF(0, 50));
+    fixture.mouse(QEvent::MouseButtonPress, wholeStart, Qt::LeftButton, Qt::LeftButton, Qt::AltModifier);
+    fixture.mouse(QEvent::MouseMove, (wholeStart + wholeEnd) / 2, Qt::NoButton, Qt::LeftButton, Qt::AltModifier | Qt::ShiftModifier);
+    fixture.mouse(QEvent::MouseMove, wholeEnd, Qt::NoButton, Qt::LeftButton, Qt::AltModifier | Qt::ShiftModifier);
+    fixture.mouse(QEvent::MouseButtonRelease, wholeEnd, Qt::LeftButton, Qt::NoButton, Qt::AltModifier | Qt::ShiftModifier);
+    QCOMPARE(fixture.modificationCount, 2);
+    const std::vector<QPointF> whole = points();
+    QCOMPARE(whole.size(), before.size());
+    QVERIFY(QLineF(whole.front(), before.front() - QPointF(0, 30)).length() < 1.0);
+    QVERIFY(QLineF(whole.back(), before.back() + QPointF(0, 50)).length() < 1.5);
 }
 
 void AnnotationToolsTest::reviewHighlightedAnnotation()

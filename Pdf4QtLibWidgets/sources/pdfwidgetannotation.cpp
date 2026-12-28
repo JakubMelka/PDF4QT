@@ -319,6 +319,10 @@ void PDFWidgetAnnotationManager::setDocument(const PDFModifiedDocument& document
         m_hoveredHandle = Handle::None;
         m_hoveredPoint = -1;
         m_interaction = InteractionState();
+        if (m_dragState.isLive)
+        {
+            cancelLiveMove();
+        }
         m_dragState = DragState();
         m_isLinkPressed = false;
         m_isLinkPressPannable = false;
@@ -2153,6 +2157,13 @@ void PDFWidgetAnnotationManager::keyPressEvent(QWidget* widget, QKeyEvent* event
 
     if (event->key() == Qt::Key_Escape)
     {
+        if (m_dragState.isLive)
+        {
+            cancelLiveMove();
+            event->accept();
+            return;
+        }
+
         if (m_interaction.type != Interaction::None || m_partEdit != PartEdit::None)
         {
             cancelInteraction();
@@ -2489,7 +2500,8 @@ void PDFWidgetAnnotationManager::mousePressEvent(QWidget* widget, QMouseEvent* e
         PDFInteger pageIndex = -1;
         if (event->modifiers().testFlag(Qt::AltModifier))
         {
-            if (const PageAnnotation* pageAnnotation = findNextSelectableAnnotation(event->pos(), &pageIndex))
+            const PageAnnotation* pageAnnotation = findNextSelectableAnnotation(event->pos(), &pageIndex);
+            if (pageAnnotation && !isAnnotationSelected(pageAnnotation->annotation->getSelfReference()))
             {
                 selectAnnotation(pageAnnotation->annotation->getSelfReference(), true);
                 event->accept();
@@ -2601,6 +2613,14 @@ void PDFWidgetAnnotationManager::mousePressEvent(QWidget* widget, QMouseEvent* e
     // Show context menu?
     if (event->button() == Qt::RightButton)
     {
+        if (m_dragState.isLive)
+        {
+            // The right button cancels the move as every other gesture
+            cancelLiveMove();
+            event->accept();
+            return;
+        }
+
         if (m_interaction.type != Interaction::None)
         {
             cancelInteraction();
@@ -3091,6 +3111,15 @@ void PDFWidgetAnnotationManager::mouseReleaseEvent(QWidget* widget, QMouseEvent*
             return;
         }
 
+        if (m_dragState.isLive)
+        {
+            m_isLinkPressed = false;
+            m_pendingDeselection = PDFObjectReference();
+            event->accept();
+            finishLiveMove(event->pos(), event->modifiers());
+            return;
+        }
+
         // Jakub Melka: the release finishes the gesture, which was started by the press.
         // A link is activated only if the button was pressed over a link - selecting
         // (or dragging) of an annotation, which lies over a link, must not navigate.
@@ -3203,10 +3232,30 @@ void PDFWidgetAnnotationManager::mouseMoveEvent(QWidget* widget, QMouseEvent* ev
             if (distance >= QApplication::startDragDistance())
             {
                 m_dragState.isDragging = true;
-                startAnnotationDrag(event);
-                event->accept();
-                return;
+                m_dragState.isLive = true;
             }
+        }
+
+        if (m_dragState.isLive && !event->buttons().testFlag(Qt::LeftButton))
+        {
+            // The release got lost (a menu, another window)
+            cancelLiveMove();
+            event->accept();
+            return;
+        }
+
+        if (m_dragState.isLive)
+        {
+            // The annotations are seen at their new place, while they are moved over their page. The drag
+            // and drop (into another page, tab or program) begins, when the cursor leaves the page.
+            if (!updateLiveMove(event->pos(), event->modifiers()))
+            {
+                m_dragState.isLive = false;
+                clearAnnotationDropFeedback();
+                startAnnotationDrag(event);
+            }
+            event->accept();
+            return;
         }
 
         if (m_dragState.isDragging)
@@ -4873,6 +4922,130 @@ QMimeData* PDFWidgetAnnotationManager::createAnnotationDragData() const
     return mimeData;
 }
 
+bool PDFWidgetAnnotationManager::updateLiveMove(const QPoint& position, Qt::KeyboardModifiers modifiers)
+{
+    const QWidget* widget = m_proxy->getWidget()->getDrawWidget()->getWidget();
+    QPointF pagePoint;
+    if (!widget || !widget->rect().contains(position) || m_proxy->getPageUnderPoint(position, &pagePoint) != m_dragState.pageIndex)
+    {
+        return false;
+    }
+
+    // The same movement as of handleAnnotationDrop
+    DropFeedback feedback;
+    feedback.isActive = true;
+    feedback.pageIndex = m_dragState.pageIndex;
+    feedback.devicePosition = position;
+    QPointF delta = pagePoint - m_dragState.cursorOffset - m_dragState.boundingRectangle.topLeft();
+    if (!modifiers.testFlag(Qt::ShiftModifier))
+    {
+        delta += snapMovedRectangle(m_dragState.pageIndex, m_dragState.boundingRectangle.translated(delta), &feedback.isSnapped, &feedback.snappedDevicePoint);
+    }
+
+    m_dragState.liveDelta = delta;
+    m_dropFeedback = feedback;
+    m_cursor = QCursor(m_dragState.isCopy ? Qt::DragCopyCursor : Qt::ClosedHandCursor);
+    requestRepaint();
+    return true;
+}
+
+void PDFWidgetAnnotationManager::cancelLiveMove()
+{
+    // Nothing is moved, the release of the button does nothing
+    m_dragState = DragState();
+    m_pendingDeselection = PDFObjectReference();
+    m_suppressLinkActivationOnRelease = true;
+    m_cursor = std::nullopt;
+    clearAnnotationDropFeedback();
+    requestRepaint();
+}
+
+void PDFWidgetAnnotationManager::finishLiveMove(const QPoint& position, Qt::KeyboardModifiers modifiers)
+{
+    const std::unique_ptr<QMimeData> data(createAnnotationDragData());
+    m_dragState = DragState();
+    m_cursor = std::nullopt;
+    clearAnnotationDropFeedback();
+    requestRepaint();
+    if (data)
+    {
+        // The last call, the document is changed
+        handleAnnotationDrop(data.get(), position, modifiers.testFlag(Qt::ControlModifier) ? Qt::CopyAction : Qt::MoveAction, !modifiers.testFlag(Qt::ShiftModifier));
+    }
+}
+
+void PDFWidgetAnnotationManager::drawLiveMove(QPainter* painter, PDFInteger pageIndex, const QTransform& pageToDevice) const
+{
+    if (!m_dragState.isLive || m_dragState.pageIndex != pageIndex || !m_document)
+    {
+        return;
+    }
+
+    const qreal opacity = 0.85;
+    const QTransform movedToDevice = QTransform::fromTranslate(m_dragState.liveDelta.x(), m_dragState.liveDelta.y()) * pageToDevice;
+    QPen framePen(m_proxy->getViewColors().annotationSelection, 1.0);
+    framePen.setCosmetic(true);
+
+    for (const PDFObjectReference& annotation : m_dragState.annotations)
+    {
+        const PageAnnotation* pageAnnotation = findPageAnnotation(pageIndex, annotation);
+        if (!pageAnnotation)
+        {
+            continue;
+        }
+
+        PDFPainterStateGuard guard(painter);
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        QRectF frame = pageAnnotation->annotation->getRectangle().normalized();
+        const PDFAnnotationManipulator::EditablePoints callout = PDFAnnotationManipulator::getEditablePoints(pageAnnotation->annotation.data());
+        if (m_dragState.isTextBoxOnly && !m_dragState.isCopy && callout.isCalloutLine && callout.points.size() >= 2)
+        {
+            // Only the text box is moved, the tip of the callout line stays: the line is stretched
+            const PDFAnnotation* freeText = pageAnnotation->annotation.data();
+            const PDFReal lineWidth = freeText->getBorder().getWidth();
+            QColor lineColor = PDFAnnotation::getDrawColorFromAnnotationColor(freeText->getColor(), 1.0);
+            if (!lineColor.isValid())
+            {
+                lineColor = Qt::black;
+            }
+            frame = PDFAnnotationManipulator::getFreeTextRectangle(&m_document->getStorage(), annotation);
+            QPolygonF line(QList<QPointF>(callout.points.cbegin(), callout.points.cend()));
+            for (qsizetype i = 1; i < line.size(); ++i)
+            {
+                line[i] += m_dragState.liveDelta;
+            }
+            const qreal scale = std::sqrt(std::abs(pageToDevice.determinant()));
+            QPen pen(lineColor, qMax(1.0, lineWidth * scale), Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin);
+            painter->setOpacity(opacity);
+            painter->setPen(pen);
+            painter->setBrush(Qt::NoBrush);
+            const QPolygonF deviceLine = pageToDevice.map(line);
+            painter->drawPolyline(deviceLine);
+
+            // The head of the arrow
+            const PDFFreeTextAnnotation* arrowAnnotation = dynamic_cast<const PDFFreeTextAnnotation*>(pageAnnotation->annotation.data());
+            QLineF head(deviceLine[0], deviceLine[1]);
+            if (head.length() > 0.0 && arrowAnnotation && arrowAnnotation->getStartLineEnding() != AnnotationLineEnding::None)
+            {
+                head.setLength(qMax(6.0, 7.0 * qMax(1.0, lineWidth) * scale));
+                QLineF left = head;
+                QLineF right = head;
+                left.setAngle(head.angle() + 22.0);
+                right.setAngle(head.angle() - 22.0);
+                painter->drawPolyline(QPolygonF({ left.p2(), head.p1(), right.p2() }));
+            }
+
+            painter->setOpacity(1.0);
+            painter->setClipRect(movedToDevice.mapRect(frame).adjusted(-1.0, -1.0, 1.0, 1.0), Qt::IntersectClip);
+        }
+
+        drawAnnotationPreview(painter, *pageAnnotation, pageIndex, movedToDevice, false, opacity);
+        painter->setPen(framePen);
+        painter->setBrush(Qt::NoBrush);
+        painter->drawPolygon(movedToDevice.map(QPolygonF(frame)));
+    }
+}
+
 void PDFWidgetAnnotationManager::startAnnotationDrag(QMouseEvent* event)
 {
     QMimeData* mimeData = event ? createAnnotationDragData() : nullptr;
@@ -5096,6 +5269,7 @@ void PDFWidgetAnnotationManager::drawPostRendering(QPainter* painter, QRect rect
     for (const PDFWidgetSnapshot::SnapshotItem& snapshotItem : snapshot.items)
     {
         drawSelection(painter, snapshotItem.pageIndex, snapshotItem.pageToDeviceMatrix);
+        drawLiveMove(painter, snapshotItem.pageIndex, snapshotItem.pageToDeviceMatrix);
     }
 
     if (m_dropFeedback.isActive)
@@ -5177,7 +5351,7 @@ bool PDFWidgetAnnotationManager::drawInteractionPreview(QPainter* painter, PDFOb
     return true;
 }
 
-void PDFWidgetAnnotationManager::drawAnnotationPreview(QPainter* painter, const PageAnnotation& annotation, PDFInteger pageIndex, const QTransform& annotationToDevice, bool isDrawnDirectly) const
+void PDFWidgetAnnotationManager::drawAnnotationPreview(QPainter* painter, const PageAnnotation& annotation, PDFInteger pageIndex, const QTransform& annotationToDevice, bool isDrawnDirectly, qreal opacity) const
 {
     if (!m_features.testFlag(PDFRenderer::DisplayAnnotations))
     {
@@ -5194,7 +5368,7 @@ void PDFWidgetAnnotationManager::drawAnnotationPreview(QPainter* painter, const 
     m_fontCache->setCacheShrinkEnabled(&fontCacheLock, false);
 
     painter->save();
-    painter->setOpacity(0.5);
+    painter->setOpacity(opacity);
     drawAnnotation(annotation, annotationToDevice, page, cms.data(), isDrawnDirectly, errors, painter);
     painter->restore();
 
