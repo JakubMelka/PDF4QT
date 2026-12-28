@@ -206,6 +206,7 @@ The checklist of the implementation. Each row needs at least one test with value
 | Page group | Always isolated when the page is drawn on paper; the paper is added at the end | 7.3.6 |
 | Group as an element | Uses `ca`, `BM`, `SMask`, `AIS` and the clip of the moment of `Do`; inside, `BM` is Normal, `CA` and `ca` are 1 and `SMask` is None | 7.5.5 |
 | Blending space | Only an isolated group may have its own `/CS`; else it is inherited. Pattern, Indexed, Separation, DeviceN and Lab are refused | 7.2.3, 7.6.1 |
+| Graphics state in a group | `Do` of a group resets only the blend mode, both alphas and the soft mask. Everything else is inherited, also the overprint and `AIS` | ISO 11.6.6 |
 | Subtractive colors | Complemented before and after the blend function | 7.2.3 |
 | Soft mask | Alpha or luminosity of a group computed with `BM` Normal, alpha 1 and no mask, `/BC`, `/TR` clamped to 0 - 1, a constant value outside of the group, **the matrix of the moment of `gs`**, no spot inks | 7.4, 7.5.4 |
 | Image masks | `/SMask` replaces `/Mask`, and both replace the soft mask of the graphics state. `/Matte` is removed before the conversion of the color | 7.5.3, 7.5.4 |
@@ -279,7 +280,7 @@ Each of them gives the same result as the full computation, except for rounding.
 | Situation | What can be done |
 | --- | --- |
 | Text object, all glyphs painted by the same paint, any alpha, blend mode and mask * | One object whose shape is the union of the glyphs. No group. **Not** with `AIS` true and an alpha or a mask under 1: there two overlapping glyphs with `ca 0.5` have the alpha 0.75, the union 0.5 |
-| Text object with more colors, but only Normal, opacity 1, no opacity mask and no overprint * | The glyphs are painted directly, no group. Knockout makes no difference here |
+| Text object with more colors, but only Normal, opacity 1, no opacity mask and no overprint * | The glyphs are painted directly, no group. Knockout makes no difference here. **Not** where glyphs overlap under a partial coverage of the clip: two glyphs at a clip edge with the coverage 0.5 would have 0.75 in place of 0.5 |
 | Other text objects | A knockout group, only in the area of the text |
 | `B` as a knockout group * | One formula with the coverage of the fill `f1` and of the stroke `f2`, `S` from the backdrop before the object: `a = (1 - f2) * f1 * q1 + f2 * q2`, `G = (1 - f2) * f1 * q1 * S1 + f2 * q2 * S2`. No group |
 | Overprint with another blend mode than Normal * | The unpainted ink uses the additive source `(1 - ab) + ab * Cb` and the normal formula. No group |

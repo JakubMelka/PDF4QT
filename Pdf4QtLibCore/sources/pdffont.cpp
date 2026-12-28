@@ -2117,7 +2117,10 @@ const PDFRealizedFontImpl::Glyph& PDFRealizedFontImpl::getGlyph(unsigned int gly
         // Outline is decomposed into a painter path, which is used only here, by this
         // thread. Glyph holds an immutable outline created from the path, because
         // the glyph is read by more threads at once, and a painter path must not be.
+        // A glyph is filled as a path of the nonzero rule (ISO 32000-2, 9.3.6): the contours
+        // of a glyph can overlap, a hole is a contour of the opposite direction.
         QPainterPath path;
+        path.setFillRule(Qt::WindingFill);
 
         FT_Outline_Funcs glyphOutlineInterface;
         glyphOutlineInterface.delta = 0;

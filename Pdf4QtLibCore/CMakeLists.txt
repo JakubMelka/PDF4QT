@@ -319,6 +319,7 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfimagepagefactory.cpp
     sources/pdfimagepagefactory.h
     sources/pdfimage.cpp
+    sources/pdfjpegerrormanager.h
     sources/pdfimage.h
     sources/pdfdocumentsanitizer.h
     sources/pdfdocumentsanitizer.cpp

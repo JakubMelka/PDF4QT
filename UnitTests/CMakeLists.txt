@@ -2776,6 +2776,21 @@ foreach(PDF4QT_STEP4_FONT_TEST DocumentTextFlow DocumentToolAudioBook TablePdfWr
     target_compile_definitions(UnitTests${PDF4QT_STEP4_FONT_TEST} PRIVATE PDF4QT_TEST_FONT_DIRECTORY="${CMAKE_SOURCE_DIR}/Pdf4QtLibFluent/resources/fonts")
 endforeach()
 
+# The coder of the scanned pages (package S1), the core library alone
+add_executable(UnitTestsScannedPages
+    tst_scannedpagestest.cpp
+)
+target_link_libraries(UnitTestsScannedPages PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+pdf4qt_target_precompile_headers(UnitTestsScannedPages REUSE_FROM UnitTestsPchCore)
+set_target_properties(UnitTestsScannedPages PROPERTIES
+    WIN32_EXECUTABLE OFF
+    MACOSX_BUNDLE OFF
+    QT_EXCLUDE_FROM_TRANSLATION ON
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+)
+add_test(UnitTestsScannedPages "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsScannedPages")
+set_tests_properties(UnitTestsScannedPages PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     # Step 4 of phase 2, package P4: the speech synthesis of Pdf4QtSpeech (the engine mock of Qt)
     add_executable(UnitTestsSpeech
@@ -2812,21 +2827,6 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         add_test(UnitTests${PDF4QT_SCAN_TEST} "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTests${PDF4QT_SCAN_TEST}")
         set_tests_properties(UnitTests${PDF4QT_SCAN_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endforeach()
-
-    # The coder of the scanned pages (package S1), the core library alone
-    add_executable(UnitTestsScannedPages
-        tst_scannedpagestest.cpp
-    )
-    target_link_libraries(UnitTestsScannedPages PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
-    pdf4qt_target_precompile_headers(UnitTestsScannedPages REUSE_FROM UnitTestsPchCore)
-    set_target_properties(UnitTestsScannedPages PROPERTIES
-        WIN32_EXECUTABLE OFF
-        MACOSX_BUNDLE OFF
-        QT_EXCLUDE_FROM_TRANSLATION ON
-        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
-    )
-    add_test(UnitTestsScannedPages "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsScannedPages")
-    set_tests_properties(UnitTestsScannedPages PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     # The scanners of Linux over a library made in the test (package S3); only its header is needed. The rows of the
     # virtual device run with PDF4QT_TEST_SANE_LIBRARY_DIR (tst_sanescannertest.cpp).

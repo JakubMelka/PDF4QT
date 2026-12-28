@@ -2915,6 +2915,7 @@ class PDFContentDisplayCellPainter : public PDFPainter
 public:
     explicit PDFContentDisplayCellPainter(QPainter* painter,
                                           const QTransform& patternToImage,
+                                          const QRectF& imageRectangle,
                                           const PDFPage* page,
                                           const PDFDocument* document,
                                           const PDFFontCache* fontCache,
@@ -2930,6 +2931,7 @@ public:
 
 PDFContentDisplayCellPainter::PDFContentDisplayCellPainter(QPainter* painter,
                                                            const QTransform& patternToImage,
+                                                           const QRectF& imageRectangle,
                                                            const PDFPage* page,
                                                            const PDFDocument* document,
                                                            const PDFFontCache* fontCache,
@@ -2941,6 +2943,9 @@ PDFContentDisplayCellPainter::PDFContentDisplayCellPainter(QPainter* painter,
                patternToImage, page, document, fontCache, iccProfileCache, cms, activity, PDFMeshQualitySettings())
 {
     setOperationControl(control);
+
+    // The picture shows the cell, not the page
+    setPageBoundingRectDeviceSpace(imageRectangle);
 }
 
 void PDFContentDisplayCellPainter::paintCell(const PDFTilingPattern& pattern, const QColor& color, const PDFObject& resources, const QByteArray& content)
@@ -3897,7 +3902,7 @@ PDFContentDisplayTilingCell PDFContentDisplay::getTilingCell(const PDFDocument* 
         {
             // The painter of the renderer saves the state of the QPainter at its construction and restores it at its
             // destruction: it ends before the QPainter does
-            PDFContentDisplayCellPainter cellPainter(&painter, patternToImage, catalog->getPage(size_t(pageIndex)), document, &fontCache, options.iccProfileCache, cms, &activity, control);
+            PDFContentDisplayCellPainter cellPainter(&painter, patternToImage, QRectF(picture.rect()), catalog->getPage(size_t(pageIndex)), document, &fontCache, options.iccProfileCache, cms, &activity, control);
             try
             {
                 cellPainter.paintCell(*tilingPattern, color.color, cellResources, cellContent);

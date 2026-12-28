@@ -88,6 +88,10 @@ private slots:
     void test_dct_truncated_entropy_segment();
     void test_dct_header_size_differs_from_dictionary();
     void test_dct_error_after_decoding();
+    void test_dct_error_of_codec_data();
+    void test_dct_error_of_codec();
+    void test_dct_garbage_before_image_without_reporter();
+    void test_dct_error_of_encoder();
     void test_raw_soft_mask_valid();
     void test_raw_soft_mask_of_one_byte();
     void test_raw_soft_mask_one_row_short();
@@ -2084,6 +2088,86 @@ void ImageOptimizerTest::test_dct_error_after_decoding()
     const QString error = DCTImageTestHelper::getDecodeError(jpeg, 16, 16, false);
     QVERIFY2(error.startsWith(QStringLiteral("Error reading JPEG (DCT) image: ")), qPrintable(error));
     QVERIFY2(error.contains(QStringLiteral("two SOF markers")), qPrintable(error));
+}
+
+void ImageOptimizerTest::test_dct_error_of_codec_data()
+{
+    QTest::addColumn<QByteArray>("jpeg");
+    QTest::addColumn<QString>("message");
+
+    const QByteArray valid = DCTImageTestHelper::createJpeg(16, 16, QByteArray(1, char(1)), { 200, 56, 128, 200 }, -1, true, QByteArray());
+    const int quantizationTable = 2 + 2 + 67;   // SOI, the marker and the segment DQT
+    const int scanComponent = int(valid.indexOf("\xFF\xDA")) + 5;
+
+    // While the header is read: no SOI; the end of the image without a frame; a frame without a row
+    QTest::newRow("no jpeg") << QByteArray("wrong") << QStringLiteral("Not a JPEG file");
+    QTest::newRow("no frame") << QByteArray("\xFF\xD8\xFF\xD9", 4) << QStringLiteral("no image");
+    QTest::newRow("empty frame") << DCTImageTestHelper::createJpeg(16, 0, QByteArray(1, char(1)), { }, -1, true, QByteArray()) << QStringLiteral("Empty JPEG image");
+    // The scan has a component, which is not in the frame
+    QTest::newRow("wrong component") << valid.left(scanComponent) + char(9) + valid.mid(scanComponent + 1) << QStringLiteral("Invalid component ID 9");
+    // When the decoding starts: the table of the frame is missing
+    QTest::newRow("no quantization table") << valid.left(2) + valid.mid(quantizationTable) << QStringLiteral("Quantization table");
+}
+
+void ImageOptimizerTest::test_dct_error_of_codec()
+{
+    QFETCH(QByteArray, jpeg);
+    QFETCH(QString, message);
+
+    // Every error ends by the exception of the image and the next image is decoded
+    for (int i = 0; i < 3; ++i)
+    {
+        const QString error = DCTImageTestHelper::getDecodeError(jpeg, 16, 16, false);
+        QVERIFY2(error.startsWith(QStringLiteral("Error reading JPEG (DCT) image: ")), qPrintable(error));
+        QVERIFY2(error.contains(message, Qt::CaseInsensitive), qPrintable(error));
+    }
+
+    ErrorCollector reporter;
+    const QByteArray valid = DCTImageTestHelper::createJpeg(8, 8, QByteArray(1, char(1)), { 200 }, -1, true, QByteArray());
+    QCOMPARE(DCTImageTestHelper::getSample(DCTImageTestHelper::decode(valid, 8, 8, false, &reporter), 7, 7, 0), 200);
+}
+
+void ImageOptimizerTest::test_dct_garbage_before_image_without_reporter()
+{
+    // The bytes before SOI are skipped, also when nobody wants the warning
+    const QByteArray jpeg = "\r\n" + DCTImageTestHelper::createJpeg(8, 8, QByteArray(1, char(1)), { 56 }, -1, true, QByteArray());
+    ErrorCollector reporter;
+    QCOMPARE(DCTImageTestHelper::getSample(DCTImageTestHelper::decode(jpeg, 8, 8, false, &reporter), 0, 0, 0), 56);
+    QCOMPARE(reporter.messages.size(), 1);
+    QCOMPARE(DCTImageTestHelper::getSample(DCTImageTestHelper::decode(jpeg, 8, 8, false, nullptr), 0, 0, 0), 56);
+}
+
+void ImageOptimizerTest::test_dct_error_of_encoder()
+{
+    // ISO/IEC 10918-1, B.2.2 allows 65535 samples in a line, libjpeg only 65500 (JPEG_MAX_DIMENSION)
+    pdf::PDFImage::ImageEncodeOptions options;
+    options.compression = pdf::PDFImage::ImageCompression::JPEG;
+    options.colorMode = pdf::PDFImage::ImageColorMode::Grayscale;
+
+    ErrorCollector reporter;
+    for (int i = 0; i < 3; ++i)
+    {
+        QImage tooWide(65501, 1, QImage::Format_Grayscale8);
+        tooWide.fill(Qt::white);
+        QString error;
+        try
+        {
+            pdf::PDFImage::createStreamFromImage(tooWide, options, &reporter);
+        }
+        catch (const pdf::PDFException& exception)
+        {
+            error = exception.getMessage();
+        }
+        QVERIFY2(error.startsWith(QStringLiteral("Error writing JPEG image: ")), qPrintable(error));
+        QVERIFY2(error.contains(QStringLiteral("65500")), qPrintable(error));
+    }
+
+    QImage widest(65500, 1, QImage::Format_Grayscale8);
+    widest.fill(Qt::white);
+    const pdf::PDFStream stream = pdf::PDFImage::createStreamFromImage(widest, options, &reporter);
+    const pdf::PDFImage image = DCTImageTestHelper::decode(*stream.getContent(), 65500, 1, false, &reporter);
+    QCOMPARE(image.getImageData().getWidth(), 65500u);
+    QCOMPARE(DCTImageTestHelper::getSample(image, 65499, 0, 0), 255);
 }
 
 /// Images of raw samples (no image filter, the data uncompressed) for the tests of the sizes of the

@@ -887,7 +887,14 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Fix:** only the visible part of the domain is divided, and a limit of the cells holds for every caller. The new renderer computes the function for each pixel and has no mesh.
 - **Status:** fixed in the step 0 of the new transparency renderer, corrections after the review of the wave 1 (2026-12-28): only the part of the domain under the painted path is divided, the grid has at most 131,072 cells for every caller (a skewed matrix has a visible part much larger than the page). Tests `UnitTestsColorsAndShadings` `shadingVisiblePart`, `shadingLimit`, `shadingSmallPath`. The item stays for the security check of documents.
 
-### 127. Patches and triangles of a shading divided out of the page
+### 127. A tiling pattern of cells much smaller than a pixel
+
+- **Where:** `PDFPageContentProcessor::processTillingPatternPainting` (`Pdf4QtLibCore/sources/pdfpagecontentprocessor.cpp`). Only the cells in the visible area (the page within the clip) are painted since 2026-12-28, so a huge area or magnification does not matter any more. The number of the cells in the visible area is still given by the document: up to 2^31 - 1 of each direction, each of them runs the content of the cell and the compiled page keeps its instructions. Read in the code, not exercised to its end.
+- **Attack:** a pattern with the steps 0.001 fills the page: about 10^11 cells, the page never ends and the memory of the compiled page grows. A pattern in the cell of a pattern (up to 8 levels) multiplies the numbers, also with cells of an ordinary size.
+- **Fix:** a cell is painted once to a picture and the picture is repeated (the new transparency renderer), and a limit of the cells executed for one page, together with the limit of the forms of item 19; cells smaller than a pixel are averaged.
+- **Status:** open (recorded 2026-12-28). Medium.
+
+### 128. Patches and triangles of a shading divided out of the page
 
 - **Where:** `PDFTensorProductPatchShadingBase::fillMesh` and `PDFType4567Shading::addSubdividedTriangles` (`pdfpattern.cpp`), types 4 to 7. Found by the reviewer of the wave 1 of the transparency renderer (2026-12-28), exercised.
 - **Attack:** a Coons patch of 37 bytes with `/Decode [0 100000 0 100000 ...]` was divided by its size, not by its visible part: 2 s and 370 MB, ten of them 22 s and 2.6 GB. A triangle with such coordinates and many large patches over each other in the page are similar.

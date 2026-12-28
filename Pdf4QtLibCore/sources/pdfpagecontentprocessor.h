@@ -298,6 +298,11 @@ public:
     bool isTransformationMatrixSingular() const { return m_isTransformationMatrixSingular; }
     void setTransformationMatrixSingular(bool isSingular) { m_isTransformationMatrixSingular = isSingular; }
 
+    /// The bounding box of the clipping path in the space of the device (an empty rectangle: nothing is visible), std::nullopt
+    /// for a content, which was not clipped yet. The clipping path itself belongs to the descendants of the processor.
+    const std::optional<QRectF>& getClippingArea() const { return m_clippingArea; }
+    void setClippingArea(const std::optional<QRectF>& clippingArea) { m_clippingArea = clippingArea; }
+
     /// Reference to the pattern of the stroking color space. It has a meaning only for a pattern color space; it is
     /// invalid, when the pattern is not an indirect object.
     PDFObjectReference getStrokePatternReference() const { return m_strokePatternReference; }
@@ -362,6 +367,7 @@ private:
     const PDFDictionary* m_softMask;
     QTransform m_softMaskMatrix;
     bool m_isTransformationMatrixSingular = false;
+    std::optional<QRectF> m_clippingArea;
     PDFObjectReference m_strokePatternReference;
     PDFObjectReference m_fillPatternReference;
     BlackPointCompensationMode m_blackPointCompensationMode;
@@ -1033,6 +1039,14 @@ protected:
     /// Returns page bounding rectangle in device space
     const QRectF& getPageBoundingRectDeviceSpace() const { return m_pageBoundingRectDeviceSpace; }
 
+    /// Sets another area of the device than the media box of the page, for a processor, whose content is not the page. Nothing
+    /// is visible outside of it: the operator sh fills it, and the cells of the tiling patterns are painted only in it.
+    void setPageBoundingRectDeviceSpace(const QRectF& boundingRect) { m_pageBoundingRectDeviceSpace = boundingRect; }
+
+    /// The area of the device, in which something can be visible: the page within the clipping area, with a
+    /// margin of two pixels (a pixel, which the clip covers partly, is painted whole). Empty = nothing is visible.
+    QRectF getVisibleArea() const;
+
     /// Returns current procedure sets. Procedure sets are deprecated in PDF 2.0 and are here
     /// only for compatibility purposes. See chapter 14.2 in PDF 2.0 specification.
     ProcedureSets getProcedureSets() const { return m_procedureSets; }
@@ -1302,6 +1316,9 @@ private:
 
     /// Clips by the path (performClipping, or performClipEverything for a path without an area)
     void processClipping(const QPainterPath& path);
+
+    /// Limits the clipping area of the graphic state by the box in the current user space
+    void limitClippingArea(const QRectF& boundingBox);
 
     /// Returns the area of the stroke of the path by the current graphic state, in the user space
     /// \param isWidened Has a thin line the minimal width?
@@ -1606,12 +1623,6 @@ private:
     /// \param outline Outline of the glyph
     const QPainterPath& getGlyphPath(const PDFGlyphOutline& outline);
 
-    /// Returns the painter path of the glyph with the nonzero rule for a clip by the text (ISO 32000-2, 9.3.6), in the
-    /// coordinate system of the glyph. The area is the same as of getGlyphPath. The reference is valid, until
-    /// one of the two functions is called again.
-    /// \param outline Outline of the glyph
-    const QPainterPath& getClippingGlyphPath(const PDFGlyphOutline& outline);
-
     /// The box of a glyph of a Type 3 font in its glyph space (B147 of the plan of step 6 of phase 2;
     /// ISO 32000-2, 9.6.4, 9.6.5, Table 112): the glyph is a content stream without an outline, so its
     /// box is the box of its d1 operator (\p glyphBox), else /FontBBox of the font (all zeros: no
@@ -1760,9 +1771,6 @@ private:
     /// (a font removed from the font cache must be released), and the address of an outline
     /// of a released font can be used by another outline, while the identifier cannot.
     std::unordered_map<quint64, QPainterPath> m_glyphPaths;
-
-    /// Painter paths of the glyphs used in a clip, whose own path has the even-odd rule, see \p getClippingGlyphPath
-    std::unordered_map<quint64, QPainterPath> m_clippingGlyphPaths;
 
     /// The box of d1 of the glyph of a Type 3 font being processed (getType3GlyphBox), std::nullopt = none
     std::optional<QRectF> m_type3GlyphBox;

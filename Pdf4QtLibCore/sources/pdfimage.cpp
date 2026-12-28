@@ -31,15 +31,16 @@
 #include "pdfjbig2encoder.h"
 #include "pdfstreamfilters.h"
 #include "pdfimageconversion.h"
+#include "pdfjpegerrormanager.h"
 
 #include <openjpeg.h>
-#include <jpeglib.h>
 
 #include <array>
 #include <algorithm>
 #include <limits>
 #include <cstring>
 #include <memory>
+#include <QScopeGuard>
 #include <QString>
 #include <cstdint>
 
@@ -463,37 +464,24 @@ static QByteArray encodeJPEG(const PreparedImageData& data, int quality)
         throw PDFException(PDFTranslationContext::tr("JPEG encoder supports only 8-bit grayscale or RGB images."));
     }
 
-    jpeg_compress_struct codec;
-    jpeg_error_mgr errorManager;
-    std::memset(&codec, 0, sizeof(codec));
-    std::memset(&errorManager, 0, sizeof(errorManager));
+    PDFJpegErrorManager errorManager;
+    jpeg_compress_struct codec = { };
+    codec.err = errorManager.get();
+    auto codecGuard = qScopeGuard([&codec]() { jpeg_destroy_compress(&codec); });
 
-    auto errorExit = [](j_common_ptr ptr)
-    {
-        char buffer[JMSG_LENGTH_MAX] = { };
-        (ptr->err->format_message)(ptr, buffer);
-        throw PDFException(PDFTranslationContext::tr("Error writing JPEG image: %1.").arg(QString::fromLatin1(buffer)));
-    };
-
-    jpeg_std_error(&errorManager);
-    errorManager.error_exit = errorExit;
-    codec.err = &errorManager;
-
-    jpeg_create_compress(&codec);
-
+    QByteArray result;
     PDFJPEGDestination destination;
     destination.manager.init_destination = jpegInitDestination;
     destination.manager.empty_output_buffer = jpegEmptyOutputBuffer;
     destination.manager.term_destination = jpegTermDestination;
     destination.manager.next_output_byte = nullptr;
     destination.manager.free_in_buffer = 0;
-    codec.dest = reinterpret_cast<jpeg_destination_mgr*>(&destination);
-
-    QByteArray result;
     destination.buffer = &result;
 
-    try
+    const bool isEncoded = errorManager.call([&]()
     {
+        jpeg_create_compress(&codec);
+        codec.dest = reinterpret_cast<jpeg_destination_mgr*>(&destination);
         codec.image_width = data.width;
         codec.image_height = data.height;
         codec.input_components = data.components;
@@ -505,19 +493,16 @@ static QByteArray encodeJPEG(const PreparedImageData& data, int quality)
 
         while (codec.next_scanline < codec.image_height)
         {
-            const JSAMPLE* rowPtr =
-                reinterpret_cast<const JSAMPLE*>(data.pixels.constData() + codec.next_scanline * data.stride);
+            const JSAMPLE* rowPtr = reinterpret_cast<const JSAMPLE*>(data.pixels.constData() + codec.next_scanline * data.stride);
             JSAMPROW row = const_cast<JSAMPROW>(rowPtr);
             jpeg_write_scanlines(&codec, &row, 1);
         }
 
         jpeg_finish_compress(&codec);
-        jpeg_destroy_compress(&codec);
-    }
-    catch (...)
+    });
+    if (!isEncoded)
     {
-        jpeg_destroy_compress(&codec);
-        throw;
+        throw PDFException(PDFTranslationContext::tr("Error writing JPEG image: %1.").arg(errorManager.getMessage()));
     }
 
     return result;
@@ -800,9 +785,8 @@ public:
     static constexpr JOCTET END_OF_IMAGE[2] = { 0xFF, JPEG_EOI };
 
     /// Checks the size of the decoded image by output_width, output_height and output_components
-    /// of \p codec (computed in 64 bits). A size of zero or above the limits destroys \p codec and
-    /// throws PDFException.
-    static void checkDecodedSize(jpeg_decompress_struct* codec);
+    /// of \p codec (computed in 64 bits). A size of zero or above the limits throws PDFException.
+    static void checkDecodedSize(const jpeg_decompress_struct* codec);
 
     /// Computes the bytes of a row (\p bitsPerPixel bits per pixel, the row padded to whole bytes)
     /// and of all rows of an image of \p width x \p height pixels in 64 bits.
@@ -953,7 +937,7 @@ void PDFImageHelper::checkImageData(const PDFImageData& imageData)
     }
 }
 
-void PDFImageHelper::checkDecodedSize(jpeg_decompress_struct* codec)
+void PDFImageHelper::checkDecodedSize(const jpeg_decompress_struct* codec)
 {
     const quint64 width = codec->output_width;
     const quint64 height = codec->output_height;
@@ -972,7 +956,6 @@ void PDFImageHelper::checkDecodedSize(jpeg_decompress_struct* codec)
 
     if (!error.isEmpty())
     {
-        jpeg_destroy_decompress(codec);
         throw PDFException(error);
     }
 }
@@ -1170,10 +1153,19 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
         // where it means nothing: read from there, its Y, Cb, Cr would be drawn as R, G, B.
         int colorTransform = filterParamsDictionary ? loader.readIntegerFromDictionary(filterParamsDictionary, "ColorTransform", -1) : -1;
 
-        jpeg_decompress_struct codec;
-        jpeg_error_mgr errorManager;
-        std::memset(&codec, 0, sizeof(jpeg_decompress_struct));
-        std::memset(&errorManager, 0, sizeof(errorManager));
+        PDFJpegErrorManager errorManager;
+        jpeg_decompress_struct codec = { };
+        codec.err = errorManager.get();
+        auto codecGuard = qScopeGuard([&codec]() { jpeg_destroy_decompress(&codec); });
+
+        // Every part of the decoding, which calls libjpeg, has no object with a destructor
+        auto callCodec = [&errorManager](const auto& function)
+        {
+            if (!errorManager.call(function))
+            {
+                throw PDFException(PDFTranslationContext::tr("Error reading JPEG (DCT) image: %1.").arg(errorManager.getMessage()));
+            }
+        };
 
         PDFJPEGDCTSource source;
         source.buffer = &content;
@@ -1182,19 +1174,10 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
         // Fix issue, that image doesn't start with FFD8 (start of image marker). If this
         // occurs, try to find sequence FFD8, and if we can find it, then advance the buffer.
         source.startByte = qMax(content.indexOf("\xFF\xD8"), 0);
-        if (source.startByte > 0)
+        if (source.startByte > 0 && errorReporter)
         {
             errorReporter->reportRenderError(RenderErrorType::Warning, PDFTranslationContext::tr("Malformed data while reading JPEG stream. %1 bytes skipped.").arg(source.startByte));
         }
-
-        auto errorMethod = [](j_common_ptr ptr)
-        {
-            char buffer[JMSG_LENGTH_MAX] = { };
-            (ptr->err->format_message)(ptr, buffer);
-
-            jpeg_destroy(ptr);
-            throw PDFException(PDFTranslationContext::tr("Error reading JPEG (DCT) image: %1.").arg(QString::fromLatin1(buffer)));
-        };
 
         auto fillInputBufferMethod = [](j_decompress_ptr decompress) -> boolean
         {
@@ -1235,14 +1218,15 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
         source.sourceManager.resync_to_restart = jpeg_resync_to_restart;
         source.sourceManager.term_source = [](j_decompress_ptr) { };
 
-        jpeg_std_error(&errorManager);
-        errorManager.error_exit = errorMethod;
-        codec.err = &errorManager;
+        int headerState = JPEG_SUSPENDED;
+        callCodec([&]()
+        {
+            jpeg_create_decompress(&codec);
+            codec.src = reinterpret_cast<jpeg_source_mgr*>(&source);
+            headerState = jpeg_read_header(&codec, TRUE);
+        });
 
-        jpeg_create_decompress(&codec);
-        codec.src = reinterpret_cast<jpeg_source_mgr*>(&source);
-
-        if (jpeg_read_header(&codec, TRUE) == JPEG_HEADER_OK)
+        if (headerState == JPEG_HEADER_OK)
         {
             // Determine color transform
             if (codec.saw_Adobe_marker)
@@ -1274,33 +1258,34 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
 
             // The size comes from the header of the data, not from /Width and /Height: it is checked
             // before jpeg_start_decompress allocates its working memory, and again as it started
-            jpeg_calc_output_dimensions(&codec);
+            callCodec([&]() { jpeg_calc_output_dimensions(&codec); });
             PDFImageHelper::checkDecodedSize(&codec);
-            jpeg_start_decompress(&codec);
+            callCodec([&]() { jpeg_start_decompress(&codec); });
             PDFImageHelper::checkDecodedSize(&codec);
 
             // Below the limits a row fits into JDIMENSION and the buffer into qsizetype
             const qsizetype rowStride = qsizetype(codec.output_width) * qsizetype(codec.output_components);
-            JSAMPARRAY samples = codec.mem->alloc_sarray(reinterpret_cast<j_common_ptr>(&codec), JPOOL_IMAGE, JDIMENSION(rowStride), 1);
-
             const unsigned int width = codec.output_width;
             const unsigned int height = codec.output_height;
             const unsigned int components = codec.output_components;
             const unsigned int bitsPerComponent =  8;
             QByteArray buffer(rowStride * qsizetype(height), 0);
 
-            for (qsizetype row = 0; row < qsizetype(height); ++row)
+            callCodec([&codec, samples = reinterpret_cast<JSAMPLE*>(buffer.data()), rowStride, height]()
             {
-                // No row only if libjpeg suspended, which the source never lets it do; the loop
-                // ends then too, and jpeg_finish_decompress refuses the image (too few scanlines)
-                if (jpeg_read_scanlines(&codec, samples, 1) != 1)
+                for (qsizetype row = 0; row < qsizetype(height); ++row)
                 {
-                    break;
+                    // No row only if libjpeg suspended, which the source never lets it do; the loop
+                    // ends then too, and jpeg_finish_decompress refuses the image (too few scanlines)
+                    JSAMPROW rowSamples = samples + row * rowStride;
+                    if (jpeg_read_scanlines(&codec, &rowSamples, 1) != 1)
+                    {
+                        break;
+                    }
                 }
-                std::memcpy(buffer.data() + row * rowStride, samples[0], size_t(rowStride));
-            }
 
-            jpeg_finish_decompress(&codec);
+                jpeg_finish_decompress(&codec);
+            });
             image.m_imageData = PDFImageData(components, bitsPerComponent, width, height, static_cast<unsigned int>(rowStride), maskingType, qMove(buffer), qMove(mask), qMove(decode), qMove(matte));
 
             if (source.isEndOfDataReached && errorReporter)
@@ -1308,8 +1293,6 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                 errorReporter->reportRenderError(RenderErrorType::Warning, PDFTranslationContext::tr("Malformed data while reading JPEG stream. The data end before the end of image marker."));
             }
         }
-
-        jpeg_destroy_decompress(&codec);
     }
     else if (imageFilterName == "JPXDecode")
     {

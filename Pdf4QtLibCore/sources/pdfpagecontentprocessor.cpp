@@ -76,6 +76,13 @@ public:
     /// The number of the cells of getTilingCellBounds, not limited (0 = none): a number larger
     /// than MAXIMUM_TILING_CELL_COUNT cannot be counted
     static PDFReal getTilingCellCount(PDFReal areaMin, PDFReal areaMax, PDFReal boxMin, PDFReal boxMax, PDFReal step);
+
+    /// The common part of two areas, of zero width or height, when they have none. An area with a number, which is
+    /// not finite (the overflow of a matrix), limits nothing: its bounds are unknown.
+    static QRectF getCommonArea(const QRectF& area, const QRectF& otherArea);
+
+    /// All four sides of the area are finite numbers
+    static bool isFinite(const QRectF& area);
 };
 
 void PDFPageContentProcessorHelper::reportMissingCurrentPoint(PDFRenderErrorReporter* reporter, const QPainterPath& currentPath)
@@ -109,6 +116,27 @@ PDFReal PDFPageContentProcessorHelper::getTilingCellCount(PDFReal areaMin, PDFRe
     PDFReal first = 0.0;
     PDFReal last = 0.0;
     return getTilingCellBounds(areaMin, areaMax, boxMin, boxMax, step, &first, &last) ? last - first + 1.0 : 0.0;
+}
+
+QRectF PDFPageContentProcessorHelper::getCommonArea(const QRectF& area, const QRectF& otherArea)
+{
+    if (!isFinite(otherArea))
+    {
+        return area;
+    }
+    if (!isFinite(area))
+    {
+        return otherArea;
+    }
+
+    const QPointF topLeft(qMax(area.left(), otherArea.left()), qMax(area.top(), otherArea.top()));
+    const QPointF bottomRight(qMin(area.right(), otherArea.right()), qMin(area.bottom(), otherArea.bottom()));
+    return QRectF(topLeft, QPointF(qMax(topLeft.x(), bottomRight.x()), qMax(topLeft.y(), bottomRight.y())));
+}
+
+bool PDFPageContentProcessorHelper::isFinite(const QRectF& area)
+{
+    return std::isfinite(area.left()) && std::isfinite(area.top()) && std::isfinite(area.right()) && std::isfinite(area.bottom());
 }
 
 // Graphic state operators - mapping from PDF name to the enum, splitted into groups.
@@ -1567,12 +1595,35 @@ void PDFPageContentProcessor::processClipping(const QPainterPath& path)
     if (m_graphicState.isTransformationMatrixSingular() || path.isEmpty() || !(boundingBox.width() > 0.0) || !(boundingBox.height() > 0.0))
     {
         // The path has no area, so nothing is left of the clipping path (ISO 32000-2, 8.5.4)
+        m_graphicState.setClippingArea(QRectF());
         performClipEverything();
     }
     else
     {
+        limitClippingArea(boundingBox);
         performClipping(path, path.fillRule());
     }
+}
+
+void PDFPageContentProcessor::limitClippingArea(const QRectF& boundingBox)
+{
+    const QRectF deviceBox = getCurrentWorldMatrix().mapRect(boundingBox);
+    const std::optional<QRectF>& clippingArea = m_graphicState.getClippingArea();
+    m_graphicState.setClippingArea(PDFPageContentProcessorHelper::getCommonArea(clippingArea ? *clippingArea : m_pageBoundingRectDeviceSpace, deviceBox));
+}
+
+QRectF PDFPageContentProcessor::getVisibleArea() const
+{
+    const std::optional<QRectF>& clippingArea = m_graphicState.getClippingArea();
+    const QRectF area = clippingArea ? *clippingArea : m_pageBoundingRectDeviceSpace;
+    if (!(area.width() > 0.0) || !(area.height() > 0.0))
+    {
+        return QRectF();
+    }
+
+    // A pixel at the edge of the clip has the color of its whole area, also of the part outside of the clip
+    const PDFReal margin = 2.0 * getPixelSize();
+    return area.adjusted(-margin, -margin, margin, margin);
 }
 
 void PDFPageContentProcessor::processCurrentPath(bool close, bool stroke, bool fill, Qt::FillRule fillRule)
@@ -1678,13 +1729,26 @@ void PDFPageContentProcessor::processTillingPatternPainting(const PDFTilingPatte
     // Initialize rendering matrix
     QTransform patternMatrix = tilingPattern->getMatrix() * getPatternBaseMatrix();
     QTransform matrix = patternMatrix * m_pagePointToDevicePointMatrix.inverted();
-    QTransform pathTransformationMatrix = m_graphicState.getCurrentTransformationMatrix() * matrix.inverted();
+    bool isPatternSpaceValid = false;
+    const QTransform pagePointToPatternMatrix = matrix.inverted(&isPatternSpaceValid);
+    if (!isPatternSpaceValid)
+    {
+        // The cells have no area
+        return;
+    }
+    const QTransform pathTransformationMatrix = m_graphicState.getCurrentTransformationMatrix() * pagePointToPatternMatrix;
+
+    // Only the cells in the visible area are painted: a path or a matrix of a document can be of any size (10^10 cells
+    // of an area magnified 10^10 times), whatever is seen of it
+    const QRectF visibleArea = getVisibleArea();
+    const std::optional<QRectF> clippingArea = m_graphicState.getClippingArea();
 
     // ISO 32000-2, 8.7.3.1: a cell starts with the graphic state of the beginning of the parent content of the
     // pattern, only its matrix is another one. The parameters of the transparency have their initial
     // values (11.6.7), those of the painted object belong to the pattern as a whole.
     const RenderingIntent renderingIntent = m_graphicState.getRenderingIntent();
     m_graphicState.setState(m_contentInitialState);
+    m_graphicState.setClippingArea(clippingArea);
     m_graphicState.setTransformationMatrixSingular(false);
     m_graphicState.setCurrentTransformationMatrix(matrix);
     m_graphicState.setBlendMode(BlendMode::Normal);
@@ -1730,7 +1794,10 @@ void PDFPageContentProcessor::processTillingPatternPainting(const PDFTilingPatte
     PDFUncoloredTilingPatternGuard guard2(this, uncoloredTilingPatternFlag != 0);
 
     // Tiling parameters
-    const QRectF tilingArea = pathTransformationMatrix.map(path).boundingRect();
+    const QTransform deviceToPatternMatrix = m_pagePointToDevicePointMatrix.inverted() * pagePointToPatternMatrix;
+    const QRectF visibleTilingArea = deviceToPatternMatrix.mapRect(visibleArea);
+    const QRectF tilingArea = PDFPageContentProcessorHelper::getCommonArea(pathTransformationMatrix.map(path).boundingRect(), visibleTilingArea);
+    const bool isVisible = visibleArea.isValid() && tilingArea.isValid() && PDFPageContentProcessorHelper::isFinite(visibleTilingArea);
     const QRectF boundingBox = tilingPattern->getBoundingBox();
     const PDFReal xStep = qAbs(tilingPattern->getXStep());
     const PDFReal yStep = qAbs(tilingPattern->getYStep());
@@ -1743,7 +1810,7 @@ void PDFPageContentProcessor::processTillingPatternPainting(const PDFTilingPatte
     // content of the pattern moved by (i * XStep, j * YStep) from the origin of the pattern
     // space, wherever the painted area is and whatever the current transformation matrix is.
     // The cells, which can touch the painted area, are those, whose moved /BBox intersects the
-    // bounding box of the area in the pattern space (the box can be larger than the step -
+    // bounding box of the visible part of the area in the pattern space (the box can be larger than the step -
     // the cells overlap - or smaller - there are gaps). A negative step only reverses the
     // direction of the lattice, the cells are the same, so the absolute value is used; a zero
     // step is refused, when the pattern is loaded.
@@ -1751,8 +1818,8 @@ void PDFPageContentProcessor::processTillingPatternPainting(const PDFTilingPatte
     // A lattice, which is too fine to be counted (more than MAXIMUM_TILING_CELL_COUNT cells of one
     // direction - 10^20 cells of a hostile pattern), is not painted: no count, which a descendant
     // could refuse by isTilingPatternProcessingAllowed, describes it.
-    const PDFReal columnCount = PDFPageContentProcessorHelper::getTilingCellCount(tilingArea.left(), tilingArea.right(), boundingBox.left(), boundingBox.right(), xStep);
-    const PDFReal rowCount = PDFPageContentProcessorHelper::getTilingCellCount(tilingArea.top(), tilingArea.bottom(), boundingBox.top(), boundingBox.bottom(), yStep);
+    const PDFReal columnCount = !isVisible ? 0.0 : PDFPageContentProcessorHelper::getTilingCellCount(tilingArea.left(), tilingArea.right(), boundingBox.left(), boundingBox.right(), xStep);
+    const PDFReal rowCount = !isVisible ? 0.0 : PDFPageContentProcessorHelper::getTilingCellCount(tilingArea.top(), tilingArea.bottom(), boundingBox.top(), boundingBox.bottom(), yStep);
     if (columnCount > PDFPageContentProcessorHelper::MAXIMUM_TILING_CELL_COUNT || rowCount > PDFPageContentProcessorHelper::MAXIMUM_TILING_CELL_COUNT)
     {
         reportRenderError(RenderErrorType::Warning, PDFTranslationContext::tr("Tiling pattern is too complex (%1 tiles) and it was not painted.").arg(columnCount * rowCount));
@@ -1761,8 +1828,8 @@ void PDFPageContentProcessor::processTillingPatternPainting(const PDFTilingPatte
 
     const PDFTilingCellRange columnRange = getTilingCellRange(tilingArea.left(), tilingArea.right(), boundingBox.left(), boundingBox.right(), xStep);
     const PDFTilingCellRange rowRange = getTilingCellRange(tilingArea.top(), tilingArea.bottom(), boundingBox.top(), boundingBox.bottom(), yStep);
-    const PDFInteger columns = columnRange.count;
-    const PDFInteger rows = rowRange.count;
+    const PDFInteger columns = isVisible ? columnRange.count : 0;
+    const PDFInteger rows = isVisible ? rowRange.count : 0;
 
     if (!isTilingPatternProcessingAllowed(columns * rows))
     {
@@ -3536,6 +3603,7 @@ void PDFPageContentProcessor::operatorTextEnd()
         // ISO 32000-2, 9.3.6: the glyphs are subpaths of one path, which has the nonzero rule
         QPainterPath clippingPath = m_graphicState.getCurrentTransformationMatrix().inverted().map(std::exchange(m_textClippingPath, QPainterPath()));
         clippingPath.setFillRule(Qt::WindingFill);
+        limitClippingArea(clippingPath.controlPointRect());
         performTextClipping(clippingPath, clippingPath.fillRule());
     }
     performTextEnd(ProcessOrder::AfterOperation);
@@ -3960,9 +4028,17 @@ void PDFPageContentProcessor::processStencilMaskPainting(QImage mask)
 
 void PDFPageContentProcessor::processStencilMaskPattern()
 {
+    // Only the visible part of the mask: the coordinates of a magnified mask can be larger than those of a painter
+    const QRectF visibleArea = getCurrentWorldMatrix().inverted().mapRect(getVisibleArea());
+    const QRectF area = PDFPageContentProcessorHelper::getCommonArea(QRectF(0.0, 0.0, 1.0, 1.0), visibleArea);
+    if (!area.isValid())
+    {
+        return;
+    }
+
     QPainterPath path;
     path.setFillRule(Qt::WindingFill);
-    path.addRect(QRectF(0.0, 0.0, 1.0, 1.0));
+    path.addRect(area);
     processPatternPainting(m_graphicState.getFillColorSpace()->asPatternColorSpace(), path, false, false);
 }
 
@@ -4352,8 +4428,8 @@ void PDFPageContentProcessor::drawText(const PDFRealizedFontPointer& font, const
                             if (clipped)
                             {
                                 // Clipping is enabled, we must transform to the device coordinates. The glyphs are only
-                                // collected (their union would cost the square of their number).
-                                m_textClippingPath.addPath(toDeviceSpaceTransform.map(getClippingGlyphPath(glyphOutline)));
+                                // collected: they are subpaths of one path with the nonzero rule, see operatorTextEnd.
+                                m_textClippingPath.addPath(toDeviceSpaceTransform.map(getGlyphPath(glyphOutline)));
                             }
                         }
 
@@ -4660,24 +4736,6 @@ const QPainterPath& PDFPageContentProcessor::getGlyphPath(const PDFGlyphOutline&
     return it->second;
 }
 
-const QPainterPath& PDFPageContentProcessor::getClippingGlyphPath(const PDFGlyphOutline& outline)
-{
-    // The paths of the glyphs have the even-odd rule
-    auto it = m_clippingGlyphPaths.find(outline.getId());
-    if (it == m_clippingGlyphPaths.end())
-    {
-        if (m_clippingGlyphPaths.size() >= GLYPH_PATH_LIMIT)
-        {
-            m_clippingGlyphPaths.clear();
-        }
-
-        const QPainterPath& glyphPath = getGlyphPath(outline);
-        it = m_clippingGlyphPaths.emplace(outline.getId(), PDFPathBoolean::unite(glyphPath, glyphPath)).first;
-    }
-
-    return it->second;
-}
-
 PDFRealizedFontPointer PDFPageContentProcessor::getRealizedFontImpl()
 {
     if (m_graphicState.getTextFont())
@@ -4838,6 +4896,7 @@ void PDFPageContentProcessorState::setState(const PDFPageContentProcessorState& 
     setStrokeAdjustment(state.getStrokeAdjustment());
     setSoftMask(state.getSoftMask(), state.getSoftMaskMatrix());
     setTransformationMatrixSingular(state.isTransformationMatrixSingular());
+    setClippingArea(state.getClippingArea());
     setStrokePatternReference(state.getStrokePatternReference());
     setFillPatternReference(state.getFillPatternReference());
     setBlackPointCompensationMode(state.getBlackPointCompensationMode());
