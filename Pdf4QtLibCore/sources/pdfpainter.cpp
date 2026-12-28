@@ -1354,6 +1354,7 @@ public:
             return false;
         }
         redactedMesh.setBoundingPath(boundingPath);
+        redactedMesh.setShadingPath(mesh->getShadingPath());
 
         bool hasBackground = false;
         for (const MeshRecorder::FilledPath& filledPath : recorder.getFilledPaths())

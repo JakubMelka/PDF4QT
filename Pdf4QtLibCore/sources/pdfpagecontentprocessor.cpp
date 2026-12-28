@@ -1529,6 +1529,12 @@ void PDFPageContentProcessor::processPatternPainting(const PDFPatternColorSpace*
                     // An empty path would mean, that the mesh is not clipped at all
                     if (!boundingPath.isEmpty())
                     {
+                        if (stroke)
+                        {
+                            // The mesh is painted with the opacity for filling, but a stroke has its own one (ISO 32000-2, 11.6.4.4)
+                            m_graphicState.setAlphaFilling(m_graphicState.getAlphaStroking());
+                        }
+
                         mesh.setBoundingPath(boundingPath);
                         performMeshPainting(mesh);
                     }

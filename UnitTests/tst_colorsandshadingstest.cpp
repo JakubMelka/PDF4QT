@@ -458,6 +458,9 @@ private slots:
     void shadingEdge();
     void shadingBackground();
     void shadingBoundingBox();
+    void shadingBoundingBoxAndBackground();
+    void shadingStrokeOpacity();
+    void shadingLatticeDiagonal();
     void shadingFunctionOfParameter();
     void shadingNone();
     void shadingOverlap();
@@ -2212,6 +2215,64 @@ void ColorsAndShadingsTest::shadingBoundingBox()
         const QByteArray difference = Helper::compare(Helper::createDocument("/Shading << /S 5 0 R >>", "/S sh", { shading }), points, 0.005);
         QVERIFY2(difference.isEmpty(), difference.constData());
     }
+}
+
+void ColorsAndShadingsTest::shadingBoundingBoxAndBackground()
+{
+    // Table 77: the background of a pattern is in all parts of the painted area, which are outside of the bounds of the shading, so also outside of
+    // /BBox, and the shading is only in /BBox. The painted path is (10, 10) - (110, 110), its opacity is 0.5. The operator sh paints no background.
+    const QByteArray entries = " /BBox [20 20 60 200] /Background [0 0 1] /ColorSpace /DeviceRGB";
+    const QByteArray triangle = Helper::createStream("/ShadingType 4" + entries + " /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 255 0 255 0 1 0 1 0 1]",
+                                                     Helper::toBytes({ 0, 0, 0, 255, 0, 0, 0, 200, 0, 255, 0, 0, 0, 0, 200, 255, 0, 0 }));
+    const QByteArray axial = "<< /ShadingType 2" + entries + " /Coords [0 0 200 0] /Function << /FunctionType 2 /N 1 /Domain [0 1] /C0 [1 0 0] /C1 [1 0 0] >> >>";
+    const Helper::Color white = { 1, 1, 1 };
+    for (const QByteArray& shading : { triangle, axial })
+    {
+        for (const double alpha : { 1.0, 0.5 })
+        {
+            const Helper::Color red = Helper::overPaper({ 1, 0, 0 }, alpha);
+            const Helper::Color blue = Helper::overPaper({ 0, 0, 1 }, alpha);
+            const QByteArray resources = "/ExtGState << /G << /ca " + QByteArray::number(alpha) + " >> >> /Pattern << /P << /PatternType 2 /Shading 5 0 R >> >>";
+            const QByteArray difference = Helper::compare(Helper::createDocument(resources, "/G gs /Pattern cs /P scn 10 10 100 100 re f", { shading }),
+                                                          { { 40.5, 40.5, red }, { 15.5, 40.5, blue }, { 40.5, 15.5, blue }, { 80.5, 40.5, blue }, { 5.5, 40.5, white }, { 40.5, 120.5, white } }, 0.005);
+            QVERIFY2(difference.isEmpty(), difference.constData());
+        }
+
+        const QByteArray difference = Helper::compare(Helper::createDocument("/Shading << /S 5 0 R >>", "/S sh", { shading }), { { 40.5, 40.5, { 1, 0, 0 } }, { 15.5, 40.5, white }, { 80.5, 40.5, white } }, 0.005);
+        QVERIFY2(difference.isEmpty(), difference.constData());
+    }
+}
+
+void ColorsAndShadingsTest::shadingStrokeOpacity()
+{
+    // 11.6.4.4: strokes have the opacity CA, and fills have the opacity ca, also when they are painted by a shading. The opacity of the pattern itself
+    // (/ExtGState) is used in place of the one of the page.
+    const QByteArray shading = "/Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0] /Function << /FunctionType 2 /N 1 /Domain [0 1] /C0 [1 0 0] /C1 [1 0 0] >> >>";
+    const QByteArray resources = "/ExtGState << /G << /CA 0.25 /ca 0.75 >> >> /Pattern << /P << /PatternType 2 " + shading + " >> /Q << /PatternType 2 /ExtGState << /CA 0.5 /ca 0.1 >> " + shading + " >> >>";
+    const QByteArray content = "/G gs /Pattern cs /P scn /Pattern CS /P SCN 20 w 20 50 m 180 50 l S 20 100 160 20 re f /Q SCN 20 150 m 180 150 l S 0 0 1 rg 20 180 160 10 re f";
+    const QByteArray difference = Helper::compare(Helper::createDocument(resources, content, { }),
+                                                  { { 100.5, 50.5, Helper::overPaper({ 1, 0, 0 }, 0.25) }, { 100.5, 110.5, Helper::overPaper({ 1, 0, 0 }, 0.75) },
+                                                    { 100.5, 150.5, Helper::overPaper({ 1, 0, 0 }, 0.5) }, { 100.5, 185.5, Helper::overPaper({ 0, 0, 1 }, 0.75) } }, 0.005);
+    QVERIFY2(difference.isEmpty(), difference.constData());
+}
+
+void ColorsAndShadingsTest::shadingLatticeDiagonal()
+{
+    // 8.7.4.5.6: a cell with the vertices (i, j), (i, j + 1), (i + 1, j), (i + 1, j + 1) has the triangles from the first and from the last three of them. The vertices
+    // of the first row are red, the second row has a red and a blue one: only the triangle with the last vertex is mixed, its color goes from the common edge
+    // from (0, 200) to (200, 0) to the corner (200, 200), so blue is (x + y - 200) / 200.
+    const QByteArray lattice = Helper::createStream("/ShadingType 5 /VerticesPerRow 2 /ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /Decode [0 255 0 255 0 1 0 1 0 1]",
+                                                    Helper::toBytes({ 0, 0, 255, 0, 0, 200, 0, 255, 0, 0, 0, 200, 255, 0, 0, 200, 200, 0, 0, 255 }));
+    std::vector<Helper::Engine> engines = Helper::getViewEngines();
+    engines.push_back(Helper::Engine::Transparency);
+    std::vector<Helper::Point> points;
+    for (const QPointF& point : { QPointF(20.5, 20.5), QPointF(60.5, 60.5), QPointF(20.5, 150.5), QPointF(150.5, 20.5), QPointF(180.5, 60.5), QPointF(60.5, 180.5), QPointF(140.5, 140.5), QPointF(180.5, 180.5) })
+    {
+        const double blue = qMax(0.0, (point.x() + point.y() - 200.0) / 200.0);
+        points.push_back({ point.x(), point.y(), { 1.0 - blue, 0.0, blue } });
+    }
+    const QByteArray difference = Helper::compare(Helper::createDocument("/Shading << /S 5 0 R >>", "/S sh", { lattice }), points, 0.015, 1, engines);
+    QVERIFY2(difference.isEmpty(), difference.constData());
 }
 
 void ColorsAndShadingsTest::shadingFunctionOfParameter()

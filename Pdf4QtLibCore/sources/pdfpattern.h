@@ -127,6 +127,11 @@ public:
     const QPainterPath& getBoundingPath() const { return m_boundingPath; }
     void setBoundingPath(const QPainterPath& path) { m_boundingPath = path; }
 
+    /// Sets the path, by which the triangles and the gradient are clipped, but not
+    /// the background (/BBox of a shading with a background)
+    void setShadingPath(QPainterPath path) { m_shadingPath = qMove(path); }
+    const QPainterPath& getShadingPath() const { return m_shadingPath; }
+
     /// Sets the vertex array to the mesh
     /// \param vertices New vertex array
     void setVertices(std::vector<QPointF>&& vertices) { m_vertices = qMove(vertices); }
@@ -185,16 +190,25 @@ private:
     /// Returns true, if background is painted
     bool hasBackground() const { return !m_backgroundPath.isEmpty() && m_backgroundColor.isValid(); }
 
-    /// Returns true, if the bounding path is a rectangle with horizontal and
-    /// vertical edges in the device, and it contains the whole rectangle
+    /// Returns true, if the path (it can be empty) clips something in the rectangle, so it isn't a
+    /// rectangle with horizontal and vertical edges in the device, which contains the whole one
+    /// \param path Path in the space of the mesh
     /// \param deviceTransform Transformation of the mesh to the device
     /// \param rect Rectangle in the device
-    bool isInsideBoundingPath(const QTransform& deviceTransform, const QRect& rect) const;
+    static bool isClipped(const QPainterPath& path, const QTransform& deviceTransform, const QRect& rect);
+
+    /// Keeps only the part of the picture, which is inside of the path, and applies the opacity. Returns
+    /// false, if there is not enough memory.
+    /// \param picture Picture
+    /// \param path Path in the space of the mesh
+    /// \param meshToPicture Transformation of the mesh to the picture
+    /// \param opacity Black color with the opacity
+    static bool clipPicture(QImage& picture, const QPainterPath& path, const QTransform& meshToPicture, const QColor& opacity);
 
     /// Paints an opaque mesh to a vector file
     void paintVectorFile(QPainter* painter) const;
 
-    /// Sets the clipping by the bounding path, and paints the background
+    /// Sets the clipping of the shading, and paints the background
     void beginShapes(QPainter* painter) const;
 
     /// Paints each triangle as a separate shape
@@ -207,6 +221,7 @@ private:
     PDFShadingGradient m_gradient;
     QRectF m_area;
     QPainterPath m_boundingPath;
+    QPainterPath m_shadingPath;
     QPainterPath m_backgroundPath;
     QColor m_backgroundColor;
 };

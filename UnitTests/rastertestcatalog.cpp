@@ -2085,7 +2085,8 @@ public:
         static const std::set<QByteArray> names = {
             "defect-03-clip-and-paint", "defect-10-soft-mask-before-mask", "defect-12-indexed-decode", "defect-24-dash-phase", "defect-25-zero-width", "model-image-matte",
             "model-image-mask-resolution", "model-image-opacity-in-data", "ghent-shadings", "model-mesh-free-form", "model-mesh-function", "model-patch-flat", "model-patch-curved-edge",
-            "model-patch-edge-flags", "model-patch-fold", "model-patch-tensor", "model-patch-large"
+            "model-patch-edge-flags", "model-patch-fold", "model-patch-tensor", "model-patch-large", "model-patch-common-edge", "model-mesh-lattice", "model-mesh-indexed",
+            "model-mesh-pattern-background", "model-shading-pattern", "model-shading-pattern-matrix", "model-shading-pattern-stroke", "model-shading-pattern-text", "model-sh-ignores-background"
         };
         return names;
     }

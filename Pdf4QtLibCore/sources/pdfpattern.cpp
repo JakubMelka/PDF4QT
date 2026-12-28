@@ -94,7 +94,16 @@ PDFMesh PDFShadingPattern::createEmptyMesh(const PDFMeshQualitySettings& setting
     {
         QPainterPath boundingPath;
         boundingPath.addPolygon(getPatternSpaceToDeviceSpaceMatrix(settings).map(m_boundingBox));
-        mesh.setBoundingPath(boundingPath);
+
+        // The background is also outside of the bounds of the shading (ISO 32000-2, Table 77)
+        if (m_backgroundColor.isValid())
+        {
+            mesh.setShadingPath(qMove(boundingPath));
+        }
+        else
+        {
+            mesh.setBoundingPath(boundingPath);
+        }
     }
 
     return mesh;
@@ -1243,7 +1252,8 @@ void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
     const int bandHeight = sliceHeight * qMax(1, bandPixels / width / sliceHeight);
     const QColor opacityColor = QColor::fromRgbF(0.0f, 0.0f, 0.0f, float(qBound(0.0, alpha, 1.0)));
 
-    const bool isMasked = !m_boundingPath.isEmpty() && !isInsideBoundingPath(deviceTransform, visibleRect);
+    const bool isMasked = isClipped(m_boundingPath, deviceTransform, visibleRect);
+    const bool isShadingMasked = isClipped(m_shadingPath, deviceTransform, visibleRect);
 
     // Triangles of each slice
     std::vector<std::vector<uint32_t>> sliceTriangles(m_triangles.empty() ? 0 : (height + sliceHeight - 1) / sliceHeight);
@@ -1286,12 +1296,20 @@ void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
         picture.fill(Qt::transparent);
 
         const QTransform meshToBand = meshToPicture * QTransform::fromTranslate(0.0, -bandTop);
-        if (hasBackground())
+        auto paintBackground = [&](QPainter::CompositionMode compositionMode)
         {
-            QPainter backgroundPainter(&picture);
-            backgroundPainter.setRenderHint(QPainter::Antialiasing, true);
-            backgroundPainter.setWorldTransform(meshToBand);
-            backgroundPainter.fillPath(m_backgroundPath, QColor(m_backgroundColor.rgb()));
+            if (hasBackground())
+            {
+                QPainter backgroundPainter(&picture);
+                backgroundPainter.setCompositionMode(compositionMode);
+                backgroundPainter.setRenderHint(QPainter::Antialiasing, true);
+                backgroundPainter.setWorldTransform(meshToBand);
+                backgroundPainter.fillPath(m_backgroundPath, QColor(m_backgroundColor.rgb()));
+            }
+        };
+        if (!isShadingMasked)
+        {
+            paintBackground(QPainter::CompositionMode_SourceOver);
         }
 
         uchar* pictureBits = picture.bits();
@@ -1327,24 +1345,22 @@ void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
             paintSlice(firstSlice);
         }
 
-        if (isMasked)
+        if (isShadingMasked)
         {
-            QImage mask(picture.size(), QImage::Format_ARGB32_Premultiplied);
-            if (mask.isNull())
+            // Only the shading is clipped, the background is added under it
+            if (!clipPicture(picture, m_shadingPath, meshToBand, Qt::black))
             {
                 return;
             }
-            mask.fill(Qt::transparent);
+            paintBackground(QPainter::CompositionMode_DestinationOver);
+        }
 
-            QPainter maskPainter(&mask);
-            maskPainter.setRenderHint(QPainter::Antialiasing, true);
-            maskPainter.setWorldTransform(meshToBand);
-            maskPainter.fillPath(m_boundingPath, opacityColor);
-            maskPainter.end();
-
-            QPainter picturePainter(&picture);
-            picturePainter.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-            picturePainter.drawImage(0, 0, mask);
+        if (isMasked)
+        {
+            if (!clipPicture(picture, m_boundingPath, meshToBand, opacityColor))
+            {
+                return;
+            }
         }
         else if (opacityColor.alpha() < 255)
         {
@@ -1358,15 +1374,42 @@ void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
     }
 }
 
-bool PDFMesh::isInsideBoundingPath(const QTransform& deviceTransform, const QRect& rect) const
+bool PDFMesh::isClipped(const QPainterPath& path, const QTransform& deviceTransform, const QRect& rect)
 {
     // Coordinates are computed with a rounding error, which is not visible
     constexpr PDFReal TOLERANCE = 1e-5;
     constexpr int MAXIMUM_ELEMENT_COUNT = 5;
+    if (path.isEmpty())
+    {
+        return false;
+    }
+
     QRectF rectangle;
-    return m_boundingPath.elementCount() <= MAXIMUM_ELEMENT_COUNT &&
-           PDFPainterHelper::isRectangle(deviceTransform.map(m_boundingPath), &rectangle, TOLERANCE) &&
-           rectangle.adjusted(-TOLERANCE, -TOLERANCE, TOLERANCE, TOLERANCE).contains(QRectF(rect));
+    const bool isInside = path.elementCount() <= MAXIMUM_ELEMENT_COUNT &&
+                          PDFPainterHelper::isRectangle(deviceTransform.map(path), &rectangle, TOLERANCE) &&
+                          rectangle.adjusted(-TOLERANCE, -TOLERANCE, TOLERANCE, TOLERANCE).contains(QRectF(rect));
+    return !isInside;
+}
+
+bool PDFMesh::clipPicture(QImage& picture, const QPainterPath& path, const QTransform& meshToPicture, const QColor& opacity)
+{
+    QImage mask(picture.size(), QImage::Format_ARGB32_Premultiplied);
+    if (mask.isNull())
+    {
+        return false;
+    }
+    mask.fill(Qt::transparent);
+
+    QPainter maskPainter(&mask);
+    maskPainter.setRenderHint(QPainter::Antialiasing, true);
+    maskPainter.setWorldTransform(meshToPicture);
+    maskPainter.fillPath(path, opacity);
+    maskPainter.end();
+
+    QPainter picturePainter(&picture);
+    picturePainter.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+    picturePainter.drawImage(0, 0, mask);
+    return true;
 }
 
 void PDFMesh::paintVectorFile(QPainter* painter) const
@@ -1413,6 +1456,11 @@ void PDFMesh::beginShapes(QPainter* painter) const
         painter->setBrush(QBrush(m_backgroundColor, Qt::SolidPattern));
         painter->drawPath(m_backgroundPath);
     }
+
+    if (!m_shadingPath.isEmpty())
+    {
+        PDFPainterHelper::intersectClip(painter, m_shadingPath, true);
+    }
 }
 
 void PDFMesh::paintTriangles(QPainter* painter, bool isOutlined) const
@@ -1441,6 +1489,7 @@ void PDFMesh::transform(const QTransform& matrix)
     m_gradient.transform(matrix);
     m_area = m_area.isValid() ? matrix.mapRect(m_area) : m_area;
     m_boundingPath = matrix.map(m_boundingPath);
+    m_shadingPath = matrix.map(m_shadingPath);
     m_backgroundPath = matrix.map(m_backgroundPath);
 }
 
@@ -1479,6 +1528,7 @@ qint64 PDFMesh::getMemoryConsumptionEstimate() const
     memoryConsumption += sizeof(Triangle) * m_triangles.capacity();
     memoryConsumption += m_gradient.getMemoryConsumptionEstimate();
     memoryConsumption += sizeof(QPainterPath::Element) * m_boundingPath.capacity();
+    memoryConsumption += sizeof(QPainterPath::Element) * m_shadingPath.capacity();
     memoryConsumption += sizeof(QPainterPath::Element) * m_backgroundPath.capacity();
     return memoryConsumption;
 }
@@ -1930,8 +1980,10 @@ bool PDFLatticeFormGouradTriangleShading::processTriangles(InitializeFunction in
             const VertexData& vertexBottomRight = vertices[vBottomRight];
             const VertexData& vertexBottomLeft = vertices[vBottomLeft];
 
-            addTriangle(&vertexTopLeft, &vertexTopRight, &vertexBottomRight);
-            addTriangle(&vertexBottomRight, &vertexBottomLeft, &vertexTopLeft);
+            // ISO 32000-2, 8.7.4.5.6: the common edge goes between the second vertex of the
+            // row and the first one of the next row
+            addTriangle(&vertexTopLeft, &vertexTopRight, &vertexBottomLeft);
+            addTriangle(&vertexTopRight, &vertexBottomLeft, &vertexBottomRight);
         }
     }
 
