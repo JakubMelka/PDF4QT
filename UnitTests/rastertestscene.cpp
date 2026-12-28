@@ -790,13 +790,6 @@ public:
 
     static RasterColorValues convert(const RasterColorValues& values, const RasterColorSpace& from, const RasterColorSpace& to)
     {
-        if (from == RasterColorSpace::cmyk() && to == RasterColorSpace::rgb())
-        {
-            // The conversion of DeviceCMYK to RGB depends on the implementation (10.4.2.1). This is the one of the
-            // simple color management (PDFCMSGeneric); the formula 1 - min(1, c + k) of 10.4.2.5 is the same for k = 0
-            // and for c = m = y = 0.
-            return { (1.0 - values.at(0)) * (1.0 - values.at(3)), (1.0 - values.at(1)) * (1.0 - values.at(3)), (1.0 - values.at(2)) * (1.0 - values.at(3)) };
-        }
         if (from.isDevice() && to.isDevice())
         {
             return RasterReferenceCompositor::convertDeviceColor(values, from, to);
