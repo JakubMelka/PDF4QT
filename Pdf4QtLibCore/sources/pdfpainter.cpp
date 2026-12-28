@@ -194,6 +194,24 @@ void PDFPainterBase::endGroup()
     m_currentBrush.dirty();
 }
 
+void PDFPainterBase::applyStencilMask(QImage* image, const QImage& mask, const QTransform& matrix)
+{
+    QPainter painter(image);
+    painter.setTransform(QTransform(1.0 / mask.width(), 0.0, 0.0, -1.0 / mask.height(), 0.0, 1.0) * matrix);
+
+    // The mask is averaged, when it is being shrunk, as any other image
+    QImage scaledMask = mask;
+    const QSize scaledSize = PDFImageScaling::getDownscaledSize(mask.size(), matrix * QTransform::fromScale(image->devicePixelRatio(), image->devicePixelRatio()));
+    if (!scaledSize.isEmpty())
+    {
+        scaledMask = mask.scaled(scaledSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        painter.setTransform(QTransform(1.0 / scaledMask.width(), 0.0, 0.0, -1.0 / scaledMask.height(), 0.0, 1.0) * matrix);
+    }
+
+    painter.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+    painter.drawImage(0, 0, scaledMask);
+}
+
 void PDFPainterBase::performBeginTransparencyGroup(ProcessOrder order, const PDFTransparencyGroup& transparencyGroup)
 {
     Q_UNUSED(transparencyGroup);
@@ -259,7 +277,7 @@ PDFPainter::PDFPainter(QPainter* painter,
             QPainterPath path;
             path.addPolygon(pagePointToDevicePointMatrix.map(cropBox));
 
-            m_painter->setClipPath(path, Qt::IntersectClip);
+            PDFPainterHelper::intersectClip(m_painter, path, features.testFlag(PDFRenderer::Antialiasing));
         }
     }
 
@@ -368,12 +386,55 @@ bool PDFPainter::performTextCharacterDrawing(const PDFRealTextDrawInfo& info)
 void PDFPainter::performClipping(const QPainterPath& path, Qt::FillRule fillRule)
 {
     Q_ASSERT(path.fillRule() == fillRule);
-    m_painter->setClipPath(path, Qt::IntersectClip);
+    PDFPainterHelper::intersectClip(m_painter, path, hasFeature(PDFRenderer::Antialiasing));
 }
 
 void PDFPainter::performClipEverything()
 {
     m_painter->setClipRect(QRectF(0.0, 0.0, 0.0, 0.0), Qt::IntersectClip);
+}
+
+bool PDFPainter::performPatternStencilMaskPainting(const QImage& mask)
+{
+    // The image has the pixels of the device from its corner to the end of the mask
+    QPaintDevice* device = m_painter->device();
+    const QTransform worldTransform = m_painter->worldTransform();
+    const qreal pixelRatio = device->devicePixelRatio();
+    const QTransform deviceTransform = m_painter->deviceTransform();
+    if (!PDFPainterHelper::isPixelDevice(device) || !worldTransform.isInvertible() || deviceTransform != worldTransform * QTransform::fromScale(pixelRatio, pixelRatio))
+    {
+        return false;
+    }
+
+    const QRect deviceRect(0, 0, qCeil(device->width() * pixelRatio), qCeil(device->height() * pixelRatio));
+    const QRect imageRect = deviceTransform.mapRect(QRectF(0.0, 0.0, 1.0, 1.0)).intersected(QRectF(deviceRect)).toAlignedRect();
+    if (imageRect.isEmpty())
+    {
+        // Nothing is visible
+        return true;
+    }
+
+    QImage image(imageRect.right() + 1, imageRect.bottom() + 1, QImage::Format_ARGB32_Premultiplied);
+    if (image.isNull())
+    {
+        return false;
+    }
+    image.setDevicePixelRatio(pixelRatio);
+    image.fill(Qt::transparent);
+
+    {
+        QPainter imagePainter(&image);
+        imagePainter.setRenderHints(m_painter->renderHints());
+        imagePainter.setWorldTransform(worldTransform);
+        PDFTemporaryValueChange painterGuard(&m_painter, &imagePainter);
+        processStencilMaskPattern();
+    }
+    applyStencilMask(&image, mask, worldTransform);
+
+    PDFPainterStateGuard guard(m_painter);
+    m_painter->setWorldTransform(QTransform());
+    m_painter->drawImage(0, 0, image);
+    return true;
 }
 
 void PDFPainter::performImagePainting(const QImage& image)
@@ -529,6 +590,63 @@ void PDFPrecompiledPageGenerator::performClipEverything()
     m_precompiledPage->addClip(QPainterPath());
 }
 
+bool PDFPrecompiledPageGenerator::performPatternStencilMaskPainting(const QImage& mask)
+{
+    const QTransform matrix = getCurrentWorldMatrix();
+    if (!matrix.isInvertible())
+    {
+        return false;
+    }
+
+    const int factor = qMax(1, MINIMUM_PATTERN_IMAGE_SIZE / qMax(mask.width(), mask.height()));
+    QSize size = mask.size() * factor;
+    const PDFReal pixels = PDFReal(size.width()) * PDFReal(size.height());
+    if (pixels > MAXIMUM_PATTERN_IMAGE_PIXELS)
+    {
+        const PDFReal scale = std::sqrt(MAXIMUM_PATTERN_IMAGE_PIXELS / pixels);
+        size = QSize(qBound(1, qFloor(size.width() * scale), int(MAXIMUM_PATTERN_IMAGE_PIXELS)), qBound(1, qFloor(size.height() * scale), int(MAXIMUM_PATTERN_IMAGE_PIXELS)));
+    }
+
+    m_patternImagePixels += PDFReal(size.width()) * PDFReal(size.height());
+    if (m_patternImagePixels > MAXIMUM_PATTERN_IMAGE_TOTAL_PIXELS)
+    {
+        return false;
+    }
+
+    // The pattern is compiled to a page of its own, which is drawn to an image of the unit square
+    PDFPrecompiledPage patternPage;
+    {
+        PDFTemporaryValueChange pageGuard(&m_precompiledPage, &patternPage);
+        m_precompiledPage->addSetWorldMatrix(matrix);
+        processStencilMaskPattern();
+    }
+
+    QImage image(size, QImage::Format_ARGB32_Premultiplied);
+    if (image.isNull())
+    {
+        return false;
+    }
+    image.fill(Qt::transparent);
+
+    const QTransform squareToImage(size.width(), 0.0, 0.0, -size.height(), 0.0, size.height());
+    const QTransform pageToImage = matrix.inverted() * squareToImage;
+    if (!pageToImage.isInvertible())
+    {
+        return false;
+    }
+    {
+        QPainter painter(&image);
+        patternPage.draw(&painter, QRectF(), pageToImage, PDFRenderer::getDefaultFeatures(), 1.0);
+    }
+    applyStencilMask(&image, mask, squareToImage);
+
+    // The alpha of the graphic state is in the objects of the pattern already
+    m_precompiledPage->getSnapInfo()->addImage({ matrix.map(QPointF(0.0, 0.0)), matrix.map(QPointF(1.0, 0.0)), matrix.map(QPointF(1.0, 1.0)),
+                                                 matrix.map(QPointF(0.0, 1.0)), matrix.map(QPointF(0.5, 0.5)) }, image);
+    m_precompiledPage->addImage(std::move(image));
+    return true;
+}
+
 void PDFPrecompiledPageGenerator::performImagePainting(const QImage& image)
 {
     if (isContentSuppressed())
@@ -607,7 +725,7 @@ void PDFPrecompiledPage::draw(QPainter* painter,
         {
             QPainterPath path;
             path.addPolygon(pagePointToDevicePointMatrix.map(cropBox));
-            painter->setClipPath(path, Qt::IntersectClip);
+            PDFPainterHelper::intersectClip(painter, path, features.testFlag(PDFRenderer::Antialiasing));
         }
     }
 
@@ -690,7 +808,7 @@ void PDFPrecompiledPage::draw(QPainter* painter,
 
             case InstructionType::Clip:
             {
-                painter->setClipPath(m_clips[instruction.dataIndex].clipPath, Qt::IntersectClip);
+                PDFPainterHelper::intersectClip(painter, m_clips[instruction.dataIndex].clipPath, features.testFlag(PDFRenderer::Antialiasing));
                 break;
             }
 
@@ -1350,9 +1468,8 @@ void PDFPrecompiledPage::redact(const QPainterPath& redactPath, const QRectF& ke
                 {
                     // B141: the outline of the stroke loses the region and is filled by the color of
                     // the pen - an open path stays open, the dashes, the caps and the joins are kept
-                    // The thinnest line has HAIRLINE_WIDTH, a wider line keeps its width.
-                    const bool isHairline = !(data.pen.widthF() > 0.0) || data.pen.isCosmetic();
-                    const PDFDeviceGeometry geometry(userToPage, isHairline ? Helper::HAIRLINE_WIDTH : 0.0);
+                    // The line of the width 0 has HAIRLINE_WIDTH, the others keep their width.
+                    const PDFDeviceGeometry geometry(userToPage, Helper::HAIRLINE_WIDTH / PDFDeviceGeometry::HAIRLINE_WIDTH, false);
                     const QPainterPath outline = geometry.getStrokeOutline(data.path, data.pen);
                     QPainterPath strokedPath = PDFPathBoolean::subtract(outline, userRegion);
                     if (!strokedPath.isEmpty())
@@ -1506,8 +1623,88 @@ void PDFPrecompiledPage::addSetCompositionMode(QPainter::CompositionMode composi
     m_compositionModes.push_back(compositionMode);
 }
 
+void PDFPrecompiledPage::mergeClips()
+{
+    std::vector<QTransform> matrixStack(1);
+    bool isMerged = false;
+    for (size_t i = 0; i < m_instructions.size(); ++i)
+    {
+        const Instruction instruction = m_instructions[i];
+        switch (instruction.type)
+        {
+            case InstructionType::SaveGraphicState:
+                matrixStack.push_back(matrixStack.back());
+                continue;
+
+            case InstructionType::RestoreGraphicState:
+                if (matrixStack.size() > 1)
+                {
+                    matrixStack.pop_back();
+                }
+                continue;
+
+            case InstructionType::SetWorldMatrix:
+                matrixStack.back() = m_matrices[instruction.dataIndex];
+                continue;
+
+            case InstructionType::Clip:
+                break;
+
+            default:
+                continue;
+        }
+
+        // The object follows the clip, only the matrix and the composition mode can be changed before it, and then the
+        // clip ends
+        QTransform fillMatrix = matrixStack.back();
+        size_t fillIndex = i + 1;
+        while (fillIndex < m_instructions.size() && (m_instructions[fillIndex].type == InstructionType::SetWorldMatrix || m_instructions[fillIndex].type == InstructionType::SetCompositionMode))
+        {
+            if (m_instructions[fillIndex].type == InstructionType::SetWorldMatrix)
+            {
+                fillMatrix = m_matrices[m_instructions[fillIndex].dataIndex];
+            }
+            ++fillIndex;
+        }
+        if (fillIndex + 1 >= m_instructions.size() || m_instructions[fillIndex].type != InstructionType::DrawPath || m_instructions[fillIndex + 1].type != InstructionType::RestoreGraphicState)
+        {
+            continue;
+        }
+
+        PathPaintData& fill = m_paths[m_instructions[fillIndex].dataIndex];
+        QPainterPath& clipPath = m_clips[instruction.dataIndex].clipPath;
+        QRectF rectangle;
+        if (fill.isText || fill.pen.style() != Qt::NoPen || fill.brush.style() != Qt::SolidPattern || clipPath.isEmpty() || !fillMatrix.isInvertible() ||
+            PDFPainterHelper::isRectangle(clipPath, &rectangle))
+        {
+            continue;
+        }
+
+        const QTransform clipToFill = matrixStack.back() * fillMatrix.inverted();
+        const bool isCovered = PDFPainterHelper::isRectangle(fill.path, &rectangle) && rectangle.contains(clipToFill.mapRect(clipPath.controlPointRect()));
+        if (!isCovered && !(fillMatrix == matrixStack.back() && fill.path == clipPath))
+        {
+            continue;
+        }
+
+        // A clip is not widened, when it is thin
+        fill.path = clipToFill.map(clipPath);
+        fill.minimumFillWidth = std::numeric_limits<PDFReal>::infinity();
+        clipPath = QPainterPath();
+        m_instructions[i].type = InstructionType::Invalid;
+        isMerged = true;
+    }
+
+    if (isMerged)
+    {
+        std::erase_if(m_instructions, [](const Instruction& instruction) { return instruction.type == InstructionType::Invalid; });
+    }
+}
+
 void PDFPrecompiledPage::optimize()
 {
+    mergeClips();
+
     m_instructions.shrink_to_fit();
     m_paths.shrink_to_fit();
     m_clips.shrink_to_fit();

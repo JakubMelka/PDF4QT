@@ -55,6 +55,7 @@ class PDFTilingPattern;
 class PDFShadingPattern;
 class PDFPatternColorSpace;
 class PDFOptionalContentActivity;
+class PDFDeviceGeometry;
 
 static constexpr const char* PDF_RESOURCE_EXTGSTATE = "ExtGState";
 
@@ -297,6 +298,15 @@ public:
     bool isTransformationMatrixSingular() const { return m_isTransformationMatrixSingular; }
     void setTransformationMatrixSingular(bool isSingular) { m_isTransformationMatrixSingular = isSingular; }
 
+    /// Reference to the pattern of the stroking color space. It has a meaning only for a pattern color space; it is
+    /// invalid, when the pattern is not an indirect object.
+    PDFObjectReference getStrokePatternReference() const { return m_strokePatternReference; }
+    void setStrokePatternReference(PDFObjectReference reference) { m_strokePatternReference = reference; }
+
+    /// Reference to the pattern of the filling color space, see getStrokePatternReference
+    PDFObjectReference getFillPatternReference() const { return m_fillPatternReference; }
+    void setFillPatternReference(PDFObjectReference reference) { m_fillPatternReference = reference; }
+
     BlackPointCompensationMode getBlackPointCompensationMode() const;
     void setBlackPointCompensationMode(BlackPointCompensationMode blackPointCompensationMode);
 
@@ -352,6 +362,8 @@ private:
     const PDFDictionary* m_softMask;
     QTransform m_softMaskMatrix;
     bool m_isTransformationMatrixSingular = false;
+    PDFObjectReference m_strokePatternReference;
+    PDFObjectReference m_fillPatternReference;
     BlackPointCompensationMode m_blackPointCompensationMode;
     PDFObject m_blackGenerationFunction;
     PDFObject m_undercolorRemovalFunction;
@@ -812,14 +824,26 @@ protected:
     /// clip along the path (intersect with current clipping path). The path is in the user space, which
     /// getCurrentWorldMatrix maps to the device at the time of the call. The operators W and W* clip after the
     /// painting operator, which ends the path (ISO 32000-2, 8.5.4), so the path itself is not clipped by them.
-    /// A path without an area is never given here, see performClipEverything.
+    /// A path without an area is never given here, see performClipEverything (its default gives an empty path).
     virtual void performClipping(const QPainterPath& path, Qt::FillRule fillRule);
 
     /// The current clipping path has become empty: nothing is painted until the graphic state saved before is
     /// restored. It is called instead of performClipping for a path without any area - a point, a line, a form
     /// or a cell with a /BBox of zero size. (A clip by two areas, which do not overlap, is empty too, but only
-    /// the descendant can find it out.) The default does nothing.
+    /// the descendant can find it out.) The default calls performClipping with an empty path; a descendant, for
+    /// which an empty path would mean no clip, has to override it.
     virtual void performClipEverything();
+
+    /// A stencil mask is painted by a pattern and its shape is too complex to be painted as a path (noise). A descendant,
+    /// which can compose images, paints the pattern through the mask: it calls processStencilMaskPattern with its output
+    /// redirected to an image, and applies the mask to this image.
+    /// \param mask Mask (QImage::Format_Alpha8), it covers the unit square of the user space, its first row is at the top
+    /// \returns true, if the mask has been painted. If false is returned (default), a reduced mask is painted as a path.
+    virtual bool performPatternStencilMaskPainting(const QImage& mask);
+
+    /// Paints the unit square of the user space (the whole area of an image) by the current filling pattern, for
+    /// performPatternStencilMaskPainting
+    void processStencilMaskPattern();
 
     /// The text object has ended and its glyphs of the text rendering modes 4 to 7 become a clip (ISO 32000-2, 9.3.6).
     /// The path has all the glyphs as its subpaths, collected during the text object. A descendant can
@@ -978,9 +1002,9 @@ protected:
     /// of such a base): painting in it has no effect on the page (ISO 32000-2, 8.6.6.4, 8.6.6.5)
     static bool isNoneColorSpace(const PDFAbstractColorSpace* colorSpace);
 
-    /// Smallest width of the outline of a stroke, which is painted by a pattern, in units of the device
-    /// of the processor (getPagePointToDevicePointMatrix), see PDFDeviceGeometry. The default is one pixel.
-    virtual PDFReal getMinimumPatternStrokeWidth() const { return 1.0; }
+    /// Size of a pixel in units of the device of the processor (getPagePointToDevicePointMatrix). It is used for the thin
+    /// shapes painted by a pattern (PDFDeviceGeometry), the others are widened by the descendant, which draws them.
+    virtual PDFReal getPixelSize() const { return 1.0; }
 
     /// Position of an inline image in the content (step 4 of phase 2, R4-8: the key of an inline
     /// image of PDFDocumentImageList): the content stream it is in - the page (its reference; the
@@ -1176,9 +1200,17 @@ private:
         QPainterPath path;
         bool isZeroLengthSubpath = false;               ///< The last subpath has more points at one place (QPainterPath drops them)
         std::optional<Qt::FillRule> clippingFillRule;   ///< Fill rule of W, W*: the path clips after its painting operator
+        bool isSubpathClosed = false;                   ///< The last subpath has been closed by an operator
+        std::vector<int> openEnds;                      ///< Last points of the open subpaths, which return to their beginning
 
         /// Ends the last subpath: its zero length is kept in the path (PDFDeviceGeometry::addZeroLengthSegment)
-        void finishSubpath();
+        /// \param isClosed The subpath is closed by an operator
+        void finishSubpath(bool isClosed);
+
+        /// QPainterPath closes a subpath by a segment to its beginning, so an open subpath, whose last point is there,
+        /// is the same for it. The ends of these subpaths are moved by a negligible length, so they have caps and not
+        /// a join, when the path is stroked (ISO 32000-2, 8.5.3.2).
+        void separateOpenEnds();
     };
 
     /// Pushes a content of one stream onto the content stack and pops it in its destructor.
@@ -1249,7 +1281,16 @@ private:
     /// \param patternColorSpace Color space with the pattern
     /// \param path Path to be filled or stroked
     /// \param stroke Stroke the path (otherwise it is filled)
-    void processPatternPainting(const PDFPatternColorSpace* patternColorSpace, const QPainterPath& path, bool stroke);
+    /// \param isWidened Has a thin path the minimal width (PDFDeviceGeometry)?
+    void processPatternPainting(const PDFPatternColorSpace* patternColorSpace, const QPainterPath& path, bool stroke, bool isWidened);
+
+    /// Paints the stencil mask by the current filling pattern (ISO 32000-2, 8.9.6.2)
+    /// \param mask Mask (QImage::Format_Alpha8)
+    void processStencilMaskPainting(QImage mask);
+
+    /// Device geometry of the current matrix for the shapes painted by a pattern
+    /// \param isWidened Have the thin shapes the minimal width?
+    PDFDeviceGeometry createPatternGeometry(bool isWidened) const;
 
     /// Ends the current path: paints it by the operator, and then clips by it, when W or W* has marked it. The current
     /// path is empty afterwards, also when the painting fails (ISO 32000-2, 8.5.3.1).
@@ -1263,12 +1304,13 @@ private:
     void processClipping(const QPainterPath& path);
 
     /// Returns the area of the stroke of the path by the current graphic state, in the user space
-    QPainterPath createStrokeOutline(const QPainterPath& path) const;
+    /// \param isWidened Has a thin line the minimal width?
+    QPainterPath createStrokeOutline(const QPainterPath& path, bool isWidened) const;
 
-    /// Returns the shape of a stencil mask in the unit square of an image as a path (nonzero rule). A mask of too
-    /// many runs of samples is reduced first.
+    /// Returns the shape of a stencil mask in the unit square of an image as a path (nonzero rule), or std::nullopt,
+    /// when it has more than MAXIMUM_STENCIL_MASK_RUNS runs of samples.
     /// \param mask Mask (QImage::Format_Alpha8)
-    static QPainterPath createStencilMaskPath(QImage mask);
+    static std::optional<QPainterPath> createStencilMaskPath(const QImage& mask);
 
     /// Performs tiling pattern painting. The content of each cell is a content stream of its
     /// own (ISO 32000-2, 8.7.3.1): it starts with the graphic state of the beginning of its parent content
@@ -1415,6 +1457,7 @@ private:
         const int elementCount = m_currentPath.path.elementCount();
         const bool isFirstSegment = elementCount > 0 && m_currentPath.path.elementAt(elementCount - 1).isMoveTo();
         addToPath(m_currentPath.path);
+        m_currentPath.isSubpathClosed = false;
         m_currentPath.isZeroLengthSubpath = isFirstSegment && m_currentPath.path.elementCount() == elementCount;
     }
 
@@ -1779,6 +1822,19 @@ private:
     /// showing a glyph of a Type 3 font (also its own, also through other glyphs) would overflow
     /// the stack. The procedures are owned by their fonts, which the callers of drawText hold.
     std::vector<const QByteArray*> m_type3GlyphStack;
+
+    /// The tiling patterns being painted, the innermost one last: a pattern, whose cell paints by the same pattern (also
+    /// through other patterns, forms and glyphs), would overflow the stack. The reference is invalid for a
+    /// pattern, which is not an indirect object.
+    std::vector<PDFObjectReference> m_tilingPatternStack;
+
+    /// Most tiling patterns painted inside of each other. A pattern over the limit and a pattern, which is being painted
+    /// already, are not painted, the error is reported once.
+    static constexpr size_t MAXIMUM_TILING_PATTERN_NESTING = 8;
+
+    /// Most runs of samples of a stencil mask, which is painted by a pattern as a path. The clip of
+    /// QPainter by a path of more rectangles is very slow (its time grows with the square of their count).
+    static constexpr size_t MAXIMUM_STENCIL_MASK_RUNS = 2000;
 
 protected:
     /// Most glyph procedures of Type 3 fonts processed inside of each other (a glyph, whose

@@ -56,6 +56,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPen>
+#include <QPicture>
 #include <QPixmap>
 
 #include <cmath>
@@ -467,6 +468,10 @@ private slots:
     void coveredArea();
     void smallTextIsNotWidened();
     void strokeOfFilledText();
+    void thinPatternAreas_data();
+    void thinPatternAreas();
+    void onlyObjectOfClip_data();
+    void onlyObjectOfClip();
     void clipIsSmoothedOnce();
     void textClip_data();
     void textClip();
@@ -482,6 +487,15 @@ private slots:
     void transparencyGroupColorSpace();
     void textClipIsCollected();
     void patternCellInsideTextObject();
+    void emptyClipByDefault();
+    void tilingPatternDrawsItself_data();
+    void tilingPatternDrawsItself();
+    void tilingPatternsNestedTooDeeply();
+
+    // A stencil mask, whose shape is too complex for a path, painted by a pattern
+    void noisyStencilMask_data();
+    void noisyStencilMask();
+    void noisyStencilMaskIsReduced();
 
     // The same features in PDFTransparencyRenderer
     void transparencyRenderer_data();
@@ -491,12 +505,21 @@ private slots:
     void blendEngineLines();
     void blendEngineTiledPixmap();
     void blendEngineManyClips();
+    void blendEngineManyObjectsUnderClip();
+    void blendEngineClipOfAnotherParent();
+    void blendEngineMiterUnderClip();
+    void blendEngineOpacityUnderClip();
+
+    // PDFPainterHelper
+    void vectorDeviceKeepsWidth();
 
     // PDFDeviceGeometry
     void penWidth_data();
     void penWidth();
     void dashes_data();
     void dashes();
+    void dashesOnCurve();
+    void dashCountIsLimited();
     void thinAreas_data();
     void thinAreas();
 
@@ -615,7 +638,7 @@ void PageDrawingTest::addLineRows()
     addRow("odd dash array", { "", "1 0 0 RG 40 w [10 20 30] 0 d 0 100 m 200 100 l S", {} }, { { 5, 100, 1, 0, 0 }, { 20, 100, 1, 1, 1 }, { 45, 100, 1, 0, 0 }, { 65, 100, 1, 1, 1 }, { 80, 100, 1, 0, 0 }, { 105, 100, 1, 1, 1 }, { 125, 100, 1, 0, 0 } });
     // The phase is a distance in the user space: 40 units into [40 40] is the beginning of the gap
     addRow("dash phase of a wide line", { "", "1 0 0 RG 20 w [40 40] 40 d 0 100 m 200 100 l S", {} }, { { 20, 100, 1, 1, 1 }, { 60, 100, 1, 0, 0 }, { 100, 100, 1, 1, 1 } });
-    addRow("dash phase of a narrow line", { "", "1 0 0 RG 0.5 w [40 40] 40 d 0 100.5 m 200 100.5 l S", {} }, { { 20, 100, 1, 1, 1 }, { 60, 100, 1, 0, 0 }, { 100, 100, 1, 1, 1 } });
+    addRow("dash phase of a narrow line", { "", "1 0 0 RG 0.5 w [40 40] 40 d 0 100.5 m 200 100.5 l S", {} }, { { 20, 100, 1, 1, 1 }, { 60, 100, 1, 0.5, 0.5 }, { 100, 100, 1, 1, 1 } });
     // A negative phase is increased by twice the sum of the lengths: -20 + 160 = 140, that is 60 units into the pattern of 80
     addRow("negative dash phase", { "", "1 0 0 RG 20 w [40 40] -20 d 0 100 m 200 100 l S", {} }, { { 10, 100, 1, 1, 1 }, { 40, 100, 1, 0, 0 }, { 80, 100, 1, 1, 1 } });
     // 8.4.3.2, 8.4.3.6: the thinnest line has dashes too
@@ -624,6 +647,18 @@ void PageDrawingTest::addLineRows()
     // The perimeter is 320 = 3 * 100 + 20, so the line of [60 40] ends by a dash and it is joined with the first one (8.4.3.4)
     addRow("dashes joined at the end of a closed line", { "", "1 0 0 RG 20 w [60 40] 0 d 60 60 80 80 re S", {} }, { { 52, 52, 1, 0, 0 }, { 80, 60, 1, 0, 0 }, { 130, 60, 1, 1, 1 } });
     addRow("closed line", { "", "1 0 0 RG 20 w 60 60 80 80 re S", {} }, { { 52, 52, 1, 0, 0 }, { 148, 52, 1, 0, 0 }, { 52, 148, 1, 0, 0 }, { 148, 148, 1, 0, 0 }, { 100, 100, 1, 1, 1 } });
+
+    // 8.5.3.2: only h (and re, s, b) joins the end with the beginning. A line, which returns to its beginning by itself, has two butt
+    // caps there: the corner outside of (60, 60) is not painted, all the others are.
+    const std::vector<TestColor> openCorner = { { 52, 52, 1, 1, 1 }, { 148, 52, 1, 0, 0 }, { 52, 148, 1, 0, 0 }, { 148, 148, 1, 0, 0 }, { 60, 80, 1, 0, 0 } };
+    const std::vector<TestColor> closedCorner = { { 52, 52, 1, 0, 0 }, { 148, 52, 1, 0, 0 }, { 52, 148, 1, 0, 0 }, { 148, 148, 1, 0, 0 }, { 60, 80, 1, 0, 0 } };
+    const QByteArray returningLine = "1 0 0 RG 20 w 60 60 m 140 60 l 140 140 l 60 140 l 60 60 l ";
+    addRow("line returning to its beginning", { "", returningLine + "S", {} }, openCorner);
+    addRow("line returning to its beginning, then another one", { "", returningLine + "10 10 m 20 10 l S", {} }, openCorner);
+    addRow("line returning to its beginning under a clip", { "", QByteArray(Helper::HEXAGON_CLIP) + returningLine + "S", {} }, { { 52, 52, 1, 1, 1 }, { 148, 52, 1, 0, 0 } });
+    addRow("line returning to its beginning, closed", { "", returningLine + "h S", {} }, closedCorner);
+    addRow("line returning to its beginning, closed by s", { "", returningLine + "s", {} }, closedCorner);
+    addRow("closed line before another one", { "", "1 0 0 RG 20 w 60 60 80 80 re 10 10 m 20 10 l S", {} }, closedCorner);
 
     // 8.4.3.5: the half of the angle has the tangent 60 / 100, so it is 30.96 degrees and the ratio of the miter length is
     // 1 / sin(30.96) = 1.944. The miter ends 10 * 1.944 = 19.4 above the corner (100, 140), the bevel 10 * sin(30.96) = 5.1.
@@ -718,6 +753,8 @@ void PageDrawingTest::addPatternRows()
     addRow("line parameters are not inherited by a cell", { patterns, "40 w [5 5] 0 d /Pattern cs /P scn 0 0 200 200 re f", { PageObject::tiling(100, "/PaintType 1 /Resources << >>", "1 0 0 RG 0 50.5 m 100 50.5 l S") } }, { { 52, 50.5, 1, 0, 0 }, { 57, 50.5, 1, 0, 0 }, { 50, 60, 1, 1, 1 } });
     // The width 40 is set before the form begins, 5 inside of it. The cell of the pattern of the form has the width 40.
     addRow("cell of a pattern of a form", { "/XObject << /X 5 0 R >>", "40 w /X Do", { PageObject::form("/Resources << /Pattern << /P 6 0 R >> >>", "5 w /Pattern cs /P scn 0 0 200 200 re f"), PageObject::tiling(100, "/PaintType 1 /Resources << >>", "1 0 0 RG 0 50 m 100 50 l S") } }, { { 50, 50, 1, 0, 0 }, { 50, 65, 1, 0, 0 }, { 50, 75, 1, 1, 1 } });
+    // The form begins with the width 40, but it has ended before the pattern of the page is painted: the state of the beginning of the page
+    addRow("cell of a pattern after a form", { "/XObject << /X 6 0 R >> " + patterns, "40 w /X Do /Pattern cs /P scn 0 0 200 200 re f", { PageObject::tiling(100, "/PaintType 1 /Resources << >>", "1 0 0 RG 0 50.5 m 100 50.5 l S"), PageObject::form("", "0 0 1 rg 0 0 1 1 re f") } }, { { 50, 50.5, 1, 0, 0 }, { 50, 60, 1, 1, 1 } });
     addRow("uncolored pattern keeps its color", { "/ColorSpace << /C [/Pattern /DeviceRGB] >> " + patterns, "0 1 0 rg /C cs 1 0 0 /P scn 0 0 200 200 re f", { PageObject::tiling(50, "/PaintType 2 /Resources << >>", "0 0 1 rg 0 0 50 50 re f") } }, { { 25, 25, 1, 0, 0 }, { 125, 25, 1, 0, 0 } });
 
     // 11.6.7: the alpha and the blend mode of the object belong to the pattern as a whole, the cell starts with the alpha 1
@@ -753,45 +790,47 @@ void PageDrawingTest::coveredArea_data()
     QTest::addColumn<double>("tolerance");
 
     // The minimal width of a shape (PDFDeviceGeometry, ISO 32000-2, 10.7.4): the area in pixels is the length of the thin
-    // shape times one pixel. The tolerance of a row is 2 % (the coverage of a pixel has 8 bits and the engines
-    // approximate it by more scan lines).
-    QTest::newRow("rectangle of zero height") << QByteArray("20 100.5 160 0 re f") << 200 << 160.0 << 3.2;
-    QTest::newRow("rectangle of zero width") << QByteArray("100.5 20 0 160 re f*") << 200 << 160.0 << 3.2;
-    QTest::newRow("thin rectangle between the rows") << QByteArray("20 99.9 160 0.2 re f") << 200 << 160.0 << 3.2;
-    QTest::newRow("thin rectangle of a negative size") << QByteArray("180 99.9 -160 -0.2 re f") << 200 << 160.0 << 3.2;
-    QTest::newRow("rectangle of zero size") << QByteArray("100 100 0 0 re f") << 200 << 1.0 << 0.05;
+    // shape times 0.1, and times 0.25 for a filled shape without any area. QPainter rounds the coordinates to 1 / 64 of a pixel, so the
+    // tolerance of a thin shape is 1 / 64 of a pixel times its length (160 / 64 = 2.5).
+    QTest::newRow("rectangle of zero height") << QByteArray("20 100.5 160 0 re f") << 200 << 40.0 << 2.5;
+    QTest::newRow("rectangle of zero width") << QByteArray("100.5 20 0 160 re f*") << 200 << 40.0 << 2.5;
+    QTest::newRow("line, which is filled") << QByteArray("20 100.5 m 180 100.5 l f") << 200 << 40.0 << 2.5;
+    QTest::newRow("rectangle of zero size") << QByteArray("100.5 100.5 0 0 re f") << 200 << 0.0625 << 0.004;
+    QTest::newRow("thin rectangle between the rows") << QByteArray("20 99.99 160 0.02 re f") << 200 << 16.0 << 2.5;
+    QTest::newRow("thin rectangle of a negative size") << QByteArray("180 100.51 -160 -0.02 re f") << 200 << 16.0 << 2.5;
+    // A fifth of a pixel is seen, so it is not widened
+    QTest::newRow("narrow rectangle, which is not thin") << QByteArray("20 100.4 160 0.2 re f") << 200 << 32.0 << 2.5;
     QTest::newRow("rectangle, which is not thin") << QByteArray("20 100 160 2 re f") << 200 << 320.0 << 3.2;
-    // One quarter of the size: the height 2 is a half of a pixel, the length 160 is 40 pixels
-    QTest::newRow("rectangle thin only on a small page") << QByteArray("20 100 160 2 re f") << 50 << 40.0 << 0.8;
-    // The longest side is sqrt(2) * 100, the extent of the parallelogram along it is longer by 0.1 / sqrt(2)
-    QTest::newRow("thin slanted shape") << QByteArray("20 20 m 120 120 l 120 120.1 l 20 20.1 l h f") << 200 << 141.42 + 0.07 << 2.9;
-    // Two thin rectangles of one path with the centers at 100.1 and 100.3: the widened ones cover y from 99.6 to 100.6 and from 99.8 to
-    // 100.8. The engines add the coverages of the subpaths in a pixel and limit the sum by 1: 0.4 + 0.2 in one row and
-    // 0.6 + 0.8 -> 1 in the other one. The even-odd rule must not subtract them.
-    QTest::newRow("thin rectangles over each other") << QByteArray("20 100 160 0.2 re 20 100.2 160 0.2 re f*") << 200 << 160.0 * 1.6 << 5.0;
-    // A thin hole stays as it is: 160 * 160 - 100 * 0.2
-    QTest::newRow("thin hole") << QByteArray("20 20 160 160 re 50 100 100 0.2 re f*") << 200 << 25580.0 << 5.0;
-    QTest::newRow("thin rectangle beside a thick one") << QByteArray("20 20 160 20 re 20 99.9 160 0.2 re f") << 200 << 3200.0 + 160.0 << 3.2;
+    // One quarter of the size: the height 0.2 is 0.05 of a pixel, the length 160 is 40 pixels
+    QTest::newRow("rectangle thin only on a small page") << QByteArray("20 100 160 0.2 re f") << 50 << 4.0 << 0.65;
+    // The longest side is sqrt(2) * 100, the extent of the parallelogram along it is longer by 0.1 / sqrt(2), its width is 0.0707
+    QTest::newRow("thin slanted shape") << QByteArray("20 20 m 120 120 l 120 120.1 l 20 20.1 l h f") << 200 << 14.15 << 2.2;
+    // Eight rectangles of one path at one place cover together two pixels, that is one. The even-odd rule must not subtract them.
+    QTest::newRow("thin rectangles over each other") << QByteArray("20 100.5 160 0 re ").repeated(8) + "f*" << 200 << 160.0 << 1.6;
+    // A thin hole stays as it is: 160 * 160 - 100 * 0.02
+    QTest::newRow("thin hole") << QByteArray("20 20 160 160 re 50 100.4 100 0.02 re f*") << 200 << 25598.0 << 1.5;
+    QTest::newRow("thin rectangle beside a thick one") << QByteArray("20 20 160 20 re 20 100.4 160 0.02 re f") << 200 << 3216.0 << 2.5;
 
-    QTest::newRow("thin line") << QByteArray("0.2 w 20 100 m 180 100 l S") << 200 << 160.0 << 3.2;
+    QTest::newRow("thin line") << QByteArray("0.02 w 20 100.5 m 180 100.5 l S") << 200 << 16.0 << 2.5;
+    QTest::newRow("narrow line, which is not thin") << QByteArray("0.2 w 20 100.5 m 180 100.5 l S") << 200 << 32.0 << 2.5;
     QTest::newRow("line of zero width") << QByteArray("0 w 20 100 m 180 100 l S") << 200 << 160.0 << 3.2;
-    QTest::newRow("thin slanted line") << QByteArray("0.2 w 20 20 m 120 120 l S") << 200 << 141.42 << 2.9;
-    QTest::newRow("thin line under a clip") << QByteArray("50 0 m 150 0 l 150 200 l 50 200 l 49 100 l h W n 0.2 w 20 50.5 m 180 50.5 l S") << 200 << 100.5 << 2.0;
-    QTest::newRow("dashes of a thin line") << QByteArray("0.2 w [10 10] 0 d 20 100 m 180 100 l S") << 200 << 80.0 << 1.6;
-    // The fill and the stroke of one color are one shape, which is not thin, so the stroke keeps its width: 50.2 * 50.2. The
-    // stroke of another color (red around black) is one pixel wide and its center is on the edge: 51 * 51.
-    QTest::newRow("thin stroke of a filled area") << QByteArray("0.2 w 50 50 50 50 re B") << 200 << 50.2 * 50.2 << 3.0;
-    QTest::newRow("thin stroke of another color") << QByteArray("0.2 w 1 0 0 RG 50 50 50 50 re B") << 200 << 51.0 * 51.0 << 5.0;
+    QTest::newRow("thin slanted line") << QByteArray("0.02 w 20 20 m 120 120 l S") << 200 << 14.142 << 1.5;
+    QTest::newRow("thin line under a clip") << QByteArray("50 0 m 150 0 l 150 200 l 50 200 l 49 100 l h W n 0.02 w 20 50.5 m 180 50.5 l S") << 200 << 10.05 << 1.6;
+    QTest::newRow("dashes of a thin line") << QByteArray("0.02 w [10 10] 0 d 20 100.5 m 180 100.5 l S") << 200 << 8.0 << 1.3;
+    // The stroke of a filled object keeps its width, whatever is its color: 50.02 * 50.02 (the widened one: 50.1 * 50.1 = 2510)
+    QTest::newRow("thin stroke of a filled area") << QByteArray("0.02 w 50 50 50 50 re B") << 200 << 50.02 * 50.02 << 3.0;
+    QTest::newRow("thin stroke of another color") << QByteArray("0.02 w 1 0 0 RG 50 50 50 50 re B") << 200 << 50.02 * 50.02 << 3.0;
     QTest::newRow("stroke of zero width of a filled area") << QByteArray("0 w 50 50 50 50 re B") << 200 << 51.0 * 51.0 << 5.0;
+    QTest::newRow("stroke of zero width of another color") << QByteArray("0 w 1 0 0 RG 50 50 50 50 re B") << 200 << 51.0 * 51.0 << 5.0;
     QTest::newRow("line, which is not thin") << QByteArray("2 w 20 100 m 180 100 l S") << 200 << 320.0 << 3.2;
-    // The matrix has the scales 1 and 0.01, so the pen of the width 20 is an ellipse of 20 x 0.2 pixels. Its shorter axis is
-    // lengthened: a horizontal line has the thickness 1, a vertical one 20.
-    QTest::newRow("horizontal line of a flat pen") << QByteArray("1 0 0 0.01 0 0 cm 20 w 20 10000 m 180 10000 l S") << 200 << 160.0 << 3.2;
-    QTest::newRow("vertical line of a flat pen") << QByteArray("1 0 0 0.01 0 0 cm 20 w 100 2000 m 100 18000 l S") << 200 << 3200.0 << 16.0;
+    // The matrix has the scales 1 and 0.01, so the pen of the width 5 is an ellipse of 5 x 0.05 pixels. Its shorter axis is
+    // lengthened: a horizontal line has the thickness 0.1, a vertical one 5.
+    QTest::newRow("horizontal line of a flat pen") << QByteArray("1 0 0 0.01 0 0 cm 5 w 20 10050 m 180 10050 l S") << 200 << 16.0 << 2.5;
+    QTest::newRow("vertical line of a flat pen") << QByteArray("1 0 0 0.01 0 0 cm 5 w 100 2000 m 100 18000 l S") << 200 << 800.0 << 8.0;
     // The same turned by the matrix: the scales along the diagonals
-    QTest::newRow("line of a slanted flat pen") << QByteArray("0.70710678 0.70710678 -0.0070710678 0.0070710678 100 0 cm 20 w 20 0 m 100 0 l S") << 200 << 80.0 << 1.6;
+    QTest::newRow("line of a slanted flat pen") << QByteArray("0.70710678 0.70710678 -0.0070710678 0.0070710678 100 0 cm 5 w 20 0 m 100 0 l S") << 200 << 8.0 << 1.3;
     // The dashes are measured in the user space: 8 dashes of 1000 units are 8 dashes of 10 pixels
-    QTest::newRow("dashes of a flat pen") << QByteArray("1 0 0 0.01 0 0 cm 20 w [1000 1000] 0 d 100 2000 m 100 18000 l S") << 200 << 1600.0 << 16.0;
+    QTest::newRow("dashes of a flat pen") << QByteArray("1 0 0 0.01 0 0 cm 5 w [1000 1000] 0 d 100 2000 m 100 18000 l S") << 200 << 400.0 << 6.0;
 
     // The area of the hexagon: the rectangle 180 x 80 and two triangles of the base 180 and the height 50
     QTest::newRow("clip by a hexagon") << QByteArray("100 10 m 190 60 l 190 140 l 100 190 l 10 140 l 10 60 l h W n 0 0 200 200 re f") << 200 << 14400.0 + 9000.0 << 25.0;
@@ -812,9 +851,9 @@ void PageDrawingTest::coveredArea()
         const double ink = Helper::getInk(image, image.rect());
         if (qstrcmp(QTest::currentDataTag(), "thin slanted line") == 0 && (engine == TestEngine::Direct || engine == TestEngine::Compiled))
         {
-            // QPainter draws the lines of the width up to one pixel by another algorithm: one pixel in each column of a line under
-            // 45 degrees, not one pixel perpendicularly to it
-            QVERIFY2(std::abs(ink - 100.0) <= tolerance, qPrintable(QString::number(ink)));
+            // QPainter draws the lines of the width up to one pixel by another algorithm: the width is measured in each column
+            // of a line under 45 degrees, not perpendicularly to it
+            QVERIFY2(std::abs(ink - 10.0) <= tolerance, qPrintable(QString::number(ink)));
             continue;
         }
         QVERIFY2(std::abs(ink - area) <= tolerance, qPrintable(QString("%1: the area is %2, expected %3").arg(Helper::getEngineName(engine)).arg(ink).arg(area)));
@@ -846,19 +885,107 @@ void PageDrawingTest::strokeOfFilledText()
 {
     // The rendering mode 2 with a thin line makes a glyph a little bolder: the line of the width 0.1 adds 0.05 on each side of the outline,
     // so the stem of "l" (100 units high, about 7 units wide in the size 100) grows by less than 2 %. A stroke of one pixel would
-    // add 0.5 on each side, about 14 %. The text, which is only stroked (mode 1), has the line of one pixel.
+    // add 0.5 on each side, about 14 %. The text, which is only stroked (mode 1) by a line of the width 0.001, has the minimal width 0.1.
     const std::vector<PageObject> objects = Helper::createFont(5);
     const PDFDocument filled = Helper::createDocument({ "/Font << /T 5 0 R >>", "0.1 w BT /T 100 Tf 80 50 Td (l) Tj ET", objects });
     const PDFDocument bold = Helper::createDocument({ "/Font << /T 5 0 R >>", "0.1 w BT /T 100 Tf 2 Tr 80 50 Td (l) Tj ET", objects });
-    const PDFDocument stroked = Helper::createDocument({ "/Font << /T 5 0 R >>", "0.1 w BT /T 100 Tf 1 Tr 80 50 Td (l) Tj ET", objects });
+    const PDFDocument stroked = Helper::createDocument({ "/Font << /T 5 0 R >>", "0.001 w BT /T 100 Tf 1 Tr 80 50 Td (l) Tj ET", objects });
     for (const TestEngine engine : TEST_ENGINES)
     {
         const double filledInk = Helper::getInk(Helper::draw(filled, engine), QRect(0, 0, 200, 200));
         const double boldInk = Helper::getInk(Helper::draw(bold, engine), QRect(0, 0, 200, 200));
         const double strokedInk = Helper::getInk(Helper::draw(stroked, engine), QRect(0, 0, 200, 200));
         QVERIFY2(boldInk >= filledInk && boldInk <= 1.03 * filledInk, qPrintable(QString("%1: %2, filled %3").arg(Helper::getEngineName(engine)).arg(boldInk).arg(filledInk)));
-        // Two sides of the height of the glyph (72.9 % of the size at least), one pixel wide
-        QVERIFY2(strokedInk >= 140.0, qPrintable(QString("%1: %2").arg(Helper::getEngineName(engine)).arg(strokedInk)));
+        // Two sides of the height of the glyph (72.9 % of the size at least), a tenth of a pixel wide
+        QVERIFY2(strokedInk >= 14.0 && strokedInk <= 20.0, qPrintable(QString("%1: %2").arg(Helper::getEngineName(engine)).arg(strokedInk)));
+    }
+}
+
+void PageDrawingTest::thinPatternAreas_data()
+{
+    QTest::addColumn<QByteArray>("content");
+    QTest::addColumn<double>("area");
+    QTest::addColumn<double>("compiledArea");
+    QTest::addColumn<double>("tolerance");
+
+    // The rule of the minimal width holds also for the areas painted by a pattern. The compiled page does not know the size of its pixels, it
+    // has one half of a point instead of it, so its minimal widths are 0.05, 0.125 and 0.5.
+    const QByteArray fill = "/Pattern cs /P scn ";
+    const QByteArray stroke = "/Pattern CS /P SCN ";
+    QTest::newRow("narrow rectangle") << fill + "20 100.4 160 0.2 re f" << 32.0 << 32.0 << 2.5;
+    QTest::newRow("thin rectangle") << fill + "20 100.5 160 0.02 re f" << 16.0 << 8.0 << 2.5;
+    QTest::newRow("rectangle of zero height") << fill + "20 100.5 160 0 re f" << 40.0 << 20.0 << 2.5;
+    QTest::newRow("rectangle of zero height beside a thick one") << fill + "20 20 160 20 re 20 100.5 160 0 re f" << 3240.0 << 3220.0 << 2.5;
+    QTest::newRow("thin line") << stroke + "0.02 w 20 100.5 m 180 100.5 l S" << 16.0 << 8.0 << 2.5;
+    QTest::newRow("line of zero width") << stroke + "0 w 20 100.5 m 180 100.5 l S" << 160.0 << 80.0 << 2.5;
+    // The stroke of a filled object is not widened: 50.02 * 50.02 (a widened one: 50.1 * 50.1 = 2510, 50.05 * 50.05 = 2505)
+    QTest::newRow("thin stroke of a filled area") << stroke + "0.02 w 50 50 50 50 re B" << 2502.0 << 2502.0 << 1.9;
+}
+
+void PageDrawingTest::thinPatternAreas()
+{
+    QFETCH(QByteArray, content);
+    QFETCH(double, area);
+    QFETCH(double, compiledArea);
+    QFETCH(double, tolerance);
+
+    const PDFDocument document = Helper::createDocument({ "/Pattern << /P 5 0 R >>", content, { PageObject::tiling(200, "/PaintType 1 /Resources << >>", "0 0 200 200 re f") } });
+    for (const TestEngine engine : TEST_ENGINES)
+    {
+        const double expected = engine == TestEngine::Direct ? area : compiledArea;
+        const double ink = Helper::getInk(Helper::draw(document, engine), QRect(0, 0, 200, 200));
+        QVERIFY2(std::abs(ink - expected) <= tolerance, qPrintable(QString("%1: the area is %2, expected %3").arg(Helper::getEngineName(engine)).arg(ink).arg(expected)));
+    }
+}
+
+void PageDrawingTest::onlyObjectOfClip_data()
+{
+    QTest::addColumn<QByteArray>("content");
+    QTest::addColumn<double>("area");
+    QTest::addColumn<double>("tolerance");
+
+    // The clip with one filled object only can be drawn as the filled shape of the clip. The area of the hexagon is 23400 (coveredArea), its
+    // lower half under y = 100 has 11700. All the objects are black, the tolerance is that of a smoothed edge.
+    const QByteArray clip = Helper::HEXAGON_CLIP;
+    const QByteArray shape = "100 10 m 190 60 l 190 140 l 100 190 l 10 140 l 10 60 l h ";
+    QTest::newRow("area over the clip") << QByteArray("q " + clip + "0 0 200 200 re f Q") << 23400.0 << 20.0;
+    QTest::newRow("area exactly around the clip") << QByteArray("q " + clip + "10 10 180 180 re f Q") << 23400.0 << 20.0;
+    QTest::newRow("area over the clip under a matrix") << QByteArray("q " + clip + "2 0 0 4 0 0 cm 0 0 100 50 re f Q") << 23400.0 << 20.0;
+    QTest::newRow("clip under a matrix") << QByteArray("q 0.5 0 0 2 0 0 cm 200 5 m 380 30 l 380 70 l 200 95 l 20 70 l 20 30 l h W n 2 0 0 0.5 0 0 cm 0 0 200 200 re f Q") << 23400.0 << 20.0;
+    QTest::newRow("matrix after Q") << QByteArray("q " + clip + "0 0 200 200 re f Q 0 0 5 5 re f") << 23425.0 << 20.0;
+    // The edge has the coverage of the shape, not its square: that would be less by about 80
+    QTest::newRow("the same shape") << QByteArray("q " + clip + shape + "f Q") << 23400.0 << 20.0;
+    QTest::newRow("area over a part of the clip") << QByteArray("q " + clip + "0 0 200 100 re f Q") << 11700.0 << 20.0;
+    QTest::newRow("area over a part of the clip under a matrix") << QByteArray("q " + clip + "1 0 0 0.5 0 0 cm 0 0 200 200 re f Q") << 11700.0 << 20.0;
+    QTest::newRow("two areas") << QByteArray("q " + clip + "0 0 200 100 re f 0 100 200 100 re f Q") << 23400.0 << 20.0;
+    QTest::newRow("area and an object after it") << QByteArray("q " + clip + "0 0 200 200 re f 0 0 200 9 re f Q") << 23400.0 << 20.0;
+    // The first clip is the lower half, the second one is the hexagon
+    QTest::newRow("clip inside of a clip") << QByteArray("q 0 0 m 200 0 l 200 100 l 100 100 l 0 100 l h W n q " + clip + "0 0 200 200 re f Q Q") << 11700.0 << 20.0;
+    // Two squares 80 x 80 with the common part 40 x 40 outside of the even-odd rule: 2 * (6400 - 1600)
+    QTest::newRow("clip by the even-odd rule") << QByteArray("q 40 40 80 80 re 80 80 80 80 re W* n 0 0 200 200 re f Q") << 9600.0 << 1.0;
+    // The same path with two rules: the clip is the even-odd one, the fill the nonzero one
+    QTest::newRow("the same shape with another rule") << QByteArray("q 40 40 80 80 re 80 80 80 80 re W* n 40 40 80 80 re 80 80 80 80 re f Q") << 9600.0 << 1.0;
+    QTest::newRow("stroke of the clip") << QByteArray("q " + clip + "400 w 0 100 m 200 100 l S Q") << 23400.0 << 20.0;
+    // A clip is exactly its area, it is not widened: a triangle of the height 0.05
+    QTest::newRow("thin clip") << QByteArray("q 20 100.4 m 180 100.4 l 100 100.45 l h W n 0 0 200 200 re f Q") << 4.0 << 1.0;
+}
+
+void PageDrawingTest::onlyObjectOfClip()
+{
+    QFETCH(QByteArray, content);
+    QFETCH(double, area);
+    QFETCH(double, tolerance);
+
+    const PDFDocument document = Helper::createDocument({ "", content, {} });
+    for (const TestEngine engine : TEST_ENGINES)
+    {
+        if (engine == TestEngine::Direct)
+        {
+            // A page, which is not compiled, does not know, that the object is the only one
+            continue;
+        }
+        const double ink = Helper::getInk(Helper::draw(document, engine), QRect(0, 0, 200, 200));
+        QVERIFY2(std::abs(ink - area) <= tolerance, qPrintable(QString("%1: the area is %2, expected %3").arg(Helper::getEngineName(engine)).arg(ink).arg(area)));
     }
 }
 
@@ -989,6 +1116,10 @@ void PageDrawingTest::tilingPatternHooks()
     QVERIFY(painting.softMask != nullptr);
     // The matrix of the moment of gs, not the current one (11.6.5.1)
     QCOMPARE(painting.softMaskMatrix, QTransform(2, 0, 0, 2, 10, 20));
+
+    // The mask belongs to the pattern as a whole, the cells have none: the beginning, gs, the cells of the first pattern, the end of it, and
+    // the same for the second one
+    QCOMPARE(processor.softMaskPresences, std::vector<bool>({ false, true, false, true, false, true }));
 }
 
 void PageDrawingTest::clippingHooks_data()
@@ -1120,6 +1251,184 @@ void PageDrawingTest::patternCellInsideTextObject()
     }
 }
 
+void PageDrawingTest::emptyClipByDefault()
+{
+    // A descendant, which knows only performClipping, gets a clip without an area as an empty path
+    class ClippingProcessor : public PDFPageContentProcessor
+    {
+    public:
+        explicit ClippingProcessor(Helper::Context* context) :
+            PDFPageContentProcessor(context->page, context->document, &context->fontCache, &context->iccProfileCache, &context->cms, &context->activity, QTransform(), PDFMeshQualitySettings())
+        {
+
+        }
+
+        std::vector<QPainterPath> clips;
+
+    protected:
+        virtual void performClipping(const QPainterPath& path, Qt::FillRule fillRule) override
+        {
+            QCOMPARE(path.fillRule(), fillRule);
+            clips.push_back(path);
+        }
+    };
+
+    const PDFDocument document = Helper::createDocument({ "", "10 10 50 0 re W n 10 10 20 20 re W n", {} });
+    Helper::Context context(&document);
+    ClippingProcessor processor(&context);
+    processor.processContents();
+    QCOMPARE(processor.clips.size(), size_t(2));
+    QVERIFY(processor.clips[0].isEmpty());
+    QCOMPARE(processor.clips[1].boundingRect(), QRectF(10, 10, 20, 20));
+}
+
+void PageDrawingTest::tilingPatternDrawsItself_data()
+{
+    QTest::addColumn<TestPage>("page");
+    QTest::addColumn<int>("patternCount");
+
+    // The pattern 5 paints a red cell, and then something by itself - directly, or through another pattern, a form or a glyph. The page has one
+    // cell, the pattern, which is being painted, is refused.
+    const QByteArray resources = "/Pattern << /P 5 0 R /Q 7 0 R >> /XObject << /X 6 0 R /Y 8 0 R >> /Font << /T 9 0 R >> ";
+    const QByteArray cell = "1 0 0 rg 0 0 200 200 re f ";
+    const std::vector<PageObject> others = { PageObject::image("/Width 2 /Height 2 /BitsPerComponent 1 /ImageMask true", "40 80>"),
+                                             PageObject::tiling(200, "/PaintType 1 /Resources << " + resources + ">>", "/Pattern cs /P scn 0 0 200 200 re f"),
+                                             PageObject::form("/Resources << " + resources + ">>", "/Pattern cs /P scn 0 0 200 200 re f"),
+                                             Helper::createType3Font("10 0 R", resources),
+                                             PageObject::stream("", "1 0 d0 /Pattern cs /P scn 0 0 1 1 re f") };
+    auto addCycle = [&](const char* name, const QByteArray& content, const QByteArray& pageContent, int patternCount)
+    {
+        std::vector<PageObject> objects = { PageObject::tiling(200, "/PaintType 1 /Resources << " + resources + ">>", cell + content) };
+        objects.insert(objects.end(), others.cbegin(), others.cend());
+        QTest::newRow(name) << TestPage{ resources, pageContent, objects } << patternCount;
+    };
+    const QByteArray fill = "/Pattern cs /P scn 0 0 200 200 re f";
+    addCycle("fill", fill, fill, 1);
+    addCycle("stroke", "/Pattern CS /P SCN 40 w 0 100 m 200 100 l S", fill, 1);
+    addCycle("painted by a stroke", fill, "/Pattern CS /P SCN 400 w 0 100 m 200 100 l S", 1);
+    addCycle("stencil mask", "/Pattern cs /P scn 200 0 0 200 0 0 cm /X Do", fill, 1);
+    addCycle("stencil masks only", "/Pattern cs /P scn 200 0 0 200 0 0 cm /X Do", "/Pattern cs /P scn 200 0 0 200 0 0 cm /X Do", 1);
+    addCycle("another pattern", "/Pattern cs /Q scn 0 0 200 200 re f", fill, 2);
+    addCycle("form", "/Y Do", fill, 1);
+    addCycle("glyph", "BT /T 200 Tf (a) Tj ET", fill, 1);
+}
+
+void PageDrawingTest::tilingPatternDrawsItself()
+{
+    QFETCH(TestPage, page);
+    QFETCH(int, patternCount);
+
+    const PDFDocument document = Helper::createDocument(page);
+    Helper::Context context(&document);
+    RecordingProcessor processor(&context);
+    const QList<PDFRenderError> errors = processor.processContents();
+    QCOMPARE(int(errors.size()), 1);
+    QCOMPARE(int(processor.tilingPatterns.size()), patternCount);
+
+    const QByteArray difference = Helper::check(page, { { 50, 150, 1, 0, 0 } });
+    QVERIFY2(difference.isEmpty(), difference.constData());
+}
+
+void PageDrawingTest::tilingPatternsNestedTooDeeply()
+{
+    // Twenty patterns, each of them paints the left part of its cell and the next pattern: no cycle, but the depth is limited by 8. A pattern
+    // used twice one after another is not nested.
+    std::vector<PageObject> objects;
+    for (int i = 0; i < 20; ++i)
+    {
+        objects.push_back(PageObject::tiling(200, "/PaintType 1 /Resources << /Pattern << /N " + QByteArray::number(6 + i) + " 0 R >> >>", i < 19 ? "/Pattern cs /N scn 0 0 200 200 re f" : "0 0 200 200 re f"));
+    }
+    const PDFDocument document = Helper::createDocument({ "/Pattern << /P 5 0 R /Q 23 0 R >>", "/Pattern cs /P scn 0 0 200 200 re f /Q scn 0 0 200 200 re f 0 0 200 200 re f", objects });
+    Helper::Context context(&document);
+    RecordingProcessor processor(&context);
+    const QList<PDFRenderError> errors = processor.processContents();
+    QCOMPARE(int(errors.size()), 1);
+    // Eight of the first chain, and twice the last two patterns
+    QCOMPARE(int(processor.tilingPatterns.size()), 8 + 2 * 2);
+}
+
+void PageDrawingTest::noisyStencilMask_data()
+{
+    QTest::addColumn<QByteArray>("graphicState");
+    QTest::addColumn<QByteArray>("matrix");
+    QTest::addColumn<QColor>("backdrop");
+    QTest::addColumn<QColor>("expected");
+
+    // The pattern is cyan; over yellow with Multiply it is green, with the alpha 0.5 over white it is (0.5, 1, 1). The second matrix turns the
+    // mask by 180 degrees: its first row is at the bottom from the right to the left.
+    const QByteArray matrix = "200 0 0 200 0 0 cm ";
+    QTest::newRow("opaque") << QByteArray() << matrix << QColor(Qt::white) << QColor(0, 255, 255);
+    QTest::newRow("turned") << QByteArray() << QByteArray("-200 0 0 -200 200 200 cm ") << QColor(Qt::white) << QColor(0, 255, 255);
+    QTest::newRow("alpha") << QByteArray("/F gs ") << matrix << QColor(Qt::white) << QColor(128, 255, 255);
+    QTest::newRow("blend mode") << QByteArray("/M gs ") << matrix << QColor(Qt::yellow) << QColor(0, 255, 0);
+}
+
+void PageDrawingTest::noisyStencilMask()
+{
+    QFETCH(QByteArray, graphicState);
+    QFETCH(QByteArray, matrix);
+    QFETCH(QColor, backdrop);
+    QFETCH(QColor, expected);
+
+    // 200 x 200 samples, one for each pixel of the page. The painted ones (0) are a chessboard except of the first quarter of the rows and columns,
+    // so there are 17500 runs of samples, much more than a path can have.
+    auto isPainted = [](int column, int row) { return (column + row) % 2 == 0 && !(column < 50 && row < 50); };
+    QByteArray samples;
+    for (int row = 0; row < 200; ++row)
+    {
+        for (int column = 0; column < 200; column += 8)
+        {
+            int value = 0;
+            for (int bit = 0; bit < 8; ++bit)
+            {
+                value = 2 * value + (isPainted(column + bit, row) ? 0 : 1);
+            }
+            samples += QByteArray::number(value, 16).rightJustified(2, '0');
+        }
+    }
+
+    const QByteArray backdropFill = QByteArray::number(backdrop.redF()) + " " + QByteArray::number(backdrop.greenF()) + " " + QByteArray::number(backdrop.blueF()) + " rg 0 0 200 200 re f ";
+    const PDFDocument document = Helper::createDocument({ "/ExtGState << /F << /ca 0.5 >> /M << /BM /Multiply >> >> /XObject << /X 5 0 R >> /Pattern << /P 6 0 R >>",
+                                                          backdropFill + graphicState + "/Pattern cs /P scn q " + matrix + "/X Do Q",
+                                                          { PageObject::image("/Width 200 /Height 200 /BitsPerComponent 1 /ImageMask true", samples + ">"), PageObject::tiling(100, "/PaintType 1 /Resources << >>", "0 1 1 rg 0 0 100 100 re f") } });
+    const bool isTurned = matrix.startsWith('-');
+    for (const TestEngine engine : TEST_ENGINES)
+    {
+        const QImage image = Helper::draw(document, engine);
+        int wrongPixels = 0;
+        for (int row = 0; row < 200; ++row)
+        {
+            for (int column = 0; column < 200; ++column)
+            {
+                const QColor color = isPainted(isTurned ? 199 - column : column, isTurned ? 199 - row : row) ? expected : backdrop;
+                const QRgb pixel = image.pixel(column, row);
+                wrongPixels += std::abs(qRed(pixel) - color.red()) > 3 || std::abs(qGreen(pixel) - color.green()) > 3 || std::abs(qBlue(pixel) - color.blue()) > 3;
+            }
+        }
+        QVERIFY2(wrongPixels == 0, qPrintable(QString("%1: %2 pixels").arg(Helper::getEngineName(engine)).arg(wrongPixels)));
+    }
+}
+
+void PageDrawingTest::noisyStencilMaskIsReduced()
+{
+    // A descendant, which does not compose images, gets a path of a limited size. Each square of 2 x 2 samples has three painted ones, so the
+    // mask has 10000 + 100 runs of samples, and the reduced one is painted everywhere (3 / 4 of the square is more than a half).
+    QByteArray samples;
+    for (int row = 0; row < 200; ++row)
+    {
+        samples += QByteArray(row % 2 == 0 ? "aa" : "00").repeated(25);
+    }
+    const PDFDocument document = Helper::createDocument({ "/XObject << /X 5 0 R >> /Pattern << /P 6 0 R >>", "/Pattern cs /P scn 200 0 0 200 0 0 cm /X Do",
+                                                          { PageObject::image("/Width 200 /Height 200 /BitsPerComponent 1 /ImageMask true", samples + ">"), PageObject::tiling(200, "/PaintType 1 /Resources << >>", "0 0 200 200 re f") } });
+    Helper::Context context(&document);
+    RecordingProcessor processor(&context);
+    const QList<PDFRenderError> errors = processor.processContents();
+    QVERIFY(errors.isEmpty());
+    QCOMPARE(processor.events, QStringList({ "begin pattern a1", "clip", "clip", "paint fill w1 ca1", "end pattern a1 ca1" }));
+    QCOMPARE(processor.clips.front().boundingRect(), QRectF(0, 0, 200, 200));
+    QVERIFY2(processor.clips.front().elementCount() <= 5 * 2000, qPrintable(QString::number(processor.clips.front().elementCount())));
+}
+
 void PageDrawingTest::transparencyRenderer_data()
 {
     QTest::addColumn<TestPage>("page");
@@ -1138,6 +1447,11 @@ void PageDrawingTest::transparencyRenderer_data()
     QTest::newRow("alpha 1 in a cell") << TestPage{ patterns, "/F gs /Pattern cs /P scn 0 0 200 200 re f", { mask, PageObject::tiling(100, "/PaintType 1 /Resources << " + states + ">>", "/O gs 1 0 0 rg 0 0 100 100 re f") } } << std::vector<TestColor>{ { 50, 50, 1, 0.5, 0.5 } };
     QTest::newRow("Multiply of a pattern") << TestPage{ patterns, "1 1 0 rg 0 0 200 200 re f /M gs /Pattern cs /P scn 0 0 200 200 re f", { mask, PageObject::tiling(100, "/PaintType 1 /Resources << >>", "1 0 0 rg 0 0 100 100 re f 0 1 1 rg 0 0 100 100 re f") } } << std::vector<TestColor>{ { 50, 50, 0, 1, 0 } };
     QTest::newRow("soft mask of a pattern") << TestPage{ patterns, "/G gs /Pattern cs /P scn 0 0 200 200 re f", { mask, PageObject::tiling(100, "/PaintType 1 /Resources << >>", "1 0 0 rg 0 0 100 100 re f") } } << std::vector<TestColor>{ { 50, 50, 1, 1, 1 }, { 150, 50, 1, 0, 0 } };
+
+    // 8.5.4: a clip without an area, and two clips, which do not overlap, leave nothing
+    QTest::newRow("clip without an area") << TestPage{ "", "q 50 50 100 0 re W n 1 0 0 rg 0 0 200 200 re f Q 0 0 1 rg 0 0 50 50 re f", {} } << std::vector<TestColor>{ { 100, 100, 1, 1, 1 }, { 100, 50, 1, 1, 1 }, { 25, 25, 0, 0, 1 } };
+    QTest::newRow("clip without an area inside of a clip") << TestPage{ "", "50 50 100 100 re W n 100 100 m W n 1 0 0 rg 0 0 200 200 re f", {} } << std::vector<TestColor>{ { 100, 100, 1, 1, 1 }, { 25, 25, 1, 1, 1 } };
+    QTest::newRow("clips, which do not overlap") << TestPage{ "", "0 0 50 50 re W n 100 100 50 50 re W n 1 0 0 rg 0 0 200 200 re f", {} } << std::vector<TestColor>{ { 25, 25, 1, 1, 1 }, { 125, 125, 1, 1, 1 }, { 75, 75, 1, 1, 1 } };
 
     // Item 123 of SECURITY_TODO.md: the space Pattern has no components
     QTest::newRow("group in the Pattern space") << TestPage{ "/XObject << /X 5 0 R >>", "/X Do", { PageObject::form("/Group << /S /Transparency /I true /CS /Pattern >>", "1 0 0 rg 50 50 100 100 re f") } } << std::vector<TestColor>{ { 100, 100, 1, 0, 0 } };
@@ -1241,6 +1555,99 @@ void PageDrawingTest::blendEngineManyClips()
     }
 }
 
+void PageDrawingTest::blendEngineManyObjectsUnderClip()
+{
+    // More objects than are drawn synchronously under one clip (256): the threads have to finish them, before the clip is applied. Red over black, the
+    // hexagon of the clip is 23400 (coveredArea).
+    const PDFDocument document = Helper::createDocument({ "", "q " + QByteArray(Helper::HEXAGON_CLIP) + QByteArray("0 g 0 0 200 200 re f 1 0 0 rg 0 0 200 200 re f ").repeated(300) + "Q", {} });
+    for (const TestEngine engine : { TestEngine::Blend2D, TestEngine::Blend2DThreads })
+    {
+        const QImage image = Helper::draw(document, engine);
+        const double ink = Helper::getInk(image, QRect(0, 0, 200, 200));
+        QVERIFY2(std::abs(ink - 23400.0) <= 20.0, qPrintable(QString::number(ink)));
+        const QByteArray difference = Helper::compare(image, { { 100, 100, 1, 0, 0 }, { 5, 5, 1, 1, 1 }, { 195, 195, 1, 1, 1 } });
+        QVERIFY2(difference.isEmpty(), difference.constData());
+    }
+}
+
+void PageDrawingTest::blendEngineClipOfAnotherParent()
+{
+    // The same triangle (the lower left half of the page) inside of two different clips: the left half, then the lower one. Each clip has two
+    // objects, so it cannot be replaced by a filled shape.
+    const QByteArray triangle = "0 0 m 200 0 l 0 200 l h W n ";
+    const QByteArray content = "q 0 0 m 100 0 l 99 100 l 100 200 l 0 200 l h W n q " + triangle + "1 0 0 rg 0 0 200 200 re f 0 0 200 200 re f Q Q "
+                               "q 0 0 m 200 0 l 200 20 l 100 19 l 0 20 l h W n q " + triangle + "0 0 1 rg 0 0 200 200 re f 0 0 200 200 re f Q Q";
+    const QByteArray difference = Helper::check({ "", content, {} }, { { 50, 100, 1, 0, 0 }, { 120, 60, 1, 1, 1 }, { 50, 10, 0, 0, 1 }, { 150, 10, 0, 0, 1 }, { 195, 15, 1, 1, 1 } });
+    QVERIFY2(difference.isEmpty(), difference.constData());
+}
+
+void PageDrawingTest::blendEngineMiterUnderClip()
+{
+    // The half of the angle at (90, 100) has the tangent 5 / 80, so the miter of the line of the width 10 ends 5 / sin(3.58) = 80 to the right of
+    // it. The clip has the columns up to 120 and the lowest rows of the whole page, so the end of the miter is outside of it.
+    const QByteArray content = "q 0 0 m 200 0 l 200 20 l 120 20 l 120 200 l 0 200 l h W n 1 0 0 RG 10 w 20 M 10 95 m 90 100 l 10 105 l S Q";
+    const QByteArray difference = Helper::check({ "", content, {} }, { { 90, 100, 1, 0, 0 }, { 110, 100, 1, 0, 0 }, { 135, 100, 1, 1, 1 }, { 150, 100, 1, 1, 1 } });
+    QVERIFY2(difference.isEmpty(), difference.constData());
+}
+
+void PageDrawingTest::blendEngineOpacityUnderClip()
+{
+    // The opacity and the composition mode are set before the clip, and they hold for the objects under it: red with the opacity 0.5 over
+    // white is (1, 0.5, 0.5)
+    for (const bool isMultithreaded : { false, true })
+    {
+        QImage image(200, 200, QImage::Format_ARGB32_Premultiplied);
+        {
+            PDFBLPaintDevice device(image, isMultithreaded);
+            QPainter painter(&device);
+            painter.fillRect(QRect(0, 0, 200, 200), Qt::white);
+            painter.setOpacity(0.5);
+            QPainterPath clip;
+            clip.addEllipse(QRectF(50, 50, 100, 100));
+            painter.setClipPath(clip);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(Qt::red);
+            painter.drawRect(QRectF(0, 0, 200, 200));
+        }
+        const QByteArray difference = Helper::compare(image, { { 100, 100, 1, 0.5, 0.5 }, { 10, 10, 1, 1, 1 } });
+        QVERIFY2(difference.isEmpty(), difference.constData());
+    }
+}
+
+void PageDrawingTest::vectorDeviceKeepsWidth()
+{
+    // A picture keeps the lines and the areas as they are, it can be drawn in any size later. In the scale 100 the width 0.02 is two pixels; widened
+    // to the minimal width of the picture 0.1 it would be ten pixels.
+    QVERIFY(!PDFPainterHelper::isPixelDevice(nullptr));
+    QPicture picture;
+    QVERIFY(!PDFPainterHelper::isPixelDevice(&picture));
+    {
+        QPainter painter(&picture);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QPainterPath line;
+        line.moveTo(0.2, 0.5);
+        line.lineTo(1.8, 0.5);
+        QPen pen(Qt::black, 0.02);
+        pen.setCapStyle(Qt::FlatCap);
+        PDFPainterHelper::drawPath(&painter, line, pen, Qt::NoBrush, false, 0.0);
+        QPainterPath area;
+        area.addRect(QRectF(0.2, 1.0, 1.6, 0.02));
+        PDFPainterHelper::drawPath(&painter, area, Qt::NoPen, Qt::black, false, 0.0);
+    }
+
+    QImage image(200, 200, QImage::Format_ARGB32_Premultiplied);
+    QVERIFY(PDFPainterHelper::isPixelDevice(&image));
+    image.fill(Qt::white);
+    {
+        QPainter painter(&image);
+        painter.scale(100, 100);
+        painter.drawPicture(0, 0, picture);
+    }
+    // Two shapes 160 x 2
+    const double ink = Helper::getInk(image, image.rect());
+    QVERIFY2(std::abs(ink - 640.0) <= 10.0, qPrintable(QString::number(ink)));
+}
+
 void PageDrawingTest::penWidth_data()
 {
     QTest::addColumn<QTransform>("matrix");
@@ -1248,19 +1655,19 @@ void PageDrawingTest::penWidth_data()
     QTest::addColumn<double>("minorAxis");
     QTest::addColumn<double>("majorAxis");
 
-    // Axes of the pen in pixels: those of the ellipse, to which the matrix maps the circle of the line width; an axis shorter than one
-    // pixel is one pixel long. A rotation does not change them.
+    // Axes of the pen in pixels: those of the ellipse, to which the matrix maps the circle of the line width; an axis shorter than
+    // 0.1 is 0.1 long, those of the line width 0 are 1. A rotation does not change them.
     const QTransform rotation = QTransform().rotate(30.0);
     QTest::newRow("wide") << QTransform::fromScale(2, 2) << 3.0 << 6.0 << 6.0;
-    QTest::newRow("thin") << QTransform::fromScale(2, 2) << 0.1 << 1.0 << 1.0;
+    QTest::newRow("thin") << QTransform::fromScale(2, 2) << 0.01 << 0.1 << 0.1;
     QTest::newRow("zero") << QTransform::fromScale(5, 5) << 0.0 << 1.0 << 1.0;
     QTest::newRow("zero, two scales") << QTransform::fromScale(5, 50) << 0.0 << 1.0 << 1.0;
-    QTest::newRow("exactly one pixel") << QTransform::fromScale(0.5, 0.5) << 2.0 << 1.0 << 1.0;
+    QTest::newRow("exactly the minimal width") << QTransform::fromScale(0.5, 0.5) << 0.2 << 0.1 << 0.1;
     QTest::newRow("two scales") << QTransform::fromScale(2, 5) << 1.0 << 2.0 << 5.0;
-    QTest::newRow("one thin axis") << QTransform::fromScale(0.1, 5) << 2.0 << 1.0 << 10.0;
-    QTest::newRow("one thin axis, rotated") << rotation * QTransform::fromScale(0.1, 5) * rotation << 2.0 << 1.0 << 10.0;
-    QTest::newRow("one thin axis, mirrored") << rotation * QTransform::fromScale(0.1, -5) * rotation << 2.0 << 1.0 << 10.0;
-    QTest::newRow("both axes thin") << rotation * QTransform::fromScale(0.1, 0.2) << 2.0 << 1.0 << 1.0;
+    QTest::newRow("one thin axis") << QTransform::fromScale(0.01, 5) << 2.0 << 0.1 << 10.0;
+    QTest::newRow("one thin axis, rotated") << rotation * QTransform::fromScale(0.01, 5) * rotation << 2.0 << 0.1 << 10.0;
+    QTest::newRow("one thin axis, mirrored") << rotation * QTransform::fromScale(0.01, -5) * rotation << 2.0 << 0.1 << 10.0;
+    QTest::newRow("both axes thin") << rotation * QTransform::fromScale(0.01, 0.02) << 2.0 << 0.1 << 0.1;
 }
 
 void PageDrawingTest::penWidth()
@@ -1394,6 +1801,60 @@ void PageDrawingTest::dashes()
     }
 }
 
+void PageDrawingTest::dashesOnCurve()
+{
+    // The lengths of the dashes are measured along the curve in the user space: a half of a circle with the radius 100 has the length 314.16, so the
+    // pattern [10 10] has 16 dashes, and each of them is an arc of 10 units, whatever the scale of the device is. (The Bezier curves of
+    // a circle have an error under 0.03 %.)
+    QPainterPath path;
+    path.moveTo(100, 0);
+    path.arcTo(QRectF(-100, -100, 200, 200), 0, 180);
+    QVERIFY(path.elementAt(1).isCurveTo());
+
+    for (const double scale : { 0.5, 1.0, 7.0 })
+    {
+        QPen pen(Qt::black, 2.0);
+        pen.setDashPattern({ 5, 5 });
+        const PDFDeviceGeometry::Stroke stroke = PDFDeviceGeometry(QTransform::fromScale(scale, scale)).getStroke(path, pen);
+        const QList<QPolygonF> dashes = stroke.path.toSubpathPolygons();
+        QCOMPARE(int(dashes.size()), 16);
+        for (int i = 0; i < 15; ++i)
+        {
+            // Angles of the ends of the dash in the units of the length of the arc
+            const double begin = 100.0 * std::atan2(-dashes[i].front().y(), dashes[i].front().x());
+            const double end = 100.0 * std::atan2(-dashes[i].back().y(), dashes[i].back().x());
+            QVERIFY2(std::abs(begin - 20.0 * i) < 0.5 && std::abs(end - 20.0 * i - 10.0) < 0.5, qPrintable(QString("%1: %2 - %3").arg(i).arg(begin).arg(end)));
+        }
+    }
+}
+
+void PageDrawingTest::dashCountIsLimited()
+{
+    // The limit of 100000 dashes is one for the whole path: each of the lines below has 50000 items of the pattern, so two of them are dashed and three
+    // of them are solid
+    for (const int lineCount : { 2, 3 })
+    {
+        QPainterPath path;
+        for (int i = 0; i < lineCount; ++i)
+        {
+            path.moveTo(0, 10 * i);
+            path.lineTo(499.9, 10 * i);
+        }
+        QPen pen(Qt::black, 1.0);
+        pen.setDashPattern({ 0.01, 0.01 });
+        const PDFDeviceGeometry::Stroke stroke = PDFDeviceGeometry(QTransform()).getStroke(path, pen);
+        if (lineCount == 2)
+        {
+            QVERIFY2(std::abs(stroke.path.elementCount() - 100000) < 100, qPrintable(QString::number(stroke.path.elementCount())));
+        }
+        else
+        {
+            QCOMPARE(stroke.path, path);
+        }
+        QCOMPARE(stroke.pen.style(), Qt::SolidLine);
+    }
+}
+
 void PageDrawingTest::thinAreas_data()
 {
     QTest::addColumn<QByteArray>("rectangles");
@@ -1403,15 +1864,15 @@ void PageDrawingTest::thinAreas_data()
     QTest::addColumn<QRectF>("thinRect");
 
     // Rectangles "x y w h", the number of those left in the path, and the bounding rectangle of the widened ones, everything in the user
-    // space: the width of one pixel is 1 / scale, the center stays
+    // space: the minimal width is 0.1 / scale, for a rectangle without an area 0.25 / scale, the center stays
     QTest::newRow("wide") << QByteArray("0 0 10 10") << true << 1.0 << 1 << QRectF();
-    QTest::newRow("exactly one pixel") << QByteArray("0 0 10 0.5") << true << 2.0 << 1 << QRectF();
-    QTest::newRow("thin") << QByteArray("0 0 10 0.2") << true << 2.0 << 0 << QRectF(0, -0.15, 10, 0.5);
-    QTest::newRow("thin in both directions") << QByteArray("0 0 0.2 0.1") << true << 2.0 << 0 << QRectF(-0.15, -0.2, 0.5, 0.5);
-    QTest::newRow("thin beside a wide one") << QByteArray("0 0 10 10 0 20 10 0") << false << 1.0 << 1 << QRectF(0, 19.5, 10, 1);
-    QTest::newRow("hole of the even-odd rule") << QByteArray("0 0 10 10 2 5 5 0.2") << false << 1.0 << 2 << QRectF();
-    QTest::newRow("inside of a hole") << QByteArray("0 0 10 10 2 2 6 6 3 5 4 0.2") << false << 1.0 << 2 << QRectF(3, 4.6, 4, 1);
-    QTest::newRow("inside, nonzero rule") << QByteArray("0 0 10 10 2 5 5 0.2") << true << 1.0 << 2 << QRectF();
+    QTest::newRow("a little over the minimal width") << QByteArray("0 0 10 0.051") << true << 2.0 << 1 << QRectF();
+    QTest::newRow("thin") << QByteArray("0 0 10 0.02") << true << 2.0 << 0 << QRectF(0, -0.015, 10, 0.05);
+    QTest::newRow("thin in both directions") << QByteArray("0 0 0.02 0.01") << true << 2.0 << 0 << QRectF(-0.015, -0.02, 0.05, 0.05);
+    QTest::newRow("without an area beside a wide one") << QByteArray("0 0 10 10 0 20 10 0") << false << 1.0 << 1 << QRectF(0, 19.875, 10, 0.25);
+    QTest::newRow("hole of the even-odd rule") << QByteArray("0 0 10 10 2 5 5 0.02") << false << 1.0 << 2 << QRectF();
+    QTest::newRow("inside of a hole") << QByteArray("0 0 10 10 2 2 6 6 3 5 4 0.02") << false << 1.0 << 2 << QRectF(3, 4.96, 4, 0.1);
+    QTest::newRow("inside, nonzero rule") << QByteArray("0 0 10 10 2 5 5 0.02") << true << 1.0 << 2 << QRectF();
 }
 
 void PageDrawingTest::thinAreas()

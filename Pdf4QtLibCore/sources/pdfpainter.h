@@ -92,6 +92,12 @@ protected:
     /// Returns, if feature is turned on
     bool hasFeature(PDFRenderer::Feature feature) const { return m_features.testFlag(feature); }
 
+    /// Multiplies the image by a stencil mask
+    /// \param image Image (QImage::Format_ARGB32_Premultiplied)
+    /// \param mask Mask (QImage::Format_Alpha8)
+    /// \param matrix Matrix of the unit square of the mask (its first row is at the top) to the image
+    static void applyStencilMask(QImage* image, const QImage& mask, const QTransform& matrix);
+
 private:
     /// Returns current pen (implementation)
     QPen getCurrentPenImpl() const;
@@ -172,6 +178,7 @@ protected:
     virtual void setWorldMatrix(const QTransform& matrix) override;
     virtual void setCompositionMode(QPainter::CompositionMode mode) override;
     virtual bool performTextCharacterDrawing(const PDFRealTextDrawInfo& info) override;
+    virtual bool performPatternStencilMaskPainting(const QImage& mask) override;
 
 private:
     QPainter* m_painter;
@@ -269,7 +276,7 @@ public:
     void addSetWorldMatrix(const QTransform& matrix);
     void addSetCompositionMode(QPainter::CompositionMode compositionMode);
 
-    /// Optimizes page memory allocation to contain less space
+    /// Optimizes the drawing of the page (\p mergeClips) and its memory allocation to contain less space
     void optimize();
 
     /// Converts all colors
@@ -348,6 +355,11 @@ public:
                                                  PDFReal epsilon) const;
 
 private:
+    /// A clip, under which only one object is painted - an area filled by a color, which covers the whole clip, or has
+    /// the same shape - is replaced by the filled shape of the clip. No engine then clips by a path there, and the edge
+    /// is smoothed only once. Rectangles are left out, the engines clip by them fast.
+    void mergeClips();
+
     struct PathPaintData
     {
         inline PathPaintData() = default;
@@ -457,12 +469,24 @@ protected:
     virtual void performRestoreGraphicState(ProcessOrder order) override;
     virtual void setWorldMatrix(const QTransform& matrix) override;
     virtual void setCompositionMode(QPainter::CompositionMode mode) override;
+    virtual bool performPatternStencilMaskPainting(const QImage& mask) override;
 
-    /// The page is compiled before its zoom is known: the thinnest line painted by a pattern is a half of a point
-    virtual PDFReal getMinimumPatternStrokeWidth() const override { return 0.5; }
+    /// The page is compiled before its zoom is known, a pixel is a half of a point for the shapes painted by a pattern
+    virtual PDFReal getPixelSize() const override { return 0.5; }
 
 private:
+    /// The image of a pattern under a stencil mask has whole multiples of the size of the mask up to this size of its
+    /// longer side, so the pattern is not coarser than the mask
+    static constexpr int MINIMUM_PATTERN_IMAGE_SIZE = 1024;
+
+    /// Most pixels of this image; it is smaller than a larger mask
+    static constexpr PDFReal MAXIMUM_PATTERN_IMAGE_PIXELS = 16.0 * 1024.0 * 1024.0;
+
+    /// Most pixels of all these images of one page (a hostile document paints a small mask many times)
+    static constexpr PDFReal MAXIMUM_PATTERN_IMAGE_TOTAL_PIXELS = 128.0 * 1024.0 * 1024.0;
+
     PDFPrecompiledPage* m_precompiledPage;
+    PDFReal m_patternImagePixels = 0.0;     ///< Pixels of the images of patterns under stencil masks so far
 };
 
 }   // namespace pdf
