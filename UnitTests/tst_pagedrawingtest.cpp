@@ -54,6 +54,7 @@
 #include "truetypetestfonts.h"
 
 #include <QColor>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QImage>
 #include <QPainter>
@@ -64,6 +65,7 @@
 
 #include <cmath>
 #include <functional>
+#include <random>
 #include <vector>
 
 using namespace pdf;
@@ -502,6 +504,9 @@ private slots:
     // Areas of thin lines, thin shapes and clips
     void coveredArea_data();
     void coveredArea();
+    void wideLines_data();
+    void wideLines();
+    void wideLineOnVectorDevice();
     void smallTextIsNotWidened();
     void strokeOfFilledText();
     void thinPatternAreas_data();
@@ -542,6 +547,13 @@ private slots:
     // Only the visible cells of a tiling pattern are painted, the picture is the same
     void visibleTilingCellsPicture_data();
     void visibleTilingCellsPicture();
+    void hostileNumbers_data();
+    void hostileNumbers();
+    void randomPages_data();
+    void randomPages();
+    void manyDashesAndSubpaths();
+    void noiseIsAveragedOnCompiledPage_data();
+    void noiseIsAveragedOnCompiledPage();
     void magnifiedStencilMaskOfPattern_data();
     void magnifiedStencilMaskOfPattern();
 
@@ -589,6 +601,8 @@ private slots:
 
 private:
     static void addAlphaRows();
+    static TestPage createHostilePage(const QByteArray& content);
+    static QByteArray drawHostilePage(const QByteArray& content);
     static void addColorRows();
     static void addLineRows();
     static void addClipRows();
@@ -914,6 +928,11 @@ void PageDrawingTest::coveredArea_data()
 
     // The area of the hexagon: the rectangle 180 x 80 and two triangles of the base 180 and the height 50
     QTest::newRow("clip by a hexagon") << QByteArray("100 10 m 190 60 l 190 140 l 100 190 l 10 140 l 10 60 l h W n 0 0 200 200 re f") << 200 << 14400.0 + 9000.0 << 25.0;
+    // A thin clip has its own coverage also inside of another clip, whose sides it touches, and it does not paint beside itself
+    QTest::newRow("thin clip inside of a clip with the same sides") << QByteArray("50 20 100 160 re W n 50 100 100 0.5 re W n 0 0 200 200 re f") << 200 << 50.0 << 1.0;
+    QTest::newRow("thin column inside of a clip with the same sides") << QByteArray("50 20 100 160 re W n 100 20 0.5 160 re W n 0 0 200 200 re f") << 200 << 80.0 << 1.6;
+    QTest::newRow("thin clip and 200 objects") << QByteArray("100 50 1 100 re W n ") + QByteArray("0 0 200 200 re f ").repeated(200) << 200 << 100.0 << 0.0;
+    QTest::newRow("thin clip outside of the page and 200 objects") << QByteArray("300 50 1 100 re W n ") + QByteArray("0 0 200 200 re f ").repeated(200) << 200 << 0.0 << 0.0;
     QTest::newRow("clip by a hexagon and a rectangle") << QByteArray("100 10 m 190 60 l 190 140 l 100 190 l 10 140 l 10 60 l h W n 0 0 100 200 re W n 0 0 200 200 re f") << 200 << 11700.0 << 15.0;
 }
 
@@ -938,6 +957,102 @@ void PageDrawingTest::coveredArea()
         }
         QVERIFY2(std::abs(ink - area) <= tolerance, qPrintable(QString("%1: the area is %2, expected %3").arg(Helper::getEngineName(engine)).arg(ink).arg(area)));
     }
+}
+
+void PageDrawingTest::wideLines_data()
+{
+    QTest::addColumn<QByteArray>("content");
+    QTest::addColumn<double>("area");
+    QTest::addColumn<double>("tolerance");
+    QTest::addColumn<std::vector<TestColor>>("colors");
+
+    // 8.4.3.2: the line width is a length of the user space, so under the matrix 0.001 the width 40000 is 40 pixels. All the expected values
+    // are of the page: the line from 20 to 180 is the rectangle 160 x 40 around y = 100.
+    const QByteArray matrix = "0.001 0 0 0.001 0 0 cm ";
+    const QByteArray line = "20000 100000 m 180000 100000 l S";
+    const std::vector<TestColor> wholeLine = { { 25, 85, 0, 0, 0 }, { 100, 115, 0, 0, 0 }, { 175, 85, 0, 0, 0 }, { 100, 75, 1, 1, 1 }, { 100, 125, 1, 1, 1 }, { 10, 100, 1, 1, 1 } };
+    QTest::newRow("line") << matrix + "40000 w " + line << 160.0 * 40.0 << 2.5 << wholeLine;
+    QTest::newRow("largest width of a pen") << matrix + "32767 w " + line << 160.0 * 32.767 << 5.0 << std::vector<TestColor>{ { 100, 86, 0, 0, 0 }, { 100, 114, 0, 0, 0 }, { 100, 80, 1, 1, 1 } };
+    QTest::newRow("first larger width") << matrix + "32768 w " + line << 160.0 * 32.768 << 5.0 << std::vector<TestColor>{ { 100, 86, 0, 0, 0 }, { 100, 114, 0, 0, 0 }, { 100, 80, 1, 1, 1 } };
+    QTest::newRow("matrix 0.00001") << QByteArray("0.00001 0 0 0.00001 0 0 cm 4000000 w 2000000 10000000 m 18000000 10000000 l S") << 160.0 * 40.0 << 2.5 << wholeLine;
+    // The pen is an ellipse 400 x 40, a horizontal line has the thickness 40
+    QTest::newRow("matrix of two scales") << QByteArray("0.01 0 0 0.001 0 0 cm 40000 w 2000 100000 m 18000 100000 l S") << 160.0 * 40.0 << 2.5 << wholeLine;
+    QTest::newRow("line after it") << "q " + matrix + "40000 w " + line + " Q 2 w 20 20 m 180 20 l S" << 160.0 * 42.0 << 2.5 << wholeLine;
+
+    // 8.4.3.6: the dashes are lengths of the user space too. The phase 40 is the beginning of the gap 20 - 60, then the dash 60 - 100.
+    const std::vector<TestColor> dashes = { { 40, 100, 1, 1, 1 }, { 80, 85, 0, 0, 0 }, { 120, 100, 1, 1, 1 }, { 160, 115, 0, 0, 0 } };
+    QTest::newRow("dashes") << matrix + "40000 w [40000 40000] 40000 d " + line << 80.0 * 40.0 << 2.5 << dashes;
+    QTest::newRow("phase of many periods") << matrix + "40000 w [40000 40000] 80000040000 d " + line << 80.0 * 40.0 << 2.5 << dashes;
+    QTest::newRow("dashes much shorter than the width") << matrix + "40000 w [2000 2000] 0 d " + line << 80.0 * 40.0 << 2.5 << std::vector<TestColor>{ { 20.5, 85, 0, 0, 0 }, { 23.5, 85, 1, 1, 1 } };
+    // The line is 0.08 wide, so it is widened to 0.1
+    QTest::newRow("dashes of a thin line") << QByteArray("0.000002 0 0 0.000002 0 0 cm 40000 w [20000000 20000000] 0 d 10000000 50250000 m 90000000 50250000 l S") << 80.0 * 0.1 << 1.3 << std::vector<TestColor>();
+
+    // 8.4.3.3, 8.5.3.2: a point with round caps is a circle of the radius 20 (a line of 0.01 of its width stands for the point: 0.4 x 40 more)
+    QTest::newRow("point with round caps") << matrix + "40000 w 1 J 100000 100000 m 100000 100000 l S" << 400.0 * 3.14159265 << 16.0 << std::vector<TestColor>{ { 100, 118, 0, 0, 0 }, { 116, 116, 1, 1, 1 } };
+
+    // 8.4.3.5: a right angle in (60, 60) has the miter length sqrt(2) of the width, its corner is (40, 40); a bevel ends at the line from (40, 60) to
+    // (60, 40), half of the square 20 x 20 is missing. The line has 2 x 80 x 40, the common part 20 x 20 and the corner 20 x 20.
+    const QByteArray corner = "60000 140000 m 60000 60000 l 140000 60000 l S";
+    const double cornerArea = 2.0 * 80.0 * 40.0 - 20.0 * 20.0 + 20.0 * 20.0;
+    QTest::newRow("miter join") << matrix + "40000 w 10 M " + corner << cornerArea << 2.5 << std::vector<TestColor>{ { 43, 43, 0, 0, 0 } };
+    QTest::newRow("miter join of a huge limit") << matrix + "40000 w 1000000000 M " + corner << cornerArea << 2.5 << std::vector<TestColor>{ { 43, 43, 0, 0, 0 } };
+    QTest::newRow("miter join over the limit") << matrix + "40000 w 1.4 M " + corner << cornerArea - 200.0 << 2.5 << std::vector<TestColor>{ { 43, 43, 1, 1, 1 }, { 53, 53, 0, 0, 0 } };
+
+    // A square from 60 to 140: with the line it is a square from 40 to 160
+    QTest::newRow("filled and stroked") << matrix + "40000 w 60000 60000 80000 80000 re B" << 120.0 * 120.0 << 2.5 << std::vector<TestColor>{ { 45, 45, 0, 0, 0 }, { 100, 100, 0, 0, 0 } };
+    QTest::newRow("stroked by a pattern") << matrix + "/Pattern CS /P SCN 40000 w " + line << 160.0 * 40.0 << 2.5 << wholeLine;
+    // The glyph "B" is the square from 60 to 180 in the size 200, the hole of its stroke is from 80 to 160; the page ends at 200
+    QTest::newRow("stroked text") << matrix + "40000 w BT /T 200 Tf 1000 0 0 1000 0 0 Tm 1 Tr (B) Tj ET" << 160.0 * 160.0 - 80.0 * 80.0 << 5.0 << std::vector<TestColor>{ { 45, 100, 0, 0, 0 }, { 75, 100, 0, 0, 0 }, { 120, 120, 1, 1, 1 } };
+    QTest::newRow("filled and stroked text") << matrix + "40000 w BT /T 200 Tf 1000 0 0 1000 0 0 Tm 2 Tr (B) Tj ET" << 160.0 * 160.0 << 5.0 << std::vector<TestColor>{ { 45, 100, 0, 0, 0 }, { 120, 120, 0, 0, 0 } };
+    QTest::newRow("text stroked by a pattern") << matrix + "/Pattern CS /P SCN 40000 w BT /T 200 Tf 1000 0 0 1000 0 0 Tm 1 Tr (B) Tj ET" << 160.0 * 160.0 - 80.0 * 80.0 << 5.0 << std::vector<TestColor>{ { 45, 100, 0, 0, 0 }, { 120, 120, 1, 1, 1 } };
+
+    // The minimal width 0.1 of a thin line is 50000 units of this space
+    QTest::newRow("thin line of a small matrix") << QByteArray("0.000002 0 0 0.000002 0 0 cm 1 w 10000000 50250000 m 90000000 50250000 l S") << 16.0 << 2.5 << std::vector<TestColor>();
+}
+
+void PageDrawingTest::wideLines()
+{
+    QFETCH(QByteArray, content);
+    QFETCH(double, area);
+    QFETCH(double, tolerance);
+    QFETCH(std::vector<TestColor>, colors);
+
+    std::vector<PageObject> objects = Helper::createFont(5, Helper::createOverlappingFont(), "0 ");
+    objects.push_back(PageObject::tiling(200, "/PaintType 1 /Resources << >>", "0 0 200 200 re f"));
+    const TestPage page{ "/Font << /T 5 0 R >> /Pattern << /P 8 0 R >>", content, objects };
+    const PDFDocument document = Helper::createDocument(page);
+    for (const TestEngine engine : TEST_ENGINES)
+    {
+        const QImage image = Helper::draw(document, engine);
+        const double ink = Helper::getInk(image, image.rect());
+        QVERIFY2(std::abs(ink - area) <= tolerance, qPrintable(QString("%1: the area is %2, expected %3").arg(Helper::getEngineName(engine)).arg(ink).arg(area)));
+    }
+    const QByteArray difference = Helper::check(page, colors);
+    QVERIFY2(difference.isEmpty(), difference.constData());
+}
+
+void PageDrawingTest::wideLineOnVectorDevice()
+{
+    // The compiled page drawn to a device, which keeps the lines: the line of the width 40, then a rectangle, whose matrix is not changed by it
+    const PDFDocument document = Helper::createDocument({ "", "0.001 0 0 0.001 0 0 cm 40000 w 20000 100000 m 180000 100000 l S 20000 20000 160000 10000 re f", {} });
+    Helper::Context context(&document);
+    const PDFRenderer renderer(&document, &context.fontCache, &context.iccProfileCache, &context.cms, &context.activity, PDFRenderer::getDefaultFeatures(), PDFMeshQualitySettings());
+    PDFPrecompiledPage compiledPage;
+    renderer.compile(&compiledPage, 0);
+    QPicture picture;
+    {
+        QPainter painter(&picture);
+        compiledPage.draw(&painter, context.page->getCropBox(), QTransform(), PDFRenderer::getDefaultFeatures(), 1.0);
+    }
+
+    QImage image(200, 200, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::white);
+    {
+        QPainter painter(&image);
+        painter.drawPicture(0, 0, picture);
+    }
+    const double ink = Helper::getInk(image, image.rect());
+    QVERIFY2(std::abs(ink - 160.0 * 50.0) <= 5.0, qPrintable(QString::number(ink)));
 }
 
 void PageDrawingTest::smallTextIsNotWidened()
@@ -1733,12 +1848,12 @@ void PageDrawingTest::visibleTilingCells()
 
 void PageDrawingTest::visibleTilingCellsOfHugeNumbers()
 {
-    // The matrix of the page is 10^200 (two operators cm, a real number of a document has no exponent), so the coordinates of the area overflow in the
-    // space of the pattern: they are not known, and the pattern is painted in the whole page. The third area is finite and covers the
+    // The matrix of the page is 10^200 (two operators cm, a real number of a document has no exponent), so the coordinates of the first two areas are
+    // not finite in the device: nothing is painted (PDFDeviceGeometry::Range). The third area is finite and covers the
     // part of the page from the point 0 0. The next object is painted too.
     const QByteArray scale = "1" + QByteArray(100, '0') + " 0 0 1" + QByteArray(100, '0') + " 0 0 cm ";
     const QByteArray number = "1" + QByteArray(120, '0');
-    const std::vector<std::pair<QByteArray, int>> areas = { { "0 0 " + number + " " + number, 12 * 12 }, { "-" + number + " 0 " + number + " 1", 12 * 12 }, { "0 0 1 1", 11 * 11 } };
+    const std::vector<std::pair<QByteArray, int>> areas = { { "0 0 " + number + " " + number, 0 }, { "-" + number + " 0 " + number + " 1", 0 }, { "0 0 1 1", 11 * 11 } };
     for (const auto& [path, cellCount] : areas)
     {
         const PDFDocument document = Helper::createDocument({ "/Pattern << /P 5 0 R >>", "q " + scale + scale + "/Pattern cs /P scn " + path + " re f Q 0 g 10 10 20 20 re f", { PageObject::tiling(20, "/PaintType 1 /Resources << >>", "0 0 20 20 re f") } });
@@ -1797,6 +1912,229 @@ void PageDrawingTest::visibleTilingCellsPicture()
         QVERIFY2(image == Helper::draw(forms, engine), Helper::getEngineName(engine));
     }
     QVERIFY(Helper::drawTransparency(pattern) == Helper::drawTransparency(forms));
+}
+
+TestPage PageDrawingTest::createHostilePage(const QByteArray& content)
+{
+    // A stencil mask of noise (too many runs of samples for a path), a tiling pattern, an axial shading, two graphic states and a font
+    std::mt19937 generator(1);
+    QByteArray samples;
+    for (int i = 0; i < 128 * 16; ++i)
+    {
+        samples += char(generator() & 0xFF);
+    }
+    std::vector<PageObject> objects = { PageObject::stream("/Type /XObject /Subtype /Image /Width 128 /Height 128 /BitsPerComponent 1 /ImageMask true", samples),
+                                        PageObject::stream("/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 12 12] /XStep 13 /YStep 14 /Matrix [1 0.1 -0.1 1 3 4] /Resources << >>", "0 0 6 6 re f 1 0 0 rg 8 8 3 1 re f"),
+                                        PageObject::dictionary(QByteArray("<< /PatternType 2 /Shading << ") + Helper::RED_SHADING + "/Extend [true true] >> >>") };
+    const std::vector<PageObject> font = Helper::createFont(8, Helper::createOverlappingFont(), "600 ");
+    objects.insert(objects.end(), font.begin(), font.end());
+    return TestPage{ "/XObject << /Noise 5 0 R >> /Pattern << /Tile 6 0 R /AxialShading 7 0 R >> /Font << /T 8 0 R >> /ExtGState << /H << /ca 0.5 /CA 0.7 >> /M << /BM /Multiply >> >>", content, std::move(objects) };
+}
+
+QByteArray PageDrawingTest::drawHostilePage(const QByteArray& content)
+{
+    // The next object after the content has to be right. (The state is restored, a content can leave some states open, so there is more than one Q.)
+    const PDFDocument document = Helper::createDocument(createHostilePage("q " + content + " Q"));
+    const qint64 limit = qint64(4000) * qMax(1, qEnvironmentVariableIntValue("PDF4QT_TEST_TIMEOUT_FACTOR"));
+    for (const TestEngine engine : TEST_ENGINES)
+    {
+        QElapsedTimer timer;
+        timer.start();
+        const QImage image = Helper::draw(document, engine);
+        if (image.size() != QSize(200, 200) || timer.elapsed() > limit)
+        {
+            return QByteArray(Helper::getEngineName(engine)) + ": " + QByteArray::number(timer.elapsed()) + " ms";
+        }
+    }
+    return QByteArray();
+}
+
+void PageDrawingTest::hostileNumbers_data()
+{
+    QTest::addColumn<QByteArray>("content");
+
+    // Found by a review: they crashed, or their drawing did not end. Numbers like 1e300 are written out, a real number of a document has no exponent.
+    const QByteArray n300 = "1" + QByteArray(300, '0');
+    const QByteArray n308 = "1" + QByteArray(308, '0');
+    const QByteArray n12 = "1" + QByteArray(12, '0');
+    const QByteArray n20 = "1" + QByteArray(20, '0');
+    QTest::newRow("picture of a pattern, overflow") << "/Pattern cs /Tile scn " + n308 + " 0 0 0.05 0 0 cm 100 0 0 80 67 16 cm /Noise Do";
+    QTest::newRow("mesh of zero size") << "1 -" + n12 + " 0 -0.5585 134.5674 108.605 cm 0 -0.423 0.0803 0.7091 85.5224 0.7944 cm /Pattern cs /AxialShading scn -0.0502 -1 0 -2 -" + n12 + " -7.284 cm /Noise Do";
+    QTest::newRow("clip by a clip, overflow") << "0 0 m 150 0 l 150 160 l h W n 0 0 m " + n20 + " 99.77 127.824 0 175 104.69 c 0.6875 -" + n300 + " -0.0205 " + n300 + " 109 93 cm W* n 0 0 200 200 re f";
+    QTest::newRow("stroke of a curve, overflow") << "1 -" + n300 + " -1 -2 70.848 39.0172 cm 0 0 m 84.102 19.53 -" + n12 + " 58.838 79 17.656 c S";
+    QTest::newRow("dashed curve") << "[3 2] 0 d 10 w 0 0 m " + n20 + " 50 -" + n20 + " 80 100 100 c S";
+    QTest::newRow("huge pen") << n300 + " w 10 10 m 100 100 l 50 20 l S";
+    QTest::newRow("huge miter limit") << n300 + " M 5 w 10 10 m 100 100 l 10 10.00001 l S";
+    QTest::newRow("huge text") << "BT /T " + n12 + " Tf 2 Tr (AB) Tj ET";
+    QTest::newRow("huge text matrix") << "BT /T 10 Tf " + n300 + " 0 0 " + n300 + " 0 0 Tm 6 Tr (AB) Tj ET 0 0 200 200 re f";
+    QTest::newRow("huge image") << n300 + " 0 0 " + n300 + " 0 0 cm 0 g /Noise Do";
+    QTest::newRow("huge shading") << n300 + " 0 0 " + n300 + " 0 0 cm /Pattern cs /AxialShading scn 0 0 1 1 re f";
+    QTest::newRow("huge pattern") << n300 + " 0 0 " + n300 + " 0 0 cm /Pattern cs /Tile scn 0 0 " + n12 + " 1 re f /Pattern CS /Tile SCN 1 w 0 0 m 1 1 l S";
+}
+
+void PageDrawingTest::hostileNumbers()
+{
+    QFETCH(QByteArray, content);
+    const QByteArray error = drawHostilePage(content);
+    QVERIFY2(error.isEmpty(), error.constData());
+
+    // The object after it is right
+    TestPage page = createHostilePage("q " + content + " Q 1 1 1 rg 0 0 200 200 re f 1 0 0 rg 20 20 160 160 re f");
+    const QByteArray difference = Helper::check(page, { { 100, 100, 1, 0, 0 }, { 10, 10, 1, 1, 1 } });
+    QVERIFY2(difference.isEmpty(), difference.constData());
+}
+
+void PageDrawingTest::randomPages_data()
+{
+    QTest::addColumn<int>("seed");
+    for (int i = 0; i < 20; ++i)
+    {
+        QTest::addRow("%d", i) << 1000 * i;
+    }
+}
+
+void PageDrawingTest::randomPages()
+{
+    // Twenty pages of 25 random objects in a row, each of their numbers is extreme with the probability 1 / 12. Nothing is known of their pictures: all the
+    // engines have to end soon. The generator gives the same numbers on all systems (the distributions of the library do not).
+    QFETCH(int, seed);
+
+    for (int page = 0; page < 20; ++page)
+    {
+        std::mt19937 generator(static_cast<std::mt19937::result_type>(seed + page));
+        auto random = [&generator](int count) { return int(generator() % std::mt19937::result_type(count)); };
+        auto number = [&random](double minimum, double maximum)
+        {
+            static constexpr double EXTREMES[] = { 0.0, 1e-9, 1e9, -1e12, 1e20, 1e38, -1e300, 1e308, 1e-300, 2147483648.0, -1e7 };
+            if (random(12) == 0)
+            {
+                const double value = EXTREMES[random(int(std::size(EXTREMES)))];
+                return QByteArray::number(value, 'f', std::abs(value) < 1.0 ? 310 : 1) + " ";
+            }
+            return QByteArray::number(minimum + (maximum - minimum) * random(100000) / 100000.0, 'f', 4) + " ";
+        };
+        auto numbers = [&number](int count, double minimum, double maximum)
+        {
+            QByteArray text;
+            for (int i = 0; i < count; ++i)
+            {
+                text += number(minimum, maximum);
+            }
+            return text;
+        };
+        auto path = [&]()
+        {
+            QByteArray text;
+            const int count = 1 + random(2);
+            for (int i = 0; i < count; ++i)
+            {
+                switch (random(4))
+                {
+                    case 0: text += numbers(4, 0, 190) + "re "; break;
+                    case 1: text += numbers(3, 0, 190) + number(0, 1.5) + "re "; break;
+                    case 2: text += numbers(2, 0, 200) + "m " + numbers(2, 0, 200) + "l " + numbers(2, 0, 200) + "l h "; break;
+                    default: text += numbers(2, 0, 200) + "m " + numbers(6, 0, 200) + "c " + numbers(2, 0, 200) + "l "; break;
+                }
+            }
+            return text;
+        };
+
+        QByteArray content;
+        for (int i = 0; i < 25; ++i)
+        {
+            static constexpr const char* PAINTINGS[] = { "f ", "f* ", "S ", "B ", "s ", "b* " };
+            switch (random(12))
+            {
+                case 0: content += "Q q "; break;
+                case 1: content += numbers(4, -1.2, 1.2) + numbers(2, -20, 150) + "cm "; break;
+                case 2: content += path() + (random(2) ? "W n " : "W* n "); break;
+                case 3: content += "[" + numbers(1 + random(3), 0, 10) + "] " + number(-10, 10) + "d " + QByteArray::number(random(3)) + " J " + QByteArray::number(random(3)) + " j "; break;
+                case 4: content += number(0, 8) + "w " + number(1, 10) + "M "; break;
+                case 5: content += random(2) ? "/H gs " : "/M gs "; break;
+                case 6: content += random(2) ? "/Pattern cs /Tile scn /Pattern CS /AxialShading SCN " : "/Pattern cs /AxialShading scn "; break;
+                case 7: content += numbers(3, 0, 1) + "rg " + numbers(3, 0, 1) + "RG "; break;
+                case 8: content += "BT /T " + number(1, 60) + "Tf " + numbers(2, 0, 150) + "Td " + QByteArray::number(random(8)) + " Tr (AB) Tj ET "; break;
+                case 9: content += "q " + number(20, 200) + "0 0 " + number(20, 200) + numbers(2, 0, 100) + "cm /Noise Do Q "; break;
+                default: content += path() + PAINTINGS[random(6)]; break;
+            }
+        }
+
+        const QByteArray error = drawHostilePage(content);
+        QVERIFY2(error.isEmpty(), ("page " + QByteArray::number(seed + page) + ", " + error + "\n" + content).constData());
+    }
+}
+
+void PageDrawingTest::manyDashesAndSubpaths()
+{
+    // 8.4.3.6: a dash array of 20000 lengths, whose phase is at its end, and 20000 short subpaths. The search of the phase for each subpath
+    // would be 4 x 10^8 steps in each engine. Every subpath of the length 0.1 begins 0.5 before the end of the last gap, so nothing is painted.
+    const int count = 20000;
+    const QByteArray content = "[" + QByteArray("1 ").repeated(count) + "] " + QByteArray::number(count - 1) + ".5 d 1 w " + QByteArray("10 10 m 10.1 10 l ").repeated(count) + "S";
+    const PDFDocument document = Helper::createDocument({ "", content, {} });
+    Helper::Context context(&document);
+
+    QElapsedTimer timer;
+    timer.start();
+    const QImage image = Helper::draw(document, TestEngine::Compiled);
+    const qint64 elapsed = timer.elapsed();
+    QCOMPARE(Helper::getInk(image, image.rect()), 0.0);
+    const qint64 limit = qint64(400) * qMax(1, qEnvironmentVariableIntValue("PDF4QT_TEST_TIMEOUT_FACTOR"));
+    QVERIFY2(elapsed < limit, qPrintable(QString("%1 ms").arg(elapsed)));
+}
+
+void PageDrawingTest::noiseIsAveragedOnCompiledPage_data()
+{
+    QTest::addColumn<QByteArray>("content");
+    QTest::newRow("pattern") << QByteArray("/Pattern cs /P scn 200 0 0 200 0 0 cm /X Do");
+    QTest::newRow("alpha") << QByteArray("/H gs 0 g 200 0 0 200 0 0 cm /X Do");
+}
+
+void PageDrawingTest::noiseIsAveragedOnCompiledPage()
+{
+    // A stencil mask of 1600 x 1600 samples is drawn to 200 x 200 pixels, so a pixel has 64 samples. In the left half every eighth column
+    // is painted (the first one of a pixel), in the right half all the others are. Without the averaging a pixel is painted by a
+    // few of its samples. The averages of bitonal images do not need the feature SmoothImages. The pattern has two colors, so its
+    // picture multiplied by the mask is not bitonal.
+    QFETCH(QByteArray, content);
+
+    const int size = 1600;
+    QByteArray samples;
+    for (int row = 0; row < size; ++row)
+    {
+        // 0 is painted. The rows are shifted by a sample, so the shape has too many runs for a path.
+        const uchar painted = uchar(0x80u >> (row % 8));
+        samples += QByteArray(size / 16, char(uchar(~painted))) + QByteArray(size / 16, char(painted));
+    }
+    const PDFDocument document = Helper::createDocument({ "/XObject << /X 5 0 R >> /Pattern << /P 6 0 R >> /ExtGState << /H << /ca 0.5 >> >>", content,
+                                                          { PageObject::stream("/Type /XObject /Subtype /Image /Width 1600 /Height 1600 /BitsPerComponent 1 /ImageMask true", samples), PageObject::tiling(200, "/PaintType 1 /Resources << >>", "0 0 200 200 re f 0.2 g 0 0 200 100 re f") } });
+    Helper::Context context(&document);
+    const PDFRenderer::Features features = PDFRenderer::Features(PDFRenderer::Antialiasing | PDFRenderer::TextAntialiasing);
+    const PDFRenderer renderer(&document, &context.fontCache, &context.iccProfileCache, &context.cms, &context.activity, features, PDFMeshQualitySettings());
+
+    QImage directImage(200, 200, QImage::Format_ARGB32_Premultiplied);
+    directImage.fill(Qt::white);
+    QImage compiledImage = directImage;
+    {
+        QPainter painter(&directImage);
+        renderer.render(&painter, QRectF(0, 0, 200, 200), 0);
+    }
+    PDFPrecompiledPage compiledPage;
+    renderer.compile(&compiledPage, 0);
+    {
+        QPainter painter(&compiledImage);
+        compiledPage.draw(&painter, context.page->getCropBox(), PDFRenderer::createPagePointToDevicePointMatrix(context.page, QRect(0, 0, 200, 200)), features, 1.0);
+    }
+
+    for (const QPoint& pixel : { QPoint(20, 20), QPoint(51, 130), QPoint(80, 77), QPoint(120, 20), QPoint(151, 130), QPoint(180, 77) })
+    {
+        const int direct = qGray(directImage.pixel(pixel));
+        const int compiled = qGray(compiledImage.pixel(pixel));
+        QVERIFY2(std::abs(direct - compiled) <= 6, qPrintable(QString("(%1, %2): direct %3, compiled %4").arg(pixel.x()).arg(pixel.y()).arg(direct).arg(compiled)));
+        // The pixels are neither the paper nor the ink
+        QVERIFY(compiled > 10 && compiled < 245);
+    }
+    // The dark half has more ink than the pale one
+    QVERIFY(qGray(compiledImage.pixel(150, 100)) + 60 < qGray(compiledImage.pixel(50, 100)));
 }
 
 void PageDrawingTest::magnifiedStencilMaskOfPattern_data()

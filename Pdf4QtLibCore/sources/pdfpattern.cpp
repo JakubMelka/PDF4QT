@@ -1151,6 +1151,14 @@ void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
         return;
     }
 
+    const QRectF gradientArea = m_gradient.isEmpty() ? QRectF() : m_gradient.getArea();
+    const std::array ranges = { PDFDeviceGeometry::getRange(deviceTransform.mapRect(gradientArea)), PDFDeviceGeometry::getRange(m_backgroundPath, deviceTransform),
+                                PDFDeviceGeometry::getRange(m_boundingPath, deviceTransform), PDFDeviceGeometry::getRange(m_shadingPath, deviceTransform) };
+    if (std::find(ranges.cbegin(), ranges.cend(), PDFDeviceGeometry::Range::Invalid) != ranges.cend())
+    {
+        return;
+    }
+
     std::vector<QPointF> vertices = m_vertices;
     PDFReal left = std::numeric_limits<PDFReal>::infinity();
     PDFReal top = std::numeric_limits<PDFReal>::infinity();
@@ -1159,6 +1167,10 @@ void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
     for (QPointF& vertex : vertices)
     {
         vertex = deviceTransform.map(vertex);
+        if (!std::isfinite(vertex.x()) || !std::isfinite(vertex.y()))
+        {
+            return;
+        }
         left = qMin(left, vertex.x());
         top = qMin(top, vertex.y());
         right = qMax(right, vertex.x());
@@ -1219,6 +1231,11 @@ void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
         return;
     }
     const QRect visibleRect = QRectF(QPointF(left, top), QPointF(right, bottom)).toAlignedRect();
+    if (visibleRect.isEmpty())
+    {
+        // The size is less than the precision of the coordinates
+        return;
+    }
 
     // Printers and PDF files have such a resolution, that it is useless
     // for smooth colors, and the picture would be huge.

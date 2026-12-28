@@ -136,11 +136,13 @@ private Q_SLOTS:
     void imagePixelsAreFilled_data();
     void imagePixelsAreFilled();
     void imageMaskPixelsAreTransparent();
+    void alphaOfImageIsKept();
     void imageInsideAreaIsDropped();
     void shadingMeshIsRedacted_data();
     void shadingMeshIsRedacted();
     void openStrokeStaysOpen();
     void strokeCrossingAreaIsCut();
+    void wideStrokeOfSmallMatrixIsCut();
     void type3TextBecomesCurves();
     void type3SelectionHasBoxes();
     void sharedAndCyclicFormXObjects();
@@ -717,6 +719,43 @@ void RedactTest::imageMaskPixelsAreTransparent()
     QCOMPARE(QColor(pixelAt(rendered, result.document, 0, 1.0, QPointF(10, 190))), QColor(Qt::white));
 }
 
+void RedactTest::alphaOfImageIsKept()
+{
+    // An image painted with the constant alpha 0.5 (ISO 32000-2, 11.6.4.4) over a red background: outside of the area the green is
+    // mixed with the red, the pixels of the area are the opaque paper.
+    const QByteArray data = createImageData(20, 20, QColor(0, 255, 0));
+    const PDFDocument document = createPage("/H gs 200 0 0 200 0 0 cm /Im1 Do", "<< /XObject << /Im1 10 0 R >> /ExtGState << /H << /ca 0.5 >> >> >>",
+                                            { { 10, mergetest::MergeTestPdf::stream(data, "/Type /XObject /Subtype /Image /Width 20 /Height 20 /ColorSpace /DeviceRGB /BitsPerComponent 8") } });
+    PDFCMSGeneric cms;
+    PDFFontCache fontCache(DEFAULT_FONT_CACHE_LIMIT, DEFAULT_REALIZED_FONT_CACHE_LIMIT);
+    PDFICCProfileCache iccProfileCache;
+    PDFOptionalContentActivity activity(&document, OCUsage::View, nullptr);
+    PDFRenderer renderer(&document, &fontCache, &iccProfileCache, &cms, &activity, PDFRenderer::None, PDFMeshQualitySettings());
+    PDFPrecompiledPage compiledPage;
+    renderer.compile(&compiledPage, 0);
+
+    const QTransform matrix(1.0, 0.0, 0.0, -1.0, 0.0, 200.0);
+    QPainterPath area;
+    area.addRect(QRectF(50, 50, 100, 100));
+    compiledPage.redact(area, QRectF(), matrix, QColor());
+
+    QImage image(200, 200, QImage::Format_ARGB32);
+    image.fill(Qt::red);
+    {
+        QPainter painter(&image);
+        compiledPage.draw(&painter, QRectF(), matrix, PDFRenderer::None, 1.0);
+    }
+    for (const QPoint pixel : { QPoint(60, 60), QPoint(100, 100), QPoint(140, 140) })
+    {
+        QCOMPARE(QColor(image.pixel(pixel)), QColor(Qt::white));
+    }
+    for (const QPoint pixel : { QPoint(10, 10), QPoint(190, 100), QPoint(100, 190) })
+    {
+        const QColor color = image.pixelColor(pixel);
+        QVERIFY(std::abs(color.red() - 127) <= 2 && std::abs(color.green() - 128) <= 2 && color.blue() == 0);
+    }
+}
+
 void RedactTest::imageInsideAreaIsDropped()
 {
     // An image wholly inside of the area is not written at all (none of its pixels stays in the file)
@@ -815,6 +854,32 @@ void RedactTest::strokeCrossingAreaIsCut()
     for (const QPainterPath& path : painted.filledPaths)
     {
         QVERIFY(!path.intersects(QRectF(80.01, 0, 39.98, 200)));
+    }
+}
+
+void RedactTest::wideStrokeOfSmallMatrixIsCut()
+{
+    // Under the matrix 0.001 the line width 40000 is 40 points (ISO 32000-2, 8.4.3.2): the line is y 80 ... 120. The area y 110 ... 130 is
+    // beside its center line, it takes the upper quarter of the line between x 80 and 120.
+    const PDFDocument document = createPage("1 0 0 RG 0.001 0 0 0.001 0 0 cm 40000 w 0 100000 m 200000 100000 l S", "<< >>");
+    const PDFRedact::Result result = redactAreas(document, { createArea(0, QRectF(80, 110, 40, 20)) }, std::nullopt);
+
+    const QImage rendered = render(result.document, 0, 2.0);
+    for (const QPointF& point : { QPointF(40, 118), QPointF(160, 118), QPointF(100, 108), QPointF(100, 82) })
+    {
+        QCOMPARE(QColor(pixelAt(rendered, result.document, 0, 2.0, point)), QColor(Qt::red));
+    }
+    for (const QPointF& point : { QPointF(100, 112), QPointF(100, 118), QPointF(40, 122), QPointF(40, 78) })
+    {
+        QCOMPARE(QColor(pixelAt(rendered, result.document, 0, 2.0, point)), QColor(Qt::white));
+    }
+
+    const RedactTestPainted painted = collect(result.document, 0);
+    QVERIFY(painted.strokedBoxes.empty());
+    QVERIFY(!painted.filledPaths.empty());
+    for (const QPainterPath& path : painted.filledPaths)
+    {
+        QVERIFY(!path.intersects(QRectF(80.01, 110.01, 39.98, 19.98)));
     }
 }
 

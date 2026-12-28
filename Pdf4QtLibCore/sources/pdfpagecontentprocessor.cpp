@@ -1430,6 +1430,10 @@ void PDFPageContentProcessor::processPathPainting(const QPainterPath& path, bool
         return;
     }
 
+    // The coordinates have overflowed in the matrix, the place of the path is not known. No pattern is painted there, and
+    // the hook of a plain color gets the path: a painter paints nothing, a collector of shapes has to know about it.
+    auto isPathValid = [&, this]() { return PDFDeviceGeometry::getRange(path, getCurrentWorldMatrix()) != PDFDeviceGeometry::Range::Invalid; };
+
     // The fill and the stroke of one operator are one object (ISO 32000-2, 11.7.4.4)
     const bool isFillAndStroke = fill && stroke;
     if (isFillAndStroke)
@@ -1448,7 +1452,10 @@ void PDFPageContentProcessor::processPathPainting(const QPainterPath& path, bool
     {
         if (const PDFPatternColorSpace* patternColorSpace = getGraphicState()->getFillColorSpace()->asPatternColorSpace())
         {
-            processPatternPainting(patternColorSpace, path, false, !text);
+            if (isPathValid())
+            {
+                processPatternPainting(patternColorSpace, path, false, !text);
+            }
             fill = false;
         }
     }
@@ -1465,7 +1472,10 @@ void PDFPageContentProcessor::processPathPainting(const QPainterPath& path, bool
                 fill = false;
             }
 
-            processPatternPainting(patternColorSpace, path, true, !isFillAndStroke);
+            if (isPathValid())
+            {
+                processPatternPainting(patternColorSpace, path, true, !isFillAndStroke);
+            }
             stroke = false;
         }
     }
@@ -1586,15 +1596,16 @@ PDFDeviceGeometry PDFPageContentProcessor::createPatternGeometry(bool isWidened)
 QPainterPath PDFPageContentProcessor::createStrokeOutline(const QPainterPath& path, bool isWidened) const
 {
     const QPen pen = PDFPainterHelper::createPenFromState(QColor(Qt::black), getGraphicState(), 1.0);
-    return createPatternGeometry(isWidened).getStrokeOutline(path, pen);
+    return createPatternGeometry(isWidened).getStrokeOutline(path, pen, PDFPainterHelper::getPenUnit(getGraphicState()->getLineWidth()));
 }
 
 void PDFPageContentProcessor::processClipping(const QPainterPath& path)
 {
     const QRectF boundingBox = path.controlPointRect();
-    if (m_graphicState.isTransformationMatrixSingular() || path.isEmpty() || !(boundingBox.width() > 0.0) || !(boundingBox.height() > 0.0))
+    if (m_graphicState.isTransformationMatrixSingular() || path.isEmpty() || PDFDeviceGeometry::getRange(path, getCurrentWorldMatrix()) == PDFDeviceGeometry::Range::Invalid || !(boundingBox.width() > 0.0) || !(boundingBox.height() > 0.0))
     {
-        // The path has no area, so nothing is left of the clipping path (ISO 32000-2, 8.5.4)
+        // The path has no area, so nothing is left of the clipping path (ISO 32000-2, 8.5.4). The area of a path with an
+        // overflowed coordinate is not known, it hides everything too.
         m_graphicState.setClippingArea(QRectF());
         performClipEverything();
     }
@@ -4018,10 +4029,11 @@ void PDFPageContentProcessor::processStencilMaskPainting(QImage mask)
         path = createStencilMaskPath(mask);
     }
 
-    if (!path->isEmpty())
+    const PDFPatternColorSpace* patternColorSpace = m_graphicState.getFillColorSpace()->asPatternColorSpace();
+    if (patternColorSpace && !path->isEmpty())
     {
         // The mask is an image, its samples are not widened
-        processPatternPainting(m_graphicState.getFillColorSpace()->asPatternColorSpace(), *path, false, false);
+        processPatternPainting(patternColorSpace, *path, false, false);
         performFinishPathPainting();
     }
 }
@@ -4031,7 +4043,8 @@ void PDFPageContentProcessor::processStencilMaskPattern()
     // Only the visible part of the mask: the coordinates of a magnified mask can be larger than those of a painter
     const QRectF visibleArea = getCurrentWorldMatrix().inverted().mapRect(getVisibleArea());
     const QRectF area = PDFPageContentProcessorHelper::getCommonArea(QRectF(0.0, 0.0, 1.0, 1.0), visibleArea);
-    if (!area.isValid())
+    const PDFPatternColorSpace* patternColorSpace = m_graphicState.getFillColorSpace()->asPatternColorSpace();
+    if (!area.isValid() || !patternColorSpace)
     {
         return;
     }
@@ -4039,7 +4052,7 @@ void PDFPageContentProcessor::processStencilMaskPattern()
     QPainterPath path;
     path.setFillRule(Qt::WindingFill);
     path.addRect(area);
-    processPatternPainting(m_graphicState.getFillColorSpace()->asPatternColorSpace(), path, false, false);
+    processPatternPainting(patternColorSpace, path, false, false);
 }
 
 std::optional<QPainterPath> PDFPageContentProcessor::createStencilMaskPath(const QImage& mask)

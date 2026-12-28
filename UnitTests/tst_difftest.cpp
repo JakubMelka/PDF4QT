@@ -1248,10 +1248,10 @@ void DiffTest::imageHashIgnoresScanLinePadding()
     using Hash = std::array<uint8_t, 64>;
     using Hashes = std::pair<Hash, Hash>;
     const Hash noHash = { };
-    auto hashOf = [](const QImage& image)
+    auto hashOf = [](const QImage& image, PDFReal alpha = 1.0)
     {
         PDFPrecompiledPage page;
-        page.addImage(image);
+        page.addImage(image, alpha);
         const PDFPrecompiledPage::GraphicPieceInfos infos = page.calculateGraphicPieceInfos(QRectF(0, 0, 600, 800), 0.001);
         return infos.size() == 1 ? Hashes(infos.front().hash, infos.front().imageHash) : Hashes();
     };
@@ -1289,6 +1289,12 @@ void DiffTest::imageHashIgnoresScanLinePadding()
         changed.setPixel(0, 0, first.depth() == 1 ? 1 : qRgb(255, 255, 255));
         QVERIFY(hashOf(changed).second != firstHash.second);
     }
+
+    // The same pixels painted with another constant alpha are another image
+    QImage image(3, 2, QImage::Format_RGB888);
+    image.fill(Qt::red);
+    QVERIFY(hashOf(image, 0.5).second != hashOf(image).second);
+    QVERIFY(hashOf(image, 0.5) == hashOf(image, 0.5));
 }
 
 QTEST_GUILESS_MAIN(DiffTest)

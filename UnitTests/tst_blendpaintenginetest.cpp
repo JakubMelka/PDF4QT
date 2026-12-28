@@ -386,6 +386,18 @@ void BlendPaintEngineTest::addShapeRows()
     addRects("cosmetic stroke", Helper::createPen(0.0), Qt::NoBrush, 0.5, 200.0);
     QTest::newRow("rectangles, outside of the clip") << PaintFunction([](QPainter& painter) { painter.setClipRect(QRect(0, 0, 30, 30)); painter.setBrush(Qt::black); painter.drawRects(RECTS, 1); painter.drawRects(RECTS_F, 1); }) << 0.0 << 0.0;
 
+    // Shapes of 10^120 units (PDFDeviceGeometry::Range; QPainterPath refuses 10^128): the quadrant from (100, 100) and a line of the width 10 through the whole picture of 200 x 200
+    const QPolygonF largeTriangle({ QPointF(100, 100), QPointF(1e120, 100), QPointF(100, 1e120) });
+    QTest::newRow("large triangle") << PaintFunction([=](QPainter& painter) { painter.setPen(Qt::NoPen); painter.setBrush(Qt::black); painter.drawPolygon(largeTriangle); }) << 10000.0 << 1.0;
+    QTest::newRow("large rectangle") << PaintFunction([](QPainter& painter) { painter.setPen(Qt::NoPen); painter.setBrush(Qt::black); painter.drawRect(QRectF(100, 100, 1e120, 1e120)); }) << 10000.0 << 1.0;
+    QTest::newRow("large clip") << PaintFunction([=](QPainter& painter) { QPainterPath clip; clip.addPolygon(largeTriangle); clip.closeSubpath(); painter.setClipPath(clip); painter.fillRect(QRect(0, 0, 200, 200), Qt::black); }) << 10000.0 << 1.0;
+    QTest::newRow("long line") << PaintFunction([](QPainter& painter) { painter.setPen(Helper::createPen(10.0)); painter.drawLine(QLineF(-1e120, 100, 1e120, 100)); }) << 2000.0 << 1.0;
+    QTest::newRow("long path") << PaintFunction([](QPainter& painter) { QPainterPath path(QPointF(-1e120, 100)); path.lineTo(1e120, 100); painter.setPen(Helper::createPen(10.0)); painter.drawPath(path); }) << 2000.0 << 1.0;
+    QTest::newRow("long cosmetic path") << PaintFunction([](QPainter& painter) { QPainterPath path(QPointF(-1e120, 200)); path.lineTo(1e120, 200); QPen pen = Helper::createPen(10.0); pen.setCosmetic(true); painter.scale(0.5, 0.5); painter.setPen(pen); painter.drawPath(path); }) << 2000.0 << 1.0;
+
+    // The matrix overflows, so the place of the curve is not known (Blend2D does not end)
+    QTest::newRow("stroke of infinite coordinates") << PaintFunction([](QPainter& painter) { QPainterPath path; path.cubicTo(84, 20, -1e12, 59, 79, 18); painter.setTransform(QTransform(1, -1e300, -1, -2, 71, 39)); painter.setPen(Helper::createPen(1.0)); painter.drawPath(path); }) << 0.0 << 0.0;
+
     // Ellipses with the half axes 50 and 30
     const double ellipseArea = M_PI * 50.0 * 30.0;
     QTest::newRow("ellipse") << PaintFunction([](QPainter& painter) { painter.setPen(Qt::NoPen); painter.setBrush(Qt::black); painter.drawEllipse(RECTS[0]); }) << ellipseArea << 10.0;

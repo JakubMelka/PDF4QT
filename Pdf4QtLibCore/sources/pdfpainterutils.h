@@ -65,7 +65,15 @@ public:
     /// \param alignment Bubble alignment relative to the bubble position point
     static QRect drawBubble(QPainter* painter, QPoint point, QColor color, QString text, Qt::Alignment alignment);
 
-    /// Creates pen from painter graphicState (NoPen, if the stroking color is transparent - the color space /None)
+    /// QPen refuses a width of 32768 and more and keeps its old one, but a line of a content can have any width (a matrix makes
+    /// it smaller). A pen of such a width is in a larger unit, a power of two: the path is divided by it, the
+    /// matrix is multiplied by it, and the result is the same. All the other widths have the unit 1.
+    /// \param lineWidth Line width in the user space
+    /// \returns Size of the unit of the pen in the user space
+    static PDFReal getPenUnit(PDFReal lineWidth);
+
+    /// Creates pen from painter graphicState (NoPen, if the stroking color is transparent - the color space /None). Its width
+    /// is in the unit \p getPenUnit of the line width of the state.
     static QPen createPenFromState(const PDFPageContentProcessorState* graphicState, double alpha);
 
     /// Creates pen of the given color with the line parameters of the graphicState
@@ -79,12 +87,31 @@ public:
     /// writer, a printer), gets them as they are in the document.
     static bool isPixelDevice(const QPaintDevice* device);
 
-    /// Clips by the path (intersects the clip). QPainter rounds a clip, which is a rectangle, to whole pixels on an
-    /// image, so a thin one would clip everything or nothing of its row: such a rectangle is given to it as a general path.
+    /// Clips by the path (intersects the clip). QPainter rounds a clip, which is a rectangle, to whole pixels on an image, so a
+    /// thin one would clip everything or nothing of its row. Such a clip is set to whole pixels, and their common coverage
+    /// multiplies the opacity of the painter, so the clip has to be restored together with it (QPainter::restore).
+    /// A path without an area, or with an invalid number (\p PDFDeviceGeometry::Range), hides everything.
     /// \param painter Painter, its world transform maps the path to the device
     /// \param path Path
     /// \param isAntialiased Is the edge of the clip smoothed?
     static void intersectClip(QPainter* painter, const QPainterPath& path, bool isAntialiased);
+
+    /// Returns the image, whose opacity is multiplied by the constant alpha (the same image for the alpha 1.0)
+    /// \param image Image, with or without an alpha channel
+    /// \param alpha Constant alpha
+    static QImage getImageWithAlpha(const QImage& image, PDFReal alpha);
+
+    /// Returns the visible area of the painter in pixels: the device within the clip
+    static QRectF getVisibleDeviceArea(QPainter* painter);
+
+    /// Prepares an image to be drawn by the matrix of its unit square (8.9.5.1, the first row is at the top) to the
+    /// device. Only the visible part of an image magnified over the coordinates of the paint engines is left.
+    /// \param[in,out] image Image
+    /// \param[in,out] unitToUser Matrix of the unit square to the user space of the painter; of the part, when the image was cut
+    /// \param userToDevice Matrix of the user space to the device
+    /// \param visibleArea Visible area of the device
+    /// \returns false, when nothing of the image can be painted
+    static bool prepareImage(QImage* image, QTransform* unitToUser, const QTransform& userToDevice, const QRectF& visibleArea);
 
     /// Returns true, if the path is one rectangle with the sides parallel to the axes
     /// \param path Path
@@ -103,7 +130,12 @@ public:
     /// \param isText The path is a glyph (the glyphs are not widened)
     /// \param minimumFillWidth Known lower bound of the width of the subpaths in pixels
     ///        (\p PDFDeviceGeometry::getMinimumSubpathWidth), 0 = not known
-    static void drawPath(QPainter* painter, const QPainterPath& path, const QPen& pen, const QBrush& brush, bool isText, PDFReal minimumFillWidth);
+    /// \param penUnit Size of the unit of the pen in the user space (\p getPenUnit). The brush is a plain color, if it is not 1.
+    static void drawPath(QPainter* painter, const QPainterPath& path, const QPen& pen, const QBrush& brush, bool isText, PDFReal minimumFillWidth, PDFReal penUnit = 1.0);
+
+private:
+    /// Clips by a thin rectangle on an image, see \p intersectClip
+    static void intersectThinClip(QPainter* painter, const QRectF& deviceRectangle);
 };
 
 /// Geometry of the lines and of the areas on a device of pixels: the rule, that no shape disappears because
@@ -158,6 +190,39 @@ public:
     /// Width of a line of the width 0 in pixels
     static constexpr PDFReal HAIRLINE_WIDTH = 1.0;
 
+    /// Largest absolute value of a coordinate in the device, which is given to a paint engine, to a stroker or to an operation
+    /// with paths. A document can have any numbers, and a matrix can overflow: such coordinates are cast to integers there, or
+    /// their computation does not end.
+    static constexpr PDFReal MAXIMUM_COORDINATE = 1.0e9;
+
+    /// Shapes with larger coordinates are cut by the square from -LIMITED_COORDINATE to LIMITED_COORDINATE. No device is so large.
+    static constexpr PDFReal LIMITED_COORDINATE = 1048576.0;
+
+    /// What can be done with a shape. It is the only rule for the numbers of a document, all the ways of drawing have to use it.
+    enum class Range
+    {
+        Drawable,   ///< All coordinates are at most \p MAXIMUM_COORDINATE: the shape is drawn as it is (every ordinary page)
+        Large,      ///< Larger coordinates: the shape has to be cut (\p getDrawablePath, \p getStroke)
+        Invalid     ///< A coordinate is not a finite number: the shape is not painted, a clip by it hides everything
+    };
+
+    /// Range of the box in the device
+    static Range getRange(const QRectF& deviceBox);
+
+    /// Range of the path mapped to the device by the matrix. All its points are tested. The content processor does it once
+    /// for each path and clip of a content (an invalid one is not painted), the ways of drawing use only the box then.
+    static Range getRange(const QPainterPath& path, const QTransform& userToDevice);
+
+    /// Range of the path by its box. It leaves out the points, which are not numbers already in the path (a path mapped by an
+    /// overflowed matrix).
+    static Range getBoxRange(const QPainterPath& path, const QTransform& userToDevice) { return getRange(userToDevice.mapRect(path.controlPointRect())); }
+
+    /// Returns the area of the path, which can be drawn: the path itself, a path cut by the square of
+    /// \p LIMITED_COORDINATE (its curves are divided to lines), or an empty path.
+    /// \param path Path in the user space, an area with its fill rule
+    /// \param userToDevice Matrix of the user space to the device
+    static QPainterPath getDrawablePath(const QPainterPath& path, const QTransform& userToDevice);
+
     /// \param userToDevice Matrix of the user space of the paths to the device
     /// \param pixelSize Size of a pixel in units of the device, the widths above are multiplied by it
     /// \param isWidened Have the thin shapes the minimal width? If not, only a line of the width 0 has \p HAIRLINE_WIDTH.
@@ -180,7 +245,8 @@ public:
     };
 
     /// Returns the line, which strokes the path by the pen. The pen is never dashed: the dashes are the subpaths
-    /// of the center line.
+    /// of the center line. All its numbers are drawable: a line with an invalid number, or by a pen larger than
+    /// \p MAXIMUM_COORDINATE, is not painted, a longer line is cut far outside of the device.
     /// \param path Path in the user space
     /// \param pen Pen in the user space. Its dash pattern and its offset are in units of the line width as
     ///        usual, for the line width 0 in units of the user space.
@@ -188,13 +254,16 @@ public:
 
     /// Returns the area covered by the stroke of the path in the user space (nonzero rule). It is empty, if the
     /// matrix is not invertible.
-    QPainterPath getStrokeOutline(const QPainterPath& path, const QPen& pen) const;
+    /// \param path Path in the user space
+    /// \param pen Pen, see \p getStroke
+    /// \param penUnit Size of the unit of the pen in the user space (\p PDFPainterHelper::getPenUnit)
+    QPainterPath getStrokeOutline(const QPainterPath& path, const QPen& pen, PDFReal penUnit = 1.0) const;
 
     /// Returns the area of the filled path as one path with its own fill rule. It is the path itself, unless it has
     /// a thin subpath.
     QPainterPath getFillArea(const QPainterPath& path) const;
 
-    /// Returns the area of the filled path. It is not for the glyphs of a text.
+    /// Returns the area of the filled path. It is not for the glyphs of a text. The path has to be drawable (\p getDrawablePath).
     /// \param path Path in the user space
     /// \param minimumFillWidth Known lower bound of the width of the subpaths in pixels, 0 = not known
     Fill getFill(const QPainterPath& path, PDFReal minimumFillWidth = 0.0) const;
@@ -221,6 +290,9 @@ public:
     static QPointF getNearPoint(const QPointF& point);
 
 private:
+    /// Cuts the center line of the stroke, when it is too large
+    void limitStroke(Stroke* stroke) const;
+
     QTransform m_matrix;
     PDFReal m_minimumWidth;
     PDFReal m_zeroAreaWidth;

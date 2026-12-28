@@ -87,6 +87,19 @@ bool isFinite(const QRectF& rect)
            std::isfinite(rect.right()) && std::isfinite(rect.bottom());
 }
 
+/// The bounding box leaves out the points, which are not numbers
+bool isFinite(const QPainterPath& path)
+{
+    PDFReal sum = 0.0;
+    const int elementCount = path.elementCount();
+    for (int i = 0; i < elementCount; ++i)
+    {
+        const QPainterPath::Element element = path.elementAt(i);
+        sum += 0.0 * element.x + 0.0 * element.y;
+    }
+    return sum == 0.0 && isFinite(path.controlPointRect());
+}
+
 FillRule getClipperFillRule(Qt::FillRule fillRule)
 {
     return (fillRule == Qt::OddEvenFill) ? FillRule::EvenOdd : FillRule::NonZero;
@@ -210,7 +223,7 @@ QPainterPath PDFPathBoolean::uniteSubpaths(const QPainterPath& path)
 
     const QRectF boundingBox = path.controlPointRect();
     const PDFReal extent = qMax(boundingBox.width(), boundingBox.height());
-    if (!isFinite(boundingBox) || !(extent > 0.0))
+    if (!isFinite(path) || !isFinite(boundingBox) || !(extent > 0.0))
     {
         // A path with non-finite coordinates cannot be painted, a point or a line
         // has no area: nothing is covered
@@ -277,22 +290,12 @@ QPainterPath PDFPathBoolean::perform(Operation operation, const QPainterPath& pa
     const QRectF boundingBox = path.controlPointRect();
     const QRectF otherBoundingBox = otherPath.controlPointRect();
 
-    if (!isFinite(boundingBox) || !isFinite(otherBoundingBox))
+    if (!isFinite(path) || !isFinite(otherPath))
     {
-        // We cannot normalize the working space for a path with non-finite
-        // coordinates. Such path cannot be painted anyway, so just fall back
-        // to the Qt implementation instead of failing.
-        switch (operation)
-        {
-            case Operation::Intersection:
-                return path.intersected(otherPath);
-
-            case Operation::Difference:
-                return path.subtracted(otherPath);
-
-            case Operation::Union:
-                return path.united(otherPath);
-        }
+        // A path with non-finite coordinates cannot be painted: it has no area, as in
+        // uniteSubpaths. (The implementation of Qt recurses on it, until the stack
+        // overflows.)
+        return perform(operation, isFinite(path) ? path : QPainterPath(), isFinite(otherPath) ? otherPath : QPainterPath());
     }
 
     // When the paths cannot overlap at all, the result is known without
@@ -329,9 +332,10 @@ QPainterPath PDFPathBoolean::perform(Operation operation, const QPainterPath& pa
     const QRectF workSpaceBoundingBox = boundingBox.united(otherBoundingBox);
     const PDFReal extent = qMax(workSpaceBoundingBox.width(), workSpaceBoundingBox.height());
 
-    if (!(extent > 0.0))
+    if (!(extent > 0.0) || !std::isfinite(extent))
     {
-        // Both paths degenerated to a single point, so they have no area
+        // Both paths degenerated to a single point, so they have no area; or their size is
+        // not a number, though their coordinates are
         return (operation == Operation::Union) ? path : QPainterPath();
     }
 
