@@ -463,10 +463,13 @@ PDFFunction::FunctionResult PDFSampledFunction::apply(const_iterator x_1,
         // First clamp it in the function domain
         const PDFReal xClamped = clampInput(i, x);
         const PDFReal xEncoded = interpolate(xClamped, m_domain[2 * i], m_domain[2 * i + 1], m_encoder[2 * i], m_encoder[2 * i + 1]);
-        const PDFReal xClampedToSamples = qBound<PDFReal>(0, xEncoded, m_size[i]);
+
+        // The last sample has the index Size - 1 (ISO 32000-2, 7.10.2)
+        const uint32_t lastSample = m_size[i] > 0 ? m_size[i] - 1 : 0;
+        const PDFReal xClampedToSamples = qBound<PDFReal>(0, xEncoded, lastSample);
 
         uint32_t xRounded = static_cast<uint32_t>(xClampedToSamples);
-        if (xRounded == m_size[i] && m_size[i] > 1)
+        if (xRounded == lastSample && m_size[i] > 1)
         {
             // We want one value before the end (so we can use the "hypercube" algorithm)
             xRounded = m_size[i] - 2;

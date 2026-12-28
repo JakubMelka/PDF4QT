@@ -432,6 +432,7 @@ private slots:
     void jpeg2000Decode();
     void whitePoint();
     void colorSpaceTransform();
+    void colorSpaceTransformD50();
     void genericTransferFunction();
     void bradfordAdaptation();
     void genericWhitePoint();
@@ -441,6 +442,8 @@ private slots:
     void separationAll();
     void indexedImages();
     void colorKeyMask();
+    void imageOfManyBits();
+    void imageRefused();
     void imageErrors();
     void colorSpaceEquality();
 
@@ -1294,6 +1297,50 @@ void ColorsAndShadingsTest::colorSpaceTransform()
     QVERIFY2(check(transform(rgb, calRGB, { 0.5, 0.5, 0.5 }), { half, half, half }), Helper::toText(transform(rgb, calRGB, { 0.5, 0.5, 0.5 })).constData());
 }
 
+void ColorsAndShadingsTest::colorSpaceTransformD50()
+{
+    // The white point of these spaces is D50, which is the one of the profile connection space, so nothing is adapted. The white and neutral
+    // colors are the ones of the target (8.6.5.3), L* = 50 has Y = ((50 + 16) / 116)^3 (8.6.5.4).
+    PDFCMSManager manager(nullptr);
+    const PDFCMSPointer cms = Helper::createLittleCMS(&manager, PDFCMSSettings::ColorAdaptationXYZ::Bradford);
+    PDFRenderErrorReporterDummy reporter;
+
+    const PDFColorSpacePointer rgb = Helper::createColorSpace("/DeviceRGB");
+    const PDFColorSpacePointer lab = Helper::createColorSpace("[/Lab << /WhitePoint [0.9642 1.0000 0.8249] >>]");
+    const PDFColorSpacePointer calGray = Helper::createColorSpace("[/CalGray << /Gamma 2.2 /WhitePoint [0.9642 1.0000 0.8249] >>]");
+
+    // The primaries of sRGB adapted from D65 to D50 by Bradford, the rows of the matrix are X, Y, Z of R, G, B, their sum is the white point
+    const PDFColorSpacePointer calRGB = Helper::createColorSpace("[/CalRGB << /WhitePoint [0.9642 1.0000 0.8249] /Gamma [2.2 2.2 2.2] /Matrix [0.4360 0.2225 0.0139 0.3851 0.7169 0.0971 0.1431 0.0606 0.7139] >>]");
+
+    auto check = [&](const PDFColorSpacePointer& source, const PDFColorSpacePointer& target, std::vector<float> input, std::vector<double> expected, double tolerance = 0.01)
+    {
+        std::vector<float> output(target->getColorComponentCount(), -1.0f);
+        QVERIFY(PDFAbstractColorSpace::transform(source.data(), target.data(), cms.data(), RenderingIntent::RelativeColorimetric,
+                                                 PDFColorBuffer(input.data(), input.size()), PDFColorBuffer(output.data(), output.size()), &reporter));
+        QCOMPARE(output.size(), expected.size());
+        for (size_t i = 0; i < output.size(); ++i)
+        {
+            QVERIFY2(std::abs(output[i] - expected[i]) < tolerance, qPrintable(QString("component %1: %2, expected %3").arg(i).arg(output[i]).arg(expected[i])));
+        }
+    };
+
+    const double Y = std::pow(66.0 / 116.0, 3.0);
+    const double gray = Helper::toSRGB(Y);
+    const double calibrated = std::pow(Y, 1.0 / 2.2);
+    check(lab, rgb, { 100, 0, 0 }, { 1, 1, 1 });
+    check(lab, rgb, { 50, 0, 0 }, { gray, gray, gray });
+    check(calGray, rgb, { 1 }, { 1, 1, 1 });
+    check(calGray, rgb, { float(calibrated) }, { gray, gray, gray });
+    check(calRGB, rgb, { 1, 0, 0 }, { 1, 0, 0 });
+    check(calRGB, rgb, { 0, 0, 1 }, { 0, 0, 1 });
+    check(rgb, calGray, { 1, 1, 1 }, { 1 });
+    check(rgb, calGray, { float(gray), float(gray), float(gray) }, { calibrated });
+    check(rgb, calRGB, { 1, 1, 1 }, { 1, 1, 1 });
+
+    // The numbers of the matrix are rounded to 0.00005, so the linear zero can be up to about 0.00015, which is 0.00015^(1 / 2.2) = 0.018
+    check(rgb, calRGB, { 0, 1, 0 }, { 0, 1, 0 }, 0.02);
+}
+
 void ColorsAndShadingsTest::genericTransferFunction()
 {
     // The generic color management shows device colors as they are (sRGB), so colors by CIE need its transfer function. CalGray
@@ -1660,6 +1707,55 @@ void ColorsAndShadingsTest::colorKeyMask()
         const QByteArray difference = Helper::compare(Helper::createDocument("/XObject << /I 5 0 R >>", "200 0 0 200 0 0 cm /I Do", { testCase.image }),
                                                       { { 20.5, 100, testCase.first }, { 60.5, 100, white }, { 100.5, 100, white }, { 140.5, 100, white }, { 180.5, 100, testCase.last } }, 0.012);
         QVERIFY2(difference.isEmpty(), (testCase.image.left(140).simplified() + ": " + difference).constData());
+    }
+}
+
+void ColorsAndShadingsTest::imageOfManyBits()
+{
+    // 8.9.5.2: a sample of n bits is mapped linearly from 0 - (2^n - 1) to /Decode. More than 16 bits aren't allowed by Table 87, but such
+    // images are read by the same formula. The samples are 0.25 and 0.8 of the range.
+    for (const auto& [bits, decode, isInverted] : { std::tuple(24, QByteArray(), false), std::tuple(24, QByteArray(" /Decode [1 0]"), true), std::tuple(32, QByteArray(" /Decode [1 0]"), true), std::tuple(32, QByteArray(" /Decode [0 1]"), false) })
+    {
+        QByteArray samples;
+        std::vector<Helper::Point> points;
+        for (const double value : { 0.25, 0.8 })
+        {
+            const quint64 sample = quint64(std::llround(value * double((quint64(1) << bits) - 1)));
+            for (int shift = bits - 8; shift >= 0; shift -= 8)
+            {
+                samples += char((sample >> shift) & 0xFF);
+            }
+            const double gray = isInverted ? 1.0 - value : value;
+            points.push_back({ points.empty() ? 50.5 : 150.5, 100.5, { gray, gray, gray } });
+        }
+        const QByteArray image = Helper::createImage(2, 1, "/ColorSpace /DeviceGray /BitsPerComponent " + QByteArray::number(bits) + decode, samples);
+        const QByteArray difference = Helper::compare(Helper::createDocument("/XObject << /I 5 0 R >>", "200 0 0 200 0 0 cm /I Do", { image }), points, 0.005);
+        QVERIFY2(difference.isEmpty(), (QByteArray::number(bits) + decode + ": " + difference).constData());
+    }
+}
+
+void ColorsAndShadingsTest::imageRefused()
+{
+    // An image, which can't be read, isn't painted, and the rest of the page is: /SMask has to be a stream (Table 87), and an image mask has one bit per
+    // component (Table 87), but these JPEG 2000 data have colors with 8 bits.
+    QImage picture(64, 64, QImage::Format_RGB888);
+    picture.fill(QColor(204, 102, 51));
+    PDFImage::ImageEncodeOptions options;
+    options.compression = PDFImage::ImageCompression::JPEG2000;
+    const PDFStream stream = PDFImage::createStreamFromImage(picture, options);
+
+    const std::vector<QByteArray> images =
+    {
+        Helper::createImage(1, 1, "/ColorSpace /DeviceGray /BitsPerComponent 8 /SMask /None", Helper::toBytes({ 0 })),
+        Helper::createImage(1, 1, "/ColorSpace /DeviceGray /BitsPerComponent 8 /SMask << /Width 1 /Height 1 >>", Helper::toBytes({ 0 })),
+        Helper::createImage(64, 64, "/ImageMask true /Filter /JPXDecode", *stream.getContent()),
+        Helper::createImage(64, 64, "/ImageMask true /Filter /JPXDecode /Decode [1 0]", *stream.getContent())
+    };
+    for (const QByteArray& image : images)
+    {
+        const QByteArray difference = Helper::compare(Helper::createDocument("/XObject << /I 5 0 R >>", "q 100 0 0 200 0 0 cm /I Do Q 0 0 1 rg 100 0 100 200 re f", { image }),
+                                                      { { 50.5, 100.5, { 1, 1, 1 } }, { 150.5, 100.5, { 0, 0, 1 } } }, 0.0);
+        QVERIFY2(difference.isEmpty(), (image.left(140).simplified() + ": " + difference).constData());
     }
 }
 
@@ -3080,6 +3176,19 @@ void ColorsAndShadingsTest::shadingMeshOfManyParts()
         const QByteArray data = Helper::createStream("/ShadingType " + type + " /BitsPerFlag 8 /BitsPerCoordinate 8 /BitsPerComponent 8 /ColorSpace /DeviceGray /Decode [0 200 0 200 0 1]", QByteArray(10000, char(0)));
         QVERIFY(Helper::createMesh(Helper::createShading(Helper::createDocument("/Shading << /S 5 0 R >>", QByteArray(), { data })), &limit).isEmpty());
         QVERIFY(limit.isExceeded);
+    }
+
+    // Two triangles of a lattice are within the limit, but their colors go from black to white over the whole page (200 points), so they are
+    // divided to more than 100 parts. With a higher limit the mesh is created.
+    const QByteArray cell = Helper::createStream("/ShadingType 5 /VerticesPerRow 2 /BitsPerCoordinate 8 /BitsPerComponent 8 /ColorSpace /DeviceGray /Decode [0 200 0 200 0 1]",
+                                                 Helper::toBytes({ 0, 0, 0, 255, 0, 255, 0, 255, 0, 255, 255, 255 }));
+    for (const size_t maximumTriangleCount : { size_t(100), size_t(1000000) })
+    {
+        PDFMeshLimit limit;
+        limit.maximumTriangleCount = maximumTriangleCount;
+        const PDFMesh mesh = Helper::createMesh(Helper::createShading(Helper::createDocument("/Shading << /S 5 0 R >>", QByteArray(), { cell })), &limit);
+        QCOMPARE(limit.isExceeded, maximumTriangleCount == 100);
+        QCOMPARE(mesh.isEmpty(), maximumTriangleCount == 100);
     }
 }
 

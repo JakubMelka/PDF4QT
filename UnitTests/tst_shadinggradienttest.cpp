@@ -232,6 +232,8 @@ private slots:
     void colorsStartAndEnd();
     void colorsNoise();
 
+    void sampledFunctionEncode();
+    void meshBackgroundWithoutColor();
     void painterColors_data();
     void painterColors();
     void painterZoom();
@@ -525,6 +527,56 @@ void ShadingGradientTest::colorsNoise()
     {
         const float value = i % 2 ? 1.0f : 0.0f;
         QCOMPARE(Helper::getColor(stripes, (i + 0.5) / 1000.0), (Helper::Color{ value, value, value }));
+    }
+}
+
+void ShadingGradientTest::sampledFunctionEncode()
+{
+    // 7.10.2: the encoded value is clipped to the range of the samples from 0 to Size - 1, so the function is constant out of it
+    auto check = [](const PDFSampledFunction& function, std::vector<PDFReal> input, double expected)
+    {
+        PDFReal output = -1.0;
+        QVERIFY(function.apply(input.data(), input.data() + input.size(), &output, &output + 1));
+        QVERIFY2(std::abs(output - expected) < 1e-9, qPrintable(QString("%1, expected %2").arg(output).arg(expected)));
+    };
+
+    // Samples 0.2, 0.6, 1 and /Encode [-1 4]: e = 5 x - 1
+    const PDFSampledFunction line(1, 1, { 0, 1 }, { 0, 1 }, { 3 }, { 0.2, 0.6, 1.0 }, { -1, 4 }, { 0, 1 }, 1.0, 1);
+    for (const auto& [x, expected] : { std::pair(0.0, 0.2), std::pair(0.1, 0.2), std::pair(0.3, 0.4), std::pair(0.4, 0.6), std::pair(0.5, 0.8), std::pair(0.6, 1.0), std::pair(0.7, 1.0), std::pair(0.8, 1.0), std::pair(1.0, 1.0) })
+    {
+        check(line, { x }, expected);
+    }
+
+    // A single sample
+    const PDFSampledFunction constant(1, 1, { 0, 1 }, { 0, 1 }, { 1 }, { 0.7 }, { 0, 1 }, { 0, 1 }, 1.0, 1);
+    for (const double x : { 0.0, 0.5, 1.0 })
+    {
+        check(constant, { x }, 0.7);
+    }
+
+    // Two inputs, the first one changes fastest: samples f(0, 0) = 0, f(1, 0) = 0.2, f(0, 1) = 0.4, f(1, 1) = 1, /Encode [0 2 0 2]: e = 2 x
+    const PDFSampledFunction surface(2, 1, { 0, 1, 0, 1 }, { 0, 1 }, { 2, 2 }, { 0, 0.2, 0.4, 1.0 }, { 0, 2, 0, 2 }, { 0, 1 }, 1.0, 1);
+    check(surface, { 0.5, 0.0 }, 0.2);
+    check(surface, { 0.75, 0.0 }, 0.2);
+    check(surface, { 0.0, 0.8 }, 0.4);
+    check(surface, { 0.75, 0.25 }, 0.6);
+    check(surface, { 1.0, 1.0 }, 1.0);
+}
+
+void ShadingGradientTest::meshBackgroundWithoutColor()
+{
+    // A background without a valid color isn't painted
+    QPainterPath background;
+    background.addRect(0, 0, 20, 20);
+    PDFMesh mesh;
+    mesh.addTriangle({ mesh.addVertex(QPointF(0, 0)), mesh.addVertex(QPointF(10, 0)), mesh.addVertex(QPointF(0, 10)), qRgb(255, 0, 0) });
+    mesh.setBackgroundPath(background);
+    for (const QColor& color : { QColor(), QColor(Qt::yellow) })
+    {
+        mesh.setBackgroundColor(color);
+        const QImage image = Helper::paint(mesh, 20, 20, QTransform(), 1.0);
+        QCOMPARE(image.pixel(2, 2), qRgb(255, 0, 0));
+        QCOMPARE(image.pixel(15, 15), color.isValid() ? qRgb(255, 255, 0) : qRgb(255, 255, 255));
     }
 }
 
