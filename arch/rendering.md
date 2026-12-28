@@ -51,6 +51,7 @@ The shape of the mask is a path clipping the pattern, up to `MAXIMUM_STENCIL_MAS
 - `PDFMesh::paint` draws everything into one opaque picture in the pixels of the device by bands, both paint engines then only draw the picture. The slices of a band are painted by `PDFExecutionPolicy` in the scope `Content`, so a mesh must never be painted by a task of this scope. The paths are painted only by the calling thread.
 - The smoothing has 16 samples per pixel at the same places in `PDFMeshRasterizer` and in `PDFShadingGradientPainter`.
 - An opaque mesh is written to a vector file (PDF, SVG) as shapes, a translucent one as a picture. The redaction works with triangles (`PDFMesh::paintTriangles`).
+- `PDFMesh::setBoundingPath` clips everything (the painted path), `setShadingPath` clips the shading, but not its background (`/BBox` of a pattern with `/Background`).
 - Only the part of a shading under the painted path is divided into triangles, and at most into `PDFShadingPattern::MAXIMUM_TRIANGLE_COUNT` ones.
 
 ### Blend2D
