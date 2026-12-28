@@ -954,7 +954,7 @@ void PDFCreateStampTool::drawPage(QPainter* painter,
     const PDFPage* page = getDocument()->getCatalog()->getPage(pageIndex);
     QRectF rectangle = m_stampAnnotation.getRectangle();
     QTransform matrix = getProxy()->getAnnotationManager()->prepareTransformations(pagePointToDevicePointMatrix, painter->device(), m_stampAnnotation.getFlags(), page, rectangle);
-    painter->setWorldTransform(QTransform(matrix), true);
+    painter->setWorldTransform(getUprightTransform(page, m_stampAnnotation.getRectangle().topLeft()) * matrix, true);
 
     AnnotationDrawParameters parameters;
     parameters.painter = painter;
@@ -979,6 +979,26 @@ void PDFCreateStampTool::mouseMoveEvent(QWidget* widget, QMouseEvent* event)
     }
 }
 
+QTransform PDFCreateStampTool::getUprightTransform(const PDFPage* page, const QPointF& point)
+{
+    qreal angle = 0.0;
+    switch (page->getPageRotation())
+    {
+        case PageRotation::Rotate90:
+            angle = 90.0;
+            break;
+        case PageRotation::Rotate180:
+            angle = 180.0;
+            break;
+        case PageRotation::Rotate270:
+            angle = 270.0;
+            break;
+        default:
+            return QTransform();
+    }
+    return QTransform().translate(point.x(), point.y()).rotate(angle).translate(-point.x(), -point.y());
+}
+
 void PDFCreateStampTool::setStamp(Stamp stamp)
 {
     const int value = static_cast<int>(stamp);
@@ -1000,7 +1020,12 @@ void PDFCreateStampTool::onPointPicked(PDFInteger pageIndex, QPointF pagePoint)
 
     QString author = PDFAuthorSettings::getAuthorName();
     PDFObjectReference page = getDocument()->getCatalog()->getPage(pageIndex)->getPageReference();
-    modifier.getBuilder()->createAnnotationStamp(page, QRectF(pagePoint, QSizeF(0, 0)), m_stampAnnotation.getStamp(), author, QString(), QString());
+    const PDFObjectReference annotation = modifier.getBuilder()->createAnnotationStamp(page, QRectF(pagePoint, QSizeF(0, 0)), m_stampAnnotation.getStamp(), author, QString(), QString());
+    const QTransform uprightTransform = getUprightTransform(getDocument()->getCatalog()->getPage(pageIndex), pagePoint);
+    if (!uprightTransform.isIdentity())
+    {
+        PDFAnnotationManipulator::transformAnnotation(modifier.getBuilder(), annotation, uprightTransform);
+    }
     modifier.markAnnotationsChanged();
 
     if (modifier.finalize())

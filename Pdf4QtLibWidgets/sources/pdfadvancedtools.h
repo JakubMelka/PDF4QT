@@ -247,6 +247,9 @@ public:
 private:
     void onPointPicked(PDFInteger pageIndex, QPointF pagePoint);
 
+    /// Rotation about \p point, which makes the stamp upright on the shown page (/Rotate)
+    static QTransform getUprightTransform(const PDFPage* page, const QPointF& point);
+
     pdf::PDFInteger m_pageIndex;
     PDFToolManager* m_toolManager;
     PDFPickTool* m_pickTool;

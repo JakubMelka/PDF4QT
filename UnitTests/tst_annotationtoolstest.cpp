@@ -90,6 +90,7 @@ private slots:
     void fillAndHidden();
     void deleteAnnotationsOneStep();
     void viewColorsSelection();
+    void stampUprightOnRotatedPage();
     void lockBadge();
     void selectionLook();
     void selectTextPassThrough();
@@ -1053,6 +1054,38 @@ void AnnotationToolsTest::deleteAnnotationsOneStep()
         QVERIFY(std::find(remaining.cbegin(), remaining.cend(), deleted) == remaining.cend());
     }
     QVERIFY(std::find(remaining.cbegin(), remaining.cend(), locked) != remaining.cend());
+}
+
+void AnnotationToolsTest::stampUprightOnRotatedPage()
+{
+    // A stamp is upright on the shown page: its rectangle is wider than high there
+    for (const int rotate : { 0, 90, 180, 270 })
+    {
+        PDFDocumentBuilder builder;
+        const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 600, 600));
+        PDFObjectFactory factory;
+        factory.beginDictionary();
+        factory.beginDictionaryItem("Rotate");
+        factory << PDFInteger(rotate);
+        factory.endDictionaryItem();
+        factory.endDictionary();
+        builder.mergeTo(page, factory.takeObject());
+        ToolsFixture fixture(builder.build());
+        PDFCreateStampTool* tool = fixture.addTool(new PDFCreateStampTool(fixture.proxy(), &fixture.tools, &fixture.tools));
+        tool->setStamp(Stamp::Draft);
+        fixture.tools.setActiveTool(tool);
+        const QPoint position = fixture.device(QPointF(300, 300));
+        fixture.moveTo(position);
+        fixture.click(position);
+        const std::vector<PDFObjectReference> annotations = fixture.pageAnnotations();
+        QCOMPARE(annotations.size(), size_t(1));
+        const QRectF rectangle = PDFAnnotation::parse(&fixture.document->getStorage(), annotations.front())->getRectangle();
+        const QRectF shown = fixture.pageToDevice().mapRect(rectangle);
+        QVERIFY2(shown.width() > 2.0 * shown.height(), qPrintable(QString::number(rotate)));
+
+        // To the right and above of the click (as on a page, which is not rotated)
+        QVERIFY2(qAbs(shown.left() - position.x()) < 6.0 && qAbs(shown.bottom() - position.y()) < 6.0, qPrintable(QStringLiteral("%1: %2 %3").arg(rotate).arg(shown.left() - position.x()).arg(shown.bottom() - position.y())));
+    }
 }
 
 void AnnotationToolsTest::viewColorsSelection()

@@ -60,6 +60,8 @@ private slots:
     void test_geometry_values();
     void test_geometry_points();
     void test_writer_distance();
+    void test_writer_rotated_page_data();
+    void test_writer_rotated_page();
     void test_writer_kinds();
     void test_writer_user_unit();
     void test_writer_tagged();
@@ -1046,6 +1048,40 @@ void MeasureTest::test_writer_distance()
     QVERIFY(!pdf::PDFMeasureWriter::createAnnotation(&secondBuilder, secondPage, pdf::PDFMeasureKind::Distance, { QPointF(0, 0), QPointF(1, 0), QPointF(2, 0) }, pdf::PDFMeasureScale::createIdentity(), units, style, &errorMessage).isValid());
     QVERIFY(!pdf::PDFMeasureWriter::createAnnotation(&secondBuilder, secondBuilder.getCatalogReference(), pdf::PDFMeasureKind::Distance, { QPointF(0, 0), QPointF(1, 0) }, pdf::PDFMeasureScale::createIdentity(), units, style, &errorMessage).isValid());
     QVERIFY(secondBuilder.build().getCatalog()->getPage(0)->getAnnotations().empty());
+}
+
+void MeasureTest::test_writer_rotated_page_data()
+{
+    QTest::addColumn<int>("rotate");
+    for (const int rotate : { 0, 90, 180, 270 })
+    {
+        QTest::addRow("rotate %d", rotate) << rotate;
+    }
+}
+
+void MeasureTest::test_writer_rotated_page()
+{
+    // Table 30: /Rotate turns the page clockwise, when it is shown. The label is read on the shown page, so the label
+    // of an area is horizontal there: its box in the space of the page is wide on 0 / 180, high on 90 / 270.
+    QFETCH(int, rotate);
+    pdf::PDFDocumentBuilder builder;
+    const pdf::PDFObjectReference page = addPage(builder, 1.0);
+    pdf::PDFObjectFactory factory;
+    factory.beginDictionary();
+    factory.beginDictionaryItem("Rotate");
+    factory << pdf::PDFInteger(rotate);
+    factory.endDictionaryItem();
+    factory.endDictionary();
+    builder.mergeTo(page, factory.takeObject());
+
+    // The label is larger than its small triangle, so the rectangle is the one of the label
+    pdf::PDFMeasureAnnotationStyle style;
+    style.fontSize = 40.0;
+    const pdf::PDFObjectReference annotation = pdf::PDFMeasureWriter::createAnnotation(&builder, page, pdf::PDFMeasureKind::Area, { QPointF(200, 200), QPointF(203, 200), QPointF(203, 203) },
+                                                                                       pdf::PDFMeasureScale::createIdentity(), pdf::PDFMeasureDisplayUnits(), style, nullptr);
+    QVERIFY(annotation.isValid());
+    const QRectF rectangle = pdf::PDFAnnotation::parse(builder.getStorage(), annotation)->getRectangle();
+    QCOMPARE(rectangle.width() > rectangle.height(), rotate % 180 == 0);
 }
 
 void MeasureTest::test_writer_kinds()
