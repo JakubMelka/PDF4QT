@@ -593,6 +593,12 @@ PDFAnnotationPtr PDFAnnotation::parseObject(const PDFObjectStorage* storage, con
             freeTextAnnotation->m_startLineEnding = convertNameToLineEnding(lineEndings[0]);
             freeTextAnnotation->m_endLineEnding = convertNameToLineEnding(lineEndings[1]);
         }
+        else if (const QByteArray lineEnding = loader.readNameFromDictionary(dictionary, "LE"); !lineEnding.isEmpty())
+        {
+            // ISO 32000-2, Table 177: LE is a name, the ending of the callout line at its first
+            // point. The array is written by our own document builder.
+            freeTextAnnotation->m_startLineEnding = convertNameToLineEnding(lineEnding);
+        }
     }
     else if (subtype == "Line")
     {
