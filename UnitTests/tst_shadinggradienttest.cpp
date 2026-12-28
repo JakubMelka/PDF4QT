@@ -1021,8 +1021,15 @@ void ShadingGradientTest::meshTransform()
     PDFMesh withoutArea = triangles;
     withoutArea.setArea(QRectF());
 
+    PDFMesh clipped = triangles;
+    QPainterPath shadingPath;
+    shadingPath.addRect(8, 8, 15, 15);
+    clipped.setShadingPath(shadingPath);
+    clipped.setBackgroundPath(background);
+    clipped.setBackgroundColor(Qt::yellow);
+
     const QTransform matrix(3, 0, 0, -2, 10, 110);
-    for (PDFMesh* current : { &mesh, &triangles, &withoutArea })
+    for (PDFMesh* current : { &mesh, &triangles, &withoutArea, &clipped })
     {
         const QImage expected = Helper::paint(*current, 180, 120, matrix, 0.7);
         current->transform(matrix);
@@ -1343,6 +1350,20 @@ void ShadingGradientTest::meshShapesOfTriangles()
         QCOMPARE(image.pixel(5, 50), qRgb(255, 255, 255));
         QCOMPARE(image.pixel(30, 50), qRgb(255, 255, 0));
         QCOMPARE(image.pixel(85, 50), qRgb(255, 255, 0));
+        QVERIFY(Helper::getDifference(Helper::toColor(image.pixel(65, 20)), Helper::getSmoothColor(15.5 / 30.0)) < 0.3f);
+
+        // The path of the shading clips the shading, but not the background
+        QPainterPath shadingPath;
+        shadingPath.addRect(0, 0, 100, 25);
+        mesh->setShadingPath(shadingPath);
+        image.fill(Qt::white);
+        {
+            QPainter painter(&image);
+            mesh->paintTriangles(&painter);
+        }
+        QCOMPARE(image.pixel(5, 50), qRgb(255, 255, 255));
+        QCOMPARE(image.pixel(30, 20), qRgb(255, 255, 0));
+        QCOMPARE(image.pixel(65, 40), qRgb(255, 255, 0));
         QVERIFY(Helper::getDifference(Helper::toColor(image.pixel(65, 20)), Helper::getSmoothColor(15.5 / 30.0)) < 0.3f);
     }
 }

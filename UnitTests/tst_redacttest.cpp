@@ -1089,6 +1089,17 @@ void RedactTest::shadingPatternKeepsItsPath()
     {
         QCOMPARE(QColor(pixelAt(rendered, result.document, 0, 1.0, point)), QColor(Qt::white));
     }
+
+    // Table 77: /BBox clips the shading, but not its background, also after the area is cut out of the mesh
+    const QByteArray boxShading = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0] /Background [0 1 0] /BBox [0 0 40 200] "
+                                  "/Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [1 0 0] /N 1 >> >>";
+    const PDFDocument boxDocument = createPage("/Pattern cs /P1 scn 20 20 60 60 re f", "<< /Pattern << /P1 << /PatternType 2 /Shading 10 0 R >> >> >>", { { 10, boxShading } });
+    const PDFRedact::Result boxResult = redactAreas(boxDocument, { createArea(0, QRectF(50, 50, 100, 100)) }, std::nullopt);
+    QVERIFY(boxResult.pageProblems.empty());
+    const QImage boxRendered = render(boxResult.document, 0, 1.0);
+    QCOMPARE(QColor(pixelAt(boxRendered, boxResult.document, 0, 1.0, QPointF(30, 30))), QColor(Qt::red));
+    QCOMPARE(QColor(pixelAt(boxRendered, boxResult.document, 0, 1.0, QPointF(60, 30))), QColor(Qt::green));
+    QCOMPARE(QColor(pixelAt(boxRendered, boxResult.document, 0, 1.0, QPointF(60, 60))), QColor(Qt::white));
 }
 
 void RedactTest::pageLargerThanUserSpaceLimit()
