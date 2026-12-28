@@ -37,7 +37,9 @@
 
 #include "pdfdbgheap.h"
 
+#include <bit>
 #include <execution>
+#include <optional>
 
 namespace pdf
 {
@@ -76,6 +78,7 @@ bool PDFShadingPattern::isNoneColorSpace() const
 PDFMesh PDFShadingPattern::createEmptyMesh(const PDFMeshQualitySettings& settings) const
 {
     PDFMesh mesh;
+    mesh.setArea(settings.deviceSpaceMeshingArea);
 
     if (m_backgroundColor.isValid())
     {
@@ -527,6 +530,19 @@ PDFPatternPtr PDFPattern::createShadingPattern(const PDFDictionary* colorSpaceDi
             type4567Shading->m_functions = qMove(functions);
             type4567Shading->m_data = document->getDecodedStream(stream);
 
+            if (type4567Shading->m_functions.empty() && colorSpace->getColorSpace() == PDFAbstractColorSpace::ColorSpace::Indexed)
+            {
+                const PDFIndexedColorSpace* indexedColorSpace = static_cast<const PDFIndexedColorSpace*>(colorSpace.data());
+                type4567Shading->m_indexedColorSpace = colorSpace;
+                type4567Shading->m_colorSpace = indexedColorSpace->getBaseColorSpace();
+
+                PDFColor& shadingBackgroundColor = type4567Shading->m_originalBackgroundColor;
+                if (shadingBackgroundColor.size() == 1)
+                {
+                    shadingBackgroundColor = type4567Shading->getBaseColor(shadingBackgroundColor[0]);
+                }
+            }
+
             switch (shadingType)
             {
                 case ShadingType::FreeFormGouradTriangle:
@@ -681,15 +697,21 @@ PDFMesh PDFFunctionShading::createMesh(const PDFMeshQualitySettings& settings,
     PDFMesh mesh = createEmptyMesh(settings);
 
     QTransform domainToDeviceSpaceMatrix = m_domainToTargetTransform * getPatternSpaceToDeviceSpaceMatrix(settings);
-    QLineF topLine(m_domain.topLeft(), m_domain.topRight());
-    QLineF leftLine(m_domain.topLeft(), m_domain.bottomLeft());
-
     if (!domainToDeviceSpaceMatrix.isInvertible())
     {
         // The domain has no area in the device space
         return mesh;
     }
     QTransform deviceSpaceToDomainMatrix = domainToDeviceSpaceMatrix.inverted();
+
+    // Only the visible part of the domain is divided
+    const QRectF domain = m_domain.intersected(deviceSpaceToDomainMatrix.mapRect(settings.deviceSpaceMeshingArea));
+    if (!domain.isValid())
+    {
+        return mesh;
+    }
+    QLineF topLine(domain.topLeft(), domain.topRight());
+    QLineF leftLine(domain.topLeft(), domain.bottomLeft());
 
     QLineF topLineDS = domainToDeviceSpaceMatrix.map(topLine);
     QLineF leftLineDS = domainToDeviceSpaceMatrix.map(leftLine);
@@ -704,8 +726,17 @@ PDFMesh PDFFunctionShading::createMesh(const PDFMeshQualitySettings& settings,
 
     for (PDFReal resolution : resolutions)
     {
-        const PDFReal xSteps = qMax(std::floor(topLineDS.length() / resolution), 2.0);
-        const PDFReal ySteps = qMax(std::floor(leftLineDS.length() / resolution), 2.0);
+        // The visible part can be much larger than the meshing area, if the matrix is skewed
+        constexpr PDFReal MAXIMUM_CELL_COUNT = MAXIMUM_TRIANGLE_COUNT / 2;
+        PDFReal xSteps = qBound(2.0, std::floor(topLineDS.length() / resolution), MAXIMUM_CELL_COUNT);
+        PDFReal ySteps = qBound(2.0, std::floor(leftLineDS.length() / resolution), MAXIMUM_CELL_COUNT);
+        const bool isReduced = !limit && xSteps * ySteps > MAXIMUM_CELL_COUNT;
+        if (isReduced)
+        {
+            const PDFReal ratio = std::sqrt(MAXIMUM_CELL_COUNT / (xSteps * ySteps));
+            xSteps = qBound(2.0, std::floor(xSteps * ratio), MAXIMUM_CELL_COUNT / 2.0);
+            ySteps = qBound(2.0, std::floor(ySteps * ratio), std::floor(MAXIMUM_CELL_COUNT / xSteps));
+        }
         const PDFReal xStep = 1.0 / xSteps;
         const PDFReal yStep = 1.0 / ySteps;
 
@@ -868,7 +899,7 @@ PDFMesh PDFFunctionShading::createMesh(const PDFMeshQualitySettings& settings,
             }
         };
         PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Content, indices.cbegin(), indices.cend(), validateMesh);
-        if (!isMeshOK && resolution != settings.minimalMeshResolution)
+        if (!isMeshOK && !isReduced && resolution != settings.minimalMeshResolution)
         {
             continue;
         }
@@ -942,13 +973,13 @@ PDFMesh PDFFunctionShading::createMesh(const PDFMeshQualitySettings& settings,
             triangle1.v1 = static_cast<uint32_t>(v1);
             triangle1.v2 = static_cast<uint32_t>(v2);
             triangle1.v3 = static_cast<uint32_t>(v3);
-            triangle1.color = calculateColor(triangle1).rgb();
+            triangle1.color = calculateColor(triangle1).rgba64().toArgb32();
 
             PDFMesh::Triangle triangle2;
             triangle2.v1 = static_cast<uint32_t>(v3);
             triangle2.v2 = static_cast<uint32_t>(v4);
             triangle2.v3 = static_cast<uint32_t>(v1);
-            triangle2.color = calculateColor(triangle2).rgb();
+            triangle2.color = calculateColor(triangle2).rgba64().toArgb32();
 
             triangles[triangleIndex1] = triangle1;
             triangles[triangleIndex2] = triangle2;
@@ -995,129 +1026,38 @@ PDFFunction::FunctionResult PDFSingleDimensionShading::getShadingColor(PDFReal p
     return PDFFunction::FunctionResult(true);
 }
 
-PDFColor PDFSingleDimensionShading::getCheckedShadingColor(PDFReal parameter) const
+PDFShadingColors PDFSingleDimensionShading::createColors(const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const
 {
-    std::vector<PDFReal> color(m_colorSpace->getColorComponentCount(), 0.0);
-    PDFFunction::FunctionResult result = getShadingColor(parameter, color.data(), color.data() + color.size());
-    if (!result)
+    // Inputs of the functions, where the color can jump, or where its change isn't smooth. The
+    // number of them is limited, a function with more of them is considered as an unknown one.
+    constexpr size_t MAXIMUM_BREAK_POINT_COUNT = 1024;
+    std::vector<PDFFunction::BreakPoint> breakPoints;
+    const bool isSmooth = std::all_of(m_functions.cbegin(), m_functions.cend(), [this, &breakPoints](const PDFFunctionPtr& function)
     {
-        throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Error occured during mesh creation of shading: %1").arg(result.errorMessage));
+        return function->addBreakPoints(qMin(m_domainStart, m_domainEnd), qMax(m_domainStart, m_domainEnd), MAXIMUM_BREAK_POINT_COUNT, breakPoints);
+    });
+    for (PDFFunction::BreakPoint& breakPoint : breakPoints)
+    {
+        breakPoint.x = interpolate(breakPoint.x, m_domainStart, m_domainEnd, 0.0, 1.0);
     }
 
-    return PDFAbstractColorSpace::convertToColor(color);
-}
-
-std::vector<PDFSingleDimensionShading::Strip> PDFSingleDimensionShading::createStrips(const PDFShadingGeometry& geometry,
-                                                                                      const QRectF& area,
-                                                                                      PDFReal length,
-                                                                                      const PDFMeshQualitySettings& settings) const
-{
-    std::vector<Strip> strips;
-
-    const PDFShadingGeometry::Range range = geometry.getParameterRange(area);
-    if (!(range.start < range.end))
+    std::vector<PDFReal> components(m_colorSpace->getColorComponentCount(), 0.0);
+    auto getColor = [this, &components, cms, intent, reporter](PDFReal parameter, float* color)
     {
-        return strips;
-    }
-
-    if (range.start < 0.0)
-    {
-        strips.push_back({ range.start, qMin(range.end, 0.0), getCheckedShadingColor(0.0), true });
-    }
-
-    // Divide the shading into parts of the same length, and find those, which touch the area. The number of
-    // strips depends on the changes of the color, so the parts can be small.
-    constexpr PDFReal MAXIMUM_DIVISION = 1 << 20;
-    const PDFReal division = std::ceil(8.0 * length / settings.minimalMeshResolution);
-    size_t partCount = division >= 1.0 ? static_cast<size_t>(qMin(division, MAXIMUM_DIVISION)) : 1;
-
-    std::vector<size_t> parts;
-    while (true)
-    {
-        std::vector<std::pair<size_t, size_t>> ranges = { std::make_pair(size_t(0), partCount) };
-        while (!ranges.empty() && parts.size() <= MAXIMUM_PART_COUNT)
+        PDFFunction::FunctionResult result = getShadingColor(parameter, components.data(), components.data() + components.size());
+        if (!result)
         {
-            const std::pair<size_t, size_t> partRange = ranges.back();
-            ranges.pop_back();
-
-            if (!geometry.isTouched(area, { PDFReal(partRange.first) / PDFReal(partCount), PDFReal(partRange.second) / PDFReal(partCount) }))
-            {
-                continue;
-            }
-
-            if (partRange.second - partRange.first == 1)
-            {
-                parts.push_back(partRange.first);
-                continue;
-            }
-
-            const size_t middle = partRange.first + (partRange.second - partRange.first) / 2;
-            ranges.emplace_back(middle, partRange.second);
-            ranges.emplace_back(partRange.first, middle);
+            throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Error occured during mesh creation of shading: %1").arg(result.errorMessage));
         }
 
-        if (parts.size() <= MAXIMUM_PART_COUNT || partCount == 1)
-        {
-            break;
-        }
+        const QColor rgbColor = m_colorSpace->getColor(PDFAbstractColorSpace::convertToColor(components), cms, intent, reporter);
+        color[0] = rgbColor.redF();
+        color[1] = rgbColor.greenF();
+        color[2] = rgbColor.blueF();
+    };
 
-        parts.clear();
-        partCount /= 2;
-    }
-
-    const PDFReal preferredParameterStep = settings.preferredMeshResolution / length;
-    for (size_t i = 0; i < parts.size();)
-    {
-        // Colors of consecutive parts
-        size_t end = i + 1;
-        while (end < parts.size() && parts[end] == parts[end - 1] + 1)
-        {
-            ++end;
-        }
-
-        std::vector<ColorStop> stops;
-        stops.reserve(end - i + 1);
-        for (size_t part = parts[i]; part <= parts[end - 1] + 1; ++part)
-        {
-            const PDFReal parameter = PDFReal(part) / PDFReal(partCount);
-            stops.push_back({ parameter, getCheckedShadingColor(parameter) });
-        }
-        i = end;
-
-        // Join the parts, if the difference of the colors is small, and
-        // the part is not too long (or it has the same color everywhere)
-        ColorStop start = stops.front();
-        for (size_t j = 1; j < stops.size(); ++j)
-        {
-            const ColorStop& current = stops[j];
-            if (j + 1 < stops.size())
-            {
-                const ColorStop& next = stops[j + 1];
-                if (start.color == current.color && current.color == next.color)
-                {
-                    continue;
-                }
-
-                if (next.parameter - start.parameter < preferredParameterStep &&
-                    PDFAbstractColorSpace::isColorEqual(start.color, current.color, settings.tolerance) &&
-                    PDFAbstractColorSpace::isColorEqual(current.color, next.color, settings.tolerance) &&
-                    PDFAbstractColorSpace::isColorEqual(start.color, next.color, settings.tolerance))
-                {
-                    continue;
-                }
-            }
-
-            strips.push_back({ start.parameter, current.parameter, PDFAbstractColorSpace::mixColors(start.color, current.color, 0.5), false });
-            start = current;
-        }
-    }
-
-    if (range.end > 1.0)
-    {
-        strips.push_back({ qMax(range.start, 1.0), range.end, getCheckedShadingColor(1.0), true });
-    }
-
-    return strips;
+    // Half of a level of an 8-bit color
+    return PDFShadingColors::create(3, getColor, std::move(breakPoints), isSmooth, 0.5f / 255.0f);
 }
 
 PDFMesh PDFSingleDimensionShading::createMesh(const PDFMeshQualitySettings& settings,
@@ -1127,6 +1067,9 @@ PDFMesh PDFSingleDimensionShading::createMesh(const PDFMeshQualitySettings& sett
                                               const PDFOperationControl* operationControl,
                                               PDFMeshLimit* limit) const
 {
+    Q_UNUSED(operationControl);
+    Q_UNUSED(limit);
+
     if (isNoneColorSpace())
     {
         return PDFMesh();
@@ -1136,139 +1079,11 @@ PDFMesh PDFSingleDimensionShading::createMesh(const PDFMeshQualitySettings& sett
 
     const PDFShadingGeometry geometry = getGeometry();
     const QTransform matrix = getPatternSpaceToDeviceSpaceMatrix(settings);
-    if (geometry.isEmpty() || !matrix.isInvertible())
+    if (!geometry.isEmpty() && matrix.isInvertible())
     {
-        return mesh;
+        mesh.setGradient(PDFShadingGradient(geometry, createColors(cms, intent, reporter), matrix, settings.deviceSpaceMeshingArea));
     }
 
-    // The mesh is created in the target space of the shading, where the lines of equal color are perpendicular
-    // to the axis, or they are circles, and then it is transformed to the device space.
-    const QTransform invertedMatrix = matrix.inverted();
-    const QRectF area = invertedMatrix.mapRect(settings.deviceSpaceMeshingArea);
-    const QPointF axis = geometry.getAxis();
-    const PDFReal axisLength = std::hypot(axis.x(), axis.y());
-
-    // Length of the image of a unit vector is at most this scale (the greater singular value of the matrix)
-    const PDFReal squareSum = matrix.m11() * matrix.m11() + matrix.m12() * matrix.m12() + matrix.m21() * matrix.m21() + matrix.m22() * matrix.m22();
-    const PDFReal determinant = matrix.determinant();
-    const PDFReal scale = std::sqrt(0.5 * (squareSum + std::sqrt(qMax(0.0, squareSum * squareSum - 4.0 * determinant * determinant))));
-
-    PDFReal length = 0.0;
-    if (geometry.isRadial())
-    {
-        length = (axisLength + std::fabs(geometry.getRadius(1.0) - geometry.getRadius(0.0))) * scale;
-    }
-    else
-    {
-        // Distance of the lines with parameters 0 and 1 is the reciprocal value of the gradient of the parameter
-        const PDFReal gradientX = invertedMatrix.m11() * axis.x() + invertedMatrix.m12() * axis.y();
-        const PDFReal gradientY = invertedMatrix.m21() * axis.x() + invertedMatrix.m22() * axis.y();
-        length = axisLength * axisLength / std::hypot(gradientX, gradientY);
-    }
-
-    if (limit && PDFOperationControl::isOperationCanceled(operationControl))
-    {
-        return PDFMesh();
-    }
-
-    const std::vector<Strip> strips = createStrips(geometry, area, length, settings);
-    if (strips.empty())
-    {
-        return mesh;
-    }
-
-    // Points of a line (its both ends), or points of a circle, are given by the center
-    // and by these vectors, which are multiplied by the radius for a circle
-    std::vector<QPointF> directions;
-    if (geometry.isRadial())
-    {
-        PDFReal maximumRadius = 0.0;
-        bool isExtendedByGrowing = false;
-        for (const Strip& strip : strips)
-        {
-            const PDFReal startRadius = geometry.getRadius(strip.start);
-            const PDFReal endRadius = geometry.getRadius(strip.end);
-
-            if (!strip.isExtension)
-            {
-                maximumRadius = qMax(maximumRadius, qMax(startRadius, endRadius));
-            }
-            else if (strip.start < 0.0 ? startRadius > endRadius : endRadius > startRadius)
-            {
-                isExtendedByGrowing = true;
-            }
-        }
-        maximumRadius = qMax(maximumRadius, qMax(geometry.getRadius(0.0), geometry.getRadius(1.0)));
-
-        // Distance of the arc from its chord is r * (1 - cos(a / 2)), about r * a^2 / 8
-        const PDFReal tolerance = 0.02 * settings.minimalMeshResolution;
-        const PDFReal circlePartCount = std::ceil(2.0 * M_PI / std::sqrt(8.0 * tolerance / (maximumRadius * scale)));
-        const size_t count = static_cast<size_t>(qBound(24.0, circlePartCount, 360.0));
-        for (const PDFReal angle : geometry.getAngles(count, isExtendedByGrowing))
-        {
-            directions.emplace_back(std::cos(angle), std::sin(angle));
-        }
-    }
-    else
-    {
-        const QPointF normal(-axis.y() / axisLength, axis.x() / axisLength);
-        const QPointF center = geometry.getCenter(0.0);
-        PDFReal minimum = std::numeric_limits<PDFReal>::infinity();
-        PDFReal maximum = -minimum;
-        for (const QPointF& corner : { area.topLeft(), area.topRight(), area.bottomRight(), area.bottomLeft() })
-        {
-            const PDFReal distance = QPointF::dotProduct(corner - center, normal);
-            minimum = qMin(minimum, distance);
-            maximum = qMax(maximum, distance);
-        }
-        directions = { normal * minimum, normal * maximum };
-    }
-
-    const size_t quadCount = geometry.isRadial() ? directions.size() : 1;
-    if (isOverLimit(limit, 2.0 * PDFReal(quadCount) * PDFReal(strips.size())))
-    {
-        // Refused before the triangles are allocated
-        return PDFMesh();
-    }
-    mesh.reserve(directions.size() * (strips.size() + 1), 2 * quadCount * strips.size());
-
-    auto addLine = [&mesh, &geometry, &directions](PDFReal parameter) -> uint32_t
-    {
-        const QPointF center = geometry.getCenter(parameter);
-        const PDFReal radius = geometry.isRadial() ? geometry.getRadius(parameter) : 1.0;
-
-        uint32_t firstVertex = 0;
-        for (size_t i = 0; i < directions.size(); ++i)
-        {
-            const uint32_t vertex = mesh.addVertex(center + directions[i] * radius);
-            firstVertex = i == 0 ? vertex : firstVertex;
-        }
-        return firstVertex;
-    };
-
-    PDFReal previousParameter = strips.front().start;
-    uint32_t previousLine = addLine(previousParameter);
-    for (const Strip& strip : strips)
-    {
-        if (previousParameter != strip.start)
-        {
-            previousLine = addLine(strip.start);
-        }
-        const uint32_t currentLine = addLine(strip.end);
-        const QRgb color = m_colorSpace->getColor(strip.color, cms, intent, reporter).rgb();
-
-        for (size_t i = 0; i < quadCount; ++i)
-        {
-            const uint32_t v1 = static_cast<uint32_t>(i);
-            const uint32_t v2 = static_cast<uint32_t>((i + 1) % directions.size());
-            mesh.addQuad(previousLine + v1, currentLine + v1, currentLine + v2, previousLine + v2, color);
-        }
-
-        previousLine = currentLine;
-        previousParameter = strip.end;
-    }
-
-    mesh.transformVertices(matrix);
     return mesh;
 }
 
@@ -1342,7 +1157,7 @@ PDFShadingGeometry PDFRadialShading::getGeometry() const
 
 void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
 {
-    if ((m_triangles.empty() && !hasBackground()) || !painter->isActive())
+    if ((isEmpty() && !hasBackground()) || !painter->isActive())
     {
         return;
     }
@@ -1351,10 +1166,11 @@ void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
     const bool isVectorFile = engineType == QPaintEngine::Pdf || engineType == QPaintEngine::SVG || engineType == QPaintEngine::Picture;
     if (isVectorFile && alpha >= 1.0)
     {
-        paintShapes(painter, alpha, true);
+        paintVectorFile(painter);
         return;
     }
 
+    PDFPainterStateGuard guard(painter);
     const QTransform worldTransform = painter->worldTransform();
     const QTransform deviceTransform = painter->deviceTransform();
     if (!worldTransform.isInvertible() || !deviceTransform.isInvertible())
@@ -1377,21 +1193,41 @@ void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
         bottom = qMax(bottom, vertex.y());
     }
 
+    auto addRect = [&](const QRectF& rect)
+    {
+        const QRectF deviceRect = deviceTransform.mapRect(rect);
+        left = qMin(left, deviceRect.left());
+        top = qMin(top, deviceRect.top());
+        right = qMax(right, deviceRect.right());
+        bottom = qMax(bottom, deviceRect.bottom());
+    };
+    if (!m_gradient.isEmpty())
+    {
+        addRect(m_gradient.getArea());
+    }
     if (hasBackground())
     {
-        const QRectF backgroundRect = deviceTransform.mapRect(m_backgroundPath.controlPointRect());
-        left = qMin(left, backgroundRect.left());
-        top = qMin(top, backgroundRect.top());
-        right = qMax(right, backgroundRect.right());
-        bottom = qMax(bottom, backgroundRect.bottom());
+        addRect(m_backgroundPath.controlPointRect());
     }
 
-    // Only the visible part of the mesh is painted: in the device, in the clip and in the bounding path
-    const QTransform windowToDevice = worldTransform.inverted() * deviceTransform;
-    std::vector<QRectF> limits = { windowToDevice.mapRect(QRectF(painter->window())) };
+    // Only the visible part of the mesh is painted: in the device, in the clip, in the area of the mesh and in the
+    // bounding path. The size of a vector file doesn't have to be known (it has an empty window).
+    std::vector<QRectF> limits;
     if (painter->hasClipping())
     {
         limits.push_back(deviceTransform.mapRect(painter->clipBoundingRect()).adjusted(-1.0, -1.0, 1.0, 1.0));
+    }
+
+    // It is exactly a translation (mostly by zero), so the picture is copied without resampling
+    painter->setWorldTransform(QTransform());
+    const QTransform windowToDevice = painter->deviceTransform();
+    if (!isVectorFile || !painter->window().isEmpty())
+    {
+        limits.push_back(windowToDevice.mapRect(QRectF(painter->window())));
+    }
+    if (m_area.isValid())
+    {
+        limits.push_back(deviceTransform.mapRect(m_area));
     }
     if (!m_boundingPath.isEmpty())
     {
@@ -1405,17 +1241,24 @@ void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
         bottom = qMin(bottom, limit.bottom());
     }
 
-    if (!(left < right) || !(top < bottom))
+    constexpr PDFReal MAXIMUM_COORDINATE = 1 << 28;
+    if (!(left < right) || !(top < bottom) || qMax(qMax(-left, right), qMax(-top, bottom)) > MAXIMUM_COORDINATE)
     {
         return;
     }
     const QRect visibleRect = QRectF(QPointF(left, top), QPointF(right, bottom)).toAlignedRect();
 
-    // Printers and PDF files have such a resolution, that it is
-    // useless for smooth colors, and the picture would be huge.
+    // Printers and PDF files have such a resolution, that it is useless
+    // for smooth colors, and the picture would be huge.
     constexpr int VECTOR_DEVICE_DPI = 300;
+    constexpr PDFReal MAXIMUM_VECTOR_DEVICE_PIXELS = 1 << 26;
     const bool isRasterDevice = engineType == QPaintEngine::Raster || engineType == QPaintEngine::User;
-    const int pixelSize = isRasterDevice ? 1 : qMax(1, painter->device()->logicalDpiX() / VECTOR_DEVICE_DPI);
+    int pixelSize = 1;
+    if (!isRasterDevice)
+    {
+        const PDFReal minimalPixelSize = std::sqrt(PDFReal(visibleRect.width()) * PDFReal(visibleRect.height()) / MAXIMUM_VECTOR_DEVICE_PIXELS);
+        pixelSize = qMax(qMax(1, painter->device()->logicalDpiX() / VECTOR_DEVICE_DPI), int(std::ceil(minimalPixelSize)));
+    }
     const int width = (visibleRect.width() + pixelSize - 1) / pixelSize;
     const int height = (visibleRect.height() + pixelSize - 1) / pixelSize;
 
@@ -1428,14 +1271,51 @@ void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
         vertex = deviceToPicture.map(vertex);
     }
 
-    // Picture is painted by horizontal bands, so its size in memory is limited
-    const int bandHeight = qMax(1, (isRasterDevice ? 1 << 18 : 1 << 20) / width);
+    // Picture is painted by horizontal bands, so its size in memory is limited. A band
+    // consists of slices, which are painted in more threads.
+    const bool isParallel = PDFExecutionPolicy::isParallelizing(PDFExecutionPolicy::Scope::Content);
+    const int bandPixels = isParallel ? 1 << 21 : (isRasterDevice ? 1 << 18 : 1 << 20);
+    constexpr int SLICE_PIXELS = 1 << 15;
+    const int sliceHeight = qMax(1, (isParallel ? SLICE_PIXELS : bandPixels) / width);
+    const int bandHeight = sliceHeight * qMax(1, bandPixels / width / sliceHeight);
     const QColor opacityColor = QColor::fromRgbF(0.0f, 0.0f, 0.0f, float(qBound(0.0, alpha, 1.0)));
 
-    PDFPainterStateGuard guard(painter);
+    const bool isMasked = !m_boundingPath.isEmpty() && !isInsideBoundingPath(deviceTransform, visibleRect);
+
+    // Triangles of each slice
+    std::vector<std::vector<uint32_t>> sliceTriangles(m_triangles.empty() ? 0 : (height + sliceHeight - 1) / sliceHeight);
+    for (size_t i = 0; i < m_triangles.size(); ++i)
+    {
+        const Triangle& triangle = m_triangles[i];
+        const auto [minimum, maximum] = std::minmax({ vertices[triangle.v1].y(), vertices[triangle.v2].y(), vertices[triangle.v3].y() });
+        if (!(maximum > 0.0) || !(minimum < height))
+        {
+            continue;
+        }
+
+        const size_t firstSlice = size_t(qMax(minimum, 0.0)) / sliceHeight;
+        const size_t lastSlice = qMin(size_t(qMin(maximum, PDFReal(height))) / sliceHeight, sliceTriangles.size() - 1);
+        for (size_t slice = firstSlice; slice <= lastSlice; ++slice)
+        {
+            sliceTriangles[slice].push_back(static_cast<uint32_t>(i));
+        }
+    }
+
+    std::optional<PDFShadingGradientPainter> gradientPainter;
+    if (!m_gradient.isEmpty())
+    {
+        gradientPainter.emplace(m_gradient, meshToPicture, size_t(width) * size_t(height));
+    }
+
+    QImage picture;
     for (int bandTop = 0; bandTop < height; bandTop += bandHeight)
     {
-        QImage picture(width, qMin(bandHeight, height - bandTop), QImage::Format_ARGB32_Premultiplied);
+        // The memory is used again for the next band, if the paint engine doesn't hold it
+        const QSize pictureSize(width, qMin(bandHeight, height - bandTop));
+        if (picture.size() != pictureSize || !picture.isDetached())
+        {
+            picture = QImage(pictureSize, QImage::Format_ARGB32_Premultiplied);
+        }
         if (picture.isNull())
         {
             return;
@@ -1451,14 +1331,40 @@ void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
             backgroundPainter.fillPath(m_backgroundPath, QColor(m_backgroundColor.rgb()));
         }
 
-        PDFMeshRasterizer rasterizer(&picture, bandTop);
-        for (const Triangle& triangle : m_triangles)
+        uchar* pictureBits = picture.bits();
+        auto paintSlice = [&](int slice)
         {
-            rasterizer.addTriangle({ vertices[triangle.v1], vertices[triangle.v2], vertices[triangle.v3] }, triangle.color);
-        }
-        rasterizer.finish();
+            const int sliceTop = slice * sliceHeight;
+            QImage image(pictureBits + qsizetype(sliceTop - bandTop) * picture.bytesPerLine(), width, qMin(sliceHeight, height - sliceTop), picture.bytesPerLine(), picture.format());
+            if (gradientPainter)
+            {
+                gradientPainter->paint(&image, sliceTop);
+            }
+            if (!sliceTriangles.empty() && !sliceTriangles[slice].empty())
+            {
+                PDFMeshRasterizer rasterizer(&image, sliceTop);
+                for (const uint32_t index : sliceTriangles[slice])
+                {
+                    const Triangle& triangle = m_triangles[index];
+                    rasterizer.addTriangle({ vertices[triangle.v1], vertices[triangle.v2], vertices[triangle.v3] }, triangle.color);
+                }
+                rasterizer.finish();
+            }
+        };
 
-        if (!m_boundingPath.isEmpty())
+        const int firstSlice = bandTop / sliceHeight;
+        const int lastSlice = (bandTop + picture.height() - 1) / sliceHeight;
+        if (firstSlice < lastSlice)
+        {
+            PDFIntegerRange<int> slices(firstSlice, lastSlice + 1);
+            PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Content, slices.begin(), slices.end(), paintSlice);
+        }
+        else
+        {
+            paintSlice(firstSlice);
+        }
+
+        if (isMasked)
         {
             QImage mask(picture.size(), QImage::Format_ARGB32_Premultiplied);
             if (mask.isNull())
@@ -1489,14 +1395,72 @@ void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
     }
 }
 
-void PDFMesh::paintShapes(QPainter* painter, PDFReal alpha, bool isOutlined) const
+bool PDFMesh::isInsideBoundingPath(const QTransform& deviceTransform, const QRect& rect) const
 {
-    if (m_triangles.empty() && !hasBackground())
+    constexpr int RECTANGLE_ELEMENT_COUNT = 5;
+    if (m_boundingPath.elementCount() != RECTANGLE_ELEMENT_COUNT)
     {
-        return;
+        return false;
     }
 
+    // Coordinates are computed with a rounding error, which is not visible
+    constexpr PDFReal TOLERANCE = 1e-5;
+    const QRectF boundingRect = deviceTransform.mapRect(m_boundingPath.controlPointRect());
+    QPointF previousPoint;
+    bool isPreviousHorizontal = false;
+    for (int i = 0; i < RECTANGLE_ELEMENT_COUNT; ++i)
+    {
+        const QPainterPath::Element& element = m_boundingPath.elementAt(i);
+        const QPointF point = deviceTransform.map(QPointF(element));
+        if (i > 0)
+        {
+            // Each edge goes along the whole side of the rectangle, and the directions alternate
+            const PDFReal width = std::fabs(point.x() - previousPoint.x());
+            const PDFReal height = std::fabs(point.y() - previousPoint.y());
+            const bool isHorizontal = height <= TOLERANCE && std::fabs(width - boundingRect.width()) <= TOLERANCE;
+            const bool isVertical = width <= TOLERANCE && std::fabs(height - boundingRect.height()) <= TOLERANCE;
+            if (!element.isLineTo() || isHorizontal == isVertical || (i > 1 && isHorizontal == isPreviousHorizontal))
+            {
+                return false;
+            }
+            isPreviousHorizontal = isHorizontal;
+        }
+        previousPoint = point;
+    }
+
+    return boundingRect.adjusted(-TOLERANCE, -TOLERANCE, TOLERANCE, TOLERANCE).contains(QRectF(rect));
+}
+
+void PDFMesh::paintVectorFile(QPainter* painter) const
+{
     PDFPainterStateGuard guard(painter);
+    beginShapes(painter);
+
+    for (const PDFShadingGradient::Shape& shape : m_gradient.createShapes())
+    {
+        painter->fillPath(shape.path, QColor(shape.color));
+    }
+
+    paintTriangles(painter, true);
+}
+
+void PDFMesh::paintTriangles(QPainter* painter) const
+{
+    PDFPainterStateGuard guard(painter);
+    beginShapes(painter);
+
+    if (!m_gradient.isEmpty())
+    {
+        PDFMesh gradientMesh;
+        m_gradient.addTriangles(gradientMesh);
+        gradientMesh.paintTriangles(painter, false);
+    }
+
+    paintTriangles(painter, false);
+}
+
+void PDFMesh::beginShapes(QPainter* painter) const
+{
     painter->setPen(Qt::NoPen);
     painter->setRenderHint(QPainter::Antialiasing, true);
 
@@ -1508,16 +1472,16 @@ void PDFMesh::paintShapes(QPainter* painter, PDFReal alpha, bool isOutlined) con
 
     if (hasBackground())
     {
-        QColor backgroundColor = m_backgroundColor;
-        backgroundColor.setAlphaF(float(alpha));
-        painter->setBrush(QBrush(backgroundColor, Qt::SolidPattern));
+        painter->setBrush(QBrush(m_backgroundColor, Qt::SolidPattern));
         painter->drawPath(m_backgroundPath);
     }
+}
 
+void PDFMesh::paintTriangles(QPainter* painter, bool isOutlined) const
+{
     for (const Triangle& triangle : m_triangles)
     {
-        QColor color(triangle.color);
-        color.setAlphaF(float(alpha));
+        const QColor color(triangle.color);
         painter->setBrush(QBrush(color, Qt::SolidPattern));
         if (isOutlined)
         {
@@ -1529,25 +1493,22 @@ void PDFMesh::paintShapes(QPainter* painter, PDFReal alpha, bool isOutlined) con
     }
 }
 
-void PDFMesh::transformVertices(const QTransform& matrix)
+void PDFMesh::transform(const QTransform& matrix)
 {
     for (QPointF& vertex : m_vertices)
     {
         vertex = matrix.map(vertex);
     }
-}
 
-void PDFMesh::transform(const QTransform& matrix)
-{
-    transformVertices(matrix);
-
+    m_gradient.transform(matrix);
+    m_area = m_area.isValid() ? matrix.mapRect(m_area) : m_area;
     m_boundingPath = matrix.map(m_boundingPath);
     m_backgroundPath = matrix.map(m_backgroundPath);
 }
 
 void PDFMesh::addMesh(std::vector<QPointF>&& vertices, std::vector<PDFMesh::Triangle>&& triangles)
 {
-    if (isEmpty())
+    if (m_vertices.empty())
     {
         m_vertices = qMove(vertices);
         m_triangles = qMove(triangles);
@@ -1578,6 +1539,7 @@ qint64 PDFMesh::getMemoryConsumptionEstimate() const
     qint64 memoryConsumption = sizeof(*this);
     memoryConsumption += sizeof(QPointF) * m_vertices.capacity();
     memoryConsumption += sizeof(Triangle) * m_triangles.capacity();
+    memoryConsumption += m_gradient.getMemoryConsumptionEstimate();
     memoryConsumption += sizeof(QPainterPath::Element) * m_boundingPath.capacity();
     memoryConsumption += sizeof(QPainterPath::Element) * m_backgroundPath.capacity();
     return memoryConsumption;
@@ -1592,6 +1554,7 @@ void PDFMesh::convertColors(const PDFColorConvertor& colorConvertor)
         triangle.color = adjustedColor.rgb();
     }
 
+    m_gradient.convertColors(colorConvertor);
     m_backgroundColor = colorConvertor.convert(m_backgroundColor, true, false);
 }
 
@@ -1776,34 +1739,25 @@ bool PDFFreeFormGouradTriangleShading::processTriangles(InitializeFunction initi
     const PDFReal vertexScaleRatio = 1.0 / double((static_cast<uint64_t>(1) << m_bitsPerCoordinate) - 1);
     const PDFReal xScaleRatio = (m_xmax - m_xmin) * vertexScaleRatio;
     const PDFReal yScaleRatio = (m_ymax - m_ymin) * vertexScaleRatio;
-    const PDFReal colorScaleRatio = 1.0 / double((static_cast<uint64_t>(1) << m_bitsPerComponent) - 1);
 
     std::vector<VertexData> vertices;
     vertices.resize(vertexCount);
     std::vector<QPointF> meshVertices;
     meshVertices.resize(vertexCount);
 
-    auto readVertex = [this, &vertices, &patternSpaceToDeviceSpaceMatrix, &meshVertices, bytesPerVertex, xScaleRatio, yScaleRatio, colorScaleRatio](size_t index)
+    auto readVertex = [this, &vertices, &patternSpaceToDeviceSpaceMatrix, &meshVertices, bytesPerVertex, xScaleRatio, yScaleRatio](size_t index)
     {
         PDFBitReader reader(&m_data, 8);
         reader.seek(index * bytesPerVertex);
 
         VertexData data;
         data.index = static_cast<uint32_t>(index);
-        data.flags = reader.read(m_bitsPerFlag);
+        data.flags = readFlag(reader);
         const PDFReal x = m_xmin + (reader.read(m_bitsPerCoordinate)) * xScaleRatio;
         const PDFReal y = m_ymin + (reader.read(m_bitsPerCoordinate)) * yScaleRatio;
         data.position = patternSpaceToDeviceSpaceMatrix.map(QPointF(x, y));
-        data.color.resize(m_colorComponentCount);
+        data.color = readColor(reader);
         meshVertices[index] = data.position;
-
-        for (size_t i = 0; i < m_colorComponentCount; ++i)
-        {
-            const double cMin = m_limits[2 * i + 0];
-            const double cMax = m_limits[2 * i + 1];
-            data.color[i] = cMin + (reader.read(m_bitsPerComponent)) * (cMax - cMin) * colorScaleRatio;
-        }
-
         vertices[index] = qMove(data);
     };
 
@@ -1896,7 +1850,8 @@ PDFMesh PDFFreeFormGouradTriangleShading::createMesh(const PDFMeshQualitySetting
 
     bool isCanceled = false;
     size_t addedCount = 0;
-    auto addTriangle = [this, &settings, &mesh, cms, intent, reporter, limit, operationControl, &isCanceled, &addedCount](const VertexData* va, const VertexData* vb, const VertexData* vc)
+    size_t remainingCount = 0;
+    auto addTriangle = [this, &settings, &mesh, cms, intent, reporter, limit, operationControl, &isCanceled, &addedCount, &remainingCount](const VertexData* va, const VertexData* vb, const VertexData* vc)
     {
         if (limit && (limit->isExceeded || isCanceled))
         {
@@ -1909,15 +1864,13 @@ PDFMesh PDFFreeFormGouradTriangleShading::createMesh(const PDFMeshQualitySetting
             return;
         }
 
-        const uint32_t via = va->index;
-        const uint32_t vib = vb->index;
-        const uint32_t vic = vc->index;
-
-        addSubdividedTriangles(settings, mesh, via, vib, vic, va->color, vb->color, vc->color, cms, intent, reporter, limit);
+        addSubdividedTriangles({ settings, mesh, cms, intent, reporter, limit }, { va->index, vb->index, vc->index }, { va->color, vb->color, vc->color }, getMaximumDepth(mesh, remainingCount, limit));
+        remainingCount -= qMin<size_t>(remainingCount, 1);
     };
 
-    auto initializeMeshFunction = [&mesh](std::vector<QPointF>&& vertices, size_t triangleCount)
+    auto initializeMeshFunction = [&mesh, &remainingCount](std::vector<QPointF>&& vertices, size_t triangleCount)
     {
+        remainingCount = triangleCount;
         mesh.reserve(0, triangleCount);
         mesh.setVertices(qMove(vertices));
     };
@@ -1995,14 +1948,13 @@ bool PDFLatticeFormGouradTriangleShading::processTriangles(InitializeFunction in
     const PDFReal vertexScaleRatio = 1.0 / double((static_cast<uint64_t>(1) << m_bitsPerCoordinate) - 1);
     const PDFReal xScaleRatio = (m_xmax - m_xmin) * vertexScaleRatio;
     const PDFReal yScaleRatio = (m_ymax - m_ymin) * vertexScaleRatio;
-    const PDFReal colorScaleRatio = 1.0 / double((static_cast<uint64_t>(1) << m_bitsPerComponent) - 1);
 
     std::vector<VertexData> vertices;
     vertices.resize(vertexCount);
     std::vector<QPointF> meshVertices;
     meshVertices.resize(vertexCount);
 
-    auto readVertex = [this, &vertices, &patternSpaceToDeviceSpaceMatrix, &meshVertices, bytesPerVertex, xScaleRatio, yScaleRatio, colorScaleRatio](size_t index)
+    auto readVertex = [this, &vertices, &patternSpaceToDeviceSpaceMatrix, &meshVertices, bytesPerVertex, xScaleRatio, yScaleRatio](size_t index)
     {
         PDFBitReader reader(&m_data, 8);
         reader.seek(index * bytesPerVertex);
@@ -2012,16 +1964,8 @@ bool PDFLatticeFormGouradTriangleShading::processTriangles(InitializeFunction in
         const PDFReal x = m_xmin + (reader.read(m_bitsPerCoordinate)) * xScaleRatio;
         const PDFReal y = m_ymin + (reader.read(m_bitsPerCoordinate)) * yScaleRatio;
         data.position = patternSpaceToDeviceSpaceMatrix.map(QPointF(x, y));
-        data.color.resize(m_colorComponentCount);
+        data.color = readColor(reader);
         meshVertices[index] = data.position;
-
-        for (size_t i = 0; i < m_colorComponentCount; ++i)
-        {
-            const double cMin = m_limits[2 * i + 0];
-            const double cMax = m_limits[2 * i + 1];
-            data.color[i] = cMin + (reader.read(m_bitsPerComponent)) * (cMax - cMin) * colorScaleRatio;
-        }
-
         vertices[index] = qMove(data);
     };
 
@@ -2087,7 +2031,8 @@ PDFMesh PDFLatticeFormGouradTriangleShading::createMesh(const PDFMeshQualitySett
 
     bool isCanceled = false;
     size_t addedCount = 0;
-    auto addTriangle = [this, &settings, &mesh, cms, intent, reporter, limit, operationControl, &isCanceled, &addedCount](const VertexData* va, const VertexData* vb, const VertexData* vc)
+    size_t remainingCount = 0;
+    auto addTriangle = [this, &settings, &mesh, cms, intent, reporter, limit, operationControl, &isCanceled, &addedCount, &remainingCount](const VertexData* va, const VertexData* vb, const VertexData* vc)
     {
         if (limit && (limit->isExceeded || isCanceled))
         {
@@ -2100,15 +2045,13 @@ PDFMesh PDFLatticeFormGouradTriangleShading::createMesh(const PDFMeshQualitySett
             return;
         }
 
-        const uint32_t via = va->index;
-        const uint32_t vib = vb->index;
-        const uint32_t vic = vc->index;
-
-        addSubdividedTriangles(settings, mesh, via, vib, vic, va->color, vb->color, vc->color, cms, intent, reporter, limit);
+        addSubdividedTriangles({ settings, mesh, cms, intent, reporter, limit }, { va->index, vb->index, vc->index }, { va->color, vb->color, vc->color }, getMaximumDepth(mesh, remainingCount, limit));
+        remainingCount -= qMin<size_t>(remainingCount, 1);
     };
 
-    auto initializeMeshFunction = [&mesh](std::vector<QPointF>&& vertices, size_t triangleCount)
+    auto initializeMeshFunction = [&mesh, &remainingCount](std::vector<QPointF>&& vertices, size_t triangleCount)
     {
+        remainingCount = triangleCount;
         mesh.reserve(0, triangleCount);
         mesh.setVertices(qMove(vertices));
     };
@@ -2153,6 +2096,41 @@ PDFShadingSampler* PDFLatticeFormGouradTriangleShading::createSampler(QTransform
     }
 
     return sampler;
+}
+
+uint8_t PDFType4567Shading::readFlag(PDFBitReader& reader) const
+{
+    return uint8_t(reader.read(m_bitsPerFlag) & 0x03);
+}
+
+PDFColor PDFType4567Shading::readColor(PDFBitReader& reader) const
+{
+    const PDFReal scale = 1.0 / PDFReal((static_cast<uint64_t>(1) << m_bitsPerComponent) - 1);
+
+    PDFColor color;
+    color.resize(m_colorComponentCount);
+    for (size_t i = 0; i < m_colorComponentCount; ++i)
+    {
+        const PDFReal minimum = m_limits[2 * i + 0];
+        const PDFReal maximum = m_limits[2 * i + 1];
+        color[i] = PDFColorComponent(minimum + reader.read(m_bitsPerComponent) * (maximum - minimum) * scale);
+    }
+
+    return m_indexedColorSpace ? getBaseColor(color[0]) : color;
+}
+
+PDFColor PDFType4567Shading::getBaseColor(PDFColorComponent index) const
+{
+    const PDFIndexedColorSpace* indexedColorSpace = static_cast<const PDFIndexedColorSpace*>(m_indexedColorSpace.data());
+    const std::vector<PDFColorComponent> components = indexedColorSpace->transformColorsToBaseColorSpace(PDFColorBuffer(&index, 1));
+
+    PDFColor color;
+    color.resize(components.size());
+    for (size_t i = 0; i < components.size(); ++i)
+    {
+        color[i] = components[i];
+    }
+    return color;
 }
 
 PDFColor PDFType4567Shading::getColor(PDFColor colorOrFunctionParameter) const
@@ -2203,96 +2181,91 @@ bool PDFType4567Shading::isSimilarColor(const PDFColor& color1, const PDFColor& 
            PDFAbstractColorSpace::isColorEqual(getColor(color1), getColor(color2), tolerance);
 }
 
-void PDFType4567Shading::addSubdividedTriangles(const PDFMeshQualitySettings& settings,
-                                                PDFMesh& mesh, uint32_t v1, uint32_t v2, uint32_t v3,
-                                                PDFColor c1, PDFColor c2, PDFColor c3,
-                                                const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter,
-                                                PDFMeshLimit* limit) const
+int PDFType4567Shading::getMaximumDepth(const PDFMesh& mesh, size_t remainingCount, const PDFMeshLimit* limit)
 {
+    if (limit)
+    {
+        return MAXIMUM_DIVISION_DEPTH;
+    }
+
+    // The number of triangles is at most doubled by each division
+    const size_t triangleCount = mesh.getTriangles().size();
+    const size_t maximumCount = triangleCount < MAXIMUM_TRIANGLE_COUNT ? (MAXIMUM_TRIANGLE_COUNT - triangleCount) / qMax<size_t>(remainingCount, 1) : 0;
+    return maximumCount > 0 ? int(std::bit_width(maximumCount)) - 1 : 0;
+}
+
+void PDFType4567Shading::addSubdividedTriangles(const MeshContext& context, const std::array<uint32_t, 3>& vertices, const std::array<PDFColor, 3>& colors, int maximumDepth) const
+{
+    const PDFMeshQualitySettings& settings = context.settings;
+    PDFMesh& mesh = context.mesh;
+
     // A meshing over its limit stops (a triangle of the mesh more than the limit: no further
     // vertex either, so the subdivision stops too)
-    if (limit && (limit->isExceeded || isOverLimit(limit, PDFReal(mesh.getTriangles().size()) + 1.0)))
+    if (context.limit && (context.limit->isExceeded || isOverLimit(context.limit, PDFReal(mesh.getTriangles().size()) + 1.0)))
     {
         return;
     }
 
-    // First, verify, if we can subdivide the triangle
-    QLineF v12(mesh.getVertex(v1), mesh.getVertex(v2));
-    QLineF v13(mesh.getVertex(v1), mesh.getVertex(v3));
-    QLineF v23(mesh.getVertex(v2), mesh.getVertex(v3));
+    const std::array<QPointF, 3> points = { mesh.getVertex(vertices[0]), mesh.getVertex(vertices[1]), mesh.getVertex(vertices[2]) };
+    const auto [left, right] = std::minmax({ points[0].x(), points[1].x(), points[2].x() });
+    const auto [top, bottom] = std::minmax({ points[0].y(), points[1].y(), points[2].y() });
+    const QRectF& area = settings.deviceSpaceMeshingArea;
+    if (!(left <= area.right() && right >= area.left() && top <= area.bottom() && bottom >= area.top()))
+    {
+        // The triangle isn't visible
+        return;
+    }
 
-    const qreal length12 = v12.length();
-    const qreal length13 = v13.length();
-    const qreal length23 = v23.length();
-    const qreal maxLength = qMax(length12, qMax(length13, length23));
+    // Edge i is opposite to the vertex i, find the longest one
+    size_t longestEdge = 0;
+    PDFReal maximumLength = 0.0;
+    bool isColorEqual = true;
+    for (size_t i = 0; i < 3; ++i)
+    {
+        const size_t i1 = (i + 1) % 3;
+        const size_t i2 = (i + 2) % 3;
+        const PDFReal length = QLineF(points[i1], points[i2]).length();
+        if (length > maximumLength)
+        {
+            longestEdge = i;
+            maximumLength = length;
+        }
+        isColorEqual = isColorEqual && isSimilarColor(colors[i1], colors[i2], settings.tolerance);
+    }
 
-    const bool isColorEqual = isSimilarColor(c1, c2, settings.tolerance) &&
-                              isSimilarColor(c1, c3, settings.tolerance) &&
-                              isSimilarColor(c2, c3, settings.tolerance);
-    const bool canSubdivide = maxLength >= settings.minimalMeshResolution * 2.0; // If we subdivide, we will have length at least settings.minimalMeshResolution
-
+    // First, verify, if we can subdivide the triangle. If we do it, then
+    // its parts will have length at least settings.minimalMeshResolution.
+    const bool canSubdivide = maximumLength >= settings.minimalMeshResolution * 2.0 && maximumDepth > 0;
 
     if (!isColorEqual && canSubdivide)
     {
-        if (length23 == maxLength)
-        {
-            // We split line (v2, v3), create two triangles, (v1, v2, vx) and (v1, v3, vx), where
-            // vx is centerpoint of line (v2, v3). We also interpolate colors.
-            QPointF x = v23.center();
-            PDFColor cx = PDFAbstractColorSpace::mixColors(c2, c3, 0.5);
-            const uint32_t vx = mesh.addVertex(x);
+        // Divide the longest edge in its middle, the color is interpolated
+        const size_t i1 = (longestEdge + 1) % 3;
+        const size_t i2 = (longestEdge + 2) % 3;
+        const uint32_t middleVertex = mesh.addVertex(0.5 * (points[i1] + points[i2]));
+        const PDFColor middleColor = PDFAbstractColorSpace::mixColors(colors[i1], colors[i2], 0.5);
 
-            addSubdividedTriangles(settings, mesh, v1, v2, vx, c1, c2, cx, cms, intent, reporter, limit);
-            addSubdividedTriangles(settings, mesh, v1, v3, vx, c1, c3, cx, cms, intent, reporter, limit);
-        }
-        else if (length13 == maxLength)
-        {
-            // We split line (v1, v3), create two triangles, (v1, v2, vx) and (v2, v3, vx), where
-            // vx is centerpoint of line (v1, v3). We also interpolate colors.
-            QPointF x = v13.center();
-            PDFColor cx = PDFAbstractColorSpace::mixColors(c1, c3, 0.5);
-            const uint32_t vx = mesh.addVertex(x);
-
-            addSubdividedTriangles(settings, mesh, v1, v2, vx, c1, c2, cx, cms, intent, reporter, limit);
-            addSubdividedTriangles(settings, mesh, v2, v3, vx, c2, c3, cx, cms, intent, reporter, limit);
-        }
-        else
-        {
-            Q_ASSERT(length12 == maxLength);
-
-            // We split line (v1, v2), create two triangles, (v1, v3, vx) and (v2, v3, vx), where
-            // vx is centerpoint of line (v1, v2). We also interpolate colors.
-            QPointF x = v12.center();
-            PDFColor cx = PDFAbstractColorSpace::mixColors(c1, c2, 0.5);
-            const uint32_t vx = mesh.addVertex(x);
-
-            addSubdividedTriangles(settings, mesh, v1, v3, vx, c1, c3, cx, cms, intent, reporter, limit);
-            addSubdividedTriangles(settings, mesh, v2, v3, vx, c2, c3, cx, cms, intent, reporter, limit);
-        }
+        addSubdividedTriangles(context, { vertices[longestEdge], vertices[i1], middleVertex }, { colors[longestEdge], colors[i1], middleColor }, maximumDepth - 1);
+        addSubdividedTriangles(context, { vertices[longestEdge], vertices[i2], middleVertex }, { colors[longestEdge], colors[i2], middleColor }, maximumDepth - 1);
+        return;
     }
-    else
+
+    // Calculate color - interpolate 3 vertex colors
+    PDFColor color;
+    color.resize(colors[0].size());
+    for (size_t i = 0; i < color.size(); ++i)
     {
-        const size_t colorComponents = c1.size();
-
-        // Calculate color - interpolate 3 vertex colors
-        PDFColor color;
-        color.resize(colorComponents);
-
-        constexpr const PDFReal coefficient = 1.0 / 3.0;
-        for (size_t i = 0; i < colorComponents; ++i)
-        {
-            color[i] = (c1[i] + c2[i] + c3[i]) * coefficient;
-        }
-        // Color function is applied to the interpolated parameter (ISO 32000-2, 8.7.4.5.5)
-        QColor transformedColor = m_colorSpace->getColor(getColor(color), cms, intent, reporter);
-
-        PDFMesh::Triangle triangle;
-        triangle.v1 = v1;
-        triangle.v2 = v2;
-        triangle.v3 = v3;
-        triangle.color = transformedColor.rgb();
-        mesh.addTriangle(triangle);
+        constexpr PDFReal coefficient = 1.0 / 3.0;
+        color[i] = (colors[0][i] + colors[1][i] + colors[2][i]) * coefficient;
     }
+
+    // Color function is applied to the interpolated parameter (ISO 32000-2, 8.7.4.5.5)
+    PDFMesh::Triangle triangle;
+    triangle.v1 = vertices[0];
+    triangle.v2 = vertices[1];
+    triangle.v3 = vertices[2];
+    triangle.color = m_colorSpace->getColor(getColor(color), context.cms, context.intent, context.reporter).rgba64().toArgb32();
+    mesh.addTriangle(triangle);
 }
 
 QPointF PDFTensorPatch::getValue(PDFReal u, PDFReal v) const
@@ -2519,6 +2492,111 @@ void PDFTensorPatch::computeBoundingRectangle()
     m_boundingBox = QRectF(xMin, yMin, xMax - xMin, yMax - yMin);
 }
 
+QRectF PDFTensorPatch::getBoundingBox(const QRectF& uv) const
+{
+    // Weights of the control points of a cubic curve for the control points of its part. They are
+    // the values of its polar form in the points (t0, t0, t0), (t0, t0, t1), (t0, t1, t1) and (t1, t1, t1).
+    using Weights = std::array<std::array<PDFReal, 4>, 4>;
+    auto getWeights = [](PDFReal t0, PDFReal t1)
+    {
+        Weights weights = { };
+        for (size_t i = 0; i < weights.size(); ++i)
+        {
+            const PDFReal a = i > 0 ? t1 : t0;
+            const PDFReal b = i > 1 ? t1 : t0;
+            const PDFReal c = i > 2 ? t1 : t0;
+            weights[i][0] = (1.0 - a) * (1.0 - b) * (1.0 - c);
+            weights[i][1] = a * (1.0 - b) * (1.0 - c) + (1.0 - a) * b * (1.0 - c) + (1.0 - a) * (1.0 - b) * c;
+            weights[i][2] = a * b * (1.0 - c) + a * (1.0 - b) * c + (1.0 - a) * b * c;
+            weights[i][3] = a * b * c;
+        }
+        return weights;
+    };
+    const Weights weightsU = getWeights(uv.left(), uv.right());
+    const Weights weightsV = getWeights(uv.top(), uv.bottom());
+
+    PDFReal left = std::numeric_limits<PDFReal>::infinity();
+    PDFReal top = left;
+    PDFReal right = -left;
+    PDFReal bottom = -left;
+    for (const std::array<PDFReal, 4>& weightU : weightsU)
+    {
+        // Control points of a curve in the direction v
+        std::array<QPointF, 4> curve = { };
+        for (size_t row = 0; row < m_P.size(); ++row)
+        {
+            for (size_t column = 0; column < curve.size(); ++column)
+            {
+                curve[column] += m_P[row][column] * weightU[row];
+            }
+        }
+
+        for (const std::array<PDFReal, 4>& weightV : weightsV)
+        {
+            const QPointF point = curve[0] * weightV[0] + curve[1] * weightV[1] + curve[2] * weightV[2] + curve[3] * weightV[3];
+            left = qMin(left, point.x());
+            top = qMin(top, point.y());
+            right = qMax(right, point.x());
+            bottom = qMax(bottom, point.y());
+        }
+    }
+
+    return QRectF(QPointF(left, top), QPointF(right, bottom));
+}
+
+bool PDFTensorPatch::isFolded() const
+{
+    // The orientation of the vectors of the derivatives in both directions changes in a fold. The derivatives are combinations
+    // of the differences of the control points with positive weights, so if all of the
+    // differences have the same orientation, then the patch isn't folded.
+    auto isSameOrientation = [](const auto& vectorsU, const auto& vectorsV)
+    {
+        bool hasPositive = false;
+        bool hasNegative = false;
+        for (const QPointF& vectorU : vectorsU)
+        {
+            for (const QPointF& vectorV : vectorsV)
+            {
+                const PDFReal orientation = vectorU.x() * vectorV.y() - vectorU.y() * vectorV.x();
+                hasPositive = hasPositive || orientation > 0.0;
+                hasNegative = hasNegative || orientation < 0.0;
+            }
+        }
+        return !hasPositive || !hasNegative;
+    };
+
+    std::array<QPointF, 12> differencesU;
+    std::array<QPointF, 12> differencesV;
+    for (size_t i = 0; i < differencesU.size(); ++i)
+    {
+        differencesU[i] = m_P[i / 4 + 1][i % 4] - m_P[i / 4][i % 4];
+        differencesV[i] = m_P[i % 4][i / 4 + 1] - m_P[i % 4][i / 4];
+    }
+    if (isSameOrientation(differencesU, differencesV))
+    {
+        return false;
+    }
+
+    // The condition isn't necessary, so look at the patch itself
+    constexpr int STEPS = 8;
+    bool hasPositive = false;
+    bool hasNegative = false;
+    for (int i = 0; i <= STEPS; ++i)
+    {
+        for (int j = 0; j <= STEPS; ++j)
+        {
+            const PDFReal u = PDFReal(i) / STEPS;
+            const PDFReal v = PDFReal(j) / STEPS;
+            const QPointF vectorU = getValue(u, v, 1, 0);
+            const QPointF vectorV = getValue(u, v, 0, 1);
+            const PDFReal orientation = vectorU.x() * vectorV.y() - vectorU.y() * vectorV.x();
+            hasPositive = hasPositive || orientation > 0.0;
+            hasNegative = hasNegative || orientation < 0.0;
+        }
+    }
+    return hasPositive && hasNegative;
+}
+
 ShadingType PDFTensorProductPatchShading::getShadingType() const
 {
     return ShadingType::TensorProductPatchMesh;
@@ -2537,17 +2615,11 @@ PDFTensorPatches PDFTensorProductPatchShading::createPatches(QTransform userSpac
     const PDFReal vertexScaleRatio = 1.0 / double((static_cast<uint64_t>(1) << m_bitsPerCoordinate) - 1);
     const PDFReal xScaleRatio = (m_xmax - m_xmin) * vertexScaleRatio;
     const PDFReal yScaleRatio = (m_ymax - m_ymin) * vertexScaleRatio;
-    const PDFReal colorScaleRatio = 1.0 / double((static_cast<uint64_t>(1) << m_bitsPerComponent) - 1);
 
     PDFTensorPatches patches;
     patches.reserve(patchCountEstimate);
 
     PDFBitReader reader(&m_data, 8);
-
-    auto readFlags = [this, &reader]() -> uint8_t
-    {
-        return reader.read(m_bitsPerFlag);
-    };
 
     auto readPoint = [this, &reader, &patternSpaceToDeviceSpaceMatrix, xScaleRatio, yScaleRatio]() -> QPointF
     {
@@ -2556,24 +2628,9 @@ PDFTensorPatches PDFTensorProductPatchShading::createPatches(QTransform userSpac
         return patternSpaceToDeviceSpaceMatrix.map(QPointF(x, y));
     };
 
-    auto readColor = [this, &reader, colorScaleRatio]() -> PDFColor
-    {
-        PDFColor color;
-        color.resize(m_colorComponentCount);
-
-        for (size_t i = 0; i < m_colorComponentCount; ++i)
-        {
-            const double cMin = m_limits[2 * i + 0];
-            const double cMax = m_limits[2 * i + 1];
-            color[i] = cMin + (reader.read(m_bitsPerComponent)) * (cMax - cMin) * colorScaleRatio;
-        }
-
-        return color;
-    };
-
     while (!reader.isAtEnd())
     {
-        const uint8_t flags = readFlags();
+        const uint8_t flags = readFlag(reader);
         switch (flags)
         {
             case 0:
@@ -2598,10 +2655,10 @@ PDFTensorPatches PDFTensorProductPatchShading::createPatches(QTransform userSpac
                 P[2][2] = readPoint();
                 P[2][1] = readPoint();
 
-                colors[PDFTensorPatch::C_00] = readColor();
-                colors[PDFTensorPatch::C_03] = readColor();
-                colors[PDFTensorPatch::C_33] = readColor();
-                colors[PDFTensorPatch::C_30] = readColor();
+                colors[PDFTensorPatch::C_00] = readColor(reader);
+                colors[PDFTensorPatch::C_03] = readColor(reader);
+                colors[PDFTensorPatch::C_33] = readColor(reader);
+                colors[PDFTensorPatch::C_30] = readColor(reader);
 
                 patches.emplace_back(P, colors);
                 break;
@@ -2634,8 +2691,8 @@ PDFTensorPatches PDFTensorProductPatchShading::createPatches(QTransform userSpac
                 P[2][2] = readPoint();
                 P[2][1] = readPoint();
 
-                colors[PDFTensorPatch::C_33] = readColor();
-                colors[PDFTensorPatch::C_30] = readColor();
+                colors[PDFTensorPatch::C_33] = readColor(reader);
+                colors[PDFTensorPatch::C_30] = readColor(reader);
 
                 // Copy data from previous patch according the PDF specification:
                 P[0][0] = PPrevious[0][3];
@@ -2677,8 +2734,8 @@ PDFTensorPatches PDFTensorProductPatchShading::createPatches(QTransform userSpac
                 P[2][2] = readPoint();
                 P[2][1] = readPoint();
 
-                colors[PDFTensorPatch::C_33] = readColor();
-                colors[PDFTensorPatch::C_30] = readColor();
+                colors[PDFTensorPatch::C_33] = readColor(reader);
+                colors[PDFTensorPatch::C_30] = readColor(reader);
 
                 // Copy data from previous patch according the PDF specification:
                 P[0][0] = PPrevious[3][3];
@@ -2720,8 +2777,8 @@ PDFTensorPatches PDFTensorProductPatchShading::createPatches(QTransform userSpac
                 P[2][2] = readPoint();
                 P[2][1] = readPoint();
 
-                colors[PDFTensorPatch::C_33] = readColor();
-                colors[PDFTensorPatch::C_30] = readColor();
+                colors[PDFTensorPatch::C_33] = readColor(reader);
+                colors[PDFTensorPatch::C_30] = readColor(reader);
 
                 // Copy data from previous patch according the PDF specification:
                 P[0][0] = PPrevious[3][0];
@@ -2968,6 +3025,22 @@ bool PDFTensorProductPatchShadingBase::isEdgeDivided(const PDFTensorPatch& patch
     return false;
 }
 
+int PDFTensorProductPatchShadingBase::getRowCount(const PDFTensorPatch& patch, const PDFMeshQualitySettings& settings, size_t maximumTriangleCount)
+{
+    constexpr size_t MAXIMUM_ROW_COUNT = 64;
+    const size_t maximumRowCount = std::bit_floor(qMin(maximumTriangleCount / 2, MAXIMUM_ROW_COUNT));
+    if (maximumRowCount <= 1 || !patch.isFolded())
+    {
+        return 1;
+    }
+
+    // The rows have about the same height as the smallest triangles. Their number is a power of two, so the
+    // edges are divided in the same points as those of the neighboring patches.
+    const QRectF& box = patch.getBoundingBox();
+    const PDFReal rowCount = qBound(1.0, qMax(box.width(), box.height()) / settings.minimalMeshResolution, PDFReal(maximumRowCount));
+    return int(std::bit_ceil(static_cast<unsigned int>(rowCount)));
+}
+
 PDFColor PDFTensorProductPatchShadingBase::getPatchColor(const PDFTensorPatch& patch, const QPointF& uv)
 {
     // Perform bilinear interpolation of colors, u is column, v is row
@@ -2990,25 +3063,47 @@ void PDFTensorProductPatchShadingBase::fillMesh(PDFMesh& mesh,
                                                 RenderingIntent intent,
                                                 PDFRenderErrorReporter* reporter,
                                                 const PDFOperationControl* operationControl,
-                                                PDFMeshLimit* limit) const
+                                                PDFMeshLimit* limit,
+                                                size_t maximumTriangleCount) const
 {
+    const QRectF& area = settings.deviceSpaceMeshingArea;
+    auto isVisible = [&area](const QRectF& box)
+    {
+        return box.left() <= area.right() && box.right() >= area.left() && box.top() <= area.bottom() && box.bottom() >= area.top();
+    };
+    if (!isVisible(patch.getBoundingBox()))
+    {
+        return;
+    }
+    const bool isWholeVisible = area.contains(patch.getBoundingBox());
+
     // The patch is divided into triangles in the space of its parameters (u, v), until the triangles are small enough (to
     // satisfy at least preferred mesh resolution), their edges are almost straight and the color is almost
     // constant in them. Only the edges are tested, see isEdgeDivided, and a triangle
-    // is divided by the middles of its edges, which are to be divided.
+    // is divided by the middles of its edges, which are to be divided. All triangles of the same size
+    // are processed before the smaller ones, so the patch is divided evenly, if it has too many triangles.
 
-    Triangle workStartA;
-    workStartA.uvCoordinates = { QPointF(0.0, 0.0), QPointF(1.0, 0.0), QPointF(0.0, 1.0) };
-    workStartA.fillTriangleDevicePoints(patch);
-    Triangle workStartB;
-    workStartB.uvCoordinates = { QPointF(1.0, 0.0), QPointF(1.0, 1.0), QPointF(0.0, 1.0) };
-    workStartB.fillTriangleDevicePoints(patch);
-
-    std::vector<Triangle> unfinishedTriangles = { workStartA, workStartB };
+    const int rowCount = getRowCount(patch, settings, maximumTriangleCount);
+    std::vector<Triangle> triangles;
+    for (int row = 0; row < rowCount; ++row)
+    {
+        const PDFReal top = PDFReal(row) / rowCount;
+        const PDFReal bottom = PDFReal(row + 1) / rowCount;
+        addTriangle(triangles, patch, { QPointF(0.0, top), QPointF(1.0, top), QPointF(0.0, bottom) });
+        addTriangle(triangles, patch, { QPointF(1.0, top), QPointF(1.0, bottom), QPointF(0.0, bottom) });
+    }
+    std::vector<Triangle> unfinishedTriangles;
     std::vector<Triangle> finishedTriangles;
 
-    while (!unfinishedTriangles.empty())
+    for (size_t index = 0; index < triangles.size() || !unfinishedTriangles.empty(); ++index)
     {
+        if (index == triangles.size())
+        {
+            triangles.swap(unfinishedTriangles);
+            unfinishedTriangles.clear();
+            index = 0;
+        }
+
         // Mesh generation is canceled
         if (PDFOperationControl::isOperationCanceled(operationControl))
         {
@@ -3016,10 +3111,21 @@ void PDFTensorProductPatchShadingBase::fillMesh(PDFMesh& mesh,
             return;
         }
 
-        Triangle triangle = unfinishedTriangles.back();
-        unfinishedTriangles.pop_back();
-
+        const Triangle& triangle = triangles[index];
         const std::array<QPointF, 3>& uv = triangle.uvCoordinates;
+
+        if (!isWholeVisible)
+        {
+            const auto [left, right] = std::minmax({ uv[0].x(), uv[1].x(), uv[2].x() });
+            const auto [top, bottom] = std::minmax({ uv[0].y(), uv[1].y(), uv[2].y() });
+            if (!isVisible(patch.getBoundingBox(QRectF(QPointF(left, top), QPointF(right, bottom)))))
+            {
+                continue;
+            }
+        }
+
+        const size_t remainingCount = finishedTriangles.size() + unfinishedTriangles.size() + triangles.size() - index;
+        const bool canDivide = limit || remainingCount < maximumTriangleCount;
         std::array<bool, 3> isDivided = { };
         std::array<QPointF, 3> middles;
         int dividedCount = 0;
@@ -3028,7 +3134,7 @@ void PDFTensorProductPatchShadingBase::fillMesh(PDFMesh& mesh,
             // Edge i is opposite to the vertex i
             const QPointF& uv1 = uv[(i + 1) % 3];
             const QPointF& uv2 = uv[(i + 2) % 3];
-            isDivided[i] = isEdgeDivided(patch, uv1, uv2, settings);
+            isDivided[i] = canDivide && isEdgeDivided(patch, uv1, uv2, settings);
             middles[i] = (uv1 + uv2) * 0.5;
             dividedCount += isDivided[i] ? 1 : 0;
         }
@@ -3037,7 +3143,7 @@ void PDFTensorProductPatchShadingBase::fillMesh(PDFMesh& mesh,
         {
             case 0:
             {
-                finishedTriangles.emplace_back(qMove(triangle));
+                finishedTriangles.push_back(triangle);
                 break;
             }
 
@@ -3073,29 +3179,27 @@ void PDFTensorProductPatchShadingBase::fillMesh(PDFMesh& mesh,
 
         // Every triangle, which is not finished, ends as one triangle of the mesh at least: a
         // mesh over the limit is known now
-        if (limit && isOverLimit(limit, PDFReal(mesh.getTriangles().size()) + PDFReal(finishedTriangles.size()) + PDFReal(unfinishedTriangles.size())))
+        if (limit && isOverLimit(limit, PDFReal(mesh.getTriangles().size()) + PDFReal(finishedTriangles.size()) + PDFReal(unfinishedTriangles.size()) + PDFReal(triangles.size() - index - 1)))
         {
             mesh = PDFMesh();
             return;
         }
     }
 
-    Q_ASSERT(unfinishedTriangles.empty());
-
-    // Sort the triangles according the standard (first is v direction, then u direction)
-    auto comparator = [](const Triangle& left, const Triangle& right)
+    // Sort the triangles according the standard, see getRowCount
+    auto comparator = [rowCount](const Triangle& left, const Triangle& right)
     {
-        QPointF leftCenter = left.getCenter();
-        QPointF rightCenter = right.getCenter();
-        return std::pair(leftCenter.y(), leftCenter.x()) < std::pair(rightCenter.y(), rightCenter.x());
+        const QPointF leftCenter = left.getCenter();
+        const QPointF rightCenter = right.getCenter();
+        return std::pair(std::floor(leftCenter.y() * rowCount), leftCenter.x()) < std::pair(std::floor(rightCenter.y() * rowCount), rightCenter.x());
     };
     PDFExecutionPolicy::sort(PDFExecutionPolicy::Scope::Content, finishedTriangles.begin(), finishedTriangles.end(), comparator);
 
     std::vector<QPointF> vertices;
-    std::vector<PDFMesh::Triangle> triangles;
+    std::vector<PDFMesh::Triangle> meshTriangles;
 
     vertices.reserve(finishedTriangles.size() * 3);
-    triangles.reserve(finishedTriangles.size());
+    meshTriangles.reserve(finishedTriangles.size());
 
     size_t vertexIndex = 0;
     for (const Triangle& triangle : finishedTriangles)
@@ -3106,17 +3210,17 @@ void PDFTensorProductPatchShadingBase::fillMesh(PDFMesh& mesh,
 
         // Color function is applied to the interpolated parameter (ISO 32000-2, 8.7.4.5.7)
         PDFColor color = getColor(getPatchColor(patch, triangle.getCenter()));
-        QRgb rgbColor = m_colorSpace->getColor(color, cms, intent, reporter).rgb();
+        const QRgb rgbColor = m_colorSpace->getColor(color, cms, intent, reporter).rgba64().toArgb32();
 
         PDFMesh::Triangle meshTriangle;
         meshTriangle.v1 = static_cast<uint32_t>(vertexIndex++);
         meshTriangle.v2 = static_cast<uint32_t>(vertexIndex++);
         meshTriangle.v3 = static_cast<uint32_t>(vertexIndex++);
         meshTriangle.color = rgbColor;
-        triangles.push_back(meshTriangle);
+        meshTriangles.push_back(meshTriangle);
     }
 
-    mesh.addMesh(qMove(vertices), qMove(triangles));
+    mesh.addMesh(qMove(vertices), qMove(meshTriangles));
 }
 
 void PDFTensorProductPatchShadingBase::fillMesh(PDFMesh& mesh,
@@ -3128,9 +3232,12 @@ void PDFTensorProductPatchShadingBase::fillMesh(PDFMesh& mesh,
                                                 const PDFOperationControl* operationControl,
                                                 PDFMeshLimit* limit) const
 {
-    for (const auto& patch : patches)
+    for (size_t i = 0; i < patches.size(); ++i)
     {
-        fillMesh(mesh, settings, patch, cms, intent, reporter, operationControl, limit);
+        // Triangles, which are left, are divided evenly between the patches. Each patch has two triangles at least.
+        const size_t triangleCount = qMin(mesh.getTriangles().size(), MAXIMUM_TRIANGLE_COUNT);
+        const size_t maximumTriangleCount = (MAXIMUM_TRIANGLE_COUNT - triangleCount) / (patches.size() - i);
+        fillMesh(mesh, settings, patches[i], cms, intent, reporter, operationControl, limit, maximumTriangleCount);
 
         if (limit && (limit->isExceeded || PDFOperationControl::isOperationCanceled(operationControl)))
         {
@@ -3170,38 +3277,17 @@ PDFTensorPatches PDFCoonsPatchShading::createPatches(QTransform userSpaceToDevic
     const PDFReal vertexScaleRatio = 1.0 / double((static_cast<uint64_t>(1) << m_bitsPerCoordinate) - 1);
     const PDFReal xScaleRatio = (m_xmax - m_xmin) * vertexScaleRatio;
     const PDFReal yScaleRatio = (m_ymax - m_ymin) * vertexScaleRatio;
-    const PDFReal colorScaleRatio = 1.0 / double((static_cast<uint64_t>(1) << m_bitsPerComponent) - 1);
 
     PDFTensorPatches patches;
     patches.reserve(patchCountEstimate);
 
     PDFBitReader reader(&m_data, 8);
 
-    auto readFlags = [this, &reader]() -> uint8_t
-    {
-        return reader.read(m_bitsPerFlag);
-    };
-
     auto readPoint = [this, &reader, &patternSpaceToDeviceSpaceMatrix, xScaleRatio, yScaleRatio]() -> QPointF
     {
         const PDFReal x = m_xmin + (reader.read(m_bitsPerCoordinate)) * xScaleRatio;
         const PDFReal y = m_ymin + (reader.read(m_bitsPerCoordinate)) * yScaleRatio;
         return patternSpaceToDeviceSpaceMatrix.map(QPointF(x, y));
-    };
-
-    auto readColor = [this, &reader, colorScaleRatio]() -> PDFColor
-    {
-        PDFColor color;
-        color.resize(m_colorComponentCount);
-
-        for (size_t i = 0; i < m_colorComponentCount; ++i)
-        {
-            const double cMin = m_limits[2 * i + 0];
-            const double cMax = m_limits[2 * i + 1];
-            color[i] = cMin + (reader.read(m_bitsPerComponent)) * (cMax - cMin) * colorScaleRatio;
-        }
-
-        return color;
     };
 
     std::array<QPointF, 12> vertices;
@@ -3276,13 +3362,13 @@ PDFTensorPatches PDFCoonsPatchShading::createPatches(QTransform userSpaceToDevic
             vertices[i] = readPoint();
         }
 
-        colors[2] = readColor();
-        colors[3] = readColor();
+        colors[2] = readColor(reader);
+        colors[3] = readColor(reader);
     };
 
     while (!reader.isAtEnd())
     {
-        const uint8_t flags = readFlags();
+        const uint8_t flags = readFlag(reader);
         switch (flags)
         {
             case 0:
@@ -3294,7 +3380,7 @@ PDFTensorPatches PDFCoonsPatchShading::createPatches(QTransform userSpaceToDevic
                 }
                 for (size_t i = 0; i < colors.size(); ++i)
                 {
-                    colors[i] = readColor();
+                    colors[i] = readColor(reader);
                 }
 
                 createTensorPatch();

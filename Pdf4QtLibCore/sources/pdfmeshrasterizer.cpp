@@ -104,14 +104,6 @@ void PDFMeshRasterizer::addTriangle(const std::array<QPointF, 3>& points, QRgb c
         edge.slope = (bottom.x() - top.x()) / (bottom.y() - top.y());
     }
 
-    // Positions of the samples in a pixel. The columns are the van der Corput sequence, so the samples are regularly
-    // distributed. The samples are a bit shifted, so they do not lie on edges with nice coordinates: if a triangle
-    // has a vertex in the middle of an edge of its neighbor, then the edges differ by the rounding.
-    constexpr PDFReal SAMPLE_STEP = 1.0 / SAMPLE_COUNT;
-    constexpr PDFReal FIRST_SAMPLE_Y = 0.5 * SAMPLE_STEP + 0.0000311;
-    constexpr PDFReal FIRST_SAMPLE_X = 0.5 * SAMPLE_STEP + 0.0000173;
-    constexpr std::array<int, SAMPLE_COUNT> SAMPLE_COLUMNS = { 0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15 };
-
     const int firstRow = int(std::floor(qMax(minimumY - m_topRow, 0.0)));
     const int lastRow = int(std::floor(qMin(maximumY - m_topRow, PDFReal(m_height - 1))));
     std::array<Span, SAMPLE_COUNT> spans;

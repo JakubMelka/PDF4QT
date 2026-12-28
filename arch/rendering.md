@@ -23,6 +23,15 @@ Beside the hooks of single objects there are pairs of calls around compound ones
 
 `PDFDeviceGeometry` ([pdfpainterutils.h](../Pdf4QtLibCore/sources/pdfpainterutils.h)) holds the rule that no line or area is thinner than one pixel, and it creates the dashes and the points of zero length. Its comment states the rule exactly. Everything that draws the content of a page into pixels has to use it, so that the engines agree; `PDFPainterHelper::drawPath` does it for `QPainter`. Glyphs, clips, images and shadings have no minimal width. A device that keeps the vector graphics (a PDF writer, a printer) gets the paths as they are.
 
+### Shadings
+
+- The compiled page keeps a shading as a `PDFMesh` ([pdfpattern.h](../Pdf4QtLibCore/sources/pdfpattern.h)). Types 1 and 4 to 7 are triangles of one color. Types 2 and 3 are a `PDFShadingGradient` ([pdfshadinggradient.h](../Pdf4QtLibCore/sources/pdfshadinggradient.h)): the geometry (`PDFShadingGeometry`), the colors (`PDFShadingColors`) and a matrix, no triangles.
+- `PDFShadingColors` has any number of components and no knowledge of the shading, so it can hold the colors of any color space. Where the function can jump comes from `PDFFunction::addBreakPoints`; a jump is two stops with the same parameter.
+- `PDFMesh::paint` draws everything into one opaque picture in the pixels of the device by bands, both paint engines then only draw the picture. The slices of a band are painted by `PDFExecutionPolicy` in the scope `Content`, so a mesh must never be painted by a task of this scope. The paths are painted only by the calling thread.
+- The smoothing has 16 samples per pixel at the same places in `PDFMeshRasterizer` and in `PDFShadingGradientPainter`.
+- An opaque mesh is written to a vector file (PDF, SVG) as shapes, a translucent one as a picture. The redaction works with triangles (`PDFMesh::paintTriangles`).
+- Only the part of a shading under the painted path is divided into triangles, and at most into `PDFShadingPattern::MAXIMUM_TRIANGLE_COUNT` ones.
+
 ### Blend2D
 
 Blend2D can clip only by a rectangle. Under a clip of another shape the paint engine draws the objects as if there was no clip, and then mixes the result with the saved previous pixels by the mask of the clip (`PDFBLClip` in [pdfblpainter.cpp](../Pdf4QtLibCore/sources/pdfblpainter.cpp)). The mixing is done when something is drawn under another clip or at the end, and only in the tiles touched by the objects. The context draws asynchronously and a flush costs 0.1 ms or more, therefore the objects under a mask are drawn by a second, synchronous context to the same buffer. The first one is flushed before that, only one of the two works at a time, and the mask and the saved pixels are never given to them. An image given to the context is held until the context releases it.

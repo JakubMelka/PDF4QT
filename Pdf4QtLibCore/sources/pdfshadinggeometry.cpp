@@ -70,6 +70,7 @@ PDFShadingGeometry PDFShadingGeometry::createRadial(const QPointF& startCenter, 
     const PDFReal scale = axisSquared + radiusSquared;
     geometry.m_a = axisSquared - radiusSquared;
     geometry.m_isTangent = std::fabs(geometry.m_a) <= TANGENT_TOLERANCE * scale;
+    geometry.m_isSimple = std::fabs(geometry.m_a) >= SIMPLE_TOLERANCE * scale;
 
     // ISO 32000-2, Table 80: nothing is painted, if both radii are zero. If both circles are the same, then
     // all circles between them are the same too, and they have no area.
@@ -96,23 +97,37 @@ void PDFShadingGeometry::getParameters(const QPointF& startPoint, const QPointF&
     const PDFReal x = startPoint.x() - m_x;
     const PDFReal y = startPoint.y() - m_y;
 
+    if (isEmpty() || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(step.x()) || !std::isfinite(step.y()))
+    {
+        std::fill(parameters, parameters + count, NOT_PAINTED);
+        return;
+    }
+
     switch (m_type)
     {
         case Type::Empty:
-            std::fill(parameters, parameters + count, NOT_PAINTED);
             break;
 
         case Type::Axial:
         {
+            const PDFReal parameter = (x * m_dx + y * m_dy) / m_a;
+            const PDFReal parameterStep = (step.x() * m_dx + step.y() * m_dy) / m_a;
             for (size_t i = 0; i < count; ++i)
             {
-                parameters[i] = getAxialParameter(x + PDFReal(i) * step.x(), y + PDFReal(i) * step.y());
+                parameters[i] = parameter + PDFReal(int(i)) * parameterStep;
             }
+            boundParameters(parameters, count);
             break;
         }
 
         case Type::Radial:
         {
+            if (m_isSimple)
+            {
+                getSimpleRadialParameters(x, y, step, count, parameters);
+                break;
+            }
+
             for (size_t i = 0; i < count; ++i)
             {
                 parameters[i] = getRadialParameter(x + PDFReal(i) * step.x(), y + PDFReal(i) * step.y());
@@ -122,21 +137,96 @@ void PDFShadingGeometry::getParameters(const QPointF& startPoint, const QPointF&
     }
 }
 
+void PDFShadingGeometry::getSimpleRadialParameters(PDFReal x, PDFReal y, const QPointF& step, size_t count, PDFReal* parameters) const
+{
+    // The same equation as in getCircles. The coefficient a isn't close to zero here, so the roots are
+    // computed directly, and the compiler can compute more points at once.
+    const PDFReal b = x * m_dx + y * m_dy + m_r * m_dr;
+    const PDFReal bStep = step.x() * m_dx + step.y() * m_dy;
+    const PDFReal reciprocal = 1.0 / m_a;
+    const PDFReal stepX = step.x();
+    const PDFReal stepY = step.y();
+    const PDFReal radiusSquared = m_r * m_r;
+    const PDFReal a = m_a;
+
+    if (a < 0.0)
+    {
+        // Each circle is inside of another one (also those with a negative radius), so each point lies on just
+        // one circle with a positive radius. The number under the square root is
+        // negative only by the rounding, when the point is the apex (a circle with zero radius).
+        const PDFReal rootReciprocal = m_dr > 0.0 ? -reciprocal : reciprocal;
+        for (size_t i = 0; i < count; ++i)
+        {
+            const PDFReal index = PDFReal(int(i));
+            const PDFReal bi = b + index * bStep;
+            const PDFReal xi = x + index * stepX;
+            const PDFReal yi = y + index * stepY;
+            const PDFReal discriminant = bi * bi - a * (xi * xi + yi * yi - radiusSquared);
+            parameters[i] = bi * reciprocal + rootReciprocal * std::sqrt(discriminant > 0.0 ? discriminant : 0.0);
+        }
+        boundParameters(parameters, count);
+        return;
+    }
+
+    for (size_t i = 0; i < count; ++i)
+    {
+        const PDFReal index = PDFReal(int(i));
+        const PDFReal bi = b + index * bStep;
+        const PDFReal xi = x + index * stepX;
+        const PDFReal yi = y + index * stepY;
+        parameters[i] = bi * bi - a * (xi * xi + yi * yi - radiusSquared);
+    }
+    for (size_t i = 0; i < count; ++i)
+    {
+        const PDFReal discriminant = parameters[i];
+        if (!(discriminant >= 0.0))
+        {
+            // The point is out of all circles
+            parameters[i] = NOT_PAINTED;
+            continue;
+        }
+
+        // Circles are painted in the order of the increasing parameter, so the greatest one is visible
+        const PDFReal middle = (b + PDFReal(int(i)) * bStep) * reciprocal;
+        const PDFReal difference = std::sqrt(discriminant) * reciprocal;
+        const PDFReal parameter = getBoundedParameter(middle + difference);
+        parameters[i] = isPainted(parameter) ? parameter : getBoundedParameter(middle - difference);
+    }
+}
+
+void PDFShadingGeometry::boundParameters(PDFReal* parameters, size_t count) const
+{
+    if (m_extendStart && m_extendEnd)
+    {
+        // Each point is painted
+        for (size_t i = 0; i < count; ++i)
+        {
+            const PDFReal parameter = parameters[i] > 0.0 ? parameters[i] : 0.0;
+            parameters[i] = parameter < 1.0 ? parameter : 1.0;
+        }
+        return;
+    }
+
+    const PDFReal startParameter = m_extendStart ? 0.0 : NOT_PAINTED;
+    const PDFReal endParameter = m_extendEnd ? 1.0 : NOT_PAINTED;
+    for (size_t i = 0; i < count; ++i)
+    {
+        const PDFReal parameter = parameters[i];
+        parameters[i] = parameter < 0.0 ? startParameter : (parameter <= 1.0 ? parameter : endParameter);
+    }
+}
+
 bool PDFShadingGeometry::isValid(PDFReal parameter) const
 {
     // Comparisons are false for a parameter, which is not a number
     const bool isInRange = (parameter >= 0.0 || m_extendStart) && (parameter <= 1.0 || m_extendEnd);
-    return isInRange && m_r + parameter * m_dr >= 0.0;
+    const PDFReal radiusChange = parameter * m_dr;
+    return isInRange && m_r + radiusChange >= -RADIUS_TOLERANCE * (m_r + std::fabs(radiusChange));
 }
 
 PDFReal PDFShadingGeometry::getBoundedParameter(PDFReal parameter) const
 {
     return isValid(parameter) ? qBound(0.0, parameter, 1.0) : NOT_PAINTED;
-}
-
-PDFReal PDFShadingGeometry::getAxialParameter(PDFReal x, PDFReal y) const
-{
-    return getBoundedParameter((x * m_dx + y * m_dy) / m_a);
 }
 
 int PDFShadingGeometry::getCircles(PDFReal x, PDFReal y, PDFReal& parameter1, PDFReal& parameter2) const
@@ -157,7 +247,15 @@ int PDFShadingGeometry::getCircles(PDFReal x, PDFReal y, PDFReal& parameter1, PD
 
     const PDFReal b = x * m_dx + y * m_dy + m_r * m_dr;
     const PDFReal c = x * x + y * y - m_r * m_r;
-    const PDFReal discriminant = b * b - m_a * c;
+    PDFReal discriminant = b * b - m_a * c;
+
+    if (m_a < 0.0 && discriminant < 0.0)
+    {
+        // Each circle is inside of another one (also those with a negative radius), so each point lies
+        // on some circle, and the number is negative only by the rounding. It happens in
+        // the apex, which is a circle with zero radius.
+        discriminant = 0.0;
+    }
 
     if (!(discriminant >= 0.0))
     {

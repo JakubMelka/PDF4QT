@@ -337,6 +337,30 @@ PDFFunctionPtr PDFFunction::createFunctionImpl(const PDFDocument* document, cons
     }
 }
 
+bool PDFFunction::addBreakPoints(PDFReal start, PDFReal end, size_t maximumCount, std::vector<BreakPoint>& breakPoints) const
+{
+    Q_UNUSED(start);
+    Q_UNUSED(end);
+    Q_UNUSED(maximumCount);
+    Q_UNUSED(breakPoints);
+
+    return false;
+}
+
+bool PDFFunction::addBreakPoint(BreakPoint breakPoint, PDFReal start, PDFReal end, size_t maximumCount, std::vector<BreakPoint>& breakPoints)
+{
+    if (breakPoint.x > start && breakPoint.x < end)
+    {
+        if (breakPoints.size() >= maximumCount)
+        {
+            return false;
+        }
+        breakPoints.push_back(breakPoint);
+    }
+
+    return true;
+}
+
 PDFSampledFunction::PDFSampledFunction(uint32_t m, uint32_t n,
                                        std::vector<PDFReal>&& domain,
                                        std::vector<PDFReal>&& range,
@@ -503,6 +527,32 @@ PDFFunction::FunctionResult PDFSampledFunction::apply(const_iterator x_1,
     return true;
 }
 
+bool PDFSampledFunction::addBreakPoints(PDFReal start, PDFReal end, size_t maximumCount, std::vector<BreakPoint>& breakPoints) const
+{
+    if (m_m != 1 || m_size[0] > maximumCount || !(m_domain[0] < m_domain[1]))
+    {
+        return false;
+    }
+
+    if (!addBreakPoint({ m_domain[0], false }, start, end, maximumCount, breakPoints) ||
+        !addBreakPoint({ m_domain[1], false }, start, end, maximumCount, breakPoints))
+    {
+        return false;
+    }
+
+    // The function is linear between two samples
+    for (uint32_t i = 0; i < m_size[0] && m_encoder[0] != m_encoder[1]; ++i)
+    {
+        const PDFReal x = interpolate(i, m_encoder[0], m_encoder[1], m_domain[0], m_domain[1]);
+        if (x > m_domain[0] && x < m_domain[1] && !addBreakPoint({ x, false }, start, end, maximumCount, breakPoints))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 PDFExponentialFunction::PDFExponentialFunction(uint32_t m, uint32_t n,
                                                std::vector<PDFReal>&& domain,
                                                std::vector<PDFReal>&& range,
@@ -571,6 +621,12 @@ PDFFunction::FunctionResult PDFExponentialFunction::apply(PDFFunction::const_ite
     return true;
 }
 
+bool PDFExponentialFunction::addBreakPoints(PDFReal start, PDFReal end, size_t maximumCount, std::vector<BreakPoint>& breakPoints) const
+{
+    return addBreakPoint({ m_domain[0], false }, start, end, maximumCount, breakPoints) &&
+           addBreakPoint({ m_domain[1], false }, start, end, maximumCount, breakPoints);
+}
+
 PDFStitchingFunction::PDFStitchingFunction(uint32_t m, uint32_t n,
                                            std::vector<PDFReal>&& domain,
                                            std::vector<PDFReal>&& range,
@@ -631,6 +687,53 @@ PDFFunction::FunctionResult PDFStitchingFunction::apply(const_iterator x_1,
     return result;
 }
 
+bool PDFStitchingFunction::addBreakPoints(PDFReal start, PDFReal end, size_t maximumCount, std::vector<BreakPoint>& breakPoints) const
+{
+    if (!addBreakPoint({ m_domain[0], true }, start, end, maximumCount, breakPoints) ||
+        !addBreakPoint({ m_domain[1], true }, start, end, maximumCount, breakPoints))
+    {
+        return false;
+    }
+
+    for (const PartialFunction& partialFunction : m_partialFunctions)
+    {
+        const PDFReal partialStart = qMax(start, partialFunction.bound0);
+        const PDFReal partialEnd = qMin(end, partialFunction.bound1);
+        if (!(partialStart < partialEnd))
+        {
+            continue;
+        }
+
+        // The partial functions don't have to be continuous at the bounds
+        if (!addBreakPoint({ partialFunction.bound0, true }, start, end, maximumCount, breakPoints) ||
+            !addBreakPoint({ partialFunction.bound1, true }, start, end, maximumCount, breakPoints))
+        {
+            return false;
+        }
+
+        // Break points of the partial function in the input of this function
+        const PDFReal encodedStart = interpolate(partialStart, partialFunction.bound0, partialFunction.bound1, partialFunction.encode0, partialFunction.encode1);
+        const PDFReal encodedEnd = interpolate(partialEnd, partialFunction.bound0, partialFunction.bound1, partialFunction.encode0, partialFunction.encode1);
+        if (encodedStart == encodedEnd)
+        {
+            continue;
+        }
+
+        const size_t firstIndex = breakPoints.size();
+        if (!partialFunction.function->addBreakPoints(qMin(encodedStart, encodedEnd), qMax(encodedStart, encodedEnd), maximumCount, breakPoints))
+        {
+            breakPoints.resize(firstIndex);
+            return false;
+        }
+        for (size_t i = firstIndex; i < breakPoints.size(); ++i)
+        {
+            breakPoints[i].x = interpolate(breakPoints[i].x, encodedStart, encodedEnd, partialStart, partialEnd);
+        }
+    }
+
+    return true;
+}
+
 std::vector<PDFReal> PDFStitchingFunction::getBounds() const
 {
     std::vector<PDFReal> bounds;
@@ -660,6 +763,16 @@ std::vector<PDFReal> PDFStitchingFunction::getEncode() const
     }
 
     return encode;
+}
+
+bool PDFIdentityFunction::addBreakPoints(PDFReal start, PDFReal end, size_t maximumCount, std::vector<BreakPoint>& breakPoints) const
+{
+    Q_UNUSED(start);
+    Q_UNUSED(end);
+    Q_UNUSED(maximumCount);
+    Q_UNUSED(breakPoints);
+
+    return true;
 }
 
 PDFIdentityFunction::PDFIdentityFunction() :

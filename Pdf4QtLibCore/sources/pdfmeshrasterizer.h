@@ -43,9 +43,20 @@ namespace pdf
 /// covered by a single triangle, is divided into samples, each sample belongs to exactly one of the
 /// neighboring triangles (the last painted one, if the triangles overlap), and the color of
 /// the pixel is the average of its samples.
-class PDFMeshRasterizer
+class PDF4QTLIBCORESHARED_EXPORT PDFMeshRasterizer
 {
 public:
+    /// Number of samples of a pixel. Each of them has its own row and its own column,
+    /// so horizontal and vertical edges have the finest possible smoothing.
+    static constexpr int SAMPLE_COUNT = 16;
+
+    /// Returns the position of the sample in a pixel (coordinates are from 0 to 1)
+    /// \param index Index of the sample (from 0 to SAMPLE_COUNT - 1), samples are ordered by the ordinate
+    static constexpr QPointF getSamplePosition(int index)
+    {
+        return QPointF(FIRST_SAMPLE_X + SAMPLE_COLUMNS[index] * SAMPLE_STEP, FIRST_SAMPLE_Y + index * SAMPLE_STEP);
+    }
+
     /// Creates the rasterizer.
     /// \param image Target image in the format Format_ARGB32_Premultiplied. Triangles are painted
     ///        over its content. The image must exist longer than the rasterizer.
@@ -63,9 +74,13 @@ public:
     void finish();
 
 private:
-    /// Number of samples of a pixel. Each of them has its own row and its own column,
-    /// so horizontal and vertical edges have the finest possible smoothing.
-    static constexpr int SAMPLE_COUNT = 16;
+    // Positions of the samples in a pixel. The columns are the van der Corput sequence, so the samples are regularly
+    // distributed. The samples are a bit shifted, so they do not lie on edges with nice coordinates: if a triangle
+    // has a vertex in the middle of an edge of its neighbor, then the edges differ by the rounding.
+    static constexpr PDFReal SAMPLE_STEP = 1.0 / SAMPLE_COUNT;
+    static constexpr PDFReal FIRST_SAMPLE_Y = 0.5 * SAMPLE_STEP + 0.0000311;
+    static constexpr PDFReal FIRST_SAMPLE_X = 0.5 * SAMPLE_STEP + 0.0000173;
+    static constexpr std::array<int, SAMPLE_COUNT> SAMPLE_COLUMNS = { 0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15 };
 
     using Samples = std::array<QRgb, SAMPLE_COUNT>;
 

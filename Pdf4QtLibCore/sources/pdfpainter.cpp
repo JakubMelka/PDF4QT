@@ -1182,7 +1182,7 @@ public:
         MeshRecorder recorder;
         {
             QPainter painter(&recorder);
-            mesh->paintShapes(&painter, 1.0);
+            mesh->paintTriangles(&painter);
         }
 
         QRectF meshBox;
@@ -1775,8 +1775,10 @@ PDFPrecompiledPage::GraphicPieceInfos PDFPrecompiledPage::calculateGraphicPieceI
 
                 shadingTestImage.fill(Qt::transparent);
 
-                QTransform pagePointToDevicePointMatrix;
-                pagePointToDevicePointMatrix.scale(shadingTestImage.width() / mediaBox.width(), -shadingTestImage.height() / mediaBox.height());
+                // The top of the page is the first row of the image
+                const PDFReal scaleX = shadingTestImage.width() / mediaBox.width();
+                const PDFReal scaleY = shadingTestImage.height() / mediaBox.height();
+                const QTransform pagePointToDevicePointMatrix(scaleX, 0.0, 0.0, -scaleY, -mediaBox.left() * scaleX, mediaBox.bottom() * scaleY);
 
                 {
                     QPainter painter(&shadingTestImage);

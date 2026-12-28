@@ -29,6 +29,7 @@
 #include "pdfmeshqualitysettings.h"
 #include "pdfcolorconvertor.h"
 #include "pdfshadinggeometry.h"
+#include "pdfshadinggradient.h"
 
 #include <QTransform>
 #include <QPainterPath>
@@ -37,6 +38,7 @@
 
 namespace pdf
 {
+class PDFBitReader;
 class PDFPattern;
 class PDFTilingPattern;
 class PDFShadingPattern;
@@ -62,8 +64,9 @@ enum class ShadingType
     TensorProductPatchMesh = 7
 };
 
-/// Mesh consisting of triangles
-class PDFMesh
+/// Mesh consisting of triangles, or a gradient (axial and radial shading), whose
+/// colors are computed directly, when it is painted
+class PDF4QTLIBCORESHARED_EXPORT PDFMesh
 {
 public:
     explicit PDFMesh() = default;
@@ -95,27 +98,21 @@ public:
     /// \param color Color of the quad.
     inline void addQuad(uint32_t v1, uint32_t v2, uint32_t v3, uint32_t v4, QRgb color) { addTriangle({v1, v2, v3, color}); addTriangle({ v1, v3, v4, color}); }
 
-    /// Paints the mesh on the painter. The background, and then the triangles, are painted in the pixels
-    /// of the device to an opaque picture, which is then painted at once with the opacity. So, the
+    /// Paints the mesh on the painter. The background, and then the triangles (or the gradient), are painted in
+    /// the pixels of the device to an opaque picture, which is then painted at once with the opacity. So, the
     /// triangles are joined without seams, a triangle painted over another one hides it, and the opacity
     /// is applied only once in each place. Only the edges of the mesh and of the bounding path are smoothed.
-    /// An opaque mesh is written to a vector file (PDF, SVG) as shapes, see \p paintShapes.
+    /// An opaque mesh is written to a vector file (PDF, SVG) as shapes. The picture is
+    /// computed in more threads, if PDFExecutionPolicy allows it for the content of a page.
     /// \param painter Painter, onto which is mesh drawn
     /// \param alpha Opacity factor
     void paint(QPainter* painter, PDFReal alpha) const;
 
-    /// Paints the background path and each triangle of the mesh as a separate shape. It is
-    /// intended for paint devices, which collect the shapes, not for a picture (there would
-    /// be seams between the triangles).
+    /// Paints the background path and each triangle of the mesh (a gradient is divided into triangles) as a separate
+    /// opaque shape. It is intended for paint devices, which collect the shapes, not for
+    /// a picture (there would be seams between the triangles).
     /// \param painter Painter, onto which is mesh drawn
-    /// \param alpha Opacity factor
-    /// \param isOutlined Draw also outlines of the triangles by the thinnest line, which hides
-    ///        the seams, if the mesh is opaque
-    void paintShapes(QPainter* painter, PDFReal alpha, bool isOutlined = false) const;
-
-    /// Transforms only the vertices, bounding path and background path are not changed
-    /// \param matrix Matrix transform to be performed
-    void transformVertices(const QTransform& matrix);
+    void paintTriangles(QPainter* painter) const;
 
     /// Transforms the mesh according to the matrix transform
     /// \param matrix Matrix transform to be performed
@@ -162,8 +159,18 @@ public:
     /// \param backgroundColor Background color
     void setBackgroundColor(QColor backgroundColor) { m_backgroundColor = backgroundColor; }
 
+    /// Sets the gradient, which is painted in place of the triangles
+    void setGradient(PDFShadingGradient gradient) { m_gradient = std::move(gradient); }
+
+    /// Returns the gradient, which is painted in place of the triangles (it can be empty)
+    const PDFShadingGradient& getGradient() const { return m_gradient; }
+
+    /// Sets the area, out of which the mesh isn't painted (there can be triangles, which aren't
+    /// divided there). If it is invalid, then the mesh is painted everywhere.
+    void setArea(const QRectF& area) { m_area = area; }
+
     /// Returns true, if mesh is empty
-    bool isEmpty() const { return m_vertices.empty(); }
+    bool isEmpty() const { return m_vertices.empty() && m_gradient.isEmpty(); }
 
     /// The triangles of the mesh (indices of getVertex and the color of each one)
     const std::vector<Triangle>& getTriangles() const { return m_triangles; }
@@ -178,8 +185,27 @@ private:
     /// Returns true, if background is painted
     bool hasBackground() const { return !m_backgroundPath.isEmpty() && m_backgroundColor.isValid(); }
 
+    /// Returns true, if the bounding path is a rectangle with horizontal and
+    /// vertical edges in the device, and it contains the whole rectangle
+    /// \param deviceTransform Transformation of the mesh to the device
+    /// \param rect Rectangle in the device
+    bool isInsideBoundingPath(const QTransform& deviceTransform, const QRect& rect) const;
+
+    /// Paints an opaque mesh to a vector file
+    void paintVectorFile(QPainter* painter) const;
+
+    /// Sets the clipping by the bounding path, and paints the background
+    void beginShapes(QPainter* painter) const;
+
+    /// Paints each triangle as a separate shape
+    /// \param isOutlined Draw also outlines of the triangles by the
+    ///        thinnest line, which hides the seams between them
+    void paintTriangles(QPainter* painter, bool isOutlined) const;
+
     std::vector<QPointF> m_vertices;
     std::vector<Triangle> m_triangles;
+    PDFShadingGradient m_gradient;
+    QRectF m_area;
     QPainterPath m_boundingPath;
     QPainterPath m_backgroundPath;
     QColor m_backgroundColor;
@@ -370,7 +396,9 @@ public:
     /// size; type 1: two per cell of the grid of the resolution tried; types 2, 3: their strips);
     /// their subdivision is counted as it goes. A meshing with a limit is canceled by
     /// \p operationControl between blocks of triangles (an empty mesh). Without a limit (nullptr)
-    /// the mesh is the one of the renderer, exactly.
+    /// the mesh is the one of the renderer: only what touches the meshing area is
+    /// divided, and at most into MAXIMUM_TRIANGLE_COUNT triangles, then the
+    /// triangles are larger. Types 2, 3 have no triangles (\sa PDFMesh::getGradient).
     /// \param limit The limit; nullptr = none
     virtual PDFMesh createMesh(const PDFMeshQualitySettings& settings,
                                const PDFCMS* cms, RenderingIntent intent,
@@ -425,6 +453,10 @@ protected:
     /// limit: never)
     static bool isOverLimit(PDFMeshLimit* limit, PDFReal triangleCount);
 
+    /// The parts of a shading are divided at most into this number of triangles (the parts
+    /// themselves are always painted, their number is limited by the size of the data).
+    static constexpr size_t MAXIMUM_TRIANGLE_COUNT = 1 << 18;
+
     /// A meshing with a limit asks the operation control after this many triangles of the data
     static constexpr size_t MESH_LIMIT_CANCEL_BLOCK = 1024;
 
@@ -469,36 +501,8 @@ public:
 protected:
     friend class PDFPattern;
 
-    /// Maximal number of parts of the shading (lines or circles) between its start and end
-    static constexpr size_t MAXIMUM_PART_COUNT = 4096;
-
-    /// Color of the shading at the parameter of the geometry
-    struct ColorStop
-    {
-        PDFReal parameter = 0.0;
-        PDFColor color;
-    };
-
-    /// Part of the shading, which has a single color
-    struct Strip
-    {
-        PDFReal start = 0.0;
-        PDFReal end = 0.0;
-        PDFColor color;
-        bool isExtension = false;
-    };
-
-    /// Divides the shading into strips of a single color, in the order of painting. Strips,
-    /// which don't touch the area, are left out.
-    /// \param geometry Geometry of the shading
-    /// \param area Area (in the target space of the shading), which is painted
-    /// \param length Length of the shading in the device space (the largest distance, about which a
-    ///        point moves, when parameter changes from 0 to 1)
-    /// \param settings Meshing settings
-    std::vector<Strip> createStrips(const PDFShadingGeometry& geometry, const QRectF& area, PDFReal length, const PDFMeshQualitySettings& settings) const;
-
-    /// Returns the color for the parameter, throws exception, if the function can't be evaluated
-    PDFColor getCheckedShadingColor(PDFReal parameter) const;
+    /// Returns the colors of the shading (red, green and blue component)
+    PDFShadingColors createColors(const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const;
 
     std::vector<PDFFunctionPtr> m_functions;
     QPointF m_startPoint;
@@ -583,18 +587,44 @@ protected:
     /// \param tolerance Color tolerance
     bool isSimilarColor(const PDFColor& color1, const PDFColor& color2, PDFReal tolerance) const;
 
-    void addSubdividedTriangles(const PDFMeshQualitySettings& settings,
-                                PDFMesh& mesh,
-                                uint32_t v1,
-                                uint32_t v2,
-                                uint32_t v3,
-                                PDFColor c1,
-                                PDFColor c2,
-                                PDFColor c3,
-                                const PDFCMS* cms,
-                                RenderingIntent intent,
-                                PDFRenderErrorReporter* reporter,
-                                PDFMeshLimit* limit = nullptr) const;
+    /// Reads an edge flag from the data, only two lowest bits are used (ISO 32000-2, Table 81 and Table 83)
+    uint8_t readFlag(PDFBitReader& reader) const;
+
+    /// Reads a color (or a parameter of the color function) from the data. An index
+    /// of the indexed color space is converted to the color of its base color space.
+    PDFColor readColor(PDFBitReader& reader) const;
+
+    /// Returns the color of the base color space for the index of the indexed color space
+    PDFColor getBaseColor(PDFColorComponent index) const;
+
+    /// Mesh, to which the triangles are added, and the data needed to compute their colors
+    struct MeshContext
+    {
+        const PDFMeshQualitySettings& settings;
+        PDFMesh& mesh;
+        const PDFCMS* cms = nullptr;
+        RenderingIntent intent = RenderingIntent::Unknown;
+        PDFRenderErrorReporter* reporter = nullptr;
+        PDFMeshLimit* limit = nullptr;
+    };
+
+    /// Each division halves an edge, so the triangle is negligible after this number of divisions
+    static constexpr int MAXIMUM_DIVISION_DEPTH = 64;
+
+    /// Returns the largest number of divisions of a triangle, so the mesh has at most MAXIMUM_TRIANGLE_COUNT triangles, and
+    /// each triangle of the data can be divided, even if all previous ones were divided as much as possible.
+    /// \param mesh Mesh with the previous triangles
+    /// \param remainingCount Number of the triangles of the data, which are not in the mesh yet
+    /// \param limit Limit of the caller. It has its own maximum, so the divisions are not limited here.
+    static int getMaximumDepth(const PDFMesh& mesh, size_t remainingCount, const PDFMeshLimit* limit);
+
+    /// Adds a triangle to the mesh. It is divided, if its color isn't constant. Triangles,
+    /// which don't touch the meshing area, are left out.
+    /// \param context Mesh
+    /// \param vertices Vertices of the triangle (they are already in the mesh)
+    /// \param colors Colors of the vertices, or parameters of the color function
+    /// \param maximumDepth Maximal number of further divisions
+    void addSubdividedTriangles(const MeshContext& context, const std::array<uint32_t, 3>& vertices, const std::array<PDFColor, 3>& colors, int maximumDepth) const;
 
     uint8_t m_bitsPerCoordinate = 0;
     uint8_t m_bitsPerComponent = 0;
@@ -604,7 +634,11 @@ protected:
     PDFReal m_ymin = 0.0;
     PDFReal m_ymax = 0.0;
     std::vector<PDFReal> m_limits;
-    size_t m_colorComponentCount = 0;
+    size_t m_colorComponentCount = 0;   ///< Number of the values, which define a color in the data
+
+    /// Indexed color space of the data. Colors are never interpolated in it, so the color
+    /// space of the shading is its base color space (ISO 32000-2, 8.7.4.4).
+    PDFColorSpacePointer m_indexedColorSpace;
 
     /// Color functions. This array can be empty. If it is empty,
     /// then colors should be determined directly from color space.
@@ -722,6 +756,16 @@ public:
     /// \param maximalNumberOfSteps Maximal number of steps of Newton-Raphson algorithm
     bool getUV(PDFReal& u, PDFReal& v, PDFReal x, PDFReal y, PDFReal epsilon, int maximalNumberOfSteps) const;
 
+    /// Returns the bounding box of the control points of the whole patch, so the patch is inside of it
+    const QRectF& getBoundingBox() const { return m_boundingBox; }
+
+    /// Returns a bounding box of a part of the patch (of its control points)
+    /// \param uv Range of the coordinates of the patch
+    QRectF getBoundingBox(const QRectF& uv) const;
+
+    /// Returns true, if the patch folds over itself, so there are more points (u, v) in the same place
+    bool isFolded() const;
+
     /// Returns matrix of control points
     const PointMatrix& getP() const { return m_P; }
 
@@ -801,8 +845,10 @@ protected:
 
     /// Fills the mesh by triangles of the patch. An edge of a triangle is divided only by the properties of
     /// this edge, so both triangles, to which it belongs (also those of neighboring patches), are
-    /// divided in the same way, and there are no gaps between them.
-    void fillMesh(PDFMesh& mesh, const PDFMeshQualitySettings& settings, const PDFTensorPatch& patch, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, const PDFOperationControl* operationControl, PDFMeshLimit* limit) const;
+    /// divided in the same way, and there are no gaps between them. Triangles, which don't
+    /// touch the meshing area, are left out.
+    /// \param maximumTriangleCount If the patch has more triangles, then they are not divided any more
+    void fillMesh(PDFMesh& mesh, const PDFMeshQualitySettings& settings, const PDFTensorPatch& patch, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, const PDFOperationControl* operationControl, PDFMeshLimit* limit, size_t maximumTriangleCount) const;
     void fillMesh(PDFMesh& mesh, const PDFMeshQualitySettings& settings, const PDFTensorPatches& patches, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, const PDFOperationControl* operationControl, PDFMeshLimit* limit) const;
 
     /// The most patches the data can hold (every patch of the least size: one, which shares an
@@ -810,6 +856,14 @@ protected:
     /// checks against a limit before createPatches allocates them
     /// \param pointCount The points of a patch of the least size (Coons 8, tensor product 12)
     size_t getMaximumPatchCount(size_t pointCount) const;
+
+    /// Returns number of rows (in the direction v), into which the patch must be divided before its triangles are painted.
+    /// If the patch folds over itself, then the point with the largest v is visible, and if v is the
+    /// same, then the point with the largest u (ISO 32000-2, 8.7.4.5.7). So triangles
+    /// of a row are ordered by u, and the rows are ordered by v.
+    /// \param maximumTriangleCount Maximal number of triangles of the patch, each row has two of them at least
+    static int getRowCount(const PDFTensorPatch& patch, const PDFMeshQualitySettings& settings, size_t maximumTriangleCount);
+
     static void addTriangle(std::vector<Triangle>& triangles, const PDFTensorPatch& patch, std::array<QPointF, 3> uvCoordinates);
 
     /// Returns the color (or the parameter of the color function) in the point of the patch

@@ -2126,10 +2126,9 @@ void ContentDisplayTest::meshLimitAndCancel()
     QCOMPARE(edge.picture.size(), QSize(100, 100));
     QCOMPARE(edge.picture.pixelColor(50, 50).alpha(), 0);
 
-    // Canceled: before the mesh; while its triangles are painted (a block of 4096 triangles: the
-    // triangle of /S4 is subdivided into more than 8192 ones at one pixel per unit) - the questions
-    // are the one after the pattern, the one after the meshing, the first block (canceled), the one
-    // after the painting
+    // Canceled: before the mesh; while its triangles are painted (the renderer paints them at once,
+    // at most 200 000 ones) - the questions are the one after the pattern, the one after the meshing
+    // and the one after the painting
     CanceledControl canceled;
     QCOMPARE(PDFContentDisplay::getShading(&document, container, shadings[4]->getId(), false, options, &canceled).status, PDFContentDisplayShading::Status::Canceled);
 
@@ -2137,11 +2136,11 @@ void ContentDisplayTest::meshLimitAndCancel()
     const PDFContentDisplayShading canceledPainting = PDFContentDisplay::getShading(&document, container, shadings[4]->getId(), false, options, &painting);
     QCOMPARE(canceledPainting.status, PDFContentDisplayShading::Status::Canceled);
     QVERIFY(canceledPainting.picture.isNull());
-    QCOMPARE(painting.getCount(), 4);
+    QCOMPARE(painting.getCount(), 3);
 
     CountingControl never(1000000);
     QCOMPARE(PDFContentDisplay::getShading(&document, container, shadings[4]->getId(), false, options, &never).status, PDFContentDisplayShading::Status::Done);
-    QVERIFY(never.getCount() >= 5);
+    QCOMPARE(never.getCount(), 3);
 
     // A budget of pixels, which no picture fits (zero pixels are one pixel): one pixel
     options.maximumPixels = 0;

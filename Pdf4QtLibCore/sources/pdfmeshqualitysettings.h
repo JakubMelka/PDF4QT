@@ -59,20 +59,6 @@ struct PDFMeshQualitySettings
 
     /// Color tolerance - 1% by default
     PDFReal tolerance = 0.01;
-
-    /// Test points to determine maximal curvature of the tensor product patch meshes
-    PDFInteger patchTestPoints = 64;
-
-    /// Lower value of the surface curvature meshing resolution mapping. When ratio between
-    /// current curvature at the center of meshed triangle and maximal curvature is below
-    /// this value, then prefered mesh resolution is used. If ratio is higher than this value
-    /// and lower than \p patchResolutionMappingRatioHigh, then target length is linearly mapped.
-    /// If value is higher, than \p patchResolutionMappingRatioHigh, then minimal mesh resolution
-    /// is used when generating triangles on the patch.
-    PDFReal patchResolutionMappingRatioLow = 0.3;
-
-    /// Highter value of the surface curvature meshing resolution mapping. \sa patchResolutionMappingRatioLow
-    PDFReal patchResolutionMappingRatioHigh = 0.9;
 };
 
 }   // namespace pdf

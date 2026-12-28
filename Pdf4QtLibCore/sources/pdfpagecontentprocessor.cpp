@@ -1473,6 +1473,16 @@ void PDFPageContentProcessor::processPatternPainting(const PDFPatternColorSpace*
 
                 if (!performPathPaintingUsingShading(paintedPath, stroke, !stroke, shadingPattern) && !isNoneColorSpace(shadingPattern->getColorSpace()))
                 {
+                    // Only the part under the path is needed. The area is a bit larger, because the background fills it, and only
+                    // the edge of the path is to be smoothed.
+                    const PDFReal margin = settings.preferredMeshResolution;
+                    const QRectF pathRect = getCurrentWorldMatrix().mapRect(paintedPath.controlPointRect()).adjusted(-margin, -margin, margin, margin);
+                    settings.deviceSpaceMeshingArea = settings.deviceSpaceMeshingArea.intersected(pathRect);
+                    if (settings.deviceSpaceMeshingArea.isEmpty())
+                    {
+                        return;
+                    }
+
                     PDFMesh mesh = shadingPattern->createMesh(settings, m_CMS, m_graphicState.getRenderingIntent(), this, m_operationControl);
 
                     // Now, merge the current path to the mesh clipping path (/BBox of the shading), both are

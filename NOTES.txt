@@ -196,7 +196,8 @@ Section 9: Issues
 Section 10: Issues
  - Color management system is used for color conversions. This can
    be turned of, and in that case, methods from 10.4.2 are used.
-   Undercolor removal and black generation are not used.
+   Undercolor removal and black generation are not used, i.e. both
+   functions return their input (10.4.2.4).
  - 10.6 Halftoning is not implemented
  - 10.7.2 Flatness is ignored
  - 10.7.3 Smoothness is ignored

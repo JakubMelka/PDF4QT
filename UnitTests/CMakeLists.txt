@@ -735,6 +735,23 @@ set_target_properties(UnitTestsColorsAndShadings PROPERTIES
 add_test(UnitTestsColorsAndShadings "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsColorsAndShadings")
 set_tests_properties(UnitTestsColorsAndShadings PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+# The classes, which paint the shadings: colors, gradient, rasterizer of triangles, mesh
+add_executable(UnitTestsShadingGradient
+	tst_shadinggradienttest.cpp
+)
+
+target_link_libraries(UnitTestsShadingGradient PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Svg Qt6::Test)
+pdf4qt_target_precompile_headers(UnitTestsShadingGradient REUSE_FROM UnitTestsPchCore)
+
+set_target_properties(UnitTestsShadingGradient PROPERTIES
+    WIN32_EXECUTABLE OFF
+    MACOSX_BUNDLE OFF
+    LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_LIB_DIR}
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+)
+add_test(UnitTestsShadingGradient "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsShadingGradient")
+set_tests_properties(UnitTestsShadingGradient PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 add_executable(UnitTestsPathBoolean
 	tst_pathbooleantest.cpp
 )

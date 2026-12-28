@@ -318,6 +318,35 @@ static inline PDFColorComponentMatrix<i, j> operator*(const PDFColorComponentMat
 
 using PDFColorComponentMatrix_3x3 = PDFColorComponentMatrix<3, 3>;
 
+/// Conversions between the device color spaces without color profiles (ISO 32000-2, 10.4.2). They are used, if
+/// the color management system doesn't convert the color. Input components are clipped to the range from 0 to 1.
+class PDF4QTLIBCORESHARED_EXPORT PDFDeviceColorConversion
+{
+public:
+    PDFDeviceColorConversion() = delete;
+
+    using CMYK = std::array<PDFColorComponent, 4>;
+
+    /// 10.4.2.2
+    static PDFColorComponent getGrayFromRGB(const PDFColor3& rgb);
+
+    /// 10.4.2.3
+    static CMYK getCMYKFromGray(PDFColorComponent gray);
+
+    /// 10.4.2.3
+    static PDFColorComponent getGrayFromCMYK(const CMYK& cmyk);
+
+    /// 10.4.2.4. Black generation and undercolor removal are not supported, both functions
+    /// return their input. The result is converted by \p getRGBFromCMYK back to the same color.
+    static CMYK getCMYKFromRGB(const PDFColor3& rgb);
+
+    /// 10.4.2.5
+    static PDFColor3 getRGBFromCMYK(const CMYK& cmyk);
+
+private:
+    static constexpr PDFColorComponent clip01(PDFColorComponent component) { return qBound(0.0f, component, 1.0f); }
+};
+
 /// Decoded ICC profile of a stream
 struct PDFDecodedICCProfile
 {
@@ -571,6 +600,13 @@ protected:
     /// \param outputBuffer 8-bit RGB output buffer
     using ImageRowConverter = std::function<void(unsigned int row, std::vector<float>& colors, unsigned char* outputBuffer)>;
 
+    /// Reads a row of an image as 8-bit RGB values. It is called from more threads at once.
+    /// \param row Row of the image
+    /// \param outputBuffer 8-bit RGB output buffer
+    /// \param alphaValues If it is not nullptr, then it is a buffer for zeros for the pixels masked
+    ///        by the color key mask of the image, and 255 for the other ones
+    using ImageRowReader = std::function<void(unsigned int row, unsigned char* outputBuffer, unsigned char* alphaValues)>;
+
     /// Creates the image from the image data and from its mask, colors are converted by the converter
     /// \param imageData Image data
     /// \param softMask Soft mask (for alpha channel)
@@ -580,6 +616,16 @@ protected:
                                const PDFImageData& softMask,
                                const ImageRowConverter& converter,
                                const PDFOperationControl* operationControl) const;
+
+    /// Creates the image from the rows read by the reader, and from the mask of the image
+    /// \param imageData Image data
+    /// \param softMask Soft mask (for alpha channel)
+    /// \param reader Reader of the rows
+    /// \param operationControl Operation control
+    static QImage createImageFromRowReader(const PDFImageData& imageData,
+                                           const PDFImageData& softMask,
+                                           const ImageRowReader& reader,
+                                           const PDFOperationControl* operationControl);
 
     static QSize getLargerSizeByArea(QSize s1, QSize s2);
 
@@ -732,7 +778,6 @@ public:
     virtual bool equals(const PDFAbstractColorSpace* other) const override;
 
     const PDFColor3& getWhitePoint() const { return m_whitePoint; }
-    const PDFColor3& getCorrectionCoefficients() const;
 
     /// Returns the CIE XYZ values of the color (relative to the white point of the
     /// color space, the white has the values of the white point)
@@ -752,11 +797,10 @@ protected:
 
     PDFColor3 m_whitePoint;
 
-    /// What are these coefficients? We want to map white point from XYZ space to white point
-    /// of RGB space. These coefficients are reciprocal values to the point converted from XYZ white
-    /// point. So, if we call getColor(m_whitePoint), then we should get vector (1.0, 1.0, 1.0)
-    /// after multiplication by these coefficients.
-    PDFColor3 m_correctionCoefficients;
+    /// Matrix, which converts the CIE XYZ values to the linear values of the sRGB color space. The white
+    /// point is adapted (by the Bradford method) to the white point of sRGB, so it is
+    /// converted to (1.0, 1.0, 1.0). It is used, if the color management system doesn't convert the color.
+    PDFColorComponentMatrix<3, 3> m_matrixXYZtoRGB;
 };
 
 class PDFCalGrayColorSpace : public PDFXYZColorSpace
@@ -947,7 +991,7 @@ private:
     int m_maxValue;
 };
 
-class PDFSeparationColorSpace : public PDFAbstractColorSpace
+class PDF4QTLIBCORESHARED_EXPORT PDFSeparationColorSpace : public PDFAbstractColorSpace
 {
 public:
     explicit PDFSeparationColorSpace(QByteArray&& colorName, PDFColorSpacePointer alternateColorSpace, PDFFunctionPtr tintTransform);
@@ -963,6 +1007,12 @@ public:
     bool isAll() const { return m_isAll; }
 
     std::vector<PDFColorComponent> transformColorsToBaseColorSpace(const PDFColorBuffer buffer) const;
+
+    /// Returns the color, which applies the tint of the colorant All to all colorants of the color space. A color space
+    /// with additive colors has an inverted tint: the tint 1.0 is black (ISO 32000-2, 8.6.6.4).
+    /// \param tint Tint
+    /// \param colorSpace Color space of the result (it is not Indexed, Separation, DeviceN or Pattern)
+    static std::vector<PDFColorComponent> getAllColorantsColor(PDFColorComponent tint, const PDFAbstractColorSpace* colorSpace);
 
     /// Creates separation color space from provided values.
     /// \param colorSpaceDictionary Color space dictionary

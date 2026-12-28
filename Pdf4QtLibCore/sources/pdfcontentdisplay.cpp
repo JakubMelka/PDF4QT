@@ -207,9 +207,6 @@ public:
                                  RenderingIntent intent,
                                  const PDFOperationControl* control);
 
-    /// The triangles of a mesh painted between two checks of the cancellation (paintMeshPicture)
-    static constexpr size_t MESH_PAINT_BLOCK = 4096;
-
     /// The box of a subtree in the target space
     static PDFContentDisplayBox getBoundingBox(const PDFContentContainer& container,
                                                const PDFContentNode& start,
@@ -1108,43 +1105,14 @@ void PDFContentDisplayHelper::paintMeshPicture(PDFContentDisplayShading& result,
     picture.fill(Qt::transparent);
 
     {
-        // As PDFMesh::paint of the renderer: the clip of /BBox, the background, every triangle
-        // in its color with a pen of the same color (no seams between the triangles)
+        // The renderer paints the clip of /BBox, the background and the triangles
+        if (!isBackgroundPainted)
+        {
+            mesh.setBackgroundColor(QColor());
+        }
+
         QPainter painter(&picture);
-        painter.setRenderHint(QPainter::Antialiasing, true);
-        if (!mesh.getBoundingPath().isEmpty())
-        {
-            painter.setClipPath(mesh.getBoundingPath(), Qt::IntersectClip);
-        }
-
-        const QColor backgroundColor = shading.getBackgroundColor();
-        if (isBackgroundPainted && backgroundColor.isValid())
-        {
-            painter.fillRect(settings.deviceSpaceMeshingArea, toOpaqueRgb(backgroundColor));
-        }
-
-        QRgb currentColor = 0;
-        bool isColorSet = false;
-        size_t paintedCount = 0;
-        for (const PDFMesh::Triangle& triangle : mesh.getTriangles())
-        {
-            if (++paintedCount % MESH_PAINT_BLOCK == 0 && PDFOperationControl::isOperationCanceled(control))
-            {
-                break;
-            }
-
-            if (!isColorSet || currentColor != triangle.color)
-            {
-                const QColor color = QColor::fromRgb(triangle.color);
-                painter.setPen(color);
-                painter.setBrush(QBrush(color, Qt::SolidPattern));
-                currentColor = triangle.color;
-                isColorSet = true;
-            }
-
-            const std::array<QPointF, 3> corners = { mesh.getVertex(triangle.v1), mesh.getVertex(triangle.v2), mesh.getVertex(triangle.v3) };
-            painter.drawConvexPolygon(corners.data(), int(corners.size()));
-        }
+        mesh.paint(&painter, 1.0);
         painter.end();
     }
 

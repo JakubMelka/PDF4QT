@@ -147,17 +147,29 @@ private:
     /// relatively lesser than this value, is considered as zero.
     static constexpr PDFReal TANGENT_TOLERANCE = 1e-6;
 
+    /// If the difference of the squares is relatively greater than this value, then the parameter is
+    /// computed by a simple formula. It isn't precise enough, if the circles almost touch each other.
+    static constexpr PDFReal SIMPLE_TOLERANCE = 1e-3;
+
+    /// The radius of a circle, which is an apex (its radius is zero), is computed with a rounding error,
+    /// so it can be negative. The tolerance is relative to the numbers, from which it is computed.
+    static constexpr PDFReal RADIUS_TOLERANCE = 1e-12;
+
     /// Returns true, if the shading is painted for given parameter
     bool isValid(PDFReal parameter) const;
 
     /// Returns final parameter of a point for its (not bounded) parameter
     PDFReal getBoundedParameter(PDFReal parameter) const;
 
-    /// Returns parameter for the axial shading, coordinates are relative to the start point
-    PDFReal getAxialParameter(PDFReal x, PDFReal y) const;
-
     /// Returns parameter for the radial shading, coordinates are relative to the start center
     PDFReal getRadialParameter(PDFReal x, PDFReal y) const;
+
+    /// Computes parameters of a row of points for the radial shading, whose circles don't almost touch each other
+    /// (m_isSimple). Coordinates are relative to the start center, see \p getParameters.
+    void getSimpleRadialParameters(PDFReal x, PDFReal y, const QPointF& step, size_t count, PDFReal* parameters) const;
+
+    /// Replaces not bounded parameters by the final ones. Their circles must have a valid radius.
+    void boundParameters(PDFReal* parameters, size_t count) const;
 
     /// Computes the parameters of the circles, on which the point lies. The point is
     /// relative to the center of the circle with parameter 0. Returns number of parameters.
@@ -174,6 +186,7 @@ private:
     bool m_extendStart = false;
     bool m_extendEnd = false;
     bool m_isTangent = false;   ///< Circles touch each other in one point
+    bool m_isSimple = false;    ///< Parameter of the radial shading can be computed by a simple formula
     PDFReal m_x = 0.0;          ///< Start point
     PDFReal m_y = 0.0;
     PDFReal m_dx = 0.0;         ///< Vector from the start point to the end point

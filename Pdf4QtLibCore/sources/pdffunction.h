@@ -89,6 +89,23 @@ public:
     /// \param y_n Iterator to the end of the output values (one item after last value)
     virtual FunctionResult apply(const_iterator x_1, const_iterator x_m, iterator y_1, iterator y_n) const = 0;
 
+    /// Input of a function of one variable, where the function isn't smooth
+    struct BreakPoint
+    {
+        PDFReal x = 0.0;
+        bool isJump = false;    ///< The value can jump here (otherwise only the slope changes)
+    };
+
+    /// Adds the inputs from the range from \p start to \p end (without both ends), where the function of
+    /// one variable isn't smooth. The function is smooth between them.
+    /// \param start Start of the range
+    /// \param end End of the range
+    /// \param maximumCount Maximal number of the break points in the array
+    /// \param[in,out] breakPoints Break points (not sorted)
+    /// \returns False, if the break points are not known, or if there are too many of them. Some
+    ///          break points can be added even in this case.
+    virtual bool addBreakPoints(PDFReal start, PDFReal end, size_t maximumCount, std::vector<BreakPoint>& breakPoints) const;
+
     /// Creates function from the object. If error occurs, exception is thrown.
     /// \param document Document, owning the pdf object
     /// \param object Object defining the function
@@ -123,6 +140,10 @@ protected:
         return c0 * (1.0 - x) + c1 * x;
     }
 
+    /// Adds a break point, if it is inside of the range (not at its end)
+    /// \returns False, if there are too many break points
+    static bool addBreakPoint(BreakPoint breakPoint, PDFReal start, PDFReal end, size_t maximumCount, std::vector<BreakPoint>& breakPoints);
+
     /// Returns true, if function has defined range
     inline bool hasRange() const { return !m_range.empty(); }
 
@@ -146,6 +167,8 @@ public:
     /// \param y_1 Iterator to the first output value
     /// \param y_n Iterator to the end of the output values (one item after last value)
     virtual FunctionResult apply(const_iterator x_1, const_iterator x_m, iterator y_1, iterator y_n) const override;
+
+    virtual bool addBreakPoints(PDFReal start, PDFReal end, size_t maximumCount, std::vector<BreakPoint>& breakPoints) const override;
 };
 
 /// Sampled function (Type 0 function).
@@ -184,6 +207,8 @@ public:
     /// \param y_1 Iterator to the first output value
     /// \param y_n Iterator to the end of the output values (one item after last value)
     virtual FunctionResult apply(const_iterator x_1, const_iterator x_m, iterator y_1, iterator y_n) const override;
+
+    virtual bool addBreakPoints(PDFReal start, PDFReal end, size_t maximumCount, std::vector<BreakPoint>& breakPoints) const override;
 
     PDFInteger getOrder() const { return m_order; }
 
@@ -246,6 +271,8 @@ public:
     /// \param y_1 Iterator to the first output value
     /// \param y_n Iterator to the end of the output values (one item after last value)
     virtual FunctionResult apply(const_iterator x_1, const_iterator x_m, iterator y_1, iterator y_n) const override;
+
+    virtual bool addBreakPoints(PDFReal start, PDFReal end, size_t maximumCount, std::vector<BreakPoint>& breakPoints) const override;
 
     /// Returns the values of the function at x == 0.0 (/C0, ISO 32000-2, Table 40), n values
     inline const std::vector<PDFReal>& getC0() const { return m_c0; }
@@ -317,6 +344,8 @@ public:
     /// \param y_1 Iterator to the first output value
     /// \param y_n Iterator to the end of the output values (one item after last value)
     virtual FunctionResult apply(const_iterator x_1, const_iterator x_m, iterator y_1, iterator y_n) const override;
+
+    virtual bool addBreakPoints(PDFReal start, PDFReal end, size_t maximumCount, std::vector<BreakPoint>& breakPoints) const override;
 
     /// Returns the k partial functions (/Functions, ISO 32000-2, Table 41) in their order, each with
     /// the interval of the domain it covers and with its pair of /Encode
