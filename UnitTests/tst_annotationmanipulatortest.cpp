@@ -120,6 +120,7 @@ private slots:
     void removableParts();
     void freeTextRectangle();
     void freeTextCalloutLine();
+    void calloutLineEndingIsName();
     void linkGeometry();
 
 private:
@@ -2831,6 +2832,39 @@ void AnnotationManipulatorTest::freeTextCalloutLine()
     QVERIFY(!PDFAnnotationManipulator::setFreeTextCalloutLine(&invalidBuilder, plain, { QPointF(1, 1), QPointF(2, 2), QPointF(3, 3), QPointF(4, 4) }));
     QVERIFY(!PDFAnnotationManipulator::setFreeTextCalloutLine(&invalidBuilder, square, { QPointF(1, 1), QPointF(2, 2) }));
     QVERIFY(!PDFAnnotationManipulator::setFreeTextCalloutLine(nullptr, plain, { QPointF(1, 1), QPointF(2, 2) }));
+}
+
+void AnnotationManipulatorTest::calloutLineEndingIsName()
+{
+    // ISO 32000-2, Table 177: LE of a free text annotation is a name, not an array
+    PDFDocumentBuilder builder;
+    const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 400, 400));
+    const PDFObjectReference callout = builder.createAnnotationFreeText(page, QRectF(10, 10, 190, 140), QRectF(110, 110, 80, 30), "Title", "Subject", "Contents",
+                                                                        Qt::AlignLeft, QPointF(20, 20), QPointF(110, 120), AnnotationLineEnding::None, AnnotationLineEnding::None);
+    setEntry(builder, callout, "LE", PDFObject::createName("ClosedArrow"));
+    builder.updateAnnotationAppearanceStreams(callout);
+    const PDFDocument document = builder.build();
+
+    PDFAnnotationPtr annotation = PDFAnnotation::parse(&document.getStorage(), callout);
+    const PDFFreeTextAnnotation* freeText = dynamic_cast<const PDFFreeTextAnnotation*>(annotation.data());
+    QVERIFY(freeText);
+    QCOMPARE(freeText->getStartLineEnding(), AnnotationLineEnding::ClosedArrow);
+    QCOMPARE(freeText->getEndLineEnding(), AnnotationLineEnding::None);
+
+    // Array of two names (written by the previous versions) is still read
+    PDFDocumentBuilder arrayBuilder(&document);
+    PDFObjectFactory factory;
+    factory.beginArray();
+    factory << WrapName("Circle") << WrapName("Square");
+    factory.endArray();
+    setEntry(arrayBuilder, callout, "LE", factory.takeObject());
+    const PDFDocument arrayDocument = arrayBuilder.build();
+
+    annotation = PDFAnnotation::parse(&arrayDocument.getStorage(), callout);
+    freeText = dynamic_cast<const PDFFreeTextAnnotation*>(annotation.data());
+    QVERIFY(freeText);
+    QCOMPARE(freeText->getStartLineEnding(), AnnotationLineEnding::Circle);
+    QCOMPARE(freeText->getEndLineEnding(), AnnotationLineEnding::Square);
 }
 
 void AnnotationManipulatorTest::reviewMeasurementAmbiguousArea()
