@@ -29,8 +29,11 @@
 // the pairs of "Equal pages" of its chapter 7. The expected colors come from the reference compositor, or are computed in
 // the comment of the case; never from a renderer.
 //
+// Every case names the wrong renderer it finds (RasterTestCase::wrongRenderer): a page that a renderer without the tested
+// feature draws right too is of no use.
+//
 // How to add a case: write a function that returns a RasterTestCase (rastertestcatalog.cpp, RasterTestCaseFactory) and
-// add it to createCases. A page made of rectangles is a RasterScene, its areas and colors are then computed. For another
+// add it to createCases, and its wrong renderer to getWrongRenderers. A page made of rectangles is a RasterScene, its areas and colors are then computed. For another
 // page write the content and give the areas with the elements that lie in them (createArea).
 //
 // How to draw the catalog by a renderer: a RasterTestDrawer and RasterTestCase::check. The defects 28 - 55 of the
@@ -63,14 +66,23 @@ struct RasterTestCase
     std::function<pdf::PDFDocument()> createDocument;
     std::vector<RasterTestArea> areas;
 
+    /// The error of a renderer that the case finds, the reason why it is here
+    QString wrongRenderer;
+
     RasterTestDrawOptions options;
+
+    /// The tolerance on the paper
     double tolerance = RasterTestComparison::TOLERANCE_8_BIT;
+
+    /// The tolerance of the result of the page group. It is larger only for a color converted by a profile (the tables of
+    /// the profiles), for shadings with a gradient and for partial coverage; the case says why.
+    double groupTolerance = RasterTestComparison::TOLERANCE_PAGE_GROUP;
 
     /// The page has an object that a reader may refuse (the case is about it), so an error is allowed
     bool isErrorAllowed = false;
 
     /// The normal view has to draw the page correctly also without the new renderer: it uses only opaque objects,
-    /// constant alphas, clips and images. The others are not drawn by any test yet.
+    /// constant alphas, clips, images and shadings. The others are not drawn by any test yet.
     bool isDrawnByNormalView = false;
 
     /// Draws the page and compares it. An empty text is a success.
@@ -91,6 +103,7 @@ struct RasterTestPair
 
     RasterTestDrawOptions options;
     double tolerance = RasterTestComparison::TOLERANCE_8_BIT;
+    double groupTolerance = RasterTestComparison::TOLERANCE_PAGE_GROUP;
     bool isDrawnByNormalView = false;
 
     /// Draws both pages by the same renderer and compares them. An empty text is a success.

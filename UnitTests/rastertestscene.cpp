@@ -23,6 +23,8 @@
 
 #include "rastertestscene.h"
 
+#include "pdfcatalog.h"
+
 #include <QDateTime>
 #include <QMap>
 
@@ -138,6 +140,22 @@ RasterSceneNode RasterSceneNode::form(std::vector<RasterSceneNode> children, Ras
     return node;
 }
 
+RasterSceneNode RasterSceneNode::stencil(QRectF rect, std::vector<double> columns, RasterSourceColor color, RasterSceneState state)
+{
+    RasterSceneNode node = fill(rect, std::move(color), std::move(state));
+    node.type = Type::Stencil;
+    node.imageMask = std::move(columns);
+    return node;
+}
+
+RasterSceneNode RasterSceneNode::with(const QTransform& nodeMatrix, std::optional<QRectF> nodeBox) const
+{
+    RasterSceneNode node = *this;
+    node.matrix = nodeMatrix;
+    node.box = nodeBox;
+    return node;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 //  Helpers
 // ---------------------------------------------------------------------------------------------------------------------
@@ -165,6 +183,66 @@ public:
         });
     }
 
+    /// The column of an image with \p count columns
+    static size_t getColumn(const QRectF& rect, const QPointF& point, size_t count)
+    {
+        const double position = (point.x() - rect.left()) / rect.width() * double(count);
+        return size_t(std::clamp(std::floor(position), 0.0, double(count - 1)));
+    }
+
+    /// The object that a pattern paints: is the point in it?
+    static bool isInPaintedObject(const RasterSceneNode& node, const QPointF& point)
+    {
+        const RasterSceneNode object = getPaintedObject(node);
+        return object.type == RasterSceneNode::Type::Stroke ? isInStroke(object, point) : contains(object.rects, point);
+    }
+
+    /// The object that a pattern paints, as a node of the type Fill or Stroke
+    static RasterSceneNode getPaintedObject(const RasterSceneNode& node)
+    {
+        RasterSceneNode object;
+        object.type = node.paint == RasterSceneNode::Paint::Stroke ? RasterSceneNode::Type::Stroke : RasterSceneNode::Type::Fill;
+        object.rects = { node.rects.at(0) };
+        object.lineWidth = node.lineWidth;
+        return object;
+    }
+
+    /// The point in the coordinates of a form or of a group; none, if it is out of its /BBox
+    static std::optional<QPointF> enterForm(const RasterSceneNode& node, const QPointF& point)
+    {
+        const QPointF local = node.matrix.inverted().map(point);
+        return node.box && !node.box->contains(local) ? std::nullopt : std::optional<QPointF>(local);
+    }
+
+    static std::vector<RasterReferenceElement> createFormElements(const RasterSceneNode& node, const QPointF& point)
+    {
+        const std::optional<QPointF> local = enterForm(node, point);
+        return local ? createElements(node.children, *local) : std::vector<RasterReferenceElement>();
+    }
+
+    /// The steps of a tiling pattern; their sign does not matter for the cells of the whole plane
+    static QSizeF getStep(const RasterSceneNode& node)
+    {
+        const QRectF& cell = node.rects.at(1);
+        const QSizeF step(node.step.width() != 0.0 ? std::abs(node.step.width()) : cell.width(), node.step.height() != 0.0 ? std::abs(node.step.height()) : cell.height());
+        if (step.width() < cell.width() || step.height() < cell.height())
+        {
+            throw std::invalid_argument("the cells of a pattern of a scene must not overlap");
+        }
+        return step;
+    }
+
+    /// The point in the key cell; none, if it is in a gap between the cells
+    static std::optional<QPointF> enterCell(const RasterSceneNode& node, const QPointF& point)
+    {
+        const QRectF& cell = node.rects.at(1);
+        const QSizeF step = getStep(node);
+        const QPointF local = node.matrix.inverted().map(point);
+        const QPointF key(local.x() - std::floor((local.x() - cell.left()) / step.width()) * step.width(),
+                          local.y() - std::floor((local.y() - cell.top()) / step.height()) * step.height());
+        return cell.contains(key) ? std::optional<QPointF>(key) : std::nullopt;
+    }
+
     static const std::array<QByteArray, 4>& getProcessNames()
     {
         static const std::array<QByteArray, 4> names = { "Cyan", "Magenta", "Yellow", "Black" };
@@ -182,7 +260,7 @@ public:
     {
         auto result = std::make_shared<RasterReferenceMask>();
         result->type = mask.type;
-        result->group = RasterReferenceElement::group(RasterReferenceState(), mask.group.isIsolated, mask.group.isKnockout, createElements(mask.group.children, point), mask.group.colorSpace);
+        result->group = RasterReferenceElement::group(RasterReferenceState(), mask.group.isIsolated, mask.group.isKnockout, createFormElements(mask.group, point), mask.group.colorSpace);
         result->backdrop = mask.backdrop;
         if (mask.transfer)
         {
@@ -230,14 +308,16 @@ public:
 
                 case RasterSceneNode::Type::Text:
                 {
+                    RasterReferenceState glyphState = state;
+                    glyphState.clip = node.isTextKnockout ? 1.0 : state.clip;
                     std::vector<RasterReferenceElement> glyphs;
                     for (size_t i = 0; i < node.rects.size(); ++i)
                     {
-                        glyphs.push_back(RasterReferenceElement::fill(state, node.rects[i].contains(point) ? 1.0 : 0.0, node.colors.size() == 1 ? node.colors[0] : node.colors.at(i)));
+                        glyphs.push_back(RasterReferenceElement::fill(glyphState, node.rects[i].contains(point) ? 1.0 : 0.0, node.colors.size() == 1 ? node.colors[0] : node.colors.at(i)));
                     }
                     if (node.isTextKnockout)
                     {
-                        elements.push_back(RasterReferenceElement::textKnockout(std::move(glyphs)));
+                        elements.push_back(RasterReferenceElement::textKnockout(std::move(glyphs), state.clip));
                     }
                     else
                     {
@@ -257,33 +337,44 @@ public:
                     {
                         background = node.colors[1];
                     }
-                    elements.push_back(RasterReferenceElement::shadingPattern(state, node.rects.at(0).contains(point) ? 1.0 : 0.0, node.rects.at(1).contains(point) ? 1.0 : 0.0, node.colors.at(0), background));
+                    const double objectShape = isInPaintedObject(node, point) ? 1.0 : 0.0;
+                    const double shadingShape = node.rects.at(1).contains(node.matrix.inverted().map(point)) ? 1.0 : 0.0;
+                    addPainted(node, state, elements, [&](const RasterReferenceState& objectState)
+                    {
+                        return RasterReferenceElement::shadingPattern(objectState, objectShape, shadingShape, node.colors.at(0), background, node.paint == RasterSceneNode::Paint::Stroke);
+                    });
                     break;
                 }
 
                 case RasterSceneNode::Type::TilingPattern:
                 {
-                    // The same place of the key cell; the cells touch each other and do not overlap
-                    const QRectF& cell = node.rects.at(1);
-                    const QPointF local(point.x() - std::floor((point.x() - cell.left()) / cell.width()) * cell.width(),
-                                        point.y() - std::floor((point.y() - cell.top()) / cell.height()) * cell.height());
-                    elements.push_back(RasterReferenceElement::tilingPattern(state, node.rects.at(0).contains(point) ? 1.0 : 0.0, createElements(node.children, local)));
+                    // The same place of the key cell; the cells do not overlap
+                    const std::optional<QPointF> local = enterCell(node, point);
+                    const std::vector<RasterReferenceElement> cell = local ? createElements(node.children, *local) : std::vector<RasterReferenceElement>();
+                    const double objectShape = isInPaintedObject(node, point) ? 1.0 : 0.0;
+                    addPainted(node, state, elements, [&](const RasterReferenceState& objectState)
+                    {
+                        return RasterReferenceElement::tilingPattern(objectState, objectShape, cell, node.paint == RasterSceneNode::Paint::Stroke);
+                    });
                     break;
                 }
 
                 case RasterSceneNode::Type::Image:
                 {
-                    const QRectF& rect = node.rects.at(0);
-                    const double position = (point.x() - rect.left()) / rect.width() * double(node.colors.size());
-                    const size_t column = size_t(std::clamp(std::floor(position), 0.0, double(node.colors.size() - 1)));
+                    const size_t column = getColumn(node.rects.at(0), point, node.colors.size());
                     elements.push_back(RasterReferenceElement::image(state, shape, node.colors[column], node.imageMask.empty() ? std::nullopt : std::optional<double>(node.imageMask.at(column))));
                     break;
                 }
 
+                case RasterSceneNode::Type::Stencil:
+                    // It is painted by the current color, only its shape comes from the samples (8.9.6.2)
+                    elements.push_back(RasterReferenceElement::fill(state, shape * node.imageMask.at(getColumn(node.rects.at(0), point, node.imageMask.size())), node.colors.at(0)));
+                    break;
+
                 case RasterSceneNode::Type::Form:
                 {
-                    // A form leaves no trace but its clip: every object sets its whole state itself
-                    for (RasterReferenceElement& element : createElements(node.children, point))
+                    // A form leaves no trace but its clip and /BBox: every object sets its whole state itself
+                    for (RasterReferenceElement& element : createFormElements(node, point))
                     {
                         element.clip *= state.clip;
                         elements.push_back(std::move(element));
@@ -292,11 +383,28 @@ public:
                 }
 
                 case RasterSceneNode::Type::Group:
-                    elements.push_back(RasterReferenceElement::group(state, node.isIsolated, node.isKnockout, createElements(node.children, point), node.colorSpace));
+                    elements.push_back(RasterReferenceElement::group(state, node.isIsolated, node.isKnockout, createFormElements(node, point), node.colorSpace));
                     break;
             }
         }
         return elements;
+    }
+
+    /// Adds the element of an object painted by a pattern: a glyph is one element of a text object with text knockout,
+    /// which gets the clip
+    static void addPainted(const RasterSceneNode& node, const RasterReferenceState& state, std::vector<RasterReferenceElement>& elements,
+                           const std::function<RasterReferenceElement(const RasterReferenceState&)>& createElement)
+    {
+        if (node.paint == RasterSceneNode::Paint::Text && node.isTextKnockout)
+        {
+            RasterReferenceState glyphState = state;
+            glyphState.clip = 1.0;
+            elements.push_back(RasterReferenceElement::textKnockout({ createElement(glyphState) }, state.clip));
+        }
+        else
+        {
+            elements.push_back(createElement(state));
+        }
     }
 
     // Edges
@@ -306,77 +414,121 @@ public:
         std::set<double> x;
         std::set<double> y;
 
-        void add(const QRectF& rect, const QPointF& offset)
+        /// \param matrix The matrix from the coordinates of the rectangle to the page
+        void add(const QRectF& sourceRect, const QTransform& matrix)
         {
             // A sum of offsets may differ in the last bits: the edges are rounded far below any distance of two edges
-            for (double value : { rect.left() + offset.x(), rect.right() + offset.x() })
+            const QRectF rect = matrix.mapRect(sourceRect);
+            for (double value : { rect.left(), rect.right() })
             {
                 x.insert(std::clamp(std::round(value * 1024.0) / 1024.0, 0.0, RasterScene::PAGE_SIZE));
             }
-            for (double value : { rect.top() + offset.y(), rect.bottom() + offset.y() })
+            for (double value : { rect.top(), rect.bottom() })
             {
                 y.insert(std::clamp(std::round(value * 1024.0) / 1024.0, 0.0, RasterScene::PAGE_SIZE));
             }
         }
     };
 
-    static void addEdges(const NodeList& nodes, const QPointF& offset, Edges& edges)
+    /// The edges of the /BBox and of the children of a form or of a group
+    static void addFormEdges(const RasterSceneNode& node, const QTransform& matrix, Edges& edges)
+    {
+        const QTransform formMatrix = node.matrix * matrix;
+        if (node.box)
+        {
+            edges.add(*node.box, formMatrix);
+        }
+        addEdges(node.children, formMatrix, edges);
+    }
+
+    static void addObjectEdges(const RasterSceneNode& node, const QTransform& matrix, Edges& edges)
+    {
+        for (const QRectF& rect : node.rects)
+        {
+            if (node.type == RasterSceneNode::Type::Stroke || node.type == RasterSceneNode::Type::FillStroke)
+            {
+                const double half = 0.5 * node.lineWidth;
+                edges.add(rect.adjusted(-half, -half, half, half), matrix);
+                edges.add(rect.adjusted(half, half, -half, -half), matrix);
+            }
+            if (node.type != RasterSceneNode::Type::Stroke)
+            {
+                edges.add(rect, matrix);
+            }
+        }
+    }
+
+    static void addColumnEdges(const RasterSceneNode& node, size_t count, const QTransform& matrix, Edges& edges)
+    {
+        const QRectF& rect = node.rects.at(0);
+        const double width = rect.width() / double(count);
+        for (size_t i = 0; i < count; ++i)
+        {
+            edges.add(QRectF(rect.left() + double(i) * width, rect.top(), width, rect.height()), matrix);
+        }
+    }
+
+    static void addEdges(const NodeList& nodes, const QTransform& matrix, Edges& edges)
     {
         for (const RasterSceneNode& node : nodes)
         {
             for (const QRectF& rect : node.state.clips)
             {
-                edges.add(rect, offset);
+                edges.add(rect, matrix);
             }
             if (node.state.softMask)
             {
-                addEdges(node.state.softMask->group.children, offset, edges);
+                addFormEdges(node.state.softMask->group, matrix, edges);
             }
 
-            if (node.type == RasterSceneNode::Type::TilingPattern)
+            switch (node.type)
             {
-                const QRectF& rect = node.rects.at(0);
-                const QRectF& cell = node.rects.at(1);
-                edges.add(rect, offset);
-                const int firstColumn = int(std::floor((rect.left() - cell.left()) / cell.width()));
-                const int lastColumn = int(std::ceil((rect.right() - cell.left()) / cell.width()));
-                const int firstRow = int(std::floor((rect.top() - cell.top()) / cell.height()));
-                const int lastRow = int(std::ceil((rect.bottom() - cell.top()) / cell.height()));
-                for (int row = firstRow; row < lastRow; ++row)
+                case RasterSceneNode::Type::TilingPattern:
                 {
-                    for (int column = firstColumn; column < lastColumn; ++column)
+                    // The cells under the painted object
+                    const RasterSceneNode object = getPaintedObject(node);
+                    addObjectEdges(object, matrix, edges);
+                    const double half = object.type == RasterSceneNode::Type::Stroke ? 0.5 * node.lineWidth : 0.0;
+                    const QRectF rect = node.matrix.inverted().mapRect(object.rects.front().adjusted(-half, -half, half, half));
+                    const QRectF& cell = node.rects.at(1);
+                    const QSizeF step = getStep(node);
+                    const QTransform patternMatrix = node.matrix * matrix;
+                    const int lastColumn = int(std::ceil((rect.right() - cell.left()) / step.width()));
+                    const int lastRow = int(std::ceil((rect.bottom() - cell.top()) / step.height()));
+                    for (int row = int(std::floor((rect.top() - cell.top()) / step.height())); row < lastRow; ++row)
                     {
-                        const QPointF cellOffset = offset + QPointF(column * cell.width(), row * cell.height());
-                        edges.add(cell, cellOffset);
-                        addEdges(node.children, cellOffset, edges);
+                        for (int column = int(std::floor((rect.left() - cell.left()) / step.width())); column < lastColumn; ++column)
+                        {
+                            const QTransform cellMatrix = QTransform::fromTranslate(column * step.width(), row * step.height()) * patternMatrix;
+                            edges.add(cell, cellMatrix);
+                            addEdges(node.children, cellMatrix, edges);
+                        }
                     }
+                    break;
                 }
-                continue;
-            }
 
-            for (const QRectF& rect : node.rects)
-            {
-                if (node.type == RasterSceneNode::Type::Stroke || node.type == RasterSceneNode::Type::FillStroke)
-                {
-                    const double half = 0.5 * node.lineWidth;
-                    edges.add(rect.adjusted(-half, -half, half, half), offset);
-                    edges.add(rect.adjusted(half, half, -half, -half), offset);
-                }
-                if (node.type != RasterSceneNode::Type::Stroke)
-                {
-                    edges.add(rect, offset);
-                }
+                case RasterSceneNode::Type::ShadingPattern:
+                    addObjectEdges(getPaintedObject(node), matrix, edges);
+                    edges.add(node.rects.at(1), node.matrix * matrix);
+                    break;
+
+                case RasterSceneNode::Type::Form:
+                case RasterSceneNode::Type::Group:
+                    addFormEdges(node, matrix, edges);
+                    break;
+
+                case RasterSceneNode::Type::Image:
+                    addColumnEdges(node, node.colors.size(), matrix, edges);
+                    break;
+
+                case RasterSceneNode::Type::Stencil:
+                    addColumnEdges(node, node.imageMask.size(), matrix, edges);
+                    break;
+
+                default:
+                    addObjectEdges(node, matrix, edges);
+                    break;
             }
-            if (node.type == RasterSceneNode::Type::Image)
-            {
-                const QRectF& rect = node.rects.at(0);
-                const double width = rect.width() / double(node.colors.size());
-                for (size_t i = 0; i < node.colors.size(); ++i)
-                {
-                    edges.add(QRectF(rect.left() + double(i) * width, rect.top(), width, rect.height()), offset);
-                }
-            }
-            addEdges(node.children, offset, edges);
         }
     }
 
@@ -461,7 +613,24 @@ public:
         return "/ShadingType 2 /ColorSpace " + getColorSpaceText(page, color) + " /Coords [0 0 200 0] /Extend [true true] /Function " + RasterTestPage::createExponentialFunction(values, values);
     }
 
-    static QByteArray getStateOperators(RasterTestPage& page, const RasterSceneState& state, bool isTextKnockout)
+    /// Writes the content of nodes
+    struct Writer
+    {
+        bool isInitialStateOmitted = false;     ///< RasterScene::isInitialStateOmitted
+        bool isInitialTransparency = true;      ///< The content begins with the initial blend mode, alpha constants and soft mask
+        bool isInitialState = true;             ///< And with the initial values of all other parameters
+
+        /// For the content of a transparency group, which is painted under an unknown state
+        Writer createGroupWriter() const { return Writer{ isInitialStateOmitted, true, false }; }
+
+        /// For a cell of a pattern: the state is that of the beginning of this content stream
+        Writer createPatternWriter() const { return Writer{ isInitialStateOmitted, true, isInitialState }; }
+
+        /// For a form
+        Writer createFormWriter() const { return Writer{ isInitialStateOmitted, false, false }; }
+    };
+
+    static QByteArray getStateOperators(RasterTestPage& page, const RasterSceneState& state, bool isTextKnockout, const Writer& writer)
     {
         QByteArray content;
         for (const QRectF& clip : state.clips)
@@ -482,23 +651,71 @@ public:
             {
                 entries += "/TR " + RasterTestPage::createExponentialFunction({ state.softMask->transfer->first }, { state.softMask->transfer->second });
             }
-            const QByteArray form = page.addGroup(getContent(page, group.children), group.isIsolated, group.isKnockout, group.colorSpace ? getSpaceText(page, *group.colorSpace) : QByteArray());
+            const QByteArray form = addGroupObject(page, group, writer);
             mask = page.createSoftMask(state.softMask->type == RasterReferenceMask::Type::Alpha ? "Alpha" : "Luminosity", form, entries);
         }
 
         auto toBool = [](bool value) { return QByteArray(value ? "true" : "false"); };
-        content += page.addState("/BM /" + RasterReferenceBlend::getName(state.blendMode) + " /ca " + RasterTestPage::number(state.fillAlpha) + " /CA " + RasterTestPage::number(state.strokeAlpha) +
-                                 " /AIS " + toBool(state.isAlphaShape) + " /SMask " + mask + " /op " + toBool(state.isFillOverprint) + " /OP " + toBool(state.isStrokeOverprint) +
-                                 " /OPM " + QByteArray::number(state.overprintMode) + " /TK " + toBool(isTextKnockout)) + " gs ";
-        return content;
+        const RasterSceneState initial;
+        const bool isTransparencyOmitted = writer.isInitialStateOmitted && writer.isInitialTransparency;
+        const bool isRestOmitted = writer.isInitialStateOmitted && writer.isInitialState;
+        QByteArray entries;
+        const auto add = [&entries](const QByteArray& entry, bool isOmitted)
+        {
+            if (!isOmitted)
+            {
+                entries += entry + " ";
+            }
+        };
+        const bool isOverprint = state.isFillOverprint || state.isStrokeOverprint;
+        add("/BM /" + RasterReferenceBlend::getName(state.blendMode), isTransparencyOmitted && state.blendMode == initial.blendMode);
+        add("/ca " + RasterTestPage::number(state.fillAlpha), isTransparencyOmitted && state.fillAlpha == initial.fillAlpha);
+        add("/CA " + RasterTestPage::number(state.strokeAlpha), isTransparencyOmitted && state.strokeAlpha == initial.strokeAlpha);
+        add("/AIS " + toBool(state.isAlphaShape), isRestOmitted && !state.isAlphaShape);
+        add("/SMask " + mask, isTransparencyOmitted && !state.softMask);
+        // OP alone sets op too (Table 57), so they are written together
+        add("/op " + toBool(state.isFillOverprint) + " /OP " + toBool(state.isStrokeOverprint), isRestOmitted && !isOverprint);
+        add("/OPM " + QByteArray::number(state.overprintMode), isRestOmitted && state.overprintMode == initial.overprintMode);
+        add("/TK " + toBool(isTextKnockout), isRestOmitted && isTextKnockout);
+        return entries.isEmpty() ? content : content + page.addState(entries) + " gs ";
     }
 
-    static QByteArray getContent(RasterTestPage& page, const NodeList& nodes)
+    static QByteArray getMatrixText(const QTransform& matrix)
+    {
+        return "/Matrix [" + RasterTestPage::numbers({ matrix.m11(), matrix.m12(), matrix.m21(), matrix.m22(), matrix.dx(), matrix.dy() }) + "]";
+    }
+
+    /// /BBox is required, so a form without a box gets one that is larger than anything (also with a matrix)
+    static QRectF getFormBox(const RasterSceneNode& node) { return node.box.value_or(QRectF(-1000.0, -1000.0, 3000.0, 3000.0)); }
+
+    static QByteArray addGroupObject(RasterTestPage& page, const RasterSceneNode& node, const Writer& writer)
+    {
+        return page.addGroup(getContent(page, node.children, writer.createGroupWriter()), node.isIsolated, node.isKnockout, node.colorSpace ? getSpaceText(page, *node.colorSpace) : QByteArray(),
+                             getMatrixText(node.matrix), getFormBox(node));
+    }
+
+    /// Paints the object of a node with a pattern
+    static QByteArray getPaintedContent(RasterTestPage& page, const RasterSceneNode& node, const QByteArray& pattern)
+    {
+        const QRectF& rect = node.rects.at(0);
+        switch (node.paint)
+        {
+            case RasterSceneNode::Paint::Fill:
+                return "/Pattern cs " + pattern + " scn " + RasterTestPage::rect(rect) + "f ";
+            case RasterSceneNode::Paint::Stroke:
+                return "/Pattern CS " + pattern + " SCN " + RasterTestPage::number(node.lineWidth) + " w " + RasterTestPage::rect(rect) + "S ";
+            case RasterSceneNode::Paint::Text:
+                return "/Pattern cs " + pattern + " scn BT " + page.addOutlineFont() + " 1 Tf " + RasterTestPage::numbers({ rect.width(), 0.0, 0.0, rect.height(), rect.left(), rect.top() }) + " Tm (A) Tj ET ";
+        }
+        throw std::logic_error("unknown object painted by a pattern");
+    }
+
+    static QByteArray getContent(RasterTestPage& page, const NodeList& nodes, const Writer& writer)
     {
         QByteArray content;
         for (const RasterSceneNode& node : nodes)
         {
-            content += "q " + getStateOperators(page, node.state, node.isTextKnockout);
+            content += "q " + getStateOperators(page, node.state, node.isTextKnockout, writer);
 
             QByteArray path;
             for (const QRectF& rect : node.rects)
@@ -537,25 +754,26 @@ public:
                 }
 
                 case RasterSceneNode::Type::Shading:
-                    content += path + "W n " + page.addShading(getShadingEntries(page, node.colors.at(0))) + " sh ";
+                    if (node.colors.size() > 1)
+                    {
+                        content += page.addShading(getShadingEntries(page, node.colors[0]) + getBoxAndBackground(node, node.rects.at(0))) + " sh ";
+                    }
+                    else
+                    {
+                        content += path + "W n " + page.addShading(getShadingEntries(page, node.colors.at(0))) + " sh ";
+                    }
                     break;
 
                 case RasterSceneNode::Type::ShadingPattern:
-                {
-                    const QRectF& box = node.rects.at(1);
-                    QByteArray entries = getShadingEntries(page, node.colors.at(0)) + " /BBox [" + RasterTestPage::numbers({ box.left(), box.top(), box.right(), box.bottom() }) + "]";
-                    if (node.colors.size() > 1)
-                    {
-                        entries += " /Background [" + RasterTestPage::numbers(getColorValues(node.colors[1])) + "]";
-                    }
-                    content += "/Pattern cs " + page.addShadingPattern(entries) + " scn " + RasterTestPage::rect(node.rects.at(0)) + "f ";
+                    content += getPaintedContent(page, node, page.addShadingPattern(getShadingEntries(page, node.colors.at(0)) + getBoxAndBackground(node, node.rects.at(1)), getMatrixText(node.matrix)));
                     break;
-                }
 
                 case RasterSceneNode::Type::TilingPattern:
                 {
                     const QRectF& cell = node.rects.at(1);
-                    content += "/Pattern cs " + page.addTilingPattern(getContent(page, node.children), cell, cell.width(), cell.height()) + " scn " + RasterTestPage::rect(node.rects.at(0)) + "f ";
+                    const double xStep = node.step.width() != 0.0 ? node.step.width() : cell.width();
+                    const double yStep = node.step.height() != 0.0 ? node.step.height() : cell.height();
+                    content += getPaintedContent(page, node, page.addTilingPattern(getContent(page, node.children, writer.createPatternWriter()), cell, xStep, yStep, node.matrix));
                     break;
                 }
 
@@ -564,17 +782,30 @@ public:
                                page.addImage(createImage(page, node)) + " Do ";
                     break;
 
+                case RasterSceneNode::Type::Stencil:
+                    content += getColorOperator(page, node.colors.at(0), false) +
+                               RasterTestPage::concat(QTransform(node.rects.at(0).width(), 0.0, 0.0, node.rects.at(0).height(), node.rects.at(0).left(), node.rects.at(0).top())) +
+                               page.addImage(createStencil(node)) + " Do ";
+                    break;
+
                 case RasterSceneNode::Type::Form:
-                    content += page.addForm(getContent(page, node.children)) + " Do ";
+                    content += page.addForm(getContent(page, node.children, writer.createFormWriter()), getMatrixText(node.matrix), getFormBox(node)) + " Do ";
                     break;
 
                 case RasterSceneNode::Type::Group:
-                    content += page.addGroup(getContent(page, node.children), node.isIsolated, node.isKnockout, node.colorSpace ? getSpaceText(page, *node.colorSpace) : QByteArray()) + " Do ";
+                    content += addGroupObject(page, node, writer) + " Do ";
                     break;
             }
             content += "Q\n";
         }
         return content;
+    }
+
+    /// /BBox of a shading, and /Background, if the node has the second color
+    static QByteArray getBoxAndBackground(const RasterSceneNode& node, const QRectF& box)
+    {
+        const QByteArray entries = " /BBox [" + RasterTestPage::numbers({ box.left(), box.top(), box.right(), box.bottom() }) + "]";
+        return node.colors.size() > 1 ? entries + " /Background [" + RasterTestPage::numbers(getColorValues(node.colors[1])) + "]" : entries;
     }
 
     /// The image has one sample for each unit of the page, so that smoothing touches only the edges of the columns
@@ -586,12 +817,6 @@ public:
         image.bitsPerComponent = 16;
         image.colorSpace = getColorSpaceText(page, node.colors.at(0));
 
-        RasterTestImageData mask;
-        mask.width = image.width;
-        mask.height = image.height;
-        mask.bitsPerComponent = 16;
-        mask.colorSpace = "/DeviceGray";
-
         for (int y = 0; y < image.height; ++y)
         {
             for (int x = 0; x < image.width; ++x)
@@ -601,16 +826,44 @@ public:
                 {
                     image.samples.push_back(static_cast<unsigned int>(std::lround(value * 65535.0)));
                 }
-                if (!node.imageMask.empty())
-                {
-                    mask.samples.push_back(static_cast<unsigned int>(std::lround(node.imageMask.at(column) * 65535.0)));
-                }
             }
         }
         if (!node.imageMask.empty())
         {
+            const int width = node.isCoarseMask ? int(node.imageMask.size()) : image.width;
+            RasterTestImageData mask = createColumns(node.imageMask, width, node.isCoarseMask ? 1 : image.height, 16);
+            mask.colorSpace = "/DeviceGray";
             image.entries = "/SMask " + page.addImageObject(mask);
         }
+        return image;
+    }
+
+    /// An image with one component whose columns have the values 0 - 1
+    static RasterTestImageData createColumns(const std::vector<double>& columns, int width, int height, int bits)
+    {
+        RasterTestImageData image;
+        image.width = width;
+        image.height = height;
+        image.bitsPerComponent = bits;
+        image.samples.reserve(size_t(width) * size_t(height));
+        for (int y = 0; y < height; ++y)
+        {
+            for (int x = 0; x < width; ++x)
+            {
+                image.samples.push_back(static_cast<unsigned int>(std::lround(columns[size_t(x) * columns.size() / size_t(width)] * double((1u << bits) - 1u))));
+            }
+        }
+        return image;
+    }
+
+    /// The sample 0 is painted (8.9.6.2)
+    static RasterTestImageData createStencil(const RasterSceneNode& node)
+    {
+        std::vector<double> columns = node.imageMask;
+        std::transform(columns.cbegin(), columns.cend(), columns.begin(), [](double value) { return 1.0 - value; });
+        const QRectF& rect = node.rects.at(0);
+        RasterTestImageData image = createColumns(columns, std::max(int(columns.size()), int(std::lround(rect.width()))), std::max(1, int(std::lround(rect.height()))), 1);
+        image.entries = "/ImageMask true";
         return image;
     }
 
@@ -666,9 +919,22 @@ public:
         return space.isDevice() ? name : name + ":" + QString::fromLatin1(space.profile);
     }
 
+    static void addFormDescription(const RasterSceneNode& node, QStringList& texts)
+    {
+        if (!node.matrix.isIdentity())
+        {
+            texts << "matrix=" + QString::fromLatin1(RasterTestPage::numbers({ node.matrix.m11(), node.matrix.m12(), node.matrix.m21(), node.matrix.m22(), node.matrix.dx(), node.matrix.dy() })).replace(' ', ',');
+        }
+        if (node.box)
+        {
+            texts << "box=" + toString(*node.box);
+        }
+    }
+
     static void addDescription(const NodeList& nodes, int level, QString& result)
     {
-        static const std::array<const char*, 10> names = { "Fill", "Stroke", "FillStroke", "Text", "Shading", "ShadingPattern", "TilingPattern", "Image", "Form", "Group" };
+        static const std::array<const char*, 11> names = { "Fill", "Stroke", "FillStroke", "Text", "Shading", "ShadingPattern", "TilingPattern", "Image", "Stencil", "Form", "Group" };
+        static const std::array<const char*, 3> paints = { "fill", "stroke", "text" };
         const QString indent(level * 2, QChar(' '));
         for (const RasterSceneNode& node : nodes)
         {
@@ -694,6 +960,19 @@ public:
             {
                 texts << QString("mask=%1").arg(value);
             }
+            if (node.isCoarseMask)
+            {
+                texts << "coarse";
+            }
+            if (node.type == RasterSceneNode::Type::ShadingPattern || node.type == RasterSceneNode::Type::TilingPattern)
+            {
+                texts << QString("paint=%1").arg(paints[size_t(node.paint)]);
+            }
+            if (!node.step.isNull())
+            {
+                texts << QString("step=%1,%2").arg(node.step.width()).arg(node.step.height());
+            }
+            addFormDescription(node, texts);
             if (node.type == RasterSceneNode::Type::Group)
             {
                 texts << QString("I=%1 K=%2").arg(int(node.isIsolated)).arg(int(node.isKnockout));
@@ -733,8 +1012,10 @@ public:
             if (state.softMask)
             {
                 const RasterSceneMask& mask = *state.softMask;
-                QString text = QString("%1  SMask %2 I=%3 K=%4 CS=%5").arg(indent, QString(mask.type == RasterReferenceMask::Type::Alpha ? "Alpha" : "Luminosity")).arg(int(mask.group.isIsolated)).arg(int(mask.group.isKnockout))
-                                                                      .arg(mask.group.colorSpace ? toString(*mask.group.colorSpace) : QString("-"));
+                QStringList formTexts;
+                addFormDescription(mask.group, formTexts);
+                QString text = QString("%1  SMask %2 I=%3 K=%4 CS=%5 ").arg(indent, QString(mask.type == RasterReferenceMask::Type::Alpha ? "Alpha" : "Luminosity")).arg(int(mask.group.isIsolated)).arg(int(mask.group.isKnockout))
+                                                                      .arg(mask.group.colorSpace ? toString(*mask.group.colorSpace) : QString("-")) + formTexts.join(' ');
                 for (double value : mask.backdrop)
                 {
                     text += QString(" BC=%1").arg(value);
@@ -760,7 +1041,9 @@ public:
         return count;
     }
 
-    // Conversions of the scenes; all profiles of their CIE-based spaces are based on linear sRGB
+    // Conversions of the scenes. Those between device spaces are in RasterReferenceCompositor::convertDeviceColor, here are
+    // only the CIE-based spaces: all their profiles are based on linear sRGB. The product (1 - c) (1 - k) is the color that
+    // the CMYK profile of the test is made of (RasterTestProfiles::createCmyk), it is not the rule for DeviceCMYK.
 
     static RasterColorValues toLinearRgb(const RasterColorValues& values, const RasterColorSpace& space)
     {
@@ -790,13 +1073,6 @@ public:
 
     static RasterColorValues convert(const RasterColorValues& values, const RasterColorSpace& from, const RasterColorSpace& to)
     {
-        if (from == RasterColorSpace::cmyk() && to == RasterColorSpace::rgb())
-        {
-            // The conversion of DeviceCMYK to RGB depends on the implementation (10.4.2.1). This is the one of the
-            // simple color management (PDFCMSGeneric); the formula 1 - min(1, c + k) of 10.4.2.5 is the same for k = 0
-            // and for c = m = y = 0.
-            return { (1.0 - values.at(0)) * (1.0 - values.at(3)), (1.0 - values.at(1)) * (1.0 - values.at(3)), (1.0 - values.at(2)) * (1.0 - values.at(3)) };
-        }
         if (from.isDevice() && to.isDevice())
         {
             return RasterReferenceCompositor::convertDeviceColor(values, from, to);
@@ -843,7 +1119,7 @@ RasterColorValues RasterScene::getInkColor(const QByteArray& name)
     static const QMap<QByteArray, RasterColorValues> inks = {
         { "Cyan", { 1.0, 0.0, 0.0, 0.0 } }, { "Magenta", { 0.0, 1.0, 0.0, 0.0 } }, { "Yellow", { 0.0, 0.0, 1.0, 0.0 } }, { "Black", { 0.0, 0.0, 0.0, 1.0 } },
         { "All", { 1.0, 1.0, 1.0, 1.0 } }, { "None", { 0.0, 0.0, 0.0, 0.0 } },
-        { "Orange", { 0.0, 0.5, 1.0, 0.0 } }, { "Lime", { 0.6, 0.0, 1.0, 0.0 } }, { "Green", { 1.0, 0.0, 1.0, 0.0 } }, { "Violet", { 0.5, 1.0, 0.0, 0.0 } }, { "Silver", { 0.0, 0.0, 0.0, 0.4 } }
+        { "Orange", { 0.0, 0.5, 1.0, 0.0 } }, { "Lime", { 0.6, 0.0, 1.0, 0.0 } }, { "Red", { 0.0, 1.0, 1.0, 0.0 } }, { "Green", { 1.0, 0.0, 1.0, 0.0 } }, { "Blue", { 1.0, 1.0, 0.0, 0.0 } }, { "Violet", { 0.5, 1.0, 0.0, 0.0 } }, { "Silver", { 0.0, 0.0, 0.0, 0.4 } }
     };
 
     const auto it = inks.constFind(name);
@@ -873,9 +1149,15 @@ QByteArray RasterScene::createProfile(const RasterColorSpace& space)
     switch (space.model)
     {
         case RasterColorSpace::Model::Gray:
-            return RasterTestProfiles::createGray(1.0);
+        {
+            static const QByteArray profile = RasterTestProfiles::createGray(1.0);
+            return profile;
+        }
         case RasterColorSpace::Model::RGB:
-            return RasterTestProfiles::createRgb(1.0);
+        {
+            static const QByteArray profile = RasterTestProfiles::createRgb(1.0);
+            return profile;
+        }
         case RasterColorSpace::Model::CMYK:
         {
             static const QByteArray profile = RasterTestProfiles::createCmyk();
@@ -895,7 +1177,7 @@ std::vector<QByteArray> RasterScene::getInks() const
 void RasterScene::writePage(RasterTestPage& page) const
 {
     page.setGroup("/K " + QByteArray(isPageKnockout ? "true" : "false") + " /CS " + RasterSceneHelper::getSpaceText(page, pageSpace));
-    page.add(RasterSceneHelper::getContent(page, children));
+    page.add(RasterSceneHelper::getContent(page, children, RasterSceneHelper::Writer{ isInitialStateOmitted }));
 }
 
 pdf::PDFDocument RasterScene::createPage() const
@@ -923,8 +1205,8 @@ RasterReferenceCompositor RasterScene::createCompositor(const std::vector<QByteA
 std::vector<RasterTestArea> RasterScene::getAreas(const std::vector<QByteArray>& inks) const
 {
     RasterSceneHelper::Edges edges;
-    edges.add(QRectF(0, 0, PAGE_SIZE, PAGE_SIZE), QPointF());
-    RasterSceneHelper::addEdges(children, QPointF(), edges);
+    edges.add(QRectF(0, 0, PAGE_SIZE, PAGE_SIZE), QTransform());
+    RasterSceneHelper::addEdges(children, QTransform(), edges);
 
     const std::vector<double> x(edges.x.cbegin(), edges.x.cend());
     const std::vector<double> y(edges.y.cbegin(), edges.y.cend());
@@ -952,7 +1234,9 @@ std::vector<RasterTestArea> RasterScene::getAreas(const std::vector<QByteArray>&
             area.rect = QRectF(QPointF(x[column - 1], y[row - 1]), QPointF(x[column], y[row]));
             const std::vector<RasterReferenceElement> elements = getElements(area.rect.center());
             area.pageGroup = inkCompositor.compositePage(elements, isPageKnockout);
-            area.paper = paperCompositor.compositeOnWhitePaperRgb(paperCompositor.compositePage(elements, isPageKnockout));
+            const RasterReferenceCompositor::Result paper = paperCompositor.compositePage(elements, isPageKnockout);
+            area.paper = paperCompositor.compositeOnWhitePaperRgb(paper);
+            area.isIllConditioned = area.pageGroup->isIllConditioned || paper.isIllConditioned;
             areas.push_back(std::move(area));
         }
     }
@@ -961,7 +1245,7 @@ std::vector<RasterTestArea> RasterScene::getAreas(const std::vector<QByteArray>&
 
 QString RasterScene::toString() const
 {
-    QString result = QString("Page K=%1 CS=%2\n").arg(int(isPageKnockout)).arg(RasterSceneHelper::toString(pageSpace));
+    QString result = QString("Page K=%1 CS=%2%3\n").arg(int(isPageKnockout)).arg(RasterSceneHelper::toString(pageSpace), isInitialStateOmitted ? QString(" initial values omitted") : QString());
     RasterSceneHelper::addDescription(children, 1, result);
     return result;
 }
@@ -991,8 +1275,17 @@ RasterSceneOptions RasterSceneOptions::simple()
     options.isBlendMode = false;
     options.isSoftMask = false;
     options.isGroup = false;
-    options.isPattern = false;
+    options.isGroupColorSpace = false;
     return options;
+}
+
+const std::vector<RasterSceneOptions>& RasterSceneOptions::getRandomSets()
+{
+    static const std::vector<RasterSceneOptions> sets = {
+        complete(RasterColorSpace::rgb(), 0), complete(RasterColorSpace::cmyk(), 3), complete(RasterColorSpace::rgb(), 2),
+        complete(RasterColorSpace::gray(), 1), complete(RasterColorSpace::cmyk(), 0),
+        complete(RasterColorSpace::cie(RasterColorSpace::Model::RGB, "rgb"), 0), complete(RasterColorSpace::cie(RasterColorSpace::Model::CMYK, "cmyk"), 2) };
+    return sets;
 }
 
 RasterSceneGenerator::RasterSceneGenerator(quint64 seed, RasterSceneOptions options) :
@@ -1021,11 +1314,60 @@ QRectF RasterSceneGenerator::getRect(const QRectF& area)
     constexpr int GRID = 8;
     const int columns = std::max(1, int(area.width()) / GRID);
     const int rows = std::max(1, int(area.height()) / GRID);
-    const int left = getInteger(columns);
-    const int top = getInteger(rows);
-    const int width = 1 + getInteger(columns - left);
-    const int height = 1 + getInteger(rows - top);
+    // Some reach from one side to the other one: objects without a common part test nothing
+    const bool isWide = isChance(35);
+    const bool isHigh = isChance(35);
+    const int left = isWide ? 0 : getInteger(columns);
+    const int top = isHigh ? 0 : getInteger(rows);
+    const int width = isWide ? columns : 1 + getInteger(columns - left);
+    const int height = isHigh ? rows : 1 + getInteger(rows - top);
     return QRectF(area.left() + left * GRID, area.top() + top * GRID, width * GRID, height * GRID);
+}
+
+QTransform RasterSceneGenerator::getMatrix()
+{
+    // Every matrix maps the grid of getRect to the grid, and the page to a rectangle that covers most of it
+    switch (getInteger(5))
+    {
+        case 0:
+            return QTransform::fromTranslate(8.0 * getInteger(4), -8.0 * getInteger(4));
+        case 1:
+            return QTransform(-1.0, 0.0, 0.0, 1.0, RasterScene::PAGE_SIZE, 0.0);
+        case 2:
+            // A quarter of a turn
+            return QTransform(0.0, 1.0, -1.0, 0.0, RasterScene::PAGE_SIZE, 0.0);
+        case 3:
+            return QTransform(2.0, 0.0, 0.0, 2.0, -8.0 * getInteger(20), -8.0 * getInteger(20));
+        default:
+            return QTransform(2.0, 0.0, 0.0, -1.0, -8.0 * getInteger(20), RasterScene::PAGE_SIZE);
+    }
+}
+
+RasterBlendMode RasterSceneGenerator::getBlendMode()
+{
+    if (!m_options.isBlendMode || !isChance(50))
+    {
+        return RasterBlendMode::Normal;
+    }
+
+    // The modes with special limits (11.3.5.2, Table 134) need a color 0 or 1 of both objects at one place, so they are
+    // more frequent
+    if (isChance(25))
+    {
+        return isChance(50) ? RasterBlendMode::ColorDodge : RasterBlendMode::ColorBurn;
+    }
+    const std::vector<RasterBlendMode>& modes = RasterReferenceBlend::getAllModes();
+    return modes[size_t(getInteger(int(modes.size())))];
+}
+
+std::vector<double> RasterSceneGenerator::getColumns(int count, bool isStencil)
+{
+    std::vector<double> columns;
+    for (int i = 0; i < count; ++i)
+    {
+        columns.push_back(isStencil ? double(getInteger(2)) : 0.2 * getInteger(6));
+    }
+    return columns;
 }
 
 RasterSourceColor RasterSceneGenerator::getColor(const RasterColorSpace& space, bool isSpotAllowed)
@@ -1033,6 +1375,12 @@ RasterSourceColor RasterSceneGenerator::getColor(const RasterColorSpace& space, 
     // Zero and one are frequent: they are the limits of the blend functions, and the tint 0 matters for OPM 1
     constexpr std::array<double, 8> values = { 0.0, 0.0, 1.0, 1.0, 0.2, 0.4, 0.6, 0.8 };
     auto getValue = [this, &values]() { return values[size_t(getInteger(int(values.size())))]; };
+
+    // The colorants All and None are for every device (8.6.6.4)
+    if (m_options.inkCount > 0 && isChance(6))
+    {
+        return RasterScene::separation(isChance(70) ? "All" : "None", getValue());
+    }
 
     if (isSpotAllowed && !m_inks.empty() && isChance(35))
     {
@@ -1044,7 +1392,8 @@ RasterSourceColor RasterSceneGenerator::getColor(const RasterColorSpace& space, 
                 colorants.emplace_back(ink, getValue());
             }
         }
-        if (space.model == RasterColorSpace::Model::CMYK && isChance(40))
+        // In a group that is not a CMYK one a process colorant sends the whole color to the alternate space (8.6.6.5)
+        if (isChance(space.model == RasterColorSpace::Model::CMYK ? 40 : 20))
         {
             colorants.emplace_back(RasterSceneHelper::getProcessNames()[size_t(getInteger(4))], getValue());
         }
@@ -1066,21 +1415,35 @@ RasterSourceColor RasterSceneGenerator::getColor(const RasterColorSpace& space, 
     {
         components.push_back(getValue());
     }
-    return RasterSourceColor::process(space, std::move(components));
+
+    // A device color in a group with a profile of the same kind has the space of the group (11.7.2)
+    const bool isDevice = !space.isDevice() && isChance(50);
+    return RasterSourceColor::process(isDevice ? RasterColorSpace{ space.model, QByteArray() } : space, std::move(components));
 }
 
 std::shared_ptr<const RasterSceneMask> RasterSceneGenerator::getMask(const QRectF& area, int depth)
 {
     auto mask = std::make_shared<RasterSceneMask>();
     mask->type = isChance(60) ? RasterReferenceMask::Type::Luminosity : RasterReferenceMask::Type::Alpha;
-    const RasterColorSpace space = isChance(50) ? RasterColorSpace::gray() : RasterColorSpace::rgb();
+    const RasterColorSpace space = isChance(40) ? RasterColorSpace::gray() : isChance(50) ? RasterColorSpace::rgb() : RasterColorSpace::cmyk();
     std::vector<RasterSceneNode> children;
-    const int count = 1 + getInteger(2);
+    const int count = 1 + getInteger(3);
     for (int i = 0; i < count; ++i)
     {
         children.push_back(getNode(area, space, depth, true));
     }
-    mask->group = RasterSceneNode::group(isChance(70), isChance(25), std::move(children), RasterSceneState(), space);
+    mask->group = RasterSceneNode::group(isChance(65), isChance(25), std::move(children), RasterSceneState(), space);
+    if (m_options.isMatrix)
+    {
+        if (isChance(25))
+        {
+            mask->group.matrix = getMatrix();
+        }
+        if (isChance(35))
+        {
+            mask->group.box = getRect(area);
+        }
+    }
     if (mask->type == RasterReferenceMask::Type::Luminosity && isChance(50))
     {
         for (int i = 0; i < space.getComponentCount(); ++i)
@@ -1096,14 +1459,28 @@ std::shared_ptr<const RasterSceneMask> RasterSceneGenerator::getMask(const QRect
     return mask;
 }
 
+RasterSourceColor RasterSceneGenerator::getBackground(RasterSourceColor color)
+{
+    if (color.kind == RasterSourceColor::Kind::Colorants)
+    {
+        std::vector<std::pair<QByteArray, double>> colorants = color.colorants;
+        for (auto& colorant : colorants)
+        {
+            colorant.second = 0.2 * getInteger(6);
+        }
+        return RasterScene::deviceN(std::move(colorants));
+    }
+    for (double& value : color.values)
+    {
+        value = 0.2 * getInteger(6);
+    }
+    return color;
+}
+
 RasterSceneState RasterSceneGenerator::getState(const QRectF& area, int depth, bool isMaskAllowed)
 {
     RasterSceneState state;
-    if (m_options.isBlendMode && isChance(45))
-    {
-        const std::vector<RasterBlendMode>& modes = RasterReferenceBlend::getAllModes();
-        state.blendMode = modes[size_t(getInteger(int(modes.size())))];
-    }
+    state.blendMode = getBlendMode();
     state.fillAlpha = getAlpha();
     state.strokeAlpha = isChance(50) ? state.fillAlpha : getAlpha();
     state.isAlphaShape = m_options.isAlphaShape && isChance(25);
@@ -1111,11 +1488,11 @@ RasterSceneState RasterSceneGenerator::getState(const QRectF& area, int depth, b
     {
         state.softMask = getMask(area, depth + 1);
     }
-    if (m_options.isOverprint && isChance(40))
+    if (m_options.isOverprint && isChance(50))
     {
-        state.isFillOverprint = isChance(75);
-        state.isStrokeOverprint = isChance(75);
-        state.overprintMode = getInteger(2);
+        state.isFillOverprint = isChance(80);
+        state.isStrokeOverprint = isChance(80);
+        state.overprintMode = isChance(65) ? 1 : 0;
     }
     if (m_options.isClip)
     {
@@ -1142,14 +1519,18 @@ RasterSceneNode RasterSceneGenerator::getNode(const QRectF& area, const RasterCo
     {
         types.push_back(Type::Text);
     }
-    if (m_options.isImage && !isMaskContent)
+    if (m_options.isImage)
     {
         types.push_back(Type::Image);
+        types.push_back(Type::Stencil);
     }
-    if (m_options.isPattern && !isMaskContent)
+    if (m_options.isPattern)
     {
         types.push_back(Type::Shading);
-        types.push_back(Type::ShadingPattern);
+        if (m_options.isGroup)
+        {
+            types.push_back(Type::ShadingPattern);
+        }
         if (!isDeep && area.width() >= RasterScene::PAGE_SIZE)
         {
             types.push_back(Type::TilingPattern);
@@ -1164,10 +1545,28 @@ RasterSceneNode RasterSceneGenerator::getNode(const QRectF& area, const RasterCo
         }
     }
 
-    const bool isSpotAllowed = !isMaskContent;
+    // A spot ink in the group of a mask is painted by its alternate color (11.6.5.1)
+    const bool isSpotAllowed = true;
     RasterSceneNode node;
     node.type = types[size_t(getInteger(int(types.size())))];
     node.state = getState(area, depth, !isMaskContent);
+    if (node.type == Type::ShadingPattern || node.type == Type::TilingPattern)
+    {
+        node.paint = isChance(60) ? RasterSceneNode::Paint::Fill : isChance(50) ? RasterSceneNode::Paint::Stroke : RasterSceneNode::Paint::Text;
+        node.isTextKnockout = node.paint != RasterSceneNode::Paint::Text || isChance(70);
+        node.lineWidth = 16.0;
+    }
+    if (m_options.isMatrix && (node.type == Type::Form || node.type == Type::Group || node.type == Type::ShadingPattern || node.type == Type::TilingPattern))
+    {
+        if (isChance(25))
+        {
+            node.matrix = getMatrix();
+        }
+        if ((node.type == Type::Form || node.type == Type::Group) && isChance(25))
+        {
+            node.box = getRect(area);
+        }
+    }
     if (!m_options.isGroup && node.type != Type::Fill)
     {
         // The simple pages: only a fill has an alpha
@@ -1178,9 +1577,17 @@ RasterSceneNode RasterSceneGenerator::getNode(const QRectF& area, const RasterCo
     switch (node.type)
     {
         case Type::Fill:
+            node.rects = { getRect(area) };
+            node.colors = { getColor(space, isSpotAllowed) };
+            break;
+
         case Type::Shading:
             node.rects = { getRect(area) };
             node.colors = { getColor(space, isSpotAllowed) };
+            if (isChance(30))
+            {
+                node.colors.push_back(getBackground(node.colors.front()));
+            }
             break;
 
         case Type::Stroke:
@@ -1215,25 +1622,7 @@ RasterSceneNode RasterSceneGenerator::getNode(const QRectF& area, const RasterCo
             node.colors = { getColor(space, isSpotAllowed) };
             if (isChance(50))
             {
-                // The background has the color space of the shading
-                RasterSourceColor background = node.colors.front();
-                if (background.kind == RasterSourceColor::Kind::Colorants)
-                {
-                    std::vector<std::pair<QByteArray, double>> colorants = background.colorants;
-                    for (auto& colorant : colorants)
-                    {
-                        colorant.second = 0.2 * getInteger(6);
-                    }
-                    background = RasterScene::deviceN(std::move(colorants));
-                }
-                else
-                {
-                    for (double& value : background.values)
-                    {
-                        value = 0.2 * getInteger(6);
-                    }
-                }
-                node.colors.push_back(std::move(background));
+                node.colors.push_back(getBackground(node.colors.front()));
             }
             break;
 
@@ -1241,6 +1630,11 @@ RasterSceneNode RasterSceneGenerator::getNode(const QRectF& area, const RasterCo
         {
             const QRectF cell(0.0, 0.0, 40.0, 40.0);
             node.rects = { getRect(area), cell };
+            if (m_options.isMatrix && isChance(40))
+            {
+                // Gaps between the cells; the sign of a step does not matter
+                node.step = QSizeF((isChance(50) ? -1.0 : 1.0) * (40.0 + 8.0 * getInteger(3)), 40.0 + 8.0 * getInteger(3));
+            }
             const int count = 1 + getInteger(3);
             for (int i = 0; i < count; ++i)
             {
@@ -1256,22 +1650,29 @@ RasterSceneNode RasterSceneGenerator::getNode(const QRectF& area, const RasterCo
             const int columns = rect.width() >= 16.0 && int(rect.width()) % 16 == 0 ? 2 : 1;
             for (int i = 0; i < columns; ++i)
             {
+                // Often without some components: OPM 1 must not keep them (8.6.7)
                 RasterColorValues values;
                 for (int j = 0; j < space.getComponentCount(); ++j)
                 {
-                    values.push_back(0.2 * getInteger(6));
+                    values.push_back(isChance(30) ? 0.0 : 0.2 * getInteger(6));
                 }
                 node.colors.push_back(RasterSourceColor::process(space, std::move(values)));
-                if (m_options.isSoftMask)
-                {
-                    node.imageMask.push_back(0.2 * getInteger(6));
-                }
             }
-            if (isChance(50))
+            if (m_options.isSoftMask && isChance(50))
             {
-                node.imageMask.clear();
+                node.imageMask = getColumns(columns, false);
+                node.isCoarseMask = isChance(40);
             }
             node.rects = { rect };
+            break;
+        }
+
+        case Type::Stencil:
+        {
+            const QRectF rect = getRect(area);
+            node.rects = { rect };
+            node.imageMask = getColumns(rect.width() >= 16.0 && int(rect.width()) % 16 == 0 ? 2 : 1, true);
+            node.colors = { getColor(space, isSpotAllowed) };
             break;
         }
 
@@ -1282,11 +1683,13 @@ RasterSceneNode RasterSceneGenerator::getNode(const QRectF& area, const RasterCo
             if (node.type == Type::Group)
             {
                 node.isIsolated = isChance(50);
-                node.isKnockout = isChance(40);
-                if (node.isIsolated && m_options.isGroupColorSpace && isChance(40))
+                node.isKnockout = isChance(45);
+                if (m_options.isGroupColorSpace && isChance(30))
                 {
-                    childSpace = isChance(50) ? RasterColorSpace::gray() : RasterColorSpace::rgb();
-                    node.colorSpace = childSpace;
+                    // A group that is not isolated ignores its space (11.6.6). In a group with a profile the conversion of a
+                    // device space of another kind is not defined, so there is only the same kind.
+                    node.colorSpace = !space.isDevice() ? RasterColorSpace{ space.model, QByteArray() } : isChance(33) ? RasterColorSpace::gray() : isChance(50) ? RasterColorSpace::rgb() : RasterColorSpace::cmyk();
+                    childSpace = !space.isDevice() ? space : node.isIsolated ? *node.colorSpace : space;
                 }
             }
             const int count = 1 + getInteger(m_options.maximumChildren);
@@ -1305,6 +1708,7 @@ RasterScene RasterSceneGenerator::create()
     RasterScene scene;
     scene.pageSpace = m_options.pageSpace;
     scene.isPageKnockout = m_options.isGroup && isChance(10);
+    scene.isInitialStateOmitted = isChance(50);
     const int count = 2 + getInteger(m_options.maximumChildren);
     for (int i = 0; i < count; ++i)
     {
@@ -1338,7 +1742,7 @@ public:
     }
 
     /// Number of the kinds of the changes
-    static constexpr int CHANGE_COUNT = 21;
+    static constexpr int CHANGE_COUNT = 28;
 
     /// Makes one change of the node. Every change makes the scene simpler, so the reduction ends.
     /// \returns false, if there is nothing to change
@@ -1457,6 +1861,21 @@ public:
                     return isChanged;
                 });
 
+            case 21:
+                return reset(node.matrix, QTransform());
+            case 22:
+                return reset(node.box, std::optional<QRectF>());
+            case 23:
+                return reset(node.step, QSizeF(0.0, 0.0));
+            case 24:
+                return reset(node.paint, RasterSceneNode::Paint::Fill);
+            case 25:
+                return reset(node.isCoarseMask, false);
+            case 26:
+                return changeMask(state, [](RasterSceneMask& mask) { return reset(mask.group.matrix, QTransform()); });
+            case 27:
+                return changeMask(state, [](RasterSceneMask& mask) { return reset(mask.group.box, std::optional<QRectF>()); });
+
             default:
                 return false;
         }
@@ -1560,6 +1979,39 @@ quint64 RasterRandomPages::getFirstSeed(quint64 defaultSeed)
     bool isValid = false;
     const quint64 seed = text.toULongLong(&isValid);
     return isValid ? seed : defaultSeed;
+}
+
+QString RasterRandomPages::checkScene(const RasterScene& scene, const RasterTestDrawer& drawer, double tolerance)
+{
+    const pdf::PDFDocument document = scene.createPage();
+    RasterTestDrawOptions options;
+    options.spotInks = scene.getInks();
+    options.pageSpace = scene.pageSpace;
+    if (!scene.pageSpace.isDevice())
+    {
+        options.colorManagement = RasterTestDrawOptions::ColorManagement::LittleCms;
+        tolerance = drawer.getKind() == RasterTestImage::Kind::Paper ? std::max(tolerance, 0.04) : tolerance;
+    }
+    const RasterTestImage image = drawer.draw(document, 0, options);
+    if (!image.errors.isEmpty())
+    {
+        return drawer.getName() + ": rendering errors: " + image.errors.join("; ");
+    }
+    const QString difference = RasterTestComparison::compareAreas(image, document.getCatalog()->getPage(0), scene.getAreas(), tolerance);
+    return difference.isEmpty() ? QString() : drawer.getName() + ": " + difference;
+}
+
+QString RasterRandomPages::runSets(quint64 firstSeed, int count, const RasterTestDrawer& drawer, double tolerance)
+{
+    for (const RasterSceneOptions& options : RasterSceneOptions::getRandomSets())
+    {
+        const QString failure = run(firstSeed, count, options, [&drawer, tolerance](const RasterScene& scene) { return checkScene(scene, drawer, tolerance); });
+        if (!failure.isEmpty())
+        {
+            return failure;
+        }
+    }
+    return QString();
 }
 
 QString RasterRandomPages::run(quint64 firstSeed, int count, const RasterSceneOptions& options, const Check& check)

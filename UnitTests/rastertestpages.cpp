@@ -41,11 +41,13 @@
 #include <QtMath>
 
 #include <lcms2.h>
+#include <openjpeg.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <initializer_list>
+#include <memory>
 #include <stdexcept>
 #include <utility>
 
@@ -302,6 +304,135 @@ QByteArray RasterTestProfiles::createIntentRgb()
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+//  Data of meshes and JPEG 2000
+// ---------------------------------------------------------------------------------------------------------------------
+
+void RasterTestMeshData::addNumber(double value)
+{
+    const int number = int(std::lround(value));
+    if (number < 0 || number > 65535)
+    {
+        throw std::invalid_argument("a number of a mesh does not fit 16 bits");
+    }
+    m_data.append(char(number >> 8));
+    m_data.append(char(number & 0xFF));
+}
+
+RasterTestMeshData& RasterTestMeshData::addFlag(int flag)
+{
+    m_data.append(char(flag));
+    return *this;
+}
+
+RasterTestMeshData& RasterTestMeshData::addPoint(const QPointF& point)
+{
+    addNumber((point.x() - m_origin) / m_step);
+    addNumber((point.y() - m_origin) / m_step);
+    return *this;
+}
+
+RasterTestMeshData& RasterTestMeshData::addColor(const std::vector<double>& components)
+{
+    for (double component : components)
+    {
+        addNumber(component * 65535.0);
+    }
+    return *this;
+}
+
+QByteArray RasterTestMeshData::getEntries(int componentCount, bool isFlag) const
+{
+    std::vector<double> decode = { m_origin, m_origin + 65535.0 * m_step, m_origin, m_origin + 65535.0 * m_step };
+    for (int i = 0; i < componentCount; ++i)
+    {
+        decode.insert(decode.end(), { 0.0, 1.0 });
+    }
+    return "/BitsPerCoordinate 16 /BitsPerComponent 16 " + QByteArray(isFlag ? "/BitsPerFlag 8 " : "") + "/Decode [" + RasterTestPage::numbers(decode) + "]";
+}
+
+/// Encodes images by OpenJPEG (static members only)
+class RasterTestJpeg2000Helper
+{
+public:
+    RasterTestJpeg2000Helper() = delete;
+
+    /// A JP2 file with 8 bits, lossless. The last of four components is marked as the opacity.
+    static QByteArray encode(int size, const std::vector<unsigned int>& components)
+    {
+        std::vector<opj_image_cmptparm_t> parameters(components.size());
+        for (opj_image_cmptparm_t& parameter : parameters)
+        {
+            parameter = opj_image_cmptparm_t();
+            parameter.dx = 1;
+            parameter.dy = 1;
+            parameter.w = OPJ_UINT32(size);
+            parameter.h = OPJ_UINT32(size);
+            parameter.prec = 8;
+        }
+
+        const std::unique_ptr<opj_image_t, decltype(&opj_image_destroy)> image(opj_image_create(OPJ_UINT32(components.size()), parameters.data(), OPJ_CLRSPC_SRGB), &opj_image_destroy);
+        const std::unique_ptr<opj_codec_t, decltype(&opj_destroy_codec)> codec(opj_create_compress(OPJ_CODEC_JP2), &opj_destroy_codec);
+        const std::unique_ptr<opj_stream_t, decltype(&opj_stream_destroy)> stream(opj_stream_default_create(OPJ_FALSE), &opj_stream_destroy);
+        if (!image || !codec || !stream)
+        {
+            throw std::runtime_error("a JPEG 2000 image cannot be created");
+        }
+        image->x1 = OPJ_UINT32(size);
+        image->y1 = OPJ_UINT32(size);
+        for (size_t i = 0; i < components.size(); ++i)
+        {
+            opj_image_comp_t& component = image->comps[i];
+            component.alpha = i == 3 ? 1 : 0;
+            std::fill_n(component.data, size_t(size) * size_t(size), OPJ_INT32(components[i]));
+        }
+
+        opj_cparameters_t settings;
+        opj_set_default_encoder_parameters(&settings);
+        settings.tcp_numlayers = 1;
+        settings.cp_disto_alloc = 1;
+        Output output;
+        opj_stream_set_user_data(stream.get(), &output, nullptr);
+        opj_stream_set_write_function(stream.get(), &write);
+        opj_stream_set_skip_function(stream.get(), &skip);
+        opj_stream_set_seek_function(stream.get(), &seek);
+        if (!opj_setup_encoder(codec.get(), &settings, image.get()) || !opj_start_compress(codec.get(), image.get(), stream.get()) ||
+            !opj_encode(codec.get(), stream.get()) || !opj_end_compress(codec.get(), stream.get()))
+        {
+            throw std::runtime_error("a JPEG 2000 image cannot be encoded");
+        }
+        return output.data;
+    }
+
+private:
+    struct Output
+    {
+        QByteArray data;
+        qsizetype position = 0;
+    };
+
+    static OPJ_SIZE_T write(void* buffer, OPJ_SIZE_T count, void* userData)
+    {
+        Output* output = static_cast<Output*>(userData);
+        output->data.resize(std::max(output->data.size(), output->position + qsizetype(count)));
+        std::copy_n(static_cast<const char*>(buffer), count, output->data.data() + output->position);
+        output->position += qsizetype(count);
+        return count;
+    }
+
+    static OPJ_OFF_T skip(OPJ_OFF_T count, void* userData)
+    {
+        static_cast<Output*>(userData)->position += qsizetype(count);
+        return count;
+    }
+
+    static OPJ_BOOL seek(OPJ_OFF_T position, void* userData)
+    {
+        static_cast<Output*>(userData)->position = qsizetype(position);
+        return OPJ_TRUE;
+    }
+};
+
+// ---------------------------------------------------------------------------------------------------------------------
 //  Page builder
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -369,7 +500,18 @@ pdf::PDFDocument RasterTestPage::build()
                                                                  "] /OFF [" + m_hiddenLayers.join(' ') + "] >> >> >>"));
     }
 
+    if (!m_outputIntent.isEmpty())
+    {
+        m_builder.mergeTo(m_builder.getCatalogReference(), parse("<< /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (Test) /DestOutputProfile " + m_outputIntent + " >>] >>"));
+    }
+
     return m_builder.build();
+}
+
+RasterTestPage& RasterTestPage::setOutputIntent(const QByteArray& profile, int componentCount)
+{
+    m_outputIntent = addStream("/N " + QByteArray::number(componentCount), profile);
+    return *this;
 }
 
 QByteArray RasterTestPage::number(double value)
@@ -544,6 +686,12 @@ QByteArray RasterTestPage::addImage(const RasterTestImageData& image)
     return addResource("XObject", addImageObject(image));
 }
 
+QByteArray RasterTestPage::addJpeg2000Image(int size, const std::vector<unsigned int>& components, const QByteArray& entries)
+{
+    const QByteArray data = RasterTestJpeg2000Helper::encode(size, components);
+    return addResource("XObject", addStream("/Type /XObject /Subtype /Image /Width " + QByteArray::number(size) + " /Height " + QByteArray::number(size) + " /Filter /JPXDecode " + entries, data));
+}
+
 QByteArray RasterTestPage::addTilingPattern(const QByteArray& content, QRectF box, double xStep, double yStep, const QTransform& matrix, bool isColored)
 {
     const QByteArray pattern = addStream("/Type /Pattern /PatternType 1 /PaintType " + QByteArray(isColored ? "1" : "2") + " /TilingType 2 /BBox [" +
@@ -556,6 +704,16 @@ QByteArray RasterTestPage::addTilingPattern(const QByteArray& content, QRectF bo
 QByteArray RasterTestPage::addShading(const QByteArray& entries)
 {
     return addResource("Shading", addObject("<< " + entries + " >>"));
+}
+
+QByteArray RasterTestPage::addMeshShading(const QByteArray& entries, const RasterTestMeshData& mesh, int componentCount, bool isFlag)
+{
+    return addResource("Shading", addStream(entries + " " + mesh.getEntries(componentCount, isFlag), mesh.getData()));
+}
+
+QByteArray RasterTestPage::addPatternOfShading(const QByteArray& shading, const QByteArray& entries)
+{
+    return addResource("Pattern", addObject("<< /Type /Pattern /PatternType 2 /Shading " + m_resourceTexts["Shading"].value(shading.mid(1)) + " " + entries + " >>"));
 }
 
 QByteArray RasterTestPage::addShadingPattern(const QByteArray& shading, const QByteArray& entries)
@@ -946,10 +1104,20 @@ QString RasterTestComparison::compareAreas(const RasterTestImage& image, const p
     const QTransform matrix = pdf::PDFRenderer::createPagePointToDevicePointMatrix(page, QRectF(0, 0, image.width, image.height));
     const bool isPageGroup = image.kind == RasterTestImage::Kind::PageGroup;
 
+    if (std::all_of(areas.cbegin(), areas.cend(), [](const RasterTestArea& area) { return area.isIllConditioned; }))
+    {
+        return QString("No area can be compared, all are ill-conditioned.");
+    }
+
     QStringList differences;
     int differentAreas = 0;
     for (const RasterTestArea& area : areas)
     {
+        if (area.isIllConditioned)
+        {
+            continue;
+        }
+
         const QString areaText = QString("area [%1 %2 %3 %4] %5").arg(area.rect.left()).arg(area.rect.top()).arg(area.rect.right()).arg(area.rect.bottom()).arg(area.description);
 
         // The expected values in the order of the channels

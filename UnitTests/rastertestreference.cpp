@@ -130,7 +130,7 @@ double RasterReferenceBlend::blendComponent(RasterBlendMode mode, double cb, dou
 
         case RasterBlendMode::ColorDodge:
             // The backdrop 0 stays 0 also for the source 1 (ISO 32000-2, Table 134; PDF Reference 1.7 has 1 here)
-            if (cb == 0.0)
+            if (cb <= DEAD_ZONE)
             {
                 return 0.0;
             }
@@ -142,7 +142,7 @@ double RasterReferenceBlend::blendComponent(RasterBlendMode mode, double cb, dou
 
         case RasterBlendMode::ColorBurn:
             // The backdrop 1 stays 1 also for the source 0 (ISO 32000-2, Table 134; PDF Reference 1.7 has 0 here)
-            if (cb == 1.0)
+            if (cb >= 1.0 - DEAD_ZONE)
             {
                 return 1.0;
             }
@@ -239,12 +239,44 @@ RasterColorValues RasterReferenceBlend::setSaturation(const RasterColorValues& c
     const double maximum = color.at(order[2]);
 
     RasterColorValues result(3, 0.0);
-    if (maximum > minimum)
+    if (maximum - minimum > DEAD_ZONE)
     {
         result[order[1]] = (middle - minimum) * saturation / (maximum - minimum);
         result[order[2]] = saturation;
     }
     return result;
+}
+
+bool RasterReferenceBlend::isIllConditioned(RasterBlendMode mode, double cb, double cs)
+{
+    if (mode == RasterBlendMode::ColorBurn)
+    {
+        // The complement of ColorDodge
+        return isIllConditioned(RasterBlendMode::ColorDodge, 1.0 - cb, 1.0 - cs);
+    }
+    if (mode != RasterBlendMode::ColorDodge || cb <= DEAD_ZONE)
+    {
+        return false;
+    }
+
+    // cb / d. A renderer takes a backdrop of less than about two steps of 16 bits for zero, and an error of 1e-6 of a
+    // color is magnified 1 / d times. Where the result is limited to 1, the error does not matter.
+    constexpr double SMALL_BACKDROP = 2.0 / 65536.0;
+    const double d = 1.0 - cs;
+    return (cb < SMALL_BACKDROP && d < 0.2) || (d < 0.02 && cb < 1.01 * d);
+}
+
+bool RasterReferenceBlend::isIllConditionedRgb(RasterBlendMode mode, const RasterColorValues& cb, const RasterColorValues& cs)
+{
+    if (mode != RasterBlendMode::Hue && mode != RasterBlendMode::Saturation)
+    {
+        return false;
+    }
+
+    // The saturation of one color is changed to that of the other one
+    const double saturation = getSaturation(mode == RasterBlendMode::Hue ? cs : cb);
+    const double required = getSaturation(mode == RasterBlendMode::Hue ? cb : cs);
+    return saturation > DEAD_ZONE && required > saturation && (saturation < 4.0 / 65536.0 || saturation < 0.01 * required);
 }
 
 RasterColorValues RasterReferenceBlend::blendRgb(RasterBlendMode mode, const RasterColorValues& cb, const RasterColorValues& cs)
@@ -410,9 +442,11 @@ RasterReferenceElement RasterReferenceElement::fillAndStroke(const RasterReferen
     return group(groupState, false, true, { fill(partState, fillShape, std::move(fillColor)), stroke(partState, strokeShape, std::move(strokeColor)) });
 }
 
-RasterReferenceElement RasterReferenceElement::textKnockout(std::vector<RasterReferenceElement> glyphs)
+RasterReferenceElement RasterReferenceElement::textKnockout(std::vector<RasterReferenceElement> glyphs, double clip)
 {
-    return group(RasterReferenceState(), false, true, std::move(glyphs));
+    RasterReferenceState groupState;
+    groupState.clip = clip;
+    return group(groupState, false, true, std::move(glyphs));
 }
 
 RasterReferenceElement RasterReferenceElement::tilingPattern(const RasterReferenceState& state, double shape, std::vector<RasterReferenceElement> cell, bool isStroke)
@@ -632,6 +666,7 @@ void RasterReferenceCompositor::blend(RasterBlendMode mode, const RasterColorSpa
     };
 
     // The process components
+    result->isIllConditioned = false;
     const RasterColorValues cb = space.isSubtractive() ? complement(backdrop.process) : backdrop.process;
     const RasterColorValues cs = space.isSubtractive() ? complement(source.process) : source.process;
     RasterColorValues cr(cs.size(), 0.0);
@@ -641,6 +676,7 @@ void RasterReferenceCompositor::blend(RasterBlendMode mode, const RasterColorSpa
         for (size_t i = 0; i < cs.size(); ++i)
         {
             cr[i] = RasterReferenceBlend::blendComponent(mode, cb[i], cs[i]);
+            result->isIllConditioned = result->isIllConditioned || RasterReferenceBlend::isIllConditioned(mode, cb[i], cs[i]);
         }
     }
     else if (space.model == RasterColorSpace::Model::Gray)
@@ -654,6 +690,7 @@ void RasterReferenceCompositor::blend(RasterBlendMode mode, const RasterColorSpa
         // The complements of C, M, Y are red, green and blue; the black has a rule of its own (11.3.5.3)
         const RasterColorValues rgb = RasterReferenceBlend::blendRgb(mode, { cb[0], cb[1], cb[2] }, { cs[0], cs[1], cs[2] });
         std::copy(rgb.cbegin(), rgb.cend(), cr.begin());
+        result->isIllConditioned = RasterReferenceBlend::isIllConditionedRgb(mode, { cb[0], cb[1], cb[2] }, { cs[0], cs[1], cs[2] });
         if (space.model == RasterColorSpace::Model::CMYK)
         {
             cr[3] = mode == RasterBlendMode::Luminosity ? cs[3] : cb[3];
@@ -668,10 +705,11 @@ void RasterReferenceCompositor::blend(RasterBlendMode mode, const RasterColorSpa
     for (size_t i = 0; i < source.spots.size(); ++i)
     {
         result->spots[i] = 1.0 - RasterReferenceBlend::blendComponent(spotMode, 1.0 - backdrop.spots[i], 1.0 - source.spots[i]);
+        result->isIllConditioned = result->isIllConditioned || RasterReferenceBlend::isIllConditioned(spotMode, 1.0 - backdrop.spots[i], 1.0 - source.spots[i]);
     }
 }
 
-double RasterReferenceCompositor::getMaskValue(const RasterReferenceMask& mask) const
+double RasterReferenceCompositor::getMaskValue(const RasterReferenceMask& mask, bool* isIllConditioned) const
 {
     // The spot inks are not available in the group of a mask (11.6.5.1)
     Settings settings = m_settings;
@@ -684,7 +722,7 @@ double RasterReferenceCompositor::getMaskValue(const RasterReferenceMask& mask) 
     double value = 0.0;
     if (mask.type == RasterReferenceMask::Type::Alpha)
     {
-        // The backdrop has no influence on the alpha
+        // The backdrop has no influence on the alpha, neither have the colors
         backdrop.process = space.getBlack();
         value = compositor.compositeGroup(backdrop, mask.group.elements, mask.group.isIsolated, mask.group.isKnockout, { space }).alpha;
     }
@@ -695,6 +733,10 @@ double RasterReferenceCompositor::getMaskValue(const RasterReferenceMask& mask) 
         backdrop.shape = 1.0;
 
         const Result group = compositor.compositeGroup(backdrop, mask.group.elements, mask.group.isIsolated, mask.group.isKnockout, { space });
+        if (isIllConditioned && group.isIllConditioned)
+        {
+            *isIllConditioned = true;
+        }
         const RasterColorValues color = compositor.compositeOnPaper(group, backdrop.process);
         value = !space.isDevice() && m_settings.luminosity ? m_settings.luminosity(color, space) : getDeviceLuminosity(color, space);
     }
@@ -727,6 +769,7 @@ RasterReferenceCompositor::Result RasterReferenceCompositor::compositeGroup(cons
     Result current = initial;
     double fg = 0.0;
     double ag = 0.0;
+    bool isIllConditioned = false;
 
     for (const RasterReferenceElement& originalElement : elements)
     {
@@ -795,7 +838,7 @@ RasterReferenceCompositor::Result RasterReferenceCompositor::compositeGroup(cons
         }
         else if (element.softMask)
         {
-            maskValue = getMaskValue(*element.softMask);
+            maskValue = getMaskValue(*element.softMask, &isIllConditioned);
         }
         const double fm = element.isAlphaShape ? maskValue : 1.0;
         const double qm = element.isAlphaShape ? 1.0 : maskValue;
@@ -808,6 +851,8 @@ RasterReferenceCompositor::Result RasterReferenceCompositor::compositeGroup(cons
         // The blend function; a component that the overprint keeps has the value of the backdrop
         Result blended;
         blend(element.blendMode, space, elementBackdrop, source, &blended);
+        constexpr double VISIBLE_WEIGHT = 1e-5;
+        isIllConditioned = isIllConditioned || (blended.isIllConditioned && ab * as > VISIBLE_WEIGHT) || (source.isIllConditioned && as > VISIBLE_WEIGHT);
         for (size_t i = 0; i < processCount; ++i)
         {
             if (!isProcessPainted[i])
@@ -855,6 +900,7 @@ RasterReferenceCompositor::Result RasterReferenceCompositor::compositeGroup(cons
     Result result;
     result.shape = fg;
     result.alpha = ag;
+    result.isIllConditioned = isIllConditioned;
     result.process.resize(processCount);
     result.spots.resize(spotCount);
     auto removeBackdrop = [&](double cn, double c0) { return ag > 0.0 ? cn + (cn - c0) * (a0 / ag - a0) : 0.0; };

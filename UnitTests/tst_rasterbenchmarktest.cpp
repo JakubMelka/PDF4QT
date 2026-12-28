@@ -94,14 +94,20 @@ class RasterBenchmarkControl : public pdf::PDFOperationControl
 public:
     explicit RasterBenchmarkControl(qint64 limitMilliseconds) : m_limit(limitMilliseconds) { m_timer.start(); }
 
+    /// Asked by the drawing; from the first answer "yes" the drawing is not complete
     virtual bool isOperationCanceled() const override
     {
-        if (!m_isCanceled && m_timer.elapsed() >= m_limit)
+        if (!m_isCanceled && isLimitExceeded())
         {
             m_isCanceled = true;
         }
         return m_isCanceled;
     }
+
+    /// Was the drawing told to end? A drawing that never asked after the limit is complete, only slow.
+    bool wasCanceled() const { return m_isCanceled; }
+
+    bool isLimitExceeded() const { return m_timer.elapsed() >= m_limit; }
 
 private:
     QElapsedTimer m_timer;
@@ -233,16 +239,25 @@ public:
         return 0;
     }
 
-    /// What is done once for a page, independently of the size (the compilation); measured separately
-    virtual void prepare(const RasterBenchmarkDocument& document, int pageIndex, const pdf::PDFOperationControl* control)
+    /// What is done once for a page, independently of the size (the compilation); measured separately. Returns false for
+    /// a rendering error.
+    virtual bool prepare(const RasterBenchmarkDocument& document, int pageIndex, const pdf::PDFOperationControl* control)
     {
         Q_UNUSED(document);
         Q_UNUSED(pageIndex);
         Q_UNUSED(control);
+        return true;
     }
 
-    /// Draws the page, returns false for an error
+    /// Draws the page, returns false for a rendering error (then something of the page can be missing) or no picture
     virtual bool draw(const RasterBenchmarkDocument& document, int pageIndex, QSize size, bool isMultithreaded, const pdf::PDFOperationControl* control) = 0;
+
+protected:
+    /// Warnings do not matter: a warning says that the document is not right, not that something is not drawn
+    static bool isWithoutError(const QList<pdf::PDFRenderError>& errors)
+    {
+        return std::none_of(errors.cbegin(), errors.cend(), [](const pdf::PDFRenderError& error) { return error.type == pdf::RenderErrorType::Error; });
+    }
 };
 
 /// The normal view: QPainter directly, or a compiled page by QPainter or Blend2D
@@ -265,13 +280,14 @@ public:
 
     virtual bool isParallel() const override { return m_way == Way::Blend2DCompiled; }
 
-    virtual void prepare(const RasterBenchmarkDocument& document, int pageIndex, const pdf::PDFOperationControl* control) override
+    virtual bool prepare(const RasterBenchmarkDocument& document, int pageIndex, const pdf::PDFOperationControl* control) override
     {
         m_compiledPage = pdf::PDFPrecompiledPage();
         if (m_way != Way::PainterDirect)
         {
             createRenderer(document, control).compile(&m_compiledPage, size_t(pageIndex));
         }
+        return isWithoutError(m_compiledPage.getErrors());
     }
 
     virtual bool draw(const RasterBenchmarkDocument& document, int pageIndex, QSize size, bool isMultithreaded, const pdf::PDFOperationControl* control) override
@@ -281,8 +297,8 @@ public:
             QImage image(size, QImage::Format_ARGB32_Premultiplied);
             image.fill(Qt::white);
             QPainter painter(&image);
-            createRenderer(document, control).render(&painter, QRectF(QPointF(0, 0), QSizeF(size)), size_t(pageIndex));
-            return !image.isNull();
+            const QList<pdf::PDFRenderError> errors = createRenderer(document, control).render(&painter, QRectF(QPointF(0, 0), QSizeF(size)), size_t(pageIndex));
+            return !image.isNull() && isWithoutError(errors);
         }
 
         pdf::PDFRasterizer rasterizer(nullptr);
@@ -331,9 +347,9 @@ public:
         renderer.setDeviceColorSpace(pdf::PDFAbstractColorSpace::createDeviceColorSpaceByName(nullptr, &document.document, &document.iccProfileCache, "DeviceRGB"));
         renderer.setOperationControl(control);
         renderer.beginPaint(size);
-        renderer.processContents();
+        const QList<pdf::PDFRenderError> errors = renderer.processContents();
         renderer.endPaint();
-        return !renderer.toImage(false, true, pdf::PDFRGB{ 1.0f, 1.0f, 1.0f }).isNull();
+        return !renderer.toImage(false, true, pdf::PDFRGB{ 1.0f, 1.0f, 1.0f }).isNull() && isWithoutError(errors);
     }
 };
 
@@ -355,7 +371,7 @@ struct RasterBenchmarkResult
     int height = 0;
     QString renderer;
     QString threads;        ///< "1" or "all"
-    QString status;         ///< ok, failed, canceled (over the time limit), skipped-time (canceled already for a smaller picture), skipped-memory (over the memory limit)
+    QString status;         ///< ok, failed (a rendering error; the times are those of what was drawn), canceled (over the time limit), skipped-time (canceled already for a smaller picture), skipped-memory (over the memory limit)
     int repetitions = 0;
     double prepareTime = 0.0;
     double medianTime = 0.0;
@@ -582,7 +598,7 @@ public:
         RasterBenchmarkMemory memory;
         QElapsedTimer timer;
         timer.start();
-        renderer.prepare(document, page.pageIndex, &control);
+        bool isWithoutError = renderer.prepare(document, page.pageIndex, &control);
         result.prepareTime = toMilliseconds(timer.nsecsElapsed());
 
         result.status = "ok";
@@ -590,13 +606,9 @@ public:
         do
         {
             timer.restart();
-            if (!renderer.draw(document, page.pageIndex, size, isMultithreaded, &control))
-            {
-                result.status = "failed";
-                break;
-            }
+            const bool isDrawn = renderer.draw(document, page.pageIndex, size, isMultithreaded, &control);
             const double time = toMilliseconds(timer.nsecsElapsed());
-            if (control.isOperationCanceled())
+            if (control.wasCanceled())
             {
                 // The canceled drawing is not complete. Without a complete one the time says "at least".
                 if (times.empty())
@@ -606,18 +618,34 @@ public:
                 }
                 break;
             }
+            isWithoutError = isWithoutError && isDrawn;
             times.push_back(time);
-        } while (int(times.size()) < settings.repetitions);
+        } while (int(times.size()) < settings.repetitions && !control.isLimitExceeded());
+
+        if (result.status == "ok" && !isWithoutError)
+        {
+            result.status = "failed";
+        }
 
         result.peakMemory = double(memory.stop()) / (1024.0 * 1024.0);
         if (!times.empty())
         {
             std::sort(times.begin(), times.end());
-            result.repetitions = result.status == "ok" ? int(times.size()) : 0;
+            result.repetitions = result.status != "canceled" ? int(times.size()) : 0;
             result.minimumTime = times.front();
             result.medianTime = times.size() % 2 == 1 ? times[times.size() / 2] : 0.5 * (times[times.size() / 2 - 1] + times[times.size() / 2]);
         }
         return result;
+    }
+
+    /// Draws a small picture that is not measured, so that the first renderer does not pay for the fonts and the profiles,
+    /// which stay in the caches of the document
+    static void warmUp(const RasterBenchmarkDocument& document, const RasterBenchmarkPage& page, const Settings& settings)
+    {
+        const RasterBenchmarkControl control(settings.timeLimit);
+        RasterBenchmarkNormalRenderer renderer(RasterBenchmarkNormalRenderer::Way::PainterCompiled);
+        renderer.prepare(document, page.pageIndex, &control);
+        renderer.draw(document, page.pageIndex, document.getImageSize(page.pageIndex, 100), false, &control);
     }
 
     static constexpr double WIDTH = 595.0;
@@ -653,6 +681,7 @@ private slots:
     void pages_data();
     void pages();
     void timeLimit();
+    void renderingError();
     void memoryLimit();
     void resultFile();
 
@@ -747,6 +776,57 @@ void RasterBenchmarkTest::timeLimit()
     }
 }
 
+/// Needs a given time and asks for the cancellation, or not
+class RasterBenchmarkSlowRenderer : public RasterBenchmarkRenderer
+{
+public:
+    explicit RasterBenchmarkSlowRenderer(bool isAsking) : m_isAsking(isAsking) { }
+
+    virtual QString getName() const override { return "Slow"; }
+    virtual bool isParallel() const override { return false; }
+    virtual bool draw(const RasterBenchmarkDocument& document, int pageIndex, QSize size, bool isMultithreaded, const pdf::PDFOperationControl* control) override
+    {
+        Q_UNUSED(document);
+        Q_UNUSED(pageIndex);
+        Q_UNUSED(size);
+        Q_UNUSED(isMultithreaded);
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        return !m_isAsking || !control->isOperationCanceled();
+    }
+
+private:
+    bool m_isAsking;
+};
+
+void RasterBenchmarkTest::renderingError()
+{
+    // A page with an error is not a success, though there is a picture and a time: the unknown form can be a half of the page
+    RasterTestPage testPage;
+    testPage.add("0 g 0 0 100 100 re f /Unknown Do");
+    const pdf::PDFDocument pdfDocument = testPage.build();
+    const RasterBenchmarkPage page{ "page with an error", [&pdfDocument]() { return pdfDocument; }, 0, 1 };
+    const RasterBenchmarkDocument document(page.createDocument());
+    RasterBenchmarkHelper::Settings settings;
+    settings.repetitions = 1;
+    settings.timeLimit = 600000;
+    for (const auto& renderer : RasterBenchmarkHelper::createRenderers())
+    {
+        const RasterBenchmarkResult result = RasterBenchmarkHelper::measure(document, page, *renderer, 60, false, settings);
+        QVERIFY2(result.status == "failed" && result.repetitions == 1 && result.medianTime > 0.0, qPrintable(result.getKey() + ": " + result.status));
+    }
+
+    // A drawing over the limit that did not ask is complete: it is measured once. One that asked after the limit is canceled.
+    settings.repetitions = 5;
+    settings.timeLimit = 10;
+    RasterBenchmarkSlowRenderer complete(false);
+    const RasterBenchmarkResult slow = RasterBenchmarkHelper::measure(document, page, complete, 60, false, settings);
+    QCOMPARE(slow.status, QString("ok"));
+    QCOMPARE(slow.repetitions, 1);
+    QVERIFY(slow.medianTime >= 40.0);
+    RasterBenchmarkSlowRenderer canceled(true);
+    QCOMPARE(RasterBenchmarkHelper::measure(document, page, canceled, 60, false, settings).status, QString("canceled"));
+}
+
 void RasterBenchmarkTest::memoryLimit()
 {
     // 8 nested groups in CMYK with the size 2898 x 4096: 2898 x 4096 x 6 channels x 4 bytes x 3 bitmaps x 9 levels = 7.2 GiB
@@ -839,6 +919,7 @@ void RasterBenchmarkTest::benchmark()
     }
 
     const RasterBenchmarkDocument document(page.createDocument());
+    RasterBenchmarkHelper::warmUp(document, page, settings);
     QFile file(getFileName());
     QVERIFY2(file.open(QFile::WriteOnly | QFile::Append), qPrintable(file.errorString()));
     for (const auto& renderer : renderers)

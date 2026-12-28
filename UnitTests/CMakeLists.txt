@@ -634,7 +634,8 @@ endforeach()
 
 # The test base of the new transparency renderer (roadmap/transparency-renderer-speed.md, chapter 7): the reference
 # compositor, the synthetic and the random pages and the catalog of the cases, shared by the tests of the renderer. The
-# profiles of the pages are made by LittleCMS (its header is found by the target, or in the prefix of the library).
+# profiles of the pages are made by LittleCMS (its header is found by the target, or in the prefix of the library), the
+# JPEG 2000 images with an opacity channel by OpenJPEG.
 find_path(PDF4QT_LCMS2_INCLUDE_DIR lcms2.h)
 add_library(UnitTestsRasterTestBase OBJECT
     rastertestcatalog.cpp
@@ -646,7 +647,7 @@ add_library(UnitTestsRasterTestBase OBJECT
     rastertestscene.cpp
     rastertestscene.h
 )
-target_link_libraries(UnitTestsRasterTestBase PUBLIC Pdf4QtLibCore ${LCMS2_LIBRARIES} Qt6::Core Qt6::Gui Qt6::Test)
+target_link_libraries(UnitTestsRasterTestBase PUBLIC Pdf4QtLibCore ${LCMS2_LIBRARIES} openjp2 Qt6::Core Qt6::Gui Qt6::Test)
 target_include_directories(UnitTestsRasterTestBase PRIVATE $<$<BOOL:${PDF4QT_LCMS2_INCLUDE_DIR}>:${PDF4QT_LCMS2_INCLUDE_DIR}>)
 set_target_properties(UnitTestsRasterTestBase PROPERTIES QT_EXCLUDE_FROM_TRANSLATION ON)
 pdf4qt_target_precompile_headers(UnitTestsRasterTestBase REUSE_FROM UnitTestsPchCore)
