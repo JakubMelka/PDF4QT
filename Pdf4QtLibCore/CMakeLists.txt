@@ -258,6 +258,10 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfdocumentreader.h
     sources/pdfpattern.cpp
     sources/pdfpattern.h
+    sources/pdfshadinggeometry.cpp
+    sources/pdfshadinggeometry.h
+    sources/pdfmeshrasterizer.cpp
+    sources/pdfmeshrasterizer.h
     sources/pdfprogress.cpp
     sources/pdfprogress.h
     sources/pdfredact.cpp

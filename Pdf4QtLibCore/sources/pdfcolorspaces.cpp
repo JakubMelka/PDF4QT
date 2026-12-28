@@ -35,7 +35,10 @@
 
 #include "pdfdbgheap.h"
 
+#include <algorithm>
+#include <cmath>
 #include <execution>
+#include <optional>
 
 namespace pdf
 {
@@ -46,6 +49,7 @@ namespace pdf
 static thread_local std::vector<float> s_rowInputColors;
 static thread_local std::vector<unsigned char> s_rowOutputColors;
 static thread_local std::vector<unsigned char> s_rowAlphaValues;
+static thread_local std::vector<float> s_rowMaskValues;
 
 void PDFICCProfileCache::setDocument(const PDFDocument* document)
 {
@@ -130,10 +134,10 @@ namespace colorspaces
 class PDFDecodeTransform
 {
 public:
-    PDFDecodeTransform(const std::vector<PDFReal>& decode, unsigned int componentCount, unsigned int bitsPerComponent) :
-        m_decode(decode)
+    explicit PDFDecodeTransform(std::vector<PDFReal> decode, unsigned int componentCount, unsigned int bitsPerComponent) :
+        m_decode(qMove(decode))
     {
-        if (decode.empty() || bitsPerComponent > 16)
+        if (m_decode.empty() || bitsPerComponent > 16)
         {
             return;
         }
@@ -147,7 +151,7 @@ public:
             float* table = m_decodeLookupTable.data() + k * m_tableSize;
             for (size_t value = 0; value < m_tableSize; ++value)
             {
-                table[value] = static_cast<float>(interpolate(value, 0.0, max, decode[2 * k], decode[2 * k + 1]));
+                table[value] = static_cast<float>(interpolate(value, 0.0, max, m_decode[2 * k], m_decode[2 * k + 1]));
             }
         }
     }
@@ -167,9 +171,180 @@ public:
     }
 
 private:
-    const std::vector<PDFReal>& m_decode;
+    std::vector<PDFReal> m_decode;
     std::vector<float> m_decodeLookupTable;
     size_t m_tableSize = 0;
+};
+
+/// Reads rows of an image and decodes its samples to the values of the color components
+/// (ISO 32000-2, 8.9.5.2). Rows can be read from more threads at once.
+class PDFImageRowReader
+{
+public:
+    explicit PDFImageRowReader(const PDFImageData& imageData, const PDFAbstractColorSpace* colorSpace) :
+        m_imageData(imageData),
+        m_componentCount(imageData.getComponents()),
+        m_decodeTransform(getDecode(imageData, colorSpace), imageData.getComponents(), imageData.getBitsPerComponent())
+    {
+
+    }
+
+    /// Reads the row of the image
+    /// \param row Index of the row
+    /// \param[out] colors Values of the color components of the row
+    /// \param[out] alphaValues If it is not nullptr, then it is filled by zero for the pixels
+    ///             masked by the color key mask of the image, and by 255 for the other ones
+    void readRow(unsigned int row, std::vector<float>& colors, std::vector<unsigned char>* alphaValues) const
+    {
+        PDFBitReader reader(&m_imageData.getData(), m_imageData.getBitsPerComponent());
+        reader.seek(row * m_imageData.getStride());
+
+        const unsigned int width = m_imageData.getWidth();
+        const double max = reader.max();
+        const double coefficient = 1.0 / max;
+        const std::vector<PDFInteger>& colorKeyMask = m_imageData.getColorKeyMask();
+
+        colors.resize(size_t(width) * m_componentCount);
+        if (alphaValues)
+        {
+            alphaValues->resize(width);
+        }
+
+        auto it = colors.begin();
+        for (unsigned int i = 0; i < width; ++i)
+        {
+            unsigned int maskedColors = 0;
+
+            for (unsigned int k = 0; k < m_componentCount; ++k)
+            {
+                const PDFBitReader::Value value = reader.read();
+                *it++ = m_decodeTransform.hasDecode() ? m_decodeTransform.decode(value, k, max) : float(value * coefficient);
+
+                if (alphaValues && PDFInteger(value) >= colorKeyMask[2 * k] && PDFInteger(value) <= colorKeyMask[2 * k + 1])
+                {
+                    ++maskedColors;
+                }
+            }
+
+            if (alphaValues)
+            {
+                (*alphaValues)[i] = (maskedColors == m_componentCount) ? 0x00 : 0xFF;
+            }
+        }
+    }
+
+private:
+    /// Returns checked decode array of the image, or an empty array, if samples are
+    /// just fractions of 1.
+    static std::vector<PDFReal> getDecode(const PDFImageData& imageData, const PDFAbstractColorSpace* colorSpace)
+    {
+        const unsigned int componentCount = imageData.getComponents();
+        if (componentCount != colorSpace->getColorComponentCount())
+        {
+            throw PDFException(PDFTranslationContext::tr("Invalid colors for color space. Color space has %1 colors. Provided color count is %2.").arg(colorSpace->getColorComponentCount()).arg(componentCount));
+        }
+
+        const std::vector<PDFReal>& decode = imageData.getDecode();
+        if (decode.empty())
+        {
+            return colorSpace->isDefaultDecode01() ? std::vector<PDFReal>() : colorSpace->getDefaultDecode(imageData.getBitsPerComponent());
+        }
+
+        if (decode.size() != componentCount * 2)
+        {
+            throw PDFException(PDFTranslationContext::tr("Invalid size of the decode array. Expected %1, actual %2.").arg(componentCount * 2).arg(decode.size()));
+        }
+
+        return decode;
+    }
+
+    const PDFImageData& m_imageData;
+    unsigned int m_componentCount;
+    PDFDecodeTransform m_decodeTransform;
+};
+
+/// Removes the matte color of a soft mask from the colors of an image (ISO 32000-2, 11.6.5.2). It
+/// works with the values of the color components in the color space of the image (or in the
+/// base color space of an Indexed one), before these values are converted.
+class PDFImageMatteRemover
+{
+public:
+    explicit PDFImageMatteRemover(const PDFImageData& imageData,
+                                  const PDFImageData& softMask,
+                                  const PDFAbstractColorSpace* colorSpace,
+                                  PDFRenderErrorReporter* reporter) :
+        m_width(imageData.getWidth()),
+        m_height(imageData.getHeight()),
+        m_maskWidth(softMask.getWidth()),
+        m_maskHeight(softMask.getHeight())
+    {
+        const std::vector<PDFReal>& matte = softMask.getMatte();
+        if (imageData.getMaskingType() != PDFImageData::MaskingType::SoftMask || matte.empty() || !softMask.isValid())
+        {
+            return;
+        }
+
+        const size_t componentCount = colorSpace->getColorComponentCount();
+        if (matte.size() != componentCount)
+        {
+            reporter->reportRenderErrorOnce(RenderErrorType::Warning, PDFTranslationContext::tr("Invalid matte color. Expected %1 color components, actual %2.").arg(componentCount).arg(matte.size()));
+            return;
+        }
+
+        for (size_t i = 0; i < componentCount; ++i)
+        {
+            const std::pair<PDFColorComponent, PDFColorComponent> range = colorSpace->getColorComponentRange(i);
+            m_components.push_back({ PDFColorComponent(matte[i]), range.first, range.second });
+        }
+        m_maskReader.emplace(softMask, &m_maskColorSpace);
+    }
+
+    bool isActive() const { return m_maskReader.has_value(); }
+
+    /// Removes the matte color from the row of the image
+    /// \param row Index of the row
+    /// \param colors Values of the color components of the row
+    void removeMatte(unsigned int row, std::vector<float>& colors) const
+    {
+        std::vector<float>& maskValues = s_rowMaskValues;
+        m_maskReader->readRow(getMaskIndex(row, m_height, m_maskHeight), maskValues, nullptr);
+
+        auto it = colors.begin();
+        for (unsigned int i = 0; i < m_width; ++i)
+        {
+            const PDFColorComponent alpha = qBound(0.0f, maskValues[getMaskIndex(i, m_width, m_maskWidth)], 1.0f);
+            for (const Component& component : m_components)
+            {
+                // c' = m + alpha * (c - m). When alpha is zero, then the pixel is not visible
+                // and every color is good.
+                const PDFColorComponent color = alpha > 0.0f ? component.matte + (*it - component.matte) / alpha : component.matte;
+                *it++ = qBound(component.minimum, color, component.maximum);
+            }
+        }
+    }
+
+private:
+    struct Component
+    {
+        PDFColorComponent matte = 0.0f;
+        PDFColorComponent minimum = 0.0f;
+        PDFColorComponent maximum = 1.0f;
+    };
+
+    /// The mask should have the same size as the image. If it hasn't, then the sample
+    /// of the mask in the middle of the pixel of the image is used.
+    static unsigned int getMaskIndex(unsigned int index, unsigned int size, unsigned int maskSize)
+    {
+        return size == maskSize ? index : static_cast<unsigned int>((2 * quint64(index) + 1) * maskSize / (2 * quint64(size)));
+    }
+
+    unsigned int m_width;
+    unsigned int m_height;
+    unsigned int m_maskWidth;
+    unsigned int m_maskHeight;
+    std::vector<Component> m_components;
+    PDFDeviceGrayColorSpace m_maskColorSpace;
+    std::optional<PDFImageRowReader> m_maskReader;
 };
 
 }   // namespace colorspaces
@@ -203,11 +378,10 @@ PDFColor PDFDeviceGrayColorSpace::getDefaultColorOriginal() const
     return PDFColor(0.0f);
 }
 
-QColor PDFDeviceGrayColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const
+QColor PDFDeviceGrayColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const
 {
     Q_ASSERT(cms);
     Q_ASSERT(color.size() == getColorComponentCount());
-    Q_UNUSED(isRange01);
 
     PDFColorComponent component = clip01(color[0]);
 
@@ -242,10 +416,9 @@ PDFColor PDFDeviceRGBColorSpace::getDefaultColorOriginal() const
     return PDFColor(0.0f, 0.0f, 0.0f);
 }
 
-QColor PDFDeviceRGBColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const
+QColor PDFDeviceRGBColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const
 {
     Q_ASSERT(color.size() == getColorComponentCount());
-    Q_UNUSED(isRange01);
 
     PDFColorComponent r = clip01(color[0]);
     PDFColorComponent g = clip01(color[1]);
@@ -281,10 +454,9 @@ PDFColor PDFDeviceCMYKColorSpace::getDefaultColorOriginal() const
     return PDFColor(0.0f, 0.0f, 0.0f, 1.0f);
 }
 
-QColor PDFDeviceCMYKColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const
+QColor PDFDeviceCMYKColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const
 {
     Q_ASSERT(color.size() == getColorComponentCount());
-    Q_UNUSED(isRange01);
 
     PDFColorComponent c = clip01(color[0]);
     PDFColorComponent m = clip01(color[1]);
@@ -340,7 +512,42 @@ bool PDFAbstractColorSpace::isBlendColorSpace() const
 
 QColor PDFAbstractColorSpace::getDefaultColor(const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const
 {
-    return getColor(getDefaultColorOriginal(), cms, intent, reporter, true);
+    return getColor(getDefaultColorOriginal(), cms, intent, reporter);
+}
+
+std::pair<PDFColorComponent, PDFColorComponent> PDFAbstractColorSpace::getColorComponentRange(size_t componentIndex) const
+{
+    Q_UNUSED(componentIndex);
+    return std::make_pair(0.0f, 1.0f);
+}
+
+std::vector<PDFReal> PDFAbstractColorSpace::getDefaultDecode(unsigned int bitsPerComponent) const
+{
+    Q_UNUSED(bitsPerComponent);
+
+    std::vector<PDFReal> decode;
+    const size_t componentCount = getColorComponentCount();
+    decode.reserve(2 * componentCount);
+    for (size_t i = 0; i < componentCount; ++i)
+    {
+        const std::pair<PDFColorComponent, PDFColorComponent> range = getColorComponentRange(i);
+        decode.push_back(range.first);
+        decode.push_back(range.second);
+    }
+    return decode;
+}
+
+bool PDFAbstractColorSpace::isDefaultDecode01() const
+{
+    const std::vector<PDFReal> decode = getDefaultDecode(8);
+    for (size_t i = 0; i < decode.size(); ++i)
+    {
+        if (decode[i] != PDFReal(i % 2))
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
@@ -350,339 +557,148 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                                        PDFRenderErrorReporter* reporter,
                                        const PDFOperationControl* operationControl) const
 {
-    if (imageData.isValid())
+    if (!imageData.isValid())
     {
-        switch (imageData.getMaskingType())
-        {
-            case PDFImageData::MaskingType::None:
-            {
-                QImage image(imageData.getWidth(), imageData.getHeight(), QImage::Format_RGB888);
-                PDFAbstractColorSpace::checkImageAllocated(image);
-                image.fill(QColor(Qt::white));
-
-                unsigned int componentCount = imageData.getComponents();
-                if (componentCount != getColorComponentCount())
-                {
-                    throw PDFException(PDFTranslationContext::tr("Invalid colors for color space. Color space has %1 colors. Provided color count is %4.").arg(getColorComponentCount()).arg(componentCount));
-                }
-
-                const std::vector<PDFReal>& decode = imageData.getDecode();
-                if (!decode.empty() && decode.size() != componentCount * 2)
-                {
-                    throw PDFException(PDFTranslationContext::tr("Invalid size of the decode array. Expected %1, actual %2.").arg(componentCount * 2).arg(decode.size()));
-                }
-
-                const unsigned int imageWidth = imageData.getWidth();
-                const unsigned int imageHeight = imageData.getHeight();
-                const PDFDecodeTransform decodeTransform(decode, componentCount, imageData.getBitsPerComponent());
-
-                QMutex exceptionMutex;
-                std::optional<PDFException> exception;
-
-                auto transformPixelLine = [&](unsigned int i)
-                {
-                    // Is operation being canceled?
-                    if (PDFOperationControl::isOperationCanceled(operationControl))
-                    {
-                        return;
-                    }
-
-                    try
-                    {
-                        PDFBitReader reader(&imageData.getData(), imageData.getBitsPerComponent());
-                        reader.seek(i * imageData.getStride());
-
-                        const double max = reader.max();
-                        const double coefficient = 1.0 / max;
-                        unsigned char* outputLine = image.scanLine(i);
-
-                        std::vector<float>& inputColors = s_rowInputColors;
-                        inputColors.resize(imageWidth * componentCount);
-                        auto itInputColor = inputColors.begin();
-
-                        if (decodeTransform.hasDecode())
-                        {
-                            for (unsigned int j = 0; j < imageData.getWidth(); ++j)
-                            {
-                                for (unsigned int k = 0; k < componentCount; ++k)
-                                {
-                                    PDFReal value = reader.read();
-                                    *itInputColor++ = decodeTransform.decode(value, k, max);
-                                }
-                            }
-                        }
-                        else
-                        {
-                            // Just read all values and multiply them with coefficient
-                            const unsigned int pixelCount = imageData.getWidth() * componentCount;
-                            for (unsigned int j = 0; j < pixelCount; ++j)
-                            {
-                                PDFReal value = reader.read();
-                                *itInputColor++ = value * coefficient;
-                            }
-                        }
-
-                        fillRGBBuffer(inputColors, outputLine, intent, cms, reporter);
-                    }
-                    catch (const PDFException &lineException)
-                    {
-                        QMutexLocker lock(&exceptionMutex);
-                        if (!exception)
-                        {
-                            exception = lineException;
-                        }
-                    }
-                };
-
-                auto range = PDFIntegerRange<unsigned int>(0, imageHeight);
-                PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Content, range.begin(), range.end(), transformPixelLine);
-
-                if (exception)
-                {
-                    throw *exception;
-                }
-
-                return image;
-            }
-
-            case PDFImageData::MaskingType::SoftMask:
-            {
-                const bool hasMatte = !softMask.getMatte().empty();
-                QImage image(imageData.getWidth(), imageData.getHeight(), hasMatte ? QImage::Format_RGBA8888_Premultiplied : QImage::Format_RGBA8888);
-                PDFAbstractColorSpace::checkImageAllocated(image);
-                image.fill(QColor(Qt::white));
-
-                unsigned int componentCount = imageData.getComponents();
-                if (componentCount != getColorComponentCount())
-                {
-                    throw PDFException(PDFTranslationContext::tr("Invalid colors for color space. Color space has %1 colors. Provided color count is %4.").arg(getColorComponentCount()).arg(componentCount));
-                }
-
-                const std::vector<PDFReal>& decode = imageData.getDecode();
-                if (!decode.empty() && decode.size() != componentCount * 2)
-                {
-                    throw PDFException(PDFTranslationContext::tr("Invalid size of the decode array. Expected %1, actual %2.").arg(componentCount * 2).arg(decode.size()));
-                }
-
-                const unsigned int imageWidth = imageData.getWidth();
-                const unsigned int imageHeight = imageData.getHeight();
-                const PDFDecodeTransform decodeTransform(decode, componentCount, imageData.getBitsPerComponent());
-
-                QImage alphaMask = createAlphaMask(softMask);
-                QSize targetSize = getLargerSizeByArea(alphaMask.size(), image.size());
-
-                QMutex exceptionMutex;
-                std::optional<PDFException> exception;
-
-                auto transformPixelLine = [&](unsigned int i)
-                {
-                    // Is operation being canceled?
-                    if (PDFOperationControl::isOperationCanceled(operationControl))
-                    {
-                        return;
-                    }
-
-                    try
-                    {
-                        PDFBitReader reader(&imageData.getData(), imageData.getBitsPerComponent());
-                        reader.seek(i * imageData.getStride());
-
-                        const double max = reader.max();
-                        const double coefficient = 1.0 / max;
-                        unsigned char* outputLine = image.scanLine(i);
-
-                        std::vector<float>& inputColors = s_rowInputColors;
-                        std::vector<unsigned char>& outputColors = s_rowOutputColors;
-                        inputColors.resize(imageWidth * componentCount);
-                        outputColors.resize(imageWidth * 3);
-
-                        auto itInputColor = inputColors.begin();
-                        for (unsigned int j = 0; j < imageData.getWidth(); ++j)
-                        {
-                            for (unsigned int k = 0; k < componentCount; ++k)
-                            {
-                                PDFReal value = reader.read();
-
-                                // Interpolate value, if it is not empty
-                                if (decodeTransform.hasDecode())
-                                {
-                                    *itInputColor++ = decodeTransform.decode(value, k, max);
-                                }
-                                else
-                                {
-                                    *itInputColor++ = value * coefficient;
-                                }
-                            }
-                        }
-
-                        fillRGBBuffer(inputColors, outputColors.data(), intent, cms, reporter);
-
-                        const unsigned char* transformedLine = outputColors.data();
-                        for (unsigned int ii = 0; ii < imageWidth; ++ii)
-                        {
-                            *outputLine++ = *transformedLine++;
-                            *outputLine++ = *transformedLine++;
-                            *outputLine++ = *transformedLine++;
-                            *outputLine++ = 255;
-                        }
-                    }
-                    catch (const PDFException &lineException)
-                    {
-                        QMutexLocker lock(&exceptionMutex);
-                        if (!exception)
-                        {
-                            exception = lineException;
-                        }
-                    }
-                };
-
-                auto range = PDFIntegerRange<unsigned int>(0, imageHeight);
-                PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Content, range.begin(), range.end(), transformPixelLine);
-
-                if (exception)
-                {
-                    throw *exception;
-                }
-
-                if (image.size() != targetSize)
-                {
-                    image = image.scaled(targetSize);
-                }
-
-                if (alphaMask.size() != targetSize)
-                {
-                    alphaMask = alphaMask.scaled(targetSize);
-                }
-
-                image.setAlphaChannel(alphaMask);
-
-                return image;
-            }
-
-            case PDFImageData::MaskingType::ColorKeyMasking:
-            {
-                QImage image(imageData.getWidth(), imageData.getHeight(), QImage::Format_RGBA8888);
-                PDFAbstractColorSpace::checkImageAllocated(image);
-                image.fill(QColor(Qt::transparent));
-
-                unsigned int componentCount = imageData.getComponents();
-                if (componentCount != getColorComponentCount())
-                {
-                    throw PDFException(PDFTranslationContext::tr("Invalid colors for color space. Color space has %1 colors. Provided color count is %4.").arg(getColorComponentCount()).arg(componentCount));
-                }
-
-                Q_ASSERT(componentCount > 0);
-                const std::vector<PDFInteger>& colorKeyMask = imageData.getColorKeyMask();
-                if (colorKeyMask.size() / 2 != componentCount)
-                {
-                    throw PDFException(PDFTranslationContext::tr("Invalid number of color components in color key mask. Expected %1, provided %2.").arg(2 * componentCount).arg(colorKeyMask.size()));
-                }
-
-                const std::vector<PDFReal>& decode = imageData.getDecode();
-                if (!decode.empty() && decode.size() != componentCount * 2)
-                {
-                    throw PDFException(PDFTranslationContext::tr("Invalid size of the decoded array. Expected %1, actual %2.").arg(componentCount * 2).arg(decode.size()));
-                }
-
-                const unsigned int imageWidth = imageData.getWidth();
-                const unsigned int imageHeight = imageData.getHeight();
-                const PDFDecodeTransform decodeTransform(decode, componentCount, imageData.getBitsPerComponent());
-
-                QMutex exceptionMutex;
-                std::optional<PDFException> exception;
-
-                auto transformPixelLine = [&](unsigned int i)
-                {
-                    if (PDFOperationControl::isOperationCanceled(operationControl))
-                    {
-                        return;
-                    }
-
-                    try
-                    {
-                        PDFBitReader reader(&imageData.getData(), imageData.getBitsPerComponent());
-                        reader.seek(i * imageData.getStride());
-
-                        const double max = reader.max();
-                        const double coefficient = 1.0 / max;
-                        unsigned char* outputLine = image.scanLine(i);
-
-                        std::vector<float>& inputColors = s_rowInputColors;
-                        std::vector<unsigned char>& outputColors = s_rowOutputColors;
-                        std::vector<unsigned char>& alphaValues = s_rowAlphaValues;
-                        inputColors.resize(imageWidth * componentCount);
-                        outputColors.resize(imageWidth * 3);
-                        alphaValues.resize(imageWidth);
-
-                        auto itInputColor = inputColors.begin();
-                        for (unsigned int j = 0; j < imageWidth; ++j)
-                        {
-                            unsigned int maskedColors = 0;
-
-                            for (unsigned int k = 0; k < componentCount; ++k)
-                            {
-                                PDFBitReader::Value value = reader.read();
-
-                                if (decodeTransform.hasDecode())
-                                {
-                                    *itInputColor++ = decodeTransform.decode(value, k, max);
-                                }
-                                else
-                                {
-                                    *itInputColor++ = value * coefficient;
-                                }
-
-                                Q_ASSERT(2 * k + 1 < colorKeyMask.size());
-                                if (static_cast<std::decay<decltype(colorKeyMask)>::type::value_type>(value) >= colorKeyMask[2 * k] &&
-                                    static_cast<std::decay<decltype(colorKeyMask)>::type::value_type>(value) <= colorKeyMask[2 * k + 1])
-                                {
-                                    ++maskedColors;
-                                }
-                            }
-
-                            alphaValues[j] = (maskedColors == componentCount) ? 0x00 : 0xFF;
-                        }
-
-                        fillRGBBuffer(inputColors, outputColors.data(), intent, cms, reporter);
-
-                        const unsigned char* transformedLine = outputColors.data();
-                        for (unsigned int j = 0; j < imageWidth; ++j)
-                        {
-                            *outputLine++ = *transformedLine++;
-                            *outputLine++ = *transformedLine++;
-                            *outputLine++ = *transformedLine++;
-                            *outputLine++ = alphaValues[j];
-                        }
-                    }
-                    catch (const PDFException &lineException)
-                    {
-                        QMutexLocker lock(&exceptionMutex);
-                        if (!exception)
-                        {
-                            exception = lineException;
-                        }
-                    }
-                };
-
-                auto range = PDFIntegerRange<unsigned int>(0, imageHeight);
-                PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Content, range.begin(), range.end(), transformPixelLine);
-
-                if (exception)
-                {
-                    throw *exception;
-                }
-
-                return image;
-            }
-
-            default:
-            {
-                throw PDFRendererException(RenderErrorType::NotImplemented, PDFTranslationContext::tr("Image masking not implemented!"));
-            }
-        }
+        return QImage();
     }
 
-    return QImage();
+    const PDFImageMatteRemover matteRemover(imageData, softMask, this, reporter);
+    auto convertRow = [&](unsigned int row, std::vector<float>& colors, unsigned char* outputBuffer)
+    {
+        if (matteRemover.isActive())
+        {
+            matteRemover.removeMatte(row, colors);
+        }
+        fillRGBBuffer(colors, outputBuffer, intent, cms, reporter);
+    };
+
+    return createImageFromRows(imageData, softMask, convertRow, operationControl);
+}
+
+QImage PDFAbstractColorSpace::createImageFromRows(const PDFImageData& imageData,
+                                                  const PDFImageData& softMask,
+                                                  const ImageRowConverter& converter,
+                                                  const PDFOperationControl* operationControl) const
+{
+    const PDFImageData::MaskingType maskingType = imageData.getMaskingType();
+    const bool isColorKeyMasking = maskingType == PDFImageData::MaskingType::ColorKeyMasking;
+    const bool isSoftMasking = maskingType == PDFImageData::MaskingType::SoftMask;
+
+    if (maskingType != PDFImageData::MaskingType::None && !isColorKeyMasking && !isSoftMasking)
+    {
+        throw PDFRendererException(RenderErrorType::NotImplemented, PDFTranslationContext::tr("Image masking not implemented!"));
+    }
+
+    const bool hasAlpha = isColorKeyMasking || isSoftMasking;
+    QImage image(imageData.getWidth(), imageData.getHeight(), hasAlpha ? QImage::Format_RGBA8888 : QImage::Format_RGB888);
+    PDFAbstractColorSpace::checkImageAllocated(image);
+    image.fill(isColorKeyMasking ? QColor(Qt::transparent) : QColor(Qt::white));
+
+    const PDFImageRowReader rowReader(imageData, this);
+
+    const std::vector<PDFInteger>& colorKeyMask = imageData.getColorKeyMask();
+    const size_t colorKeyMaskSize = 2 * size_t(imageData.getComponents());
+    if (isColorKeyMasking && colorKeyMask.size() != colorKeyMaskSize)
+    {
+        throw PDFException(PDFTranslationContext::tr("Invalid number of color components in color key mask. Expected %1, provided %2.").arg(colorKeyMaskSize).arg(colorKeyMask.size()));
+    }
+
+    QImage alphaMask;
+    if (isSoftMasking)
+    {
+        alphaMask = createAlphaMask(softMask);
+    }
+
+    const unsigned int imageWidth = imageData.getWidth();
+    const unsigned int imageHeight = imageData.getHeight();
+
+    QMutex exceptionMutex;
+    std::optional<PDFException> exception;
+
+    auto transformPixelLine = [&](unsigned int i)
+    {
+        // Is operation being canceled?
+        if (PDFOperationControl::isOperationCanceled(operationControl))
+        {
+            return;
+        }
+
+        try
+        {
+            unsigned char* outputLine = image.scanLine(i);
+            std::vector<float>& inputColors = s_rowInputColors;
+
+            if (!hasAlpha)
+            {
+                rowReader.readRow(i, inputColors, nullptr);
+                converter(i, inputColors, outputLine);
+                return;
+            }
+
+            std::vector<unsigned char>& outputColors = s_rowOutputColors;
+            std::vector<unsigned char>& alphaValues = s_rowAlphaValues;
+            outputColors.resize(size_t(imageWidth) * 3);
+
+            rowReader.readRow(i, inputColors, isColorKeyMasking ? &alphaValues : nullptr);
+            converter(i, inputColors, outputColors.data());
+
+            const unsigned char* transformedLine = outputColors.data();
+            for (unsigned int j = 0; j < imageWidth; ++j)
+            {
+                *outputLine++ = *transformedLine++;
+                *outputLine++ = *transformedLine++;
+                *outputLine++ = *transformedLine++;
+                *outputLine++ = isColorKeyMasking ? alphaValues[j] : 255;
+            }
+        }
+        catch (const PDFException& lineException)
+        {
+            QMutexLocker lock(&exceptionMutex);
+            if (!exception)
+            {
+                exception = lineException;
+            }
+        }
+    };
+
+    auto range = PDFIntegerRange<unsigned int>(0, imageHeight);
+    PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Content, range.begin(), range.end(), transformPixelLine);
+
+    if (exception)
+    {
+        throw *exception;
+    }
+
+    if (isSoftMasking)
+    {
+        const QSize targetSize = getLargerSizeByArea(alphaMask.size(), image.size());
+
+        if (image.size() != targetSize)
+        {
+            image = image.scaled(targetSize);
+        }
+
+        if (alphaMask.size() != targetSize)
+        {
+            alphaMask = alphaMask.scaled(targetSize);
+        }
+
+        // QImage::setAlphaChannel is not used: Qt 6.11 doesn't multiply the colors by
+        // the alpha, if the image is a result of the scaling above.
+        Q_ASSERT(image.format() == QImage::Format_RGBA8888);
+        for (int i = 0, rowCount = targetSize.height(); i < rowCount; ++i)
+        {
+            const unsigned char* alphaLine = alphaMask.constScanLine(i);
+            unsigned char* outputLine = image.scanLine(i);
+            for (int j = 0, columnCount = targetSize.width(); j < columnCount; ++j)
+            {
+                outputLine[4 * j + 3] = alphaLine[j];
+            }
+        }
+        image.convertTo(QImage::Format_RGBA8888_Premultiplied);
+    }
+
+    return image;
 }
 
 void PDFAbstractColorSpace::fillRGBBuffer(const std::vector<float>& colors,
@@ -704,7 +720,7 @@ void PDFAbstractColorSpace::fillRGBBuffer(const std::vector<float>& colors,
         {
             color[j] = *it++;
         }
-        QColor transformedColor = getColor(color, cms, intent, reporter, true);
+        QColor transformedColor = getColor(color, cms, intent, reporter);
         QRgb rgb = transformedColor.rgb();
 
         *outputBuffer++ = qRed(rgb);
@@ -720,7 +736,7 @@ QColor PDFAbstractColorSpace::getCheckedColor(const PDFColor& color, const PDFCM
         throw PDFException(PDFTranslationContext::tr("Invalid number of color components. Expected number is %1, actual number is %2.").arg(static_cast<int>(getColorComponentCount())).arg(static_cast<int>(color.size())));
     }
 
-    return getColor(color, cms, intent, reporter, true);
+    return getColor(color, cms, intent, reporter);
 }
 
 void PDFAbstractColorSpace::checkImageAllocated(const QImage& image)
@@ -785,7 +801,7 @@ QImage PDFAbstractColorSpace::createAlphaMask(const PDFImageData& softMask)
         {
             PDFReal alpha = interpolate(i, 0.0, 255.0, decode[0], decode[1]);
             alpha = qBound(0.0, alpha, 1.0);
-            decodeTable[i] = static_cast<unsigned char>(alpha * 255);
+            decodeTable[i] = static_cast<unsigned char>(qRound(alpha * 255.0));
         }
 
         for (unsigned int i = 0, rowCount = softMask.getHeight(); i < rowCount; ++i)
@@ -828,7 +844,7 @@ QImage PDFAbstractColorSpace::createAlphaMask(const PDFImageData& softMask)
             }
 
             alpha = qBound(0.0, alpha, 1.0);
-            uint8_t alphaCoded = alpha * 255;
+            uint8_t alphaCoded = static_cast<uint8_t>(qRound(alpha * 255.0));
             *outputLine++ = alphaCoded;
         }
     }
@@ -973,125 +989,20 @@ bool PDFAbstractColorSpace::transform(const PDFAbstractColorSpace* source,
             break;
 
         case ColorSpace::CalGray:
-        {
-            params.sourceType = PDFCMS::ColorSpaceType::XYZ;
-
-            // Transform gray to XYZ
-            const PDFCalGrayColorSpace* calGrayColorSpace = static_cast<const PDFCalGrayColorSpace*>(source);
-            const PDFColorComponent gamma = calGrayColorSpace->getGamma();
-
-            transformedInputColorsVector.resize(input.size() * 3, 0.0f);
-            auto it = transformedInputColorsVector.begin();
-            for (PDFColorComponent gray : input)
-            {
-                const PDFColorComponent A = clip01(gray);
-                const PDFColorComponent xyzColor = std::pow(A, gamma);
-
-                Q_ASSERT(it != transformedInputColorsVector.end());
-                *it++ = xyzColor;
-                Q_ASSERT(it != transformedInputColorsVector.end());
-                *it++ = xyzColor;
-                Q_ASSERT(it != transformedInputColorsVector.end());
-                *it++ = xyzColor;
-            }
-            Q_ASSERT(it == transformedInputColorsVector.end());
-
-            transformedInput = PDFColorBuffer(transformedInputColorsVector.data(), transformedInputColorsVector.size());
-            break;
-        }
-
         case ColorSpace::CalRGB:
-        {
-            params.sourceType = PDFCMS::ColorSpaceType::XYZ;
-
-            const PDFCalRGBColorSpace* calRGBColorSpace = static_cast<const PDFCalRGBColorSpace*>(source);
-            const PDFColor3 gamma = calRGBColorSpace->getGamma();
-            const PDFColorComponentMatrix_3x3 matrix = calRGBColorSpace->getMatrix();
-
-            transformedInputColorsVector.resize(input.size(), 0.0f);
-            auto it = transformedInputColorsVector.begin();
-
-            for (auto sourceIt = input.cbegin(); sourceIt != input.cend(); sourceIt = std::next(sourceIt, 3))
-            {
-                PDFColor3 ABC = { };
-                Q_ASSERT(sourceIt != input.end());
-                ABC[0] = *sourceIt;
-                Q_ASSERT(sourceIt + 1 != input.end());
-                ABC[1] = *std::next(sourceIt, 1);
-                Q_ASSERT(sourceIt + 2 != input.end());
-                ABC[2] = *std::next(sourceIt, 2);
-                ABC = colorPowerByFactors(ABC, gamma);
-
-                const PDFColor3 XYZ = matrix * ABC;
-
-                Q_ASSERT(it != transformedInputColorsVector.end());
-                *it++ = XYZ[0];
-                Q_ASSERT(it != transformedInputColorsVector.end());
-                *it++ = XYZ[1];
-                Q_ASSERT(it != transformedInputColorsVector.end());
-                *it++ = XYZ[2];
-            }
-            Q_ASSERT(it == transformedInputColorsVector.end());
-
-            transformedInput = PDFColorBuffer(transformedInputColorsVector.data(), transformedInputColorsVector.size());
-            break;
-        }
-
         case ColorSpace::Lab:
         {
+            const PDFXYZColorSpace* xyzColorSpace = static_cast<const PDFXYZColorSpace*>(source);
             params.sourceType = PDFCMS::ColorSpaceType::XYZ;
+            params.sourceWhitePoint = xyzColorSpace->getWhitePoint();
 
-            const PDFLabColorSpace* labColorSpace = static_cast<const PDFLabColorSpace*>(source);
-            const PDFColorComponent aMin = labColorSpace->getAMin();
-            const PDFColorComponent aMax = labColorSpace->getAMax();
-            const PDFColorComponent bMin = labColorSpace->getBMin();
-            const PDFColorComponent bMax = labColorSpace->getBMax();
-
-            transformedInputColorsVector.resize(input.size(), 0.0f);
-            auto it = transformedInputColorsVector.begin();
-
-            for (auto sourceIt = input.cbegin(); sourceIt != input.cend(); sourceIt = std::next(sourceIt, 3))
+            const size_t colorComponentCount = xyzColorSpace->getColorComponentCount();
+            transformedInputColorsVector.reserve(sourceColors * 3);
+            for (size_t i = 0; i < sourceColors; ++i)
             {
-                Q_ASSERT(sourceIt != input.end());
-                Q_ASSERT(sourceIt + 1 != input.end());
-                Q_ASSERT(sourceIt + 2 != input.end());
-
-                PDFColorComponent LStar = qBound<PDFColorComponent>(PDFColorComponent(0.0), interpolate(*sourceIt, 0.0, 1.0, 0.0, 100.0), PDFColorComponent(100.0));
-                PDFColorComponent aStar = qBound<PDFColorComponent>(aMin, interpolate(*std::next(sourceIt, 1), 0.0, 1.0, aMin, aMax), aMax);
-                PDFColorComponent bStar = qBound<PDFColorComponent>(bMin, interpolate(*std::next(sourceIt, 2), 0.0, 1.0, bMin, bMax), bMax);
-
-                const PDFColorComponent param1 = (LStar + 16.0f) / 116.0f;
-                const PDFColorComponent param2 = aStar / 500.0f;
-                const PDFColorComponent param3 = bStar / 200.0f;
-
-                const PDFColorComponent L = param1 + param2;
-                const PDFColorComponent M = param1;
-                const PDFColorComponent N = param1 - param3;
-
-                auto g = [](PDFColorComponent x) -> PDFColorComponent
-                {
-                    if (x >= 6.0f / 29.0f)
-                    {
-                        return x * x * x;
-                    }
-                    else
-                    {
-                        return (108.0f / 841.0f) * (x - 4.0f / 29.0f);
-                    }
-                };
-
-                const PDFColorComponent gL = g(L);
-                const PDFColorComponent gM = g(M);
-                const PDFColorComponent gN = g(N);
-
-                Q_ASSERT(it != transformedInputColorsVector.end());
-                *it++ = gL;
-                Q_ASSERT(it != transformedInputColorsVector.end());
-                *it++ = gM;
-                Q_ASSERT(it != transformedInputColorsVector.end());
-                *it++ = gN;
+                const PDFColor3 XYZ = xyzColorSpace->getXYZ(input.cbegin() + i * colorComponentCount);
+                transformedInputColorsVector.insert(transformedInputColorsVector.end(), XYZ.cbegin(), XYZ.cend());
             }
-            Q_ASSERT(it == transformedInputColorsVector.end());
 
             transformedInput = PDFColorBuffer(transformedInputColorsVector.data(), transformedInputColorsVector.size());
             break;
@@ -1182,6 +1093,7 @@ bool PDFAbstractColorSpace::transform(const PDFAbstractColorSpace* source,
         case pdf::PDFAbstractColorSpace::ColorSpace::CalGray:
         {
             params.targetType = PDFCMS::ColorSpaceType::XYZ;
+            params.targetWhitePoint = static_cast<const PDFCalGrayColorSpace*>(target)->getWhitePoint();
             transformedOutputColorsVector.resize(output.size() * 3, 0.0f);
             transformedOutput = PDFColorBuffer(transformedOutputColorsVector.data(), transformedOutputColorsVector.size());
             break;
@@ -1191,6 +1103,7 @@ bool PDFAbstractColorSpace::transform(const PDFAbstractColorSpace* source,
         {
             // Output buffer size is the same as target type
             params.targetType = PDFCMS::ColorSpaceType::XYZ;
+            params.targetWhitePoint = static_cast<const PDFCalRGBColorSpace*>(target)->getWhitePoint();
             transformedOutputColorsVector.resize(output.size(), 0.0f);
             transformedOutput = PDFColorBuffer(transformedOutputColorsVector.data(), transformedOutputColorsVector.size());
             break;
@@ -1393,22 +1306,15 @@ bool PDFAbstractColorSpace::transform(const PDFAbstractColorSpace* source,
     {
         case pdf::PDFAbstractColorSpace::ColorSpace::CalGray:
         {
-            const PDFCalGrayColorSpace* calGrayColorSpace = static_cast<const PDFCalGrayColorSpace*>(source);
+            const PDFCalGrayColorSpace* calGrayColorSpace = static_cast<const PDFCalGrayColorSpace*>(target);
             const PDFColorComponent gamma = 1.0 / calGrayColorSpace->getGamma();
 
             auto outputIt = output.begin();
             for (auto transformedOutputIt = transformedOutput.cbegin(); transformedOutputIt != transformedOutput.cend(); transformedOutputIt = std::next(transformedOutputIt, 3))
             {
-                PDFColor3 XYZ = { };
-                Q_ASSERT(transformedOutputIt != transformedOutput.end());
-                XYZ[0] = *transformedOutputIt;
-                Q_ASSERT(transformedOutputIt + 1 != transformedOutput.end());
-                XYZ[1] = *std::next(transformedOutputIt, 1);
-                Q_ASSERT(transformedOutputIt + 2 != transformedOutput.end());
-                XYZ[2] = *std::next(transformedOutputIt, 2);
-
-                const PDFColorComponent gray = (XYZ[0] + XYZ[1] + XYZ[2]) * 0.333333333333333;
-                const PDFColorComponent grayWithGamma = std::pow(gray, gamma);
+                // Gray of the color space is Y of the color (Y of the white point is 1)
+                const PDFColorComponent Y = *std::next(transformedOutputIt, 1);
+                const PDFColorComponent grayWithGamma = std::pow(clip01(Y), gamma);
                 Q_ASSERT(outputIt != output.cend());
                 *outputIt++ = grayWithGamma;
             }
@@ -1418,7 +1324,7 @@ bool PDFAbstractColorSpace::transform(const PDFAbstractColorSpace* source,
 
         case pdf::PDFAbstractColorSpace::ColorSpace::CalRGB:
         {
-            const PDFCalRGBColorSpace* calRGBColorSpace = static_cast<const PDFCalRGBColorSpace*>(source);
+            const PDFCalRGBColorSpace* calRGBColorSpace = static_cast<const PDFCalRGBColorSpace*>(target);
             const PDFColor3 gammaForward = calRGBColorSpace->getGamma();
             const PDFColorComponentMatrix_3x3 matrixForward = calRGBColorSpace->getMatrix();
             const PDFColor3 gammaInverse = PDFColor3{ 1.0f / gammaForward[0], 1.0f / gammaForward[1], 1.0f / gammaForward[2] };
@@ -1433,7 +1339,7 @@ bool PDFAbstractColorSpace::transform(const PDFAbstractColorSpace* source,
                 XYZ[2] = *std::next(transformedOutputIt, 2);
 
                 const PDFColor3 RGB = matrixInverse * XYZ;
-                const PDFColor3 RGBwithGamma = colorPowerByFactors(RGB, gammaInverse);
+                const PDFColor3 RGBwithGamma = colorPowerByFactors(clip01(RGB), gammaInverse);
 
                 Q_ASSERT(outputIt != output.end());
                 *outputIt++ = RGBwithGamma[0];
@@ -1687,6 +1593,66 @@ const PDFColor3& PDFXYZColorSpace::getCorrectionCoefficients() const
     return m_correctionCoefficients;
 }
 
+PDFColor3 PDFXYZColorSpace::readWhitePoint(const PDFDocument* document, const PDFDictionary* dictionary)
+{
+    // Standard D65 white point
+    constexpr PDFColor3 defaultWhitePoint = { 0.9505f, 1.0000f, 1.0890f };
+    PDFColor3 whitePoint = defaultWhitePoint;
+
+    PDFDocumentDataLoaderDecorator loader(document);
+    loader.readNumberArrayFromDictionary(dictionary, CAL_WHITE_POINT, whitePoint.begin(), whitePoint.end());
+
+    const bool isValid = std::all_of(whitePoint.cbegin(), whitePoint.cend(), [](PDFColorComponent value) { return std::isfinite(value) && value > 0.0f; });
+    return isValid ? whitePoint : defaultWhitePoint;
+}
+
+QColor PDFXYZColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const
+{
+    Q_ASSERT(color.size() == getColorComponentCount());
+
+    std::array<PDFColorComponent, 3> components = { };
+    for (size_t i = 0, count = qMin(color.size(), components.size()); i < count; ++i)
+    {
+        components[i] = color[i];
+    }
+
+    const PDFColor3 XYZ = getXYZ(components.data());
+    QColor cmsColor = cms->getColorFromXYZ(m_whitePoint, XYZ, intent, reporter);
+    if (cmsColor.isValid())
+    {
+        return cmsColor;
+    }
+
+    // Generic solution: the matrix gives linear values of the sRGB color space, the correction maps
+    // the white point to the white. The colors of the output are sRGB, so they
+    // need its transfer function (IEC 61966-2-1).
+    PDFColor3 rgb = clip01(colorMultiplyByFactors(convertXYZtoRGB(XYZ), m_correctionCoefficients));
+    for (PDFColorComponent& component : rgb)
+    {
+        component = component <= 0.0031308f ? 12.92f * component : 1.055f * std::pow(component, 1.0f / 2.4f) - 0.055f;
+    }
+    return fromRGB01(rgb);
+}
+
+void PDFXYZColorSpace::fillRGBBuffer(const std::vector<float>& colors, unsigned char* outputBuffer, RenderingIntent intent, const PDFCMS* cms, PDFRenderErrorReporter* reporter) const
+{
+    const size_t colorComponentCount = getColorComponentCount();
+    const size_t pixelCount = colors.size() / colorComponentCount;
+
+    std::vector<float> xyzColors;
+    xyzColors.reserve(pixelCount * 3);
+    for (size_t i = 0; i < pixelCount; ++i)
+    {
+        const PDFColor3 XYZ = getXYZ(colors.data() + i * colorComponentCount);
+        xyzColors.insert(xyzColors.end(), XYZ.cbegin(), XYZ.cend());
+    }
+
+    if (!cms->fillRGBBufferFromXYZ(m_whitePoint, xyzColors, intent, outputBuffer, reporter))
+    {
+        PDFAbstractColorSpace::fillRGBBuffer(colors, outputBuffer, intent, cms, reporter);
+    }
+}
+
 PDFCalGrayColorSpace::PDFCalGrayColorSpace(PDFColor3 whitePoint, PDFColor3 blackPoint, PDFColorComponent gamma) :
     PDFXYZColorSpace(whitePoint),
     m_blackPoint(blackPoint),
@@ -1707,25 +1673,9 @@ bool PDFCalGrayColorSpace::equals(const PDFAbstractColorSpace* other) const
     return m_blackPoint == typedOther->getBlackPoint() && m_gamma == typedOther->getGamma();
 }
 
-QColor PDFCalGrayColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const
+PDFColor3 PDFCalGrayColorSpace::getXYZ(const PDFColorComponent* color) const
 {
-    Q_ASSERT(color.size() == getColorComponentCount());
-    Q_UNUSED(isRange01);
-
-    const PDFColorComponent A = clip01(color[0]);
-    const PDFColorComponent xyzColor = std::pow(A, m_gamma);
-
-    PDFColor3 xyzColorCMS = { xyzColor, xyzColor, xyzColor };
-    QColor cmsColor = cms->getColorFromXYZ(m_whitePoint, xyzColorCMS, intent, reporter);
-    if (cmsColor.isValid())
-    {
-        return cmsColor;
-    }
-
-    const PDFColor3 xyzColorMultipliedByWhitePoint = colorMultiplyByFactor(m_whitePoint, xyzColor);
-    const PDFColor3 rgb = convertXYZtoRGB(xyzColorMultipliedByWhitePoint);
-    const PDFColor3 calibratedRGB = colorMultiplyByFactors(rgb, m_correctionCoefficients);
-    return fromRGB01(calibratedRGB);
+    return colorMultiplyByFactor(m_whitePoint, std::pow(clip01(color[0]), m_gamma));
 }
 
 size_t PDFCalGrayColorSpace::getColorComponentCount() const
@@ -1733,34 +1683,13 @@ size_t PDFCalGrayColorSpace::getColorComponentCount() const
     return 1;
 }
 
-void PDFCalGrayColorSpace::fillRGBBuffer(const std::vector<float>& colors, unsigned char* outputBuffer, RenderingIntent intent, const PDFCMS* cms, PDFRenderErrorReporter* reporter) const
-{
-    std::vector<float> xyzColors(colors.size() * 3, 0.0f);
-    auto it = xyzColors.begin();
-    for (float gray : colors)
-    {
-        const PDFColorComponent xyzColor = std::pow(clip01(gray), m_gamma);
-        *it++ = xyzColor;
-        *it++ = xyzColor;
-        *it++ = xyzColor;
-    }
-
-    Q_ASSERT(xyzColors.size() == colors.size() * 3);
-    if (!cms->fillRGBBufferFromXYZ(m_whitePoint, xyzColors, intent, outputBuffer, reporter))
-    {
-        PDFAbstractColorSpace::fillRGBBuffer(colors, outputBuffer, intent, cms, reporter);
-    }
-}
-
 PDFColorSpacePointer PDFCalGrayColorSpace::createCalGrayColorSpace(const PDFDocument* document, const PDFDictionary* dictionary)
 {
-    // Standard D65 white point
-    PDFColor3 whitePoint = { 0.9505f, 1.0000f, 1.0890f };
+    const PDFColor3 whitePoint = readWhitePoint(document, dictionary);
     PDFColor3 blackPoint = { 0, 0, 0 };
     PDFColorComponent gamma = 1.0f;
 
     PDFDocumentDataLoaderDecorator loader(document);
-    loader.readNumberArrayFromDictionary(dictionary, CAL_WHITE_POINT, whitePoint.begin(), whitePoint.end());
     loader.readNumberArrayFromDictionary(dictionary, CAL_BLACK_POINT, blackPoint.begin(), blackPoint.end());
     gamma = loader.readNumberFromDictionary(dictionary, CAL_GAMMA, gamma);
 
@@ -1788,24 +1717,10 @@ bool PDFCalRGBColorSpace::equals(const PDFAbstractColorSpace* other) const
     return m_blackPoint == typedOther->getBlackPoint() && m_gamma == typedOther->getGamma() && m_matrix == typedOther->getMatrix();
 }
 
-QColor PDFCalRGBColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const
+PDFColor3 PDFCalRGBColorSpace::getXYZ(const PDFColorComponent* color) const
 {
-    Q_ASSERT(color.size() == getColorComponentCount());
-    Q_UNUSED(isRange01);
-
     const PDFColor3 ABC = clip01(PDFColor3{ color[0], color[1], color[2] });
-    const PDFColor3 ABCwithGamma = colorPowerByFactors(ABC, m_gamma);
-    const PDFColor3 XYZ = m_matrix * ABCwithGamma;
-
-    QColor cmsColor = cms->getColorFromXYZ(m_whitePoint, XYZ, intent, reporter);
-    if (cmsColor.isValid())
-    {
-        return cmsColor;
-    }
-
-    const PDFColor3 rgb = convertXYZtoRGB(XYZ);
-    const PDFColor3 calibratedRGB = colorMultiplyByFactors(rgb, m_correctionCoefficients);
-    return fromRGB01(calibratedRGB);
+    return m_matrix * colorPowerByFactors(ABC, m_gamma);
 }
 
 size_t PDFCalRGBColorSpace::getColorComponentCount() const
@@ -1813,33 +1728,9 @@ size_t PDFCalRGBColorSpace::getColorComponentCount() const
     return 3;
 }
 
-void PDFCalRGBColorSpace::fillRGBBuffer(const std::vector<float>& colors, unsigned char* outputBuffer, RenderingIntent intent, const PDFCMS* cms, PDFRenderErrorReporter* reporter) const
-{
-    std::vector<float> xyzColors(colors.size(), 0.0f);
-    auto it = xyzColors.begin();
-    for (size_t i = 0; i < colors.size(); i += 3)
-    {
-        Q_ASSERT(i + 2 < colors.size());
-        const PDFColor3 ABC = clip01(PDFColor3{ colors[i + 0], colors[i + 1], colors[i + 2] });
-        const PDFColor3 ABCwithGamma = colorPowerByFactors(ABC, m_gamma);
-        const PDFColor3 XYZ = m_matrix * ABCwithGamma;
-
-        *it++ = XYZ[0];
-        *it++ = XYZ[1];
-        *it++ = XYZ[2];
-    }
-
-    Q_ASSERT(xyzColors.size() == colors.size());
-    if (!cms->fillRGBBufferFromXYZ(m_whitePoint, xyzColors, intent, outputBuffer, reporter))
-    {
-        PDFAbstractColorSpace::fillRGBBuffer(colors, outputBuffer, intent, cms, reporter);
-    }
-}
-
 PDFColorSpacePointer PDFCalRGBColorSpace::createCalRGBColorSpace(const PDFDocument* document, const PDFDictionary* dictionary)
 {
-    // Standard D65 white point
-    PDFColor3 whitePoint = { 0.9505f, 1.0000f, 1.0890f };
+    const PDFColor3 whitePoint = readWhitePoint(document, dictionary);
     PDFColor3 blackPoint = { 0, 0, 0 };
     PDFColor3 gamma = { 1.0f, 1.0f, 1.0f };
     PDFColorComponentMatrix_3x3 matrix( 1, 0, 0,
@@ -1847,7 +1738,6 @@ PDFColorSpacePointer PDFCalRGBColorSpace::createCalRGBColorSpace(const PDFDocume
                                         0, 0, 1 );
 
     PDFDocumentDataLoaderDecorator loader(document);
-    loader.readNumberArrayFromDictionary(dictionary, CAL_WHITE_POINT, whitePoint.begin(), whitePoint.end());
     loader.readNumberArrayFromDictionary(dictionary, CAL_BLACK_POINT, blackPoint.begin(), blackPoint.end());
     loader.readNumberArrayFromDictionary(dictionary, CAL_GAMMA, gamma.begin(), gamma.end());
     loader.readNumberArrayFromDictionary(dictionary, CAL_MATRIX, matrix.begin(), matrix.end());
@@ -1902,34 +1792,15 @@ bool PDFLabColorSpace::equals(const PDFAbstractColorSpace* other) const
            m_bMin == typedOther->getBMin() && m_bMax == typedOther->getBMax();
 }
 
-QColor PDFLabColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const
+PDFColor3 PDFLabColorSpace::getXYZ(const PDFColorComponent* color) const
 {
-    Q_ASSERT(color.size() == getColorComponentCount());
-
-    PDFColorComponent LStar = 0;
-    PDFColorComponent aStar = 0;
-    PDFColorComponent bStar = 0;
-
-    if (isRange01)
-    {
-        LStar = qBound<PDFColorComponent>(PDFColorComponent(0.0), interpolate(color[0], 0.0, 1.0, 0.0, 100.0), PDFColorComponent(100.0));
-        aStar = qBound<PDFColorComponent>(m_aMin, interpolate(color[1], 0.0, 1.0, m_aMin, m_aMax), m_aMax);
-        bStar = qBound<PDFColorComponent>(m_bMin, interpolate(color[2], 0.0, 1.0, m_bMin, m_bMax), m_bMax);
-    }
-    else
-    {
-        LStar = qBound<PDFColorComponent>(PDFColorComponent(0.0), color[0], PDFColorComponent(100.0));
-        aStar = qBound<PDFColorComponent>(m_aMin, color[1], m_aMax);
-        bStar = qBound<PDFColorComponent>(m_bMin, color[2], m_bMax);
-    }
+    const PDFColorComponent LStar = qBound<PDFColorComponent>(0.0f, color[0], 100.0f);
+    const PDFColorComponent aStar = qBound<PDFColorComponent>(m_aMin, color[1], m_aMax);
+    const PDFColorComponent bStar = qBound<PDFColorComponent>(m_bMin, color[2], m_bMax);
 
     const PDFColorComponent param1 = (LStar + 16.0f) / 116.0f;
     const PDFColorComponent param2 = aStar / 500.0f;
     const PDFColorComponent param3 = bStar / 200.0f;
-
-    const PDFColorComponent L = param1 + param2;
-    const PDFColorComponent M = param1;
-    const PDFColorComponent N = param1 - param3;
 
     auto g = [](PDFColorComponent x) -> PDFColorComponent
     {
@@ -1943,21 +1814,22 @@ QColor PDFLabColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, Rend
         }
     };
 
-    const PDFColorComponent gL = g(L);
-    const PDFColorComponent gM = g(M);
-    const PDFColorComponent gN = g(N);
-    const PDFColor3 gLMN = { gL, gM, gN };
+    return colorMultiplyByFactors(m_whitePoint, PDFColor3{ g(param1 + param2), g(param1), g(param1 - param3) });
+}
 
-    QColor cmsColor = cms->getColorFromXYZ(m_whitePoint, gLMN, intent, reporter);
-    if (cmsColor.isValid())
+std::pair<PDFColorComponent, PDFColorComponent> PDFLabColorSpace::getColorComponentRange(size_t componentIndex) const
+{
+    switch (componentIndex)
     {
-        return cmsColor;
-    }
+        case 0:
+            return std::make_pair(0.0f, 100.0f);
 
-    const PDFColor3 XYZ = colorMultiplyByFactors(m_whitePoint, gLMN);
-    const PDFColor3 rgb = convertXYZtoRGB(XYZ);
-    const PDFColor3 calibratedRGB = colorMultiplyByFactors(rgb, m_correctionCoefficients);
-    return fromRGB01(calibratedRGB);
+        case 1:
+            return std::make_pair(m_aMin, m_aMax);
+
+        default:
+            return std::make_pair(m_bMin, m_bMax);
+    }
 }
 
 size_t PDFLabColorSpace::getColorComponentCount() const
@@ -1965,63 +1837,13 @@ size_t PDFLabColorSpace::getColorComponentCount() const
     return 3;
 }
 
-void PDFLabColorSpace::fillRGBBuffer(const std::vector<float>& colors, unsigned char* outputBuffer, RenderingIntent intent, const PDFCMS* cms, PDFRenderErrorReporter* reporter) const
-{
-    auto g = [](PDFColorComponent x) -> PDFColorComponent
-    {
-        if (x >= 6.0f / 29.0f)
-        {
-            return x * x * x;
-        }
-        else
-        {
-            return (108.0f / 841.0f) * (x - 4.0f / 29.0f);
-        }
-    };
-
-    std::vector<float> xyzColors(colors.size(), 0.0f);
-    auto it = xyzColors.begin();
-    for (size_t i = 0; i < colors.size(); i += 3)
-    {
-        Q_ASSERT(i + 2 < colors.size());
-
-        const PDFColorComponent LStar = qBound(0.0, interpolate(colors[i + 0], 0.0, 1.0, 0.0, 100.0), 100.0);
-        const PDFColorComponent aStar = qBound<PDFColorComponent>(m_aMin, interpolate(colors[i + 1], 0.0, 1.0, m_aMin, m_aMax), m_aMax);
-        const PDFColorComponent bStar = qBound<PDFColorComponent>(m_bMin, interpolate(colors[i + 2], 0.0, 1.0, m_bMin, m_bMax), m_bMax);
-
-        const PDFColorComponent param1 = (LStar + 16.0f) / 116.0f;
-        const PDFColorComponent param2 = aStar / 500.0f;
-        const PDFColorComponent param3 = bStar / 200.0f;
-
-        const PDFColorComponent L = param1 + param2;
-        const PDFColorComponent M = param1;
-        const PDFColorComponent N = param1 - param3;
-
-        *it++ = g(L);
-        *it++ = g(M);
-        *it++ = g(N);
-    }
-
-    Q_ASSERT(xyzColors.size() == colors.size());
-    if (!cms->fillRGBBufferFromXYZ(m_whitePoint, xyzColors, intent, outputBuffer, reporter))
-    {
-        PDFAbstractColorSpace::fillRGBBuffer(colors, outputBuffer, intent, cms, reporter);
-    }
-}
-
 PDFColorSpacePointer PDFLabColorSpace::createLabColorSpace(const PDFDocument* document, const PDFDictionary* dictionary)
 {
-    // Standard D65 white point
-    PDFColor3 whitePoint = { 0.9505f, 1.0000f, 1.0890f };
+    const PDFColor3 whitePoint = readWhitePoint(document, dictionary);
     PDFColor3 blackPoint = { 0, 0, 0 };
-
-    static_assert(std::numeric_limits<PDFColorComponent>::has_infinity, "Fix this code!");
-    const PDFColorComponent infPos = std::numeric_limits<PDFColorComponent>::infinity();
-    const PDFColorComponent infNeg = -std::numeric_limits<PDFColorComponent>::infinity();
-    std::array<PDFColorComponent, 4> minMax = { infNeg, infPos, infNeg, infPos };
+    std::array<PDFColorComponent, 4> minMax = { -100.0f, 100.0f, -100.0f, 100.0f };
 
     PDFDocumentDataLoaderDecorator loader(document);
-    loader.readNumberArrayFromDictionary(dictionary, CAL_WHITE_POINT, whitePoint.begin(), whitePoint.end());
     loader.readNumberArrayFromDictionary(dictionary, CAL_BLACK_POINT, blackPoint.begin(), blackPoint.end());
     loader.readNumberArrayFromDictionary(dictionary, CAL_RANGE, minMax.begin(), minMax.end());
 
@@ -2084,10 +1906,9 @@ PDFColor PDFICCBasedColorSpace::getDefaultColorOriginal() const
     return color;
 }
 
-QColor PDFICCBasedColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const
+QColor PDFICCBasedColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const
 {
     Q_ASSERT(color.size() == getColorComponentCount());
-    Q_UNUSED(isRange01);
 
     size_t colorComponentCount = getColorComponentCount();
 
@@ -2106,12 +1927,18 @@ QColor PDFICCBasedColorSpace::getColor(const PDFColor& color, const PDFCMS* cms,
         return cmsColor;
     }
 
-    return m_alternateColorSpace->getColor(clippedColor, cms, intent, reporter, true);
+    return m_alternateColorSpace->getColor(clippedColor, cms, intent, reporter);
 }
 
 size_t PDFICCBasedColorSpace::getColorComponentCount() const
 {
     return m_alternateColorSpace->getColorComponentCount();
+}
+
+std::pair<PDFColorComponent, PDFColorComponent> PDFICCBasedColorSpace::getColorComponentRange(size_t componentIndex) const
+{
+    Q_ASSERT(componentIndex < MAX_COLOR_COMPONENTS);
+    return std::make_pair(m_range[2 * componentIndex], m_range[2 * componentIndex + 1]);
 }
 
 void PDFICCBasedColorSpace::fillRGBBuffer(const std::vector<float>& colors, unsigned char* outputBuffer, RenderingIntent intent, const PDFCMS* cms, PDFRenderErrorReporter* reporter) const
@@ -2294,30 +2121,36 @@ PDFColor PDFIndexedColorSpace::getDefaultColorOriginal() const
     return PDFColor(0.0f);
 }
 
-QColor PDFIndexedColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const
+QColor PDFIndexedColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const
 {
     // Indexed color space value must have exactly one component!
     Q_ASSERT(color.size() == 1);
-    Q_UNUSED(isRange01);
 
-    const int colorIndex = qBound(MIN_VALUE, static_cast<int>(color[0]), m_maxValue);
-    const int componentCount = static_cast<int>(m_baseColorSpace->getColorComponentCount());
-    const int byteOffset = colorIndex * componentCount;
-
-    // We must point into the array. Check first and last component.
-    Q_ASSERT(byteOffset + componentCount - 1 < m_colors.size());
-
+    PDFColorComponent index = color[0];
     PDFColor decodedColor;
-    const char* bytePointer = m_colors.constData() + byteOffset;
-
-    for (int i = 0; i < componentCount; ++i)
+    for (PDFColorComponent component : transformColorsToBaseColorSpace(PDFColorBuffer(&index, 1)))
     {
-        const unsigned char value = *bytePointer++;
-        const PDFColorComponent component = static_cast<PDFColorComponent>(value) / 255.0f;
         decodedColor.push_back(component);
     }
 
-    return m_baseColorSpace->getColor(decodedColor, cms, intent, reporter, true);
+    return m_baseColorSpace->getColor(decodedColor, cms, intent, reporter);
+}
+
+std::pair<PDFColorComponent, PDFColorComponent> PDFIndexedColorSpace::getColorComponentRange(size_t componentIndex) const
+{
+    Q_UNUSED(componentIndex);
+    return std::make_pair(PDFColorComponent(MIN_VALUE), PDFColorComponent(m_maxValue));
+}
+
+std::vector<PDFReal> PDFIndexedColorSpace::getDefaultDecode(unsigned int bitsPerComponent) const
+{
+    // Samples are the indices (not scaled)
+    return { 0.0, std::exp2(PDFReal(bitsPerComponent)) - 1.0 };
+}
+
+int PDFIndexedColorSpace::getColorIndex(PDFColorComponent value) const
+{
+    return qRound(qBound(PDFColorComponent(MIN_VALUE), value, PDFColorComponent(m_maxValue)));
 }
 
 size_t PDFIndexedColorSpace::getColorComponentCount() const
@@ -2332,206 +2165,45 @@ QImage PDFIndexedColorSpace::getImage(const PDFImageData& imageData,
                                       PDFRenderErrorReporter* reporter,
                                       const PDFOperationControl* operationControl) const
 {
-    if (imageData.isValid())
+    if (!imageData.isValid())
     {
-        auto createRGBPalette = [&]()
-        {
-            std::vector<std::array<unsigned char, 3>> palette(m_maxValue + 1);
-            PDFColor color;
-            color.resize(1);
-
-            for (int i = 0; i <= m_maxValue; ++i)
-            {
-                color[0] = i;
-                QColor transformedColor = getColor(color, cms, intent, reporter, false);
-                const QRgb rgb = transformedColor.rgb();
-                palette[i] = { static_cast<unsigned char>(qRed(rgb)), static_cast<unsigned char>(qGreen(rgb)), static_cast<unsigned char>(qBlue(rgb)) };
-            }
-
-            return palette;
-        };
-
-        switch (imageData.getMaskingType())
-        {
-            case PDFImageData::MaskingType::None:
-            {
-                QImage image(imageData.getWidth(), imageData.getHeight(), QImage::Format_RGB888);
-                PDFAbstractColorSpace::checkImageAllocated(image);
-                image.fill(QColor(Qt::white));
-
-                unsigned int componentCount = imageData.getComponents();
-                PDFBitReader reader(&imageData.getData(), imageData.getBitsPerComponent());
-
-                if (componentCount != getColorComponentCount())
-                {
-                    throw PDFException(PDFTranslationContext::tr("Invalid colors for indexed color space. Color space has %1 colors. Provided color count is %4.").arg(getColorComponentCount()).arg(componentCount));
-                }
-
-                Q_ASSERT(componentCount == 1);
-
-                const std::vector<std::array<unsigned char, 3>> palette = createRGBPalette();
-
-                for (unsigned int i = 0, rowCount = imageData.getHeight(); i < rowCount; ++i)
-                {
-                    // Is operation being canceled?
-                    if (PDFOperationControl::isOperationCanceled(operationControl))
-                    {
-                        throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Operation canceled!"));
-                    }
-
-                    reader.seek(i * imageData.getStride());
-                    unsigned char* outputLine = image.scanLine(i);
-
-                    for (unsigned int j = 0; j < imageData.getWidth(); ++j)
-                    {
-                        PDFBitReader::Value index = reader.read();
-                        const int colorIndex = qBound(MIN_VALUE, static_cast<int>(index), m_maxValue);
-                        const std::array<unsigned char, 3>& rgb = palette[colorIndex];
-
-                        *outputLine++ = rgb[0];
-                        *outputLine++ = rgb[1];
-                        *outputLine++ = rgb[2];
-                    }
-                }
-
-                return image;
-            }
-
-            case PDFImageData::MaskingType::SoftMask:
-            {
-                const bool hasMatte = !softMask.getMatte().empty();
-                QImage image(imageData.getWidth(), imageData.getHeight(), hasMatte ? QImage::Format_RGBA8888_Premultiplied : QImage::Format_RGBA8888);
-                PDFAbstractColorSpace::checkImageAllocated(image);
-
-                unsigned int componentCount = imageData.getComponents();
-                PDFBitReader reader(&imageData.getData(), imageData.getBitsPerComponent());
-
-                if (componentCount != getColorComponentCount())
-                {
-                    throw PDFException(PDFTranslationContext::tr("Invalid colors for indexed color space. Color space has %1 colors. Provided color count is %4.").arg(getColorComponentCount()).arg(componentCount));
-                }
-
-                Q_ASSERT(componentCount == 1);
-
-                const std::vector<std::array<unsigned char, 3>> palette = createRGBPalette();
-
-                QImage alphaMask = createAlphaMask(softMask);
-                QSize targetSize = getLargerSizeByArea(alphaMask.size(), image.size());
-
-                for (unsigned int i = 0, rowCount = imageData.getHeight(); i < rowCount; ++i)
-                {
-                    // Is operation being canceled?
-                    if (PDFOperationControl::isOperationCanceled(operationControl))
-                    {
-                        throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Operation canceled!"));
-                    }
-
-                    reader.seek(i * imageData.getStride());
-                    unsigned char* outputLine = image.scanLine(i);
-
-                    for (unsigned int j = 0; j < imageData.getWidth(); ++j)
-                    {
-                        PDFBitReader::Value index = reader.read();
-                        const int colorIndex = qBound(MIN_VALUE, static_cast<int>(index), m_maxValue);
-                        const std::array<unsigned char, 3>& rgb = palette[colorIndex];
-
-                        *outputLine++ = rgb[0];
-                        *outputLine++ = rgb[1];
-                        *outputLine++ = rgb[2];
-                        *outputLine++ = 255;
-                    }
-                }
-
-                if (image.size() != targetSize)
-                {
-                    image = image.scaled(targetSize);
-                }
-
-                if (alphaMask.size() != targetSize)
-                {
-                    alphaMask = alphaMask.scaled(targetSize);
-                }
-
-                image.setAlphaChannel(alphaMask);
-
-                return image;
-            }
-
-            case PDFImageData::MaskingType::ColorKeyMasking:
-            {
-                QImage image(imageData.getWidth(), imageData.getHeight(), QImage::Format_RGBA8888);
-                PDFAbstractColorSpace::checkImageAllocated(image);
-                image.fill(QColor(Qt::transparent));
-
-                unsigned int componentCount = imageData.getComponents();
-                if (componentCount != getColorComponentCount())
-                {
-                    throw PDFException(PDFTranslationContext::tr("Invalid colors for color space. Color space has %1 colors. Provided color count is %4.").arg(getColorComponentCount()).arg(componentCount));
-                }
-
-                Q_ASSERT(componentCount > 0);
-                const std::vector<PDFInteger>& colorKeyMask = imageData.getColorKeyMask();
-                if (colorKeyMask.size() / 2 != componentCount)
-                {
-                    throw PDFException(PDFTranslationContext::tr("Invalid number of color components in color key mask. Expected %1, provided %2.").arg(2 * componentCount).arg(colorKeyMask.size()));
-                }
-
-                const std::vector<PDFReal>& decode = imageData.getDecode();
-                if (!decode.empty() && decode.size() != componentCount * 2)
-                {
-                    throw PDFException(PDFTranslationContext::tr("Invalid size of the decoded array. Expected %1, actual %2.").arg(componentCount * 2).arg(decode.size()));
-                }
-
-                PDFBitReader reader(&imageData.getData(), imageData.getBitsPerComponent());
-
-                const std::vector<std::array<unsigned char, 3>> palette = createRGBPalette();
-
-                const PDFReal max = reader.max();
-                for (unsigned int i = 0, rowCount = imageData.getHeight(); i < rowCount; ++i)
-                {
-                    reader.seek(i * imageData.getStride());
-                    unsigned char* outputLine = image.scanLine(i);
-
-                    for (unsigned int j = 0; j < imageData.getWidth(); ++j)
-                    {
-                        // Number of masked-out colors
-                        unsigned int maskedColors = 0;
-                        PDFColorComponent colorIndexValue = 0.0f;
-
-                        for (unsigned int k = 0; k < componentCount; ++k)
-                        {
-                            PDFBitReader::Value value = reader.read();
-
-                            // Interpolate value, if decode is not empty
-                            colorIndexValue = !decode.empty() ? interpolate(value, 0.0, max, decode[2 * k], decode[2 * k + 1]) : value;
-
-                            Q_ASSERT(2 * k + 1 < colorKeyMask.size());
-                            if (static_cast<std::decay<decltype(colorKeyMask)>::type::value_type>(value) >= colorKeyMask[2 * k] &&
-                                static_cast<std::decay<decltype(colorKeyMask)>::type::value_type>(value) <= colorKeyMask[2 * k + 1])
-                            {
-                                ++maskedColors;
-                            }
-                        }
-
-                        const int colorIndex = qBound(MIN_VALUE, static_cast<int>(colorIndexValue), m_maxValue);
-                        const std::array<unsigned char, 3>& rgb = palette[colorIndex];
-
-                        *outputLine++ = rgb[0];
-                        *outputLine++ = rgb[1];
-                        *outputLine++ = rgb[2];
-                        *outputLine++ = (maskedColors == componentCount) ? 0x00 : 0xFF;
-                    }
-                }
-
-                return image;
-            }
-
-            default:
-                throw PDFRendererException(RenderErrorType::NotImplemented, PDFTranslationContext::tr("Image masking not implemented!"));
-        }
+        return QImage();
     }
 
-    return QImage();
+    const PDFImageMatteRemover matteRemover(imageData, softMask, m_baseColorSpace.data(), reporter);
+    if (matteRemover.isActive())
+    {
+        // Colors of the color table are preblended with the matte color (ISO 32000-2, 11.6.5.2), so the
+        // color of a pixel depends also on the mask, and it isn't a color of a palette
+        auto convertRow = [&](unsigned int row, std::vector<float>& colors, unsigned char* outputBuffer)
+        {
+            std::vector<PDFColorComponent> baseColors = transformColorsToBaseColorSpace(PDFColorBuffer(colors.data(), colors.size()));
+            matteRemover.removeMatte(row, baseColors);
+            m_baseColorSpace->fillRGBBuffer(baseColors, outputBuffer, intent, cms, reporter);
+        };
+
+        return createImageFromRows(imageData, softMask, convertRow, operationControl);
+    }
+
+    std::vector<std::array<unsigned char, 3>> palette(m_maxValue + 1);
+    for (int i = 0; i <= m_maxValue; ++i)
+    {
+        const QRgb rgb = getColor(PDFColor(PDFColorComponent(i)), cms, intent, reporter).rgb();
+        palette[i] = { static_cast<unsigned char>(qRed(rgb)), static_cast<unsigned char>(qGreen(rgb)), static_cast<unsigned char>(qBlue(rgb)) };
+    }
+
+    auto convertRow = [&](unsigned int row, std::vector<float>& colors, unsigned char* outputBuffer)
+    {
+        Q_UNUSED(row);
+
+        for (float index : colors)
+        {
+            const std::array<unsigned char, 3>& rgb = palette[getColorIndex(index)];
+            outputBuffer = std::copy(rgb.cbegin(), rgb.cend(), outputBuffer);
+        }
+    };
+
+    return createImageFromRows(imageData, softMask, convertRow, operationControl);
 }
 
 PDFColorSpacePointer PDFIndexedColorSpace::createIndexedColorSpace(const PDFDictionary* colorSpaceDictionary,
@@ -2590,10 +2262,18 @@ std::vector<PDFColorComponent> PDFIndexedColorSpace::transformColorsToBaseColorS
     const std::size_t colorComponentCount = m_baseColorSpace->getColorComponentCount();
     std::vector<PDFColorComponent> result(buffer.size() * colorComponentCount, 0.0f);
 
+    // A byte of the color table is scaled to the range of the color component
+    std::vector<std::pair<PDFColorComponent, PDFColorComponent>> ranges;
+    ranges.reserve(colorComponentCount);
+    for (std::size_t i = 0; i < colorComponentCount; ++i)
+    {
+        ranges.push_back(m_baseColorSpace->getColorComponentRange(i));
+    }
+
     auto outputIt = result.begin();
     for (PDFColorComponent input : buffer)
     {
-        const int colorIndex = qBound(MIN_VALUE, static_cast<int>(input), m_maxValue);
+        const int colorIndex = getColorIndex(input);
         const int byteOffset = int(colorIndex * colorComponentCount);
 
         // We must point into the array. Check first and last component.
@@ -2604,7 +2284,7 @@ std::vector<PDFColorComponent> PDFIndexedColorSpace::transformColorsToBaseColorS
         for (std::size_t i = 0; i < colorComponentCount; ++i)
         {
             const unsigned char value = *bytePointer++;
-            const PDFColorComponent component = static_cast<PDFColorComponent>(value) / 255.0f;
+            const PDFColorComponent component = ranges[i].first + (ranges[i].second - ranges[i].first) * (static_cast<PDFColorComponent>(value) / 255.0f);
             Q_ASSERT(outputIt != result.cend());
             *outputIt++ = component;
         }
@@ -2664,11 +2344,10 @@ PDFColor PDFSeparationColorSpace::getDefaultColorOriginal() const
     return PDFColor(1.0f);
 }
 
-QColor PDFSeparationColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const
+QColor PDFSeparationColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const
 {
     // Separation color space value must have exactly one component!
     Q_ASSERT(color.size() == 1);
-    Q_UNUSED(isRange01);
 
     // According to the PDF 2.0 specification, separation color space, with colorant name "None"
     // should not produce any visible output.
@@ -2698,7 +2377,7 @@ QColor PDFSeparationColorSpace::getColor(const PDFColor& color, const PDFCMS* cm
     {
         PDFColor inputColor;
         std::for_each(outputColor.cbegin(), outputColor.cend(), [&inputColor](double value) { inputColor.push_back(static_cast<float>(value)); });
-        return m_alternateColorSpace->getColor(inputColor, cms, intent, reporter, false);
+        return m_alternateColorSpace->getColor(inputColor, cms, intent, reporter);
     }
     else
     {
@@ -2824,13 +2503,12 @@ PDFColor PDFPatternColorSpace::getDefaultColorOriginal() const
     return PDFColor();
 }
 
-QColor PDFPatternColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const
+QColor PDFPatternColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const
 {
     Q_UNUSED(color);
     Q_UNUSED(cms);
     Q_UNUSED(intent);
     Q_UNUSED(reporter);
-    Q_UNUSED(isRange01);
 
     throw PDFException(PDFTranslationContext::tr("Pattern doesn't have defined uniform color."));
 }
@@ -2914,9 +2592,8 @@ PDFColor PDFDeviceNColorSpace::getDefaultColorOriginal() const
     return color;
 }
 
-QColor PDFDeviceNColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const
+QColor PDFDeviceNColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const
 {
-    Q_UNUSED(isRange01);
 
     // According to the PDF 2.0 specification, DeviceN color space, with all colorant name "None"
     // should not produce any visible output.
@@ -2941,7 +2618,7 @@ QColor PDFDeviceNColorSpace::getColor(const PDFColor& color, const PDFCMS* cms, 
     {
         PDFColor inputColor2;
         std::for_each(outputColor.cbegin(), outputColor.cend(), [&inputColor2](double value) { inputColor2.push_back(static_cast<float>(value)); });
-        return m_alternateColorSpace->getColor(inputColor2, cms, intent, reporter, false);
+        return m_alternateColorSpace->getColor(inputColor2, cms, intent, reporter);
     }
     else
     {

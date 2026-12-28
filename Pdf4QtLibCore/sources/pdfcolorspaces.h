@@ -34,7 +34,9 @@
 #include <QMutex>
 #include <QSharedPointer>
 
+#include <functional>
 #include <set>
+#include <utility>
 #include <vector>
 
 namespace pdf
@@ -430,17 +432,35 @@ public:
     /// then generic solution for color transformation is used (which is often not valid).
     /// Caller can also specify rendering intent and error reporter, where color management
     /// system can write errors during color transformation.
+    ///
+    /// The components of the color are the values of the color space, as a content stream, a shading or
+    /// a decoded image give them (a color of Lab is for example 50, -20, 10), never fractions of their
+    /// ranges. \sa getColorComponentRange
     /// \param color Input color
     /// \param cms Color management system
     /// \param intent Rendering intent
     /// \param reporter Error reporter
-    /// \param isRange01 Is range [0, 1], or native color component range (for Lab spaces)?
-    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const = 0;
+    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const = 0;
 
     /// Returns color component count
     virtual size_t getColorComponentCount() const = 0;
 
-    /// Transforms image data to result image.
+    /// Returns the range (minimum, maximum) of the values of the color component. It is 0 to 1 for
+    /// most of the color spaces, Lab and ICCBased color spaces define their own ranges.
+    /// \param componentIndex Index of the color component
+    virtual std::pair<PDFColorComponent, PDFColorComponent> getColorComponentRange(size_t componentIndex) const;
+
+    /// Returns the decode array of an image, which has no /Decode entry (ISO 32000-2, Table 88). It
+    /// maps the samples to the values of the color components.
+    /// \param bitsPerComponent Number of bits of a sample
+    virtual std::vector<PDFReal> getDefaultDecode(unsigned int bitsPerComponent) const;
+
+    /// Returns true, if samples of an image without /Decode entry are fractions of 1 for all
+    /// color components (the default decode is [0 1 0 1 ...])
+    bool isDefaultDecode01() const;
+
+    /// Transforms image data to result image. If the soft mask has a matte color, then the colors
+    /// of the image are un-premultiplied before they are converted (ISO 32000-2, 11.6.5.2).
     /// \param imageData Image data
     /// \param softMask Soft mask (for alpha channel)
     /// \param cms Color management system
@@ -454,8 +474,8 @@ public:
                             PDFRenderErrorReporter* reporter,
                             const PDFOperationControl* operationControl) const;
 
-    /// Fills RGB buffer using colors from \p colors. Colors are transformed
-    /// by this color space (or color management system is used). Buffer
+    /// Fills RGB buffer using colors from \p colors (values of the color components, as in
+    /// \p getColor). Colors are transformed by this color space (or color management system is used). Buffer
     /// must be big enough to contain all 8-bit RGB data.
     /// \param Colors Input color buffer
     /// \param intent Rendering intent
@@ -526,7 +546,8 @@ public:
     static PDFColor mixColors(const PDFColor& color1, const PDFColor& color2, PDFReal ratio);
 
     /// Transforms color from source color space to target color space. Target color space
-    /// must be blend color space.
+    /// must be blend color space. Input and output colors are values of the color components,
+    /// as in \p getColor.
     /// \param source Source color space
     /// \param target Target color space (must be blend color space)
     /// \param cms Color management system
@@ -543,6 +564,23 @@ public:
                           PDFRenderErrorReporter* reporter);
 
 protected:
+    /// Converts a row of the colors of an image (values of the color components) to the 8-bit RGB
+    /// values. It is called from more threads at once, and it can change the colors.
+    /// \param row Row of the image
+    /// \param colors Colors of the row
+    /// \param outputBuffer 8-bit RGB output buffer
+    using ImageRowConverter = std::function<void(unsigned int row, std::vector<float>& colors, unsigned char* outputBuffer)>;
+
+    /// Creates the image from the image data and from its mask, colors are converted by the converter
+    /// \param imageData Image data
+    /// \param softMask Soft mask (for alpha channel)
+    /// \param converter Converter of the colors
+    /// \param operationControl Operation control
+    QImage createImageFromRows(const PDFImageData& imageData,
+                               const PDFImageData& softMask,
+                               const ImageRowConverter& converter,
+                               const PDFOperationControl* operationControl) const;
+
     static QSize getLargerSizeByArea(QSize s1, QSize s2);
 
     /// Clips the color component to range [0, 1]
@@ -656,7 +694,7 @@ public:
 
     virtual ColorSpace getColorSpace() const override { return ColorSpace::DeviceGray; }
     virtual PDFColor getDefaultColorOriginal() const override;
-    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const override;
+    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const override;
     virtual size_t getColorComponentCount() const override;
     virtual void fillRGBBuffer(const std::vector<float>& colors,unsigned char* outputBuffer, RenderingIntent intent, const PDFCMS* cms, PDFRenderErrorReporter* reporter) const override;
 };
@@ -669,7 +707,7 @@ public:
 
     virtual ColorSpace getColorSpace() const override { return ColorSpace::DeviceRGB; }
     virtual PDFColor getDefaultColorOriginal() const override;
-    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const override;
+    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const override;
     virtual size_t getColorComponentCount() const override;
     virtual void fillRGBBuffer(const std::vector<float>& colors,unsigned char* outputBuffer, RenderingIntent intent, const PDFCMS* cms, PDFRenderErrorReporter* reporter) const override;
 };
@@ -682,7 +720,7 @@ public:
 
     virtual ColorSpace getColorSpace() const override { return ColorSpace::DeviceCMYK; }
     virtual PDFColor getDefaultColorOriginal() const override;
-    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const override;
+    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const override;
     virtual size_t getColorComponentCount() const override;
     virtual void fillRGBBuffer(const std::vector<float>& colors,unsigned char* outputBuffer, RenderingIntent intent, const PDFCMS* cms, PDFRenderErrorReporter* reporter) const override;
 };
@@ -696,9 +734,21 @@ public:
     const PDFColor3& getWhitePoint() const { return m_whitePoint; }
     const PDFColor3& getCorrectionCoefficients() const;
 
+    /// Returns the CIE XYZ values of the color (relative to the white point of the
+    /// color space, the white has the values of the white point)
+    /// \param color Color, getColorComponentCount() values of the color components
+    virtual PDFColor3 getXYZ(const PDFColorComponent* color) const = 0;
+
+    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const override;
+    virtual void fillRGBBuffer(const std::vector<float>& colors, unsigned char* outputBuffer, RenderingIntent intent, const PDFCMS* cms, PDFRenderErrorReporter* reporter) const override;
+
 protected:
     explicit PDFXYZColorSpace(PDFColor3 whitePoint);
     virtual ~PDFXYZColorSpace() = default;
+
+    /// Reads the white point of the color space. A white point, which is not valid
+    /// (its values must be positive), is replaced by the standard one (D65).
+    static PDFColor3 readWhitePoint(const PDFDocument* document, const PDFDictionary* dictionary);
 
     PDFColor3 m_whitePoint;
 
@@ -717,9 +767,8 @@ public:
 
     virtual ColorSpace getColorSpace() const override { return ColorSpace::CalGray; }
     virtual bool equals(const PDFAbstractColorSpace* other) const override;
-    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const override;
+    virtual PDFColor3 getXYZ(const PDFColorComponent* color) const override;
     virtual size_t getColorComponentCount() const override;
-    virtual void fillRGBBuffer(const std::vector<float>& colors,unsigned char* outputBuffer, RenderingIntent intent, const PDFCMS* cms, PDFRenderErrorReporter* reporter) const override;
 
     PDFColorComponent getGamma() const { return m_gamma; }
     const PDFColor3& getBlackPoint() const  { return m_blackPoint; }
@@ -742,9 +791,8 @@ public:
 
     virtual ColorSpace getColorSpace() const override { return ColorSpace::CalRGB; }
     virtual bool equals(const PDFAbstractColorSpace* other) const override;
-    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const override;
+    virtual PDFColor3 getXYZ(const PDFColorComponent* color) const override;
     virtual size_t getColorComponentCount() const override;
-    virtual void fillRGBBuffer(const std::vector<float>& colors,unsigned char* outputBuffer, RenderingIntent intent, const PDFCMS* cms, PDFRenderErrorReporter* reporter) const override;
 
     /// Creates CalRGB color space from provided values.
     /// \param document Document
@@ -769,9 +817,9 @@ public:
 
     virtual ColorSpace getColorSpace() const override { return ColorSpace::Lab; }
     virtual bool equals(const PDFAbstractColorSpace* other) const override;
-    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const override;
+    virtual PDFColor3 getXYZ(const PDFColorComponent* color) const override;
     virtual size_t getColorComponentCount() const override;
-    virtual void fillRGBBuffer(const std::vector<float>& colors,unsigned char* outputBuffer, RenderingIntent intent, const PDFCMS* cms, PDFRenderErrorReporter* reporter) const override;
+    virtual std::pair<PDFColorComponent, PDFColorComponent> getColorComponentRange(size_t componentIndex) const override;
 
     /// Creates Lab color space from provided values.
     /// \param document Document
@@ -807,8 +855,9 @@ public:
 
     virtual ColorSpace getColorSpace() const override { return ColorSpace::ICCBased; }
     virtual PDFColor getDefaultColorOriginal() const override;
-    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const override;
+    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const override;
     virtual size_t getColorComponentCount() const override;
+    virtual std::pair<PDFColorComponent, PDFColorComponent> getColorComponentRange(size_t componentIndex) const override;
     virtual void fillRGBBuffer(const std::vector<float>& colors, unsigned char* outputBuffer, RenderingIntent intent, const PDFCMS* cms, PDFRenderErrorReporter* reporter) const override;
     virtual bool equals(const PDFAbstractColorSpace* other) const override;
 
@@ -850,8 +899,10 @@ public:
     virtual ColorSpace getColorSpace() const override { return ColorSpace::Indexed; }
     virtual bool equals(const PDFAbstractColorSpace* other) const override;
     virtual PDFColor getDefaultColorOriginal() const override;
-    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const override;
+    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const override;
     virtual size_t getColorComponentCount() const override;
+    virtual std::pair<PDFColorComponent, PDFColorComponent> getColorComponentRange(size_t componentIndex) const override;
+    virtual std::vector<PDFReal> getDefaultDecode(unsigned int bitsPerComponent) const override;
     virtual QImage getImage(const PDFImageData& imageData,
                             const PDFImageData& softMask,
                             const PDFCMS* cms,
@@ -874,6 +925,10 @@ public:
                                                         std::set<QByteArray>& usedNames);
 
     PDFColorSpacePointer getBaseColorSpace() const;
+
+    /// Returns colors of the color table for the indices, as values of the
+    /// color components of the base color space
+    /// \param buffer Indices to the color table
     std::vector<PDFColorComponent> transformColorsToBaseColorSpace(const PDFColorBuffer buffer) const;
 
     int getMaxValue() const;
@@ -882,6 +937,10 @@ public:
 private:
     static constexpr const int MIN_VALUE = 0;
     static constexpr const int MAX_VALUE = 255;
+
+    /// Returns the index to the color table for the value of the color component (it is
+    /// rounded, and adjusted to the nearest valid one, if it is out of range)
+    int getColorIndex(PDFColorComponent value) const;
 
     PDFColorSpacePointer m_baseColorSpace;
     QByteArray m_colors;
@@ -897,7 +956,7 @@ public:
     virtual ColorSpace getColorSpace() const override { return ColorSpace::Separation; }
     virtual bool equals(const PDFAbstractColorSpace* other) const override;
     virtual PDFColor getDefaultColorOriginal() const override;
-    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const override;
+    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const override;
     virtual size_t getColorComponentCount() const override;
 
     bool isNone() const { return m_isNone; }
@@ -962,7 +1021,7 @@ public:
     virtual ColorSpace getColorSpace() const override { return ColorSpace::DeviceN; }
     virtual bool equals(const PDFAbstractColorSpace* other) const override;
     virtual PDFColor getDefaultColorOriginal() const override;
-    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const override;
+    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const override;
     virtual size_t getColorComponentCount() const override;
 
     /// Returns type of DeviceN color space
@@ -1020,7 +1079,7 @@ public:
     virtual bool equals(const PDFAbstractColorSpace* other) const override;
     virtual QColor getDefaultColor(const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const override;
     virtual PDFColor getDefaultColorOriginal() const override;
-    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool isRange01) const override;
+    virtual QColor getColor(const PDFColor& color, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const override;
     virtual size_t getColorComponentCount() const override;
     virtual const PDFPatternColorSpace* asPatternColorSpace() const override { return this; }
 

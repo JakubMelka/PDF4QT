@@ -683,24 +683,6 @@ public:
         }
         return profile;
     }
-
-    /// The input of PDFAbstractColorSpace::transform: the components of the content, a Lab color normalized to 0 ... 1
-    /// (the convention of transform and of getColor with isRange01, pdfcolorspaces.cpp)
-    static std::vector<PDFColorComponent> getTransformInput(const PDFContentColor& color)
-    {
-        std::vector<PDFColorComponent> input;
-        for (size_t i = 0; i < color.components.size(); ++i)
-        {
-            PDFReal value = color.components[i];
-            if (color.space.family == Family::Lab && i < color.space.components.size())
-            {
-                const PDFContentColorComponentInfo& info = color.space.components[i];
-                value = info.maximum > info.minimum ? (value - info.minimum) / (info.maximum - info.minimum) : 0.0;
-            }
-            input.push_back(PDFColorComponent(value));
-        }
-        return input;
-    }
 };
 
 bool PDFContentColorSpace::isBlendSpace() const
@@ -1165,8 +1147,7 @@ QColor PDFContentColorSpaces::getDisplayColor(const PDFContentEditSession* sessi
     PDFRenderErrorReporterDummy reporter;
     try
     {
-        // The components as the content has them: Lab in its own ranges
-        return oldSpace->getColor(input, cms, intent, &reporter, false);
+        return oldSpace->getColor(input, cms, intent, &reporter);
     }
     catch (const PDFException&)
     {
@@ -1317,9 +1298,8 @@ std::optional<PDFContentColor> PDFContentColorConverter::convert(const PDFConten
     }
     if (target.family == Family::CalGray || target.family == Family::CalRGB)
     {
-        // The old core cannot be given a CalGray or CalRGB target: PDFAbstractColorSpace::transform reads the gamma
-        // and the matrix of the target from its source (pdfcolorspaces.cpp, the end of transform) - a CalRGB target
-        // of a DeviceRGB source reads members, which the object does not have. Refused until the old core is fixed.
+        // Not a target of this command. PDFAbstractColorSpace::transform can convert into these spaces (it read the
+        // gamma and the matrix of the target from its source before, so they were refused).
         return refuse(tr("A color cannot be converted into a CalGray or CalRGB color space."));
     }
     if (!source.isValid())
@@ -1342,7 +1322,12 @@ std::optional<PDFContentColor> PDFContentColorConverter::convert(const PDFConten
     PDFRenderErrorReporterDummy reporter;
 
     // 3. The old core: one color, a buffer of the size of the spaces
-    std::vector<PDFColorComponent> input = Helper::getTransformInput(source);
+    std::vector<PDFColorComponent> input;
+    input.reserve(source.components.size());
+    for (const PDFReal component : source.components)
+    {
+        input.push_back(PDFColorComponent(component));
+    }
     std::vector<PDFColorComponent> output(target.components.size(), 0.0f);
     bool isConverted = false;
     try
@@ -1391,7 +1376,7 @@ std::optional<PDFContentColor> PDFContentColorConverter::convert(const PDFConten
                 {
                     displayInput.push_back(PDFColorComponent(component));
                 }
-                display = sourceSpace->getColor(displayInput, &displayCms, intent, &reporter, false);
+                display = sourceSpace->getColor(displayInput, &displayCms, intent, &reporter);
             }
             catch (const PDFException&)
             {

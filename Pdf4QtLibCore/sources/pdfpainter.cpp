@@ -1182,7 +1182,7 @@ public:
         MeshRecorder recorder;
         {
             QPainter painter(&recorder);
-            mesh->paint(&painter, 1.0);
+            mesh->paintShapes(&painter, 1.0);
         }
 
         QRectF meshBox;

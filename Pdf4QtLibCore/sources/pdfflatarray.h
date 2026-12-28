@@ -70,29 +70,35 @@ public:
     /// Returns true, if array is empty
     bool empty() const { return size() == 0; }
 
+    /// Returns the item at the fixed index, which must be lesser than the size of the array
     template<size_t index>
     const T& get() const
     {
+        Q_ASSERT(index < size());
+
         if constexpr (index < FlatSize)
         {
-            return m_flatBlock[size()];
+            return m_flatBlock[index];
         }
         else
         {
-            return m_variableBlock[size() - FlatSize];
+            return m_variableBlock[index - FlatSize];
         }
     }
 
+    /// Returns the item at the fixed index, which must be lesser than the size of the array
     template<size_t index>
     T& get()
     {
+        Q_ASSERT(index < size());
+
         if constexpr (index < FlatSize)
         {
-            return m_flatBlock[size()];
+            return m_flatBlock[index];
         }
         else
         {
-            return m_variableBlock[size() - FlatSize];
+            return m_variableBlock[index - FlatSize];
         }
     }
 
@@ -142,8 +148,17 @@ public:
         }
     }
 
+    /// Resizes the array. The items added by the resize have a default value, also when the
+    /// array had more items before.
+    /// \param size New size of the array
     void resize(std::size_t size)
     {
+        const std::size_t flatSize = size < FlatSize ? size : FlatSize;
+        for (std::size_t i = m_flatBlockItemCount; i < flatSize; ++i)
+        {
+            m_flatBlock[i] = T();
+        }
+
         if (size <= FlatSize)
         {
             m_flatBlockItemCount = size;

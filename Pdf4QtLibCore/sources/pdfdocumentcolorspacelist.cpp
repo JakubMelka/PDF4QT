@@ -962,7 +962,7 @@ QColor PDFDocumentColorSpaceReader::getTintColor(const PDFAbstractColorSpace* co
     try
     {
         PDFRenderErrorReporterDummy reporter;
-        return m_cms ? colorSpace->getColor(tint, m_cms.data(), RenderingIntent::Perceptual, &reporter, true) : QColor();
+        return m_cms ? colorSpace->getColor(tint, m_cms.data(), RenderingIntent::Perceptual, &reporter) : QColor();
     }
     catch (const PDFException&)
     {

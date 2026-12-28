@@ -1047,8 +1047,21 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
         }
     }
 
-    // Fill Mask
-    if (dictionary->hasKey("Mask"))
+    // The soft mask image overrides the entry Mask of the image (ISO 32000-2, Table 87)
+    const PDFObject& softMaskObject = document->getObject(dictionary->get("SMask"));
+    if (!softMaskObject.isNull())
+    {
+        // Parse soft mask image
+        if (!softMaskObject.isStream())
+        {
+            throw PDFRendererException(RenderErrorType::NotImplemented, PDFTranslationContext::tr("Invalid soft mask object."));
+        }
+
+        PDFImage softMaskImage = createImage(document, softMaskObject.getStream(), PDFColorSpacePointer(new PDFDeviceGrayColorSpace()), true, renderingIntent, errorReporter);
+        maskingType = PDFImageData::MaskingType::SoftMask;
+        image.m_softMask = qMove(softMaskImage.m_imageData);
+    }
+    else if (dictionary->hasKey("Mask"))
     {
         const PDFObject& object = document->getObject(dictionary->get("Mask"));
         if (object.isArray())
@@ -1080,22 +1093,6 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
             image.m_softMask = qMove(softMaskImage.m_imageData);
             image.m_softMask.setMaskingType(PDFImageData::MaskingType::None);
             image.m_softMask.setDecode(qMove(adjustedDecode));
-        }
-    }
-    else if (dictionary->hasKey("SMask"))
-    {
-        // Parse soft mask image
-        const PDFObject& softMaskObject = document->getObject(dictionary->get("SMask"));
-
-        if (softMaskObject.isStream())
-        {
-            PDFImage softMaskImage = createImage(document, softMaskObject.getStream(), PDFColorSpacePointer(new PDFDeviceGrayColorSpace()), true, renderingIntent, errorReporter);
-            maskingType = PDFImageData::MaskingType::SoftMask;
-            image.m_softMask = qMove(softMaskImage.m_imageData);
-        }
-        else if (!softMaskObject.isNull())
-        {
-            throw PDFRendererException(RenderErrorType::NotImplemented, PDFTranslationContext::tr("Invalid soft mask object."));
         }
     }
 
@@ -1316,6 +1313,12 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
     }
     else if (imageFilterName == "JPXDecode")
     {
+        if (!colorSpace && !imageMask)
+        {
+            // ISO 32000-2, Table 87: the color space of the data is used, Decode is ignored
+            decode.clear();
+        }
+
         PDFJPEG2000ImageData imageData;
         imageData.byteArray = &content;
         imageData.position = 0;
@@ -1755,6 +1758,15 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
         QByteArray imageDataBuffer = document->getDecodedStream(stream);
         const unsigned int stride = PDFImageHelper::prepareRawData(imageDataBuffer, 1, bitsPerComponent, width, height, false, errorReporter);
         image.m_imageData = PDFImageData(1, bitsPerComponent, width, height, stride, maskingType, qMove(imageDataBuffer), qMove(mask), qMove(decode), qMove(matte));
+    }
+
+    // Samples of an image without the entry Decode are not fractions of 1 in a color space, which has
+    // other ranges of its color components (ISO 32000-2, Table 88). The consumers of the samples
+    // get the decode array then.
+    if (image.m_colorSpace && !imageMask && image.m_imageData.getDecode().empty() &&
+        image.m_colorSpace->getColorSpace() != PDFAbstractColorSpace::ColorSpace::Indexed && !image.m_colorSpace->isDefaultDecode01())
+    {
+        image.m_imageData.setDecode(image.m_colorSpace->getDefaultDecode(image.m_imageData.getBitsPerComponent()));
     }
 
     // Every consumer of the samples relies on it (the decoders of CCITT and JBIG2 and the branches

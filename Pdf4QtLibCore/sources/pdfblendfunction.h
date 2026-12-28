@@ -102,7 +102,7 @@ public:
 
 /// Class grouping together blend functions. Can also blend non-separable blend modes,
 /// such as Color, Hue, Saturation and Luminosity, according 11.3.5.3 of PDF 2.0 specification.
-class PDFBlendFunction
+class PDF4QTLIBCORESHARED_EXPORT PDFBlendFunction
 {
 public:
     PDFBlendFunction() = delete;

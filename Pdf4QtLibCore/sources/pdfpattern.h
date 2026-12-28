@@ -28,6 +28,7 @@
 #include "pdfcolorspaces.h"
 #include "pdfmeshqualitysettings.h"
 #include "pdfcolorconvertor.h"
+#include "pdfshadinggeometry.h"
 
 #include <QTransform>
 #include <QPainterPath>
@@ -94,10 +95,27 @@ public:
     /// \param color Color of the quad.
     inline void addQuad(uint32_t v1, uint32_t v2, uint32_t v3, uint32_t v4, QRgb color) { addTriangle({v1, v2, v3, color}); addTriangle({ v1, v3, v4, color}); }
 
-    /// Paints the mesh on the painter
+    /// Paints the mesh on the painter. The background, and then the triangles, are painted in the pixels
+    /// of the device to an opaque picture, which is then painted at once with the opacity. So, the
+    /// triangles are joined without seams, a triangle painted over another one hides it, and the opacity
+    /// is applied only once in each place. Only the edges of the mesh and of the bounding path are smoothed.
+    /// An opaque mesh is written to a vector file (PDF, SVG) as shapes, see \p paintShapes.
     /// \param painter Painter, onto which is mesh drawn
     /// \param alpha Opacity factor
     void paint(QPainter* painter, PDFReal alpha) const;
+
+    /// Paints the background path and each triangle of the mesh as a separate shape. It is
+    /// intended for paint devices, which collect the shapes, not for a picture (there would
+    /// be seams between the triangles).
+    /// \param painter Painter, onto which is mesh drawn
+    /// \param alpha Opacity factor
+    /// \param isOutlined Draw also outlines of the triangles by the thinnest line, which hides
+    ///        the seams, if the mesh is opaque
+    void paintShapes(QPainter* painter, PDFReal alpha, bool isOutlined = false) const;
+
+    /// Transforms only the vertices, bounding path and background path are not changed
+    /// \param matrix Matrix transform to be performed
+    void transformVertices(const QTransform& matrix);
 
     /// Transforms the mesh according to the matrix transform
     /// \param matrix Matrix transform to be performed
@@ -134,8 +152,8 @@ public:
     /// \param triangle Triangle
     QPointF getTriangleCenter(const Triangle& triangle) const;
 
-    /// Sets the background path. In order to draw background properly, the background
-    /// color must be set to a valid color.
+    /// Sets the background path, which is painted before the triangles (so it can be also under them). In
+    /// order to draw background properly, the background color must be set to a valid color.
     /// \param path Background path
     void setBackgroundPath(QPainterPath path) { m_backgroundPath = qMove(path); }
 
@@ -157,6 +175,9 @@ public:
     void convertColors(const PDFColorConvertor& colorConvertor);
 
 private:
+    /// Returns true, if background is painted
+    bool hasBackground() const { return !m_backgroundPath.isEmpty() && m_backgroundColor.isValid(); }
+
     std::vector<QPointF> m_vertices;
     std::vector<Triangle> m_triangles;
     QPainterPath m_boundingPath;
@@ -392,6 +413,14 @@ public:
 protected:
     friend class PDFPattern;
 
+    /// Returns true, if all colorants of the color space are None, so the
+    /// shading has no visible output (ISO 32000-2, 8.6.6.4).
+    bool isNoneColorSpace() const;
+
+    /// Returns a mesh without triangles, which has only the background
+    /// and the bounding path of the shading.
+    PDFMesh createEmptyMesh(const PDFMeshQualitySettings& settings) const;
+
     /// A mesh of \p triangleCount triangles is over the limit: sets limit->isExceeded then (no
     /// limit: never)
     static bool isOverLimit(PDFMeshLimit* limit, PDFReal triangleCount);
@@ -419,8 +448,57 @@ public:
     bool isExtendStart() const { return m_extendStart; }
     bool isExtendEnd() const { return m_extendEnd; }
 
+    /// Returns geometry of the shading in the target space of the shading
+    virtual PDFShadingGeometry getGeometry() const = 0;
+
+    /// Computes the color of the shading (in the color space of the shading) for the
+    /// parameter of its geometry, which must be in the range from 0 to 1.
+    /// \param parameter Parameter of the geometry
+    /// \param colorBegin Begin of the buffer, where the color is stored
+    /// \param colorEnd End of the buffer (size of the buffer must be equal to the number of color components)
+    PDFFunction::FunctionResult getShadingColor(PDFReal parameter, PDFReal* colorBegin, PDFReal* colorEnd) const;
+
+    virtual PDFMesh createMesh(const PDFMeshQualitySettings& settings,
+                               const PDFCMS* cms,
+                               RenderingIntent intent,
+                               PDFRenderErrorReporter* reporter,
+                               const PDFOperationControl* operationControl,
+                               PDFMeshLimit* limit) const override;
+    virtual PDFShadingSampler* createSampler(QTransform userSpaceToDeviceSpaceMatrix) const override;
+
 protected:
     friend class PDFPattern;
+
+    /// Maximal number of parts of the shading (lines or circles) between its start and end
+    static constexpr size_t MAXIMUM_PART_COUNT = 4096;
+
+    /// Color of the shading at the parameter of the geometry
+    struct ColorStop
+    {
+        PDFReal parameter = 0.0;
+        PDFColor color;
+    };
+
+    /// Part of the shading, which has a single color
+    struct Strip
+    {
+        PDFReal start = 0.0;
+        PDFReal end = 0.0;
+        PDFColor color;
+        bool isExtension = false;
+    };
+
+    /// Divides the shading into strips of a single color, in the order of painting. Strips,
+    /// which don't touch the area, are left out.
+    /// \param geometry Geometry of the shading
+    /// \param area Area (in the target space of the shading), which is painted
+    /// \param length Length of the shading in the device space (the largest distance, about which a
+    ///        point moves, when parameter changes from 0 to 1)
+    /// \param settings Meshing settings
+    std::vector<Strip> createStrips(const PDFShadingGeometry& geometry, const QRectF& area, PDFReal length, const PDFMeshQualitySettings& settings) const;
+
+    /// Returns the color for the parameter, throws exception, if the function can't be evaluated
+    PDFColor getCheckedShadingColor(PDFReal parameter) const;
 
     std::vector<PDFFunctionPtr> m_functions;
     QPointF m_startPoint;
@@ -463,13 +541,7 @@ public:
     explicit PDFAxialShading() = default;
 
     virtual ShadingType getShadingType() const override;
-    virtual PDFMesh createMesh(const PDFMeshQualitySettings& settings,
-                               const PDFCMS* cms,
-                               RenderingIntent intent,
-                               PDFRenderErrorReporter* reporter,
-                               const PDFOperationControl* operationControl,
-                               PDFMeshLimit* limit) const override;
-    virtual PDFShadingSampler* createSampler(QTransform userSpaceToDeviceSpaceMatrix) const override;
+    virtual PDFShadingGeometry getGeometry() const override;
 
 private:
     friend class PDFPattern;
@@ -481,13 +553,7 @@ public:
     explicit PDFRadialShading() = default;
 
     virtual ShadingType getShadingType() const override;
-    virtual PDFMesh createMesh(const PDFMeshQualitySettings& settings,
-                               const PDFCMS* cms,
-                               RenderingIntent intent,
-                               PDFRenderErrorReporter* reporter,
-                               const PDFOperationControl* operationControl,
-                               PDFMeshLimit* limit) const override;
-    virtual PDFShadingSampler* createSampler(QTransform userSpaceToDeviceSpaceMatrix) const override;
+    virtual PDFShadingGeometry getGeometry() const override;
 
     PDFReal getR0() const { return m_r0; }
     PDFReal getR1() const { return m_r1; }
@@ -509,6 +575,13 @@ public:
 
 protected:
     friend class PDFPattern;
+
+    /// Returns true, if two colors (or parameters of the function) are so similar, that the
+    /// area between them can be painted by a single color.
+    /// \param color1 First color or function parameter
+    /// \param color2 Second color or function parameter
+    /// \param tolerance Color tolerance
+    bool isSimilarColor(const PDFColor& color1, const PDFColor& color2, PDFReal tolerance) const;
 
     void addSubdividedTriangles(const PDFMeshQualitySettings& settings,
                                 PDFMesh& mesh,
@@ -571,8 +644,7 @@ private:
 
     bool processTriangles(InitializeFunction initializeMeshFunction,
                           AddTriangleFunction addTriangle,
-                          const QTransform& userSpaceToDeviceSpaceMatrix,
-                          bool convertColors) const;
+                          const QTransform& userSpaceToDeviceSpaceMatrix) const;
 };
 
 class PDFLatticeFormGouradTriangleShading : public PDFType4567Shading
@@ -604,8 +676,7 @@ private:
 
     bool processTriangles(InitializeFunction initializeMeshFunction,
                           AddTriangleFunction addTriangle,
-                          const QTransform& userSpaceToDeviceSpaceMatrix,
-                          bool convertColors) const;
+                          const QTransform& userSpaceToDeviceSpaceMatrix) const;
 
     PDFInteger m_verticesPerRow = 0;
 };
@@ -650,36 +721,6 @@ public:
     ///                is less than epsilon, convergence is reached
     /// \param maximalNumberOfSteps Maximal number of steps of Newton-Raphson algorithm
     bool getUV(PDFReal& u, PDFReal& v, PDFReal x, PDFReal y, PDFReal epsilon, int maximalNumberOfSteps) const;
-
-    /// Calculates first derivate in the surface, in the direction of variable u.
-    /// \param u Horizontal coordinate of the patch, must be in range [0, 1]
-    /// \param v Vertical coordinate of the patch, must be in range [0, 1]
-    QPointF getDerivative_u(PDFReal u, PDFReal v) const { return getValue(u, v, 1, 0); }
-
-    /// Calculates second derivate in the surface, in the direction of variable u.
-    /// \param u Horizontal coordinate of the patch, must be in range [0, 1]
-    /// \param v Vertical coordinate of the patch, must be in range [0, 1]
-    QPointF getDerivative_uu(PDFReal u, PDFReal v) const { return getValue(u, v, 2, 0); }
-
-    /// Calculates first derivate in the surface, in the direction of variable v.
-    /// \param u Horizontal coordinate of the patch, must be in range [0, 1]
-    /// \param v Vertical coordinate of the patch, must be in range [0, 1]
-    QPointF getDerivative_v(PDFReal u, PDFReal v) const { return getValue(u, v, 0, 1); }
-
-    /// Calculates second derivate in the surface, in the direction of variable v.
-    /// \param u Horizontal coordinate of the patch, must be in range [0, 1]
-    /// \param v Vertical coordinate of the patch, must be in range [0, 1]
-    QPointF getDerivative_vv(PDFReal u, PDFReal v) const { return getValue(u, v, 0, 2); }
-
-    /// Calculates curvature of the given point in the surface, in the direction of u.
-    /// \param u Horizontal coordinate of the patch, must be in range [0, 1]
-    /// \param v Vertical coordinate of the patch, must be in range [0, 1]
-    PDFReal getCurvature_u(PDFReal u, PDFReal v) const;
-
-    /// Calculates curvature of the given point in the surface, in the direction of v.
-    /// \param u Horizontal coordinate of the patch, must be in range [0, 1]
-    /// \param v Vertical coordinate of the patch, must be in range [0, 1]
-    PDFReal getCurvature_v(PDFReal u, PDFReal v) const;
 
     /// Returns matrix of control points
     const PointMatrix& getP() const { return m_P; }
@@ -747,13 +788,22 @@ public:
     explicit inline PDFTensorProductPatchShadingBase() = default;
 
     virtual PDFShadingSampler* createSampler(QTransform userSpaceToDeviceSpaceMatrix) const override;
-    virtual PDFTensorPatches createPatches(QTransform userSpaceToDeviceSpaceMatrix, bool transformColor) const = 0;
+
+    /// Creates patches in the device space. Colors of the patches are
+    /// colors, or parameters of the color function, if the shading has it. \sa getColor
+    virtual PDFTensorPatches createPatches(QTransform userSpaceToDeviceSpaceMatrix) const = 0;
 
 protected:
     struct Triangle;
 
-    void fillMesh(PDFMesh& mesh, const PDFMeshQualitySettings& settings, const PDFTensorPatch& patch, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, bool fastAlgorithm, const PDFOperationControl* operationControl, PDFMeshLimit* limit) const;
-    void fillMesh(PDFMesh& mesh, const QTransform& patternSpaceToDeviceSpaceMatrix, const PDFMeshQualitySettings& settings, const PDFTensorPatches& patches, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, const PDFOperationControl* operationControl, PDFMeshLimit* limit) const;
+    /// The least size of a triangle of the mesh in the space of the parameters (u, v) of a patch
+    static constexpr PDFReal MINIMAL_PATCH_TRIANGLE_SIZE = 1.0 / 1024.0;
+
+    /// Fills the mesh by triangles of the patch. An edge of a triangle is divided only by the properties of
+    /// this edge, so both triangles, to which it belongs (also those of neighboring patches), are
+    /// divided in the same way, and there are no gaps between them.
+    void fillMesh(PDFMesh& mesh, const PDFMeshQualitySettings& settings, const PDFTensorPatch& patch, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, const PDFOperationControl* operationControl, PDFMeshLimit* limit) const;
+    void fillMesh(PDFMesh& mesh, const PDFMeshQualitySettings& settings, const PDFTensorPatches& patches, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, const PDFOperationControl* operationControl, PDFMeshLimit* limit) const;
 
     /// The most patches the data can hold (every patch of the least size: one, which shares an
     /// edge with the previous one, ISO 32000-2, 8.7.4.5.7): the bound of the patches createMesh
@@ -761,6 +811,12 @@ protected:
     /// \param pointCount The points of a patch of the least size (Coons 8, tensor product 12)
     size_t getMaximumPatchCount(size_t pointCount) const;
     static void addTriangle(std::vector<Triangle>& triangles, const PDFTensorPatch& patch, std::array<QPointF, 3> uvCoordinates);
+
+    /// Returns the color (or the parameter of the color function) in the point of the patch
+    static PDFColor getPatchColor(const PDFTensorPatch& patch, const QPointF& uv);
+
+    /// Returns true, if the edge of a triangle is to be divided in its middle
+    bool isEdgeDivided(const PDFTensorPatch& patch, QPointF uv1, QPointF uv2, const PDFMeshQualitySettings& settings) const;
 
 private:
     friend class PDFPattern;
@@ -778,7 +834,7 @@ public:
                                PDFRenderErrorReporter* reporter,
                                const PDFOperationControl* operationControl,
                                PDFMeshLimit* limit) const override;
-    virtual PDFTensorPatches createPatches(QTransform userSpaceToDeviceSpaceMatrix, bool transformColor) const override;
+    virtual PDFTensorPatches createPatches(QTransform userSpaceToDeviceSpaceMatrix) const override;
 
 private:
     friend class PDFPattern;
@@ -796,7 +852,7 @@ public:
                                PDFRenderErrorReporter* reporter,
                                const PDFOperationControl* operationControl,
                                PDFMeshLimit* limit) const override;
-    virtual PDFTensorPatches createPatches(QTransform userSpaceToDeviceSpaceMatrix, bool transformColor) const override;
+    virtual PDFTensorPatches createPatches(QTransform userSpaceToDeviceSpaceMatrix) const override;
 
 private:
     friend class PDFPattern;
