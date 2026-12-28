@@ -1714,10 +1714,10 @@ void RasterReferenceTest::sceneMatrices()
 
     // The cells [0 0 24 24] with the steps 40 and 32, moved by (10, 6): in the object [0 0 100 40] the columns 10 - 34,
     // 50 - 74, 90 - 100 and the rows 6 - 30, 38 - 40 (too narrow for an area of a scene, so the object ends at 36). The
-    // signs of the steps have no influence.
+    // signs of the steps have no influence, and the /BBox cuts the content that is larger than the cell.
     for (double sign : { 1.0, -1.0 })
     {
-        Node pattern = Node::tilingPattern(QRectF(0, 0, 100, 36), QRectF(0, 0, 24, 24), { Node::fill(QRectF(0, 0, 24, 24), red) }).with(QTransform::fromTranslate(10, 6));
+        Node pattern = Node::tilingPattern(QRectF(0, 0, 100, 36), QRectF(0, 0, 24, 24), { Node::fill(QRectF(0, 0, 32, 24), red) }).with(QTransform::fromTranslate(10, 6));
         pattern.step = QSizeF(sign * 40.0, sign * 32.0);
         scene.children = { pattern };
         double redSize = 0.0;
