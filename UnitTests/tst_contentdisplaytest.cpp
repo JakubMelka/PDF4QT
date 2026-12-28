@@ -2052,11 +2052,11 @@ void ContentDisplayTest::meshShadings()
     QVERIFY(isPixelNear(results[1].picture, 19, 79, 153, 50, 52, 4));
     QCOMPARE(results[1].picture.pixelColor(80, 19).alpha(), 0);
 
-    // Type 5 (8.7.4.5.6): the cells split into (v0 v1 v3) and (v3 v2 v0) - (74.5 25.5) in the first:
-    // 0.255 red + 0.49 green + 0.255 white = (0.51, 0.745, 0.255); (24.5 75.5) in the second: 0.245
-    // white + 0.51 blue + 0.245 red = (0.49, 0.245, 0.755)
-    QVERIFY(isPixelNear(results[2].picture, 74, 74, 130, 190, 65, 4));
-    QVERIFY(isPixelNear(results[2].picture, 24, 24, 125, 62, 193, 4));
+    // Type 5 (8.7.4.5.6): the cells split into (v0 v1 v2) and (v1 v2 v3) - (24.5 24.5) in the first:
+    // 0.51 red + 0.245 green + 0.245 blue = (0.51, 0.245, 0.245); (74.5 74.5) in the second: 0.255
+    // green + 0.255 blue + 0.49 white = (0.49, 0.745, 0.745)
+    QVERIFY(isPixelNear(results[2].picture, 24, 75, 130, 62, 62, 4));
+    QVERIFY(isPixelNear(results[2].picture, 74, 25, 125, 190, 190, 4));
 
     // Types 6, 7 (8.7.4.5.7, 8.7.4.5.8): the color bilinear in (u, v) - (24.5 25.5): u = 0.2475, v =
     // 0.2576; (74.5 75.5): u = 0.7525, v = 0.7626
