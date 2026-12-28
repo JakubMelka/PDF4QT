@@ -1717,7 +1717,7 @@ void RasterReferenceTest::sceneMatrices()
     // signs of the steps have no influence, and the /BBox cuts the content that is larger than the cell.
     for (double sign : { 1.0, -1.0 })
     {
-        Node pattern = Node::tilingPattern(QRectF(0, 0, 100, 36), QRectF(0, 0, 24, 24), { Node::fill(QRectF(0, 0, 32, 24), red) }).with(QTransform::fromTranslate(10, 6));
+        Node pattern = Node::tilingPattern(QRectF(0, 0, 100, 36), QRectF(0, 0, 24, 24), { Node::fill(QRectF(0, 0, 28, 24), red) }).with(QTransform::fromTranslate(10, 6));
         pattern.step = QSizeF(sign * 40.0, sign * 32.0);
         scene.children = { pattern };
         double redSize = 0.0;
@@ -1841,6 +1841,16 @@ void RasterReferenceTest::writtenStates()
     for (const char* key : { "BM", "ca", "CA", "SMask" })
     {
         QVERIFY2(!written->hasKey(key), key);
+    }
+
+    // A form inherits everything, so its content sets everything
+    omitted.children = { RasterSceneNode::form({ RasterSceneNode::fill(QRectF(0, 0, 100, 100), Color::gray(0.0)) }) };
+    const pdf::PDFDocument formDocument = omitted.createPage();
+    written = find(formDocument, "ExtGState", [](const pdf::PDFDictionary&) { return true; });
+    QVERIFY(written);
+    for (const char* key : { "BM", "ca", "CA", "SMask", "AIS", "op", "OP", "OPM", "TK" })
+    {
+        QVERIFY2(written->hasKey(key), key);
     }
 
     // The page of defect 27 is written by hand: one state has the mask together with all the other parameters
