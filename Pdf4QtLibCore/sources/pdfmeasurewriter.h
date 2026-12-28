@@ -62,6 +62,19 @@ class PDF4QTLIBCORESHARED_EXPORT PDFMeasureGeometry
 public:
     PDFMeasureGeometry() = delete;
 
+    /// The points of the dimension line, which lies \p leaderLine beside the measured points (/LL of Table 178:
+    /// positive on the left side of the way from the first to the last point); other kinds are unchanged
+    static std::vector<QPointF> getDimensionLine(PDFMeasureKind kind, const std::vector<QPointF>& points, PDFReal leaderLine);
+
+    /// The leader line, which puts the dimension line to \p position
+    static PDFReal getLeaderLine(const std::vector<QPointF>& points, const QPointF& position);
+
+    /// How far the leader lines go beyond the dimension line in points (/LLE)
+    static constexpr PDFReal LEADER_LINE_EXTENSION = 3.0;
+
+    /// The leader lines from the measured points beyond the dimension line, empty without them
+    static std::vector<QLineF> getLeaderLines(PDFMeasureKind kind, const std::vector<QPointF>& points, PDFReal leaderLine);
+
     /// Places of the shown values ("11.20 m", the frames 471:5975)
     static constexpr int VALUE_DECIMALS = 2;
 
@@ -158,6 +171,7 @@ public:
     PDFInteger pageIndex = -1;          ///< Its page (from 0)
     PDFMeasureKind kind = PDFMeasureKind::Distance;
     std::vector<QPointF> points;        ///< Its points in the default user space of the page (normalized as PDFMeasureGeometry::normalizePoints)
+    PDFReal leaderLine = 0.0;           ///< /LL of a distance, the dimension line lies this far beside its points
     PDFReal value = 0.0;                ///< The value in \p unitLabel (by its /Measure; without one in points, square points or degrees)
     QString unitLabel;                  ///< The label of the unit (/U of the first number format; "pt", "sq. pt", "°" without /Measure)
     QByteArray unitId;                  ///< The id of PDFMeasureUnits of the label, empty when it is not known
@@ -256,7 +270,8 @@ public:
                                                const PDFMeasureScale& scale,
                                                const PDFMeasureDisplayUnits& units,
                                                const PDFMeasureAnnotationStyle& style,
-                                               QString* errorMessage);
+                                               QString* errorMessage,
+                                               PDFReal leaderLine = 0.0);
 };
 
 }   // namespace pdf

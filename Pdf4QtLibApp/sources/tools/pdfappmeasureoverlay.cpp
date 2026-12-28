@@ -723,7 +723,7 @@ QPointF PDFAppMeasureOverlay::adjustPoint(PDFInteger pageIndex, const QPointF& p
 std::vector<QPointF> PDFAppMeasureOverlay::getPreviewPoints() const
 {
     std::vector<QPointF> points = m_points;
-    if (!m_input || m_page < 0 || !m_hasMousePosition)
+    if (!m_input || m_page < 0 || !m_hasMousePosition || isPlacing())
     {
         return points;
     }
@@ -771,10 +771,46 @@ bool PDFAppMeasureOverlay::isComplete(const std::vector<QPointF>& points) const
     }
 }
 
+bool PDFAppMeasureOverlay::isPlacing() const
+{
+    return m_isPlacementEnabled && m_input && *m_input != PDFAppMeasureDrawKind::Calibrate &&
+           PDFAppMeasureText::getKind(*m_input) == PDFMeasureKind::Distance && m_points.size() == 2;
+}
+
+PDFReal PDFAppMeasureOverlay::getLeaderLineAt(const QPointF& pagePoint) const
+{
+    const PDFReal leaderLine = PDFMeasureGeometry::getLeaderLine(m_points, pagePoint);
+    const std::vector<QPointF> line = PDFMeasureGeometry::getDimensionLine(PDFMeasureKind::Distance, m_points, leaderLine);
+    const std::optional<QPointF> start = mapToDevice(m_page, m_points.front());
+    const std::optional<QPointF> end = mapToDevice(m_page, line.front());
+    const qreal directDistance = m_closeDistance * DIRECT_DISTANCE / CLOSE_DISTANCE;
+    if (start && end && QLineF(*start, *end).length() <= directDistance)
+    {
+        return 0.0;
+    }
+    return leaderLine;
+}
+
+void PDFAppMeasureOverlay::placeLine(const QPointF& pagePoint)
+{
+    if (isPlacing())
+    {
+        m_leaderLine = getLeaderLineAt(clampToPage(m_page, pagePoint));
+        finishDrawing();
+    }
+}
+
 void PDFAppMeasureOverlay::addPoint(PDFInteger pageIndex, const QPointF& pagePoint)
 {
     if (!m_input || pageIndex < 0 || !std::isfinite(pagePoint.x()) || !std::isfinite(pagePoint.y()))
     {
+        return;
+    }
+
+    if (isPlacing())
+    {
+        // The third click
+        placeLine(pagePoint);
         return;
     }
 
@@ -821,7 +857,7 @@ void PDFAppMeasureOverlay::addPoint(PDFInteger pageIndex, const QPointF& pagePoi
         m_points.push_back(point);
     }
 
-    if (isComplete(m_points))
+    if (isComplete(m_points) && !isPlacing())
     {
         finishDrawing();
         return;
@@ -856,7 +892,9 @@ void PDFAppMeasureOverlay::finishDrawing()
     {
         pick.isValid = true;
         pick.points = normalized ? *normalized : m_points;
+        pick.leaderLine = pick.kind == PDFMeasureKind::Distance && !pick.isCalibration ? m_leaderLine : 0.0;
     }
+    m_leaderLine = 0.0;
 
     m_points.clear();
     m_page = -1;
@@ -911,6 +949,7 @@ void PDFAppMeasureOverlay::emitPick()
         Q_EMIT calibrationPicked(pick.pageIndex, length);
         return;
     }
+    m_pickedLeaderLine = pick.leaderLine;
     Q_EMIT measurementPicked(pick.pageIndex, pick.kind, std::move(pick.points));
 }
 
@@ -1025,7 +1064,7 @@ std::vector<QRectF> PDFAppMeasureOverlay::getSnapMarks() const
     using H = PDFAppMeasureOverlayHelper;
 
     std::vector<QRectF> marks;
-    if (!m_input)
+    if (!m_input || isPlacing())
     {
         return marks;
     }
@@ -1099,6 +1138,16 @@ void PDFAppMeasureOverlay::drawPageGraphics(QPainter* painter, PDFInteger pageIn
         preview.kind = PDFAppMeasureText::getKind(*m_input);
         preview.points = getPreviewPoints();
         preview.text = getPreviewLabelText();
+        if (isPlacing() && m_hasMousePosition)
+        {
+            // The dimension line follows the cursor
+            if (const std::optional<QPointF> position = mapToPage(m_page, m_mousePosition))
+            {
+                const PDFReal leaderLine = getLeaderLineAt(clampToPage(m_page, *position));
+                preview.leaderLines = PDFMeasureGeometry::getLeaderLines(preview.kind, preview.points, leaderLine);
+                preview.points = PDFMeasureGeometry::getDimensionLine(preview.kind, preview.points, leaderLine);
+            }
+        }
         drawShape(painter, preview, matrix, true);
     }
 }
@@ -1151,6 +1200,10 @@ void PDFAppMeasureOverlay::drawShape(QPainter* painter, const PDFAppMeasureShape
     }
     painter->setPen(pen);
     painter->setBrush(Qt::NoBrush);
+    for (const QLineF& leader : shape.leaderLines)
+    {
+        painter->drawLine(matrix.map(leader));
+    }
 
     switch (shape.kind)
     {
@@ -1379,7 +1432,7 @@ std::optional<PDFAppMeasureOverlay::KeyId> PDFAppMeasureOverlay::getActiveKey(co
     {
         case KeyCloseShape:
             // Without a shape being drawn Enter stays the key of the others
-            isActive = isShapeInput() && !m_points.empty();
+            isActive = (isShapeInput() && !m_points.empty()) || isPlacing();
             break;
         case KeyCross:
             isActive = m_input.has_value();
@@ -1416,6 +1469,13 @@ void PDFAppMeasureOverlay::keyPressEvent(QWidget* widget, QKeyEvent* event)
         // too few corners the key does nothing (the status text says what is missing); the annotations and the forms
         // under the drawing do not get it.
         event->accept();
+        if (isPlacing())
+        {
+            // Enter measures directly
+            finishDrawing();
+            Q_EMIT drawingChanged();
+            return;
+        }
         if (closeShape())
         {
             // The status text (queued by the receiver, the last call)
@@ -1481,6 +1541,19 @@ void PDFAppMeasureOverlay::mousePressEvent(QWidget* widget, QMouseEvent* event)
     m_mousePosition = event->position();
     m_hasMousePosition = true;
     m_snapper.updateSnappedPoint(m_mousePosition);
+    if (isPlacing())
+    {
+        // The place of the dimension line is free, it does not snap
+        if (const std::optional<QPointF> position = mapToPage(m_page, m_mousePosition))
+        {
+            event->accept();
+            placeLine(*position);
+
+            // The status text (queued by the receiver, the last call)
+            Q_EMIT drawingChanged();
+        }
+        return;
+    }
     if (isCloseSnapped())
     {
         // A click beside the first corner closes the shape by exactly this corner
@@ -1526,6 +1599,12 @@ void PDFAppMeasureOverlay::mouseDoubleClickEvent(QWidget* widget, QMouseEvent* e
     if (m_input)
     {
         event->accept();
+        if (event->button() == Qt::LeftButton && isPlacing())
+        {
+            // A double click on the second point measures directly
+            finishDrawing();
+            Q_EMIT drawingChanged();
+        }
     }
 }
 

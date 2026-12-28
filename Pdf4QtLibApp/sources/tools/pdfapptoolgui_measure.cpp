@@ -570,6 +570,7 @@ std::vector<PDFMeasureItem> PDFAppToolGUIMeasure::createItems(const std::vector<
         item.pageIndex = measurement.pageIndex;
         item.kind = measurement.kind;
         item.points = measurement.points;
+        item.leaderLine = measurement.leaderLine;
         item.scale = m_scale;
         items.push_back(std::move(item));
     }
@@ -649,7 +650,7 @@ bool PDFAppToolGUIMeasure::writeAnnotations(const std::vector<PDFMeasureItem>& i
     return commitDocumentChange(modified, description, version);
 }
 
-bool PDFAppToolGUIMeasure::addMeasurement(PDFInteger pageIndex, PDFMeasureKind kind, const std::vector<QPointF>& points, PDFAppMeasureDrawKind drawKind)
+bool PDFAppToolGUIMeasure::addMeasurement(PDFInteger pageIndex, PDFMeasureKind kind, const std::vector<QPointF>& points, PDFAppMeasureDrawKind drawKind, PDFReal leaderLine)
 {
     const PDFAppDocument* document = getDocument();
     if (!document || pageIndex < 0 || pageIndex >= document->getPageCount())
@@ -668,6 +669,7 @@ bool PDFAppToolGUIMeasure::addMeasurement(PDFInteger pageIndex, PDFMeasureKind k
     measurement.drawKind = drawKind;
     measurement.kind = kind;
     measurement.points = *normalized;
+    measurement.leaderLine = kind == PDFMeasureKind::Distance ? leaderLine : 0.0;
     m_notice = Notice::None;
 
     // A measurement is a use of the tool (owner 2026-11-20), also when it goes into the document at once
@@ -1174,7 +1176,8 @@ QString PDFAppToolGUIMeasure::getStatusTextWithoutEscape() const
                 break;
             default:
                 // 471:5731 "Horizontal: click the second point. 4.80 m"
-                text = tr("%1: click the second point.").arg(title);
+                text = overlay->isPlacing() ? tr("%1: move the dimension line and click. A click on the measured points measures directly.").arg(title)
+                                            : tr("%1: click the second point.").arg(title);
                 break;
         }
         return preview.isEmpty() ? text : tr("%1 %2").arg(text, preview);
@@ -2711,13 +2714,13 @@ void PDFAppToolGUIMeasure::updateOverlay()
     targets.reserve(m_annotations.size() + m_measurements.size());
     for (const PDFMeasureAnnotationInfo& annotation : m_annotations)
     {
-        targets.push_back({ annotation.pageIndex, annotation.kind, annotation.points, 0, annotation.annotation });
+        targets.push_back({ annotation.pageIndex, annotation.kind, PDFMeasureGeometry::getDimensionLine(annotation.kind, annotation.points, annotation.leaderLine), 0, annotation.annotation });
     }
     if (m_isShown)
     {
         for (const PDFAppMeasurement& measurement : m_measurements)
         {
-            targets.push_back({ measurement.pageIndex, measurement.kind, measurement.points, measurement.id, PDFObjectReference() });
+            targets.push_back({ measurement.pageIndex, measurement.kind, PDFMeasureGeometry::getDimensionLine(measurement.kind, measurement.points, measurement.leaderLine), measurement.id, PDFObjectReference() });
         }
     }
     overlay->setTargets(std::move(targets));
@@ -2730,7 +2733,8 @@ void PDFAppToolGUIMeasure::updateOverlay()
         PDFAppMeasureShape shape;
         shape.pageIndex = measurement.pageIndex;
         shape.kind = measurement.kind;
-        shape.points = measurement.points;
+        shape.points = PDFMeasureGeometry::getDimensionLine(measurement.kind, measurement.points, measurement.leaderLine);
+        shape.leaderLines = PDFMeasureGeometry::getLeaderLines(measurement.kind, measurement.points, measurement.leaderLine);
         shape.text = PDFAppMeasureText::getText(pdf.data(), measurement.pageIndex, measurement.kind, measurement.points, m_scale, units, nullptr);
         shape.isSelected = m_selectedId && *m_selectedId == measurement.id;
         shapes.push_back(std::move(shape));
@@ -2742,7 +2746,7 @@ void PDFAppToolGUIMeasure::updateOverlay()
             PDFAppMeasureShape shape;
             shape.pageIndex = annotation.pageIndex;
             shape.kind = annotation.kind;
-            shape.points = annotation.points;
+            shape.points = PDFMeasureGeometry::getDimensionLine(annotation.kind, annotation.points, annotation.leaderLine);
             shape.isSelected = true;
             shape.isAnnotation = true;
             shapes.push_back(std::move(shape));
@@ -2766,6 +2770,7 @@ void PDFAppToolGUIMeasure::updateInput()
             input = getDrawKind();
         }
         overlay->setInput(input);
+        overlay->setPlacementEnabled(m_isPlacementEnabled);
     }
     updateCanvasCallout();
 }
@@ -2996,7 +3001,7 @@ void PDFAppToolGUIMeasure::onRowActionTriggered(const QModelIndex& index, int ac
 
 void PDFAppToolGUIMeasure::onMeasurementPicked(pdf::PDFInteger pageIndex, pdf::PDFMeasureKind kind, std::vector<QPointF> points)
 {
-    addMeasurement(pageIndex, kind, points, getDrawKind());
+    addMeasurement(pageIndex, kind, points, getDrawKind(), m_overlay ? m_overlay->getPickedLeaderLine() : 0.0);
 }
 
 void PDFAppToolGUIMeasure::onCalibrationPicked(pdf::PDFInteger pageIndex, pdf::PDFReal length)

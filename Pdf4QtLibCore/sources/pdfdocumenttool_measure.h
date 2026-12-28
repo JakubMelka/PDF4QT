@@ -96,6 +96,7 @@ public:
     PDFMeasureKind kind = PDFMeasureKind::Distance;
     std::vector<QPointF> points;            ///< Normalized points (PDFMeasureGeometry::normalizePoints) in the default user space of the page
     std::optional<PDFMeasureScale> scale;   ///< The scale chosen for it; std::nullopt = 1:1. A viewport of the page with a measure wins (12.9.2).
+    PDFReal leaderLine = 0.0;               ///< The distance of the dimension line from the points
 };
 
 class PDF4QTLIBCORESHARED_EXPORT PDFDocumentToolMeasure : public PDFDocumentTool

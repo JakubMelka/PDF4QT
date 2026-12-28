@@ -130,6 +130,7 @@ public:
     PDFInteger pageIndex = -1;
     PDFMeasureKind kind = PDFMeasureKind::Distance;
     std::vector<QPointF> points;    ///< Normalized points in the space of the page
+    std::vector<QLineF> leaderLines;    ///< Leader lines in the space of the page
     QString text;                   ///< The label
     bool isSelected = false;        ///< The row of the list is selected (FM-28): the shape is outlined
     bool isAnnotation = false;      ///< An annotation of the document: only its selection is drawn
@@ -202,6 +203,16 @@ public:
 
     /// The scale and the units of the label of the drawn measurement
     void setMeasureSettings(const PDFMeasureScale& scale, const PDFMeasureDisplayUnits& units);
+
+    /// After the two points of a distance a third click places the dimension line beside them (with leader
+    /// lines); a double click on the second point, Enter or a click near to the points measures directly
+    void setPlacementEnabled(bool isEnabled) { m_isPlacementEnabled = isEnabled; }
+    bool isPlacing() const;
+    void placeLine(const QPointF& pagePoint);
+    PDFReal getPickedLeaderLine() const { return m_pickedLeaderLine; }
+
+    /// The distance from the points, in which a click measures directly (pixels, scaled by the DPI)
+    static constexpr int DIRECT_DISTANCE = 8;
 
     /// The measurements drawn over the pages (temporary ones) and the selections
     void setShapes(std::vector<PDFAppMeasureShape> shapes);
@@ -362,7 +373,14 @@ private:
         PDFInteger pageIndex = -1;
         PDFMeasureKind kind = PDFMeasureKind::Distance;
         std::vector<QPointF> points;
+        PDFReal leaderLine = 0.0;
     };
+
+    /// The leader line for a place of the page, zero near to the points
+    PDFReal getLeaderLineAt(const QPointF& pagePoint) const;
+    bool m_isPlacementEnabled = false;
+    PDFReal m_leaderLine = 0.0;
+    PDFReal m_pickedLeaderLine = 0.0;
 
     void updateCanvas();
     void buildSnapData();
