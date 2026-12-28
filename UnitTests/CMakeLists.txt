@@ -702,6 +702,23 @@ set_target_properties(UnitTestsPageDrawing PROPERTIES
 add_test(UnitTestsPageDrawing "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsPageDrawing")
 set_tests_properties(UnitTestsPageDrawing PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+# The paint engine of Blend2D used by a QPainter (pdfblpainter.*: BlendPaintEngine) and the helpers of the painters, the thin
+# shapes and the dashes above all (pdfpainterutils.*: PainterUtils)
+foreach(PDF4QT_PAINTER_TEST IN ITEMS BlendPaintEngine PainterUtils)
+    string(TOLOWER ${PDF4QT_PAINTER_TEST} PDF4QT_PAINTER_TEST_FILE)
+    add_executable(UnitTests${PDF4QT_PAINTER_TEST} tst_${PDF4QT_PAINTER_TEST_FILE}test.cpp)
+    target_link_libraries(UnitTests${PDF4QT_PAINTER_TEST} PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTests${PDF4QT_PAINTER_TEST} REUSE_FROM UnitTestsPchCore)
+    set_target_properties(UnitTests${PDF4QT_PAINTER_TEST} PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTests${PDF4QT_PAINTER_TEST} "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTests${PDF4QT_PAINTER_TEST}")
+    set_tests_properties(UnitTests${PDF4QT_PAINTER_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endforeach()
+
 add_executable(UnitTestsMeasure
 	tst_measuretest.cpp
 )

@@ -79,7 +79,7 @@ public:
         {
             path->moveTo(element.x, element.y);
         }
-        else if (element.isCurveTo() && *index + 2 < source.elementCount())
+        else if (element.isCurveTo())
         {
             const QPainterPath::Element control = source.elementAt(*index + 1);
             const QPainterPath::Element end = source.elementAt(*index + 2);
@@ -92,7 +92,8 @@ public:
         }
     }
 
-    /// Extents of a subpath along its longest segment (u) and perpendicularly to it (n)
+    /// Extents of a subpath along its longest segment (u) and perpendicularly to it (n). They are infinite, when the
+    /// subpath is too large to be computed.
     struct Extents
     {
         QPointF u = QPointF(1.0, 0.0);
@@ -160,6 +161,12 @@ public:
                 extents.u = segment;
             }
         }
+        if (!std::isfinite(longestLength))
+        {
+            extents.maxU = std::numeric_limits<PDFReal>::infinity();
+            extents.maxN = std::numeric_limits<PDFReal>::infinity();
+            return extents;
+        }
         if (longestLength > 0.0)
         {
             extents.u /= std::sqrt(longestLength);
@@ -218,26 +225,23 @@ PDFDeviceGeometryHelper::Dashes PDFDeviceGeometryHelper::getDashes(const QPen& p
         return dashes;
     }
 
+    // The pattern of a pen has always an even number of items
     const PDFReal unit = pen.widthF() > 0.0 ? pen.widthF() : 1.0;
     const QList<qreal> pattern = pen.dashPattern();
-    dashes.lengths.reserve(pattern.size() + 1);
+    dashes.lengths.reserve(pattern.size());
     for (const qreal length : pattern)
     {
         dashes.lengths.push_back(length > 0.0 ? length * unit : 0.0);
     }
-    if (dashes.lengths.size() % 2 == 1)
-    {
-        dashes.lengths.insert(dashes.lengths.end(), dashes.lengths.begin(), dashes.lengths.end());
-    }
 
     dashes.patternLength = std::accumulate(dashes.lengths.cbegin(), dashes.lengths.cend(), PDFReal(0.0));
-    if (!(dashes.patternLength > 0.0) || !std::isfinite(dashes.patternLength))
+    if (!(dashes.patternLength > 0.0))
     {
         // ISO 32000-2, 8.4.3.6: the lengths shall not be all zero
         return Dashes();
     }
 
-    // The array has an even number of items, so its period is its length. A negative phase is moved by the
+    // The period of the pattern is its length. A negative phase is moved by the
     // multiples of the period (8.4.3.6).
     dashes.phase = std::fmod(pen.dashOffset() * unit, dashes.patternLength);
     if (dashes.phase < 0.0)
@@ -309,7 +313,7 @@ void PDFDeviceGeometryHelper::divide(const Points& points, bool isClosed, const 
     // Position in the pattern at the beginning of the line
     size_t index = 0;
     PDFReal remaining = dashes.phase;
-    while (remaining >= dashes.lengths[index] && (remaining > 0.0 || dashes.lengths[index] == 0.0))
+    while (remaining >= dashes.lengths[index])
     {
         // A dash of zero length at the very beginning belongs to the line
         if (remaining == 0.0 && index % 2 == 0)
@@ -332,7 +336,7 @@ void PDFDeviceGeometryHelper::divide(const Points& points, bool isClosed, const 
 
     auto finishDash = [&](const QPointF& direction)
     {
-        if (dash.size() < 2 || std::all_of(dash.cbegin(), dash.cend(), [&dash](const QPointF& point) { return point == dash.front(); }))
+        if (std::all_of(dash.cbegin(), dash.cend(), [&dash](const QPointF& point) { return point == dash.front(); }))
         {
             if (!(pointDashLength > 0.0))
             {
@@ -364,8 +368,9 @@ void PDFDeviceGeometryHelper::divide(const Points& points, bool isClosed, const 
         const QPointF start = points[i];
         const QPointF segment = points[i + 1] - start;
         const PDFReal length = std::hypot(segment.x(), segment.y());
-        if (!(length > 0.0))
+        if (!(length > 0.0) || !std::isfinite(length))
         {
+            // The points are at one place, or a curve of a hostile document overflows in the space of its division
             continue;
         }
 
@@ -525,11 +530,9 @@ PDFDeviceGeometry::Stroke PDFDeviceGeometry::getStroke(const QPainterPath& path,
     const PDFReal strokeWidth = stroke.pen.widthF();
     const PDFReal pointLength = strokeWidth * Helper::POINT_DASH_LENGTH;
 
-    // The curves are divided in the device, the lengths are measured in the user space
-    const QTransform flattenMatrix = QTransform::fromScale(Helper::CURVE_PRECISION, Helper::CURVE_PRECISION);
-    const QTransform userToFlatten = m_matrix * flattenMatrix;
-    const bool canFlatten = userToFlatten.isInvertible();
-    const QTransform flattenToUser = canFlatten ? userToFlatten.inverted() : QTransform();
+    // The curves are divided in the scale of the device, the lengths are measured in the user space
+    const PDFReal flattenScale = Helper::CURVE_PRECISION * m_maximumScale;
+    const QTransform userToFlatten = QTransform::fromScale(flattenScale, flattenScale);
 
     auto addLine = [&stroke, &userToStroke](const std::vector<QPointF>& points, bool isClosed)
     {
@@ -574,7 +577,7 @@ PDFDeviceGeometry::Stroke PDFDeviceGeometry::getStroke(const QPainterPath& path,
         for (int i = subpath.begin; i < subpath.end; ++i)
         {
             const QPainterPath::Element element = path.elementAt(i);
-            if (element.isCurveTo() && i + 2 < subpath.end)
+            if (element.isCurveTo())
             {
                 hasCurve = true;
                 line.cubicTo(element.x, element.y, path.elementAt(i + 1).x, path.elementAt(i + 1).y, path.elementAt(i + 2).x, path.elementAt(i + 2).y);
@@ -598,23 +601,16 @@ PDFDeviceGeometry::Stroke PDFDeviceGeometry::getStroke(const QPainterPath& path,
             continue;
         }
 
-        if (hasCurve && canFlatten)
+        if (hasCurve)
         {
             points.clear();
             for (const QPolygonF& polygon : line.toSubpathPolygons(userToFlatten))
             {
                 for (const QPointF& point : polygon)
                 {
-                    points.push_back(flattenToUser.map(point));
+                    points.push_back(point / flattenScale);
                 }
             }
-        }
-
-        if (points.size() < 2)
-        {
-            // The curve is smaller than the precision of its division
-            stroke.path.addPath(stroke.isUserSpace ? line : userToStroke.map(line));
-            continue;
         }
 
         // The length of the dash, which stands for a point, in the user space (the butt caps of a point have no area)
@@ -633,7 +629,7 @@ PDFDeviceGeometry::Stroke PDFDeviceGeometry::getStroke(const QPainterPath& path,
 QPainterPath PDFDeviceGeometry::getStrokeOutline(const QPainterPath& path, const QPen& pen) const
 {
     const Stroke stroke = getStroke(path, pen);
-    if (stroke.pen.style() == Qt::NoPen || stroke.path.isEmpty() || !m_matrix.isInvertible())
+    if (stroke.path.isEmpty() || !m_matrix.isInvertible())
     {
         return QPainterPath();
     }
@@ -709,7 +705,7 @@ PDFDeviceGeometry::Fill PDFDeviceGeometry::getFill(const QPainterPath& path, PDF
 
         const Helper::Extents extents = Helper::getExtents(points);
         const PDFReal width = extents.maxN - extents.minN;
-        if (!(width < m_minimumWidth) || !std::isfinite(extents.maxU - extents.minU))
+        if (!(width < m_minimumWidth))
         {
             continue;
         }
@@ -1023,47 +1019,36 @@ void PDFPainterHelper::intersectClip(QPainter* painter, const QPainterPath& path
     constexpr PDFReal MAXIMUM_THIN_WIDTH = 2.0;
     const QPaintEngine* paintEngine = painter->paintEngine();
     const int elementCount = path.elementCount();
-    if (isAntialiased && elementCount >= 4 && elementCount <= 5 && paintEngine && paintEngine->type() == QPaintEngine::Raster)
+    if (isAntialiased && elementCount >= 4 && elementCount <= 5 && paintEngine->type() == QPaintEngine::Raster)
     {
         const QTransform deviceTransform = painter->deviceTransform();
         QRectF rectangle = deviceTransform.mapRect(path.controlPointRect());
         if (qMin(rectangle.width(), rectangle.height()) < MAXIMUM_THIN_WIDTH && deviceTransform.isInvertible() && isRectangle(deviceTransform.map(path), &rectangle, 1e-6))
         {
-            // The rectangle is a quarter of a pixel shorter, so its first pixel has another coverage than the others. One more
-            // point is on its longer side.
-            const bool isHorizontal = rectangle.width() >= rectangle.height();
-            const PDFReal length = isHorizontal ? rectangle.width() : rectangle.height();
-            const PDFReal shift = qMin(PDFReal(0.25), 0.25 * length);
-            QPointF middle;
-            if (isHorizontal)
+            // One pixel beside the rectangle gets a coverage of two steps of 255, so the rows are not the same. It must be a pixel
+            // of the device, the others are not a part of the clip.
+            const QPaintDevice* device = painter->device();
+            const QRect deviceRect(0, 0, qRound(device->width() * device->devicePixelRatio()), qRound(device->height() * device->devicePixelRatio()));
+            const QRect pixels = rectangle.toAlignedRect().intersected(deviceRect);
+            QPoint pixel = pixels.topLeft();
+            if (pixels.left() > 0)
             {
-                rectangle.setLeft(rectangle.left() + shift);
-                middle = QPointF(rectangle.center().x(), rectangle.top());
+                pixel.rx() = pixels.left() - 1;
+            }
+            else if (pixels.right() < deviceRect.right())
+            {
+                pixel.rx() = pixels.right() + 1;
             }
             else
             {
-                rectangle.setTop(rectangle.top() + shift);
-                middle = QPointF(rectangle.right(), rectangle.center().y());
+                pixel.ry() = pixels.top() > 0 ? pixels.top() - 1 : pixels.bottom() + 1;
             }
-
-            QPolygonF polygon;
-            polygon << rectangle.topLeft();
-            if (isHorizontal)
-            {
-                polygon << middle;
-            }
-            polygon << rectangle.topRight();
-            if (!isHorizontal)
-            {
-                polygon << middle;
-            }
-            polygon << rectangle.bottomRight() << rectangle.bottomLeft() << rectangle.topLeft();
 
             QPainterPath thinPath;
-            thinPath.setFillRule(path.fillRule());
-            thinPath.addPolygon(deviceTransform.inverted().map(polygon));
-            thinPath.closeSubpath();
-            painter->setClipPath(thinPath, Qt::IntersectClip);
+            thinPath.setFillRule(Qt::WindingFill);
+            thinPath.addRect(rectangle);
+            thinPath.addRect(QRectF(pixel.x() + 0.5, pixel.y() + 0.5, 0.125, 0.0625));
+            painter->setClipPath(deviceTransform.inverted().map(thinPath), Qt::IntersectClip);
             return;
         }
     }
@@ -1128,7 +1113,7 @@ void PDFPainterHelper::drawPath(QPainter* painter, const QPainterPath& path, con
         painter->drawPath(fill.path);
     }
 
-    if (isStroked && !stroke.path.isEmpty() && stroke.pen.style() != Qt::NoPen)
+    if (!stroke.path.isEmpty())
     {
         painter->setPen(stroke.pen);
         painter->setBrush(Qt::NoBrush);

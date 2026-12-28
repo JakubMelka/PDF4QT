@@ -26,7 +26,6 @@
 #include "pdfpathboolean.h"
 
 #include <QThread>
-#include <QRawFont>
 #include <QPainterPath>
 #include <QPaintEngine>
 #include <QPainterPathStroker>
@@ -63,19 +62,6 @@ decltype(auto) assign_stops(T& obj, Args&&... args)
     else
     {
         return obj.assignStops(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) blit_image(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.blit_image(args...); })
-    {
-        return obj.blit_image(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.blitImage(std::forward<Args>(args)...);
     }
 }
 
@@ -128,19 +114,6 @@ decltype(auto) cubic_to(T& obj, Args&&... args)
     else
     {
         return obj.cubicTo(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) fill_ellipse(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.fill_ellipse(args...); })
-    {
-        return obj.fill_ellipse(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.fillEllipse(std::forward<Args>(args)...);
     }
 }
 
@@ -245,19 +218,6 @@ decltype(auto) set_comp_op(T& obj, Args&&... args)
     else
     {
         return obj.setCompOp(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) set_fill_alpha(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.set_fill_alpha(args...); })
-    {
-        return obj.set_fill_alpha(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.setFillAlpha(std::forward<Args>(args)...);
     }
 }
 
@@ -525,7 +485,7 @@ public:
         /// Pixels, outside of which is the mask zero
         const QRect& getBounds() const { return m_bounds; }
 
-        /// Computes the coverage of the rectangle (a part of the bounds)
+        /// Computes the coverage of the rectangle (a part of the bounds, not empty)
         void prepare(const QRect& rect);
 
         /// Returns the coverage of the row from the pixel x. The pixel must be prepared.
@@ -657,8 +617,6 @@ private:
     /// Get BL matrix from transformation
     static BLMatrix2D getBLMatrix(QTransform transform);
 
-    static BLPoint getBLPoint(const QPointF& point);
-
     /// Get BL rect from regular rect
     static BLRectI getBLRect(QRect rect);
 
@@ -684,7 +642,7 @@ private:
     static constexpr qreal MAXIMUM_DASH_COUNT = 100000.0;
 
     /// The current pen is dashed
-    bool isStrokeDashed() const { return m_currentPen.style() > Qt::SolidLine && m_currentPen.style() <= Qt::CustomDashLine; }
+    bool isStrokeDashed() const { return m_currentPen.style() > Qt::SolidLine; }
 
     /// The current pen is stroked by its outline (strokeDashedPath): a dashed pen, or a
     /// cosmetic pen - the stroker of Blend2D draws nothing for the width 0 and it would
@@ -708,14 +666,11 @@ private:
     /// Releases the image held by the Blend2D image \sa createSharedBLImage
     static void BL_CDECL destroySharedBLImage(void* impl, void* externalData, void* userData) noexcept;
 
-    void drawPathImpl(const QPainterPath& path, bool enableStroke, bool enableFill);
+    void drawPathImpl(const QPainterPath& path, bool enableFill);
 
     void setFillRule(Qt::FillRule fillRule);
-    void updateFont(QFont newFont);
     void setPathFillMode(PolygonDrawMode mode, QPainterPath& path);
-    void updateClipping(std::optional<QRegion> clipRegion,
-                        std::optional<QPainterPath> clipPath,
-                        Qt::ClipOperation clipOperation);
+    void updateClipping(const QPainterPath& sourcePath, Qt::ClipOperation clipOperation);
 
     bool isStrokeActive() const { return m_currentPen.style() != Qt::NoPen; }
     bool isFillActive() const { return m_currentBrush.style() != Qt::NoBrush; }
@@ -758,7 +713,6 @@ private:
 
     QPen m_currentPen;
     QBrush m_currentBrush;
-    QFont m_currentFont;
     QTransform m_currentTransform;
 
     std::optional<BLContext> m_blMaskContext;   ///< Synchronous context for the objects under a mask, it is created, when it is needed
@@ -901,7 +855,6 @@ bool PDFBLPaintEngine::begin(QPaintDevice*)
 
         setBLPen(m_blContext.value(), m_currentPen);
         setBLBrush(m_blContext.value(), m_currentBrush);
-        updateFont(QFont());
         return true;
     }
     else
@@ -937,21 +890,6 @@ bool PDFBLPaintEngine::end()
     return true;
 }
 
-void PDFBLPaintEngine::updateFont(QFont newFont)
-{
-    m_currentFont = newFont;
-    m_currentFont.setHintingPreference(QFont::PreferNoHinting);
-
-    PDFReal pixelSize = m_currentFont.pixelSize();
-    if (pixelSize == -1)
-    {
-        PDFReal pointSizeF = m_currentFont.pointSizeF();
-        PDFReal dpi = m_qtOffscreenBuffer.logicalDpiY();
-        pixelSize = pointSizeF / 72 * dpi;
-        m_currentFont.setPixelSize(pixelSize);
-    }
-}
-
 void PDFBLPaintEngine::updateState(const QPaintEngineState& updatedState)
 {
     if (updatedState.state().testFlag(QPaintEngine::DirtyPen))
@@ -984,37 +922,26 @@ void PDFBLPaintEngine::updateState(const QPaintEngineState& updatedState)
         blcompat::set_transform(*m_context, getBLMatrix(updatedState.transform()));
     }
 
-    if (updatedState.state().testFlag(QPaintEngine::DirtyFont))
-    {
-        updateFont(updatedState.font());
-    }
-
     if (updatedState.state().testFlag(QPaintEngine::DirtyClipEnabled))
     {
         m_currentIsClipEnabled = updatedState.isClipEnabled();
     }
 
-    if (updatedState.state().testFlag(QPaintEngine::DirtyHints))
-    {
-        // Do nothing
-    }
-
     if (updatedState.state().testAnyFlags(QPaintEngine::DirtyClipPath | QPaintEngine::DirtyClipRegion))
     {
-        std::optional<QRegion> clipRegion;
-        std::optional<QPainterPath> clipPath;
-
-        if (updatedState.state().testFlag(QPaintEngine::DirtyClipRegion))
-        {
-            clipRegion = updatedState.clipRegion();
-        }
-
+        // The path of the clip keeps its fill rule
+        QPainterPath clipPath;
         if (updatedState.state().testFlag(QPaintEngine::DirtyClipPath))
         {
             clipPath = updatedState.clipPath();
         }
+        else
+        {
+            clipPath.setFillRule(Qt::WindingFill);
+            clipPath.addRegion(updatedState.clipRegion());
+        }
 
-        updateClipping(std::move(clipRegion), std::move(clipPath), updatedState.clipOperation());
+        updateClipping(clipPath, updatedState.clipOperation());
     }
 }
 
@@ -1146,25 +1073,25 @@ void PDFBLPaintEngine::drawEllipse(const QRectF& r)
 {
     QPainterPath path;
     path.addEllipse(r);
-    drawPathImpl(path, true, true);
+    drawPathImpl(path, true);
 }
 
 void PDFBLPaintEngine::drawEllipse(const QRect& r)
 {
     QPainterPath path;
     path.addEllipse(r);
-    drawPathImpl(path, true, true);
+    drawPathImpl(path, true);
 }
 
 void PDFBLPaintEngine::drawPath(const QPainterPath& path)
 {
-    drawPathImpl(path, true, true);
+    drawPathImpl(path, true);
 }
 
-void PDFBLPaintEngine::drawPathImpl(const QPainterPath& path, bool enableStroke, bool enableFill)
+void PDFBLPaintEngine::drawPathImpl(const QPainterPath& path, bool enableFill)
 {
     const bool isFilled = isFillActive() && enableFill;
-    const bool isStroked = isStrokeActive() && enableStroke;
+    const bool isStroked = isStrokeActive();
     if ((!isFilled && !isStroked) || path.isEmpty())
     {
         return;
@@ -1198,38 +1125,49 @@ void PDFBLPaintEngine::drawPathImpl(const QPainterPath& path, bool enableStroke,
 
 void PDFBLPaintEngine::drawPoints(const QPointF* points, int pointCount)
 {
+    if (!isStrokeActive())
+    {
+        return;
+    }
+
+    // A point is a circle, or a square for the other caps, of the size of the pen. A cosmetic pen has its size in the
+    // pixels, at least one (QPainter draws the points so).
+    const bool isCosmetic = m_currentPen.isCosmetic();
+    const qreal width = isCosmetic ? qMax(m_currentPen.widthF(), qreal(1.0)) : m_currentPen.widthF();
     for (int i = 0; i < pointCount; ++i)
     {
-        const QPointF c(points[i]);
-        if (!prepareClipping(getDeviceRect(QRectF(c, QSizeF(0.0, 0.0)), true)))
+        if (!prepareClipping(getDeviceRect(QRectF(points[i], QSizeF(0.0, 0.0)), true)))
         {
             continue;
         }
 
+        const QPointF center = isCosmetic ? m_currentTransform.map(points[i]) : points[i];
+        const QRectF rect(center.x() - 0.5 * width, center.y() - 0.5 * width, width, width);
+        QPainterPath path;
+        if (m_currentPen.capStyle() == Qt::RoundCap)
+        {
+            path.addEllipse(rect);
+        }
+        else
+        {
+            path.addRect(rect);
+        }
+
         m_context->save();
+        if (isCosmetic)
+        {
+            blcompat::reset_transform(*m_context);
+        }
         blcompat::set_fill_style(*m_context, BLRgba32(m_currentPen.color().rgba()));
-        BLEllipse blEllipse(c.x(), c.y(), m_currentPen.widthF() * 0.5, m_currentPen.widthF() * 0.5);
-        blcompat::fill_ellipse(*m_context, blEllipse);
+        blcompat::fill_path(*m_context, getBLPath(path));
         m_context->restore();
     }
 }
 
 void PDFBLPaintEngine::drawPoints(const QPoint* points, int pointCount)
 {
-    for (int i = 0; i < pointCount; ++i)
-    {
-        const QPointF c(points[i]);
-        if (!prepareClipping(getDeviceRect(QRectF(c, QSizeF(0.0, 0.0)), true)))
-        {
-            continue;
-        }
-
-        m_context->save();
-        blcompat::set_fill_style(*m_context, BLRgba32(m_currentPen.color().rgba()));
-        BLEllipse blEllipse(c.x(), c.y(), m_currentPen.widthF() * 0.5, m_currentPen.widthF() * 0.5);
-        blcompat::fill_ellipse(*m_context, blEllipse);
-        m_context->restore();
-    }
+    const std::vector<QPointF> pointsF(points, points + pointCount);
+    drawPoints(pointsF.data(), pointCount);
 }
 
 void PDFBLPaintEngine::drawPolygon(const QPointF* points, int pointCount, PolygonDrawMode mode)
@@ -1246,7 +1184,7 @@ void PDFBLPaintEngine::drawPolygon(const QPointF* points, int pointCount, Polygo
 
     setPathFillMode(mode, path);
 
-    drawPathImpl(path, true, mode != QPaintEngine::PolylineMode);
+    drawPathImpl(path, mode != QPaintEngine::PolylineMode);
 }
 
 void PDFBLPaintEngine::drawPolygon(const QPoint* points, int pointCount, PolygonDrawMode mode)
@@ -1262,7 +1200,7 @@ void PDFBLPaintEngine::drawPolygon(const QPoint* points, int pointCount, Polygon
 
     setPathFillMode(mode, path);
 
-    drawPathImpl(path, true, mode != QPaintEngine::PolylineMode);
+    drawPathImpl(path, mode != QPaintEngine::PolylineMode);
 }
 
 void PDFBLPaintEngine::drawPixmap(const QRectF& r, const QPixmap& pm, const QRectF& sr)
@@ -1286,7 +1224,7 @@ void PDFBLPaintEngine::drawTiledPixmap(const QRectF& r, const QPixmap& pixmap, c
         image.convertTo(QImage::Format_ARGB32_Premultiplied);
     }
 
-    if (image.isNull() || !prepareClipping(getDeviceRect(r, false)))
+    if (!prepareClipping(getDeviceRect(r, false)))
     {
         return;
     }
@@ -1313,7 +1251,7 @@ void PDFBLPaintEngine::drawImage(const QRectF& r, const QImage& pm, const QRectF
 {
     Q_UNUSED(flags);
 
-    if (pm.isNull() || !prepareClipping(getDeviceRect(r, false)))
+    if (!prepareClipping(getDeviceRect(r, false)))
     {
         return;
     }
@@ -1325,15 +1263,11 @@ void PDFBLPaintEngine::drawImage(const QRectF& r, const QImage& pm, const QRectF
         image.convertTo(QImage::Format_ARGB32_Premultiplied);
     }
 
-    const QRect sourceRect(int(sr.x()), int(sr.y()), int(sr.width()), int(sr.height()));
+    // The pixels touched by the source rectangle, its edges can be inside of them
+    const QRect sourceRect = sr.toAlignedRect().intersected(image.rect());
     if (sourceRect != image.rect())
     {
         image = image.copy(sourceRect);
-    }
-
-    if (image.isNull())
-    {
-        return;
     }
 
     BLImage blDrawImage;
@@ -1347,8 +1281,10 @@ void PDFBLPaintEngine::drawImage(const QRectF& r, const QImage& pm, const QRectF
     // the JIT pipeline of Blend2D blits an image, which is not scaled, with a wrong offset
     // of its rows - the image is sheared and the source data can even be read out of their
     // bounds (crash). The pattern is fetched by another pipeline, which is correct.
+    const qreal scaleX = r.width() / sr.width();
+    const qreal scaleY = r.height() / sr.height();
     BLMatrix2D patternTransform;
-    patternTransform.reset(r.width() / image.width(), 0.0, 0.0, r.height() / image.height(), r.x(), r.y());
+    patternTransform.reset(scaleX, 0.0, 0.0, scaleY, r.x() + (sourceRect.x() - sr.x()) * scaleX, r.y() + (sourceRect.y() - sr.y()) * scaleY);
 
     BLPattern pattern;
     pattern.create(blDrawImage, BL_EXTEND_MODE_PAD, patternTransform);
@@ -1377,11 +1313,6 @@ BLMatrix2D PDFBLPaintEngine::getBLMatrix(QTransform transform)
     return matrix;
 }
 
-BLPoint PDFBLPaintEngine::getBLPoint(const QPointF& point)
-{
-    return BLPoint(point.x(), point.y());
-}
-
 BLRectI PDFBLPaintEngine::getBLRect(QRect rect)
 {
     return BLRectI(rect.x(), rect.y(), rect.width(), rect.height());
@@ -1396,35 +1327,26 @@ BLPath PDFBLPaintEngine::getBLPath(const QPainterPath& path)
 {
     BLPath blPath;
 
-    int elementCount = path.elementCount();
+    const int elementCount = path.elementCount();
     int subpathStart = 0;
-    for (int i = 0; i < elementCount; ++i) {
-        const QPainterPath::Element& element = path.elementAt(i);
-
-        switch (element.type)
+    for (int i = 0; i < elementCount; ++i)
+    {
+        const QPainterPath::Element element = path.elementAt(i);
+        if (element.isMoveTo())
         {
-        case QPainterPath::MoveToElement:
             blcompat::move_to(blPath, element.x, element.y);
             subpathStart = i;
-            break;
-
-        case QPainterPath::LineToElement:
+        }
+        else if (element.isLineTo())
+        {
             blcompat::line_to(blPath, element.x, element.y);
-            break;
-
-        case QPainterPath::CurveToElement:
-            if (i + 2 < elementCount)
-            {
-                const QPainterPath::Element& ctrlPoint1 = path.elementAt(i++);
-                const QPainterPath::Element& ctrlPoint2 = path.elementAt(i++);
-                const QPainterPath::Element& endPoint = path.elementAt(i);
-                blcompat::cubic_to(blPath, ctrlPoint1.x, ctrlPoint1.y, ctrlPoint2.x, ctrlPoint2.y, endPoint.x, endPoint.y);
-            }
-            break;
-
-        case QPainterPath::CurveToDataElement:
-            Q_ASSERT(false);
-            break;
+        }
+        else
+        {
+            // A curve has always three elements
+            const QPainterPath::Element controlPoint = path.elementAt(++i);
+            const QPainterPath::Element endPoint = path.elementAt(++i);
+            blcompat::cubic_to(blPath, element.x, element.y, controlPoint.x, controlPoint.y, endPoint.x, endPoint.y);
         }
 
         // QPainterPath closes a subpath by a segment to its first point. A stroke has a join there, not two caps
@@ -1514,9 +1436,9 @@ void PDFBLPaintEngine::strokeDashedPath(const QPainterPath& path)
     }
 
     // A solid cosmetic pen (the hairlines of CAD drawings) is stroked natively in the
-    // device space - its outline by QPainterPathStroker would cost much more
-    const qreal dashCount = isDashed && patternLength > 0.0 ? strokedPath.length() / patternLength * qreal(patternSize / 2) : 0.0;
-    if (!isDashed || !qIsFinite(dashCount) || dashCount > MAXIMUM_DASH_COUNT)
+    // device space - its outline by QPainterPathStroker would cost much more. A pattern
+    // of zero length has an infinite number of dashes.
+    if (!isDashed || !(strokedPath.length() / patternLength * qreal(patternSize / 2) <= MAXIMUM_DASH_COUNT))
     {
         if (isCosmetic)
         {
@@ -1557,7 +1479,7 @@ void PDFBLPaintEngine::strokeDashedPath(const QPainterPath& path)
 
 void PDFBLPaintEngine::setBLBrush(BLContext& context, const QBrush& brush)
 {
-    auto setGradientStops = [](BLGradient& blGradient, const auto& qGradient)
+    auto setGradientStops = [](BLGradient& blGradient, const QGradient& qGradient)
     {
         QVector<BLGradientStop> stops;
         for (const auto& stop : qGradient.stops())
@@ -1579,42 +1501,34 @@ void PDFBLPaintEngine::setBLBrush(BLContext& context, const QBrush& brush)
         }
         case Qt::LinearGradientPattern:
         {
-            const QGradient* gradient = brush.gradient();
-            if (gradient && gradient->type() == QGradient::LinearGradient)
-            {
-                const QLinearGradient* linearGradient = static_cast<const QLinearGradient*>(gradient);
-                BLLinearGradientValues blLinearGradient{};
-                blLinearGradient.x0 = linearGradient->start().x();
-                blLinearGradient.y0 = linearGradient->start().y();
-                blLinearGradient.x1 = linearGradient->finalStop().x();
-                blLinearGradient.y1 = linearGradient->finalStop().y();
-                BLGradient blGradient(blLinearGradient);
-                setGradientStops(blGradient, *gradient);
-                blcompat::set_fill_style(context, blGradient);
-            }
+            const QLinearGradient* linearGradient = static_cast<const QLinearGradient*>(brush.gradient());
+            BLLinearGradientValues blLinearGradient{};
+            blLinearGradient.x0 = linearGradient->start().x();
+            blLinearGradient.y0 = linearGradient->start().y();
+            blLinearGradient.x1 = linearGradient->finalStop().x();
+            blLinearGradient.y1 = linearGradient->finalStop().y();
+            BLGradient blGradient(blLinearGradient);
+            setGradientStops(blGradient, *linearGradient);
+            blcompat::set_fill_style(context, blGradient);
             break;
         }
         case Qt::RadialGradientPattern:
         {
-            const QGradient* gradient = brush.gradient();
-            if (gradient && gradient->type() == QGradient::RadialGradient)
-            {
-                const QRadialGradient* radialGradient = static_cast<const QRadialGradient*>(gradient);
-                // Value-initialized, so a field of a newer blend2d is never left
-                // uninitialized. Blend2D and Qt agree: t = 0 at the focal circle
-                // (x1, y1, r1 = focal point, focal radius), t = 1 at the center circle
-                // (x0, y0, r0 = center, radius).
-                BLRadialGradientValues blRadialGradientValues{};
-                blRadialGradientValues.x0 = radialGradient->center().x();
-                blRadialGradientValues.y0 = radialGradient->center().y();
-                blRadialGradientValues.x1 = radialGradient->focalPoint().x();
-                blRadialGradientValues.y1 = radialGradient->focalPoint().y();
-                blRadialGradientValues.r0 = radialGradient->radius();
-                blcompat::set_focal_radius(blRadialGradientValues, radialGradient->focalRadius());
-                BLGradient blGradient(blRadialGradientValues);
-                setGradientStops(blGradient, *gradient);
-                blcompat::set_fill_style(context, blGradient);
-            }
+            const QRadialGradient* radialGradient = static_cast<const QRadialGradient*>(brush.gradient());
+            // Value-initialized, so a field of a newer blend2d is never left
+            // uninitialized. Blend2D and Qt agree: t = 0 at the focal circle
+            // (x1, y1, r1 = focal point, focal radius), t = 1 at the center circle
+            // (x0, y0, r0 = center, radius).
+            BLRadialGradientValues blRadialGradientValues{};
+            blRadialGradientValues.x0 = radialGradient->center().x();
+            blRadialGradientValues.y0 = radialGradient->center().y();
+            blRadialGradientValues.x1 = radialGradient->focalPoint().x();
+            blRadialGradientValues.y1 = radialGradient->focalPoint().y();
+            blRadialGradientValues.r0 = radialGradient->radius();
+            blcompat::set_focal_radius(blRadialGradientValues, radialGradient->focalRadius());
+            BLGradient blGradient(blRadialGradientValues);
+            setGradientStops(blGradient, *radialGradient);
+            blcompat::set_fill_style(context, blGradient);
             break;
         }
     }
@@ -1624,8 +1538,6 @@ BLCompOp PDFBLPaintEngine::getBLCompOp(QPainter::CompositionMode mode)
 {
     switch (mode)
     {
-    case QPainter::CompositionMode_SourceOver:
-        return BL_COMP_OP_SRC_OVER;
     case QPainter::CompositionMode_DestinationOver:
         return BL_COMP_OP_DST_OVER;
     case QPainter::CompositionMode_Clear:
@@ -1673,10 +1585,9 @@ BLCompOp PDFBLPaintEngine::getBLCompOp(QPainter::CompositionMode mode)
     case QPainter::CompositionMode_Exclusion:
         return BL_COMP_OP_EXCLUSION;
     default:
-        break;
+        // Source over; QPainter refuses the raster operations, the engine does not have their feature
+        return BL_COMP_OP_SRC_OVER;
     }
-
-    return BL_COMP_OP_SRC_OVER;
 }
 
 bool PDFBLPaintEngine::createSharedBLImage(BLImage& blImage, const QImage& image)
@@ -1711,43 +1622,15 @@ void BL_CDECL PDFBLPaintEngine::destroySharedBLImage(void* impl, void* externalD
 
 void PDFBLPaintEngine::setPathFillMode(PolygonDrawMode mode, QPainterPath& path)
 {
-    switch (mode)
-    {
-    case QPaintEngine::OddEvenMode:
-        path.setFillRule(Qt::OddEvenFill);
-        break;
-    case QPaintEngine::WindingMode:
-        path.setFillRule(Qt::WindingFill);
-        break;
-    case QPaintEngine::ConvexMode:
-        path.setFillRule(Qt::OddEvenFill);
-        break;
-    case QPaintEngine::PolylineMode:
-        path.setFillRule(Qt::OddEvenFill);
-        break;
-    }
+    path.setFillRule(mode == QPaintEngine::WindingMode ? Qt::WindingFill : Qt::OddEvenFill);
 }
 
-void PDFBLPaintEngine::updateClipping(std::optional<QRegion> clipRegion,
-                                      std::optional<QPainterPath> clipPath,
-                                      Qt::ClipOperation clipOperation)
+void PDFBLPaintEngine::updateClipping(const QPainterPath& sourcePath, Qt::ClipOperation clipOperation)
 {
     if (clipOperation == Qt::NoClip)
     {
         m_clip.reset();
         return;
-    }
-
-    // The path of the clip keeps its fill rule
-    QPainterPath sourcePath;
-    if (clipPath)
-    {
-        sourcePath = qMove(*clipPath);
-    }
-    else if (clipRegion)
-    {
-        sourcePath.setFillRule(Qt::WindingFill);
-        sourcePath.addRegion(*clipRegion);
     }
 
     const PDFBLClip::NodePointer parent = clipOperation == Qt::IntersectClip ? m_clip : nullptr;
@@ -1883,13 +1766,9 @@ bool PDFBLPaintEngine::prepareClipping(const QRectF& deviceRect)
         // Pixels, which can be changed by the object
         QRect rect = clipRect.toAlignedRect().intersected(clip->mask->getBounds());
         const QRectF visibleRect = deviceRect.intersected(QRectF(rect));
-        if (std::isfinite(visibleRect.width()) && std::isfinite(visibleRect.height()) && std::isfinite(visibleRect.left()) && std::isfinite(visibleRect.top()))
+        if (std::isfinite(visibleRect.width()) && std::isfinite(visibleRect.height()))
         {
             rect = visibleRect.toAlignedRect().intersected(rect);
-        }
-        if (rect.isEmpty())
-        {
-            return false;
         }
 
         if (!m_activeMask)
@@ -2061,7 +1940,7 @@ void PDFBLPaintEngine::finishMask()
 
 void PDFBLClip::Mask::prepare(const QRect& rect)
 {
-    if (rect.isEmpty() || m_preparedRect.contains(rect))
+    if (m_preparedRect.contains(rect))
     {
         return;
     }
@@ -2115,24 +1994,7 @@ void PDFBLClip::Mask::prepare(const QRect& rect)
 
 void PDFBLPaintEngine::setFillRule(Qt::FillRule fillRule)
 {
-    BLFillRule blFillRule{};
-
-    switch (fillRule)
-    {
-    case Qt::OddEvenFill:
-        blFillRule = BL_FILL_RULE_EVEN_ODD;
-        break;
-
-    case Qt::WindingFill:
-        blFillRule = BL_FILL_RULE_NON_ZERO;
-        break;
-
-    default:
-        Q_ASSERT(false);
-        break;
-    }
-
-    blcompat::set_fill_rule(*m_context, blFillRule);
+    blcompat::set_fill_rule(*m_context, fillRule == Qt::WindingFill ? BL_FILL_RULE_NON_ZERO : BL_FILL_RULE_EVEN_ODD);
 }
 
 }   // namespace pdf
