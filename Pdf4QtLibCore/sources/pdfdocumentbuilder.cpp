@@ -4019,6 +4019,9 @@ PDFObjectReference PDFDocumentBuilder::createAnnotationHighlight(PDFObjectRefere
     objectBuilder.beginDictionaryItem("P");
     objectBuilder << page;
     objectBuilder.endDictionaryItem();
+    objectBuilder.beginDictionaryItem("F");
+    objectBuilder << 4;
+    objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("M");
     objectBuilder << WrapCurrentDateTime();
     objectBuilder.endDictionaryItem();
@@ -4083,6 +4086,9 @@ PDFObjectReference PDFDocumentBuilder::createAnnotationHighlight(PDFObjectRefere
     objectBuilder.beginDictionaryItem("P");
     objectBuilder << page;
     objectBuilder.endDictionaryItem();
+    objectBuilder.beginDictionaryItem("F");
+    objectBuilder << 4;
+    objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("CreationDate");
     objectBuilder << WrapCurrentDateTime();
     objectBuilder.endDictionaryItem();
@@ -4131,6 +4137,9 @@ PDFObjectReference PDFDocumentBuilder::createAnnotationHighlight(PDFObjectRefere
     objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("P");
     objectBuilder << page;
+    objectBuilder.endDictionaryItem();
+    objectBuilder.beginDictionaryItem("F");
+    objectBuilder << 4;
     objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("CreationDate");
     objectBuilder << WrapCurrentDateTime();
@@ -4912,6 +4921,9 @@ PDFObjectReference PDFDocumentBuilder::createAnnotationSquiggly(PDFObjectReferen
     objectBuilder.beginDictionaryItem("P");
     objectBuilder << page;
     objectBuilder.endDictionaryItem();
+    objectBuilder.beginDictionaryItem("F");
+    objectBuilder << 4;
+    objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("CreationDate");
     objectBuilder << WrapCurrentDateTime();
     objectBuilder.endDictionaryItem();
@@ -4957,6 +4969,9 @@ PDFObjectReference PDFDocumentBuilder::createAnnotationSquiggly(PDFObjectReferen
     objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("P");
     objectBuilder << page;
+    objectBuilder.endDictionaryItem();
+    objectBuilder.beginDictionaryItem("F");
+    objectBuilder << 4;
     objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("CreationDate");
     objectBuilder << WrapCurrentDateTime();
@@ -5004,6 +5019,9 @@ PDFObjectReference PDFDocumentBuilder::createAnnotationSquiggly(PDFObjectReferen
     objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("P");
     objectBuilder << page;
+    objectBuilder.endDictionaryItem();
+    objectBuilder.beginDictionaryItem("F");
+    objectBuilder << 4;
     objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("M");
     objectBuilder << WrapCurrentDateTime();
@@ -5125,6 +5143,9 @@ PDFObjectReference PDFDocumentBuilder::createAnnotationStrikeout(PDFObjectRefere
     objectBuilder.beginDictionaryItem("P");
     objectBuilder << page;
     objectBuilder.endDictionaryItem();
+    objectBuilder.beginDictionaryItem("F");
+    objectBuilder << 4;
+    objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("M");
     objectBuilder << WrapCurrentDateTime();
     objectBuilder.endDictionaryItem();
@@ -5186,6 +5207,9 @@ PDFObjectReference PDFDocumentBuilder::createAnnotationStrikeout(PDFObjectRefere
     objectBuilder.beginDictionaryItem("P");
     objectBuilder << page;
     objectBuilder.endDictionaryItem();
+    objectBuilder.beginDictionaryItem("F");
+    objectBuilder << 4;
+    objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("CreationDate");
     objectBuilder << WrapCurrentDateTime();
     objectBuilder.endDictionaryItem();
@@ -5231,6 +5255,9 @@ PDFObjectReference PDFDocumentBuilder::createAnnotationStrikeout(PDFObjectRefere
     objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("P");
     objectBuilder << page;
+    objectBuilder.endDictionaryItem();
+    objectBuilder.beginDictionaryItem("F");
+    objectBuilder << 4;
     objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("CreationDate");
     objectBuilder << WrapCurrentDateTime();
@@ -5349,6 +5376,9 @@ PDFObjectReference PDFDocumentBuilder::createAnnotationUnderline(PDFObjectRefere
     objectBuilder.beginDictionaryItem("P");
     objectBuilder << page;
     objectBuilder.endDictionaryItem();
+    objectBuilder.beginDictionaryItem("F");
+    objectBuilder << 4;
+    objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("CreationDate");
     objectBuilder << WrapCurrentDateTime();
     objectBuilder.endDictionaryItem();
@@ -5394,6 +5424,9 @@ PDFObjectReference PDFDocumentBuilder::createAnnotationUnderline(PDFObjectRefere
     objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("P");
     objectBuilder << page;
+    objectBuilder.endDictionaryItem();
+    objectBuilder.beginDictionaryItem("F");
+    objectBuilder << 4;
     objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("CreationDate");
     objectBuilder << WrapCurrentDateTime();
@@ -5441,6 +5474,9 @@ PDFObjectReference PDFDocumentBuilder::createAnnotationUnderline(PDFObjectRefere
     objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("P");
     objectBuilder << page;
+    objectBuilder.endDictionaryItem();
+    objectBuilder.beginDictionaryItem("F");
+    objectBuilder << 4;
     objectBuilder.endDictionaryItem();
     objectBuilder.beginDictionaryItem("M");
     objectBuilder << WrapCurrentDateTime();

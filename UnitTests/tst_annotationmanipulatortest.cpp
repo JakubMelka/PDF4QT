@@ -42,6 +42,7 @@ class AnnotationManipulatorTest : public QObject
 
 private slots:
     void geometryKinds();
+    void textMarkupIsPrinted();
     void axisAlignment();
     void translateLineKeepsAppearance();
     void scaleLineRegeneratesAppearance();
@@ -338,6 +339,37 @@ void AnnotationManipulatorTest::geometryKinds()
     QVERIFY(PDFAnnotationManipulator::isTransformable(AnnotationType::Stamp));
     QVERIFY(PDFAnnotationManipulator::isTransformable(AnnotationType::Link));
     QVERIFY(!PDFAnnotationManipulator::isTransformable(AnnotationType::Widget));
+}
+
+void AnnotationManipulatorTest::textMarkupIsPrinted()
+{
+    // ISO 32000-2, Table 167: an annotation without the flag Print is never printed
+    PDFDocumentBuilder builder;
+    const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 400, 400));
+    const QRectF box(100, 100, 50, 20);
+    const QPolygonF points({ box.bottomLeft(), box.bottomRight(), box.topLeft(), box.topRight() });
+    const std::vector<PDFObjectReference> annotations = {
+        builder.createAnnotationHighlight(page, box, Qt::yellow),
+        builder.createAnnotationHighlight(page, points, Qt::yellow),
+        builder.createAnnotationHighlight(page, box, Qt::yellow, "Title", "Subject", "Contents"),
+        builder.createAnnotationUnderline(page, box, Qt::black),
+        builder.createAnnotationUnderline(page, points, Qt::black),
+        builder.createAnnotationUnderline(page, box, Qt::black, "Title", "Subject", "Contents"),
+        builder.createAnnotationSquiggly(page, box, Qt::red),
+        builder.createAnnotationSquiggly(page, points, Qt::red),
+        builder.createAnnotationSquiggly(page, box, Qt::red, "Title", "Subject", "Contents"),
+        builder.createAnnotationStrikeout(page, box, Qt::red),
+        builder.createAnnotationStrikeout(page, points, Qt::red),
+        builder.createAnnotationStrikeout(page, box, Qt::red, "Title", "Subject", "Contents")
+    };
+    const PDFDocument document = builder.build();
+
+    for (const PDFObjectReference& reference : annotations)
+    {
+        const PDFAnnotationPtr annotation = PDFAnnotation::parse(&document.getStorage(), reference);
+        QVERIFY(annotation);
+        QCOMPARE(annotation->getFlags(), PDFAnnotation::Flags(PDFAnnotation::Print));
+    }
 }
 
 void AnnotationManipulatorTest::axisAlignment()
