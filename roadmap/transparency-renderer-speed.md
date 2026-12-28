@@ -129,7 +129,7 @@ The first pass of the new design stays on the present code: `PDFPageContentProce
 | 44 | Odd dash array, `[10 20 30]` | 10 20 30 10 20 30 | 10 20 30 30 | Yes | `PDFLineDashPattern` repeats only the last item |
 | 45 | Dashed line of width 0 | Dashed | Solid | Yes | `createForQPen` divides by the width |
 | 46 | Round caps: a line of zero length, `m h S`, a dash of zero length (PR 4.4.2) | A dot | Nothing | Yes | Qt drops such segments. Dotted lines `[0 n]` with round caps are common |
-| 47 | Filled rectangle of zero height; lines and rectangles thinner than a pixel (PR 6.5.3: no shape ever disappears) | Visible | Nothing; almost white | Yes | A coverage of the area without a minimal width. Tables are often drawn this way |
+| 47 | Filled rectangle of zero height; lines and rectangles thinner than a pixel (PR 6.5.3: no shape ever disappears) | Visible: a stroke of the width 0 has 1 pixel, other thin shapes at least 0.1 pixel, a filled shape of zero area 0.25 pixel ([exact rule](../arch/rendering.md#lines-and-areas-in-pixels)) | Nothing; almost white | Yes | A coverage of the area without a minimal width. Tables are often drawn this way |
 | 48 | Clip by one point (`m W n`, `re` of zero size), form with a `/BBox` of zero size | Everything is clipped | Not clipped | Yes | `operatorClipWinding`, `operatorClipEvenOdd`, `processForm` skip such a path |
 | 49 | Path after a painting that failed, for example by a wrong pattern | The path is gone | It is added to the next path | Yes | `operatorPath...` clear the path only after a success |
 
@@ -491,7 +491,7 @@ One budget covers the scene, the buffers of the tiles, the decoded images and th
 
 ### 5.7 The parts
 
-- **Coverage:** an own scanline rasterizer that computes the coverage of the area of the pixel from the edges, for the nonzero and the even-odd rule. It has to give the same value for every division into tiles. A thin line is widened to one device pixel, so it never disappears.
+- **Coverage:** an own scanline rasterizer that computes the coverage of the area of the pixel from the edges, for the nonzero and the even-odd rule. It has to give the same value for every division into tiles. Thin shapes have the minimal widths of `PDFDeviceGeometry` ([arch/rendering.md](../arch/rendering.md#lines-and-areas-in-pixels)): one device pixel only for the line width 0, for the others 0.1 pixel, so they do not disappear and a dense table on a small page does not become black.
 - **Clip:** each node is first a rectangle test: the tile is outside, fully inside, or partly inside. Only the last case creates a mask, which stays valid for the following items with the same clip. How clips are combined is in [Intersection of shapes](#intersection-of-shapes). The clip in effect at the `Do` of a group is applied once to the whole group, not to each of its objects, so its smoothed edge is not doubled.
 - **Soft masks:** the scene of the mask is drawn only for the current tile and is kept for the following items of the tile. Outside of the group the value is constant. `/TR` is a table for smooth functions and an exact call for the others.
 - **Images:** decoded once in parts and shared, with a fast way for 8 bits without `/Decode`. A smaller output uses prepared reduced versions (averaging weighted by the alpha), the center of the pixel is sampled, and the mask has its own resolution. An affine image needs one computation per row and an increment, without accumulating the error. Colors are converted only for the parts that are drawn.
@@ -603,7 +603,7 @@ The result (*simple*, or the rectangles of the exact items) is stored with the c
 
 **A marked tile is drawn completely,** from the paper up, with the simple objects that lie in it. The pixels of the first pass cannot be its backdrop: they do not tell an empty place from a white object, they have 8 bits only and may be in another color space. Objects under a fully covering opaque one are skipped.
 
-**The boundary between the tiles must not be visible.** Both engines have to use the same widths of thin lines, conversion of colors, sampling of images and rounding. The step starts with the measurement of their difference on simple pages, along the edges of tiles above all. If it is visible, the first pass is drawn by the class *Opaque* of the new renderer in place of Blend2D and `QPainter`, and there is nothing to match.
+**The boundary between the tiles must not be visible.** Both engines have to use the same widths of thin lines (`PDFDeviceGeometry`), conversion of colors, sampling of images and rounding. The step starts with the measurement of their difference on simple pages, along the edges of tiles above all. If it is visible, the first pass is drawn by the class *Opaque* of the new renderer in place of Blend2D and `QPainter`, and there is nothing to match.
 
 **When most of the page is marked,** the whole page is drawn by the new renderer. The limit is measured; the first guess is one half of the visible tiles.
 
@@ -663,7 +663,7 @@ Independent small fixes, each with its own test that fails before it. The number
 - **17, 18:** nonseparable blend modes.
 - **29 to 37:** Blend2D and the alpha of the painters. The first pass depends on them, and the table in [5.9](#59-which-page-needs-this-renderer) is not true without them. For 30 to 32 there is one better solution: draw the clip as a mask of the tile or of the page, not by cutting each path.
 - **38, 39, 40, 42:** colors. For 38 the caller has to say what the numbers are: colors from the content are real values, only an image without `/Decode` has fractions.
-- **43 to 49:** lines and clips. The minimal width (47) has to be the same as in the new renderer.
+- **43 to 49:** lines and clips. The minimal widths (47) have to be the same as in the new renderer, both take them from `PDFDeviceGeometry`.
 - **50 to 54:** compute axial and radial shadings from the parameter in the space of the pattern, by one class for the mesh of the first pass and for the new renderer.
 - **41, 55:** a stencil mask with a pattern becomes a clip for the pattern; the cell starts with the graphics state of its parent content.
 - **5, 6:** the graphics state keeps the soft mask together with its matrix, and `Q` only returns to it.
@@ -769,7 +769,7 @@ Run only with an environment variable, as `documentBenchmark` of `UnitTestsTextL
 - **Target time** of a common page at 1000 and 4096 px. After step 1.
 - **Pages with `/CS` of the page group but without transparency:** by the specification their colors go through this space, today the view converts them directly. Recommended: directly, else every CMYK page would need the new renderer.
 - **Overprint in the page view:** simulate it always, if the speed in the [benchmark](#benchmark) stays close to Blend2D; else a setting (owner 2026-12-27). After step 11. Only tiles with another ink under the object are marked, so most documents should not be affected.
-- **Smoothing of edges:** PR 6.5.3 paints every touched pixel, the smoothed coverage does not. Recommended: smoothing everywhere, thin lines at least one pixel wide.
+- **Smoothing of edges:** PR 6.5.3 paints every touched pixel, the smoothed coverage does not. Decided: smoothing everywhere, with the minimal widths of [arch/rendering.md](../arch/rendering.md#lines-and-areas-in-pixels). One pixel for every line was tried and makes tables black at a small zoom.
 - **Luminosity of ICC-based soft masks** by the specification (Y of XYZ), or by the simple weights as today. Recommended: by the specification.
 - **Type 3 glyph with more objects** in a text knockout group: is the glyph one element, or is each of its objects? PR 5.2.7 speaks of glyphs. Recommended: the glyph is one element.
 - **The scene for the normal view:** whether `PDFRasterScene` should later replace `PDFPrecompiledPage`, so that a page with transparency is not read twice. After step 11.

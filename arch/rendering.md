@@ -16,12 +16,33 @@ Beside the hooks of single objects there are pairs of calls around compound ones
 
 - `performBeginFillAndStroke` / `performEndFillAndStroke`: the fill and the stroke of one operator (`B`, text modes 2 and 6), also with patterns, are one object.
 - `performBeginTilingPattern` / `performEndTilingPattern`: all cells of a tiling pattern are one group. Alpha, blend mode and soft mask of the painted object belong to this group (`PDFTilingPatternPainting`); a cell starts with the graphic state of the beginning of its parent content and with the initial parameters of the transparency.
-- `performClipping` gets a path in the user space. `W` clips after the painting operator that ends the path. A clip without an area is `performClipEverything`, the glyphs of a text object come once at its end by `performTextClipping`.
+- `performClipping` gets a path in the user space. `W` clips after the painting operator that ends the path. A clip without an area is `performClipEverything` (its default gives an empty path to `performClipping`), the glyphs of a text object come once at its end by `performTextClipping`.
 - The soft mask of the graphic state has its own matrix, that of the moment of `gs` (`PDFPageContentProcessorState::getSoftMaskMatrix`). Both are saved and restored together.
 
 ### Lines and areas in pixels
 
-`PDFDeviceGeometry` ([pdfpainterutils.h](../Pdf4QtLibCore/sources/pdfpainterutils.h)) holds the rule that no line or area is thinner than one pixel, and it creates the dashes and the points of zero length. Its comment states the rule exactly. Everything that draws the content of a page into pixels has to use it, so that the engines agree; `PDFPainterHelper::drawPath` does it for `QPainter`. Glyphs, clips, images and shadings have no minimal width. A device that keeps the vector graphics (a PDF writer, a printer) gets the paths as they are.
+A pixel is painted by the part of its area that a shape covers, so a thin line is pale. A shape that would be too pale to be seen is widened. The rule is in `PDFDeviceGeometry` ([pdfpainterutils.h](../Pdf4QtLibCore/sources/pdfpainterutils.h)), its class comment defines the terms:
+
+| Shape | Smallest width |
+| --- | --- |
+| Stroke of the line width 0 | 1 pixel (`HAIRLINE_WIDTH`) |
+| Other stroke: each axis of the ellipse of its pen | 0.1 pixel (`MINIMUM_WIDTH`) |
+| Stroke of an object that is also filled (`B`, text modes 2 and 6), in any color, not of the width 0 | none |
+| Filled subpath with an area | 0.1 pixel (`MINIMUM_WIDTH`) |
+| Filled subpath without an area (a rectangle of zero height, a line) | 0.25 pixel (`ZERO_AREA_WIDTH`) |
+| Glyph, clip, image, stencil mask, `sh` | none |
+
+An area painted by a pattern has the rule of its fill or stroke. The compiled page does not know its zoom, so for patterns it takes a half of a point instead of a pixel (`getPixelSize`). The width 0.1 is measured: a whole pixel, or a quarter of it, makes a dense table on a small page a dark area.
+
+The class also creates the dashes and the points of zero length. Everything that draws the content of a page into pixels has to use it, so that the engines agree; `PDFPainterHelper::drawPath` does it for `QPainter`. A device that keeps the vector graphics (a PDF writer, a printer) gets the paths as they are. `PDFPainterHelper::intersectClip` sets a clip: `QPainter` rounds a rectangular clip to whole pixels, which would lose a thin one.
+
+### Stencil masks painted by a pattern
+
+The shape of the mask is a path clipping the pattern, up to `MAXIMUM_STENCIL_MASK_RUNS` runs of samples. `QPainter` needs seconds for a clip of tens of thousands of rectangles, so the pattern under a more complex mask (noise) is drawn to an image, which is multiplied by the mask (`performPatternStencilMaskPainting`). A processor that does not compose images gets the path of a reduced mask.
+
+### Only one object under a clip
+
+`PDFPrecompiledPage::mergeClips` replaces a clip and the only area filled under it by the filled shape of the clip, when the area covers the clip or has the same shape. It is the most common use of a clip that is not a rectangle; no engine has to clip there, and the smoothed edge is not applied twice.
 
 ### Blend2D
 

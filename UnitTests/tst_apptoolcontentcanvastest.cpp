@@ -573,6 +573,7 @@ private Q_SLOTS:
     void itemNotDeletedInsideOfAnEvent();
     void changeRebuildsOnlyItsItems();
     void clipHidesContent();
+    void penOfTheState();
 
     // hit and selection
     void hitByShape();
@@ -852,6 +853,32 @@ void AppToolContentCanvasTest::clipHidesContent()
     QVERIFY(fixture.scene()->getNodesAt(QPointF(130, 40.5), 1.0, false).empty());
     fixture.context->getOptions()->setValue(QString::fromLatin1(pdf::PDFAppEditContentOptions::SHOW_CLIPPING_PATHS), true);
     QCOMPARE(fixture.scene()->getNodesAt(QPointF(130, 40.5), 1.0, false), std::vector<NodeReference>{ clipD });
+}
+
+void AppToolContentCanvasTest::penOfTheState()
+{
+    // The dash array and the phase of a pen are in units of its width (8 / 4, 4 / 4, 6 / 4), of the line width 0 in the user space. A miter over the
+    // limit is a bevel (ISO 32000-2, 8.4.3.5), which is Qt::SvgMiterJoin.
+    pdf::PDFContentDisplayState state;
+    state.lineWidth = 4.0;
+    state.lineJoin = Qt::MiterJoin;
+    state.miterLimit = 3.0;
+    state.dashPattern = pdf::PDFLineDashPattern({ 8.0, 4.0 }, 6.0);
+    const QPen pen = pdf::PDFAppEditContentDisplayAccess::createPen(state, Qt::red);
+    QCOMPARE(pen.style(), Qt::CustomDashLine);
+    QCOMPARE(pen.dashPattern(), QList<qreal>({ 2.0, 1.0 }));
+    QCOMPARE(pen.dashOffset(), 1.5);
+    QCOMPARE(pen.joinStyle(), Qt::SvgMiterJoin);
+    QCOMPARE(pen.miterLimit(), 3.0);
+
+    state.lineWidth = 0.0;
+    state.lineJoin = Qt::RoundJoin;
+    const QPen thinPen = pdf::PDFAppEditContentDisplayAccess::createPen(state, Qt::red);
+    QCOMPARE(thinPen.widthF(), 0.0);
+    QCOMPARE(thinPen.style(), Qt::CustomDashLine);
+    QCOMPARE(thinPen.dashPattern(), QList<qreal>({ 8.0, 4.0 }));
+    QCOMPARE(thinPen.dashOffset(), 6.0);
+    QCOMPARE(thinPen.joinStyle(), Qt::RoundJoin);
 }
 
 void AppToolContentCanvasTest::hitByShape()

@@ -403,15 +403,10 @@ protected:
         }
         if (stroke)
         {
-            QPen pen = PDFPainterHelper::createPenFromState(getGraphicState(), 1.0);
-            if (!(pen.widthF() > 0.0))
-            {
-                pen.setWidthF(0.01);
-            }
-            QPainterPathStroker stroker(pen);
-            QPainterPath outline = stroker.createStroke(path);
-            outline.setFillRule(Qt::WindingFill);
-            checkArea(matrix.map(outline));
+            // The line of the width 0 has no area on the page, a narrow one stands for it. The others are not widened.
+            constexpr PDFReal PIXEL_SIZE = 0.01;
+            const QPen pen = PDFPainterHelper::createPenFromState(getGraphicState(), 1.0);
+            checkArea(matrix.map(PDFDeviceGeometry(matrix, PIXEL_SIZE, false).getStrokeOutline(path, pen)));
         }
     }
 
@@ -468,6 +463,18 @@ protected:
                 }
             }
         }
+    }
+
+    virtual bool performPatternStencilMaskPainting(const QImage& mask) override
+    {
+        // The colors of the pattern are not known here: any painted sample is content, so the samples get a color, which
+        // is not the one of the fill
+        const QColor fillColor = m_fillColor ? *m_fillColor : QColor(Qt::white);
+        QImage image(mask.size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(QColor::fromRgb(fillColor.red() < 128 ? 255 : 0, fillColor.green() < 128 ? 255 : 0, fillColor.blue() < 128 ? 255 : 0));
+        image.setAlphaChannel(mask);
+        performImagePainting(image);
+        return true;
     }
 
     virtual void performMeshPainting(const PDFMesh& mesh) override

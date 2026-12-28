@@ -469,7 +469,8 @@ void PDFContentType3OutlineProcessor::addStroke(const QPainterPath& path)
     QPainterPathStroker stroker;
     stroker.setWidth(lineWidth);
     stroker.setCapStyle(state->getLineCapStyle());
-    stroker.setJoinStyle(state->getLineJoinStyle());
+    // 8.4.3.5: a miter over the limit is a bevel (Qt::MiterJoin clips the miter instead)
+    stroker.setJoinStyle(state->getLineJoinStyle() == Qt::MiterJoin ? Qt::SvgMiterJoin : state->getLineJoinStyle());
     stroker.setMiterLimit(state->getMitterLimit());
 
     const PDFLineDashPattern& dashPattern = state->getLineDashPattern();
@@ -488,7 +489,7 @@ void PDFContentType3OutlineProcessor::addStroke(const QPainterPath& path)
 
         // QPainterPathStroker takes the dashes and the offset in the units of the line width
         stroker.setDashPattern(dashPattern.createForQPen(lineWidth));
-        stroker.setDashOffset(dashPattern.getDashOffset() / lineWidth);
+        stroker.setDashOffset(dashPattern.createOffsetForQPen(lineWidth));
     }
 
     QPainterPath shape = getGraphicState()->getCurrentTransformationMatrix().map(stroker.createStroke(path));

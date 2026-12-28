@@ -725,6 +725,7 @@ public:
     virtual void performBeginTilingPattern(const PDFTilingPatternPainting& painting) override;
     virtual void performEndTilingPattern(const PDFTilingPatternPainting& painting) override;
     virtual void performClipping(const QPainterPath& path, Qt::FillRule fillRule) override;
+    virtual void performClipEverything() override;
     virtual void performUpdateGraphicsState(const PDFPageContentProcessorState& state) override;
     virtual void performSaveGraphicState(ProcessOrder order) override;
     virtual void performRestoreGraphicState(ProcessOrder order) override;

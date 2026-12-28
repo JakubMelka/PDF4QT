@@ -56,6 +56,8 @@ private Q_SLOTS:
     void verifierNeverPassesUnchecked();
     void verifierFindsImagePixelsUnderFill();
     void verifierFindsVectorUnderFill();
+    void verifierKnowsWhatIsPainted_data();
+    void verifierKnowsWhatIsPainted();
     void verifierFindsFillOutsideArea();
     void verifierFindsMeshUnderFill();
     void verifierFindsText();
@@ -292,6 +294,50 @@ void DocumentToolRedactTest::verifierFindsVectorUnderFill()
     PDFRedactionVerifier::Options noFill;
     const QByteArray noFillCopy = createPdf({ "1 0 0 rg 60 60 20 20 re f" }, "<< >>").write();
     QVERIFY(!PDFRedactionVerifier::verify(&source, getCenterArea(), noFillCopy, noFill, nullptr, nullptr).isVerified());
+}
+
+void DocumentToolRedactTest::verifierKnowsWhatIsPainted_data()
+{
+    QTest::addColumn<QByteArray>("content");
+    QTest::addColumn<bool>("isVerified");
+
+    // Everything is white, so it is not seen, only the check of the objects can find it. The area without a fill is x and y from 50 to 150.
+    // The line of the width 0 has its dashes in the user space (ISO 32000-2, 8.4.3.6): 5 - 45, the gap 45 - 175, the next dash 175 - 195;
+    // with the phase 40 the dash 135 - 175 is in the area.
+    QTest::newRow("line") << QByteArray("1 G 2 w 5 100 m 195 100 l S") << false;
+    QTest::newRow("line of zero width") << QByteArray("1 G 0 w 5 100 m 195 100 l S") << false;
+    QTest::newRow("line of zero width, gap in the area") << QByteArray("1 G 0 w [40 130] 0 d 5 100 m 195 100 l S") << true;
+    QTest::newRow("line of zero width, dash in the area") << QByteArray("1 G 0 w [40 130] 40 d 5 100 m 195 100 l S") << false;
+    QTest::newRow("wide line, gap in the area") << QByteArray("1 G 4 w [40 130] 0 d 5 100 m 195 100 l S") << true;
+    // 8.5.3.2: a point of round caps is a circle, of butt caps nothing
+    QTest::newRow("point, round caps") << QByteArray("1 G 20 w 1 J 100 100 m 100 100 l S") << false;
+    QTest::newRow("point, butt caps") << QByteArray("1 G 20 w 0 J 100 100 m 100 100 l S") << true;
+    QTest::newRow("dashes of zero length") << QByteArray("1 G 20 w 1 J [0 95] 0 d 5 100 m 195 100 l S") << false;
+    // 8.5.4: nothing is painted under a clip without an area
+    QTest::newRow("under a clip") << QByteArray("q 10 60 50 50 re W n 1 g 0 0 200 200 re f Q") << false;
+    QTest::newRow("under a clip without an area") << QByteArray("q 10 60 50 0 re W n 1 g 0 0 200 200 re f Q") << true;
+    QTest::newRow("after a clip without an area") << QByteArray("q 10 60 50 0 re W n Q 1 g 0 0 200 200 re f") << false;
+    // 8.9.6.2: a stencil mask of noise painted by a white pattern, in the area and beside it
+    QTest::newRow("stencil mask of a pattern") << QByteArray("/Pattern cs /P scn 100 0 0 100 50 50 cm /X Do") << false;
+    QTest::newRow("stencil mask of a pattern beside the area") << QByteArray("/Pattern cs /P scn 40 0 0 200 0 0 cm /X Do") << true;
+}
+
+void DocumentToolRedactTest::verifierKnowsWhatIsPainted()
+{
+    QFETCH(QByteArray, content);
+    QFETCH(bool, isVerified);
+
+    QByteArray samples;
+    for (int row = 0; row < 128; ++row)
+    {
+        samples += QByteArray::fromHex(row % 2 == 0 ? "55" : "AA").repeated(16);
+    }
+    const PDFDocument source = createPdf({ content }, "<< >>").read();
+    const QByteArray copy = createPdf({ content }, "<< /XObject << /X 10 0 R >> /Pattern << /P 11 0 R >> >>",
+                                      { { 10, mergetest::MergeTestPdf::stream(samples, "/Type /XObject /Subtype /Image /Width 128 /Height 128 /BitsPerComponent 1 /ImageMask true") },
+                                        { 11, mergetest::MergeTestPdf::stream("1 g 0 0 200 200 re f", "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 200 200] /XStep 200 /YStep 200 /Resources << >>") } }).write();
+    const PDFRedactionVerifier::Result result = PDFRedactionVerifier::verify(&source, getCenterArea(), copy, PDFRedactionVerifier::Options(), nullptr, nullptr);
+    QVERIFY2(result.isVerified() == isVerified, qPrintable(result.errors.empty() ? QStringLiteral("verified") : result.errors.front().message));
 }
 
 void DocumentToolRedactTest::verifierFindsFillOutsideArea()
