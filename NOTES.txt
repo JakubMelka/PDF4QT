@@ -194,7 +194,9 @@ Section 9: Issues
    transparency renderer, which draws the previews, implements it)
  - 9.5 Some type of fonts not supported yet (CIDFont, some others)
  - 9.6.2.1 Missing width is not used for missing characters
- - 9.6.4 d1 operator incorrectly doesn't ignore color/alpha operators
+ - 9.6.4 After the d1 operator the color operators are ignored, but the
+   parameters of the gs operator (alpha, soft mask, transfer functions)
+   are still applied
  - 9.7.4 CIDSystemInfo ignored in Table 115
 
 Section 10: Issues
