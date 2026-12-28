@@ -4269,16 +4269,20 @@ void ContentProcessorTest::pathWithoutCurrentPoint_data()
                              << QStringList{ QStringLiteral("M 10 10 L 20 20 C 1 2 3 4 5 6 C 5 6 3 4 5 6 C 1 2 5 6 5 6 L 10 10") } << 0 << 0;
     QTest::newRow("after re") << QByteArray("0 0 10 10 re 20 20 l S")
                               << QStringList{ QStringLiteral("M 0 0 L 10 0 L 10 10 L 0 10 L 0 0 M 0 0 L 20 20") } << 0 << 0;
-    QTest::newRow("h after m") << QByteArray("10 10 m h 20 20 l S") << QStringList{ QStringLiteral("M 10 10 L 20 20") } << 0 << 0;
+
+    // A closed point is a subpath of zero length, which is a circle for the round line caps (8.5.3.2): it is kept
+    // as a segment of a negligible length (it has the same text) and its closing; the next segment starts a new
+    // subpath at the same point
+    QTest::newRow("h after m") << QByteArray("10 10 m h 20 20 l S") << QStringList{ QStringLiteral("M 10 10 L 10 10 L 10 10 M 10 10 L 20 20") } << 0 << 0;
 
     // The current point is gone after a painting operator and after n
     QTest::newRow("after a painting operator") << QByteArray("10 10 m 20 20 l S 30 30 l S")
                                                << QStringList{ QStringLiteral("M 10 10 L 20 20"), QStringLiteral("M 0 0 L 30 30") } << 1 << 0;
     QTest::newRow("after n") << QByteArray("10 10 m 20 20 l n 30 30 l S") << QStringList{ QStringLiteral("M 0 0 L 30 30") } << 1 << 0;
 
-    // KEPT behavior, not the standard: a painting operator paints nothing of a lone m and
-    // leaves its point in the path, so the segment after it starts there and is not reported
-    QTest::newRow("after a painting operator of a lone m") << QByteArray("10 10 m S 20 20 l S") << QStringList{ QStringLiteral("M 10 10 L 20 20") } << 0 << 0;
+    // A painting operator paints nothing of a lone m (8.5.3.2), but it ends the path as any other one
+    // (8.5.3.1): the segment after it has no current point, so it starts at the origin as in the row "l"
+    QTest::newRow("after a painting operator of a lone m") << QByteArray("10 10 m S 20 20 l S") << QStringList{ QStringLiteral("M 0 0 L 20 20") } << 1 << 0;
 
     // The second segment of a path has the current point of the first one; a page with more
     // such paths reports once

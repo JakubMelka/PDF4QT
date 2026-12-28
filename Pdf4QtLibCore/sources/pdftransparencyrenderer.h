@@ -722,6 +722,8 @@ public:
     virtual void performPathPainting(const QPainterPath& path, bool stroke, bool fill, bool text, Qt::FillRule fillRule) override;
     virtual bool performPathPaintingUsingShading(const QPainterPath& path, bool stroke, bool fill, const PDFShadingPattern* shadingPattern) override;
     virtual void performFinishPathPainting() override;
+    virtual void performBeginTilingPattern(const PDFTilingPatternPainting& painting) override;
+    virtual void performEndTilingPattern(const PDFTilingPatternPainting& painting) override;
     virtual void performClipping(const QPainterPath& path, Qt::FillRule fillRule) override;
     virtual void performUpdateGraphicsState(const PDFPageContentProcessorState& state) override;
     virtual void performSaveGraphicState(ProcessOrder order) override;
@@ -884,10 +886,6 @@ private:
     /// color space are both DeviceCMYK. The caller never asks it for an image or a shading.
     bool isNonZeroOverprintAllowed(const PDFAbstractColorSpace* sourceColorSpace) const;
 
-    /// The color space is /None (a Separation /None, a DeviceN of /None colorants, an Indexed space
-    /// of such a base): painting in it has no effect on the page (ISO 32000-2, 8.6.6.4, 8.6.6.5)
-    static bool isNoneColorSpace(const PDFAbstractColorSpace* colorSpace);
-
     /// Paints one annotation of processPrintedAnnotations (its appearance stream)
     void processPrintedAnnotation(const PDFAnnotation* annotation, const PDFStream* formStream);
 
@@ -978,6 +976,8 @@ private:
     std::unique_ptr<PDFTransparencyGroupGuard> m_pageTransparencyGroupGuard;
     std::unique_ptr<PDFTransparencyGroupGuard> m_textTransparencyGroupGuard;
     std::vector<PDFTransparencyGroupPainterData> m_transparencyGroupDataStack;
+    std::vector<bool> m_tilingPatternGroupStack;    ///< Tiling patterns being painted: is the pattern a group?
+    bool m_isGraphicStateRestored = false;          ///< The painter state (with its soft mask) has been restored by performRestoreGraphicState
     std::stack<PDFTransparencyPainterState> m_painterStateStack;
     const PDFInkMapper* m_inkMapper;
     bool m_active;

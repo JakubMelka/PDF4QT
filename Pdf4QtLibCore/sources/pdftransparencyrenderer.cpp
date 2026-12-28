@@ -2077,6 +2077,10 @@ void PDFTransparencyRenderer::processSoftMask(const PDFDictionary* softMask)
         PDFPageContentProcessorState graphicState = *getGraphicState();
         graphicState.setSoftMask(nullptr);
 
+        // The mask is in the coordinate system of the moment, when it was set, not in the current one
+        // (ISO 32000-2, 11.6.5.1)
+        graphicState.setCurrentTransformationMatrix(getGraphicState()->getSoftMaskMatrix());
+
         softMaskRenderer.setDeviceColorSpace(blendColorSpace);
         softMaskRenderer.setProcessColorSpace(blendColorSpace);
 
@@ -2273,7 +2277,7 @@ void PDFTransparencyRenderer::performPathPainting(const QPainterPath& path, bool
         if (!lineDashPattern.isSolid())
         {
             stroker.setDashPattern(lineDashPattern.createForQPen(getGraphicState()->getLineWidth()));
-            stroker.setDashOffset(lineDashPattern.getDashOffset());
+            stroker.setDashOffset(lineDashPattern.createOffsetForQPen(getGraphicState()->getLineWidth()));
         }
         QPainterPath strokedPath = stroker.createStroke(path);
 
@@ -2468,6 +2472,31 @@ void PDFTransparencyRenderer::performFinishPathPainting()
     flushDrawBuffer();
 }
 
+void PDFTransparencyRenderer::performBeginTilingPattern(const PDFTilingPatternPainting& painting)
+{
+    // The cells are painted directly, when the group would change nothing
+    const bool isGroup = painting.alpha != 1.0 || painting.softMask || (painting.blendMode != BlendMode::Normal && painting.blendMode != BlendMode::Compatible);
+    m_tilingPatternGroupStack.push_back(isGroup);
+    if (isGroup)
+    {
+        const PDFTransparencyGroup transparencyGroup{};
+        performBeginTransparencyGroup(ProcessOrder::BeforeOperation, transparencyGroup);
+        m_transparencyGroupDataStack.back().alphaFill = painting.alpha;
+    }
+}
+
+void PDFTransparencyRenderer::performEndTilingPattern(const PDFTilingPatternPainting& painting)
+{
+    Q_UNUSED(painting);
+
+    const bool isGroup = m_tilingPatternGroupStack.back();
+    m_tilingPatternGroupStack.pop_back();
+    if (isGroup)
+    {
+        performEndTransparencyGroup(ProcessOrder::AfterOperation, PDFTransparencyGroup());
+    }
+}
+
 void PDFTransparencyRenderer::performClipping(const QPainterPath& path, Qt::FillRule fillRule)
 {
     PDFTransparencyPainterState* painterState = getPainterState();
@@ -2508,7 +2537,7 @@ void PDFTransparencyRenderer::performUpdateGraphicsState(const PDFPageContentPro
 
     BaseClass::performUpdateGraphicsState(state);
 
-    if (stateFlags.testFlag(PDFPageContentProcessorState::StateSoftMask))
+    if (stateFlags.testFlag(PDFPageContentProcessorState::StateSoftMask) && !m_isGraphicStateRestored)
     {
         processSoftMask(state.getSoftMask());
     }
@@ -2527,9 +2556,11 @@ void PDFTransparencyRenderer::performRestoreGraphicState(ProcessOrder order)
     if (order == ProcessOrder::BeforeOperation)
     {
         m_painterStateStack.pop();
+        m_isGraphicStateRestored = true;
     }
     if (order == ProcessOrder::AfterOperation)
     {
+        m_isGraphicStateRestored = false;
         invalidateCachedItems();
     }
 }
@@ -2725,6 +2756,13 @@ bool PDFTransparencyRenderer::performOriginalImagePainting(const PDFImage& image
     if (isNoneColorSpace(isStencilMaskImage ? getGraphicState()->getFillColorSpace() : image.getColorSpace().data()))
     {
         return true;
+    }
+
+    if (isStencilMaskImage && getGraphicState()->getFillColorSpace()->asPatternColorSpace())
+    {
+        // A pattern has no color components to be mapped: the content processor paints the pattern through the
+        // shape of the mask
+        return false;
     }
 
     PDFFloatBitmap texture = getImage(image);
@@ -3183,40 +3221,6 @@ void PDFTransparencyRenderer::flushDrawBuffer()
 
         m_drawBuffer.clear();
     }
-}
-
-bool PDFTransparencyRenderer::isNoneColorSpace(const PDFAbstractColorSpace* colorSpace)
-{
-    if (!colorSpace)
-    {
-        return false;
-    }
-
-    switch (colorSpace->getColorSpace())
-    {
-        case PDFAbstractColorSpace::ColorSpace::Separation:
-        {
-            const PDFSeparationColorSpace* separationColorSpace = dynamic_cast<const PDFSeparationColorSpace*>(colorSpace);
-            return separationColorSpace && separationColorSpace->isNone();
-        }
-
-        case PDFAbstractColorSpace::ColorSpace::DeviceN:
-        {
-            const PDFDeviceNColorSpace* deviceNColorSpace = dynamic_cast<const PDFDeviceNColorSpace*>(colorSpace);
-            return deviceNColorSpace && deviceNColorSpace->isNone();
-        }
-
-        case PDFAbstractColorSpace::ColorSpace::Indexed:
-        {
-            const PDFIndexedColorSpace* indexedColorSpace = dynamic_cast<const PDFIndexedColorSpace*>(colorSpace);
-            return indexedColorSpace && isNoneColorSpace(indexedColorSpace->getBaseColorSpace().data());
-        }
-
-        default:
-            break;
-    }
-
-    return false;
 }
 
 bool PDFTransparencyRenderer::isNonZeroOverprintAllowed(const PDFAbstractColorSpace* sourceColorSpace) const

@@ -53,6 +53,7 @@ class PDFMesh;
 class PDFImage;
 class PDFTilingPattern;
 class PDFShadingPattern;
+class PDFPatternColorSpace;
 class PDFOptionalContentActivity;
 
 static constexpr const char* PDF_RESOURCE_EXTGSTATE = "ExtGState";
@@ -81,8 +82,14 @@ public:
 
     /// Create dash pattern for QPen.
     /// \param penWidthF Width of the pen.
-    /// \note Dash pattern in QPen is in pen width units
+    /// \note Dash pattern in QPen is in pen width units. A pen of the width 0 (the thinnest line of the
+    ///       device) has no such unit: its pattern stays in the units of the user space
+    ///       (PDFDeviceGeometry::getStroke counts with it).
     QVector<qreal> createForQPen(qreal penWidthF) const;
+
+    /// Create dash offset for QPen, it is in the same units as \p createForQPen
+    /// \param penWidthF Width of the pen.
+    qreal createOffsetForQPen(qreal penWidthF) const;
 
 private:
     std::vector<PDFReal> m_dashArray;
@@ -274,6 +281,22 @@ public:
     const PDFDictionary* getSoftMask() const;
     void setSoftMask(const PDFDictionary* softMask);
 
+    /// Sets the soft mask with the matrix of its coordinate system. Both belong together: they are saved
+    /// and restored together, and StateSoftMask is set, when any of them changes.
+    /// \param softMask Soft-mask dictionary (nullptr = no soft mask, the matrix is then the identity)
+    /// \param softMaskMatrix Current transformation matrix at the time the mask is established (operator gs)
+    void setSoftMask(const PDFDictionary* softMask, const QTransform& softMaskMatrix);
+
+    /// Matrix of the coordinate system of the soft mask (ISO 32000-2, 11.6.5.1): the current transformation matrix
+    /// in effect when gs has set the mask, not the current one. The space of the form /G of the mask is mapped by
+    /// its /Matrix, then by this matrix, then by getPagePointToDevicePointMatrix of the processor.
+    const QTransform& getSoftMaskMatrix() const { return m_softMaskMatrix; }
+
+    /// The operator cm has set a matrix without an inverse (all points are on a line or at a point), so nothing
+    /// can be painted until the state is restored. The matrix of the state is the last invertible one.
+    bool isTransformationMatrixSingular() const { return m_isTransformationMatrixSingular; }
+    void setTransformationMatrixSingular(bool isSingular) { m_isTransformationMatrixSingular = isSingular; }
+
     BlackPointCompensationMode getBlackPointCompensationMode() const;
     void setBlackPointCompensationMode(BlackPointCompensationMode blackPointCompensationMode);
 
@@ -327,6 +350,8 @@ private:
     bool m_alphaIsShape;
     bool m_strokeAdjustment;
     const PDFDictionary* m_softMask;
+    QTransform m_softMaskMatrix;
+    bool m_isTransformationMatrixSingular = false;
     BlackPointCompensationMode m_blackPointCompensationMode;
     PDFObject m_blackGenerationFunction;
     PDFObject m_undercolorRemovalFunction;
@@ -508,7 +533,7 @@ public:
 
     /// Processes form (XObject of type form)
     /// \param Matrix Transformation matrix from form coordinate system to page coordinate system
-    /// \param boundingBox Bounding box, to which is drawed content clipped
+    /// \param boundingBox Bounding box, to which is drawed content clipped (QRectF() = it is not clipped)
     /// \param resources Resources, assigned to the form
     /// \param transparencyGroup Transparency group object
     /// \param content Content stream of the form
@@ -739,9 +764,70 @@ protected:
     /// This function is called after path paintig is finished
     virtual void performFinishPathPainting();
 
+    /// A path (or a glyph) is going to be both filled and stroked by one operator (B, B*, b, b*, text rendering modes 2
+    /// and 6): the two parts are one object (ISO 32000-2, 11.7.4.4). Between this call and
+    /// performEndFillAndStroke come first the parts of the fill, then those of the stroke: one
+    /// performPathPainting with both flags, or - when any of the colors is a pattern - the calls of the
+    /// pattern (performPathPaintingUsingShading, performMeshPainting, performBeginTilingPattern ...
+    /// performEndTilingPattern) and performPathPainting for the rest, and performFinishPathPainting at the end. The
+    /// two calls are paired, also when the painting fails. They are not called for a path, which is only filled
+    /// or only stroked, or which is not painted at all. The default does nothing.
+    /// \param text Is text being drawn?
+    virtual void performBeginFillAndStroke(bool text);
+
+    /// The object of performBeginFillAndStroke has ended. It must not throw.
+    /// \param text Is text being drawn?
+    virtual void performEndFillAndStroke(bool text);
+
+    /// Painting of an area by a tiling pattern (performBeginTilingPattern)
+    struct PDFTilingPatternPainting
+    {
+        const PDFTilingPattern* pattern = nullptr;      ///< The pattern
+        QPainterPath path;                              ///< The painted area in the user space of the object, with its fill rule
+        bool stroke = false;                            ///< The area is the outline of a stroke (the stroking alpha is used)
+        PDFReal alpha = 1.0;                            ///< Constant alpha of the pattern as a whole (CA or ca of the object)
+        BlendMode blendMode = BlendMode::Normal;        ///< Blend mode of the pattern as a whole
+        const PDFDictionary* softMask = nullptr;        ///< Soft mask of the pattern as a whole
+        QTransform softMaskMatrix;                      ///< PDFPageContentProcessorState::getSoftMaskMatrix of the soft mask
+        bool alphaIsShape = false;                      ///< The alpha and the soft mask are shape
+    };
+
+    /// An area is going to be painted by a tiling pattern: all its cells together are one non-isolated, non-knockout
+    /// group (ISO 32000-2, 11.6.7), which is painted with the parameters of \p painting; the cells themselves
+    /// start with the alphas 1, the blend mode Normal and without a soft mask. The order of the calls:
+    ///  1. performBeginTilingPattern in the graphic state of the painted object,
+    ///  2. the state is saved (performSaveGraphicState), performClipping by the painted area,
+    ///     performUpdateGraphicsState with the initial state of the cells,
+    ///  3. for each cell: the state is saved, performUpdateGraphicsState with the matrix of the cell,
+    ///     performClipping by /BBox of the pattern, the content of the cell, the state is restored,
+    ///  4. the state is restored (performRestoreGraphicState),
+    ///  5. performEndTilingPattern in the graphic state of the painted object.
+    /// The two calls are paired, also when the painting fails or when no cell is painted. The default does nothing.
+    virtual void performBeginTilingPattern(const PDFTilingPatternPainting& painting);
+
+    /// The pattern of performBeginTilingPattern has ended. It must not throw.
+    virtual void performEndTilingPattern(const PDFTilingPatternPainting& painting);
+
     /// This function has to be implemented in the client drawing implementation, it should
-    /// clip along the path (intersect with current clipping path).
+    /// clip along the path (intersect with current clipping path). The path is in the user space, which
+    /// getCurrentWorldMatrix maps to the device at the time of the call. The operators W and W* clip after the
+    /// painting operator, which ends the path (ISO 32000-2, 8.5.4), so the path itself is not clipped by them.
+    /// A path without an area is never given here, see performClipEverything.
     virtual void performClipping(const QPainterPath& path, Qt::FillRule fillRule);
+
+    /// The current clipping path has become empty: nothing is painted until the graphic state saved before is
+    /// restored. It is called instead of performClipping for a path without any area - a point, a line, a form
+    /// or a cell with a /BBox of zero size. (A clip by two areas, which do not overlap, is empty too, but only
+    /// the descendant can find it out.) The default does nothing.
+    virtual void performClipEverything();
+
+    /// The text object has ended and its glyphs of the text rendering modes 4 to 7 become a clip (ISO 32000-2, 9.3.6).
+    /// The path has all the glyphs as its subpaths, collected during the text object. A descendant can
+    /// treat it another way than a usual path, because it can have many thousands of elements. The default
+    /// calls performClipping.
+    /// \param path Glyphs in the user space
+    /// \param fillRule Fill rule (always the nonzero one)
+    virtual void performTextClipping(const QPainterPath& path, Qt::FillRule fillRule);
 
     /// Performs image processing on original image. If processor processes
     /// original image, it should return true, so no conversion to QImage occurs,
@@ -771,7 +857,9 @@ protected:
 
     /// This function has to be implemented in the client drawing implementation, it should
     /// update the device according to the graphic state change. The flags are set when
-    /// the value differs from the previous graphic state.
+    /// the value differs from the previous graphic state. The flag StateSoftMask means, that the soft
+    /// mask or its matrix has changed (PDFPageContentProcessorState::getSoftMaskMatrix) - by gs, by a
+    /// group or a pattern, which starts without a mask, or by the return to a saved state.
     virtual void performUpdateGraphicsState(const PDFPageContentProcessorState& state);
 
     /// Implement to perform save of the graphic state. This function is called two times -
@@ -882,8 +970,17 @@ protected:
     /// processContents returns the same list at its end
     const QList<PDFRenderError>& getRenderErrors() const { return m_errorList; }
 
-    /// Returns true, if graphic content is suppressed
+    /// Returns true, if graphic content is suppressed (by the optional content, or because the current
+    /// transformation matrix has no inverse)
     bool isContentSuppressed() const;
+
+    /// The color space is /None (a Separation /None, a DeviceN of /None colorants, an Indexed space
+    /// of such a base): painting in it has no effect on the page (ISO 32000-2, 8.6.6.4, 8.6.6.5)
+    static bool isNoneColorSpace(const PDFAbstractColorSpace* colorSpace);
+
+    /// Smallest width of the outline of a stroke, which is painted by a pattern, in units of the device
+    /// of the processor (getPagePointToDevicePointMatrix), see PDFDeviceGeometry. The default is one pixel.
+    virtual PDFReal getMinimumPatternStrokeWidth() const { return 1.0; }
 
     /// Position of an inline image in the content (step 4 of phase 2, R4-8: the key of an inline
     /// image of PDFDocumentImageList): the content stream it is in - the page (its reference; the
@@ -977,7 +1074,8 @@ protected:
     };
 
     /// Returns true, if the color operators are ignored now: the content being processed is
-    /// (or is inside of) the cell of an uncolored tiling pattern (PDFUncoloredTilingPatternGuard)
+    /// (or is inside of) the cell of an uncolored tiling pattern (PDFUncoloredTilingPatternGuard), or a
+    /// glyph procedure of a Type 3 font, which has begun by d1 (ISO 32000-2, 8.6.8)
     bool isColorOperatorsIgnored() const;
 
     const PDFDictionary* getColorSpaceDictionary() const { return m_colorSpaceDictionary; }
@@ -989,6 +1087,15 @@ protected:
     const PDFDictionary* getPatternDictionary() const { return m_patternDictionary; }
 
 private:
+    /// Implementation of processForm
+    /// \param boundingBox Box of the form, to which is the content clipped; no value = it is not clipped
+    void processBoundedForm(const QTransform& matrix,
+                            const std::optional<QRectF>& boundingBox,
+                            const PDFObject& resources,
+                            const PDFObject& transparencyGroup,
+                            const QByteArray& content,
+                            PDFInteger formStructuralParent);
+
     /// Initializes the resources dictionaries
     void initDictionaries(const PDFObject& resourcesObject);
 
@@ -1063,13 +1170,25 @@ private:
     /// The content being processed; after processContents the content of the page
     const ContentContext& getCurrentContentContext() const { return m_contentStack.empty() ? m_pageContentContext : m_contentStack.back(); }
 
+    /// The current path of a content
+    struct CurrentPath
+    {
+        QPainterPath path;
+        bool isZeroLengthSubpath = false;               ///< The last subpath has more points at one place (QPainterPath drops them)
+        std::optional<Qt::FillRule> clippingFillRule;   ///< Fill rule of W, W*: the path clips after its painting operator
+
+        /// Ends the last subpath: its zero length is kept in the path (PDFDeviceGeometry::addZeroLengthSegment)
+        void finishSubpath();
+    };
+
     /// Pushes a content of one stream onto the content stack and pops it in its destructor.
     /// A nested content (a form, a cell of a tiling pattern, a glyph procedure, a content given
     /// by the caller) is a content stream of its own, also for the operand stack: it starts with
     /// an empty one - the operands of the operator, which is being executed outside, are not
     /// visible inside -, and what it leaves there does not reach the outer content, whose
-    /// operands are back, when the nested content ends (also by an exception). The streams of
-    /// /Contents of a page are one content and share the operand stack (they have no guard).
+    /// operands are back, when the nested content ends (also by an exception). The same holds for the
+    /// current path. The streams of /Contents of a page are one content and share the operand stack
+    /// (they have no guard). The guard also remembers the graphic state at the beginning of the content.
     class PDFContentContextGuard
     {
     public:
@@ -1079,6 +1198,8 @@ private:
     private:
         PDFPageContentProcessor* m_processor;
         PDFFlatArray<PDFLexicalAnalyzer::Token, 33> m_outerOperands;
+        CurrentPath m_outerCurrentPath;
+        PDFPageContentProcessorState m_outerInitialState;
     };
 
     /// Cells of a tiling pattern along one axis, which can touch the painted area (getTilingCellRange)
@@ -1124,16 +1245,42 @@ private:
     /// \param fillRule Fill rule used in the fill mode
     void processPathPainting(const QPainterPath& path, bool stroke, bool fill, bool text, Qt::FillRule fillRule);
 
+    /// Paints the area of the path by the pattern (a part of processPathPainting)
+    /// \param patternColorSpace Color space with the pattern
+    /// \param path Path to be filled or stroked
+    /// \param stroke Stroke the path (otherwise it is filled)
+    void processPatternPainting(const PDFPatternColorSpace* patternColorSpace, const QPainterPath& path, bool stroke);
+
+    /// Ends the current path: paints it by the operator, and then clips by it, when W or W* has marked it. The current
+    /// path is empty afterwards, also when the painting fails (ISO 32000-2, 8.5.3.1).
+    /// \param close Close the last subpath first
+    /// \param stroke Stroke the path
+    /// \param fill Fill the path
+    /// \param fillRule Fill rule of the fill
+    void processCurrentPath(bool close, bool stroke, bool fill, Qt::FillRule fillRule);
+
+    /// Clips by the path (performClipping, or performClipEverything for a path without an area)
+    void processClipping(const QPainterPath& path);
+
+    /// Returns the area of the stroke of the path by the current graphic state, in the user space
+    QPainterPath createStrokeOutline(const QPainterPath& path) const;
+
+    /// Returns the shape of a stencil mask in the unit square of an image as a path (nonzero rule). A mask of too
+    /// many runs of samples is reduced first.
+    /// \param mask Mask (QImage::Format_Alpha8)
+    static QPainterPath createStencilMaskPath(QImage mask);
+
     /// Performs tiling pattern painting. The content of each cell is a content stream of its
-    /// own (ISO 32000-2, 8.7.3.1): it starts with an empty current path, and the current path of
-    /// the caller is the same after the cells as before them.
+    /// own (ISO 32000-2, 8.7.3.1): it starts with the graphic state of the beginning of its parent content
+    /// and with the initial parameters of the transparency (11.6.7).
     /// \param tilingPattern Tiling pattern to be painted
-    /// \param path Clipping path. It is taken by value: the caller usually gives its current
-    ///        path, which is put away, while the cells are processed.
+    /// \param path Clipping path
+    /// \param stroke The path is the outline of a stroke
     /// \param uncoloredPatternColorSpace Color space for uncolored color patterns
     /// \param uncoloredPatternColor Uncolored color pattern color
     void processTillingPatternPainting(const PDFTilingPattern* tilingPattern,
-                                       QPainterPath path,
+                                       const QPainterPath& path,
+                                       bool stroke,
                                        PDFColorSpacePointer uncoloredPatternColorSpace,
                                        PDFColor uncoloredPatternColor);
 
@@ -1257,6 +1404,18 @@ private:
     inline void invokeOperator(void(PDFPageContentProcessor::* function)(Operands...))
     {
         invokeOperatorImpl<std::tuple<Operands...>>(function, std::make_index_sequence<std::tuple_size_v<std::remove_reference_t<std::tuple<Operands...>>>>{});
+    }
+
+    /// Adds a segment to the current path. QPainterPath drops a segment of zero length, so it is remembered
+    /// (CurrentPath::isZeroLengthSubpath).
+    /// \param addToPath Function, which adds the segment to the path
+    template<typename Function>
+    inline void addSegment(Function addToPath)
+    {
+        const int elementCount = m_currentPath.path.elementCount();
+        const bool isFirstSegment = elementCount > 0 && m_currentPath.path.elementAt(elementCount - 1).isMoveTo();
+        addToPath(m_currentPath.path);
+        m_currentPath.isZeroLengthSubpath = isFirstSegment && m_currentPath.path.elementCount() == elementCount;
     }
 
     /// Returns the current poin in the path. If path doesn't exist, then
@@ -1404,6 +1563,12 @@ private:
     /// \param outline Outline of the glyph
     const QPainterPath& getGlyphPath(const PDFGlyphOutline& outline);
 
+    /// Returns the painter path of the glyph with the nonzero rule for a clip by the text (ISO 32000-2, 9.3.6), in the
+    /// coordinate system of the glyph. The area is the same as of getGlyphPath. The reference is valid, until
+    /// one of the two functions is called again.
+    /// \param outline Outline of the glyph
+    const QPainterPath& getClippingGlyphPath(const PDFGlyphOutline& outline);
+
     /// The box of a glyph of a Type 3 font in its glyph space (B147 of the plan of step 6 of phase 2;
     /// ISO 32000-2, 9.6.4, 9.6.5, Table 112): the glyph is a content stream without an outline, so its
     /// box is the box of its d1 operator (\p glyphBox), else /FontBBox of the font (all zeros: no
@@ -1418,8 +1583,9 @@ private:
     /// procedure is a content stream of its own, ISO 32000-2, 9.6.4: its text object never
     /// reaches the content, which shows the glyph). The text object is ended as by the
     /// operator ET and one error of the procedure is reported; nothing happens, when no text
-    /// object of the procedure is open.
-    void finishType3GlyphTextObject();
+    /// object of the procedure is open. The cell of a tiling pattern is the same case.
+    /// \param message Error
+    void finishNestedTextObject(QString message);
 
     /// Remembers /FontBBox of a Type 3 font set by Tf (the box in its glyph space, Table 112)
     /// \param font The font
@@ -1438,7 +1604,7 @@ private:
     /// Implementation of painting of XObject image
     void paintXObjectImage(const PDFStream* stream, PDFObjectReference reference);
 
-    /// Report warning about color operators in uncolored tiling pattern
+    /// Report warning about color operators in uncolored tiling pattern (or in a glyph of d1)
     void reportWarningAboutColorOperatorsInUTP();
 
     /// Set rendering intent by name
@@ -1521,7 +1687,10 @@ private:
     QList<PDFRenderError> m_errorList;
 
     /// Current painter path
-    QPainterPath m_currentPath;
+    CurrentPath m_currentPath;
+
+    /// Graphic state at the beginning of the content being processed: the cells of its tiling patterns start with it
+    PDFPageContentProcessorState m_contentInitialState;
 
     /// Nesting level of the begin/end of text object
     int m_textBeginEndState;
@@ -1531,6 +1700,10 @@ private:
 
     /// Is drawing uncolored tiling pattern?
     int m_drawingUncoloredTilingPatternState;
+
+    /// The glyph procedure of a Type 3 font being processed (or a content inside of it) has begun by d1, so
+    /// its color operators are ignored
+    bool m_isType3GlyphUncolored;
 
     /// Actually realized physical font
     PDFCachedItem<PDFRealizedFontPointer> m_realizedFont;
@@ -1545,6 +1718,9 @@ private:
     /// of a released font can be used by another outline, while the identifier cannot.
     std::unordered_map<quint64, QPainterPath> m_glyphPaths;
 
+    /// Painter paths of the glyphs used in a clip, whose own path has the even-odd rule, see \p getClippingGlyphPath
+    std::unordered_map<quint64, QPainterPath> m_clippingGlyphPaths;
+
     /// The box of d1 of the glyph of a Type 3 font being processed (getType3GlyphBox), std::nullopt = none
     std::optional<QRectF> m_type3GlyphBox;
 
@@ -1554,8 +1730,8 @@ private:
     std::vector<std::pair<PDFFontPointer, QRectF>> m_type3FontBoxes;
     static constexpr size_t MAXIMUM_TYPE3_FONT_BOXES = 64;
 
-    /// Actual clipping path obtained from text. Clipping path
-    /// is in device space coordinates.
+    /// Glyphs of the current text object, which will become a clip at its end (nonzero rule). The path
+    /// is in the space of the page (the current transformation matrix is applied).
     QPainterPath m_textClippingPath;
 
     /// Base matrix to be used when drawing patterns. Concatenate this matrix
