@@ -459,6 +459,7 @@ void ShadingGradientTest::colorsJump()
     QVERIFY(Helper::createColors(Helper::getSmoothColor, { { 0.4, false }, { 0.4 + 1e-12, false } }).getJumps().empty());
     const PDFShadingColors close = Helper::createColors(Helper::getJumpingColor, { { 0.35 - 1e-12, false }, { 0.35, true }, { 0.6, true } });
     QCOMPARE(close.getJumps().size(), size_t(2));
+    QVERIFY(std::abs(close.getJumps().front().x - 0.35) < 1e-11);
 }
 
 void ShadingGradientTest::colorsUnknownJump()
@@ -484,6 +485,10 @@ void ShadingGradientTest::colorsStartAndEnd()
     const PDFShadingColors colors = Helper::createColors(function);
     QCOMPARE(Helper::getColor(colors, 0.0), (Helper::Color{ 1, 0, 0 }));
     QCOMPARE(Helper::getColor(colors, 1.0), (Helper::Color{ 0, 1, 0 }));
+    const std::vector<PDFFunction::BreakPoint> jumps = colors.getJumps();
+    QCOMPARE(jumps.size(), size_t(2));
+    QCOMPARE(jumps[0].x, 0.0);
+    QCOMPARE(jumps[1].x, 1.0);
     for (const double s : { 1e-6, 0.5, 1.0 - 1e-6 })
     {
         QVERIFY(Helper::getDifference(Helper::getColor(colors, s), { 0, 0, float(s) }) < 1e-5f);

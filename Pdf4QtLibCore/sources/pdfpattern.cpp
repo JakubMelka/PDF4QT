@@ -2486,8 +2486,10 @@ bool PDFTensorPatch::isFolded() const
 {
     // The orientation of the vectors of the derivatives in both directions changes in a fold. The derivatives are combinations
     // of the differences of the control points with positive weights, so if all of the
-    // differences have the same orientation, then the patch isn't folded.
-    auto isSameOrientation = [](const auto& vectorsU, const auto& vectorsV)
+    // differences have the same orientation, then the patch isn't folded. An edge can be a single
+    // point, so a value close to zero is only an error of the rounding.
+    const PDFReal tolerance = 1e-9 * (m_boundingBox.width() * m_boundingBox.width() + m_boundingBox.height() * m_boundingBox.height());
+    auto isSameOrientation = [tolerance](const auto& vectorsU, const auto& vectorsV)
     {
         bool hasPositive = false;
         bool hasNegative = false;
@@ -2496,8 +2498,8 @@ bool PDFTensorPatch::isFolded() const
             for (const QPointF& vectorV : vectorsV)
             {
                 const PDFReal orientation = vectorU.x() * vectorV.y() - vectorU.y() * vectorV.x();
-                hasPositive = hasPositive || orientation > 0.0;
-                hasNegative = hasNegative || orientation < 0.0;
+                hasPositive = hasPositive || orientation > tolerance;
+                hasNegative = hasNegative || orientation < -tolerance;
             }
         }
         return !hasPositive || !hasNegative;
@@ -2528,8 +2530,8 @@ bool PDFTensorPatch::isFolded() const
             const QPointF vectorU = getValue(u, v, 1, 0);
             const QPointF vectorV = getValue(u, v, 0, 1);
             const PDFReal orientation = vectorU.x() * vectorV.y() - vectorU.y() * vectorV.x();
-            hasPositive = hasPositive || orientation > 0.0;
-            hasNegative = hasNegative || orientation < 0.0;
+            hasPositive = hasPositive || orientation > tolerance;
+            hasNegative = hasNegative || orientation < -tolerance;
         }
     }
     return hasPositive && hasNegative;

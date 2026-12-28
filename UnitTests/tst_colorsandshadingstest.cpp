@@ -482,6 +482,7 @@ private slots:
     void shadingFunctions();
     void shadingWithoutArea();
     void shadingMeshNone();
+    void shadingMeshColorRounding();
     void shadingMeshOfManyParts();
     void shadingPatchShapes();
     void shadingInvalidData();
@@ -2590,6 +2591,14 @@ void ColorsAndShadingsTest::shadingIndexed()
         QByteArray difference = Helper::compare(document, points, 0.015);
         QVERIFY2(difference.isEmpty(), (QByteArray::number(int(i)) + ": " + difference).constData());
 
+        // The background is in the color space of the shading, which is the base one
+        const PDFPatternPtr pattern = Helper::createShading(Helper::createDocument("/Shading << /S 5 0 R >>", QByteArray(), { shadings[i] }));
+        const PDFColor& background = pattern->getShadingPattern()->getOriginalBackgroundColor();
+        QCOMPARE(background.size(), size_t(3));
+        QCOMPARE(background[0], 0.0f);
+        QCOMPARE(background[1], 1.0f);
+        QCOMPARE(background[2], 0.0f);
+
         // Without a background, by the operator sh
         points[0].color = { 1, 1, 1 };
         QByteArray shading = shadings[i];
@@ -2652,7 +2661,10 @@ void ColorsAndShadingsTest::shadingVisiblePart()
         QVERIFY2(difference.isEmpty(), (QByteArray::number(int(i)) + ": " + difference).constData());
         const std::vector<size_t> counts = MeshCounter::getCounts(document);
         QCOMPARE(counts.size(), size_t(1));
-        QVERIFY2(counts[0] > 0 && counts[0] < 100000, qPrintable(QString("%1: %2").arg(i).arg(counts[0])));
+
+        // The page has 1 / 62500 of the area of the triangles of types 4 and 5. Their parts, which are out of the page, are not divided.
+        const size_t maximumCount = i == 1 || i == 2 ? 1000 : 100000;
+        QVERIFY2(counts[0] > 0 && counts[0] < maximumCount, qPrintable(QString("%1: %2").arg(i).arg(counts[0])));
     }
 }
 
@@ -2679,6 +2691,7 @@ void ColorsAndShadingsTest::shadingLimit()
     const std::vector<TestCase> testCases =
     {
         { "<< /ShadingType 1 /ColorSpace /DeviceRGB /Matrix [3000000 3000000 3000000 3000100 -3000000 -3000000] /Function 5 0 R >>", 262144 + 2048 },
+        { "<< /ShadingType 1 /ColorSpace /DeviceRGB /Matrix [3000 3000 3000 3100 -3000 -3000] /Function 5 0 R >>", 262144 + 2048 },
         { Helper::createStream("/ShadingType 6 /BitsPerFlag 8" + decode, patches), 262144 + 2 * 300 },
         { Helper::createStream("/ShadingType 4 /BitsPerFlag 8" + decode, triangles), 262144 + 2 * 300 }
     };
@@ -2690,7 +2703,7 @@ void ColorsAndShadingsTest::shadingLimit()
         QVERIFY2(counts[0] > 10000 && counts[0] <= testCases[i].maximumCount, qPrintable(QString("%1: %2").arg(i).arg(counts[0])));
 
         // The blue component is 1 everywhere in the shading, and the paper isn't visible
-        if (i > 0)
+        if (i > 1)
         {
             PDFDocument drawn = document;
             const QImage image = Helper::draw(drawn, Helper::Engine::Compiled, 1);
@@ -2895,7 +2908,8 @@ void ColorsAndShadingsTest::shadingWithoutArea()
 
 void ColorsAndShadingsTest::shadingMeshNone()
 {
-    // 8.6.6.4: the shadings themselves paint nothing in the color space None, not even the background, whoever creates their mesh
+    // 8.6.6.4 and 8.6.6.5: the shadings themselves paint nothing in the color space None, not even the background, whoever creates their mesh
+    const QByteArray deviceNSpace = " /Background [1] /ColorSpace [/DeviceN [/None] /DeviceGray << /FunctionType 2 /N 1 /Domain [0 1] /C0 [1] /C1 [0] >>]";
     const QByteArray space = " /Background [1] /ColorSpace [/Separation /None /DeviceGray << /FunctionType 2 /N 1 /Domain [0 1] /C0 [1] /C1 [0] >>]";
     const QByteArray allSpace = " /Background [1] /ColorSpace [/Separation /All /DeviceGray << /FunctionType 2 /N 1 /Domain [0 1] /C0 [1] /C1 [0] >>]";
     const QByteArray function = " /Function << /FunctionType 2 /N 1 /Domain [0 1] /C0 [1] /C1 [1] >>";
@@ -2914,9 +2928,10 @@ void ColorsAndShadingsTest::shadingMeshNone()
     const QByteArray surface = Helper::createStream("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1]", "{ pop }");
     for (const auto& [entries, data] : shadings)
     {
-        for (const bool isNone : { true, false })
+        for (const QByteArray& colorSpace : { space, deviceNSpace, allSpace })
         {
-            const QByteArray dictionary = entries + (isNone ? space : allSpace);
+            const bool isNone = colorSpace != allSpace;
+            const QByteArray dictionary = entries + colorSpace;
             const PDFDocument document = Helper::createDocument("/Shading << /S 6 0 R >>", QByteArray(), { surface, data.isEmpty() ? "<< " + dictionary + " >>" : Helper::createStream(dictionary, data) });
             const PDFMesh result = Helper::createMesh(Helper::createShading(document));
             QImage image(10, 10, QImage::Format_ARGB32_Premultiplied);
@@ -2927,6 +2942,45 @@ void ColorsAndShadingsTest::shadingMeshNone()
             }
             QCOMPARE(result.isEmpty(), isNone);
             QCOMPARE(image.pixel(5, 5) == qRgb(255, 255, 255), isNone);
+        }
+    }
+}
+
+void ColorsAndShadingsTest::shadingMeshColorRounding()
+{
+    // The colors of triangles are rounded to 8 bits, not cut: 0.8 of the level is 1, 100.6 is 101, 200.3 is 200
+    const QByteArray calculator = Helper::createStream("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]", "{ pop pop 0.8 255 div 100.6 255 div 200.3 255 div }");
+    QByteArray color;
+    for (const double level : { 0.8, 100.6, 200.3 })
+    {
+        const int value = qRound(level * 257.0);
+        color += Helper::toBytes({ value >> 8, value & 0xFF });
+    }
+    const QByteArray entries = " /VerticesPerRow 2 /BitsPerFlag 8 /BitsPerCoordinate 16 /BitsPerComponent 16 /ColorSpace /DeviceRGB /Decode [0 200 0 200 0 1 0 1 0 1]";
+    auto createPoints = [](std::initializer_list<int> values)
+    {
+        QByteArray result;
+        for (const int value : values)
+        {
+            result += Helper::toBytes({ value, value });
+        }
+        return result;
+    };
+    const QByteArray flag = Helper::toBytes({ 0 });
+    const std::vector<QByteArray> shadings =
+    {
+        "<< /ShadingType 1 /ColorSpace /DeviceRGB /Matrix [200 0 0 200 0 0] /Function 5 0 R >>",
+        Helper::createStream("/ShadingType 4" + entries, flag + createPoints({ 0, 0 }) + color + flag + createPoints({ 255, 0 }) + color + flag + createPoints({ 0, 255 }) + color),
+        Helper::createStream("/ShadingType 5" + entries, createPoints({ 0, 0 }) + color + createPoints({ 255, 0 }) + color + createPoints({ 0, 255 }) + color + createPoints({ 255, 255 }) + color),
+        Helper::createStream("/ShadingType 6" + entries, flag + createPoints({ 0, 0, 0, 85, 0, 170, 0, 255, 85, 255, 170, 255, 255, 255, 255, 170, 255, 85, 255, 0, 170, 0, 85, 0 }) + color.repeated(4))
+    };
+    for (size_t i = 0; i < shadings.size(); ++i)
+    {
+        const PDFMesh mesh = Helper::createMesh(Helper::createShading(Helper::createDocument("/Shading << /S 6 0 R >>", QByteArray(), { calculator, shadings[i] })));
+        QVERIFY(!mesh.getTriangles().empty());
+        for (const PDFMesh::Triangle& triangle : mesh.getTriangles())
+        {
+            QCOMPARE(triangle.color, qRgb(1, 101, 200));
         }
     }
 }
@@ -3006,6 +3060,10 @@ void ColorsAndShadingsTest::shadingPatchShapes()
     difference = Helper::compare(Helper::createDocument("/Shading << /S 5 0 R >>", "/S sh", { Helper::createStream(smallEntries, smallLoop + colors.left(3) + colors.left(3) + colors.left(6)) }),
                                  { { 99.85, 100.8, red }, { 99.85, 101.5, white }, { 99.4, 100.8, white } }, 0.0, 8);
     QVERIFY2(difference.isEmpty(), difference.constData());
+
+    // It has two triangles, and one of them is divided once. The edge, which is a point, is no fold, so the patch isn't divided into rows.
+    const PDFMesh smallMesh = Helper::createMesh(Helper::createShading(Helper::createDocument("/Shading << /S 5 0 R >>", QByteArray(), { Helper::createStream(smallEntries, smallLoop + colors.left(3) + colors.left(3) + colors.left(6)) })));
+    QCOMPARE(smallMesh.getTriangles().size(), size_t(3));
 }
 
 void ColorsAndShadingsTest::shadingInvalidData()
