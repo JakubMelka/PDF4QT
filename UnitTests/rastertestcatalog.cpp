@@ -592,6 +592,23 @@ public:
         }), createRgbScene({ Node::fill(QRectF(0, 0, 200, 100), Color::rgb(0.7, 0.8, 0.9)),
             Node::group(true, false, { Node::fill(QRectF(20, 20, 100, 120), Color::rgb(0.9, 0.5, 0.3)), Node::fill(QRectF(80, 60, 100, 120), Color::rgb(0.4, 0.8, 0.6)) }, groupState) })));
 
+        // Only the blend mode, the alpha constants and the soft mask have the initial values in a group. The overprint and AIS
+        // of the moment of Do are inherited: the magenta of the group prints over the backdrop (OPM 1), and its alpha is a
+        // shape, so in the knockout group the cyan stays under it.
+        State inherited = withOverprint(1);
+        inherited.isAlphaShape = true;
+        State inheritedHalf = inherited;
+        inheritedHalf.fillAlpha = 0.5;
+        cases.push_back(createCase("model-group-inherits-state", { "model Group as an element", "model Overprint", "model AIS" }, "11.6.6, 8.4.1", page([](RasterTestPage& p)
+        {
+            const QByteArray state = p.addState("/AIS true /op true /OP true /OPM 1");
+            const QByteArray half = p.addState("/ca 0.5");
+            p.add("0.6 0.2 0 0.1 k 0 0 200 100 re f " + state + " gs " + p.addGroup("0 0.8 0 0 k 20 20 70 160 re f", false, false) + " Do ");
+            p.add(p.addGroup("0.9 0 0 0 k 110 20 70 160 re f " + half + " gs 0 0.8 0 0 k 110 60 70 80 re f", false, true) + " Do");
+        }, "/CS /DeviceCMYK"), createCmykScene({ Node::fill(QRectF(0, 0, 200, 100), Color::cmyk(0.6, 0.2, 0.0, 0.1)),
+            Node::group(false, false, { Node::fill(QRectF(20, 20, 70, 160), Color::cmyk(0.0, 0.8, 0.0, 0.0), inherited) }, inherited),
+            Node::group(false, true, { Node::fill(QRectF(110, 20, 70, 160), Color::cmyk(0.9, 0.0, 0.0, 0.0), inherited), Node::fill(QRectF(110, 60, 70, 80), Color::cmyk(0.0, 0.8, 0.0, 0.0), inheritedHalf) }, inherited) })));
+
         // CA alone has no effect on a group
         add("model-group-stroke-alpha", { "model Group as an element" }, "11.6.4.4", createRgbScene({ Node::group(true, false, { Node::fill(QRectF(20, 20, 160, 160), red()) }, withAlpha(1.0, 0.3)) }));
 
@@ -833,14 +850,15 @@ public:
             createArea(QRectF(60, 100, 80, 40), { grayFill, createGlyphs(0.0, 1.0) }, "second glyph"),
             createArea(QRectF(160, 20, 20, 160), { grayFill, Element::fill(multiply, 1.0, Color::rgb(0.5, 0.5, 1.0)) }, "after the text object") }));
 
-        // The text rendering mode 2 is a combined fill and stroke of each glyph; it needs a font with outlines
+        // The text rendering mode 2 is a combined fill and stroke of each glyph; it needs a font with outlines. Without text
+        // knockout, else the group of the text object has the same effect as that of the glyph.
         ElementState both = half;
         both.strokeAlpha = 0.5;
-        const auto createGlyph = [&](double fillShape, double strokeShape) { return Element::textKnockout({ Element::fillAndStroke(both, fillShape, red(), strokeShape, blue()) }); };
+        const auto createGlyph = [&](double fillShape, double strokeShape) { return Element::fillAndStroke(both, fillShape, red(), strokeShape, blue()); };
         cases.push_back(createCase("model-text-fill-stroke", { "model B and text modes 2, 6" }, "11.7.4.4 (NOTE 1), 9.3.6", page([](RasterTestPage& p)
         {
             const QByteArray font = p.addOutlineFont();
-            const QByteArray state = p.addState("/ca 0.5 /CA 0.5");
+            const QByteArray state = p.addState("/ca 0.5 /CA 0.5 /TK false");
             p.add(state + " gs 1 0 0 rg 0 0 1 RG 20 w BT " + font + " 100 Tf 2 Tr 50 50 Td (A) Tj ET");
         }), {
             createArea(QRectF(60, 60, 80, 80), { createGlyph(1.0, 0.0) }, "fill"),
@@ -854,7 +872,7 @@ public:
         cases.push_back(createCase("model-text-fill-stroke-clip", { "model B and text modes 2, 6" }, "11.7.4.4, 9.3.6", page([](RasterTestPage& p)
         {
             const QByteArray font = p.addOutlineFont();
-            const QByteArray state = p.addState("/ca 0.5 /CA 0.5");
+            const QByteArray state = p.addState("/ca 0.5 /CA 0.5 /TK false");
             p.add(state + " gs 1 0 0 rg 0 0 1 RG 20 w BT " + font + " 100 Tf 6 Tr 50 50 Td (A) Tj ET 0 1 0 rg 0 0 200 200 re f");
         }), {
             createArea(QRectF(60, 60, 80, 80), { createGlyph(1.0, 0.0), greenFill }, "fill"),
@@ -1912,6 +1930,7 @@ public:
             { "model-page-group", "blends the objects with the white paper before the end, or accepts /I false of the page group" },
             { "model-page-group-knockout", "ignores /K of the page group" },
             { "model-group-as-element", "applies the alpha, the mask or the blend mode of Do also to the objects inside, or uses CA" },
+            { "model-group-inherits-state", "resets the overprint and AIS at the beginning of a group, not only the four parameters" },
             { "model-group-stroke-alpha", "uses CA for a group" },
             { "model-refused-group-space-lab", "composites in Lab" },
             { "model-refused-group-space-indexed", "composites in an Indexed space" },

@@ -1826,6 +1826,23 @@ void RasterReferenceTest::writtenStates()
     const pdf::PDFDictionary* pageGroup = document.getDictionaryFromObject(document.getCatalog()->getPage(0)->getTransparencyGroup(&document.getStorage()));
     QVERIFY(pageGroup && pageGroup->get("K") == pdf::PDFObject::createBool(true));
 
+    // The omitted initial values (11.6.6): on the page nothing is written, in a group only the blend mode, the alpha
+    // constants and the soft mask are initial, the others are inherited from Do and have to be there
+    RasterScene omitted;
+    omitted.isInitialStateOmitted = true;
+    omitted.children = { RasterSceneNode::fill(QRectF(0, 0, 100, 100), Color::gray(0.0)), RasterSceneNode::group(true, false, { RasterSceneNode::fill(QRectF(0, 0, 100, 100), Color::gray(0.0)) }) };
+    const pdf::PDFDocument omittedDocument = omitted.createPage();
+    written = find(omittedDocument, "ExtGState", [](const pdf::PDFDictionary&) { return true; });
+    QVERIFY(written);
+    for (const char* key : { "AIS", "op", "OP", "OPM", "TK" })
+    {
+        QVERIFY2(written->hasKey(key), key);
+    }
+    for (const char* key : { "BM", "ca", "CA", "SMask" })
+    {
+        QVERIFY2(!written->hasKey(key), key);
+    }
+
     // The page of defect 27 is written by hand: one state has the mask together with all the other parameters
     const pdf::PDFDocument defect = RasterTestCatalog::getCase("defect-27-mask-with-blend-mode").createDocument();
     written = find(defect, "ExtGState", isMultiply);
@@ -1880,7 +1897,8 @@ void RasterReferenceTest::randomScenesParse()
 
     for (const char* text : { "Fill ", "Stroke ", "FillStroke ", "Text ", "Shading ", "ShadingPattern ", "TilingPattern ", "Image ", "Form", "Group ", "SMask Alpha", "SMask Luminosity", "BC=", "TR=", "clip=", "AIS", "op=1", "OPM=1",
                               "Orange=", "Cyan=", "I=1 K=0", "I=0 K=1", "I=0 K=0", "I=1 K=1", "Page K=1", "Luminosity", "ColorBurn", "TK=0", "mask=", "Stencil ", "matrix=", "box=", "step=", "paint=stroke",
-                              "paint=text", "coarse", "I=1 K=0 CS=Gray", "I=1 K=0 CS=CMYK", "I=0 K=0 CS=", "K=0 CS=CMYK " })
+                              "paint=text", "coarse", "I=1 K=0 CS=Gray", "I=1 K=0 CS=CMYK", "I=0 K=0 CS=", "K=0 CS=CMYK ", "All=", "None=",
+                              "CS=RGB:rgb", "CS=CMYK:cmyk", "initial values omitted" })
     {
         QVERIFY2(count < 200 || descriptions.contains(text), text);
     }
@@ -1942,7 +1960,7 @@ void RasterReferenceTest::reduction()
     QCOMPARE(checked, 5);
 
     // The message of a failed run: the seed, the reason and the content of the reduced page
-    const QString message = RasterRandomPages::run(1, 50, RasterSceneOptions::simple(), [](const RasterScene& scene) { return scene.toString().contains("Stroke") ? QString("the reason") : QString(); });
+    const QString message = RasterRandomPages::run(1, 50, RasterSceneOptions::simple(), [](const RasterScene& scene) { return scene.toString().contains(" Stroke ") ? QString("the reason") : QString(); });
     QVERIFY2(message.contains("Seed ") && message.contains("to 1 objects") && message.contains("the reason") && message.contains(" re S"), qPrintable(message));
     QCOMPARE(RasterRandomPages::run(1, 5, RasterSceneOptions::simple(), [](const RasterScene&) { return QString(); }), QString());
 

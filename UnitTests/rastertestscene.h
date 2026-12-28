@@ -81,7 +81,7 @@ struct RasterSceneNode
         Stroke,             ///< The stroke of the rectangles (lineWidth), colors[0]
         FillStroke,         ///< The operator B: the fill colors[0], the stroke colors[1]
         Text,               ///< One text object: every rectangle is one glyph of a Type 3 font, with a color of its own
-        Shading,            ///< The operator sh with a constant color colors[0], the rectangle rects[0] is its /BBox
+        Shading,            ///< The operator sh with a constant color colors[0] in the rectangle rects[0]. With colors[1] the rectangle is /BBox of the shading and the color its /Background, which sh ignores.
         ShadingPattern,     ///< A fill of rects[0] by a shading of the area rects[1], colors[0], with the optional /Background colors[1]
         TilingPattern,      ///< A fill of rects[0] by a pattern: the cell is rects[1], repeated by step, the children are in the coordinates of the cell
         Image,              ///< An image of rects[0], divided into equal columns, one for each color; imageMask has one value for each column
@@ -175,6 +175,11 @@ struct RasterScene
     /// /K of the page group
     bool isPageKnockout = false;
 
+    /// The parameters with their initial values are not written, where they have these values already: all of them on the
+    /// page, only the blend mode, the alpha constants and the soft mask in a group, in a mask and in a cell of a pattern
+    /// (11.6.6, 11.6.7: AIS, the overprint and the others are inherited). In a form everything is written.
+    bool isInitialStateOmitted = false;
+
     std::vector<RasterSceneNode> children;
 
     /// An ink of the scenes: its color for the tint 1 in DeviceCMYK (the alternate space of its Separation and DeviceN
@@ -252,7 +257,7 @@ struct RasterSceneOptions
     static RasterSceneOptions simple();
 
     /// The options of the random pages that a transparency renderer has to draw: all three process spaces, with and
-    /// without spot inks
+    /// without spot inks, and pages with a profile, where a device space of the same kind is the space of the profile
     static const std::vector<RasterSceneOptions>& getRandomSets();
 };
 
@@ -272,6 +277,9 @@ private:
     QTransform getMatrix();
     RasterBlendMode getBlendMode();
     std::vector<double> getColumns(int count, bool isStencil);
+
+    /// Another color of the same space, for /Background
+    RasterSourceColor getBackground(RasterSourceColor color);
     RasterSourceColor getColor(const RasterColorSpace& space, bool isSpotAllowed);
     RasterSceneState getState(const QRectF& area, int depth, bool isMaskAllowed);
     RasterSceneNode getNode(const QRectF& area, const RasterColorSpace& space, int depth, bool isMaskContent);
@@ -311,7 +319,8 @@ public:
     /// Checks one page: returns an empty text for a success, else the reason
     using Check = std::function<QString(const RasterScene&)>;
 
-    /// Draws the page of the scene and compares its areas with \p tolerance. A rendering error is a failure.
+    /// Draws the page of the scene and compares its areas with \p tolerance. A rendering error is a failure. The colors on
+    /// the paper of a page with a profile are less exact (the tables of the profile).
     static QString checkScene(const RasterScene& scene, const RasterTestDrawer& drawer, double tolerance);
 
     /// Checks \p count random pages of every set of RasterSceneOptions::getRandomSets by the drawer
