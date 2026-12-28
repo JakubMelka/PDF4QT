@@ -615,7 +615,13 @@ PDFTextSelection PDFTextLayout::createTextSelection(PDFInteger pageIndex, const 
         // Block is rotated, so its bounding box is a rectangle parallel to the axes
         QRectF rect(xMin, yMin, xMax - xMin, yMax - yMin);
         const QRectF blockBoundingRect = block.getBoundingBox().boundingRect();
-        if (blockBoundingRect.intersects(rect))
+
+        // The rectangle of a horizontal or a vertical drag has no area, and QRectF::intersects
+        // is always false for it. Only a click (both points are the same) selects nothing.
+        const bool isIntersected = point1 != point2 &&
+                                   rect.left() < blockBoundingRect.right() && rect.right() > blockBoundingRect.left() &&
+                                   rect.top() < blockBoundingRect.bottom() && rect.bottom() > blockBoundingRect.top();
+        if (isIntersected)
         {
             bool isTopPointAboveText = false;
             bool isBottomPointBelowText = false;
@@ -637,7 +643,8 @@ PDFTextSelection PDFTextLayout::createTextSelection(PDFInteger pageIndex, const 
             {
                 // Otherwise points are not in the same line. Then start point will be
                 // point top of the second point. Bottom point will mark end of selection.
-                if (pointA.y() < pointB.y())
+                // Left point is the start, when both of them have the same height.
+                if (pointA.y() < pointB.y() || (pointA.y() == pointB.y() && pointA.x() > pointB.x()))
                 {
                     std::swap(pointA, pointB);
                 }

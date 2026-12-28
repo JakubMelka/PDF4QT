@@ -64,6 +64,7 @@ private slots:
     void boundingBox();
     void layoutDoesNotHoldCharactersTwice();
     void selectionByRectangle();
+    void selectionByHorizontalAndVerticalDrag();
     void storageRoundTrip();
     void storageIsFilledFromMultipleThreads();
     void linesAreDetectedByNearestCharacters();
@@ -548,6 +549,35 @@ void TextLayoutTest::layoutDoesNotHoldCharactersTwice()
     QVERIFY(layout.getMemoryConsumptionEstimate() >= charactersSize);
     QVERIFY(layout.getMemoryConsumptionEstimate() < charactersSize * 3 / 2);
     QVERIFY(std::is_trivially_copyable_v<pdf::TextCharacter>);
+}
+
+void TextLayoutTest::selectionByHorizontalAndVerticalDrag()
+{
+    pdf::PDFTextLayout layout;
+    addCharacter(layout, 'A', QPointF(100, 100), 0);
+    addCharacter(layout, 'B', QPointF(108, 100), 0);
+    addCharacter(layout, 'C', QPointF(116, 100), 0);
+    addCharacter(layout, 'D', QPointF(100, 88), 0);
+    addCharacter(layout, 'E', QPointF(108, 88), 0);
+    addCharacter(layout, 'F', QPointF(116, 88), 0);
+    layout.perform();
+
+    // The mouse moves exactly horizontally, the rectangle of both points has no height
+    pdf::PDFTextSelection selection = layout.createTextSelection(0, QPointF(99, 105), QPointF(117, 105));
+    QCOMPARE(layout.getTextFromSelection(selection, 0).trimmed(), QString("AB"));
+
+    // The same characters are selected in the opposite direction
+    selection = layout.createTextSelection(0, QPointF(117, 105), QPointF(99, 105));
+    QCOMPARE(layout.getTextFromSelection(selection, 0).trimmed(), QString("AB"));
+
+    // The mouse moves exactly vertically, the rectangle of both points has no width
+    selection = layout.createTextSelection(0, QPointF(107.5, 105), QPointF(107.5, 93));
+    QCOMPARE(layout.getTextFromSelection(selection, 0).trimmed(), QString("BC D"));
+
+    // A line beside of the block, or a line, which only touches the block, and a click select nothing
+    QVERIFY(layout.createTextSelection(0, QPointF(99, 120), QPointF(117, 120)).isEmpty());
+    QVERIFY(layout.createTextSelection(0, QPointF(123, 105), QPointF(140, 105)).isEmpty());
+    QVERIFY(layout.createTextSelection(0, QPointF(105, 105), QPointF(105, 105)).isEmpty());
 }
 
 void TextLayoutTest::selectionByRectangle()
