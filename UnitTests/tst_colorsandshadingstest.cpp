@@ -1757,6 +1757,13 @@ void ColorsAndShadingsTest::imageRefused()
                                                       { { 50.5, 100.5, { 1, 1, 1 } }, { 150.5, 100.5, { 0, 0, 1 } } }, 0.0);
         QVERIFY2(difference.isEmpty(), (image.left(140).simplified() + ": " + difference).constData());
     }
+
+    // The invalid soft mask is an error of the rendering
+    const PDFDocument document = Helper::createDocument(QByteArray(), QByteArray(), { images.front() });
+    const PDFObject& object = document.getObjectByReference(PDFObjectReference(5, 0));
+    QVERIFY(object.isStream());
+    PDFRenderErrorReporterDummy reporter;
+    QVERIFY_THROWS_EXCEPTION(PDFRendererException, PDFImage::createImage(&document, object.getStream(), Helper::createColorSpace("/DeviceGray"), false, RenderingIntent::Perceptual, &reporter));
 }
 
 void ColorsAndShadingsTest::imageErrors()
