@@ -51,6 +51,7 @@
 #include "pdfrenderer.h"
 #include "pdftextlayout.h"
 #include "pdftransparencyrenderer.h"
+#include "truetypetestfonts.h"
 
 #include <QColor>
 #include <QFile>
@@ -328,16 +329,49 @@ public:
         {
             qFatal("The font of the library is missing.");
         }
+        return createFont(index, file.readAll(), "600 ");
+    }
+
+    /// A font of the font program \p data (TrueType), all of its characters have the width \p width
+    static std::vector<PageObject> createFont(int index, const QByteArray& data, const QByteArray& width)
+    {
         const QByteArray descriptor = QByteArray::number(index + 1);
         const QByteArray fontFile = QByteArray::number(index + 2);
         QByteArray widths;
         for (int code = 32; code <= 126; ++code)
         {
-            widths += "600 ";
+            widths += width;
         }
         return { PageObject::dictionary("<< /Type /Font /Subtype /TrueType /BaseFont /LiberationSans /FirstChar 32 /LastChar 126 /Widths [" + widths + "] /Encoding /WinAnsiEncoding /FontDescriptor " + descriptor + " 0 R >>"),
                  PageObject::dictionary("<< /Type /FontDescriptor /FontName /LiberationSans /Flags 32 /FontBBox [-544 -303 1302 980] /ItalicAngle 0 /Ascent 905 /Descent -212 /CapHeight 729 /StemV 80 /FontFile2 " + fontFile + " 0 R >>"),
-                 PageObject::stream(QByteArray(), file.readAll()) };
+                 PageObject::stream(QByteArray(), data) };
+    }
+
+    /// A TrueType font of 1000 units, whose contours overlap: "A" are the squares 100 - 700 and 300 - 900 of the same direction, and
+    /// the square 150 - 250 of the opposite one, "B" is the second square, "C" the first square of the opposite direction
+    static QByteArray createOverlappingFont()
+    {
+        using Fonts = pdftest::TrueTypeTestFonts;
+        auto reversed = [](std::vector<Fonts::Point> contour)
+        {
+            std::reverse(contour.begin(), contour.end());
+            return contour;
+        };
+
+        const std::vector<Fonts::Point> first = Fonts::createRectangleContour(100, 100, 700, 700);
+        const std::vector<Fonts::Point> second = Fonts::createRectangleContour(300, 300, 900, 900);
+        Fonts::Description description;
+        description.glyphs.resize(4);
+        description.glyphs[1].contours = { first, second, reversed(Fonts::createRectangleContour(150, 150, 250, 250)) };
+        description.glyphs[2].contours = { second };
+        description.glyphs[3].contours = { reversed(first) };
+        // The left side bearing is the left side of the box, so the outline is not moved
+        description.glyphs[1].leftSideBearing = 100;
+        description.glyphs[2].leftSideBearing = 300;
+        description.glyphs[3].leftSideBearing = 100;
+        Fonts::Tables tables = Fonts::createTables(description);
+        tables["cmap"] = Fonts::createCmapTable({ { 'A', 1 }, { 'B', 2 }, { 'C', 3 } });
+        return Fonts::createFontFile(tables);
     }
 
     /// A Type 3 font with the glyph "a", the unit square of the glyph space is the unit square of the text space
@@ -478,6 +512,8 @@ private slots:
     void textClip_data();
     void textClip();
     void textClipOfManyGlyphs();
+    void glyphOutlines_data();
+    void glyphOutlines();
 
     // What the content processor tells to its descendant
     void fillAndStrokeHooks_data();
@@ -1124,6 +1160,56 @@ void PageDrawingTest::textClipOfManyGlyphs()
     }
 }
 
+void PageDrawingTest::glyphOutlines_data()
+{
+    QTest::addColumn<QByteArray>("content");
+    QTest::addColumn<std::vector<TestColor>>("colors");
+
+    // 9.3.6: the area of a glyph is that of a path filled by the nonzero rule (8.5.3.3.2). In the size 200 the squares of "A" are 20 - 140 and
+    // 60 - 180 (the winding number of the common part is 2), the square 30 - 50 of the opposite direction has the winding number 0.
+    const TestColor hole{ 40, 40, 1, 1, 1 };
+    const TestColor outside{ 160, 40, 1, 1, 1 };
+    const TestColor white{ 100, 100, 1, 1, 1 };
+    auto inside = [](double red, double green, double blue) { return std::vector<TestColor>{ { 30, 100, red, green, blue }, { 100, 100, red, green, blue }, { 160, 160, red, green, blue } }; };
+    auto addRow = [](const char* name, const QByteArray& content, std::vector<TestColor> colors, std::vector<TestColor> others)
+    {
+        colors.insert(colors.end(), others.begin(), others.end());
+        QTest::newRow(name) << QByteArray("1 0 0 rg 0 0 1 RG 4 w " + content) << std::move(colors);
+    };
+    const TestColor stroke{ 60, 100, 0, 0, 1 };
+    const QByteArray cover = " ET 0 1 0 rg 0 0 200 200 re f";
+    addRow("0 fill", "BT /T 200 Tf 0 Tr (A) Tj ET", inside(1, 0, 0), { hole, outside });
+    addRow("1 stroke", "BT /T 200 Tf 1 Tr (A) Tj ET", { }, { hole, outside, stroke, white });
+    addRow("2 fill and stroke", "BT /T 200 Tf 2 Tr (A) Tj ET", inside(1, 0, 0), { hole, outside, stroke });
+    addRow("3 invisible", "BT /T 200 Tf 3 Tr (A) Tj ET", { }, { hole, outside, white });
+    addRow("4 fill and clip", "BT /T 200 Tf 4 Tr (A) Tj" + cover, inside(0, 1, 0), { hole, outside });
+    addRow("5 stroke and clip", "BT /T 200 Tf 5 Tr (A) Tj" + cover, inside(0, 1, 0), { hole, outside });
+    addRow("6 fill, stroke and clip", "BT /T 200 Tf 6 Tr (A) Tj" + cover, inside(0, 1, 0), { hole, outside });
+    addRow("7 clip", "BT /T 200 Tf 7 Tr (A) Tj" + cover, inside(0, 1, 0), { hole, outside });
+    addRow("fill by a pattern", "/Pattern cs /P scn BT /T 200 Tf (A) Tj ET", inside(0, 1, 1), { hole, outside });
+    addRow("mirrored", "BT /T 200 Tf -1 0 0 1 200 0 Tm (A) Tj ET", { { 170, 100, 1, 0, 0 }, { 100, 100, 1, 0, 0 }, { 40, 160, 1, 0, 0 } }, { { 160, 40, 1, 1, 1 }, { 40, 40, 1, 1, 1 } });
+
+    // The glyphs are painted one at a time, so they cover each other always. In a clip they are subpaths of one path: two squares of opposite
+    // directions have the winding number 0 in the common part (NOTE 2 of 9.3.6), of the same direction 2. The advance of the glyphs is 0.
+    addRow("glyphs of opposite directions", "BT /T 200 Tf (BC) Tj ET", inside(1, 0, 0), { outside });
+    addRow("clip by glyphs of opposite directions", "BT /T 200 Tf 7 Tr (BC) Tj" + cover, { { 30, 100, 0, 1, 0 }, { 160, 160, 0, 1, 0 } }, { outside, white });
+    addRow("clip by glyphs of the same direction", "BT /T 200 Tf 7 Tr (AB) Tj" + cover, inside(0, 1, 0), { hole, outside });
+}
+
+void PageDrawingTest::glyphOutlines()
+{
+    QFETCH(QByteArray, content);
+    QFETCH(std::vector<TestColor>, colors);
+
+    std::vector<PageObject> objects = Helper::createFont(5, Helper::createOverlappingFont(), "0 ");
+    objects.push_back(PageObject::tiling(200, "/PaintType 1 /Resources << >>", "0 1 1 rg 0 0 200 200 re f"));
+    const TestPage page{ "/Font << /T 5 0 R >> /Pattern << /P 8 0 R >>", content, objects };
+    const QByteArray difference = Helper::check(page, colors);
+    QVERIFY2(difference.isEmpty(), difference.constData());
+    const QByteArray transparencyDifference = Helper::compare(Helper::drawTransparency(Helper::createDocument(page)), colors);
+    QVERIFY2(transparencyDifference.isEmpty(), transparencyDifference.constData());
+}
+
 void PageDrawingTest::fillAndStrokeHooks_data()
 {
     QTest::addColumn<QByteArray>("content");
@@ -1488,7 +1574,7 @@ void PageDrawingTest::patternCellInsideTextObject()
         RecordingProcessor processor(&context);
         const QList<PDFRenderError> errors = processor.processContents();
         QCOMPARE(int(errors.size()), isTextEnded ? 0 : 1);
-        QCOMPARE(processor.events, QStringList({ "begin pattern a1", "clip even-odd", "clip", "paint fill text w1 ca1", "end pattern a1 ca1", "paint fill text w1 ca1", "paint fill text w1 ca1" }));
+        QCOMPARE(processor.events, QStringList({ "begin pattern a1", "clip", "clip", "paint fill text w1 ca1", "end pattern a1 ca1", "paint fill text w1 ca1", "paint fill text w1 ca1" }));
     }
 }
 

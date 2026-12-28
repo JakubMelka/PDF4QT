@@ -4336,8 +4336,8 @@ void PDFPageContentProcessor::drawText(const PDFRealizedFontPointer& font, const
                             if (clipped)
                             {
                                 // Clipping is enabled, we must transform to the device coordinates. The glyphs are only
-                                // collected (their union would cost the square of their number).
-                                m_textClippingPath.addPath(toDeviceSpaceTransform.map(getClippingGlyphPath(glyphOutline)));
+                                // collected: they are subpaths of one path with the nonzero rule, see operatorTextEnd.
+                                m_textClippingPath.addPath(toDeviceSpaceTransform.map(getGlyphPath(glyphOutline)));
                             }
                         }
 
@@ -4639,24 +4639,6 @@ const QPainterPath& PDFPageContentProcessor::getGlyphPath(const PDFGlyphOutline&
         }
 
         it = m_glyphPaths.emplace(outline.getId(), outline.createPath(QTransform())).first;
-    }
-
-    return it->second;
-}
-
-const QPainterPath& PDFPageContentProcessor::getClippingGlyphPath(const PDFGlyphOutline& outline)
-{
-    // The paths of the glyphs have the even-odd rule
-    auto it = m_clippingGlyphPaths.find(outline.getId());
-    if (it == m_clippingGlyphPaths.end())
-    {
-        if (m_clippingGlyphPaths.size() >= GLYPH_PATH_LIMIT)
-        {
-            m_clippingGlyphPaths.clear();
-        }
-
-        const QPainterPath& glyphPath = getGlyphPath(outline);
-        it = m_clippingGlyphPaths.emplace(outline.getId(), PDFPathBoolean::unite(glyphPath, glyphPath)).first;
     }
 
     return it->second;

@@ -1606,12 +1606,6 @@ private:
     /// \param outline Outline of the glyph
     const QPainterPath& getGlyphPath(const PDFGlyphOutline& outline);
 
-    /// Returns the painter path of the glyph with the nonzero rule for a clip by the text (ISO 32000-2, 9.3.6), in the
-    /// coordinate system of the glyph. The area is the same as of getGlyphPath. The reference is valid, until
-    /// one of the two functions is called again.
-    /// \param outline Outline of the glyph
-    const QPainterPath& getClippingGlyphPath(const PDFGlyphOutline& outline);
-
     /// The box of a glyph of a Type 3 font in its glyph space (B147 of the plan of step 6 of phase 2;
     /// ISO 32000-2, 9.6.4, 9.6.5, Table 112): the glyph is a content stream without an outline, so its
     /// box is the box of its d1 operator (\p glyphBox), else /FontBBox of the font (all zeros: no
@@ -1760,9 +1754,6 @@ private:
     /// (a font removed from the font cache must be released), and the address of an outline
     /// of a released font can be used by another outline, while the identifier cannot.
     std::unordered_map<quint64, QPainterPath> m_glyphPaths;
-
-    /// Painter paths of the glyphs used in a clip, whose own path has the even-odd rule, see \p getClippingGlyphPath
-    std::unordered_map<quint64, QPainterPath> m_clippingGlyphPaths;
 
     /// The box of d1 of the glyph of a Type 3 font being processed (getType3GlyphBox), std::nullopt = none
     std::optional<QRectF> m_type3GlyphBox;
