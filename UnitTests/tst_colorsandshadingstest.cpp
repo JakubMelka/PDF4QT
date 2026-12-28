@@ -449,6 +449,8 @@ private slots:
     void shadingVisiblePart();
     void shadingLimit();
     void shadingComparison();
+    void shadingThinArea();
+    void shadingUnderClip();
 };
 
 void ColorsAndShadingsTest::flatArray()
@@ -2526,6 +2528,67 @@ void ColorsAndShadingsTest::shadingComparison()
     const QRectF corner(120, 120, 80, 80);
     QVERIFY(getInfo("0 0 1", "150 150 40 40", corner)[0].hash != getInfo("0 1 0", "150 150 40 40", corner)[0].hash);
     QVERIFY(getInfo("0 0 1", "10 10 40 40", corner)[0].hash == getInfo("0 1 0", "10 10 40 40", corner)[0].hash);
+}
+
+void ColorsAndShadingsTest::shadingThinArea()
+{
+    // Thin areas filled by a shading: the pixel is painted by the part, which is covered. A rectangle of 0.3 of a point and a line of the width 0.4 have
+    // this part of the opacity in one row of pixels, or in two of them together. It is the same for a gradient, triangles, and the operator sh in a thin clip.
+    const QByteArray calculator = Helper::createStream("/FunctionType 4 /Domain [0 200 0 200] /Range [0 1 0 1 0 1]", "{ pop pop 0 0 0 }");
+    const QByteArray gradient = "<< /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 200 0] /Function << /FunctionType 2 /N 1 /Domain [0 1] /C0 [0] /C1 [0] >> >>";
+    const QByteArray surface = "<< /ShadingType 1 /ColorSpace /DeviceRGB /Domain [0 200 0 200] /Function 5 0 R >>";
+    struct TestCase
+    {
+        QByteArray content;
+        double width;
+    };
+    const std::vector<TestCase> testCases = { { "20 100.2 100 0.3 re f", 0.3 }, { "20 99.85 100 0.3 re f", 0.3 }, { "0.4 w 20 100.5 m 120 100.5 l S", 0.4 }, { "20 100.2 100 0.3 re W n /S sh", 0.3 } };
+    for (const QByteArray& shading : { gradient, surface })
+    {
+        for (const TestCase& testCase : testCases)
+        {
+            PDFDocument document = Helper::createDocument("/Shading << /S 6 0 R >> /Pattern << /P << /PatternType 2 /Shading 6 0 R >> >>", "/Pattern cs /P scn /Pattern CS /P SCN " + testCase.content, { calculator, shading });
+            for (const Helper::Engine engine : Helper::getViewEngines())
+            {
+                const QImage image = Helper::draw(document, engine, 1);
+                double covered = 0.0;
+                for (int y = 95; y < 105; ++y)
+                {
+                    covered += 1.0 - qGreen(image.pixel(70, y)) / 255.0;
+                }
+                QVERIFY2(std::abs(covered - testCase.width) < 0.05, (QByteArray(Helper::getName(engine)) + ", " + testCase.content + ": " + QByteArray::number(covered)).constData());
+            }
+        }
+    }
+}
+
+void ColorsAndShadingsTest::shadingUnderClip()
+{
+    // A shading under a clip has the same smoothed edge as the clipping path filled by a plain color: the edge isn't applied twice, and the
+    // shading isn't lost. The shading has one color (red).
+    const QByteArray path = "20.3 30.2 m 170.6 60.4 l 120.2 180.7 l 40 150 60 100 20.3 30.2 c h";
+    const QByteArray shading = "/Shading << /S << /ShadingType 3 /ColorSpace /DeviceRGB /Extend [true true] /Coords [100 100 0 100 100 50] /Function << /FunctionType 2 /N 1 /Domain [0 1] /C0 [1 0 0] /C1 [1 0 0] >> >> >>";
+    PDFDocument plain = Helper::createDocument("", "1 0 0 rg " + path + " f", { });
+    PDFDocument clipped = Helper::createDocument(shading, "q " + path + " W n /S sh Q", { });
+    PDFDocument clippedWithObjects = Helper::createDocument(shading, "q " + path + " W n /S sh /S sh Q 0 0 1 rg 5 5 3 3 re f", { });
+    for (const Helper::Engine engine : Helper::getViewEngines())
+    {
+        const QImage expected = Helper::draw(plain, engine, 1);
+        const QImage image = Helper::draw(clipped, engine, 1);
+        const QImage twoObjects = Helper::draw(clippedWithObjects, engine, 1);
+        int edgeCount = 0;
+        for (int i = 0; i < Helper::PAGE_SIZE * Helper::PAGE_SIZE; ++i)
+        {
+            const QPoint point(i % Helper::PAGE_SIZE, i / Helper::PAGE_SIZE);
+            const int green = qGreen(expected.pixel(point));
+            edgeCount += green > 20 && green < 235 ? 1 : 0;
+            QVERIFY2(std::abs(qGreen(image.pixel(point)) - green) <= 12, qPrintable(QString("%1: %2 %3: %4, expected %5").arg(Helper::getName(engine)).arg(point.x()).arg(point.y()).arg(qGreen(image.pixel(point))).arg(green)));
+
+            // The second object covers a half of the rest of the pixel, but never more than the pixel
+            QVERIFY(qGreen(twoObjects.pixel(point)) <= green + 12 || point.y() >= 190);
+        }
+        QVERIFY(edgeCount > 100);
+    }
 }
 
 QTEST_MAIN(ColorsAndShadingsTest)

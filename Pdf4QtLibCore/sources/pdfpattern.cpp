@@ -1397,38 +1397,13 @@ void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
 
 bool PDFMesh::isInsideBoundingPath(const QTransform& deviceTransform, const QRect& rect) const
 {
-    constexpr int RECTANGLE_ELEMENT_COUNT = 5;
-    if (m_boundingPath.elementCount() != RECTANGLE_ELEMENT_COUNT)
-    {
-        return false;
-    }
-
     // Coordinates are computed with a rounding error, which is not visible
     constexpr PDFReal TOLERANCE = 1e-5;
-    const QRectF boundingRect = deviceTransform.mapRect(m_boundingPath.controlPointRect());
-    QPointF previousPoint;
-    bool isPreviousHorizontal = false;
-    for (int i = 0; i < RECTANGLE_ELEMENT_COUNT; ++i)
-    {
-        const QPainterPath::Element& element = m_boundingPath.elementAt(i);
-        const QPointF point = deviceTransform.map(QPointF(element));
-        if (i > 0)
-        {
-            // Each edge goes along the whole side of the rectangle, and the directions alternate
-            const PDFReal width = std::fabs(point.x() - previousPoint.x());
-            const PDFReal height = std::fabs(point.y() - previousPoint.y());
-            const bool isHorizontal = height <= TOLERANCE && std::fabs(width - boundingRect.width()) <= TOLERANCE;
-            const bool isVertical = width <= TOLERANCE && std::fabs(height - boundingRect.height()) <= TOLERANCE;
-            if (!element.isLineTo() || isHorizontal == isVertical || (i > 1 && isHorizontal == isPreviousHorizontal))
-            {
-                return false;
-            }
-            isPreviousHorizontal = isHorizontal;
-        }
-        previousPoint = point;
-    }
-
-    return boundingRect.adjusted(-TOLERANCE, -TOLERANCE, TOLERANCE, TOLERANCE).contains(QRectF(rect));
+    constexpr int MAXIMUM_ELEMENT_COUNT = 5;
+    QRectF rectangle;
+    return m_boundingPath.elementCount() <= MAXIMUM_ELEMENT_COUNT &&
+           PDFPainterHelper::isRectangle(deviceTransform.map(m_boundingPath), &rectangle, TOLERANCE) &&
+           rectangle.adjusted(-TOLERANCE, -TOLERANCE, TOLERANCE, TOLERANCE).contains(QRectF(rect));
 }
 
 void PDFMesh::paintVectorFile(QPainter* painter) const
@@ -1467,7 +1442,7 @@ void PDFMesh::beginShapes(QPainter* painter) const
     // Set the clipping area, if we have it
     if (!m_boundingPath.isEmpty())
     {
-        painter->setClipPath(m_boundingPath, Qt::IntersectClip);
+        PDFPainterHelper::intersectClip(painter, m_boundingPath, true);
     }
 
     if (hasBackground())

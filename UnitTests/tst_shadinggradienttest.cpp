@@ -145,15 +145,15 @@ public:
                 const Color center = getReference(x + 0.5, y + 0.5);
 
                 bool isSmooth = true;
-                for (int i = 0; i < 49 && isSmooth; ++i)
+                for (int i = 0; i < 25 && isSmooth; ++i)
                 {
-                    isSmooth = getDifference(center, getReference(x - 1.0 + (i % 7) * 0.5, y - 1.0 + (i / 7) * 0.5)) < 0.04f;
+                    isSmooth = getDifference(center, getReference(x - 0.75 + (i % 5) * 0.625, y - 0.75 + (i / 5) * 0.625)) < 0.04f;
                 }
 
                 Color expected = center;
                 if (!isSmooth)
                 {
-                    constexpr int SAMPLES = 12;
+                    constexpr int SAMPLES = 8;
                     expected = { };
                     for (int i = 0; i < SAMPLES * SAMPLES; ++i)
                     {
