@@ -495,7 +495,7 @@ One budget covers the scene, the buffers of the tiles, the decoded images and th
 - **Clip:** each node is first a rectangle test: the tile is outside, fully inside, or partly inside. Only the last case creates a mask, which stays valid for the following items with the same clip. How clips are combined is in [Intersection of shapes](#intersection-of-shapes). The clip in effect at the `Do` of a group is applied once to the whole group, not to each of its objects, so its smoothed edge is not doubled.
 - **Soft masks:** the scene of the mask is drawn only for the current tile and is kept for the following items of the tile. Outside of the group the value is constant. `/TR` is a table for smooth functions and an exact call for the others.
 - **Images:** decoded once in parts and shared, with a fast way for 8 bits without `/Decode`. A smaller output uses prepared reduced versions (averaging weighted by the alpha), the center of the pixel is sampled, and the mask has its own resolution. An affine image needs one computation per row and an increment, without accumulating the error. Colors are converted only for the parts that are drawn.
-- **Shadings:** axial and radial ones by a table of colors along the parameter, with the error under one step of the output. Meshes are divided into triangles, which are drawn into tiles as geometry, in the order required by the specification.
+- **Shadings:** axial and radial ones by a table of colors along the parameter, with the error under one step of the output. Meshes and patches are divided in the tile, see [Meshes and patches](#meshes-and-patches).
 - **Tiling patterns:** a repeated cell, if it uses only Normal; else all cells are drawn into one group.
 - **Color:** a change of the space of a tile converts only covered pixels, by rows, and a run of equal pixels only once. The constant colors do not use `PDFColor`, which allocates memory for more than 4 components, but one continuous array.
 
@@ -524,6 +524,21 @@ Measured on 2026-12-27 in Release (Ryzen 9 7950X, median, one thread). Both gave
 | Union of 200 glyphs, one after another | 567 ms | 784 ms |
 
 The last two rows are the reason why text is not intersected: even 79 ms is too much for one object. The last row was run only once or twice.
+
+#### Meshes and patches
+
+Types 4 to 7 (owner 2026-12-28). A patch is mapped **forward**, from its parameters u, v to the page. The old renderer goes the other way: for each pixel it searches u, v by the method of Newton from up to 9 starting points in every patch. That is slow, and on a folded patch it can find a wrong solution or none.
+
+1. The scene keeps only the triangles and patches of the document. Nothing is divided in advance.
+2. A tile skips a patch whose control points have a hull outside of the tile. The rest is divided until the distance from the true surface is under a fraction of a pixel, not by an estimate of the curvature.
+3. The common edge of two parts and of two patches is divided by a rule that depends only on the edge itself, so both sides get the same points. There is no gap and no overlap, and the result does not depend on the tiles.
+4. Inside of a triangle the parameters of the color are interpolated for each pixel. For patches these are u and v, because the color is bilinear in them. Then `/Function` is applied, and then the color is converted. The number of the triangles therefore follows from the shape, not from the color. An Indexed space is converted to its base space before the interpolation (8.7.4.4).
+5. The order is that of the specification: the patches as they are in the document, inside of a patch by v and then by u, the later part covers the earlier one (8.7.4.5.7, 8.7.4.5.8).
+6. Triangles are thrown away as soon as they are drawn. The memory depends on the tile, not on the shading. The depth of the division and the work of one shading have limits, because `/Decode` can stretch a patch without a bound.
+
+Tests besides those of `UnitTestsRasterShading`: a flat patch against its exact bilinear colors; a curved edge against the exact curve; a folded patch, where the part with the larger v is visible; two patches with a common edge and an alpha, without a line between them; a patch much larger than the page; the same bits for every division into tiles.
+
+The normal page drawing can use the same code later, in place of the list of triangles in the compiled page.
 
 ### 5.8 Classes of pages and tiles
 
