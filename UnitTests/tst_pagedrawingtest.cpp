@@ -952,11 +952,13 @@ void PageDrawingTest::onlyObjectOfClip_data()
     QTest::newRow("area exactly around the clip") << QByteArray("q " + clip + "10 10 180 180 re f Q") << 23400.0 << 20.0;
     QTest::newRow("area over the clip under a matrix") << QByteArray("q " + clip + "2 0 0 4 0 0 cm 0 0 100 50 re f Q") << 23400.0 << 20.0;
     QTest::newRow("clip under a matrix") << QByteArray("q 0.5 0 0 2 0 0 cm 200 5 m 380 30 l 380 70 l 200 95 l 20 70 l 20 30 l h W n 2 0 0 0.5 0 0 cm 0 0 200 200 re f Q") << 23400.0 << 20.0;
-    QTest::newRow("matrix after Q") << QByteArray("q " + clip + "0 0 200 200 re f Q 0 0 5 5 re f") << 23425.0 << 20.0;
+    // The first matrix has ended by Q
+    QTest::newRow("matrix after Q") << QByteArray("q 1 0 0 0.4 0 0 cm 0 0 5 5 re f Q q " + clip + "2 0 0 2 0 0 cm 0 0 100 100 re f Q") << 23410.0 << 20.0;
     // The edge has the coverage of the shape, not its square: that would be less by about 80
     QTest::newRow("the same shape") << QByteArray("q " + clip + shape + "f Q") << 23400.0 << 20.0;
     QTest::newRow("area over a part of the clip") << QByteArray("q " + clip + "0 0 200 100 re f Q") << 11700.0 << 20.0;
-    QTest::newRow("area over a part of the clip under a matrix") << QByteArray("q " + clip + "1 0 0 0.5 0 0 cm 0 0 200 200 re f Q") << 11700.0 << 20.0;
+    // The matrix makes the area lower, up to y = 80: the triangle under y = 60 and the rectangle over it, 4500 + 180 * 20
+    QTest::newRow("area over a part of the clip under a matrix") << QByteArray("q " + clip + "1 0 0 0.4 0 0 cm 0 0 200 200 re f Q") << 8100.0 << 20.0;
     QTest::newRow("two areas") << QByteArray("q " + clip + "0 0 200 100 re f 0 100 200 100 re f Q") << 23400.0 << 20.0;
     QTest::newRow("area and an object after it") << QByteArray("q " + clip + "0 0 200 200 re f 0 0 200 9 re f Q") << 23400.0 << 20.0;
     // The first clip is the lower half, the second one is the hexagon
@@ -966,6 +968,7 @@ void PageDrawingTest::onlyObjectOfClip_data()
     // The same path with two rules: the clip is the even-odd one, the fill the nonzero one
     QTest::newRow("the same shape with another rule") << QByteArray("q 40 40 80 80 re 80 80 80 80 re W* n 40 40 80 80 re 80 80 80 80 re f Q") << 9600.0 << 1.0;
     QTest::newRow("stroke of the clip") << QByteArray("q " + clip + "400 w 0 100 m 200 100 l S Q") << 23400.0 << 20.0;
+    QTest::newRow("stroke around the clip") << QByteArray("q " + clip + "4 w 5 5 190 190 re S Q") << 0.0 << 0.1;
     // A clip is exactly its area, it is not widened: a triangle of the height 0.05
     QTest::newRow("thin clip") << QByteArray("q 20 100.4 m 180 100.4 l 100 100.45 l h W n 0 0 200 200 re f Q") << 4.0 << 1.0;
 }
