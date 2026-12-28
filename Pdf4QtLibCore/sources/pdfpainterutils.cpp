@@ -1026,8 +1026,8 @@ void PDFPainterHelper::intersectClip(QPainter* painter, const QPainterPath& path
     if (isAntialiased && elementCount >= 4 && elementCount <= 5 && paintEngine && paintEngine->type() == QPaintEngine::Raster)
     {
         const QTransform deviceTransform = painter->deviceTransform();
-        QRectF rectangle;
-        if (deviceTransform.isInvertible() && isRectangle(deviceTransform.map(path), &rectangle, 1e-6) && qMin(rectangle.width(), rectangle.height()) < MAXIMUM_THIN_WIDTH)
+        QRectF rectangle = deviceTransform.mapRect(path.controlPointRect());
+        if (qMin(rectangle.width(), rectangle.height()) < MAXIMUM_THIN_WIDTH && deviceTransform.isInvertible() && isRectangle(deviceTransform.map(path), &rectangle, 1e-6))
         {
             // The rectangle is a quarter of a pixel shorter, so its first pixel has another coverage than the others. One more
             // point is on its longer side.
