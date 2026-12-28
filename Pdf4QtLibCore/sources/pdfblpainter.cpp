@@ -668,6 +668,12 @@ private:
 
     void drawPathImpl(const QPainterPath& path, bool enableFill);
 
+    /// Draws a path, whose coordinates (with the pen) are too large for Blend2D (PDFDeviceGeometry::Range)
+    void drawLargePath(const QPainterPath& path, bool isFilled, bool isStroked);
+
+    /// Are the coordinates of the rectangles too large for Blend2D? They are drawn as a path then.
+    bool isDrawable(const QRectF& boundingRect) const { return PDFDeviceGeometry::getRange(getDeviceRect(boundingRect, isStrokeActive())) == PDFDeviceGeometry::Range::Drawable; }
+
     void setFillRule(Qt::FillRule fillRule);
     void setPathFillMode(PolygonDrawMode mode, QPainterPath& path);
     void updateClipping(const QPainterPath& sourcePath, Qt::ClipOperation clipOperation);
@@ -958,6 +964,17 @@ void PDFBLPaintEngine::drawRects(const QRect* rects, int rectCount)
         blRects.append(getBLRect(rects[i]));
     }
 
+    if (!isDrawable(boundingRect))
+    {
+        for (int i = 0; i < rectCount; ++i)
+        {
+            QPainterPath path;
+            path.addRect(rects[i]);
+            drawPathImpl(path, true);
+        }
+        return;
+    }
+
     if (!prepareClipping(getDeviceRect(boundingRect, isStrokeActive())))
     {
         return;
@@ -997,6 +1014,17 @@ void PDFBLPaintEngine::drawRects(const QRectF* rects, int rectCount)
     {
         boundingRect = boundingRect.united(QRectF(rects[i]));
         blRects.append(getBLRect(rects[i]));
+    }
+
+    if (!isDrawable(boundingRect))
+    {
+        for (int i = 0; i < rectCount; ++i)
+        {
+            QPainterPath path;
+            path.addRect(rects[i]);
+            drawPathImpl(path, true);
+        }
+        return;
     }
 
     if (!prepareClipping(getDeviceRect(boundingRect, isStrokeActive())))
@@ -1049,6 +1077,14 @@ void PDFBLPaintEngine::drawLines(const QLineF* lines, int lineCount)
     for (int i = 0; i < lineCount; ++i)
     {
         const QLineF& line = lines[i];
+        if (!isDrawable(QRectF(line.p1(), line.p2()).normalized()))
+        {
+            QPainterPath path;
+            path.moveTo(line.p1());
+            path.lineTo(line.p2());
+            drawPathImpl(path, false);
+            continue;
+        }
         if (!prepareClipping(getDeviceRect(QRectF(line.p1(), line.p2()).normalized(), true)))
         {
             // Only this line is not visible
@@ -1097,7 +1133,14 @@ void PDFBLPaintEngine::drawPathImpl(const QPainterPath& path, bool enableFill)
         return;
     }
 
-    if (!prepareClipping(getDeviceRect(path.controlPointRect(), isStroked)))
+    const QRectF deviceRect = getDeviceRect(path.controlPointRect(), isStroked);
+    if (PDFDeviceGeometry::getRange(deviceRect) != PDFDeviceGeometry::Range::Drawable)
+    {
+        drawLargePath(path, isFilled, isStroked);
+        return;
+    }
+
+    if (!prepareClipping(deviceRect))
     {
         return;
     }
@@ -1119,6 +1162,41 @@ void PDFBLPaintEngine::drawPathImpl(const QPainterPath& path, bool enableFill)
         else
         {
             blcompat::stroke_path(*m_context, blPath);
+        }
+    }
+}
+
+void PDFBLPaintEngine::drawLargePath(const QPainterPath& path, bool isFilled, bool isStroked)
+{
+    if (isFilled)
+    {
+        const QPainterPath drawablePath = PDFDeviceGeometry::getDrawablePath(path, m_currentTransform);
+        if (!drawablePath.isEmpty() && prepareClipping(getDeviceRect(drawablePath.controlPointRect(), false)))
+        {
+            setFillRule(drawablePath.fillRule());
+            blcompat::fill_path(*m_context, getBLPath(drawablePath));
+        }
+    }
+
+    if (isStroked)
+    {
+        // The outline of the visible part of the line
+        QPen pen = m_currentPen;
+        const bool isCosmetic = pen.isCosmetic() && pen.widthF() > 0.0;
+        const QPainterPath line = isCosmetic ? m_currentTransform.map(path) : path;
+        const PDFDeviceGeometry geometry(isCosmetic ? QTransform() : m_currentTransform, 1.0, false);
+        const QPainterPath outline = geometry.getStrokeOutline(line, pen);
+        if (!outline.isEmpty() && prepareClipping(getDeviceRect(outline.controlPointRect(), false)))
+        {
+            m_context->save();
+            if (isCosmetic)
+            {
+                blcompat::reset_transform(*m_context);
+            }
+            blcompat::set_fill_style(*m_context, BLRgba32(m_currentPen.color().rgba()));
+            blcompat::set_fill_rule(*m_context, BL_FILL_RULE_NON_ZERO);
+            blcompat::fill_path(*m_context, getBLPath(outline));
+            m_context->restore();
         }
     }
 }
@@ -1224,7 +1302,7 @@ void PDFBLPaintEngine::drawTiledPixmap(const QRectF& r, const QPixmap& pixmap, c
         image.convertTo(QImage::Format_ARGB32_Premultiplied);
     }
 
-    if (!prepareClipping(getDeviceRect(r, false)))
+    if (image.isNull() || !prepareClipping(getDeviceRect(r, false)))
     {
         return;
     }
@@ -1251,7 +1329,7 @@ void PDFBLPaintEngine::drawImage(const QRectF& r, const QImage& pm, const QRectF
 {
     Q_UNUSED(flags);
 
-    if (!prepareClipping(getDeviceRect(r, false)))
+    if (pm.isNull() || sr.isEmpty() || !prepareClipping(getDeviceRect(r, false)))
     {
         return;
     }
@@ -1267,7 +1345,11 @@ void PDFBLPaintEngine::drawImage(const QRectF& r, const QImage& pm, const QRectF
     const QRect sourceRect = sr.toAlignedRect().intersected(image.rect());
     if (sourceRect != image.rect())
     {
-        image = image.copy(sourceRect);
+        image = sourceRect.isEmpty() ? QImage() : image.copy(sourceRect);
+    }
+    if (image.isNull())
+    {
+        return;
     }
 
     BLImage blDrawImage;
@@ -1341,7 +1423,7 @@ BLPath PDFBLPaintEngine::getBLPath(const QPainterPath& path)
         {
             blcompat::line_to(blPath, element.x, element.y);
         }
-        else
+        else if (i + 2 < elementCount)
         {
             // A curve has always three elements
             const QPainterPath::Element controlPoint = path.elementAt(++i);
@@ -1658,7 +1740,8 @@ void PDFBLPaintEngine::updateClipping(const QPainterPath& sourcePath, Qt::ClipOp
     node->rectangle = parent ? parent->rectangle : QRectF(deviceRect);
     node->mask = parent ? parent->mask : nullptr;
 
-    const QPainterPath path = m_currentTransform.map(sourcePath);
+    // An area with an invalid number is empty: everything is clipped
+    const QPainterPath path = m_currentTransform.map(PDFDeviceGeometry::getDrawablePath(sourcePath, m_currentTransform));
     const QRectF boundingRect = path.controlPointRect();
     QRectF rectangle;
     if (path.isEmpty() || !(boundingRect.width() > 0.0) || !(boundingRect.height() > 0.0))
@@ -1735,6 +1818,11 @@ QRectF PDFBLPaintEngine::getDeviceRect(const QRectF& rect, bool isStroked) const
 
 bool PDFBLPaintEngine::prepareClipping(const QRectF& deviceRect)
 {
+    if (PDFDeviceGeometry::getRange(deviceRect) == PDFDeviceGeometry::Range::Invalid)
+    {
+        return false;
+    }
+
     const PDFBLClip::Node* clip = m_currentIsClipEnabled ? m_clip.get() : nullptr;
     if (!clip)
     {
@@ -1749,7 +1837,6 @@ bool PDFBLPaintEngine::prepareClipping(const QRectF& deviceRect)
         return true;
     }
 
-    // The comparison is written so, that a rectangle, which is not a number, is visible
     const QRectF& clipRect = clip->rectangle;
     if (clipRect.isEmpty() || deviceRect.right() <= clipRect.left() || deviceRect.left() >= clipRect.right() || deviceRect.bottom() <= clipRect.top() || deviceRect.top() >= clipRect.bottom())
     {
@@ -1766,9 +1853,13 @@ bool PDFBLPaintEngine::prepareClipping(const QRectF& deviceRect)
         // Pixels, which can be changed by the object
         QRect rect = clipRect.toAlignedRect().intersected(clip->mask->getBounds());
         const QRectF visibleRect = deviceRect.intersected(QRectF(rect));
-        if (std::isfinite(visibleRect.width()) && std::isfinite(visibleRect.height()))
+        if (std::isfinite(visibleRect.width()) && std::isfinite(visibleRect.height()) && std::isfinite(visibleRect.left()) && std::isfinite(visibleRect.top()))
         {
             rect = visibleRect.toAlignedRect().intersected(rect);
+        }
+        if (rect.isEmpty())
+        {
+            return false;
         }
 
         if (!m_activeMask)
@@ -1940,7 +2031,7 @@ void PDFBLPaintEngine::finishMask()
 
 void PDFBLClip::Mask::prepare(const QRect& rect)
 {
-    if (m_preparedRect.contains(rect))
+    if (rect.isEmpty() || m_preparedRect.contains(rect))
     {
         return;
     }

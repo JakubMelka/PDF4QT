@@ -136,6 +136,7 @@ private Q_SLOTS:
     void imagePixelsAreFilled_data();
     void imagePixelsAreFilled();
     void imageMaskPixelsAreTransparent();
+    void alphaOfImageIsKept();
     void imageInsideAreaIsDropped();
     void shadingMeshIsRedacted_data();
     void shadingMeshIsRedacted();
@@ -716,6 +717,43 @@ void RedactTest::imageMaskPixelsAreTransparent()
     QCOMPARE(QColor(pixelAt(rendered, result.document, 0, 1.0, QPointF(100, 100))), QColor(Qt::white));
     QCOMPARE(QColor(pixelAt(rendered, result.document, 0, 1.0, QPointF(10, 10))), QColor(Qt::green));
     QCOMPARE(QColor(pixelAt(rendered, result.document, 0, 1.0, QPointF(10, 190))), QColor(Qt::white));
+}
+
+void RedactTest::alphaOfImageIsKept()
+{
+    // An image painted with the constant alpha 0.5 (ISO 32000-2, 11.6.4.4) over a red background: outside of the area the green is
+    // mixed with the red, the pixels of the area are the opaque paper.
+    const QByteArray data = createImageData(20, 20, QColor(0, 255, 0));
+    const PDFDocument document = createPage("/H gs 200 0 0 200 0 0 cm /Im1 Do", "<< /XObject << /Im1 10 0 R >> /ExtGState << /H << /ca 0.5 >> >> >>",
+                                            { { 10, mergetest::MergeTestPdf::stream(data, "/Type /XObject /Subtype /Image /Width 20 /Height 20 /ColorSpace /DeviceRGB /BitsPerComponent 8") } });
+    PDFCMSGeneric cms;
+    PDFFontCache fontCache(DEFAULT_FONT_CACHE_LIMIT, DEFAULT_REALIZED_FONT_CACHE_LIMIT);
+    PDFICCProfileCache iccProfileCache;
+    PDFOptionalContentActivity activity(&document, OCUsage::View, nullptr);
+    PDFRenderer renderer(&document, &fontCache, &iccProfileCache, &cms, &activity, PDFRenderer::None, PDFMeshQualitySettings());
+    PDFPrecompiledPage compiledPage;
+    renderer.compile(&compiledPage, 0);
+
+    const QTransform matrix(1.0, 0.0, 0.0, -1.0, 0.0, 200.0);
+    QPainterPath area;
+    area.addRect(QRectF(50, 50, 100, 100));
+    compiledPage.redact(area, QRectF(), matrix, QColor());
+
+    QImage image(200, 200, QImage::Format_ARGB32);
+    image.fill(Qt::red);
+    {
+        QPainter painter(&image);
+        compiledPage.draw(&painter, QRectF(), matrix, PDFRenderer::None, 1.0);
+    }
+    for (const QPoint pixel : { QPoint(60, 60), QPoint(100, 100), QPoint(140, 140) })
+    {
+        QCOMPARE(QColor(image.pixel(pixel)), QColor(Qt::white));
+    }
+    for (const QPoint pixel : { QPoint(10, 10), QPoint(190, 100), QPoint(100, 190) })
+    {
+        const QColor color = image.pixelColor(pixel);
+        QVERIFY(std::abs(color.red() - 127) <= 2 && std::abs(color.green() - 128) <= 2 && color.blue() == 0);
+    }
 }
 
 void RedactTest::imageInsideAreaIsDropped()

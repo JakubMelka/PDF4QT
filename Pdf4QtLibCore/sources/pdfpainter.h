@@ -81,11 +81,6 @@ protected:
     /// Returns effective filling alpha from transparency groups and current graphic state, see \p getEffectiveStrokingAlpha
     PDFReal getEffectiveFillingAlpha() const;
 
-    /// Returns the image, whose opacity is multiplied by the constant alpha (the same image for the alpha 1.0)
-    /// \param image Image, with or without an alpha channel
-    /// \param alpha Constant alpha
-    static QImage getImageWithAlpha(const QImage& image, PDFReal alpha);
-
     /// Returns true, if blend mode can be set according the transparency group stack
     bool canSetBlendMode(BlendMode mode) const;
 
@@ -96,7 +91,7 @@ protected:
     /// \param image Image (QImage::Format_ARGB32_Premultiplied)
     /// \param mask Mask (QImage::Format_Alpha8)
     /// \param matrix Matrix of the unit square of the mask (its first row is at the top) to the image
-    static void applyStencilMask(QImage* image, const QImage& mask, const QTransform& matrix);
+    static void applyStencilMask(QImage* image, QImage mask, QTransform matrix);
 
 private:
     /// Returns current pen (implementation)
@@ -269,7 +264,11 @@ public:
     ///        (PDFDeviceGeometry::getMinimumSubpathWidth), 0 = not known
     void addPath(QPen pen, QBrush brush, QPainterPath path, bool isText, PDFReal minimumFillWidth = 0.0);
     void addClip(QPainterPath path);
-    void addImage(QImage image);
+    /// \param image Image without the alpha of the graphic state
+    /// \param alpha Alpha of the graphic state. It is applied, when the image is drawn, after the downscaling, which depends on the kind of the image.
+    /// \param isDownscaledAlways The image was composed from a bitonal one: it is averaged on a raster device also without smooth images, as
+    ///        the bitonal images are
+    void addImage(QImage image, PDFReal alpha = 1.0, bool isDownscaledAlways = false);
     void addMesh(PDFMesh mesh, PDFReal alpha);
     void addSaveGraphicState() { m_instructions.emplace_back(InstructionType::SaveGraphicState, 0); }
     void addRestoreGraphicState() { m_instructions.emplace_back(InstructionType::RestoreGraphicState, 0); }
@@ -398,9 +397,11 @@ private:
     struct ImageData
     {
         inline ImageData() = default;
-        inline ImageData(QImage image, PDFImageScaling::ImageType imageType) :
+        inline ImageData(QImage image, PDFImageScaling::ImageType imageType, PDFReal alpha, bool isDownscaledAlways) :
             image(qMove(image)),
-            imageType(imageType)
+            imageType(imageType),
+            alpha(alpha),
+            isDownscaledAlways(isDownscaledAlways)
         {
 
         }
@@ -411,6 +412,10 @@ private:
         /// at a smaller size than its own. It is determined once, when the image is added
         /// to the page, because determining it is expensive. \sa PDFImageScaling
         PDFImageScaling::ImageType imageType = PDFImageScaling::ImageType::Generic;
+
+        /// Alpha of the graphic state, see addImage
+        PDFReal alpha = 1.0;
+        bool isDownscaledAlways = false;
     };
 
     struct MeshPaintData

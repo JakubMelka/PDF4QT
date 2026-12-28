@@ -34,11 +34,23 @@ A pixel is painted by the part of its area that a shape covers, so a thin line i
 
 An area painted by a pattern has the rule of its fill or stroke. The compiled page does not know its zoom, so for patterns it takes a half of a point instead of a pixel (`getPixelSize`). The width 0.1 is measured: a whole pixel, or a quarter of it, makes a dense table on a small page a dark area.
 
-The class also creates the dashes and the points of zero length. Everything that draws the content of a page into pixels has to use it, so that the engines agree; `PDFPainterHelper::drawPath` does it for `QPainter`. A device that keeps the vector graphics (a PDF writer, a printer) gets the paths as they are. `PDFPainterHelper::intersectClip` sets a clip: `QPainter` rounds a rectangular clip to whole pixels, which would lose a thin one.
+The class also creates the dashes and the points of zero length. Everything that draws the content of a page into pixels has to use it, so that the engines agree; `PDFPainterHelper::drawPath` does it for `QPainter`. A device that keeps the vector graphics (a PDF writer, a printer) gets the paths as they are. `PDFPainterHelper::intersectClip` sets a clip: `QPainter` rounds a rectangular clip to whole pixels, which would lose a thin one, so a thin clip is whole pixels and its coverage multiplies the opacity of the painter: it must be restored together with the clip, and nothing under a clip may set the opacity without multiplying the present one.
+
+`QPen` refuses a width of 32768 or more. A document with a small matrix can have such a line, so its pen is in another unit (`PDFPainterHelper::getPenUnit`, a power of two), and the path, the dashes and the matrix are scaled to it; the unit of an ordinary line is 1.
+
+### Numbers too large for the paint engines
+
+The coordinates of a hostile document can overflow in its matrices, and the paint engines, `QPainterPath` and the sizes of pictures do not survive it (endless loops, a stack overflow, a division by zero). `PDFDeviceGeometry::Range` is the only rule, everything that draws or clips asks `getRange` / `getDrawablePath` for it:
+
+| Coordinates in the device | Drawing |
+| --- | --- |
+| Up to 10^9 (`Drawable`) | as they are |
+| Larger, but finite (`Large`) | the area or the line is cut to a square of ±2^20 pixels, an image to its visible samples (`PDFPainterHelper::prepareImage`) |
+| Not finite (`Invalid`) | nothing is painted, a clip hides everything |
 
 ### Stencil masks painted by a pattern
 
-The shape of the mask is a path clipping the pattern, up to `MAXIMUM_STENCIL_MASK_RUNS` runs of samples. `QPainter` needs seconds for a clip of tens of thousands of rectangles, so the pattern under a more complex mask (noise) is drawn to an image, which is multiplied by the mask (`performPatternStencilMaskPainting`); the image has only the visible part of the mask. A processor that does not compose images gets the path of a reduced mask.
+The shape of the mask is a path clipping the pattern, up to `MAXIMUM_STENCIL_MASK_RUNS` runs of samples. `QPainter` needs seconds for a clip of tens of thousands of rectangles, so the pattern under a more complex mask (noise) is drawn to an image, which is multiplied by the mask (`performPatternStencilMaskPainting`); the image has only the visible part of the mask. Such an image is not bitonal any more, but its samples are averaged as those of the mask, also when the images are not smoothed (`isDownscaledAlways` of `PDFPrecompiledPage::addImage`). A constant alpha of a compiled image is kept beside it for the same reason. A processor that does not compose images gets the path of a reduced mask.
 
 ### Only one object under a clip
 

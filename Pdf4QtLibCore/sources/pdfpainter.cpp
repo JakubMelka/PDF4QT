@@ -153,23 +153,6 @@ PDFReal PDFPainterBase::getEffectiveFillingAlpha() const
     return getGraphicState()->getAlphaFilling() * getGroupAlpha();
 }
 
-QImage PDFPainterBase::getImageWithAlpha(const QImage& image, PDFReal alpha)
-{
-    const int alphaValue = qRound(qBound(0.0, alpha, 1.0) * 255.0);
-    if (image.isNull() || alphaValue == 255)
-    {
-        return image;
-    }
-
-    // An existing alpha channel (the mask of the image) is multiplied by the new one
-    QImage alphaChannel(image.size(), QImage::Format_Alpha8);
-    alphaChannel.fill(uint(alphaValue));
-
-    QImage imageWithAlpha = image;
-    imageWithAlpha.setAlphaChannel(alphaChannel);
-    return imageWithAlpha;
-}
-
 bool PDFPainterBase::canSetBlendMode(BlendMode mode) const
 {
     // We will assume, that we can set blend mode, when
@@ -194,25 +177,12 @@ void PDFPainterBase::endGroup()
     m_currentBrush.dirty();
 }
 
-void PDFPainterBase::applyStencilMask(QImage* image, const QImage& mask, const QTransform& matrix)
+void PDFPainterBase::applyStencilMask(QImage* image, QImage mask, QTransform matrix)
 {
-    // QPainter draws nothing of an image, which is larger than its coordinates (31 bits), so only the samples in the
-    // picture and those beside them are drawn, when the mask is magnified so much
-    constexpr PDFReal MAXIMUM_COORDINATE = 1.0e6;
-    const QRectF maskBox = matrix.mapRect(QRectF(0.0, 0.0, 1.0, 1.0));
-    if (qMax(maskBox.width(), maskBox.height()) > MAXIMUM_COORDINATE && matrix.isInvertible())
+    if (!PDFPainterHelper::prepareImage(&mask, &matrix, QTransform(), QRectF(QPointF(0.0, 0.0), image->deviceIndependentSize())))
     {
-        const QTransform imageToSamples = matrix.inverted() * QTransform(mask.width(), 0.0, 0.0, -mask.height(), 0.0, mask.height());
-        const QRectF imageBox(QPointF(0.0, 0.0), image->deviceIndependentSize());
-        const QRectF samples = imageToSamples.mapRect(imageBox).adjusted(-1.0, -1.0, 1.0, 1.0).intersected(QRectF(mask.rect()));
-        const QRect part = samples.toAlignedRect();
-        if (!part.isEmpty() && part != mask.rect())
-        {
-            const QTransform partMatrix(PDFReal(part.width()) / mask.width(), 0.0, 0.0, PDFReal(part.height()) / mask.height(),
-                                        PDFReal(part.left()) / mask.width(), 1.0 - PDFReal(part.top() + part.height()) / mask.height());
-            applyStencilMask(image, mask.copy(part), partMatrix * matrix);
-            return;
-        }
+        image->fill(Qt::transparent);
+        return;
     }
 
     QPainter painter(image);
@@ -311,6 +281,12 @@ PDFPainter::~PDFPainter()
 void PDFPainter::performPathPainting(const QPainterPath& path, bool stroke, bool fill, bool text, Qt::FillRule fillRule)
 {
     Q_ASSERT(stroke || fill);
+
+    if (PDFDeviceGeometry::getRange(path, getCurrentWorldMatrix()) == PDFDeviceGeometry::Range::Invalid)
+    {
+        // The coordinates have overflowed in the matrix, the place of the path is not known
+        return;
+    }
 
     // Set antialiasing
     const bool antialiasing = (text && hasFeature(PDFRenderer::TextAntialiasing)) || (!text && hasFeature(PDFRenderer::Antialiasing));
@@ -426,14 +402,19 @@ bool PDFPainter::performPatternStencilMaskPainting(const QImage& mask)
     }
 
     const QRect deviceRect(0, 0, qCeil(device->width() * pixelRatio), qCeil(device->height() * pixelRatio));
-    const QRect imageRect = deviceTransform.mapRect(QRectF(0.0, 0.0, 1.0, 1.0)).intersected(QRectF(deviceRect)).toAlignedRect();
-    if (imageRect.isEmpty())
+    const QRectF maskBox = deviceTransform.mapRect(QRectF(0.0, 0.0, 1.0, 1.0));
+    const QRect imageRect = maskBox.intersected(QRectF(deviceRect)).toAlignedRect().intersected(deviceRect);
+    if (PDFDeviceGeometry::getRange(maskBox) == PDFDeviceGeometry::Range::Invalid || imageRect.isEmpty())
     {
         // Nothing is visible
         return true;
     }
 
     QImage image(imageRect.right() + 1, imageRect.bottom() + 1, QImage::Format_ARGB32_Premultiplied);
+    if (image.isNull())
+    {
+        return false;
+    }
     image.setDevicePixelRatio(pixelRatio);
     image.fill(Qt::transparent);
 
@@ -460,9 +441,16 @@ void PDFPainter::performImagePainting(const QImage& image)
         return;
     }
 
-    m_painter->save();
-
+    // Only the visible part of an image, which is too large for the paint engine
     QImage adjustedImage = image;
+    QTransform unitToUser;
+    if (!PDFPainterHelper::prepareImage(&adjustedImage, &unitToUser, m_painter->deviceTransform(), PDFPainterHelper::getVisibleDeviceArea(m_painter)))
+    {
+        return;
+    }
+
+    m_painter->save();
+    m_painter->setWorldTransform(unitToUser, true);
 
     // Jakub Melka: if the image is being shrunk, then we must downscale it explicitly.
     // The raster paint engines resample from a 2x2 neighborhood only, so most of the
@@ -495,7 +483,7 @@ void PDFPainter::performImagePainting(const QImage& image)
 
     // Constant alpha of the graphic state (ISO 32000-2, 11.3.7.2); the last step, so the image keeps
     // its type (bitonal) for the downscaling
-    adjustedImage = getImageWithAlpha(adjustedImage, getEffectiveFillingAlpha());
+    adjustedImage = PDFPainterHelper::getImageWithAlpha(adjustedImage, getEffectiveFillingAlpha());
 
     QTransform imageTransform(1.0 / adjustedImage.width(), 0, 0, 1.0 / adjustedImage.height(), 0, 0);
     QTransform worldTransform = imageTransform * m_painter->worldTransform();
@@ -580,6 +568,12 @@ void PDFPrecompiledPageGenerator::performPathPainting(const QPainterPath& path, 
     Q_ASSERT(stroke || fill);
     Q_ASSERT(path.fillRule() == fillRule);
 
+    if (PDFDeviceGeometry::getRange(path, getCurrentWorldMatrix()) == PDFDeviceGeometry::Range::Invalid)
+    {
+        // The coordinates have overflowed in the matrix, the place of the path is not known
+        return;
+    }
+
     QPen pen = stroke ? getCurrentPen() : QPen(Qt::NoPen);
     QBrush brush = fill ? getCurrentBrush() : QBrush(Qt::NoBrush);
     if (pen.style() == Qt::NoPen && brush.style() == Qt::NoBrush)
@@ -619,6 +613,11 @@ void PDFPrecompiledPageGenerator::performClipEverything()
 bool PDFPrecompiledPageGenerator::performPatternStencilMaskPainting(const QImage& mask)
 {
     const QTransform matrix = getCurrentWorldMatrix();
+    if (PDFDeviceGeometry::getRange(matrix.mapRect(QRectF(0.0, 0.0, 1.0, 1.0))) == PDFDeviceGeometry::Range::Invalid)
+    {
+        // Nothing is visible
+        return true;
+    }
     if (!matrix.isInvertible())
     {
         return false;
@@ -668,6 +667,10 @@ bool PDFPrecompiledPageGenerator::performPatternStencilMaskPainting(const QImage
     }
 
     QImage image(size, QImage::Format_ARGB32_Premultiplied);
+    if (image.isNull())
+    {
+        return false;
+    }
     image.fill(Qt::transparent);
 
     bool isPartValid = false;
@@ -687,7 +690,7 @@ bool PDFPrecompiledPageGenerator::performPatternStencilMaskPainting(const QImage
     m_precompiledPage->getSnapInfo()->addImage({ matrix.map(QPointF(0.0, 0.0)), matrix.map(QPointF(1.0, 0.0)), matrix.map(QPointF(1.0, 1.0)),
                                                  matrix.map(QPointF(0.0, 1.0)), matrix.map(QPointF(0.5, 0.5)) }, image);
     m_precompiledPage->addSetWorldMatrix(partMatrix * matrix);
-    m_precompiledPage->addImage(std::move(image));
+    m_precompiledPage->addImage(std::move(image), 1.0, true);
     m_precompiledPage->addSetWorldMatrix(matrix);
     return true;
 }
@@ -713,7 +716,7 @@ void PDFPrecompiledPageGenerator::performImagePainting(const QImage& image)
 
     // Constant alpha of the graphic state (ISO 32000-2, 11.3.7.2), a transparency group is approximated
     // by the alpha of its objects
-    m_precompiledPage->addImage(getImageWithAlpha(image, getEffectiveFillingAlpha()));
+    m_precompiledPage->addImage(image, getEffectiveFillingAlpha());
 }
 
 void PDFPrecompiledPageGenerator::performMeshPainting(const PDFMesh& mesh)
@@ -796,7 +799,16 @@ void PDFPrecompiledPage::draw(QPainter* painter,
             {
                 const ImageData& data = m_images[instruction.dataIndex];
 
+                // Only the visible part of an image, which is too large for the paint engine
+                QImage visibleImage = data.image;
+                QTransform unitToUser;
+                if (!PDFPainterHelper::prepareImage(&visibleImage, &unitToUser, painter->deviceTransform(), PDFPainterHelper::getVisibleDeviceArea(painter)))
+                {
+                    break;
+                }
+
                 painter->save();
+                painter->setWorldTransform(unitToUser, true);
 
                 // Jakub Melka: a precompiled page is independent on the zoom, so the images
                 // are stored in it at their full resolution. The raster paint engines resample
@@ -809,9 +821,10 @@ void PDFPrecompiledPage::draw(QPainter* painter,
                 // a raster target - the redaction replays the page into a pdf writer, which
                 // must get the image at its full resolution.
                 QImage downscaledImage;
-                const QImage* image = &data.image;
+                const QImage* image = &visibleImage;
 
-                if (PDFImageScaling::isDownscalingEnabled(painter->device(), data.imageType, features.testFlag(PDFRenderer::SmoothImages)))
+                const PDFImageScaling::ImageType imageKind = data.isDownscaledAlways ? PDFImageScaling::ImageType::StencilMask : data.imageType;
+                if (PDFImageScaling::isDownscalingEnabled(painter->device(), imageKind, features.testFlag(PDFRenderer::SmoothImages)))
                 {
                     const QSize downscaledSize = PDFImageScaling::getDownscaledSize(image->size(), painter->deviceTransform());
                     if (!downscaledSize.isEmpty())
@@ -824,6 +837,13 @@ void PDFPrecompiledPage::draw(QPainter* painter,
                             image = &downscaledImage;
                         }
                     }
+                }
+
+                QImage imageWithAlpha;
+                if (data.alpha < 1.0)
+                {
+                    imageWithAlpha = PDFPainterHelper::getImageWithAlpha(*image, data.alpha);
+                    image = &imageWithAlpha;
                 }
 
                 QTransform imageTransform(1.0 / image->width(), 0, 0, 1.0 / image->height(), 0, 0);
@@ -1536,6 +1556,9 @@ void PDFPrecompiledPage::redact(const QPainterPath& redactPath, const QRectF& ke
                     break;
                 }
 
+                // The pixels in the areas are changed, those must not have the alpha of the graphic state
+                image = PDFPainterHelper::getImageWithAlpha(image, std::exchange(data.alpha, 1.0));
+
                 // The pixel space of the image to the page (the image is drawn upside down, see draw)
                 QTransform pixelToPage = QTransform(1.0 / image.width(), 0, 0, 1.0 / image.height(), 0, 0) * userToPage;
                 pixelToPage.translate(0, image.height());
@@ -1640,7 +1663,7 @@ void PDFPrecompiledPage::addClip(QPainterPath path)
     m_clips.emplace_back(qMove(path));
 }
 
-void PDFPrecompiledPage::addImage(QImage image)
+void PDFPrecompiledPage::addImage(QImage image, PDFReal alpha, bool isDownscaledAlways)
 {
     // Jakub Melka: determine the type of the image here, when the page is being compiled
     // on a worker thread, and not when the page is drawn - determining it can require
@@ -1648,7 +1671,7 @@ void PDFPrecompiledPage::addImage(QImage image)
     const PDFImageScaling::ImageType imageType = PDFImageScaling::getImageType(image);
 
     m_instructions.emplace_back(InstructionType::DrawImage, m_images.size());
-    m_images.emplace_back(qMove(image), imageType);
+    m_images.emplace_back(qMove(image), imageType, alpha, isDownscaledAlways);
 }
 
 void PDFPrecompiledPage::addMesh(PDFMesh mesh, PDFReal alpha)
@@ -1720,7 +1743,8 @@ void PDFPrecompiledPage::mergeClips()
         PathPaintData& fill = m_paths[m_instructions[fillIndex].dataIndex];
         QPainterPath& clipPath = m_clips[instruction.dataIndex].clipPath;
         QRectF rectangle;
-        if (fill.pen.style() != Qt::NoPen || clipPath.isEmpty() || PDFPainterHelper::isRectangle(clipPath, &rectangle))
+        if (fill.isText || fill.pen.style() != Qt::NoPen || fill.brush.style() != Qt::SolidPattern || clipPath.isEmpty() || !fillMatrix.isInvertible() ||
+            PDFPainterHelper::isRectangle(clipPath, &rectangle))
         {
             continue;
         }
@@ -1947,7 +1971,7 @@ PDFPrecompiledPage::GraphicPieceInfos PDFPrecompiledPage::calculateGraphicPieceI
             case InstructionType::DrawImage:
             {
                 const ImageData& data = m_images[instruction.dataIndex];
-                const QImage& image = data.image;
+                const QImage image = PDFPainterHelper::getImageWithAlpha(data.image, data.alpha);
 
                 GraphicPieceInfo info;
                 QByteArray serializedPath;
