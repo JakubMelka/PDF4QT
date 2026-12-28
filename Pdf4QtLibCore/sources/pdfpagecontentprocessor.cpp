@@ -625,7 +625,15 @@ void PDFPageContentProcessor::performClipping(const QPainterPath& path, Qt::Fill
 
 void PDFPageContentProcessor::performClipEverything()
 {
+    QPainterPath path;
+    path.setFillRule(Qt::WindingFill);
+    performClipping(path, path.fillRule());
+}
 
+bool PDFPageContentProcessor::performPatternStencilMaskPainting(const QImage& mask)
+{
+    Q_UNUSED(mask);
+    return false;
 }
 
 void PDFPageContentProcessor::performTextClipping(const QPainterPath& path, Qt::FillRule fillRule)
@@ -1275,13 +1283,40 @@ PDFPageContentProcessor::PDFContentContextGuard::~PDFContentContextGuard()
     m_processor->m_contentStack.pop_back();
 }
 
-void PDFPageContentProcessor::CurrentPath::finishSubpath()
+void PDFPageContentProcessor::CurrentPath::finishSubpath(bool isClosed)
 {
     if (isZeroLengthSubpath)
     {
         PDFDeviceGeometry::addZeroLengthSegment(&path);
         isZeroLengthSubpath = false;
     }
+    else if (const int lastIndex = path.elementCount() - 1; !isClosed && !isSubpathClosed && lastIndex > 1)
+    {
+        int firstIndex = lastIndex;
+        while (firstIndex > 0 && !path.elementAt(firstIndex).isMoveTo())
+        {
+            --firstIndex;
+        }
+
+        const QPainterPath::Element first = path.elementAt(firstIndex);
+        const QPainterPath::Element last = path.elementAt(lastIndex);
+        if (firstIndex < lastIndex && first.x == last.x && first.y == last.y)
+        {
+            openEnds.push_back(lastIndex);
+        }
+    }
+    isSubpathClosed = isClosed;
+}
+
+void PDFPageContentProcessor::CurrentPath::separateOpenEnds()
+{
+    for (const int index : openEnds)
+    {
+        const QPointF point = path.elementAt(index);
+        const QPointF movedPoint = PDFDeviceGeometry::getNearPoint(point);
+        path.setElementPositionAt(index, movedPoint.x(), movedPoint.y());
+    }
+    openEnds.clear();
 }
 
 void PDFPageContentProcessor::processForm(const QTransform& matrix,
@@ -1396,7 +1431,7 @@ void PDFPageContentProcessor::processPathPainting(const QPainterPath& path, bool
     {
         if (const PDFPatternColorSpace* patternColorSpace = getGraphicState()->getFillColorSpace()->asPatternColorSpace())
         {
-            processPatternPainting(patternColorSpace, path, false);
+            processPatternPainting(patternColorSpace, path, false, !text);
             fill = false;
         }
     }
@@ -1413,7 +1448,7 @@ void PDFPageContentProcessor::processPathPainting(const QPainterPath& path, bool
                 fill = false;
             }
 
-            processPatternPainting(patternColorSpace, path, true);
+            processPatternPainting(patternColorSpace, path, true, !isFillAndStroke);
             stroke = false;
         }
     }
@@ -1426,9 +1461,18 @@ void PDFPageContentProcessor::processPathPainting(const QPainterPath& path, bool
     performFinishPathPainting();
 }
 
-void PDFPageContentProcessor::processPatternPainting(const PDFPatternColorSpace* patternColorSpace, const QPainterPath& path, bool stroke)
+void PDFPageContentProcessor::processPatternPainting(const PDFPatternColorSpace* patternColorSpace, const QPainterPath& path, bool stroke, bool isWidened)
 {
     const PDFPattern* pattern = patternColorSpace->getPattern();
+    auto createPaintedPath = [&, this]()
+    {
+        if (stroke)
+        {
+            return createStrokeOutline(path, isWidened);
+        }
+        return isWidened ? createPatternGeometry(true).getFillArea(path) : path;
+    };
+
     switch (pattern->getType())
     {
         case PatternType::Tiling:
@@ -1436,7 +1480,7 @@ void PDFPageContentProcessor::processPatternPainting(const PDFPatternColorSpace*
             if (!isContentKindSuppressed(ContentKind::Tiling))
             {
                 // Tiling is enabled
-                processTillingPatternPainting(pattern->getTilingPattern(), stroke ? createStrokeOutline(path) : path, stroke, patternColorSpace->getUncoloredPatternColorSpace(), patternColorSpace->getUncoloredPatternColor());
+                processTillingPatternPainting(pattern->getTilingPattern(), createPaintedPath(), stroke, patternColorSpace->getUncoloredPatternColorSpace(), patternColorSpace->getUncoloredPatternColor());
             }
             break;
         }
@@ -1446,7 +1490,7 @@ void PDFPageContentProcessor::processPatternPainting(const PDFPatternColorSpace*
             if (!isContentKindSuppressed(ContentKind::Shading))
             {
                 // Shading is enabled
-                const QPainterPath paintedPath = stroke ? createStrokeOutline(path) : path;
+                const QPainterPath paintedPath = createPaintedPath();
 
                 PDFPageContentProcessorGraphicStateSaveRestoreGuard guard(this);
                 const PDFShadingPattern* shadingPattern = pattern->getShadingPattern();
@@ -1518,10 +1562,15 @@ void PDFPageContentProcessor::processPatternPainting(const PDFPatternColorSpace*
     }
 }
 
-QPainterPath PDFPageContentProcessor::createStrokeOutline(const QPainterPath& path) const
+PDFDeviceGeometry PDFPageContentProcessor::createPatternGeometry(bool isWidened) const
+{
+    return PDFDeviceGeometry(getCurrentWorldMatrix(), getPixelSize(), isWidened);
+}
+
+QPainterPath PDFPageContentProcessor::createStrokeOutline(const QPainterPath& path, bool isWidened) const
 {
     const QPen pen = PDFPainterHelper::createPenFromState(QColor(Qt::black), getGraphicState(), 1.0);
-    return PDFDeviceGeometry(getCurrentWorldMatrix(), getMinimumPatternStrokeWidth()).getStrokeOutline(path, pen);
+    return createPatternGeometry(isWidened).getStrokeOutline(path, pen);
 }
 
 void PDFPageContentProcessor::processClipping(const QPainterPath& path)
@@ -1544,7 +1593,11 @@ void PDFPageContentProcessor::processCurrentPath(bool close, bool stroke, bool f
     {
         operatorEndSubpath();
     }
-    m_currentPath.finishSubpath();
+    m_currentPath.finishSubpath(false);
+    if (stroke)
+    {
+        m_currentPath.separateOpenEnds();
+    }
 
     // The current path is gone after the operator, also when the operator fails
     CurrentPath currentPath = std::exchange(m_currentPath, CurrentPath());
@@ -1588,6 +1641,20 @@ void PDFPageContentProcessor::processTillingPatternPainting(const PDFTilingPatte
     {
         return;
     }
+
+    const PDFObjectReference reference = stroke ? m_graphicState.getStrokePatternReference() : m_graphicState.getFillPatternReference();
+    if (reference.isValid() && std::find(m_tilingPatternStack.cbegin(), m_tilingPatternStack.cend(), reference) != m_tilingPatternStack.cend())
+    {
+        reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Tiling pattern draws itself, it was not painted again."));
+        return;
+    }
+    if (m_tilingPatternStack.size() >= MAXIMUM_TILING_PATTERN_NESTING)
+    {
+        reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Tiling patterns are nested too deeply, the innermost pattern was not painted."));
+        return;
+    }
+    m_tilingPatternStack.push_back(reference);
+    auto patternStackGuard = qScopeGuard([this]() { m_tilingPatternStack.pop_back(); });
 
     // ISO 32000-2, 11.6.7: all cells are one group, which is painted with the parameters of the object
     PDFTilingPatternPainting painting;
@@ -3025,7 +3092,7 @@ PDFPageContentProcessor::PDFOperandString PDFPageContentProcessor::readOperand<P
 
 void PDFPageContentProcessor::operatorMoveCurrentPoint(PDFReal x, PDFReal y)
 {
-    m_currentPath.finishSubpath();
+    m_currentPath.finishSubpath(false);
     m_currentPath.path.moveTo(x, y);
 }
 
@@ -3063,7 +3130,7 @@ void PDFPageContentProcessor::operatorEndSubpath()
         // A closed point is a subpath of zero length (ISO 32000-2, 8.5.3.2)
         m_currentPath.isZeroLengthSubpath = true;
     }
-    m_currentPath.finishSubpath();
+    m_currentPath.finishSubpath(true);
     m_currentPath.path.closeSubpath();
 }
 
@@ -3075,7 +3142,7 @@ void PDFPageContentProcessor::operatorRectangle(PDFReal x, PDFReal y, PDFReal wi
     // orientation encoded by the sign of width/height - orientation that PDF
     // producers rely on to carve holes out of overlapping rectangles using the
     // nonzero winding fill rule.
-    m_currentPath.finishSubpath();
+    m_currentPath.finishSubpath(false);
     m_currentPath.path.moveTo(x, y);
     m_currentPath.path.lineTo(x + width, y);
     m_currentPath.path.lineTo(x + width, y + height);
@@ -3263,6 +3330,8 @@ void PDFPageContentProcessor::operatorColorSetStrokingColorN()
             {
                 // Create the pattern
                 PDFPatternPtr pattern = PDFPattern::createPattern(m_colorSpaceDictionary, m_document, m_iccProfileCache, m_patternDictionary->get(name.name), m_CMS, m_graphicState.getRenderingIntent(), this);
+                const PDFObject& patternObject = m_patternDictionary->get(name.name);
+                m_graphicState.setStrokePatternReference(patternObject.isReference() ? patternObject.getReference() : PDFObjectReference());
                 m_graphicState.setStrokeColorSpace(PDFColorSpacePointer(new PDFPatternColorSpace(qMove(pattern), qMove(uncoloredColorSpace), qMove(uncoloredPatternColor))));
                 updateGraphicState();
                 return;
@@ -3341,6 +3410,8 @@ void PDFPageContentProcessor::operatorColorSetFillingColorN()
             {
                 // Create the pattern
                 PDFPatternPtr pattern = PDFPattern::createPattern(m_colorSpaceDictionary, m_document, m_iccProfileCache, m_patternDictionary->get(name.name), m_CMS, m_graphicState.getRenderingIntent(), this);
+                const PDFObject& patternObject = m_patternDictionary->get(name.name);
+                m_graphicState.setFillPatternReference(patternObject.isReference() ? patternObject.getReference() : PDFObjectReference());
                 m_graphicState.setFillColorSpace(QSharedPointer<PDFAbstractColorSpace>(new PDFPatternColorSpace(qMove(pattern), qMove(uncoloredColorSpace), qMove(uncoloredPatternColor))));
                 updateGraphicState();
                 return;
@@ -3842,8 +3913,7 @@ void PDFPageContentProcessor::paintXObjectImage(const PDFStream* stream, PDFObje
                     // 8.9.6.2: the stencil mask is painted by the pattern as a path of its shape would be
                     if (!isContentSuppressed())
                     {
-                        const QPainterPath path = createStencilMaskPath(qMove(image));
-                        processPathPainting(path, false, true, false, path.fillRule());
+                        processStencilMaskPainting(qMove(image));
                     }
                     return;
                 }
@@ -3872,7 +3942,47 @@ void PDFPageContentProcessor::paintXObjectImage(const PDFStream* stream, PDFObje
     }
 }
 
-QPainterPath PDFPageContentProcessor::createStencilMaskPath(QImage mask)
+void PDFPageContentProcessor::processStencilMaskPainting(QImage mask)
+{
+    if (isContentKindSuppressed(ContentKind::Shapes))
+    {
+        return;
+    }
+
+    std::optional<QPainterPath> path = createStencilMaskPath(mask);
+    if (!path && performPatternStencilMaskPainting(mask))
+    {
+        return;
+    }
+
+    while (!path)
+    {
+        // Noise, or a very large mask: the details are lost
+        mask = mask.scaled(qMax(1, mask.width() / 2), qMax(1, mask.height() / 2), Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_Alpha8);
+        path = createStencilMaskPath(mask);
+    }
+
+    const PDFPatternColorSpace* patternColorSpace = m_graphicState.getFillColorSpace()->asPatternColorSpace();
+    if (patternColorSpace && !path->isEmpty())
+    {
+        // The mask is an image, its samples are not widened
+        processPatternPainting(patternColorSpace, *path, false, false);
+        performFinishPathPainting();
+    }
+}
+
+void PDFPageContentProcessor::processStencilMaskPattern()
+{
+    if (const PDFPatternColorSpace* patternColorSpace = m_graphicState.getFillColorSpace()->asPatternColorSpace())
+    {
+        QPainterPath path;
+        path.setFillRule(Qt::WindingFill);
+        path.addRect(QRectF(0.0, 0.0, 1.0, 1.0));
+        processPatternPainting(patternColorSpace, path, false, false);
+    }
+}
+
+std::optional<QPainterPath> PDFPageContentProcessor::createStencilMaskPath(const QImage& mask)
 {
     // The rows of a mask are divided into runs of painted samples. A run of the same columns in the next rows
     // extends the first one. The rectangles do not overlap and have the same orientation, so there are no
@@ -3884,77 +3994,69 @@ QPainterPath PDFPageContentProcessor::createStencilMaskPath(QImage mask)
         int firstRow = 0;
     };
 
-    // A mask of noise can have a run for each second sample
-    constexpr size_t MAXIMUM_RUN_COUNT = 250000;
-
     QPainterPath path;
-    while (!mask.isNull())
+    path.setFillRule(Qt::WindingFill);
+
+    const PDFReal width = mask.width();
+    const PDFReal height = mask.height();
+    size_t runCount = 0;
+
+    // The mask is in the unit square, its first row is at the top (ISO 32000-2, 8.9.4)
+    auto addRun = [&](const Run& run, int endRow)
     {
-        path = QPainterPath();
-        path.setFillRule(Qt::WindingFill);
+        path.addRect(QRectF(QPointF(run.left / width, 1.0 - endRow / height), QPointF(run.right / width, 1.0 - run.firstRow / height)));
+        ++runCount;
+    };
 
-        const PDFReal width = mask.width();
-        const PDFReal height = mask.height();
-        size_t runCount = 0;
-
-        // The mask is in the unit square, its first row is at the top (ISO 32000-2, 8.9.4)
-        auto addRun = [&](const Run& run, int endRow)
+    std::vector<Run> previousRuns;
+    std::vector<Run> currentRuns;
+    for (int row = 0; row <= mask.height(); ++row)
+    {
+        currentRuns.clear();
+        if (row < mask.height())
         {
-            path.addRect(QRectF(QPointF(run.left / width, 1.0 - endRow / height), QPointF(run.right / width, 1.0 - run.firstRow / height)));
-            ++runCount;
-        };
-
-        std::vector<Run> previousRuns;
-        std::vector<Run> currentRuns;
-        for (int row = 0; row <= mask.height() && runCount <= MAXIMUM_RUN_COUNT; ++row)
-        {
-            currentRuns.clear();
-            if (row < mask.height())
+            const uchar* line = mask.constScanLine(row);
+            for (int column = 0; column < mask.width();)
             {
-                const uchar* line = mask.constScanLine(row);
-                for (int column = 0; column < mask.width();)
+                const int left = column;
+                while (column < mask.width() && line[column] >= 128)
                 {
-                    const int left = column;
-                    while (column < mask.width() && line[column] >= 128)
-                    {
-                        ++column;
-                    }
-                    if (column > left)
-                    {
-                        currentRuns.push_back(Run{ left, column, row });
-                    }
-                    else
-                    {
-                        ++column;
-                    }
+                    ++column;
                 }
-            }
-
-            // Both lists are sorted by the columns
-            auto it = currentRuns.begin();
-            for (const Run& run : previousRuns)
-            {
-                while (it != currentRuns.end() && it->left < run.left)
+                if (column > left)
                 {
-                    ++it;
-                }
-                if (it != currentRuns.end() && it->left == run.left && it->right == run.right)
-                {
-                    it->firstRow = run.firstRow;
+                    currentRuns.push_back(Run{ left, column, row });
                 }
                 else
                 {
-                    addRun(run, row);
+                    ++column;
                 }
             }
-            std::swap(previousRuns, currentRuns);
         }
 
-        if (runCount <= MAXIMUM_RUN_COUNT)
+        // Both lists are sorted by the columns
+        auto it = currentRuns.begin();
+        for (const Run& run : previousRuns)
         {
-            break;
+            while (it != currentRuns.end() && it->left < run.left)
+            {
+                ++it;
+            }
+            if (it != currentRuns.end() && it->left == run.left && it->right == run.right)
+            {
+                it->firstRow = run.firstRow;
+            }
+            else
+            {
+                addRun(run, row);
+            }
         }
-        mask = mask.scaled(qMax(1, mask.width() / 2), qMax(1, mask.height() / 2), Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_Alpha8);
+        std::swap(previousRuns, currentRuns);
+
+        if (runCount > MAXIMUM_STENCIL_MASK_RUNS)
+        {
+            return std::nullopt;
+        }
     }
 
     return path;
@@ -4756,6 +4858,8 @@ void PDFPageContentProcessorState::setState(const PDFPageContentProcessorState& 
     setStrokeAdjustment(state.getStrokeAdjustment());
     setSoftMask(state.getSoftMask(), state.getSoftMaskMatrix());
     setTransformationMatrixSingular(state.isTransformationMatrixSingular());
+    setStrokePatternReference(state.getStrokePatternReference());
+    setFillPatternReference(state.getFillPatternReference());
     setBlackPointCompensationMode(state.getBlackPointCompensationMode());
     setBlackGenerationFunction(state.getBlackGenerationFunction());
     setUndercolorRemovalFunction(state.getUndercolorRemovalFunction());

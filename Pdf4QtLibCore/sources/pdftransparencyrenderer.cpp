@@ -2507,11 +2507,23 @@ void PDFTransparencyRenderer::performClipping(const QPainterPath& path, Qt::Fill
     if (!painterState->clipPath.isEmpty())
     {
         painterState->clipPath = painterState->clipPath.intersected(clippingPath);
+        if (painterState->clipPath.isEmpty())
+        {
+            performClipEverything();
+        }
     }
     else
     {
         painterState->clipPath = clippingPath;
     }
+}
+
+void PDFTransparencyRenderer::performClipEverything()
+{
+    // An empty path means no clip here, so the clip is a square outside of the device
+    QPainterPath clipPath;
+    clipPath.addRect(QRectF(-2.0, -2.0, 1.0, 1.0));
+    getPainterState()->clipPath = clipPath;
 }
 
 void PDFTransparencyRenderer::performUpdateGraphicsState(const PDFPageContentProcessorState& state)

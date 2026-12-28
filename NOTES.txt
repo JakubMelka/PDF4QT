@@ -70,9 +70,13 @@ Section 8: Issues
    current point (l, c, y, h), and has no current point, is reported (once per
    page), but the segment is still built from the origin (0, 0) and h does
    nothing; v fails and appends nothing. Deliberate until the owner tries the
-   change of the rendering on the corpus (owner 2026-11-26). A painting
-   operator after a lone m leaves the point of that m in the path, so a
-   segment after it starts there and is not reported
+   change of the rendering on the corpus (owner 2026-11-26)
+ - 8.5.4, 10.7.4 A clip by a path without an area (a line, a rectangle of zero
+   height) leaves nothing. By the rules of the scan conversion it could leave
+   the pixels touched by the path
+ - 10.7.4 A shape does not paint every pixel it touches, its edges are
+   smoothed: a pixel is painted by the covered part of its area. A thin shape
+   has a minimal width (arch/rendering.md, Lines and areas in pixels)
  - 8.6.3 transfer functions and halftones are not used at all, color
    management system is used to convert colors
  - 8.6.5.6 No device to default color space is performed. Device color

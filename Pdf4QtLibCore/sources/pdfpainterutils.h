@@ -79,6 +79,19 @@ public:
     /// writer, a printer), gets them as they are in the document.
     static bool isPixelDevice(const QPaintDevice* device);
 
+    /// Clips by the path (intersects the clip). QPainter rounds a clip, which is a rectangle, to whole pixels on an
+    /// image, so a thin one would clip everything or nothing of its row: such a rectangle is given to it as a general path.
+    /// \param painter Painter, its world transform maps the path to the device
+    /// \param path Path
+    /// \param isAntialiased Is the edge of the clip smoothed?
+    static void intersectClip(QPainter* painter, const QPainterPath& path, bool isAntialiased);
+
+    /// Returns true, if the path is one rectangle with the sides parallel to the axes
+    /// \param path Path
+    /// \param[out] rectangle The rectangle
+    /// \param tolerance Largest difference of two coordinates, which are the same
+    static bool isRectangle(const QPainterPath& path, QRectF* rectangle, PDFReal tolerance = 0.0);
+
     /// Paints the path with the pen and the brush (a style NoPen, NoBrush paints nothing) as an object of
     /// the page. On a device of pixels the thin lines and areas are widened (\p PDFDeviceGeometry), on the
     /// others the path is painted as it is. The path is filled first, then stroked. The pen is one of
@@ -98,26 +111,30 @@ public:
 /// content of a page into pixels, has to use this class, so the engines agree with each other.
 ///
 /// ISO 32000-2, 10.7.4 paints each pixel touched by a shape, however small the common part is. With smoothed
-/// edges (the coverage of a pixel by its area) this is replaced by a minimal width of a shape, one pixel by
-/// default. The rule, exactly:
+/// edges a pixel is painted by the part of its area, which the shape covers, so a thin shape is pale. That is right:
+/// a table on a small page would be a black area, if each of its lines had a whole pixel. Only a shape, which would
+/// be too pale to be seen, is widened to the minimal width \p MINIMUM_WIDTH. The rule, exactly:
 ///
-///  - **Stroke.** The pen is a circle in the user space, its diameter is the line width. The linear part of
+///  - **Stroke.** The line width 0 is the thinnest line of the device (8.4.3.2): \p HAIRLINE_WIDTH. For the
+///    others, the pen is a circle in the user space, its diameter is the line width. The linear part of
 ///    the matrix maps it to an ellipse of the device. Each of the two axes of the ellipse, which is shorter
 ///    than the minimal width, is lengthened to the minimal width (its direction stays), the other one does not
-///    change. The line width 0 has both axes of the minimal width (8.4.3.2). The center line of the path and
+///    change. The center line of the path and
 ///    the lengths of the dashes do not change. A stroked text is a stroke as any other. Exception: an object, which is
-///    filled and stroked by one operator (B, text rendering modes 2 and 6) with the same color and alpha, is one shape
-///    and its fill has the minimal width already. Its stroke keeps its width, unless it is 0. (A thin stroke of this
-///    kind makes letters a little bolder.)
+///    filled and stroked by one operator (B, text rendering modes 2 and 6), is seen by its fill already. Its stroke
+///    keeps its width, unless it is 0. (A widened stroke would make letters bolder, and a stroke of another color would
+///    cover a thin fill.)
 ///  - **Fill, except of the glyphs of a text** (10.7.4 leaves them to another algorithm). Each subpath is taken
 ///    alone. The direction u is the one of its longest straight segment (of a segment of the control polygon
 ///    for a curve), n is perpendicular to it, both in the device. A subpath, whose extent along n is shorter
 ///    than the minimal width, is thin. It is replaced by the rectangle with sides along u and n, whose center
 ///    is the center of the extents of the subpath; its side along n is the minimal width, its side along u is
-///    the extent of the subpath, at least the minimal width. The thin subpaths are painted as the union of
-///    their rectangles. A thin subpath, whose center lies inside of the other subpaths of the path by its fill
-///    rule, stays as it is (it is a hole, or it changes nothing).
-///  - **Clip, image, shading.** No rule: a clip is exactly its area.
+///    the extent of the subpath, at least the minimal width. A subpath without any area (a rectangle of zero height, a
+///    line) has the minimal width \p ZERO_AREA_WIDTH. The thin
+///    subpaths are painted as the union of their rectangles. A thin subpath, whose center lies inside of the other
+///    subpaths of the path by its fill rule, stays as it is (it is a hole, or it changes nothing).
+///  - **Pattern.** An area filled or stroked by a pattern has the same rule as by a color.
+///  - **Clip, image, stencil mask, the operator sh.** No rule: a clip is exactly its area.
 ///
 /// Dashes and points (8.4.3.6, 8.5.3.2), the engines do not draw them correctly by themselves:
 ///
@@ -129,9 +146,22 @@ public:
 class PDF4QTLIBCORESHARED_EXPORT PDFDeviceGeometry
 {
 public:
-    /// \param userToDevice Matrix of the user space of the paths to the pixels of the device
-    /// \param minimumWidth Minimal width of a shape in pixels, 0 = a stroke keeps its width
-    explicit PDFDeviceGeometry(const QTransform& userToDevice, PDFReal minimumWidth = 1.0);
+    /// Minimal width of a shape in pixels. It is a compromise measured on 48 pages: the mean error of a page of 84 pixels
+    /// against a large drawing is 0.98 without a minimal width, 1.23 with 0.1, 3.12 with 0.25, and with a whole pixel the
+    /// tables become black.
+    static constexpr PDFReal MINIMUM_WIDTH = 0.1;
+
+    /// Minimal width of a filled subpath without any area in pixels. Nothing would be seen of it otherwise, and
+    /// there are only a few of them on a page.
+    static constexpr PDFReal ZERO_AREA_WIDTH = 0.25;
+
+    /// Width of a line of the width 0 in pixels
+    static constexpr PDFReal HAIRLINE_WIDTH = 1.0;
+
+    /// \param userToDevice Matrix of the user space of the paths to the device
+    /// \param pixelSize Size of a pixel in units of the device, the widths above are multiplied by it
+    /// \param isWidened Have the thin shapes the minimal width? If not, only a line of the width 0 has \p HAIRLINE_WIDTH.
+    explicit PDFDeviceGeometry(const QTransform& userToDevice, PDFReal pixelSize = 1.0, bool isWidened = true);
 
     /// Line to be stroked
     struct Stroke
@@ -160,6 +190,10 @@ public:
     /// matrix is not invertible.
     QPainterPath getStrokeOutline(const QPainterPath& path, const QPen& pen) const;
 
+    /// Returns the area of the filled path as one path with its own fill rule. It is the path itself, unless it has
+    /// a thin subpath.
+    QPainterPath getFillArea(const QPainterPath& path) const;
+
     /// Returns the area of the filled path. It is not for the glyphs of a text.
     /// \param path Path in the user space
     /// \param minimumFillWidth Known lower bound of the width of the subpaths in pixels, 0 = not known
@@ -183,9 +217,14 @@ public:
     /// of zero length, so a subpath of zero length would be lost without it.
     static void addZeroLengthSegment(QPainterPath* path);
 
+    /// Returns another point at a negligible distance from the point, which is not merged with it by QPainterPath
+    static QPointF getNearPoint(const QPointF& point);
+
 private:
     QTransform m_matrix;
     PDFReal m_minimumWidth;
+    PDFReal m_zeroAreaWidth;
+    PDFReal m_hairlineWidth;
     PDFReal m_minimumScale;     ///< Smaller singular value of the linear part of the matrix
     PDFReal m_maximumScale;     ///< Larger singular value
 };

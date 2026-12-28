@@ -2980,16 +2980,20 @@ void ContentDisplayTest::type3GlyphOfStroke()
     // 650 ... 750, off after it: x 250 ... 750 -> 2.5 ... 7.5. D: two squares [0 0 200 200] and
     // [600 600 200 200]: both, the space between them is not inside. E: B fills the square
     // [200 200 400 400] and strokes it by 50 with miter joins: 175 ... 625 -> 1.75 ... 6.25, the
-    // inside filled.
-    PDFDocument document = createType3GlyphDocument("BT /T 10 Tf (ABCDE) Tj ET",
+    // inside filled. F: the corner at (800 500), the half of its angle has the tangent 300 / 600 = 0.5 and the sine 0.4472, so the
+    // miter length is 2.236 of the line width, over the limit 2: a bevel (8.4.3.5), which ends 50 * 0.4472 = 22.36 behind the
+    // corner. The butt caps reach 22.36 and 44.72 from the ends: x 177.64 ... 822.36, y 155.28 ... 844.72.
+    PDFDocument document = createType3GlyphDocument("BT /T 10 Tf (ABCDEF) Tj ET",
                                                     { { 65, "1000 0 0 0 1000 1000 d1 100 w 0 J 200 500 m 800 500 l S" },
                                                       { 66, "1000 0 0 0 1000 1000 d1 100 w 2 J 200 500 m 800 500 l S" },
                                                       { 67, "1000 0 0 0 1000 1000 d1 100 w 0 J [100 100] 150 d 200 500 m 800 500 l S" },
                                                       { 68, "1000 0 0 0 1000 1000 d1 0 0 200 200 re f 600 600 200 200 re f" },
-                                                      { 69, "1000 0 0 0 1000 1000 d1 50 w 0 J 0 j 200 200 400 400 re B" } },
+                                                      { 69, "1000 0 0 0 1000 1000 d1 50 w 0 J 0 j 200 200 400 400 re B" },
+                                                      { 70, "1000 0 0 0 1000 1000 d1 100 w 0 J 0 j 2 M 200 200 m 800 500 l 200 800 l S" } },
                                                     { 0.001, 0, 0, 0.001, 0, 0 }, nullptr);
     const PDFContentDisplayTextPointer text = getFirstText(document);
-    QVERIFY(text && text->glyphs.size() == 5);
+    QVERIFY(text && text->glyphs.size() == 6);
+    QVERIFY(isClose(getOutlineBox(text->glyphs[5]), QRectF(1.7764, 1.5528, 6.4472, 6.8944), 1e-3));
     QVERIFY(isClose(getOutlineBox(text->glyphs[0]), QRectF(2, 4.5, 6, 1), 1e-6));
     QVERIFY(isClose(getOutlineBox(text->glyphs[1]), QRectF(1.5, 4.5, 7, 1), 1e-6));
     QVERIFY(isClose(getOutlineBox(text->glyphs[2]), QRectF(2.5, 4.5, 5, 1), 1e-6));

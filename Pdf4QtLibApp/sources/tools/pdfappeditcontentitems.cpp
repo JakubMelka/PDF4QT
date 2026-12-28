@@ -482,14 +482,14 @@ QPainterPath PDFAppEditContentDisplayAccess::createPath(const PDFContentPath& pa
 QPen PDFAppEditContentDisplayAccess::createPen(const PDFContentDisplayState& state, const QColor& color)
 {
     // As the renderer of the project (PDFPainterHelper::createPenFromState): the values of the state in the space of the
-    // node; the line width 0 is the thinnest line of the device; the dash array by the core (item 7 of the fix package)
+    // node; the line width 0 is the thinnest line of the device; the dash array by the core (item 7 of the fix package). A
+    // miter over the limit is a bevel (ISO 32000-2, 8.4.3.5, Qt::MiterJoin clips the miter instead).
     QPen pen(color);
-    pen.setWidthF(state.lineWidth);
-    pen.setCosmetic(state.lineWidth <= 0.0);
+    pen.setWidthF(qMax(state.lineWidth, 0.0));
     pen.setCapStyle(state.lineCap);
-    pen.setJoinStyle(state.lineJoin);
+    pen.setJoinStyle(state.lineJoin == Qt::MiterJoin ? Qt::SvgMiterJoin : state.lineJoin);
     pen.setMiterLimit(state.miterLimit);
-    if (state.dashPattern.isSolid() || state.lineWidth <= 0.0)
+    if (state.dashPattern.isSolid())
     {
         pen.setStyle(Qt::SolidLine);
     }
@@ -497,7 +497,7 @@ QPen PDFAppEditContentDisplayAccess::createPen(const PDFContentDisplayState& sta
     {
         pen.setStyle(Qt::CustomDashLine);
         pen.setDashPattern(state.dashPattern.createForQPen(pen.widthF()));
-        pen.setDashOffset(state.dashPattern.getDashOffset());
+        pen.setDashOffset(state.dashPattern.createOffsetForQPen(pen.widthF()));
     }
     return pen;
 }
@@ -803,7 +803,20 @@ void PDFAppEditContentPathItem::paint(QPainter* painter, const QStyleOptionGraph
                     painter->setOpacity(painter->opacity() * qBound(0.0, m_state->alphaStroking, 1.0));
                 }
             }
-            painter->strokePath(m_path, pen);
+            if (pen.brush().style() == Qt::SolidPattern)
+            {
+                PDFPainterHelper::drawPath(painter, m_path, pen, Qt::NoBrush, false, 0.0);
+            }
+            else
+            {
+                // The brush is in the space of the node, so the stroke has to be drawn there. QPainter would measure the
+                // dashes of a line of the width 0 in pixels.
+                if (!(pen.widthF() > 0.0))
+                {
+                    pen.setStyle(Qt::SolidLine);
+                }
+                painter->strokePath(m_path, pen);
+            }
         }
     }
 
@@ -1141,10 +1154,18 @@ void PDFAppEditContentTextItem::paint(QPainter* painter, const QStyleOptionGraph
             }
             if (isTextRenderingModeStroked(mode))
             {
-                // The line width of the state in the default space of the container
+                // The line width and the dashes of the state in the default space of the container
+                const PDFReal scale = PDFAppEditContentItemsHelper::getScale(state.matrix);
                 PDFContentDisplayState scaled = state;
-                scaled.lineWidth = state.lineWidth * PDFAppEditContentItemsHelper::getScale(state.matrix);
-                painter->strokePath(paths.runPaths[i], PDFAppEditContentDisplayAccess::createPen(scaled, PDFAppEditContentDisplayAccess::getColor(state.strokeColor, state.alphaStroking)));
+                scaled.lineWidth = state.lineWidth * scale;
+                std::vector<PDFReal> dashArray = state.dashPattern.getDashArray();
+                for (PDFReal& length : dashArray)
+                {
+                    length *= scale;
+                }
+                scaled.dashPattern = PDFLineDashPattern(dashArray, state.dashPattern.getDashOffset() * scale);
+                const QPen pen = PDFAppEditContentDisplayAccess::createPen(scaled, PDFAppEditContentDisplayAccess::getColor(state.strokeColor, state.alphaStroking));
+                PDFPainterHelper::drawPath(painter, paths.runPaths[i], pen, Qt::NoBrush, true, 0.0);
             }
         }
 

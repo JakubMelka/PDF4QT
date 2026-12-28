@@ -22,6 +22,7 @@
 
 #include "pdfblpainter.h"
 #include "pdffont.h"
+#include "pdfpainterutils.h"
 #include "pdfpathboolean.h"
 
 #include <QThread>
@@ -564,8 +565,8 @@ public:
 
     using NodePointer = std::shared_ptr<const Node>;
 
-    /// Returns true, if the path is a rectangle with the sides parallel to the axes
-    static bool isRectangle(const QPainterPath& path, QRectF* rectangle);
+    /// A thousandth of a pixel: the matrices are not exact, when the sides of a rectangle are compared with the axes
+    static constexpr qreal RECTANGLE_TOLERANCE = 0.001;
 };
 
 PDFBLClip::Mask::Mask(const QPainterPath& path, const Mask* parent, const QRect& deviceRect)
@@ -619,43 +620,6 @@ QPainterPath PDFBLClip::Mask::flatten(const QPainterPath& path)
 QPainterPath PDFBLClip::Mask::intersect(const QPainterPath& left, const QPainterPath& right)
 {
     return PDFPathBoolean::intersect(flatten(left), flatten(right));
-}
-
-bool PDFBLClip::isRectangle(const QPainterPath& path, QRectF* rectangle)
-{
-    int elementCount = path.elementCount();
-    if (elementCount < 4 || elementCount > 5)
-    {
-        return false;
-    }
-
-    std::array<QPointF, 5> points;
-    for (int i = 0; i < elementCount; ++i)
-    {
-        const QPainterPath::Element element = path.elementAt(i);
-        if (element.type != (i == 0 ? QPainterPath::MoveToElement : QPainterPath::LineToElement))
-        {
-            return false;
-        }
-        points[size_t(i)] = QPointF(element.x, element.y);
-    }
-
-    // A thousandth of a pixel: the matrices are not exact
-    auto isEqual = [](qreal left, qreal right) { return std::abs(left - right) < 0.001; };
-    if (elementCount == 5 && !(isEqual(points[0].x(), points[4].x()) && isEqual(points[0].y(), points[4].y())))
-    {
-        return false;
-    }
-
-    const bool isFirstHorizontal = isEqual(points[0].y(), points[1].y()) && isEqual(points[1].x(), points[2].x()) && isEqual(points[2].y(), points[3].y()) && isEqual(points[3].x(), points[0].x());
-    const bool isFirstVertical = isEqual(points[0].x(), points[1].x()) && isEqual(points[1].y(), points[2].y()) && isEqual(points[2].x(), points[3].x()) && isEqual(points[3].y(), points[0].y());
-    if (!isFirstHorizontal && !isFirstVertical)
-    {
-        return false;
-    }
-
-    *rectangle = QRectF(points[0], points[2]).normalized();
-    return true;
 }
 
 class PDFBLPaintEngine : public QPaintEngine
@@ -1818,7 +1782,7 @@ void PDFBLPaintEngine::updateClipping(std::optional<QRegion> clipRegion,
     {
         node->rectangle = QRectF();
     }
-    else if (PDFBLClip::isRectangle(path, &rectangle))
+    else if (PDFPainterHelper::isRectangle(path, &rectangle, PDFBLClip::RECTANGLE_TOLERANCE))
     {
         node->rectangle = node->rectangle.intersected(rectangle);
     }
