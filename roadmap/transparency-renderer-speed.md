@@ -1,6 +1,6 @@
 # New transparency renderer
 
-**Priority:** P1. **State:** planned, nothing is done yet.
+**Priority:** P1. **State:** in progress on the branch `branches/transparency_renderer` (since 2026-12-27). Steps 0, 1 and 2 are implemented and wait for the review of the first wave.
 
 **Goal:** a new renderer that replaces `PDFTransparencyRenderer`. It implements the whole transparent imaging model of PDF, it is fast, needs little memory, works in more threads and can draw only a part of a page.
 
@@ -105,7 +105,7 @@ The first pass of the new design stays on the present code: `PDFPageContentProce
 
 | # | Defect | Expected | Drawn today | Where |
 | --- | --- | --- | --- | --- |
-| 33 | Image or stencil mask with `ca 0.5` | Alpha 0.5 | **Opaque.** It works only inside of a group in a compiled page | `performImagePainting` of both classes |
+| 33 | Image or stencil mask with `ca 0.5` | Alpha 0.5 | **Not a defect:** the test of step 0 passes with the code before it. The test stays | `performImagePainting` of both classes |
 | 34 | Stroke in a group painted with `ca 0.5` (PR 7.5.5) | `ca` belongs to the whole group | `CA` is used for strokes: opaque; and a group with `CA 0.5` alone is wrongly translucent | `getEffectiveStrokingAlpha` |
 | 35 | Isolated group in a group with `ca 0.5` | Alpha 0.5 | Opaque | `getEffectiveStrokingAlpha` and `getEffectiveFillingAlpha` stop at an isolated group |
 | 36 | Shading made of triangles (all types) with an alpha | One color | A net of darker lines, 0.14 to 0.44 in place of 0.5 | `PDFMesh::paint` draws an outline around each triangle over its neighbors |
@@ -141,7 +141,7 @@ The first pass of the new design stays on the present code: `PDFPageContentProce
 | 51 | Radial shading with different radii: `60 100 0 100 100 80` | Middle of the gradient 0.50 | 0.81 | No | The same: the radius is taken by the length of the line in the plane (distance, radius), not by the parameter |
 | 52 | Radial shading, the end circle smaller than the start one, `/Extend [false true]` | Nothing outside of the start circle | Everything is painted | No | The same |
 | 53 | Axial or radial shading under a matrix that skews or has different scales | An ellipse, slanted lines of equal color | A circle, always perpendicular lines | Yes | The geometry is computed in the device space. It belongs to the space of the pattern |
-| 54 | Axial shading with both points equal and `/Extend` | Nothing (to be checked in ISO 32000-2, 8.7.4.5.3) | Everything is painted | Yes | `PDFAxialShading` |
+| 54 | Axial shading with both points equal and `/Extend` | Nothing (ISO 32000-2, Table 79; the same for two zero radii, Table 80) | Everything is painted | Yes | `PDFAxialShading` |
 | 55 | Tiling pattern after `40 w [5 5] 0 d` (PR 4.6.2) | The cell starts with the graphics state of the beginning of its parent content | It inherits the line width, the dash and all other parameters of the painted object | Yes | `processTillingPatternPainting` resets only the colors |
 
 #### Less important or not certain
@@ -214,8 +214,24 @@ The checklist of the implementation. Each row needs at least one test with value
 | Tiling pattern | An implicit non-isolated, non-knockout group with initial parameters. All cells together are one group | 7.5.6 |
 | Shading pattern | An implicit non-isolated knockout group; `/Background` first, not for `sh` | 7.5.3, 7.5.6 |
 | Spot inks | Every object paints all inks, those not specified with tint 0. A blend mode that is not separable and white-preserving is replaced by Normal for them | 7.6.2, 7.6.3 |
-| Overprint | Only elementary objects, never a group. `OPM 1` only for a color given directly in DeviceCMYK in a DeviceCMYK group. With another blend mode an implicit group | 7.6.3 |
+| Overprint | Only elementary objects, never a group. `OPM 1` only for a color given directly in DeviceCMYK in a group of CMYK, not for images and shadings. With another blend mode an implicit group | 7.6.3 |
 | Conversions | By the rendering intent of the object, or of the group at its `Do`; the page group by the default intent of the page | 7.6.4 |
+
+### Where ISO 32000-2 differs from PR
+
+Found by the author of the reference compositor (2026-12-27). ISO wins:
+
+| Topic | ISO 32000-2 | Clause |
+| --- | --- | --- |
+| Limits of two blend modes | ColorDodge of the backdrop 0 and the source 1 is 0, ColorBurn of the backdrop 1 and the source 0 is 1 | Table 134 |
+| Luminosity of DeviceCMYK | `1 - min(1, 0.30 C + 0.59 M + 0.11 Y + K)`, not a product with `1 - K` | 11.5.3, 10.4.2.3 |
+| Overprint group of `B` | Only when both `OP` and `op` are on | 11.7.4.4 |
+| Group with an ICC profile of CMYK | DeviceCMYK and the inks Cyan to Black mean this space, the rules of overprint stay. A device space takes the nearest CIE-based space of an outer group with the same number of components | 11.7.2 |
+| `OPM 1` | Not for images and shadings. It applies in every blending space of CMYK, not only in DeviceCMYK. The table of the overprint is Table 146 | 8.6.7 |
+| Nonseparable modes in a gray space | Through RGB | 11.3.5.3 |
+| Shading pattern | Takes the state of the content stream where it is set | 11.6.7 |
+
+Open questions of the text and how they are read (R1 to R8) are in [rastertestreference.h](../UnitTests/rastertestreference.h).
 
 Halftones, transfer functions, black generation and undercolor removal stay out, as now ([NOTES.txt](../NOTES.txt)).
 
@@ -262,7 +278,7 @@ Each of them gives the same result as the full computation, except for rounding.
 
 | Situation | What can be done |
 | --- | --- |
-| Text object, all glyphs painted by the same paint, any alpha, blend mode and mask * | One object whose shape is the union of the glyphs. No group |
+| Text object, all glyphs painted by the same paint, any alpha, blend mode and mask * | One object whose shape is the union of the glyphs. No group. **Not** with `AIS` true and an alpha or a mask under 1: there two overlapping glyphs with `ca 0.5` have the alpha 0.75, the union 0.5 |
 | Text object with more colors, but only Normal, opacity 1, no opacity mask and no overprint * | The glyphs are painted directly, no group. Knockout makes no difference here |
 | Other text objects | A knockout group, only in the area of the text |
 | `B` as a knockout group * | One formula with the coverage of the fill `f1` and of the stroke `f2`, `S` from the backdrop before the object: `a = (1 - f2) * f1 * q1 + f2 * q2`, `G = (1 - f2) * f1 * q1 * S1 + f2 * q2 * S2`. No group |
@@ -271,9 +287,10 @@ Each of them gives the same result as the full computation, except for rounding.
 | Non-isolated group whose elements use only Normal without overprint * | It is computed as an isolated one, no backdrop is read |
 | Isolated or non-isolated group whose elements use only Normal, same color space and knockout as the parent, painted with Normal, 1 and no mask * | It is dissolved. Common in files of office and drawing programs |
 | Knockout group whose elements use only Normal and opacity 1, painted in the same way * | It is dissolved |
-| Group with a single element of the mode Normal, no knockout, same color space, painted with any alpha and blend mode * | The element is painted directly with the product of the alphas and the blend mode of the group |
+| Group with a single element of the mode Normal, no knockout, same color space, painted with any alpha and blend mode * | The element is painted directly with the product of the alphas and the blend mode of the group. Both alphas need the same `AIS`, and an isolated group no overprint |
 | Tiling pattern whose cell uses only Normal | The cell is computed once and repeated (PR 7.5.6) |
 | Shape plane | Only when some group above is a knockout group |
+| *Uses only Normal* in the rows above | Holds for the elements of nested non-isolated groups too |
 | Overprint and active inks | Decided once for each ink of an object. The mask of active colors of each pixel is not needed any more |
 | Tile fully covered by an opaque object, Normal, no overprint | Everything under it in the same group is skipped |
 
@@ -404,6 +421,8 @@ SoftLight     B = Cb + min(2 * Cs - 1, 0) * Cb * (1 - Cb) + max(2 * Cs - 1, 0) *
               D = ((16 * x - 12) * x + 4) * x + sqrt(max(Cb, 0.25)) - 0.5,   x = min(Cb, 0.25)
 SetSat(C, s)  each component: (C - min(C)) * s / max(max(C) - min(C), e),   no sorting
 ```
+
+   ColorDodge, ColorBurn and SetSat divide a difference by a small number, so one unit of rounding became 6 to 12 % of the range. The kernels therefore have a dead zone: a difference under one step of 16 bits is zero, from two steps on it is exact.
 
 5. **Division only by a guarded value** (`max(x, e)`), so no pixel is infinite or not a number.
 6. **Separate planes**, never pixels with interleaved components. Interleaved input and output is converted by its own kernel.
@@ -539,7 +558,7 @@ A simple page is drawn by the fast engine alone, no scene is recorded. `/Group` 
 | Fill or stroke with a constant alpha; an image with its own soft mask or a constant alpha | Yes, when the blending space is the RGB of the output |
 | Text with an alpha | Yes, when the areas of its glyphs do not overlap |
 | **Multiply** outside of a remaining group, on white paper * | Yes. It covers most highlights and shadows |
-| Every other blend mode | No. The paper is not a part of the page group, so an object over an empty place has to keep its color. A painter over white paper differed by 0.2 to 0.9 of the range * |
+| Every other blend mode | No. The paper is not a part of the page group, so an object over an empty place has to keep its color. A painter over white paper differed by 0.2 (Darken) to 1.0 of the range * |
 | `B` with an alpha, overlapping glyphs with an alpha, patterns with an alpha | No |
 | Overprint, when some other ink lies under the object | No |
 | Overprint over an empty place, for example black text on white | Yes, it changes nothing there |
@@ -636,7 +655,7 @@ Independent small fixes, each with its own test that fails before it. The number
 - **7, 8:** a hook for the whole tiling pattern. The recorder needs it anyway; decide then what `QPainter` can do with it.
 - `PDFFlatArray`: `get` and `resize`.
 - **Text as a clip** in `PDFPageContentProcessor`: the glyphs are united one after another by `QPainterPath::united`, so the time grows with the square of their number. Collect them and unite them once at `ET`. Replacing Qt by Clipper2 alone does not help here ([measured](#intersection-of-shapes)).
-- The other uses of `intersected` and `subtracted` on paths: `PDFPageContentEditorProcessor`, `PDFPageContentEditorContentStreamBuilder` (there check that the loss of curves does not matter, the path is written into the document) and the background of the function-based shading in `pdfpattern.cpp`.
+- The other uses of `intersected` and `subtracted` on paths. The two editor classes named here before were removed with the old applications, the background of the function-based shading in `pdfpattern.cpp` is done. `pdfcontentpathoperations.cpp` and `pdfcontenttype3outline.cpp` stay: they are operations of the user, not drawing.
 
 The other defects belong to the old renderer and are not fixed there. The new one must not have them. The crash of 41 is only in the old renderer and disappears with it; until then it is item 123 of [SECURITY_TODO.md](SECURITY_TODO.md).
 

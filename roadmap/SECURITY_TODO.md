@@ -864,6 +864,7 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** a page of a few hundred bytes ends the application, unsaved work is lost. The content of (a) is valid, so an ordinary document can do it too.
 - **Fix:** defects 41 and 1 of [transparency-renderer-speed.md](transparency-renderer-speed.md): the renderer is replaced; (b) is fixed in the shared code.
 - **Status:** open (recorded 2026-12-27), fixed together with the new transparency renderer (owner 2026-12-27).
+- **Status:** fixed in the wave 1 of the new transparency renderer (2026-12-27, `transparency/drawing`): the stencil mask and the group with the space Pattern are guarded in the old renderer too, `UnitTestsPageDrawing` draws both by it. The old renderer is removed later.
 
 ### 124. The coordinates of a clicked link are rounded to integers unchecked
 
@@ -878,3 +879,10 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** a file of at most 1 MiB holds many encrypted safes, each with the highest number of iterations that is accepted (10,000,000). The limit holds for each safe, not for their sum, so the listing of the certificates or one try of a password may take very long; the second pass for the old files (RC2-40) doubles it.
 - **Fix:** a limit of the sum of the iterations of the whole file, checked before the password is tried.
 - **Status:** open (recorded 2026-12-27). Low.
+
+### 126. The mesh of a function-based shading grows with its size on the device
+
+- **Where:** `PDFFunctionShading::createMesh` (`pdfpattern.cpp`): the grid has one cell per step of the resolution of the mesh along both sides of the domain mapped to the device. A limit applies only when the caller passes a `PDFMeshLimit`. Found by the agent who repaired the shadings (2026-12-27), read in the code, not exercised.
+- **Attack:** a shading of type 1 with a matrix that maps its domain to a huge area, or a high zoom: the number of the cells and so the memory and the calls of the function grow with the square of the size.
+- **Fix:** only the visible part of the domain is divided, and a limit of the cells holds for every caller. The new renderer computes the function for each pixel and has no mesh.
+- **Status:** open (recorded 2026-12-28). Medium.
