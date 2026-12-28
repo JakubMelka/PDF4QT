@@ -23,6 +23,7 @@
 #include "pdfscannedpagecodec.h"
 #include "pdfexception.h"
 #include "pdfimageconversion.h"
+#include "pdfjpegerrormanager.h"
 #include "pdfoperationcontrol.h"
 
 #include <QFile>
@@ -35,7 +36,6 @@
 #include <cstring>
 #include <limits>
 
-#include <jpeglib.h>
 #include <zlib.h>
 
 namespace pdf
@@ -977,28 +977,21 @@ QString PDFScannedPageFileWriter::getErrorMessage() const
 
 // ------------------------------------------------------------------ JPEG
 
-/// Errors of libjpeg as PDFException, its warnings are not printed
+/// Calls of libjpeg, its errors as PDFException
 class PDFScannedPageJpegHelper
 {
 public:
     PDFScannedPageJpegHelper() = delete;
 
-    static void prepareErrorManager(jpeg_error_mgr* manager)
+    /// Calls libjpeg by the function \sa PDFJpegErrorManager::call
+    template<typename Function>
+    static void call(PDFJpegErrorManager* errorManager, const Function& function)
     {
-        jpeg_std_error(manager);
-        manager->error_exit = &PDFScannedPageJpegHelper::raiseError;
-        manager->output_message = &PDFScannedPageJpegHelper::ignoreMessage;
+        if (!errorManager->call(function))
+        {
+            throw PDFException(errorManager->getMessage());
+        }
     }
-
-private:
-    [[noreturn]] static void raiseError(j_common_ptr codec)
-    {
-        char buffer[JMSG_LENGTH_MAX] = { };
-        (codec->err->format_message)(codec, buffer);
-        throw PDFException(QString::fromLatin1(buffer));
-    }
-
-    static void ignoreMessage(j_common_ptr) { }
 };
 
 /// Writes the rows of a color or gray page as a JPEG
@@ -1008,9 +1001,8 @@ public:
     explicit PDFScannedPageJpegWriter(PDFScannedPageFileWriter* file)
     {
         m_destination.file = file;
-        PDFScannedPageJpegHelper::prepareErrorManager(&m_errorManager);
-        m_codec.err = &m_errorManager;
-        jpeg_create_compress(&m_codec);
+        m_codec.err = m_errorManager.get();
+        PDFScannedPageJpegHelper::call(&m_errorManager, [this]() { jpeg_create_compress(&m_codec); });
         m_destination.manager.init_destination = &PDFScannedPageJpegWriter::initDestination;
         m_destination.manager.empty_output_buffer = &PDFScannedPageJpegWriter::emptyOutputBuffer;
         m_destination.manager.term_destination = &PDFScannedPageJpegWriter::terminateDestination;
@@ -1029,8 +1021,11 @@ public:
         m_codec.image_height = JDIMENSION(size.height());
         m_codec.input_components = PDFScannedPageRow::getChannels(color);
         m_codec.in_color_space = isColor ? JCS_RGB : JCS_GRAYSCALE;
-        jpeg_set_defaults(&m_codec);
-        jpeg_set_quality(&m_codec, quality, TRUE);
+        PDFScannedPageJpegHelper::call(&m_errorManager, [this, quality]()
+        {
+            jpeg_set_defaults(&m_codec);
+            jpeg_set_quality(&m_codec, quality, TRUE);
+        });
         if (isColor && !isColorSubsampled)
         {
             m_codec.comp_info[0].h_samp_factor = 1;
@@ -1042,18 +1037,18 @@ public:
         m_codec.density_unit = 1;
         m_codec.X_density = UINT16(qRound(resolution.x()));
         m_codec.Y_density = UINT16(qRound(resolution.y()));
-        jpeg_start_compress(&m_codec, TRUE);
+        PDFScannedPageJpegHelper::call(&m_errorManager, [this]() { jpeg_start_compress(&m_codec, TRUE); });
     }
 
     virtual void writeRow(const uchar* samples) override
     {
         JSAMPROW row = const_cast<JSAMPROW>(samples);
-        jpeg_write_scanlines(&m_codec, &row, 1);
+        PDFScannedPageJpegHelper::call(&m_errorManager, [this, &row]() { jpeg_write_scanlines(&m_codec, &row, 1); });
     }
 
     virtual void finish() override
     {
-        jpeg_finish_compress(&m_codec);
+        PDFScannedPageJpegHelper::call(&m_errorManager, [this]() { jpeg_finish_compress(&m_codec); });
     }
 
 private:
@@ -1088,7 +1083,7 @@ private:
     }
 
     jpeg_compress_struct m_codec = { };
-    jpeg_error_mgr m_errorManager = { };
+    PDFJpegErrorManager m_errorManager;
     Destination m_destination;
 };
 
@@ -1105,9 +1100,8 @@ class PDFScannedPageJpegDecoder : public PDFScannedPageRowDecoder
 public:
     PDFScannedPageJpegDecoder()
     {
-        PDFScannedPageJpegHelper::prepareErrorManager(&m_errorManager);
-        m_codec.err = &m_errorManager;
-        jpeg_create_decompress(&m_codec);
+        m_codec.err = m_errorManager.get();
+        PDFScannedPageJpegHelper::call(&m_errorManager, [this]() { jpeg_create_decompress(&m_codec); });
     }
 
     virtual ~PDFScannedPageJpegDecoder() override
@@ -1117,8 +1111,11 @@ public:
 
     void start(const QByteArray* data, QSize size, PDFScannedPage::Color color, QSize minimumSize)
     {
-        jpeg_mem_src(&m_codec, reinterpret_cast<const unsigned char*>(data->constData()), static_cast<unsigned long>(data->size()));
-        jpeg_read_header(&m_codec, TRUE);
+        PDFScannedPageJpegHelper::call(&m_errorManager, [this, data]()
+        {
+            jpeg_mem_src(&m_codec, reinterpret_cast<const unsigned char*>(data->constData()), static_cast<unsigned long>(data->size()));
+            jpeg_read_header(&m_codec, TRUE);
+        });
         if (m_codec.image_width != JDIMENSION(size.width()) || m_codec.image_height != JDIMENSION(size.height()) || m_codec.num_components != PDFScannedPageRow::getChannels(color))
         {
             throw PDFException(PDFScannedPage::tr("The size of the picture is not the size of the page."));
@@ -1130,13 +1127,13 @@ public:
         for (unsigned int denominator = 8; denominator >= 1; denominator /= 2)
         {
             m_codec.scale_denom = denominator;
-            jpeg_calc_output_dimensions(&m_codec);
+            PDFScannedPageJpegHelper::call(&m_errorManager, [this]() { jpeg_calc_output_dimensions(&m_codec); });
             if (int(m_codec.output_width) >= minimumSize.width() && int(m_codec.output_height) >= minimumSize.height())
             {
                 break;
             }
         }
-        jpeg_start_decompress(&m_codec);
+        PDFScannedPageJpegHelper::call(&m_errorManager, [this]() { jpeg_start_decompress(&m_codec); });
     }
 
     virtual QSize getSize() const override { return QSize(int(m_codec.output_width), int(m_codec.output_height)); }
@@ -1144,7 +1141,9 @@ public:
     virtual void readRow(uchar* samples) override
     {
         JSAMPROW row = samples;
-        if (jpeg_read_scanlines(&m_codec, &row, 1) != 1)
+        JDIMENSION rowCount = 0;
+        PDFScannedPageJpegHelper::call(&m_errorManager, [this, &row, &rowCount]() { rowCount = jpeg_read_scanlines(&m_codec, &row, 1); });
+        if (rowCount != 1)
         {
             throw PDFException(PDFScannedPage::tr("The picture is not complete."));
         }
@@ -1152,7 +1151,7 @@ public:
 
 private:
     jpeg_decompress_struct m_codec = { };
-    jpeg_error_mgr m_errorManager = { };
+    PDFJpegErrorManager m_errorManager;
 };
 
 std::unique_ptr<PDFScannedPageRowDecoder> PDFScannedPageRowDecoder::createJpeg(const QByteArray* data, QSize size, PDFScannedPage::Color color, QSize minimumSize)

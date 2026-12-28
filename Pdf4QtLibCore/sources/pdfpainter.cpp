@@ -196,6 +196,25 @@ void PDFPainterBase::endGroup()
 
 void PDFPainterBase::applyStencilMask(QImage* image, const QImage& mask, const QTransform& matrix)
 {
+    // QPainter draws nothing of an image, which is larger than its coordinates (31 bits), so only the samples in the
+    // picture and those beside them are drawn, when the mask is magnified so much
+    constexpr PDFReal MAXIMUM_COORDINATE = 1.0e6;
+    const QRectF maskBox = matrix.mapRect(QRectF(0.0, 0.0, 1.0, 1.0));
+    if (qMax(maskBox.width(), maskBox.height()) > MAXIMUM_COORDINATE && matrix.isInvertible())
+    {
+        const QTransform imageToSamples = matrix.inverted() * QTransform(mask.width(), 0.0, 0.0, -mask.height(), 0.0, mask.height());
+        const QRectF imageBox(QPointF(0.0, 0.0), image->deviceIndependentSize());
+        const QRectF samples = imageToSamples.mapRect(imageBox).adjusted(-1.0, -1.0, 1.0, 1.0).intersected(QRectF(mask.rect()));
+        const QRect part = samples.toAlignedRect();
+        if (!part.isEmpty() && part != mask.rect())
+        {
+            const QTransform partMatrix(PDFReal(part.width()) / mask.width(), 0.0, 0.0, PDFReal(part.height()) / mask.height(),
+                                        PDFReal(part.left()) / mask.width(), 1.0 - PDFReal(part.top() + part.height()) / mask.height());
+            applyStencilMask(image, mask.copy(part), partMatrix * matrix);
+            return;
+        }
+    }
+
     QPainter painter(image);
     painter.setTransform(QTransform(1.0 / mask.width(), 0.0, 0.0, -1.0 / mask.height(), 0.0, 1.0) * matrix);
 
@@ -594,8 +613,28 @@ bool PDFPrecompiledPageGenerator::performPatternStencilMaskPainting(const QImage
         return false;
     }
 
-    const int factor = qMax(1, MINIMUM_PATTERN_IMAGE_SIZE / qMax(mask.width(), mask.height()));
-    QSize size = mask.size() * factor;
+    // Only the visible part of the mask gets the picture, else a page inside of a magnified mask would be a few pixels of it
+    const QRectF visibleArea = matrix.inverted().mapRect(getVisibleArea()).intersected(QRectF(0.0, 0.0, 1.0, 1.0));
+    if (!visibleArea.isValid())
+    {
+        return true;
+    }
+
+    // The samples of the mask are divided to the pixels of the grid, whose first row is at the top. The picture is a part of it.
+    auto getGridSize = [&mask](PDFReal visiblePart, int sampleCount)
+    {
+        const PDFReal visibleSamples = visiblePart < 1.0 ? visiblePart * sampleCount : PDFReal(qMax(mask.width(), mask.height()));
+        return sampleCount * qBound(1.0, std::floor(MINIMUM_PATTERN_IMAGE_SIZE / visibleSamples), MAXIMUM_PATTERN_IMAGE_FACTOR);
+    };
+    const PDFReal gridWidth = getGridSize(visibleArea.width(), mask.width());
+    const PDFReal gridHeight = getGridSize(visibleArea.height(), mask.height());
+    const PDFReal left = std::floor(visibleArea.left() * gridWidth);
+    const PDFReal right = qMin(std::ceil(visibleArea.right() * gridWidth), gridWidth);
+    const PDFReal top = qMax(std::floor((1.0 - visibleArea.bottom()) * gridHeight), 0.0);
+    const PDFReal bottom = qMin(std::ceil((1.0 - visibleArea.top()) * gridHeight), gridHeight);
+    const QTransform partMatrix((right - left) / gridWidth, 0.0, 0.0, (bottom - top) / gridHeight, left / gridWidth, 1.0 - bottom / gridHeight);
+
+    QSize size(qMax(1, qRound(right - left)), qMax(1, qRound(bottom - top)));
     const PDFReal pixels = PDFReal(size.width()) * PDFReal(size.height());
     if (pixels > MAXIMUM_PATTERN_IMAGE_PIXELS)
     {
@@ -620,9 +659,10 @@ bool PDFPrecompiledPageGenerator::performPatternStencilMaskPainting(const QImage
     QImage image(size, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
 
-    const QTransform squareToImage(size.width(), 0.0, 0.0, -size.height(), 0.0, size.height());
+    bool isPartValid = false;
+    const QTransform squareToImage = partMatrix.inverted(&isPartValid) * QTransform(size.width(), 0.0, 0.0, -size.height(), 0.0, size.height());
     const QTransform pageToImage = matrix.inverted() * squareToImage;
-    if (!pageToImage.isInvertible())
+    if (!isPartValid || !pageToImage.isInvertible())
     {
         return false;
     }
@@ -632,10 +672,12 @@ bool PDFPrecompiledPageGenerator::performPatternStencilMaskPainting(const QImage
     }
     applyStencilMask(&image, mask, squareToImage);
 
-    // The alpha of the graphic state is in the objects of the pattern already
+    // The picture is drawn to its part of the mask. The alpha of the graphic state is in the objects of the pattern already.
     m_precompiledPage->getSnapInfo()->addImage({ matrix.map(QPointF(0.0, 0.0)), matrix.map(QPointF(1.0, 0.0)), matrix.map(QPointF(1.0, 1.0)),
                                                  matrix.map(QPointF(0.0, 1.0)), matrix.map(QPointF(0.5, 0.5)) }, image);
+    m_precompiledPage->addSetWorldMatrix(partMatrix * matrix);
     m_precompiledPage->addImage(std::move(image));
+    m_precompiledPage->addSetWorldMatrix(matrix);
     return true;
 }
 

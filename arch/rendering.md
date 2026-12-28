@@ -15,7 +15,7 @@ A new operator or graphic feature goes into the processor first, then into each 
 Beside the hooks of single objects there are pairs of calls around compound ones; they are paired also when the painting fails. The exact order is in the comments of the header.
 
 - `performBeginFillAndStroke` / `performEndFillAndStroke`: the fill and the stroke of one operator (`B`, text modes 2 and 6), also with patterns, are one object.
-- `performBeginTilingPattern` / `performEndTilingPattern`: all cells of a tiling pattern are one group. Alpha, blend mode and soft mask of the painted object belong to this group (`PDFTilingPatternPainting`); a cell starts with the graphic state of the beginning of its parent content and with the initial parameters of the transparency.
+- `performBeginTilingPattern` / `performEndTilingPattern`: all cells of a tiling pattern are one group. Alpha, blend mode and soft mask of the painted object belong to this group (`PDFTilingPatternPainting`); a cell starts with the graphic state of the beginning of its parent content and with the initial parameters of the transparency. Only the cells in the visible area are processed: the page within the bounding box of the clip (`getVisibleArea`, `PDFPageContentProcessorState::getClippingArea`), because the size of the painted area is given by the document. A processor whose content is not the page sets its area by `setPageBoundingRectDeviceSpace`.
 - `performClipping` gets a path in the user space. `W` clips after the painting operator that ends the path. A clip without an area is `performClipEverything` (its default gives an empty path to `performClipping`), the glyphs of a text object come once at its end by `performTextClipping`.
 - The soft mask of the graphic state has its own matrix, that of the moment of `gs` (`PDFPageContentProcessorState::getSoftMaskMatrix`). Both are saved and restored together.
 
@@ -38,7 +38,7 @@ The class also creates the dashes and the points of zero length. Everything that
 
 ### Stencil masks painted by a pattern
 
-The shape of the mask is a path clipping the pattern, up to `MAXIMUM_STENCIL_MASK_RUNS` runs of samples. `QPainter` needs seconds for a clip of tens of thousands of rectangles, so the pattern under a more complex mask (noise) is drawn to an image, which is multiplied by the mask (`performPatternStencilMaskPainting`). A processor that does not compose images gets the path of a reduced mask.
+The shape of the mask is a path clipping the pattern, up to `MAXIMUM_STENCIL_MASK_RUNS` runs of samples. `QPainter` needs seconds for a clip of tens of thousands of rectangles, so the pattern under a more complex mask (noise) is drawn to an image, which is multiplied by the mask (`performPatternStencilMaskPainting`); the image has only the visible part of the mask. A processor that does not compose images gets the path of a reduced mask.
 
 ### Only one object under a clip
 

@@ -479,6 +479,9 @@ private:
     /// longer side, so the pattern is not coarser than the mask
     static constexpr int MINIMUM_PATTERN_IMAGE_SIZE = 1024;
 
+    /// Most pixels of this image along a side of one sample of the mask (the grid of the pixels is exact in PDFReal)
+    static constexpr PDFReal MAXIMUM_PATTERN_IMAGE_FACTOR = 1.0e9;
+
     /// Most pixels of this image; it is smaller than a larger mask
     static constexpr PDFReal MAXIMUM_PATTERN_IMAGE_PIXELS = 16.0 * 1024.0 * 1024.0;
 
