@@ -34,6 +34,7 @@
 
 #include <QtTest>
 
+#include "pdfannotation.h"
 #include "pdfblpainter.h"
 #include "pdfcatalog.h"
 #include "pdfcms.h"
@@ -48,6 +49,7 @@
 #include "pdfpainterutils.h"
 #include "pdfpattern.h"
 #include "pdfrenderer.h"
+#include "pdftextlayout.h"
 #include "pdftransparencyrenderer.h"
 
 #include <QColor>
@@ -475,6 +477,7 @@ private slots:
     void clipIsSmoothedOnce();
     void textClip_data();
     void textClip();
+    void textClipOfManyGlyphs();
 
     // What the content processor tells to its descendant
     void fillAndStrokeHooks_data();
@@ -482,6 +485,11 @@ private slots:
     void tilingPatternHooks();
     void clippingHooks_data();
     void clippingHooks();
+    void pathOperators_data();
+    void pathOperators();
+    void suppressedKinds_data();
+    void suppressedKinds();
+    void renderingIntentInUncoloredPattern();
     void softMaskMatrix();
     void transparencyGroupColorSpace_data();
     void transparencyGroupColorSpace();
@@ -496,10 +504,21 @@ private slots:
     void noisyStencilMask_data();
     void noisyStencilMask();
     void noisyStencilMaskIsReduced();
+    void noisyStencilMaskIsAveraged_data();
+    void noisyStencilMaskIsAveraged();
+    void noisyStencilMaskWithoutImage_data();
+    void noisyStencilMaskWithoutImage();
 
     // The same features in PDFTransparencyRenderer
     void transparencyRenderer_data();
     void transparencyRenderer();
+
+    // PDFPrecompiledPage and PDFPainter used by others than the page view
+    void mergedClips_data();
+    void mergedClips();
+    void unbalancedRestoreInCompiledPage();
+    void realTextInNone();
+    void annotationWithConvertedColors();
 
     // The paint engine of Blend2D used by a painter directly
     void blendEngineLines();
@@ -610,6 +629,14 @@ void PageDrawingTest::addColorRows()
     addRow("fill in None and stroke in red", { none, "/N cs 1 scn 1 0 0 RG 20 w 50 50 100 100 re B", {} }, { { 100, 100, 1, 1, 1 }, { 50, 100, 1, 0, 0 } });
     addRow("stencil mask in None", { none, "/N cs 1 scn 200 0 0 200 0 0 cm /X Do", { PageObject::image("/Width 1 /Height 1 /BitsPerComponent 1 /ImageMask true", "00>") } }, { { 100, 100, 1, 1, 1 } });
     addRow("image in None", { none, "200 0 0 200 0 0 cm /X Do", { PageObject::image("/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace [/Separation /None /DeviceGray " + tint + "]", "FF>") } }, { { 100, 100, 1, 1, 1 } });
+    // 8.6.6.5: a DeviceN space, all of whose colorants are None, paints nothing; 8.6.6.3: an Indexed space has the colors of its base
+    addRow("fill in DeviceN of None", { "/ColorSpace << /N [/DeviceN [/None /None] /DeviceGray 5 0 R] >>", "/N cs 1 1 scn 0 0 200 200 re f", { PageObject::stream("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1]", "{pop pop 0}") } }, { { 100, 100, 1, 1, 1 } });
+    addRow("fill in DeviceN with one None", { "/ColorSpace << /N [/DeviceN [/None /Spot] /DeviceGray 5 0 R] >>", "/N cs 1 1 scn 0 0 200 200 re f", { PageObject::stream("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1]", "{pop pop 0}") } }, { { 100, 100, 0, 0, 0 } });
+    addRow("image in DeviceN of None", { "/XObject << /X 6 0 R >>", "200 0 0 200 0 0 cm /X Do", { PageObject::stream("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1]", "{pop pop 0}"), PageObject::image("/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace [/DeviceN [/None /None] /DeviceGray 5 0 R]", "FFFF>") } }, { { 100, 100, 1, 1, 1 } });
+    addRow("image in Indexed over None", { "/XObject << /X 5 0 R >>", "200 0 0 200 0 0 cm /X Do", { PageObject::image("/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace [/Indexed [/Separation /None /DeviceGray " + tint + "] 1 <FFFF>]", "00>") } }, { { 100, 100, 1, 1, 1 } });
+    // The samples cannot be decoded and there is no color space: nothing is painted, the next object is
+    addRow("wrong image without a color space", { "/XObject << /X 5 0 R >>", "q 200 0 0 200 0 0 cm /X Do Q 1 0 0 rg 0 0 100 100 re f", { PageObject::stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /Filter /JPXDecode", "wrong") } }, { { 50, 50, 1, 0, 0 }, { 150, 150, 1, 1, 1 } });
+    addRow("image in Indexed", { "/XObject << /X 5 0 R >>", "200 0 0 200 0 0 cm /X Do", { PageObject::image("/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace [/Indexed [/Separation /Spot /DeviceGray " + tint + "] 1 <FFFF>]", "00>") } }, { { 100, 100, 0, 0, 0 } });
     addRow("shading in None", { "/Shading << /S << /ShadingType 2 /ColorSpace [/Separation /None /DeviceGray " + tint + "] /Coords [0 0 200 0] /Function << /FunctionType 2 /N 1 /Domain [0 1] /C0 [1] /C1 [1] >> >> >>", "/S sh", {} }, { { 100, 100, 1, 1, 1 } });
 
     // 8.6.8: the color operators, ri and sh are ignored in a glyph of d1 and in the contents inside of it. The glyph has the
@@ -629,6 +656,10 @@ void PageDrawingTest::addColorRows()
     const std::vector<TestColor> maskColors = { { 75, 125, 1, 0, 0 }, { 125, 75, 1, 0, 0 }, { 125, 125, 1, 1, 1 }, { 75, 75, 1, 1, 1 }, { 40, 125, 1, 1, 1 } };
     addRow("stencil mask of a shading", { QByteArray("/XObject << /X 5 0 R >> /Pattern << /P << /PatternType 2 /Shading << ") + Helper::RED_SHADING + ">> >> >>", "/Pattern cs /P scn 100 0 0 100 50 50 cm /X Do", { PageObject::image(mask, "40 80>") } }, maskColors);
     addRow("stencil mask of a tiling pattern", { "/XObject << /X 5 0 R >> /Pattern << /P 6 0 R >>", "/Pattern cs /P scn 100 0 0 100 50 50 cm /X Do", { PageObject::image(mask, "40 80>"), PageObject::tiling(20, "/PaintType 1 /Resources << >>", "1 0 0 rg 0 0 20 20 re f") } }, maskColors);
+    // The painted samples: the first column in the upper row, the first two in the lower one; and no painted sample
+    addRow("stencil mask of a pattern, rows of different lengths", { "/XObject << /X 5 0 R >> /Pattern << /P 6 0 R >>", "/Pattern cs /P scn 200 0 0 200 0 0 cm /X Do", { PageObject::image("/Width 4 /Height 2 /BitsPerComponent 1 /ImageMask true", "70 30>"), PageObject::tiling(20, "/PaintType 1 /Resources << >>", "1 0 0 rg 0 0 20 20 re f") } },
+           { { 25, 150, 1, 0, 0 }, { 75, 150, 1, 1, 1 }, { 25, 50, 1, 0, 0 }, { 75, 50, 1, 0, 0 }, { 125, 50, 1, 1, 1 }, { 125, 150, 1, 1, 1 } });
+    addRow("stencil mask of a pattern without a painted sample", { "/XObject << /X 5 0 R >> /Pattern << /P 6 0 R >>", "/Pattern cs /P scn 200 0 0 200 0 0 cm /X Do", { PageObject::image("/Width 4 /Height 2 /BitsPerComponent 1 /ImageMask true", "F0 F0>"), PageObject::tiling(20, "/PaintType 1 /Resources << >>", "1 0 0 rg 0 0 20 20 re f") } }, { { 25, 150, 1, 1, 1 }, { 100, 100, 1, 1, 1 } });
     addRow("stencil mask of an uncolored pattern", { "/ColorSpace << /C [/Pattern /DeviceRGB] >> /XObject << /X 5 0 R >> /Pattern << /P 6 0 R >>", "/C cs 1 0 0 /P scn 100 0 0 100 50 50 cm /X Do", { PageObject::image(mask, "40 80>"), PageObject::tiling(20, "/PaintType 2 /Resources << >>", "0 0 20 20 re f") } }, maskColors);
 }
 
@@ -744,6 +775,8 @@ void PageDrawingTest::addPatternRows()
     addRow("fill by a shading with a box", { boxedPattern, "/Pattern cs /P scn 1 0 0 1 50 0 cm 0 50 100 100 re f", {} }, boxedColors);
     addRow("stroke by a shading with a box", { boxedPattern, "/Pattern CS /P SCN 1 0 0 1 50 0 cm 40 w 0 100 m 100 100 l S", {} }, boxedColors);
     addRow("path outside of the box of its shading", { boxedPattern, "/Pattern cs /P scn 1 0 0 1 50 0 cm 60 50 80 100 re f", {} }, { { 75, 100, 1, 1, 1 }, { 125, 100, 1, 1, 1 }, { 150, 100, 1, 1, 1 } });
+    // Table 75: /ExtGState of a shading pattern holds only for the pattern
+    addRow("graphics state of a shading pattern", { QByteArray("/Pattern << /P << /PatternType 2 /ExtGState << /ca 0.5 >> /Shading << ") + Helper::RED_SHADING + ">> >> >>", "/Pattern cs /P scn 0 100 200 100 re f 1 0 0 rg 0 0 200 100 re f", {} }, { { 100, 150, 1, 0.5, 0.5 }, { 100, 50, 1, 0, 0 } });
     // The space of sh is the current user space: the box covers x from 50 to 100 of the page
     addRow("sh with a box", { QByteArray("/Shading << /S << ") + Helper::RED_SHADING + "/BBox [0 0 50 200] >> >>", "1 0 0 1 50 0 cm /S sh", {} }, { { 75, 100, 1, 0, 0 }, { 25, 100, 1, 1, 1 }, { 125, 100, 1, 1, 1 } });
 
@@ -779,6 +812,7 @@ void PageDrawingTest::addPathRows()
     // 8.3.4: a matrix without an inverse maps everything to a line, so nothing with an area remains. It ends by Q.
     addRow("matrix without an inverse", { "", "q 1 0 0 0 0 0 cm 1 0 0 rg 50 50 100 100 re f Q 0 0 1 rg 0 0 50 50 re f", {} }, { { 100, 100, 1, 1, 1 }, { 25, 25, 0, 0, 1 } });
     addRow("matrix after a matrix without an inverse", { "", "0 0 0 0 0 0 cm 1 0 0 1 0 0 cm 1 0 0 rg 50 50 100 100 re f", {} }, { { 100, 100, 1, 1, 1 } });
+    addRow("stencil mask of a pattern under a matrix without an inverse", { "/XObject << /X 5 0 R >> /Pattern << /P 6 0 R >>", "/Pattern cs /P scn 200 0 0 200 0 0 cm 0 0 0 1 0 0 cm /X Do", { PageObject::image("/Width 1 /Height 1 /BitsPerComponent 1 /ImageMask true", "00>"), PageObject::tiling(100, "/PaintType 1 /Resources << >>", "0 0 100 100 re f") } }, { { 100, 100, 1, 1, 1 }, { 0, 100, 1, 1, 1 } });
     addRow("image under a matrix without an inverse", { "/XObject << /X 5 0 R >>", "200 0 0 200 0 0 cm 0 0 0 1 0 0 cm /X Do", { PageObject::image("/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB", "FF0000>") } }, { { 100, 100, 1, 1, 1 } });
 }
 
@@ -1056,6 +1090,39 @@ void PageDrawingTest::textClip()
     }
 }
 
+void PageDrawingTest::textClipOfManyGlyphs()
+{
+    // One text object with 94 different glyphs of a font in 45 sizes, that is 4230 outlines, more than the 4096 kept by the processor. Each line is scaled
+    // to the same size 3. The area painted under this clip is the area of the text painted directly.
+    QByteArray characters;
+    for (char character = 33; character < 127; ++character)
+    {
+        characters += (character == '(' || character == ')' || character == '\\' ? "\\" : "") + QByteArray(1, character);
+    }
+    auto createContent = [&characters](const char* mode)
+    {
+        QByteArray content = QByteArray("BT ") + mode + " Tr ";
+        for (int size = 1; size <= 45; ++size)
+        {
+            const QByteArray scale = QByteArray::number(3.0 / size, 'f', 6);
+            content += "/T " + QByteArray::number(size) + " Tf " + scale + " 0 0 " + scale + " 5 " + QByteArray::number(4 * size + 5) + " Tm (" + characters + ") Tj ";
+        }
+        return content + "ET ";
+    };
+
+    const std::vector<PageObject> font = Helper::createFont(5);
+    const QSize size(800, 800);
+    const QImage clippedImage = Helper::draw(Helper::createDocument({ "/Font << /T 5 0 R >>", createContent("7") + "0 0 200 200 re f", font }), TestEngine::Compiled, size);
+    const QImage paintedImage = Helper::draw(Helper::createDocument({ "/Font << /T 5 0 R >>", createContent("0"), font }), TestEngine::Compiled, size);
+    for (const QRect& rect : { QRect(0, 0, 800, 100), QRect(0, 350, 800, 100), QRect(0, 700, 800, 100) })
+    {
+        const double expected = Helper::getInk(paintedImage, rect);
+        const double ink = Helper::getInk(clippedImage, rect);
+        QVERIFY(expected > 1000.0);
+        QVERIFY2(std::abs(ink - expected) < 0.02 * expected, qPrintable(QString("%1, expected %2").arg(ink).arg(expected)));
+    }
+}
+
 void PageDrawingTest::fillAndStrokeHooks_data()
 {
     QTest::addColumn<QByteArray>("content");
@@ -1070,6 +1137,8 @@ void PageDrawingTest::fillAndStrokeHooks_data()
     QTest::newRow("fill and stroke") << QByteArray("10 10 80 80 re B") << QStringList{ "begin B", "paint fill stroke w1 ca1", "end B" };
     QTest::newRow("fill and stroke, clip") << QByteArray("10 10 80 80 re W* b*") << QStringList{ "begin B", "paint fill stroke w1 ca1", "end B", "clip even-odd" };
     QTest::newRow("empty path") << QByteArray("10 10 m B") << QStringList();
+    // 8.5.3.2: a stroke of zero length with butt caps paints nothing, also by a pattern
+    QTest::newRow("line of zero length by a pattern") << QByteArray("/Pattern CS /P SCN 10 10 m 10 10 l S") << QStringList();
     QTest::newRow("fill by a pattern") << QByteArray("/Pattern cs /P scn 10 10 80 80 re B") << QStringList(QStringList{ "begin B" } + pattern + QStringList{ "paint stroke w1 ca1", "end B" });
     QTest::newRow("stroke by a pattern") << QByteArray("/Pattern CS /P SCN 10 10 80 80 re B") << QStringList(QStringList{ "begin B", "paint fill w1 ca1" } + strokePattern + QStringList{ "end B" });
     QTest::newRow("both by a pattern") << QByteArray("/Pattern CS /P SCN /Pattern cs /P scn 10 10 80 80 re B") << QStringList(QStringList{ "begin B" } + pattern + strokePattern + QStringList{ "end B" });
@@ -1137,6 +1206,7 @@ void PageDrawingTest::clippingHooks_data()
     QTest::newRow("the last rule is used") << QByteArray("10 10 20 20 re W W* n 0 0 1 1 re n") << QStringList{ "clip even-odd" } << QRectF(10, 10, 20, 20);
     QTest::newRow("point") << QByteArray("10 10 m W n") << QStringList{ "clip everything" } << QRectF();
     QTest::newRow("line") << QByteArray("10 10 m 50 10 l W n") << QStringList{ "clip everything" } << QRectF();
+    QTest::newRow("vertical line") << QByteArray("10 10 m 10 50 l W n") << QStringList{ "clip everything" } << QRectF();
     QTest::newRow("rectangle of zero size") << QByteArray("10 10 0 0 re W n") << QStringList{ "clip everything" } << QRectF();
     QTest::newRow("no path") << QByteArray("W n") << QStringList() << QRectF();
     QTest::newRow("matrix without an inverse") << QByteArray("0 0 0 0 0 0 cm 10 10 20 20 re W f") << QStringList{ "clip everything" } << QRectF();
@@ -1160,6 +1230,170 @@ void PageDrawingTest::clippingHooks()
     {
         QCOMPARE(processor.clips.front().boundingRect(), clip);
     }
+}
+
+void PageDrawingTest::pathOperators_data()
+{
+    QTest::addColumn<QByteArray>("pathOperator");
+    QTest::addColumn<bool>("isStroked");
+    QTest::addColumn<bool>("isFilled");
+    QTest::addColumn<bool>("isClosed");
+    QTest::addColumn<bool>("isWinding");
+
+    // ISO 32000-2, Table 59
+    QTest::newRow("S") << QByteArray("S") << true << false << false << true;
+    QTest::newRow("s") << QByteArray("s") << true << false << true << true;
+    QTest::newRow("f") << QByteArray("f") << false << true << false << true;
+    QTest::newRow("F") << QByteArray("F") << false << true << false << true;
+    QTest::newRow("f*") << QByteArray("f*") << false << true << false << false;
+    QTest::newRow("B") << QByteArray("B") << true << true << false << true;
+    QTest::newRow("B*") << QByteArray("B*") << true << true << false << false;
+    QTest::newRow("b") << QByteArray("b") << true << true << true << true;
+    QTest::newRow("b*") << QByteArray("b*") << true << true << true << false;
+    QTest::newRow("n") << QByteArray("n") << false << false << false << true;
+}
+
+void PageDrawingTest::pathOperators()
+{
+    QFETCH(QByteArray, pathOperator);
+    QFETCH(bool, isStroked);
+    QFETCH(bool, isFilled);
+    QFETCH(bool, isClosed);
+    QFETCH(bool, isWinding);
+
+    class OperatorProcessor : public RecordingProcessor
+    {
+    public:
+        using RecordingProcessor::RecordingProcessor;
+
+        struct PaintedPath
+        {
+            QPainterPath path;
+            bool stroke = false;
+            bool fill = false;
+            Qt::FillRule fillRule = Qt::OddEvenFill;
+        };
+
+        std::vector<PaintedPath> paintedPaths;
+
+    protected:
+        virtual void performPathPainting(const QPainterPath& path, bool stroke, bool fill, bool text, Qt::FillRule fillRule) override
+        {
+            Q_UNUSED(text);
+            paintedPaths.push_back(PaintedPath{ path, stroke, fill, fillRule });
+        }
+    };
+
+    // The first operator has no path, and it paints nothing
+    const PDFDocument document = Helper::createDocument({ "", pathOperator + " 10 10 m 90 10 l 90 90 l " + pathOperator, {} });
+    Helper::Context context(&document);
+    OperatorProcessor processor(&context);
+    processor.processContents();
+    QCOMPARE(processor.paintedPaths.size(), size_t(isStroked || isFilled ? 1 : 0));
+    if (isStroked || isFilled)
+    {
+        const OperatorProcessor::PaintedPath& painted = processor.paintedPaths.front();
+        QCOMPARE(painted.stroke, isStroked);
+        QCOMPARE(painted.fill, isFilled);
+        QCOMPARE(painted.path.elementCount(), isClosed ? 4 : 3);
+        if (isFilled)
+        {
+            QCOMPARE(painted.fillRule, isWinding ? Qt::WindingFill : Qt::OddEvenFill);
+            QCOMPARE(painted.path.fillRule(), painted.fillRule);
+        }
+    }
+}
+
+void PageDrawingTest::suppressedKinds_data()
+{
+    QTest::addColumn<QByteArray>("kind");
+    QTest::addColumn<QStringList>("events");
+
+    // The content: a rectangle filled by a tiling pattern, one by a shading, and a stencil mask painted by the tiling pattern; the second stencil mask is
+    // under a matrix without an inverse, so it is not painted at all
+    const QStringList tiling = { "begin pattern a1", "clip", "clip", "paint fill w1 ca1", "end pattern a1 ca1" };
+    QTest::newRow("nothing") << QByteArray() << (tiling + QStringList{ "mesh" } + tiling);
+    QTest::newRow("tiling patterns") << QByteArray("tiling") << QStringList{ "mesh" };
+    QTest::newRow("shadings") << QByteArray("shading") << (tiling + tiling);
+    QTest::newRow("shapes") << QByteArray("shapes") << QStringList();
+}
+
+void PageDrawingTest::suppressedKinds()
+{
+    QFETCH(QByteArray, kind);
+    QFETCH(QStringList, events);
+
+    class SuppressingProcessor : public RecordingProcessor
+    {
+    public:
+        explicit SuppressingProcessor(Helper::Context* context, QByteArray suppressedKind) :
+            RecordingProcessor(context),
+            m_suppressedKind(suppressedKind)
+        {
+
+        }
+
+    protected:
+        virtual bool isContentKindSuppressed(ContentKind contentKind) const override
+        {
+            switch (contentKind)
+            {
+                case ContentKind::Shapes:
+                    return m_suppressedKind == "shapes";
+                case ContentKind::Shading:
+                    return m_suppressedKind == "shading";
+                case ContentKind::Tiling:
+                    return m_suppressedKind == "tiling";
+                default:
+                    return false;
+            }
+        }
+
+    private:
+        QByteArray m_suppressedKind;
+    };
+
+    const PDFDocument document = Helper::createDocument({ QByteArray("/XObject << /X 5 0 R >> /Pattern << /P 6 0 R /S << /PatternType 2 /Shading << ") + Helper::RED_SHADING + ">> >> >>",
+                                                          "/Pattern cs /P scn 0 0 100 100 re f /S scn 0 0 100 100 re f /P scn 100 0 0 100 0 0 cm /X Do 1 0 0 0 0 0 cm /X Do",
+                                                          { PageObject::image("/Width 1 /Height 1 /BitsPerComponent 1 /ImageMask true", "00>"), PageObject::tiling(100, "/PaintType 1 /Resources << >>", "0 0 100 100 re f") } });
+    Helper::Context context(&document);
+    SuppressingProcessor processor(&context, kind);
+    const QList<PDFRenderError> errors = processor.processContents();
+    QCOMPARE(int(errors.size()), 1);
+    QCOMPARE(processor.events, events);
+}
+
+void PageDrawingTest::renderingIntentInUncoloredPattern()
+{
+    // ISO 32000-2, 8.6.8: ri is one of the color operators, which are ignored in the cell of an uncolored pattern (8.7.3.3). In a colored one it is
+    // used, and it ends with the cell.
+    class IntentProcessor : public RecordingProcessor
+    {
+    public:
+        using RecordingProcessor::RecordingProcessor;
+        std::vector<RenderingIntent> intents;
+
+    protected:
+        virtual void performPathPainting(const QPainterPath& path, bool stroke, bool fill, bool text, Qt::FillRule fillRule) override
+        {
+            Q_UNUSED(path);
+            Q_UNUSED(stroke);
+            Q_UNUSED(fill);
+            Q_UNUSED(text);
+            Q_UNUSED(fillRule);
+            intents.push_back(getGraphicState()->getRenderingIntent());
+        }
+    };
+
+    const QByteArray cell = "/Saturation ri 0 0 200 200 re f";
+    const PDFDocument document = Helper::createDocument({ "/ColorSpace << /C [/Pattern /DeviceRGB] >> /Pattern << /P 5 0 R /Q 6 0 R >>", "/Perceptual ri /C cs 1 0 0 /P scn 0 0 200 200 re f /Pattern cs /Q scn 0 0 200 200 re f 0 g 0 0 200 200 re f",
+                                                          { PageObject::tiling(200, "/PaintType 2 /Resources << >>", cell), PageObject::tiling(200, "/PaintType 1 /Resources << >>", cell) } });
+    Helper::Context context(&document);
+    IntentProcessor processor(&context);
+    const QList<PDFRenderError> errors = processor.processContents();
+    QCOMPARE(int(errors.size()), 1);
+    QCOMPARE(errors.front().type, RenderErrorType::Warning);
+    QCOMPARE(processor.intents, std::vector<RenderingIntent>({ RenderingIntent::Perceptual, RenderingIntent::Saturation, RenderingIntent::Perceptual }));
 }
 
 void PageDrawingTest::softMaskMatrix()
@@ -1200,6 +1434,9 @@ void PageDrawingTest::transparencyGroupColorSpace_data()
     QTest::newRow("isolated, Lab") << QByteArray("/S /Transparency /I true /CS [/Lab << /WhitePoint [0.95 1 1.09] >>]") << 1 << false << 1;
     QTest::newRow("without a space") << QByteArray("/S /Transparency /I true") << 1 << false << 0;
     QTest::newRow("another subtype") << QByteArray("/S /Another /I true /CS /DeviceCMYK") << 0 << false << 0;
+    QTest::newRow("subtype, which is not a name") << QByteArray("/S 5 /I true /CS /DeviceCMYK") << 0 << false << 0;
+    // The subtype is required, a group without it is tolerated
+    QTest::newRow("without a subtype") << QByteArray("/I true /CS /DeviceCMYK") << 1 << true << 0;
 }
 
 void PageDrawingTest::transparencyGroupColorSpace()
@@ -1432,6 +1669,111 @@ void PageDrawingTest::noisyStencilMaskIsReduced()
     QVERIFY2(processor.clips.front().elementCount() <= 5 * 2000, qPrintable(QString::number(processor.clips.front().elementCount())));
 }
 
+void PageDrawingTest::noisyStencilMaskIsAveraged_data()
+{
+    QTest::addColumn<int>("size");
+    QTest::newRow("four samples in a pixel") << 400;
+    // The compiled page has an image of 16 millions of pixels at most, the mask has 25
+    QTest::newRow("mask larger than its image") << 5000;
+}
+
+void PageDrawingTest::noisyStencilMaskIsAveraged()
+{
+    // A chessboard of samples smaller than a pixel: a half of each pixel is painted by cyan, so it is (0.5, 1, 1). The first half of the columns in the upper
+    // half of the rows is not painted. The pattern has a second color in its corner: a picture of one color would be scaled down as a bitonal scan, whose
+    // thin lines are made darker.
+    QFETCH(int, size);
+
+    QByteArray samples;
+    for (int row = 0; row < size; ++row)
+    {
+        const QByteArray chessboard = QByteArray(row % 2 == 0 ? "\x55" : "\xAA").repeated(size / 8);
+        samples += row < size / 2 ? QByteArray(size / 16, char(0xFF)) + chessboard.mid(size / 16) : chessboard;
+    }
+    const QByteArray number = QByteArray::number(size);
+    const PDFDocument document = Helper::createDocument({ "/XObject << /X 5 0 R >> /Pattern << /P 6 0 R >>", "/Pattern cs /P scn 200 0 0 200 0 0 cm /X Do",
+                                                          { PageObject::stream("/Type /XObject /Subtype /Image /Width " + number + " /Height " + number + " /BitsPerComponent 1 /ImageMask true", samples), PageObject::tiling(100, "/PaintType 1 /Resources << >>", "0 1 1 rg 0 0 100 100 re f 1 0 0 rg 0 0 5 5 re f") } });
+    for (const TestEngine engine : { TestEngine::Direct, TestEngine::Compiled })
+    {
+        const QImage image = Helper::draw(document, engine);
+        const QByteArray difference = Helper::compare(image, { { 50.5, 97.5, 0.5, 1, 1 }, { 50.5, 30.5, 0.5, 1, 1 }, { 103.5, 140.5, 0.5, 1, 1 }, { 97.5, 103.5, 1, 1, 1 }, { 30.5, 170.5, 1, 1, 1 } }, 0.03);
+        QVERIFY2(difference.isEmpty(), (Helper::getEngineName(engine) + difference).constData());
+    }
+}
+
+void PageDrawingTest::noisyStencilMaskWithoutImage_data()
+{
+    QTest::addColumn<QByteArray>("target");
+    QTest::addColumn<QByteArray>("content");
+    QTest::addColumn<std::vector<TestColor>>("colors");
+
+    // A noisy mask, whose reduced shape is painted everywhere (noisyStencilMaskIsReduced)
+    const QByteArray pattern = "/Pattern cs /P scn ";
+    const std::vector<TestColor> cyan = { { 50, 50, 0, 1, 1 }, { 150, 120, 0, 1, 1 } };
+    const std::vector<TestColor> white = { { 50, 50, 1, 1, 1 }, { 150, 120, 1, 1, 1 } };
+    // A picture has no pixels, and a viewport of the painter is not a part of its world matrix: the reduced shape is painted
+    QTest::newRow("picture") << QByteArray("picture") << QByteArray(pattern + "200 0 0 200 0 0 cm /X Do") << cyan;
+    QTest::newRow("viewport") << QByteArray("viewport") << QByteArray(pattern + "200 0 0 200 0 0 cm /X Do") << cyan;
+    // Nothing of these masks is visible
+    QTest::newRow("beside the page") << QByteArray("image") << QByteArray(pattern + "200 0 0 200 300 0 cm /X Do") << white;
+    QTest::newRow("form with a matrix without an inverse") << QByteArray("image") << QByteArray(pattern + "/F Do") << white;
+    QTest::newRow("page of zero height") << QByteArray("zero height") << QByteArray(pattern + "200 0 0 200 0 0 cm /X Do") << white;
+}
+
+void PageDrawingTest::noisyStencilMaskWithoutImage()
+{
+    QFETCH(QByteArray, target);
+    QFETCH(QByteArray, content);
+    QFETCH(std::vector<TestColor>, colors);
+
+    QByteArray samples;
+    for (int row = 0; row < 200; ++row)
+    {
+        samples += QByteArray(row % 2 == 0 ? "aa" : "00").repeated(25);
+    }
+    const TestPage page{ "/XObject << /X 5 0 R /F 7 0 R >> /Pattern << /P 6 0 R >>", content,
+                         { PageObject::image("/Width 200 /Height 200 /BitsPerComponent 1 /ImageMask true", samples + ">"), PageObject::tiling(200, "/PaintType 1 /Resources << >>", "0 1 1 rg 0 0 200 200 re f"),
+                           PageObject::form("/Matrix [200 0 0 0 0 100] /Resources << /XObject << /X 5 0 R >> >>", "/X Do") } };
+    if (target == "image")
+    {
+        const QByteArray difference = Helper::check(page, colors);
+        QVERIFY2(difference.isEmpty(), difference.constData());
+        return;
+    }
+
+    const PDFDocument document = Helper::createDocument(page);
+    Helper::Context context(&document);
+    const PDFRenderer renderer(&document, &context.fontCache, &context.iccProfileCache, &context.cms, &context.activity, PDFRenderer::Features(PDFRenderer::Antialiasing), PDFMeshQualitySettings());
+    QImage image(Helper::PAGE_SIZE, Helper::PAGE_SIZE, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::white);
+    const QRectF pageRect(image.rect());
+    if (target == "zero height")
+    {
+        QPainter painter(&image);
+        renderer.render(&painter, QRectF(0, 80, Helper::PAGE_SIZE, 0), 0);
+    }
+    else if (target == "picture")
+    {
+        QPicture picture;
+        {
+            QPainter painter(&picture);
+            renderer.render(&painter, pageRect, 0);
+        }
+        QPainter painter(&image);
+        painter.drawPicture(0, 0, picture);
+    }
+    else
+    {
+        // The page is drawn to the right half of the window and the viewport moves it back
+        QPainter painter(&image);
+        painter.setWindow(Helper::PAGE_SIZE, 0, Helper::PAGE_SIZE, Helper::PAGE_SIZE);
+        painter.setViewport(image.rect());
+        renderer.render(&painter, pageRect.translated(Helper::PAGE_SIZE, 0), 0);
+    }
+    const QByteArray difference = Helper::compare(image, colors);
+    QVERIFY2(difference.isEmpty(), difference.constData());
+}
+
 void PageDrawingTest::transparencyRenderer_data()
 {
     QTest::addColumn<TestPage>("page");
@@ -1439,7 +1781,7 @@ void PageDrawingTest::transparencyRenderer_data()
 
     // The mask paints the half x > 100 by white, outside of it is the luminosity of black, so red is visible for x > 100 (11.5.3).
     // The mask is set before the matrix moves the space by 50 to the left.
-    const QByteArray states = "/ExtGState << /G << /SMask << /S /Luminosity /G 5 0 R >> >> /N << /SMask /None >> /F << /ca 0.5 >> /O << /ca 1 >> /M << /BM /Multiply >> >> ";
+    const QByteArray states = "/ExtGState << /G << /SMask << /S /Luminosity /G 5 0 R >> >> /N << /SMask /None >> /F << /ca 0.5 >> /O << /ca 1 >> /M << /BM /Multiply >> /C << /BM /Compatible >> >> ";
     const PageObject mask = PageObject::form("/Group << /S /Transparency /CS /DeviceGray >>", "1 g 100 0 100 200 re f");
     QTest::newRow("soft mask restored by Q") << TestPage{ states, "/G gs 1 0 0 1 -50 0 cm q /N gs Q 1 0 0 rg 0 0 300 200 re f", { mask } } << std::vector<TestColor>{ { 75, 100, 1, 1, 1 }, { 125, 100, 1, 0, 0 } };
     QTest::newRow("soft mask set under another matrix") << TestPage{ states, "/G gs 1 0 0 1 -50 0 cm /G gs 1 0 0 rg 0 0 300 200 re f", { mask } } << std::vector<TestColor>{ { 25, 100, 1, 1, 1 }, { 75, 100, 1, 0, 0 }, { 125, 100, 1, 0, 0 } };
@@ -1449,7 +1791,11 @@ void PageDrawingTest::transparencyRenderer_data()
     QTest::newRow("alpha of a pattern") << TestPage{ patterns, "/F gs /Pattern cs /P scn 0 0 200 200 re f", { mask, PageObject::tiling(100, "/PaintType 1 /Resources << >>", "0 0 1 rg 0 0 100 100 re f 1 0 0 rg 0 0 100 100 re f") } } << std::vector<TestColor>{ { 50, 50, 1, 0.5, 0.5 } };
     QTest::newRow("alpha 1 in a cell") << TestPage{ patterns, "/F gs /Pattern cs /P scn 0 0 200 200 re f", { mask, PageObject::tiling(100, "/PaintType 1 /Resources << " + states + ">>", "/O gs 1 0 0 rg 0 0 100 100 re f") } } << std::vector<TestColor>{ { 50, 50, 1, 0.5, 0.5 } };
     QTest::newRow("Multiply of a pattern") << TestPage{ patterns, "1 1 0 rg 0 0 200 200 re f /M gs /Pattern cs /P scn 0 0 200 200 re f", { mask, PageObject::tiling(100, "/PaintType 1 /Resources << >>", "1 0 0 rg 0 0 100 100 re f 0 1 1 rg 0 0 100 100 re f") } } << std::vector<TestColor>{ { 50, 50, 0, 1, 0 } };
+    QTest::newRow("Compatible of a pattern") << TestPage{ patterns, "1 1 0 rg 0 0 200 200 re f /C gs /Pattern cs /P scn 0 0 200 200 re f", { mask, PageObject::tiling(100, "/PaintType 1 /Resources << >>", "0 1 1 rg 0 0 100 100 re f") } } << std::vector<TestColor>{ { 50, 50, 0, 1, 1 } };
     QTest::newRow("soft mask of a pattern") << TestPage{ patterns, "/G gs /Pattern cs /P scn 0 0 200 200 re f", { mask, PageObject::tiling(100, "/PaintType 1 /Resources << >>", "1 0 0 rg 0 0 100 100 re f") } } << std::vector<TestColor>{ { 50, 50, 1, 1, 1 }, { 150, 50, 1, 0, 0 } };
+
+    // 8.4.3.6: the phase 30 is the middle of the gap: 10 of the gap, then the dashes 10 - 30, 50 - 70 ...
+    QTest::newRow("dashes") << TestPage{ "", "1 0 0 RG 10 w [20 20] 30 d 0 100 m 200 100 l S", {} } << std::vector<TestColor>{ { 5, 100, 1, 1, 1 }, { 20, 100, 1, 0, 0 }, { 40, 100, 1, 1, 1 }, { 60, 100, 1, 0, 0 }, { 60, 110, 1, 1, 1 } };
 
     // 8.5.4: a clip without an area, and two clips, which do not overlap, leave nothing
     QTest::newRow("clip without an area") << TestPage{ "", "q 50 50 100 0 re W n 1 0 0 rg 0 0 200 200 re f Q 0 0 1 rg 0 0 50 50 re f", {} } << std::vector<TestColor>{ { 100, 100, 1, 1, 1 }, { 100, 50, 1, 1, 1 }, { 25, 25, 0, 0, 1 } };
@@ -1471,6 +1817,132 @@ void PageDrawingTest::transparencyRenderer()
 
     const QByteArray difference = Helper::compare(Helper::drawTransparency(Helper::createDocument(page)), colors);
     QVERIFY2(difference.isEmpty(), difference.constData());
+}
+
+void PageDrawingTest::mergedClips_data()
+{
+    QTest::addColumn<QTransform>("fillMatrix");
+    QTest::addColumn<bool>("isPainted");
+
+    // A rectangle under a clip by a triangle is replaced by the filled triangle, whatever is the matrix of the rectangle. Under a matrix without an
+    // inverse it has no area.
+    QTest::newRow("one matrix") << QTransform() << true;
+    QTest::newRow("another matrix of the rectangle") << QTransform(0, 2, -2, 0, 400, 0) << true;
+    QTest::newRow("matrix without an inverse") << QTransform::fromScale(1, 0) << false;
+}
+
+void PageDrawingTest::mergedClips()
+{
+    QFETCH(QTransform, fillMatrix);
+    QFETCH(bool, isPainted);
+
+    // The triangle (0, 0), (200, 0), (0, 200)
+    QPainterPath triangle;
+    triangle.addPolygon(QPolygonF({ QPointF(0, 0), QPointF(200, 0), QPointF(0, 200) }));
+    triangle.closeSubpath();
+    QPainterPath rectangle;
+    rectangle.addRect(QRectF(-10, -10, 420, 420));
+
+    PDFPrecompiledPage page;
+    page.addSaveGraphicState();
+    page.addSetWorldMatrix(QTransform());
+    page.addClip(triangle);
+    page.addSetWorldMatrix(fillMatrix);
+    page.addPath(Qt::NoPen, Qt::black, rectangle, false);
+    page.addRestoreGraphicState();
+    page.optimize();
+
+    QImage image(Helper::PAGE_SIZE, Helper::PAGE_SIZE, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::white);
+    {
+        QPainter painter(&image);
+        page.draw(&painter, QRectF(), QTransform(), PDFRenderer::Features(PDFRenderer::Antialiasing), 1.0);
+    }
+    const double ink = Helper::getInk(image, image.rect());
+    QVERIFY2(std::abs(ink - (isPainted ? 20000.0 : 0.0)) < (isPainted ? 20.0 : 0.001), qPrintable(QString::number(ink)));
+    QCOMPARE(qGray(image.pixel(20, 150)), isPainted ? 0 : 255);
+    QCOMPARE(qGray(image.pixel(150, 20)), isPainted ? 0 : 255);
+}
+
+void PageDrawingTest::unbalancedRestoreInCompiledPage()
+{
+    // A restore without a save changes nothing: the clip after it is merged with the object under it as usual
+    QPainterPath triangle;
+    triangle.addPolygon(QPolygonF({ QPointF(0, 0), QPointF(200, 0), QPointF(0, 200) }));
+    triangle.closeSubpath();
+    QPainterPath rectangle;
+    rectangle.addRect(QRectF(0, 0, 200, 200));
+
+    PDFPrecompiledPage page;
+    page.addRestoreGraphicState();
+    page.addSaveGraphicState();
+    page.addClip(triangle);
+    page.addPath(Qt::NoPen, Qt::black, rectangle, false);
+    page.addRestoreGraphicState();
+    page.optimize();
+
+    QImage image(Helper::PAGE_SIZE, Helper::PAGE_SIZE, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::white);
+    {
+        QPainter painter(&image);
+        painter.save();
+        page.draw(&painter, QRectF(), QTransform(), PDFRenderer::Features(PDFRenderer::Antialiasing), 1.0);
+    }
+    QVERIFY(std::abs(Helper::getInk(image, image.rect()) - 20000.0) < 20.0);
+}
+
+void PageDrawingTest::realTextInNone()
+{
+    // The text drawn as a text and not as its outlines (printing): the color space /None paints nothing (8.6.6.4), a red text is red
+    const QByteArray resources = "/Font << /T 5 0 R >> /ColorSpace << /N [/Separation /None /DeviceGray << /FunctionType 2 /N 1 /Domain [0 1] /C0 [1] /C1 [0] >>] >>";
+    const PDFDocument document = Helper::createDocument({ resources, "BT /T 100 Tf /N cs 1 scn 20 20 Td (I) Tj 1 0 0 rg 100 0 Td (I) Tj ET", Helper::createFont(5) });
+    Helper::Context context(&document);
+    const PDFRenderer renderer(&document, &context.fontCache, &context.iccProfileCache, &context.cms, &context.activity, PDFRenderer::Features(PDFRenderer::Antialiasing | PDFRenderer::TextAntialiasing | PDFRenderer::RealText), PDFMeshQualitySettings());
+    QImage image(Helper::PAGE_SIZE, Helper::PAGE_SIZE, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::white);
+    {
+        QPainter painter(&image);
+        renderer.render(&painter, QRectF(image.rect()), 0);
+    }
+    QCOMPARE(Helper::getInk(image, QRect(0, 0, 100, 200)), 0.0);
+    // The letter I of the size 100 is a stem about 9 x 72
+    const double ink = Helper::getInk(image, QRect(100, 0, 100, 200));
+    QVERIFY2(ink > 400.0 && ink < 1000.0, qPrintable(QString::number(ink)));
+}
+
+void PageDrawingTest::annotationWithConvertedColors()
+{
+    // The appearance stream of an annotation is drawn by PDFPainter with inverted colors: the red fill is cyan, the blue stroke is yellow, and
+    // the objects with one of them only are right too
+    const PDFDocument document = Helper::createDocument({ ">> /Annots [5 0 R] /Unused <<", "",
+                                                          { PageObject::dictionary("<< /Type /Annot /Subtype /Stamp /Rect [0 0 200 200] /F 4 /AP << /N 6 0 R >> >>"),
+                                                            PageObject::form("", "1 0 0 rg 0 0 1 RG 20 w 50 50 100 40 re B 50 120 40 40 re f 120 140 m 180 140 l S") } });
+    Helper::Context context(&document);
+    PDFCMSManager cmsManager(nullptr);
+    for (const bool isInverted : { false, true })
+    {
+        PDFRenderer::Features features = PDFRenderer::Features(PDFRenderer::Antialiasing | PDFRenderer::DisplayAnnotations);
+        if (isInverted)
+        {
+            features |= PDFRenderer::ColorAdjust_Invert | PDFRenderer::ColorAdjust_Annotations;
+        }
+        PDFAnnotationManager annotationManager(&context.fontCache, &context.iccProfileCache, &cmsManager, &context.activity, PDFMeshQualitySettings(), features, PDFAnnotationManager::Target::View, nullptr);
+        annotationManager.setDocument(PDFModifiedDocument(const_cast<PDFDocument*>(&document), &context.activity));
+
+        QImage image(Helper::PAGE_SIZE, Helper::PAGE_SIZE, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+        QList<PDFRenderError> errors;
+        {
+            QPainter painter(&image);
+            PDFTextLayoutGetter layoutGetter(nullptr, 0);
+            annotationManager.drawPage(&painter, 0, nullptr, layoutGetter, PDFRenderer::createPagePointToDevicePointMatrix(context.page, image.rect()), PDFColorConvertor(), errors);
+        }
+        QVERIFY(errors.isEmpty());
+        const double x = isInverted ? 1.0 : 0.0;
+        const double y = 1.0 - x;
+        const QByteArray difference = Helper::compare(image, { { 100, 70, y, x, x }, { 45, 70, x, x, y }, { 70, 140, y, x, x }, { 150, 140, x, x, y }, { 20, 20, 1, 1, 1 } });
+        QVERIFY2(difference.isEmpty(), difference.constData());
+    }
 }
 
 void PageDrawingTest::blendEngineLines()
@@ -1664,6 +2136,8 @@ void PageDrawingTest::penWidth_data()
     QTest::newRow("wide") << QTransform::fromScale(2, 2) << 3.0 << 6.0 << 6.0;
     QTest::newRow("thin") << QTransform::fromScale(2, 2) << 0.01 << 0.1 << 0.1;
     QTest::newRow("zero") << QTransform::fromScale(5, 5) << 0.0 << 1.0 << 1.0;
+    // The scale is so small, that the matrix has no inverse for QTransform
+    QTest::newRow("tiny scale") << QTransform::fromScale(1e-7, 1e-7) << 2.0 << 0.1 << 0.1;
     QTest::newRow("zero, two scales") << QTransform::fromScale(5, 50) << 0.0 << 1.0 << 1.0;
     QTest::newRow("exactly the minimal width") << QTransform::fromScale(0.5, 0.5) << 0.2 << 0.1 << 0.1;
     QTest::newRow("two scales") << QTransform::fromScale(2, 5) << 1.0 << 2.0 << 5.0;
