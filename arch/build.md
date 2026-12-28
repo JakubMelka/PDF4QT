@@ -27,6 +27,15 @@ The vcpkg toolchain is required; Qt 6.9 is the minimum of the project. Options: 
 - Sources used by more tests are object libraries (the fixtures). An object library does not pass its objects on: a test links every fixture it uses directly.
 - Every source compiles without the precompiled headers. The valgrind tree builds without them (its prelude must precede every header) and is the guard of missing includes.
 
+## Kernels of the renderer
+
+`Pdf4QtGraphicsKernel` compiles [pdfgraphicskernel_impl.cpp](../Pdf4QtGraphicsKernel/pdfgraphicskernel_impl.cpp) once for each instruction set as an object library with its own flags and name of the class; `PDFGraphicsKernel::get()` chooses the widest set of the processor, the variable `PDF4QT_GRAPHICS_KERNEL` (`sse2`, `avx2`, `avx512`) forces another one. The core takes the kernels only by `PDFGraphicsKernelAccess::get()`, which writes the chosen set to the log. The scalar set is built only with `PDF4QT_BUILD_TESTS`. All sets and compilers give the same bits (`UnitTestsGraphicsKernel --print-digests` of two builds).
+
+- **The risk is a function of a higher set that runs on every processor:** the program then ends on older computers only. So the link-time optimization is off in the properties and in the last flags, the headers have no code, the kernels include no header of the standard library, and MSVC gets `/OPT:NOICF`, `/Gy-` and `/Zc:inline` (else the inlined helpers stay in the objects as shared functions).
+- **The gate** [graphics_kernel_code.py](../UnitTests/graphics_kernel_code.py) reads the objects, the finished library and the report of the vectorization; its input `graphics_kernel_code_<configuration>.ini` is written into the build tree. It is in the tests, `ci.yml` runs them, the workflows of the packages run it with `--mixing-only`. A debug or instrumented build leaves out the vectorization and says so.
+- **A new kernel:** the row in the table with its formula, a simple loop, the name in `KERNELS` of the gate, an item of `createKernels` in the test. When a compiler does not vectorize it: values used more times go to local constants; a row computed in more steps goes by blocks of 64 pixels through pointers to the block; no minimum and multiplication of integers (MSVC adds a second loop with SSE4.1 under a run-time test).
+- GCC needs `-fno-trapping-math` (GCC 13 does not vectorize more minimums and maximums without it) and `-ffp-contract=off` (else other bits).
+
 ## moc and autogen
 
 - The moc of a library header with `Q_OBJECT` / `Q_GADGET` / `Q_NAMESPACE` is compiled in its own .cpp (`#include "moc_<name>.cpp"` as its last line), not in the one big `mocs_compilation.cpp` of the target; a header without a .cpp stays there.

@@ -203,6 +203,10 @@ jobs:
           cmake --build build --config Release --parallel "$(nproc)"
           cmake --install build --config Release
 
+      # No AVX instruction outside of the classes of AVX2 and AVX-512, it would end the program on an older computer
+      - name: Check graphics kernel
+        run: python -I pdf4qt/UnitTests/graphics_kernel_code.py --mixing-only --config pdf4qt/build/Pdf4QtGraphicsKernel/graphics_kernel_code_Release.ini
+
       # The libraries, plugins, data and license texts of the installed folder: nothing is missing, nothing is
       # extra, nothing is a debug build (the generator of Visual Studio is multi-configuration)
       - name: Check installed files

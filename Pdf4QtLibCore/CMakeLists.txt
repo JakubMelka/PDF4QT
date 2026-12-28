@@ -212,6 +212,8 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfmeasurewriter.h
     sources/pdfexecutionpolicy.cpp
     sources/pdfexecutionpolicy.h
+    sources/pdfgraphicskernelaccess.cpp
+    sources/pdfgraphicskernelaccess.h
     sources/pdfthreadannotations.cpp
     sources/pdfthreadannotations.h
     sources/pdffile.cpp
@@ -589,6 +591,7 @@ target_include_directories(Pdf4QtLibCore PUBLIC ${CMAKE_BINARY_DIR}/${INSTALL_IN
 
 target_link_libraries(Pdf4QtLibCore PRIVATE blend2d::blend2d)
 target_link_libraries(Pdf4QtLibCore PRIVATE Clipper2::Clipper2)
+target_link_libraries(Pdf4QtLibCore PRIVATE Pdf4QtGraphicsKernel)
 
 pdf4qt_target_precompile_headers(Pdf4QtLibCore MODULES CORE GUI)
 

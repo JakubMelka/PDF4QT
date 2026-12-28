@@ -57,7 +57,7 @@ endfunction()
 
 # Programs and libraries
 set(PDF4QT_BINARIES bin/PDF4QT bin/PdfTool)
-foreach(PDF4QT_LIBRARY Pdf4QtLibCore Pdf4QtLibWidgets Pdf4QtLibFluent Pdf4QtLibMcp Pdf4QtLibApp Pdf4QtScanner Pdf4QtSpeech Pdf4QtOcrTesseract)
+foreach(PDF4QT_LIBRARY Pdf4QtGraphicsKernel Pdf4QtLibCore Pdf4QtLibWidgets Pdf4QtLibFluent Pdf4QtLibMcp Pdf4QtLibApp Pdf4QtScanner Pdf4QtSpeech Pdf4QtOcrTesseract)
     list(APPEND PDF4QT_BINARIES lib/lib${PDF4QT_LIBRARY}.so)
 endforeach()
 foreach(PDF4QT_BINARY IN LISTS PDF4QT_BINARIES)

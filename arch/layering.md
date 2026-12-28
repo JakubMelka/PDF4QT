@@ -4,6 +4,7 @@ Strictly layered: each library is a shared library depending only on the ones ab
 
 | Module | Responsibility |
 | --- | --- |
+| [Pdf4QtGraphicsKernel](../Pdf4QtGraphicsKernel/) | The loops over pixels of the renderer (compositing, masks, colors, images, conversions), one source compiled for SSE2, AVX2, AVX-512 and NEON and chosen at run time ([build.md](build.md#kernels-of-the-renderer)), and the aligned memory of their rows. No Qt, no other library; only pointers and numbers in the interface. Linked by Pdf4QtLibCore. |
 | [Pdf4QtLibCore](../Pdf4QtLibCore/) | The PDF engine, no Qt Widgets (Core, Gui, Svg, Xml, Network), buildable alone: parsing, object model, rendering, fonts, color management, encryption, signatures, forms, annotations, optimization, XFA, the OCR core and the document tools of the catalog. |
 | [Pdf4QtLibFluent](../Pdf4QtLibFluent/) | Style and components of the GUI overhaul ([fluent-style.md](fluent-style.md)). Only Qt (Core, Gui, Widgets, Svg), not Pdf4QtLibCore, so every application can link it. |
 | [Pdf4QtLibWidgets](../Pdf4QtLibWidgets/) | Page draw widget, draw space, asynchronous page compilers, tool framework, annotation / form widget managers, page content editor tools; no dialog and no menu, it asks the application by signals. Links Pdf4QtLibFluent only for the deferred deletion ([conventions.md](conventions.md#lifetime)), in its `.cpp` files. |
@@ -13,7 +14,7 @@ Strictly layered: each library is a shared library depending only on the ones ab
 | [PdfTool](../PdfTool/) | The command line tool (one self-registering `pdftool*.cpp` per command). |
 | Dev tools | Pdf4QtFluentGallery (everything the style draws; `--theme <id> --export <dir> --scale <n>`, `--screenshot <file>`), Pdf4QtJbig2Viewer (shows the picture of a file `.jb2`), PdfExampleGenerator, AppIconGenerator (the target `app_icons`, [build.md](build.md)). |
 
-Namespace: `pdf`. Export macros: `PDF4QTLIBCORESHARED_EXPORT`, `PDF4QTLIBWIDGETSSHARED_EXPORT`, `PDF4QTLIBFLUENTSHARED_EXPORT`, `PDF4QTLIBMCPSHARED_EXPORT`, `PDF4QTSCANNERSHARED_EXPORT`, `PDF4QTLIBAPPSHARED_EXPORT`.
+Namespace: `pdf`. Export macros: `PDF4QTGRAPHICSKERNELSHARED_EXPORT`, `PDF4QTLIBCORESHARED_EXPORT`, `PDF4QTLIBWIDGETSSHARED_EXPORT`, `PDF4QTLIBFLUENTSHARED_EXPORT`, `PDF4QTLIBMCPSHARED_EXPORT`, `PDF4QTSCANNERSHARED_EXPORT`, `PDF4QTLIBAPPSHARED_EXPORT`.
 
 The new application replaced the Editor, Viewer, PageMaster, Diff and LaunchPad with the plugins of the Editor (removed in phase 3): one application, whose features are gated by the lock of a document, not by the application. Logic used by the application and by PdfTool lives once in Pdf4QtLibCore.
 

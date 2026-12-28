@@ -345,6 +345,7 @@ cmake_path(RELATIVE_PATH PDF4QT_INSTALL_LICENSES_DIR
            OUTPUT_VARIABLE PDF4QT_LICENSES_RELATIVE_PATH)
 configure_file(config.h.cmake config.h)
 
+add_subdirectory(Pdf4QtGraphicsKernel)
 add_subdirectory(Pdf4QtLibCore)
 
 # License texts of the third-party libraries, fonts and data, which the packages carry. They are
@@ -521,6 +522,12 @@ if(PDF4QT_INSTALL_INCLUDE)
     # Install generated export header
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/pdf4qtlibcore_export.h
             DESTINATION ${PDF4QT_INSTALL_INCLUDE_DIR}/Pdf4QtLibCore)
+
+    # Install public headers of Pdf4QtGraphicsKernel with the generated export header
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/Pdf4QtGraphicsKernel/pdfgraphicskernel.h
+                  ${CMAKE_CURRENT_SOURCE_DIR}/Pdf4QtGraphicsKernel/pdfgraphicskernelmemory.h
+                  ${CMAKE_CURRENT_BINARY_DIR}/pdf4qtgraphicskernel_export.h
+            DESTINATION ${PDF4QT_INSTALL_INCLUDE_DIR}/Pdf4QtGraphicsKernel)
 
     # Install public headers from Pdf4QtLibWidgets/include
     install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Pdf4QtLibWidgets/sources/

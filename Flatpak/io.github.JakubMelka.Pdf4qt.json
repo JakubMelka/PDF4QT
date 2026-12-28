@@ -359,7 +359,8 @@
             ],
             "build-commands": [
                 "ninja all",
-                "ninja release_translations"
+                "ninja release_translations",
+                "python3 -I ../UnitTests/graphics_kernel_code.py --mixing-only --config Pdf4QtGraphicsKernel/graphics_kernel_code_Release.ini"
             ],
             "sources": [
                 {

@@ -20,6 +20,7 @@ A change is finished only when it builds warning-free (MSVC `/W4`) and the relev
 
 ## Modules ([arch/layering.md](arch/layering.md))
 
+- `Pdf4QtGraphicsKernel` - the loops over pixels of the renderer, one source compiled for several instruction sets; no Qt, no code in its headers, no header of the standard library in the kernels, gate `graphics_kernel_code.py` ([build](arch/build.md#kernels-of-the-renderer)).
 - `Pdf4QtLibCore` - the PDF engine without Widgets: objects, parsing, rendering, fonts, color, security, forms, annotations, optimization, XFA, OCR core, content editing, document tools ([document-model](arch/document-model.md), [rendering](arch/rendering.md), [ocr](arch/ocr.md), [content-editing](arch/content-editing.md)).
 - `Pdf4QtLibWidgets` - draw widget, asynchronous page compilers, tools, annotation / form managers; links Pdf4QtLibFluent only for `PDFDeferredDeletion`.
 - `Pdf4QtLibFluent` - style and components of the GUI overhaul, Qt only ([fluent-style](arch/fluent-style.md)).

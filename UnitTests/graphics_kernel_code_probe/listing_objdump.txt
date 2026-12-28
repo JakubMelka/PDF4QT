@@ -1,0 +1,58 @@
+Listing for graphics_kernel_code.py --self-test, objdump -d
+
+0000000000000000 <_ZN3pdf21PDFGraphicsKernelAvx26wrong0Ev>:
+   0:	62 f2 f5 28 40 c2    	vpmullq %ymm2,%ymm1,%ymm0
+   6:	c3                   	ret
+
+0000000000000000 <_ZN3pdf21PDFGraphicsKernelAvx26wrong1Ev>:
+   0:	62 f1 74 28 58 c2    	vaddps %ymm2,%ymm1,%ymm0
+   6:	c3                   	ret
+
+0000000000000000 <_ZN3pdf21PDFGraphicsKernelAvx26wrong2Ev>:
+   0:	c5 fb 92 c8          	kmovd  %eax,%k1
+   4:	c3                   	ret
+
+0000000000000000 <_ZN3pdf21PDFGraphicsKernelAvx26wrong3Ev>:
+   0:	c4 e2 75 50 c2       	{vex} vpdpbusd %ymm2,%ymm1,%ymm0
+   5:	c3                   	ret
+
+0000000000000000 <_ZN3pdf21PDFGraphicsKernelAvx26wrong4Ev>:
+   0:	c4 e2 75 dc c2       	vaesenc %ymm2,%ymm1,%ymm0
+   5:	c3                   	ret
+
+0000000000000000 <_ZN3pdf21PDFGraphicsKernelAvx26right5Ev>:
+   0:	c5 f4 59 c2          	vmulps %ymm2,%ymm1,%ymm0
+   4:	c3                   	ret
+
+0000000000000000 <_ZN3pdf21PDFGraphicsKernelAvx26right6Ev>:
+   0:	c4 e2 7d 13 c1       	vcvtph2ps %xmm1,%ymm0
+   5:	c3                   	ret
+
+0000000000000000 <_ZN3pdf23PDFGraphicsKernelAvx5126wrong7Ev>:
+   0:	62 92 75 48 50 0c 91 	vpdpbusd (%r9,%r10,4),%zmm1,%zmm1
+   7:	c3                   	ret
+
+0000000000000000 <_ZN3pdf23PDFGraphicsKernelAvx5126wrong8Ev>:
+   0:	62 f2 75 48 8d c1    	vpermb %zmm1,%zmm1,%zmm0
+   6:	c3                   	ret
+
+0000000000000000 <_ZN3pdf23PDFGraphicsKernelAvx5126right9Ev>:
+   0:	62 f1 74 48 59 c2    	vmulps %zmm2,%zmm1,%zmm0
+   6:	c3                   	ret
+
+0000000000000000 <_ZN3pdf21PDFGraphicsKernelSse27wrong10Ev>:
+   0:	66 0f 38 dc c9       	aesenc %xmm1,%xmm1
+   5:	c3                   	ret
+
+0000000000000000 <_ZN3pdf21PDFGraphicsKernelSse27wrong11Ev>:
+   0:	66 0f 3a 44 c9 01    	pclmulhqlqdq %xmm1,%xmm1
+   6:	c3                   	ret
+
+0000000000000000 <_ZN3pdf21PDFGraphicsKernelSse27wrong12Ev>:
+   0:	66 43 0f 38 2a 04 8b 	movntdqa (%r11,%r9,4),%xmm0
+   7:	c3                   	ret
+
+0000000000000000 <_ZN3pdf21PDFGraphicsKernelSse27right13Ev>:
+   0:	0f 59 c1             	mulps  %xmm1,%xmm0
+   3:	c3                   	ret
+

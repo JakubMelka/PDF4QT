@@ -3121,3 +3121,6 @@ if(Python3_Interpreter_FOUND)
 else()
     message(STATUS "Python 3 not found: the tests NestedEventLoops, NestedEventLoopsSelfTest (nested_event_loops.py), ToolKeys, ToolKeysSelfTest (tool_keys.py), ScannerNoDialogs and ScannerNoDialogsSelfTest (scanner_no_dialogs.py) are skipped")
 endif()
+
+# Pdf4QtGraphicsKernel: its kernels and the gate of its machine code
+include(graphicskernel.cmake)
