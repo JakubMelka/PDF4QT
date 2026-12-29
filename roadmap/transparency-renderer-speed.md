@@ -720,8 +720,9 @@ Found by reading the code and the sources of Little CMS on 2026-12-29, approved 
 3. **The empty paper is simulated too.** With *Absolute colorimetric* only the painted white has the color of the paper, the empty page stays white. The paper of the proof has the white of the profile also when the setting *isWhitePaperColorTransformed* is off, so the two places look the same. Test: a white rectangle on an empty page is not visible.
 4. **Tests of the colors of the proof.** Only the marking of colors out of the gamut is tested today. Every intent, both ways of DeviceCMYK, a transparent object and an overprint over another ink have expected values computed from the test profile.
 5. **Zoom in the tool**, by the same control and the same tiles as in *Output Preview*.
+6. **The rendering intent moves from the toolbar to the right panel**, below the printing profile and above the option of 2 (owner 2026-12-29). The toolbar keeps the two toggles *Soft Proof* and *Gamut Check* and the zoom. The card *Proofing*, which only repeats the state of the controls, is removed; a line below the intent tells when the empty paper has the color of the paper of the press.
 
-Update the help page of the tool and the texts for the assistants. The changes of the user interface (the option of 2, the zoom) are drawn in Figma and approved by the owner first, together with the two tools above.
+Update the help page of the tool and the texts for the assistants. The changes of the user interface (the option of 2, the zoom, the place of the intent) are drawn in Figma and approved by the owner first, together with the two tools above.
 
 ### If the release cannot wait
 
