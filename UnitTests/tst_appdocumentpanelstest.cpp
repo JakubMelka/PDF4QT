@@ -1727,11 +1727,13 @@ void AppDocumentPanelsTest::thumbnailsLargeDocument()
     const qint64 firstPictures = timer.restart();
 
     // Scrolling over all pages queues no more than a few compilations
+    int seenRows = PanelsTestHelper::countVisibleRows(thumbnails);
     QScrollBar* scrollBar = thumbnails->getListView()->verticalScrollBar();
     QVERIFY(scrollBar->maximum() > 0);
     for (int step = 0; step <= 100; ++step)
     {
         scrollBar->setValue(scrollBar->maximum() * step / 100);
+        seenRows += PanelsTestHelper::countVisibleRows(thumbnails);
         QApplication::processEvents();
         QVERIFY(thumbnails->getScheduler()->getPendingCount() <= pdf::PDFAppThumbnailScheduler::MAXIMUM_PENDING_PAGES);
     }
@@ -1739,10 +1741,12 @@ void AppDocumentPanelsTest::thumbnailsLargeDocument()
     QTRY_VERIFY_WITH_TIMEOUT(PanelsTestHelper::countVisiblePictures(thumbnails) == PanelsTestHelper::countVisibleRows(thumbnails), 60000);
     const qint64 scrollPictures = timer.elapsed();
 
-    // The pages drawn are only a small part of the document
-    QVERIFY(thumbnails->getScheduler()->getDrawnCount() < 400);
-    qInfo("2000 pages: open %lld ms, first thumbnails %lld ms, scroll to the end and its thumbnails %lld ms, %d pictures drawn",
-          openTime, firstPictures, scrollPictures, thumbnails->getScheduler()->getDrawnCount());
+    // Only the rows, which were visible at a step, are drawn, not the rows between the steps. How many of them
+    // are drawn before the next step depends on the speed of the computer.
+    QVERIFY(seenRows < 2000);
+    QVERIFY(thumbnails->getScheduler()->getDrawnCount() <= seenRows);
+    qInfo("2000 pages: open %lld ms, first thumbnails %lld ms, scroll to the end and its thumbnails %lld ms, %d pictures drawn of %d seen rows",
+          openTime, firstPictures, scrollPictures, thumbnails->getScheduler()->getDrawnCount(), seenRows);
 
     // The canvas scrolled with a page chosen in the thumbnails and with all pages
     // selected: each step of the canvas (viewChanged) checks the shown pages once,

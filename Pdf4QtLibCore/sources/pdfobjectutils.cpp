@@ -32,7 +32,10 @@
 #include "pdfoperationcontrol.h"
 #include "pdfresourcewalk.h"
 
+#include <QMutex>
+
 #include <algorithm>
+#include <array>
 #include <deque>
 
 #include "pdfdbgheap.h"
@@ -361,26 +364,13 @@ public:
         return dictionary->get("S").isInt() || (!hasPosition && PDFInteger(stream->getContent()->size()) <= overflowLength);
     }
 
-    /// True, if a reference leads to an object, which the storage does not have
-    static bool hasMissingObject(const std::set<PDFObjectReference>& references, const PDFObjectStorage::PDFObjects& objects)
+    /// True, if the object stream lists an object, which was missing already in the damaged file as
+    /// it was read, so the stream may be its only copy (the permissive reading does not
+    /// unpack object streams). An object, which was read and removed later, is none. A stream,
+    /// which cannot be read, may hold anything. The reading has the limits of the reader
+    /// (PDFDocumentReader::processObjectStreams).
+    static bool isHoldingUnreadObject(const PDFObjectStorage& storage, const PDFObject& object)
     {
-        for (const PDFObjectReference& reference : references)
-        {
-            if (reference.objectNumber < 0 || size_t(reference.objectNumber) >= objects.size() || objects[size_t(reference.objectNumber)].object.isNull())
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /// True, if the object stream lists an object, which the storage does not have, so the
-    /// stream may be its only copy (the permissive reading of a damaged file does not unpack
-    /// object streams). A stream, which cannot be read, may hold anything. The reading has
-    /// the limits of the reader (PDFDocumentReader::processObjectStreams).
-    static bool isHoldingMissingObject(const PDFObjectStorage& storage, const PDFObject& object)
-    {
-        const PDFObjectStorage::PDFObjects& objects = storage.getObjects();
         const PDFStream* stream = object.getStream();
 
         try
@@ -405,7 +395,7 @@ public:
                 }
 
                 const PDFInteger objectNumber = number.getInteger();
-                if (objectNumber <= 0 || size_t(objectNumber) >= objects.size() || objects[size_t(objectNumber)].object.isNull())
+                if (objectNumber <= 0 || storage.isObjectUnread(objectNumber))
                 {
                     return true;
                 }
@@ -417,24 +407,103 @@ public:
         }
         return false;
     }
-
-    /// A container, which stays, because \p references lead to it, is no more removed
-    /// and is added to the list of the containers, whose references count as well
-    static void markReferences(std::set<PDFObjectReference>& references, std::vector<bool>& isRemoved, std::vector<size_t>& keptContainers)
-    {
-        for (const PDFObjectReference& reference : references)
-        {
-            if (reference.objectNumber >= 0 && size_t(reference.objectNumber) < isRemoved.size() && isRemoved[size_t(reference.objectNumber)])
-            {
-                isRemoved[size_t(reference.objectNumber)] = false;
-                keptContainers.push_back(size_t(reference.objectNumber));
-            }
-        }
-        references.clear();
-    }
 };
 
-qint64 PDFObjectUtils::removeFileStructureObjects(PDFObjectStorage& storage)
+/// References of the objects, which stay in a file written whole: an object, to which one of them leads, stays too
+class PDFLeftOutObjectsVisitor : public PDFAbstractVisitor
+{
+public:
+    /// \param storage Storage
+    /// \param isLeftOut Objects, which are left out, unless something leads to them
+    explicit PDFLeftOutObjectsVisitor(const PDFObjectStorage& storage, std::vector<bool>& isLeftOut) :
+        m_storage(storage),
+        m_isLeftOut(isLeftOut)
+    {
+
+    }
+
+    virtual void visitArray(const PDFArray* array) override { acceptArray(array); }
+    virtual void visitDictionary(const PDFDictionary* dictionary) override { acceptDictionary(dictionary); }
+    virtual void visitStream(const PDFStream* stream) override { acceptStream(stream); }
+    virtual void visitReference(const PDFObjectReference reference) override;
+
+    /// The object stays, its references count as well (visitKeptObjects)
+    void keepObject(size_t index);
+
+    /// Visits the objects, which stay only because something leads to them, also the ones found on the way
+    void visitKeptObjects();
+
+    /// True, if a reference leads to an object, which was missing in the damaged file as it was read
+    bool hasUnreadObject() const { return m_hasUnreadObject; }
+
+private:
+    const PDFObjectStorage& m_storage;
+    std::vector<bool>& m_isLeftOut;
+    std::vector<size_t> m_keptObjects;
+    bool m_hasUnreadObject = false;
+};
+
+void PDFLeftOutObjectsVisitor::visitReference(const PDFObjectReference reference)
+{
+    // A reference counts by its object number, whatever its generation is
+    const PDFObjectStorage::PDFObjects& objects = m_storage.getObjects();
+    const bool isInStorage = reference.objectNumber >= 0 && size_t(reference.objectNumber) < objects.size();
+    if (isInStorage && m_isLeftOut[size_t(reference.objectNumber)])
+    {
+        keepObject(size_t(reference.objectNumber));
+    }
+    else if ((!isInStorage || objects[size_t(reference.objectNumber)].object.isNull()) && m_storage.isObjectUnread(reference.objectNumber))
+    {
+        m_hasUnreadObject = true;
+    }
+}
+
+void PDFLeftOutObjectsVisitor::keepObject(size_t index)
+{
+    m_isLeftOut[index] = false;
+    m_keptObjects.push_back(index);
+}
+
+void PDFLeftOutObjectsVisitor::visitKeptObjects()
+{
+    while (!m_keptObjects.empty())
+    {
+        const size_t index = m_keptObjects.back();
+        m_keptObjects.pop_back();
+        m_storage.getObjects()[index].object.accept(this);
+    }
+}
+
+/// References to the object numbers behind the object list
+class PDFReferencesBehindStorageVisitor : public PDFAbstractVisitor
+{
+public:
+    explicit PDFReferencesBehindStorageVisitor(PDFInteger objectCount) :
+        m_objectCount(objectCount)
+    {
+
+    }
+
+    virtual void visitArray(const PDFArray* array) override { acceptArray(array); }
+    virtual void visitDictionary(const PDFDictionary* dictionary) override { acceptDictionary(dictionary); }
+    virtual void visitStream(const PDFStream* stream) override { acceptStream(stream); }
+
+    virtual void visitReference(const PDFObjectReference reference) override
+    {
+        if (reference.objectNumber >= m_objectCount)
+        {
+            m_objectNumbers.push_back(reference.objectNumber);
+        }
+    }
+
+    const std::vector<PDFInteger>& getObjectNumbers() const { return m_objectNumbers; }
+
+private:
+    PDFInteger m_objectCount;
+    std::vector<PDFInteger> m_objectNumbers;
+};
+
+std::vector<bool> PDFObjectUtils::getLeftOutObjects(const PDFObjectStorage& storage)
 {
     using Helper = PDFFileStructureObjectsHelper;
 
@@ -456,8 +525,8 @@ qint64 PDFObjectUtils::removeFileStructureObjects(PDFObjectStorage& storage)
         }
     }
 
-    std::vector<bool> isRemoved(objects.size(), false);
-    qint64 removedCount = 0;
+    std::vector<bool> isLeftOut(objects.size(), false);
+    bool isAnyLeftOut = false;
     for (size_t i = 0; i < objects.size(); ++i)
     {
         const PDFObject& object = objects[i].object;
@@ -466,71 +535,146 @@ qint64 PDFObjectUtils::removeFileStructureObjects(PDFObjectStorage& storage)
             Helper::isLinearizationDictionary(object) ||
             (isLinearized && Helper::isHintStream(object, overflowLength)))
         {
-            isRemoved[i] = true;
-            ++removedCount;
+            isLeftOut[i] = true;
+            isAnyLeftOut = true;
         }
     }
 
-    if (removedCount == 0)
+    for (const PDFInteger objectNumber : storage.getReleasedObjects())
     {
-        return 0;
+        if (objectNumber > 0 && size_t(objectNumber) < objects.size() && !objects[size_t(objectNumber)].object.isNull())
+        {
+            isLeftOut[size_t(objectNumber)] = true;
+            isAnyLeftOut = true;
+        }
     }
 
-    // Everything, which stays, may reference a container: the trailer and any other object,
-    // whether it is reachable or not. A container, which stays by that, is such an object too.
-    std::set<PDFObjectReference> references;
-    PDFCollectReferencesVisitor visitor(references);
+    if (!isAnyLeftOut)
+    {
+        return std::vector<bool>();
+    }
 
+    // Everything, which stays, may reference such an object: the trailer and any other object,
+    // whether it is reachable or not. An object, which stays by that, counts too.
+    PDFLeftOutObjectsVisitor visitor(storage, isLeftOut);
     storage.getTrailerDictionary().accept(&visitor);
     for (size_t i = 0; i < objects.size(); ++i)
     {
-        if (!isRemoved[i])
+        if (!isLeftOut[i])
         {
             objects[i].object.accept(&visitor);
         }
     }
+    visitor.visitKeptObjects();
 
-    std::vector<size_t> keptContainers;
-
-    // Only the files, whose references lead nowhere, pay for the decoding of the object streams
-    if (Helper::hasMissingObject(references, objects))
+    // Only a restored damaged file, whose references lead to an object it was read without, pays for
+    // the decoding of the object streams
+    if (visitor.hasUnreadObject())
     {
         for (size_t i = 0; i < objects.size(); ++i)
         {
-            if (isRemoved[i] && isObjectStream(objects[i].object) && Helper::isHoldingMissingObject(storage, objects[i].object))
+            if (isLeftOut[i] && isObjectStream(objects[i].object) && Helper::isHoldingUnreadObject(storage, objects[i].object))
             {
-                isRemoved[i] = false;
-                keptContainers.push_back(i);
+                visitor.keepObject(i);
             }
         }
+        visitor.visitKeptObjects();
     }
 
-    Helper::markReferences(references, isRemoved, keptContainers);
-    while (!keptContainers.empty())
-    {
-        const size_t index = keptContainers.back();
-        keptContainers.pop_back();
-        --removedCount;
+    return isLeftOut;
+}
 
-        objects[index].object.accept(&visitor);
-        Helper::markReferences(references, isRemoved, keptContainers);
-    }
-
+qint64 PDFObjectUtils::removeFileStructureObjects(PDFObjectStorage& storage)
+{
+    const std::vector<bool> isLeftOut = getLeftOutObjects(storage);
+    const qint64 removedCount = std::count(isLeftOut.cbegin(), isLeftOut.cend(), true);
     if (removedCount == 0)
     {
         return 0;
     }
 
-    PDFObjectStorage::PDFObjects remainingObjects = objects;
+    PDFObjectStorage::PDFObjects remainingObjects = storage.getObjects();
     for (size_t i = 0; i < remainingObjects.size(); ++i)
     {
-        if (isRemoved[i])
+        if (isLeftOut[i])
         {
             remainingObjects[i].object = PDFObject();
         }
     }
     storage.setObjects(std::move(remainingObjects));
     return removedCount;
+}
+
+void PDFObjectUtils::reserveDanglingReferences(PDFObjectStorage& storage)
+{
+    const PDFObjectStorage::PDFObjects& objects = storage.getObjects();
+
+    QMutex mutex;
+    std::vector<PDFInteger> objectNumbers;
+    auto processObject = [&](const PDFObject& object)
+    {
+        PDFReferencesBehindStorageVisitor visitor(PDFInteger(objects.size()));
+        object.accept(&visitor);
+        if (!visitor.getObjectNumbers().empty())
+        {
+            QMutexLocker lock(&mutex);
+            objectNumbers.insert(objectNumbers.end(), visitor.getObjectNumbers().cbegin(), visitor.getObjectNumbers().cend());
+        }
+    };
+
+    processObject(storage.getTrailerDictionary());
+    PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Unknown, objects.cbegin(), objects.cend(), [&processObject](const PDFObjectStorage::Entry& entry) { processObject(entry.object); });
+    storage.reserveObjectNumbers(std::move(objectNumbers));
+}
+
+void PDFObjectUtils::releaseAnnotationObjects(PDFObjectStorage& storage, const PDFObject& annotation)
+{
+    // What the annotation only points to: its page, its field, the annotations it belongs to
+    static constexpr std::array FOREIGN_KEYS = { "P", "Parent", "Popup", "IRT", "Dest" };
+
+    std::set<PDFObjectReference> references;
+    PDFCollectReferencesVisitor visitor(references);
+    const PDFObject annotationObject = storage.getObject(annotation);
+    if (const PDFDictionary* dictionary = storage.getDictionaryFromObject(annotationObject))
+    {
+        for (size_t i = 0, count = dictionary->getCount(); i < count; ++i)
+        {
+            const PDFInplaceOrMemoryString& key = dictionary->getKey(i);
+            if (std::none_of(FOREIGN_KEYS.begin(), FOREIGN_KEYS.end(), [&key](const char* foreignKey) { return key == foreignKey; }))
+            {
+                dictionary->getValue(i).accept(&visitor);
+            }
+        }
+    }
+
+    // One visited set for all removed annotations of the document: the released objects
+    while (!references.empty())
+    {
+        const PDFObjectReference reference = *references.begin();
+        references.erase(references.begin());
+
+        const PDFObject& object = storage.getObject(reference);
+        if (object.isNull())
+        {
+            continue;
+        }
+
+        // An action or a destination leads to a page, and from it everywhere
+        if (const PDFDictionary* dictionary = storage.getDictionaryFromObject(object))
+        {
+            const PDFObject& type = storage.getObject(dictionary->get("Type"));
+            const QByteArray typeName = type.isName() ? type.getString() : QByteArray();
+            if (typeName == "Page" || typeName == "Pages" || typeName == "Catalog" || typeName == "Annot")
+            {
+                continue;
+            }
+        }
+
+        if (storage.addReleasedObject(reference.objectNumber))
+        {
+            object.accept(&visitor);
+        }
+    }
 }
 
 PDFObject PDFObjectUtils::replaceReferences(const PDFObject& object, const std::map<PDFObjectReference, PDFObjectReference>& referenceMapping)

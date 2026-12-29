@@ -335,6 +335,8 @@ private slots:
     void dataSecurity();
     void dataDisplay();
     void dataInfoChanges();
+    void dataInfoOfForeignReference_data();
+    void dataInfoOfForeignReference();
     void dataMetadata();
     void dataFonts();
     void dataFontsDeduplicated();
@@ -600,6 +602,47 @@ void AppDocumentPropertiesTest::dataInfoChanges()
     QVERIFY(!pdf::PDFAppDocumentPropertiesData::setInfoValue(&document, QByteArray(200, 'K'), QStringLiteral("x")));
     QVERIFY(!pdf::PDFAppDocumentPropertiesData::setInfoValue(&document, QByteArray("A\0B", 3), QStringLiteral("x")));
     QVERIFY(!pdf::PDFAppDocumentPropertiesData::setInfoValue(nullptr, QByteArrayLiteral("Title"), QStringLiteral("x")));
+}
+
+void AppDocumentPropertiesTest::dataInfoOfForeignReference_data()
+{
+    QTest::addColumn<pdf::PDFInteger>("objectNumber");
+    QTest::addColumn<pdf::PDFInteger>("generation");
+
+    // The document has the objects 1 (catalog), 2 (information), 3 (page tree) and 4 (page) at most
+    QTest::newRow("far") << pdf::PDFInteger(500000) << pdf::PDFInteger(0);
+    QTest::newRow("page-tree") << pdf::PDFInteger(0) << pdf::PDFInteger(3);
+}
+
+void AppDocumentPropertiesTest::dataInfoOfForeignReference()
+{
+    QFETCH(pdf::PDFInteger, objectNumber);
+    QFETCH(pdf::PDFInteger, generation);
+
+    // /Info of a damaged document leads nowhere, or to the number of the page tree in another
+    // generation: the new title gets an object of its own, nothing else of the document is changed
+    pdf::PDFDocumentBuilder builder;
+    builder.appendPage(QRectF(0, 0, 100, 100));
+    pdf::PDFObjectStorage storage = builder.build().getStorage();
+    const pdf::PDFObjectReference pageTree = builder.getDictionaryFromObject(builder.getObjectByReference(builder.getCatalogReference()))->get("Pages").getReference();
+    const pdf::PDFObjectReference information(objectNumber > 0 ? objectNumber : pageTree.objectNumber, generation);
+    storage.updateTrailerDictionary(PropertiesTestHelper::dictionary({ { "Info", pdf::PDFObject::createReference(information) } }));
+    const pdf::PDFDocument document(std::move(storage), pdf::PDFVersion(1, 7), QByteArray());
+    QVERIFY(document.getInfo()->title.isEmpty());
+
+    const pdf::PDFDocumentPointer changed = pdf::PDFAppDocumentPropertiesData::setInfoValue(&document, QByteArrayLiteral("Title"), QStringLiteral("New title"));
+    QVERIFY(changed);
+    QCOMPARE(changed->getInfo()->title, QStringLiteral("New title"));
+    QCOMPARE(changed->getCatalog()->getPageCount(), size_t(1));
+    QCOMPARE(changed->getObjectByReference(pageTree), document.getObjectByReference(pageTree));
+    QCOMPARE(changed->getStorage().getObjects().size(), document.getStorage().getObjects().size() + 1);
+
+    // The next value is written into the same object
+    const pdf::PDFDocumentPointer second = pdf::PDFAppDocumentPropertiesData::setInfoValue(changed.data(), QByteArrayLiteral("Author"), QStringLiteral("Author"));
+    QVERIFY(second);
+    QCOMPARE(second->getInfo()->title, QStringLiteral("New title"));
+    QCOMPARE(second->getInfo()->author, QStringLiteral("Author"));
+    QCOMPARE(second->getStorage().getObjects().size(), changed->getStorage().getObjects().size());
 }
 
 void AppDocumentPropertiesTest::dataMetadata()

@@ -53,6 +53,7 @@
 #include "pdfdocumenttool_manage.h"
 #include "pdfdocumenttoolcatalog.h"
 #include "pdfdocumenttoolregistry.h"
+#include "pdfimagedatareader.h"
 #include "pdfimagepagefactory.h"
 #include "pdfmessagebox.h"
 #include "pdfoutlinebreakpoints.h"
@@ -62,7 +63,6 @@
 
 #include <QAction>
 #include <QApplication>
-#include <QBuffer>
 #include <QClipboard>
 #include <QCryptographicHash>
 #include <QDir>
@@ -1291,10 +1291,8 @@ std::vector<PDFAppManageSourceView> PDFAppManageToolGUI::createSourceViews() con
             else if (!view.imageData.isEmpty())
             {
                 // An image of an assembly file without its input: the size of its first frame
-                QBuffer buffer;
-                buffer.setData(view.imageData);
-                QImageReader reader(&buffer, source.imageFormat);
-                const QSize size = reader.size();
+                PDFImageDataReader dataReader(view.imageData, source.imageFormat);
+                const QSize size = dataReader.getReader().size();
                 if (size.isValid())
                 {
                     view.imagePageSize = PDFImagePageFactory::getPageSize(size, 0.0, 0.0);
@@ -1588,8 +1586,7 @@ void PDFAppManageToolGUI::pasteImage()
         return;
     }
 
-    const QClipboard* clipboard = QGuiApplication::clipboard();
-    const QImage image = clipboard ? clipboard->image() : QImage();
+    const QImage image = PDFAppToolInputList::getClipboardImage();
     if (image.isNull())
     {
         showMessage(tr("The clipboard has no image"));

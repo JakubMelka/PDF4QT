@@ -28,6 +28,7 @@
 // the plan and ISO 32000-2 (Table 22 for the permissions, 7.5.2 for the signature).
 
 #include "apptoolshellfixture.h"
+#include "svgtestsamples.h"
 
 #include "pdfappdocument.h"
 #include "pdfappdocumentpanels_thumbnails.h"
@@ -36,6 +37,7 @@
 #include "pdfappmainwindow.h"
 #include "pdfapppassworddialog.h"
 #include "pdfapptooldocumentchooser.h"
+#include "pdfapptoolgui_images.h"
 #include "pdfapptoolinputlist.h"
 #include "pdfapptoolinputloader.h"
 #include "pdftoolstartpage.h"
@@ -50,6 +52,7 @@
 #include "pdfsecurityhandler.h"
 
 #include <QBuffer>
+#include <QClipboard>
 #include <QFile>
 #include <QImage>
 #include <QImageReader>
@@ -315,6 +318,7 @@ private Q_SLOTS:
     void loaderImage();
     void loaderImageTooLarge();
     void loaderTiffFrames();
+    void loaderSvgReadsNoFile();
 
     void listAddsFilesAndRefusesDuplicates();
     void listLettersAndHues();
@@ -324,6 +328,7 @@ private Q_SLOTS:
     void listRestrictedSnapshotOwnerPassword();
     void listPasswordChangesGeneration();
     void listClipboardImage();
+    void clipboardSvgReadsNoFile();
     void listLimitOfInputs();
 
     void passwordDialogStates();
@@ -332,6 +337,7 @@ private Q_SLOTS:
 
     void previewsOfInputs();
     void previewsOfTiffFrames();
+    void previewsOfSvgReadNoFile();
 
     void fileDropTakesImages();
     void chooserMultiple();
@@ -546,6 +552,56 @@ void AppToolInputsTest::loaderTiffFrames()
     const PDFAppToolInputLoader::Result tooMany = AppToolInputsHelper::read(AppToolInputsHelper::writeFile(fixture.path(QStringLiteral("long.tif")), AppToolInputsHelper::createTiff(PDFAppToolInputLoader::MAXIMUM_IMAGE_FRAMES + 1)));
     QCOMPARE(tooMany.state, PDFAppToolInputState::Unsupported);
     QCOMPARE(tooMany.pageCount, 0);
+}
+
+void AppToolInputsTest::loaderSvgReadsNoFile()
+{
+    // An SVG file is an image of a tool as before; a refused one says why
+    if (!QImageReader::supportedImageFormats().contains("svg"))
+    {
+        QSKIP("The image formats of Qt have no SVG plugin in this build.");
+    }
+    using S = pdftest::SvgTestSamples;
+    AppDocumentFixture fixture;
+    const QByteArray svg = S::getPictureSvg(S::writeSecretPicture(fixture.folder()));
+    const PDFAppToolInputLoader::Result result = AppToolInputsHelper::read(AppToolInputsHelper::writeFile(fixture.path(QStringLiteral("a.svg")), svg));
+    QVERIFY2(result.state == PDFAppToolInputState::Ready, qPrintable(result.reason));
+    QCOMPARE(result.imageFormat, QByteArray("svg"));
+    QCOMPARE(result.imageSize, QSize(40, 20));
+    QCOMPARE(result.data, svg);
+
+    const PDFAppToolInputLoader::Result refused = AppToolInputsHelper::read(AppToolInputsHelper::writeFile(fixture.path(QStringLiteral("b.svg")), QByteArray("<svg><rect></svg>")));
+    QCOMPARE(refused.state, PDFAppToolInputState::Unsupported);
+    QCOMPARE(refused.reason, QStringLiteral("The SVG file cannot be read."));
+    QCOMPARE(AppToolInputsHelper::read(AppToolInputsHelper::writeFile(fixture.path(QStringLiteral("c.txt")), QByteArray("text"))).reason,
+             QStringLiteral("The file is neither a PDF document nor an image, which can be read."));
+}
+
+void AppToolInputsTest::clipboardSvgReadsNoFile()
+{
+    // The bytes of a foreign program under the name of a picture: Qt would decode them by their content. A picture
+    // copied by this application comes as it is.
+    using S = pdftest::SvgTestSamples;
+    AppDocumentFixture fixture;
+    QMimeData* mimeData = new QMimeData();
+    mimeData->setData(QStringLiteral("application/x-qt-image"), S::getPictureSvg(S::writeSecretPicture(fixture.folder())));
+    QGuiApplication::clipboard()->setMimeData(mimeData);
+    const QImage svg = PDFAppToolInputList::getClipboardImage();
+    QCOMPARE(svg.size(), QSize(40, 20));
+    QVERIFY(S::countOwnPixels(svg) >= 400);
+    QCOMPARE(S::countSecretPixels(svg), 0);
+
+    mimeData = new QMimeData();
+    mimeData->setData(QStringLiteral("application/x-qt-image"), S::png(S::plain(Qt::blue)));
+    QGuiApplication::clipboard()->setMimeData(mimeData);
+    QCOMPARE(PDFAppToolInputList::getClipboardImage().pixelColor(4, 4), QColor(Qt::blue));
+
+    QGuiApplication::clipboard()->setImage(S::plain(Qt::red));
+    QCOMPARE(PDFAppToolInputList::getClipboardImage(), S::plain(Qt::red));
+
+    QGuiApplication::clipboard()->setText(QStringLiteral("text"));
+    QVERIFY(PDFAppToolInputList::getClipboardImage().isNull());
+    QGuiApplication::clipboard()->clear();
 }
 
 void AppToolInputsTest::listAddsFilesAndRefusesDuplicates()
@@ -1147,6 +1203,46 @@ void AppToolInputsTest::previewsOfTiffFrames()
         const QColor color(picture.toImage().pixel(50, 50));
         QVERIFY2(color.red() == row && color.green() == row && color.blue() == row, qPrintable(QStringLiteral("frame %1: %2").arg(row).arg(color.name())));
     }
+}
+
+void AppToolInputsTest::previewsOfSvgReadNoFile()
+{
+    // The picture of an SVG input in a grid of pages and in the list of Images to PDF
+    if (!QImageReader::supportedImageFormats().contains("svg"))
+    {
+        QSKIP("The image formats of Qt have no SVG plugin in this build.");
+    }
+    using S = pdftest::SvgTestSamples;
+    AppDocumentFixture fixture;
+    PDFAppToolInputList list(nullptr);
+    const QByteArray svg = S::getPictureSvg(S::writeSecretPicture(fixture.folder()));
+    const QString id = list.addFile(AppToolInputsHelper::writeFile(fixture.path(QStringLiteral("a.svg")), svg)).id;
+    QVERIFY(AppToolInputsHelper::waitForLoaded(&list));
+    QVERIFY(list.getPictureSource(id, 0).isValid());
+
+    QWidget host;
+    host.resize(400, 400);
+    QListView* view = new QListView(&host);
+    view->resize(400, 400);
+    pdftest::AppToolInputsPicturesModel* model = new pdftest::AppToolInputsPicturesModel(&list, { { id, 0 } }, &host);
+    model->setPictureSize(QSize(100, 100), 1.0);
+    view->setModel(model);
+    new pdf::PDFAppThumbnailScheduler(model, view, &host);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    QVERIFY(!model->data(model->index(0), pdf::PDFComponentRoles::PixmapRole).isValid());
+    QVERIFY(AppToolShellFixture::waitFor([model]() { return model->hasPicture(0); }, 30000));
+    QPixmap picture;
+    QVERIFY(QPixmapCache::find(model->getKey(0), &picture));
+    QCOMPARE(picture.size(), QSize(100, 50));
+    QVERIFY(S::countOwnPixels(picture.toImage()) > 2000);
+    QCOMPARE(S::countSecretPixels(picture.toImage()), 0);
+
+    pdf::PDFAppImageThumbnailCache cache(nullptr);
+    QImage thumbnail;
+    QVERIFY(AppToolShellFixture::waitFor([&]() { thumbnail = cache.getThumbnail(*list.findInput(id)); return !thumbnail.isNull(); }, 30000));
+    QVERIFY(S::countOwnPixels(thumbnail) >= 400);
+    QCOMPARE(S::countSecretPixels(thumbnail), 0);
 }
 
 void AppToolInputsTest::fileDropTakesImages()

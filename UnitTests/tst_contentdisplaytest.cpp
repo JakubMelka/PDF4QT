@@ -42,6 +42,7 @@
 #include "pdfdocumentreader.h"
 #include "pdffont.h"
 #include "pdfobject.h"
+#include "pdfobjectutils.h"
 #include "pdfoperationcontrol.h"
 #include "pdfoptionalcontent.h"
 
@@ -168,6 +169,7 @@ private slots:
     void pastedFormRequestedFromTheEventLoop();
     void twoPastesBeforeTheEventLoop();
     void droppedPasteForgetsItsForm();
+    void danglingReferenceOfAPastedForm_data();
     void danglingReferenceOfAPastedForm();
     void commandInAPastedFormIsRefused();
 
@@ -4066,8 +4068,19 @@ void ContentDisplayTest::droppedPasteForgetsItsForm()
     QVERIFY(target->createSnapshot()->newObjects.empty());
 }
 
+void ContentDisplayTest::danglingReferenceOfAPastedForm_data()
+{
+    // A document of the reader never gives the number of a dangling reference to a new object of the document
+    // (PDFObjectUtils::reserveDanglingReferences), the fresh objects of the reading document are numbered without a gap all the same
+    QTest::addColumn<bool>("isReserved");
+    QTest::newRow("not-reserved") << false;
+    QTest::newRow("reserved") << true;
+}
+
 void ContentDisplayTest::danglingReferenceOfAPastedForm()
 {
+    QFETCH(bool, isReserved);
+
     // CLF2 (RC3-3 a): the page names /Fx an object one past the end of the table of objects of its document - a dangling
     // reference, the null object (ISO 32000-2, 7.3.10). /Fp (no /Resources: it takes those of the page) draws a square and
     // /Fx. /Fp changed in the session (its square moved), its use copied and pasted inside of the same document: the pasted
@@ -4096,6 +4109,11 @@ void ContentDisplayTest::danglingReferenceOfAPastedForm()
     storage.setObject(resourcesReference, Documents::createDictionaryObject({ { "Fp", PDFObject::createReference(formReference) },
                                                                               { "Fx", PDFObject::createReference(PDFObjectReference(danglingNumber, 0)) } }));
     QCOMPARE(PDFInteger(storage.getObjects().size()), danglingNumber);
+    if (isReserved)
+    {
+        PDFObjectUtils::reserveDanglingReferences(storage);
+        QVERIFY(storage.isObjectNumberReserved(danglingNumber));
+    }
     const PDFDocumentPointer document(new PDFDocument(std::move(storage), built.getInfo()->version, QByteArray()));
 
     QString errorText;

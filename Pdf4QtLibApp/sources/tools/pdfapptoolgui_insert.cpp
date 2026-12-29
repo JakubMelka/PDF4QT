@@ -60,6 +60,7 @@
 #include "pdfdocumenttool_insert.h"
 #include "pdfdocumenttoolcatalog.h"
 #include "pdfdocumenttoolregistry.h"
+#include "pdfimagedatareader.h"
 #include "pdfpagerangelist.h"
 #include "pdfpagesizepresets.h"
 #include "pdfstylepainter.h"
@@ -69,9 +70,7 @@
 #include "pdfthememanager.h"
 
 #include <QAction>
-#include <QBuffer>
 #include <QButtonGroup>
-#include <QClipboard>
 #include <QDropEvent>
 #include <QGridLayout>
 #include <QGuiApplication>
@@ -2129,8 +2128,7 @@ void PDFAppInsertToolGUIBase::pasteImage()
         return;
     }
 
-    const QClipboard* clipboard = QGuiApplication::clipboard();
-    const QImage image = clipboard ? clipboard->image() : QImage();
+    const QImage image = PDFAppToolInputList::getClipboardImage();
     if (image.isNull())
     {
         if (getHost())
@@ -4557,20 +4555,15 @@ QImage PDFAppAddImageToolGUI::getPreviewImage(const PDFAppToolInput& input)
         return it->second.second;
     }
 
-    QBuffer buffer;
-    buffer.setData(input.imageData);
-    QImage image;
-    if (buffer.open(QIODevice::ReadOnly))
+    PDFImageDataReader dataReader(input.imageData, input.imageFormat);
+    QImageReader& reader = dataReader.getReader();
+    reader.setAutoTransform(true);
+    const QSize size = reader.size();
+    if (size.isValid() && (size.width() > MAXIMUM_PREVIEW_SIDE || size.height() > MAXIMUM_PREVIEW_SIDE))
     {
-        QImageReader reader(&buffer, input.imageFormat);
-        reader.setAutoTransform(true);
-        const QSize size = reader.size();
-        if (size.isValid() && (size.width() > MAXIMUM_PREVIEW_SIDE || size.height() > MAXIMUM_PREVIEW_SIDE))
-        {
-            reader.setScaledSize(size.scaled(QSize(MAXIMUM_PREVIEW_SIDE, MAXIMUM_PREVIEW_SIDE), Qt::KeepAspectRatio));
-        }
-        image = reader.read();
+        reader.setScaledSize(size.scaled(QSize(MAXIMUM_PREVIEW_SIDE, MAXIMUM_PREVIEW_SIDE), Qt::KeepAspectRatio));
     }
+    const QImage image = reader.read();
     m_previews[input.id] = { input.contentGeneration, image };
     return image;
 }

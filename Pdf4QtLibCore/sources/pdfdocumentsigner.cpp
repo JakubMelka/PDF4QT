@@ -29,12 +29,14 @@
 #include "pdfdocumentreader.h"
 #include "pdfdocumentwriter.h"
 #include "pdfform.h"
+#include "pdfobjectutils.h"
 #include "pdfsignaturehandler.h"
 
 #include <QBuffer>
 
 #include <algorithm>
 #include <cstring>
+#include <optional>
 
 #include "pdfdbgheap.h"
 
@@ -128,7 +130,9 @@ bool PDFDocumentSigner::hasExistingSignatures(const QByteArray& data, const PDFS
 bool PDFDocumentSigner::isDocumentChanged(const PDFDocument& original, const PDFDocument& document)
 {
     // The rule of the incremental update (PDFDocumentWriter::writeIncrementalUpdate): an object,
-    // which differs from the original, a new object, which is not null
+    // which differs from the original, a new object, which is not null - but not an object, which
+    // a whole write has left out of the original
+    std::optional<std::vector<bool>> isLeftOut;
     const PDFObjectStorage::PDFObjects& objects = document.getStorage().getObjects();
     const PDFObjectStorage::PDFObjects& originalObjects = original.getStorage().getObjects();
     for (size_t i = 1; i < objects.size(); ++i)
@@ -136,6 +140,17 @@ bool PDFDocumentSigner::isDocumentChanged(const PDFDocument& original, const PDF
         const bool isNewObject = i >= originalObjects.size();
         if (isNewObject ? !objects[i].object.isNull() : objects[i] != originalObjects[i])
         {
+            if (!objects[i].object.isNull() && (isNewObject || originalObjects[i].object.isNull()))
+            {
+                if (!isLeftOut)
+                {
+                    isLeftOut = PDFObjectUtils::getLeftOutObjects(document.getStorage());
+                }
+                if (!isLeftOut->empty() && (*isLeftOut)[i])
+                {
+                    continue;
+                }
+            }
             return true;
         }
     }

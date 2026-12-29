@@ -28,6 +28,7 @@
 #include "pdfdrawwidget.h"
 #include "pdfpagecontenteditortools.h"
 #include "pdfpagecontentelements.h"
+#include "svgtestsamples.h"
 
 #include <QtTest>
 #include <QApplication>
@@ -35,6 +36,7 @@
 #include <QPalette>
 #include <QPointer>
 #include <QScopeGuard>
+#include <QTemporaryDir>
 
 class PageContentEditorToolsTest : public QObject
 {
@@ -57,6 +59,7 @@ private slots:
     void textSelectionHasViewColors();
     void toolSurvivesItsProxy();
     void toolForgetsItsProxy();
+    void imageElementReadsNoFile();
 };
 
 /// A rectangle tool (a pick tool in its stack), which shows its proxy
@@ -730,6 +733,45 @@ void PageContentEditorToolsTest::toolForgetsItsProxy()
     // A change of the style asks for a repaint: there is no proxy to ask
     tool.setPen(QPen(Qt::red));
     QVERIFY(!tool.isActive());
+}
+
+void PageContentEditorToolsTest::imageElementReadsNoFile()
+{
+    // The image of the page (Sign by Hand, Sign with Certificate) draws an SVG only from its own bytes, a copy of the
+    // element too; a picture inside of the SVG and a raster picture are drawn
+    using S = pdftest::SvgTestSamples;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString picturePath = S::writeSecretPicture(directory.path());
+    const QString stylePath = S::writeSecretStyle(directory.path());
+    QVERIFY(!picturePath.isEmpty() && !stylePath.isEmpty());
+
+    const QByteArray green = S::png(S::plain(QColor(0, 200, 0)));
+    const std::vector<std::pair<QByteArray, int>> samples = { { S::getPictureSvg(picturePath), 300 }, { S::getNestedSvg(picturePath), 300 }, { S::getStyledSvg(stylePath), 700 },
+                                                             { S::svg(S::image(S::dataUrl("image/png", green))), 700 }, { green, 300 } };
+    for (const auto& [data, minimum] : samples)
+    {
+        pdf::PDFPageContentImageElement element;
+        element.setPageIndex(0);
+        element.setRectangle(QRectF(0, 0, 40, 20));
+        element.setContent(data);
+        QCOMPARE(element.getContent(), data);
+        const std::unique_ptr<pdf::PDFPageContentImageElement> copy(element.clone());
+
+        for (const pdf::PDFPageContentImageElement* item : { static_cast<const pdf::PDFPageContentImageElement*>(&element), static_cast<const pdf::PDFPageContentImageElement*>(copy.get()) })
+        {
+            QImage image(40, 20, QImage::Format_RGB32);
+            image.fill(Qt::white);
+            {
+                QPainter painter(&image);
+                pdf::PDFTextLayoutGetter layoutGetter(nullptr, 0);
+                QList<pdf::PDFRenderError> errors;
+                item->drawPage(&painter, nullptr, 0, nullptr, layoutGetter, QTransform(1, 0, 0, -1, 0, 20), pdf::PDFColorConvertor(), errors);
+            }
+            QCOMPARE(S::countSecretPixels(image), 0);
+            QVERIFY2(S::countOwnPixels(image) > minimum, qPrintable(QString::number(S::countOwnPixels(image))));
+        }
+    }
 }
 
 QTEST_MAIN(PageContentEditorToolsTest)

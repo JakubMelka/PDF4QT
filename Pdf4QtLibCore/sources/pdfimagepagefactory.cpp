@@ -26,6 +26,7 @@
 #include "pdfdocumentwriter.h"
 #include "pdfexception.h"
 #include "pdfimage.h"
+#include "pdfimagedatareader.h"
 #include "pdfoperationcontrol.h"
 
 #include <QBuffer>
@@ -548,14 +549,12 @@ PDFImagePageFactory::ImageInfo PDFImagePageFactory::readInfo(const QByteArray& d
         return info;
     }
 
-    QByteArray bytes = data;
-    QBuffer buffer(&bytes);
-    buffer.open(QBuffer::ReadOnly);
-    QImageReader reader(&buffer);
+    PDFImageDataReader dataReader(data);
+    QImageReader& reader = dataReader.getReader();
     Helper::prepareReader(&reader, format);
     if (!reader.canRead())
     {
-        info.error = tr("The image cannot be read: %1").arg(reader.errorString());
+        info.error = tr("The image cannot be read: %1").arg(dataReader.getErrorText().isEmpty() ? reader.errorString() : dataReader.getErrorText());
         return info;
     }
 
@@ -709,10 +708,8 @@ std::optional<PDFImagePageFactory::Frame> PDFImagePageFactory::readFrame(const Q
         return std::nullopt;
     }
 
-    QByteArray bytes = data;
-    QBuffer buffer(&bytes);
-    buffer.open(QBuffer::ReadOnly);
-    QImageReader reader(&buffer);
+    PDFImageDataReader dataReader(data);
+    QImageReader& reader = dataReader.getReader();
     Helper::prepareReader(&reader, info.format);
     return decodeFrame(&reader, data, info.format, frameIndex, dotsPerInch, &error);
 }
@@ -735,10 +732,8 @@ bool PDFImagePageFactory::readFrames(const QByteArray& data, const QByteArray& f
     // One reader for every frame: a frame of a multi-page TIFF is found from the frame before it,
     // not from the first directory of the file (a new reader for each frame and its count of the
     // directories made the frames of a large TIFF quadratic)
-    QByteArray bytes = data;
-    QBuffer buffer(&bytes);
-    buffer.open(QBuffer::ReadOnly);
-    QImageReader reader(&buffer);
+    PDFImageDataReader dataReader(data);
+    QImageReader& reader = dataReader.getReader();
     Helper::prepareReader(&reader, info.format);
 
     // The TIFF plugin counts its directories at the first jump from the position of the device:

@@ -24,13 +24,13 @@
 #include "pdfform.h"
 #include "pdfpainterutils.h"
 #include "pdffont.h"
+#include "pdfimagedatareader.h"
+#include "pdfimagepagefactory.h"
 
-#include <QBuffer>
 #include <QDomElement>
 #include <QDomDocument>
 #include <QStringList>
 #include <QDateTime>
-#include <QImageReader>
 #include <QTextDocument>
 #include <QTextBlock>
 #include <QFontDatabase>
@@ -9665,6 +9665,52 @@ std::optional<XFA_template> XFA_template::parse(const QDomElement& element)
 
 } // namespace xfa
 
+/// The document of a rich text of a form. The text comes from the PDF document, so it reads nothing outside of itself: Qt
+/// opens the file of a picture and of a style sheet, which the text names, and a network path among them sends the
+/// credentials of the user to its server. XFA has no pictures in a rich text, so nothing of the form is lost.
+class PDFXFARichTextDocument : public QTextDocument
+{
+public:
+    /// Sets the text without its pictures. An empty loadResource is not enough for them: at the layout Qt looks for the
+    /// file of the picture before it asks, and opens it by its name, when it got nothing (QTextImageHandler).
+    /// Nothing is laid out before the pictures are removed.
+    void setRichText(const QString& html)
+    {
+        setHtml(html);
+
+        std::vector<std::pair<int, int>> pictures;
+        for (QTextBlock block = begin(); block.isValid(); block = block.next())
+        {
+            for (QTextBlock::iterator it = block.begin(); !it.atEnd(); ++it)
+            {
+                const QTextFragment fragment = it.fragment();
+                if (fragment.isValid() && fragment.charFormat().isImageFormat())
+                {
+                    pictures.emplace_back(fragment.position(), fragment.length());
+                }
+            }
+        }
+
+        // From the last one, the positions before a removed picture stay
+        for (auto it = pictures.crbegin(); it != pictures.crend(); ++it)
+        {
+            QTextCursor cursor(this);
+            cursor.setPosition(it->first);
+            cursor.setPosition(it->first + it->second, QTextCursor::KeepAnchor);
+            cursor.removeSelectedText();
+        }
+    }
+
+protected:
+    /// Style sheets and the pictures of backgrounds are asked for already by setHtml
+    virtual QVariant loadResource(int type, const QUrl& name) override
+    {
+        Q_UNUSED(type);
+        Q_UNUSED(name);
+        return QVariant();
+    }
+};
+
 class PDFXFAEngineImpl
 {
 public:
@@ -9896,11 +9942,16 @@ private:
     void moveToNextArea(ContentAreaScope scope);
 
     bool isCurrentPageValid() const { return m_currentPageIndex < m_pages.size(); }
-    bool isCurrentPageOdd() const { return isCurrentPageValid() && m_pages[m_currentPageIndex].pageIndex % 2 == 1; }
-    bool isCurrentPageEven() const { return isCurrentPageValid() && m_pages[m_currentPageIndex].pageIndex % 2 == 0; }
+    bool isCurrentPageOdd() const { return isCurrentPageValid() && m_pages[m_currentPageIndex].pageNumber % 2 == 1; }
+    bool isCurrentPageEven() const { return isCurrentPageValid() && m_pages[m_currentPageIndex].pageNumber % 2 == 0; }
     bool isMaximalPageCountReached() const { return m_pages.size() >= m_maximalPageCount; }
 
-    PDFInteger getCurrentPageIndex() const { return isCurrentPageValid() ? m_pages[m_currentPageIndex].pageIndex : -1; }
+    /// Number of the current page (from 1), -1 behind the last page
+    PDFInteger getCurrentPageNumber() const { return isCurrentPageValid() ? m_pages[m_currentPageIndex].pageNumber : -1; }
+
+    /// Index of the current content area in m_pages. Behind the last one it is an index, which stays behind it also
+    /// when the layout moves it to the next areas (layoutFlow).
+    size_t getCurrentContentAreaIndex() const { return isCurrentPageValid() ? m_currentPageIndex : size_t(std::numeric_limits<PDFInteger>::max() / 2); }
 
     void handleMargin(const xfa::XFA_margin* margin);
     void handlePara(const xfa::XFA_para* para);
@@ -9921,10 +9972,11 @@ private:
     QSizeF getSizeFromMeasurement(const xfa::XFA_Measurement& w, const xfa::XFA_Measurement& h) const;
     QPointF getPointFromMeasurement(const xfa::XFA_Measurement& x, const xfa::XFA_Measurement& y) const;
 
+    /// One content area of a page: a page with more of them has more items in m_pages with the same number
     struct PageInfo
     {
         const xfa::XFA_pageArea* pageArea = nullptr;
-        PDFInteger pageIndex = 0;
+        PDFInteger pageNumber = 0;  ///< From 1
         PDFInteger contentBoxIndex = 0;
         QRectF mediaBox;
         QRectF contentBox;
@@ -10022,7 +10074,7 @@ private:
             }
         }
 
-        /// Page index (or, more precisely, index of content area)
+        /// Index of the content area in m_pages (not the number of the page)
         size_t pageIndex = 0;
 
         /// Are we performing layout into content area (not to a page)?
@@ -10183,7 +10235,7 @@ void PDFXFALayoutEngine::visit(const xfa::XFA_area* node)
 PDFXFALayoutEngine::Layout PDFXFALayoutEngine::initializeSingleLayout(QRectF nominalExtent)
 {
     Layout layout;
-    layout.pageIndex = getCurrentPageIndex();
+    layout.pageIndex = getCurrentContentAreaIndex();
     layout.nominalExtent = nominalExtent;
 
     LayoutItem item;
@@ -10577,7 +10629,7 @@ void PDFXFALayoutEngine::layoutFlow(LayoutParameters& layoutParameters, bool bre
                 PDFReal maxW = 0.0;
                 PDFReal maxH = 0.0;
 
-                // A layout behind the last page has the index -1 (a hostile template)
+                // A layout can be behind the last page (a hostile template)
                 if (breakPages && targetPageIndex >= 0 && targetPageIndex < PDFInteger(m_pages.size()))
                 {
                     maxH = m_pages[targetPageIndex].contentBox.height() - layoutParameters.margins.top() - layoutParameters.margins.bottom();
@@ -10886,7 +10938,8 @@ void PDFXFALayoutEngine::performLayout(PDFXFAEngineImpl* engine, const xfa::XFA_
             layout.translate(pageInfo.contentBox.left(), pageInfo.contentBox.top());
         }
 
-        layoutPerPage[layout.pageIndex].emplace_back(std::move(layout));
+        // All content areas of a page are shown on one page
+        layoutPerPage[m_pages.at(layout.pageIndex).pageNumber].emplace_back(std::move(layout));
     }
 
     pageSizes.reserve(layoutPerPage.size());
@@ -10896,7 +10949,7 @@ void PDFXFALayoutEngine::performLayout(PDFXFAEngineImpl* engine, const xfa::XFA_
     {
         PDFXFAEngineImpl::LayoutItems layoutItems;
 
-        const PageInfo& pageInfo = m_pages.at(layoutSinglePage.first);
+        const PageInfo& pageInfo = m_pages.at(layoutSinglePage.second.front().pageIndex);
         pageSizes.push_back(pageInfo.mediaBox.size());
 
         for (const Layout& layout : m_pageLayouts[pageInfo.pageArea])
@@ -10962,7 +11015,7 @@ void PDFXFALayoutEngine::visit(const xfa::XFA_pageArea* node)
             case pdf::xfa::XFA_BaseNode::ODDOREVEN::Even:
             {
                 // Can we add even page (old page must be odd)
-                if (m_pages.empty() || m_pages.back().pageIndex % 2 == 0)
+                if (m_pages.empty() || m_pages.back().pageNumber % 2 == 0)
                 {
                     return false;
                 }
@@ -10971,8 +11024,8 @@ void PDFXFALayoutEngine::visit(const xfa::XFA_pageArea* node)
 
             case pdf::xfa::XFA_BaseNode::ODDOREVEN::Odd:
             {
-                // Can we add even page (old page must be odd)
-                if (m_pages.empty() && m_pages.back().pageIndex % 2 == 1)
+                // Can we add odd page (old page must be even, the first page is odd)
+                if (!m_pages.empty() && m_pages.back().pageNumber % 2 == 1)
                 {
                     return false;
                 }
@@ -11012,7 +11065,7 @@ void PDFXFALayoutEngine::visit(const xfa::XFA_pageArea* node)
         QSizeF pageSize = paperOrientationPortrait ? QSizeF(shortPageSize, longPageSize) : QSizeF(longPageSize, shortPageSize);
 
         PageInfo pageInfo;
-        pageInfo.pageIndex = m_pages.empty() ? 1 : m_pages.back().pageIndex + 1;
+        pageInfo.pageNumber = m_pages.empty() ? 1 : m_pages.back().pageNumber + 1;
         pageInfo.mediaBox = QRectF(QPointF(0, 0), pageSize);
         pageInfo.contentBoxIndex = 0;
         pageInfo.pageArea = node;
@@ -11187,8 +11240,8 @@ void PDFXFALayoutEngine::moveToNextArea(ContentAreaScope scope)
         {
             if (isCurrentPageValid())
             {
-                const PDFInteger pageIndex = getCurrentPageIndex();
-                while (isCurrentPageValid() && pageIndex == getCurrentPageIndex())
+                const PDFInteger pageNumber = getCurrentPageNumber();
+                while (isCurrentPageValid() && pageNumber == getCurrentPageNumber())
                 {
                     ++m_currentPageIndex;
                 }
@@ -11985,10 +12038,10 @@ void PDFXFAEngineImpl::drawItemValue(const xfa::XFA_value* value,
                     break;
             }
 
-            QBuffer buffer(&ba);
-            QImageReader reader(&buffer);
-            reader.setDecideFormatFromContent(true);
-            QImage imageValue = reader.read();
+            // The bytes come from the document: only the raster formats of XFA are decoded, never an SVG, whose
+            // renderer reads the files and the network addresses the SVG names
+            QImage imageValue;
+            PDFImageDataReader::readRaster(ba, { "bmp", "gif", "jpg", "jpeg", "png", "tif", "tiff" }, PDFImagePageFactory::MAXIMUM_PIXEL_COUNT, &imageValue);
 
             if (!imageValue.isNull())
             {
@@ -12321,7 +12374,7 @@ void PDFXFAEngineImpl::drawUiTextEdit(const xfa::XFA_textEdit* textEdit,
 
             QString html = value.value.toString();
 
-            QTextDocument document;
+            PDFXFARichTextDocument document;
             document.setDocumentMargin(0);
             document.setUseDesignMetrics(true);
             document.setDefaultFont(painter->font());
@@ -12330,7 +12383,7 @@ void PDFXFAEngineImpl::drawUiTextEdit(const xfa::XFA_textEdit* textEdit,
             textOption.setAlignment(settings.getAlignment());
             textOption.setWrapMode(isMultiline ? QTextOption::WrapAtWordBoundaryOrAnywhere : QTextOption::ManualWrap);
             document.setDefaultTextOption(textOption);
-            document.setHtml(html);
+            document.setRichText(html);
 
             QTextBlock block = document.firstBlock();
             while (block.isValid())

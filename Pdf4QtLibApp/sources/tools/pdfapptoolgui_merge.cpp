@@ -56,7 +56,6 @@
 #include "pdfthemefonts.h"
 
 #include <QAction>
-#include <QClipboard>
 #include <QCollator>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -804,8 +803,7 @@ void PDFAppMergeToolGUI::pasteImage()
         return;
     }
 
-    const QClipboard* clipboard = QGuiApplication::clipboard();
-    const QImage image = clipboard ? clipboard->image() : QImage();
+    const QImage image = PDFAppToolInputList::getClipboardImage();
     if (image.isNull())
     {
         if (getHost())

@@ -27,6 +27,8 @@
 #include "pdfconstants.h"
 #include "pdfdbgheap.h"
 
+#include <algorithm>
+
 namespace pdf
 {
 
@@ -150,14 +152,65 @@ const PDFObject& PDFObjectStorage::getObject(PDFObjectReference reference) const
 
 PDFObjectReference PDFObjectStorage::addObject(PDFObject object)
 {
+    // At most one empty entry for each different number, which the document names, whatever the number is
+    while (isObjectNumberReserved(PDFInteger(m_objects.size())))
+    {
+        m_objects.emplace_back();
+    }
+
     PDFObjectReference reference(m_objects.size(), 0);
     m_objects.emplace_back(0, qMove(object));
     return reference;
 }
 
-void PDFObjectStorage::setObject(PDFObjectReference reference, PDFObject object)
+bool PDFObjectStorage::setObject(PDFObjectReference reference, PDFObject object)
 {
-    m_objects[reference.objectNumber] = Entry(reference.generation, qMove(object));
+    if (reference.objectNumber <= 0 || reference.objectNumber >= static_cast<PDFInteger>(m_objects.size()))
+    {
+        return false;
+    }
+
+    Entry& entry = m_objects[reference.objectNumber];
+    if (entry.generation != reference.generation && !entry.object.isNull())
+    {
+        return false;
+    }
+
+    entry = Entry(reference.generation, qMove(object));
+    return true;
+}
+
+void PDFObjectStorage::reserveObjectNumbers(std::vector<PDFInteger> objectNumbers)
+{
+    if (objectNumbers.empty())
+    {
+        m_reservedObjectNumbers.reset();
+        return;
+    }
+
+    std::sort(objectNumbers.begin(), objectNumbers.end());
+    objectNumbers.erase(std::unique(objectNumbers.begin(), objectNumbers.end()), objectNumbers.end());
+    m_reservedObjectNumbers = std::make_shared<const std::vector<PDFInteger>>(std::move(objectNumbers));
+}
+
+bool PDFObjectStorage::isObjectNumberReserved(PDFInteger objectNumber) const
+{
+    return m_reservedObjectNumbers && std::binary_search(m_reservedObjectNumbers->cbegin(), m_reservedObjectNumbers->cend(), objectNumber);
+}
+
+void PDFObjectStorage::setObjectStreamsNotUnpacked()
+{
+    std::vector<bool> readObjects(m_objects.size(), false);
+    for (size_t i = 0; i < m_objects.size(); ++i)
+    {
+        readObjects[i] = !m_objects[i].object.isNull();
+    }
+    m_readObjects = std::make_shared<const std::vector<bool>>(std::move(readObjects));
+}
+
+bool PDFObjectStorage::isObjectUnread(PDFInteger objectNumber) const
+{
+    return m_readObjects && (objectNumber < 0 || size_t(objectNumber) >= m_readObjects->size() || !(*m_readObjects)[size_t(objectNumber)]);
 }
 
 void PDFObjectStorage::updateTrailerDictionary(PDFObject trailerDictionary)

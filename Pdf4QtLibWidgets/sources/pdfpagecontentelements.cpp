@@ -27,16 +27,15 @@
 #include "pdfwidgetutils.h"
 #include "pdfutils.h"
 #include "pdfcms.h"
+#include "pdfcontentpaintdevice.h"
+#include "pdfimagedatareader.h"
 
-#include <QBuffer>
 #include <QPointer>
 #include <QPainter>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QSvgRenderer>
 #include <QApplication>
-#include <QImageReader>
-#include <QXmlStreamReader>
 
 namespace pdf
 {
@@ -1337,27 +1336,11 @@ void PDFPageContentImageElement::setContent(const QByteArray& newContent)
 
         m_renderer = std::make_unique<QSvgRenderer>();
 
-        QXmlStreamReader xml(m_content);
-        while (!xml.atEnd() && !xml.hasError())
+        // The renderer gets only the bytes the check of an SVG writes: an SVG can name files and network addresses
+        if (!PDFContentPaintDevice::loadSvg(m_renderer.get(), m_content))
         {
-            xml.readNext();
-        }
-
-        bool isSvgLoaded = false;
-        if (!xml.hasError())
-        {
-            isSvgLoaded = m_renderer->load(m_content);
-        }
-
-        if (!isSvgLoaded)
-        {
-            QByteArray imageData = m_content;
-            QBuffer buffer(&imageData);
-            buffer.open(QBuffer::ReadOnly);
-
-            QImageReader reader(&buffer);
-            m_image = reader.read();
-            buffer.close();;
+            PDFImageDataReader reader(m_content);
+            m_image = reader.getReader().read();
         }
     }
 }

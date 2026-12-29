@@ -27,6 +27,7 @@
 #include "pdfparser.h"
 #include "pdfstreamfilters.h"
 #include "pdfexecutionpolicy.h"
+#include "pdfobjectutils.h"
 #include "pdfpkcs12reader.h"
 
 #include <QFile>
@@ -741,7 +742,7 @@ PDFDocumentReader::Result PDFDocumentReader::processSecurityHandler(const PDFObj
     return m_result;
 }
 
-void PDFDocumentReader::processObjectStreams(PDFXRefTable* xrefTable, PDFObjectStorage::PDFObjects& objects)
+bool PDFDocumentReader::processObjectStreams(PDFXRefTable* xrefTable, PDFObjectStorage::PDFObjects& objects)
 {
     // Then process object streams
     std::vector<PDFXRefTable::Entry> objectStreamEntries = xrefTable->getObjectStreamEntries();
@@ -762,9 +763,10 @@ void PDFDocumentReader::processObjectStreams(PDFXRefTable* xrefTable, PDFObjectS
         objectsInObjectStreams.emplace_back(entry.reference.objectNumber, entry.objectStream);
     }
     std::sort(objectsInObjectStreams.begin(), objectsInObjectStreams.end());
+    std::vector<bool> isObjectFound(objectsInObjectStreams.size(), false);
 
     auto objectFetcher = [this, xrefTable](PDFParsingContext* context, PDFObjectReference reference) { return getObjectFromXrefTable(xrefTable, context, reference); };
-    auto processObjectStream = [this, &objectFetcher, &objects, &objectsInObjectStreams] (const PDFObjectReference& objectStreamReference)
+    auto processObjectStream = [this, &objectFetcher, &objects, &objectsInObjectStreams, &isObjectFound] (const PDFObjectReference& objectStreamReference)
     {
         if (m_result != Result::OK)
         {
@@ -852,7 +854,9 @@ void PDFDocumentReader::processObjectStreams(PDFXRefTable* xrefTable, PDFObjectS
                 parser.seek(offset);
 
                 PDFObject currentObject = parser.getObject();
-                if (std::binary_search(objectsInObjectStreams.cbegin(), objectsInObjectStreams.cend(), std::make_pair(objectNumber, objectStreamReference)))
+                const auto objectInObjectStream = std::make_pair(objectNumber, objectStreamReference);
+                const auto it = std::lower_bound(objectsInObjectStreams.cbegin(), objectsInObjectStreams.cend(), objectInObjectStream);
+                if (it != objectsInObjectStreams.cend() && *it == objectInObjectStream)
                 {
                     QMutexLocker lock(&m_mutex);
                     if (objectNumber <= 0 || objectNumber >= static_cast<PDFInteger>(objects.size()))
@@ -860,6 +864,7 @@ void PDFDocumentReader::processObjectStreams(PDFXRefTable* xrefTable, PDFObjectS
                         throw PDFException(PDFTranslationContext::tr("Object stream %1 is invalid.").arg(objectStreamReference.objectNumber));
                     }
                     objects[objectNumber].object = qMove(currentObject);
+                    isObjectFound[size_t(std::distance(objectsInObjectStreams.cbegin(), it))] = true;
                 }
                 else
                 {
@@ -877,6 +882,8 @@ void PDFDocumentReader::processObjectStreams(PDFXRefTable* xrefTable, PDFObjectS
 
     // Now, we are ready to scan all object streams
     PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Unknown, objectStreams.cbegin(), objectStreams.cend(), processObjectStream);
+
+    return std::all_of(isObjectFound.cbegin(), isObjectFound.cend(), [](bool isFound) { return isFound; });
 }
 
 PDFDocument PDFDocumentReader::readFromBuffer(const QByteArray& buffer)
@@ -932,7 +939,7 @@ PDFDocument PDFDocumentReader::readFromBuffer(const QByteArray& buffer)
         // this point. After this point, security is decrypted. If something fails here,
         // then document can't be restored (user can't be asked multiple times for password).
         shouldTryPermissiveReading = !m_securityHandler || m_securityHandler->getMode() == EncryptionMode::None;
-        processObjectStreams(&xrefTable, objects);
+        const bool isEveryObjectFound = processObjectStreams(&xrefTable, objects);
 
         // Finally, process streams, whose length is stored in an object stream
         if (m_result == Result::OK && processReferenceTableEntries(&xrefTable, postponedEntries, objects, nullptr) != Result::OK)
@@ -941,6 +948,13 @@ PDFDocument PDFDocumentReader::readFromBuffer(const QByteArray& buffer)
         }
 
         PDFObjectStorage storage(std::move(objects), PDFObject(xrefTable.getTrailerDictionary()), qMove(m_securityHandler));
+        if (m_isDocumentRestored || !isEveryObjectFound)
+        {
+            // An object of the table is missing: another copy of it can be in an object stream, to which
+            // the table does not lead
+            storage.setObjectStreamsNotUnpacked();
+        }
+        PDFObjectUtils::reserveDanglingReferences(storage);
         return PDFDocument(std::move(storage), m_version, hash(buffer));
     }
     catch (const PDFException &parserException)
@@ -1597,6 +1611,8 @@ PDFDocument PDFDocumentReader::readDamagedDocumentFromBuffer(const QByteArray& b
         }
 
         PDFObjectStorage storage(std::move(objects), PDFObject(trailerDictionaryObject), qMove(m_securityHandler));
+        storage.setObjectStreamsNotUnpacked();
+        PDFObjectUtils::reserveDanglingReferences(storage);
         return PDFDocument(std::move(storage), m_version, QByteArray());
     }
     catch (const PDFException &parserException)

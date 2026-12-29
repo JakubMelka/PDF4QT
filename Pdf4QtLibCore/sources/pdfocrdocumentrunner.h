@@ -203,14 +203,25 @@ public:
     /// without a result are reported by the exporters as skipped pages)
     static std::vector<const PDFOCRPageResult*> getExportResults(const Result& result);
 
-    /// Recognition of a single file, shared by the command line tool and the batch
-    /// dialog of the editor: the document is read, its permissions are checked before
+    /// Recognition of a single file (the command line tool): the outputs are checked
+    /// (findOutputConflicts), the document is read, its permissions are checked before
     /// the recognition, the pages are recognized, the text layer is written into
     /// a copy, the text is exported and the results are saved as a project.
+    ///
+    /// The copy keeps the encryption and the permissions of the document, so it is written
+    /// also for a document, which does not allow copying of its content. The exports and
+    /// the project take the text out of the document: they need the permission CopyContent
+    /// (ISO 32000-2, Table 22, bit 5), or the owner password. No option ignores it.
     struct FileTask
     {
         QString inputFile;
+
+        /// Password of the document. The owner password gives every permission also to
+        /// a document, which opens without a password.
         QString password;
+
+        /// Other files read by the run (word lists of the configuration), they must not be overwritten
+        QStringList otherInputFiles;
 
         /// Output document; empty = the document is not written (export only)
         QString outputFile;
@@ -252,7 +263,7 @@ public:
     {
         enum class Status
         {
-            Success,    ///< All requested outputs were written
+            Success,    ///< All requested outputs were written (stage Permissions: the document only, its text must not leave it)
             Skipped,    ///< Nothing was written (permissions, no recognized page, nothing to write)
             Failed      ///< The file failed, nothing was written
         };
@@ -262,9 +273,9 @@ public:
         {
             None,
             Reading,        ///< The document cannot be read
-            Permissions,    ///< The document cannot be written (permissions, certification)
+            Permissions,    ///< The document cannot be written (permissions, certification), or its text cannot be exported (isTextRefused)
             Project,        ///< The project cannot be read
-            Configuration,  ///< The configuration or the page selection is invalid
+            Configuration,  ///< The configuration, the outputs or the page selection are invalid
             Recognition,    ///< Critical error of the recognition, or it was canceled
             PageErrors,     ///< Some pages failed and allowPageErrors is not set
             NothingToWrite, ///< No page has a text, which can be written
@@ -273,6 +284,10 @@ public:
 
         Status status = Status::Failed;
         Stage stage = Stage::None;
+
+        /// The exports and the project were requested, but the document does not allow
+        /// copying of its content, so they were not written
+        bool isTextRefused = false;
 
         /// Error, or the reason of the skip (translated)
         QString message;
@@ -299,6 +314,33 @@ public:
                                   const ProgressCallback& progress,
                                   const PDFOperationControl* operationControl);
 
+    /// Why an output of a file must not be written
+    struct OutputConflict
+    {
+        enum class Kind
+        {
+            None,
+            OverInput,      ///< The output is a file, which is read by the run
+            OverOutput      ///< The output is written twice
+        };
+
+        Kind kind = Kind::None;
+
+        /// Explanation (translated)
+        QString message;
+    };
+
+    /// Returns the files written by the task
+    static QStringList getOutputFiles(const FileTask& task);
+
+    /// Checks the outputs of all \p tasks of one run before the first of them is processed:
+    /// no output may be a file read by any task, nor an output of the same or of another task
+    /// (then both of them have the conflict). The files are compared by their identity
+    /// (PDFOCRBatchJob::getPathKey: case, links, relative paths), also when they do not exist
+    /// yet. The only output over an input is the project, which is read and saved by the same
+    /// task. Returns one item for each task. The function processFile checks its task alone.
+    static std::vector<OutputConflict> findOutputConflicts(const std::vector<FileTask>& tasks);
+
     /// Returns the translated name of the page state
     static QString getPageStateName(PDFOCRPageState state);
 
@@ -314,7 +356,7 @@ private:
 
     /// Processes the file, the stage is updated by the steps (it is the stage
     /// of the failure, when an unexpected exception is thrown)
-    static FileResult processFileImpl(const FileTask& task,
+    static FileResult processFileImpl(const FileTask& requestedTask,
                                       const Settings& settings,
                                       const ProgressCallback& progress,
                                       const PDFOperationControl* operationControl,

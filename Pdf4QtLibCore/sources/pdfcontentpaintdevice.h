@@ -37,6 +37,8 @@
 #include <optional>
 #include <vector>
 
+class QSvgRenderer;
+
 namespace pdf
 {
 
@@ -193,6 +195,17 @@ namespace pdf
 //     render). It has one, when the pass wrote its viewBox from four numbers with a width and a
 //     height above 10^-6, or - without the attribute - when its width and its height are both such numbers (Qt makes
 //     the viewBox of them: createSvgNode); a viewBox of another form is written as it is and weighed as none.
+//
+//     THE SAME PASS FOR A PAINTER (PDFContentSvgPurpose::Picture, 2026-12): an SVG, which is not read into paths, but
+//     drawn as it is by QSvgRenderer (Sign by Hand, the image pages: loadSvg, PDFImageDataReader). The same bounds and
+//     the same elements, and what only the paths cannot keep is written too:
+//       - an image of a data URL, whose bytes are a raster picture: it is decoded here first (so Qt never takes the
+//         address for the name of a file: (a)) and written as a data URL of its own; at most MAXIMUM_PICTURE_PIXELS
+//         pixels together (Qt keeps every one of them decoded), a step for PICTURE_PIXELS_PER_STEP pixels of a draw.
+//         leftPictures counts an address, an SVG inside of the SVG and a picture over the limit; a picture nobody can
+//         decode is left out silently, as Qt does it;
+//       - MAXIMUM_GRADIENT_STOPS stops of a gradient (the next ones: an effect);
+//       - the stroke of a text.
 //  3. The render of the written bytes: QSvgRenderer with setOptions(QtSvg::DisableSMILAnimations |
 //     QtSvg::DisableCSSAnimations) - never AssumeTrustedSource (the nesting limit of 32 stays), not Tiny12FeaturesOnly
 //     (symbols are used by ordinary files) - setAnimationEnabled(false), load(the written bytes). load false: refused.
@@ -392,6 +405,13 @@ struct PDFContentVectorPicture
 
 using PDFContentVectorPicturePointer = std::shared_ptr<const PDFContentVectorPicture>;
 
+/// What the bytes written by the check pass are for (the head of this file, item 2)
+enum class PDFContentSvgPurpose
+{
+    Paths,      ///< readSvg: the picture is read into paths
+    Picture     ///< QSvgRenderer draws the bytes with a painter: raster pictures, whole gradients and strokes of texts stay
+};
+
 /// What the check pass gives QSvgRenderer (the head of this file, item 2)
 struct PDFContentSvgCheckResult
 {
@@ -431,6 +451,9 @@ public:
     static constexpr qsizetype MAXIMUM_FONT_FAMILY_LENGTH = 256;    ///< Characters of a font-family
     static constexpr double MAXIMUM_TRACED_FONT_SIZE = 1024.0;      ///< The pixel size of a font without outlines, whose glyphs the device takes (a bitmap of that size squared a glyph)
     static constexpr double MAXIMUM_TRACED_PIXELS = 1.0e8;          ///< The pixels of all such bitmaps of a picture (4 nanoseconds a pixel measured)
+    static constexpr int MAXIMUM_GRADIENT_STOPS = 64;       ///< Stops of a gradient drawn by a painter (Qt adds a stop by a search and a copy of the stops before it)
+    static constexpr qint64 MAXIMUM_PICTURE_PIXELS = qint64(64) * 1024 * 1024;  ///< Pixels of all pictures of an SVG drawn by a painter (256 MB decoded, the limit of Qt for one picture)
+    static constexpr quint64 PICTURE_PIXELS_PER_STEP = 8;   ///< Pixels of a picture drawn in one step
     static constexpr quint64 STROKE_WEIGHT = 4;             ///< Steps of an element of a shape, when Qt computes its bounds (QPainterPathStroker)
     static constexpr quint64 CHARACTER_WEIGHT = 256;        ///< Steps of a character of a text (shaping, outline) and of a line break of a textArea (a paragraph)
     static constexpr quint64 AREA_CHARACTER_WEIGHT = 512;   ///< Steps of a character of a textArea (Qt breaks it into lines: 50 microseconds a character measured at 20 000 lines)
@@ -438,7 +461,11 @@ public:
     static constexpr quint64 PARSE_WEIGHT = 48;             ///< Steps of a written element in the parse of Qt, with the warning Qt writes for one it cannot use (a use or a fill, which names nothing: 4.6 microseconds measured)
 
     /// The check pass of item 2: the bytes Qt gets, or a refusal. Any thread; no file is read.
-    static PDFContentSvgCheckResult checkSvg(const QByteArray& data);
+    static PDFContentSvgCheckResult checkSvg(const QByteArray& data, PDFContentSvgPurpose purpose = PDFContentSvgPurpose::Paths);
+
+    /// Loads an SVG, which is drawn with a painter: \p renderer gets only the bytes the check pass writes for a picture
+    /// \returns false, when the check pass or the renderer refuses the bytes
+    static bool loadSvg(QSvgRenderer* renderer, const QByteArray& data);
 
     /// Reads an SVG.
     /// \param data The bytes of the file

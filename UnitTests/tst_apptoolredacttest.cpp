@@ -3408,6 +3408,9 @@ void AppToolRedactTest::resultWarnsAboutKeptWord()
     const QString path = dialog->getTargetFilePath();
     QTest::mouseClick(dialog->getConfirmButton(), Qt::LeftButton);
     QVERIFY(AppToolShellFixture::waitFor([&path]() { return QFile::exists(path); }));
+
+    // The tool closes after the file is written: only then it opens again
+    QVERIFY(AppToolShellFixture::waitFor([tab]() { return !AppToolShellFixture::getShell(tab); }));
     AppToolShellFixture::settle();
 
     // Without the parts in the copy there is nothing to warn about

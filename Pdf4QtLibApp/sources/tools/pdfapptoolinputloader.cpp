@@ -27,11 +27,11 @@
 #include "pdfcatalog.h"
 #include "pdfdocumentmerger.h"
 #include "pdfexecutionpolicy.h"
+#include "pdfimagedatareader.h"
 #include "pdfpage.h"
 #include "pdfsecurityhandler.h"
 #include "pdfthreadannotations.h"
 
-#include <QBuffer>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
@@ -172,10 +172,9 @@ public:
         result.kind = kind;
         result.fileSize = request.data.size();
 
-        QByteArray data = request.data;
-        QBuffer buffer(&data);
-        buffer.open(QIODevice::ReadOnly);
-        QImageReader reader(&buffer);
+        // An SVG is read only through its check
+        PDFImageDataReader dataReader(request.data);
+        QImageReader& reader = dataReader.getReader();
         reader.setAutoTransform(true);
 
         // The allocation limit of Qt is one value of the process (QImageReader::setAllocationLimit
@@ -184,7 +183,7 @@ public:
         // the pixel limit is checked below before the frame is decoded
         if (!reader.canRead())
         {
-            return createFailure(PDFAppToolInputState::Unsupported, tr("The file is neither a PDF document nor an image, which can be read."));
+            return createFailure(PDFAppToolInputState::Unsupported, dataReader.getErrorText().isEmpty() ? tr("The file is neither a PDF document nor an image, which can be read.") : dataReader.getErrorText());
         }
 
         result.imageFormat = reader.format();

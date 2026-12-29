@@ -42,12 +42,12 @@
 #include "pdfdrawspacecontroller.h"
 #include "pdfexception.h"
 #include "pdfexecutionpolicy.h"
+#include "pdfimagedatareader.h"
 #include "pdfoptionalcontent.h"
 #include "pdfthreadannotations.h"
 #include "pdfthemeiconengine.h"
 #include "pdfwidgetstyleproperties.h"
 
-#include <QBuffer>
 #include <QContextMenuEvent>
 #include <QEvent>
 #include <QHBoxLayout>
@@ -578,10 +578,8 @@ private:
     /// picture (no request again for each paint).
     static QImage renderImage(const PDFAppThumbnailRenderPage& page)
     {
-        QByteArray data = page.source.imageData;
-        QBuffer buffer(&data);
-        buffer.open(QIODevice::ReadOnly);
-        QImageReader reader(&buffer);
+        PDFImageDataReader dataReader(page.source.imageData);
+        QImageReader& reader = dataReader.getReader();
         reader.setAutoTransform(true);
 
         // The allocation limit of Qt is one value of the process (static): never written by a

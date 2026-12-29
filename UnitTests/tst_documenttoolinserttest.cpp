@@ -234,6 +234,7 @@ private Q_SLOTS:
     void structureNotJoined();
     void outputIntentsAndDeclarationsKept();
     void unreachableSourceObjectsLeftOut();
+    void newObjectsAvoidDanglingReferences();
     void orderedSourcePages();
     void blankPagesAsNeighbor();
     void blankOrientationNotGiven();
@@ -973,6 +974,26 @@ void DocumentToolInsertTest::unreachableSourceObjectsLeftOut()
     QVERIFY(info.isReference() && size_t(info.getReference().objectNumber) < objects.size());
     QVERIFY(MergeTestRead::dictionary(result.document, info) && MergeTestRead::dictionary(result.document, info)->hasKey("ModDate"));
     QCOMPARE(MergeTestPdf::roundTrip(result.document).getCatalog()->getPageCount(), size_t(3));
+}
+
+void DocumentToolInsertTest::newObjectsAvoidDanglingReferences()
+{
+    // The first page of the target names the first two numbers behind its objects: they stay the null object
+    // (ISO 32000-2, 7.3.10), the inserted page and its content stream get the numbers behind them
+    const PDFInteger firstNumber = PDFInteger(MergeTestPdf::createPages("T", 2).read().getStorage().getObjects().size());
+    const QByteArray dangling = QByteArray::number(firstNumber) + " 0 R " + QByteArray::number(firstNumber + 1) + " 0 R";
+    const PDFDocument target = MergeTestPdf::createPages("T", 2, QByteArray(), { { 1, "/Dangling [" + dangling + "]" } }).read();
+    QCOMPARE(PDFInteger(target.getStorage().getObjects().size()), firstNumber);
+    const PDFDocumentMerger::Result result = InsertTestHelper::insert(target, 2, { MergeTestPdf::createPages("S", 1).read() });
+    QVERIFY(result.isSuccess);
+
+    const PDFDocument reopened = MergeTestPdf::roundTrip(result.document);
+    QCOMPARE(reopened.getCatalog()->getPageCount(), size_t(3));
+    for (const PDFInteger number : { firstNumber, firstNumber + 1 })
+    {
+        QVERIFY(reopened.getObjectByReference(PDFObjectReference(number, 0)).isNull());
+    }
+    QVERIFY(reopened.getCatalog()->getPage(2)->getPageReference().objectNumber > firstNumber + 1);
 }
 
 void DocumentToolInsertTest::orderedSourcePages()

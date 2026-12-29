@@ -26,6 +26,8 @@
 #include "pdfocrengine.h"
 #include "pdfocrpagepreparer.h"
 #include "pdfocrexport.h"
+#include "pdfocrbatchjob.h"
+#include "pdfdocumentmerger.h"
 #include "pdfdocumentreader.h"
 #include "pdfexecutionpolicy.h"
 #include "pdfoptionalcontent.h"
@@ -38,6 +40,7 @@
 #include <QMutex>
 #include <QElapsedTimer>
 #include <QFileInfo>
+#include <QHash>
 #include <QTimer>
 #include <QEventLoop>
 
@@ -47,6 +50,59 @@
 
 namespace pdf
 {
+
+/// Checks of the files and of the permissions of the runner
+class PDFOCRDocumentRunnerHelper
+{
+public:
+    PDFOCRDocumentRunnerHelper() = delete;
+
+    /// Identity of the file, which is read or written under the name. Never empty for a name.
+    static QString getFileKey(const QString& fileName);
+
+    /// Returns true, if the text may leave the document: by the permission CopyContent, or by the owner password
+    static bool isContentCopyAllowed(const PDFDocument& document, const QString& password);
+
+    /// Message of the error of a page, whose text must not leave the document. The message of
+    /// the engine may quote the recognized text, so only the code of the error is named.
+    static QString getErrorMessageWithoutText(const PDFOCRError& error);
+};
+
+QString PDFOCRDocumentRunnerHelper::getFileKey(const QString& fileName)
+{
+    // The files are written by QSaveFile, which writes into the target of a link, also when the
+    // target does not exist yet
+    constexpr int maximumLinks = 128;
+    QFileInfo info(fileName);
+    for (int i = 0; i < maximumLinks && info.isSymLink(); ++i)
+    {
+        info.setFile(info.symLinkTarget());
+    }
+
+    const QString key = PDFOCRBatchJob::getPathKey(info.filePath());
+    if (!key.isEmpty())
+    {
+        return key;
+    }
+
+    // The folder does not exist, nothing can be written there
+    return QDir::cleanPath(info.absoluteFilePath()).normalized(QString::NormalizationForm_C).toCaseFolded();
+}
+
+bool PDFOCRDocumentRunnerHelper::isContentCopyAllowed(const PDFDocument& document, const QString& password)
+{
+    // The reader tries the empty password first, so the owner password of a document, which
+    // opens without a password, must be verified here
+    const PDFSecurityHandler* securityHandler = document.getStorage().getSecurityHandler();
+    return !securityHandler ||
+           securityHandler->isAllowed(PDFSecurityHandler::Permission::CopyContent) ||
+           (!password.isEmpty() && PDFDocumentMerger::verifyOwnerPassword(securityHandler, password));
+}
+
+QString PDFOCRDocumentRunnerHelper::getErrorMessageWithoutText(const PDFOCRError& error)
+{
+    return PDFTranslationContext::tr("The page could not be recognized (%1).").arg(PDFOCRError::getCodeIdentifier(error.code));
+}
 
 int PDFOCRDocumentRunner::Result::getFailedPageCount() const
 {
@@ -880,12 +936,108 @@ PDFOCRDocumentRunner::FileResult PDFOCRDocumentRunner::processFile(const FileTas
     }
 }
 
-PDFOCRDocumentRunner::FileResult PDFOCRDocumentRunner::processFileImpl(const FileTask& task,
+QStringList PDFOCRDocumentRunner::getOutputFiles(const FileTask& task)
+{
+    QStringList files;
+    for (const QString& file : { task.outputFile, task.exportText, task.exportHocr, task.exportAlto, task.exportTsv, task.saveProjectFile })
+    {
+        if (!file.isEmpty())
+        {
+            files << file;
+        }
+    }
+    return files;
+}
+
+std::vector<PDFOCRDocumentRunner::OutputConflict> PDFOCRDocumentRunner::findOutputConflicts(const std::vector<FileTask>& tasks)
+{
+    using Helper = PDFOCRDocumentRunnerHelper;
+
+    // Files read by the run
+    QHash<QString, QString> inputs;
+    for (const FileTask& task : tasks)
+    {
+        for (const QString& file : QStringList(task.inputFile) + task.otherInputFiles)
+        {
+            if (!file.isEmpty())
+            {
+                inputs.insert(Helper::getFileKey(file), file);
+            }
+        }
+    }
+
+    // Projects read by the run (a project can be saved into the file, from which the same task reads it)
+    QHash<QString, size_t> projects;
+    for (size_t i = 0; i < tasks.size(); ++i)
+    {
+        if (!tasks[i].projectFile.isEmpty())
+        {
+            projects.insert(Helper::getFileKey(tasks[i].projectFile), i);
+        }
+    }
+
+    std::vector<OutputConflict> conflicts(tasks.size());
+    auto setConflict = [&conflicts](size_t index, OutputConflict::Kind kind, const QString& message)
+    {
+        OutputConflict& conflict = conflicts[index];
+
+        // The first conflict of the file is reported; the one of two outputs is the stronger
+        // one, because it does not depend on what exists already
+        if (conflict.kind == OutputConflict::Kind::None || (conflict.kind == OutputConflict::Kind::OverInput && kind == OutputConflict::Kind::OverOutput))
+        {
+            conflict.kind = kind;
+            conflict.message = message;
+        }
+    };
+
+    QHash<QString, size_t> outputs;
+    for (size_t i = 0; i < tasks.size(); ++i)
+    {
+        const FileTask& task = tasks[i];
+        for (const QString& file : getOutputFiles(task))
+        {
+            const QString key = Helper::getFileKey(file);
+            const QString name = QDir::toNativeSeparators(file);
+
+            if (auto it = inputs.constFind(key); it != inputs.cend())
+            {
+                setConflict(i, OutputConflict::Kind::OverInput, PDFTranslationContext::tr("The output '%1' would overwrite the input file '%2'.").arg(name, QDir::toNativeSeparators(*it)));
+            }
+            else if (auto projectIt = projects.constFind(key); projectIt != projects.cend() && (*projectIt != i || file != task.saveProjectFile))
+            {
+                setConflict(i, OutputConflict::Kind::OverInput, PDFTranslationContext::tr("The output '%1' would overwrite the project, from which the results are read.").arg(name));
+            }
+
+            auto it = outputs.constFind(key);
+            if (it == outputs.cend())
+            {
+                outputs.insert(key, i);
+            }
+            else if (*it == i)
+            {
+                setConflict(i, OutputConflict::Kind::OverOutput, PDFTranslationContext::tr("Two outputs would be written into the same file '%1'.").arg(name));
+            }
+            else
+            {
+                const QString message = PDFTranslationContext::tr("The input files '%1' and '%2' have the same output '%3'.")
+                                        .arg(QDir::toNativeSeparators(tasks[*it].inputFile), QDir::toNativeSeparators(task.inputFile), name);
+                setConflict(*it, OutputConflict::Kind::OverOutput, message);
+                setConflict(i, OutputConflict::Kind::OverOutput, message);
+            }
+        }
+    }
+
+    return conflicts;
+}
+
+PDFOCRDocumentRunner::FileResult PDFOCRDocumentRunner::processFileImpl(const FileTask& requestedTask,
                                                                        const Settings& settings,
                                                                        const ProgressCallback& progress,
                                                                        const PDFOperationControl* operationControl,
                                                                        FileResult::Stage* stage)
 {
+    // The exports, which are not allowed, are removed from the task
+    FileTask task = requestedTask;
     FileResult fileResult;
     QElapsedTimer timer;
     timer.start();
@@ -904,6 +1056,12 @@ PDFOCRDocumentRunner::FileResult PDFOCRDocumentRunner::processFileImpl(const Fil
         }
         return std::move(fileResult);
     };
+
+    // No output overwrites the document, another input or another output
+    if (const OutputConflict conflict = findOutputConflicts({ task }).front(); conflict.kind != OutputConflict::Kind::None)
+    {
+        return finish(FileResult::Status::Failed, FileResult::Stage::Configuration, conflict.message);
+    }
 
     // Document (a password is tried only once)
     bool isFirstPasswordAttempt = true;
@@ -933,6 +1091,43 @@ PDFOCRDocumentRunner::FileResult PDFOCRDocumentRunner::processFileImpl(const Fil
         {
             return finish(FileResult::Status::Skipped, FileResult::Stage::Permissions, permissionError);
         }
+    }
+
+    // The recognized text is a content of the document. The exports and the project take it out
+    // of the document, the copy with the text layer keeps the encryption and the permissions.
+    const PDFSecurityHandler* securityHandler = document.getStorage().getSecurityHandler();
+    const bool isEncrypted = securityHandler && securityHandler->getMode() != EncryptionMode::None;
+    const bool isCopyAllowed = PDFOCRDocumentRunnerHelper::isContentCopyAllowed(document, task.password);
+    const bool isTextRequested = !task.exportText.isEmpty() || !task.exportHocr.isEmpty() || !task.exportAlto.isEmpty() || !task.exportTsv.isEmpty() || !task.saveProjectFile.isEmpty();
+    fileResult.isTextRefused = isTextRequested && !isCopyAllowed;
+    if (fileResult.isTextRefused)
+    {
+        task.exportText.clear();
+        task.exportHocr.clear();
+        task.exportAlto.clear();
+        task.exportTsv.clear();
+        task.saveProjectFile.clear();
+        if (!writesDocument)
+        {
+            return finish(FileResult::Status::Skipped, FileResult::Stage::Permissions, PDFTranslationContext::tr("The permissions of the document do not allow copying its content, so the recognized text cannot be exported nor saved as a project."));
+        }
+    }
+
+    // The messages must not quote the text, which cannot be copied
+    ProgressCallback pageProgress = progress;
+    if (progress && !isCopyAllowed)
+    {
+        pageProgress = [&progress](int finished, int total, const PDFOCRPageResult* page)
+        {
+            if (page && page->error)
+            {
+                PDFOCRPageResult pageWithoutText = *page;
+                pageWithoutText.error = PDFOCRError::create(page->error.code, PDFOCRDocumentRunnerHelper::getErrorMessageWithoutText(page->error));
+                progress(finished, total, &pageWithoutText);
+                return;
+            }
+            progress(finished, total, page);
+        };
     }
 
     // Project
@@ -989,9 +1184,21 @@ PDFOCRDocumentRunner::FileResult PDFOCRDocumentRunner::processFileImpl(const Fil
 
     // Recognition
     *stage = FileResult::Stage::Recognition;
-    fileResult.result = run(&document, fileSettings, progress, operationControl);
+    fileResult.result = run(&document, fileSettings, pageProgress, operationControl);
     Result& result = fileResult.result;
     fileResult.warnings = result.warnings;
+
+    if (!isCopyAllowed)
+    {
+        for (PageRecord& record : result.records)
+        {
+            const PDFOCRPageResult* page = record.state == PDFOCRPageState::Error ? result.session->getPage(record.pageIndex) : nullptr;
+            if (page && page->error)
+            {
+                record.message = PDFOCRDocumentRunnerHelper::getErrorMessageWithoutText(page->error);
+            }
+        }
+    }
 
     if (!result.errorMessage.isEmpty())
     {
@@ -1046,6 +1253,18 @@ PDFOCRDocumentRunner::FileResult PDFOCRDocumentRunner::processFileImpl(const Fil
         writeOptions.memoryBudget = fileSettings.configuration.memoryBudget;
 
         fileResult.writeResult = writeCopy(&document, result, writeOptions, &fileResult.plan, operationControl);
+        if (!isCopyAllowed)
+        {
+            // The messages of the writer may quote recognized words (a plan without a request was not written)
+            fileResult.writeResult.report.messages.clear();
+            if (!fileResult.writeResult.isSuccess() && fileResult.plan.hasRequests())
+            {
+                const QString detail = PDFTranslationContext::tr("The details are not shown: they may quote recognized text, and the document does not allow copying its content.");
+                fileResult.writeResult.errorMessage = detail;
+                fileResult.writeResult.failedPageDetail.clear();
+                fileResult.writeResult.report.error = PDFOCRError::create(fileResult.writeResult.report.error.code, detail);
+            }
+        }
         const PDFOCRApplyProcessor::Result& writeResult = fileResult.writeResult;
         if (!writeResult.isSuccess())
         {
@@ -1142,12 +1361,30 @@ PDFOCRDocumentRunner::FileResult PDFOCRDocumentRunner::processFileImpl(const Fil
         fileResult.messages << PDFTranslationContext::tr("The project was saved into '%1'.").arg(QDir::toNativeSeparators(task.saveProjectFile));
     }
 
+    QStringList statusMessages;
     if (status == FileResult::Status::Success && failedPages > 0)
     {
-        statusMessage = PDFTranslationContext::tr("Recognition of %n page(s) failed.", nullptr, failedPages);
+        statusMessages << PDFTranslationContext::tr("Recognition of %n page(s) failed.", nullptr, failedPages);
+    }
+    else if (!statusMessage.isEmpty())
+    {
+        statusMessages << statusMessage;
     }
 
-    return finish(status, resultStage, statusMessage);
+    if (fileResult.isTextRefused)
+    {
+        statusMessages << PDFTranslationContext::tr("The permissions of the document do not allow copying its content, so the recognized text was not exported nor saved as a project.");
+        if (status == FileResult::Status::Success)
+        {
+            resultStage = FileResult::Stage::Permissions;
+        }
+    }
+    else if (isTextRequested && isEncrypted)
+    {
+        statusMessages << PDFTranslationContext::tr("The document is encrypted, but the exported text and the saved project are not.");
+    }
+
+    return finish(status, resultStage, statusMessages.join(QChar(' ')));
 }
 
 std::vector<const PDFOCRPageResult*> PDFOCRDocumentRunner::getExportResults(const Result& result)

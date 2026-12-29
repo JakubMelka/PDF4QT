@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfpagedrawing.h"
+#include "pdfcontentpaintdevice.h"
 #include "pdfdocument.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfimagepagefactory.h"
@@ -172,7 +173,8 @@ public:
 
     /// The SVG image keeps the limits (plan 7.2): at most MAXIMUM_SVG_SIZE bytes, well formed XML
     /// without a document type definition (no entities), no reference outside of itself (an
-    /// attribute href only data:)
+    /// attribute href only data:), and the check of PDFContentPaintDevice accepts it: only the bytes this check
+    /// writes are ever drawn. A picture inside of it, which would be left out, is a reason to refuse it.
     static bool isSvgSafe(const QByteArray& data, QString* errorMessage)
     {
         if (data.isEmpty() || data.size() > PDFPageDrawing::MAXIMUM_SVG_SIZE)
@@ -208,6 +210,18 @@ public:
         if (reader.hasError())
         {
             *errorMessage = PDFPageDrawing::tr("The SVG image is damaged.");
+            return false;
+        }
+
+        const PDFContentSvgCheckResult check = PDFContentPaintDevice::checkSvg(data, PDFContentSvgPurpose::Picture);
+        if (check.data.isEmpty())
+        {
+            *errorMessage = check.errorText;
+            return false;
+        }
+        if (check.leftPictures > 0)
+        {
+            *errorMessage = PDFPageDrawing::tr("The SVG image contains a picture that cannot be used.");
             return false;
         }
         return true;
@@ -473,8 +487,8 @@ public:
 
             case Kind::SvgImage:
             {
-                QSvgRenderer renderer(element.svgData);
-                if (renderer.isValid())
+                QSvgRenderer renderer;
+                if (PDFContentPaintDevice::loadSvg(&renderer, element.svgData))
                 {
                     const QRectF fitted = getFittedRectangle(rectangle, renderer.viewBoxF().size());
                     painter->translate(fitted.left(), fitted.bottom());

@@ -1777,7 +1777,7 @@ PDFObjectReference PDFDocumentBuilder::addObjectStructureElement(PDFObjectRefere
         tree.setEntry(PDFInplaceOrMemoryString("Nums"), PDFObject::createArray(std::move(numsBuilder)));
     }
 
-    if (parentTreeObject.isReference())
+    if (parentTree && parentTreeObject.isReference())
     {
         setObject(parentTreeObject.getReference(), PDFObject::createDictionary(std::move(tree)));
     }
@@ -2339,13 +2339,51 @@ PDFObjectReference PDFDocumentBuilder::getCatalogReference() const
 
 void PDFDocumentBuilder::removeAnnotation(PDFObjectReference page, PDFObjectReference annotation)
 {
-    PDFDocumentDataLoaderDecorator loader(&m_storage);
-
-    std::vector<PDFObjectReference> annots;
+    // The items of /Annots, an annotation can be also a direct dictionary
+    std::vector<PDFObject> annots;
+    PDFObject annotsEntry;
     if (const PDFDictionary* pageDictionary = m_storage.getDictionaryFromObject(m_storage.getObjectByReference(page)))
     {
-        annots = loader.readReferenceArrayFromDictionary(pageDictionary, "Annots");
+        annotsEntry = pageDictionary->get("Annots");
+        const PDFObject& annotsObject = m_storage.getObject(annotsEntry);
+        if (annotsObject.isArray())
+        {
+            const PDFArray* annotsArray = annotsObject.getArray();
+            annots.assign(annotsArray->begin(), annotsArray->end());
+        }
     }
+
+    // A reference of the document can lead to anything: an object, which says it is no annotation
+    // (a page, the catalog), is not removed as one (ISO 32000-2, Table 166: /Type is optional). An annotation
+    // with a wrong /Type is shown as any other one (PDFAnnotation::parse reads only /Subtype), so it is
+    // removed as well: its required entries /Subtype and /Rect say what it is.
+    auto getAnnotation = [this](const PDFObject& object) -> const PDFDictionary*
+    {
+        const PDFDictionary* dictionary = m_storage.getDictionaryFromObject(object);
+        const PDFObject& type = dictionary ? m_storage.getObject(dictionary->get("Type")) : PDFObject();
+        if (!dictionary || type.isNull() || (type.isName() && type.getString() == "Annot"))
+        {
+            return dictionary;
+        }
+
+        const QByteArray typeName = type.isName() ? type.getString() : QByteArray();
+        const bool isStructureOfDocument = typeName == "Page" || typeName == "Pages" || typeName == "Catalog";
+        return !isStructureOfDocument && m_storage.getObject(dictionary->get("Subtype")).isName() && dictionary->hasKey("Rect") ? dictionary : nullptr;
+    };
+
+    // Table 186: the popup annotation names its owner in /Parent, a popup of another annotation stays
+    auto isPopupOf = [this, &getAnnotation](const PDFObject& popup, const PDFObject& owner)
+    {
+        const PDFDictionary* dictionary = getAnnotation(popup);
+        const PDFObject& subtype = dictionary ? m_storage.getObject(dictionary->get("Subtype")) : PDFObject();
+        if (!subtype.isName() || subtype.getString() != "Popup")
+        {
+            return false;
+        }
+
+        const PDFObject& parent = dictionary->get("Parent");
+        return !parent.isReference() || parent == owner || !getAnnotation(parent);
+    };
 
     // Jakub Melka: a markup annotation can own other annotations - a popup annotation
     // (the /Popup entry) and the annotations, which are replies to it (their /IRT entry
@@ -2355,100 +2393,95 @@ void PDFDocumentBuilder::removeAnnotation(PDFObjectReference page, PDFObjectRefe
     // in the document. A reply can own a popup and further replies, so the owned
     // annotations are collected transitively.
     std::set<PDFObjectReference> removedAnnotations = { annotation };
+    std::vector<PDFObject> visitedAnnotations = { PDFObject::createReference(annotation) };
+    std::vector<bool> isItemRemoved(annots.size(), false);
 
-    bool isModified = true;
-    while (isModified)
+    for (size_t visitedIndex = 0; visitedIndex < visitedAnnotations.size(); ++visitedIndex)
     {
-        isModified = false;
+        const PDFObject owner = visitedAnnotations[visitedIndex];
 
-        for (PDFObjectReference currentAnnotation : annots)
+        for (size_t i = 0; owner.isReference() && i < annots.size(); ++i)
         {
-            if (removedAnnotations.count(currentAnnotation))
+            const PDFObject& item = annots[i];
+            if (isItemRemoved[i])
             {
                 continue;
             }
 
-            const PDFDictionary* dictionary = m_storage.getDictionaryFromObject(m_storage.getObjectByReference(currentAnnotation));
-            if (!dictionary)
+            const PDFDictionary* dictionary = getAnnotation(item);
+            if (item == owner)
             {
-                continue;
+                isItemRemoved[i] = true;
             }
-
-            const PDFObject& inReplyTo = dictionary->get("IRT");
-            if (inReplyTo.isReference() && removedAnnotations.count(inReplyTo.getReference()))
+            else if (dictionary && dictionary->get("IRT") == owner)
             {
-                removedAnnotations.insert(currentAnnotation);
-                isModified = true;
+                isItemRemoved[i] = true;
+                if (!item.isReference() || removedAnnotations.insert(item.getReference()).second)
+                {
+                    visitedAnnotations.push_back(item);
+                }
             }
         }
 
         // Popup annotations are usually not a part of the annotation array of the page,
         // so they are collected from the owning annotations, not from the array.
-        for (PDFObjectReference currentAnnotation : std::vector<PDFObjectReference>(removedAnnotations.cbegin(), removedAnnotations.cend()))
+        const PDFDictionary* dictionary = getAnnotation(owner);
+        const PDFObject popup = dictionary ? dictionary->get("Popup") : PDFObject();
+        if (popup.isReference() && isPopupOf(popup, owner) && removedAnnotations.insert(popup.getReference()).second)
         {
-            const PDFDictionary* dictionary = m_storage.getDictionaryFromObject(m_storage.getObjectByReference(currentAnnotation));
-            if (!dictionary)
-            {
-                continue;
-            }
-
-            const PDFObject& popupObject = dictionary->get("Popup");
-            if (popupObject.isReference() && !removedAnnotations.count(popupObject.getReference()))
-            {
-                removedAnnotations.insert(popupObject.getReference());
-                isModified = true;
-            }
+            visitedAnnotations.push_back(popup);
         }
     }
 
-    if (!annots.empty())
+    if (std::find(isItemRemoved.cbegin(), isItemRemoved.cend(), true) != isItemRemoved.cend())
     {
-        auto isRemoved = [&removedAnnotations](PDFObjectReference reference)
+        PDFArrayBuilder keptAnnotations;
+        for (size_t i = 0; i < annots.size(); ++i)
         {
-            return removedAnnotations.count(reference) > 0;
-        };
-        annots.erase(std::remove_if(annots.begin(), annots.end(), isRemoved), annots.end());
-
-        PDFObjectFactory factory;
-        factory.beginDictionary();
-        factory.beginDictionaryItem("Annots");
-        if (!annots.empty())
-        {
-            factory << annots;
+            if (!isItemRemoved[i])
+            {
+                keptAnnotations.appendItem(annots[i]);
+            }
         }
-        else
-        {
-            factory << PDFObject();
-        }
-        factory.endDictionaryItem();
-        factory.endDictionary();
 
-        mergeTo(page, factory.takeObject());
+        PDFDictionaryBuilder pageUpdate;
+        pageUpdate.addEntry(PDFInplaceOrMemoryString("Annots"), !keptAnnotations.isEmpty() ? PDFObject::createArray(std::move(keptAnnotations)) : PDFObject());
+        mergeTo(page, PDFObject::createDictionary(std::move(pageUpdate)));
+
+        // The page has an array of its own now. The old one still has the removed direct dictionaries: it goes, when
+        // no other page uses it
+        if (annotsEntry.isReference())
+        {
+            m_storage.addReleasedObject(annotsEntry.getReference().objectNumber);
+        }
     }
 
-    for (PDFObjectReference removedAnnotation : removedAnnotations)
+    // All removed annotations, also the direct replies: those went with the array, their appearances did not
+    for (const PDFObject& removedAnnotation : visitedAnnotations)
     {
-        setObject(removedAnnotation, PDFObject());
+        if (getAnnotation(removedAnnotation))
+        {
+            PDFObjectUtils::releaseAnnotationObjects(m_storage, removedAnnotation);
+            if (removedAnnotation.isReference())
+            {
+                setObject(removedAnnotation.getReference(), PDFObject());
+            }
+        }
     }
 }
 
 void PDFDocumentBuilder::updateDocumentInfo(PDFObject info)
 {
     PDFObjectReference infoReference = getDocumentInfo();
-    if (!infoReference.isValid())
+    if (!m_storage.getObjectByReference(infoReference).isDictionary())
     {
-        PDFObjectFactory objectFactory;
-        objectFactory.beginDictionary();
-        objectFactory.endDictionary();
-        infoReference = addObject(objectFactory.takeObject());
-
-        // Update the trailer dictionary
-        objectFactory.beginDictionary();
-        objectFactory.beginDictionaryItem("Info");
-        objectFactory << infoReference;
-        objectFactory.endDictionaryItem();
-        objectFactory.endDictionary();
-        m_storage.updateTrailerDictionary(objectFactory.takeObject());
+        // No information, or a reference of a damaged document, which leads nowhere (or to an object of
+        // another kind): it gets an object of its own. A direct dictionary (Table 15
+        // requires a reference) is taken over.
+        const PDFDictionary* trailer = getDictionaryFromObject(m_storage.getTrailerDictionary());
+        const PDFObject directInfo = trailer ? trailer->get("Info") : PDFObject();
+        infoReference = addObject(directInfo.isDictionary() ? directInfo : PDFObject::createDictionary(PDFDictionaryBuilder()));
+        setDocumentInfo(infoReference);
     }
 
     mergeTo(infoReference, info);
@@ -2487,7 +2520,8 @@ void PDFDocumentBuilder::setCatalogMetadata(QByteArray metadataXML)
     metadataDictionary.addEntry(PDFInplaceOrMemoryString("Length"), PDFObject::createInteger(metadataLength));
 
     PDFObject metadataStream = PDFObject::createStream(PDFStream(qMove(metadataDictionary), qMove(metadataXML)));
-    if (metadataReference.isValid())
+    // A reference, which leads nowhere or to an object of another kind (a page), is not written over
+    if (getObjectByReference(metadataReference).isStream())
     {
         setObject(metadataReference, qMove(metadataStream));
     }

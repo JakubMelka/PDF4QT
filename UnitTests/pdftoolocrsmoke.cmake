@@ -91,6 +91,37 @@ function(run_pdftool expectedExitCode)
     endif()
 endfunction()
 
+# The file has the content, which was stored by file(READ ... HEX) before
+function(require_unchanged file content)
+    file(READ "${WORK_DIR}/${file}" current HEX)
+    if(NOT current STREQUAL content)
+        message(FATAL_ERROR "The file ${file} was changed:\n${LAST_OUTPUT}\n${LAST_ERROR}")
+    endif()
+endfunction()
+
+function(require_files)
+    foreach(file IN LISTS ARGN)
+        if(NOT EXISTS "${WORK_DIR}/${file}")
+            message(FATAL_ERROR "The file ${file} does not exist:\n${LAST_OUTPUT}\n${LAST_ERROR}")
+        endif()
+    endforeach()
+endfunction()
+
+function(require_no_files)
+    foreach(file IN LISTS ARGN)
+        if(EXISTS "${WORK_DIR}/${file}")
+            message(FATAL_ERROR "The file ${file} was written:\n${LAST_OUTPUT}\n${LAST_ERROR}")
+        endif()
+    endforeach()
+endfunction()
+
+function(require_output text)
+    string(FIND "${LAST_OUTPUT}\n${LAST_ERROR}" "${text}" position)
+    if(position EQUAL -1)
+        message(FATAL_ERROR "The output does not contain '${text}':\n${LAST_OUTPUT}\n${LAST_ERROR}")
+    endif()
+endfunction()
+
 function(require_text file text)
     file(READ "${WORK_DIR}/${file}" content)
     string(FIND "${content}" "${text}" position)
@@ -153,6 +184,38 @@ run_pdftool(7 ocr scan.pdf -o scan.pdf --languages eng --ocr-data-dir "${models}
 run_pdftool(7 ocr scan.pdf -o x.pdf --languages eng --compression zip --ocr-data-dir "${models}")
 run_pdftool(7 ocr scan.pdf -o x.pdf --ocr-data-dir "${models}")
 
+# Neither the project nor an export overwrites the source, the word list or another output
+file(READ "${WORK_DIR}/scan.pdf" scanContent HEX)
+file(WRITE "${WORK_DIR}/words.txt" "quick\n")
+file(READ "${WORK_DIR}/words.txt" wordsContent HEX)
+run_pdftool(7 ocr scan.pdf --export-only --save-project scan.pdf --languages eng --quiet --ocr-data-dir "${models}")
+run_pdftool(7 ocr scan.pdf --export-only --save-project ../PdfToolOcrSmoke/SCAN.pdf --languages eng --quiet --ocr-data-dir "${models}")
+run_pdftool(7 ocr scan.pdf --export-only --export-txt same.txt --save-project same.txt --languages eng --quiet --ocr-data-dir "${models}")
+run_pdftool(7 ocr scan.pdf --export-only --export-txt words.txt --user-words words.txt --languages eng --quiet --ocr-data-dir "${models}")
+require_unchanged(scan.pdf "${scanContent}")
+require_unchanged(words.txt "${wordsContent}")
+require_no_files(same.txt)
+
+# A document, which forbids copying of its content (ISO 32000-2, Table 22: the bit 5 is cleared): the text
+# leaves it only with the owner password (ErrorPermissions = 9), the document with the text layer is written
+file(COPY_FILE "${WORK_DIR}/scan.pdf" "${WORK_DIR}/locked.pdf")
+run_pdftool(0 encrypt --enc-algorithm aes-256 --enc-owner-password owner --enc-permissions 4294967276 locked.pdf)
+run_pdftool(9 ocr locked.pdf --export-only --export-txt locked.txt --save-project locked.ocrproj --languages eng --quiet --ocr-data-dir "${models}")
+require_output("--pswd")
+require_no_files(locked.txt locked.ocrproj)
+run_pdftool(9 ocr locked.pdf -o locked_ocr.pdf --export-txt locked.txt --languages eng --quiet --ocr-data-dir "${models}")
+require_no_files(locked.txt)
+require_files(locked_ocr.pdf)
+run_pdftool(9 fetch-text locked_ocr.pdf)
+file(MAKE_DIRECTORY "${WORK_DIR}/lockedbatch")
+file(COPY_FILE "${WORK_DIR}/locked.pdf" "${WORK_DIR}/lockedbatch/locked.pdf")
+run_pdftool(9 ocr --batch lockedbatch --output-dir lockedout --batch-export txt --languages eng --quiet --ocr-data-dir "${models}")
+require_output("succeeded: 1, skipped: 0, failed: 0")
+require_files(lockedout/locked_ocr.pdf)
+require_no_files(lockedout/locked_ocr.txt)
+run_pdftool(0 ocr locked.pdf --export-only --export-txt locked.txt --pswd owner --languages eng --quiet --ocr-data-dir "${models}")
+require_text(locked.txt "quick brown fox")
+
 # Lossless compression of the scan
 run_pdftool(0 ocr scan.pdf -o compressed.pdf --languages eng --compression lossless --quiet --ocr-data-dir "${models}")
 
@@ -181,6 +244,44 @@ foreach(file a_ocr.pdf b_ocr.pdf)
         message(FATAL_ERROR "The batch did not continue after the error:\n${LAST_OUTPUT}")
     endif()
 endforeach()
+
+# Batch with the outputs in the directory of its files: a_ocr.pdf is a file of the user, the output of a.pdf
+# would overwrite it. Without --continue-on-error nothing is recognized, with it only a.pdf is left out.
+file(MAKE_DIRECTORY "${WORK_DIR}/same")
+file(COPY_FILE "${WORK_DIR}/scan.pdf" "${WORK_DIR}/same/a.pdf")
+file(COPY_FILE "${WORK_DIR}/scan.pdf" "${WORK_DIR}/same/a_ocr.pdf")
+file(COPY_FILE "${WORK_DIR}/scan.pdf" "${WORK_DIR}/same/b.pdf")
+run_pdftool(1 ocr --batch same --output-dir same --languages eng --quiet --ocr-data-dir "${models}")
+require_output("failed: 1")
+require_output("--skip-existing")
+require_unchanged(same/a_ocr.pdf "${scanContent}")
+require_no_files(same/a_ocr_ocr.pdf same/b_ocr.pdf)
+run_pdftool(1 ocr --batch same --output-dir same --languages eng --continue-on-error --quiet --ocr-data-dir "${models}")
+require_output("succeeded: 2, skipped: 0, failed: 1")
+require_unchanged(same/a_ocr.pdf "${scanContent}")
+require_files(same/a_ocr_ocr.pdf same/b_ocr.pdf)
+
+# The second run over a directory, which contains the outputs of the first one: with --skip-existing nothing is
+# an error and nothing new is written (the text layer of PDF4QT is not recognized again)
+file(MAKE_DIRECTORY "${WORK_DIR}/twice")
+file(COPY_FILE "${WORK_DIR}/scan.pdf" "${WORK_DIR}/twice/a.pdf")
+run_pdftool(0 ocr --batch twice --output-dir twice --languages eng --quiet --ocr-data-dir "${models}")
+file(READ "${WORK_DIR}/twice/a_ocr.pdf" twiceContent HEX)
+run_pdftool(0 ocr --batch twice --output-dir twice --languages eng --skip-existing --quiet --ocr-data-dir "${models}")
+require_output("succeeded: 0, skipped: 2, failed: 0")
+run_pdftool(1 ocr --batch twice --output-dir twice --languages eng --quiet --ocr-data-dir "${models}")
+require_unchanged(twice/a_ocr.pdf "${twiceContent}")
+require_no_files(twice/a_ocr_ocr.pdf)
+
+# Two files of a mask with the same output: none of them is recognized, also when the output exists
+file(MAKE_DIRECTORY "${WORK_DIR}/mask")
+file(COPY_FILE "${WORK_DIR}/scan.pdf" "${WORK_DIR}/mask/s.pdf")
+file(COPY_FILE "${WORK_DIR}/scan.pdf" "${WORK_DIR}/mask/s.old")
+run_pdftool(1 ocr --batch "mask/s.*" --output-dir maskout --languages eng --continue-on-error --quiet --ocr-data-dir "${models}")
+require_output("succeeded: 0, skipped: 0, failed: 2")
+require_no_files(maskout/s_ocr.pdf)
+file(COPY_FILE "${WORK_DIR}/scan.pdf" "${WORK_DIR}/maskout/s_ocr.pdf")
+run_pdftool(1 ocr --batch "mask/s.*" --output-dir maskout --languages eng --skip-existing --quiet --ocr-data-dir "${models}")
 
 # Language models: the list works offline, the download needs the consent
 run_pdftool(0 ocr-models list --profile fast eng --ocr-data-dir "${models}")

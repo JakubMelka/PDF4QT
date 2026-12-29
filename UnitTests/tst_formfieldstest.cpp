@@ -31,12 +31,16 @@
 #include "pdfwidgetannotation.h"
 #include "pdfwidgetformmanager.h"
 #include "pdfwidgettool.h"
+#include "svgtestsamples.h"
 #include "xfatestsamples.h"
 
 #include <QtTest>
 #include <QBuffer>
+#include <QImageReader>
+#include <QImageWriter>
 #include <QLayout>
 #include <QPainter>
+#include <QTemporaryDir>
 
 #include <algorithm>
 #include <limits>
@@ -84,6 +88,17 @@ private slots:
     void xfaPaging();
     void xfaPagingFormManager();
     void xfaPagingHostile();
+    void xfaTwoSided_data();
+    void xfaTwoSided();
+    void xfaFirstPageArea();
+    void xfaContentAreas_data();
+    void xfaContentAreas();
+    void xfaContentBehindLastPage();
+    void xfaImageFormats_data();
+    void xfaImageFormats();
+    void xfaImageReadsNoFile();
+    void xfaRichTextReadsNoFile_data();
+    void xfaRichTextReadsNoFile();
 };
 
 /// Creates the documents with the form fields
@@ -1990,6 +2005,320 @@ void FormFieldsTest::xfaPagingHostile()
         const PDFDocumentPointer paged = PDFXFAPaging::createPagedDocument(&hostile);
         QVERIFY(!paged);
     }
+}
+
+void FormFieldsTest::xfaTwoSided_data()
+{
+    QTest::addColumn<QByteArray>("pageAreas");      // o = odd (5 x 7 in), e = even (8.5 x 11 in)
+    QTest::newRow("oddEven") << QByteArray("oe");
+    QTest::newRow("evenOdd") << QByteArray("eo");
+    QTest::newRow("odd") << QByteArray("o");
+}
+
+void FormFieldsTest::xfaTwoSided()
+{
+    // XFA, the attribute oddOrEven of a pageArea: the area is used only for a page with an odd (even) number. The first
+    // page has the number 1, so an odd area may be the first one, and never two odd areas follow each other: a set of
+    // both sides gives pages, whose sizes alternate from the odd one. Only an odd area alone gives one page.
+    using S = pdftest::XFATestSamples;
+    QFETCH(QByteArray, pageAreas);
+
+    QByteArray pageSet = "<pageSet relation=\"duplexPaginated\">";
+    for (const char side : pageAreas)
+    {
+        const QByteArray size = side == 'o' ? QByteArray("short=\"5in\" long=\"7in\"") : QByteArray("short=\"8.5in\" long=\"11in\"");
+        pageSet += QByteArray("<pageArea oddOrEven=\"") + (side == 'o' ? "odd" : "even") + "\"><contentArea w=\"4in\" h=\"6in\"/><medium stock=\"custom\" " + size + "/></pageArea>";
+    }
+    QByteArray xml = S::pagedTemplate(4);
+    const qsizetype start = xml.indexOf("<pageSet>");
+    const qsizetype end = xml.indexOf("</pageSet>");
+    QVERIFY(start > 0 && end > start);
+    xml.replace(start, end - start, pageSet);
+
+    const PDFDocument document = S::createDocument({ S::letter() }, xml);
+    const std::vector<QSizeF> layout = PDFXFAPaging::getLayoutPageSizes(&document);
+    const QSizeF odd(360.0, 504.0);
+    const QSizeF even = S::letter();
+    QCOMPARE(layout, pageAreas.size() == 1 ? std::vector<QSizeF>({ odd }) : std::vector<QSizeF>({ odd, even, odd, even }));
+}
+
+/// Pages of an XFA form drawn one point to one pixel, with plain pictures of one color in place of the content
+class XFAPageForm
+{
+public:
+    static QByteArray createImage(QColor color)
+    {
+        return "<value><image contentType=\"image/png\" aspect=\"none\">" + pdftest::SvgTestSamples::png(pdftest::SvgTestSamples::plain(color)).toBase64() + "</image></value>";
+    }
+
+    /// Template with a page set and a content, which flows from top to bottom
+    static QByteArray createTemplate(const QByteArray& pageSet, const QByteArray& content)
+    {
+        return "<template xmlns=\"http://www.xfa.org/schema/xfa-template/3.3/\"><subform name=\"form1\" layout=\"tb\"><pageSet>" + pageSet + "</pageSet>" + content + "</subform></template>";
+    }
+
+    /// The paged document is drawn: the pictures of its pages
+    static std::vector<QImage> draw(const QByteArray& xml)
+    {
+        std::vector<QImage> images;
+        const PDFDocument document = pdftest::XFATestSamples::createDocument({ QSizeF(50, 50) }, xml);
+        const PDFDocumentPointer paged = PDFXFAPaging::createPagedDocument(&document);
+        if (!paged)
+        {
+            return images;
+        }
+
+        PDFFormManager manager(nullptr);
+        manager.setDocument(PDFModifiedDocument(paged, nullptr));
+        for (size_t i = 0; i < paged->getCatalog()->getPageCount(); ++i)
+        {
+            const PDFPage* page = paged->getCatalog()->getPage(i);
+            const QSize size = page->getMediaBox().size().toSize();
+            QImage image(size, QImage::Format_RGB32);
+            image.fill(Qt::white);
+            QPainter painter(&image);
+            QList<PDFRenderError> errors;
+            manager.drawXFAForm(QTransform(1, 0, 0, -1, 0, size.height()), page, errors, &painter);
+            painter.end();
+            images.push_back(image);
+        }
+        manager.setDocument(PDFModifiedDocument());
+        return images;
+    }
+};
+
+void FormFieldsTest::xfaFirstPageArea()
+{
+    // The first page has an area of its own (at most one occurrence) with another size and another background: the
+    // first page of the content is shown with it, every other page with the second area
+    const QByteArray pageSet = "<pageArea><occur max=\"1\"/><contentArea x=\"20pt\" y=\"50pt\" w=\"60pt\" h=\"40pt\"/><medium stock=\"custom\" short=\"100pt\" long=\"150pt\"/>"
+                               "<draw x=\"0pt\" y=\"0pt\" w=\"20pt\" h=\"20pt\">" + XFAPageForm::createImage(Qt::red) + "</draw></pageArea>"
+                               "<pageArea><contentArea x=\"10pt\" y=\"30pt\" w=\"60pt\" h=\"40pt\"/><medium stock=\"custom\" short=\"120pt\" long=\"200pt\"/>"
+                               "<draw x=\"0pt\" y=\"0pt\" w=\"20pt\" h=\"20pt\">" + XFAPageForm::createImage(Qt::blue) + "</draw></pageArea>";
+    QByteArray content;
+    for (int i = 0; i < 3; ++i)
+    {
+        content += "<subform layout=\"tb\" w=\"30pt\" h=\"30pt\"><draw w=\"30pt\" h=\"30pt\">" + XFAPageForm::createImage(Qt::green) + "</draw>" + (i < 2 ? "<breakAfter targetType=\"pageArea\"/>" : "") + "</subform>";
+    }
+
+    const std::vector<QImage> pages = XFAPageForm::draw(XFAPageForm::createTemplate(pageSet, content));
+    QCOMPARE(pages.size(), size_t(3));
+    QCOMPARE(pages[0].size(), QSize(100, 150));
+    QCOMPARE(pages[0].pixelColor(10, 10), QColor(Qt::red));
+    QCOMPARE(pages[0].pixelColor(35, 65), QColor(Qt::green));
+    QCOMPARE(pages[0].pixelColor(15, 35), QColor(Qt::white));
+    for (size_t i = 1; i < 3; ++i)
+    {
+        QCOMPARE(pages[i].size(), QSize(120, 200));
+        QCOMPARE(pages[i].pixelColor(10, 10), QColor(Qt::blue));
+        QCOMPARE(pages[i].pixelColor(25, 45), QColor(Qt::green));
+        QCOMPARE(pages[i].pixelColor(25, 65), QColor(Qt::white));
+    }
+}
+
+void FormFieldsTest::xfaContentAreas_data()
+{
+    // How the content gets to the next area: a break before each item, or no more space for it (two items fit in the
+    // height of the page, only one in the height of an area)
+    QTest::addColumn<QByteArray>("breakAfter");
+    QTest::newRow("break") << QByteArray("<breakAfter targetType=\"contentArea\"/>");
+    QTest::newRow("overflow") << QByteArray();
+}
+
+void FormFieldsTest::xfaContentAreas()
+{
+    // A page with two content areas side by side: the content fills the left one, the right one and then the next
+    // page, one page of the document has both areas
+    QFETCH(QByteArray, breakAfter);
+    const QByteArray pageSet = "<pageArea><contentArea x=\"10pt\" y=\"10pt\" w=\"40pt\" h=\"50pt\"/><contentArea x=\"110pt\" y=\"10pt\" w=\"40pt\" h=\"50pt\"/>"
+                               "<medium stock=\"custom\" short=\"100pt\" long=\"200pt\" orientation=\"landscape\"/></pageArea>";
+    QByteArray content;
+    for (const QColor color : { QColor(Qt::red), QColor(Qt::green), QColor(Qt::blue) })
+    {
+        content += "<subform layout=\"tb\" w=\"40pt\" h=\"40pt\"><draw w=\"40pt\" h=\"40pt\">" + XFAPageForm::createImage(color) + "</draw>" + breakAfter + "</subform>";
+    }
+
+    const std::vector<QImage> pages = XFAPageForm::draw(XFAPageForm::createTemplate(pageSet, content));
+    QCOMPARE(pages.size(), size_t(2));
+    QCOMPARE(pages[0].size(), QSize(200, 100));
+    QCOMPARE(pages[0].pixelColor(30, 30), QColor(Qt::red));
+    QCOMPARE(pages[0].pixelColor(130, 30), QColor(Qt::green));
+    QCOMPARE(pdftest::SvgTestSamples::countPixels(pages[0], Qt::blue), 0);
+    QCOMPARE(pages[1].size(), QSize(200, 100));
+    QCOMPARE(pages[1].pixelColor(30, 30), QColor(Qt::blue));
+    QCOMPARE(pages[1].pixelColor(130, 30), QColor(Qt::white));
+}
+
+void FormFieldsTest::xfaContentBehindLastPage()
+{
+    // Two pages at most: the red and the green item do not fit on one page, so the green one moves to the second page and
+    // everything after it by one page too. The blue item stands behind the last page already: it is not shown, it must not
+    // move to the first page.
+    const QByteArray pageSet = "<occur max=\"1\"/><pageArea><occur max=\"2\"/><contentArea x=\"10pt\" y=\"10pt\" w=\"40pt\" h=\"50pt\"/><medium stock=\"custom\" short=\"100pt\" long=\"200pt\"/></pageArea>";
+    const QByteArray pageBreak = "<breakAfter targetType=\"pageArea\"/>";
+    auto createItem = [](QColor color, const QByteArray& breakAfter)
+    {
+        return "<subform layout=\"tb\" w=\"40pt\" h=\"40pt\"><draw w=\"40pt\" h=\"40pt\">" + XFAPageForm::createImage(color) + "</draw>" + breakAfter + "</subform>";
+    };
+    const QByteArray content = createItem(Qt::red, QByteArray()) + createItem(Qt::green, pageBreak + pageBreak) + createItem(Qt::blue, QByteArray());
+
+    const std::vector<QImage> pages = XFAPageForm::draw(XFAPageForm::createTemplate(pageSet, content));
+    QCOMPARE(pages.size(), size_t(2));
+    QCOMPARE(pages[0].pixelColor(30, 30), QColor(Qt::red));
+    QCOMPARE(pages[1].pixelColor(30, 30), QColor(Qt::green));
+    for (const QImage& page : pages)
+    {
+        QCOMPARE(pdftest::SvgTestSamples::countPixels(page, Qt::blue), 0);
+    }
+}
+
+void FormFieldsTest::xfaImageFormats_data()
+{
+    // The formats XFA names for the contentType of an image; the content decides, not the name
+    QTest::addColumn<QByteArray>("data");
+    QTest::addColumn<bool>("isDrawn");
+
+    QImage red(8, 8, QImage::Format_RGB32);
+    red.fill(Qt::red);
+    for (const char* format : { "png", "jpeg", "bmp", "tiff", "webp" })
+    {
+        if (!QImageWriter::supportedImageFormats().contains(format))
+        {
+            continue;
+        }
+        QByteArray data;
+        QBuffer buffer(&data);
+        QVERIFY(buffer.open(QIODevice::WriteOnly) && red.save(&buffer, format));
+        QTest::newRow(format) << data << (qstrcmp(format, "webp") != 0);
+    }
+    // GIF89a, 1 x 1 pixel of the color 0 of its table (red)
+    QTest::newRow("gif") << QByteArray::fromBase64("R0lGODlhAQABAIAAAP8AAP///yH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==") << true;
+    QTest::newRow("svg") << QByteArray("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"><rect width=\"8\" height=\"8\" fill=\"#ff0000\"/></svg>") << false;
+    QTest::newRow("damaged") << QByteArray("no picture") << false;
+}
+
+/// Draws the first page of an XFA form with two images side by side (100 x 100 points): \p first and a green picture
+class XFAImageForm
+{
+public:
+    /// The errors, which say that an image was not decoded
+    static int countRefusedImages(const QList<PDFRenderError>& errors)
+    {
+        return int(std::count_if(errors.cbegin(), errors.cend(), [](const PDFRenderError& error) { return error.message == QStringLiteral("Image of type 'image/png' not decoded."); }));
+    }
+
+    static QImage draw(const QByteArray& first, QList<PDFRenderError>& errors)
+    {
+        return drawValue("<image contentType=\"image/png\" aspect=\"none\">" + first.toBase64() + "</image>", errors);
+    }
+
+    /// The same with any value instead of the first image
+    static QImage drawValue(const QByteArray& firstValue, QList<PDFRenderError>& errors)
+    {
+        const QByteArray green = pdftest::SvgTestSamples::png(pdftest::SvgTestSamples::plain(QColor(0, 200, 0)));
+        QByteArray xml = "<template xmlns=\"http://www.xfa.org/schema/xfa-template/3.3/\"><subform name=\"form1\" layout=\"position\">"
+                         "<pageSet><pageArea><contentArea x=\"0in\" y=\"0in\" w=\"200pt\" h=\"100pt\"/><medium stock=\"custom\" short=\"200pt\" long=\"100pt\"/></pageArea></pageSet>";
+        int x = 0;
+        const QByteArray greenValue = "<image contentType=\"image/png\" aspect=\"none\">" + green.toBase64() + "</image>";
+        for (const QByteArray& value : { firstValue, greenValue })
+        {
+            xml += "<draw x=\"" + QByteArray::number(x) + "pt\" y=\"0pt\" w=\"100pt\" h=\"100pt\"><value>" + value + "</value></draw>";
+            x += 100;
+        }
+        xml += "</subform></template>";
+
+        PDFDocument document = pdftest::XFATestSamples::createDocument({ QSizeF(200, 100) }, xml);
+        PDFFormManager manager(nullptr);
+        manager.setDocument(PDFModifiedDocument(&document, nullptr));
+        QImage image(200, 100, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QPainter painter(&image);
+        manager.drawXFAForm(QTransform(1, 0, 0, -1, 0, 100), document.getCatalog()->getPage(0), errors, &painter);
+        painter.end();
+        manager.setDocument(PDFModifiedDocument());
+        return image;
+    }
+};
+
+void FormFieldsTest::xfaImageFormats()
+{
+    QFETCH(QByteArray, data);
+    QFETCH(bool, isDrawn);
+
+    QList<PDFRenderError> errors;
+    const QImage image = XFAImageForm::draw(data, errors);
+    // A JPEG keeps a plain color up to its rounding
+    QCOMPARE(pdftest::SvgTestSamples::countPixels(image, Qt::red) > 9000, isDrawn);
+    QCOMPARE(XFAImageForm::countRefusedImages(errors), isDrawn ? 0 : 1);
+    if (!isDrawn)
+    {
+        QCOMPARE(image.pixelColor(50, 50), QColor(Qt::white));
+    }
+    // The rest of the form is drawn
+    QVERIFY(pdftest::SvgTestSamples::countOwnPixels(image) > 9000);
+}
+
+void FormFieldsTest::xfaImageReadsNoFile()
+{
+    // An SVG in the image of a form names a picture of the temporary folder: the document, which is only shown, must
+    // not make the reader open it
+    using S = pdftest::SvgTestSamples;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString picturePath = S::writeSecretPicture(directory.path());
+    QVERIFY(!picturePath.isEmpty());
+
+    for (const QByteArray& data : { S::getPictureSvg(picturePath), "<?xml version=\"1.0\"?>" + S::getPictureSvg(picturePath), "\xEF\xBB\xBF \n" + S::getPictureSvg(picturePath) })
+    {
+        QList<PDFRenderError> errors;
+        const QImage image = XFAImageForm::draw(data, errors);
+        QCOMPARE(S::countSecretPixels(image), 0);
+        QCOMPARE(XFAImageForm::countRefusedImages(errors), 1);
+        QVERIFY(S::countOwnPixels(image) > 9000);
+    }
+}
+
+void FormFieldsTest::xfaRichTextReadsNoFile_data()
+{
+    // PICTURE_URL = the URL of a magenta picture, PICTURE_PATH = its path, STYLE_URL = the URL of a style sheet with a magenta background.
+    // The blue block says that the text around is drawn. (The engine gives a block the format of the block
+    // after it, so two of them stand before the heading of the style sheet.)
+    QTest::addColumn<QString>("html");
+    const QString text = QStringLiteral("<p style=\"background-color:#0000ff\">Text</p>");
+    QTest::newRow("url") << QStringLiteral("<img src=\"PICTURE_URL\" width=\"60\" height=\"40\"/>") + text;
+    QTest::newRow("path") << QStringLiteral("<img src=\"PICTURE_PATH\" width=\"60\" height=\"40\"/>") + text;
+    QTest::newRow("ownSize") << text + QStringLiteral("<p>a<img src=\"PICTURE_URL\"/>b<img src=\"PICTURE_URL\"/></p>");
+    QTest::newRow("float") << QStringLiteral("<img src=\"PICTURE_URL\" width=\"60\" height=\"40\" style=\"float:right\"/>") + text;
+    QTest::newRow("table") << text + QStringLiteral("<table><tr><td>a</td><td><img src=\"PICTURE_URL\" width=\"60\" height=\"40\"/></td></tr></table>");
+    QTest::newRow("background") << text + QStringLiteral("<table width=\"80\" style=\"background-image:url(PICTURE_URL)\"><tr><td>a<br/>b</td></tr></table>");
+    QTest::newRow("styleSheet") << QStringLiteral("<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><link rel=\"stylesheet\" type=\"text/css\" href=\"STYLE_URL\"/></head><body>") + text + text + QStringLiteral("<h6>a</h6></body></html>");
+    QTest::newRow("import") << QStringLiteral("<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><style type=\"text/css\">@import url(\"STYLE_URL\");</style></head><body>") + text + text + QStringLiteral("<h6>a</h6></body></html>");
+}
+
+void FormFieldsTest::xfaRichTextReadsNoFile()
+{
+    // The rich text of a form names files of the temporary folder: the document, which is only shown, must not make Qt
+    // open them
+    using S = pdftest::SvgTestSamples;
+    QFETCH(QString, html);
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString picturePath = S::writeSecretPicture(directory.path());
+    const QString stylePath = S::writeFile(directory.path(), QStringLiteral("secret_text.css"), "h6 { background-color: #ff00ff }");
+    QVERIFY(!picturePath.isEmpty() && !stylePath.isEmpty());
+
+    if (!html.startsWith(QStringLiteral("<html")))
+    {
+        html = QStringLiteral("<body xmlns=\"http://www.w3.org/1999/xhtml\">") + html + QStringLiteral("</body>");
+    }
+    html.replace(QStringLiteral("PICTURE_URL"), QUrl::fromLocalFile(picturePath).toString());
+    html.replace(QStringLiteral("PICTURE_PATH"), picturePath);
+    html.replace(QStringLiteral("STYLE_URL"), QUrl::fromLocalFile(stylePath).toString());
+    QList<PDFRenderError> errors;
+    const QImage image = XFAImageForm::drawValue("<exData contentType=\"text/html\">" + html.toUtf8() + "</exData>", errors);
+    QCOMPARE(S::countSecretPixels(image), 0);
+    QVERIFY(S::countPixels(image, Qt::blue) > 200);
+    QVERIFY(S::countOwnPixels(image) > 9000);
 }
 
 QTEST_MAIN(FormFieldsTest)

@@ -792,10 +792,12 @@ PDFDocumentPointer PDFAppDocumentPropertiesData::setInfoValue(const PDFDocument*
         PDFDocumentModifier modifier(document);
         PDFDocumentBuilder* builder = modifier.getBuilder();
 
-        // The Info dictionary: an indirect object (usual), a direct dictionary of the trailer, or none
-        PDFObjectReference infoReference = builder->getDocumentInfo();
+        // The Info dictionary: an indirect object (usual), a direct dictionary of the trailer, or none.
+        // A reference of a damaged document can lead nowhere, or to an object of another kind
+        const PDFObjectReference infoReference = builder->getDocumentInfo();
+        const bool isInfoObject = builder->getObjectByReference(infoReference).isDictionary();
         PDFDictionaryBuilder dictionary;
-        if (infoReference.isValid())
+        if (isInfoObject)
         {
             if (const PDFDictionary* infoDictionary = builder->getDictionaryFromObject(builder->getObjectByReference(infoReference)))
             {
@@ -804,9 +806,9 @@ PDFDocumentPointer PDFAppDocumentPropertiesData::setInfoValue(const PDFDocument*
         }
         else if (const PDFDictionary* trailer = document->getTrailerDictionary())
         {
-            if (const PDFDictionary* infoDictionary = document->getDictionaryFromObject(trailer->get("Info")))
+            if (const PDFObject& infoObject = trailer->get("Info"); infoObject.isDictionary())
             {
-                dictionary = PDFDictionaryBuilder(*infoDictionary);
+                dictionary = PDFDictionaryBuilder(*infoObject.getDictionary());
             }
         }
 
@@ -831,7 +833,7 @@ PDFDocumentPointer PDFAppDocumentPropertiesData::setInfoValue(const PDFDocument*
         }
 
         PDFObject infoObject = PDFObject::createDictionary(std::move(dictionary));
-        if (infoReference.isValid())
+        if (isInfoObject)
         {
             builder->setObject(infoReference, std::move(infoObject));
         }

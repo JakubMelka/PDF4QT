@@ -164,7 +164,12 @@ private:
                                         PDFObjectStorage::PDFObjects& objects,
                                         std::vector<PDFXRefTable::Entry>* postponedEntries);
     Result processSecurityHandler(const PDFObject& trailerDictionaryObject, const std::vector<PDFXRefTable::Entry>& occupiedEntries, PDFObjectStorage::PDFObjects& objects);
-    void processObjectStreams(PDFXRefTable* xrefTable, PDFObjectStorage::PDFObjects& objects);
+
+    /// Unpacks the object streams, to which the reference table leads
+    /// \param xrefTable Reference table
+    /// \param objects Objects of the document
+    /// \returns false, if an object was not in the object stream the reference table names (a damaged file)
+    bool processObjectStreams(PDFXRefTable* xrefTable, PDFObjectStorage::PDFObjects& objects);
 
     /// This function fetches object from the buffer from the specified offset.
     /// Can throw exception, returns a pair of scanned reference and object content.

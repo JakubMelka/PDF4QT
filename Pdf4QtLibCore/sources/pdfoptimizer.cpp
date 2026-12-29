@@ -493,6 +493,16 @@ bool PDFOptimizer::performShrinkObjectStorage()
     }
     std::reverse(freeIndices.begin(), freeIndices.end());
 
+    // The objects, which belonged to the removed annotations, are known by their numbers
+    std::set<PDFInteger> releasedObjects;
+    for (const PDFInteger objectNumber : m_storage.getReleasedObjects())
+    {
+        if (objectNumber > 0 && size_t(objectNumber) < objectCount && isOccupied(objects[size_t(objectNumber)]))
+        {
+            releasedObjects.insert(objectNumber);
+        }
+    }
+
     // Move objects to free entries
     for (size_t sourceIndex = objectCount - 1; sourceIndex > 0; --sourceIndex)
     {
@@ -521,6 +531,10 @@ bool PDFOptimizer::performShrinkObjectStorage()
             sourceEntry.object = PDFObject();
 
             replacementMap[PDFObjectReference(PDFInteger(sourceIndex), sourceEntry.generation)] = PDFObjectReference(PDFInteger(targetIndex), targetEntry.generation);
+            if (releasedObjects.erase(PDFInteger(sourceIndex)) > 0)
+            {
+                releasedObjects.insert(PDFInteger(targetIndex));
+            }
         }
     }
 
@@ -554,8 +568,11 @@ bool PDFOptimizer::performShrinkObjectStorage()
         m_storage.setTrailerDictionary(trailerDictionary);
     }
 
+    // The object list is shorter: a reference to an empty entry can lead behind it now
     const size_t newObjectCount = objects.size();
     m_storage.setObjects(qMove(objects));
+    m_storage.setReleasedObjects(std::move(releasedObjects));
+    PDFObjectUtils::reserveDanglingReferences(m_storage);
     m_statistics.objectEntriesShrunk += qint64(objectCount - newObjectCount);
     reportProgress(tr("Object list shrinked by: %1").arg(objectCount - newObjectCount));
 

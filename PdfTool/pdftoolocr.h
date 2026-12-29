@@ -63,7 +63,6 @@ private:
         QString tsv;
 
         bool isEmpty() const { return text.isEmpty() && hocr.isEmpty() && alto.isEmpty() && tsv.isEmpty(); }
-        QStringList getFiles() const;
     };
 
     /// Outcome of a single document
@@ -85,14 +84,21 @@ private:
         int wordCount = 0;
         int reviewWords = 0;
         qint64 elapsedMilliseconds = 0;
+
+        /// The requested text was not exported, the document does not allow copying of its content
+        bool isTextRefused = false;
     };
+
+    /// Creates the task of the runner for a single document. The task refers to the options.
+    static pdf::PDFOCRDocumentRunner::FileTask createTask(const PDFToolOptions& options,
+                                                          const QString& inputFile,
+                                                          const QString& outputFile,
+                                                          const ExportTargets& exports);
 
     /// Recognizes a single document. Returns the exit code of the document.
     int processDocument(const PDFToolOptions& options,
                         pdf::PDFOCRModelManager* modelManager,
-                        const QString& inputFile,
-                        const QString& outputFile,
-                        const ExportTargets& exports,
+                        const pdf::PDFOCRDocumentRunner::FileTask& task,
                         bool printPages,
                         DocumentReport* report);
 
@@ -106,9 +112,9 @@ private:
     /// Returns the files of the batch (a directory or a file mask), sorted
     static QStringList getBatchFiles(const QString& batch, QString* errorMessage);
 
-    /// Returns true, if both paths refer to the same file
-    static bool isSameFile(const QString& first, const QString& second);
-
+    /// Recognizes the files of the batch. The outputs of all files are planned before the first
+    /// file is processed: a file, whose output is a file of the batch or an output of another file,
+    /// is left out and reported as failed. Without '--continue-on-error' nothing is recognized then.
     int executeBatch(const PDFToolOptions& options, pdf::PDFOCRModelManager* modelManager);
 };
 

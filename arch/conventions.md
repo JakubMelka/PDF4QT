@@ -10,6 +10,7 @@ The rules are in [CLAUDE.md](../CLAUDE.md); this file gives their details and re
 - A nested class with default member initializers cannot be a default argument of a function declared inside its enclosing class (`const State& state = State()`, CWG 1397): GCC rejects it, MSVC does not. Use an overload without the parameter.
 - MSVC builds with `/W4`; the only suppressions are `/wd5054`, `/wd4127`, `/wd4702`. `QT_NO_EMIT` is defined, so signals are emitted by `Q_EMIT`.
 - A walk over the object graph of a document (outline, page tree, name and number trees, structure tree, fields, actions, forms of the resources) goes through one `PDFObjectWalk` ([pdfobjectutils.h](../Pdf4QtLibCore/sources/pdfobjectutils.h)): one visited set for the whole walk, a depth limit and a node budget (owner 2026-11-06). A set per path or per chain stops a cycle but repeats a shared node for each path - the outline of Remove Pages took 2^256 steps (review RCORE). Every new walk has a test with a cycle and with a node shared by two paths (`UnitTestsObjectWalk`).
+- Picture bytes from outside of the application (a file of the user, the clipboard, an image of a document) are read only by `PDFImageDataReader` ([pdfimagedatareader.h](../Pdf4QtLibCore/sources/pdfimagedatareader.h)), an SVG drawn with a painter only by `PDFContentPaintDevice::loadSvg`: a plain `QImageReader`, `QImage::fromData` or `QSvgRenderer` opens the files and the network addresses an SVG names.
 
 ## Painting
 

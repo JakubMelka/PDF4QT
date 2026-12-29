@@ -306,6 +306,8 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfimagecompressor.h
     sources/pdfimageoptimizer.cpp
     sources/pdfimageoptimizer.h
+    sources/pdfimagedatareader.cpp
+    sources/pdfimagedatareader.h
     sources/pdfimagepagefactory.cpp
     sources/pdfimagepagefactory.h
     sources/pdfimage.cpp

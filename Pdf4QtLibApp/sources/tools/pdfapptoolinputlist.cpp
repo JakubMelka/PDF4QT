@@ -25,6 +25,7 @@
 #include "pdfappdocumentpanels_thumbnails.h"
 
 #include "pdfdeferreddeletion.h"
+#include "pdfimagedatareader.h"
 #include "pdfsecurityhandler.h"
 
 #include <QBuffer>
@@ -271,6 +272,26 @@ QString PDFAppToolInputList::getPasteRefusalReason()
     const QClipboard* clipboard = QGuiApplication::clipboard();
     const QMimeData* mimeData = clipboard ? clipboard->mimeData() : nullptr;
     return mimeData && mimeData->hasImage() ? QString() : tr("The clipboard has no image");
+}
+
+QImage PDFAppToolInputList::getClipboardImage()
+{
+    const QClipboard* clipboard = QGuiApplication::clipboard();
+    const QMimeData* mimeData = clipboard ? clipboard->mimeData() : nullptr;
+    if (!mimeData || !mimeData->hasImage())
+    {
+        return QImage();
+    }
+
+    // The bytes imageData would decode by their content (QInternalMimeData::retrieveData makes the same search for
+    // both). No bytes: the platform or this application gives a decoded picture.
+    const QByteArray data = mimeData->data(QStringLiteral("application/x-qt-image"));
+    if (!data.isEmpty())
+    {
+        PDFImageDataReader dataReader(data);
+        return dataReader.getReader().read();
+    }
+    return qvariant_cast<QImage>(mimeData->imageData());
 }
 
 PDFInteger PDFAppToolInputList::getTotalPageCount() const

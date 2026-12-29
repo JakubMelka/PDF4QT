@@ -5150,6 +5150,7 @@ void DocumentToolCompressTest::fileStructureMissingObjects_data()
 {
     QTest::addColumn<QByteArray>("stream");
     QTest::addColumn<bool>("hasMissingReference");
+    QTest::addColumn<bool>("isRestored");
     QTest::addColumn<bool>("isKept");
 
     // Table 3.14: N pairs "object number, offset"; object 1 is the catalog of the storage
@@ -5158,19 +5159,24 @@ void DocumentToolCompressTest::fileStructureMissingObjects_data()
 
     // An object the storage has: the object stream was unpacked, also with a reference
     // of the document leading nowhere (real files have them)
-    QTest::newRow("object-present") << present << false << false;
-    QTest::newRow("object-present-dangling-reference") << present << true << false;
+    QTest::newRow("object-present") << present << false << true << false;
+    QTest::newRow("object-present-dangling-reference") << present << true << true << false;
 
-    // The object is not in the storage: only with a reference leading to a missing object
-    // it may be needed, a file of unreferenced missing objects has no use for them
-    QTest::newRow("object-missing-not-referenced") << missing << false << false;
-    QTest::newRow("object-missing-referenced") << missing << true << true;
+    // The object is not in the storage of a restored file: only with a reference leading to a missing
+    // object it may be needed, a file of unreferenced missing objects has no use for them
+    QTest::newRow("object-missing-not-referenced") << missing << false << true << false;
+    QTest::newRow("object-missing-referenced") << missing << true << true << true;
+
+    // A file read by its cross-reference table: every object of the table was unpacked, an object
+    // missing now was deleted (by an older revision, by the user), its old copy is not kept
+    QTest::newRow("object-deleted") << missing << true << false << false;
+    QTest::newRow("undecodable-not-restored") << QByteArray("<< /Type /ObjStm /N 1 /First 4 /Filter /FlateDecode /DecodeParms << /Predictor 99 >> /Length 8 >>|1 0 null") << true << false << false;
 
     // Something, which the tool cannot read, may hold anything
-    QTest::newRow("too-many-objects") << QByteArray("<< /Type /ObjStm /N 100 /First 4 /Length 8 >>|1 0 null") << true << true;
-    QTest::newRow("first-beyond-the-stream") << QByteArray("<< /Type /ObjStm /N 1 /First 400 /Length 8 >>|1 0 null") << true << true;
-    QTest::newRow("header-of-other-values") << QByteArray("<< /Type /ObjStm /N 1 /First 4 /Length 8 >>|/A /B null") << true << true;
-    QTest::newRow("undecodable") << QByteArray("<< /Type /ObjStm /N 1 /First 4 /Filter /FlateDecode /DecodeParms << /Predictor 99 >> /Length 8 >>|1 0 null") << true << true;
+    QTest::newRow("too-many-objects") << QByteArray("<< /Type /ObjStm /N 100 /First 4 /Length 8 >>|1 0 null") << true << true << true;
+    QTest::newRow("first-beyond-the-stream") << QByteArray("<< /Type /ObjStm /N 1 /First 400 /Length 8 >>|1 0 null") << true << true << true;
+    QTest::newRow("header-of-other-values") << QByteArray("<< /Type /ObjStm /N 1 /First 4 /Length 8 >>|/A /B null") << true << true << true;
+    QTest::newRow("undecodable") << QByteArray("<< /Type /ObjStm /N 1 /First 4 /Filter /FlateDecode /DecodeParms << /Predictor 99 >> /Length 8 >>|1 0 null") << true << true << true;
 }
 
 void DocumentToolCompressTest::fileStructureMissingObjects()
@@ -5179,6 +5185,7 @@ void DocumentToolCompressTest::fileStructureMissingObjects()
 
     QFETCH(QByteArray, stream);
     QFETCH(bool, hasMissingReference);
+    QFETCH(bool, isRestored);
     QFETCH(bool, isKept);
 
     const QList<QByteArray> parts = stream.split('|');
@@ -5194,6 +5201,10 @@ void DocumentToolCompressTest::fileStructureMissingObjects()
     if (hasMissingReference)
     {
         storage.addObject(Helper::createDictionary("Hostile", pdf::PDFObject::createReference(pdf::PDFObjectReference(1000, 0))));
+    }
+    if (isRestored)
+    {
+        storage.setObjectStreamsNotUnpacked();
     }
 
     QCOMPARE(pdf::PDFObjectUtils::removeFileStructureObjects(storage), qint64(isKept ? 0 : 1));
@@ -5214,6 +5225,7 @@ void DocumentToolCompressTest::fileStructureMissingObjectsExtends()
         pdf::PDFDictionaryBuilder(*Helper::createDictionaryOf({ { "Type", pdf::PDFObject::createName("ObjStm") }, { "N", pdf::PDFObject::createInteger(1) }, { "First", pdf::PDFObject::createInteger(7) }, { "Length", pdf::PDFObject::createInteger(11) }, { "Extends", pdf::PDFObject::createReference(extended) } }).getDictionary()),
         QByteArray("900 0  null"))));
     storage.addObject(Helper::createDictionary("Hostile", pdf::PDFObject::createReference(pdf::PDFObjectReference(900, 0))));
+    storage.setObjectStreamsNotUnpacked();
 
     QCOMPARE(pdf::PDFObjectUtils::removeFileStructureObjects(storage), qint64(0));
     QVERIFY(storage.getObject(kept).isStream());
@@ -5326,22 +5338,25 @@ void DocumentToolCompressTest::fileStructureOldCallers()
 {
     using Helper = FileStructureTestHelper;
 
-    // The writer and the optimizer without its steps drop nothing by themselves
+    // The optimizer without its steps drops nothing by itself, the writer writes the whole file
+    // without the containers of the file, which was read (owner 2026-12-27)
     Helper::FileOptions options;
     options.paddingSize = Helper::PADDING_SIZE;
     const QByteArray file = Helper::createFile(Helper::createDocument(), options);
     const pdf::PDFDocument input = Helper::readStrict(file);
 
     const QByteArray written = CompressTestHelper::write(input);
-    QVERIFY(written.contains("/ObjStm"));
-    QVERIFY(written.contains("/XRef"));
-    QVERIFY(written.contains(QByteArray(Helper::PADDING_SIZE, ' ')));
+    QVERIFY(!written.contains("/ObjStm"));
+    QVERIFY(!written.contains("/XRef"));
+    QVERIFY(!written.contains(QByteArray(Helper::PADDING_SIZE, ' ')));
+    QCOMPARE(Helper::readStrict(written).getCatalog()->getPageCount(), input.getCatalog()->getPageCount());
 
     pdf::PDFOptimizer optimizer(pdf::PDFOptimizer::OptimizationFlags(pdf::PDFOptimizer::MergeIdenticalObjects | pdf::PDFOptimizer::RemoveNullObjects), nullptr);
     optimizer.setDocument(&input);
     optimizer.optimize();
     const pdf::PDFDocument optimized = optimizer.takeOptimizedDocument();
-    QVERIFY(CompressTestHelper::write(optimized).contains("/ObjStm"));
+    const pdf::PDFObjectStorage::PDFObjects& optimizedObjects = optimized.getStorage().getObjects();
+    QVERIFY(std::any_of(optimizedObjects.cbegin(), optimizedObjects.cend(), [](const pdf::PDFObjectStorage::Entry& entry) { return pdf::PDFObjectUtils::isObjectStream(entry.object); }));
 }
 
 QTEST_MAIN(DocumentToolCompressTest)

@@ -2609,6 +2609,12 @@ PDFObjectStorage PDFDocumentMergerRun::compactNewObjects(PDFObjectStorage storag
         {
             continue;
         }
+
+        // A number, which the target names, but has no object of it, stays empty
+        while (storage.isObjectNumberReserved(PDFInteger(compacted.size())))
+        {
+            compacted.emplace_back();
+        }
         const PDFObjectReference newReference(PDFInteger(compacted.size()), 0);
         if (newReference != reference)
         {

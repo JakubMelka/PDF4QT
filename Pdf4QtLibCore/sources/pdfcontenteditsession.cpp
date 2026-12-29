@@ -1369,6 +1369,10 @@ std::shared_ptr<const PDFContentEditSession::Impl::ReadingDocument> PDFContentEd
         Helper::Walk walk;
         walk.session = session;
         walk.firstNumber = PDFInteger(storage.getObjects().size());
+
+        // The new objects have a generation of their own, no reference of the document can lead to them:
+        // they are numbered without a gap
+        storage.reserveObjectNumbers({ });
         for (const PDFObjectReference& root : roots)
         {
             Helper::renumber(PDFObject::createReference(root), 0, &walk);

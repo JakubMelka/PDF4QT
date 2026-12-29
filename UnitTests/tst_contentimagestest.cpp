@@ -29,6 +29,7 @@
 #include <QtTest>
 
 #include "contenttestdocuments.h"
+#include "svgtestsamples.h"
 
 #include "pdfcontentcommands.h"
 #include "pdfcontentcommands_images.h"
@@ -38,6 +39,7 @@
 #include "pdfcontentpaintdevice.h"
 #include "pdfcontentstreamwriter.h"
 #include "pdfdocument.h"
+#include "pdfimagedatareader.h"
 #include "pdfimagepagefactory.h"
 #include "pdfstreamfilters.h"
 
@@ -573,6 +575,11 @@ private Q_SLOTS:
     void svgExternalImageLeftOut();
     void svgStylesheetLeftOut();
     void svgDataImageDropped();
+    void svgForPainterKeepsPictures();
+    void svgForPainterReadsNoFile();
+    void svgForPainterBounds();
+    void imageReaderReadsNoFile();
+    void imageReaderRaster();
     void svgGzipRefused();
     void svgUseBomb();
     void svgHostileWork();
@@ -1305,6 +1312,187 @@ void ContentImagesTest::svgDataImageDropped()
     QVERIFY2(picture, qPrintable(errorText));
     QCOMPARE(picture->droppedPictures, 1);
     QCOMPARE(picture->paths.size(), size_t(1));
+}
+
+void ContentImagesTest::svgForPainterKeepsPictures()
+{
+    // An SVG drawn with a painter (Sign by Hand, an image page) keeps what is inside of its own bytes: the picture of a
+    // data URL, every stop of a gradient, the stroke of a text. The same bytes read into paths lose them as before.
+    using S = pdftest::SvgTestSamples;
+    const QByteArray data = ContentImagesTestData::svgDocument("width=\"100\" height=\"40\" viewBox=\"0 0 100 40\"",
+        "<defs><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\"><stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" stop-color=\"#0000ff\"/></linearGradient></defs>"
+        "<rect width=\"100\" height=\"20\" fill=\"url(#g)\"/>"
+        "<image x=\"0\" y=\"20\" width=\"50\" height=\"20\" xlink:href=\"" + S::dataUrl("image/png", S::png(S::plain(QColor(0, 200, 0)))) + "\"/>"
+        "<image x=\"50\" y=\"20\" width=\"25\" height=\"20\" opacity=\"0\" href=\"" + S::dataUrl("image/jpeg", ContentImagesTestData::encode(S::plain(Qt::black), "jpeg")) + "\"/>"
+        "<text x=\"80\" y=\"35\" font-size=\"8\" stroke=\"#123456\">a</text>");
+
+    const PDFContentSvgCheckResult check = PDFContentPaintDevice::checkSvg(data, PDFContentSvgPurpose::Picture);
+    QVERIFY2(!check.data.isEmpty(), qPrintable(check.errorText));
+    QCOMPARE(check.leftPictures, 0);
+    QCOMPARE(check.leftEffects, 0);
+    QCOMPARE(check.leftTextStrokes, 0);
+    QVERIFY(check.data.contains("stroke=\"#123456\""));
+
+    if (!QImageReader::supportedImageFormats().contains("svg"))
+    {
+        QSKIP("The image formats of Qt have no SVG plugin in this build.");
+    }
+    PDFImageDataReader dataReader(data);
+    const QImage image = dataReader.getReader().read();
+    QCOMPARE(image.size(), QSize(100, 40));
+    // The gradient goes from red to blue: near its ends the color of the end has nearly all of the 255 steps
+    QVERIFY2(image.pixelColor(1, 10).red() > 240 && image.pixelColor(1, 10).blue() < 15, qPrintable(image.pixelColor(1, 10).name()));
+    QVERIFY2(image.pixelColor(98, 10).blue() > 240 && image.pixelColor(98, 10).red() < 15, qPrintable(image.pixelColor(98, 10).name()));
+    // The picture is green, the one of the opacity 0 is not seen
+    QCOMPARE(image.pixelColor(25, 30), QColor(0, 200, 0));
+    QCOMPARE(image.pixelColor(60, 30).alpha(), 0);
+
+    const PDFContentSvgCheckResult paths = PDFContentPaintDevice::checkSvg(data);
+    QVERIFY(!paths.data.isEmpty());
+    QCOMPARE(paths.leftPictures, 2);
+    QCOMPARE(paths.leftTextStrokes, 1);
+    QCOMPARE(paths.data.count("<stop"), 1);
+    QVERIFY(!paths.data.contains("<image"));
+}
+
+void ContentImagesTest::svgForPainterReadsNoFile()
+{
+    // Whatever the address of an image is, the painter gets only pictures, which were decoded from the bytes of the
+    // SVG: no file and no SVG inside of the SVG. The network addresses are only text for the check, which opens nothing.
+    using S = pdftest::SvgTestSamples;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString picturePath = S::writeSecretPicture(directory.path());
+    QVERIFY(!picturePath.isEmpty());
+
+    const std::vector<QByteArray> references = { picturePath.toUtf8(), QDir::toNativeSeparators(picturePath).toUtf8(), QUrl::fromLocalFile(picturePath).toEncoded(),
+                                                 S::dataUrl("image/svg+xml", S::getPictureSvg(picturePath)), S::dataUrl("image/png", S::getPictureSvg(picturePath)),
+                                                 QByteArray("\\\\nonexistent.invalid\\share\\x.png"), QByteArray("http://example.invalid/x.png") };
+    for (const QByteArray& reference : references)
+    {
+        const PDFContentSvgCheckResult check = PDFContentPaintDevice::checkSvg(S::svg(S::image(reference)), PDFContentSvgPurpose::Picture);
+        QVERIFY2(!check.data.isEmpty(), reference.constData());
+        QVERIFY2(!check.data.contains("<image"), reference.constData());
+        QCOMPARE(check.leftPictures, 1);
+    }
+
+    // Bytes nobody can decode: Qt would open a file with the text of the address. Nothing is drawn and nothing is lost.
+    for (const QByteArray& reference : { QByteArray("data:image/png;base64,AAAA"), QByteArray("data:,x.png"), QByteArray() })
+    {
+        const PDFContentSvgCheckResult check = PDFContentPaintDevice::checkSvg(S::svg(S::image(reference)), PDFContentSvgPurpose::Picture);
+        QVERIFY2(!check.data.isEmpty() && !check.data.contains("<image"), reference.constData());
+        QCOMPARE(check.leftPictures, 0);
+    }
+
+    // A style sheet of a file is not named in the written bytes, the bounds are those of the paths
+    const PDFContentSvgCheckResult styled = PDFContentPaintDevice::checkSvg(S::getStyledSvg(QStringLiteral("a.css")), PDFContentSvgPurpose::Picture);
+    QVERIFY(!styled.data.isEmpty() && !styled.data.contains("a.css"));
+    QCOMPARE(PDFContentPaintDevice::checkSvg(ContentImagesTestData::svgUseBomb(10, "#000000"), PDFContentSvgPurpose::Picture).errorText, QStringLiteral("The SVG file is too complex."));
+}
+
+void ContentImagesTest::svgForPainterBounds()
+{
+    // A picture is weighed by its pixels at every draw: 1024 x 1024 pixels are 131 072 steps (8 pixels a step), so 200
+    // uses of it (26 million steps) are over MAXIMUM_DRAWINGS (20 million) and 100 uses (13 million) below
+    using S = pdftest::SvgTestSamples;
+    QImage bitmap(1024, 1024, QImage::Format_Mono);
+    bitmap.fill(0);
+    const QByteArray picture = S::dataUrl("image/png", S::png(bitmap));
+    for (const auto& [count, isAccepted] : { std::pair(100, true), std::pair(200, false) })
+    {
+        QByteArray content = "<defs><image id=\"i\" width=\"5\" height=\"5\" href=\"" + picture + "\"/></defs>";
+        for (int i = 0; i < count; ++i)
+        {
+            content += "<use xlink:href=\"#i\"/>";
+        }
+        const PDFContentSvgCheckResult check = PDFContentPaintDevice::checkSvg(S::svg(content), PDFContentSvgPurpose::Picture);
+        QCOMPARE(!check.data.isEmpty(), isAccepted);
+        QCOMPARE(check.errorText, isAccepted ? QString() : QStringLiteral("The SVG file is too complex."));
+    }
+
+    // Stops: the first MAXIMUM_GRADIENT_STOPS, each further one is an effect left out
+    QByteArray gradient = "<linearGradient id=\"g\">";
+    for (int i = 0; i < PDFContentPaintDevice::MAXIMUM_GRADIENT_STOPS + 3; ++i)
+    {
+        gradient += "<stop offset=\"0.5\"/>";
+    }
+    const PDFContentSvgCheckResult check = PDFContentPaintDevice::checkSvg(S::svg(gradient + "</linearGradient>"), PDFContentSvgPurpose::Picture);
+    QCOMPARE(check.data.count("<stop"), PDFContentPaintDevice::MAXIMUM_GRADIENT_STOPS);
+    QCOMPARE(check.leftEffects, 3);
+}
+
+void ContentImagesTest::imageReaderReadsNoFile()
+{
+    // The reader of foreign pictures: an SVG is drawn from the bytes of the check (the green half), the file it names
+    // is not read - also when the bytes are given as "svg" and their start does not look like one (the comment is
+    // longer than the part a detector looks at)
+    using S = pdftest::SvgTestSamples;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString picturePath = S::writeSecretPicture(directory.path());
+    const QString stylePath = S::writeSecretStyle(directory.path());
+    QVERIFY(!picturePath.isEmpty() && !stylePath.isEmpty());
+    if (!QImageReader::supportedImageFormats().contains("svg"))
+    {
+        QSKIP("The image formats of Qt have no SVG plugin in this build.");
+    }
+
+    const QByteArray hidden = S::svg(S::image(picturePath.toUtf8()), "<?xml version=\"1.0\"?><!--" + QByteArray(5000, 'a') + "-->");
+    QVERIFY(!PDFContentImageFactory::isSvg(hidden));
+    const std::vector<std::pair<QByteArray, QByteArray>> samples = { { S::getPictureSvg(picturePath), QByteArray() }, { S::getPictureSvg(picturePath), "svg" },
+                                                                    { S::getStyledSvg(stylePath), QByteArray() }, { hidden, "svg" }, { hidden, "SVG" } };
+    for (const auto& [data, format] : samples)
+    {
+        PDFImageDataReader dataReader(data, format);
+        QVERIFY2(dataReader.getErrorText().isEmpty(), qPrintable(dataReader.getErrorText()));
+        QCOMPARE(dataReader.getReader().size(), QSize(40, 20));
+        const QImage image = dataReader.getReader().read();
+        QVERIFY(S::countOwnPixels(image) >= 400);
+        QCOMPARE(S::countSecretPixels(image), 0);
+    }
+
+    // The image pages of the core, the same way
+    const PDFImagePageFactory::ImageInfo info = PDFImagePageFactory::readInfo(S::getPictureSvg(picturePath), QByteArray());
+    QCOMPARE(info.frameCount, 1);
+    QCOMPARE(info.size, QSize(40, 20));
+    QString errorText;
+    const std::optional<PDFImagePageFactory::Frame> frame = PDFImagePageFactory::readFrame(S::getPictureSvg(picturePath), info.format, 0, 0.0, &errorText);
+    QVERIFY2(frame, qPrintable(errorText));
+    QVERIFY(S::countOwnPixels(frame->image) >= 400);
+    QCOMPARE(S::countSecretPixels(frame->image), 0);
+
+    // A refused SVG says why
+    const QByteArray compressed("\x1F\x8B\x08\x00\x00\x00\x00\x00\x00\x03", 10);
+    PDFImageDataReader dataReader(compressed);
+    QVERIFY(!dataReader.getReader().canRead());
+    QCOMPARE(dataReader.getErrorText(), QStringLiteral("A compressed SVG file cannot be placed. Unpack it and choose the .svg file."));
+    QVERIFY(PDFImagePageFactory::readInfo(compressed, QByteArray()).error.contains(dataReader.getErrorText()));
+}
+
+void ContentImagesTest::imageReaderRaster()
+{
+    using S = pdftest::SvgTestSamples;
+    using Status = PDFImageDataReader::RasterStatus;
+    const QByteArray png = S::png(S::plain(Qt::red));
+    QImage image;
+    QByteArray format;
+    qint64 pixels = 5;
+    QCOMPARE(PDFImageDataReader::readRaster(png, { "jpeg", "png" }, 64, &image, &format, &pixels), Status::Read);
+    QCOMPARE(image.size(), QSize(8, 8));
+    QCOMPARE(image.pixelColor(0, 0), QColor(Qt::red));
+    QCOMPARE(format, QByteArray("png"));
+    QCOMPARE(pixels, qint64(5 + 64));
+
+    // Every raster format, a format out of the list, one pixel less than the picture has, no picture, an SVG
+    QCOMPARE(PDFImageDataReader::readRaster(png, { }, 64, &image), Status::Read);
+    QCOMPARE(PDFImageDataReader::readRaster(png, { "jpeg" }, 64, &image), Status::NotAllowed);
+    QVERIFY(image.isNull());
+    QCOMPARE(PDFImageDataReader::readRaster(png, { }, 63, &image), Status::NotAllowed);
+    QVERIFY(image.isNull());
+    QCOMPARE(PDFImageDataReader::readRaster(QByteArray("no picture"), { }, 64, &image), Status::Damaged);
+    QCOMPARE(PDFImageDataReader::readRaster(png.first(40), { }, 64, &image), Status::Damaged);
+    QCOMPARE(PDFImageDataReader::readRaster(S::svg(QByteArray()), { }, 10000, &image), Status::NotAllowed);
+    QVERIFY(image.isNull());
 }
 
 void ContentImagesTest::svgGzipRefused()

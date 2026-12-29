@@ -291,6 +291,10 @@ public:
     /// never followed); a document which is not ready is refused (NotReady)
     AddResult addOpenDocument(const PDFAppDocument* document);
 
+    /// The image of the clipboard; null, when it has none. QClipboard::image decodes foreign bytes by their content,
+    /// so an SVG would be drawn with the files and the network addresses it names; here it goes through its check.
+    static QImage getClipboardImage();
+
     /// Adds an image of the clipboard at the end (Paste image, stored as PNG bytes)
     AddResult addImage(const QImage& image, const QString& name);
 

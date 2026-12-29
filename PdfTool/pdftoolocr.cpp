@@ -35,6 +35,7 @@
 
 #include <map>
 #include <cmath>
+#include <optional>
 #include <algorithm>
 
 namespace pdftool
@@ -131,23 +132,10 @@ PDFToolAbstractApplication::Options PDFToolOCR::getOptionsFlags() const
     return ConsoleFormat | OpenDocument | PageSelector | OCR;
 }
 
-QStringList PDFToolOCR::ExportTargets::getFiles() const
-{
-    QStringList files;
-    for (const QString& file : { text, hocr, alto, tsv })
-    {
-        if (!file.isEmpty())
-        {
-            files << file;
-        }
-    }
-    return files;
-}
-
 void PDFToolOCR::initializeCommandLineParser(QCommandLineParser* parser)
 {
     // Output
-    parser->addOption(QCommandLineOption({ "o", "output" }, "Output document with the text layer. The source document is never overwritten. Not used with '--export-only'.", "file"));
+    parser->addOption(QCommandLineOption({ "o", "output" }, "Output document with the text layer. It keeps the encryption and the permissions of the source document. No output overwrites the source document nor another output. Not used with '--export-only'.", "file"));
 
     // Recognition
     parser->addOption(QCommandLineOption("engine", "Identifier of the OCR engine.", "engine", "tesseract"));
@@ -187,7 +175,7 @@ void PDFToolOCR::initializeCommandLineParser(QCommandLineParser* parser)
     parser->addOption(QCommandLineOption("compress-shared-images", "Compress also the images, which are drawn on the pages, which are not written."));
 
     // Exports
-    parser->addOption(QCommandLineOption("export-txt", "Export the recognized text into a UTF-8 text file.", "file"));
+    parser->addOption(QCommandLineOption("export-txt", "Export the recognized text into a UTF-8 text file. All exports and '--save-project' need the permission to copy the content of the document, or its owner password ('--pswd').", "file"));
     parser->addOption(QCommandLineOption("export-hocr", "Export the recognized text with its geometry into a hOCR file.", "file"));
     parser->addOption(QCommandLineOption("export-alto", "Export the recognized text with its geometry into an ALTO file.", "file"));
     parser->addOption(QCommandLineOption("export-tsv", "Export the recognized text with its geometry into a TSV file of Tesseract.", "file"));
@@ -197,7 +185,7 @@ void PDFToolOCR::initializeCommandLineParser(QCommandLineParser* parser)
 
     // Project
     parser->addOption(QCommandLineOption("project", "OCR project of the editor. Its configuration is used (the options change it) and its results and corrections are used for the pages with the same content.", "file"));
-    parser->addOption(QCommandLineOption("save-project", "Save the results as an OCR project of the editor.", "file"));
+    parser->addOption(QCommandLineOption("save-project", "Save the results as an OCR project of the editor. The project read by '--project' can be saved into the same file.", "file"));
 
     // Operation
     parser->addOption(QCommandLineOption("keep-review-data", "Store the review data (original texts, confidences) in the document."));
@@ -210,11 +198,11 @@ void PDFToolOCR::initializeCommandLineParser(QCommandLineParser* parser)
 
     // Batch
     parser->addOption(QCommandLineOption("batch", "Recognize all PDF files of the directory, or the files matching the mask (for example scans/*.pdf). The files are processed one after another, the pages in parallel.", "directory or mask"));
-    parser->addOption(QCommandLineOption("output-dir", "Output directory of the batch.", "directory"));
+    parser->addOption(QCommandLineOption("output-dir", "Output directory of the batch. Before the first file is processed, the outputs of all files are checked: a file, whose output would overwrite a file of the batch or an output of another file, is left out, and the exit code reports an error.", "directory"));
     parser->addOption(QCommandLineOption("suffix", "Suffix of the output files of the batch.", "suffix", "_ocr"));
     parser->addOption(QCommandLineOption("batch-export", "Exports of the batch, written into the output directory (comma separated list of txt|hocr|alto|tsv).", "formats"));
-    parser->addOption(QCommandLineOption("skip-existing", "Skip the files of the batch, whose outputs already exist."));
-    parser->addOption(QCommandLineOption("continue-on-error", "Continue with the next file of the batch after an error. The exit code reports the error anyway."));
+    parser->addOption(QCommandLineOption("skip-existing", "Skip the files of the batch, whose outputs already exist. Use it, when the batch is run again and its outputs are in the directory of the source files."));
+    parser->addOption(QCommandLineOption("continue-on-error", "Continue with the next file of the batch after an error. The exit code reports the error anyway. Without it, nothing is recognized, when the output of any file would overwrite another file."));
 }
 
 void PDFToolOCR::readOptions(QCommandLineParser* parser, PDFToolOCROptions& options)
@@ -717,17 +705,6 @@ bool PDFToolOCR::createConfiguration(const PDFToolOptions& options, const pdf::P
     return true;
 }
 
-bool PDFToolOCR::isSameFile(const QString& first, const QString& second)
-{
-    const QFileInfo firstInfo(first);
-    const QFileInfo secondInfo(second);
-    if (firstInfo.exists() && secondInfo.exists())
-    {
-        return firstInfo.canonicalFilePath().compare(secondInfo.canonicalFilePath(), Qt::CaseInsensitive) == 0;
-    }
-    return firstInfo.absoluteFilePath().compare(secondInfo.absoluteFilePath(), Qt::CaseInsensitive) == 0;
-}
-
 QStringList PDFToolOCR::getBatchFiles(const QString& batch, QString* errorMessage)
 {
     QStringList files;
@@ -837,20 +814,10 @@ int PDFToolOCR::execute(const PDFToolOptions& options)
         {
             argumentError = PDFToolTranslationContext::tr("No output document specified. Use the option '--output', or '--export-only' to export the text only.");
         }
-        else if (!ocr.output.isEmpty() && isSameFile(ocr.output, options.document))
-        {
-            argumentError = PDFToolTranslationContext::tr("The output document must differ from the source document, the source document is never overwritten.");
-        }
         else
         {
-            for (const QString& file : exports.getFiles())
-            {
-                if (isSameFile(file, options.document) || (!ocr.output.isEmpty() && isSameFile(file, ocr.output)))
-                {
-                    argumentError = PDFToolTranslationContext::tr("The export '%1' would overwrite a document.").arg(QDir::toNativeSeparators(file));
-                    break;
-                }
-            }
+            // No output overwrites the source document, the project, the word lists or another output
+            argumentError = pdf::PDFOCRDocumentRunner::findOutputConflicts({ createTask(options, options.document, ocr.output, exports) }).front().message;
         }
     }
 
@@ -875,22 +842,20 @@ int PDFToolOCR::execute(const PDFToolOptions& options)
     }
 
     DocumentReport report;
-    return processDocument(options, &modelManager, options.document, ocr.output, exports, true, &report);
+    return processDocument(options, &modelManager, createTask(options, options.document, ocr.output, exports), true, &report);
 }
 
-int PDFToolOCR::processDocument(const PDFToolOptions& options,
-                                pdf::PDFOCRModelManager* modelManager,
-                                const QString& inputFile,
-                                const QString& outputFile,
-                                const ExportTargets& exports,
-                                bool printPages,
-                                DocumentReport* report)
+pdf::PDFOCRDocumentRunner::FileTask PDFToolOCR::createTask(const PDFToolOptions& options,
+                                                           const QString& inputFile,
+                                                           const QString& outputFile,
+                                                           const ExportTargets& exports)
 {
     const PDFToolOCROptions& ocr = options.ocr;
 
     pdf::PDFOCRDocumentRunner::FileTask task;
     task.inputFile = inputFile;
     task.password = options.password;
+    task.otherInputFiles = QStringList({ ocr.userWordsFile, ocr.userPatternsFile });
     task.outputFile = outputFile;
     task.exportText = exports.text;
     task.exportHocr = exports.hocr;
@@ -918,6 +883,17 @@ int PDFToolOCR::processDocument(const PDFToolOptions& options,
         };
     }
 
+    return task;
+}
+
+int PDFToolOCR::processDocument(const PDFToolOptions& options,
+                                pdf::PDFOCRModelManager* modelManager,
+                                const pdf::PDFOCRDocumentRunner::FileTask& task,
+                                bool printPages,
+                                DocumentReport* report)
+{
+    const PDFToolOCROptions& ocr = options.ocr;
+
     pdf::PDFOCRDocumentRunner::Settings settings;
     settings.decisionPolicy = ocr.decisionPolicy;
     settings.allowReducedResolution = ocr.allowReducedResolution;
@@ -942,7 +918,7 @@ int PDFToolOCR::processDocument(const PDFToolOptions& options,
     const pdf::PDFOCRDocumentRunner::Result& result = fileResult.result;
     const pdf::PDFOCRConfidenceStatistics statistics = result.getStatistics();
 
-    report->input = inputFile;
+    report->input = task.inputFile;
     report->pageCount = fileResult.pageCount;
     report->resultPages = result.getResultPageCount();
     report->failedPages = result.getFailedPageCount();
@@ -950,6 +926,11 @@ int PDFToolOCR::processDocument(const PDFToolOptions& options,
     report->reviewWords = statistics.reviewRequiredCount;
     report->elapsedMilliseconds = fileResult.elapsedMilliseconds;
     report->message = fileResult.message;
+    report->isTextRefused = fileResult.isTextRefused;
+    if (fileResult.isTextRefused)
+    {
+        report->message += QChar(' ') + PDFToolTranslationContext::tr("If you own the document, give its owner password by --pswd.");
+    }
     switch (fileResult.status)
     {
         case pdf::PDFOCRDocumentRunner::FileResult::Status::Success:
@@ -968,7 +949,7 @@ int PDFToolOCR::processDocument(const PDFToolOptions& options,
         return fileResult.status == pdf::PDFOCRDocumentRunner::FileResult::Status::Success ? ExitSuccess : ExitFailure;
     }
 
-    QString message = fileResult.message;
+    QString message = report->message;
     if (fileResult.result.errorCode == pdf::PDFOCRErrorCode::MissingModel)
     {
         message += QChar('\n') + PDFToolTranslationContext::tr("The command line never downloads a language model. Install the language in the editor (Tools > Manage OCR Languages), or by the command 'PdfTool ocr-models install <language> --profile <profile> --accept-download'.");
@@ -987,7 +968,7 @@ int PDFToolOCR::processDocument(const PDFToolOptions& options,
     if (!result.records.empty())
     {
         PDFOutputFormatter formatter(options.outputStyle);
-        formatter.beginDocument("ocr", PDFToolTranslationContext::tr("Text recognition of %1").arg(QDir::toNativeSeparators(inputFile)));
+        formatter.beginDocument("ocr", PDFToolTranslationContext::tr("Text recognition of %1").arg(QDir::toNativeSeparators(task.inputFile)));
         formatter.endl();
 
         formatter.beginTable("pages", PDFToolTranslationContext::tr("Pages"));
@@ -1118,12 +1099,11 @@ int PDFToolOCR::executeBatch(const PDFToolOptions& options, pdf::PDFOCRModelMana
         return ErrorFailedWriteToFile;
     }
 
-    std::vector<DocumentReport> reports;
-    bool hasFailure = false;
-    int index = 0;
+    // The outputs of the whole batch are planned, before the first file is processed
+    std::vector<pdf::PDFOCRDocumentRunner::FileTask> tasks;
+    tasks.reserve(size_t(files.size()));
     for (const QString& file : files)
     {
-        ++index;
         const QString baseName = outputDirectory.absoluteFilePath(QFileInfo(file).completeBaseName() + ocr.suffix);
         const QString outputFile = ocr.exportOnly ? QString() : baseName + QStringLiteral(".pdf");
 
@@ -1145,43 +1125,65 @@ int PDFToolOCR::executeBatch(const PDFToolOptions& options, pdf::PDFOCRModelMana
             exports.tsv = baseName + QStringLiteral(".") + pdf::PDFOCRStructuredExporter::getFileSuffix(pdf::PDFOCRStructuredExporter::Format::Tsv);
         }
 
-        DocumentReport report;
-        report.input = file;
+        tasks.push_back(createTask(options, file, outputFile, exports));
+    }
 
-        QStringList outputs = exports.getFiles();
-        if (!outputFile.isEmpty())
+    // Files, which are not processed: their outputs exist, or an output would overwrite a file
+    using OutputConflict = pdf::PDFOCRDocumentRunner::OutputConflict;
+    const std::vector<OutputConflict> conflicts = pdf::PDFOCRDocumentRunner::findOutputConflicts(tasks);
+    std::vector<std::optional<DocumentReport>> plannedReports(tasks.size());
+    bool hasConflict = false;
+    for (size_t i = 0; i < tasks.size(); ++i)
+    {
+        DocumentReport report;
+        report.input = tasks[i].inputFile;
+
+        // A skipped file writes nothing, so its existing output can be a file of the batch - the
+        // second run over a folder, which contains the outputs of the first one. An output shared by
+        // two files does not say, from which of them it was created.
+        const QStringList outputs = pdf::PDFOCRDocumentRunner::getOutputFiles(tasks[i]);
+        const bool isExisting = std::all_of(outputs.cbegin(), outputs.cend(), [](const QString& output) { return QFileInfo::exists(output); });
+        if (ocr.skipExisting && isExisting && conflicts[i].kind != OutputConflict::Kind::OverOutput)
         {
-            outputs.prepend(outputFile);
+            report.status = DocumentReport::Status::Skipped;
+            report.message = PDFToolTranslationContext::tr("The outputs already exist.");
+            plannedReports[i] = report;
+        }
+        else if (conflicts[i].kind != OutputConflict::Kind::None)
+        {
+            report.status = DocumentReport::Status::Failed;
+            report.message = conflicts[i].message;
+            plannedReports[i] = report;
+            hasConflict = true;
+        }
+    }
+
+    bool hasFailure = hasConflict;
+    for (size_t i = 0; i < tasks.size() && (!hasFailure || ocr.continueOnError); ++i)
+    {
+        if (plannedReports[i])
+        {
+            continue;
         }
 
         if (!ocr.quiet)
         {
-            PDFConsole::writeError(PDFToolTranslationContext::tr("File %1/%2: %3").arg(index).arg(files.size()).arg(QDir::toNativeSeparators(file)), options.outputCodec);
+            PDFConsole::writeError(PDFToolTranslationContext::tr("File %1/%2: %3").arg(i + 1).arg(tasks.size()).arg(QDir::toNativeSeparators(tasks[i].inputFile)), options.outputCodec);
         }
 
-        const bool overwritesSource = std::any_of(outputs.cbegin(), outputs.cend(), [&file](const QString& output) { return isSameFile(output, file); });
-        if (overwritesSource)
-        {
-            report.status = DocumentReport::Status::Failed;
-            report.message = PDFToolTranslationContext::tr("The output would overwrite the source file.");
-            hasFailure = true;
-        }
-        else if (ocr.skipExisting && std::all_of(outputs.cbegin(), outputs.cend(), [](const QString& output) { return QFileInfo::exists(output); }))
-        {
-            report.status = DocumentReport::Status::Skipped;
-            report.message = PDFToolTranslationContext::tr("The outputs already exist.");
-        }
-        else
-        {
-            processDocument(options, modelManager, file, outputFile, exports, false, &report);
-            hasFailure = hasFailure || report.status == DocumentReport::Status::Failed;
-        }
+        DocumentReport report;
+        processDocument(options, modelManager, tasks[i], false, &report);
+        hasFailure = hasFailure || report.status == DocumentReport::Status::Failed;
+        plannedReports[i] = report;
+    }
 
-        reports.push_back(report);
-
-        if (hasFailure && !ocr.continueOnError)
+    std::vector<DocumentReport> reports;
+    reports.reserve(plannedReports.size());
+    for (const std::optional<DocumentReport>& report : plannedReports)
+    {
+        if (report)
         {
-            break;
+            reports.push_back(*report);
         }
     }
 
@@ -1248,12 +1250,23 @@ int PDFToolOCR::executeBatch(const PDFToolOptions& options, pdf::PDFOCRModelMana
         summary += QChar(' ') + PDFToolTranslationContext::tr("%n file(s) were not processed because of the error (use '--continue-on-error').", nullptr, notProcessed);
     }
     formatter.writeText("summary", summary);
+    if (hasConflict)
+    {
+        formatter.writeText("conflicts", PDFToolTranslationContext::tr("The files, whose output would overwrite another file, were left out. Choose another directory by '--output-dir' or another suffix by '--suffix'. If the directory contains the outputs of a previous run, use '--skip-existing'."));
+    }
     formatter.endDocument();
 
     PDFConsole::writeText(formatter.getString(), options.outputCodec);
 
     // Any failed file is a failure of the batch, even with --continue-on-error
-    return hasFailure ? ExitFailure : ExitSuccess;
+    if (hasFailure)
+    {
+        return ExitFailure;
+    }
+
+    // A script must learn that the requested texts are not complete, as for a single document
+    const bool isTextRefused = std::any_of(reports.cbegin(), reports.cend(), [](const DocumentReport& report) { return report.isTextRefused; });
+    return isTextRefused ? ErrorPermissions : ExitSuccess;
 }
 
 // -------------------------------------------------------------------------

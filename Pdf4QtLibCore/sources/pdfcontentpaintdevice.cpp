@@ -25,6 +25,7 @@
 #include "pdfcontentpaintdevice.h"
 
 #include "pdfcontentfonts.h"
+#include "pdfimagedatareader.h"
 #include "pdfimagepagefactory.h"
 
 #include <QGlyphRun>
@@ -1726,6 +1727,12 @@ public:
     using Check = PDFContentPaintDeviceHelper::Check;
     using Properties = PDFContentPaintDeviceProperties;
 
+    explicit PDFContentPaintDeviceWriter(PDFContentSvgPurpose purpose) :
+        m_isPicture(purpose == PDFContentSvgPurpose::Picture)
+    {
+
+    }
+
     /// The kinds of the written elements
     enum class Kind
     {
@@ -1735,6 +1742,7 @@ public:
         Defs,           ///< defs
         Use,            ///< use
         Leaf,           ///< rect, circle, ellipse, line, polyline, polygon, path
+        Picture,        ///< image with the bytes of a raster picture (PDFContentSvgPurpose::Picture only)
         Text,           ///< text, textArea
         Tspan,          ///< tspan
         Break,          ///< tbreak
@@ -1775,6 +1783,7 @@ private:
     static const std::vector<const char*>& getGeometry(Kind kind);
 
     Action decide(QStringView name, const QXmlStreamAttributes& attributes, const Open& parent, Kind* kind);
+    bool readPicture(const QXmlStreamAttributes& attributes);
     bool checkEntities(const QXmlStreamReader& reader, const QByteArray& data) const;
     bool countStyleWork(quint64 steps);
     bool applyRules(const QString& type, const QString& id, QStringView classes, Properties* properties);
@@ -1785,6 +1794,7 @@ private:
     bool isOverLimit() const { return m_output.size() > PDFContentPaintDevice::MAXIMUM_WRITTEN_SIZE || m_styleWork > PDFContentPaintDevice::MAXIMUM_STYLE_WORK; }
 
     QByteArray m_output;
+    const bool m_isPicture;             ///< The bytes are drawn by a painter, not read into paths
     std::unique_ptr<QXmlStreamWriter> m_writer;
     PDFContentPaintDeviceStyleSheet m_sheet;
     std::vector<Open> m_open;
@@ -1798,7 +1808,11 @@ private:
     int m_strokedText = -1;             ///< The written text last counted in m_leftTextStrokes (a text is counted once)
     bool m_hasViewBox = false;          ///< The root got a viewBox written from four numbers
     bool m_hasPercentSize = false;      ///< The width or the height of the root is written in percent
-    int m_stoppedGradient = -1;         ///< The written gradient, which has its stop (gradients do not nest)
+    int m_stoppedGradient = -1;         ///< The written gradient, which has a stop (gradients do not nest)
+    int m_stopCount = 0;                ///< The stops of m_stoppedGradient
+    QString m_pictureAddress;           ///< The data URL of the image being written (readPicture)
+    qint64 m_picturePixels = 0;         ///< The pixels of the image being written
+    qint64 m_allPicturePixels = 0;      ///< The pixels of all images read so far
 
     // What the walks of Qt are computed from (computeWork), and the gradients: the slot of the identifier each one
     // refers to (xlink:href; -1) and the first gradient of each slot
@@ -1867,7 +1881,7 @@ const std::vector<const char*>& PDFContentPaintDeviceWriter::getGeometry(Kind ki
     static const std::vector<const char*> container = { };
     static const std::vector<const char*> use = { "x", "y" };
     static const std::vector<const char*> leaf = { "x", "y", "width", "height", "rx", "ry", "cx", "cy", "r", "x1", "y1", "x2", "y2" };
-    static const std::vector<const char*> text = { "x", "y", "width", "height" };
+    static const std::vector<const char*> box = { "x", "y", "width", "height" };
     static const std::vector<const char*> gradient = { "x1", "y1", "x2", "y2", "cx", "cy", "r", "fx", "fy", "fr", "gradientUnits", "gradientTransform",
                                                        "spreadMethod", "color", "color-opacity" };
     static const std::vector<const char*> solid = { "solid-color", "solid-opacity" };
@@ -1883,9 +1897,10 @@ const std::vector<const char*>& PDFContentPaintDeviceWriter::getGeometry(Kind ki
             return use;
         case Kind::Leaf:
             return leaf;
+        case Kind::Picture:
         case Kind::Text:
         case Kind::Tspan:
-            return text;
+            return box;
         case Kind::Gradient:
             return gradient;
         case Kind::Solid:
@@ -1941,11 +1956,17 @@ PDFContentPaintDeviceWriter::Action PDFContentPaintDeviceWriter::decide(QStringV
         return Action::Skip;
     }
 
-    // (a), (h): every picture, an address or a data URL - Qt never sees it
+    // (a), (h): every picture, an address or a data URL - Qt never sees it. For a painter a raster picture of a data
+    // URL, which was decoded here, is written; an image Qt accepts nowhere in this place is left out as Qt does it
     if (name == QLatin1String("image"))
     {
-        ++m_leftPictures;
-        return Action::Skip;
+        if (!m_isPicture)
+        {
+            ++m_leftPictures;
+            return Action::Skip;
+        }
+        *kind = Kind::Picture;
+        return isStructure(parent.kind) && readPicture(attributes) ? Action::Write : Action::Skip;
     }
 
     // (f), (h): the elements Qt draws into buffers or multiplies
@@ -1994,11 +2015,24 @@ PDFContentPaintDeviceWriter::Action PDFContentPaintDeviceWriter::decide(QStringV
         case Kind::Stop:
             // Only the FIRST stop of a gradient: the device paints a gradient by the color of its first stop (item
             // 5), and Qt adds every stop by a search and a copy of all the stops before it (parseStopNode,
-            // QGradient::setColorAt) - a gradient of n stops would cost n x n
-            isAccepted = parent.kind == Kind::Gradient && parent.element != m_stoppedGradient;
-            if (isAccepted)
+            // QGradient::setColorAt) - a gradient of n stops would cost n x n. A painter paints the whole gradient:
+            // its first MAXIMUM_GRADIENT_STOPS stops.
+            if (parent.kind == Kind::Gradient)
             {
-                m_stoppedGradient = parent.element;
+                if (parent.element != m_stoppedGradient)
+                {
+                    m_stoppedGradient = parent.element;
+                    m_stopCount = 0;
+                }
+                isAccepted = m_stopCount < (m_isPicture ? PDFContentPaintDevice::MAXIMUM_GRADIENT_STOPS : 1);
+                if (isAccepted)
+                {
+                    ++m_stopCount;
+                }
+                else if (m_isPicture)
+                {
+                    ++m_leftEffects;
+                }
             }
             break;
         default:
@@ -2009,6 +2043,60 @@ PDFContentPaintDeviceWriter::Action PDFContentPaintDeviceWriter::decide(QStringV
     // them as paths; left out silently
     *kind = elementKind;
     return isAccepted ? Action::Write : Action::Skip;
+}
+
+bool PDFContentPaintDeviceWriter::readPicture(const QXmlStreamAttributes& attributes)
+{
+    m_pictureAddress.clear();
+    m_picturePixels = 0;
+
+    // The address as Qt takes it (createImageNode): xlink:href, else href
+    QString address = attributes.value(QLatin1String("xlink:href")).toString().trimmed();
+    if (address.isEmpty())
+    {
+        address = attributes.value(QLatin1String("href")).toString().trimmed();
+    }
+    if (address.isEmpty())
+    {
+        return false;
+    }
+
+    // Everything else than a data URL is a file for Qt
+    const qsizetype comma = address.indexOf(u',');
+    if (!address.startsWith(QLatin1String("data:"), Qt::CaseInsensitive) || comma < 0)
+    {
+        ++m_leftPictures;
+        return false;
+    }
+
+    QByteArray data = QByteArray::fromPercentEncoding(QStringView(address).sliced(comma + 1).toLatin1());
+    if (QStringView(address).first(comma).trimmed().endsWith(QLatin1String(";base64"), Qt::CaseInsensitive))
+    {
+        data = QByteArray::fromBase64(data);
+    }
+
+    // The picture is decoded here first: Qt opens a FILE with the text of an address, whose data it cannot decode. A
+    // picture, which cannot be decoded, is left out silently (Qt draws nothing of it); an SVG inside of the SVG and
+    // pictures over the limit are counted.
+    QImage image;
+    QByteArray format;
+    const qint64 before = m_allPicturePixels;
+    switch (PDFImageDataReader::readRaster(data, { }, PDFContentPaintDevice::MAXIMUM_PICTURE_PIXELS - m_allPicturePixels, &image, &format, &m_allPicturePixels))
+    {
+        case PDFImageDataReader::RasterStatus::Read:
+            break;
+
+        case PDFImageDataReader::RasterStatus::Damaged:
+            return false;
+
+        case PDFImageDataReader::RasterStatus::NotAllowed:
+            ++m_leftPictures;
+            return false;
+    }
+
+    m_picturePixels = m_allPicturePixels - before;
+    m_pictureAddress = QStringLiteral("data:image/") + QString::fromLatin1(format) + QStringLiteral(";base64,") + QString::fromLatin1(data.toBase64());
+    return true;
 }
 
 bool PDFContentPaintDeviceWriter::checkEntities(const QXmlStreamReader& reader, const QByteArray& data) const
@@ -2284,6 +2372,11 @@ bool PDFContentPaintDeviceWriter::writeElement(QStringView name, Kind kind, cons
             geometry = Helper::ELLIPSE_ELEMENTS;
         }
     }
+    else if (kind == Kind::Picture)
+    {
+        written.append(QStringLiteral("xlink:href"), m_pictureAddress);
+        m_pictureAddress.clear();
+    }
 
     // The conditions of a child of a switch (QSvgSwitch::childToRender reads them at every draw of the switch, each
     // a list split at its commas): short ones as they are, their characters weighed; a child with a longer one is
@@ -2403,7 +2496,8 @@ bool PDFContentPaintDeviceWriter::writeElement(QStringView name, Kind kind, cons
     // permission of the font to be embedded could not be asked for it. A text and a textArea get stroke="none", which
     // overrides a stroke of a container or of a use around them; a tspan gets no stroke property at all. A text with a
     // stroke - its own, of a tspan in it, or of a container around it in the file (a stroke of a use is not known
-    // here: the use may come later) - is counted once.
+    // here: the use may come later) - is counted once. A painter draws the text into a page as Qt does it everywhere:
+    // the stroke stays.
     const int textElement = kind == Kind::Text ? int(m_elements.parents.size()) : (kind == Kind::Tspan ? parent.text : -1);
     open->hasStroke = kind != Kind::Defs && parent.hasStroke;
     if (kind != Kind::Defs && properties.has(Properties::Stroke))
@@ -2414,7 +2508,7 @@ bool PDFContentPaintDeviceWriter::writeElement(QStringView name, Kind kind, cons
             open->hasStroke = stroke != QLatin1String("none");
         }
     }
-    if (kind == Kind::Text || kind == Kind::Tspan)
+    if (!m_isPicture && (kind == Kind::Text || kind == Kind::Tspan))
     {
         if (open->hasStroke && textElement != m_strokedText)
         {
@@ -2455,6 +2549,7 @@ bool PDFContentPaintDeviceWriter::writeElement(QStringView name, Kind kind, cons
             break;
 
         case Kind::Leaf:
+        case Kind::Picture:
         case Kind::Text:
         case Kind::Tspan:
         {
@@ -2517,7 +2612,9 @@ bool PDFContentPaintDeviceWriter::writeElement(QStringView name, Kind kind, cons
     // for an empty one), laid out at every draw and at every computation of the bounds: it is weighed and counted as
     // one character
     const quint64 lineBreak = kind == Kind::Break ? PDFContentPaintDevice::CHARACTER_WEIGHT : 0;
-    m_elements.drawWeights.push_back(1 + geometry + conditions + fonts + lineBreak);
+    // A picture is drawn by its pixels; its bounds are its rectangle
+    const quint64 pixels = kind == Kind::Picture ? quint64(m_picturePixels) / PDFContentPaintDevice::PICTURE_PIXELS_PER_STEP : 0;
+    m_elements.drawWeights.push_back(1 + geometry + conditions + fonts + lineBreak + pixels);
     m_elements.boundsWeights.push_back((walk == Helper::Walk::Part ? fonts : PDFContentPaintDevice::STROKE_WEIGHT * (1 + geometry) + fonts) + lineBreak);
     m_elements.characters.push_back(kind == Kind::Break ? 1 : 0);
 
@@ -2753,7 +2850,7 @@ PDFContentSvgCheckResult PDFContentPaintDeviceWriter::write(const QByteArray& da
     return result;
 }
 
-PDFContentSvgCheckResult PDFContentPaintDevice::checkSvg(const QByteArray& data)
+PDFContentSvgCheckResult PDFContentPaintDevice::checkSvg(const QByteArray& data, PDFContentSvgPurpose purpose)
 {
     using Helper = PDFContentPaintDeviceHelper;
 
@@ -2776,8 +2873,21 @@ PDFContentSvgCheckResult PDFContentPaintDevice::checkSvg(const QByteArray& data)
     }
 
     // 2. The bytes Qt gets
-    PDFContentPaintDeviceWriter writer;
+    PDFContentPaintDeviceWriter writer(purpose);
     return writer.write(data);
+}
+
+bool PDFContentPaintDevice::loadSvg(QSvgRenderer* renderer, const QByteArray& data)
+{
+    const PDFContentSvgCheckResult check = checkSvg(data, PDFContentSvgPurpose::Picture);
+    if (check.data.isEmpty())
+    {
+        return false;
+    }
+
+    renderer->setOptions(QtSvg::Options(QtSvg::DisableSMILAnimations | QtSvg::DisableCSSAnimations));
+    renderer->setAnimationEnabled(false);
+    return renderer->load(check.data);
 }
 
 PDFContentVectorPicturePointer PDFContentPaintDevice::readSvg(const QByteArray& data, const QString& fileName, QString* errorText)

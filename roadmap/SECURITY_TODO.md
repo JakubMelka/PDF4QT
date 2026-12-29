@@ -219,6 +219,7 @@ Reviewed as a whole after the removal of the old applications (2026-12-27). The 
 - **Where:** `PDFDocumentBuilder::removeAnnotation` (`pdfdocumentbuilder.cpp`): the delete of annotations of the old Editor and of the annotation operations of the new application, and the old commands of Remove External Links (`PDFDocumentLinkOperations::removeExternalLinkAnnotations`, PdfTool `remove-external-links`, the Editor); found by package 2B of phase 2, read from the code.
 - **Attack:** an annotation of a hostile file has `/Popup` pointing at the catalog or at a page. The removal of the annotation replaces the object of `/Popup` by a null object without looking at it: the document loses its catalog or a page, the next reading or writing fails. The same function reads `/Annots` by `readReferenceArray`, which gives nothing for an array with one direct item: the array is not rewritten, the removed annotation stays listed as a null reference.
 - **Fix:** follow `/Popup` only to a dictionary of `/Subtype /Popup`, never to a page; rewrite `/Annots` item by item (the tools of phase 2 do it: `PDFDocumentLinkOperations::removeLinks`, `PDFDocumentSanitizer::removeAnnotations`).
+- **Status:** fixed 2026-12-27 (phase 3, security batch 1): `PDFDocumentBuilder::removeAnnotation` follows `/Popup` only to a popup annotation, which belongs to the removed one, never removes a page or the catalog, and rewrites `/Annots` item by item; an annotation with a wrong `/Type` is still removed. Tests `removedAnnotationKeepsForeignPopup`, `removedAnnotationOfDirectItems`, `removedAnnotationOfWrongType` (`UnitTestsDocumentReferences`).
 
 ### 31. The permissions of a revision 2 security handler are read by the table of revision 3
 
@@ -498,6 +499,7 @@ Reviewed as a whole after the removal of the old applications (2026-12-27). The 
 - **Fix:** `setObject` refuses a reference outside of the storage (an exception of the library, as a missing object gives elsewhere), and the callers, which take a reference from a document, are walked once.
 - **Seen again (2026-12-27, review of this list):** references out of a document do reach `setObject` unchecked. (a) `PDFDocumentBuilder::build` merges the new information into the object named by `/Info` of the trailer, so with `/Info 500000 0 R` and a small table the first edit of any kind writes behind the storage; a damaged file, whose information object is missing and has a higher number than every object that was read, does the same. (b) The Properties dialog writes the same object. (c) The removal of an annotation follows `/Popup` (item 30), also in PdfTool `remove-external-links`. Now high, the fix is small.
 - **Status:** open.
+- **Status:** fixed 2026-12-27 (phase 3, security batch 1): `setObject` refuses a number outside of the object list and another generation of an existing object (it returns `false`); `/Info`, `/Metadata` and `/ParentTree`, which lead nowhere or to an object of another kind, get a new object. Tests `setObjectOfForeignReference`, `documentInformation`, `metadataOfForeignReference`, `parentTreeOfMissingReference` (`UnitTestsDocumentReferences`), `dataInfoOfForeignReference` (`UnitTestsAppDocumentProperties`).
 
 ### 71. A number tree read only in part is written back whole by three tools
 
@@ -526,6 +528,7 @@ Reviewed as a whole after the removal of the old applications (2026-12-27). The 
 - **Attack:** a document names `/Resources 900 0 R` (or an annotation, an action, a destination) with 900 beyond its cross-reference table; the viewer treats it as absent. After any tool adds objects and saves, object 900 exists and the old reference means the new object: content of the document starts using an object it never named (a wrong rendering, or a dictionary of one kind read as another one).
 - **Fix:** when a document is opened for a change (the builder is made), find the largest object number named by any reference and start the storage of the builder behind it, or turn the dangling references into null once.
 - **Status:** open.
+- **Status:** fixed 2026-12-27 (phase 3, security batch 1): the reader reserves the numbers of the dangling references (`PDFObjectUtils::reserveDanglingReferences`) and no new object gets them, also after the optimizer and the merger. Tests `newObjectsAvoidDanglingReferences`, `shrinkedStorageAvoidsDanglingReferences`. Remains (low): the cross-reference stream of an incremental update gets the number behind the last object, which a dangling reference may name.
 
 ### 75. A soft mask with less data than its declared size is read behind its buffer
 
@@ -585,6 +588,7 @@ Reviewed as a whole after the removal of the old applications (2026-12-27). The 
 - **Added 2026-12-02 (review R16 of stage E3):** the check pass as first written did not bound what the renderer does (identifiers by `xml:id`, markers, pattern fills, off-screen buffers of opacity groups / masks / filters, text, pictures of data URLs) and is being reworked; the old element must take the reworked pass (the one `pdfcontentpaintdevice.h` describes after the fixes of stage E3), not the first one.
 - **Added 2026-12-26 (check before the removal of the old applications):** the item does not end with the old editor. The new tools Sign by Hand and Sign with Certificate give an SVG file of the user to the same element; their own check (`isSvgSafe` in `Pdf4QtLibCore/sources/pdfpagedrawing.cpp`) limits the size to 4 MB, refuses a DTD and an `href` to a file, but lets every `data:` address and an `<?xml-stylesheet?>` instruction through and does not bound `<use>`. Read in the code, not exercised. The fix is the shared check pass of the new Edit Content tool.
 - **Status:** open (recorded 2026-12-02; the new tool Edit Content checks the bytes itself in stage E3).
+- **Status:** fixed 2026-12-27 (phase 3, security batch 1): the signing tools draw only the bytes written by `PDFContentPaintDevice::checkSvg` for the purpose `Picture` (`loadSvg`). Tests `svgReadsNoFile`, `svgKeepsPictures` (`UnitTestsDocumentToolSignByHand`), `svgForPainterReadsNoFile`, `svgForPainterBounds` (`UnitTestsContentImages`).
 
 ### 83. Qt's SVG image plugin is deployed: every reader of an image file of the user renders an SVG unchecked
 
@@ -594,6 +598,7 @@ Reviewed as a whole after the removal of the old applications (2026-12-27). The 
 - **Added 2026-12-03 (fix FX20 of stage E3 of Edit Content, read in the Qt 6.11.2 sources, not exercised):** `QMimeData::imageData()` is one more way to the plugin. `QInternalMimeData::retrieveData("application/x-qt-image", QImage)` takes the bytes the platform gives for that name and decodes them by content (`QImage::fromData` without a format); on Windows a clipboard or OLE format registered under the name `application/x-qt-image` gives raw bytes (`QLastResortMimes` is asked before `QWindowsMimeImage`), on xcb and Wayland a target of that name does - so an object that lists no `image/...` format can still make Qt render an SVG. Edit Content reads such bytes itself (`QMimeData::data`, then `isSvg`); every other caller of `imageData()` / `hasImage()` on a foreign clipboard or drop object in the application is to be checked with this item.
 - **Seen again (2026-12-27, review of this list):** the document itself reaches such a reader too: `pdfxfaengine.cpp` (about line 11989) gives the bytes of an `<image>` of an XFA form to a `QImageReader`, which finds the format by the content. A page view of a hostile document is therefore enough, no file has to be picked by the user. Now high. That Qt loads a file or a network path out of an SVG was not exercised here.
 - **Status:** open (recorded 2026-12-02; owner 2026-12-02: stays for phase 3, not fixed out of order).
+- **Status:** fixed 2026-12-27 (phase 3, security batch 1): pictures from outside of the application are read only by `PDFImageDataReader`: raster formats only in an XFA form, an SVG of the user only through `checkSvg`, also from the clipboard. A run had shown that an XFA form made Qt read a local file. The plugin `imageformats/qsvg` is still shipped, SVG files as pages need it. Tests `xfaImageReadsNoFile`, `xfaImageFormats` (`UnitTestsFormFields`), `imageReaderReadsNoFile` (`UnitTestsContentImages`), `loaderSvgReadsNoFile`, `clipboardSvgReadsNoFile`, `previewsOfSvgReadNoFile` (`UnitTestsAppToolInputs`). The rich text of XFA is item 135.
 
 ### 84. An optimized or replaced image keeps the keys of an external file (`/F`, `/FFilter`, `/FDecodeParms`)
 
@@ -681,6 +686,7 @@ Reviewed as a whole after the removal of the old applications (2026-12-27). The 
 - **Fix:** the gate of the dialog in `processFile` before the recognition: `CopyContent` for every output that carries text (exports, project), and the fact "unencrypted output of an encrypted input" in the report; a test with a document without the permission for each output.
 - **Status:** open (recorded 2026-12-16). The new application builds its own path (the tool without a review of the assistant and the new batch) with the gate from the start.
 - **Addition (2026-12-17, package APPLY of stage O2):** the writer of the text layer puts recognized words into its messages: `Pdf4QtLibCore/sources/pdfocrtextlayerwriter.cpp` lines 380 and 487 (a word in a warning), 394 (the first 20 characters of a vertical line) and 1557 (a word in the error of a page). The old Editor shows them without a check of `CopyContent` (`Pdf4QtLibGui/pdfocrdocumentdialog.cpp` 5246, the batch dialog `pdfocrbatchdialog.cpp` 827), and `PdfTool ocr` prints them. The leak is a word per message, not the whole text. The new tool filters these notes by the permission (`addWriterNotes` in `pdfdocumenttool_ocr.cpp`). Fix with the item: the messages name the page and the position, never the text, or the callers drop them without the permission.
+- **Status:** fixed 2026-12-27 (phase 3, security batch 1): for PdfTool `PDFOCRDocumentRunner::processFile` asks for the permission to copy the content or for the owner password; without it no export and no project is written, the PDF with the text layer is, and no message quotes the text. The exit code is 9. The old Editor is gone, the application had the gate. Tests `runnerTextNeedsCopyPermission`, `runnerWritesTheDocumentWithoutItsText`, `runnerMessagesQuoteNoText` (`UnitTestsOCRBatch`), `PdfToolOcrSmoke`.
 
 ### 96. An OCR batch can overwrite one of its own input files
 
@@ -689,6 +695,7 @@ Reviewed as a whole after the removal of the old applications (2026-12-27). The 
 - **Fix:** before the first file is processed, refuse a batch whose outputs collide with any of its inputs or with each other; a test for both cases.
 - **Status:** open (recorded 2026-12-16). The new batch of the application (`convert.ocr-batch`) is built with the check from the start.
 - **Addition (2026-12-21, joint stage O5 + O6 + O8 of Recognize Text):** what the new batch (`PDFOCRBatchJob`, `PDFOCRBatchPlanner`, `PDFOCRBatchCommit` in `Pdf4QtLibCore/sources`) does. The plan refuses a batch in which an output is an input or two outputs meet; the identity of a file is a key made by `std::filesystem::weakly_canonical` (it resolves junctions, which `QFileInfo::canonicalFilePath` does not on Windows) with the case folded. The same comparison runs again when each file starts and right before its outputs are renamed onto their names, so a folder that became a link to the input folder during the batch fails that file instead of replacing the original. An output name that is a symbolic link or a junction is refused. The outputs are written under temporary names and put in place by a rename that never replaces and never copies (`PDFFileRename`, item 110). For item 95: a file without `CopyContent` gets only the PDF with the text layer (the copy keeps the encryption and the permissions of the input), no export and no text. Open in the new batch: hard links are invisible to any key; where the case folding of the key and of the file system differ (NTFS compares by its own table), two outputs that do not exist yet may get two keys although the system treats them as one name (a suspicion of the review, not followed). `PdfTool ocr` and the batch dialog of the old Editor are unchanged: `PDFOCRDocumentRunner` (`pdfocrdocumentrunner.cpp` about line 919) keeps its own planning, so items 95 and 96 stay open for them.
+- **Status:** fixed 2026-12-27 (phase 3, security batch 1): `PDFOCRDocumentRunner::findOutputConflicts` plans the outputs of the whole batch before the first file; a file whose output is an input or an output of another file is left out and the exit code is 1. Remains: hard links, a folder which becomes a link during the batch. Tests `runnerOutputConflicts`, `runnerOutputConflictsOfLinks`, `PdfToolOcrSmoke`.
 
 ### 97. The settings of an OCR project file are adopted without the check of their bounds
 
@@ -886,6 +893,7 @@ Reviewed as a whole after the removal of the old applications (2026-12-27). The 
 - **Fix:** compare the numbers listed in the stream with the numbers of the dangling references, and keep the stream only when they meet; the reading of damaged files that unpacks object streams would make the whole safeguard needless. A test that searches the unpacked streams of the output for the deleted text.
 - **Seen again (2026-12-27, review of this list):** more functions than the item names write by `createWholeFileDocument` without removing the unreachable objects first: Remove Pages and Manage Pages of an unsigned document, Optimize Images, the change of the encryption. The comments, the values of the fields and the page dictionaries of the removed pages can stay readable, when a reference anywhere in the document leads nowhere. How common it is was not measured. Now high, the fix is small.
 - **Status:** open (recorded 2026-12-25).
+- **Status:** fixed 2026-12-27 (phase 3, security batch 1): an object stream stays only in a restored damaged file, and only when it lists an object, which was never read; an object removed by the user keeps nothing. Tests `deletedCommentIsNotWritten`, `damagedFileKeepsUnreadObjects`, `unfoundObjectKeepsObjectStream` (`UnitTestsDocumentReferences`). Remains: such a kept stream may hold an old copy of a deleted object.
 
 ### 123. The old transparency renderer ends the process by an integer division by zero
 
@@ -914,6 +922,7 @@ Reviewed as a whole after the removal of the old applications (2026-12-27). The 
 - **Effect:** none is needed: the attribute is valid XFA. The first page area with it reads the last element of an empty vector (undefined behavior, in practice the end of the application at the opening).
 - **Fix:** the negation, the condition compared with the XFA specification for both values of the attribute, a test with such a form.
 - **Status:** open (recorded 2026-12-27). Medium to high (an ordinary form can do it).
+- **Status:** fixed 2026-12-27 (phase 3, security batch 1): the condition is negated and applied to the later odd areas too. Test `xfaTwoSided` (`UnitTestsFormFields`).
 
 ### 127. A negative length of an inline image makes the content processor repeat it without an end
 
@@ -950,6 +959,7 @@ Reviewed as a whole after the removal of the old applications (2026-12-27). The 
 - **Attack:** a user deletes a comment, saves the document under a new name and gives it away; the text of the comment, whose object came from an object stream, can still be read in the unpacked stream. The path from *Save As* to this function was not followed to the end. An incremental save keeps the old revision by design.
 - **Fix:** a whole write leaves out the object streams and the cross-reference streams of the read file; a test searches the unpacked output. The behavior has to be decided by the owner; signed documents are written incrementally and must not change.
 - **Status:** open (recorded 2026-12-27). Medium, the decision is open.
+- **Status:** fixed 2026-12-27 (phase 3, security batch 1): (owner: the deleted objects are left out of a whole write) one rule for every whole write, `PDFObjectUtils::getLeftOutObjects`: the containers of the read file and the objects only the removed annotations used stay out; the next incremental update does not bring them back; it holds also after the object list was shortened (Optimize Structure). Tests `deletedCommentIsNotWritten`, `deletedCommentIsNotWrittenAfterShrinking`, `removedPageIsNotWritten`, `incrementalUpdateBringsNothingBack` (`UnitTestsDocumentReferences`), `savedFileWithoutObjectStreamsIsNoChange` (`UnitTestsSignatureBuilder`). The appearance of an edited text box is item 136. Remains (low): an unused object of the file keeps what it names, so an old copy of an annotation in it keeps the deleted appearance; Optimize Structure removes the unused objects.
 
 ### 132. MCP: the folder of `save_files` is checked less than the path of `save_file`
 
@@ -964,6 +974,7 @@ Reviewed as a whole after the removal of the old applications (2026-12-27). The 
 - **Attack:** `PdfTool ocr a.pdf --export-only --save-project a.pdf` replaces the document by the project without a question. The user has to name the file himself.
 - **Fix:** the project belongs to the same check; with item 96 as one plan of all outputs.
 - **Status:** open (recorded 2026-12-27). Low.
+- **Status:** fixed 2026-12-27 (phase 3, security batch 1): the project, the exports and the document of one run are compared with the source, the read project, the word lists and each other. Tests `runnerOutputConflicts`, `runnerKeepsItsInputs` (`UnitTestsOCRBatch`), `PdfToolOcrSmoke`.
 
 ### 134. The structure of a form XObject is looked up by the wrong key
 
@@ -972,3 +983,39 @@ Reviewed as a whole after the removal of the old applications (2026-12-27). The 
 - **Fix:** `/StructParents` for the content of a form, no key when it is missing. The first file belongs to the shared code of [transparency-renderer-speed.md](transparency-renderer-speed.md).
 - **Status:** open (recorded 2026-12-27). Low (a defect rather than a weakness).
 - **Status:** waits for the new transparency renderer (owner 2026-12-27): the fix is in files which that task changes ([transparency-renderer-speed.md](transparency-renderer-speed.md)).
+
+### 135. The rich text of an XFA form makes Qt read files
+
+- **Where:** `pdfxfaengine.cpp`, drawing of a text field and of `<exData contentType="text/html">`: the text of the document goes to a `QTextDocument`. Found during the fix of item 83.
+- **Attack:** the form names a file in `<img src>`, `background-image`, `<link>` or `@import`; Qt opens it as soon as the document is shown (exercised with a file of a temporary folder). By the sources of Qt a network path goes the same way and gives the credentials of the user to its server (not exercised).
+- **Fix:** the document of the rich text loads no resource and its pictures are removed before the layout: an empty `loadResource` alone is not enough, `QTextImageHandler` opens the file by its name when it got nothing.
+- **Status:** fixed 2026-12-27 (phase 3, security batch 1): `PDFXFARichTextDocument`. Test `xfaRichTextReadsNoFile` (`UnitTestsFormFields`).
+
+### 136. The old appearance of an edited text annotation stays in the file
+
+- **Where:** `PDFDocumentBuilder::updateAnnotationAppearanceStreams` replaces the appearance; the old form stays as an unused object, also in a file written whole. Found during the fix of item 131.
+- **Attack:** the user corrects a text box, which contained something private, saves the file and sends it; the old text is still in there.
+- **Fix:** the old appearance is remembered as a released object (`PDFObjectStorage::addReleasedObject`), a whole write leaves it out, when nothing else uses it.
+- **Status:** open (recorded 2026-12-27). Medium.
+
+### 137. The removal of links leaves the objects of the removed annotations
+
+- **Where:** the removal of links and annotations by the tools (`removeLinks`) does not remember the objects of the annotations (`PDFObjectUtils::releaseAnnotationObjects`); Sanitize removes the unused objects itself. Found during the fix of item 131.
+- **Attack:** the appearance and the action of a removed link stay in the file as unused objects.
+- **Fix:** the tools call `releaseAnnotationObjects` before they remove an annotation, also for a direct item of `/Annots`, and release an indirect `/Annots` array, which the page no longer uses.
+- **Status:** open (recorded 2026-12-27). Low.
+
+### 138. Changes of a document with a direct catalog are lost without a message
+
+- **Where:** `PDFDocumentBuilder::getCatalogReference` and its callers: a damaged document, whose trailer has the catalog directly in `/Root` instead of a reference (ISO 32000-2, Table 15, requires a reference). Found during the fix of item 70.
+- **Effect:** no attack: the document opens, but a change of its catalog is not saved and nothing says so.
+- **Fix:** the reader or the builder gives such a catalog an object of its own.
+- **Status:** open (recorded 2026-12-27). Low (a defect rather than a weakness).
+
+### 139. An XFA form shows a page with the page area of the next page
+
+- **Where:** `PDFXFALayoutEngine` in `pdfxfaengine.cpp`: `Layout::pageIndex` counts from 1, but it is used as an index into `m_pages`, which counts from 0. Found during the fix of item 126 (exercised).
+- **Effect:** not an attack but a wrong result: the size and the background of a different first page are never seen, the sides of a two-sided form are swapped.
+- **Fix:** the index of the page area is kept apart from the number of the page (a page with more content areas needs more than a subtraction).
+- **Status:** open (recorded 2026-12-27). Low as a weakness; a visible defect.
+- **Status:** fixed 2026-12-29 (phase 3, security batch 1; owner: fix it): a layout keeps the index of its content area, the content areas of one page are shown on one page. Tests `xfaTwoSided`, `xfaFirstPageArea`, `xfaContentAreas`, `xfaContentBehindLastPage` (`UnitTestsFormFields`); the XFA forms at hand (one page area) look the same as before.

@@ -403,6 +403,10 @@ PDFOperationResult PDFDocumentWriter::write(QIODevice* device, const PDFDocument
         return tr("Writing of encrypted documents is not supported.");
     }
 
+    // Every object is written as an object of its own: the object streams of the file, which was read,
+    // would only carry the old copies, also of the objects deleted meanwhile
+    const std::vector<bool> isLeftOut = PDFObjectUtils::getLeftOutObjects(storage);
+
     // Write header: the version the encryption needs (B98, R5-16 - never lowered, never raised to
     // 2.0; below 2.0 an encryption of V 5 declares the extension /ADBE in the catalog)
     PDFVersion version = document->getInfo()->version.isValid() ? document->getInfo()->version : PDFVersion::getFallback();
@@ -447,7 +451,7 @@ PDFOperationResult PDFDocumentWriter::write(QIODevice* device, const PDFDocument
     for (size_t i = 0; i < objectCount; ++i)
     {
         const PDFObjectStorage::Entry& entry = objects[i];
-        if (entry.object.isNull())
+        if (entry.object.isNull() || (!isLeftOut.empty() && isLeftOut[i]))
         {
             continue;
         }
@@ -498,7 +502,8 @@ PDFOperationResult PDFDocumentWriter::write(QIODevice* device, const PDFDocument
         }
 
         PDFInteger offset = offsets[i];
-        if (offset == -1)
+        const bool isFree = offset == -1;
+        if (isFree)
         {
             offset = 0;
         }
@@ -510,7 +515,7 @@ PDFOperationResult PDFDocumentWriter::write(QIODevice* device, const PDFDocument
         device->write(" ");
         device->write(generationString.toLatin1());
         device->write(" ");
-        device->write(entry.object.isNull() ? "f" : "n");
+        device->write(isFree ? "f" : "n");
         writeCRLF(device);
     }
 
@@ -731,6 +736,9 @@ PDFOperationResult PDFDocumentWriter::writeIncrementalUpdate(QIODevice* device, 
     // Only the objects, which differ from the original document, are written.
     // A removed object is written as null, because a free entry in the update
     // would be overridden by the older occupied entry of the original document.
+    // An object, which a whole write has left out of the original data, is not brought back: the
+    // document in the memory still has it (saved whole, then signed).
+    std::optional<std::vector<bool>> isLeftOut;
     std::vector<size_t> changedObjects;
     for (size_t i = 1; i < objects.size(); ++i)
     {
@@ -751,6 +759,17 @@ PDFOperationResult PDFDocumentWriter::writeIncrementalUpdate(QIODevice* device, 
 
         if (isNewObject ? !objects[i].object.isNull() : objects[i] != originalObjects[i])
         {
+            if (!objects[i].object.isNull() && (isNewObject || originalObjects[i].object.isNull()))
+            {
+                if (!isLeftOut)
+                {
+                    isLeftOut = PDFObjectUtils::getLeftOutObjects(storage);
+                }
+                if (!isLeftOut->empty() && (*isLeftOut)[i])
+                {
+                    continue;
+                }
+            }
             changedObjects.push_back(i);
         }
     }

@@ -47,6 +47,7 @@
 #include "pdfdocumenttool_merge.h"
 #include "pdfdocumenttoolregistry.h"
 #include "pdffluentwidgets.h"
+#include "pdfimagedatareader.h"
 #include "pdfpagesizepresets.h"
 #include "pdfstylepainter.h"
 #include "pdfthemefonts.h"
@@ -55,9 +56,7 @@
 #include "pdfthreadannotations.h"
 
 #include <QAction>
-#include <QBuffer>
 #include <QButtonGroup>
-#include <QClipboard>
 #include <QCollator>
 #include <QDir>
 #include <QDropEvent>
@@ -112,10 +111,8 @@ public:
         {
             return;
         }
-        QBuffer buffer;
-        buffer.setData(data);
-        buffer.open(QIODevice::ReadOnly);
-        QImageReader reader(&buffer, format);
+        PDFImageDataReader dataReader(data, format);
+        QImageReader& reader = dataReader.getReader();
         reader.setAutoTransform(true);
         const QSize size = reader.size();
         if (size.isValid() && qMax(size.width(), size.height()) > DECODED_SIDE)
@@ -1463,8 +1460,7 @@ void PDFAppImagesToPdfToolGUI::pasteImage()
         return;
     }
 
-    const QClipboard* clipboard = QGuiApplication::clipboard();
-    const QImage image = clipboard ? clipboard->image() : QImage();
+    const QImage image = PDFAppToolInputList::getClipboardImage();
     if (image.isNull())
     {
         if (getHost())
@@ -2254,10 +2250,8 @@ QImage PDFAppImagesToPdfToolGUI::getPreviewImage(const PDFAppToolInput& input)
     QImage image;
     if (!input.imageData.isEmpty())
     {
-        QByteArray bytes = input.imageData;
-        QBuffer buffer(&bytes);
-        buffer.open(QBuffer::ReadOnly);
-        QImageReader reader(&buffer, input.imageFormat);
+        PDFImageDataReader dataReader(input.imageData, input.imageFormat);
+        QImageReader& reader = dataReader.getReader();
         reader.setAutoTransform(true);
         const QSize size = reader.size();
         if (size.isValid() && qMax(size.width(), size.height()) > MAXIMUM_PREVIEW_SIDE)

@@ -47,6 +47,7 @@
 #include "pdfocrbatchcommit.h"
 #include "pdfocrbatchjob.h"
 #include "pdfocrbatchplanner.h"
+#include "pdfocrdocumentrunner.h"
 #include "pdfocrengine.h"
 #include "pdfocrenvironment.h"
 #include "pdfocrexportjob.h"
@@ -64,6 +65,7 @@
 #include <QJsonObject>
 #include <QMutex>
 #include <QPointer>
+#include <QSaveFile>
 #include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -228,6 +230,15 @@ private slots:
     void headlessStartAfterAbandon();
     void outputNamesWithoutBidirectionalControls();
 
+    // The runner of the command line (SECURITY_TODO 95, 96, 133)
+    void runnerTextNeedsCopyPermission_data();
+    void runnerTextNeedsCopyPermission();
+    void runnerWritesTheDocumentWithoutItsText();
+    void runnerMessagesQuoteNoText();
+    void runnerOutputConflicts();
+    void runnerOutputConflictsOfLinks();
+    void runnerKeepsItsInputs();
+
 private:
     /// The time limit of a wait, scaled by PDF4QT_TEST_TIMEOUT_FACTOR
     static int timeout(int milliseconds = 30000);
@@ -284,6 +295,12 @@ private:
 
     /// Removes a link (a junction of Windows is removed as a folder) without touching its target
     static bool removeLink(const QString& link);
+
+    /// A task of the runner of the command line with the configuration of the rows
+    static PDFOCRDocumentRunner::FileTask createRunnerTask(const QString& inputFile);
+
+    /// The kinds of PDFOCRDocumentRunner::findOutputConflicts; an item with a conflict must have its message
+    static std::vector<PDFOCRDocumentRunner::OutputConflict::Kind> getConflictKinds(const std::vector<PDFOCRDocumentRunner::FileTask>& tasks);
 
     static QByteArray readBytes(const QString& fileName);
     static bool writeBytes(const QString& fileName, const QByteArray& data);
@@ -3657,6 +3674,339 @@ void OCRBatchTest::outputNamesWithoutBidirectionalControls()
     PDFOCRBatchPlan plan;
     QVERIFY(makePlan(job, settings, &plan));
     QCOMPARE(plan.block, PDFOCRBatchBlock::OutputsCollide);
+}
+
+// -------------------------------------------------------------------------
+// The runner of the command line (SECURITY_TODO 95, 96, 133)
+// -------------------------------------------------------------------------
+
+PDFOCRDocumentRunner::FileTask OCRBatchTest::createRunnerTask(const QString& inputFile)
+{
+    PDFOCRDocumentRunner::FileTask task;
+    task.inputFile = inputFile;
+    task.configure = [](const PDFOCRProject*, PDFOCRConfiguration* configuration)
+    {
+        *configuration = createConfiguration();
+        return QString();
+    };
+    return task;
+}
+
+std::vector<PDFOCRDocumentRunner::OutputConflict::Kind> OCRBatchTest::getConflictKinds(const std::vector<PDFOCRDocumentRunner::FileTask>& tasks)
+{
+    std::vector<PDFOCRDocumentRunner::OutputConflict::Kind> kinds;
+    for (const PDFOCRDocumentRunner::OutputConflict& conflict : PDFOCRDocumentRunner::findOutputConflicts(tasks))
+    {
+        if (conflict.message.isEmpty() != (conflict.kind == PDFOCRDocumentRunner::OutputConflict::Kind::None))
+        {
+            QTest::qFail("A conflict without its message, or a message without a conflict", __FILE__, __LINE__);
+        }
+        kinds.push_back(conflict.kind);
+    }
+    return kinds;
+}
+
+void OCRBatchTest::runnerTextNeedsCopyPermission_data()
+{
+    QTest::addColumn<QString>("extension");
+    QTest::newRow("text") << QStringLiteral("txt");
+    QTest::newRow("hocr") << QStringLiteral("hocr");
+    QTest::newRow("alto") << QStringLiteral("xml");
+    QTest::newRow("tsv") << QStringLiteral("tsv");
+    QTest::newRow("project") << QStringLiteral("pdf4qt-ocr");
+}
+
+void OCRBatchTest::runnerTextNeedsCopyPermission()
+{
+    // ISO 32000-2, Table 22, bit 5: "Copy or otherwise extract text and graphics from the document". Each output that
+    // carries the text needs it; 7.6.4.1: a document opened by the owner password has no restriction. The document
+    // opens without a password, so the reader alone never asks for the one of the owner.
+    using FileResult = PDFOCRDocumentRunner::FileResult;
+    QFETCH(QString, extension);
+    const uint32_t noCopy = 0xFFFFFFFCu & ~uint32_t(PDFSecurityHandler::Permission::CopyContent);
+    const QString folder = createFolder(QStringLiteral("runner-copy-") + extension);
+    const QString locked = folder + QStringLiteral("/locked.pdf");
+    const QString open = folder + QStringLiteral("/open.pdf");
+    QVERIFY(writeEncrypted(*createDocument(1), locked, QString(), noCopy));
+    QVERIFY(writeDocument(*createDocument(1), open));
+
+    const QString output = folder + QStringLiteral("/text.") + extension;
+    auto run = [&](const QString& input, const QString& password)
+    {
+        PDFOCRDocumentRunner::FileTask task = createRunnerTask(input);
+        task.password = password;
+        QString& name = extension == QLatin1String("txt") ? task.exportText :
+                        extension == QLatin1String("hocr") ? task.exportHocr :
+                        extension == QLatin1String("xml") ? task.exportAlto :
+                        extension == QLatin1String("tsv") ? task.exportTsv : task.saveProjectFile;
+        name = output;
+        return PDFOCRDocumentRunner::processFile(task, PDFOCRDocumentRunner::Settings(), nullptr, nullptr);
+    };
+
+    // Refused before the recognition; a wrong password gives nothing
+    for (const QString& password : { QString(), QStringLiteral("wrong") })
+    {
+        m_entered = 0;
+        const FileResult refused = run(locked, password);
+        QCOMPARE(refused.status, FileResult::Status::Skipped);
+        QCOMPARE(refused.stage, FileResult::Stage::Permissions);
+        QVERIFY(refused.isTextRefused);
+        QVERIFY(!refused.message.isEmpty());
+        QCOMPARE(m_entered.load(), 0);
+        QVERIFY(!QFileInfo::exists(output));
+    }
+
+    // The owner gets the text, and is told that it is not encrypted any more
+    const FileResult owner = run(locked, QStringLiteral("owner"));
+    QVERIFY2(owner.status == FileResult::Status::Success, qPrintable(owner.message));
+    QCOMPARE(owner.stage, FileResult::Stage::None);
+    QVERIFY(!owner.isTextRefused);
+    QVERIFY2(owner.message.contains(QStringLiteral("encrypted")), qPrintable(owner.message));
+    QVERIFY(readBytes(output).contains("recognized"));
+    QVERIFY(QFile::remove(output));
+
+    // A document without encryption as before
+    const FileResult plain = run(open, QString());
+    QVERIFY2(plain.status == FileResult::Status::Success, qPrintable(plain.message));
+    QVERIFY2(plain.message.isEmpty(), qPrintable(plain.message));
+    QVERIFY(readBytes(output).contains("recognized"));
+}
+
+void OCRBatchTest::runnerWritesTheDocumentWithoutItsText()
+{
+    // The rule of the application (headlessGatesOfTheOutputs): the copy with the text layer keeps the encryption and
+    // the permissions, so it is written; the export and the project are left out, and the result says it
+    using FileResult = PDFOCRDocumentRunner::FileResult;
+    const uint32_t noCopy = 0xFFFFFFFCu & ~uint32_t(PDFSecurityHandler::Permission::CopyContent);
+    const QString folder = createFolder(QStringLiteral("runner-document"));
+    const QString input = folder + QStringLiteral("/locked.pdf");
+    QVERIFY(writeEncrypted(*createDocument(1), input, QString(), noCopy));
+
+    PDFOCRDocumentRunner::FileTask task = createRunnerTask(input);
+    task.outputFile = folder + QStringLiteral("/locked_ocr.pdf");
+    task.exportText = folder + QStringLiteral("/locked_ocr.txt");
+    task.saveProjectFile = folder + QStringLiteral("/locked.pdf4qt-ocr");
+    FileResult result = PDFOCRDocumentRunner::processFile(task, PDFOCRDocumentRunner::Settings(), nullptr, nullptr);
+    QVERIFY2(result.status == FileResult::Status::Success, qPrintable(result.message));
+    QCOMPARE(result.stage, FileResult::Stage::Permissions);
+    QVERIFY(result.isTextRefused);
+    QVERIFY(!result.message.isEmpty());
+    QVERIFY(!QFileInfo::exists(task.exportText));
+    QVERIFY(!QFileInfo::exists(task.saveProjectFile));
+
+    const PDFDocumentPointer source = readDocument(input);
+    const PDFDocumentPointer written = readDocument(task.outputFile);
+    QVERIFY(source && written);
+    QVERIFY(PDFDocumentWriter::hasSameEncryption(written.data(), source.data()));
+    QVERIFY(!written->getStorage().getSecurityHandler()->isAllowed(PDFSecurityHandler::Permission::CopyContent));
+    QVERIFY(!PDFOCRTextLayerWriter::getOwnLayerContentReferences(written.data(), 0).empty());
+
+    // The document alone: nothing is refused
+    task.outputFile = folder + QStringLiteral("/alone.pdf");
+    task.exportText.clear();
+    task.saveProjectFile.clear();
+    result = PDFOCRDocumentRunner::processFile(task, PDFOCRDocumentRunner::Settings(), nullptr, nullptr);
+    QCOMPARE(result.status, FileResult::Status::Success);
+    QCOMPARE(result.stage, FileResult::Stage::None);
+    QVERIFY(!result.isTextRefused);
+    QVERIFY2(result.message.isEmpty(), qPrintable(result.message));
+    QVERIFY(QFileInfo::exists(task.outputFile));
+}
+
+void OCRBatchTest::runnerMessagesQuoteNoText()
+{
+    // The error of an engine or of the writer may quote what was recognized: without the permission to copy only the
+    // code of the error is named, in the progress and in the result; with the permission the message stays
+    const uint32_t all = 0xFFFFFFFCu;
+    const uint32_t noCopy = all & ~uint32_t(PDFSecurityHandler::Permission::CopyContent);
+    const QString folder = createFolder(QStringLiteral("runner-messages"));
+    m_testEngine->setHandler([](const PDFOCRRecognitionInput& input, const PDFOperationControl*)
+    {
+        PDFOCRRecognitionOutput output;
+        output.imageSize = input.image.size();
+        output.error = PDFOCRError::create(PDFOCRErrorCode::InvalidEngineOutput, QStringLiteral("Bad word 'confidential'"), QStringLiteral("recognition"));
+        return output;
+    });
+    const auto restoreHandler = qScopeGuard([this]() { setHandler(); });
+
+    for (const bool isAllowed : { false, true })
+    {
+        const QString input = folder + (isAllowed ? QStringLiteral("/open.pdf") : QStringLiteral("/locked.pdf"));
+        QVERIFY(writeEncrypted(*createDocument(1), input, QString(), isAllowed ? all : noCopy));
+        PDFOCRDocumentRunner::FileTask task = createRunnerTask(input);
+        task.outputFile = folder + QStringLiteral("/failed.pdf");
+
+        QStringList progressMessages;
+        const PDFOCRDocumentRunner::FileResult result = PDFOCRDocumentRunner::processFile(task, PDFOCRDocumentRunner::Settings(), [&progressMessages](int, int, const PDFOCRPageResult* page)
+        {
+            if (page && page->error)
+            {
+                progressMessages << page->error.message;
+            }
+        }, nullptr);
+        QCOMPARE(result.stage, PDFOCRDocumentRunner::FileResult::Stage::PageErrors);
+        QCOMPARE(progressMessages.size(), qsizetype(1));
+        QCOMPARE(result.result.records.size(), size_t(1));
+        for (const QString& message : { progressMessages.front(), result.result.records.front().message })
+        {
+            QCOMPARE(message.contains(QStringLiteral("confidential")), isAllowed);
+            QCOMPARE(message.contains(PDFOCRError::getCodeIdentifier(PDFOCRErrorCode::InvalidEngineOutput)), !isAllowed);
+        }
+    }
+
+    // The writer: a folder that does not exist fails the write with an error that names the file
+    setHandler();
+    for (const bool isAllowed : { false, true })
+    {
+        PDFOCRDocumentRunner::FileTask task = createRunnerTask(folder + (isAllowed ? QStringLiteral("/open.pdf") : QStringLiteral("/locked.pdf")));
+        task.outputFile = folder + QStringLiteral("/missing/failed.pdf");
+        const PDFOCRDocumentRunner::FileResult result = PDFOCRDocumentRunner::processFile(task, PDFOCRDocumentRunner::Settings(), nullptr, nullptr);
+        QCOMPARE(result.status, PDFOCRDocumentRunner::FileResult::Status::Failed);
+        QCOMPARE(result.stage, PDFOCRDocumentRunner::FileResult::Stage::Writing);
+        QCOMPARE(result.message.contains(QStringLiteral("failed.pdf")), isAllowed);
+        QCOMPARE(result.writeResult.errorMessage.contains(QStringLiteral("failed.pdf")), isAllowed);
+    }
+}
+
+void OCRBatchTest::runnerOutputConflicts()
+{
+    // SECURITY_TODO 96, 133: no output of a run is a file the run reads, nor another output
+    using Kind = PDFOCRDocumentRunner::OutputConflict::Kind;
+    const QString folder = createFolder(QStringLiteral("runner-conflicts"));
+    auto path = [&folder](const QString& name) { return folder + QLatin1Char('/') + name; };
+    QVERIFY(writeBytes(path(QStringLiteral("a.pdf")), "a"));
+    QVERIFY(writeBytes(path(QStringLiteral("a_ocr.pdf")), "a_ocr"));
+    auto createTask = [&](const QString& input, const QString& output, const QString& text)
+    {
+        PDFOCRDocumentRunner::FileTask task = createRunnerTask(path(input));
+        task.outputFile = output.isEmpty() ? QString() : path(output);
+        task.exportText = text.isEmpty() ? QString() : path(text);
+        return task;
+    };
+    const auto a = createTask(QStringLiteral("a.pdf"), QStringLiteral("a_ocr.pdf"), QString());
+    const auto aOcr = createTask(QStringLiteral("a_ocr.pdf"), QStringLiteral("a_ocr_ocr.pdf"), QString());
+    const auto b = createTask(QStringLiteral("b.pdf"), QStringLiteral("b_ocr.pdf"), QStringLiteral("b_ocr.txt"));
+
+    // The output of a.pdf is the input a_ocr.pdf, wherever it stands in the batch; the other files have no conflict
+    QCOMPARE(getConflictKinds({ a, b, aOcr }), std::vector<Kind>({ Kind::OverInput, Kind::None, Kind::None }));
+    QCOMPARE(getConflictKinds({ aOcr, b, a }), std::vector<Kind>({ Kind::None, Kind::None, Kind::OverInput }));
+    QCOMPARE(getConflictKinds({ a, b }), std::vector<Kind>({ Kind::None, Kind::None }));
+    QCOMPARE(getConflictKinds({}), std::vector<Kind>());
+
+    // Other names of the same file: the case (one case for every system), ".." - also for a file that does not exist
+    QCOMPARE(getConflictKinds({ createTask(QStringLiteral("a.pdf"), QStringLiteral("A_OCR.PDF"), QString()), aOcr }), std::vector<Kind>({ Kind::OverInput, Kind::None }));
+    QCOMPARE(getConflictKinds({ createTask(QStringLiteral("a.pdf"), QStringLiteral("x/../a_ocr.pdf"), QString()), aOcr }), std::vector<Kind>({ Kind::OverInput, Kind::None }));
+    QCOMPARE(getConflictKinds({ b, createTask(QStringLiteral("c.pdf"), QString(), QStringLiteral("./B_ocr.TXT")) }), std::vector<Kind>({ Kind::OverOutput, Kind::OverOutput }));
+
+    // Two files with one output (scan.pdf and scan.tif of a mask): neither of them wins, the others go on; it is
+    // reported also when an output of the file is an input
+    const auto pdf = createTask(QStringLiteral("scan.pdf"), QStringLiteral("scan_ocr.pdf"), QString());
+    const auto tif = createTask(QStringLiteral("scan.tif"), QStringLiteral("scan_ocr.pdf"), QString());
+    QCOMPARE(getConflictKinds({ pdf, b, tif }), std::vector<Kind>({ Kind::OverOutput, Kind::None, Kind::OverOutput }));
+    const auto third = createTask(QStringLiteral("scan_ocr.pdf"), QStringLiteral("third.pdf"), QString());
+    QCOMPARE(getConflictKinds({ pdf, tif, third }), std::vector<Kind>({ Kind::OverOutput, Kind::OverOutput, Kind::None }));
+
+    // One file: its outputs, the project (133) and the word lists
+    QCOMPARE(getConflictKinds({ createTask(QStringLiteral("a.pdf"), QStringLiteral("a.pdf"), QString()) }), std::vector<Kind>({ Kind::OverInput }));
+    QCOMPARE(getConflictKinds({ createTask(QStringLiteral("a.pdf"), QString(), QStringLiteral("a.pdf")) }), std::vector<Kind>({ Kind::OverInput }));
+    QCOMPARE(getConflictKinds({ createTask(QStringLiteral("a.pdf"), QStringLiteral("out"), QStringLiteral("out")) }), std::vector<Kind>({ Kind::OverOutput }));
+
+    auto project = createTask(QStringLiteral("a.pdf"), QString(), QStringLiteral("a.txt"));
+    project.saveProjectFile = path(QStringLiteral("a.pdf"));
+    QCOMPARE(getConflictKinds({ project }), std::vector<Kind>({ Kind::OverInput }));
+    project.saveProjectFile = path(QStringLiteral("a.txt"));
+    QCOMPARE(getConflictKinds({ project }), std::vector<Kind>({ Kind::OverOutput }));
+    project.saveProjectFile = path(QStringLiteral("a.pdf4qt-ocr"));
+    QCOMPARE(getConflictKinds({ project }), std::vector<Kind>({ Kind::None }));
+
+    // The project that is read can be saved again, no other output replaces it
+    project.projectFile = project.saveProjectFile;
+    QCOMPARE(getConflictKinds({ project }), std::vector<Kind>({ Kind::None }));
+    project.saveProjectFile.clear();
+    project.exportText = project.projectFile;
+    QCOMPARE(getConflictKinds({ project }), std::vector<Kind>({ Kind::OverInput }));
+
+    auto words = createTask(QStringLiteral("a.pdf"), QString(), QStringLiteral("words.txt"));
+    words.otherInputFiles = QStringList({ QString(), path(QStringLiteral("words.txt")) });
+    QCOMPARE(getConflictKinds({ words }), std::vector<Kind>({ Kind::OverInput }));
+
+    // A folder that does not exist has no key of its own, the names are compared
+    QCOMPARE(getConflictKinds({ createTask(QStringLiteral("a.pdf"), QStringLiteral("none/x.pdf"), QStringLiteral("none/X.pdf")) }), std::vector<Kind>({ Kind::OverOutput }));
+    QCOMPARE(getConflictKinds({ createTask(QStringLiteral("a.pdf"), QStringLiteral("none/x.pdf"), QStringLiteral("none/y.pdf")) }), std::vector<Kind>({ Kind::None }));
+}
+
+void OCRBatchTest::runnerOutputConflictsOfLinks()
+{
+    using Kind = PDFOCRDocumentRunner::OutputConflict::Kind;
+    const QString folder = createFolder(QStringLiteral("runner-links/real"));
+    const QString linked = QDir::cleanPath(m_temporaryDirectory.filePath(QStringLiteral("runner-links/linked")));
+    if (!createFolderLink(folder, linked))
+    {
+        QSKIP("The system refuses to create a link of a folder: the identity of files behind a link is not checked here.");
+    }
+    const auto unlink = qScopeGuard([&linked]() { removeLink(linked); });
+    QVERIFY(writeBytes(folder + QStringLiteral("/a.pdf"), "a"));
+
+    // The output folder is a link to the folder of the inputs
+    PDFOCRDocumentRunner::FileTask task = createRunnerTask(folder + QStringLiteral("/a.pdf"));
+    task.saveProjectFile = linked + QStringLiteral("/a.pdf");
+    QCOMPARE(getConflictKinds({ task }), std::vector<Kind>({ Kind::OverInput }));
+
+    // Two names of an output, which does not exist yet
+    task.saveProjectFile = linked + QStringLiteral("/new.txt");
+    task.exportText = folder + QStringLiteral("/new.txt");
+    QCOMPARE(getConflictKinds({ task }), std::vector<Kind>({ Kind::OverOutput }));
+
+    // A link of a file is written through (QSaveFile), also when its target does not exist yet. Windows without the
+    // privilege of symbolic links has a shortcut, which is a link for Qt too.
+    const QString target = folder + QStringLiteral("/target.txt");
+    QString link = folder + QStringLiteral("/link.txt");
+    if (!createSymbolicLink(target, link, false))
+    {
+        link += QStringLiteral(".lnk");
+        QVERIFY(QFile::link(target, link));
+    }
+    QVERIFY(QFileInfo(link).isSymLink());
+    QVERIFY(!QFileInfo::exists(target));
+    task.saveProjectFile = target;
+    task.exportText = link;
+    QCOMPARE(getConflictKinds({ task }), std::vector<Kind>({ Kind::OverOutput }));
+    QSaveFile file(link);
+    QVERIFY(file.open(QSaveFile::WriteOnly) && file.write("text") == 4 && file.commit());
+    QCOMPARE(readBytes(target), QByteArray("text"));
+}
+
+void OCRBatchTest::runnerKeepsItsInputs()
+{
+    // The runner itself refuses such a task before it reads or writes anything, so no caller can forget the check
+    using FileResult = PDFOCRDocumentRunner::FileResult;
+    const QString folder = createFolder(QStringLiteral("runner-inputs"));
+    const QString input = folder + QStringLiteral("/a.pdf");
+    QVERIFY(writeDocument(*createDocument(1), input));
+    const QByteArray original = readBytes(input);
+    QVERIFY(!original.isEmpty());
+
+    m_entered = 0;
+    PDFOCRDocumentRunner::FileTask task = createRunnerTask(input);
+    task.saveProjectFile = input;
+    FileResult result = PDFOCRDocumentRunner::processFile(task, PDFOCRDocumentRunner::Settings(), nullptr, nullptr);
+    QCOMPARE(result.status, FileResult::Status::Failed);
+    QCOMPARE(result.stage, FileResult::Stage::Configuration);
+    QCOMPARE(m_entered.load(), 0);
+    QCOMPARE(readBytes(input), original);
+
+    // The project read and saved under one name keeps working, and its results are used
+    const QString project = folder + QStringLiteral("/a.pdf4qt-ocr");
+    task.saveProjectFile = project;
+    result = PDFOCRDocumentRunner::processFile(task, PDFOCRDocumentRunner::Settings(), nullptr, nullptr);
+    QVERIFY2(result.status == FileResult::Status::Success, qPrintable(result.message));
+    QCOMPARE(m_entered.load(), 1);
+    task.projectFile = project;
+    result = PDFOCRDocumentRunner::processFile(task, PDFOCRDocumentRunner::Settings(), nullptr, nullptr);
+    QVERIFY2(result.status == FileResult::Status::Success, qPrintable(result.message));
+    QCOMPARE(m_entered.load(), 1);
+    QVERIFY(readBytes(project).contains("recognized"));
+    QCOMPARE(readBytes(input), original);
 }
 
 QTEST_MAIN(OCRBatchTest)

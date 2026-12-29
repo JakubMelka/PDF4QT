@@ -89,6 +89,7 @@ private slots:
     void signingFailureIsReported();
     void multipleSignatures();
     void signedObjectStreamsUpdatedIncrementally();
+    void savedFileWithoutObjectStreamsIsNoChange();
     void signedFileWithRawCarriageReturn();
     void signatureOfRestoredFile();
     void signingOverInvalidSignature();
@@ -565,6 +566,47 @@ void SignatureBuilderTest::signedFileWithRawCarriageReturn()
     const std::vector<PDFSignatureVerificationResult> changedResults = verifySignedDocument(changed);
     QCOMPARE(changedResults.size(), size_t(1));
     QVERIFY(!changedResults.front().isSignatureValid());
+}
+
+void SignatureBuilderTest::savedFileWithoutObjectStreamsIsNoChange()
+{
+    // A file with object streams saved whole and then signed: the document in the memory still has the object
+    // stream and the cross-reference stream, which the saved file does not have. They are no unsaved change and
+    // the update of the signature does not bring them back.
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    PDFCertificateEntry certificate;
+    QString password;
+    QVERIFY(createTestCertificate(directory, certificate, password));
+
+    const PDFDocument document = readDocument(createObjectStreamDocument());
+    QVERIFY(PDFObjectUtils::isObjectStream(document.getObjectByReference(PDFObjectReference(4, 0))));
+    const QByteArray saved = writeDocument(document);
+    QVERIFY(!saved.contains("/ObjStm"));
+
+    PDFDocumentBuilder builder(&document);
+    builder.addObject(PDFObject::createInteger(1234567));
+    const PDFDocument changed = builder.build();
+
+    for (const PDFDocument* signedInput : { &document, &changed })
+    {
+        PDFDocumentSigner::Parameters parameters = createParameters(*signedInput, saved, [&](const QByteArray& data, QByteArray& signature)
+        {
+            return PDFSignatureFactory::sign(certificate, password, data, signature);
+        });
+        PDFDocumentSigner::Details details;
+        QByteArray signedData;
+        QCOMPARE(PDFDocumentSigner::sign(parameters, signedData, &details), PDFDocumentSigner::Result::OK);
+        QVERIFY(details.isIncrementalUpdate);
+        QCOMPARE(details.hasChanges, signedInput == &changed);
+        QVERIFY(signedData.startsWith(saved));
+        QVERIFY(!signedData.contains("/ObjStm"));
+        QVERIFY(!signedData.contains("/Type /XRef"));
+
+        const std::vector<PDFSignatureVerificationResult> results = verifySignedDocument(signedData);
+        QCOMPARE(results.size(), size_t(1));
+        QVERIFY2(results.front().isSignatureValid(), qPrintable(results.front().getErrors().join('\n')));
+    }
 }
 
 void SignatureBuilderTest::signedObjectStreamsUpdatedIncrementally()

@@ -38,6 +38,7 @@
 #include "pdfrenderer.h"
 
 #include "mergetestpdf.h"
+#include "svgtestsamples.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -46,6 +47,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPainter>
+#include <QTemporaryDir>
 #include <QtTest>
 
 class DocumentToolSignByHandTest : public QObject
@@ -63,6 +65,8 @@ private Q_SLOTS:
     void jsonStrict_data();
     void jsonStrict();
     void svgSafety();
+    void svgReadsNoFile();
+    void svgKeepsPictures();
     void pictureSafety_data();
     void pictureSafety();
     void pictureKeepsAlphaAndRatio();
@@ -469,6 +473,78 @@ void DocumentToolSignByHandTest::svgSafety()
 
     image.svgData = QByteArray("<svg xmlns=\"http://www.w3.org/2000/svg\"><!--") + QByteArray(Drawing::MAXIMUM_SVG_SIZE, 'a') + QByteArray("--></svg>");
     QVERIFY(!Drawing({ image }).isValid(nullptr, &error));
+}
+
+void DocumentToolSignByHandTest::svgReadsNoFile()
+{
+    using S = pdftest::SvgTestSamples;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString picturePath = S::writeSecretPicture(directory.path());
+    const QString stylePath = S::writeSecretStyle(directory.path());
+    QVERIFY(!picturePath.isEmpty() && !stylePath.isEmpty());
+
+    Drawing::Element image = createRectangle(0, QRectF(10, 10, 80, 40), 0.0);
+    image.kind = Drawing::Kind::SvgImage;
+    QString error;
+
+    // An SVG inside of the SVG, which could name a file, and an SVG, whose drawing never ends (ten levels of ten uses)
+    image.svgData = S::getNestedSvg(picturePath);
+    QVERIFY(!Drawing({ image }).isValid(nullptr, &error));
+    QCOMPARE(error, QStringLiteral("The SVG image contains a picture that cannot be used."));
+
+    QByteArray bomb = "<defs><rect id=\"l0\" width=\"1\" height=\"1\"/>";
+    for (int level = 1; level <= 10; ++level)
+    {
+        bomb += "<g id=\"l" + QByteArray::number(level) + "\">" + QByteArray("<use xlink:href=\"#l" + QByteArray::number(level - 1) + "\"/>").repeated(10) + "</g>";
+    }
+    image.svgData = S::svg(bomb + "</defs><use xlink:href=\"#l10\"/>");
+    QVERIFY(!Drawing({ image }).isValid(nullptr, &error));
+    QCOMPARE(error, QStringLiteral("The SVG file is too complex."));
+
+    // The style sheet of a file is not read: the SVG is drawn with its own colors. The drawing itself reads no file
+    // either, when nobody asks isValid.
+    for (const QByteArray& data : { S::getStyledSvg(stylePath), S::getNestedSvg(picturePath), S::getPictureSvg(picturePath) })
+    {
+        image.svgData = data;
+        pdf::PDFDocumentBuilder builder;
+        builder.appendPage(QRectF(0, 0, 100, 100));
+        QVERIFY2(Drawing({ image }).appendToPages(&builder, &error), qPrintable(error));
+        const QImage page = render(read(write(builder.build())));
+        QVERIFY(S::countOwnPixels(page) > 1000);
+        QCOMPARE(S::countSecretPixels(page), 0);
+    }
+
+    image.svgData = S::getStyledSvg(stylePath);
+    QVERIFY2(Drawing({ image }).isValid(nullptr, &error), qPrintable(error));
+}
+
+void DocumentToolSignByHandTest::svgKeepsPictures()
+{
+    // A signature is often a scanned picture inside of an SVG: it is drawn, and a gradient keeps both of its colors
+    using S = pdftest::SvgTestSamples;
+    Drawing::Element image = createRectangle(0, QRectF(10, 10, 80, 40), 0.0);
+    image.kind = Drawing::Kind::SvgImage;
+    image.svgData = S::svg(S::image(S::dataUrl("image/png", S::png(S::plain(Qt::blue)))));
+    QString error;
+    QVERIFY2(Drawing({ image }).isValid(nullptr, &error), qPrintable(error));
+    {
+        pdf::PDFDocumentBuilder builder;
+        builder.appendPage(QRectF(0, 0, 100, 100));
+        QVERIFY2(Drawing({ image }).appendToPages(&builder, &error), qPrintable(error));
+        const QImage page = render(read(write(builder.build())));
+        QCOMPARE(page.pixelColor(30, 70), QColor(0, 200, 0));
+        QCOMPARE(page.pixelColor(70, 70), QColor(Qt::blue));
+    }
+
+    image.svgData = S::svg("<defs><linearGradient id=\"g\"><stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" stop-color=\"#0000ff\"/></linearGradient></defs>"
+                           "<rect width=\"40\" height=\"20\" fill=\"url(#g)\"/>");
+    pdf::PDFDocumentBuilder builder;
+    builder.appendPage(QRectF(0, 0, 100, 100));
+    QVERIFY2(Drawing({ image }).appendToPages(&builder, &error), qPrintable(error));
+    const QImage page = render(read(write(builder.build())));
+    QVERIFY2(page.pixelColor(12, 70).red() > 200 && page.pixelColor(12, 70).blue() < 50, qPrintable(page.pixelColor(12, 70).name()));
+    QVERIFY2(page.pixelColor(87, 70).blue() > 200 && page.pixelColor(87, 70).red() < 50, qPrintable(page.pixelColor(87, 70).name()));
 }
 
 void DocumentToolSignByHandTest::pictureSafety_data()

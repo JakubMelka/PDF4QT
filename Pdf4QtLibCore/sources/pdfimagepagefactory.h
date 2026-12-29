@@ -141,7 +141,7 @@ public:
 /// place, which turns an image file into a page. Merge uses it, Images to PDF and Add Image
 /// as Page add a layout on the page.
 ///
-///  - Every format of QImageReader; the first frame of an animated image, every frame of
+///  - Every format of QImageReader, an SVG only through its check (PDFImageDataReader); the first frame of an animated image, every frame of
 ///    a multi-page TIFF (at most MAXIMUM_FRAME_COUNT). A frame, whose header has more pixels
 ///    than MAXIMUM_PIXEL_COUNT, is refused before it is decoded, and Qt decodes under its
 ///    allocation limit (SECURITY_TODO 2); an already decoded image (the clipboard)

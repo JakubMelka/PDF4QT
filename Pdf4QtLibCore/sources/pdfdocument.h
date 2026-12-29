@@ -32,7 +32,10 @@
 #include <QTransform>
 #include <QDateTime>
 
+#include <memory>
 #include <optional>
+#include <set>
+#include <vector>
 
 namespace pdf
 {
@@ -115,14 +118,54 @@ public:
 
     /// Adds a new object to the object list. This function
     /// is not thread safe, do not call it from multiple threads.
+    /// A reserved number (reserveObjectNumbers) is never given to
+    /// a new object, its entry stays empty.
     /// \param object Object to be added
     /// \returns Reference to new object
     PDFObjectReference addObject(PDFObject object);
 
-    /// Sets object to object storage. Reference must exist.
+    /// Sets object to object storage. The entry of the reference must exist: a reference
+    /// taken from the data of a document can have any number and any generation, so
+    /// a reference behind the object list, to the entry 0 (the head of the list of the free
+    /// entries), or of another generation than the object stored under its number is refused and
+    /// nothing is changed. An empty entry takes over the generation of the reference.
     /// \param reference Reference to object
     /// \param object New value of object
-    void setObject(PDFObjectReference reference, PDFObject object);
+    /// \returns false, if the reference was refused
+    bool setObject(PDFObjectReference reference, PDFObject object);
+
+    /// Reserves object numbers, which the document already names, but which have no object: such a
+    /// reference is the null object (ISO 32000-2, 7.3.10), it must not start to mean
+    /// a new object. See PDFObjectUtils::reserveDanglingReferences.
+    /// \param objectNumbers Object numbers, they replace the ones reserved before
+    void reserveObjectNumbers(std::vector<PDFInteger> objectNumbers);
+
+    /// Returns true, if the object number is reserved
+    bool isObjectNumberReserved(PDFInteger objectNumber) const;
+
+    /// The storage holds everything, what was read of a damaged file, but object streams of the
+    /// file have not been unpacked (or not all of them): the objects missing now were missing
+    /// in the file as it was read, an object stream can hold the only copy of them.
+    void setObjectStreamsNotUnpacked();
+
+    /// Returns true, if the object with this number was missing already, when the storage was read
+    /// from a damaged file, see setObjectStreamsNotUnpacked. An object removed later
+    /// (by the user, by a tool) is not such an object. A document read by its cross-reference
+    /// table has no such objects: what its table does not name does not exist.
+    bool isObjectUnread(PDFInteger objectNumber) const;
+
+    /// Remembers, that the object belonged to an object removed from the document (the appearance
+    /// of a removed annotation). It stays in the storage, because something else can use
+    /// it; a whole write leaves it out, when nothing does (PDFObjectUtils::getLeftOutObjects).
+    /// \returns false, if the object was remembered already
+    bool addReleasedObject(PDFInteger objectNumber) { return m_releasedObjects.insert(objectNumber).second; }
+
+    /// Returns the numbers of the objects, which belonged to the removed objects
+    const std::set<PDFInteger>& getReleasedObjects() const { return m_releasedObjects; }
+
+    /// Replaces the numbers of the released objects: whoever gives the objects other numbers
+    /// (PDFOptimizer) has to give them here too, or the removed data come back into the file
+    void setReleasedObjects(std::set<PDFInteger> releasedObjects) { m_releasedObjects = std::move(releasedObjects); }
 
     /// Updates trailer dictionary. Preserves items which are not in a new
     /// dictionary \p trailerDictionary. It merges new dictionary to the
@@ -143,6 +186,9 @@ private:
     PDFObjects m_objects;
     PDFObject m_trailerDictionary;
     PDFSecurityHandlerPointer m_securityHandler;
+    std::shared_ptr<const std::vector<PDFInteger>> m_reservedObjectNumbers; ///< Sorted, shared by the copies
+    std::shared_ptr<const std::vector<bool>> m_readObjects; ///< Objects read of a damaged file, nullptr = object streams are unpacked
+    std::set<PDFInteger> m_releasedObjects;
 };
 
 /// Loads data from the object contained in the PDF document, such as integers,
