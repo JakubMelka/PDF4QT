@@ -1894,6 +1894,22 @@ void RasterSceneTest::patternsInOtherContents()
     QCOMPARE(formTiling.matrix, QTransform(4, 0, 0, 4, 0, 0));
     QVERIFY(formTiling.cell != glyphTiling.cell);
     QCOMPARE(recorded.getItem(size_t(formTiling.cell), 1).stroke.width, 6.0);
+
+    // The patterns, which a glyph sets by itself, are in the glyph space: each glyph has its own place (8.7.2, 9.6.4)
+    RasterTestPage glyphPage;
+    const QByteArray glyphPattern = glyphPage.addTilingPattern("1 0 0 rg 0 0 1 1 re f", QRectF(0, 0, 2, 2), 2, 2);
+    const QByteArray glyphShading = glyphPage.addShadingPattern("/ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 1 0] /Function " + RasterTestPage::createExponentialFunction({ 0 }, { 1 }));
+    const QByteArray glyphFont = glyphPage.addType3Font({ "1 0 d0 /Pattern cs " + glyphPattern + " scn 0 0 1 1 re f", "1 0 d0 /Pattern cs " + glyphShading + " scn 0 0 1 1 re f" });
+    glyphPage.add("BT " + glyphFont + " 9 Tf 5 7 Td (A) Tj (A) Tj (B) Tj ET");
+    const PDFDocument glyphDocument = glyphPage.build();
+    const RecordedScene recordedGlyphs = RecordedScene::record(glyphDocument);
+    QVERIFY2(recordedGlyphs.errors.isEmpty(), qPrintable(recordedGlyphs.errors.join("; ")));
+    QCOMPARE(recordedGlyphs.scene->groups.front().items.size(), size_t(1));
+    const size_t textGroup = size_t(recordedGlyphs.getItem(0, 0).group);
+    QCOMPARE(recordedGlyphs.scene->groups.at(textGroup).items.size(), size_t(3));
+    QCOMPARE(recordedGlyphs.scene->tilings.at(size_t(recordedGlyphs.getItem(textGroup, 0).fill.pattern)).matrix, QTransform(9, 0, 0, 9, 5, 7));
+    QCOMPARE(recordedGlyphs.scene->tilings.at(size_t(recordedGlyphs.getItem(textGroup, 1).fill.pattern)).matrix, QTransform(9, 0, 0, 9, 14, 7));
+    QCOMPARE(recordedGlyphs.scene->shadings.at(size_t(recordedGlyphs.getItem(textGroup, 2).fill.pattern)).matrix, QTransform(9, 0, 0, 9, 23, 7));
 }
 
 void RasterSceneTest::recursivePatterns()

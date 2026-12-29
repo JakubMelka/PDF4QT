@@ -293,6 +293,8 @@ private slots:
     void imageSinkTiles();
     void imageSinkConversion();
     void imageSinkOfInvalidList();
+    void sinkMemory_data();
+    void sinkMemory();
 
     // Pages: the recorder, the rasterizer and the compositor together
     void catalog_data();
@@ -2290,6 +2292,11 @@ void TileRendererTest::imageSinkOfInvalidList()
     QVERIFY(floatSink.getValues().empty());
     QCOMPARE(floatSink.getChannelCount(), 1);
 
+    // Without a list there is no color, only the alpha, and no pixel
+    const pdf::PDFRasterFloatSink floatSinkOfInvalidList(drawList);
+    QCOMPARE(floatSinkOfInvalidList.getChannelCount(), 1);
+    QVERIFY(floatSinkOfInvalidList.getValues().empty());
+
     // A picture that cannot be allocated: 2^20 x 2^20 pixels
     tree.size = QSize(1 << 20, 1 << 20);
     tree.children = { Node::fill(QRectF(0, 0, 10, 10), red()) };
@@ -2297,6 +2304,96 @@ void TileRendererTest::imageSinkOfInvalidList()
     pdf::PDFRasterImageSink largeSink(largeList, pdf::PDFRasterImageSink::Depth::Bits8, std::nullopt);
     QVERIFY(largeSink.getImage().isNull());
     QVERIFY(pdf::PDFTileRenderer(largeList, largeSink).drawTile(0));
+}
+
+void TileRendererTest::sinkMemory_data()
+{
+    QTest::addColumn<int>("tileSize");
+
+    QTest::newRow("64") << 64;
+    QTest::newRow("128") << 128;
+    QTest::newRow("256") << 256;
+}
+
+void TileRendererTest::sinkMemory()
+{
+    // A sink gets at least the memory it asks for, so this has to be enough for its worst tile: a tile of the full size, whose colors are
+    // converted and no two of them are the same. The renderer adds the sizes, so nothing more is asked for than what is used. Everything
+    // is given back.
+    QFETCH(int, tileSize);
+    RasterTestTree tree;
+    tree.pageSpace = RasterColorSpace::Model::CMYK;
+    tree.size = QSize(tileSize, tileSize);
+    tree.children = { Node::fill(QRectF(0, 0, 8, 6), RasterSourceColor::cmyk(0.2, 0.4, 0.0, 0.1)) };
+    Settings settings = tree.createSettings();
+    settings.tileSize = tileSize;
+    const pdf::PDFRasterDrawList drawList(tree.createScene(), settings);
+    QVERIFY(drawList.isValid());
+
+    const size_t pixelCount = size_t(tileSize) * size_t(tileSize);
+    pdf::PDFGraphicsKernelMemory planes;
+    planes.allocate(3 * pixelCount * sizeof(float));
+    float* cyan = planes.takeFloats(pixelCount);
+    float* magenta = planes.takeFloats(pixelCount);
+    float* alpha = planes.takeFloats(pixelCount);
+    for (int y = 0; y < tileSize; ++y)
+    {
+        for (int x = 0; x < tileSize; ++x)
+        {
+            const size_t index = size_t(y) * size_t(tileSize) + size_t(x);
+            cyan[index] = (float(x) + 0.5f) / float(tileSize);
+            magenta[index] = (float(y) + 0.5f) / float(tileSize);
+            alpha[index] = 1.0f;
+        }
+    }
+    const std::array<const float*, 4> colors = { cyan, magenta, nullptr, nullptr };
+    pdf::PDFGraphicsKernelMemory memory;
+    pdf::PDFRasterTile tile;
+    tile.rect = QRect(0, 0, tileSize, tileSize);
+    tile.rowLength = tileSize;
+    tile.componentCount = 4;
+    tile.colors = colors.data();
+    tile.alpha = alpha;
+    tile.memory = &memory;
+
+    // The conversion, its result (three planes) and six rows: three of the colors, the ones, and two of the pixels of 16 bits. The row of the
+    // computation is taken, when the conversion has given its memory back.
+    const qint64 rowSize = qint64(tileSize) * 4;
+    for (const pdf::PDFRasterImageSink::Depth depth : { pdf::PDFRasterImageSink::Depth::Bits8, pdf::PDFRasterImageSink::Depth::Bits16 })
+    {
+        pdf::PDFRasterImageSink sink(drawList, depth, pdf::PDFRGB{ 1.0f, 1.0f, 1.0f });
+        QCOMPARE(sink.getMemorySize(tileSize), pdf::PDFRasterColorConversion::getMemorySize(tileSize) + (3 * qint64(tileSize) + 6) * rowSize);
+        memory.allocate(pdf::PDFGraphicsKernelMemory::Mark(sink.getMemorySize(tileSize)) + 64);
+        QVERIFY(memory.takeFloats(16));
+        sink.addTile(tile);
+        QCOMPARE(memory.getMark(), pdf::PDFGraphicsKernelMemory::Mark(64));
+        for (int y = 0; y < tileSize; ++y)
+        {
+            for (int x = 0; x < tileSize; ++x)
+            {
+                // Red is the complement of cyan, green of magenta (10.4.2.5)
+                const int red = qRound(255.0 * (1.0 - (x + 0.5) / tileSize));
+                const int green = qRound(255.0 * (1.0 - (y + 0.5) / tileSize));
+                QCOMPARE(sink.getImage().pixel(x, y), qRgb(red, green, 255));
+            }
+        }
+    }
+
+    // Two rows: the color and its complement
+    pdf::PDFRasterFloatSink sink(drawList);
+    QCOMPARE(sink.getMemorySize(tileSize), 2 * rowSize);
+    pdf::PDFGraphicsKernelMemory floatMemory;
+    floatMemory.allocate(pdf::PDFGraphicsKernelMemory::Mark(2 * rowSize) + 64);
+    QVERIFY(floatMemory.takeFloats(16));
+    tile.memory = &floatMemory;
+    sink.addTile(tile);
+    QCOMPARE(floatMemory.getMark(), pdf::PDFGraphicsKernelMemory::Mark(64));
+    QCOMPARE(sink.getChannelCount(), 5);
+    for (size_t i = 0; i < pixelCount; ++i)
+    {
+        const float* values = sink.getValues().data() + 5 * i;
+        QVERIFY(values[0] == cyan[i] && values[1] == magenta[i] && values[2] == 0.0f && values[3] == 0.0f && values[4] == 1.0f);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -4809,6 +4809,11 @@ void PDFPageContentProcessor::drawText(const PDFRealizedFontPointer& font, const
                     m_graphicState.setCurrentTransformationMatrix(worldMatrix);
                     updateGraphicState();
 
+                    // A pattern of the resources of the font is in the glyph space: the glyph procedure is its parent content (8.7.2). A font without
+                    // resources uses the patterns of the content, which shows it, and they stay in its space.
+                    const QTransform patternMatrix = resources.isNull() ? m_patternBaseMatrix : worldMatrix * m_pagePointToDevicePointMatrix;
+                    PDFTemporaryValueChange patternMatrixGuard(&m_patternBaseMatrix, patternMatrix);
+
                     // An inline image of a glyph has no stable position (R4-8). The box of d1 belongs to
                     // this glyph only (a glyph of another Type 3 font inside keeps its own)
                     PDFTemporaryValueChange ownerGuard(&m_contentStreamOwner, PDFObjectReference());
