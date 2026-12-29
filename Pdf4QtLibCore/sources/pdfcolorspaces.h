@@ -1046,6 +1046,7 @@ public:
                                                            std::set<QByteArray>& usedNames);
 
     PDFColorSpacePointer getAlternateColorSpace() const;
+    const PDFFunctionPtr& getTintTransform() const { return m_tintTransform; }
     const QByteArray& getColorName() const;
 
 private:

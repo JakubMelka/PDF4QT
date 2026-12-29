@@ -626,6 +626,12 @@ PDFFunction::FunctionResult PDFExponentialFunction::apply(PDFFunction::const_ite
 
 bool PDFExponentialFunction::addBreakPoints(PDFReal start, PDFReal end, size_t maximumCount, std::vector<BreakPoint>& breakPoints) const
 {
+    // A power is monotone only on each side of zero
+    if (!m_isLinear && m_domain[0] < 0.0 && m_domain[1] > 0.0 && !addBreakPoint({ 0.0, false }, start, end, maximumCount, breakPoints))
+    {
+        return false;
+    }
+
     return addBreakPoint({ m_domain[0], false }, start, end, maximumCount, breakPoints) &&
            addBreakPoint({ m_domain[1], false }, start, end, maximumCount, breakPoints);
 }

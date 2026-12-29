@@ -46,6 +46,15 @@ public:
     /// Function, which computes the color (all its components) for the parameter
     using ColorFunction = std::function<void(PDFReal parameter, float* color)>;
 
+    /// What is known about the color function between its break points. The values
+    /// are ordered, so the smoothness of two chained functions is the greater one.
+    enum class Smoothness
+    {
+        Smooth,     ///< The function is smooth
+        Table,      ///< The function can go through a table with tens of samples in a dimension (ICC profile)
+        Unknown     ///< The function can have narrow stripes and jumps
+    };
+
     /// Creates an object without colors
     explicit PDFShadingColors() = default;
 
@@ -53,14 +62,14 @@ public:
     /// \param componentCount Number of the components of the color
     /// \param colorFunction Function, which computes the color for the parameter (from 0 to 1)
     /// \param breakPoints Parameters, where the function isn't smooth. If they are not known, then the
-    ///        array is empty, and \p isSmooth is false.
-    /// \param isSmooth The function is smooth between the break points. If it isn't, then more
+    ///        array is empty, and \p smoothness is Smoothness::Unknown.
+    /// \param smoothness Smoothness of the function between the break points. If it isn't smooth, then more
     ///        colors are computed, and jumps are searched (a very narrow stripe can be missed).
     /// \param tolerance Tolerance of the components of the color
     static PDFShadingColors create(size_t componentCount,
                                    const ColorFunction& colorFunction,
                                    std::vector<PDFFunction::BreakPoint> breakPoints,
-                                   bool isSmooth,
+                                   Smoothness smoothness,
                                    float tolerance);
 
     /// Returns true, if there are no colors
@@ -104,6 +113,11 @@ public:
     qint64 getMemoryConsumptionEstimate() const;
 
 private:
+    static constexpr size_t getMinimalPartCount(Smoothness smoothness)
+    {
+        return smoothness == Smoothness::Smooth ? SMOOTH_PART_COUNT : (smoothness == Smoothness::Table ? TABLE_PART_COUNT : UNKNOWN_PART_COUNT);
+    }
+
     struct Stop
     {
         PDFReal parameter = 0.0;
@@ -119,6 +133,9 @@ private:
 
     /// Number of colors, which are tested at least, if the function is smooth between the break points
     static constexpr size_t SMOOTH_PART_COUNT = 8;
+
+    /// Number of colors, which are tested at least, if the function can go through a table
+    static constexpr size_t TABLE_PART_COUNT = 64;
 
     /// Number of colors, which are tested at least, if nothing is known about the function
     static constexpr size_t UNKNOWN_PART_COUNT = 256;

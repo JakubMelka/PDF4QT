@@ -151,7 +151,7 @@ private:
 PDFShadingColors PDFShadingColors::create(size_t componentCount,
                                           const ColorFunction& colorFunction,
                                           std::vector<PDFFunction::BreakPoint> breakPoints,
-                                          bool isSmooth,
+                                          Smoothness smoothness,
                                           float tolerance)
 {
     // The color of the start and of the end is used for the extension of the shading, and it
@@ -181,7 +181,7 @@ PDFShadingColors PDFShadingColors::create(size_t componentCount,
     builder.addNode(0.0, builder.addColor(0.0), false);
 
     const size_t intervalCount = points.size() - 1;
-    const size_t minimalPartCount = isSmooth ? SMOOTH_PART_COUNT : UNKNOWN_PART_COUNT;
+    const size_t minimalPartCount = getMinimalPartCount(smoothness);
     const size_t partCount = qMax<size_t>(2, (minimalPartCount + intervalCount - 1) / intervalCount);
     for (size_t i = 0; i < intervalCount; ++i)
     {

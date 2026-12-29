@@ -466,6 +466,11 @@ private slots:
     void shadingStrokeOpacity();
     void shadingLatticeDiagonal();
     void shadingFunctionOfParameter();
+    void shadingTint_data();
+    void shadingTint();
+    void shadingSampledTint();
+    void shadingProfileTable();
+    void shadingNarrowStripeOfMesh();
     void shadingNone();
     void shadingOverlap();
     void shadingInClipAndBlendMode();
@@ -2473,6 +2478,248 @@ void ColorsAndShadingsTest::shadingFunctionOfParameter()
         // A triangle has the size of about 1 point, the greatest change of the color is 4 / 200 per point
         const QByteArray difference = Helper::compare(Helper::createDocument("/Shading << /S 6 0 R >>", "/S sh", { function, shadings[i] }), points, 0.035);
         QVERIFY2(difference.isEmpty(), (QByteArray::number(int(i)) + ": " + difference).constData());
+    }
+}
+
+void ColorsAndShadingsTest::shadingTint_data()
+{
+    // The tint transformation gives red for the tint from 0.51 to 0.55, and white for other ones. The page has 200 points, so the tint x / 200 is red from 102 to 110.
+    QTest::addColumn<QByteArray>("colorSpace");
+    QTest::addColumn<QByteArray>("function");
+    QTest::addColumn<QList<double>>("stripes");     // The start and the end of each red stripe
+
+    const QByteArray white = "<< /FunctionType 2 /N 1 /Domain [0 1] /C0 [1 1 1] /C1 [1 1 1] >>";
+    const QByteArray red = "<< /FunctionType 2 /N 1 /Domain [0 1] /C0 [1 0 0] /C1 [1 0 0] >>";
+    const QByteArray stitching = "<< /FunctionType 3 /Domain [0 1] /Bounds [0.51 0.55] /Encode [0 1 0 1 0 1] /Functions [" + white + red + white + "] >>";
+    const QByteArray separation = "[/Separation /Spot /DeviceRGB " + stitching + "]";
+    const QByteArray calculator = "[/Separation /Spot /DeviceRGB 6 0 R]";
+    const QByteArray linear = "<< /FunctionType 2 /N 1 /Domain [0 1] /C0 [0] /C1 [1] >>";
+    const QByteArray reversed = "<< /FunctionType 2 /N 1 /Domain [0 1] /C0 [1] /C1 [0] >>";
+    const QByteArray square = "<< /FunctionType 2 /N 2 /Domain [0 1] /C0 [0] /C1 [1] >>";
+
+    QTest::newRow("stitching") << separation << linear << QList<double>{ 102, 110 };
+    QTest::newRow("calculator") << calculator << linear << QList<double>{ 102, 110 };
+    QTest::newRow("DeviceN") << QByteArray("[/DeviceN [/Spot] /DeviceRGB " + stitching + "]") << linear << QList<double>{ 102, 110 };
+    QTest::newRow("DeviceN with two colorants") << QByteArray("[/DeviceN [/Spot /Other] /DeviceRGB 7 0 R]") << QByteArray("<< /FunctionType 2 /N 1 /Domain [0 1] /C0 [0 1] /C1 [1 0] >>") << QList<double>{ 102, 110 };
+
+    // 1 - x / 200 is from 0.51 to 0.55 for x from 90 to 98, (x / 200)^2 for x from 200 sqrt(0.51) to 200 sqrt(0.55)
+    QTest::newRow("decreasing") << separation << reversed << QList<double>{ 90, 98 };
+    QTest::newRow("square") << separation << square << QList<double>{ 200.0 * std::sqrt(0.51), 200.0 * std::sqrt(0.55) };
+
+    // The function goes to 1 in the first half, and back in the other one: x / 100 from 0.51 to 0.55, and 2 - x / 100
+    QTest::newRow("there and back") << separation << QByteArray("<< /FunctionType 3 /Domain [0 1] /Bounds [0.5] /Encode [0 1 1 0] /Functions [" + linear + linear + "] >>") << QList<double>{ 51, 55, 145, 149 };
+
+    // The square of the tint from -1 to 1: |x / 100 - 1| from sqrt(0.51) to sqrt(0.55)
+    QTest::newRow("both sides of zero") << separation << QByteArray("<< /FunctionType 3 /Domain [0 1] /Bounds [] /Encode [-1 1] /Functions [<< /FunctionType 2 /N 2 /Domain [-1 1] /C0 [0] /C1 [1] >>] >>")
+                                        << QList<double>{ 100.0 - 100.0 * std::sqrt(0.55), 100.0 - 100.0 * std::sqrt(0.51), 100.0 + 100.0 * std::sqrt(0.51), 100.0 + 100.0 * std::sqrt(0.55) };
+
+    // The tint is x / 200 up to the sample 0.5 in the middle, and 0.5 + 2 (x / 200 - 0.5) after it. It is red from 0.5 to 0.54, so a jump of the color is just in a break point of the function: x from 100 to 104
+    QTest::newRow("jump in a sample") << QByteArray("[/Separation /Spot /DeviceRGB << /FunctionType 3 /Domain [0 1] /Bounds [0.5 0.54] /Encode [0 1 0 1 0 1] /Functions [" + white + red + white + "] >>]") << QByteArray("8 0 R") << QList<double>{ 100, 104 };
+
+    // The tint goes there and back over 1000 samples of the tint transformation, so there are too many break points. The samples from 510 to 549 (of 999) are red.
+    QTest::newRow("many samples") << QByteArray("[/Separation /Spot /DeviceRGB 9 0 R]") << QByteArray("<< /FunctionType 3 /Domain [0 1] /Bounds [0.5] /Encode [0 1 1 0] /Functions [" + linear + linear + "] >>")
+                                  << QList<double>{ 100 * 509.5 / 999, 100 * 549.5 / 999, 200 - 100 * 549.5 / 999, 200 - 100 * 509.5 / 999 };
+
+    // The index is round(255 x / 200), the entries 130 - 140 are red (8.6.6.3)
+    QByteArray table = QByteArray("FFFFFF").repeated(256);
+    table.replace(130 * 6, 11 * 6, QByteArray("FF0000").repeated(11));
+    QTest::newRow("Indexed") << QByteArray("[/Indexed /DeviceRGB 255 <" + table + ">]") << QByteArray("<< /FunctionType 2 /N 1 /Domain [0 1] /C0 [0] /C1 [255] >>") << QList<double>{ 129.5 / 255 * 200, 140.5 / 255 * 200 };
+
+    // The tint 0.505 is constant from x = 60 to 72, and it is red. Before and after it the tint is 0 and 1.
+    QTest::newRow("constant part") << QByteArray("[/Separation /Spot /DeviceRGB << /FunctionType 3 /Domain [0 1] /Bounds [0.4999 0.5101] /Encode [0 1 0 1 0 1] /Functions [" + white + red + white + "] >>]")
+                                   << QByteArray("<< /FunctionType 3 /Domain [0 1] /Bounds [0.3 0.36] /Encode [0 0 0 1 1 1] /Functions [" + linear + "<< /FunctionType 2 /N 1 /Domain [0 1] /C0 [0.505] /C1 [0.505] >>" + linear + "] >>") << QList<double>{ 60, 72 };
+}
+
+void ColorsAndShadingsTest::shadingTint()
+{
+    QFETCH(QByteArray, colorSpace);
+    QFETCH(QByteArray, function);
+    QFETCH(QList<double>, stripes);
+
+    const QByteArray calculator = Helper::createStream("/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1]", "{ dup 0.51 ge exch 0.55 lt and { 1 0 0 } { 1 1 1 } ifelse }");
+    const QByteArray calculator2 = Helper::createStream("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]", "{ pop dup 0.51 ge exch 0.55 lt and { 1 0 0 } { 1 1 1 } ifelse }");
+    const QByteArray sampled = Helper::createStream("/FunctionType 0 /Domain [0 1] /Range [0 1] /Decode [0 1.5] /Size [3] /BitsPerSample 2", Helper::toBytes({ 0x1C }));
+    QByteArray samples(3000, char(-1));
+    for (int i = 510; i < 550; ++i)
+    {
+        samples[3 * i + 1] = 0;
+        samples[3 * i + 2] = 0;
+    }
+    const QByteArray manySamples = Helper::createStream("/FunctionType 0 /Domain [0 1] /Range [0 1 0 1 0 1] /Size [1000] /BitsPerSample 8", samples);
+    const QByteArray entries = " /ColorSpace " + colorSpace + " /Function " + function;
+    const QByteArray meshEntries = entries + " /BitsPerCoordinate 8 /BitsPerComponent 8 /Decode [0 200 0 200 0 1]";
+    const std::vector<QByteArray> shadings =
+    {
+        "<< /ShadingType 2 /Coords [0 0 200 0]" + entries + " >>",
+        "<< /ShadingType 3 /Coords [0 100 0 0 100 200]" + entries + " >>",
+        Helper::createStream("/ShadingType 4 /BitsPerFlag 8" + meshEntries, Helper::toBytes({ 0, 0, 0, 0, 0, 255, 0, 255, 0, 0, 255, 0, 1, 255, 255, 255 })),
+        Helper::createStream("/ShadingType 5 /VerticesPerRow 2" + meshEntries, Helper::toBytes({ 0, 0, 0, 255, 0, 255, 0, 255, 0, 255, 255, 255 })),
+        Helper::createStream("/ShadingType 6 /BitsPerFlag 8" + meshEntries, Helper::toBytes({ 0, 0, 0, 0, 85, 0, 170, 0, 255, 85, 255, 170, 255, 255, 255, 255, 170, 255, 85, 255, 0, 170, 0, 85, 0, 0, 0, 255, 255 })),
+    };
+
+    // The scale is 8, so a pixel has 0.125 of a point. Triangles of a mesh can have 1 / 200 of the page at least, and they have a single color, so their edge is up to one point away.
+    for (size_t i = 0; i < shadings.size(); ++i)
+    {
+        const double distance = i < 2 ? 0.2 : 1.3;
+        std::vector<Helper::Point> points;
+        for (int j = 0; j < stripes.size(); j += 2)
+        {
+            const double start = stripes[j];
+            const double end = stripes[j + 1];
+            points.push_back({ start - distance, 100.0, { 1, 1, 1 } });
+            points.push_back({ start + distance, 100.0, { 1, 0, 0 } });
+            points.push_back({ 0.5 * (start + end), 100.0, { 1, 0, 0 } });
+            points.push_back({ end - distance, 100.0, { 1, 0, 0 } });
+            points.push_back({ end + distance, 100.0, { 1, 1, 1 } });
+        }
+        const QByteArray difference = Helper::compare(Helper::createDocument("/Shading << /S 5 0 R >>", "/S sh", { shadings[i], calculator, calculator2, sampled, manySamples }), points, 0.01, 8);
+        QVERIFY2(difference.isEmpty(), (QByteArray::number(int(i)) + ": " + difference).constData());
+    }
+}
+
+void ColorsAndShadingsTest::shadingSampledTint()
+{
+    // The tint transformation has 64 samples, one of them is 1, and the others are 0. It is linear between them, so the gray is max(0, 1 - |63 x / 200 - peak|). The
+    // same shading as a mesh has the tint without a color function.
+    for (const int peak : { 1, 22, 30, 45, 50, 62 })
+    {
+        QByteArray samples(64, char(0));
+        samples[peak] = char(-1);
+        const QByteArray tint = Helper::createStream("/FunctionType 0 /Domain [0 1] /Range [0 1] /Size [64] /BitsPerSample 8", samples);
+        const QByteArray axial = "<< /ShadingType 2 /Coords [0 0 200 0] /ColorSpace [/Separation /Spot /DeviceGray 5 0 R] /Function << /FunctionType 2 /N 1 /Domain [0 1] /C0 [0] /C1 [1] >> >>";
+        const QByteArray lattice = Helper::createStream("/ShadingType 5 /VerticesPerRow 2 /ColorSpace [/Separation /Spot /DeviceGray 5 0 R] /BitsPerCoordinate 8 /BitsPerComponent 8 /Decode [0 200 0 200 0 1]",
+                                                        Helper::toBytes({ 0, 0, 0, 255, 0, 255, 0, 255, 0, 255, 255, 255 }));
+        for (const QByteArray& shading : { axial, lattice })
+        {
+            std::vector<Helper::Point> points;
+            for (const double offset : { -1.5, -0.75, -0.25, 0.0, 0.25, 0.75, 1.5 })
+            {
+                const double x = (peak + offset) * 200.0 / 63.0;
+                if (x > 0.5 && x < 199.5)
+                {
+                    const double gray = qMax(0.0, 1.0 - std::abs(offset));
+                    points.push_back({ x, 100.0, { gray, gray, gray } });
+                }
+            }
+
+            // A pixel has 0.04 of the gray, a triangle about 0.3
+            const QByteArray difference = Helper::compare(Helper::createDocument("/Shading << /S 6 0 R >>", "/S sh", { tint, shading }), points, shading == axial ? 0.045 : 0.35, 8);
+            QVERIFY2(difference.isEmpty(), (QByteArray::number(peak) + ": " + difference).constData());
+        }
+    }
+}
+
+void ColorsAndShadingsTest::shadingProfileTable()
+{
+    // An ICC profile (ICC.1:2001-04, version 2) of a gray device with the table A2B0 (lut16Type): 33 samples of L*a*b*, all of them are white, only one is black. In
+    // the shading from 0 to 1 is black at x = 200 peak / 32, and white one sample from it, and further.
+    for (const int peak : { 3, 14, 17, 27 })
+    {
+        QByteArray table;
+        auto add16 = [&table](int value) { table += Helper::toBytes({ value >> 8, value & 0xFF }); };
+        auto add32 = [&add16](int value) { add16(value >> 16); add16(value & 0xFFFF); };
+        table += "mft2";
+        add32(0);
+        table += Helper::toBytes({ 1, 3, 33, 0 });      // Inputs, outputs, samples
+        for (const int value : { 0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x10000 })
+        {
+            add32(value);
+        }
+        add16(2);   // Samples of the input and output curves, which are identities
+        add16(2);
+        add16(0);
+        add16(0xFFFF);
+        for (int i = 0; i < 33; ++i)
+        {
+            add16(i == peak ? 0 : 0xFF00);
+            add16(0x8000);
+            add16(0x8000);
+        }
+        for (int i = 0; i < 3; ++i)
+        {
+            add16(0);
+            add16(0xFFFF);
+        }
+
+        const QByteArray lut = std::exchange(table, QByteArray());
+        add32(128 + 4 + 12 + int(lut.size()));
+        add32(0);
+        add32(0x02200000);
+        table += "scnrGRAYLab ";
+        table += QByteArray(12, char(0));
+        table += "acsp";
+        table += QByteArray(28, char(0));
+        add32(0xF6D6);      // White point D50 of the profile connection space
+        add32(0x10000);
+        add32(0xD32D);
+        table += QByteArray(128 - table.size(), char(0));
+        add32(1);
+        table += "A2B0";
+        add32(128 + 4 + 12);
+        add32(int(lut.size()));
+        const QByteArray profile = Helper::createStream("/N 1 /Alternate /DeviceGray", table + lut);
+
+        PDFCMSManager manager(nullptr);
+        const PDFCMSPointer cms = Helper::createLittleCMS(&manager, PDFCMSSettings::ColorAdaptationXYZ::Bradford);
+        const QByteArray shading = "/Shading << /S << /ShadingType 2 /Coords [0 0 200 0] /ColorSpace [/ICCBased 5 0 R] /Function << /FunctionType 2 /N 1 /Domain [0 1] /C0 [0] /C1 [1] >> >> >>";
+        const double x = 200.0 * peak / 32.0;
+        std::vector<Helper::Point> points;
+        for (const double distance : { -2.0, -1.0, 1.0, 2.0 })
+        {
+            points.push_back({ x + distance * 200.0 / 32.0, 100.0, { 1, 1, 1 } });
+        }
+        points.push_back({ x, 100.0, { 0, 0, 0 } });
+        const QByteArray difference = Helper::compare(Helper::createDocument(shading, "/S sh", { profile }), points, 0.06, 8, Helper::getViewEngines(), cms.data());
+        QVERIFY2(difference.isEmpty(), (QByteArray::number(peak) + ": " + difference).constData());
+    }
+}
+
+void ColorsAndShadingsTest::shadingNarrowStripeOfMesh()
+{
+    // The color function of a mesh is black from 0.6 to 0.62, and white elsewhere, so the stripe is from 120 to 124.
+    const QByteArray function = Helper::createStream("/FunctionType 4 /Domain [0 1] /Range [0 1]", "{ dup 0.6 ge exch 0.62 lt and { 0 } { 1 } ifelse }");
+    const QByteArray entries = " /Function 5 0 R /ColorSpace /DeviceGray /BitsPerCoordinate 8 /BitsPerComponent 8 /Decode [0 200 0 200 0 1]";
+    const std::vector<QByteArray> shadings =
+    {
+        Helper::createStream("/ShadingType 5 /VerticesPerRow 2" + entries, Helper::toBytes({ 0, 0, 0, 255, 0, 255, 0, 255, 0, 255, 255, 255 })),
+        Helper::createStream("/ShadingType 6 /BitsPerFlag 8" + entries, Helper::toBytes({ 0, 0, 0, 0, 85, 0, 170, 0, 255, 85, 255, 170, 255, 255, 255, 255, 170, 255, 85, 255, 0, 170, 0, 85, 0, 0, 0, 255, 255 }))
+    };
+    for (const QByteArray& shading : shadings)
+    {
+        std::vector<Helper::Point> points;
+        for (const double y : { 20.0, 100.0, 180.0 })
+        {
+            points.insert(points.end(), { { 118.7, y, { 1, 1, 1 } }, { 122.0, y, { 0, 0, 0 } }, { 125.3, y, { 1, 1, 1 } } });
+        }
+        const QByteArray difference = Helper::compare(Helper::createDocument("/Shading << /S 6 0 R >>", "/S sh", { function, shading }), points, 0.01, 8);
+        QVERIFY2(difference.isEmpty(), difference.constData());
+    }
+
+    // The base space of an Indexed one has a tint transformation. The indices 0 - 255 are the tints 0 - 1, and the tint is interpolated (8.7.4.4), so it is black from 0.6 to
+    // 0.62 too: the function above is the tint transformation.
+    QByteArray table;
+    for (int i = 0; i < 256; ++i)
+    {
+        table += char(uchar(i));
+    }
+    const QByteArray indexed = Helper::createStream("/ShadingType 5 /VerticesPerRow 2 /ColorSpace [/Indexed [/Separation /Spot /DeviceGray 5 0 R] 255 <" + table.toHex() + ">] /BitsPerCoordinate 8 /BitsPerComponent 8 /Decode [0 200 0 200 0 255]",
+                                                    Helper::toBytes({ 0, 0, 0, 255, 0, 255, 0, 255, 0, 255, 255, 255 }));
+    const QByteArray difference = Helper::compare(Helper::createDocument("/Shading << /S 6 0 R >>", "/S sh", { function, indexed }), { { 118.7, 100.0, { 1, 1, 1 } }, { 122.0, 100.0, { 0, 0, 0 } }, { 125.3, 100.0, { 1, 1, 1 } } }, 0.01, 8);
+    QVERIFY2(difference.isEmpty(), difference.constData());
+
+    // The function fails under 0.5 (the stack is empty), and it is the identity above it. Only parameters from 0.6 to 1 are in the mesh, so it is painted.
+    const QByteArray failing = Helper::createStream("/FunctionType 4 /Domain [0 1] /Range [0 1]", "{ dup 0.5 lt { pop pop } if }");
+    const QByteArray partial = Helper::createStream("/ShadingType 5 /VerticesPerRow 2" + entries, Helper::toBytes({ 0, 0, 153, 255, 0, 255, 0, 255, 153, 255, 255, 255 }));
+    const QByteArray partialDifference = Helper::compare(Helper::createDocument("/Shading << /S 6 0 R >>", "/S sh", { failing, partial }), { { 50.5, 100.5, { 0.7, 0.7, 0.7 } }, { 150.5, 100.5, { 0.9, 0.9, 0.9 } } }, 0.015);
+    QVERIFY2(partialDifference.isEmpty(), partialDifference.constData());
+
+    // A function with a wrong number of outputs is an error: the shading isn't painted, and the rest of the page is
+    const QByteArray wrongEntries = " /ColorSpace [/Separation /Spot /DeviceGray 5 0 R] /Function << /FunctionType 2 /N 1 /Domain [0 1] /C0 [0 0] /C1 [1 1] >>";
+    for (const QByteArray& shading : { QByteArray("<< /ShadingType 2 /Coords [0 0 200 0]" + wrongEntries + " >>"),
+                                       Helper::createStream("/ShadingType 5 /VerticesPerRow 2 /BitsPerCoordinate 8 /BitsPerComponent 8 /Decode [0 200 0 200 0 1]" + wrongEntries, Helper::toBytes({ 0, 0, 0, 255, 0, 255, 0, 255, 0, 255, 255, 255 })) })
+    {
+        const QByteArray errorDifference = Helper::compare(Helper::createDocument("/Shading << /S 6 0 R >>", "/S sh 0 0 1 rg 0 0 50 50 re f", { function, shading }), { { 25.5, 25.5, { 0, 0, 1 } }, { 122.5, 100.5, { 1, 1, 1 } } }, 0.0);
+        QVERIFY2(errorDifference.isEmpty(), errorDifference.constData());
     }
 }
 
