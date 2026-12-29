@@ -675,6 +675,9 @@ foreach(PDF4QT_RASTER_TEST IN ITEMS Compositor RasterReference RasterBenchmark R
     set_tests_properties(UnitTests${PDF4QT_RASTER_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
 
+# The memory of the sinks is given by the test
+target_link_libraries(UnitTestsTileRenderer PRIVATE Pdf4QtGraphicsKernel)
+
 # The compositing of PDFTransparencyRenderer pixel by pixel against ISO 32000-2, clause 11: the result of a group in
 # its parent, the text group of 9.3.8, the soft masks of a soft-mask dictionary (FX30 of stage E4, R25-1, R25-2)
 add_executable(UnitTestsTransparencyRenderer
