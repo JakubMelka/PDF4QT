@@ -290,6 +290,16 @@ void ShadingGradientTest::breakPoints()
 
     // Five samples of a function with the domain [0 2]: they are in 0, 0.5, 1, 1.5 and 2. An
     // encoding [4 0] is the same in the opposite direction, [1 3] has the samples 1, 2 and 3 in 0, 1 and 2.
+    // x^2 is monotone only on each side of zero, the other functions are monotone in their domain
+    auto createPower = [](PDFReal start, PDFReal end, PDFReal exponent) { return PDFExponentialFunction(1, 1, { start, end }, { }, { 0 }, { 1 }, exponent); };
+    QCOMPARE(get(createPower(-1, 1, 2), -0.75, 0.75), QByteArray("K0"));
+    QCOMPARE(get(createPower(-1, 1, 1), -0.75, 0.75), QByteArray());
+    QCOMPARE(get(createPower(-1, -0.25, 2), -0.75, 0.75), QByteArray("K-0.25"));
+    QCOMPARE(get(createPower(0.25, 1, 2), -0.75, 0.75), QByteArray("K0.25"));
+    std::vector<PDFFunction::BreakPoint> full(10);
+    QVERIFY(!createPower(-1, 1, 2).addBreakPoints(-0.75, 0.75, full.size(), full));
+    QCOMPARE(full.size(), size_t(10));
+
     auto createSampled = [](std::vector<PDFReal> encode) { return PDFSampledFunction(1, 1, { 0, 2 }, { 0, 1 }, { 5 }, { 0, 1, 0, 1, 0 }, std::move(encode), { 0, 1 }, 1.0, 1); };
     QCOMPARE(get(createSampled({ 0, 4 }), -1, 3), QByteArray("K0 K0.5 K1 K1.5 K2"));
     QCOMPARE(get(createSampled({ 0, 4 }), 0.6, 1.5), QByteArray("K1"));

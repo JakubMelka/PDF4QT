@@ -2445,6 +2445,15 @@ void ColorsAndShadingsTest::shadingTint_data()
     // The tint is x / 200 up to the sample 0.5 in the middle, and 0.5 + 2 (x / 200 - 0.5) after it. It is red from 0.5 to 0.54, so a jump of the color is just in a break point of the function: x from 100 to 104
     QTest::newRow("jump in a sample") << QByteArray("[/Separation /Spot /DeviceRGB << /FunctionType 3 /Domain [0 1] /Bounds [0.5 0.54] /Encode [0 1 0 1 0 1] /Functions [" + white + red + white + "] >>]") << QByteArray("8 0 R") << QList<double>{ 100, 104 };
 
+    // The tint goes there and back over 1000 samples of the tint transformation, so there are too many break points. The samples from 510 to 549 (of 999) are red.
+    QTest::newRow("many samples") << QByteArray("[/Separation /Spot /DeviceRGB 9 0 R]") << QByteArray("<< /FunctionType 3 /Domain [0 1] /Bounds [0.5] /Encode [0 1 1 0] /Functions [" + linear + linear + "] >>")
+                                  << QList<double>{ 100 * 509.5 / 999, 100 * 549.5 / 999, 200 - 100 * 549.5 / 999, 200 - 100 * 509.5 / 999 };
+
+    // The index is round(255 x / 200), the entries 130 - 140 are red (8.6.6.3)
+    QByteArray table = QByteArray("FFFFFF").repeated(256);
+    table.replace(130 * 6, 11 * 6, QByteArray("FF0000").repeated(11));
+    QTest::newRow("Indexed") << QByteArray("[/Indexed /DeviceRGB 255 <" + table + ">]") << QByteArray("<< /FunctionType 2 /N 1 /Domain [0 1] /C0 [0] /C1 [255] >>") << QList<double>{ 129.5 / 255 * 200, 140.5 / 255 * 200 };
+
     // The tint 0.505 is constant from x = 60 to 72, and it is red. Before and after it the tint is 0 and 1.
     QTest::newRow("constant part") << QByteArray("[/Separation /Spot /DeviceRGB << /FunctionType 3 /Domain [0 1] /Bounds [0.4999 0.5101] /Encode [0 1 0 1 0 1] /Functions [" + white + red + white + "] >>]")
                                    << QByteArray("<< /FunctionType 3 /Domain [0 1] /Bounds [0.3 0.36] /Encode [0 0 0 1 1 1] /Functions [" + linear + "<< /FunctionType 2 /N 1 /Domain [0 1] /C0 [0.505] /C1 [0.505] >>" + linear + "] >>") << QList<double>{ 60, 72 };
@@ -2459,6 +2468,13 @@ void ColorsAndShadingsTest::shadingTint()
     const QByteArray calculator = Helper::createStream("/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1]", "{ dup 0.51 ge exch 0.55 lt and { 1 0 0 } { 1 1 1 } ifelse }");
     const QByteArray calculator2 = Helper::createStream("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]", "{ pop dup 0.51 ge exch 0.55 lt and { 1 0 0 } { 1 1 1 } ifelse }");
     const QByteArray sampled = Helper::createStream("/FunctionType 0 /Domain [0 1] /Range [0 1] /Decode [0 1.5] /Size [3] /BitsPerSample 2", Helper::toBytes({ 0x1C }));
+    QByteArray samples(3000, char(-1));
+    for (int i = 510; i < 550; ++i)
+    {
+        samples[3 * i + 1] = 0;
+        samples[3 * i + 2] = 0;
+    }
+    const QByteArray manySamples = Helper::createStream("/FunctionType 0 /Domain [0 1] /Range [0 1 0 1 0 1] /Size [1000] /BitsPerSample 8", samples);
     const QByteArray entries = " /ColorSpace " + colorSpace + " /Function " + function;
     const QByteArray meshEntries = entries + " /BitsPerCoordinate 8 /BitsPerComponent 8 /Decode [0 200 0 200 0 1]";
     const std::vector<QByteArray> shadings =
@@ -2485,7 +2501,7 @@ void ColorsAndShadingsTest::shadingTint()
             points.push_back({ end - distance, 100.0, { 1, 0, 0 } });
             points.push_back({ end + distance, 100.0, { 1, 1, 1 } });
         }
-        const QByteArray difference = Helper::compare(Helper::createDocument("/Shading << /S 5 0 R >>", "/S sh", { shadings[i], calculator, calculator2, sampled }), points, 0.01, 8);
+        const QByteArray difference = Helper::compare(Helper::createDocument("/Shading << /S 5 0 R >>", "/S sh", { shadings[i], calculator, calculator2, sampled, manySamples }), points, 0.01, 8);
         QVERIFY2(difference.isEmpty(), (QByteArray::number(int(i)) + ": " + difference).constData());
     }
 }
@@ -2606,6 +2622,33 @@ void ColorsAndShadingsTest::shadingNarrowStripeOfMesh()
         }
         const QByteArray difference = Helper::compare(Helper::createDocument("/Shading << /S 6 0 R >>", "/S sh", { function, shading }), points, 0.01, 8);
         QVERIFY2(difference.isEmpty(), difference.constData());
+    }
+
+    // The base space of an Indexed one has a tint transformation. The indices 0 - 255 are the tints 0 - 1, and the tint is interpolated (8.7.4.4), so it is black from 0.6 to
+    // 0.62 too: the function above is the tint transformation.
+    QByteArray table;
+    for (int i = 0; i < 256; ++i)
+    {
+        table += char(uchar(i));
+    }
+    const QByteArray indexed = Helper::createStream("/ShadingType 5 /VerticesPerRow 2 /ColorSpace [/Indexed [/Separation /Spot /DeviceGray 5 0 R] 255 <" + table.toHex() + ">] /BitsPerCoordinate 8 /BitsPerComponent 8 /Decode [0 200 0 200 0 255]",
+                                                    Helper::toBytes({ 0, 0, 0, 255, 0, 255, 0, 255, 0, 255, 255, 255 }));
+    const QByteArray difference = Helper::compare(Helper::createDocument("/Shading << /S 6 0 R >>", "/S sh", { function, indexed }), { { 118.7, 100.0, { 1, 1, 1 } }, { 122.0, 100.0, { 0, 0, 0 } }, { 125.3, 100.0, { 1, 1, 1 } } }, 0.01, 8);
+    QVERIFY2(difference.isEmpty(), difference.constData());
+
+    // The function fails under 0.5 (the stack is empty), and it is the identity above it. Only parameters from 0.6 to 1 are in the mesh, so it is painted.
+    const QByteArray failing = Helper::createStream("/FunctionType 4 /Domain [0 1] /Range [0 1]", "{ dup 0.5 lt { pop pop } if }");
+    const QByteArray partial = Helper::createStream("/ShadingType 5 /VerticesPerRow 2" + entries, Helper::toBytes({ 0, 0, 153, 255, 0, 255, 0, 255, 153, 255, 255, 255 }));
+    const QByteArray partialDifference = Helper::compare(Helper::createDocument("/Shading << /S 6 0 R >>", "/S sh", { failing, partial }), { { 50.5, 100.5, { 0.7, 0.7, 0.7 } }, { 150.5, 100.5, { 0.9, 0.9, 0.9 } } }, 0.015);
+    QVERIFY2(partialDifference.isEmpty(), partialDifference.constData());
+
+    // A function with a wrong number of outputs is an error: the shading isn't painted, and the rest of the page is
+    const QByteArray wrongEntries = " /ColorSpace [/Separation /Spot /DeviceGray 5 0 R] /Function << /FunctionType 2 /N 1 /Domain [0 1] /C0 [0 0] /C1 [1 1] >>";
+    for (const QByteArray& shading : { QByteArray("<< /ShadingType 2 /Coords [0 0 200 0]" + wrongEntries + " >>"),
+                                       Helper::createStream("/ShadingType 5 /VerticesPerRow 2 /BitsPerCoordinate 8 /BitsPerComponent 8 /Decode [0 200 0 200 0 1]" + wrongEntries, Helper::toBytes({ 0, 0, 0, 255, 0, 255, 0, 255, 0, 255, 255, 255 })) })
+    {
+        const QByteArray errorDifference = Helper::compare(Helper::createDocument("/Shading << /S 6 0 R >>", "/S sh 0 0 1 rg 0 0 50 50 re f", { function, shading }), { { 25.5, 25.5, { 0, 0, 1 } }, { 122.5, 100.5, { 1, 1, 1 } } }, 0.0);
+        QVERIFY2(errorDifference.isEmpty(), errorDifference.constData());
     }
 }
 
