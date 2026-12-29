@@ -464,6 +464,14 @@ void RasterClipTest::largeClips()
     QVERIFY(clips.intersect(&shape, 1));
     QVERIFY(shape.isEmpty());
 
+    // The same large outline as in the clip, but one of both is cut: they are not the same area
+    shape = PDFRasterShape::createFill(*createGeometry({ polygon }), QTransform(), page, true);
+    QVERIFY(!clips.intersect(&shape, 2));
+    QVERIFY(clips.intersect(&shape, 4));
+    QVERIFY(getDifference(render(shape, page), expected) < ROUNDING);
+    QVERIFY(!clips.intersect(&shape, 1));
+    QVERIFY(getDifference(render(shape, page), expected) < ROUNDING);
+
     // The complex shape painted with another clip is multiplied
     shape = PDFRasterShape::createFill(*createGeometry({ { QPointF(0.0, 0.0), QPointF(300.0, 0.0), QPointF(0.0, 200.0) } }), QTransform(), page, true);
     QVERIFY(!clips.intersect(&shape, 1));

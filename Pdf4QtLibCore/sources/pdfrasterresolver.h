@@ -88,7 +88,7 @@ struct PDFRasterEdge
 /// boundary only by this rounding: every band alone is closed, so no error can get anywhere else.
 ///
 /// **It always ends**, whatever are the numbers and their rounding:
-///  - Edges, which are not finite or have no height, are left out at the beginning, so every edge ends under its beginning.
+///  - Edges, which are not finite, are too large or have no height, are left out at the beginning, so every edge ends under its beginning.
 ///  - Each band ends at the next higher beginning or end of an edge. All the edges, which begin at its top, are inserted, and those, which end
 ///    there, are removed, so its bottom is under its top (it is checked too). There are at most 2 n bands for n edges.
 ///  - Each crossing in a band exchanges two neighbors, whose order at the bottom is the opposite one. It removes one inversion of this order and
@@ -113,7 +113,11 @@ public:
     static constexpr size_t BASE_STEPS = size_t(1) << 22;
     static constexpr size_t STEPS_PER_EDGE = 128;
 
-    /// Changes the edges to those of the boundary. The edges, which are not finite or have no height, are removed in any case.
+    /// Larger coordinates are not allowed, so no difference or product overflows. The shapes are cut by the page before it.
+    static constexpr double MAXIMUM_COORDINATE = 1.0e150;
+
+    /// Changes the edges to those of the boundary. The edges, which are not finite, are too large or have no height, are removed in any case.
+    /// The outline can be open on the right side: what is missing there changes only the area behind it.
     /// \returns false, if it would be too much work, the edges are not changed then (only their order)
     bool resolve(std::vector<Edge>* edges, Qt::FillRule fillRule);
 

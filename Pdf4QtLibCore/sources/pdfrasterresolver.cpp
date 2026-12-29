@@ -33,11 +33,13 @@ namespace pdf
 
 bool PDFRasterResolver::resolve(std::vector<Edge>* edges, Qt::FillRule fillRule)
 {
-    // The order of numbers, which are not numbers, is not defined, and an edge without a height would never end
+    // The order of numbers, which are not numbers, is not defined, the differences of the largest ones overflow, and an edge without a height
+    // would never end
     auto isInvalid = [](const Edge& edge)
     {
+        const double maximum = std::max({ std::abs(edge.x1), std::abs(edge.y1), std::abs(edge.x2), std::abs(edge.y2) });
         const double sum = 0.0 * edge.x1 + 0.0 * edge.y1 + 0.0 * edge.x2 + 0.0 * edge.y2;
-        return !(sum == 0.0) || std::isnan(edge.slope) || !(edge.y1 < edge.y2);
+        return !(sum == 0.0) || maximum > MAXIMUM_COORDINATE || std::isnan(edge.slope) || !(edge.y1 < edge.y2);
     };
     edges->erase(std::remove_if(edges->begin(), edges->end(), isInvalid), edges->end());
 
@@ -74,14 +76,10 @@ bool PDFRasterResolver::process()
     const size_t maximumEdges = BASE_EDGES + EDGES_PER_EDGE * edgeCount;
     size_t stepCount = 0;
 
-    double y = 0.0;
+    double y = edgeCount > 0 ? edges.front().y1 : 0.0;
     bool isChanged = false;     // Are other edges crossed than in the last band?
     while (m_next < edgeCount || !m_active.empty())
     {
-        if (m_active.empty())
-        {
-            y = edges[m_next].y1;
-        }
         if (m_next < edgeCount && edges[m_next].y1 <= y)
         {
             insertEdges(y);
@@ -139,7 +137,6 @@ bool PDFRasterResolver::process()
                 active.edge = next;
                 active.endY = next->y2;
                 active.state = state;
-                active.startY = bottom;
                 ++m_next;
             }
             if (&m_active[count] != &active)
@@ -185,7 +182,6 @@ void PDFRasterResolver::insertEdges(double y)
         active.edge = &edge;
         active.x = edge.x1;
         active.endY = edge.y2;
-        active.startY = y;
         --next;
     }
 }
@@ -237,10 +233,10 @@ void PDFRasterResolver::addCrossing(size_t index)
     const Active& second = m_active[index + 1];
     if (first.bandX > second.bandX)
     {
+        // The edges are sorted at the top, so the first distance is not negative
         const double topDistance = second.x - first.x;
         const double bottomDistance = first.bandX - second.bandX;
-        const double ratio = topDistance > 0.0 ? topDistance / (topDistance + bottomDistance) : 0.0;
-        m_crossings.push_back(Crossing{ ratio, index, first.edge, second.edge });
+        m_crossings.push_back(Crossing{ topDistance / (topDistance + bottomDistance), index, first.edge, second.edge });
         std::push_heap(m_crossings.begin(), m_crossings.end());
     }
 }
@@ -283,16 +279,8 @@ bool PDFRasterResolver::processCrossings(double top, double bottom)
         const int windingBefore = right.winding - right.edge->winding;
         right.winding = left.winding;
         left.winding = windingBefore + left.edge->winding;
-        const int leftState = int(isInside(left.winding)) - int(isInside(windingBefore));
-        const int rightState = int(isInside(right.winding)) - int(isInside(left.winding));
-        if (leftState != left.state)
-        {
-            setState(left, leftState, y);
-        }
-        if (rightState != right.state)
-        {
-            setState(right, rightState, y);
-        }
+        setState(left, int(isInside(left.winding)) - int(isInside(windingBefore)), y);
+        setState(right, int(isInside(right.winding)) - int(isInside(left.winding)), y);
 
         if (index > 0)
         {

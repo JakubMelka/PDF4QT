@@ -1072,6 +1072,43 @@ void RasterCoverageTest::thinAreas()
         QVERIFY(std::abs(getArea({ thick, crossing }, true, fillRule) - 50.4) < 1e-3);
     }
 
+    // Lines without an area in two directions: more crossings than the limit of an outline. Each has the width 0.25 and nothing of them is lost, with
+    // another subpath in the path and without it.
+    const QRect page(0, 0, 300, 300);
+    std::vector<Polygon> grid;
+    for (int i = 0; i < 90; ++i)
+    {
+        const double position = 3.0 * i + 1.5;
+        grid.push_back({ QPointF(position, 0.0), QPointF(position + 0.1, 270.0) });
+        grid.push_back({ QPointF(270.0, position + 0.1), QPointF(0.0, position) });
+    }
+    for (const bool hasOther : { false, true })
+    {
+        if (hasOther)
+        {
+            // It is drawn in the opposite direction
+            grid.push_back({ QPointF(280.0, 280.0), QPointF(280.0, 290.0), QPointF(290.0, 290.0), QPointF(290.0, 280.0) });
+            grid.push_back({ QPointF(12.0, 12.0), QPointF(12.0, 15.0), QPointF(15.0, 15.0), QPointF(15.0, 12.0) });
+        }
+        const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry(grid, Qt::OddEvenFill), QTransform(), page, true);
+        QVERIFY(!shape.isNormalized());
+        const RasterCoverageImage image = Helper::render(shape, page);
+        for (int i = 0; i < 89; ++i)
+        {
+            // The pixel of a line, a pixel with a crossing (0.25 + 0.25 - 0.25 * 0.25), and a pixel without a line
+            QVERIFY(std::abs(image.get(3 * i + 1, 48) - 0.25) < 1e-3);
+            QVERIFY(std::abs(image.get(3 * i + 1, 61) - 0.4375) < 1e-3);
+            QCOMPARE(image.get(3 * i + 2, 48), 0.0f);
+        }
+        QCOMPARE(image.get(285, 285), hasOther ? 1.0f : 0.0f);
+        QCOMPARE(image.get(13, 13), hasOther ? 1.0f : image.get(16, 13));
+        if (hasOther)
+        {
+            QCOMPARE(image.get(12, 12), 1.0f);
+            QCOMPARE(image.get(14, 14), 1.0f);
+        }
+    }
+
     // Subpaths with an area much smaller than their box, but not thin
     Polygon spiral;
     for (int i = 0; i < 40; ++i)

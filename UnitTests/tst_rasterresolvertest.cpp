@@ -427,6 +427,7 @@ private slots:
     void extremeEdges();
     void edgesThroughOnePoint();
     void crossingCounts();
+    void openRightSide();
     void limits();
 
 private:
@@ -611,6 +612,21 @@ void RasterResolverTest::simpleOutlines()
         {
             return source.x1 == edge.x1 && source.y1 == edge.y1 && source.x2 == edge.x2 && source.y2 == edge.y2 && source.slope == edge.slope;
         }));
+    }
+
+    // Many of them with any numbers
+    std::mt19937_64 generator(4);
+    std::uniform_real_distribution<double> position(-1000.0, 1000.0);
+    for (int i = 0; i < 2000; ++i)
+    {
+        const Edges source = Helper::createEdges({ { QPointF(position(generator), position(generator)), QPointF(position(generator), position(generator)), QPointF(position(generator), position(generator)) } });
+        Edges result = source;
+        QVERIFY(resolver.resolve(&result, Qt::OddEvenFill));
+        QCOMPARE(result.size(), source.size());
+        for (const PDFRasterEdge& edge : result)
+        {
+            QVERIFY(std::any_of(source.cbegin(), source.cend(), [&edge](const PDFRasterEdge& other) { return other.x1 == edge.x1 && other.y1 == edge.y1 && other.x2 == edge.x2 && other.y2 == edge.y2; }));
+        }
     }
 
     // The same object again, with one crossing: the bow tie has two edges crossed and none is cut by its fill rule except of there
@@ -818,6 +834,11 @@ void RasterResolverTest::invalidEdges()
     }
     invalidEdges.push_back(edge);
     invalidEdges.back().slope = NAN_VALUE;
+    // The difference of such numbers can overflow
+    invalidEdges.push_back(edge);
+    invalidEdges.back().x2 = 1.0e151;
+    invalidEdges.push_back(edge);
+    invalidEdges.back().y1 = -1.0e151;
     invalidEdges.push_back(edge);
     invalidEdges.back().y2 = edge.y1;
     invalidEdges.push_back(edge);
@@ -857,7 +878,7 @@ void RasterResolverTest::extremeEdges()
     const double nextY = std::nextafter(y, 200.0);
     for (const double height : { nextY - y, 1e-9, 1e-3 })
     {
-        for (const double width : { 1.0, 1e6, 1e200 })
+        for (const double width : { 1.0, 1e6, 1e140 })
         {
             const std::vector<Polygon> polygons = { { QPointF(0.0, y), QPointF(width, y + height), QPointF(0.0, y + height) },
                                                     { QPointF(-1.0, y - 10.0), QPointF(1.0, y - 10.0), QPointF(1.0, y + 10.0), QPointF(-1.0, y + 10.0) } };
@@ -877,11 +898,17 @@ void RasterResolverTest::extremeEdges()
         }
     }
     // The smallest numbers and an overflowed slope
-    Edges tiny = Helper::createEdges({ { QPointF(-1e300, 0.0), QPointF(1e300, std::numeric_limits<double>::denorm_min()), QPointF(5.0, 3.0) } });
-    QVERIFY(resolver.resolve(&tiny, Qt::WindingFill));
-    for (const PDFRasterEdge& edge : tiny)
+    for (const double side : { -1.0, 1.0 })
     {
-        QVERIFY(std::isfinite(edge.x1) && std::isfinite(edge.x2));
+        const Edges source = Helper::createEdges({ { QPointF(side * 1e140, 0.0), QPointF(side * -1e140, std::numeric_limits<double>::denorm_min()), QPointF(5.0, 3.0) } });
+        QVERIFY(std::any_of(source.cbegin(), source.cend(), [](const PDFRasterEdge& edge) { return std::isinf(edge.slope); }));
+        Edges tiny = source;
+        QVERIFY(resolver.resolve(&tiny, Qt::WindingFill));
+        QCOMPARE(tiny.size(), source.size());
+        for (const PDFRasterEdge& edge : tiny)
+        {
+            QVERIFY(std::any_of(source.cbegin(), source.cend(), [&edge](const PDFRasterEdge& other) { return other.x1 == edge.x1 && other.y1 == edge.y1 && other.x2 == edge.x2 && other.y2 == edge.y2; }));
+        }
     }
 
     // A star with 10001 points, every line goes nearly through the center: 5 * 10^7 crossings are over the limit, a small step has none
@@ -1002,6 +1029,54 @@ void RasterResolverTest::crossingCounts()
     }
 }
 
+void RasterResolverTest::openRightSide()
+{
+    // The edges on the right side of a vertical line can be missing (a cell of a large outline does not have them): on its left side the area is the
+    // same.
+    std::mt19937_64 generator(5);
+    for (int i = 0; i < 7000; ++i)
+    {
+        const std::vector<IntegerPolygon> polygons = createOutline(Kind(i % int(Kind::Count)), generator);
+        const double limit = 5.0;
+        Edges input = Helper::createEdges(Helper::convert(polygons));
+        input.erase(std::remove_if(input.begin(), input.end(), [limit](const PDFRasterEdge& edge) { return edge.x1 >= limit && edge.x2 >= limit; }), input.end());
+        for (const Qt::FillRule fillRule : { Qt::WindingFill, Qt::OddEvenFill })
+        {
+            Edges output = input;
+            PDFRasterResolver resolver;
+            QVERIFY(resolver.resolve(&output, fillRule));
+            // An edge far on the right side closes everything there
+            for (const Helper::Row& row : Helper::getExactRows(polygons, fillRule))
+            {
+                int winding = 0;
+                for (const PDFRasterEdge& edge : output)
+                {
+                    winding += edge.y1 <= row.y && edge.y2 > row.y ? edge.winding : 0;
+                }
+                QVERIFY(winding == 0 || winding == 1);
+                Edges closed = output;
+                if (winding != 0)
+                {
+                    closed.emplace_back(QPointF(1000.0, row.y + 1.0), QPointF(1000.0, row.y - 1.0));
+                }
+                Helper::Intervals intervals;
+                const bool isClosed = Helper::getIntervals(closed, row.y, TOLERANCE, &intervals);
+                Helper::Intervals expected = row.intervals;
+                for (Helper::Intervals* limited : { &intervals, &expected })
+                {
+                    for (Helper::Interval& interval : *limited)
+                    {
+                        interval.left = std::min(interval.left, limit);
+                        interval.right = std::min(interval.right, limit);
+                    }
+                }
+                const bool isSame = isClosed && Helper::getDifference(expected, intervals) < 10.0 * TOLERANCE;
+                QVERIFY2(isSame, isSame ? "" : qPrintable(QString("%1 at %2: %3").arg(i).arg(row.y).arg(Helper::getText(Helper::convert(polygons)))));
+            }
+        }
+    }
+}
+
 void RasterResolverTest::limits()
 {
     QElapsedTimer timer;
@@ -1033,6 +1108,19 @@ void RasterResolverTest::limits()
         QCOMPARE(resolver.resolve(&edges, Qt::WindingFill), edgeCount == 299);
         QCOMPARE(resolver.getCrossingCount(), size_t(edgeCount == 299 ? 17578 : 16384 + 4 * 298 + 1));
     }
+
+    // Nothing of a failed call gets into the next one, although the edges are at the same places in the memory
+    Edges reusedEdges = createCrossings(188, 110);
+    QVERIFY(!resolver.resolve(&reusedEdges, Qt::WindingFill));
+    for (size_t i = 0; i < reusedEdges.size(); ++i)
+    {
+        // Parallel lines, the last two of them are crossed
+        const double position = double(i);
+        const double bottomPosition = i + 2 < reusedEdges.size() ? position : (i + 2 == reusedEdges.size() ? position + 2.0 : position);
+        reusedEdges[i] = PDFRasterEdge(QPointF(position, 0.0), QPointF(bottomPosition, 100.0));
+    }
+    QVERIFY(resolver.resolve(&reusedEdges, Qt::OddEvenFill));
+    QCOMPARE(resolver.getCrossingCount(), size_t(1));
 
     // Edges of the result: vertical and horizontal rectangles, whose horizontal lines are not among the edges, so there are no crossings
     std::vector<Polygon> combs;

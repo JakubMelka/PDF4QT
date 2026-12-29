@@ -1495,26 +1495,33 @@ PDFRasterShape PDFRasterShapeBuilder::createWidenedFill(const PDFRasterGeometry&
         return createFill(createGeometry(fill.thinPath), toDevice, page, false);
     }
 
-    // Both have to be normalized for the union. If it is not possible (a hostile path), the thin subpaths are not widened.
-    const PDFRasterShape thinShape = createFill(createGeometry(fill.thinPath), toDevice, page, true);
+    // The union by the nonzero rule: the other subpaths are normalized, their winding number is 0 or 1, and the rectangles of the thin ones get the
+    // positive one too. If the others cannot be normalized (a hostile path), the thin subpaths are not widened.
     const PDFRasterShape thickShape = createFill(createGeometry(fill.path), toDevice, page, true);
-    if (!thinShape.isNormalized() || !thickShape.isNormalized())
+    if (!thickShape.isNormalized())
     {
         return createFill(geometry, toDevice, page, false);
     }
-    if (thickShape.isEmpty())
-    {
-        return thinShape;
-    }
-    if (thinShape.isEmpty())
-    {
-        return thickShape;
-    }
-
-    // Both have only the winding numbers 0 and 1, so the nonzero rule is the union
     std::vector<Edge> edges;
-    addEdges(&edges, thickShape);
-    addEdges(&edges, thinShape);
+    if (!thickShape.isEmpty())
+    {
+        addEdges(&edges, thickShape);
+    }
+    for (const QPolygonF& polygon : fill.thinPath.toSubpathPolygons(toDevice))
+    {
+        const size_t begin = edges.size();
+        double area = 0.0;
+        for (qsizetype i = 1; i < polygon.size(); ++i)
+        {
+            addEdge(&edges, polygon[i - 1], polygon[i]);
+            // The area on the right side of the edge
+            area += (polygon[i].y() - polygon[i - 1].y()) * (polygon[i].x() + polygon[i - 1].x() - 2.0 * polygon[0].x());
+        }
+        for (size_t i = begin; i < edges.size() && area > 0.0; ++i)
+        {
+            edges[i].winding = -edges[i].winding;
+        }
+    }
     std::shared_ptr<PDFRasterOutline> outline = createOutline(std::move(edges), Qt::WindingFill);
     outline->finish();
     return createShape(std::move(outline), 0.0, 0.0, page);
