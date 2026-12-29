@@ -275,7 +275,13 @@ void TileRendererTest::sameBitsForAllTiles()
 
 void TileRendererTest::sameBitsInMoreThreads()
 {
-    const RasterTestTree tree = RasterTestTreeGenerator(7).create(RasterColorSpace::Model::CMYK, QSize(400, 300), 4, 6);
+    // Enough work for each tile that the threads really run at once
+    RasterTestTree tree = RasterTestTreeGenerator(1).create(RasterColorSpace::Model::CMYK, QSize(400, 300), 4, 6);
+    for (quint64 seed = 2; seed <= 20; ++seed)
+    {
+        const RasterTestTree other = RasterTestTreeGenerator(seed).create(RasterColorSpace::Model::CMYK, tree.size, 4, 6);
+        tree.children.insert(tree.children.end(), other.children.cbegin(), other.children.cend());
+    }
     Settings settings = tree.createSettings();
     settings.tileSize = 64;
     const pdf::PDFRasterDrawList drawList(tree.createScene(), settings);
