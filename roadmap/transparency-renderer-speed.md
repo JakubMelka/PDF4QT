@@ -687,6 +687,17 @@ Found by reading the code on 2026-12-29, approved by the owner on the same day. 
 4. **The profile of the inks is shown.** All ink values of RGB content depend on the CMYK profile, but neither tool names it. Show the name in the right panel of both and in the exports: the output intent of the document or the profile of *Color management*. Without a CMYK profile show a warning that the values come from the simplified formula of ISO 32000-2, 10.4.2.5.
 5. **Two more columns of *Ink Coverage*:** the sum of the inks and the peak of each page, in the table, in all exports and in PdfTool `ink-coverage`. The data have them already (`coverage`, `maximumCoverage`), only `createTables` and the table of the user interface leave them out.
 
+**Second part: new functions** (owner 2026-12-29: in the same step, not as a task of the roadmap). It starts only after both tools run on the new renderer with the corrections above and all their tests pass, so that a fault of the switch is not mixed with a new function.
+
+6. **Choice of the printing profile** in both tools: the output intent of the document, the profile of *Color management*, or another installed CMYK profile. It is valid only for the tool and does not change the settings of the application.
+7. **Limit in *Ink Coverage*:** the total coverage allowed by the print shop. The pages over it are marked in the table and in the exports; a click opens the page in *Output Preview* in the mode *Coverage Warning* with the same limit.
+8. **Lines of the trim box and of the bleed box** in *Output Preview*, to be switched on and off. They are drawn over the picture and never change a value.
+9. **Display by the color space of the source:** only the objects in DeviceRGB, DeviceCMYK, DeviceGray, ICC based and other calibrated spaces, or spot colors. The scene has to keep the kind of the source space of every paint and image, so prepare it in the recorder; an object hidden by the choice is not drawn, as with the menu *Content*.
+10. **Highlight of overprint:** the places where an ink stays under an object only because of the overprint, and separately the white objects that disappear in print by it.
+11. **Order of the modes:** *Shape Channel* and *Opacity Channel* at the end of the list, in a group for advanced users.
+
+**Design first:** 3 to 11 change the user interface, so the drawings of both tools in Figma are updated and approved by the owner before the work on their user interface starts. The expected values of the tests of the user interface come from them.
+
 Update the help pages of both tools and the texts for the assistants with them.
 
 ### If the release cannot wait
