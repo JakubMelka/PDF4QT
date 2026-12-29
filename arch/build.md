@@ -8,7 +8,7 @@ The vcpkg toolchain is required; Qt 6.9 is the minimum of the project. Options: 
 ## Trees of the development machine
 
 - `build/msvc2022_debug`: Ninja + MSVC debug, Qt 6.9.0 at `E:/Programming/Qt/6.9.0/msvc2022_64`.
-- Without it the Qt Creator tree `build/Desktop_Qt_6_11_2_MSVC2026_64bit_Release` (Release, Qt 6.11.2, `VCPKG_MANIFEST_INSTALL=OFF`): after a change of `vcpkg.json` run by hand `vcpkg install --x-manifest-root=. --x-install-root=<build>/vcpkg_installed --overlay-ports=vcpkg/overlays/general`.
+- Without it the Qt Creator tree `build/Desktop_Qt_6_11_2_MSVC2026_64bit_Release` (Release, Qt 6.11.2, `VCPKG_MANIFEST_INSTALL=OFF`): after a change of `vcpkg.json` run by hand `vcpkg install --x-manifest-root=. --x-install-root=<build>/vcpkg_installed --overlay-ports=vcpkg/overlays/general`. The same after a change of an overlay port. The port of Clipper2 has a patch against an endless loop of 2.0.1; the Flatpak manifest does not use vcpkg and makes the same change by `sed`, so both are changed (or removed with a newer version) together.
 - Build by a `.bat` written to the scratchpad, which calls `vcvars64.bat`, `cd /d` into the tree and runs `ninja <target>` - nested quotes are mangled otherwise.
 - A tree configured by `CMAKE_PREFIX_PATH` to the `vcpkg_installed` of the Qt Creator tree (no vcpkg toolchain) in RelWithDebInfo needs `"-DCMAKE_MAP_IMPORTED_CONFIG_RELWITHDEBINFO=RelWithDebInfo;Release;None"` (quoted: semicolons; the toolchain sets it); otherwise the debug libraries of vcpkg are linked (LNK2038 `_ITERATOR_DEBUG_LEVEL` with `Clipper2.lib`).
 - Executables need Qt's `bin` on `PATH`; QtTest stdout is swallowed by some shells here, so run with `-o result.txt,txt` and read the file.
