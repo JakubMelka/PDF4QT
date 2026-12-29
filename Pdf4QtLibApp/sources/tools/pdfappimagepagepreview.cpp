@@ -22,6 +22,7 @@
 
 #include "pdfappimagepagepreview.h"
 
+#include "pdfcolorspaces.h"
 #include "pdfexception.h"
 #include "pdfpainterutils.h"
 #include "pdfstylepainter.h"
@@ -207,19 +208,19 @@ QImage PDFAppImagePagePreview::getColorManagedPicture(const QImage& picture, con
 {
     if (!cms || picture.isNull())
     {
-        return picture;
+        return PDFDeviceColorConversion::getRGBImage(picture);
     }
 
     // The color space of the image of the page (PDFImagePageFactory::createColorSpace): ICCBased
-    // of the profile of the image, else DeviceGray for a gray image and DeviceRGB
+    // of the profile of the image, else DeviceCMYK, DeviceGray for a gray image and DeviceRGB
     const QByteArray iccProfile = picture.colorSpace().isValid() ? picture.colorSpace().iccProfile() : QByteArray();
     const QColorSpace profileSpace = iccProfile.isEmpty() ? QColorSpace() : QColorSpace::fromIccProfile(iccProfile);
     const bool isCmykProfile = profileSpace.isValid() && profileSpace.colorModel() == QColorSpace::ColorModel::Cmyk;
     const bool isGrayProfile = profileSpace.isValid() && profileSpace.colorModel() == QColorSpace::ColorModel::Gray;
     const bool isRgbProfile = profileSpace.isValid() && profileSpace.colorModel() == QColorSpace::ColorModel::Rgb;
-    const bool isCmyk = isCmykProfile && picture.format() == QImage::Format_CMYK8888;
-    const bool hasProfile = isCmyk || isGrayProfile || isRgbProfile;
-    const bool isGray = hasProfile ? isGrayProfile : picture.isGrayscale();
+    const bool isCmyk = picture.format() == QImage::Format_CMYK8888;
+    const bool hasProfile = isCmyk ? isCmykProfile : (isGrayProfile || isRgbProfile);
+    const bool isGray = hasProfile ? isGrayProfile : (!isCmyk && picture.isGrayscale());
     const int channels = isCmyk ? 4 : (isGray ? 1 : 3);
     const QByteArray iccId = hasProfile ? QCryptographicHash::hash(iccProfile, QCryptographicHash::Sha256) : QByteArray();
 
@@ -271,14 +272,16 @@ QImage PDFAppImagePagePreview::getColorManagedPicture(const QImage& picture, con
             }
         }
 
-        const RenderingIntent intent = RenderingIntent::RelativeColorimetric;
+        // The intent of a new graphic state of the page content, in which the image is painted
+        const RenderingIntent intent = RenderingIntent::Perceptual;
         PDFRenderErrorReporter* reporterPointer = &reporter;
         const bool isConverted = hasProfile ? cms->fillRGBBufferFromICC(colors, intent, output.data(), iccId, iccProfile, reporterPointer)
-                                            : (isGray ? cms->fillRGBBufferFromDeviceGray(colors, intent, output.data(), reporterPointer)
-                                                      : cms->fillRGBBufferFromDeviceRGB(colors, intent, output.data(), reporterPointer));
+                                            : isCmyk ? cms->fillRGBBufferFromDeviceCMYK(colors, intent, output.data(), reporterPointer)
+                                                     : (isGray ? cms->fillRGBBufferFromDeviceGray(colors, intent, output.data(), reporterPointer)
+                                                               : cms->fillRGBBufferFromDeviceRGB(colors, intent, output.data(), reporterPointer));
         if (!isConverted)
         {
-            return picture;
+            return PDFDeviceColorConversion::getRGBImage(picture);
         }
 
         position = 0;

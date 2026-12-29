@@ -102,7 +102,7 @@ enum class BlackPointCompensationMode
 
 /// Image raw data - containing data for image. Image data are row-ordered, and by components.
 /// So the row can be for 3-components RGB like 'RGBRGBRGB...RGB', where size of row in bytes is 3 * width of image.
-class PDFImageData
+class PDF4QTLIBCORESHARED_EXPORT PDFImageData
 {
 public:
 
@@ -342,6 +342,23 @@ public:
 
     /// 10.4.2.5
     static PDFColor3 getRGBFromCMYK(const CMYK& cmyk);
+
+    /// Returns the color, in which a DeviceCMYK color outside of the page content (for example, a color of an
+    /// annotation) is drawn or shown. It is the same color, which the page content has: converted by the color
+    /// management system, or by 10.4.2.5, if there is none, or if it doesn't convert the color.
+    /// \param cmyk Color
+    /// \param cms Color management system (can be nullptr)
+    /// \param intent Rendering intent for the color management system (the default one is the one of a new
+    ///        graphic state of the page content)
+    static QColor getColorFromCMYK(const CMYK& cmyk, const PDFCMS* cms = nullptr, RenderingIntent intent = RenderingIntent::Perceptual);
+
+    /// Returns the color in the RGB model of Qt. A color of the CMYK model of Qt is converted by 10.4.2.5, Qt
+    /// itself uses another formula.
+    static QColor getRGBColor(const QColor& color);
+
+    /// Returns the image with the samples converted from DeviceCMYK to RGB by 10.4.2.5, if it is a CMYK image,
+    /// otherwise the image itself. The color profile of the image is not used.
+    static QImage getRGBImage(const QImage& image);
 
 private:
     static constexpr PDFColorComponent clip01(PDFColorComponent component) { return qBound(0.0f, component, 1.0f); }
@@ -934,7 +951,7 @@ private:
     PDFObjectReference m_metadata;
 };
 
-class PDFIndexedColorSpace : public PDFAbstractColorSpace
+class PDF4QTLIBCORESHARED_EXPORT PDFIndexedColorSpace : public PDFAbstractColorSpace
 {
 public:
     explicit PDFIndexedColorSpace(PDFColorSpacePointer baseColorSpace, QByteArray&& colors, int maxValue);
@@ -1039,7 +1056,7 @@ private:
     bool m_isAll;
 };
 
-class PDFDeviceNColorSpace : public PDFAbstractColorSpace
+class PDF4QTLIBCORESHARED_EXPORT PDFDeviceNColorSpace : public PDFAbstractColorSpace
 {
 public:
 

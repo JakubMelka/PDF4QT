@@ -27,6 +27,7 @@
 // place of the children of the text object (its identifier stays).
 
 #include "pdfcontentcommands_text.h"
+#include "pdfcontentcolor.h"
 #include "pdfcontentcommandengine.h"
 #include "pdfcontentstreamtext.h"
 #include "pdfcontenttextlayout.h"
@@ -822,31 +823,25 @@ public:
         return replaceChildren(work, container, textId, result, leak, override, isClipping(model), errorText);
     }
 
-    /// A device color as the processor would resolve it (for the display of the canvas)
-    static bool setDeviceColor(PDFPageContentProcessorState& state, const PDFContentColorValue& color, bool isStroking)
+    /// A device color as the processor resolves it (for the display of the canvas): by the color management of the
+    /// session with the rendering intent of the state
+    static bool setDeviceColor(const PDFContentEditSession* session, PDFPageContentProcessorState& state, const PDFContentColorValue& color, bool isStroking)
     {
-        PDFColor original;
-        for (const PDFReal component : color.components)
-        {
-            original.push_back(PDFColorComponent(component));
-        }
-
-        QColor resolved;
+        PDFContentColorFamily family = PDFContentColorFamily::Unknown;
         QSharedPointer<PDFAbstractColorSpace> space;
-        const std::vector<PDFReal>& c = color.components;
-        if (color.deviceSpace == "DeviceGray" && c.size() == 1)
+        if (color.deviceSpace == "DeviceGray" && color.components.size() == 1)
         {
-            resolved = QColor::fromRgbF(float(c[0]), float(c[0]), float(c[0]));
+            family = PDFContentColorFamily::DeviceGray;
             space.reset(new PDFDeviceGrayColorSpace());
         }
-        else if (color.deviceSpace == "DeviceRGB" && c.size() == 3)
+        else if (color.deviceSpace == "DeviceRGB" && color.components.size() == 3)
         {
-            resolved = QColor::fromRgbF(float(c[0]), float(c[1]), float(c[2]));
+            family = PDFContentColorFamily::DeviceRGB;
             space.reset(new PDFDeviceRGBColorSpace());
         }
-        else if (color.deviceSpace == "DeviceCMYK" && c.size() == 4)
+        else if (color.deviceSpace == "DeviceCMYK" && color.components.size() == 4)
         {
-            resolved = QColor::fromCmykF(float(c[0]), float(c[1]), float(c[2]), float(c[3]));
+            family = PDFContentColorFamily::DeviceCMYK;
             space.reset(new PDFDeviceCMYKColorSpace());
         }
         else
@@ -854,6 +849,13 @@ public:
             return false;
         }
 
+        PDFColor original;
+        for (const PDFReal component : color.components)
+        {
+            original.push_back(PDFColorComponent(component));
+        }
+
+        const QColor resolved = PDFContentColorSpaces::getDisplayColor(session, PDFContentColor{ PDFContentColorSpace::createDevice(family), color.components }, state.getRenderingIntent());
         if (isStroking)
         {
             state.setStrokeColorSpace(space);
@@ -878,7 +880,7 @@ public:
     }
 
     /// A run with changed properties of a SetTextProperties
-    static PDFContentTextRun changeRun(const PDFContentTextRun& base, const PDFContentTextProperties& properties)
+    static PDFContentTextRun changeRun(const PDFContentEditSession* session, const PDFContentTextRun& base, const PDFContentTextProperties& properties)
     {
         PDFContentTextRun run = base;
         PDFContentTextState& textState = run.textState;
@@ -911,7 +913,7 @@ public:
             textState.renderingMode = *properties.renderingMode;
         }
 
-        run.state = createState(*base.state, [&properties](PDFPageContentProcessorState& state)
+        run.state = createState(*base.state, [session, &properties](PDFPageContentProcessorState& state)
         {
             if (properties.fontSize)
             {
@@ -943,11 +945,11 @@ public:
             }
             if (properties.fillColor)
             {
-                setDeviceColor(state, *properties.fillColor, false);
+                setDeviceColor(session, state, *properties.fillColor, false);
             }
             if (properties.strokeColor)
             {
-                setDeviceColor(state, *properties.strokeColor, true);
+                setDeviceColor(session, state, *properties.strokeColor, true);
             }
         });
 
@@ -972,7 +974,7 @@ public:
     /// content would set it (the writer of the text reads it back by PDFContentCommandHelper::makeValue). False for
     /// a value, which a run cannot hold so: a soft mask (it is set by gs with the matrix of the wrap, which a text
     /// object cannot hold), a color of a named color space or a pattern, a value written by reference, a font.
-    static bool bakeValue(PDFPageContentProcessorState& state, PDFContentSymbolicState* symbolic, Property property, const PDFContentStateValue& value)
+    static bool bakeValue(const PDFContentEditSession* session, PDFPageContentProcessorState& state, PDFContentSymbolicState* symbolic, Property property, const PDFContentStateValue& value)
     {
         using ValueKind = PDFContentStateValue::Kind;
         const bool isReal = value.kind == ValueKind::Real && std::isfinite(value.real);
@@ -1160,7 +1162,7 @@ public:
             case Property::FillColor:
             case Property::StrokeColor:
                 if (value.kind != ValueKind::Color || !value.color.colorSpaceObject.isNull() || !isDeviceColor(value.color) ||
-                    !setDeviceColor(state, value.color, property == Property::StrokeColor))
+                    !setDeviceColor(session, state, value.color, property == Property::StrokeColor))
                 {
                     return false;
                 }
@@ -1176,7 +1178,7 @@ public:
     }
 
     /// The runs of a model with the values of an override put into each of them (bakeValue)
-    static bool bakeRuns(PDFContentTextModel* model, const std::map<Property, PDFContentStateValue>& properties, QString* errorText)
+    static bool bakeRuns(const PDFContentEditSession* session, PDFContentTextModel* model, const std::map<Property, PDFContentStateValue>& properties, QString* errorText)
     {
         if (properties.empty())
         {
@@ -1194,11 +1196,11 @@ public:
 
             bool isBaked = true;
             PDFContentSymbolicState symbolic = *run.symbolicState;
-            run.state = createState(*run.state, [&properties, &symbolic, &isBaked](PDFPageContentProcessorState& state)
+            run.state = createState(*run.state, [session, &properties, &symbolic, &isBaked](PDFPageContentProcessorState& state)
             {
                 for (const auto& item : properties)
                 {
-                    isBaked = isBaked && bakeValue(state, &symbolic, item.first, item.second);
+                    isBaked = isBaked && bakeValue(session, state, &symbolic, item.first, item.second);
                 }
             });
             if (!isBaked)
@@ -1218,7 +1220,7 @@ public:
     /// get the properties \p keys of the override (every property, when \p keys is nullptr), the glyphs its
     /// transform (only when every property is baked), so the text is written without that part of the override.
     /// \param remaining The override the node keeps (no value: none)
-    static bool bakeOverride(const PDFContentStateOverride* override, PDFContentTextModel* model, const PDFContentStatePropertySet* keys, std::optional<PDFContentStateOverride>* remaining, QString* errorText)
+    static bool bakeOverride(const PDFContentEditSession* session, const PDFContentStateOverride* override, PDFContentTextModel* model, const PDFContentStatePropertySet* keys, std::optional<PDFContentStateOverride>* remaining, QString* errorText)
     {
         *remaining = override ? std::optional<PDFContentStateOverride>(*override) : std::nullopt;
         if (!override || override->isEmpty())
@@ -1246,7 +1248,7 @@ public:
             return false;
         }
 
-        if (!bakeRuns(model, baked, errorText))
+        if (!bakeRuns(session, model, baked, errorText))
         {
             return false;
         }
@@ -2301,7 +2303,7 @@ protected:
         }
 
         std::optional<PDFContentStateOverride> override;
-        if (!TextHelper::bakeOverride(node->getOverride(), &model, &keys, &override, errorText))
+        if (!TextHelper::bakeOverride(work.getSession(), node->getOverride(), &model, &keys, &override, errorText))
         {
             return false;
         }
@@ -2339,7 +2341,7 @@ protected:
                 auto it = changedRuns.find(run);
                 if (it == changedRuns.end())
                 {
-                    runs.push_back(TextHelper::changeRun(model.getRuns()[run], runProperties));
+                    runs.push_back(TextHelper::changeRun(work.getSession(), model.getRuns()[run], runProperties));
                     it = changedRuns.emplace(run, runs.size() - 1).first;
                 }
                 run = it->second;
@@ -2434,7 +2436,7 @@ protected:
             // R9-7: a text, which begins to add to the clipping path, has no wrap (R-1) - the rest of its own
             // override goes into the text too, so it is written in place
             const PDFContentStateOverride rest = *override;
-            if (!TextHelper::bakeOverride(&rest, &changed, nullptr, &override, errorText))
+            if (!TextHelper::bakeOverride(work.getSession(), &rest, &changed, nullptr, &override, errorText))
             {
                 *errorText = PDFContentTextCommands::tr("The text was moved or changed as a whole in a way, which a text adding to the clipping path cannot keep yet.");
                 return false;
@@ -2642,7 +2644,7 @@ protected:
         run.fontObject = PDFObject::createReference(firstGlyph.font);
         run.isType3 = firstGlyph.fontPointer && firstGlyph.fontPointer->getFontType() == FontType::Type3;
         run.isFallback = true;
-        run.state = TextHelper::createState(*state.resolved, [&firstGlyph, fontSize, &fillColor](PDFPageContentProcessorState& processorState)
+        run.state = TextHelper::createState(*state.resolved, [&work, &firstGlyph, fontSize, &fillColor](PDFPageContentProcessorState& processorState)
         {
             processorState.setTextFont(firstGlyph.fontPointer);
             processorState.setTextFontSize(fontSize);
@@ -2651,7 +2653,7 @@ protected:
             processorState.setTextHorizontalScaling(100.0);
             processorState.setTextRise(0.0);
             processorState.setTextRenderingMode(TextRenderingMode::Fill);
-            TextHelper::setDeviceColor(processorState, fillColor, false);
+            TextHelper::setDeviceColor(work.getSession(), processorState, fillColor, false);
         });
 
         PDFContentPropertySource fontSource;
@@ -2986,7 +2988,7 @@ private:
 
             // R9-1: the own override of each text (a move, a color of the whole text) goes into its items and runs
             std::optional<PDFContentStateOverride> override;
-            if (!TextHelper::bakeOverride(node->getOverride(), &text.model, nullptr, &override, errorText))
+            if (!TextHelper::bakeOverride(work.getSession(), node->getOverride(), &text.model, nullptr, &override, errorText))
             {
                 return false;
             }
@@ -3125,7 +3127,7 @@ private:
 
         // R9-1: the own override of the text (a move, a color of the whole text) goes into both parts
         std::optional<PDFContentStateOverride> override;
-        if (!TextHelper::bakeOverride(node->getOverride(), &model, nullptr, &override, errorText))
+        if (!TextHelper::bakeOverride(work.getSession(), node->getOverride(), &model, nullptr, &override, errorText))
         {
             return false;
         }
@@ -3196,7 +3198,7 @@ private:
 
         // R9-1: the own override of the text (a move, a color of the whole text) goes into the paths and their states
         std::optional<PDFContentStateOverride> remainingOverride;
-        if (!TextHelper::bakeOverride(node->getOverride(), &model, nullptr, &remainingOverride, errorText))
+        if (!TextHelper::bakeOverride(work.getSession(), node->getOverride(), &model, nullptr, &remainingOverride, errorText))
         {
             return false;
         }
@@ -3878,7 +3880,7 @@ public:
         }
 
         PDFContentTextModel changed = model;
-        if (!TextHelper::bakeRuns(&changed, properties, errorText))
+        if (!TextHelper::bakeRuns(work.getSession(), &changed, properties, errorText))
         {
             return false;
         }
@@ -4217,7 +4219,7 @@ bool PDFContentTextCommands::rewriteRunColors(PDFContentCommandWork& work,
     }
 
     std::optional<PDFContentStateOverride> override;
-    if (!TextHelper::bakeOverride(node->getOverride(), &model, &keys, &override, errorText))
+    if (!TextHelper::bakeOverride(work.getSession(), node->getOverride(), &model, &keys, &override, errorText))
     {
         return false;
     }

@@ -1356,7 +1356,7 @@ void PDFPageContentImageElement::setContent(const QByteArray& newContent)
             buffer.open(QBuffer::ReadOnly);
 
             QImageReader reader(&buffer);
-            m_image = reader.read();
+            m_image = PDFDeviceColorConversion::getRGBImage(reader.read());
             buffer.close();;
         }
     }

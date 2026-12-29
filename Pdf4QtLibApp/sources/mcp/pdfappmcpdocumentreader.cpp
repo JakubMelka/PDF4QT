@@ -34,6 +34,7 @@
 
 #include "pdfaction.h"
 #include "pdfcatalog.h"
+#include "pdfcolorspaces.h"
 #include "pdfcompiler.h"
 #include "pdfdocument.h"
 #include "pdfdocumentimagelist.h"
@@ -732,7 +733,7 @@ QString PDFAppMcpDocumentReader::formatColor(const std::vector<PDFReal>& compone
             color = QColor::fromRgbF(float(components[0]), float(components[1]), float(components[2]));
             break;
         case 4:
-            color = QColor::fromCmykF(float(components[0]), float(components[1]), float(components[2]), float(components[3]));
+            color = PDFDeviceColorConversion::getColorFromCMYK({ PDFColorComponent(components[0]), PDFColorComponent(components[1]), PDFColorComponent(components[2]), PDFColorComponent(components[3]) });
             break;
         default:
             return QString();

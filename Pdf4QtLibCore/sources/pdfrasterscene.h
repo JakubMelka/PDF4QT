@@ -60,7 +60,8 @@ struct PDFRasterGeometry
     std::vector<QPointF> points;
     Qt::FillRule fillRule = Qt::WindingFill;
 
-    /// Bounding box of all points, with the control points. It is not valid, if any coordinate is not finite.
+    /// Bounding box of all points, with the control points. Its right and bottom sides are rounded (QRectF has a width), so a point
+    /// can be out of it by the last bit.
     QRectF bounds;
 
     bool isEmpty() const { return elements.empty(); }
@@ -232,6 +233,10 @@ struct PDFRasterShading
 struct PDFRasterImage
 {
     std::shared_ptr<const PDFImage> image;
+
+    /// The mask in PDFImage::getSoftMaskData is an explicit mask (/Mask, 8.9.6.3): its values are the shape of the image, also when the
+    /// parameter AIS is false (11.6.4.2). A soft mask (/SMask, /SMaskInData) is a shape or an opacity by AIS (11.6.4.3).
+    bool isExplicitMask = false;
 };
 
 /// Immutable description of a page, independent of the resolution. It is created by PDFRasterSceneRecorder and it can be

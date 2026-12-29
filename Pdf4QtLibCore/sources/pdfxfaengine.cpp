@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfxfaengine.h"
+#include "pdfcolorspaces.h"
 #include "pdfform.h"
 #include "pdfpainterutils.h"
 #include "pdffont.h"
@@ -11988,7 +11989,7 @@ void PDFXFAEngineImpl::drawItemValue(const xfa::XFA_value* value,
             QBuffer buffer(&ba);
             QImageReader reader(&buffer);
             reader.setDecideFormatFromContent(true);
-            QImage imageValue = reader.read();
+            QImage imageValue = PDFDeviceColorConversion::getRGBImage(reader.read());
 
             if (!imageValue.isNull())
             {

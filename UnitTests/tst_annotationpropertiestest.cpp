@@ -22,8 +22,14 @@
 
 #include "pdfannotation.h"
 #include "pdfannotationproperties.h"
+#include "pdfcms.h"
 #include "pdfdocumentbuilder.h"
+#include "pdffont.h"
+#include "pdfoptionalcontent.h"
+#include "pdfrenderer.h"
+#include "pdftextlayout.h"
 
+#include <QPainter>
 #include <QtTest>
 
 #include <algorithm>
@@ -156,6 +162,20 @@ public:
     }
 };
 
+/// Comparison of the colors of DeviceCMYK
+class AnnotationColorTestHelper
+{
+public:
+    AnnotationColorTestHelper() = delete;
+
+    /// The color of the inks is r = 1 - min(1, c + k), g = 1 - min(1, m + k), b = 1 - min(1, y + k) (ISO 32000-2, 10.4.2.5)
+    static bool isColorOfInks(const QColor& color, double c, double m, double y, double k)
+    {
+        auto isNear = [k](double value, double ink) { return std::abs(value - (1.0 - std::min(1.0, ink + k))) < 1e-3; };
+        return color.isValid() && color.spec() == QColor::Rgb && isNear(color.redF(), c) && isNear(color.greenF(), m) && isNear(color.blueF(), y);
+    }
+};
+
 /// Tests of PDFAnnotationPropertyEditor of Pdf4QtLibCore (E10, package B of step 4)
 class AnnotationPropertiesTest : public QObject
 {
@@ -171,6 +191,8 @@ private slots:
     void linkProperties();
     void helpers();
     void blendMode();
+    void deviceCMYKColors();
+    void deviceCMYKAsOnPage();
 };
 
 void AnnotationPropertiesTest::readEachType()
@@ -576,7 +598,8 @@ void AnnotationPropertiesTest::hostileDictionaries()
     QCOMPARE(square.author.size(), P::MAXIMUM_TITLE_LENGTH);
     QCOMPARE(square.contents.size(), P::MAXIMUM_TEXT_LENGTH);
     QVERIFY(!square.color.isValid());
-    QCOMPARE(square.interiorColor, QColor::fromCmykF(0.0f, 1.0f, 0.0f, 0.0f).toRgb());
+    // The components are bounded to (0, 1, 0, 0): 1 - min(1, c + k) = 1, 1 - min(1, m + k) = 0, 1 (ISO 32000-2, 10.4.2.5)
+    QCOMPARE(square.interiorColor, QColor(255, 0, 255));
     QCOMPARE(square.opacity, 1.0);
     QVERIFY(square.iconName.isEmpty());
     QCOMPARE(square.calloutLineEnding, pdf::AnnotationLineEnding::None);
@@ -974,6 +997,135 @@ void AnnotationPropertiesTest::blendMode()
     const pdf::PDFAnnotationPtr annotation = pdf::PDFAnnotation::parse(&document.getStorage(), samples.square);
     QVERIFY(annotation);
     QCOMPARE(annotation->getBlendMode(), pdf::BlendMode::Difference);
+}
+
+void AnnotationPropertiesTest::deviceCMYKColors()
+{
+    // The inks (0.5, 0.2, 0, 0.4) are the color (0.1, 0.4, 0.6) by ISO 32000-2, 10.4.2.5; Qt has (0.3, 0.48, 0.6)
+    using H = AnnotationColorTestHelper;
+    const std::vector<pdf::PDFReal> inks = { 0.5, 0.2, 0.0, 0.4 };
+    const QColor drawColor = pdf::PDFAnnotation::getDrawColorFromAnnotationColor(inks, 0.25);
+    QVERIFY(H::isColorOfInks(drawColor, 0.5, 0.2, 0.0, 0.4));
+    QVERIFY(std::abs(drawColor.alphaF() - 0.25) < 1e-3);
+    QVERIFY(H::isColorOfInks(pdf::PDFAnnotation::getFillColorFromAnnotationColor(inks, 1.0), 0.5, 0.2, 0.0, 0.4));
+    QVERIFY(H::isColorOfInks(pdf::PDFAnnotationPropertyEditor::readColor(inks), 0.5, 0.2, 0.0, 0.4));
+    QVERIFY(H::isColorOfInks(pdf::PDFAnnotationDefaultAppearance::parse("/F1 12 Tf 0.5 0.2 0 0.4 k").getFontColor(), 0.5, 0.2, 0.0, 0.4));
+    QCOMPARE(pdf::PDFAnnotationDefaultAppearance::parse("/F1 12 Tf 1 0 0 rg").getFontColor(), QColor(255, 0, 0));
+    QCOMPARE(pdf::PDFAnnotationDefaultAppearance::parse("/F1 12 Tf").getFontColor(), QColor(0, 0, 0));
+
+    // Components out of the range are clipped, as the page clips them
+    QVERIFY(H::isColorOfInks(pdf::PDFAnnotation::getDrawColorFromAnnotationColor({ -1.0, 0.2, 3.0, 0.4 }, 1.0), 0.0, 0.2, 1.0, 0.4));
+
+    // A written color is read back as the same color: as the inks by the builder, as RGB by the editor
+    const QColor color = QColor::fromCmykF(0.5f, 0.2f, 0.0f, 0.4f);
+    AnnotationPropertiesTestSamples samples;
+    const pdf::PDFObjectReference square = samples.builder.createAnnotationSquare(samples.page, QRectF(10, 600, 100, 80), 2.0, color, color, QString(), QString(), QString());
+    QVERIFY(samples.get(square, "C").isArray());
+    QCOMPARE(samples.get(square, "C").getArray()->getCount(), size_t(4));
+    QVERIFY(H::isColorOfInks(samples.read(square).color, 0.5, 0.2, 0.0, 0.4));
+    QVERIFY(H::isColorOfInks(samples.read(square).interiorColor, 0.5, 0.2, 0.0, 0.4));
+
+    pdf::PDFAnnotationProperties properties = samples.read(samples.square);
+    properties.color = color;
+    QVERIFY(pdf::PDFAnnotationPropertyEditor::write(&samples.builder, samples.square, properties, pdf::PDFAnnotationProperties::Color));
+    QVERIFY(H::isColorOfInks(samples.read(samples.square).color, 0.5, 0.2, 0.0, 0.4));
+
+    pdf::PDFFreeTextStyle style;
+    style.textColor = color;
+    QVERIFY(H::isColorOfInks(pdf::PDFAnnotationPropertyEditor::boundFreeTextStyle(style).textColor, 0.5, 0.2, 0.0, 0.4));
+    const pdf::PDFObjectReference freeText = samples.builder.createAnnotationFreeText(samples.page, QRectF(10, 700, 150, 60), QString(), QString(), QStringLiteral("Text"), style, false);
+    QVERIFY(H::isColorOfInks(pdf::PDFAnnotationDefaultAppearance::parse(samples.get(freeText, "DA").getString()).getFontColor(), 0.5, 0.2, 0.0, 0.4));
+
+    // The appearance stream of a highlight keeps the inks (they are converted, when the page is drawn)
+    const pdf::PDFObjectReference highlight = samples.builder.createAnnotationHighlight(samples.page, QRectF(10, 500, 100, 16), color, QString(), QString(), QString());
+    samples.builder.updateAnnotationAppearanceStreams(highlight);
+    const QList<QByteArray> tokens = samples.getAppearanceBlendMode(highlight).first.simplified().split(' ');
+    const qsizetype operatorIndex = tokens.indexOf("k");
+    QVERIFY(operatorIndex >= 4);
+    QVERIFY(!tokens.contains("rg"));
+    for (int i = 0; i < 4; ++i)
+    {
+        QVERIFY(std::abs(tokens[operatorIndex - 4 + i].toDouble() - inks[i]) < 1e-3);
+    }
+}
+
+void AnnotationPropertiesTest::deviceCMYKAsOnPage()
+{
+    // The left half of the page is painted by the content, the right one by an annotation without an appearance stream:
+    // the same inks are the same color, without a color management (ISO 32000-2, 10.4.2.5) and with the profiles
+    pdf::PDFDocumentBuilder builder;
+    const pdf::PDFObjectReference page = builder.appendPage(QRectF(0, 0, 200, 100));
+    QByteArray content = "0.4 0.2 0 0.4 k 0 0 100 100 re f";
+    pdf::PDFDictionaryBuilder streamDictionary;
+    streamDictionary.addEntry(pdf::PDFInplaceOrMemoryString("Length"), pdf::PDFObject::createInteger(content.size()));
+    const pdf::PDFObjectReference stream = builder.addObject(pdf::PDFObject::createStream(pdf::PDFStream(std::move(streamDictionary), std::move(content))));
+    pdf::PDFObjectFactory pageFactory;
+    pageFactory.beginDictionary();
+    pageFactory.beginDictionaryItem("Contents");
+    pageFactory << stream;
+    pageFactory.endDictionaryItem();
+    pageFactory.endDictionary();
+    builder.mergeTo(page, pageFactory.takeObject());
+
+    const QColor color = QColor::fromCmykF(0.4f, 0.2f, 0.0f, 0.4f);
+    const pdf::PDFObjectReference square = builder.createAnnotationSquare(page, QRectF(100, 0, 100, 100), 20.0, color, color, QString(), QString(), QString());
+    pdf::PDFObjectFactory appearanceFactory;
+    appearanceFactory.beginDictionary();
+    appearanceFactory.beginDictionaryItem("AP");
+    appearanceFactory << pdf::PDFObject();
+    appearanceFactory.endDictionaryItem();
+    appearanceFactory.endDictionary();
+    builder.mergeTo(square, appearanceFactory.takeObject());
+    pdf::PDFDocument document = builder.build();
+    QVERIFY(!document.getStorage().getDictionaryFromObject(document.getObjectByReference(square))->hasKey("AP"));
+
+    pdf::PDFOptionalContentActivity activity(&document, pdf::OCUsage::View, nullptr);
+    const pdf::PDFModifiedDocument modifiedDocument(&document, &activity);
+    pdf::PDFFontCache fontCache(32, 32);
+    fontCache.setDocument(modifiedDocument);
+    pdf::PDFICCProfileCache iccProfileCache;
+    iccProfileCache.setDocument(modifiedDocument);
+    std::vector<QColor> pageColors;
+    for (const pdf::PDFCMSSettings::System system : { pdf::PDFCMSSettings::System::Generic, pdf::PDFCMSSettings::System::LittleCMS2 })
+    {
+        pdf::PDFCMSManager manager(nullptr);
+        pdf::PDFCMSSettings settings = manager.getDefaultSettings();
+        settings.system = system;
+        manager.setSettings(settings);
+        const pdf::PDFCMSPointer cms = manager.getCurrentCMS();
+        const pdf::PDFRenderer::Features features = pdf::PDFRenderer::getDefaultFeatures() | pdf::PDFRenderer::DisplayAnnotations;
+        const pdf::PDFRenderer renderer(&document, &fontCache, &iccProfileCache, cms.data(), &activity, features, pdf::PDFMeshQualitySettings());
+        pdf::PDFAnnotationManager annotationManager(&fontCache, &iccProfileCache, &manager, &activity, pdf::PDFMeshQualitySettings(), features, pdf::PDFAnnotationManager::Target::View, nullptr);
+        annotationManager.setDocument(modifiedDocument);
+
+        QImage image(200, 100, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+        {
+            QPainter painter(&image);
+            const QRectF rectangle(0, 0, 200, 100);
+            QVERIFY(renderer.render(&painter, rectangle, 0).isEmpty());
+            const QTransform matrix = pdf::PDFRenderer::createPagePointToDevicePointMatrix(document.getCatalog()->getPage(0), rectangle.toRect());
+            pdf::PDFTextLayoutGetter layoutGetter(nullptr, 0);
+            QList<pdf::PDFRenderError> errors;
+            annotationManager.drawPage(&painter, 0, nullptr, layoutGetter, matrix, cms->getColorConvertor(), errors);
+            QVERIFY(errors.isEmpty());
+        }
+
+        // The interior in the middle, the border (20 wide) at the edge
+        const QColor pageColor = image.pixelColor(50, 50);
+        for (const QPoint& point : { QPoint(150, 50), QPoint(150, 8) })
+        {
+            // One level is the rounding of QColor (16 bits) with the opacity
+            const QColor drawn = image.pixelColor(point);
+            QVERIFY2(std::abs(drawn.red() - pageColor.red()) <= 1 && std::abs(drawn.green() - pageColor.green()) <= 1 && std::abs(drawn.blue() - pageColor.blue()) <= 1,
+                     qPrintable(QStringLiteral("%1 %2").arg(drawn.name(), pageColor.name())));
+        }
+        pageColors.push_back(pageColor);
+    }
+
+    // 255 x (0.2, 0.4, 0.6); the profiles give another color
+    QVERIFY(std::abs(pageColors[0].red() - 51) <= 1.0 && std::abs(pageColors[0].green() - 102) <= 1.0 && std::abs(pageColors[0].blue() - 153) <= 1.0);
+    QVERIFY(std::abs(pageColors[1].red() - pageColors[0].red()) > 10);
 }
 
 QTEST_MAIN(AnnotationPropertiesTest)

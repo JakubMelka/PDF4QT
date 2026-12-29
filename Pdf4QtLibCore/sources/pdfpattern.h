@@ -344,7 +344,7 @@ private:
 /// Compute color of sample points from shading pattern. Some sampler implementation
 /// uses numerical algorithms (such as Newton-Raphson method for type 6/7 shading), so
 /// calculation can be very slow for some types of shadings.
-class PDFShadingSampler
+class PDF4QTLIBCORESHARED_EXPORT PDFShadingSampler
 {
 public:
     explicit inline PDFShadingSampler(const PDFShadingPattern* pattern) :
@@ -378,7 +378,7 @@ struct PDFMeshLimit
 };
 
 /// Shading pattern - smooth color distribution along the pattern's space
-class PDFShadingPattern : public PDFPattern
+class PDF4QTLIBCORESHARED_EXPORT PDFShadingPattern : public PDFPattern
 {
 public:
     explicit PDFShadingPattern() = default;
