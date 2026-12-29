@@ -1168,15 +1168,15 @@ void RasterResolverTest::edgePositions()
         auto random = [&generator](qint64 minimum, qint64 maximum) { return minimum + qint64(generator() % quint64(maximum - minimum + 1)); };
         const ResolverTestPoint top{ random(-SIZE, SIZE), random(-SIZE, 0) };
         const ResolverTestPoint bottom{ random(-SIZE, SIZE), random(1, 1000) };
-        const qint64 height = bottom.y - top.y;
-        const qint64 k = random(1, 1024 * height - 1);
-        const PDFRasterEdge edge(QPointF(double(top.x), double(top.y)), QPointF(double(bottom.x), double(bottom.y)));
+        const qint64 lineHeight = bottom.y - top.y;
+        const qint64 k = random(1, 1024 * lineHeight - 1);
+        const PDFRasterEdge line(QPointF(double(top.x), double(top.y)), QPointF(double(bottom.x), double(bottom.y)));
         // k * dx < 2^31 * 2^21, the whole part and the rest are exact
         const qint64 numerator = k * (bottom.x - top.x);
-        const qint64 denominator = 1024 * height;
+        const qint64 denominator = 1024 * lineHeight;
         const double exact = double(top.x + numerator / denominator) + double(numerator % denominator) / double(denominator);
         const double largest = double(std::max(std::abs(top.x), std::abs(bottom.x)));
-        const double error = std::abs(edge.getX(double(top.y) + double(k) / 1024.0) - exact);
+        const double error = std::abs(line.getX(double(top.y) + double(k) / 1024.0) - exact);
         // Two more roundings of the exact value
         QVERIFY2(error <= 13.0 * std::ldexp(largest, -53), qPrintable(QString("%1").arg(error / std::ldexp(largest, -53))));
     }

@@ -34,6 +34,7 @@
 #include "rastertesttree.h"
 
 #include <array>
+#include <bit>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -138,6 +139,8 @@ private slots:
     void tileCounts();
     void elementsOfTile();
     void limitsOfBins();
+    void elementsOfMoreGroups();
+    void flagsAreSingleBits();
 
 private:
     using Node = RasterTestTreeNode;
@@ -1262,6 +1265,73 @@ void RasterDrawListTest::limitsOfBins()
             QCOMPARE(drawList.getGroup(0).firstBin >= 0, width == 1024);
         }
     }
+}
+
+void RasterDrawListTest::elementsOfMoreGroups()
+{
+    // The bins of all groups are in one array. Each of three groups lies in two tiles of its own; in the other tiles it has no element, also not
+    // one of another group.
+    const auto createGroup = [](int left, int top)
+    {
+        std::vector<Node> nodes;
+        for (int i = 0; i < 40; ++i)
+        {
+            nodes.push_back(Node::fill(QRectF(left + i * 3, top + i, 7, 9), red(), Mode::Normal, 0.5));
+        }
+        return Node::group(true, false, nodes).withAlpha(0.5);
+    };
+    RasterTestTree tree;
+    tree.size = QSize(384, 256);
+    tree.children = { createGroup(64, 64), createGroup(192, 128), createGroup(0, 128) };
+    Settings settings = tree.createSettings();
+    settings.tileSize = 64;
+    const DrawList drawList(tree.createScene(), settings);
+    QCOMPARE(drawList.getGroupCount(), 4);
+    QCOMPARE(drawList.getTileCount(), 24);
+    for (int groupIndex = 1; groupIndex < 4; ++groupIndex)
+    {
+        const pdf::PDFRasterDrawGroup& group = drawList.getGroup(groupIndex);
+        QVERIFY(group.firstBin >= 0);
+        QCOMPARE(group.binArea.size(), QSize(2, 1));
+        for (int tile = 0; tile < drawList.getTileCount(); ++tile)
+        {
+            std::vector<int> expected;
+            for (int i = group.firstElement; i < group.firstElement + group.elementCount; ++i)
+            {
+                if (drawList.getElement(i).bounds.intersects(drawList.getTileRect(tile)))
+                {
+                    expected.push_back(i);
+                }
+            }
+            std::vector<int> elements;
+            drawList.addTileElements(groupIndex, tile, elements);
+            QCOMPARE(elements, expected);
+        }
+    }
+}
+
+void RasterDrawListTest::flagsAreSingleBits()
+{
+    // Each shortcut and each feature can be set alone: they have one bit, no two of them the same one, and AllShortcuts are all of them
+    int shortcuts = 0;
+    for (const Settings::Shortcut shortcut : { Settings::TextUnion, Settings::FillStroke, Settings::DissolveGroups, Settings::SingleElement, Settings::IsolateNormal,
+                                               Settings::ShapeWhenNeeded, Settings::SkipCovered, Settings::KnockoutNormal })
+    {
+        QCOMPARE(std::popcount(unsigned(shortcut)), 1);
+        QCOMPARE(shortcuts & int(shortcut), 0);
+        shortcuts |= int(shortcut);
+    }
+    QCOMPARE(int(Settings::AllShortcuts), shortcuts);
+    QCOMPARE(int(Settings::NoShortcut), 0);
+
+    int features = 0;
+    for (const DrawList::Feature feature : { DrawList::FeatureImage, DrawList::FeatureShading, DrawList::FeatureTiling, DrawList::FeatureSoftMask, DrawList::FeatureOverprint })
+    {
+        QCOMPARE(std::popcount(unsigned(feature)), 1);
+        QCOMPARE(features & int(feature), 0);
+        features |= int(feature);
+    }
+    QCOMPARE(int(DrawList::NoFeature), 0);
 }
 
 QTEST_MAIN(RasterDrawListTest)
