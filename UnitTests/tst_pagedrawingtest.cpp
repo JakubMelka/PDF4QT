@@ -53,12 +53,15 @@
 #include "pdftransparencyrenderer.h"
 #include "truetypetestfonts.h"
 
+#include <QBuffer>
 #include <QColor>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QImage>
+#include <QPageSize>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPdfWriter>
 #include <QPen>
 #include <QPicture>
 #include <QPixmap>
@@ -552,6 +555,12 @@ private slots:
     void randomPages_data();
     void randomPages();
     void manyDashesAndSubpaths();
+    void manyClips_data();
+    void manyClips();
+    void largeShapesOnVectorDevice();
+    void imageInStrips_data();
+    void imageInStrips();
+    void thinShadingInItsClip();
     void noiseIsAveragedOnCompiledPage_data();
     void noiseIsAveragedOnCompiledPage();
     void magnifiedStencilMaskOfPattern_data();
@@ -802,6 +811,10 @@ void PageDrawingTest::addClipRows()
     addRow("image of one sample under a clip", { "/XObject << /X 5 0 R >>", hexagon + "200 0 0 200 0 0 cm /X Do", { PageObject::image(redImage, "FF0000>") } }, { { 100, 100, 1, 0, 0 }, { 5, 5, 1, 1, 1 }, { 195, 195, 1, 1, 1 }, { 20, 20, 1, 1, 1 } });
     addRow("small image under a clip", { "/XObject << /X 5 0 R >>", "100 100 m 145 100 l 145 145 l 120 160 l 100 145 l h W n 200 0 0 200 0 0 cm /X Do", { PageObject::image("/Width 4 /Height 4 /BitsPerComponent 8 /ColorSpace /DeviceGray", "00000000000000000000000000000000>") } }, { { 110, 110, 0, 0, 0 }, { 140, 140, 0, 0, 0 }, { 120, 155, 0, 0, 0 }, { 148, 110, 1, 1, 1 }, { 97, 120, 1, 1, 1 } });
     addRow("shading under a clip", { QByteArray("/Shading << /S << ") + Helper::RED_SHADING + ">> >>", hexagon + "/S sh", {} }, { { 100, 100, 1, 0, 0 }, { 50, 100, 1, 0, 0 }, { 5, 5, 1, 1, 1 } });
+    // A thin clip (0.3 of a pixel, or 0.5 in a pixel for a color and a shading): the coverage of the clip is there only once
+    addRow("image under a thin clip", { "/XObject << /X 5 0 R >>", "20 100.2 100 0.3 re W n 200 0 0 200 0 0 cm /X Do", { PageObject::image(redImage, "FF0000>") } }, { { 60, 100, 1, 0.7, 0.7 }, { 60, 101, 1, 1, 1 }, { 60, 99, 1, 1, 1 } });
+    addRow("shading under a thin clip", { QByteArray("/Shading << /S << ") + Helper::RED_SHADING + ">> >>", "20 100 100 0.5 re W n 20 100 100 0.5 re W n /S sh", {} }, { { 60, 100, 1, 0.5, 0.5 }, { 60, 101, 1, 1, 1 }, { 60, 99, 1, 1, 1 } });
+    addRow("tiling pattern under two thin rectangles", { "/Pattern << /P 5 0 R >>", "20 100 100 0.5 re 20 120 100 0.5 re W n /Pattern cs /P scn 0 0 200 200 re f", { PageObject::tiling(10, "/PaintType 1 /Resources << >>", "1 0 0 rg 0 0 10 10 re f") } }, { { 63, 100, 1, 0.5, 0.5 }, { 63, 120, 1, 0.5, 0.5 }, { 63, 101, 1, 1, 1 } });
     // Yellow (1 1 0) multiplied by cyan (0 1 1) is green (0 1 0), 11.3.5.2
     addRow("blend mode under a clip", { "/ExtGState << /M << /BM /Multiply >> >>", "1 1 0 rg 0 0 200 200 re f " + hexagon + "/M gs 0 1 1 rg 0 0 200 200 re f", {} }, { { 100, 100, 0, 1, 0 }, { 5, 5, 1, 1, 0 } });
 
@@ -933,6 +946,30 @@ void PageDrawingTest::coveredArea_data()
     QTest::newRow("thin column inside of a clip with the same sides") << QByteArray("50 20 100 160 re W n 100 20 0.5 160 re W n 0 0 200 200 re f") << 200 << 80.0 << 1.6;
     QTest::newRow("thin clip and 200 objects") << QByteArray("100 50 1 100 re W n ") + QByteArray("0 0 200 200 re f ").repeated(200) << 200 << 100.0 << 0.0;
     QTest::newRow("thin clip outside of the page and 200 objects") << QByteArray("300 50 1 100 re W n ") + QByteArray("0 0 200 200 re f ").repeated(200) << 200 << 0.0 << 0.0;
+    QTest::newRow("thin clip three times") << QByteArray("50 100 100 0.5 re W n ").repeated(3) + "0 0 200 200 re f" << 200 << 50.0 << 1.0;
+    QTest::newRow("thin area in its own clip") << QByteArray("50 100 100 0.5 re W n 50 100 100 0.5 re f") << 200 << 50.0 << 1.0;
+    QTest::newRow("cells of a table of the height of a pixel") << QByteArray("q 50 100 100 4.5 re W n 50 100 100 4.5 re W n 50 100 100 4.5 re f Q q 50 50 100 4.5 re W n 50 50 100 4.5 re W n 50 50 100 4.5 re f Q") << 40 << 20.0 * 1.8 << 1.0;
+
+    // Curves and lines much larger than the page. The arc is a quarter of a circle, its middle is in the center of the page and it is a line under 45 degrees
+    // there: the side of the center of the circle is a half of the page, and a stroke of the width 4 is the square less two triangles.
+    for (const double radius : { 1e8, 3e9, 1e12 })
+    {
+        constexpr double CONTROL = 0.5522847498;
+        const double center = 100.0 - radius * (4.0 + 3.0 * CONTROL) / 8.0;
+        auto point = [center, radius](double x, double y) { return QByteArray::number(center + x * radius, 'f', 4) + " " + QByteArray::number(center + y * radius, 'f', 4) + " "; };
+        const QByteArray arc = point(1, 0) + "%1 " + point(1, CONTROL) + point(CONTROL, 1) + point(0, 1) + "c ";
+        const QByteArray area = point(0, 0) + "m " + QByteArray(arc).replace("%1", "l") + "h ";
+        const double cornerSide = 200.0 - 2.0 * std::sqrt(2.0);
+        QTest::addRow("arc of the radius %g, fill", radius) << area + "f" << 200 << 20000.0 << 20.0;
+        QTest::addRow("arc of the radius %g, clip", radius) << area + "W n 0 0 200 200 re f" << 200 << 20000.0 << 20.0;
+        QTest::addRow("arc of the radius %g, stroke", radius) << "4 w " + QByteArray(arc).replace("%1", "m") + "S" << 200 << 40000.0 - cornerSide * cornerSide << 8.0;
+    }
+    // The edge of a line of the width 1.2 x 10^9 is y = 100
+    QTest::newRow("line wider than all coordinates") << QByteArray("1200000000 w 0 -599999900 m 200 -599999900 l S") << 200 << 20000.0 << 20.0;
+    // The dashes 10 and the gaps 10 of a line, which is much longer than the page
+    QTest::newRow("dashes of a long line") << QByteArray("4 w [10 10] 0 d -1000000 100 m 1000000 100 l S") << 200 << 400.0 << 1.0;
+    QTest::newRow("dashes of a very long line") << QByteArray("4 w [10 10] 0 d -10000000000 100 m 10000000000 100 l S") << 200 << 400.0 << 1.0;
+
     QTest::newRow("clip by a hexagon and a rectangle") << QByteArray("100 10 m 190 60 l 190 140 l 100 190 l 10 140 l 10 60 l h W n 0 0 100 200 re W n 0 0 200 200 re f") << 200 << 11700.0 << 15.0;
 }
 
@@ -1962,6 +1999,7 @@ void PageDrawingTest::hostileNumbers_data()
     QTest::newRow("mesh of zero size") << "1 -" + n12 + " 0 -0.5585 134.5674 108.605 cm 0 -0.423 0.0803 0.7091 85.5224 0.7944 cm /Pattern cs /AxialShading scn -0.0502 -1 0 -2 -" + n12 + " -7.284 cm /Noise Do";
     QTest::newRow("clip by a clip, overflow") << "0 0 m 150 0 l 150 160 l h W n 0 0 m " + n20 + " 99.77 127.824 0 175 104.69 c 0.6875 -" + n300 + " -0.0205 " + n300 + " 109 93 cm W* n 0 0 200 200 re f";
     QTest::newRow("stroke of a curve, overflow") << "1 -" + n300 + " -1 -2 70.848 39.0172 cm 0 0 m 84.102 19.53 -" + n12 + " 58.838 79 17.656 c S";
+    QTest::newRow("stroke of a curve with coordinates up to 10^9") << QByteArray("-0.7706 -0.4435 -0.5715 0.3427 50 50 cm 1 w 124.879541 175.316620 m 174.982660 172597450.9 165.039904 100.855765 4.712996 161.544135 c S");
     QTest::newRow("dashed curve") << "[3 2] 0 d 10 w 0 0 m " + n20 + " 50 -" + n20 + " 80 100 100 c S";
     QTest::newRow("huge pen") << n300 + " w 10 10 m 100 100 l 50 20 l S";
     QTest::newRow("huge miter limit") << n300 + " M 5 w 10 10 m 100 100 l 10 10.00001 l S";
@@ -2080,6 +2118,116 @@ void PageDrawingTest::manyDashesAndSubpaths()
     QCOMPARE(Helper::getInk(image, image.rect()), 0.0);
     const qint64 limit = qint64(400) * qMax(1, qEnvironmentVariableIntValue("PDF4QT_TEST_TIMEOUT_FACTOR"));
     QVERIFY2(elapsed < limit, qPrintable(QString("%1 ms").arg(elapsed)));
+}
+
+void PageDrawingTest::manyClips_data()
+{
+    QTest::addColumn<QByteArray>("content");
+    QTest::addColumn<double>("area");
+    // Nested clips: the time of one of them must not depend on their number
+    QTest::newRow("thin") << QByteArray("0 100 200 0.5 re W n ").repeated(12000) + "0 0 200 200 re f" << 100.0;
+    QTest::newRow("rows") << QByteArray("0 100 200 2 re W n ").repeated(12000) + "0 0 200 200 re f" << 400.0;
+    QTest::newRow("page with images") << QByteArray("0 0 200 200 re W n q 10 0 0 10 50 50 cm /X Do Q ").repeated(20000) << 100.0;
+}
+
+void PageDrawingTest::manyClips()
+{
+    QFETCH(QByteArray, content);
+    QFETCH(double, area);
+    const PDFDocument document = Helper::createDocument({ "/XObject << /X 5 0 R >>", content, { PageObject::image("/Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceGray", "00000000>") } });
+    const qint64 limit = qint64(1000) * qMax(1, qEnvironmentVariableIntValue("PDF4QT_TEST_TIMEOUT_FACTOR"));
+    for (const TestEngine engine : TEST_ENGINES)
+    {
+        QElapsedTimer timer;
+        timer.start();
+        const QImage image = Helper::draw(document, engine);
+        const qint64 elapsed = timer.elapsed();
+        QVERIFY2(std::abs(Helper::getInk(image, image.rect()) - area) <= 0.02 * area, Helper::getEngineName(engine));
+        QVERIFY2(elapsed < limit, qPrintable(QString("%1: %2 ms").arg(Helper::getEngineName(engine)).arg(elapsed)));
+    }
+}
+
+void PageDrawingTest::largeShapesOnVectorDevice()
+{
+    // The stroker of QPainter does not end for the dashes of such a curve, or the line is lost
+    const PDFDocument document = Helper::createDocument({ "/ExtGState << /H << /CA 0.5 >> >>", "q /H gs [10.27] -9.75 d 100 100 m 58.3 1000000000000000000 1048576 142.2 4294967296 28 c 1000100000 39.8 108 178.3 77.6 107.1 c S Q "
+                                                              "4 w [10 10] 0 d -100000000 100 m 100000000 100 l S", {} });
+    Helper::Context context(&document);
+    PDFPrecompiledPage compiledPage;
+    const PDFRenderer::Features features = PDFRenderer::getDefaultFeatures();
+    const PDFRenderer renderer(&document, &context.fontCache, &context.iccProfileCache, &context.cms, &context.activity, features, PDFMeshQualitySettings());
+    renderer.compile(&compiledPage, 0);
+
+    QByteArray data;
+    QBuffer buffer(&data);
+    QVERIFY(buffer.open(QIODevice::WriteOnly));
+    QElapsedTimer timer;
+    timer.start();
+    {
+        QPdfWriter writer(&buffer);
+        writer.setResolution(72);
+        writer.setPageSize(QPageSize(QSizeF(200, 200), QPageSize::Point));
+        writer.setPageMargins(QMarginsF());
+        QPainter painter(&writer);
+        compiledPage.draw(&painter, context.page->getCropBox(), PDFRenderer::createPagePointToDevicePointMatrix(context.page, QRect(0, 0, 200, 200)), features, 1.0);
+    }
+    QVERIFY(timer.elapsed() < qint64(4000) * qMax(1, qEnvironmentVariableIntValue("PDF4QT_TEST_TIMEOUT_FACTOR")));
+
+    const PDFDocument writtenDocument = PDFDocumentReader(nullptr, nullptr, true, false).readFromBuffer(data);
+    const QImage image = Helper::draw(writtenDocument, TestEngine::Direct);
+    // The dash from 0 to 10 and the gap from 10 to 20 of the line at y = 100
+    QVERIFY(qGray(image.pixel(5, 100)) < 128);
+    QVERIFY(qGray(image.pixel(15, 100)) > 128);
+}
+
+void PageDrawingTest::imageInStrips_data()
+{
+    QTest::addColumn<QByteArray>("before");
+    QTest::addColumn<bool>("isClipped");
+    QTest::addColumn<int>("size");
+    for (const int size : { 60, 100, 267 })
+    {
+        QTest::addRow("size %d", size) << QByteArray() << false << size;
+        QTest::addRow("size %d, after a path", size) << QByteArray("0 0 5 5 re f ") << false << size;
+        QTest::addRow("size %d, each strip in its clip", size) << QByteArray() << true << size;
+    }
+}
+
+void PageDrawingTest::imageInStrips()
+{
+    // A black scan in strips of the height 1.92, whose edges are inside of pixels. QPainter rounds the edges of images and clips, so there is no pale line.
+    // (Blend2D smooths them.)
+    QFETCH(QByteArray, before);
+    QFETCH(bool, isClipped);
+    QFETCH(int, size);
+
+    QByteArray content = before;
+    for (int i = 0; i < 80; ++i)
+    {
+        const QByteArray y = QByteArray::number(20.0 + 1.92 * i, 'f', 2);
+        content += "q " + (isClipped ? "20 " + y + " 160 1.92 re W n " : QByteArray()) + "160 0 0 1.92 20 " + y + " cm /X Do Q ";
+    }
+    const PDFDocument document = Helper::createDocument({ "/XObject << /X 5 0 R >>", content, { PageObject::image("/Width 16 /Height 2 /BitsPerComponent 1 /ColorSpace /DeviceGray", "00000000>") } });
+    for (const TestEngine engine : { TestEngine::Direct, TestEngine::Compiled })
+    {
+        const QImage image = Helper::draw(document, engine, QSize(size, size));
+        for (int y = size / 4; y < size * 3 / 4; ++y)
+        {
+            QVERIFY2(qGray(image.pixel(size / 2, y)) <= 1, qPrintable(QString("%1, row %2: %3").arg(Helper::getEngineName(engine)).arg(y).arg(qGray(image.pixel(size / 2, y)))));
+        }
+    }
+}
+
+void PageDrawingTest::thinShadingInItsClip()
+{
+    // The area of a shading pattern and its clip have the same edges, so a pixel has their coverage only once. (Blend2D draws the smoothed picture of
+    // the shading under a smoothed clip.)
+    const PDFDocument document = Helper::createDocument({ QByteArray("/Pattern << /P << /PatternType 2 /Shading << ") + Helper::RED_SHADING + ">> >> >>", "20 100 100 0.5 re W n /Pattern cs /P scn 20 100 100 0.5 re f", {} });
+    for (const TestEngine engine : { TestEngine::Direct, TestEngine::Compiled })
+    {
+        const QByteArray difference = Helper::compare(Helper::draw(document, engine), { { 60, 100, 1, 0.5, 0.5 }, { 60, 101, 1, 1, 1 }, { 60, 99, 1, 1, 1 } });
+        QVERIFY2(difference.isEmpty(), difference.constData());
+    }
 }
 
 void PageDrawingTest::noiseIsAveragedOnCompiledPage_data()

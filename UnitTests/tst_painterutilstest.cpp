@@ -180,6 +180,11 @@ private slots:
     void limitedShapes();
     void imagesOfHugeSize();
     void inactivePainter();
+    void objectsUnderThinClip();
+    void imageWithRoundedSides();
+    void thinPartsOfClip();
+    void dashesOfLongLines();
+    void largePens();
     void fillWithStroke_data();
     void fillWithStroke();
 
@@ -425,10 +430,10 @@ void PainterUtilsTest::thinClips_data()
     QTest::newRow("vertical in two columns") << Helper::createRectangle(50.75, 10, 0.5, 180) << QTransform() << 90.0;
     // The clip goes over the edges of the image: its visible part has no end
     QTest::newRow("horizontal, over the whole width") << Helper::createRectangle(-10, 50.25, 300, 0.5) << QTransform() << 100.0;
-    QTest::newRow("horizontal, in the first row") << Helper::createRectangle(-10, -0.5, 300, 1) << QTransform() << 100.0;
+    QTest::newRow("horizontal, in the first row") << Helper::createRectangle(-10, -0.25, 300, 0.75) << QTransform() << 100.0;
     QTest::newRow("vertical, over the whole height") << Helper::createRectangle(50.25, -10, 0.5, 300) << QTransform() << 100.0;
-    QTest::newRow("vertical, in the first column") << Helper::createRectangle(-0.5, -10, 1, 300) << QTransform() << 100.0;
-    QTest::newRow("vertical, in the last column") << Helper::createRectangle(199.5, -10, 1, 300) << QTransform() << 100.0;
+    QTest::newRow("vertical, in the first column") << Helper::createRectangle(-0.25, -10, 0.75, 300) << QTransform() << 100.0;
+    QTest::newRow("vertical, in the last column") << Helper::createRectangle(199.5, -10, 0.75, 300) << QTransform() << 100.0;
     QTest::newRow("horizontal, turned by the matrix") << Helper::createRectangle(10, -50.75, 180, 0.5) << QTransform(0, 1, -1, 0, 0, 0) << 90.0;
     QTest::newRow("small square") << Helper::createRectangle(5.1, 6.1, 0.08, 0.08) << QTransform::fromScale(10, 10) << 0.64;
     // The triangle of the base 180 and the height 1.5
@@ -448,9 +453,10 @@ void PainterUtilsTest::thinClips()
     {
         QPainter painter(&image);
         painter.setTransform(matrix);
-        PDFPainterHelper::intersectClip(&painter, path, true);
+        PDFPainterClip clip(&painter, true);
+        clip.intersect(path);
         painter.resetTransform();
-        painter.fillRect(QRect(0, 0, 200, 200), Qt::black);
+        clip.drawPath(Helper::createRectangle(0, 0, 200, 200), Qt::NoPen, Qt::black, false, 0.0);
     }
     const double ink = Helper::getInk(image);
     // The coordinates are rounded to 1 / 64 of a pixel, and one more pixel is allowed to have the coverage 2 / 255
@@ -465,24 +471,31 @@ void PainterUtilsTest::thinClipsInsideOfOthers_data()
     QTest::addColumn<double>("area");
 
     // The clips are intersected one after another. The coverage of a pixel is its part inside of the thin rectangle, whatever is the order of the clips. The
-    // others have whole pixels.
+    // others have whole pixels. (QPainter rounds the coordinates to 1 / 64 of a pixel.)
     const QRectF outer(50, 20, 100, 160);
     QTest::newRow("row with the sides of the outer clip") << QList<QRectF>{ outer, QRectF(50, 99.5, 100, 0.5) } << QPoint(100, 99) << 0.5 << 50.0;
-    QTest::newRow("row longer than the outer clip") << QList<QRectF>{ outer, QRectF(0, 99.6, 200, 0.3) } << QPoint(50, 99) << 0.3 << 30.0;
+    QTest::newRow("row longer than the outer clip") << QList<QRectF>{ outer, QRectF(0, 99.625, 200, 0.3125) } << QPoint(50, 99) << 0.3125 << 31.25;
     QTest::newRow("row, then a narrower clip") << QList<QRectF>{ QRectF(0, 99.5, 200, 0.5), outer } << QPoint(149, 99) << 0.5 << 50.0;
     QTest::newRow("column with the sides of the outer clip") << QList<QRectF>{ outer, QRectF(99.5, 20, 0.5, 160) } << QPoint(99, 20) << 0.5 << 80.0;
     QTest::newRow("column shorter than the outer clip") << QList<QRectF>{ outer, QRectF(99.25, 40, 0.25, 60) } << QPoint(99, 60) << 0.25 << 15.0;
     QTest::newRow("column at the side of the outer clip") << QList<QRectF>{ outer, QRectF(50, 40, 0.5, 60) } << QPoint(50, 99) << 0.5 << 30.0;
     QTest::newRow("two rows") << QList<QRectF>{ outer, QRectF(50, 99.75, 100, 0.5) } << QPoint(100, 99) << 0.25 << 50.0;
-    QTest::newRow("two rows of different coverages") << QList<QRectF>{ outer, QRectF(50, 99.75, 100, 1.0) } << QPoint(100, 100) << 0.75 << 100.0;
-    QTest::newRow("two rows of different coverages, then a narrow clip") << QList<QRectF>{ QRectF(0, 99.75, 200, 1.0), QRectF(97, 0, 2, 200) } << QPoint(98, 99) << 0.25 << 2.0;
-    QTest::newRow("two rows of different coverages, then a clip to the first one") << QList<QRectF>{ QRectF(0, 99.75, 200, 1.0), QRectF(0, 0, 200, 100) } << QPoint(98, 99) << 0.25 << 50.0;
-    QTest::newRow("two rows of different coverages, then a clip to the second one") << QList<QRectF>{ QRectF(0, 99.75, 200, 1.0), QRectF(0, 100, 200, 100) } << QPoint(98, 100) << 0.75 << 150.0;
+    QTest::newRow("two rows of different coverages") << QList<QRectF>{ outer, QRectF(50, 99.75, 100, 0.9) } << QPoint(100, 100) << 0.65 << 90.0;
+    QTest::newRow("two rows of different coverages, then a narrow clip") << QList<QRectF>{ QRectF(0, 99.75, 200, 0.9), QRectF(97, 0, 2, 200) } << QPoint(98, 99) << 0.25 << 1.8;
+    QTest::newRow("two rows of different coverages, then a clip to the first one") << QList<QRectF>{ QRectF(0, 99.75, 200, 0.9), QRectF(0, 0, 200, 100) } << QPoint(98, 99) << 0.25 << 50.0;
+    QTest::newRow("two rows of different coverages, then a clip to the second one") << QList<QRectF>{ QRectF(0, 99.75, 200, 0.9), QRectF(0, 100, 200, 100) } << QPoint(98, 100) << 0.65 << 130.0;
     QTest::newRow("three rows, only the middle one is visible") << QList<QRectF>{ QRectF(0, 100, 200, 1), QRectF(0, 99.75, 200, 1.5) } << QPoint(100, 100) << 1.0 << 200.0;
     QTest::newRow("two rows, only the second one is visible") << QList<QRectF>{ QRectF(0, 100, 200, 1), QRectF(0, 99.75, 200, 0.75) } << QPoint(100, 100) << 0.5 << 100.0;
-    QTest::newRow("two columns of different coverages") << QList<QRectF>{ outer, QRectF(99.75, 20, 1.0, 160) } << QPoint(100, 100) << 0.75 << 160.0;
+    QTest::newRow("two columns of different coverages") << QList<QRectF>{ outer, QRectF(99.75, 20, 0.9, 160) } << QPoint(100, 100) << 0.65 << 144.0;
     QTest::newRow("small square") << QList<QRectF>{ outer, QRectF(100.25, 100.5, 0.5, 0.5) } << QPoint(100, 100) << 0.25 << 0.25;
     QTest::newRow("two thin clips") << QList<QRectF>{ QRectF(50, 99.5, 100, 0.5), QRectF(99.5, 20, 0.5, 160) } << QPoint(99, 99) << 0.25 << 0.25;
+    QTest::newRow("row three times") << QList<QRectF>{ QRectF(50, 99.5, 100, 0.5), QRectF(50, 99.5, 100, 0.5), QRectF(50, 99.5, 100, 0.5) } << QPoint(100, 99) << 0.5 << 50.0;
+    QTest::newRow("row lost by the rounding of the outer clip") << QList<QRectF>{ QRectF(50, 20, 100, 80.375), QRectF(50, 100.125, 100, 0.75) } << QPoint(100, 100) << 0.25 << 25.0;
+    QTest::newRow("row of two clips, which are not thin") << QList<QRectF>{ QRectF(50, 20, 100, 80.375), QRectF(50, 100.125, 100, 60) } << QPoint(100, 100) << 0.25 << 25.0;
+    QTest::newRow("clips in different parts of a pixel") << QList<QRectF>{ QRectF(50, 100.1, 100, 0.3), QRectF(50, 100.4, 100, 60) } << QPoint(100, 100) << 0.0 << 0.0;
+    QTest::newRow("clips in different parts of a pixel, then the first one") << QList<QRectF>{ QRectF(50, 100.1, 100, 0.3), QRectF(50, 100.6, 100, 0.3), QRectF(50, 100.1, 100, 0.3) } << QPoint(100, 100) << 0.0 << 0.0;
+    // A clip from one pixel is left to QPainter: whole pixels
+    QTest::newRow("clip of 1.3 pixels") << QList<QRectF>{ QRectF(50, 100.3, 100, 1.3) } << QPoint(100, 100) << 1.0 << 200.0;
     QTest::newRow("beside the outer clip") << QList<QRectF>{ outer, QRectF(20.5, 20, 0.5, 160) } << QPoint(50, 20) << 0.0 << 0.0;
     QTest::newRow("beside the device") << QList<QRectF>{ QRectF(300, 50, 1, 100) } << QPoint(0, 0) << 0.0 << 0.0;
 }
@@ -498,15 +511,18 @@ void PainterUtilsTest::thinClipsInsideOfOthers()
     image.fill(Qt::white);
     {
         QPainter painter(&image);
+        PDFPainterClip painterClip(&painter, true);
         painter.save();
+        painterClip.save();
         for (const QRectF& clip : clips)
         {
-            PDFPainterHelper::intersectClip(&painter, Helper::createRectangle(clip.x(), clip.y(), clip.width(), clip.height()), true);
+            painterClip.intersect(Helper::createRectangle(clip.x(), clip.y(), clip.width(), clip.height()));
         }
-        painter.fillRect(QRect(0, 0, 200, 200), Qt::black);
+        painterClip.drawPath(Helper::createRectangle(0, 0, 200, 200), Qt::NoPen, Qt::black, false, 0.0);
         painter.restore();
+        painterClip.restore();
         // The clip ends with its state
-        painter.fillRect(QRect(0, 199, 1, 1), Qt::black);
+        painterClip.drawPath(Helper::createRectangle(0, 199, 1, 1), Qt::NoPen, Qt::black, false, 0.0);
     }
     QCOMPARE(qGray(image.pixel(0, 199)), 0);
     const double value = 1.0 - qGray(image.pixel(pixel)) / 255.0;
@@ -518,16 +534,18 @@ void PainterUtilsTest::thinClipsInsideOfOthers()
 void PainterUtilsTest::thinClipOfManyObjects()
 {
     // Nothing is painted beside a thin clip, also by many objects (200 times a coverage of 1 / 255 would be more than a half)
-    for (const QRectF& clip : { QRectF(100, 50, 1, 100), QRectF(50, 100, 100, 1), QRectF(50, 99.75, 100, 1), QRectF(300, 50, 1, 100), QRectF(50, -20, 100, 0.5) })
+    for (const QRectF& clip : { QRectF(100, 50, 1, 100), QRectF(50, 100, 100, 1), QRectF(50, 99.75, 100, 0.9), QRectF(300, 50, 1, 100), QRectF(50, -20, 100, 0.5) })
     {
         QImage image(200, 200, QImage::Format_ARGB32_Premultiplied);
         image.fill(Qt::white);
         {
             QPainter painter(&image);
-            PDFPainterHelper::intersectClip(&painter, Helper::createRectangle(clip.x(), clip.y(), clip.width(), clip.height()), true);
+            PDFPainterClip painterClip(&painter, true);
+            painterClip.intersect(Helper::createRectangle(clip.x(), clip.y(), clip.width(), clip.height()));
             for (int i = 0; i < 200; ++i)
             {
-                painter.fillRect(QRect(0, 0, 200, 200), Qt::black);
+                painterClip.drawPath(Helper::createRectangle(0, 0, 200, 200), Qt::NoPen, Qt::black, false, 0.0);
+                painterClip.drawPicture([&painter]() { painter.fillRect(QRect(0, 0, 200, 200), Qt::black); });
             }
         }
         const QRect pixels = clip.toAlignedRect();
@@ -584,8 +602,9 @@ void PainterUtilsTest::thinClipOnDeviceWithOffset()
         {
             QPainter painter(&device);
             QVERIFY(PDFPainterHelper::getVisibleDeviceArea(&painter).contains(QRectF(offset, offset, 80, 60)));
-            PDFPainterHelper::intersectClip(&painter, Helper::createRectangle(10, 50, 60, 0.5), true);
-            painter.fillRect(QRect(0, 0, 80, 60), Qt::black);
+            PDFPainterClip clip(&painter, true);
+            clip.intersect(Helper::createRectangle(10, 50, 60, 0.5));
+            clip.drawPath(Helper::createRectangle(0, 0, 80, 60), Qt::NoPen, Qt::black, false, 0.0);
         }
         const double value = 1.0 - qGray(image.pixel(offset + 40, offset + 50)) / 255.0;
         QVERIFY2(std::abs(value - 0.5) <= 2.0 / 255.0, qPrintable(QString::number(value)));
@@ -746,6 +765,220 @@ void PainterUtilsTest::inactivePainter()
     QPainter painter(&noImage);
     QVERIFY(!painter.isActive());
     PDFPainterHelper::intersectClip(&painter, Helper::createRectangle(0, 0, 10, 10), true);
+    PDFPainterClip clip(&painter, true);
+    clip.intersect(Helper::createRectangle(0, 0, 10, 0.5));
+    QVERIFY(!clip.isThin());
+}
+
+void PainterUtilsTest::objectsUnderThinClip()
+{
+    // A clip of the height 0.5 or 0.3. An object, whose edge is the edge of the clip, has the coverage of the clip: its edge is not smoothed twice.
+    auto draw = [](const QRectF& clip, const std::function<void(QPainter&, PDFPainterClip&)>& paint)
+    {
+        QImage image(200, 200, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+        QPainter painter(&image);
+        PDFPainterClip painterClip(&painter, true);
+        painterClip.intersect(Helper::createRectangle(clip.x(), clip.y(), clip.width(), clip.height()));
+        paint(painter, painterClip);
+        painter.end();
+        return Helper::getInk(image);
+    };
+    auto isNear = [](double value, double expected) { return std::abs(value - expected) <= 0.02 * expected; };
+
+    const QRectF row(50, 100, 100, 0.5);
+    QVERIFY(isNear(draw(row, [&](QPainter&, PDFPainterClip& clip) { clip.drawPath(Helper::createRectangle(50, 100, 100, 0.5), Qt::NoPen, Qt::black, false, 0.0); }), 50.0));
+    // The upper half of the clip, and the whole clip by a glyph
+    QVERIFY(isNear(draw(row, [&](QPainter&, PDFPainterClip& clip) { clip.drawPath(Helper::createRectangle(50, 90, 100, 10.25), Qt::NoPen, Qt::black, false, 0.0); }), 25.0));
+    QVERIFY(isNear(draw(row, [&](QPainter&, PDFPainterClip& clip) { clip.drawPath(Helper::createRectangle(0, 0, 200, 200), Qt::NoPen, Qt::black, true, 0.0); }), 50.0));
+    // A stroke of the width 4 from 60 to 90, and in pens of the unit 2
+    const QPainterPath line = Helper::createPolyline({ { 60, 100 }, { 90, 100 } });
+    QVERIFY(isNear(draw(row, [&](QPainter&, PDFPainterClip& clip) { clip.drawPath(line, QPen(Qt::black, 4.0, Qt::SolidLine, Qt::FlatCap), Qt::NoBrush, false, 0.0); }), 15.0));
+    QVERIFY(isNear(draw(row, [&](QPainter&, PDFPainterClip& clip) { clip.drawPath(line, QPen(Qt::black, 2.0, Qt::SolidLine, Qt::FlatCap), Qt::NoBrush, false, 0.0, 2.0); }), 15.0));
+    // The opacity of the painter is of the object, the state of the painter stays
+    QVERIFY(isNear(draw(row, [&](QPainter& painter, PDFPainterClip& clip)
+    {
+        painter.setOpacity(0.5);
+        painter.translate(10, 0);
+        clip.drawPath(Helper::createRectangle(0, 0, 200, 200), Qt::NoPen, Qt::black, false, 0.0);
+        QCOMPARE(painter.worldTransform(), QTransform::fromTranslate(10, 0));
+        QCOMPARE(painter.opacity(), 0.5);
+    }), 25.0));
+
+    // A picture: whole pixels of the rounded clip (the row from 100.2 to 100.8 is rounded to one pixel), or the coverage of the lost row
+    auto drawPicture = [](QPainter& painter, PDFPainterClip& clip) { clip.drawPicture([&painter]() { painter.fillRect(QRect(0, 0, 200, 200), Qt::black); }); };
+    QVERIFY(isNear(draw(QRectF(50, 100.2, 100, 0.6), drawPicture), 100.0));
+    QVERIFY(isNear(draw(QRectF(50, 100.2, 100, 0.25), drawPicture), 25.0));
+    QVERIFY(isNear(draw(QRectF(50, 99.75, 100, 0.5), drawPicture), 100.0 * 0.5));
+    QVERIFY(isNear(draw(QRectF(100.25, 50, 0.2, 100), drawPicture), 20.0));
+    QVERIFY(std::abs(draw(QRectF(100.1, 100.1, 0.3, 0.3), drawPicture) - 0.09) <= 0.01);
+    QVERIFY(isNear(draw(QRectF(50, 100, 100, 1), drawPicture), 100.0));
+}
+
+void PainterUtilsTest::imageWithRoundedSides()
+{
+    // An image of four samples (black, white, black, white) from 10.3 to 51.3, in two rows of samples from 20.4 to 30.4, or turned by 90 degrees. Its sides are
+    // rounded to 10 and 51, 20 and 30. The first sample ends at 10.3 + 41 / 4 = 20.55, so the pixel from 20 to 21 with the center 20.5 is black; it would be
+    // white, if the whole image were moved to the rounded sides (20.25).
+    QImage samples(4, 2, QImage::Format_RGB32);
+    for (int x = 0; x < 4; ++x)
+    {
+        samples.setPixel(x, 0, x % 2 == 0 ? qRgb(0, 0, 0) : qRgb(255, 255, 255));
+        samples.setPixel(x, 1, x % 2 == 0 ? qRgb(0, 0, 0) : qRgb(255, 255, 255));
+    }
+    for (const bool isTurned : { false, true })
+    {
+        QImage image(60, 60, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::red);
+        {
+            QPainter painter(&image);
+            const PDFPainterClip clip(&painter, true);
+            painter.setTransform(isTurned ? QTransform(0.0, 41.0, 10.0, 0.0, 20.4, 10.3) : QTransform(41.0, 0.0, 0.0, 10.0, 10.3, 20.4));
+            clip.drawImage(samples);
+        }
+        auto getPixel = [&image, isTurned](int along, int across) { return isTurned ? image.pixel(across, along) : image.pixel(along, across); };
+        for (const int across : { 20, 25, 29 })
+        {
+            QCOMPARE(getPixel(9, across), qRgb(255, 0, 0));
+            QCOMPARE(getPixel(10, across), qRgb(0, 0, 0));
+            QCOMPARE(getPixel(11, across), qRgb(0, 0, 0));
+            QCOMPARE(getPixel(22, across), qRgb(255, 255, 255));
+            QCOMPARE(getPixel(50, across), qRgb(255, 255, 255));
+            QCOMPARE(getPixel(51, across), qRgb(255, 0, 0));
+        }
+        QCOMPARE(getPixel(20, 25), qRgb(0, 0, 0));
+        QCOMPARE(getPixel(12, 19), qRgb(255, 0, 0));
+        QCOMPARE(getPixel(12, 30), qRgb(255, 0, 0));
+    }
+
+    // An image, which is not there
+    QImage image(60, 60, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::white);
+    {
+        QPainter painter(&image);
+        PDFPainterClip(&painter, true).drawImage(QImage());
+    }
+    QCOMPARE(Helper::getInk(image), 0.0);
+}
+
+void PainterUtilsTest::thinPartsOfClip()
+{
+    // A clip of more rectangles, whose thin part is alone after the next clip
+    auto draw = [](const QPainterPath& firstClip, bool isClippedBefore)
+    {
+        QImage image(200, 200, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+        QPainter painter(&image);
+        if (isClippedBefore)
+        {
+            painter.setClipRect(QRect(0, 0, 100, 200));
+        }
+        PDFPainterClip clip(&painter, true);
+        clip.intersect(firstClip);
+        clip.intersect(Helper::createRectangle(50, 90, 100, 20));
+        clip.drawPath(Helper::createRectangle(0, 0, 200, 200), Qt::NoPen, Qt::black, false, 0.0);
+        painter.end();
+        return Helper::getInk(image);
+    };
+    QPainterPath rows = Helper::createRectangle(0, 99.5, 200, 0.5);
+    rows.addPath(Helper::createRectangle(0, 49.5, 200, 0.5));
+    QVERIFY(std::abs(draw(rows, false) - 50.0) <= 1.0);
+    // The clip of the painter itself is never lost
+    QVERIFY(std::abs(draw(rows, true) - 25.0) <= 0.5);
+    QVERIFY(std::abs(draw(Helper::createRectangle(0, 99.5, 200, 0.5), true) - 25.0) <= 0.5);
+    // A row under a clip of another shape
+    const QPainterPath triangle = Helper::createPolyline({ { 0, 0 }, { 200, 0 }, { 100, 400 }, { 0, 0 } });
+    QImage image(200, 200, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::white);
+    {
+        QPainter painter(&image);
+        PDFPainterClip clip(&painter, true);
+        clip.intersect(triangle);
+        clip.intersect(Helper::createRectangle(0, 99.5, 200, 0.5));
+        clip.drawPath(Helper::createRectangle(0, 0, 200, 200), Qt::NoPen, Qt::black, false, 0.0);
+    }
+    // The triangle has the width 200 * (1 - y / 400) at y
+    QVERIFY(std::abs(Helper::getInk(image) - 0.5 * 200.0 * (1.0 - 99.75 / 400.0)) <= 1.5);
+}
+
+void PainterUtilsTest::dashesOfLongLines()
+{
+    // 8.4.3.6: the dashes 10, the gaps 10 of a line from -10^6 - 4 to 10^6. The page has the phase of the length before it: the dashes begin at the
+    // multiples of 20 minus 4.
+    QPen pen(Qt::black, 4.0, Qt::CustomDashLine, Qt::FlatCap);
+    pen.setDashPattern({ 2.5, 2.5 });
+    auto getDashes = [&pen](const QPainterPath& path, const QTransform& matrix)
+    {
+        std::vector<double> starts;
+        const PDFDeviceGeometry::Stroke stroke = PDFDeviceGeometry(matrix).getStroke(path, pen);
+        for (int i = 0; i + 1 < stroke.path.elementCount(); ++i)
+        {
+            const QPointF start = stroke.matrix.map(QPointF(stroke.path.elementAt(i).x, stroke.path.elementAt(i).y));
+            if (stroke.path.elementAt(i).isMoveTo() && start.x() >= 0.0 && start.x() < 200.0 && std::abs(start.y()) < 1.0)
+            {
+                starts.push_back(start.x());
+            }
+        }
+        return starts;
+    };
+    auto check = [](const std::vector<double>& starts, double first, double tolerance)
+    {
+        if (starts.size() != 10)
+        {
+            return false;
+        }
+        for (size_t i = 0; i < starts.size(); ++i)
+        {
+            if (std::abs(starts[i] - (first + 20.0 * double(i))) > tolerance)
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+    QVERIFY(check(getDashes(Helper::createPolyline({ { -1000004, 0 }, { 1000000, 0 } }), QTransform()), 16.0, 1e-3));
+    QVERIFY(check(getDashes(Helper::createPolyline({ { -1e10 - 4, 0 }, { 1e10, 0 } }), QTransform()), 16.0, 1e-3));
+
+    // A curve before the line: its length is the integral of its speed (the rule of Simpson)
+    const std::array<QPointF, 4> curve = { QPointF(-1e6, 1e6), QPointF(-1.6e6, 1e6), QPointF(-1.5e6, 0), QPointF(-1e6, 0) };
+    auto getSpeed = [&curve](double t)
+    {
+        const QPointF derivative = (curve[1] - curve[0]) * (3.0 * (1.0 - t) * (1.0 - t)) + (curve[2] - curve[1]) * (6.0 * (1.0 - t) * t) + (curve[3] - curve[2]) * (3.0 * t * t);
+        return std::hypot(derivative.x(), derivative.y());
+    };
+    constexpr int STEPS = 10000;
+    double length = getSpeed(0.0) + getSpeed(1.0);
+    for (int i = 1; i < STEPS; ++i)
+    {
+        length += getSpeed(double(i) / STEPS) * (i % 2 == 1 ? 4.0 : 2.0);
+    }
+    length /= 3.0 * STEPS;
+    QPainterPath path(curve[0]);
+    path.cubicTo(curve[1], curve[2], curve[3]);
+    path.lineTo(1e6, 0);
+    const double phase = std::fmod(length + 1e6, 20.0);
+    QVERIFY(check(getDashes(path, QTransform()), 20.0 - phase, 0.1));
+
+    // Too many dashes near of the device are a solid line
+    const PDFDeviceGeometry::Stroke solidStroke = PDFDeviceGeometry(QTransform::fromScale(1e-3, 1e-3)).getStroke(Helper::createPolyline({ { -1e9, 0 }, { 1e9, 0 } }), pen);
+    QCOMPARE(solidStroke.path.elementCount(), 2);
+}
+
+void PainterUtilsTest::largePens()
+{
+    // A pen larger than all coordinates (10^9 pixels): its line covers the area under y = 100, or the whole picture, or it is far away
+    const QTransform matrix;
+    for (const auto& [center, area] : { std::pair(100.0 - 1e9, 200.0 * 100.0), std::pair(100.0, 200.0 * 200.0), std::pair(-1.1e9, 0.0) })
+    {
+        QPen pen(Qt::black, 1000.0, Qt::SolidLine, Qt::FlatCap);
+        QImage image(200, 200, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing);
+        PDFPainterHelper::drawPath(&painter, Helper::createPolyline({ { -1e6, center }, { 1e6, center } }), pen, Qt::NoBrush, false, 0.0, 2e6);
+        painter.end();
+        QVERIFY2(std::abs(Helper::getInk(image) - area) <= 1e-3 * area + 1e-6, qPrintable(QString::number(Helper::getInk(image))));
+    }
 }
 
 void PainterUtilsTest::fillWithStroke_data()

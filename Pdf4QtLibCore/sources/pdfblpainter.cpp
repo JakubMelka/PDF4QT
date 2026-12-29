@@ -671,8 +671,14 @@ private:
     /// Draws a path, whose coordinates (with the pen) are too large for Blend2D (PDFDeviceGeometry::Range)
     void drawLargePath(const QPainterPath& path, bool isFilled, bool isStroked);
 
-    /// Are the coordinates of the rectangles too large for Blend2D? They are drawn as a path then.
-    bool isDrawable(const QRectF& boundingRect) const { return PDFDeviceGeometry::getRange(getDeviceRect(boundingRect, isStrokeActive())) == PDFDeviceGeometry::Range::Drawable; }
+    /// Can the shape in the rectangle of the device (with the pen) be drawn by Blend2D as it is?
+    static bool isDrawable(const QRectF& deviceRect, bool isStroked)
+    {
+        return PDFDeviceGeometry::getRange(deviceRect) == PDFDeviceGeometry::Range::Drawable && (!isStroked || PDFDeviceGeometry::isStrokeDrawable(deviceRect));
+    }
+
+    /// Are the coordinates of the rectangles not too large for Blend2D? They are drawn as a path otherwise.
+    bool isDrawable(const QRectF& boundingRect) const { return isDrawable(getDeviceRect(boundingRect, isStrokeActive()), isStrokeActive()); }
 
     void setFillRule(Qt::FillRule fillRule);
     void setPathFillMode(PolygonDrawMode mode, QPainterPath& path);
@@ -1134,7 +1140,7 @@ void PDFBLPaintEngine::drawPathImpl(const QPainterPath& path, bool enableFill)
     }
 
     const QRectF deviceRect = getDeviceRect(path.controlPointRect(), isStroked);
-    if (PDFDeviceGeometry::getRange(deviceRect) != PDFDeviceGeometry::Range::Drawable)
+    if (!isDrawable(deviceRect, isStroked))
     {
         drawLargePath(path, isFilled, isStroked);
         return;

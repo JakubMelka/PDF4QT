@@ -774,9 +774,11 @@ void PDFAppEditContentPathItem::paint(QPainter* painter, const QStyleOptionGraph
                     {
                         painter->fillPath(m_containerPath, m_fillPattern.backgroundColor);
                     }
-                    painter->setOpacity(painter->opacity() * qBound(0.0, m_state->alphaFilling, 1.0));
+                    // The item can be dimmed by the opacity of the painter
+                    const qreal opacity = painter->opacity();
+                    painter->setOpacity(opacity * qBound(0.0, m_state->alphaFilling, 1.0));
                     painter->fillPath(m_containerPath, m_fillPattern.brush);
-                    painter->setOpacity(1.0);
+                    painter->setOpacity(opacity);
                 }
                 else
                 {

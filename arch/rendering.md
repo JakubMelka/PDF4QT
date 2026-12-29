@@ -34,7 +34,7 @@ A pixel is painted by the part of its area that a shape covers, so a thin line i
 
 An area painted by a pattern has the rule of its fill or stroke. The compiled page does not know its zoom, so for patterns it takes a half of a point instead of a pixel (`getPixelSize`). The width 0.1 is measured: a whole pixel, or a quarter of it, makes a dense table on a small page a dark area.
 
-The class also creates the dashes and the points of zero length. Everything that draws the content of a page into pixels has to use it, so that the engines agree; `PDFPainterHelper::drawPath` does it for `QPainter`. A device that keeps the vector graphics (a PDF writer, a printer) gets the paths as they are. `PDFPainterHelper::intersectClip` sets a clip: `QPainter` rounds a rectangular clip to whole pixels, which would lose a thin one, so a thin clip is whole pixels and its coverage multiplies the opacity of the painter: it must be restored together with the clip, and nothing under a clip may set the opacity without multiplying the present one.
+The class also creates the dashes and the points of zero length. Everything that draws the content of a page into pixels has to use it, so that the engines agree; `PDFPainterHelper::drawPath` does it for `QPainter`. A device that keeps the vector graphics (a PDF writer, a printer) gets the paths as they are. `QPainter` rounds a rectangular clip to whole pixels. It stays so: it is fast, and parts of a page with a common edge of their clips have no pale line between them. Only a clip thinner than a pixel would be lost, and it is the work of `PDFPainterClip`: it knows the exact intersection of the nested rectangular clips, cuts the areas of a color by it (so a common edge of an object and of its clip is smoothed only once), and a picture gets the rounded pixels, or the touched ones with the coverage of the clip, if none is left. Everything drawn by `QPainter` under the clips of a page has to go through this class. The hint `Antialiasing` must not change under a clip: `QPainter` creates all clips again without their smoothed edges. The sides of an image are rounded to whole pixels too (`PDFPainterClip::drawImage`), a scan can be divided into strips.
 
 `QPen` refuses a width of 32768 or more. A document with a small matrix can have such a line, so its pen is in another unit (`PDFPainterHelper::getPenUnit`, a power of two), and the path, the dashes and the matrix are scaled to it; the unit of an ordinary line is 1.
 
@@ -44,9 +44,11 @@ The coordinates of a hostile document can overflow in its matrices, and the pain
 
 | Coordinates in the device | Drawing |
 | --- | --- |
-| Up to 10^9 (`Drawable`) | as they are |
+| Up to 10^9 (`Drawable`) | as they are; but a line larger than 2^21 (`isStrokeDrawable`) and an area with curves larger than 2^20 as in the next row |
 | Larger, but finite (`Large`) | the area or the line is cut to a square of ±2^20 pixels, an image to its visible samples (`PDFPainterHelper::prepareImage`) |
 | Not finite (`Invalid`) | nothing is painted, a clip hides everything |
+
+A cut curve is divided to lines by the class itself and only near of the square, because the paint engines divide a curve to a limited number of lines, whatever is its size. A line with more than 100000 dashes gets them only up to 2^16 pixels from the origin of the device, with the phase of its length before; it is solid, if there are still too many.
 
 ### Stencil masks painted by a pattern
 

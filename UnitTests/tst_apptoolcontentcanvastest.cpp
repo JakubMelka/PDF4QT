@@ -2919,6 +2919,20 @@ void AppToolContentCanvasTest::patternFillsDrawn()
         QVERIFY(H::isColor(image.pixelColor(125, 125), Qt::blue));
         QVERIFY(H::isColor(image.pixelColor(90, 90), Qt::white));
     }
+    {
+        // A dimmed item has the opacity 0.35, also the stroke, which is painted after the pattern
+        CanvasTestFixture fixture(pdf::PDFDocumentPointer(new pdf::PDFDocument(H::D::createTilingPatternDocument(QByteArrayLiteral("/Pattern cs /P1 scn 0 0 1 RG 10 w 25 25 40 40 re B\n")))));
+        QVERIFY(fixture.showPage(0));
+        H::renderFinished(fixture.scene());
+        pdf::PDFAppEditContentItem* item = fixture.scene()->findItem(H::findNodes(fixture.context, pdf::PDFContentNodeKind::Path).front());
+        QVERIFY(item);
+        item->setDimmed(true);
+        const QImage image = H::renderFinished(fixture.scene());
+        const QColor dimmedRed = QColor::fromRgbF(1.0f, 0.65f, 0.65f);
+        const QColor dimmedBlue = QColor::fromRgbF(0.65f, 0.65f, 1.0f);
+        QVERIFY(H::isColor(image.pixelColor(50, 50), dimmedRed));
+        QVERIFY(H::isColor(image.pixelColor(25, 40), dimmedBlue));
+    }
 }
 
 void AppToolContentCanvasTest::functionShadingDrawnAsPicture()
