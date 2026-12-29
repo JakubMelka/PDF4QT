@@ -80,7 +80,7 @@ public:
     int getTargetCount() const { return m_targetCount; }
 
     /// Converts the rows of the colors times alpha to the rows of the colors (tints, not multiplied by the alpha). Only the
-    /// pixels with an alpha over 0 are converted, and a run of equal pixels once; the others get 0.
+    /// pixels with an alpha over 0 are converted, and equal pixels mostly once; the others get 0.
     /// \param colors Planes of the source components, nullptr = zero
     /// \param alpha Plane of the alpha
     /// \param target Planes of the target components
@@ -90,7 +90,7 @@ public:
     /// \param memory Memory with at least getMemorySize free bytes
     void convert(const float* const* colors, const float* alpha, float* const* target, int rowLength, int count, int rowCount, PDFGraphicsKernelMemory& memory) const;
 
-    /// Size of the working memory of \p convert in bytes
+    /// Size of the working memory of \p convert in bytes for \p count rows of \p count pixels at most
     static qint64 getMemorySize(int count);
 
     /// Converts one color as PDF writes it: gray to CMYK is K = 1 - gray (10.4.2.3), the others are done by the color management
@@ -101,6 +101,12 @@ private:
     /// Colors converted by one call of the color management; it would start more threads for more of them, which must not be
     /// done in a tile
     static constexpr int BLOCK_SIZE = 4096;
+
+    static constexpr int TABLE_BITS = 12;
+    static constexpr int TABLE_SIZE = 1 << TABLE_BITS;
+
+    /// Finds the pixels of a row that differ from the previous one (not zero)
+    void findChanges(int* changes, const float* const* colors, const float* alpha, qsizetype offset, int count) const;
 
     PDFColorSpacePointer m_source;
     PDFColorSpacePointer m_target;

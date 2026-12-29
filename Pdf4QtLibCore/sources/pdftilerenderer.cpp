@@ -225,6 +225,7 @@ bool PDFTileRenderer::drawTile(int tile)
     }
     result.colors = colors.data();
     result.alpha = page.alpha;
+    result.isEmpty = page.isEmpty;
     result.memory = m_memory.get();
     m_sink.addTile(result);
 
@@ -255,6 +256,7 @@ void PDFTileRenderer::drawElements(Buffers& buffers, int groupIndex)
     const size_t first = m_elements.size();
     m_drawList.addTileElements(groupIndex, m_tile, m_elements);
     const size_t last = m_elements.size();
+    buffers.isEmpty = first == last;
     for (size_t i = getFirstVisible(buffers, first, last); i < last; ++i)
     {
         const PDFRasterDrawElement& element = m_drawList.getElement(m_elements[i]);
@@ -419,7 +421,6 @@ void PDFTileRenderer::drawGroup(Buffers& parent, const PDFRasterDrawElement& ele
         }
 
         // Shape and alpha of the group as an element: its own ones times the clip, the mask and the constant alpha
-        float* clip = getRow(RowClip);
         float* weight = getRow(RowWeight);
         float* shape = getRow(RowShape);
         float* alpha = getRow(RowAlpha);
@@ -427,14 +428,7 @@ void PDFTileRenderer::drawGroup(Buffers& parent, const PDFRasterDrawElement& ele
         for (int y = 0; y < region.rows; ++y)
         {
             const qsizetype offset = region.offset + qsizetype(y) * m_rowLength;
-            m_kernel.fill(clip, 1.0f, region.count);
-            for (const float* clipPlane : masks.clips)
-            {
-                if (clipPlane)
-                {
-                    m_kernel.multiplyBy(clip, clipPlane + offset, region.count);
-                }
-            }
+            const float* clip = applyClips(getRow(RowClip), getRow(RowOne), masks, offset, region.count);
             m_kernel.scale(weight, clip, groupAlpha, region.count);
             if (masks.mask)
             {
@@ -599,31 +593,54 @@ void PDFTileRenderer::drawObject(Buffers& buffers, const PDFRasterDrawElement& e
     m_memory->release(mark);
 }
 
-void PDFTileRenderer::getShapeAlpha(float* shape, float* alpha, const float* coverage, const PDFRasterDrawElement& element, const SourcePlanes& source, const ObjectMasks& masks, qsizetype offset, int count) const
+PDFTileRenderer::ShapeAlpha PDFTileRenderer::getShapeAlpha(float* shapeTarget, float* alphaTarget, const float* coverage, const PDFRasterDrawElement& element, const SourcePlanes& source, const ObjectMasks& masks, qsizetype offset, int count) const
 {
+    const float* shape = coverage;
     if (source.shape)
     {
-        m_kernel.multiply(shape, coverage, source.shape + offset, count);
-    }
-    else
-    {
-        m_kernel.scale(shape, coverage, 1.0f, count);
+        m_kernel.multiply(shapeTarget, coverage, source.shape + offset, count);
+        shape = shapeTarget;
     }
 
-    m_kernel.scale(alpha, shape, source.paint->alpha, count);
+    const float* alpha = shape;
+    if (source.paint->alpha != 1.0f || masks.mask || source.opacity)
+    {
+        m_kernel.scale(alphaTarget, shape, source.paint->alpha, count);
+        alpha = alphaTarget;
+    }
     if (masks.mask)
     {
-        m_kernel.multiplyBy(alpha, masks.mask + offset, count);
+        m_kernel.multiplyBy(alphaTarget, masks.mask + offset, count);
     }
     if (source.opacity)
     {
-        m_kernel.multiplyBy(alpha, source.opacity + offset, count);
+        m_kernel.multiplyBy(alphaTarget, source.opacity + offset, count);
     }
-    if (element.isAlphaShape)
+
+    // With AIS the constant alpha and the mask are a part of the shape
+    return ShapeAlpha{ element.isAlphaShape ? alpha : shape, alpha };
+}
+
+const float* PDFTileRenderer::applyClips(float* target, const float* source, const ObjectMasks& masks, qsizetype offset, int count) const
+{
+    const float* result = source;
+    for (const float* clip : masks.clips)
     {
-        // The constant alpha and the mask are a part of the shape
-        m_kernel.scale(shape, alpha, 1.0f, count);
+        if (!clip)
+        {
+            continue;
+        }
+        if (result == target)
+        {
+            m_kernel.multiplyBy(target, clip + offset, count);
+        }
+        else
+        {
+            m_kernel.multiply(target, source, clip + offset, count);
+            result = target;
+        }
     }
+    return result;
 }
 
 void PDFTileRenderer::drawSingle(Buffers& buffers, const PDFRasterDrawElement& element, const Region& region, const ObjectMasks& masks)
@@ -672,9 +689,9 @@ void PDFTileRenderer::drawSingle(Buffers& buffers, const PDFRasterDrawElement& e
             for (int y = 0; y < glyphRegion.rows; ++y)
             {
                 const qsizetype offset = glyphRegion.offset + qsizetype(y) * m_rowLength;
-                getShapeAlpha(getRow(RowShape), getRow(RowAlpha), glyphCoverage ? glyphCoverage + offset : getRow(RowOne), element, source, masks, offset, glyphRegion.count);
-                m_kernel.uniteWith(unitedShape + offset, getRow(RowShape), glyphRegion.count);
-                m_kernel.accumulatePremultiplied(unitedAlpha + offset, getRow(RowShape), getRow(RowAlpha), glyphRegion.count);
+                const ShapeAlpha glyph = getShapeAlpha(getRow(RowShape), getRow(RowAlpha), glyphCoverage ? glyphCoverage + offset : getRow(RowOne), element, source, masks, offset, glyphRegion.count);
+                m_kernel.uniteWith(unitedShape + offset, glyph.shape, glyphRegion.count);
+                m_kernel.accumulatePremultiplied(unitedAlpha + offset, glyph.shape, glyph.alpha, glyphRegion.count);
             }
         }
         coverage = unitedShape;
@@ -684,27 +701,19 @@ void PDFTileRenderer::drawSingle(Buffers& buffers, const PDFRasterDrawElement& e
     for (int y = 0; y < region.rows; ++y)
     {
         const qsizetype offset = region.offset + qsizetype(y) * m_rowLength;
-        float* shape = getRow(RowShape);
-        float* alpha = getRow(RowAlpha);
+        ShapeAlpha row;
         if (unitedAlpha)
         {
-            shape = coverage + offset;
-            alpha = unitedAlpha + offset;
+            row.shape = applyClips(getRow(RowShape), coverage + offset, masks, offset, region.count);
+            row.alpha = applyClips(getRow(RowAlpha), unitedAlpha + offset, masks, offset, region.count);
         }
         else
         {
-            getShapeAlpha(shape, alpha, coverage ? coverage + offset : getRow(RowOne), element, source, masks, offset, region.count);
+            const float* clipped = applyClips(getRow(RowClip), coverage ? coverage + offset : getRow(RowOne), masks, offset, region.count);
+            row = getShapeAlpha(getRow(RowShape), getRow(RowAlpha), clipped, element, source, masks, offset, region.count);
         }
-        for (const float* clip : masks.clips)
-        {
-            if (clip)
-            {
-                m_kernel.multiplyBy(shape, clip + offset, region.count);
-                m_kernel.multiplyBy(alpha, clip + offset, region.count);
-            }
-        }
-        layer.weight = alpha;
-        compositeRow(buffers, element.blendMode, shape, alpha, &layer, 1, offset, region.count);
+        layer.weight = row.alpha;
+        compositeRow(buffers, element.blendMode, row.shape, row.alpha, &layer, 1, offset, region.count);
     }
 }
 
@@ -745,19 +754,17 @@ void PDFTileRenderer::drawFillStroke(Buffers& buffers, const PDFRasterDrawElemen
         {
             const qsizetype offset = partRegion.offset + qsizetype(y) * m_rowLength;
             const auto getCoverageRow = [this, offset](bool isPainted, const float* plane) { return !isPainted ? getRow(RowZero) : plane ? plane + offset : getRow(RowOne); };
-            float* fillShape = getRow(RowShape);
-            float* fillAlpha = getRow(RowAlpha);
-            float* strokeShape = getRow(RowShape2);
-            float* strokeAlpha = getRow(RowAlpha2);
+            float* unitedShape = getRow(RowMix);
             float* fillWeight = getRow(RowWeight);
-            getShapeAlpha(fillShape, fillAlpha, getCoverageRow(isFilled, fillCoverage), element, fillSource, masks, offset, partRegion.count);
-            getShapeAlpha(strokeShape, strokeAlpha, getCoverageRow(isStroked, strokeCoverage), element, strokeSource, masks, offset, partRegion.count);
+            float* alpha = getRow(RowWeight2);
+            const ShapeAlpha fill = getShapeAlpha(getRow(RowShape), getRow(RowAlpha), getCoverageRow(isFilled, fillCoverage), element, fillSource, masks, offset, partRegion.count);
+            const ShapeAlpha stroke = getShapeAlpha(getRow(RowShape2), getRow(RowAlpha2), getCoverageRow(isStroked, strokeCoverage), element, strokeSource, masks, offset, partRegion.count);
 
-            m_kernel.fillStrokeAlpha(fillWeight, getRow(RowMix), fillAlpha, strokeShape, strokeAlpha, partRegion.count);
-            m_kernel.uniteWith(fillShape, strokeShape, partRegion.count);
-            m_kernel.accumulatePremultiplied(fillWeights + offset, fillShape, fillWeight, partRegion.count);
-            m_kernel.accumulatePremultiplied(strokeWeights + offset, fillShape, strokeAlpha, partRegion.count);
-            m_kernel.uniteWith(shapes + offset, fillShape, partRegion.count);
+            m_kernel.fillStrokeAlpha(fillWeight, alpha, fill.alpha, stroke.shape, stroke.alpha, partRegion.count);
+            m_kernel.unite(unitedShape, fill.shape, stroke.shape, partRegion.count);
+            m_kernel.accumulatePremultiplied(fillWeights + offset, unitedShape, fillWeight, partRegion.count);
+            m_kernel.accumulatePremultiplied(strokeWeights + offset, unitedShape, stroke.alpha, partRegion.count);
+            m_kernel.uniteWith(shapes + offset, unitedShape, partRegion.count);
         }
     }
 
@@ -765,20 +772,11 @@ void PDFTileRenderer::drawFillStroke(Buffers& buffers, const PDFRasterDrawElemen
     for (int y = 0; y < region.rows; ++y)
     {
         const qsizetype offset = region.offset + qsizetype(y) * m_rowLength;
-        for (const float* clip : masks.clips)
-        {
-            for (float* plane : { fillWeights, strokeWeights, shapes })
-            {
-                if (clip)
-                {
-                    m_kernel.multiplyBy(plane + offset, clip + offset, region.count);
-                }
-            }
-        }
-        layers[0].weight = fillWeights + offset;
-        layers[1].weight = strokeWeights + offset;
+        layers[0].weight = applyClips(getRow(RowWeight), fillWeights + offset, masks, offset, region.count);
+        layers[1].weight = applyClips(getRow(RowWeight2), strokeWeights + offset, masks, offset, region.count);
+        const float* shape = applyClips(getRow(RowShape), shapes + offset, masks, offset, region.count);
         m_kernel.mixConstant(getRow(RowAlpha), layers[0].weight, 1.0f, layers[1].weight, 1.0f, region.count);
-        compositeRow(buffers, element.blendMode, shapes + offset, getRow(RowAlpha), layers.data(), int(layers.size()), offset, region.count);
+        compositeRow(buffers, element.blendMode, shape, getRow(RowAlpha), layers.data(), int(layers.size()), offset, region.count);
     }
 }
 

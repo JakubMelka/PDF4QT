@@ -180,6 +180,7 @@ private slots:
     void cancellation();
     void imageSinkRounding();
     void imageSinkPaper();
+    void imageSinkTiles();
     void imageSinkConversion();
     void imageSinkOfInvalidList();
 
@@ -893,14 +894,40 @@ void TileRendererTest::imageSinkPaper()
     QCOMPARE(paperSink.getImage().pixel(70, 10), qRgb(255, 255, 0));
 
     pdf::PDFRasterImageSink sink(drawList, pdf::PDFRasterImageSink::Depth::Bits8, std::nullopt);
-    QCOMPARE(sink.getImage().pixel(10, 10), qRgba(0, 0, 0, 0));
+    QCOMPARE(sink.getImage().pixel(10, 10), qRgba(255, 255, 255, 0));
     pdf::PDFTileRenderer(drawList, sink).draw(QRect(0, 0, 100, 20));
     QCOMPARE(sink.getImage().pixel(10, 10), qRgba(204, 0, 51, 102));
-    QCOMPARE(qAlpha(sink.getImage().pixel(70, 10)), 0);
+    QCOMPARE(sink.getImage().pixel(70, 10), qRgba(255, 255, 255, 0));
 
     // The part that was not drawn has the color of the paper
     const pdf::PDFRasterImageSink emptySink(drawList, pdf::PDFRasterImageSink::Depth::Bits16, pdf::PDFRGB{ 1.0f, 1.0f, 0.0f });
     QCOMPARE(emptySink.getImage().pixel(10, 10), qRgb(255, 255, 0));
+}
+
+void TileRendererTest::imageSinkTiles()
+{
+    // Tiles without any element are not computed, so their pixels have to be rounded to the same paper as the others
+    RasterTestTree tree;
+    tree.size = QSize(300, 130);
+    tree.children = { Node::fill(QRectF(30.5, 10.5, 60, 50), RasterSourceColor::rgb(0.3, 0.6, 0.9), Mode::Normal, 0.4) };
+    for (const pdf::PDFRasterImageSink::Depth depth : { pdf::PDFRasterImageSink::Depth::Bits8, pdf::PDFRasterImageSink::Depth::Bits16 })
+    {
+        for (const std::optional<pdf::PDFRGB>& paper : { std::optional<pdf::PDFRGB>(pdf::PDFRGB{ 0.5f, 0.3f, 1.5f }), std::optional<pdf::PDFRGB>() })
+        {
+            std::vector<QImage> images;
+            for (const int tileSize : { 64, 256 })
+            {
+                Settings settings = tree.createSettings();
+                settings.tileSize = tileSize;
+                const pdf::PDFRasterDrawList drawList(tree.createScene(), settings);
+                pdf::PDFRasterImageSink sink(drawList, depth, paper);
+                pdf::PDFTileRenderer(drawList, sink).draw(QRect(QPoint(0, 0), tree.size));
+                images.push_back(sink.getImage());
+            }
+            QCOMPARE(images[0], images[1]);
+            QCOMPARE(images[0].pixel(250, 100), paper ? qRgb(128, 77, 255) : qRgba(255, 255, 255, 0));
+        }
+    }
 }
 
 void TileRendererTest::imageSinkConversion()

@@ -130,10 +130,11 @@ bool PDFRasterColorConversion::convertColors(const PDFAbstractColorSpace* source
 
 qint64 PDFRasterColorConversion::getMemorySize(int count)
 {
-    // The largest number of pixels converted at once, and the planes of convert: a pixel has at most 4 + 4 components, both
-    // as pixels and as planes, and an index
-    const qint64 pixels = std::max(BLOCK_SIZE, count);
-    return (4 * PDFRasterComponents::MAXIMUM_PROCESS + 1) * (pixels + 16) * qint64(sizeof(float));
+    // Three groups of planes of at most four components (the colors as pixels, their results as pixels and as planes), the indices, a row,
+    // the table, and the rest up to an aligned size of each of them
+    const qint64 pixelCount = qint64(count) * count + 16;
+    const int planeCount = 3 * PDFRasterComponents::MAXIMUM_PROCESS + 1;
+    return (planeCount * pixelCount + count + TABLE_SIZE + 16 * PDFRasterComponents::MAXIMUM_PROCESS) * qint64(sizeof(float));
 }
 
 void PDFRasterColorConversion::convert(const float* const* colors, const float* alpha, float* const* target, int rowLength, int count, int rowCount, PDFGraphicsKernelMemory& memory) const
@@ -141,118 +142,111 @@ void PDFRasterColorConversion::convert(const float* const* colors, const float* 
     const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
     const PDFGraphicsKernelMemory::Mark mark = memory.getMark();
 
-    const int blockRowCount = std::max(1, BLOCK_SIZE / count);
-    const size_t blockSize = size_t(blockRowCount) * size_t(count);
+    // Each color is converted once, the index says which one is the color of a pixel. The index 0 are the pixels without a color.
+    const size_t capacity = size_t(count) * size_t(rowCount) + 16;
+    const size_t sourceCount = size_t(m_sourceCount);
+    const size_t targetCount = size_t(m_targetCount);
+    float* input = memory.takeFloats(capacity * sourceCount);
+    int* indices = memory.takeIntegers(capacity);
+    int* changes = memory.takeIntegers(size_t(count));
+    int* table = memory.takeIntegers(TABLE_SIZE);
+    std::fill_n(table, size_t(TABLE_SIZE), 0);
+    std::fill_n(input, sourceCount, 0.0f);
 
-    // Pixels as PDF writes them for the color management, by planes and interleaved
+    size_t colorCount = 1;
+    std::array<float, PDFRasterComponents::MAXIMUM_PROCESS> color = { };
+    for (int row = 0; row < rowCount; ++row)
+    {
+        const qsizetype offset = qsizetype(row) * rowLength;
+        findChanges(changes, colors, alpha, offset, count);
+
+        const float* alphaRow = alpha + offset;
+        int* indexRow = indices + qsizetype(row) * count;
+        int index = 0;
+        for (int x = 0; x < count; ++x)
+        {
+            if (changes[x] != 0)
+            {
+                index = 0;
+                if (alphaRow[x] > 0.0f)
+                {
+                    // The same as the kernel unpremultiply; the components of a gray and an RGB space are not tints
+                    const float divisor = std::max(alphaRow[x], 0.000001f);
+                    quint32 hash = 0;
+                    for (size_t i = 0; i < sourceCount; ++i)
+                    {
+                        const float tint = colors[i] ? PDFRasterColorSpaceHelper::clamp(colors[i][offset + x] / divisor) : 0.0f;
+                        color[i] = m_sourceCount == PDFRasterComponents::MAXIMUM_PROCESS ? tint : 1.0f - tint;
+                        hash = (hash ^ std::bit_cast<quint32>(color[i])) * 0x9E3779B1u;
+                    }
+
+                    // The table remembers the last color of each hash, so most of the repeated colors are found
+                    int& entry = table[hash >> (32 - TABLE_BITS)];
+                    if (entry == 0 || std::memcmp(input + size_t(entry) * sourceCount, color.data(), sourceCount * sizeof(float)) != 0)
+                    {
+                        std::copy_n(color.cbegin(), sourceCount, input + colorCount * sourceCount);
+                        entry = int(colorCount++);
+                    }
+                    index = entry;
+                }
+            }
+            indexRow[x] = index;
+        }
+    }
+
+    // The color management gets only so many colors at once, that it does not start other threads
+    const int paddedCount = PDFGraphicsKernelMemory::getRowLength(int(colorCount), sizeof(float));
+    float* output = memory.takeFloats(size_t(paddedCount) * targetCount);
+    std::fill_n(output, size_t(paddedCount) * targetCount, 0.0f);
+    for (size_t first = 1; first < colorCount; first += BLOCK_SIZE)
+    {
+        const size_t size = std::min(colorCount - first, size_t(BLOCK_SIZE));
+        convertColors(m_source.data(), m_target.data(), m_cms.data(), m_intent, PDFColorBuffer(input + first * sourceCount, size * sourceCount), PDFColorBuffer(output + first * targetCount, size * targetCount));
+    }
+
     std::array<float*, PDFRasterComponents::MAXIMUM_PROCESS> planes = { };
-    std::array<float*, PDFRasterComponents::MAXIMUM_PROCESS> convertedPlanes = { };
-    for (int i = 0; i < m_sourceCount; ++i)
+    for (size_t i = 0; i < targetCount; ++i)
     {
-        planes[i] = memory.takeFloats(blockSize);
+        planes[i] = memory.takeFloats(size_t(paddedCount));
     }
-    for (int i = 0; i < m_targetCount; ++i)
+    kernel.deinterleave(planes.data(), m_targetCount, output, 1.0f, paddedCount);
+    for (size_t i = 0; i < targetCount; ++i)
     {
-        convertedPlanes[i] = memory.takeFloats(blockSize);
-    }
-    float* input = memory.takeFloats(blockSize * size_t(m_sourceCount));
-    float* output = memory.takeFloats(blockSize * size_t(m_targetCount));
-    int* indices = memory.takeIntegers(blockSize);
-
-    const size_t pixelSize = size_t(m_sourceCount) * sizeof(float);
-    for (int firstRow = 0; firstRow < rowCount; firstRow += blockRowCount)
-    {
-        const int rows = std::min(blockRowCount, rowCount - firstRow);
-
-        for (int i = 0; i < m_sourceCount; ++i)
+        float* tints = output;
+        kernel.clamp(tints, planes[i], 0.0f, 1.0f, paddedCount);
+        if (m_targetCount != PDFRasterComponents::MAXIMUM_PROCESS)
         {
-            for (int row = 0; row < rows; ++row)
-            {
-                const qsizetype offset = qsizetype(firstRow + row) * rowLength;
-                float* plane = planes[i] + qsizetype(row) * count;
-                if (colors[i])
-                {
-                    kernel.unpremultiply(plane, colors[i] + offset, alpha + offset, count);
-                }
-                else
-                {
-                    kernel.fill(plane, 0.0f, count);
-                }
-            }
+            kernel.complement(planes[i], tints, paddedCount);
+            tints = planes[i];
         }
-
-        // Only the different covered pixels are converted, the index says which one is the color of a pixel
-        size_t colorCount = 0;
-        for (int row = 0; row < rows; ++row)
+        tints[0] = 0.0f;
+        for (int row = 0; row < rowCount; ++row)
         {
-            const float* alphaRow = alpha + qsizetype(firstRow + row) * rowLength;
-            for (int x = 0; x < count; ++x)
-            {
-                const size_t pixel = size_t(row) * size_t(count) + size_t(x);
-                if (!(alphaRow[x] > 0.0f))
-                {
-                    indices[pixel] = colorCount > 0 ? int(colorCount) - 1 : 0;
-                    continue;
-                }
-
-                float* color = input + colorCount * size_t(m_sourceCount);
-                for (int i = 0; i < m_sourceCount; ++i)
-                {
-                    color[i] = planes[i][pixel];
-                }
-                if (colorCount == 0 || std::memcmp(color, color - m_sourceCount, pixelSize) != 0)
-                {
-                    ++colorCount;
-                }
-                indices[pixel] = int(colorCount) - 1;
-            }
-        }
-
-        if (colorCount == 0)
-        {
-            for (int i = 0; i < m_targetCount; ++i)
-            {
-                for (int row = 0; row < rows; ++row)
-                {
-                    kernel.fill(target[i] + qsizetype(firstRow + row) * rowLength, 0.0f, count);
-                }
-            }
-            continue;
-        }
-
-        // The components of a gray and an RGB space are not tints. The rest up to a multiple of 16 is initialized for the kernels.
-        const int paddedCount = PDFGraphicsKernelMemory::getRowLength(int(colorCount), sizeof(float));
-        const size_t valueCount = colorCount * size_t(m_sourceCount);
-        if (m_sourceCount != PDFRasterComponents::MAXIMUM_PROCESS)
-        {
-            for (size_t i = 0; i < valueCount; ++i)
-            {
-                input[i] = 1.0f - input[i];
-            }
-        }
-        std::fill(output, output + size_t(paddedCount) * size_t(m_targetCount), 0.0f);
-
-        convertColors(m_source.data(), m_target.data(), m_cms.data(), m_intent, PDFColorBuffer(input, valueCount), PDFColorBuffer(output, colorCount * size_t(m_targetCount)));
-        kernel.deinterleave(convertedPlanes.data(), m_targetCount, output, 1.0f, paddedCount);
-
-        for (int i = 0; i < m_targetCount; ++i)
-        {
-            float* converted = convertedPlanes[i];
-            float* tints = output;
-            kernel.clamp(tints, converted, 0.0f, 1.0f, paddedCount);
-            if (m_targetCount != PDFRasterComponents::MAXIMUM_PROCESS)
-            {
-                kernel.complement(converted, tints, paddedCount);
-                tints = converted;
-            }
-            for (int row = 0; row < rows; ++row)
-            {
-                kernel.gather(target[i] + qsizetype(firstRow + row) * rowLength, tints, indices + qsizetype(row) * count, count);
-            }
+            kernel.gather(target[i] + qsizetype(row) * rowLength, tints, indices + qsizetype(row) * count, count);
         }
     }
 
     memory.release(mark);
+}
+
+void PDFRasterColorConversion::findChanges(int* changes, const float* const* colors, const float* alpha, qsizetype offset, int count) const
+{
+    std::fill_n(changes, count, 0);
+    for (int i = -1; i < m_sourceCount; ++i)
+    {
+        const float* plane = i < 0 ? alpha : colors[i];
+        if (!plane)
+        {
+            continue;
+        }
+
+        const float* row = plane + offset;
+        for (int x = 1; x < count; ++x)
+        {
+            changes[x] |= std::bit_cast<int>(row[x]) ^ std::bit_cast<int>(row[x - 1]);
+        }
+    }
+    changes[0] = 1;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
