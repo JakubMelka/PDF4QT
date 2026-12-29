@@ -1696,15 +1696,15 @@ void PageDrawingTest::softMaskMatrix()
                                                           "1 0 0 1 7 7 cm Q "                       // 3. the mask is back in its place
                                                           "/A gs "                                  //    a state without /SMask changes nothing
                                                           "1 0 0 1 2 2 cm /G gs "                   // 4. the same mask at another place: 10 + 2 * (3 + 2), 20 + 2 * (3 + 2)
-                                                          "/G gs",                                  //    nothing has changed
+                                                          "/G gs",                                  // 5. set again at the same place: it inherits the state of this moment (11.6.6)
                                                           { PageObject::form("/Group << /S /Transparency >>", "") } });
     Helper::Context context(&document);
     RecordingProcessor processor(&context);
     processor.processContents();
 
     // The first change is the initialization of the state
-    QCOMPARE(processor.softMaskPresences, std::vector<bool>({ false, true, false, true, true }));
-    QCOMPARE(processor.softMaskMatrices, std::vector<QTransform>({ QTransform(), QTransform(2, 0, 0, 2, 10, 20), QTransform(), QTransform(2, 0, 0, 2, 10, 20), QTransform(2, 0, 0, 2, 20, 30) }));
+    QCOMPARE(processor.softMaskPresences, std::vector<bool>({ false, true, false, true, true, true }));
+    QCOMPARE(processor.softMaskMatrices, std::vector<QTransform>({ QTransform(), QTransform(2, 0, 0, 2, 10, 20), QTransform(), QTransform(2, 0, 0, 2, 10, 20), QTransform(2, 0, 0, 2, 20, 30), QTransform(2, 0, 0, 2, 20, 30) }));
 }
 
 void PageDrawingTest::transparencyGroupColorSpace_data()

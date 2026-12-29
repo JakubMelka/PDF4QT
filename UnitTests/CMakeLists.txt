@@ -683,7 +683,7 @@ endforeach()
 add_executable(UnitTestsTransparencyRenderer
     tst_transparencyrenderertest.cpp
 )
-target_link_libraries(UnitTestsTransparencyRenderer PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+target_link_libraries(UnitTestsTransparencyRenderer PRIVATE UnitTestsRasterTestBase Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
 pdf4qt_target_precompile_headers(UnitTestsTransparencyRenderer REUSE_FROM UnitTestsPchCore)
 set_target_properties(UnitTestsTransparencyRenderer PROPERTIES
     WIN32_EXECUTABLE OFF

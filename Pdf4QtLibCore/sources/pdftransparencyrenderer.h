@@ -33,6 +33,7 @@
 #include <QHash>
 #include <QImage>
 
+#include <memory>
 #include <set>
 #include <tuple>
 
@@ -800,10 +801,21 @@ private:
         bool isPageGroup = false;           ///< The page group (11.4.7)
     };
 
+    /// A drawn soft mask of the graphic state with everything, on what it depends
+    struct PDFDrawnSoftMask
+    {
+        PDFPageContentProcessorState state;                     ///< State at the moment of gs: the soft mask, its matrix, the inherited parameters
+        const PDFDictionary* colorSpaceDictionary = nullptr;    ///< Remaps /CS of the group of the mask (ISO 32000-2, 8.6.5.6)
+        bool isColorInherited = false;                          ///< Something in the mask is painted by the color of the state
+        PDFTransparencySoftMask softMask;
+    };
+    using PDFDrawnSoftMaskPointer = std::shared_ptr<const PDFDrawnSoftMask>;
+
     struct PDFTransparencyPainterState
     {
         QPainterPath clipPath; ///< Clipping path in device state coordinates
         PDFTransparencySoftMask softMask;
+        PDFDrawnSoftMaskPointer drawnSoftMask;  ///< The origin of softMask, null = no soft mask of the graphic state
     };
 
     struct PDFMappedColor
@@ -965,9 +977,19 @@ private:
     /// \param imageData Soft mask data
     PDFFloatBitmap getAlphaMaskFromSoftMask(const PDFImageData& softMask);
 
-    /// Processes soft mask and sets it as active
+    /// Processes soft mask and sets it as active. A mask, which is drawn already for the same state, is used again: pages repeat the same gs.
     /// \param softMask Soft mask
     void processSoftMask(const PDFDictionary* softMask);
+
+    /// Draws the soft mask of the current state
+    /// \param[out] isColorInherited Is something in the mask painted by the color of the current state?
+    PDFTransparencySoftMask drawSoftMask(const PDFDictionary* softMask, bool* isColorInherited);
+
+    /// Color spaces, which remap /CS of the group of the soft mask
+    const PDFDictionary* getSoftMaskColorSpaceDictionary(const PDFDictionary* softMask);
+
+    /// The current colors are used: is any of them inherited by the soft mask, which is drawn by this renderer?
+    void checkInheritedColor(bool isStroke, bool isFill);
 
     static void createPaperBitmap(PDFFloatBitmap& bitmap, const PDFRGB& paperColor);
     static void createOpaqueSoftMask(PDFFloatBitmap& softMask, size_t width, size_t height) { softMask = PDFFloatBitmap::createOpaqueSoftMask(width, height); }
@@ -987,6 +1009,9 @@ private:
     PDFTransparencyRendererSettings m_settings;
     PDFDrawBuffer m_drawBuffer;
     PDFFloatBitmapWithColorSpace m_originalProcessBitmap;
+    PDFDrawnSoftMaskPointer m_lastDrawnSoftMask;            ///< The last one, which was drawn, for the repeated q gs Q
+    std::unique_ptr<PDFPageContentProcessorState> m_softMaskInitialState;   ///< Renderer of a soft mask: the state inherited by its content
+    bool m_isInheritedColorUsed = false;                    ///< Renderer of a soft mask: PDFDrawnSoftMask::isColorInherited
     PDFPageContentProcessorState m_initialGraphicState;     ///< The graphics state at beginPaint (processPrintedAnnotations)
     QList<PDFRenderError>* m_annotationErrors = nullptr;    ///< Errors of processPrintedAnnotations, while it runs
 };

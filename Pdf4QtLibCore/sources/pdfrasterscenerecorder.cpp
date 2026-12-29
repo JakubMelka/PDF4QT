@@ -90,6 +90,7 @@ public:
 
     /// Appends the parameters, which a nested content (a soft mask, a cell of a pattern) inherits, except of the colors and of AIS,
     /// which has its initial value in a cell
+    /// (PDFPageContentProcessorState::isSoftMaskContentStateEqual has the same parameters)
     static void appendState(QByteArray* key, const PDFPageContentProcessorState& state)
     {
         append(key, state.getLineWidth());
@@ -1273,7 +1274,8 @@ int PDFRasterSceneRecorder::getSoftMask(const PDFPageContentProcessorState& stat
     const PDFObject& formObject = getDocument()->getObject(softMask->get("G"));
     if (!formObject.isStream())
     {
-        reportRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Invalid soft mask."));
+        // Not reportRenderErrorOnce of this class, it means that something is left out here because of the nesting
+        BaseClass::reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Invalid soft mask."));
         return -1;
     }
 

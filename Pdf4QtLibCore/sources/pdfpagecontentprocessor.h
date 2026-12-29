@@ -297,6 +297,15 @@ public:
     /// \param softMaskMatrix Current transformation matrix at the time the mask is established (operator gs)
     void setSoftMask(const PDFDictionary* softMask, const QTransform& softMaskMatrix);
 
+    /// Tells the descendants, that gs has established the soft mask (StateSoftMask is set also for the same mask with the same matrix): its
+    /// content inherits the state of this moment (ISO 32000-2, 11.6.6), which can be another one than before
+    void setSoftMaskEstablished() { m_stateFlags |= StateSoftMask; }
+
+    /// Does the content of a soft mask inherit the same parameters from both states? The colors, which it can set by itself, are not compared,
+    /// neither are the parameters, which begin with their initial values in the mask (the blend mode, the alpha, the soft mask), nor those
+    /// without an effect on the drawing. The matrix is getSoftMaskMatrix.
+    bool isSoftMaskContentStateEqual(const PDFPageContentProcessorState& other) const;
+
     /// Matrix of the coordinate system of the soft mask (ISO 32000-2, 11.6.5.1): the current transformation matrix
     /// in effect when gs has set the mask, not the current one. The space of the form /G of the mask is mapped by
     /// its /Matrix, then by this matrix, then by getPagePointToDevicePointMatrix of the processor.
@@ -984,7 +993,8 @@ protected:
     /// update the device according to the graphic state change. The flags are set when
     /// the value differs from the previous graphic state. The flag StateSoftMask means, that the soft
     /// mask or its matrix has changed (PDFPageContentProcessorState::getSoftMaskMatrix) - by gs, by a
-    /// group or a pattern, which starts without a mask, or by the return to a saved state.
+    /// group or a pattern, which starts without a mask, or by the return to a saved state. It is set also by each
+    /// gs with a soft mask, because the content of the mask inherits the state of that moment (setSoftMaskEstablished).
     virtual void performUpdateGraphicsState(const PDFPageContentProcessorState& state);
 
     /// Implement to perform save of the graphic state. This function is called two times -
