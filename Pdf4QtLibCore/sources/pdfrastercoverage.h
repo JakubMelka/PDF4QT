@@ -85,7 +85,7 @@ private:
 ///
 /// **The coverage of a pixel** is the area of the part of the pixel, which is inside of the shape by its fill rule. That holds also where
 /// several edges cross one pixel, where the shape crosses itself, and where its parts overlap or have a common edge. The accumulated
-/// signed areas of the edges would not be enough for it, so the outline is normalized: PDFRasterResolver (in the source file) keeps
+/// signed areas of the edges would not be enough for it, so the outline is normalized: PDFRasterResolver (pdfrasterresolver.h) keeps
 /// only those parts of the edges, which are on the boundary of the area. The winding number is then 0 or 1 everywhere, by both fill
 /// rules, and the sum of the exact areas of the edges is the coverage. It is done once, when the shape is created. An outline with thousands
 /// of edges or with many crossings is normalized by fixed cells of the page (PDFRasterCellGrid), when they are drawn; the result
@@ -186,17 +186,25 @@ private:
     bool m_isCut = false;                               ///< The box cuts the outline (only of a shape, which is not normalized)
 };
 
-/// Clips of a scene prepared for a matrix. Nested clips are intersected once (5.7, Intersection of shapes). Immutable, for more threads.
+/// Clips of a scene prepared for a matrix. Nested clips are intersected once (5.7, Intersection of shapes).
 ///
 /// A clip is one shape and any number of masks, whose coverages are multiplied. A clip by a rectangle cuts every shape directly. Two other
-/// shapes are intersected by Clipper2, if they have together at most MAXIMUM_INTERSECTED_EDGES edges. All the rest is a mask: more complex
-/// shapes and the text.
+/// shapes are intersected by Clipper2, if they have together at most MAXIMUM_INTERSECTED_EDGES edges and all the intersections did not need more
+/// work than MAXIMUM_WORK. All the rest is a mask: more complex shapes and the text.
+///
+/// The object is immutable for getBounds and getCoverage, which can be called by more threads. \p intersect counts the work: it is called by the
+/// preparation of the scene, in one thread, for all its items in their order, not only for those in the drawn part. Then also a hostile scene,
+/// which gets to the limit, is the same for every division into tiles and for every part of the page.
 class PDF4QTLIBCORESHARED_EXPORT PDFRasterClips
 {
 public:
     /// Most edges of two shapes, which are intersected by Clipper2. It does not depend on the drawn part. Two usual shapes with so many
     /// edges take 0.06 ms, as their mask in 30 tiles, the worst ones 4 ms, and this time grows by the square of the number.
     static constexpr size_t MAXIMUM_INTERSECTED_EDGES = 512;
+
+    /// Work of all the intersections together, in units of about 0.1 microsecond. It is computed from the numbers of the edges and crossings, never
+    /// from the time. It is enough for 15 000 usual objects crossed by a clip with 500 edges.
+    static constexpr qint64 MAXIMUM_WORK = qint64(1) << 23;
 
     PDFRasterClips(const std::vector<PDFRasterClipNode>& nodes, const QTransform& toDevice, const QRect& page);
 
@@ -208,7 +216,7 @@ public:
 
     /// Intersects the shape with the clip, if both are simple, so a common edge is not counted twice. The clip must not be used
     /// for the result any more.
-    /// \returns false, if they are not simple: the coverage of the shape has to be multiplied by that of the clip
+    /// \returns false, if they are not simple, or behind the limit of the work: the coverage of the shape has to be multiplied by that of the clip
     bool intersect(PDFRasterShape* shape, int clip) const;
 
 private:
@@ -232,6 +240,7 @@ private:
 
     std::vector<Node> m_nodes;
     std::vector<Mask> m_masks;
+    mutable qint64 m_remainingWork = MAXIMUM_WORK;
 };
 
 }   // namespace pdf

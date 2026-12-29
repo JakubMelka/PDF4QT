@@ -736,7 +736,7 @@ set_target_properties(UnitTestsMeasure PROPERTIES
 add_test(UnitTestsMeasure  "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsMeasure")
 
 # The rasterizer of the new transparency renderer (pdfrastercoverage.*): fills and strokes, clips
-foreach(PDF4QT_RASTER_TEST IN ITEMS RasterClip RasterCoverage)
+foreach(PDF4QT_RASTER_TEST IN ITEMS RasterClip RasterCoverage RasterResolver)
     string(TOLOWER ${PDF4QT_RASTER_TEST} PDF4QT_RASTER_TEST_FILE)
     add_executable(UnitTests${PDF4QT_RASTER_TEST} tst_${PDF4QT_RASTER_TEST_FILE}test.cpp)
     target_link_libraries(UnitTests${PDF4QT_RASTER_TEST} PRIVATE Pdf4QtLibCore Pdf4QtGraphicsKernel Qt6::Core Qt6::Gui Qt6::Test)
@@ -750,6 +750,10 @@ foreach(PDF4QT_RASTER_TEST IN ITEMS RasterClip RasterCoverage)
     add_test(UnitTests${PDF4QT_RASTER_TEST} "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTests${PDF4QT_RASTER_TEST}")
     set_tests_properties(UnitTests${PDF4QT_RASTER_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
+
+# The normalization of outlines is a private class of the library, so its source is compiled into the test too
+target_sources(UnitTestsRasterResolver PRIVATE ${CMAKE_SOURCE_DIR}/Pdf4QtLibCore/sources/pdfrasterresolver.cpp)
+target_include_directories(UnitTestsRasterResolver PRIVATE ${CMAKE_SOURCE_DIR}/Pdf4QtLibCore/sources)
 
 # Colors, images and shadings of the page view, the blend functions and the geometry of the shadings (step 0 of the new
 # transparency renderer)

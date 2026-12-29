@@ -50,6 +50,7 @@ private slots:
     void sameBitsForEveryDivision();
     void textOfManyGlyphs();
     void deepNesting();
+    void limitOfWork();
     void flatPolygons();
 
 private:
@@ -344,7 +345,14 @@ void RasterClipTest::shapesInClips()
 
         for (int clip = 1; clip < 5; ++clip)
         {
-            PDFRasterShape shape = PDFRasterShape::createFill(*createGeometry({ polygon }), QTransform(), PAGE, false);
+            // Also as a glyph, whose outline has a position
+            Polygon movedPolygon = polygon;
+            const QPointF offset = i % 2 == 0 ? QPointF(3.7, -1.2) : QPointF(0.0, 7.1);
+            for (QPointF& point : movedPolygon)
+            {
+                point -= offset;
+            }
+            PDFRasterShape shape = PDFRasterShape::createFill(*createGeometry({ movedPolygon }), QTransform::fromTranslate(offset.x(), offset.y()), PAGE, i % 5 == 0);
             QVERIFY(clips.intersect(&shape, clip));
             std::vector<Helper::Area> areas = clipAreas[size_t(clip)];
             areas.push_back(Helper::Area{ { polygon } });
@@ -412,6 +420,10 @@ void RasterClipTest::paintedClippingPath()
         QVERIFY(clips.intersect(&shape, 1));
         QCOMPARE(render(shape, page), expected);
         QCOMPARE(render(clips, 1, page), expected);
+
+        // The same path with the other fill rule is the same area too. If the outlines are not normalized, it is not known, so the masks are multiplied.
+        shape = PDFRasterShape::createFill(Helper::createGeometry({ createCircle(QPointF(100.0, 100.0), 80.3, count) }, Qt::OddEvenFill), QTransform(), page, true);
+        QCOMPARE(clips.intersect(&shape, 1), count == 1500);
     }
 }
 
@@ -444,6 +456,11 @@ void RasterClipTest::largeClips()
 
     // A rectangle, which does not touch it
     shape = PDFRasterShape::createFill(*createGeometry({ createRectangle(250.0, 0.0, 290.0, 90.0) }), QTransform(), page, true);
+    QVERIFY(clips.intersect(&shape, 1));
+    QVERIFY(shape.isEmpty());
+
+    // They have a common pixel, but no common area
+    shape = PDFRasterShape::createFill(*createGeometry({ createRectangle(240.7, 0.0, 290.0, 90.0) }), QTransform(), page, true);
     QVERIFY(clips.intersect(&shape, 1));
     QVERIFY(shape.isEmpty());
 
@@ -491,7 +508,7 @@ void RasterClipTest::textOfManyGlyphs()
     PDFRasterClipNode fullText = text;
     fullText.glyphs.push_back(PDFRasterGlyph{ square, QTransform::fromScale(100.0, 100.0) });
     PDFRasterClipNode partlyFullText = text;
-    partlyFullText.glyphs.push_back(PDFRasterGlyph{ square, QTransform(20.0, 0.0, 0.0, 100.0, 0.0, 0.0) });
+    partlyFullText.glyphs.push_back(PDFRasterGlyph{ square, QTransform(32.0, 0.0, 0.0, 100.0, 0.0, 0.0) });
     PDFRasterClipNode nestedText = text;
     nestedText.parent = 1;
 
@@ -499,7 +516,7 @@ void RasterClipTest::textOfManyGlyphs()
     QVERIFY(getDifference(render(clips, 1), std::vector<double>(400, 0.25)) < ROUNDING);
     QVERIFY(getDifference(render(clips, 2), std::vector<double>(400, 1.0)) == 0.0);
     QCOMPARE(getValue(render(clips, 3), 5, 5), 1.0);
-    QVERIFY(std::abs(getValue(render(clips, 3), 15, 5) - 0.25) < ROUNDING);
+    QVERIFY(std::abs(getValue(render(clips, 3), 17, 5) - 0.25) < ROUNDING);
     // Two texts are multiplied
     QVERIFY(getDifference(render(clips, 4), std::vector<double>(400, 0.0625)) < ROUNDING);
     // A part without a glyph
@@ -533,6 +550,71 @@ void RasterClipTest::deepNesting()
     QCOMPARE(getValue(values, 0, 0), 0.0);
     QVERIFY(clips.getBounds(20001).isEmpty());
     QVERIFY(clips.getBounds(20002).isEmpty());
+}
+
+void RasterClipTest::limitOfWork()
+{
+    // Two crossed combs with 60 teeth have 3600 common squares. Thousands of objects under such a clip would take minutes.
+    const QRect page(0, 0, 400, 400);
+    auto createComb = [](bool isTurned, double offset)
+    {
+        Polygon polygon;
+        for (int i = 0; i < 60; ++i)
+        {
+            const double x = 10.0 + offset + 6.0 * i;
+            polygon.insert(polygon.end(), { QPointF(x, 5.0), QPointF(x, 390.0), QPointF(x + 3.0, 390.0), QPointF(x + 3.0, 5.0) });
+        }
+        for (QPointF& point : polygon)
+        {
+            point = isTurned ? QPointF(point.y(), point.x()) : point;
+        }
+        return polygon;
+    };
+    const std::vector<PDFRasterClipNode> nodes = { PDFRasterClipNode(), createNode(0, { createComb(false, 0.0) }) };
+
+    std::array<int, 2> intersectedCounts = { 0, 0 };
+    std::array<std::vector<double>, 2> lastValues;
+    QElapsedTimer timer;
+    timer.start();
+    for (const int run : { 0, 1 })
+    {
+        const PDFRasterClips clips(nodes, QTransform(), page);
+        bool isLimitReached = false;
+        for (int i = 0; i < 3000; ++i)
+        {
+            // Rectangles between them need the work too
+            const Polygon polygon = i % 4 == 0 ? createRectangle(3.0 + 0.001 * i, 7.0, 380.0, 370.0) : createComb(true, 0.001 * i);
+            PDFRasterShape shape = PDFRasterShape::createFill(*createGeometry({ polygon }), QTransform(), page, true);
+            const PDFRasterShape paintedShape = shape;
+            const bool isIntersected = clips.intersect(&shape, 1);
+            QVERIFY(!isLimitReached || !isIntersected);
+            isLimitReached = isLimitReached || !isIntersected;
+            intersectedCounts[size_t(run)] += isIntersected ? 1 : 0;
+            if (i == 0 || i == 1)
+            {
+                QVERIFY(isIntersected);
+            }
+            if (!isIntersected)
+            {
+                // The shape is as it was, for the multiplication
+                QCOMPARE(shape.getBounds(), paintedShape.getBounds());
+                QCOMPARE(shape.getEdgeCount(), paintedShape.getEdgeCount());
+            }
+            lastValues[size_t(run)] = i == 2999 ? render(shape, QRect(10, 10, 60, 60)) : std::vector<double>();
+        }
+        QVERIFY(isLimitReached);
+
+        // A rectangular clip and a shape out of the clip need no work
+        PDFRasterShape shape = PDFRasterShape::createFill(*createGeometry({ createRectangle(395.0, 5.0, 399.0, 50.0) }), QTransform(), page, true);
+        QVERIFY(clips.intersect(&shape, 1));
+        QVERIFY(shape.isEmpty());
+    }
+    // The limit is not a time, so it is always at the same object
+    QCOMPARE(intersectedCounts[0], intersectedCounts[1]);
+    QCOMPARE(lastValues[0], lastValues[1]);
+    // The crossings of one pair are 3600 squares with 4 points and 5 units
+    QVERIFY(intersectedCounts[0] < PDFRasterClips::MAXIMUM_WORK / (3600 * 4 * 5) * 2);
+    qInfo() << "Intersected" << intersectedCounts[0] << "time of one run" << timer.elapsed() / 2 << "ms";
 }
 
 void RasterClipTest::flatPolygons()
