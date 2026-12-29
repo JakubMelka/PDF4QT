@@ -73,7 +73,7 @@ import time
 TESTS = {
     'pdfpathboolean': 'UnitTestsPathBoolean,UnitTestsRasterClip,UnitTestsPainterUtils,UnitTestsRedact,UnitTestsPageDrawing,UnitTestsRasterCoverage',
     'pdfrasterresolver': 'UnitTestsRasterResolver,UnitTestsRasterCoverage,UnitTestsRasterClip',
-    'pdfrastercoverage': 'UnitTestsRasterClip,UnitTestsRasterCoverage,UnitTestsCompositor,UnitTestsTileRenderer',
+    'pdfrastercoverage': 'UnitTestsRasterClip,UnitTestsRasterCoverage,UnitTestsRasterDrawList,UnitTestsCompositor,UnitTestsTileRenderer',
     'pdfrastersink': 'UnitTestsTileRenderer,UnitTestsRasterDrawList,UnitTestsCompositor',
     'pdfrasterdrawlist': 'UnitTestsRasterDrawList,UnitTestsTileRenderer,UnitTestsCompositor',
     'pdftilerenderer': 'UnitTestsTileRenderer,UnitTestsRasterDrawList,UnitTestsCompositor',

@@ -1227,7 +1227,29 @@ void RasterClipTest::preparationOnDemand()
     QVERIFY(!otherClips.hasMissing());
     QVERIFY(otherClips.getBounds(1).isEmpty());
     QVERIFY(otherClips.hasMissing());
+
+    // Only a root is prepared by the end, not a path in its place
+    const std::vector<PDFRasterClipNode> pathNodes = { createNode(-1, { circle }) };
+    PDFRasterClips pathClips(pathNodes, QTransform(), PAGE, PDFRasterClips::Mode::OnDemand);
+    pathClips.endPreparation();
+    QCOMPARE(pathClips.getPreparedCount(), size_t(0));
+    QVERIFY(pathClips.getBounds(0).isEmpty());
+    QVERIFY(pathClips.hasMissing());
 #endif
+    // The root is prepared by the end also after a clip without a parent, which hides everything and does not need it
+    const std::vector<PDFRasterClipNode> freeNodes = { PDFRasterClipNode(), createNode(-1, { circle }) };
+    PDFRasterClips freeClips(freeNodes, QTransform(), PAGE, PDFRasterClips::Mode::OnDemand);
+    QVERIFY(freeClips.getBounds(1).isEmpty());
+    freeClips.endPreparation();
+    QCOMPARE(freeClips.getBounds(0), PAGE);
+    QVERIFY(!freeClips.hasMissing());
+
+    const std::vector<PDFRasterClipNode> noNodes;
+    PDFRasterClips noClips(noNodes, QTransform(), PAGE, PDFRasterClips::Mode::OnDemand);
+    noClips.endPreparation();
+    QCOMPARE(noClips.getPreparedCount(), size_t(0));
+    QVERIFY(noClips.getBounds(0).isEmpty());
+    QVERIFY(!noClips.hasMissing());
     QVERIFY(!clips.isSimplified() && !clips.isCanceled());
 
     // A text prepares its parents too

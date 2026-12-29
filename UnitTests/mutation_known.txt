@@ -675,3 +675,65 @@ a2b78ad0e300 0 -> 1: written before it is read in all cases
 
 # pdfrasterdrawlist.cpp
 de29654d351b return -> (nothing): a group without bins has an empty area of them
+
+# pdfrastercoverage.cpp
+501909209f7f 0 -> 1: an index 0 is prepared already, so prepare does nothing
+72587ff0eedb < -> <=: an index 0 is prepared already, so prepare does nothing
+864a027df751 m_indices.front() < 0 -> true: prepare does nothing with a prepared clip
+2b4f5b7b334f memory.release(mark) -> (nothing): the memory of the plane is allocated again before the next use; the call ends here
+24434d2fa415 2 -> 3: only more memory
+
+# pdfrastercoverage.h
+2d47eea668fb 192 -> 191: an estimate of the memory, a static_assert keeps it over the size of the data; the tests count with the constant
+42ccb46a8f8f 192 -> 193: an estimate of the memory, a static_assert keeps it over the size of the data; the tests count with the constant
+92be8c0e7e40 256 -> 257: an estimate of the memory, a static_assert keeps it over the size of the data; the tests count with the constant
+c6cdfd311ba9 256 -> 255: an estimate of the memory, a static_assert keeps it over the size of the data; the tests count with the constant
+bf38fd553038 256 -> 257: an estimate of the memory, a static_assert keeps it over the size of the data; the tests count with the constant
+d980b39fd21a 256 -> 255: an estimate of the memory, a static_assert keeps it over the size of the data; the tests count with the constant
+
+# pdfrasterdrawlist.cpp
+36cdcb10d995 1.0e9 -> 2000000000.0: a wrong or a large box is only not used here; the shape of the item is made from the same rounded numbers
+a1cef0c40f1a 1.0e9 -> 500000000.0: a wrong or a large box is only not used here; the shape of the item is made from the same rounded numbers
+381e577ece85 2.0 -> 2.2: the margin is a reserve: a shape is widened by less than a pixel, and a clip prepared for nothing is only slower
+53795d0a5819 2.0 -> 1.8: the margin is a reserve: a shape is widened by less than a pixel, and a clip prepared for nothing is only slower
+85c502a7bfaf bottom -> top: the left and the upper side are exact, a large right or lower one is rounded only in its own places
+b8eb72f442c8 right -> left: the left and the upper side are exact, a large right or lower one is rounded only in its own places
+02de08b8eeb6 + -> -: the largest number finds an infinity, and a shape with a NaN is empty anyway
+6e36e9b7913a + -> -: the largest number finds an infinity, and a shape with a NaN is empty anyway
+a62ffcf4a2bb bottom -> top: the largest number finds an infinity, and a shape with a NaN is empty anyway
+a776cc30a930 right -> left: the largest number finds an infinity, and a shape with a NaN is empty anyway
+ec3499e548e7 top -> bottom: the largest number finds an infinity, and a shape with a NaN is empty anyway
+0d078d0453a9 + -> -: the largest number finds an infinity, and a shape with a NaN is empty anyway
+47470b51e6a3 left -> right: the largest number finds an infinity, and a shape with a NaN is empty anyway
+5e840022850b <= -> <: a wrong or a large box is only not used here; the shape of the item is made from the same rounded numbers
+c50c450c68b1 std::isfinite(sum) -> true: the largest number finds an infinity, and a shape with a NaN is empty anyway
+ea6f43904506 > -> >=: the margin is a reserve: a shape is widened by less than a pixel, and a clip prepared for nothing is only slower
+10cfa5a8cac9 < -> <=: the margin is a reserve: a shape is widened by less than a pixel, and a clip prepared for nothing is only slower
+99dd753164d2 < -> <=: the margin is a reserve: a shape is widened by less than a pixel, and a clip prepared for nothing is only slower
+c5abfd9145bb > -> >=: the margin is a reserve: a shape is widened by less than a pixel, and a clip prepared for nothing is only slower
+
+# pdfrastercoverage.cpp
+9f4a9e407f32 12 -> 13: a limit or a constant chosen for the speed or the memory, any near value is right
+9e71cf89d199 12 -> 11: a limit or a constant chosen for the speed or the memory, any near value is right
+c918f1c019cb 2 -> 1: a limit or a constant chosen for the speed or the memory, any near value is right
+e8707c7baf7f 1.0 -> 0.9: a limit or a constant chosen for the speed or the memory, any near value is right
+d3e939721e91 2 -> 3: a limit or a constant chosen for the speed or the memory, any near value is right
+d61e2feb3230 1.0 -> 1.1: a limit or a constant chosen for the speed or the memory, any near value is right
+df321d1decc3 20 -> 19: a limit or a constant chosen for the speed or the memory, any near value is right
+65676134c044 16 -> 15: a limit or a constant chosen for the speed or the memory, any near value is right
+bfc9eccb34fb 16 -> 17: a limit or a constant chosen for the speed or the memory, any near value is right
+a010124c17a4 * -> /: a limit or a constant chosen for the speed or the memory, any near value is right
+2e8122ea83dd 1 -> 2: a limit or a constant chosen for the speed or the memory, any near value is right
+
+# pdfrastercoverage.cpp
+aa1c44300f7a turnCount <= MAXIMUM_EVEN_PARTS -> true: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
+0d3f6edaf3f9 <= -> >: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
+3c8bfaa8a10b <= -> <: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
+1356539f5d21 <= -> <: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
+2b77d58b4a83 tangent <= MAXIMUM_EVEN_TANGENT && turnCount <= MAXIMUM_EVEN_PARTS -> false: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
+0bfb076513ca 1.0 -> 1.1: one part too
+11b325dbe907 < -> <=: the resolver leaves out an edge without a height too
+9796e4a43db1 edge.y1 < edge.y2 -> true: the resolver leaves out an edge without a height too
+
+# pdfrastercoverage.cpp
+7844622e232f tangent <= m_maximumTangent -> false: the next lines give the same number of parts or more

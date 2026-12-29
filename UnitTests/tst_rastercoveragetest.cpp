@@ -160,10 +160,12 @@ private slots:
     void widthsOfLines();
     void thinAreas();
     void largeCurves();
+    void wideLinesOfCurves();
     void hugeCoordinates();
     void invalidNumbers();
     void incompleteGeometry();
     void hostileComplexity();
+    void tooManyPointsOfCurves();
     void cachedOutlines();
     void emptyAndFullAreas();
     void partsOfPlane();
@@ -547,11 +549,18 @@ void RasterCoverageTest::strokesOfCurves()
     }
 
     // Nothing inside of a curve is a join: the style of the joins does not matter. The curves turn by a right angle in a small place, the pens are wide.
+    // The last curve does so in a small part of its parameter only, just before its end.
+    std::vector<std::vector<QPointF>> curves;
     for (const double size : { 0.02, 0.5, 4.0 })
+    {
+        curves.push_back({ QPointF(8.0, 8.0), QPointF(8.0 + 0.55 * size, 8.0), QPointF(8.0 + size, 8.0 + 0.45 * size), QPointF(8.0 + size, 8.0 + size) });
+    }
+    curves.push_back({ QPointF(2.0, 8.0), QPointF(9.0, 8.0), QPointF(9.02, 8.02), QPointF(9.02, 8.04) });
+    for (const std::vector<QPointF>& points : curves)
     {
         PDFRasterGeometry geometry;
         geometry.elements = { Element::Move, Element::Cubic };
-        geometry.points = { QPointF(8.0, 8.0), QPointF(8.0 + 0.55 * size, 8.0), QPointF(8.0 + size, 8.0 + 0.45 * size), QPointF(8.0 + size, 8.0 + size) };
+        geometry.points = points;
         Helper::finish(geometry);
         std::vector<RasterCoverageImage> images;
         for (const Qt::PenJoinStyle join : { Qt::RoundJoin, Qt::BevelJoin, Qt::SvgMiterJoin })
@@ -1529,6 +1538,62 @@ void RasterCoverageTest::largeCurves()
     }
 }
 
+void RasterCoverageTest::wideLinesOfCurves()
+{
+    // The parabola y = middle + x^2 / (2 * radius) turns by about 0.5 on the whole. Its sides are parallel curves in the distance of half of the width. The
+    // wider the line, the shorter are the parts of the curve: the last line needs more of them than the small curve itself.
+    struct Case
+    {
+        double radius;
+        double size;
+        double half;
+        double sign;    // 1 = the upper side is in the page, -1 = the lower one
+    };
+    for (const auto& [radius, size, half, sign] : { Case{ 400.0, 100.0, 20.0, 1.0 }, Case{ 400.0, 100.0, 20.0, -1.0 }, Case{ 80.0, 20.0, 400.0, 1.0 } })
+    {
+        // The side in the page has its vertex at y = 10
+        const double middle = 10.0 + half * sign;
+        const double height = size * size / (2.0 * radius);
+        PDFRasterGeometry geometry;
+        geometry.elements = { Element::Move, Element::Cubic };
+        geometry.points = { QPointF(12.0 - size, middle + height), QPointF(12.0 - size / 3.0, middle - height / 3.0), QPointF(12.0 + size / 3.0, middle - height / 3.0), QPointF(12.0 + size, middle + height) };
+        Helper::finish(geometry);
+
+        // The point of the side at the parameter u is u * (1 + sign * half / (radius * normal)), middle + u^2 / (2 * radius) - sign * half / normal. Its y
+        // is searched in 100 columns of each pixel.
+        std::vector<double> sides;
+        for (int i = 0; i < 100 * PAGE.width(); ++i)
+        {
+            const double x = (i + 0.5) / 100.0 - 12.0;
+            double begin = -size;
+            double end = size;
+            for (int j = 0; j < 60; ++j)
+            {
+                const double u = 0.5 * (begin + end);
+                const bool isBefore = u * (1.0 + sign * half / (radius * std::hypot(1.0, u / radius))) < x;
+                (isBefore ? begin : end) = u;
+            }
+            sides.push_back(middle + begin * begin / (2.0 * radius) - sign * half / std::hypot(1.0, begin / radius));
+        }
+        std::vector<double> expected;
+        for (int y = 0; y < PAGE.height(); ++y)
+        {
+            for (int x = 0; x < PAGE.width(); ++x)
+            {
+                double area = 0.0;
+                for (int i = 0; i < 100; ++i)
+                {
+                    const double side = sides[size_t(100 * x + i)];
+                    area += std::clamp(sign > 0.0 ? y + 1.0 - side : side - y, 0.0, 1.0) / 100.0;
+                }
+                expected.push_back(area);
+            }
+        }
+        const double error = Helper::getError(Helper::render(PDFRasterShape::createStroke(geometry, createPen(2.0 * half), QTransform(), PAGE), PAGE), expected);
+        QVERIFY2(error < 3.0 * PDFRasterShape::FLATTENING_TOLERANCE, qPrintable(QString("%1 %2: %3").arg(half).arg(sign).arg(error)));
+    }
+}
+
 void RasterCoverageTest::hugeCoordinates()
 {
     const std::vector<double> fullPage(size_t(PAGE.width() * PAGE.height()), 1.0);
@@ -1633,6 +1698,11 @@ void RasterCoverageTest::invalidNumbers()
 
     // The numbers overflow only in the matrix
     QVERIFY(PDFRasterShape::createFill(Helper::createGeometry({ { QPointF(1e200, 0.0), QPointF(0.0, 1e200), QPointF(-1e200, 0.0) } }), QTransform::fromScale(1e200, 1e200), PAGE, true).isEmpty());
+
+    // All the points are finite, but the width of their box is not
+    const Polygon widest = { QPointF(-1.7e308, 0.0), QPointF(1.7e308, 5.0), QPointF(5.0, 15.0) };
+    QVERIFY(PDFRasterShape::createFill(Helper::createGeometry({ widest }), QTransform(), PAGE, false).isEmpty());
+    QVERIFY(PDFRasterShape::createStroke(Helper::createLine(widest), createPen(1.0), QTransform(), PAGE).isEmpty());
 
     // A singular matrix and a matrix with a perspective
     QCOMPARE(Helper::getSum(Helper::render(PDFRasterShape::createFill(Helper::createGeometry({ square }), QTransform(1.0, 1.0, 1.0, 1.0, 0.0, 0.0), PAGE, false), PAGE)), 0.0);
@@ -1746,6 +1816,40 @@ void RasterCoverageTest::hostileComplexity()
     QVERIFY(curveStroke.getEdgeCount() > 200000 && curveStroke.getEdgeCount() < 1200000);
 
     QVERIFY2(timer.elapsed() < 30000 * std::max(qEnvironmentVariableIntValue("PDF4QT_TEST_TIMEOUT_FACTOR"), 1), qPrintable(QString::number(timer.elapsed())));
+}
+
+void RasterCoverageTest::tooManyPointsOfCurves()
+{
+    // The parabola y = height * (x / size)^2 with its vertex in the middle of the page. The numbers are chosen so that halving it is exact. It is so large
+    // that it is halved about 60 times to each side also with the largest tolerance. When there are too many such curves, each of them is one line.
+    const QRect page(-10, -10, 20, 20);
+    const double size = 3.0 * std::ldexp(1.0, 140);
+    const QPointF first(-size, size);
+    const QPointF second(size, size);
+    const QPointF control1(-size / 3.0, -size / 3.0);
+    const QPointF control2(size / 3.0, -size / 3.0);
+
+    for (const int count : { 1, 25000 })
+    {
+        // Closed over the page: over the curve is the upper half of the page, over the line instead of the curve is the whole page
+        PDFRasterGeometry area;
+        PDFRasterGeometry line;
+        for (int i = 0; i < count; ++i)
+        {
+            area.elements.insert(area.elements.end(), { i == 0 ? Element::Move : Element::Line, Element::Cubic, Element::Line });
+            area.points.insert(area.points.end(), { first, control1, control2, second, QPointF(0.0, -size) });
+            line.elements.insert(line.elements.end(), { Element::Move, Element::Cubic });
+            line.points.insert(line.points.end(), { first, control1, control2, second });
+        }
+        Helper::finish(area);
+        Helper::finish(line);
+        const bool isLine = count > 1;
+
+        const RasterCoverageImage areaImage = Helper::render(PDFRasterShape::createFill(area, QTransform(), page, false), page);
+        QVERIFY(std::abs(Helper::getSum(areaImage) - (isLine ? 400.0 : 200.0)) < 1.0);
+        const RasterCoverageImage lineImage = Helper::render(PDFRasterShape::createStroke(line, createPen(2.0), QTransform(), page), page);
+        QVERIFY(std::abs(Helper::getSum(lineImage) - (isLine ? 0.0 : 40.0)) < 1.0);
+    }
 }
 
 void RasterCoverageTest::cachedOutlines()
