@@ -721,6 +721,39 @@ void DocumentToolSignByHandTest::pictureOpaqueOfCmyk()
             QVERIFY(uchar(samples[0]) > 200 && uchar(samples[1]) < 60 && uchar(samples[2]) < 60);
         }
     }
+
+    // The inks (128, 51, 0, 102) are the color of the page by ISO 32000-2, 10.4.2.5: 255 - (128 + 102) = 25, 255 - (51 +
+    // 102) = 102, 255 - 102 = 153 (within the loss of JPEG); (1 - c)(1 - k) would be (76, 122, 153)
+    for (int y = 0; y < image.height(); ++y)
+    {
+        for (int x = 0; x < image.width(); ++x)
+        {
+            uchar* pixel = image.scanLine(y) + 4 * x;
+            pixel[0] = 128;
+            pixel[1] = 51;
+            pixel[2] = 0;
+            pixel[3] = 102;
+        }
+    }
+    const QByteArray darkData = encode(image, "jpeg");
+    const auto isExpected = [](int red, int green, int blue) { return std::abs(red - 25) <= 6 && std::abs(green - 102) <= 6 && std::abs(blue - 153) <= 6; };
+    pdf::PDFDocumentBuilder builder;
+    builder.appendPage(QRectF(0, 0, 100, 100));
+    const pdf::PDFObjectReference form = Drawing({ createPicture(QRectF(10, 10, 40, 40), darkData) }).createFormXObject(&builder, 0, true);
+    QVERIFY(form.isValid());
+    const pdf::PDFObject formObject = builder.getObjectByReference(form);
+    const pdf::PDFObject object = findImage(builder.getStorage(), formObject.getStream()->getDictionary()->get("Resources"));
+    QVERIFY(object.isStream());
+    const QByteArray samples = builder.getStorage()->getDecodedStream(object.getStream());
+    QCOMPARE(samples.size(), 8 * 8 * 3);
+    QVERIFY2(isExpected(uchar(samples[0]), uchar(samples[1]), uchar(samples[2])), samples.left(3).toHex().constData());
+
+    // The picture on the screen has the same color
+    QString errorMessage;
+    const QImage shown = Drawing::readImage(darkData, 100, &errorMessage);
+    QVERIFY2(!shown.isNull(), qPrintable(errorMessage));
+    const QColor shownColor = shown.pixelColor(4, 4);
+    QVERIFY2(isExpected(shownColor.red(), shownColor.green(), shownColor.blue()), qPrintable(shownColor.name()));
 }
 
 void DocumentToolSignByHandTest::pictureLeavesImagesOfPage()

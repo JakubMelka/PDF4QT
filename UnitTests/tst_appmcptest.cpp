@@ -175,6 +175,7 @@ class AppMcpTest : public QObject
 
 private slots:
     void toolSetContract();
+    void colorOfComponents();
     void toolSetPermissionsFilter();
     void catalogToolBridge();
     void catalogToolBridgeConfirmations();
@@ -286,6 +287,19 @@ private slots:
     void readerTextTruncatedAndHostileFiles() { AppMcpReadTests::readerTextTruncatedAndHostileFiles(); }
     void readerHostileReadArguments() { AppMcpReadTests::readerHostileReadArguments(); }
 };
+
+void AppMcpTest::colorOfComponents()
+{
+    // ISO 32000-2, 10.4.2.5: the inks (0.4, 0.2, 0, 0.4) are 1 - (0.4 + 0.4) = 0.2 = 0x33, 1 - (0.2 + 0.4) = 0.4 = 0x66,
+    // 1 - 0.4 = 0.6 = 0x99; a sum over 1 is black
+    using Reader = pdf::PDFAppMcpDocumentReader;
+    QCOMPARE(Reader::formatColor({ 0.4, 0.2, 0.0, 0.4 }), QStringLiteral("#336699"));
+    QCOMPARE(Reader::formatColor({ 0.8, 0.8, 0.8, 0.6 }), QStringLiteral("#000000"));
+    QCOMPARE(Reader::formatColor({ 0.2, 0.4, 0.6 }), QStringLiteral("#336699"));
+    QCOMPARE(Reader::formatColor({ 0.4 }), QStringLiteral("#666666"));
+    QVERIFY(Reader::formatColor({ 0.4, 0.2, 0.0, 1.5 }).isEmpty());
+    QVERIFY(Reader::formatColor({ }).isEmpty());
+}
 
 void AppMcpTest::toolSetContract()
 {

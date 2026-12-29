@@ -3128,11 +3128,9 @@ PDFTransparencyRenderer::PDFMappedColor PDFTransparencyRenderer::createMappedCol
 
                     case 4:
                     {
-                        const QColor cmykColor = sourceQtColor.toCmyk();
-                        targetColorVector[0] = qBound<PDFColorComponent>(0.0f, cmykColor.cyanF(), 1.0f);
-                        targetColorVector[1] = qBound<PDFColorComponent>(0.0f, cmykColor.magentaF(), 1.0f);
-                        targetColorVector[2] = qBound<PDFColorComponent>(0.0f, cmykColor.yellowF(), 1.0f);
-                        targetColorVector[3] = qBound<PDFColorComponent>(0.0f, cmykColor.blackF(), 1.0f);
+                        const QColor rgbColor = sourceQtColor.toRgb();
+                        const PDFDeviceColorConversion::CMYK cmyk = PDFDeviceColorConversion::getCMYKFromRGB({ rgbColor.redF(), rgbColor.greenF(), rgbColor.blueF() });
+                        std::copy(cmyk.cbegin(), cmyk.cend(), targetColorVector.begin());
                         break;
                     }
 

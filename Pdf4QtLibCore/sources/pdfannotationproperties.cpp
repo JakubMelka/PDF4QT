@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfannotationproperties.h"
+#include "pdfcolorspaces.h"
 #include "pdfdocumentbuilder.h"
 
 #include <algorithm>
@@ -60,7 +61,7 @@ public:
     /// A color with the components 0 - 1 (an invalid color stays invalid)
     static QColor boundColor(const QColor& color)
     {
-        return color.isValid() ? color.toRgb() : QColor();
+        return color.isValid() ? PDFDeviceColorConversion::getRGBColor(color) : QColor();
     }
 
     /// Horizontal alignment of a text box (Q): exactly one of left, center or right,
@@ -144,7 +145,7 @@ QColor PDFAnnotationPropertyEditor::readColor(const std::vector<PDFReal>& compon
         case 3:
             return QColor::fromRgbF(float(values[0]), float(values[1]), float(values[2]));
         case 4:
-            return QColor::fromCmykF(float(values[0]), float(values[1]), float(values[2]), float(values[3])).toRgb();
+            return PDFDeviceColorConversion::getColorFromCMYK({ PDFColorComponent(values[0]), PDFColorComponent(values[1]), PDFColorComponent(values[2]), PDFColorComponent(values[3]) });
         default:
             break;
     }
@@ -157,7 +158,7 @@ PDFObject PDFAnnotationPropertyEditor::createColor(const QColor& color)
     factory.beginArray();
     if (color.isValid())
     {
-        const QColor rgb = color.toRgb();
+        const QColor rgb = PDFDeviceColorConversion::getRGBColor(color);
         factory << PDFReal(rgb.redF()) << PDFReal(rgb.greenF()) << PDFReal(rgb.blueF());
     }
     factory.endArray();
@@ -420,7 +421,7 @@ PDFFreeTextStyle PDFAnnotationPropertyEditor::boundFreeTextStyle(PDFFreeTextStyl
         style.fontFamily = defaultStyle.fontFamily;
     }
     style.fontSize = H::bound(style.fontSize, P::MINIMUM_FONT_SIZE, P::MAXIMUM_FONT_SIZE, defaultStyle.fontSize);
-    style.textColor = style.textColor.isValid() ? style.textColor.toRgb() : QColor(Qt::black);
+    style.textColor = style.textColor.isValid() ? PDFDeviceColorConversion::getRGBColor(style.textColor) : QColor(Qt::black);
     style.textAlignment = H::boundAlignment(style.textAlignment);
     return style;
 }

@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfpagedrawing.h"
+#include "pdfcolorspaces.h"
 #include "pdfdocument.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfimagepagefactory.h"
@@ -280,10 +281,7 @@ public:
         {
             image.convertToColorSpace(QColorSpace(QColorSpace::SRgb), QImage::Format_ARGB32);
         }
-        if (image.format() == QImage::Format_CMYK8888)
-        {
-            image = image.convertToFormat(QImage::Format_RGB32);
-        }
+        image = PDFDeviceColorConversion::getRGBImage(image);
         QImage opaqueImage(image.size(), QImage::Format_RGB32);
         opaqueImage.fill(Qt::white);
         {
@@ -1288,7 +1286,7 @@ QImage PDFPageDrawing::readImage(const QByteArray& data, int maximumSide, QStrin
             const QSize scaledSize = size.scaled(maximumSide, maximumSide, Qt::KeepAspectRatio);
             reader.setScaledSize(scaledSize.expandedTo(QSize(1, 1)));
         }
-        image = reader.read();
+        image = PDFDeviceColorConversion::getRGBImage(reader.read());
         if (image.isNull())
         {
             message = tr("The image cannot be read: %1").arg(reader.errorString());

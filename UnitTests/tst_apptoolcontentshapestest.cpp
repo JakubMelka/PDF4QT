@@ -47,6 +47,7 @@
 #include "pdfappeditcontentview.h"
 #include "pdfdeferreddeletion.h"
 
+#include "pdfcms.h"
 #include "pdfcomponentbuttons.h"
 #include "pdfcomponentsections.h"
 #include "pdfcontentcommands_shapes.h"
@@ -178,19 +179,33 @@ public:
     }
 };
 
+/// A color management, in which the full black ink is a dark gray (as a profile of a press has it) and the other
+/// DeviceCMYK colors are one color
+class ShapesTestCms : public pdf::PDFCMSGeneric
+{
+public:
+    virtual QColor getColorFromDeviceCMYK(const pdf::PDFColor& color, pdf::RenderingIntent intent, pdf::PDFRenderErrorReporter* reporter) const override
+    {
+        Q_UNUSED(intent);
+        Q_UNUSED(reporter);
+        return color[3] == 1.0f ? QColor(35, 31, 32) : QColor(10, 200, 30);
+    }
+};
+
 /// A canvas and a card stack over a context of the test registry
 class ShapesTestFixture
 {
 public:
     /// \param addParts More entries of the registry (before the context creates its tools)
-    explicit ShapesTestFixture(pdf::PDFDocumentPointer document, void (*addParts)(Registry*) = nullptr)
+    /// \param cms Color management of the session (may be nullptr: the generic one)
+    explicit ShapesTestFixture(pdf::PDFDocumentPointer document, void (*addParts)(Registry*) = nullptr, pdf::PDFCMSPointer cms = pdf::PDFCMSPointer())
     {
         ShapesTestHelper::fillRegistry(&registry);
         if (addParts)
         {
             addParts(&registry);
         }
-        context = new Context(std::move(document), pdf::PDFCMSPointer(), &registry, nullptr);
+        context = new Context(std::move(document), std::move(cms), &registry, nullptr);
         window = new QWidget();
         QVBoxLayout* layout = new QVBoxLayout(window);
         canvas = new pdf::PDFAppEditContentCanvas(context, window);
@@ -361,6 +376,7 @@ private Q_SLOTS:
     void clippingCardStates();
     void cardsOfTheNextShape();
     void nextShapeSwatchesAndPercent();
+    void nextShapeColorAsOnPage();
     void nextShapeEyedropperFirst();
 
     // Fixes of stage E3 (the review of the tools on the canvas)
@@ -1148,6 +1164,40 @@ void AppToolContentShapesTest::nextShapeSwatchesAndPercent()
     QTest::keyClick(green, Qt::Key_Return);
     QCOMPARE(pdf::PDFAppEditContentShapeTools::getNextShapeAppearance(fixture.context).strokeColor->components, std::vector<pdf::PDFReal>({ 10.0 / 255.0, 0.4, 1.0 }));
     QCOMPARE(fixture.undoCount(), size_t(0));
+}
+
+void AppToolContentShapesTest::nextShapeColorAsOnPage()
+{
+    // The color of the next shape is taken as the page will show it, so the swatch of the same shown color is selected:
+    // the inks (0.4, 0.2, 0, 0.4) are (0.2, 0.4, 0.6) by ISO 32000-2, 10.4.2.5 without a color management, with one its
+    // color (10, 200, 30). The black swatch is the one of the inks 0 0 0 1, also when they are shown as a dark gray.
+    for (const bool isManaged : { false, true })
+    {
+        ShapesTestFixture fixture(ShapesTestHelper::createDocument(isManaged ? "0.0392157 0.784314 0.117647 rg 10 10 50 50 re f" : "0.2 0.4 0.6 rg 10 10 50 50 re f"), nullptr,
+                                  isManaged ? pdf::PDFCMSPointer(new ShapesTestCms()) : pdf::PDFCMSPointer());
+        QVERIFY(fixture.showPage());
+        QVERIFY(fixture.controller()->activateTool(QString::fromLatin1(ToolIds::SHAPE_RECTANGLE)));
+        fixture.createStack();
+        const auto getSelectedColor = [&fixture]()
+        {
+            for (int i = 0; i < 14; ++i)
+            {
+                const pdf::PDFColorSwatch* swatch = fixture.find<pdf::PDFColorSwatch>(QStringLiteral("editContentStrokeSwatch%1").arg(i).toLatin1().constData());
+                if (swatch && !swatch->isHidden() && swatch->isSelected())
+                {
+                    return swatch->getColor();
+                }
+            }
+            return QColor();
+        };
+        QCOMPARE(getSelectedColor(), QColor(0, 0, 0));
+
+        fixture.context->getOptions()->setValue(QString::fromLatin1(Options::NEXT_SHAPE_STROKE_COLOR), QStringLiteral("{\"space\":\"DeviceCMYK\",\"values\":[0.4,0.2,0,0.4]}"));
+        QVERIFY(fixture.settle());
+        const QColor selected = getSelectedColor();
+        QVERIFY(selected.isValid());
+        QCOMPARE(QColor(selected.rgb()), isManaged ? QColor(10, 200, 30) : QColor(51, 102, 153));
+    }
 }
 
 void AppToolContentShapesTest::nextShapeEyedropperFirst()

@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfdocumentbuilder.h"
+#include "pdfcolorspaces.h"
 #include "pdfencoding.h"
 #include "pdfconstants.h"
 #include "pdfdocumentreader.h"
@@ -162,35 +163,6 @@ void PDFDocumentBuilder::appendPDFPoint(QByteArray& data, const QPointF& point)
     data.append(formatPDFReal(point.y()));
 }
 
-QColor PDFDocumentBuilder::getAnnotationDrawColor(const std::vector<PDFReal>& color, PDFReal opacity)
-{
-    switch (color.size())
-    {
-        case 1:
-        {
-            const PDFReal gray = color.front();
-            return QColor::fromRgbF(gray, gray, gray, opacity);
-        }
-
-        case 3:
-        {
-            return QColor::fromRgbF(color[0], color[1], color[2], opacity);
-        }
-
-        case 4:
-        {
-            return QColor::fromCmykF(color[0], color[1], color[2], color[3], opacity);
-        }
-
-        default:
-            break;
-    }
-
-    QColor black(Qt::black);
-    black.setAlphaF(opacity);
-    return black;
-}
-
 QByteArray PDFDocumentBuilder::getBlendModeNameForAppearance(BlendMode blendMode)
 {
     const QString blendModeName = PDFBlendModeInfo::getBlendModeName(blendMode);
@@ -307,7 +279,7 @@ QByteArray PDFDocumentBuilder::createFreeTextDefaultAppearance(const PDFFreeText
     defaultAppearance.append(QByteArray::number(fontSize, 'f', 3));
     defaultAppearance.append(" Tf ");
 
-    const QColor color = style.textColor.isValid() ? style.textColor : QColor(Qt::black);
+    const QColor color = style.textColor.isValid() ? PDFDeviceColorConversion::getRGBColor(style.textColor) : QColor(Qt::black);
     defaultAppearance.append(QByteArray::number(color.redF(), 'f', 6));
     defaultAppearance.append(' ');
     defaultAppearance.append(QByteArray::number(color.greenF(), 'f', 6));
@@ -1886,10 +1858,32 @@ bool PDFDocumentBuilder::updateHighlightAnnotationAppearanceStream(PDFObjectRefe
         return false;
     }
 
-    QColor color = getAnnotationDrawColor(annotation->getColor(), annotation->getStrokeOpacity());
-    if (!color.isValid())
+    // A color of DeviceCMYK is written in its color space, so the page converts it with its
+    // color management, as the same color of the page content.
+    QByteArray colorContent;
+    const std::vector<PDFReal>& annotationColor = annotation->getColor();
+    if (annotationColor.size() == 4)
     {
-        color = QColor(Qt::yellow);
+        for (const PDFReal component : annotationColor)
+        {
+            colorContent.append(formatPDFReal(qBound<PDFReal>(0.0, component, 1.0)));
+            colorContent.append(' ');
+        }
+        colorContent.append("k\n");
+    }
+    else
+    {
+        QColor color = PDFAnnotation::getDrawColorFromAnnotationColor(annotationColor, 1.0);
+        if (!color.isValid())
+        {
+            color = QColor(Qt::yellow);
+        }
+        colorContent.append(formatPDFReal(color.redF()));
+        colorContent.append(' ');
+        colorContent.append(formatPDFReal(color.greenF()));
+        colorContent.append(' ');
+        colorContent.append(formatPDFReal(color.blueF()));
+        colorContent.append(" rg\n");
     }
 
     const PDFReal strokeOpacity = qBound<PDFReal>(0.0, annotation->getStrokeOpacity(), 1.0);
@@ -1910,12 +1904,7 @@ bool PDFDocumentBuilder::updateHighlightAnnotationAppearanceStream(PDFObjectRefe
     content.reserve(int(quadrilaterals.size()) * 96 + 64);
     content.append("q\n");
     content.append("/GS0 gs\n");
-    content.append(formatPDFReal(color.redF()));
-    content.append(' ');
-    content.append(formatPDFReal(color.greenF()));
-    content.append(' ');
-    content.append(formatPDFReal(color.blueF()));
-    content.append(" rg\n");
+    content.append(colorContent);
     for (const PDFAnnotationQuadrilaterals::Quadrilateral& quadrilateral : quadrilaterals)
     {
         appendHighlightQuadrilateralPath(content, quadrilateral);

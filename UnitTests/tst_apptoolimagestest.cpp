@@ -1201,6 +1201,30 @@ void AppToolImagesTest::imagesColorManagedPreview()
     const pdf::PDFCMSPointer cms = manager.getCurrentCMS();
     QVERIFY(cms);
 
+    // A CMYK picture without a profile is DeviceCMYK on the page: (128, 51, 0, 102) is 255 - (128 + 102) = 25, 255 - (51
+    // + 102) = 102, 255 - 102 = 153 by ISO 32000-2, 10.4.2.5, with the color management the color of the page
+    QImage inks(4, 2, QImage::Format_CMYK8888);
+    for (int y = 0; y < inks.height(); ++y)
+    {
+        for (int x = 0; x < inks.width(); ++x)
+        {
+            uchar* pixel = inks.scanLine(y) + 4 * x;
+            pixel[0] = 128;
+            pixel[1] = 51;
+            pixel[2] = 0;
+            pixel[3] = 102;
+        }
+    }
+    const pdf::PDFCMSGeneric genericCms;
+    QCOMPARE(pdf::PDFAppImagePagePreview::getColorManagedPicture(inks, nullptr).pixelColor(3, 1), QColor(25, 102, 153));
+    QCOMPARE(pdf::PDFAppImagePagePreview::getColorManagedPicture(inks, &genericCms).pixelColor(3, 1), QColor(25, 102, 153));
+    pdf::PDFRenderErrorReporterDummy reporter;
+    const QColor pageColor = cms->getColorFromDeviceCMYK(pdf::PDFColor(128 / 255.0f, 0.2f, 0.0f, 0.4f), pdf::RenderingIntent::Perceptual, &reporter);
+    const QColor shownColor = pdf::PDFAppImagePagePreview::getColorManagedPicture(inks, cms.data()).pixelColor(3, 1);
+    QVERIFY2(std::abs(shownColor.red() - pageColor.red()) <= 2 && std::abs(shownColor.green() - pageColor.green()) <= 2 && std::abs(shownColor.blue() - pageColor.blue()) <= 2,
+             qPrintable(QStringLiteral("%1 %2").arg(shownColor.name(), pageColor.name())));
+    QVERIFY(std::abs(pageColor.red() - 25) > 10);
+
     // Adobe RGB (1998) (200, 100, 50) to the sRGB output profile: by the matrices of the profiles
     // about (227, 100, 42) - the result of the conversion of Qt (another implementation of the
     // same profiles) within 3 levels; the red differs from the pixel

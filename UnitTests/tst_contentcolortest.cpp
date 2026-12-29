@@ -159,13 +159,6 @@ class ContentColorFixture : public pdftest::ContentSessionFixture
 public:
     using ContentSessionFixture::ContentSessionFixture;
 
-    /// A session with the color management \p cms
-    explicit ContentColorFixture(const PDFDocument& document, PDFCMSPointer cms) :
-        ContentSessionFixture(document)
-    {
-        m_session.reset(new PDFContentEditSession(m_document, std::move(cms), nullptr));
-    }
-
     Key page(PDFInteger pageIndex = 0) { return loadPage(pageIndex); }
 
     PDFContentNodeReference node(const Key& key, Kind kind, size_t index = 0) const

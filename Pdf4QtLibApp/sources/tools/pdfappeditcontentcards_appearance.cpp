@@ -176,9 +176,10 @@ public:
     }
 
     /// The swatch selected for the color of the paint: the first one of the same color of the content (its space and
-    /// its components), else the first one of the same display color in 8-bit values (a standard color in another
-    /// device space: the frame -new-shape selects annotation/black for DeviceCMYK 0 0 0 1; the written content keeps 9
-    /// digits of a component, not the exact quotient of 255); -1 for none
+    /// its components), else the first one of the same display color in 8-bit values, or of the same color by the
+    /// formulas of ISO 32000-2, 10.4.2 (a standard color in another device space: the frame -new-shape selects
+    /// annotation/black for DeviceCMYK 0 0 0 1, which a profile of the color management shows as a dark gray; the
+    /// written content keeps 9 digits of a component, not the exact quotient of 255); -1 for none
     static int getSelectedSwatch(const std::vector<PDFAppEditContentPaintColor>& swatches, const PDFAppEditContentPaintColor& color)
     {
         for (size_t i = 0; i < swatches.size(); ++i)
@@ -193,6 +194,18 @@ public:
             if (swatches[i].color.rgb() == color.color.rgb())
             {
                 return int(i);
+            }
+        }
+        if (color.isDevice() && color.space != "DeviceRGB")
+        {
+            const std::vector<PDFReal> rgb = convert(color, "DeviceRGB");
+            const QColor deviceColor = QColor::fromRgbF(float(rgb[0]), float(rgb[1]), float(rgb[2]));
+            for (size_t i = 0; i < swatches.size(); ++i)
+            {
+                if (swatches[i].space == "DeviceRGB" && swatches[i].color.rgb() == deviceColor.rgb())
+                {
+                    return int(i);
+                }
             }
         }
         return -1;
@@ -715,24 +728,20 @@ public:
                PDFAppEditContentEyedropperTools::isNextShapeTarget(context);
     }
 
-    /// The paint color of a device color (the display color by the formulas of ISO 32000-2, 10.4.2)
-    static PDFAppEditContentPaintColor getPaintColor(const PDFContentColorValue& color)
+    /// The paint color of a device color (the display color by the color management of the session, as the shape has it
+    /// on the page)
+    static PDFAppEditContentPaintColor getPaintColor(const PDFAppEditContentContext* context, const PDFContentColorValue& color)
     {
         PDFAppEditContentPaintColor result;
         result.space = color.deviceSpace;
         result.components = color.components;
-        const std::vector<PDFReal>& c = color.components;
-        if (color.deviceSpace == "DeviceGray" && c.size() == 1)
+
+        const PDFContentColorFamily family = color.deviceSpace == "DeviceGray" ? PDFContentColorFamily::DeviceGray : color.deviceSpace == "DeviceRGB" ? PDFContentColorFamily::DeviceRGB
+                                                                                                                 : color.deviceSpace == "DeviceCMYK" ? PDFContentColorFamily::DeviceCMYK
+                                                                                                                                                     : PDFContentColorFamily::Unknown;
+        if (family != PDFContentColorFamily::Unknown)
         {
-            result.color = QColor::fromRgbF(float(c[0]), float(c[0]), float(c[0]));
-        }
-        else if (color.deviceSpace == "DeviceRGB" && c.size() == 3)
-        {
-            result.color = QColor::fromRgbF(float(c[0]), float(c[1]), float(c[2]));
-        }
-        else if (color.deviceSpace == "DeviceCMYK" && c.size() == 4)
-        {
-            result.color = QColor::fromCmykF(float(c[0]), float(c[1]), float(c[2]), float(c[3]));
+            result.color = PDFContentColorSpaces::getDisplayColor(context->getSession(), PDFContentColor{ PDFContentColorSpace::createDevice(family), color.components }, RenderingIntent::Perceptual);
         }
         return result;
     }
@@ -1643,7 +1652,7 @@ private:
             paint->colorSpace = PDFAppEditContentMixedValue<PDFAppEditContentPaintSpace>();
             if (color)
             {
-                paint->color.add(PDFAppEditContentNextShapeHelper::getPaintColor(*color));
+                paint->color.add(PDFAppEditContentNextShapeHelper::getPaintColor(context, *color));
                 paint->colorSpace.add(PDFAppEditContentPaintSpace{ color->deviceSpace, PDFObject() });
             }
             paint->isPainted = isOn;
@@ -2023,7 +2032,7 @@ private:
         const std::optional<PDFContentColorValue> color = PDFAppEditContentNextShapeHelper::getColor(context, isFill);
         if (color && color->deviceSpace != space)
         {
-            PDFAppEditContentNextShapeHelper::setColor(context, isFill, space, PDFAppEditContentAppearanceHelper::convert(PDFAppEditContentNextShapeHelper::getPaintColor(*color), space));
+            PDFAppEditContentNextShapeHelper::setColor(context, isFill, space, PDFAppEditContentAppearanceHelper::convert(PDFAppEditContentNextShapeHelper::getPaintColor(context, *color), space));
         }
         if (!PDFDeferredDeletion::isRetired(this))
         {
