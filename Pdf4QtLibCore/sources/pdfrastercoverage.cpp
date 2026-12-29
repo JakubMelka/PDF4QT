@@ -2988,6 +2988,11 @@ quint64 PDFRasterClips::createId()
 
 void PDFRasterClips::endPreparation()
 {
+    // Nothing is clipped by the root, so it is never missing
+    if (!m_indices.empty() && m_indices.front() < 0 && m_preparation->sources->front().type == PDFRasterClipNode::Type::Root)
+    {
+        prepare(0);
+    }
     m_preparation.reset();
 }
 
@@ -3026,6 +3031,13 @@ int PDFRasterClips::createNode(int clip) const
     {
         // Nothing is visible, or nobody will see it
         return 0;
+    }
+
+    if (preparation.size >= preparation.limits.maximumSize)
+    {
+        // Not even a node can be added
+        m_isSimplified = true;
+        return parent;
     }
 
     if (source.type == PDFRasterClipNode::Type::Text)
@@ -3086,6 +3098,8 @@ int PDFRasterClips::addNode(Node&& node) const
     {
         return 0;
     }
+    static_assert(sizeof(Node) + 8 * sizeof(double) <= size_t(PDFRasterClipLimits::NODE_SIZE));
+    m_preparation->size += PDFRasterClipLimits::NODE_SIZE;
     m_nodes.push_back(std::move(node));
     return int(m_nodes.size()) - 1;
 }
@@ -3122,6 +3136,8 @@ bool PDFRasterClips::createPathShape(const PDFRasterGeometryPointer& path, const
     if (isRepeated)
     {
         *pathIndex = int(preparation.paths.size());
+        static_assert(sizeof(Preparation::Path) + 4 * sizeof(double) <= size_t(PDFRasterClipLimits::PATH_SIZE));
+        preparation.size += PDFRasterClipLimits::PATH_SIZE;
         preparation.paths.emplace(hash, Preparation::Path{ path, matrix, *shape, *pathIndex });
     }
     return true;
@@ -3217,6 +3233,8 @@ PDFRasterClips::Mask PDFRasterClips::createRepeatedMask(const PDFRasterGeometryP
     }
     if (path->points.size() <= PDFRasterClipLimits::MAXIMUM_REPEATED_POINTS)
     {
+        static_assert(sizeof(RepeatedShape) <= size_t(PDFRasterClipLimits::PATH_SIZE));
+        m_preparation->size += PDFRasterClipLimits::PATH_SIZE;
         mask.repeatedShapes.push_back(RepeatedShape{ path, matrix, rectangle });
     }
     else
@@ -3277,6 +3295,8 @@ void PDFRasterClips::addMask(Node* node, Mask&& mask) const
         mask.parent = parent->parent;
         node->bounds &= mask.bounds;
     }
+    static_assert(sizeof(Mask) + sizeof(PDFRasterShape) <= size_t(PDFRasterClipLimits::MASK_SIZE));
+    m_preparation->size += PDFRasterClipLimits::MASK_SIZE;
     node->mask = int(m_masks.size());
     m_masks.push_back(std::move(mask));
 }
@@ -3287,11 +3307,17 @@ const PDFRasterClips::Node& PDFRasterClips::getNode(int clip) const
     {
         return m_nodes.front();
     }
-    if (m_indices[size_t(clip)] < 0 && m_preparation)
+    if (m_indices[size_t(clip)] < 0)
     {
+        if (!m_preparation)
+        {
+            Q_ASSERT_X(false, "PDFRasterClips", "The clip was not prepared, it has to be asked for before endPreparation.");
+            m_hasMissing = true;
+            return m_nodes.front();
+        }
         prepare(clip);
     }
-    return m_nodes[size_t(std::max(m_indices[size_t(clip)], 0))];
+    return m_nodes[size_t(m_indices[size_t(clip)])];
 }
 
 QRect PDFRasterClips::getBounds(int clip) const
@@ -3299,7 +3325,7 @@ QRect PDFRasterClips::getBounds(int clip) const
     return getNode(clip).bounds;
 }
 
-PDFRasterFill PDFRasterClips::getMaskCoverage(const Mask& mask, const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace) const
+std::optional<PDFRasterFill> PDFRasterClips::getMaskCoverage(const Mask& mask, const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace, const PDFOperationControl* operationControl) const
 {
     const auto createShape = [this](const RepeatedShape& shape) { return PDFRasterShapeBuilder::createFill(*shape.path, shape.matrix, m_page, false, nullptr, true); };
     const size_t shapeCount = mask.shapes.size() + mask.repeatedShapes.size();
@@ -3323,6 +3349,11 @@ PDFRasterFill PDFRasterClips::getMaskCoverage(const Mask& mask, const PDFRasterP
         if (shapePart.area.isEmpty())
         {
             continue;
+        }
+        if (PDFOperationControl::isOperationCanceled(operationControl))
+        {
+            memory.release(mark);
+            return std::nullopt;
         }
         const PDFRasterFill fill = isRepeated ? createShape(mask.repeatedShapes[i - mask.shapes.size()]).getCoverage(shapePart, workspace) : box.getCoverage(shapePart, workspace);
         if (fill == PDFRasterFill::Empty)
@@ -3415,18 +3446,18 @@ bool PDFRasterClips::updateMaskProduct(int mask, const PDFRasterPlane& plane, PD
     PDFRasterPlane maskPlane = plane;
     for (auto it = masks.crbegin(); it != masks.crend() && product.fill != PDFRasterFill::Empty; ++it)
     {
-        if (PDFOperationControl::isOperationCanceled(operationControl))
+        // One plane for a mask, one for a glyph of it
+        PDFGraphicsKernelMemory& memory = workspace.m_data->planeMemory;
+        memory.allocate(2 * planeSize * sizeof(float));
+        maskPlane.data = memory.takeFloats(planeSize);
+        const std::optional<PDFRasterFill> fill = PDFOperationControl::isOperationCanceled(operationControl) ? std::nullopt : getMaskCoverage(m_masks[size_t(*it)], maskPlane, workspace, operationControl);
+        if (!fill)
         {
             product.clipsId = 0;
             workspace.m_data->isCanceled = true;
             return false;
         }
-        // One plane for a mask, one for a glyph of it
-        PDFGraphicsKernelMemory& memory = workspace.m_data->planeMemory;
-        memory.allocate(2 * planeSize * sizeof(float));
-        maskPlane.data = memory.takeFloats(planeSize);
-        const PDFRasterFill fill = getMaskCoverage(m_masks[size_t(*it)], maskPlane, workspace);
-        multiply(productPlane, &product.fill, maskPlane, fill);
+        multiply(productPlane, &product.fill, maskPlane, *fill);
     }
     product.mask = mask;
     return true;

@@ -201,6 +201,10 @@ bool PDFTileRenderer::drawTile(int tile, const PDFOperationControl* operationCon
         m_memory->release(mark);
         return false;
     }
+    if (m_errors.empty() && m_drawList.getClips().hasMissing())
+    {
+        m_errors.push_back(PDFRenderError(RenderErrorType::Error, PDFTranslationContext::tr("A clipping path of the page was not prepared, some objects can be missing.")));
+    }
     const bool isEmpty = page.isEmpty;
     initialize(page);
 

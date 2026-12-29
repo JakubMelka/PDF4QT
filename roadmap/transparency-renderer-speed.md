@@ -514,8 +514,8 @@ Shapes are intersected by the **own sweep** of [pdfrasterresolver.h](../Pdf4QtLi
 - **An edge shared by two shapes** is the second reason. Multiplied masks give 0.5 x 0.5 = 0.25 on a pixel covered by one half, the intersection gives the correct 0.5. A picture or a fill clipped by its own outline is common, so an object is intersected with its clip too.
 - **A rectangle** parallel to the axes cuts the edges of the other shape directly.
 - **Limits of an intersection:** the coverages of two shapes are multiplied, when they have over 32,768 edges together, over 147,456 + 4 n crossings, over 2^22 + 128 n steps (an edge crossed by the line in one band), a result with over two edges for each allowed crossing, or when all the intersections of the page together needed more than 2^26 units of work (about 0.7 s; a unit is about 10 ns and is computed from the numbers of the edges, steps and crossings).
-- **Limits of the clips of a page:** over 2^26 units of the normalization, or 128 MB of normalized outlines, the outlines are normalized only by cells when they are drawn, with the same result. Over 2^28 units or 512 MB of all outlines nothing is kept: a path of at most 4096 points is prepared again in each tile, a larger one is replaced by its box. The 33rd multiplied mask of one clip is replaced by its box too. An error says that boxes were used.
-- All the limits depend only on the scene, never on the time, on the tile or on the drawn part. The preparation can be canceled at each clip and each 256 glyphs, the drawing at each mask.
+- **Limits of the clips of a page:** over 2^26 units of the normalization, or 128 MB of normalized outlines, the outlines are normalized only by cells when they are drawn, with the same result. Over 2^28 units or 512 MB of all outlines, nodes and masks nothing is kept: a path of at most 4096 points is prepared again in each tile, a larger one is replaced by its box. Over 1 GB a clip has only the area of its parent. The 33rd multiplied mask of one clip is replaced by its box too. An error says that a clip was simplified.
+- All the limits depend only on the scene, never on the time, on the tile or on the drawn part. The preparation can be canceled at each clip and each 256 glyphs, the drawing at each mask and each glyph of a text clip.
 - **Text as a clip** needs no operation with shapes: each glyph is rasterized alone and the coverages are united by `1 - (1 - a)(1 - b)`. A run of text painted in a clip is multiplied by the mask of the clip: a glyph seldom has a common edge with it, and the glyphs of a run are one object.
 - **A shape much larger than the page** is cut by the rectangle of the whole page first, never by the drawn part.
 
@@ -681,6 +681,10 @@ Independent small fixes, each with its own test that fails before it. The number
 - The other uses of `intersected` and `subtracted` on paths. The two editor classes named here before were removed with the old applications, the background of the function-based shading in `pdfpattern.cpp` is done. `pdfcontentpathoperations.cpp` and `pdfcontenttype3outline.cpp` stay: they are operations of the user, not drawing.
 
 The other defects belong to the old renderer and are not fixed there. The new one must not have them. The crash of 41 is only in the old renderer and disappears with it; until then it is item 123 of [SECURITY_TODO.md](SECURITY_TODO.md).
+
+### Step 9: Work of the clips
+
+The work of drawing the clips and shapes is counted (`PDFRasterShape::Workspace::takeWork`, `getDrawnEdgeCount`), but nothing limits it yet. A text clip is one mask with any number of glyphs, each of them is drawn in each tile it touches: 20,000 glyphs of 528 points over each other need 39 s for one tile. It can be canceled at each glyph. The budget of the page has to include this work, decided for the whole page before the drawing, never by a tile.
 
 ### Step 9: Color conversions
 
