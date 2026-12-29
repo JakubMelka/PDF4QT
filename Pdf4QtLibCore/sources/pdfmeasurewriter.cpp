@@ -452,11 +452,35 @@ public:
         return count > 0 ? center / PDFReal(count) : center;
     }
 
+    /// The angle \p angle or the opposite one, which is not upside down on a page shown with the text angle \p viewAngle
+    static PDFReal getReadableAngle(PDFReal angle, PDFReal viewAngle)
+    {
+        const PDFReal shown = std::remainder(angle - viewAngle, 360.0);
+        return shown > 90.01 || shown < -89.99 ? angle + 180.0 : angle;
+    }
+
+    /// The text angle of the page (/Rotate, inheritable)
+    static PDFReal getViewAngle(const PDFObjectStorage* storage, PDFObjectReference page)
+    {
+        PDFDocumentDataLoaderDecorator loader(storage);
+        const PDFDictionary* dictionary = storage->getDictionaryFromObject(storage->getObjectByReference(page));
+        std::set<const PDFDictionary*> visited;
+        while (dictionary && visited.insert(dictionary).second && visited.size() <= 256)
+        {
+            if (dictionary->hasKey("Rotate"))
+            {
+                return PDFReal(((loader.readInteger(dictionary->get("Rotate"), 0) % 360) + 360) % 360 / 90 * 90);
+            }
+            dictionary = storage->getDictionaryFromObject(dictionary->get("Parent"));
+        }
+        return 0.0;
+    }
+
     /// Draws the appearance of a measurement (12.5.5) and returns its bounding box: the lines in the line
     /// color, a distance with its end ticks, a perimeter dashed, an area filled by the background color (only its
     /// outline, when no transparency is allowed - PDFMeasureAnnotationStyle::isOpaqueRequired), an angle with its
     /// arc, the label of the value
-    static QRectF drawAppearance(QPainter& painter, PDFMeasureKind kind, const std::vector<QPointF>& points, const QString& text, const PDFMeasureAnnotationStyle& style)
+    static QRectF drawAppearance(QPainter& painter, PDFMeasureKind kind, const std::vector<QPointF>& points, const QString& text, const PDFMeasureAnnotationStyle& style, PDFReal viewAngle)
     {
         painter.setRenderHint(QPainter::Antialiasing, true);
         const PDFReal lineWidth = qBound(0.1, std::isfinite(style.lineWidth) ? style.lineWidth : 1.0, 100.0);
@@ -495,15 +519,7 @@ public:
                 addBounds(QPolygonF({ line.p1() - tick, line.p1() + tick, line.p2() - tick, line.p2() + tick }).boundingRect());
 
                 // The label along the line, never upside down
-                PDFReal angle = qRadiansToDegrees(std::atan2(line.dy(), line.dx()));
-                if (angle > 90.0)
-                {
-                    angle -= 180.0;
-                }
-                else if (angle < -90.0)
-                {
-                    angle += 180.0;
-                }
+                const PDFReal angle = getReadableAngle(qRadiansToDegrees(std::atan2(line.dy(), line.dx())), viewAngle);
                 addBounds(drawLabel(painter, text, line.center(), angle, style));
                 break;
             }
@@ -516,7 +532,7 @@ public:
                 painter.setBrush(Qt::NoBrush);
                 painter.drawPolyline(polygon);
                 addBounds(polygon.boundingRect());
-                addBounds(drawLabel(painter, text, getCenter(points, true), 0.0, style));
+                addBounds(drawLabel(painter, text, getCenter(points, true), viewAngle, style));
                 break;
             }
 
@@ -529,7 +545,7 @@ public:
                 painter.setBrush(isFilled ? QBrush(style.backgroundColor) : QBrush(Qt::NoBrush));
                 painter.drawPolygon(polygon, Qt::OddEvenFill);
                 addBounds(polygon.boundingRect());
-                addBounds(drawLabel(painter, text, getCenter(points, false), 0.0, style));
+                addBounds(drawLabel(painter, text, getCenter(points, false), viewAngle, style));
                 break;
             }
 
@@ -569,7 +585,7 @@ public:
                 const PDFReal bisector = qDegreesToRadians(startAngle + span * 0.5);
                 const PDFReal labelDistance = qMax(radius * 1.6, style.fontSize * 2.0);
                 const QPointF labelPosition = vertex + QPointF(std::cos(bisector), std::sin(bisector)) * labelDistance;
-                addBounds(drawLabel(painter, text, labelPosition, 0.0, style));
+                addBounds(drawLabel(painter, text, labelPosition, viewAngle, style));
                 break;
             }
         }
@@ -992,7 +1008,7 @@ PDFObjectReference PDFMeasureWriter::createAnnotation(PDFDocumentBuilder* builde
     drawingArea = drawingArea.united(polygon.boundingRect());
     PDFContentStreamBuilder contentBuilder(QSizeF(qMax(1.0, drawingArea.right()), qMax(1.0, drawingArea.bottom())), PDFContentStreamBuilder::CoordinateSystem::PDF);
     QPainter* painter = contentBuilder.begin();
-    const QRectF appearanceBox = PDFMeasureWriterHelper::drawAppearance(*painter, kind, *normalizedPoints, text, style);
+    const QRectF appearanceBox = PDFMeasureWriterHelper::drawAppearance(*painter, kind, *normalizedPoints, text, style, PDFMeasureWriterHelper::getViewAngle(builder->getStorage(), page));
     PDFContentStreamBuilder::ContentStream contentStream = contentBuilder.end(painter);
     const PDFObjectReference appearance = builder->createAppearanceStream(contentStream, appearanceBox);
 
