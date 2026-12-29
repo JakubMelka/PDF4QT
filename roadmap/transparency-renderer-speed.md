@@ -655,7 +655,7 @@ Each step ends with passing tests. The old renderer stays in use until step 10.
 | 7 | Images with all their masks, shadings | All content is drawn |
 | 8 | Color spaces of groups, spot inks, overprint, sinks | *Output Preview* and *Ink Coverage* can be compared |
 | 9 | Threads, parts of a page, budget, cancellation, classes of pages and tiles | The final speed and memory |
-| 10 | Switch *Output Preview*, *Ink Coverage*, *Edit Content* and PdfTool `ink-coverage`, with the [corrections of the two print tools](#step-10-corrections-of-output-preview-and-ink-coverage); remove `PDFTransparencyRenderer`; update [arch/](../arch/README.md), the list of modules in [CLAUDE.md](../CLAUDE.md) and [NOTES.txt](../NOTES.txt) | One renderer for the tools |
+| 10 | Switch *Output Preview*, *Ink Coverage*, *Edit Content* and PdfTool `ink-coverage`, with the [corrections of the two print tools](#step-10-corrections-of-output-preview-and-ink-coverage), and [*Soft Proofing*](#step-10-switch-and-corrections-of-soft-proofing); remove `PDFTransparencyRenderer`; update [arch/](../arch/README.md), the list of modules in [CLAUDE.md](../CLAUDE.md) and [NOTES.txt](../NOTES.txt) | One renderer for the tools |
 | 11 | Test of pages and two passes: first export and thumbnails, then the page view and printing | Correct transparency everywhere, simple pages as fast as today |
 
 ### Step 0: Defects in the shared code
@@ -701,6 +701,18 @@ Found by reading the code on 2026-12-29, approved by the owner on the same day. 
 **Design first:** 3 to 11 change the user interface, so the drawings of both tools in Figma are updated and approved by the owner before the work on their user interface starts. The expected values of the tests of the user interface come from them.
 
 Update the help pages of both tools and the texts for the assistants with them.
+
+### Step 10: Switch and corrections of Soft Proofing
+
+Found by reading the code and the sources of Little CMS on 2026-12-29, approved by the owner on the same day. The proof of a finished color is described in [5.11](#511-output-pdfrastersink). A tab with the proof or the gamut check is drawn completely by the new renderer, so the tool does not wait for the two passes of step 11.
+
+1. **The chosen rendering intent decides how the colors reach the press.** Today it is given to `cmsCreateProofingTransformTHR` as `ProofingIntent`, which is the way from the press to the screen; the way to the press uses the intent of the content or of the settings, so *Perceptual* and *Saturation* do not change what replaces a color that cannot be printed. Use the chosen intent for the way to the press; *Auto* keeps the intent of the content. The way to the screen is relative colorimetric, for *Absolute colorimetric* absolute. Test: a profile made by the test whose tables of the intents differ clearly.
+2. **Keep the CMYK values.** DeviceCMYK is read today by the profile of *Color management* and converted to the profile of the proof, so pure black becomes a mixture of inks when the two differ. A new option takes the values of DeviceCMYK as the inks of the press, on by default, because that is what print shops usually do. It concerns only DeviceCMYK, never ICC based colors. The gamut check does not mark such colors, the press can print them. Test: black 100 % stays only black for two different profiles.
+3. **The empty paper is simulated too.** With *Absolute colorimetric* only the painted white has the color of the paper, the empty page stays white. The paper of the proof has the white of the profile also when the setting *isWhitePaperColorTransformed* is off, so the two places look the same. Test: a white rectangle on an empty page is not visible.
+4. **Tests of the colors of the proof.** Only the marking of colors out of the gamut is tested today. Every intent, both ways of DeviceCMYK, a transparent object and an overprint over another ink have expected values computed from the test profile.
+5. **Zoom in the tool**, by the same control and the same tiles as in *Output Preview*.
+
+Update the help page of the tool and the texts for the assistants. The changes of the user interface (the option of 2, the zoom) are drawn in Figma and approved by the owner first, together with the two tools above.
 
 ### If the release cannot wait
 
