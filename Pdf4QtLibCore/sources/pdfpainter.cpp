@@ -251,7 +251,8 @@ PDFPainter::PDFPainter(QPainter* painter,
                        const PDFOptionalContentActivity* optionalContentActivity,
                        const PDFMeshQualitySettings& meshQualitySettings) :
     BaseClass(features, page, document, fontCache, iccProfileCache, cms, optionalContentActivity, pagePointToDevicePointMatrix, meshQualitySettings),
-    m_painter(painter)
+    m_painter(painter),
+    m_clip(painter, features.testFlag(PDFRenderer::Antialiasing))
 {
     Q_ASSERT(painter);
     Q_ASSERT(pagePointToDevicePointMatrix.isInvertible());
@@ -265,8 +266,7 @@ PDFPainter::PDFPainter(QPainter* painter,
         {
             QPainterPath path;
             path.addPolygon(pagePointToDevicePointMatrix.map(cropBox));
-
-            PDFPainterHelper::intersectClip(m_painter, path, features.testFlag(PDFRenderer::Antialiasing));
+            m_clip.intersect(path);
         }
     }
 
@@ -312,13 +312,14 @@ void PDFPainter::performPathPainting(const QPainterPath& path, bool stroke, bool
     }
 
     Q_ASSERT(path.fillRule() == fillRule);
-    PDFPainterHelper::drawPath(m_painter, path, pen, brush, text, 0.0, stroke ? PDFPainterHelper::getPenUnit(getGraphicState()->getLineWidth()) : 1.0);
+    m_clip.drawPath(path, pen, brush, text, 0.0, stroke ? PDFPainterHelper::getPenUnit(getGraphicState()->getLineWidth()) : 1.0);
 }
 
 bool PDFPainter::performTextCharacterDrawing(const PDFRealTextDrawInfo& info)
 {
-    if (!hasFeature(PDFRenderer::RealText))
+    if (!hasFeature(PDFRenderer::RealText) || m_clip.isThin())
     {
+        // The glyphs are drawn as paths under a thin clip
         return false;
     }
 
@@ -381,12 +382,12 @@ bool PDFPainter::performTextCharacterDrawing(const PDFRealTextDrawInfo& info)
 void PDFPainter::performClipping(const QPainterPath& path, Qt::FillRule fillRule)
 {
     Q_ASSERT(path.fillRule() == fillRule);
-    PDFPainterHelper::intersectClip(m_painter, path, hasFeature(PDFRenderer::Antialiasing));
+    m_clip.intersect(path);
 }
 
 void PDFPainter::performClipEverything()
 {
-    m_painter->setClipRect(QRectF(0.0, 0.0, 0.0, 0.0), Qt::IntersectClip);
+    m_clip.hideEverything();
 }
 
 bool PDFPainter::performPatternStencilMaskPainting(const QImage& mask)
@@ -423,13 +424,14 @@ bool PDFPainter::performPatternStencilMaskPainting(const QImage& mask)
         imagePainter.setRenderHints(m_painter->renderHints());
         imagePainter.setWorldTransform(worldTransform);
         PDFTemporaryValueChange painterGuard(&m_painter, &imagePainter);
+        PDFTemporaryValueChange clipGuard(&m_clip, PDFPainterClip(&imagePainter, hasFeature(PDFRenderer::Antialiasing)));
         processStencilMaskPattern();
     }
     applyStencilMask(&image, mask, worldTransform);
 
     PDFPainterStateGuard guard(m_painter);
     m_painter->setWorldTransform(QTransform());
-    m_painter->drawImage(0, 0, image);
+    m_clip.drawPicture([&, this]() { m_painter->drawImage(0, 0, image); });
     return true;
 }
 
@@ -444,7 +446,7 @@ void PDFPainter::performImagePainting(const QImage& image)
     // Only the visible part of an image, which is too large for the paint engine
     QImage adjustedImage = image;
     QTransform unitToUser;
-    if (!PDFPainterHelper::prepareImage(&adjustedImage, &unitToUser, m_painter->deviceTransform(), PDFPainterHelper::getVisibleDeviceArea(m_painter)))
+    if (!PDFPainterHelper::prepareImage(&adjustedImage, &unitToUser, m_painter))
     {
         return;
     }
@@ -485,17 +487,7 @@ void PDFPainter::performImagePainting(const QImage& image)
     // its type (bitonal) for the downscaling
     adjustedImage = PDFPainterHelper::getImageWithAlpha(adjustedImage, getEffectiveFillingAlpha());
 
-    QTransform imageTransform(1.0 / adjustedImage.width(), 0, 0, 1.0 / adjustedImage.height(), 0, 0);
-    QTransform worldTransform = imageTransform * m_painter->worldTransform();
-
-    // Because Qt uses opposite axis direction than PDF, then we must transform the y-axis
-    // to the opposite (so the image is then unchanged)
-    worldTransform.translate(0, adjustedImage.height());
-    worldTransform.scale(1, -1);
-
-    m_painter->setWorldTransform(worldTransform);
-    m_painter->drawImage(0, 0, adjustedImage);
-
+    m_clip.drawImage(adjustedImage);
     m_painter->restore();
 }
 
@@ -508,11 +500,11 @@ void PDFPainter::performMeshPainting(const PDFMesh& mesh)
     {
         PDFMesh convertedMesh = mesh;
         convertedMesh.convertColors(m_colorConvertor);
-        convertedMesh.paint(m_painter, getEffectiveFillingAlpha());
+        convertedMesh.paint(m_painter, getEffectiveFillingAlpha(), m_clip.isThin() ? m_clip.getThinRectangle() : QRectF());
     }
     else
     {
-        mesh.paint(m_painter, getEffectiveFillingAlpha());
+        mesh.paint(m_painter, getEffectiveFillingAlpha(), m_clip.isThin() ? m_clip.getThinRectangle() : QRectF());
     }
 
     m_painter->restore();
@@ -523,6 +515,7 @@ void PDFPainter::performSaveGraphicState(ProcessOrder order)
     if (order == ProcessOrder::AfterOperation)
     {
         m_painter->save();
+        m_clip.save();
     }
 }
 
@@ -531,6 +524,7 @@ void PDFPainter::performRestoreGraphicState(ProcessOrder order)
     if (order == ProcessOrder::BeforeOperation)
     {
         m_painter->restore();
+        m_clip.restore();
     }
 }
 
@@ -767,13 +761,14 @@ void PDFPrecompiledPage::draw(QPainter* painter,
     // Scale of the page in pixels, for the test of the thin areas
     const PDFReal pageScale = PDFDeviceGeometry(pagePointToDevicePointMatrix * painter->deviceTransform()).getMinimumScale();
 
+    PDFPainterClip clip(painter, features.testFlag(PDFRenderer::Antialiasing));
     if (features.testFlag(PDFRenderer::ClipToCropBox))
     {
         if (cropBox.isValid())
         {
             QPainterPath path;
             path.addPolygon(pagePointToDevicePointMatrix.map(cropBox));
-            PDFPainterHelper::intersectClip(painter, path, features.testFlag(PDFRenderer::Antialiasing));
+            clip.intersect(path);
         }
     }
 
@@ -791,7 +786,7 @@ void PDFPrecompiledPage::draw(QPainter* painter,
                 // Set antialiasing
                 const bool antialiasing = (data.isText && features.testFlag(PDFRenderer::TextAntialiasing)) || (!data.isText && features.testFlag(PDFRenderer::Antialiasing));
                 painter->setRenderHint(QPainter::Antialiasing, antialiasing);
-                PDFPainterHelper::drawPath(painter, data.path, data.pen, data.brush, data.isText, data.minimumFillWidth * pageScale);
+                clip.drawPath(data.path, data.pen, data.brush, data.isText, data.minimumFillWidth * pageScale);
                 break;
             }
 
@@ -802,7 +797,7 @@ void PDFPrecompiledPage::draw(QPainter* painter,
                 // Only the visible part of an image, which is too large for the paint engine
                 QImage visibleImage = data.image;
                 QTransform unitToUser;
-                if (!PDFPainterHelper::prepareImage(&visibleImage, &unitToUser, painter->deviceTransform(), PDFPainterHelper::getVisibleDeviceArea(painter)))
+                if (!PDFPainterHelper::prepareImage(&visibleImage, &unitToUser, painter))
                 {
                     break;
                 }
@@ -846,16 +841,7 @@ void PDFPrecompiledPage::draw(QPainter* painter,
                     image = &imageWithAlpha;
                 }
 
-                QTransform imageTransform(1.0 / image->width(), 0, 0, 1.0 / image->height(), 0, 0);
-                QTransform worldTransform = imageTransform * painter->worldTransform();
-
-                // Jakub Melka: Because Qt uses opposite axis direction than PDF, then we must transform the y-axis
-                // to the opposite (so the image is then unchanged)
-                worldTransform.translate(0, image->height());
-                worldTransform.scale(1, -1);
-
-                painter->setWorldTransform(worldTransform);
-                painter->drawImage(0, 0, *image);
+                clip.drawImage(*image);
                 painter->restore();
                 break;
             }
@@ -866,26 +852,28 @@ void PDFPrecompiledPage::draw(QPainter* painter,
 
                 painter->save();
                 painter->setWorldTransform(QTransform(pagePointToDevicePointMatrix));
-                data.mesh.paint(painter, data.alpha);
+                data.mesh.paint(painter, data.alpha, clip.isThin() ? clip.getThinRectangle() : QRectF());
                 painter->restore();
                 break;
             }
 
             case InstructionType::Clip:
             {
-                PDFPainterHelper::intersectClip(painter, m_clips[instruction.dataIndex].clipPath, features.testFlag(PDFRenderer::Antialiasing));
+                clip.intersect(m_clips[instruction.dataIndex].clipPath);
                 break;
             }
 
             case InstructionType::SaveGraphicState:
             {
                 painter->save();
+                clip.save();
                 break;
             }
 
             case InstructionType::RestoreGraphicState:
             {
                 painter->restore();
+                clip.restore();
                 break;
             }
 

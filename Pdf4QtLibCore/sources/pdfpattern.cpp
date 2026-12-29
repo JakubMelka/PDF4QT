@@ -435,11 +435,11 @@ PDFPatternPtr PDFPattern::createPattern(const PDFDictionary* colorSpaceDictionar
                 }
                 if (!boundingBox.isValid())
                 {
-                    throw PDFException(PDFTranslationContext::tr("Invalid tiling pattern - bounding box is invalid.").arg(static_cast<PDFInteger>(paintType)));
+                    throw PDFException(PDFTranslationContext::tr("Invalid tiling pattern - bounding box is invalid."));
                 }
                 if (isZero(xStep) || isZero(yStep))
                 {
-                    throw PDFException(PDFTranslationContext::tr("Invalid tiling pattern - steps are invalid.").arg(static_cast<PDFInteger>(paintType)));
+                    throw PDFException(PDFTranslationContext::tr("Invalid tiling pattern - steps are invalid."));
                 }
 
                 PDFTilingPattern* pattern = new PDFTilingPattern();
@@ -1323,7 +1323,7 @@ PDFShadingGeometry PDFRadialShading::getGeometry() const
     return PDFShadingGeometry::createRadial(m_startPoint, m_r0, m_endPoint, m_r1, m_extendStart, m_extendEnd);
 }
 
-void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
+void PDFMesh::paint(QPainter* painter, PDFReal alpha, const QRectF& deviceClip) const
 {
     if ((m_triangles.empty() && m_gradient.isEmpty() && !hasBackground()) || !painter->isActive())
     {
@@ -1393,6 +1393,10 @@ void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
     // Only the visible part of the mesh is painted: in the device, in the clip, in the area of the mesh and in the
     // bounding path. The size of a vector file doesn't have to be known (it has an empty window).
     std::vector<QRectF> limits;
+    if (deviceClip.isValid())
+    {
+        limits.push_back(deviceClip);
+    }
     if (painter->hasClipping())
     {
         limits.push_back(deviceTransform.mapRect(painter->clipBoundingRect()).adjusted(-1.0, -1.0, 1.0, 1.0));
@@ -1465,7 +1469,22 @@ void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
     const int bandHeight = sliceHeight * qMax(1, bandPixels / width / sliceHeight);
     const QColor opacityColor = QColor::fromRgbF(0.0f, 0.0f, 0.0f, float(qBound(0.0, alpha, 1.0)));
 
-    const bool isMasked = isClipped(m_boundingPath, deviceTransform, visibleRect);
+    // The mask of the picture: the bounding path within the thin clip, so an edge common to both is smoothed only once
+    QPainterPath deviceClipPath;
+    if (deviceClip.isValid())
+    {
+        deviceClipPath.addRect(deviceClip);
+        if (!m_boundingPath.isEmpty())
+        {
+            deviceClipPath = PDFDeviceGeometry::cutArea(m_boundingPath, deviceTransform, deviceClip);
+        }
+    }
+    if (deviceClip.isValid() && deviceClipPath.isEmpty())
+    {
+        return;
+    }
+    const QPainterPath maskPath = deviceClip.isValid() ? deviceTransform.inverted().map(deviceClipPath) : m_boundingPath;
+    const bool isMasked = isClipped(maskPath, deviceTransform, visibleRect);
     const bool isShadingMasked = isClipped(m_shadingPath, deviceTransform, visibleRect);
 
     // Triangles of each slice
@@ -1570,7 +1589,7 @@ void PDFMesh::paint(QPainter* painter, PDFReal alpha) const
 
         if (isMasked)
         {
-            if (!clipPicture(picture, m_boundingPath, meshToBand, opacityColor))
+            if (!clipPicture(picture, maskPath, meshToBand, opacityColor))
             {
                 return;
             }

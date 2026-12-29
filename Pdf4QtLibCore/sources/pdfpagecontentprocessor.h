@@ -39,6 +39,7 @@
 #include <QSharedPointer>
 
 #include <map>
+#include <memory>
 #include <optional>
 #include <stack>
 #include <tuple>
@@ -113,6 +114,9 @@ struct PDFOverprintMode
         return !(*this == other);
     }
 };
+
+struct PDFPatternSource;
+using PDFPatternSourcePointer = std::shared_ptr<const PDFPatternSource>;
 
 /// Represents graphic state of the PDF (holding current graphic state parameters).
 /// Please see PDF Reference 1.7, Chapter 4.3 "Graphic State"
@@ -315,6 +319,14 @@ public:
     PDFObjectReference getFillPatternReference() const { return m_fillPatternReference; }
     void setFillPatternReference(PDFObjectReference reference) { m_fillPatternReference = reference; }
 
+    /// Place, where the pattern has become the stroking color. It has a meaning only for a pattern color space.
+    const PDFPatternSourcePointer& getStrokePatternSource() const { return m_strokePatternSource; }
+    void setStrokePatternSource(PDFPatternSourcePointer source) { m_strokePatternSource = std::move(source); }
+
+    /// Place, where the pattern has become the filling color, see getStrokePatternSource
+    const PDFPatternSourcePointer& getFillPatternSource() const { return m_fillPatternSource; }
+    void setFillPatternSource(PDFPatternSourcePointer source) { m_fillPatternSource = std::move(source); }
+
     BlackPointCompensationMode getBlackPointCompensationMode() const;
     void setBlackPointCompensationMode(BlackPointCompensationMode blackPointCompensationMode);
 
@@ -373,6 +385,8 @@ private:
     std::optional<QRectF> m_clippingArea;
     PDFObjectReference m_strokePatternReference;
     PDFObjectReference m_fillPatternReference;
+    PDFPatternSourcePointer m_strokePatternSource;
+    PDFPatternSourcePointer m_fillPatternSource;
     BlackPointCompensationMode m_blackPointCompensationMode;
     PDFObject m_blackGenerationFunction;
     PDFObject m_undercolorRemovalFunction;
@@ -400,6 +414,14 @@ struct PDFRealTextDrawInfo
     /// Transforms glyph/text space to user space (i.e. adjustMatrix * textMatrix),
     /// current transformation matrix (CTM) is not included.
     QTransform textRenderingMatrix;
+};
+
+/// Content stream, in which a pattern has become the current color. The space of the pattern and the graphic state of its cells belong to
+/// it (ISO 32000-2, 8.7.2, 8.7.3.1), whatever content inherits the color.
+struct PDFPatternSource
+{
+    QTransform baseMatrix;                      ///< Default space of the content to the device
+    PDFPageContentProcessorState initialState;  ///< Graphic state of the beginning of the content
 };
 
 /// Process the contents of the page.
@@ -1094,8 +1116,13 @@ protected:
     /// Returns page point to device point matrix
     const QTransform& getPagePointToDevicePointMatrix() const { return m_pagePointToDevicePointMatrix; }
 
-    /// Returns base matrix for patterns
+    /// Returns base matrix for patterns of the content being processed: its default space to the device
     const QTransform& getPatternBaseMatrix() const { return m_patternBaseMatrix; }
+
+    /// Returns base matrix for the pattern, which is the current color. A form inherits the color, but the pattern stays in the space
+    /// of the content, in which it was set (8.7.2).
+    /// \param stroke Pattern of the stroking color
+    QTransform getCurrentPatternBaseMatrix(bool stroke) const;
 
     /// Returns current world matrix (translating actual point to the device point)
     QTransform getCurrentWorldMatrix() const { return getGraphicState()->getCurrentTransformationMatrix() * m_pagePointToDevicePointMatrix; }

@@ -27,6 +27,7 @@
 #include "pdfpattern.h"
 #include "pdfrenderer.h"
 #include "pdfpagecontentprocessor.h"
+#include "pdfpainterutils.h"
 #include "pdftextlayout.h"
 #include "pdfcolorconvertor.h"
 #include "pdfsnapper.h"
@@ -177,6 +178,7 @@ protected:
 
 private:
     QPainter* m_painter;
+    PDFPainterClip m_clip;
     PDFColorConvertor m_colorConvertor;
 };
 

@@ -2355,7 +2355,7 @@ bool PDFTransparencyRenderer::performPathPaintingUsingShading(const QPainterPath
         return true;
     }
 
-    std::unique_ptr<PDFShadingSampler> sampler(shadingPattern->createSampler(getPatternBaseMatrix()));
+    std::unique_ptr<PDFShadingSampler> sampler(shadingPattern->createSampler(getCurrentPatternBaseMatrix(stroke)));
     if (!sampler)
     {
         // Can't create sampler - this is error

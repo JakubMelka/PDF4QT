@@ -106,7 +106,8 @@ public:
     /// computed in more threads, if PDFExecutionPolicy allows it for the content of a page.
     /// \param painter Painter, onto which is mesh drawn
     /// \param alpha Opacity factor
-    void paint(QPainter* painter, PDFReal alpha) const;
+    /// \param deviceClip Thin rectangle in the device, by which the mesh is clipped exactly (PDFPainterClip), an invalid one = no clip
+    void paint(QPainter* painter, PDFReal alpha, const QRectF& deviceClip = QRectF()) const;
 
     /// Paints the background path and each triangle of the mesh (a gradient is divided into triangles) as a separate
     /// opaque shape. It is intended for paint devices, which collect the shapes, not for

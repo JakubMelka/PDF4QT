@@ -1521,6 +1521,12 @@ void PDFPageContentProcessor::processPathPainting(const QPainterPath& path, bool
     performFinishPathPainting();
 }
 
+QTransform PDFPageContentProcessor::getCurrentPatternBaseMatrix(bool stroke) const
+{
+    const PDFPatternSourcePointer& source = stroke ? m_graphicState.getStrokePatternSource() : m_graphicState.getFillPatternSource();
+    return source ? source->baseMatrix : getPatternBaseMatrix();
+}
+
 void PDFPageContentProcessor::processPatternPainting(const PDFPatternColorSpace* patternColorSpace, const QPainterPath& path, bool stroke, bool isWidened)
 {
     const PDFPattern* pattern = patternColorSpace->getPattern();
@@ -1572,7 +1578,7 @@ void PDFPageContentProcessor::processPatternPainting(const PDFPatternColorSpace*
                 // We must create a mesh and then draw pattern
                 PDFMeshQualitySettings settings = m_meshQualitySettings;
                 settings.deviceSpaceMeshingArea = getPageBoundingRectDeviceSpace();
-                settings.userSpaceToDeviceSpaceMatrix = getPatternBaseMatrix();
+                settings.userSpaceToDeviceSpaceMatrix = getCurrentPatternBaseMatrix(stroke);
                 settings.initResolution();
 
                 if (!performPathPaintingUsingShading(paintedPath, stroke, !stroke, shadingPattern) && !isNoneColorSpace(shadingPattern->getColorSpace()))
@@ -1764,7 +1770,8 @@ void PDFPageContentProcessor::processTillingPatternPainting(const PDFTilingPatte
     Q_ASSERT(m_pagePointToDevicePointMatrix.isInvertible());
 
     // Initialize rendering matrix
-    QTransform patternMatrix = tilingPattern->getMatrix() * getPatternBaseMatrix();
+    const PDFPatternSourcePointer source = stroke ? m_graphicState.getStrokePatternSource() : m_graphicState.getFillPatternSource();
+    QTransform patternMatrix = tilingPattern->getMatrix() * getCurrentPatternBaseMatrix(stroke);
     QTransform matrix = patternMatrix * m_pagePointToDevicePointMatrix.inverted();
     bool isPatternSpaceValid = false;
     const QTransform pagePointToPatternMatrix = matrix.inverted(&isPatternSpaceValid);
@@ -1780,7 +1787,10 @@ void PDFPageContentProcessor::processTillingPatternPainting(const PDFTilingPatte
     const QRectF visibleArea = getVisibleArea();
     const std::optional<QRectF> clippingArea = m_graphicState.getClippingArea();
 
-    setTilingCellState(tilingPattern, m_contentInitialState, matrix, clippingArea, uncoloredPatternColorSpace, uncoloredPatternColor);
+    setTilingCellState(tilingPattern, source ? source->initialState : m_contentInitialState, matrix, clippingArea, uncoloredPatternColorSpace, uncoloredPatternColor);
+
+    // The cell is not a part of the glyph of a Type 3 font, which is painted by the pattern, so it sets its own colors also for the operator d1
+    PDFTemporaryValueChange<bool> uncoloredGlyphGuard(&m_isType3GlyphUncolored, false);
 
     // Mark uncolored flag, if we drawing uncolored color pattern
     PDFUncoloredTilingPatternGuard guard2(this, tilingPattern->getPaintingType() == PDFTilingPattern::PaintType::Uncolored);
@@ -3511,6 +3521,7 @@ void PDFPageContentProcessor::operatorColorSetStrokingColorN()
                 PDFPatternPtr pattern = PDFPattern::createPattern(m_colorSpaceDictionary, m_document, m_iccProfileCache, m_patternDictionary->get(name.name), m_CMS, m_graphicState.getRenderingIntent(), this);
                 const PDFObject& patternObject = m_patternDictionary->get(name.name);
                 m_graphicState.setStrokePatternReference(patternObject.isReference() ? patternObject.getReference() : PDFObjectReference());
+                m_graphicState.setStrokePatternSource(std::make_shared<const PDFPatternSource>(PDFPatternSource{ getPatternBaseMatrix(), getContentInitialState() }));
                 m_graphicState.setStrokeColorSpace(PDFColorSpacePointer(new PDFPatternColorSpace(qMove(pattern), qMove(uncoloredColorSpace), qMove(uncoloredPatternColor))));
                 updateGraphicState();
                 return;
@@ -3591,6 +3602,7 @@ void PDFPageContentProcessor::operatorColorSetFillingColorN()
                 PDFPatternPtr pattern = PDFPattern::createPattern(m_colorSpaceDictionary, m_document, m_iccProfileCache, m_patternDictionary->get(name.name), m_CMS, m_graphicState.getRenderingIntent(), this);
                 const PDFObject& patternObject = m_patternDictionary->get(name.name);
                 m_graphicState.setFillPatternReference(patternObject.isReference() ? patternObject.getReference() : PDFObjectReference());
+                m_graphicState.setFillPatternSource(std::make_shared<const PDFPatternSource>(PDFPatternSource{ getPatternBaseMatrix(), getContentInitialState() }));
                 m_graphicState.setFillColorSpace(QSharedPointer<PDFAbstractColorSpace>(new PDFPatternColorSpace(qMove(pattern), qMove(uncoloredColorSpace), qMove(uncoloredPatternColor))));
                 updateGraphicState();
                 return;
@@ -5032,6 +5044,8 @@ void PDFPageContentProcessorState::setState(const PDFPageContentProcessorState& 
     setClippingArea(state.getClippingArea());
     setStrokePatternReference(state.getStrokePatternReference());
     setFillPatternReference(state.getFillPatternReference());
+    setStrokePatternSource(state.getStrokePatternSource());
+    setFillPatternSource(state.getFillPatternSource());
     setBlackPointCompensationMode(state.getBlackPointCompensationMode());
     setBlackGenerationFunction(state.getBlackGenerationFunction());
     setUndercolorRemovalFunction(state.getUndercolorRemovalFunction());
