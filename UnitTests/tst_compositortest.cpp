@@ -28,6 +28,7 @@
 
 #include <QtTest>
 
+#include "pdfgraphicskernelmemory.h"
 #include "pdfrasterdrawlist.h"
 #include "pdfrastersink.h"
 #include "pdftilerenderer.h"
@@ -56,6 +57,8 @@ private slots:
     void backdropIsReadOnlyWhenNeeded_data();
     void backdropIsReadOnlyWhenNeeded();
     void shapeIsComputedOnlyWhenNeeded();
+    void groupsInsideOfTile_data();
+    void groupsInsideOfTile();
 
 private:
     using Node = RasterTestTreeNode;
@@ -343,6 +346,22 @@ void CompositorTest::shortcuts_data()
     QTest::newRow("B, only the stroke is in the picture") << Node::fillStroke(QRectF(-4, 0, 3, 6), 4.0, red(), blue()).withAlpha(0.5).withMode(Mode::Screen).withClip(QRectF(0, 0, 0.5, 6)) << 1 << 1;
     QTest::newRow("B, only the fill is in the picture") << Node::fillStroke(QRectF(-10, -10, 40, 40), 4.0, red(), blue()).withAlpha(0.5).withMode(Mode::Screen).withClip(cut) << 1 << 1;
     QTest::newRow("B, overprint, Screen") << overprint.withMode(Mode::Screen) << 2 << 3;
+    Node strokeOverprint = overprint.withMode(Mode::Screen);
+    strokeOverprint.isFillOverprint = false;
+    QTest::newRow("B, overprint, Screen, mask") << overprint.withMode(Mode::Screen).withMask() << 2 << 3;
+    QTest::newRow("B, overprint of the stroke, Screen") << strokeOverprint << 1 << 1;
+    Node overprintedText = Node::text({ left, right }, red());
+    overprintedText.type = Node::Type::TextFillStroke;
+    overprintedText.strokeColor = blue();
+    overprintedText = overprintedText.withAlpha(0.5).withMode(Mode::Screen);
+    QTest::newRow("text, fill and stroke, Screen") << overprintedText << 1 << 1;
+    Node textOfTwoAlphas = overprintedText;
+    textOfTwoAlphas.strokeAlpha = 0.3;
+    QTest::newRow("text, fill and stroke, alphas") << textOfTwoAlphas << 1 << 1;
+    QTest::newRow("text, fill and stroke, overprint, Normal") << overprintedText.withMode(Mode::Normal).withOverprint() << 1 << 1;
+    QTest::newRow("text, fill and stroke, overprint, Screen") << overprintedText.withOverprint() << 4 << 7;
+    overprintedText.rects = { left };
+    QTest::newRow("one glyph, fill and stroke, overprint, Screen") << overprintedText.withOverprint() << 2 << 3;
 
     // Groups that have no effect
     QTest::newRow("non-isolated, Multiply") << Node::group(false, false, { opaque1, multiply }) << 1 << 2;
@@ -358,6 +377,25 @@ void CompositorTest::shortcuts_data()
     QTest::newRow("knockout, opacity of the source by AIS") << Node::group(false, true, { opaque1, opaque2.withAlpha(0.5, true).withSource(false, true) }) << 1 << 2;
     QTest::newRow("knockout, alpha of the source with AIS") << Node::group(false, true, { opaque1, opaque2.withAlpha(0.5, true).withSource(false, false, true) }) << 2 << 3;
     QTest::newRow("knockout, shape of the source") << Node::group(false, true, { opaque1, opaque2.withSource(true, false) }) << 1 << 2;
+    Node halfStroke = both;
+    halfStroke.strokeAlpha = 0.5;
+    Node halfFill = both;
+    halfFill.fillAlpha = 0.5;
+    Node otherAlpha = Node::text({ left }, red());
+    otherAlpha.strokeAlpha = 0.5;
+    QTest::newRow("knockout, alpha of the stroke of a filled text") << Node::group(false, true, { otherAlpha, opaque2 }) << 1 << 2;
+    QTest::newRow("knockout, B") << Node::group(false, true, { opaque1, both }) << 1 << 2;
+    QTest::newRow("knockout, B, alpha of the stroke") << Node::group(false, true, { opaque1, halfStroke }) << 2 << 3;
+    QTest::newRow("knockout, B, alpha of the fill") << Node::group(false, true, { opaque1, halfFill }) << 2 << 3;
+    const Node cutGroup = Node::group(false, false, { opaque1, opaque2 }).withClip(cut);
+    QTest::newRow("knockout, opaque group") << Node::group(false, true, { opaque1, cutGroup }) << 2 << 4;
+    QTest::newRow("knockout, group with an alpha") << Node::group(false, true, { opaque1, cutGroup.withAlpha(0.5) }) << 3 << 5;
+    QTest::newRow("knockout, group with an alpha by AIS") << Node::group(false, true, { opaque1, cutGroup.withAlpha(0.5, true) }) << 2 << 4;
+    QTest::newRow("knockout, group with a mask") << Node::group(false, true, { opaque1, cutGroup.withMask() }) << 3 << 5;
+    QTest::newRow("knockout, group with a mask by AIS") << Node::group(false, true, { opaque1, cutGroup.withAlpha(1.0, true).withMask() }) << 2 << 4;
+    QTest::newRow("knockout, group with an alpha inside") << Node::group(false, true, { opaque1, Node::group(false, false, { opaque1, half2 }).withClip(cut) }) << 3 << 5;
+    QTest::newRow("knockout, group with Multiply inside") << Node::group(false, true, { opaque1, Node::group(false, false, { opaque1, multiply }).withClip(cut) }) << 3 << 5;
+    QTest::newRow("knockout, isolated group with Multiply inside") << Node::group(false, true, { opaque1, Node::group(true, false, { opaque1, multiply }) }) << 2 << 4;
     QTest::newRow("mask of the group") << Node::group(false, false, { half1, half2 }).withMask() << 2 << 3;
     QTest::newRow("knockout, alphas") << Node::group(false, true, { half1, half2 }) << 2 << 3;
     QTest::newRow("knockout, Multiply") << Node::group(false, true, { opaque1, multiply }) << 2 << 3;
@@ -378,6 +416,25 @@ void CompositorTest::shortcuts_data()
     QTest::newRow("single, Multiply") << Node::group(true, false, { multiply }).withAlpha(0.5) << 2 << 2;
     QTest::newRow("single, other space") << Node::group(true, false, { half1 }).withAlpha(0.5).withSpace(RasterColorSpace::Model::Gray) << 2 << 2;
     QTest::newRow("single, two clips") << Node::group(true, false, { both.withClip(cut) }).withAlpha(0.5).withClip(QRectF(1.5, 0, 9, 6)) << 1 << 1;
+    const Node twoClips = Node::group(true, false, { both.withAlpha(0.6).withClip(cut) }).withAlpha(0.5).withClip(QRectF(1.5, 0, 9, 6));
+    QTest::newRow("single, three clips") << Node::group(true, false, { twoClips }).withAlpha(0.5).withClip(QRectF(0, 0, 7.5, 6)) << 2 << 2;
+    QTest::newRow("single, clip of the group, AIS of the element") << Node::group(true, false, { opaque1.withAlpha(0.5, true) }).withClip(cut) << 1 << 1;
+    QTest::newRow("single, clip of the group, text with AIS") << Node::group(true, false, { Node::text({ left, right }, red()).withAlpha(0.5, true) }).withClip(cut) << 1 << 1;
+    Node stroke = half1;
+    stroke.type = Node::Type::Stroke;
+    QTest::newRow("single, stroke, Multiply") << Node::group(true, false, { stroke }).withMode(Mode::Multiply) << 1 << 1;
+    Node otherStroke = opaque1.withAlpha(1.0, true);
+    otherStroke.strokeAlpha = 0.5;
+    QTest::newRow("single, alpha of the stroke of a filled path") << Node::group(true, false, { otherStroke }).withAlpha(0.5) << 1 << 1;
+    Node shapeStroke = halfStroke;
+    shapeStroke.isAlphaShape = true;
+    Node shapeFill = halfFill;
+    shapeFill.isAlphaShape = true;
+    Node otherText = Node::text({ left }, red()).withAlpha(1.0, true);
+    otherText.strokeAlpha = 0.5;
+    QTest::newRow("single, alpha of the stroke of a filled text") << Node::group(true, false, { otherText }).withAlpha(0.5) << 1 << 1;
+    QTest::newRow("single, B, alpha of the stroke by AIS") << Node::group(true, false, { shapeStroke }).withAlpha(0.5) << 2 << 2;
+    QTest::newRow("single, B, alpha of the fill by AIS") << Node::group(true, false, { shapeFill }).withAlpha(0.5) << 2 << 2;
     QTest::newRow("single, B, alpha") << Node::group(true, false, { both.withAlpha(0.6) }).withAlpha(0.5) << 1 << 1;
     QTest::newRow("single, B, AIS") << Node::group(true, false, { both.withAlpha(0.6, true) }).withAlpha(0.5, true) << 2 << 2;
     QTest::newRow("single, B, Multiply") << Node::group(true, false, { both.withAlpha(0.6) }).withMode(Mode::Multiply) << 2 << 2;
@@ -391,6 +448,11 @@ void CompositorTest::shortcuts_data()
     QTest::newRow("single, opacity of the source, one AIS") << Node::group(true, false, { opaque1.withSource(false, true) }).withAlpha(0.5, true) << 2 << 2;
     QTest::newRow("single, alpha of the source, one AIS") << Node::group(true, false, { opaque1.withSource(true, false, true) }).withAlpha(0.5, true) << 1 << 1;
     QTest::newRow("single, source, one AIS") << Node::group(true, false, { opaque1.withSource(true, false) }).withAlpha(0.5, true) << 1 << 1;
+    const Node multiplied = Node::group(true, false, { opaque1, multiply });
+    QTest::newRow("single, group with an alpha by AIS") << Node::group(true, false, { multiplied.withAlpha(0.5, true) }).withAlpha(0.5) << 3 << 4;
+    QTest::newRow("single, group with the alpha 1 and AIS") << Node::group(true, false, { multiplied.withAlpha(1.0, true) }).withAlpha(0.5) << 2 << 3;
+    QTest::newRow("single, isolated group in a non-isolated one") << Node::group(false, false, { multiplied.withAlpha(0.5) }).withAlpha(0.5) << 2 << 3;
+    QTest::newRow("single, non-isolated group in a non-isolated one") << Node::group(false, false, { Node::group(false, false, { opaque1.withAlpha(0.5), multiply }).withAlpha(0.5) }).withAlpha(0.5) << 2 << 3;
     QTest::newRow("single, group") << Node::group(true, false, { Node::group(false, false, { opaque1, multiply }).withAlpha(0.5) }).withAlpha(0.5).withMode(Mode::Screen) << 2 << 3;
 }
 
@@ -408,12 +470,17 @@ void CompositorTest::shortcuts()
     QCOMPARE(drawList.getGroupCount(), groupCount);
     QCOMPARE(drawList.getElementCount(), elementCount + 1);
 
-    // The same picture with and without the shortcuts
-    QString failure = tree.check(settings, TOLERANCE);
-    QVERIFY2(failure.isEmpty(), qPrintable(failure));
-    settings.shortcuts = Settings::NoShortcut;
-    failure = tree.check(settings, TOLERANCE);
-    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    // The same picture with and without the shortcuts, also in a knockout page, where the shape matters
+    for (const bool isPageKnockout : { false, true })
+    {
+        tree.isPageKnockout = isPageKnockout;
+        for (const Settings::Shortcuts shortcuts : { Settings::Shortcuts(Settings::AllShortcuts), Settings::Shortcuts(Settings::NoShortcut), Settings::Shortcuts(Settings::SingleElement) })
+        {
+            settings.shortcuts = shortcuts;
+            const QString failure = tree.check(settings, TOLERANCE);
+            QVERIFY2(failure.isEmpty(), qPrintable(failure));
+        }
+    }
 }
 
 void CompositorTest::backdropIsReadOnlyWhenNeeded_data()
@@ -426,6 +493,13 @@ void CompositorTest::backdropIsReadOnlyWhenNeeded_data()
     QTest::newRow("Normal") << Node::group(false, false, { normal, normal }).withAlpha(0.5) << false;
     QTest::newRow("Multiply") << Node::group(false, false, { normal, multiply }).withAlpha(0.5) << true;
     QTest::newRow("isolated, Multiply") << Node::group(true, false, { normal, multiply }).withAlpha(0.5) << false;
+    // The only element cannot replace its group, but its mode is Normal
+    const Node opaque = Node::fill(QRectF(0, 0, 10, 6), red());
+    const Node both = Node::fillStroke(QRectF(1, 1, 8, 4), 1.0, red(), blue());
+    QTest::newRow("single, one AIS") << Node::group(false, false, { opaque.withAlpha(0.5, true) }).withAlpha(0.5) << false;
+    QTest::newRow("single, two masks") << Node::group(false, false, { opaque.withMask() }).withMask() << false;
+    QTest::newRow("single, B, Multiply") << Node::group(false, false, { both }).withMode(Mode::Multiply) << false;
+    QTest::newRow("single, B, AIS") << Node::group(false, false, { both }).withAlpha(0.5, true) << false;
     QTest::newRow("Multiply in a nested group") << Node::group(false, false, { normal, Node::group(false, true, { normal, multiply }) }).withAlpha(0.5) << true;
     QTest::newRow("Multiply in a nested isolated group") << Node::group(false, false, { normal, Node::group(true, true, { normal, Node::group(false, false, { normal, multiply }).withAlpha(0.3) }) }).withAlpha(0.5) << false;
 }
@@ -441,6 +515,12 @@ void CompositorTest::backdropIsReadOnlyWhenNeeded()
     QCOMPARE(drawList.getGroup(drawList.getElement(1).group).isBackdropUsed, isUsed);
     const QString failure = tree.check(tree.createSettings(), TOLERANCE);
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
+
+    // Without the shortcut every non-isolated group reads it
+    Settings settings = tree.createSettings();
+    settings.shortcuts.setFlag(Settings::IsolateNormal, false);
+    const pdf::PDFRasterDrawList fullList(tree.createScene(), settings);
+    QCOMPARE(fullList.getGroup(fullList.getElement(1).group).isBackdropUsed, !node.isIsolated);
 }
 
 void CompositorTest::shapeIsComputedOnlyWhenNeeded()
@@ -463,6 +543,85 @@ void CompositorTest::shapeIsComputedOnlyWhenNeeded()
     QCOMPARE(isShapeUsed, (std::vector<bool>{ false, false, false, true, true }));
     const QString failure = tree.check(tree.createSettings(), TOLERANCE);
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
+}
+
+void CompositorTest::groupsInsideOfTile_data()
+{
+    QTest::addColumn<QList<RasterTestTreeNode>>("nodes");
+    QTest::addColumn<int>("space");
+
+    // Each object covers another part of the picture, all of them begin inside of the tile and of a pixel
+    const Node background = Node::fill(QRectF(3, 2, 34.5, 12), green(), Mode::Normal, 0.8);
+    const Node first = Node::fill(QRectF(18.5, 5.25, 20, 9), red(), Mode::Normal, 0.6);
+    const Node second = Node::fill(QRectF(21.25, 3.5, 12, 11), blue(), Mode::Multiply, 0.7);
+    const Node third = Node::fill(QRectF(25.5, 7, 14, 6.5), RasterSourceColor::rgb(0.9, 0.8, 0.1), Mode::Color, 0.5);
+    const Node source = Node::fill(QRectF(20.5, 4.5, 17, 9), red(), Mode::Screen, 0.9).withSource(true, true, true);
+    Node both = Node::fillStroke(QRectF(22.5, 6.5, 12, 6), 3.0, red(), blue()).withAlpha(0.7);
+    both.strokeAlpha = 0.4;
+    Node bothBySource = both.withSource(true, true, true);
+    bothBySource.isStrokeSource = false;
+    const Node inner = Node::group(false, false, { second, third }).withAlpha(0.8);
+    const Node middle = Node::group(false, false, { first, second, inner }).withAlpha(0.6);
+    const QRectF glyph(-2.5, 6, 1, 4);
+    Node text = Node::text({ glyph, QRectF(19.5, 5, 6, 7), QRectF(23.25, 4, 7, 7) }, red()).withAlpha(0.6);
+    text.type = Node::Type::TextFillStroke;
+    text.strokeColor = blue();
+    text.lineWidth = 6.0;
+    for (int space = 0; space < 3; ++space)
+    {
+        const auto add = [space](const char* name, const QList<Node>& nodes)
+        {
+            static const char* const spaces[] = { "gray", "RGB", "CMYK" };
+            QTest::addRow("%s, %s", name, spaces[space]) << nodes << space;
+        };
+        add("three non-isolated groups", { background, Node::group(false, false, { third, middle, second }).withAlpha(0.9) });
+        add("groups before any painting", { Node::group(false, false, { middle, first }).withAlpha(0.9), background });
+        add("knockout in a non-isolated group", { background, Node::group(false, false, { first, Node::group(false, true, { second, third, first }).withAlpha(0.7) }).withAlpha(0.9) });
+        add("non-isolated in a knockout group", { background, Node::group(false, false, { first, Node::group(false, true, { third, inner, second }).withAlpha(0.7) }).withAlpha(0.9) });
+        add("modes of groups", { background, Node::group(true, false, { first, second }).withMode(Mode::Multiply).withAlpha(0.7), Node::group(true, false, { second, first }).withMode(Mode::Luminosity) });
+        add("converted groups", { background, Node::group(true, false, { first, second }).withSpace(RasterColorSpace::Model((space + 1) % 3)).withAlpha(0.7), Node::group(true, true, { third, first }).withSpace(RasterColorSpace::Model((space + 2) % 3)).withMode(Mode::Multiply) });
+        add("sources", { background, source, source.withMode(Mode::Hue).withAlpha(0.8, true), source.withMode(Mode::Normal) });
+        add("text", { text, background, text.withMode(Mode::Overlay), text.withMode(Mode::Saturation) });
+        for (const Mode mode : { Mode::Normal, Mode::Multiply, Mode::Hue, Mode::Luminosity })
+        {
+            add(("B, " + RasterReferenceBlend::getName(mode)).constData(), { background, both.withMode(mode) });
+            add(("B by a source, " + RasterReferenceBlend::getName(mode)).constData(), { background, bothBySource.withMode(mode), both.withSource(false, true).withMode(mode) });
+        }
+    }
+
+    // The planes of a component that nobody has painted
+    const Node cyan = Node::fill(QRectF(3, 2, 34.5, 12), RasterSourceColor::cmyk(0.7, 0, 0, 0));
+    const Node magenta = Node::fill(QRectF(18.5, 5.25, 20, 9), RasterSourceColor::cmyk(0, 0.8, 0, 0), Mode::Normal, 0.6);
+    QTest::newRow("unpainted components") << QList<Node>{ cyan, Node::group(true, false, { magenta, magenta }).withMode(Mode::Multiply), Node::group(true, false, { magenta, magenta }).withMode(Mode::Hue), Node::group(false, false, { magenta, magenta.withMode(Mode::Multiply) }).withAlpha(0.5) } << 2;
+}
+
+void CompositorTest::groupsInsideOfTile()
+{
+    QFETCH(QList<RasterTestTreeNode>, nodes);
+    QFETCH(int, space);
+
+    // Before the drawing, the memory of the renderer is full of a wrong number, so everything has to be initialized
+    RasterTestTree tree;
+    tree.pageSpace = RasterColorSpace::Model(space);
+    tree.size = QSize(48, 18);
+    tree.children = std::vector<Node>(nodes.cbegin(), nodes.cend());
+    const pdf::PDFRasterScene scene = tree.createScene();
+    for (const Settings::Shortcuts shortcuts : { Settings::Shortcuts(Settings::AllShortcuts), Settings::Shortcuts(Settings::NoShortcut) })
+    {
+        Settings settings = tree.createSettings();
+        settings.shortcuts = shortcuts;
+        const pdf::PDFRasterDrawList drawList(scene, settings);
+        pdf::PDFRasterFloatSink sink(drawList);
+        pdf::PDFTileRenderer renderer(drawList, sink);
+        pdf::PDFGraphicsKernelMemory& memory = renderer.getMemory();
+        const pdf::PDFGraphicsKernelMemory::Mark mark = memory.getMark();
+        const pdf::PDFGraphicsKernelMemory::Mark count = (memory.getSize() - mark) / sizeof(float);
+        std::fill_n(memory.takeFloats(count), size_t(count), 0.3f);
+        memory.release(mark);
+        QVERIFY(renderer.drawTile(0));
+        const QString failure = tree.compare(RasterTestTree::Image{ sink.getChannelCount(), sink.getValues(), drawList.getErrors() }, TOLERANCE);
+        QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    }
 }
 
 QTEST_MAIN(CompositorTest)

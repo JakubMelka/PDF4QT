@@ -174,13 +174,11 @@ bool PDFTileRenderer::drawTile(int tile)
 
     m_tile = tile;
     m_tileRect = m_drawList.getTileRect(tile);
-    m_elements.clear();
     for (CachedPlanes* planes : { &m_clips, &m_masks })
     {
         for (CachedPlane& plane : *planes)
         {
             plane.index = -1;
-            plane.lastUse = 0;
         }
     }
 
@@ -713,6 +711,7 @@ void PDFTileRenderer::drawSingle(Buffers& buffers, const PDFRasterDrawElement& e
         float* glyphPlane = takePlane();
         clearRegion(unitedShape, region);
         clearRegion(unitedAlpha, region);
+        bool isVisible = false;
         for (int i = element.firstPart; i < element.firstPart + element.partCount; ++i)
         {
             const PDFRasterDrawPart& part = m_drawList.getPart(i);
@@ -731,6 +730,11 @@ void PDFTileRenderer::drawSingle(Buffers& buffers, const PDFRasterDrawElement& e
                 m_kernel.uniteWith(unitedShape + offset, glyph.shape, glyphRegion.count);
                 m_kernel.accumulatePremultiplied(unitedAlpha + offset, glyph.shape, glyph.alpha, glyphRegion.count);
             }
+            isVisible = true;
+        }
+        if (!isVisible)
+        {
+            return;
         }
         coverage = unitedShape;
     }
@@ -770,6 +774,7 @@ void PDFTileRenderer::drawFillStroke(Buffers& buffers, const PDFRasterDrawElemen
     clearRegion(fillWeights, region);
     clearRegion(strokeWeights, region);
     clearRegion(shapes, region);
+    bool isVisible = false;
     for (int i = element.firstPart; i < element.firstPart + element.partCount; ++i)
     {
         const PDFRasterDrawPart& part = m_drawList.getPart(i);
@@ -804,6 +809,11 @@ void PDFTileRenderer::drawFillStroke(Buffers& buffers, const PDFRasterDrawElemen
             m_kernel.accumulatePremultiplied(strokeWeights + offset, unitedShape, stroke.alpha, partRegion.count);
             m_kernel.uniteWith(shapes + offset, unitedShape, partRegion.count);
         }
+        isVisible = true;
+    }
+    if (!isVisible)
+    {
+        return;
     }
 
     std::array<Layer, 2> layers = { getLayer(fillSource), getLayer(strokeSource) };

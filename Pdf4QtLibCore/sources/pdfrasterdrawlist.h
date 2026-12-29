@@ -93,7 +93,7 @@ public:
     void convert(const float* const* colors, const float* alpha, float* const* target, int rowLength, int count, int rowCount, PDFGraphicsKernelMemory& memory) const;
 
     /// Size of the working memory of \p convert in bytes for \p count rows of \p count pixels at most
-    static qint64 getMemorySize(int count);
+    qint64 getMemorySize(int count) const;
 
     /// Converts one color as PDF writes it: gray to CMYK is K = 1 - gray (10.4.2.3), the others are done by the color management
     /// \returns false, if it is not possible
