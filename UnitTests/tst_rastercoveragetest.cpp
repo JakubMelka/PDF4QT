@@ -895,14 +895,14 @@ void RasterCoverageTest::crowdedCellByLines()
         // One or both sets of stripes cover a half of the pixel each
         QVERIFY(std::abs(expected - (pixel.x() < 20 ? 0.5 : 0.75)) < 0.01);
     }
-    // There are 8 lines for 2602 edges. Each horizontal edge moves the mean by at most a half of the distance of the lines, and the upper and lower sides of
-    // the stripes compensate each other, so the error is under that of one edge.
+    // About 1450 edges are in a row, so it has 16 lines. Each horizontal edge moves the mean by at most a half of the distance of the lines, and the upper and
+    // lower sides of the stripes compensate each other, so the error is under that of one edge.
     qInfo() << "Largest error" << largestError << "mean" << errorSum / 7.0;
-    QVERIFY(largestError < 0.5 / 8.0);
+    QVERIFY(largestError < 0.5 / 16.0);
     std::mt19937 generator(32);
     QVERIFY(Helper::isIndependentOfDivision(shape, page, generator));
 
-    // The number of the lines is the largest power of two up to 32, so that all of them have at most 32768 edges, that is 32 for 1024 edges and 16 for
+    // The number of the lines is the largest power of two up to 256, so that all of them have at most 32768 edges, that is 32 for 1024 edges and 16 for
     // 1026. The upper sides of two rectangles are at 0.27 and 0.30 of a pixel: the covered lines are those at (k + 0.5) / 32 or (k + 0.5) / 16 under them.
     // Up to 2048 edges and 147456 + 4 n crossings a cell is exact. Over 32768 edges there is still one line, in the middle of the pixel.
     struct Data
@@ -931,6 +931,77 @@ void RasterCoverageTest::crowdedCellByLines()
         QVERIFY2(std::abs(crowdedImage.get(112, 20) - secondCoverage) < Helper::ROUNDING, qPrintable(QString("%1: %2").arg(pointCount).arg(crowdedImage.get(112, 20))));
         QCOMPARE(crowdedImage.get(102, 25), 1.0f);
         QCOMPARE(crowdedImage.get(107, 25), 0.0f);
+    }
+
+    // Only the edges in the row count, not those of the whole cell: the scribble is above it. 63 rectangles have 126 edges in the rows from 50, and one or two
+    // more make 128 of them and 130: 256 lines, or 128. The covered lines are those at (k + 0.5) / 256 under 0.27, that is from k = 69, and under 0.3 from 77.
+    for (const int extraCount : { 1, 2 })
+    {
+        std::uniform_real_distribution<double> scribblePosition(2.0, 82.0);
+        std::vector<Polygon> crowdedPolygons(1);
+        for (int i = 0; i < 2500; ++i)
+        {
+            crowdedPolygons.front().emplace_back(scribblePosition(generator), i % 2 == 0 ? 1.0 : 49.0);
+        }
+        for (int i = 0; i < 61; ++i)
+        {
+            crowdedPolygons.push_back(Helper::createRectangle(2.0 + i, 50.0, 2.5 + i, 60.0));
+        }
+        crowdedPolygons.push_back(Helper::createRectangle(100.0, 52.27, 105.0, 58.0));
+        crowdedPolygons.push_back(Helper::createRectangle(110.0, 52.30, 115.0, 58.0));
+        for (int i = 0; i < extraCount; ++i)
+        {
+            crowdedPolygons.push_back(Helper::createRectangle(90.0 + 2.0 * i, 50.0, 91.0 + 2.0 * i, 60.0));
+        }
+        const PDFRasterShape crowdedShape = PDFRasterShape::createFill(Helper::createGeometry(crowdedPolygons), QTransform(), page, false);
+        const RasterCoverageImage crowdedImage = Helper::render(crowdedShape, page);
+        QVERIFY2(std::abs(crowdedImage.get(102, 52) - (extraCount == 1 ? 187.0 / 256.0 : 93.0 / 128.0)) < 1e-6, qPrintable(QString::number(crowdedImage.get(102, 52), 'g', 9)));
+        QVERIFY2(std::abs(crowdedImage.get(112, 52) - (extraCount == 1 ? 179.0 / 256.0 : 90.0 / 128.0)) < 1e-6, qPrintable(QString::number(crowdedImage.get(112, 52), 'g', 9)));
+        QCOMPARE(crowdedImage.get(102, 55), 1.0f);
+        QCOMPARE(crowdedImage.get(107, 55), 0.0f);
+    }
+
+    // The bound of the error: nearly horizontal lines cover the whole pixels, so V is at most the number
+    // of their edges in a pixel.
+    {
+        std::uniform_real_distribution<double> linePosition(5.0, 60.0);
+        std::uniform_real_distribution<double> lineSlope(-0.3, 0.3);
+        std::vector<Polygon> crowdedPolygons;
+        for (int i = 0; i < 4000; ++i)
+        {
+            const double y1 = linePosition(generator);
+            const double y2 = y1 + lineSlope(generator);
+            crowdedPolygons.push_back({ QPointF(5.0, y1), QPointF(120.0, y2), QPointF(120.0, y2 + 0.03), QPointF(5.0, y1 + 0.03) });
+        }
+        const PDFRasterShape crowdedShape = PDFRasterShape::createFill(Helper::createGeometry(crowdedPolygons), QTransform(), page, false);
+        const RasterCoverageImage crowdedImage = Helper::render(crowdedShape, page);
+        for (const QPoint& pixel : { QPoint(20, 12), QPoint(60, 30), QPoint(100, 47), QPoint(80, 55) })
+        {
+            // Union of the lines at the middle of the pixel; they are nearly horizontal, so the coverage is a little different: 0.003 on a half of a pixel
+            double edgeCount = 0.0;
+            std::vector<std::pair<double, double>> intervals;
+            for (const Polygon& polygon : crowdedPolygons)
+            {
+                const double y = polygon[0].y() + (polygon[1].y() - polygon[0].y()) * (pixel.x() + 0.5 - 5.0) / 115.0;
+                if (y < pixel.y() + 1.0 && y + 0.03 > pixel.y())
+                {
+                    intervals.emplace_back(std::max(y, double(pixel.y())), std::min(y + 0.03, pixel.y() + 1.0));
+                    edgeCount += 2.0;
+                }
+            }
+            std::sort(intervals.begin(), intervals.end());
+            double expected = 0.0;
+            double end = 0.0;
+            for (const auto& [first, last] : intervals)
+            {
+                expected += std::max(0.0, last - std::max(first, end));
+                end = std::max(end, last);
+            }
+            // 260 to 520 edges are in a row, that is 64 or 128 lines
+            const double error = std::abs(crowdedImage.get(pixel.x(), pixel.y()) - expected);
+            QVERIFY2(error < edgeCount / (2.0 * 64.0), qPrintable(QString("%1 %2").arg(error).arg(edgeCount)));
+            QVERIFY2(error < 0.08, qPrintable(QString("%1 %2").arg(error).arg(edgeCount)));
+        }
     }
 
     // Vertices exactly at the lines, which are at odd multiples of 1/32: one edge ends there and another one begins, together they are one side
@@ -1849,7 +1920,8 @@ void RasterCoverageTest::countedWork()
     quint64 previousWork = 0;
     for (const int count : { 10, 100, 700, 2500 })
     {
-        const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry({ createScribble(count) }), QTransform(), page, true);
+        const Polygon scribble = createScribble(count);
+        const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry({ scribble }), QTransform(), page, true);
         QVERIFY(shape.getWork() >= size_t(count));
         const quint64 work = getDrawingWork(shape, workspace);
         QVERIFY(work > previousWork);
@@ -1871,8 +1943,25 @@ void RasterCoverageTest::countedWork()
                 works[i] = workspace.takeWork();
             }
             QCOMPARE(works[1], works[0]);
-            // 8 lines for 2500 edges in the rows of the shape, which are not drawn
-            QCOMPARE(works[0] - works[2], quint64(shape.getEdgeCount() * 8 * (shape.getBounds().height() - 20)));
+            // The rows, which are not drawn: the edges in each of them and the largest power of two up to 256 of lines, which go through at most 32768 edges
+            quint64 expectedWork = 0;
+            for (int row = 0; row < 64; ++row)
+            {
+                quint64 edgeCount = 0;
+                for (int i = 0; i < count; ++i)
+                {
+                    const double y1 = scribble[size_t(i)].y();
+                    const double y2 = scribble[size_t((i + 1) % count)].y();
+                    edgeCount += std::min(y1, y2) < row + 1 && std::max(y1, y2) > row ? 1 : 0;
+                }
+                quint64 lineCount = 256;
+                while (lineCount > 1 && lineCount * edgeCount > 32768)
+                {
+                    lineCount /= 2;
+                }
+                expectedWork += row >= 10 && row < 30 ? 0 : lineCount * edgeCount;
+            }
+            QCOMPARE(works[0] - works[2], expectedWork);
         }
     }
     // A crowded cell needs much more than its edges, but not more than the limits: 26384 crossings, twice as many edges of the result,

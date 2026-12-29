@@ -52,7 +52,7 @@ bool PDFRasterResolver::run(std::vector<Edge>* edges, size_t maximumCrossings)
     auto isInvalid = [](const Edge& edge)
     {
         const double maximum = std::max({ std::abs(edge.x1), std::abs(edge.y1), std::abs(edge.x2), std::abs(edge.y2) });
-        const double sum = 0.0 * edge.x1 + 0.0 * edge.y1 + 0.0 * edge.x2 + 0.0 * edge.y2;
+        const double sum = 0.0 * edge.x1 + 0.0 * edge.y1 + 0.0 * edge.x2 + 0.0 * edge.y2 + 0.0 * edge.lineX + 0.0 * edge.lineY;
         return !(sum == 0.0) || maximum > MAXIMUM_COORDINATE || std::isnan(edge.slope) || !(edge.y1 < edge.y2);
     };
     edges->erase(std::remove_if(edges->begin(), edges->end(), isInvalid), edges->end());
@@ -150,8 +150,7 @@ bool PDFRasterResolver::process()
                     isChanged = true;
                     continue;
                 }
-                active.edge = next;
-                active.endY = next->y2;
+                setEdge(active, *next);
                 active.state = state;
                 ++m_next;
             }
@@ -195,11 +194,17 @@ void PDFRasterResolver::insertEdges(double y)
         }
         Active& active = m_active[--target];
         active = Active();
-        active.edge = &edge;
+        setEdge(active, edge);
         active.x = edge.x1;
-        active.endY = edge.y2;
         --next;
     }
+}
+
+void PDFRasterResolver::setEdge(Active& active, const Edge& edge) const
+{
+    active.edge = &edge;
+    active.endY = edge.y2;
+    active.tolerance = COINCIDENCE * std::max({ std::abs(edge.x1), std::abs(edge.x2), std::abs(edge.lineX) });
 }
 
 void PDFRasterResolver::updateStates(double y)
@@ -248,11 +253,11 @@ void PDFRasterResolver::addCrossing(size_t index)
 {
     const Active& first = m_active[index];
     const Active& second = m_active[index + 1];
-    if (first.bandX > second.bandX)
+    const double bottomDistance = first.bandX - second.bandX;
+    if (bottomDistance > first.tolerance + second.tolerance)
     {
-        // The edges are sorted at the top, so the first distance is not negative
-        const double topDistance = second.x - first.x;
-        const double bottomDistance = first.bandX - second.bandX;
+        // The edges are sorted at the top, except of those, which are not exchanged because of the rounding
+        const double topDistance = std::max(second.x - first.x, 0.0);
         m_crossings.push_back(Crossing{ topDistance / (topDistance + bottomDistance), index, first.edge, second.edge });
         std::push_heap(m_crossings.begin(), m_crossings.end());
     }

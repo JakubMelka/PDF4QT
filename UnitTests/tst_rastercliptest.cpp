@@ -907,10 +907,11 @@ void RasterClipTest::clipsByCells()
 
 void RasterClipTest::shapesInCutClips()
 {
-    // Large outlines, which are not normalized, cut by a rectangle, whose sides are far from their edges: only the rectangle decides, whether a small
-    // shape is inside, outside or crossed. The second outline has the winding number 2 in the middle, so by the even-odd rule nothing is there.
+    // Large outlines, which are not normalized, cut by a rectangle, which goes out of them on one side. Its other sides are far from their edges: only the
+    // rectangle decides there, whether a small shape is inside, outside or crossed. The second outline has the winding number 2 in the middle, so by the even-odd rule nothing is there.
     const QRect page(0, 0, 200, 200);
-    const Polygon rectangle = createRectangle(60.25, 70.5, 130.75, 120.25);
+    const std::array<Polygon, 2> rectangles = { createRectangle(1.0, 70.5, 130.75, 120.25), createRectangle(60.25, 70.5, 199.0, 120.25) };
+    const std::array<Polygon, 2> otherRectangles = { createRectangle(60.25, 1.0, 130.75, 120.25), createRectangle(60.25, 70.5, 130.75, 199.0) };
     const Helper::Area circle{ { createCircle(QPointF(100.0, 100.0), 90.0, 5000) } };
     const Helper::Area ring{ { createCircle(QPointF(100.0, 100.0), 90.0, 5000), createCircle(QPointF(100.0, 100.0), 85.0, 5000) }, Qt::OddEvenFill };
     const Helper::Area doubleCircle{ ring.polygons, Qt::WindingFill };
@@ -918,11 +919,12 @@ void RasterClipTest::shapesInCutClips()
     const Helper::Area square{ { createRectangle(20.0, 20.0, 180.0, 180.0) } };
 
     for (const Helper::Area& outline : { circle, ring, doubleCircle })
+    for (const Polygon& rectangle : { rectangles[0], rectangles[1], otherRectangles[0], otherRectangles[1] })
     {
         const PDFRasterClips clips({ PDFRasterClipNode(), createNode(0, outline.polygons, outline.fillRule), createNode(1, { rectangle }) }, QTransform(), page);
         const bool isEmpty = outline.fillRule == Qt::OddEvenFill;
         for (const QPointF& center : { QPointF(60.0, 90.0), QPointF(131.0, 90.0), QPointF(90.0, 70.0), QPointF(90.0, 120.0), QPointF(60.0, 70.0), QPointF(131.0, 121.0),
-                                       QPointF(90.0, 90.0), QPointF(50.0, 90.0), QPointF(140.0, 90.0), QPointF(90.0, 60.0), QPointF(90.0, 130.0) })
+                                       QPointF(90.0, 90.0), QPointF(50.0, 90.0), QPointF(140.0, 90.0), QPointF(90.0, 60.0), QPointF(90.0, 130.0), QPointF(50.0, 60.0) })
         {
             for (const Polygon& polygon : { Polygon{ center + QPointF(-3.3, -2.1), center + QPointF(3.6, -1.4), center + QPointF(0.7, 3.9) }, createRectangle(center.x() - 2.3, center.y() - 2.4, center.x() + 3.1, center.y() + 1.6) })
             {
