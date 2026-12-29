@@ -181,11 +181,11 @@ public:
                left.dash == right.dash && left.isFilledToo == right.isFilledToo;
     }
 
-    /// Do the glyphs of both items of one text object belong to one run? (The items without their glyphs are compared, the text knockout
-    /// is the same in the whole object.)
+    /// Do the glyphs of both items of one text object belong to one run? (The items without their glyphs are compared. The text knockout is the
+    /// same in the whole object, but the left item can be from a text object inside of a glyph of a Type 3 font.)
     static bool isSameRun(const PDFRasterItem& left, const PDFRasterItem& right)
     {
-        return left.type == right.type && left.state == right.state && left.matrix == right.matrix &&
+        return left.type == right.type && left.isTextKnockout == right.isTextKnockout && left.state == right.state && left.matrix == right.matrix &&
                isEqual(left.fill, right.fill) && isEqual(left.strokePaint, right.strokePaint) && isEqual(left.stroke, right.stroke);
     }
 
@@ -396,7 +396,6 @@ void PDFRasterSceneRecorder::closeTextLevel()
         level.item.state.clip = clip;
     }
 
-    level.type = Level::Type::Group;
     m_levels.push_back(std::move(level));
     PDFRasterItem item = m_levels.back().item;
     item.group = closeGroupLevel();
