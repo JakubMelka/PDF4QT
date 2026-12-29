@@ -56,6 +56,9 @@ public:
     /// \param currentPath Current path of the processor
     static void reportMissingCurrentPoint(PDFRenderErrorReporter* reporter, const QPainterPath& currentPath);
 
+    /// Names of PDFPageContentProcessor::DeviceColorSpace
+    static constexpr const char* DEVICE_COLOR_SPACE_NAMES[] = { COLOR_SPACE_NAME_DEVICE_GRAY, COLOR_SPACE_NAME_DEVICE_RGB, COLOR_SPACE_NAME_DEVICE_CMYK };
+
     /// The largest number of the cells of a tiling pattern along one axis, which the lattice
     /// counts (PDFPageContentProcessor::getTilingCellRange): the product of two counts fits
     /// PDFInteger
@@ -337,6 +340,11 @@ void PDFPageContentProcessor::initDictionaries(const PDFObject& resourcesObject)
 
 PDFColorSpacePointer PDFPageContentProcessor::getColorSpaceByName(const QByteArray& name)
 {
+    if (const std::optional<DeviceColorSpace> deviceColorSpace = getDeviceColorSpaceByName(name))
+    {
+        return getDeviceColorSpace(*deviceColorSpace);
+    }
+
     std::map<QByteArray, PDFColorSpacePointer>& colorSpaces = m_colorSpaceCache[m_colorSpaceDictionary].colorSpaces;
 
     auto it = colorSpaces.find(name);
@@ -354,6 +362,87 @@ PDFColorSpacePointer PDFPageContentProcessor::getColorSpaceByName(const QByteArr
     }
 
     return colorSpace;
+}
+
+const PDFColorSpacePointer& PDFPageContentProcessor::getDeviceColorSpace(DeviceColorSpace deviceColorSpace)
+{
+    // Forms and glyphs are entered many times, mostly with the same dictionary or with one without default color spaces, so the spaces are
+    // looked up only when the content uses them
+    if (!m_currentDeviceColorSpaces || m_currentDeviceColorSpaceDictionary != m_colorSpaceDictionary)
+    {
+        m_currentDeviceColorSpaces = &m_colorSpaceCache[m_colorSpaceDictionary].deviceColorSpaces;
+        m_currentDeviceColorSpaceDictionary = m_colorSpaceDictionary;
+    }
+
+    PDFColorSpacePointer& colorSpace = (*m_currentDeviceColorSpaces)[size_t(deviceColorSpace)];
+    if (!colorSpace)
+    {
+        colorSpace = createDeviceColorSpace(deviceColorSpace);
+    }
+    return colorSpace;
+}
+
+PDFColorSpacePointer PDFPageContentProcessor::createDeviceColorSpace(DeviceColorSpace deviceColorSpace)
+{
+    static constexpr const char* DEFAULT_COLOR_SPACE_NAMES[DEVICE_COLOR_SPACE_COUNT] = { COLOR_SPACE_NAME_DEFAULT_GRAY, COLOR_SPACE_NAME_DEFAULT_RGB, COLOR_SPACE_NAME_DEFAULT_CMYK };
+
+    const size_t index = size_t(deviceColorSpace);
+    const PDFColorSpacePointer& originalColorSpace = m_deviceColorSpaces[index];
+    if (!m_colorSpaceDictionary || !m_colorSpaceDictionary->hasKey(DEFAULT_COLOR_SPACE_NAMES[index]))
+    {
+        // The same object for all contents, so the same colors of two contents are equal
+        return originalColorSpace;
+    }
+
+    try
+    {
+        PDFColorSpacePointer colorSpace = PDFAbstractColorSpace::createDeviceColorSpaceByName(m_colorSpaceDictionary, m_document, m_iccProfileCache, PDFPageContentProcessorHelper::DEVICE_COLOR_SPACE_NAMES[index]);
+        if (colorSpace->getColorComponentCount() == originalColorSpace->getColorComponentCount())
+        {
+            return colorSpace;
+        }
+        reportRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Invalid color component count. Provided %1, required %2.").arg(colorSpace->getColorComponentCount()).arg(originalColorSpace->getColorComponentCount()));
+    }
+    catch (const PDFException& exception)
+    {
+        reportRenderError(RenderErrorType::Error, exception.getMessage());
+    }
+    return originalColorSpace;
+}
+
+std::optional<PDFPageContentProcessor::DeviceColorSpace> PDFPageContentProcessor::getDeviceColorSpaceByName(const QByteArray& name)
+{
+    for (const DeviceColorSpace deviceColorSpace : { DeviceColorSpace::Gray, DeviceColorSpace::RGB, DeviceColorSpace::CMYK })
+    {
+        if (name == PDFPageContentProcessorHelper::DEVICE_COLOR_SPACE_NAMES[size_t(deviceColorSpace)])
+        {
+            return deviceColorSpace;
+        }
+    }
+    return std::nullopt;
+}
+
+std::pair<QColor, PDFColor> PDFPageContentProcessor::getInitialColor(const PDFAbstractColorSpace* colorSpace, const QByteArray& name)
+{
+    const RenderingIntent renderingIntent = m_graphicState.getRenderingIntent();
+    if (const std::optional<DeviceColorSpace> deviceColorSpace = getDeviceColorSpaceByName(name))
+    {
+        // ISO 32000-2, 8.6.4, 8.6.5.6: the initial color of a device color space (black) is passed unchanged to its default color space,
+        // which can have another initial color
+        const PDFColor color = m_deviceColorSpaces[size_t(*deviceColorSpace)]->getDefaultColorOriginal();
+        return { colorSpace->getColor(color, m_CMS, renderingIntent, this), color };
+    }
+    return { colorSpace->getDefaultColor(m_CMS, renderingIntent, this), colorSpace->getDefaultColorOriginal() };
+}
+
+void PDFPageContentProcessor::setInitialColors()
+{
+    const PDFColorSpacePointer& colorSpace = getDeviceColorSpace(DeviceColorSpace::Gray);
+    const auto [color, originalColor] = getInitialColor(colorSpace.data(), COLOR_SPACE_NAME_DEVICE_GRAY);
+    m_graphicState.setStrokeColorSpace(colorSpace);
+    m_graphicState.setStrokeColor(color, originalColor);
+    m_graphicState.setFillColorSpace(colorSpace);
+    m_graphicState.setFillColor(color, originalColor);
 }
 
 PDFPageContentProcessor::PDFPageContentProcessor(const PDFPage* page,
@@ -392,6 +481,7 @@ PDFPageContentProcessor::PDFPageContentProcessor(const PDFPage* page,
     Q_ASSERT(document);
 
     m_structuralParentKey = page->getStructureParentKey();
+    m_deviceColorSpaces = { PDFColorSpacePointer(new PDFDeviceGrayColorSpace), PDFColorSpacePointer(new PDFDeviceRGBColorSpace), PDFColorSpacePointer(new PDFDeviceCMYKColorSpace) };
 
     QPainterPath pageRectPath;
     pageRectPath.addRect(m_page->getMediaBox());
@@ -491,27 +581,18 @@ void PDFPageContentProcessor::initializeProcessor()
     // Clear the old errors
     m_errorList.clear();
 
-    // Initialize default color spaces (gray, RGB, CMYK)
-    try
+    // The device color spaces are created again, so their errors are reported also by the next processing. Those of the page are created
+    // at once: the errors of its resources are reported, whether the content uses them or not.
+    for (auto& item : m_colorSpaceCache)
     {
-        m_deviceGrayColorSpace = PDFAbstractColorSpace::createDeviceColorSpaceByName(m_colorSpaceDictionary, m_document, m_iccProfileCache, COLOR_SPACE_NAME_DEVICE_GRAY);
-        m_deviceRGBColorSpace = PDFAbstractColorSpace::createDeviceColorSpaceByName(m_colorSpaceDictionary, m_document, m_iccProfileCache, COLOR_SPACE_NAME_DEVICE_RGB);
-        m_deviceCMYKColorSpace = PDFAbstractColorSpace::createDeviceColorSpaceByName(m_colorSpaceDictionary, m_document, m_iccProfileCache, COLOR_SPACE_NAME_DEVICE_CMYK);
+        item.second.deviceColorSpaces = DeviceColorSpaces();
     }
-    catch (const PDFException& exception)
+    for (const DeviceColorSpace deviceColorSpace : { DeviceColorSpace::Gray, DeviceColorSpace::RGB, DeviceColorSpace::CMYK })
     {
-        m_errorList.append(PDFRenderError(RenderErrorType::Error, exception.getMessage()));
-
-        // Create default color spaces anyway, but do not try to load them...
-        m_deviceGrayColorSpace.reset(new PDFDeviceGrayColorSpace);
-        m_deviceRGBColorSpace.reset(new PDFDeviceRGBColorSpace);
-        m_deviceCMYKColorSpace.reset(new PDFDeviceCMYKColorSpace);
+        getDeviceColorSpace(deviceColorSpace);
     }
 
-    m_graphicState.setStrokeColorSpace(m_deviceGrayColorSpace);
-    m_graphicState.setStrokeColor(m_deviceGrayColorSpace->getDefaultColor(m_CMS, m_graphicState.getRenderingIntent(), this), m_deviceGrayColorSpace->getDefaultColorOriginal());
-    m_graphicState.setFillColorSpace(m_deviceGrayColorSpace);
-    m_graphicState.setFillColor(m_deviceGrayColorSpace->getDefaultColor(m_CMS, m_graphicState.getRenderingIntent(), this), m_deviceGrayColorSpace->getDefaultColorOriginal());
+    setInitialColors();
     m_graphicState.setStateFlags(PDFPageContentProcessorState::StateAll);
     updateGraphicState();
 }
@@ -1947,12 +2028,7 @@ void PDFPageContentProcessor::setTilingCellState(const PDFTilingPattern* tilingP
     else
     {
         // Jakub Melka: According the specification, we set default color space and default color
-        m_graphicState.setStrokeColorSpace(m_deviceGrayColorSpace);
-        m_graphicState.setFillColorSpace(m_deviceGrayColorSpace);
-
-        QColor color = m_deviceGrayColorSpace->getDefaultColor(m_CMS, m_graphicState.getRenderingIntent(), this);
-        m_graphicState.setStrokeColor(color, m_deviceGrayColorSpace->getDefaultColorOriginal());
-        m_graphicState.setFillColor(color, m_deviceGrayColorSpace->getDefaultColorOriginal());
+        setInitialColors();
     }
 
     updateGraphicState();
@@ -3437,7 +3513,8 @@ void PDFPageContentProcessor::operatorColorSetStrokingColorSpace(PDFPageContentP
     {
         // We must also set default color (it can depend on the color space)
         m_graphicState.setStrokeColorSpace(colorSpace);
-        m_graphicState.setStrokeColor(colorSpace->getDefaultColor(m_CMS, m_graphicState.getRenderingIntent(), this), colorSpace->getDefaultColorOriginal());
+        const auto [color, originalColor] = getInitialColor(colorSpace.data(), name.name);
+        m_graphicState.setStrokeColor(color, originalColor);
         updateGraphicState();
         checkStrokingColor();
     }
@@ -3460,7 +3537,8 @@ void PDFPageContentProcessor::operatorColorSetFillingColorSpace(PDFOperandName n
     {
         // We must also set default color (it can depend on the color space)
         m_graphicState.setFillColorSpace(colorSpace);
-        m_graphicState.setFillColor(colorSpace->getDefaultColor(m_CMS, m_graphicState.getRenderingIntent(), this), colorSpace->getDefaultColorOriginal());
+        const auto [color, originalColor] = getInitialColor(colorSpace.data(), name.name);
+        m_graphicState.setFillColor(color, originalColor);
         updateGraphicState();
         checkFillingColor();
     }
@@ -3640,7 +3718,7 @@ void PDFPageContentProcessor::operatorColorSetDeviceGrayStroking(PDFReal gray)
         return;
     }
 
-    m_graphicState.setStrokeColorSpace(m_deviceGrayColorSpace);
+    m_graphicState.setStrokeColorSpace(getDeviceColorSpace(DeviceColorSpace::Gray));
     m_graphicState.setStrokeColor(getColorFromColorSpace(m_graphicState.getStrokeColorSpace(), gray), PDFColor(PDFColorComponent(gray)));
     updateGraphicState();
     checkStrokingColor();
@@ -3654,7 +3732,7 @@ void PDFPageContentProcessor::operatorColorSetDeviceGrayFilling(PDFReal gray)
         return;
     }
 
-    m_graphicState.setFillColorSpace(m_deviceGrayColorSpace);
+    m_graphicState.setFillColorSpace(getDeviceColorSpace(DeviceColorSpace::Gray));
     m_graphicState.setFillColor(getColorFromColorSpace(m_graphicState.getFillColorSpace(), gray), PDFColor(PDFColorComponent(gray)));
     updateGraphicState();
     checkFillingColor();
@@ -3668,7 +3746,7 @@ void PDFPageContentProcessor::operatorColorSetDeviceRGBStroking(PDFReal r, PDFRe
         return;
     }
 
-    m_graphicState.setStrokeColorSpace(m_deviceRGBColorSpace);
+    m_graphicState.setStrokeColorSpace(getDeviceColorSpace(DeviceColorSpace::RGB));
     m_graphicState.setStrokeColor(getColorFromColorSpace(m_graphicState.getStrokeColorSpace(), r, g, b), PDFColor(PDFColorComponent(r), PDFColorComponent(g), PDFColorComponent(b)));
     updateGraphicState();
     checkStrokingColor();
@@ -3682,7 +3760,7 @@ void PDFPageContentProcessor::operatorColorSetDeviceRGBFilling(PDFReal r, PDFRea
         return;
     }
 
-    m_graphicState.setFillColorSpace(m_deviceRGBColorSpace);
+    m_graphicState.setFillColorSpace(getDeviceColorSpace(DeviceColorSpace::RGB));
     m_graphicState.setFillColor(getColorFromColorSpace(m_graphicState.getFillColorSpace(), r, g, b), PDFColor(PDFColorComponent(r), PDFColorComponent(g), PDFColorComponent(b)));
     updateGraphicState();
     checkFillingColor();
@@ -3696,7 +3774,7 @@ void PDFPageContentProcessor::operatorColorSetDeviceCMYKStroking(PDFReal c, PDFR
         return;
     }
 
-    m_graphicState.setStrokeColorSpace(m_deviceCMYKColorSpace);
+    m_graphicState.setStrokeColorSpace(getDeviceColorSpace(DeviceColorSpace::CMYK));
     m_graphicState.setStrokeColor(getColorFromColorSpace(m_graphicState.getStrokeColorSpace(), c, m, y, k), PDFColor(PDFColorComponent(c), PDFColorComponent(m), PDFColorComponent(y), PDFColorComponent(k)));
     updateGraphicState();
     checkStrokingColor();
@@ -3710,7 +3788,7 @@ void PDFPageContentProcessor::operatorColorSetDeviceCMYKFilling(PDFReal c, PDFRe
         return;
     }
 
-    m_graphicState.setFillColorSpace(m_deviceCMYKColorSpace);
+    m_graphicState.setFillColorSpace(getDeviceColorSpace(DeviceColorSpace::CMYK));
     m_graphicState.setFillColor(getColorFromColorSpace(m_graphicState.getFillColorSpace(), c, m, y, k), PDFColor(PDFColorComponent(c), PDFColorComponent(m), PDFColorComponent(y), PDFColorComponent(k)));
     updateGraphicState();
     checkFillingColor();
