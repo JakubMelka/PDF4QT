@@ -264,6 +264,8 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfsecurityhandler.h
     sources/pdfsignaturehandler.cpp
     sources/pdfsignaturehandler.h
+    sources/pdfsnapgeometry.cpp
+    sources/pdfsnapgeometry.h
     sources/pdfsnapper.cpp
     sources/pdfsnapper.h
     sources/pdfstructuretree.cpp

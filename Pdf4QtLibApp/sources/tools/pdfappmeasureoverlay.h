@@ -407,6 +407,10 @@ private:
     /// The marks of the snapping while drawing (471:5731, 471:6681): the snapped point, the close target of a shape
     void drawSnapMarks(QPainter* painter) const;
 
+    /// The mark of the snapped point by its type: a corner a square, a middle a triangle, a crossing a cross, a center
+    /// of a circle a circle, a perpendicular a right angle, a place on a line an hourglass
+    void drawSnapMark(QPainter* painter, const QRectF& mark) const;
+
     QPointer<PDFWidget> m_pdfWidget;
     QPointer<QWidget> m_canvasArea;
     QPointer<PDFAppToolCallout> m_callout;          ///< Child of the canvas area, deleted by the destructor

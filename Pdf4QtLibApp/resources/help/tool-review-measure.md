@@ -13,7 +13,7 @@ Measure tells you the real distances, perimeters, areas and angles of a drawing,
 1. Open the document and go to the page with the drawing. Click **Tools** in the toolbar and choose **Measure**. Or press **Ctrl+K**, type *measure* and choose the document on the page of the tool.
 2. **Set the scale first**, or all values will be wrong. Click the button with the current scale in the toolbar (**Real size (1:1)** at first) and choose the scale printed on the drawing, for example **Metric 1:50**. You do not know it? See [Find out the scale](#find-out-the-scale).
 3. Choose what to measure: click **Linear** in the toolbar and choose a kind from the table below.
-4. Click the points on the page. The cursor jumps to the corners, the ends and the middles of the lines of the drawing, and the value is shown while you draw. After the last point the measurement is listed at the left and you can start the next one at once.
+4. Click the points on the page. The cursor jumps to the lines of the drawing, see [Snap to the drawing](#snap-to-the-drawing), and the value is shown while you draw. After the last point the measurement is listed at the left and you can start the next one at once.
 5. Choose the units at the right, in **Units**: for example **mm** instead of **m**.
 6. Keep the result: **Save as Annotations** adds the measurements to the document, **Export CSV** writes them to a file for a spreadsheet. Then click **Close**.
 
@@ -39,6 +39,23 @@ Measure tells you the real distances, perimeters, areas and angles of a drawing,
 - Scroll with the mouse wheel and zoom with **Ctrl** and the wheel, also between two points. Zoom in for a more exact click.
 - All points of one measurement lie on one page; different measurements can be on different pages.
 - On a scanned drawing the cursor has no lines to jump to, because the page is one image. Zoom in and click carefully.
+
+### Snap to the drawing
+
+Near to a line of the drawing the cursor jumps to it. The mark says to what:
+
+| Mark | Point |
+| --- | --- |
+| Square | Corner or end of a line, corner of the page or of a picture |
+| Cross | Crossing of two lines |
+| Circle | Center of a circle |
+| Triangle | Middle of a line |
+| Right angle | Foot of the perpendicular from the last point: the shortest distance to the line |
+| Hourglass | Nearest place on the line |
+
+- Corners, crossings and centers go first, a place on a line comes last.
+- Hold **Alt** to place a point without snapping.
+- Text and scanned drawings have no lines to snap to.
 
 ### Find out the scale
 

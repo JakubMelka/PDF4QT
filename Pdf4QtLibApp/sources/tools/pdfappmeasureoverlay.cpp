@@ -370,6 +370,7 @@ PDFAppMeasureOverlay::PDFAppMeasureOverlay(PDFWidget* pdfWidget, QWidget* canvas
     {
         m_snapper.setSnapPointPixelSize(PDFWidgetUtils::scaleDPI_x(m_drawWidget.data(), 10));
         m_snapper.setSnapPointTolerance(m_snapper.getSnapPointPixelSize());
+        m_snapper.setPathSnappingEnabled(true);
         m_closeDistance = PDFWidgetUtils::scaleDPI_x(m_drawWidget.data(), CLOSE_DISTANCE);
         m_clickDistance = PDFWidgetUtils::scaleDPI_x(m_drawWidget.data(), CLICK_DISTANCE);
     }
@@ -1072,8 +1073,41 @@ void PDFAppMeasureOverlay::drawSnapMarks(QPainter* painter) const
         else
         {
             painter->setBrush(manager->getColor(PDFThemeColors::BgSurface));
-            painter->drawRect(mark);
+            drawSnapMark(painter, mark);
         }
+    }
+}
+
+void PDFAppMeasureOverlay::drawSnapMark(QPainter* painter, const QRectF& mark) const
+{
+    // The shape says, what the point is (the usual marks of the CAD programs)
+    switch (m_snapper.getSnappedPointType())
+    {
+        case SnapType::LineCenter:
+            painter->drawPolygon(QPolygonF({ mark.bottomLeft(), QPointF(mark.center().x(), mark.top()), mark.bottomRight() }));
+            break;
+
+        case SnapType::PathIntersection:
+            painter->drawLine(mark.topLeft(), mark.bottomRight());
+            painter->drawLine(mark.bottomLeft(), mark.topRight());
+            break;
+
+        case SnapType::PathCircleCenter:
+            painter->drawEllipse(mark);
+            break;
+
+        case SnapType::GeneratedLineProjection:
+            painter->drawPolyline(QPolygonF({ mark.topLeft(), mark.bottomLeft(), mark.bottomRight() }));
+            painter->drawPolyline(QPolygonF({ QPointF(mark.left(), mark.center().y()), mark.center(), QPointF(mark.center().x(), mark.bottom()) }));
+            break;
+
+        case SnapType::PathLine:
+            painter->drawPolygon(QPolygonF({ mark.topLeft(), mark.topRight(), mark.bottomLeft(), mark.bottomRight() }));
+            break;
+
+        default:
+            painter->drawRect(mark);
+            break;
     }
 }
 
@@ -1480,6 +1514,9 @@ void PDFAppMeasureOverlay::mousePressEvent(QWidget* widget, QMouseEvent* event)
 
     m_mousePosition = event->position();
     m_hasMousePosition = true;
+
+    // Alt switches the snapping off, as in Edit Content
+    m_snapper.setSuspended(event->modifiers().testFlag(Qt::AltModifier));
     m_snapper.updateSnappedPoint(m_mousePosition);
     if (isCloseSnapped())
     {
@@ -1562,6 +1599,9 @@ void PDFAppMeasureOverlay::mouseMoveEvent(QWidget* widget, QMouseEvent* event)
 
     m_mousePosition = event->position();
     m_hasMousePosition = true;
+
+    // Alt switches the snapping off, as in Edit Content
+    m_snapper.setSuspended(event->modifiers().testFlag(Qt::AltModifier));
     m_snapper.updateSnappedPoint(m_mousePosition);
     updateCanvas();
     event->accept();

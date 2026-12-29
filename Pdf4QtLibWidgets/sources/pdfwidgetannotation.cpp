@@ -115,13 +115,17 @@ public:
                 return QString();
             case SnapType::PageCorner:
             case SnapType::ImageCorner:
+            case SnapType::PathCorner:
+            case SnapType::PathIntersection:
                 return PDFWidgetAnnotationManager::tr("snapped to a corner");
             case SnapType::PageCenter:
             case SnapType::ImageCenter:
+            case SnapType::PathCircleCenter:
                 return PDFWidgetAnnotationManager::tr("snapped to a center");
             case SnapType::LineCenter:
                 return PDFWidgetAnnotationManager::tr("snapped to the middle of a line");
             case SnapType::GeneratedLineProjection:
+            case SnapType::PathLine:
                 return PDFWidgetAnnotationManager::tr("snapped to a line");
             case SnapType::Annotation:
                 return PDFWidgetAnnotationManager::tr("snapped to a point of an annotation");

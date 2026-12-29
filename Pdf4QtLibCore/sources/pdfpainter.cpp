@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfpainter.h"
+#include "pdfsnapgeometry.h"
 #include "pdfpattern.h"
 #include "pdfcms.h"
 #include "pdfpainterutils.h"
@@ -1237,6 +1238,8 @@ public:
 
 void PDFPrecompiledPage::redact(const QPainterPath& redactPath, const QRectF& keptRect, const QTransform& matrix, QColor imageFillColor)
 {
+    m_snapGeometry.reset();
+
     using Helper = PDFPrecompiledPageRedactHelper;
 
     const Helper::Region region(redactPath, keptRect);
@@ -1475,6 +1478,73 @@ void PDFPrecompiledPage::addSetCompositionMode(QPainter::CompositionMode composi
 {
     m_instructions.emplace_back(InstructionType::SetCompositionMode, m_compositionModes.size());
     m_compositionModes.push_back(compositionMode);
+}
+
+std::shared_ptr<const PDFSnapGeometry> PDFPrecompiledPage::getSnapGeometry() const
+{
+    if (m_snapGeometry)
+    {
+        return m_snapGeometry;
+    }
+
+    struct State
+    {
+        QTransform matrix;
+        std::optional<QRectF> clipRect;
+    };
+
+    std::shared_ptr<PDFSnapGeometry> geometry = std::make_shared<PDFSnapGeometry>();
+    std::vector<State> stack;
+    State state;
+    for (const Instruction& instruction : m_instructions)
+    {
+        switch (instruction.type)
+        {
+            case InstructionType::DrawPath:
+            {
+                // Only what is seen: a white area without an outline covers something, it has no visible edge
+                const PathPaintData& data = m_paths[instruction.dataIndex];
+                const bool isStroked = data.pen.style() != Qt::NoPen && data.pen.color().alpha() > 0;
+                const bool isFilled = data.brush.style() != Qt::NoBrush && data.brush.color().alpha() > 0 &&
+                                      (data.brush.style() != Qt::SolidPattern || data.brush.color().rgb() != m_paperColor.rgb());
+                if (!data.isText && (isStroked || isFilled))
+                {
+                    geometry->addPath(data.path, state.matrix, state.clipRect, isFilled);
+                }
+                break;
+            }
+
+            case InstructionType::Clip:
+            {
+                // The box of the clip is enough, the clips of the drawings are rectangles
+                const QRectF clipRect = state.matrix.map(m_clips[instruction.dataIndex].clipPath).boundingRect();
+                state.clipRect = state.clipRect ? state.clipRect->intersected(clipRect) : clipRect;
+                break;
+            }
+
+            case InstructionType::SaveGraphicState:
+                stack.push_back(state);
+                break;
+
+            case InstructionType::RestoreGraphicState:
+                if (!stack.empty())
+                {
+                    state = stack.back();
+                    stack.pop_back();
+                }
+                break;
+
+            case InstructionType::SetWorldMatrix:
+                state.matrix = m_matrices[instruction.dataIndex];
+                break;
+
+            default:
+                break;
+        }
+    }
+
+    m_snapGeometry = std::move(geometry);
+    return m_snapGeometry;
 }
 
 void PDFPrecompiledPage::optimize()

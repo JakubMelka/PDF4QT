@@ -21,11 +21,15 @@
 // SOFTWARE.
 
 #include "pdfsnapper.h"
+#include "pdfsnapgeometry.h"
 #include "pdfutils.h"
 #include "pdfpainter.h"
 #include "pdfwidgetsnapshot.h"
 
 #include <QPainter>
+
+#include <cmath>
+#include <limits>
 
 #include "pdfdbgheap.h"
 
@@ -173,14 +177,21 @@ void PDFSnapper::updateSnappedPoint(const QPointF& mousePoint)
 
     // Iterate trough all points, check, if some satisfies condition
     const PDFReal toleranceSquared = m_snapPointTolerance * m_snapPointTolerance;
-    for (const ViewportSnapPoint& snapPoint : m_snapPoints)
+    if (m_isPathSnappingEnabled && !m_isSuspended)
     {
-        QPointF difference = mousePoint - snapPoint.viewportPoint;
-        PDFReal distanceSquared = QPointF::dotProduct(difference, difference);
-        if (distanceSquared < toleranceSquared && isSnappingAllowed(snapPoint.pageIndex))
+        updateSnappedPointByRank();
+    }
+    else if (!m_isSuspended)
+    {
+        for (const ViewportSnapPoint& snapPoint : m_snapPoints)
         {
-            m_snappedPoint = snapPoint;
-            break;
+            QPointF difference = mousePoint - snapPoint.viewportPoint;
+            PDFReal distanceSquared = QPointF::dotProduct(difference, difference);
+            if (distanceSquared < toleranceSquared && isSnappingAllowed(snapPoint.pageIndex))
+            {
+                m_snappedPoint = snapPoint;
+                break;
+            }
         }
     }
 
@@ -198,10 +209,57 @@ void PDFSnapper::updateSnappedPoint(const QPointF& mousePoint)
     }
 }
 
+void PDFSnapper::updateSnappedPointByRank()
+{
+    int snappedRank = std::numeric_limits<int>::max();
+    PDFReal snappedDistance = m_snapPointTolerance;
+    auto offer = [&](const ViewportSnapPoint& snapPoint)
+    {
+        const int rank = PDFSnapGeometry::getRank(snapPoint.type);
+        const PDFReal distance = QLineF(m_mousePoint, snapPoint.viewportPoint).length();
+        if (distance < m_snapPointTolerance && (rank < snappedRank || (rank == snappedRank && distance < snappedDistance)))
+        {
+            m_snappedPoint = snapPoint;
+            snappedRank = rank;
+            snappedDistance = distance;
+        }
+    };
+
+    for (const ViewportSnapPoint& snapPoint : m_snapPoints)
+    {
+        if (isSnappingAllowed(snapPoint.pageIndex))
+        {
+            offer(snapPoint);
+        }
+    }
+
+    for (const PageGeometry& page : m_pageGeometries)
+    {
+        const PDFReal scale = std::sqrt(qAbs(page.pageToDeviceMatrix.determinant()));
+        if (!isSnappingAllowed(page.pageIndex) || !page.pageRect.contains(m_mousePoint) || scale <= 0.0)
+        {
+            continue;
+        }
+
+        const std::optional<QPointF> referencePoint = m_currentPage == page.pageIndex ? m_referencePoint : std::nullopt;
+        const QPointF pagePoint = page.pageToDeviceMatrix.inverted().map(m_mousePoint);
+        if (const std::optional<PDFSnapInfo::SnapPoint> snapPoint = page.geometry->findPoint(pagePoint, m_snapPointTolerance / scale, referencePoint))
+        {
+            ViewportSnapPoint viewportSnapPoint;
+            viewportSnapPoint.type = snapPoint->type;
+            viewportSnapPoint.point = snapPoint->point;
+            viewportSnapPoint.pageIndex = page.pageIndex;
+            viewportSnapPoint.viewportPoint = page.pageToDeviceMatrix.map(snapPoint->point);
+            offer(viewportSnapPoint);
+        }
+    }
+}
+
 void PDFSnapper::buildSnapPoints(const PDFWidgetSnapshot& snapshot)
 {
     // First, clear all snap points
     m_snapPoints.clear();
+    m_pageGeometries.clear();
 
     // Second, create snapping points from snapshot
     for (const PDFWidgetSnapshot::SnapshotItem& item : snapshot.items)
@@ -212,6 +270,10 @@ void PDFSnapper::buildSnapPoints(const PDFWidgetSnapshot& snapshot)
         }
 
         addSnapInfoImpl(item.pageIndex, item.pageToDeviceMatrix, *item.compiledPage->getSnapInfo());
+        if (m_isPathSnappingEnabled)
+        {
+            m_pageGeometries.push_back({ item.pageIndex, QRectF(item.rect), item.pageToDeviceMatrix, item.compiledPage->getSnapGeometry() });
+        }
     }
 
     // Third, update snap shot position
@@ -344,6 +406,7 @@ void PDFSnapper::clear()
     clearReferencePoint();
 
     m_snapPoints.clear();
+    m_pageGeometries.clear();
     m_snapImages.clear();
     m_snappedPoint = std::nullopt;
     m_snappedImage = std::nullopt;
