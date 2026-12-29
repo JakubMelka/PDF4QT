@@ -27,8 +27,11 @@
 #include "pdfmeasure.h"
 #include "pdfmeasurewriter.h"
 #include "pdfoperationcontrol.h"
+#include "pdfsnapgeometry.h"
 
+#include <QElapsedTimer>
 #include <QJsonDocument>
+#include <QPainterPath>
 #include <QRegularExpression>
 
 class MeasureTest : public QObject
@@ -36,6 +39,11 @@ class MeasureTest : public QObject
     Q_OBJECT
 
 private slots:
+    void snapGeometryPoints_data();
+    void snapGeometryPoints();
+    void snapGeometryCurves();
+    void snapGeometryClipAndMatrix();
+    void snapGeometryManyLines();
     void test_number_format_defaults();
     void test_number_format_decimal();
     void test_number_format_round_and_truncate();
@@ -199,6 +207,146 @@ pdf::PDFObject MeasureTest::createArray(const std::vector<pdf::PDFObject>& objec
     factory.endArray();
 
     return factory.takeObject();
+}
+
+void MeasureTest::snapGeometryPoints_data()
+{
+    // A line 0 0 - 100 0, a line 50 -50 - 50 50 crossing it in its middle, a line 200 0 - 300 0 alone
+    QTest::addColumn<QPointF>("point");
+    QTest::addColumn<bool>("hasReference");
+    QTest::addColumn<QPointF>("reference");
+    QTest::addColumn<bool>("isSnapped");
+    QTest::addColumn<int>("type");
+    QTest::addColumn<QPointF>("expected");
+
+    const QPointF none;
+    QTest::newRow("corner") << QPointF(2, 3) << false << none << true << int(pdf::SnapType::PathCorner) << QPointF(0, 0);
+    QTest::newRow("corner before line") << QPointF(4, 0.1) << false << none << true << int(pdf::SnapType::PathCorner) << QPointF(0, 0);
+    QTest::newRow("crossing before middle") << QPointF(51, 1) << false << none << true << int(pdf::SnapType::PathIntersection) << QPointF(50, 0);
+    QTest::newRow("middle") << QPointF(251, 2) << false << none << true << int(pdf::SnapType::LineCenter) << QPointF(250, 0);
+    QTest::newRow("line") << QPointF(220, 2) << false << none << true << int(pdf::SnapType::PathLine) << QPointF(220, 0);
+    QTest::newRow("line attracts less") << QPointF(220, 4) << false << none << false << 0 << none;
+    QTest::newRow("perpendicular") << QPointF(222, 2) << true << QPointF(220, 80) << true << int(pdf::SnapType::GeneratedLineProjection) << QPointF(220, 0);
+    QTest::newRow("reference on the line") << QPointF(222, 2) << true << QPointF(220, 0) << true << int(pdf::SnapType::PathLine) << QPointF(222, 0);
+    QTest::newRow("perpendicular beside the line") << QPointF(290, 2) << true << QPointF(350, 80) << true << int(pdf::SnapType::PathLine) << QPointF(290, 0);
+    QTest::newRow("nothing near") << QPointF(150, 20) << false << none << false << 0 << none;
+}
+
+void MeasureTest::snapGeometryPoints()
+{
+    QFETCH(QPointF, point);
+    QFETCH(bool, hasReference);
+    QFETCH(QPointF, reference);
+    QFETCH(bool, isSnapped);
+    QFETCH(int, type);
+    QFETCH(QPointF, expected);
+
+    QPainterPath path;
+    path.moveTo(0, 0);
+    path.lineTo(100, 0);
+    path.moveTo(50, -50);
+    path.lineTo(50, 50);
+    path.moveTo(200, 0);
+    path.lineTo(300, 0);
+    pdf::PDFSnapGeometry geometry;
+    geometry.addPath(path, QTransform(), std::nullopt, false);
+    QCOMPARE(geometry.getLineCount(), size_t(3));
+
+    const std::optional<pdf::PDFSnapInfo::SnapPoint> snapPoint = geometry.findPoint(point, 5.0, hasReference ? std::optional<QPointF>(reference) : std::nullopt);
+    QCOMPARE(snapPoint.has_value(), isSnapped);
+    if (isSnapped)
+    {
+        QCOMPARE(int(snapPoint->type), type);
+        QVERIFY2(QLineF(snapPoint->point, expected).length() < 1e-9, qPrintable(QStringLiteral("%1 %2").arg(snapPoint->point.x()).arg(snapPoint->point.y())));
+    }
+}
+
+void MeasureTest::snapGeometryCurves()
+{
+    // The center of a circle, but not of an ellipse; a place on a circle, its chords do not cross each other
+    QPainterPath path;
+    path.addEllipse(QPointF(100, 100), 40, 40);
+    path.addEllipse(QPointF(300, 100), 40, 20);
+    pdf::PDFSnapGeometry geometry;
+    geometry.addPath(path, QTransform(), std::nullopt, false);
+
+    std::optional<pdf::PDFSnapInfo::SnapPoint> snapPoint = geometry.findPoint(QPointF(102, 101), 5.0, std::nullopt);
+    QVERIFY(snapPoint);
+    QCOMPARE(int(snapPoint->type), int(pdf::SnapType::PathCircleCenter));
+    QVERIFY(QLineF(snapPoint->point, QPointF(100, 100)).length() < 0.01);
+    QVERIFY(!geometry.findPoint(QPointF(300, 100), 5.0, std::nullopt));
+
+    for (const int degrees : { 20, 33, 45, 70, 110, 200, 290 })
+    {
+        const QPointF direction(std::cos(qDegreesToRadians(qreal(degrees))), std::sin(qDegreesToRadians(qreal(degrees))));
+        snapPoint = geometry.findPoint(QPointF(100, 100) + direction * 41.0, 5.0, std::nullopt);
+        QVERIFY(snapPoint);
+        QCOMPARE(int(snapPoint->type), int(pdf::SnapType::PathLine));
+        QVERIFY(qAbs(QLineF(snapPoint->point, QPointF(100, 100)).length() - 40.0) < 0.03);
+    }
+}
+
+void MeasureTest::snapGeometryClipAndMatrix()
+{
+    // An open triangle: its third edge is there only, when it is filled
+    QPainterPath triangle;
+    triangle.moveTo(0, 0);
+    triangle.lineTo(100, 0);
+    triangle.lineTo(0, 100);
+    for (const bool isFilled : { false, true })
+    {
+        pdf::PDFSnapGeometry geometry;
+        geometry.addPath(triangle, QTransform(), std::nullopt, isFilled);
+        QCOMPARE(geometry.findPoint(QPointF(1, 30), 5.0, std::nullopt).has_value(), isFilled);
+    }
+
+    // The matrix: 0 0 - 100 0 turned by 90 degrees and moved to 200 0 - 200 100
+    QPainterPath line;
+    line.moveTo(0, 0);
+    line.lineTo(100, 0);
+    const QTransform matrix(0, 1, -1, 0, 200, 0);
+    pdf::PDFSnapGeometry turned;
+    turned.addPath(line, matrix, std::nullopt, false);
+    const std::optional<pdf::PDFSnapInfo::SnapPoint> end = turned.findPoint(QPointF(202, 99), 5.0, std::nullopt);
+    QVERIFY(end);
+    QVERIFY(QLineF(end->point, QPointF(200, 100)).length() < 1e-9);
+
+    // The clip: what is not seen attracts nothing, the cut end is no corner
+    pdf::PDFSnapGeometry clipped;
+    clipped.addPath(line, matrix, QRectF(150, 0, 100, 60), false);
+    QVERIFY(!clipped.findPoint(QPointF(202, 99), 5.0, std::nullopt));
+    QVERIFY(!clipped.findPoint(QPointF(201, 80), 5.0, std::nullopt));
+    const std::optional<pdf::PDFSnapInfo::SnapPoint> cut = clipped.findPoint(QPointF(201, 58), 5.0, std::nullopt);
+    QVERIFY(cut);
+    QCOMPARE(int(cut->type), int(pdf::SnapType::PathLine));
+}
+
+void MeasureTest::snapGeometryManyLines()
+{
+    // A plan of 300 000 lines, hundreds of them in one place: the mouse moves have to stay fluent
+    QPainterPath path;
+    for (int i = 0; i < 300000; ++i)
+    {
+        const QPointF start((i * 7) % 2000, (i * 13) % 3000);
+        path.moveTo(start);
+        path.lineTo(start + QPointF(3 + i % 5, 2 + i % 3));
+    }
+    for (int i = 0; i < 500; ++i)
+    {
+        path.moveTo(1000 + i * 0.001, 0);
+        path.lineTo(1000 - i * 0.001, 3000);
+    }
+    pdf::PDFSnapGeometry geometry;
+    geometry.addPath(path, QTransform(), std::nullopt, false);
+
+    QElapsedTimer timer;
+    timer.start();
+    for (int i = 0; i < 20; ++i)
+    {
+        QVERIFY(geometry.findPoint(QPointF(1001, 1500 + i), 6.0, QPointF(10, 10)));
+    }
+    const qint64 elapsed = timer.elapsed();
+    QVERIFY2(elapsed < 20 * 100, qPrintable(QString::number(elapsed)));
 }
 
 void MeasureTest::test_number_format_defaults()

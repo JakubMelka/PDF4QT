@@ -36,6 +36,8 @@
 #include <QBrush>
 #include <QElapsedTimer>
 
+#include <memory>
+
 namespace pdf
 {
 
@@ -168,6 +170,8 @@ private:
     PDFColorConvertor m_colorConvertor;
 };
 
+class PDFSnapGeometry;
+
 /// Precompiled page contains precompiled graphic instructions of a PDF page to draw it quickly
 /// on the target painter. It enables very fast drawing, because instructions are not decoded
 /// and interpreted from the PDF stream, but they are just "played" on the painter.
@@ -280,6 +284,11 @@ public:
 
     PDFSnapInfo* getSnapInfo() { return &m_snapInfo; }
     const PDFSnapInfo* getSnapInfo() const { return &m_snapInfo; }
+
+    /// Returns the visible lines of the vector graphics for snapping. They are collected by the first call and
+    /// kept with the page (only the tools which snap to the lines need them). Call it from the GUI thread only,
+    /// when the page is finished.
+    std::shared_ptr<const PDFSnapGeometry> getSnapGeometry() const;
 
     /// Mark this precompiled page as accessed at a current time
     void markAccessed() { m_expirationTimer.start(); }
@@ -405,6 +414,7 @@ private:
     std::vector<QPainter::CompositionMode> m_compositionModes;
     QList<PDFRenderError> m_errors;
     PDFSnapInfo m_snapInfo;
+    mutable std::shared_ptr<const PDFSnapGeometry> m_snapGeometry;
     QElapsedTimer m_expirationTimer;
 };
 

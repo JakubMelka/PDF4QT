@@ -312,8 +312,8 @@ public:
         return canvas;
     }
 
-    /// A document of one page A4 with /Rotate \p rotate (Table 31)
-    static QString writeRotated(const QString& filePath, int rotate)
+    /// A document of one page A4 with /Rotate \p rotate (Table 31) and with the operators \p content (7.8.2)
+    static QString writeRotated(const QString& filePath, int rotate, const QByteArray& content = QByteArray())
     {
         pdf::PDFDocumentBuilder builder;
         const pdf::PDFObjectReference page = builder.appendPage(QRectF(0, 0, 595, 842));
@@ -322,6 +322,14 @@ public:
         update.beginDictionaryItem("Rotate");
         update << pdf::PDFInteger(rotate);
         update.endDictionaryItem();
+        if (!content.isEmpty())
+        {
+            pdf::PDFDictionaryBuilder dictionary;
+            dictionary.addEntry(pdf::PDFInplaceOrMemoryString("Length"), pdf::PDFObject::createInteger(content.size()));
+            update.beginDictionaryItem("Contents");
+            update << builder.addObject(pdf::PDFObject::createStream(pdf::PDFStream(std::move(dictionary), QByteArray(content))));
+            update.endDictionaryItem();
+        }
         update.endDictionary();
         builder.mergeTo(page, update.takeObject());
         pdf::PDFDocument document = builder.build();
@@ -336,9 +344,9 @@ class MeasureShapeDrawing
 public:
     /// Opens a page A4 with /Rotate \p rotate, \p pixelsPerPoint pixels per point; lengths in inches, areas in square
     /// inches, real size (1:1)
-    bool open(int rotate, qreal pixelsPerPoint, PDFAppMeasureDrawKind kind)
+    bool open(int rotate, qreal pixelsPerPoint, PDFAppMeasureDrawKind kind, const QByteArray& content = QByteArray())
     {
-        shell = MeasureGUITestHelper::open(fixture, MeasureGUITestHelper::writeRotated(fixture.path(QStringLiteral("Shape.pdf")), rotate), &tab);
+        shell = MeasureGUITestHelper::open(fixture, MeasureGUITestHelper::writeRotated(fixture.path(QStringLiteral("Shape.pdf")), rotate, content), &tab);
         gui = MeasureGUITestHelper::gui(shell);
         overlay = gui ? gui->getOverlay() : nullptr;
         canvas = tab ? AppToolShellFixture::canvasWidget(tab->getView()) : nullptr;
@@ -504,6 +512,8 @@ private slots:
     void closeRingStates();
     void closeTexts();
     void projectionOfLastPoint();
+    void snapToDrawing_data();
+    void snapToDrawing();
 
     // Step A (PA2b): deferred deletion of the overlay and of the question
     void retireOverlayLeavesCanvasAtOnce();
@@ -2490,6 +2500,59 @@ void AppToolMeasureTest::projectionOfLastPoint()
     QCOMPARE(drawing.values().size(), 1);
     drawing.move(beside);
     QVERIFY(drawing.overlay->getSnapMarks().empty());
+}
+
+void AppToolMeasureTest::snapToDrawing_data()
+{
+    QTest::addColumn<int>("rotate");
+    for (const int rotate : { 0, 90, 180, 270 })
+    {
+        QTest::addRow("rotate %d", rotate) << rotate;
+    }
+}
+
+void AppToolMeasureTest::snapToDrawing()
+{
+    // The lines of the drawing are places to snap to: a wall 220 340 - 380 340 crossed by 340 300 - 340 380, a white
+    // area without an outline, which is not seen, and a line outside of its clip
+    QFETCH(int, rotate);
+    MeasureShapeDrawing drawing;
+    QVERIFY(drawing.open(rotate, 1.0, PDFAppMeasureDrawKind::Linear,
+                         "220 340 m 380 340 l S 340 300 m 340 380 l S 1 g 240 460 40 40 re f q 340 460 20 20 re W n 330 440 m 330 520 l S Q"));
+
+    // A place beside the point of the page and the snapped point, which is there
+    auto snapped = [&drawing](const QPointF& pagePoint, Qt::KeyboardModifiers modifiers) -> std::optional<QPointF>
+    {
+        const QPoint position = drawing.device(pagePoint);
+        QMouseEvent event(QEvent::MouseMove, position, drawing.canvas->mapToGlobal(position), Qt::NoButton, Qt::NoButton, modifiers);
+        QCoreApplication::sendEvent(drawing.canvas, &event);
+        const std::vector<QRectF> marks = drawing.overlay->getSnapMarks();
+        return marks.empty() ? std::nullopt : std::optional<QPointF>(drawing.matrix().inverted().map(marks.back().center()));
+    };
+    auto isAt = [](const std::optional<QPointF>& point, const QPointF& expected) { return point && QLineF(*point, expected).length() < 1.1; };
+
+    QVERIFY(isAt(snapped(QPointF(223, 343), Qt::NoModifier), QPointF(220, 340)));
+    QVERIFY(isAt(snapped(QPointF(343, 343), Qt::NoModifier), QPointF(340, 340)));
+    QVERIFY(isAt(snapped(QPointF(302, 343), Qt::NoModifier), QPointF(300, 340)));
+    QVERIFY(isAt(snapped(QPointF(250, 342), Qt::NoModifier), QPointF(250, 340)));
+    QVERIFY(!snapped(QPointF(242, 462), Qt::NoModifier));
+    QVERIFY(!snapped(QPointF(331, 500), Qt::NoModifier));
+
+    // Alt places the point freely
+    QVERIFY(!snapped(QPointF(223, 343), Qt::AltModifier));
+    QVERIFY(snapped(QPointF(223, 343), Qt::NoModifier));
+
+    // Clicks beside the ends of the wall measure the wall: 160 points
+    drawing.click(drawing.device(QPointF(223, 342)));
+    drawing.click(drawing.device(QPointF(377, 338)));
+    AppToolShellFixture::settle();
+    QCOMPARE(drawing.values(), QStringList({ QStringLiteral("%1 in").arg(160.0 / 72.0, 0, 'f', 2) }));
+
+    // The perpendicular from the last point 260 400 to the wall: 60 points
+    const QPoint start = drawing.device(QPointF(260, 400));
+    drawing.move(start);
+    QTest::mouseClick(drawing.canvas, Qt::LeftButton, Qt::AltModifier, start);
+    QVERIFY(isAt(snapped(QPointF(263, 342), Qt::NoModifier), QPointF(260, 340)));
 }
 
 void AppToolMeasureTest::retireOverlayLeavesCanvasAtOnce()

@@ -28,16 +28,18 @@
 #include <QColor>
 #include <QImage>
 #include <QPainterPath>
+#include <QTransform>
 
 #include <array>
+#include <memory>
 #include <optional>
 
 class QPainter;
-class QTransform;
 
 namespace pdf
 {
 class PDFPrecompiledPage;
+class PDFSnapGeometry;
 struct PDFWidgetSnapshot;
 
 enum class SnapType
@@ -49,7 +51,11 @@ enum class SnapType
     ImageCenter,       ///< Center of image
     LineCenter,        ///< Center of line
     GeneratedLineProjection,   ///< Generated point to line projections
-    Annotation         ///< Annotation geometry point
+    Annotation,        ///< Annotation geometry point
+    PathCorner,        ///< Corner or end of a line of the vector graphics
+    PathIntersection,  ///< Crossing of two lines of the vector graphics
+    PathCircleCenter,  ///< Center of a circle of the vector graphics
+    PathLine           ///< Nearest place on a line of the vector graphics
 };
 
 /// Contain informations for snap points in the pdf page. Snap points
@@ -192,6 +198,14 @@ public:
     /// Sets snap point tolerance
     void setSnapPointTolerance(int snapPointTolerance);
 
+    /// Snapping to the lines of the vector graphics of the pages (their corners, crossings, middles, centers of the
+    /// circles, perpendiculars from the reference point and the lines themselves). It is disabled by default. The
+    /// nearest one of the most important points is snapped then. Takes effect with the next \p buildSnapPoints.
+    void setPathSnappingEnabled(bool isEnabled) { m_isPathSnappingEnabled = isEnabled; }
+
+    /// Suspends the snapping (for example, while a key is held), the snapped position is the mouse position
+    void setSuspended(bool isSuspended) { m_isSuspended = isSuspended; }
+
     /// Returns snapped position. If point at mouse cursor is not snapped, then
     /// mouse cursor position is returned.
     QPointF getSnappedPoint() const;
@@ -221,6 +235,20 @@ private:
     PDFInteger m_currentPage = -1;
     int m_snapPointPixelSize = 0;
     int m_snapPointTolerance = 0;
+    bool m_isPathSnappingEnabled = false;
+    bool m_isSuspended = false;
+
+    struct PageGeometry
+    {
+        PDFInteger pageIndex = -1;
+        QRectF pageRect;
+        QTransform pageToDeviceMatrix;
+        std::shared_ptr<const PDFSnapGeometry> geometry;
+    };
+    std::vector<PageGeometry> m_pageGeometries;
+
+    /// Snaps to the nearest one of the most important points, also of the vector graphics
+    void updateSnappedPointByRank();
 
     /// Adds the snap points, the snapped point is not updated
     void addSnapInfoImpl(PDFInteger pageIndex, const QTransform& pageToDeviceMatrix, const PDFSnapInfo& info);
