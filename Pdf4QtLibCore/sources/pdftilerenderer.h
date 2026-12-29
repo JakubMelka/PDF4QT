@@ -56,8 +56,8 @@ public:
     PDFTileRenderer& operator=(const PDFTileRenderer&) = delete;
 
     /// Draws one tile. An invalid draw list draws nothing.
-    /// \returns false, if the draw list is not valid
-    bool drawTile(int tile);
+    /// \returns false, if the draw list is not valid, or the operation was canceled: the sink does not get the tile then
+    bool drawTile(int tile, const PDFOperationControl* operationControl = nullptr);
 
     /// Draws the tiles with a part of the picture one after another
     /// \returns false, if the draw list is not valid, or the operation was canceled
@@ -233,6 +233,7 @@ private:
     CachedPlanes m_clips;
     CachedPlanes m_masks;
     quint64 m_useCounter = 0;
+    const PDFOperationControl* m_operationControl = nullptr;  ///< Of the tile, which is drawn
     int m_tile = 0;
     QRect m_tileRect;                       ///< Pixels of the picture in the tile
     std::vector<int> m_elements;            ///< Stack of the elements of the tile for the nested groups

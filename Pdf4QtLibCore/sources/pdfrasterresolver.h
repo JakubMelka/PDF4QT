@@ -42,7 +42,9 @@ struct PDFRasterEdge
     double y1 = 0.0;
     double x2 = 0.0;
     double y2 = 0.0;
-    double slope = 0.0;     ///< dx / dy of the original line, also in its parts
+    double lineX = 0.0;     ///< The upper end of the original line and its dx / dy, also in its parts
+    double lineY = 0.0;
+    double slope = 0.0;
     int winding = 0;
     int operand = 0;        ///< Outline of the edge, 0 or 1 (PDFRasterResolver::intersect)
 
@@ -54,17 +56,23 @@ struct PDFRasterEdge
         y1(start.y() < end.y() ? start.y() : end.y()),
         x2(start.y() < end.y() ? end.x() : start.x()),
         y2(start.y() < end.y() ? end.y() : start.y()),
+        lineX(x1),
+        lineY(y1),
         slope((x2 - x1) / (y2 - y1)),
         winding(start.y() < end.y() ? 1 : -1)
     {
 
     }
 
-    /// Position at \p y, it depends only on the edge and on \p y. The comparisons are written so, that a value, which is not a number (zero
-    /// times an infinite slope), gives an end of the edge.
+    /// Position at \p y. It is computed from the original line, so all the parts of one line have the same bits at the same height, whichever operation
+    /// has cut them. The comparisons are written so, that a value, which is not a number (zero times an infinite slope), gives an end of the edge.
+    ///
+    /// Its error does not grow with the number of the operations. With u = 2^-53, the slope has the relative error 3 u, the difference of the heights
+    /// and the product one u each, and the sum u: together 5 u |x - lineX| + u |x|. If both ends of the line are at most M from zero, it is 11 u M,
+    /// that is at most 11 units in the last place of M, and 6 units, if they are on the same side of zero.
     double getX(double y) const
     {
-        const double x = x1 + (y - y1) * slope;
+        const double x = lineX + (y - lineY) * slope;
         const double minimum = x1 < x2 ? x1 : x2;
         const double maximum = x1 < x2 ? x2 : x1;
         return !(x > minimum) ? minimum : (x < maximum ? x : maximum);
@@ -73,32 +81,55 @@ struct PDFRasterEdge
     /// Position, where the edge crosses the vertical line at \p x
     double getY(double x) const
     {
-        const double y = y1 + (x - x1) / slope;
+        const double y = lineY + (x - lineX) / slope;
         return !(y > y1) ? y1 : (y < y2 ? y : y2);
+    }
+
+    void move(double x, double y)
+    {
+        x1 += x;
+        y1 += y;
+        x2 += x;
+        y2 += y;
+        lineX += x;
+        lineY += y;
     }
 
     bool operator==(const PDFRasterEdge& other) const = default;
 };
 
-/// Normalizes an outline, or computes the common area of two outlines: from the edges of closed polygons, which can overlap and cross each other in any way, it makes the edges of the
-/// boundary of the area by the fill rules.
+/// Normalizes an outline, or computes the common area of two outlines: from the edges of closed polygons, which can overlap and cross each other in any
+/// way, it makes the edges of the boundary of the area by the fill rules.
 ///
 /// A line goes from the top to the bottom and stops at the ends of the edges. Between two stops all the edges, which it crosses, go through
 /// the whole band, so they are sorted from the left to the right, and where their order at the bottom is another one than at the top, they
 /// cross each other there. The winding numbers from the left to the right say, which edges are on the boundary. Each of two outlines has its own winding
-/// number and fill rule, inside is what is inside of both. An edge, whose state changes, is cut there. Nothing is rounded to a grid. A wrong order of two edges, which differ only by the rounding of the numbers, moves the
-/// boundary only by this rounding: every band alone is closed, so no error can get anywhere else.
+/// number and fill rule, inside is what is inside of both. An edge, whose state changes, is cut there. Nothing is rounded to a grid. A wrong order of
+/// two edges, which differ only by the rounding of the numbers, moves the boundary only by this rounding: every band alone is closed, so no error can
+/// get anywhere else.
 ///
 /// A new end of an edge is a point of its line at the rounded height of the crossing, so it is moved along the line and not from it, up to the
-/// rounding of its position (two units in the last place). The result can be an operand of another operation: n nested ones move an edge by
-/// at most 2 n units, that is 10^-11 pixel for 20 of them on a page of 4096 pixels.
+/// rounding of its position (PDFRasterEdge::getX). The result can be an operand of another operation, its edges are still parts of the original
+/// lines, so this error is the same after any number of operations.
+///
+/// **Two edges, which nearly coincide, are not exchanged.** Two lines closer to each other than the rounding of their positions would be in another
+/// order at each stop. Each exchange would cut both, every cut makes a new stop, and nested operations with the same lines would double the edges
+/// each time. So two neighbors are exchanged only, if they are in the wrong order at the bottom of the band by more than T = 2^-48 (M1 + M2), where M1
+/// and M2 are the largest horizontal coordinates of both lines. A position has an error of at most 11 u M (PDFRasterEdge::getX), T is 32 u (M1 + M2):
+///  - The exchanged edges are truly in the wrong order, not only by the rounding. The difference of two straight lines changes its sign at most once, so
+///    a pair of lines is exchanged at most two times (the first one, if they began in the wrong order), however many stops there are.
+///  - After each band, a neighbor is in the wrong order by at most T. So the edge i is on the right side of the edge j > i by at most the sum of these
+///    values between them, (j - i) T, also for many such edges beside each other. The wrong edge is taken for the boundary at most k T from the right
+///    one, if the line crosses k edges. No edge is moved by it. T is 4 * 10^-11 pixel for coordinates up to 5000 (the shapes are cut by the page), that
+///    is 10^-6 pixel in the worst case of 32768 nearly coincident edges, and usually nothing.
 ///
 /// **It always ends**, whatever are the numbers and their rounding:
 ///  - Edges, which are not finite, are too large or have no height, are left out at the beginning, so every edge ends under its beginning.
 ///  - Each band ends at the next higher beginning or end of an edge. All the edges, which begin at its top, are inserted, and those, which end
 ///    there, are removed, so its bottom is under its top (it is checked too). There are at most 2 n bands for n edges.
 ///  - Each crossing in a band exchanges two neighbors, whose order at the bottom is the opposite one. It removes one inversion of this order and
-///    makes no other, so there are at most k (k - 1) / 2 exchanges for k edges. The computed position of the crossing has no influence on it.
+///    makes no other, so there are at most k (k - 1) / 2 exchanges for k edges. The computed position of the crossing has no influence on it, nor
+///    have the pairs left in the wrong order: there are only less exchanges.
 ///
 /// The work is the number of the bands times the number of the edges crossed by the line, and the number of the crossings. Both are limited, so
 /// a hostile outline needs neither much time nor much memory.
@@ -119,6 +150,9 @@ public:
 
     /// Larger coordinates are not allowed, so no difference or product overflows. The shapes are cut by the page before it.
     static constexpr double MAXIMUM_COORDINATE = 1.0e150;
+
+    /// Two edges in the wrong order by less than this part of their coordinates are not exchanged, 2^-48
+    static constexpr double COINCIDENCE = 1.0 / double(size_t(1) << 48);
 
     /// Changes the edges to those of the boundary. The edges, which are not finite, are too large or have no height, are removed in any case.
     /// The outline can be open on the right side: what is missing there changes only the area behind it.
@@ -163,6 +197,7 @@ private:
         double x = 0.0;             ///< At the top of the band
         double bandX = 0.0;         ///< At the bottom of the band
         double endY = 0.0;          ///< End of the edge
+        double tolerance = 0.0;     ///< Its part of the largest difference, by which two edges can be in the wrong order
         double startY = 0.0;        ///< Beginning of the part with the present state
         Windings windings = { };    ///< On the right side of the edge
         int state = 0;              ///< Change of the area: 1 = begins here, -1 = ends here, 0 = not on the boundary
@@ -185,6 +220,7 @@ private:
     void insertEdges(double y);
     void updateStates(double y);
     void addCrossing(size_t index);
+    void setEdge(Active& active, const Edge& edge) const;
     bool processCrossings(double top, double bottom);
     void setState(Active& active, int state, double y);
     static bool isInside(int winding, bool isEvenOdd) { return isEvenOdd ? (winding & 1) != 0 : winding != 0; }

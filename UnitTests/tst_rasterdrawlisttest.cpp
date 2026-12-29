@@ -120,6 +120,8 @@ private slots:
     void invisibleItems();
     void invalidItems();
     void canceledOnce();
+    void preparedClips();
+    void simplifiedClips();
 
     // Colors
     void colorsOfSpaces();
@@ -690,6 +692,129 @@ void RasterDrawListTest::canceledOnce()
         const DrawList drawList(scene, settings);
         QCOMPARE(drawList.isValid(), question == 7);
         QVERIFY(drawList.getErrors().empty());
+    }
+}
+
+void RasterDrawListTest::preparedClips()
+{
+    // Only the clips of the objects, which can be visible, are prepared. The page has 16 x 12 pixels. A filled path or an image two pixels out of it is not
+    // visible; nothing is known about a stroke.
+    struct Case
+    {
+        const char* name;
+        Node node;
+        bool isPrepared;
+    };
+    const QRectF clip(1, 1, 10, 9);
+    const std::vector<Case> cases = {
+        { "inside", Node::fill(QRectF(2, 2, 3, 3), red()), true },
+        { "at the left side", Node::fill(QRectF(-5, 2, 3.5, 3), red()), true },
+        { "left", Node::fill(QRectF(-5, 2, 2.5, 3), red()), false },
+        { "at the right side", Node::fill(QRectF(17.5, 2, 5, 3), red()), true },
+        { "right", Node::fill(QRectF(18.5, 2, 5, 3), red()), false },
+        { "at the top", Node::fill(QRectF(2, -5, 3, 3.5), red()), true },
+        { "top", Node::fill(QRectF(2, -5, 3, 2.5), red()), false },
+        { "at the bottom", Node::fill(QRectF(2, 13.5, 3, 5), red()), true },
+        { "bottom", Node::fill(QRectF(2, 14.5, 3, 5), red()), false },
+        { "text", Node::text({ QRectF(100, 2, 3, 3) }, red()), true } };
+    for (const Case& testCase : cases)
+    {
+        RasterTestTree tree;
+        tree.size = QSize(16, 12);
+        tree.children = { testCase.node.withClip(clip), Node::fill(QRectF(0, 0, 16, 12), red()) };
+        const Scene scene = tree.createScene();
+        const DrawList drawList(scene, tree.createSettings());
+        QVERIFY(drawList.isValid());
+        QVERIFY2(drawList.getClips().getPreparedCount() == size_t(testCase.isPrepared ? 2 : 0), testCase.name);
+
+        // The same item with a stroke, and as an image
+        Scene changed = scene;
+        Item& item = getItem(changed, 0);
+        if (item.type == Item::Type::Path)
+        {
+            item.strokePaint = item.fill;
+            QCOMPARE(DrawList(changed, tree.createSettings()).getClips().getPreparedCount(), size_t(2));
+            changed = scene;
+            Item& image = getItem(changed, 0);
+            const QRectF box = image.path->bounds;
+            image.matrix = QTransform(box.width(), 0, 0, box.height(), box.left(), box.top());
+            for (const Item::Type type : { Item::Type::Image, Item::Type::StencilMask })
+            {
+                image.type = type;
+                QVERIFY2(DrawList(changed, tree.createSettings()).getClips().getPreparedCount() == size_t(testCase.isPrepared ? 2 : 0), testCase.name);
+            }
+        }
+    }
+
+    // A box of large or wrong numbers is not used: its sides are rounded
+    RasterTestTree tree;
+    tree.children = { Node::fill(QRectF(2, 2, 3, 3), red()).withClip(clip) };
+    Scene scene = tree.createScene();
+    std::shared_ptr<pdf::PDFRasterGeometry> geometry = std::make_shared<pdf::PDFRasterGeometry>(*getItem(scene, 0).path);
+    geometry->points[0].setX(-1e100);
+    geometry->bounds = QRectF(QPointF(-1e100, 2), QPointF(5, 5));
+    getItem(scene, 0).path = geometry;
+    QCOMPARE(DrawList(scene, tree.createSettings()).getClips().getPreparedCount(), size_t(2));
+
+    // The right side of such a box is 0 by the rounding, that is out of the visible box, but the path is in it. The same for the bottom.
+    tree.size = QSize(16, 16);
+    for (const bool isVertical : { false, true })
+    {
+        geometry = std::make_shared<pdf::PDFRasterGeometry>(*geometry);
+        geometry->points = { QPointF(-1e100, 9), QPointF(14, 9), QPointF(14, 14), QPointF(-1e100, 14) };
+        geometry->bounds = QRectF(QPointF(-1e100, 9), QPointF(14, 14));
+        if (isVertical)
+        {
+            for (QPointF& point : geometry->points)
+            {
+                point = point.transposed();
+            }
+            geometry->bounds = QRectF(QPointF(9, -1e100), QPointF(14, 14));
+        }
+        scene.pageBox = QRectF(8, 8, 8, 8);
+        getItem(scene, 0).path = geometry;
+        QCOMPARE(DrawList(scene, tree.createSettings()).getClips().getPreparedCount(), size_t(2));
+    }
+
+    // The nodes of the scene are not needed after the creation: a clip, which nobody has used, is empty
+    tree.children = { Node::fill(QRectF(2, 2, 3, 3), red()).withClip(clip), Node::fill(QRectF(100, 2, 3, 3), red()).withClip(clip) };
+    const DrawList drawList(tree.createScene(), tree.createSettings());
+    QVERIFY(!drawList.getClips().getBounds(1).isEmpty());
+    QVERIFY(drawList.getClips().getBounds(2).isEmpty());
+
+    // A canceled clip of the last object: 1 = the object, 2 = its clip
+    tree.children = { Node::fill(QRectF(2, 2, 3, 3), red()).withClip(clip) };
+    for (int question = 1; question < 4; ++question)
+    {
+        const RasterDrawListTestControl control(question);
+        Settings settings = tree.createSettings();
+        settings.operationControl = &control;
+        QCOMPARE(DrawList(tree.createScene(), settings).isValid(), question == 3);
+    }
+}
+
+void RasterDrawListTest::simplifiedClips()
+{
+    // 32 nested texts as clips are drawn exactly, the next one is replaced by its box and it is said
+    RasterTestTree tree;
+    tree.children = { Node::fill(QRectF(0, 0, 8, 6), red()) };
+    Scene scene = tree.createScene();
+    for (int i = 0; i < 33; ++i)
+    {
+        pdf::PDFRasterClipNode clip;
+        clip.type = pdf::PDFRasterClipNode::Type::Text;
+        clip.parent = int(scene.clips.size()) - 1;
+        clip.glyphs = { pdf::PDFRasterGlyph{ getItem(scene, 0).path, QTransform() } };
+        scene.clips.push_back(clip);
+    }
+    for (const int depth : { 32, 33 })
+    {
+        getItem(scene, 0).state.clip = depth;
+        const DrawList drawList(scene, tree.createSettings());
+        QVERIFY(drawList.isValid());
+        QCOMPARE(drawList.getErrors().size(), depth == 33 ? 1 : 0);
+        QCOMPARE(getElement(drawList, 0).clips[0], depth);
+        QVERIFY(depth == 32 || drawList.getErrors().front().type == pdf::RenderErrorType::Error);
     }
 }
 

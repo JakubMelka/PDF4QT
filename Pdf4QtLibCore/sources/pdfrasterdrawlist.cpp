@@ -336,6 +336,9 @@ private:
 
     // Items
 
+    /// Is the item surely out of the visible part of the page? It is a quick test of its box.
+    bool isOutside(const PDFRasterItem& item) const;
+
     void addItem(const PDFRasterItem& item, const Context& context, Nodes& nodes);
     void addPath(const PDFRasterItem& item, const Context& context, Nodes& nodes);
     void addGlyphs(const PDFRasterItem& item, const Context& context, Nodes& nodes);
@@ -498,7 +501,8 @@ void PDFRasterDrawListBuilder::build()
         m_visible = QRect(QPoint(left, top), QPoint(qCeil(box.right() - EPSILON) - 1, qCeil(box.bottom() - EPSILON) - 1)).intersected(m_page);
     }
 
-    m_list.m_clips = std::make_shared<PDFRasterClips>(m_scene.clips, m_settings.toDevice, m_page);
+    const std::shared_ptr<PDFRasterClips> clips = std::make_shared<PDFRasterClips>(m_scene.clips, m_settings.toDevice, m_page, PDFRasterClips::Mode::OnDemand, m_settings.operationControl);
+    m_list.m_clips = clips;
     m_memory.allocate(CLIP_ROW * sizeof(float));
 
     Context context;
@@ -506,7 +510,9 @@ void PDFRasterDrawListBuilder::build()
     context.isKnockout = pageGroup.knockout;
     m_visitedGroups.front() = true;
     Nodes nodes = createChildren(pageGroup, context);
-    if (m_isCanceled)
+    // The clips of an object can be empty only because of the cancellation
+    clips->endPreparation();
+    if (m_isCanceled || clips->isCanceled())
     {
         return;
     }
@@ -514,6 +520,11 @@ void PDFRasterDrawListBuilder::build()
     {
         reportError(RenderErrorType::Error, PDFTranslationContext::tr("The page has too many objects."));
         return;
+    }
+
+    if (clips->isSimplified())
+    {
+        reportError(RenderErrorType::Error, PDFTranslationContext::tr("The clipping paths of the page are too complex, some of them are replaced by rectangles."));
     }
 
     PDFRasterDrawGroup group;
@@ -900,8 +911,40 @@ void PDFRasterDrawListBuilder::addPart(int fill, int stroke, Node& node)
     node.parts.push_back(part);
 }
 
+bool PDFRasterDrawListBuilder::isOutside(const PDFRasterItem& item) const
+{
+    QRectF box;
+    if (item.type == PDFRasterItem::Type::Path && item.path && item.strokePaint.type == PDFRasterPaint::Type::None)
+    {
+        box = item.path->bounds;
+    }
+    else if (item.type == PDFRasterItem::Type::Image || item.type == PDFRasterItem::Type::StencilMask)
+    {
+        box = QRectF(0, 0, 1, 1);
+    }
+    else
+    {
+        return false;
+    }
+
+    // A thin shape is widened by less than a pixel, and so are the sides of an image. The box of large numbers is rounded: it is not used.
+    constexpr double MAXIMUM_COORDINATE = 1.0e9;
+    constexpr double MARGIN = 2.0;
+    const QRectF deviceBox = (item.matrix * m_settings.toDevice).mapRect(box);
+    const double largest = std::max({ std::abs(deviceBox.left()), std::abs(deviceBox.top()), std::abs(deviceBox.right()), std::abs(deviceBox.bottom()) });
+    const double sum = deviceBox.left() + deviceBox.top() + deviceBox.right() + deviceBox.bottom();
+    return std::isfinite(sum) && largest <= MAXIMUM_COORDINATE &&
+           (deviceBox.right() < m_visible.left() - MARGIN || deviceBox.left() > m_visible.right() + 1 + MARGIN || deviceBox.bottom() < m_visible.top() - MARGIN || deviceBox.top() > m_visible.bottom() + 1 + MARGIN);
+}
+
 void PDFRasterDrawListBuilder::addItem(const PDFRasterItem& item, const Context& context, Nodes& nodes)
 {
+    if (isOutside(item))
+    {
+        // Its clip is not prepared for nothing
+        return;
+    }
+
     if (item.state.clip > 0 && size_t(item.state.clip) < m_scene.clips.size() && !m_list.m_clips->getBounds(item.state.clip).intersects(m_visible))
     {
         return;

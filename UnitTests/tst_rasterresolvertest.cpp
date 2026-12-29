@@ -581,6 +581,8 @@ private slots:
     void nearIntersections_data();
     void nearIntersections();
     void nestedIntersections();
+    void coincidentLines();
+    void wrongOrderByRounding();
     void clipperIntersections();
     void intersectionLimits();
     void anyNumbers();
@@ -1158,6 +1160,32 @@ void RasterResolverTest::edgePositions()
         QVERIFY(y == 0.0 || y == height);
     }
 
+    // The error of a position is at most 11 * 2^-53 of the largest coordinate. The exact one is a fraction: x1 + k * dx / (1024 * dy) at the height y1 + k / 1024.
+    std::mt19937_64 generator(12);
+    for (int i = 0; i < 100000; ++i)
+    {
+        constexpr qint64 SIZE = 1 << 20;
+        auto random = [&generator](qint64 minimum, qint64 maximum) { return minimum + qint64(generator() % quint64(maximum - minimum + 1)); };
+        const ResolverTestPoint top{ random(-SIZE, SIZE), random(-SIZE, 0) };
+        const ResolverTestPoint bottom{ random(-SIZE, SIZE), random(1, 1000) };
+        const qint64 height = bottom.y - top.y;
+        const qint64 k = random(1, 1024 * height - 1);
+        const PDFRasterEdge edge(QPointF(double(top.x), double(top.y)), QPointF(double(bottom.x), double(bottom.y)));
+        // k * dx < 2^31 * 2^21, the whole part and the rest are exact
+        const qint64 numerator = k * (bottom.x - top.x);
+        const qint64 denominator = 1024 * height;
+        const double exact = double(top.x + numerator / denominator) + double(numerator % denominator) / double(denominator);
+        const double largest = double(std::max(std::abs(top.x), std::abs(bottom.x)));
+        const double error = std::abs(edge.getX(double(top.y) + double(k) / 1024.0) - exact);
+        // Two more roundings of the exact value
+        QVERIFY2(error <= 13.0 * std::ldexp(largest, -53), qPrintable(QString("%1").arg(error / std::ldexp(largest, -53))));
+    }
+
+    // Moved, it is the same line
+    PDFRasterEdge movedEdge(QPointF(1.0, 2.0), QPointF(5.0, 10.0));
+    movedEdge.move(3.0, 7.0);
+    QVERIFY(movedEdge == PDFRasterEdge(QPointF(4.0, 9.0), QPointF(8.0, 17.0)));
+
     // The largest coordinate is allowed, a larger one is not
     for (const double coordinate : { PDFRasterResolver::MAXIMUM_COORDINATE, std::nextafter(PDFRasterResolver::MAXIMUM_COORDINATE, 1e200) })
     {
@@ -1467,6 +1495,20 @@ void RasterResolverTest::nestedIntersections()
             }
             QVERIFY(intersectWith(&result, level == 1 ? areas[0].fillRule : Qt::WindingFill, operands.back(), area.fillRule));
 
+            // The edges are still parts of the original lines with the same bits, after any number of operations
+            for (const PDFRasterEdge& edge : result)
+            {
+                const bool isPart = std::any_of(operands.cbegin(), operands.cend(), [&edge](const Edges& operand)
+                {
+                    return std::any_of(operand.cbegin(), operand.cend(), [&edge](const PDFRasterEdge& source)
+                    {
+                        return edge.lineX == source.x1 && edge.lineY == source.y1 && edge.slope == source.slope && edge.y1 >= source.y1 && edge.y2 <= source.y2 &&
+                               edge.x1 == (edge.y1 > source.y1 ? source.getX(edge.y1) : source.x1) && edge.x2 == (edge.y2 < source.y2 ? source.getX(edge.y2) : source.x2);
+                    });
+                });
+                QVERIFY(isPart);
+            }
+
             const std::vector<Helper::Row> rows = Helper::getExactRows(areas);
             const QString error = Helper::compare(rows, result, 100.0 * TOLERANCE);
             QVERIFY2(error.isEmpty(), qPrintable(QString("%1 level %2: %3").arg(i).arg(level).arg(error)));
@@ -1488,6 +1530,144 @@ void RasterResolverTest::nestedIntersections()
     }
     qInfo() << "Largest error of the area" << largestDifference;
     QVERIFY(visibleCount > count / 2);
+}
+
+void RasterResolverTest::coincidentLines()
+{
+    // Nested clips A, B, A, B, ...: from the second one, nothing is changed any more. The edges of this outline cross each other in many points at small
+    // angles; before the parts of a line had the same bits, the number of the edges doubled by each pair (57 -> 5181 after 12 of them).
+    const std::vector<Polygon> outline =
+    {
+        { QPointF(14090.0, -200.0), QPointF(-18445.407871751147, 933.0), QPointF(5623.0, 94.0), QPointF(-9128.2790000000005, 638.0), QPointF(17300.0, -314.0) },
+        { QPointF(-11910.0, 705.0), QPointF(21864.0, -473.0), QPointF(-19600.0, 1040.0), QPointF(7660.0, -10.0), QPointF(-17320.0, 894.0), QPointF(14780.0, -226.0), QPointF(-16300.0, 860.0) },
+        { QPointF(-15650.0, 840.0), QPointF(20780.0, -430.0), QPointF(-7450.8999999999996, 549.60000000000002) },
+        { QPointF(16900.0, -300.0), QPointF(-12300.0, 718.81561999999997), QPointF(12010.0, -70.0) },
+    };
+    Polygon ellipse;
+    for (int i = 0; i < 40; ++i)
+    {
+        const double angle = std::numbers::pi * i / 20.0;
+        ellipse.emplace_back(280.0 + 230.0 * std::cos(angle), 280.0 + 200.0 * std::sin(angle));
+    }
+    const std::array<Edges, 2> operands = { Helper::createEdges(outline), Helper::createEdges({ ellipse }) };
+    const double area = Helper::getArea(Helper::getRows({ Helper::Area{ outline, Qt::OddEvenFill }, Helper::Area{ { ellipse } } }));
+    QVERIFY(area > 1.0);
+
+    PDFRasterResolver resolver;
+    Edges result = operands[0];
+    std::vector<size_t> counts;
+    for (int level = 1; level < 41; ++level)
+    {
+        for (PDFRasterEdge edge : operands[size_t(level % 2)])
+        {
+            edge.operand = 1;
+            result.push_back(edge);
+        }
+        QVERIFY(resolver.intersect(&result, level == 1 ? Qt::OddEvenFill : Qt::WindingFill, level % 2 == 0 ? Qt::OddEvenFill : Qt::WindingFill));
+        counts.push_back(result.size());
+        QVERIFY2(std::abs(Helper::getArea(result) - area) < 1e-8, qPrintable(QString("%1 %2").arg(level).arg(Helper::getArea(result) - area)));
+    }
+    // The crossings are found again at the same places, or one unit of the height beside them, so an edge can get a few cuts, but not more and more of them
+    QVERIFY2(*std::max_element(counts.cbegin(), counts.cend()) <= counts.front() + 10, qPrintable(QString("%1 %2").arg(counts.front()).arg(*std::max_element(counts.cbegin(), counts.cend()))));
+
+    // The copy is moved by the last bits, so the lines are other ones, and there are many stops. Each pair of lines is exchanged at most two times.
+    std::mt19937_64 generator(getSeed() * 9);
+    const qint64 count = getRunCount(300, 1000);
+    for (qint64 i = 0; i < count; ++i)
+    {
+        Edges edges;
+        auto random = [&generator](double size) { return size * (double(generator() % 2001) / 1000.0 - 1.0); };
+        const int lineCount = 2 + int(generator() % 20);
+        const QPointF top(500.0 + random(100.0), 0.0);
+        const QPointF bottom(500.0 + random(400.0), 700.0);
+        const double movement = std::ldexp(1.0, -45 + int(generator() % 5));
+        for (int j = 0; j < lineCount; ++j)
+        {
+            const QPointF movedTop = top + QPointF(movement * double(generator() % 3), 0.0);
+            const QPointF movedBottom = bottom + QPointF(movement * double(generator() % 3), 0.0);
+            edges.push_back(j % 2 == 0 ? PDFRasterEdge(movedTop, movedBottom) : PDFRasterEdge(movedBottom, movedTop));
+            edges.back().operand = int(generator() % 2);
+        }
+        // Short edges far on the right side: 800 stops at any heights
+        for (int j = 0; j < 400; ++j)
+        {
+            const double y = 0.1 + 699.0 * double(generator() % 1000000) / 1e6;
+            edges.emplace_back(QPointF(5000.0, y), QPointF(5000.0, y + 0.7));
+        }
+        QVERIFY(resolver.intersect(&edges, Qt::WindingFill, Qt::OddEvenFill));
+        QVERIFY2(resolver.getCrossingCount() <= size_t(lineCount * (lineCount - 1)), qPrintable(QString("%1 %2").arg(lineCount).arg(resolver.getCrossingCount())));
+    }
+}
+
+void RasterResolverTest::wrongOrderByRounding()
+{
+    // The largest coordinates of both lines are 1024, so they are exchanged, if they are in the wrong order by more than 2^-48 * (1024 + 1024) = 2^-37. The
+    // numbers under 1024 have the last place 2^-43.
+    constexpr double LIMIT = 1.0 / double(qint64(1) << 37);
+    constexpr double LAST_PLACE = 1.0 / double(qint64(1) << 43);
+    PDFRasterResolver resolver;
+    for (const double sign : { 1.0, -1.0 })
+    {
+        for (const double difference : { LIMIT - LAST_PLACE, LIMIT, LIMIT + LAST_PLACE })
+        {
+            const PDFRasterEdge first(QPointF(1023.0 * sign, 0.0), QPointF(1024.0 * sign, 1.0));
+            const PDFRasterEdge second(QPointF(1024.0 * sign, 0.0), QPointF((1024.0 - difference) * sign, 1.0));
+            Edges edges = { first, second };
+            QVERIFY(resolver.resolve(&edges, Qt::WindingFill));
+            QCOMPARE(resolver.getCrossingCount(), size_t(difference > LIMIT ? 1 : 0));
+        }
+    }
+
+    // It is the sum of the limits of both lines: one of them has a far end
+    for (const double difference : { 1.5 * LIMIT, 2.5 * LIMIT })
+    {
+        Edges edges = { PDFRasterEdge(QPointF(1023.0, 0.0), QPointF(1024.0, 1.0)), PDFRasterEdge(QPointF(3072.0, 0.0), QPointF(1024.0 - difference, 1.0)) };
+        QVERIFY(resolver.resolve(&edges, Qt::WindingFill));
+        QCOMPARE(resolver.getCrossingCount(), size_t(difference > 2.0 * LIMIT ? 1 : 0));
+    }
+    // A part of a line has the limit of the whole line, whose rounding it has
+    for (const double farEnd : { 1024.0, 4096.0 })
+    {
+        PDFRasterEdge part(QPointF(farEnd, -1.0), QPointF(1023.0, 0.0));
+        part.x1 = part.x2 = 1023.0;
+        part.y1 = 0.0;
+        part.y2 = 1.0;
+        part.lineX = farEnd;
+        part.slope = 0.0;
+        Edges edges = { PDFRasterEdge(QPointF(1022.0, 0.0), QPointF(1023.0 + 2.0 * LIMIT, 1.0)), part };
+        QVERIFY(resolver.resolve(&edges, Qt::WindingFill));
+        QCOMPARE(resolver.getCrossingCount(), size_t(farEnd == 1024.0 ? 1 : 0));
+    }
+
+    // Many nearly coincident lines beside each other in the opposite order at the bottom, each pair of neighbors by less than the limit: nothing is
+    // exchanged, unless a neighbor is over it. The area has the error of at most k T on the height.
+    for (const double step : { 0.4 * LIMIT, 3.0 * LIMIT })
+    {
+        Edges edges;
+        constexpr int COUNT = 101;
+        for (int i = 0; i < COUNT; ++i)
+        {
+            const QPointF top(1000.0 + i * step, 0.0);
+            const QPointF bottom(1000.0 + (COUNT - 1 - i) * step, 100.0);
+            edges.push_back(i % 2 == 0 ? PDFRasterEdge(top, bottom) : PDFRasterEdge(bottom, top));
+        }
+        edges.push_back(PDFRasterEdge(QPointF(1010.0, 100.0), QPointF(1010.0, 0.0)));
+        QVERIFY(resolver.resolve(&edges, Qt::OddEvenFill));
+        QCOMPARE(resolver.getCrossingCount(), size_t(step < LIMIT ? 0 : COUNT * (COUNT - 1) / 2));
+        // From the middle of the bundle to 1010
+        const double area = 100.0 * (10.0 - 0.5 * (COUNT - 1) * step);
+        QVERIFY(std::abs(std::abs(Helper::getArea(edges)) - area) < 100.0 * COUNT * std::max(step, 2.0 * LIMIT));
+
+        // The next band puts them to the right order, when they go apart
+        Edges fan;
+        for (int i = 0; i < 3; ++i)
+        {
+            fan.emplace_back(QPointF(1000.0 + i * 0.4 * LIMIT, 0.0), QPointF(1000.0 - i, 100.0));
+        }
+        fan.emplace_back(QPointF(1500.0, 0.0), QPointF(1500.0, 1e-13));
+        QVERIFY(resolver.resolve(&fan, Qt::OddEvenFill));
+        QCOMPARE(resolver.getCrossingCount(), size_t(3));
+    }
 }
 
 void RasterResolverTest::clipperIntersections()

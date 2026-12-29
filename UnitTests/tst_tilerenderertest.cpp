@@ -2158,6 +2158,33 @@ void TileRendererTest::cancellation()
     // Two of the four tiles
     QCOMPARE(sink.getValues()[127 * 4 + 3], 1.0f);
     QCOMPARE(sink.getValues()[128 * 4 + 3], 0.0f);
+
+    // The same with three nested texts as a clip: the control is asked before each tile and before each mask. A tile, whose clip was canceled, is not in
+    // the picture. The next drawing by the same renderer is right.
+    pdf::PDFRasterScene scene = tree.createScene();
+    for (int i = 0; i < 3; ++i)
+    {
+        pdf::PDFRasterClipNode clip;
+        clip.type = pdf::PDFRasterClipNode::Type::Text;
+        clip.parent = i;
+        clip.glyphs = { pdf::PDFRasterGlyph{ scene.items[0].path, QTransform() } };
+        scene.clips.push_back(clip);
+    }
+    scene.items[size_t(scene.groups[0].items[0])].state.clip = 3;
+    const pdf::PDFRasterDrawList clippedList(scene, settings);
+    for (const int allowedCount : { 0, 1, 3, 4, 5, 7, 8, 15, 16 })
+    {
+        pdf::PDFRasterFloatSink clippedSink(clippedList);
+        pdf::PDFTileRenderer clippedRenderer(clippedList, clippedSink);
+        const TileRendererTestControl clippedControl(allowedCount);
+        QCOMPARE(clippedRenderer.draw(QRect(0, 0, 256, 64), &clippedControl), allowedCount == 16);
+        for (int tile = 0; tile < 4; ++tile)
+        {
+            QCOMPARE(clippedSink.getValues()[(64 * tile + 5) * 4 + 3], tile < allowedCount / 4 ? 1.0f : 0.0f);
+        }
+        QVERIFY(clippedRenderer.draw(QRect(0, 0, 256, 64)));
+        QCOMPARE(clippedSink.getValues()[(64 * 3 + 5) * 4 + 3], 1.0f);
+    }
 }
 
 void TileRendererTest::imageSinkRounding()

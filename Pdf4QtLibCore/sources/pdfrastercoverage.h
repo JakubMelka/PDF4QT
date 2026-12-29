@@ -34,6 +34,7 @@
 
 namespace pdf
 {
+class PDFOperationControl;
 class PDFRasterOutline;
 class PDFRasterShapeBuilder;
 
@@ -75,6 +76,7 @@ public:
     PDFRasterOutlineCache& operator=(const PDFRasterOutlineCache&) = delete;
 
 private:
+    friend class PDFRasterClips;
     friend class PDFRasterShapeBuilder;
 
     struct Data;
@@ -119,6 +121,9 @@ public:
         /// Returns the work of all the calls since the last one of this function, in units of about 10 ns, and begins again from zero. It is computed
         /// from the numbers of the edges, crossings and lines, never from the time, so it is always the same for the same calls.
         quint64 takeWork();
+
+        /// Was some PDFRasterClips::getCoverage since the last call of this function canceled? What was drawn with it is not right.
+        bool takeCanceled();
 
         Workspace(const Workspace&) = delete;
         Workspace& operator=(const Workspace&) = delete;
@@ -198,39 +203,98 @@ private:
     bool m_isCut = false;                               ///< The box cuts the outline (only of a shape, which is not normalized)
 };
 
-/// Clips of a scene prepared for a matrix. Nested clips are intersected once (5.7, Intersection of shapes).
+/// Budgets of the preparation of the clips. They are counted from the numbers of the points, edges, steps and crossings in the units of
+/// PDFRasterShape::Workspace::takeWork and in bytes, never from the time, so what is drawn over them depends only on the scene.
+struct PDFRasterClipLimits
+{
+    /// Work of one point of a path without the work of the edges made from it
+    static constexpr qint64 POINT_WORK = 4;
+
+    /// A path with more points is not prepared again and again for each drawn part
+    static constexpr size_t MAXIMUM_REPEATED_POINTS = 4096;
+
+    /// Smaller paths, that is rectangles, are not searched among the others
+    static constexpr size_t MINIMUM_SHARED_POINTS = 9;
+
+    qint64 intersectionWork = qint64(1) << 26;      ///< All the intersections together, about 0.7 s
+    qint64 normalizationWork = qint64(1) << 26;     ///< Outlines normalized at once
+    qint64 normalizedSize = qint64(1) << 27;        ///< Their size
+    qint64 work = qint64(1) << 28;                  ///< Creation of all the outlines
+    qint64 size = qint64(1) << 29;                  ///< Size of all the outlines
+    int maskCount = 32;                             ///< Multiplied masks of one clip
+};
+
+/// Clips of a scene for a matrix. Nested clips are intersected once (5.7, Intersection of shapes).
 ///
 /// A clip is one shape and any number of masks, whose coverages are multiplied. A clip by a rectangle cuts every shape directly. Two other
 /// shapes are intersected by PDFRasterResolver, exactly and without a grid, unless they have together more than MAXIMUM_INTERSECTED_EDGES edges, too
-/// many crossings, or all the intersections before needed more work than MAXIMUM_WORK. All the rest is a mask: such shapes and the text.
+/// many crossings, steps or edges of the result (PDFRasterResolver), or all the intersections before needed more work than
+/// PDFRasterClipLimits::intersectionWork. All the rest is a mask: such shapes and the text.
 ///
-/// The object is immutable for getBounds and getCoverage, which can be called by more threads. \p intersect counts the work: it is called by the
-/// preparation of the scene, in one thread, for all its items in their order, not only for those in the drawn part. Then also a hostile scene,
-/// which gets to the limit, is the same for every division into tiles and for every part of the page.
+/// **Preparation.** A clip is prepared with its parents, when it is asked for at the first time, so a clip, which no visible object uses, costs nothing.
+/// The same path at the same place is prepared once, and so is the same path in the same clip. It has budgets (PDFRasterClipLimits). Each step
+/// is right in its shape as long as it is possible:
+///  1. An outline is normalized at once.
+///  2. Over the budget of the normalization, only its edges and their index are created. Its cells are normalized, when they are drawn: the coverage is the
+///     same. A rectangle in a complicated clip is multiplied and does not make a copy of the clip.
+///  3. Over the budget of all the outlines, nothing is kept: a path of at most 4096 points is prepared again for each drawn part, and multiplied. The coverage
+///     is the same too, only an edge common with another clip is counted twice.
+///  4. A larger path is replaced by its box then, and so is what is over the limit of the multiplied masks. isSimplified says it.
+///
+/// The preparation goes on in one thread, for the clips and objects of the whole page in their order, never only for the drawn part. Then also a
+/// hostile scene, which gets to the limits, is the same for every division into tiles and for every part of the page. After endPreparation
+/// nothing changes and more threads can draw at once.
 class PDF4QTLIBCORESHARED_EXPORT PDFRasterClips
 {
 public:
     /// Most edges of two shapes, which are intersected. It does not depend on the drawn part.
     static constexpr size_t MAXIMUM_INTERSECTED_EDGES = 32768;
 
-    /// Work of all the intersections together, in the units of PDFRasterShape::Workspace::takeWork. It is computed from the numbers of the edges and
-    /// crossings, never from the time.
-    static constexpr qint64 MAXIMUM_WORK = qint64(1) << 26;
+    enum class Mode
+    {
+        Everything,     ///< All the nodes are prepared by the constructor
+        OnDemand        ///< A node is prepared by the first call with it. The nodes have to exist until endPreparation.
+    };
 
-    PDFRasterClips(const std::vector<PDFRasterClipNode>& nodes, const QTransform& toDevice, const QRect& page);
+    /// \param operationControl Asked for each node and 256 glyphs during the preparation. The clips of a canceled one are empty.
+    PDFRasterClips(const std::vector<PDFRasterClipNode>& nodes, const QTransform& toDevice, const QRect& page, Mode mode = Mode::Everything,
+                   const PDFOperationControl* operationControl = nullptr, const PDFRasterClipLimits& limits = PDFRasterClipLimits());
+    ~PDFRasterClips();
+
+    PDFRasterClips(const PDFRasterClips&) = delete;
+    PDFRasterClips& operator=(const PDFRasterClips&) = delete;
+
+    /// A clip, which nobody has asked for before, is empty after it
+    void endPreparation();
+
+    /// Is some of the clips replaced by its box, because the scene is over the limits?
+    bool isSimplified() const { return m_isSimplified; }
+
+    /// Was the preparation canceled? It is final, also when the control forgets it.
+    bool isCanceled() const { return m_isCanceled; }
 
     /// Pixels touched by the clip
     QRect getBounds(int clip) const;
 
-    /// Computes the coverage of the pixels of the plane by the clip with all its parents
-    PDFRasterFill getCoverage(int clip, const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace) const;
+    /// Computes the coverage of the pixels of the plane by the clip with all its parents. The product of the masks is kept in the workspace: clips
+    /// nested in each other, which are drawn after each other, compute each mask once.
+    /// \param operationControl Asked before each mask. The result of a canceled call has no meaning.
+    PDFRasterFill getCoverage(int clip, const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace, const PDFOperationControl* operationControl = nullptr) const;
 
     /// Intersects the shape with the clip, if both are simple, so a common edge is not counted twice. The clip must not be used
-    /// for the result any more.
+    /// for the result any more. It belongs to the preparation.
     /// \returns false, if they are not simple, or behind the limit of the work: the coverage of the shape has to be multiplied by that of the clip
     bool intersect(PDFRasterShape* shape, int clip) const;
 
+    /// Rest of PDFRasterClipLimits::intersectionWork. It is not positive, if the intersections have ended.
+    qint64 getRemainingWork() const { return m_remainingWork; }
+
+    /// Number of the prepared nodes with an area
+    size_t getPreparedCount() const { return m_nodes.size() - 1; }
+
 private:
+    struct Preparation;
+
     struct Node
     {
         QRect bounds;                   ///< Empty = nothing is visible
@@ -239,19 +303,68 @@ private:
         int mask = -1;                  ///< The last mask, m_masks
     };
 
+    /// Path, whose shape is created for each drawn part
+    struct RepeatedShape
+    {
+        PDFRasterGeometryPointer path;
+        QTransform matrix;
+        PDFRasterShape box;
+    };
+
     struct Mask
     {
         int parent = -1;                ///< Another mask, by which this one is multiplied
+        int depth = 0;                  ///< Number of the masks in the chain, without the boxes
+        bool isBox = false;             ///< One rectangle
         QRect bounds;
-        std::vector<PDFRasterShape> shapes; ///< United by 1 - (1 - a)(1 - b): the glyphs of a text, or one shape
+        std::vector<PDFRasterShape> shapes;         ///< United by 1 - (1 - a)(1 - b): the glyphs of a text, or one shape
+        std::vector<RepeatedShape> repeatedShapes;  ///< The same for those over the limits
     };
 
-    /// Computes the union of the shapes of a mask
-    static PDFRasterFill getMaskCoverage(const Mask& mask, const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace);
+    const Node& getNode(int clip) const;
 
-    std::vector<Node> m_nodes;
-    std::vector<Mask> m_masks;
-    mutable qint64 m_remainingWork = MAXIMUM_WORK;
+    // Preparation
+
+    /// Is the preparation canceled?
+    bool isStopped() const;
+
+    /// Prepares a node and its parents
+    void prepare(int clip) const;
+
+    /// Creates a node, whose parent is prepared. Returns its index in m_nodes, 0 = nothing is visible.
+    int createNode(int clip) const;
+    int addNode(Node&& node) const;
+
+    /// Returns false, if nothing can be kept any more
+    bool createPathShape(const PDFRasterGeometryPointer& path, const QTransform& matrix, PDFRasterShape* shape, int* pathIndex) const;
+    void addShape(Node* node, PDFRasterShape&& shape) const;
+    Mask createTextMask(const PDFRasterClipNode& source) const;
+    Mask createRepeatedMask(const PDFRasterGeometryPointer& path, const QTransform& matrix) const;
+    void addMask(Node* node, Mask&& mask) const;
+
+    // Drawing
+
+    /// Computes the union of the shapes of a mask
+    PDFRasterFill getMaskCoverage(const Mask& mask, const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace) const;
+
+    /// Computes the product of the chain of masks in the workspace
+    /// \returns false, if it is canceled
+    bool updateMaskProduct(int mask, const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace, const PDFOperationControl* operationControl) const;
+
+    static void multiply(const PDFRasterPlane& target, PDFRasterFill* targetFill, const PDFRasterPlane& source, PDFRasterFill sourceFill);
+
+    static quint64 createId();
+
+    // They change only during the preparation, by one thread
+    const quint64 m_id;                     ///< Another one for each object, also at the same address
+    const QRect m_page;
+    mutable std::vector<int> m_indices;     ///< Index in m_nodes for each node of the scene, -1 = not prepared
+    mutable std::vector<Node> m_nodes;      ///< The first one is empty
+    mutable std::vector<Mask> m_masks;
+    mutable qint64 m_remainingWork = 0;
+    mutable bool m_isSimplified = false;
+    mutable bool m_isCanceled = false;
+    std::unique_ptr<Preparation> m_preparation;
 };
 
 }   // namespace pdf
