@@ -194,8 +194,9 @@ private:
 class PDF4QTLIBCORESHARED_EXPORT PDFRasterClips
 {
 public:
-    /// Most edges of two shapes, which are intersected by Clipper2. It does not depend on the drawn part.
-    static constexpr size_t MAXIMUM_INTERSECTED_EDGES = 1024;
+    /// Most edges of two shapes, which are intersected by Clipper2. It does not depend on the drawn part. Two usual shapes with so many
+    /// edges take 0.06 ms, as their mask in 30 tiles, the worst ones 4 ms, and this time grows by the square of the number.
+    static constexpr size_t MAXIMUM_INTERSECTED_EDGES = 512;
 
     PDFRasterClips(const std::vector<PDFRasterClipNode>& nodes, const QTransform& toDevice, const QRect& page);
 
