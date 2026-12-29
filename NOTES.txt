@@ -79,8 +79,6 @@ Section 8: Issues
    has a minimal width (arch/rendering.md, Lines and areas in pixels)
  - 8.6.3 transfer functions and halftones are not used at all, color
    management system is used to convert colors
- - 8.6.5.6 No device to default color space is performed. Device color
-   spaces can be set in color management system.
  - 8.6.5.8 default rendering intent is perceptual instead of relative colorimetric
  - 8.6.5.9 Black point compensation is user setting, graphic state setting
    is not respected (it is ignored)
