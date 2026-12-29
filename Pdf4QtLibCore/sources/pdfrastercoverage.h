@@ -85,19 +85,21 @@ private:
 ///
 /// **The coverage of a pixel** is the area of the part of the pixel, which is inside of the shape by its fill rule. That holds also where
 /// several edges cross one pixel, where the shape crosses itself, and where its parts overlap or have a common edge. The accumulated
-/// signed areas of the edges would not be enough for it, so the outline is normalized once, when the shape is created: PDFRasterResolver
-/// (in the source file) keeps only those parts of the edges, which are on the boundary of the area. The winding number is then 0 or 1
-/// everywhere, by both fill rules, and the sum of the exact areas of the edges is the coverage. The errors are:
+/// signed areas of the edges would not be enough for it, so the outline is normalized: PDFRasterResolver (in the source file) keeps
+/// only those parts of the edges, which are on the boundary of the area. The winding number is then 0 or 1 everywhere, by both fill
+/// rules, and the sum of the exact areas of the edges is the coverage. It is done once, when the shape is created. An outline with thousands
+/// of edges or with many crossings is normalized by fixed cells of the page (PDFRasterCellGrid), when they are drawn; the result
+/// is the same up to the rounding. The errors are:
 ///  - the flattening of curves, FLATTENING_TOLERANCE pixels at most between the curve and its polygon, so the coverage differs by at
 ///    most the tolerance times the length of the curve in the pixel;
 ///  - the rounding: the areas are added in units of 2^-24 and a coverage closer than 2^-19 to 0 or 1 is exactly 0 or 1. The error is under
 ///    2^-18 for a pixel with less than 60 edges.
-///  - A hostile shape with too many crossings (PDFRasterResolver) is not normalized. The coverage is then the area weighted by the
-///    winding numbers, limited to 1 (nonzero) or folded to 0 ... 1 (even-odd). It is exact in the pixels crossed by one edge; elsewhere it
-///    can be anything from 0 to 1, never outside of it.
+///  - A cell with more than 16384 crossings (two in each pixel) and 4 more for each edge is not normalized. The coverage is then the area
+///    weighted by the winding numbers, limited to 1 (nonzero) or folded to 0 ... 1 (even-odd). It is exact in the pixels crossed by one
+///    edge; elsewhere it can be anything from 0 to 1, never outside of it.
 ///
-/// The sum of a row of a normalized shape is from 0 to 2^24, so it always fits into 32 bits (the partial sums may wrap, which changes nothing).
-/// A shape, which is not normalized, can have any winding number: it is known from its creation and it is added in 64 bits.
+/// The sum of a row of normalized edges is from 0 to 2^24, so it always fits into 32 bits (the partial sums may wrap, which changes nothing).
+/// The sums of a cell, which is not normalized, can have any winding number and are added in 64 bits.
 ///
 /// The coverage depends only on the shape and on the pixel, never on the area, for which it is computed: the values are the same bits for
 /// every division of the page into tiles, for every order and for every part of the page.
@@ -146,8 +148,11 @@ public:
     /// Number of the edges of the outline, 0 for a rectangle
     size_t getEdgeCount() const;
 
-    /// Is the outline normalized? Only a hostile shape is not.
+    /// Was the outline normalized at its creation? A large one is normalized by cells, when it is drawn.
     bool isNormalized() const;
+
+    /// Size of the outline in bytes. The glyphs of a cache share it.
+    size_t getDataSize() const;
 
     /// Computes the coverage of the pixels of the plane. The pixels outside of the page are not defined, the values behind the area in the
     /// rows of the plane are 0.
@@ -159,6 +164,16 @@ private:
 
     PDFRasterFill getRectangleCoverage(const PDFRasterPlane& plane, Workspace& workspace) const;
 
+    /// Computes the coverage of a shape, which is not normalized
+    PDFRasterFill getCellCoverage(const PDFRasterPlane& plane, Workspace& workspace) const;
+
+    /// Creates the edges of a cell (PDFRasterCellGrid) in the workspace
+    void createCellEdges(int column, int row, Workspace& workspace) const;
+
+    /// Calls the function for the edges, which can be between the rows
+    template<typename Function>
+    void visitEdges(double top, double bottom, Function function) const;
+
     std::shared_ptr<const PDFRasterOutline> m_outline;  ///< Null for a rectangle
     double m_x = 0.0;                                   ///< Position of the outline
     double m_y = 0.0;
@@ -168,6 +183,7 @@ private:
     double m_bottom = 0.0;
     QRect m_bounds;
     bool m_isRectangle = false;
+    bool m_isCut = false;                               ///< The box cuts the outline (only of a shape, which is not normalized)
 };
 
 /// Clips of a scene prepared for a matrix. Nested clips are intersected once (5.7, Intersection of shapes). Immutable, for more threads.
