@@ -174,9 +174,13 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfdocumenttool_redact.h
     sources/pdfrastercoverage.cpp
     sources/pdfrastercoverage.h
+    sources/pdfrasterdrawlist.cpp
+    sources/pdfrasterdrawlist.h
     sources/pdfrasterscene.h
     sources/pdfrasterscenerecorder.cpp
     sources/pdfrasterscenerecorder.h
+    sources/pdfrastersink.cpp
+    sources/pdfrastersink.h
     sources/pdfredactionverifier.cpp
     sources/pdfredactionverifier.h
     # Step 7a + 7b of phase 2 (plan 9.1, 9.2 with R7-17): the skeleton (table writer, resource walk), P1a
@@ -285,6 +289,8 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfstructuretree.h
     sources/pdftextlayout.cpp
     sources/pdftextlayout.h
+    sources/pdftilerenderer.cpp
+    sources/pdftilerenderer.h
     sources/pdftransparencyrenderer.cpp
     sources/pdftransparencyrenderer.h
     sources/pdfutils.cpp
