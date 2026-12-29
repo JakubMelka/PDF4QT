@@ -51,6 +51,7 @@
 #include "pdfdocumenttoolguiregistry.h"
 
 #include "pdfcatalog.h"
+#include "pdfcolorspaces.h"
 #include "pdfcomponentbadges.h"
 #include "pdfcomponentbuttons.h"
 #include "pdfcomponentdelegates.h"
@@ -4569,7 +4570,7 @@ QImage PDFAppAddImageToolGUI::getPreviewImage(const PDFAppToolInput& input)
         {
             reader.setScaledSize(size.scaled(QSize(MAXIMUM_PREVIEW_SIDE, MAXIMUM_PREVIEW_SIDE), Qt::KeepAspectRatio));
         }
-        image = reader.read();
+        image = PDFDeviceColorConversion::getRGBImage(reader.read());
     }
     m_previews[input.id] = { input.contentGeneration, image };
     return image;
