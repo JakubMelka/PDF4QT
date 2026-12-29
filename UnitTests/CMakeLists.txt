@@ -735,6 +735,22 @@ set_target_properties(UnitTestsMeasure PROPERTIES
 )
 add_test(UnitTestsMeasure  "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsMeasure")
 
+# The rasterizer of the new transparency renderer (pdfrastercoverage.*): fills and strokes, clips
+foreach(PDF4QT_RASTER_TEST IN ITEMS RasterClip RasterCoverage)
+    string(TOLOWER ${PDF4QT_RASTER_TEST} PDF4QT_RASTER_TEST_FILE)
+    add_executable(UnitTests${PDF4QT_RASTER_TEST} tst_${PDF4QT_RASTER_TEST_FILE}test.cpp)
+    target_link_libraries(UnitTests${PDF4QT_RASTER_TEST} PRIVATE Pdf4QtLibCore Pdf4QtGraphicsKernel Qt6::Core Qt6::Gui Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTests${PDF4QT_RASTER_TEST} REUSE_FROM UnitTestsPchCore)
+    set_target_properties(UnitTests${PDF4QT_RASTER_TEST} PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTests${PDF4QT_RASTER_TEST} "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTests${PDF4QT_RASTER_TEST}")
+    set_tests_properties(UnitTests${PDF4QT_RASTER_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endforeach()
+
 # Colors, images and shadings of the page view, the blend functions and the geometry of the shadings (step 0 of the new
 # transparency renderer)
 add_executable(UnitTestsColorsAndShadings
