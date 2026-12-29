@@ -596,6 +596,7 @@ The result (*simple*, or the rectangles of the exact items) is stored with the c
 | --- | --- |
 | *Output Preview*, *Ink Coverage*, PdfTool `ink-coverage` | Exact: the whole page by the new renderer |
 | Preview of *Edit Content* with the simulated overprint | Exact |
+| *Soft Proofing*: the view of a tab with the proof or the gamut check, and its measurement for the assistants | Exact, with the overprint simulated. The proof is applied to the finished colors, see [5.11](#511-output-pdfrastersink) |
 | Page view, thumbnails, export to images, printing, OCR | Two passes |
 
 ### 5.10 Drawing in two passes
@@ -625,6 +626,7 @@ One class does this for all consumers (`PDFHybridPageRenderer`), above `PDFPreco
 A finished tile is given to a sink, so nobody has to hold a float bitmap of the whole page:
 
 - **Image:** converts to RGB with 8 or 16 bits, rounds and clamps, adds the paper color.
+- **Soft proof** (owner 2026-12-29: *Soft Proofing* has to use the new renderer too): the image sink converts the composited colors of the page group through the profile of the press to the screen, and marks the colors out of the gamut there. `PDFCMS::transformColorSpace` creates its transforms without the proof, so without this step a page drawn by the new renderer would silently lose the proof. Today the proof is applied to each color before the compositing, so transparent places are only approximate and the overprint is missing. A tab with the proof never mixes both engines: the first pass would proof each color, the second one the result.
 - **Inks for *Output Preview*:** tiles of 16-bit planes only for inks that are present, taken before the conversion to RGB. The switched off inks only change the picture, not the values.
 - ***Ink Coverage*:** adds up the inks in the tile and keeps no pixels. The sums are added in the order of the tiles, so they do not depend on the threads.
 
