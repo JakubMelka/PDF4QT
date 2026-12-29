@@ -31,6 +31,7 @@
 #include <QByteArray>
 #include <QList>
 
+#include <array>
 #include <map>
 #include <memory>
 #include <unordered_map>
@@ -77,6 +78,9 @@ public:
                                     const PDFOperationControl* operationControl,
                                     const PDFRasterSceneLimits& limits);
     virtual ~PDFRasterSceneRecorder() override;
+
+    /// Everything, what the recorder and the processor leave out because of its nesting, is reported once
+    virtual void reportRenderErrorOnce(RenderErrorType type, QString message) override;
 
     /// Records the page
     /// \param errors Rendering errors of the page are added here (can be nullptr)
@@ -126,22 +130,11 @@ private:
         bool isStopped = false;     ///< A limit has been exceeded
     };
 
-    /// Place, where a pattern has become the current color. Its space and the graphic state of its content belong to
-    /// this place, not to the one, where something is painted by it (ISO 32000-2, 8.7.2, 11.6.7).
-    struct PatternSource
-    {
-        QTransform baseMatrix;                      ///< Default space of the content to the page
-        PDFPageContentProcessorState initialState;  ///< Graphic state of the beginning of the content
-    };
-    using PatternSourcePointer = std::shared_ptr<const PatternSource>;
-
     /// What is saved and restored together with the graphic state
     struct State
     {
         int clip = 0;
         int softMask = -1;
-        PatternSourcePointer fillPattern;
-        PatternSourcePointer strokePattern;
     };
 
     /// Something being recorded, whose items are collected: a group, a text object or a glyph of a Type 3 font
@@ -177,10 +170,15 @@ private:
     {
         int index = -1;
         bool isColorInherited = false;          ///< Soft mask: it is valid only for the same colors
+        int height = 0;                         ///< Largest number of the groups inside of each other
+        bool isIncomplete = false;              ///< Something inside has been left out, because it was nested too deeply (or in itself)
+        size_t levelCount = 0;                  ///< Incomplete: the number of the levels, where it has been recorded
+        std::array<size_t, 3> nestingCounts{ }; ///< Incomplete: the nesting of the contents, where it has been recorded
         PDFFontPointer font;                    ///< The addresses of these objects are in the key
         std::vector<PDFColorSpacePointer> colorSpaces;
     };
     using Cache = std::map<QByteArray, CacheItem>;
+    using NestedCache = std::multimap<QByteArray, CacheItem>;   ///< One object can be there more times, incomplete from several places
 
     /// Reports the error and stops the processing
     void stop(const QString& message);
@@ -249,10 +247,20 @@ private:
 
     int getSoftMask(const PDFPageContentProcessorState& state);
     int recordSoftMask(const PDFPageContentProcessorState& state, const PDFStream* form, bool* isColorInherited);
-    int getTiling(const PDFPatternColorSpace* colorSpace, const PDFColorSpacePointer& colorSpacePointer, PDFObjectReference reference, const PatternSource& source);
-    int getCell(const PDFPatternColorSpace* colorSpace, const PDFColorSpacePointer& colorSpacePointer, PDFObjectReference reference, const PatternSource& source);
-    int getShading(const PDFColorSpacePointer& colorSpacePointer, PDFObjectReference reference, const PatternSource& source);
-    int addShading(PDFRasterShading shading, PDFObjectReference reference);
+    int getTiling(const PDFPatternColorSpace* colorSpace, const PDFColorSpacePointer& colorSpacePointer, PDFObjectReference reference, const PDFPatternSource& source);
+    int getCell(const PDFPatternColorSpace* colorSpace, const PDFColorSpacePointer& colorSpacePointer, PDFObjectReference reference, const PDFPatternSource& source);
+    int getShading(const PDFColorSpacePointer& colorSpacePointer, PDFObjectReference reference, const PDFPatternSource& source);
+    int addShading(PDFRasterShading shading, PDFObjectReference reference, const PDFDictionary* colorSpaceDictionary);
+
+    /// Finds the recorded object. One, which is too high for the current level, is not found, so it is recorded again and only its innermost
+    /// groups are left out. An incomplete one is not found in a shallower place, where more of it can fit. (What is left out, because
+    /// an object uses itself, does not depend on the nesting; such a document is invalid and it is not recorded again.)
+    /// \returns The object, or nullptr, if it has to be recorded
+    const CacheItem* findCacheItem(const NestedCache& cache, const QByteArray& key);
+
+    /// Remembers the recorded object
+    /// \param leftOutCount Value of m_leftOutCount before the object was recorded
+    void addCacheItem(NestedCache* cache, const QByteArray& key, CacheItem item, size_t leftOutCount);
 
     /// Paints the image of the scene by the current state
     void paintImage(int imageIndex);
@@ -277,8 +285,8 @@ private:
     std::vector<int> m_groupHeights;            ///< Level::height of the groups of the scene
     std::vector<MaskContext> m_maskStack;
 
-    Cache m_softMasks;
-    Cache m_cells;
+    NestedCache m_softMasks;
+    NestedCache m_cells;
     Cache m_tilings;
     Cache m_shadings;
     Cache m_images;
@@ -287,6 +295,7 @@ private:
     std::unordered_map<quint64, PDFRasterGeometryPointer> m_glyphs;
     int m_clipEverything = -1;
 
+    size_t m_leftOutCount = 0;                  ///< How many times something could be left out (reportRenderErrorOnce)
     size_t m_operatorCount = 0;
     size_t m_pointCount = 0;
     size_t m_memory = 0;
