@@ -654,7 +654,7 @@ Each step ends with passing tests. The old renderer stays in use until step 10.
 | 6 | Implicit groups: text, `B`, tiling patterns; soft masks | Pages without images and shadings are complete |
 | 7 | Images with all their masks, shadings | All content is drawn |
 | 8 | Color spaces of groups, spot inks, overprint, sinks | *Output Preview* and *Ink Coverage* can be compared |
-| 9 | Threads, parts of a page, budget, cancellation, classes of pages and tiles | The final speed and memory |
+| 9 | Threads, parts of a page, budget, cancellation, classes of pages and tiles, [color conversions](#step-9-color-conversions) | The final speed and memory |
 | 10 | Switch *Output Preview*, *Ink Coverage*, *Edit Content* and PdfTool `ink-coverage`, with the [corrections of the two print tools](#step-10-corrections-of-output-preview-and-ink-coverage), and [*Soft Proofing*](#step-10-switch-and-corrections-of-soft-proofing); remove `PDFTransparencyRenderer`; update [arch/](../arch/README.md), the list of modules in [CLAUDE.md](../CLAUDE.md) and [NOTES.txt](../NOTES.txt) | One renderer for the tools |
 | 11 | Test of pages and two passes: first export and thumbnails, then the page view and printing | Correct transparency everywhere, simple pages as fast as today |
 
@@ -678,6 +678,18 @@ Independent small fixes, each with its own test that fails before it. The number
 - The other uses of `intersected` and `subtracted` on paths. The two editor classes named here before were removed with the old applications, the background of the function-based shading in `pdfpattern.cpp` is done. `pdfcontentpathoperations.cpp` and `pdfcontenttype3outline.cpp` stay: they are operations of the user, not drawing.
 
 The other defects belong to the old renderer and are not fixed there. The new one must not have them. The crash of 41 is only in the old renderer and disappears with it; until then it is item 123 of [SECURITY_TODO.md](SECURITY_TODO.md).
+
+### Step 9: Color conversions
+
+Decided by the owner on 2026-12-29. On the finished pages of the Ghent suite the new renderer needs two to three times the time of Blend2D with one thread, on the page of the blend modes in ICC based CMYK (GWG 16.4) nine times at 1000 px. The conversion of the tiles from CMYK to RGB was the most expensive part in the first measurements.
+
+- **The colors are computed exactly.** No table of precomputed colors with an interpolation between its points, also not one whose error would be small. What a profile itself prescribes stays the work of Little CMS.
+- **Profile first, then change:** where the time of a conversion by the color management goes, on real pages and on the Ghent suite. Look at the creation and the search of the transforms (cache, lock), the preparation of the buffers (`PDFLittleCMS::transformColorSpace` copies the CMYK input to multiply it by 100), the size of the blocks, the formats and the flags given to Little CMS, the conversions of single colors in `getColor`, and the evaluation inside of the library. Measure also how many different colors a tile really has.
+- **DeviceCMYK without a profile:** the formula of 10.4.2.5 in a kernel, without a call of the color management. The result is the same as today.
+- **Runs of equal pixels** and equal colors of a tile are converted once (partly done), several tiles in several threads.
+- A faster way is accepted only with the same result as the present one. A difference by the rounding of a float is allowed only if no 8-bit and 16-bit output changes.
+
+**`PDFColor` without an allocation** (owner 2026-12-29), as a task of its own before the other parts of step 6, because the parts after it work with colors of many inks: one class with the number of the components and a `std::array` of 32 values in place of `PDFFlatArray<float, 4>`, which allocates memory for more than four. One class and not two for few and many components: the current color of the graphic state can be both, so every function would need both. It keeps the methods of today, so its users do not change. Values over the number are zero. A color space with more than 32 components is refused before a color of it is created, also in the content editor. Measure before and after: the recording and the compiling of a page, spaces with 1, 3, 4 and 8 components, and the memory of a scene with 100,000 objects (`PDFRasterPaint` grows, so equal paints may have to be shared).
 
 ### Step 10: Corrections of Output Preview and Ink Coverage
 
