@@ -20,22 +20,27 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Tests of the normalization of outlines (PDFRasterResolver) by its output edges.
+// Tests of the normalization of outlines and of the intersection of two outlines (PDFRasterResolver) by their output edges.
 //
 // The oracle works with small integer coordinates. Every decision of it - where edges cross, in which order they are, whether they
 // are on one place - is made in exact rational arithmetic in 64-bit integers, a double number is only the final position. Clipper2 is the second
 // independent way.
 //
-// randomOutlines runs shortly by default. PDF4QT_RASTER_RESOLVER_RUNS is the number of the outlines of a long run,
+// Outlines with nearly coincident edges, whose numbers cannot be small integers, have an oracle in doubles: an error of its positions
+// changes the compared areas only by itself.
+//
+// The random tests run shortly by default. PDF4QT_RASTER_RESOLVER_RUNS is the number of the outlines, or of the pairs of them, of a long run,
 // PDF4QT_RASTER_RESOLVER_SEED its seed.
 
 #include <QtTest>
 
-#include "pdfpathboolean.h"
 #include "pdfrasterresolver.h"
+
+#include "clipper2/clipper.h"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -92,8 +97,37 @@ public:
 
     static bool isInside(int winding, Qt::FillRule fillRule) { return fillRule == Qt::WindingFill ? winding != 0 : winding % 2 != 0; }
 
-    /// Exact area of polygons with the coordinates 0 to 64 by the bands between all the vertices and crossings
-    static std::vector<Row> getExactRows(const std::vector<IntegerPolygon>& polygons, Qt::FillRule fillRule);
+    /// Outline with its fill rule
+    struct IntegerArea
+    {
+        std::vector<IntegerPolygon> polygons;
+        Qt::FillRule fillRule = Qt::WindingFill;
+    };
+
+    struct Area
+    {
+        std::vector<Polygon> polygons;
+        Qt::FillRule fillRule = Qt::WindingFill;
+    };
+
+    /// Exact common area of outlines with the coordinates 0 to 64 by the bands between all the vertices and crossings
+    static std::vector<Row> getExactRows(const std::vector<IntegerArea>& areas);
+    static std::vector<Row> getExactRows(const std::vector<IntegerPolygon>& polygons, Qt::FillRule fillRule) { return getExactRows({ IntegerArea{ polygons, fillRule } }); }
+
+    /// The same in doubles for any numbers
+    static std::vector<Row> getRows(const std::vector<Area>& areas);
+
+    /// Edges of two outlines for PDFRasterResolver::intersect
+    static Edges createEdges(const std::vector<Polygon>& first, const std::vector<Polygon>& second)
+    {
+        Edges edges = createEdges(first);
+        for (PDFRasterEdge edge : createEdges(second))
+        {
+            edge.operand = 1;
+            edges.push_back(edge);
+        }
+        return edges;
+    }
 
     static Edges createEdges(const std::vector<Polygon>& polygons)
     {
@@ -139,7 +173,8 @@ public:
     static QString checkOutput(const Edges& input, const Edges& output, double tolerance);
 
     /// Compares the output with the oracle
-    static QString compare(const std::vector<Row>& rows, const Edges& output, double tolerance);
+    /// \param minimumHeight Lower bands are not compared (only their areas)
+    static QString compare(const std::vector<Row>& rows, const Edges& output, double tolerance, double minimumHeight = 0.0);
 
     static double getArea(const std::vector<Row>& rows)
     {
@@ -181,30 +216,44 @@ public:
     }
 };
 
-std::vector<RasterResolverTestHelper::Row> RasterResolverTestHelper::getExactRows(const std::vector<IntegerPolygon>& polygons, Qt::FillRule fillRule)
+std::vector<RasterResolverTestHelper::Row> RasterResolverTestHelper::getExactRows(const std::vector<IntegerArea>& areas)
 {
     struct Edge
     {
         ResolverTestPoint top;
         ResolverTestPoint bottom;
         int winding = 0;
+        size_t area = 0;
     };
 
     std::vector<Edge> edges;
     std::vector<Fraction> stops;
-    for (const IntegerPolygon& polygon : polygons)
+    for (size_t area = 0; area < areas.size(); ++area)
     {
-        for (size_t i = 0; i < polygon.size(); ++i)
+        for (const IntegerPolygon& polygon : areas[area].polygons)
         {
-            const ResolverTestPoint& start = polygon[i];
-            const ResolverTestPoint& end = polygon[(i + 1) % polygon.size()];
-            stops.push_back(Fraction{ start.y, 1 });
-            if (start.y != end.y)
+            for (size_t i = 0; i < polygon.size(); ++i)
             {
-                edges.push_back(start.y < end.y ? Edge{ start, end, 1 } : Edge{ end, start, -1 });
+                const ResolverTestPoint& start = polygon[i];
+                const ResolverTestPoint& end = polygon[(i + 1) % polygon.size()];
+                stops.push_back(Fraction{ start.y, 1 });
+                if (start.y != end.y)
+                {
+                    edges.push_back(start.y < end.y ? Edge{ start, end, 1, area } : Edge{ end, start, -1, area });
+                }
             }
         }
     }
+    std::vector<int> windings(areas.size(), 0);
+    auto isInsideAll = [&]()
+    {
+        bool result = true;
+        for (size_t area = 0; area < areas.size(); ++area)
+        {
+            result = result && isInside(windings[area], areas[area].fillRule);
+        }
+        return result;
+    };
 
     // Crossings of the lines inside of both edges: first.top + t * d1 = second.top + u * d2, t = numerator / denominator
     for (size_t i = 0; i < edges.size(); ++i)
@@ -238,7 +287,7 @@ std::vector<RasterResolverTestHelper::Row> RasterResolverTestHelper::getExactRow
     stops.erase(std::unique(stops.begin(), stops.end()), stops.end());
 
     std::vector<Row> rows;
-    std::vector<std::pair<Fraction, int>> crossings;
+    std::vector<std::pair<Fraction, const Edge*>> crossings;
     for (size_t i = 0; i + 1 < stops.size(); ++i)
     {
         // The middle of the band is n / d
@@ -254,7 +303,7 @@ std::vector<RasterResolverTestHelper::Row> RasterResolverTestHelper::getExactRow
             if (edge.top.y * d < n && edge.bottom.y * d > n)
             {
                 const qint64 dy = edge.bottom.y - edge.top.y;
-                crossings.emplace_back(Fraction{ edge.top.x * d * dy + (n - edge.top.y * d) * (edge.bottom.x - edge.top.x), dy }, edge.winding);
+                crossings.emplace_back(Fraction{ edge.top.x * d * dy + (n - edge.top.y * d) * (edge.bottom.x - edge.top.x), dy }, &edge);
             }
         }
         std::sort(crossings.begin(), crossings.end(), [](const auto& first, const auto& second) { return first.first < second.first; });
@@ -262,18 +311,18 @@ std::vector<RasterResolverTestHelper::Row> RasterResolverTestHelper::getExactRow
         Row row;
         row.y = double(n) / double(d);
         row.height = double(bottom.numerator * top.denominator - top.numerator * bottom.denominator) / double(top.denominator * bottom.denominator);
-        int winding = 0;
+        std::fill(windings.begin(), windings.end(), 0);
         for (size_t j = 0; j < crossings.size();)
         {
             // All edges at one place together
             const Fraction position = crossings[j].first;
-            const bool wasInside = isInside(winding, fillRule);
+            const bool wasInside = isInsideAll();
             for (; j < crossings.size() && crossings[j].first == position; ++j)
             {
-                winding += crossings[j].second;
+                windings[crossings[j].second->area] += crossings[j].second->winding;
             }
             const double x = double(position.numerator) / (double(position.denominator) * double(d));
-            const bool isInsideNow = isInside(winding, fillRule);
+            const bool isInsideNow = isInsideAll();
             if (!wasInside && isInsideNow)
             {
                 row.intervals.push_back(Interval{ x, x });
@@ -282,6 +331,103 @@ std::vector<RasterResolverTestHelper::Row> RasterResolverTestHelper::getExactRow
             {
                 row.intervals.back().right = x;
             }
+        }
+        rows.push_back(std::move(row));
+    }
+    return rows;
+}
+
+std::vector<RasterResolverTestHelper::Row> RasterResolverTestHelper::getRows(const std::vector<Area>& areas)
+{
+    struct Edge
+    {
+        QPointF top;
+        QPointF bottom;
+        int winding = 0;
+        size_t area = 0;
+
+        /// From the nearer end
+        double getX(double y) const
+        {
+            const double ratio = (y - top.y()) / (bottom.y() - top.y());
+            return ratio < 0.5 ? top.x() + (bottom.x() - top.x()) * ratio : bottom.x() - (bottom.x() - top.x()) * ((bottom.y() - y) / (bottom.y() - top.y()));
+        }
+    };
+
+    std::vector<Edge> edges;
+    std::vector<double> stops;
+    for (size_t area = 0; area < areas.size(); ++area)
+    {
+        for (const Polygon& polygon : areas[area].polygons)
+        {
+            for (size_t i = 0; i < polygon.size(); ++i)
+            {
+                const QPointF& start = polygon[i];
+                const QPointF& end = polygon[(i + 1) % polygon.size()];
+                stops.push_back(start.y());
+                if (start.y() != end.y())
+                {
+                    edges.push_back(start.y() < end.y() ? Edge{ start, end, 1, area } : Edge{ end, start, -1, area });
+                }
+            }
+        }
+    }
+    for (size_t i = 0; i < edges.size(); ++i)
+    {
+        for (size_t j = 0; j < i; ++j)
+        {
+            const double top = std::max(edges[i].top.y(), edges[j].top.y());
+            const double bottom = std::min(edges[i].bottom.y(), edges[j].bottom.y());
+            const double topDistance = top < bottom ? edges[i].getX(top) - edges[j].getX(top) : 0.0;
+            const double bottomDistance = top < bottom ? edges[i].getX(bottom) - edges[j].getX(bottom) : 0.0;
+            if ((topDistance < 0.0 && bottomDistance > 0.0) || (topDistance > 0.0 && bottomDistance < 0.0))
+            {
+                stops.push_back(top + (bottom - top) * (topDistance / (topDistance - bottomDistance)));
+            }
+        }
+    }
+    std::sort(stops.begin(), stops.end());
+
+    std::vector<Row> rows;
+    std::vector<std::pair<double, const Edge*>> crossings;
+    std::vector<int> windings(areas.size(), 0);
+    for (size_t i = 0; i + 1 < stops.size(); ++i)
+    {
+        Row row;
+        row.y = 0.5 * (stops[i] + stops[i + 1]);
+        row.height = stops[i + 1] - stops[i];
+        if (!(row.y > stops[i] && row.y < stops[i + 1]))
+        {
+            continue;
+        }
+        crossings.clear();
+        for (const Edge& edge : edges)
+        {
+            if (edge.top.y() < row.y && edge.bottom.y() > row.y)
+            {
+                crossings.emplace_back(edge.getX(row.y), &edge);
+            }
+        }
+        std::sort(crossings.begin(), crossings.end());
+        std::fill(windings.begin(), windings.end(), 0);
+        bool wasInside = false;
+        for (const auto& [x, edge] : crossings)
+        {
+            windings[edge->area] += edge->winding;
+            bool isInsideNow = true;
+            for (size_t area = 0; area < areas.size(); ++area)
+            {
+                isInsideNow = isInsideNow && isInside(windings[area], areas[area].fillRule);
+            }
+            if (!wasInside && isInsideNow)
+            {
+                row.intervals.push_back(Interval{ x, x });
+            }
+            else if (wasInside && !isInsideNow)
+            {
+                row.intervals.back().right = x;
+            }
+            wasInside = isInsideNow;
         }
         rows.push_back(std::move(row));
     }
@@ -393,11 +539,15 @@ QString RasterResolverTestHelper::checkOutput(const Edges& input, const Edges& o
     return QString();
 }
 
-QString RasterResolverTestHelper::compare(const std::vector<Row>& rows, const Edges& output, double tolerance)
+QString RasterResolverTestHelper::compare(const std::vector<Row>& rows, const Edges& output, double tolerance, double minimumHeight)
 {
     Intervals intervals;
     for (const Row& row : rows)
     {
+        if (row.height < minimumHeight)
+        {
+            continue;
+        }
         if (!getIntervals(output, row.y, tolerance, &intervals))
         {
             return QString("wrong winding number at y = %1").arg(row.y, 0, 'g', 17);
@@ -423,6 +573,15 @@ private slots:
     void movedOutlines_data();
     void movedOutlines();
     void clipperOutlines();
+    void simpleIntersections();
+    void randomIntersections_data();
+    void randomIntersections();
+    void nearIntersections_data();
+    void nearIntersections();
+    void nestedIntersections();
+    void clipperIntersections();
+    void intersectionLimits();
+    void anyNumbers();
     void invalidEdges();
     void extremeEdges();
     void edgesThroughOnePoint();
@@ -455,6 +614,29 @@ private:
 
     /// Normalizes the outline by both rules and compares it with the oracle
     static QString check(const std::vector<IntegerPolygon>& polygons);
+
+    /// The second outline of a pair: another one, or one made from the first one
+    enum class Pair
+    {
+        Other,          ///< Random outline of any kind
+        Same,
+        Reversed,
+        Moved,          ///< By whole numbers, so many vertices are on the edges of the first one
+        Turned,         ///< x and y exchanged: the vertices on the diagonal are common
+        Neighbor,       ///< Moved by the whole width: common sides, or only touched points
+        Inside,         ///< The first one twice larger, so it is around the second one
+        Empty,          ///< No polygon, or one without an area
+        Count
+    };
+
+    static std::vector<IntegerPolygon> createOther(Pair pair, std::vector<IntegerPolygon>* polygons, std::mt19937_64& generator);
+
+    /// Intersects the outlines by all pairs of the rules in both orders and compares everything with the oracle
+    static QString checkPair(const std::vector<IntegerPolygon>& first, const std::vector<IntegerPolygon>& second);
+
+    static quint64 getSeed() { return qEnvironmentVariable("PDF4QT_RASTER_RESOLVER_SEED", "1").toULongLong(); }
+    /// \param part Part of the long run
+    static qint64 getRunCount(qint64 count, int part) { return std::max(count, qEnvironmentVariable("PDF4QT_RASTER_RESOLVER_RUNS").toLongLong() / part); }
 
     /// Fails, if the test is too slow
     static bool isInTime(const QElapsedTimer& timer, qint64 milliseconds)
@@ -762,51 +944,580 @@ void RasterResolverTest::movedOutlines()
 
 void RasterResolverTest::clipperOutlines()
 {
-    // Clipper2 normalizes the same outlines by an operation with a rectangle around them. The oracle is the judge, where they differ.
+    // Clipper2 computes the same areas in its own way. The oracle is the judge, where they differ. Clipper2 2.0.1 does not end for some outlines with
+    // nearly coincident edges, so it gets only these outlines with small integer coordinates and always the same seed: they are known to end.
+    using namespace Clipper2Lib;
+
     std::mt19937_64 generator(3);
-    PDFFlatPolygons everything;
-    everything.points = { QPointF(-10.0, -10.0), QPointF(100.0, -10.0), QPointF(100.0, 100.0), QPointF(-10.0, 100.0) };
-    everything.ends = { 4 };
     int differenceCount = 0;
     int outlineCount = 0;
     for (int i = 0; i < 7000; ++i)
     {
         const std::vector<IntegerPolygon> polygons = createOutline(Kind(i % int(Kind::Count)), generator);
-        PDFFlatPolygons flatPolygons;
-        for (const Polygon& polygon : Helper::convert(polygons))
+        Paths64 paths;
+        for (const IntegerPolygon& polygon : polygons)
         {
-            flatPolygons.points.insert(flatPolygons.points.end(), polygon.cbegin(), polygon.cend());
-            flatPolygons.ends.push_back(flatPolygons.points.size());
+            Path64& path = paths.emplace_back();
+            for (const ResolverTestPoint& point : polygon)
+            {
+                path.emplace_back(point.x << 24, point.y << 24);
+            }
         }
         for (const Qt::FillRule fillRule : { Qt::WindingFill, Qt::OddEvenFill })
         {
-            PDFFlatPolygons result;
-            QVERIFY(PDFPathBoolean::intersect(flatPolygons, fillRule, everything, fillRule, 1.0 / 16777216.0, &result));
-            double clipperArea = 0.0;
-            size_t begin = 0;
-            for (const size_t end : result.ends)
-            {
-                for (size_t j = begin; j < end; ++j)
-                {
-                    const QPointF& point = result.points[j];
-                    const QPointF& next = result.points[j + 1 < end ? j + 1 : begin];
-                    clipperArea += 0.5 * (point.x() * next.y() - point.y() * next.x());
-                }
-                begin = end;
-            }
-
+            const double clipperArea = std::abs(Area(Union(paths, fillRule == Qt::WindingFill ? FillRule::NonZero : FillRule::EvenOdd))) * std::ldexp(1.0, -48);
             Edges output = Helper::createEdges(Helper::convert(polygons));
             PDFRasterResolver resolver;
             QVERIFY(resolver.resolve(&output, fillRule));
             const double exactArea = Helper::getArea(Helper::getExactRows(polygons, fillRule));
             QVERIFY(std::abs(Helper::getArea(output) - exactArea) < 1e-8);
             ++outlineCount;
-            differenceCount += std::abs(std::abs(clipperArea) - exactArea) < 1e-4 ? 0 : 1;
+            differenceCount += std::abs(clipperArea - exactArea) < 1e-4 ? 0 : 1;
         }
     }
     qInfo() << "Clipper2 differs from the exact area for" << differenceCount << "of" << outlineCount;
     // It has its own errors in outlines with many common points, but it is right nearly always
     QVERIFY(differenceCount < outlineCount / 50);
+}
+
+std::vector<RasterResolverTest::IntegerPolygon> RasterResolverTest::createOther(Pair pair, std::vector<IntegerPolygon>* polygons, std::mt19937_64& generator)
+{
+    std::vector<IntegerPolygon> other = *polygons;
+    ResolverTestPoint movement;
+    switch (pair)
+    {
+        case Pair::Other:
+            return createOutline(Kind(generator() % quint64(Kind::Count)), generator);
+
+        case Pair::Same:
+        case Pair::Count:
+            break;
+
+        case Pair::Reversed:
+            for (IntegerPolygon& polygon : other)
+            {
+                std::reverse(polygon.begin(), polygon.end());
+            }
+            break;
+
+        case Pair::Moved:
+            movement = ResolverTestPoint{ qint64(generator() % 5), qint64(generator() % 5) };
+            break;
+
+        case Pair::Turned:
+            for (IntegerPolygon& polygon : other)
+            {
+                for (ResolverTestPoint& point : polygon)
+                {
+                    std::swap(point.x, point.y);
+                }
+            }
+            break;
+
+        case Pair::Neighbor:
+        {
+            qint64 left = 64;
+            qint64 right = 0;
+            for (const IntegerPolygon& polygon : other)
+            {
+                for (const ResolverTestPoint& point : polygon)
+                {
+                    left = std::min(left, point.x);
+                    right = std::max(right, point.x);
+                }
+            }
+            movement.x = right - left;
+            break;
+        }
+
+        case Pair::Inside:
+            for (IntegerPolygon& polygon : *polygons)
+            {
+                for (ResolverTestPoint& point : polygon)
+                {
+                    point = ResolverTestPoint{ 2 * point.x, 2 * point.y };
+                }
+            }
+            movement = ResolverTestPoint{ 8, 8 };
+            break;
+
+        case Pair::Empty:
+            other.clear();
+            if (generator() % 2 == 0)
+            {
+                other.push_back({ { 3, 0 }, { 3, 10 }, { 3, 4 } });
+            }
+            break;
+    }
+    for (IntegerPolygon& polygon : other)
+    {
+        for (ResolverTestPoint& point : polygon)
+        {
+            point = ResolverTestPoint{ point.x + movement.x, point.y + movement.y };
+        }
+    }
+    return other;
+}
+
+QString RasterResolverTest::checkPair(const std::vector<IntegerPolygon>& first, const std::vector<IntegerPolygon>& second)
+{
+    const std::vector<Polygon> firstPolygons = Helper::convert(first);
+    const std::vector<Polygon> secondPolygons = Helper::convert(second);
+    PDFRasterResolver resolver;
+    for (const Qt::FillRule firstRule : { Qt::WindingFill, Qt::OddEvenFill })
+    {
+        for (const Qt::FillRule secondRule : { Qt::WindingFill, Qt::OddEvenFill })
+        {
+            const std::vector<Helper::Row> rows = Helper::getExactRows({ Helper::IntegerArea{ first, firstRule }, Helper::IntegerArea{ second, secondRule } });
+            QString error;
+            Edges common;
+            for (const bool isExchanged : { false, true })
+            {
+                const Edges input = isExchanged ? Helper::createEdges(secondPolygons, firstPolygons) : Helper::createEdges(firstPolygons, secondPolygons);
+                common = input;
+                if (!resolver.intersect(&common, isExchanged ? secondRule : firstRule, isExchanged ? firstRule : secondRule))
+                {
+                    error = "not intersected";
+                }
+                if (std::any_of(common.cbegin(), common.cend(), [](const PDFRasterEdge& edge) { return edge.operand != 0; }))
+                {
+                    error = "operand of the result";
+                }
+                error = error.isEmpty() ? Helper::checkOutput(input, common, TOLERANCE) : error;
+                error = error.isEmpty() ? Helper::compare(rows, common, 10.0 * TOLERANCE) : error;
+                if (!error.isEmpty())
+                {
+                    error += isExchanged ? " exchanged" : "";
+                    break;
+                }
+            }
+
+            // The areas of both together are those of the union and of the common part
+            if (error.isEmpty())
+            {
+                Edges firstEdges = Helper::createEdges(firstPolygons);
+                Edges secondEdges = Helper::createEdges(secondPolygons);
+                bool isResolved = resolver.resolve(&firstEdges, firstRule) && resolver.resolve(&secondEdges, secondRule);
+                Edges unitedEdges = firstEdges;
+                unitedEdges.insert(unitedEdges.end(), secondEdges.cbegin(), secondEdges.cend());
+                isResolved = isResolved && resolver.resolve(&unitedEdges, Qt::WindingFill);
+                const double difference = Helper::getArea(firstEdges) + Helper::getArea(secondEdges) - Helper::getArea(unitedEdges) - Helper::getArea(common);
+                error = isResolved && std::abs(difference) < 1000.0 * TOLERANCE ? QString() : QString("area of the union, %1").arg(difference);
+            }
+            if (!error.isEmpty())
+            {
+                return QString("%1, rules %2 %3: %4 and %5").arg(error).arg(int(firstRule)).arg(int(secondRule)).arg(Helper::getText(firstPolygons), Helper::getText(secondPolygons));
+            }
+        }
+    }
+    return QString();
+}
+
+void RasterResolverTest::simpleIntersections()
+{
+    // The oracle and the result against areas computed by hand
+    const IntegerPolygon square = { { 0, 0 }, { 4, 0 }, { 4, 4 }, { 0, 4 } };
+    const IntegerPolygon movedSquare = { { 2, 2 }, { 6, 2 }, { 6, 6 }, { 2, 6 } };
+    const IntegerPolygon neighbor = { { 4, 0 }, { 8, 0 }, { 8, 4 }, { 4, 4 } };
+    const IntegerPolygon cornerSquare = { { 4, 4 }, { 8, 4 }, { 8, 8 }, { 4, 8 } };
+    const IntegerPolygon inner = { { 1, 1 }, { 3, 1 }, { 3, 3 }, { 1, 3 } };
+    const IntegerPolygon tie = { { 0, 0 }, { 4, 0 }, { 0, 4 }, { 4, 4 } };
+    const IntegerPolygon triangle = { { 0, 0 }, { 4, 0 }, { 0, 4 } };
+    struct Data
+    {
+        std::vector<IntegerPolygon> first;
+        std::vector<IntegerPolygon> second;
+        Qt::FillRule firstRule = Qt::WindingFill;
+        Qt::FillRule secondRule = Qt::WindingFill;
+        double area = 0.0;
+    };
+    const std::vector<Data> data =
+    {
+        { { square }, { movedSquare }, Qt::WindingFill, Qt::WindingFill, 4.0 },
+        { { square }, { square }, Qt::WindingFill, Qt::OddEvenFill, 16.0 },
+        { { square }, { IntegerPolygon(square.crbegin(), square.crend()) }, Qt::WindingFill, Qt::WindingFill, 16.0 },
+        { { square }, { neighbor }, Qt::WindingFill, Qt::WindingFill, 0.0 },
+        { { square }, { cornerSquare }, Qt::WindingFill, Qt::WindingFill, 0.0 },
+        { { square }, { inner }, Qt::OddEvenFill, Qt::WindingFill, 4.0 },
+        // Each outline has its own rule: the hole is only in the even-odd one, and only in its own outline
+        { { square, inner }, { square }, Qt::OddEvenFill, Qt::WindingFill, 12.0 },
+        { { square, inner }, { square }, Qt::WindingFill, Qt::OddEvenFill, 16.0 },
+        { { square }, { square, inner }, Qt::WindingFill, Qt::OddEvenFill, 12.0 },
+        { { square }, { square, inner }, Qt::OddEvenFill, Qt::WindingFill, 16.0 },
+        { { square, inner }, { inner }, Qt::OddEvenFill, Qt::WindingFill, 0.0 },
+        { { square, square }, { square }, Qt::OddEvenFill, Qt::WindingFill, 0.0 },
+        // The upper triangle of the tie is above both diagonals, x + y <= 4 holds for it (4) and for a half of the lower one: 4 / 2
+        { { tie }, { triangle }, Qt::WindingFill, Qt::WindingFill, 4.0 },
+        { { square }, { }, Qt::WindingFill, Qt::WindingFill, 0.0 },
+        { { }, { square }, Qt::WindingFill, Qt::WindingFill, 0.0 },
+        { { }, { }, Qt::WindingFill, Qt::WindingFill, 0.0 },
+    };
+    for (size_t i = 0; i < data.size(); ++i)
+    {
+        const double exactArea = Helper::getArea(Helper::getExactRows({ Helper::IntegerArea{ data[i].first, data[i].firstRule }, Helper::IntegerArea{ data[i].second, data[i].secondRule } }));
+        QVERIFY2(exactArea == data[i].area, qPrintable(QString("%1: %2").arg(i).arg(exactArea)));
+        QCOMPARE(Helper::getArea(Helper::getRows({ Helper::Area{ Helper::convert(data[i].first), data[i].firstRule }, Helper::Area{ Helper::convert(data[i].second), data[i].secondRule } })), exactArea);
+        Edges edges = Helper::createEdges(Helper::convert(data[i].first), Helper::convert(data[i].second));
+        PDFRasterResolver resolver;
+        QVERIFY(resolver.intersect(&edges, data[i].firstRule, data[i].secondRule));
+        QCOMPARE(Helper::getArea(edges), data[i].area);
+        // Two coincident edges of neighbors can stay without an area between them
+        QVERIFY(data[i].area == 0.0 || !edges.empty());
+        QVERIFY(edges.empty() || !data[i].first.empty());
+        const QString error = checkPair(data[i].first, data[i].second);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+    }
+
+    // The inner outline goes through bit by bit, without a crossing
+    const std::vector<Polygon> innerTriangle = { { QPointF(0.1, 0.2), QPointF(7.3, 1.9), QPointF(3.3, 5.7) } };
+    const std::vector<Polygon> outer = { { QPointF(-10.0, -9.0), QPointF(20.0, -8.0), QPointF(4.0, 30.0) } };
+    const Edges innerEdges = Helper::createEdges(innerTriangle);
+    PDFRasterResolver resolver;
+    for (const bool isExchanged : { false, true })
+    {
+        Edges edges = isExchanged ? Helper::createEdges(outer, innerTriangle) : Helper::createEdges(innerTriangle, outer);
+        QVERIFY(resolver.intersect(&edges, Qt::WindingFill, Qt::OddEvenFill));
+        QCOMPARE(resolver.getCrossingCount(), size_t(0));
+        QCOMPARE(edges.size(), innerEdges.size());
+        for (PDFRasterEdge edge : edges)
+        {
+            QVERIFY(std::any_of(innerEdges.cbegin(), innerEdges.cend(), [&edge](PDFRasterEdge source) { source.winding = edge.winding; return source == edge; }));
+        }
+    }
+
+    // The same object normalizes again: nothing of the second operand stays, although the edges have it
+    Edges edges = Helper::createEdges(Helper::convert({ square }));
+    QVERIFY(resolver.resolve(&edges, Qt::OddEvenFill));
+    QCOMPARE(Helper::getArea(edges), 16.0);
+}
+
+void RasterResolverTest::randomIntersections_data()
+{
+    QTest::addColumn<int>("pair");
+
+    QTest::newRow("other") << int(Pair::Other);
+    QTest::newRow("same") << int(Pair::Same);
+    QTest::newRow("reversed") << int(Pair::Reversed);
+    QTest::newRow("moved") << int(Pair::Moved);
+    QTest::newRow("turned") << int(Pair::Turned);
+    QTest::newRow("neighbor") << int(Pair::Neighbor);
+    QTest::newRow("inside") << int(Pair::Inside);
+    QTest::newRow("empty") << int(Pair::Empty);
+}
+
+void RasterResolverTest::randomIntersections()
+{
+    QFETCH(int, pair);
+
+    std::mt19937_64 generator(getSeed() * 10000 + quint64(pair));
+    const qint64 count = getRunCount(Pair(pair) == Pair::Other ? 6000 : 1400, int(Pair::Count));
+    for (qint64 i = 0; i < count; ++i)
+    {
+        std::vector<IntegerPolygon> first = createOutline(Kind(i % int(Kind::Count)), generator);
+        if (Pair(pair) == Pair::Inside && Kind(i % int(Kind::Count)) == Kind::LargeGrid)
+        {
+            // Twice larger numbers would not be in the range of the oracle
+            continue;
+        }
+        const std::vector<IntegerPolygon> second = createOther(Pair(pair), &first, generator);
+        const QString error = checkPair(first, second);
+        QVERIFY2(error.isEmpty(), qPrintable(QString("%1: %2").arg(i).arg(error)));
+    }
+}
+
+void RasterResolverTest::nearIntersections_data()
+{
+    QTest::addColumn<double>("movement");
+    QTest::addColumn<bool>("isWhole");
+
+    for (const double movement : { 0.0, 1e-16, 1e-15, 1e-14, 1e-13, 1e-12, 1e-11, 1e-10, 1e-9, 1e-8, 1e-7, 1e-6, 1e-5, 1e-3 })
+    {
+        QTest::addRow("whole outline %g", movement) << movement << true;
+        QTest::addRow("each point %g", movement) << movement << false;
+    }
+}
+
+void RasterResolverTest::nearIntersections()
+{
+    QFETCH(double, movement);
+    QFETCH(bool, isWhole);
+
+    // A shape and its copy, which is moved a little: all their edges nearly coincide. The numbers of the first one are not integers, so the additions
+    // are rounded. A half of the copies has the other direction.
+    std::mt19937_64 generator(getSeed() * 100000 + quint64(-std::log10(movement + 1e-30) * 10.0) + (isWhole ? 1 : 0));
+    std::uniform_real_distribution<double> distribution(-1.0, 1.0);
+    const qint64 count = getRunCount(400, 100);
+    PDFRasterResolver resolver;
+    for (qint64 i = 0; i < count; ++i)
+    {
+        std::vector<Polygon> first = Helper::convert(createOutline(Kind(i % int(Kind::Count)), generator));
+        const double angle = i % 3 == 0 ? 0.0 : distribution(generator);
+        for (Polygon& polygon : first)
+        {
+            for (QPointF& point : polygon)
+            {
+                point = QPointF(point.x() * std::cos(angle) - point.y() * std::sin(angle), point.x() * std::sin(angle) + point.y() * std::cos(angle));
+            }
+        }
+        std::vector<Polygon> second = first;
+        QPointF offset(movement * distribution(generator), movement * distribution(generator));
+        for (Polygon& polygon : second)
+        {
+            for (QPointF& point : polygon)
+            {
+                offset = isWhole ? offset : QPointF(movement * distribution(generator), movement * distribution(generator));
+                point += offset;
+            }
+            if (i % 2 == 0)
+            {
+                std::reverse(polygon.begin(), polygon.end());
+            }
+        }
+
+        for (int rules = 0; rules < 4; ++rules)
+        {
+            const Qt::FillRule firstRule = rules % 2 == 0 ? Qt::WindingFill : Qt::OddEvenFill;
+            const Qt::FillRule secondRule = rules < 2 ? Qt::WindingFill : Qt::OddEvenFill;
+            const std::vector<Helper::Row> rows = Helper::getRows({ Helper::Area{ first, firstRule }, Helper::Area{ second, secondRule } });
+            for (const bool isExchanged : { false, true })
+            {
+                Edges output = isExchanged ? Helper::createEdges(second, first) : Helper::createEdges(first, second);
+                QVERIFY(resolver.intersect(&output, isExchanged ? secondRule : firstRule, isExchanged ? firstRule : secondRule));
+                // The positions are right up to the rounding of 1e-14 times the slope. Nearly horizontal edges have large slopes: 1e-6 is the lowest
+                // compared band.
+                const QString error = Helper::compare(rows, output, 1e-7, 1e-6);
+                const double areaDifference = std::abs(Helper::getArea(rows) - Helper::getArea(output));
+                const bool isRight = error.isEmpty() && areaDifference < 1e-9;
+                QVERIFY2(isRight, isRight ? "" : qPrintable(QString("%1, rules %2, %3 area %4: %5 and %6").arg(i).arg(rules).arg(error).arg(areaDifference).arg(Helper::getText(first), Helper::getText(second))));
+            }
+        }
+    }
+}
+
+void RasterResolverTest::nestedIntersections()
+{
+    // Ten nested clips: the result is the operand of the next intersection. The error of the positions grows by some units in the last place
+    // for each of them, it must not be seen in the area: 10 levels * 100 edges * length 100 * 1e-14.
+    std::mt19937_64 generator(getSeed() * 1000003);
+    const qint64 count = getRunCount(1500, 50);
+    PDFRasterResolver resolver;
+    int visibleCount = 0;
+    double largestDifference = 0.0;
+    for (qint64 i = 0; i < count; ++i)
+    {
+        std::vector<Helper::IntegerArea> areas;
+        Edges result;
+        Edges reversedResult;
+        std::vector<Edges> operands;
+        for (int level = 0; level < 10; ++level)
+        {
+            Helper::IntegerArea area;
+            area.fillRule = generator() % 2 == 0 ? Qt::WindingFill : Qt::OddEvenFill;
+            if (level > 0 && generator() % 4 == 0)
+            {
+                // The same or a moved one
+                area.polygons = areas[generator() % areas.size()].polygons;
+                const qint64 movement = qint64(generator() % 2);
+                for (IntegerPolygon& polygon : area.polygons)
+                {
+                    for (ResolverTestPoint& point : polygon)
+                    {
+                        point.x += movement;
+                    }
+                }
+            }
+            else
+            {
+                // A large quadrilateral, so there is something left after ten of them, sometimes with a smaller hole
+                auto random = [&generator](qint64 minimum, qint64 maximum) { return minimum + qint64(generator() % quint64(maximum - minimum + 1)); };
+                area.polygons.push_back({ { random(0, 12), random(0, 12) }, { random(28, 40), random(0, 12) }, { random(28, 40), random(28, 40) }, { random(0, 12), random(28, 40) } });
+                if (generator() % 2 == 0)
+                {
+                    area.polygons.push_back({ { random(14, 26), random(14, 26) }, { random(14, 26), random(14, 26) }, { random(14, 26), random(14, 26) } });
+                }
+            }
+            areas.push_back(area);
+            operands.push_back(Helper::createEdges(Helper::convert(area.polygons)));
+
+            auto intersectWith = [&resolver](Edges* edges, Qt::FillRule fillRule, Edges other, Qt::FillRule otherRule)
+            {
+                for (PDFRasterEdge& edge : other)
+                {
+                    edge.operand = 1;
+                    edges->push_back(edge);
+                }
+                return resolver.intersect(edges, fillRule, otherRule);
+            };
+            if (level == 0)
+            {
+                result = operands.front();
+                continue;
+            }
+            QVERIFY(intersectWith(&result, level == 1 ? areas[0].fillRule : Qt::WindingFill, operands.back(), area.fillRule));
+
+            const std::vector<Helper::Row> rows = Helper::getExactRows(areas);
+            const QString error = Helper::compare(rows, result, 100.0 * TOLERANCE);
+            QVERIFY2(error.isEmpty(), qPrintable(QString("%1 level %2: %3").arg(i).arg(level).arg(error)));
+            const double difference = std::abs(Helper::getArea(rows) - Helper::getArea(result));
+            QVERIFY2(difference < 1e-9, qPrintable(QString::number(difference)));
+            largestDifference = std::max(largestDifference, difference);
+            if (level == 9)
+            {
+                visibleCount += result.empty() ? 0 : 1;
+                // From the last one to the first one, also with the other place of the operand
+                reversedResult = operands[9];
+                for (size_t j = 9; j > 0; --j)
+                {
+                    QVERIFY(intersectWith(&reversedResult, j == 9 ? areas[9].fillRule : Qt::WindingFill, operands[j - 1], areas[j - 1].fillRule));
+                }
+                QVERIFY(std::abs(Helper::getArea(rows) - Helper::getArea(reversedResult)) < 1e-9);
+            }
+        }
+    }
+    qInfo() << "Largest error of the area" << largestDifference;
+    QVERIFY(visibleCount > count / 2);
+}
+
+void RasterResolverTest::clipperIntersections()
+{
+    // Only fixed outlines, see clipperOutlines
+    using namespace Clipper2Lib;
+
+    std::mt19937_64 generator(6);
+    int differenceCount = 0;
+    int outlineCount = 0;
+    for (int i = 0; i < 4000; ++i)
+    {
+        std::vector<IntegerPolygon> first = createOutline(Kind(i % int(Kind::Count)), generator);
+        const std::vector<IntegerPolygon> second = createOther(i % 3 == 0 ? Pair::Moved : Pair::Other, &first, generator);
+        std::array<Paths64, 2> paths;
+        for (const int operand : { 0, 1 })
+        {
+            for (const IntegerPolygon& polygon : operand == 0 ? first : second)
+            {
+                Path64& path = paths[size_t(operand)].emplace_back();
+                for (const ResolverTestPoint& point : polygon)
+                {
+                    path.emplace_back(point.x << 24, point.y << 24);
+                }
+            }
+        }
+        for (const Qt::FillRule fillRule : { Qt::WindingFill, Qt::OddEvenFill })
+        {
+            const double clipperArea = std::abs(Area(Intersect(paths[0], paths[1], fillRule == Qt::WindingFill ? FillRule::NonZero : FillRule::EvenOdd))) * std::ldexp(1.0, -48);
+            Edges output = Helper::createEdges(Helper::convert(first), Helper::convert(second));
+            PDFRasterResolver resolver;
+            QVERIFY(resolver.intersect(&output, fillRule, fillRule));
+            const double exactArea = Helper::getArea(Helper::getExactRows({ Helper::IntegerArea{ first, fillRule }, Helper::IntegerArea{ second, fillRule } }));
+            QVERIFY(std::abs(Helper::getArea(output) - exactArea) < 1e-8);
+            ++outlineCount;
+            differenceCount += std::abs(clipperArea - exactArea) < 1e-4 ? 0 : 1;
+        }
+    }
+    qInfo() << "Clipper2 differs from the exact area for" << differenceCount << "of" << outlineCount;
+    QVERIFY(differenceCount < outlineCount / 50);
+}
+
+void RasterResolverTest::intersectionLimits()
+{
+    // The number of the edges for the limits is that of both outlines together. Each line of one outline crosses all the lines of the other one:
+    // 132 * 132 = 17424 crossings are under 16384 + 4 * 264 = 17440, 133 * 133 = 17689 are over 16384 + 4 * 266 = 17448.
+    PDFRasterResolver resolver;
+    QElapsedTimer timer;
+    timer.start();
+    for (const int count : { 132, 133 })
+    {
+        Edges edges;
+        for (int i = 0; i < count; ++i)
+        {
+            edges.emplace_back(QPointF(i, 0.0), QPointF(1000.0 + i, 100.0));
+            edges.emplace_back(QPointF(1000.0 + i, 0.0), QPointF(i, 100.0));
+            edges.back().operand = 1;
+        }
+        QCOMPARE(edges.size(), size_t(2 * count));
+        QCOMPARE(resolver.intersect(&edges, Qt::WindingFill, Qt::WindingFill), count == 132);
+        QCOMPARE(resolver.getCrossingCount(), size_t(count == 132 ? 132 * 132 : 16384 + 8 * 133 + 1));
+        if (count == 133)
+        {
+            // The edges are as they were, up to their order
+            QCOMPARE(edges.size(), size_t(266));
+            QCOMPARE(std::count_if(edges.cbegin(), edges.cend(), [](const PDFRasterEdge& edge) { return edge.operand == 1; }), 133);
+        }
+    }
+
+    // The invalid edges of both are left out: the common part of the squares stays
+    Edges edges = Helper::createEdges({ { QPointF(1.0, 1.0), QPointF(5.0, 1.0), QPointF(5.0, 5.0), QPointF(1.0, 5.0) } }, { { QPointF(3.0, 2.0), QPointF(9.0, 2.0), QPointF(9.0, 9.0), QPointF(3.0, 9.0) } });
+    for (const int operand : { 0, 1 })
+    {
+        for (const double value : { std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), 1e200 })
+        {
+            PDFRasterEdge edge = edges.front();
+            edge.operand = operand;
+            edge.x2 = value;
+            edges.insert(edges.begin(), edge);
+            edge = edges.back();
+            edge.operand = operand;
+            edge.y1 = value;
+            edges.push_back(edge);
+        }
+    }
+    QVERIFY(resolver.intersect(&edges, Qt::WindingFill, Qt::OddEvenFill));
+    QCOMPARE(Helper::getArea(edges), 6.0);
+    QVERIFY(isInTime(timer, 5000));
+}
+
+void RasterResolverTest::anyNumbers()
+{
+    // Any bits as numbers and a hostile mix of large, tiny and equal ones: it always ends, in the limits of the steps, with valid edges
+    std::mt19937_64 generator(getSeed() * 77);
+    const qint64 count = getRunCount(20000, 20);
+    PDFRasterResolver resolver;
+    QElapsedTimer timer;
+    timer.start();
+    auto createNumber = [&generator](int kind)
+    {
+        switch (kind)
+        {
+            case 0:
+                return std::bit_cast<double>(quint64(generator()));
+            case 1:
+                return double(generator() % 4);
+            case 2:
+                return std::nextafter(double(generator() % 3), generator() % 2 == 0 ? 10.0 : -10.0);
+            case 3:
+                return std::ldexp(double(qint64(generator() % 2001) - 1000), int(generator() % 900) - 450);
+            default:
+                return std::ldexp(double(generator() % 5), -1074);
+        }
+    };
+    for (qint64 i = 0; i < count; ++i)
+    {
+        Edges input;
+        const int kind = int(generator() % 6);
+        const size_t edgeCount = 1 + generator() % 40;
+        for (size_t j = 0; j < edgeCount; ++j)
+        {
+            PDFRasterEdge edge(QPointF(createNumber(kind == 5 ? int(generator() % 5) : kind), createNumber(kind == 5 ? int(generator() % 5) : kind)),
+                               QPointF(createNumber(kind == 5 ? int(generator() % 5) : kind), createNumber(kind == 5 ? int(generator() % 5) : kind)));
+            edge.slope = generator() % 10 == 0 ? createNumber(0) : edge.slope;
+            edge.operand = int(generator() % 2);
+            input.push_back(edge);
+        }
+        for (const bool isIntersection : { false, true })
+        {
+            Edges output = input;
+            const Qt::FillRule fillRule = i % 2 == 0 ? Qt::WindingFill : Qt::OddEvenFill;
+            QVERIFY(isIntersection ? resolver.intersect(&output, fillRule, i % 3 == 0 ? Qt::WindingFill : Qt::OddEvenFill) : resolver.resolve(&output, fillRule));
+            // At most 2 n bands with n edges, and n (n - 1) / 2 exchanges in each of them
+            QVERIFY(resolver.getStepCount() <= 2 * edgeCount * (edgeCount + 1));
+            QVERIFY(resolver.getCrossingCount() <= edgeCount * edgeCount * edgeCount);
+            for (const PDFRasterEdge& edge : output)
+            {
+                QVERIFY(std::isfinite(edge.x1) && std::isfinite(edge.x2) && edge.y1 < edge.y2 && std::abs(edge.winding) == 1);
+            }
+        }
+    }
+    QVERIFY(count > 20000 || isInTime(timer, 20000));
 }
 
 void RasterResolverTest::invalidEdges()

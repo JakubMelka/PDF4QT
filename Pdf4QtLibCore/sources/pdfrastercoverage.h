@@ -196,8 +196,8 @@ private:
 /// Clips of a scene prepared for a matrix. Nested clips are intersected once (5.7, Intersection of shapes).
 ///
 /// A clip is one shape and any number of masks, whose coverages are multiplied. A clip by a rectangle cuts every shape directly. Two other
-/// shapes are intersected by Clipper2, if they have together at most MAXIMUM_INTERSECTED_EDGES edges and all the intersections did not need more
-/// work than MAXIMUM_WORK. All the rest is a mask: more complex shapes and the text.
+/// shapes are intersected by PDFRasterResolver, exactly and without a grid, unless they have together more than MAXIMUM_INTERSECTED_EDGES edges, too
+/// many crossings, or all the intersections before needed more work than MAXIMUM_WORK. All the rest is a mask: such shapes and the text.
 ///
 /// The object is immutable for getBounds and getCoverage, which can be called by more threads. \p intersect counts the work: it is called by the
 /// preparation of the scene, in one thread, for all its items in their order, not only for those in the drawn part. Then also a hostile scene,
@@ -205,13 +205,12 @@ private:
 class PDF4QTLIBCORESHARED_EXPORT PDFRasterClips
 {
 public:
-    /// Most edges of two shapes, which are intersected by Clipper2. It does not depend on the drawn part. Two usual shapes with so many
-    /// edges take 0.06 ms, as their mask in 30 tiles, the worst ones 4 ms, and this time grows by the square of the number.
-    static constexpr size_t MAXIMUM_INTERSECTED_EDGES = 512;
+    /// Most edges of two shapes, which are intersected. It does not depend on the drawn part.
+    static constexpr size_t MAXIMUM_INTERSECTED_EDGES = 32768;
 
-    /// Work of all the intersections together, in units of about 0.1 microsecond. It is computed from the numbers of the edges and crossings, never
-    /// from the time. It is enough for 15 000 usual objects crossed by a clip with 500 edges.
-    static constexpr qint64 MAXIMUM_WORK = qint64(1) << 23;
+    /// Work of all the intersections together, in the units of PDFRasterShape::Workspace::takeWork. It is computed from the numbers of the edges and
+    /// crossings, never from the time.
+    static constexpr qint64 MAXIMUM_WORK = qint64(1) << 26;
 
     PDFRasterClips(const std::vector<PDFRasterClipNode>& nodes, const QTransform& toDevice, const QRect& page);
 

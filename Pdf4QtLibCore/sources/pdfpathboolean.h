@@ -27,17 +27,8 @@
 
 #include <QPainterPath>
 
-#include <vector>
-
 namespace pdf
 {
-
-/// Closed polygons as plain data. The last point of a polygon is connected with the first one.
-struct PDFFlatPolygons
-{
-    std::vector<QPointF> points;
-    std::vector<size_t> ends;       ///< Index after the last point of each polygon
-};
 
 /// Boolean set operations on painter paths. These functions are a replacement
 /// for QPainterPath::intersected/subtracted/united, which are computed by
@@ -90,17 +81,6 @@ public:
     /// step 6 of phase 2, R6-7). The result has Qt::WindingFill and no curves.
     /// \param path Path, whose subpaths are united
     static QPainterPath uniteSubpaths(const QPainterPath& path);
-
-    /// Computes the intersection of polygons, which are flattened already, with a fixed grid: the points are rounded to it, nothing is
-    /// scaled. It is for the pixels of a device, whose size does not depend on the size of the shapes.
-    /// \param polygons First polygons with the fill rule \p fillRule
-    /// \param clipPolygons Second polygons with the fill rule \p clipFillRule
-    /// \param grid Size of the grid
-    /// \param result Polygons without overlaps, the fill rule does not matter
-    /// \returns false, if a coordinate does not fit into the grid, or if Clipper2 reports an error; the result is empty then
-    static bool intersect(const PDFFlatPolygons& polygons, Qt::FillRule fillRule,
-                          const PDFFlatPolygons& clipPolygons, Qt::FillRule clipFillRule,
-                          PDFReal grid, PDFFlatPolygons* result);
 
 private:
     enum class Operation

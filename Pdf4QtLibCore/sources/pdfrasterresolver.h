@@ -29,6 +29,7 @@
 
 #include <QPointF>
 
+#include <array>
 #include <vector>
 
 namespace pdf
@@ -43,6 +44,7 @@ struct PDFRasterEdge
     double y2 = 0.0;
     double slope = 0.0;     ///< dx / dy of the original line, also in its parts
     int winding = 0;
+    int operand = 0;        ///< Outline of the edge, 0 or 1 (PDFRasterResolver::intersect)
 
     PDFRasterEdge() = default;
 
@@ -78,14 +80,18 @@ struct PDFRasterEdge
     bool operator==(const PDFRasterEdge& other) const = default;
 };
 
-/// Normalizes an outline: from the edges of closed polygons, which can overlap and cross each other in any way, it makes the edges of the
-/// boundary of their area by the fill rule.
+/// Normalizes an outline, or computes the common area of two outlines: from the edges of closed polygons, which can overlap and cross each other in any way, it makes the edges of the
+/// boundary of the area by the fill rules.
 ///
 /// A line goes from the top to the bottom and stops at the ends of the edges. Between two stops all the edges, which it crosses, go through
 /// the whole band, so they are sorted from the left to the right, and where their order at the bottom is another one than at the top, they
-/// cross each other there. The winding numbers from the left to the right say, which edges are on the boundary. An edge, whose state changes,
-/// is cut there. Nothing is rounded to a grid. A wrong order of two edges, which differ only by the rounding of the numbers, moves the
+/// cross each other there. The winding numbers from the left to the right say, which edges are on the boundary. Each of two outlines has its own winding
+/// number and fill rule, inside is what is inside of both. An edge, whose state changes, is cut there. Nothing is rounded to a grid. A wrong order of two edges, which differ only by the rounding of the numbers, moves the
 /// boundary only by this rounding: every band alone is closed, so no error can get anywhere else.
+///
+/// A new end of an edge is a point of its line at the rounded height of the crossing, so it is moved along the line and not from it, up to the
+/// rounding of its position (two units in the last place). The result can be an operand of another operation: n nested ones move an edge by
+/// at most 2 n units, that is 10^-11 pixel for 20 of them on a page of 4096 pixels.
 ///
 /// **It always ends**, whatever are the numbers and their rounding:
 ///  - Edges, which are not finite, are too large or have no height, are left out at the beginning, so every edge ends under its beginning.
@@ -116,16 +122,40 @@ public:
 
     /// Changes the edges to those of the boundary. The edges, which are not finite, are too large or have no height, are removed in any case.
     /// The outline can be open on the right side: what is missing there changes only the area behind it.
-    /// \returns false, if it would be too much work, the edges are not changed then (only their order)
+    /// \returns false, if it would be too much work, the edges are not changed then (only their order). It depends only on the edges.
     bool resolve(std::vector<Edge>* edges, Qt::FillRule fillRule) { return resolve(edges, fillRule, getMaximumCrossings(edges->size())); }
 
     /// The same with another limit of the crossings
     bool resolve(std::vector<Edge>* edges, Qt::FillRule fillRule, size_t maximumCrossings);
 
+    /// The same for the common area of two outlines, which need not be normalized. The edges of the second one have the operand 1; the result has
+    /// the operand 0 everywhere.
+    /// \param fillRule Fill rule of the first outline
+    /// \param otherFillRule Fill rule of the second outline
+    bool intersect(std::vector<Edge>* edges, Qt::FillRule fillRule, Qt::FillRule otherFillRule) { return intersect(edges, fillRule, otherFillRule, getMaximumCrossings(edges->size())); }
+
+    /// The same with another limit of the crossings
+    bool intersect(std::vector<Edge>* edges, Qt::FillRule fillRule, Qt::FillRule otherFillRule, size_t maximumCrossings);
+
     /// Number of the crossings found by the last call
     size_t getCrossingCount() const { return m_crossingCount; }
 
+    /// Number of the steps of the last call: bands times the edges crossed in them
+    size_t getStepCount() const { return m_stepCount; }
+
+    /// Work of the last call, also of a failed one, in units of about 10 ns. It is computed from the numbers of the edges, steps and crossings, never
+    /// from the time.
+    size_t getWork() const { return m_work; }
+
+    static constexpr size_t EDGE_WORK = 6;          ///< Sorting of an edge
+    static constexpr size_t STEP_WORK = 1;
+    static constexpr size_t CROSSING_WORK = 8;
+    static constexpr size_t RESULT_WORK = 6;        ///< An edge of the result
+
 private:
+    /// Winding numbers of both outlines
+    using Windings = std::array<int, 2>;
+
     /// Edge crossed by the line
     struct Active
     {
@@ -134,7 +164,7 @@ private:
         double bandX = 0.0;         ///< At the bottom of the band
         double endY = 0.0;          ///< End of the edge
         double startY = 0.0;        ///< Beginning of the part with the present state
-        int winding = 0;            ///< On the right side of the edge
+        Windings windings = { };    ///< On the right side of the edge
         int state = 0;              ///< Change of the area: 1 = begins here, -1 = ends here, 0 = not on the boundary
     };
 
@@ -150,19 +180,24 @@ private:
         bool operator<(const Crossing& other) const { return ratio > other.ratio; }
     };
 
+    bool run(std::vector<Edge>* edges, size_t maximumCrossings);
     bool process();
     void insertEdges(double y);
     void updateStates(double y);
     void addCrossing(size_t index);
     bool processCrossings(double top, double bottom);
     void setState(Active& active, int state, double y);
-    bool isInside(int winding) const { return m_isEvenOdd ? (winding & 1) != 0 : winding != 0; }
+    static bool isInside(int winding, bool isEvenOdd) { return isEvenOdd ? (winding & 1) != 0 : winding != 0; }
+    bool isInside(const Windings& windings) const { return isInside(windings[0], m_isEvenOdd[0]) && (!m_isIntersection || isInside(windings[1], m_isEvenOdd[1])); }
 
     const std::vector<Edge>* m_edges = nullptr;
-    bool m_isEvenOdd = false;
+    std::array<bool, 2> m_isEvenOdd = { };
+    bool m_isIntersection = false;
     size_t m_maximumCrossings = 0;
     size_t m_next = 0;              ///< The next edge to be inserted
     size_t m_crossingCount = 0;
+    size_t m_stepCount = 0;
+    size_t m_work = 0;
     std::vector<Active> m_active;   ///< From the left to the right
     std::vector<Crossing> m_crossings;
     std::vector<Edge> m_result;

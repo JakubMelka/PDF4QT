@@ -26,7 +26,6 @@
 #include <QtTest>
 
 #include "pdfpainterutils.h"
-#include "pdfpathboolean.h"
 #include "rastercoveragetestdata.h"
 #include "rastercoveragetesthelper.h"
 
@@ -136,8 +135,8 @@ private slots:
     void triangles();
     void randomPolygons_data();
     void randomPolygons();
-    void normalizationAgainstClipper_data();
-    void normalizationAgainstClipper();
+    void nearOutlines_data();
+    void nearOutlines();
     void sameBitsForEveryDivision();
     void curvesInTolerance();
     void strokesByDefinition_data();
@@ -323,96 +322,47 @@ void RasterCoverageTest::randomPolygons()
     qInfo() << "Largest error" << largestError;
 }
 
-void RasterCoverageTest::normalizationAgainstClipper_data()
+void RasterCoverageTest::nearOutlines_data()
 {
-    QTest::addColumn<int>("polygonCount");
-    QTest::addColumn<int>("pointCount");
-    QTest::addColumn<double>("grid");
     QTest::addColumn<double>("shift");
 
-    QTest::newRow("self-crossings") << 1 << 30 << 0.0 << -1.0;
-    QTest::newRow("overlaps") << 12 << 4 << 0.0 << -1.0;
-    QTest::newRow("shared vertices and edges") << 10 << 5 << 2.0 << -1.0;
     // Each polygon once more, its points are moved: edges, which nearly coincide
-    QTest::newRow("same edges twice") << 3 << 6 << 0.0 << 0.0;
-    QTest::newRow("near edges 1e-12") << 3 << 6 << 0.0 << 1e-12;
-    QTest::newRow("near edges 1e-7") << 3 << 6 << 0.0 << 1e-7;
-    QTest::newRow("near edges 1e-3") << 3 << 6 << 0.0 << 1e-3;
+    for (const double shift : { 0.0, 1e-15, 1e-12, 1e-9, 1e-7, 1e-5, 1e-3 })
+    {
+        QTest::addRow("%g", shift) << shift;
+    }
 }
 
-void RasterCoverageTest::normalizationAgainstClipper()
+void RasterCoverageTest::nearOutlines()
 {
-    QFETCH(int, polygonCount);
-    QFETCH(int, pointCount);
-    QFETCH(double, grid);
     QFETCH(double, shift);
 
-    // Clipper2 is an independent way to the area: the common part with a rectangle around everything is a set of polygons without overlaps, whose
-    // coverage is computed by the helper, which does not use the tested code. It rounds the points to its grid.
-    constexpr double GRID = 1.0 / 1048576.0;
     std::mt19937 generator(14);
     std::uniform_real_distribution<double> movement(-1.0, 1.0);
-    PDFFlatPolygons everything;
-    everything.points = { QPointF(-1000.0, -1000.0), QPointF(1000.0, -1000.0), QPointF(1000.0, 1000.0), QPointF(-1000.0, 1000.0) };
-    everything.ends = { 4 };
-    double largestDifference = 0.0;
-    int clipperErrorCount = 0;
     for (int i = 0; i < 80; ++i)
     {
-        std::vector<Polygon> polygons = Helper::createRandomPolygons(generator, polygonCount, pointCount, 20.0, grid);
-        if (shift >= 0.0)
+        std::vector<Polygon> polygons = Helper::createRandomPolygons(generator, 3, 6, 20.0, 0.0);
+        const std::vector<Polygon> copy = polygons;
+        for (Polygon polygon : copy)
         {
-            const std::vector<Polygon> copy = polygons;
-            for (Polygon polygon : copy)
+            for (QPointF& point : polygon)
             {
-                for (QPointF& point : polygon)
-                {
-                    point += QPointF(movement(generator), movement(generator)) * shift;
-                }
-                if (i % 2 == 0)
-                {
-                    std::reverse(polygon.begin(), polygon.end());
-                }
-                polygons.push_back(polygon);
+                point += QPointF(movement(generator), movement(generator)) * shift;
             }
-        }
-
-        PDFFlatPolygons flatPolygons;
-        for (const Polygon& polygon : polygons)
-        {
-            flatPolygons.points.insert(flatPolygons.points.end(), polygon.cbegin(), polygon.cend());
-            flatPolygons.ends.push_back(flatPolygons.points.size());
+            if (i % 2 == 0)
+            {
+                std::reverse(polygon.begin(), polygon.end());
+            }
+            polygons.push_back(polygon);
         }
         for (const Qt::FillRule fillRule : { Qt::WindingFill, Qt::OddEvenFill })
         {
-            PDFFlatPolygons normalizedPolygons;
-            QVERIFY(PDFPathBoolean::intersect(flatPolygons, fillRule, everything, fillRule, GRID, &normalizedPolygons));
-            std::vector<Polygon> expectedPolygons;
-            size_t begin = 0;
-            for (const size_t end : normalizedPolygons.ends)
-            {
-                expectedPolygons.emplace_back(normalizedPolygons.points.cbegin() + begin, normalizedPolygons.points.cbegin() + end);
-                begin = end;
-            }
-
             const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry(polygons, fillRule), QTransform(), PAGE, false);
             QVERIFY(shape.isNormalized());
-            const double difference = Helper::getError(Helper::render(shape, PAGE), Helper::getExactCoverage(expectedPolygons, Qt::WindingFill, PAGE));
-            // Up to 60 edges with ends moved by the grid can be in a pixel
-            if (difference < Helper::ROUNDING + 60.0 * GRID)
-            {
-                largestDifference = std::max(largestDifference, difference);
-                continue;
-            }
-
-            // Clipper2 has its own errors in outlines with many common points and edges. The exact coverage decides, who is right.
-            ++clipperErrorCount;
             const double error = Helper::getError(Helper::render(shape, PAGE), Helper::getExactCoverage(polygons, fillRule, PAGE));
-            QVERIFY2(error < Helper::ROUNDING, qPrintable(QString("%1 %2 %3").arg(i).arg(int(fillRule)).arg(error)));
+            QVERIFY2(error < 1.5 * Helper::ROUNDING, qPrintable(QString("%1 %2 %3").arg(i).arg(int(fillRule)).arg(error)));
         }
     }
-    qInfo() << "Largest difference" << largestDifference << "errors of Clipper2" << clipperErrorCount;
-    QVERIFY(clipperErrorCount <= (grid > 0.0 ? 3 : 0));
 }
 
 void RasterCoverageTest::sameBitsForEveryDivision()

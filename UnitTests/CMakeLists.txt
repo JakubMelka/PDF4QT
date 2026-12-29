@@ -758,6 +758,8 @@ endforeach()
 # The normalization of outlines is a private class of the library, so its source is compiled into the test too
 target_sources(UnitTestsRasterResolver PRIVATE ${CMAKE_SOURCE_DIR}/Pdf4QtLibCore/sources/pdfrasterresolver.cpp)
 target_include_directories(UnitTestsRasterResolver PRIVATE ${CMAKE_SOURCE_DIR}/Pdf4QtLibCore/sources)
+# Clipper2 as a second oracle
+target_link_libraries(UnitTestsRasterResolver PRIVATE Clipper2::Clipper2)
 
 # Colors, images and shadings of the page view, the blend functions and the geometry of the shadings (step 0 of the new
 # transparency renderer)
