@@ -1,0 +1,971 @@
+// MIT License
+//
+// Copyright (c) 2018-2026 Jakub Melka and Contributors
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+#include "pdftilerenderer.h"
+#include "pdfgraphicskernel.h"
+#include "pdfgraphicskernelaccess.h"
+#include "pdfgraphicskernelmemory.h"
+#include "pdfoperationcontrol.h"
+#include "pdfrastersink.h"
+#include "pdfdbgheap.h"
+
+#include <algorithm>
+#include <bit>
+
+namespace pdf
+{
+
+/// Help for the choice of the kernels
+class PDFTileRendererHelper
+{
+public:
+    PDFTileRendererHelper() = delete;
+
+    static bool isNonseparable(BlendMode blendMode)
+    {
+        return blendMode == BlendMode::Hue || blendMode == BlendMode::Saturation || blendMode == BlendMode::Color || blendMode == BlendMode::Luminosity;
+    }
+
+    static int getKernelMode(BlendMode blendMode)
+    {
+        switch (blendMode)
+        {
+            case BlendMode::Multiply:
+                return int(PDFGraphicsKernelBlendMode::Multiply);
+            case BlendMode::Screen:
+                return int(PDFGraphicsKernelBlendMode::Screen);
+            case BlendMode::Overlay:
+                return int(PDFGraphicsKernelBlendMode::Overlay);
+            case BlendMode::Darken:
+                return int(PDFGraphicsKernelBlendMode::Darken);
+            case BlendMode::Lighten:
+                return int(PDFGraphicsKernelBlendMode::Lighten);
+            case BlendMode::ColorDodge:
+                return int(PDFGraphicsKernelBlendMode::ColorDodge);
+            case BlendMode::ColorBurn:
+                return int(PDFGraphicsKernelBlendMode::ColorBurn);
+            case BlendMode::HardLight:
+                return int(PDFGraphicsKernelBlendMode::HardLight);
+            case BlendMode::SoftLight:
+                return int(PDFGraphicsKernelBlendMode::SoftLight);
+            case BlendMode::Difference:
+                return int(PDFGraphicsKernelBlendMode::Difference);
+            case BlendMode::Exclusion:
+                return int(PDFGraphicsKernelBlendMode::Exclusion);
+            case BlendMode::Hue:
+                return int(PDFGraphicsKernelNonseparableBlendMode::Hue);
+            case BlendMode::Saturation:
+                return int(PDFGraphicsKernelNonseparableBlendMode::Saturation);
+            case BlendMode::Color:
+                return int(PDFGraphicsKernelNonseparableBlendMode::Color);
+            default:
+                Q_ASSERT(blendMode == BlendMode::Luminosity);
+                return int(PDFGraphicsKernelNonseparableBlendMode::Luminosity);
+        }
+    }
+};
+
+PDFTileRenderer::PDFTileRenderer(const PDFRasterDrawList& drawList, PDFRasterSink& sink) :
+    m_drawList(drawList),
+    m_sink(sink),
+    m_kernel(PDFGraphicsKernelAccess::get()),
+    m_memory(std::make_unique<PDFGraphicsKernelMemory>()),
+    m_workspace(std::make_unique<PDFRasterShape::Workspace>()),
+    m_rowLength(drawList.getTileSize())
+{
+    if (!m_drawList.isValid())
+    {
+        return;
+    }
+
+    // The buffers of the groups are taken from the memory as from a stack, so its size is known in advance
+    const qint64 planeSize = qint64(m_rowLength) * m_rowLength * qint64(sizeof(float));
+    const qint64 fixedSize = RowCount * qint64(m_rowLength) * qint64(sizeof(float)) + 2 * CACHED_PLANES * planeSize;
+    m_memory->allocate(PDFGraphicsKernelMemory::Mark(fixedSize + m_drawList.getMemorySize() + m_sink.getMemorySize(m_rowLength)));
+
+    m_rows = m_memory->takeFloats(PDFGraphicsKernelMemory::Mark(RowCount) * PDFGraphicsKernelMemory::Mark(m_rowLength));
+    m_kernel.fill(getRow(RowOne), 1.0f, m_rowLength);
+    m_kernel.fill(getRow(RowZero), 0.0f, m_rowLength);
+    for (CachedPlanes* planes : { &m_clips, &m_masks })
+    {
+        for (CachedPlane& plane : *planes)
+        {
+            plane.data = takePlane();
+        }
+    }
+}
+
+PDFTileRenderer::~PDFTileRenderer() = default;
+
+float* PDFTileRenderer::takePlane()
+{
+    float* plane = m_memory->takeFloats(PDFGraphicsKernelMemory::Mark(m_rowLength) * PDFGraphicsKernelMemory::Mark(m_rowLength));
+    Q_ASSERT(plane);
+    return plane;
+}
+
+PDFTileRenderer::Region PDFTileRenderer::getRegion(const QRect& rect) const
+{
+    Region region;
+    const QRect visibleRect = rect.intersected(m_tileRect);
+    if (visibleRect.isEmpty())
+    {
+        return region;
+    }
+
+    // The size of a tile is a multiple of 16, so the pixels can be aligned from the edge of the page. All pixels computed by the
+    // kernels are in the area (a full coverage is that of all of them), except of those behind the right edge of the page.
+    constexpr int ALIGNMENT = 16;
+    region.area = visibleRect;
+    region.area.setLeft(visibleRect.left() / ALIGNMENT * ALIGNMENT);
+    region.count = (region.area.width() + ALIGNMENT - 1) / ALIGNMENT * ALIGNMENT;
+    region.area.setRight(std::min(region.area.left() + region.count - 1, m_tileRect.right()));
+    region.offset = qsizetype(region.area.top() - m_tileRect.top()) * m_rowLength + region.area.left() - m_tileRect.left();
+    region.rows = region.area.height();
+    return region;
+}
+
+void PDFTileRenderer::clearRegion(float* plane, const Region& region) const
+{
+    for (int row = 0; row < region.rows; ++row)
+    {
+        m_kernel.fill(plane + region.offset + qsizetype(row) * m_rowLength, 0.0f, region.count);
+    }
+}
+
+bool PDFTileRenderer::draw(const QRect& part, const PDFOperationControl* operationControl)
+{
+    for (const int tile : m_drawList.getTiles(part))
+    {
+        if (PDFOperationControl::isOperationCanceled(operationControl))
+        {
+            return false;
+        }
+        drawTile(tile);
+    }
+    return m_drawList.isValid();
+}
+
+bool PDFTileRenderer::drawTile(int tile)
+{
+    if (!m_drawList.isValid() || tile < 0 || tile >= m_drawList.getTileCount())
+    {
+        return false;
+    }
+
+    m_tile = tile;
+    m_tileRect = m_drawList.getTileRect(tile);
+    m_elements.clear();
+    for (CachedPlanes* planes : { &m_clips, &m_masks })
+    {
+        for (CachedPlane& plane : *planes)
+        {
+            plane.index = -1;
+            plane.lastUse = 0;
+        }
+    }
+
+    const PDFGraphicsKernelMemory::Mark mark = m_memory->getMark();
+
+    // The planes of the page group are used by the sink too, so they are initialized as a whole
+    Buffers page;
+    page.group = &m_drawList.getGroup(0);
+    page.region = getRegion(m_tileRect);
+    page.region.count = m_rowLength;
+    drawElements(page, 0);
+
+    // The rows of the elements begin and end at a multiple of 16, so they can reach over the sides of the visible box
+    const QRect visibleArea = m_tileRect.intersected(page.group->bounds);
+    if (!visibleArea.isEmpty() && visibleArea.width() < m_tileRect.width())
+    {
+        const auto clearSides = [this, &visibleArea](float* plane)
+        {
+            const int left = visibleArea.left() - m_tileRect.left();
+            for (int y = 0; y < m_tileRect.height(); ++y)
+            {
+                float* row = plane + qsizetype(y) * m_rowLength;
+                std::fill(row, row + left, 0.0f);
+                std::fill(row + left + visibleArea.width(), row + m_rowLength, 0.0f);
+            }
+        };
+        clearSides(page.alpha);
+        for (Mask remaining = page.painted; remaining != 0; remaining &= remaining - 1)
+        {
+            clearSides(page.colors[size_t(std::countr_zero(remaining))]);
+        }
+    }
+
+    PDFRasterTile result;
+    result.rect = m_tileRect;
+    result.rowLength = m_rowLength;
+    result.componentCount = m_drawList.getSpaceComponentCount(page.group->space);
+    std::array<const float*, PDFRasterComponents::MAXIMUM> colors = { };
+    for (size_t i = 0; i < colors.size(); ++i)
+    {
+        colors[i] = (page.painted & PDFRasterComponents::getMask(int(i))) ? page.colors[i] : nullptr;
+    }
+    result.colors = colors.data();
+    result.alpha = page.alpha;
+    result.memory = m_memory.get();
+    m_sink.addTile(result);
+
+    m_memory->release(mark);
+    return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+//  Groups
+// ---------------------------------------------------------------------------------------------------------------------
+
+void PDFTileRenderer::drawElements(Buffers& buffers, int groupIndex)
+{
+    // All planes are taken now, because the planes of the children lie behind them. They cost nothing until they are painted.
+    const PDFRasterDrawGroup& group = *buffers.group;
+    for (size_t i = 0; i < buffers.colors.size(); ++i)
+    {
+        buffers.colors[i] = (group.components & PDFRasterComponents::getMask(int(i))) ? takePlane() : nullptr;
+    }
+    buffers.alpha = takePlane();
+    clearRegion(buffers.alpha, buffers.region);
+    if (group.isShapeUsed)
+    {
+        buffers.shape = takePlane();
+        clearRegion(buffers.shape, buffers.region);
+    }
+
+    const size_t first = m_elements.size();
+    m_drawList.addTileElements(groupIndex, m_tile, m_elements);
+    const size_t last = m_elements.size();
+    for (size_t i = getFirstVisible(buffers, first, last); i < last; ++i)
+    {
+        const PDFRasterDrawElement& element = m_drawList.getElement(m_elements[i]);
+        if (element.group >= 0)
+        {
+            drawGroup(buffers, element);
+        }
+        else
+        {
+            drawObject(buffers, element);
+        }
+    }
+    m_elements.resize(first);
+}
+
+size_t PDFTileRenderer::getFirstVisible(const Buffers& buffers, size_t first, size_t last)
+{
+    if (!m_drawList.getShortcuts().testFlag(PDFRasterDrawListSettings::SkipCovered))
+    {
+        return first;
+    }
+
+    // An opaque rectangle over the whole region gives G = Cs, a = 1, f = 1 whatever is under it
+    for (size_t i = last; i > first; --i)
+    {
+        const PDFRasterDrawElement& element = m_drawList.getElement(m_elements[i - 1]);
+        const QRect visibleArea = buffers.region.area.intersected(buffers.group->bounds);
+        if (!element.isCover || !element.bounds.contains(visibleArea))
+        {
+            continue;
+        }
+
+        const PDFGraphicsKernelMemory::Mark mark = m_memory->getMark();
+        const PDFRasterDrawPart& part = m_drawList.getPart(element.firstPart);
+        float* coverage = takePlane();
+        ObjectMasks masks;
+        const bool isFull = getCoverage(std::max(part.fill, part.stroke), buffers.region, coverage) && !coverage && getMasks(element, masks) && !masks.clips[0] && !masks.clips[1];
+        m_memory->release(mark);
+        if (isFull)
+        {
+            return i - 1;
+        }
+    }
+    return first;
+}
+
+void PDFTileRenderer::createBackdrop(const Buffers& parent, Buffers& buffers)
+{
+    // Pb and ab of the element of the parent: P0, a0 in a knockout group, else G + (1 - a) * P0 and the union of a0 and a.
+    // Without an own backdrop of the parent they are its planes, which do not change until the child is finished.
+    if (parent.group->isKnockout)
+    {
+        buffers.backdropColors = parent.backdropColors;
+        buffers.backdropAlpha = parent.backdropAlpha;
+        return;
+    }
+
+    if (!parent.backdropAlpha)
+    {
+        for (size_t i = 0; i < parent.colors.size(); ++i)
+        {
+            buffers.backdropColors[i] = (parent.painted & PDFRasterComponents::getMask(int(i))) ? parent.colors[i] : nullptr;
+        }
+        buffers.backdropAlpha = parent.alpha;
+        return;
+    }
+
+    const Region& region = buffers.region;
+    float* backdropAlpha = takePlane();
+    for (int row = 0; row < region.rows; ++row)
+    {
+        const qsizetype offset = region.offset + qsizetype(row) * m_rowLength;
+        m_kernel.unite(backdropAlpha + offset, parent.backdropAlpha + offset, parent.alpha + offset, region.count);
+    }
+    buffers.backdropAlpha = backdropAlpha;
+
+    for (int i = 0; i < PDFRasterComponents::MAXIMUM; ++i)
+    {
+        const bool isPainted = parent.painted & PDFRasterComponents::getMask(i);
+        if (!isPainted && !parent.backdropColors[size_t(i)])
+        {
+            continue;
+        }
+
+        float* backdropColor = takePlane();
+        for (int row = 0; row < region.rows; ++row)
+        {
+            const qsizetype offset = region.offset + qsizetype(row) * m_rowLength;
+            const float* color = getBackdropRow(parent, i, backdropColor + offset, offset, region.count);
+            if (color != backdropColor + offset)
+            {
+                m_kernel.scale(backdropColor + offset, color, 1.0f, region.count);
+            }
+        }
+        buffers.backdropColors[size_t(i)] = backdropColor;
+    }
+}
+
+void PDFTileRenderer::drawGroup(Buffers& parent, const PDFRasterDrawElement& element)
+{
+    Buffers buffers;
+    buffers.group = &m_drawList.getGroup(element.group);
+    buffers.region = getRegion(element.bounds.intersected(parent.region.area));
+    if (buffers.region.isEmpty())
+    {
+        return;
+    }
+
+    const PDFGraphicsKernelMemory::Mark mark = m_memory->getMark();
+    if (buffers.group->isBackdropUsed)
+    {
+        createBackdrop(parent, buffers);
+    }
+    drawElements(buffers, element.group);
+
+    const Region& region = buffers.region;
+    ObjectMasks masks;
+    if (getMasks(element, masks))
+    {
+        // The color of the group times its alpha is painted by Normal as it is. Otherwise its color is needed.
+        const bool isPremultiplied = buffers.group->conversion < 0 && element.blendMode == BlendMode::Normal;
+        Layer layer;
+        for (int i = 0; i < PDFRasterComponents::MAXIMUM; ++i)
+        {
+            layer.planes[size_t(i)] = (buffers.painted & PDFRasterComponents::getMask(i)) ? buffers.colors[size_t(i)] : nullptr;
+        }
+
+        if (buffers.group->conversion >= 0)
+        {
+            const PDFRasterColorConversion& conversion = m_drawList.getConversion(buffers.group->conversion);
+            std::array<const float*, PDFRasterComponents::MAXIMUM_PROCESS> colors = { };
+            std::array<float*, PDFRasterComponents::MAXIMUM_PROCESS> converted = { };
+            for (int i = 0; i < conversion.getSourceCount(); ++i)
+            {
+                colors[size_t(i)] = layer.planes[size_t(i)] ? layer.planes[size_t(i)] + region.offset : nullptr;
+            }
+            layer.planes = { };
+            for (int i = 0; i < conversion.getTargetCount(); ++i)
+            {
+                float* plane = takePlane();
+                layer.planes[size_t(i)] = plane;
+                converted[size_t(i)] = plane + region.offset;
+            }
+            conversion.convert(colors.data(), buffers.alpha + region.offset, converted.data(), m_rowLength, region.count, region.rows, *m_memory);
+        }
+        else if (!isPremultiplied)
+        {
+            for (int i = 0; i < PDFRasterComponents::MAXIMUM; ++i)
+            {
+                // The color replaces the color times alpha, which is not needed any more
+                if (const float* source = layer.planes[size_t(i)])
+                {
+                    float* row = getRow(RowMix);
+                    for (int y = 0; y < region.rows; ++y)
+                    {
+                        const qsizetype offset = region.offset + qsizetype(y) * m_rowLength;
+                        m_kernel.unpremultiply(row, source + offset, buffers.alpha + offset, region.count);
+                        m_kernel.scale(buffers.colors[size_t(i)] + offset, row, 1.0f, region.count);
+                    }
+                }
+            }
+        }
+
+        // Shape and alpha of the group as an element: its own ones times the clip, the mask and the constant alpha
+        float* clip = getRow(RowClip);
+        float* weight = getRow(RowWeight);
+        float* shape = getRow(RowShape);
+        float* alpha = getRow(RowAlpha);
+        const float groupAlpha = element.fill.alpha;
+        for (int y = 0; y < region.rows; ++y)
+        {
+            const qsizetype offset = region.offset + qsizetype(y) * m_rowLength;
+            m_kernel.fill(clip, 1.0f, region.count);
+            for (const float* clipPlane : masks.clips)
+            {
+                if (clipPlane)
+                {
+                    m_kernel.multiplyBy(clip, clipPlane + offset, region.count);
+                }
+            }
+            m_kernel.scale(weight, clip, groupAlpha, region.count);
+            if (masks.mask)
+            {
+                m_kernel.multiplyBy(weight, masks.mask + offset, region.count);
+            }
+
+            m_kernel.multiply(alpha, buffers.alpha + offset, weight, region.count);
+            const float* elementShape = nullptr;
+            if (buffers.shape)
+            {
+                m_kernel.multiply(shape, buffers.shape + offset, element.isAlphaShape ? weight : clip, region.count);
+                elementShape = shape;
+            }
+            layer.weight = isPremultiplied ? weight : alpha;
+            compositeRow(parent, element.blendMode, elementShape, alpha, &layer, 1, offset, region.count);
+        }
+    }
+
+    m_memory->release(mark);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+//  Clips, masks, coverage
+// ---------------------------------------------------------------------------------------------------------------------
+
+PDFRasterFill PDFTileRenderer::getCachedPlane(CachedPlanes& planes, int index, bool isClip, const float*& data)
+{
+    auto it = std::find_if(planes.begin(), planes.end(), [index](const CachedPlane& plane) { return plane.index == index; });
+    if (it == planes.end())
+    {
+        // An element needs at most two clips, so the oldest plane is not used by it
+        it = std::min_element(planes.begin(), planes.end(), [](const CachedPlane& left, const CachedPlane& right) { return left.lastUse < right.lastUse; });
+        const Region region = getRegion(isClip ? m_drawList.getClips().getBounds(index) : m_tileRect);
+        it->index = index;
+        it->fill = PDFRasterFill::Empty;
+        if (!region.isEmpty())
+        {
+            PDFRasterPlane plane;
+            plane.data = it->data + region.offset;
+            plane.rowLength = m_rowLength;
+            plane.area = region.area;
+            it->fill = isClip ? m_drawList.getClips().getCoverage(index, plane, *m_workspace) : m_drawList.getMask(index).getValues(plane, *this);
+            for (int y = 0; y < region.rows && it->fill == PDFRasterFill::Partial; ++y)
+            {
+                float* row = plane.data + qsizetype(y) * m_rowLength;
+                std::fill(row + region.area.width(), row + region.count, 0.0f);
+            }
+            if (!isClip && it->fill == PDFRasterFill::Empty)
+            {
+                // Zeros of a mask do not mean that nothing is changed: in a knockout group the shape still erases
+                clearRegion(it->data, region);
+                it->fill = PDFRasterFill::Partial;
+            }
+        }
+    }
+
+    it->lastUse = ++m_useCounter;
+    data = it->fill == PDFRasterFill::Partial ? it->data : nullptr;
+    return it->fill;
+}
+
+bool PDFTileRenderer::getMasks(const PDFRasterDrawElement& element, ObjectMasks& masks)
+{
+    for (size_t i = 0; i < element.clips.size(); ++i)
+    {
+        if (element.clips[i] != 0 && getCachedPlane(m_clips, element.clips[i], true, masks.clips[i]) == PDFRasterFill::Empty)
+        {
+            return false;
+        }
+    }
+
+    if (element.mask >= 0)
+    {
+        getCachedPlane(m_masks, element.mask, false, masks.mask);
+    }
+    return true;
+}
+
+bool PDFTileRenderer::getCoverage(int shape, const Region& region, float*& data)
+{
+    PDFRasterPlane plane;
+    plane.data = data + region.offset;
+    plane.rowLength = m_rowLength;
+    plane.area = region.area;
+    const PDFRasterFill fill = m_drawList.getShape(shape).getCoverage(plane, *m_workspace);
+    if (fill == PDFRasterFill::Empty)
+    {
+        return false;
+    }
+    if (fill == PDFRasterFill::Full)
+    {
+        data = nullptr;
+    }
+    return true;
+}
+
+PDFTileRenderer::SourcePlanes PDFTileRenderer::getSourcePlanes(const Buffers& buffers, const PDFRasterDrawPaint& paint, const Region& region)
+{
+    SourcePlanes result;
+    result.paint = &paint;
+    if (!paint.isPainted || paint.source < 0)
+    {
+        return result;
+    }
+
+    const PDFRasterSource& source = m_drawList.getSource(paint.source);
+    std::array<float*, PDFRasterComponents::MAXIMUM> targets = { };
+    for (size_t i = 0; i < targets.size(); ++i)
+    {
+        if (source.getComponents() & buffers.group->components & PDFRasterComponents::getMask(int(i)))
+        {
+            result.colors[i] = takePlane();
+            targets[i] = result.colors[i] + region.offset;
+        }
+    }
+    result.shape = source.hasShape() ? takePlane() : nullptr;
+    result.opacity = source.hasOpacity() ? takePlane() : nullptr;
+
+    PDFRasterSource::Rows rows;
+    rows.area = region.area;
+    rows.rowLength = m_rowLength;
+    rows.colors = targets.data();
+    rows.shape = result.shape ? result.shape + region.offset : nullptr;
+    rows.opacity = result.opacity ? result.opacity + region.offset : nullptr;
+    source.getRows(rows, *this);
+    return result;
+}
+
+PDFTileRenderer::Layer PDFTileRenderer::getLayer(const SourcePlanes& source) const
+{
+    Layer layer;
+    if (source.paint->color >= 0)
+    {
+        layer.constants = m_drawList.getColor(source.paint->color);
+    }
+    std::copy(source.colors.cbegin(), source.colors.cend(), layer.planes.begin());
+    return layer;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+//  Objects
+// ---------------------------------------------------------------------------------------------------------------------
+
+void PDFTileRenderer::drawObject(Buffers& buffers, const PDFRasterDrawElement& element)
+{
+    const Region region = getRegion(element.bounds.intersected(buffers.region.area));
+    ObjectMasks masks;
+    if (region.isEmpty() || !getMasks(element, masks))
+    {
+        return;
+    }
+
+    const PDFGraphicsKernelMemory::Mark mark = m_memory->getMark();
+    if (element.fill.isPainted && element.stroke.isPainted)
+    {
+        drawFillStroke(buffers, element, region, masks);
+    }
+    else
+    {
+        drawSingle(buffers, element, region, masks);
+    }
+    m_memory->release(mark);
+}
+
+void PDFTileRenderer::getShapeAlpha(float* shape, float* alpha, const float* coverage, const PDFRasterDrawElement& element, const SourcePlanes& source, const ObjectMasks& masks, qsizetype offset, int count) const
+{
+    if (source.shape)
+    {
+        m_kernel.multiply(shape, coverage, source.shape + offset, count);
+    }
+    else
+    {
+        m_kernel.scale(shape, coverage, 1.0f, count);
+    }
+
+    m_kernel.scale(alpha, shape, source.paint->alpha, count);
+    if (masks.mask)
+    {
+        m_kernel.multiplyBy(alpha, masks.mask + offset, count);
+    }
+    if (source.opacity)
+    {
+        m_kernel.multiplyBy(alpha, source.opacity + offset, count);
+    }
+    if (element.isAlphaShape)
+    {
+        // The constant alpha and the mask are a part of the shape
+        m_kernel.scale(shape, alpha, 1.0f, count);
+    }
+}
+
+void PDFTileRenderer::drawSingle(Buffers& buffers, const PDFRasterDrawElement& element, const Region& region, const ObjectMasks& masks)
+{
+    const PDFRasterDrawPaint& paint = element.fill.isPainted ? element.fill : element.stroke;
+    const auto getShape = [&element](const PDFRasterDrawPart& part) { return element.fill.isPainted ? part.fill : part.stroke; };
+
+    // One shape has its coverage, a run of glyphs their union. An object without a shape is painted in the whole region, it has
+    // the shape of its source.
+    float* coverage = nullptr;
+    float* unitedAlpha = nullptr;
+    SourcePlanes source;
+    if (element.partCount <= 1)
+    {
+        if (element.partCount == 1)
+        {
+            coverage = takePlane();
+            if (!getCoverage(getShape(m_drawList.getPart(element.firstPart)), region, coverage))
+            {
+                return;
+            }
+        }
+        source = getSourcePlanes(buffers, paint, region);
+    }
+    else
+    {
+        source = getSourcePlanes(buffers, paint, region);
+
+        // Each glyph knocks out the previous ones: f = f + fs - f * fs, a = (1 - fs) * a + as
+        float* unitedShape = takePlane();
+        unitedAlpha = takePlane();
+        float* glyphPlane = takePlane();
+        clearRegion(unitedShape, region);
+        clearRegion(unitedAlpha, region);
+        for (int i = element.firstPart; i < element.firstPart + element.partCount; ++i)
+        {
+            const PDFRasterDrawPart& part = m_drawList.getPart(i);
+            const int shape = getShape(part);
+            const Region glyphRegion = getRegion(part.bounds.intersected(region.area));
+            float* glyphCoverage = glyphPlane;
+            if (shape < 0 || glyphRegion.isEmpty() || !getCoverage(shape, glyphRegion, glyphCoverage))
+            {
+                continue;
+            }
+
+            for (int y = 0; y < glyphRegion.rows; ++y)
+            {
+                const qsizetype offset = glyphRegion.offset + qsizetype(y) * m_rowLength;
+                getShapeAlpha(getRow(RowShape), getRow(RowAlpha), glyphCoverage ? glyphCoverage + offset : getRow(RowOne), element, source, masks, offset, glyphRegion.count);
+                m_kernel.uniteWith(unitedShape + offset, getRow(RowShape), glyphRegion.count);
+                m_kernel.accumulatePremultiplied(unitedAlpha + offset, getRow(RowShape), getRow(RowAlpha), glyphRegion.count);
+            }
+        }
+        coverage = unitedShape;
+    }
+
+    Layer layer = getLayer(source);
+    for (int y = 0; y < region.rows; ++y)
+    {
+        const qsizetype offset = region.offset + qsizetype(y) * m_rowLength;
+        float* shape = getRow(RowShape);
+        float* alpha = getRow(RowAlpha);
+        if (unitedAlpha)
+        {
+            shape = coverage + offset;
+            alpha = unitedAlpha + offset;
+        }
+        else
+        {
+            getShapeAlpha(shape, alpha, coverage ? coverage + offset : getRow(RowOne), element, source, masks, offset, region.count);
+        }
+        for (const float* clip : masks.clips)
+        {
+            if (clip)
+            {
+                m_kernel.multiplyBy(shape, clip + offset, region.count);
+                m_kernel.multiplyBy(alpha, clip + offset, region.count);
+            }
+        }
+        layer.weight = alpha;
+        compositeRow(buffers, element.blendMode, shape, alpha, &layer, 1, offset, region.count);
+    }
+}
+
+void PDFTileRenderer::drawFillStroke(Buffers& buffers, const PDFRasterDrawElement& element, const Region& region, const ObjectMasks& masks)
+{
+    const SourcePlanes fillSource = getSourcePlanes(buffers, element.fill, region);
+    const SourcePlanes strokeSource = getSourcePlanes(buffers, element.stroke, region);
+
+    // The knockout group of the fill and of the stroke: the color is fillWeight * S1 + strokeWeight * S2 and the alpha is the
+    // sum of the weights. Each glyph of a run knocks out both parts of the previous ones.
+    float* fillWeights = takePlane();
+    float* strokeWeights = takePlane();
+    float* shapes = takePlane();
+    float* fillPlane = takePlane();
+    float* strokePlane = takePlane();
+    clearRegion(fillWeights, region);
+    clearRegion(strokeWeights, region);
+    clearRegion(shapes, region);
+    for (int i = element.firstPart; i < element.firstPart + element.partCount; ++i)
+    {
+        const PDFRasterDrawPart& part = m_drawList.getPart(i);
+        const Region partRegion = getRegion(part.bounds.intersected(region.area));
+        if (partRegion.isEmpty())
+        {
+            continue;
+        }
+
+        float* fillCoverage = fillPlane;
+        float* strokeCoverage = strokePlane;
+        const bool isFilled = part.fill >= 0 && getCoverage(part.fill, partRegion, fillCoverage);
+        const bool isStroked = part.stroke >= 0 && getCoverage(part.stroke, partRegion, strokeCoverage);
+        if (!isFilled && !isStroked)
+        {
+            continue;
+        }
+
+        for (int y = 0; y < partRegion.rows; ++y)
+        {
+            const qsizetype offset = partRegion.offset + qsizetype(y) * m_rowLength;
+            const auto getCoverageRow = [this, offset](bool isPainted, const float* plane) { return !isPainted ? getRow(RowZero) : plane ? plane + offset : getRow(RowOne); };
+            float* fillShape = getRow(RowShape);
+            float* fillAlpha = getRow(RowAlpha);
+            float* strokeShape = getRow(RowShape2);
+            float* strokeAlpha = getRow(RowAlpha2);
+            float* fillWeight = getRow(RowWeight);
+            getShapeAlpha(fillShape, fillAlpha, getCoverageRow(isFilled, fillCoverage), element, fillSource, masks, offset, partRegion.count);
+            getShapeAlpha(strokeShape, strokeAlpha, getCoverageRow(isStroked, strokeCoverage), element, strokeSource, masks, offset, partRegion.count);
+
+            m_kernel.fillStrokeAlpha(fillWeight, getRow(RowMix), fillAlpha, strokeShape, strokeAlpha, partRegion.count);
+            m_kernel.uniteWith(fillShape, strokeShape, partRegion.count);
+            m_kernel.accumulatePremultiplied(fillWeights + offset, fillShape, fillWeight, partRegion.count);
+            m_kernel.accumulatePremultiplied(strokeWeights + offset, fillShape, strokeAlpha, partRegion.count);
+            m_kernel.uniteWith(shapes + offset, fillShape, partRegion.count);
+        }
+    }
+
+    std::array<Layer, 2> layers = { getLayer(fillSource), getLayer(strokeSource) };
+    for (int y = 0; y < region.rows; ++y)
+    {
+        const qsizetype offset = region.offset + qsizetype(y) * m_rowLength;
+        for (const float* clip : masks.clips)
+        {
+            for (float* plane : { fillWeights, strokeWeights, shapes })
+            {
+                if (clip)
+                {
+                    m_kernel.multiplyBy(plane + offset, clip + offset, region.count);
+                }
+            }
+        }
+        layers[0].weight = fillWeights + offset;
+        layers[1].weight = strokeWeights + offset;
+        m_kernel.mixConstant(getRow(RowAlpha), layers[0].weight, 1.0f, layers[1].weight, 1.0f, region.count);
+        compositeRow(buffers, element.blendMode, shapes + offset, getRow(RowAlpha), layers.data(), int(layers.size()), offset, region.count);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+//  Compositing
+// ---------------------------------------------------------------------------------------------------------------------
+
+float* PDFTileRenderer::getPaintedPlane(Buffers& buffers, int component)
+{
+    float* plane = buffers.colors[size_t(component)];
+    const Mask mask = PDFRasterComponents::getMask(component);
+    if (!(buffers.painted & mask))
+    {
+        clearRegion(plane, buffers.region);
+        buffers.painted |= mask;
+    }
+    return plane;
+}
+
+const float* PDFTileRenderer::getBackdropRow(const Buffers& buffers, int component, float* target, qsizetype offset, int count) const
+{
+    const float* initial = buffers.backdropColors[size_t(component)];
+    if (buffers.group->isKnockout)
+    {
+        return initial ? initial + offset : getRow(RowZero);
+    }
+
+    const bool isPainted = buffers.painted & PDFRasterComponents::getMask(component);
+    const float* color = isPainted ? buffers.colors[size_t(component)] + offset : getRow(RowZero);
+    if (!initial)
+    {
+        return color;
+    }
+    m_kernel.over(target, color, buffers.alpha + offset, initial + offset, count);
+    return target;
+}
+
+const float* PDFTileRenderer::getLayerRow(const Layer& layer, int component, float* target, qsizetype offset, int count) const
+{
+    if (layer.constants)
+    {
+        m_kernel.fill(target, layer.constants[component], count);
+        return target;
+    }
+    const float* plane = layer.planes[size_t(component)];
+    return plane ? plane + offset : getRow(RowZero);
+}
+
+void PDFTileRenderer::accumulateRow(Buffers& buffers, int component, const float* keep, const Layer* layers, int layerCount, const float* const* rows, qsizetype offset, int count)
+{
+    float* group = getPaintedPlane(buffers, component) + offset;
+    if (layerCount == 1)
+    {
+        m_kernel.accumulate(group, keep, layers[0].weight, rows[0], count);
+        return;
+    }
+    float* color = getRow(RowMix);
+    m_kernel.mix(color, layers[0].weight, rows[0], layers[1].weight, rows[1], count);
+    m_kernel.accumulatePremultiplied(group, keep, color, count);
+}
+
+void PDFTileRenderer::compositeRow(Buffers& buffers, BlendMode blendMode, const float* shape, const float* alpha, const Layer* layers, int layerCount, qsizetype offset, int count)
+{
+    const float* keep = buffers.group->isKnockout ? shape : alpha;
+    if (blendMode != BlendMode::Normal)
+    {
+        blendRow(buffers, blendMode, keep, layers, layerCount, offset, count);
+    }
+    else
+    {
+        for (Mask remaining = buffers.group->components; remaining != 0; remaining &= remaining - 1)
+        {
+            const int i = std::countr_zero(remaining);
+            const bool isZero = std::all_of(layers, layers + layerCount, [i](const Layer& layer) { return layer.isZero(i); });
+            if (isZero && !(buffers.painted & PDFRasterComponents::getMask(i)))
+            {
+                // Zero painted over zero is zero
+                continue;
+            }
+
+            if (layerCount == 1 && (isZero || layers[0].constants))
+            {
+                m_kernel.accumulateConstant(getPaintedPlane(buffers, i) + offset, keep, layers[0].weight, isZero ? 0.0f : layers[0].constants[i], count);
+                continue;
+            }
+
+            std::array<const float*, 2> rows = { };
+            for (int layer = 0; layer < layerCount; ++layer)
+            {
+                rows[size_t(layer)] = getLayerRow(layers[layer], i, getRow(RowSource + layer), offset, count);
+            }
+            accumulateRow(buffers, i, keep, layers, layerCount, rows.data(), offset, count);
+        }
+    }
+
+    m_kernel.accumulatePremultiplied(buffers.alpha + offset, keep, alpha, count);
+    if (buffers.shape)
+    {
+        m_kernel.uniteWith(buffers.shape + offset, shape, count);
+    }
+}
+
+void PDFTileRenderer::blendRow(Buffers& buffers, BlendMode blendMode, const float* keep, const Layer* layers, int layerCount, qsizetype offset, int count)
+{
+    // The alpha of the backdrop: a0 in a knockout group, else the union of a0 and a
+    const float* backdropAlpha = buffers.alpha + offset;
+    if (buffers.group->isKnockout)
+    {
+        backdropAlpha = buffers.backdropAlpha ? buffers.backdropAlpha + offset : getRow(RowZero);
+    }
+    else if (buffers.backdropAlpha)
+    {
+        m_kernel.unite(getRow(RowBackdropAlpha), buffers.backdropAlpha + offset, buffers.alpha + offset, count);
+        backdropAlpha = getRow(RowBackdropAlpha);
+    }
+
+    const int mode = PDFTileRendererHelper::getKernelMode(blendMode);
+    const bool isNonseparable = PDFTileRendererHelper::isNonseparable(blendMode);
+    const int processCount = m_drawList.getSpaceComponentCount(buffers.group->space);
+    Mask remaining = buffers.group->components;
+    if (isNonseparable && processCount >= 3)
+    {
+        // Red, green and blue, or cyan, magenta and yellow
+        std::array<const float*, 3> backdrop = { };
+        for (int i = 0; i < 3; ++i)
+        {
+            backdrop[size_t(i)] = getBackdropRow(buffers, i, getRow(RowBackdrop + i), offset, count);
+        }
+        for (int layer = 0; layer < layerCount; ++layer)
+        {
+            float* red = getRow(RowBlended + 3 * layer);
+            float* green = getRow(RowBlended + 3 * layer + 1);
+            float* blue = getRow(RowBlended + 3 * layer + 2);
+            if (const float* constants = layers[layer].constants)
+            {
+                m_kernel.blendNonseparableConstant[mode](red, green, blue, backdrop[0], backdrop[1], backdrop[2], backdropAlpha, constants[0], constants[1], constants[2], count);
+            }
+            else
+            {
+                const float* sourceRed = getLayerRow(layers[layer], 0, getRow(RowSource), offset, count);
+                const float* sourceGreen = getLayerRow(layers[layer], 1, getRow(RowSource + 1), offset, count);
+                const float* sourceBlue = getLayerRow(layers[layer], 2, getRow(RowSource + 2), offset, count);
+                m_kernel.blendNonseparable[mode](red, green, blue, backdrop[0], backdrop[1], backdrop[2], backdropAlpha, sourceRed, sourceGreen, sourceBlue, count);
+            }
+        }
+        for (int i = 0; i < 3; ++i)
+        {
+            const std::array<const float*, 2> rows = { getRow(RowBlended + i), getRow(RowBlended + 3 + i) };
+            accumulateRow(buffers, i, keep, layers, layerCount, rows.data(), offset, count);
+        }
+        remaining &= ~Mask(7);
+    }
+
+    for (; remaining != 0; remaining &= remaining - 1)
+    {
+        const int component = std::countr_zero(remaining);
+        const float* backdrop = getBackdropRow(buffers, component, getRow(RowBackdrop), offset, count);
+        std::array<const float*, 2> rows = { };
+        for (int layer = 0; layer < layerCount; ++layer)
+        {
+            float* result = getRow(RowBlended + layer);
+            rows[size_t(layer)] = result;
+            if (isNonseparable)
+            {
+                // The gray and the black ink: the color of the source for Luminosity, else that of the backdrop (11.3.5.3)
+                const float* source = getLayerRow(layers[layer], component, getRow(RowSource), offset, count);
+                if (blendMode == BlendMode::Luminosity)
+                {
+                    m_kernel.scale(result, source, 1.0f, count);
+                }
+                else
+                {
+                    m_kernel.over(result, backdrop, backdropAlpha, source, count);
+                }
+            }
+            else if (const float* constants = layers[layer].constants)
+            {
+                m_kernel.blendConstant[int(PDFGraphicsKernelPlane::Tint)][mode](result, backdrop, backdropAlpha, constants[component], count);
+            }
+            else
+            {
+                const float* source = getLayerRow(layers[layer], component, getRow(RowSource), offset, count);
+                m_kernel.blend[int(PDFGraphicsKernelPlane::Tint)][mode](result, backdrop, backdropAlpha, source, count);
+            }
+        }
+        accumulateRow(buffers, component, keep, layers, layerCount, rows.data(), offset, count);
+    }
+}
+
+}   // namespace pdf

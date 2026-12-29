@@ -640,12 +640,16 @@ find_path(PDF4QT_LCMS2_INCLUDE_DIR lcms2.h)
 add_library(UnitTestsRasterTestBase OBJECT
     rastertestcatalog.cpp
     rastertestcatalog.h
+    rastertestdrawer.cpp
+    rastertestdrawer.h
     rastertestpages.cpp
     rastertestpages.h
     rastertestreference.cpp
     rastertestreference.h
     rastertestscene.cpp
     rastertestscene.h
+    rastertesttree.cpp
+    rastertesttree.h
 )
 target_link_libraries(UnitTestsRasterTestBase PUBLIC Pdf4QtLibCore ${LCMS2_LIBRARIES} openjp2 Qt6::Core Qt6::Gui Qt6::Test)
 target_include_directories(UnitTestsRasterTestBase PRIVATE $<$<BOOL:${PDF4QT_LCMS2_INCLUDE_DIR}>:${PDF4QT_LCMS2_INCLUDE_DIR}>)
@@ -653,7 +657,7 @@ set_target_properties(UnitTestsRasterTestBase PROPERTIES QT_EXCLUDE_FROM_TRANSLA
 pdf4qt_target_precompile_headers(UnitTestsRasterTestBase REUSE_FROM UnitTestsPchCore)
 
 # The benchmark measures only with PDF4QT_RASTER_BENCHMARK, ctest runs just its self-check
-foreach(PDF4QT_RASTER_TEST IN ITEMS RasterReference RasterBenchmark RasterScene)
+foreach(PDF4QT_RASTER_TEST IN ITEMS Compositor RasterReference RasterBenchmark RasterScene TileRenderer)
     string(TOLOWER ${PDF4QT_RASTER_TEST} PDF4QT_RASTER_TEST_FILE)
     add_executable(UnitTests${PDF4QT_RASTER_TEST} tst_${PDF4QT_RASTER_TEST_FILE}test.cpp)
     target_link_libraries(UnitTests${PDF4QT_RASTER_TEST} PRIVATE UnitTestsRasterTestBase Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)

@@ -1,0 +1,157 @@
+// MIT License
+//
+// Copyright (c) 2018-2026 Jakub Melka and Contributors
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+#include "rastertestdrawer.h"
+
+#include "pdfcms.h"
+#include "pdfconstants.h"
+#include "pdfdocument.h"
+#include "pdffont.h"
+#include "pdfoptionalcontent.h"
+#include "pdfrasterscenerecorder.h"
+#include "pdfrastersink.h"
+#include "pdfrenderer.h"
+#include "pdftilerenderer.h"
+
+#include <stdexcept>
+#include <utility>
+
+namespace pdftest
+{
+
+RasterTestTileDrawer::Page RasterTestTileDrawer::createPage(const pdf::PDFDocument& document, pdf::PDFInteger pageIndex, const RasterTestDrawOptions& options) const
+{
+    // The caches take a document, which they do not change
+    pdf::PDFOptionalContentActivity activity(&document, pdf::OCUsage::View, nullptr);
+    const pdf::PDFModifiedDocument modifiedDocument(const_cast<pdf::PDFDocument*>(&document), &activity);
+    pdf::PDFFontCache fontCache(pdf::DEFAULT_FONT_CACHE_LIMIT, pdf::DEFAULT_REALIZED_FONT_CACHE_LIMIT);
+    pdf::PDFICCProfileCache iccProfileCache;
+    fontCache.setDocument(modifiedDocument);
+    iccProfileCache.setDocument(modifiedDocument);
+
+    const pdf::PDFPage* page = document.getCatalog()->getPage(size_t(pageIndex));
+    pdf::PDFRasterDrawListSettings settings;
+    settings.size = options.size;
+    settings.toDevice = pdf::PDFRenderer::createPagePointToDevicePointMatrix(page, QRectF(QPointF(0, 0), QSizeF(options.size)));
+    settings.cms = createColorManagement(document, options.colorManagement);
+    settings.shortcuts = m_shortcuts;
+
+    static const char* const DEVICE_NAMES[] = { "DeviceGray", "DeviceRGB", "DeviceCMYK" };
+    settings.pageColorSpace = pdf::PDFAbstractColorSpace::createDeviceColorSpaceByName(nullptr, &document, &iccProfileCache, DEVICE_NAMES[int(options.pageSpace.model)]);
+
+    Page result;
+    result.scene = pdf::PDFRasterSceneRecorder::record(page, &document, &fontCache, &iccProfileCache, settings.cms.data(), &activity, options.control, &result.errors);
+    if (result.scene)
+    {
+        result.drawList = std::make_unique<pdf::PDFRasterDrawList>(*result.scene, settings);
+        result.errors.append(result.drawList->getErrors());
+    }
+    return result;
+}
+
+QStringList RasterTestTileDrawer::getMissingFeatures(const pdf::PDFDocument& document, pdf::PDFInteger pageIndex, const RasterTestDrawOptions& options) const
+{
+    const Page page = createPage(document, pageIndex, options);
+    if (!page.drawList)
+    {
+        throw std::logic_error("the recording of a page was canceled");
+    }
+
+    using DrawList = pdf::PDFRasterDrawList;
+    static const std::pair<DrawList::Feature, const char*> FEATURES[] = { { DrawList::FeatureImage, "images" }, { DrawList::FeatureShading, "shadings" }, { DrawList::FeatureTiling, "tiling patterns" },
+                                                                         { DrawList::FeatureSoftMask, "soft masks" }, { DrawList::FeatureOverprint, "overprint" } };
+    QStringList features;
+    for (const auto& [feature, name] : FEATURES)
+    {
+        if (page.drawList->getMissingFeatures().testFlag(feature))
+        {
+            features << QString::fromLatin1(name);
+        }
+    }
+    if (m_kind == RasterTestImage::Kind::PageGroup && !options.spotInks.empty())
+    {
+        features << "spot inks";
+    }
+    return features;
+}
+
+RasterTestImage RasterTestTileDrawer::draw(const pdf::PDFDocument& document, pdf::PDFInteger pageIndex, const RasterTestDrawOptions& options) const
+{
+    RasterTestImage result;
+    result.kind = m_kind;
+
+    const Page page = createPage(document, pageIndex, options);
+    for (const pdf::PDFRenderError& error : page.errors)
+    {
+        result.errors << error.message;
+    }
+    if (!page.drawList || !page.drawList->isValid())
+    {
+        result.errors << "The page cannot be drawn.";
+        return result;
+    }
+
+    const QRect rect(QPoint(0, 0), options.size);
+    if (m_kind == RasterTestImage::Kind::PageGroup)
+    {
+        if (!options.spotInks.empty())
+        {
+            result.errors << "The spot inks are not implemented.";
+            return result;
+        }
+
+        pdf::PDFRasterFloatSink sink(*page.drawList);
+        if (!pdf::PDFTileRenderer(*page.drawList, sink).draw(rect, options.control))
+        {
+            result.errors << "The drawing was canceled.";
+            return result;
+        }
+        const int channelCount = sink.getChannelCount();
+        result.channels = RasterTestImage::getProcessChannels(channelCount == 2 ? RasterColorSpace::Model::Gray : channelCount == 4 ? RasterColorSpace::Model::RGB : RasterColorSpace::Model::CMYK);
+        result.channels << "Alpha";
+        result.values = sink.getValues();
+    }
+    else
+    {
+        pdf::PDFRasterImageSink sink(*page.drawList, pdf::PDFRasterImageSink::Depth::Bits16, pdf::PDFRGB{ 1.0f, 1.0f, 1.0f });
+        if (!pdf::PDFTileRenderer(*page.drawList, sink).draw(rect, options.control))
+        {
+            result.errors << "The drawing was canceled.";
+            return result;
+        }
+        result.channels = RasterTestImage::getProcessChannels(RasterColorSpace::Model::RGB);
+        result.values.reserve(size_t(rect.width()) * size_t(rect.height()) * 3);
+        for (int y = 0; y < rect.height(); ++y)
+        {
+            const QRgba64* row = reinterpret_cast<const QRgba64*>(sink.getImage().constScanLine(y));
+            for (int x = 0; x < rect.width(); ++x)
+            {
+                result.values.insert(result.values.end(), { float(row[x].red()) / 65535.0f, float(row[x].green()) / 65535.0f, float(row[x].blue()) / 65535.0f });
+            }
+        }
+    }
+    result.width = rect.width();
+    result.height = rect.height();
+    return result;
+}
+
+}   // namespace pdftest

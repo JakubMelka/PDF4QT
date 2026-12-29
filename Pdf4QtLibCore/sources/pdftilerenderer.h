@@ -1,0 +1,221 @@
+// MIT License
+//
+// Copyright (c) 2018-2026 Jakub Melka and Contributors
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+#ifndef PDFTILERENDERER_H
+#define PDFTILERENDERER_H
+
+#include "pdfglobal.h"
+#include "pdfrastercoverage.h"
+#include "pdfrasterdrawlist.h"
+
+#include <QRect>
+
+#include <array>
+#include <memory>
+#include <vector>
+
+namespace pdf
+{
+class PDFGraphicsKernelMemory;
+class PDFOperationControl;
+class PDFRasterSink;
+struct PDFGraphicsKernelTable;
+
+/// Draws the tiles of a draw list, each from the beginning to the end by the formulas of the chapter 3 of
+/// roadmap/transparency-renderer-speed.md. One object is used by one thread: it has the buffers of the size of a tile, and
+/// nothing is allocated for an object of the page. Each tile depends only on the draw list, so the result has the same bits for
+/// every size and order of the tiles and for every part of the picture.
+class PDF4QTLIBCORESHARED_EXPORT PDFTileRenderer
+{
+public:
+    /// \param drawList The draw list, it has to be valid as long as the renderer
+    /// \param sink Takes the finished tiles
+    explicit PDFTileRenderer(const PDFRasterDrawList& drawList, PDFRasterSink& sink);
+    ~PDFTileRenderer();
+
+    PDFTileRenderer(const PDFTileRenderer&) = delete;
+    PDFTileRenderer& operator=(const PDFTileRenderer&) = delete;
+
+    /// Draws one tile. An invalid draw list draws nothing.
+    /// \returns false, if the draw list is not valid
+    bool drawTile(int tile);
+
+    /// Draws the tiles with a part of the picture one after another
+    /// \returns false, if the draw list is not valid, or the operation was canceled
+    bool draw(const QRect& part, const PDFOperationControl* operationControl = nullptr);
+
+    // For the sources of colors and the masks
+
+    /// Memory of the tile; what is taken from it has to be released by a mark
+    PDFGraphicsKernelMemory& getMemory() { return *m_memory; }
+    PDFRasterShape::Workspace& getWorkspace() { return *m_workspace; }
+
+private:
+    using Mask = PDFRasterComponents::Mask;
+
+    /// Part of the tile aligned for the kernels
+    struct Region
+    {
+        QRect area;             ///< The left side is a multiple of 16
+        qsizetype offset = 0;   ///< Of the first pixel in the planes
+        int count = 0;          ///< Pixels of a row for the kernels, a multiple of 16
+        int rows = 0;
+
+        bool isEmpty() const { return rows <= 0; }
+    };
+
+    /// Buffers of a group. The planes have the size of the tile and only the region is used. The backdrop are the planes of the
+    /// parent, if the parent has none of its own, else computed ones; nullptr is zero.
+    struct Buffers
+    {
+        const PDFRasterDrawGroup* group = nullptr;
+        Region region;
+        std::array<float*, PDFRasterComponents::MAXIMUM> colors = { };
+        Mask painted = 0;       ///< Planes that are initialized, the others are zero
+        float* alpha = nullptr;
+        float* shape = nullptr;
+        std::array<const float*, PDFRasterComponents::MAXIMUM> backdropColors = { };
+        const float* backdropAlpha = nullptr;
+    };
+
+    /// Coverage of a clip, or a soft mask in the tile
+    struct CachedPlane
+    {
+        int index = -1;
+        PDFRasterFill fill = PDFRasterFill::Empty;
+        float* data = nullptr;
+        quint64 lastUse = 0;
+    };
+
+    static constexpr int CACHED_PLANES = 4;
+    using CachedPlanes = std::array<CachedPlane, CACHED_PLANES>;
+
+    /// Colors of an object, or of a group
+    struct Layer
+    {
+        const float* constants = nullptr;       ///< One color, else the planes
+        std::array<const float*, PDFRasterComponents::MAXIMUM> planes = { };    ///< nullptr = zero
+        const float* weight = nullptr;          ///< Row: what the color is multiplied by
+
+        bool isZero(int component) const { return constants ? constants[component] == 0.0f : !planes[size_t(component)]; }
+    };
+
+    /// Planes of a source of colors
+    struct SourcePlanes
+    {
+        const PDFRasterDrawPaint* paint = nullptr;
+        std::array<float*, PDFRasterComponents::MAXIMUM> colors = { };
+        float* shape = nullptr;
+        float* opacity = nullptr;
+    };
+
+    struct ObjectMasks
+    {
+        std::array<const float*, 2> clips = { };    ///< Planes, nullptr = full
+        const float* mask = nullptr;
+    };
+
+    Region getRegion(const QRect& rect) const;
+    float* takePlane();
+    void clearRegion(float* plane, const Region& region) const;
+
+    void drawElements(Buffers& buffers, int groupIndex);
+    size_t getFirstVisible(const Buffers& buffers, size_t first, size_t last);
+    void drawObject(Buffers& buffers, const PDFRasterDrawElement& element);
+    void drawSingle(Buffers& buffers, const PDFRasterDrawElement& element, const Region& region, const ObjectMasks& masks);
+    void drawFillStroke(Buffers& buffers, const PDFRasterDrawElement& element, const Region& region, const ObjectMasks& masks);
+    void drawGroup(Buffers& parent, const PDFRasterDrawElement& element);
+    void createBackdrop(const Buffers& parent, Buffers& buffers);
+
+    /// Gets the clips and the mask of an element
+    /// \returns false, if nothing is visible
+    bool getMasks(const PDFRasterDrawElement& element, ObjectMasks& masks);
+    PDFRasterFill getCachedPlane(CachedPlanes& planes, int index, bool isClip, const float*& data);
+
+    /// Computes the coverage of a shape
+    /// \param data Plane for the coverage. It is set to nullptr, if the region is full.
+    /// \returns false, if the coverage is zero
+    bool getCoverage(int shape, const Region& region, float*& data);
+
+    SourcePlanes getSourcePlanes(const Buffers& buffers, const PDFRasterDrawPaint& paint, const Region& region);
+    Layer getLayer(const SourcePlanes& source) const;
+
+    /// Computes the shape and the alpha of a row of a painted shape
+    /// \param shape Target, the shape
+    /// \param alpha Target, the alpha
+    /// \param coverage Row of the coverage
+    void getShapeAlpha(float* shape, float* alpha, const float* coverage, const PDFRasterDrawElement& element, const SourcePlanes& source, const ObjectMasks& masks, qsizetype offset, int count) const;
+
+    /// Composites one row of an element into the group: its color is the sum of the layers
+    /// \param shape Row of the shape
+    /// \param alpha Row of the alpha
+    void compositeRow(Buffers& buffers, BlendMode blendMode, const float* shape, const float* alpha, const Layer* layers, int layerCount, qsizetype offset, int count);
+    void blendRow(Buffers& buffers, BlendMode blendMode, const float* keep, const Layer* layers, int layerCount, qsizetype offset, int count);
+
+    /// The row of the backdrop times its alpha for the component; \p target is used, if it has to be computed
+    const float* getBackdropRow(const Buffers& buffers, int component, float* target, qsizetype offset, int count) const;
+    const float* getLayerRow(const Layer& layer, int component, float* target, qsizetype offset, int count) const;
+
+    /// Adds the row of the result of the blend function to the plane
+    void accumulateRow(Buffers& buffers, int component, const float* keep, const Layer* layers, int layerCount, const float* const* rows, qsizetype offset, int count);
+    float* getPaintedPlane(Buffers& buffers, int component);
+
+    /// Numbers of the working rows
+    enum Row
+    {
+        RowOne,
+        RowZero,
+        RowClip,
+        RowShape,
+        RowAlpha,
+        RowShape2,
+        RowAlpha2,
+        RowWeight,
+        RowWeight2,
+        RowMix,
+        RowBackdropAlpha,
+        RowBackdrop,                                                    ///< Three components
+        RowSource = RowBackdrop + 3,                                    ///< Three components
+        RowBlended = RowSource + 3,                                     ///< Three components of two layers
+        RowCount = RowBlended + 6
+    };
+
+    float* getRow(int row) const { return m_rows + qsizetype(row) * m_rowLength; }
+
+    const PDFRasterDrawList& m_drawList;
+    PDFRasterSink& m_sink;
+    const PDFGraphicsKernelTable& m_kernel;
+    std::unique_ptr<PDFGraphicsKernelMemory> m_memory;
+    std::unique_ptr<PDFRasterShape::Workspace> m_workspace;
+    int m_rowLength = 0;
+    float* m_rows = nullptr;
+    CachedPlanes m_clips;
+    CachedPlanes m_masks;
+    quint64 m_useCounter = 0;
+    int m_tile = 0;
+    QRect m_tileRect;                       ///< Pixels of the picture in the tile
+    std::vector<int> m_elements;            ///< Stack of the elements of the tile for the nested groups
+};
+
+}   // namespace pdf
+
+#endif // PDFTILERENDERER_H
