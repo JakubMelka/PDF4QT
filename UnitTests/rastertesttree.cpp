@@ -29,6 +29,7 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -38,6 +39,90 @@
 namespace pdftest
 {
 
+/// The colors of RasterTestTree::getSourceColor
+class RasterTestTreeSource : public pdf::PDFRasterSource
+{
+public:
+    explicit RasterTestTreeSource(RasterColorSpace::Model model, bool isShape, bool isOpacity) : m_model(model), m_isShape(isShape), m_isOpacity(isOpacity) { }
+
+    virtual pdf::PDFRasterComponents::Mask getComponents() const override
+    {
+        return pdf::PDFRasterComponents::getMask(RasterColorSpace{ m_model, QByteArray() }.getComponentCount()) - 1;
+    }
+
+    virtual bool hasShape() const override { return m_isShape; }
+    virtual bool hasOpacity() const override { return m_isOpacity; }
+
+    virtual void getRows(const Rows& rows, pdf::PDFTileRenderer& renderer) const override
+    {
+        Q_UNUSED(renderer);
+        for (int y = rows.area.top(); y <= rows.area.bottom(); ++y)
+        {
+            // Up to the next multiple of 16
+            for (int x = rows.area.left(); (x - rows.area.left()) % 16 != 0 || x <= rows.area.right(); ++x)
+            {
+                const qsizetype index = qsizetype(y - rows.area.top()) * rows.rowLength + x - rows.area.left();
+                const RasterSourceColor color = RasterTestTree::getSourceColor(m_model, x, y);
+                for (size_t i = 0; i < color.values.size(); ++i)
+                {
+                    rows.colors[i][index] = float(m_model == RasterColorSpace::Model::CMYK ? color.values[i] : 1.0 - color.values[i]);
+                }
+                if (rows.shape)
+                {
+                    rows.shape[index] = float(RasterTestTree::getSourceShape(x, y));
+                }
+                if (rows.opacity)
+                {
+                    rows.opacity[index] = float(RasterTestTree::getSourceOpacity(x, y));
+                }
+            }
+        }
+    }
+
+private:
+    RasterColorSpace::Model m_model;
+    bool m_isShape;
+    bool m_isOpacity;
+};
+
+class RasterTestTreeMask : public pdf::PDFRasterMask
+{
+public:
+    virtual pdf::PDFRasterFill getValues(const pdf::PDFRasterPlane& plane, pdf::PDFTileRenderer& renderer) const override
+    {
+        Q_UNUSED(renderer);
+        for (int y = plane.area.top(); y <= plane.area.bottom(); ++y)
+        {
+            for (int x = plane.area.left(); x <= plane.area.right(); ++x)
+            {
+                plane.getRow(y)[x - plane.area.left()] = float(RasterTestTree::getMaskValue(x, y));
+            }
+        }
+        return pdf::PDFRasterFill::Partial;
+    }
+};
+
+class RasterTestTreeFactory : public pdf::PDFRasterSourceFactory
+{
+public:
+    virtual std::shared_ptr<const pdf::PDFRasterSource> createSource(const Request& request) const override
+    {
+        const size_t count = request.colorSpace->getColorComponentCount();
+        const RasterColorSpace::Model model = count == 1 ? RasterColorSpace::Model::Gray : count == 3 ? RasterColorSpace::Model::RGB : RasterColorSpace::Model::CMYK;
+        const int pattern = (request.isStroke ? request.item->strokePaint : request.item->fill).pattern;
+        return std::make_shared<RasterTestTreeSource>(model, pattern & 1, pattern & 2);
+    }
+
+    virtual std::shared_ptr<const pdf::PDFRasterMask> createMask(const pdf::PDFRasterScene& scene, int softMask, const QTransform& toDevice, const pdf::PDFCMSPointer& cms) const override
+    {
+        Q_UNUSED(scene);
+        Q_UNUSED(softMask);
+        Q_UNUSED(toDevice);
+        Q_UNUSED(cms);
+        return std::make_shared<RasterTestTreeMask>();
+    }
+};
+
 /// Conversion of the nodes
 class RasterTestTreeHelper
 {
@@ -46,9 +131,15 @@ public:
 
     using Node = RasterTestTreeNode;
 
-    static pdf::PDFRasterPaint createPaint(const RasterSourceColor& color)
+    static pdf::PDFRasterPaint createPaint(const Node& node, const RasterSourceColor& color)
     {
         pdf::PDFRasterPaint paint;
+        if (node.isSource)
+        {
+            paint.type = pdf::PDFRasterPaint::Type::Shading;
+            paint.pattern = (node.isSourceShape ? 1 : 0) + (node.isSourceOpacity ? 2 : 0);
+            return paint;
+        }
         paint.type = pdf::PDFRasterPaint::Type::Color;
         paint.colorSpace = RasterTestTree::createSpace(color.space.model);
         for (const double value : color.values)
@@ -78,8 +169,9 @@ public:
             item.state.fillAlpha = node.fillAlpha;
             item.state.strokeAlpha = node.strokeAlpha;
             item.state.alphaIsShape = node.isAlphaShape;
-            item.state.overprint.overprintFilling = node.isOverprint;
-            item.state.overprint.overprintStroking = node.isOverprint;
+            item.state.overprint.overprintFilling = node.isFillOverprint;
+            item.state.overprint.overprintStroking = node.isStrokeOverprint;
+            item.state.softMask = node.isMasked ? 0 : -1;
             item.state.clip = node.clip ? addClip(*node.clip, scene) : 0;
             item.stroke.width = node.lineWidth;
             item.stroke.isFilledToo = isFilled(node) && isStroked(node);
@@ -95,8 +187,8 @@ public:
             }
             else
             {
-                item.fill = isFilled(node) ? createPaint(node.color) : pdf::PDFRasterPaint();
-                item.strokePaint = isStroked(node) ? createPaint(node.type == Node::Type::Stroke ? node.color : node.strokeColor) : pdf::PDFRasterPaint();
+                item.fill = isFilled(node) ? createPaint(node, node.color) : pdf::PDFRasterPaint();
+                item.strokePaint = isStroked(node) ? createPaint(node, isFilled(node) ? node.strokeColor : node.color) : pdf::PDFRasterPaint();
                 if (isText(node))
                 {
                     item.type = pdf::PDFRasterItem::Type::Glyphs;
@@ -123,9 +215,9 @@ public:
         return int(index);
     }
 
-    static bool isText(const Node& node) { return node.type == Node::Type::Text || node.type == Node::Type::TextFillStroke; }
-    static bool isFilled(const Node& node) { return node.type != Node::Type::Stroke; }
-    static bool isStroked(const Node& node) { return node.type == Node::Type::Stroke || node.type == Node::Type::FillStroke || node.type == Node::Type::TextFillStroke; }
+    static bool isText(const Node& node) { return node.type == Node::Type::Text || node.type == Node::Type::TextStroke || node.type == Node::Type::TextFillStroke; }
+    static bool isFilled(const Node& node) { return node.type != Node::Type::Stroke && node.type != Node::Type::TextStroke; }
+    static bool isStroked(const Node& node) { return node.type != Node::Type::Fill && node.type != Node::Type::Text; }
 
     static double getStrokeCoverage(const QRectF& rect, double lineWidth, int x, int y, const std::optional<QRectF>& clip)
     {
@@ -140,7 +232,8 @@ public:
         return RasterTestTree::getCoverage(outer, x, y) - RasterTestTree::getCoverage(inner, x, y);
     }
 
-    static std::vector<RasterReferenceElement> getElements(const std::vector<Node>& nodes, int x, int y)
+    /// \param space The space of the group with the nodes
+    static std::vector<RasterReferenceElement> getElements(const std::vector<Node>& nodes, RasterColorSpace::Model space, int x, int y)
     {
         std::vector<RasterReferenceElement> elements;
         for (const Node& node : nodes)
@@ -150,75 +243,115 @@ public:
             state.fillAlpha = node.fillAlpha;
             state.strokeAlpha = node.strokeAlpha;
             state.isAlphaShape = node.isAlphaShape;
-            state.isFillOverprint = node.isOverprint;
-            state.isStrokeOverprint = node.isOverprint;
+            state.isFillOverprint = node.isFillOverprint;
+            state.isStrokeOverprint = node.isStrokeOverprint;
+            state.softMask = node.isMasked ? createMask(RasterTestTree::getMaskValue(x, y)) : nullptr;
             state.clip = node.clip ? RasterTestTree::getCoverage(*node.clip, x, y) : 1.0;
 
-            switch (node.type)
+            if (node.type == Node::Type::Group)
             {
-                case Node::Type::Fill:
+                std::optional<RasterColorSpace> groupSpace;
+                if (node.colorSpace)
                 {
-                    // One simple shape is intersected with its clip, an edge of both is not counted twice
-                    const QRectF rect = node.clip ? node.rects.front().intersected(*node.clip) : node.rects.front();
-                    state.clip = 1.0;
-                    elements.push_back(RasterReferenceElement::fill(state, RasterTestTree::getCoverage(rect, x, y), node.color));
-                    break;
+                    groupSpace = RasterColorSpace{ *node.colorSpace, QByteArray() };
                 }
-
-                case Node::Type::Stroke:
-                    state.clip = 1.0;
-                    elements.push_back(RasterReferenceElement::stroke(state, getStrokeCoverage(node.rects.front(), node.lineWidth, x, y, node.clip), node.color));
-                    break;
-
-                case Node::Type::FillStroke:
-                    elements.push_back(createFillStroke(node, state, node.rects.front(), x, y));
-                    break;
-
-                case Node::Type::Text:
-                case Node::Type::TextFillStroke:
+                const RasterColorSpace::Model childSpace = node.isIsolated && node.colorSpace ? *node.colorSpace : space;
+                elements.push_back(RasterReferenceElement::group(state, node.isIsolated, node.isKnockout, getElements(node.children, childSpace, x, y), groupSpace));
+            }
+            else if (isText(node))
+            {
+                RasterReferenceState glyphState = state;
+                glyphState.clip = node.isTextKnockout ? 1.0 : state.clip;
+                std::vector<RasterReferenceElement> glyphs;
+                for (const QRectF& rect : node.rects)
                 {
-                    RasterReferenceState glyphState = state;
-                    glyphState.clip = node.isTextKnockout ? 1.0 : state.clip;
-                    std::vector<RasterReferenceElement> glyphs;
-                    for (const QRectF& rect : node.rects)
-                    {
-                        glyphs.push_back(node.type == Node::Type::Text ? RasterReferenceElement::fill(glyphState, RasterTestTree::getCoverage(rect, x, y), node.color)
-                                                                       : createFillStroke(node, glyphState, rect, x, y));
-                    }
-                    if (node.isTextKnockout)
-                    {
-                        elements.push_back(RasterReferenceElement::textKnockout(std::move(glyphs), state.clip));
-                    }
-                    else
-                    {
-                        elements.insert(elements.end(), glyphs.cbegin(), glyphs.cend());
-                    }
-                    break;
+                    glyphs.push_back(createObject(node, glyphState, space, getFillCoverage(node, rect, x, y, std::nullopt), getStrokeCoverage(node, rect, x, y, std::nullopt), x, y));
                 }
-
-                case Node::Type::Group:
+                if (node.isTextKnockout)
                 {
-                    std::optional<RasterColorSpace> space;
-                    if (node.colorSpace)
-                    {
-                        space = RasterColorSpace{ *node.colorSpace, QByteArray() };
-                    }
-                    elements.push_back(RasterReferenceElement::group(state, node.isIsolated, node.isKnockout, getElements(node.children, x, y), space));
-                    break;
+                    elements.push_back(RasterReferenceElement::textKnockout(std::move(glyphs), state.clip));
                 }
+                else
+                {
+                    elements.insert(elements.end(), glyphs.cbegin(), glyphs.cend());
+                }
+            }
+            else
+            {
+                // One simple shape is intersected with its clip, an edge of both is not counted twice. The clip of B belongs to the
+                // whole object; when only one of its shapes is in the picture, it does not matter there.
+                const QRectF& rect = node.rects.front();
+                const bool isSingle = !isFilled(node) || !isStroked(node);
+                const std::optional<QRectF> clip = isSingle ? node.clip : std::nullopt;
+                state.clip = isSingle ? 1.0 : state.clip;
+                elements.push_back(createObject(node, state, space, getFillCoverage(node, rect, x, y, clip), getStrokeCoverage(node, rect, x, y, clip), x, y));
             }
         }
         return elements;
     }
 
-    static RasterReferenceElement createFillStroke(const Node& node, const RasterReferenceState& state, const QRectF& rect, int x, int y)
+    /// A soft mask with the value: the alpha of a group with an object
+    static std::shared_ptr<const RasterReferenceMask> createMask(double value)
     {
-        return RasterReferenceElement::fillAndStroke(state, RasterTestTree::getCoverage(rect, x, y), node.color, getStrokeCoverage(rect, node.lineWidth, x, y, std::nullopt), node.strokeColor);
+        RasterReferenceState state;
+        state.fillAlpha = value;
+        auto mask = std::make_shared<RasterReferenceMask>();
+        mask->type = RasterReferenceMask::Type::Alpha;
+        mask->group = RasterReferenceElement::group(RasterReferenceState(), true, false, { RasterReferenceElement::fill(state, 1.0, RasterSourceColor::gray(0.0)) }, RasterColorSpace::gray());
+        return mask;
+    }
+
+    static double getFillCoverage(const Node& node, const QRectF& rect, int x, int y, const std::optional<QRectF>& clip)
+    {
+        return isFilled(node) ? RasterTestTree::getCoverage(clip ? rect.intersected(*clip) : rect, x, y) : 0.0;
+    }
+
+    static double getStrokeCoverage(const Node& node, const QRectF& rect, int x, int y, const std::optional<QRectF>& clip)
+    {
+        return isStroked(node) ? getStrokeCoverage(rect, node.lineWidth, x, y, clip) : 0.0;
+    }
+
+    static RasterReferenceElement createObject(const Node& node, RasterReferenceState state, RasterColorSpace::Model space, double fillShape, double strokeShape, int x, int y)
+    {
+        RasterSourceColor fillColor = node.color;
+        RasterSourceColor strokeColor = isFilled(node) ? node.strokeColor : node.color;
+        std::optional<double> opacity;
+        if (node.isSource)
+        {
+            fillColor = RasterTestTree::getSourceColor(space, x, y);
+            strokeColor = fillColor;
+            fillShape *= node.isSourceShape ? RasterTestTree::getSourceShape(x, y) : 1.0;
+            strokeShape *= node.isSourceShape ? RasterTestTree::getSourceShape(x, y) : 1.0;
+            if (node.isSourceOpacity)
+            {
+                opacity = RasterTestTree::getSourceOpacity(x, y) * (node.isMasked ? RasterTestTree::getMaskValue(x, y) : 1.0);
+            }
+        }
+
+        if (!isStroked(node))
+        {
+            RasterReferenceElement element = RasterReferenceElement::fill(state, fillShape, fillColor);
+            element.imageMask = opacity;
+            return element;
+        }
+        if (!isFilled(node))
+        {
+            RasterReferenceElement element = RasterReferenceElement::stroke(state, strokeShape, strokeColor);
+            element.imageMask = opacity;
+            return element;
+        }
+
+        RasterReferenceElement element = RasterReferenceElement::fillAndStroke(state, fillShape, fillColor, strokeShape, strokeColor);
+        for (RasterReferenceElement& part : element.elements)
+        {
+            part.imageMask = opacity;
+        }
+        return element;
     }
 
     static void addDescription(const std::vector<Node>& nodes, int level, QString& text)
     {
-        static const char* const names[] = { "Fill", "Stroke", "FillStroke", "Text", "TextFillStroke", "Group" };
+        static const char* const names[] = { "Fill", "Stroke", "FillStroke", "Text", "TextStroke", "TextFillStroke", "Group" };
         const auto getColor = [](const RasterSourceColor& color)
         {
             QStringList values;
@@ -231,7 +364,8 @@ public:
         for (const Node& node : nodes)
         {
             text += QString(level * 2, ' ') + names[int(node.type)] + " " + QString::fromLatin1(RasterReferenceBlend::getName(node.blendMode));
-            text += QString(" ca %1 CA %2 AIS %3 OP %4").arg(node.fillAlpha).arg(node.strokeAlpha).arg(node.isAlphaShape).arg(node.isOverprint);
+            text += QString(" ca %1 CA %2 AIS %3 op %4 OP %5 SMask %6").arg(node.fillAlpha).arg(node.strokeAlpha).arg(node.isAlphaShape).arg(node.isFillOverprint).arg(node.isStrokeOverprint).arg(node.isMasked);
+            text += node.isSource ? QString(" source (shape %1, opacity %2)").arg(node.isSourceShape).arg(node.isSourceOpacity) : QString();
             for (const QRectF& rect : node.rects)
             {
                 text += QString(" [%1 %2 %3 %4]").arg(rect.left()).arg(rect.top()).arg(rect.right()).arg(rect.bottom());
@@ -329,6 +463,45 @@ RasterTestTreeNode RasterTestTreeNode::withSpace(RasterColorSpace::Model model) 
     return node;
 }
 
+RasterTestTreeNode RasterTestTreeNode::withOverprint() const
+{
+    RasterTestTreeNode node = *this;
+    node.isFillOverprint = true;
+    node.isStrokeOverprint = true;
+    return node;
+}
+
+RasterTestTreeNode RasterTestTreeNode::withMask() const
+{
+    RasterTestTreeNode node = *this;
+    node.isMasked = true;
+    return node;
+}
+
+RasterTestTreeNode RasterTestTreeNode::withSource(bool isShape, bool isOpacity) const
+{
+    RasterTestTreeNode node = *this;
+    node.isSource = true;
+    node.isSourceShape = isShape;
+    node.isSourceOpacity = isOpacity;
+    return node;
+}
+
+RasterSourceColor RasterTestTree::getSourceColor(RasterColorSpace::Model model, int x, int y)
+{
+    const auto get = [x, y](int shift) { return ((x + 3 * y + shift) % 11) / 10.0; };
+    switch (model)
+    {
+        case RasterColorSpace::Model::Gray:
+            return RasterSourceColor::gray(get(0));
+        case RasterColorSpace::Model::RGB:
+            return RasterSourceColor::rgb(get(0), get(4), get(7));
+        case RasterColorSpace::Model::CMYK:
+            return RasterSourceColor::cmyk(get(0), get(4), get(7), get(2));
+    }
+    throw std::logic_error("unknown model of a color space");
+}
+
 pdf::BlendMode RasterTestTree::getBlendMode(RasterBlendMode blendMode)
 {
     return pdf::PDFBlendModeInfo::getBlendMode(RasterReferenceBlend::getName(blendMode));
@@ -371,6 +544,7 @@ pdf::PDFRasterScene RasterTestTree::createScene() const
     pdf::PDFRasterScene scene;
     scene.pageBox = QRectF(QPointF(0, 0), QSizeF(size));
     scene.clips.emplace_back();
+    scene.softMasks.emplace_back();
 
     pdf::PDFRasterGroup page;
     page.kind = pdf::PDFRasterGroup::Kind::Page;
@@ -383,7 +557,7 @@ pdf::PDFRasterScene RasterTestTree::createScene() const
 
 std::vector<RasterReferenceElement> RasterTestTree::getElements(int x, int y) const
 {
-    return RasterTestTreeHelper::getElements(children, x, y);
+    return RasterTestTreeHelper::getElements(children, pageSpace, x, y);
 }
 
 RasterReferenceCompositor::Result RasterTestTree::getExpected(int x, int y) const
@@ -395,8 +569,10 @@ RasterReferenceCompositor::Result RasterTestTree::getExpected(int x, int y) cons
 
 pdf::PDFRasterDrawListSettings RasterTestTree::createSettings() const
 {
+    static const RasterTestTreeFactory factory;
     pdf::PDFRasterDrawListSettings settings;
     settings.size = size;
+    settings.sourceFactory = &factory;
     settings.cms = pdf::PDFCMSPointer(new pdf::PDFCMSGeneric());
     return settings;
 }
@@ -523,6 +699,7 @@ RasterTestTreeNode RasterTestTreeGenerator::createNode(QSize size, int depth, in
     node.fillAlpha = isChance(50) ? 1.0 : getValue();
     node.strokeAlpha = isChance(50) ? node.fillAlpha : getValue();
     node.isAlphaShape = isChance(30);
+    node.isMasked = isChance(12);
     if (isChance(30))
     {
         node.clip = getRect(size);
@@ -545,17 +722,24 @@ RasterTestTreeNode RasterTestTreeGenerator::createNode(QSize size, int depth, in
         return node;
     }
 
-    const int type = getInteger(10);
-    node.type = type < 5 ? Type::Fill : type < 6 ? Type::Stroke : type < 8 ? Type::FillStroke : type < 9 ? Type::Text : Type::TextFillStroke;
+    static constexpr std::array<Type, 11> TYPES = { Type::Fill, Type::Fill, Type::Fill, Type::Fill, Type::Fill, Type::Stroke, Type::FillStroke, Type::FillStroke, Type::Text, Type::TextStroke, Type::TextFillStroke };
+    node.type = TYPES[size_t(getInteger(int(TYPES.size())))];
     node.color = getColor();
     node.strokeColor = getColor();
-    node.isOverprint = isChance(20);
-    if (node.isOverprint && node.strokeColor.space.model == RasterColorSpace::Model::CMYK && isChance(50))
+    node.isFillOverprint = isChance(30);
+    node.isStrokeOverprint = isChance(node.isFillOverprint ? 70 : 10);
+    if (node.isFillOverprint && node.isStrokeOverprint && isChance(50))
     {
         node.strokeAlpha = node.fillAlpha;
     }
+    if (isChance(20))
+    {
+        // An image or a pattern with an opacity of its own does not take part in the group of the overprint
+        node = node.withSource(isChance(50), isChance(50));
+        node.isFillOverprint = false;
+    }
     node.isTextKnockout = isChance(60);
-    const int count = node.type == Type::Text || node.type == Type::TextFillStroke ? 1 + getInteger(3) : 1;
+    const int count = RasterTestTreeHelper::isText(node) ? 1 + getInteger(3) : 1;
     for (int i = 0; i < count; ++i)
     {
         node.rects.push_back(getRect(size));

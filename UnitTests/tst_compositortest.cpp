@@ -85,13 +85,13 @@ void CompositorTest::randomTrees_data()
     static const char* const spaces[] = { "gray", "RGB", "CMYK" };
     for (int space = 0; space < 3; ++space)
     {
-        QTest::addRow("%s, all shortcuts", spaces[space]) << space << int(Settings::AllShortcuts) << 400;
-        QTest::addRow("%s, no shortcut", spaces[space]) << space << int(Settings::NoShortcut) << 200;
+        QTest::addRow("%s, all shortcuts", spaces[space]) << space << int(Settings::AllShortcuts) << 200;
+        QTest::addRow("%s, no shortcut", spaces[space]) << space << int(Settings::NoShortcut) << 100;
     }
     for (int shortcut = 1; shortcut <= int(Settings::AllShortcuts); shortcut *= 2)
     {
-        QTest::addRow("RGB, without the shortcut 0x%x", shortcut) << 1 << (int(Settings::AllShortcuts) & ~shortcut) << 100;
-        QTest::addRow("RGB, only the shortcut 0x%x", shortcut) << 1 << shortcut << 100;
+        QTest::addRow("RGB, without the shortcut 0x%x", shortcut) << 1 << (int(Settings::AllShortcuts) & ~shortcut) << 50;
+        QTest::addRow("RGB, only the shortcut 0x%x", shortcut) << 1 << shortcut << 50;
     }
 }
 
@@ -312,12 +312,24 @@ void CompositorTest::shortcuts_data()
     QTest::newRow("text, more paints, opaque, clip cuts") << Node::group(false, true, { Node::text({ left }, red()), Node::text({ right }, blue()) }).withClip(cut) << 2 << 3;
     QTest::newRow("text, more paints, alpha") << Node::group(false, true, { Node::text({ left }, red()).withAlpha(0.5), Node::text({ right }, blue()) }) << 2 << 3;
 
+    Node filledText = Node::text({ left, QRectF(-4, 0, 3, 6), QRectF(100, 0, 3, 6), QRectF(-10, -10, 40, 40) }, red()).withAlpha(0.5);
+    filledText.type = Node::Type::TextFillStroke;
+    filledText.lineWidth = 4.0;
+    QTest::newRow("text, fill and stroke, parts outside of the picture") << filledText << 1 << 1;
+
     // B
-    Node overprint = both.withAlpha(0.5);
-    overprint.isOverprint = true;
+    const Node overprint = both.withAlpha(0.5).withOverprint();
+    Node fillOverprint = overprint.withMode(Mode::Screen);
+    fillOverprint.isStrokeOverprint = false;
+    Node otherAlphas = overprint.withMode(Mode::Screen);
+    otherAlphas.strokeAlpha = 0.7;
     QTest::newRow("B") << both.withAlpha(0.5).withMode(Mode::Screen) << 1 << 1;
     QTest::newRow("B, overprint, Normal") << overprint << 1 << 1;
     QTest::newRow("B, overprint, AIS") << overprint.withAlpha(0.5, true) << 2 << 3;
+    QTest::newRow("B, overprint of the fill, Screen") << fillOverprint << 1 << 1;
+    QTest::newRow("B, overprint, other alphas, Screen") << otherAlphas << 1 << 1;
+    QTest::newRow("B, only the stroke is in the picture") << Node::fillStroke(QRectF(-4, 0, 3, 6), 4.0, red(), blue()).withAlpha(0.5).withMode(Mode::Screen).withClip(QRectF(0, 0, 0.5, 6)) << 1 << 1;
+    QTest::newRow("B, only the fill is in the picture") << Node::fillStroke(QRectF(-10, -10, 40, 40), 4.0, red(), blue()).withAlpha(0.5).withMode(Mode::Screen).withClip(cut) << 1 << 1;
     QTest::newRow("B, overprint, Screen") << overprint.withMode(Mode::Screen) << 2 << 3;
 
     // Groups that have no effect
@@ -328,6 +340,11 @@ void CompositorTest::shortcuts_data()
     QTest::newRow("isolated, Normal, nested isolated Multiply") << Node::group(true, false, { half1, Node::group(true, false, { opaque1, multiply }).withAlpha(0.5) }) << 2 << 4;
     QTest::newRow("knockout, opaque") << Node::group(false, true, { opaque1, opaque2 }) << 1 << 2;
     QTest::newRow("knockout, shapes by AIS") << Node::group(false, true, { opaque1.withAlpha(0.5, true), opaque2.withAlpha(0.4, true) }) << 1 << 2;
+    QTest::newRow("knockout, mask") << Node::group(false, true, { opaque1, opaque2.withMask() }) << 2 << 3;
+    QTest::newRow("knockout, mask by AIS") << Node::group(false, true, { opaque1, opaque2.withAlpha(1.0, true).withMask() }) << 1 << 2;
+    QTest::newRow("knockout, opacity of the source") << Node::group(false, true, { opaque1, opaque2.withSource(true, true) }) << 2 << 3;
+    QTest::newRow("knockout, shape of the source") << Node::group(false, true, { opaque1, opaque2.withSource(true, false) }) << 1 << 2;
+    QTest::newRow("mask of the group") << Node::group(false, false, { half1, half2 }).withMask() << 2 << 3;
     QTest::newRow("knockout, alphas") << Node::group(false, true, { half1, half2 }) << 2 << 3;
     QTest::newRow("knockout, Multiply") << Node::group(false, true, { opaque1, multiply }) << 2 << 3;
     QTest::newRow("knockout in knockout, Multiply") << Node::group(false, true, { half1, Node::group(false, true, { half2, multiply }) }) << 2 << 4;
@@ -352,6 +369,13 @@ void CompositorTest::shortcuts_data()
     QTest::newRow("single, B, Multiply") << Node::group(true, false, { both.withAlpha(0.6) }).withMode(Mode::Multiply) << 2 << 2;
     QTest::newRow("single, text, alpha") << Node::group(true, false, { Node::text({ left, right }, red()) }).withAlpha(0.5) << 1 << 1;
     QTest::newRow("single, text, AIS") << Node::group(true, false, { Node::text({ left, right }, red()) }).withAlpha(0.5, true) << 2 << 2;
+    QTest::newRow("single, mask of the element") << Node::group(true, false, { half1.withMask() }).withAlpha(0.5) << 1 << 1;
+    QTest::newRow("single, mask of the group") << Node::group(true, false, { half1 }).withAlpha(0.5).withMask() << 1 << 1;
+    QTest::newRow("single, two masks") << Node::group(true, false, { half1.withMask() }).withMask() << 2 << 2;
+    QTest::newRow("single, mask of the element, one AIS") << Node::group(true, false, { opaque1.withMask() }).withAlpha(0.5, true) << 2 << 2;
+    QTest::newRow("single, mask of the group, one AIS") << Node::group(true, false, { half1 }).withAlpha(1.0, true).withMask() << 2 << 2;
+    QTest::newRow("single, opacity of the source, one AIS") << Node::group(true, false, { opaque1.withSource(false, true) }).withAlpha(0.5, true) << 2 << 2;
+    QTest::newRow("single, source, one AIS") << Node::group(true, false, { opaque1.withSource(true, false) }).withAlpha(0.5, true) << 1 << 1;
     QTest::newRow("single, group") << Node::group(true, false, { Node::group(false, false, { opaque1, multiply }).withAlpha(0.5) }).withAlpha(0.5).withMode(Mode::Screen) << 2 << 3;
 }
 

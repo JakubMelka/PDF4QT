@@ -195,7 +195,7 @@ bool PDFTileRenderer::drawTile(int tile)
 
     // The rows of the elements begin and end at a multiple of 16, so they can reach over the sides of the visible box
     const QRect visibleArea = m_tileRect.intersected(page.group->bounds);
-    if (!visibleArea.isEmpty() && visibleArea.width() < m_tileRect.width())
+    if (!page.isEmpty && visibleArea.width() < m_tileRect.width())
     {
         const auto clearSides = [this, &visibleArea](float* plane)
         {
@@ -292,10 +292,9 @@ size_t PDFTileRenderer::getFirstVisible(const Buffers& buffers, size_t first, si
         const PDFGraphicsKernelMemory::Mark mark = m_memory->getMark();
         const PDFRasterDrawPart& part = m_drawList.getPart(element.firstPart);
         float* coverage = takePlane();
-        ObjectMasks masks;
-        const bool isFull = getCoverage(std::max(part.fill, part.stroke), buffers.region, coverage) && !coverage && getMasks(element, masks) && !masks.clips[0] && !masks.clips[1];
+        getCoverage(std::max(part.fill, part.stroke), buffers.region, coverage);
         m_memory->release(mark);
-        if (isFull)
+        if (!coverage)
         {
             return i - 1;
         }
@@ -463,25 +462,25 @@ PDFRasterFill PDFTileRenderer::getCachedPlane(CachedPlanes& planes, int index, b
         it = std::min_element(planes.begin(), planes.end(), [](const CachedPlane& left, const CachedPlane& right) { return left.lastUse < right.lastUse; });
         const Region region = getRegion(isClip ? m_drawList.getClips().getBounds(index) : m_tileRect);
         it->index = index;
-        it->fill = PDFRasterFill::Empty;
-        if (!region.isEmpty())
+        PDFRasterPlane plane;
+        plane.data = it->data + region.offset;
+        plane.rowLength = m_rowLength;
+        plane.area = region.area;
+        it->fill = isClip ? m_drawList.getClips().getCoverage(index, plane, *m_workspace) : m_drawList.getMask(index).getValues(plane, *this);
+        if (it->fill == PDFRasterFill::Partial)
         {
-            PDFRasterPlane plane;
-            plane.data = it->data + region.offset;
-            plane.rowLength = m_rowLength;
-            plane.area = region.area;
-            it->fill = isClip ? m_drawList.getClips().getCoverage(index, plane, *m_workspace) : m_drawList.getMask(index).getValues(plane, *this);
-            for (int y = 0; y < region.rows && it->fill == PDFRasterFill::Partial; ++y)
+            // Behind the right edge of the picture
+            for (int y = 0; y < region.rows; ++y)
             {
                 float* row = plane.data + qsizetype(y) * m_rowLength;
                 std::fill(row + region.area.width(), row + region.count, 0.0f);
             }
-            if (!isClip && it->fill == PDFRasterFill::Empty)
-            {
-                // Zeros of a mask do not mean that nothing is changed: in a knockout group the shape still erases
-                clearRegion(it->data, region);
-                it->fill = PDFRasterFill::Partial;
-            }
+        }
+        else if (it->fill == PDFRasterFill::Empty && !isClip)
+        {
+            // Zeros of a mask do not mean that nothing is changed: in a knockout group the shape still erases
+            clearRegion(it->data, region);
+            it->fill = PDFRasterFill::Partial;
         }
     }
 
@@ -529,7 +528,7 @@ PDFTileRenderer::SourcePlanes PDFTileRenderer::getSourcePlanes(const Buffers& bu
 {
     SourcePlanes result;
     result.paint = &paint;
-    if (!paint.isPainted || paint.source < 0)
+    if (paint.source < 0)
     {
         return result;
     }
@@ -681,7 +680,7 @@ void PDFTileRenderer::drawSingle(Buffers& buffers, const PDFRasterDrawElement& e
             const int shape = getShape(part);
             const Region glyphRegion = getRegion(part.bounds.intersected(region.area));
             float* glyphCoverage = glyphPlane;
-            if (shape < 0 || glyphRegion.isEmpty() || !getCoverage(shape, glyphRegion, glyphCoverage))
+            if (glyphRegion.isEmpty() || !getCoverage(shape, glyphRegion, glyphCoverage))
             {
                 continue;
             }
