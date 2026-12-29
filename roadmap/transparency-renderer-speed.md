@@ -1,6 +1,6 @@
 # New transparency renderer
 
-**Priority:** P1. **State:** in progress on the branch `branches/transparency_renderer` (since 2026-12-27). Steps 0, 1 and 2 are implemented and wait for the review of the first wave.
+**Priority:** P1. **State:** in progress on the branch `branches/transparency_renderer` (since 2026-12-27). Steps 0 to 5 are finished (waves 1 and 2, 2026-12-29), also the implicit groups of text and `B` of step 6. Next is the third wave: `PDFColor`, then the rest of step 6 and steps 7 and 8.
 
 **Goal:** a new renderer that replaces `PDFTransparencyRenderer`. It implements the whole transparent imaging model of PDF, it is fast, needs little memory, works in more threads and can draw only a part of a page.
 
