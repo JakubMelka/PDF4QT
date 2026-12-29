@@ -34,8 +34,10 @@ Usage (only the standard library; run it with python -I, Windows with a release 
     --sample N       only N mutations of each source, chosen by --seed (default 1)
     --base COMMIT    only the lines changed since the commit
     --lines A-B      only these lines of the source (one source without its header)
+    --functions A,B  only the member functions with these names (one source without its header)
     --rules A,B      only these rules (RULES below)
-    --repeat S,S     repeat the mutations with these results: survived, timeout, killed, broken, equivalent, or a key
+    --repeat S,S     repeat the mutations with these results: survived, timeout, killed, broken, equivalent, or a key;
+                     those of mutation_known.txt only by their key
     --list           print the mutations, run nothing
     --report         print the table and the survivors of the results, run nothing
     --minutes N      end after this time (it is always possible to continue, also after a break by Ctrl+C)
@@ -72,10 +74,16 @@ TESTS = {
     'pdfpathboolean': 'UnitTestsPathBoolean,UnitTestsRasterClip,UnitTestsPainterUtils,UnitTestsRedact,UnitTestsPageDrawing,UnitTestsRasterCoverage',
     'pdfrasterresolver': 'UnitTestsRasterResolver,UnitTestsRasterCoverage,UnitTestsRasterClip',
     'pdfrastercoverage': 'UnitTestsRasterClip,UnitTestsRasterCoverage,UnitTestsCompositor,UnitTestsTileRenderer',
-    'pdfrastersink': 'UnitTestsTileRenderer,UnitTestsCompositor',
-    'pdfrasterdrawlist': 'UnitTestsCompositor,UnitTestsTileRenderer',
-    'pdftilerenderer': 'UnitTestsTileRenderer,UnitTestsCompositor',
-    'pdfrasterscenerecorder': 'UnitTestsRasterScene,UnitTestsTileRenderer',
+    'pdfrastersink': 'UnitTestsTileRenderer,UnitTestsRasterDrawList,UnitTestsCompositor',
+    'pdfrasterdrawlist': 'UnitTestsRasterDrawList,UnitTestsTileRenderer,UnitTestsCompositor',
+    'pdftilerenderer': 'UnitTestsTileRenderer,UnitTestsRasterDrawList,UnitTestsCompositor',
+    'pdfrasterscenerecorder': 'UnitTestsRasterScene,UnitTestsDefaultColorSpaces',
+    'pdfpagecontentprocessor': 'UnitTestsDefaultColorSpaces,UnitTestsPageDrawing,UnitTestsRasterScene,UnitTestsContentProcessor,UnitTestsTransparencyRenderer',
+}
+
+# Headers mutated with a source beside its own one
+HEADERS = {
+    'pdfrasterscenerecorder': ('pdfrasterscene.h',),
 }
 
 RULES = ('compare', 'logic', 'condition', 'operand', 'arithmetic', 'assign', 'function', 'member', 'constant', 'boolean', 'remove', 'swap')
@@ -517,7 +525,7 @@ class Source:
 def limit_processes():
     """This process and all its children: no dialog after a crash, a limit of the memory, a low priority; they end together"""
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-    kernel.SetErrorMode(0x0001 | 0x0002)
+    kernel.SetErrorMode(0x0001 | 0x0002 | 0x8000)
     kernel.GetCurrentProcess.restype = ctypes.c_void_p
     kernel.CreateJobObjectW.restype = ctypes.c_void_p
     kernel.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
@@ -572,6 +580,7 @@ class Tree:
         self.source = os.path.normpath(self.cache['CMAKE_HOME_DIRECTORY'])
         self.binaries = next((path for path in (os.path.join(self.path, 'usr', 'bin'), os.path.join(self.path, 'bin')) if os.path.isdir(path)), None)
         self.environment = get_compiler_environment(self.cache)
+        self.dependencies = None        # object: headers
         self.statements = []
         with open(os.path.join(self.path, 'build.ninja'), encoding='utf-8', errors='replace') as file:
             text = file.read().replace('$\n', '')
@@ -596,17 +605,24 @@ class Tree:
         return objects
 
     def get_users(self, header, targets, left_out):
-        """[(object, source)]: the sources of the targets, which include the header themselves"""
+        """[(object, source)]: the other sources of the targets, which include the header, also through another one"""
+        if self.dependencies is None:
+            process = subprocess.run([self.cache.get('CMAKE_MAKE_PROGRAM', 'ninja'), '-C', self.path, '-t', 'deps'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=True)
+            self.dependencies = {}
+            headers = None
+            for line in process.stdout.decode(errors='replace').splitlines():
+                if line.startswith('    '):
+                    headers.append(line.strip())
+                elif ': #deps ' in line:
+                    headers = self.dependencies.setdefault(os.path.normpath(line.partition(': #deps ')[0]), [])
         inputs = {path for target in targets for path in target[2]}
-        pattern = re.compile(r'^\s*#\s*include\s+"(?:[^"]*/)?{}"'.format(re.escape(os.path.basename(header))), re.MULTILINE)
+        name = os.path.normcase(os.path.normpath(header))
         users = []
         for outputs, rule, sources, _ in self.statements:
             if 'CXX_COMPILER' in rule and outputs[0] in inputs and outputs[0] not in left_out:
-                path = os.path.normpath(os.path.join(self.path, sources[0]))
-                if os.path.isfile(path) and path.endswith('.cpp'):
-                    with open(path, encoding='utf-8', errors='replace') as file:
-                        if pattern.search(file.read()):
-                            users.append((outputs[0], path))
+                headers = [path for path in self.dependencies.get(os.path.normpath(outputs[0]), ()) if path.endswith(os.path.basename(header))]
+                if any(os.path.normcase(os.path.normpath(os.path.join(self.path, path))) == name for path in headers):
+                    users.append((outputs[0], os.path.normpath(os.path.join(self.path, sources[0]))))
         return users
 
     def get_command(self, output):
@@ -734,19 +750,29 @@ class Worker:
             with open(path, 'w', encoding='utf-8', newline='') as file:
                 file.write(source.apply(mutation) if is_changed else source.text.replace('\n', source.newline))
 
+    def copy_program(self, path):
+        for attempt in range(20):
+            try:
+                shutil.copy2(path, self.binaries)
+                return
+            except PermissionError:
+                # The program has just been ended, its file is locked for a moment
+                time.sleep(0.25 * (attempt + 1))
+        fail('{} cannot be copied'.format(path))
+
     def get_object_path(self, build):
         return os.path.join(self.directory, build.name + '.obj')
 
-    def compile(self, build, is_header=False):
+    def compile(self, build, header=None):
         """Returns the content of the object, None = an error"""
         path = self.get_object_path(build)
         if os.path.exists(path):
             os.remove(path)
-        source = os.path.join(self.sources, os.path.basename(self.run.sources[0].path))
-        if build.user:
+        source = build.user or os.path.join(self.sources, os.path.basename(self.run.sources[0].path))
+        if header:
             # The changed header is read as the first one, its guard hides the original one then
-            source = '{}" "/FI{}'.format(build.user, os.path.join(self.sources, os.path.basename(self.run.sources[1].path)))
-        command = '{} "/Fo{}" -c "{}"'.format(build.command_for_header if is_header else build.command, path, source)
+            source += '" "/FI' + os.path.join(self.sources, header)
+        command = '{} "/Fo{}" -c "{}"'.format(build.command_for_header if header else build.command, path, source)
         process = subprocess.run(command, cwd=self.run.tree.path, env=self.run.tree.environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
         self.error = process.stdout.decode(errors='replace')
         if process.returncode != 0 or not os.path.isfile(path):
@@ -754,10 +780,10 @@ class Worker:
         with open(path, 'rb') as file:
             return file.read()
 
-    def link(self, target, is_header=False):
+    def link(self, target, users=()):
         outputs, _, inputs, variables = target
         name = os.path.basename(outputs[0])
-        changed = {build.object: self.get_object_path(build) for build in self.run.builds + (self.run.users if is_header else [])}
+        changed = {build.object: self.get_object_path(build) for build in self.run.builds + list(users)}
         paths = [changed.get(path, path) for path in inputs]
         response = os.path.join(self.directory, name + '.rsp')
         with open(response, 'w', encoding='utf-8') as file:
@@ -834,16 +860,17 @@ class Worker:
         """Returns the result of a mutation as a dictionary"""
         begin = time.monotonic()
         self.write(mutation)
-        is_header = mutation.file.endswith('.h')
+        header = os.path.basename(mutation.file) if mutation.file.endswith('.h') else None
+        users = self.run.users.get(header, [])
         for output in self.changed_programs:
-            shutil.copy2(os.path.join(self.run.tree.path, output), self.binaries)
-        self.changed_programs = self.run.programs_with_header if is_header else []
+            self.copy_program(os.path.join(self.run.tree.path, output))
+        self.changed_programs = self.run.programs_with_header.get(header, [])
         changed = False
-        for build in self.run.builds + (self.run.users if is_header else []):
-            data = self.compile(build, is_header)
+        for build in self.run.builds + users:
+            data = self.compile(build, header)
             if data is None:
                 return {'result': 'broken', 'message': self.get_error(), 'seconds': time.monotonic() - begin}
-            if is_header or data != self.objects[build.object]:
+            if header or data != self.objects[build.object]:
                 changed = True
         if not changed:
             return {'result': 'equivalent', 'seconds': time.monotonic() - begin}
@@ -851,9 +878,9 @@ class Worker:
         linked = set()
         order = self.run.history.get_order(mutation, self.run.programs)
         for name, functions in order:
-            for output in self.run.needed_for_header[name] if is_header else self.run.needed[name]:
+            for output in self.run.needed[name] + [output for output in self.changed_programs if os.path.splitext(os.path.basename(output))[0] == name]:
                 if output not in linked:
-                    if not self.link(self.run.targets[output], is_header):
+                    if not self.link(self.run.targets[output], users):
                         return {'result': 'broken', 'message': self.get_error(), 'seconds': time.monotonic() - begin}
                     linked.add(output)
             result, function, message = self.run_functions(name, functions, self.run.get_limit(name, functions))
@@ -917,9 +944,10 @@ class Run:
         self.directory = os.path.join(out, os.path.basename(path).split('.')[0])
         os.makedirs(self.directory, exist_ok=True)
         self.sources = [Source(os.path.relpath(path, tree.source).replace('\\', '/'), path)]
-        header = os.path.splitext(path)[0] + '.h'
-        if os.path.isfile(header):
-            self.sources.append(Source(os.path.relpath(header, tree.source).replace('\\', '/'), header))
+        stem = os.path.splitext(path)[0]
+        for header in (stem + '.h',) + tuple(os.path.join(os.path.dirname(path), name) for name in HEADERS.get(os.path.basename(stem), ())):
+            if os.path.isfile(header):
+                self.sources.append(Source(os.path.relpath(header, tree.source).replace('\\', '/'), header))
         self.history = History()
         self.results_path = os.path.join(out, 'results.jsonl')
         self.write_lock = threading.Lock()
@@ -940,20 +968,20 @@ class Run:
         self.tree.check_built(used, [source.path for source in self.sources])
         objects = [output for output, targets in found if any(target[0][0] in used for target in targets)]
         self.builds = [Build(self, index, output) for index, output in enumerate(objects)]
-        self.users = []
-        self.programs_with_header = []
-        self.needed_for_header = {name: list(outputs) for name, outputs in self.needed.items()}
-        if len(self.sources) > 1:
-            programs = {os.path.splitext(os.path.basename(statement[0][0]))[0]: statement for statement in self.tree.statements if '_EXECUTABLE_LINKER_' in statement[1]}
-            programs = {name: programs[name] for name in self.needed if name in programs}
-            users = self.tree.get_users(self.sources[1].path, [self.targets[output] for output in used] + list(programs.values()), objects)
-            self.users = [Build(self, index, output, path) for index, (output, path) in enumerate(users)]
+        self.users = {}                 # header: the builds of the other sources, which include it
+        self.programs_with_header = {}  # header: programs of the tests with such a source
+        programs = {os.path.splitext(os.path.basename(statement[0][0]))[0]: statement for statement in self.tree.statements if '_EXECUTABLE_LINKER_' in statement[1]}
+        programs = {name: programs[name] for name in self.needed if name in programs}
+        for source in self.sources[1:]:
+            header = os.path.basename(source.path)
+            users = self.tree.get_users(source.path, [self.targets[output] for output in used] + list(programs.values()), objects)
+            self.users[header] = [Build(self, '{}_{}'.format(header.split('.')[0], index), output, path) for index, (output, path) in enumerate(users)]
+            self.programs_with_header[header] = []
             for name, statement in programs.items():
                 output = statement[0][0]
                 if output not in self.needed[name] and any(user in statement[2] for user, _ in users):
                     self.targets[output] = statement
-                    self.needed_for_header[name].append(output)
-                    self.programs_with_header.append(output)
+                    self.programs_with_header[header].append(output)
         linker = os.path.join(self.tree.environment.get('VCINSTALLDIR', self.tree.environment.get('VCInstallDir', '')), 'Tools', 'Llvm', 'x64', 'bin', 'lld-link.exe')
         self.linker = linker if os.path.isfile(linker) else 'link.exe'
 
@@ -992,8 +1020,8 @@ class Run:
         workers = []
         with concurrent.futures.ThreadPoolExecutor(self.arguments.jobs) as executor:
             workers = list(executor.map(lambda index: Worker(self, index), range(min(self.arguments.jobs, max(len(mutations), 1)))))
-        self.check_header(workers[0])
-        mutations = [mutation for mutation in mutations if not mutation.file.endswith('.h') or self.is_header_used]
+        self.check_headers(workers[0])
+        mutations = [mutation for mutation in mutations if not mutation.file.endswith('.h') or os.path.basename(mutation.file) in self.used_headers]
         self.measure(workers)
         seconds = sum(sum(program.times.values()) for program in self.programs)
         print('{}: {} mutations, the tests take {:.0f} s'.format(self.sources[0].name, len(mutations), seconds), flush=True)
@@ -1033,20 +1061,24 @@ class Run:
         done = sum(counts.values())
         print('{}: {} mutations in {:.0f} s ({:.2f} s for one), {}'.format(self.sources[0].name, done, time.monotonic() - begin, (time.monotonic() - begin) / max(done, 1), dict(counts)), flush=True)
 
-    def check_header(self, worker):
-        """Is a changed copy of the header really used by the source?"""
-        self.is_header_used = False
-        if len(self.sources) < 2:
-            return
-        path = os.path.join(worker.sources, os.path.basename(self.sources[1].path))
-        with open(path, 'w', encoding='utf-8') as file:
-            file.write('#error mutation_run\n')
-        self.is_header_used = worker.compile(self.builds[0], True) is None
-        os.remove(path)
-        if self.is_header_used and worker.compile(self.builds[0], True) is None:
-            fail('the source without a change cannot be compiled:\n' + worker.error)
-        if not self.is_header_used:
-            print('{}: its header is hidden by another one, it is not mutated'.format(self.sources[0].name))
+    def check_headers(self, worker):
+        """Is a changed copy of a header really used by the source?"""
+        self.used_headers = set()
+        for source in self.sources[1:]:
+            header = os.path.basename(source.path)
+            path = os.path.join(worker.sources, header)
+            with open(path, 'w', encoding='utf-8') as file:
+                file.write('#error mutation_run\n')
+            is_used = worker.compile(self.builds[0], header) is None
+            with open(path, 'w', encoding='utf-8', newline='') as file:
+                file.write(source.text.replace('\n', source.newline))
+            if is_used and worker.compile(self.builds[0], header) is None:
+                fail('the source without a change cannot be compiled:\n' + worker.error)
+            os.remove(path)
+            if is_used:
+                self.used_headers.add(header)
+            else:
+                print('{}: {} is hidden by another header, it is not mutated'.format(self.sources[0].name, header))
 
 
 def read_results(path):
@@ -1082,6 +1114,19 @@ def get_changed_lines(tree, commit, name):
     return lines
 
 
+def get_function_lines(source, names):
+    """Lines of the definitions of the member functions, which begin and end at the first column"""
+    lines = set()
+    for name in names:
+        begins = [index for index, line in enumerate(source.lines) if re.match(r'[A-Za-z].*::{}\('.format(re.escape(name)), line) and not line.rstrip().endswith(';')]
+        if not begins:
+            fail('no function {} in {}'.format(name, source.name))
+        for begin in begins:
+            end = next(index for index in range(begin, len(source.lines)) if source.lines[index].rstrip() == '}')
+            lines.update(range(begin + 1, end + 2))
+    return lines
+
+
 def print_report(sources, selected, results, known):
     print('{:<58}{:>8}{:>8}{:>8}{:>9}{:>9}{:>9}{:>8}{:>8}'.format('source', 'places', 'broken', 'same', 'counted', 'killed', 'timeout', 'known', 'open'))
     survivors = []
@@ -1108,6 +1153,7 @@ def main():
     parser.add_argument('--seed', type=int, default=1)
     parser.add_argument('--base')
     parser.add_argument('--lines')
+    parser.add_argument('--functions')
     parser.add_argument('--rules')
     parser.add_argument('--repeat')
     parser.add_argument('--list', action='store_true')
@@ -1154,6 +1200,9 @@ def main():
             if arguments.lines:
                 first, last = (int(value) for value in arguments.lines.split('-'))
                 mutations = [mutation for mutation in mutations if first <= mutation.line <= last and source is run.sources[0]]
+            if arguments.functions:
+                lines = get_function_lines(source, arguments.functions.split(',')) if source is run.sources[0] else ()
+                mutations = [mutation for mutation in mutations if mutation.line in lines]
             selected += mutations
         # A part of a random order is a sample, and the tests learn from all places of the source
         random.Random('{}{}'.format(arguments.seed, stem)).shuffle(selected)
@@ -1170,7 +1219,7 @@ def main():
         if arguments.report or arguments.stop.is_set():
             continue
         repeated = arguments.repeat.split(',') if arguments.repeat else []
-        pending = [mutation for mutation in selected if mutation.key not in results or results[mutation.key]['result'] in repeated or mutation.key in repeated]
+        pending = [mutation for mutation in selected if mutation.key not in results or results[mutation.key]['result'] in repeated and mutation.key not in known or mutation.key in repeated]
         if repeated:
             pending = [mutation for mutation in pending if mutation.key in results]
         if not pending:
