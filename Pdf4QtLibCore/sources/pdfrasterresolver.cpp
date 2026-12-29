@@ -31,7 +31,7 @@
 namespace pdf
 {
 
-bool PDFRasterResolver::resolve(std::vector<Edge>* edges, Qt::FillRule fillRule)
+bool PDFRasterResolver::resolve(std::vector<Edge>* edges, Qt::FillRule fillRule, size_t maximumCrossings)
 {
     // The order of numbers, which are not numbers, is not defined, the differences of the largest ones overflow, and an edge without a height
     // would never end
@@ -55,6 +55,7 @@ bool PDFRasterResolver::resolve(std::vector<Edge>* edges, Qt::FillRule fillRule)
 
     m_edges = edges;
     m_isEvenOdd = fillRule == Qt::OddEvenFill;
+    m_maximumCrossings = maximumCrossings;
     m_next = 0;
     m_crossingCount = 0;
     m_active.clear();
@@ -73,7 +74,7 @@ bool PDFRasterResolver::process()
     const std::vector<Edge>& edges = *m_edges;
     const size_t edgeCount = edges.size();
     const size_t maximumSteps = BASE_STEPS + STEPS_PER_EDGE * edgeCount;
-    const size_t maximumEdges = BASE_EDGES + EDGES_PER_EDGE * edgeCount;
+    const size_t maximumEdges = 2 * m_maximumCrossings;
     size_t stepCount = 0;
 
     double y = edgeCount > 0 ? edges.front().y1 : 0.0;
@@ -245,7 +246,6 @@ bool PDFRasterResolver::processCrossings(double top, double bottom)
 {
     // The first crossing is always between two neighbors. Each step exchanges two edges, whose order at the bottom is the opposite one, so the
     // number of the steps is the number of such pairs, whatever is the rounding.
-    const size_t maximumCrossings = BASE_CROSSINGS + CROSSINGS_PER_EDGE * m_edges->size();
     m_crossings.clear();
     for (size_t i = 0; i + 1 < m_active.size(); ++i)
     {
@@ -264,7 +264,7 @@ bool PDFRasterResolver::processCrossings(double top, double bottom)
             // Another edge is there already
             continue;
         }
-        if (++m_crossingCount > maximumCrossings)
+        if (++m_crossingCount > m_maximumCrossings)
         {
             return false;
         }

@@ -101,13 +101,11 @@ class PDFRasterResolver
 public:
     using Edge = PDFRasterEdge;
 
-    /// Limits of the crossings. Each of them cuts at most two edges.
+    /// Usual limit of the crossings. Each of them cuts at most two edges. The result has at most two edges for each allowed crossing (an edge
+    /// can be cut without a crossing too).
     static constexpr size_t BASE_CROSSINGS = size_t(1) << 14;
     static constexpr size_t CROSSINGS_PER_EDGE = 4;
-
-    /// Limits of the edges of the result (an edge can be cut without a crossing too)
-    static constexpr size_t BASE_EDGES = 2 * BASE_CROSSINGS;
-    static constexpr size_t EDGES_PER_EDGE = 2 * CROSSINGS_PER_EDGE;
+    static constexpr size_t getMaximumCrossings(size_t edgeCount) { return BASE_CROSSINGS + CROSSINGS_PER_EDGE * edgeCount; }
 
     /// Limits of the steps: an edge crossed by the line in a band
     static constexpr size_t BASE_STEPS = size_t(1) << 22;
@@ -119,7 +117,10 @@ public:
     /// Changes the edges to those of the boundary. The edges, which are not finite, are too large or have no height, are removed in any case.
     /// The outline can be open on the right side: what is missing there changes only the area behind it.
     /// \returns false, if it would be too much work, the edges are not changed then (only their order)
-    bool resolve(std::vector<Edge>* edges, Qt::FillRule fillRule);
+    bool resolve(std::vector<Edge>* edges, Qt::FillRule fillRule) { return resolve(edges, fillRule, getMaximumCrossings(edges->size())); }
+
+    /// The same with another limit of the crossings
+    bool resolve(std::vector<Edge>* edges, Qt::FillRule fillRule, size_t maximumCrossings);
 
     /// Number of the crossings found by the last call
     size_t getCrossingCount() const { return m_crossingCount; }
@@ -159,6 +160,7 @@ private:
 
     const std::vector<Edge>* m_edges = nullptr;
     bool m_isEvenOdd = false;
+    size_t m_maximumCrossings = 0;
     size_t m_next = 0;              ///< The next edge to be inserted
     size_t m_crossingCount = 0;
     std::vector<Active> m_active;   ///< From the left to the right

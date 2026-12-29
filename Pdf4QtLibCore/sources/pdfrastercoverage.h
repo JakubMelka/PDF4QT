@@ -94,12 +94,12 @@ private:
 ///    most the tolerance times the length of the curve in the pixel;
 ///  - the rounding: the areas are added in units of 2^-24 and a coverage closer than 2^-19 to 0 or 1 is exactly 0 or 1. The error is under
 ///    2^-18 for a pixel with less than 60 edges.
-///  - A cell with more than 16384 crossings (two in each pixel) and 4 more for each edge is not normalized. The coverage is then the area
-///    weighted by the winding numbers, limited to 1 (nonzero) or folded to 0 ... 1 (even-odd). It is exact in the pixels crossed by one
-///    edge; elsewhere it can be anything from 0 to 1, never outside of it.
+///  - A cell with more than 147456 crossings (18 in each pixel) and 4 more for each edge, or 16384 and 4 for each edge in a cell with over 2048 edges, is
+///    not normalized. Its coverage is the mean of up to 32 horizontal lines in each row, which are exact in their direction and use the fill rule. So
+///    a pixel, which is whole inside or outside, is right, and a horizontal edge moves a pixel by at most a half of the distance of the lines, 1/64.
+///    An outline without an index, which cannot be normalized, is always drawn by cells too.
 ///
 /// The sum of a row of normalized edges is from 0 to 2^24, so it always fits into 32 bits (the partial sums may wrap, which changes nothing).
-/// The sums of a cell, which is not normalized, can have any winding number and are added in 64 bits.
 ///
 /// The coverage depends only on the shape and on the pixel, never on the area, for which it is computed: the values are the same bits for
 /// every division of the page into tiles, for every order and for every part of the page.
@@ -115,6 +115,10 @@ public:
     public:
         Workspace();
         ~Workspace();
+
+        /// Returns the work of all the calls since the last one of this function, in units of about 10 ns, and begins again from zero. It is computed
+        /// from the numbers of the edges, crossings and lines, never from the time, so it is always the same for the same calls.
+        quint64 takeWork();
 
         Workspace(const Workspace&) = delete;
         Workspace& operator=(const Workspace&) = delete;
@@ -150,6 +154,9 @@ public:
 
     /// Was the outline normalized at its creation? A large one is normalized by cells, when it is drawn.
     bool isNormalized() const;
+
+    /// Work of the creation of the outline, in the units of Workspace::takeWork. The glyphs of a cache share it.
+    size_t getWork() const;
 
     /// Size of the outline in bytes. The glyphs of a cache share it.
     size_t getDataSize() const;

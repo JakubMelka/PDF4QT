@@ -719,37 +719,40 @@ void RasterCoverageTest::cellsAgainstWholeOutline()
 
 void RasterCoverageTest::crowdedCell()
 {
-    // A scribble of 700 lines in one cell has about 700 * 700 / 6 crossings, far over the limit. A square on its right side is crossed by nothing
-    // and stays exact. It is there 301 times: the winding number does not fit into the 32 bits of a row.
-    std::mt19937 generator(8);
-    std::uniform_real_distribution<double> positionX(1.0, 90.0);
-    std::uniform_real_distribution<double> positionY(1.0, 60.0);
-    std::vector<Polygon> polygons(1);
-    for (int i = 0; i < 700; ++i)
+    // Scribbles with many crossings in one cell. The first one is exact: about 100000 crossings. The second one has too many edges for it, over 2048, so
+    // it is computed from horizontal lines. The squares on the right side are crossed by nothing and they are exact in both. They are there 301 and 303
+    // times: the winding numbers are far over the range of 32 bits of a row.
+    for (const int count : { 700, 2500 })
     {
-        polygons[0].emplace_back(positionX(generator), positionY(generator));
-    }
-    polygons.insert(polygons.end(), 301, Helper::createRectangle(100.5, 10.0, 110.0, 20.0));
-    polygons.insert(polygons.end(), 303, Helper::createRectangle(100.5, 30.0, 110.0, 40.0));
-
-    const QRect page(0, 0, 200, 100);
-    for (const Qt::FillRule fillRule : { Qt::WindingFill, Qt::OddEvenFill })
-    {
-        const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry(polygons, fillRule), QTransform(), page, false);
-        QVERIFY(!shape.isNormalized());
-        const RasterCoverageImage image = Helper::render(shape, page);
-        for (const float value : image.values)
+        std::mt19937 generator(8);
+        std::uniform_real_distribution<double> positionX(1.0, 90.0);
+        std::uniform_real_distribution<double> positionY(1.0, 60.0);
+        std::vector<Polygon> polygons(1);
+        for (int i = 0; i < count; ++i)
         {
-            QVERIFY(value >= 0.0f && value <= 1.0f);
+            polygons[0].emplace_back(positionX(generator), positionY(generator));
         }
-        QCOMPARE(image.get(105, 15), 1.0f);
-        QCOMPARE(image.get(95, 15), 0.0f);
-        QCOMPARE(image.get(112, 15), 0.0f);
-        QCOMPARE(image.get(0, 0), 0.0f);
-        // 301 and 303 halves: limited to 1 by the nonzero rule, 150.5 = 2 * 75 + 0.5 and 151.5 = 2 * 76 - 0.5 are folded to 0.5 by the even-odd one
-        QVERIFY(std::abs(image.get(100, 35) - (fillRule == Qt::WindingFill ? 1.0 : 0.5)) < Helper::ROUNDING);
-        QVERIFY(std::abs(image.get(100, 15) - (fillRule == Qt::WindingFill ? 1.0 : 0.5)) < Helper::ROUNDING);
-        QVERIFY(Helper::isIndependentOfDivision(shape, page, generator));
+        polygons.insert(polygons.end(), 301, Helper::createRectangle(100.5, 10.0, 110.0, 20.0));
+        polygons.insert(polygons.end(), 303, Helper::createRectangle(100.5, 30.0, 110.0, 40.0));
+
+        const QRect page(0, 0, 200, 100);
+        for (const Qt::FillRule fillRule : { Qt::WindingFill, Qt::OddEvenFill })
+        {
+            const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry(polygons, fillRule), QTransform(), page, false);
+            QVERIFY(!shape.isNormalized());
+            const RasterCoverageImage image = Helper::render(shape, page);
+            for (const float value : image.values)
+            {
+                QVERIFY(value >= 0.0f && value <= 1.0f);
+            }
+            QCOMPARE(image.get(105, 15), 1.0f);
+            QCOMPARE(image.get(95, 15), 0.0f);
+            QCOMPARE(image.get(112, 15), 0.0f);
+            QCOMPARE(image.get(0, 0), 0.0f);
+            QVERIFY(std::abs(image.get(100, 15) - 0.5) < Helper::ROUNDING);
+            QVERIFY(std::abs(image.get(100, 35) - 0.5) < Helper::ROUNDING);
+            QVERIFY(Helper::isIndependentOfDivision(shape, page, generator));
+        }
     }
 }
 
