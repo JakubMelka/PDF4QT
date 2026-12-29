@@ -46,7 +46,9 @@ namespace pdf
 {
 
 class PDFGraphicsKernelMemory;
+class PDFOperationControl;
 class PDFTileRenderer;
+struct PDFRasterDrawListSettings;
 
 // The planes of the new renderer (roadmap/transparency-renderer-speed.md, chapter 3): every plane of a color has tints, that is
 // also the complements of the components of a gray and an RGB space, multiplied by the alpha. So "nothing is painted" is
@@ -131,6 +133,7 @@ public:
         float* const* colors = nullptr;     ///< Tints of the components (not multiplied by the alpha), nullptr for those that are not in getComponents
         float* shape = nullptr;             ///< Object shape, also /Mask of an image (PDFRasterImage::isExplicitMask); nullptr, if hasShape is false
         float* opacity = nullptr;           ///< /SMask of an image, it takes part as the soft mask does (AIS); nullptr, if hasOpacity is false
+        float* alpha = nullptr;             ///< Object alpha, 0 to the shape: a tiling pattern is a group (11.6.7). It is never shape, whatever AIS is; nullptr, if hasAlpha is false.
     };
 
     PDFRasterSource() = default;
@@ -144,8 +147,14 @@ public:
     /// Is there a pixel with the shape under 1?
     virtual bool hasShape() const = 0;
 
-    /// Is there a pixel with the opacity under 1?
+    /// Is there a pixel whose value of /SMask is under 1?
     virtual bool hasOpacity() const = 0;
+
+    /// Is there a pixel whose object alpha is under its shape?
+    virtual bool hasAlpha() const = 0;
+
+    /// Working memory of \p getRows in bytes, taken from PDFTileRenderer::getMemory
+    virtual qint64 getMemorySize(int tileSize) const { Q_UNUSED(tileSize); return 0; }
 
     /// Fills the rows. The values have to depend only on the pixel, not on the area.
     virtual void getRows(const Rows& rows, PDFTileRenderer& renderer) const = 0;
@@ -160,6 +169,9 @@ public:
     PDFRasterMask(const PDFRasterMask&) = delete;
     PDFRasterMask& operator=(const PDFRasterMask&) = delete;
 
+    /// Working memory of \p getValues in bytes, taken from PDFTileRenderer::getMemory
+    virtual qint64 getMemorySize(int tileSize) const { Q_UNUSED(tileSize); return 0; }
+
     /// Computes the mask of the pixels of the plane. It is called once for a tile. The values have to depend only on the pixel.
     virtual PDFRasterFill getValues(const PDFRasterPlane& plane, PDFTileRenderer& renderer) const = 0;
 };
@@ -173,9 +185,17 @@ public:
         const PDFRasterScene* scene = nullptr;
         const PDFRasterItem* item = nullptr;
         bool isStroke = false;                      ///< The source of \p strokePaint of the item, else of \p fill or of the image
-        QTransform toDevice;                        ///< From the page to the device
         PDFColorSpacePointer colorSpace;            ///< Blending space of the group with the item
-        PDFCMSPointer cms;
+        const PDFRasterDrawListSettings* settings = nullptr;    ///< Of the draw list: the matrix, the size, the color management, ...
+        std::shared_ptr<const PDFRasterClips> clips;            ///< Prepared clips of the scene, also for the lists of masks and cells
+    };
+
+    struct MaskRequest
+    {
+        const PDFRasterScene* scene = nullptr;
+        int softMask = -1;
+        const PDFRasterDrawListSettings* settings = nullptr;
+        std::shared_ptr<const PDFRasterClips> clips;
     };
 
     PDFRasterSourceFactory() = default;
@@ -187,7 +207,7 @@ public:
     virtual std::shared_ptr<const PDFRasterSource> createSource(const Request& request) const = 0;
 
     /// Creates a soft mask of the scene; nullptr, if it is not implemented
-    virtual std::shared_ptr<const PDFRasterMask> createMask(const PDFRasterScene& scene, int softMask, const QTransform& toDevice, const PDFCMSPointer& cms) const = 0;
+    virtual std::shared_ptr<const PDFRasterMask> createMask(const MaskRequest& request) const = 0;
 };
 
 /// One color of an object
@@ -274,7 +294,9 @@ struct PDFRasterDrawListSettings
     RenderingIntent pageIntent = RenderingIntent::RelativeColorimetric; ///< For the conversion of the page group
     Shortcuts shortcuts = AllShortcuts;
     const PDFRasterSourceFactory* sourceFactory = nullptr;  ///< Used only during the creation
+    const PDFOperationControl* operationControl = nullptr;  ///< Used only during the creation; a canceled list is not valid
     int maximumDepth = 64;                                  ///< Nesting of groups
+    int maximumSpaceCount = 256;                            ///< Different blending spaces; the next groups have the space of their parent
     int maximumElementCount = 5000000;
     qint64 maximumMemory = qint64(512) * 1024 * 1024;       ///< Memory for the buffers of one thread
 };
@@ -304,7 +326,7 @@ public:
     PDFRasterDrawList(const PDFRasterDrawList&) = delete;
     PDFRasterDrawList& operator=(const PDFRasterDrawList&) = delete;
 
-    /// Can it be drawn? If not, the reason is in the errors.
+    /// Can it be drawn? If not, the reason is in the errors, or the preparation was canceled.
     bool isValid() const { return m_isValid; }
 
     const QList<PDFRenderError>& getErrors() const { return m_errors; }
@@ -378,7 +400,7 @@ private:
     std::vector<PDFColorSpacePointer> m_spaces;
     std::vector<int> m_spaceComponentCounts;
     std::vector<std::shared_ptr<const PDFRasterColorConversion>> m_conversions;
-    std::unique_ptr<const PDFRasterClips> m_clips;
+    std::shared_ptr<const PDFRasterClips> m_clips;
 
     /// Beginnings of the bins in m_binItems, one more than the tiles of the group
     std::vector<int> m_binOffsets;

@@ -59,6 +59,7 @@ RasterTestTileDrawer::Page RasterTestTileDrawer::createPage(const pdf::PDFDocume
     const bool isShared = options.colorManagement == RasterTestDrawOptions::ColorManagement::LittleCms && document.getCatalog()->getOutputIntents().empty();
     settings.cms = isShared ? cms : createColorManagement(document, options.colorManagement);
     settings.shortcuts = m_shortcuts;
+    settings.pageIntent = m_pageIntent;
 
     static const char* const DEVICE_NAMES[] = { "DeviceGray", "DeviceRGB", "DeviceCMYK" };
     settings.pageColorSpace = pdf::PDFAbstractColorSpace::createDeviceColorSpaceByName(nullptr, &document, &iccProfileCache, DEVICE_NAMES[int(options.pageSpace.model)]);

@@ -328,6 +328,16 @@ void CompositorTest::shortcuts_data()
     QTest::newRow("B") << both.withAlpha(0.5).withMode(Mode::Screen) << 1 << 1;
     QTest::newRow("B, overprint, Normal") << overprint << 1 << 1;
     QTest::newRow("B, overprint, AIS") << overprint.withAlpha(0.5, true) << 2 << 3;
+    const Node overprintOpaque = both.withOverprint();
+    Node fillOpacity = overprint.withSource(true, true, true);
+    fillOpacity.isStrokeSource = false;
+    QTest::newRow("B, overprint, opacity of the source") << overprint.withSource(false, true) << 2 << 3;
+    QTest::newRow("B, overprint, alpha 1, opacity of the source") << overprintOpaque.withSource(false, true) << 1 << 2;
+    QTest::newRow("B, overprint, alpha of the source") << overprint.withSource(false, false, true) << 2 << 3;
+    QTest::newRow("B, overprint, alpha 1, alpha of the source") << overprintOpaque.withSource(false, false, true) << 1 << 2;
+    QTest::newRow("B, overprint, shape of the source") << overprint.withSource(true, false) << 1 << 1;
+    QTest::newRow("B, overprint, opacity of the source of the fill") << fillOpacity << 1 << 1;
+    QTest::newRow("B, no overprint, opacity of the source") << both.withAlpha(0.5).withSource(false, true, true) << 1 << 1;
     QTest::newRow("B, overprint of the fill, Screen") << fillOverprint << 1 << 1;
     QTest::newRow("B, overprint, other alphas, Screen") << otherAlphas << 1 << 1;
     QTest::newRow("B, only the stroke is in the picture") << Node::fillStroke(QRectF(-4, 0, 3, 6), 4.0, red(), blue()).withAlpha(0.5).withMode(Mode::Screen).withClip(QRectF(0, 0, 0.5, 6)) << 1 << 1;
@@ -345,6 +355,8 @@ void CompositorTest::shortcuts_data()
     QTest::newRow("knockout, mask") << Node::group(false, true, { opaque1, opaque2.withMask() }) << 2 << 3;
     QTest::newRow("knockout, mask by AIS") << Node::group(false, true, { opaque1, opaque2.withAlpha(1.0, true).withMask() }) << 1 << 2;
     QTest::newRow("knockout, opacity of the source") << Node::group(false, true, { opaque1, opaque2.withSource(true, true) }) << 2 << 3;
+    QTest::newRow("knockout, opacity of the source by AIS") << Node::group(false, true, { opaque1, opaque2.withAlpha(0.5, true).withSource(false, true) }) << 1 << 2;
+    QTest::newRow("knockout, alpha of the source with AIS") << Node::group(false, true, { opaque1, opaque2.withAlpha(0.5, true).withSource(false, false, true) }) << 2 << 3;
     QTest::newRow("knockout, shape of the source") << Node::group(false, true, { opaque1, opaque2.withSource(true, false) }) << 1 << 2;
     QTest::newRow("mask of the group") << Node::group(false, false, { half1, half2 }).withMask() << 2 << 3;
     QTest::newRow("knockout, alphas") << Node::group(false, true, { half1, half2 }) << 2 << 3;
@@ -377,6 +389,7 @@ void CompositorTest::shortcuts_data()
     QTest::newRow("single, mask of the element, one AIS") << Node::group(true, false, { opaque1.withMask() }).withAlpha(0.5, true) << 2 << 2;
     QTest::newRow("single, mask of the group, one AIS") << Node::group(true, false, { half1 }).withAlpha(1.0, true).withMask() << 2 << 2;
     QTest::newRow("single, opacity of the source, one AIS") << Node::group(true, false, { opaque1.withSource(false, true) }).withAlpha(0.5, true) << 2 << 2;
+    QTest::newRow("single, alpha of the source, one AIS") << Node::group(true, false, { opaque1.withSource(true, false, true) }).withAlpha(0.5, true) << 1 << 1;
     QTest::newRow("single, source, one AIS") << Node::group(true, false, { opaque1.withSource(true, false) }).withAlpha(0.5, true) << 1 << 1;
     QTest::newRow("single, group") << Node::group(true, false, { Node::group(false, false, { opaque1, multiply }).withAlpha(0.5) }).withAlpha(0.5).withMode(Mode::Screen) << 2 << 3;
 }

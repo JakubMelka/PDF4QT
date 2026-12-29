@@ -191,11 +191,14 @@ bool PDFTileRenderer::drawTile(int tile)
     page.group = &m_drawList.getGroup(0);
     page.region = getRegion(m_tileRect);
     page.region.count = m_rowLength;
+    m_drawList.addTileElements(0, m_tile, m_elements);
     drawElements(page, 0);
+    const bool isEmpty = page.isEmpty;
+    initialize(page);
 
     // The rows of the elements begin and end at a multiple of 16, so they can reach over the sides of the visible box
     const QRect visibleArea = m_tileRect.intersected(page.group->bounds);
-    if (!page.isEmpty && visibleArea.width() < m_tileRect.width())
+    if (!isEmpty && visibleArea.width() < m_tileRect.width())
     {
         const auto clearSides = [this, &visibleArea](float* plane)
         {
@@ -225,7 +228,7 @@ bool PDFTileRenderer::drawTile(int tile)
     }
     result.colors = colors.data();
     result.alpha = page.alpha;
-    result.isEmpty = page.isEmpty;
+    result.isEmpty = isEmpty;
     result.memory = m_memory.get();
     m_sink.addTile(result);
 
@@ -237,7 +240,22 @@ bool PDFTileRenderer::drawTile(int tile)
 //  Groups
 // ---------------------------------------------------------------------------------------------------------------------
 
-void PDFTileRenderer::drawElements(Buffers& buffers, int groupIndex)
+void PDFTileRenderer::initialize(Buffers& buffers) const
+{
+    if (!buffers.isEmpty)
+    {
+        return;
+    }
+
+    buffers.isEmpty = false;
+    clearRegion(buffers.alpha, buffers.region);
+    if (buffers.shape)
+    {
+        clearRegion(buffers.shape, buffers.region);
+    }
+}
+
+void PDFTileRenderer::drawElements(Buffers& buffers, size_t first)
 {
     // All planes are taken now, because the planes of the children lie behind them. They cost nothing until they are painted.
     const PDFRasterDrawGroup& group = *buffers.group;
@@ -246,17 +264,9 @@ void PDFTileRenderer::drawElements(Buffers& buffers, int groupIndex)
         buffers.colors[i] = (group.components & PDFRasterComponents::getMask(int(i))) ? takePlane() : nullptr;
     }
     buffers.alpha = takePlane();
-    clearRegion(buffers.alpha, buffers.region);
-    if (group.isShapeUsed)
-    {
-        buffers.shape = takePlane();
-        clearRegion(buffers.shape, buffers.region);
-    }
+    buffers.shape = group.isShapeUsed ? takePlane() : nullptr;
 
-    const size_t first = m_elements.size();
-    m_drawList.addTileElements(groupIndex, m_tile, m_elements);
     const size_t last = m_elements.size();
-    buffers.isEmpty = first == last;
     for (size_t i = getFirstVisible(buffers, first, last); i < last; ++i)
     {
         const PDFRasterDrawElement& element = m_drawList.getElement(m_elements[i]);
@@ -302,7 +312,7 @@ size_t PDFTileRenderer::getFirstVisible(const Buffers& buffers, size_t first, si
     return first;
 }
 
-void PDFTileRenderer::createBackdrop(const Buffers& parent, Buffers& buffers)
+void PDFTileRenderer::createBackdrop(Buffers& parent, Buffers& buffers)
 {
     // Pb and ab of the element of the parent: P0, a0 in a knockout group, else G + (1 - a) * P0 and the union of a0 and a.
     // Without an own backdrop of the parent they are its planes, which do not change until the child is finished.
@@ -313,6 +323,7 @@ void PDFTileRenderer::createBackdrop(const Buffers& parent, Buffers& buffers)
         return;
     }
 
+    initialize(parent);
     if (!parent.backdropAlpha)
     {
         for (size_t i = 0; i < parent.colors.size(); ++i)
@@ -364,16 +375,25 @@ void PDFTileRenderer::drawGroup(Buffers& parent, const PDFRasterDrawElement& ele
         return;
     }
 
+    // A group can be large and have nothing in most of the tiles. Its alpha and shape are zero there, so by the formulas nothing changes,
+    // also in a knockout group.
+    const size_t first = m_elements.size();
+    m_drawList.addTileElements(element.group, m_tile, m_elements);
+    if (m_elements.size() == first)
+    {
+        return;
+    }
+
     const PDFGraphicsKernelMemory::Mark mark = m_memory->getMark();
     if (buffers.group->isBackdropUsed)
     {
         createBackdrop(parent, buffers);
     }
-    drawElements(buffers, element.group);
+    drawElements(buffers, first);
 
     const Region& region = buffers.region;
     ObjectMasks masks;
-    if (getMasks(element, masks))
+    if (!buffers.isEmpty && getMasks(element, masks))
     {
         // The color of the group times its alpha is painted by Normal as it is. Otherwise its color is needed.
         const bool isPremultiplied = buffers.group->conversion < 0 && element.blendMode == BlendMode::Normal;
@@ -545,6 +565,7 @@ PDFTileRenderer::SourcePlanes PDFTileRenderer::getSourcePlanes(const Buffers& bu
     }
     result.shape = source.hasShape() ? takePlane() : nullptr;
     result.opacity = source.hasOpacity() ? takePlane() : nullptr;
+    result.alpha = source.hasAlpha() ? takePlane() : nullptr;
 
     PDFRasterSource::Rows rows;
     rows.area = region.area;
@@ -552,6 +573,7 @@ PDFTileRenderer::SourcePlanes PDFTileRenderer::getSourcePlanes(const Buffers& bu
     rows.colors = targets.data();
     rows.shape = result.shape ? result.shape + region.offset : nullptr;
     rows.opacity = result.opacity ? result.opacity + region.offset : nullptr;
+    rows.alpha = result.alpha ? result.alpha + region.offset : nullptr;
     source.getRows(rows, *this);
     return result;
 }
@@ -592,32 +614,49 @@ void PDFTileRenderer::drawObject(Buffers& buffers, const PDFRasterDrawElement& e
     m_memory->release(mark);
 }
 
+const float* PDFTileRenderer::applyOpacity(float* target, const float* coverage, const float* factors, const SourcePlanes& source, const ObjectMasks& masks, qsizetype offset, int count) const
+{
+    if (source.paint->alpha == 1.0f && !factors && !masks.mask && !source.opacity)
+    {
+        return coverage;
+    }
+
+    m_kernel.scale(target, coverage, source.paint->alpha, count);
+    for (const float* plane : { factors, masks.mask, static_cast<const float*>(source.opacity) })
+    {
+        if (plane)
+        {
+            m_kernel.multiplyBy(target, plane + offset, count);
+        }
+    }
+    return target;
+}
+
 PDFTileRenderer::ShapeAlpha PDFTileRenderer::getShapeAlpha(float* shapeTarget, float* alphaTarget, const float* coverage, const PDFRasterDrawElement& element, const SourcePlanes& source, const ObjectMasks& masks, qsizetype offset, int count) const
 {
-    const float* shape = coverage;
-    if (source.shape)
+    ShapeAlpha result;
+    result.shape = coverage;
+    if (element.isAlphaShape)
+    {
+        // The constant alpha and the mask are a part of the shape
+        result.shape = applyOpacity(shapeTarget, coverage, source.shape, source, masks, offset, count);
+    }
+    else if (source.shape)
     {
         m_kernel.multiply(shapeTarget, coverage, source.shape + offset, count);
-        shape = shapeTarget;
+        result.shape = shapeTarget;
     }
 
-    const float* alpha = shape;
-    if (source.paint->alpha != 1.0f || masks.mask || source.opacity)
+    if (source.alpha)
     {
-        m_kernel.scale(alphaTarget, shape, source.paint->alpha, count);
-        alpha = alphaTarget;
+        // The object alpha of a pattern is not a part of the shape, whatever AIS is
+        result.alpha = applyOpacity(alphaTarget, coverage, source.alpha, source, masks, offset, count);
     }
-    if (masks.mask)
+    else
     {
-        m_kernel.multiplyBy(alphaTarget, masks.mask + offset, count);
+        result.alpha = element.isAlphaShape ? result.shape : applyOpacity(alphaTarget, result.shape, nullptr, source, masks, offset, count);
     }
-    if (source.opacity)
-    {
-        m_kernel.multiplyBy(alphaTarget, source.opacity + offset, count);
-    }
-
-    // With AIS the constant alpha and the mask are a part of the shape
-    return ShapeAlpha{ element.isAlphaShape ? alpha : shape, alpha };
+    return result;
 }
 
 const float* PDFTileRenderer::applyClips(float* target, const float* source, const ObjectMasks& masks, qsizetype offset, int count) const
@@ -839,6 +878,7 @@ void PDFTileRenderer::accumulateRow(Buffers& buffers, int component, const float
 
 void PDFTileRenderer::compositeRow(Buffers& buffers, BlendMode blendMode, const float* shape, const float* alpha, const Layer* layers, int layerCount, qsizetype offset, int count)
 {
+    initialize(buffers);
     const float* keep = buffers.group->isKnockout ? shape : alpha;
     if (blendMode != BlendMode::Normal)
     {

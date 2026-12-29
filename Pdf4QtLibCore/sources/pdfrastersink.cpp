@@ -49,7 +49,7 @@ PDFRasterImageSink::PDFRasterImageSink(const PDFRasterDrawList& drawList, Depth 
         m_bits = m_image.bits();
         m_bytesPerLine = m_image.bytesPerLine();
 
-        // The paper is rounded as the tiles are, they are not drawn where nothing is painted
+        // The paper is computed as in the tiles, by its complement, because the tiles with nothing painted are not drawn
         constexpr int COUNT = 16;
         PDFGraphicsKernelMemory memory;
         memory.allocate(8 * COUNT * sizeof(float));
@@ -57,7 +57,9 @@ PDFRasterImageSink::PDFRasterImageSink(const PDFRasterDrawList& drawList, Depth 
         for (size_t i = 0; i < rows.size(); ++i)
         {
             rows[i] = memory.takeFloats(COUNT);
-            PDFGraphicsKernelAccess::get().fill(rows[i], i < 3 ? (m_paper ? (*m_paper)[i] : 1.0f) : (m_paper ? 1.0f : 0.0f), COUNT);
+            const float tint = i < 3 && m_paper ? 1.0f - (*m_paper)[i] : 0.0f;
+            const float alpha = m_paper ? 1.0f : 0.0f;
+            PDFGraphicsKernelAccess::get().fill(rows[i], i < 3 ? 1.0f - tint : alpha, COUNT);
         }
         unsigned short* pixels = memory.takeShorts(4 * COUNT);
         packPixels(pixels, rows[0], rows[1], rows[2], rows[3], COUNT);
