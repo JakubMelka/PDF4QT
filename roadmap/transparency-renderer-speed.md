@@ -653,7 +653,7 @@ Each step ends with passing tests. The old renderer stays in use until step 10.
 | 7 | Images with all their masks, shadings | All content is drawn |
 | 8 | Color spaces of groups, spot inks, overprint, sinks | *Output Preview* and *Ink Coverage* can be compared |
 | 9 | Threads, parts of a page, budget, cancellation, classes of pages and tiles | The final speed and memory |
-| 10 | Switch *Output Preview*, *Ink Coverage*, *Edit Content* and PdfTool `ink-coverage`; remove `PDFTransparencyRenderer`; update [arch/](../arch/README.md), the list of modules in [CLAUDE.md](../CLAUDE.md) and [NOTES.txt](../NOTES.txt) | One renderer for the tools |
+| 10 | Switch *Output Preview*, *Ink Coverage*, *Edit Content* and PdfTool `ink-coverage`, with the [corrections of the two print tools](#step-10-corrections-of-output-preview-and-ink-coverage); remove `PDFTransparencyRenderer`; update [arch/](../arch/README.md), the list of modules in [CLAUDE.md](../CLAUDE.md) and [NOTES.txt](../NOTES.txt) | One renderer for the tools |
 | 11 | Test of pages and two passes: first export and thumbnails, then the page view and printing | Correct transparency everywhere, simple pages as fast as today |
 
 ### Step 0: Defects in the shared code
@@ -676,6 +676,18 @@ Independent small fixes, each with its own test that fails before it. The number
 - The other uses of `intersected` and `subtracted` on paths. The two editor classes named here before were removed with the old applications, the background of the function-based shading in `pdfpattern.cpp` is done. `pdfcontentpathoperations.cpp` and `pdfcontenttype3outline.cpp` stay: they are operations of the user, not drawing.
 
 The other defects belong to the old renderer and are not fixed there. The new one must not have them. The crash of 41 is only in the old renderer and disappears with it; until then it is item 123 of [SECURITY_TODO.md](SECURITY_TODO.md).
+
+### Step 10: Corrections of Output Preview and Ink Coverage
+
+Found by reading the code on 2026-12-29, approved by the owner on the same day. They belong to the switch of the two tools, because each of them concerns the places that the switch rewrites anyway (`PDFOutputPreviewAnalyzer`, `PDFDocumentToolInkCoverage` and their user interfaces).
+
+1. **The peak and the area over the limit only inside of the trim box.** Today `renderPage` takes them from the whole media box. The registration marks beside the page are painted by `/All`, so every file with them has a peak of 400 % or more, however correct its content is. Use the same box as the ratios: the trim box, else the crop box. The areas of the single inks in mm² stay of the whole page. Test: a page with a mark of `/All` outside of the trim box.
+2. **The peak of an area, not of one pixel.** One point of a picture decides today. Take the highest mean over a small area, given in mm², so that it does not depend on the resolution. Decide its size before the work and state it in the help. The values under the pointer stay those of the pixel. Test: one pixel of 400 % on a page of 200 % does not change the peak, an area larger than the limit does.
+3. **Zoom of the preview.** The picture has 1920 pixels on its longer side, about 164 dpi for A4, and always fits the window. A stem or a line thinner than a pixel never reaches the limit of the rich black (95 %), so the warning fails for small text, where it matters most. Draw the visible tiles at the resolution of the zoom. The values of the page (areas, peak) are measured at a fixed resolution and do not change with the zoom. Test: a line of black and cyan thinner than a pixel of the fitted page is marked after zooming in.
+4. **The profile of the inks is shown.** All ink values of RGB content depend on the CMYK profile, but neither tool names it. Show the name in the right panel of both and in the exports: the output intent of the document or the profile of *Color management*. Without a CMYK profile show a warning that the values come from the simplified formula of ISO 32000-2, 10.4.2.5.
+5. **Two more columns of *Ink Coverage*:** the sum of the inks and the peak of each page, in the table, in all exports and in PdfTool `ink-coverage`. The data have them already (`coverage`, `maximumCoverage`), only `createTables` and the table of the user interface leave them out.
+
+Update the help pages of both tools and the texts for the assistants with them.
 
 ### If the release cannot wait
 
