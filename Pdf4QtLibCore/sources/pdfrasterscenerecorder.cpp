@@ -156,15 +156,15 @@ public:
         return renderingIntent == RenderingIntent::Auto || renderingIntent == RenderingIntent::Unknown ? RenderingIntent::RelativeColorimetric : renderingIntent;
     }
 
+    /// Largest component of a color. It is far out of the range of every color space, so a larger one has the same color.
+    static constexpr PDFColorComponent MAXIMUM_COLOR_COMPONENT = 1.0e6f;
+
     static PDFColor getColor(const PDFColor& color)
     {
         PDFColor result = color;
         for (size_t i = 0; i < result.size(); ++i)
         {
-            if (!std::isfinite(result[i]))
-            {
-                result[i] = 0.0f;
-            }
+            result[i] = qBound(-MAXIMUM_COLOR_COMPONENT, result[i], MAXIMUM_COLOR_COMPONENT);
         }
         return result;
     }
@@ -577,18 +577,17 @@ PDFRasterStroke PDFRasterSceneRecorder::createStroke(bool isFilledToo) const
     stroke.miterLimit = std::isfinite(state.getMitterLimit()) ? state.getMitterLimit() : stroke.miterLimit;
     stroke.isFilledToo = isFilledToo;
 
-    // A pattern with a wrong number, or with zeros only (ISO 32000-2, 8.4.3.6), is no pattern
-    const PDFLineDashPattern& dash = state.getLineDashPattern();
+    // A negative length is zero, as in PDFDeviceGeometry. A pattern of zeros only (ISO 32000-2, 8.4.3.6) or a too long one is no pattern.
+    std::vector<PDFReal> dashArray = state.getLineDashPattern().getDashArray();
     PDFReal length = 0.0;
-    bool isDashValid = std::isfinite(dash.getDashOffset());
-    for (const PDFReal value : dash.getDashArray())
+    for (PDFReal& value : dashArray)
     {
+        value = qMax(value, PDFReal(0.0));
         length += value;
-        isDashValid = isDashValid && value >= 0.0;
     }
-    if (isDashValid && length > 0.0 && std::isfinite(length))
+    if (length > 0.0 && std::isfinite(length + state.getLineDashPattern().getDashOffset()))
     {
-        stroke.dash = dash;
+        stroke.dash = PDFLineDashPattern(dashArray, state.getLineDashPattern().getDashOffset());
     }
     return stroke;
 }

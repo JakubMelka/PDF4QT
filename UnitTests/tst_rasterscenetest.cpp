@@ -781,6 +781,8 @@ private slots:
     void formsAndGroups();
     void clips();
     void textObjects();
+    void glyphRuns_data();
+    void glyphRuns();
     void textClips();
     void unbalancedTextObjects();
     void type3Glyphs();
@@ -797,11 +799,16 @@ private slots:
     void images();
     void masksOfImages();
     void optionalContent();
+    void directObjects();
+    void invalidPaints();
+    void extremeColors();
     void singularMatrix();
     void hugeNumbers();
     void limits_data();
     void limits();
     void depth();
+    void depthOfCellsAndMasks();
+    void nestedPatterns();
     void depthOfSharedObjects();
     void cancellation();
     void appearanceStreams();
@@ -930,7 +937,7 @@ void RasterSceneTest::paths()
     page.add("q 2 0 0 3 10 20 cm 1 0 0 rg 0 1 0 0 K 5 w 1 J 2 j 4 M [3 2] 1 d 0 0 m 10 0 l 10 10 l h 20 20 m 20 30 30 30 30 20 c B* Q ");
     // The second subpath returns to its beginning without h, the third one is a single point
     page.add("0 0 m 10 0 l 0 0 l 5 5 m 5 5 l 7 7 m S ");
-    page.add("0 0 m 9 0 l 9 9 l f");
+    page.add("0 0 m 9 0 l 9 9 l f 0 0 m 0 9 9 9 0 0 c h S");
     const PDFDocument document = page.build();
     const RecordedScene recorded = RecordedScene::record(document);
     QVERIFY2(recorded.errors.isEmpty(), qPrintable(recorded.errors.join("; ")));
@@ -939,7 +946,7 @@ void RasterSceneTest::paths()
 
     const PDFRasterGroup& group = recorded.scene->groups.front();
     QVERIFY(group.kind == PDFRasterGroup::Kind::Page && group.isolated && !group.knockout && !group.colorSpace);
-    QCOMPARE(group.items.size(), size_t(3));
+    QCOMPARE(group.items.size(), size_t(4));
 
     using Element = PDFRasterGeometry::Element;
     const PDFRasterItem& first = recorded.getItem(0, 0);
@@ -973,16 +980,23 @@ void RasterSceneTest::paths()
     QCOMPARE(describe(third.fill), QString("Gray 0"));
     QCOMPARE(describe(third.strokePaint), QString("none"));
     QVERIFY(third.path->fillRule == Qt::WindingFill);
+
+    // A curve, which ends at the beginning, is joined there by h
+    QVERIFY(recorded.getItem(0, 3).path->elements == std::vector<Element>({ Element::Move, Element::Cubic, Element::Close }));
 }
 
 void RasterSceneTest::strokeParameters()
 {
     // A dash array of zeros is no dash (8.4.3.6), a phase is kept in the units of the user space
     RasterTestPage page;
-    page.add("[0 0] 0 d 0 0 m 9 0 l S [0 4] 3 d 0 0 m 9 0 l S [1 2 3] 0 d 0 0 m 9 0 l S 0 w 0 0 m 9 0 l S");
+    page.add("[0 0] 0 d 0 0 m 9 0 l S [0 4] 3 d 0 0 m 9 0 l S [1 2 3] 0 d 0 0 m 9 0 l S 0 w 0 0 m 9 0 l S [-3 5] 0 d 0 0 m 9 0 l S ");
+    const QByteArray large = "1" + QByteArray(308, '0');
+    page.add("[" + large + " " + large + "] 0 d 0 0 m 9 0 l S");
     const PDFDocument document = page.build();
     const RecordedScene recorded = RecordedScene::record(document);
-    QCOMPARE(recorded.scene->items.size(), size_t(4));
+    QCOMPARE(recorded.scene->items.size(), size_t(6));
+    QVERIFY(recorded.getItem(0, 4).stroke.dash == PDFLineDashPattern({ 0.0, 5.0 }, 0.0));
+    QVERIFY(recorded.getItem(0, 5).stroke.dash.isSolid());     // The length of the pattern overflows
     QVERIFY(recorded.getItem(0, 0).stroke.dash.isSolid());
     QVERIFY(recorded.getItem(0, 1).stroke.dash == PDFLineDashPattern({ 0.0, 4.0 }, 3.0));
     QVERIFY(recorded.getItem(0, 2).stroke.dash.getDashArray() == std::vector<PDFReal>({ 1.0, 2.0, 3.0, 1.0, 2.0, 3.0 }));
@@ -1200,16 +1214,141 @@ void RasterSceneTest::textObjects()
     QVERIFY(both.stroke.isFilledToo);
 }
 
+void RasterSceneTest::glyphRuns_data()
+{
+    QTest::addColumn<QByteArray>("before");
+    QTest::addColumn<QByteArray>("between");
+    QTest::addColumn<bool>("isOneRun");
+
+    const QByteArray stroke = "2 Tr 0 1 0 RG 3 w [2 1] 0 d ";
+    QTest::newRow("nothing") << QByteArray() << QByteArray() << true;
+    QTest::newRow("position") << stroke << QByteArray("5 5 Td 2 Tc 3 Tw 50 Tz 4 Ts 7 TL T* 1 0 0 1 9 9 Tm") << true;
+    // The value is the same again
+    QTest::newRow("same state") << stroke << QByteArray("5 w 3 w 1 g 0 g [] 0 d [2 1] 0 d /ALPHA gs /OPAQUE gs") << true;
+    QTest::newRow("line of a filled text") << QByteArray() << QByteArray("5 w 1 J 1 j 3 M [3] 0 d 1 0 0 RG") << true;
+    QTest::newRow("fill color") << stroke << QByteArray("0.5 g") << false;
+    QTest::newRow("fill color space") << stroke << QByteArray("0 0 0 rg") << false;
+    QTest::newRow("stroke color") << stroke << QByteArray("0 1 1 RG") << false;
+    QTest::newRow("line width") << stroke << QByteArray("5 w") << false;
+    QTest::newRow("line cap") << stroke << QByteArray("1 J") << false;
+    QTest::newRow("line join") << stroke << QByteArray("1 j") << false;
+    QTest::newRow("miter limit") << stroke << QByteArray("5 M") << false;
+    QTest::newRow("dash") << stroke << QByteArray("[2 2] 0 d") << false;
+    QTest::newRow("dash phase") << stroke << QByteArray("[2 1] 1 d") << false;
+    QTest::newRow("fill only") << stroke << QByteArray("0 Tr") << false;
+    QTest::newRow("stroke only") << stroke << QByteArray("1 Tr") << false;
+    QTest::newRow("alpha") << stroke << QByteArray("/ALPHA gs") << false;
+    QTest::newRow("intent") << stroke << QByteArray("/Saturation ri") << false;
+    QTest::newRow("matrix") << stroke << QByteArray("1 0 0 1 5 5 cm") << false;
+    QTest::newRow("pattern") << QByteArray("/Pattern cs /FIRST scn") << QByteArray("/SECOND scn") << false;
+    QTest::newRow("kind of the paint") << QByteArray("/Pattern cs /FIRST scn") << QByteArray("/SHADING scn") << false;
+    QTest::newRow("same pattern") << QByteArray("/Pattern cs /FIRST scn") << QByteArray("/SECOND scn /FIRST scn") << true;
+    QTest::newRow("path") << QByteArray() << QByteArray("0 0 9 9 re f") << false;
+}
+
+void RasterSceneTest::glyphRuns()
+{
+    // Two strings of one text object: glyphs of the same paint and state are one item
+    QFETCH(QByteArray, before);
+    QFETCH(QByteArray, between);
+    QFETCH(bool, isOneRun);
+
+    RasterTestPage page;
+    const QByteArray font = page.addOutlineFont();
+    const QByteArray content = "BT " + font + " 10 Tf " + before + " (A) Tj " + between + " (A) Tj ET";
+    const std::vector<std::pair<QByteArray, QByteArray>> names = {
+        { "/ALPHA", page.addState("/ca 0.5") }, { "/OPAQUE", page.addState("/ca 1") },
+        { "/FIRST", page.addTilingPattern("0 0 1 1 re f", QRectF(0, 0, 2, 2), 2, 2) }, { "/SECOND", page.addTilingPattern("0 0 1 2 re f", QRectF(0, 0, 2, 2), 2, 2) },
+        { "/SHADING", page.addShadingPattern("/ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 1 0] /Function " + RasterTestPage::createExponentialFunction({ 0 }, { 1 })) } };
+    QByteArray named = content;
+    for (const auto& [name, resource] : names)
+    {
+        named.replace(name, resource);
+    }
+    page.add(named);
+    const PDFDocument document = page.build();
+    const RecordedScene recorded = RecordedScene::record(document);
+    QVERIFY2(recorded.errors.isEmpty(), qPrintable(recorded.errors.join("; ")));
+
+    const QString text = describe(recorded, 0);
+    QVERIFY2(isOneRun ? text == "AA" : text == "text(A A)" || text == "text(A 0 A)", qPrintable(text));
+}
+
+void RasterSceneTest::extremeColors()
+{
+    // A number out of the range of a float, the color is the nearest one of the space
+    RasterTestPage page;
+    const QByteArray large = "1" + QByteArray(200, '0');
+    page.add(large + " g 0 0 9 9 re f -" + large + " 0 0.5 rg 0 0 9 9 re f");
+    const PDFDocument document = page.build();
+    const RecordedScene recorded = RecordedScene::record(document);
+    QCOMPARE(describe(recorded.getItem(0, 0).fill), QString("Gray 1e+06"));
+    QCOMPARE(describe(recorded.getItem(0, 1).fill), QString("RGB -1e+06 0 0.5"));
+}
+
+void RasterSceneTest::directObjects()
+{
+    // Resources written directly in the dictionaries have no reference, by which they could be found again
+    RasterTestPage page;
+    const QByteArray shadingText = "<< /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 1 0] /Function " + RasterTestPage::createExponentialFunction({ 0 }, { 1 }) + " >>";
+    const QByteArray shading = page.addResource("Shading", shadingText);
+    const QByteArray pattern = page.addResource("Pattern", "<< /PatternType 2 /Shading " + shadingText + " /ExtGState << /LW 3 >> >>");
+    page.add(shading + " sh /Pattern cs " + pattern + " scn 0 0 9 9 re f 0 0 9 9 re f");
+    // A pattern without /Resources finds the names in the content, in which it is painted (NOTES.txt 7.8.3)
+    const QByteArray width = page.addState("/LW 7");
+    const QByteArray tiling = page.addResource("Pattern", page.addStream("/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 5 5] /XStep 5 /YStep 5", width + " gs 0 0 9 9 re S"));
+    page.add(" " + tiling + " scn 0 0 9 9 re f");
+    // A group without /S is tolerated, a wrong one is a form
+    const QByteArray group = page.addForm("0 0 9 9 re f", "/Group << /K true >>");
+    const QByteArray form = page.addForm("0 0 9 9 re f", "/Group << /S 5 >>");
+    page.add(" 0 g " + group + " Do " + form + " Do");
+    const PDFDocument document = page.build();
+    const RecordedScene recorded = RecordedScene::record(document);
+    QVERIFY2(recorded.errors.isEmpty(), qPrintable(recorded.errors.join("; ")));
+    const PDFRasterScene& scene = *recorded.scene;
+
+    QCOMPARE(scene.groups.front().items.size(), size_t(6));
+    QCOMPARE(scene.shadings.size(), size_t(2));
+    QCOMPARE(recorded.getItem(0, 1).fill.pattern, recorded.getItem(0, 2).fill.pattern);
+    const PDFRasterTiling& cell = scene.tilings.at(size_t(recorded.getItem(0, 3).fill.pattern));
+    QCOMPARE(recorded.getItem(size_t(cell.cell), 0).stroke.width, 7.0);
+    QVERIFY(recorded.getItem(0, 4).type == PDFRasterItem::Type::Group && scene.groups.at(size_t(recorded.getItem(0, 4).group)).knockout);
+    QVERIFY(recorded.getItem(0, 5).type == PDFRasterItem::Type::Path);
+}
+
+void RasterSceneTest::invalidPaints()
+{
+    // The object with a wrong paint is left out, the content goes on
+    RasterTestPage page;
+    const QByteArray larger = "1" + QByteArray(200, '0');
+    const QByteArray shading = page.addShadingPattern("/ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 1 0] /Function " + RasterTestPage::createExponentialFunction({ 0 }, { 1 }), "/Matrix [" + larger + " 0 0 " + larger + " 0 0]");
+    const QByteArray form = page.addForm("/Pattern cs " + shading + " scn 0 0 9 9 re f", "/Matrix [" + larger + " 0 0 " + larger + " 0 0]");
+    const QByteArray broken = page.addMaskState(page.createSoftMask("Alpha", page.addResource("XObject", page.addStream("/Subtype /Form /BBox [0 0 9 9] /Filter /LZWDecode", "\xFF\xFF\xFF"))));
+    page.add("/Pattern cs 1 0 9 9 re f " + form + " Do 0 g " + broken + " gs 2 0 9 9 re f");
+    const PDFDocument document = page.build();
+    const RecordedScene recorded = RecordedScene::record(document);
+    QCOMPARE(recorded.errors.size(), 2);
+    QCOMPARE(recorded.errors.front(), QString("Invalid pattern."));
+    QCOMPARE(describe(recorded, 0), QString("2"));
+    QCOMPARE(recorded.getItem(0, 0).state.softMask, -1);
+}
+
 void RasterSceneTest::textClips()
 {
     RasterTestPage page;
     const QByteArray font = page.addOutlineFont();
     page.add("q 0 0 99 99 re W n BT " + font + " 10 Tf 5 Tr 2 0 0 2 20 30 Tm (A) Tj 7 Tr (A) Tj ET 0 0 9 9 re f Q ");
-    page.add("BT " + font + " 10 Tf 7 Tr ( ) Tj ET 0 0 9 9 re f");
+    page.add("BT " + font + " 10 Tf 7 Tr ( ) Tj ET 0 0 9 9 re f ");
+    for (const QByteArray& position : { "1", "1", "2" })
+    {
+        page.add("q BT " + font + " 10 Tf 7 Tr " + position + " 0 Td (A) Tj ET 0 0 9 9 re f Q ");
+    }
     const PDFDocument document = page.build();
     const RecordedScene recorded = RecordedScene::record(document);
     const PDFRasterScene& scene = *recorded.scene;
-    QCOMPARE(scene.items.size(), size_t(3));
+    QCOMPARE(scene.items.size(), size_t(6));
+    QCOMPARE(recorded.getItem(0, 3).state.clip, recorded.getItem(0, 4).state.clip);
+    QVERIFY(recorded.getItem(0, 5).state.clip != recorded.getItem(0, 4).state.clip);
 
     // 9.3.6: the glyphs clip from the end of the text object, they are not clipped by themselves
     QVERIFY(recorded.getItem(0, 0).type == PDFRasterItem::Type::Glyphs);
@@ -1235,6 +1374,8 @@ void RasterSceneTest::unbalancedTextObjects()
     page.add(open + " Do 3 0 9 9 re f ET ET ");
     page.add(text + close + " Do 4 0 9 9 re f ");
     page.add(text + "BT ET 5 0 9 9 re f ET ");
+    // A glyph, whose content ends a text object, which is ended already, does not end the text it belongs to
+    page.add("BT " + page.addType3Font({ "1 0 d0 " + open + " Do ET 7 0 1 1 re f" }) + " 1 Tf (A) Tj 8 0 9 9 re f ET 9 0 9 9 re f ");
     page.add(text);
     const PDFDocument document = page.build();
     const RecordedScene recorded = RecordedScene::record(document);
@@ -1242,7 +1383,7 @@ void RasterSceneTest::unbalancedTextObjects()
 
     // The first ET belongs to the text object of the form. The form after it ends the second text object, so the rectangle 4 is
     // out of it. The rectangle 5 is between the two ET of the third one.
-    QCOMPARE(describe(recorded, 0), QString("group(text(A A)) 3 text(A A group(1 2)) 4 text(A A 5) text(A A)"));
+    QCOMPARE(describe(recorded, 0), QString("group(text(A A)) 3 text(A A group(1 2)) 4 text(A A 5) text(group(group(text(A A)) 7) 8) 9 text(A A)"));
 }
 
 void RasterSceneTest::type3Glyphs()
@@ -1544,7 +1685,7 @@ void RasterSceneTest::patternsInOtherContents()
     // The pattern set in the page stays in the page, also when a form paints by it (8.7.2); its cell has the line width of the page
     const QByteArray inherited = page.addForm("0 0 9 9 re B", "/Matrix [4 0 0 4 0 0]");
     const QByteArray own = page.addForm("/Pattern cs " + pattern + " scn 0 0 9 9 re f", "/Matrix [4 0 0 4 0 0]");
-    page.add("BT /Pattern cs " + pattern + " scn " + font + " 9 Tf (A) Tj ET /Pattern CS " + shading + " SCN 6 w " + inherited + " Do " + own + " Do");
+    page.add("6 w BT /Pattern cs " + pattern + " scn " + font + " 9 Tf (A) Tj ET /Pattern CS " + shading + " SCN " + inherited + " Do " + own + " Do");
     const PDFDocument document = page.build();
     const RecordedScene recorded = RecordedScene::record(document);
     QVERIFY2(recorded.errors.isEmpty(), qPrintable(recorded.errors.join("; ")));
@@ -1645,11 +1786,12 @@ void RasterSceneTest::images()
     const QByteArray inlineMask = "BI /IM true /W 8 /H 1 /BPC 1 ID \x55 EI ";
     page.add("/Saturation ri 1 0 0 rg q 10 0 0 20 5 5 cm " + gray + " Do 1 0 0 1 1 0 cm " + gray + " Do " + none + " Do " + stencil + " Do Q ");  // 0 - 2
     page.add(inlineMask + inlineMask + "BI /IM true /W 8 /H 1 /BPC 1 ID \x54 EI BI /IM true /W 8 /H 1 /BPC 1 /D [1 0] ID \x55 EI ");   // 3 - 6
-    page.add("/OC " + hidden + " BDC " + gray + " Do " + inlineMask + "EMC");
+    page.add("/OC " + hidden + " BDC " + gray + " Do " + inlineMask + "EMC ");
+    page.add("BI /IM true /W 7 /H 1 /BPC 1 ID \x55 EI BI /IM true /W 8 /H 1 /BPC 1 /I true ID \x55 EI BI /W 1 /H 1 /BPC 8 /CS /G ID \x55 EI");   // 7 - 9
     const PDFDocument document = page.build();
     const RecordedScene recorded = RecordedScene::record(document);
     const PDFRasterScene& scene = *recorded.scene;
-    QCOMPARE(scene.groups.front().items.size(), size_t(7));
+    QCOMPARE(scene.groups.front().items.size(), size_t(10));
 
     const PDFRasterItem& image = recorded.getItem(0, 0);
     QVERIFY(image.type == PDFRasterItem::Type::Image);
@@ -1670,7 +1812,7 @@ void RasterSceneTest::images()
     QCOMPARE(recorded.getItem(0, 3).image, recorded.getItem(0, 4).image);
     QVERIFY(recorded.getItem(0, 5).image != recorded.getItem(0, 3).image);
     QVERIFY(recorded.getItem(0, 6).image != recorded.getItem(0, 3).image);
-    QCOMPARE(scene.images.size(), size_t(6));   // With the one in the space /None
+    QCOMPARE(scene.images.size(), size_t(9));   // With the one in the space /None
 }
 
 void RasterSceneTest::masksOfImages()
@@ -1778,12 +1920,16 @@ void RasterSceneTest::limits_data()
     QTest::newRow("items") << limits << QByteArray("1 0 9 9 re f 2 0 9 9 re f 3 0 9 9 re f 4 0 9 9 re f") << QString("1 2") << tooMany;
     // What was recorded in the open groups is kept
     QTest::newRow("items in a group") << limits << QByteArray("1 0 9 9 re f GROUP Do 4 0 9 9 re f") << QString("1 group(7)") << tooMany;
+    QTest::newRow("soft masks") << limits << QByteArray("MASK1 gs MASK2 gs MASK3 gs 1 0 9 9 re f") << QString() << tooMany;
     QTest::newRow("clips") << limits << QByteArray("1 0 9 9 re W f 2 0 9 9 re W n 2 0 9 9 re f") << QString("1") << tooMany;
 
     // A rectangle has 5 points in the path of the processor
     limits = PDFRasterSceneLimits();
     limits.maximumPointCount = 10;
     QTest::newRow("points") << limits << QByteArray("1 0 9 9 re f 2 0 9 9 re f 3 0 9 9 re f") << QString("1 2") << tooComplex;
+    limits.maximumPointCount = 6;
+    limits.maximumPointCount = 3;
+    QTest::newRow("points of one path") << limits << QByteArray("1 0 9 9 re f") << QString() << tooComplex;
     limits.maximumPointCount = 6;
     // The outline of the square has 5 points too, then each glyph is one
     QTest::newRow("glyphs") << limits << QByteArray("BT FONT 9 Tf (AAA) Tj ET") << QString("A") << tooComplex;
@@ -1809,6 +1955,10 @@ void RasterSceneTest::limits()
     RasterTestPage page;
     const QByteArray group = page.addGroup("7 0 9 9 re f 8 0 9 9 re f", true, false);
     const QByteArray image = page.addImage({ 100, 100, 8, "/DeviceGray", std::vector<unsigned int>(10000, 0), QByteArray() });
+    for (int i = 1; content.contains("MASK") && i <= 3; ++i)
+    {
+        content.replace("MASK" + QByteArray::number(i), page.addMaskState(page.createSoftMask("Alpha", page.addGroup(QByteArray(), true, false))));
+    }
     page.add(content.replace("GROUP", group).replace("FONT", content.contains("FONT") ? page.addOutlineFont() : QByteArray()).replace("IMAGE", image));
     const PDFDocument document = page.build();
     const RecordedScene recorded = RecordedScene::record(document, nullptr, limits);
@@ -1837,6 +1987,44 @@ void RasterSceneTest::depth()
     const RecordedScene cut = RecordedScene::record(document, nullptr, limits);
     QCOMPARE(cut.errors, QStringList("Transparency groups are nested too deeply, the innermost ones were not painted."));
     QCOMPARE(describe(cut, 0), QString("1 group(2 group(3)) 5"));
+}
+
+void RasterSceneTest::depthOfCellsAndMasks()
+{
+    // The page is 1, the group 2; a cell, a mask and a group inside of the group are too deep for the limit 2
+    RasterTestPage page;
+    const QByteArray pattern = page.addTilingPattern("0 0 1 1 re f", QRectF(0, 0, 2, 2), 2, 2);
+    const QByteArray inner = page.addGroup("9 0 9 9 re f", true, false);
+    const QByteArray mask = page.addMaskState(page.createSoftMask("Alpha", inner));
+    const QByteArray group = page.addGroup("2 0 9 9 re f q /Pattern cs " + pattern + " scn 3 0 9 9 re f Q q " + mask + " gs 4 0 9 9 re f Q " + inner + " Do", true, false);
+    page.add("q /Pattern cs " + pattern + " scn 1 0 9 9 re f Q " + group + " Do 5 0 9 9 re f");
+    const PDFDocument document = page.build();
+    PDFRasterSceneLimits limits;
+    limits.maximumDepth = 2;
+    const RecordedScene recorded = RecordedScene::record(document, nullptr, limits);
+    QCOMPARE(recorded.errors, QStringList("Transparency groups are nested too deeply, the innermost ones were not painted."));
+    QCOMPARE(describe(recorded, 0), QString("1 group(2 4) 5"));
+
+    // Everything inside of a group, which is too deep, is left out too
+    limits.maximumDepth = 1;
+    const RecordedScene flat = RecordedScene::record(document, nullptr, limits);
+    QCOMPARE(describe(flat, 0), QString("5"));
+}
+
+void RasterSceneTest::nestedPatterns()
+{
+    // Each pattern is painted by the one before it: the processor allows 8 of them inside of each other
+    RasterTestPage page;
+    QByteArray pattern = page.addTilingPattern("0 0 1 1 re f", QRectF(0, 0, 2, 2), 2, 2);
+    for (int i = 1; i < 12; ++i)
+    {
+        pattern = page.addTilingPattern("0 0 1 1 re f /Pattern cs " + pattern + " scn 0 0 1 1 re f", QRectF(0, 0, 2, 2), 2, 2);
+    }
+    page.add("/Pattern cs " + pattern + " scn 0 0 9 9 re f");
+    const PDFDocument document = page.build();
+    const RecordedScene recorded = RecordedScene::record(document);
+    QCOMPARE(recorded.errors, QStringList("Tiling patterns are nested too deeply, the innermost pattern was not painted."));
+    QCOMPARE(recorded.scene->tilings.size(), size_t(8));
 }
 
 void RasterSceneTest::depthOfSharedObjects()
