@@ -1,0 +1,44 @@
+Clipper2 2.0.1: Clipper64::Execute never returns for some thin self-crossing shapes.
+The loop is in CleanCollinear > FixSelfIntersects (DuplicateOp and DoSplitOp again and again).
+
+Part of the upstream commit 4da1564fb1ae69ad14b334a677c0e34a88aa8e7a
+"Fixed a bug in ClipperBase::FixSelfIntersects (#1067)", 2026-02-22, not in a release yet.
+Only the change of FixSelfIntersects is taken.
+
+diff --git a/CPP/Clipper2Lib/src/clipper.engine.cpp b/CPP/Clipper2Lib/src/clipper.engine.cpp
+--- a/CPP/Clipper2Lib/src/clipper.engine.cpp
++++ b/CPP/Clipper2Lib/src/clipper.engine.cpp
+@@ -1653,25 +1653,14 @@ namespace Clipper2Lib {
+       if (SegmentsIntersect(op2->prev->pt,
+         op2->pt, op2->next->pt, op2->next->next->pt))
+       {
+-        if (SegmentsIntersect(op2->prev->pt,
+-          op2->pt, op2->next->next->pt, op2->next->next->next->pt))
+-        {
+-          // adjacent intersections (ie a micro self-intersections)
+-          op2 = DuplicateOp(op2, false);
+-          op2->pt = op2->next->next->next->pt;
+-          op2 = op2->next;
+-        }
+-        else
+-        {
+-          if (op2 == outrec->pts || op2->next == outrec->pts)
+-            outrec->pts = outrec->pts->prev;
+-          DoSplitOp(outrec, op2);
+-          if (!outrec->pts) break;
+-          op2 = outrec->pts;
+-          if (op2->prev == op2->next->next)
+-            break; // again, because triangles can't self-intersect
+-          continue;
+-        }
++        if (op2 == outrec->pts || op2->next == outrec->pts)
++          outrec->pts = outrec->pts->prev;
++        DoSplitOp(outrec, op2);
++        if (!outrec->pts) break;
++        op2 = outrec->pts;
++        if (op2->prev == op2->next->next)
++          break; // again, because triangles can't self-intersect
++        continue;
+       }
+       else
+         op2 = op2->next;

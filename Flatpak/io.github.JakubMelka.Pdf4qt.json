@@ -119,7 +119,8 @@
                 {
                     "type": "shell",
                     "commands": [
-                        "sed -i 's/int ec;/int ec = 0;/' CPP/Clipper2Lib/src/clipper.triangulation.cpp"
+                        "sed -i 's/int ec;/int ec = 0;/' CPP/Clipper2Lib/src/clipper.triangulation.cpp",
+                        "sed -i 's/op2->next->next->next->pt))/op2->next->next->next->pt) \\&\\& false)/' CPP/Clipper2Lib/src/clipper.engine.cpp"
                     ]
                 }
             ]

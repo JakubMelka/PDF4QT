@@ -1,0 +1,84 @@
+# Survivors of mutation_run.py, which were judged by hand: they change nothing that a test can see. "<key> <reason>", the key is that of the report.
+
+# pdfpathboolean.cpp
+57dd72742186 4096.0 -> 3686.4: a finer or coarser flattening by a tenth, inside of the tolerance of the documentation
+348655e18276 4 -> 5: a finer grid is right too, a coarser one is found
+e02cb4c79894 1.0 -> 0.9: written before it is read in all cases
+a4213d93181e 1.0 -> 1.1: written before it is read in all cases
+d2000561f60c std::isfinite(rect.left()) -> true: an infinite left or top side makes the right or bottom side infinite too
+fca081f2a10c left -> right: an infinite left or top side makes the right or bottom side infinite too
+42b3bc20419b std::isfinite(rect.top()) -> true: an infinite left or top side makes the right or bottom side infinite too
+d81f148aaa7f top -> bottom: an infinite left or top side makes the right or bottom side infinite too
+515225a25533 0 -> 1: the first element is in the bounding box in any case, also when it is not a number
+115e91065597 += -> -=: the terms are 0 or not a number, their sign does not matter
+e12a968db52d + -> -: the terms are 0 or not a number, their sign does not matter
+e8604f757a0b paths.reserve(polygons.size()) -> (nothing): the size reserved in advance, only the speed
+5f197f890cf4 polygon.size() < 3 -> false: Clipper2 leaves out polygons without an area and returns none
+bb345f3683c3 3 -> 2: Clipper2 leaves out polygons without an area and returns none
+6b74ec94de3f continue -> (nothing): Clipper2 leaves out polygons without an area and returns none
+6deb3825b96a convertedPolygon.reserve(polygon.size()) -> (nothing): the size reserved in advance, only the speed
+0d396d7fe5dc paths.empty() -> false: the union of nothing is nothing
+76168584c76a return paths -> (nothing): the union of nothing is nothing
+c4582c9cbbb7 convertedPolygon.size() < 3 -> false: Clipper2 leaves out polygons without an area and returns none
+48d715f449fc 3 -> 2: Clipper2 leaves out polygons without an area and returns none
+47c5d1969be8 continue -> (nothing): Clipper2 leaves out polygons without an area and returns none
+d59db83a1f4e polygon.reserve(int(convertedPolygon.size()) + 1) -> (nothing): the size reserved in advance, only the speed
+2ceadf1eeb93 + -> -: the size reserved in advance, only the speed
+0476723df5d6 1 -> 2: the size reserved in advance, only the speed
+192621670708 1 -> 0: the size reserved in advance, only the speed
+9367f4a978c2 polygon << polygon.front() -> (nothing): closeSubpath adds the same point
+56cc0a9822dc path.closeSubpath() -> (nothing): the last point of the polygon closes it already
+db3d31b6aa3d path, clipPath -> clipPath, path: the operation does not depend on the order of the operands
+630a75c8e4bf path.isEmpty() -> false: an empty path has a box without a size
+2610f5520711 return emptyResult -> (nothing): an empty path has a box without a size
+0317a882c851 !isFinite(boundingBox) -> false: the box is checked with the path already; a path without a size gives nothing also by the computation
+4e9e3d6f6caa || -> &&: the box is checked with the path already; a path without a size gives nothing also by the computation
+3e93f1a6ec09 !(extent > 0.0) -> false: the box is checked with the path already; a path without a size gives nothing also by the computation
+5576591ff15e > -> >=: the box is checked with the path already; a path without a size gives nothing also by the computation
+4915844efea3 workSpace.origin = boundingBox.topLeft() -> (nothing): a smaller range for Clipper2 only, Qt computes what does not fit; no other result was found
+0e46ac1842a2 ! -> (nothing): all subpaths have the same direction, it does not matter which one
+eb0d52195bd6 !IsPositive(polygon) -> !(!IsPositive(polygon)): all subpaths have the same direction, it does not matter which one
+afffd1416a40 subpath.setFillRule(Qt::WindingFill) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
+3babb6e2e648 subpath.addPolygon(polygon) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
+4d3fa8838ad9 subpath.closeSubpath() -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
+e0bff8b6ee35 result = result.united(subpath) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
+750beb14933f result.setFillRule(Qt::WindingFill) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
+5242570a6b82 return result -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
+aa20a729b6db path.isEmpty() -> false: the empty operand is returned instead of an empty path
+6f0a82baa279 workSpace.origin = workSpaceBoundingBox.topLeft() -> (nothing): a smaller range for Clipper2 only, Qt computes what does not fit; no other result was found
+b4513575eb67 path.fillRule() != otherPath.fillRule() -> true: only the speed: any of both operands can be normalized
+0514c477e09e path.elementCount() <= otherPath.elementCount() -> false: only the speed: any of both operands can be normalized
+5ee0331a1494 path.elementCount() <= otherPath.elementCount() -> true: only the speed: any of both operands can be normalized
+cec9225a94d9 path.elementCount() <= otherPath.elementCount() -> !(path.elementCount() <= othe: only the speed: any of both operands can be normalized
+32cf41e23a88 <= -> <: only the speed: any of both operands can be normalized
+124a05982dff <= -> >: only the speed: any of both operands can be normalized
+070fe1dd4ec0 paths, otherPaths -> otherPaths, paths: the operation does not depend on the order of the operands
+8e5e00ac3ac2 paths, otherPaths -> otherPaths, paths: the operation does not depend on the order of the operands
+c8db350b2cc6 return path.intersected(otherPath) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
+416eb36d6aa5 return path.subtracted(otherPath) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
+df2c02dc6f6e return path.united(otherPath) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
+
+# pdfrastersink.cpp
+261ff078f2ce !m_image.isNull() -> true: an empty picture has no rows
+349afb099aa0 8 -> 9: the block is larger than its rows, one of them less is enough too
+5c96f99ec920 8 -> 7: the block is larger than its rows, one of them less is enough too
+32a6a996dfd7 < -> <=: an index out of a std::array, a check of the debug build
+d31622302c46 1.0f -> 1.1f: the packing of the pixels limits the values to 1
+2379a4fca63c 1.0f -> 1.1f: the packing of the pixels limits the values to 1
+93764f677f34 4 -> 5: the alignment of the memory leaves enough room, nothing is taken after it
+9c88667476ed 4 -> 3: the alignment of the memory leaves enough room, nothing is taken after it
+0e1d5e7eded3 * -> /: the alignment of the memory leaves enough room, nothing is taken after it
+4063381e46f4 < -> <=: zero bytes are copied after the last pixel
+2b0775d5071c tile.isEmpty -> false: only the speed: an empty tile gives the pixels of the paper
+6b1a1692910d 3 -> 4: only the speed: the added component is computed and not used
+08a1989ac814 < -> <=: an index out of a std::array, a check of the debug build
+bbe8abf6bcdb 1.0f -> 1.1f: the packing of the pixels limits the values to 1
+962de0ede2b7 4 -> 5: the values under the pixels are read before the pixels are written
+52e39386b585 4 -> 3: the values under the pixels are read before the pixels are written
+34bb24bf60c6 converted[i] + offset, alpha -> alpha, converted[i] + offset: a product does not depend on the order of its operands
+
+# pdfrastersink.h
+bf43b620a995 0 -> 1: written before it is read in all cases
+6f1082f76455 0 -> 1: written before it is read in all cases
+846f53d48c75 0 -> 1: written before it is read in all cases
+558d1cabb3d1 0 -> 1: written before it is read in all cases

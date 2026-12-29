@@ -8,6 +8,10 @@ vcpkg_from_github(
     REF "Clipper2_${VERSION}"
     SHA512 ce753ae3752b7516a9e0cb23c9788d9533c204819d5451ee50cf3b69a06e24165fa9f5270781764c036ad597eef83cf80532a5bebce5c96f5230179dc3ed499a
     HEAD_REF main
+    PATCHES
+        # Clipper64::Execute of 2.0.1 never returns for some thin self-crossing shapes. Fixed
+        # upstream after 2.0.1 (commit 4da1564), the Flatpak manifest has the same change by sed.
+        fix-endless-loop.patch
 )
 
 # Clipper2 2.0.1 reads an uninitialized error code in Triangulate(), GCC 11 reports it

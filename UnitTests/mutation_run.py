@@ -1,0 +1,1193 @@
+# MIT License
+#
+# Copyright (c) 2018-2026 Jakub Melka and Contributors
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+
+"""Systematic mutation run: does a test fail, when one place of a source is changed? (arch/tests.md, "Mutation run")
+
+Usage (only the standard library; run it with python -I, Windows with a release tree of MSVC and Ninja, which is built):
+
+    python -I UnitTests/mutation_run.py --tree <build dir> [options] <source> ...
+
+    <source>         a .cpp of a library or of a test, a path from the root of the repository; its header of the same name is
+                     mutated too (constants, inline functions), then every source of the linked programs including it is compiled
+    --tests A,B      programs of the tests in the order of their first use, default TESTS below; "A:function" leaves the function out
+    --out DIR        results, copies of the sources and programs (default <tree>/mutation)
+    --jobs N         workers, each has one process at a time (default 8), of a priority below normal
+    --sample N       only N mutations of each source, chosen by --seed (default 1)
+    --base COMMIT    only the lines changed since the commit
+    --lines A-B      only these lines of the source (one source without its header)
+    --rules A,B      only these rules (RULES below)
+    --repeat S,S     repeat the mutations with these results: survived, timeout, killed, broken, equivalent, or a key
+    --list           print the mutations, run nothing
+    --report         print the table and the survivors of the results, run nothing
+    --minutes N      end after this time (it is always possible to continue, also after a break by Ctrl+C)
+
+The sources are never changed: a worker compiles a changed copy, links the libraries and the tests, which contain the source, again
+and runs the tests. The first failure ends them. The functions of a test, which have found the mutations of the near lines, are run
+first. A test without an answer for 5 times its usual time has found the mutation too.
+
+Every mutation has one line in results.jsonl with a key made of the text of its line, so a result stays valid, when another place of the
+source is changed. The results: killed (with the test), timeout; survived; equivalent = the same object code; broken = it
+cannot be compiled, it is not counted. mutation_known.txt beside this script has the survivors judged by a man: "<key> <reason>".
+"""
+
+import argparse
+import bisect
+import collections
+import concurrent.futures
+import ctypes
+import glob
+import hashlib
+import json
+import os
+import queue
+import random
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+# Tests of the sources; the quick ones and those written for the source are the first ones
+TESTS = {
+    'pdfpathboolean': 'UnitTestsPathBoolean,UnitTestsRasterClip,UnitTestsPainterUtils,UnitTestsRedact,UnitTestsPageDrawing,UnitTestsRasterCoverage',
+    'pdfrasterresolver': 'UnitTestsRasterResolver,UnitTestsRasterCoverage,UnitTestsRasterClip',
+    'pdfrastercoverage': 'UnitTestsRasterClip,UnitTestsRasterCoverage,UnitTestsCompositor,UnitTestsTileRenderer',
+    'pdfrastersink': 'UnitTestsTileRenderer,UnitTestsCompositor',
+    'pdfrasterdrawlist': 'UnitTestsCompositor,UnitTestsTileRenderer',
+    'pdftilerenderer': 'UnitTestsTileRenderer,UnitTestsCompositor',
+    'pdfrasterscenerecorder': 'UnitTestsRasterScene,UnitTestsTileRenderer',
+}
+
+RULES = ('compare', 'logic', 'condition', 'operand', 'arithmetic', 'assign', 'function', 'member', 'constant', 'boolean', 'remove', 'swap')
+
+COMPARISONS = {'<': ('<=', '>='), '<=': ('<', '>'), '>': ('>=', '<='), '>=': ('>', '<'), '==': ('!=',), '!=': ('==',)}
+ARITHMETIC = {'+': '-', '-': '+', '*': '/', '/': '*', '%': '*', '|': '&', '&': '|', '^': '|', '<<': '>>', '>>': '<<'}
+ASSIGNMENTS = {'+=': '-=', '-=': '+=', '*=': '/=', '/=': '*=', '|=': '&=', '&=': '|='}
+FUNCTIONS = {'min': 'max', 'max': 'min', 'qMin': 'qMax', 'qMax': 'qMin', 'floor': 'ceil', 'ceil': 'floor', 'qFloor': 'qCeil', 'qCeil': 'qFloor',
+             'lower_bound': 'upper_bound', 'upper_bound': 'lower_bound', 'any_of': 'all_of', 'all_of': 'any_of', 'none_of': 'any_of'}
+MEMBERS = {'x': 'y', 'y': 'x', 'rx': 'ry', 'ry': 'rx', 'left': 'right', 'right': 'left', 'top': 'bottom', 'bottom': 'top', 'width': 'height', 'height': 'width',
+           'first': 'second', 'second': 'first', 'front': 'back', 'back': 'front'}
+
+# The order of the arguments of these functions does not matter, or nothing is computed by them
+COMMUTATIVE = {'min', 'max', 'qMin', 'qMax', 'hypot', 'swap', 'minmax', 'pair', 'Q_ASSERT', 'Q_UNUSED', 'static_assert'}
+SKIPPED_CALLS = {'Q_ASSERT', 'Q_ASSERT_X', 'Q_UNUSED', 'static_assert', 'assert', 'Q_DECLARE_METATYPE', 'qWarning', 'qDebug'}
+CONTROL = {'if', 'for', 'while', 'switch', 'catch', 'return', 'sizeof', 'decltype', 'alignas', 'alignof', 'noexcept'}
+NOT_EXPRESSION = {'const', 'constexpr', 'static', 'auto', 'using', 'typedef', 'struct', 'class', 'enum', 'template', 'union', 'if', 'for', 'while', 'switch', 'do', 'else', 'case',
+                  'default', 'try', 'catch', 'public', 'private', 'protected', 'namespace', 'friend', 'explicit', 'virtual', 'extern', 'inline', 'goto', 'unsigned', 'signed',
+                  'volatile', 'mutable', 'thread_local', 'delete', 'new', 'operator'}
+OPERATORS = sorted(['<<=', '>>=', '<=>', '->*', '...', '::', '->', '++', '--', '<<', '>>', '<=', '>=', '==', '!=', '&&', '||', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '##'], key=len, reverse=True)
+UNARY_BEFORE = {'(', '[', '{', ',', ';', '=', '==', '!=', '<', '>', '<=', '>=', '+', '-', '*', '/', '%', '?', ':', '&&', '||', '!', 'return', '+=', '-=', '*=', '/=', '}'}
+
+SLACK_SECONDS = 5.0
+TIME_FACTOR = 5.0
+MEMORY_LIMIT = 6 << 30
+
+Token = collections.namedtuple('Token', 'kind text begin end')
+Mutation = collections.namedtuple('Mutation', 'key file line rule begin end text')
+
+
+def fail(message):
+    print('mutation_run.py: ' + message, file=sys.stderr)
+    sys.exit(1)
+
+
+# ---- the mutations --------------------------------------------------------------------------------------------------
+
+
+def tokenize(text):
+    """Tokens of a source without comments and without the lines of the preprocessor"""
+    pattern = re.compile(r'(?P<skip>\s+|//[^\n]*|/\*.*?\*/)|(?P<raw>R"\w*\(.*?\)\w*")|(?P<string>"(?:\\.|[^"\\\n])*")|(?P<char>\'(?:\\.|[^\'\\\n])+\')|'
+                         r'(?P<number>\.?\d(?:[eEpP][+-]|\'?[\w.])*)|(?P<name>[A-Za-z_]\w*)|(?P<operator>' + '|'.join(re.escape(operator) for operator in OPERATORS) + r'|.)', re.DOTALL)
+    directive = re.compile(r'[ \t]*#(?:\\\n|[^\n])*')
+    tokens = []
+    position = 0
+    while position < len(text):
+        if position == 0 or text[position - 1] == '\n':
+            match = directive.match(text, position)
+            if match:
+                position = match.end()
+                continue
+        match = pattern.match(text, position)
+        if match.lastgroup == 'skip':
+            # A directive has to be seen at the beginning of its line
+            newline = match.group().rfind('\n')
+            position = match.end() if newline < 0 else match.start() + newline + 1
+            if newline >= 0 and position < match.end() and not directive.match(text, position):
+                position = match.end()
+            continue
+        tokens.append(Token(match.lastgroup, match.group(), match.start(), match.end()))
+        position = match.end()
+    return tokens
+
+
+class Source:
+    """Finds the places of a source, which can be changed"""
+
+    def __init__(self, name, path):
+        self.name = name
+        self.path = path
+        with open(path, encoding='utf-8', newline='') as file:
+            self.text = file.read()
+        self.newline = '\r\n' if '\r\n' in self.text else '\n'
+        self.text = self.text.replace('\r\n', '\n')
+        self.lines = self.text.split('\n')
+        self.starts = [0]
+        for line in self.lines:
+            self.starts.append(self.starts[-1] + len(line) + 1)
+        self.tokens = tokenize(self.text)
+        self.partner = {}
+        self.find_partners()
+        self.skipped = [False] * len(self.tokens)
+        self.is_code = [False] * len(self.tokens)
+        self.is_block = set()
+        self.find_blocks()
+        self.find_skipped()
+        self.mutations = []
+        self.seen = set()
+
+    def find_partners(self):
+        stack = []
+        for index, token in enumerate(self.tokens):
+            if token.kind != 'operator':
+                continue
+            if token.text in '([{':
+                stack.append(index)
+            elif token.text in ')]}' and stack:
+                begin = stack.pop()
+                self.partner[begin] = index
+                self.partner[index] = begin
+
+    def text_of(self, index):
+        return self.tokens[index].text if 0 <= index < len(self.tokens) else ''
+
+    def find_blocks(self):
+        """Which braces contain statements, and which tokens are inside of a function"""
+        stack = []
+        statement = 0       # The first token of the statement
+        for index, token in enumerate(self.tokens):
+            in_code = bool(stack) and stack[-1] == 'code'
+            if token.text == '{' and token.kind == 'operator':
+                before = self.text_of(index - 1)
+                words = [other.text for other in self.tokens[statement:index]]
+                if in_code or any(kind == 'code' for kind in stack):
+                    is_block = before in (')', 'else', 'do', 'try', ';', '{', '}', ':', 'const', 'noexcept', 'mutable') or '->' in words[-6:]
+                    kind = 'code' if is_block else 'list'
+                    if is_block and any(word in ('struct', 'class', 'enum') for word in words[:2]):
+                        kind = 'scope'
+                    if any(word in ('struct', 'class', 'enum', 'union') for word in words[:2]):
+                        kind = 'scope'
+                elif any(word in ('namespace', 'class', 'struct', 'enum', 'union') for word in words) and '=' not in words and ')' not in words[-1:]:
+                    kind = 'enum' if 'enum' in words else 'scope'
+                else:
+                    kind = 'code' if before in (')', 'const', 'noexcept', 'override', 'final', '}') and '=' not in words[-2:] else 'list'
+                stack.append(kind)
+                if kind == 'code':
+                    self.is_block.add(index)
+                if kind != 'list':
+                    statement = index + 1
+            elif token.text == '}' and token.kind == 'operator':
+                kind = stack.pop() if stack else 'scope'
+                if kind != 'list':
+                    statement = index + 1
+            elif token.text == ';':
+                statement = index + 1
+            self.is_code[index] = 'code' in stack
+
+    def find_skipped(self):
+        """Asserts, template arguments, declarations of templates and labels"""
+        for index, token in enumerate(self.tokens):
+            if token.kind == 'name' and token.text in SKIPPED_CALLS and self.text_of(index + 1) == '(':
+                self.skip(index, self.partner.get(index + 1, index))
+            elif token.text in ('case', 'using', 'typedef', 'static_assert', 'friend'):
+                end = index
+                while end < len(self.tokens) and self.tokens[end].text not in (';', ':'):
+                    end += 1
+                self.skip(index, end)
+            elif token.text == '<' and index > 0 and self.tokens[index - 1].end == token.begin and self.tokens[index - 1].kind == 'name' or token.text == '<' and self.text_of(index - 1) == 'template':
+                depth = 0
+                for end in range(index, min(index + 80, len(self.tokens))):
+                    text = self.tokens[end].text
+                    if text in (';', '{', '&&', '||'):
+                        break
+                    depth += {'<': 1, '>': -1, '>>': -2}.get(text, 0)
+                    if depth <= 0:
+                        self.skip(index, end)
+                        break
+
+    def skip(self, begin, end):
+        for index in range(begin, end + 1):
+            self.skipped[index] = True
+
+    def is_binary(self, index):
+        """The binary operators have a space on both sides in this code"""
+        token = self.tokens[index]
+        return index > 0 and self.text[token.begin - 1].isspace() and token.end < len(self.text) and self.text[token.end].isspace() and self.tokens[index - 1].text not in UNARY_BEFORE
+
+    def add(self, rule, first, last, text):
+        """Replaces the tokens from first to last; the number of the lines stays"""
+        begin = self.tokens[first].begin
+        end = self.tokens[last].end
+        original = self.text[begin:end]
+        if text == original or any(self.skipped[index] for index in range(first, last + 1) if rule != 'condition'):
+            return
+        text += '\n' * max(0, original.count('\n') - text.count('\n'))
+        if (begin, end, text) in self.seen:
+            return
+        self.seen.add((begin, end, text))
+        line = bisect.bisect_right(self.starts, begin) - 1
+        content = self.lines[line].strip()
+        occurrence = sum(other.strip() == content for other in self.lines[:line])
+        column = begin - self.starts[line] - (len(self.lines[line]) - len(self.lines[line].lstrip()))
+        key = hashlib.sha1('|'.join([self.name, content, str(occurrence), str(column), ' '.join(original.split()), ' '.join(text.split())]).encode()).hexdigest()[:12]
+        self.mutations.append(Mutation(key, self.name, line + 1, rule, begin, end, text))
+
+    def get_mutations(self):
+        for index, token in enumerate(self.tokens):
+            text = token.text
+            following = self.text_of(index + 1)
+            before = self.text_of(index - 1)
+            if token.kind == 'operator':
+                if text in COMPARISONS and self.is_binary(index):
+                    for other in COMPARISONS[text]:
+                        self.add('compare', index, index, other)
+                elif text in ('&&', '||') and self.is_binary(index):
+                    self.add('logic', index, index, '||' if text == '&&' else '&&')
+                    self.add_operands(index)
+                elif text in ARITHMETIC and self.is_binary(index):
+                    self.add('arithmetic', index, index, ARITHMETIC[text])
+                elif text in ASSIGNMENTS:
+                    self.add('assign', index, index, ASSIGNMENTS[text])
+                elif text == '-' and before in UNARY_BEFORE and not self.text[token.end].isspace():
+                    self.add('arithmetic', index, index, '')
+                elif text == '!' and following != '=':
+                    self.add('condition', index, index, '')
+                elif text == '?':
+                    begin = self.get_operand_begin(index, ('=', 'return', ',', ';', '?', ':', '+=', '-=', '*=', '&&=', '<<'))
+                    self.add('condition', begin, index - 1, 'true')
+                    self.add('condition', begin, index - 1, 'false')
+            elif token.kind == 'name':
+                if text in FUNCTIONS and following == '(':
+                    self.add('function', index, index, FUNCTIONS[text])
+                elif text in MEMBERS and before in ('.', '->'):
+                    self.add('member', index, index, MEMBERS[text])
+                elif text in ('true', 'false'):
+                    self.add('boolean', index, index, 'false' if text == 'true' else 'true')
+                elif text in ('if', 'while') and following == '(':
+                    self.add_condition(index, text)
+                elif text == 'for' and following == '(':
+                    self.add_loop(index)
+                elif text == 'return' and self.is_code[index]:
+                    self.add_return(index)
+                if following == '(' and self.is_code[index] and text not in CONTROL and text not in COMMUTATIVE:
+                    self.add_swaps(index + 1)
+            elif token.kind == 'number' and not self.skipped[index]:
+                self.add_constants(index)
+        self.add_removals()
+        return self.mutations
+
+    def get_operand_begin(self, index, stops):
+        begin = index
+        while begin > 0:
+            text = self.text_of(begin - 1)
+            if text in (')', ']', '}') and begin - 1 in self.partner:
+                begin = self.partner[begin - 1]
+                continue
+            if text in ('(', '[', '{') or text in stops:
+                break
+            begin -= 1
+        return begin
+
+    def get_operand_end(self, index, stops):
+        end = index
+        while end + 1 < len(self.tokens):
+            text = self.text_of(end + 1)
+            if text in ('(', '[', '{') and end + 1 in self.partner:
+                end = self.partner[end + 1]
+                continue
+            if text in (')', ']', '}') or text in stops:
+                break
+            end += 1
+        return end
+
+    def add_operands(self, index):
+        """An operand of a logical operator without any effect"""
+        value = 'true' if self.tokens[index].text == '&&' else 'false'
+        stops = ('&&', '||', '=', 'return', ',', ';', '?', ':')
+        begin = self.get_operand_begin(index, stops)
+        if begin < index:
+            self.add('operand', begin, index - 1, value)
+        end = self.get_operand_end(index, stops)
+        if end > index:
+            self.add('operand', index + 1, end, value)
+
+    def add_condition(self, index, keyword):
+        begin = index + 2
+        end = self.partner.get(index + 1, begin) - 1
+        for other in range(begin, end + 1):
+            if self.tokens[other].text == ';' and self.partner.get(index + 1):
+                begin = other + 1
+        if end < begin:
+            return
+        text = self.text[self.tokens[begin].begin:self.tokens[end].end]
+        if keyword == 'if':
+            self.add('condition', begin, end, '!(' + text + ')')
+            self.add('condition', begin, end, 'true')
+        self.add('condition', begin, end, 'false')
+
+    def add_loop(self, index):
+        end = self.partner.get(index + 1)
+        semicolons = []
+        other = index + 2
+        while end and other < end:
+            if self.text_of(other) in ('(', '[', '{'):
+                other = self.partner.get(other, other)
+            elif self.text_of(other) == ';':
+                semicolons.append(other)
+            other += 1
+        if len(semicolons) == 2 and semicolons[1] > semicolons[0] + 1:
+            self.add('condition', semicolons[0] + 1, semicolons[1] - 1, 'false')
+
+    def add_return(self, index):
+        end = index + 1
+        logical = False
+        while end < len(self.tokens) and self.text_of(end) != ';':
+            if self.text_of(end) in ('(', '[', '{') and end in self.partner:
+                end = self.partner[end]
+            elif self.text_of(end) in COMPARISONS and self.is_binary(end) or self.text_of(end) in ('&&', '||', '!'):
+                logical = True
+            elif self.text_of(end) == '?':
+                return
+            end += 1
+        if logical:
+            self.add('condition', index + 1, end - 1, 'true')
+            self.add('condition', index + 1, end - 1, 'false')
+
+    def add_constants(self, index):
+        text = self.tokens[index].text
+        match = re.fullmatch(r"(0[xX][\da-fA-F']+|\d[\d']*)([uUlLzZ]*)", text)
+        if match:
+            value = int(match.group(1).replace("'", ''), 0 if match.group(1)[:2] in ('0x', '0X') else 10)
+            for other in (value + 1, value - 1):
+                if other >= 0:
+                    self.add('constant', index, index, str(other) + match.group(2))
+            return
+        match = re.fullmatch(r"([\d'.]+(?:[eE][+-]?\d+)?)([fFlL]?)", text)
+        if not match:
+            return
+        value = float(match.group(1).replace("'", ''))
+        if value == 0.0:
+            self.add('constant', index, index, '1.0' + match.group(2))
+            return
+        # A tolerance or a limit needs a larger step
+        steps = (2.0, 0.5) if not 1e-3 <= value <= 1e4 else (1.1, 0.9)
+        for step in steps:
+            other = repr(value * step)
+            self.add('constant', index, index, other + match.group(2))
+
+    def add_swaps(self, begin):
+        """Exchanges two arguments one after another, which are simple expressions"""
+        end = self.partner.get(begin)
+        if not end or end == begin + 1:
+            return
+        arguments = []
+        first = begin + 1
+        other = begin + 1
+        while other <= end:
+            if other == end or self.text_of(other) == ',':
+                arguments.append((first, other - 1))
+                first = other + 1
+            elif self.text_of(other) in ('(', '[', '{'):
+                other = self.partner.get(other, other)
+            other += 1
+        if len(arguments) > 8:
+            return
+        for left, right in zip(arguments, arguments[1:]):
+            if all(self.is_simple(argument) for argument in (left, right)):
+                left_text = self.text[self.tokens[left[0]].begin:self.tokens[left[1]].end]
+                right_text = self.text[self.tokens[right[0]].begin:self.tokens[right[1]].end]
+                if left_text != right_text:
+                    self.add('swap', left[0], right[1], right_text + ', ' + left_text)
+
+    def is_simple(self, argument):
+        first, last = argument
+        if last < first or last - first > 8:
+            return False
+        tokens = self.tokens[first:last + 1]
+        if any(token.kind == 'string' or token.text in ('&', '*', '{', '<', 'const', '=') for token in tokens):
+            return False
+        return not any(left.kind == 'name' and right.kind == 'name' for left, right in zip(tokens, tokens[1:]))
+
+    def add_removals(self):
+        """Removes the statements, which are not declarations"""
+        depths = []
+        depth = 0
+        brackets = []           # The semicolons of a loop are inside of its brackets
+        in_brackets = []
+        for index, token in enumerate(self.tokens):
+            if index in self.is_block:
+                depth += 1
+            depths.append(depth)
+            if token.kind == 'operator' and token.text in ('(', '[', '{'):
+                brackets.append(index)
+            elif token.kind == 'operator' and token.text in (')', ']', '}') and brackets:
+                brackets.pop()
+            in_brackets.append(bool(brackets) and brackets[-1] not in self.is_block)
+            if token.text == '}' and self.partner.get(index) in self.is_block:
+                depth -= 1
+        index = 0
+        is_start = False
+        while index < len(self.tokens):
+            text = self.text_of(index)
+            if is_start and self.is_code[index] and text not in (';', '{', '}'):
+                end = index
+                while end < len(self.tokens) and self.text_of(end) != ';':
+                    if self.text_of(end) in ('(', '[', '{') and end in self.partner:
+                        end = self.partner[end]
+                    elif self.text_of(end) in (')', ']', '}', ':') and self.text_of(end) != ':':
+                        break
+                    end += 1
+                if end < len(self.tokens) and self.text_of(end) == ';' and self.is_removable(index, end, depths[index]):
+                    self.add('remove', index, end - 1, '')
+            is_start = (text == ';' and not in_brackets[index] or index in self.is_block or text == '}' or text == 'else' or text == ':' and self.is_label(index) or
+                        text == ')' and self.partner.get(index, 0) > 0 and self.text_of(self.partner[index] - 1) in ('if', 'for', 'while'))
+            index += 1
+
+    def is_label(self, index):
+        other = index - 1
+        while other > 0 and self.text_of(other) not in (';', '{', '}', '?'):
+            if self.text_of(other) in ('case', 'default'):
+                return True
+            other -= 1
+        return False
+
+    def is_removable(self, begin, end, depth):
+        text = self.text_of(begin)
+        if text in ('continue', 'break', 'throw'):
+            return True
+        if text == 'return':
+            return depth > 1
+        if text in NOT_EXPRESSION or self.skipped[begin]:
+            return False
+        # A declaration is a type and a name
+        other = begin
+        while other < end:
+            if self.text_of(other) == '<' and self.skipped[other]:
+                while other < end and self.skipped[other]:
+                    other += 1
+                continue
+            if self.tokens[other].kind == 'name' and other > begin and (self.tokens[other - 1].kind == 'name' or self.text_of(other - 1) in ('&', '*', '>', '&&') and not self.is_binary(other - 1)):
+                return False
+            if self.tokens[other].kind != 'name' and self.text_of(other) not in ('::', '&', '*', '>', '&&'):
+                break
+            other += 1
+        return True
+
+    def apply(self, mutation):
+        return (self.text[:mutation.begin] + mutation.text + self.text[mutation.end:]).replace('\n', self.newline)
+
+    def describe(self, mutation):
+        original = ' '.join(self.text[mutation.begin:mutation.end].split())
+        text = ' '.join(mutation.text.split()) or '(nothing)'
+        return '{} -> {}'.format(original if len(original) <= 90 else original[:87] + '...', text if len(text) <= 90 else text[:87] + '...')
+
+
+# ---- the build tree -------------------------------------------------------------------------------------------------
+
+
+def limit_processes():
+    """This process and all its children: no dialog after a crash, a limit of the memory, a low priority; they end together"""
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.SetErrorMode(0x0001 | 0x0002)
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    kernel.CreateJobObjectW.restype = ctypes.c_void_p
+    kernel.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    kernel.SetPriorityClass(kernel.GetCurrentProcess(), 0x00004000)
+
+    class Limits(ctypes.Structure):
+        _fields_ = [('PerProcessUserTimeLimit', ctypes.c_int64), ('PerJobUserTimeLimit', ctypes.c_int64), ('LimitFlags', ctypes.c_uint32), ('MinimumWorkingSetSize', ctypes.c_size_t),
+                    ('MaximumWorkingSetSize', ctypes.c_size_t), ('ActiveProcessLimit', ctypes.c_uint32), ('Affinity', ctypes.c_size_t), ('PriorityClass', ctypes.c_uint32),
+                    ('SchedulingClass', ctypes.c_uint32), ('IoInfo', ctypes.c_uint64 * 6), ('ProcessMemoryLimit', ctypes.c_size_t), ('JobMemoryLimit', ctypes.c_size_t),
+                    ('PeakProcessMemoryUsed', ctypes.c_size_t), ('PeakJobMemoryUsed', ctypes.c_size_t)]
+
+    limits = Limits()
+    # The memory of a process, the end of all with the job, no dialog of an unhandled exception
+    limits.LimitFlags = 0x00000100 | 0x00002000 | 0x00000400
+    limits.ProcessMemoryLimit = MEMORY_LIMIT
+    job = kernel.CreateJobObjectW(None, None)
+    kernel.SetInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    kernel.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    if not kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)) or not kernel.AssignProcessToJobObject(job, kernel.GetCurrentProcess()):
+        fail('the processes cannot be limited, error {}'.format(ctypes.get_last_error()))
+    return job
+
+
+def get_compiler_environment(cache):
+    """The environment of the compiler of the tree (vcvars64.bat of the same Visual Studio)"""
+    compiler = cache.get('CMAKE_CXX_COMPILER', '')
+    position = compiler.replace('\\', '/').upper().find('/VC/TOOLS/MSVC/')
+    if position < 0:
+        fail('the tree is not of MSVC: ' + compiler)
+    script = os.path.join(compiler[:position], 'VC', 'Auxiliary', 'Build', 'vcvars64.bat')
+    process = subprocess.run('cmd /s /c ""{}" >nul && set"'.format(script), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=False)
+    environment = dict(line.split('=', 1) for line in process.stdout.decode(errors='replace').splitlines() if '=' in line)
+    if process.returncode != 0 or 'INCLUDE' not in {name.upper() for name in environment}:
+        fail('the environment of the compiler cannot be read: ' + script)
+    return environment
+
+
+class Tree:
+    """A release tree of Ninja: its commands and programs"""
+
+    def __init__(self, path):
+        self.path = os.path.abspath(path)
+        cache_path = os.path.join(self.path, 'CMakeCache.txt')
+        if not os.path.isfile(cache_path) or not os.path.isfile(os.path.join(self.path, 'build.ninja')):
+            fail('no build tree of Ninja: ' + path)
+        self.cache = {}
+        with open(cache_path, encoding='utf-8', errors='replace') as file:
+            for line in file:
+                match = re.match(r'([^#/:=][^:=]*):[A-Z]+=(.*)', line.rstrip('\r\n'))
+                if match:
+                    self.cache[match.group(1)] = match.group(2)
+        self.source = os.path.normpath(self.cache['CMAKE_HOME_DIRECTORY'])
+        self.binaries = next((path for path in (os.path.join(self.path, 'usr', 'bin'), os.path.join(self.path, 'bin')) if os.path.isdir(path)), None)
+        self.environment = get_compiler_environment(self.cache)
+        self.statements = []
+        with open(os.path.join(self.path, 'build.ninja'), encoding='utf-8', errors='replace') as file:
+            text = file.read().replace('$\n', '')
+        for match in re.finditer(r'^build ([^\n]*?)(?<!\$): (\S+)([^\n]*)\n((?:  [^\n]*\n)*)', text, re.MULTILINE):
+            inputs = re.split(r' \|\|? ', match.group(3) + ' ')[0]
+            variables = dict(re.findall(r'^  (\w+) = (.*)$', match.group(4), re.MULTILINE))
+            self.statements.append((self.split(match.group(1)), match.group(2), self.split(inputs), variables))
+
+    @staticmethod
+    def split(text):
+        """Paths of a statement of Ninja"""
+        return [re.sub(r'\$(.)', r'\1', path) for path in re.findall(r'(?:\$.|[^\s$])+', text) if path != '|']
+
+    def get_objects(self, source_path):
+        """[(object, {target: statement})] of a source"""
+        path = os.path.normcase(os.path.normpath(source_path))
+        objects = []
+        for outputs, rule, inputs, _ in self.statements:
+            if 'CXX_COMPILER' in rule and any(os.path.normcase(os.path.normpath(os.path.join(self.path, name))) == path for name in inputs):
+                targets = [statement for statement in self.statements if '_LINKER_' in statement[1] and outputs[0] in statement[2]]
+                objects.append((outputs[0], targets))
+        return objects
+
+    def get_users(self, header, targets, left_out):
+        """[(object, source)]: the sources of the targets, which include the header themselves"""
+        inputs = {path for target in targets for path in target[2]}
+        pattern = re.compile(r'^\s*#\s*include\s+"(?:[^"]*/)?{}"'.format(re.escape(os.path.basename(header))), re.MULTILINE)
+        users = []
+        for outputs, rule, sources, _ in self.statements:
+            if 'CXX_COMPILER' in rule and outputs[0] in inputs and outputs[0] not in left_out:
+                path = os.path.normpath(os.path.join(self.path, sources[0]))
+                if os.path.isfile(path) and path.endswith('.cpp'):
+                    with open(path, encoding='utf-8', errors='replace') as file:
+                        if pattern.search(file.read()):
+                            users.append((outputs[0], path))
+        return users
+
+    def get_command(self, output):
+        """The command of the compiler"""
+        ninja = self.cache.get('CMAKE_MAKE_PROGRAM', 'ninja')
+        process = subprocess.run([ninja, '-C', self.path, '-t', 'commands', '-s', output], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+        lines = [line for line in process.stdout.decode(errors='replace').splitlines() if ' -c ' in line or ' /c ' in line]
+        if len(lines) != 1:
+            fail('no command for {}'.format(output))
+        return lines[0]
+
+    def check_built(self, outputs, source_paths):
+        for output in outputs:
+            path = os.path.join(self.path, output)
+            if not os.path.isfile(path) or any(os.path.getmtime(path) < os.path.getmtime(source) for source in source_paths):
+                fail('{} is older than its source, build the tree first'.format(output))
+
+    def get_test_environment(self, directory):
+        prefixes = [prefix for prefix in self.cache.get('CMAKE_PREFIX_PATH', '').split(';') if prefix]
+        if self.cache.get('Qt6_DIR'):
+            prefixes.append(os.path.join(self.cache['Qt6_DIR'], '..', '..', '..'))
+        if self.cache.get('VCPKG_TARGET_TRIPLET') and self.cache.get('VCPKG_INSTALLED_DIR'):
+            prefixes.append(os.path.join(self.cache['VCPKG_INSTALLED_DIR'], self.cache['VCPKG_TARGET_TRIPLET']))
+        environment = dict(os.environ)
+        environment['PATH'] = os.pathsep.join([directory] + [os.path.normpath(os.path.join(prefix, 'bin')) for prefix in prefixes] + [environment.get('PATH', '')])
+        environment['QT_QPA_PLATFORM'] = 'offscreen'
+        environment['PDF4QT_TEST_TIMEOUT_FACTOR'] = '5'
+        return environment
+
+
+# ---- the runs -------------------------------------------------------------------------------------------------------
+
+
+class TestProgram:
+    """A program of tests with the usual time of its functions"""
+
+    def __init__(self, name, left_out):
+        self.name = name
+        self.left_out = left_out
+        self.times = {}                 # function: seconds
+
+    def set_times(self, output):
+        for match in re.finditer(r'<TestFunction name="(\w+)">(.*?)</TestFunction>', output, re.DOTALL):
+            durations = re.findall(r'<Duration msecs="([\d.]+)"', match.group(2))
+            if match.group(1) not in ('initTestCase', 'cleanupTestCase'):
+                self.times[match.group(1)] = float(durations[-1]) / 1000.0 if durations else 0.0
+
+
+class History:
+    """The functions, which have found the mutations: those of the near lines are asked first"""
+
+    def __init__(self):
+        self.kills = collections.defaultdict(list)      # file: [(line, program, function)]
+        self.lock = threading.Lock()
+
+    def add(self, mutation, program, function):
+        with self.lock:
+            bisect.insort(self.kills[mutation.file], (mutation.line, program, function))
+
+    def get_order(self, mutation, programs):
+        """[(program, [functions])] in the order of the runs"""
+        with self.lock:
+            kills = list(self.kills[mutation.file])
+        weights = collections.defaultdict(float)
+        for line, program, function in kills:
+            weights[(program, function)] += 1.0 / (1.0 + abs(line - mutation.line)) + 1e-3
+        order = []
+        names = {program.name: index for index, program in enumerate(programs)}
+
+        def get_value(item):
+            program, function = item
+            seconds = programs[names[program]].times[function]
+            return weights.get(item, 0.0) / (0.05 + seconds)
+
+        best = sorted((item for item in weights if item[0] in names and item[1] in programs[names[item[0]]].times), key=get_value, reverse=True)[:6]
+        used = set()
+        for program, function in best:
+            if order and order[-1][0] == program:
+                order[-1][1].append(function)
+            else:
+                order.append((program, [function]))
+            used.add((program, function))
+        for program in programs:
+            rest = sorted((function for function in program.times if (program.name, function) not in used), key=lambda function: program.times[function])
+            if rest:
+                order.append((program.name, rest))
+        return order
+
+
+class Worker:
+    """Compiles the changed copies of one source in its own directory and runs the tests there"""
+
+    def __init__(self, run, index):
+        self.run = run
+        self.directory = os.path.join(run.directory, 'worker{}'.format(index))
+        self.sources = os.path.join(self.directory, 'src')
+        self.binaries = os.path.join(self.directory, 'bin')
+        for path in (self.sources, self.binaries):
+            shutil.rmtree(path, ignore_errors=True)
+            os.makedirs(path)
+        for path in glob.glob(os.path.join(glob.escape(run.tree.binaries), '*')):
+            name = os.path.basename(path)
+            if name.lower().endswith('.dll') or os.path.splitext(name)[0] in [program.name for program in run.programs]:
+                shutil.copy2(path, self.binaries)
+        self.changed_programs = []      # Linked with a changed header, the next mutation needs the original ones
+        self.environment = run.tree.get_test_environment(self.binaries)
+        self.write(None)
+        self.objects = {}
+        for build in run.builds:
+            data = self.compile(build)
+            if data is None:
+                fail('the source without a change cannot be compiled:\n' + self.error)
+            self.objects[build.object] = data
+        self.error = ''
+
+    def write(self, mutation):
+        for source in self.run.sources:
+            is_changed = mutation is not None and mutation.file == source.name
+            path = os.path.join(self.sources, os.path.basename(source.path))
+            # A copy of the header would hide nothing, but it is compiled only for its mutations
+            if source.path.endswith('.h') and not is_changed:
+                if os.path.exists(path):
+                    os.remove(path)
+                continue
+            with open(path, 'w', encoding='utf-8', newline='') as file:
+                file.write(source.apply(mutation) if is_changed else source.text.replace('\n', source.newline))
+
+    def get_object_path(self, build):
+        return os.path.join(self.directory, build.name + '.obj')
+
+    def compile(self, build, is_header=False):
+        """Returns the content of the object, None = an error"""
+        path = self.get_object_path(build)
+        if os.path.exists(path):
+            os.remove(path)
+        source = os.path.join(self.sources, os.path.basename(self.run.sources[0].path))
+        if build.user:
+            # The changed header is read as the first one, its guard hides the original one then
+            source = '{}" "/FI{}'.format(build.user, os.path.join(self.sources, os.path.basename(self.run.sources[1].path)))
+        command = '{} "/Fo{}" -c "{}"'.format(build.command_for_header if is_header else build.command, path, source)
+        process = subprocess.run(command, cwd=self.run.tree.path, env=self.run.tree.environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+        self.error = process.stdout.decode(errors='replace')
+        if process.returncode != 0 or not os.path.isfile(path):
+            return None
+        with open(path, 'rb') as file:
+            return file.read()
+
+    def link(self, target, is_header=False):
+        outputs, _, inputs, variables = target
+        name = os.path.basename(outputs[0])
+        changed = {build.object: self.get_object_path(build) for build in self.run.builds + (self.run.users if is_header else [])}
+        paths = [changed.get(path, path) for path in inputs]
+        response = os.path.join(self.directory, name + '.rsp')
+        with open(response, 'w', encoding='utf-8') as file:
+            file.write('\n'.join('"{}"'.format(path) for path in paths) + '\n' + re.sub(r'\$(.)', r'\1', variables.get('LINK_LIBRARIES', '')))
+            for build in self.run.builds:
+                if build.object in inputs and build.extra_object:
+                    file.write('\n"{}"'.format(build.extra_object))
+        kind = ' /dll' if name.lower().endswith('.dll') else ''
+        command = '"{}" /nologo "@{}" "/out:{}" "/implib:{}"{} /machine:x64 /INCREMENTAL:NO /OPT:NOREF /OPT:NOICF /ignore:4217,4286'.format(
+            self.run.linker, response, os.path.join(self.binaries, name), os.path.join(self.directory, name + '.lib'), kind)
+        for attempt in range(5):
+            process = subprocess.run(command, cwd=self.run.tree.path, env=self.run.tree.environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+            if process.returncode == 0:
+                return True
+            # The file of a program, which has just been ended, can be locked for a moment
+            time.sleep(0.5 * (attempt + 1))
+        self.error = process.stdout.decode(errors='replace')
+        return False
+
+    def get_error(self):
+        """The first error of the compiler or of the linker"""
+        return next((line.strip() for line in self.error.splitlines() if 'error' in line), self.error.strip())[-200:]
+
+    def run_functions(self, name, functions, limit):
+        """Returns (result, function, message): passed, killed, timeout. The logger of plain texts does not write to a pipe on Windows."""
+        command = [os.path.join(self.binaries, name + '.exe'), '-nocrashhandler', '-o', '-,xml'] + functions
+        process = subprocess.Popen(command, cwd=self.directory, env=self.environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        lines = queue.Queue()
+
+        def read():
+            for line in process.stdout:
+                lines.put(line)
+            lines.put(None)
+
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        total, longest = limit
+        begin = last = time.monotonic()
+        current = functions[0] if functions else ''
+        result = None
+        message = None              # The lines of a failure
+        while result is None:
+            wait = min(begin + total, last + longest) - time.monotonic()
+            try:
+                line = lines.get(timeout=max(wait, 0.01))
+            except queue.Empty:
+                if time.monotonic() >= min(begin + total, last + longest):
+                    result = ('timeout', current, '')
+                continue
+            if line is None:
+                code = process.wait()
+                result = ('passed', '', '') if code == 0 else ('killed', current, 'exit code {}'.format(code))
+                break
+            last = time.monotonic()
+            text = line.decode(errors='replace').strip()
+            if message is not None:
+                message += ' ' + text
+                if '</Incident>' in text or len(message) > 2000:
+                    result = ('killed', current, re.sub(r'<!\[CDATA\[|\]\]>|</?\w+>', '', message).strip())
+                continue
+            match = re.match(r'<TestFunction name="(\w+)">', text)
+            if match:
+                current = match.group(1)
+            elif re.match(r'<Incident type="(?:fail|xpass)"', text):
+                message = ''
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        reader.join()
+        process.stdout.close()
+        return result
+
+    def execute(self, mutation):
+        """Returns the result of a mutation as a dictionary"""
+        begin = time.monotonic()
+        self.write(mutation)
+        is_header = mutation.file.endswith('.h')
+        for output in self.changed_programs:
+            shutil.copy2(os.path.join(self.run.tree.path, output), self.binaries)
+        self.changed_programs = self.run.programs_with_header if is_header else []
+        changed = False
+        for build in self.run.builds + (self.run.users if is_header else []):
+            data = self.compile(build, is_header)
+            if data is None:
+                return {'result': 'broken', 'message': self.get_error(), 'seconds': time.monotonic() - begin}
+            if is_header or data != self.objects[build.object]:
+                changed = True
+        if not changed:
+            return {'result': 'equivalent', 'seconds': time.monotonic() - begin}
+
+        linked = set()
+        order = self.run.history.get_order(mutation, self.run.programs)
+        for name, functions in order:
+            for output in self.run.needed_for_header[name] if is_header else self.run.needed[name]:
+                if output not in linked:
+                    if not self.link(self.run.targets[output], is_header):
+                        return {'result': 'broken', 'message': self.get_error(), 'seconds': time.monotonic() - begin}
+                    linked.add(output)
+            result, function, message = self.run_functions(name, functions, self.run.get_limit(name, functions))
+            if result != 'passed' and (result == 'timeout' or re.search(r'\d ms\b|timer|elapsed', message)):
+                # The machine can be busy: the same function alone again
+                result, function, message = self.run_functions(name, [function] if function in functions else functions, tuple(2 * value for value in self.run.get_limit(name, functions)))
+            if result != 'passed':
+                self.run.history.add(mutation, name, function)
+                return {'result': result, 'test': name + '.' + function, 'message': message[:300], 'seconds': time.monotonic() - begin}
+        return {'result': 'survived', 'seconds': time.monotonic() - begin}
+
+
+class Build:
+    """How an object of the source is compiled"""
+
+    def __init__(self, run, index, output, user=None):
+        self.object = output
+        self.user = user                # Another source, which is compiled only for the mutations of the header
+        self.name = '{}{}{}'.format(os.path.basename(run.sources[0].path).split('.')[0], '_user' if user else '', index)
+        command = run.tree.get_command(output)
+        self.extra_object = None
+        command = re.sub(r'\s(?:/showIncludes|/FS)(?=\s|$)', ' ', command)
+        command = re.sub(r'\s/F[od]\S+', ' ', command)
+        command = re.sub(r'\s[-/]c\s+\S+', ' ', command)
+        forced = re.search(r'\s/FI(\S+)', command)
+        command = re.sub(r'\s(?:/Yu|/Fp|/FI)\S+', ' ', command)
+        command += ' /Brepro "/I{}"'.format(os.path.dirname(run.sources[0].path))
+        # Its own header must not be there for the mutations of the header, also as a header of another one
+        self.command_for_header = command + (' "/FI{}"'.format(forced.group(1)) if forced and not user else '')
+        if user:
+            return
+
+        # The headers of the source are precompiled, they take the most of the time
+        includes = re.match(r'(?:\s*(?://[^\n]*|#include[^\n]*)?\n)*', run.sources[0].text).group()
+        includes = re.findall(r'^#include[^\n]*', includes, re.MULTILINE)
+        self.command = self.precompile(run, command, forced.group(1) if forced else None, includes, 'all')
+        self.extra_object = self.precompiled
+
+    def precompile(self, run, command, forced, includes, name):
+        base = os.path.join(run.directory, self.name + '_' + name)
+        with open(base + '.h', 'w', encoding='utf-8') as file:
+            file.write(''.join('#include "{}"\n'.format(path) for path in [forced] if path) + '\n'.join(includes) + '\n')
+        with open(base + '.cpp', 'w', encoding='utf-8') as file:
+            file.write('')
+        options = ' "/Fp{0}.pch" "/FI{0}.h"'.format(base)
+        process = subprocess.run('{0} "/Yc{1}.h"{2} "/Fo{1}.obj" -c "{1}.cpp"'.format(command, base, options), cwd=run.tree.path, env=run.tree.environment, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+        if process.returncode != 0:
+            fail('the headers cannot be precompiled:\n' + process.stdout.decode(errors='replace'))
+        self.precompiled = base + '.obj'
+        return command + ' "/Yu{}.h"'.format(base) + options
+
+
+class Run:
+    """The mutations of one source"""
+
+    def __init__(self, tree, path, programs, out, arguments):
+        self.tree = tree
+        self.programs = programs
+        self.arguments = arguments
+        self.directory = os.path.join(out, os.path.basename(path).split('.')[0])
+        os.makedirs(self.directory, exist_ok=True)
+        self.sources = [Source(os.path.relpath(path, tree.source).replace('\\', '/'), path)]
+        header = os.path.splitext(path)[0] + '.h'
+        if os.path.isfile(header):
+            self.sources.append(Source(os.path.relpath(header, tree.source).replace('\\', '/'), header))
+        self.history = History()
+        self.results_path = os.path.join(out, 'results.jsonl')
+        self.write_lock = threading.Lock()
+
+    def prepare(self):
+        found = self.tree.get_objects(self.sources[0].path)
+        if not found:
+            fail('{} is not compiled in the tree'.format(self.sources[0].name))
+        self.targets = {}
+        for _, targets in found:
+            for target in targets:
+                self.targets[target[0][0]] = target
+        # Each test needs its own program, when it contains the source, else the libraries with the source
+        libraries = [output for output in self.targets if output.lower().endswith('.dll')]
+        names = {os.path.splitext(os.path.basename(output))[0]: output for output in self.targets}
+        self.needed = {program.name: [names[program.name]] if program.name in names else libraries for program in self.programs}
+        used = {output for outputs in self.needed.values() for output in outputs}
+        self.tree.check_built(used, [source.path for source in self.sources])
+        objects = [output for output, targets in found if any(target[0][0] in used for target in targets)]
+        self.builds = [Build(self, index, output) for index, output in enumerate(objects)]
+        self.users = []
+        self.programs_with_header = []
+        self.needed_for_header = {name: list(outputs) for name, outputs in self.needed.items()}
+        if len(self.sources) > 1:
+            programs = {os.path.splitext(os.path.basename(statement[0][0]))[0]: statement for statement in self.tree.statements if '_EXECUTABLE_LINKER_' in statement[1]}
+            programs = {name: programs[name] for name in self.needed if name in programs}
+            users = self.tree.get_users(self.sources[1].path, [self.targets[output] for output in used] + list(programs.values()), objects)
+            self.users = [Build(self, index, output, path) for index, (output, path) in enumerate(users)]
+            for name, statement in programs.items():
+                output = statement[0][0]
+                if output not in self.needed[name] and any(user in statement[2] for user, _ in users):
+                    self.targets[output] = statement
+                    self.needed_for_header[name].append(output)
+                    self.programs_with_header.append(output)
+        linker = os.path.join(self.tree.environment.get('VCINSTALLDIR', self.tree.environment.get('VCInstallDir', '')), 'Tools', 'Llvm', 'x64', 'bin', 'lld-link.exe')
+        self.linker = linker if os.path.isfile(linker) else 'link.exe'
+
+    def measure(self, workers):
+        """The usual time of the tests with as many processes as later. The programs are linked first, as those of the mutations."""
+        for worker in workers:
+            worker.write(None)
+
+        def run_program(item):
+            worker, program = item
+            for output in self.needed[program.name]:
+                if not worker.link(self.targets[output]):
+                    fail('{} cannot be linked:\n{}'.format(output, worker.error))
+            process = subprocess.run([os.path.join(worker.binaries, program.name + '.exe'), '-o', '-,xml'], cwd=worker.directory, env=worker.environment, stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False)
+            if process.returncode != 0:
+                fail('{} fails without a mutation (exit code {})'.format(program.name, process.returncode))
+            program.set_times(process.stdout.decode(errors='replace'))
+
+        with concurrent.futures.ThreadPoolExecutor(len(workers)) as executor:
+            for index in range(0, len(self.programs), len(workers)):
+                list(executor.map(run_program, zip(workers, self.programs[index:])))
+        for program in self.programs:
+            for function in program.left_out:
+                if function not in program.times:
+                    fail('{} has no function {}'.format(program.name, function))
+                del program.times[function]
+
+    def get_limit(self, name, functions):
+        """The limits of the time in seconds: of the functions together and of one of them"""
+        program = next(program for program in self.programs if program.name == name)
+        times = [program.times.get(function, 0.0) for function in functions]
+        return SLACK_SECONDS + TIME_FACTOR * sum(times), SLACK_SECONDS + TIME_FACTOR * max(times)
+
+    def execute(self, mutations):
+        workers = []
+        with concurrent.futures.ThreadPoolExecutor(self.arguments.jobs) as executor:
+            workers = list(executor.map(lambda index: Worker(self, index), range(min(self.arguments.jobs, max(len(mutations), 1)))))
+        self.check_header(workers[0])
+        mutations = [mutation for mutation in mutations if not mutation.file.endswith('.h') or self.is_header_used]
+        self.measure(workers)
+        seconds = sum(sum(program.times.values()) for program in self.programs)
+        print('{}: {} mutations, the tests take {:.0f} s'.format(self.sources[0].name, len(mutations), seconds), flush=True)
+        begin = time.monotonic()
+        pending = queue.Queue()
+        for mutation in mutations:
+            pending.put(mutation)
+        counts = collections.Counter()
+        sources = {source.name: source for source in self.sources}
+
+        def work(worker):
+            while not self.arguments.stop.is_set():
+                try:
+                    mutation = pending.get_nowait()
+                except queue.Empty:
+                    return
+                result = worker.execute(mutation)
+                source = sources[mutation.file]
+                record = {'key': mutation.key, 'file': mutation.file, 'line': mutation.line, 'rule': mutation.rule, 'change': source.describe(mutation),
+                          'text': source.lines[mutation.line - 1].strip()[:200], **result}
+                record['seconds'] = round(record['seconds'], 2)
+                with self.write_lock:
+                    with open(self.results_path, 'a', encoding='utf-8') as file:
+                        file.write(json.dumps(record) + '\n')
+                    counts[record['result']] += 1
+                    done = sum(counts.values())
+                    if done % 100 == 0:
+                        print('  {} of {}, {:.0f} s, {}'.format(done, len(mutations), time.monotonic() - begin, dict(counts)), flush=True)
+                if time.monotonic() > self.arguments.end:
+                    self.arguments.stop.set()
+
+        with concurrent.futures.ThreadPoolExecutor(len(workers)) as executor:
+            for future in [executor.submit(work, worker) for worker in workers]:
+                future.result()
+        for worker in workers:
+            shutil.rmtree(worker.directory, ignore_errors=True)
+        done = sum(counts.values())
+        print('{}: {} mutations in {:.0f} s ({:.2f} s for one), {}'.format(self.sources[0].name, done, time.monotonic() - begin, (time.monotonic() - begin) / max(done, 1), dict(counts)), flush=True)
+
+    def check_header(self, worker):
+        """Is a changed copy of the header really used by the source?"""
+        self.is_header_used = False
+        if len(self.sources) < 2:
+            return
+        path = os.path.join(worker.sources, os.path.basename(self.sources[1].path))
+        with open(path, 'w', encoding='utf-8') as file:
+            file.write('#error mutation_run\n')
+        self.is_header_used = worker.compile(self.builds[0], True) is None
+        os.remove(path)
+        if self.is_header_used and worker.compile(self.builds[0], True) is None:
+            fail('the source without a change cannot be compiled:\n' + worker.error)
+        if not self.is_header_used:
+            print('{}: its header is hidden by another one, it is not mutated'.format(self.sources[0].name))
+
+
+def read_results(path):
+    """The last result of each mutation"""
+    results = {}
+    if os.path.isfile(path):
+        with open(path, encoding='utf-8') as file:
+            for line in file:
+                try:
+                    record = json.loads(line)
+                    results[record['key']] = record
+                except ValueError:
+                    pass                # A line cut by the end of the run
+    return results
+
+
+def read_known(path):
+    known = {}
+    if os.path.isfile(path):
+        with open(path, encoding='utf-8') as file:
+            for line in file:
+                match = re.match(r'([\da-f]{12})\s+(.*)', line.rstrip())
+                if match:
+                    known[match.group(1)] = match.group(2)
+    return known
+
+
+def get_changed_lines(tree, commit, name):
+    process = subprocess.run(['git', '-C', tree.source, 'diff', '--unified=0', commit, '--', name], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=True)
+    lines = set()
+    for match in re.finditer(r'^@@ -\S+ \+(\d+)(?:,(\d+))? @@', process.stdout.decode(errors='replace'), re.MULTILINE):
+        lines.update(range(int(match.group(1)), int(match.group(1)) + int(match.group(2) or 1)))
+    return lines
+
+
+def print_report(sources, selected, results, known):
+    print('{:<58}{:>8}{:>8}{:>8}{:>9}{:>9}{:>9}{:>8}{:>8}'.format('source', 'places', 'broken', 'same', 'counted', 'killed', 'timeout', 'known', 'open'))
+    survivors = []
+    for source in sources:
+        records = [(mutation, results.get(mutation.key)) for mutation in selected[source.name]]
+        counts = collections.Counter(record['result'] for _, record in records if record)
+        alive = [(mutation, record) for mutation, record in records if record and record['result'] == 'survived']
+        judged = sum(mutation.key in known for mutation, _ in alive)
+        counted = counts['killed'] + counts['timeout'] + counts['survived']
+        print('{:<58}{:>8}{:>8}{:>8}{:>9}{:>9}{:>9}{:>8}{:>8}'.format(source.name, len(records), counts['broken'], counts['equivalent'], counted, counts['killed'], counts['timeout'], judged, len(alive) - judged))
+        survivors += [(source, mutation) for mutation, _ in alive if mutation.key not in known]
+    for source, mutation in sorted(survivors, key=lambda item: (item[1].file, item[1].line, item[1].begin)):
+        print('{} {}:{}: {}: {}\n             {}'.format(mutation.key, mutation.file, mutation.line, mutation.rule, source.describe(mutation), source.lines[mutation.line - 1].strip()[:170]))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('sources', nargs='+')
+    parser.add_argument('--tree', required=True)
+    parser.add_argument('--tests')
+    parser.add_argument('--out')
+    parser.add_argument('--jobs', type=int, default=8)
+    parser.add_argument('--sample', type=int)
+    parser.add_argument('--seed', type=int, default=1)
+    parser.add_argument('--base')
+    parser.add_argument('--lines')
+    parser.add_argument('--rules')
+    parser.add_argument('--repeat')
+    parser.add_argument('--list', action='store_true')
+    parser.add_argument('--report', action='store_true')
+    parser.add_argument('--minutes', type=float)
+    arguments = parser.parse_args()
+    if os.name != 'nt':
+        fail('only a tree of MSVC on Windows is supported')
+
+    tree = Tree(arguments.tree)
+    out = os.path.abspath(arguments.out or os.path.join(tree.path, 'mutation'))
+    os.makedirs(out, exist_ok=True)
+    results = read_results(os.path.join(out, 'results.jsonl'))
+    known = read_known(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mutation_known.txt'))
+    rules = arguments.rules.split(',') if arguments.rules else RULES
+    if any(rule not in RULES for rule in rules):
+        fail('the rules are ' + ', '.join(RULES))
+    arguments.stop = threading.Event()
+    arguments.end = time.monotonic() + (arguments.minutes * 60.0 if arguments.minutes else 1e9)
+    job = None
+    all_sources = []
+    all_selected = {}
+    for name in arguments.sources:
+        path = os.path.normpath(os.path.join(tree.source, name))
+        stem = os.path.splitext(os.path.basename(path))[0]
+        if not os.path.isfile(path) or not path.endswith('.cpp'):
+            fail('no source: ' + name)
+        tests = arguments.tests or TESTS.get(stem)
+        if not tests:
+            fail('no tests of {} are known, use --tests'.format(name))
+        programs = {}
+        for item in tests.split(','):
+            program, _, function = item.partition(':')
+            programs.setdefault(program, TestProgram(program, []))
+            if function:
+                programs[program].left_out.append(function)
+        run = Run(tree, path, list(programs.values()), out, arguments)
+        selected = []
+        for source in run.sources:
+            mutations = [mutation for mutation in source.get_mutations() if mutation.rule in rules]
+            if arguments.base:
+                lines = get_changed_lines(tree, arguments.base, source.name)
+                mutations = [mutation for mutation in mutations if mutation.line in lines]
+            if arguments.lines:
+                first, last = (int(value) for value in arguments.lines.split('-'))
+                mutations = [mutation for mutation in mutations if first <= mutation.line <= last and source is run.sources[0]]
+            selected += mutations
+        # A part of a random order is a sample, and the tests learn from all places of the source
+        random.Random('{}{}'.format(arguments.seed, stem)).shuffle(selected)
+        if arguments.sample:
+            selected = selected[:arguments.sample]
+        all_sources += run.sources
+        for source in run.sources:
+            all_selected[source.name] = [mutation for mutation in selected if mutation.file == source.name]
+        if arguments.list:
+            texts = {source.name: source for source in run.sources}
+            for mutation in sorted(selected, key=lambda item: (item.file, item.line, item.begin)):
+                print('{} {}:{}: {}: {}'.format(mutation.key, mutation.file, mutation.line, mutation.rule, texts[mutation.file].describe(mutation)))
+            continue
+        if arguments.report or arguments.stop.is_set():
+            continue
+        repeated = arguments.repeat.split(',') if arguments.repeat else []
+        pending = [mutation for mutation in selected if mutation.key not in results or results[mutation.key]['result'] in repeated or mutation.key in repeated]
+        if repeated:
+            pending = [mutation for mutation in pending if mutation.key in results]
+        if not pending:
+            continue
+        if job is None:
+            job = limit_processes()
+        for record in results.values():
+            if record.get('test') and record['file'] in all_selected:
+                program, function = record['test'].split('.')
+                bisect.insort(run.history.kills[record['file']], (record['line'], program, function))
+        run.prepare()
+        run.execute(pending)
+        results = read_results(os.path.join(out, 'results.jsonl'))
+    if not arguments.list:
+        print_report(all_sources, all_selected, results, known)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
