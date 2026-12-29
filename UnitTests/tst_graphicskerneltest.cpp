@@ -156,6 +156,9 @@ struct TestData
     TestRow<int> row;
     TestRow<int> index;                             ///< Pixel of the image, its right and lower neighbors exist
     TestRow<float> table;
+    int startSum;                                   ///< Sum before the row, sums[i] = startSum + differences[0] + ... + differences[i]
+    TestRow<int> sums;
+    TestRow<int> differences;
     int componentCount;                             ///< Components of the interleaved pixels, 1 to MAXIMUM_COMPONENTS by the seed
     TestRow<float> interleaved;                     ///< componentCount * count
 
@@ -196,6 +199,9 @@ TestData::TestData(int count, TestValues values, unsigned int seed) :
     row(count),
     index(count),
     table(TABLE_SIZE),
+    startSum(0),
+    sums(count),
+    differences(count),
     componentCount(1 + static_cast<int>(seed % MAXIMUM_COMPONENTS)),
     interleaved(componentCount * count),
     targetIntegers(count),
@@ -283,6 +289,29 @@ TestData::TestData(int count, TestValues values, unsigned int seed) :
     {
         bytes[i] = static_cast<unsigned char>(generator());
         shorts[i] = static_cast<unsigned short>(generator());
+    }
+    // The sums are chosen and the differences are made from them: a coverage a little over its range on both sides, the
+    // limits of the noise and of int, any bits
+    static constexpr int SUM_LIMITS[] = { 0, 31, 32, 33, 1 << 23, (1 << 24) - 33, (1 << 24) - 32, (1 << 24) - 31, 1 << 24, -1, std::numeric_limits<int>::max(), std::numeric_limits<int>::min() };
+    const auto getSum = [&]() -> int
+    {
+        switch (values)
+        {
+            case TestValues::Steps:
+                return static_cast<int>(generator() % ((1u << 24) + 200u)) - 100;
+            case TestValues::Limits:
+                return SUM_LIMITS[generator() % std::size(SUM_LIMITS)];
+            default:
+                return static_cast<int>(generator());
+        }
+    };
+    startSum = getSum();
+    unsigned int previousSum = static_cast<unsigned int>(startSum);
+    for (int i = 0; i < count; ++i)
+    {
+        sums[i] = getSum();
+        differences[i] = static_cast<int>(static_cast<unsigned int>(sums[i]) - previousSum);
+        previousSum = static_cast<unsigned int>(sums[i]);
     }
     for (size_t i = 0; i < interleaved.size(); ++i)
     {
@@ -541,6 +570,8 @@ private slots:
     void conversions();
     void notANumber_data();
     void notANumber();
+    void runningCoverage_data();
+    void runningCoverage();
     void imagePositions_data();
     void imagePositions();
     void sums_data();
@@ -601,6 +632,9 @@ std::vector<TestKernel> GraphicsKernelTest::createKernels()
         [](const Data& d, int i) { return double(d.alpha[i]) - d.backdrop[1][i]; });
     add("clamp", [](const Table& t, Data& d) { t.clamp(d.target[0].data(), d.source[0].data(), 0.25f, 0.75f, d.count); },
         [](const Data& d, int i) { return std::clamp(double(d.source[0][i]), 0.25, 0.75); });
+
+    add("runningCoverage", [](const Table& t, Data& d) { t.runningCoverage(d.target[0].data(), d.differences.data(), d.startSum, d.count); },
+        [](const Data& d, int i) { return std::clamp((double(d.sums[i]) - 32.0) / (16777216.0 - 64.0), 0.0, 1.0); }, 1.0e-7);
 
     // Compositing
     add("over", [](const Table& t, Data& d) { t.over(d.target[0].data(), d.backdrop[1].data(), d.alpha.data(), d.source[0].data(), d.count); },
@@ -1589,6 +1623,67 @@ void GraphicsKernelTest::notANumber()
     QVERIFY(target[63] == 0.0f);
 }
 
+void GraphicsKernelTest::runningCoverage_data()
+{
+    addSets();
+}
+
+void GraphicsKernelTest::runningCoverage()
+{
+    const PDFGraphicsKernelTable* table = getTestedTable();
+    static constexpr int FULL = 1 << 24;
+    static constexpr int COUNT = 256;
+    const TestRow<int> differences(COUNT);
+    const TestTarget<float> target(COUNT);
+
+    // The limits of the noise are exact, a unit inside of them is not
+    const std::pair<int, int> limits[] = { { std::numeric_limits<int>::min(), 0 }, { -1, 0 }, { 0, 0 }, { 31, 0 }, { 32, 0 }, { 33, 2 }, { FULL - 34, 2 },
+                                           { FULL - 32, 1 }, { FULL - 31, 1 }, { FULL, 1 }, { FULL + 32, 1 }, { std::numeric_limits<int>::max(), 1 } };
+    for (const auto& [sum, expected] : limits)
+    {
+        table->runningCoverage(target.data(), differences.data(), sum, 16);
+        for (int i = 0; i < 16; ++i)
+        {
+            const bool isRight = expected == 2 ? target[i] > 0.0f && target[i] < 1.0f : target[i] == float(expected);
+            QVERIFY2(isRight, qPrintable(QString("sum %1: %2").arg(sum).arg(target[i], 0, 'g', 10)));
+        }
+    }
+
+    // A rectangle from the pixel 5 to the pixel 200 with a half of a pixel at both ends, over all blocks of the row
+    differences[5] = FULL / 2;
+    differences[6] = FULL / 2;
+    differences[200] = -FULL / 2;
+    differences[201] = -FULL / 2;
+    table->runningCoverage(target.data(), differences.data(), 0, COUNT);
+    for (int i = 0; i < COUNT; ++i)
+    {
+        const float expected = i == 5 || i == 200 ? 0.5f : i > 5 && i < 200 ? 1.0f : 0.0f;
+        QVERIFY2(target[i] == expected, qPrintable(QString("pixel %1: %2").arg(i).arg(target[i])));
+    }
+
+    // The sum passes over the limit of int and comes back
+    std::fill_n(differences.data(), COUNT, 0);
+    differences[1] = std::numeric_limits<int>::max();
+    differences[2] = 1;
+    differences[3] = std::numeric_limits<int>::min();
+    table->runningCoverage(target.data(), differences.data(), FULL, 16);
+    QVERIFY(target[0] == 1.0f);
+    QVERIFY(target[1] == 0.0f);
+    QVERIFY(target[2] == 0.0f);
+    QVERIFY(target[3] == 1.0f);
+    QVERIFY(target[15] == 1.0f);
+
+    // A row in parts of 16 pixels has the bits of the whole one
+    const TestData data(COUNT, TestValues::Steps, 1);
+    const TestTarget<float> part(16);
+    table->runningCoverage(target.data(), data.differences.data(), data.startSum, COUNT);
+    for (int start = 0; start < COUNT; start += 16)
+    {
+        table->runningCoverage(part.data(), data.differences.data() + start, start ? data.sums[start - 1] : data.startSum, 16);
+        QCOMPARE(std::memcmp(part.data(), target.data() + start, 16 * sizeof(float)), 0);
+    }
+}
+
 void GraphicsKernelTest::imagePositions_data()
 {
     addSets();
@@ -1895,6 +1990,7 @@ void GraphicsKernelTest::brokenRules_data()
     QTest::newRow("overlap") << QString("overlap") << true;
     QTest::newRow("overlap behind the first half of a source of reduceHalf") << QString("reduceHalf") << true;
     QTest::newRow("overlap behind the first quarter of the target of packRgba64") << QString("packRgba64") << true;
+    QTest::newRow("overlap of a coverage with its differences") << QString("runningCoverage") << true;
     QTest::newRow("overlap in the interleaved pixels") << QString("interleave") << true;
 }
 
@@ -2068,6 +2164,12 @@ int main(int argc, char* argv[])
             unsigned short* target = memory.takeShorts(1024);
             const float* source = reinterpret_cast<const float*>(target + 32);
             table.packRgba64(target, source, rows.data(), rows.data() + 16, rows.data() + 32, 16);
+        }
+        else if (rule == "runningCoverage")
+        {
+            int* differences = memory.takeIntegers(64);
+            std::fill_n(differences, 64, 0);
+            table.runningCoverage(reinterpret_cast<float*>(differences + 16), differences, 0, 32);
         }
         else if (rule == "interleave")
         {
