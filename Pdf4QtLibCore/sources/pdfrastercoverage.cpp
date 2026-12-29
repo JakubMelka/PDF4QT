@@ -2171,11 +2171,12 @@ void PDFRasterCoverageRow::write(const PDFRasterPlane& plane, const QRect& area,
     const int width = area.width();
     const int height = area.height();
 
-    // The kernels need whole aligned rows. Both ways give the same bits.
+    // The kernels need whole aligned rows. Both ways give the same bits. What they write behind the area is a zero or it is written later, because the areas
+    // go from the left to the right.
     const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
     const int count = getCount(width);
     const int column = area.left() - plane.area.left();
-    const bool isAligned = getCount(column) == column && (count == width || column + width == plane.area.width());
+    const bool isAligned = getCount(column) == column;
     for (int row = 0; row < height; ++row)
     {
         int* rowDifferences = differences + qsizetype(row) * rowLength;

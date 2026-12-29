@@ -579,6 +579,25 @@ void RasterCoverageTest::strokesOfCurves()
         const double error = Helper::getError(Helper::render(PDFRasterShape::createStroke(geometry, stroke, QTransform(), PAGE), PAGE), Helper::getSampledCoverage(isInside, PAGE, SAMPLES));
         QVERIFY2(error < 1.0 / SAMPLES + 2.0 * PDFRasterShape::FLATTENING_TOLERANCE, qPrintable(QString("%1: %2").arg(i).arg(error)));
     }
+
+    // Nothing inside of a curve is a join: the style of the joins does not matter. The curves turn by a right angle in a small place, the pens are wide.
+    for (const double size : { 0.02, 0.5, 4.0 })
+    {
+        PDFRasterGeometry geometry;
+        geometry.elements = { Element::Move, Element::Cubic };
+        geometry.points = { QPointF(8.0, 8.0), QPointF(8.0 + 0.55 * size, 8.0), QPointF(8.0 + size, 8.0 + 0.45 * size), QPointF(8.0 + size, 8.0 + size) };
+        Helper::finish(geometry);
+        std::vector<RasterCoverageImage> images;
+        for (const Qt::PenJoinStyle join : { Qt::RoundJoin, Qt::BevelJoin, Qt::SvgMiterJoin })
+        {
+            PDFRasterStroke stroke = createPen(12.0);
+            stroke.join = join;
+            images.push_back(Helper::render(PDFRasterShape::createStroke(geometry, stroke, QTransform(), PAGE), PAGE));
+        }
+        const std::vector<double> expected(images[0].values.cbegin(), images[0].values.cend());
+        QVERIFY(Helper::getError(images[1], expected) < 3.0 * PDFRasterShape::FLATTENING_TOLERANCE);
+        QVERIFY(Helper::getError(images[2], expected) < 3.0 * PDFRasterShape::FLATTENING_TOLERANCE);
+    }
 }
 
 void RasterCoverageTest::largeOutlines_data()
@@ -711,6 +730,7 @@ void RasterCoverageTest::crowdedCell()
         polygons[0].emplace_back(positionX(generator), positionY(generator));
     }
     polygons.insert(polygons.end(), 301, Helper::createRectangle(100.5, 10.0, 110.0, 20.0));
+    polygons.insert(polygons.end(), 303, Helper::createRectangle(100.5, 30.0, 110.0, 40.0));
 
     const QRect page(0, 0, 200, 100);
     for (const Qt::FillRule fillRule : { Qt::WindingFill, Qt::OddEvenFill })
@@ -726,7 +746,8 @@ void RasterCoverageTest::crowdedCell()
         QCOMPARE(image.get(95, 15), 0.0f);
         QCOMPARE(image.get(112, 15), 0.0f);
         QCOMPARE(image.get(0, 0), 0.0f);
-        // 301 halves: limited to 1 by the nonzero rule, 150.5 is folded to 0.5 by the even-odd one
+        // 301 and 303 halves: limited to 1 by the nonzero rule, 150.5 = 2 * 75 + 0.5 and 151.5 = 2 * 76 - 0.5 are folded to 0.5 by the even-odd one
+        QVERIFY(std::abs(image.get(100, 35) - (fillRule == Qt::WindingFill ? 1.0 : 0.5)) < Helper::ROUNDING);
         QVERIFY(std::abs(image.get(100, 15) - (fillRule == Qt::WindingFill ? 1.0 : 0.5)) < Helper::ROUNDING);
         QVERIFY(Helper::isIndependentOfDivision(shape, page, generator));
     }
@@ -873,9 +894,9 @@ void RasterCoverageTest::largePage()
     QCOMPARE(Helper::render(triangleShape, tile).fill, PDFRasterFill::Full);
 
     // Horizontal stripes of the height 0.1 in the distance of 0.2. The sides of the first one are not among the edges, but they cross all columns;
-    // the edges of the second one are slanted and go through all columns.
-    const QRect page(0, 0, 32000, 10000);
-    for (const double slope : { 0.0, 0.05 })
+    // the edges of the second one are slanted and go through all columns. The third one is turned, so its edges go through all rows and no column.
+    const QRect page(0, 0, 32000, 32000);
+    for (const auto& [slope, isTurned] : { std::pair<double, bool>(0.0, false), std::pair<double, bool>(0.05, false), std::pair<double, bool>(0.05, true) })
     {
         for (const int count : { 3000, 30000 })
         {
@@ -885,9 +906,15 @@ void RasterCoverageTest::largePage()
                 const double y = 0.2 * i;
                 stripes.insert(stripes.end(), { QPointF(0.0, y), QPointF(32000.0, y + slope), QPointF(32000.0, y + 0.1 + slope), QPointF(0.0, y + 0.1) });
             }
+            for (QPointF& point : stripes)
+            {
+                point = isTurned ? QPointF(point.y(), point.x()) : point;
+            }
             const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry({ stripes }), QTransform(), page, true);
             QVERIFY(!shape.isNormalized() || count == 3000);
-            const RasterCoverageImage image = Helper::render(shape, QRect(16000, 300, 200, 80));
+            // Over the limit there is no index: 120000 edges with 48 bytes in vectors, which can have a reserve
+            QVERIFY2(count == 3000 || shape.getDataSize() < 20000000, qPrintable(QString::number(shape.getDataSize())));
+            const RasterCoverageImage image = Helper::render(shape, isTurned ? QRect(300, 16000, 80, 200) : QRect(16000, 300, 200, 80));
             for (const float value : image.values)
             {
                 QVERIFY(std::abs(value - 0.5) < 2.0 * Helper::ROUNDING);
@@ -1431,9 +1458,9 @@ void RasterCoverageTest::cachedOutlines()
     PDFRasterOutlineCache cache;
     for (int i = 0; i < 200; ++i)
     {
-        // Two sizes, turned or not, any position, also out of the page
+        // Some sizes, turned or not, any position, also out of the page
         const double scale = i % 3 == 0 ? 20.0 : 35.0;
-        const QTransform matrix(scale, i % 5 == 0 ? 5.0 : 0.0, 0.0, -scale, position(generator) - 10.0, position(generator) + 20.0);
+        const QTransform matrix(i % 7 == 0 ? 10.0 : scale, i % 5 == 0 ? 5.0 : 0.0, 0.0, -scale, position(generator) - 10.0, position(generator) + 20.0);
         const PDFRasterGeometry& outline = outlines[size_t(i % 4)];
         const PDFRasterShape cached = PDFRasterShape::createFill(outline, matrix, page, false, &cache);
         const PDFRasterShape single = PDFRasterShape::createFill(outline, matrix, page, false);
