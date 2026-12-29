@@ -129,8 +129,8 @@ public:
         QRect area;
         int rowLength = 0;
         float* const* colors = nullptr;     ///< Tints of the components (not multiplied by the alpha), nullptr for those that are not in getComponents
-        float* shape = nullptr;             ///< Object shape; nullptr, if hasShape is false
-        float* opacity = nullptr;           ///< Mask of an image, it takes part as the soft mask does (AIS); nullptr, if hasOpacity is false
+        float* shape = nullptr;             ///< Object shape, also /Mask of an image (PDFRasterImage::isExplicitMask); nullptr, if hasShape is false
+        float* opacity = nullptr;           ///< /SMask of an image, it takes part as the soft mask does (AIS); nullptr, if hasOpacity is false
     };
 
     PDFRasterSource() = default;
