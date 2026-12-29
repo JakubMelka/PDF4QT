@@ -102,7 +102,7 @@ enum class BlackPointCompensationMode
 
 /// Image raw data - containing data for image. Image data are row-ordered, and by components.
 /// So the row can be for 3-components RGB like 'RGBRGBRGB...RGB', where size of row in bytes is 3 * width of image.
-class PDFImageData
+class PDF4QTLIBCORESHARED_EXPORT PDFImageData
 {
 public:
 
@@ -951,7 +951,7 @@ private:
     PDFObjectReference m_metadata;
 };
 
-class PDFIndexedColorSpace : public PDFAbstractColorSpace
+class PDF4QTLIBCORESHARED_EXPORT PDFIndexedColorSpace : public PDFAbstractColorSpace
 {
 public:
     explicit PDFIndexedColorSpace(PDFColorSpacePointer baseColorSpace, QByteArray&& colors, int maxValue);
@@ -1056,7 +1056,7 @@ private:
     bool m_isAll;
 };
 
-class PDFDeviceNColorSpace : public PDFAbstractColorSpace
+class PDF4QTLIBCORESHARED_EXPORT PDFDeviceNColorSpace : public PDFAbstractColorSpace
 {
 public:
 

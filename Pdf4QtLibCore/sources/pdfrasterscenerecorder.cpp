@@ -152,19 +152,19 @@ public:
 
     static RenderingIntent getRenderingIntent(RenderingIntent renderingIntent)
     {
-        // ISO 32000-2, 8.6.5.8: an unknown intent is RelativeColorimetric, which is also the initial value (Table 51)
+        // ISO 32000-2, 8.6.5.8: an unknown intent is RelativeColorimetric
         return renderingIntent == RenderingIntent::Auto || renderingIntent == RenderingIntent::Unknown ? RenderingIntent::RelativeColorimetric : renderingIntent;
     }
+
+    /// Largest component of a color. It is far out of the range of every color space, so a larger one has the same color.
+    static constexpr PDFColorComponent MAXIMUM_COLOR_COMPONENT = 1.0e6f;
 
     static PDFColor getColor(const PDFColor& color)
     {
         PDFColor result = color;
         for (size_t i = 0; i < result.size(); ++i)
         {
-            if (!std::isfinite(result[i]))
-            {
-                result[i] = 0.0f;
-            }
+            result[i] = qBound(-MAXIMUM_COLOR_COMPONENT, result[i], MAXIMUM_COLOR_COMPONENT);
         }
         return result;
     }
@@ -441,12 +441,9 @@ int PDFRasterSceneRecorder::getItemHeight(const PDFRasterItem& item) const
 
 void PDFRasterSceneRecorder::addItem(PDFRasterItem item)
 {
+    // Nothing is painted in a discarded level
+    Q_ASSERT(!m_levels.back().isDiscarded);
     m_isGlyphRunValid = false;
-
-    if (m_levels.back().isDiscarded)
-    {
-        return;
-    }
 
     // A recorded soft mask or cell can be used again in a deeper place than where it was recorded
     const int height = getItemHeight(item);
@@ -573,22 +570,21 @@ PDFRasterStroke PDFRasterSceneRecorder::createStroke(bool isFilledToo) const
     PDFRasterStroke stroke;
     stroke.width = state.getLineWidth();
     stroke.cap = state.getLineCapStyle();
-    stroke.join = state.getLineJoinStyle();
+    stroke.join = state.getLineJoinStyle() == Qt::MiterJoin ? Qt::SvgMiterJoin : state.getLineJoinStyle();   // 8.4.3.5: a miter over the limit is a bevel
     stroke.miterLimit = std::isfinite(state.getMitterLimit()) ? state.getMitterLimit() : stroke.miterLimit;
     stroke.isFilledToo = isFilledToo;
 
-    // A pattern with a wrong number, or with zeros only (ISO 32000-2, 8.4.3.6), is no pattern
-    const PDFLineDashPattern& dash = state.getLineDashPattern();
+    // A negative length is zero, as in PDFDeviceGeometry. A pattern of zeros only (ISO 32000-2, 8.4.3.6) or a too long one is no pattern.
+    std::vector<PDFReal> dashArray = state.getLineDashPattern().getDashArray();
     PDFReal length = 0.0;
-    bool isDashValid = std::isfinite(dash.getDashOffset());
-    for (const PDFReal value : dash.getDashArray())
+    for (PDFReal& value : dashArray)
     {
+        value = qMax(value, PDFReal(0.0));
         length += value;
-        isDashValid = isDashValid && value >= 0.0;
     }
-    if (isDashValid && length > 0.0 && std::isfinite(length))
+    if (length > 0.0 && std::isfinite(length + state.getLineDashPattern().getDashOffset()))
     {
-        stroke.dash = dash;
+        stroke.dash = PDFLineDashPattern(dashArray, state.getLineDashPattern().getDashOffset());
     }
     return stroke;
 }
@@ -741,8 +737,10 @@ bool PDFRasterSceneRecorder::performGlyphPainting(const PDFGlyphOutline& outline
     glyph.outline = getGlyphGeometry(outline);
     glyph.matrix = matrix;
     const QTransform pageMatrix = matrix * getCurrentWorldMatrix();
+    const bool isClip = clip && m_levels.back().type == Level::Type::Text;
     if (!glyph.outline || !PDFRasterSceneRecorderHelper::isFinite(matrix) || !PDFRasterSceneRecorderHelper::isValid(glyph.outline->bounds, pageMatrix))
     {
+        m_levels.back().isClipInvalid = m_levels.back().isClipInvalid || isClip;
         return true;
     }
 
@@ -775,7 +773,7 @@ bool PDFRasterSceneRecorder::performGlyphPainting(const PDFGlyphOutline& outline
         }
     }
 
-    if (clip && m_levels.back().type == Level::Type::Text && allocatePoints(1, sizeof(PDFRasterGlyph)))
+    if (isClip && allocatePoints(1, sizeof(PDFRasterGlyph)))
     {
         glyph.matrix = pageMatrix;
         m_levels.back().clipGlyphs.push_back(std::move(glyph));
@@ -792,6 +790,10 @@ bool PDFRasterSceneRecorder::performShadingPainting(const std::shared_ptr<PDFPat
     }
 
     PDFRasterItem item = createItem(PDFRasterItem::Type::Shading);
+    if (!PDFRasterSceneRecorderHelper::isFinite(item.matrix))
+    {
+        return true;
+    }
 
     PDFRasterShading shading;
     shading.pattern = pattern;
@@ -838,8 +840,6 @@ bool PDFRasterSceneRecorder::isOriginalImageRequired(const PDFStream* stream, PD
 
 bool PDFRasterSceneRecorder::performOriginalImagePainting(const PDFImage& image, const PDFStream* stream, PDFObjectReference reference)
 {
-    Q_UNUSED(stream);
-
     const PDFImageData& imageData = image.getImageData();
     if (!imageData.isValid())
     {
@@ -864,8 +864,13 @@ bool PDFRasterSceneRecorder::performOriginalImagePainting(const PDFImage& image,
             return true;
         }
 
+        // PDFImage converts an explicit mask to a soft mask of 1 bit with its own /Decode. A mask in the data of JPEG 2000 has no /Decode.
+        const PDFImageData& maskData = image.getSoftMaskData();
+        const bool isExplicitMask = imageData.getMaskingType() == PDFImageData::MaskingType::SoftMask && maskData.getBitsPerComponent() == 1 && !maskData.getDecode().empty() &&
+                                    getDocument()->getObject(stream->getDictionary()->get("SMask")).isNull();
+
         imageIndex = int(m_scene->images.size());
-        m_scene->images.push_back(PDFRasterImage{ std::make_shared<const PDFImage>(image) });
+        m_scene->images.push_back(PDFRasterImage{ std::make_shared<const PDFImage>(image), isExplicitMask });
         if (isInlineStencilMask)
         {
             m_stencilMasks.emplace(hash, imageIndex);
@@ -1185,9 +1190,14 @@ void PDFRasterSceneRecorder::performTextEnd(ProcessOrder order)
 
     it->isEnded = true;
     std::vector<PDFRasterGlyph> clipGlyphs = std::move(it->clipGlyphs);
+    const bool isClipInvalid = it->isClipInvalid;
     closeEndedTextLevels();
 
-    if (!clipGlyphs.empty())
+    if (isClipInvalid)
+    {
+        performClipEverything();
+    }
+    else if (!clipGlyphs.empty())
     {
         PDFRasterClipNode node;
         node.type = PDFRasterClipNode::Type::Text;
