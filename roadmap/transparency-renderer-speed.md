@@ -51,6 +51,19 @@ Measured once, while the machine was also compiling, so only the ratios matter. 
 - **Images** are decoded pixel by pixel and converted as a whole; **mesh shadings** search all triangles or patches for each pixel.
 - **One page uses one thread.** The flag `MultithreadedPathSampler` divides only the copying of the color, and only the old plugin sets it.
 
+**After the second wave** (2026-12-29, quiet machine, `UnitTestsRasterBenchmark`, one thread, 1000 px, drawing without the preparation; the old renderer measured once, it also keeps the separations):
+
+| Page | Old | New | Blend2D |
+| --- | --- | --- | --- |
+| 200 words in one text object | 407 ms | 3.4 ms | 0.8 ms |
+| 200 words, each in its own text object | 5.3 s | 3.0 ms | 0.8 ms |
+| 5000 small rectangles | 391 ms | 8.7 ms (and 12.7 ms of preparation) | 3.1 ms |
+| 20 rectangles over the whole page | 918 ms | 12.0 ms | 2.3 ms |
+| 8 nested groups | 577 ms | 1.3 ms | 0.4 ms |
+| 20 spot inks | 930 ms | 2.3 ms | 0.5 ms |
+
+The peak of the memory at 4096 px is about 50 MB in place of 2.2 to 7.6 GB. On the 76 of 177 pages of the Ghent suite that the new renderer draws completely, it needs (median) 3.7 times the time of Blend2D for the test pages and 2.1 times for the text pages at 1000 px, 2.1 and 1.9 times at 4096 px, and about as much as `QPainter`. The worst page is GWG 16.4 (blend modes in ICC based CMYK), 9.7 times at 1000 px.
+
 ### Wrong results, reproduced
 
 | # | Defect | Expected | Drawn today | Where |
