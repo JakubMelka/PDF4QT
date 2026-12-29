@@ -684,7 +684,7 @@ The other defects belong to the old renderer and are not fixed there. The new on
 
 ### Step 9: Work of the clips
 
-The work of drawing the clips and shapes is counted (`PDFRasterShape::Workspace::takeWork`, `getDrawnEdgeCount`), but nothing limits it yet. A text clip is one mask with any number of glyphs, each of them is drawn in each tile it touches: 20,000 glyphs of 528 points over each other need 39 s for one tile. It can be canceled at each glyph. The budget of the page has to include this work, decided for the whole page before the drawing, never by a tile.
+The work of drawing the clips and shapes is counted (`PDFRasterShape::Workspace::takeWork`, `getDrawnEdgeCount`), but nothing limits it yet. A text clip is one mask with any number of glyphs, each of them is drawn in each tile it touches: 20,000 glyphs of 528 points over each other need 39 s for one tile. It can be canceled at each glyph. The budget of the page has to include this work, decided for the whole page before the drawing, never by a tile. The preparation has to ask for `maximumSize` also inside of the loop over the glyphs: 6 million different glyphs in one text clip take 1.75 GB with a limit of 1 GB.
 
 ### Step 9: Color conversions
 
