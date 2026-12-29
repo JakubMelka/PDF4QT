@@ -92,10 +92,7 @@ Section 8: Issues
    shall not apply to the painting of images" is read as images with color
    samples of their own; the text does not name image masks, so the reading is
    an interpretation (fix wave of step 7 of phase 2)
- - 8.7.3.1 A tiling pattern used inside of a glyph procedure of a Type 3 font
-   takes the space of the content, which shows the glyph, as the base of its
-   matrix, not the glyph space (read from the code on 2026-11-25, not tested).
-   A pattern matrix, which cannot be inverted, is not refused
+ - 8.7.3.1 A pattern matrix, which cannot be inverted, is not refused
  - 8.7.3.3 In the cell of an uncolored tiling pattern (PaintType 2) only the
    twelve color operators (CS cs SC SCN sc scn G g RG rg K k) are ignored
    (with one warning); ri, sh, the color-related entries of a graphics state
