@@ -25,18 +25,11 @@
 
 #include <QtTest>
 
-#include "pdfgraphicskernelmemory.h"
 #include "pdfpathboolean.h"
-#include "pdfrastercoverage.h"
+#include "rastercoveragetesthelper.h"
 
-#include <algorithm>
-#include <cmath>
-#include <functional>
-#include <limits>
+#include <array>
 #include <numbers>
-#include <random>
-
-using namespace pdf;
 
 class RasterClipTest : public QObject
 {
@@ -48,11 +41,22 @@ private slots:
     void nestedClips();
     void nothingVisible();
     void textClip();
+    void randomClips_data();
+    void randomClips();
+    void shapesInClips();
+    void limitOfEdges();
+    void paintedClippingPath();
+    void largeClips();
+    void sameBitsForEveryDivision();
+    void textOfManyGlyphs();
+    void deepNesting();
+    void flatPolygons();
 
 private:
     using Type = PDFRasterClipNode::Type;
     using Element = PDFRasterGeometry::Element;
-    using Polygon = std::vector<QPointF>;
+    using Helper = RasterCoverageTestHelper;
+    using Polygon = RasterCoverageTestHelper::Polygon;
 
     static constexpr QRect PAGE = QRect(0, 0, 20, 20);
 
@@ -61,7 +65,7 @@ private:
 
     static PDFRasterGeometryPointer createGeometry(const std::vector<Polygon>& polygons, Qt::FillRule fillRule = Qt::WindingFill);
     static PDFRasterClipNode createNode(int parent, const std::vector<Polygon>& polygons, Qt::FillRule fillRule = Qt::WindingFill);
-    static Polygon createRectangle(double left, double top, double right, double bottom);
+    static Polygon createRectangle(double left, double top, double right, double bottom) { return Helper::createRectangle(left, top, right, bottom); }
 
     /// Regular polygon
     static Polygon createCircle(const QPointF& center, double radius, int count);
@@ -76,18 +80,7 @@ private:
 
 PDFRasterGeometryPointer RasterClipTest::createGeometry(const std::vector<Polygon>& polygons, Qt::FillRule fillRule)
 {
-    PDFRasterGeometry geometry;
-    geometry.fillRule = fillRule;
-    for (const Polygon& polygon : polygons)
-    {
-        for (const QPointF& point : polygon)
-        {
-            geometry.elements.push_back(&point == &polygon.front() ? Element::Move : Element::Line);
-            geometry.points.push_back(point);
-        }
-        geometry.elements.push_back(Element::Close);
-    }
-    return std::make_shared<const PDFRasterGeometry>(std::move(geometry));
+    return std::make_shared<const PDFRasterGeometry>(Helper::createGeometry(polygons, fillRule));
 }
 
 PDFRasterClipNode RasterClipTest::createNode(int parent, const std::vector<Polygon>& polygons, Qt::FillRule fillRule)
@@ -97,11 +90,6 @@ PDFRasterClipNode RasterClipTest::createNode(int parent, const std::vector<Polyg
     node.parent = parent;
     node.path = createGeometry(polygons, fillRule);
     return node;
-}
-
-RasterClipTest::Polygon RasterClipTest::createRectangle(double left, double top, double right, double bottom)
-{
-    return { QPointF(left, top), QPointF(right, top), QPointF(right, bottom), QPointF(left, bottom) };
 }
 
 RasterClipTest::Polygon RasterClipTest::createCircle(const QPointF& center, double radius, int count)
@@ -117,26 +105,9 @@ RasterClipTest::Polygon RasterClipTest::createCircle(const QPointF& center, doub
 
 std::vector<double> RasterClipTest::render(const Function& getCoverage, const QRect& area)
 {
-    PDFGraphicsKernelMemory memory;
-    PDFRasterPlane plane;
-    plane.area = area;
-    plane.rowLength = PDFGraphicsKernelMemory::getRowLength(area.width(), 4);
-    const size_t count = size_t(plane.rowLength) * size_t(area.height());
-    memory.allocate(count * sizeof(float));
-    plane.data = memory.takeFloats(count);
-    std::fill(plane.data, plane.data + count, -7.0f);
-
     PDFRasterShape::Workspace workspace;
-    const PDFRasterFill fill = getCoverage(plane, workspace);
-    std::vector<double> values;
-    for (int y = area.top(); y <= area.bottom(); ++y)
-    {
-        for (int x = 0; x < area.width(); ++x)
-        {
-            values.push_back(fill == PDFRasterFill::Partial ? plane.getRow(y)[x] : (fill == PDFRasterFill::Full ? 1.0 : 0.0));
-        }
-    }
-    return values;
+    const RasterCoverageImage image = Helper::render(getCoverage, area, workspace);
+    return std::vector<double>(image.values.cbegin(), image.values.cend());
 }
 
 std::vector<double> RasterClipTest::render(const PDFRasterClips& clips, int clip, const QRect& area)
@@ -282,6 +253,339 @@ void RasterClipTest::textClip()
     PDFRasterShape shape = PDFRasterShape::createFill(*outline, QTransform::fromScale(20.0, 20.0), PAGE, false);
     QVERIFY(!clips.intersect(&shape, 2));
     QCOMPARE(render(shape), std::vector<double>(400, 1.0));
+}
+
+void RasterClipTest::randomClips_data()
+{
+    QTest::addColumn<double>("scale");
+    QTest::addColumn<double>("grid");
+
+    QTest::newRow("common") << 1.0 << 0.0;
+    // Vertices on edges and common edges
+    QTest::newRow("grid of quarters") << 1.0 << 0.25;
+    // A clip drawn at a high magnification: the page is a small part of it, the shapes are cut by the page first
+    QTest::newRow("magnified 1000 times") << 1000.0 << 0.0;
+    QTest::newRow("magnified 100000 times") << 100000.0 << 0.0;
+}
+
+void RasterClipTest::randomClips()
+{
+    QFETCH(double, scale);
+    QFETCH(double, grid);
+
+    std::mt19937 generator(21);
+    double largestError = 0.0;
+    for (int i = 0; i < 60; ++i)
+    {
+        // Three nested clips with both fill rules, everything is magnified around a point near to the sides
+        const QTransform matrix(scale, 0.0, 0.0, scale, 10.0 - 10.0 * scale, 10.0 - 10.0 * scale);
+        std::vector<Helper::Area> areas;
+        std::vector<PDFRasterClipNode> nodes(1);
+        for (int j = 0; j < 3; ++j)
+        {
+            Helper::Area area;
+            area.polygons = Helper::createRandomPolygons(generator, 1 + j % 2, 5, 20.0, grid);
+            area.fillRule = (i + j) % 2 == 0 ? Qt::WindingFill : Qt::OddEvenFill;
+            if (scale > 1.0)
+            {
+                // A vertex near to the page
+                area.polygons[0][0] = QPointF(10.0, 10.0) + (area.polygons[0][0] - QPointF(10.0, 10.0)) / scale;
+            }
+            nodes.push_back(createNode(j, area.polygons, area.fillRule));
+            for (Polygon& polygon : area.polygons)
+            {
+                for (QPointF& point : polygon)
+                {
+                    point = matrix.map(point);
+                }
+            }
+            areas.push_back(area);
+        }
+
+        const PDFRasterClips clips(nodes, matrix, PAGE);
+        for (int j = 1; j <= 3; ++j)
+        {
+            const std::vector<double> expected = Helper::getExactCoverage(std::vector<Helper::Area>(areas.cbegin(), areas.cbegin() + j), PAGE);
+            const double error = getDifference(render(clips, j), expected);
+            QVERIFY2(error < ROUNDING, qPrintable(QString("%1 %2 %3").arg(i).arg(j).arg(error)));
+            largestError = std::max(largestError, error);
+        }
+    }
+    qInfo() << "Largest error" << largestError;
+}
+
+void RasterClipTest::shapesInClips()
+{
+    // Painted shapes with a clip of another kind: inside of it, outside, crossed; the clip is a rectangle, a polygon, or both
+    std::mt19937 generator(22);
+    std::uniform_real_distribution<double> position(0.0, 20.0);
+    const Polygon rectangle = createRectangle(3.25, 2.5, 17.75, 16.0);
+    // A ring: a shape in its hole is outside
+    const Helper::Area ring{ { createCircle(QPointF(10.0, 10.0), 9.5, 12), createCircle(QPointF(10.0, 10.0), 5.0, 9) }, Qt::OddEvenFill };
+    const PDFRasterClips clips({ PDFRasterClipNode(), createNode(0, { rectangle }), createNode(0, ring.polygons, ring.fillRule), createNode(1, ring.polygons, ring.fillRule), createNode(2, { rectangle }) }, QTransform(), PAGE);
+    const std::vector<std::vector<Helper::Area>> clipAreas = { { }, { Helper::Area{ { rectangle } } }, { ring }, { Helper::Area{ { rectangle } }, ring }, { Helper::Area{ { rectangle } }, ring } };
+
+    for (int i = 0; i < 300; ++i)
+    {
+        Polygon polygon;
+        const QPointF center(position(generator), position(generator));
+        const double size = i % 3 == 0 ? 1.5 : 10.0;
+        if (i % 4 == 0)
+        {
+            polygon = createRectangle(center.x() - 0.5 * size, center.y() - 0.3 * size, center.x() + 0.5 * size, center.y() + 0.3 * size);
+        }
+        else
+        {
+            for (int j = 0; j < 4; ++j)
+            {
+                polygon.push_back(center + QPointF(position(generator) - 10.0, position(generator) - 10.0) * (0.1 * size));
+            }
+        }
+
+        for (int clip = 1; clip < 5; ++clip)
+        {
+            PDFRasterShape shape = PDFRasterShape::createFill(*createGeometry({ polygon }), QTransform(), PAGE, false);
+            QVERIFY(clips.intersect(&shape, clip));
+            std::vector<Helper::Area> areas = clipAreas[size_t(clip)];
+            areas.push_back(Helper::Area{ { polygon } });
+            const double error = getDifference(render(shape), Helper::getExactCoverage(areas, PAGE));
+            QVERIFY2(error < ROUNDING, qPrintable(QString("%1 %2 %3").arg(i).arg(clip).arg(error)));
+        }
+    }
+}
+
+void RasterClipTest::limitOfEdges()
+{
+    // Two circles, whose outlines are in the same pixel only near to their two crossings
+    const QRect page(0, 0, 200, 200);
+    constexpr int LIMIT = int(PDFRasterClips::MAXIMUM_INTERSECTED_EDGES);
+    std::array<std::vector<double>, 2> results;
+    for (const int side : { 0, 1 })
+    {
+        const PDFRasterClips clips({ PDFRasterClipNode(), createNode(0, { createCircle(QPointF(80.0, 90.0), 60.0, LIMIT / 2) }) }, QTransform(), page);
+        const PDFRasterGeometryPointer circle = createGeometry({ createCircle(QPointF(120.0, 100.0), 60.0, LIMIT / 2 + side) });
+        PDFRasterShape shape = PDFRasterShape::createFill(*circle, QTransform(), page, false);
+        const std::vector<double> shapeValues = render(shape, page);
+        const std::vector<double> clipValues = render(clips, 1, page);
+
+        // One edge over the limit: the masks have to be multiplied, as the nested clips are
+        QCOMPARE(clips.intersect(&shape, 1), side == 0);
+        results[size_t(side)] = render(shape, page);
+        if (side == 1)
+        {
+            QCOMPARE(results[1], shapeValues);
+            PDFRasterClipNode second = createNode(1, { });
+            second.path = circle;
+            const PDFRasterClips nestedClips({ PDFRasterClipNode(), createNode(0, { createCircle(QPointF(80.0, 90.0), 60.0, LIMIT / 2) }), second }, QTransform(), page);
+            const std::vector<double> nestedValues = render(nestedClips, 2, page);
+            PDFRasterShape square = PDFRasterShape::createFill(*createGeometry({ createRectangle(0.0, 0.0, 200.0, 200.0) }), QTransform(), page, false);
+            QVERIFY(!nestedClips.intersect(&square, 2));
+
+            size_t crossedCount = 0;
+            for (size_t i = 0; i < clipValues.size(); ++i)
+            {
+                QVERIFY(std::abs(nestedValues[i] - shapeValues[i] * clipValues[i]) < 1e-6);
+                const bool isCrossedByBoth = clipValues[i] > 0.0 && clipValues[i] < 1.0 && shapeValues[i] > 0.0 && shapeValues[i] < 1.0;
+                crossedCount += isCrossedByBoth ? 1 : 0;
+                // The circles with one edge more or less differ by their flattening: the height of a segment of the circle
+                const double flattening = 60.0 * (1.0 - std::cos(std::numbers::pi / (LIMIT / 2)));
+                QVERIFY(isCrossedByBoth || std::abs(nestedValues[i] - results[0][i]) < 3.0 * flattening);
+            }
+            QVERIFY(crossedCount > 0 && crossedCount < 20);
+        }
+    }
+}
+
+void RasterClipTest::paintedClippingPath()
+{
+    // The operators W and f with the same path, over the limit of edges, and an outline normalized by cells: the coverage is not squared
+    const QRect page(0, 0, 200, 200);
+    for (const int count : { 1500, 9000 })
+    {
+        const PDFRasterGeometryPointer circle = createGeometry({ createCircle(QPointF(100.0, 100.0), 80.3, count) });
+        PDFRasterClipNode node = createNode(0, { });
+        node.path = circle;
+        const PDFRasterClips clips({ PDFRasterClipNode(), node }, QTransform(), page);
+        PDFRasterShape shape = PDFRasterShape::createFill(*circle, QTransform(), page, true);
+        QCOMPARE(shape.isNormalized(), count == 1500);
+        const std::vector<double> expected = render(shape, page);
+        QVERIFY(clips.intersect(&shape, 1));
+        QCOMPARE(render(shape, page), expected);
+        QCOMPARE(render(clips, 1, page), expected);
+    }
+}
+
+void RasterClipTest::largeClips()
+{
+    // A clip with thousands of edges is cut by a rectangle and it cuts a rectangle, with common edges at x = 40.5. The upper side of the clip is
+    // divided to 6000 parts.
+    const QRect page(0, 0, 300, 200);
+    Polygon polygon;
+    for (int i = 0; i < 6000; ++i)
+    {
+        polygon.emplace_back(40.5 + 200.0 * i / 6000.0, 20.0 + 30.0 * i / 6000.0);
+    }
+    polygon.insert(polygon.end(), { QPointF(240.5, 50.0), QPointF(240.5, 150.0), QPointF(40.5, 180.0) });
+    const Polygon outline = { QPointF(40.5, 20.0), QPointF(240.5, 50.0), QPointF(240.5, 150.0), QPointF(40.5, 180.0) };
+    const Polygon rectangle = createRectangle(40.5, 10.0, 200.25, 100.75);
+    const Polygon secondRectangle = createRectangle(30.0, 30.5, 180.5, 190.0);
+
+    const PDFRasterClips clips({ PDFRasterClipNode(), createNode(0, { polygon }), createNode(1, { rectangle }), createNode(2, { secondRectangle }), createNode(0, { rectangle }), createNode(4, { polygon }) }, QTransform(), page);
+    const std::vector<double> expected = Helper::getExactCoverage({ Helper::Area{ { outline } }, Helper::Area{ { rectangle } } }, page);
+    QVERIFY(getDifference(render(clips, 1, page), Helper::getExactCoverage({ Helper::Area{ { outline } } }, page)) < ROUNDING);
+    QVERIFY(getDifference(render(clips, 2, page), expected) < ROUNDING);
+    QVERIFY(getDifference(render(clips, 5, page), expected) < ROUNDING);
+    const std::vector<double> expectedNested = Helper::getExactCoverage({ Helper::Area{ { outline } }, Helper::Area{ { rectangle } }, Helper::Area{ { secondRectangle } } }, page);
+    QVERIFY(getDifference(render(clips, 3, page), expectedNested) < ROUNDING);
+
+    PDFRasterShape shape = PDFRasterShape::createFill(*createGeometry({ rectangle }), QTransform(), page, true);
+    QVERIFY(clips.intersect(&shape, 1));
+    QVERIFY(getDifference(render(shape, page), expected) < ROUNDING);
+
+    // A rectangle, which does not touch it
+    shape = PDFRasterShape::createFill(*createGeometry({ createRectangle(250.0, 0.0, 290.0, 90.0) }), QTransform(), page, true);
+    QVERIFY(clips.intersect(&shape, 1));
+    QVERIFY(shape.isEmpty());
+
+    // The complex shape painted with another clip is multiplied
+    shape = PDFRasterShape::createFill(*createGeometry({ { QPointF(0.0, 0.0), QPointF(300.0, 0.0), QPointF(0.0, 200.0) } }), QTransform(), page, true);
+    QVERIFY(!clips.intersect(&shape, 1));
+}
+
+void RasterClipTest::sameBitsForEveryDivision()
+{
+    std::mt19937 generator(23);
+    const QRect page(0, 0, 180, 150);
+    PDFRasterClipNode text;
+    text.type = Type::Text;
+    text.parent = 3;
+    const PDFRasterGeometryPointer glyph = createGeometry({ createCircle(QPointF(0.0, 0.0), 1.0, 30) });
+    for (int i = 0; i < 60; ++i)
+    {
+        text.glyphs.push_back(PDFRasterGlyph{ glyph, QTransform(12.0, 0.0, 0.0, 12.0, 3.3 * i, 10.0 + 2.1 * i) });
+    }
+    // Shapes, a mask of a shape over the limit of edges, a cut large outline and a text
+    const PDFRasterClips clips({ PDFRasterClipNode(), createNode(0, { createCircle(QPointF(90.0, 70.0), 80.0, 90) }), createNode(1, { createCircle(QPointF(100.0, 80.0), 75.0, 700) }),
+                                 createNode(2, Helper::createRandomPolygons(generator, 1, 8, 150.0, 0.0)), text, createNode(0, { createCircle(QPointF(90.0, 70.0), 80.0, 6000) }),
+                                 createNode(5, { createRectangle(30.3, 20.0, 150.0, 170.0) }) }, QTransform(), page);
+    for (int clip = 0; clip < 7; ++clip)
+    {
+        for (int i = 0; i < 5; ++i)
+        {
+            QVERIFY(Helper::isIndependentOfDivision([&](const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace) { return clips.getCoverage(clip, plane, workspace); }, page, generator));
+        }
+    }
+}
+
+void RasterClipTest::textOfManyGlyphs()
+{
+    // Rows of squares 0.5 x 0.5, each covers a quarter of its pixel; the last glyph is as large as the page in the second clip
+    const PDFRasterGeometryPointer square = createGeometry({ createRectangle(0.0, 0.0, 0.5, 0.5) });
+    PDFRasterClipNode text;
+    text.type = Type::Text;
+    for (int i = 0; i < 400; ++i)
+    {
+        text.glyphs.push_back(PDFRasterGlyph{ square, QTransform::fromTranslate(i % 20 + 0.25, i / 20 + 0.25) });
+    }
+    text.glyphs.push_back(PDFRasterGlyph());
+    PDFRasterClipNode fullText = text;
+    fullText.glyphs.push_back(PDFRasterGlyph{ square, QTransform::fromScale(100.0, 100.0) });
+    PDFRasterClipNode partlyFullText = text;
+    partlyFullText.glyphs.push_back(PDFRasterGlyph{ square, QTransform(20.0, 0.0, 0.0, 100.0, 0.0, 0.0) });
+    PDFRasterClipNode nestedText = text;
+    nestedText.parent = 1;
+
+    const PDFRasterClips clips({ PDFRasterClipNode(), text, fullText, partlyFullText, nestedText }, QTransform(), PAGE);
+    QVERIFY(getDifference(render(clips, 1), std::vector<double>(400, 0.25)) < ROUNDING);
+    QVERIFY(getDifference(render(clips, 2), std::vector<double>(400, 1.0)) == 0.0);
+    QCOMPARE(getValue(render(clips, 3), 5, 5), 1.0);
+    QVERIFY(std::abs(getValue(render(clips, 3), 15, 5) - 0.25) < ROUNDING);
+    // Two texts are multiplied
+    QVERIFY(getDifference(render(clips, 4), std::vector<double>(400, 0.0625)) < ROUNDING);
+    // A part without a glyph
+    const PDFRasterClips oneGlyph({ PDFRasterClipNode(), [&]() { PDFRasterClipNode node; node.type = Type::Text; node.glyphs = { text.glyphs[0], text.glyphs[399] }; return node; }() }, QTransform(), PAGE);
+    QCOMPARE(render(oneGlyph, 1, QRect(8, 8, 4, 4)), std::vector<double>(16, 0.0));
+}
+
+void RasterClipTest::deepNesting()
+{
+    // Thousands of nested clips, which cannot be intersected, and an invalid parent
+    std::vector<PDFRasterClipNode> nodes(1);
+    const PDFRasterGeometryPointer circle = createGeometry({ createCircle(QPointF(10.0, 10.0), 9.0, 600) });
+    for (int i = 0; i < 20000; ++i)
+    {
+        PDFRasterClipNode node = createNode(i, { });
+        node.path = createGeometry({ createCircle(QPointF(10.0, 10.0), 9.0 + 0.0001 * (i % 100), 600) });
+        if (i > 200)
+        {
+            node.path = i % 2 == 0 ? circle : nodes[2].path;
+        }
+        nodes.push_back(node);
+    }
+    PDFRasterClipNode invalidParent = createNode(30000, { createRectangle(0.0, 0.0, 20.0, 20.0) });
+    nodes.push_back(invalidParent);
+    invalidParent.parent = -5;
+    nodes.push_back(invalidParent);
+
+    const PDFRasterClips clips(nodes, QTransform(), PAGE);
+    const std::vector<double> values = render(clips, 20000);
+    QCOMPARE(getValue(values, 10, 10), 1.0);
+    QCOMPARE(getValue(values, 0, 0), 0.0);
+    QVERIFY(clips.getBounds(20001).isEmpty());
+    QVERIFY(clips.getBounds(20002).isEmpty());
+}
+
+void RasterClipTest::flatPolygons()
+{
+    // Two overlapping squares by the even-odd rule have a hole; the second operand has the nonzero rule
+    PDFFlatPolygons squares;
+    squares.points = { QPointF(0.0, 0.0), QPointF(4.0, 0.0), QPointF(4.0, 4.0), QPointF(0.0, 4.0), QPointF(2.0, 2.0), QPointF(6.0, 2.0), QPointF(6.0, 6.0), QPointF(2.0, 6.0) };
+    squares.ends = { 4, 8 };
+    PDFFlatPolygons half;
+    half.points = { QPointF(0.0, 0.0), QPointF(3.0, 0.0), QPointF(3.0, 10.0), QPointF(0.0, 10.0) };
+    half.ends = { 4 };
+    auto getArea = [](const PDFFlatPolygons& polygons)
+    {
+        double area = 0.0;
+        size_t begin = 0;
+        for (const size_t end : polygons.ends)
+        {
+            for (size_t i = begin; i < end; ++i)
+            {
+                const QPointF& next = polygons.points[i + 1 < end ? i + 1 : begin];
+                area += 0.5 * (polygons.points[i].x() * next.y() - polygons.points[i].y() * next.x());
+            }
+            begin = end;
+        }
+        return std::abs(area);
+    };
+
+    PDFFlatPolygons result;
+    // In x < 3: the first square has 3 * 4, the second one 1 * 4, their common part 1 * 2
+    QVERIFY(PDFPathBoolean::intersect(squares, Qt::OddEvenFill, half, Qt::WindingFill, 1.0 / 1024.0, &result));
+    QCOMPARE(getArea(result), 12.0 + 4.0 - 2.0 * 2.0);
+    QVERIFY(PDFPathBoolean::intersect(half, Qt::WindingFill, squares, Qt::OddEvenFill, 1.0 / 1024.0, &result));
+    QCOMPARE(getArea(result), 12.0);
+    QVERIFY(PDFPathBoolean::intersect(squares, Qt::WindingFill, half, Qt::WindingFill, 1.0 / 1024.0, &result));
+    QCOMPARE(getArea(result), 14.0);
+
+    // The points are on the grid
+    half.points[1].setX(3.3);
+    half.points[2].setX(3.3);
+    QVERIFY(PDFPathBoolean::intersect(squares, Qt::WindingFill, half, Qt::WindingFill, 0.25, &result));
+    QCOMPARE(getArea(result), 3.25 * 4.0 + 1.25 * 4.0 - 1.25 * 2.0);
+
+    // Numbers, which do not fit into the grid
+    for (const double value : { 1.0e300, std::numeric_limits<double>::quiet_NaN(), -std::numeric_limits<double>::infinity() })
+    {
+        PDFFlatPolygons invalid = half;
+        invalid.points[1].setX(value);
+        QVERIFY(!PDFPathBoolean::intersect(squares, Qt::WindingFill, invalid, Qt::WindingFill, 0.25, &result));
+        QVERIFY(result.points.empty() && result.ends.empty());
+        invalid = half;
+        invalid.points[1].setY(value);
+        QVERIFY(!PDFPathBoolean::intersect(invalid, Qt::WindingFill, squares, Qt::WindingFill, 0.25, &result));
+    }
 }
 
 QTEST_GUILESS_MAIN(RasterClipTest)
