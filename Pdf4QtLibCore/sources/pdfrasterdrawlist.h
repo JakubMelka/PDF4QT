@@ -275,7 +275,7 @@ struct PDFRasterDrawListSettings
     Shortcuts shortcuts = AllShortcuts;
     const PDFRasterSourceFactory* sourceFactory = nullptr;  ///< Used only during the creation
     int maximumDepth = 64;                                  ///< Nesting of groups
-    int maximumElementCount = 16 * 1024 * 1024;
+    int maximumElementCount = 5000000;
     qint64 maximumMemory = qint64(512) * 1024 * 1024;       ///< Memory for the buffers of one thread
 };
 
