@@ -38,6 +38,7 @@
 #include <QPainterPath>
 #include <QSharedPointer>
 
+#include <array>
 #include <map>
 #include <memory>
 #include <optional>
@@ -46,6 +47,7 @@
 #include <vector>
 #include <type_traits>
 #include <unordered_map>
+#include <utility>
 
 namespace pdf
 {
@@ -1850,10 +1852,36 @@ private:
     std::map<std::pair<const PDFDictionary*, const PDFDictionary*>, PDFObject> m_inheritedDictionaries;
     size_t m_inheritedDictionaryEntryCount = 0;
 
-    // Default color spaces
-    PDFColorSpacePointer m_deviceGrayColorSpace;
-    PDFColorSpacePointer m_deviceRGBColorSpace;
-    PDFColorSpacePointer m_deviceCMYKColorSpace;
+    /// A device color space, which can be replaced by a default color space (ISO 32000-2, 8.6.5.6)
+    enum class DeviceColorSpace
+    {
+        Gray,
+        RGB,
+        CMYK
+    };
+    static constexpr size_t DEVICE_COLOR_SPACE_COUNT = 3;
+    using DeviceColorSpaces = std::array<PDFColorSpacePointer, DEVICE_COLOR_SPACE_COUNT>;
+
+    /// The device color space for the content being processed: /DefaultGray, /DefaultRGB or /DefaultCMYK of its resources, or the device
+    /// space itself. A default color space, which cannot be used, is reported once and the device space is used.
+    const PDFColorSpacePointer& getDeviceColorSpace(DeviceColorSpace deviceColorSpace);
+    PDFColorSpacePointer createDeviceColorSpace(DeviceColorSpace deviceColorSpace);
+
+    /// The device color space of the name
+    static std::optional<DeviceColorSpace> getDeviceColorSpaceByName(const QByteArray& name);
+
+    /// The initial color of the color space selected by the name, converted and original
+    std::pair<QColor, PDFColor> getInitialColor(const PDFAbstractColorSpace* colorSpace, const QByteArray& name);
+
+    /// Sets the initial colors (ISO 32000-2, Table 51) for the content being processed
+    void setInitialColors();
+
+    /// The device color spaces themselves
+    DeviceColorSpaces m_deviceColorSpaces;
+
+    /// The spaces of getDeviceColorSpace for the dictionary m_currentDeviceColorSpaceDictionary (they are in m_colorSpaceCache)
+    DeviceColorSpaces* m_currentDeviceColorSpaces = nullptr;
+    const PDFDictionary* m_currentDeviceColorSpaceDictionary = nullptr;
 
     /// Color spaces created by name from a single color space dictionary
     struct PDFColorSpaceCacheItem
@@ -1862,6 +1890,9 @@ private:
         /// cannot be reused by another dictionary during processing.
         PDFObject dictionaryObject;
         std::map<QByteArray, PDFColorSpacePointer> colorSpaces;
+
+        /// The spaces of getDeviceColorSpace, which have been used
+        DeviceColorSpaces deviceColorSpaces;
     };
 
     /// Cache of the named color spaces, for each color space dictionary used

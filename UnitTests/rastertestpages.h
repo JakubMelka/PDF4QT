@@ -206,6 +206,9 @@ public:
     /// Adds the object \p value (a text) to the category of the resources, returns its name with the slash
     QByteArray addResource(const QByteArray& category, const QByteArray& value);
 
+    /// Sets the object of the given name in the resources, for the names with a meaning (/DefaultRGB)
+    void setResource(const QByteArray& category, const QByteArray& name, const QByteArray& value) { m_resourceTexts[category][name] = value; }
+
     // Resources; the result is the name for the content stream
 
     /// A graphics state parameter dictionary with the entries

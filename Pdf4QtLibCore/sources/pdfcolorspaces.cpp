@@ -1552,8 +1552,12 @@ PDFColorSpacePointer PDFAbstractColorSpace::createDeviceColorSpaceByNameImpl(con
     // we create alternate alternate RGB color space also from DefaultRGB name. But in this time,
     // we must use generic RGB color space, not DefaultRGB from color space dictionary, because
     // it will be cyclical dependency.
-    bool isNameAlreadyProcessed = usedNames.count(name);
-    usedNames.insert(name);
+    // An abbreviation (of an inline image) is the same space as the full name.
+    const QByteArray fullName = name == COLOR_SPACE_NAME_ABBREVIATION_DEVICE_GRAY ? QByteArray(COLOR_SPACE_NAME_DEVICE_GRAY) :
+                                name == COLOR_SPACE_NAME_ABBREVIATION_DEVICE_RGB ? QByteArray(COLOR_SPACE_NAME_DEVICE_RGB) :
+                                name == COLOR_SPACE_NAME_ABBREVIATION_DEVICE_CMYK || name == COLOR_SPACE_NAME_ABBREVIATION_CAL_CMYK ? QByteArray(COLOR_SPACE_NAME_DEVICE_CMYK) : name;
+    bool isNameAlreadyProcessed = usedNames.count(fullName);
+    usedNames.insert(fullName);
 
     if (name == COLOR_SPACE_NAME_PATTERN)
     {
