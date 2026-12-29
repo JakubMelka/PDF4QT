@@ -2520,14 +2520,17 @@ void RasterSceneTest::defaultColorSpaces()
 void RasterSceneTest::groupDefaults()
 {
     // Table 145: /I and /K are false, when they are missing. A color space, which cannot be read, is an error and the group has none.
-    RasterTestPage page;
-    const QByteArray group = page.addResource("XObject", page.addStream("/Subtype /Form /BBox [0 0 99 99] /Resources << >> /Group << /S /Transparency /CS /Strange >>", "0 0 9 9 re f"));
-    page.add(group + " Do");
-    const PDFDocument document = page.build();
-    const RecordedScene recorded = RecordedScene::record(document);
-    QCOMPARE(recorded.errors.size(), 1);
-    const PDFRasterGroup& form = recorded.scene->groups.at(size_t(recorded.getItem(0, 0).group));
-    QVERIFY(!form.isolated && !form.knockout && !form.colorSpace);
+    for (const QByteArray& resources : { "<< >>", "5" })
+    {
+        RasterTestPage page;
+        const QByteArray group = page.addResource("XObject", page.addStream("/Subtype /Form /BBox [0 0 99 99] /Resources " + resources + " /Group << /S /Transparency /CS /Strange >>", "0 0 9 9 re f"));
+        page.add(group + " Do");
+        const PDFDocument document = page.build();
+        const RecordedScene recorded = RecordedScene::record(document);
+        QCOMPARE(recorded.errors.size(), 1);
+        const PDFRasterGroup& form = recorded.scene->groups.at(size_t(recorded.getItem(0, 0).group));
+        QVERIFY(!form.isolated && !form.knockout && !form.colorSpace);
+    }
 }
 
 void RasterSceneTest::inheritedPatternOfOtherResources()
@@ -3265,6 +3268,7 @@ void RasterSceneTest::limitBoundaries_data()
     QTest::newRow("glyphs") << 1 << 5 + 3 << QByteArray("BT FONT 9 Tf (AA) Tj 0.5 g (A) Tj ET");
     QTest::newRow("glyphs of a clip") << 1 << 5 + 2 * 2 + 5 << QByteArray("BT FONT 9 Tf 4 Tr (AA) Tj ET 0 0 9 9 re f");
     QTest::newRow("operators") << 2 << 7 << QByteArray("0 0 9 9 re f q Q FORM Do");
+    QTest::newRow("operators of a soft mask") << 2 << 5 << QByteArray("MASK4 gs 0 0 9 9 re f");
     QTest::newRow("inline images") << 2 << 1 << QByteArray("BI /IM true /W 8 /H 1 /BPC 1 ID \x55 EI");
     QTest::newRow("levels") << 3 << 3 << QByteArray("OUTER Do BT FONT 9 Tf (A) Tj 0.5 g (A) Tj ET");
     QTest::newRow("levels of a soft mask") << 3 << 2 << QByteArray("MASK4 gs 0 0 9 9 re f");
