@@ -20,355 +20,17 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Tests of the rasterizer of the new transparency renderer (PDFRasterShape): fills and strokes.
-//
-// The expected coverage is computed in the tests from the geometry. ExactCoverage divides a row of pixels at all the vertices, crossings of
-// two edges and crossings of an edge with a side of a pixel: between them, the covered length of each pixel is a linear function
-// of y, so its value in the middle gives the exact area. It is slow and has nothing common with the tested code.
+// Tests of the rasterizer of the new transparency renderer (PDFRasterShape): fills and strokes. The expected coverage is computed from the
+// geometry (rastercoveragetesthelper.h) or from the definition of a stroke.
 
 #include <QtTest>
 
-#include "pdfgraphicskernelmemory.h"
 #include "pdfpainterutils.h"
-#include "pdfrastercoverage.h"
+#include "pdfpathboolean.h"
+#include "rastercoveragetesthelper.h"
 
-#include <algorithm>
 #include <array>
-#include <bit>
-#include <cmath>
-#include <functional>
-#include <limits>
 #include <numbers>
-#include <random>
-
-using namespace pdf;
-
-/// Coverage of a rectangle of pixels
-struct RasterCoverageImage
-{
-    QRect area;
-    std::vector<float> values;
-    PDFRasterFill fill = PDFRasterFill::Empty;
-
-    float get(int x, int y) const { return values[size_t(y - area.top()) * size_t(area.width()) + size_t(x - area.left())]; }
-};
-
-class RasterCoverageTestHelper
-{
-public:
-    RasterCoverageTestHelper() = delete;
-
-    using Element = PDFRasterGeometry::Element;
-    using Polygon = std::vector<QPointF>;
-
-    /// Error of the additions in units of 2^-24 and of the margin at 0 and 1 (PDFRasterShape)
-    static constexpr double ROUNDING = 1.0 / 262144.0;
-
-    static void finish(PDFRasterGeometry& geometry)
-    {
-        QRectF bounds;
-        for (const QPointF& point : geometry.points)
-        {
-            bounds = bounds.isNull() ? QRectF(point, QSizeF(1e-9, 1e-9)) : bounds.united(QRectF(point, QSizeF(1e-9, 1e-9)));
-        }
-        geometry.bounds = bounds;
-    }
-
-    static PDFRasterGeometry createGeometry(const std::vector<Polygon>& polygons, Qt::FillRule fillRule = Qt::WindingFill, bool isClosed = true)
-    {
-        PDFRasterGeometry geometry;
-        geometry.fillRule = fillRule;
-        for (const Polygon& polygon : polygons)
-        {
-            for (size_t i = 0; i < polygon.size(); ++i)
-            {
-                geometry.elements.push_back(i == 0 ? Element::Move : Element::Line);
-                geometry.points.push_back(polygon[i]);
-            }
-            if (isClosed)
-            {
-                geometry.elements.push_back(Element::Close);
-            }
-        }
-        finish(geometry);
-        return geometry;
-    }
-
-    static PDFRasterGeometry createLine(const Polygon& points, bool isClosed = false) { return createGeometry({ points }, Qt::WindingFill, isClosed); }
-
-    static Polygon createRectangle(double left, double top, double right, double bottom)
-    {
-        return { QPointF(left, top), QPointF(right, top), QPointF(right, bottom), QPointF(left, bottom) };
-    }
-
-    /// Computes the coverage of the area by one call
-    static RasterCoverageImage render(const std::function<PDFRasterFill(const PDFRasterPlane&, PDFRasterShape::Workspace&)>& getCoverage, const QRect& area,
-                                      PDFRasterShape::Workspace& workspace, int extraRowLength = 0)
-    {
-        PDFGraphicsKernelMemory memory;
-        PDFRasterPlane plane;
-        plane.area = area;
-        plane.rowLength = PDFGraphicsKernelMemory::getRowLength(area.width(), 4) + extraRowLength;
-        const size_t count = size_t(plane.rowLength) * size_t(area.height());
-        memory.allocate(count * sizeof(float));
-        plane.data = memory.takeFloats(count);
-        std::fill(plane.data, plane.data + count, -7.0f);
-
-        RasterCoverageImage image;
-        image.area = area;
-        image.fill = getCoverage(plane, workspace);
-        image.values.reserve(size_t(area.width()) * size_t(area.height()));
-        for (int y = area.top(); y <= area.bottom(); ++y)
-        {
-            for (int x = 0; x < area.width(); ++x)
-            {
-                image.values.push_back(image.fill == PDFRasterFill::Partial ? plane.getRow(y)[x] : (image.fill == PDFRasterFill::Full ? 1.0f : 0.0f));
-            }
-            if (image.fill == PDFRasterFill::Partial)
-            {
-                // The values behind the area are 0, the kernels read them. Nothing is written after them.
-                for (int x = area.width(); x < plane.rowLength; ++x)
-                {
-                    const float expected = x < PDFGraphicsKernelMemory::getRowLength(area.width(), 4) ? 0.0f : -7.0f;
-                    if (plane.getRow(y)[x] != expected)
-                    {
-                        qWarning() << "Wrong value behind the row" << y << x << plane.getRow(y)[x];
-                        image.values.back() = std::numeric_limits<float>::quiet_NaN();
-                    }
-                }
-            }
-        }
-        return image;
-    }
-
-    static RasterCoverageImage render(const PDFRasterShape& shape, const QRect& area)
-    {
-        PDFRasterShape::Workspace workspace;
-        return render([&shape](const PDFRasterPlane& plane, PDFRasterShape::Workspace& usedWorkspace) { return shape.getCoverage(plane, usedWorkspace); }, area, workspace);
-    }
-
-    /// Exact coverage of the pixels by polygons, for a few edges and pixels
-    static std::vector<double> getExactCoverage(const std::vector<Polygon>& polygons, Qt::FillRule fillRule, const QRect& area)
-    {
-        struct Edge
-        {
-            QPointF top;
-            QPointF bottom;
-            int winding = 0;
-
-            double getX(double y) const { return top.x() + (bottom.x() - top.x()) * (y - top.y()) / (bottom.y() - top.y()); }
-        };
-
-        std::vector<Edge> edges;
-        std::vector<double> stops;
-        for (const Polygon& polygon : polygons)
-        {
-            for (size_t i = 0; i < polygon.size(); ++i)
-            {
-                const QPointF start = polygon[i];
-                const QPointF end = polygon[(i + 1) % polygon.size()];
-                stops.push_back(start.y());
-                if (start.y() < end.y())
-                {
-                    edges.push_back(Edge{ start, end, 1 });
-                }
-                else if (start.y() > end.y())
-                {
-                    edges.push_back(Edge{ end, start, -1 });
-                }
-            }
-        }
-        for (size_t i = 0; i < edges.size(); ++i)
-        {
-            const Edge& first = edges[i];
-            for (int x = area.left(); x <= area.left() + area.width(); ++x)
-            {
-                if (first.top.x() != first.bottom.x())
-                {
-                    stops.push_back(first.top.y() + (x - first.top.x()) * (first.bottom.y() - first.top.y()) / (first.bottom.x() - first.top.x()));
-                }
-            }
-            for (size_t j = 0; j < i; ++j)
-            {
-                const Edge& second = edges[j];
-                const double top = std::max(first.top.y(), second.top.y());
-                const double bottom = std::min(first.bottom.y(), second.bottom.y());
-                if (top < bottom)
-                {
-                    const double topDistance = first.getX(top) - second.getX(top);
-                    const double bottomDistance = first.getX(bottom) - second.getX(bottom);
-                    if (topDistance * bottomDistance < 0.0)
-                    {
-                        stops.push_back(top + (bottom - top) * topDistance / (topDistance - bottomDistance));
-                    }
-                }
-            }
-        }
-        for (int y = area.top(); y <= area.top() + area.height(); ++y)
-        {
-            stops.push_back(y);
-        }
-        std::sort(stops.begin(), stops.end());
-
-        std::vector<double> coverage(size_t(area.width()) * size_t(area.height()), 0.0);
-        std::vector<std::pair<double, int>> crossings;
-        for (size_t i = 0; i + 1 < stops.size(); ++i)
-        {
-            const double y = 0.5 * (stops[i] + stops[i + 1]);
-            const double height = stops[i + 1] - stops[i];
-            const int row = int(std::floor(y)) - area.top();
-            if (!(height > 0.0) || row < 0 || row >= area.height())
-            {
-                continue;
-            }
-
-            crossings.clear();
-            for (const Edge& edge : edges)
-            {
-                if (edge.top.y() < y && edge.bottom.y() > y)
-                {
-                    crossings.emplace_back(edge.getX(y), edge.winding);
-                }
-            }
-            std::sort(crossings.begin(), crossings.end());
-            int winding = 0;
-            for (size_t j = 0; j + 1 < crossings.size(); ++j)
-            {
-                winding += crossings[j].second;
-                if (fillRule == Qt::WindingFill ? winding == 0 : winding % 2 == 0)
-                {
-                    continue;
-                }
-                const double left = crossings[j].first;
-                const double right = crossings[j + 1].first;
-                for (int column = std::max(int(std::floor(left)) - area.left(), 0); column < area.width() && area.left() + column < right; ++column)
-                {
-                    const double pixel = area.left() + column;
-                    coverage[size_t(row) * size_t(area.width()) + size_t(column)] += height * std::max(0.0, std::min(right, pixel + 1.0) - std::max(left, pixel));
-                }
-            }
-        }
-        return coverage;
-    }
-
-    /// Largest difference of the coverage from the expected one
-    static double getError(const RasterCoverageImage& image, const std::vector<double>& expected)
-    {
-        double error = 0.0;
-        for (size_t i = 0; i < expected.size(); ++i)
-        {
-            // Not a number is the largest error
-            const double difference = std::abs(double(image.values[i]) - expected[i]);
-            error = difference <= error ? error : (std::isnan(difference) ? 1000.0 : difference);
-        }
-        return error;
-    }
-
-    /// Part of each pixel, where the function is true, from samples x samples points
-    static std::vector<double> getSampledCoverage(const std::function<bool(double, double)>& isInside, const QRect& area, int samples)
-    {
-        std::vector<double> coverage;
-        for (int y = area.top(); y <= area.bottom(); ++y)
-        {
-            for (int x = area.left(); x <= area.right(); ++x)
-            {
-                int count = 0;
-                for (int i = 0; i < samples * samples; ++i)
-                {
-                    count += isInside(x + (i % samples + 0.5) / samples, y + (i / samples + 0.5) / samples) ? 1 : 0;
-                }
-                coverage.push_back(double(count) / (samples * samples));
-            }
-        }
-        return coverage;
-    }
-
-    static double getSum(const RasterCoverageImage& image)
-    {
-        double sum = 0.0;
-        for (const float value : image.values)
-        {
-            sum += value;
-        }
-        return sum;
-    }
-
-    static double getDistance(const QPointF& point, const QPointF& start, const QPointF& end)
-    {
-        const QPointF direction = end - start;
-        const double length = QPointF::dotProduct(direction, direction);
-        const double position = length > 0.0 ? std::clamp(QPointF::dotProduct(point - start, direction) / length, 0.0, 1.0) : 0.0;
-        const QPointF difference = point - start - direction * position;
-        return std::hypot(difference.x(), difference.y());
-    }
-
-    static std::vector<Polygon> createRandomPolygons(std::mt19937& generator, int polygonCount, int pointCount, double size, double grid)
-    {
-        std::uniform_real_distribution<double> position(-0.2 * size, 1.2 * size);
-        std::vector<Polygon> polygons(static_cast<size_t>(polygonCount));
-        for (Polygon& polygon : polygons)
-        {
-            for (int i = 0; i < pointCount; ++i)
-            {
-                double x = position(generator);
-                double y = position(generator);
-                if (grid > 0.0)
-                {
-                    x = std::round(x / grid) * grid;
-                    y = std::round(y / grid) * grid;
-                }
-                polygon.emplace_back(x, y);
-            }
-        }
-        return polygons;
-    }
-
-    /// The same pixels computed by random parts of the area in a random order have to be the same bits
-    static bool isIndependentOfDivision(const std::function<PDFRasterFill(const PDFRasterPlane&, PDFRasterShape::Workspace&)>& getCoverage, const QRect& area, std::mt19937& generator)
-    {
-        PDFRasterShape::Workspace workspace;
-        const RasterCoverageImage whole = render(getCoverage, area, workspace);
-
-        std::vector<QRect> parts = { area };
-        for (int i = 0; i < 30; ++i)
-        {
-            const size_t index = std::uniform_int_distribution<size_t>(0, parts.size() - 1)(generator);
-            const QRect part = parts[index];
-            const bool isVertical = (generator() & 1) != 0;
-            const int size = isVertical ? part.width() : part.height();
-            if (size < 2)
-            {
-                continue;
-            }
-            const int first = std::uniform_int_distribution<int>(1, size - 1)(generator);
-            parts[index] = isVertical ? QRect(part.left(), part.top(), first, part.height()) : QRect(part.left(), part.top(), part.width(), first);
-            parts.push_back(isVertical ? QRect(part.left() + first, part.top(), size - first, part.height()) : QRect(part.left(), part.top() + first, part.width(), size - first));
-        }
-        std::shuffle(parts.begin(), parts.end(), generator);
-
-        for (const QRect& part : parts)
-        {
-            const RasterCoverageImage image = render(getCoverage, part, workspace, 16 * int(generator() % 3));
-            for (int y = part.top(); y <= part.bottom(); ++y)
-            {
-                for (int x = part.left(); x <= part.right(); ++x)
-                {
-                    if (std::bit_cast<quint32>(image.get(x, y)) != std::bit_cast<quint32>(whole.get(x, y)))
-                    {
-                        qWarning() << "Pixel" << x << y << "of the part" << part << image.get(x, y) << "whole" << whole.get(x, y);
-                        return false;
-                    }
-                }
-            }
-        }
-        return true;
-    }
-
-    static bool isIndependentOfDivision(const PDFRasterShape& shape, const QRect& area, std::mt19937& generator)
-    {
-        return isIndependentOfDivision([&shape](const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace) { return shape.getCoverage(plane, workspace); }, area, generator);
-    }
-};
 
 /// Definition of a stroke in the user space: the union of the rectangles of the segments, of the joins and of the caps (ISO 32000-2, 8.4.3)
 struct RasterStrokeReference
@@ -473,11 +135,33 @@ private slots:
     void triangles();
     void randomPolygons_data();
     void randomPolygons();
+    void normalizationAgainstClipper_data();
+    void normalizationAgainstClipper();
     void sameBitsForEveryDivision();
     void curvesInTolerance();
     void strokesByDefinition_data();
     void strokesByDefinition();
     void strokesOfCurves();
+    void largeOutlines_data();
+    void largeOutlines();
+    void cellsAgainstWholeOutline();
+    void crowdedCell();
+    void crossedSharedOutline();
+    void degenerateOutlines();
+    void largePage();
+    void dashes();
+    void zeroLengthLines();
+    void closedAndOpenLines();
+    void widthsOfLines();
+    void thinAreas();
+    void largeCurves();
+    void hugeCoordinates();
+    void invalidNumbers();
+    void incompleteGeometry();
+    void hostileComplexity();
+    void cachedOutlines();
+    void emptyAndFullAreas();
+    void partsOfPlane();
 
 private:
     using Helper = RasterCoverageTestHelper;
@@ -485,7 +169,39 @@ private:
     using Element = RasterCoverageTestHelper::Element;
 
     static constexpr QRect PAGE = QRect(0, 0, 24, 20);
+
+    /// Coverage of the union of rectangles (left, top, right, bottom), which do not overlap
+    static std::vector<double> getRectangleCoverage(const std::vector<std::array<double, 4>>& rectangles, const QRect& area = PAGE);
+
+    static PDFRasterStroke createPen(double width, Qt::PenCapStyle cap = Qt::FlatCap, const std::vector<PDFReal>& dash = { }, double phase = 0.0);
 };
+
+std::vector<double> RasterCoverageTest::getRectangleCoverage(const std::vector<std::array<double, 4>>& rectangles, const QRect& area)
+{
+    std::vector<double> coverage;
+    for (int y = area.top(); y <= area.bottom(); ++y)
+    {
+        for (int x = area.left(); x <= area.right(); ++x)
+        {
+            double value = 0.0;
+            for (const auto& [left, top, right, bottom] : rectangles)
+            {
+                value += std::max(0.0, std::min(right, x + 1.0) - std::max(left, double(x))) * std::max(0.0, std::min(bottom, y + 1.0) - std::max(top, double(y)));
+            }
+            coverage.push_back(value);
+        }
+    }
+    return coverage;
+}
+
+PDFRasterStroke RasterCoverageTest::createPen(double width, Qt::PenCapStyle cap, const std::vector<PDFReal>& dash, double phase)
+{
+    PDFRasterStroke stroke;
+    stroke.width = width;
+    stroke.cap = cap;
+    stroke.dash = PDFLineDashPattern(dash, phase);
+    return stroke;
+}
 
 void RasterCoverageTest::rectangles()
 {
@@ -591,6 +307,98 @@ void RasterCoverageTest::randomPolygons()
     qInfo() << "Largest error" << largestError;
 }
 
+void RasterCoverageTest::normalizationAgainstClipper_data()
+{
+    QTest::addColumn<int>("polygonCount");
+    QTest::addColumn<int>("pointCount");
+    QTest::addColumn<double>("grid");
+    QTest::addColumn<double>("shift");
+
+    QTest::newRow("self-crossings") << 1 << 30 << 0.0 << -1.0;
+    QTest::newRow("overlaps") << 12 << 4 << 0.0 << -1.0;
+    QTest::newRow("shared vertices and edges") << 10 << 5 << 2.0 << -1.0;
+    // Each polygon once more, its points are moved: edges, which nearly coincide
+    QTest::newRow("same edges twice") << 3 << 6 << 0.0 << 0.0;
+    QTest::newRow("near edges 1e-12") << 3 << 6 << 0.0 << 1e-12;
+    QTest::newRow("near edges 1e-7") << 3 << 6 << 0.0 << 1e-7;
+    QTest::newRow("near edges 1e-3") << 3 << 6 << 0.0 << 1e-3;
+}
+
+void RasterCoverageTest::normalizationAgainstClipper()
+{
+    QFETCH(int, polygonCount);
+    QFETCH(int, pointCount);
+    QFETCH(double, grid);
+    QFETCH(double, shift);
+
+    // Clipper2 is an independent way to the area: the common part with a rectangle around everything is a set of polygons without overlaps, whose
+    // coverage is computed by the helper, which does not use the tested code. It rounds the points to its grid.
+    constexpr double GRID = 1.0 / 1048576.0;
+    std::mt19937 generator(14);
+    std::uniform_real_distribution<double> movement(-1.0, 1.0);
+    PDFFlatPolygons everything;
+    everything.points = { QPointF(-1000.0, -1000.0), QPointF(1000.0, -1000.0), QPointF(1000.0, 1000.0), QPointF(-1000.0, 1000.0) };
+    everything.ends = { 4 };
+    double largestDifference = 0.0;
+    int clipperErrorCount = 0;
+    for (int i = 0; i < 80; ++i)
+    {
+        std::vector<Polygon> polygons = Helper::createRandomPolygons(generator, polygonCount, pointCount, 20.0, grid);
+        if (shift >= 0.0)
+        {
+            const std::vector<Polygon> copy = polygons;
+            for (Polygon polygon : copy)
+            {
+                for (QPointF& point : polygon)
+                {
+                    point += QPointF(movement(generator), movement(generator)) * shift;
+                }
+                if (i % 2 == 0)
+                {
+                    std::reverse(polygon.begin(), polygon.end());
+                }
+                polygons.push_back(polygon);
+            }
+        }
+
+        PDFFlatPolygons flatPolygons;
+        for (const Polygon& polygon : polygons)
+        {
+            flatPolygons.points.insert(flatPolygons.points.end(), polygon.cbegin(), polygon.cend());
+            flatPolygons.ends.push_back(flatPolygons.points.size());
+        }
+        for (const Qt::FillRule fillRule : { Qt::WindingFill, Qt::OddEvenFill })
+        {
+            PDFFlatPolygons normalizedPolygons;
+            QVERIFY(PDFPathBoolean::intersect(flatPolygons, fillRule, everything, fillRule, GRID, &normalizedPolygons));
+            std::vector<Polygon> expectedPolygons;
+            size_t begin = 0;
+            for (const size_t end : normalizedPolygons.ends)
+            {
+                expectedPolygons.emplace_back(normalizedPolygons.points.cbegin() + begin, normalizedPolygons.points.cbegin() + end);
+                begin = end;
+            }
+
+            const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry(polygons, fillRule), QTransform(), PAGE, false);
+            QVERIFY(shape.isNormalized());
+            const double difference = Helper::getError(Helper::render(shape, PAGE), Helper::getExactCoverage(expectedPolygons, Qt::WindingFill, PAGE));
+            // Up to 60 edges with ends moved by the grid can be in a pixel
+            if (difference < Helper::ROUNDING + 60.0 * GRID)
+            {
+                largestDifference = std::max(largestDifference, difference);
+                continue;
+            }
+
+            // Clipper2 has its own errors in outlines with many common points and edges. The exact coverage decides, who is right.
+            ++clipperErrorCount;
+            const double error = Helper::getError(Helper::render(shape, PAGE), Helper::getExactCoverage(polygons, fillRule, PAGE));
+            QVERIFY2(error < Helper::ROUNDING, qPrintable(QString("%1 %2 %3").arg(i).arg(int(fillRule)).arg(error)));
+        }
+    }
+    qInfo() << "Largest difference" << largestDifference << "errors of Clipper2" << clipperErrorCount;
+    QVERIFY(clipperErrorCount <= (grid > 0.0 ? 3 : 0));
+}
+
 void RasterCoverageTest::sameBitsForEveryDivision()
 {
     std::mt19937 generator(3);
@@ -671,6 +479,7 @@ void RasterCoverageTest::strokesByDefinition_data()
     QTest::addColumn<double>("miterLimit");
 
     QTest::newRow("miter-butt") << Qt::SvgMiterJoin << Qt::FlatCap << 10.0;
+    QTest::newRow("miter-of-Qt-butt") << Qt::MiterJoin << Qt::FlatCap << 3.0;
     QTest::newRow("small-miter-square") << Qt::SvgMiterJoin << Qt::SquareCap << 1.5;
     QTest::newRow("bevel-round") << Qt::BevelJoin << Qt::RoundCap << 10.0;
     QTest::newRow("round-round") << Qt::RoundJoin << Qt::RoundCap << 10.0;
@@ -770,6 +579,965 @@ void RasterCoverageTest::strokesOfCurves()
         const double error = Helper::getError(Helper::render(PDFRasterShape::createStroke(geometry, stroke, QTransform(), PAGE), PAGE), Helper::getSampledCoverage(isInside, PAGE, SAMPLES));
         QVERIFY2(error < 1.0 / SAMPLES + 2.0 * PDFRasterShape::FLATTENING_TOLERANCE, qPrintable(QString("%1: %2").arg(i).arg(error)));
     }
+
+    // Nothing inside of a curve is a join: the style of the joins does not matter. The curves turn by a right angle in a small place, the pens are wide.
+    for (const double size : { 0.02, 0.5, 4.0 })
+    {
+        PDFRasterGeometry geometry;
+        geometry.elements = { Element::Move, Element::Cubic };
+        geometry.points = { QPointF(8.0, 8.0), QPointF(8.0 + 0.55 * size, 8.0), QPointF(8.0 + size, 8.0 + 0.45 * size), QPointF(8.0 + size, 8.0 + size) };
+        Helper::finish(geometry);
+        std::vector<RasterCoverageImage> images;
+        for (const Qt::PenJoinStyle join : { Qt::RoundJoin, Qt::BevelJoin, Qt::SvgMiterJoin })
+        {
+            PDFRasterStroke stroke = createPen(12.0);
+            stroke.join = join;
+            images.push_back(Helper::render(PDFRasterShape::createStroke(geometry, stroke, QTransform(), PAGE), PAGE));
+        }
+        const std::vector<double> expected(images[0].values.cbegin(), images[0].values.cend());
+        QVERIFY(Helper::getError(images[1], expected) < 3.0 * PDFRasterShape::FLATTENING_TOLERANCE);
+        QVERIFY(Helper::getError(images[2], expected) < 3.0 * PDFRasterShape::FLATTENING_TOLERANCE);
+    }
+}
+
+void RasterCoverageTest::largeOutlines_data()
+{
+    QTest::addColumn<double>("grid");
+    QTest::addColumn<bool>("isCut");
+
+    QTest::newRow("random") << 0.0 << false;
+    // Lines along the sides of the cells, 128 x 64 pixels, and vertices in their corners
+    QTest::newRow("grid of cells") << 64.0 << false;
+    QTest::newRow("cut by the page") << 0.0 << true;
+}
+
+void RasterCoverageTest::largeOutlines()
+{
+    QFETCH(double, grid);
+    QFETCH(bool, isCut);
+
+    // Each side of a polygon is divided to thousands of parts: the area is the same, but the outline is normalized by cells
+    std::mt19937 generator(7);
+    const QRect page = isCut ? QRect(60, 40, 300, 200) : QRect(0, 0, 400, 280);
+    for (int i = 0; i < 12; ++i)
+    {
+        std::vector<Polygon> polygons = Helper::createRandomPolygons(generator, 1 + i % 2, 4 + i % 3, 300.0, grid);
+        if (isCut)
+        {
+            polygons[0][0] = QPointF(-1500.0, 100.0);
+            polygons[0][1] = QPointF(200.0, 1700.0);
+        }
+        std::vector<Polygon> dividedPolygons;
+        for (const Polygon& polygon : polygons)
+        {
+            Polygon& dividedPolygon = dividedPolygons.emplace_back();
+            for (size_t j = 0; j < polygon.size(); ++j)
+            {
+                const QPointF& start = polygon[j];
+                const QPointF& end = polygon[(j + 1) % polygon.size()];
+                const int count = isCut ? 30000 : 1200;
+                for (int k = 0; k < count; ++k)
+                {
+                    dividedPolygon.push_back(start + (end - start) * (double(k) / count));
+                }
+            }
+        }
+
+        for (const Qt::FillRule fillRule : { Qt::WindingFill, Qt::OddEvenFill })
+        {
+            const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry(dividedPolygons, fillRule), QTransform(), page, true);
+            QVERIFY(!shape.isNormalized());
+            const double error = Helper::getError(Helper::render(shape, page), Helper::getExactCoverage(polygons, fillRule, page));
+            QVERIFY2(error < Helper::ROUNDING, qPrintable(QString("%1 %2").arg(i).arg(error)));
+            QVERIFY(Helper::isIndependentOfDivision(shape, page, generator));
+        }
+    }
+}
+
+void RasterCoverageTest::cellsAgainstWholeOutline()
+{
+    // The same outline normalized at once (a shape, which can be shared) and by cells: no boundary of the cells may be visible
+    std::mt19937 generator(12);
+    const QRect page(0, 0, 500, 300);
+    double largestDifference = 0.0;
+    for (int i = 0; i < 16; ++i)
+    {
+        std::vector<Polygon> polygons = Helper::createRandomPolygons(generator, 2, 5, 350.0, 0.0);
+        if (i % 4 == 0)
+        {
+            // Everything around the boundaries is inside
+            polygons = { { QPointF(3.3, 2.2), QPointF(490.1, 5.5), QPointF(480.7, 290.3), QPointF(8.8, 280.4) } };
+        }
+        std::vector<Polygon> dividedPolygons;
+        for (const Polygon& polygon : polygons)
+        {
+            // A wave along each side, its amplitude is a half of a pixel
+            Polygon& dividedPolygon = dividedPolygons.emplace_back();
+            for (size_t j = 0; j < polygon.size(); ++j)
+            {
+                const QPointF side = polygon[(j + 1) % polygon.size()] - polygon[j];
+                for (int k = 0; k < 1500; ++k)
+                {
+                    const QPointF normal = QPointF(-side.y(), side.x()) / std::hypot(side.x(), side.y());
+                    dividedPolygon.push_back(polygon[j] + side * (k / 1500.0) + normal * (0.5 * std::sin(0.31 * k)));
+                }
+            }
+        }
+
+        const PDFRasterGeometry geometry = Helper::createGeometry(dividedPolygons, i % 2 == 0 ? Qt::WindingFill : Qt::OddEvenFill);
+        const PDFRasterShape whole = PDFRasterShape::createFill(geometry, QTransform(), page, false);
+        const PDFRasterShape divided = PDFRasterShape::createFill(geometry, QTransform(), page, true);
+        QVERIFY(whole.isNormalized());
+        QVERIFY(!divided.isNormalized());
+        const RasterCoverageImage wholeImage = Helper::render(whole, page);
+        const RasterCoverageImage dividedImage = Helper::render(divided, page);
+        for (int y = 0; y < page.height(); ++y)
+        {
+            for (int x = 0; x < page.width(); ++x)
+            {
+                const double difference = std::abs(double(wholeImage.get(x, y)) - double(dividedImage.get(x, y)));
+                largestDifference = std::max(largestDifference, difference);
+                QVERIFY2(difference < 2.0e-6, qPrintable(QString("%1: [%2, %3] %4").arg(i).arg(x).arg(y).arg(difference)));
+                // Inside and outside there is no trace of a cell
+                QCOMPARE(dividedImage.get(x, y) == 1.0f, wholeImage.get(x, y) == 1.0f);
+                QCOMPARE(dividedImage.get(x, y) == 0.0f, wholeImage.get(x, y) == 0.0f);
+            }
+        }
+        if (i % 4 == 0)
+        {
+            for (const int x : { 127, 128, 255, 256, 383, 384 })
+            {
+                for (int y = 20; y < 270; ++y)
+                {
+                    QCOMPARE(dividedImage.get(x, y), 1.0f);
+                }
+            }
+        }
+    }
+    qInfo() << "Largest difference" << largestDifference;
+}
+
+void RasterCoverageTest::crowdedCell()
+{
+    // A scribble of 700 lines in one cell has about 700 * 700 / 6 crossings, far over the limit. A square on its right side is crossed by nothing
+    // and stays exact. It is there 301 times: the winding number does not fit into the 32 bits of a row.
+    std::mt19937 generator(8);
+    std::uniform_real_distribution<double> positionX(1.0, 90.0);
+    std::uniform_real_distribution<double> positionY(1.0, 60.0);
+    std::vector<Polygon> polygons(1);
+    for (int i = 0; i < 700; ++i)
+    {
+        polygons[0].emplace_back(positionX(generator), positionY(generator));
+    }
+    polygons.insert(polygons.end(), 301, Helper::createRectangle(100.5, 10.0, 110.0, 20.0));
+    polygons.insert(polygons.end(), 303, Helper::createRectangle(100.5, 30.0, 110.0, 40.0));
+
+    const QRect page(0, 0, 200, 100);
+    for (const Qt::FillRule fillRule : { Qt::WindingFill, Qt::OddEvenFill })
+    {
+        const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry(polygons, fillRule), QTransform(), page, false);
+        QVERIFY(!shape.isNormalized());
+        const RasterCoverageImage image = Helper::render(shape, page);
+        for (const float value : image.values)
+        {
+            QVERIFY(value >= 0.0f && value <= 1.0f);
+        }
+        QCOMPARE(image.get(105, 15), 1.0f);
+        QCOMPARE(image.get(95, 15), 0.0f);
+        QCOMPARE(image.get(112, 15), 0.0f);
+        QCOMPARE(image.get(0, 0), 0.0f);
+        // 301 and 303 halves: limited to 1 by the nonzero rule, 150.5 = 2 * 75 + 0.5 and 151.5 = 2 * 76 - 0.5 are folded to 0.5 by the even-odd one
+        QVERIFY(std::abs(image.get(100, 35) - (fillRule == Qt::WindingFill ? 1.0 : 0.5)) < Helper::ROUNDING);
+        QVERIFY(std::abs(image.get(100, 15) - (fillRule == Qt::WindingFill ? 1.0 : 0.5)) < Helper::ROUNDING);
+        QVERIFY(Helper::isIndependentOfDivision(shape, page, generator));
+    }
+}
+
+void RasterCoverageTest::crossedSharedOutline()
+{
+    // More than 20000 crossings are over the limit of an outline, but not of a cell. A shape, which is not widened, can be shared at more positions,
+    // so it has no index of cells; the other one has it. Both are exact and the same.
+    std::mt19937 generator(13);
+    const QRect page(0, 0, 300, 200);
+    std::uniform_real_distribution<double> positionX(-20.0, 330.0);
+    std::uniform_real_distribution<double> positionY(-10.0, 190.0);
+    Polygon scribble;
+    for (int i = 0; i < 500; ++i)
+    {
+        scribble.emplace_back(positionX(generator), positionY(generator));
+    }
+    const QPointF offset(-10.3, 5.6);
+    Polygon movedScribble = scribble;
+    for (QPointF& point : movedScribble)
+    {
+        point += offset;
+    }
+
+    for (const Qt::FillRule fillRule : { Qt::WindingFill, Qt::OddEvenFill })
+    {
+        const PDFRasterGeometry geometry = Helper::createGeometry({ scribble }, fillRule);
+        const std::vector<double> expected = Helper::getExactCoverage({ movedScribble }, fillRule, page);
+        PDFRasterOutlineCache cache;
+        for (const bool isWidened : { false, true })
+        {
+            const PDFRasterShape shape = PDFRasterShape::createFill(geometry, QTransform::fromTranslate(offset.x(), offset.y()), page, isWidened, &cache);
+            QVERIFY(!shape.isNormalized());
+            const double error = Helper::getError(Helper::render(shape, page), expected);
+            QVERIFY2(error < 2.0 * Helper::ROUNDING, qPrintable(QString::number(error)));
+            QVERIFY(Helper::isIndependentOfDivision(shape, page, generator));
+        }
+
+        // A thin subpath cannot be united with it, it keeps its width
+        const Polygon thin = Helper::createRectangle(3.0, 199.0, 13.0, 199.01);
+        const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry({ scribble, thin }, fillRule), QTransform(), page, true);
+        const RasterCoverageImage image = Helper::render(shape, page);
+        QVERIFY(std::abs(image.get(5, 199) - 0.01) < Helper::ROUNDING);
+    }
+}
+
+void RasterCoverageTest::degenerateOutlines()
+{
+    QElapsedTimer timer;
+    timer.start();
+
+    // A star with 10001 points, whose lines nearly go through its center: 5 * 10^7 crossings. By the nonzero rule everything is inside to the crossings
+    // of the neighboring lines in the distance R * cos(k * a) / cos((k - 1) * a) from the center, a = pi / 10001, k = 5000.
+    const QRect page(0, 0, 900, 900);
+    Polygon star;
+    for (int i = 0; i < 10001; ++i)
+    {
+        const double angle = 2.0 * std::numbers::pi * ((qint64(i) * 5000) % 10001) / 10001;
+        star.emplace_back(450.0 + 400.0 * std::cos(angle), 450.0 + 400.0 * std::sin(angle));
+    }
+    const double angle = std::numbers::pi / 10001;
+    const double innerRadius = 400.0 * std::cos(5000 * angle) / std::cos(4999 * angle);
+    for (const bool isWidened : { false, true })
+    {
+        for (const Qt::FillRule fillRule : { Qt::WindingFill, Qt::OddEvenFill })
+        {
+            const RasterCoverageImage image = Helper::render(PDFRasterShape::createFill(Helper::createGeometry({ star }, fillRule), QTransform(), page, isWidened), QRect(300, 300, 550, 200));
+            for (int y = image.area.top(); y <= image.area.bottom(); ++y)
+            {
+                for (int x = image.area.left(); x <= image.area.right(); ++x)
+                {
+                    const float value = image.get(x, y);
+                    const double distance = std::hypot(x + 0.5 - 450.0, y + 0.5 - 450.0);
+                    QVERIFY(value >= 0.0f && value <= 1.0f);
+                    QVERIFY(distance < 401.0 || value == 0.0f);
+                    QVERIFY(fillRule == Qt::OddEvenFill || distance > innerRadius - 1.0 || value == 1.0f);
+                }
+            }
+        }
+    }
+
+    // Coordinates around 2^20, whose rounding is 2^-33 pixel, with vertices on the boundaries of the rows and columns
+    std::mt19937 generator(15);
+    const QRect farPage(1048576 - 12, -1048576 - 10, 24, 20);
+    for (int i = 0; i < 40; ++i)
+    {
+        std::vector<Polygon> polygons = Helper::createRandomPolygons(generator, 3, 5, 20.0, i % 2 == 0 ? 0.0 : 1.0);
+        for (Polygon& polygon : polygons)
+        {
+            for (QPointF& point : polygon)
+            {
+                point += QPointF(farPage.left(), farPage.top());
+            }
+        }
+        for (const bool isWidened : { false, true })
+        {
+            const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry(polygons), QTransform(), farPage, isWidened);
+            const double error = Helper::getError(Helper::render(shape, farPage), Helper::getExactCoverage(polygons, Qt::WindingFill, farPage));
+            QVERIFY2(error < 2.0 * Helper::ROUNDING, qPrintable(QString("%1 %2").arg(i).arg(error)));
+        }
+    }
+
+    // The same outline many times in both directions: the winding numbers are far from 1, the area is that of one
+    std::vector<Polygon> repeatedPolygons;
+    const std::vector<Polygon> polygons = Helper::createRandomPolygons(generator, 1, 6, 20.0, 0.0);
+    for (int i = 0; i < 31; ++i)
+    {
+        repeatedPolygons.push_back(polygons[0]);
+        if (i % 3 == 0)
+        {
+            std::reverse(repeatedPolygons.back().begin(), repeatedPolygons.back().end());
+        }
+    }
+    // 31 = 11 + 20: both rules see an odd number of outlines and a sum, which is not zero
+    for (const bool isWidened : { false, true })
+    {
+        for (const Qt::FillRule fillRule : { Qt::WindingFill, Qt::OddEvenFill })
+        {
+            const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry(repeatedPolygons, fillRule), QTransform(), PAGE, isWidened);
+            const double error = Helper::getError(Helper::render(shape, PAGE), Helper::getExactCoverage(polygons, fillRule, PAGE));
+            QVERIFY2(error < 2.0 * Helper::ROUNDING, qPrintable(QString::number(error)));
+        }
+    }
+    QVERIFY(timer.elapsed() < 20000 * std::max(qEnvironmentVariableIntValue("PDF4QT_TEST_TIMEOUT_FACTOR"), 1));
+}
+
+void RasterCoverageTest::largePage()
+{
+    // A page so large, that there would be more cells than the limit, and outlines, whose edges are in more of them. The index is left
+    // out then, the coverage is the same.
+    const QRect tile(20000, 30000, 128, 100);
+    const QRect hugePage(0, 0, 2000000, 2000000);
+    Polygon triangle;
+    for (int i = 0; i < 6000; ++i)
+    {
+        triangle.emplace_back(0.3 + 300.0 * i, 0.2 + 300.0 * i);
+    }
+    triangle.emplace_back(0.3, 300.0 * 5999 + 0.2);
+    const PDFRasterShape triangleShape = PDFRasterShape::createFill(Helper::createGeometry({ triangle }), QTransform(), hugePage, true);
+    QVERIFY(triangleShape.getDataSize() < 2000000);
+    const std::vector<double> expected = Helper::getExactCoverage({ { triangle.front(), triangle[5999], triangle.back() } }, Qt::WindingFill, QRect(20000, 20000, 60, 50));
+    QVERIFY(Helper::getError(Helper::render(triangleShape, QRect(20000, 20000, 60, 50)), expected) < Helper::ROUNDING);
+    QCOMPARE(Helper::render(triangleShape, tile).fill, PDFRasterFill::Full);
+
+    // Horizontal stripes of the height 0.1 in the distance of 0.2. The sides of the first one are not among the edges, but they cross all columns;
+    // the edges of the second one are slanted and go through all columns. The third one is turned, so its edges go through all rows and no column.
+    const QRect page(0, 0, 32000, 32000);
+    for (const auto& [slope, isTurned] : { std::pair<double, bool>(0.0, false), std::pair<double, bool>(0.05, false), std::pair<double, bool>(0.05, true) })
+    {
+        for (const int count : { 3000, 30000 })
+        {
+            Polygon stripes;
+            for (int i = 0; i < count; ++i)
+            {
+                const double y = 0.2 * i;
+                stripes.insert(stripes.end(), { QPointF(0.0, y), QPointF(32000.0, y + slope), QPointF(32000.0, y + 0.1 + slope), QPointF(0.0, y + 0.1) });
+            }
+            for (QPointF& point : stripes)
+            {
+                point = isTurned ? QPointF(point.y(), point.x()) : point;
+            }
+            const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry({ stripes }), QTransform(), page, true);
+            QVERIFY(!shape.isNormalized() || count == 3000);
+            // Over the limit there is no index: 120000 edges with 48 bytes in vectors, which can have a reserve
+            QVERIFY2(count == 3000 || shape.getDataSize() < 20000000, qPrintable(QString::number(shape.getDataSize())));
+            const RasterCoverageImage image = Helper::render(shape, isTurned ? QRect(300, 16000, 80, 200) : QRect(16000, 300, 200, 80));
+            for (const float value : image.values)
+            {
+                QVERIFY(std::abs(value - 0.5) < 2.0 * Helper::ROUNDING);
+            }
+        }
+    }
+}
+
+void RasterCoverageTest::dashes()
+{
+    const PDFRasterGeometry line = Helper::createLine({ QPointF(1.0, 5.25), QPointF(21.0, 5.25) });
+
+    // Dashes 3, gaps 2, the first dash is without its first 1: 1-3, 5-8, 10-13, 15-18, 20-21
+    PDFRasterShape shape = PDFRasterShape::createStroke(line, createPen(1.0, Qt::FlatCap, { 3.0, 2.0 }, 1.0), QTransform(), PAGE);
+    QVERIFY(Helper::getError(Helper::render(shape, PAGE), getRectangleCoverage({ { 1.0, 4.75, 3.0, 5.75 }, { 5.0, 4.75, 8.0, 5.75 }, { 10.0, 4.75, 13.0, 5.75 }, { 15.0, 4.75, 18.0, 5.75 }, { 20.0, 4.75, 21.0, 5.75 } })) < Helper::ROUNDING);
+
+    // An odd array: 4.5 and 4.5 by turns; projecting caps add the half of the width 1
+    shape = PDFRasterShape::createStroke(line, createPen(1.0, Qt::SquareCap, { 4.5 }), QTransform(), PAGE);
+    QVERIFY(Helper::getError(Helper::render(shape, PAGE), getRectangleCoverage({ { 0.5, 4.75, 6.0, 5.75 }, { 9.5, 4.75, 15.0, 5.75 }, { 18.5, 4.75, 21.5, 5.75 } })) < Helper::ROUNDING);
+
+    // The dashes are in the user space, also for the line width 0, whose width is one pixel
+    shape = PDFRasterShape::createStroke(Helper::createLine({ QPointF(0.0, 1.0), QPointF(10.0, 1.0) }), createPen(0.0, Qt::FlatCap, { 2.0, 3.0 }), QTransform(2.0, 0.0, 0.0, 8.0, 1.0, 1.0), PAGE);
+    QVERIFY(Helper::getError(Helper::render(shape, PAGE), getRectangleCoverage({ { 1.0, 8.5, 5.0, 9.5 }, { 11.0, 8.5, 15.0, 9.5 } })) < Helper::ROUNDING);
+
+    // Dashes along a curve: the length of the semicircle by one cubic curve is from its many points
+    PDFRasterGeometry curve;
+    curve.elements = { Element::Move, Element::Cubic };
+    curve.points = { QPointF(4.0, 16.0), QPointF(4.0, 0.0), QPointF(20.0, 0.0), QPointF(20.0, 16.0) };
+    Helper::finish(curve);
+    double length = 0.0;
+    QPointF previous = curve.points[0];
+    for (int i = 1; i <= 10000; ++i)
+    {
+        const double t = i / 10000.0;
+        const double s = 1.0 - t;
+        const QPointF point = curve.points[0] * s * s * s + curve.points[1] * 3.0 * s * s * t + curve.points[2] * 3.0 * s * t * t + curve.points[3] * t * t * t;
+        length += std::hypot(point.x() - previous.x(), point.y() - previous.y());
+        previous = point;
+    }
+    // Exactly the first and the last quarter are painted
+    shape = PDFRasterShape::createStroke(curve, createPen(1.0, Qt::FlatCap, { 0.25 * length, 0.5 * length }), QTransform(), PAGE);
+    const double sum = Helper::getSum(Helper::render(shape, PAGE));
+    QVERIFY2(std::abs(sum - 0.5 * length) < 0.02, qPrintable(QString("%1 %2").arg(sum).arg(length)));
+}
+
+void RasterCoverageTest::zeroLengthLines()
+{
+    // ISO 32000-2, 8.5.3.2: a point has round caps only, a circle. A single operator m paints nothing.
+    PDFRasterGeometry closedPoint;
+    closedPoint.elements = { Element::Move, Element::Close };
+    closedPoint.points = { QPointF(8.0, 9.0) };
+    PDFRasterGeometry point = closedPoint;
+    point.elements = { Element::Move, Element::Line };
+    point.points.push_back(point.points.front());
+    PDFRasterGeometry movedPoint = closedPoint;
+    movedPoint.elements = { Element::Move };
+
+    const double area = std::numbers::pi * 3.0 * 3.0;
+    for (const PDFRasterGeometry& geometry : { closedPoint, point })
+    {
+        const RasterCoverageImage image = Helper::render(PDFRasterShape::createStroke(geometry, createPen(6.0, Qt::RoundCap), QTransform(), PAGE), PAGE);
+        // The circle is a polygon inside of it and two circles in the distance of 1/100 of the width
+        QVERIFY(std::abs(Helper::getSum(image) - area) < 2.0 * std::numbers::pi * 3.0 * PDFRasterShape::FLATTENING_TOLERANCE + 0.06 * 6.0);
+        QCOMPARE(image.get(8, 9), 1.0f);
+        QVERIFY(PDFRasterShape::createStroke(geometry, createPen(6.0, Qt::SquareCap), QTransform(), PAGE).isEmpty());
+        QVERIFY(PDFRasterShape::createStroke(geometry, createPen(6.0, Qt::FlatCap), QTransform(), PAGE).isEmpty());
+    }
+    QVERIFY(PDFRasterShape::createStroke(movedPoint, createPen(6.0, Qt::RoundCap), QTransform(), PAGE).isEmpty());
+
+    // Dashes of zero length (8.4.3.6): projecting caps are squares, butt caps nothing
+    const PDFRasterGeometry line = Helper::createLine({ QPointF(4.0, 5.0), QPointF(18.0, 5.0) });
+    const PDFRasterShape squares = PDFRasterShape::createStroke(line, createPen(2.0, Qt::SquareCap, { 0.0, 6.0 }), QTransform(), PAGE);
+    // The dash stands for a point by 1/100 of the width
+    QVERIFY(Helper::getError(Helper::render(squares, PAGE), getRectangleCoverage({ { 3.0, 4.0, 5.0, 6.0 }, { 9.0, 4.0, 11.0, 6.0 }, { 15.0, 4.0, 17.0, 6.0 } })) < 0.011);
+    QVERIFY(PDFRasterShape::createStroke(line, createPen(2.0, Qt::FlatCap, { 0.0, 6.0 }), QTransform(), PAGE).isEmpty());
+}
+
+void RasterCoverageTest::closedAndOpenLines()
+{
+    // A square with the corner [5, 5]: the pixel [4, 4] belongs only to the join in the corner
+    const Polygon square = { QPointF(5.0, 5.0), QPointF(15.0, 5.0), QPointF(15.0, 15.0), QPointF(5.0, 15.0) };
+    Polygon returning = square;
+    returning.push_back(square.front());
+
+    // There and back: the turn has round, but not mitered joins. The line ends at its first point, but it is not closed.
+    PDFRasterStroke turnStroke = createPen(4.0);
+    const PDFRasterGeometry turnLine = Helper::createLine({ QPointF(5.0, 10.0), QPointF(15.0, 10.0), QPointF(5.0, 10.0) });
+    QVERIFY(Helper::getError(Helper::render(PDFRasterShape::createStroke(turnLine, turnStroke, QTransform(), PAGE), PAGE), getRectangleCoverage({ { 5.0, 8.0, 15.0, 12.0 } })) < Helper::ROUNDING);
+    turnStroke.join = Qt::RoundJoin;
+    QVERIFY(std::abs(Helper::getSum(Helper::render(PDFRasterShape::createStroke(turnLine, turnStroke, QTransform(), PAGE), PAGE)) - 40.0 - 0.5 * std::numbers::pi * 4.0) < 2.0 * std::numbers::pi * PDFRasterShape::FLATTENING_TOLERANCE);
+
+    // 40 = 3 * (8 + 3) + 7, so the line ends in a dash
+    for (const std::vector<PDFReal>& dash : { std::vector<PDFReal>(), std::vector<PDFReal>{ 8.0, 3.0 } })
+    {
+        const RasterCoverageImage closed = Helper::render(PDFRasterShape::createStroke(Helper::createLine(square, true), createPen(2.0, Qt::FlatCap, dash), QTransform(), PAGE), PAGE);
+        QCOMPARE(closed.get(4, 4), 1.0f);
+        QCOMPARE(closed.get(5, 4), 1.0f);
+
+        // Only the operator h closes a path (8.5.2.1), the return to the first point does not
+        const RasterCoverageImage open = Helper::render(PDFRasterShape::createStroke(Helper::createLine(returning, false), createPen(2.0, Qt::FlatCap, dash), QTransform(), PAGE), PAGE);
+        QCOMPARE(open.get(4, 4), 0.0f);
+        QCOMPARE(open.get(5, 4), 1.0f);
+
+        // Both at once
+        const RasterCoverageImage both = Helper::render(PDFRasterShape::createStroke(Helper::createLine(returning, true), createPen(2.0, Qt::FlatCap, dash), QTransform(), PAGE), PAGE);
+        QCOMPARE(both.get(4, 4), 1.0f);
+    }
+}
+
+void RasterCoverageTest::widthsOfLines()
+{
+    const PDFRasterGeometry horizontalLine = Helper::createLine({ QPointF(2.0, 10.0), QPointF(20.0, 10.0) });
+    const PDFRasterGeometry verticalLine = Helper::createLine({ QPointF(10.0, 2.0), QPointF(10.0, 18.0) });
+    auto getWidth = [&](const PDFRasterGeometry& geometry, const PDFRasterStroke& stroke, const QTransform& matrix, double length)
+    {
+        return Helper::getSum(Helper::render(PDFRasterShape::createStroke(geometry, stroke, matrix, QRect(0, 0, 40, 40)), QRect(0, 0, 40, 40))) / length;
+    };
+    PDFRasterStroke filledToo = createPen(0.02);
+    filledToo.isFilledToo = true;
+    PDFRasterStroke filledHairline = createPen(0.0);
+    filledHairline.isFilledToo = true;
+
+    // The rule of PDFDeviceGeometry
+    QVERIFY(std::abs(getWidth(horizontalLine, createPen(0.5), QTransform(), 18.0) - 0.5) < 1e-3);
+    QVERIFY(std::abs(getWidth(horizontalLine, createPen(0.0), QTransform::fromScale(1.5, 0.5), 27.0) - 1.0) < 1e-3);
+    QVERIFY(std::abs(getWidth(horizontalLine, createPen(0.02), QTransform(), 18.0) - 0.1) < 1e-3);
+    QVERIFY(std::abs(getWidth(horizontalLine, filledToo, QTransform(), 18.0) - 0.02) < 1e-3);
+    QVERIFY(std::abs(getWidth(horizontalLine, filledHairline, QTransform(), 18.0) - 1.0) < 1e-3);
+
+    // A pen of 0.5 x 0.01 pixel: only its short axis is lengthened
+    const QTransform flat = QTransform::fromScale(1.0, 0.02);
+    QVERIFY(std::abs(getWidth(horizontalLine, createPen(0.5), flat, 18.0) - 0.1) < 1e-3);
+    QVERIFY(std::abs(getWidth(verticalLine, createPen(0.5), flat, 0.32) - 0.5) < 1e-2);
+
+    // QPen refuses this width
+    const PDFRasterGeometry largeLine = Helper::createLine({ QPointF(20000.0, 100000.0), QPointF(200000.0, 100000.0) });
+    QVERIFY(std::abs(getWidth(largeLine, createPen(40000.0), QTransform::fromScale(1e-4, 1e-4), 18.0) - 4.0) < 1e-3);
+    // A negative width is not allowed, it is taken as 0
+    QVERIFY(std::abs(getWidth(horizontalLine, createPen(-3.0), QTransform(), 18.0) - 1.0) < 1e-3);
+}
+
+void RasterCoverageTest::thinAreas()
+{
+    auto getArea = [](const std::vector<Polygon>& polygons, bool isWidened, Qt::FillRule fillRule = Qt::WindingFill)
+    {
+        return Helper::getSum(Helper::render(PDFRasterShape::createFill(Helper::createGeometry(polygons, fillRule), QTransform(), PAGE, isWidened), PAGE));
+    };
+
+    // The rule of PDFDeviceGeometry: 0.1 pixel, without an area 0.25 pixel
+    const Polygon thin = Helper::createRectangle(2.0, 5.0, 12.0, 5.02);
+    const Polygon line = { QPointF(2.0, 8.0), QPointF(12.0, 8.0) };
+    const Polygon thick = Helper::createRectangle(2.0, 10.0, 12.0, 15.0);
+    QVERIFY(std::abs(getArea({ thin }, true) - 1.0) < 1e-3);
+    QVERIFY(std::abs(getArea({ thin }, false) - 0.2) < 1e-3);
+    QVERIFY(std::abs(getArea({ line }, true) - 2.5) < 1e-3);
+    QCOMPARE(getArea({ line }, false), 0.0);
+    QVERIFY(std::abs(getArea({ thick }, true) - 50.0) < 1e-3);
+    QVERIFY(std::abs(getArea({ thin, thick, line }, true) - 53.5) < 1e-3);
+
+    // A curve with a line, and only one of them in the page
+    PDFRasterGeometry dot;
+    dot.elements = { Element::Move, Element::Cubic, Element::Close, Element::Move, Element::Line };
+    dot.points = { QPointF(4.0, 4.0), QPointF(4.0, 12.0), QPointF(14.0, 12.0), QPointF(14.0, 4.0), QPointF(2.0, 17.0), QPointF(12.0, 17.0) };
+    Helper::finish(dot);
+    // The area between the curve and its chord: y - 4 = 24 * t * (1 - t), dx / dt = 60 * t * (1 - t)
+    double curveArea = 0.0;
+    for (int i = 0; i < 100000; ++i)
+    {
+        const double t = (i + 0.5) / 100000.0;
+        curveArea += 24.0 * t * (1.0 - t) * 60.0 * t * (1.0 - t) / 100000.0;
+    }
+    QVERIFY(std::abs(Helper::getSum(Helper::render(PDFRasterShape::createFill(dot, QTransform(), PAGE, true), PAGE)) - curveArea - 2.5) < 0.05);
+    const Polygon farThin = Helper::createRectangle(500.0, 5.0, 510.0, 5.02);
+    const Polygon farThick = Helper::createRectangle(500.0, 5.0, 510.0, 15.0);
+    QVERIFY(std::abs(getArea({ thick, farThin }, true) - 50.0) < 1e-3);
+    QVERIFY(std::abs(getArea({ thin, farThick }, true) - 1.0) < 1e-3);
+
+    // The widened line goes 2 pixels into the thick rectangle and 4 out of it: the common part is counted once
+    const Polygon crossing = Helper::createRectangle(10.0, 12.0, 16.0, 12.01);
+    for (const Qt::FillRule fillRule : { Qt::WindingFill, Qt::OddEvenFill })
+    {
+        QVERIFY(std::abs(getArea({ thick, crossing }, true, fillRule) - 50.4) < 1e-3);
+    }
+
+    // The same in a mirrored user space (the usual one of PDF) and in one, which is not
+    for (const double sign : { -1.0, 1.0 })
+    {
+        const QTransform matrix(1.0, 0.0, 0.0, sign, 0.0, sign < 0.0 ? 20.0 : 0.0);
+        const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry({ thick, crossing }), matrix, PAGE, true);
+        QVERIFY(std::abs(Helper::getSum(Helper::render(shape, PAGE)) - 50.4) < 1e-3);
+    }
+
+    // Lines without an area in two directions: more crossings than the limit of an outline. Each has the width 0.25 and nothing of them is lost, with
+    // another subpath in the path and without it.
+    const QRect page(0, 0, 300, 300);
+    std::vector<Polygon> grid;
+    for (int i = 0; i < 90; ++i)
+    {
+        const double position = 3.0 * i + 1.5;
+        grid.push_back({ QPointF(position, 0.0), QPointF(position + 0.1, 270.0) });
+        grid.push_back({ QPointF(270.0, position + 0.1), QPointF(0.0, position) });
+    }
+    for (const bool hasOther : { false, true })
+    {
+        if (hasOther)
+        {
+            // It is drawn in the opposite direction
+            grid.push_back({ QPointF(280.0, 280.0), QPointF(280.0, 290.0), QPointF(290.0, 290.0), QPointF(290.0, 280.0) });
+            grid.push_back({ QPointF(12.0, 12.0), QPointF(12.0, 15.0), QPointF(15.0, 15.0), QPointF(15.0, 12.0) });
+        }
+        const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry(grid, Qt::OddEvenFill), QTransform(), page, true);
+        QVERIFY(!shape.isNormalized());
+        const RasterCoverageImage image = Helper::render(shape, page);
+        for (int i = 0; i < 89; ++i)
+        {
+            // The pixel of a line, a pixel with a crossing (0.25 + 0.25 - 0.25 * 0.25), and a pixel without a line
+            QVERIFY(std::abs(image.get(3 * i + 1, 48) - 0.25) < 1e-3);
+            QVERIFY(std::abs(image.get(3 * i + 1, 61) - 0.4375) < 1e-3);
+            QCOMPARE(image.get(3 * i + 2, 48), 0.0f);
+        }
+        QCOMPARE(image.get(285, 285), hasOther ? 1.0f : 0.0f);
+        QCOMPARE(image.get(13, 13), hasOther ? 1.0f : image.get(16, 13));
+        if (hasOther)
+        {
+            QCOMPARE(image.get(12, 12), 1.0f);
+            QCOMPARE(image.get(14, 14), 1.0f);
+        }
+    }
+
+    // Subpaths with an area much smaller than their box, but not thin
+    Polygon spiral;
+    for (int i = 0; i < 40; ++i)
+    {
+        spiral.emplace_back(10.0 + 0.2 * i * std::cos(0.8 * i), 10.0 + 0.2 * i * std::sin(0.8 * i));
+    }
+    QCOMPARE(getArea({ spiral }, true), getArea({ spiral }, false));
+}
+
+void RasterCoverageTest::largeCurves()
+{
+    // The parabola y = 10 + (x - 12)^2 / (2 * radius) as one curve, which is much larger than the page. The curve with the control points of
+    // x(t) = 12 + size * (2t - 1), y(t) = 10 + (x(t) - 12)^2 / (2 * radius) is exact.
+    for (const double size : { 500.0, 1.0e5, 1.0e7 })
+    {
+        const double height = 0.02 * size;
+        const double radius = size * size / (2.0 * height);
+        PDFRasterGeometry geometry;
+        geometry.elements = { Element::Move, Element::Cubic, Element::Close };
+        geometry.points = { QPointF(12.0 - size, 10.0 + height), QPointF(12.0 - size / 3.0, 10.0 - height / 3.0), QPointF(12.0 + size / 3.0, 10.0 - height / 3.0), QPointF(12.0 + size, 10.0 + height) };
+        Helper::finish(geometry);
+
+        // The area is over the parabola; the pixel is divided to columns
+        std::vector<double> expected;
+        std::vector<double> expectedStroke;
+        for (int y = 0; y < PAGE.height(); ++y)
+        {
+            for (int x = 0; x < PAGE.width(); ++x)
+            {
+                double area = 0.0;
+                double strokeArea = 0.0;
+                for (int i = 0; i < 100; ++i)
+                {
+                    const double distance = x + (i + 0.5) / 100.0 - 12.0;
+                    const double curve = 10.0 + distance * distance / (2.0 * radius);
+                    // The width of the line along y
+                    const double half = 1.5 * std::hypot(1.0, distance / radius);
+                    area += std::clamp(y + 1.0 - curve, 0.0, 1.0) / 100.0;
+                    strokeArea += std::max(0.0, std::min(curve + half, y + 1.0) - std::max(curve - half, double(y))) / 100.0;
+                }
+                expected.push_back(area);
+                expectedStroke.push_back(strokeArea);
+            }
+        }
+        const double error = Helper::getError(Helper::render(PDFRasterShape::createFill(geometry, QTransform(), PAGE, false), PAGE), expected);
+        QVERIFY2(error < 1.5 * PDFRasterShape::FLATTENING_TOLERANCE, qPrintable(QString("%1: %2").arg(size).arg(error)));
+
+        // The same with x and y exchanged
+        PDFRasterGeometry turnedGeometry = geometry;
+        for (QPointF& point : turnedGeometry.points)
+        {
+            point = QPointF(point.y(), point.x());
+        }
+        const RasterCoverageImage turnedImage = Helper::render(PDFRasterShape::createFill(turnedGeometry, QTransform(), PAGE, false), PAGE);
+        for (int y = 0; y < PAGE.height(); ++y)
+        {
+            for (int x = 0; x < PAGE.height(); ++x)
+            {
+                QVERIFY(std::abs(turnedImage.get(y, x) - expected[size_t(y * PAGE.width() + x)]) < 1.5 * PDFRasterShape::FLATTENING_TOLERANCE);
+            }
+        }
+
+        geometry.elements.pop_back();
+        if (size == 1.0e5)
+        {
+            // The upper side of a line of the width 900 around the curve, which is 450 pixels under the page
+            PDFRasterGeometry lowerGeometry = geometry;
+            for (QPointF& point : lowerGeometry.points)
+            {
+                point.ry() += 450.0;
+            }
+            const double wideError = Helper::getError(Helper::render(PDFRasterShape::createStroke(lowerGeometry, createPen(900.0), QTransform(), PAGE), PAGE), expected);
+            QVERIFY2(wideError < 3.0 * PDFRasterShape::FLATTENING_TOLERANCE, qPrintable(QString::number(wideError)));
+        }
+        const PDFRasterShape stroke = PDFRasterShape::createStroke(geometry, createPen(3.0), QTransform(), PAGE);
+        const double strokeError = Helper::getError(Helper::render(stroke, PAGE), expectedStroke);
+        QVERIFY2(strokeError < 3.0 * PDFRasterShape::FLATTENING_TOLERANCE, qPrintable(QString("%1: %2").arg(size).arg(strokeError)));
+        // The part outside of the page is not divided
+        QVERIFY(stroke.getEdgeCount() < 2000);
+    }
+}
+
+void RasterCoverageTest::hugeCoordinates()
+{
+    const std::vector<double> fullPage(size_t(PAGE.width() * PAGE.height()), 1.0);
+    for (const double size : { 1.0e4, 1.0e10, 1.0e30, 1.0e200, 1.0e307 })
+    {
+        // A rectangle with the left side in the page, a triangle with the diagonal x = y, whose upper right half is painted
+        const Polygon rectangle = Helper::createRectangle(3.5, -size, size, size);
+        QVERIFY(Helper::getError(Helper::render(PDFRasterShape::createFill(Helper::createGeometry({ rectangle }), QTransform(), PAGE, true), PAGE), getRectangleCoverage({ { 3.5, 0.0, 24.0, 20.0 } })) < Helper::ROUNDING);
+        const Polygon triangle = { QPointF(-size, -size), QPointF(size, -size), QPointF(size, size) };
+        const RasterCoverageImage image = Helper::render(PDFRasterShape::createFill(Helper::createGeometry({ triangle }), QTransform(), PAGE, true), PAGE);
+        QCOMPARE(image.get(12, 4), 1.0f);
+        QCOMPARE(image.get(4, 12), 0.0f);
+        if (size < 1.0e12)
+        {
+            QVERIFY(std::abs(image.get(7, 7) - 0.5) < 1e-3);
+        }
+
+        // A line through the page and a pen as large
+        const RasterCoverageImage line = Helper::render(PDFRasterShape::createStroke(Helper::createLine({ QPointF(-size, 5.0), QPointF(size, 5.0) }), createPen(2.0), QTransform(), PAGE), PAGE);
+        if (size < 1.0e150)
+        {
+            QVERIFY(Helper::getError(line, getRectangleCoverage({ { 0.0, 4.0, 24.0, 6.0 } })) < 1e-3);
+        }
+        if (size < 1.0e9)
+        {
+            const PDFRasterShape pen = PDFRasterShape::createStroke(Helper::createLine({ QPointF(5.0, 5.0), QPointF(6.0, 6.0) }), createPen(size, Qt::RoundCap), QTransform(), PAGE);
+            QCOMPARE(Helper::getError(Helper::render(pen, PAGE), fullPage), 0.0);
+        }
+    }
+
+    // Curves with such points end
+    for (const double size : { 1.0e12, 1.0e200, 1.0e307 })
+    {
+        PDFRasterGeometry curve;
+        curve.elements = { Element::Move, Element::Cubic, Element::Cubic };
+        curve.points = { QPointF(5.0, -size), QPointF(size, size), QPointF(-size, 5.0), QPointF(5.0, 5.0), QPointF(-size, -size), QPointF(size, 0.3 * size), QPointF(3.0, size) };
+        for (const PDFRasterShape& shape : { PDFRasterShape::createFill(curve, QTransform(), PAGE, true), PDFRasterShape::createStroke(curve, createPen(1.0), QTransform(), PAGE) })
+        {
+            for (const float value : Helper::render(shape, PAGE).values)
+            {
+                QVERIFY(value >= 0.0f && value <= 1.0f);
+            }
+        }
+    }
+
+    // Outside of the page on each side
+    for (const QPointF& offset : { QPointF(-1.0e5, 0.0), QPointF(1.0e5, 0.0), QPointF(0.0, -1.0e5), QPointF(0.0, 1.0e5), QPointF(30.0, 0.0), QPointF(0.0, 30.0) })
+    {
+        const PDFRasterGeometry triangle = Helper::createGeometry({ { offset, offset + QPointF(5.0, 0.0), offset + QPointF(0.0, 5.0) } });
+        QVERIFY(PDFRasterShape::createFill(triangle, QTransform(), PAGE, true).isEmpty());
+        QVERIFY(PDFRasterShape::createFill(triangle, QTransform(), PAGE, false).isEmpty());
+        QVERIFY(PDFRasterShape::createStroke(triangle, createPen(1.0), QTransform(), PAGE).isEmpty());
+    }
+
+    // A page, which does not begin at zero
+    const QRect page(-50, -30, 40, 20);
+    const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry({ Helper::createRectangle(-45.5, -100.0, -20.0, -15.5) }), QTransform(), page, false);
+    QCOMPARE(shape.getBounds(), QRect(-46, -30, 26, 15));
+    QVERIFY(Helper::getError(Helper::render(shape, page), getRectangleCoverage({ { -45.5, -30.0, -20.0, -15.5 } }, page)) < Helper::ROUNDING);
+    std::mt19937 generator(9);
+    std::vector<Polygon> polygons = Helper::createRandomPolygons(generator, 2, 5, 40.0, 0.0);
+    for (Polygon& polygon : polygons)
+    {
+        for (QPointF& point : polygon)
+        {
+            point += QPointF(-50.0, -30.0);
+        }
+    }
+    const PDFRasterShape movedShape = PDFRasterShape::createFill(Helper::createGeometry(polygons), QTransform(), page, false);
+    QVERIFY(Helper::getError(Helper::render(movedShape, page), Helper::getExactCoverage(polygons, Qt::WindingFill, page)) < Helper::ROUNDING);
+}
+
+void RasterCoverageTest::invalidNumbers()
+{
+    constexpr double NAN_VALUE = std::numeric_limits<double>::quiet_NaN();
+    constexpr double INFINITE = std::numeric_limits<double>::infinity();
+    const Polygon square = Helper::createRectangle(2.0, 2.0, 10.0, 10.0);
+    for (const double value : { NAN_VALUE, INFINITE, -INFINITE })
+    {
+        for (size_t count : { size_t(3), size_t(4) })
+        {
+            Polygon polygon(square.cbegin(), square.cbegin() + count);
+            polygon[1].setX(value);
+            QVERIFY(PDFRasterShape::createFill(Helper::createGeometry({ polygon }), QTransform(), PAGE, true).isEmpty());
+            QVERIFY(PDFRasterShape::createFill(Helper::createGeometry({ polygon }), QTransform(), PAGE, false).isEmpty());
+            QVERIFY(PDFRasterShape::createStroke(Helper::createLine(polygon), createPen(1.0), QTransform(), PAGE).isEmpty());
+        }
+
+        const PDFRasterGeometry geometry = Helper::createGeometry({ square });
+        for (const QTransform& matrix : { QTransform(value, 0.0, 0.0, 1.0, 0.0, 0.0), QTransform(1.0, 0.0, 0.0, 1.0, value, 0.0) })
+        {
+            QVERIFY(PDFRasterShape::createFill(geometry, matrix, PAGE, true).isEmpty());
+            QVERIFY(PDFRasterShape::createStroke(geometry, createPen(1.0), matrix, PAGE).isEmpty());
+        }
+        QVERIFY(PDFRasterShape::createStroke(geometry, createPen(value), QTransform(), PAGE).isEmpty());
+    }
+
+    // A pen larger than all devices (PDFDeviceGeometry::MAXIMUM_COORDINATE) and an infinite one
+    const PDFRasterGeometry shortLine = Helper::createLine({ QPointF(0.0, 0.0), QPointF(1e-5, 1e-5) });
+    QVERIFY(PDFRasterShape::createStroke(shortLine, createPen(1e12), QTransform(), PAGE).isEmpty());
+    QVERIFY(PDFRasterShape::createStroke(shortLine, createPen(1e12), QTransform::fromScale(1e300, 1e300), PAGE).isEmpty());
+
+    // The numbers overflow only in the matrix
+    QVERIFY(PDFRasterShape::createFill(Helper::createGeometry({ { QPointF(1e200, 0.0), QPointF(0.0, 1e200), QPointF(-1e200, 0.0) } }), QTransform::fromScale(1e200, 1e200), PAGE, true).isEmpty());
+
+    // A singular matrix and a matrix with a perspective
+    QCOMPARE(Helper::getSum(Helper::render(PDFRasterShape::createFill(Helper::createGeometry({ square }), QTransform(1.0, 1.0, 1.0, 1.0, 0.0, 0.0), PAGE, false), PAGE)), 0.0);
+    QVERIFY(PDFRasterShape::createFill(Helper::createGeometry({ square }), QTransform(1.0, 0.0, 0.1, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0), PAGE, true).isEmpty());
+    QVERIFY(PDFRasterShape::createStroke(Helper::createGeometry({ square }), createPen(1.0), QTransform(1.0, 0.0, 0.1, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0), PAGE).isEmpty());
+    QVERIFY(PDFRasterShape::createFill(Helper::createGeometry({ square }), QTransform(), QRect(), true).isEmpty());
+    QVERIFY(PDFRasterShape::createStroke(Helper::createGeometry({ square }), createPen(1.0), QTransform(), QRect()).isEmpty());
+}
+
+void RasterCoverageTest::incompleteGeometry()
+{
+    // Nothing, a point, a line and lines without a beginning
+    for (const std::vector<Element>& elements : { std::vector<Element>(), { Element::Close }, { Element::Move }, { Element::Move, Element::Line }, { Element::Line, Element::Line, Element::Line, Element::Close } })
+    {
+        PDFRasterGeometry geometry;
+        geometry.elements = elements;
+        geometry.points = { QPointF(1.0, 1.0), QPointF(9.0, 1.0), QPointF(9.0, 9.0) };
+        QVERIFY(PDFRasterShape::createFill(geometry, QTransform(), PAGE, false).isEmpty());
+        if (elements.size() != 2)
+        {
+            QVERIFY(PDFRasterShape::createStroke(geometry, createPen(1.0), QTransform(), PAGE).isEmpty());
+        }
+        geometry.points.clear();
+        QVERIFY(PDFRasterShape::createFill(geometry, QTransform(), PAGE, false).isEmpty());
+        QVERIFY(PDFRasterShape::createFill(geometry, QTransform(), PAGE, true).isEmpty());
+        QVERIFY(PDFRasterShape::createStroke(geometry, createPen(1.0), QTransform(), PAGE).isEmpty());
+    }
+
+    // Corners of a rectangle, but two lines, or without a beginning
+    for (const std::vector<Element>& elements : { std::vector<Element>{ Element::Move, Element::Line, Element::Move, Element::Line }, { Element::Line, Element::Line, Element::Line, Element::Line } })
+    {
+        PDFRasterGeometry lines = Helper::createGeometry({ Helper::createRectangle(2.0, 2.0, 10.0, 10.0) });
+        lines.elements = elements;
+        QVERIFY(PDFRasterShape::createFill(lines, QTransform(), PAGE, false).isEmpty());
+    }
+
+    // The last curve has not all its points, the triangle before it is painted: 8 * 8 / 2
+    PDFRasterGeometry geometry;
+    geometry.elements = { Element::Move, Element::Line, Element::Line, Element::Close, Element::Cubic };
+    geometry.points = { QPointF(1.0, 1.0), QPointF(9.0, 1.0), QPointF(9.0, 9.0), QPointF(20.0, 20.0) };
+    QVERIFY(std::abs(Helper::getSum(Helper::render(PDFRasterShape::createFill(geometry, QTransform(), PAGE, false), PAGE)) - 32.0) < 1e-3);
+
+    // The second subpath has no operator m: it begins at the beginning of the first one, [1, 1] (ISO 32000-2, 8.5.2.1)
+    geometry.elements = { Element::Move, Element::Line, Element::Line, Element::Close, Element::Close, Element::Line, Element::Line };
+    geometry.points = { QPointF(1.0, 1.0), QPointF(9.0, 1.0), QPointF(9.0, 9.0), QPointF(1.0, 18.0), QPointF(9.0, 18.0) };
+    // The triangle with the base 8 and the height 17
+    QVERIFY(std::abs(Helper::getSum(Helper::render(PDFRasterShape::createFill(geometry, QTransform(), PAGE, false), PAGE)) -
+                     Helper::getSum(Helper::render(PDFRasterShape::createFill(Helper::createGeometry({ { geometry.points[0], geometry.points[1], geometry.points[2] }, { geometry.points[0], geometry.points[3], geometry.points[4] } }), QTransform(), PAGE, false), PAGE))) < 1e-6);
+    const Polygon second = { geometry.points[0], geometry.points[3], geometry.points[4] };
+    const std::vector<double> expected = Helper::getExactCoverage({ { geometry.points[0], geometry.points[1], geometry.points[2] }, second }, Qt::WindingFill, PAGE);
+    QVERIFY(Helper::getError(Helper::render(PDFRasterShape::createFill(geometry, QTransform(), PAGE, false), PAGE), expected) < Helper::ROUNDING);
+}
+
+void RasterCoverageTest::hostileComplexity()
+{
+    // Time and memory have to be limited; the values have to stay from 0 to 1. The numbers are measured on a common computer with a large reserve.
+    const QRect page(0, 0, 4000, 3000);
+    const QRect tile(1920, 1408, 128, 128);
+    std::mt19937 generator(10);
+    std::uniform_real_distribution<double> position(0.0, 4000.0);
+    QElapsedTimer timer;
+    timer.start();
+
+    Polygon scribble;
+    for (int i = 0; i < 200000; ++i)
+    {
+        scribble.emplace_back(position(generator), position(generator));
+    }
+    const PDFRasterShape fill = PDFRasterShape::createFill(Helper::createGeometry({ scribble }, Qt::OddEvenFill), QTransform(), page, true);
+    QCOMPARE(fill.getEdgeCount(), size_t(200000));
+    QVERIFY(fill.getDataSize() < 400000000);
+
+    // The last short dashes would be 4 * 10^8, a solid line takes their place
+    const PDFRasterShape dashes = PDFRasterShape::createStroke(Helper::createLine(Polygon(scribble.cbegin(), scribble.cbegin() + 2000)), createPen(2.0, Qt::RoundCap, { 0.01, 0.01 }), QTransform(), page);
+    QVERIFY(dashes.getEdgeCount() < 200000);
+
+    // Round joins of a wide pen: the points of the arcs have a limit
+    const PDFRasterShape arcs = PDFRasterShape::createStroke(Helper::createLine(Polygon(scribble.cbegin(), scribble.cbegin() + 20000)), [&]()
+    {
+        PDFRasterStroke stroke = createPen(3000.0, Qt::RoundCap);
+        stroke.join = Qt::RoundJoin;
+        return stroke;
+    }(), QTransform(), page);
+    QVERIFY(arcs.getEdgeCount() < 2000000);
+
+    for (const PDFRasterShape& shape : { fill, dashes, arcs })
+    {
+        for (const float value : Helper::render(shape, tile).values)
+        {
+            QVERIFY(value >= 0.0f && value <= 1.0f);
+        }
+    }
+    // Every pixel is in the wide line
+    QCOMPARE(Helper::getSum(Helper::render(arcs, tile)), 128.0 * 128.0);
+
+    // Curves with 4 * 10^6 points by the usual tolerance
+    PDFRasterGeometry curves;
+    const QRect largePage(0, 0, 200000, 200000);
+    for (int i = 0; i < 600; ++i)
+    {
+        curves.elements.push_back(i == 0 ? Element::Move : Element::Cubic);
+        for (int j = i == 0 ? 2 : 0; j < 3; ++j)
+        {
+            curves.points.emplace_back(50.0 * position(generator), 50.0 * position(generator));
+        }
+    }
+    Helper::finish(curves);
+    const PDFRasterShape curveShape = PDFRasterShape::createFill(curves, QTransform(), largePage, false);
+    QVERIFY(curveShape.getEdgeCount() > 200000 && curveShape.getEdgeCount() < 1200000);
+    const PDFRasterShape curveStroke = PDFRasterShape::createStroke(curves, createPen(2.0), QTransform(), largePage);
+    QVERIFY(curveStroke.getEdgeCount() > 200000 && curveStroke.getEdgeCount() < 1200000);
+
+    QVERIFY2(timer.elapsed() < 30000 * std::max(qEnvironmentVariableIntValue("PDF4QT_TEST_TIMEOUT_FACTOR"), 1), qPrintable(QString::number(timer.elapsed())));
+}
+
+void RasterCoverageTest::cachedOutlines()
+{
+    std::mt19937 generator(11);
+    std::uniform_real_distribution<double> position(0.0, 60.0);
+    const QRect page(0, 0, 80, 80);
+    std::vector<PDFRasterGeometry> outlines;
+    for (int i = 0; i < 4; ++i)
+    {
+        PDFRasterGeometry outline;
+        outline.elements = { Element::Move, Element::Cubic, Element::Cubic, Element::Close };
+        for (int j = 0; j < 7; ++j)
+        {
+            outline.points.emplace_back(0.01 * position(generator), 0.01 * position(generator));
+        }
+        Helper::finish(outline);
+        outlines.push_back(outline);
+    }
+
+    PDFRasterOutlineCache cache;
+    for (int i = 0; i < 200; ++i)
+    {
+        // Some sizes, turned or not, any position, also out of the page
+        const double scale = i % 3 == 0 ? 20.0 : 35.0;
+        const QTransform matrix(i % 7 == 0 ? 10.0 : scale, i % 5 == 0 ? 5.0 : 0.0, 0.0, -scale, position(generator) - 10.0, position(generator) + 20.0);
+        const PDFRasterGeometry& outline = outlines[size_t(i % 4)];
+        const PDFRasterShape cached = PDFRasterShape::createFill(outline, matrix, page, false, &cache);
+        const PDFRasterShape single = PDFRasterShape::createFill(outline, matrix, page, false);
+        QCOMPARE(cached.getBounds(), single.getBounds());
+        QVERIFY(Helper::render(cached, page).values == Helper::render(single, page).values);
+        if (i == 7)
+        {
+            // Far out of the page, where the shape is cut: the cache is not used
+            const QTransform large = QTransform::fromScale(50000.0, 50000.0);
+            QVERIFY(Helper::render(PDFRasterShape::createFill(outline, large, page, false, &cache), page).values == Helper::render(PDFRasterShape::createFill(outline, large, page, false), page).values);
+        }
+    }
+}
+
+void RasterCoverageTest::emptyAndFullAreas()
+{
+    // A rectangle has no outline
+    const PDFRasterShape rectangle = PDFRasterShape::createFill(Helper::createGeometry({ Helper::createRectangle(1.0, 1.0, 5.0, 5.0) }), QTransform(), PAGE, true);
+    QVERIFY(rectangle.isRectangle() && rectangle.isNormalized());
+    QCOMPARE(rectangle.getEdgeCount(), size_t(0));
+    QCOMPARE(rectangle.getDataSize(), size_t(0));
+
+    // Nothing is computed for the areas out of the shape and inside of it
+    const QRect page(0, 0, 600, 600);
+    Polygon circle;
+    for (int i = 0; i < 5000; ++i)
+    {
+        circle.emplace_back(300.0 + 250.0 * std::cos(i * std::numbers::pi / 2500.0), 300.0 + 250.0 * std::sin(i * std::numbers::pi / 2500.0));
+    }
+    Polygon smallCircle;
+    for (size_t i = 0; i < circle.size(); i += 50)
+    {
+        smallCircle.push_back(circle[i]);
+    }
+    for (const Polygon& polygon : { circle, smallCircle, Helper::createRectangle(100.5, 100.5, 500.5, 500.5) })
+    {
+        const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry({ polygon }), QTransform(), page, true);
+        QCOMPARE(Helper::render(shape, QRect(200, 200, 150, 150)).fill, PDFRasterFill::Full);
+        QCOMPARE(Helper::render(shape, QRect(0, 0, 40, 40)).fill, PDFRasterFill::Empty);
+        QCOMPARE(Helper::render(shape, QRect(60, 60, 20, 20)).fill, PDFRasterFill::Empty);
+        QCOMPARE(Helper::render(shape, QRect(20, 200, 150, 150)).fill, PDFRasterFill::Partial);
+        QCOMPARE(Helper::render(shape, QRect(200, 20, 150, 150)).fill, PDFRasterFill::Partial);
+    }
+
+    // An area over and under a shape, which has whole rows of ones
+    const PDFRasterShape strip = PDFRasterShape::createFill(Helper::createGeometry({ { QPointF(-50.0, 10.0), QPointF(700.0, 10.0), QPointF(800.0, 20.0), QPointF(-50.0, 20.0) } }), QTransform(), page, false);
+    QVERIFY(Helper::getError(Helper::render(strip, QRect(100, 5, 40, 20)), getRectangleCoverage({ { 0.0, 10.0, 600.0, 20.0 } }, QRect(100, 5, 40, 20))) == 0.0);
+}
+
+void RasterCoverageTest::partsOfPlane()
+{
+    PDFGraphicsKernelMemory memory;
+    memory.allocate(64 * 40 * sizeof(float));
+    PDFRasterPlane plane;
+    plane.rowLength = 64;
+    plane.data = memory.takeFloats(64 * 40);
+    plane.area = QRect(100, 200, 50, 40);
+
+    // Whole multiples of 16 columns from the left side, the last one ends with the plane
+    PDFRasterPlane part = plane.getPart(QRect(117, 210, 3, 4));
+    QCOMPARE(part.area, QRect(116, 210, 16, 4));
+    QCOMPARE(part.data, plane.data + 10 * 64 + 16);
+    QCOMPARE(part.rowLength, 64);
+    part = plane.getPart(QRect(140, 0, 300, 201));
+    QCOMPARE(part.area, QRect(132, 200, 18, 1));
+    QCOMPARE(part.data, plane.data + 32);
+    QCOMPARE(plane.getPart(QRect(0, 0, 1000, 1000)).area, plane.area);
+    QVERIFY(plane.getPart(QRect(0, 0, 100, 1000)).area.isEmpty());
+    QVERIFY(plane.getPart(QRect()).area.isEmpty());
 }
 
 QTEST_GUILESS_MAIN(RasterCoverageTest)

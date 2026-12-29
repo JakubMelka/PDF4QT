@@ -176,6 +176,8 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfrastercoverage.h
     sources/pdfrasterdrawlist.cpp
     sources/pdfrasterdrawlist.h
+    sources/pdfrasterresolver.cpp
+    sources/pdfrasterresolver.h
     sources/pdfrasterscene.h
     sources/pdfrasterscenerecorder.cpp
     sources/pdfrasterscenerecorder.h

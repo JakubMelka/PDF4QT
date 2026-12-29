@@ -26,6 +26,7 @@
 #include "pdfgraphicskernelmemory.h"
 #include "pdfpainterutils.h"
 #include "pdfpathboolean.h"
+#include "pdfrasterresolver.h"
 
 #include <QPainterPath>
 #include <QPen>
@@ -44,28 +45,206 @@
 namespace pdf
 {
 
-/// Edge of an outline: y1 < y2, the winding number changes by \p winding, when it is crossed from the left to the right
-struct PDFRasterEdge
+/// Index of a large outline by cells of the page. The outline is normalized by each cell alone, when the cell is drawn, so it is never done for
+/// the whole outline.
+///
+/// The cells are at the multiples of their size, their content does not depend on anything else than the shape: the
+/// result is the same bits for every drawn part. What is on the left side of a cell is known from the changes of the winding number
+/// along its left side: these are the lines, which cross it.
+class PDFRasterCellGrid
 {
-    double x1 = 0.0;
-    double y1 = 0.0;
-    double x2 = 0.0;
-    double y2 = 0.0;
-    double slope = 0.0;     ///< dx / dy of the original line, also in its parts
-    int winding = 0;
+public:
+    static constexpr int CELL_WIDTH = 128;
+    static constexpr int CELL_HEIGHT = 64;
 
-    /// Position at \p y, it depends only on the edge and on \p y. The comparisons are written so, that a value, which is not a number (zero
-    /// times an infinite slope), gives an end of the edge.
-    double getX(double y) const
+    /// Change of the winding number on the left side of a column under the position \p y
+    struct Change
     {
-        const double x = x1 + (y - y1) * slope;
-        const double minimum = x1 < x2 ? x1 : x2;
-        const double maximum = x1 < x2 ? x2 : x1;
-        return !(x > minimum) ? minimum : (x < maximum ? x : maximum);
+        double y = 0.0;
+        int winding = 0;
+
+        bool operator<(const Change& other) const { return y < other.y; }
+    };
+
+    template<typename T>
+    struct Range
+    {
+        const T* first = nullptr;
+        const T* last = nullptr;
+
+        const T* begin() const { return first; }
+        const T* end() const { return last; }
+    };
+
+    /// \param polygons Polygons in the device
+    /// \param edges Their edges
+    /// \returns nullptr, if there are too many cells, or if the edges are in too many of them
+    static std::unique_ptr<const PDFRasterCellGrid> create(const PDFFlatPolygons& polygons, const std::vector<PDFRasterEdge>& edges);
+
+    /// Edges, which go through the cell (indices)
+    Range<unsigned int> getEdges(int column, int row) const;
+
+    /// Changes along the left side of the column, sorted
+    Range<Change> getChanges(int column) const;
+
+    static int getColumn(double x) { return int(std::floor(x / CELL_WIDTH)); }
+    static int getRow(double y) { return int(std::floor(y / CELL_HEIGHT)); }
+
+    size_t getDataSize() const
+    {
+        return (m_cellBegins.capacity() + m_edges.capacity() + m_columnBegins.capacity()) * sizeof(unsigned int) + m_changes.capacity() * sizeof(Change);
     }
 
-    bool operator==(const PDFRasterEdge& other) const = default;
+private:
+    /// Limits of the number of the cells of all edges together
+    static constexpr size_t BASE_ITEMS = size_t(1) << 22;
+    static constexpr size_t ITEMS_PER_EDGE = 16;
+
+    /// Calls the function for each cell of the edge
+    template<typename Function>
+    void visitCells(const PDFRasterEdge& edge, Function function) const;
+
+    int m_firstColumn = 0;
+    int m_firstRow = 0;
+    int m_columnCount = 0;
+    int m_rowCount = 0;
+    std::vector<unsigned int> m_cellBegins;     ///< Positions in m_edges, by rows, one more at the end
+    std::vector<unsigned int> m_edges;
+    std::vector<unsigned int> m_columnBegins;   ///< Positions in m_changes, one more at the end
+    std::vector<Change> m_changes;
 };
+
+PDFRasterCellGrid::Range<unsigned int> PDFRasterCellGrid::getEdges(int column, int row) const
+{
+    column -= m_firstColumn;
+    row -= m_firstRow;
+    if (column < 0 || column >= m_columnCount || row < 0 || row >= m_rowCount)
+    {
+        return Range<unsigned int>();
+    }
+    const size_t cell = size_t(row) * size_t(m_columnCount) + size_t(column);
+    return Range<unsigned int>{ m_edges.data() + m_cellBegins[cell], m_edges.data() + m_cellBegins[cell + 1] };
+}
+
+PDFRasterCellGrid::Range<PDFRasterCellGrid::Change> PDFRasterCellGrid::getChanges(int column) const
+{
+    column -= m_firstColumn;
+    if (column < 0 || column >= m_columnCount)
+    {
+        return Range<Change>();
+    }
+    return Range<Change>{ m_changes.data() + m_columnBegins[size_t(column)], m_changes.data() + m_columnBegins[size_t(column) + 1] };
+}
+
+template<typename Function>
+void PDFRasterCellGrid::visitCells(const PDFRasterEdge& edge, Function function) const
+{
+    const int lastRow = std::min(getRow(edge.y2), m_firstRow + m_rowCount - 1);
+    for (int row = getRow(edge.y1); row <= lastRow; ++row)
+    {
+        const double x1 = edge.getX(std::max(edge.y1, double(row) * CELL_HEIGHT));
+        const double x2 = edge.getX(std::min(edge.y2, double(row + 1) * CELL_HEIGHT));
+        const int lastColumn = std::min(getColumn(std::max(x1, x2)), m_firstColumn + m_columnCount - 1);
+        for (int column = getColumn(std::min(x1, x2)); column <= lastColumn; ++column)
+        {
+            function(size_t(row - m_firstRow) * size_t(m_columnCount) + size_t(column - m_firstColumn));
+        }
+    }
+}
+
+std::unique_ptr<const PDFRasterCellGrid> PDFRasterCellGrid::create(const PDFFlatPolygons& polygons, const std::vector<PDFRasterEdge>& edges)
+{
+    std::unique_ptr<PDFRasterCellGrid> grid = std::make_unique<PDFRasterCellGrid>();
+
+    double left = polygons.points.front().x();
+    double top = polygons.points.front().y();
+    double right = left;
+    double bottom = top;
+    for (const QPointF& point : polygons.points)
+    {
+        left = std::min(left, point.x());
+        top = std::min(top, point.y());
+        right = std::max(right, point.x());
+        bottom = std::max(bottom, point.y());
+    }
+    grid->m_firstColumn = getColumn(left);
+    grid->m_firstRow = getRow(top);
+    grid->m_columnCount = getColumn(right) - grid->m_firstColumn + 1;
+    grid->m_rowCount = getRow(bottom) - grid->m_firstRow + 1;
+
+    // The edges of each cell: first their number, then they are written behind each other
+    const size_t cellCount = size_t(grid->m_columnCount) * size_t(grid->m_rowCount);
+    const size_t maximumItemCount = BASE_ITEMS + ITEMS_PER_EDGE * edges.size();
+    if (cellCount > maximumItemCount)
+    {
+        return nullptr;
+    }
+    size_t itemCount = 0;
+    std::vector<unsigned int>& cellBegins = grid->m_cellBegins;
+    cellBegins.assign(cellCount + 1, 0);
+    for (const PDFRasterEdge& edge : edges)
+    {
+        grid->visitCells(edge, [&](size_t cell) { ++cellBegins[cell]; ++itemCount; });
+        if (itemCount > maximumItemCount)
+        {
+            return nullptr;
+        }
+    }
+    unsigned int position = 0;
+    for (unsigned int& cellBegin : cellBegins)
+    {
+        position += cellBegin;
+        cellBegin = position;
+    }
+    grid->m_edges.resize(itemCount);
+    for (size_t i = edges.size(); i > 0; --i)
+    {
+        grid->visitCells(edges[i - 1], [&](size_t cell) { grid->m_edges[--cellBegins[cell]] = static_cast<unsigned int>(i - 1); });
+    }
+
+    // The lines crossing the left sides of the columns. A point exactly there is on the right side. The horizontal lines, which
+    // are not among the edges, matter here.
+    std::vector<std::pair<int, Change>> changes;
+    size_t begin = 0;
+    for (const size_t end : polygons.ends)
+    {
+        for (size_t i = begin; i < end; ++i)
+        {
+            const QPointF& start = polygons.points[i];
+            const QPointF& next = polygons.points[i + 1 < end ? i + 1 : begin];
+            const int firstColumn = getColumn(std::min(start.x(), next.x())) + 1;
+            const int lastColumn = getColumn(std::max(start.x(), next.x()));
+            if (firstColumn > lastColumn)
+            {
+                continue;
+            }
+            const PDFRasterEdge edge(start, next);
+            for (int column = firstColumn; column <= lastColumn; ++column)
+            {
+                const double y = edge.y1 < edge.y2 ? edge.getY(double(column) * CELL_WIDTH) : edge.y1;
+                changes.emplace_back(column - grid->m_firstColumn, Change{ y, start.x() < next.x() ? -1 : 1 });
+            }
+        }
+        begin = end;
+        if (changes.size() > maximumItemCount)
+        {
+            return nullptr;
+        }
+    }
+    std::sort(changes.begin(), changes.end());
+    grid->m_columnBegins.assign(size_t(grid->m_columnCount) + 1, 0);
+    grid->m_changes.reserve(changes.size());
+    for (const auto& [column, change] : changes)
+    {
+        ++grid->m_columnBegins[size_t(column) + 1];
+        grid->m_changes.push_back(change);
+    }
+    for (size_t column = 0; column < size_t(grid->m_columnCount); ++column)
+    {
+        grid->m_columnBegins[column + 1] += grid->m_columnBegins[column];
+    }
+    return grid;
+}
 
 /// Immutable outline shared by the shapes, which differ only by their position
 class PDFRasterOutline
@@ -76,11 +255,19 @@ public:
     /// Number of the edges in one block of the index
     static constexpr size_t BLOCK_SIZE = 32;
 
+    /// Outlines with less edges have no index: all their edges are usually in the drawn part
+    static constexpr size_t MINIMUM_INDEXED_EDGES = 512;
+
+    /// Larger outlines, which belong only to one shape, are normalized by cells (PDFRasterCellGrid)
+    static constexpr size_t MAXIMUM_NORMALIZED_EDGES = 4096;
+
     std::vector<Edge> edges;                ///< With an index: sorted by y1
     std::vector<double> blockBottoms;       ///< Index: the largest y2 of each block of edges, empty for a few edges
     PDFFlatPolygons polygons;               ///< The same area as polygons for Clipper2, empty for many edges
     Qt::FillRule fillRule = Qt::WindingFill;///< Rule of the polygons, and of the edges, when they are not normalized
-    bool isNormalized = true;               ///< The edges are the boundary of the area, the winding number is 0 or 1
+    bool isNormalized = true;               ///< The edges are the boundary of the area, the winding number is 0 or 1. If not, it is done by cells.
+    size_t crossingCount = 0;               ///< Crossings of the edges with each other before the normalization
+    std::unique_ptr<const PDFRasterCellGrid> grid;  ///< Only for not normalized edges, it can be missing
 
     double left = 0.0;
     double top = 0.0;
@@ -89,6 +276,13 @@ public:
 
     /// Computes the box and the index
     void finish();
+
+    /// Size of the data in bytes
+    size_t getDataSize() const
+    {
+        return sizeof(*this) + edges.capacity() * sizeof(Edge) + blockBottoms.capacity() * sizeof(double) + polygons.points.capacity() * sizeof(QPointF) +
+               polygons.ends.capacity() * sizeof(size_t) + (grid ? grid->getDataSize() : 0);
+    }
 };
 
 void PDFRasterOutline::finish()
@@ -98,17 +292,19 @@ void PDFRasterOutline::finish()
         return;
     }
 
-    left = top = std::numeric_limits<double>::infinity();
-    right = bottom = -std::numeric_limits<double>::infinity();
+    left = right = edges.front().x1;
+    top = edges.front().y1;
+    bottom = edges.front().y2;
     for (const Edge& edge : edges)
     {
-        left = std::min({ left, edge.x1, edge.x2 });
-        right = std::max({ right, edge.x1, edge.x2 });
+        const bool isToRight = edge.x1 < edge.x2;
+        left = std::min(left, isToRight ? edge.x1 : edge.x2);
+        right = std::max(right, isToRight ? edge.x2 : edge.x1);
         top = std::min(top, edge.y1);
         bottom = std::max(bottom, edge.y2);
     }
 
-    if (edges.size() > 2 * BLOCK_SIZE)
+    if (edges.size() >= MINIMUM_INDEXED_EDGES && !grid)
     {
         auto isBefore = [](const Edge& first, const Edge& second) { return first.y1 < second.y1; };
         if (!std::is_sorted(edges.cbegin(), edges.cend(), isBefore))
@@ -127,261 +323,6 @@ void PDFRasterOutline::finish()
             }
             blockBottoms.push_back(blockBottom);
         }
-    }
-}
-
-/// Normalizes an outline: from the edges of closed polygons, which can overlap and cross each other in any way, it makes the edges of the
-/// boundary of their area by the fill rule.
-///
-/// A line goes from the top to the bottom and stops at the ends of the edges. Between two stops all the edges, which it crosses, go through
-/// the whole band, so they are sorted from the left to the right, and where their order at the bottom is another one than at the top, they
-/// cross each other there. The winding numbers from the left to the right say, which edges are on the boundary. An edge, whose state changes,
-/// is cut there. Nothing is rounded to a grid. A wrong order of two edges, which differ only by the rounding of the numbers, moves the
-/// boundary only by this rounding: every band alone is closed, so no error can get anywhere else.
-///
-/// The work is the number of the bands and crossings times the number of the edges crossed by the line, and it is limited.
-class PDFRasterResolver
-{
-public:
-    using Edge = PDFRasterEdge;
-
-    /// Changes the edges to those of the boundary.
-    /// \returns false, if it would be too much work, the edges are not changed then (only their order)
-    static bool resolve(std::vector<Edge>* edges, Qt::FillRule fillRule);
-
-private:
-    /// Limits of the work: steps (an edge crossed by the line in a band) and crossings. Common shapes are far under them.
-    static constexpr size_t BASE_STEPS = size_t(1) << 22;
-    static constexpr size_t STEPS_PER_EDGE = 1024;
-    static constexpr size_t BASE_CROSSINGS = size_t(1) << 18;
-    static constexpr size_t CROSSINGS_PER_EDGE = 4;
-
-    /// Edge crossed by the line
-    struct Active
-    {
-        const Edge* edge = nullptr;
-        double x = 0.0;             ///< At the top of the band
-        double bandX = 0.0;         ///< At the bottom of the band
-        double startY = 0.0;        ///< Beginning of the part with the present state
-        int state = 0;              ///< Change of the area: 1 = begins here, -1 = ends here, 0 = not on the boundary
-    };
-
-    explicit PDFRasterResolver(const std::vector<Edge>& edges, Qt::FillRule fillRule) :
-        m_edges(edges),
-        m_isEvenOdd(fillRule == Qt::OddEvenFill)
-    {
-
-    }
-
-    bool process();
-    void insertEdges(double y);
-    void updateStates(double y);
-    bool processCrossings(double top, double bottom);
-    void setState(Active& active, int state, double y);
-
-    const std::vector<Edge>& m_edges;
-    const bool m_isEvenOdd;
-    size_t m_next = 0;              ///< The next edge to be inserted
-    size_t m_crossingCount = 0;
-    size_t m_stepCount = 0;
-    std::vector<Active> m_active;   ///< From the left to the right
-    std::vector<Edge> m_result;
-};
-
-bool PDFRasterResolver::resolve(std::vector<Edge>* edges, Qt::FillRule fillRule)
-{
-    auto isBefore = [](const Edge& first, const Edge& second)
-    {
-        return std::tie(first.y1, first.x1, first.slope) < std::tie(second.y1, second.x1, second.slope);
-    };
-    std::sort(edges->begin(), edges->end(), isBefore);
-
-    PDFRasterResolver resolver(*edges, fillRule);
-    if (!resolver.process())
-    {
-        return false;
-    }
-    *edges = std::move(resolver.m_result);
-    return true;
-}
-
-bool PDFRasterResolver::process()
-{
-    const size_t edgeCount = m_edges.size();
-    const size_t maximumSteps = BASE_STEPS + STEPS_PER_EDGE * edgeCount;
-    m_result.reserve(edgeCount);
-
-    double y = 0.0;
-    while (m_next < edgeCount || !m_active.empty())
-    {
-        if (m_active.empty())
-        {
-            y = m_edges[m_next].y1;
-        }
-        insertEdges(y);
-
-        // The band ends, where an edge ends or begins
-        double bottom = m_next < edgeCount ? m_edges[m_next].y1 : std::numeric_limits<double>::infinity();
-        for (const Active& active : m_active)
-        {
-            bottom = active.edge->y2 < bottom ? active.edge->y2 : bottom;
-        }
-
-        updateStates(y);
-
-        bool isCrossed = false;
-        double previousX = -std::numeric_limits<double>::infinity();
-        for (Active& active : m_active)
-        {
-            active.bandX = active.edge->getX(bottom);
-            isCrossed = isCrossed || active.bandX < previousX;
-            previousX = active.bandX;
-        }
-        m_stepCount += m_active.size();
-        if (isCrossed && !processCrossings(y, bottom))
-        {
-            return false;
-        }
-        if (m_stepCount > maximumSteps)
-        {
-            return false;
-        }
-
-        // Leave out the edges, which end here
-        size_t count = 0;
-        for (Active& active : m_active)
-        {
-            if (active.edge->y2 <= bottom)
-            {
-                setState(active, 0, bottom);
-            }
-            else
-            {
-                active.x = active.bandX;
-                m_active[count++] = active;
-            }
-        }
-        m_active.resize(count);
-        y = bottom;
-    }
-    return true;
-}
-
-void PDFRasterResolver::insertEdges(double y)
-{
-    const size_t begin = m_next;
-    while (m_next < m_edges.size() && m_edges[m_next].y1 <= y)
-    {
-        ++m_next;
-    }
-
-    // Both parts are sorted, they are merged from the right side
-    size_t target = m_active.size() + m_next - begin;
-    size_t source = m_active.size();
-    m_active.resize(target);
-    for (size_t next = m_next; next > begin;)
-    {
-        const Edge& edge = m_edges[next - 1];
-        if (source > 0)
-        {
-            const Active& active = m_active[source - 1];
-            if (active.x > edge.x1 || (active.x == edge.x1 && active.edge->slope > edge.slope))
-            {
-                m_active[--target] = active;
-                --source;
-                continue;
-            }
-        }
-        Active& active = m_active[--target];
-        active = Active();
-        active.edge = &edge;
-        active.x = edge.x1;
-        active.startY = y;
-        --next;
-    }
-}
-
-void PDFRasterResolver::updateStates(double y)
-{
-    int winding = 0;
-    bool isInside = false;
-    for (Active& active : m_active)
-    {
-        winding += active.edge->winding;
-        const bool isInsideNow = m_isEvenOdd ? (winding & 1) != 0 : winding != 0;
-        const int state = int(isInsideNow) - int(isInside);
-        isInside = isInsideNow;
-        if (state != active.state)
-        {
-            setState(active, state, y);
-        }
-    }
-}
-
-void PDFRasterResolver::setState(Active& active, int state, double y)
-{
-    if (active.state != 0 && active.startY < y)
-    {
-        // The whole edge keeps its exact ends
-        Edge edge = *active.edge;
-        edge.winding = active.state;
-        if (active.startY > edge.y1)
-        {
-            edge.x1 = active.edge->getX(active.startY);
-            edge.y1 = active.startY;
-        }
-        if (y < edge.y2)
-        {
-            edge.x2 = active.edge->getX(y);
-            edge.y2 = y;
-        }
-        m_result.push_back(edge);
-    }
-    active.state = state;
-    active.startY = y;
-}
-
-bool PDFRasterResolver::processCrossings(double top, double bottom)
-{
-    // The first crossing is always between two neighbors. Each step exchanges two edges, whose order at the bottom is the opposite one, so the
-    // number of the steps is the number of such pairs, whatever is the rounding.
-    const size_t maximumCrossings = BASE_CROSSINGS + CROSSINGS_PER_EDGE * m_edges.size();
-    const size_t maximumSteps = BASE_STEPS + STEPS_PER_EDGE * m_edges.size();
-    double ratio = 0.0;
-    while (true)
-    {
-        size_t index = 0;
-        double nextRatio = std::numeric_limits<double>::infinity();
-        for (size_t i = 0; i + 1 < m_active.size(); ++i)
-        {
-            const Active& first = m_active[i];
-            const Active& second = m_active[i + 1];
-            if (first.bandX > second.bandX)
-            {
-                const double topDistance = second.x - first.x;
-                const double bottomDistance = first.bandX - second.bandX;
-                const double crossing = topDistance > 0.0 ? topDistance / (topDistance + bottomDistance) : 0.0;
-                if (crossing < nextRatio)
-                {
-                    nextRatio = crossing;
-                    index = i;
-                }
-            }
-        }
-        if (nextRatio > 1.0)
-        {
-            return true;
-        }
-
-        m_stepCount += m_active.size();
-        if (++m_crossingCount > maximumCrossings || m_stepCount > maximumSteps)
-        {
-            return false;
-        }
-
-        ratio = std::max(ratio, nextRatio);
-        std::swap(m_active[index], m_active[index + 1]);
-        updateStates(std::min(top + ratio * (bottom - top), bottom));
     }
 }
 
@@ -508,6 +449,32 @@ public:
         return QPointF(matrix.m11() * point.x() + matrix.m21() * point.y(), matrix.m12() * point.x() + matrix.m22() * point.y());
     }
 
+    /// The usual vectors do not need the slow function, which does not overflow
+    static double getLength(const QPointF& vector)
+    {
+        const double length = std::sqrt(vector.x() * vector.x() + vector.y() * vector.y());
+        return length > 1e-100 && length < 1e100 ? length : std::hypot(vector.x(), vector.y());
+    }
+
+    static QPointF getCurvePoint(const std::array<QPointF, 4>& points, double t)
+    {
+        const double s = 1.0 - t;
+        return points[0] * (s * s * s) + points[1] * (3.0 * s * s * t) + points[2] * (3.0 * s * t * t) + points[3] * (t * t * t);
+    }
+
+    /// Halves of a curve
+    static std::pair<std::array<QPointF, 4>, std::array<QPointF, 4>> divide(const std::array<QPointF, 4>& points)
+    {
+        // The halves before the sums, the largest numbers would overflow
+        const QPointF p01 = points[0] * 0.5 + points[1] * 0.5;
+        const QPointF p12 = points[1] * 0.5 + points[2] * 0.5;
+        const QPointF p23 = points[2] * 0.5 + points[3] * 0.5;
+        const QPointF p012 = p01 * 0.5 + p12 * 0.5;
+        const QPointF p123 = p12 * 0.5 + p23 * 0.5;
+        const QPointF center = p012 * 0.5 + p123 * 0.5;
+        return { { points[0], p01, p012, center }, { center, p123, p23, points[3] } };
+    }
+
 private:
     /// Largest number of the parts of a curve, which is divided evenly without looking at the page
     static constexpr double MAXIMUM_EVEN_PARTS = 16.0;
@@ -560,23 +527,21 @@ void PDFRasterFillFlattener::addCurve(const std::array<QPointF, 4>& points, int 
     // control points. The points divided evenly in the parameter make it n * n times smaller.
     const QPointF first = points[0] - 2.0 * points[1] + points[2];
     const QPointF second = points[1] - 2.0 * points[2] + points[3];
-    const double difference = std::max(std::hypot(first.x(), first.y()), std::hypot(second.x(), second.y()));
+    const double difference = std::max(getLength(first), getLength(second));
     const double partCount = m_limit.isLast ? 1.0 : std::ceil(std::sqrt(0.75 * difference / m_limit.tolerance));
 
-    if (partCount <= MAXIMUM_EVEN_PARTS || (!m_page && partCount <= double(m_limit.maximumCount)))
+    if (partCount <= MAXIMUM_EVEN_PARTS || !m_page)
     {
         const int count = std::max(int(partCount), 1);
         for (int i = 1; i < count; ++i)
         {
-            const double t = double(i) / count;
-            const double s = 1.0 - t;
-            addPoint(points[0] * (s * s * s) + points[1] * (3.0 * s * s * t) + points[2] * (3.0 * s * t * t) + points[3] * (t * t * t));
+            addPoint(getCurvePoint(points, double(i) / count));
         }
         addPoint(points[3]);
         return;
     }
 
-    bool isOutside = !m_page || depth >= MAXIMUM_DEPTH || isOverflow();
+    bool isOutside = depth >= MAXIMUM_DEPTH || isOverflow();
     if (!isOutside)
     {
         const auto [minimumX, maximumX] = std::minmax({ points[0].x(), points[1].x(), points[2].x(), points[3].x() });
@@ -590,15 +555,9 @@ void PDFRasterFillFlattener::addCurve(const std::array<QPointF, 4>& points, int 
         return;
     }
 
-    // The halves before the sums, the largest numbers would overflow
-    const QPointF p01 = points[0] * 0.5 + points[1] * 0.5;
-    const QPointF p12 = points[1] * 0.5 + points[2] * 0.5;
-    const QPointF p23 = points[2] * 0.5 + points[3] * 0.5;
-    const QPointF p012 = p01 * 0.5 + p12 * 0.5;
-    const QPointF p123 = p12 * 0.5 + p23 * 0.5;
-    const QPointF center = p012 * 0.5 + p123 * 0.5;
-    addCurve({ points[0], p01, p012, center }, depth + 1);
-    addCurve({ center, p123, p23, points[3] }, depth + 1);
+    const auto [firstHalf, secondHalf] = divide(points);
+    addCurve(firstHalf, depth + 1);
+    addCurve(secondHalf, depth + 1);
 }
 
 /// Creates the outline of a line by polygons, whose union (nonzero rule) is the stroke: the area of each segment, the joins and the caps. No
@@ -703,7 +662,7 @@ void PDFRasterStroker::addSubpath(const std::vector<QPointF>& points, bool isClo
         segment.start = m_segments.empty() ? points.front() : m_segments.back().end;
         segment.end = points[i];
         const QPointF difference = segment.end - segment.start;
-        segment.length = std::hypot(difference.x(), difference.y());
+        segment.length = PDFRasterFillFlattener::getLength(difference);
         if (segment.length > 0.0)
         {
             segment.direction = QPointF(difference.x() / segment.length, difference.y() / segment.length);
@@ -895,9 +854,13 @@ public:
 private:
     static constexpr int MAXIMUM_DEPTH = 40;
     static constexpr int MAXIMUM_DASHED_DEPTH = 12;
+    static constexpr double MAXIMUM_EVEN_PARTS = 64.0;
 
     void addCurve(const std::array<QPointF, 4>& points, int depth);
-    bool isFlat(const std::array<QPointF, 4>& points) const;
+
+    /// Number of parts, to which the curve can be divided evenly in its parameter; infinity, if it has to be halved first
+    double getPartCount(const std::array<QPointF, 4>& points) const;
+
     bool isOutside(const std::array<QPointF, 4>& points) const;
 
     const QTransform& m_matrix;
@@ -946,62 +909,75 @@ bool PDFRasterLineFlattener::isOutside(const std::array<QPointF, 4>& points) con
     return maximumX < m_visibleArea->left() || minimumX > m_visibleArea->right() || maximumY < m_visibleArea->top() || minimumY > m_visibleArea->bottom();
 }
 
-bool PDFRasterLineFlattener::isFlat(const std::array<QPointF, 4>& points) const
+double PDFRasterLineFlattener::getPartCount(const std::array<QPointF, 4>& points) const
 {
     // Distance of the curve from its chord, see PDFRasterFillFlattener
-    const QPointF first = PDFRasterFillFlattener::mapLinear(m_matrix, points[0] - 2.0 * points[1] + points[2]);
-    const QPointF second = PDFRasterFillFlattener::mapLinear(m_matrix, points[1] - 2.0 * points[2] + points[3]);
-    const double difference = std::max(std::hypot(first.x(), first.y()), std::hypot(second.x(), second.y()));
-    if (!(0.75 * difference <= m_limit.tolerance))
+    const double first = PDFRasterFillFlattener::getLength(PDFRasterFillFlattener::mapLinear(m_matrix, points[0] - 2.0 * points[1] + points[2]));
+    const double second = PDFRasterFillFlattener::getLength(PDFRasterFillFlattener::mapLinear(m_matrix, points[1] - 2.0 * points[2] + points[3]));
+    const double partCount = std::ceil(std::sqrt(0.75 * std::max(first, second) / m_limit.tolerance));
+    if (!(partCount <= MAXIMUM_EVEN_PARTS))
     {
-        return false;
+        return std::numeric_limits<double>::infinity();
     }
 
     // Change of the direction. The legs of the control polygon under a small part of the tolerance have no direction (a cusp).
     const double minimumLength = 0.01 * m_limit.tolerance;
     QPointF previous;
-    double previousLength = 0.0;
     double tangent = 0.0;
+    bool hasPrevious = false;
     for (size_t i = 1; i < points.size(); ++i)
     {
         const QPointF leg = PDFRasterFillFlattener::mapLinear(m_matrix, points[i] - points[i - 1]);
-        const double length = std::hypot(leg.x(), leg.y());
-        if (length <= minimumLength)
+        if (PDFRasterFillFlattener::getLength(leg) <= minimumLength)
         {
             continue;
         }
-        if (previousLength > 0.0)
+        if (hasPrevious)
         {
             const double cosine = QPointF::dotProduct(previous, leg);
             if (!(cosine > 0.0))
             {
-                return false;
+                return std::numeric_limits<double>::infinity();
             }
             tangent += std::abs(previous.x() * leg.y() - previous.y() * leg.x()) / cosine;
         }
         previous = leg;
-        previousLength = length;
+        hasPrevious = true;
     }
-    return tangent <= m_maximumTangent;
+    if (tangent <= m_maximumTangent)
+    {
+        return partCount;
+    }
+
+    // The direction does not change evenly, but in a short piece of a curve nearly so
+    constexpr double MAXIMUM_EVEN_TANGENT = 0.6;
+    const double turnCount = std::ceil(1.5 * tangent / m_maximumTangent);
+    return tangent <= MAXIMUM_EVEN_TANGENT && turnCount <= MAXIMUM_EVEN_PARTS ? std::max(partCount, turnCount) : std::numeric_limits<double>::infinity();
 }
 
 void PDFRasterLineFlattener::addCurve(const std::array<QPointF, 4>& points, int depth)
 {
     const int maximumDepth = m_visibleArea ? MAXIMUM_DEPTH : MAXIMUM_DASHED_DEPTH;
-    if (m_limit.isLast || depth >= maximumDepth || isOverflow() || isFlat(points) || isOutside(points))
+    const double partCount = m_limit.isLast ? 1.0 : getPartCount(points);
+    if (partCount <= 1.0 || depth >= maximumDepth || isOverflow() || isOutside(points))
     {
         m_path->lineTo(points[3]);
         return;
     }
+    if (partCount <= MAXIMUM_EVEN_PARTS)
+    {
+        const int count = int(partCount);
+        for (int i = 1; i < count; ++i)
+        {
+            m_path->lineTo(PDFRasterFillFlattener::getCurvePoint(points, double(i) / count));
+        }
+        m_path->lineTo(points[3]);
+        return;
+    }
 
-    const QPointF p01 = points[0] * 0.5 + points[1] * 0.5;
-    const QPointF p12 = points[1] * 0.5 + points[2] * 0.5;
-    const QPointF p23 = points[2] * 0.5 + points[3] * 0.5;
-    const QPointF p012 = p01 * 0.5 + p12 * 0.5;
-    const QPointF p123 = p12 * 0.5 + p23 * 0.5;
-    const QPointF center = p012 * 0.5 + p123 * 0.5;
-    addCurve({ points[0], p01, p012, center }, depth + 1);
-    addCurve({ center, p123, p23, points[3] }, depth + 1);
+    const auto [first, second] = PDFRasterFillFlattener::divide(points);
+    addCurve(first, depth + 1);
+    addCurve(second, depth + 1);
 }
 
 struct PDFRasterOutlineCache::Data
@@ -1035,20 +1011,31 @@ public:
     /// Outlines with more points do not keep their polygons, they are never intersected by Clipper2
     static constexpr size_t MAXIMUM_POLYGON_POINTS = PDFRasterClips::MAXIMUM_INTERSECTED_EDGES;
 
+    /// Units of the work (PDFRasterClips::MAXIMUM_WORK) of one crossing in Clipper2 and of one edge of a cut outline; a unit is about 0.1
+    /// microsecond and 16 bytes of the result
+    static constexpr size_t CROSSING_WORK = 5;
+    static constexpr size_t CUT_EDGE_WORK = 3;
+
     /// Grid of Clipper2 in pixels. The largest coordinates (LIMITED_COORDINATE) have 37 bits then.
     static constexpr double CLIPPER_GRID = 1.0 / 65536.0;
 
     static QRectF getPageRect(const QRect& page) { return QRectF(page.left(), page.top(), page.width(), page.height()); }
 
-    static PDFRasterShape createFill(const PDFRasterGeometry& geometry, const QTransform& toDevice, const QRect& page, PDFRasterOutlineCache* cache);
+    /// \param isShared The outline does not depend on its position, so it can be in the cache. The result must not depend on the presence of a cache.
+    static PDFRasterShape createFill(const PDFRasterGeometry& geometry, const QTransform& toDevice, const QRect& page, bool isShared, PDFRasterOutlineCache* cache = nullptr);
     static PDFRasterShape createWidenedFill(const PDFRasterGeometry& geometry, const QTransform& toDevice, const QRect& page);
     static PDFRasterShape createStroke(const PDFRasterGeometry& geometry, const PDFRasterStroke& stroke, const QTransform& toDevice, const QRect& page);
+
+    /// Returns the box of all points in the device; nullopt, if a number is not finite: then nothing is painted (PDFDeviceGeometry::Range). It
+    /// has to be asked first, a QPainterPath leaves out such points.
+    static std::optional<QRectF> getDeviceBox(const PDFRasterGeometry& geometry, const QTransform& toDevice);
 
     /// Is any of the subpaths possibly thinner than the minimal width?
     static bool hasThinSubpath(const PDFRasterGeometry& geometry, const QTransform& toDevice);
 
-    /// Intersects two shapes. Returns nullopt, if they are not simple.
-    static std::optional<PDFRasterShape> intersect(const PDFRasterShape& shape, const PDFRasterShape& clip);
+    /// Intersects two shapes. Returns nullopt, if they are not simple, or if there is no work left.
+    /// \param remainingWork Work, which can be done (PDFRasterClips::MAXIMUM_WORK); it is decreased
+    static std::optional<PDFRasterShape> intersect(const PDFRasterShape& shape, const PDFRasterShape& clip, qint64* remainingWork);
 
 private:
     enum class Side
@@ -1063,7 +1050,10 @@ private:
 
     /// Creates the shape of polygons in the device
     static PDFRasterShape createShape(PDFFlatPolygons&& polygons, Qt::FillRule fillRule, const QRect& page);
-    static std::shared_ptr<PDFRasterOutline> createOutline(PDFFlatPolygons&& polygons, Qt::FillRule fillRule);
+    /// Creates an outline. The outline of one shape at its place can be normalized by cells, a shared one is normalized at once, if possible.
+    static std::shared_ptr<PDFRasterOutline> createOutline(PDFFlatPolygons&& polygons, Qt::FillRule fillRule, bool isShared);
+
+    /// Normalizes the edges, if possible. The outline is not finished.
     static std::shared_ptr<PDFRasterOutline> createOutline(std::vector<Edge>&& edges, Qt::FillRule fillRule);
 
     static void setBox(PDFRasterShape* shape, double left, double top, double right, double bottom, const QRect& page);
@@ -1084,9 +1074,11 @@ private:
     /// Cuts a shape by a rectangle, exactly
     static PDFRasterShape cut(const PDFRasterShape& shape, const PDFRasterShape& rectangle);
 
+public:
     /// Cuts one edge: its parts on the left and on the right side are moved to the sides of the rectangle, so the winding numbers inside do not change
     static void cutEdge(std::vector<Edge>* edges, const Edge& edge, const QRectF& rectangle);
 
+private:
     /// Where are the pixels relatively to the shape?
     static Side getSide(const PDFRasterShape& shape, const QRect& pixels);
 
@@ -1163,14 +1155,31 @@ PDFRasterShape PDFRasterShapeBuilder::createShape(PDFFlatPolygons&& polygons, Qt
     {
         polygons = cut(polygons, pageRect);
     }
-    return createShape(createOutline(std::move(polygons), fillRule), 0.0, 0.0, page);
+    return createShape(createOutline(std::move(polygons), fillRule, false), 0.0, 0.0, page);
 }
 
-std::shared_ptr<PDFRasterOutline> PDFRasterShapeBuilder::createOutline(PDFFlatPolygons&& polygons, Qt::FillRule fillRule)
+std::shared_ptr<PDFRasterOutline> PDFRasterShapeBuilder::createOutline(PDFFlatPolygons&& polygons, Qt::FillRule fillRule, bool isShared)
 {
     std::vector<Edge> edges;
     addEdges(&edges, polygons);
-    std::shared_ptr<PDFRasterOutline> outline = createOutline(std::move(edges), fillRule);
+
+    std::shared_ptr<PDFRasterOutline> outline;
+    if (isShared || edges.size() <= PDFRasterOutline::MAXIMUM_NORMALIZED_EDGES)
+    {
+        outline = createOutline(std::move(edges), fillRule);
+    }
+    else
+    {
+        outline = std::make_shared<PDFRasterOutline>();
+        outline->edges = std::move(edges);
+        outline->fillRule = fillRule;
+        outline->isNormalized = false;
+    }
+    if (!outline->isNormalized && !isShared)
+    {
+        outline->grid = PDFRasterCellGrid::create(polygons, outline->edges);
+    }
+    outline->finish();
     if (outline->isNormalized && polygons.points.size() <= MAXIMUM_POLYGON_POINTS)
     {
         outline->polygons = std::move(polygons);
@@ -1183,30 +1192,18 @@ std::shared_ptr<PDFRasterOutline> PDFRasterShapeBuilder::createOutline(std::vect
     std::shared_ptr<PDFRasterOutline> outline = std::make_shared<PDFRasterOutline>();
     outline->edges = std::move(edges);
     outline->fillRule = fillRule;
-    outline->isNormalized = PDFRasterResolver::resolve(&outline->edges, fillRule);
-    outline->finish();
+    PDFRasterResolver resolver;
+    outline->isNormalized = resolver.resolve(&outline->edges, fillRule);
+    outline->crossingCount = resolver.getCrossingCount();
     return outline;
 }
 
 void PDFRasterShapeBuilder::addEdge(std::vector<Edge>* edges, const QPointF& start, const QPointF& end)
 {
-    if (start.y() == end.y())
+    if (start.y() != end.y())
     {
-        return;
+        edges->emplace_back(start, end);
     }
-
-    // The edge always goes down, so the same line has the same numbers in both directions
-    const bool isDown = start.y() < end.y();
-    const QPointF& top = isDown ? start : end;
-    const QPointF& bottom = isDown ? end : start;
-    Edge edge;
-    edge.x1 = top.x();
-    edge.y1 = top.y();
-    edge.x2 = bottom.x();
-    edge.y2 = bottom.y();
-    edge.slope = (edge.x2 - edge.x1) / (edge.y2 - edge.y1);
-    edge.winding = isDown ? 1 : -1;
-    edges->push_back(edge);
 }
 
 void PDFRasterShapeBuilder::addEdges(std::vector<Edge>* edges, const PDFFlatPolygons& polygons)
@@ -1231,18 +1228,15 @@ void PDFRasterShapeBuilder::addEdges(std::vector<Edge>* edges, const PDFRasterSh
         addEdge(edges, QPointF(shape.m_right, shape.m_bottom), QPointF(shape.m_right, shape.m_top));
         return;
     }
-    if (shape.m_outline)
+    for (Edge edge : shape.m_outline->edges)
     {
-        for (Edge edge : shape.m_outline->edges)
+        edge.x1 += shape.m_x;
+        edge.x2 += shape.m_x;
+        edge.y1 += shape.m_y;
+        edge.y2 += shape.m_y;
+        if (edge.y1 < edge.y2)
         {
-            edge.x1 += shape.m_x;
-            edge.x2 += shape.m_x;
-            edge.y1 += shape.m_y;
-            edge.y2 += shape.m_y;
-            if (edge.y1 < edge.y2)
-            {
-                edges->push_back(edge);
-            }
+            edges->push_back(edge);
         }
     }
 }
@@ -1380,18 +1374,11 @@ bool PDFRasterShapeBuilder::hasThinSubpath(const PDFRasterGeometry& geometry, co
     return handler.isThin;
 }
 
-PDFRasterShape PDFRasterShapeBuilder::createFill(const PDFRasterGeometry& geometry, const QTransform& toDevice, const QRect& page, PDFRasterOutlineCache* cache)
+std::optional<QRectF> PDFRasterShapeBuilder::getDeviceBox(const PDFRasterGeometry& geometry, const QTransform& toDevice)
 {
-    if (geometry.isEmpty() || geometry.points.empty() || page.isEmpty() || !toDevice.isAffine())
+    if (geometry.points.empty())
     {
-        return PDFRasterShape();
-    }
-
-    if (const std::optional<std::array<double, 4>> rectangle = getRectangle(geometry, toDevice))
-    {
-        // An infinite number, or not a number (a comparison with it is false), paints nothing
-        const auto [left, top, right, bottom] = *rectangle;
-        return std::isfinite(right - left) && std::isfinite(bottom - top) ? createRectangle(left, top, right, bottom, page) : PDFRasterShape();
+        return std::nullopt;
     }
 
     const QPointF first = PDFRasterFillFlattener::mapLinear(toDevice, geometry.points.front());
@@ -1410,29 +1397,48 @@ PDFRasterShape PDFRasterShapeBuilder::createFill(const PDFRasterGeometry& geomet
         sum += 0.0 * mapped.x() + 0.0 * mapped.y();
     }
 
-    const double x = toDevice.dx();
-    const double y = toDevice.dy();
-    const QRectF box(QPointF(left + x, top + y), QPointF(right + x, bottom + y));
-    if (!(sum == 0.0) || PDFDeviceGeometry::getRange(box) == PDFDeviceGeometry::Range::Invalid)
+    const QRectF box(QPointF(left + toDevice.dx(), top + toDevice.dy()), QPointF(right + toDevice.dx(), bottom + toDevice.dy()));
+    return sum == 0.0 && PDFDeviceGeometry::getRange(box) != PDFDeviceGeometry::Range::Invalid ? std::make_optional(box) : std::nullopt;
+}
+
+PDFRasterShape PDFRasterShapeBuilder::createFill(const PDFRasterGeometry& geometry, const QTransform& toDevice, const QRect& page, bool isShared, PDFRasterOutlineCache* cache)
+{
+    if (geometry.isEmpty() || page.isEmpty() || !toDevice.isAffine())
     {
         return PDFRasterShape();
     }
 
+    const std::optional<QRectF> deviceBox = getDeviceBox(geometry, toDevice);
+    if (!deviceBox)
+    {
+        return PDFRasterShape();
+    }
+    if (const std::optional<std::array<double, 4>> rectangle = getRectangle(geometry, toDevice))
+    {
+        const auto [left, top, right, bottom] = *rectangle;
+        return createRectangle(left, top, right, bottom, page);
+    }
+
+    const double x = toDevice.dx();
+    const double y = toDevice.dy();
+    const QRectF& box = *deviceBox;
     const QRectF pageRect = getPageRect(page);
     if (box.right() <= pageRect.left() || box.left() >= pageRect.right() || box.bottom() <= pageRect.top() || box.top() >= pageRect.bottom())
     {
         return PDFRasterShape();
     }
 
-    if (!pageRect.adjusted(-CUT_MARGIN, -CUT_MARGIN, CUT_MARGIN, CUT_MARGIN).contains(box))
+    // The curves of a large shape are divided only in the page
+    const bool isLarge = !pageRect.adjusted(-CUT_MARGIN, -CUT_MARGIN, CUT_MARGIN, CUT_MARGIN).contains(box);
+    auto createPolygons = [&](double flattenedX, double flattenedY)
     {
-        // Large shape: it is flattened at its place, because only the part in the page is precise
         PDFFlatPolygons polygons;
         for (int attempt = 0; attempt < PDFRasterPointLimit::ATTEMPT_COUNT; ++attempt)
         {
             const PDFRasterPointLimit limit(geometry.elements.size(), attempt);
             polygons = PDFFlatPolygons();
-            PDFRasterFillFlattener flattener(toDevice, x, y, &pageRect, limit, &polygons);
+            polygons.points.reserve(4 * geometry.points.size());
+            PDFRasterFillFlattener flattener(toDevice, flattenedX, flattenedY, isLarge ? &pageRect : nullptr, limit, &polygons);
             PDFRasterGeometryReader::read(geometry, flattener);
             flattener.finish();
             if (!flattener.isOverflow())
@@ -1440,7 +1446,11 @@ PDFRasterShape PDFRasterShapeBuilder::createFill(const PDFRasterGeometry& geomet
                 break;
             }
         }
-        return createShape(std::move(polygons), geometry.fillRule, page);
+        return polygons;
+    };
+    if (isLarge || !isShared)
+    {
+        return createShape(createPolygons(x, y), geometry.fillRule, page);
     }
 
     const PDFRasterOutlineCache::Data::Key key(&geometry, toDevice.m11(), toDevice.m12(), toDevice.m21(), toDevice.m22());
@@ -1453,22 +1463,7 @@ PDFRasterShape PDFRasterShapeBuilder::createFill(const PDFRasterGeometry& geomet
         }
     }
 
-    PDFFlatPolygons polygons;
-    for (int attempt = 0; attempt < PDFRasterPointLimit::ATTEMPT_COUNT; ++attempt)
-    {
-        const PDFRasterPointLimit limit(geometry.elements.size(), attempt);
-        polygons = PDFFlatPolygons();
-        polygons.points.reserve(4 * geometry.points.size());
-        PDFRasterFillFlattener flattener(toDevice, 0.0, 0.0, nullptr, limit, &polygons);
-        PDFRasterGeometryReader::read(geometry, flattener);
-        flattener.finish();
-        if (!flattener.isOverflow())
-        {
-            break;
-        }
-    }
-
-    std::shared_ptr<const PDFRasterOutline> outline = createOutline(std::move(polygons), geometry.fillRule);
+    std::shared_ptr<const PDFRasterOutline> outline = createOutline(createPolygons(0.0, 0.0), geometry.fillRule, true);
     if (cache)
     {
         cache->m_data->outlines.emplace(key, outline);
@@ -1480,39 +1475,61 @@ PDFRasterShape PDFRasterShapeBuilder::createWidenedFill(const PDFRasterGeometry&
 {
     if (geometry.isEmpty() || !toDevice.isAffine() || !hasThinSubpath(geometry, toDevice))
     {
-        return createFill(geometry, toDevice, page, nullptr);
+        return createFill(geometry, toDevice, page, false);
     }
 
+    if (!getDeviceBox(geometry, toDevice))
+    {
+        return PDFRasterShape();
+    }
     QPainterPath path;
     addToPath(geometry, &path);
     path = PDFDeviceGeometry::getDrawablePath(path, toDevice);
     const PDFDeviceGeometry::Fill fill = PDFDeviceGeometry(toDevice).getFill(path);
     if (fill.thinPath.isEmpty())
     {
-        return createFill(geometry, toDevice, page, nullptr);
+        return createFill(geometry, toDevice, page, false);
+    }
+    if (fill.path.isEmpty())
+    {
+        return createFill(createGeometry(fill.thinPath), toDevice, page, false);
     }
 
-    const PDFRasterShape thinShape = createFill(createGeometry(fill.thinPath), toDevice, page, nullptr);
-    const PDFRasterShape thickShape = createFill(createGeometry(fill.path), toDevice, page, nullptr);
-    if (thickShape.isEmpty())
+    // The union by the nonzero rule: the other subpaths are normalized, their winding number is 0 or 1, and the rectangles of the thin ones get the
+    // positive one too. If the others cannot be normalized (a hostile path), the thin subpaths are not widened.
+    const PDFRasterShape thickShape = createFill(createGeometry(fill.path), toDevice, page, true);
+    if (!thickShape.isNormalized())
     {
-        return thinShape;
+        return createFill(geometry, toDevice, page, false);
     }
-    if (thinShape.isEmpty())
-    {
-        return thickShape;
-    }
-
-    // Both have only the winding numbers 0 and 1, so the nonzero rule is the union
     std::vector<Edge> edges;
-    addEdges(&edges, thickShape);
-    addEdges(&edges, thinShape);
-    return createShape(createOutline(std::move(edges), Qt::WindingFill), 0.0, 0.0, page);
+    if (!thickShape.isEmpty())
+    {
+        addEdges(&edges, thickShape);
+    }
+    for (const QPolygonF& polygon : fill.thinPath.toSubpathPolygons(toDevice))
+    {
+        const size_t begin = edges.size();
+        double area = 0.0;
+        for (qsizetype i = 1; i < polygon.size(); ++i)
+        {
+            addEdge(&edges, polygon[i - 1], polygon[i]);
+            // The area on the right side of the edge
+            area += (polygon[i].y() - polygon[i - 1].y()) * (polygon[i].x() + polygon[i - 1].x() - 2.0 * polygon[0].x());
+        }
+        for (size_t i = begin; i < edges.size() && area > 0.0; ++i)
+        {
+            edges[i].winding = -edges[i].winding;
+        }
+    }
+    std::shared_ptr<PDFRasterOutline> outline = createOutline(std::move(edges), Qt::WindingFill);
+    outline->finish();
+    return createShape(std::move(outline), 0.0, 0.0, page);
 }
 
 PDFRasterShape PDFRasterShapeBuilder::createStroke(const PDFRasterGeometry& geometry, const PDFRasterStroke& stroke, const QTransform& toDevice, const QRect& page)
 {
-    if (geometry.isEmpty() || page.isEmpty() || !toDevice.isAffine() || !std::isfinite(stroke.width))
+    if (geometry.isEmpty() || page.isEmpty() || !toDevice.isAffine() || !std::isfinite(stroke.width) || !getDeviceBox(geometry, toDevice))
     {
         return PDFRasterShape();
     }
@@ -1561,11 +1578,6 @@ PDFRasterShape PDFRasterShapeBuilder::createStroke(const PDFRasterGeometry& geom
         {
             continue;
         }
-        if (PDFDeviceGeometry::getRange(path, matrix) == PDFDeviceGeometry::Range::Invalid)
-        {
-            return PDFRasterShape();
-        }
-
         const PDFDeviceGeometry::Stroke line = deviceGeometry.getStroke(path, pen);
         if (line.pen.style() == Qt::NoPen)
         {
@@ -1660,11 +1672,11 @@ void PDFRasterShapeBuilder::cutEdge(std::vector<Edge>* edges, const Edge& edge, 
     std::array<double, 4> positions = { top, top, bottom, bottom };
     if (minimum < left && maximum > left)
     {
-        positions[edge.slope > 0.0 ? 1 : 2] = std::clamp(edge.y1 + (left - edge.x1) / edge.slope, top, bottom);
+        positions[edge.slope > 0.0 ? 1 : 2] = std::clamp(edge.getY(left), top, bottom);
     }
     if (minimum < right && maximum > right)
     {
-        positions[edge.slope > 0.0 ? 2 : 1] = std::clamp(edge.y1 + (right - edge.x1) / edge.slope, top, bottom);
+        positions[edge.slope > 0.0 ? 2 : 1] = std::clamp(edge.getY(right), top, bottom);
     }
 
     for (size_t i = 0; i + 1 < positions.size(); ++i)
@@ -1702,6 +1714,17 @@ PDFRasterShape PDFRasterShapeBuilder::cut(const PDFRasterShape& shape, const PDF
                                std::min(shape.m_right, rectangle.m_right), std::min(shape.m_bottom, rectangle.m_bottom), page);
     }
 
+    if (!shape.m_outline->isNormalized)
+    {
+        // Each cell is cut, when it is drawn
+        PDFRasterShape result = shape;
+        result.m_bounds = QRect();
+        result.m_isCut = true;
+        setBox(&result, std::max(shape.m_left, rectangle.m_left), std::max(shape.m_top, rectangle.m_top),
+               std::min(shape.m_right, rectangle.m_right), std::min(shape.m_bottom, rectangle.m_bottom), page);
+        return result.isEmpty() ? PDFRasterShape() : result;
+    }
+
     const QRectF rect(QPointF(rectangle.m_left, rectangle.m_top), QPointF(rectangle.m_right, rectangle.m_bottom));
     std::vector<Edge> edges;
     addEdges(&edges, shape);
@@ -1712,7 +1735,6 @@ PDFRasterShape PDFRasterShapeBuilder::cut(const PDFRasterShape& shape, const PDF
         cutEdge(&outline->edges, edge, rect);
     }
     outline->fillRule = shape.m_outline->fillRule;
-    outline->isNormalized = shape.m_outline->isNormalized;
     outline->polygons = cut(getPolygons(shape), rect);
     outline->finish();
     return createShape(std::move(outline), 0.0, 0.0, page);
@@ -1790,26 +1812,15 @@ PDFRasterShapeBuilder::Side PDFRasterShapeBuilder::getSide(const PDFRasterShape&
     return winding != 0 ? Side::Inside : Side::Outside;
 }
 
-std::optional<PDFRasterShape> PDFRasterShapeBuilder::intersect(const PDFRasterShape& shape, const PDFRasterShape& clip)
+std::optional<PDFRasterShape> PDFRasterShapeBuilder::intersect(const PDFRasterShape& shape, const PDFRasterShape& clip, qint64* remainingWork)
 {
     if (clip.isRectangle())
     {
+        // The result has at most three times more edges than the shape, so the work needs no limit
         const QRect& bounds = shape.m_bounds;
         const bool isContained = clip.m_left <= bounds.left() && clip.m_top <= bounds.top() &&
                                  clip.m_right >= double(bounds.left()) + bounds.width() && clip.m_bottom >= double(bounds.top()) + bounds.height();
         return isContained ? shape : cut(shape, clip);
-    }
-    if (shape.isRectangle())
-    {
-        return cut(clip, shape);
-    }
-
-    const PDFRasterOutline& shapeOutline = *shape.m_outline;
-    const PDFRasterOutline& clipOutline = *clip.m_outline;
-    if (shape.m_x == clip.m_x && shape.m_y == clip.m_y && (shape.m_outline == clip.m_outline || (shapeOutline.isNormalized && clipOutline.isNormalized && shapeOutline.edges == clipOutline.edges)))
-    {
-        // A path painted and used as a clip at once, however complex it is
-        return shape;
     }
 
     const QRect common = shape.m_bounds & clip.m_bounds;
@@ -1817,24 +1828,45 @@ std::optional<PDFRasterShape> PDFRasterShapeBuilder::intersect(const PDFRasterSh
     {
         return PDFRasterShape();
     }
-    switch (getSide(clip, shape.m_bounds))
+    const Side side = getSide(clip, shape.m_bounds);
+    if (side != Side::Crossed)
     {
-        case Side::Inside:
-            return shape;
-        case Side::Outside:
-            return PDFRasterShape();
-        case Side::Crossed:
-            break;
+        return side == Side::Inside ? shape : PDFRasterShape();
     }
 
-    if (shapeOutline.polygons.points.empty() || clipOutline.polygons.points.empty() ||
+    if (shape.isRectangle())
+    {
+        if (*remainingWork <= 0)
+        {
+            return std::nullopt;
+        }
+        const PDFRasterShape result = cut(clip, shape);
+        *remainingWork -= qint64(clip.getEdgeCount() + CUT_EDGE_WORK * (result.isNormalized() ? result.getEdgeCount() : 0));
+        return result;
+    }
+
+    const PDFRasterOutline& shapeOutline = *shape.m_outline;
+    const PDFRasterOutline& clipOutline = *clip.m_outline;
+    if (shape.m_x == clip.m_x && shape.m_y == clip.m_y && !shape.m_isCut && !clip.m_isCut &&
+        shapeOutline.isNormalized == clipOutline.isNormalized && (shapeOutline.isNormalized || shapeOutline.fillRule == clipOutline.fillRule) &&
+        shapeOutline.edges == clipOutline.edges)
+    {
+        // A path painted and used as a clip at once, however complex it is
+        return shape;
+    }
+
+    if (*remainingWork <= 0 || shapeOutline.polygons.points.empty() || clipOutline.polygons.points.empty() ||
         shapeOutline.polygons.points.size() + clipOutline.polygons.points.size() > PDFRasterClips::MAXIMUM_INTERSECTED_EDGES)
     {
         return std::nullopt;
     }
 
+    // Clipper2 needs most of its time for the crossings: those of each outline alone, and those of both, which are points of the result
     PDFFlatPolygons polygons;
-    if (!PDFPathBoolean::intersect(getPolygons(shape), shapeOutline.fillRule, getPolygons(clip), clipOutline.fillRule, CLIPPER_GRID, &polygons))
+    const bool isIntersected = PDFPathBoolean::intersect(getPolygons(shape), shapeOutline.fillRule, getPolygons(clip), clipOutline.fillRule, CLIPPER_GRID, &polygons);
+    *remainingWork -= qint64(shapeOutline.polygons.points.size() + clipOutline.polygons.points.size() +
+                             CROSSING_WORK * (shapeOutline.crossingCount + clipOutline.crossingCount + polygons.points.size()));
+    if (!isIntersected)
     {
         return std::nullopt;
     }
@@ -1851,6 +1883,12 @@ struct PDFRasterShape::Workspace::Data
     /// Pixels with a difference in each row
     std::vector<int> rowBegins;
     std::vector<int> rowEnds;
+
+    /// Edges of a cell of a large shape
+    PDFRasterResolver resolver;
+    std::vector<PDFRasterEdge> edges;
+    std::vector<PDFRasterEdge> cutEdges;
+    std::vector<PDFRasterCellGrid::Change> changes;
 
     /// Planes of the clips
     PDFGraphicsKernelMemory planeMemory;
@@ -1912,11 +1950,24 @@ public:
 
     }
 
-    /// Adds an edge moved by \p x and \p y
+    /// Adds an edge moved by \p x and \p y. Its winding number is 1 or -1, if the values are 32-bit.
     void addEdge(const PDFRasterEdge& edge, double x, double y);
 
 private:
     static int round(double value) { return int(value * double(ONE) + 0.5); }
+
+    /// The numbers are in the range of integers. The functions of the standard library are calls without SSE 4.1.
+    static int floor(double value)
+    {
+        const int result = int(value);
+        return result - int(double(result) > value);
+    }
+
+    static int ceil(double value)
+    {
+        const int result = int(value);
+        return result + int(double(result) < value);
+    }
 
     /// Adds the part of an edge in one row
     /// \param x1 Position at the top or at the bottom
@@ -1943,7 +1994,7 @@ void PDFRasterAccumulator<Value>::addPart(int row, double x1, double x2, double 
     const double right = x1 < x2 ? x2 : x1;
     if (right <= m_left)
     {
-        values[0] += Value(cover * winding);
+        values[0] += Value(cover) * winding;
         return;
     }
     if (left >= m_right)
@@ -1951,14 +2002,14 @@ void PDFRasterAccumulator<Value>::addPart(int row, double x1, double x2, double 
         return;
     }
 
-    const int firstPixel = int(std::floor(left));
-    const int lastPixel = std::max(int(std::ceil(right)) - 1, firstPixel);
+    const int firstPixel = floor(left);
+    const int lastPixel = std::max(ceil(right) - 1, firstPixel);
     const int begin = std::max(firstPixel, m_left);
     int previous = 0;
     if (firstPixel == lastPixel)
     {
         previous = std::min(round(height * (firstPixel + 1 - 0.5 * (left + right))), cover);
-        values[begin - m_left] += Value(previous * winding);
+        values[begin - m_left] += Value(previous) * winding;
     }
     else
     {
@@ -1982,14 +2033,14 @@ void PDFRasterAccumulator<Value>::addPart(int row, double x1, double x2, double 
                 area = density * (pixel + 0.5 - left);
             }
             const int current = std::min(round(area), cover);
-            values[pixel - m_left] += Value((current - previous) * winding);
+            values[pixel - m_left] += Value(current - previous) * winding;
             previous = current;
         }
     }
 
     // The pixel behind the edge is covered on the whole height. There is one more value behind the row for it.
     const int behind = std::min(lastPixel + 1, m_right);
-    values[behind - m_left] += Value((cover - previous) * winding);
+    values[behind - m_left] += Value(cover - previous) * winding;
     m_rowBegins[row] = std::min(m_rowBegins[row], begin - m_left);
     m_rowEnds[row] = std::max(m_rowEnds[row], behind - m_left + 1);
 }
@@ -2016,7 +2067,7 @@ void PDFRasterAccumulator<Value>::addEdge(const PDFRasterEdge& sourceEdge, doubl
     double partX = 0.0;
     if (edge.y1 > m_top)
     {
-        row = int(std::floor(edge.y1));
+        row = floor(edge.y1);
         partTop = edge.y1;
         partX = edge.x1;
     }
@@ -2047,16 +2098,21 @@ public:
 
     static constexpr int ONE = PDFRasterAccumulator<int>::ONE;
 
-    /// A coverage closer to 0 or 1 is exactly 0 or 1. It removes the rounding of the edges, which meet inside of the shape.
+    /// A coverage closer to 0 or 1 is exactly 0 or 1. It removes the rounding of the edges, which meet inside of the shape. The formula is that
+    /// of PDFGraphicsKernelTable::runningCoverage, with the same bits.
     static constexpr int MARGIN = 32;
     static constexpr float SCALE = 1.0f / float(ONE - 2 * MARGIN);
 
     /// Number of the values of a row for the kernels
     static int getCount(int width) { return PDFGraphicsKernelMemory::getRowLength(width, int(sizeof(float))); }
 
-    static float getValue(int sum) { return qBound(0.0f, (float(sum) - float(MARGIN)) * SCALE, 1.0f); }
+    static float getValue(int sum)
+    {
+        const float value = (float(sum) - float(MARGIN)) * SCALE;
+        return value > 0.0f ? (value < 1.0f ? value : 1.0f) : 0.0f;
+    }
 
-    /// Sum of a shape, which is not normalized, as if it was
+    /// Sum of edges, which are not normalized, as if they were
     static int fold(qint64 sum, Qt::FillRule fillRule)
     {
         sum = std::abs(sum);
@@ -2068,19 +2124,18 @@ public:
         return int(std::min(sum, qint64(ONE)));
     }
 
-    /// The running sum of the row, limited to 0 ... 1
-    static void write(float* target, const int* differences, int count)
-    {
-        unsigned int sum = 0;
-        for (int i = 0; i < count; ++i)
-        {
-            sum += unsigned(differences[i]);
-            target[i] = getValue(int(sum));
-        }
-    }
-
     /// Zeros behind the area of the plane
     static void clearEnd(float* target, int width) { std::fill(target + width, target + getCount(width), 0.0f); }
+
+    /// Finds out, whether all the rows are 0 or 1
+    static PDFRasterFill getFill(int height, const int* differences, int rowLength, const int* rowEnds);
+
+    /// Writes the rows of the area, if \p fill is Partial. The differences are zero after it.
+    /// \param plane The plane with the area; the area begins at an aligned column or not
+    static void write(const PDFRasterPlane& plane, const QRect& area, PDFRasterFill fill, int* differences, int rowLength, const int* rowBegins, const int* rowEnds);
+
+    /// The same for edges, which are not normalized, for the whole plane
+    static void writeFolded(const PDFRasterPlane& plane, qint64* differences, int rowLength, Qt::FillRule fillRule);
 
     /// Fills a part of a plane by a constant
     static void fill(const PDFRasterPlane& plane, const QRect& area, float value)
@@ -2095,6 +2150,85 @@ public:
         }
     }
 };
+
+PDFRasterFill PDFRasterCoverageRow::getFill(int height, const int* differences, int rowLength, const int* rowEnds)
+{
+    // A row without an edge has one value
+    bool isEmpty = true;
+    bool isFull = true;
+    for (int row = 0; row < height && (isEmpty || isFull); ++row)
+    {
+        const float value = getValue(differences[qsizetype(row) * rowLength]);
+        const bool isConstant = rowEnds[row] == 0;
+        isEmpty = isEmpty && isConstant && value == 0.0f;
+        isFull = isFull && isConstant && value == 1.0f;
+    }
+    return isEmpty ? PDFRasterFill::Empty : (isFull ? PDFRasterFill::Full : PDFRasterFill::Partial);
+}
+
+void PDFRasterCoverageRow::write(const PDFRasterPlane& plane, const QRect& area, PDFRasterFill fill, int* differences, int rowLength, const int* rowBegins, const int* rowEnds)
+{
+    const int width = area.width();
+    const int height = area.height();
+
+    // The kernels need whole aligned rows. Both ways give the same bits. What they write behind the area is a zero or it is written later, because the areas
+    // go from the left to the right.
+    const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
+    const int count = getCount(width);
+    const int column = area.left() - plane.area.left();
+    const bool isAligned = getCount(column) == column;
+    for (int row = 0; row < height; ++row)
+    {
+        int* rowDifferences = differences + qsizetype(row) * rowLength;
+        const int rowEnd = rowEnds[row];
+        if (fill == PDFRasterFill::Partial)
+        {
+            float* target = plane.getRow(area.top() + row) + column;
+            if (!isAligned)
+            {
+                unsigned int sum = 0;
+                for (int i = 0; i < width; ++i)
+                {
+                    sum += unsigned(rowDifferences[i]);
+                    target[i] = getValue(int(sum));
+                }
+            }
+            else
+            {
+                if (rowEnd == 0)
+                {
+                    kernel.fill(target, getValue(rowDifferences[0]), count);
+                }
+                else
+                {
+                    kernel.runningCoverage(target, rowDifferences, 0, count);
+                }
+                clearEnd(target, width);
+            }
+        }
+        rowDifferences[0] = 0;
+        if (rowEnd > 0)
+        {
+            std::fill(rowDifferences + rowBegins[row], rowDifferences + rowEnd, 0);
+        }
+    }
+}
+
+void PDFRasterCoverageRow::writeFolded(const PDFRasterPlane& plane, qint64* differences, int rowLength, Qt::FillRule fillRule)
+{
+    for (int row = 0; row < plane.area.height(); ++row)
+    {
+        qint64* rowDifferences = differences + qsizetype(row) * rowLength;
+        float* target = plane.getRow(plane.area.top() + row);
+        qint64 sum = 0;
+        for (int i = 0; i < plane.area.width(); ++i)
+        {
+            sum += rowDifferences[i];
+            target[i] = getValue(fold(sum, fillRule));
+        }
+        std::fill(rowDifferences, rowDifferences + rowLength, 0);
+    }
+}
 
 PDFRasterPlane PDFRasterPlane::getPart(const QRect& rectangle) const
 {
@@ -2115,7 +2249,7 @@ PDFRasterPlane PDFRasterPlane::getPart(const QRect& rectangle) const
 
 PDFRasterShape PDFRasterShape::createFill(const PDFRasterGeometry& geometry, const QTransform& toDevice, const QRect& page, bool isWidened, PDFRasterOutlineCache* cache)
 {
-    return isWidened ? PDFRasterShapeBuilder::createWidenedFill(geometry, toDevice, page) : PDFRasterShapeBuilder::createFill(geometry, toDevice, page, cache);
+    return isWidened ? PDFRasterShapeBuilder::createWidenedFill(geometry, toDevice, page) : PDFRasterShapeBuilder::createFill(geometry, toDevice, page, true, cache);
 }
 
 PDFRasterShape PDFRasterShape::createStroke(const PDFRasterGeometry& geometry, const PDFRasterStroke& stroke, const QTransform& toDevice, const QRect& page)
@@ -2133,6 +2267,11 @@ bool PDFRasterShape::isNormalized() const
     return !m_outline || m_outline->isNormalized;
 }
 
+size_t PDFRasterShape::getDataSize() const
+{
+    return m_outline ? m_outline->getDataSize() : 0;
+}
+
 PDFRasterFill PDFRasterShape::getCoverage(const PDFRasterPlane& plane, Workspace& workspace) const
 {
     const QRect area = plane.area & m_bounds;
@@ -2145,128 +2284,266 @@ PDFRasterFill PDFRasterShape::getCoverage(const PDFRasterPlane& plane, Workspace
         return getRectangleCoverage(plane, workspace);
     }
 
+    if (!m_outline->isNormalized)
+    {
+        return getCellCoverage(plane, workspace);
+    }
+
     // The columns of the plane, the rows of the shape
     const QRect computed(plane.area.left(), area.top(), plane.area.width(), area.height());
-    const int width = computed.width();
-    const int height = computed.height();
-    const int count = PDFRasterCoverageRow::getCount(width);
-    const int rowLength = PDFRasterCoverageRow::getCount(width + 1);
-    const size_t valueCount = size_t(rowLength) * size_t(height);
     Workspace::Data& data = *workspace.m_data;
-    data.prepareRows(size_t(height));
+    const int rowLength = PDFRasterCoverageRow::getCount(computed.width() + 1);
+    data.prepareDifferences(size_t(rowLength) * size_t(computed.height()));
+    data.prepareRows(size_t(computed.height()));
+    PDFRasterAccumulator<int> accumulator(computed, data.differences, rowLength, data.rowBegins.data(), data.rowEnds.data());
+    visitEdges(computed.top(), double(computed.top()) + computed.height(), [&](const PDFRasterEdge& edge) { accumulator.addEdge(edge, m_x, m_y); });
 
-    auto addEdges = [&](auto& accumulator)
+    const PDFRasterFill fill = PDFRasterCoverageRow::getFill(computed.height(), data.differences, rowLength, data.rowEnds.data());
+    PDFRasterCoverageRow::write(plane, computed, fill, data.differences, rowLength, data.rowBegins.data(), data.rowEnds.data());
+    if (fill == PDFRasterFill::Empty || computed == plane.area)
     {
-        const std::vector<PDFRasterEdge>& edges = m_outline->edges;
-        const std::vector<double>& blockBottoms = m_outline->blockBottoms;
-        if (blockBottoms.empty())
+        return fill;
+    }
+    if (fill == PDFRasterFill::Full)
+    {
+        PDFRasterCoverageRow::fill(plane, computed, 1.0f);
+    }
+    PDFRasterCoverageRow::fill(plane, QRect(computed.left(), plane.area.top(), computed.width(), computed.top() - plane.area.top()), 0.0f);
+    const int bottom = computed.top() + computed.height();
+    PDFRasterCoverageRow::fill(plane, QRect(computed.left(), bottom, computed.width(), plane.area.top() + plane.area.height() - bottom), 0.0f);
+    return PDFRasterFill::Partial;
+}
+
+template<typename Function>
+void PDFRasterShape::visitEdges(double top, double bottom, Function function) const
+{
+    const std::vector<PDFRasterEdge>& edges = m_outline->edges;
+    const std::vector<double>& blockBottoms = m_outline->blockBottoms;
+    if (blockBottoms.empty())
+    {
+        for (const PDFRasterEdge& edge : edges)
         {
-            for (const PDFRasterEdge& edge : edges)
-            {
-                accumulator.addEdge(edge, m_x, m_y);
-            }
+            function(edge);
+        }
+        return;
+    }
+
+    for (size_t block = 0; block < blockBottoms.size(); ++block)
+    {
+        const size_t begin = block * PDFRasterOutline::BLOCK_SIZE;
+        if (edges[begin].y1 + m_y >= bottom)
+        {
+            break;
+        }
+        if (blockBottoms[block] + m_y <= top)
+        {
+            continue;
+        }
+        const size_t end = std::min(begin + PDFRasterOutline::BLOCK_SIZE, edges.size());
+        for (size_t i = begin; i < end; ++i)
+        {
+            function(edges[i]);
+        }
+    }
+}
+
+void PDFRasterShape::createCellEdges(int column, int row, Workspace& workspace) const
+{
+    using Change = PDFRasterCellGrid::Change;
+
+    Workspace::Data& data = *workspace.m_data;
+    std::vector<PDFRasterEdge>& edges = data.edges;
+    edges.clear();
+    data.changes.clear();
+
+    const double left = double(column) * PDFRasterCellGrid::CELL_WIDTH;
+    const double right = left + PDFRasterCellGrid::CELL_WIDTH;
+    const double top = double(row) * PDFRasterCellGrid::CELL_HEIGHT;
+    const double bottom = top + PDFRasterCellGrid::CELL_HEIGHT;
+
+    // Adds the part of the edge in the rows of the cell on the right side of its left side. What is behind the right side does not matter.
+    auto addEdge = [&](const PDFRasterEdge& edge, bool isLeftPartNeeded)
+    {
+        PDFRasterEdge part = edge;
+        part.y1 = std::max(edge.y1, top);
+        part.y2 = std::min(edge.y2, bottom);
+        if (!(part.y1 < part.y2))
+        {
             return;
         }
-        const double top = computed.top();
-        const double bottom = top + height;
-        for (size_t block = 0; block < blockBottoms.size(); ++block)
+        part.x1 = part.y1 > edge.y1 ? edge.getX(part.y1) : edge.x1;
+        part.x2 = part.y2 < edge.y2 ? edge.getX(part.y2) : edge.x2;
+        if (part.x1 >= right && part.x2 >= right)
         {
-            const size_t begin = block * PDFRasterOutline::BLOCK_SIZE;
-            if (edges[begin].y1 + m_y >= bottom)
-            {
-                break;
-            }
-            if (blockBottoms[block] + m_y <= top)
-            {
-                continue;
-            }
-            const size_t end = std::min(begin + PDFRasterOutline::BLOCK_SIZE, edges.size());
-            for (size_t i = begin; i < end; ++i)
-            {
-                accumulator.addEdge(edges[i], m_x, m_y);
-            }
+            return;
+        }
+
+        PDFRasterEdge leftPart = part;
+        if (part.x1 < left && part.x2 < left)
+        {
+            part.y1 = part.y2;
+        }
+        else if (part.x1 < left)
+        {
+            part.x1 = left;
+            part.y1 = std::clamp(edge.getY(left), part.y1, part.y2);
+            leftPart.y2 = part.y1;
+        }
+        else if (part.x2 < left)
+        {
+            part.x2 = left;
+            part.y2 = std::clamp(edge.getY(left), part.y1, part.y2);
+            leftPart.y1 = part.y2;
+        }
+        else
+        {
+            leftPart.y1 = leftPart.y2;
+        }
+
+        if (part.y1 < part.y2)
+        {
+            edges.push_back(part);
+        }
+        if (isLeftPartNeeded && leftPart.y1 < leftPart.y2)
+        {
+            data.changes.push_back(Change{ leftPart.y1, edge.winding });
+            data.changes.push_back(Change{ leftPart.y2, -edge.winding });
         }
     };
 
-    if (!m_outline->isNormalized)
+    PDFRasterCellGrid::Range<Change> changes;
+    if (m_outline->grid)
     {
-        // A hostile shape: any winding numbers. It is rare, so it has no fast way.
-        if (data.longDifferences.size() < valueCount)
+        for (const unsigned int index : m_outline->grid->getEdges(column, row))
         {
-            data.longDifferences.resize(valueCount, 0);
+            addEdge(m_outline->edges[index], false);
         }
-        PDFRasterAccumulator<qint64> accumulator(computed, data.longDifferences.data(), rowLength, data.rowBegins.data(), data.rowEnds.data());
-        addEdges(accumulator);
-
-        PDFRasterCoverageRow::fill(plane, plane.area, 0.0f);
-        for (int row = 0; row < height; ++row)
+        changes = m_outline->grid->getChanges(column);
+    }
+    else
+    {
+        visitEdges(top, bottom, [&](const PDFRasterEdge& edge)
         {
-            qint64* differences = data.longDifferences.data() + qsizetype(row) * rowLength;
-            float* target = plane.getRow(computed.top() + row);
-            qint64 sum = 0;
-            for (int i = 0; i < width; ++i)
-            {
-                sum += differences[i];
-                target[i] = PDFRasterCoverageRow::getValue(PDFRasterCoverageRow::fold(sum, m_outline->fillRule));
-            }
-            std::fill(differences, differences + rowLength, 0);
-        }
-        return PDFRasterFill::Partial;
+            PDFRasterEdge movedEdge = edge;
+            movedEdge.x1 += m_x;
+            movedEdge.y1 += m_y;
+            movedEdge.x2 += m_x;
+            movedEdge.y2 += m_y;
+            addEdge(movedEdge, true);
+        });
+        std::sort(data.changes.begin(), data.changes.end());
+        changes.first = data.changes.data();
+        changes.last = changes.first + data.changes.size();
     }
 
-    data.prepareDifferences(valueCount);
-    PDFRasterAccumulator<int> accumulator(computed, data.differences, rowLength, data.rowBegins.data(), data.rowEnds.data());
-    addEdges(accumulator);
+    // The left side of the cell is an edge there, where the winding number behind it is not zero
+    PDFRasterEdge side;
+    side.x1 = side.x2 = left;
+    side.y2 = top;
+    for (const Change& change : changes)
+    {
+        side.y1 = side.y2;
+        side.y2 = std::clamp(change.y, top, bottom);
+        if (side.y1 < side.y2 && side.winding != 0)
+        {
+            edges.push_back(side);
+        }
+        side.winding += change.winding;
+        if (change.y >= bottom)
+        {
+            break;
+        }
+    }
 
-    // Rows without an edge have one value
+    if (m_isCut)
+    {
+        data.cutEdges.clear();
+        for (const PDFRasterEdge& edge : edges)
+        {
+            PDFRasterShapeBuilder::cutEdge(&data.cutEdges, edge, QRectF(QPointF(m_left, m_top), QPointF(m_right, m_bottom)));
+        }
+        std::swap(edges, data.cutEdges);
+    }
+}
+
+PDFRasterFill PDFRasterShape::getCellCoverage(const PDFRasterPlane& plane, Workspace& workspace) const
+{
+    constexpr int CELL_WIDTH = PDFRasterCellGrid::CELL_WIDTH;
+    constexpr int CELL_HEIGHT = PDFRasterCellGrid::CELL_HEIGHT;
+
+    const QRect area = plane.area & m_bounds;
+    Workspace::Data& data = *workspace.m_data;
     bool isEmpty = true;
-    bool isFull = height == plane.area.height();
-    for (int row = 0; row < height && (isEmpty || isFull); ++row)
+    bool isFull = area == plane.area;
+    for (int row = PDFRasterCellGrid::getRow(area.top()); row <= PDFRasterCellGrid::getRow(area.bottom()); ++row)
     {
-        const float value = PDFRasterCoverageRow::getValue(data.differences[qsizetype(row) * rowLength]);
-        const bool isConstant = data.rowEnds[size_t(row)] == 0;
-        isEmpty = isEmpty && isConstant && value == 0.0f;
-        isFull = isFull && isConstant && value == 1.0f;
-    }
+        for (int column = PDFRasterCellGrid::getColumn(area.left()); column <= PDFRasterCellGrid::getColumn(area.right()); ++column)
+        {
+            const QRect part = QRect(column * CELL_WIDTH, row * CELL_HEIGHT, CELL_WIDTH, CELL_HEIGHT) & area;
+            createCellEdges(column, row, workspace);
 
-    const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
-    if (!isEmpty && !isFull)
-    {
-        for (int y = plane.area.top(); y < computed.top(); ++y)
-        {
-            kernel.fill(plane.getRow(y), 0.0f, count);
-        }
-        for (int y = computed.top() + height; y < plane.area.top() + plane.area.height(); ++y)
-        {
-            kernel.fill(plane.getRow(y), 0.0f, count);
-        }
-    }
+            // The whole cell is normalized, not only the drawn part
+            const int rowLength = PDFRasterCoverageRow::getCount(part.width() + 1);
+            const size_t valueCount = size_t(rowLength) * size_t(part.height());
+            data.prepareRows(size_t(part.height()));
+            PDFRasterPlane partPlane = plane;
+            partPlane.area = part;
+            partPlane.data = plane.getRow(part.top()) + (part.left() - plane.area.left());
 
-    for (int row = 0; row < height; ++row)
-    {
-        int* differences = data.differences + qsizetype(row) * rowLength;
-        const int rowEnd = data.rowEnds[size_t(row)];
-        if (!isEmpty && !isFull)
-        {
-            float* target = plane.getRow(computed.top() + row);
-            if (rowEnd == 0)
+            PDFRasterFill fill = PDFRasterFill::Empty;
+            const bool isNormalized = data.resolver.resolve(&data.edges, m_outline->fillRule);
+            const auto beforeWrite = [&]()
             {
-                kernel.fill(target, PDFRasterCoverageRow::getValue(differences[0]), count);
+                if (isEmpty)
+                {
+                    PDFRasterCoverageRow::fill(plane, plane.area, 0.0f);
+                    isEmpty = false;
+                }
+            };
+            if (isNormalized)
+            {
+                data.prepareDifferences(valueCount);
+                PDFRasterAccumulator<int> accumulator(part, data.differences, rowLength, data.rowBegins.data(), data.rowEnds.data());
+                for (const PDFRasterEdge& edge : data.edges)
+                {
+                    accumulator.addEdge(edge, 0.0, 0.0);
+                }
+                fill = PDFRasterCoverageRow::getFill(part.height(), data.differences, rowLength, data.rowEnds.data());
+                if (fill != PDFRasterFill::Empty)
+                {
+                    beforeWrite();
+                }
+                PDFRasterCoverageRow::write(plane, part, fill, data.differences, rowLength, data.rowBegins.data(), data.rowEnds.data());
             }
             else
             {
-                PDFRasterCoverageRow::write(target, differences, count);
+                // Too many crossings in one cell, there is nothing to be recognized in it
+                if (data.longDifferences.size() < valueCount)
+                {
+                    data.longDifferences.resize(valueCount, 0);
+                }
+                PDFRasterAccumulator<qint64> accumulator(part, data.longDifferences.data(), rowLength, data.rowBegins.data(), data.rowEnds.data());
+                for (const PDFRasterEdge& edge : data.edges)
+                {
+                    accumulator.addEdge(edge, 0.0, 0.0);
+                }
+                beforeWrite();
+                PDFRasterCoverageRow::writeFolded(partPlane, data.longDifferences.data(), rowLength, m_outline->fillRule);
+                fill = PDFRasterFill::Partial;
             }
-            PDFRasterCoverageRow::clearEnd(target, width);
-        }
-        differences[0] = 0;
-        if (rowEnd > 0)
-        {
-            const int rowBegin = data.rowBegins[size_t(row)];
-            std::fill(differences + rowBegin, differences + rowEnd, 0);
+
+            isFull = isFull && fill == PDFRasterFill::Full;
+            if (fill == PDFRasterFill::Full)
+            {
+                for (int y = part.top(); y < part.top() + part.height(); ++y)
+                {
+                    float* target = partPlane.getRow(y);
+                    std::fill(target, target + part.width(), 1.0f);
+                }
+            }
         }
     }
-    return isEmpty ? PDFRasterFill::Empty : (isFull ? PDFRasterFill::Full : PDFRasterFill::Partial);
+    return isFull ? PDFRasterFill::Full : (isEmpty ? PDFRasterFill::Empty : PDFRasterFill::Partial);
 }
 
 PDFRasterFill PDFRasterShape::getRectangleCoverage(const PDFRasterPlane& plane, Workspace& workspace) const
@@ -2317,7 +2594,7 @@ PDFRasterFill PDFRasterShape::getRectangleCoverage(const PDFRasterPlane& plane, 
         PDFRasterAccumulator<int> accumulator(QRect(area.left(), y, width, 1), data.differences, rowLength, &rowBegin, &rowEnd);
         accumulator.addEdge(leftEdge, 0.0, 0.0);
         accumulator.addEdge(rightEdge, 0.0, 0.0);
-        PDFRasterCoverageRow::write(target, data.differences, count);
+        kernel.runningCoverage(target, data.differences, 0, count);
         PDFRasterCoverageRow::clearEnd(target, width);
         std::fill(data.differences, data.differences + rowLength, 0);
         if (isWhole)
@@ -2351,10 +2628,10 @@ PDFRasterClips::PDFRasterClips(const std::vector<PDFRasterClipNode>& nodes, cons
             PDFRasterShape shape;
             if (source.path)
             {
-                shape = PDFRasterShape::createFill(*source.path, source.matrix * toDevice, page, false);
+                shape = PDFRasterShapeBuilder::createFill(*source.path, source.matrix * toDevice, page, false);
             }
 
-            const std::optional<PDFRasterShape> intersection = node.hasShape && !shape.isEmpty() ? PDFRasterShapeBuilder::intersect(shape, node.shape) : shape;
+            const std::optional<PDFRasterShape> intersection = node.hasShape && !shape.isEmpty() ? PDFRasterShapeBuilder::intersect(shape, node.shape, &m_remainingWork) : shape;
             if (intersection)
             {
                 node.hasShape = true;
@@ -2407,10 +2684,6 @@ QRect PDFRasterClips::getBounds(int clip) const
 
 PDFRasterFill PDFRasterClips::getMaskCoverage(const Mask& mask, const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace)
 {
-    if (!mask.bounds.intersects(plane.area))
-    {
-        return PDFRasterFill::Empty;
-    }
     if (mask.shapes.size() == 1)
     {
         return mask.shapes.front().getCoverage(plane, workspace);
@@ -2522,7 +2795,7 @@ bool PDFRasterClips::intersect(PDFRasterShape* shape, int clip) const
         return true;
     }
 
-    std::optional<PDFRasterShape> intersection = PDFRasterShapeBuilder::intersect(*shape, node.shape);
+    std::optional<PDFRasterShape> intersection = PDFRasterShapeBuilder::intersect(*shape, node.shape, &m_remainingWork);
     if (!intersection)
     {
         return false;
