@@ -441,12 +441,9 @@ int PDFRasterSceneRecorder::getItemHeight(const PDFRasterItem& item) const
 
 void PDFRasterSceneRecorder::addItem(PDFRasterItem item)
 {
+    // Nothing is painted in a discarded level
+    Q_ASSERT(!m_levels.back().isDiscarded);
     m_isGlyphRunValid = false;
-
-    if (m_levels.back().isDiscarded)
-    {
-        return;
-    }
 
     // A recorded soft mask or cell can be used again in a deeper place than where it was recorded
     const int height = getItemHeight(item);

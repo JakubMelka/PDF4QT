@@ -1928,6 +1928,8 @@ void RasterSceneTest::limits_data()
     limits.maximumPointCount = 10;
     QTest::newRow("points") << limits << QByteArray("1 0 9 9 re f 2 0 9 9 re f 3 0 9 9 re f") << QString("1 2") << tooComplex;
     limits.maximumPointCount = 6;
+    limits.maximumPointCount = 6;
+    QTest::newRow("points of a clip") << limits << QByteArray("1 0 9 9 re W f 2 0 9 9 re f") << QString("1") << tooComplex;
     limits.maximumPointCount = 3;
     QTest::newRow("points of one path") << limits << QByteArray("1 0 9 9 re f") << QString() << tooComplex;
     limits.maximumPointCount = 6;
