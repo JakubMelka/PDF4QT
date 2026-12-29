@@ -44,6 +44,7 @@ struct PDFRasterTile
     int componentCount = 0;                 ///< Components of the blending space of the page, then the inks
     const float* const* colors = nullptr;   ///< Planes of the tints times alpha; nullptr = nothing is painted
     const float* alpha = nullptr;
+    bool isEmpty = false;                   ///< Nothing is painted, all planes are zero
     PDFGraphicsKernelMemory* memory = nullptr;  ///< At least PDFRasterSink::getMemorySize free bytes
 };
 
@@ -75,7 +76,7 @@ public:
 
     /// \param drawList Draw list
     /// \param depth Bits of a component
-    /// \param paper Color of the paper (additive), or nothing: then the picture is transparent where nothing is painted
+    /// \param paper Color of the paper (additive), or nothing: then the picture is transparent where nothing is painted (its color is white)
     explicit PDFRasterImageSink(const PDFRasterDrawList& drawList, Depth depth, std::optional<PDFRGB> paper);
     virtual ~PDFRasterImageSink() override;
 
@@ -86,6 +87,10 @@ public:
     const QImage& getImage() const { return m_image; }
 
 private:
+    /// Pixels of the rows of the additive components, 4 or 8 bytes each
+    void packPixels(unsigned short* pixels, const float* red, const float* green, const float* blue, const float* alpha, int count) const;
+    size_t getPixelSize() const { return m_depth == Depth::Bits8 ? sizeof(QRgb) : sizeof(QRgba64); }
+
     Depth m_depth;
     std::optional<PDFRGB> m_paper;
     PDFRasterColorConversion m_conversion;

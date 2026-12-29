@@ -22,8 +22,8 @@
 
 
 // The benchmark of the page rendering (roadmap/transparency-renderer-speed.md, chapter 7, "Benchmark"). It uses only the
-// public interface of the library, which the version before the new transparency renderer has too, so the same source
-// measures both versions. It measures only with
+// public interface of the library. Without RasterBenchmarkTileRenderer, the source measures also the version before the new
+// transparency renderer. It measures only with
 //
 //     PDF4QT_RASTER_BENCHMARK=<file.csv>               the result, one line for each page, size, renderer and threads
 //
@@ -58,7 +58,11 @@
 #include "pdfoptionalcontent.h"
 #include "pdfpage.h"
 #include "pdfpainter.h"
+#include "pdfrasterdrawlist.h"
+#include "pdfrasterscenerecorder.h"
+#include "pdfrastersink.h"
 #include "pdfrenderer.h"
+#include "pdftilerenderer.h"
 #include "pdftransparencyrenderer.h"
 
 #include <QDir>
@@ -230,6 +234,10 @@ public:
     /// Has the number of threads an influence?
     virtual bool isParallel() const = 0;
 
+    /// Was the whole page drawn by the last call of draw? False for the content that is not implemented yet, then draw returns
+    /// false too.
+    virtual bool isComplete() const { return true; }
+
     /// The memory of one drawing in bytes, if it is known to be large
     virtual qint64 getMemoryEstimate(const RasterBenchmarkDocument& document, int groupDepth, QSize size) const
     {
@@ -353,6 +361,50 @@ public:
     }
 };
 
+/// The new transparency renderer, one thread: the recording of the scene is measured as the preparation, the draw list belongs to
+/// the drawing, because it depends on the size
+class RasterBenchmarkTileRenderer : public RasterBenchmarkRenderer
+{
+public:
+    explicit RasterBenchmarkTileRenderer(int tileSize) : m_tileSize(tileSize) { }
+
+    virtual QString getName() const override { return QString("PDFTileRenderer %1").arg(m_tileSize); }
+    virtual bool isParallel() const override { return false; }
+    virtual bool isComplete() const override { return m_isComplete; }
+
+    virtual bool prepare(const RasterBenchmarkDocument& document, int pageIndex, const pdf::PDFOperationControl* control) override
+    {
+        QList<pdf::PDFRenderError> errors;
+        m_scene = pdf::PDFRasterSceneRecorder::record(document.getPage(pageIndex), &document.document, &document.fontCache, &document.iccProfileCache, document.cms.data(), &document.activity, control, &errors);
+        return m_scene && isWithoutError(errors);
+    }
+
+    virtual bool draw(const RasterBenchmarkDocument& document, int pageIndex, QSize size, bool isMultithreaded, const pdf::PDFOperationControl* control) override
+    {
+        Q_UNUSED(isMultithreaded);
+        if (!m_scene)
+        {
+            return false;
+        }
+
+        pdf::PDFRasterDrawListSettings settings;
+        settings.size = size;
+        settings.toDevice = pdf::PDFRenderer::createPagePointToDevicePointMatrix(document.getPage(pageIndex), QRectF(QPointF(0, 0), QSizeF(size)));
+        settings.tileSize = m_tileSize;
+        settings.cms = document.cms;
+        const pdf::PDFRasterDrawList drawList(*m_scene, settings);
+        m_isComplete = !drawList.getMissingFeatures();
+        pdf::PDFRasterImageSink sink(drawList, pdf::PDFRasterImageSink::Depth::Bits8, pdf::PDFRGB{ 1.0f, 1.0f, 1.0f });
+        pdf::PDFTileRenderer renderer(drawList, sink);
+        return renderer.draw(QRect(QPoint(0, 0), size), control) && m_isComplete && isWithoutError(drawList.getErrors());
+    }
+
+private:
+    int m_tileSize;
+    bool m_isComplete = false;
+    pdf::PDFRasterScenePointer m_scene;
+};
+
 /// A page of the benchmark
 struct RasterBenchmarkPage
 {
@@ -415,6 +467,9 @@ public:
         renderers.push_back(std::make_unique<RasterBenchmarkNormalRenderer>(RasterBenchmarkNormalRenderer::Way::PainterCompiled));
         renderers.push_back(std::make_unique<RasterBenchmarkNormalRenderer>(RasterBenchmarkNormalRenderer::Way::Blend2DCompiled));
         renderers.push_back(std::make_unique<RasterBenchmarkTransparencyRenderer>());
+        renderers.push_back(std::make_unique<RasterBenchmarkTileRenderer>(64));
+        renderers.push_back(std::make_unique<RasterBenchmarkTileRenderer>(128));
+        renderers.push_back(std::make_unique<RasterBenchmarkTileRenderer>(256));
         return renderers;
     }
 
@@ -755,7 +810,8 @@ void RasterBenchmarkTest::pages()
     for (const auto& renderer : RasterBenchmarkHelper::createRenderers())
     {
         const RasterBenchmarkResult result = RasterBenchmarkHelper::measure(document, page, *renderer, 60, false, settings);
-        QVERIFY2(result.status == "ok" && result.repetitions == 1 && result.medianTime > 0.0, qPrintable(result.getKey() + ": " + result.status));
+        const QString status = renderer->isComplete() ? "ok" : "failed";
+        QVERIFY2(result.status == status && result.repetitions == 1 && result.medianTime > 0.0, qPrintable(result.getKey() + ": " + result.status));
     }
 }
 

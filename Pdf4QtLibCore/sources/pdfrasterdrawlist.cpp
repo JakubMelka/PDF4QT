@@ -62,27 +62,18 @@ public:
         }
     }
 
-    /// The device space with the same number of components
+    /// The device space with the same number of components as a blending space, which has 1, 3 or 4
     static PDFColorSpacePointer createDevice(size_t componentCount)
     {
-        switch (componentCount)
+        if (componentCount == 1)
         {
-            case 1:
-                return PDFColorSpacePointer(new PDFDeviceGrayColorSpace());
-            case 3:
-                return PDFColorSpacePointer(new PDFDeviceRGBColorSpace());
-            case 4:
-                return PDFColorSpacePointer(new PDFDeviceCMYKColorSpace());
-            default:
-                return PDFColorSpacePointer();
+            return PDFColorSpacePointer(new PDFDeviceGrayColorSpace());
         }
+        return componentCount == 3 ? PDFColorSpacePointer(new PDFDeviceRGBColorSpace()) : PDFColorSpacePointer(new PDFDeviceCMYKColorSpace());
     }
 
     /// Can a group be composited in the space (11.3.4)?
-    static bool isBlendingSpace(const PDFColorSpacePointer& space)
-    {
-        return space && space->isBlendColorSpace() && createDevice(space->getColorComponentCount());
-    }
+    static bool isBlendingSpace(const PDFColorSpacePointer& space) { return space && space->isBlendColorSpace(); }
 
     /// Limits the value to 0 ... 1, not a number gives 0
     template<typename Value>
@@ -130,10 +121,11 @@ bool PDFRasterColorConversion::convertColors(const PDFAbstractColorSpace* source
 
 qint64 PDFRasterColorConversion::getMemorySize(int count)
 {
-    // The largest number of pixels converted at once, and the planes of convert: a pixel has at most 4 + 4 components, both
-    // as pixels and as planes, and an index
-    const qint64 pixels = std::max(BLOCK_SIZE, count);
-    return (4 * PDFRasterComponents::MAXIMUM_PROCESS + 1) * (pixels + 16) * qint64(sizeof(float));
+    // Three groups of planes of at most four components (the colors as pixels, their results as pixels and as planes), the indices, a row,
+    // the table, and the rest up to an aligned size of each of them
+    const qint64 pixelCount = qint64(count) * count + 16;
+    const int planeCount = 3 * PDFRasterComponents::MAXIMUM_PROCESS + 1;
+    return (planeCount * pixelCount + count + TABLE_SIZE + 16 * PDFRasterComponents::MAXIMUM_PROCESS) * qint64(sizeof(float));
 }
 
 void PDFRasterColorConversion::convert(const float* const* colors, const float* alpha, float* const* target, int rowLength, int count, int rowCount, PDFGraphicsKernelMemory& memory) const
@@ -141,118 +133,111 @@ void PDFRasterColorConversion::convert(const float* const* colors, const float* 
     const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
     const PDFGraphicsKernelMemory::Mark mark = memory.getMark();
 
-    const int blockRowCount = std::max(1, BLOCK_SIZE / count);
-    const size_t blockSize = size_t(blockRowCount) * size_t(count);
+    // Each color is converted once, the index says which one is the color of a pixel. The index 0 are the pixels without a color.
+    const size_t capacity = size_t(count) * size_t(rowCount) + 16;
+    const size_t sourceCount = size_t(m_sourceCount);
+    const size_t targetCount = size_t(m_targetCount);
+    float* input = memory.takeFloats(capacity * sourceCount);
+    int* indices = memory.takeIntegers(capacity);
+    int* changes = memory.takeIntegers(size_t(count));
+    int* table = memory.takeIntegers(TABLE_SIZE);
+    std::fill_n(table, size_t(TABLE_SIZE), 0);
+    std::fill_n(input, sourceCount, 0.0f);
 
-    // Pixels as PDF writes them for the color management, by planes and interleaved
+    size_t colorCount = 1;
+    std::array<float, PDFRasterComponents::MAXIMUM_PROCESS> color = { };
+    for (int row = 0; row < rowCount; ++row)
+    {
+        const qsizetype offset = qsizetype(row) * rowLength;
+        findChanges(changes, colors, alpha, offset, count);
+
+        const float* alphaRow = alpha + offset;
+        int* indexRow = indices + qsizetype(row) * count;
+        int index = 0;
+        for (int x = 0; x < count; ++x)
+        {
+            if (changes[x] != 0)
+            {
+                index = 0;
+                if (alphaRow[x] > 0.0f)
+                {
+                    // The same as the kernel unpremultiply; the components of a gray and an RGB space are not tints
+                    const float divisor = std::max(alphaRow[x], 0.000001f);
+                    quint32 hash = 0;
+                    for (size_t i = 0; i < sourceCount; ++i)
+                    {
+                        const float tint = colors[i] ? PDFRasterColorSpaceHelper::clamp(colors[i][offset + x] / divisor) : 0.0f;
+                        color[i] = m_sourceCount == PDFRasterComponents::MAXIMUM_PROCESS ? tint : 1.0f - tint;
+                        hash = (hash ^ std::bit_cast<quint32>(color[i])) * 0x9E3779B1u;
+                    }
+
+                    // The table remembers the last color of each hash, so most of the repeated colors are found
+                    int& entry = table[hash >> (32 - TABLE_BITS)];
+                    if (entry == 0 || std::memcmp(input + size_t(entry) * sourceCount, color.data(), sourceCount * sizeof(float)) != 0)
+                    {
+                        std::copy_n(color.cbegin(), sourceCount, input + colorCount * sourceCount);
+                        entry = int(colorCount++);
+                    }
+                    index = entry;
+                }
+            }
+            indexRow[x] = index;
+        }
+    }
+
+    // The color management gets only so many colors at once, that it does not start other threads
+    const int paddedCount = PDFGraphicsKernelMemory::getRowLength(int(colorCount), sizeof(float));
+    float* output = memory.takeFloats(size_t(paddedCount) * targetCount);
+    std::fill_n(output, size_t(paddedCount) * targetCount, 0.0f);
+    for (size_t first = 1; first < colorCount; first += BLOCK_SIZE)
+    {
+        const size_t size = std::min(colorCount - first, size_t(BLOCK_SIZE));
+        convertColors(m_source.data(), m_target.data(), m_cms.data(), m_intent, PDFColorBuffer(input + first * sourceCount, size * sourceCount), PDFColorBuffer(output + first * targetCount, size * targetCount));
+    }
+
     std::array<float*, PDFRasterComponents::MAXIMUM_PROCESS> planes = { };
-    std::array<float*, PDFRasterComponents::MAXIMUM_PROCESS> convertedPlanes = { };
-    for (int i = 0; i < m_sourceCount; ++i)
+    for (size_t i = 0; i < targetCount; ++i)
     {
-        planes[i] = memory.takeFloats(blockSize);
+        planes[i] = memory.takeFloats(size_t(paddedCount));
     }
-    for (int i = 0; i < m_targetCount; ++i)
+    kernel.deinterleave(planes.data(), m_targetCount, output, 1.0f, paddedCount);
+    for (size_t i = 0; i < targetCount; ++i)
     {
-        convertedPlanes[i] = memory.takeFloats(blockSize);
-    }
-    float* input = memory.takeFloats(blockSize * size_t(m_sourceCount));
-    float* output = memory.takeFloats(blockSize * size_t(m_targetCount));
-    int* indices = memory.takeIntegers(blockSize);
-
-    const size_t pixelSize = size_t(m_sourceCount) * sizeof(float);
-    for (int firstRow = 0; firstRow < rowCount; firstRow += blockRowCount)
-    {
-        const int rows = std::min(blockRowCount, rowCount - firstRow);
-
-        for (int i = 0; i < m_sourceCount; ++i)
+        float* tints = output;
+        kernel.clamp(tints, planes[i], 0.0f, 1.0f, paddedCount);
+        if (m_targetCount != PDFRasterComponents::MAXIMUM_PROCESS)
         {
-            for (int row = 0; row < rows; ++row)
-            {
-                const qsizetype offset = qsizetype(firstRow + row) * rowLength;
-                float* plane = planes[i] + qsizetype(row) * count;
-                if (colors[i])
-                {
-                    kernel.unpremultiply(plane, colors[i] + offset, alpha + offset, count);
-                }
-                else
-                {
-                    kernel.fill(plane, 0.0f, count);
-                }
-            }
+            kernel.complement(planes[i], tints, paddedCount);
+            tints = planes[i];
         }
-
-        // Only the different covered pixels are converted, the index says which one is the color of a pixel
-        size_t colorCount = 0;
-        for (int row = 0; row < rows; ++row)
+        tints[0] = 0.0f;
+        for (int row = 0; row < rowCount; ++row)
         {
-            const float* alphaRow = alpha + qsizetype(firstRow + row) * rowLength;
-            for (int x = 0; x < count; ++x)
-            {
-                const size_t pixel = size_t(row) * size_t(count) + size_t(x);
-                if (!(alphaRow[x] > 0.0f))
-                {
-                    indices[pixel] = colorCount > 0 ? int(colorCount) - 1 : 0;
-                    continue;
-                }
-
-                float* color = input + colorCount * size_t(m_sourceCount);
-                for (int i = 0; i < m_sourceCount; ++i)
-                {
-                    color[i] = planes[i][pixel];
-                }
-                if (colorCount == 0 || std::memcmp(color, color - m_sourceCount, pixelSize) != 0)
-                {
-                    ++colorCount;
-                }
-                indices[pixel] = int(colorCount) - 1;
-            }
-        }
-
-        if (colorCount == 0)
-        {
-            for (int i = 0; i < m_targetCount; ++i)
-            {
-                for (int row = 0; row < rows; ++row)
-                {
-                    kernel.fill(target[i] + qsizetype(firstRow + row) * rowLength, 0.0f, count);
-                }
-            }
-            continue;
-        }
-
-        // The components of a gray and an RGB space are not tints. The rest up to a multiple of 16 is initialized for the kernels.
-        const int paddedCount = PDFGraphicsKernelMemory::getRowLength(int(colorCount), sizeof(float));
-        const size_t valueCount = colorCount * size_t(m_sourceCount);
-        if (m_sourceCount != PDFRasterComponents::MAXIMUM_PROCESS)
-        {
-            for (size_t i = 0; i < valueCount; ++i)
-            {
-                input[i] = 1.0f - input[i];
-            }
-        }
-        std::fill(output, output + size_t(paddedCount) * size_t(m_targetCount), 0.0f);
-
-        convertColors(m_source.data(), m_target.data(), m_cms.data(), m_intent, PDFColorBuffer(input, valueCount), PDFColorBuffer(output, colorCount * size_t(m_targetCount)));
-        kernel.deinterleave(convertedPlanes.data(), m_targetCount, output, 1.0f, paddedCount);
-
-        for (int i = 0; i < m_targetCount; ++i)
-        {
-            float* converted = convertedPlanes[i];
-            float* tints = output;
-            kernel.clamp(tints, converted, 0.0f, 1.0f, paddedCount);
-            if (m_targetCount != PDFRasterComponents::MAXIMUM_PROCESS)
-            {
-                kernel.complement(converted, tints, paddedCount);
-                tints = converted;
-            }
-            for (int row = 0; row < rows; ++row)
-            {
-                kernel.gather(target[i] + qsizetype(firstRow + row) * rowLength, tints, indices + qsizetype(row) * count, count);
-            }
+            kernel.gather(target[i] + qsizetype(row) * rowLength, tints, indices + qsizetype(row) * count, count);
         }
     }
 
     memory.release(mark);
+}
+
+void PDFRasterColorConversion::findChanges(int* changes, const float* const* colors, const float* alpha, qsizetype offset, int count) const
+{
+    std::fill_n(changes, count, 0);
+    for (int i = -1; i < m_sourceCount; ++i)
+    {
+        const float* plane = i < 0 ? alpha : colors[i];
+        if (!plane)
+        {
+            continue;
+        }
+
+        const float* row = plane + offset;
+        for (int x = 1; x < count; ++x)
+        {
+            changes[x] |= std::bit_cast<int>(row[x]) ^ std::bit_cast<int>(row[x - 1]);
+        }
+    }
+    changes[0] = 1;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -328,7 +313,7 @@ private:
     PDFColorSpacePointer getEffectiveSpace(const PDFColorSpacePointer& space, const std::vector<int>& spaces) const;
 
     /// Converts a color to the components of the space of the group, as PDF writes them
-    bool convertColor(const PDFColorSpacePointer& space, std::vector<PDFColorComponent> color, const Context& context, RenderingIntent intent, std::vector<PDFColorComponent>& result, int depth) const;
+    void convertColor(const PDFColorSpacePointer& space, std::vector<PDFColorComponent> color, const Context& context, RenderingIntent intent, std::vector<PDFColorComponent>& result) const;
 
     /// Result of an attempt to find the colorants of a Separation or DeviceN color among the process colorants of the group
     enum class Colorants
@@ -424,7 +409,7 @@ PDFRasterDrawListBuilder::PDFRasterDrawListBuilder(const PDFRasterScene& scene, 
 
 void PDFRasterDrawListBuilder::reportError(RenderErrorType type, const QString& message)
 {
-    const auto isSame = [type, &message](const PDFRenderError& error) { return error.type == type && error.message == message; };
+    const auto isSame = [&message](const PDFRenderError& error) { return error.message == message; };
     if (std::none_of(m_list.m_errors.cbegin(), m_list.m_errors.cend(), isSame))
     {
         m_list.m_errors.push_back(PDFRenderError(type, message));
@@ -489,7 +474,7 @@ void PDFRasterDrawListBuilder::build()
 
     // Pixels touched by the visible box of the page. A small error of the matrix must not add a row of pixels.
     const QRectF pageBox = m_settings.toDevice.mapRect(m_scene.pageBox);
-    if (pageBox.isValid() && std::isfinite(pageBox.left()) && std::isfinite(pageBox.top()) && std::isfinite(pageBox.right()) && std::isfinite(pageBox.bottom()))
+    if (pageBox.isValid() && std::isfinite(pageBox.left() + pageBox.top() + pageBox.right() + pageBox.bottom()))
     {
         constexpr double EPSILON = 1e-6;
         const QRectF box = pageBox.intersected(QRectF(m_page));
@@ -579,13 +564,8 @@ PDFColorSpacePointer PDFRasterDrawListBuilder::getEffectiveSpace(const PDFColorS
     return space;
 }
 
-bool PDFRasterDrawListBuilder::convertColor(const PDFColorSpacePointer& space, std::vector<PDFColorComponent> color, const Context& context, RenderingIntent intent, std::vector<PDFColorComponent>& result, int depth) const
+void PDFRasterDrawListBuilder::convertColor(const PDFColorSpacePointer& space, std::vector<PDFColorComponent> color, const Context& context, RenderingIntent intent, std::vector<PDFColorComponent>& result) const
 {
-    if (!space || depth > COLOR_SPACE_MAX_LEVEL_OF_RECURSION || color.size() != space->getColorComponentCount())
-    {
-        return false;
-    }
-
     // The alternate space of a color, or the base of an Indexed one, is a space in the group too, so a device space can mean
     // the space of the group
     PDFColorBuffer buffer(color.data(), color.size());
@@ -594,7 +574,8 @@ bool PDFRasterDrawListBuilder::convertColor(const PDFColorSpacePointer& space, s
         case PDFAbstractColorSpace::ColorSpace::Indexed:
         {
             const PDFIndexedColorSpace* indexedSpace = static_cast<const PDFIndexedColorSpace*>(space.data());
-            return convertColor(indexedSpace->getBaseColorSpace(), indexedSpace->transformColorsToBaseColorSpace(buffer), context, intent, result, depth + 1);
+            convertColor(indexedSpace->getBaseColorSpace(), indexedSpace->transformColorsToBaseColorSpace(buffer), context, intent, result);
+            return;
         }
 
         case PDFAbstractColorSpace::ColorSpace::Separation:
@@ -602,7 +583,8 @@ bool PDFRasterDrawListBuilder::convertColor(const PDFColorSpacePointer& space, s
             const PDFSeparationColorSpace* separationSpace = static_cast<const PDFSeparationColorSpace*>(space.data());
             if (!separationSpace->isAll())
             {
-                return convertColor(separationSpace->getAlternateColorSpace(), separationSpace->transformColorsToBaseColorSpace(buffer), context, intent, result, depth + 1);
+                convertColor(separationSpace->getAlternateColorSpace(), separationSpace->transformColorsToBaseColorSpace(buffer), context, intent, result);
+                return;
             }
             break;
         }
@@ -610,11 +592,9 @@ bool PDFRasterDrawListBuilder::convertColor(const PDFColorSpacePointer& space, s
         case PDFAbstractColorSpace::ColorSpace::DeviceN:
         {
             const PDFDeviceNColorSpace* deviceNSpace = static_cast<const PDFDeviceNColorSpace*>(space.data());
-            return convertColor(deviceNSpace->getAlternateColorSpace(), deviceNSpace->transformColorsToBaseColorSpace(buffer), context, intent, result, depth + 1);
+            convertColor(deviceNSpace->getAlternateColorSpace(), deviceNSpace->transformColorsToBaseColorSpace(buffer), context, intent, result);
+            return;
         }
-
-        case PDFAbstractColorSpace::ColorSpace::Pattern:
-            return false;
 
         default:
             break;
@@ -626,10 +606,10 @@ bool PDFRasterDrawListBuilder::convertColor(const PDFColorSpacePointer& space, s
     PDFColorBuffer output(result.data(), result.size());
     if (PDFRasterColorConversion::convertColors(source.data(), target, m_settings.cms.data(), intent, buffer, output))
     {
-        return true;
+        return;
     }
 
-    // The color management does not know the space: through the RGB color of the normal view
+    // The color management does not know the space: through the RGB color of the normal view (black, if there is none)
     PDFColor pdfColor;
     for (const PDFColorComponent component : color)
     {
@@ -640,7 +620,7 @@ bool PDFRasterDrawListBuilder::convertColor(const PDFColorSpacePointer& space, s
     const PDFColorSpacePointer deviceSource = PDFRasterColorSpaceHelper::createDevice(3);
     const PDFColorSpacePointer deviceTarget = PDFRasterColorSpaceHelper::createDevice(result.size());
     std::array<PDFColorComponent, 3> rgb = { PDFColorComponent(rgbColor.redF()), PDFColorComponent(rgbColor.greenF()), PDFColorComponent(rgbColor.blueF()) };
-    return rgbColor.isValid() && PDFRasterColorConversion::convertColors(deviceSource.data(), deviceTarget.data(), m_settings.cms.data(), intent, PDFColorBuffer(rgb.data(), rgb.size()), output);
+    PDFRasterColorConversion::convertColors(deviceSource.data(), deviceTarget.data(), m_settings.cms.data(), intent, PDFColorBuffer(rgb.data(), rgb.size()), output);
 }
 
 PDFRasterDrawListBuilder::Colorants PDFRasterDrawListBuilder::getProcessColorants(const PDFAbstractColorSpace* space, const std::vector<PDFColorComponent>& color, bool isCmyk, std::vector<PDFColorComponent>& result, bool& isPartial)
@@ -663,11 +643,6 @@ PDFRasterDrawListBuilder::Colorants PDFRasterDrawListBuilder::getProcessColorant
         }
     }
     else
-    {
-        return Colorants::Alternate;
-    }
-
-    if (names.size() != color.size())
     {
         return Colorants::Alternate;
     }
@@ -726,7 +701,7 @@ bool PDFRasterDrawListBuilder::preparePaint(const PDFRasterItem& item, const PDF
     const bool isCmyk = m_list.m_spaceComponentCounts[context.space] == PDFRasterComponents::MAXIMUM_PROCESS;
     bool isPartial = false;
     std::vector<PDFColorComponent> converted;
-    if (!paint.colorSpace)
+    if (!paint.colorSpace || paint.colorSpace->getColorSpace() == PDFAbstractColorSpace::ColorSpace::Pattern || paint.colorSpace->getColorComponentCount() != color.size())
     {
         reportError(RenderErrorType::Error, PDFTranslationContext::tr("The color of an object is not valid."));
         return false;
@@ -742,11 +717,7 @@ bool PDFRasterDrawListBuilder::preparePaint(const PDFRasterItem& item, const PDF
 
         case Colorants::Alternate:
         {
-            if (!convertColor(paint.colorSpace, color, context, item.state.renderingIntent, converted, 0))
-            {
-                reportError(RenderErrorType::Error, PDFTranslationContext::tr("The color of an object is not valid."));
-                return false;
-            }
+            convertColor(paint.colorSpace, color, context, item.state.renderingIntent, converted);
 
             // Table 146, the first row: with OPM 1, the component 0 of a color given directly in DeviceCMYK is not painted
             isPartial = isCmyk && item.state.overprint.overprintMode == 1 && paint.colorSpace->getColorSpace() == PDFAbstractColorSpace::ColorSpace::DeviceCMYK &&
@@ -933,14 +904,23 @@ void PDFRasterDrawListBuilder::addPath(const PDFRasterItem& item, const Context&
     const int fill = node.fill.isPainted ? addShape(PDFRasterShape::createFill(*item.path, toDevice, m_page, true)) : -1;
     const int stroke = node.stroke.isPainted ? addShape(PDFRasterShape::createStroke(*item.path, item.stroke, toDevice, m_page)) : -1;
 
-    // An edge shared with the clip is counted once. Both shapes of B have one clip as a whole, so it is not a part of them.
-    const bool isSingle = (fill >= 0) != (stroke >= 0);
-    if (isSingle && node.clips[0] != 0 && m_list.m_clips->intersect(&m_list.m_shapes[std::max(fill, stroke)], node.clips[0]))
+    if (fill < 0 && stroke < 0)
     {
-        node.clips[0] = 0;
+        return;
     }
 
-    node.isCover = isSingle && m_list.m_shapes[std::max(fill, stroke)].isRectangle();
+    if (fill < 0 || stroke < 0)
+    {
+        // Only one shape is visible. An edge shared with the clip is counted once. Both shapes of B have one clip as a whole, so it
+        // is not a part of them.
+        PDFRasterShape& shape = m_list.m_shapes[size_t(std::max(fill, stroke))];
+        (fill < 0 ? node.fill : node.stroke) = Paint();
+        if (node.clips[0] != 0 && m_list.m_clips->intersect(&shape, node.clips[0]))
+        {
+            node.clips[0] = 0;
+        }
+        node.isCover = shape.isRectangle();
+    }
     addPart(fill, stroke, node);
     addFillStroke(item, std::move(node), context, nodes);
 }
@@ -1132,9 +1112,7 @@ void PDFRasterDrawListBuilder::addObject(Node&& node, const Context& context, No
         node.bounds = node.bounds.intersected(m_list.m_clips->getBounds(node.clips[0]));
     }
 
-    const bool isArea = node.parts.empty() && node.fill.source >= 0;
-    const bool isVisible = !node.bounds.isEmpty() && (isArea || !node.parts.empty()) && (node.fill.isPainted || node.stroke.isPainted);
-    if (!isVisible)
+    if (node.bounds.isEmpty())
     {
         return;
     }
@@ -1146,7 +1124,7 @@ void PDFRasterDrawListBuilder::addObject(Node&& node, const Context& context, No
     }
 
     const Paint& paint = node.fill.isPainted ? node.fill : node.stroke;
-    node.isCover = node.isCover && node.blendMode == BlendMode::Normal && paint.alpha == 1.0 && paint.source < 0 && node.mask < 0 && !(node.fill.isPainted && node.stroke.isPainted);
+    node.isCover = node.isCover && node.blendMode == BlendMode::Normal && paint.alpha == 1.0 && paint.source < 0 && node.mask < 0 && node.clips[0] == 0;
     nodes.push_back(std::move(node));
 }
 
@@ -1261,7 +1239,7 @@ bool PDFRasterDrawListBuilder::isClipFull(int clip, const QRect& rect)
 bool PDFRasterDrawListBuilder::hasFreeClip(const Node& node)
 {
     const QRect bounds = node.bounds.intersected(m_visible);
-    return bounds.isEmpty() || std::all_of(node.clips.cbegin(), node.clips.cend(), [this, &bounds](int clip) { return isClipFull(clip, bounds); });
+    return std::all_of(node.clips.cbegin(), node.clips.cend(), [this, &bounds](int clip) { return isClipFull(clip, bounds); });
 }
 
 bool PDFRasterDrawListBuilder::replaceBySingleElement(Node& node) const
@@ -1315,7 +1293,7 @@ bool PDFRasterDrawListBuilder::replaceBySingleElement(Node& node) const
     std::copy(clips.cbegin(), clips.cend(), child.clips.begin());
     child.bounds = child.bounds.intersected(node.bounds);
     child.isIsolated = child.isIsolated || node.isIsolated;
-    child.isCover = child.isCover && child.blendMode == BlendMode::Normal && isNodePlain;
+    child.isCover = child.isCover && child.blendMode == BlendMode::Normal && isNodePlain && clips.empty();
 
     Node element = std::move(child);
     node = std::move(element);
@@ -1540,7 +1518,7 @@ void PDFRasterDrawListBuilder::createBins()
     {
         const QRect tiles = getTiles(group.bounds);
         const qint64 tileCount = qint64(tiles.width()) * tiles.height();
-        if (group.bounds.isEmpty() || group.elementCount < MINIMUM_ELEMENTS || tileCount > 8 * qint64(group.elementCount))
+        if (group.elementCount < MINIMUM_ELEMENTS || tileCount > 8 * qint64(group.elementCount))
         {
             continue;
         }

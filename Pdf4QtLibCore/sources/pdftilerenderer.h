@@ -91,6 +91,7 @@ private:
         Region region;
         std::array<float*, PDFRasterComponents::MAXIMUM> colors = { };
         Mask painted = 0;       ///< Planes that are initialized, the others are zero
+        bool isEmpty = false;   ///< No element is in the tile
         float* alpha = nullptr;
         float* shape = nullptr;
         std::array<const float*, PDFRasterComponents::MAXIMUM> backdropColors = { };
@@ -159,11 +160,22 @@ private:
     SourcePlanes getSourcePlanes(const Buffers& buffers, const PDFRasterDrawPaint& paint, const Region& region);
     Layer getLayer(const SourcePlanes& source) const;
 
-    /// Computes the shape and the alpha of a row of a painted shape
-    /// \param shape Target, the shape
-    /// \param alpha Target, the alpha
+    /// Rows of the shape and of the alpha of an element
+    struct ShapeAlpha
+    {
+        const float* shape = nullptr;
+        const float* alpha = nullptr;
+    };
+
+    /// Computes the shape and the alpha of a row of a painted shape. The result are the rows of the targets, or the coverage.
+    /// \param shapeTarget Working row
+    /// \param alphaTarget Working row
     /// \param coverage Row of the coverage
-    void getShapeAlpha(float* shape, float* alpha, const float* coverage, const PDFRasterDrawElement& element, const SourcePlanes& source, const ObjectMasks& masks, qsizetype offset, int count) const;
+    ShapeAlpha getShapeAlpha(float* shapeTarget, float* alphaTarget, const float* coverage, const PDFRasterDrawElement& element, const SourcePlanes& source, const ObjectMasks& masks, qsizetype offset, int count) const;
+
+    /// Multiplies the row by the clips
+    /// \returns the row of the target, or the source, if nothing is clipped
+    const float* applyClips(float* target, const float* source, const ObjectMasks& masks, qsizetype offset, int count) const;
 
     /// Composites one row of an element into the group: its color is the sum of the layers
     /// \param shape Row of the shape

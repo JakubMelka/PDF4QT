@@ -46,9 +46,43 @@ PDFRasterImageSink::PDFRasterImageSink(const PDFRasterDrawList& drawList, Depth 
 {
     if (!m_image.isNull())
     {
-        m_image.fill(m_paper ? QColor::fromRgbF(qBound(0.0f, (*m_paper)[0], 1.0f), qBound(0.0f, (*m_paper)[1], 1.0f), qBound(0.0f, (*m_paper)[2], 1.0f)) : QColor(Qt::transparent));
         m_bits = m_image.bits();
         m_bytesPerLine = m_image.bytesPerLine();
+
+        // The paper is rounded as the tiles are, they are not drawn where nothing is painted
+        constexpr int COUNT = 16;
+        PDFGraphicsKernelMemory memory;
+        memory.allocate(8 * COUNT * sizeof(float));
+        std::array<float*, 4> rows = { };
+        for (size_t i = 0; i < rows.size(); ++i)
+        {
+            rows[i] = memory.takeFloats(COUNT);
+            PDFGraphicsKernelAccess::get().fill(rows[i], i < 3 ? (m_paper ? (*m_paper)[i] : 1.0f) : (m_paper ? 1.0f : 0.0f), COUNT);
+        }
+        unsigned short* pixels = memory.takeShorts(4 * COUNT);
+        packPixels(pixels, rows[0], rows[1], rows[2], rows[3], COUNT);
+        const size_t pixelSize = getPixelSize();
+        for (int y = 0; y < m_image.height(); ++y)
+        {
+            uchar* row = m_bits + y * m_bytesPerLine;
+            for (size_t x = 0; x < size_t(m_image.width()); x += COUNT)
+            {
+                std::memcpy(row + x * pixelSize, pixels, std::min(size_t(COUNT), size_t(m_image.width()) - x) * pixelSize);
+            }
+        }
+    }
+}
+
+void PDFRasterImageSink::packPixels(unsigned short* pixels, const float* red, const float* green, const float* blue, const float* alpha, int count) const
+{
+    const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
+    if (m_depth == Depth::Bits8)
+    {
+        kernel.packArgb32(reinterpret_cast<unsigned int*>(pixels), red, green, blue, alpha, count);
+    }
+    else
+    {
+        kernel.packRgba64(pixels, red, green, blue, alpha, count);
     }
 }
 
@@ -63,7 +97,7 @@ qint64 PDFRasterImageSink::getMemorySize(int tileSize) const
 
 void PDFRasterImageSink::addTile(const PDFRasterTile& tile)
 {
-    if (!m_bits)
+    if (!m_bits || tile.isEmpty)
     {
         return;
     }
@@ -128,15 +162,8 @@ void PDFRasterImageSink::addTile(const PDFRasterTile& tile)
         }
 
         const float* resultAlpha = m_paper ? one : alpha;
-        const size_t pixelSize = m_depth == Depth::Bits8 ? sizeof(QRgb) : sizeof(QRgba64);
-        if (m_depth == Depth::Bits8)
-        {
-            kernel.packArgb32(reinterpret_cast<unsigned int*>(pixels), result[0], result[1], result[2], resultAlpha, tile.rowLength);
-        }
-        else
-        {
-            kernel.packRgba64(pixels, result[0], result[1], result[2], resultAlpha, tile.rowLength);
-        }
+        const size_t pixelSize = getPixelSize();
+        packPixels(pixels, result[0], result[1], result[2], resultAlpha, tile.rowLength);
         std::memcpy(m_bits + (tile.rect.top() + y) * m_bytesPerLine + size_t(tile.rect.left()) * pixelSize, pixels, size_t(tile.rect.width()) * pixelSize);
     }
 

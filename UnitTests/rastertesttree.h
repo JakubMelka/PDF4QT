@@ -54,6 +54,7 @@ struct RasterTestTreeNode
         Stroke,         ///< The stroke of rects[0]
         FillStroke,     ///< The operator B: rects[0] filled by color and stroked by strokeColor
         Text,           ///< Every rectangle is a glyph, filled by color
+        TextStroke,     ///< The same in the text rendering mode 1
         TextFillStroke, ///< The same in the text rendering mode 2
         Group
     };
@@ -68,8 +69,18 @@ struct RasterTestTreeNode
     double fillAlpha = 1.0;
     double strokeAlpha = 1.0;
     bool isAlphaShape = false;
-    bool isOverprint = false;           ///< Both OP and op
+    bool isFillOverprint = false;
+    bool isStrokeOverprint = false;
     std::optional<QRectF> clip;
+
+    /// The soft mask RasterTestTree::getMaskValue
+    bool isMasked = false;
+
+    /// Painted by RasterTestTree::getSourceColor in place of the color (both the fill and the stroke): a color that changes with the
+    /// pixel, as those of images and shadings. Its shape and its opacity can change too.
+    bool isSource = false;
+    bool isSourceShape = false;
+    bool isSourceOpacity = false;
 
     bool isTextKnockout = true;
 
@@ -87,6 +98,9 @@ struct RasterTestTreeNode
     RasterTestTreeNode withMode(RasterBlendMode mode) const;
     RasterTestTreeNode withClip(QRectF rect) const;
     RasterTestTreeNode withSpace(RasterColorSpace::Model model) const;
+    RasterTestTreeNode withOverprint() const;
+    RasterTestTreeNode withMask() const;
+    RasterTestTreeNode withSource(bool isShape, bool isOpacity) const;
 };
 
 struct RasterTestTree
@@ -104,7 +118,8 @@ struct RasterTestTree
     /// The result of the page group at the pixel by the reference compositor
     RasterReferenceCompositor::Result getExpected(int x, int y) const;
 
-    /// Settings of the draw list with the simple conversions between the device spaces
+    /// Settings of the draw list with the simple conversions between the device spaces, and with the sources of colors and the mask of
+    /// the trees
     pdf::PDFRasterDrawListSettings createSettings() const;
 
     /// Result of a drawing: rows, pixels, the components as PDF writes them and the alpha
@@ -132,6 +147,13 @@ struct RasterTestTree
     static pdf::BlendMode getBlendMode(RasterBlendMode blendMode);
     static pdf::PDFColorSpacePointer createSpace(RasterColorSpace::Model model);
     static pdf::PDFRasterGeometryPointer createGeometry(const std::vector<QRectF>& rects);
+
+    // The source of the colors and the mask at a pixel
+
+    static double getMaskValue(int x, int y) { return ((3 * x + 5 * y) % 9) / 8.0; }
+    static double getSourceShape(int x, int y) { return ((x + 2 * y) % 5) / 4.0; }
+    static double getSourceOpacity(int x, int y) { return ((2 * x + y) % 4 + 1) / 4.0; }
+    static RasterSourceColor getSourceColor(RasterColorSpace::Model model, int x, int y);
 
     /// The area of the pixel inside of the rectangle
     static double getCoverage(const QRectF& rect, int x, int y);

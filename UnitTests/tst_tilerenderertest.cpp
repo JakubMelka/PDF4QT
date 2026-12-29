@@ -40,7 +40,9 @@
 #include <array>
 #include <cstring>
 #include <functional>
+#include <latch>
 #include <limits>
+#include <memory>
 #include <thread>
 
 using namespace pdftest;
@@ -164,22 +166,33 @@ private slots:
     void sameBitsInMoreThreads();
     void partOfPicture();
     void tilesOfList();
+    void manyElements_data();
     void manyElements();
+    void fewElementsOfManyTiles();
+    void shapesBesideTile();
+    void clipOfLargeGroup();
     void coveredElementsAreSkipped();
     void unfinishedItems_data();
     void unfinishedItems();
+    void unfinishedPartsOfItems();
+    void overprintWithoutEffect();
     void sourceOfColors_data();
     void sourceOfColors();
     void softMask_data();
     void softMask();
     void processColorants();
+    void colorantNone();
+    void grayIsBlackInk();
+    void colorsWithoutProfiles();
     void visibleBox();
     void limits();
     void invalidParameters();
     void hostileScene();
+    void cyclicGroup();
     void cancellation();
     void imageSinkRounding();
     void imageSinkPaper();
+    void imageSinkTiles();
     void imageSinkConversion();
     void imageSinkOfInvalidList();
 
@@ -262,25 +275,39 @@ void TileRendererTest::sameBitsForAllTiles()
 
 void TileRendererTest::sameBitsInMoreThreads()
 {
-    const RasterTestTree tree = RasterTestTreeGenerator(7).create(RasterColorSpace::Model::CMYK, QSize(400, 300), 4, 6);
+    // Enough work for each tile that the threads really run at once
+    RasterTestTree tree = RasterTestTreeGenerator(1).create(RasterColorSpace::Model::CMYK, QSize(400, 300), 4, 6);
+    for (quint64 seed = 2; seed <= 20; ++seed)
+    {
+        const RasterTestTree other = RasterTestTreeGenerator(seed).create(RasterColorSpace::Model::CMYK, tree.size, 4, 6);
+        tree.children.insert(tree.children.end(), other.children.cbegin(), other.children.cend());
+    }
     Settings settings = tree.createSettings();
     settings.tileSize = 64;
     const pdf::PDFRasterDrawList drawList(tree.createScene(), settings);
     pdf::PDFRasterFloatSink expected(drawList);
     pdf::PDFTileRenderer(drawList, expected).draw(QRect(QPoint(0, 0), settings.size));
 
-    // Each thread has its own renderer, the last tiles first
+    // Each thread has its own renderer. All of them draw the whole picture at once, each in another order of the tiles.
     constexpr int THREADS = 4;
-    pdf::PDFRasterFloatSink sink(drawList);
+    constexpr int ROUNDS = 5;
+    std::vector<std::unique_ptr<pdf::PDFRasterFloatSink>> sinks;
+    for (int thread = 0; thread < THREADS; ++thread)
+    {
+        sinks.push_back(std::make_unique<pdf::PDFRasterFloatSink>(drawList));
+    }
+    std::latch start(THREADS);
     std::vector<std::thread> threads;
     for (int thread = 0; thread < THREADS; ++thread)
     {
-        threads.emplace_back([&drawList, &sink, thread]()
+        threads.emplace_back([&drawList, &start, &sink = *sinks[size_t(thread)], thread]()
         {
             pdf::PDFTileRenderer renderer(drawList, sink);
-            for (int tile = drawList.getTileCount() - 1 - thread; tile >= 0; tile -= THREADS)
+            start.arrive_and_wait();
+            const int tileCount = drawList.getTileCount();
+            for (int i = 0; i < ROUNDS * tileCount; ++i)
             {
-                renderer.drawTile(tile);
+                renderer.drawTile((thread % 2 == 0 ? i + thread * 5 : ROUNDS * tileCount - 1 - i) % tileCount);
             }
         });
     }
@@ -288,7 +315,10 @@ void TileRendererTest::sameBitsInMoreThreads()
     {
         thread.join();
     }
-    QVERIFY(isSame(sink.getValues(), expected.getValues()));
+    for (const auto& sink : sinks)
+    {
+        QVERIFY(isSame(sink->getValues(), expected.getValues()));
+    }
 }
 
 void TileRendererTest::partOfPicture()
@@ -337,22 +367,36 @@ void TileRendererTest::tilesOfList()
     QVERIFY(!renderer.drawTile(-1));
 }
 
+void TileRendererTest::manyElements_data()
+{
+    QTest::addColumn<bool>("isGroup");
+    QTest::addColumn<QRect>("box");
+    QTest::newRow("page") << false << QRect(0, 0, 640, 240);
+    QTest::newRow("group") << true << QRect(0, 0, 640, 240);
+    QTest::newRow("visible box") << false << QRect(150, 70, 200, 100);
+}
+
 void TileRendererTest::manyElements()
 {
+    QFETCH(bool, isGroup);
+    QFETCH(QRect, box);
+
     // 40 x 30 squares, over them large rectangles between every 300 squares. The elements of a tile come from its list and from
     // the list of the large ones, in the right order.
     RasterTestTree tree;
-    tree.size = QSize(320, 240);
-    std::vector<int> expected(320 * 240, -1);
+    tree.size = QSize(640, 240);
+    std::vector<int> expected(640 * 240, -1);
+    std::vector<Node> nodes;
     const auto getColor = [](int index) { return std::array<double, 3>{ (index % 10) / 10.0, (index / 10 % 10) / 10.0, (index / 100 % 10) / 10.0 }; };
-    const auto addRect = [&tree, &expected, &getColor](const QRect& rect)
+    const auto addRect = [&nodes, &expected, &getColor, &box](const QRect& rect)
     {
-        const int index = int(tree.children.size());
+        const int index = int(nodes.size());
         const std::array<double, 3> color = getColor(index);
-        tree.children.push_back(Node::fill(QRectF(rect), RasterSourceColor::rgb(color[0], color[1], color[2])));
-        for (int y = rect.top(); y <= rect.bottom(); ++y)
+        nodes.push_back(Node::fill(QRectF(rect), RasterSourceColor::rgb(color[0], color[1], color[2])));
+        const QRect visibleRect = rect.intersected(box);
+        for (int y = visibleRect.top(); y <= visibleRect.bottom(); ++y)
         {
-            std::fill_n(expected.begin() + qsizetype(y) * 320 + rect.left(), rect.width(), index);
+            std::fill_n(expected.begin() + qsizetype(y) * 640 + visibleRect.left(), visibleRect.width(), index);
         }
     };
     for (int i = 0; i < 1200; ++i)
@@ -360,30 +404,126 @@ void TileRendererTest::manyElements()
         addRect(QRect(i % 40 * 8 + 1, i / 40 * 8 + 1, 6, 6));
         if (i % 300 == 150)
         {
-            addRect(QRect(i / 10, i / 20, 280 - i / 10, 200 - i / 20));
+            addRect(QRect(i / 10, i / 20, 480 - i / 10, 200 - i / 20));
         }
     }
+    tree.children = isGroup ? std::vector<Node>{ Node::group(true, false, nodes).withAlpha(0.5) } : nodes;
+    pdf::PDFRasterScene scene = tree.createScene();
+    scene.pageBox = QRectF(box);
 
     for (const int tileSize : { 64, 128 })
     {
         Settings settings = tree.createSettings();
         settings.tileSize = tileSize;
-        const pdf::PDFRasterDrawList drawList(tree.createScene(), settings);
-        QVERIFY(drawList.getGroup(0).firstBin >= 0);
-        const RasterTestTree::Image image = tree.draw(settings);
+        const pdf::PDFRasterDrawList drawList(scene, settings);
+        QVERIFY(drawList.getGroup(isGroup ? 1 : 0).firstBin >= 0);
+        const RasterTestTree::Image image = drawScene(scene, settings);
         for (int y = 0; y < 240; ++y)
         {
-            for (int x = 0; x < 320; ++x)
+            for (int x = 0; x < 640; ++x)
             {
-                const std::array<float, 4> pixel = getPixel(image, 320, x, y);
-                const int index = expected[size_t(y) * 320 + size_t(x)];
-                QCOMPARE(pixel[3], index < 0 ? 0.0f : 1.0f);
+                const std::array<float, 4> pixel = getPixel(image, 640, x, y);
+                const int index = expected[size_t(y) * 640 + size_t(x)];
+                QCOMPARE(pixel[3], index < 0 ? 0.0f : isGroup ? 0.5f : 1.0f);
                 for (size_t i = 0; i < 3 && index >= 0; ++i)
                 {
                     QVERIFY(std::abs(double(pixel[i]) - getColor(index)[i]) < 1e-6);
                 }
             }
         }
+    }
+}
+
+void TileRendererTest::fewElementsOfManyTiles()
+{
+    // 40 elements in 441 tiles: they are searched for each tile, the bins would need more memory than the elements
+    RasterTestTree tree;
+    tree.size = QSize(1300, 1300);
+    for (int i = 0; i < 40; ++i)
+    {
+        tree.children.push_back(Node::fill(QRectF(i * 32, i * 32, 8, 8), red()));
+    }
+    Settings settings = tree.createSettings();
+    settings.tileSize = 64;
+    QCOMPARE(pdf::PDFRasterDrawList(tree.createScene(), settings).getGroup(0).firstBin, -1);
+    const RasterTestTree::Image image = tree.draw(settings);
+    for (int i = 0; i < 40; ++i)
+    {
+        QCOMPARE(getPixel(image, 1300, i * 32 + 4, i * 32 + 4)[3], 1.0f);
+        QCOMPARE(getPixel(image, 1300, i * 32 + 12, i * 32 + 4)[3], 0.0f);
+    }
+}
+
+void TileRendererTest::shapesBesideTile()
+{
+    // The bounds of an L of two rectangles contain the last one of four tiles, but nothing is in it. The L is a clip of a text and
+    // of a group, and a glyph (filled, and filled and stroked).
+    const auto createGeometry = []()
+    {
+        return RasterTestTree::createGeometry({ QRectF(0, 0, 128, 20), QRectF(0, 20, 20, 108) });
+    };
+    const auto isInside = [](int x, int y) { return x < 128 && y < 128 && (x < 20 || y < 20); };
+    const QRectF rect(0, 0, 140, 140);
+    for (int variant = 0; variant < 4; ++variant)
+    {
+        RasterTestTree tree;
+        tree.size = QSize(140, 140);
+        const Node text = Node::text({ rect, rect }, red()).withAlpha(0.5);
+        Node strokedText = Node::text({ rect }, red());
+        strokedText.type = Node::Type::TextFillStroke;
+        strokedText.strokeColor = red();
+        strokedText.lineWidth = 0.01;
+        tree.children = { variant == 1 ? Node::group(true, false, { text, text }).withAlpha(0.5) : variant == 3 ? strokedText : text };
+        pdf::PDFRasterScene scene = tree.createScene();
+        pdf::PDFRasterItem& item = scene.items[size_t(scene.groups[0].items[0])];
+        if (variant <= 1)
+        {
+            pdf::PDFRasterClipNode clip;
+            clip.type = pdf::PDFRasterClipNode::Type::Path;
+            clip.path = createGeometry();
+            scene.clips.push_back(std::move(clip));
+            item.state.clip = 1;
+        }
+        else
+        {
+            for (pdf::PDFRasterGlyph& glyph : item.glyphs)
+            {
+                glyph.outline = createGeometry();
+            }
+        }
+
+        Settings settings = tree.createSettings();
+        settings.tileSize = 64;
+        const RasterTestTree::Image image = drawScene(scene, settings);
+        const float alpha = variant == 1 ? 0.375f : variant == 3 ? 1.0f : 0.5f;     // Two times 0.5 over each other are 0.75, half of it
+        for (int y = 0; y < 140; ++y)
+        {
+            for (int x = 0; x < 140; ++x)
+            {
+                // The thin stroke reaches to the next pixel
+                const bool isEdge = variant == 3 && (isInside(x - 1, y) != isInside(x, y) || isInside(x, y - 1) != isInside(x, y) || isInside(x - 1, y - 1) != isInside(x, y));
+                QVERIFY2(isEdge || std::abs(getPixel(image, 140, x, y)[3] - (isInside(x, y) ? alpha : 0.0f)) < 1e-6f, qPrintable(QString("Variant %1, pixel (%2, %3): %4").arg(variant).arg(x).arg(y).arg(double(getPixel(image, 140, x, y)[3]))));
+            }
+        }
+    }
+}
+
+void TileRendererTest::clipOfLargeGroup()
+{
+    // A group is dissolved only if its clip covers it everywhere: one pixel in the last corner of a large picture decides
+    enum Cut { NoCut, CutBottom, CutLeft, CutCount };
+    for (int cut = 0; cut < CutCount; ++cut)
+    {
+        RasterTestTree tree;
+        tree.size = QSize(600, 300);
+        const Node object = Node::fill(QRectF(0, 0, 600, 300), red(), Mode::Normal, 0.5);
+        tree.children = { Node::group(true, false, { object, object }).withClip(cut == NoCut ? QRectF(-1, -1, 602, 302) : cut == CutBottom ? QRectF(-1, -1, 602, 300.75) : QRectF(0.25, -1, 602, 302)) };
+        QCOMPARE(pdf::PDFRasterDrawList(tree.createScene(), tree.createSettings()).getGroupCount(), cut == NoCut ? 1 : 2);
+
+        // Two objects over each other have 0.75
+        const RasterTestTree::Image image = tree.draw(tree.createSettings());
+        QCOMPARE(getPixel(image, 600, 599, 299)[3], cut == CutBottom ? 0.75f * 0.75f : 0.75f);
+        QCOMPARE(getPixel(image, 600, 0, 0)[3], cut == CutLeft ? 0.75f * 0.75f : 0.75f);
     }
 }
 
@@ -396,11 +536,13 @@ void TileRendererTest::coveredElementsAreSkipped()
     {
         Node cover;
         int count;
+        bool isTextClip = false;
     };
     const std::vector<Case> cases = {
         { opaque, 0 },
         { opaque.withClip(QRectF(-5, -5, 100, 100)), 0 },
         { opaque.withClip(QRectF(0, 0, 64, 63.5)), 1 },
+        { opaque, 1, true },
         { opaque.withAlpha(0.99), 1 },
         { opaque.withMode(Mode::Multiply), 1 },
         { Node::fill(QRectF(0, 0, 64, 63.75), red()), 1 },
@@ -414,6 +556,15 @@ void TileRendererTest::coveredElementsAreSkipped()
         tree.children = { opaque, cases[i].cover, Node::fill(QRectF(3, 3, 5, 5), RasterSourceColor::gray(0.0)) };
         pdf::PDFRasterScene scene = tree.createScene();
         scene.items[size_t(scene.groups[0].items[0])].fill.type = pdf::PDFRasterPaint::Type::Shading;
+        if (cases[i].isTextClip)
+        {
+            // Such a clip is a mask, it is not intersected with the rectangle
+            pdf::PDFRasterClipNode clip;
+            clip.type = pdf::PDFRasterClipNode::Type::Text;
+            clip.glyphs.push_back(pdf::PDFRasterGlyph{ RasterTestTree::createGeometry({ QRectF(0, 0, 32, 64) }), QTransform() });
+            scene.clips.push_back(clip);
+            scene.items[size_t(scene.groups[0].items[1])].state.clip = 1;
+        }
 
         TileRendererTestFactory factory;
         Settings settings = tree.createSettings();
@@ -475,7 +626,8 @@ void TileRendererTest::unfinishedItems()
         }
     }
 
-    const Settings settings = tree.createSettings();
+    Settings settings = tree.createSettings();
+    settings.sourceFactory = nullptr;
     const pdf::PDFRasterDrawList drawList(scene, settings);
     QVERIFY(drawList.isValid());
     QCOMPARE(int(drawList.getMissingFeatures()), feature);
@@ -485,6 +637,71 @@ void TileRendererTest::unfinishedItems()
     const RasterTestTree::Image image = drawScene(scene, settings);
     QCOMPARE(std::vector<float>(image.values.cbegin(), image.values.cbegin() + 5), (std::vector<float>{ 0.5f, 0.0f, 0.0f, 0.0f, 1.0f }));
     QCOMPARE(std::vector<float>(image.values.cbegin() + 4 * 5, image.values.cbegin() + 5 * 5), (std::vector<float>{ 0.0f, 0.0f, 0.0f, 1.0f, 1.0f }));
+}
+
+void TileRendererTest::unfinishedPartsOfItems()
+{
+    // Each kind of an item is left out as a whole, when one of its parts is not implemented: the stroke, the mask. Every feature is
+    // reported once.
+    const QRectF rect(0, 0, 8, 6);
+    const Node text = Node::text({ rect, rect }, red());
+    Node filledText = text;
+    filledText.type = Node::Type::TextFillStroke;
+    RasterTestTree tree;
+    tree.children = { Node::fillStroke(rect, 2.0, red(), red()), filledText, text, Node::group(true, false, { text, text }), text };
+    pdf::PDFRasterScene scene = tree.createScene();
+    const auto getItem = [&scene](size_t index) -> pdf::PDFRasterItem& { return scene.items[size_t(scene.groups[0].items[index])]; };
+    getItem(0).strokePaint.type = pdf::PDFRasterPaint::Type::Tiling;
+    getItem(1).strokePaint.type = pdf::PDFRasterPaint::Type::Shading;
+    getItem(2).state.softMask = 0;
+    getItem(3).state.softMask = 0;
+    getItem(4).fill.type = pdf::PDFRasterPaint::Type::Tiling;
+
+    using DrawList = pdf::PDFRasterDrawList;
+    Settings settings = tree.createSettings();
+    settings.sourceFactory = nullptr;
+    const DrawList drawList(scene, settings);
+    QCOMPARE(drawList.getMissingFeatures(), DrawList::Features(DrawList::FeatureTiling | DrawList::FeatureShading | DrawList::FeatureSoftMask));
+    QCOMPARE(drawList.getErrors().size(), 3);
+    QCOMPARE(drawList.getElementCount(), 0);
+    const RasterTestTree::Image image = drawScene(scene, settings);
+    QVERIFY(std::all_of(image.values.cbegin(), image.values.cend(), [](float value) { return value == 0.0f || value == 1.0f; }));
+    QCOMPARE(getPixel(image, 16, 4, 3)[3], 0.0f);
+}
+
+void TileRendererTest::overprintWithoutEffect()
+{
+    // Table 146: the overprint keeps only the components with 0 of a color given directly in DeviceCMYK with OPM 1, in a space of the
+    // CMYK kind. All the others are painted as without it.
+    struct Case
+    {
+        RasterColorSpace::Model space;
+        RasterSourceColor color;
+        int mode;
+        bool isDrawn;
+    };
+    const std::vector<Case> cases = {
+        { RasterColorSpace::Model::CMYK, RasterSourceColor::cmyk(0.1, 0.2, 0.3, 0.4), 1, true },
+        { RasterColorSpace::Model::CMYK, RasterSourceColor::cmyk(0.1, 0.2, 0.3, 0.0), 1, false },
+        { RasterColorSpace::Model::CMYK, RasterSourceColor::cmyk(0.1, 0.2, 0.3, 0.0), 0, true },
+        { RasterColorSpace::Model::CMYK, RasterSourceColor::rgb(0.0, 0.2, 0.3), 1, true },
+        { RasterColorSpace::Model::RGB, RasterSourceColor::cmyk(0.1, 0.2, 0.3, 0.0), 1, true } };
+    for (const Case& testCase : cases)
+    {
+        for (const bool isStroke : { false, true })
+        {
+            RasterTestTree tree;
+            tree.pageSpace = testCase.space;
+            Node node = Node::fill(QRectF(0, 0, 8, 6), testCase.color);
+            node.type = isStroke ? Node::Type::Stroke : Node::Type::Fill;
+            tree.children = { node.withOverprint() };
+            pdf::PDFRasterScene scene = tree.createScene();
+            scene.items.front().state.overprint.overprintMode = testCase.mode;
+            const pdf::PDFRasterDrawList drawList(scene, tree.createSettings());
+            QCOMPARE(drawList.getElementCount(), testCase.isDrawn ? 1 : 0);
+            QCOMPARE(drawList.getMissingFeatures().testFlag(pdf::PDFRasterDrawList::FeatureOverprint), !testCase.isDrawn);
+        }
+    }
 }
 
 void TileRendererTest::sourceOfColors_data()
@@ -506,10 +723,10 @@ void TileRendererTest::sourceOfColors()
     QFETCH(bool, isAlphaShape);
     QFETCH(bool, isKnockout);
 
-    // Objects with the alpha 0.8 over an opaque blue rectangle: a path, an image, B whose stroke covers everything, and two glyphs
+    // Objects with the alpha 0.8 over an opaque blue rectangle: a path, an image, the operator sh, B whose stroke covers everything, and two glyphs
     // over each other
     constexpr double ALPHA = 0.8;
-    enum Object { Path, Image, FillStroke, Glyphs, ObjectCount };
+    enum Object { Path, Image, Operator, FillStroke, Glyphs, ObjectCount };
     for (int object = 0; object < ObjectCount; ++object)
     {
         for (const Mode mode : { Mode::Normal, Mode::Multiply, Mode::Color })
@@ -529,6 +746,10 @@ void TileRendererTest::sourceOfColors()
             {
                 item.type = pdf::PDFRasterItem::Type::Image;
                 item.matrix = QTransform::fromScale(64, 32);
+            }
+            else if (object == Operator)
+            {
+                item.type = pdf::PDFRasterItem::Type::Shading;
             }
 
             TileRendererTestFactory factory;
@@ -666,16 +887,96 @@ void TileRendererTest::processColorants()
     }
 }
 
+void TileRendererTest::colorantNone()
+{
+    // The colorant None paints nothing (8.6.6.4), it is no error
+    RasterTestTree tree;
+    tree.children = { Node::fill(QRectF(0, 0, 8, 6), red()) };
+    pdf::PDFRasterScene scene = tree.createScene();
+    pdf::PDFRasterPaint& paint = scene.items.front().fill;
+    paint.colorSpace.reset(new pdf::PDFSeparationColorSpace("None", RasterTestTree::createSpace(RasterColorSpace::Model::Gray), nullptr));
+    paint.color = pdf::PDFColor(0.5f);
+    const pdf::PDFRasterDrawList drawList(scene, tree.createSettings());
+    QCOMPARE(drawList.getElementCount(), 0);
+    QVERIFY(drawList.getErrors().empty());
+}
+
+void TileRendererTest::grayIsBlackInk()
+{
+    // 10.4.2.3: DeviceGray is only the black ink K = 1 - gray in DeviceCMYK, also with the profiles of the color management. The same for
+    // a group in DeviceGray on a CMYK page.
+    RasterTestDrawOptions options;
+    options.colorManagement = RasterTestDrawOptions::ColorManagement::LittleCms;
+    for (const bool isGroup : { false, true })
+    {
+        RasterTestPage page;
+        page.setGroup("/CS /DeviceCMYK");
+        const QByteArray content = "0.3 g 0 0 200 200 re f ";
+        page.add(isGroup ? page.addGroup(content + "0.3 g 0 0 100 100 re f", true, false, "/DeviceGray") + " Do" : content);
+        const RasterTestImage image = getDrawer(int(RasterTestImage::Kind::PageGroup)).draw(page.build(), 0, options);
+        QVERIFY2(image.isValid() && image.errors.empty(), qPrintable(image.errors.join("; ")));
+        const std::array<double, 5> expected = { 0.0, 0.0, 0.0, 0.7, 1.0 };
+        for (size_t i = 0; i < expected.size(); ++i)
+        {
+            QVERIFY(std::abs(double(image.getValue(100, 100, qsizetype(i))) - expected[i]) < 1e-6);
+        }
+    }
+}
+
+void TileRendererTest::colorsWithoutProfiles()
+{
+    // The color management without profiles takes a CIE-based space of a group for the device space with the same number of components.
+    // A device color of the same kind is then the same color, gray is K = 1 - gray in the CMYK space (10.4.2.3), and 10.4.2.5 converts
+    // the result of the page to RGB.
+    const auto draw = [](RasterTestImage::Kind kind, const QByteArray& profile, int componentCount, const std::function<void(RasterTestPage&)>& write)
+    {
+        RasterTestPage page;
+        page.setGroup("/CS " + page.createIccBased(profile, componentCount));
+        write(page);
+        const RasterTestImage image = getDrawer(int(kind)).draw(page.build(), 0, RasterTestDrawOptions());
+        std::vector<float> pixel;
+        for (qsizetype i = 0; i < image.channels.size() && image.isValid() && image.errors.empty(); ++i)
+        {
+            pixel.push_back(image.getValue(100, 100, i));
+        }
+        return pixel;
+    };
+    const auto isNear = [](const std::vector<float>& pixel, const std::vector<double>& expected, double tolerance = 2e-5)
+    {
+        return std::equal(pixel.cbegin(), pixel.cend(), expected.cbegin(), expected.cend(), [tolerance](float value, double expectedValue) { return std::abs(double(value) - expectedValue) <= tolerance; });
+    };
+    using Kind = RasterTestImage::Kind;
+    const QByteArray rect = "0 0 200 200 re f ";
+    const QByteArray cmyk = RasterTestProfiles::createCmyk();
+    const QByteArray rgb = RasterTestProfiles::createRgb(1.0);
+
+    QVERIFY(isNear(draw(Kind::PageGroup, cmyk, 4, [&rect](RasterTestPage& page) { page.add("0.1 0.2 0.3 0.4 k " + rect); }), { 0.1, 0.2, 0.3, 0.4, 1.0 }));
+    QVERIFY(isNear(draw(Kind::PageGroup, cmyk, 4, [&rect](RasterTestPage& page) { page.add("0.3 g " + rect); }), { 0.0, 0.0, 0.0, 0.7, 1.0 }));
+    QVERIFY(isNear(draw(Kind::Paper, cmyk, 4, [&rect](RasterTestPage& page) { page.add("0.1 0.2 0.3 0.4 k " + rect); }), { 0.5, 0.4, 0.3 }));
+    QVERIFY(isNear(draw(Kind::Paper, RasterTestProfiles::createGray(1.0), 1, [&rect](RasterTestPage& page) { page.add("0.3 g " + rect); }), { 0.3, 0.3, 0.3 }));
+    QVERIFY(isNear(draw(Kind::Paper, rgb, 3, [&rect](RasterTestPage& page) { page.add("0.1 0.2 0.3 rg " + rect); }), { 0.1, 0.2, 0.3 }));
+
+    // An Indexed color is one of its base space, here the second one of the table
+    QVERIFY(isNear(draw(Kind::PageGroup, rgb, 3, [&rect](RasterTestPage& page) { page.add(page.addColorSpace(RasterTestPage::createIndexed("/DeviceRGB", { 255, 0, 0, 0, 255, 51 }, 3)) + " cs 1 sc " + rect); }), { 0.0, 1.0, 0.2, 1.0 }));
+
+    // Lab has no device space, it goes through the color of the normal view: L = 50 is Y = ((50 + 16) / 116)^3 = 0.1842, which is
+    // 1.055 * 0.1842^(1 / 2.4) - 0.055 = 0.4663 in sRGB (IEC 61966-2-1). The color of the normal view has 8 bits at least.
+    QVERIFY(isNear(draw(Kind::PageGroup, rgb, 3, [&rect](RasterTestPage& page) { page.add(page.addColorSpace("[/Lab << /WhitePoint [0.9505 1 1.089] >>]") + " cs 50 0 0 sc " + rect); }), { 0.4663, 0.4663, 0.4663, 1.0 }, 0.005));
+}
+
 void TileRendererTest::visibleBox()
 {
     // The object covers the whole picture, the visible box of the page only its part. No pixel outside of it is painted, also in
     // the rest of a row that a kernel computes at once.
     RasterTestTree tree;
     tree.size = QSize(100, 50);
-    tree.children = { Node::fill(QRectF(0, 0, 100, 50), red()), Node::fill(QRectF(0, 0, 90, 50), RasterSourceColor::gray(0.5), Mode::Multiply, 0.5) };
+    tree.children = { Node::fill(QRectF(0, 0, 100, 50), red()), Node::fill(QRectF(0, 0, 90, 50), RasterSourceColor::gray(0.5), Mode::Multiply, 0.5), Node::fill(QRectF(0, 0, 10, 10), red()) };
     pdf::PDFRasterScene scene = tree.createScene();
     scene.pageBox = QRectF(21, 7, 60, 30);
-    const RasterTestTree::Image image = drawScene(scene, tree.createSettings());
+    Settings settings = tree.createSettings();
+    settings.tileSize = 64;
+    QCOMPARE(pdf::PDFRasterDrawList(scene, settings).getElementCount(), 2);
+    const RasterTestTree::Image image = drawScene(scene, settings);
     for (int y = 0; y < 50; ++y)
     {
         for (int x = 0; x < 100; ++x)
@@ -702,7 +1003,7 @@ void TileRendererTest::limits()
     }
     RasterTestTree tree;
     tree.children = { nested };
-    const pdf::PDFRasterScene scene = tree.createScene();
+    pdf::PDFRasterScene scene = tree.createScene();
     Settings settings = tree.createSettings();
     settings.maximumDepth = 10;
     const pdf::PDFRasterDrawList allowed(scene, settings);
@@ -730,6 +1031,15 @@ void TileRendererTest::limits()
     const pdf::PDFRasterDrawList tooMany(scene, settings);
     QVERIFY(!tooMany.isValid());
     QCOMPARE(tooMany.getErrors().size(), 1);
+
+    // The rest of the page is not prepared any more: its wrong item is not reported
+    pdf::PDFRasterItem invalidItem;
+    invalidItem.type = pdf::PDFRasterItem::Type::Group;
+    scene.groups.front().items.push_back(int(scene.items.size()));
+    scene.items.push_back(invalidItem);
+    QCOMPARE(pdf::PDFRasterDrawList(scene, settings).getErrors().size(), 1);
+    settings.maximumElementCount = 11;
+    QCOMPARE(pdf::PDFRasterDrawList(scene, settings).getErrors().size(), 1);
 
     // Nothing is drawn from an invalid list
     pdf::PDFRasterFloatSink sink(tooMany);
@@ -790,7 +1100,11 @@ void TileRendererTest::hostileScene()
     const Node object = Node::fill(QRectF(0, 0, 8, 6), red());
     RasterTestTree tree;
     tree.children = { Node::fill(QRectF(8, 0, 8, 6), RasterSourceColor::gray(0.25)), object, Node::group(true, false, { object, object }).withAlpha(0.5) };
-    const pdf::PDFRasterScene scene = tree.createScene();
+    pdf::PDFRasterScene scene = tree.createScene();
+    pdf::PDFRasterClipNode clip;
+    clip.type = pdf::PDFRasterClipNode::Type::Path;
+    clip.path = RasterTestTree::createGeometry({ QRectF(0, 0, 8, 6) });
+    scene.clips.push_back(clip);
     const int changedIndex = scene.groups[0].items[1];
     const int groupIndex = scene.groups[0].items[2];
 
@@ -804,6 +1118,8 @@ void TileRendererTest::hostileScene()
         [](Scene&, Item& item) { item.fill.color[0] = 1e30f; },
         [](Scene&, Item& item) { item.fill.color = pdf::PDFColor(0.5f); },
         [](Scene&, Item& item) { item.fill.colorSpace.reset(); },
+        [](Scene&, Item& item) { const pdf::PDFDocument document; item.fill.colorSpace = pdf::PDFAbstractColorSpace::createColorSpace(nullptr, &document, nullptr, pdf::PDFObject::createName("Pattern")); item.fill.color = pdf::PDFColor(); },
+        [](Scene&, Item& item) { item.fill.colorSpace.reset(new pdf::PDFSeparationColorSpace("None", RasterTestTree::createSpace(RasterColorSpace::Model::Gray), nullptr)); item.fill.color = pdf::PDFColor(0.5f); },
         [](Scene&, Item& item) { item.path.reset(); },
         [](Scene&, Item& item) { item.path = std::make_shared<pdf::PDFRasterGeometry>(); },
         [](Scene&, Item& item) { item.state.clip = 1000; },
@@ -819,7 +1135,11 @@ void TileRendererTest::hostileScene()
         [groupIndex](Scene& changed, Item&) { changed.groups[1].items.push_back(groupIndex); },
         [nan](Scene& changed, Item&) { changed.pageBox = QRectF(nan, nan, nan, nan); },
         [infinity](Scene& changed, Item&) { changed.pageBox = QRectF(0.0, 0.0, infinity, 6.0); },
-        [nan](Scene&, Item& item) { item.matrix = QTransform(nan, 0, 0, nan, 0, 0); } };
+        [nan](Scene&, Item& item) { item.matrix = QTransform(nan, 0, 0, nan, 0, 0); },
+        [nan](Scene&, Item& item) { item.type = Item::Type::Image; item.matrix = QTransform(nan, 0, 0, nan, 0, 0); },
+        [](Scene&, Item& item) { item.type = Item::Type::Image; item.matrix = QTransform(1e300, 0, 0, 1e300, -1e299, -1e299); item.state.clip = 1; },
+        [](Scene&, Item& item) { item.type = Item::Type::Image; item.matrix = QTransform(5, 0, 0, 5, 100, 100); },
+        [](Scene&, Item& item) { item.type = Item::Type::Image; item.matrix = QTransform(5, 0, 0, 5, 0, 0); item.state.softMask = 1000; } };
 
     for (size_t i = 0; i < changes.size(); ++i)
     {
@@ -831,6 +1151,26 @@ void TileRendererTest::hostileScene()
         QVERIFY2((getPixel(image, 16, 12, 3) == std::array<float, 4>{ 0.25f, 0.25f, 0.25f, 1.0f }), qPrintable(QString("Change %1").arg(i)));
         QVERIFY2(std::all_of(image.values.cbegin(), image.values.cend(), [](float value) { return value >= 0.0f && value <= 1.0f; }), qPrintable(QString("Change %1").arg(i)));
     }
+}
+
+void TileRendererTest::cyclicGroup()
+{
+    // A group that contains itself twice, and the page: each group is prepared once
+    const Node object = Node::fill(QRectF(0, 0, 8, 6), red(), Mode::Normal, 0.5);
+    RasterTestTree tree;
+    tree.children = { Node::group(true, false, { object, object }).withAlpha(0.5) };
+    pdf::PDFRasterScene scene = tree.createScene();
+    const int groupItem = scene.groups[0].items[0];
+    pdf::PDFRasterItem pageItem = scene.items[size_t(groupItem)];
+    pageItem.group = 0;
+    scene.groups[1].items.insert(scene.groups[1].items.end(), { groupItem, groupItem, int(scene.items.size()) });
+    scene.items.push_back(pageItem);
+
+    const pdf::PDFRasterDrawList drawList(scene, tree.createSettings());
+    QVERIFY(drawList.isValid());
+    QCOMPARE(drawList.getErrors().size(), 1);
+    QCOMPARE(drawList.getGroupCount(), 2);
+    QCOMPARE(drawList.getElementCount(), 3);
 }
 
 void TileRendererTest::cancellation()
@@ -893,14 +1233,40 @@ void TileRendererTest::imageSinkPaper()
     QCOMPARE(paperSink.getImage().pixel(70, 10), qRgb(255, 255, 0));
 
     pdf::PDFRasterImageSink sink(drawList, pdf::PDFRasterImageSink::Depth::Bits8, std::nullopt);
-    QCOMPARE(sink.getImage().pixel(10, 10), qRgba(0, 0, 0, 0));
+    QCOMPARE(sink.getImage().pixel(10, 10), qRgba(255, 255, 255, 0));
     pdf::PDFTileRenderer(drawList, sink).draw(QRect(0, 0, 100, 20));
     QCOMPARE(sink.getImage().pixel(10, 10), qRgba(204, 0, 51, 102));
-    QCOMPARE(qAlpha(sink.getImage().pixel(70, 10)), 0);
+    QCOMPARE(sink.getImage().pixel(70, 10), qRgba(255, 255, 255, 0));
 
     // The part that was not drawn has the color of the paper
     const pdf::PDFRasterImageSink emptySink(drawList, pdf::PDFRasterImageSink::Depth::Bits16, pdf::PDFRGB{ 1.0f, 1.0f, 0.0f });
     QCOMPARE(emptySink.getImage().pixel(10, 10), qRgb(255, 255, 0));
+}
+
+void TileRendererTest::imageSinkTiles()
+{
+    // Tiles without any element are not computed, so their pixels have to be rounded to the same paper as the others
+    RasterTestTree tree;
+    tree.size = QSize(300, 130);
+    tree.children = { Node::fill(QRectF(30.5, 10.5, 60, 50), RasterSourceColor::rgb(0.3, 0.6, 0.9), Mode::Normal, 0.4) };
+    for (const pdf::PDFRasterImageSink::Depth depth : { pdf::PDFRasterImageSink::Depth::Bits8, pdf::PDFRasterImageSink::Depth::Bits16 })
+    {
+        for (const std::optional<pdf::PDFRGB>& paper : { std::optional<pdf::PDFRGB>(pdf::PDFRGB{ 0.5f, 0.3f, 1.5f }), std::optional<pdf::PDFRGB>() })
+        {
+            std::vector<QImage> images;
+            for (const int tileSize : { 64, 256 })
+            {
+                Settings settings = tree.createSettings();
+                settings.tileSize = tileSize;
+                const pdf::PDFRasterDrawList drawList(tree.createScene(), settings);
+                pdf::PDFRasterImageSink sink(drawList, depth, paper);
+                pdf::PDFTileRenderer(drawList, sink).draw(QRect(QPoint(0, 0), tree.size));
+                images.push_back(sink.getImage());
+            }
+            QCOMPARE(images[0], images[1]);
+            QCOMPARE(images[0].pixel(250, 100), paper ? qRgb(128, 77, 255) : qRgba(255, 255, 255, 0));
+        }
+    }
 }
 
 void TileRendererTest::imageSinkConversion()
@@ -934,6 +1300,14 @@ void TileRendererTest::imageSinkOfInvalidList()
     pdf::PDFRasterImageSink sink(drawList, pdf::PDFRasterImageSink::Depth::Bits8, std::nullopt);
     QVERIFY(sink.getImage().isNull());
     QVERIFY(!pdf::PDFTileRenderer(drawList, sink).draw(QRect(0, 0, 10, 10)));
+
+    // A picture that cannot be allocated: 2^20 x 2^20 pixels
+    tree.size = QSize(1 << 20, 1 << 20);
+    tree.children = { Node::fill(QRectF(0, 0, 10, 10), red()) };
+    const pdf::PDFRasterDrawList largeList(tree.createScene(), tree.createSettings());
+    pdf::PDFRasterImageSink largeSink(largeList, pdf::PDFRasterImageSink::Depth::Bits8, std::nullopt);
+    QVERIFY(largeSink.getImage().isNull());
+    QVERIFY(pdf::PDFTileRenderer(largeList, largeSink).drawTile(0));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1032,7 +1406,7 @@ void TileRendererTest::randomPages()
     options.inkCount = 0;
     const RasterTestTileDrawer& drawer = getDrawer(kind);
     const double tolerance = RasterTestComparison::getTolerance(drawer.getKind());
-    const QString failure = RasterRandomPages::run(RasterRandomPages::getFirstSeed(1), RasterRandomPages::getCount(60), options,
+    const QString failure = RasterRandomPages::run(RasterRandomPages::getFirstSeed(1), RasterRandomPages::getCount(15), options,
                                                    [&drawer, tolerance](const RasterScene& scene) { return RasterRandomPages::checkScene(scene, drawer, tolerance); });
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
 }

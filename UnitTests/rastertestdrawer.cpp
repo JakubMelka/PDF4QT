@@ -22,6 +22,7 @@
 
 #include "rastertestdrawer.h"
 
+#include "pdfcatalog.h"
 #include "pdfcms.h"
 #include "pdfconstants.h"
 #include "pdfdocument.h"
@@ -52,7 +53,11 @@ RasterTestTileDrawer::Page RasterTestTileDrawer::createPage(const pdf::PDFDocume
     pdf::PDFRasterDrawListSettings settings;
     settings.size = options.size;
     settings.toDevice = pdf::PDFRenderer::createPagePointToDevicePointMatrix(page, QRectF(QPointF(0, 0), QSizeF(options.size)));
-    settings.cms = createColorManagement(document, options.colorManagement);
+
+    // The color management reads the profiles of the system, which takes long. It depends on the document only by its output intents.
+    static const pdf::PDFCMSPointer cms = createColorManagement(pdf::PDFDocument(), RasterTestDrawOptions::ColorManagement::LittleCms);
+    const bool isShared = options.colorManagement == RasterTestDrawOptions::ColorManagement::LittleCms && document.getCatalog()->getOutputIntents().empty();
+    settings.cms = isShared ? cms : createColorManagement(document, options.colorManagement);
     settings.shortcuts = m_shortcuts;
 
     static const char* const DEVICE_NAMES[] = { "DeviceGray", "DeviceRGB", "DeviceCMYK" };
