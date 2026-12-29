@@ -159,6 +159,7 @@ private:
         int height = 1;                         ///< Largest number of the groups inside of each other, with this one
         PDFRasterItem item;                     ///< Group, Glyph: item, which paints the group into the parent
         std::vector<PDFRasterGlyph> clipGlyphs; ///< Text: the clip at the end of the text object, from the outline to the page
+        bool isClipInvalid = false;             ///< Text: the place of a glyph of the clip is not known (it is not finite)
         bool isEnded = false;                   ///< Text: the operator ET has been inside of a deeper level
         bool isDiscarded = false;               ///< The level is too deep, nothing is recorded
     };
