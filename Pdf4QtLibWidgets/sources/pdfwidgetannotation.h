@@ -790,7 +790,15 @@ private:
         QPixmap dragPixmap;
         QPoint dragHotSpot;
         bool isTextBoxOnly = false;     ///< Only the text box of a free text annotation is dragged (the tip of its callout line stays)
+        bool isLive = false;            ///< Moved over its page with a live preview, the drag and drop starts beside of the page
+        QPointF liveDelta;              ///< Movement of the preview (page coordinates)
     };
+
+    /// The preview of the moved annotations follows the cursor; returns false, when the cursor is not over the page
+    bool updateLiveMove(const QPoint& position, Qt::KeyboardModifiers modifiers);
+    void finishLiveMove(const QPoint& position, Qt::KeyboardModifiers modifiers);
+    void cancelLiveMove();
+    void drawLiveMove(QPainter* painter, PDFInteger pageIndex, const QTransform& pageToDevice) const;
 
     void updateFromMouseEvent(QMouseEvent* event);
 
@@ -895,7 +903,7 @@ private:
 
     /// Draws the annotation, as it will look like after the transformation
     /// \param isDrawnDirectly The annotation is not drawn by its appearance stream (it is an annotation of a preview, its appearance stream is not in the document)
-    void drawAnnotationPreview(QPainter* painter, const PageAnnotation& annotation, PDFInteger pageIndex, const QTransform& annotationToDevice, bool isDrawnDirectly = false) const;
+    void drawAnnotationPreview(QPainter* painter, const PageAnnotation& annotation, PDFInteger pageIndex, const QTransform& annotationToDevice, bool isDrawnDirectly = false, qreal opacity = 0.5) const;
 
     /// Draws the annotation of the preview of the interaction (see updateInteractionPreview). Returns false, if there is none.
     bool drawInteractionPreview(QPainter* painter, PDFObjectReference annotation, PDFInteger pageIndex, const QTransform& annotationToDevice) const;
