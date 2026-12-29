@@ -816,6 +816,32 @@ public:
         return QPointF(matrix.m11() * point.x() + matrix.m21() * point.y(), matrix.m12() * point.x() + matrix.m22() * point.y());
     }
 
+    /// The usual vectors do not need the slow function, which does not overflow
+    static double getLength(const QPointF& vector)
+    {
+        const double length = std::sqrt(vector.x() * vector.x() + vector.y() * vector.y());
+        return length > 1e-100 && length < 1e100 ? length : std::hypot(vector.x(), vector.y());
+    }
+
+    static QPointF getCurvePoint(const std::array<QPointF, 4>& points, double t)
+    {
+        const double s = 1.0 - t;
+        return points[0] * (s * s * s) + points[1] * (3.0 * s * s * t) + points[2] * (3.0 * s * t * t) + points[3] * (t * t * t);
+    }
+
+    /// Halves of a curve
+    static std::pair<std::array<QPointF, 4>, std::array<QPointF, 4>> divide(const std::array<QPointF, 4>& points)
+    {
+        // The halves before the sums, the largest numbers would overflow
+        const QPointF p01 = points[0] * 0.5 + points[1] * 0.5;
+        const QPointF p12 = points[1] * 0.5 + points[2] * 0.5;
+        const QPointF p23 = points[2] * 0.5 + points[3] * 0.5;
+        const QPointF p012 = p01 * 0.5 + p12 * 0.5;
+        const QPointF p123 = p12 * 0.5 + p23 * 0.5;
+        const QPointF center = p012 * 0.5 + p123 * 0.5;
+        return { { points[0], p01, p012, center }, { center, p123, p23, points[3] } };
+    }
+
 private:
     /// Largest number of the parts of a curve, which is divided evenly without looking at the page
     static constexpr double MAXIMUM_EVEN_PARTS = 16.0;
@@ -868,7 +894,7 @@ void PDFRasterFillFlattener::addCurve(const std::array<QPointF, 4>& points, int 
     // control points. The points divided evenly in the parameter make it n * n times smaller.
     const QPointF first = points[0] - 2.0 * points[1] + points[2];
     const QPointF second = points[1] - 2.0 * points[2] + points[3];
-    const double difference = std::max(std::hypot(first.x(), first.y()), std::hypot(second.x(), second.y()));
+    const double difference = std::max(getLength(first), getLength(second));
     const double partCount = m_limit.isLast ? 1.0 : std::ceil(std::sqrt(0.75 * difference / m_limit.tolerance));
 
     if (partCount <= MAXIMUM_EVEN_PARTS || (!m_page && partCount <= double(m_limit.maximumCount)))
@@ -876,9 +902,7 @@ void PDFRasterFillFlattener::addCurve(const std::array<QPointF, 4>& points, int 
         const int count = std::max(int(partCount), 1);
         for (int i = 1; i < count; ++i)
         {
-            const double t = double(i) / count;
-            const double s = 1.0 - t;
-            addPoint(points[0] * (s * s * s) + points[1] * (3.0 * s * s * t) + points[2] * (3.0 * s * t * t) + points[3] * (t * t * t));
+            addPoint(getCurvePoint(points, double(i) / count));
         }
         addPoint(points[3]);
         return;
@@ -898,15 +922,9 @@ void PDFRasterFillFlattener::addCurve(const std::array<QPointF, 4>& points, int 
         return;
     }
 
-    // The halves before the sums, the largest numbers would overflow
-    const QPointF p01 = points[0] * 0.5 + points[1] * 0.5;
-    const QPointF p12 = points[1] * 0.5 + points[2] * 0.5;
-    const QPointF p23 = points[2] * 0.5 + points[3] * 0.5;
-    const QPointF p012 = p01 * 0.5 + p12 * 0.5;
-    const QPointF p123 = p12 * 0.5 + p23 * 0.5;
-    const QPointF center = p012 * 0.5 + p123 * 0.5;
-    addCurve({ points[0], p01, p012, center }, depth + 1);
-    addCurve({ center, p123, p23, points[3] }, depth + 1);
+    const auto [firstHalf, secondHalf] = divide(points);
+    addCurve(firstHalf, depth + 1);
+    addCurve(secondHalf, depth + 1);
 }
 
 /// Creates the outline of a line by polygons, whose union (nonzero rule) is the stroke: the area of each segment, the joins and the caps. No
@@ -1011,7 +1029,7 @@ void PDFRasterStroker::addSubpath(const std::vector<QPointF>& points, bool isClo
         segment.start = m_segments.empty() ? points.front() : m_segments.back().end;
         segment.end = points[i];
         const QPointF difference = segment.end - segment.start;
-        segment.length = std::hypot(difference.x(), difference.y());
+        segment.length = PDFRasterFillFlattener::getLength(difference);
         if (segment.length > 0.0)
         {
             segment.direction = QPointF(difference.x() / segment.length, difference.y() / segment.length);
@@ -1203,9 +1221,13 @@ public:
 private:
     static constexpr int MAXIMUM_DEPTH = 40;
     static constexpr int MAXIMUM_DASHED_DEPTH = 12;
+    static constexpr double MAXIMUM_EVEN_PARTS = 64.0;
 
     void addCurve(const std::array<QPointF, 4>& points, int depth);
-    bool isFlat(const std::array<QPointF, 4>& points) const;
+
+    /// Number of parts, to which the curve can be divided evenly in its parameter; infinity, if it has to be halved first
+    double getPartCount(const std::array<QPointF, 4>& points) const;
+
     bool isOutside(const std::array<QPointF, 4>& points) const;
 
     const QTransform& m_matrix;
@@ -1254,62 +1276,75 @@ bool PDFRasterLineFlattener::isOutside(const std::array<QPointF, 4>& points) con
     return maximumX < m_visibleArea->left() || minimumX > m_visibleArea->right() || maximumY < m_visibleArea->top() || minimumY > m_visibleArea->bottom();
 }
 
-bool PDFRasterLineFlattener::isFlat(const std::array<QPointF, 4>& points) const
+double PDFRasterLineFlattener::getPartCount(const std::array<QPointF, 4>& points) const
 {
     // Distance of the curve from its chord, see PDFRasterFillFlattener
-    const QPointF first = PDFRasterFillFlattener::mapLinear(m_matrix, points[0] - 2.0 * points[1] + points[2]);
-    const QPointF second = PDFRasterFillFlattener::mapLinear(m_matrix, points[1] - 2.0 * points[2] + points[3]);
-    const double difference = std::max(std::hypot(first.x(), first.y()), std::hypot(second.x(), second.y()));
-    if (!(0.75 * difference <= m_limit.tolerance))
+    const double first = PDFRasterFillFlattener::getLength(PDFRasterFillFlattener::mapLinear(m_matrix, points[0] - 2.0 * points[1] + points[2]));
+    const double second = PDFRasterFillFlattener::getLength(PDFRasterFillFlattener::mapLinear(m_matrix, points[1] - 2.0 * points[2] + points[3]));
+    const double partCount = std::ceil(std::sqrt(0.75 * std::max(first, second) / m_limit.tolerance));
+    if (!(partCount <= MAXIMUM_EVEN_PARTS))
     {
-        return false;
+        return std::numeric_limits<double>::infinity();
     }
 
     // Change of the direction. The legs of the control polygon under a small part of the tolerance have no direction (a cusp).
     const double minimumLength = 0.01 * m_limit.tolerance;
     QPointF previous;
-    double previousLength = 0.0;
     double tangent = 0.0;
+    bool hasPrevious = false;
     for (size_t i = 1; i < points.size(); ++i)
     {
         const QPointF leg = PDFRasterFillFlattener::mapLinear(m_matrix, points[i] - points[i - 1]);
-        const double length = std::hypot(leg.x(), leg.y());
-        if (length <= minimumLength)
+        if (PDFRasterFillFlattener::getLength(leg) <= minimumLength)
         {
             continue;
         }
-        if (previousLength > 0.0)
+        if (hasPrevious)
         {
             const double cosine = QPointF::dotProduct(previous, leg);
             if (!(cosine > 0.0))
             {
-                return false;
+                return std::numeric_limits<double>::infinity();
             }
             tangent += std::abs(previous.x() * leg.y() - previous.y() * leg.x()) / cosine;
         }
         previous = leg;
-        previousLength = length;
+        hasPrevious = true;
     }
-    return tangent <= m_maximumTangent;
+    if (tangent <= m_maximumTangent)
+    {
+        return partCount;
+    }
+
+    // The direction does not change evenly, but in a short piece of a curve nearly so
+    constexpr double MAXIMUM_EVEN_TANGENT = 0.6;
+    const double turnCount = std::ceil(1.5 * tangent / m_maximumTangent);
+    return tangent <= MAXIMUM_EVEN_TANGENT && turnCount <= MAXIMUM_EVEN_PARTS ? std::max(partCount, turnCount) : std::numeric_limits<double>::infinity();
 }
 
 void PDFRasterLineFlattener::addCurve(const std::array<QPointF, 4>& points, int depth)
 {
     const int maximumDepth = m_visibleArea ? MAXIMUM_DEPTH : MAXIMUM_DASHED_DEPTH;
-    if (m_limit.isLast || depth >= maximumDepth || isOverflow() || isFlat(points) || isOutside(points))
+    const double partCount = m_limit.isLast ? 1.0 : getPartCount(points);
+    if (partCount <= 1.0 || depth >= maximumDepth || isOverflow() || isOutside(points))
     {
         m_path->lineTo(points[3]);
         return;
     }
+    if (partCount <= MAXIMUM_EVEN_PARTS)
+    {
+        const int count = int(partCount);
+        for (int i = 1; i < count; ++i)
+        {
+            m_path->lineTo(PDFRasterFillFlattener::getCurvePoint(points, double(i) / count));
+        }
+        m_path->lineTo(points[3]);
+        return;
+    }
 
-    const QPointF p01 = points[0] * 0.5 + points[1] * 0.5;
-    const QPointF p12 = points[1] * 0.5 + points[2] * 0.5;
-    const QPointF p23 = points[2] * 0.5 + points[3] * 0.5;
-    const QPointF p012 = p01 * 0.5 + p12 * 0.5;
-    const QPointF p123 = p12 * 0.5 + p23 * 0.5;
-    const QPointF center = p012 * 0.5 + p123 * 0.5;
-    addCurve({ points[0], p01, p012, center }, depth + 1);
-    addCurve({ center, p123, p23, points[3] }, depth + 1);
+    const auto [first, second] = PDFRasterFillFlattener::divide(points);
+    addCurve(first, depth + 1);
+    addCurve(second, depth + 1);
 }
 
 struct PDFRasterOutlineCache::Data
