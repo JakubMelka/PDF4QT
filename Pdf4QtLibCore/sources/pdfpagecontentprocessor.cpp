@@ -625,6 +625,25 @@ void PDFPageContentProcessor::performFinishPathPainting()
 
 }
 
+bool PDFPageContentProcessor::performGlyphPainting(const PDFGlyphOutline& outline, const QTransform& matrix, bool fill, bool stroke, bool clip)
+{
+    Q_UNUSED(outline);
+    Q_UNUSED(matrix);
+    Q_UNUSED(fill);
+    Q_UNUSED(stroke);
+    Q_UNUSED(clip);
+
+    return false;
+}
+
+bool PDFPageContentProcessor::performShadingPainting(const std::shared_ptr<PDFPattern>& pattern, PDFObjectReference reference)
+{
+    Q_UNUSED(pattern);
+    Q_UNUSED(reference);
+
+    return false;
+}
+
 void PDFPageContentProcessor::performBeginFillAndStroke(bool text)
 {
     Q_UNUSED(text);
@@ -823,6 +842,18 @@ bool PDFPageContentProcessor::isNoneColorSpace(const PDFAbstractColorSpace* colo
 bool PDFPageContentProcessor::isContentSuppressed() const
 {
     return m_graphicState.isTransformationMatrixSingular() || std::any_of(m_markedContentStack.cbegin(), m_markedContentStack.cend(), [](const MarkedContentState& state) { return state.contentSuppressed; });
+}
+
+bool PDFPageContentProcessor::isTransparencyGroup(const PDFObject& object) const
+{
+    const PDFDictionary* transparencyDictionary = m_document->getDictionaryFromObject(object);
+    if (!transparencyDictionary)
+    {
+        return false;
+    }
+
+    const PDFObject& subtypeObject = m_document->getObject(transparencyDictionary->get("S"));
+    return subtypeObject.isNull() || (subtypeObject.isName() && subtypeObject.getString() == "Transparency");
 }
 
 PDFPageContentProcessor::PDFTransparencyGroup PDFPageContentProcessor::parseTransparencyGroup(const PDFObject& object)
@@ -1363,12 +1394,7 @@ void PDFPageContentProcessor::processBoundedForm(const QTransform& matrix,
     PDFTemporaryValueChange structuralParentChangeGuard(&m_structuralParentKey, formStructuralParent);
 
     std::unique_ptr<PDFTransparencyGroupGuard> guard2;
-    const PDFDictionary* transparencyDictionary = m_document->getDictionaryFromObject(transparencyGroup);
-    const PDFObject& groupSubtypeObject = transparencyDictionary ? m_document->getObject(transparencyDictionary->get("S")) : transparencyGroup;
-
-    // ISO 32000-2, 11.6.6: a group of another subtype than Transparency is no group for the transparency. A
-    // group without the subtype is tolerated.
-    if (transparencyDictionary && (groupSubtypeObject.isNull() || (groupSubtypeObject.isName() && groupSubtypeObject.getString() == "Transparency")))
+    if (isTransparencyGroup(transparencyGroup))
     {
         PDFTransparencyGroup group = parseTransparencyGroup(transparencyGroup);
         if (!group.isolated)
@@ -1427,6 +1453,13 @@ void PDFPageContentProcessor::processPathPainting(const QPainterPath& path, bool
     if ((!stroke && !fill) || path.isEmpty())
     {
         // No operation requested - either path is empty, or neither stroking or filling
+        return;
+    }
+
+    if (isPatternPaintedByDescendant())
+    {
+        performPathPainting(path, stroke, fill, text, fillRule);
+        performFinishPathPainting();
         return;
     }
 
@@ -1693,17 +1726,10 @@ void PDFPageContentProcessor::processTillingPatternPainting(const PDFTilingPatte
     }
 
     const PDFObjectReference reference = stroke ? m_graphicState.getStrokePatternReference() : m_graphicState.getFillPatternReference();
-    if (reference.isValid() && std::find(m_tilingPatternStack.cbegin(), m_tilingPatternStack.cend(), reference) != m_tilingPatternStack.cend())
+    if (!beginTilingPattern(reference))
     {
-        reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Tiling pattern draws itself, it was not painted again."));
         return;
     }
-    if (m_tilingPatternStack.size() >= MAXIMUM_TILING_PATTERN_NESTING)
-    {
-        reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Tiling patterns are nested too deeply, the innermost pattern was not painted."));
-        return;
-    }
-    m_tilingPatternStack.push_back(reference);
     auto patternStackGuard = qScopeGuard([this]() { m_tilingPatternStack.pop_back(); });
 
     // ISO 32000-2, 11.6.7: all cells are one group, which is painted with the parameters of the object
@@ -1754,55 +1780,10 @@ void PDFPageContentProcessor::processTillingPatternPainting(const PDFTilingPatte
     const QRectF visibleArea = getVisibleArea();
     const std::optional<QRectF> clippingArea = m_graphicState.getClippingArea();
 
-    // ISO 32000-2, 8.7.3.1: a cell starts with the graphic state of the beginning of the parent content of the
-    // pattern, only its matrix is another one. The parameters of the transparency have their initial
-    // values (11.6.7), those of the painted object belong to the pattern as a whole.
-    const RenderingIntent renderingIntent = m_graphicState.getRenderingIntent();
-    m_graphicState.setState(m_contentInitialState);
-    m_graphicState.setClippingArea(clippingArea);
-    m_graphicState.setTransformationMatrixSingular(false);
-    m_graphicState.setCurrentTransformationMatrix(matrix);
-    m_graphicState.setBlendMode(BlendMode::Normal);
-    m_graphicState.setAlphaFilling(1.0);
-    m_graphicState.setAlphaStroking(1.0);
-    m_graphicState.setAlphaIsShape(false);
-    m_graphicState.setSoftMask(nullptr);
-
-    int uncoloredTilingPatternFlag = 0;
-
-    // Initialize colors for uncolored color space pattern
-    if (tilingPattern->getPaintingType() == PDFTilingPattern::PaintType::Uncolored)
-    {
-        if (!uncoloredPatternColorSpace)
-        {
-            throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Uncolored tiling pattern has not underlying color space."));
-        }
-
-        uncoloredTilingPatternFlag = 1;
-
-        m_graphicState.setStrokeColorSpace(uncoloredPatternColorSpace);
-        m_graphicState.setFillColorSpace(uncoloredPatternColorSpace);
-
-        // The color belongs to the painted object
-        QColor color = uncoloredPatternColorSpace->getCheckedColor(uncoloredPatternColor, m_CMS, renderingIntent, this);
-        m_graphicState.setStrokeColor(color, uncoloredPatternColor);
-        m_graphicState.setFillColor(color, uncoloredPatternColor);
-    }
-    else
-    {
-        // Jakub Melka: According the specification, we set default color space and default color
-        m_graphicState.setStrokeColorSpace(m_deviceGrayColorSpace);
-        m_graphicState.setFillColorSpace(m_deviceGrayColorSpace);
-
-        QColor color = m_deviceGrayColorSpace->getDefaultColor(m_CMS, m_graphicState.getRenderingIntent(), this);
-        m_graphicState.setStrokeColor(color, m_deviceGrayColorSpace->getDefaultColorOriginal());
-        m_graphicState.setFillColor(color, m_deviceGrayColorSpace->getDefaultColorOriginal());
-    }
-
-    updateGraphicState();
+    setTilingCellState(tilingPattern, m_contentInitialState, matrix, clippingArea, uncoloredPatternColorSpace, uncoloredPatternColor);
 
     // Mark uncolored flag, if we drawing uncolored color pattern
-    PDFUncoloredTilingPatternGuard guard2(this, uncoloredTilingPatternFlag != 0);
+    PDFUncoloredTilingPatternGuard guard2(this, tilingPattern->getPaintingType() == PDFTilingPattern::PaintType::Uncolored);
 
     // Tiling parameters
     const QTransform deviceToPatternMatrix = m_pagePointToDevicePointMatrix.inverted() * pagePointToPatternMatrix;
@@ -1887,6 +1868,126 @@ void PDFPageContentProcessor::processTillingPatternPainting(const PDFTilingPatte
             break;
         }
     }
+}
+
+bool PDFPageContentProcessor::beginTilingPattern(PDFObjectReference reference)
+{
+    if (reference.isValid() && std::find(m_tilingPatternStack.cbegin(), m_tilingPatternStack.cend(), reference) != m_tilingPatternStack.cend())
+    {
+        reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Tiling pattern draws itself, it was not painted again."));
+        return false;
+    }
+    if (m_tilingPatternStack.size() >= MAXIMUM_TILING_PATTERN_NESTING)
+    {
+        reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Tiling patterns are nested too deeply, the innermost pattern was not painted."));
+        return false;
+    }
+    m_tilingPatternStack.push_back(reference);
+    return true;
+}
+
+void PDFPageContentProcessor::setTilingCellState(const PDFTilingPattern* tilingPattern,
+                                                 const PDFPageContentProcessorState& initialState,
+                                                 const QTransform& matrix,
+                                                 const std::optional<QRectF>& clippingArea,
+                                                 const PDFColorSpacePointer& uncoloredPatternColorSpace,
+                                                 const PDFColor& uncoloredPatternColor)
+{
+    // ISO 32000-2, 8.7.3.1: a cell starts with the graphic state of the beginning of the parent content of the
+    // pattern, only its matrix is another one. The parameters of the transparency have their initial
+    // values (11.6.7), those of the painted object belong to the pattern as a whole.
+    const RenderingIntent renderingIntent = m_graphicState.getRenderingIntent();
+    m_graphicState.setState(initialState);
+    m_graphicState.setClippingArea(clippingArea);
+    m_graphicState.setTransformationMatrixSingular(false);
+    m_graphicState.setCurrentTransformationMatrix(matrix);
+    m_graphicState.setBlendMode(BlendMode::Normal);
+    m_graphicState.setAlphaFilling(1.0);
+    m_graphicState.setAlphaStroking(1.0);
+    m_graphicState.setAlphaIsShape(false);
+    m_graphicState.setSoftMask(nullptr);
+
+    // Initialize colors for uncolored color space pattern
+    if (tilingPattern->getPaintingType() == PDFTilingPattern::PaintType::Uncolored)
+    {
+        if (!uncoloredPatternColorSpace)
+        {
+            throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Uncolored tiling pattern has not underlying color space."));
+        }
+
+        m_graphicState.setStrokeColorSpace(uncoloredPatternColorSpace);
+        m_graphicState.setFillColorSpace(uncoloredPatternColorSpace);
+
+        // The color belongs to the painted object
+        QColor color = uncoloredPatternColorSpace->getCheckedColor(uncoloredPatternColor, m_CMS, renderingIntent, this);
+        m_graphicState.setStrokeColor(color, uncoloredPatternColor);
+        m_graphicState.setFillColor(color, uncoloredPatternColor);
+    }
+    else
+    {
+        // Jakub Melka: According the specification, we set default color space and default color
+        m_graphicState.setStrokeColorSpace(m_deviceGrayColorSpace);
+        m_graphicState.setFillColorSpace(m_deviceGrayColorSpace);
+
+        QColor color = m_deviceGrayColorSpace->getDefaultColor(m_CMS, m_graphicState.getRenderingIntent(), this);
+        m_graphicState.setStrokeColor(color, m_deviceGrayColorSpace->getDefaultColorOriginal());
+        m_graphicState.setFillColor(color, m_deviceGrayColorSpace->getDefaultColorOriginal());
+    }
+
+    updateGraphicState();
+}
+
+bool PDFPageContentProcessor::processTilingPatternCell(const PDFTilingPattern* tilingPattern,
+                                                       PDFObjectReference reference,
+                                                       const PDFPageContentProcessorState& initialState,
+                                                       const PDFColorSpacePointer& uncoloredPatternColorSpace,
+                                                       const PDFColor& uncoloredPatternColor)
+{
+    if (!beginTilingPattern(reference))
+    {
+        return false;
+    }
+    auto patternStackGuard = qScopeGuard([this]() { m_tilingPatternStack.pop_back(); });
+
+    PDFPageContentProcessorStateGuard guard(this);
+    PDFIndependentContentGuard independentContentGuard(this);
+
+    const PDFObject& resources = tilingPattern->getResources();
+    if (!resources.isNull())
+    {
+        initDictionaries(resources);
+    }
+    else
+    {
+        initInheritedDictionaries();
+    }
+
+    // The patterns of the cell are relative to the space of this pattern (ISO 32000-2, 8.7.2)
+    PDFTemporaryValueChange patternMatrixGuard(&m_patternBaseMatrix, m_pagePointToDevicePointMatrix);
+    setTilingCellState(tilingPattern, initialState, QTransform(), std::nullopt, uncoloredPatternColorSpace, uncoloredPatternColor);
+
+    PDFUncoloredTilingPatternGuard uncoloredGuard(this, tilingPattern->getPaintingType() == PDFTilingPattern::PaintType::Uncolored);
+    processContent(tilingPattern->getContent());
+    finishNestedTextObject(PDFTranslationContext::tr("Text object of a tiling pattern is not ended."));
+    return true;
+}
+
+void PDFPageContentProcessor::processSoftMaskForm(const PDFStream* form, const QTransform& matrix)
+{
+    PDFPageContentProcessorStateGuard guard(this);
+    PDFIndependentContentGuard independentContentGuard(this);
+
+    m_graphicState.setTransformationMatrixSingular(false);
+    m_graphicState.setClippingArea(std::nullopt);
+    m_graphicState.setCurrentTransformationMatrix(matrix);
+    m_graphicState.setBlendMode(BlendMode::Normal);
+    m_graphicState.setAlphaFilling(1.0);
+    m_graphicState.setAlphaStroking(1.0);
+    m_graphicState.setSoftMask(nullptr);
+    updateGraphicState();
+
+    processFormStream(form, PDFObject());
+    finishNestedTextObject(PDFTranslationContext::tr("Text object of a soft mask is not ended."));
 }
 
 PDFPageContentProcessor::PDFTilingCellRange PDFPageContentProcessor::getTilingCellRange(PDFReal areaMin, PDFReal areaMax, PDFReal boxMin, PDFReal boxMax, PDFReal step)
@@ -2633,7 +2734,7 @@ void PDFPageContentProcessor::operatorSetFlatness(PDFReal flatness)
     updateGraphicState();
 }
 
-void PDFPageContentProcessor::setRenderingIntentByName(QByteArray renderingIntentName)
+RenderingIntent PDFPageContentProcessor::getRenderingIntentByName(const QByteArray& renderingIntentName)
 {
     RenderingIntent renderingIntent = RenderingIntent::Unknown;
 
@@ -2653,6 +2754,24 @@ void PDFPageContentProcessor::setRenderingIntentByName(QByteArray renderingInten
     {
         renderingIntent = RenderingIntent::Saturation;
     }
+    return renderingIntent;
+}
+
+BlackPointCompensationMode PDFPageContentProcessor::readBlackPointCompensationMode(const PDFDocument* document, const PDFDictionary* graphicStateDictionary)
+{
+    constexpr std::array blackPointCompensationModes = {
+        std::pair<const char*, BlackPointCompensationMode>{ "Default", BlackPointCompensationMode::Default },
+        std::pair<const char*, BlackPointCompensationMode>{ "ON", BlackPointCompensationMode::ON },
+        std::pair<const char*, BlackPointCompensationMode>{ "OFF", BlackPointCompensationMode::OFF },
+    };
+
+    PDFDocumentDataLoaderDecorator loader(document);
+    return loader.readEnumByName(graphicStateDictionary->get("UseBlackPtComp"), blackPointCompensationModes.cbegin(), blackPointCompensationModes.cend(), BlackPointCompensationMode::Default);
+}
+
+void PDFPageContentProcessor::setRenderingIntentByName(QByteArray renderingIntentName)
+{
+    const RenderingIntent renderingIntent = getRenderingIntentByName(renderingIntentName);
     m_graphicState.setRenderingIntent(renderingIntent);
     m_graphicState.setRenderingIntentName(renderingIntentName);
 }
@@ -2897,16 +3016,10 @@ void PDFPageContentProcessor::processApplyGraphicState(const PDFDictionary* grap
         overprintMode.overprintFilling = overprintFillingObject.getBool();
     }
 
-    constexpr std::array blackPointCompensationModes = {
-        std::pair<const char*, BlackPointCompensationMode>{ "Default", BlackPointCompensationMode::Default },
-        std::pair<const char*, BlackPointCompensationMode>{ "ON", BlackPointCompensationMode::ON },
-        std::pair<const char*, BlackPointCompensationMode>{ "OFF", BlackPointCompensationMode::OFF },
-    };
-
     BlackPointCompensationMode blackPointCompensationMode = m_graphicState.getBlackPointCompensationMode();
     if (graphicStateDictionary->hasKey("UseBlackPtComp"))
     {
-        blackPointCompensationMode = loader.readEnumByName(graphicStateDictionary->get("UseBlackPtComp"), blackPointCompensationModes.cbegin(), blackPointCompensationModes.cend(), BlackPointCompensationMode::Default);
+        blackPointCompensationMode = readBlackPointCompensationMode(m_document, graphicStateDictionary);
     }
 
     PDFObject blackGenerationFunctionObject = m_graphicState.getBlackGenerationFunction();
@@ -3912,7 +4025,12 @@ void PDFPageContentProcessor::operatorShadingPaintShape(PDFPageContentProcessor:
         throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Shading '%1' not found.").arg(QString::fromLatin1(name.name)));
     }
 
-    PDFPatternPtr pattern = PDFPattern::createShadingPattern(m_colorSpaceDictionary, m_document, m_iccProfileCache, m_shadingDictionary->get(name.name), QTransform(), PDFObject(), m_CMS, m_graphicState.getRenderingIntent(), this, true);
+    const PDFObject& shadingObject = m_shadingDictionary->get(name.name);
+    PDFPatternPtr pattern = PDFPattern::createShadingPattern(m_colorSpaceDictionary, m_document, m_iccProfileCache, shadingObject, QTransform(), PDFObject(), m_CMS, m_graphicState.getRenderingIntent(), this, true);
+    if (performShadingPainting(pattern, shadingObject.isReference() ? shadingObject.getReference() : PDFObjectReference()))
+    {
+        return;
+    }
 
     // We will do a trick: we will set current fill color space, and then paint
     // bounding rectangle in the color pattern.
@@ -4148,6 +4266,11 @@ void PDFPageContentProcessor::reportWarningAboutColorOperatorsInUTP()
 
 void PDFPageContentProcessor::processForm(const PDFStream* stream)
 {
+    processFormStream(stream, m_document->getObject(stream->getDictionary()->get("Group")));
+}
+
+void PDFPageContentProcessor::processFormStream(const PDFStream* stream, const PDFObject& transparencyGroup)
+{
     if (isContentKindSuppressed(ContentKind::Forms))
     {
         // Process of forms is suppressed
@@ -4173,9 +4296,6 @@ void PDFPageContentProcessor::processForm(const PDFStream* stream)
 
     // Read resources
     PDFObject resources = m_document->getObject(streamDictionary->get("Resources"));
-
-    // Transparency group
-    PDFObject transparencyGroup = m_document->getObject(streamDictionary->get("Group"));
 
     // Form structural parent key
     const PDFInteger formStructuralParentKey = loader.readIntegerFromDictionary(streamDictionary, "StructParent", m_structuralParentKey);
@@ -4418,7 +4538,7 @@ void PDFPageContentProcessor::drawText(const PDFRealizedFontPointer& font, const
                         QTransform textRenderingMatrix = adjustMatrix * textMatrix;
                         QTransform toDeviceSpaceTransform = textRenderingMatrix * m_graphicState.getCurrentTransformationMatrix();
 
-                        if (!glyphOutline.isEmpty())
+                        if (!glyphOutline.isEmpty() && !performGlyphPainting(glyphOutline, textRenderingMatrix, fill, stroke, clipped))
                         {
                             bool handledAsRealText = false;
                             if (fill && !stroke && isHorizontalWritingSystem && !item.character.isNull() &&
@@ -5323,6 +5443,29 @@ void PDFPageContentProcessorState::setTextCharacterSpacing(PDFReal textCharacter
         m_textCharacterSpacing = textCharacterSpacing;
         m_stateFlags |= StateTextCharacterSpacing;
     }
+}
+
+PDFPageContentProcessor::PDFIndependentContentGuard::PDFIndependentContentGuard(PDFPageContentProcessor* processor) :
+    m_processor(processor)
+{
+    swap();
+}
+
+PDFPageContentProcessor::PDFIndependentContentGuard::~PDFIndependentContentGuard()
+{
+    swap();
+}
+
+void PDFPageContentProcessor::PDFIndependentContentGuard::swap()
+{
+    std::swap(m_contentStreamOwner, m_processor->m_contentStreamOwner);
+    std::swap(m_inlineImageCounter, m_processor->m_inlineImageCounter);
+    std::swap(m_textBeginEndState, m_processor->m_textBeginEndState);
+    std::swap(m_compatibilityBeginEndState, m_processor->m_compatibilityBeginEndState);
+    std::swap(m_drawingUncoloredTilingPatternState, m_processor->m_drawingUncoloredTilingPatternState);
+    std::swap(m_isType3GlyphUncolored, m_processor->m_isType3GlyphUncolored);
+    std::swap(m_textClippingPath, m_processor->m_textClippingPath);
+    std::swap(m_markedContentStack, m_processor->m_markedContentStack);
 }
 
 PDFPageContentProcessor::PDFPageContentProcessorStateGuard::PDFPageContentProcessorStateGuard(PDFPageContentProcessor* processor) :
