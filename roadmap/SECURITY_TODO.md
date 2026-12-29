@@ -900,3 +900,10 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** a Coons patch of 37 bytes with `/Decode [0 100000 0 100000 ...]` was divided by its size, not by its visible part: 2 s and 370 MB, ten of them 22 s and 2.6 GB. A triangle with such coordinates and many large patches over each other in the page are similar.
 - **Fix:** a triangle, whose control points are all on one side of the painted area, is not divided, and the number of triangles is limited for every caller.
 - **Status:** fixed in the step 0 of the new transparency renderer, corrections after the review of the wave 1 (2026-12-28): what does not touch the painted area is left out (tested by the control points of the part of the patch), the triangles of the data are divided to at most 262,144 triangles, evenly between the parts of the data, then they stay larger. The ten patches take 4 ms. The limit is for one shading; the number of shadings on a page is not limited. Tests `UnitTestsColorsAndShadings` `shadingVisiblePart`, `shadingLimit`. The item stays for the security check of documents.
+
+### 129. Clipper2 does not end for some shapes
+
+- **Where:** Clipper2 2.0.1, called by `PDFPathBoolean` (`Pdf4QtLibCore/sources/pdfpathboolean.cpp`): the clips of Blend2D, the redaction and its check, and the clips of the new transparency renderer (`PDFRasterClips`). Found by the examination of the new renderer (2026-12-29), exercised: the intersection of two outlines of 9 and 24 edges never ends, also in a program that calls only Clipper2. It took a random search of several hundred thousand intersections of thin self-crossing shapes to find it. The callers other than the new renderer were not tried with such shapes, they use another scale of the coordinates.
+- **Attack:** a page with such a clip and shape keeps a thread of the processor busy forever; the operation cannot be canceled, because the loop is inside of the library.
+- **Fix:** an intersection that is proved to end, or a limit of the steps in the library (the overlay port of vcpkg), and a report to its author.
+- **Status:** open (recorded 2026-12-29). Medium.
