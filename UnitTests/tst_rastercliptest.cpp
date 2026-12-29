@@ -1656,6 +1656,23 @@ void RasterClipTest::budgetsAtLimit()
         QVERIFY(clips.getBounds(1).isEmpty());
     }
 
+    // A glyph of too many points is replaced by its box over the limits, but not one out of the page: nothing visible is simplified, the text is the same
+    for (const bool isInPage : { true, false })
+    {
+        PDFRasterClipLimits limits;
+        limits.size = 0;
+        PDFRasterClipNode visibleText;
+        visibleText.type = Type::Text;
+        visibleText.glyphs = { PDFRasterGlyph{ createGeometry({ createCircle(QPointF(15.0, 15.0), 5.0, 20) }), QTransform() } };
+        PDFRasterClipNode otherText = visibleText;
+        otherText.glyphs.push_back(PDFRasterGlyph{ createGeometry({ createCircle(QPointF(isInPage ? 40.0 : 100.0, 40.0), 10.0, 5000) }), QTransform() });
+        const PDFRasterClips clips({ PDFRasterClipNode(), visibleText, otherText }, QTransform(), page, PDFRasterClips::Mode::Everything, nullptr, limits);
+        QCOMPARE(clips.isSimplified(), isInPage);
+        QCOMPARE(clips.getBounds(1), QRect(10, 10, 10, 10));
+        QCOMPARE(clips.getBounds(2), isInPage ? QRect(10, 10, 40, 40) : QRect(10, 10, 10, 10));
+        QCOMPARE(render(clips, 2, page) == render(clips, 1, page), !isInPage);
+    }
+
     // The glyphs share an outline, so it is counted once: 4 units for each glyph and one outline. Each kept shape has its size.
     const PDFRasterGeometryPointer glyph = createGeometry({ createCircle(QPointF(0.0, 0.0), 2.0, 20) });
     const PDFRasterShape glyphShape = PDFRasterShape::createFill(*glyph, QTransform::fromTranslate(10.0, 10.0), page, false);
