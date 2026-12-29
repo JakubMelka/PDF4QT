@@ -716,6 +716,16 @@ void PageDrawingTest::addColorRows()
     addRow("cs and scn in a glyph of d1", { font, "1 0 0 rg BT /T 100 Tf 50 50 Td (a) Tj ET", { Helper::createType3Font("6 0 R", "/ColorSpace << /C /DeviceGray >>"), PageObject::stream("", "1 0 0 0 1 1 d1 /C cs 0 scn 0 0 1 1 re f") } }, { { 100, 100, 1, 0, 0 } });
     addRow("sh in a glyph of d1", { font, "0 0 1 rg BT /T 100 Tf 50 50 Td (a) Tj ET", { Helper::createType3Font("6 0 R", shading), PageObject::stream("", "1 0 0 0 1 1 d1 /S sh 0 0 0.5 1 re f") } }, { { 75, 100, 0, 0, 1 }, { 125, 100, 1, 1, 1 } });
     addRow("form in a glyph of d1", { font, "1 0 0 rg BT /T 100 Tf 50 50 Td (a) Tj ET", { Helper::createType3Font("6 0 R", "/XObject << /X 7 0 R >>"), PageObject::stream("", "1 0 0 0 1 1 d1 /X Do"), PageObject::form("", "0 0 1 rg 0 0 1 1 re f") } }, { { 100, 100, 1, 0, 0 } });
+    // 9.6.4: the glyph of d1 has only a shape, its color is the current one of the text. It can be a colored pattern (8.7.3.2), whose cell is not invoked by the
+    // description of the glyph, so it sets its own colors. The cell of 20 units: red to x = 10, then blue. An uncolored pattern has the color of the text.
+    const QByteArray patternFont = "/Font << /T 5 0 R >> /Pattern << /P 7 0 R >> /ColorSpace << /U [/Pattern /DeviceRGB] >>";
+    const PageObject stripes = PageObject::tiling(20, "/PaintType 1 /Resources << >>", "1 0 0 rg 0 0 10 20 re f 0 0 1 rg 10 0 10 20 re f");
+    const PageObject uncoloredStripes = PageObject::tiling(20, "/PaintType 2 /Resources << >>", "1 0 0 rg 0 0 10 20 re f");
+    const PageObject shapeOfGlyph = PageObject::stream("", "1 0 0 0 1 1 d1 0 1 0 rg 0 0 1 1 re f");
+    const QByteArray patternText = " BT /T 100 Tf 50 50 Td (a) Tj ET ";
+    addRow("colored pattern of a glyph of d1", { patternFont, "/Pattern cs /P scn" + patternText, { Helper::createType3Font("6 0 R"), shapeOfGlyph, stripes } }, { { 65, 100, 1, 0, 0 }, { 75, 100, 0, 0, 1 }, { 105, 55, 1, 0, 0 }, { 115, 145, 0, 0, 1 }, { 25, 100, 1, 1, 1 } });
+    addRow("uncolored pattern of a glyph of d1", { patternFont, "/U cs 0 1 0 /P scn" + patternText, { Helper::createType3Font("6 0 R"), shapeOfGlyph, uncoloredStripes } }, { { 65, 100, 0, 1, 0 }, { 75, 100, 1, 1, 1 }, { 105, 55, 0, 1, 0 } });
+    addRow("two glyphs of d1 painted by a colored pattern", { patternFont, "/Pattern cs /P scn BT /T 50 Tf 40 50 Td (aa) Tj ET", { Helper::createType3Font("6 0 R"), PageObject::stream("", "1 0 0 0 1 1 d1 0 0 1 0.5 re f 0 1 0 rg 0 0.5 1 0.5 re f"), stripes } }, { { 45, 60, 1, 0, 0 }, { 55, 90, 0, 0, 1 }, { 105, 60, 1, 0, 0 }, { 115, 90, 0, 0, 1 } });
     addRow("rg in a glyph of d0", { font, "1 0 0 rg BT /T 100 Tf 50 50 Td (a) Tj ET", { Helper::createType3Font("6 0 R"), PageObject::stream("", "1 0 d0 0 0 1 rg 0 0 1 1 re f") } }, { { 100, 100, 0, 0, 1 } });
     addRow("rg after a glyph of d1", { font, "1 0 0 rg BT /T 100 Tf 50 50 Td (a) Tj ET 0 0 1 rg 0 0 40 40 re f", { Helper::createType3Font("6 0 R"), PageObject::stream("", "1 0 0 0 1 1 d1 0 0 1 1 re f") } }, { { 100, 100, 1, 0, 0 }, { 20, 20, 0, 0, 1 } });
 
@@ -815,6 +825,25 @@ void PageDrawingTest::addClipRows()
     addRow("image under a thin clip", { "/XObject << /X 5 0 R >>", "20 100.2 100 0.3 re W n 200 0 0 200 0 0 cm /X Do", { PageObject::image(redImage, "FF0000>") } }, { { 60, 100, 1, 0.7, 0.7 }, { 60, 101, 1, 1, 1 }, { 60, 99, 1, 1, 1 } });
     addRow("shading under a thin clip", { QByteArray("/Shading << /S << ") + Helper::RED_SHADING + ">> >>", "20 100 100 0.5 re W n 20 100 100 0.5 re W n /S sh", {} }, { { 60, 100, 1, 0.5, 0.5 }, { 60, 101, 1, 1, 1 }, { 60, 99, 1, 1, 1 } });
     addRow("tiling pattern under two thin rectangles", { "/Pattern << /P 5 0 R >>", "20 100 100 0.5 re 20 120 100 0.5 re W n /Pattern cs /P scn 0 0 200 200 re f", { PageObject::tiling(10, "/PaintType 1 /Resources << >>", "1 0 0 rg 0 0 10 10 re f") } }, { { 63, 100, 1, 0.5, 0.5 }, { 63, 120, 1, 0.5, 0.5 }, { 63, 101, 1, 1, 1 } });
+    // 8.7.2: the matrix of a pattern maps to the default space of the content stream, in which the pattern is defined as a resource. The stripe of 40 units is
+    // red to x = 20, then blue. The form has the matrix [2 0 0 2 10 0]: the pattern of the page keeps its size and its place, when the form only
+    // inherits the current color, but a pattern of the resources of the form is in the space of the form.
+    const PageObject wideStripes = PageObject::tiling(40, "/PaintType 1 /Resources << >>", "1 0 0 rg 0 0 20 40 re f 0 0 1 rg 20 0 20 40 re f");
+    const QByteArray formAndPattern = "/XObject << /X 5 0 R >> /Pattern << /P 6 0 R /S << /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [99 0 101 0] /Extend [true true] "
+                                      "/Function << /FunctionType 2 /N 1 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] >> >> >> >> ";
+    const QByteArray formMatrix = "/Matrix [2 0 0 2 10 0] ";
+    const std::vector<TestColor> stripesOfPage = { { 45, 50, 1, 0, 0 }, { 55, 50, 1, 0, 0 }, { 65, 50, 0, 0, 1 }, { 75, 50, 0, 0, 1 }, { 85, 50, 1, 0, 0 }, { 95, 50, 1, 0, 0 }, { 105, 50, 0, 0, 1 } };
+    const std::vector<TestColor> stripesOfForm = { { 15, 50, 1, 0, 0 }, { 45, 50, 1, 0, 0 }, { 55, 50, 0, 0, 1 }, { 85, 50, 0, 0, 1 }, { 95, 50, 1, 0, 0 }, { 125, 50, 1, 0, 0 } };
+    addRow("pattern of the page inherited by a form", { formAndPattern, "/Pattern cs /P scn /X Do", { PageObject::form(formMatrix + "/Resources << >>", "0 0 90 90 re f"), wideStripes } }, stripesOfPage);
+    addRow("pattern of the page inherited by a stroke of a form", { formAndPattern, "/Pattern CS /P SCN /X Do", { PageObject::form(formMatrix + "/Resources << >>", "20 w 0 25 m 90 25 l S"), wideStripes } }, stripesOfPage);
+    addRow("pattern of the page inherited by a group", { formAndPattern, "/Pattern cs /P scn /X Do", { PageObject::form(formMatrix + "/Group << /S /Transparency /I true /CS /DeviceRGB >> /Resources << >>", "0 0 90 90 re f"), wideStripes } }, stripesOfPage);
+    addRow("pattern of the page inherited by a form of a form", { formAndPattern, "/Pattern cs /P scn /X Do", { PageObject::form(formMatrix + "/Resources << /XObject << /Y 7 0 R >> >>", "3 0 0 3 5 5 cm /Y Do"), wideStripes, PageObject::form("/Resources << >>", "0 0 90 90 re f") } }, stripesOfPage);
+    addRow("pattern of the resources of a form", { formAndPattern, "/Pattern cs /P scn /X Do", { PageObject::form(formMatrix + "/Resources << /Pattern << /P 6 0 R >> >>", "/Pattern cs /P scn 0 0 90 90 re f"), wideStripes } }, stripesOfForm);
+    addRow("pattern of the page after a form", { formAndPattern, "/Pattern cs /P scn /X Do 0 0 200 200 re f", { PageObject::form(formMatrix + "/Resources << /Pattern << /P 6 0 R >> >>", "/Pattern cs /P scn 0 0 90 90 re f"), wideStripes } }, stripesOfPage);
+    addRow("shading pattern of the page inherited by a form", { formAndPattern, "/Pattern cs /S scn /X Do", { PageObject::form(formMatrix + "/Resources << >>", "0 0 90 90 re f"), wideStripes } }, { { 50, 50, 1, 0, 0 }, { 95, 50, 1, 0, 0 }, { 105, 50, 0, 0, 1 }, { 150, 50, 0, 0, 1 } });
+    // 8.7.3.1: a cell starts with the graphics state of the beginning of the parent content of the pattern, so with the line width 1 of the page and not with
+    // the width 40 of the state inherited by the form. The cell of 40 units has a vertical line at x = 20.
+    addRow("state of the cells of a pattern inherited by a form", { formAndPattern, "/Pattern cs /P scn 40 w /X Do", { PageObject::form("/Resources << >>", "0 0 200 200 re f"), PageObject::tiling(40, "/PaintType 1 /Resources << >>", "20 0 m 20 40 l S") } }, { { 25, 50, 1, 1, 1 }, { 50, 50, 1, 1, 1 }, { 95, 50, 1, 1, 1 } });
     // Yellow (1 1 0) multiplied by cyan (0 1 1) is green (0 1 0), 11.3.5.2
     addRow("blend mode under a clip", { "/ExtGState << /M << /BM /Multiply >> >>", "1 1 0 rg 0 0 200 200 re f " + hexagon + "/M gs 0 1 1 rg 0 0 200 200 re f", {} }, { { 100, 100, 0, 1, 0 }, { 5, 5, 1, 1, 0 } });
 

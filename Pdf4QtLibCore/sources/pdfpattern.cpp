@@ -187,11 +187,11 @@ PDFPatternPtr PDFPattern::createPattern(const PDFDictionary* colorSpaceDictionar
                 }
                 if (!boundingBox.isValid())
                 {
-                    throw PDFException(PDFTranslationContext::tr("Invalid tiling pattern - bounding box is invalid.").arg(static_cast<PDFInteger>(paintType)));
+                    throw PDFException(PDFTranslationContext::tr("Invalid tiling pattern - bounding box is invalid."));
                 }
                 if (isZero(xStep) || isZero(yStep))
                 {
-                    throw PDFException(PDFTranslationContext::tr("Invalid tiling pattern - steps are invalid.").arg(static_cast<PDFInteger>(paintType)));
+                    throw PDFException(PDFTranslationContext::tr("Invalid tiling pattern - steps are invalid."));
                 }
 
                 PDFTilingPattern* pattern = new PDFTilingPattern();
