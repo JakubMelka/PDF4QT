@@ -698,6 +698,15 @@ Found by reading the code on 2026-12-29, approved by the owner on the same day. 
 10. **Highlight of overprint:** the places where an ink stays under an object only because of the overprint, and separately the white objects that disappear in print by it.
 11. **Order of the modes:** *Shape Channel* and *Opacity Channel* at the end of the list, in a group for advanced users.
 
+**Decided with the design** (owner 2026-12-29):
+
+- **The way from *Ink Coverage* to *Output Preview* and back.** The table survives it: the tool is closed as usual, only its result stays as plain data (the table, the pages, the limit, the profile and the version of the document) with the tab of the document, not on the disk. *Output Preview* is opened with the page, the limit, the profile and the mode *Coverage Warning*; its *Close* returns to *Ink Coverage*, which shows the kept result. After a change of the document the result is out of date by the same rule as today. Never two tools alive at once.
+- The profile is chosen by one control in all three tools, in *Soft Proofing* in the right panel in place of the toolbar button. The order of the first choice: the output intent of the document, the profile of *Color management*, in *Soft Proofing* then the first of the list.
+- *Alt* + click in the menu *Content* draws only that kind.
+- A new limit marks the pages of the table at once, only a new profile makes the table out of date.
+- The colors of the overprint highlight cannot be changed for now.
+- Buttons and controls, the zoom too, belong to the toolbar or to a panel, never into the space of the page.
+
 **Design first:** 3 to 11 change the user interface, so the drawings of both tools in Figma are updated and approved by the owner before the work on their user interface starts. The expected values of the tests of the user interface come from them.
 
 Update the help pages of both tools and the texts for the assistants with them.
