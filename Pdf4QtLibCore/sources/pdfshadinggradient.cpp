@@ -87,7 +87,7 @@ void PDFShadingGradient::convertColors(const PDFColorConvertor& colorConvertor)
         color[1] = convertedColor.greenF();
         color[2] = convertedColor.blueF();
     };
-    m_colors = PDFShadingColors::create(3, getConvertedColor, m_colors.getJumps(), false, 0.5f / 255.0f);
+    m_colors = PDFShadingColors::create(3, getConvertedColor, m_colors.getJumps(), PDFShadingColors::Smoothness::Unknown, 0.5f / 255.0f);
 }
 
 std::vector<PDFShadingGradient::Strip> PDFShadingGradient::createStrips() const

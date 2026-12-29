@@ -97,7 +97,7 @@ public:
     };
 
     /// Adds the inputs from the range from \p start to \p end (without both ends), where the function of
-    /// one variable isn't smooth. The function is smooth between them.
+    /// one variable isn't smooth. The function is smooth between them, and each its output is monotone.
     /// \param start Start of the range
     /// \param end End of the range
     /// \param maximumCount Maximal number of the break points in the array

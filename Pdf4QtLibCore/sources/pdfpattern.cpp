@@ -109,6 +109,254 @@ PDFMesh PDFShadingPattern::createEmptyMesh(const PDFMeshQualitySettings& setting
     return mesh;
 }
 
+/// Finds the places, where the color of a shading isn't smooth, although its parameter goes
+/// also through its color space (static members only)
+class PDFShadingSmoothnessHelper
+{
+public:
+    PDFShadingSmoothnessHelper() = delete;
+
+    using Smoothness = PDFShadingColors::Smoothness;
+    using BreakPoint = PDFFunction::BreakPoint;
+
+    /// Functions with more break points are considered as unknown ones
+    static constexpr size_t MAXIMUM_BREAK_POINT_COUNT = 1024;
+
+    /// Returns the smoothness of the conversion of the colors of the color space
+    static Smoothness getSmoothness(const PDFAbstractColorSpace* colorSpace)
+    {
+        switch (colorSpace->getColorSpace())
+        {
+            case PDFAbstractColorSpace::ColorSpace::DeviceCMYK:
+                return Smoothness::Table;
+
+            case PDFAbstractColorSpace::ColorSpace::ICCBased:
+                return qMax(Smoothness::Table, getSmoothness(static_cast<const PDFICCBasedColorSpace*>(colorSpace)->getAlternateColorSpace()));
+
+            case PDFAbstractColorSpace::ColorSpace::Separation:
+                return static_cast<const PDFSeparationColorSpace*>(colorSpace)->isAll() ? Smoothness::Smooth : Smoothness::Unknown;
+
+            case PDFAbstractColorSpace::ColorSpace::Indexed:
+            case PDFAbstractColorSpace::ColorSpace::DeviceN:
+                return Smoothness::Unknown;
+
+            default:
+                return Smoothness::Smooth;
+        }
+    }
+
+    /// Tint transformation of one colorant
+    struct Tint
+    {
+        const PDFFunction* function = nullptr;
+        const PDFAbstractColorSpace* alternateColorSpace = nullptr;
+    };
+
+    /// Returns the tint transformation of the color space with one colorant (the function is nullptr, if
+    /// the color space has none, or if it isn't used)
+    static Tint getTint(const PDFAbstractColorSpace* colorSpace)
+    {
+        if (colorSpace->getColorSpace() == PDFAbstractColorSpace::ColorSpace::Separation)
+        {
+            const PDFSeparationColorSpace* separationColorSpace = static_cast<const PDFSeparationColorSpace*>(colorSpace);
+            return separationColorSpace->isAll() ? Tint() : Tint{ separationColorSpace->getTintTransform().get(), separationColorSpace->getAlternateColorSpace().data() };
+        }
+
+        if (colorSpace->getColorSpace() == PDFAbstractColorSpace::ColorSpace::DeviceN && colorSpace->getColorComponentCount() == 1)
+        {
+            const PDFDeviceNColorSpace* deviceNColorSpace = static_cast<const PDFDeviceNColorSpace*>(colorSpace);
+            return { deviceNColorSpace->getTintTransform().get(), deviceNColorSpace->getAlternateColorSpace().data() };
+        }
+
+        return Tint();
+    }
+
+    /// Adds the parameters, where the tint is a break point of the tint transformation
+    /// \param getTintValue Function, which computes the tint for the parameter from 0 to 1. The result is
+    ///        not finite, if the tint is not known.
+    /// \param tintTransform Tint transformation
+    /// \param[in,out] breakPoints Break points of \p getTintValue, which is monotone between them. If the function
+    ///          fails, some break points can be added.
+    /// \returns False, if the break points are not known, or if there are too many of them
+    template<typename TintFunction>
+    static bool addTintBreakPoints(const TintFunction& getTintValue, const PDFFunction* tintTransform, std::vector<BreakPoint>& breakPoints)
+    {
+        // Part of the shading between two break points
+        struct Part
+        {
+            PDFReal start = 0.0;
+            PDFReal end = 0.0;
+            PDFReal startTint = 0.0;    ///< The tint just after the start
+            PDFReal endTint = 0.0;      ///< The tint just before the end
+        };
+
+        std::vector<PDFReal> bounds = { 0.0, 1.0 };
+        for (const BreakPoint& breakPoint : breakPoints)
+        {
+            if (breakPoint.x > 0.0 && breakPoint.x < 1.0)
+            {
+                bounds.push_back(breakPoint.x);
+            }
+        }
+        std::sort(bounds.begin(), bounds.end());
+
+        constexpr PDFReal BOUND_DISTANCE = 1.0 / (1 << 30);
+        std::vector<Part> parts;
+        PDFReal minimum = std::numeric_limits<PDFReal>::infinity();
+        PDFReal maximum = -minimum;
+        for (size_t i = 1; i < bounds.size(); ++i)
+        {
+            const PDFReal distance = qMin(BOUND_DISTANCE, 0.25 * (bounds[i] - bounds[i - 1]));
+            const PDFReal startTint = getTintValue(bounds[i - 1] + distance);
+            const PDFReal endTint = getTintValue(bounds[i] - distance);
+            if (!std::isfinite(startTint) || !std::isfinite(endTint))
+            {
+                return false;
+            }
+            if (startTint != endTint)
+            {
+                parts.push_back({ bounds[i - 1], bounds[i], startTint, endTint });
+                minimum = qMin(minimum, qMin(startTint, endTint));
+                maximum = qMax(maximum, qMax(startTint, endTint));
+            }
+        }
+        if (parts.empty())
+        {
+            return true;
+        }
+
+        // Break points of the tint transformation. If the tint has such a value just at a bound of
+        // a part, then it isn't here, and a jump of the color in the bound is searched as an unknown one.
+        std::vector<BreakPoint> tintBreakPoints;
+        if (!tintTransform->addBreakPoints(minimum, maximum, MAXIMUM_BREAK_POINT_COUNT, tintBreakPoints))
+        {
+            return false;
+        }
+        std::sort(tintBreakPoints.begin(), tintBreakPoints.end(), [](const BreakPoint& left, const BreakPoint& right) { return left.x < right.x; });
+
+        for (const Part& part : parts)
+        {
+            const bool isIncreasing = part.startTint < part.endTint;
+            const PDFReal lowTint = isIncreasing ? part.startTint : part.endTint;
+            const PDFReal highTint = isIncreasing ? part.endTint : part.startTint;
+
+            auto it = std::upper_bound(tintBreakPoints.cbegin(), tintBreakPoints.cend(), lowTint, [](PDFReal value, const BreakPoint& breakPoint) { return value < breakPoint.x; });
+            for (; it != tintBreakPoints.cend() && it->x < highTint; ++it)
+            {
+                if (breakPoints.size() >= MAXIMUM_BREAK_POINT_COUNT)
+                {
+                    return false;
+                }
+
+                // Mostly the tint is linear, so the first estimate is exact
+                PDFReal low = part.start;
+                PDFReal high = part.end;
+                PDFReal parameter = interpolate(it->x, part.startTint, part.endTint, low, high);
+                constexpr int MAXIMUM_STEP_COUNT = 40;
+                for (int step = 0; step < MAXIMUM_STEP_COUNT; ++step)
+                {
+                    const PDFReal difference = getTintValue(parameter) - it->x;
+                    if (std::fabs(difference) <= 1e-12 * (highTint - lowTint))
+                    {
+                        break;
+                    }
+                    ((difference < 0.0) == isIncreasing ? low : high) = parameter;
+                    parameter = 0.5 * (low + high);
+                }
+                breakPoints.push_back({ parameter, it->isJump });
+            }
+        }
+
+        return true;
+    }
+};
+
+PDFFunction::FunctionResult PDFShadingPattern::applyFunctions(const std::vector<PDFFunctionPtr>& functions, PDFReal t, PDFReal* colorBegin, PDFReal* colorEnd)
+{
+    if (functions.empty())
+    {
+        Q_ASSERT(std::distance(colorBegin, colorEnd) == 1);
+        *colorBegin = t;
+        return PDFFunction::FunctionResult(true);
+    }
+
+    if (functions.size() == 1)
+    {
+        return functions.front()->apply(&t, &t + 1, colorBegin, colorEnd);
+    }
+
+    Q_ASSERT(functions.size() == static_cast<size_t>(std::distance(colorBegin, colorEnd)));
+    for (const PDFFunctionPtr& function : functions)
+    {
+        PDFFunction::FunctionResult result = function->apply(&t, &t + 1, colorBegin, colorBegin + 1);
+        if (!result)
+        {
+            return result;
+        }
+        ++colorBegin;
+    }
+
+    return PDFFunction::FunctionResult(true);
+}
+
+PDFShadingColors PDFShadingPattern::createColors(const std::vector<PDFFunctionPtr>& functions,
+                                                 PDFReal start,
+                                                 PDFReal end,
+                                                 bool isErrorIgnored,
+                                                 const PDFCMS* cms,
+                                                 RenderingIntent intent,
+                                                 PDFRenderErrorReporter* reporter) const
+{
+    using Helper = PDFShadingSmoothnessHelper;
+
+    // Inputs of the functions, where the color can jump, or where its change isn't smooth
+    std::vector<PDFFunction::BreakPoint> breakPoints;
+    bool isKnown = std::all_of(functions.cbegin(), functions.cend(), [start, end, &breakPoints](const PDFFunctionPtr& function)
+    {
+        return function->addBreakPoints(qMin(start, end), qMax(start, end), Helper::MAXIMUM_BREAK_POINT_COUNT, breakPoints);
+    });
+    for (PDFFunction::BreakPoint& breakPoint : breakPoints)
+    {
+        breakPoint.x = interpolate(breakPoint.x, start, end, 0.0, 1.0);
+    }
+
+    // The color space can have a tint transformation, which isn't smooth
+    PDFShadingColors::Smoothness smoothness = Helper::getSmoothness(m_colorSpace.data());
+    const Helper::Tint tint = Helper::getTint(m_colorSpace.data());
+    if (isKnown && tint.function)
+    {
+        auto getTintValue = [&functions, start, end](PDFReal parameter)
+        {
+            PDFReal value = 0.0;
+            return applyFunctions(functions, interpolate(parameter, 0.0, 1.0, start, end), &value, &value + 1) ? value : std::numeric_limits<PDFReal>::quiet_NaN();
+        };
+        isKnown = Helper::addTintBreakPoints(getTintValue, tint.function, breakPoints);
+        smoothness = Helper::getSmoothness(tint.alternateColorSpace);
+    }
+    if (!isKnown)
+    {
+        smoothness = PDFShadingColors::Smoothness::Unknown;
+    }
+
+    std::vector<PDFReal> components(m_colorSpace->getColorComponentCount(), 0.0);
+    auto getColor = [this, &functions, start, end, isErrorIgnored, &components, cms, intent, reporter](PDFReal parameter, float* color)
+    {
+        PDFFunction::FunctionResult result = applyFunctions(functions, interpolate(parameter, 0.0, 1.0, start, end), components.data(), components.data() + components.size());
+        if (!result && !isErrorIgnored)
+        {
+            throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Error occured during mesh creation of shading: %1").arg(result.errorMessage));
+        }
+
+        const QColor rgbColor = m_colorSpace->getColor(PDFAbstractColorSpace::convertToColor(components), cms, intent, reporter);
+        color[0] = rgbColor.redF();
+        color[1] = rgbColor.greenF();
+        color[2] = rgbColor.blueF();
+    };
+
+    // Half of a level of an 8-bit color
+    return PDFShadingColors::create(3, getColor, std::move(breakPoints), smoothness, 0.5f / 255.0f);
+}
+
 const PDFAbstractColorSpace* PDFShadingPattern::getColorSpace() const
 {
     return m_colorSpace.data();
@@ -977,59 +1225,7 @@ PDFShadingSampler* PDFFunctionShading::createSampler(QTransform userSpaceToDevic
 
 PDFFunction::FunctionResult PDFSingleDimensionShading::getShadingColor(PDFReal parameter, PDFReal* colorBegin, PDFReal* colorEnd) const
 {
-    const PDFReal t = interpolate(parameter, 0.0, 1.0, m_domainStart, m_domainEnd);
-
-    if (m_functions.size() == 1)
-    {
-        return m_functions.front()->apply(&t, &t + 1, colorBegin, colorEnd);
-    }
-
-    Q_ASSERT(m_functions.size() == static_cast<size_t>(std::distance(colorBegin, colorEnd)));
-    for (const PDFFunctionPtr& function : m_functions)
-    {
-        PDFFunction::FunctionResult result = function->apply(&t, &t + 1, colorBegin, colorBegin + 1);
-        if (!result)
-        {
-            return result;
-        }
-        ++colorBegin;
-    }
-
-    return PDFFunction::FunctionResult(true);
-}
-
-PDFShadingColors PDFSingleDimensionShading::createColors(const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const
-{
-    // Inputs of the functions, where the color can jump, or where its change isn't smooth. The
-    // number of them is limited, a function with more of them is considered as an unknown one.
-    constexpr size_t MAXIMUM_BREAK_POINT_COUNT = 1024;
-    std::vector<PDFFunction::BreakPoint> breakPoints;
-    const bool isSmooth = std::all_of(m_functions.cbegin(), m_functions.cend(), [this, &breakPoints](const PDFFunctionPtr& function)
-    {
-        return function->addBreakPoints(qMin(m_domainStart, m_domainEnd), qMax(m_domainStart, m_domainEnd), MAXIMUM_BREAK_POINT_COUNT, breakPoints);
-    });
-    for (PDFFunction::BreakPoint& breakPoint : breakPoints)
-    {
-        breakPoint.x = interpolate(breakPoint.x, m_domainStart, m_domainEnd, 0.0, 1.0);
-    }
-
-    std::vector<PDFReal> components(m_colorSpace->getColorComponentCount(), 0.0);
-    auto getColor = [this, &components, cms, intent, reporter](PDFReal parameter, float* color)
-    {
-        PDFFunction::FunctionResult result = getShadingColor(parameter, components.data(), components.data() + components.size());
-        if (!result)
-        {
-            throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Error occured during mesh creation of shading: %1").arg(result.errorMessage));
-        }
-
-        const QColor rgbColor = m_colorSpace->getColor(PDFAbstractColorSpace::convertToColor(components), cms, intent, reporter);
-        color[0] = rgbColor.redF();
-        color[1] = rgbColor.greenF();
-        color[2] = rgbColor.blueF();
-    };
-
-    // Half of a level of an 8-bit color
-    return PDFShadingColors::create(3, getColor, std::move(breakPoints), isSmooth, 0.5f / 255.0f);
+    return applyFunctions(m_functions, interpolate(parameter, 0.0, 1.0, m_domainStart, m_domainEnd), colorBegin, colorEnd);
 }
 
 PDFMesh PDFSingleDimensionShading::createMesh(const PDFMeshQualitySettings& settings,
@@ -1053,7 +1249,7 @@ PDFMesh PDFSingleDimensionShading::createMesh(const PDFMeshQualitySettings& sett
     const QTransform matrix = getPatternSpaceToDeviceSpaceMatrix(settings);
     if (!geometry.isEmpty() && matrix.isInvertible())
     {
-        mesh.setGradient(PDFShadingGradient(geometry, createColors(cms, intent, reporter), matrix, settings.deviceSpaceMeshingArea));
+        mesh.setGradient(PDFShadingGradient(geometry, createColors(m_functions, m_domainStart, m_domainEnd, false, cms, intent, reporter), matrix, settings.deviceSpaceMeshingArea));
     }
 
     return mesh;
@@ -1839,6 +2035,7 @@ PDFMesh PDFFreeFormGouradTriangleShading::createMesh(const PDFMeshQualitySetting
     }
 
     PDFMesh mesh = createEmptyMesh(settings);
+    const PDFShadingColors colors = createParameterColors(cms, intent, reporter);
 
     if (limit)
     {
@@ -1856,7 +2053,7 @@ PDFMesh PDFFreeFormGouradTriangleShading::createMesh(const PDFMeshQualitySetting
     bool isCanceled = false;
     size_t addedCount = 0;
     size_t remainingCount = 0;
-    auto addTriangle = [this, &settings, &mesh, cms, intent, reporter, limit, operationControl, &isCanceled, &addedCount, &remainingCount](const VertexData* va, const VertexData* vb, const VertexData* vc)
+    auto addTriangle = [this, &settings, &mesh, &colors, cms, intent, reporter, limit, operationControl, &isCanceled, &addedCount, &remainingCount](const VertexData* va, const VertexData* vb, const VertexData* vc)
     {
         if (limit && (limit->isExceeded || isCanceled))
         {
@@ -1869,7 +2066,7 @@ PDFMesh PDFFreeFormGouradTriangleShading::createMesh(const PDFMeshQualitySetting
             return;
         }
 
-        addSubdividedTriangles({ settings, mesh, cms, intent, reporter, limit }, { va->index, vb->index, vc->index }, { va->color, vb->color, vc->color }, getMaximumDepth(mesh, remainingCount, limit));
+        addSubdividedTriangles({ settings, mesh, colors, cms, intent, reporter, limit }, { va->index, vb->index, vc->index }, { va->color, vb->color, vc->color }, getMaximumDepth(mesh, remainingCount, limit));
         remainingCount -= qMin<size_t>(remainingCount, 1);
     };
 
@@ -2020,6 +2217,7 @@ PDFMesh PDFLatticeFormGouradTriangleShading::createMesh(const PDFMeshQualitySett
     }
 
     PDFMesh mesh = createEmptyMesh(settings);
+    const PDFShadingColors colors = createParameterColors(cms, intent, reporter);
 
     if (limit && m_verticesPerRow > 0)
     {
@@ -2039,7 +2237,7 @@ PDFMesh PDFLatticeFormGouradTriangleShading::createMesh(const PDFMeshQualitySett
     bool isCanceled = false;
     size_t addedCount = 0;
     size_t remainingCount = 0;
-    auto addTriangle = [this, &settings, &mesh, cms, intent, reporter, limit, operationControl, &isCanceled, &addedCount, &remainingCount](const VertexData* va, const VertexData* vb, const VertexData* vc)
+    auto addTriangle = [this, &settings, &mesh, &colors, cms, intent, reporter, limit, operationControl, &isCanceled, &addedCount, &remainingCount](const VertexData* va, const VertexData* vb, const VertexData* vc)
     {
         if (limit && (limit->isExceeded || isCanceled))
         {
@@ -2052,7 +2250,7 @@ PDFMesh PDFLatticeFormGouradTriangleShading::createMesh(const PDFMeshQualitySett
             return;
         }
 
-        addSubdividedTriangles({ settings, mesh, cms, intent, reporter, limit }, { va->index, vb->index, vc->index }, { va->color, vb->color, vc->color }, getMaximumDepth(mesh, remainingCount, limit));
+        addSubdividedTriangles({ settings, mesh, colors, cms, intent, reporter, limit }, { va->index, vb->index, vc->index }, { va->color, vb->color, vc->color }, getMaximumDepth(mesh, remainingCount, limit));
         remainingCount -= qMin<size_t>(remainingCount, 1);
     };
 
@@ -2142,50 +2340,52 @@ PDFColor PDFType4567Shading::getBaseColor(PDFColorComponent index) const
 
 PDFColor PDFType4567Shading::getColor(PDFColor colorOrFunctionParameter) const
 {
-    if (!m_functions.empty())
+    if (m_functions.empty())
     {
-        const PDFReal t = colorOrFunctionParameter[0];
-
-        Q_ASSERT(m_colorComponentCount == 1);
-        std::vector<PDFReal> colorBuffer(m_colorSpace->getColorComponentCount(), 0.0);
-        if (m_functions.size() == 1)
-        {
-            PDFFunction::FunctionResult result = m_functions.front()->apply(&t, &t + 1, colorBuffer.data(), colorBuffer.data() + colorBuffer.size());
-            if (!result)
-            {
-                throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Error occured during mesh creation of shading: %1").arg(result.errorMessage));
-            }
-        }
-        else
-        {
-            for (size_t i = 0, count = colorBuffer.size(); i < count; ++i)
-            {
-                PDFFunction::FunctionResult result = m_functions[i]->apply(&t, &t + 1, colorBuffer.data() + i, colorBuffer.data() + i + 1);
-                if (!result)
-                {
-                    throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Error occured during mesh creation of shading: %1").arg(result.errorMessage));
-                }
-            }
-        }
-
-        return PDFAbstractColorSpace::convertToColor(colorBuffer);
+        return colorOrFunctionParameter;
     }
 
-    return colorOrFunctionParameter;
+    Q_ASSERT(m_colorComponentCount == 1);
+    std::vector<PDFReal> colorBuffer(m_colorSpace->getColorComponentCount(), 0.0);
+    const PDFFunction::FunctionResult result = applyFunctions(m_functions, colorOrFunctionParameter[0], colorBuffer.data(), colorBuffer.data() + colorBuffer.size());
+    if (!result)
+    {
+        throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Error occured during mesh creation of shading: %1").arg(result.errorMessage));
+    }
+
+    return PDFAbstractColorSpace::convertToColor(colorBuffer);
 }
 
-bool PDFType4567Shading::isSimilarColor(const PDFColor& color1, const PDFColor& color2, PDFReal tolerance) const
+bool PDFType4567Shading::isSimilarColor(const PDFColor& color1, const PDFColor& color2, const PDFShadingColors& colors, PDFReal tolerance) const
 {
-    if (m_functions.empty())
+    if (colors.isEmpty())
     {
         return PDFAbstractColorSpace::isColorEqual(color1, color2, tolerance);
     }
 
-    // The function can have the same value in two distant points and another one between them
-    constexpr PDFReal MAXIMUM_PARAMETER_STEP = 1.0 / 32.0;
-    const PDFReal parameterRange = std::fabs(m_limits[1] - m_limits[0]);
-    return std::fabs(color1[0] - color2[0]) <= parameterRange * MAXIMUM_PARAMETER_STEP &&
-           PDFAbstractColorSpace::isColorEqual(getColor(color1), getColor(color2), tolerance);
+    // The same color can be in two distant points, and another one between them
+    const auto [start, end] = getParameterRange();
+    const PDFReal variation1 = colors.getVariation(interpolate(color1[0], start, end, 0.0, 1.0));
+    const PDFReal variation2 = colors.getVariation(interpolate(color2[0], start, end, 0.0, 1.0));
+    return std::fabs(variation1 - variation2) <= tolerance;
+}
+
+std::pair<PDFReal, PDFReal> PDFType4567Shading::getParameterRange() const
+{
+    // Colors of the indexed color space are already converted to its base color space
+    return m_indexedColorSpace ? std::pair<PDFReal, PDFReal>(m_colorSpace->getColorComponentRange(0)) : std::pair(m_limits[0], m_limits[1]);
+}
+
+PDFShadingColors PDFType4567Shading::createParameterColors(const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const
+{
+    if (m_functions.empty() && m_colorSpace->getColorComponentCount() != 1)
+    {
+        return PDFShadingColors();
+    }
+
+    // An error is reported, when the wrong color is used by a triangle
+    const auto [start, end] = getParameterRange();
+    return createColors(m_functions, start, end, true, cms, intent, reporter);
 }
 
 int PDFType4567Shading::getMaximumDepth(const PDFMesh& mesh, size_t remainingCount, const PDFMeshLimit* limit)
@@ -2237,7 +2437,7 @@ void PDFType4567Shading::addSubdividedTriangles(const MeshContext& context, cons
             longestEdge = i;
             maximumLength = length;
         }
-        isColorEqual = isColorEqual && isSimilarColor(colors[i1], colors[i2], settings.tolerance);
+        isColorEqual = isColorEqual && isSimilarColor(colors[i1], colors[i2], context.colors, settings.tolerance);
     }
 
     // First, verify, if we can subdivide the triangle. If we do it, then
@@ -2971,7 +3171,7 @@ PDFShadingSampler* PDFTensorProductPatchShadingBase::createSampler(QTransform us
     return new PDFTensorPatchesSample(this, userSpaceToDeviceSpaceMatrix);
 }
 
-bool PDFTensorProductPatchShadingBase::isEdgeDivided(const PDFTensorPatch& patch, QPointF uv1, QPointF uv2, const PDFMeshQualitySettings& settings) const
+bool PDFTensorProductPatchShadingBase::isEdgeDivided(const PDFTensorPatch& patch, const PDFShadingColors& colors, QPointF uv1, QPointF uv2, const PDFMeshQualitySettings& settings) const
 {
     if (qMax(qAbs(uv1.x() - uv2.x()), qAbs(uv1.y() - uv2.y())) <= MINIMAL_PATCH_TRIANGLE_SIZE)
     {
@@ -3001,7 +3201,7 @@ bool PDFTensorProductPatchShadingBase::isEdgeDivided(const PDFTensorPatch& patch
         return false;
     }
 
-    if (length >= settings.preferredMeshResolution || !isSimilarColor(getPatchColor(patch, uv1), getPatchColor(patch, uv2), settings.tolerance))
+    if (length >= settings.preferredMeshResolution || !isSimilarColor(getPatchColor(patch, uv1), getPatchColor(patch, uv2), colors, settings.tolerance))
     {
         return true;
     }
@@ -3058,6 +3258,7 @@ PDFColor PDFTensorProductPatchShadingBase::getPatchColor(const PDFTensorPatch& p
 void PDFTensorProductPatchShadingBase::fillMesh(PDFMesh& mesh,
                                                 const PDFMeshQualitySettings& settings,
                                                 const PDFTensorPatch& patch,
+                                                const PDFShadingColors& colors,
                                                 const PDFCMS* cms,
                                                 RenderingIntent intent,
                                                 PDFRenderErrorReporter* reporter,
@@ -3133,7 +3334,7 @@ void PDFTensorProductPatchShadingBase::fillMesh(PDFMesh& mesh,
             // Edge i is opposite to the vertex i
             const QPointF& uv1 = uv[(i + 1) % 3];
             const QPointF& uv2 = uv[(i + 2) % 3];
-            isDivided[i] = canDivide && isEdgeDivided(patch, uv1, uv2, settings);
+            isDivided[i] = canDivide && isEdgeDivided(patch, colors, uv1, uv2, settings);
             middles[i] = (uv1 + uv2) * 0.5;
             dividedCount += isDivided[i] ? 1 : 0;
         }
@@ -3231,12 +3432,13 @@ void PDFTensorProductPatchShadingBase::fillMesh(PDFMesh& mesh,
                                                 const PDFOperationControl* operationControl,
                                                 PDFMeshLimit* limit) const
 {
+    const PDFShadingColors colors = createParameterColors(cms, intent, reporter);
     for (size_t i = 0; i < patches.size(); ++i)
     {
         // Triangles, which are left, are divided evenly between the patches. Each patch has two triangles at least.
         const size_t triangleCount = qMin(mesh.getTriangles().size(), MAXIMUM_TRIANGLE_COUNT);
         const size_t maximumTriangleCount = (MAXIMUM_TRIANGLE_COUNT - triangleCount) / (patches.size() - i);
-        fillMesh(mesh, settings, patches[i], cms, intent, reporter, operationControl, limit, maximumTriangleCount);
+        fillMesh(mesh, settings, patches[i], colors, cms, intent, reporter, operationControl, limit, maximumTriangleCount);
 
         if (limit && (limit->isExceeded || PDFOperationControl::isOperationCanceled(operationControl)))
         {

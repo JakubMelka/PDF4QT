@@ -464,6 +464,28 @@ protected:
     /// and the bounding path of the shading.
     PDFMesh createEmptyMesh(const PDFMeshQualitySettings& settings) const;
 
+    /// Applies the color functions of one variable (one function for all components, or one function for each of
+    /// them). Without a function, the parameter is the only component.
+    /// \param functions Color functions
+    /// \param t Input of the functions
+    /// \param colorBegin Begin of the buffer, where the color is stored
+    /// \param colorEnd End of the buffer (size of the buffer must be equal to the number of color components)
+    static PDFFunction::FunctionResult applyFunctions(const std::vector<PDFFunctionPtr>& functions, PDFReal t, PDFReal* colorBegin, PDFReal* colorEnd);
+
+    /// Returns the colors (red, green and blue component) of the shading, which depend on one parameter. The
+    /// parameter is mapped linearly to the range from 0 to 1.
+    /// \param functions Color functions, \sa applyFunctions
+    /// \param start Input of the functions for the parameter 0
+    /// \param end Input of the functions for the parameter 1
+    /// \param isErrorIgnored An error of a function gives an arbitrary color, otherwise an exception is thrown
+    PDFShadingColors createColors(const std::vector<PDFFunctionPtr>& functions,
+                                  PDFReal start,
+                                  PDFReal end,
+                                  bool isErrorIgnored,
+                                  const PDFCMS* cms,
+                                  RenderingIntent intent,
+                                  PDFRenderErrorReporter* reporter) const;
+
     /// A mesh of \p triangleCount triangles is over the limit: sets limit->isExceeded then (no
     /// limit: never)
     static bool isOverLimit(PDFMeshLimit* limit, PDFReal triangleCount);
@@ -515,9 +537,6 @@ public:
 
 protected:
     friend class PDFPattern;
-
-    /// Returns the colors of the shading (red, green and blue component)
-    PDFShadingColors createColors(const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const;
 
     std::vector<PDFFunctionPtr> m_functions;
     QPointF m_startPoint;
@@ -599,8 +618,16 @@ protected:
     /// area between them can be painted by a single color.
     /// \param color1 First color or function parameter
     /// \param color2 Second color or function parameter
+    /// \param colors Colors of the shading, \sa createParameterColors
     /// \param tolerance Color tolerance
-    bool isSimilarColor(const PDFColor& color1, const PDFColor& color2, PDFReal tolerance) const;
+    bool isSimilarColor(const PDFColor& color1, const PDFColor& color2, const PDFShadingColors& colors, PDFReal tolerance) const;
+
+    /// Returns the range of the only value, which defines a color
+    std::pair<PDFReal, PDFReal> getParameterRange() const;
+
+    /// If a color is defined by one value (the parameter of the color function, or the only component of the color
+    /// space), then the colors for its whole range are returned, otherwise an empty object is returned.
+    PDFShadingColors createParameterColors(const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter) const;
 
     /// Reads an edge flag from the data, only two lowest bits are used (ISO 32000-2, Table 81 and Table 83)
     uint8_t readFlag(PDFBitReader& reader) const;
@@ -617,6 +644,7 @@ protected:
     {
         const PDFMeshQualitySettings& settings;
         PDFMesh& mesh;
+        const PDFShadingColors& colors;     ///< \sa createParameterColors
         const PDFCMS* cms = nullptr;
         RenderingIntent intent = RenderingIntent::Unknown;
         PDFRenderErrorReporter* reporter = nullptr;
@@ -863,7 +891,7 @@ protected:
     /// divided in the same way, and there are no gaps between them. Triangles, which don't
     /// touch the meshing area, are left out.
     /// \param maximumTriangleCount If the patch has more triangles, then they are not divided any more
-    void fillMesh(PDFMesh& mesh, const PDFMeshQualitySettings& settings, const PDFTensorPatch& patch, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, const PDFOperationControl* operationControl, PDFMeshLimit* limit, size_t maximumTriangleCount) const;
+    void fillMesh(PDFMesh& mesh, const PDFMeshQualitySettings& settings, const PDFTensorPatch& patch, const PDFShadingColors& colors, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, const PDFOperationControl* operationControl, PDFMeshLimit* limit, size_t maximumTriangleCount) const;
     void fillMesh(PDFMesh& mesh, const PDFMeshQualitySettings& settings, const PDFTensorPatches& patches, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter, const PDFOperationControl* operationControl, PDFMeshLimit* limit) const;
 
     /// The most patches the data can hold (every patch of the least size: one, which shares an
@@ -885,7 +913,7 @@ protected:
     static PDFColor getPatchColor(const PDFTensorPatch& patch, const QPointF& uv);
 
     /// Returns true, if the edge of a triangle is to be divided in its middle
-    bool isEdgeDivided(const PDFTensorPatch& patch, QPointF uv1, QPointF uv2, const PDFMeshQualitySettings& settings) const;
+    bool isEdgeDivided(const PDFTensorPatch& patch, const PDFShadingColors& colors, QPointF uv1, QPointF uv2, const PDFMeshQualitySettings& settings) const;
 
 private:
     friend class PDFPattern;

@@ -75,7 +75,7 @@ public:
             const Color value = function(parameter);
             std::copy(value.cbegin(), value.cend(), color);
         };
-        return PDFShadingColors::create(3, getColor, std::move(breakPoints), isSmooth, TOLERANCE);
+        return PDFShadingColors::create(3, getColor, std::move(breakPoints), isSmooth ? PDFShadingColors::Smoothness::Smooth : PDFShadingColors::Smoothness::Unknown, TOLERANCE);
     }
 
     static Color getColor(const PDFShadingColors& colors, double parameter)
@@ -229,6 +229,7 @@ private slots:
     void colorsCurved();
     void colorsJump();
     void colorsUnknownJump();
+    void colorsTable();
     void colorsStartAndEnd();
     void colorsNoise();
 
@@ -389,7 +390,7 @@ void ShadingGradientTest::colorsLinear()
     QCOMPARE(colors.getParameter(5.0), 1.0);
 
     // Colors of another color space with one component
-    const PDFShadingColors gray = PDFShadingColors::create(1, [](PDFReal s, float* color) { color[0] = float(s); }, { }, true, 0.01f);
+    const PDFShadingColors gray = PDFShadingColors::create(1, [](PDFReal s, float* color) { color[0] = float(s); }, { }, PDFShadingColors::Smoothness::Smooth, 0.01f);
     float value = 0.0f;
     gray.getColor(0.3, &value);
     QCOMPARE(gray.getComponentCount(), size_t(1));
@@ -479,6 +480,23 @@ void ShadingGradientTest::colorsUnknownJump()
     QVERIFY(colors.getStopCount() < 400);
 }
 
+void ShadingGradientTest::colorsTable()
+{
+    // A table with 33 samples (as ICC profiles have them) is linear between the samples. Only one of them, on any place, has another color.
+    for (int peak = 1; peak < 32; ++peak)
+    {
+        auto getColor = [peak](PDFReal s, float* color) { color[0] = float(qMax(0.0, 1.0 - std::abs(s * 32.0 - peak))); };
+        const PDFShadingColors colors = PDFShadingColors::create(1, getColor, { }, PDFShadingColors::Smoothness::Table, Helper::TOLERANCE);
+        for (const double distance : { -1.5, -0.5, 0.0, 0.5, 1.5 })
+        {
+            const double s = (peak + distance) / 32.0;
+            float color = -1.0f;
+            colors.getColor(s, &color);
+            QVERIFY2(std::abs(color - qMax(0.0, 1.0 - std::abs(distance))) < 0.004, qPrintable(QString("peak %1, distance %2: %3").arg(peak).arg(distance).arg(color)));
+        }
+    }
+}
+
 void ShadingGradientTest::colorsStartAndEnd()
 {
     // The color exactly at the start and at the end can differ from the color next to it. The first (last) one is used
@@ -502,7 +520,7 @@ void ShadingGradientTest::colorsNoise()
     // Hostile functions: the number of the evaluations and of the stops is limited
     std::mt19937 generator(1);
     std::uniform_real_distribution<float> distribution(0.0f, 1.0f);
-    for (const bool isSmooth : { true, false })
+    for (const PDFShadingColors::Smoothness smoothness : { PDFShadingColors::Smoothness::Smooth, PDFShadingColors::Smoothness::Table, PDFShadingColors::Smoothness::Unknown })
     {
         size_t evaluationCount = 0;
         auto getColor = [&](PDFReal, float* color)
@@ -510,7 +528,7 @@ void ShadingGradientTest::colorsNoise()
             ++evaluationCount;
             color[0] = distribution(generator);
         };
-        const PDFShadingColors colors = PDFShadingColors::create(1, getColor, { }, isSmooth, Helper::TOLERANCE);
+        const PDFShadingColors colors = PDFShadingColors::create(1, getColor, { }, smoothness, Helper::TOLERANCE);
         QVERIFY(colors.getStopCount() > 1000);
         QVERIFY(colors.getStopCount() < 10000);
         QVERIFY(evaluationCount < 20000);

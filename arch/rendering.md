@@ -45,7 +45,7 @@ The coordinates of a hostile document can overflow in its matrices, and the pain
 | Coordinates in the device | Drawing |
 | --- | --- |
 | Up to 10^9 (`Drawable`) | as they are |
-| Larger, but finite (`Large`) | the area or the line is cut to a square of ±2^20 pixels, an image to its visible samples (`PDFPainterHelper::prepareImage`) |
+| Larger, but finite (`Large`) | the area or the line is cut to a square of +/-2^20 pixels, an image to its visible samples (`PDFPainterHelper::prepareImage`) |
 | Not finite (`Invalid`) | nothing is painted, a clip hides everything |
 
 ### Stencil masks painted by a pattern
@@ -59,7 +59,8 @@ The shape of the mask is a path clipping the pattern, up to `MAXIMUM_STENCIL_MAS
 ### Shadings
 
 - The compiled page keeps a shading as a `PDFMesh` ([pdfpattern.h](../Pdf4QtLibCore/sources/pdfpattern.h)). Types 1 and 4 to 7 are triangles of one color. Types 2 and 3 are a `PDFShadingGradient` ([pdfshadinggradient.h](../Pdf4QtLibCore/sources/pdfshadinggradient.h)): the geometry (`PDFShadingGeometry`), the colors (`PDFShadingColors`) and a matrix, no triangles.
-- `PDFShadingColors` has any number of components and no knowledge of the shading, so it can hold the colors of any color space. Where the function can jump comes from `PDFFunction::addBreakPoints`; a jump is two stops with the same parameter.
+- `PDFShadingColors` has any number of components and no knowledge of the shading, so it can hold the colors of any color space. Where the function can jump comes from `PDFFunction::addBreakPoints`; a jump is two stops with the same parameter. A tint transformation of one colorant adds its own break points (`PDFShadingSmoothnessHelper` in `pdfpattern.cpp`); if they are not known, 256 parts are tested, and 64 for ICC profiles and DeviceCMYK, which can go through tables.
+- Triangles of types 4 to 7 with a color function or with one component are divided by the variation of these colors (`PDFShadingColors::getVariation`), so no stripe between two equal colors is lost.
 - `PDFMesh::paint` draws everything into one opaque picture in the pixels of the device by bands, both paint engines then only draw the picture. The slices of a band are painted by `PDFExecutionPolicy` in the scope `Content`, so a mesh must never be painted by a task of this scope. The paths are painted only by the calling thread.
 - The smoothing has 16 samples per pixel at the same places in `PDFMeshRasterizer` and in `PDFShadingGradientPainter`.
 - An opaque mesh is written to a vector file (PDF, SVG) as shapes, a translucent one as a picture. The redaction works with triangles (`PDFMesh::paintTriangles`).
