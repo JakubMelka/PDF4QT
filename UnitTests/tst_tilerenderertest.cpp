@@ -2359,10 +2359,12 @@ void TileRendererTest::sinkMemory()
     // The conversion, its result (three planes) and six rows: three of the colors, the ones, and two of the pixels of 16 bits. The row of the
     // computation is taken, when the conversion has given its memory back.
     const qint64 rowSize = qint64(tileSize) * 4;
+    const pdf::PDFRasterColorConversion conversion(drawList.getPageColorSpace(), RasterTestTree::createSpace(RasterColorSpace::Model::RGB), drawList.getCms(), drawList.getPageIntent());
+    QVERIFY(!conversion.isIdentity());
     for (const pdf::PDFRasterImageSink::Depth depth : { pdf::PDFRasterImageSink::Depth::Bits8, pdf::PDFRasterImageSink::Depth::Bits16 })
     {
         pdf::PDFRasterImageSink sink(drawList, depth, pdf::PDFRGB{ 1.0f, 1.0f, 1.0f });
-        QCOMPARE(sink.getMemorySize(tileSize), pdf::PDFRasterColorConversion::getMemorySize(tileSize) + (3 * qint64(tileSize) + 6) * rowSize);
+        QCOMPARE(sink.getMemorySize(tileSize), conversion.getMemorySize(tileSize) + (3 * qint64(tileSize) + 6) * rowSize);
         memory.allocate(pdf::PDFGraphicsKernelMemory::Mark(sink.getMemorySize(tileSize)) + 64);
         QVERIFY(memory.takeFloats(16));
         sink.addTile(tile);
@@ -2379,11 +2381,11 @@ void TileRendererTest::sinkMemory()
         }
     }
 
-    // Two rows: the color and its complement
+    // One row: the tints are written as they are
     pdf::PDFRasterFloatSink sink(drawList);
-    QCOMPARE(sink.getMemorySize(tileSize), 2 * rowSize);
+    QCOMPARE(sink.getMemorySize(tileSize), rowSize);
     pdf::PDFGraphicsKernelMemory floatMemory;
-    floatMemory.allocate(pdf::PDFGraphicsKernelMemory::Mark(2 * rowSize) + 64);
+    floatMemory.allocate(pdf::PDFGraphicsKernelMemory::Mark(rowSize) + 64);
     QVERIFY(floatMemory.takeFloats(16));
     tile.memory = &floatMemory;
     sink.addTile(tile);
@@ -2393,6 +2395,29 @@ void TileRendererTest::sinkMemory()
     {
         const float* values = sink.getValues().data() + 5 * i;
         QVERIFY(values[0] == cyan[i] && values[1] == magenta[i] && values[2] == 0.0f && values[3] == 0.0f && values[4] == 1.0f);
+    }
+
+    // Two rows in an additive space: the color and its complement
+    tree.pageSpace = RasterColorSpace::Model::RGB;
+    tree.children = { Node::fill(QRectF(0, 0, 8, 6), RasterSourceColor::rgb(0.2, 0.4, 0.0)) };
+    settings = tree.createSettings();
+    settings.tileSize = tileSize;
+    const pdf::PDFRasterDrawList additiveList(tree.createScene(), settings);
+    QVERIFY(additiveList.isValid());
+    pdf::PDFRasterFloatSink additiveSink(additiveList);
+    QCOMPARE(additiveSink.getMemorySize(tileSize), 2 * rowSize);
+    pdf::PDFGraphicsKernelMemory additiveMemory;
+    additiveMemory.allocate(pdf::PDFGraphicsKernelMemory::Mark(2 * rowSize) + 64);
+    QVERIFY(additiveMemory.takeFloats(16));
+    tile.memory = &additiveMemory;
+    tile.componentCount = 3;
+    additiveSink.addTile(tile);
+    QCOMPARE(additiveMemory.getMark(), pdf::PDFGraphicsKernelMemory::Mark(64));
+    QCOMPARE(additiveSink.getChannelCount(), 4);
+    for (size_t i = 0; i < pixelCount; ++i)
+    {
+        const float* values = additiveSink.getValues().data() + 4 * i;
+        QVERIFY(values[0] == 1.0f - cyan[i] && values[1] == 1.0f - magenta[i] && values[2] == 1.0f && values[3] == 1.0f);
     }
 }
 
