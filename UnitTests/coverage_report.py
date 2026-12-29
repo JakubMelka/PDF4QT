@@ -67,6 +67,7 @@ import time
 
 # The tests of the library Pdf4QtLibCore that draw pages or use the shared classes of the renderer
 RENDERING_TESTS = ('UnitTestsGraphicsKernel(Access)?|UnitTestsPageDrawing|UnitTestsPainterUtils|UnitTestsBlendPaintEngine|UnitTestsColorsAndShadings|UnitTestsShadingGradient|UnitTestsRasterReference|'
+                   'UnitTestsRaster(Clip|Coverage|DrawList|Resolver|Scene)|UnitTestsTileRenderer|UnitTestsCompositor|UnitTestsDefaultColorSpaces|UnitTestsPathBoolean|'
                    'UnitTestsTransparencyRenderer|UnitTestsContent(Processor|Rendering|Display|Helpers)|UnitTestsOutputPreview|'
                    'UnitTestsInkCoverage|UnitTestsDocumentToolRedact|UnitTestsColorProfiles|UnitTestsImageOptimizer|UnitTestsScannedPages')
 

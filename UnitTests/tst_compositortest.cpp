@@ -360,6 +360,8 @@ void CompositorTest::shortcuts_data()
     QTest::newRow("text, fill and stroke, alphas") << textOfTwoAlphas << 1 << 1;
     QTest::newRow("text, fill and stroke, overprint, Normal") << overprintedText.withMode(Mode::Normal).withOverprint() << 1 << 1;
     QTest::newRow("text, fill and stroke, overprint, Screen") << overprintedText.withOverprint() << 4 << 7;
+    // Each glyph is a non-knockout group: the fill is visible through the translucent stroke of the same glyph, also in the knockout group of the text
+    QTest::newRow("text, fill and stroke, overprint, alpha 1, opacity of the source") << overprintedText.withMode(Mode::Normal).withAlpha(1.0).withOverprint().withSource(false, true) << 4 << 7;
     overprintedText.rects = { left };
     QTest::newRow("one glyph, fill and stroke, overprint, Screen") << overprintedText.withOverprint() << 2 << 3;
 
@@ -474,7 +476,8 @@ void CompositorTest::shortcuts()
     for (const bool isPageKnockout : { false, true })
     {
         tree.isPageKnockout = isPageKnockout;
-        for (const Settings::Shortcuts shortcuts : { Settings::Shortcuts(Settings::AllShortcuts), Settings::Shortcuts(Settings::NoShortcut), Settings::Shortcuts(Settings::SingleElement) })
+        for (const Settings::Shortcuts shortcuts : { Settings::Shortcuts(Settings::AllShortcuts), Settings::Shortcuts(Settings::NoShortcut), Settings::Shortcuts(Settings::SingleElement),
+                                                     Settings::Shortcuts(Settings::AllShortcuts & ~Settings::TextUnion), Settings::Shortcuts(Settings::AllShortcuts & ~Settings::FillStroke) })
         {
             settings.shortcuts = shortcuts;
             const QString failure = tree.check(settings, TOLERANCE);
