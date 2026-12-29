@@ -755,6 +755,42 @@ void RasterDrawListTest::preparedClips()
     geometry->bounds = QRectF(QPointF(-1e100, 2), QPointF(5, 5));
     getItem(scene, 0).path = geometry;
     QCOMPARE(DrawList(scene, tree.createSettings()).getClips().getPreparedCount(), size_t(2));
+
+    // The right side of such a box is 0 by the rounding, that is out of the visible box, but the path is in it. The same for the bottom.
+    tree.size = QSize(16, 16);
+    for (const bool isVertical : { false, true })
+    {
+        geometry = std::make_shared<pdf::PDFRasterGeometry>(*geometry);
+        geometry->points = { QPointF(-1e100, 9), QPointF(14, 9), QPointF(14, 14), QPointF(-1e100, 14) };
+        geometry->bounds = QRectF(QPointF(-1e100, 9), QPointF(14, 14));
+        if (isVertical)
+        {
+            for (QPointF& point : geometry->points)
+            {
+                point = point.transposed();
+            }
+            geometry->bounds = QRectF(QPointF(9, -1e100), QPointF(14, 14));
+        }
+        scene.pageBox = QRectF(8, 8, 8, 8);
+        getItem(scene, 0).path = geometry;
+        QCOMPARE(DrawList(scene, tree.createSettings()).getClips().getPreparedCount(), size_t(2));
+    }
+
+    // The nodes of the scene are not needed after the creation: a clip, which nobody has used, is empty
+    tree.children = { Node::fill(QRectF(2, 2, 3, 3), red()).withClip(clip), Node::fill(QRectF(100, 2, 3, 3), red()).withClip(clip) };
+    const DrawList drawList(tree.createScene(), tree.createSettings());
+    QVERIFY(!drawList.getClips().getBounds(1).isEmpty());
+    QVERIFY(drawList.getClips().getBounds(2).isEmpty());
+
+    // A canceled clip of the last object: 1 = the object, 2 = its clip
+    tree.children = { Node::fill(QRectF(2, 2, 3, 3), red()).withClip(clip) };
+    for (int question = 1; question < 4; ++question)
+    {
+        const RasterDrawListTestControl control(question);
+        Settings settings = tree.createSettings();
+        settings.operationControl = &control;
+        QCOMPARE(DrawList(tree.createScene(), settings).isValid(), question == 3);
+    }
 }
 
 void RasterDrawListTest::simplifiedClips()

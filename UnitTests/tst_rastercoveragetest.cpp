@@ -1011,7 +1011,13 @@ void RasterCoverageTest::crowdedCellByLines()
     {
         scribble.emplace_back(position(generator), i % 2 == 0 ? -2.0 : 66.0);
     }
-    Polygon divided = { QPointF(100.0, 20.0), QPointF(105.0, 20.0), QPointF(105.0, 30.0), QPointF(100.0, 30.0) };
+    // The right side is divided only at the lines: its edges go from one line to the next one
+    Polygon divided = { QPointF(100.0, 20.0), QPointF(105.0, 20.0) };
+    for (int i = 1; i < 32; i += 2)
+    {
+        divided.emplace_back(105.0, 25.0 + i / 32.0);
+    }
+    divided.insert(divided.end(), { QPointF(105.0, 30.0), QPointF(100.0, 30.0) });
     for (int i = 32; i >= 0; --i)
     {
         divided.emplace_back(100.0, 25.0 + i / 32.0);
