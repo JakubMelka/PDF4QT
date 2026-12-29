@@ -117,6 +117,8 @@ public:
     const std::vector<float>& getValues() const { return m_values; }
 
 private:
+    bool isAdditive() const { return m_componentCount != PDFRasterComponents::MAXIMUM_PROCESS; }
+
     QSize m_size;
     int m_componentCount = 0;
     std::vector<float> m_values;

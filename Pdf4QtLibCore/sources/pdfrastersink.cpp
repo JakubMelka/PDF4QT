@@ -49,19 +49,21 @@ PDFRasterImageSink::PDFRasterImageSink(const PDFRasterDrawList& drawList, Depth 
         m_bits = m_image.bits();
         m_bytesPerLine = m_image.bytesPerLine();
 
-        // The paper is rounded as the tiles are, they are not drawn where nothing is painted
+        // The paper is computed as in the tiles, by its complement, because the tiles with nothing painted are not drawn
         constexpr int COUNT = 16;
+        const PDFRGB paperColor = m_paper.value_or(PDFRGB{ 1.0f, 1.0f, 1.0f });
+        const std::array<float, 4> values = { 1.0f - (1.0f - paperColor[0]), 1.0f - (1.0f - paperColor[1]), 1.0f - (1.0f - paperColor[2]), m_paper ? 1.0f : 0.0f };
         PDFGraphicsKernelMemory memory;
-        memory.allocate(8 * COUNT * sizeof(float));
+        memory.allocate((values.size() * sizeof(float) + getPixelSize()) * COUNT);
         std::array<float*, 4> rows = { };
         for (size_t i = 0; i < rows.size(); ++i)
         {
             rows[i] = memory.takeFloats(COUNT);
-            PDFGraphicsKernelAccess::get().fill(rows[i], i < 3 ? (m_paper ? (*m_paper)[i] : 1.0f) : (m_paper ? 1.0f : 0.0f), COUNT);
+            PDFGraphicsKernelAccess::get().fill(rows[i], values[i], COUNT);
         }
-        unsigned short* pixels = memory.takeShorts(4 * COUNT);
-        packPixels(pixels, rows[0], rows[1], rows[2], rows[3], COUNT);
         const size_t pixelSize = getPixelSize();
+        unsigned short* pixels = memory.takeShorts(COUNT * pixelSize / sizeof(unsigned short));
+        packPixels(pixels, rows[0], rows[1], rows[2], rows[3], COUNT);
         for (int y = 0; y < m_image.height(); ++y)
         {
             uchar* row = m_bits + y * m_bytesPerLine;
@@ -90,9 +92,10 @@ PDFRasterImageSink::~PDFRasterImageSink() = default;
 
 qint64 PDFRasterImageSink::getMemorySize(int tileSize) const
 {
-    // Three planes of the converted colors, three rows of the result, a row of ones and one of the pixels (two values for 16 bits)
+    // Three rows of the result, a row of ones, the pixels (two values for 16 bits) and a working row; before it the converted planes and
+    // the memory of the conversion, which is larger than the row
     const qint64 rowSize = qint64(tileSize) * qint64(sizeof(float));
-    return PDFRasterColorConversion::getMemorySize(tileSize) + 3 * rowSize * tileSize + 6 * rowSize;
+    return m_conversion.isIdentity() ? 7 * rowSize : 3 * rowSize * tileSize + 6 * rowSize + m_conversion.getMemorySize(tileSize);
 }
 
 void PDFRasterImageSink::addTile(const PDFRasterTile& tile)
@@ -186,7 +189,8 @@ PDFRasterFloatSink::~PDFRasterFloatSink() = default;
 
 qint64 PDFRasterFloatSink::getMemorySize(int tileSize) const
 {
-    return qint64(tileSize) * qint64(sizeof(float)) * 2;
+    // The color, and its complement in an additive space
+    return qint64(tileSize) * qint64(sizeof(float)) * (isAdditive() ? 2 : 1);
 }
 
 void PDFRasterFloatSink::addTile(const PDFRasterTile& tile)
@@ -195,8 +199,7 @@ void PDFRasterFloatSink::addTile(const PDFRasterTile& tile)
     PDFGraphicsKernelMemory& memory = *tile.memory;
     const PDFGraphicsKernelMemory::Mark mark = memory.getMark();
     float* color = memory.takeFloats(size_t(tile.rowLength));
-    float* complement = memory.takeFloats(size_t(tile.rowLength));
-    const bool isAdditive = m_componentCount != PDFRasterComponents::MAXIMUM_PROCESS;
+    float* complement = isAdditive() ? memory.takeFloats(size_t(tile.rowLength)) : nullptr;
     const size_t channelCount = size_t(getChannelCount());
 
     for (int y = 0; y < tile.rect.height(); ++y)
@@ -217,7 +220,7 @@ void PDFRasterFloatSink::addTile(const PDFRasterTile& tile)
                     kernel.fill(color, 0.0f, tile.rowLength);
                 }
                 values = color;
-                if (isAdditive)
+                if (complement)
                 {
                     kernel.complement(complement, color, tile.rowLength);
                     values = complement;

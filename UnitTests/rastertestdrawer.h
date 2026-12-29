@@ -40,9 +40,12 @@ namespace pdftest
 class RasterTestTileDrawer : public RasterTestDrawer
 {
 public:
-    explicit RasterTestTileDrawer(RasterTestImage::Kind kind, pdf::PDFRasterDrawListSettings::Shortcuts shortcuts = pdf::PDFRasterDrawListSettings::AllShortcuts) :
+    explicit RasterTestTileDrawer(RasterTestImage::Kind kind,
+                                  pdf::PDFRasterDrawListSettings::Shortcuts shortcuts = pdf::PDFRasterDrawListSettings::AllShortcuts,
+                                  pdf::RenderingIntent pageIntent = pdf::RenderingIntent::RelativeColorimetric) :
         m_kind(kind),
-        m_shortcuts(shortcuts)
+        m_shortcuts(shortcuts),
+        m_pageIntent(pageIntent)
     {
 
     }
@@ -68,6 +71,7 @@ private:
 
     RasterTestImage::Kind m_kind;
     pdf::PDFRasterDrawListSettings::Shortcuts m_shortcuts;
+    pdf::RenderingIntent m_pageIntent;
 };
 
 }   // namespace pdftest

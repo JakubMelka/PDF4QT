@@ -91,7 +91,7 @@ private:
         Region region;
         std::array<float*, PDFRasterComponents::MAXIMUM> colors = { };
         Mask painted = 0;       ///< Planes that are initialized, the others are zero
-        bool isEmpty = false;   ///< No element is in the tile
+        bool isEmpty = true;    ///< Nothing has been painted, the planes of the alpha and of the shape are not initialized
         float* alpha = nullptr;
         float* shape = nullptr;
         std::array<const float*, PDFRasterComponents::MAXIMUM> backdropColors = { };
@@ -127,6 +127,7 @@ private:
         std::array<float*, PDFRasterComponents::MAXIMUM> colors = { };
         float* shape = nullptr;
         float* opacity = nullptr;
+        float* alpha = nullptr;
     };
 
     struct ObjectMasks
@@ -139,13 +140,18 @@ private:
     float* takePlane();
     void clearRegion(float* plane, const Region& region) const;
 
-    void drawElements(Buffers& buffers, int groupIndex);
+    /// Takes the planes and draws the elements of the group in the tile
+    /// \param first The first one in m_elements, the others are behind it
+    void drawElements(Buffers& buffers, size_t first);
+
+    /// Initializes the planes of the alpha and of the shape before the first painting
+    void initialize(Buffers& buffers) const;
     size_t getFirstVisible(const Buffers& buffers, size_t first, size_t last);
     void drawObject(Buffers& buffers, const PDFRasterDrawElement& element);
     void drawSingle(Buffers& buffers, const PDFRasterDrawElement& element, const Region& region, const ObjectMasks& masks);
     void drawFillStroke(Buffers& buffers, const PDFRasterDrawElement& element, const Region& region, const ObjectMasks& masks);
     void drawGroup(Buffers& parent, const PDFRasterDrawElement& element);
-    void createBackdrop(const Buffers& parent, Buffers& buffers);
+    void createBackdrop(Buffers& parent, Buffers& buffers);
 
     /// Gets the clips and the mask of an element
     /// \returns false, if nothing is visible
@@ -172,6 +178,10 @@ private:
     /// \param alphaTarget Working row
     /// \param coverage Row of the coverage
     ShapeAlpha getShapeAlpha(float* shapeTarget, float* alphaTarget, const float* coverage, const PDFRasterDrawElement& element, const SourcePlanes& source, const ObjectMasks& masks, qsizetype offset, int count) const;
+
+    /// Multiplies the row by \p factors (nullptr = 1), by the constant alpha, by the mask and by the opacity of the source
+    /// \returns the row of the target, or the coverage, if there is nothing to multiply
+    const float* applyOpacity(float* target, const float* coverage, const float* factors, const SourcePlanes& source, const ObjectMasks& masks, qsizetype offset, int count) const;
 
     /// Multiplies the row by the clips
     /// \returns the row of the target, or the source, if nothing is clipped

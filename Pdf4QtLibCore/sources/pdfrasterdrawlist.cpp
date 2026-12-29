@@ -24,12 +24,14 @@
 #include "pdfgraphicskernelaccess.h"
 #include "pdfgraphicskernel.h"
 #include "pdfgraphicskernelmemory.h"
+#include "pdfoperationcontrol.h"
 #include "pdfdbgheap.h"
 
 #include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <map>
 
 namespace pdf
 {
@@ -119,13 +121,13 @@ bool PDFRasterColorConversion::convertColors(const PDFAbstractColorSpace* source
     return PDFAbstractColorSpace::transform(source, target, cms, intent, input, output, nullptr);
 }
 
-qint64 PDFRasterColorConversion::getMemorySize(int count)
+qint64 PDFRasterColorConversion::getMemorySize(int count) const
 {
-    // Three groups of planes of at most four components (the colors as pixels, their results as pixels and as planes), the indices, a row,
-    // the table, and the rest up to an aligned size of each of them
+    // The colors as pixels, their results as pixels and as planes, the indices, all of them with the pixels that have no color; a row and
+    // the table
     const qint64 pixelCount = qint64(count) * count + 16;
-    const int planeCount = 3 * PDFRasterComponents::MAXIMUM_PROCESS + 1;
-    return (planeCount * pixelCount + count + TABLE_SIZE + 16 * PDFRasterComponents::MAXIMUM_PROCESS) * qint64(sizeof(float));
+    const qint64 planeCount = m_sourceCount + 2 * m_targetCount + 1;
+    return (planeCount * pixelCount + count + TABLE_SIZE) * qint64(sizeof(float));
 }
 
 void PDFRasterColorConversion::convert(const float* const* colors, const float* alpha, float* const* target, int rowLength, int count, int rowCount, PDFGraphicsKernelMemory& memory) const
@@ -142,7 +144,6 @@ void PDFRasterColorConversion::convert(const float* const* colors, const float* 
     int* changes = memory.takeIntegers(size_t(count));
     int* table = memory.takeIntegers(TABLE_SIZE);
     std::fill_n(table, size_t(TABLE_SIZE), 0);
-    std::fill_n(input, sourceCount, 0.0f);
 
     size_t colorCount = 1;
     std::array<float, PDFRasterComponents::MAXIMUM_PROCESS> color = { };
@@ -306,6 +307,7 @@ private:
 
     // Colors
 
+    /// \returns the index of the space, or -1, if there are too many of them
     int addSpace(const PDFColorSpacePointer& space);
     int addConversion(int source, int target, RenderingIntent intent);
 
@@ -328,6 +330,8 @@ private:
     /// \returns false, if the item cannot be painted
     bool preparePaint(const PDFRasterItem& item, const PDFRasterPaint& paint, bool isStroke, const Context& context, Paint& result);
     bool prepareSource(const PDFRasterItem& item, bool isStroke, const Context& context, PDFRasterDrawList::Feature feature, Paint& result);
+
+    /// \param mask Is changed only to the index of the mask
     bool prepareMask(const PDFRasterItem& item, int& mask);
 
     // Items
@@ -347,12 +351,14 @@ private:
     void addFillStroke(const PDFRasterItem& item, Node&& node, const Context& context, Nodes& nodes);
 
     /// Adds an object, if it can change something
-    void addObject(Node&& node, const Context& context, Nodes& nodes);
+    void addObject(Node&& node, Nodes& nodes);
 
     // Shortcuts
 
     void addGroupNode(Node&& node, const Context& context, Nodes& nodes);
-    bool replaceBySingleElement(Node& node) const;
+
+    /// Replaces the group by its only element, if the element can have the properties of both
+    void replaceBySingleElement(Node& node) const;
 
     /// Is only Normal used by the elements, also by those of nested non-isolated groups?
     static bool isNormalOnly(const Nodes& nodes);
@@ -361,11 +367,15 @@ private:
     bool isOpaque(const Nodes& nodes) const;
     bool isOpaque(const Node& node) const;
     bool isOpaque(const Paint& paint, const Node& node) const;
+
+    /// Has the source of the color an opacity of its own?
+    bool isTranslucent(const Paint& paint) const;
     static bool isPlain(const Node& node) { return node.blendMode == BlendMode::Normal && node.fill.alpha == 1.0 && node.mask < 0; }
 
     bool hasFreeClip(const Node& node);
 
-    /// Covers the clip the rectangle completely?
+    /// Covers the clip the rectangle completely? It is decided from the geometry, the time does not depend on the size of the picture. A
+    /// clip that is not simple (text) never does.
     bool isClipFull(int clip, const QRect& rect);
 
     // The list
@@ -375,10 +385,14 @@ private:
     void flatten(int groupIndex, Nodes&& nodes);
     void finishGroups();
     Mask getPaintComponents(const PDFRasterDrawPaint& paint, int componentCount) const;
-    qint64 getMemorySize(int groupIndex) const;
+    qint64 getMemorySize(int groupIndex, const PDFRasterDrawGroup* parent) const;
     void createBins();
 
-    static constexpr int CLIP_BLOCK = 256;
+    /// Is the preparation canceled, or has the page too many objects?
+    bool isStopped();
+
+    /// Pixels of a row for the test of a clip
+    static constexpr int CLIP_ROW = 16;
 
     const PDFRasterScene& m_scene;
     const PDFRasterDrawListSettings& m_settings;
@@ -389,7 +403,8 @@ private:
     std::vector<int> m_masks;               ///< Index in the list for each soft mask of the scene, -2 = not created yet, -1 = not implemented
     qint64 m_elementCount = 0;
     bool m_isTooLarge = false;
-    std::vector<std::pair<std::array<int, 3>, int>> m_conversionKeys;
+    bool m_isCanceled = false;
+    std::map<std::array<int, 3>, int> m_conversions;    ///< Source, target, intent
     PDFGraphicsKernelMemory m_memory;
     PDFRasterShape::Workspace m_workspace;
     PDFRasterOutlineCache m_outlineCache;
@@ -474,7 +489,7 @@ void PDFRasterDrawListBuilder::build()
 
     // Pixels touched by the visible box of the page. A small error of the matrix must not add a row of pixels.
     const QRectF pageBox = m_settings.toDevice.mapRect(m_scene.pageBox);
-    if (pageBox.isValid() && std::isfinite(pageBox.left() + pageBox.top() + pageBox.right() + pageBox.bottom()))
+    if (pageBox.isValid() && std::isfinite(pageBox.right() + pageBox.bottom()))
     {
         constexpr double EPSILON = 1e-6;
         const QRectF box = pageBox.intersected(QRectF(m_page));
@@ -483,14 +498,18 @@ void PDFRasterDrawListBuilder::build()
         m_visible = QRect(QPoint(left, top), QPoint(qCeil(box.right() - EPSILON) - 1, qCeil(box.bottom() - EPSILON) - 1)).intersected(m_page);
     }
 
-    m_list.m_clips = std::make_unique<PDFRasterClips>(m_scene.clips, m_settings.toDevice, m_page);
-    m_memory.allocate(PDFGraphicsKernelMemory::Mark(CLIP_BLOCK) * CLIP_BLOCK * sizeof(float));
+    m_list.m_clips = std::make_shared<PDFRasterClips>(m_scene.clips, m_settings.toDevice, m_page);
+    m_memory.allocate(CLIP_ROW * sizeof(float));
 
     Context context;
     context.spaces.push_back(0);
     context.isKnockout = pageGroup.knockout;
     m_visitedGroups.front() = true;
     Nodes nodes = createChildren(pageGroup, context);
+    if (m_isCanceled)
+    {
+        return;
+    }
     if (m_isTooLarge)
     {
         reportError(RenderErrorType::Error, PDFTranslationContext::tr("The page has too many objects."));
@@ -504,7 +523,12 @@ void PDFRasterDrawListBuilder::build()
     flatten(0, std::move(nodes));
     finishGroups();
 
-    m_list.m_memorySize = getMemorySize(0);
+    qint64 maskSize = 0;
+    for (const std::shared_ptr<const PDFRasterMask>& mask : m_list.m_masks)
+    {
+        maskSize = std::max(maskSize, mask->getMemorySize(m_settings.tileSize));
+    }
+    m_list.m_memorySize = getMemorySize(0, nullptr) + maskSize;
     if (m_list.m_memorySize > m_settings.maximumMemory)
     {
         reportError(RenderErrorType::Error, PDFTranslationContext::tr("The page needs too much memory."));
@@ -527,6 +551,11 @@ int PDFRasterDrawListBuilder::addSpace(const PDFColorSpacePointer& space)
     {
         return int(std::distance(spaces.cbegin(), it));
     }
+    if (!spaces.empty() && int(spaces.size()) >= m_settings.maximumSpaceCount)
+    {
+        reportError(RenderErrorType::Error, PDFTranslationContext::tr("The transparency groups have too many color spaces."));
+        return -1;
+    }
 
     spaces.push_back(space);
     m_list.m_spaceComponentCounts.push_back(int(space->getColorComponentCount()));
@@ -536,15 +565,15 @@ int PDFRasterDrawListBuilder::addSpace(const PDFColorSpacePointer& space)
 int PDFRasterDrawListBuilder::addConversion(int source, int target, RenderingIntent intent)
 {
     const std::array<int, 3> key = { source, target, int(intent) };
-    const auto it = std::find_if(m_conversionKeys.cbegin(), m_conversionKeys.cend(), [&key](const auto& item) { return item.first == key; });
-    if (it != m_conversionKeys.cend())
+    const auto it = m_conversions.find(key);
+    if (it != m_conversions.cend())
     {
         return it->second;
     }
 
     const int index = int(m_list.m_conversions.size());
     m_list.m_conversions.push_back(std::make_shared<PDFRasterColorConversion>(m_list.m_spaces[source], m_list.m_spaces[target], m_settings.cms, intent));
-    m_conversionKeys.emplace_back(key, index);
+    m_conversions.emplace(key, index);
     return index;
 }
 
@@ -751,9 +780,9 @@ bool PDFRasterDrawListBuilder::prepareSource(const PDFRasterItem& item, bool isS
         request.scene = &m_scene;
         request.item = &item;
         request.isStroke = isStroke;
-        request.toDevice = m_settings.toDevice;
         request.colorSpace = m_list.m_spaces[context.space];
-        request.cms = m_settings.cms;
+        request.settings = &m_settings;
+        request.clips = m_list.m_clips;
         source = m_settings.sourceFactory->createSource(request);
     }
     if (!source)
@@ -770,7 +799,6 @@ bool PDFRasterDrawListBuilder::prepareSource(const PDFRasterItem& item, bool isS
 
 bool PDFRasterDrawListBuilder::prepareMask(const PDFRasterItem& item, int& mask)
 {
-    mask = -1;
     const int index = item.state.softMask;
     if (index < 0)
     {
@@ -788,7 +816,12 @@ bool PDFRasterDrawListBuilder::prepareMask(const PDFRasterItem& item, int& mask)
         std::shared_ptr<const PDFRasterMask> softMask;
         if (m_settings.sourceFactory)
         {
-            softMask = m_settings.sourceFactory->createMask(m_scene, index, m_settings.toDevice, m_settings.cms);
+            PDFRasterSourceFactory::MaskRequest request;
+            request.scene = &m_scene;
+            request.softMask = index;
+            request.settings = &m_settings;
+            request.clips = m_list.m_clips;
+            softMask = m_settings.sourceFactory->createMask(request);
         }
         if (softMask)
         {
@@ -797,12 +830,13 @@ bool PDFRasterDrawListBuilder::prepareMask(const PDFRasterItem& item, int& mask)
         }
     }
 
-    mask = m_masks[index];
-    if (mask < 0)
+    if (m_masks[index] < 0)
     {
         reportMissing(PDFRasterDrawList::FeatureSoftMask);
+        return false;
     }
-    return mask >= 0;
+    mask = m_masks[index];
+    return true;
 }
 
 // Items
@@ -812,7 +846,7 @@ PDFRasterDrawListBuilder::Nodes PDFRasterDrawListBuilder::createChildren(const P
     Nodes nodes;
     for (const int index : group.items)
     {
-        if (m_isTooLarge)
+        if (isStopped())
         {
             break;
         }
@@ -934,8 +968,15 @@ void PDFRasterDrawListBuilder::addGlyphs(const PDFRasterItem& item, const Contex
     }
 
     const QTransform toDevice = item.matrix * m_settings.toDevice;
+    size_t glyphCount = 0;
     for (const PDFRasterGlyph& glyph : item.glyphs)
     {
+        // A run can have millions of glyphs
+        constexpr size_t CONTROL_PERIOD = 256;
+        if (++glyphCount % CONTROL_PERIOD == 0 && isStopped())
+        {
+            return;
+        }
         if (!glyph.outline)
         {
             continue;
@@ -992,7 +1033,6 @@ void PDFRasterDrawListBuilder::addGlyphs(const PDFRasterItem& item, const Contex
 
         Context groupContext = context;
         groupContext.isKnockout = true;
-        groupContext.isBackdrop = !context.isKnockout || context.isBackdrop;
         for (const PDFRasterDrawPart& part : node.parts)
         {
             Node glyphNode = node;
@@ -1011,36 +1051,43 @@ void PDFRasterDrawListBuilder::addArea(const PDFRasterItem& item, const Context&
 {
     Node node = createNode(item, context);
     node.fill.alpha = PDFRasterColorSpaceHelper::clamp(item.state.fillAlpha);
+    node.bounds = m_visible;
+    if (item.type != PDFRasterItem::Type::Shading)
+    {
+        // The image with one pixel around, where its smoothed edges can be. A wrong matrix gives a box that is not valid.
+        const QRectF box = (item.matrix * m_settings.toDevice).mapRect(QRectF(0, 0, 1, 1)).intersected(QRectF(m_visible).adjusted(-1, -1, 1, 1));
+        node.bounds = box.isValid() ? box.toAlignedRect().adjusted(-1, -1, 1, 1) : QRect();
+    }
+    if (!node.bounds.intersects(m_visible))
+    {
+        // The source is not created for nothing
+        return;
+    }
+
     const PDFRasterDrawList::Feature feature = item.type == PDFRasterItem::Type::Shading ? PDFRasterDrawList::FeatureShading : PDFRasterDrawList::FeatureImage;
     if (!prepareSource(item, false, context, feature, node.fill) || !prepareMask(item, node.mask))
     {
         return;
     }
-
-    node.bounds = m_visible;
-    if (item.type != PDFRasterItem::Type::Shading)
-    {
-        const QRectF box = (item.matrix * m_settings.toDevice).mapRect(QRectF(0, 0, 1, 1)).intersected(QRectF(m_visible).adjusted(-1, -1, 1, 1));
-        node.bounds = box.isValid() ? box.toAlignedRect().adjusted(-1, -1, 1, 1) : QRect();
-    }
-    addObject(std::move(node), context, nodes);
+    addObject(std::move(node), nodes);
 }
 
 void PDFRasterDrawListBuilder::addFillStroke(const PDFRasterItem& item, Node&& node, const Context& context, Nodes& nodes)
 {
     if (!node.fill.isPainted || !node.stroke.isPainted)
     {
-        addObject(std::move(node), context, nodes);
+        addObject(std::move(node), nodes);
         return;
     }
 
     // 11.7.4.4: with both parameters of overprint and equal alphas, the parts are opaque and the parameters belong to a
-    // non-knockout group. With Normal it is the same as the knockout group, if the alpha is not a part of the shape (AIS).
+    // non-knockout group. With Normal it is the same as the knockout group, if the alpha is not a part of the shape (AIS) and the
+    // color of the stroke has no opacity of its own: the fill is visible through it then.
     const bool isOverprintGroup = item.state.overprint.overprintFilling && item.state.overprint.overprintStroking && node.fill.alpha == node.stroke.alpha;
-    const bool isGroup = !isShortcut(Shortcut::FillStroke) || (isOverprintGroup && (node.blendMode != BlendMode::Normal || node.isAlphaShape));
+    const bool isGroup = !isShortcut(Shortcut::FillStroke) || (isOverprintGroup && (node.blendMode != BlendMode::Normal || node.isAlphaShape || isTranslucent(node.stroke)));
     if (!isGroup)
     {
-        addObject(std::move(node), context, nodes);
+        addObject(std::move(node), nodes);
         return;
     }
 
@@ -1055,14 +1102,12 @@ void PDFRasterDrawListBuilder::addFillStroke(const PDFRasterItem& item, Node&& n
 
     Context groupContext = context;
     groupContext.isKnockout = group.isKnockout;
-    groupContext.isBackdrop = !context.isKnockout || context.isBackdrop;
     if (isEachGlyph)
     {
         for (const PDFRasterDrawPart& part : node.parts)
         {
             Node glyphNode = node;
             glyphNode.parts = { part };
-            glyphNode.bounds = part.bounds;
             addFillStroke(item, std::move(glyphNode), groupContext, group.children);
         }
         addGroupNode(std::move(group), context, nodes);
@@ -1096,16 +1141,14 @@ void PDFRasterDrawListBuilder::addFillStroke(const PDFRasterItem& item, Node&& n
             partNode.fill = isStroke ? Paint() : node.fill;
             partNode.stroke = isStroke ? node.stroke : Paint();
             addPart(isStroke ? -1 : shape, isStroke ? shape : -1, partNode);
-            addObject(std::move(partNode), groupContext, group.children);
+            addObject(std::move(partNode), group.children);
         }
     }
     addGroupNode(std::move(group), context, nodes);
 }
 
-void PDFRasterDrawListBuilder::addObject(Node&& node, const Context& context, Nodes& nodes)
+void PDFRasterDrawListBuilder::addObject(Node&& node, Nodes& nodes)
 {
-    Q_UNUSED(context);
-
     node.bounds = node.bounds.intersected(m_visible);
     if (node.clips[0] != 0)
     {
@@ -1158,7 +1201,7 @@ void PDFRasterDrawListBuilder::addGroup(const PDFRasterItem& item, const Context
     if (group.isolated && PDFRasterColorSpaceHelper::isBlendingSpace(group.colorSpace))
     {
         const int space = addSpace(getEffectiveSpace(group.colorSpace, context.spaces));
-        if (space != context.space)
+        if (space >= 0 && space != context.space)
         {
             node.space = space;
             node.conversion = addConversion(space, context.space, item.state.renderingIntent);
@@ -1180,13 +1223,28 @@ void PDFRasterDrawListBuilder::addGroup(const PDFRasterItem& item, const Context
 
 bool PDFRasterDrawListBuilder::isNormalOnly(const Nodes& nodes)
 {
-    return std::all_of(nodes.cbegin(), nodes.cend(), [](const Node& node) { return node.blendMode == BlendMode::Normal && (!node.isGroup || node.isIsolated || isNormalOnly(node.children)); });
+    return std::all_of(nodes.cbegin(), nodes.cend(), [](const Node& node) { return node.blendMode == BlendMode::Normal && (node.isIsolated || isNormalOnly(node.children)); });
 }
 
 bool PDFRasterDrawListBuilder::isOpaque(const Paint& paint, const Node& node) const
 {
-    // By AIS, the alpha and the masks are a part of the shape
-    return !paint.isPainted || node.isAlphaShape || (paint.alpha == 1.0 && (paint.source < 0 || !m_list.m_sources[paint.source]->hasOpacity()));
+    // By AIS, the alpha and the masks are a part of the shape, but the object alpha of a pattern is not
+    if (paint.source >= 0 && m_list.m_sources[paint.source]->hasAlpha())
+    {
+        return false;
+    }
+    return !paint.isPainted || node.isAlphaShape || (paint.alpha == 1.0 && !isTranslucent(paint));
+}
+
+bool PDFRasterDrawListBuilder::isTranslucent(const Paint& paint) const
+{
+    return paint.source >= 0 && (m_list.m_sources[paint.source]->hasOpacity() || m_list.m_sources[paint.source]->hasAlpha());
+}
+
+bool PDFRasterDrawListBuilder::isStopped()
+{
+    m_isCanceled = m_isCanceled || PDFOperationControl::isOperationCanceled(m_settings.operationControl);
+    return m_isCanceled || m_isTooLarge;
 }
 
 bool PDFRasterDrawListBuilder::isOpaque(const Node& node) const
@@ -1218,19 +1276,28 @@ bool PDFRasterDrawListBuilder::isClipFull(int clip, const QRect& rect)
         return false;
     }
 
-    // Blocks of the whole picture; the result does not depend on the tiles
+    // The clip leaves a rectangle that it contains as it is, and its first and last pixels are full. They are not full, if it was cut
+    // inside of a pixel.
+    using Element = PDFRasterGeometry::Element;
+    PDFRasterGeometry geometry;
+    geometry.bounds = QRectF(rect);
+    geometry.elements = { Element::Move, Element::Line, Element::Line, Element::Line, Element::Close };
+    geometry.points = { geometry.bounds.topLeft(), geometry.bounds.topRight(), geometry.bounds.bottomRight(), geometry.bounds.bottomLeft() };
+    PDFRasterShape shape = PDFRasterShape::createFill(geometry, QTransform(), m_page, false);
+    if (!m_list.m_clips->intersect(&shape, clip) || !shape.isRectangle())
+    {
+        return false;
+    }
+
     const PDFGraphicsKernelMemory::Mark mark = m_memory.getMark();
     PDFRasterPlane plane;
-    plane.data = m_memory.takeFloats(PDFGraphicsKernelMemory::Mark(CLIP_BLOCK) * CLIP_BLOCK);
-    plane.rowLength = CLIP_BLOCK;
+    plane.data = m_memory.takeFloats(CLIP_ROW);
+    plane.rowLength = CLIP_ROW;
     bool isFull = true;
-    for (int top = rect.top(); top <= rect.bottom() && isFull; top += CLIP_BLOCK)
+    for (const QPoint& pixel : { rect.topLeft(), rect.bottomRight() })
     {
-        for (int left = rect.left(); left <= rect.right() && isFull; left += CLIP_BLOCK)
-        {
-            plane.area = QRect(left, top, CLIP_BLOCK, CLIP_BLOCK).intersected(rect);
-            isFull = m_list.m_clips->getCoverage(clip, plane, m_workspace) == PDFRasterFill::Full;
-        }
+        plane.area = QRect(pixel, QSize(1, 1));
+        isFull = isFull && shape.getCoverage(plane, m_workspace) == PDFRasterFill::Full;
     }
     m_memory.release(mark);
     return isFull;
@@ -1242,11 +1309,11 @@ bool PDFRasterDrawListBuilder::hasFreeClip(const Node& node)
     return std::all_of(node.clips.cbegin(), node.clips.cend(), [this, &bounds](int clip) { return isClipFull(clip, bounds); });
 }
 
-bool PDFRasterDrawListBuilder::replaceBySingleElement(Node& node) const
+void PDFRasterDrawListBuilder::replaceBySingleElement(Node& node) const
 {
     if (node.children.size() != 1 || node.children.front().blendMode != BlendMode::Normal || node.conversion >= 0)
     {
-        return false;
+        return;
     }
 
     Node& child = node.children.front();
@@ -1254,7 +1321,7 @@ bool PDFRasterDrawListBuilder::replaceBySingleElement(Node& node) const
     if (isFillStroke && node.blendMode != BlendMode::Normal)
     {
         // The blend function of a mixture of two colors is not the mixture of the results
-        return false;
+        return;
     }
 
     // At most two clips and one mask
@@ -1264,7 +1331,7 @@ bool PDFRasterDrawListBuilder::replaceBySingleElement(Node& node) const
     std::copy_if(node.clips.cbegin(), node.clips.cend(), std::back_inserter(clips), isClip);
     if (clips.size() > child.clips.size() || (child.mask >= 0 && node.mask >= 0))
     {
-        return false;
+        return;
     }
 
     // Both alphas have to be a part of the same thing, the shape or the opacity. An alpha 1 is a part of both.
@@ -1273,7 +1340,7 @@ bool PDFRasterDrawListBuilder::replaceBySingleElement(Node& node) const
     const bool isNodePlain = node.mask < 0 && node.fill.alpha == 1.0;
     if (!isChildPlain && !isNodePlain && child.isAlphaShape != node.isAlphaShape)
     {
-        return false;
+        return;
     }
 
     // With AIS, the alpha of a run of glyphs belongs to each glyph and that of B to both its parts, but the alpha of the group
@@ -1281,7 +1348,7 @@ bool PDFRasterDrawListBuilder::replaceBySingleElement(Node& node) const
     const bool isAlphaShape = isNodePlain ? child.isAlphaShape : node.isAlphaShape;
     if ((child.parts.size() > 1 || isFillStroke) && isAlphaShape && !isNodePlain)
     {
-        return false;
+        return;
     }
 
     child.isAlphaShape = isAlphaShape;
@@ -1297,7 +1364,6 @@ bool PDFRasterDrawListBuilder::replaceBySingleElement(Node& node) const
 
     Node element = std::move(child);
     node = std::move(element);
-    return true;
 }
 
 void PDFRasterDrawListBuilder::addGroupNode(Node&& node, const Context& context, Nodes& nodes)
@@ -1310,8 +1376,9 @@ void PDFRasterDrawListBuilder::addGroupNode(Node&& node, const Context& context,
     {
         node.bounds = clip != 0 ? node.bounds.intersected(m_list.m_clips->getBounds(clip)) : node.bounds;
     }
-    if (node.children.empty() || node.bounds.isEmpty())
+    if (node.bounds.isEmpty())
     {
+        // Also a group with no children
         return;
     }
 
@@ -1336,17 +1403,13 @@ void PDFRasterDrawListBuilder::addGroupNode(Node&& node, const Context& context,
         }
     }
 
-    if (isShortcut(Shortcut::SingleElement) && replaceBySingleElement(node))
+    if (isShortcut(Shortcut::SingleElement))
     {
-        if (!node.isGroup)
-        {
-            nodes.push_back(std::move(node));
-            return;
-        }
+        replaceBySingleElement(node);
     }
-
-    if (isShortcut(Shortcut::IsolateNormal) && !node.isIsolated && isNormalOnly(node.children))
+    if (isShortcut(Shortcut::IsolateNormal) && isNormal)
     {
+        // It holds for a group that has just replaced its parent too
         node.isIsolated = true;
     }
     nodes.push_back(std::move(node));
@@ -1477,32 +1540,54 @@ void PDFRasterDrawListBuilder::finishGroups()
     }
 }
 
-qint64 PDFRasterDrawListBuilder::getMemorySize(int groupIndex) const
+qint64 PDFRasterDrawListBuilder::getMemorySize(int groupIndex, const PDFRasterDrawGroup* parent) const
 {
-    // The planes of PDFTileRenderer: the colors, the alpha and the shape of the group, the same for its backdrop, then the
-    // larger one of an object and of a child; the innermost planes are those of the conversion
+    // Exactly the planes taken by PDFTileRenderer: the colors, the alpha and the shape of the group, the colors and the alpha of its
+    // backdrop, then the largest need of its elements, or that of its conversion after them. The backdrop are planes of the parent, unless
+    // the painting of the parent has to be united with its own backdrop.
     const PDFRasterDrawGroup& group = m_list.m_groups[groupIndex];
-    const qint64 planeSize = qint64(m_settings.tileSize) * m_settings.tileSize * qint64(sizeof(float));
+    const int tileSize = m_settings.tileSize;
+    const qint64 planeSize = qint64(tileSize) * tileSize * qint64(sizeof(float));
     const qint64 componentCount = std::popcount(group.components);
+    const bool isBackdropComputed = group.isBackdropUsed && !parent->isKnockout && parent->isBackdropUsed;
+    const qint64 planeCount = componentCount + 1 + (group.isShapeUsed ? 1 : 0) + (isBackdropComputed ? componentCount + 1 : 0);
 
-    // An object: its coverage, four planes of a union, and two sources with their shape and opacity
-    qint64 innerSize = 6 * planeSize;
+    qint64 innerSize = 0;
+    if (group.conversion >= 0)
+    {
+        const PDFRasterColorConversion& conversion = *m_list.m_conversions[group.conversion];
+        innerSize = conversion.getTargetCount() * planeSize + conversion.getMemorySize(tileSize);
+    }
+
+    const auto getSourcePlaneCount = [this, &group](const PDFRasterDrawPaint& paint) -> qint64
+    {
+        if (paint.source < 0)
+        {
+            return 0;
+        }
+        const PDFRasterSource& source = *m_list.m_sources[paint.source];
+        return std::popcount(source.getComponents() & group.components) + (source.hasShape() ? 1 : 0) + (source.hasOpacity() ? 1 : 0) + (source.hasAlpha() ? 1 : 0);
+    };
+    const auto getSourceMemorySize = [this, tileSize](const PDFRasterDrawPaint& paint) { return paint.source >= 0 ? m_list.m_sources[paint.source]->getMemorySize(tileSize) : 0; };
+
     for (int i = 0; i < group.elementCount; ++i)
     {
         const PDFRasterDrawElement& element = m_list.m_elements[size_t(group.firstElement + i)];
         qint64 size = 0;
         if (element.group >= 0)
         {
-            size = getMemorySize(element.group) + PDFRasterComponents::MAXIMUM_PROCESS * planeSize + PDFRasterColorConversion::getMemorySize(m_settings.tileSize);
+            size = getMemorySize(element.group, &group);
         }
-        else if (element.fill.source >= 0 || element.stroke.source >= 0)
+        else
         {
-            size = (6 + 2 * (componentCount + 2)) * planeSize;
+            // The weights, the shape and two coverages of B; the shape, the alpha and the coverage of a run of glyphs; the coverage
+            const int objectPlaneCount = element.fill.isPainted && element.stroke.isPainted ? 5 : element.partCount > 1 ? 3 : 1;
+            size = (objectPlaneCount + getSourcePlaneCount(element.fill) + getSourcePlaneCount(element.stroke)) * planeSize + std::max(getSourceMemorySize(element.fill), getSourceMemorySize(element.stroke));
         }
         innerSize = std::max(innerSize, size);
     }
 
-    return (2 * (componentCount + 2)) * planeSize + innerSize;
+    return planeCount * planeSize + innerSize;
 }
 
 void PDFRasterDrawListBuilder::createBins()

@@ -76,11 +76,13 @@ struct RasterTestTreeNode
     /// The soft mask RasterTestTree::getMaskValue
     bool isMasked = false;
 
-    /// Painted by RasterTestTree::getSourceColor in place of the color (both the fill and the stroke): a color that changes with the
+    /// Painted by RasterTestTree::getSourceColor in place of the color (also the stroke): a color that changes with the
     /// pixel, as those of images and shadings. Its shape and its opacity can change too.
     bool isSource = false;
+    bool isStrokeSource = true;         ///< B: false = only the fill is painted by the source, the stroke by its color
     bool isSourceShape = false;
-    bool isSourceOpacity = false;
+    bool isSourceOpacity = false;       ///< As /SMask of an image
+    bool isSourceAlpha = false;         ///< Object alpha, as a tiling pattern
 
     bool isTextKnockout = true;
 
@@ -100,7 +102,7 @@ struct RasterTestTreeNode
     RasterTestTreeNode withSpace(RasterColorSpace::Model model) const;
     RasterTestTreeNode withOverprint() const;
     RasterTestTreeNode withMask() const;
-    RasterTestTreeNode withSource(bool isShape, bool isOpacity) const;
+    RasterTestTreeNode withSource(bool isShape, bool isOpacity, bool isAlpha = false) const;
 };
 
 struct RasterTestTree
@@ -153,6 +155,9 @@ struct RasterTestTree
     static double getMaskValue(int x, int y) { return ((3 * x + 5 * y) % 9) / 8.0; }
     static double getSourceShape(int x, int y) { return ((x + 2 * y) % 5) / 4.0; }
     static double getSourceOpacity(int x, int y) { return ((2 * x + y) % 4 + 1) / 4.0; }
+
+    /// The object alpha of the source divided by its shape
+    static double getSourceAlpha(int x, int y) { return ((x + y) % 3 + 1) / 4.0; }
     static RasterSourceColor getSourceColor(RasterColorSpace::Model model, int x, int y);
 
     /// The area of the pixel inside of the rectangle
