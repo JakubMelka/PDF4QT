@@ -1904,7 +1904,8 @@ void RasterCoverageTest::countedWork()
     QVERIFY(!largeShape.isNormalized());
     QCOMPARE(largeShape.getEdgeCount(), size_t(4802));
     QCOMPARE(largeShape.getDrawnEdgeCount(), size_t(4806));
-    QCOMPARE(largeShape.getWork(), size_t(6 * 4802));
+    // The creation of the index has 2 units for each edge in each cell
+    QCOMPARE(largeShape.getWork(), size_t(6 * 4802 + 2 * 4806));
 
     // The outline of a glyph has no index: each of the 3 x 2 cells goes through all the edges
     Polygon glyph = createScribble(420);

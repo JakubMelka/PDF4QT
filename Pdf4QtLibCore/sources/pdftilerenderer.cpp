@@ -160,12 +160,15 @@ bool PDFTileRenderer::draw(const QRect& part, const PDFOperationControl* operati
         {
             return false;
         }
-        drawTile(tile);
+        if (!drawTile(tile, operationControl))
+        {
+            return false;
+        }
     }
     return m_drawList.isValid();
 }
 
-bool PDFTileRenderer::drawTile(int tile)
+bool PDFTileRenderer::drawTile(int tile, const PDFOperationControl* operationControl)
 {
     if (!m_drawList.isValid() || tile < 0 || tile >= m_drawList.getTileCount())
     {
@@ -173,6 +176,7 @@ bool PDFTileRenderer::drawTile(int tile)
     }
 
     m_tile = tile;
+    m_operationControl = operationControl;
     m_tileRect = m_drawList.getTileRect(tile);
     for (CachedPlanes* planes : { &m_clips, &m_masks })
     {
@@ -191,6 +195,12 @@ bool PDFTileRenderer::drawTile(int tile)
     page.region.count = m_rowLength;
     m_drawList.addTileElements(0, m_tile, m_elements);
     drawElements(page, 0);
+    if (m_workspace->takeCanceled())
+    {
+        // A clip is missing
+        m_memory->release(mark);
+        return false;
+    }
     const bool isEmpty = page.isEmpty;
     initialize(page);
 
@@ -484,7 +494,7 @@ PDFRasterFill PDFTileRenderer::getCachedPlane(CachedPlanes& planes, int index, b
         plane.data = it->data + region.offset;
         plane.rowLength = m_rowLength;
         plane.area = region.area;
-        it->fill = isClip ? m_drawList.getClips().getCoverage(index, plane, *m_workspace) : m_drawList.getMask(index).getValues(plane, *this);
+        it->fill = isClip ? m_drawList.getClips().getCoverage(index, plane, *m_workspace, m_operationControl) : m_drawList.getMask(index).getValues(plane, *this);
         if (it->fill == PDFRasterFill::Partial)
         {
             // Behind the right edge of the picture

@@ -24,6 +24,7 @@
 #include "pdfgraphicskernel.h"
 #include "pdfgraphicskernelaccess.h"
 #include "pdfgraphicskernelmemory.h"
+#include "pdfoperationcontrol.h"
 #include "pdfpainterutils.h"
 #include "pdfrasterresolver.h"
 
@@ -32,12 +33,15 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <limits>
 #include <map>
 #include <optional>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 
 #include "pdfdbgheap.h"
@@ -334,7 +338,8 @@ public:
     Qt::FillRule fillRule = Qt::WindingFill;///< Rule of the edges, when they are not normalized
     bool isNormalized = true;               ///< The edges are the boundary of the area, the winding number is 0 or 1. If not, it is done by cells.
     /// Other work than that of the sweep, in the units of PDFRasterResolver::getWork
-    static constexpr size_t RESULT_EDGE_WORK = 18;  ///< One edge of an intersection for its next use, also for its 56 bytes in the memory
+    static constexpr size_t RESULT_EDGE_WORK = 18;  ///< One edge of an intersection for its next use, also for its 64 bytes in the memory
+    static constexpr size_t GRID_EDGE_WORK = 2;     ///< One edge in one cell of the index
     static constexpr size_t DRAWN_EDGE_WORK = 2;    ///< One edge, which is normalized already, in one drawn part
 
     size_t work = 0;                        ///< Work of the creation in these units
@@ -360,6 +365,12 @@ void PDFRasterOutline::finish()
     if (edges.empty())
     {
         return;
+    }
+
+    if (edges.capacity() > edges.size() + edges.size() / 4)
+    {
+        // The outline stays in the memory
+        edges.shrink_to_fit();
     }
 
     left = right = edges.front().x1;
@@ -1056,6 +1067,10 @@ struct PDFRasterOutlineCache::Data
     using Key = std::tuple<const PDFRasterGeometry*, double, double, double, double>;
 
     std::map<Key, std::shared_ptr<const PDFRasterOutline>> outlines;
+
+    /// Work and size in bytes of all of them
+    size_t work = 0;
+    size_t size = 0;
 };
 
 PDFRasterOutlineCache::PDFRasterOutlineCache() :
@@ -1100,8 +1115,13 @@ public:
     static QRectF getPageRect(const QRect& page) { return QRectF(page.left(), page.top(), page.width(), page.height()); }
 
     /// \param isShared The outline does not depend on its position, so it can be in the cache. The result must not depend on the presence of a cache.
-    static PDFRasterShape createFill(const PDFRasterGeometry& geometry, const QTransform& toDevice, const QRect& page, bool isShared, PDFRasterOutlineCache* cache = nullptr);
+    /// \param isByCells The outline is not normalized at its creation, only its cells, when they are drawn
+    static PDFRasterShape createFill(const PDFRasterGeometry& geometry, const QTransform& toDevice, const QRect& page, bool isShared, PDFRasterOutlineCache* cache = nullptr, bool isByCells = false);
     static PDFRasterShape createWidenedFill(const PDFRasterGeometry& geometry, const QTransform& toDevice, const QRect& page);
+    static PDFRasterOutlineCache::Data::Key getCacheKey(const PDFRasterGeometry& geometry, const QTransform& toDevice)
+    {
+        return PDFRasterOutlineCache::Data::Key(&geometry, toDevice.m11(), toDevice.m12(), toDevice.m21(), toDevice.m22());
+    }
     static PDFRasterShape createStroke(const PDFRasterGeometry& geometry, const PDFRasterStroke& stroke, const QTransform& toDevice, const QRect& page);
 
     /// Returns the box of all points in the device; nullopt, if a number is not finite: then nothing is painted (PDFDeviceGeometry::Range). It
@@ -1110,6 +1130,11 @@ public:
 
     /// Is any of the subpaths possibly thinner than the minimal width?
     static bool hasThinSubpath(const PDFRasterGeometry& geometry, const QTransform& toDevice);
+
+    static PDFRasterShape createRectangle(double left, double top, double right, double bottom, const QRect& page);
+
+    /// Returns the rectangle of a geometry (left, top, right, bottom), if it is one with the sides parallel to the axes
+    static std::optional<std::array<double, 4>> getRectangle(const PDFRasterGeometry& geometry, const QTransform& toDevice);
 
     /// Intersects two shapes. Returns nullopt, if they are not simple, or if there is no work left.
     /// \param remainingWork Work, which can be done (PDFRasterClips::MAXIMUM_WORK); it is decreased
@@ -1123,13 +1148,12 @@ private:
         Crossed     ///< Or not known
     };
 
-    static PDFRasterShape createRectangle(double left, double top, double right, double bottom, const QRect& page);
     static PDFRasterShape createShape(std::shared_ptr<const PDFRasterOutline> outline, double x, double y, const QRect& page);
 
     /// Creates the shape of polygons in the device
-    static PDFRasterShape createShape(PDFRasterPolygons&& polygons, Qt::FillRule fillRule, const QRect& page);
+    static PDFRasterShape createShape(PDFRasterPolygons&& polygons, Qt::FillRule fillRule, const QRect& page, bool isByCells = false);
     /// Creates an outline. The outline of one shape at its place can be normalized by cells, a shared one is normalized at once, if possible.
-    static std::shared_ptr<PDFRasterOutline> createOutline(PDFRasterPolygons&& polygons, Qt::FillRule fillRule, bool isShared);
+    static std::shared_ptr<PDFRasterOutline> createOutline(PDFRasterPolygons&& polygons, Qt::FillRule fillRule, bool isShared, bool isByCells);
 
     /// Normalizes the edges, if possible. The outline is not finished.
     static std::shared_ptr<PDFRasterOutline> createOutline(std::vector<Edge>&& edges, Qt::FillRule fillRule);
@@ -1139,8 +1163,7 @@ private:
     static void addEdges(std::vector<Edge>* edges, const PDFRasterPolygons& polygons);
     static void addEdges(std::vector<Edge>* edges, const PDFRasterShape& shape);
 
-    /// Returns the rectangle of a geometry (left, top, right, bottom), if it is one with the sides parallel to the axes
-    static std::optional<std::array<double, 4>> getRectangle(const PDFRasterGeometry& geometry, const QTransform& toDevice);
+    /// The same for four points
     static std::optional<std::array<double, 4>> getRectangle(const std::array<QPointF, 4>& points);
 
     static PDFRasterGeometry createGeometry(const QPainterPath& path);
@@ -1206,7 +1229,7 @@ PDFRasterShape PDFRasterShapeBuilder::createShape(std::shared_ptr<const PDFRaste
     return shape;
 }
 
-PDFRasterShape PDFRasterShapeBuilder::createShape(PDFRasterPolygons&& polygons, Qt::FillRule fillRule, const QRect& page)
+PDFRasterShape PDFRasterShapeBuilder::createShape(PDFRasterPolygons&& polygons, Qt::FillRule fillRule, const QRect& page, bool isByCells)
 {
     if (polygons.points.empty())
     {
@@ -1234,16 +1257,16 @@ PDFRasterShape PDFRasterShapeBuilder::createShape(PDFRasterPolygons&& polygons, 
     {
         polygons = cut(polygons, pageRect);
     }
-    return createShape(createOutline(std::move(polygons), fillRule, false), 0.0, 0.0, page);
+    return createShape(createOutline(std::move(polygons), fillRule, false, isByCells), 0.0, 0.0, page);
 }
 
-std::shared_ptr<PDFRasterOutline> PDFRasterShapeBuilder::createOutline(PDFRasterPolygons&& polygons, Qt::FillRule fillRule, bool isShared)
+std::shared_ptr<PDFRasterOutline> PDFRasterShapeBuilder::createOutline(PDFRasterPolygons&& polygons, Qt::FillRule fillRule, bool isShared, bool isByCells)
 {
     std::vector<Edge> edges;
     addEdges(&edges, polygons);
 
     std::shared_ptr<PDFRasterOutline> outline;
-    if (isShared || edges.size() <= PDFRasterOutline::MAXIMUM_NORMALIZED_EDGES)
+    if (isShared || (!isByCells && edges.size() <= PDFRasterOutline::MAXIMUM_NORMALIZED_EDGES))
     {
         outline = createOutline(std::move(edges), fillRule);
     }
@@ -1258,6 +1281,7 @@ std::shared_ptr<PDFRasterOutline> PDFRasterShapeBuilder::createOutline(PDFRaster
     if (!outline->isNormalized && !isShared)
     {
         outline->grid = PDFRasterCellGrid::create(polygons, outline->edges);
+        outline->work += outline->grid ? PDFRasterOutline::GRID_EDGE_WORK * outline->grid->getEdgeCount() : 0;
     }
     outline->finish();
     return outline;
@@ -1475,7 +1499,7 @@ std::optional<PDFRasterShapeBuilder::Box> PDFRasterShapeBuilder::getDeviceBox(co
     return sum == 0.0 && range != PDFDeviceGeometry::Range::Invalid ? std::make_optional(box) : std::nullopt;
 }
 
-PDFRasterShape PDFRasterShapeBuilder::createFill(const PDFRasterGeometry& geometry, const QTransform& toDevice, const QRect& page, bool isShared, PDFRasterOutlineCache* cache)
+PDFRasterShape PDFRasterShapeBuilder::createFill(const PDFRasterGeometry& geometry, const QTransform& toDevice, const QRect& page, bool isShared, PDFRasterOutlineCache* cache, bool isByCells)
 {
     if (geometry.isEmpty() || page.isEmpty() || !toDevice.isAffine())
     {
@@ -1523,10 +1547,10 @@ PDFRasterShape PDFRasterShapeBuilder::createFill(const PDFRasterGeometry& geomet
     };
     if (isLarge || !isShared)
     {
-        return createShape(createPolygons(x, y), geometry.fillRule, page);
+        return createShape(createPolygons(x, y), geometry.fillRule, page, isByCells);
     }
 
-    const PDFRasterOutlineCache::Data::Key key(&geometry, toDevice.m11(), toDevice.m12(), toDevice.m21(), toDevice.m22());
+    const PDFRasterOutlineCache::Data::Key key = getCacheKey(geometry, toDevice);
     if (cache)
     {
         const auto it = cache->m_data->outlines.find(key);
@@ -1536,10 +1560,12 @@ PDFRasterShape PDFRasterShapeBuilder::createFill(const PDFRasterGeometry& geomet
         }
     }
 
-    std::shared_ptr<const PDFRasterOutline> outline = createOutline(createPolygons(0.0, 0.0), geometry.fillRule, true);
+    std::shared_ptr<const PDFRasterOutline> outline = createOutline(createPolygons(0.0, 0.0), geometry.fillRule, true, false);
     if (cache)
     {
         cache->m_data->outlines.emplace(key, outline);
+        cache->m_data->work += outline->work;
+        cache->m_data->size += outline->getDataSize();
     }
     return createShape(std::move(outline), x, y, page);
 }
@@ -2246,9 +2272,23 @@ struct PDFRasterShape::Workspace::Data
     std::vector<PDFRasterCellGrid::Change> changes;
     PDFRasterCoverageRow::Samples samples;
     quint64 work = 0;
+    bool isCanceled = false;
 
     /// Planes of the clips
     PDFGraphicsKernelMemory planeMemory;
+
+    /// Product of a chain of masks of the clips with the number \p clipsId, for the clips nested in it and drawn next
+    struct MaskProduct
+    {
+        quint64 clipsId = 0;
+        int mask = -1;
+        QRect area;
+        int rowLength = 0;
+        PDFRasterFill fill = PDFRasterFill::Full;
+        PDFGraphicsKernelMemory memory;
+        float* data = nullptr;
+    };
+    MaskProduct maskProduct;
 
     void prepareDifferences(size_t count)
     {
@@ -2278,6 +2318,11 @@ PDFRasterShape::Workspace::~Workspace() = default;
 quint64 PDFRasterShape::Workspace::takeWork()
 {
     return std::exchange(m_data->work, 0);
+}
+
+bool PDFRasterShape::Workspace::takeCanceled()
+{
+    return std::exchange(m_data->isCanceled, false);
 }
 
 PDFRasterFill PDFRasterCoverageRow::getFill(int height, const int* differences, int rowLength, const int* rowEnds)
@@ -2847,88 +2892,420 @@ PDFRasterFill PDFRasterShape::getRectangleCoverage(const PDFRasterPlane& plane, 
     return PDFRasterFill::Partial;
 }
 
-PDFRasterClips::PDFRasterClips(const std::vector<PDFRasterClipNode>& nodes, const QTransform& toDevice, const QRect& page)
+/// State of the preparation of the clips
+struct PDFRasterClips::Preparation
 {
-    PDFRasterOutlineCache cache;
-    m_nodes.reserve(nodes.size());
-    for (size_t i = 0; i < nodes.size(); ++i)
+    /// Shape of a path
+    struct Path
     {
-        const PDFRasterClipNode& source = nodes[i];
-        Node node;
-        if (source.type == PDFRasterClipNode::Type::Root)
-        {
-            node.bounds = page;
-        }
-        else if (source.type != PDFRasterClipNode::Type::Everything && source.parent >= 0 && size_t(source.parent) < i)
-        {
-            node = m_nodes[size_t(source.parent)];
-        }
+        PDFRasterGeometryPointer geometry;
+        QTransform matrix;
+        PDFRasterShape shape;
+        int index = 0;
+    };
 
-        Mask mask;
-        if (!node.bounds.isEmpty() && source.type == PDFRasterClipNode::Type::Path)
-        {
-            PDFRasterShape shape;
-            if (source.path)
-            {
-                shape = PDFRasterShapeBuilder::createFill(*source.path, source.matrix * toDevice, page, false);
-            }
+    const std::vector<PDFRasterClipNode>* sources = nullptr;
+    QTransform toDevice;
+    const PDFOperationControl* operationControl = nullptr;
+    PDFRasterClipLimits limits;
+    PDFRasterOutlineCache outlineCache;
+    std::unordered_multimap<size_t, Path> paths;        ///< By the hash of the points and of the matrix
+    std::map<std::pair<int, int>, int> pathNodes;       ///< Prepared nodes by their parent (its index in m_nodes) and by Path::index
+    qint64 normalizationWork = 0;
+    qint64 normalizedSize = 0;
+    qint64 work = 0;
+    qint64 size = 0;
 
-            const std::optional<PDFRasterShape> intersection = node.hasShape && !shape.isEmpty() ? PDFRasterShapeBuilder::intersect(shape, node.shape, &m_remainingWork) : shape;
-            if (intersection)
-            {
-                node.hasShape = true;
-                node.shape = *intersection;
-                node.bounds &= node.shape.getBounds();
-            }
-            else
-            {
-                mask.bounds = shape.getBounds();
-                mask.shapes.push_back(std::move(shape));
-            }
-        }
-        else if (!node.bounds.isEmpty() && source.type == PDFRasterClipNode::Type::Text)
-        {
-            for (const PDFRasterGlyph& glyph : source.glyphs)
-            {
-                if (!glyph.outline)
-                {
-                    continue;
-                }
-                PDFRasterShape shape = PDFRasterShape::createFill(*glyph.outline, glyph.matrix * source.matrix * toDevice, page, false, &cache);
-                if (shape.getBounds().intersects(node.bounds))
-                {
-                    mask.bounds |= shape.getBounds();
-                    mask.shapes.push_back(std::move(shape));
-                }
-            }
-            node.bounds &= mask.bounds;
-        }
+    bool isOverLimit() const { return work >= limits.work || size >= limits.size; }
 
-        if (!mask.shapes.empty())
+    /// Are the next outlines normalized only by cells?
+    bool isByCells() const { return normalizationWork >= limits.normalizationWork || normalizedSize >= limits.normalizedSize || isOverLimit(); }
+
+    /// Counts a new outline
+    void addOutline(size_t outlineWork, size_t outlineSize, bool isNormalizedAtOnce)
+    {
+        work += qint64(outlineWork);
+        size += qint64(outlineSize);
+        if (isNormalizedAtOnce)
         {
-            node.bounds &= mask.bounds;
-            mask.parent = node.mask;
-            node.mask = int(m_masks.size());
-            m_masks.push_back(std::move(mask));
+            normalizationWork += qint64(outlineWork);
+            normalizedSize += qint64(outlineSize);
         }
-        if (node.bounds.isEmpty())
-        {
-            node = Node();
-        }
-        m_nodes.push_back(std::move(node));
     }
+
+    static bool isSame(const PDFRasterGeometry& first, const PDFRasterGeometry& second)
+    {
+        return &first == &second || (first.fillRule == second.fillRule && first.elements == second.elements && first.points == second.points);
+    }
+
+    static size_t getHash(const PDFRasterGeometry& geometry, const QTransform& matrix)
+    {
+        size_t hash = geometry.points.size();
+        auto add = [&hash](double value) { hash = (hash ^ size_t(std::bit_cast<quint64>(value))) * size_t(0x9E3779B97F4A7C15ull); hash ^= hash >> 29; };
+        for (const QPointF& point : geometry.points)
+        {
+            add(point.x());
+            add(point.y());
+        }
+        for (const double value : { matrix.m11(), matrix.m12(), matrix.m21(), matrix.m22(), matrix.dx(), matrix.dy() })
+        {
+            add(value);
+        }
+        return hash;
+    }
+};
+
+PDFRasterClips::PDFRasterClips(const std::vector<PDFRasterClipNode>& nodes, const QTransform& toDevice, const QRect& page, Mode mode, const PDFOperationControl* operationControl, const PDFRasterClipLimits& limits) :
+    m_id(createId()),
+    m_page(page),
+    m_indices(nodes.size(), -1),
+    m_nodes(1),
+    m_remainingWork(limits.intersectionWork),
+    m_preparation(std::make_unique<Preparation>())
+{
+    m_preparation->sources = &nodes;
+    m_preparation->toDevice = toDevice;
+    m_preparation->operationControl = operationControl;
+    m_preparation->limits = limits;
+
+    if (mode == Mode::Everything)
+    {
+        for (size_t i = 0; i < nodes.size(); ++i)
+        {
+            prepare(int(i));
+        }
+        endPreparation();
+    }
+}
+
+PDFRasterClips::~PDFRasterClips() = default;
+
+quint64 PDFRasterClips::createId()
+{
+    static std::atomic<quint64> lastId = 0;
+    return ++lastId;
+}
+
+void PDFRasterClips::endPreparation()
+{
+    m_preparation.reset();
+}
+
+void PDFRasterClips::prepare(int clip) const
+{
+    // The parents first; a parent is always before its children, so it is not possible to go around
+    const std::vector<PDFRasterClipNode>& sources = *m_preparation->sources;
+    std::vector<int> clips;
+    while (clip >= 0 && m_indices[size_t(clip)] < 0)
+    {
+        clips.push_back(clip);
+        const PDFRasterClipNode& source = sources[size_t(clip)];
+        const bool hasParent = source.type == PDFRasterClipNode::Type::Path || source.type == PDFRasterClipNode::Type::Text;
+        clip = hasParent && source.parent < clip ? source.parent : -1;
+    }
+    for (auto it = clips.crbegin(); it != clips.crend(); ++it)
+    {
+        m_indices[size_t(*it)] = createNode(*it);
+    }
+}
+
+int PDFRasterClips::createNode(int clip) const
+{
+    Preparation& preparation = *m_preparation;
+    const PDFRasterClipNode& source = (*preparation.sources)[size_t(clip)];
+    if (source.type == PDFRasterClipNode::Type::Root)
+    {
+        Node node;
+        node.bounds = m_page;
+        return addNode(std::move(node));
+    }
+
+    const bool hasParent = source.type != PDFRasterClipNode::Type::Everything && source.parent >= 0 && source.parent < clip;
+    const int parent = hasParent ? m_indices[size_t(source.parent)] : 0;
+    if (m_nodes[size_t(parent)].bounds.isEmpty() || isStopped())
+    {
+        // Nothing is visible, or nobody will see it
+        return 0;
+    }
+
+    if (source.type == PDFRasterClipNode::Type::Text)
+    {
+        Node node = m_nodes[size_t(parent)];
+        addMask(&node, createTextMask(source));
+        return addNode(std::move(node));
+    }
+
+    if (!source.path)
+    {
+        return 0;
+    }
+
+    const QTransform matrix = source.matrix * preparation.toDevice;
+    PDFRasterShape shape;
+    int pathIndex = -1;
+    if (!createPathShape(source.path, matrix, &shape, &pathIndex))
+    {
+        Node node = m_nodes[size_t(parent)];
+        addMask(&node, createRepeatedMask(source.path, matrix));
+        return addNode(std::move(node));
+    }
+    if (shape.isEmpty())
+    {
+        return 0;
+    }
+
+    // The same path in the same clip
+    if (pathIndex >= 0)
+    {
+        const auto it = preparation.pathNodes.find({ parent, pathIndex });
+        if (it != preparation.pathNodes.cend())
+        {
+            return it->second;
+        }
+    }
+
+    Node node = m_nodes[size_t(parent)];
+    addShape(&node, std::move(shape));
+    const int index = addNode(std::move(node));
+    if (pathIndex >= 0)
+    {
+        preparation.pathNodes.emplace(std::make_pair(parent, pathIndex), index);
+    }
+    return index;
+}
+
+bool PDFRasterClips::isStopped() const
+{
+    m_isCanceled = m_isCanceled || PDFOperationControl::isOperationCanceled(m_preparation->operationControl);
+    return m_isCanceled;
+}
+
+int PDFRasterClips::addNode(Node&& node) const
+{
+    if (node.bounds.isEmpty())
+    {
+        return 0;
+    }
+    m_nodes.push_back(std::move(node));
+    return int(m_nodes.size()) - 1;
+}
+
+bool PDFRasterClips::createPathShape(const PDFRasterGeometryPointer& path, const QTransform& matrix, PDFRasterShape* shape, int* pathIndex) const
+{
+    Preparation& preparation = *m_preparation;
+    const bool isRepeated = path->points.size() >= PDFRasterClipLimits::MINIMUM_SHARED_POINTS;
+    size_t hash = 0;
+    if (isRepeated)
+    {
+        hash = Preparation::getHash(*path, matrix);
+        const auto range = preparation.paths.equal_range(hash);
+        for (auto it = range.first; it != range.second; ++it)
+        {
+            if (it->second.matrix == matrix && Preparation::isSame(*it->second.geometry, *path))
+            {
+                *shape = it->second.shape;
+                *pathIndex = it->second.index;
+                return true;
+            }
+        }
+
+    }
+    if (preparation.isOverLimit() && !PDFRasterShapeBuilder::getRectangle(*path, matrix))
+    {
+        return false;
+    }
+
+    const bool isByCells = preparation.isByCells();
+    *shape = PDFRasterShapeBuilder::createFill(*path, matrix, m_page, false, nullptr, isByCells);
+    preparation.work += PDFRasterClipLimits::POINT_WORK * qint64(path->points.size());
+    preparation.addOutline(shape->getWork(), shape->getDataSize(), !isByCells);
+    if (isRepeated)
+    {
+        *pathIndex = int(preparation.paths.size());
+        preparation.paths.emplace(hash, Preparation::Path{ path, matrix, *shape, *pathIndex });
+    }
+    return true;
+}
+
+void PDFRasterClips::addShape(Node* node, PDFRasterShape&& shape) const
+{
+    if (node->hasShape)
+    {
+        // A rectangle would need a copy of a normalized outline
+        const bool isCopied = shape.isRectangle() && !node->shape.isRectangle() && node->shape.isNormalized() && m_preparation->isByCells();
+        std::optional<PDFRasterShape> intersection = isCopied ? std::nullopt : PDFRasterShapeBuilder::intersect(shape, node->shape, &m_remainingWork);
+        if (!intersection)
+        {
+            Mask mask;
+            mask.bounds = shape.getBounds();
+            mask.isBox = shape.isRectangle();
+            mask.shapes.push_back(std::move(shape));
+            addMask(node, std::move(mask));
+            return;
+        }
+        if (intersection->m_outline && intersection->m_outline != shape.m_outline && intersection->m_outline != node->shape.m_outline)
+        {
+            m_preparation->addOutline(0, intersection->getDataSize(), true);
+        }
+        shape = std::move(*intersection);
+    }
+    node->hasShape = true;
+    node->shape = std::move(shape);
+    node->bounds &= node->shape.getBounds();
+}
+
+PDFRasterClips::Mask PDFRasterClips::createTextMask(const PDFRasterClipNode& source) const
+{
+    Preparation& preparation = *m_preparation;
+    const PDFRasterOutlineCache::Data& cache = *preparation.outlineCache.m_data;
+    Mask mask;
+    size_t glyphCount = 0;
+    for (const PDFRasterGlyph& glyph : source.glyphs)
+    {
+        constexpr size_t CONTROL_PERIOD = 256;
+        if (++glyphCount % CONTROL_PERIOD == 0 && isStopped())
+        {
+            break;
+        }
+        if (!glyph.outline)
+        {
+            continue;
+        }
+
+        const QTransform matrix = glyph.matrix * source.matrix * preparation.toDevice;
+        if (preparation.isOverLimit())
+        {
+            Mask glyphMask = createRepeatedMask(glyph.outline, matrix);
+            mask.bounds |= glyphMask.bounds;
+            mask.shapes.insert(mask.shapes.end(), glyphMask.shapes.cbegin(), glyphMask.shapes.cend());
+            mask.repeatedShapes.insert(mask.repeatedShapes.end(), glyphMask.repeatedShapes.cbegin(), glyphMask.repeatedShapes.cend());
+            continue;
+        }
+
+        const bool isByCells = preparation.isByCells();
+        const size_t work = cache.work;
+        const size_t size = cache.size;
+        PDFRasterShape shape = PDFRasterShapeBuilder::createFill(*glyph.outline, matrix, m_page, !isByCells, &preparation.outlineCache, isByCells);
+        // The outlines in the cache are counted once
+        const bool isInCache = !isByCells && cache.outlines.count(PDFRasterShapeBuilder::getCacheKey(*glyph.outline, matrix)) > 0;
+        preparation.addOutline(isInCache ? cache.work - work : shape.getWork(), isInCache ? cache.size - size : shape.getDataSize(), !isByCells);
+        preparation.work += PDFRasterClipLimits::POINT_WORK;
+        if (!shape.isEmpty())
+        {
+            preparation.size += qint64(sizeof(PDFRasterShape));
+            mask.bounds |= shape.getBounds();
+            mask.shapes.push_back(std::move(shape));
+        }
+    }
+    return mask;
+}
+
+PDFRasterClips::Mask PDFRasterClips::createRepeatedMask(const PDFRasterGeometryPointer& path, const QTransform& matrix) const
+{
+    Mask mask;
+    const std::optional<PDFRasterShapeBuilder::Box> box = PDFRasterShapeBuilder::getDeviceBox(*path, matrix);
+    if (!box)
+    {
+        return mask;
+    }
+
+    PDFRasterShape rectangle = PDFRasterShapeBuilder::createRectangle(box->left, box->top, box->right, box->bottom, m_page);
+    mask.bounds = rectangle.getBounds();
+    if (mask.bounds.isEmpty())
+    {
+        return mask;
+    }
+    if (path->points.size() <= PDFRasterClipLimits::MAXIMUM_REPEATED_POINTS)
+    {
+        mask.repeatedShapes.push_back(RepeatedShape{ path, matrix, rectangle });
+    }
+    else
+    {
+        m_isSimplified = true;
+        mask.isBox = true;
+        mask.shapes.push_back(std::move(rectangle));
+    }
+    return mask;
+}
+
+void PDFRasterClips::addMask(Node* node, Mask&& mask) const
+{
+    node->bounds &= mask.bounds;
+    if (node->bounds.isEmpty())
+    {
+        return;
+    }
+
+    const Mask* parent = node->mask >= 0 ? &m_masks[size_t(node->mask)] : nullptr;
+    mask.parent = node->mask;
+    const int parentDepth = parent ? parent->depth : 0;
+    mask.depth = parentDepth + (mask.isBox ? 0 : 1);
+    if (mask.depth > m_preparation->limits.maskCount)
+    {
+        // The box of everything in it
+        double left = std::numeric_limits<double>::infinity();
+        double top = left;
+        double right = -left;
+        double bottom = -left;
+        const auto unite = [&](const PDFRasterShape& shape)
+        {
+            left = std::min(left, shape.m_left);
+            top = std::min(top, shape.m_top);
+            right = std::max(right, shape.m_right);
+            bottom = std::max(bottom, shape.m_bottom);
+        };
+        std::for_each(mask.shapes.cbegin(), mask.shapes.cend(), unite);
+        for (const RepeatedShape& shape : mask.repeatedShapes)
+        {
+            unite(shape.box);
+        }
+        mask.isBox = true;
+        mask.depth = parentDepth;
+        mask.shapes = { PDFRasterShapeBuilder::createRectangle(left, top, right, bottom, m_page) };
+        mask.repeatedShapes.clear();
+        m_isSimplified = true;
+    }
+
+    if (mask.isBox && parent && parent->isBox)
+    {
+        // Two rectangles are one
+        const PDFRasterShape& first = parent->shapes.front();
+        const PDFRasterShape& second = mask.shapes.front();
+        PDFRasterShape rectangle = PDFRasterShapeBuilder::createRectangle(std::max(first.m_left, second.m_left), std::max(first.m_top, second.m_top), std::min(first.m_right, second.m_right), std::min(first.m_bottom, second.m_bottom), m_page);
+        mask.shapes = { std::move(rectangle) };
+        mask.bounds = mask.shapes.front().getBounds();
+        mask.parent = parent->parent;
+        node->bounds &= mask.bounds;
+    }
+    node->mask = int(m_masks.size());
+    m_masks.push_back(std::move(mask));
+}
+
+const PDFRasterClips::Node& PDFRasterClips::getNode(int clip) const
+{
+    if (clip < 0 || size_t(clip) >= m_indices.size())
+    {
+        return m_nodes.front();
+    }
+    if (m_indices[size_t(clip)] < 0 && m_preparation)
+    {
+        prepare(clip);
+    }
+    return m_nodes[size_t(std::max(m_indices[size_t(clip)], 0))];
 }
 
 QRect PDFRasterClips::getBounds(int clip) const
 {
-    return clip >= 0 && size_t(clip) < m_nodes.size() ? m_nodes[size_t(clip)].bounds : QRect();
+    return getNode(clip).bounds;
 }
 
-PDFRasterFill PDFRasterClips::getMaskCoverage(const Mask& mask, const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace)
+PDFRasterFill PDFRasterClips::getMaskCoverage(const Mask& mask, const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace) const
 {
-    if (mask.shapes.size() == 1)
+    const auto createShape = [this](const RepeatedShape& shape) { return PDFRasterShapeBuilder::createFill(*shape.path, shape.matrix, m_page, false, nullptr, true); };
+    const size_t shapeCount = mask.shapes.size() + mask.repeatedShapes.size();
+    if (shapeCount == 1)
     {
-        return mask.shapes.front().getCoverage(plane, workspace);
+        return (mask.shapes.empty() ? createShape(mask.repeatedShapes.front()) : mask.shapes.front()).getCoverage(plane, workspace);
     }
 
     PDFGraphicsKernelMemory& memory = workspace.m_data->planeMemory;
@@ -2938,10 +3315,16 @@ PDFRasterFill PDFRasterClips::getMaskCoverage(const Mask& mask, const PDFRasterP
 
     const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
     PDFRasterFill result = PDFRasterFill::Empty;
-    for (const PDFRasterShape& shape : mask.shapes)
+    for (size_t i = 0; i < shapeCount; ++i)
     {
-        const PDFRasterPlane shapePart = shapePlane.getPart(shape.getBounds());
-        const PDFRasterFill fill = shapePart.area.isEmpty() ? PDFRasterFill::Empty : shape.getCoverage(shapePart, workspace);
+        const bool isRepeated = i >= mask.shapes.size();
+        const PDFRasterShape& box = isRepeated ? mask.repeatedShapes[i - mask.shapes.size()].box : mask.shapes[i];
+        const PDFRasterPlane shapePart = shapePlane.getPart(box.getBounds());
+        if (shapePart.area.isEmpty())
+        {
+            continue;
+        }
+        const PDFRasterFill fill = isRepeated ? createShape(mask.repeatedShapes[i - mask.shapes.size()]).getCoverage(shapePart, workspace) : box.getCoverage(shapePart, workspace);
         if (fill == PDFRasterFill::Empty)
         {
             continue;
@@ -2957,7 +3340,7 @@ PDFRasterFill PDFRasterClips::getMaskCoverage(const Mask& mask, const PDFRasterP
             PDFRasterCoverageRow::fill(plane, plane.area, 0.0f);
             result = PDFRasterFill::Partial;
         }
-        const PDFRasterPlane part = plane.getPart(shape.getBounds());
+        const PDFRasterPlane part = plane.getPart(box.getBounds());
         if (fill == PDFRasterFill::Full)
         {
             PDFRasterCoverageRow::fill(part, part.area, 1.0f);
@@ -2973,61 +3356,115 @@ PDFRasterFill PDFRasterClips::getMaskCoverage(const Mask& mask, const PDFRasterP
     return result;
 }
 
-PDFRasterFill PDFRasterClips::getCoverage(int clip, const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace) const
+void PDFRasterClips::multiply(const PDFRasterPlane& target, PDFRasterFill* targetFill, const PDFRasterPlane& source, PDFRasterFill sourceFill)
 {
-    if (!getBounds(clip).intersects(plane.area))
+    if (sourceFill == PDFRasterFill::Full || *targetFill == PDFRasterFill::Empty)
+    {
+        return;
+    }
+    if (sourceFill == PDFRasterFill::Empty)
+    {
+        *targetFill = PDFRasterFill::Empty;
+        return;
+    }
+
+    const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
+    const int count = PDFRasterCoverageRow::getCount(target.area.width());
+    for (int y = target.area.top(); y < target.area.top() + target.area.height(); ++y)
+    {
+        if (*targetFill == PDFRasterFill::Full)
+        {
+            std::memcpy(target.getRow(y), source.getRow(y), size_t(count) * sizeof(float));
+        }
+        else
+        {
+            kernel.multiplyBy(target.getRow(y), source.getRow(y), count);
+        }
+    }
+    *targetFill = PDFRasterFill::Partial;
+}
+
+bool PDFRasterClips::updateMaskProduct(int mask, const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace, const PDFOperationControl* operationControl) const
+{
+    PDFRasterShape::Workspace::Data::MaskProduct& product = workspace.m_data->maskProduct;
+    const bool isSamePlane = product.clipsId == m_id && product.area == plane.area && product.rowLength == plane.rowLength;
+
+    // The masks, which are not in the product yet. It is always multiplied from the outermost one, so its bits do not depend on what was drawn before.
+    std::vector<int> masks;
+    int current = mask;
+    for (; current >= 0 && !(isSamePlane && current == product.mask); current = m_masks[size_t(current)].parent)
+    {
+        masks.push_back(current);
+    }
+    const size_t planeSize = size_t(plane.rowLength) * size_t(plane.area.height());
+    if (current < 0)
+    {
+        if (product.memory.getSize() < planeSize * sizeof(float))
+        {
+            product.memory.allocate(planeSize * sizeof(float));
+            product.data = product.memory.takeFloats(planeSize);
+        }
+        product.clipsId = m_id;
+        product.area = plane.area;
+        product.rowLength = plane.rowLength;
+        product.fill = PDFRasterFill::Full;
+    }
+
+    PDFRasterPlane productPlane = plane;
+    productPlane.data = product.data;
+    PDFRasterPlane maskPlane = plane;
+    for (auto it = masks.crbegin(); it != masks.crend() && product.fill != PDFRasterFill::Empty; ++it)
+    {
+        if (PDFOperationControl::isOperationCanceled(operationControl))
+        {
+            product.clipsId = 0;
+            workspace.m_data->isCanceled = true;
+            return false;
+        }
+        // One plane for a mask, one for a glyph of it
+        PDFGraphicsKernelMemory& memory = workspace.m_data->planeMemory;
+        memory.allocate(2 * planeSize * sizeof(float));
+        maskPlane.data = memory.takeFloats(planeSize);
+        const PDFRasterFill fill = getMaskCoverage(m_masks[size_t(*it)], maskPlane, workspace);
+        multiply(productPlane, &product.fill, maskPlane, fill);
+    }
+    product.mask = mask;
+    return true;
+}
+
+PDFRasterFill PDFRasterClips::getCoverage(int clip, const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace, const PDFOperationControl* operationControl) const
+{
+    const Node& node = getNode(clip);
+    if (!node.bounds.intersects(plane.area))
     {
         return PDFRasterFill::Empty;
     }
 
-    const Node& node = m_nodes[size_t(clip)];
     PDFRasterFill result = node.hasShape ? node.shape.getCoverage(plane, workspace) : PDFRasterFill::Full;
     if (result == PDFRasterFill::Empty || node.mask < 0)
     {
         return result;
     }
-
-    // One plane for a mask, one for a glyph of it
-    const PDFGraphicsKernelMemory::Mark planeSize = PDFGraphicsKernelMemory::Mark(plane.rowLength) * plane.area.height();
-    PDFGraphicsKernelMemory& memory = workspace.m_data->planeMemory;
-    memory.allocate(2 * planeSize * sizeof(float));
-    PDFRasterPlane maskPlane = plane;
-    maskPlane.data = memory.takeFloats(planeSize);
-
-    const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
-    const int count = PDFRasterCoverageRow::getCount(plane.area.width());
-    for (int mask = node.mask; mask >= 0; mask = m_masks[size_t(mask)].parent)
+    if (!updateMaskProduct(node.mask, plane, workspace, operationControl))
     {
-        const PDFRasterFill fill = getMaskCoverage(m_masks[size_t(mask)], result == PDFRasterFill::Full ? plane : maskPlane, workspace);
-        if (fill == PDFRasterFill::Empty)
-        {
-            return PDFRasterFill::Empty;
-        }
-        if (fill == PDFRasterFill::Partial)
-        {
-            if (result == PDFRasterFill::Partial)
-            {
-                for (int y = plane.area.top(); y < plane.area.top() + plane.area.height(); ++y)
-                {
-                    kernel.multiplyBy(plane.getRow(y), maskPlane.getRow(y), count);
-                }
-            }
-            result = PDFRasterFill::Partial;
-        }
+        return PDFRasterFill::Empty;
     }
+
+    const PDFRasterShape::Workspace::Data::MaskProduct& product = workspace.m_data->maskProduct;
+    PDFRasterPlane productPlane = plane;
+    productPlane.data = product.data;
+    multiply(plane, &result, productPlane, product.fill);
     return result;
 }
 
 bool PDFRasterClips::intersect(PDFRasterShape* shape, int clip) const
 {
-    const QRect bounds = getBounds(clip);
-    if (shape->isEmpty() || !bounds.intersects(shape->getBounds()))
+    const Node& node = getNode(clip);
+    if (shape->isEmpty() || !node.bounds.intersects(shape->getBounds()))
     {
         *shape = PDFRasterShape();
         return true;
     }
-
-    const Node& node = m_nodes[size_t(clip)];
     if (node.mask >= 0)
     {
         return false;
