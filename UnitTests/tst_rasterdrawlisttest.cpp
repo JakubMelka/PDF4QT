@@ -725,7 +725,8 @@ void RasterDrawListTest::preparedClips()
         const Scene scene = tree.createScene();
         const DrawList drawList(scene, tree.createSettings());
         QVERIFY(drawList.isValid());
-        QVERIFY2(drawList.getClips().getPreparedCount() == size_t(testCase.isPrepared ? 2 : 0), testCase.name);
+        // The root is always there
+        QVERIFY2(drawList.getClips().getPreparedCount() == size_t(testCase.isPrepared ? 2 : 1), testCase.name);
 
         // The same item with a stroke, and as an image
         Scene changed = scene;
@@ -741,7 +742,7 @@ void RasterDrawListTest::preparedClips()
             for (const Item::Type type : { Item::Type::Image, Item::Type::StencilMask })
             {
                 image.type = type;
-                QVERIFY2(DrawList(changed, tree.createSettings()).getClips().getPreparedCount() == size_t(testCase.isPrepared ? 2 : 0), testCase.name);
+                QVERIFY2(DrawList(changed, tree.createSettings()).getClips().getPreparedCount() == size_t(testCase.isPrepared ? 2 : 1), testCase.name);
             }
         }
     }
@@ -776,11 +777,15 @@ void RasterDrawListTest::preparedClips()
         QCOMPARE(DrawList(scene, tree.createSettings()).getClips().getPreparedCount(), size_t(2));
     }
 
-    // The nodes of the scene are not needed after the creation: a clip, which nobody has used, is empty
+    // The nodes of the scene are not needed after the creation: a clip, which nobody has used, is missing (an assertion fails in the debug build)
     tree.children = { Node::fill(QRectF(2, 2, 3, 3), red()).withClip(clip), Node::fill(QRectF(100, 2, 3, 3), red()).withClip(clip) };
     const DrawList drawList(tree.createScene(), tree.createSettings());
     QVERIFY(!drawList.getClips().getBounds(1).isEmpty());
+    QVERIFY(!drawList.getClips().hasMissing());
+#ifdef QT_NO_DEBUG
     QVERIFY(drawList.getClips().getBounds(2).isEmpty());
+    QVERIFY(drawList.getClips().hasMissing());
+#endif
 
     // A canceled clip of the last object: 1 = the object, 2 = its clip
     tree.children = { Node::fill(QRectF(2, 2, 3, 3), red()).withClip(clip) };

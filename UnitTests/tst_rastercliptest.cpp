@@ -1209,12 +1209,25 @@ void RasterClipTest::preparationOnDemand()
     QCOMPARE(render(clips, 3), render(everything, 3));
     QCOMPARE(render(shape), render(everything, 3));
 
-    // Nothing changes after the end: what was not prepared, is empty
+    // Nothing changes after the end. A clip, which nobody has asked for, is empty and it is not silent: an assertion fails in the debug build. The
+    // root, a wrong index and a clip, which is really empty, are not missing.
     clips.endPreparation();
-    QVERIFY(clips.getBounds(4).isEmpty());
-    QCOMPARE(render(clips, 4), std::vector<double>(400, 0.0));
-    QCOMPARE(clips.getPreparedCount(), size_t(4));
+    QCOMPARE(clips.getBounds(0), PAGE);
     QCOMPARE(render(clips, 2), render(everything, 2));
+    QVERIFY(clips.getBounds(5).isEmpty() && clips.getBounds(-1).isEmpty() && clips.getBounds(6).isEmpty());
+    QVERIFY(!clips.hasMissing());
+#ifdef QT_NO_DEBUG
+    QCOMPARE(render(clips, 4), std::vector<double>(400, 0.0));
+    QVERIFY(clips.hasMissing());
+    QCOMPARE(clips.getPreparedCount(), size_t(4));
+
+    PDFRasterClips otherClips(nodes, QTransform(), PAGE, PDFRasterClips::Mode::OnDemand);
+    otherClips.endPreparation();
+    QCOMPARE(otherClips.getBounds(0), PAGE);
+    QVERIFY(!otherClips.hasMissing());
+    QVERIFY(otherClips.getBounds(1).isEmpty());
+    QVERIFY(otherClips.hasMissing());
+#endif
     QVERIFY(!clips.isSimplified() && !clips.isCanceled());
 
     // A text prepares its parents too
@@ -1501,12 +1514,16 @@ void RasterClipTest::budgetsAtLimit()
     const PDFRasterShape firstShape = PDFRasterShape::createFill(*createGeometry({ first }), QTransform(), page, true);
     const qint64 work = 4 * 50 + qint64(firstShape.getWork());
     const qint64 size = qint64(firstShape.getDataSize());
+    // The nodes, the masks and the data of the paths count too: the root and the first clip with its path
+    constexpr qint64 NODE_SIZE = PDFRasterClipLimits::NODE_SIZE;
+    constexpr qint64 PATH_SIZE = PDFRasterClipLimits::PATH_SIZE;
+    constexpr qint64 MASK_SIZE = PDFRasterClipLimits::MASK_SIZE;
     for (const bool isWork : { true, false })
     {
         for (const qint64 difference : { 0, 1 })
         {
             PDFRasterClipLimits limits;
-            (isWork ? limits.work : limits.size) = (isWork ? work : size) + difference;
+            (isWork ? limits.work : limits.size) = (isWork ? work : size + 2 * NODE_SIZE + PATH_SIZE) + difference;
             const PDFRasterClips clips({ PDFRasterClipNode(), createNode(0, { first }), createNode(0, { second }) }, QTransform(), page, PDFRasterClips::Mode::Everything, nullptr, limits);
             QCOMPARE(clips.isSimplified(), difference == 0);
         }
@@ -1535,7 +1552,7 @@ void RasterClipTest::budgetsAtLimit()
     for (const qint64 difference : { 0, 1 })
     {
         PDFRasterClipLimits limits;
-        limits.size = size + thirdSize + qint64(commonShape.getDataSize()) + difference;
+        limits.size = size + thirdSize + qint64(commonShape.getDataSize()) + 3 * NODE_SIZE + 2 * PATH_SIZE + difference;
         const PDFRasterClips clips({ PDFRasterClipNode(), createNode(0, { first }), createNode(1, { third }), createNode(0, { second }) }, QTransform(), page, PDFRasterClips::Mode::Everything, nullptr, limits);
         QCOMPARE(clips.isSimplified(), difference == 0);
 
@@ -1547,15 +1564,62 @@ void RasterClipTest::budgetsAtLimit()
         QCOMPARE(normalizedClips.intersect(&shape, 3), difference == 1);
     }
 
+    // Nested rectangles have no outline, but their nodes are not for free
+    for (const qint64 difference : { 0, 1 })
+    {
+        std::vector<PDFRasterClipNode> nodes(1);
+        for (int i = 0; i < 20; ++i)
+        {
+            nodes.push_back(createNode(i, { createRectangle(1.0 + 0.1 * i, 1.0, 50.0, 50.0) }));
+        }
+        nodes.push_back(createNode(0, { second }));
+        PDFRasterClipLimits limits;
+        limits.size = 21 * NODE_SIZE + difference;
+        QCOMPARE(PDFRasterClips(nodes, QTransform(), page, PDFRasterClips::Mode::Everything, nullptr, limits).isSimplified(), difference == 0);
+    }
+
+    // A path, which is prepared again for each part, has its data and a mask: the third clip is over the last limit
+    for (const qint64 difference : { 0, 1 })
+    {
+        PDFRasterClipLimits limits;
+        limits.size = 0;
+        limits.maximumSize = 2 * NODE_SIZE + PATH_SIZE + MASK_SIZE + difference;
+        const PDFRasterClips clips({ PDFRasterClipNode(), createNode(0, { first }), createNode(1, { createCircle(QPointF(30.0, 30.0), 10.0, 50) }) }, QTransform(), page, PDFRasterClips::Mode::Everything, nullptr, limits);
+        QCOMPARE(clips.isSimplified(), difference == 0);
+        QCOMPARE(clips.getPreparedCount(), size_t(difference == 0 ? 2 : 3));
+    }
+
+    // The limits of the plan (5.7): 512 MB and 1 GB
+    QCOMPARE(PDFRasterClipLimits().size, qint64(536870912));
+    QCOMPARE(PDFRasterClipLimits().maximumSize, qint64(1073741824));
+
+    // Over the last limit, a clip and a text have the area of the parent, without a node: the root and the first clip fill it
+    PDFRasterClipNode innerText;
+    innerText.type = Type::Text;
+    innerText.parent = 1;
+    innerText.glyphs = { PDFRasterGlyph{ createGeometry({ createCircle(QPointF(30.0, 30.0), 5.0, 20) }), QTransform() } };
+    for (const qint64 difference : { 0, 1 })
+    {
+        PDFRasterClipLimits limits;
+        limits.maximumSize = size + 2 * NODE_SIZE + PATH_SIZE + difference;
+        for (const PDFRasterClipNode& innerNode : { createNode(1, { createCircle(QPointF(30.0, 30.0), 10.0, 50) }), innerText })
+        {
+            const PDFRasterClips clips({ PDFRasterClipNode(), createNode(0, { first }), innerNode }, QTransform(), page, PDFRasterClips::Mode::Everything, nullptr, limits);
+            QCOMPARE(clips.isSimplified(), difference == 0);
+            QCOMPARE(clips.getPreparedCount(), size_t(difference == 0 ? 2 : 3));
+            QCOMPARE(render(clips, 2, page) == render(clips, 1, page), difference == 0);
+        }
+    }
+
     // A clip inside of another one is the same outline, and so is a large one cut by a rectangle: nothing new is counted
     const Polygon inner = createCircle(QPointF(30.0, 30.0), 10.0, 50);
     {
         PDFRasterClipLimits limits;
-        limits.size = size + qint64(PDFRasterShape::createFill(*createGeometry({ inner }), QTransform(), page, true).getDataSize()) + 1;
+        limits.size = size + qint64(PDFRasterShape::createFill(*createGeometry({ inner }), QTransform(), page, true).getDataSize()) + 3 * NODE_SIZE + 2 * PATH_SIZE + 1;
         const PDFRasterClips clips({ PDFRasterClipNode(), createNode(0, { first }), createNode(1, { inner }), createNode(0, { second }) }, QTransform(), page, PDFRasterClips::Mode::Everything, nullptr, limits);
         QVERIFY(!clips.isSimplified());
 
-        limits.size = qint64(PDFRasterShape::createFill(*createGeometry({ second }), QTransform(), page, true).getDataSize()) + 1;
+        limits.size = qint64(PDFRasterShape::createFill(*createGeometry({ second }), QTransform(), page, true).getDataSize()) + 3 * NODE_SIZE + PATH_SIZE + 1;
         const PDFRasterClips cutClips({ PDFRasterClipNode(), createNode(0, { second }), createNode(1, { createRectangle(20.5, 1.0, 40.0, 59.0) }), createNode(0, { createCircle(QPointF(30.0, 30.0), 21.0, 5000) }) }, QTransform(), page, PDFRasterClips::Mode::Everything, nullptr, limits);
         QVERIFY(!cutClips.isSimplified());
     }
@@ -1584,7 +1648,7 @@ void RasterClipTest::budgetsAtLimit()
         for (const qint64 difference : { 0, 1 })
         {
             PDFRasterClipLimits limits;
-            (isWork ? limits.work : limits.size) = (isWork ? 10 * 4 + qint64(glyphShape.getWork()) : 10 * qint64(sizeof(PDFRasterShape)) + qint64(glyphShape.getDataSize())) + difference;
+            (isWork ? limits.work : limits.size) = (isWork ? 10 * 4 + qint64(glyphShape.getWork()) : 10 * qint64(sizeof(PDFRasterShape)) + qint64(glyphShape.getDataSize()) + 2 * NODE_SIZE + MASK_SIZE) + difference;
             const PDFRasterClips clips({ PDFRasterClipNode(), text, createNode(0, { second }) }, QTransform(), page, PDFRasterClips::Mode::Everything, nullptr, limits);
             QCOMPARE(clips.isSimplified(), difference == 0);
 
@@ -1617,7 +1681,7 @@ void RasterClipTest::budgetsAtLimit()
     {
         PDFRasterClipLimits limits;
         limits.normalizationWork = 0;
-        limits.size = 10 * qint64(sizeof(PDFRasterShape)) + 10 * 20 * 7 * qint64(sizeof(double));
+        limits.size = 10 * qint64(sizeof(PDFRasterShape)) + 10 * 20 * 7 * qint64(sizeof(double)) + 2 * NODE_SIZE + MASK_SIZE;
         QVERIFY(PDFRasterClips({ PDFRasterClipNode(), text, createNode(0, { second }) }, QTransform(), page, PDFRasterClips::Mode::Everything, nullptr, limits).isSimplified());
     }
 
@@ -1628,7 +1692,7 @@ void RasterClipTest::budgetsAtLimit()
     for (const qint64 difference : { 0, 1 })
     {
         PDFRasterClipLimits limits;
-        limits.size = largeSize + difference;
+        limits.size = largeSize + 2 * NODE_SIZE + MASK_SIZE + difference;
         QCOMPARE(PDFRasterClips({ PDFRasterClipNode(), largeText, createNode(0, { second }) }, QTransform(), page, PDFRasterClips::Mode::Everything, nullptr, limits).isSimplified(), difference == 0);
     }
 }
@@ -1794,6 +1858,29 @@ void RasterClipTest::canceledCoverage()
         QCOMPARE(free.getCount(), question < 4 ? 4 : 1);
         QCOMPARE(render([&](const PDFRasterPlane& plane, PDFRasterShape::Workspace& usedWorkspace) { return clips.getCoverage(4, plane, usedWorkspace, &free); }), render(clips, 4));
         QCOMPARE(free.getCount(), question < 4 ? 4 : 1);
+    }
+
+    // One mask with four glyphs, one of them is out of the drawn part: the control is asked for the mask and for each glyph in the part
+    PDFRasterClipNode text;
+    text.type = Type::Text;
+    for (const double position : { 0.0, 1.0, 2.0, 100.0 })
+    {
+        text.glyphs.push_back(PDFRasterGlyph{ createGeometry({ createCircle(QPointF(8.0, 8.0), 4.0, 20) }), QTransform::fromTranslate(position, 0.0) });
+    }
+    const PDFRasterClips textClips({ PDFRasterClipNode(), text }, QTransform(), QRect(0, 0, 200, 20));
+    PDFRasterShape::Workspace textWorkspace;
+    for (int question = 1; question < 6; ++question)
+    {
+        const RasterClipTestControl textControl(question);
+        auto getCoverage = [&](const PDFRasterPlane& plane, PDFRasterShape::Workspace& usedWorkspace) { return textClips.getCoverage(1, plane, usedWorkspace, &textControl); };
+        const RasterCoverageImage image = Helper::render(getCoverage, PAGE, textWorkspace);
+        QCOMPARE(textControl.getCount(), std::min(question, 4));
+        QCOMPARE(textWorkspace.takeCanceled(), question < 5);
+        QCOMPARE(image.fill == PDFRasterFill::Empty, question < 5);
+        if (question == 5)
+        {
+            QCOMPARE(std::vector<double>(image.values.cbegin(), image.values.cend()), render(textClips, 1));
+        }
     }
 
     // The product of the first mask is remembered, and the drawing of the third one is canceled after the second one: the product is not that of the first one

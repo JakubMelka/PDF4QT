@@ -29,7 +29,9 @@
 #include <QRect>
 #include <QTransform>
 
+#include <atomic>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace pdf
@@ -210,6 +212,11 @@ struct PDFRasterClipLimits
     /// Work of one point of a path without the work of the edges made from it
     static constexpr qint64 POINT_WORK = 4;
 
+    /// Memory of one prepared node, of one mask with its box, and of the data of one path or repeated glyph without its outline, in bytes
+    static constexpr qint64 NODE_SIZE = 192;
+    static constexpr qint64 MASK_SIZE = 256;
+    static constexpr qint64 PATH_SIZE = 256;
+
     /// A path with more points is not prepared again and again for each drawn part
     static constexpr size_t MAXIMUM_REPEATED_POINTS = 4096;
 
@@ -220,7 +227,8 @@ struct PDFRasterClipLimits
     qint64 normalizationWork = qint64(1) << 26;     ///< Outlines normalized at once
     qint64 normalizedSize = qint64(1) << 27;        ///< Their size
     qint64 work = qint64(1) << 28;                  ///< Creation of all the outlines
-    qint64 size = qint64(1) << 29;                  ///< Size of all the outlines
+    qint64 size = qint64(1) << 29;                  ///< Size of all the outlines, nodes and masks
+    qint64 maximumSize = qint64(1) << 30;           ///< Nothing at all is added over it
     int maskCount = 32;                             ///< Multiplied masks of one clip
 };
 
@@ -240,6 +248,7 @@ struct PDFRasterClipLimits
 ///  3. Over the budget of all the outlines, nothing is kept: a path of at most 4096 points is prepared again for each drawn part, and multiplied. The coverage
 ///     is the same too, only an edge common with another clip is counted twice.
 ///  4. A larger path is replaced by its box then, and so is what is over the limit of the multiplied masks. isSimplified says it.
+///  5. The nodes and masks of the steps 3 and 4 need memory too. Over the last limit, a clip has the area of its parent (isSimplified says it).
 ///
 /// The preparation goes on in one thread, for the clips and objects of the whole page in their order, never only for the drawn part. Then also a
 /// hostile scene, which gets to the limits, is the same for every division into tiles and for every part of the page. After endPreparation
@@ -264,8 +273,12 @@ public:
     PDFRasterClips(const PDFRasterClips&) = delete;
     PDFRasterClips& operator=(const PDFRasterClips&) = delete;
 
-    /// A clip, which nobody has asked for before, is empty after it
+    /// Every clip, which will be drawn, has to be asked for before it (getBounds). Another one cannot be prepared later: it is empty, an assertion fails
+    /// and hasMissing says it, so the page gets an error.
     void endPreparation();
+
+    /// Was somebody asking for a clip, which was not prepared?
+    bool hasMissing() const { return m_hasMissing; }
 
     /// Is some of the clips replaced by its box, because the scene is over the limits?
     bool isSimplified() const { return m_isSimplified; }
@@ -278,7 +291,7 @@ public:
 
     /// Computes the coverage of the pixels of the plane by the clip with all its parents. The product of the masks is kept in the workspace: clips
     /// nested in each other, which are drawn after each other, compute each mask once.
-    /// \param operationControl Asked before each mask. The result of a canceled call has no meaning.
+    /// \param operationControl Asked before each mask and before each glyph of it in the plane. The result of a canceled call has no meaning.
     PDFRasterFill getCoverage(int clip, const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace, const PDFOperationControl* operationControl = nullptr) const;
 
     /// Intersects the shape with the clip, if both are simple, so a common edge is not counted twice. The clip must not be used
@@ -345,7 +358,8 @@ private:
     // Drawing
 
     /// Computes the union of the shapes of a mask
-    PDFRasterFill getMaskCoverage(const Mask& mask, const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace) const;
+    /// \returns nullopt, if it is canceled
+    std::optional<PDFRasterFill> getMaskCoverage(const Mask& mask, const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace, const PDFOperationControl* operationControl) const;
 
     /// Computes the product of the chain of masks in the workspace
     /// \returns false, if it is canceled
@@ -364,6 +378,7 @@ private:
     mutable qint64 m_remainingWork = 0;
     mutable bool m_isSimplified = false;
     mutable bool m_isCanceled = false;
+    mutable std::atomic<bool> m_hasMissing = false;     ///< Also by the threads, which draw
     std::unique_ptr<Preparation> m_preparation;
 };
 

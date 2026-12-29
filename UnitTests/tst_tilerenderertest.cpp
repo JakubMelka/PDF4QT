@@ -288,6 +288,7 @@ private slots:
     void canceledPreparation();
     void cyclicGroup();
     void cancellation();
+    void missingClip();
     void imageSinkRounding();
     void imageSinkPaper();
     void imageSinkTiles();
@@ -2185,6 +2186,76 @@ void TileRendererTest::cancellation()
         QVERIFY(clippedRenderer.draw(QRect(0, 0, 256, 64)));
         QCOMPARE(clippedSink.getValues()[(64 * 3 + 5) * 4 + 3], 1.0f);
     }
+}
+
+void TileRendererTest::missingClip()
+{
+#ifndef QT_NO_DEBUG
+    QSKIP("An assertion fails in the debug build.");
+#else
+    // A source, which uses a clip of its own: if it asks for it during the preparation, it is there, else the page has an error
+    class Source : public TileRendererTestSource
+    {
+    public:
+        explicit Source(std::shared_ptr<const pdf::PDFRasterClips> clips) : TileRendererTestSource(false, false), m_clips(std::move(clips)) { }
+
+        virtual void getRows(const Rows& rows, pdf::PDFTileRenderer& renderer) const override
+        {
+            bounds = m_clips->getBounds(1);
+            TileRendererTestSource::getRows(rows, renderer);
+        }
+
+        mutable QRect bounds;
+
+    private:
+        std::shared_ptr<const pdf::PDFRasterClips> m_clips;
+    };
+    class Factory : public TileRendererTestFactory
+    {
+    public:
+        virtual std::shared_ptr<const pdf::PDFRasterSource> createSource(const Request& request) const override
+        {
+            if (isAsking)
+            {
+                request.clips->getBounds(1);
+            }
+            source = std::make_shared<Source>(request.clips);
+            return source;
+        }
+
+        bool isAsking = false;
+        mutable std::shared_ptr<Source> source;
+    };
+
+    RasterTestTree tree;
+    tree.size = QSize(128, 64);
+    tree.children = { Node::fill(QRectF(0, 0, 128, 64), red()) };
+    pdf::PDFRasterScene scene = tree.createScene();
+    pdf::PDFRasterClipNode clip;
+    clip.type = pdf::PDFRasterClipNode::Type::Path;
+    clip.path = scene.items[0].path;
+    scene.clips.push_back(clip);
+    scene.items[size_t(scene.groups[0].items[0])].fill.type = pdf::PDFRasterPaint::Type::Shading;
+    for (const bool isAsking : { false, true })
+    {
+        Factory factory;
+        factory.isAsking = isAsking;
+        Settings settings = tree.createSettings();
+        settings.tileSize = 64;
+        settings.sourceFactory = &factory;
+        const pdf::PDFRasterDrawList drawList(scene, settings);
+        QVERIFY(drawList.isValid());
+        QVERIFY(drawList.getErrors().empty());
+        pdf::PDFRasterFloatSink sink(drawList);
+        pdf::PDFTileRenderer renderer(drawList, sink);
+        QVERIFY(renderer.getErrors().empty());
+        QVERIFY(renderer.draw(QRect(0, 0, 128, 64)));
+        QCOMPARE(factory.source->bounds, isAsking ? QRect(0, 0, 128, 64) : QRect());
+        // Once for all the tiles
+        QCOMPARE(renderer.getErrors().size(), isAsking ? 0 : 1);
+        QVERIFY(isAsking || renderer.getErrors().front().type == pdf::RenderErrorType::Error);
+    }
+#endif
 }
 
 void TileRendererTest::imageSinkRounding()

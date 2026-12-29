@@ -524,7 +524,7 @@ void PDFRasterDrawListBuilder::build()
 
     if (clips->isSimplified())
     {
-        reportError(RenderErrorType::Error, PDFTranslationContext::tr("The clipping paths of the page are too complex, some of them are replaced by rectangles."));
+        reportError(RenderErrorType::Error, PDFTranslationContext::tr("The clipping paths of the page are too complex, some of them are simplified."));
     }
 
     PDFRasterDrawGroup group;

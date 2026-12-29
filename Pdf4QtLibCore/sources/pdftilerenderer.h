@@ -63,6 +63,9 @@ public:
     /// \returns false, if the draw list is not valid, or the operation was canceled
     bool draw(const QRect& part, const PDFOperationControl* operationControl = nullptr);
 
+    /// Errors of the drawing. What is known before it is in PDFRasterDrawList::getErrors.
+    const QList<PDFRenderError>& getErrors() const { return m_errors; }
+
     // For the sources of colors and the masks
 
     /// Memory of the tile; what is taken from it has to be released by a mark
@@ -233,6 +236,7 @@ private:
     CachedPlanes m_clips;
     CachedPlanes m_masks;
     quint64 m_useCounter = 0;
+    QList<PDFRenderError> m_errors;
     const PDFOperationControl* m_operationControl = nullptr;  ///< Of the tile, which is drawn
     int m_tile = 0;
     QRect m_tileRect;                       ///< Pixels of the picture in the tile
