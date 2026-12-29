@@ -343,6 +343,116 @@ public:
         return polygons;
     }
 
+    /// Moves the value by up to so many ulp in both directions
+    static double moveByUlps(double value, int maximum, std::mt19937& generator)
+    {
+        const int steps = int(generator() % unsigned(2 * maximum + 1)) - maximum;
+        for (int i = 0; i < std::abs(steps); ++i)
+        {
+            value = std::nextafter(value, steps > 0 ? 1e300 : -1e300);
+        }
+        return value;
+    }
+
+    /// Adds small squares, which make a large outline from a small one: it is normalized by cells then. They are in the rectangle 160 x 60 from the point.
+    static std::vector<Polygon> addSquares(std::vector<Polygon> polygons, const QPointF& point)
+    {
+        for (int i = 0; i < 2400; ++i)
+        {
+            const double x = point.x() + 2.0 * (i % 80);
+            const double y = point.y() + 2.0 * (i / 80);
+            polygons.push_back(createRectangle(x, y, x + 1.0, y + 1.0));
+        }
+        return polygons;
+    }
+
+    /// Coordinates around a boundary of cells: on it and on other whole pixels, moved by some ulp or not, between the pixels, and far ones
+    static double createCellCoordinate(double boundary, std::mt19937& generator)
+    {
+        std::uniform_real_distribution<double> distribution(-12.0, 12.0);
+        switch (generator() % 6)
+        {
+            case 0:
+                return boundary;
+            case 1:
+                return moveByUlps(boundary, 4, generator);
+            case 2:
+                return moveByUlps(boundary + std::round(distribution(generator)), 2, generator);
+            case 3:
+                return boundary + 0.5 * std::round(distribution(generator));
+            case 4:
+                return boundary + (generator() % 8 == 0 ? 200.0 : 1.0) * distribution(generator);
+            default:
+                return boundary + distribution(generator);
+        }
+    }
+
+    /// Random polygons around a corner of cells: general ones, thin ones along the boundaries, and turned rectangles, whose vertices have the rounding of
+    /// a matrix with the cosine and the sine of 270 degrees
+    static std::vector<Polygon> createCellPolygons(const QPointF& corner, std::mt19937& generator)
+    {
+        std::vector<Polygon> polygons(1 + generator() % 3);
+        for (Polygon& polygon : polygons)
+        {
+            const unsigned kind = generator() % 4;
+            if (kind == 0)
+            {
+                const double x = createCellCoordinate(corner.x(), generator);
+                const double y = createCellCoordinate(corner.y(), generator);
+                const double width = 0.25 * double(generator() % 60);
+                const double height = 0.25 * double(generator() % 60);
+                const QTransform matrix(-1.83697e-16, -1.0, 1.0, -1.83697e-16, 0.0, 400.0);
+                for (const QPointF& point : createRectangle(400.0 - y - height, x, 400.0 - y, x + width))
+                {
+                    polygon.push_back(matrix.map(point));
+                }
+                continue;
+            }
+            if (kind == 1)
+            {
+                // A side, which goes nearly along a boundary
+                const bool isVertical = generator() % 2 == 0;
+                const double boundary = isVertical ? corner.x() : corner.y();
+                const double begin = createCellCoordinate(isVertical ? corner.y() : corner.x(), generator);
+                const double end = createCellCoordinate(isVertical ? corner.y() : corner.x(), generator);
+                polygon = { QPointF(moveByUlps(boundary, 3, generator), begin), QPointF(moveByUlps(boundary, 3, generator), end),
+                            QPointF(createCellCoordinate(boundary, generator), end), QPointF(createCellCoordinate(boundary, generator), begin) };
+                for (QPointF& point : polygon)
+                {
+                    point = isVertical ? point : QPointF(point.y(), point.x());
+                }
+                continue;
+            }
+            for (unsigned i = 0; i < 3 + generator() % 6; ++i)
+            {
+                polygon.emplace_back(createCellCoordinate(corner.x(), generator), createCellCoordinate(corner.y(), generator));
+            }
+        }
+        return polygons;
+    }
+
+    /// Number of the repetitions of a random test: the usual one, or a part of PDF4QT_RASTER_COVERAGE_RUNS for a long run
+    static int getRunCount(int count) { return std::max(count, qEnvironmentVariableIntValue("PDF4QT_RASTER_COVERAGE_RUNS")); }
+
+    /// Seed of a random test, moved by PDF4QT_RASTER_COVERAGE_SEED
+    static unsigned getSeed(unsigned seed) { return seed + 1000 * unsigned(qEnvironmentVariableIntValue("PDF4QT_RASTER_COVERAGE_SEED")); }
+
+    /// Text of the polygons with all digits for a failed test
+    static QString getText(const std::vector<Polygon>& polygons)
+    {
+        QString text;
+        for (const Polygon& polygon : polygons)
+        {
+            text += "{ ";
+            for (const QPointF& point : polygon)
+            {
+                text += QString("(%1, %2) ").arg(point.x(), 0, 'g', 17).arg(point.y(), 0, 'g', 17);
+            }
+            text += "} ";
+        }
+        return text;
+    }
+
     /// The same pixels computed by random parts of the area in a random order have to be the same bits
     static bool isIndependentOfDivision(const std::function<PDFRasterFill(const PDFRasterPlane&, PDFRasterShape::Workspace&)>& getCoverage, const QRect& area, std::mt19937& generator)
     {
