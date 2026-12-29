@@ -697,6 +697,7 @@ Found by reading the code on 2026-12-29, approved by the owner on the same day. 
 9. **Display by the color space of the source:** only the objects in DeviceRGB, DeviceCMYK, DeviceGray, ICC based and other calibrated spaces, or spot colors. The scene has to keep the kind of the source space of every paint and image, so prepare it in the recorder; an object hidden by the choice is not drawn, as with the menu *Content*.
 10. **Highlight of overprint:** the places where an ink stays under an object only because of the overprint, and separately the white objects that disappear in print by it.
 11. **Order of the modes:** *Shape Channel* and *Opacity Channel* at the end of the list, in a group for advanced users.
+12. **Two tabs in the left panel of *Output Preview*** (owner 2026-12-29): *Inks* with the present content, the default one, and *Pages* with the thumbnails as in *Soft Proofing*. A click shows the page in the same mode, with the same zoom and the same checked inks. The thumbnails are those of the document, without the proof and the separations.
 
 **Decided with the design** (owner 2026-12-29):
 
