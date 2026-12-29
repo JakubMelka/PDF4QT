@@ -290,7 +290,7 @@ Each of them gives the same result as the full computation, except for rounding.
 | Non-isolated group whose elements use only Normal without overprint * | It is computed as an isolated one, no backdrop is read |
 | Isolated or non-isolated group whose elements use only Normal, same color space and knockout as the parent, painted with Normal, 1 and no mask * | It is dissolved. Common in files of office and drawing programs |
 | Knockout group whose elements use only Normal and opacity 1, painted in the same way * | It is dissolved |
-| Group with a single element of the mode Normal, no knockout, same color space, painted with any alpha and blend mode * | The element is painted directly with the product of the alphas and the blend mode of the group. Both alphas need the same `AIS`, and an isolated group no overprint |
+| Group with a single element of the mode Normal, no knockout, same color space, painted with any alpha and blend mode * | The element is painted directly with the product of the alphas and the blend mode of the group. Both alphas need the same `AIS`, and an isolated group no overprint. It does not hold for `B` painted by a mode other than Normal, nor for `B` or a run of glyphs with `AIS` and an alpha or a mask on the group |
 | Tiling pattern whose cell uses only Normal | The cell is computed once and repeated (PR 7.5.6) |
 | Shape plane | Only when some group above is a knockout group |
 | *Uses only Normal* in the rows above | Holds for the elements of nested non-isolated groups too |
