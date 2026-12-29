@@ -681,7 +681,7 @@ std::optional<PDFDocument> PDFDocumentToolMeasure::addAnnotations(const PDFDocum
         if (item.pageIndex >= 0 && size_t(item.pageIndex) < catalog->getPageCount())
         {
             const PDFMeasureScale scale = getEffectiveScale(document, item, nullptr);
-            annotation = PDFMeasureWriter::createAnnotation(&builder, catalog->getPage(size_t(item.pageIndex))->getPageReference(), item.kind, item.points, scale, units, writtenStyle, &reason);
+            annotation = PDFMeasureWriter::createAnnotation(&builder, catalog->getPage(size_t(item.pageIndex))->getPageReference(), item.kind, item.points, scale, units, writtenStyle, &reason, item.leaderLine);
         }
         else
         {

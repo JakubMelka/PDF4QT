@@ -86,6 +86,7 @@ public:
     PDFAppMeasureDrawKind drawKind = PDFAppMeasureDrawKind::Linear;
     PDFMeasureKind kind = PDFMeasureKind::Distance;
     std::vector<QPointF> points;                                ///< Normalized points in the space of the page
+    PDFReal leaderLine = 0.0;                                   ///< The distance of the dimension line from the points
 };
 
 /// The measurement annotations of a document read by the job of PDFAppToolGUIMeasure (a plain value)
@@ -306,7 +307,11 @@ public:
 
     /// Adds a measurement of a page (the overlay does it; also the tests): temporary, or an annotation at once in
     /// the storage Annotations (when it can be written). \returns the measurement was added
-    bool addMeasurement(PDFInteger pageIndex, PDFMeasureKind kind, const std::vector<QPointF>& points, PDFAppMeasureDrawKind drawKind);
+    bool addMeasurement(PDFInteger pageIndex, PDFMeasureKind kind, const std::vector<QPointF>& points, PDFAppMeasureDrawKind drawKind,
+                        PDFReal leaderLine = 0.0);
+
+    /// A distance is placed beside its points by a third click (PDFAppMeasureOverlay::setPlacementEnabled)
+    void setPlacementEnabled(bool isEnabled) { m_isPlacementEnabled = isEnabled; updateInput(); }
 
     /// Removes a temporary measurement
     bool removeMeasurement(quint64 id);
@@ -513,6 +518,7 @@ private:
     void updateOverlay();
     void updateLabelParts();
     void updateInput();
+    bool m_isPlacementEnabled = true;
 
     /// The style of the labels of the parameters (the canvas)
     PDFAppMeasureLabelStyle getLabelStyle() const;

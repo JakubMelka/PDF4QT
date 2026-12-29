@@ -456,7 +456,7 @@ public:
     /// color, a distance with its end ticks, a perimeter dashed, an area filled by the background color (only its
     /// outline, when no transparency is allowed - PDFMeasureAnnotationStyle::isOpaqueRequired), an angle with its
     /// arc, the label of the value
-    static QRectF drawAppearance(QPainter& painter, PDFMeasureKind kind, const std::vector<QPointF>& points, const QString& text, const PDFMeasureAnnotationStyle& style)
+    static QRectF drawAppearance(QPainter& painter, PDFMeasureKind kind, const std::vector<QPointF>& points, const QString& text, const PDFMeasureAnnotationStyle& style, PDFReal leaderLine)
     {
         painter.setRenderHint(QPainter::Antialiasing, true);
         const PDFReal lineWidth = qBound(0.1, std::isfinite(style.lineWidth) ? style.lineWidth : 1.0, 100.0);
@@ -482,10 +482,17 @@ public:
         {
             case PDFMeasureKind::Distance:
             {
-                const QLineF line(points.front(), points.back());
+                // The dimension line can lie beside the measured points
+                const std::vector<QPointF> dimensionLine = PDFMeasureGeometry::getDimensionLine(kind, points, leaderLine);
+                const QLineF line(dimensionLine.front(), dimensionLine.back());
                 painter.setPen(pen);
                 painter.setBrush(Qt::NoBrush);
                 painter.drawLine(line);
+                for (const QLineF& leader : PDFMeasureGeometry::getLeaderLines(kind, points, leaderLine))
+                {
+                    painter.drawLine(leader);
+                    addBounds(QRectF(leader.p1(), leader.p2()).normalized());
+                }
 
                 // The ticks at both ends, perpendicular to the line (the extension lines of 471:5975)
                 const QLineF normal = line.normalVector().unitVector();
@@ -775,6 +782,10 @@ std::optional<PDFMeasureAnnotationInfo> PDFMeasureAnnotationInfo::read(const PDF
         return std::nullopt;
     }
     info.points = std::move(*points);
+    if (const PDFLineAnnotation* lineAnnotation = dynamic_cast<const PDFLineAnnotation*>(parsedAnnotation.data()))
+    {
+        info.leaderLine = qBound(-14400.0, lineAnnotation->getLeaderLineLength(), 14400.0);
+    }
     const PDFMeasure measure = PDFMeasure::parse(&document->getStorage(), measureObject);
     PDFMeasureWriterHelper::fillValue(info, measure, parsedAnnotation->getContents());
     info.text.truncate(MAXIMUM_TEXT_LENGTH);
@@ -852,6 +863,52 @@ QColor PDFMeasureAnnotationStyle::getWrittenColor(const QColor& color, bool isOp
     return QColor::fromRgbF(float(rgb.redF() * alpha + white), float(rgb.greenF() * alpha + white), float(rgb.blueF() * alpha + white), 1.0f);
 }
 
+// ------------------------------------------------------- Leader lines
+
+std::vector<QPointF> PDFMeasureGeometry::getDimensionLine(PDFMeasureKind kind, const std::vector<QPointF>& points, PDFReal leaderLine)
+{
+    std::vector<QPointF> result = points;
+    if (kind != PDFMeasureKind::Distance || points.size() != 2 || qFuzzyIsNull(leaderLine) || !std::isfinite(leaderLine))
+    {
+        return result;
+    }
+
+    const QPointF direction = points.back() - points.front();
+    const PDFReal length = std::hypot(direction.x(), direction.y());
+    if (length > 0.0)
+    {
+        const QPointF offset = QPointF(-direction.y(), direction.x()) * (leaderLine / length);
+        for (QPointF& point : result)
+        {
+            point += offset;
+        }
+    }
+    return result;
+}
+
+PDFReal PDFMeasureGeometry::getLeaderLine(const std::vector<QPointF>& points, const QPointF& position)
+{
+    if (points.size() != 2)
+    {
+        return 0.0;
+    }
+
+    const QPointF direction = points.back() - points.front();
+    const PDFReal length = std::hypot(direction.x(), direction.y());
+    return length > 0.0 ? QPointF::dotProduct(position - points.front(), QPointF(-direction.y(), direction.x())) / length : 0.0;
+}
+
+std::vector<QLineF> PDFMeasureGeometry::getLeaderLines(PDFMeasureKind kind, const std::vector<QPointF>& points, PDFReal leaderLine)
+{
+    if (kind != PDFMeasureKind::Distance || points.size() != 2 || qFuzzyIsNull(leaderLine) || !std::isfinite(leaderLine))
+    {
+        return { };
+    }
+
+    const std::vector<QPointF> ends = getDimensionLine(kind, points, leaderLine + (leaderLine > 0.0 ? LEADER_LINE_EXTENSION : -LEADER_LINE_EXTENSION));
+    return { QLineF(points.front(), ends.front()), QLineF(points.back(), ends.back()) };
+}
+
 // ------------------------------------------------------- PDFMeasureWriter
 
 PDFObjectReference PDFMeasureWriter::createAnnotation(PDFDocumentBuilder* builder,
@@ -861,7 +918,8 @@ PDFObjectReference PDFMeasureWriter::createAnnotation(PDFDocumentBuilder* builde
                                                       const PDFMeasureScale& scale,
                                                       const PDFMeasureDisplayUnits& units,
                                                       const PDFMeasureAnnotationStyle& style,
-                                                      QString* errorMessage)
+                                                      QString* errorMessage,
+                                                      PDFReal leaderLine)
 {
     auto fail = [errorMessage](const QString& message)
     {
@@ -982,6 +1040,16 @@ PDFObjectReference PDFMeasureWriter::createAnnotation(PDFDocumentBuilder* builde
     factory.beginDictionaryItem("Measure");
     factory << PDFMeasureWriterHelper::createMeasure(scale, lengthUnit, areaUnit, angleUnit, userUnit);
     factory.endDictionaryItem();
+    if (kind == PDFMeasureKind::Distance && !qFuzzyIsNull(leaderLine) && std::isfinite(leaderLine))
+    {
+        // Table 178
+        factory.beginDictionaryItem("LL");
+        factory << leaderLine;
+        factory.endDictionaryItem();
+        factory.beginDictionaryItem("LLE");
+        factory << PDFMeasureGeometry::LEADER_LINE_EXTENSION;
+        factory.endDictionaryItem();
+    }
     factory.endDictionary();
     builder->mergeTo(annotation, factory.takeObject());
 
@@ -992,7 +1060,7 @@ PDFObjectReference PDFMeasureWriter::createAnnotation(PDFDocumentBuilder* builde
     drawingArea = drawingArea.united(polygon.boundingRect());
     PDFContentStreamBuilder contentBuilder(QSizeF(qMax(1.0, drawingArea.right()), qMax(1.0, drawingArea.bottom())), PDFContentStreamBuilder::CoordinateSystem::PDF);
     QPainter* painter = contentBuilder.begin();
-    const QRectF appearanceBox = PDFMeasureWriterHelper::drawAppearance(*painter, kind, *normalizedPoints, text, style);
+    const QRectF appearanceBox = PDFMeasureWriterHelper::drawAppearance(*painter, kind, *normalizedPoints, text, style, leaderLine);
     PDFContentStreamBuilder::ContentStream contentStream = contentBuilder.end(painter);
     const PDFObjectReference appearance = builder->createAppearanceStream(contentStream, appearanceBox);
 

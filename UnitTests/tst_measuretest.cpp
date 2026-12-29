@@ -60,6 +60,7 @@ private slots:
     void test_geometry_values();
     void test_geometry_points();
     void test_writer_distance();
+    void test_writer_leader_lines();
     void test_writer_kinds();
     void test_writer_user_unit();
     void test_writer_tagged();
@@ -1046,6 +1047,42 @@ void MeasureTest::test_writer_distance()
     QVERIFY(!pdf::PDFMeasureWriter::createAnnotation(&secondBuilder, secondPage, pdf::PDFMeasureKind::Distance, { QPointF(0, 0), QPointF(1, 0), QPointF(2, 0) }, pdf::PDFMeasureScale::createIdentity(), units, style, &errorMessage).isValid());
     QVERIFY(!pdf::PDFMeasureWriter::createAnnotation(&secondBuilder, secondBuilder.getCatalogReference(), pdf::PDFMeasureKind::Distance, { QPointF(0, 0), QPointF(1, 0) }, pdf::PDFMeasureScale::createIdentity(), units, style, &errorMessage).isValid());
     QVERIFY(secondBuilder.build().getCatalog()->getPage(0)->getAnnotations().empty());
+}
+
+void MeasureTest::test_writer_leader_lines()
+{
+    // Table 178: /LL is the distance of the dimension line from the points in /L, positive on the left side of the
+    // way from the first to the last point; /LLE is the extension of the leader lines beyond it
+    using Geometry = pdf::PDFMeasureGeometry;
+    const std::vector<QPointF> points = { QPointF(100, 100), QPointF(172, 100) };
+    QCOMPARE(Geometry::getDimensionLine(pdf::PDFMeasureKind::Distance, points, 30.0), std::vector<QPointF>({ QPointF(100, 130), QPointF(172, 130) }));
+    QCOMPARE(Geometry::getDimensionLine(pdf::PDFMeasureKind::Area, points, 30.0), points);
+    QCOMPARE(Geometry::getLeaderLine(points, QPointF(150, 80)), -20.0);
+    QCOMPARE(Geometry::getLeaderLines(pdf::PDFMeasureKind::Distance, points, 30.0), std::vector<QLineF>({ QLineF(100, 100, 100, 133), QLineF(172, 100, 172, 133) }));
+    QCOMPARE(Geometry::getLeaderLines(pdf::PDFMeasureKind::Distance, points, -20.0), std::vector<QLineF>({ QLineF(100, 100, 100, 77), QLineF(172, 100, 172, 77) }));
+    QVERIFY(Geometry::getLeaderLines(pdf::PDFMeasureKind::Distance, points, 0.0).empty());
+
+    pdf::PDFDocumentBuilder builder;
+    const pdf::PDFObjectReference page = addPage(builder, 1.0);
+    const pdf::PDFObjectReference annotation = pdf::PDFMeasureWriter::createAnnotation(&builder, page, pdf::PDFMeasureKind::Distance, points, pdf::PDFMeasureScale::createIdentity(),
+                                                                                       pdf::PDFMeasureDisplayUnits(), pdf::PDFMeasureAnnotationStyle(), nullptr, -20.0);
+    QVERIFY(annotation.isValid());
+    const pdf::PDFDocument document = builder.build();
+    const pdf::PDFDictionary* dictionary = getDictionary(document, annotation);
+    QVERIFY(dictionary);
+    pdf::PDFDocumentDataLoaderDecorator loader(&document);
+    QCOMPARE(loader.readNumberArrayFromDictionary(dictionary, "L"), std::vector<pdf::PDFReal>({ 100.0, 100.0, 172.0, 100.0 }));
+    QCOMPARE(loader.readNumberFromDictionary(dictionary, "LL", 0.0), -20.0);
+    QCOMPARE(loader.readNumberFromDictionary(dictionary, "LLE", 0.0), 3.0);
+
+    // The rectangle holds the points, the dimension line and the ends of the leader lines
+    const QRectF rectangle = loader.readRectangle(dictionary->get("Rect"), QRectF());
+    QVERIFY(rectangle.top() <= 77.0 && rectangle.bottom() >= 100.0);
+
+    const std::optional<pdf::PDFMeasureAnnotationInfo> info = pdf::PDFMeasureAnnotationInfo::read(&document, 0, annotation, 200);
+    QVERIFY(info);
+    QCOMPARE(info->leaderLine, -20.0);
+    QCOMPARE(info->points, points);
 }
 
 void MeasureTest::test_writer_kinds()

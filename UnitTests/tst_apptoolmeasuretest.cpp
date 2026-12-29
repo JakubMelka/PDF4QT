@@ -105,6 +105,9 @@ public:
 
     static QString toolId() { return QString::fromLatin1(pdf::PDFDocumentToolMeasure::TOOL_ID); }
 
+    // Two clicks measure a distance in the cases, which do not place the dimension line by the third click
+    static inline bool keepsPlacement = false;
+
     /// Opens the file and Measure in its tab
     static PDFDocumentToolShell* open(AppToolShellFixture& fixture, const QString& filePath, pdf::PDFAppDocumentTab** openedTab = nullptr)
     {
@@ -121,6 +124,10 @@ public:
         PDFDocumentToolShell* shell = fixture.openTool(tab, toolId());
         AppToolShellFixture::settle();
         waitRead(shell ? qobject_cast<PDFAppToolGUIMeasure*>(shell->getGUI()) : nullptr);
+        if (PDFAppToolGUIMeasure* measureGui = gui(shell); measureGui && !keepsPlacement)
+        {
+            measureGui->setPlacementEnabled(false);
+        }
         return shell;
     }
 
@@ -457,6 +464,8 @@ class AppToolMeasureTest : public QObject
 private slots:
     void registered();
     void startState();
+    void leaderLines_data();
+    void leaderLines();
     void drawingOnMorePages();
     void drawingByMouse();
     void saveAsAnnotationsOneUndoStep();
@@ -586,6 +595,92 @@ void AppToolMeasureTest::startState()
     }
     QVERIFY(gui->getShowButton() && gui->getCrossButton() && gui->getClearButton() && gui->getExportButton());
     QVERIFY(!shell->getModel()->canUndo());
+}
+
+void AppToolMeasureTest::leaderLines_data()
+{
+    QTest::addColumn<int>("rotate");
+    QTest::addColumn<int>("offset");
+    QTest::addColumn<QString>("finish");
+    for (const int rotate : { 0, 90 })
+    {
+        QTest::addRow("above rotate %d", rotate) << rotate << -60 << QStringLiteral("click");
+        QTest::addRow("below rotate %d", rotate) << rotate << 45 << QStringLiteral("click");
+        QTest::addRow("double click rotate %d", rotate) << rotate << 0 << QStringLiteral("doubleClick");
+        QTest::addRow("enter rotate %d", rotate) << rotate << 0 << QStringLiteral("enter");
+    }
+}
+
+void AppToolMeasureTest::leaderLines()
+{
+    // The third click puts the dimension line beside the measured points: /L and the value stay those of the
+    // points, /LL is the distance, the appearance has the leader lines
+    QFETCH(int, rotate);
+    QFETCH(int, offset);
+    QFETCH(QString, finish);
+
+    H::keepsPlacement = true;
+    const auto restore = qScopeGuard([]() { H::keepsPlacement = false; });
+    MeasureShapeDrawing drawing;
+    QVERIFY(drawing.open(rotate, 1.0, PDFAppMeasureDrawKind::Linear));
+    drawing.shell->getModel()->setValue(QString::fromLatin1(pdf::PDFDocumentToolMeasure::PARAMETER_STORAGE), QString::fromLatin1(pdf::PDFDocumentToolMeasure::STORAGE_ANNOTATIONS));
+    AppToolShellFixture::settle();
+    pdf::PDFAppDocument* document = drawing.tab->getDocument();
+    const int undoBefore = AppToolShellFixture::undoCount(document);
+
+    // The first try is started again by the right button
+    drawing.click(drawing.first());
+    drawing.click(drawing.second());
+    QVERIFY(drawing.overlay->isPlacing());
+    QTest::mouseClick(drawing.canvas, Qt::RightButton, Qt::NoModifier, drawing.second());
+    QVERIFY(!drawing.overlay->isPlacing() && drawing.overlay->getPoints().empty());
+
+    drawing.click(drawing.first());
+    drawing.click(drawing.second());
+    QVERIFY(drawing.overlay->isPlacing());
+    const std::vector<QPointF> points = drawing.overlay->getPoints();
+    QVERIFY(H::annotations(document).empty());
+    if (finish == QStringLiteral("click"))
+    {
+        drawing.click(drawing.first() + QPoint(70, offset));
+    }
+    else if (finish == QStringLiteral("doubleClick"))
+    {
+        QTest::mouseDClick(drawing.canvas, Qt::LeftButton, Qt::NoModifier, drawing.second());
+    }
+    else
+    {
+        drawing.canvas->setFocus();
+        QTest::keyClick(drawing.canvas, Qt::Key_Return);
+    }
+    AppToolShellFixture::settle();
+    QVERIFY(H::waitRead(drawing.gui));
+
+    QCOMPARE(AppToolShellFixture::undoCount(document), undoBefore + 1);
+    const std::vector<pdf::PDFMeasureAnnotationInfo> annotations = H::annotations(document);
+    QCOMPARE(annotations.size(), size_t(1));
+    QCOMPARE(annotations.front().text, QStringLiteral("2.50 in"));
+    QCOMPARE(annotations.front().points.size(), size_t(2));
+    for (size_t i = 0; i < 2; ++i)
+    {
+        QVERIFY(QLineF(annotations.front().points[i], points[i]).length() < 1e-3);
+    }
+    QVERIFY(qAbs(qAbs(annotations.front().leaderLine) - qAbs(offset)) < 0.6);
+
+    // The side: the dimension line lies, where the click was
+    const std::vector<QPointF> line = pdf::PDFMeasureGeometry::getDimensionLine(PDFMeasureKind::Distance, annotations.front().points, annotations.front().leaderLine);
+    QVERIFY(QLineF(drawing.matrix().map(line.front()), QPointF(drawing.first() + QPoint(0, offset))).length() < 2.0);
+
+    const pdf::PDFDocumentPointer pdf = document->getDocument();
+    const pdf::PDFDictionary* dictionary = pdf->getDictionaryFromObject(pdf->getObjectByReference(annotations.front().annotation));
+    QVERIFY(dictionary);
+    QCOMPARE(dictionary->hasKey("LL"), offset != 0);
+    pdf::PDFDocumentDataLoaderDecorator loader(pdf.data());
+    const QRectF rectangle = loader.readRectangle(dictionary->get("Rect"), QRectF());
+    for (const QPointF& point : line)
+    {
+        QVERIFY(rectangle.adjusted(-0.1, -0.1, 0.1, 0.1).contains(point));
+    }
 }
 
 void AppToolMeasureTest::drawingOnMorePages()

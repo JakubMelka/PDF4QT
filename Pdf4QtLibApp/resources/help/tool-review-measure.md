@@ -40,6 +40,14 @@ Measure tells you the real distances, perimeters, areas and angles of a drawing,
 - All points of one measurement lie on one page; different measurements can be on different pages.
 - On a scanned drawing the cursor has no lines to jump to, because the page is one image. Zoom in and click carefully.
 
+### Dimension line with leader lines
+
+With **Horizontal**, **Vertical** and **Linear** the dimension line follows the pointer after the second point, as on a building plan: two leader lines join it with the measured points.
+
+- A **click** beside the distance places the dimension line there. The value does not depend on its place.
+- A **click on the distance**, a **double click** on the second point or **Enter** measures directly, without leader lines.
+- A **right click** starts the measurement again, **Esc** cancels it.
+
 ### Find out the scale
 
 The scale says how much of the real thing one unit on the paper is: 1:50 means that 1 mm on the paper is 50 mm in reality. The button of the scale in the toolbar opens the menu:
@@ -131,7 +139,7 @@ When you close the tab or the window by **Save and Close**, PDF4QT then asks abo
 | --- | --- |
 | Click | Sets a point |
 | Right-click | Starts the measurement over |
-| Enter | Closes a shape with at least 3 corners |
+| Enter | Closes a shape with at least 3 corners; measures a distance directly, without leader lines |
 | C | Shows or hides the large cross |
 | Delete | Removes the selected measurement, in the list and on the page |
 | Esc | One step back, see [Leave the tool](#leave-the-tool) |
