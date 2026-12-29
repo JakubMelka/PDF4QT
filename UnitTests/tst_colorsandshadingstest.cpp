@@ -438,6 +438,7 @@ private slots:
     void genericWhitePoint();
     void labDarkColors();
     void deviceColorConversion();
+    void deviceCMYKOutsideOfPage();
     void deviceCMYKColors();
     void separationAll();
     void indexedImages();
@@ -1488,6 +1489,76 @@ void ColorsAndShadingsTest::labDarkColors()
             QVERIFY2(Helper::isEqual({ value.redF(), value.greenF(), value.blueF() }, expected, 0.006), (Helper::toText(color) + ": " + Helper::toText(expected)).constData());
         }
     }
+}
+
+void ColorsAndShadingsTest::deviceCMYKOutsideOfPage()
+{
+    // 10.4.2.5: r = 1 - min(1, c + k), ...; the colors drawn outside of the page content are the same as the ones of
+    // the page. Qt converts by (1 - c)(1 - k): another color, when neither the ink nor the black is 0 or 1.
+    using Conversion = PDFDeviceColorConversion;
+    PDFCMSManager manager(nullptr);
+    const PDFCMSPointer littleCms = Helper::createLittleCMS(&manager, PDFCMSSettings::ColorAdaptationXYZ::Bradford);
+    const PDFCMSGeneric genericCms;
+    const PDFColorSpacePointer page = Helper::createColorSpace("/DeviceCMYK");
+    PDFRenderErrorReporterDummy reporter;
+    bool isProfileUsed = false;
+    for (const Conversion::CMYK& cmyk : { Conversion::CMYK{ 0.5f, 0.2f, 0.0f, 0.5f }, Conversion::CMYK{ 0.8f, 0.0f, 0.1f, 0.4f }, Conversion::CMYK{ 0.0f, 0.0f, 0.0f, 1.0f }, Conversion::CMYK{ 0.0f, 1.0f, 0.3f, 0.0f } })
+    {
+        const Helper::Color expected = Helper::cmykToRGB(cmyk[0], cmyk[1], cmyk[2], cmyk[3]);
+        for (const PDFCMS* cms : std::initializer_list<const PDFCMS*>{ nullptr, &genericCms })
+        {
+            const QColor color = Conversion::getColorFromCMYK(cmyk, cms);
+            QCOMPARE(color.spec(), QColor::Rgb);
+            QVERIFY2(Helper::isEqual({ color.redF(), color.greenF(), color.blueF() }, expected, 1e-4), Helper::toText(expected).constData());
+        }
+
+        const QColor managed = Conversion::getColorFromCMYK(cmyk, littleCms.data(), RenderingIntent::RelativeColorimetric);
+        QCOMPARE(managed, page->getColor(PDFColor(cmyk[0], cmyk[1], cmyk[2], cmyk[3]), littleCms.data(), RenderingIntent::RelativeColorimetric, &reporter));
+        isProfileUsed = isProfileUsed || !Helper::isEqual({ managed.redF(), managed.greenF(), managed.blueF() }, expected, 0.05);
+    }
+    QVERIFY(isProfileUsed);
+
+    // A color of the CMYK model of Qt: 1 - (0.5 + 0.5) = 0, 1 - (0.2 + 0.5) = 0.3, 1 - (0 + 0.5) = 0.5; the others stay
+    const QColor converted = Conversion::getRGBColor(QColor::fromCmykF(0.5f, 0.2f, 0.0f, 0.5f, 0.25f));
+    QCOMPARE(converted.spec(), QColor::Rgb);
+    QVERIFY(Helper::isEqual({ converted.redF(), converted.greenF(), converted.blueF() }, { 0.0, 0.3, 0.5 }, 1e-4));
+    QVERIFY(std::abs(converted.alphaF() - 0.25) < 1e-4);
+    QCOMPARE(Conversion::getRGBColor(QColor(10, 20, 30, 40)), QColor(10, 20, 30, 40));
+    QCOMPARE(Conversion::getRGBColor(QColor::fromHsv(0, 255, 255)), QColor(255, 0, 0));
+
+    // An image, 255 is the full ink: 255 - min(255, 64 + 32) = 159, 255 - min(255, 128 + 32) = 95, 240 + 32 > 255 gives 0
+    QImage image(3, 2, QImage::Format_CMYK8888);
+    for (int y = 0; y < image.height(); ++y)
+    {
+        for (int x = 0; x < image.width(); ++x)
+        {
+            uchar* pixel = image.scanLine(y) + 4 * x;
+            const bool isWhite = x == 1 && y == 1;
+            pixel[0] = isWhite ? 0 : 64;
+            pixel[1] = isWhite ? 0 : 128;
+            pixel[2] = isWhite ? 0 : 240;
+            pixel[3] = isWhite ? 0 : 32;
+        }
+    }
+    image.setDotsPerMeterX(5000);
+    image.setDotsPerMeterY(6000);
+    image.setDevicePixelRatio(2.0);
+    const QImage rgbImage = Conversion::getRGBImage(image);
+    QCOMPARE(rgbImage.format(), QImage::Format_RGB32);
+    QCOMPARE(rgbImage.size(), image.size());
+    QCOMPARE(rgbImage.dotsPerMeterX(), 5000);
+    QCOMPARE(rgbImage.dotsPerMeterY(), 6000);
+    QCOMPARE(rgbImage.devicePixelRatio(), 2.0);
+    for (int y = 0; y < image.height(); ++y)
+    {
+        for (int x = 0; x < image.width(); ++x)
+        {
+            QCOMPARE(rgbImage.pixel(x, y), x == 1 && y == 1 ? qRgb(255, 255, 255) : qRgb(159, 95, 0));
+        }
+    }
+    QVERIFY(Conversion::getRGBImage(QImage()).isNull());
+    const QImage otherImage(2, 2, QImage::Format_Grayscale8);
+    QCOMPARE(Conversion::getRGBImage(otherImage).format(), QImage::Format_Grayscale8);
 }
 
 void ColorsAndShadingsTest::deviceColorConversion()

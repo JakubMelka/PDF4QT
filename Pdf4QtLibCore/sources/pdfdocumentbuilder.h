@@ -1704,7 +1704,6 @@ private:
     void removeObjectIfUnreferenced(PDFObjectReference reference);
 
     static void appendPDFPoint(QByteArray& data, const QPointF& point);
-    static QColor getAnnotationDrawColor(const std::vector<PDFReal>& color, PDFReal opacity);
     static QByteArray getBlendModeNameForAppearance(BlendMode blendMode);
     static void appendHighlightQuadrilateralPath(QByteArray& data, const PDFAnnotationQuadrilaterals::Quadrilateral& quadrilateral);
 

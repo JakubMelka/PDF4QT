@@ -485,6 +485,60 @@ PDFColor3 PDFDeviceColorConversion::getRGBFromCMYK(const CMYK& cmyk)
     return { 1.0f - qMin(1.0f, clip01(cmyk[0]) + k), 1.0f - qMin(1.0f, clip01(cmyk[1]) + k), 1.0f - qMin(1.0f, clip01(cmyk[2]) + k) };
 }
 
+QColor PDFDeviceColorConversion::getColorFromCMYK(const CMYK& cmyk, const PDFCMS* cms, RenderingIntent intent)
+{
+    if (cms)
+    {
+        PDFRenderErrorReporterDummy reporter;
+        return PDFDeviceCMYKColorSpace().getColor(PDFColor(cmyk[0], cmyk[1], cmyk[2], cmyk[3]), cms, intent, &reporter);
+    }
+
+    const PDFColor3 rgb = getRGBFromCMYK(cmyk);
+    return QColor::fromRgbF(rgb[0], rgb[1], rgb[2]);
+}
+
+QColor PDFDeviceColorConversion::getRGBColor(const QColor& color)
+{
+    if (color.spec() != QColor::Cmyk)
+    {
+        return color.toRgb();
+    }
+
+    QColor result = getColorFromCMYK({ color.cyanF(), color.magentaF(), color.yellowF(), color.blackF() });
+    result.setAlphaF(color.alphaF());
+    return result;
+}
+
+QImage PDFDeviceColorConversion::getRGBImage(const QImage& image)
+{
+    if (image.format() != QImage::Format_CMYK8888)
+    {
+        return image;
+    }
+
+    QImage result(image.size(), QImage::Format_RGB32);
+    if (result.isNull())
+    {
+        return result;
+    }
+
+    for (int y = 0; y < image.height(); ++y)
+    {
+        const uchar* source = image.constScanLine(y);
+        QRgb* target = reinterpret_cast<QRgb*>(result.scanLine(y));
+        for (int x = 0; x < image.width(); ++x, source += 4)
+        {
+            const int k = source[3];
+            target[x] = qRgb(255 - qMin(255, source[0] + k), 255 - qMin(255, source[1] + k), 255 - qMin(255, source[2] + k));
+        }
+    }
+
+    result.setDevicePixelRatio(image.devicePixelRatio());
+    result.setDotsPerMeterX(image.dotsPerMeterX());
+    result.setDotsPerMeterY(image.dotsPerMeterY());
+    return result;
+}
+
 PDFColor PDFDeviceCMYKColorSpace::getDefaultColorOriginal() const
 {
     return PDFColor(0.0f, 0.0f, 0.0f, 1.0f);

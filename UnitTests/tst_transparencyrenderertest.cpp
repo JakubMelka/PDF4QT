@@ -114,13 +114,13 @@ public:
     /// /CS, 11.4.7, Table 145), so the expected colors are averages of RGB values; without it the renderer blends the
     /// page in its process color space (DeviceCMYK), in which 0.5 red over black is (0, 0.5, 0.5, 0.5), i.e. the RGB
     /// (0.5, 0.25, 0.25).
-    static PDFDocument createDocument(PDFDocumentBuilder* builder, QByteArray content, Documents::DictionaryEntries resources)
+    static PDFDocument createDocument(PDFDocumentBuilder* builder, QByteArray content, Documents::DictionaryEntries resources, const char* blendColorSpace = "DeviceRGB")
     {
         const PDFObjectReference pageReference = builder->appendPage(QRectF(0, 0, Documents::PAGE_SIZE, Documents::PAGE_SIZE));
         builder->mergeTo(pageReference, Documents::createDictionaryObject({ { "Contents", Documents::addStreamObject(builder, Documents::DictionaryEntries(), std::move(content)) },
                                                                             { "Resources", Documents::createDictionaryObject(std::move(resources)) },
                                                                             { "Group", Documents::createDictionaryObject({ { "S", PDFObject::createName("Transparency") },
-                                                                                                                          { "CS", PDFObject::createName("DeviceRGB") } }) } }));
+                                                                                                                          { "CS", PDFObject::createName(blendColorSpace) } }) } }));
         return builder->build();
     }
 
@@ -235,6 +235,7 @@ class TransparencyRendererTest : public QObject
 private slots:
     // R25-1: the result of a group and of the text group composited into the parent (9.3.8, 11.4.6, 11.4.8)
     void textOpacityOverBlack();
+    void colorWithoutTransformationToCMYK();
     void textMultiplyOnPage();
     void textMultiplyInNonIsolatedForm();
     void textSoftMask();
@@ -252,6 +253,28 @@ private slots:
     // FX29: the text knockout (9.3.8, 11.4.6)
     void textKnockout();
 };
+
+void TransparencyRendererTest::colorWithoutTransformationToCMYK()
+{
+    // A CalRGB color in a page group of DeviceCMYK, which the generic color management does not transform: it is
+    // converted over its RGB color (r, g, b) by ISO 32000-2, 10.4.2.4 (k = 1 - max(r, g, b), c = 1 - r - k, ...), so the
+    // conversion of the page to RGB by 10.4.2.5 gives (r, g, b) back
+    PDFDocumentBuilder builder;
+    PDFArrayBuilder colorSpace;
+    colorSpace.appendItem(PDFObject::createName("CalRGB"));
+    colorSpace.appendItem(Documents::createDictionaryObject({ { "WhitePoint", Documents::createNumberArrayObject({ 0.9505, 1.0, 1.089 }) } }));
+    const PDFObject space = PDFObject::createArray(std::move(colorSpace));
+    const PDFDocument document = Helper::createDocument(&builder, "/C cs 0.2 0.1 0.05 sc 0 0 200 200 re f", { { "ColorSpace", Documents::createDictionaryObject({ { "C", space } }) } }, "DeviceCMYK");
+
+    const PDFCMSGeneric cms;
+    PDFRenderErrorReporterDummy reporter;
+    const PDFColorSpacePointer calRGB = PDFAbstractColorSpace::createColorSpace(nullptr, &document, nullptr, space);
+    const QColor expected = calRGB->getColor(PDFColor(0.2f, 0.1f, 0.05f), &cms, RenderingIntent::RelativeColorimetric, &reporter);
+    QVERIFY(expected.isValid());
+    QVERIFY(expected.red() > expected.green() + 20 && expected.red() < 200);
+    const QColor color = Helper::at(Helper::render(document), 100, 100);
+    QVERIFY2(Helper::isColor(color, expected.redF(), expected.greenF(), expected.blueF()), Helper::describe(color, expected.redF(), expected.greenF(), expected.blueF(), std::nullopt).constData());
+}
 
 void TransparencyRendererTest::textOpacityOverBlack()
 {
