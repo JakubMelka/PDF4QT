@@ -504,29 +504,29 @@ One budget covers the scene, the buffers of the tiles, the decoded images and th
 
 #### Intersection of shapes
 
-Shapes are intersected by **Clipper2** (owner 2026-12-27), which the project already uses through [pdfpathboolean.h](../Pdf4QtLibCore/sources/pdfpathboolean.h), never by `QPainterPath::intersected`. Qt is slower, and it is not reliable for edges that almost coincide.
+Shapes are intersected by the **own sweep** of [pdfrasterresolver.h](../Pdf4QtLibCore/sources/pdfrasterresolver.h) (owner 2026-12-29), the same one that normalizes the outlines. Clipper2, chosen on 2026-12-27, does not end for some pairs of shapes with nearly coincident edges and gives a wrong area for others ([SECURITY_TODO.md](SECURITY_TODO.md), item 129). It stays in `PDFPathBoolean` for the other parts of the project and as a second oracle in the tests. `QPainterPath::intersected` is slower than both and not reliable for edges that almost coincide.
 
+- **One pass for two outlines:** each outline has its own winding number and its own fill rule, inside is what is inside of both. The operands need not be normalized. The result has the winding numbers 0 and 1, so it is an operand of the next clip.
+- **Precision:** there is no grid. A new end of an edge is moved only along its line, by the rounding of its position. Ten nested clips have the area exact up to 1e-9 square pixels in the tests, twenty of them move an edge by at most 1e-11 px on a page 4096 px high.
+- **It always ends:** every band is lower than the last one, every exchange of two edges removes one inversion of their order. The steps and the crossings have limits, never the time. The comment of the class has the whole reason.
 - **Nested clips** are intersected once for each node of the tree, during the [preparation](#52-preparation-pdfrasterdrawlist), not for each object or tile. A tile then needs one mask in place of one for each level.
-- **An edge shared by two shapes** is the second reason. Multiplied masks give 0.5 x 0.5 = 0.25 on a pixel covered by one half, the intersection gives the correct 0.5. A picture or a fill clipped by its own outline is common, so an object is intersected with its clip too, when both are simple.
-- **Two rectangles** parallel to the axes are intersected directly. Clipper2 is slower for them.
-- **Text and paths with many edges** are not intersected, their coverage is multiplied by the mask of the clip. The limit is a number of edges found by measuring. It must not depend on the tile or on the drawn part, else the result would depend on them too. The same way is used if Clipper2 reports an error.
-- **Text as a clip** needs no operation with shapes: each glyph is rasterized alone and the coverages are united by `1 - (1 - a)(1 - b)`.
-- **Precision:** the present `PDFPathBoolean` flattens curves with a tolerance of 1/8192 of the common size of both shapes. This is half a pixel on a page 4096 px high, and more for a shape larger than the page. The new renderer needs an overload that takes plain polygons, flattened already for the device, with a grid fixed in pixels (for example 1/1024 px). A shape much larger than the page is cut by the rectangle of the whole page first, never by the drawn part.
+- **An edge shared by two shapes** is the second reason. Multiplied masks give 0.5 x 0.5 = 0.25 on a pixel covered by one half, the intersection gives the correct 0.5. A picture or a fill clipped by its own outline is common, so an object is intersected with its clip too.
+- **A rectangle** parallel to the axes cuts the edges of the other shape directly.
+- **Limits:** the coverages of two shapes are multiplied, when they have over 32,768 edges together, over 147,456 + 4 n crossings, or when all the intersections of the page together needed more than 2^26 units of work (about 0.7 s; a unit is about 10 ns and is computed from the numbers of the edges, steps and crossings). All three depend only on the input, never on the tile or on the drawn part.
+- **Text as a clip** needs no operation with shapes: each glyph is rasterized alone and the coverages are united by `1 - (1 - a)(1 - b)`. Text painted in a clip is intersected with it glyph by glyph; most glyphs are inside or outside, which is found by one pass through the edges of the clip.
+- **A shape much larger than the page** is cut by the rectangle of the whole page first, never by the drawn part.
 
-Clipper2 stays a private dependency of `Pdf4QtLibCore`; the library with the kernels does not know it.
+Measured on 2026-12-29 in Release (Ryzen 9 7950X, one thread, the best of five runs):
 
-Measured on 2026-12-27 in Release (Ryzen 9 7950X, median, one thread). Both gave the same area up to 0.2 %:
+| Two shapes, edges together | 1,024 | 4,096 | 32,768 |
+| --- | --- | --- | --- |
+| Ellipses | 0.09 ms | 0.30 ms | 3.1 ms |
+| Closed waves with many crossings | 0.6 ms | 5.9 ms | 66 ms, over the limit |
+| Many small circles | 0.1 ms | 0.4 ms | 8.5 ms |
+| Two crossed combs (each tooth crosses all the others) | 1.9 ms | 18 ms, over the limit | 23 ms, over the limit |
+| High narrow triangles, each with its own top | 2.3 ms | 37 ms | 60 ms, over the limit |
 
-| Operation | Qt | `PDFPathBoolean` |
-| --- | --- | --- |
-| Rectangle and rectangle | 0.0015 ms | 0.0039 ms |
-| Ellipse and ellipse | 0.25 ms | 0.054 ms |
-| Shape with 1000 edges and an ellipse | 0.80 ms | 0.18 ms |
-| Two shapes with 5000 edges | 8.0 ms | 1.8 ms |
-| Page of text (87,520 path elements) and an ellipse | 202 ms | 79 ms |
-| Union of 200 glyphs, one after another | 567 ms | 784 ms |
-
-The last two rows are the reason why text is not intersected: even 79 ms is too much for one object. The last row was run only once or twice.
+A glyph inside of a clip with 1,000 edges needs 1.4 us, one crossed by it 7 us.
 
 #### Meshes and patches
 

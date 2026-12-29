@@ -678,9 +678,6 @@ foreach(PDF4QT_RASTER_TEST IN ITEMS Compositor DefaultColorSpaces RasterBenchmar
     set_tests_properties(UnitTests${PDF4QT_RASTER_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
 
-# The memory of the sinks is given by the test
-target_link_libraries(UnitTestsTileRenderer PRIVATE Pdf4QtGraphicsKernel)
-
 # The compositing of PDFTransparencyRenderer pixel by pixel against ISO 32000-2, clause 11: the result of a group in
 # its parent, the text group of 9.3.8, the soft masks of a soft-mask dictionary (FX30 of stage E4, R25-1, R25-2)
 add_executable(UnitTestsTransparencyRenderer
@@ -764,6 +761,8 @@ endforeach()
 # The normalization of outlines is a private class of the library, so its source is compiled into the test too
 target_sources(UnitTestsRasterResolver PRIVATE ${CMAKE_SOURCE_DIR}/Pdf4QtLibCore/sources/pdfrasterresolver.cpp)
 target_include_directories(UnitTestsRasterResolver PRIVATE ${CMAKE_SOURCE_DIR}/Pdf4QtLibCore/sources)
+# Clipper2 as a second oracle
+target_link_libraries(UnitTestsRasterResolver PRIVATE Clipper2::Clipper2)
 
 # Colors, images and shadings of the page view, the blend functions and the geometry of the shadings (step 0 of the new
 # transparency renderer)

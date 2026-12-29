@@ -192,34 +192,6 @@ QPainterPath getPainterPath(const PathsD& paths, const PDFWorkSpace& workSpace)
     return path;
 }
 
-/// Converts the polygons to the grid of integers. Returns false, if a coordinate does not fit there.
-bool getGridPaths(const PDFFlatPolygons& polygons, PDFReal grid, Paths64* paths)
-{
-    // Far under the range of Clipper2, so the products of the differences stay exact enough
-    constexpr PDFReal MAXIMUM_GRID_COORDINATE = 1.0e15;
-
-    paths->reserve(polygons.ends.size());
-    size_t begin = 0;
-    for (const size_t end : polygons.ends)
-    {
-        Path64 path;
-        path.reserve(end - begin);
-        for (size_t i = begin; i < end; ++i)
-        {
-            const PDFReal x = polygons.points[i].x() / grid;
-            const PDFReal y = polygons.points[i].y() / grid;
-            if (!(std::abs(x) <= MAXIMUM_GRID_COORDINATE) || !(std::abs(y) <= MAXIMUM_GRID_COORDINATE))
-            {
-                return false;
-            }
-            path.emplace_back(std::llround(x), std::llround(y));
-        }
-        begin = end;
-        paths->push_back(std::move(path));
-    }
-    return true;
-}
-
 }   // namespace pathboolean
 
 using namespace pathboolean;
@@ -293,48 +265,6 @@ QPainterPath PDFPathBoolean::uniteSubpaths(const QPainterPath& path)
         }
         result.setFillRule(Qt::WindingFill);
         return result;
-    }
-}
-
-bool PDFPathBoolean::intersect(const PDFFlatPolygons& polygons, Qt::FillRule fillRule,
-                               const PDFFlatPolygons& clipPolygons, Qt::FillRule clipFillRule,
-                               PDFReal grid, PDFFlatPolygons* result)
-{
-    *result = PDFFlatPolygons();
-
-    Paths64 paths;
-    Paths64 clipPaths;
-    if (!getGridPaths(polygons, grid, &paths) || !getGridPaths(clipPolygons, grid, &clipPaths))
-    {
-        return false;
-    }
-
-    try
-    {
-        FillRule clipperFillRule = getClipperFillRule(fillRule);
-        if (fillRule != clipFillRule)
-        {
-            // The operation has only one fill rule. Polygons without overlaps are the same area by both rules.
-            clipperFillRule = FillRule::NonZero;
-            Paths64& evenOddPaths = fillRule == Qt::OddEvenFill ? paths : clipPaths;
-            evenOddPaths = Union(evenOddPaths, FillRule::EvenOdd);
-        }
-
-        const Paths64 intersection = Intersect(paths, clipPaths, clipperFillRule);
-        for (const Path64& path : intersection)
-        {
-            for (const Point64& point : path)
-            {
-                result->points.emplace_back(PDFReal(point.x) * grid, PDFReal(point.y) * grid);
-            }
-            result->ends.push_back(result->points.size());
-        }
-        return true;
-    }
-    catch (const Clipper2Lib::Clipper2Exception&)
-    {
-        *result = PDFFlatPolygons();
-        return false;
     }
 }
 
