@@ -157,6 +157,13 @@ struct PDFGraphicsKernelTable
     /// target = source limited to minimum ... maximum; not a number gives the minimum
     void (*clamp)(float* target, const float* source, float minimum, float maximum, int count);
 
+    /// Coverage from its differences between the neighboring pixels, in units of 2^-24:
+    /// sum[i] = start + differences[0] + ... + differences[i] in 32 bits (the addition wraps modulo 2^32),
+    /// target[i] = (sum[i] - 32) / (2^24 - 64) limited to 0 ... 1. The 32 units on both sides are the noise of edges that
+    /// two shapes have in common: a sum up to 32 is exactly 0, from 2^24 - 32 exactly 1. A row can be computed in parts, start is
+    /// then the last sum of the part before.
+    void (*runningCoverage)(float* target, const int* differences, int start, int count);
+
     // ---------------------------------------------------------------------------------------------
     // Compositing. G is the color of a group times its alpha without the backdrop, a its alpha, f its shape,
     // P0 the color times alpha of the initial backdrop and a0 its alpha; fs and as are the shape and the alpha of

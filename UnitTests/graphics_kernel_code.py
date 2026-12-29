@@ -62,7 +62,7 @@ import tempfile
 # What has to be in the machine code of a kernel: arithmetic with floats or doubles, only a move (nothing is
 # computed) or nothing (a loop that cannot be vectorized)
 KERNELS = {name: 'float' for name in '''
-    scale addScaled multiply multiplyBy unite uniteWith complement subtract clamp
+    scale addScaled multiply multiplyBy unite uniteWith complement subtract clamp runningCoverage
     over overConstant accumulate accumulateConstant accumulatePremultiplied fillStrokeAlpha mix mixConstant unpremultiply
     convertFromUInt8 convertFromUInt16 extractFromUInt8 extractFromUInt16 convertToUInt8 convertToUInt16 packArgb32 packRgba64
     reduceHalf sampleBilinear combine3 combine4 combine lookup sum

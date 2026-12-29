@@ -130,6 +130,7 @@ private:
     static void complement(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, int count);
     static void subtract(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT first, const float* PDF4QT_RESTRICT second, int count);
     static void clamp(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, float minimum, float maximum, int count);
+    static void runningCoverage(float* PDF4QT_RESTRICT target, const int* PDF4QT_RESTRICT differences, int start, int count);
     static void over(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT top, const float* PDF4QT_RESTRICT alpha, const float* PDF4QT_RESTRICT bottom, int count);
     static void overConstant(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT top, const float* PDF4QT_RESTRICT alpha, float bottom, int count);
     static void accumulate(float* PDF4QT_RESTRICT group, const float* PDF4QT_RESTRICT keep, const float* PDF4QT_RESTRICT alpha, const float* PDF4QT_RESTRICT color, int count);
@@ -499,6 +500,38 @@ void PDF4QT_KERNEL_CLASS::clamp(float* PDF4QT_RESTRICT target, const float* PDF4
     for (int i = 0; i < end; ++i)
     {
         target[i] = min(max(source[i], minimum), maximum);
+    }
+}
+
+void PDF4QT_KERNEL_CLASS::runningCoverage(float* PDF4QT_RESTRICT target, const int* PDF4QT_RESTRICT differences, int start, int count)
+{
+    PDF4QT_CHECK_ROWS(1, target, differences);
+
+    // A sum by logarithmic steps is vectorized only by Clang, with MSVC it was three times slower than one scalar loop. The
+    // scalar sum with a vectorized conversion is two to three times faster with all compilers (rows of 64 and 256 pixels).
+    unsigned int sum = static_cast<unsigned int>(start);
+    const int end = count & ROW_MASK;
+    for (int blockStart = 0; blockStart < end; blockStart += BLOCK_SIZE) // NOT VECTORIZED: a loop over the blocks
+    {
+        const int size = min(end - blockStart, BLOCK_SIZE);
+        const int* PDF4QT_RESTRICT differencesBlock = differences + blockStart;
+        float* PDF4QT_RESTRICT targetBlock = target + blockStart;
+        int sums[BLOCK_SIZE];
+        for (int i = 0; i < size; i += 4) // NOT VECTORIZED: every sum needs the one before it
+        {
+            sum += static_cast<unsigned int>(differencesBlock[i]);
+            sums[i] = static_cast<int>(sum);
+            sum += static_cast<unsigned int>(differencesBlock[i + 1]);
+            sums[i + 1] = static_cast<int>(sum);
+            sum += static_cast<unsigned int>(differencesBlock[i + 2]);
+            sums[i + 2] = static_cast<int>(sum);
+            sum += static_cast<unsigned int>(differencesBlock[i + 3]);
+            sums[i + 3] = static_cast<int>(sum);
+        }
+        for (int i = 0; i < size; ++i)
+        {
+            targetBlock[i] = min(max((static_cast<float>(sums[i]) - 32.0f) * (1.0f / 16777152.0f), 0.0f), 1.0f);
+        }
     }
 }
 
@@ -1572,6 +1605,7 @@ constinit const PDFGraphicsKernelTable PDF4QT_KERNEL_CLASS::s_table =
     .complement = complement,
     .subtract = subtract,
     .clamp = clamp,
+    .runningCoverage = runningCoverage,
     .over = over,
     .overConstant = overConstant,
     .accumulate = accumulate,

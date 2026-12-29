@@ -42,6 +42,10 @@ namespace pdf
 
 /// Path as plain data (roadmap/transparency-renderer-speed.md, 5.1). It is immutable after its creation, so more threads can
 /// read it at once.
+///
+/// Every subpath begins by Move and has at least one other element. A subpath of zero length (a point with caps, ISO 32000-2,
+/// 8.5.3.2) has a segment of a negligible length (PDFDeviceGeometry::addZeroLengthSegment). In a stroked path, a subpath, which
+/// returns to its beginning without the operator h, ends at a negligible distance from it, so it has caps and no join.
 struct PDFRasterGeometry
 {
     enum class Element : quint8
@@ -98,13 +102,16 @@ struct PDFRasterPaint
 struct PDFRasterState
 {
     int clip = 0;                       ///< PDFRasterScene::clips, 0 = not clipped
-    int softMask = -1;                  ///< PDFRasterScene::softMasks, -1 = none
+    int softMask = -1;                  ///< PDFRasterScene::softMasks, -1 = none. An image with a mask of its own never has one (11.6.4.3).
     PDFReal fillAlpha = 1.0;            ///< ca; the alpha of images, shadings and groups too
     PDFReal strokeAlpha = 1.0;          ///< CA
     BlendMode blendMode = BlendMode::Normal;    ///< Never Compatible, Invalid or an internal mode
     bool alphaIsShape = false;
     PDFOverprintMode overprint;
-    RenderingIntent renderingIntent = RenderingIntent::RelativeColorimetric;
+    RenderingIntent renderingIntent = RenderingIntent::RelativeColorimetric;    ///< Never Auto or Unknown; the one of the image for an image
+    BlackPointCompensationMode blackPointCompensation = BlackPointCompensationMode::Default;    ///< Belongs to the conversion of colors as the intent (11.6.6)
+
+    bool operator==(const PDFRasterState&) const = default;
 };
 
 /// Glyph of a run
@@ -114,7 +121,8 @@ struct PDFRasterGlyph
     QTransform matrix;                  ///< From the outline to the space of the item
 };
 
-/// One painted object. Items are painted in the order, in which their group has them.
+/// One painted object. Items are painted in the order, in which their group has them. "The page" of the matrices is the default
+/// user space of the page; for everything inside of the cell of a tiling pattern it is the space of the pattern.
 struct PDFRasterItem
 {
     enum class Type
@@ -136,6 +144,11 @@ struct PDFRasterItem
     PDFRasterPaint strokePaint;         ///< Path, Glyphs; type None = not stroked
     PDFRasterStroke stroke;             ///< Path, Glyphs; in the item space
     std::vector<PDFRasterGlyph> glyphs; ///< Glyphs
+
+    /// Glyphs, the text knockout at the beginning of the text object (9.3.8). True: the glyphs knock each other out, as the elements
+    /// of a non-isolated knockout group. False: they are composited one after another in their order.
+    bool isTextKnockout = true;
+
     int image = -1;                     ///< Image, StencilMask: PDFRasterScene::images
     int group = -1;                     ///< Group: PDFRasterScene::groups
 };
@@ -147,8 +160,8 @@ struct PDFRasterGroup
     enum class Kind
     {
         Page,       ///< The page group, isolated. The index 0.
-        Form,       ///< Form with /Group; a form without it leaves no trace in the scene
-        Text,       ///< Text object with text knockout and more than one item (5.2.7 of PR): non-isolated, knockout, painted by Normal and 1
+        Form,       ///< Form with /Group; a form without it leaves no trace in the scene. Also a glyph of a Type 3 font with more than one item, which is one element (9.3.8): non-isolated, non-knockout, painted by Normal and 1.
+        Text,       ///< Text object with text knockout and more than one item (9.3.8): non-isolated, knockout, painted by Normal and 1. The clip is in the item of the group, the other parameters are in its items.
         SoftMask,   ///< Form /G of a soft mask
         Cell        ///< Cell of a tiling pattern
     };
@@ -156,8 +169,8 @@ struct PDFRasterGroup
     Kind kind = Kind::Form;
     bool isolated = false;
     bool knockout = false;
-    PDFColorSpacePointer colorSpace;    ///< /CS allowed for a blending space; null = the space of the parent
-    std::vector<int> items;             ///< PDFRasterScene::items
+    PDFColorSpacePointer colorSpace;    ///< /CS allowed for a blending space; null = the space of the parent (for the page that of the output), never null for a soft mask
+    std::vector<int> items;             ///< PDFRasterScene::items, never empty except of the page and of a soft mask
 };
 
 /// Node of the tree of clips: the area of the node intersected with that of its parent
@@ -168,7 +181,7 @@ struct PDFRasterClipNode
         Root,       ///< Nothing is clipped, the index 0
         Path,
         Text,       ///< Union of the glyphs (text modes 4 to 7), each rasterized alone
-        Everything  ///< Nothing is visible
+        Everything  ///< Nothing is visible, there is at most one such node and it has no children
     };
 
     Type type = Type::Root;
@@ -189,25 +202,30 @@ struct PDFRasterSoftMask
 
     Type type = Type::Alpha;
     int group = -1;                     ///< PDFRasterScene::groups, the matrices of its items lead to the page already (the matrix of the moment of gs)
-    PDFColor backdrop;                  ///< /BC in the color space of the group, empty = black
+    PDFColor backdrop;                  ///< /BC in the color space of the group (as many components as it has), empty = black. Luminosity only.
     PDFFunctionPtr transferFunction;    ///< /TR, null = Identity
 };
 
 /// Tiling pattern of a painted area. All cells together are one non-isolated, non-knockout group (11.6.7).
 struct PDFRasterTiling
 {
-    int cell = -1;                      ///< PDFRasterScene::groups, its items are in the space of the pattern
+    int cell = -1;                      ///< PDFRasterScene::groups, its items are in the space of the pattern and they are not clipped by the bounding box
     QTransform matrix;                  ///< From the space of the pattern to the page
     QRectF boundingBox;                 ///< /BBox
-    PDFReal xStep = 0.0;
+    PDFReal xStep = 0.0;                ///< Always positive, the sign has no effect on the lattice
     PDFReal yStep = 0.0;
 };
 
 struct PDFRasterShading
 {
-    PDFPatternPtr pattern;              ///< Shading pattern
+    std::shared_ptr<const PDFPattern> pattern;  ///< Shading pattern
     QTransform matrix;                  ///< From the space of the pattern to the page
     bool isOperator = false;            ///< Operator sh: /Background is not used
+
+    /// For the colors of the shading. A pattern does not take them from the painted object, but from the beginning of its parent
+    /// content and from its /ExtGState (11.6.7).
+    RenderingIntent renderingIntent = RenderingIntent::RelativeColorimetric;
+    BlackPointCompensationMode blackPointCompensation = BlackPointCompensationMode::Default;
 };
 
 /// Image as it is in the document: not converted to the space of the output
@@ -217,7 +235,8 @@ struct PDFRasterImage
 };
 
 /// Immutable description of a page, independent of the resolution. It is created by PDFRasterSceneRecorder and it can be
-/// drawn more times and by more threads.
+/// drawn more times and by more threads. All numbers in it are finite. The nesting of the groups, soft masks and cells (from the page
+/// to the innermost one) is limited by PDFRasterSceneLimits::maximumDepth, so they can be drawn by a recursion; there are no cycles.
 struct PDFRasterScene
 {
     std::vector<PDFRasterItem> items;
@@ -228,7 +247,7 @@ struct PDFRasterScene
     std::vector<PDFRasterShading> shadings;
     std::vector<PDFRasterImage> images;
 
-    QRectF pageBox;                             ///< Visible box of the page in the default user space
+    QRectF pageBox;                             ///< Visible box of the page in the default user space (the media box, as PDFRenderer draws it)
 };
 
 using PDFRasterScenePointer = std::shared_ptr<const PDFRasterScene>;

@@ -52,6 +52,7 @@ class PDFCMS;
 class PDFMesh;
 class PDFImage;
 class PDFTilingPattern;
+class PDFPattern;
 class PDFShadingPattern;
 class PDFPatternColorSpace;
 class PDFOptionalContentActivity;
@@ -179,9 +180,11 @@ public:
     void setCurrentTransformationMatrix(const QTransform& currentTransformationMatrix);
 
     const PDFAbstractColorSpace* getStrokeColorSpace() const { return m_strokeColorSpace.data(); }
+    const PDFColorSpacePointer& getStrokeColorSpacePointer() const { return m_strokeColorSpace; }
     void setStrokeColorSpace(const QSharedPointer<PDFAbstractColorSpace>& strokeColorSpace);
 
     const PDFAbstractColorSpace* getFillColorSpace() const { return m_fillColorSpace.data(); }
+    const PDFColorSpacePointer& getFillColorSpacePointer() const { return m_fillColorSpace; }
     void setFillColorSpace(const QSharedPointer<PDFAbstractColorSpace>& fillColorSpace);
 
     const QColor& getStrokeColor() const { return m_strokeColor; }
@@ -615,6 +618,16 @@ protected:
     /// Parses transparency group
     PDFTransparencyGroup parseTransparencyGroup(const PDFObject& object);
 
+    /// Is the entry /Group a transparency group? ISO 32000-2, 11.6.6: a group of another subtype than Transparency is no
+    /// group for the transparency. A group without the subtype is tolerated.
+    bool isTransparencyGroup(const PDFObject& object) const;
+
+    /// Rendering intent of the name (ri, /RI), Unknown for another name
+    static RenderingIntent getRenderingIntentByName(const QByteArray& renderingIntentName);
+
+    /// Black point compensation of a graphic state dictionary with the entry /UseBlackPtComp
+    static BlackPointCompensationMode readBlackPointCompensationMode(const PDFDocument* document, const PDFDictionary* graphicStateDictionary);
+
     /// Soft mask definition
     class PDFSoftMaskDefinition
     {
@@ -633,6 +646,7 @@ protected:
         const PDFTransparencyGroup& getTransparencyGroup() const { return m_transparencyGroup; }
         const PDFColor& getBackdropColor() const { return m_backdropColor; }
         const PDFFunction* getTransferFunction() const { return m_transferFunction.get(); }
+        const PDFFunctionPtr& getTransferFunctionPointer() const { return m_transferFunction; }
 
         static PDFSoftMaskDefinition parse(const PDFDictionary* softMask, PDFPageContentProcessor* processor);
 
@@ -782,6 +796,29 @@ protected:
     /// This function is called after path paintig is finished
     virtual void performFinishPathPainting();
 
+    /// Does the descendant paint the patterns by itself (it only describes the content)? Then performPathPainting gets every path
+    /// at once with both flags, also when a color of the graphic state is a pattern, and none of the calls for
+    /// the patterns and for the combined fill and stroke comes. The content of a tiling pattern is processed only by
+    /// processTilingPatternCell. The default is false: the processor divides the painting into the calls below.
+    virtual bool isPatternPaintedByDescendant() const { return false; }
+
+    /// A glyph with an outline is going to be shown, in any text rendering mode and also in a suppressed content
+    /// (isContentSuppressed). A descendant, which processes the outline by itself, returns true: the glyph is then
+    /// neither painted by performPathPainting nor added to the path of performTextClipping. The default returns false.
+    /// \param outline Outline of the glyph
+    /// \param matrix Matrix of the outline to the user space
+    /// \param fill The glyph is filled
+    /// \param stroke The glyph is stroked
+    /// \param clip The glyph is added to the clip, which begins at the end of the text object
+    virtual bool performGlyphPainting(const PDFGlyphOutline& outline, const QTransform& matrix, bool fill, bool stroke, bool clip);
+
+    /// The operator sh paints the current clip by a shading in the current user space. A descendant, which processes it by
+    /// itself, returns true. The default returns false: the page is painted as a path filled by a shading pattern.
+    /// It is called also in a suppressed content (isContentSuppressed).
+    /// \param pattern The shading (without its background)
+    /// \param reference Reference of the shading in the resources, invalid for a direct object
+    virtual bool performShadingPainting(const std::shared_ptr<PDFPattern>& pattern, PDFObjectReference reference);
+
     /// A path (or a glyph) is going to be both filled and stroked by one operator (B, B*, b, b*, text rendering modes 2
     /// and 6): the two parts are one object (ISO 32000-2, 11.7.4.4). Between this call and
     /// performEndFillAndStroke come first the parts of the fill, then those of the stroke: one
@@ -825,6 +862,33 @@ protected:
 
     /// The pattern of performBeginTilingPattern has ended. It must not throw.
     virtual void performEndTilingPattern(const PDFTilingPatternPainting& painting);
+
+    /// Processes the content of a tiling pattern once, as one cell in the space of the pattern: the current transformation
+    /// matrix is the identity at its beginning, the content is not clipped by /BBox and none of the calls of
+    /// performBeginTilingPattern comes. It is for a descendant with isPatternPaintedByDescendant. The content is
+    /// independent of the place, where the pattern is used: no text object, marked content or uncolored glyph is
+    /// open at its start. The graphic state is the same after the call as before it.
+    /// \param tilingPattern Tiling pattern
+    /// \param reference Reference of the pattern (it can be invalid), against patterns painted by themselves
+    /// \param initialState Graphic state of the beginning of the parent content of the pattern (ISO 32000-2, 8.7.3.1)
+    /// \param uncoloredPatternColorSpace Color space of an uncolored pattern
+    /// \param uncoloredPatternColor Color of an uncolored pattern
+    /// \returns false, if the pattern is not processed, because it paints itself or it is nested too deeply (the error is reported)
+    bool processTilingPatternCell(const PDFTilingPattern* tilingPattern,
+                                  PDFObjectReference reference,
+                                  const PDFPageContentProcessorState& initialState,
+                                  const PDFColorSpacePointer& uncoloredPatternColorSpace,
+                                  const PDFColor& uncoloredPatternColor);
+
+    /// Processes the form of a soft mask in its coordinate system (getSoftMaskMatrix) without the calls of
+    /// performBeginTransparencyGroup for the form itself. The content is independent of the place, as in processTilingPatternCell.
+    /// It starts with the current graphic state, the parameters of the transparency have their initial values (11.6.6).
+    /// \param form Form /G of the soft mask
+    /// \param matrix Matrix of the moment of the operator gs
+    void processSoftMaskForm(const PDFStream* form, const QTransform& matrix);
+
+    /// Graphic state of the beginning of the content being processed
+    const PDFPageContentProcessorState& getContentInitialState() const { return m_contentInitialState; }
 
     /// This function has to be implemented in the client drawing implementation, it should
     /// clip along the path (intersect with current clipping path). The path is in the user space, which
@@ -1343,6 +1407,29 @@ private:
                                        PDFColorSpacePointer uncoloredPatternColorSpace,
                                        PDFColor uncoloredPatternColor);
 
+    /// Puts the tiling pattern to the stack of the painted ones
+    /// \returns false (and an error is reported), if it is painted already or the patterns are nested too deeply
+    bool beginTilingPattern(PDFObjectReference reference);
+
+    /// Sets the graphic state of the beginning of a cell of a tiling pattern (ISO 32000-2, 8.7.3.1, 11.6.7)
+    /// \param tilingPattern Tiling pattern
+    /// \param initialState Graphic state of the beginning of the parent content of the pattern
+    /// \param matrix Matrix of the pattern space to the page
+    /// \param clippingArea Clipping area
+    /// \param uncoloredPatternColorSpace Color space of an uncolored pattern
+    /// \param uncoloredPatternColor Color of an uncolored pattern
+    void setTilingCellState(const PDFTilingPattern* tilingPattern,
+                            const PDFPageContentProcessorState& initialState,
+                            const QTransform& matrix,
+                            const std::optional<QRectF>& clippingArea,
+                            const PDFColorSpacePointer& uncoloredPatternColorSpace,
+                            const PDFColor& uncoloredPatternColor);
+
+    /// Processes the form stream
+    /// \param stream Stream of the form
+    /// \param transparencyGroup Transparency group, null = the form is processed as if it had none
+    void processFormStream(const PDFStream* stream, const PDFObject& transparencyGroup);
+
     /// Applies graphic state dictionary
     /// \param graphicStateDictionary Dictionary to be applied to the current graphic state
     void processApplyGraphicState(const PDFDictionary* graphicStateDictionary);
@@ -1367,6 +1454,28 @@ private:
         QByteArray tag;
         MarkedContentKind kind = MarkedContentKind::Other;
         bool contentSuppressed = false;
+    };
+
+    /// Puts away what belongs to the place of the content being processed and not to its graphic state (open text objects, marked
+    /// content, uncolored glyphs and patterns), until the guard ends
+    class PDFIndependentContentGuard
+    {
+    public:
+        explicit PDFIndependentContentGuard(PDFPageContentProcessor* processor);
+        ~PDFIndependentContentGuard();
+
+    private:
+        void swap();
+
+        PDFPageContentProcessor* m_processor;
+        PDFObjectReference m_contentStreamOwner;
+        PDFInteger m_inlineImageCounter = 0;
+        int m_textBeginEndState = 0;
+        int m_compatibilityBeginEndState = 0;
+        int m_drawingUncoloredTilingPatternState = 0;
+        bool m_isType3GlyphUncolored = false;
+        QPainterPath m_textClippingPath;
+        std::vector<MarkedContentState> m_markedContentStack;
     };
 
     /// Saves the graphic state for a nested content (a form, a glyph procedure, a pattern cell)
