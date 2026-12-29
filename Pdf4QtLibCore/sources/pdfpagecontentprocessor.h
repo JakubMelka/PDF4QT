@@ -422,6 +422,7 @@ struct PDFPatternSource
 {
     QTransform baseMatrix;                      ///< Default space of the content to the device
     PDFPageContentProcessorState initialState;  ///< Graphic state of the beginning of the content
+    const PDFDictionary* colorSpaceDictionary = nullptr;    ///< Color spaces of the resources, by which the pattern was created
 };
 
 /// Process the contents of the page.
@@ -637,8 +638,13 @@ protected:
         bool knockout = false;
     };
 
+    /// Parses transparency group of the content being processed
+    PDFTransparencyGroup parseTransparencyGroup(const PDFObject& object) { return parseTransparencyGroup(object, m_colorSpaceDictionary); }
+
     /// Parses transparency group
-    PDFTransparencyGroup parseTransparencyGroup(const PDFObject& object);
+    /// \param object Group attributes dictionary
+    /// \param colorSpaceDictionary Color spaces of the resources of the content, to which the group belongs (\sa getColorSpaceDictionary)
+    PDFTransparencyGroup parseTransparencyGroup(const PDFObject& object, const PDFDictionary* colorSpaceDictionary);
 
     /// Is the entry /Group a transparency group? ISO 32000-2, 11.6.6: a group of another subtype than Transparency is no
     /// group for the transparency. A group without the subtype is tolerated.
@@ -781,6 +787,7 @@ protected:
     /// Nesting of the content being processed: 0 for the streams of the page (processContents) and
     /// for a content given by the caller (the public processForm), one more for each form drawn by
     /// Do, each tile of a tiling pattern and each glyph procedure inside of it
+    /// \sa getNestingCounts
     PDFInteger getContentNestingLevel() const { return m_contentStack.empty() ? 0 : PDFInteger(m_contentStack.size()) - 1; }
 
     /// Number of the streams of the content being processed, which were reached so far (a page:
@@ -1208,6 +1215,12 @@ protected:
     bool isColorOperatorsIgnored() const;
 
     const PDFDictionary* getColorSpaceDictionary() const { return m_colorSpaceDictionary; }
+
+    /// Color spaces, which are in effect in a content drawn by the content being processed. /Group is an entry of a form, so the device
+    /// color spaces of its /CS are remapped by the resources of the form (ISO 32000-2, 7.8.3, 8.6.5.6, Table 145), as those of a page
+    /// by the resources of the page.
+    /// \param resources Resources of the content, null = it has none and inherits them
+    const PDFDictionary* getColorSpaceDictionary(const PDFObject& resources);
     const PDFDictionary* getFontDictionary() const { return m_fontDictionary; }
     const PDFDictionary* getXObjectDictionary() const { return m_xobjectDictionary; }
     const PDFDictionary* getExtendedGraphicStateDictionary() const { return m_extendedGraphicStateDictionary; }
@@ -1986,6 +1999,10 @@ protected:
     /// limit and a procedure, which is being processed already, are not processed: the glyph is
     /// not painted, its advance is kept, the error is reported once.
     static constexpr size_t MAXIMUM_TYPE3_GLYPH_NESTING = 8;
+
+    /// Numbers of the form XObjects, tiling patterns and glyphs of Type 3 fonts, which are being drawn inside of each other. Each of them
+    /// has its own limit: a content drawn, where none of them is larger, has everything, what fits here.
+    std::array<size_t, 3> getNestingCounts() const { return { m_formStack.size(), m_tilingPatternStack.size(), m_type3GlyphStack.size() }; }
 };
 
 template<>

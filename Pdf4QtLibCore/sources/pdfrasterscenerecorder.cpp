@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <type_traits>
 #include <utility>
 
@@ -87,7 +88,8 @@ public:
         append(key, reference.generation);
     }
 
-    /// Appends the parameters, which a nested content (a soft mask, a cell of a pattern) inherits, except of the colors
+    /// Appends the parameters, which a nested content (a soft mask, a cell of a pattern) inherits, except of the colors and of AIS,
+    /// which has its initial value in a cell
     static void appendState(QByteArray* key, const PDFPageContentProcessorState& state)
     {
         append(key, state.getLineWidth());
@@ -102,7 +104,6 @@ public:
         }
         append(key, state.getRenderingIntent());
         append(key, state.getBlackPointCompensationMode());
-        append(key, state.getAlphaIsShape());
         append(key, state.getOverprintMode().overprintStroking);
         append(key, state.getOverprintMode().overprintFilling);
         append(key, state.getOverprintMode().overprintMode);
@@ -180,7 +181,8 @@ public:
                left.dash == right.dash && left.isFilledToo == right.isFilledToo;
     }
 
-    /// Do the glyphs of both items belong to one run? (The items without their glyphs are compared.)
+    /// Do the glyphs of both items of one text object belong to one run? (The items without their glyphs are compared. The text knockout is the
+    /// same in the whole object, but the left item can be from a text object inside of a glyph of a Type 3 font.)
     static bool isSameRun(const PDFRasterItem& left, const PDFRasterItem& right)
     {
         return left.type == right.type && left.isTextKnockout == right.isTextKnockout && left.state == right.state && left.matrix == right.matrix &&
@@ -394,7 +396,6 @@ void PDFRasterSceneRecorder::closeTextLevel()
         level.item.state.clip = clip;
     }
 
-    level.type = Level::Type::Group;
     m_levels.push_back(std::move(level));
     PDFRasterItem item = m_levels.back().item;
     item.group = closeGroupLevel();
@@ -445,7 +446,7 @@ void PDFRasterSceneRecorder::addItem(PDFRasterItem item)
     Q_ASSERT(!m_levels.back().isDiscarded);
     m_isGlyphRunValid = false;
 
-    // A recorded soft mask or cell can be used again in a deeper place than where it was recorded
+    // A soft mask can be set before a text object and used inside of it, which is one level deeper
     const int height = getItemHeight(item);
     if (m_levels.size() + size_t(height) > size_t(m_limits.maximumDepth))
     {
@@ -538,7 +539,7 @@ PDFRasterPaint PDFRasterSceneRecorder::createPaint(bool isStroke)
     }
 
     const PDFObjectReference reference = isStroke ? state.getStrokePatternReference() : state.getFillPatternReference();
-    const PatternSourcePointer source = isStroke ? m_state.strokePattern : m_state.fillPattern;
+    const PDFPatternSourcePointer source = isStroke ? state.getStrokePatternSource() : state.getFillPatternSource();
     const PDFPattern* pattern = patternColorSpace->getPattern();
     switch (pattern && source ? pattern->getType() : PatternType::Invalid)
     {
@@ -746,30 +747,34 @@ bool PDFRasterSceneRecorder::performGlyphPainting(const PDFGlyphOutline& outline
 
     if ((fill || stroke) && !isContentSuppressed())
     {
+        PDFRasterItem item;
+        bool isPainted = m_isGlyphRunValid;
         if (!m_isGlyphRunValid)
         {
+            item = createItem(PDFRasterItem::Type::Glyphs);
+            isPainted = setPaints(&item, stroke, fill);
+
+            // A text out of a text object is not allowed, its glyphs are not joined with those of the text objects before it
             const bool isTextObject = m_levels.back().type == Level::Type::Text;
-            PDFRasterItem item = createItem(PDFRasterItem::Type::Glyphs);
             item.isTextKnockout = isTextObject ? m_levels.back().group.knockout : getGraphicState()->getTextKnockout();
-            if (setPaints(&item, stroke, fill))
-            {
-                const std::vector<int>& items = m_levels.back().group.items;
-                if (!items.empty() && PDFRasterSceneRecorderHelper::isSameRun(m_scene->items[size_t(items.back())], item))
-                {
-                    m_isGlyphRunValid = true;
-                }
-                else
-                {
-                    const size_t itemCount = items.size();
-                    addItem(std::move(item));
-                    m_isGlyphRunValid = m_levels.back().group.items.size() > itemCount;
-                }
-            }
+            const std::vector<int>& items = m_levels.back().group.items;
+            m_isGlyphRunValid = isPainted && isTextObject && !items.empty() && PDFRasterSceneRecorderHelper::isSameRun(m_scene->items[size_t(items.back())], item);
         }
 
-        if (m_isGlyphRunValid && allocatePoints(1, sizeof(PDFRasterGlyph)))
+        // A new run is added with its first glyph, so no run in the scene is empty
+        if (isPainted && allocatePoints(1, sizeof(PDFRasterGlyph)))
         {
-            m_scene->items[size_t(m_levels.back().group.items.back())].glyphs.push_back(glyph);
+            if (m_isGlyphRunValid)
+            {
+                m_scene->items[size_t(m_levels.back().group.items.back())].glyphs.push_back(glyph);
+            }
+            else
+            {
+                const size_t itemCount = m_levels.back().group.items.size();
+                item.glyphs.push_back(glyph);
+                addItem(std::move(item));
+                m_isGlyphRunValid = m_levels.back().group.items.size() > itemCount;
+            }
         }
     }
 
@@ -803,7 +808,7 @@ bool PDFRasterSceneRecorder::performShadingPainting(const std::shared_ptr<PDFPat
     shading.blackPointCompensation = item.state.blackPointCompensation;
 
     item.fill.type = PDFRasterPaint::Type::Shading;
-    item.fill.pattern = addShading(std::move(shading), reference);
+    item.fill.pattern = addShading(std::move(shading), reference, getColorSpaceDictionary());
     addItem(std::move(item));
     return true;
 }
@@ -864,9 +869,8 @@ bool PDFRasterSceneRecorder::performOriginalImagePainting(const PDFImage& image,
             return true;
         }
 
-        // PDFImage converts an explicit mask to a soft mask of 1 bit with its own /Decode. A mask in the data of JPEG 2000 has no /Decode.
-        const PDFImageData& maskData = image.getSoftMaskData();
-        const bool isExplicitMask = imageData.getMaskingType() == PDFImageData::MaskingType::SoftMask && maskData.getBitsPerComponent() == 1 && !maskData.getDecode().empty() &&
+        // PDFImage converts an explicit mask to a soft mask with its own /Decode. A mask in the data of JPEG 2000 has no /Decode.
+        const bool isExplicitMask = imageData.getMaskingType() == PDFImageData::MaskingType::SoftMask && !image.getSoftMaskData().getDecode().empty() &&
                                     getDocument()->getObject(stream->getDictionary()->get("SMask")).isNull();
 
         imageIndex = int(m_scene->images.size());
@@ -1067,21 +1071,6 @@ void PDFRasterSceneRecorder::performUpdateGraphicsState(const PDFPageContentProc
     if (m_isStateRestored)
     {
         return;
-    }
-
-    const bool isFillPattern = flags.testFlag(PDFPageContentProcessorState::StateFillColorSpace) && state.getFillColorSpace()->asPatternColorSpace();
-    const bool isStrokePattern = flags.testFlag(PDFPageContentProcessorState::StateStrokeColorSpace) && state.getStrokeColorSpace()->asPatternColorSpace();
-    if (isFillPattern || isStrokePattern)
-    {
-        const PatternSourcePointer source = std::make_shared<const PatternSource>(PatternSource{ getPatternBaseMatrix(), getContentInitialState() });
-        if (isFillPattern)
-        {
-            m_state.fillPattern = source;
-        }
-        if (isStrokePattern)
-        {
-            m_state.strokePattern = source;
-        }
     }
 
     if (flags.testFlag(PDFPageContentProcessorState::StateSoftMask))
@@ -1300,6 +1289,7 @@ int PDFRasterSceneRecorder::getSoftMask(const PDFPageContentProcessorState& stat
     QByteArray key;
     PDFRasterSceneRecorderHelper::append(&key, softMask);
     PDFRasterSceneRecorderHelper::append(&key, state.getSoftMaskMatrix());
+    PDFRasterSceneRecorderHelper::append(&key, state.getAlphaIsShape());
     PDFRasterSceneRecorderHelper::appendState(&key, state);
     if (getDocument()->getObject(form->getDictionary()->get("Resources")).isNull())
     {
@@ -1308,31 +1298,91 @@ int PDFRasterSceneRecorder::getSoftMask(const PDFPageContentProcessorState& stat
     QByteArray colorKey = key;
     PDFRasterSceneRecorderHelper::appendColors(&colorKey, state);
 
-    auto it = m_softMasks.find(key);
-    if (it != m_softMasks.end() && it->second.isColorInherited)
+    const CacheItem* foundItem = findCacheItem(m_softMasks, key);
+    const bool isKeyFound = foundItem;
+    if (foundItem && foundItem->isColorInherited)
     {
-        it = m_softMasks.find(colorKey);
+        foundItem = findCacheItem(m_softMasks, colorKey);
     }
 
-    if (it == m_softMasks.end())
+    CacheItem item;
+    if (foundItem)
     {
-        CacheItem item;
+        item = *foundItem;
+    }
+    else
+    {
+        const size_t leftOutCount = m_leftOutCount;
         item.font = state.getTextFont();
         item.colorSpaces = { state.getFillColorSpacePointer(), state.getStrokeColorSpacePointer() };
         item.index = recordSoftMask(state, form, &item.isColorInherited);
+        item.height = item.index >= 0 ? m_groupHeights[size_t(m_scene->softMasks[size_t(item.index)].group)] : 0;
         if (item.isColorInherited)
         {
-            m_softMasks[colorKey] = item;
+            addCacheItem(&m_softMasks, colorKey, item, leftOutCount);
         }
-        it = m_softMasks.insert_or_assign(key, std::move(item)).first;
+        if (!isKeyFound)
+        {
+            addCacheItem(&m_softMasks, key, item, leftOutCount);
+        }
     }
 
-    if (it->second.isColorInherited)
+    if (item.isColorInherited)
     {
         // The mask, inside of which is this one, can depend on the same color
         checkInheritedColor(state, true, true);
     }
-    return it->second.index;
+    return item.index;
+}
+
+void PDFRasterSceneRecorder::reportRenderErrorOnce(RenderErrorType type, QString message)
+{
+    if (type == RenderErrorType::Error)
+    {
+        ++m_leftOutCount;
+    }
+    BaseClass::reportRenderErrorOnce(type, message);
+}
+
+const PDFRasterSceneRecorder::CacheItem* PDFRasterSceneRecorder::findCacheItem(const NestedCache& cache, const QByteArray& key)
+{
+    const std::array<size_t, 3> nestingCounts = getNestingCounts();
+    const CacheItem* incompleteItem = nullptr;
+    const auto range = cache.equal_range(key);
+    for (auto it = range.first; it != range.second; ++it)
+    {
+        const CacheItem& item = it->second;
+        if (m_levels.size() + size_t(item.height) > size_t(m_limits.maximumDepth))
+        {
+            continue;
+        }
+        if (!item.isIncomplete)
+        {
+            return &item;
+        }
+
+        // Every place, where the object is recorded, has another level or is shallower in something than all the places before, so there
+        // are only a few of them
+        if (!incompleteItem && item.levelCount <= m_levels.size() && std::equal(nestingCounts.cbegin(), nestingCounts.cend(), item.nestingCounts.cbegin(), std::greater_equal<size_t>()))
+        {
+            incompleteItem = &item;
+        }
+    }
+
+    if (incompleteItem)
+    {
+        // What uses it is not complete too
+        ++m_leftOutCount;
+    }
+    return incompleteItem;
+}
+
+void PDFRasterSceneRecorder::addCacheItem(NestedCache* cache, const QByteArray& key, CacheItem item, size_t leftOutCount)
+{
+    item.isIncomplete = m_leftOutCount != leftOutCount;
+    item.levelCount = m_levels.size();
+    item.nestingCounts = getNestingCounts();
+    cache->emplace(key, std::move(item));
 }
 
 int PDFRasterSceneRecorder::recordSoftMask(const PDFPageContentProcessorState& state, const PDFStream* form, bool* isColorInherited)
@@ -1374,7 +1424,7 @@ int PDFRasterSceneRecorder::recordSoftMask(const PDFPageContentProcessorState& s
 
     const size_t levelCount = m_levels.size();
     const QTransform matrix = state.getSoftMaskMatrix();
-    const State outerState = std::exchange(m_state, State{ 0, -1, m_state.fillPattern, m_state.strokePattern });
+    const State outerState = std::exchange(m_state, State());
     m_maskStack.push_back(MaskContext{ form, state, false });
     pushLevel(std::move(level));
     auto guard = qScopeGuard([&, this]()
@@ -1412,7 +1462,7 @@ int PDFRasterSceneRecorder::recordSoftMask(const PDFPageContentProcessorState& s
     return int(m_scene->softMasks.size()) - 1;
 }
 
-int PDFRasterSceneRecorder::getTiling(const PDFPatternColorSpace* colorSpace, const PDFColorSpacePointer& colorSpacePointer, PDFObjectReference reference, const PatternSource& source)
+int PDFRasterSceneRecorder::getTiling(const PDFPatternColorSpace* colorSpace, const PDFColorSpacePointer& colorSpacePointer, PDFObjectReference reference, const PDFPatternSource& source)
 {
     const PDFTilingPattern* pattern = colorSpace->getPattern()->getTilingPattern();
 
@@ -1447,7 +1497,7 @@ int PDFRasterSceneRecorder::getTiling(const PDFPatternColorSpace* colorSpace, co
     return item.index;
 }
 
-int PDFRasterSceneRecorder::getCell(const PDFPatternColorSpace* colorSpace, const PDFColorSpacePointer& colorSpacePointer, PDFObjectReference reference, const PatternSource& source)
+int PDFRasterSceneRecorder::getCell(const PDFPatternColorSpace* colorSpace, const PDFColorSpacePointer& colorSpacePointer, PDFObjectReference reference, const PDFPatternSource& source)
 {
     const PDFTilingPattern* pattern = colorSpace->getPattern()->getTilingPattern();
     const bool isUncolored = pattern->getPaintingType() == PDFTilingPattern::PaintType::Uncolored;
@@ -1470,12 +1520,12 @@ int PDFRasterSceneRecorder::getCell(const PDFPatternColorSpace* colorSpace, cons
         key.append(getResourcesKey());
     }
 
-    auto it = m_cells.find(key);
-    if (it != m_cells.end())
+    if (const CacheItem* foundItem = findCacheItem(m_cells, key))
     {
-        return it->second.index;
+        return foundItem->index;
     }
 
+    const size_t leftOutCount = m_leftOutCount;
     const size_t levelCount = m_levels.size();
     const State outerState = std::exchange(m_state, State());
     Level level;
@@ -1497,11 +1547,20 @@ int PDFRasterSceneRecorder::getCell(const PDFPatternColorSpace* colorSpace, cons
     CacheItem item;
     item.font = source.initialState.getTextFont();
     item.colorSpaces = { colorSpacePointer };
-    item.index = m_levels.back().group.items.empty() ? -1 : closeGroupLevel();
-    return m_cells.insert_or_assign(key, std::move(item)).first->second.index;
+    if (m_levels.back().group.items.empty())
+    {
+        m_levels.pop_back();
+    }
+    else
+    {
+        item.index = closeGroupLevel();
+        item.height = m_groupHeights[size_t(item.index)];
+    }
+    addCacheItem(&m_cells, key, item, leftOutCount);
+    return item.index;
 }
 
-int PDFRasterSceneRecorder::getShading(const PDFColorSpacePointer& colorSpacePointer, PDFObjectReference reference, const PatternSource& source)
+int PDFRasterSceneRecorder::getShading(const PDFColorSpacePointer& colorSpacePointer, PDFObjectReference reference, const PDFPatternSource& source)
 {
     // The pattern lives as long as its color space
     const PDFPattern* pattern = colorSpacePointer->asPatternColorSpace()->getPattern();
@@ -1543,18 +1602,19 @@ int PDFRasterSceneRecorder::getShading(const PDFColorSpacePointer& colorSpacePoi
     }
     shading.renderingIntent = PDFRasterSceneRecorderHelper::getRenderingIntent(shading.renderingIntent);
 
-    return addShading(std::move(shading), reference);
+    return addShading(std::move(shading), reference, source.colorSpaceDictionary);
 }
 
-int PDFRasterSceneRecorder::addShading(PDFRasterShading shading, PDFObjectReference reference)
+int PDFRasterSceneRecorder::addShading(PDFRasterShading shading, PDFObjectReference reference, const PDFDictionary* colorSpaceDictionary)
 {
+    // Two objects of one shading differ, when their device color spaces are remapped by other resources (ISO 32000-2, 8.6.5.6)
     QByteArray key;
     PDFRasterSceneRecorderHelper::appendPattern(&key, shading.pattern.get(), reference);
     PDFRasterSceneRecorderHelper::append(&key, shading.matrix);
     PDFRasterSceneRecorderHelper::append(&key, shading.isOperator);
     PDFRasterSceneRecorderHelper::append(&key, shading.renderingIntent);
     PDFRasterSceneRecorderHelper::append(&key, shading.blackPointCompensation);
-    PDFRasterSceneRecorderHelper::append(&key, getColorSpaceDictionary());
+    PDFRasterSceneRecorderHelper::append(&key, colorSpaceDictionary);
 
     CacheItem& item = m_shadings[key];
     if (item.index < 0)

@@ -856,7 +856,18 @@ bool PDFPageContentProcessor::isTransparencyGroup(const PDFObject& object) const
     return subtypeObject.isNull() || (subtypeObject.isName() && subtypeObject.getString() == "Transparency");
 }
 
-PDFPageContentProcessor::PDFTransparencyGroup PDFPageContentProcessor::parseTransparencyGroup(const PDFObject& object)
+const PDFDictionary* PDFPageContentProcessor::getColorSpaceDictionary(const PDFObject& resources)
+{
+    if (resources.isNull())
+    {
+        return getInheritedDictionary(m_pageResourceDictionaries.colorSpaceDictionary, m_colorSpaceDictionary);
+    }
+
+    const PDFDictionary* resourceDictionary = m_document->getDictionaryFromObject(resources);
+    return resourceDictionary ? m_document->getDictionaryFromObject(resourceDictionary->get(COLOR_SPACE_DICTIONARY)) : nullptr;
+}
+
+PDFPageContentProcessor::PDFTransparencyGroup PDFPageContentProcessor::parseTransparencyGroup(const PDFObject& object, const PDFDictionary* colorSpaceDictionary)
 {
     PDFTransparencyGroup group;
 
@@ -867,7 +878,7 @@ PDFPageContentProcessor::PDFTransparencyGroup PDFPageContentProcessor::parseTran
         {
             try
             {
-                group.colorSpacePointer = PDFAbstractColorSpace::createColorSpace(m_colorSpaceDictionary, m_document, m_iccProfileCache, colorSpaceObject);
+                group.colorSpacePointer = PDFAbstractColorSpace::createColorSpace(colorSpaceDictionary, m_document, m_iccProfileCache, colorSpaceObject);
             }
             catch (const PDFException& exception)
             {
@@ -1396,7 +1407,7 @@ void PDFPageContentProcessor::processBoundedForm(const QTransform& matrix,
     std::unique_ptr<PDFTransparencyGroupGuard> guard2;
     if (isTransparencyGroup(transparencyGroup))
     {
-        PDFTransparencyGroup group = parseTransparencyGroup(transparencyGroup);
+        PDFTransparencyGroup group = parseTransparencyGroup(transparencyGroup, getColorSpaceDictionary(resources));
         if (!group.isolated)
         {
             // Table 145, 11.6.6: a non-isolated group inherits the color space of its parent
@@ -3521,7 +3532,7 @@ void PDFPageContentProcessor::operatorColorSetStrokingColorN()
                 PDFPatternPtr pattern = PDFPattern::createPattern(m_colorSpaceDictionary, m_document, m_iccProfileCache, m_patternDictionary->get(name.name), m_CMS, m_graphicState.getRenderingIntent(), this);
                 const PDFObject& patternObject = m_patternDictionary->get(name.name);
                 m_graphicState.setStrokePatternReference(patternObject.isReference() ? patternObject.getReference() : PDFObjectReference());
-                m_graphicState.setStrokePatternSource(std::make_shared<const PDFPatternSource>(PDFPatternSource{ getPatternBaseMatrix(), getContentInitialState() }));
+                m_graphicState.setStrokePatternSource(std::make_shared<const PDFPatternSource>(PDFPatternSource{ getPatternBaseMatrix(), getContentInitialState(), m_colorSpaceDictionary }));
                 m_graphicState.setStrokeColorSpace(PDFColorSpacePointer(new PDFPatternColorSpace(qMove(pattern), qMove(uncoloredColorSpace), qMove(uncoloredPatternColor))));
                 updateGraphicState();
                 return;
@@ -3602,7 +3613,7 @@ void PDFPageContentProcessor::operatorColorSetFillingColorN()
                 PDFPatternPtr pattern = PDFPattern::createPattern(m_colorSpaceDictionary, m_document, m_iccProfileCache, m_patternDictionary->get(name.name), m_CMS, m_graphicState.getRenderingIntent(), this);
                 const PDFObject& patternObject = m_patternDictionary->get(name.name);
                 m_graphicState.setFillPatternReference(patternObject.isReference() ? patternObject.getReference() : PDFObjectReference());
-                m_graphicState.setFillPatternSource(std::make_shared<const PDFPatternSource>(PDFPatternSource{ getPatternBaseMatrix(), getContentInitialState() }));
+                m_graphicState.setFillPatternSource(std::make_shared<const PDFPatternSource>(PDFPatternSource{ getPatternBaseMatrix(), getContentInitialState(), m_colorSpaceDictionary }));
                 m_graphicState.setFillColorSpace(QSharedPointer<PDFAbstractColorSpace>(new PDFPatternColorSpace(qMove(pattern), qMove(uncoloredColorSpace), qMove(uncoloredPatternColor))));
                 updateGraphicState();
                 return;
@@ -5712,7 +5723,9 @@ PDFPageContentProcessor::PDFSoftMaskDefinition PDFPageContentProcessor::PDFSoftM
 
     if (result.m_formStream)
     {
-        result.m_transparencyGroup = processor->parseTransparencyGroup(result.m_formStream->getDictionary()->get("Group"));
+        const PDFDictionary* formDictionary = result.m_formStream->getDictionary();
+        const PDFObject& resources = processor->getDocument()->getObject(formDictionary->get("Resources"));
+        result.m_transparencyGroup = processor->parseTransparencyGroup(formDictionary->get("Group"), processor->getColorSpaceDictionary(resources));
     }
 
     std::vector<PDFReal> backdropColor = loader.readNumberArrayFromDictionary(softMask, "BC");
