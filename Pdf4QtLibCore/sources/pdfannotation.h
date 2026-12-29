@@ -456,12 +456,15 @@ public:
 
     const QByteArray& getFontName() const { return m_fontName; }
     PDFReal getFontSize() const { return m_fontSize; }
-    QColor getFontColor() const { return m_fontColor; }
+
+    /// Returns the color of the text
+    /// \param cms Color management system for a DeviceCMYK color (can be nullptr)
+    QColor getFontColor(const PDFCMS* cms = nullptr) const;
 
 private:
     QByteArray m_fontName;
     PDFReal m_fontSize = 8.0;
-    QColor m_fontColor = Qt::black;
+    std::vector<PDFReal> m_fontColor = { 0.0 };
 };
 
 class PDFAnnotation;
@@ -495,6 +498,11 @@ struct AnnotationDrawParameters
 
     /// Color convertor
     PDFColorConvertor colorConvertor;
+
+    /// Color management system for the DeviceCMYK colors of the annotation, so they equal the same
+    /// colors of the page content. It is nullptr, if there is none (for example, when an appearance
+    /// stream is generated), the colors are converted by the formula of ISO 32000-2, 10.4.2.5.
+    const PDFCMS* cms = nullptr;
 };
 
 /// Base class for all annotation types. Represents PDF annotation object.
@@ -622,7 +630,8 @@ public:
     /// defined, then black color is returned.
     /// \param color Color (can have 1, 3 and 4 components)
     /// \param opacity Opacity
-    static QColor getDrawColorFromAnnotationColor(const std::vector<PDFReal>& color, PDFReal opacity);
+    /// \param cms Color management system for a DeviceCMYK color (can be nullptr)
+    static QColor getDrawColorFromAnnotationColor(const std::vector<PDFReal>& color, PDFReal opacity, const PDFCMS* cms = nullptr);
 
     /// Returns the color, by which is the interior of an annotation filled.
     /// Returns an invalid color, if the interior color is not defined at all -
@@ -630,7 +639,8 @@ public:
     /// color used for an incorrectly defined color.
     /// \param color Interior color (can have 1, 3 and 4 components)
     /// \param opacity Opacity
-    static QColor getFillColorFromAnnotationColor(const std::vector<PDFReal>& color, PDFReal opacity);
+    /// \param cms Color management system for a DeviceCMYK color (can be nullptr)
+    static QColor getFillColorFromAnnotationColor(const std::vector<PDFReal>& color, PDFReal opacity, const PDFCMS* cms = nullptr);
 
     /// Returns true, if annotation is editable
     /// \param type Annotation type
@@ -640,8 +650,13 @@ public:
     static bool isExternalLinkAnnotation(const PDFAnnotation* annotation);
 
 protected:
-    virtual QColor getStrokeColor() const;
-    virtual QColor getFillColor() const;
+    /// Returns the color of lines, texts and borders of the annotation
+    /// \param cms Color management system for a DeviceCMYK color (can be nullptr)
+    virtual QColor getStrokeColor(const PDFCMS* cms) const;
+
+    /// Returns the color of the interior of the annotation. It is invalid, if the interior is not filled.
+    /// \param cms Color management system for a DeviceCMYK color (can be nullptr)
+    virtual QColor getFillColor(const PDFCMS* cms) const;
 
     struct LineGeometryInfo
     {
@@ -664,16 +679,17 @@ protected:
     };
 
     /// Returns pen from border settings and annotation color, adjusted by the color
-    /// convertor. The convertor is mandatory, so no annotation can accidentally
-    /// bypass the color adjustment - pass an inactive convertor, if the original
-    /// colors should be used (for example, when an appearance stream is generated).
-    /// \param convertor Color convertor
-    QPen getPen(const PDFColorConvertor& convertor) const;
+    /// management system and the color convertor of the parameters. The parameters are
+    /// mandatory, so no annotation can accidentally bypass the color adjustment - the
+    /// convertor is inactive, if the original colors should be used (for example, when
+    /// an appearance stream is generated).
+    /// \param parameters Draw parameters
+    QPen getPen(const AnnotationDrawParameters& parameters) const;
 
-    /// Returns brush from interior color, adjusted by the color convertor. If annotation
+    /// Returns brush from interior color, adjusted in the same way as the pen. If annotation
     /// doesn't have a brush, then empty brush is returned. See also getPen.
-    /// \param convertor Color convertor
-    QBrush getBrush(const PDFColorConvertor& convertor) const;
+    /// \param parameters Draw parameters
+    QBrush getBrush(const AnnotationDrawParameters& parameters) const;
 
     /// Draw line ending at given point, using parameters. Line ending appearance
     /// is constructed given parameters \p lineEndingSize, \p arrowAxisLength
@@ -975,7 +991,7 @@ public:
     const QPointF& getCaptionOffset() const { return m_captionOffset; }
 
 protected:
-    virtual QColor getFillColor() const override;
+    virtual QColor getFillColor(const PDFCMS* cms) const override;
 
 private:
     friend PDFAnnotationPtr PDFAnnotation::parseObject(const PDFObjectStorage* storage, const PDFObject& object, PDFObjectReference reference);
@@ -1015,7 +1031,7 @@ public:
     const QRectF& getGeometryRectangle() const { return m_geometryRectangle; }
 
 protected:
-    virtual QColor getFillColor() const override;
+    virtual QColor getFillColor(const PDFCMS* cms) const override;
 
 private:
     friend PDFAnnotationPtr PDFAnnotation::parseObject(const PDFObjectStorage* storage, const PDFObject& object, PDFObjectReference reference);
@@ -1059,7 +1075,7 @@ public:
     const QPainterPath& getPath() const { return m_path; }
 
 protected:
-    virtual QColor getFillColor() const override;
+    virtual QColor getFillColor(const PDFCMS* cms) const override;
 
 private:
     friend PDFAnnotationPtr PDFAnnotation::parseObject(const PDFObjectStorage* storage, const PDFObject& object, PDFObjectReference reference);
@@ -1418,7 +1434,7 @@ public:
     PDFInteger getJustification() const { return m_justification; }
 
 protected:
-    virtual QColor getFillColor() const override;
+    virtual QColor getFillColor(const PDFCMS* cms) const override;
 
 private:
     friend PDFAnnotationPtr PDFAnnotation::parseObject(const PDFObjectStorage* storage, const PDFObject& object, PDFObjectReference reference);

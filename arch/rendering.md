@@ -45,7 +45,7 @@ The coordinates of a hostile document can overflow in its matrices, and the pain
 | Coordinates in the device | Drawing |
 | --- | --- |
 | Up to 10^9 (`Drawable`) | as they are |
-| Larger, but finite (`Large`) | the area or the line is cut to a square of �2^20 pixels, an image to its visible samples (`PDFPainterHelper::prepareImage`) |
+| Larger, but finite (`Large`) | the area or the line is cut to a square of ±2^20 pixels, an image to its visible samples (`PDFPainterHelper::prepareImage`) |
 | Not finite (`Invalid`) | nothing is painted, a clip hides everything |
 
 ### Stencil masks painted by a pattern
@@ -87,6 +87,8 @@ A content processor does not own the realized fonts it used (a font removed from
 ## Soft proof per tab
 
 The soft proof is a state of one document tab (`PDFAppDocumentSoftProof`, Q7.10): it is applied to the color management of the view of that tab only, after its settings are read. Every other consumer takes the color management without it (`PDFCMSSettings::withoutProofing`, `PDFAppDocumentSoftProof::createCMSWithoutProofing`): printing, exports, thumbnails, the runs of tools (`PDFAppToolRunEnvironment::cms`), the page pictures of the tools (page stage, before / after overlay) and the pictures of Object Inspector. The canvas of the tab shows the proof also while another tool is open over it. Each `PDFLittleCMS` has its own LittleCMS context and creates its profiles and transforms by the `…THR` functions, so the alarm color of the gamut check of one tab never reaches another one (B200, R7-16).
+
+A DeviceCMYK color outside of the page content (annotations, default appearances, swatches, pictures of files) goes through `PDFDeviceColorConversion` ([pdfcolorspaces.h](../Pdf4QtLibCore/sources/pdfcolorspaces.h)): `getColorFromCMYK` with the color management where there is one, else ISO 32000-2, 10.4.2.5, so it equals the same color of the page. Never `QColor::toRgb` or `QColor::toCmyk` of a CMYK color, nor a conversion of a `Format_CMYK8888` image by Qt: Qt has another formula, (1 - c)(1 - k).
 
 The installed ICC profiles (`PDFCMSManager::listExternalProfiles`): Windows by its color system; Linux and macOS by `getSystemProfileDirectories` (a pure function of the platform, the home folder and `XDG_DATA_HOME` / `XDG_DATA_DIRS`) walked by `findProfileFiles` (subfolders to depth 8, one visited set of canonical paths, at most 1024 folders and files); the folder of the settings keeps only its own `*.icc` files.
 

@@ -53,11 +53,24 @@ using namespace pdf;
 using pdftest::ContentTestDocuments;
 
 /// A session over a document of the test with its page loaded
+/// A color management with one color for each DeviceCMYK color
+class ContentTextCommandsTestCms : public PDFCMSGeneric
+{
+public:
+    virtual QColor getColorFromDeviceCMYK(const PDFColor& color, RenderingIntent intent, PDFRenderErrorReporter* reporter) const override
+    {
+        Q_UNUSED(color);
+        Q_UNUSED(intent);
+        Q_UNUSED(reporter);
+        return QColor(10, 200, 30);
+    }
+};
+
 class ContentTextCommandsFixture : public pdftest::ContentSessionFixture
 {
 public:
-    explicit ContentTextCommandsFixture(const PDFDocument& document) :
-        ContentSessionFixture(document),
+    explicit ContentTextCommandsFixture(const PDFDocument& document, PDFCMSPointer cms = PDFCMSPointer()) :
+        ContentSessionFixture(document, std::move(cms)),
         m_isLoaded(loadContainer(m_session->getPageKey(0)))
     {
 
@@ -83,10 +96,10 @@ public:
     QByteArray content() const { return PDFContentStreamWriter::write(*container()).content; }
 
     /// The document written from the snapshot of the session, read again
-    std::unique_ptr<ContentTextCommandsFixture> reread() const
+    std::unique_ptr<ContentTextCommandsFixture> reread(PDFCMSPointer cms = PDFCMSPointer()) const
     {
         const PDFDocumentPointer written = writePagePreview(nullptr);
-        return written ? std::make_unique<ContentTextCommandsFixture>(*written) : nullptr;
+        return written ? std::make_unique<ContentTextCommandsFixture>(*written, std::move(cms)) : nullptr;
     }
 
     const PDFDocument* document() const { return m_document.data(); }
@@ -327,6 +340,14 @@ public:
         PDFContentColorValue color;
         color.deviceSpace = "DeviceRGB";
         color.components = { r, g, b };
+        return color;
+    }
+
+    static PDFContentColorValue cmyk(PDFReal c, PDFReal m, PDFReal y, PDFReal k)
+    {
+        PDFContentColorValue color;
+        color.deviceSpace = "DeviceCMYK";
+        color.components = { c, m, y, k };
         return color;
     }
 
@@ -580,6 +601,7 @@ private Q_SLOTS:
     void mergeKeepsMovesAndColors();
     void convertKeepsMoveAndColor();
     void partChangedAfterWhole();
+    void cmykColorAsOnPage();
     void refusalsWithTheirTexts();
     void clipFlagsFollowRenderingMode();
     void clippingTextMovedInPlace();
@@ -783,6 +805,35 @@ void ContentTextCommandsTest::partChangedAfterWhole()
     const PDFContentTextModel model = reread->model();
     QCOMPARE(model.getRangeState(0, 1).renderingMode, std::optional<TextRenderingMode>(TextRenderingMode::FillStroke));
     QCOMPARE(model.getRangeState(1, 1).renderingMode, std::optional<TextRenderingMode>(TextRenderingMode::Fill));
+}
+
+void ContentTextCommandsTest::cmykColorAsOnPage()
+{
+    // The fill (0.5, 0.2, 0, 0.4) of the part A set by the card Text and the one of the whole text baked by it: without a
+    // color management the canvas shows (0.1, 0.4, 0.6) = (25.5, 102, 153) by ISO 32000-2, 10.4.2.5, with one its color,
+    // as the page has it when the written document is read again
+    for (const bool isManaged : { false, true })
+    {
+        const PDFCMSPointer cms(isManaged ? new ContentTextCommandsTestCms() : new PDFCMSGeneric());
+        ContentTextCommandsFixture fixture(Data::createDocument("BT /F1 10 Tf 20 30 Td (AB) Tj ET"), cms);
+        QVERIFY(fixture.execute(PDFContentCommandFactory::createSetAppearance({ fixture.text() }, Data::fill(Data::cmyk(0.5, 0.2, 0.0, 0.4)))));
+        QVERIFY(fixture.execute(PDFContentTextCommands::createSplitText(fixture.text(), 1)));
+        PDFContentTextProperties properties;
+        properties.fillColor = Data::cmyk(0.5, 0.2, 0.0, 0.4);
+        QVERIFY(fixture.execute(PDFContentTextCommands::createSetTextProperties(fixture.text(0), 0, 1, properties)));
+
+        const std::unique_ptr<ContentTextCommandsFixture> reread = fixture.reread(cms);
+        for (const ContentTextCommandsFixture* shown : { static_cast<const ContentTextCommandsFixture*>(&fixture), static_cast<const ContentTextCommandsFixture*>(reread.get()) })
+        {
+            const std::vector<std::pair<QPointF, QColor>> glyphs = Data::glyphs(*shown);
+            QCOMPARE(glyphs.size(), size_t(2));
+            for (const std::pair<QPointF, QColor>& glyph : glyphs)
+            {
+                const QColor color = glyph.second.toRgb();
+                QVERIFY2(isManaged ? color == QColor(10, 200, 30) : std::abs(color.redF() - 0.1) < 1e-3 && std::abs(color.greenF() - 0.4) < 1e-3 && std::abs(color.blueF() - 0.6) < 1e-3, qPrintable(color.name()));
+            }
+        }
+    }
 }
 
 void ContentTextCommandsTest::refusalsWithTheirTexts()

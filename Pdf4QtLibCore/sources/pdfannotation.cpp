@@ -1139,17 +1139,19 @@ AnnotationLineEnding PDFAnnotation::convertNameToLineEnding(const QByteArray& na
     return AnnotationLineEnding::None;
 }
 
-QColor PDFAnnotation::getStrokeColor() const
+QColor PDFAnnotation::getStrokeColor(const PDFCMS* cms) const
 {
-    return getDrawColorFromAnnotationColor(getColor(), getStrokeOpacity());
+    return getDrawColorFromAnnotationColor(getColor(), getStrokeOpacity(), cms);
 }
 
-QColor PDFAnnotation::getFillColor() const
+QColor PDFAnnotation::getFillColor(const PDFCMS* cms) const
 {
+    Q_UNUSED(cms);
+
     return QColor();
 }
 
-QColor PDFAnnotation::getDrawColorFromAnnotationColor(const std::vector<PDFReal>& color, PDFReal opacity)
+QColor PDFAnnotation::getDrawColorFromAnnotationColor(const std::vector<PDFReal>& color, PDFReal opacity, const PDFCMS* cms)
 {
     switch (color.size())
     {
@@ -1169,11 +1171,9 @@ QColor PDFAnnotation::getDrawColorFromAnnotationColor(const std::vector<PDFReal>
 
         case 4:
         {
-            const PDFReal c = color[0];
-            const PDFReal m = color[1];
-            const PDFReal y = color[2];
-            const PDFReal k = color[3];
-            return QColor::fromCmykF(c, m, y, k, opacity);
+            QColor result = PDFDeviceColorConversion::getColorFromCMYK({ PDFColorComponent(color[0]), PDFColorComponent(color[1]), PDFColorComponent(color[2]), PDFColorComponent(color[3]) }, cms);
+            result.setAlphaF(opacity);
+            return result;
         }
 
         default:
@@ -1185,7 +1185,7 @@ QColor PDFAnnotation::getDrawColorFromAnnotationColor(const std::vector<PDFReal>
     return black;
 }
 
-QColor PDFAnnotation::getFillColorFromAnnotationColor(const std::vector<PDFReal>& color, PDFReal opacity)
+QColor PDFAnnotation::getFillColorFromAnnotationColor(const std::vector<PDFReal>& color, PDFReal opacity, const PDFCMS* cms)
 {
     if (color.empty())
     {
@@ -1195,7 +1195,7 @@ QColor PDFAnnotation::getFillColorFromAnnotationColor(const std::vector<PDFReal>
         return QColor();
     }
 
-    return getDrawColorFromAnnotationColor(color, opacity);
+    return getDrawColorFromAnnotationColor(color, opacity, cms);
 }
 
 bool PDFAnnotation::isTypeEditable(AnnotationType type)
@@ -1251,14 +1251,14 @@ bool PDFAnnotation::isExternalLinkAnnotation(const PDFAnnotation* annotation)
     return isURIAction(linkAnnotation->getAction()) || isURIAction(linkAnnotation->getURIAction());
 }
 
-QPen PDFAnnotation::getPen(const PDFColorConvertor& convertor) const
+QPen PDFAnnotation::getPen(const AnnotationDrawParameters& parameters) const
 {
     // Jakub Melka: annotation graphics is not a text, so it is not converted as a foreground
     // color - lightness relationship of the original color is preserved instead. Otherwise,
     // for example a white interior of a square annotation would get the same custom color
     // as the text below it. Dark colors still become the foreground color, so a black
     // redaction rectangle is not affected by this.
-    QColor strokeColor = convertor.convert(getStrokeColor(), false, false);
+    QColor strokeColor = parameters.colorConvertor.convert(getStrokeColor(parameters.cms), false, false);
     const PDFAnnotationBorder& border = getBorder();
 
     if (qFuzzyIsNull(border.getWidth()))
@@ -1281,14 +1281,14 @@ QPen PDFAnnotation::getPen(const PDFColorConvertor& convertor) const
     return pen;
 }
 
-QBrush PDFAnnotation::getBrush(const PDFColorConvertor& convertor) const
+QBrush PDFAnnotation::getBrush(const AnnotationDrawParameters& parameters) const
 {
-    QColor color = getFillColor();
+    QColor color = getFillColor(parameters.cms);
     if (color.isValid())
     {
         // Jakub Melka: see the comment in getPen - interior color of the annotation
         // is not a text color, so lightness relationship is preserved instead
-        return QBrush(convertor.convert(color, false, false), Qt::SolidPattern);
+        return QBrush(parameters.colorConvertor.convert(color, false, false), Qt::SolidPattern);
     }
 
     return QBrush(Qt::NoBrush);
@@ -1690,6 +1690,7 @@ void PDFAnnotationManager::drawAnnotationDirect(const PageAnnotation& annotation
         parameters.formManager = m_formManager;
         parameters.key = std::make_pair(annotation.appearance, annotation.annotation->getAppearanceState());
         parameters.colorConvertor = getAnnotationColorConvertor(cms);
+        parameters.cms = cms;
 
         annotation.annotation->draw(parameters);
 
@@ -1797,6 +1798,7 @@ void PDFAnnotationManager::drawAnnotationUsingAppearanceStream(const PageAnnotat
         parameters.formManager = m_formManager;
         parameters.key = std::make_pair(annotation.appearance, annotation.annotation->getAppearanceState());
         parameters.colorConvertor = getAnnotationColorConvertor(cms);
+        parameters.cms = cms;
 
         annotation.annotation->draw(parameters);
     }
@@ -2042,8 +2044,8 @@ void PDFSimpleGeometryAnnotation::draw(AnnotationDrawParameters& parameters) con
     parameters.boundingRectangle = getRectangle();
 
     QPainter& painter = *parameters.painter;
-    painter.setPen(getPen(parameters.colorConvertor));
-    painter.setBrush(getBrush(parameters.colorConvertor));
+    painter.setPen(getPen(parameters));
+    painter.setBrush(getBrush(parameters));
     painter.setCompositionMode(getCompositionMode());
 
     switch (getType())
@@ -2094,9 +2096,9 @@ void PDFSimpleGeometryAnnotation::draw(AnnotationDrawParameters& parameters) con
     }
 }
 
-QColor PDFSimpleGeometryAnnotation::getFillColor() const
+QColor PDFSimpleGeometryAnnotation::getFillColor(const PDFCMS* cms) const
 {
-    return getFillColorFromAnnotationColor(getInteriorColor(), getFillOpacity());
+    return getFillColorFromAnnotationColor(getInteriorColor(), getFillOpacity(), cms);
 }
 
 bool PDFMarkupAnnotation::isReplyTo() const
@@ -2283,8 +2285,8 @@ void PDFLineAnnotation::draw(AnnotationDrawParameters& parameters) const
 
     QPainter& painter = *parameters.painter;
     painter.setCompositionMode(getCompositionMode());
-    painter.setPen(getPen(parameters.colorConvertor));
-    painter.setBrush(getBrush(parameters.colorConvertor));
+    painter.setPen(getPen(parameters));
+    painter.setBrush(getBrush(parameters));
 
     QPainterPath boundingPath;
     boundingPath.moveTo(line.p1());
@@ -2337,9 +2339,9 @@ void PDFLineAnnotation::draw(AnnotationDrawParameters& parameters) const
     parameters.boundingRectangle.adjust(-lineEndingSize, -lineEndingSize, lineEndingSize, lineEndingSize);
 }
 
-QColor PDFLineAnnotation::getFillColor() const
+QColor PDFLineAnnotation::getFillColor(const PDFCMS* cms) const
 {
-    return getFillColorFromAnnotationColor(getInteriorColor(), getFillOpacity());
+    return getFillColorFromAnnotationColor(getInteriorColor(), getFillOpacity(), cms);
 }
 
 /// Draws the text of a measurement into the appearance stream of an annotation.
@@ -2379,8 +2381,8 @@ void PDFPolygonalGeometryAnnotation::draw(AnnotationDrawParameters& parameters) 
 
     QPainter& painter = *parameters.painter;
     painter.setCompositionMode(getCompositionMode());
-    painter.setPen(getPen(parameters.colorConvertor));
-    painter.setBrush(getBrush(parameters.colorConvertor));
+    painter.setPen(getPen(parameters));
+    painter.setBrush(getBrush(parameters));
 
     const PDFReal penWidth = painter.pen().widthF();
     switch (m_type)
@@ -2525,9 +2527,9 @@ void PDFPolygonalGeometryAnnotation::draw(AnnotationDrawParameters& parameters) 
     }
 }
 
-QColor PDFPolygonalGeometryAnnotation::getFillColor() const
+QColor PDFPolygonalGeometryAnnotation::getFillColor(const PDFCMS* cms) const
 {
-    return getFillColorFromAnnotationColor(getInteriorColor(), getFillOpacity());
+    return getFillColorFromAnnotationColor(getInteriorColor(), getFillOpacity(), cms);
 }
 
 PDFAnnotation::LineGeometryInfo PDFAnnotation::LineGeometryInfo::create(QLineF line)
@@ -2796,13 +2798,13 @@ void PDFHighlightAnnotation::draw(AnnotationDrawParameters& parameters) const
     painter.setCompositionMode(getCompositionMode());
     parameters.boundingRectangle = m_highlightArea.getPath().boundingRect();
 
-    painter.setPen(getPen(parameters.colorConvertor));
-    painter.setBrush(getBrush(parameters.colorConvertor));
+    painter.setPen(getPen(parameters));
+    painter.setBrush(getBrush(parameters));
     switch (m_type)
     {
         case AnnotationType::Highlight:
         {
-            painter.fillPath(m_highlightArea.getPath(), QBrush(parameters.colorConvertor.convert(getStrokeColor(), false, false), Qt::SolidPattern));
+            painter.fillPath(m_highlightArea.getPath(), QBrush(parameters.colorConvertor.convert(getStrokeColor(parameters.cms), false, false), Qt::SolidPattern));
             break;
         }
 
@@ -2916,7 +2918,7 @@ void PDFLinkAnnotation::draw(AnnotationDrawParameters& parameters) const
         {
             // Invert the border
             painter.setCompositionMode(QPainter::CompositionMode_Difference);
-            QPen pen = getPen(PDFColorConvertor());
+            QPen pen = getPen(AnnotationDrawParameters());
             pen.setColor(Qt::white);
             painter.setPen(pen);
             painter.setBrush(Qt::NoBrush);
@@ -2928,7 +2930,7 @@ void PDFLinkAnnotation::draw(AnnotationDrawParameters& parameters) const
         {
             // Draw border
             painter.setCompositionMode(getCompositionMode());
-            painter.setPen(getPen(parameters.colorConvertor));
+            painter.setPen(getPen(parameters));
             painter.setBrush(Qt::NoBrush);
             painter.drawPath(m_activationRegion.getPath());
             break;
@@ -2938,6 +2940,11 @@ void PDFLinkAnnotation::draw(AnnotationDrawParameters& parameters) const
             Q_ASSERT(false);
             break;
     }
+}
+
+QColor PDFAnnotationDefaultAppearance::getFontColor(const PDFCMS* cms) const
+{
+    return PDFAnnotation::getDrawColorFromAnnotationColor(m_fontColor, 1.0, cms);
 }
 
 PDFAnnotationDefaultAppearance PDFAnnotationDefaultAppearance::parse(const QByteArray& string)
@@ -2984,15 +2991,15 @@ PDFAnnotationDefaultAppearance PDFAnnotationDefaultAppearance::parse(const QByte
             }
             else if (command == "g" && i >= 1)
             {
-                result.m_fontColor = PDFAnnotation::getDrawColorFromAnnotationColor({ readNumber(i - 1) }, 1.0);
+                result.m_fontColor = { readNumber(i - 1) };
             }
             else if (command == "rg" && i >= 3)
             {
-                result.m_fontColor = PDFAnnotation::getDrawColorFromAnnotationColor({ readNumber(i - 3), readNumber(i - 2), readNumber(i - 1) }, 1.0);
+                result.m_fontColor = { readNumber(i - 3), readNumber(i - 2), readNumber(i - 1) };
             }
             else if (command == "k" && i >= 4)
             {
-                result.m_fontColor = PDFAnnotation::getDrawColorFromAnnotationColor({ readNumber(i - 4), readNumber(i - 3), readNumber(i - 2), readNumber(i - 1) }, 1.0);
+                result.m_fontColor = { readNumber(i - 4), readNumber(i - 3), readNumber(i - 2), readNumber(i - 1) };
             }
         }
     }
@@ -3006,8 +3013,8 @@ void PDFFreeTextAnnotation::draw(AnnotationDrawParameters& parameters) const
     painter.setCompositionMode(getCompositionMode());
     parameters.boundingRectangle = getRectangle();
 
-    painter.setPen(getPen(parameters.colorConvertor));
-    painter.setBrush(getBrush(parameters.colorConvertor));
+    painter.setPen(getPen(parameters));
+    painter.setBrush(getBrush(parameters));
 
     // Draw callout line
     const PDFAnnotationCalloutLine& calloutLine = getCalloutLine();
@@ -3073,7 +3080,7 @@ void PDFFreeTextAnnotation::draw(AnnotationDrawParameters& parameters) const
     QFont font(defaultAppearance.getFontName());
     font.setPixelSize(defaultAppearance.getFontSize());
     painter.setFont(font);
-    painter.setPen(parameters.colorConvertor.convert(defaultAppearance.getFontColor(), false, true));
+    painter.setPen(parameters.colorConvertor.convert(defaultAppearance.getFontColor(parameters.cms), false, true));
 
     Qt::Alignment alignment = Qt::AlignTop;
     switch (getJustification())
@@ -3130,7 +3137,7 @@ void PDFCaretAnnotation::draw(AnnotationDrawParameters& parameters) const
     path.lineTo(caretRect.topLeft());
     path.closeSubpath();
 
-    painter.fillPath(path, QBrush(parameters.colorConvertor.convert(getStrokeColor(), false, false), Qt::SolidPattern));
+    painter.fillPath(path, QBrush(parameters.colorConvertor.convert(getStrokeColor(parameters.cms), false, false), Qt::SolidPattern));
 }
 
 void PDFInkAnnotation::draw(AnnotationDrawParameters& parameters) const
@@ -3139,7 +3146,7 @@ void PDFInkAnnotation::draw(AnnotationDrawParameters& parameters) const
     const QPainterPath& path = getInkPath();
 
     // A freehand stroke has round ends and joins
-    QPen pen = getPen(parameters.colorConvertor);
+    QPen pen = getPen(parameters);
     if (pen.style() != Qt::NoPen)
     {
         pen.setCapStyle(Qt::RoundCap);
@@ -3589,7 +3596,7 @@ void PDFWidgetAnnotation::draw(AnnotationDrawParameters& parameters) const
 
                             // Draw border
                             QRectF drawRect(0, 0, rectangle.width(), rectangle.height());
-                            painter->setPen(getPen(parameters.colorConvertor));
+                            painter->setPen(getPen(parameters));
                             painter->setBrush(QBrush(parameters.colorConvertor.convert(QColor(Qt::lightGray), false, false)));
                             painter->drawRect(drawRect);
                             painter->drawText(drawRect, Qt::AlignCenter, getContents());
@@ -3620,7 +3627,7 @@ void PDFWidgetAnnotation::draw(AnnotationDrawParameters& parameters) const
                                     {
                                         // Invert the border
                                         painter->setCompositionMode(QPainter::CompositionMode_Difference);
-                                        QPen pen = getPen(PDFColorConvertor());
+                                        QPen pen = getPen(AnnotationDrawParameters());
                                         pen.setColor(Qt::white);
                                         painter->setPen(pen);
                                         painter->setBrush(Qt::NoBrush);
@@ -3632,7 +3639,7 @@ void PDFWidgetAnnotation::draw(AnnotationDrawParameters& parameters) const
                                     {
                                         // Draw border
                                         painter->setCompositionMode(getCompositionMode());
-                                        painter->setPen(getPen(parameters.colorConvertor));
+                                        painter->setPen(getPen(parameters));
                                         painter->setBrush(Qt::NoBrush);
                                         painter->drawRect(rectangle);
                                         break;
@@ -3830,19 +3837,19 @@ void PDFRedactAnnotation::draw(AnnotationDrawParameters& parameters) const
     painter.setCompositionMode(getCompositionMode());
     parameters.boundingRectangle = m_redactionRegion.getPath().boundingRect();
 
-    painter.setPen(getPen(parameters.colorConvertor));
-    painter.setBrush(getBrush(parameters.colorConvertor));
+    painter.setPen(getPen(parameters));
+    painter.setBrush(getBrush(parameters));
     painter.drawPath(m_redactionRegion.getPath());
 
     const qreal penWidth = painter.pen().widthF();
     parameters.boundingRectangle.adjust(-penWidth, -penWidth, penWidth, penWidth);
 }
 
-QColor PDFRedactAnnotation::getFillColor() const
+QColor PDFRedactAnnotation::getFillColor(const PDFCMS* cms) const
 {
     // ISO 32000-2, Table 195 /IC: without it (or with an empty array) the region of a redaction
     // annotation stays transparent - the marked content is seen until the redaction is applied
-    return getFillColorFromAnnotationColor(getInteriorColor(), getFillOpacity());
+    return getFillColorFromAnnotationColor(getInteriorColor(), getFillOpacity(), cms);
 }
 
 }   // namespace pdf
