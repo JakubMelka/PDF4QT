@@ -60,7 +60,8 @@ struct PDFRasterGeometry
     std::vector<QPointF> points;
     Qt::FillRule fillRule = Qt::WindingFill;
 
-    /// Bounding box of all points, with the control points. It is not valid, if any coordinate is not finite.
+    /// Bounding box of all points, with the control points. Its right and bottom sides are rounded (QRectF has a width), so a point
+    /// can be out of it by the last bit.
     QRectF bounds;
 
     bool isEmpty() const { return elements.empty(); }

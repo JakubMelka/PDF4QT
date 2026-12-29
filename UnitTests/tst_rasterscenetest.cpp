@@ -94,9 +94,13 @@ void SceneValidator::checkGeometry(const PDFRasterGeometryPointer& geometry) con
     require(subpathLength > 0 && geometry->elements.front() == PDFRasterGeometry::Element::Move, "subpath without a segment");
     require(pointCount == geometry->points.size(), "wrong number of points");
     require(isFinite(geometry->bounds), "bounds are not finite");
+    // QRectF has a width, so its right side is rounded
+    const QRectF& bounds = geometry->bounds;
+    const double margin = 1e-12 * qMax(qMax(std::abs(bounds.left()), std::abs(bounds.right())), qMax(std::abs(bounds.top()), std::abs(bounds.bottom())));
+    const QRectF box = bounds.adjusted(-margin, -margin, margin, margin);
     for (const QPointF& point : geometry->points)
     {
-        require(point.x() >= geometry->bounds.left() && point.x() <= geometry->bounds.right() && point.y() >= geometry->bounds.top() && point.y() <= geometry->bounds.bottom(), "point out of the bounds");
+        require(point.x() >= box.left() && point.x() <= box.right() && point.y() >= box.top() && point.y() <= box.bottom(), "point out of the bounds");
     }
 }
 
@@ -791,6 +795,7 @@ private slots:
     void recursivePatterns();
     void shadings();
     void images();
+    void masksOfImages();
     void optionalContent();
     void singularMatrix();
     void hugeNumbers();
@@ -1400,17 +1405,23 @@ void RasterSceneTest::softMaskResources()
     RasterTestPage page;
     const QByteArray gray = page.addState("/LW 7");
     const QByteArray form = page.addStream("/Type /XObject /Subtype /Form /BBox [0 0 99 99] /Group << /S /Transparency /CS /DeviceGray >>", gray + " gs 0 0 9 9 re S");
-    const QByteArray mask = page.addState("/SMask << /S /Alpha /G " + form + " >>");
-    // A form with resources of its own, where the same name is another state
-    const QByteArray other = page.addStream("/Type /XObject /Subtype /Form /BBox [0 0 99 99] /Resources << /ExtGState << " + gray + " << /LW 9 >> >> >>", "0 0 9 9 re f");
+    const QByteArray maskDictionary = page.addObject("<< /S /Alpha /G " + form + " >>");
+    const QByteArray mask = page.addState("/SMask " + maskDictionary);
+    // A form with resources of its own, where the same name is another state. The same mask is another one there.
+    const QByteArray other = page.addStream("/Type /XObject /Subtype /Form /BBox [0 0 99 99] /Resources << /ExtGState << " + gray + " << /LW 9 >> /None << /SMask /None >> /Mask << /SMask " + maskDictionary + " >> >> >>",
+                                            "0 0 9 9 re f /None gs /Mask gs 0 0 9 9 re f");
     const QByteArray name = page.addResource("XObject", other);
     page.add(mask + " gs " + name + " Do");
     const PDFDocument document = page.build();
     const RecordedScene recorded = RecordedScene::record(document);
     QVERIFY2(recorded.errors.isEmpty(), qPrintable(recorded.errors.join("; ")));
-    const int softMask = recorded.getItem(0, 0).state.softMask;
-    QVERIFY(softMask >= 0);
-    QCOMPARE(recorded.getItem(size_t(recorded.scene->softMasks.at(size_t(softMask)).group), 0).stroke.width, 7.0);
+    const std::vector<PDFReal> widths = { 7.0, 9.0 };
+    for (size_t i = 0; i < widths.size(); ++i)
+    {
+        const int softMask = recorded.getItem(0, i).state.softMask;
+        QVERIFY(softMask >= 0);
+        QCOMPARE(recorded.getItem(size_t(recorded.scene->softMasks.at(size_t(softMask)).group), 0).stroke.width, widths[i]);
+    }
 }
 
 void RasterSceneTest::invalidSoftMasks_data()
@@ -1660,6 +1671,40 @@ void RasterSceneTest::images()
     QVERIFY(recorded.getItem(0, 5).image != recorded.getItem(0, 3).image);
     QVERIFY(recorded.getItem(0, 6).image != recorded.getItem(0, 3).image);
     QCOMPARE(scene.images.size(), size_t(6));   // With the one in the space /None
+}
+
+void RasterSceneTest::masksOfImages()
+{
+    // 11.6.4.2, 11.6.4.3: an explicit mask is always the shape, a soft mask is the shape or the opacity by AIS
+    RasterTestPage page;
+    const QByteArray softMask = page.addImageObject({ 1, 1, 1, "/DeviceGray", { 1 }, "/Decode [1 0]" });
+    const QByteArray stencil = page.addImageObject({ 1, 1, 1, QByteArray(), { 1 }, "/ImageMask true" });
+    const RasterTestImageData gray = { 1, 1, 8, "/DeviceGray", { 0 }, QByteArray() };
+    auto addImage = [&](const QByteArray& entries)
+    {
+        RasterTestImageData image = gray;
+        image.entries = entries;
+        page.add(page.addImage(image) + " Do ");
+    };
+    addImage("/SMask " + softMask);
+    addImage("/Mask " + stencil);
+    addImage("/SMask " + softMask + " /Mask " + stencil);
+    addImage("/Mask [3 4]");
+    addImage(QByteArray());
+    page.add(page.addJpeg2000Image(40, { 255, 0, 0, 128 }, "/ColorSpace /DeviceRGB /SMaskInData 1") + " Do ");
+    const PDFDocument document = page.build();
+    const RecordedScene recorded = RecordedScene::record(document);
+    QVERIFY2(recorded.errors.isEmpty(), qPrintable(recorded.errors.join("; ")));
+    QCOMPARE(recorded.scene->items.size(), size_t(6));
+
+    using MaskingType = PDFImageData::MaskingType;
+    const std::vector<std::pair<MaskingType, bool>> expected = { { MaskingType::SoftMask, false }, { MaskingType::SoftMask, true }, { MaskingType::SoftMask, false },
+                                                                 { MaskingType::ColorKeyMasking, false }, { MaskingType::None, false }, { MaskingType::SoftMask, false } };
+    for (size_t i = 0; i < expected.size(); ++i)
+    {
+        const PDFRasterImage& image = recorded.scene->images.at(size_t(recorded.getItem(0, i).image));
+        QVERIFY2(image.image->getImageData().getMaskingType() == expected[i].first && image.isExplicitMask == expected[i].second, qPrintable(QString::number(i)));
+    }
 }
 
 void RasterSceneTest::optionalContent()
