@@ -40,7 +40,9 @@
 #include <array>
 #include <cstring>
 #include <functional>
+#include <latch>
 #include <limits>
+#include <memory>
 #include <thread>
 
 using namespace pdftest;
@@ -179,11 +181,14 @@ private slots:
     void softMask_data();
     void softMask();
     void processColorants();
+    void colorantNone();
+    void grayIsBlackInk();
     void colorsWithoutProfiles();
     void visibleBox();
     void limits();
     void invalidParameters();
     void hostileScene();
+    void cyclicGroup();
     void cancellation();
     void imageSinkRounding();
     void imageSinkPaper();
@@ -277,18 +282,26 @@ void TileRendererTest::sameBitsInMoreThreads()
     pdf::PDFRasterFloatSink expected(drawList);
     pdf::PDFTileRenderer(drawList, expected).draw(QRect(QPoint(0, 0), settings.size));
 
-    // Each thread has its own renderer, the last tiles first
+    // Each thread has its own renderer. All of them draw the whole picture at once, each in another order of the tiles.
     constexpr int THREADS = 4;
-    pdf::PDFRasterFloatSink sink(drawList);
+    constexpr int ROUNDS = 5;
+    std::vector<std::unique_ptr<pdf::PDFRasterFloatSink>> sinks;
+    for (int thread = 0; thread < THREADS; ++thread)
+    {
+        sinks.push_back(std::make_unique<pdf::PDFRasterFloatSink>(drawList));
+    }
+    std::latch start(THREADS);
     std::vector<std::thread> threads;
     for (int thread = 0; thread < THREADS; ++thread)
     {
-        threads.emplace_back([&drawList, &sink, thread]()
+        threads.emplace_back([&drawList, &start, &sink = *sinks[size_t(thread)], thread]()
         {
             pdf::PDFTileRenderer renderer(drawList, sink);
-            for (int tile = drawList.getTileCount() - 1 - thread; tile >= 0; tile -= THREADS)
+            start.arrive_and_wait();
+            const int tileCount = drawList.getTileCount();
+            for (int i = 0; i < ROUNDS * tileCount; ++i)
             {
-                renderer.drawTile(tile);
+                renderer.drawTile((thread % 2 == 0 ? i + thread * 5 : ROUNDS * tileCount - 1 - i) % tileCount);
             }
         });
     }
@@ -296,7 +309,10 @@ void TileRendererTest::sameBitsInMoreThreads()
     {
         thread.join();
     }
-    QVERIFY(isSame(sink.getValues(), expected.getValues()));
+    for (const auto& sink : sinks)
+    {
+        QVERIFY(isSame(sink->getValues(), expected.getValues()));
+    }
 }
 
 void TileRendererTest::partOfPicture()
@@ -865,6 +881,42 @@ void TileRendererTest::processColorants()
     }
 }
 
+void TileRendererTest::colorantNone()
+{
+    // The colorant None paints nothing (8.6.6.4), it is no error
+    RasterTestTree tree;
+    tree.children = { Node::fill(QRectF(0, 0, 8, 6), red()) };
+    pdf::PDFRasterScene scene = tree.createScene();
+    pdf::PDFRasterPaint& paint = scene.items.front().fill;
+    paint.colorSpace.reset(new pdf::PDFSeparationColorSpace("None", RasterTestTree::createSpace(RasterColorSpace::Model::Gray), nullptr));
+    paint.color = pdf::PDFColor(0.5f);
+    const pdf::PDFRasterDrawList drawList(scene, tree.createSettings());
+    QCOMPARE(drawList.getElementCount(), 0);
+    QVERIFY(drawList.getErrors().empty());
+}
+
+void TileRendererTest::grayIsBlackInk()
+{
+    // 10.4.2.3: DeviceGray is only the black ink K = 1 - gray in DeviceCMYK, also with the profiles of the color management. The same for
+    // a group in DeviceGray on a CMYK page.
+    RasterTestDrawOptions options;
+    options.colorManagement = RasterTestDrawOptions::ColorManagement::LittleCms;
+    for (const bool isGroup : { false, true })
+    {
+        RasterTestPage page;
+        page.setGroup("/CS /DeviceCMYK");
+        const QByteArray content = "0.3 g 0 0 200 200 re f ";
+        page.add(isGroup ? page.addGroup(content + "0.3 g 0 0 100 100 re f", true, false, "/DeviceGray") + " Do" : content);
+        const RasterTestImage image = getDrawer(int(RasterTestImage::Kind::PageGroup)).draw(page.build(), 0, options);
+        QVERIFY2(image.isValid() && image.errors.empty(), qPrintable(image.errors.join("; ")));
+        const std::array<double, 5> expected = { 0.0, 0.0, 0.0, 0.7, 1.0 };
+        for (size_t i = 0; i < expected.size(); ++i)
+        {
+            QVERIFY(std::abs(double(image.getValue(100, 100, qsizetype(i))) - expected[i]) < 1e-6);
+        }
+    }
+}
+
 void TileRendererTest::colorsWithoutProfiles()
 {
     // The color management without profiles takes a CIE-based space of a group for the device space with the same number of components.
@@ -1093,6 +1145,26 @@ void TileRendererTest::hostileScene()
         QVERIFY2((getPixel(image, 16, 12, 3) == std::array<float, 4>{ 0.25f, 0.25f, 0.25f, 1.0f }), qPrintable(QString("Change %1").arg(i)));
         QVERIFY2(std::all_of(image.values.cbegin(), image.values.cend(), [](float value) { return value >= 0.0f && value <= 1.0f; }), qPrintable(QString("Change %1").arg(i)));
     }
+}
+
+void TileRendererTest::cyclicGroup()
+{
+    // A group that contains itself twice, and the page: each group is prepared once
+    const Node object = Node::fill(QRectF(0, 0, 8, 6), red(), Mode::Normal, 0.5);
+    RasterTestTree tree;
+    tree.children = { Node::group(true, false, { object, object }).withAlpha(0.5) };
+    pdf::PDFRasterScene scene = tree.createScene();
+    const int groupItem = scene.groups[0].items[0];
+    pdf::PDFRasterItem pageItem = scene.items[size_t(groupItem)];
+    pageItem.group = 0;
+    scene.groups[1].items.insert(scene.groups[1].items.end(), { groupItem, groupItem, int(scene.items.size()) });
+    scene.items.push_back(pageItem);
+
+    const pdf::PDFRasterDrawList drawList(scene, tree.createSettings());
+    QVERIFY(drawList.isValid());
+    QCOMPARE(drawList.getErrors().size(), 1);
+    QCOMPARE(drawList.getGroupCount(), 2);
+    QCOMPARE(drawList.getElementCount(), 3);
 }
 
 void TileRendererTest::cancellation()

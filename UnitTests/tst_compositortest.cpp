@@ -256,7 +256,7 @@ void CompositorTest::colorSpaceOfGroupIsConverted()
     tree.children = { Node::group(true, false, { Node::fill(rect, RasterSourceColor::cmyk(0.2, 0.0, 0.0, 0.5)), Node::fill(rect, RasterSourceColor::cmyk(0.0, 0.1, 0.0, 0.5), Mode::Multiply) }).withSpace(RasterColorSpace::Model::CMYK) };
     comparePixel(tree, { 0.05, 0.15, 0.25, 1.0 });
 
-    // More different colors than one call of the color management gets, with uncovered pixels between them
+    // One tile with more different colors than one call of the color management gets, with uncovered pixels between them
     RasterTestTree large;
     large.size = QSize(256, 40);
     std::vector<Node> columns;
@@ -269,7 +269,9 @@ void CompositorTest::colorSpaceOfGroupIsConverted()
         columns.push_back(Node::fill(QRectF(0, i, 256, 1), RasterSourceColor::cmyk(0.1, i / 40.0, 0.7, 0.0), Mode::Multiply, i % 5 == 0 ? 0.0 : 0.5));
     }
     large.children = { Node::fill(QRectF(0, 0, 100, 40), blue()), Node::group(true, false, columns).withSpace(RasterColorSpace::Model::CMYK).withAlpha(0.7) };
-    const QString failure = large.check(large.createSettings(), TOLERANCE);
+    Settings settings = large.createSettings();
+    settings.tileSize = 256;
+    const QString failure = large.check(settings, TOLERANCE);
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
 }
 
