@@ -904,7 +904,7 @@ void RasterCoverageTest::crowdedCellByLines()
 
     // The number of the lines is the largest power of two up to 32, so that all of them have at most 32768 edges, that is 32 for 1024 edges and 16 for
     // 1026. The upper sides of two rectangles are at 0.27 and 0.30 of a pixel: the covered lines are those at (k + 0.5) / 32 or (k + 0.5) / 16 under them.
-    // Up to 2048 edges and 147456 + 4 n crossings a cell is exact.
+    // Up to 2048 edges and 147456 + 4 n crossings a cell is exact. Over 32768 edges there is still one line, in the middle of the pixel.
     struct Data
     {
         int pointCount = 0;
@@ -913,7 +913,8 @@ void RasterCoverageTest::crowdedCellByLines()
         double secondCoverage = 0.0;
     };
     for (const auto& [pointCount, bottomRange, firstCoverage, secondCoverage] : { Data{ 1020, 1.0, 23.0 / 32.0, 22.0 / 32.0 }, Data{ 1022, 1.0, 12.0 / 16.0, 11.0 / 16.0 },
-                                                                                  Data{ 2044, 0.05, 0.73, 0.7 }, Data{ 2046, 0.05, 6.0 / 8.0, 6.0 / 8.0 } })
+                                                                                  Data{ 2044, 0.05, 0.73, 0.7 }, Data{ 2046, 0.05, 6.0 / 8.0, 6.0 / 8.0 },
+                                                                                  Data{ 34000, 1.0, 1.0, 1.0 } })
     {
         std::uniform_real_distribution<double> position(0.0, 1.0);
         Polygon scribble;
@@ -930,6 +931,39 @@ void RasterCoverageTest::crowdedCellByLines()
         QVERIFY2(std::abs(crowdedImage.get(112, 20) - secondCoverage) < Helper::ROUNDING, qPrintable(QString("%1: %2").arg(pointCount).arg(crowdedImage.get(112, 20))));
         QCOMPARE(crowdedImage.get(102, 25), 1.0f);
         QCOMPARE(crowdedImage.get(107, 25), 0.0f);
+    }
+
+    // Vertices exactly at the lines, which are at odd multiples of 1/32: one edge ends there and another one begins, together they are one side
+    std::uniform_real_distribution<double> position(2.0, 82.0);
+    Polygon scribble;
+    for (int i = 0; i < 1500; ++i)
+    {
+        scribble.emplace_back(position(generator), i % 2 == 0 ? -2.0 : 66.0);
+    }
+    Polygon divided = { QPointF(100.0, 20.0), QPointF(105.0, 20.0), QPointF(105.0, 30.0), QPointF(100.0, 30.0) };
+    for (int i = 32; i >= 0; --i)
+    {
+        divided.emplace_back(100.0, 25.0 + i / 32.0);
+    }
+    // A hole by the even-odd rule, and a line there and back, which has no area on its side
+    const Polygon inner = Helper::createRectangle(101.0, 22.0, 104.0, 29.0);
+    const Polygon sliver = { QPointF(107.5, 22.0), QPointF(107.5, 29.0), QPointF(107.5, 24.5) };
+    for (const Qt::FillRule fillRule : { Qt::WindingFill, Qt::OddEvenFill })
+    {
+        const PDFRasterShape dividedShape = PDFRasterShape::createFill(Helper::createGeometry({ scribble, divided, inner, sliver }, fillRule), QTransform(), page, false);
+        QVERIFY(!dividedShape.isNormalized());
+        const RasterCoverageImage dividedImage = Helper::render(dividedShape, page);
+        for (int y = 24; y < 27; ++y)
+        {
+            QCOMPARE(dividedImage.get(97, y), 0.0f);
+            QCOMPARE(dividedImage.get(100, y), 1.0f);
+            QCOMPARE(dividedImage.get(102, y), fillRule == Qt::WindingFill ? 1.0f : 0.0f);
+            QCOMPARE(dividedImage.get(104, y), 1.0f);
+            for (int x = 105; x < 128; ++x)
+            {
+                QCOMPARE(dividedImage.get(x, y), 0.0f);
+            }
+        }
     }
 }
 
@@ -1286,6 +1320,18 @@ void RasterCoverageTest::thinAreas()
         const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry({ thick, crossing }), matrix, PAGE, true);
         QVERIFY(std::abs(Helper::getSum(Helper::render(shape, PAGE)) - 50.4) < 1e-3);
     }
+
+    // The other subpath, which is not a rectangle, has to be at the place of the matrix too: the line without an area is far from it, 10 x 0.25
+    const Polygon triangle = { QPointF(1.0, 1.0), QPointF(9.0, 2.0), QPointF(3.0, 8.0) };
+    const Polygon farLine = { QPointF(1.0, 14.0), QPointF(11.0, 14.0) };
+    const RasterCoverageImage movedImage = Helper::render(PDFRasterShape::createFill(Helper::createGeometry({ triangle, farLine }), QTransform::fromTranslate(3.25, 2.5), PAGE, true), PAGE);
+    Polygon movedTriangle = triangle;
+    for (QPointF& point : movedTriangle)
+    {
+        point += QPointF(3.25, 2.5);
+    }
+    const Polygon movedLine = Helper::createRectangle(4.25, 16.5 - 0.125, 14.25, 16.5 + 0.125);
+    QVERIFY(Helper::getError(movedImage, Helper::getExactCoverage({ movedTriangle, movedLine }, Qt::WindingFill, PAGE)) < Helper::ROUNDING);
 
     // Lines without an area in two directions: more crossings than the limit of an outline. Each has the width 0.25 and nothing of them is lost, with
     // another subpath in the path and without it.
@@ -1775,8 +1821,8 @@ void RasterCoverageTest::countedWork()
     QCOMPARE(rectangle.getWork(), size_t(0));
     QCOMPARE(rectangle.getDrawnEdgeCount(), size_t(0));
 
-    // A triangle by the numbers of PDFRasterResolver::getWork: 3 edges, 2 bands with 2 edges each, 3 edges of the result. Drawn, each edge has 2 units.
-    const PDFRasterShape triangle = PDFRasterShape::createFill(Helper::createGeometry({ { QPointF(5.0, 5.0), QPointF(50.0, 20.0), QPointF(20.0, 60.0) } }), QTransform(), page, true);
+    // A triangle over several cells, which has no use for them, by the numbers of PDFRasterResolver::getWork: 3 edges, 2 bands with 2 edges each, 3 edges of the result. Drawn, each edge has 2 units.
+    const PDFRasterShape triangle = PDFRasterShape::createFill(Helper::createGeometry({ { QPointF(5.0, 5.0), QPointF(180.0, 20.0), QPointF(20.0, 160.0) } }), QTransform(), page, true);
     QCOMPARE(triangle.getWork(), size_t(6 * 3 + 2 * 3 + 6 * 3));
     QCOMPARE(triangle.getDrawnEdgeCount(), size_t(3));
     QCOMPARE(getDrawingWork(triangle, workspace), quint64(2 * 3));
@@ -1796,7 +1842,7 @@ void RasterCoverageTest::countedWork()
         point = QPointF(3.0 * point.x(), 2.0 * point.y());
     }
     PDFRasterOutlineCache cache;
-    const PDFRasterShape glyphShape = PDFRasterShape::createFill(Helper::createGeometry({ glyph }), QTransform(), QRect(0, 0, 400, 400), false, &cache);
+    const PDFRasterShape glyphShape = PDFRasterShape::createFill(Helper::createGeometry({ glyph }), QTransform::fromTranslate(256.0, 128.0), QRect(0, 0, 700, 400), false, &cache);
     QVERIFY(!glyphShape.isNormalized());
     QCOMPARE(glyphShape.getDrawnEdgeCount(), 6 * glyphShape.getEdgeCount());
 
@@ -1813,6 +1859,21 @@ void RasterCoverageTest::countedWork()
         Helper::render([&shape](const PDFRasterPlane& plane, PDFRasterShape::Workspace& usedWorkspace) { return shape.getCoverage(plane, usedWorkspace); }, page, workspace);
         QCOMPARE(getDrawingWork(shape, workspace), 2 * work);
         previousWork = work;
+
+        // A cell has the same work for any columns; its sampled lines are those of the drawn rows
+        if (count == 2500)
+        {
+            std::array<quint64, 3> works = { };
+            const std::array<QRect, 3> areas = { QRect(0, 0, 128, 64), QRect(20, 0, 10, 64), QRect(0, 10, 128, 20) };
+            for (size_t i = 0; i < areas.size(); ++i)
+            {
+                Helper::render([&shape](const PDFRasterPlane& plane, PDFRasterShape::Workspace& usedWorkspace) { return shape.getCoverage(plane, usedWorkspace); }, areas[i], workspace);
+                works[i] = workspace.takeWork();
+            }
+            QCOMPARE(works[1], works[0]);
+            // 8 lines for 2500 edges in the rows of the shape, which are not drawn
+            QCOMPARE(works[0] - works[2], quint64(shape.getEdgeCount() * 8 * (shape.getBounds().height() - 20)));
+        }
     }
     // A crowded cell needs much more than its edges, but not more than the limits: 26384 crossings, twice as many edges of the result,
     // the steps and 64 rows by the lines through 32768 edges, all of them under 5 * 10^6

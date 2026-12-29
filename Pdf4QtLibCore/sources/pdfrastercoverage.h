@@ -230,6 +230,9 @@ public:
     /// \returns false, if they are not simple, or behind the limit of the work: the coverage of the shape has to be multiplied by that of the clip
     bool intersect(PDFRasterShape* shape, int clip) const;
 
+    /// Rest of MAXIMUM_WORK. It is not positive, if the intersections have ended.
+    qint64 getRemainingWork() const { return m_remainingWork; }
+
 private:
     struct Node
     {
