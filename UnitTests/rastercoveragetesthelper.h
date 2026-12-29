@@ -171,7 +171,19 @@ public:
             int winding = 0;
             size_t area = 0;
 
-            double getX(double y) const { return top.x() + (bottom.x() - top.x()) * (y - top.y()) / (bottom.y() - top.y()); }
+            /// Both are computed from the nearer end, so an end at 1e100 has no influence on the rounding
+            double getX(double y) const
+            {
+                const bool isTopNear = y - top.y() < bottom.y() - y;
+                const QPointF& end = isTopNear ? top : bottom;
+                return end.x() + (bottom.x() - top.x()) * ((y - end.y()) / (bottom.y() - top.y()));
+            }
+
+            double getY(double x) const
+            {
+                const QPointF& end = std::abs(x - top.x()) < std::abs(bottom.x() - x) ? top : bottom;
+                return end.y() + (bottom.y() - top.y()) * ((x - end.x()) / (bottom.x() - top.x()));
+            }
         };
 
         std::vector<Edge> edges;
@@ -200,7 +212,7 @@ public:
             {
                 if (first.top.x() != first.bottom.x())
                 {
-                    stops.push_back(first.top.y() + (x - first.top.x()) * (first.bottom.y() - first.top.y()) / (first.bottom.x() - first.top.x()));
+                    stops.push_back(first.getY(x));
                 }
             }
             for (size_t j = 0; j < i; ++j)
@@ -259,7 +271,7 @@ public:
                 {
                     continue;
                 }
-                const double left = crossings[j].first;
+                const double left = std::max(crossings[j].first, double(area.left()));
                 const double right = crossings[j + 1].first;
                 for (int column = std::max(int(std::floor(left)) - area.left(), 0); column < area.width() && area.left() + column < right; ++column)
                 {

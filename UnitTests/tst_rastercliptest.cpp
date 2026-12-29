@@ -53,6 +53,8 @@ private slots:
     void limitOfWork();
     void cutByRectangle_data();
     void cutByRectangle();
+    void cutByPage_data();
+    void cutByPage();
     void clipsByCells_data();
     void clipsByCells();
     void nearClips_data();
@@ -730,6 +732,71 @@ void RasterClipTest::cutByRectangle()
     }
     QVERIFY(visibleCounts[0] > count / 2);
     QVERIFY(visibleCounts[1] > count / 4);
+}
+
+void RasterClipTest::cutByPage_data()
+{
+    QTest::addColumn<QPoint>("corner");
+
+    // The smallest numbers are around zero, the sides at other places have neighbors at the distance of an ulp
+    QTest::newRow("left and top at zero") << QPoint(0, 0);
+    QTest::newRow("right and bottom at zero") << QPoint(-20, -20);
+    QTest::newRow("far") << QPoint(100, 40);
+}
+
+void RasterClipTest::cutByPage()
+{
+    QFETCH(QPoint, corner);
+
+    // An outline, which goes far out of the page, is cut by it first. Points on the sides, next to them (the difference of two such numbers can be the
+    // smallest number, whose half is zero), and far out of the page up to 1e100
+    std::mt19937 generator(Helper::getSeed(45));
+    const QRect page(corner, QSize(20, 20));
+    constexpr double SMALLEST = std::numeric_limits<double>::denorm_min();
+    auto createValue = [&generator](int first)
+    {
+        const double side = first + (generator() % 2 == 0 ? 0.0 : 20.0);
+        const double sign = generator() % 2 == 0 ? -1.0 : 1.0;
+        switch (generator() % 8)
+        {
+            case 0:
+                return side;
+            case 1:
+                return side + sign * SMALLEST * double(1 + generator() % 4);
+            case 2:
+                return Helper::moveByUlps(side, 4, generator);
+            case 3:
+                return side + sign * std::ldexp(1.0, -int(generator() % 1074));
+            case 4:
+                return side + sign * 300.0;
+            case 5:
+                return sign * (generator() % 4 == 0 ? 1e100 : 1e5);
+            default:
+                return first + 20.0 * double(generator() % 1000) / 999.0;
+        }
+    };
+    const int count = Helper::getRunCount(4000);
+    int visibleCount = 0;
+    for (int i = 0; i < count; ++i)
+    {
+        Helper::Area area;
+        area.fillRule = i % 2 == 0 ? Qt::WindingFill : Qt::OddEvenFill;
+        // The first point is far, so the outline is always cut
+        Polygon polygon = { QPointF(createValue(corner.x()), corner.y() + (generator() % 2 == 0 ? -1000.0 : 1000.0)) };
+        for (unsigned j = 0; j < 2 + generator() % 6; ++j)
+        {
+            polygon.emplace_back(createValue(corner.x()), createValue(corner.y()));
+        }
+        area.polygons.push_back(polygon);
+
+        const std::vector<double> expected = Helper::getExactCoverage({ area }, page);
+        const PDFRasterClips clips({ PDFRasterClipNode(), createNode(0, area.polygons, area.fillRule) }, QTransform(), page);
+        const double error = getDifference(render(clips, 1, page), expected);
+        const bool isRight = error < ROUNDING;
+        QVERIFY2(isRight, isRight ? "" : qPrintable(QString("%1: %2, rule %3: %4").arg(i).arg(error).arg(int(area.fillRule)).arg(Helper::getText(area.polygons))));
+        visibleCount += std::any_of(expected.cbegin(), expected.cend(), [](double value) { return value > 0.0; }) ? 1 : 0;
+    }
+    QVERIFY(visibleCount > count / 2);
 }
 
 void RasterClipTest::clipsByCells_data()

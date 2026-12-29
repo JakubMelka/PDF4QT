@@ -1065,13 +1065,23 @@ public:
 
     using Edge = PDFRasterEdge;
 
-    /// Rectangle by its sides. QRectF has a width: its right side would be another number than the side, from which it was created.
+    /// Rectangle by its sides. QRectF has a width: its right side would be another number than the side, from which it was created, and even zero with a
+    /// very large left side.
     struct Box
     {
         double left = 0.0;
         double top = 0.0;
         double right = 0.0;
         double bottom = 0.0;
+
+        /// Has it no common area with the page?
+        bool isOutside(const QRectF& page) const { return right <= page.left() || left >= page.right() || bottom <= page.top() || top >= page.bottom(); }
+
+        /// Is it in the page with its margin?
+        bool isNearPage(const QRectF& page) const
+        {
+            return left >= page.left() - CUT_MARGIN && top >= page.top() - CUT_MARGIN && right <= page.right() + CUT_MARGIN && bottom <= page.bottom() + CUT_MARGIN;
+        }
     };
 
     /// Shapes, which are out of the page by more pixels, are cut by the page. The others are as they are: then the
@@ -1087,7 +1097,7 @@ public:
 
     /// Returns the box of all points in the device; nullopt, if a number is not finite: then nothing is painted (PDFDeviceGeometry::Range). It
     /// has to be asked first, a QPainterPath leaves out such points.
-    static std::optional<QRectF> getDeviceBox(const PDFRasterGeometry& geometry, const QTransform& toDevice);
+    static std::optional<Box> getDeviceBox(const PDFRasterGeometry& geometry, const QTransform& toDevice);
 
     /// Is any of the subpaths possibly thinner than the minimal width?
     static bool hasThinSubpath(const PDFRasterGeometry& geometry, const QTransform& toDevice);
@@ -1199,9 +1209,9 @@ PDFRasterShape PDFRasterShapeBuilder::createShape(PDFRasterPolygons&& polygons, 
 
     const auto [itLeft, itRight] = std::minmax_element(polygons.points.cbegin(), polygons.points.cend(), [](const QPointF& a, const QPointF& b) { return a.x() < b.x(); });
     const auto [itTop, itBottom] = std::minmax_element(polygons.points.cbegin(), polygons.points.cend(), [](const QPointF& a, const QPointF& b) { return a.y() < b.y(); });
-    const QRectF box(QPointF(itLeft->x(), itTop->y()), QPointF(itRight->x(), itBottom->y()));
+    const Box box{ itLeft->x(), itTop->y(), itRight->x(), itBottom->y() };
     const QRectF pageRect = getPageRect(page);
-    if (box.right() <= pageRect.left() || box.left() >= pageRect.right() || box.bottom() <= pageRect.top() || box.top() >= pageRect.bottom())
+    if (box.isOutside(pageRect))
     {
         return PDFRasterShape();
     }
@@ -1214,7 +1224,7 @@ PDFRasterShape PDFRasterShapeBuilder::createShape(PDFRasterPolygons&& polygons, 
         }
     }
 
-    if (!pageRect.adjusted(-CUT_MARGIN, -CUT_MARGIN, CUT_MARGIN, CUT_MARGIN).contains(box))
+    if (!box.isNearPage(pageRect))
     {
         polygons = cut(polygons, pageRect);
     }
@@ -1439,7 +1449,7 @@ bool PDFRasterShapeBuilder::hasThinSubpath(const PDFRasterGeometry& geometry, co
     return handler.isThin;
 }
 
-std::optional<QRectF> PDFRasterShapeBuilder::getDeviceBox(const PDFRasterGeometry& geometry, const QTransform& toDevice)
+std::optional<PDFRasterShapeBuilder::Box> PDFRasterShapeBuilder::getDeviceBox(const PDFRasterGeometry& geometry, const QTransform& toDevice)
 {
     if (geometry.points.empty())
     {
@@ -1462,8 +1472,9 @@ std::optional<QRectF> PDFRasterShapeBuilder::getDeviceBox(const PDFRasterGeometr
         sum += 0.0 * mapped.x() + 0.0 * mapped.y();
     }
 
-    const QRectF box(QPointF(left + toDevice.dx(), top + toDevice.dy()), QPointF(right + toDevice.dx(), bottom + toDevice.dy()));
-    return sum == 0.0 && PDFDeviceGeometry::getRange(box) != PDFDeviceGeometry::Range::Invalid ? std::make_optional(box) : std::nullopt;
+    const Box box{ left + toDevice.dx(), top + toDevice.dy(), right + toDevice.dx(), bottom + toDevice.dy() };
+    const PDFDeviceGeometry::Range range = PDFDeviceGeometry::getRange(QRectF(QPointF(box.left, box.top), QPointF(box.right, box.bottom)));
+    return sum == 0.0 && range != PDFDeviceGeometry::Range::Invalid ? std::make_optional(box) : std::nullopt;
 }
 
 PDFRasterShape PDFRasterShapeBuilder::createFill(const PDFRasterGeometry& geometry, const QTransform& toDevice, const QRect& page, bool isShared, PDFRasterOutlineCache* cache)
@@ -1473,7 +1484,7 @@ PDFRasterShape PDFRasterShapeBuilder::createFill(const PDFRasterGeometry& geomet
         return PDFRasterShape();
     }
 
-    const std::optional<QRectF> deviceBox = getDeviceBox(geometry, toDevice);
+    const std::optional<Box> deviceBox = getDeviceBox(geometry, toDevice);
     if (!deviceBox)
     {
         return PDFRasterShape();
@@ -1486,15 +1497,14 @@ PDFRasterShape PDFRasterShapeBuilder::createFill(const PDFRasterGeometry& geomet
 
     const double x = toDevice.dx();
     const double y = toDevice.dy();
-    const QRectF& box = *deviceBox;
     const QRectF pageRect = getPageRect(page);
-    if (box.right() <= pageRect.left() || box.left() >= pageRect.right() || box.bottom() <= pageRect.top() || box.top() >= pageRect.bottom())
+    if (deviceBox->isOutside(pageRect))
     {
         return PDFRasterShape();
     }
 
     // The curves of a large shape are divided only in the page
-    const bool isLarge = !pageRect.adjusted(-CUT_MARGIN, -CUT_MARGIN, CUT_MARGIN, CUT_MARGIN).contains(box);
+    const bool isLarge = !deviceBox->isNearPage(pageRect);
     auto createPolygons = [&](double flattenedX, double flattenedY)
     {
         PDFRasterPolygons polygons;
@@ -1684,7 +1694,8 @@ PDFRasterPolygons PDFRasterShapeBuilder::cut(const PDFRasterPolygons& polygons, 
             cutPoints.clear();
             for (size_t i = 0; i < points.size(); ++i)
             {
-                // The new point is computed always from the same end of the line, so a line in two polygons is cut at the same place
+                // The new point does not depend on the direction of the line, so a line in two polygons is cut at the same place. It is computed from
+                // the end, which is nearer to the side: from a very far one, the rounding would be larger than the page.
                 const QPointF& previous = points[i > 0 ? i - 1 : points.size() - 1];
                 const QPointF& current = points[i];
                 const double previousValue = side.sign * (side.isVertical ? previous.y() : previous.x());
@@ -1693,13 +1704,13 @@ PDFRasterPolygons PDFRasterShapeBuilder::cut(const PDFRasterPolygons& polygons, 
                 const bool isCurrentInside = currentValue <= side.limit;
                 if (isPreviousInside != isCurrentInside)
                 {
-                    const QPointF& inside = isPreviousInside ? previous : current;
-                    const QPointF& outside = isPreviousInside ? current : previous;
-                    const double insideValue = isPreviousInside ? previousValue : currentValue;
-                    const double outsideValue = isPreviousInside ? currentValue : previousValue;
-                    // The halves do not overflow
-                    const double ratio = (side.limit * 0.5 - insideValue * 0.5) / (outsideValue * 0.5 - insideValue * 0.5);
-                    QPointF point = inside * (1.0 - ratio) + outside * ratio;
+                    // The halves do not overflow, but those of the smallest numbers are zero: any point of such a line is on the side then
+                    const double previousDistance = std::abs(side.limit * 0.5 - previousValue * 0.5);
+                    const double currentDistance = std::abs(side.limit * 0.5 - currentValue * 0.5);
+                    const bool isPreviousNear = previousDistance != currentDistance ? previousDistance < currentDistance : isPreviousInside;
+                    const double distance = previousDistance + currentDistance;
+                    const double ratio = distance > 0.0 ? std::min(previousDistance, currentDistance) / distance : 0.0;
+                    QPointF point = (isPreviousNear ? previous : current) * (1.0 - ratio) + (isPreviousNear ? current : previous) * ratio;
                     (side.isVertical ? point.ry() : point.rx()) = side.sign * side.limit;
                     cutPoints.push_back(point);
                 }
