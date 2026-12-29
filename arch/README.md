@@ -9,7 +9,7 @@ High-level documentation: the modules, the main flows of data and threads, and w
 | [tests.md](tests.md) | One row per test executable, facts needed to run them |
 | [layering.md](layering.md) | Modules, data and threads, the new application, the MCP library |
 | [document-model.md](document-model.md) | Immutable objects and documents, modifications, writing, errors |
-| [rendering.md](rendering.md) | The content processor and its consumers, caches, the widget layer |
+| [rendering.md](rendering.md) | The content processor and its consumers, the tile renderer, caches, the widget layer |
 | [content-editing.md](content-editing.md) | Edit Content: content tree, session and commands, writer rules, GUI, MCP, appender |
 | [ocr.md](ocr.md) | OCR core, engine, text layer, models |
 | [scanner.md](scanner.md) | Scan to PDF: the library of the scanners, threads, why no system window can open |

@@ -73,6 +73,28 @@ The shape of the mask is a path clipping the pattern, up to `MAXIMUM_STENCIL_MAS
 
 Blend2D can clip only by a rectangle. Under a clip of another shape the paint engine draws the objects as if there was no clip, and then mixes the result with the saved previous pixels by the mask of the clip (`PDFBLClip` in [pdfblpainter.cpp](../Pdf4QtLibCore/sources/pdfblpainter.cpp)). The mixing is done when something is drawn under another clip or at the end, and only in the tiles touched by the objects. The context draws asynchronously and a flush costs 0.1 ms or more, therefore the objects under a mask are drawn by a second, synchronous context to the same buffer. The first one is flushed before that, only one of the two works at a time, and the mask and the saved pixels are never given to them. An image given to the context is held until the context releases it.
 
+## The tile renderer (in development)
+
+It will replace `PDFTransparencyRenderer`; the plan and the formulas are in [transparency-renderer-speed.md](../roadmap/transparency-renderer-speed.md). No tool uses it yet. Images, shadings, tiling patterns, soft masks and the overprint, which keeps a component of the backdrop, are left out with an error of the type `NotImplemented` (`PDFRasterDrawList::Feature`).
+
+A page goes through three immutable descriptions, so more threads can draw it at once:
+
+1. **Record:** `PDFRasterSceneRecorder` runs the content processor once and makes a `PDFRasterScene` ([pdfrasterscene.h](../Pdf4QtLibCore/sources/pdfrasterscene.h)): items, groups, clips and soft masks in the space of the page. It does not depend on the resolution, nothing is drawn. Equal soft masks, cells and glyphs are recorded once.
+2. **Prepare:** `PDFRasterDrawList` ([pdfrasterdrawlist.h](../Pdf4QtLibCore/sources/pdfrasterdrawlist.h)) is the scene for one matrix and one size: shapes in pixels, clips, colors converted to the blending space of their group, groups without those that have no effect, and the elements of each tile. It runs in one thread and always for the whole page, so its limits give the same picture for every division into tiles.
+3. **Draw:** one `PDFTileRenderer` for each thread draws the tiles from the beginning to the end and gives them to a `PDFRasterSink`. Its buffers have the size of a tile and nothing is allocated for an object. The loops over pixels are in `Pdf4QtGraphicsKernel` ([build](build.md#kernels-of-the-renderer)).
+
+The result has the same bits for every size and order of the tiles and for every drawn part. A new part of the renderer has to keep it: a value may depend only on the pixel, never on the tile.
+
+**Coverage** (`PDFRasterShape`, [pdfrastercoverage.h](../Pdf4QtLibCore/sources/pdfrastercoverage.h)) is the exact area of the shape in the pixel, not a number of samples. The outline is normalized before it by `PDFRasterResolver` ([pdfrasterresolver.h](../Pdf4QtLibCore/sources/pdfrasterresolver.h)), so overlapping parts and common edges are not counted twice. Outlines with many edges or crossings are normalized by cells of the page, when they are drawn.
+
+**Clips** (`PDFRasterClips`): nested clips are intersected as shapes by the same resolver, what is too complicated is a mask whose coverage is multiplied. The renderer has its own intersection, because the integer grid of Clipper2 moves the edges and its version 2.0.1 could loop forever on thin shapes (the patch in [vcpkg/overlays/general/clipper2](../vcpkg/overlays/general/clipper2)); the redaction and Blend2D use Clipper2. The proofs of the end and of the error are in the header of the resolver. The budgets (`PDFRasterClipLimits`) are counted in work and bytes, never in time.
+
+What a caller and a new source of colors have to do:
+
+- Errors are at two places, `PDFRasterDrawList::getErrors` (the preparation) and `PDFTileRenderer::getErrors` (the drawing). Read both, and the errors of the recorder.
+- A clip is prepared by the first question for it. A source (`PDFRasterSource`) or a soft mask (`PDFRasterMask`), which draws under clips, asks `PDFRasterClips::getBounds` for each of them while it is created by the `PDFRasterSourceFactory`; after `endPreparation` it is too late, and no thread gets the clips before it.
+- Working memory of a tile comes from `PDFTileRenderer::getMemory` and its size is told before by `getMemorySize(tileSize)`.
+
 ## Caches
 
 Data derived from a document are neither held by `PDFDocument` nor global: they are separate objects created where the pages are processed and passed to the processors - `PDFFontCache` and `PDFICCProfileCache` (decoded ICC profiles; also passed to the creation of color spaces and patterns, may be `nullptr`). Each belongs to one version of the document: call `setDocument` for each new version.
