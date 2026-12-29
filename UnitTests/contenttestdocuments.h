@@ -2281,14 +2281,14 @@ public:
     }
 };
 
-/// A session over a copy of a document of a test (no color management): the part the fixtures of
+/// A session over a copy of a document of a test (no color management, unless one is given): the part the fixtures of
 /// the core programs share. A program derives its fixture from it and adds its own accessors.
 class ContentSessionFixture
 {
 public:
-    explicit ContentSessionFixture(const pdf::PDFDocument& document) :
+    explicit ContentSessionFixture(const pdf::PDFDocument& document, pdf::PDFCMSPointer cms = pdf::PDFCMSPointer()) :
         m_document(new pdf::PDFDocument(document)),
-        m_session(new pdf::PDFContentEditSession(m_document, pdf::PDFCMSPointer(), nullptr))
+        m_session(new pdf::PDFContentEditSession(m_document, std::move(cms), nullptr))
     {
 
     }
