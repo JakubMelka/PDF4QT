@@ -863,6 +863,9 @@ private slots:
     void limitBoundaries();
     void inheritedColors_data();
     void inheritedColors();
+    void repeatedSoftMask_data();
+    void repeatedSoftMask();
+    void repeatedInvalidSoftMask();
     void inheritedColorsOfNestedMasks();
     void fillAndStrokeByPatterns();
     void inlineImages_data();
@@ -3557,6 +3560,65 @@ void RasterSceneTest::inheritedColors()
     QVERIFY2(recorded.errors.isEmpty(), qPrintable(recorded.errors.join("; ")));
     QCOMPARE(recorded.getItem(0, 2).state.softMask, recorded.getItem(0, 0).state.softMask);
     QCOMPARE(recorded.getItem(0, 1).state.softMask == recorded.getItem(0, 0).state.softMask, isShared);
+}
+
+void RasterSceneTest::repeatedSoftMask_data()
+{
+    QTest::addColumn<QByteArray>("mask");
+    QTest::addColumn<QByteArray>("content");
+    QTest::addColumn<QByteArrayList>("colors");     // Of the mask of each painted rectangle
+    QTest::addColumn<int>("maskCount");
+
+    const QByteArray fill = "0 0 9 9 re f";
+    QTest::newRow("fill color") << fill << QByteArray("0.2 g /MASK gs RECT 0.8 g /MASK gs RECT") << QByteArrayList{ "0.2", "0.8" } << 2;
+    QTest::newRow("stroke color") << QByteArray("0 0 9 9 re S") << QByteArray("0.2 G /MASK gs RECT 0.8 G /MASK gs RECT") << QByteArrayList{ "0.2", "0.8" } << 2;
+    QTest::newRow("first color again") << fill << QByteArray("0.2 g /MASK gs RECT 0.8 g /MASK gs RECT 0.2 g /MASK gs RECT") << QByteArrayList{ "0.2", "0.8", "0.2" } << 2;
+    QTest::newRow("own color") << QByteArray("0.6 g 0 0 9 9 re f") << QByteArray("0.2 g /MASK gs RECT 0.8 g /MASK gs RECT") << QByteArrayList{ "0.6", "0.6" } << 1;
+    QTest::newRow("line width") << QByteArray("0.6 G 0 0 9 9 re S") << QByteArray("2 w /MASK gs RECT 3 w /MASK gs RECT") << QByteArrayList{ "0.6", "0.6" } << 2;
+    QTest::newRow("matrix") << QByteArray("0.6 g 0 0 9 9 re f") << QByteArray("/MASK gs RECT 2 0 0 2 0 0 cm /MASK gs RECT") << QByteArrayList{ "0.6", "0.6" } << 2;
+    QTest::newRow("color without gs") << fill << QByteArray("0.2 g /MASK gs RECT 0.8 g RECT") << QByteArrayList{ "0.2", "0.2" } << 1;
+    QTest::newRow("another gs") << fill << QByteArray("0.2 g /MASK gs RECT 0.8 g /WIDTH gs RECT") << QByteArrayList{ "0.2", "0.2" } << 1;
+    QTest::newRow("restored state") << fill << QByteArray("0.2 g /MASK gs q 0.8 g /MASK gs RECT Q RECT /MASK gs RECT") << QByteArrayList{ "0.8", "0.2", "0.2" } << 2;
+    QTest::newRow("in a form") << fill << QByteArray("0.2 g /MASK gs RECT 0.8 g /FORM Do RECT") << QByteArrayList{ "0.2", "0.8", "0.2" } << 2;
+    QTest::newRow("repeated") << fill << QByteArray("0.2 g " + QByteArray("/MASK gs ").repeated(1000) + "RECT") << QByteArrayList{ "0.2" } << 1;
+    QTest::newRow("repeated in q and Q") << fill << QByteArray("0.2 g " + QByteArray("q /MASK gs Q ").repeated(1000) + "/MASK gs RECT") << QByteArrayList{ "0.2" } << 1;
+}
+
+void RasterSceneTest::repeatedSoftMask()
+{
+    // 11.6.5.1, 11.6.6: each gs sets the mask again with the state of this moment, also when it is the same mask with the same matrix
+    QFETCH(QByteArray, mask);
+    QFETCH(QByteArray, content);
+    QFETCH(QByteArrayList, colors);
+    QFETCH(int, maskCount);
+
+    RasterTestPage page;
+    const QByteArray maskState = page.addMaskState(page.createSoftMask("Alpha", page.addGroup(mask, true, false)));
+    const QByteArray rectangle = "0 0 9 9 re f ";
+    content.replace("/FORM", page.addForm(maskState + " gs " + rectangle)).replace("/MASK", maskState).replace("RECT", rectangle).replace("/WIDTH", page.addState("/LW 1"));
+    page.add(content);
+    const PDFDocument document = page.build();
+    const RecordedScene recorded = RecordedScene::record(document);
+    QVERIFY2(recorded.errors.isEmpty(), qPrintable(recorded.errors.join("; ")));
+    const PDFRasterScene& scene = *recorded.scene;
+    QCOMPARE(scene.groups.front().items.size(), size_t(colors.size()));
+    QCOMPARE(scene.softMasks.size(), size_t(maskCount));
+    for (size_t i = 0; i < size_t(colors.size()); ++i)
+    {
+        const PDFRasterItem& item = recorded.getItem(size_t(scene.softMasks.at(size_t(recorded.getItem(0, i).state.softMask)).group), 0);
+        QCOMPARE(describe(item.fill.type == PDFRasterPaint::Type::Color ? item.fill : item.strokePaint), "Gray " + QString::fromLatin1(colors[qsizetype(i)]));
+    }
+}
+
+void RasterSceneTest::repeatedInvalidSoftMask()
+{
+    // A mask without a group is reported once for the page, however many times it is set
+    RasterTestPage page;
+    page.add((page.addState("/SMask << /S /Alpha /G 5 >>") + " gs ").repeated(100) + "0 0 9 9 re f");
+    const PDFDocument document = page.build();
+    const RecordedScene recorded = RecordedScene::record(document);
+    QCOMPARE(recorded.errors, QStringList("Invalid soft mask."));
+    QCOMPARE(recorded.getItem(0, 0).state.softMask, -1);
 }
 
 void RasterSceneTest::inheritedColorsOfNestedMasks()

@@ -39,6 +39,7 @@
 #include <QtTest>
 
 #include "contenttestdocuments.h"
+#include "rastertestpages.h"
 
 #include "pdfcatalog.h"
 #include "pdfcms.h"
@@ -54,7 +55,10 @@
 #include <QImage>
 #include <QPoint>
 
+#include <functional>
 #include <optional>
+#include <utility>
+#include <vector>
 
 using namespace pdf;
 using Documents = pdftest::ContentTestDocuments;
@@ -126,7 +130,8 @@ public:
 
     /// The first page composited by PDFTransparencyRenderer into 200 x 200 pixels: with \p usePaper onto the white
     /// paper (an opaque image), else the page group itself (its color and its alpha, 11.4.7)
-    static QImage render(const PDFDocument& document, bool usePaper = true)
+    /// \param[out] errors The rendering errors (can be nullptr)
+    static QImage render(const PDFDocument& document, bool usePaper = true, QStringList* errors = nullptr)
     {
         const PDFPage* page = document.getCatalog()->getPage(0);
 
@@ -143,7 +148,13 @@ public:
         const QTransform pagePointToDevicePoint = PDFRenderer::createPagePointToDevicePointMatrix(page, QRect(QPoint(0, 0), imageSize));
         PDFTransparencyRenderer renderer(page, &document, &fontCache, &iccProfileCache, &cms, &activity, &inkMapper, settings, pagePointToDevicePoint);
         renderer.beginPaint(imageSize);
-        renderer.processContents();
+        for (const PDFRenderError& error : renderer.processContents())
+        {
+            if (errors)
+            {
+                errors->append(error.message);
+            }
+        }
         renderer.endPaint();
         return renderer.toImage(false, usePaper, PDFRGB{ 1.0f, 1.0f, 1.0f });
     }
@@ -249,6 +260,12 @@ private slots:
     void luminosityMaskHalfGray();
     void luminosityMaskNonIsolatedBlend();
     void alphaMaskIgnoresBackdrop();
+
+    // The state inherited by the content of a soft mask (11.6.5.1, 11.6.6)
+    void repeatedSoftMask_data();
+    void repeatedSoftMask();
+    void repeatedSoftMaskOfColorSpaces();
+    void inheritedState();
 
     // FX29: the text knockout (9.3.8, 11.4.6)
     void textKnockout();
@@ -567,6 +584,157 @@ void TransparencyRendererTest::textKnockout()
         const double overlapGreen = isKnockout ? 0.5 : 0.25;
         QVERIFY2(Helper::isColor(single, 1, 0.5, 0.5), Helper::describe(single, 1, 0.5, 0.5, std::nullopt).constData());
         QVERIFY2(Helper::isColor(overlap, 1, overlapGreen, overlapGreen), Helper::describe(overlap, 1, overlapGreen, overlapGreen, std::nullopt).constData());
+    }
+}
+
+void TransparencyRendererTest::repeatedSoftMask_data()
+{
+    QTest::addColumn<QByteArray>("mask");           // The content of the group of the luminosity mask /MASK
+    QTest::addColumn<QByteArray>("content");        // LEFT and RIGHT paint a half of the page by red
+    QTest::addColumn<double>("left");               // The luminosity of the mask
+    QTest::addColumn<double>("right");
+    QTest::addColumn<int>("drawnMaskCount");
+
+    const QByteArray fill = "0 0 200 200 re f";
+    const QByteArray stroke = "200 w 100 0 m 100 200 l S";
+    QTest::newRow("fill color") << fill << QByteArray("0.2 g /MASK gs LEFT 0.8 g /MASK gs RIGHT") << 0.2 << 0.8 << 2;
+    QTest::newRow("stroke color") << stroke << QByteArray("0.2 G /MASK gs LEFT 0.8 G /MASK gs RIGHT") << 0.2 << 0.8 << 2;
+    QTest::newRow("color space") << fill << QByteArray("0.2 g /MASK gs LEFT 0.8 0.8 0.8 rg /MASK gs RIGHT") << 0.2 << 0.8 << 2;
+    QTest::newRow("the same color") << fill << QByteArray("0.2 g /MASK gs LEFT 0.2 g /MASK gs RIGHT") << 0.2 << 0.2 << 1;
+    // What the mask does not use does not matter
+    QTest::newRow("own color") << QByteArray("0.6 g " + fill) << QByteArray("0.2 g 0.2 G /MASK gs LEFT 0.8 g 0.8 G /MASK gs RIGHT") << 0.6 << 0.6 << 1;
+    QTest::newRow("parameters of the transparency") << fill << QByteArray("0.2 g /ALPHA gs /MASK gs /OPAQUE gs LEFT 0.2 g /MASK gs RIGHT") << 0.2 << 0.2 << 1;
+    QTest::newRow("color inherited by a stencil mask") << QByteArray("200 0 0 200 0 0 cm BI /IM true /W 1 /H 1 /BPC 1 ID " + QByteArray(1, '\0') + " EI") << QByteArray("0.2 g /MASK gs LEFT 0.8 g /MASK gs RIGHT") << 0.2 << 0.8 << 2;
+    // 8.6.6.4: nothing is painted by /None
+    QTest::newRow("color space /None") << fill << QByteArray("/NONE cs 1 scn /MASK gs LEFT 0.8 g /MASK gs RIGHT") << 0.0 << 0.8 << 2;
+    QTest::newRow("stencil mask and /None") << QByteArray("200 0 0 200 0 0 cm BI /IM true /W 1 /H 1 /BPC 1 ID " + QByteArray(1, '\0') + " EI") << QByteArray("/NONE cs 1 scn /MASK gs LEFT 0.8 g /MASK gs RIGHT") << 0.0 << 0.8 << 2;
+    QTest::newRow("pattern") << fill << QByteArray("/Pattern cs /WHITE scn /MASK gs LEFT 0.8 g /MASK gs RIGHT") << 1.0 << 0.8 << 2;
+    QTest::newRow("stroking pattern") << stroke << QByteArray("/Pattern CS /WHITE SCN /MASK gs LEFT 0.8 G /MASK gs RIGHT") << 1.0 << 0.8 << 2;
+    QTest::newRow("line width") << QByteArray("1 G 0 100 m 200 100 l S") << QByteArray("10 w /MASK gs LEFT 190 w /MASK gs RIGHT") << 0.0 << 1.0 << 2;
+    QTest::newRow("matrix") << QByteArray("1 g 0 0 200 100 re f") << QByteArray("/MASK gs LEFT q 1 0 0 1 0 100 cm /MASK gs 1 0 0 1 0 -100 cm RIGHT Q") << 0.0 << 1.0 << 2;
+    // The mask inside of the mask inherits the color of the page through it
+    QTest::newRow("color of a mask inside") << QByteArray("/INNER gs 1 g " + fill) << QByteArray("0.2 g /MASK gs LEFT 0.8 g /MASK gs RIGHT") << 0.2 << 0.8 << 2;
+    QTest::newRow("own color for a mask inside") << QByteArray("0.6 g 0.6 G /INNER gs 1 g " + fill) << QByteArray("0.2 g /MASK gs LEFT 0.8 g /MASK gs RIGHT") << 0.6 << 0.6 << 1;
+    // The mask is saved and restored with the graphic state
+    QTest::newRow("restored mask") << fill << QByteArray("0.2 g /MASK gs q 0.8 g /MASK gs RIGHT Q LEFT") << 0.2 << 0.8 << 2;
+    QTest::newRow("restored mask again") << fill << QByteArray("0.2 g /MASK gs q 0.8 g /MASK gs RIGHT Q /MASK gs LEFT") << 0.2 << 0.8 << 2;
+    QTest::newRow("in a form") << fill << QByteArray("0.2 g /MASK gs LEFT 0.8 g /FORM Do") << 0.2 << 0.8 << 2;
+    QTest::newRow("in a form, the same state") << fill << QByteArray("0.2 g /MASK gs LEFT 0.2 g /FORM Do") << 0.2 << 0.2 << 1;
+    QTest::newRow("no mask between") << fill << QByteArray("0.2 g /MASK gs LEFT /NOMASK gs 0.2 g /MASK gs RIGHT") << 0.2 << 0.2 << 1;
+    QTest::newRow("no mask") << fill << QByteArray("0.2 g /MASK gs LEFT /NOMASK gs RIGHT") << 0.2 << 1.0 << 1;
+    // The clip of the moment of gs does not belong to the mask
+    QTest::newRow("clip") << QByteArray("/Pattern cs /WHITE scn " + fill) << QByteArray("q 0 0 10 10 re W n /MASK gs Q /MASK gs LEFT RIGHT") << 1.0 << 1.0 << 1;
+    QTest::newRow("singular matrix") << QByteArray("1 g " + fill) << QByteArray("q 1 1 1 1 0 0 cm /MASK gs Q /MASK gs LEFT RIGHT") << 1.0 << 1.0 << 1;
+    // Pages set the same mask again and again
+    QTest::newRow("repeated") << fill << QByteArray("0.2 g " + QByteArray("/MASK gs ").repeated(1000) + "LEFT RIGHT") << 0.2 << 0.2 << 1;
+    QTest::newRow("repeated after a color") << fill << QByteArray(QByteArray("0.2 g /MASK gs 1 0 0 rg ").repeated(1000) + "LEFT RIGHT") << 0.2 << 0.2 << 1;
+    QTest::newRow("repeated in q and Q") << fill << QByteArray("0.2 g " + QByteArray("q /MASK gs Q ").repeated(1000) + "/MASK gs LEFT RIGHT") << 0.2 << 0.2 << 1;
+}
+
+void TransparencyRendererTest::repeatedSoftMask()
+{
+    // 11.6.5.1, 11.6.6: the content of the group of a soft mask inherits the graphic state of the moment, when gs has set the mask. The page
+    // is painted by red through the mask of the luminosity m over the white paper: (1, 1 - m, 1 - m).
+    QFETCH(QByteArray, mask);
+    QFETCH(QByteArray, content);
+    QFETCH(double, left);
+    QFETCH(double, right);
+    QFETCH(int, drawnMaskCount);
+
+    pdftest::RasterTestPage page;
+    page.setGroup("/CS /DeviceRGB");
+    mask.replace("/INNER", page.addMaskState(page.createSoftMask("Luminosity", page.addGroup("0 0 200 200 re f", true, false, "/DeviceRGB"))));
+    const QByteArray white = page.addTilingPattern("1 g 0 0 20 20 re f", QRectF(0, 0, 20, 20), 20, 20);
+    mask.replace("/WHITE", white);
+
+    // The wrong /BC is an error each time, when the mask is drawn. The black backdrop is used in its place.
+    const QByteArray maskState = page.addMaskState(page.createSoftMask("Luminosity", page.addGroup(mask, true, false, "/DeviceRGB"), "/BC [1]"));
+    const QByteArray paintRight = "1 0 0 rg 100 0 100 200 re f ";
+    content.replace("/FORM", page.addForm(maskState + " gs " + paintRight));
+    content.replace("/MASK", maskState).replace("LEFT", "1 0 0 rg 0 0 100 200 re f ").replace("RIGHT", paintRight).replace("/WHITE", white);
+    content.replace("/NOMASK", page.addState("/SMask /None")).replace("/ALPHA", page.addState("/ca 0.5 /CA 0.5 /BM /Multiply")).replace("/OPAQUE", page.addState("/ca 1 /CA 1 /BM /Normal"));
+    content.replace("/NONE", page.addColorSpace(pdftest::RasterTestPage::createSeparation("None", "/DeviceGray", { 1 }, { 0 })));
+    page.add(content);
+
+    QStringList errors;
+    const QImage image = Helper::render(page.build(), true, &errors);
+    const QColor leftColor = Helper::at(image, 50, 150);
+    const QColor rightColor = Helper::at(image, 150, 150);
+    QVERIFY2(Helper::isColor(leftColor, 1, 1 - left, 1 - left), Helper::describe(leftColor, 1, 1 - left, 1 - left, std::nullopt).constData());
+    QVERIFY2(Helper::isColor(rightColor, 1, 1 - right, 1 - right), Helper::describe(rightColor, 1, 1 - right, 1 - right, std::nullopt).constData());
+    QCOMPARE(errors.count("Invalid backdrop color of soft mask - it has 1 components, the color space of the group has 3."), drawnMaskCount);
+}
+
+void TransparencyRendererTest::repeatedSoftMaskOfColorSpaces()
+{
+    // 8.6.5.6: /CS of the group of the mask is remapped by the resources of the mask; without them by those of the content, which sets it. So
+    // the page and the form with another /DefaultRGB have two masks.
+    for (const bool isOwnResources : { true, false })
+    {
+        pdftest::RasterTestPage page;
+        page.setGroup("/CS /DeviceRGB");
+        const QByteArray group = page.addStream(QByteArray("/Subtype /Form /BBox [0 0 200 200] /Group << /S /Transparency /I true /CS /DeviceRGB >>") + (isOwnResources ? " /Resources << >>" : ""), "1 g 0 0 200 200 re f");
+        const QByteArray state = page.addObject("<< /SMask << /S /Luminosity /G " + group + " /BC [1] >> >>");
+        const QByteArray form = page.addResource("XObject", page.addStream("/Subtype /Form /BBox [0 0 200 200] /Resources << /ExtGState << /M " + state +
+                                                                          " >> /ColorSpace << /DefaultRGB [/CalRGB << /WhitePoint [0.95 1 1.09] >>] >> >>", "/M gs 0 0 9 9 re f"));
+        page.add(page.addResource("ExtGState", state) + " gs 0 0 9 9 re f " + form + " Do");
+        QStringList errors;
+        Helper::render(page.build(), true, &errors);
+        QCOMPARE(errors.count("Invalid backdrop color of soft mask - it has 1 components, the color space of the group has 3."), isOwnResources ? 1 : 2);
+    }
+}
+
+void TransparencyRendererTest::inheritedState()
+{
+    // Each parameter, which has an effect on the content of a soft mask, makes another state (11.6.6). The parameters of the transparency
+    // begin with their initial values and the colors are compared apart.
+    using State = PDFPageContentProcessorState;
+    PDFDocumentBuilder builder;
+    const PDFObject fontObject = Helper::addSquareFont(&builder);
+    const PDFDocument document = builder.build();
+    const PDFFontPointer font = PDFFont::createFont(fontObject, "Font", &document);
+    const std::vector<std::pair<const char*, std::function<void(State&)>>> inherited = {
+        { "line width", [](State& state) { state.setLineWidth(2.0); } },
+        { "line cap", [](State& state) { state.setLineCapStyle(Qt::RoundCap); } },
+        { "line join", [](State& state) { state.setLineJoinStyle(Qt::RoundJoin); } },
+        { "miter limit", [](State& state) { state.setMitterLimit(2.0); } },
+        { "dash", [](State& state) { state.setLineDashPattern(PDFLineDashPattern({ 1.0, 2.0 }, 0.0)); } },
+        { "intent", [](State& state) { state.setRenderingIntent(RenderingIntent::Saturation); } },
+        { "black point compensation", [](State& state) { state.setBlackPointCompensationMode(BlackPointCompensationMode::ON); } },
+        { "alpha is shape", [](State& state) { state.setAlphaIsShape(true); } },
+        { "overprint", [](State& state) { state.setOverprintMode(PDFOverprintMode{ false, true, 1 }); } },
+        { "character spacing", [](State& state) { state.setTextCharacterSpacing(1.0); } },
+        { "word spacing", [](State& state) { state.setTextWordSpacing(1.0); } },
+        { "horizontal scaling", [](State& state) { state.setTextHorizontalScaling(50.0); } },
+        { "leading", [](State& state) { state.setTextLeading(1.0); } },
+        { "font", [&font](State& state) { state.setTextFont(font); } },
+        { "font size", [](State& state) { state.setTextFontSize(5.0); } },
+        { "text rendering mode", [](State& state) { state.setTextRenderingMode(TextRenderingMode::Stroke); } },
+        { "text rise", [](State& state) { state.setTextRise(1.0); } },
+        { "text knockout", [](State& state) { state.setTextKnockout(false); } }
+    };
+    const std::vector<std::pair<const char*, std::function<void(State&)>>> others = {
+        { "matrix", [](State& state) { state.setCurrentTransformationMatrix(QTransform(2, 0, 0, 2, 0, 0)); } },
+        { "fill color", [](State& state) { state.setFillColor(Qt::red, PDFColor(1.0f)); } },
+        { "stroke color", [](State& state) { state.setStrokeColor(Qt::red, PDFColor(1.0f)); } },
+        { "alpha", [](State& state) { state.setAlphaFilling(0.5); state.setAlphaStroking(0.5); } },
+        { "blend mode", [](State& state) { state.setBlendMode(BlendMode::Multiply); } },
+        { "clip", [](State& state) { state.setClippingArea(QRectF(0, 0, 1, 1)); } }
+    };
+
+    const State state;
+    QVERIFY(state.isSoftMaskContentStateEqual(State()));
+    for (const auto& [name, change] : inherited)
+    {
+        State changedState;
+        change(changedState);
+        QVERIFY2(!state.isSoftMaskContentStateEqual(changedState) && changedState.isSoftMaskContentStateEqual(State(changedState)), name);
+    }
+    for (const auto& [name, change] : others)
+    {
+        State changedState;
+        change(changedState);
+        QVERIFY2(state.isSoftMaskContentStateEqual(changedState), name);
     }
 }
 

@@ -3174,6 +3174,10 @@ void PDFPageContentProcessor::processApplyGraphicState(const PDFDictionary* grap
     m_graphicState.setAlphaIsShape(alphaIsShape);
     m_graphicState.setStrokeAdjustment(strokeAdjustment);
     m_graphicState.setSoftMask(softMask, softMaskMatrix);
+    if (softMaskObject.isDictionary())
+    {
+        m_graphicState.setSoftMaskEstablished();
+    }
     m_graphicState.setBlackPointCompensationMode(blackPointCompensationMode);
     m_graphicState.setBlackGenerationFunction(qMove(blackGenerationFunctionObject));
     m_graphicState.setUndercolorRemovalFunction(qMove(undercolorRemovalFunctionObject));
@@ -5388,6 +5392,17 @@ void PDFPageContentProcessorState::setStrokeAdjustment(bool strokeAdjustment)
 const PDFDictionary* PDFPageContentProcessorState::getSoftMask() const
 {
     return m_softMask;
+}
+
+bool PDFPageContentProcessorState::isSoftMaskContentStateEqual(const PDFPageContentProcessorState& other) const
+{
+    // PDFRasterSceneRecorderHelper::appendState has the same parameters
+    return m_lineWidth == other.m_lineWidth && m_lineCapStyle == other.m_lineCapStyle && m_lineJoinStyle == other.m_lineJoinStyle && m_mitterLimit == other.m_mitterLimit &&
+           m_lineDashPattern == other.m_lineDashPattern && m_renderingIntent == other.m_renderingIntent && m_blackPointCompensationMode == other.m_blackPointCompensationMode &&
+           m_alphaIsShape == other.m_alphaIsShape && m_overprintMode == other.m_overprintMode && m_textCharacterSpacing == other.m_textCharacterSpacing &&
+           m_textWordSpacing == other.m_textWordSpacing && m_textHorizontalScaling == other.m_textHorizontalScaling && m_textLeading == other.m_textLeading &&
+           m_textFont == other.m_textFont && m_textFontSize == other.m_textFontSize && m_textRenderingMode == other.m_textRenderingMode && m_textRise == other.m_textRise &&
+           m_textKnockout == other.m_textKnockout;
 }
 
 void PDFPageContentProcessorState::setSoftMask(const PDFDictionary* softMask)

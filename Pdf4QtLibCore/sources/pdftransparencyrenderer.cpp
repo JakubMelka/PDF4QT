@@ -1041,6 +1041,7 @@ void PDFTransparencyRenderer::beginPaint(QSize pixelSize)
     m_originalProcessBitmap = PDFFloatBitmapWithColorSpace();
     m_transparencyGroupDataStack.clear();
     m_painterStateStack.push(PDFTransparencyPainterState());
+    m_lastDrawnSoftMask = nullptr;  // It has the size of the drawing
     m_initialGraphicState = *getGraphicState();
 
     // Initialize initial opaque soft mask
@@ -2041,142 +2042,212 @@ void PDFTransparencyRenderer::processSoftMask(const PDFDictionary* softMask)
         return;
     }
 
+    PDFTransparencyPainterState* painterState = getPainterState();
     if (!softMask)
     {
         // Make soft mask opaque
-        getPainterState()->softMask.makeOpaque();
+        painterState->softMask.makeOpaque();
+        painterState->drawnSoftMask = nullptr;
+        return;
     }
-    else
+
+    const PDFPageContentProcessorState& state = *getGraphicState();
+    const PDFDictionary* colorSpaceDictionary = getSoftMaskColorSpaceDictionary(softMask);
+    auto isSame = [&state, softMask, colorSpaceDictionary](const PDFDrawnSoftMaskPointer& drawnSoftMask)
     {
-        PDFSoftMaskDefinition softMaskDefinition = PDFSoftMaskDefinition::parse(softMask, this);
+        // The content inherits the state of the moment of gs (ISO 32000-2, 11.6.6)
+        return drawnSoftMask && drawnSoftMask->state.getSoftMask() == softMask && drawnSoftMask->state.getSoftMaskMatrix() == state.getSoftMaskMatrix() &&
+               drawnSoftMask->colorSpaceDictionary == colorSpaceDictionary && drawnSoftMask->state.isSoftMaskContentStateEqual(state) &&
+               (!drawnSoftMask->isColorInherited || (drawnSoftMask->state.getFillColorSpace() == state.getFillColorSpace() && drawnSoftMask->state.getFillColorOriginal() == state.getFillColorOriginal() &&
+                                                     drawnSoftMask->state.getStrokeColorSpace() == state.getStrokeColorSpace() && drawnSoftMask->state.getStrokeColorOriginal() == state.getStrokeColorOriginal()));
+    };
 
-        if (!softMaskDefinition.getFormStream())
+    if (!isSame(painterState->drawnSoftMask))
+    {
+        if (!isSame(m_lastDrawnSoftMask))
         {
-            reportRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Invalind soft mask."));
-            getPainterState()->softMask.makeOpaque();
-            return;
+            std::shared_ptr<PDFDrawnSoftMask> drawnSoftMask = std::make_shared<PDFDrawnSoftMask>();
+            drawnSoftMask->state = state;
+            drawnSoftMask->colorSpaceDictionary = colorSpaceDictionary;
+            drawnSoftMask->softMask = drawSoftMask(softMask, &drawnSoftMask->isColorInherited);
+            m_lastDrawnSoftMask = std::move(drawnSoftMask);
         }
-
-        // Jakub Melka: Define blend color space
-        PDFColorSpacePointer blendColorSpace = softMaskDefinition.getTransparencyGroup().colorSpacePointer;
-        if (!blendColorSpace)
-        {
-            blendColorSpace.reset(new PDFDeviceRGBColorSpace());
-        }
-        if (!blendColorSpace->isBlendColorSpace())
-        {
-            reportRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Invalid blend color space of soft mask definition."));
-            getPainterState()->softMask.makeOpaque();
-            return;
-        }
-
-        PDFInkMapper inkMapper(nullptr, getDocument());
-        PDFTransparencyRenderer softMaskRenderer(getPage(), getDocument(), getFontCache(), getIccProfileCache(), getCMS(), getOptionalContentActivity(), &inkMapper, m_settings, getPagePointToDevicePointMatrix());
-        softMaskRenderer.initializeProcessor();
-
-        PDFPageContentProcessorState graphicState = *getGraphicState();
-        graphicState.setSoftMask(nullptr);
-
-        // The mask is in the coordinate system of the moment, when it was set, not in the current one
-        // (ISO 32000-2, 11.6.5.1)
-        graphicState.setCurrentTransformationMatrix(getGraphicState()->getSoftMaskMatrix());
-
-        softMaskRenderer.setDeviceColorSpace(blendColorSpace);
-        softMaskRenderer.setProcessColorSpace(blendColorSpace);
-
-        softMaskRenderer.beginPaint(QSize(int(m_drawBuffer.getWidth()), int(m_drawBuffer.getHeight())));
-
-        // ISO 32000-2, 11.5.3, 11.6.5.1: for a luminosity mask, G is composited with a fully opaque
-        // backdrop of the color BC (absent: the initial color of the group's space, black - Table
-        // 142), and outside G the mask is the luminosity of BC. The paper of the mask renderer is
-        // that backdrop and its page group is a non-isolated group over it, so the elements of a
-        // non-isolated G blend with BC (11.4.5) and an isolated G is composited onto it (11.5.3: "G
-        // may be any kind of group"). BC is consulted only for a luminosity mask (Table 142).
-        if (softMaskDefinition.getType() == PDFSoftMaskDefinition::Type::Luminosity)
-        {
-            Q_ASSERT(softMaskRenderer.m_transparencyGroupDataStack.size() == 2);
-            PDFTransparencyGroupPainterData& paperGroup = softMaskRenderer.m_transparencyGroupDataStack.front();
-            PDFTransparencyGroupPainterData& pageGroup = softMaskRenderer.m_transparencyGroupDataStack.back();
-            PDFFloatBitmapWithColorSpace& paper = paperGroup.immediateBackdrop;
-
-            const PDFPixelFormat pixelFormat = paper.getPixelFormat();
-            const uint8_t processColorChannelStart = pixelFormat.getProcessColorChannelIndexStart();
-            const size_t processColorChannelCount = pixelFormat.getProcessColorChannelCount();
-
-            PDFColor backdropColor = softMaskDefinition.getBackdropColor();
-            if (backdropColor.size() != processColorChannelCount)
-            {
-                if (!backdropColor.empty())
-                {
-                    reportRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Invalid backdrop color of soft mask - it has %1 components, the color space of the group has %2.").arg(backdropColor.size()).arg(processColorChannelCount));
-                }
-                backdropColor = blendColorSpace->getDefaultColorOriginal();
-            }
-
-            for (size_t i = 0; i < processColorChannelCount && i < backdropColor.size(); ++i)
-            {
-                paper.fillChannel(processColorChannelStart + i, backdropColor[i]);
-            }
-            paper.makeOpaque();
-            paperGroup.initialBackdrop = paper;
-
-            // The page group begins as a non-isolated group over the paper (as in
-            // performBeginTransparencyGroup): a_0 = 1, the immediate backdrop holds a_g = 0
-            pageGroup.group.isolated = false;
-            pageGroup.initialBackdrop = paper;
-            pageGroup.initialBackdrop.convertToColorSpace(getCMS(), pageGroup.renderingIntent, pageGroup.blendColorSpace, this);
-            pageGroup.immediateBackdrop = pageGroup.initialBackdrop;
-            pageGroup.makeImmediateBackdropTransparent();
-        }
-        softMaskRenderer.setGraphicsState(graphicState);
-        softMaskRenderer.processForm(softMaskDefinition.getFormStream());
-        const PDFFloatBitmap& renderedSoftMask = softMaskRenderer.endPaint();
-        PDFFloatBitmap createdSoftMask;
-
-        switch (softMaskDefinition.getType())
-        {
-            case pdf::PDFPageContentProcessor::PDFSoftMaskDefinition::Type::Alpha:
-                createdSoftMask = renderedSoftMask.extractOpacityChannel();
-                break;
-
-            case pdf::PDFPageContentProcessor::PDFSoftMaskDefinition::Type::Luminosity:
-                createdSoftMask = renderedSoftMask.extractLuminosityChannel();
-                break;
-
-            default:
-            case pdf::PDFPageContentProcessor::PDFSoftMaskDefinition::Type::Invalid:
-                reportRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Invalid soft mask type."));
-                createdSoftMask = renderedSoftMask.extractOpacityChannel();
-                break;
-        }
-
-        if (const PDFFunction* function = softMaskDefinition.getTransferFunction())
-        {
-            const size_t width = createdSoftMask.getWidth();
-            const size_t height = createdSoftMask.getHeight();
-
-            for (size_t y = 0; y < height; ++y)
-            {
-                for (size_t x = 0; x < width; ++x)
-                {
-                    PDFColorBuffer pixel = createdSoftMask.getPixel(x, y);
-                    PDFReal sourceValue = pixel[0];
-                    PDFReal targetValue = sourceValue;
-
-                    PDFFunction::FunctionResult result = function->apply(&sourceValue, &sourceValue + 1, &targetValue, &targetValue + 1);
-
-                    if (!result)
-                    {
-                        reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Evaulation of soft mask transfer function failed."));
-                    }
-
-                    pixel[0] = targetValue;
-                }
-            }
-        }
-
-        getPainterState()->softMask = PDFTransparencySoftMask(false, qMove(createdSoftMask));
+        painterState->softMask = m_lastDrawnSoftMask->softMask;
+        painterState->drawnSoftMask = m_lastDrawnSoftMask;
     }
+
+    if (painterState->drawnSoftMask->isColorInherited)
+    {
+        // The mask, which is drawn by this renderer, can depend on the same color
+        checkInheritedColor(true, true);
+    }
+}
+
+const PDFDictionary* PDFTransparencyRenderer::getSoftMaskColorSpaceDictionary(const PDFDictionary* softMask)
+{
+    const PDFObject& form = getDocument()->getObject(softMask->get("G"));
+    return form.isStream() ? getColorSpaceDictionary(getDocument()->getObject(form.getStream()->getDictionary()->get("Resources"))) : nullptr;
+}
+
+void PDFTransparencyRenderer::checkInheritedColor(bool isStroke, bool isFill)
+{
+    if (!m_softMaskInitialState || m_isInheritedColorUsed)
+    {
+        return;
+    }
+
+    const PDFPageContentProcessorState& state = *getGraphicState();
+    m_isInheritedColorUsed = (isFill && state.getFillColorSpace() == m_softMaskInitialState->getFillColorSpace() && state.getFillColorOriginal() == m_softMaskInitialState->getFillColorOriginal()) ||
+                             (isStroke && state.getStrokeColorSpace() == m_softMaskInitialState->getStrokeColorSpace() && state.getStrokeColorOriginal() == m_softMaskInitialState->getStrokeColorOriginal());
+}
+
+PDFTransparencyRenderer::PDFTransparencySoftMask PDFTransparencyRenderer::drawSoftMask(const PDFDictionary* softMask, bool* isColorInherited)
+{
+    auto createOpaque = [this]()
+    {
+        PDFTransparencySoftMask result = getPainterState()->softMask;
+        result.makeOpaque();
+        return result;
+    };
+
+    PDFSoftMaskDefinition softMaskDefinition = PDFSoftMaskDefinition::parse(softMask, this);
+
+    if (!softMaskDefinition.getFormStream())
+    {
+        reportRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Invalind soft mask."));
+        return createOpaque();
+    }
+
+    // Jakub Melka: Define blend color space
+    PDFColorSpacePointer blendColorSpace = softMaskDefinition.getTransparencyGroup().colorSpacePointer;
+    if (!blendColorSpace)
+    {
+        blendColorSpace.reset(new PDFDeviceRGBColorSpace());
+    }
+    if (!blendColorSpace->isBlendColorSpace())
+    {
+        reportRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Invalid blend color space of soft mask definition."));
+        return createOpaque();
+    }
+
+    PDFInkMapper inkMapper(nullptr, getDocument());
+    PDFTransparencyRenderer softMaskRenderer(getPage(), getDocument(), getFontCache(), getIccProfileCache(), getCMS(), getOptionalContentActivity(), &inkMapper, m_settings, getPagePointToDevicePointMatrix());
+    softMaskRenderer.initializeProcessor();
+
+    PDFPageContentProcessorState graphicState = *getGraphicState();
+    graphicState.setSoftMask(nullptr);
+
+    // The mask is in the coordinate system of the moment, when it was set, not in the current one
+    // (ISO 32000-2, 11.6.5.1)
+    graphicState.setCurrentTransformationMatrix(getGraphicState()->getSoftMaskMatrix());
+
+    // The mask is used also where the clip or the matrix are other ones, and its content begins with the initial values of the parameters of
+    // the transparency (11.6.6)
+    graphicState.setTransformationMatrixSingular(false);
+    graphicState.setClippingArea(std::nullopt);
+    graphicState.setBlendMode(BlendMode::Normal);
+    graphicState.setAlphaFilling(1.0);
+    graphicState.setAlphaStroking(1.0);
+
+    softMaskRenderer.setDeviceColorSpace(blendColorSpace);
+    softMaskRenderer.setProcessColorSpace(blendColorSpace);
+
+    softMaskRenderer.beginPaint(QSize(int(m_drawBuffer.getWidth()), int(m_drawBuffer.getHeight())));
+
+    // ISO 32000-2, 11.5.3, 11.6.5.1: for a luminosity mask, G is composited with a fully opaque
+    // backdrop of the color BC (absent: the initial color of the group's space, black - Table
+    // 142), and outside G the mask is the luminosity of BC. The paper of the mask renderer is
+    // that backdrop and its page group is a non-isolated group over it, so the elements of a
+    // non-isolated G blend with BC (11.4.5) and an isolated G is composited onto it (11.5.3: "G
+    // may be any kind of group"). BC is consulted only for a luminosity mask (Table 142).
+    if (softMaskDefinition.getType() == PDFSoftMaskDefinition::Type::Luminosity)
+    {
+        Q_ASSERT(softMaskRenderer.m_transparencyGroupDataStack.size() == 2);
+        PDFTransparencyGroupPainterData& paperGroup = softMaskRenderer.m_transparencyGroupDataStack.front();
+        PDFTransparencyGroupPainterData& pageGroup = softMaskRenderer.m_transparencyGroupDataStack.back();
+        PDFFloatBitmapWithColorSpace& paper = paperGroup.immediateBackdrop;
+
+        const PDFPixelFormat pixelFormat = paper.getPixelFormat();
+        const uint8_t processColorChannelStart = pixelFormat.getProcessColorChannelIndexStart();
+        const size_t processColorChannelCount = pixelFormat.getProcessColorChannelCount();
+
+        PDFColor backdropColor = softMaskDefinition.getBackdropColor();
+        if (backdropColor.size() != processColorChannelCount)
+        {
+            if (!backdropColor.empty())
+            {
+                reportRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Invalid backdrop color of soft mask - it has %1 components, the color space of the group has %2.").arg(backdropColor.size()).arg(processColorChannelCount));
+            }
+            backdropColor = blendColorSpace->getDefaultColorOriginal();
+        }
+
+        for (size_t i = 0; i < processColorChannelCount && i < backdropColor.size(); ++i)
+        {
+            paper.fillChannel(processColorChannelStart + i, backdropColor[i]);
+        }
+        paper.makeOpaque();
+        paperGroup.initialBackdrop = paper;
+
+        // The page group begins as a non-isolated group over the paper (as in
+        // performBeginTransparencyGroup): a_0 = 1, the immediate backdrop holds a_g = 0
+        pageGroup.group.isolated = false;
+        pageGroup.initialBackdrop = paper;
+        pageGroup.initialBackdrop.convertToColorSpace(getCMS(), pageGroup.renderingIntent, pageGroup.blendColorSpace, this);
+        pageGroup.immediateBackdrop = pageGroup.initialBackdrop;
+        pageGroup.makeImmediateBackdropTransparent();
+    }
+    softMaskRenderer.setGraphicsState(graphicState);
+    softMaskRenderer.m_softMaskInitialState = std::make_unique<PDFPageContentProcessorState>(graphicState);
+    // The use of an inherited pattern is not followed
+    softMaskRenderer.m_isInheritedColorUsed = graphicState.getFillColorSpace()->asPatternColorSpace() || graphicState.getStrokeColorSpace()->asPatternColorSpace();
+    softMaskRenderer.processForm(softMaskDefinition.getFormStream());
+    *isColorInherited = softMaskRenderer.m_isInheritedColorUsed;
+    const PDFFloatBitmap& renderedSoftMask = softMaskRenderer.endPaint();
+    PDFFloatBitmap createdSoftMask;
+
+    switch (softMaskDefinition.getType())
+    {
+        case pdf::PDFPageContentProcessor::PDFSoftMaskDefinition::Type::Alpha:
+            createdSoftMask = renderedSoftMask.extractOpacityChannel();
+            break;
+
+        case pdf::PDFPageContentProcessor::PDFSoftMaskDefinition::Type::Luminosity:
+            createdSoftMask = renderedSoftMask.extractLuminosityChannel();
+            break;
+
+        default:
+        case pdf::PDFPageContentProcessor::PDFSoftMaskDefinition::Type::Invalid:
+            reportRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Invalid soft mask type."));
+            createdSoftMask = renderedSoftMask.extractOpacityChannel();
+            break;
+    }
+
+    if (const PDFFunction* function = softMaskDefinition.getTransferFunction())
+    {
+        const size_t width = createdSoftMask.getWidth();
+        const size_t height = createdSoftMask.getHeight();
+
+        for (size_t y = 0; y < height; ++y)
+        {
+            for (size_t x = 0; x < width; ++x)
+            {
+                PDFColorBuffer pixel = createdSoftMask.getPixel(x, y);
+                PDFReal sourceValue = pixel[0];
+                PDFReal targetValue = sourceValue;
+
+                PDFFunction::FunctionResult result = function->apply(&sourceValue, &sourceValue + 1, &targetValue, &targetValue + 1);
+
+                if (!result)
+                {
+                    reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Evaulation of soft mask transfer function failed."));
+                }
+
+                pixel[0] = targetValue;
+            }
+        }
+    }
+
+    return PDFTransparencySoftMask(false, qMove(createdSoftMask));
 }
 
 void PDFTransparencyRenderer::createPaperBitmap(PDFFloatBitmap& bitmap, const PDFRGB& paperColor)
@@ -2191,6 +2262,8 @@ void PDFTransparencyRenderer::performPathPainting(const QPainterPath& path, bool
 {
     Q_UNUSED(text);
     Q_ASSERT(path.fillRule() == fillRule);
+
+    checkInheritedColor(stroke, fill);
 
     // ISO 32000-2, 8.6.6.4: painting in the color space /None has no effect on the page (it is
     // not converted to its alternate space, nothing is erased)
@@ -2765,6 +2838,7 @@ bool PDFTransparencyRenderer::performOriginalImagePainting(const PDFImage& image
 
     // 8.6.6.4: an image in the color space /None (or a stencil mask painted by it) has no effect
     const bool isStencilMaskImage = image.getImageData().getMaskingType() == PDFImageData::MaskingType::ImageMask;
+    checkInheritedColor(false, isStencilMaskImage);
     if (isNoneColorSpace(isStencilMaskImage ? getGraphicState()->getFillColorSpace() : image.getColorSpace().data()))
     {
         return true;
