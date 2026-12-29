@@ -1099,6 +1099,14 @@ void RasterCoverageTest::thinAreas()
         QVERIFY(std::abs(getArea({ thick, crossing }, true, fillRule) - 50.4) < 1e-3);
     }
 
+    // The same in a mirrored user space (the usual one of PDF) and in one, which is not
+    for (const double sign : { -1.0, 1.0 })
+    {
+        const QTransform matrix(1.0, 0.0, 0.0, sign, 0.0, sign < 0.0 ? 20.0 : 0.0);
+        const PDFRasterShape shape = PDFRasterShape::createFill(Helper::createGeometry({ thick, crossing }), matrix, PAGE, true);
+        QVERIFY(std::abs(Helper::getSum(Helper::render(shape, PAGE)) - 50.4) < 1e-3);
+    }
+
     // Lines without an area in two directions: more crossings than the limit of an outline. Each has the width 0.25 and nothing of them is lost, with
     // another subpath in the path and without it.
     const QRect page(0, 0, 300, 300);
