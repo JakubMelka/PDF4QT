@@ -260,6 +260,7 @@ private slots:
     void overprintWithoutEffect();
     void overprintOfAllInks();
     void thinShapes();
+    void glyphsWithOneVisibleShape();
     void sourceOfColors_data();
     void sourceOfColors();
     void softMask_data();
@@ -831,6 +832,22 @@ void TileRendererTest::cachedClipsAndMasks()
     QCOMPARE(getPixel(wideImage, 128, 32, 6)[3], 0.5f);
     QCOMPARE(getPixel(wideImage, 128, 100, 6)[3], 0.5f);
 
+    // The same, when every remembered mask had values in the first tile: a mask that is zero in the second one has nothing of them there
+    constexpr int MASK_COUNT = 8;
+    wide.children.assign(size_t(MASK_COUNT), Node::fill(QRectF(0, 0, 128, 8), red(), Mode::Normal, 0.5));
+    wideScene = wide.createScene();
+    wideScene.softMasks.resize(size_t(MASK_COUNT));
+    for (int i = 0; i < MASK_COUNT; ++i)
+    {
+        wideScene.items[size_t(wideScene.groups[0].items[size_t(i)])].state.softMask = i;
+    }
+    const RasterTestTree::Image maskedImage = drawScene(wideScene, wideSettings);
+    QVERIFY(std::abs(double(getPixel(maskedImage, 128, 32, 2)[3]) - (1.0 - std::pow(0.75, double(MASK_COUNT)))) < 1e-6);
+    for (int x = 64; x < 128; ++x)
+    {
+        QCOMPARE(getPixel(maskedImage, 128, x, 2)[3], 0.0f);
+    }
+
     // Two clips by texts for every object, the first one belongs to its group: the object i is visible in the columns 4 * (i + first) to
     // 4 * (i + first) + 7, that is where both clips are
     constexpr int CLIP_COUNT = 6;
@@ -1002,16 +1019,18 @@ void TileRendererTest::coveredElementsAreSkipped()
 void TileRendererTest::unfinishedItems_data()
 {
     QTest::addColumn<int>("feature");
-    QTest::newRow("image") << int(pdf::PDFRasterDrawList::FeatureImage);
-    QTest::newRow("shading") << int(pdf::PDFRasterDrawList::FeatureShading);
-    QTest::newRow("tiling") << int(pdf::PDFRasterDrawList::FeatureTiling);
-    QTest::newRow("soft mask") << int(pdf::PDFRasterDrawList::FeatureSoftMask);
-    QTest::newRow("overprint") << int(pdf::PDFRasterDrawList::FeatureOverprint);
+    QTest::addColumn<QString>("name");
+    QTest::newRow("image") << int(pdf::PDFRasterDrawList::FeatureImage) << QString("Images");
+    QTest::newRow("shading") << int(pdf::PDFRasterDrawList::FeatureShading) << QString("Shadings");
+    QTest::newRow("tiling") << int(pdf::PDFRasterDrawList::FeatureTiling) << QString("Tiling patterns");
+    QTest::newRow("soft mask") << int(pdf::PDFRasterDrawList::FeatureSoftMask) << QString("Soft masks");
+    QTest::newRow("overprint") << int(pdf::PDFRasterDrawList::FeatureOverprint) << QString("Overprint");
 }
 
 void TileRendererTest::unfinishedItems()
 {
     QFETCH(int, feature);
+    QFETCH(QString, name);
 
     // Two such items are left out with one error, the others are painted
     RasterTestTree tree;
@@ -1053,6 +1072,7 @@ void TileRendererTest::unfinishedItems()
     QCOMPARE(int(drawList.getMissingFeatures()), feature);
     QCOMPARE(drawList.getErrors().size(), 1);
     QCOMPARE(int(drawList.getErrors().front().type), int(pdf::RenderErrorType::NotImplemented));
+    QVERIFY(drawList.getErrors().front().message.startsWith(name));
 
     const RasterTestTree::Image image = drawScene(scene, settings);
     QCOMPARE(std::vector<float>(image.values.cbegin(), image.values.cbegin() + 5), (std::vector<float>{ 0.5f, 0.0f, 0.0f, 0.0f, 1.0f }));
@@ -1173,6 +1193,37 @@ void TileRendererTest::thinShapes()
         }
         QVERIFY2(std::abs(sum - (isText ? 0.03125 : 0.1)) < 0.001, qPrintable(QString::number(sum)));
     }
+}
+
+void TileRendererTest::glyphsWithOneVisibleShape()
+{
+    // Filled and stroked glyphs, whose fill or stroke is out of the page. The large one covers the page by its fill, its stroke is far around. The
+    // fill of the other one ends 2 pixels before the page, the half of its stroke of 8 pixels reaches 2 pixels into it and knocks out the fill.
+    const QRectF large(-100, -100, 300, 300);
+    const QRectF outer(-10, -50, 8, 100);
+    const auto check = [](const std::vector<QRectF>& glyphs, bool isFillVisible, bool isStrokeVisible)
+    {
+        Node text = Node::text(glyphs, red()).withAlpha(0.5);
+        text.type = Node::Type::TextFillStroke;
+        text.strokeColor = RasterSourceColor::rgb(0.0, 0.0, 1.0);
+        text.lineWidth = 8.0;
+        RasterTestTree tree;
+        tree.children = { text };
+        const RasterTestTree::Image image = tree.draw(tree.createSettings());
+        const std::array<float, 4> fill = { 1.0f, 0.0f, 0.0f, 0.5f };
+        const std::array<float, 4> stroke = { 0.0f, 0.0f, 1.0f, 0.5f };
+        bool isRight = image.errors.isEmpty();
+        for (int x = 0; x < tree.size.width(); ++x)
+        {
+            const bool isStroke = isStrokeVisible && x < 2;
+            const std::array<float, 4> pixel = getPixel(image, tree.size.width(), x, 3);
+            isRight = isRight && (isStroke ? pixel == stroke : isFillVisible ? pixel == fill : pixel[3] == 0.0f);
+        }
+        return isRight;
+    };
+    QVERIFY(check({ large, outer }, true, true));
+    QVERIFY(check({ large, large }, true, false));
+    QVERIFY(check({ outer, outer }, false, true));
 }
 
 void TileRendererTest::sourceOfColors_data()
@@ -1523,6 +1574,10 @@ void TileRendererTest::colorsWithoutProfiles()
     // Lab has no device space, it goes through the color of the normal view: L = 50 is Y = ((50 + 16) / 116)^3 = 0.1842, which is
     // 1.055 * 0.1842^(1 / 2.4) - 0.055 = 0.4663 in sRGB (IEC 61966-2-1). The color of the normal view has 8 bits at least.
     QVERIFY(isNear(draw(Kind::PageGroup, rgb, 3, [&rect](RasterTestPage& page) { page.add(page.addColorSpace("[/Lab << /WhitePoint [0.9505 1 1.089] >>]") + " cs 50 0 0 sc " + rect); }), { 0.4663, 0.4663, 0.4663, 1.0 }, 0.005));
+    // Also in a group of another kind: the result of the page is the same gray
+    const auto writeLab = [&rect](RasterTestPage& page) { page.add(page.addColorSpace("[/Lab << /WhitePoint [0.9505 1 1.089] >>]") + " cs 50 0 0 sc " + rect); };
+    QVERIFY(isNear(draw(Kind::PageGroup, RasterTestProfiles::createGray(1.0), 1, writeLab), { 0.4663, 1.0 }, 0.005));
+    QVERIFY(isNear(draw(Kind::Paper, cmyk, 4, writeLab), { 0.4663, 0.4663, 0.4663 }, 0.005));
 }
 
 void TileRendererTest::conversionOfPlanes()
@@ -1951,6 +2006,14 @@ void TileRendererTest::invalidParameters()
     QVERIFY(!isRefused(scene, settings));
     settings.tileSize = 100;
     QVERIFY(isRefused(scene, settings));
+    // Nothing is allocated by the parameters of a refused list: a plane of this size would have 4 TB
+    settings.tileSize = 1 << 20;
+    QVERIFY(isRefused(scene, settings));
+    {
+        const pdf::PDFRasterDrawList drawList(scene, settings);
+        pdf::PDFRasterFloatSink sink(drawList);
+        QVERIFY(!pdf::PDFTileRenderer(drawList, sink).draw(QRect(0, 0, 10, 10)));
+    }
     settings = tree.createSettings();
     settings.size = QSize(0, 10);
     QVERIFY(isRefused(scene, settings));
@@ -1958,6 +2021,15 @@ void TileRendererTest::invalidParameters()
     QVERIFY(isRefused(scene, settings));
     settings.size = QSize(std::numeric_limits<int>::max(), 10);
     QVERIFY(isRefused(scene, settings));
+    // 2^20 pixels of a side are the limit
+    for (const int side : { 1 << 20, (1 << 20) + 1 })
+    {
+        settings.size = QSize(side, 1);
+        QCOMPARE(isRefused(scene, settings), side > 1 << 20);
+        settings.size = QSize(1, side);
+        QCOMPARE(isRefused(scene, settings), side > 1 << 20);
+    }
+    QCOMPARE(pdf::PDFRasterDrawList(scene, settings).getPageColorSpace()->getColorSpace(), pdf::PDFAbstractColorSpace::ColorSpace::DeviceRGB);
     settings = tree.createSettings();
     settings.cms.reset();
     QVERIFY(isRefused(scene, settings));
