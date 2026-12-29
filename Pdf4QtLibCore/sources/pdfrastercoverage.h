@@ -155,6 +155,11 @@ public:
     /// Was the outline normalized at its creation? A large one is normalized by cells, when it is drawn.
     bool isNormalized() const;
 
+    /// Number of the edges, which are computed, when the whole shape is drawn once: those of a normalized outline, or those of all its cells. If there
+    /// are too many cells for an index, each of them goes through all the edges. It is known before the drawing and does not depend on the tiles, so
+    /// a limit of the work of a page can be computed from it.
+    size_t getDrawnEdgeCount() const;
+
     /// Work of the creation of the outline, in the units of Workspace::takeWork. The glyphs of a cache share it.
     size_t getWork() const;
 

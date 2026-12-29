@@ -138,6 +138,9 @@ public:
         return (m_cellBegins.capacity() + m_edges.capacity() + m_columnBegins.capacity()) * sizeof(unsigned int) + m_changes.capacity() * sizeof(Change);
     }
 
+    /// Number of the edges of all cells together
+    size_t getEdgeCount() const { return m_edges.size(); }
+
 private:
     /// Limits of the number of the cells of all edges together
     static constexpr size_t BASE_ITEMS = size_t(1) << 22;
@@ -2430,6 +2433,21 @@ size_t PDFRasterShape::getEdgeCount() const
 bool PDFRasterShape::isNormalized() const
 {
     return !m_outline || m_outline->isNormalized;
+}
+
+size_t PDFRasterShape::getDrawnEdgeCount() const
+{
+    if (!m_outline || m_outline->isNormalized)
+    {
+        return getEdgeCount();
+    }
+    if (m_outline->grid)
+    {
+        return m_outline->grid->getEdgeCount();
+    }
+    const int columnCount = PDFRasterCellGrid::getColumn(m_bounds.right()) - PDFRasterCellGrid::getColumn(m_bounds.left()) + 1;
+    const int rowCount = PDFRasterCellGrid::getRow(m_bounds.bottom()) - PDFRasterCellGrid::getRow(m_bounds.top()) + 1;
+    return getEdgeCount() * size_t(columnCount) * size_t(rowCount);
 }
 
 size_t PDFRasterShape::getWork() const

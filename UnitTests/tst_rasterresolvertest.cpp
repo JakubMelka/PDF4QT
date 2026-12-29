@@ -573,6 +573,8 @@ private slots:
     void movedOutlines_data();
     void movedOutlines();
     void clipperOutlines();
+    void edgePositions();
+    void work();
     void simpleIntersections();
     void randomIntersections_data();
     void randomIntersections();
@@ -1111,6 +1113,116 @@ QString RasterResolverTest::checkPair(const std::vector<IntegerPolygon>& first, 
         }
     }
     return QString();
+}
+
+void RasterResolverTest::edgePositions()
+{
+    // The same line in both directions, from [1, 2] to [5, 10]
+    for (const bool isUp : { false, true })
+    {
+        const PDFRasterEdge edge = isUp ? PDFRasterEdge(QPointF(5.0, 10.0), QPointF(1.0, 2.0)) : PDFRasterEdge(QPointF(1.0, 2.0), QPointF(5.0, 10.0));
+        QCOMPARE(edge.x1, 1.0);
+        QCOMPARE(edge.y1, 2.0);
+        QCOMPARE(edge.x2, 5.0);
+        QCOMPARE(edge.y2, 10.0);
+        QCOMPARE(edge.slope, 0.5);
+        QCOMPARE(edge.winding, isUp ? -1 : 1);
+        QCOMPARE(edge.operand, 0);
+        QCOMPARE(edge.getX(4.0), 2.0);
+        QCOMPARE(edge.getY(2.0), 4.0);
+        // Not out of the edge
+        QCOMPARE(edge.getX(0.0), 1.0);
+        QCOMPARE(edge.getX(20.0), 5.0);
+        QCOMPARE(edge.getY(-3.0), 2.0);
+        QCOMPARE(edge.getY(30.0), 10.0);
+    }
+    // To the left side
+    const PDFRasterEdge edge(QPointF(5.0, 2.0), QPointF(1.0, 10.0));
+    QCOMPARE(edge.slope, -0.5);
+    QCOMPARE(edge.getX(4.0), 4.0);
+    QCOMPARE(edge.getX(0.0), 5.0);
+    QCOMPARE(edge.getX(20.0), 1.0);
+    QCOMPARE(edge.getY(4.0), 4.0);
+    QCOMPARE(edge.getY(9.0), 2.0);
+    QCOMPARE(edge.getY(0.0), 10.0);
+
+    // An infinite slope: the values are at the ends, never something, which is not a number
+    const double height = std::numeric_limits<double>::denorm_min();
+    for (const double side : { -1.0, 1.0 })
+    {
+        const PDFRasterEdge flatEdge(QPointF(-5.0 * side, 0.0), QPointF(5.0 * side, height));
+        QCOMPARE(flatEdge.slope, side * std::numeric_limits<double>::infinity());
+        QCOMPARE(std::abs(flatEdge.getX(0.0)), 5.0);
+        QCOMPARE(flatEdge.getX(height), 5.0 * side);
+        const double y = flatEdge.getY(1.0);
+        QVERIFY(y == 0.0 || y == height);
+    }
+
+    // The largest coordinate is allowed, a larger one is not
+    for (const double coordinate : { PDFRasterResolver::MAXIMUM_COORDINATE, std::nextafter(PDFRasterResolver::MAXIMUM_COORDINATE, 1e200) })
+    {
+        for (const double sign : { -1.0, 1.0 })
+        {
+            Edges edges = { PDFRasterEdge(QPointF(sign * coordinate, 0.0), QPointF(1.0, 1.0)) };
+            PDFRasterResolver resolver;
+            QVERIFY(resolver.resolve(&edges, Qt::WindingFill));
+            QCOMPARE(edges.size(), size_t(coordinate == 1e150 ? 1 : 0));
+        }
+    }
+}
+
+void RasterResolverTest::work()
+{
+    // The numbers, from which the budget of a page is computed. A step is an edge crossed by the line in a band, and one more for the band.
+    PDFRasterResolver resolver;
+    auto getWork = [](size_t edges, size_t steps, size_t crossings, size_t results) { return 6 * edges + steps + 8 * crossings + 6 * results; };
+
+    // A square: two vertical edges, one band, both are in the result
+    const std::vector<Polygon> square = { { QPointF(1.0, 1.0), QPointF(5.0, 1.0), QPointF(5.0, 5.0), QPointF(1.0, 5.0) } };
+    Edges edges = Helper::createEdges(square);
+    QVERIFY(resolver.resolve(&edges, Qt::WindingFill));
+    QCOMPARE(resolver.getStepCount(), size_t(3));
+    QCOMPARE(resolver.getWork(), getWork(2, 3, 0, 2));
+
+    // Two crossed strips (crossingCounts): four edges in one band, four crossings, eight edges
+    const std::vector<Polygon> strips = { { QPointF(0.0, 0.0), QPointF(4.0, 0.0), QPointF(24.0, 20.0), QPointF(20.0, 20.0) }, { QPointF(20.0, 0.0), QPointF(24.0, 0.0), QPointF(4.0, 20.0), QPointF(0.0, 20.0) } };
+    edges = Helper::createEdges(strips);
+    QVERIFY(resolver.resolve(&edges, Qt::WindingFill));
+    QCOMPARE(resolver.getStepCount(), size_t(5));
+    QCOMPARE(resolver.getWork(), getWork(4, 5, 4, 8));
+
+    // Their common part is a diamond of four edges
+    edges = Helper::createEdges({ strips[0] }, { strips[1] });
+    QVERIFY(resolver.intersect(&edges, Qt::WindingFill, Qt::WindingFill));
+    QCOMPARE(resolver.getWork(), getWork(4, 5, 4, 4));
+
+    // Two squares, one under the other with a gap: three bands with 2, 0 and 2 edges
+    edges = Helper::createEdges({ square[0], { QPointF(1.0, 7.0), QPointF(5.0, 7.0), QPointF(5.0, 9.0), QPointF(1.0, 9.0) } });
+    QVERIFY(resolver.resolve(&edges, Qt::WindingFill));
+    QCOMPARE(resolver.getStepCount(), size_t(3 + 1 + 3));
+    QCOMPARE(resolver.getWork(), getWork(4, 7, 0, 4));
+
+    // A failed call has its work too: three allowed crossings, the fourth one ends it, before the end of the band. Three crossings make the parts over
+    // them: the inner two edges cross first, then two pairs at the same height.
+    edges = Helper::createEdges(strips);
+    QVERIFY(!resolver.resolve(&edges, Qt::WindingFill, 3));
+    QCOMPARE(resolver.getCrossingCount(), size_t(4));
+    QVERIFY(resolver.getWork() > getWork(4, 5, 4, 0));
+    QVERIFY(resolver.getWork() <= getWork(4, 5, 4, 8));
+    edges = Helper::createEdges(strips);
+    QVERIFY(resolver.resolve(&edges, Qt::WindingFill, 4));
+    edges = Helper::createEdges({ strips[0] }, { strips[1] });
+    QVERIFY(!resolver.intersect(&edges, Qt::WindingFill, Qt::WindingFill, 3));
+    edges = Helper::createEdges({ strips[0] }, { strips[1] });
+    QVERIFY(resolver.intersect(&edges, Qt::WindingFill, Qt::WindingFill, 4));
+
+    edges.clear();
+    QVERIFY(resolver.resolve(&edges, Qt::WindingFill));
+    QCOMPARE(resolver.getWork(), size_t(0));
+
+    // The usual limits, by which the shape of a page is the same in every version
+    QCOMPARE(PDFRasterResolver::getMaximumCrossings(0), size_t(16384));
+    QCOMPARE(PDFRasterResolver::getMaximumCrossings(10), size_t(16424));
 }
 
 void RasterResolverTest::simpleIntersections()
@@ -1858,6 +1970,40 @@ void RasterResolverTest::limits()
     // A third of them is under the limit
     edges.resize(2000);
     QVERIFY(resolver.resolve(&edges, Qt::WindingFill));
+
+    // Exactly at the limit: a long edges and b short ones, one after another, so there are bands with a, a + 1, a, a + 1, ... edges. The number of the steps
+    // is (a + 1) + b (2 a + 3), it is 2^22 + 128 (a + b) for these numbers. One more short edge needs more steps than it allows.
+    const int longCount = 1059;
+    const int shortCount = 2172;
+    const size_t stepLimit = (size_t(1) << 22) + 128 * size_t(longCount + shortCount);
+    QCOMPARE(size_t(longCount + 1) + size_t(shortCount) * size_t(2 * longCount + 3), stepLimit);
+    for (const int extraCount : { 0, 1 })
+    {
+        edges.clear();
+        for (int i = 0; i < longCount; ++i)
+        {
+            edges.emplace_back(QPointF(i, 0.0), QPointF(i, 2.0 * (shortCount + 1) + 1.0));
+        }
+        for (int i = 0; i < shortCount + extraCount; ++i)
+        {
+            edges.emplace_back(QPointF(5000.0, 2.0 * i + 1.0), QPointF(5000.0, 2.0 * i + 2.0));
+        }
+        QCOMPARE(resolver.resolve(&edges, Qt::WindingFill), extraCount == 0);
+        QVERIFY(extraCount == 0 ? resolver.getStepCount() == stepLimit : resolver.getStepCount() > stepLimit + 128);
+    }
+
+    // Edges of the result: two for each allowed crossing. The third band of three squares, one under another, has four edges of the first two behind it.
+    std::vector<Polygon> squares;
+    for (int i = 0; i < 3; ++i)
+    {
+        squares.push_back({ QPointF(0.0, 2.0 * i), QPointF(1.0, 2.0 * i), QPointF(1.0, 2.0 * i + 1.0), QPointF(0.0, 2.0 * i + 1.0) });
+    }
+    for (const size_t maximumCrossings : { size_t(1), size_t(2) })
+    {
+        edges = Helper::createEdges(squares);
+        QCOMPARE(resolver.resolve(&edges, Qt::WindingFill, maximumCrossings), maximumCrossings == 2);
+        QCOMPARE(edges.size(), size_t(6));
+    }
     QVERIFY(isInTime(timer, 10000));
 }
 

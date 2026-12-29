@@ -1773,6 +1773,32 @@ void RasterCoverageTest::countedWork()
     QCOMPARE(workspace.takeWork(), quint64(0));
     const PDFRasterShape rectangle = PDFRasterShape::createFill(Helper::createGeometry({ Helper::createRectangle(1.0, 1.0, 50.0, 50.0) }), QTransform(), page, true);
     QCOMPARE(rectangle.getWork(), size_t(0));
+    QCOMPARE(rectangle.getDrawnEdgeCount(), size_t(0));
+
+    // A triangle by the numbers of PDFRasterResolver::getWork: 3 edges, 2 bands with 2 edges each, 3 edges of the result. Drawn, each edge has 2 units.
+    const PDFRasterShape triangle = PDFRasterShape::createFill(Helper::createGeometry({ { QPointF(5.0, 5.0), QPointF(50.0, 20.0), QPointF(20.0, 60.0) } }), QTransform(), page, true);
+    QCOMPARE(triangle.getWork(), size_t(6 * 3 + 2 * 3 + 6 * 3));
+    QCOMPARE(triangle.getDrawnEdgeCount(), size_t(3));
+    QCOMPARE(getDrawingWork(triangle, workspace), quint64(2 * 3));
+
+    // 2400 squares, each of them in one cell, and a rectangle through three rows of cells, whose two edges are in each of them
+    const std::vector<Polygon> squares = Helper::addSquares({ Helper::createRectangle(170.5, 10.0, 171.5, 190.0) }, QPointF(4.0, 4.0));
+    const PDFRasterShape largeShape = PDFRasterShape::createFill(Helper::createGeometry(squares), QTransform(), page, true);
+    QVERIFY(!largeShape.isNormalized());
+    QCOMPARE(largeShape.getEdgeCount(), size_t(4802));
+    QCOMPARE(largeShape.getDrawnEdgeCount(), size_t(4806));
+    QCOMPARE(largeShape.getWork(), size_t(6 * 4802));
+
+    // The outline of a glyph has no index: each of the 3 x 2 cells goes through all the edges
+    Polygon glyph = createScribble(420);
+    for (QPointF& point : glyph)
+    {
+        point = QPointF(3.0 * point.x(), 2.0 * point.y());
+    }
+    PDFRasterOutlineCache cache;
+    const PDFRasterShape glyphShape = PDFRasterShape::createFill(Helper::createGeometry({ glyph }), QTransform(), QRect(0, 0, 400, 400), false, &cache);
+    QVERIFY(!glyphShape.isNormalized());
+    QCOMPARE(glyphShape.getDrawnEdgeCount(), 6 * glyphShape.getEdgeCount());
 
     quint64 previousWork = 0;
     for (const int count : { 10, 100, 700, 2500 })
@@ -1788,8 +1814,9 @@ void RasterCoverageTest::countedWork()
         QCOMPARE(getDrawingWork(shape, workspace), 2 * work);
         previousWork = work;
     }
-    // A crowded cell needs much more than its edges, but not more than the limits: 2500 edges, 26384 crossings and the lines, all of them under 3 * 10^6
-    QVERIFY(previousWork > 200000 && previousWork < 3000000);
+    // A crowded cell needs much more than its edges, but not more than the limits: 26384 crossings, twice as many edges of the result,
+    // the steps and 64 rows by the lines through 32768 edges, all of them under 5 * 10^6
+    QVERIFY2(previousWork > 200000 && previousWork < 5000000, qPrintable(QString::number(previousWork)));
 }
 
 QTEST_GUILESS_MAIN(RasterCoverageTest)
