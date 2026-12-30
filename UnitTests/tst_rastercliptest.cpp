@@ -92,6 +92,8 @@ private slots:
     void canceledCoverage();
     void movedShapes();
     void boxOfCell();
+    void masksInBox();
+    void complexShapesInTurnedBox();
     void fullPixels();
     void sharedBudget();
 
@@ -738,6 +740,94 @@ void RasterClipTest::boxOfCell()
 
     // Without a box, 0 is everywhere
     QCOMPARE(PDFRasterClips(nodes, QTransform(), PAGE).getBoxClip(), 0);
+
+    // The box itself, also when it gets out of the page
+    QCOMPARE(clips.getBox(), std::optional<QRectF>(QRectF(2.5, 3.0, 7.75, 12.0)));
+    QCOMPARE(PDFRasterClips(nodes, QTransform::fromTranslate(-5.0, 10.0), PAGE, PDFRasterClips::Mode::Everything, nullptr, PDFRasterClipLimits(), box).getBox(), std::optional<QRectF>(QRectF(-2.5, 13.0, 7.75, 12.0)));
+    QVERIFY(!turnedClips.getBox());
+    QVERIFY(!PDFRasterClips(nodes, QTransform(), PAGE).getBox());
+}
+
+void RasterClipTest::masksInBox()
+{
+    // Two glyphs without a common pixel, cut by the box and by another clip at whole pixels (it is multiplied): the same areas as those of a clip by their path, which is intersected exactly.
+    // Also over the limits, when they are created again for each drawn part.
+    const Polygon triangle = { QPointF(1.0, 1.0), QPointF(8.0, 2.0), QPointF(2.0, 14.0) };
+    const Polygon rhombus = { QPointF(9.0, 9.0), QPointF(13.0, 5.0), QPointF(17.0, 9.0), QPointF(13.0, 13.0) };
+    const PDFRasterClipNode outer = createNode(0, { createRectangle(0.0, 4.0, 20.0, 11.0) });
+    PDFRasterClipNode text;
+    text.type = Type::Text;
+    text.parent = 1;
+    text.glyphs = { PDFRasterGlyph{ createGeometry({ triangle }), QTransform() }, PDFRasterGlyph{ createGeometry({ rhombus }), QTransform() } };
+    const PDFRasterGeometryPointer box = createGeometry({ createRectangle(2.375, 3.0, 12.25, 15.0) });
+    const std::vector<double> expected = render(PDFRasterClips({ PDFRasterClipNode(), outer, createNode(1, { triangle, rhombus }) }, QTransform(), PAGE, PDFRasterClips::Mode::Everything, nullptr, PDFRasterClipLimits(), box), 2);
+    QVERIFY(getValue(expected, 2, 5) > 0.5);
+    for (const bool isRepeated : { false, true })
+    {
+        PDFRasterClipLimits limits;
+        limits.size = isRepeated ? 0 : limits.size;
+        const PDFRasterClips clips({ PDFRasterClipNode(), outer, text }, QTransform(), PAGE, PDFRasterClips::Mode::Everything, nullptr, limits, box);
+        QVERIFY(!clips.isSimplified());
+        QVERIFY2(getDifference(render(clips, 2), expected) < 4.0 * ROUNDING, qPrintable(QString::number(getDifference(render(clips, 2), expected))));
+
+        // One glyph
+        PDFRasterClipNode glyph = text;
+        glyph.glyphs.pop_back();
+        const std::vector<double> expectedGlyph = render(PDFRasterClips({ PDFRasterClipNode(), outer, createNode(1, { triangle }) }, QTransform(), PAGE, PDFRasterClips::Mode::Everything, nullptr, PDFRasterClipLimits(), box), 2);
+        QVERIFY(getDifference(render(PDFRasterClips({ PDFRasterClipNode(), outer, glyph }, QTransform(), PAGE, PDFRasterClips::Mode::Everything, nullptr, limits, box), 2), expectedGlyph) < 4.0 * ROUNDING);
+    }
+
+    // The new outline of a cut glyph is a part of the budget, a glyph inside of the box has none
+    text.parent = 0;
+    text.glyphs.pop_back();
+    const auto getBudget = [&text](const PDFRasterGeometryPointer& usedBox)
+    {
+        return *PDFRasterClips({ PDFRasterClipNode(), text }, QTransform(), PAGE, PDFRasterClips::Mode::Everything, nullptr, PDFRasterClipLimits(), usedBox).getBudget();
+    };
+    const PDFRasterClips boxClips({ PDFRasterClipNode() }, QTransform(), PAGE, PDFRasterClips::Mode::Everything, nullptr, PDFRasterClipLimits(), box);
+    PDFRasterShape shape = PDFRasterShape::createFill(*createGeometry({ triangle }), QTransform(), PAGE, false);
+    QVERIFY(boxClips.intersect(&shape, boxClips.getBoxClip()));
+    const PDFRasterClipBudget cutBudget = getBudget(box);
+    const PDFRasterClipBudget wholeBudget = getBudget(createGeometry({ createRectangle(0.0, 0.0, 20.0, 20.0) }));
+    QVERIFY(shape.getDataSize() > 0);
+    QCOMPARE(cutBudget.size - wholeBudget.size, qint64(shape.getDataSize()));
+    QCOMPARE(cutBudget.normalizedSize - wholeBudget.normalizedSize, qint64(shape.getDataSize()));
+    QCOMPARE(cutBudget.work, wholeBudget.work);
+}
+
+void RasterClipTest::complexShapesInTurnedBox()
+{
+    // A turned box and a shape of many edges are not intersected. The clips say that they are simplified, but nothing gets out of the box.
+    const PDFRasterGeometryPointer box = createGeometry({ { QPointF(8.0, 2.0), QPointF(14.0, 8.0), QPointF(8.0, 14.0), QPointF(2.0, 8.0) } });
+    const Polygon circle = createCircle(QPointF(8.0, 5.0), 4.0, 40000);
+    PDFRasterClipNode text;
+    text.type = Type::Text;
+    text.glyphs = { PDFRasterGlyph{ createGeometry({ circle }), QTransform() } };
+    const PDFRasterClips clips({ PDFRasterClipNode(), text }, QTransform(), PAGE, PDFRasterClips::Mode::Everything, nullptr, PDFRasterClipLimits(), box);
+    QVERIFY(clips.isSimplified());
+    const std::vector<double> values = render(clips, 1);
+    QVERIFY(std::abs(getValue(values, 8, 6) - 1.0) < ROUNDING);
+    QCOMPARE(getValue(values, 4, 3), 0.0);
+    QCOMPARE(getValue(values, 8, 12), 0.0);
+    QVERIFY(!PDFRasterClips({ PDFRasterClipNode() }, QTransform(), PAGE, PDFRasterClips::Mode::Everything, nullptr, PDFRasterClipLimits(), box).isSimplified());
+
+    // A shape beside a side of the box is empty, although its pixels are those of the side. Another one has to be multiplied.
+    const auto isCut = [&](const Polygon& polygon, bool* isEmpty)
+    {
+        PDFRasterShape shape = PDFRasterShape::createFill(*createGeometry({ polygon }), QTransform(), PAGE, false);
+        const bool result = clips.intersect(&shape, clips.getBoxClip());
+        *isEmpty = shape.isEmpty();
+        return result;
+    };
+    bool isEmpty = false;
+    QVERIFY(isCut(createCircle(QPointF(3.4, 3.4), 1.2, 40000), &isEmpty));
+    QVERIFY(isEmpty);
+    QVERIFY(isCut(createCircle(QPointF(1.5, 6.5), 0.9, 40000), &isEmpty));
+    QVERIFY(isEmpty);
+    QVERIFY(!isCut(circle, &isEmpty));
+    QVERIFY(!isEmpty);
+    QVERIFY(!isCut(createCircle(QPointF(13.0, 8.0), 1.5, 40000), &isEmpty));
+    QVERIFY(!isEmpty);
 }
 
 void RasterClipTest::fullPixels()

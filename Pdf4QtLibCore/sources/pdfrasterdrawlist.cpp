@@ -347,7 +347,6 @@ private:
     QRect m_page;                           ///< The whole picture
     QRect m_visible;                        ///< Its part inside of the visible box of the page
     int m_boxClip = 0;                      ///< Clip of everything (the bounding box of a cell), 0 = none
-    bool m_isBoxExceeded = false;           ///< Is a shape not cut by it, because it is too complex?
 
     // A page can have thousands of masks, so a list must not cost anything for all the groups and masks of the scene
     std::unordered_set<int> m_visitedGroups;
@@ -935,10 +934,9 @@ PDFRasterDrawListBuilder::Node PDFRasterDrawListBuilder::createNode(const PDFRas
 
 int PDFRasterDrawListBuilder::addShape(PDFRasterShape&& shape)
 {
-    if (m_boxClip != 0 && !m_list.m_clips->intersect(&shape, m_boxClip) && !m_isBoxExceeded)
+    if (m_boxClip != 0 && !m_list.m_clips->intersect(&shape, m_boxClip))
     {
         // Such a shape covers the pixels at the sides of the box a little more, it does not get out of them
-        m_isBoxExceeded = true;
         reportError(RenderErrorType::Error, PDFTranslationContext::tr("An object of a pattern is too complex, it is not cut exactly by the bounding box of the cell."));
     }
     if (shape.isEmpty() || !shape.getBounds().intersects(m_visible))

@@ -26,6 +26,9 @@
 #include <QtTest>
 
 #include "pdfcolorspaces.h"
+#include "pdfdecodedimage.h"
+#include "pdfdocument.h"
+#include "pdfimage.h"
 #include "pdfoperationcontrol.h"
 #include "pdfrasterdrawlist.h"
 #include "pdfrastersink.h"
@@ -157,6 +160,7 @@ private slots:
     void overlappingCells();
     void imagesInTouchingCells_data();
     void imagesInTouchingCells();
+    void stripsOverBox();
     void textClipInTouchingCells();
     void complexClipsInTouchingCells();
     void boxInPixel_data();
@@ -193,6 +197,7 @@ private slots:
     void canceledPreparation();
     void canceledDrawing();
     void memory();
+    void memoryOfOverlappingCells();
 
 private:
     using Node = RasterTestTreeNode;
@@ -772,6 +777,16 @@ void RasterPatternTest::overlappingCells()
         }
     }
 
+    // The last cell at the right side has only its cyan object in the picture. What the cell before it has painted by another ink must not stay under it.
+    const RasterTestTree inks = createTree(QSize(39, 8), createTiling(QRectF(0, 0, 20, 4), 10, 4, { Node::fill(QRectF(0, 0, 8, 4), RasterSourceColor::cmyk(1.0, 0.0, 0.0, 0.0)), Node::fill(QRectF(12, 0, 8, 4), RasterSourceColor::cmyk(0.0, 0.0, 1.0, 0.0)) }));
+    for (const Settings::Shortcuts shortcuts : { Settings::Shortcuts(Settings::AllShortcuts), Settings::Shortcuts(Settings::NoShortcut) })
+    {
+        Settings settings = inks.createSettings();
+        settings.shortcuts = shortcuts;
+        const QString failure = inks.check(settings, 1e-6);
+        QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    }
+
     // They are one group: an alpha of the object is applied once. Overlapping objects of the alpha 0.5 give 0.75, the object with 0.4 then 0.3.
     RasterTestTree tree = createTree(QSize(40, 12), createTiling(QRectF(0, 0, 8, 4), 4, 4, { Node::fill(QRectF(0, 0, 8, 4), red(), Mode::Normal, 0.5) }));
     tree.children.front().fillAlpha = 0.4;
@@ -836,6 +851,50 @@ void RasterPatternTest::imagesInTouchingCells()
     const RasterTestTree tree = createTree(size, createTiling(QRectF(0, 0, 10, 10), 10, 10, nodes));
     checkAlpha(tree.createScene(), tree.createSettings(), { QTransform::fromTranslate(0.5, 0.5), QTransform::fromTranslate(0.3, 0.9), QTransform::fromScale(1.03, 1.03), QTransform::fromScale(0.33, 0.33), QTransform(0.0, 0.37, -0.53, 0.0, 0.2, 0.0),
                                                                 QTransform::fromScale(0.07, 0.09), QTransform::fromScale(7.3, -5.9) }, 1.0);
+}
+
+void RasterPatternTest::stripsOverBox()
+{
+    // Gray images of the height 0.25 are joined to one. The two above the box are black: they are in the same pixels as the first ones in the box, but
+    // nothing of their color is in the cell. The others have the gray 0.8, so it is the color of all the pixels.
+    const QRectF box(0, 0, 10, 10);
+    std::vector<Node> nodes;
+    for (int i = -2; i < 42; ++i)
+    {
+        nodes.push_back(Node::fill(QRectF(0, 0.25 * i, 10, 0.25), red()).asImage());
+    }
+    const RasterTestTree tree = createTree(QSize(40, 30), createTiling(box, 10, 10, nodes));
+    pdf::PDFRasterScene scene = tree.createScene();
+    const pdf::PDFColorSpacePointer gray = RasterTestTree::createSpace(Model::Gray);
+    const auto createImage = [&gray](const QByteArray& sample)
+    {
+        pdf::PDFDictionaryBuilder dictionary;
+        dictionary.addEntry(pdf::PDFInplaceOrMemoryString("Width"), pdf::PDFObject::createInteger(1));
+        dictionary.addEntry(pdf::PDFInplaceOrMemoryString("Height"), pdf::PDFObject::createInteger(1));
+        dictionary.addEntry(pdf::PDFInplaceOrMemoryString("BitsPerComponent"), pdf::PDFObject::createInteger(8));
+        const pdf::PDFStream stream(std::move(dictionary), QByteArray::fromHex(sample));
+        const pdf::PDFDocument document;
+        pdf::PDFRenderErrorReporterDummy reporter;
+        return std::make_shared<const pdf::PDFDecodedImage>(pdf::PDFImage::createImage(&document, &stream, gray, false, pdf::RenderingIntent::Perceptual, &reporter));
+    };
+    for (size_t i = 0; i < nodes.size(); ++i)
+    {
+        pdf::PDFRasterItem& item = getItem(scene, scene.tilings.front().cell, int(i));
+        item.type = pdf::PDFRasterItem::Type::Image;
+        item.fill = pdf::PDFRasterPaint();
+        scene.images[size_t(item.image)] = createImage(i < 2 || i >= 42 ? "00" : "CC");
+    }
+    for (const QPointF& origin : { QPointF(0.5, 0.5), QPointF(0.0, 0.3), QPointF(0.7, 0.0) })
+    {
+        scene.tilings.front().matrix = QTransform::fromTranslate(origin.x(), origin.y());
+        const RasterTestTree::Image image = drawScene(scene, tree.createSettings());
+        QVERIFY(image.errors.isEmpty());
+        for (int i = 0; i < 40 * 30; ++i)
+        {
+            QVERIFY2(std::abs(getValue(image, 40, i % 40, i / 40, 3) - 1.0) < 3e-5, qPrintable(QString("Pixel (%1, %2): alpha %3").arg(i % 40).arg(i / 40).arg(getValue(image, 40, i % 40, i / 40, 3))));
+            QVERIFY2(std::abs(getValue(image, 40, i % 40, i / 40, 0) - 0.8) < 3e-5, qPrintable(QString("Pixel (%1, %2): %3").arg(i % 40).arg(i / 40).arg(getValue(image, 40, i % 40, i / 40, 0))));
+        }
+    }
 }
 
 void RasterPatternTest::textClipInTouchingCells()
@@ -1868,6 +1927,33 @@ void RasterPatternTest::canceledDrawing()
         // The renderer can draw again
         QVERIFY(renderer.drawTile(0));
         QCOMPARE(sink.count, 2);
+    }
+}
+
+void RasterPatternTest::memoryOfOverlappingCells()
+{
+    // The sum of the cells and one cell. Rows of cells painted over each other need the planes of a row, and cells that see what is under them those of
+    // the backdrop: three colors, the alpha and the shape.
+    constexpr int TILE_SIZE = 64;
+    constexpr qint64 GROUP_SIZE = 5 * TILE_SIZE * TILE_SIZE * qint64(sizeof(float));
+    for (const Mode mode : { Mode::Normal, Mode::Multiply })
+    {
+        std::vector<qint64> sizes;
+        for (const QSizeF& box : { QSizeF(8, 8), QSizeF(8, 11), QSizeF(11, 8), QSizeF(11, 11) })
+        {
+            RasterTestTree tree = createTree(QSize(100, 100), createTiling(QRectF(QPointF(0, 0), box), 8.3, 8.3, { Node::fill(QRectF(1, 1, 5, 5), red(), mode, 0.5) }));
+            tree.children.insert(tree.children.begin(), Node::fill(QRectF(0, 0, 50, 50), blue()));
+            const RasterPatternTestFactory factory;
+            Settings settings = tree.createSettings();
+            settings.sourceFactory = &factory;
+            QVERIFY(pdf::PDFRasterDrawList(tree.createScene(), settings).isValid());
+            QCOMPARE(factory.tilingSources.size(), size_t(1));
+            sizes.push_back(factory.tilingSources.front()->getMemorySize(TILE_SIZE));
+        }
+        const qint64 backdropSize = mode == Mode::Normal ? 0 : GROUP_SIZE;
+        QCOMPARE(sizes[1] - sizes[0], GROUP_SIZE + backdropSize);
+        QCOMPARE(sizes[2] - sizes[0], GROUP_SIZE + backdropSize);
+        QCOMPARE(sizes[3] - sizes[0], backdropSize);
     }
 }
 

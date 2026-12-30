@@ -3554,10 +3554,9 @@ bool PDFRasterClips::updateMaskProduct(int mask, const PDFRasterPlane& plane, PD
         maskPlane.data = memory.takeFloats(planeSize);
         if (m_boxClip != 0)
         {
-            // The masks have the parts of the pixels inside of the box, the shape multiplied by them has the box itself
+            // The masks have the parts of the pixels inside of the box, the shape multiplied by them has the box itself. So here is always a part of it.
             boxPlane.data = memory.takeFloats(planeSize);
             boxFill = getNode(m_boxClip).shape.getCoverage(boxPlane, workspace);
-            product.fill = boxFill == PDFRasterFill::Empty ? PDFRasterFill::Empty : product.fill;
         }
     }
     for (auto it = masks.crbegin(); it != masks.crend() && product.fill != PDFRasterFill::Empty; ++it)

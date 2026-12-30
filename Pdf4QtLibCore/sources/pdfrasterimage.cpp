@@ -62,31 +62,18 @@ public:
 
     /// The nearest side of a pixel, a middle of a pixel to the right. Of a pixel at the side of a cell only the part inside of the cell counts: the image
     /// has all of it, or nothing, so a side of the image at the side of the cell or behind it is that of the whole pixel. The cell cuts it exactly then.
-    static double getRoundedSide(double side, const Sides& cell)
+    static double getRoundedSide(double originalSide, const Sides& cell)
     {
-        if (side <= cell.first + SIDE_TOLERANCE)
-        {
-            return std::floor(cell.first);
-        }
-        if (side >= cell.second - SIDE_TOLERANCE)
-        {
-            return std::ceil(cell.second);
-        }
+        const double side = std::clamp(originalSide, cell.first, cell.second);
         const double pixel = std::floor(side + SIDE_TOLERANCE);
         const double middle = 0.5 * (std::max(pixel, cell.first) + std::min(pixel + 1.0, cell.second));
         return side >= middle - SIDE_TOLERANCE ? pixel + 1.0 : pixel;
     }
 
-    /// Only the sides at the side of the cell or behind it are moved, to the side of the whole pixel
-    static Sides getExactSides(const Sides& sides, const Sides& cell)
-    {
-        return Sides(sides.first <= cell.first + SIDE_TOLERANCE ? std::floor(cell.first) : sides.first, sides.second >= cell.second - SIDE_TOLERANCE ? std::ceil(cell.second) : sides.second);
-    }
-
     /// Rounds the sides, unless nothing would be left
     static Sides getRoundedSides(const Sides& sides, const Sides& cell)
     {
-        return isMiddleInside(sides, cell) ? Sides(getRoundedSide(sides.first, cell), getRoundedSide(sides.second, cell)) : getExactSides(sides, cell);
+        return isMiddleInside(sides, cell) ? Sides(getRoundedSide(sides.first, cell), getRoundedSide(sides.second, cell)) : sides;
     }
 
     /// The box of all the areas that are not empty
@@ -143,12 +130,6 @@ public:
 
     static PDFRasterShape createRoundedRectangle(const QRectF& box, const QRect& page, const std::optional<QRectF>& cellBox)
     {
-        if (cellBox && (box.right() <= cellBox->left() + SIDE_TOLERANCE || box.left() >= cellBox->right() - SIDE_TOLERANCE ||
-                        box.bottom() <= cellBox->top() + SIDE_TOLERANCE || box.top() >= cellBox->bottom() - SIDE_TOLERANCE))
-        {
-            // The image has no common area with the cell, the rounding must not give it one
-            return PDFRasterShape();
-        }
         const Sides x = getRoundedSides(Sides(box.left(), box.right()), getCellColumns(cellBox));
         const Sides y = getRoundedSides(Sides(box.top(), box.bottom()), getCellRows(cellBox));
         return createRectangle(QRectF(QPointF(x.first, y.first), QPointF(x.second, y.second)), QTransform(), page);
@@ -947,14 +928,9 @@ QRectF PDFRasterImageStrips::getRoundedBox(const std::vector<PDFRasterSourceFact
 {
     using Helper = PDFRasterImageHelper;
 
-    const QRectF exactBox = Helper::getBox(strips);
-    const Helper::Sides cellColumns = Helper::getCellColumns(cellBox);
-    const Helper::Sides cellRows = Helper::getCellRows(cellBox);
-    const Helper::Sides columns = Helper::getRoundedSides(Helper::Sides(exactBox.left(), exactBox.right()), cellColumns);
-    const Helper::Sides rows = Helper::getRoundedSides(Helper::Sides(exactBox.top(), exactBox.bottom()), cellRows);
-    const Helper::Sides exactColumns = Helper::getExactSides(Helper::Sides(exactBox.left(), exactBox.right()), cellColumns);
-    const Helper::Sides exactRows = Helper::getExactSides(Helper::Sides(exactBox.top(), exactBox.bottom()), cellRows);
-    const QRectF box(QPointF(exactColumns.first, exactRows.first), QPointF(exactColumns.second, exactRows.second));
+    const QRectF box = Helper::getBox(strips);
+    const Helper::Sides columns = Helper::getRoundedSides(Helper::Sides(box.left(), box.right()), Helper::getCellColumns(cellBox));
+    const Helper::Sides rows = Helper::getRoundedSides(Helper::Sides(box.top(), box.bottom()), Helper::getCellRows(cellBox));
     QRectF rounded(QPointF(columns.first, rows.first), QPointF(columns.second, rows.second));
     const QRectF inner = rounded;
     for (const PDFRasterSourceFactory::Strip& strip : strips)
