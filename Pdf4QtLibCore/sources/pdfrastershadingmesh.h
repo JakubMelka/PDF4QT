@@ -87,8 +87,8 @@ public:
     {
         Complete,
         Simplified,     ///< The patches are divided less than they need
-        Refused,        ///< Over the limits, nothing is painted: a mesh is never painted without a part of it
-        Canceled        ///< Nothing is prepared
+        Refused,        ///< Over the limits, it must not be drawn: a mesh is never painted without a part of it
+        Canceled        ///< The preparation did not end, it must not be drawn
     };
 
     /// What is in the pixels of a tile
