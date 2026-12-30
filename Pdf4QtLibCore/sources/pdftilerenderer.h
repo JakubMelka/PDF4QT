@@ -158,8 +158,10 @@ private:
         const float* constants = nullptr;       ///< One color, else the planes
         std::array<const float*, PDFRasterComponents::MAXIMUM> planes = { };    ///< nullptr = zero
         const float* weight = nullptr;          ///< Row: what the color is multiplied by
+        Mask kept = 0;                          ///< Components whose color is the one of the backdrop (overprint)
 
-        bool isZero(int component) const { return constants ? constants[component] == 0.0f : !planes[size_t(component)]; }
+        bool isKept(int component) const { return (kept & PDFRasterComponents::getMask(component)) != 0; }
+        bool isZero(int component) const { return !isKept(component) && (constants ? constants[component] == 0.0f : !planes[size_t(component)]); }
     };
 
     /// Planes of a source of colors
@@ -257,11 +259,17 @@ private:
 
     /// The row of the backdrop times its alpha for the component; \p target is used, if it has to be computed
     const float* getBackdropRow(const Buffers& buffers, int component, float* target, qsizetype offset, int count) const;
-    const float* getLayerRow(const Layer& layer, int component, float* target, qsizetype offset, int count) const;
+
+    /// The row of the color of a layer
+    /// \param backdrop Row of the backdrop times its alpha, which is the color of a kept component
+    const float* getLayerRow(const Layer& layer, int component, const float* backdrop, float* target, qsizetype offset, int count) const;
 
     /// Adds the row of the result of the blend function to the plane
     void accumulateRow(Buffers& buffers, int component, const float* keep, const Layer* layers, int layerCount, const float* const* rows, qsizetype offset, int count);
     float* getPaintedPlane(Buffers& buffers, int component);
+
+    /// Paints a component by Normal, which the overprint of the only layer keeps
+    void keepRow(Buffers& buffers, int component, const float* keep, const Layer& layer, qsizetype offset, int count);
 
     /// Numbers of the working rows
     enum Row
