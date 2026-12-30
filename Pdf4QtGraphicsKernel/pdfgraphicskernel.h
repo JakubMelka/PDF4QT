@@ -301,18 +301,24 @@ struct PDFGraphicsKernelTable
     void (*addScaledFromUInt8)(float* target, const unsigned char* source, float factor, int count);
     void (*addScaledFromUInt16)(float* target, const unsigned short* source, float factor, int count);
 
+    /// target = target + source * (weights * factor). The mean of rows of samples weighted by their alpha.
+    void (*addProductFromUInt8)(float* target, const unsigned char* source, const float* weights, float factor, int count);
+    void (*addProductFromUInt16)(float* target, const unsigned short* source, const float* weights, float factor, int count);
+
     /// target = source with exchanged bytes. The samples of 16 bits of a document have the higher byte first.
     void (*swapBytes)(unsigned short* target, const unsigned short* source, int count);
 
-    /// One component of pixels chosen by their index: target[i] = source[index[i] * stride] * factor. The source points to the component of the
-    /// pixel 0.
-    void (*gatherFromUInt8)(float* target, const unsigned char* source, int stride, const int* index, float factor, int count);
-    void (*gatherFromUInt16)(float* target, const unsigned short* source, int stride, const int* index, float factor, int count);
+    /// target = source[index] * factor
+    void (*gatherFromUInt8)(float* target, const unsigned char* source, const int* index, float factor, int count);
+    void (*gatherFromUInt16)(float* target, const unsigned short* source, const int* index, float factor, int count);
 
-    /// Weighted mean of neighboring pixels of a row with interleaved components, for one component. With s[j] = source[(start[i] + j) * stride]
+    /// Weighted mean of neighboring pixels of a row with interleaved components, for one component. With s[j] = source[index[i] + j * stride]
     /// and n = innerCount[i] (0 or more):
     /// target[i] = first[i] * s[0] + inner[i] * (s[1] + ... + s[n]) + beforeLast[i] * s[n + 1] + last[i] * s[n + 2].
-    void (*reduceColumns)(float* target, const float* source, int stride, const int* start, const int* innerCount, const float* first, const float* inner, const float* beforeLast, const float* last, int count);
+    void (*reduceColumns)(float* target, const float* source, int stride, const int* index, const int* innerCount, const float* first, const float* inner, const float* beforeLast, const float* last, int count);
+
+    /// The same without the inner pixels: target[i] = first[i] * s[0] + beforeLast[i] * s[1] + last[i] * s[2]
+    void (*mixColumns)(float* target, const float* source, int stride, const int* index, const float* first, const float* beforeLast, const float* last, int count);
 
     // ---------------------------------------------------------------------------------------------
     // Colors; any values

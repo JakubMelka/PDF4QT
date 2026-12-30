@@ -73,6 +73,10 @@ RasterTestTileDrawer::Page RasterTestTileDrawer::createPage(const pdf::PDFDocume
 
     const pdf::PDFRasterContentFactory sourceFactory;
     settings.sourceFactory = &sourceFactory;
+    if (m_settingsFunction)
+    {
+        m_settingsFunction(settings);
+    }
 
     Page result;
     result.scene = pdf::PDFRasterSceneRecorder::record(page, &document, &fontCache, &iccProfileCache, settings.cms.data(), &activity, options.control, &result.errors);

@@ -780,7 +780,11 @@ int PDFRasterDrawListBuilder::addSource(const PDFRasterItem& item, bool isStroke
     }
     if (!source)
     {
-        reportMissing(feature);
+        // Nothing is missing, if the creation was canceled; the list is not valid then
+        if (!isStopped())
+        {
+            reportMissing(feature);
+        }
         return -1;
     }
 
