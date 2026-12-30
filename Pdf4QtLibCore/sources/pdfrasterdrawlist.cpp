@@ -263,7 +263,7 @@ private:
     /// \returns the first item that is not added yet
     size_t addStrips(const std::vector<int>& items, size_t begin, size_t& checkedEnd, const Context& context, Nodes& nodes);
 
-    /// Adds images as one object with the exact areas
+    /// Adds images as one object
     void addJoined(const Strips& strips, int clip, const Context& context, Nodes& nodes);
 
     /// Area of the clip, if it is a rectangle parallel to the axes
@@ -1233,10 +1233,10 @@ size_t PDFRasterDrawListBuilder::addStrips(const std::vector<int>& items, size_t
         return begin;
     }
 
-    // The images beside each other. A clip with the shape of a rectangle cuts their areas.
+    // The images beside each other that can be one object. A clip with the shape of a rectangle cuts their areas.
     PDFRasterImageStrips neighbors;
     Strips strips;
-    std::vector<int> clips;
+    int commonClip = 0;
     size_t end = begin;
     for (const PDFRasterItem* item = getImage(end); item && !isStopped(); item = getImage(++end))
     {
@@ -1247,51 +1247,40 @@ size_t PDFRasterDrawListBuilder::addStrips(const std::vector<int>& items, size_t
         }
         const int clip = createNode(*item, context).clips[0];
         const std::optional<QRectF> clipBox = clip != 0 ? getClipBox(clip) : std::nullopt;
+        const int remainingClip = clipBox ? 0 : clip;
+        if (!strips.empty() && (remainingClip != commonClip || !PDFRasterImageStrips::isEqual(*strips.front().item, *item, m_scene, m_settings)))
+        {
+            break;
+        }
         const QRectF area = clipBox ? box->intersected(*clipBox) : *box;
         if (!neighbors.add(area))
         {
             break;
         }
         strips.push_back(PDFRasterSourceFactory::Strip{ item, area, PDFRasterColorSpaceHelper::clamp(item->state.fillAlpha) });
-        clips.push_back(clipBox ? 0 : clip);
+        commonClip = remainingClip;
     }
     if (strips.size() < 2 || !neighbors.hasThinArea())
     {
         // Every pixel belongs to one of them by the rounding of the sides. They are not searched again.
-        checkedEnd = std::max(end, begin + 1);
+        checkedEnd = end;
         return begin;
     }
-
-    // All of them have their exact areas, also those that cannot be one object: a rounded side beside an exact one would paint a part of a pixel twice
-    for (size_t i = 0; i < strips.size() && !isStopped();)
-    {
-        size_t next = i + 1;
-        while (next < strips.size() && clips[next] == clips[i] && PDFRasterImageStrips::isEqual(*strips[i].item, *strips[next].item, m_scene, m_settings))
-        {
-            ++next;
-        }
-        addJoined(Strips(strips.cbegin() + std::ptrdiff_t(i), strips.cbegin() + std::ptrdiff_t(next)), clips[i], context, nodes);
-        i = next;
-    }
+    addJoined(strips, commonClip, context, nodes);
     return end;
 }
 
 void PDFRasterDrawListBuilder::addJoined(const Strips& strips, int clip, const Context& context, Nodes& nodes)
 {
-    // The object is the box of all the pixels, the exact areas are the shape of the source. An equal alpha stays that of the object.
+    // The object is the box of all the images, the areas inside of it are the shape of the source. An equal alpha stays that of the object.
     Strips joined = strips;
-    QRectF box;
-    for (const PDFRasterSourceFactory::Strip& strip : strips)
-    {
-        box = strip.area.isEmpty() ? box : box.united(strip.area);
-    }
     const bool isAlphaEqual = std::all_of(strips.cbegin(), strips.cend(), [&strips](const PDFRasterSourceFactory::Strip& strip) { return strip.alpha == strips.front().alpha; });
     for (PDFRasterSourceFactory::Strip& strip : joined)
     {
         strip.alpha = isAlphaEqual ? 1.0 : strip.alpha;
     }
-    const QRectF pixels(QPointF(std::floor(box.left()), std::floor(box.top())), QPointF(std::ceil(box.right()), std::ceil(box.bottom())));
-    PDFRasterShape shape = PDFRasterImageFactory::createExactShape(QTransform(pixels.width(), 0.0, 0.0, pixels.height(), pixels.left(), pixels.top()), m_page);
+    const QRectF box = PDFRasterImageStrips::getRoundedBox(strips);
+    PDFRasterShape shape = PDFRasterImageFactory::createExactShape(QTransform(box.width(), 0.0, 0.0, box.height(), box.left(), box.top()), m_page);
     clip = clip != 0 && m_list.m_clips->intersect(&shape, clip) ? 0 : clip;
     PDFRasterItem item = *strips.front().item;
     item.state.fillAlpha = isAlphaEqual ? item.state.fillAlpha : 1.0;
@@ -1419,7 +1408,7 @@ void PDFRasterDrawListBuilder::addObject(Node&& node, const Context& context, No
     }
     if (limitedWork > 0 && limitedWork > m_settings.maximumWork - m_list.m_limitedWork)
     {
-        reportError(RenderErrorType::Error, PDFTranslationContext::tr("A pattern or a shading is too complex, it is not painted."));
+        reportError(RenderErrorType::Error, PDFTranslationContext::tr("A pattern, a shading or an image is too complex, it is not painted."));
         return;
     }
     m_list.m_limitedWork += limitedWork;

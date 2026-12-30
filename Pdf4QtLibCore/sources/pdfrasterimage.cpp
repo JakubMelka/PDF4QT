@@ -63,6 +63,17 @@ public:
         return isMiddleInside(begin, end) ? std::pair<double, double>(getRoundedSide(begin), getRoundedSide(end)) : std::pair<double, double>(begin, end);
     }
 
+    /// The box of all the areas that are not empty
+    static QRectF getBox(const std::vector<PDFRasterSourceFactory::Strip>& strips)
+    {
+        QRectF box;
+        for (const PDFRasterSourceFactory::Strip& strip : strips)
+        {
+            box = strip.area.isEmpty() ? box : box.united(strip.area);
+        }
+        return box;
+    }
+
     /// Contains the interval the middle of a pixel?
     static bool isMiddleInside(double begin, double end) { return getRoundedSide(begin) < getRoundedSide(end); }
 
@@ -876,13 +887,58 @@ bool PDFRasterImageStrips::isEqual(const PDFRasterItem& first, const PDFRasterIt
     return image && other && (!isOverprinted || isSameSpace(image->getSampleColorSpace(), other->getSampleColorSpace()));
 }
 
+QRectF PDFRasterImageStrips::getRoundedBox(const std::vector<PDFRasterSourceFactory::Strip>& strips)
+{
+    using Helper = PDFRasterImageHelper;
+
+    const QRectF box = Helper::getBox(strips);
+    const std::pair<double, double> columns = Helper::getRoundedSides(box.left(), box.right());
+    const std::pair<double, double> rows = Helper::getRoundedSides(box.top(), box.bottom());
+    QRectF rounded(QPointF(columns.first, rows.first), QPointF(columns.second, rows.second));
+    const QRectF inner = rounded;
+    for (const PDFRasterSourceFactory::Strip& strip : strips)
+    {
+        // The images of the size zero are not there
+        constexpr double TOLERANCE = 1e-6;
+        const QRectF& area = strip.area;
+        if (area.isEmpty())
+        {
+            continue;
+        }
+        if (area.right() <= inner.left() + TOLERANCE)
+        {
+            rounded.setLeft(box.left());
+        }
+        if (area.left() >= inner.right() - TOLERANCE)
+        {
+            rounded.setRight(box.right());
+        }
+        if (area.bottom() <= inner.top() + TOLERANCE)
+        {
+            rounded.setTop(box.top());
+        }
+        if (area.top() >= inner.bottom() - TOLERANCE)
+        {
+            rounded.setBottom(box.bottom());
+        }
+    }
+    return rounded;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 //  PDFRasterImageStripSource
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// Images beside each other as one source. For the part w of the area of an image in the pixel, its shape s, its opacity q and its color c:
 ///
-///     shape = sum(w s),   opacity = sum(w s q) / sum(w s),   color = sum(w s q c) / sum(w s q).
+///     shape = sum(w s) / n,   opacity = sum(w s q) / sum(w s),   color = sum(w s q c) / sum(w s q).
+///
+/// n is the part of the pixel in the box of all the images, so it is not 1 only at the outer sides. The coverage of the box is the shape of the object.
+/// In a pixel with the middle of an ordinary image (it has at least one pixel in both directions) n is sum(w), and a pixel touched only by ordinary
+/// images, but without their middles, is empty.
+///
+/// The areas are read by rows, a narrow column would need 16 pixels in each of them. So a source of columns works with swapped axes of the device: the
+/// matrices and the areas of the images are transposed, and the planes of a tile are transposed at its end.
 class PDFRasterImageStripSource : public PDFRasterSource
 {
 public:
@@ -899,7 +955,7 @@ public:
     virtual QRect getBounds() const override { return m_paintSource ? m_paintSource->getBounds() : PDFRasterSource::getBounds(); }
     virtual bool isBackdropUsed() const override { return m_paintSource && m_paintSource->isBackdropUsed(); }
     virtual qint64 getWork(const QRect& bounds) const override;
-    virtual qint64 getLimitedWork(const QRect& bounds) const override { return m_paintSource ? m_paintSource->getLimitedWork(bounds) : 0; }
+    virtual qint64 getLimitedWork(const QRect& bounds) const override;
     virtual qint64 getMemorySize(int tileSize) const override;
     virtual void getRows(const Rows& rows, PDFTileRenderer& renderer) const override;
 
@@ -913,6 +969,11 @@ private:
 
     static constexpr size_t COLOR_COUNT = size_t(PDFRasterComponents::MAXIMUM);
 
+    /// What is in a pixel of an object with ordinary images
+    static constexpr float KIND_NOTHING = 0.0f;
+    static constexpr float KIND_THIN = 1.0f;
+    static constexpr float KIND_ORDINARY = 2.0f;
+
     /// Sums of the numbers of the strips in a part of the target
     struct Sums
     {
@@ -921,17 +982,41 @@ private:
         float* shape = nullptr;                             ///< Sum of w s
         float* opacity = nullptr;                           ///< Sum of w s q; nullptr, if all q are 1
         std::array<float*, COLOR_COUNT> colors = { };       ///< Sums of w s q c
+        float* part = nullptr;                              ///< Sum of w; nullptr without ordinary images
+        float* kind = nullptr;                              ///< KIND_NOTHING, KIND_THIN or KIND_ORDINARY; nullptr without ordinary images
 
         float* getRow(float* plane, int x, int y) const { return plane + qsizetype(y - area.top()) * rowLength + (x - area.left()); }
     };
+
+    static bool isOrdinary(const QRectF& area) { return area.width() >= 1.0 && area.height() >= 1.0; }
+
+    /// Part of a pixel of a row or a column in the interval
+    static double getPart(double begin, double end, int pixel) { return std::max(std::min(end, pixel + 1.0) - std::max(begin, double(pixel)), 0.0); }
+
+    /// The area in the axes of the source and back
+    QRect getOriented(const QRect& area) const { return m_isTransposed ? QRect(area.top(), area.left(), area.height(), area.width()) : area; }
+
+    static void copyTransposed(float* target, int targetRowLength, const float* source, int sourceRowLength, int width, int height);
+
+    /// Is the work smaller with swapped axes?
+    static bool isTransposed(const std::vector<PDFRasterSourceFactory::Strip>& strips);
 
     /// Calls the function for the strips that touch the area and for the touched pixels
     template<typename Function>
     void visitStrips(const QRect& area, Function function) const;
 
+    /// Work for all the touched pixels, without that of the pattern
+    qint64 getStripWork(const QRect& bounds) const;
+
     void addStrip(const Strip& strip, const QRect& pixels, const Sums& sums, PDFTileRenderer& renderer) const;
+    void fillKinds(const Sums& sums) const;
+    void getSums(const Sums& sums, PDFTileRenderer& renderer) const;
 
     std::vector<Strip> m_strips;    ///< Sorted by their top
+    QRectF m_box;                   ///< Of all the strips
+    bool m_isTransposed = false;    ///< The areas and the matrices of the strips have swapped axes
+    bool m_hasOrdinary = false;
+    qint64 m_pixelWork = 0;         ///< The largest one of the strips
     std::shared_ptr<const PDFRasterSource> m_paintSource;   ///< Pattern of stencil masks
     double m_maximumHeight = 0.0;
     bool m_hasOpacity = false;
@@ -944,6 +1029,10 @@ PDFRasterImageStripSource::PDFRasterImageStripSource(const PDFRasterSourceFactor
 {
     // The question for the cancellation is quick, but there can be a hundred thousand strips
     constexpr size_t CONTROL_PERIOD = 64;
+    m_isTransposed = isTransposed(request.strips);
+    const QTransform axes = m_isTransposed ? QTransform(0.0, 1.0, 1.0, 0.0, 0.0, 0.0) : QTransform();
+    const QTransform toDevice = request.settings->toDevice * axes;
+    m_box = axes.mapRect(PDFRasterImageHelper::getBox(request.strips));
     m_strips.reserve(request.strips.size());
     PDFRasterSourceFactory::Request stripRequest = request;
     stripRequest.strips.clear();
@@ -953,16 +1042,54 @@ PDFRasterImageStripSource::PDFRasterImageStripSource(const PDFRasterSourceFactor
         const PDFRasterSourceFactory::Strip& requestStrip = request.strips[i];
         stripRequest.item = requestStrip.item;
         Strip strip;
-        strip.source = std::make_shared<const PDFRasterImageSource>(stripRequest, requestStrip.item->matrix * request.settings->toDevice);
-        strip.area = requestStrip.area;
+        strip.source = std::make_shared<const PDFRasterImageSource>(stripRequest, requestStrip.item->matrix * toDevice);
+        strip.area = axes.mapRect(requestStrip.area);
         strip.alpha = float(requestStrip.alpha);
         m_isComplete = strip.source->isComplete() && (i % CONTROL_PERIOD != 0 || !PDFOperationControl::isOperationCanceled(request.settings->operationControl));
         m_hasOpacity = m_hasOpacity || strip.source->hasOpacity() || strip.alpha != 1.0f;
         m_components |= strip.source->getComponents();
         m_maximumHeight = std::max(m_maximumHeight, strip.area.height());
+        m_hasOrdinary = m_hasOrdinary || isOrdinary(strip.area);
+        m_pixelWork = std::max(m_pixelWork, strip.source->getWork(QRect(0, 0, 1, 1)));
         m_strips.push_back(std::move(strip));
     }
     std::stable_sort(m_strips.begin(), m_strips.end(), [](const Strip& first, const Strip& second) { return first.area.top() < second.area.top(); });
+}
+
+bool PDFRasterImageStripSource::isTransposed(const std::vector<PDFRasterSourceFactory::Strip>& strips)
+{
+    // Read pixels of the rows and of the columns
+    double rowPixels = 0.0;
+    double columnPixels = 0.0;
+    for (const PDFRasterSourceFactory::Strip& strip : strips)
+    {
+        const double width = strip.area.width() + 1.0;
+        const double height = strip.area.height() + 1.0;
+        rowPixels += std::max(width, double(PDFRasterImageHelper::KERNEL_COUNT)) * height;
+        columnPixels += std::max(height, double(PDFRasterImageHelper::KERNEL_COUNT)) * width;
+    }
+    return columnPixels < rowPixels;
+}
+
+void PDFRasterImageStripSource::copyTransposed(float* target, int targetRowLength, const float* source, int sourceRowLength, int width, int height)
+{
+    // By blocks, which are whole in the cache
+    constexpr int BLOCK_SIZE = PDFRasterImageHelper::KERNEL_COUNT;
+    for (int blockY = 0; blockY < height; blockY += BLOCK_SIZE)
+    {
+        const int endY = std::min(blockY + BLOCK_SIZE, height);
+        for (int blockX = 0; blockX < width; blockX += BLOCK_SIZE)
+        {
+            const int endX = std::min(blockX + BLOCK_SIZE, width);
+            for (int y = blockY; y < endY; ++y)
+            {
+                for (int x = blockX; x < endX; ++x)
+                {
+                    target[qsizetype(y) * targetRowLength + x] = source[qsizetype(x) * sourceRowLength + y];
+                }
+            }
+        }
+    }
 }
 
 template<typename Function>
@@ -983,22 +1110,38 @@ void PDFRasterImageStripSource::visitStrips(const QRect& area, Function function
     }
 }
 
+qint64 PDFRasterImageStripSource::getStripWork(const QRect& bounds) const
+{
+    qint64 work = 0;
+    visitStrips(getOriented(bounds), [&work](const Strip& strip, const QRect& pixels) { work += strip.source->getWork(QRect(0, 0, PDFRasterImageHelper::getPaddedCount(pixels.width()), pixels.height())); });
+    return work;
+}
+
 qint64 PDFRasterImageStripSource::getWork(const QRect& bounds) const
 {
-    qint64 work = m_paintSource ? m_paintSource->getWork(bounds) : 0;
-    visitStrips(bounds, [&work](const Strip& strip, const QRect& pixels) { work += strip.source->getWork(pixels); });
-    return work;
+    return (m_paintSource ? m_paintSource->getWork(bounds) : 0) + getStripWork(bounds);
+}
+
+qint64 PDFRasterImageStripSource::getLimitedWork(const QRect& bounds) const
+{
+    // Only what is above one image over all the pixels, which is not limited
+    const qint64 imageWork = qint64(bounds.width()) * bounds.height() * m_pixelWork;
+    return (m_paintSource ? m_paintSource->getLimitedWork(bounds) : 0) + std::max(getStripWork(bounds) - imageWork, qint64(0));
 }
 
 qint64 PDFRasterImageStripSource::getMemorySize(int tileSize) const
 {
-    // The planes of a strip with its shape and its opacity, and the shape of stencils under a pattern; three rows
     qint64 size = m_paintSource ? m_paintSource->getMemorySize(tileSize) : 0;
     for (const Strip& strip : m_strips)
     {
         size = std::max(size, strip.source->getMemorySize(tileSize));
     }
-    return size + (std::popcount(m_components) + 3) * PDFRasterImageHelper::getRowSize(qint64(tileSize) * tileSize) + 3 * PDFRasterImageHelper::getRowSize(tileSize);
+
+    // The planes of a strip with its shape and its opacity, the shape of stencils under a pattern, the parts and the kinds, the transposed planes; three rows
+    const qint64 colorCount = std::popcount(m_components);
+    const qint64 rowLength = tileSize + (m_isTransposed ? PDFRasterImageHelper::KERNEL_COUNT : 0);
+    const qint64 planeCount = colorCount + 3 + (m_hasOrdinary ? 2 : 0) + (m_isTransposed ? colorCount + 2 : 0);
+    return size + planeCount * PDFRasterImageHelper::getRowSize(rowLength * tileSize) + 3 * PDFRasterImageHelper::getRowSize(rowLength);
 }
 
 void PDFRasterImageStripSource::addStrip(const Strip& strip, const QRect& pixels, const Sums& sums, PDFTileRenderer& renderer) const
@@ -1033,13 +1176,16 @@ void PDFRasterImageStripSource::addStrip(const Strip& strip, const QRect& pixels
     float* weights = memory.takeFloats(Mark(count));
     for (int i = 0; i < count; ++i)
     {
-        parts[i] = float(std::max(std::min(strip.area.right(), left + i + 1.0) - std::max(strip.area.left(), double(left + i)), 0.0));
+        parts[i] = float(getPart(strip.area.left(), strip.area.right(), left + i));
     }
     for (int y = pixels.top(); y < pixels.top() + pixels.height(); ++y)
     {
         const qsizetype offset = qsizetype(y - pixels.top()) * count;
-        const double part = std::min(strip.area.bottom(), y + 1.0) - std::max(strip.area.top(), double(y));
-        kernel.scale(weights, parts, float(std::max(part, 0.0)), count);
+        kernel.scale(weights, parts, float(getPart(strip.area.top(), strip.area.bottom(), y)), count);
+        if (sums.part)
+        {
+            kernel.addScaled(sums.getRow(sums.part, left, y), weights, 1.0f, count);
+        }
         if (rows.shape)
         {
             kernel.multiplyBy(weights, rows.shape + offset, count);
@@ -1065,68 +1211,159 @@ void PDFRasterImageStripSource::addStrip(const Strip& strip, const QRect& pixels
     memory.release(mark);
 }
 
-void PDFRasterImageStripSource::getRows(const Rows& rows, PDFTileRenderer& renderer) const
+void PDFRasterImageStripSource::fillKinds(const Sums& sums) const
+{
+    const auto fill = [&sums](const QRect& pixels, float kind)
+    {
+        for (int y = pixels.top(); y < pixels.top() + pixels.height(); ++y)
+        {
+            std::fill_n(sums.getRow(sums.kind, pixels.left(), y), pixels.width(), kind);
+        }
+    };
+    visitStrips(sums.area, [&fill](const Strip& strip, const QRect& pixels)
+    {
+        if (!isOrdinary(strip.area))
+        {
+            fill(pixels, KIND_THIN);
+        }
+    });
+    visitStrips(sums.area, [&fill](const Strip& strip, const QRect& pixels)
+    {
+        if (isOrdinary(strip.area))
+        {
+            const QPoint corner(int(PDFRasterImageHelper::getRoundedSide(strip.area.left())), int(PDFRasterImageHelper::getRoundedSide(strip.area.top())));
+            const QPoint end(int(PDFRasterImageHelper::getRoundedSide(strip.area.right())), int(PDFRasterImageHelper::getRoundedSide(strip.area.bottom())));
+            fill(QRect(corner, end - QPoint(1, 1)).intersected(pixels), KIND_ORDINARY);
+        }
+    });
+}
+
+void PDFRasterImageStripSource::getSums(const Sums& sums, PDFTileRenderer& renderer) const
 {
     using Mark = PDFGraphicsKernelMemory::Mark;
 
     PDFGraphicsKernelMemory& memory = renderer.getMemory();
     const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
     const Mark mark = memory.getMark();
-    const int count = PDFRasterImageHelper::getPaddedCount(rows.area.width());
-    const int height = rows.area.height();
-
-    // The sums are in the target. The shape of stencil masks painted by a pattern is multiplied by that of the pattern.
-    Sums sums;
-    sums.area = rows.area;
-    sums.rowLength = m_paintSource ? count : rows.rowLength;
-    sums.shape = m_paintSource ? memory.takeFloats(Mark(count) * Mark(height)) : rows.shape;
-    sums.opacity = m_hasOpacity ? rows.opacity : nullptr;
-    std::array<float*, COLOR_COUNT + 2> planes = { };
-    for (size_t i = 0; i < COLOR_COUNT; ++i)
-    {
-        sums.colors[i] = m_paintSource ? nullptr : rows.colors[i];
-        planes[i] = sums.colors[i];
-    }
+    const int count = PDFRasterImageHelper::getPaddedCount(sums.area.width());
+    std::array<float*, COLOR_COUNT + 4> planes = { };
+    std::copy(sums.colors.cbegin(), sums.colors.cend(), planes.begin());
     planes[COLOR_COUNT] = sums.shape;
     planes[COLOR_COUNT + 1] = sums.opacity;
+    planes[COLOR_COUNT + 2] = sums.part;
+    planes[COLOR_COUNT + 3] = sums.kind;
     for (float* plane : planes)
     {
-        for (int y = 0; plane && y < height; ++y)
+        for (int y = 0; plane && y < sums.area.height(); ++y)
         {
             kernel.fill(plane + qsizetype(y) * sums.rowLength, 0.0f, count);
         }
     }
-    visitStrips(rows.area, [&](const Strip& strip, const QRect& pixels) { addStrip(strip, pixels, sums, renderer); });
+    visitStrips(sums.area, [&](const Strip& strip, const QRect& pixels) { addStrip(strip, pixels, sums, renderer); });
+    if (sums.kind)
+    {
+        fillKinds(sums);
+    }
 
     // From the sums to the means
     float* row = memory.takeFloats(Mark(count));
+    float* parts = memory.takeFloats(Mark(count));
+    for (int i = 0; i < count; ++i)
+    {
+        parts[i] = float(getPart(m_box.left(), m_box.right(), sums.area.left() + i));
+    }
     const auto divide = [&](float* plane, const float* divisor)
     {
         std::copy_n(plane, count, row);
         kernel.unpremultiply(plane, row, divisor, count);
     };
-    for (int y = 0; y < height; ++y)
+    for (int y = 0; y < sums.area.height(); ++y)
     {
         const qsizetype offset = qsizetype(y) * sums.rowLength;
         float* shapeRow = sums.shape + offset;
         float* opacityRow = sums.opacity ? sums.opacity + offset : nullptr;
-        for (size_t i = 0; i < COLOR_COUNT; ++i)
+        for (float* plane : sums.colors)
         {
-            if (sums.colors[i])
+            if (plane)
             {
-                divide(sums.colors[i] + offset, opacityRow ? opacityRow : shapeRow);
+                divide(plane + offset, opacityRow ? opacityRow : shapeRow);
             }
         }
         if (opacityRow)
         {
             divide(opacityRow, shapeRow);
         }
-        std::copy_n(shapeRow, count, row);
+
+        const float rowPart = float(getPart(m_box.top(), m_box.bottom(), sums.area.top() + y));
+        for (int i = 0; i < count; ++i)
+        {
+            const float boxPart = rowPart * parts[i];
+            const float kind = sums.kind ? sums.kind[offset + i] : KIND_THIN;
+            const float divisor = kind == KIND_ORDINARY ? sums.part[offset + i] : kind == KIND_THIN ? boxPart : 0.0f;
+            row[i] = divisor > 0.0f ? shapeRow[i] / divisor : 0.0f;
+        }
         kernel.clamp(shapeRow, row, 0.0f, 1.0f, count);
+    }
+    memory.release(mark);
+}
+
+void PDFRasterImageStripSource::getRows(const Rows& rows, PDFTileRenderer& renderer) const
+{
+    using Mark = PDFGraphicsKernelMemory::Mark;
+    using Helper = PDFRasterImageHelper;
+
+    PDFGraphicsKernelMemory& memory = renderer.getMemory();
+    const Mark mark = memory.getMark();
+    const int count = Helper::getPaddedCount(rows.area.width());
+    const int height = rows.area.height();
+
+    // The left side of the area is a multiple of 16 in both axes
+    Sums sums;
+    sums.area = rows.area;
+    int skippedCount = 0;
+    if (m_isTransposed)
+    {
+        skippedCount = rows.area.top() & (Helper::KERNEL_COUNT - 1);
+        sums.area = QRect(rows.area.top() - skippedCount, rows.area.left(), height + skippedCount, count);
+    }
+    sums.rowLength = m_isTransposed ? Helper::getPaddedCount(sums.area.width()) : rows.rowLength;
+
+    // The sums are in the target, unless they are transposed. The shape of stencil masks painted by a pattern is multiplied by that of the pattern.
+    const auto takeSum = [&](float* target) { return m_isTransposed && target ? memory.takeFloats(Mark(sums.rowLength) * Mark(sums.area.height())) : target; };
+    float* shape = m_paintSource ? memory.takeFloats(Mark(rows.rowLength) * Mark(height)) : rows.shape;
+    float* opacity = m_hasOpacity ? rows.opacity : nullptr;
+    sums.shape = takeSum(shape);
+    sums.opacity = takeSum(opacity);
+    for (size_t i = 0; i < COLOR_COUNT; ++i)
+    {
+        sums.colors[i] = m_paintSource ? nullptr : takeSum(rows.colors[i]);
+    }
+    if (m_hasOrdinary)
+    {
+        sums.part = memory.takeFloats(Mark(sums.rowLength) * Mark(sums.area.height()));
+        sums.kind = memory.takeFloats(Mark(sums.rowLength) * Mark(sums.area.height()));
+    }
+    getSums(sums, renderer);
+
+    if (m_isTransposed)
+    {
+        const auto copy = [&](float* target, const float* source)
+        {
+            if (source)
+            {
+                copyTransposed(target, rows.rowLength, source + skippedCount, sums.rowLength, count, height);
+            }
+        };
+        copy(shape, sums.shape);
+        copy(opacity, sums.opacity);
+        for (size_t i = 0; i < COLOR_COUNT; ++i)
+        {
+            copy(rows.colors[i], sums.colors[i]);
+        }
     }
     if (m_paintSource)
     {
-        PDFRasterImageHelper::paintByStencil(*m_paintSource, rows, sums.shape, count, renderer);
+        Helper::paintByStencil(*m_paintSource, rows, shape, rows.rowLength, renderer);
     }
     memory.release(mark);
 }
