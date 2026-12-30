@@ -239,6 +239,7 @@ private:
 
     /// Marks the pixels touched by the line of the edge between two points
     void markEdge(Edge edge, const QPointF& first, const QPointF& last);
+    void markEdge(const QPointF& first, const QPointF& last) { markEdge(Edge(first, last, true), first, last); }
 
     /// Draws a pixel touched by an outer edge
     void drawPixel(int x, int y, const std::array<Edge, 3>& edges);
@@ -326,9 +327,7 @@ void PDFRasterShadingMeshPainter::mark(int item)
     {
         if ((outerEdges >> i) & 1)
         {
-            const QPointF& first = triangle[i];
-            const QPointF& last = triangle[(i + 1) % triangle.size()];
-            markEdge(Edge(first, last, true), first, last);
+            markEdge(triangle[i], triangle[(i + 1) % triangle.size()]);
         }
     }
 }
@@ -606,15 +605,15 @@ void PDFRasterShadingMeshPainter::drawCells(const Node& node, bool isMarking)
                 // one of the orientations are marked, so also those between both of them, where the patch is folded.
                 if (lowerArea * m_orientation < 0.0)
                 {
-                    markEdge(Edge(a.point, b.point, true), a.point, b.point);
-                    markEdge(Edge(b.point, c.point, true), b.point, c.point);
-                    markEdge(Edge(c.point, a.point, true), c.point, a.point);
+                    markEdge(a.point, b.point);
+                    markEdge(b.point, c.point);
+                    markEdge(c.point, a.point);
                 }
                 if (upperArea * m_orientation < 0.0)
                 {
-                    markEdge(Edge(d.point, c.point, true), d.point, c.point);
-                    markEdge(Edge(c.point, b.point, true), c.point, b.point);
-                    markEdge(Edge(b.point, d.point, true), b.point, d.point);
+                    markEdge(d.point, c.point);
+                    markEdge(c.point, b.point);
+                    markEdge(b.point, d.point);
                 }
                 continue;
             }
