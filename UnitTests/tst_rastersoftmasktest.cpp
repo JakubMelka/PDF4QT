@@ -47,8 +47,10 @@
 #include <cstring>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 using namespace pdftest;
@@ -154,6 +156,13 @@ public:
             std::fill_n(memory.takeFloats(count), count, 7.0f);
             memory.release(mark);
 
+            if (isWholeTile)
+            {
+                checkWholeTile(plane.rowLength, offset, renderer);
+                std::fill_n(memory.takeFloats(count), count, 7.0f);
+                memory.release(mark);
+            }
+
             fills.push_back(m_mask->getValues(plane, offset, renderer));
             areas.push_back(plane.area);
             for (int y = plane.area.top(); y <= plane.area.bottom() && fills.back() == pdf::PDFRasterFill::Partial; ++y)
@@ -172,8 +181,24 @@ public:
         mutable std::vector<QRect> areas;
         mutable std::vector<float> values;      ///< Of the moved masks
         mutable bool isInRange = true;
+        bool isWholeTile = false;               ///< The mask is asked for a whole tile too
 
     private:
+        void checkWholeTile(int tileSize, const QPointF& offset, pdf::PDFTileRenderer& renderer) const
+        {
+            pdf::PDFGraphicsKernelMemory& memory = renderer.getMemory();
+            const pdf::PDFGraphicsKernelMemory::Mark mark = memory.getMark();
+            pdf::PDFRasterPlane plane;
+            plane.area = QRect(0, 0, tileSize, tileSize);
+            plane.rowLength = tileSize;
+            plane.data = memory.takeFloats(size_t(tileSize) * size_t(tileSize));
+            if (m_mask->getValues(plane, offset, renderer) == pdf::PDFRasterFill::Partial)
+            {
+                values.insert(values.end(), plane.data, plane.data + tileSize * tileSize);
+            }
+            memory.release(mark);
+        }
+
         std::shared_ptr<const pdf::PDFRasterMask> m_mask;
     };
 
@@ -182,12 +207,14 @@ public:
         clips.push_back(request.clips);
         contents.push_back(PDFRasterContentFactory::createMask(request));
         mask = std::make_shared<ValueMask>(contents.back());
+        mask->isWholeTile = isWholeTile;
         return mask;
     }
 
     mutable std::vector<std::shared_ptr<const pdf::PDFRasterClips>> clips;
     mutable std::vector<std::shared_ptr<const pdf::PDFRasterMask>> contents;    ///< The inner ones first
     mutable std::shared_ptr<ValueMask> mask;                                    ///< The last created one
+    bool isWholeTile = false;
 };
 
 /// Is canceled from a question on
@@ -233,6 +260,8 @@ private slots:
     void constantTiles();
     void sharedClips();
     void masksInCells();
+    void manyCalibratedColors();
+    void backdropOfProfile();
     void blackOfProfile();
     void memoryOfKinds();
     void skippedElements();
@@ -255,6 +284,9 @@ private:
     using Model = RasterColorSpace::Model;
 
     static constexpr double TOLERANCE = 2e-5;
+
+    /// The results of the reference compositor for the random trees by the space and the seed. The rows of the shortcuts have the same trees.
+    std::map<std::pair<int, quint64>, std::vector<std::optional<RasterReferenceCompositor::Result>>> m_expected;
 
     static RasterSourceColor red() { return RasterSourceColor::rgb(0.9, 0.2, 0.1); }
     static RasterSourceColor white() { return RasterSourceColor::gray(1.0); }
@@ -396,7 +428,7 @@ void RasterSoftMaskTest::randomTrees()
         const RasterTestTree tree = generator.create(Model(space), QSize(20, 4), 2, 3);
         Settings settings = tree.createSettings();
         settings.shortcuts = Settings::Shortcuts(shortcuts);
-        if (!tree.check(settings, TOLERANCE).isEmpty())
+        if (!tree.check(settings, TOLERANCE, m_expected[{ space, seed }]).isEmpty())
         {
             const RasterTestTree reduced = tree.reduce(settings, TOLERANCE);
             QFAIL(qPrintable(QString("Seed %1: %2\n%3").arg(seed).arg(reduced.check(settings, TOLERANCE), reduced.toString())));
@@ -846,8 +878,11 @@ void RasterSoftMaskTest::masksInCells()
         RasterTestTree tree;
         tree.size = QSize(128, 64);
         tree.children = { Node::fill(QRectF(0, 0, 128, 64), white()).withTiling(tiling) };
-        const RasterSoftMaskTestWatchFactory factory;
+        RasterSoftMaskTestWatchFactory factory;
+        // The interface says nothing of the size of the group: the pixels around it have to be 0 too
+        factory.isWholeTile = true;
         Settings settings = tree.createSettings();
+        settings.tileSize = 64;
         settings.sourceFactory = &factory;
         settings.shortcuts.setFlag(Settings::RepeatCells, false);
         const RasterTestTree::Image image = tree.draw(settings);
@@ -874,6 +909,68 @@ void RasterSoftMaskTest::masksInCells()
         const qint64 objectWork = 2 * pdf::PDFRasterPreparation::ELEMENT_WORK + 3 * 3;
         QCOMPARE(factory.contents.back()->getWork(), objectWork + 2 * 5 * 5);
     }
+}
+
+void RasterSoftMaskTest::manyCalibratedColors()
+{
+    // 512 colors in a mask with the space CalRGB, each over 16 pixels in four rows, so the computed values are remembered and found again
+    const double steps = 511.0;
+    std::vector<Node> objects;
+    for (int i = 0; i < 512; ++i)
+    {
+        objects.push_back(Node::fill(QRectF(4 * (i % 32), 4 * (i / 32), 4, 4), white()));
+    }
+    RasterTestTree tree;
+    tree.size = QSize(128, 64);
+    tree.children = { Node::fill(QRectF(0, 0, 128, 64), RasterSourceColor::gray(0.0)).withMask(createMask(objects, Model::RGB)) };
+    pdf::PDFRasterScene scene = tree.createScene();
+    pdf::PDFRasterGroup& group = scene.groups[size_t(scene.softMasks.back().group)];
+    group.colorSpace = createSpace("[/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [1.8 2 2.2] /Matrix [0.4 0.2 0.05 0.3 0.7 0.1 0.2505 0.1 0.939] >>]");
+    const auto getColor = [steps](int i) { return std::array<double, 3>{ i / steps, (511 - i) / steps, ((i * 37) % 512) / steps }; };
+    for (int i = 0; i < 512; ++i)
+    {
+        pdf::PDFRasterPaint& paint = scene.items[size_t(group.items[size_t(i)])].fill;
+        paint.colorSpace = group.colorSpace;
+        paint.color = pdf::PDFRasterColor();
+        for (const double component : getColor(i))
+        {
+            paint.color.push_back(float(component));
+        }
+    }
+    const RasterTestTree::Image image = drawScene(scene, tree.createSettings());
+    QVERIFY(image.errors.isEmpty());
+    for (int y = 0; y < 64; ++y)
+    {
+        for (int x = 0; x < 128; ++x)
+        {
+            const std::array<double, 3> color = getColor(y / 4 * 32 + x / 4);
+            const double expected = 0.2 * std::pow(color[0], 1.8) + 0.7 * std::pow(color[1], 2.0) + 0.1 * std::pow(color[2], 2.2);
+            QVERIFY2(std::abs(getAlpha(image, 128, x, y) - expected) < 2e-6, qPrintable(QString("Pixel (%1, %2): %3, expected %4").arg(x).arg(y).arg(getAlpha(image, 128, x, y)).arg(expected)));
+        }
+    }
+}
+
+void RasterSoftMaskTest::backdropOfProfile()
+{
+    // /BC in a space with a profile: its luminosity around the group, also in a tile that the group does not touch, and under the group the color
+    // composited before the conversion (11.5.3)
+    const pdf::PDFCMSPointer cms = RasterTestDrawer::createColorManagement(pdf::PDFDocument(), RasterTestDrawOptions::ColorManagement::LittleCms);
+    const RasterColorSpace space = RasterColorSpace::cie(RasterColorSpace::Model::RGB, "rgb");
+    Mask mask = createMask({ Node::fill(QRectF(0, 0, 8, 6), RasterSourceColor::rgb(1.0, 1.0, 1.0)).withAlpha(0.5) }, Model::RGB);
+    mask.backdrop = { 0.2, 0.6, 0.9 };
+    RasterTestTree tree = createMasked(mask);
+    tree.size = QSize(200, 6);
+    tree.children.front().rects.front() = QRectF(0, 0, 200, 6);
+    pdf::PDFRasterScene scene = tree.createScene();
+    scene.groups[size_t(scene.softMasks.back().group)].colorSpace = createProfileSpace(RasterTestProfiles::createRgb(1.0), 3);
+    Settings settings = tree.createSettings();
+    settings.cms = cms;
+    settings.tileSize = 64;
+    const RasterTestTree::Image image = drawScene(scene, settings);
+    QVERIFY(image.errors.isEmpty());
+    QVERIFY(std::abs(getAlpha(image, 200, 12, 3) - RasterScene::getProfileLuminosity({ 0.2, 0.6, 0.9 }, space)) < 1e-5);
+    QVERIFY(std::abs(getAlpha(image, 200, 190, 3) - RasterScene::getProfileLuminosity({ 0.2, 0.6, 0.9 }, space)) < 1e-5);
+    QVERIFY(std::abs(getAlpha(image, 200, 3, 3) - RasterScene::getProfileLuminosity({ 0.6, 0.8, 0.95 }, space)) < 1e-4);
 }
 
 void RasterSoftMaskTest::blackOfProfile()
@@ -1166,6 +1263,7 @@ void RasterSoftMaskTest::invalidMasks()
         scene.softMasks[1].group = group;
         const RasterTestTree::Image image = drawScene(scene, tree.createSettings());
         QCOMPARE(image.errors.size(), 1);
+        QVERIFY2(image.errors.front().message.contains("soft mask"), qPrintable(image.errors.front().message));
         QCOMPARE(getAlpha(image, 16, 3, 3), 0.0);
     }
 

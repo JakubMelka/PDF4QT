@@ -173,8 +173,12 @@ struct RasterTestTree
     /// Compares the picture with the reference compositor. The tolerance is that of a color times its alpha. An empty text is a success.
     QString compare(const Image& image, double tolerance) const;
 
+    /// The same, \p expectedPixels are the results of the reference compositor for the pixels of this tree. The empty ones are computed.
+    QString compare(const Image& image, double tolerance, std::vector<std::optional<RasterReferenceCompositor::Result>>& expectedPixels) const;
+
     /// Draws the tree and compares it. An empty text is a success.
     QString check(const pdf::PDFRasterDrawListSettings& settings, double tolerance) const;
+    QString check(const pdf::PDFRasterDrawListSettings& settings, double tolerance, std::vector<std::optional<RasterReferenceCompositor::Result>>& expectedPixels) const;
 
     /// Leaves out nodes and their parameters, as long as the check fails
     RasterTestTree reduce(const pdf::PDFRasterDrawListSettings& settings, double tolerance) const;

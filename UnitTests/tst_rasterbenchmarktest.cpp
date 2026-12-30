@@ -594,6 +594,14 @@ public:
             const QByteArray pattern = page.addTilingPattern("0 0.8 0.9 0 k 0.4 0.4 1 1 re f", QRectF(0, 0, step, step), step, step);
             page.add("/Pattern cs " + pattern + " scn " + RasterTestPage::rect(QRectF(0, 0, WIDTH, HEIGHT)) + "f");
         });
+        add("30000 small cells with a soft mask", 2, [](RasterTestPage& page)
+        {
+            const double step = std::sqrt(WIDTH * HEIGHT / 30000.0);
+            const QByteArray group = page.addGroup("0.7 g 0 0 3 3 re f", true, false, "/DeviceGray", QByteArray(), QRectF(0, 0, 5, 5));
+            const QByteArray state = page.addMaskState(page.createSoftMask("Luminosity", group));
+            const QByteArray pattern = page.addTilingPattern(state + " gs 0 0.8 0.9 0 k 0.4 0.4 2.5 2.5 re f", QRectF(0, 0, step, step), step, step);
+            page.add("/Pattern cs " + pattern + " scn " + RasterTestPage::rect(QRectF(0, 0, WIDTH, HEIGHT)) + "f");
+        });
         add("large cell of a pattern", 1, [](RasterTestPage& page)
         {
             // 3000 small paths of many colors, repeated nine times

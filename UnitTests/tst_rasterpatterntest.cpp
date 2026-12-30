@@ -43,7 +43,9 @@
 #include <functional>
 #include <latch>
 #include <limits>
+#include <map>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -158,6 +160,7 @@ private slots:
     void isolatedKnockoutGroup();
     void movedCells_data();
     void movedCells();
+    void masksOfMovedCells();
     void areaInCells();
     void cellsOverPage();
     void movedText();
@@ -188,6 +191,9 @@ private:
     using Model = RasterColorSpace::Model;
 
     static constexpr double TOLERANCE = 2e-5;
+
+    /// The results of the reference compositor for the random trees by the space and the seed. The rows of the shortcuts have the same trees.
+    std::map<std::pair<int, quint64>, std::vector<std::optional<RasterReferenceCompositor::Result>>> m_expected;
 
     static RasterTestTree::Image drawScene(const pdf::PDFRasterScene& scene, const Settings& settings);
 
@@ -312,7 +318,7 @@ void RasterPatternTest::randomTrees()
         const RasterTestTree tree = generator.create(Model(space), QSize(20, 6), 2, 3);
         Settings settings = tree.createSettings();
         settings.shortcuts = Settings::Shortcuts(shortcuts);
-        if (!tree.check(settings, TOLERANCE).isEmpty())
+        if (!tree.check(settings, TOLERANCE, m_expected[{ space, seed }]).isEmpty())
         {
             const RasterTestTree reduced = tree.reduce(settings, TOLERANCE);
             QFAIL(qPrintable(QString("Seed %1: %2\n%3").arg(seed).arg(reduced.check(settings, TOLERANCE), reduced.toString())));
@@ -884,6 +890,32 @@ void RasterPatternTest::movedCells()
     QCOMPARE(factory.drawnCount == 1, isPeriod);
     // A source that cannot be moved never gets a vector
     QVERIFY(isMovable || std::all_of(factory.offsets.cbegin(), factory.offsets.cend(), [](const QPointF& offset) { return offset == QPointF(); }));
+}
+
+void RasterPatternTest::masksOfMovedCells()
+{
+    // The source of colors is in the soft mask of the object in the cell. When it cannot be moved, neither the mask nor the cell can: they are prepared for
+    // each place, and the picture is the same.
+    RasterTestTreeMask mask;
+    mask.group = Node::group(true, false, { Node::fill(QRectF(2, 2, 14, 14), red()) }).withSpace(Model::RGB);
+    const RasterTestTree tree = createTree(QSize(100, 50), createTiling(QRectF(0, 0, 18, 18), 20.37, 20.37, { Node::fill(QRectF(0, 0, 18, 18), blue()).withMask(mask) }));
+    pdf::PDFRasterScene scene = tree.createScene();
+    setSource(getItem(scene, scene.softMasks.back().group, 0));
+    std::vector<RasterTestTree::Image> images;
+    for (const bool isMovable : { true, false })
+    {
+        RasterPatternTestFactory factory;
+        factory.isMovable = isMovable;
+        Settings settings = tree.createSettings();
+        settings.sourceFactory = &factory;
+        images.push_back(drawScene(scene, settings));
+        QVERIFY(images.back().errors.isEmpty());
+        QCOMPARE(factory.sourceCount, isMovable ? 1 : 16);
+        QCOMPARE(std::all_of(factory.offsets.cbegin(), factory.offsets.cend(), [](const QPointF& offset) { return offset == QPointF(); }), !isMovable);
+    }
+    const QString failure = compareImages(images[0], images[1], 100, 1e-5);
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    QVERIFY(getValue(images[0], 100, 8, 8, 3) > 0.1);
 }
 
 void RasterPatternTest::areaInCells()
