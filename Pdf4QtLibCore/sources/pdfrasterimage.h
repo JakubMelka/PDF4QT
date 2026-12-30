@@ -31,6 +31,7 @@
 #include <QSize>
 #include <QTransform>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -67,6 +68,9 @@ public:
     /// \param size Size of the image in samples
     /// \param isSmooth Interpolation of an enlarged image
     explicit PDFRasterImageSampler(const QTransform& toDevice, QSize size, bool isSmooth);
+
+    /// Numbers read for a pixel, at least one for each component
+    double getReadCount() const { return std::max(m_x.reduction / m_plane->getScaleX(), 1.0) * std::max(m_y.reduction / m_plane->getScaleY(), 1.0) * m_plane->getComponentCount(); }
 
     /// Samples of the image in a pixel, for the choice of a level
     double getReductionX() const { return m_x.reduction; }

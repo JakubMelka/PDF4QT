@@ -471,7 +471,7 @@ public:
     virtual bool hasAlpha() const override { return m_paintSource && m_paintSource->hasAlpha(); }
     virtual QRect getBounds() const override;
     virtual bool isBackdropUsed() const override { return m_paintSource && m_paintSource->isBackdropUsed(); }
-    virtual qint64 getWork(const QRect& bounds) const override { return m_paintSource ? m_paintSource->getWork(bounds) : 0; }
+    virtual qint64 getWork(const QRect& bounds) const override { return qint64(bounds.width()) * bounds.height() * m_pixelWork + (m_paintSource ? m_paintSource->getWork(bounds) : 0); }
     virtual qint64 getLimitedWork(const QRect& bounds) const override { return m_paintSource ? m_paintSource->getLimitedWork(bounds) : 0; }
     virtual qint64 getMemorySize(int tileSize) const override;
     virtual void getRows(const Rows& rows, PDFTileRenderer& renderer) const override;
@@ -500,6 +500,9 @@ private:
     void getColorRows(const Rows& rows, const Region& region, const float* mask, PDFGraphicsKernelMemory& memory) const;
 
     static void clearColors(const Rows& rows, const Region& region);
+
+    /// Measured: four samples need the time of a filled pixel, the rest of the drawing that of eight
+    static qint64 getSamplerWork(const PDFRasterImageSampler& sampler) { return 8 + qint64(std::min(sampler.getReadCount(), 1.0e9)) / 4; }
     static void copyRows(float* target, int rowLength, const float* source, int count, int rowCount);
 
     /// target = offset + source * factor
@@ -512,6 +515,7 @@ private:
     bool m_isMaskOpacity = false;
     bool m_isColorKey = false;
     bool m_isComplete = true;
+    qint64 m_pixelWork = 0;                         ///< Estimated time of a pixel in filled pixels
     bool m_hasMatte = false;
     std::vector<Component> m_components;
     std::optional<PDFRasterObjectColorConversion> m_conversion;
@@ -526,14 +530,22 @@ PDFRasterImageSource::PDFRasterImageSource(const PDFRasterSourceFactory::Request
     m_isColorKey = maskType == PDFDecodedImage::MaskType::ColorKey;
     m_isMaskOpacity = maskType == PDFDecodedImage::MaskType::Soft;
 
+    // The levels are a part of the budget of the page. An image without a level is not left out, all its samples are read in the drawing: a page
+    // with many photographs stays visible, only slower.
+    const auto takeBudget = [&request](const PDFDecodedImage::LevelCost& cost) { return cost.memory == 0 || request.nesting.preparation->takeBudget(cost.work, cost.memory); };
+
     // The mask has its own resolution and its own levels
     const PDFImageData& maskData = m_image->isStencilMask() ? m_image->getImageData() : m_image->getMaskData();
     if (maskData.isValid())
     {
         PDFRasterImageSampler sampler(toDevice, QSize(int(maskData.getWidth()), int(maskData.getHeight())), settings.smoothImages || (m_image->isStencilMask() ? m_image->isInterpolated() : m_image->isMaskInterpolated()));
-        sampler.setPlane(m_image->getMask(sampler.getReductionX(), sampler.getReductionY(), settings.operationControl));
+        const double reductionX = sampler.getReductionX();
+        const double reductionY = sampler.getReductionY();
+        const bool isLevel = takeBudget(m_image->getMaskCost(reductionX, reductionY));
+        sampler.setPlane(m_image->getMask(isLevel ? reductionX : 1.0, isLevel ? reductionY : 1.0, settings.operationControl));
         if (sampler.getPlane())
         {
+            m_pixelWork += getSamplerWork(sampler);
             m_mask = std::move(sampler);
         }
     }
@@ -545,8 +557,12 @@ PDFRasterImageSource::PDFRasterImageSource(const PDFRasterSourceFactory::Request
 
     const PDFImageData& imageData = m_image->getImageData();
     m_colors.emplace(toDevice, QSize(int(imageData.getWidth()), int(imageData.getHeight())), settings.smoothImages || m_image->isInterpolated());
-    m_colors->setPlane(m_image->getColors(m_colors->getReductionX(), m_colors->getReductionY(), settings.operationControl));
+    const double reductionX = m_colors->getReductionX();
+    const double reductionY = m_colors->getReductionY();
+    const bool isLevel = takeBudget(m_image->getColorsCost(reductionX, reductionY));
+    m_colors->setPlane(m_image->getColors(isLevel ? reductionX : 1.0, isLevel ? reductionY : 1.0, settings.operationControl));
     m_isComplete = bool(m_colors->getPlane());
+    m_pixelWork += m_isComplete ? getSamplerWork(*m_colors) : 0;
 
     const PDFRasterState& state = request.item->state;
     const PDFColorSpacePointer& colorSpace = m_image->getSampleColorSpace();

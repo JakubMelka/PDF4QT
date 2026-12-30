@@ -150,6 +150,8 @@ private slots:
     void pixels();
     void formats_data();
     void formats();
+    void labImages();
+    void nearlyParallel();
     void turnedNearest_data();
     void turnedNearest();
     void turnedReduction_data();
@@ -182,6 +184,7 @@ private slots:
     void matteColors_data();
     void matteColors();
     void matteOfLab();
+    void matteWithLevels();
     void opacityInData();
 
     // JPEG 2000
@@ -205,6 +208,8 @@ private slots:
     void sameBits();
     void shortcuts();
     void memoryOfSources();
+    void budgetOfLevels();
+    void workOfSources();
     void sharedImage();
     void canceledCreation();
     void hiddenImages();
@@ -449,6 +454,76 @@ void RasterImageTest::formats()
         return getRounded(reducedBox).contains(x, y) ? reduced.getPixel(x, y) : getRounded(enlargedBox).contains(x, y) ? enlarged.getPixel(x, y) : getNothing(channelCount);
     });
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
+}
+
+void RasterImageTest::labImages()
+{
+    // The mean of L*, a* and b* of a pixel is computed here, /Decode limited to /Range for each sample. The color has to be that of a path filled by
+    // these numbers.
+    const QByteArray space = "[/Lab << /WhitePoint [0.9505 1 1.089] /Range [-60 80 -100 50] >>]";
+    const std::array<std::array<double, 2>, 3> ranges = { { { 0.0, 100.0 }, { -60.0, 80.0 }, { -100.0, 50.0 } } };
+    for (const QByteArray& entries : { QByteArray(), QByteArray("/Decode [-40 100 20 180 50 -100]") })
+    {
+        const std::array<std::array<double, 2>, 3> decode = entries.isEmpty() ? ranges : std::array<std::array<double, 2>, 3>{ { { -40.0, 100.0 }, { 20.0, 180.0 }, { 50.0, -100.0 } } };
+        const RasterTestImageData data = RasterTestImageData::createRandom(60, 48, 8, 3, space, 19, entries);
+        RasterTestImageReference samples(data);
+        samples.value = [&, stored = samples.value](int x, int y, int component)
+        {
+            const std::array<double, 2>& range = decode[size_t(component)];
+            return std::clamp(range[0] + stored(x, y, component) * (range[1] - range[0]), ranges[size_t(component)][0], ranges[size_t(component)][1]);
+        };
+        std::array<RasterTestImage, 2> images;
+        for (const bool isImage : { false, true })
+        {
+            RasterTestPage page;
+            page.setGroup("/CS /DeviceRGB");
+            if (isImage)
+            {
+                page.add(drawImage(page.addImage(data), createMatrix(QRectF(0.0, 0.0, 10.0, 8.0), 0, false)));
+            }
+            else
+            {
+                page.add(page.addColorSpace(space) + " cs ");
+                for (int i = 0; i < 80; ++i)
+                {
+                    const int x = i % 10;
+                    const int y = i / 10;
+                    std::vector<double> color = samples.getMean(6 * x, 6 * (x + 1), 6 * y, 6 * (y + 1));
+                    color.pop_back();
+                    page.add(RasterTestPage::numbers(color) + " sc " + RasterTestPage::rect(QRectF(x, SIZE - 1 - y, 1.0, 1.0)) + "f ");
+                }
+            }
+            images[isImage ? 1 : 0] = draw(page);
+        }
+        QVERIFY(images[0].isValid() && images[0].errors.isEmpty());
+        const QString failure = compare(images[1], [&images](int x, int y) { return std::vector<double>{ images[0].getValue(x, y, 0), images[0].getValue(x, y, 1), images[0].getValue(x, y, 2), images[0].getValue(x, y, 3) }; }, 3e-4);
+        QVERIFY2(failure.isEmpty(), qPrintable(failure));
+        QCOMPARE(images[0].getValue(9, 7, 3), 1.0f);
+    }
+}
+
+void RasterImageTest::nearlyParallel()
+{
+    // An image turned by less than a thousandth of a pixel is parallel to the axes, its sides are rounded: 20.4 is the side of the pixel 20. A turn that
+    // can be seen keeps the exact area.
+    for (const bool isColumn : { false, true })
+    {
+        for (const double shift : { 0.0005, 0.002, -0.002 })
+        {
+            RasterTestPage page;
+            page.setGroup("/CS /DeviceGray");
+            const QByteArray image = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 255 }, QByteArray() });
+            page.add(drawImage(image, isColumn ? QTransform(shift, 100.0, 80.0, 0.0, 20.4, 30.0) : QTransform(80.0, 0.0, shift, -100.0, 20.4, 130.0)));
+            page.add(drawImage(image, isColumn ? QTransform(0.0, 20.0, 80.0, shift, 100.4, 150.0) : QTransform(80.0, shift, 0.0, -20.0, 100.4, 170.0)));
+            const RasterTestImage result = draw(page);
+            QVERIFY(result.isValid() && result.errors.isEmpty());
+            for (const QPoint& pixel : { QPoint(20, 80), QPoint(100, 160) })
+            {
+                const double alpha = result.getValue(pixel.x(), pixel.y(), 1);
+                QVERIFY2(std::abs(alpha - (shift == 0.0005 ? 1.0 : 0.6)) < 0.003, qPrintable(QString("%1, %2: %3").arg(isColumn).arg(shift).arg(alpha)));
+            }
+        }
+    }
 }
 
 void RasterImageTest::turnedNearest_data()
@@ -1286,6 +1361,49 @@ void RasterImageTest::matteOfLab()
     QVERIFY(std::abs(images[0].getValue(22, 22, 0) - images[0].getValue(175, 22, 0)) > 0.1f);
 }
 
+void RasterImageTest::matteWithLevels()
+{
+    // The image is drawn from its level 4 x 4 and its mask with 1 bit from the level 32 x 32. The alpha of a sample of the image is the number of the
+    // samples 1 in the 4 x 4 samples of the mask over it. What is painted is the mean of the colors before the blending, weighted by the alpha.
+    constexpr int WIDTH = 320;
+    constexpr int HEIGHT = 240;
+    const std::array<double, 3> matte = { 0.7, 0.2, 1.0 };
+    const RasterTestImageReference colors(RasterTestImageData::createRandom(WIDTH, HEIGHT, 8, 3, "/DeviceRGB", 43));
+    const RasterTestImageData alphas = RasterTestImageData::createRandom(WIDTH, HEIGHT, 4, 1, "/DeviceGray", 44);
+    RasterTestImageData mask{ 4 * WIDTH, 4 * HEIGHT, 1, "/DeviceGray", std::vector<unsigned int>(size_t(16 * WIDTH * HEIGHT), 0u), "/Matte [0.7 0.2 1]" };
+    RasterTestImageData data{ WIDTH, HEIGHT, 16, "/DeviceRGB", { }, QByteArray() };
+    RasterTestImageReference samples = colors;
+    samples.weight = [&alphas](int x, int y) { return alphas.samples[size_t(y * WIDTH + x)] / 16.0; };
+    for (int y = 0; y < HEIGHT; ++y)
+    {
+        for (int x = 0; x < WIDTH; ++x)
+        {
+            const unsigned int count = alphas.samples[size_t(y * WIDTH + x)];
+            for (unsigned int i = 0; i < count; ++i)
+            {
+                mask.samples[size_t((4 * y + int(i / 4)) * 4 * WIDTH + 4 * x + int(i % 4))] = 1u;
+            }
+            for (int i = 0; i < 3; ++i)
+            {
+                data.samples.push_back((unsigned int)(std::lround((matte[size_t(i)] + count / 16.0 * (colors.value(x, y, i) - matte[size_t(i)])) * 65535.0)));
+            }
+        }
+    }
+    const QRectF box(30.0, 40.0, WIDTH / 16, HEIGHT / 16);
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceRGB");
+    data.entries = "/SMask " + page.addImageObject(mask);
+    page.add(drawImage(page.addImage(data), createMatrix(box, 0, false)));
+    const PDFDocument document = page.build();
+    const RasterTestTileDrawer drawer(Kind::PageGroup);
+    const RasterTestTileDrawer::Page list = drawer.createPage(document, 0, RasterTestDrawOptions());
+    QCOMPARE(list.scene->images.front()->getColors(16.0, 16.0)->getScaleX(), 4);
+    QCOMPARE(list.scene->images.front()->getMask(64.0, 64.0)->getScaleX(), 32);
+    const RasterImageTestReference reference(samples, createMatrix(box, 0, false));
+    const QString failure = compare(drawer.draw(document, 0, RasterTestDrawOptions()), [&](int x, int y) { return getRounded(box).contains(x, y) ? reference.getPixel(x, y) : getNothing(3); }, 4e-5);
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+}
+
 void RasterImageTest::opacityInData()
 {
     // The opacity of JPEG 2000 (0.4) replaces /Mask, which hides the right half, and the soft mask of the graphics state; with SMaskInData 0 the mask is /Mask
@@ -1792,6 +1910,82 @@ void RasterImageTest::memoryOfSources()
         }
         QVERIFY(sourceCount > 20);
     }
+}
+
+void RasterImageTest::budgetOfLevels()
+{
+    // When the budget of the page has no memory or no time for the levels, the image is not left out: it is drawn from its samples, so the mean is exact
+    const RasterTestImageData mask = RasterTestImageData::createRandom(1000, 800, 1, 1, "/DeviceGray", 73);
+    const RasterTestImageData data = RasterTestImageData::createRandom(900, 700, 8, 1, "/DeviceGray", 72);
+    const QRectF box(30.0, 40.0, 21.0, 19.0);
+    for (int i = 0; i < 3; ++i)
+    {
+        RasterTestPage page;
+        page.setGroup("/CS /DeviceGray");
+        RasterTestImageData masked = data;
+        masked.entries = "/SMask " + page.addImageObject(mask);
+        page.add(drawImage(page.addImage(masked), createMatrix(box, 0, false)));
+        const PDFDocument document = page.build();
+        RasterTestTileDrawer drawer(Kind::PageGroup);
+        drawer.setSettingsFunction([i](Settings& settings)
+        {
+            settings.maximumPreparationMemory = i == 1 ? 0 : settings.maximumPreparationMemory;
+            settings.maximumPreparationWork = i == 2 ? 0 : settings.maximumPreparationWork;
+        });
+        const RasterTestTileDrawer::Page list = drawer.createPage(document, 0, RasterTestDrawOptions());
+        QVERIFY(list.errors.isEmpty() && list.drawList->isValid());
+        const PDFDecodedImage& image = *list.scene->images.front();
+        QCOMPARE(image.getMemorySize() == 900 * 700 + 125 * 800, i > 0);
+        if (i > 0)
+        {
+            RasterTestImageReference samples(data);
+            const RasterTestImageReference maskSamples(mask);
+            samples.weight = createWeights(maskSamples, data.width, data.height);
+            const RasterImageTestReference reference(samples, createMatrix(box, 0, false));
+            const RasterImageTestReference maskReference(maskSamples, createMatrix(box, 0, false));
+            const QString failure = compare(drawer.draw(document, 0, RasterTestDrawOptions()), [&](int x, int y)
+            {
+                return getRounded(box).contains(x, y) ? std::vector<double>{ reference.getPixel(x, y).front(), maskReference.getPixel(x, y).front() } : getNothing(1);
+            }, 3e-5);
+            QVERIFY2(failure.isEmpty(), qPrintable(failure));
+        }
+    }
+}
+
+void RasterImageTest::workOfSources()
+{
+    // The work of a pixel grows with the samples read for it: 8 pixels and a quarter for each number. The work of the pattern under a stencil is added,
+    // the limit is only for that one.
+    const auto getWorks = [](const RasterTestImageData& data, const QSizeF& size, bool hasPattern, const QRect& bounds)
+    {
+        RasterTestPage page;
+        page.setGroup("/CS /DeviceRGB");
+        RasterTestMeshData mesh;
+        mesh.addFlag(0).addPoint(QPointF(0, 0)).addColor({ 0, 0, 0 }).addFlag(0).addPoint(QPointF(200, 0)).addColor({ 1, 0, 0 }).addFlag(0).addPoint(QPointF(0, 200)).addColor({ 0, 1, 0 });
+        page.add(hasPattern ? "/Pattern cs " + page.addPatternOfShading(page.addMeshShading("/ShadingType 4 /ColorSpace /DeviceRGB", mesh, 3)) + " scn " : QByteArray("0 g "));
+        page.add(drawImage(page.addImage(data), createMatrix(QRectF(QPointF(0.0, 0.0), size), 0, false)));
+        const RasterTestTileDrawer drawer(Kind::PageGroup);
+        const RasterTestTileDrawer::Page list = drawer.createPage(page.build(), 0, RasterTestDrawOptions());
+        const PDFRasterSource& source = list.drawList->getSource(list.drawList->getElement(0).fill.source);
+        return std::pair<qint64, qint64>(source.getWork(bounds), source.getLimitedWork(bounds));
+    };
+    using Works = std::pair<qint64, qint64>;
+    const RasterTestImageData colors = RasterTestImageData::createRandom(240, 120, 8, 3, "/DeviceRGB", 3);
+    const QRect bounds(0, 0, 30, 20);
+    QCOMPARE(getWorks(colors, QSizeF(240.0, 120.0), false, bounds), Works(600 * 8, 0));
+    QCOMPARE(getWorks(colors, QSizeF(480.0, 30.0), false, bounds), Works(600 * (8 + 4 * 3 / 4), 0));
+    QCOMPARE(getWorks(colors, QSizeF(60.0, 30.0), false, bounds), Works(600 * (8 + 16 * 3 / 4), 0));
+    QCOMPARE(getWorks(colors, QSizeF(60.0, 30.0), false, QRect(0, 0, 30, 10)), Works(300 * (8 + 16 * 3 / 4), 0));
+
+    // From the level 4 x 4
+    QCOMPARE(getWorks(colors, QSizeF(15.0, 7.5), false, bounds), Works(600 * (8 + 16 * 3 / 4), 0));
+
+    const RasterTestImageData stencil = RasterTestImageData::createRandom(240, 120, 1, 1, "", 3, "/ImageMask true");
+    const Works plain = getWorks(stencil, QSizeF(60.0, 30.0), false, bounds);
+    const Works painted = getWorks(stencil, QSizeF(60.0, 30.0), true, bounds);
+    QCOMPARE(plain, Works(600 * (8 + 16 / 4), 0));
+    QVERIFY(painted.second > 0);
+    QCOMPARE(painted.first, plain.first + painted.second);
 }
 
 void RasterImageTest::sharedImage()
