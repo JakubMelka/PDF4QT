@@ -186,7 +186,7 @@ public:
     {
         const PDFRasterScene* scene = nullptr;
         int softMask = -1;
-        const PDFRasterDrawListSettings* settings = nullptr;
+        const PDFRasterDrawListSettings* settings = nullptr;    ///< Of the draw list, without its filter; valid only during the call
         std::shared_ptr<const PDFRasterClips> clips;
         ErrorFunction reportError;
         PDFRasterNesting nesting;                   ///< For the list of the mask
