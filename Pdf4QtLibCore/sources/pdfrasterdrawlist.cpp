@@ -84,6 +84,16 @@ PDFRasterContentFilter::Colors PDFRasterContentFilter::getColor(const PDFAbstrac
     }
 }
 
+bool PDFRasterSourceFactory::Request::takeBudget(qint64 work, qint64 memory) const
+{
+    if (nesting.preparation->takeBudget(work, memory))
+    {
+        return true;
+    }
+    reportError(RenderErrorType::Error, PDFTranslationContext::tr("The shadings, patterns and images of the page are too complex, some of them are not painted."));
+    return false;
+}
+
 PDFRasterMask::~PDFRasterMask() = default;
 PDFRasterSourceFactory::~PDFRasterSourceFactory() = default;
 
@@ -334,7 +344,7 @@ PDFRasterDrawListBuilder::PDFRasterDrawListBuilder(const PDFRasterScene& scene, 
     m_settings(settings),
     m_maskSettings(settings),
     m_root(root),
-    m_preparation(root.nesting.preparation ? root.nesting.preparation : std::make_shared<PDFRasterPreparation>()),
+    m_preparation(root.nesting.preparation ? root.nesting.preparation : std::make_shared<PDFRasterPreparation>(settings)),
     m_list(list),
     m_page(QPoint(0, 0), settings.size),
     m_visible(m_page)
@@ -780,7 +790,11 @@ int PDFRasterDrawListBuilder::addSource(const PDFRasterItem& item, bool isStroke
     }
     if (!source)
     {
-        reportMissing(feature);
+        // Nothing is missing, if the creation was canceled; the list is not valid then
+        if (!isStopped())
+        {
+            reportMissing(feature);
+        }
         return -1;
     }
 
@@ -841,7 +855,7 @@ bool PDFRasterDrawListBuilder::prepareMask(const PDFRasterItem& item, int depth,
             request.nesting = PDFRasterNesting{ depth + 1, m_preparation };
             softMask = m_settings.sourceFactory->createMask(request);
         }
-        if (softMask && softMask->getWork() > m_settings.maximumWork - m_list.m_work)
+        if (softMask && softMask->getLimitedWork() > m_settings.maximumWork - m_list.m_limitedWork)
         {
             reportError(RenderErrorType::Error, PDFTranslationContext::tr("A soft mask is too complex, the objects with it are not painted."));
             it->second = REFUSED_MASK;
@@ -849,7 +863,7 @@ bool PDFRasterDrawListBuilder::prepareMask(const PDFRasterItem& item, int depth,
         else if (softMask)
         {
             it->second = int(m_list.m_masks.size());
-            m_list.m_work += softMask->getWork();
+            m_list.m_limitedWork += softMask->getLimitedWork();
             m_list.m_masks.push_back(std::move(softMask));
         }
     }
@@ -1270,17 +1284,17 @@ void PDFRasterDrawListBuilder::addObject(Node&& node, const Context& context, No
     }
 
     // The own elements of a list are limited by their number, the repeated ones by the work
-    qint64 repeatedWork = 0;
+    qint64 limitedWork = 0;
     for (const Paint* paint : { &node.fill, &node.stroke })
     {
-        repeatedWork += paint->source >= 0 ? m_list.m_sources[paint->source]->getWork(node.bounds) : 0;
+        limitedWork += paint->source >= 0 ? m_list.m_sources[paint->source]->getLimitedWork(node.bounds) : 0;
     }
-    if (repeatedWork > 0 && repeatedWork > m_settings.maximumWork - m_list.m_work)
+    if (limitedWork > 0 && limitedWork > m_settings.maximumWork - m_list.m_limitedWork)
     {
         reportError(RenderErrorType::Error, PDFTranslationContext::tr("A pattern or a shading is repeated too many times, it is not painted."));
         return;
     }
-    m_list.m_work += repeatedWork + 1 + qint64(node.parts.size());
+    m_list.m_limitedWork += limitedWork;
 
     const Paint& paint = node.fill.isPainted ? node.fill : node.stroke;
 
@@ -1655,17 +1669,29 @@ void PDFRasterDrawListBuilder::finishElements()
     std::unordered_set<int> clips;
     std::unordered_set<int> masks;
     bool isMovable = true;
+    double work = 0.0;
     for (const PDFRasterDrawElement& element : m_list.m_elements)
     {
         clips.insert(element.clips.cbegin(), element.clips.cend());
         masks.insert(element.mask);
+        work += double(PDFRasterPreparation::ELEMENT_WORK) * (1.0 + element.partCount) + double(element.bounds.width()) * element.bounds.height();
         for (const PDFRasterDrawPaint* paint : { &element.fill, &element.stroke })
         {
-            isMovable = isMovable && (paint->source < 0 || m_list.m_sources[size_t(paint->source)]->isMovable());
+            if (paint->source >= 0)
+            {
+                const PDFRasterSource& source = *m_list.m_sources[size_t(paint->source)];
+                isMovable = isMovable && source.isMovable();
+                work += double(source.getWork(element.bounds));
+            }
         }
     }
     clips.erase(0);
     masks.erase(-1);
+    for (const int mask : masks)
+    {
+        work += double(m_list.m_masks[size_t(mask)]->getWork());
+    }
+    m_list.m_work = qint64(std::min(work, double(PDFRasterPreparation::UNLIMITED_WORK)));
     m_list.m_clipPlaneCount = int(std::min(clips.size(), size_t(PDFRasterDrawList::MAXIMUM_CLIP_PLANES)));
     m_list.m_maskPlaneCount = int(std::min(masks.size(), size_t(PDFRasterDrawList::MAXIMUM_MASK_PLANES)));
 
@@ -1862,7 +1888,7 @@ PDFRasterDrawList::PDFRasterDrawList(const PDFRasterScene& scene, const PDFRaste
     const bool isOutermost = !listRoot.nesting.preparation;
     if (isOutermost)
     {
-        listRoot.nesting.preparation = std::make_shared<PDFRasterPreparation>();
+        listRoot.nesting.preparation = std::make_shared<PDFRasterPreparation>(settings);
     }
 
     PDFRasterDrawListBuilder(scene, settings, listRoot, *this).build();

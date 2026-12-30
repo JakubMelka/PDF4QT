@@ -163,6 +163,7 @@ private slots:
     void workLimit();
     void workOfPixels();
     void nestedWork();
+    void preparationBudget();
     void placeLimit();
     void canceledPreparation();
     void canceledDrawing();
@@ -894,7 +895,7 @@ void RasterPatternTest::cycle()
 
 void RasterPatternTest::workLimit()
 {
-    // The number of the cells in the bounds of the object times the elements of a cell. An area of 100 x 100 pixels has
+    // The number of the cells in the bounds of the object times the time of a cell. An area of 100 x 100 pixels has
     // (100 / 1.7 + 1) * (100 / 1.3 + 1) = 4661.7 cells of 1.7 x 1.3 on the average. Without the period of 17 x 13 pixels, which costs nothing.
     const Tiling tiling = createTiling(QRectF(0, 0, 1.7, 1.3), 1.7, 1.3, { Node::fill(QRectF(0, 0, 1, 1), red()) });
     RasterTestTree tree = createTree(QSize(100, 100), tiling);
@@ -909,14 +910,22 @@ void RasterPatternTest::workLimit()
     const pdf::PDFRasterDrawList drawList(scene, settings);
     QVERIFY(drawList.isValid());
     const qint64 work = factory.tilingSources.front()->getWork(QRect(0, 0, 100, 100));
-    // A cell has one path with one part and counts itself
-    QVERIFY2(work >= 3 * 4661 && work <= 3 * 4663, qPrintable(QString::number(work)));
+    // A cell has one path with one part over one pixel, and it counts itself and its pixels
+    const double elementWork = double(pdf::PDFRasterPreparation::ELEMENT_WORK);
+    const double cellWork = 3.0 * elementWork + 1.0 + 1.7 * 1.3;
+    QVERIFY2(std::abs(double(work) - 4661.7 * cellWork) < 2.0 * cellWork, qPrintable(QString::number(work)));
+    // One of the cells is not limited
+    const qint64 limitedWork = factory.tilingSources.front()->getLimitedWork(QRect(0, 0, 100, 100));
+    QVERIFY2(std::abs(double(work - limitedWork) - cellWork) < 2.0, qPrintable(QString::number(limitedWork)));
+    QCOMPARE(drawList.getLimitedWork(), limitedWork);
+    // The object is one path over the picture
+    QCOMPARE(drawList.getWork(), work + 2 * pdf::PDFRasterPreparation::ELEMENT_WORK + 100 * 100);
     // It grows with the area of the object, not of the picture
     QVERIFY(factory.tilingSources.front()->getWork(QRect(0, 0, 10, 10)) < work / 50);
 
-    settings.maximumWork = work;
+    settings.maximumWork = limitedWork;
     QVERIFY(drawScene(scene, settings).errors.isEmpty());
-    settings.maximumWork = work - 1;
+    settings.maximumWork = limitedWork - 1;
     const RasterTestTree::Image image = drawScene(scene, settings);
     QCOMPARE(image.errors.size(), 1);
     QCOMPARE(int(image.errors.front().type), int(pdf::RenderErrorType::Error));
@@ -924,7 +933,7 @@ void RasterPatternTest::workLimit()
 
     // The objects are limited together, those before the limit are painted
     tree.children = { Node::fill(QRectF(0, 0, 50, 100), red()).withTiling(tiling), Node::fill(QRectF(50, 0, 50, 100), red()).withTiling(tiling) };
-    settings.maximumWork = work - 100;
+    settings.maximumWork = limitedWork - 100;
     const RasterTestTree::Image halfImage = tree.draw(settings);
     QCOMPARE(halfImage.errors.size(), 1);
     QVERIFY(getValue(halfImage, 100, 20, 50, 3) > 0.0);
@@ -938,13 +947,14 @@ void RasterPatternTest::workLimit()
     // A period of one pixel with a million of overlapping cells: it is not drawn for the period either
     tree.children = { Node::fill(QRectF(0, 0, 100, 100), red()).withTiling(createTiling(QRectF(0, 0, 99, 99), 0.0625, 0.0625, { Node::fill(QRectF(0, 0, 99, 99), red()) })) };
     settings = tree.createSettings();
-    settings.maximumWork = 1 << 20;
+    settings.maximumWork = qint64(1) << 29;
     QCOMPARE(tree.draw(settings).errors.size(), 1);
 }
 
 void RasterPatternTest::workOfPixels()
 {
-    // Cells of 200 x 200 pixels with the steps 7.3 (no period): (300 / 7.3 + 200 / 7.3) ^ 2 of them with 39 x 1024 pixels, one element and itself.
+    // Cells of 200 x 200 pixels with the steps 7.3 (no period): (300 / 7.3 + 200 / 7.3) ^ 2 of them, each has its pixels, those of its element, and the time of a path
+    // with one part and of itself.
     // A small file must not paint each pixel thousands of times without a limit.
     const RasterTestTree tree = createTree(QSize(300, 300), createTiling(QRectF(0, 0, 200, 200), 7.3, 7.3, { Node::fill(QRectF(0, 0, 200, 200), red()) }));
     RasterPatternTestFactory factory;
@@ -953,18 +963,18 @@ void RasterPatternTest::workOfPixels()
     settings.shortcuts.setFlag(Settings::RepeatCells, false);
     const pdf::PDFRasterScene scene = tree.createScene();
     QVERIFY(pdf::PDFRasterDrawList(scene, settings).isValid());
-    const double cellCount = std::pow(500.0 / 7.3, 2.0) + 1.0;
-    QCOMPARE(factory.tilingSources.front()->getWork(QRect(0, 0, 300, 300)), qint64(cellCount * (39 + 3)));
-    // Only the pixels of the object count: 100 x 100 are 9 x 1024
-    const double smallCount = std::pow(300.0 / 7.3, 2.0) + 1.0;
-    QCOMPARE(factory.tilingSources.front()->getWork(QRect(0, 0, 100, 100)), qint64(smallCount * (9 + 3)));
+    const double elementWork = 3.0 * double(pdf::PDFRasterPreparation::ELEMENT_WORK);
+    const auto isNear = [](qint64 value, double expected) { return std::abs(double(value) - expected) <= 1.0 + 1e-9 * expected; };
+    QVERIFY(isNear(factory.tilingSources.front()->getWork(QRect(0, 0, 300, 300)), (std::pow(500.0 / 7.3, 2.0) + 1.0) * (elementWork + 200 * 200 + 200 * 200)));
+    // Only the pixels of the object count
+    QVERIFY(isNear(factory.tilingSources.front()->getWork(QRect(0, 0, 100, 100)), (std::pow(300.0 / 7.3, 2.0) + 1.0) * (elementWork + 200 * 200 + 100 * 100)));
 
-    // The cells larger than the picture too: 4 visible places, each is the whole picture (87 x 1024 pixels)
+    // The cells larger than the picture too: 4 visible places, the largest is 200 x 200 pixels
     const RasterTestTree largeTree = createTree(QSize(300, 300), createTiling(QRectF(0, 0, 1000, 1000), 1000, 1000, { Node::fill(QRectF(0, 0, 1000, 1000), red()) }, QPointF(100, 100)));
     factory.tilingSources.clear();
     QVERIFY(pdf::PDFRasterDrawList(largeTree.createScene(), settings).isValid());
     const double placeCount = std::pow(1300.0 / 1000.0, 2.0) + 1.0;
-    QCOMPARE(factory.tilingSources.front()->getWork(QRect(0, 0, 300, 300)), qint64(placeCount * (87 + 3)));
+    QVERIFY(isNear(factory.tilingSources.front()->getWork(QRect(0, 0, 300, 300)), placeCount * (elementWork + 200 * 200 + 300 * 300)));
 
     // An hour of the drawing is refused at once
     const RasterTestTree hostileTree = createTree(QSize(3000, 3000), createTiling(QRectF(0, 0, 2990, 2990), 11.3, 11.3, { Node::fill(QRectF(0, 0, 2990, 2990), red()) }));
@@ -986,10 +996,98 @@ void RasterPatternTest::nestedWork()
     const pdf::PDFRasterDrawList drawList(tree.createScene(), settings);
     QVERIFY(drawList.isValid());
     QCOMPARE(factory.tilingSources.size(), size_t(2));
-    const auto itOuter = std::max_element(factory.tilingSources.cbegin(), factory.tilingSources.cend(), [](const auto& left, const auto& right) { return left->getWork(QRect(0, 0, 100, 100)) < right->getWork(QRect(0, 0, 100, 100)); });
-    const qint64 work = (*itOuter)->getWork(QRect(0, 0, 100, 100));
-    QVERIFY2(work >= 3 * 10000 && work <= 3 * 2 * 10000, qPrintable(QString::number(work)));
+    // The inner one is created first by the list of the outer one, but it is stored when it is finished: the last one is the outer one
+    const qint64 innerWork = factory.tilingSources.front()->getWork(QRect(0, 0, 10, 10));
+    const qint64 work = factory.tilingSources.back()->getWork(QRect(0, 0, 100, 100));
+    QVERIFY2(innerWork >= 100 * 3 * pdf::PDFRasterPreparation::ELEMENT_WORK, qPrintable(QString::number(innerWork)));
+    QVERIFY2(work >= 100 * innerWork && work <= 125 * innerWork, qPrintable(QString("%1 %2").arg(work).arg(innerWork)));
     QVERIFY(drawList.getWork() > work);
+    // Also the limited work: one drawing of the outer cell has the inner ones
+    const qint64 limitedWork = factory.tilingSources.back()->getLimitedWork(QRect(0, 0, 100, 100));
+    QVERIFY(limitedWork < work && limitedWork > work - innerWork);
+
+    // A pattern whose cell is as large as the page is not limited, but the pattern in it is
+    const RasterTestTree pageTree = createTree(QSize(100, 100), createTiling(QRectF(0, 0, 200, 200), 1000, 1000, { Node::fill(QRectF(0, 0, 200, 200), red()).withTiling(createTiling(QRectF(0, 0, 1.01, 1.01), 1.01, 1.01, { Node::fill(QRectF(0, 0, 1, 1), red()) })) }));
+    factory.tilingSources.clear();
+    settings.sourceFactory = &factory;
+    const pdf::PDFRasterDrawList pageList(pageTree.createScene(), settings);
+    QVERIFY(pageList.isValid());
+    const qint64 repeatedWork = factory.tilingSources.front()->getLimitedWork(QRect(0, 0, 100, 100));
+    QVERIFY(repeatedWork > 0);
+    QCOMPARE(pageList.getLimitedWork(), repeatedWork);
+}
+
+void RasterPatternTest::preparationBudget()
+{
+    // The work and the memory are taken together, or nothing
+    Settings settings;
+    settings.maximumPreparationWork = 100;
+    settings.maximumPreparationMemory = 1000;
+    pdf::PDFRasterPreparation preparation(settings);
+    QVERIFY(preparation.takeBudget(60, 400));
+    QVERIFY(!preparation.takeBudget(41, 100));
+    QVERIFY(!preparation.takeBudget(10, 601));
+    QCOMPARE(preparation.remainingWork, qint64(40));
+    QCOMPARE(preparation.remainingMemory, qint64(600));
+    QVERIFY(preparation.takeBudget(40, 600));
+    QVERIFY(preparation.takeBudget(0, 0));
+    QVERIFY(!preparation.takeBudget(1, 0));
+
+    // A source over the budget reports it, the error is there once. The cells have the budget of the page.
+    struct Factory : public pdf::PDFRasterContentFactory
+    {
+        virtual std::shared_ptr<const pdf::PDFRasterSource> createSource(const Request& request) const override
+        {
+            if (request.item->fill.type == pdf::PDFRasterPaint::Type::Shading)
+            {
+                takenCount += request.takeBudget(0, 1000) ? 1 : 0;
+                ++requestCount;
+            }
+            return PDFRasterContentFactory::createSource(request);
+        }
+        mutable int takenCount = 0;
+        mutable int requestCount = 0;
+    };
+    RasterTestTree tree = createTree(QSize(100, 100), createTiling(QRectF(0, 0, 11, 11), 11.3, 11.3, { Node::fill(QRectF(1, 1, 7, 7), red()) }));
+    Node shaded = Node::fill(QRectF(0, 0, 5, 5), red());
+    tree.children = { shaded, tree.children.front(), shaded, shaded };
+    pdf::PDFRasterScene scene = tree.createScene();
+    setSource(getItem(scene, 0, 0));
+    setSource(getItem(scene, scene.tilings.front().cell, 0));
+    setSource(getItem(scene, 0, 2));
+    setSource(getItem(scene, 0, 3));
+    // Three different shadings, else they would have one source
+    scene.shadings.resize(4);
+    getItem(scene, scene.tilings.front().cell, 0).fill.pattern = 1;
+    getItem(scene, 0, 2).fill.pattern = 2;
+    getItem(scene, 0, 3).fill.pattern = 3;
+    Factory factory;
+    settings = tree.createSettings();
+    settings.sourceFactory = &factory;
+    settings.maximumPreparationMemory = 2999;
+    const pdf::PDFRasterDrawList drawList(scene, settings);
+    QVERIFY(factory.requestCount >= 4);
+    QCOMPARE(factory.takenCount, 2);
+    const QList<pdf::PDFRenderError> errors = drawList.getErrors();
+    QCOMPARE(std::count_if(errors.cbegin(), errors.cend(), [](const pdf::PDFRenderError& error) { return error.message.contains("too complex"); }), qsizetype(1));
+
+    // Without the memory for the period, the cells are drawn and nothing is reported. The period of 9 x 7 pixels has rows of 9 + 64, five planes of
+    // the colors in RGB with the shape and the alpha.
+    const RasterTestTree periodTree = createTree(QSize(100, 100), createTiling(QRectF(0, 0, 9, 7), 9, 7, { Node::fill(QRectF(1, 1, 5, 5), red(), Mode::Normal, 0.5) }));
+    settings = periodTree.createSettings();
+    settings.tileSize = 64;
+    const RasterTestTree::Image expected = periodTree.draw(settings);
+    for (const qint64 memory : { qint64(5 * 4 * 7 * 73), qint64(5 * 4 * 7 * 73 - 1) })
+    {
+        RasterPatternTestFactory tilingFactory;
+        settings.sourceFactory = &tilingFactory;
+        settings.maximumPreparationMemory = memory;
+        const pdf::PDFRasterDrawList periodList(periodTree.createScene(), settings);
+        QVERIFY(periodList.isValid() && periodList.getErrors().isEmpty());
+        QCOMPARE(tilingFactory.tilingSources.front()->getWork(QRect(0, 0, 100, 100)) == 0, memory == qint64(5 * 4 * 7 * 73));
+        const QString failure = compareImages(periodTree.draw(settings), expected, 100, 1e-6);
+        QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    }
 }
 
 void RasterPatternTest::placeLimit()

@@ -48,10 +48,16 @@ public:
     explicit RasterDrawListTestSource(pdf::PDFRasterComponents::Mask components) : m_components(components) { }
 
     virtual pdf::PDFRasterComponents::Mask getComponents() const override { return m_components; }
-    virtual bool hasShape() const override { return false; }
-    virtual bool hasOpacity() const override { return false; }
-    virtual bool hasAlpha() const override { return false; }
+    virtual pdf::PDFRasterComponents::Mask getPaintedComponents() const override { return painted; }
+    virtual bool hasShape() const override { return isShape; }
+    virtual bool hasOpacity() const override { return isOpacity; }
+    virtual bool hasAlpha() const override { return isAlpha; }
     virtual void getRows(const Rows& rows, pdf::PDFTileRenderer& renderer) const override { Q_UNUSED(rows); Q_UNUSED(renderer); }
+
+    pdf::PDFRasterComponents::Mask painted = ~pdf::PDFRasterComponents::Mask(0);
+    bool isShape = false;
+    bool isOpacity = false;
+    bool isAlpha = false;
 
 private:
     pdf::PDFRasterComponents::Mask m_components;
@@ -83,7 +89,12 @@ public:
     {
         Q_UNUSED(request);
         ++sourceCount;
-        return std::make_shared<RasterDrawListTestSource>(components);
+        const std::shared_ptr<RasterDrawListTestSource> source = std::make_shared<RasterDrawListTestSource>(components);
+        source->painted = painted;
+        source->isShape = hasShape;
+        source->isOpacity = hasOpacity;
+        source->isAlpha = hasAlpha;
+        return source;
     }
 
     virtual std::shared_ptr<const pdf::PDFRasterMask> createMask(const MaskRequest& request) const override
@@ -93,6 +104,10 @@ public:
     }
 
     pdf::PDFRasterComponents::Mask components = 7;
+    pdf::PDFRasterComponents::Mask painted = ~pdf::PDFRasterComponents::Mask(0);
+    bool hasShape = false;
+    bool hasOpacity = false;
+    bool hasAlpha = false;
     bool isMaskAvailable = true;
     mutable int sourceCount = 0;
     mutable std::vector<int> maskIndices;
@@ -153,6 +168,7 @@ private slots:
     void boundsOfAreas();
     void covers_data();
     void covers();
+    void coversOfSources();
     void invisibleItems();
     void invalidItems();
     void canceledOnce();
@@ -530,7 +546,7 @@ void RasterDrawListTest::boundsOfObjects()
 
 void RasterDrawListTest::boundsOfAreas()
 {
-    // An image is the unit square of its matrix, with one pixel around for its smoothed edges; a shading fills the whole visible box
+    // An image has the whole pixels of the unit square of its matrix; a shading fills the whole visible box
     RasterTestTree tree;
     tree.size = QSize(100, 80);
     tree.children = { Node::fill(QRectF(0, 0, 8, 6), red()) };
@@ -545,23 +561,51 @@ void RasterDrawListTest::boundsOfAreas()
         QTransform matrix;
         QRect bounds;
     };
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+
+    // The image paints the pixels, whose middles are inside of its rectangle (10.7.4), a middle on the left and on the upper side is not
+    // (the rule of the normal view: floor(side + 0.5)). The visible box is x from 10 to 90, y from 5 to 75.
     const std::vector<Case> cases = {
-        { QTransform(10, 0, 0, -5, 20.25, 35.5), QRect(19, 29, 13, 8) },
-        { QTransform(20, 0, 0, 20, 5, 0), QRect(10, 5, 16, 16) },
-        { QTransform(20, 0, 0, 20, 80, 65), QRect(79, 64, 11, 11) },
+        { QTransform(10, 0, 0, -5, 20.25, 35.5), QRect(20, 31, 10, 5) },        // 20.25 ... 30.25, 30.5 ... 35.5
+        { QTransform(-10, 0, 0, 5, 30.25, 20.5), QRect(20, 21, 10, 5) },        // Mirrored: 20.25 ... 30.25, 20.5 ... 25.5
+        { QTransform(0, 10, -8, 0, 40.3, 20.6), QRect(32, 21, 8, 10) },         // Turned by 90 degrees: 32.3 ... 40.3, 20.6 ... 30.6
+        { QTransform(10, 0, 0, 5, 20.4999, 20.4999), QRect(20, 20, 10, 5) },
+        { QTransform(20, 0, 0, 20, 5, 0), QRect(10, 5, 15, 15) },
+        { QTransform(20, 0, 0, 20, 80, 65), QRect(80, 65, 10, 10) },
         { QTransform(1e300, 0, 0, 1e300, -1e299, -1e299), QRect(10, 5, 80, 70) },
-        // The visible box begins at (10, 5) and ends at (90, 75). A half of a pixel beside it is still under the smoothed edge.
-        { QTransform(5, 0, 0, 5, 4.5, 20), QRect(10, 19, 1, 7) },
-        { QTransform(5, 0, 0, 5, 90.5, 20), QRect(89, 19, 1, 7) },
-        { QTransform(5, 0, 0, 5, 20, -0.5), QRect(19, 5, 7, 1) },
-        { QTransform(5, 0, 0, 5, 20, 75.5), QRect(19, 74, 7, 1) },
-        { QTransform(5, 0, 0, 5, 3.5, 20), QRect() },
-        { QTransform(5, 0, 0, 5, 91.5, 20), QRect() },
-        { QTransform(5, 0, 0, 5, 20, -1.5), QRect() },
-        { QTransform(5, 0, 0, 5, 20, 76.5), QRect() },
+
+        // Beside the visible box, and with its last pixel inside
+        { QTransform(5, 0, 0, 5, 5.4, 20), QRect() },                           // To 10.4
+        { QTransform(5, 0, 0, 5, 5.5, 20), QRect(10, 20, 1, 5) },               // To 10.5
+        { QTransform(5, 0, 0, 5, 89.5, 20), QRect() },
+        { QTransform(5, 0, 0, 5, 89.4, 20), QRect(89, 20, 1, 5) },
+        { QTransform(5, 0, 0, 5, 20, 0.4), QRect() },
+        { QTransform(5, 0, 0, 5, 20, 0.5), QRect(20, 5, 5, 1) },
+        { QTransform(5, 0, 0, 5, 20, 74.5), QRect() },
+        { QTransform(5, 0, 0, 5, 20, 74.4), QRect(20, 74, 5, 1) },
         { QTransform(5, 0, 0, 5, 200, 20), QRect() },
         { QTransform(5, 0, 0, 5, 20, -200), QRect() },
-        { QTransform(infinity, 0, 0, infinity, -infinity, -infinity), QRect() } };
+
+        // Thinner than a pixel: the pixel with its middle inside, else all the pixels that it touches
+        { QTransform(0.3, 0, 0, 10, 20.4, 20), QRect(20, 20, 1, 10) },
+        { QTransform(0.3, 0, 0, 10, 20.55, 20), QRect(20, 20, 1, 10) },
+        { QTransform(0.4, 0, 0, 10, 20.8, 20), QRect(20, 20, 2, 10) },
+        { QTransform(10, 0, 0, 0.001, 20, 30.7), QRect(20, 30, 10, 1) },
+
+        // Another matrix: the pixels touched by the parallelogram
+        { QTransform(10, 10, -10, 10, 40, 20), QRect(30, 20, 20, 20) },
+        { QTransform(10, 10, -10, 10, 40.5, 20), QRect(30, 20, 21, 20) },
+
+        // No area, no numbers
+        { QTransform(0, 0, 0, 10, 20, 20), QRect() },
+        { QTransform(10, 0, 0, 0, 20, 20), QRect() },
+        { QTransform(10, 10, 10, 10, 20, 20), QRect() },
+        { QTransform(0, 0, 0, 0, 20, 20), QRect() },
+        { QTransform(infinity, 0, 0, infinity, -infinity, -infinity), QRect() },
+        { QTransform(10, 0, 0, 10, infinity, 20), QRect() },
+        { QTransform(nan, 0, 0, 10, 20, 20), QRect() },
+        { QTransform(10, nan, 0, 10, 20, 20), QRect() },
+        { QTransform(10, 0, 0, 10, 20, nan), QRect() } };
     for (const pdf::PDFRasterItem::Type type : { Item::Type::Image, Item::Type::StencilMask, Item::Type::Shading })
     {
         for (const Case& testCase : cases)
@@ -580,7 +624,7 @@ void RasterDrawListTest::boundsOfAreas()
             if (!bounds.isEmpty())
             {
                 QCOMPARE(getElement(drawList, 0).bounds, bounds);
-                QCOMPARE(getElement(drawList, 0).partCount, 0);
+                QCOMPARE(getElement(drawList, 0).partCount, type == Item::Type::Shading ? 0 : 1);
                 QCOMPARE(getElement(drawList, 0).fill.alpha, 0.25f);
                 QVERIFY(getElement(drawList, 0).fill.isPainted && getElement(drawList, 0).fill.source >= 0);
                 // The color of a stencil mask belongs to the list, its source gives only the shape
@@ -607,7 +651,7 @@ void RasterDrawListTest::covers_data()
     QTest::newRow("alpha of the other paint") << [&opaque]() { Node node = opaque; node.strokeAlpha = 0.5; return node; }() << false << true;
     QTest::newRow("mode") << opaque.withMode(Mode::Darken) << false << false;
     QTest::newRow("mask") << opaque.withMask() << false << false;
-    QTest::newRow("source") << opaque.withSource(false, false) << false << false;
+    QTest::newRow("source") << opaque.withSource(false, false) << false << true;
     QTest::newRow("frame") << stroke << false << false;
     QTest::newRow("B") << Node::fillStroke(rect, 1.0, red(), red()) << false << false;
     QTest::newRow("text") << Node::text({ rect }, red()) << false << false;
@@ -643,6 +687,55 @@ void RasterDrawListTest::covers()
     QCOMPARE(drawList.getElementCount(), 1);
     QCOMPARE(getElement(drawList, 0).group, -1);
     QCOMPARE(getElement(drawList, 0).isCover, isCover);
+}
+
+void RasterDrawListTest::coversOfSources()
+{
+    // What a source can leave visible under it: its shape, the opacity of its mask, the alpha of a pattern, the components kept by the
+    // overprint, the smoothed edges of a rotated image
+    struct Case
+    {
+        const char* name;
+        Item::Type type;
+        bool hasShape;
+        bool hasOpacity;
+        bool hasAlpha;
+        QTransform matrix;
+        pdf::PDFRasterComponents::Mask painted;
+        bool isCover;
+    };
+    const QTransform matrix(16, 0, 0, 6, 0, 0);
+    constexpr pdf::PDFRasterComponents::Mask ALL = ~pdf::PDFRasterComponents::Mask(0);
+    const std::vector<Case> cases = {
+        { "image", Item::Type::Image, false, false, false, matrix, ALL, true },
+        { "smaller image", Item::Type::Image, false, false, false, QTransform(5, 0, 0, 3, 1, 1), ALL, true },
+        { "turned image", Item::Type::Image, false, false, false, QTransform(0, 6, 16, 0, 0, 0), ALL, true },
+        { "shape", Item::Type::Image, true, false, false, matrix, ALL, false },
+        { "opacity", Item::Type::Image, false, true, false, matrix, ALL, false },
+        { "alpha", Item::Type::Image, false, false, true, matrix, ALL, false },
+        { "stencil mask", Item::Type::StencilMask, true, false, false, matrix, ALL, false },
+        { "overprint", Item::Type::Image, false, false, false, matrix, 3, false },
+        { "rotated image", Item::Type::Image, false, false, false, QTransform(10, 10, -10, 10, 5, -5), ALL, false } };
+    for (const Case& testCase : cases)
+    {
+        RasterTestTree tree;
+        tree.children = { Node::fill(QRectF(0, 0, 16, 6), red()) };
+        Scene scene = tree.createScene();
+        Item& item = getItem(scene, 0);
+        item.type = testCase.type;
+        item.matrix = testCase.matrix;
+        item.state.overprint.overprintFilling = testCase.painted != ALL;
+        RasterDrawListTestFactory factory;
+        factory.hasShape = testCase.hasShape;
+        factory.hasOpacity = testCase.hasOpacity;
+        factory.hasAlpha = testCase.hasAlpha;
+        factory.painted = testCase.painted;
+        Settings settings = tree.createSettings();
+        settings.sourceFactory = &factory;
+        const DrawList drawList(scene, settings);
+        QVERIFY2(drawList.getElementCount() == 1 && drawList.getErrors().empty(), testCase.name);
+        QVERIFY2(getElement(drawList, 0).isCover == testCase.isCover, testCase.name);
+    }
 }
 
 void RasterDrawListTest::invisibleItems()

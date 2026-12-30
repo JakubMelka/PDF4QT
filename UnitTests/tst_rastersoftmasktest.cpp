@@ -900,22 +900,44 @@ void RasterSoftMaskTest::countLimit()
 
 void RasterSoftMaskTest::workLimit()
 {
-    // The work of a mask is that of its list. A mask over the limit is refused with the objects under it, the others stay.
-    const Node object = Node::fill(QRectF(0, 0, 8, 6), RasterSourceColor::gray(0.0));
+    // The work of a mask is that of its list: ten paths with one part over the picture, and the object with it. Nothing of it is limited.
+    const Node object = Node::fill(QRectF(0, 0, 4, 6), RasterSourceColor::gray(0.0));
     RasterTestTree tree;
-    tree.children = { object.withMask(createMask(std::vector<Node>(10, Node::fill(QRectF(0, 0, 16, 6), white())))), Node::fill(QRectF(8, 0, 8, 6), red()) };
-    const pdf::PDFRasterScene scene = tree.createScene();
+    tree.children = { object.withMask(createMask(std::vector<Node>(10, Node::fill(QRectF(0, 0, 16, 6), white())))) };
     Settings settings = tree.createSettings();
-    // Ten paths with one part each
-    settings.maximumWork = 20;
+    settings.maximumWork = 0;
+    const pdf::PDFRasterDrawList plainList(tree.createScene(), settings);
+    QVERIFY(plainList.isValid() && plainList.getErrors().isEmpty());
+    QCOMPARE(plainList.getWork(), 10 * (2 * pdf::PDFRasterPreparation::ELEMENT_WORK + 16 * 6) + 2 * pdf::PDFRasterPreparation::ELEMENT_WORK + 4 * 6);
+    QCOMPARE(plainList.getLimitedWork(), qint64(0));
+
+    // Two masks with the repeated cells of a pattern are limited together. A mask over the limit is refused with the objects under it, the others stay.
+    RasterTestTreeTiling tiling;
+    tiling.box = QRectF(0, 0, 1.2, 1.2);
+    tiling.xStep = 1.2;
+    tiling.yStep = 1.2;
+    tiling.children = { Node::fill(QRectF(-1, -1, 4, 4), white()) };
+    const Mask mask = createMask({ Node::fill(QRectF(0, 0, 16, 6), white()).withTiling(tiling) });
+    tree.children = { object.withMask(mask) };
+    settings = tree.createSettings();
+    settings.shortcuts.setFlag(Settings::RepeatCells, false);
+    const qint64 work = pdf::PDFRasterDrawList(tree.createScene(), settings).getLimitedWork();
+    QVERIFY(work > 0);
+
+    tree.children.push_back(Node::fill(QRectF(4, 0, 4, 6), RasterSourceColor::gray(0.0)).withMask(mask));
+    tree.children.push_back(Node::fill(QRectF(8, 0, 8, 6), red()));
+    const pdf::PDFRasterScene scene = tree.createScene();
+    settings.maximumWork = 2 * work;
     RasterTestTree::Image image = drawScene(scene, settings);
     QVERIFY(image.errors.isEmpty());
-    QCOMPARE(getAlpha(image, 16, 3, 3), 1.0);
-    settings.maximumWork = 19;
+    QVERIFY(std::abs(getAlpha(image, 16, 2, 3) - 1.0) < 1e-5);
+    QVERIFY(std::abs(getAlpha(image, 16, 6, 3) - 1.0) < 1e-5);
+    settings.maximumWork = 2 * work - 1;
     image = drawScene(scene, settings);
     QCOMPARE(image.errors.size(), 1);
     QCOMPARE(int(image.errors.front().type), int(pdf::RenderErrorType::Error));
-    QCOMPARE(getAlpha(image, 16, 3, 3), 0.0);
+    QVERIFY(std::abs(getAlpha(image, 16, 2, 3) - 1.0) < 1e-5);
+    QCOMPARE(getAlpha(image, 16, 6, 3), 0.0);
     QCOMPARE(getAlpha(image, 16, 12, 3), 1.0);
     QCOMPARE(int(pdf::PDFRasterDrawList(scene, settings).getMissingFeatures()), 0);
 }

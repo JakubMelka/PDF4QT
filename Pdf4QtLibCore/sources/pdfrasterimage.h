@@ -136,7 +136,7 @@ public:
     PDFRasterImageFactory() = delete;
 
     /// Creates the source of the colors, of the shape and of the opacity of an image. The source of a stencil mask has only the shape, the
-    /// colors are those of its paint.
+    /// colors are those of its paint. The matrix has an inverse, for another one the area by createShape is empty.
     /// \returns nullptr for an operation that was canceled
     static std::shared_ptr<const PDFRasterSource> createSource(const PDFRasterSourceFactory::Request& request);
 

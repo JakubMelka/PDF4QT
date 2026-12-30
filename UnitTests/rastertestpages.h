@@ -59,6 +59,9 @@
 #include <QStringList>
 #include <QTransform>
 
+#include <algorithm>
+#include <cmath>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -126,6 +129,53 @@ struct RasterTestImageData
 
     /// More entries of the dictionary: /Decode, /Mask, /SMask, /ImageMask, /Matte, ...
     QByteArray entries;
+
+    /// Random samples; the smallest and the largest value are more often than the others
+    static RasterTestImageData createRandom(int width, int height, int bits, int componentCount, QByteArray colorSpace, unsigned int seed, QByteArray entries = QByteArray());
+};
+
+/// Samples of an image as fractions of the largest one, by their definition
+class RasterTestImageReference
+{
+public:
+    explicit RasterTestImageReference(const RasterTestImageData& image) :
+        width(image.width),
+        height(image.height),
+        componentCount(int(image.samples.size() / (size_t(image.width) * size_t(image.height)))),
+        value([image, count = componentCount](int x, int y, int component)
+        {
+            return image.samples[(size_t(y) * size_t(image.width) + size_t(x)) * size_t(count) + size_t(component)] / (std::pow(2.0, image.bitsPerComponent) - 1.0);
+        })
+    {
+
+    }
+
+    /// Mean of the values times their weights over the rectangle; behind the components is the mean of the weights
+    std::vector<double> getMean(double left, double right, double top, double bottom) const
+    {
+        std::vector<double> sums(size_t(componentCount) + 1, 0.0);
+        const double area = (right - left) * (bottom - top);
+        for (int y = int(std::floor(top)); y < std::min(height, int(std::ceil(bottom))); ++y)
+        {
+            for (int x = int(std::floor(left)); x < std::min(width, int(std::ceil(right))); ++x)
+            {
+                const double part = (std::min(right, x + 1.0) - std::max(left, double(x))) * (std::min(bottom, y + 1.0) - std::max(top, double(y))) / area;
+                const double sampleWeight = weight ? weight(x, y) : 1.0;
+                for (int i = 0; i < componentCount; ++i)
+                {
+                    sums[size_t(i)] += part * sampleWeight * value(x, y, i);
+                }
+                sums.back() += part * sampleWeight;
+            }
+        }
+        return sums;
+    }
+
+    int width;
+    int height;
+    int componentCount;
+    std::function<double(int, int, int)> value;
+    std::function<double(int, int)> weight;     ///< Empty = 1
 };
 
 /// The data of a mesh shading (types 4 to 7): one item after another. The coordinates and the components have 16 bits, the
