@@ -510,7 +510,8 @@ std::unique_ptr<PDFRasterDrawList> PDFRasterTilingSource::createCell(const PDFRa
     root.groupColors = request.groupColors;
     root.isBackdrop = request.isBackdrop;
     root.isShapeNeeded = !isMoved;
-    root.isGroupShared = !isMoved && !m_lattice.isDisjoint();
+    root.isOverlapping = !m_lattice.isDisjoint();
+    root.isGroupShared = !isMoved && root.isOverlapping;
     root.boundingBox = tiling.boundingBox;
     root.clips = request.clips;
     root.nesting = request.nesting;

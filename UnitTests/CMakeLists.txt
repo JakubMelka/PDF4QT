@@ -668,7 +668,7 @@ foreach(PDF4QT_RASTER_TEST IN ITEMS Color Compositor DecodedImage DefaultColorSp
         target_link_libraries(UnitTests${PDF4QT_RASTER_TEST} PRIVATE ${LCMS2_LIBRARIES})
         target_include_directories(UnitTests${PDF4QT_RASTER_TEST} PRIVATE $<$<BOOL:${PDF4QT_LCMS2_INCLUDE_DIR}>:${PDF4QT_LCMS2_INCLUDE_DIR}>)
     endif()
-    if(PDF4QT_RASTER_TEST MATCHES "^(Compositor|DecodedImage|RasterColor|RasterImage|RasterShading|RasterSink|TileRenderer)$")
+    if(PDF4QT_RASTER_TEST MATCHES "^(Compositor|DecodedImage|RasterColor|RasterImage|RasterShading|RasterSink|RasterSoftMask|TileRenderer)$")
         target_link_libraries(UnitTests${PDF4QT_RASTER_TEST} PRIVATE Pdf4QtGraphicsKernel)
     endif()
     pdf4qt_target_precompile_headers(UnitTests${PDF4QT_RASTER_TEST} REUSE_FROM UnitTestsPchCore)

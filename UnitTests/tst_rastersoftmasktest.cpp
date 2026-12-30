@@ -29,6 +29,7 @@
 #include "pdfcolorspaces.h"
 #include "pdfdocument.h"
 #include "pdffunction.h"
+#include "pdfgraphicskernelmemory.h"
 #include "pdfoperationcontrol.h"
 #include "pdfparser.h"
 #include "pdfrasterdrawlist.h"
@@ -142,13 +143,35 @@ public:
         explicit ValueMask(std::shared_ptr<const pdf::PDFRasterMask> mask) : m_mask(std::move(mask)) { }
 
         virtual qint64 getMemorySize(int tileSize) const override { return m_mask->getMemorySize(tileSize); }
+        virtual bool isMovable() const override { return m_mask->isMovable(); }
+        virtual qint64 getWork() const override { return m_mask->getWork(); }
         virtual pdf::PDFRasterFill getValues(const pdf::PDFRasterPlane& plane, const QPointF& offset, pdf::PDFTileRenderer& renderer) const override
         {
+            // The memory has other numbers from the drawing before
+            pdf::PDFGraphicsKernelMemory& memory = renderer.getMemory();
+            const pdf::PDFGraphicsKernelMemory::Mark mark = memory.getMark();
+            const size_t count = size_t(getMemorySize(plane.rowLength)) / sizeof(float);
+            std::fill_n(memory.takeFloats(count), count, 7.0f);
+            memory.release(mark);
+
             fills.push_back(m_mask->getValues(plane, offset, renderer));
+            areas.push_back(plane.area);
+            for (int y = plane.area.top(); y <= plane.area.bottom() && fills.back() == pdf::PDFRasterFill::Partial; ++y)
+            {
+                const float* row = plane.getRow(y);
+                isInRange = isInRange && std::all_of(row, row + plane.area.width(), [](float value) { return value >= 0.0f && value <= 1.0f; });
+                if (offset.x() != 0.0 || offset.y() != 0.0)
+                {
+                    values.insert(values.end(), row, row + plane.area.width());
+                }
+            }
             return fills.back();
         }
 
         mutable std::vector<pdf::PDFRasterFill> fills;
+        mutable std::vector<QRect> areas;
+        mutable std::vector<float> values;      ///< Of the moved masks
+        mutable bool isInRange = true;
 
     private:
         std::shared_ptr<const pdf::PDFRasterMask> m_mask;
@@ -209,6 +232,8 @@ private slots:
     void exactZeroAndOne();
     void constantTiles();
     void sharedClips();
+    void masksInCells();
+    void blackOfProfile();
     void memoryOfKinds();
     void skippedElements();
     void skippedGroup();
@@ -804,6 +829,66 @@ void RasterSoftMaskTest::sharedClips()
     QVERIFY(factory.clips[0] && factory.clips[0] == factory.clips[1]);
 }
 
+void RasterSoftMaskTest::masksInCells()
+{
+    // Small cells drawn moved: the mask is computed only for the pixels of the cell, not for the tile, and what is outside of its group is 0, not a
+    // number left in the memory. The object is gray 0.5 of the luminosity or alpha.
+    const QRectF box(0, 0, 3, 3);
+    for (const bool isLuminosity : { true, false })
+    {
+        Mask mask = createMask({ Node::fill(box, RasterSourceColor::gray(isLuminosity ? 0.5 : 1.0)).withAlpha(isLuminosity ? 1.0 : 0.5) });
+        mask.isLuminosity = isLuminosity;
+        RasterTestTreeTiling tiling;
+        tiling.box = box;
+        tiling.xStep = 3.3;
+        tiling.yStep = 3.7;
+        tiling.children = { Node::fill(box, white()).withMask(mask) };
+        RasterTestTree tree;
+        tree.size = QSize(128, 64);
+        tree.children = { Node::fill(QRectF(0, 0, 128, 64), white()).withTiling(tiling) };
+        const RasterSoftMaskTestWatchFactory factory;
+        Settings settings = tree.createSettings();
+        settings.sourceFactory = &factory;
+        settings.shortcuts.setFlag(Settings::RepeatCells, false);
+        const RasterTestTree::Image image = tree.draw(settings);
+        QVERIFY(image.errors.isEmpty());
+        // Whole pixels of the first cell and of the second one
+        QVERIFY(std::abs(getAlpha(image, 128, 1, 1) - 0.5) < 1e-6);
+        QVERIFY(std::abs(getAlpha(image, 128, 5, 1) - 0.5) < 1e-6);
+
+        const RasterSoftMaskTestWatchFactory::ValueMask& watched = *factory.mask;
+        QVERIFY(watched.isInRange);
+        QVERIFY(watched.fills.size() >= size_t(128 / 3.3 * 64 / 3.7));
+        for (const QRect& area : watched.areas)
+        {
+            // The rows begin and end at a multiple of 16
+            QVERIFY2(area.width() <= 32 && area.height() <= 5, qPrintable(QString("%1 x %2").arg(area.width()).arg(area.height())));
+        }
+        QVERIFY(!watched.values.empty());
+        QVERIFY(std::all_of(watched.values.cbegin(), watched.values.cend(), [](float value) { return value == 0.0f || std::abs(value - 0.5f) < 1e-3f; }));
+        // Most of the pixels in the aligned rows are outside of the cell
+        QVERIFY(std::count(watched.values.cbegin(), watched.values.cend(), 0.0f) > std::ptrdiff_t(watched.values.size() / 2));
+
+        // The list of the cell: its object, the list of the mask with its object, and two times the pixels of the mask, which has the size of the cell with
+        // one free pixel around (5 x 5)
+        const qint64 objectWork = 2 * pdf::PDFRasterPreparation::ELEMENT_WORK + 3 * 3;
+        QCOMPARE(factory.contents.back()->getWork(), objectWork + 2 * 5 * 5);
+    }
+}
+
+void RasterSoftMaskTest::blackOfProfile()
+{
+    // The luminosity is Y of the color as the profile gives it (11.5.3). The black of this profile has Y = 0.05, a black point compensation would make 0
+    // of it. The color management has it on by default.
+    const pdf::PDFCMSPointer cms = RasterTestDrawer::createColorManagement(pdf::PDFDocument(), RasterTestDrawOptions::ColorManagement::LittleCms);
+    const pdf::PDFColorSpacePointer gray = createProfileSpace(RasterTestProfiles::createGray(1.0, 0.05), 1);
+    for (const float value : { 0.0f, 0.4f, 1.0f })
+    {
+        const double alpha = getMaskedAlpha(gray, { value }, cms);
+        QVERIFY2(std::abs(alpha - (0.05 + 0.95 * double(value))) < 1e-4, qPrintable(QString::number(alpha)));
+    }
+}
+
 void RasterSoftMaskTest::memoryOfKinds()
 {
     // The memory of a tile with 64 x 64 pixels by the kinds of the masks. One object over the group needs the alpha and the coverage, a color for each
@@ -1028,7 +1113,8 @@ void RasterSoftMaskTest::countLimit()
 
 void RasterSoftMaskTest::workLimit()
 {
-    // The work of a mask is that of its list: ten paths with one part over the picture, and the object with it. Nothing of it is limited.
+    // The work of a mask is that of its list, ten paths with one part over the picture, and two times the pixels of the picture for its values. Then the
+    // object with it. Nothing of it is limited.
     const Node object = Node::fill(QRectF(0, 0, 4, 6), RasterSourceColor::gray(0.0));
     RasterTestTree tree;
     tree.children = { object.withMask(createMask(std::vector<Node>(10, Node::fill(QRectF(0, 0, 16, 6), white())))) };
@@ -1036,7 +1122,7 @@ void RasterSoftMaskTest::workLimit()
     settings.maximumWork = 0;
     const pdf::PDFRasterDrawList plainList(tree.createScene(), settings);
     QVERIFY(plainList.isValid() && plainList.getErrors().isEmpty());
-    QCOMPARE(plainList.getWork(), 10 * (2 * pdf::PDFRasterPreparation::ELEMENT_WORK + 16 * 6) + 2 * pdf::PDFRasterPreparation::ELEMENT_WORK + 4 * 6);
+    QCOMPARE(plainList.getWork(), 12 * 16 * 6 + 22 * pdf::PDFRasterPreparation::ELEMENT_WORK + 4 * 6);
     QCOMPARE(plainList.getLimitedWork(), qint64(0));
 
     // Two masks with the repeated cells of a pattern are limited together. A mask over the limit is refused with the objects under it, the others stay.

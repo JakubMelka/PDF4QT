@@ -213,10 +213,12 @@ QByteArray RasterTestProfiles::saveAndClose(void* profile)
     return data;
 }
 
-QByteArray RasterTestProfiles::createGray(double gamma)
+QByteArray RasterTestProfiles::createGray(double gamma, double black)
 {
+    // The curve (a * x) ^ gamma + black
     const cmsCIExyY white = { 0.3127, 0.3290, 1.0 };
-    cmsToneCurve* curve = cmsBuildGamma(nullptr, gamma);
+    const std::array<cmsFloat64Number, 7> parameters = { gamma, std::pow(1.0 - black, 1.0 / gamma), 0.0, 0.0, 0.0, black, 0.0 };
+    cmsToneCurve* curve = black > 0.0 ? cmsBuildParametricToneCurve(nullptr, 5, parameters.data()) : cmsBuildGamma(nullptr, gamma);
     cmsHPROFILE profile = cmsCreateGrayProfile(&white, curve);
     cmsFreeToneCurve(curve);
     return saveAndClose(profile);
