@@ -1137,6 +1137,11 @@ void PDFRasterDrawListBuilder::addArea(const PDFRasterItem& item, const Context&
 
 void PDFRasterDrawListBuilder::addImage(const PDFRasterItem& item, const Context& context, Nodes& nodes)
 {
+    if (isHidden(item, item.fill))
+    {
+        return;
+    }
+
     // The area of the image is a shape as any other, only its sides are rounded. The source is not created for an invisible one.
     Node node = createNode(item, context);
     node.fill.alpha = PDFRasterColorSpaceHelper::clamp(item.state.fillAlpha);
