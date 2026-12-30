@@ -72,7 +72,7 @@ private:
 class RasterDrawListTestMask : public pdf::PDFRasterMask
 {
 public:
-    virtual pdf::PDFRasterFill getValues(const pdf::PDFRasterPlane& plane, pdf::PDFTileRenderer& renderer) const override { Q_UNUSED(plane); Q_UNUSED(renderer); return pdf::PDFRasterFill::Full; }
+    virtual pdf::PDFRasterFill getValues(const pdf::PDFRasterPlane& plane, const QPointF& offset, pdf::PDFTileRenderer& renderer) const override { Q_UNUSED(plane); Q_UNUSED(offset); Q_UNUSED(renderer); return pdf::PDFRasterFill::Full; }
 };
 
 /// Counts what is asked for
@@ -1254,17 +1254,25 @@ void RasterDrawListTest::sharedShadings()
         QCOMPARE(getElement(drawList, 1, getElement(drawList, 8).group).fill.source, 0);
     }
 
-    // The others are not shared: they depend on the item
-    tree.children = { object, object };
+    // The same holds for the tiling patterns, but the cells of one, which has nothing under it (in an isolated knockout group), are other ones
+    tree.children = { object, object, Node::group(true, true, { object, object }).withAlpha(0.5), Node::group(false, true, { object, object }).withAlpha(0.5) };
     scene = tree.createScene();
     scene.tilings.resize(1);
-    setShading(getItem(scene, 0), 0, false, pdf::PDFRasterPaint::Type::Tiling);
-    setShading(getItem(scene, 1), 0, false, pdf::PDFRasterPaint::Type::Tiling);
+    for (Item& item : scene.items)
+    {
+        if (item.type == Item::Type::Path)
+        {
+            setShading(item, 0, false, pdf::PDFRasterPaint::Type::Tiling);
+        }
+    }
     factory.patterns.clear();
     factory.bounds = { everything };
     const DrawList tilings(scene, settings);
     QCOMPARE(factory.patterns, (std::vector<int>{ 0, 0 }));
-    QCOMPARE(getElement(tilings, 1).fill.source, 1);
+    QCOMPARE(getElement(tilings, 0).fill.source, 0);
+    QCOMPARE(getElement(tilings, 1).fill.source, 0);
+    QCOMPARE(getElement(tilings, 1, getElement(tilings, 2).group).fill.source, 1);
+    QCOMPARE(getElement(tilings, 1, getElement(tilings, 3).group).fill.source, 0);
 }
 
 void RasterDrawListTest::errorsOfSources()
@@ -1508,7 +1516,7 @@ void RasterDrawListTest::flagsAreSingleBits()
     // Each shortcut and each feature can be set alone: they have one bit, no two of them the same one, and AllShortcuts are all of them
     int shortcuts = 0;
     for (const Settings::Shortcut shortcut : { Settings::TextUnion, Settings::FillStroke, Settings::DissolveGroups, Settings::SingleElement, Settings::IsolateNormal,
-                                               Settings::ShapeWhenNeeded, Settings::SkipCovered, Settings::KnockoutNormal })
+                                               Settings::ShapeWhenNeeded, Settings::SkipCovered, Settings::KnockoutNormal, Settings::SkipMasked, Settings::RepeatCells })
     {
         QCOMPARE(std::popcount(unsigned(shortcut)), 1);
         QCOMPARE(shortcuts & int(shortcut), 0);
