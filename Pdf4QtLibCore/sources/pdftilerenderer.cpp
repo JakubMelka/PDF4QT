@@ -45,6 +45,12 @@ public:
         return blendMode == BlendMode::Hue || blendMode == BlendMode::Saturation || blendMode == BlendMode::Color || blendMode == BlendMode::Luminosity;
     }
 
+    /// Can spot inks be blended by the mode? It has to be separable and white-preserving (11.7.4.2).
+    static bool isInkMode(BlendMode blendMode)
+    {
+        return !isNonseparable(blendMode) && blendMode != BlendMode::Difference && blendMode != BlendMode::Exclusion;
+    }
+
     static int getKernelMode(BlendMode blendMode)
     {
         switch (blendMode)
@@ -233,6 +239,7 @@ bool PDFTileRenderer::drawTile(int tile, const PDFOperationControl* operationCon
     result.rect = m_tileRect;
     result.rowLength = m_rowLength;
     result.componentCount = m_drawList.getSpaceComponentCount(page.group->space);
+    result.inkCount = int(m_drawList.getInks().size());
     std::array<const float*, PDFRasterComponents::MAXIMUM> colors = { };
     for (size_t i = 0; i < colors.size(); ++i)
     {
@@ -424,7 +431,7 @@ void PDFTileRenderer::drawGroup(Buffers& parent, const PDFRasterDrawElement& ele
             {
                 colors[size_t(i)] = layer.planes[size_t(i)] ? layer.planes[size_t(i)] + region.offset : nullptr;
             }
-            layer.planes = { };
+            std::fill_n(layer.planes.begin(), PDFRasterComponents::MAXIMUM_PROCESS, nullptr);
             for (int i = 0; i < conversion.getTargetCount(); ++i)
             {
                 float* plane = takePlane();
@@ -433,9 +440,10 @@ void PDFTileRenderer::drawGroup(Buffers& parent, const PDFRasterDrawElement& ele
             }
             conversion.convert(colors.data(), buffers.alpha + region.offset, converted.data(), m_rowLength, region.count, region.rows, *m_memory);
         }
-        else if (!isPremultiplied)
+        if (!isPremultiplied)
         {
-            for (int i = 0; i < PDFRasterComponents::MAXIMUM; ++i)
+            // The spot inks are the same in every space
+            for (int i = buffers.group->conversion >= 0 ? PDFRasterComponents::MAXIMUM_PROCESS : 0; i < PDFRasterComponents::MAXIMUM; ++i)
             {
                 // The color replaces the color times alpha, which is not needed any more
                 if (const float* source = layer.planes[size_t(i)])
@@ -996,6 +1004,18 @@ void PDFTileRenderer::blendRow(Buffers& buffers, BlendMode blendMode, const floa
     for (; remaining != 0; remaining &= remaining - 1)
     {
         const int component = std::countr_zero(remaining);
+        if (component >= PDFRasterComponents::MAXIMUM_PROCESS && !PDFTileRendererHelper::isInkMode(blendMode))
+        {
+            // Normal is used for the spot inks (11.7.4.2)
+            std::array<const float*, 2> sources = { };
+            for (int layer = 0; layer < layerCount; ++layer)
+            {
+                sources[size_t(layer)] = getLayerRow(layers[layer], component, getRow(RowSource + layer), offset, count);
+            }
+            accumulateRow(buffers, component, keep, layers, layerCount, sources.data(), offset, count);
+            continue;
+        }
+
         const float* backdrop = getBackdropRow(buffers, component, getRow(RowBackdrop), offset, count);
         std::array<const float*, 2> rows = { };
         for (int layer = 0; layer < layerCount; ++layer)

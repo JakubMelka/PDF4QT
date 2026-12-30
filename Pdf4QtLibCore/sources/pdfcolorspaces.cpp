@@ -1026,7 +1026,8 @@ bool PDFAbstractColorSpace::transform(const PDFAbstractColorSpace* source,
                                       RenderingIntent intent,
                                       const PDFColorBuffer input,
                                       PDFColorBuffer output,
-                                      PDFRenderErrorReporter* reporter)
+                                      PDFRenderErrorReporter* reporter,
+                                      BlackPointCompensationMode blackPointCompensation)
 {
     Q_ASSERT(source);
     Q_ASSERT(target);
@@ -1077,6 +1078,7 @@ bool PDFAbstractColorSpace::transform(const PDFAbstractColorSpace* source,
     PDFColorBuffer transformedInput = input;
     PDFColorBuffer transformedOutput = output;
     params.intent = intent;
+    params.blackPointCompensation = blackPointCompensation;
 
     switch (source->getColorSpace())
     {
@@ -1146,7 +1148,7 @@ bool PDFAbstractColorSpace::transform(const PDFAbstractColorSpace* source,
             PDFColorSpacePointer baseColorSpace = indexedColorSpace->getBaseColorSpace();
             std::vector<PDFColorComponent> transformedToBaseColorSpaceInput = indexedColorSpace->transformColorsToBaseColorSpace(input);
             PDFColorBuffer transformedInputBuffer(transformedToBaseColorSpaceInput.data(), transformedToBaseColorSpaceInput.size());
-            return transform(baseColorSpace.data(), target, cms, intent, transformedInputBuffer, output, reporter);
+            return transform(baseColorSpace.data(), target, cms, intent, transformedInputBuffer, output, reporter, blackPointCompensation);
         }
 
         case ColorSpace::Separation:
@@ -1168,7 +1170,7 @@ bool PDFAbstractColorSpace::transform(const PDFAbstractColorSpace* source,
             PDFColorSpacePointer alternateColorSpace = separationColorSpace->getAlternateColorSpace();
             std::vector<PDFColorComponent> transformedToBaseColorSpaceInput = separationColorSpace->transformColorsToBaseColorSpace(input);
             PDFColorBuffer transformedInputBuffer(transformedToBaseColorSpaceInput.data(), transformedToBaseColorSpaceInput.size());
-            return transform(alternateColorSpace.data(), target, cms, intent, transformedInputBuffer, output, reporter);
+            return transform(alternateColorSpace.data(), target, cms, intent, transformedInputBuffer, output, reporter, blackPointCompensation);
         }
 
         case ColorSpace::DeviceN:
@@ -1178,7 +1180,7 @@ bool PDFAbstractColorSpace::transform(const PDFAbstractColorSpace* source,
             PDFColorSpacePointer alternateColorSpace = separationColorSpace->getAlternateColorSpace();
             std::vector<PDFColorComponent> transformedToBaseColorSpaceInput = separationColorSpace->transformColorsToBaseColorSpace(input);
             PDFColorBuffer transformedInputBuffer(transformedToBaseColorSpaceInput.data(), transformedToBaseColorSpaceInput.size());
-            return transform(alternateColorSpace.data(), target, cms, intent, transformedInputBuffer, output, reporter);
+            return transform(alternateColorSpace.data(), target, cms, intent, transformedInputBuffer, output, reporter, blackPointCompensation);
         }
 
         case ColorSpace::Pattern:

@@ -41,8 +41,9 @@ struct PDFRasterTile
 {
     QRect rect;                             ///< Pixels of the picture; the planes begin at its corner
     int rowLength = 0;                      ///< Pixels of a row in the planes, all of them are initialized
-    int componentCount = 0;                 ///< Components of the blending space of the page, then the inks
-    const float* const* colors = nullptr;   ///< Planes of the tints times alpha; nullptr = nothing is painted
+    int componentCount = 0;                 ///< Components of the blending space of the page
+    int inkCount = 0;                       ///< Spot inks, PDFRasterDrawList::getInks
+    const float* const* colors = nullptr;   ///< Planes of the tints times alpha by the numbers of PDFRasterComponents; nullptr = nothing is painted
     const float* alpha = nullptr;
     bool isEmpty = false;                   ///< Nothing is painted, all planes are zero
     PDFGraphicsKernelMemory* memory = nullptr;  ///< At least PDFRasterSink::getMemorySize free bytes
@@ -100,7 +101,7 @@ private:
 };
 
 /// The result of the page group in floats: the components as PDF writes them (additive, or tints; not multiplied by the
-/// alpha) and the alpha. The color of a pixel with the alpha 0 is 0 in all tints.
+/// alpha), the tints of the spot inks and the alpha. The color of a pixel with the alpha 0 is 0 in all tints.
 class PDF4QTLIBCORESHARED_EXPORT PDFRasterFloatSink : public PDFRasterSink
 {
 public:
@@ -110,8 +111,8 @@ public:
     virtual qint64 getMemorySize(int tileSize) const override;
     virtual void addTile(const PDFRasterTile& tile) override;
 
-    /// The components and the alpha
-    int getChannelCount() const { return m_componentCount + 1; }
+    /// The components, the inks and the alpha
+    int getChannelCount() const { return m_componentCount + m_inkCount + 1; }
 
     /// Rows from the top, pixels, channels
     const std::vector<float>& getValues() const { return m_values; }
@@ -121,6 +122,7 @@ private:
 
     QSize m_size;
     int m_componentCount = 0;
+    int m_inkCount = 0;
     std::vector<float> m_values;
 };
 
