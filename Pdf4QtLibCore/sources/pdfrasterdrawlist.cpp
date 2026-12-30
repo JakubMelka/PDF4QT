@@ -1374,7 +1374,7 @@ void PDFRasterDrawListBuilder::addGroupNode(Node&& node, const Context& context,
     {
         node.bounds = node.bounds.united(child.bounds);
     }
-    if (m_boxClip != 0 && node.clips[0] == m_boxClip && isContained(node.children, m_boxClip))
+    if (m_boxClip != 0 && node.clips[0] != 0 && isContained(node.children, node.clips[0]))
     {
         // The content ends at the sides of the cell. A clip would make the common edge of two cells visible.
         node.clips[0] = 0;
@@ -1403,7 +1403,9 @@ void PDFRasterDrawListBuilder::addGroupNode(Node&& node, const Context& context,
         {
             childBounds = childBounds.united(child.bounds);
         }
-        if (isDissolved && std::all_of(node.clips.cbegin(), node.clips.cend(), [this, &childBounds](int clip) { return isClipFull(clip, childBounds); }))
+        // The bounds are cut by the visible area. Outside of the page nothing matters, but the cell of a pattern must not paint out of its box.
+        const auto isWithoutEffect = [this, &childBounds](int clip) { return clip == 0 || (m_boxClip == 0 && isClipFull(clip, childBounds)); };
+        if (isDissolved && std::all_of(node.clips.cbegin(), node.clips.cend(), isWithoutEffect))
         {
             std::move(node.children.begin(), node.children.end(), std::back_inserter(nodes));
             return;

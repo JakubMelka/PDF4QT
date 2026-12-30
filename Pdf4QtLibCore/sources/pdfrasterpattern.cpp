@@ -316,7 +316,7 @@ public:
     virtual bool hasOpacity() const override { return false; }
     virtual bool hasAlpha() const override { return m_isAlphaUsed; }
     virtual QRect getBounds() const override { return m_cells.empty() ? QRect() : PDFRasterSource::getBounds(); }
-    virtual bool isMovable() const override { return m_isMoved; }
+    virtual bool isMovable() const override { return m_isMoved || m_cells.empty(); }
     virtual bool isBackdropUsed() const override { return m_isBackdropUsed; }
     virtual qint64 getWork(const QRect& bounds) const override;
     virtual qint64 getMemorySize(int tileSize) const override;
@@ -438,8 +438,9 @@ PDFRasterTilingSource::PDFRasterTilingSource(const PDFRasterSourceFactory::Reque
         if (m_isBackdropUsed || work > MAXIMUM_WORK)
         {
             m_period = PDFRasterLattice::Period();
-            if (!m_isMoved && !m_cells.empty())
+            if (!m_isMoved)
             {
+                // The cells were prepared only for the period
                 m_cells.clear();
                 if (!createCells(request, tiling, toDevice))
                 {
@@ -449,7 +450,7 @@ PDFRasterTilingSource::PDFRasterTilingSource(const PDFRasterSourceFactory::Reque
                 summarizeCells();
             }
         }
-        else if (!m_cells.empty())
+        else
         {
             request.nesting.preparation->elementCount += qint64(work);
             createPeriod(settings);
@@ -460,6 +461,12 @@ PDFRasterTilingSource::PDFRasterTilingSource(const PDFRasterSourceFactory::Reque
 void PDFRasterTilingSource::summarizeCells()
 {
     std::erase_if(m_cells, [](const Cell& cell) { return cell.drawList->getElementCount() == 0; });
+    if (m_cells.empty())
+    {
+        // Nothing is painted
+        m_isMoved = false;
+        m_period = PDFRasterLattice::Period();
+    }
     m_components = 0;
     m_isAlphaUsed = false;
     m_isBackdropUsed = false;

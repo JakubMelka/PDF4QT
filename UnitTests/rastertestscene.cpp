@@ -1526,10 +1526,13 @@ RasterSceneNode RasterSceneGenerator::getNode(const QRectF& area, const RasterCo
     }
     if (m_options.isPattern)
     {
-        types.push_back(Type::Shading);
-        if (m_options.isGroup)
+        if (m_options.isShading)
         {
-            types.push_back(Type::ShadingPattern);
+            types.push_back(Type::Shading);
+            if (m_options.isGroup)
+            {
+                types.push_back(Type::ShadingPattern);
+            }
         }
         if (!isDeep && area.width() >= RasterScene::PAGE_SIZE)
         {

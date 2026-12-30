@@ -2687,11 +2687,10 @@ void TileRendererTest::randomPages()
     QFETCH(int, set);
     QFETCH(int, kind);
 
-    // Without the content that waits: images, patterns and shadings, soft masks, overprint, spot inks
+    // Without the content that waits: images, shadings, overprint, spot inks
     RasterSceneOptions options = RasterSceneOptions::getRandomSets()[size_t(set)];
     options.isImage = false;
-    options.isPattern = false;
-    options.isSoftMask = false;
+    options.isShading = false;
     options.isOverprint = false;
     options.inkCount = 0;
     const RasterTestTileDrawer& drawer = getDrawer(kind);
