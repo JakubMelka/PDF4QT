@@ -114,6 +114,14 @@ The result has the same bits for every size and order of the tiles and for every
 - A pixel has the color of the topmost item in its center (in a fold the largest v, then the largest u). Only pixels touched by an edge without the same number of triangles on both sides are smoothed, by 64 samples.
 - A mesh over the budget of the preparation or over a limit is refused as a whole with an error, a part of it is never missing silently. The read data are shared by all matrices of one mesh (`PDFRasterPreparation::meshes`).
 
+**Soft masks and tiling patterns** ([pdfrastersoftmask.h](../Pdf4QtLibCore/sources/pdfrastersoftmask.h), [pdfrasterpattern.h](../Pdf4QtLibCore/sources/pdfrasterpattern.h)): the group of a mask and the cell of a pattern are nested draw lists (`PDFRasterDrawListRoot`), drawn by the same renderer in its working memory. Clips, errors and the budget are common with the list of the page.
+
+- A mask is computed once for a tile, only in the area of the objects that use it. Its group does not see the blend mode, the alphas and the mask of the state in which it was set. Outside of the group the value is that of `/BC` (with `/TR`).
+- A cell is prepared once and drawn moved by the step (`Rows::offset`), which is not a whole number of pixels. A source or a mask that cannot be moved says it by `isMovable`; the cell is prepared for each place then. Cells at whole pixels are drawn once and copied.
+- **Touching cells have no line between them:** in a cell every coverage (shapes, glyphs, clips, masks) is that of the part of the pixel inside of `/BBox`, and the coverage of the box is applied once, to the result (`PDFRasterDrawList::BoxUse`). New code that computes a coverage in a cell has to do the same (`divideByBox`).
+
+**Budget:** what is computed and kept in the preparation (levels of images, read meshes, masks, cells) takes its part from `PDFRasterPreparation::takeBudget`, common for the whole page. The repetitions of cells, meshes and masks in the drawing are limited by `getLimitedWork`. An object over the limit is left out as a whole with an error. The ordinary elements of the page are limited only by their number so far.
+
 What a caller and a new source of colors have to do:
 
 - Errors are at two places, `PDFRasterDrawList::getErrors` (the preparation) and `PDFTileRenderer::getErrors` (the drawing). Read both, and the errors of the recorder.
