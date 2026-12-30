@@ -600,13 +600,15 @@ public:
     /// \param input Input color buffer
     /// \param output Output color buffer, must match size of input  color buffer
     /// \param reporter Error reporter
+    /// \param blackPointCompensation Black point compensation (ISO 32000-2, 8.6.5.9)
     static bool transform(const PDFAbstractColorSpace* source,
                           const PDFAbstractColorSpace* target,
                           const PDFCMS* cms,
                           RenderingIntent intent,
                           const PDFColorBuffer input,
                           PDFColorBuffer output,
-                          PDFRenderErrorReporter* reporter);
+                          PDFRenderErrorReporter* reporter,
+                          BlackPointCompensationMode blackPointCompensation = BlackPointCompensationMode::Default);
 
 protected:
     /// Converts a row of the colors of an image (values of the color components) to the 8-bit RGB

@@ -282,6 +282,9 @@ public:
 
         RenderingIntent intent = RenderingIntent::Unknown;
 
+        /// ON and OFF of the content (ISO 32000-2, 8.6.5.9), Default is that of the settings
+        BlackPointCompensationMode blackPointCompensation = BlackPointCompensationMode::Default;
+
         PDFInteger multithreadingThreshold = 4096;
     };
 

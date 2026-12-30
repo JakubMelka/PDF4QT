@@ -28,6 +28,7 @@
 #include "pdfcms.h"
 #include "pdfcolorspaces.h"
 #include "pdfexception.h"
+#include "pdfrastercolors.h"
 #include "pdfrastercoverage.h"
 #include "pdfrasterscene.h"
 
@@ -50,75 +51,6 @@ class PDFGraphicsKernelMemory;
 class PDFOperationControl;
 class PDFTileRenderer;
 struct PDFRasterDrawListSettings;
-
-// The planes of the new renderer (roadmap/transparency-renderer-speed.md, chapter 3): every plane of a color has tints, that is
-// also the complements of the components of a gray and an RGB space, multiplied by the alpha. So "nothing is painted" is
-// zero in every plane, and a plane that nobody has painted does not exist. The first components are those of the blending
-// space, the spot inks follow them.
-
-/// The numbers of the planes of colors
-struct PDFRasterComponents
-{
-    static constexpr int MAXIMUM_PROCESS = 4;
-    static constexpr int MAXIMUM_INKS = 32;
-    static constexpr int MAXIMUM = MAXIMUM_PROCESS + MAXIMUM_INKS;
-
-    /// A bit for each component
-    using Mask = quint64;
-
-    static constexpr Mask getMask(int component) { return Mask(1) << component; }
-};
-
-/// Conversion of colors from one blending space to another one, by the color management. A space that it cannot convert is
-/// replaced by the device space with the same number of components. Immutable, for more threads.
-class PDF4QTLIBCORESHARED_EXPORT PDFRasterColorConversion
-{
-public:
-    explicit PDFRasterColorConversion(PDFColorSpacePointer source, PDFColorSpacePointer target, PDFCMSPointer cms, RenderingIntent intent);
-
-    /// Are both spaces the same?
-    bool isIdentity() const { return m_isIdentity; }
-
-    int getSourceCount() const { return m_sourceCount; }
-    int getTargetCount() const { return m_targetCount; }
-
-    /// Converts the rows of the colors times alpha to the rows of the colors (tints, not multiplied by the alpha). Only the
-    /// pixels with an alpha over 0 are converted, and equal pixels mostly once; the others get 0.
-    /// \param colors Planes of the source components, nullptr = zero
-    /// \param alpha Plane of the alpha
-    /// \param target Planes of the target components
-    /// \param rowLength Distance of two rows of all planes
-    /// \param count Number of the pixels of a row, a multiple of 16
-    /// \param rowCount Number of the rows
-    /// \param memory Memory with at least getMemorySize free bytes
-    void convert(const float* const* colors, const float* alpha, float* const* target, int rowLength, int count, int rowCount, PDFGraphicsKernelMemory& memory) const;
-
-    /// Size of the working memory of \p convert in bytes for \p count rows of \p count pixels at most
-    qint64 getMemorySize(int count) const;
-
-    /// Converts one color as PDF writes it: gray to CMYK is K = 1 - gray (10.4.2.3), the others are done by the color management
-    /// \returns false, if it is not possible
-    static bool convertColors(const PDFAbstractColorSpace* source, const PDFAbstractColorSpace* target, const PDFCMS* cms, RenderingIntent intent, PDFColorBuffer input, PDFColorBuffer output);
-
-private:
-    /// Colors converted by one call of the color management; it would start more threads for more of them, which must not be
-    /// done in a tile
-    static constexpr int BLOCK_SIZE = 4096;
-
-    static constexpr int TABLE_BITS = 12;
-    static constexpr int TABLE_SIZE = 1 << TABLE_BITS;
-
-    /// Finds the pixels of a row that differ from the previous one (not zero)
-    void findChanges(int* changes, const float* const* colors, const float* alpha, qsizetype offset, int count) const;
-
-    PDFColorSpacePointer m_source;
-    PDFColorSpacePointer m_target;
-    PDFCMSPointer m_cms;
-    RenderingIntent m_intent = RenderingIntent::RelativeColorimetric;
-    int m_sourceCount = 0;
-    int m_targetCount = 0;
-    bool m_isIdentity = false;
-};
 
 /// Colors of an object that is not painted by one color: an image, a shading, a tiling pattern. It is immutable, more threads
 /// use it at once; everything of one tile is in the memory of the renderer, which is passed to it.
@@ -194,6 +126,7 @@ public:
         const PDFRasterItem* item = nullptr;
         bool isStroke = false;                      ///< The source of \p strokePaint of the item, else of \p fill or of the image
         PDFColorSpacePointer colorSpace;            ///< Blending space of the group with the item
+        PDFRasterGroupColorsPointer groupColors;    ///< Everything about the colors of this group, for PDFRasterObjectColorConversion
         const PDFRasterDrawListSettings* settings = nullptr;    ///< Of the draw list: the matrix, the size, the color management, ...
         std::shared_ptr<const PDFRasterClips> clips;            ///< Prepared clips of the scene, also for the lists of masks and cells
         ErrorFunction reportError;                  ///< For the errors of the preparation, never empty
@@ -303,6 +236,11 @@ struct PDFRasterDrawListSettings
     PDFColorSpacePointer pageColorSpace;
 
     RenderingIntent pageIntent = RenderingIntent::RelativeColorimetric; ///< For the conversion of the page group
+
+    /// Names of the spot inks of the output, at most PDFRasterComponents::MAXIMUM_INKS. A Separation or DeviceN color with another colorant is
+    /// painted by its alternate space (8.6.6.4). The draw list of a soft mask has none (11.6.5.1).
+    std::vector<QByteArray> inks;
+
     Shortcuts shortcuts = AllShortcuts;
     const PDFRasterSourceFactory* sourceFactory = nullptr;  ///< Used only during the creation
     const PDFOperationControl* operationControl = nullptr;  ///< Used only during the creation; a canceled list is not valid
@@ -375,6 +313,9 @@ public:
     const PDFRasterColorConversion& getConversion(int index) const { return *m_conversions[index]; }
     PDFRasterDrawListSettings::Shortcuts getShortcuts() const { return m_shortcuts; }
 
+    /// Spot inks: the ink i is the component PDFRasterComponents::getInk(i) of every group
+    const std::vector<QByteArray>& getInks() const { return m_inks; }
+
     /// Blending space of the page group
     const PDFColorSpacePointer& getPageColorSpace() const { return m_spaces.front(); }
     const PDFCMSPointer& getCms() const { return m_cms; }
@@ -408,6 +349,7 @@ private:
     std::vector<float> m_colors;
     std::vector<std::shared_ptr<const PDFRasterSource>> m_sources;
     std::vector<std::shared_ptr<const PDFRasterMask>> m_masks;
+    std::vector<QByteArray> m_inks;
     std::vector<PDFColorSpacePointer> m_spaces;
     std::vector<int> m_spaceComponentCounts;
     std::vector<std::shared_ptr<const PDFRasterColorConversion>> m_conversions;
