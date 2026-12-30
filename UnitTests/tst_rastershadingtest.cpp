@@ -231,6 +231,7 @@ private slots:
     void background_data();
     void background();
     void sharedEdge();
+    void fillAndStroke();
 
     // Meshes
     void triangles_data();
@@ -611,7 +612,7 @@ void RasterShadingTest::radial_data()
         { "touching inside", { 80, 100, 30, 110, 100, 60 } }, { "nearly touching", { 80, 100, 30, 110.05, 100, 60 } },
         // The circle with the zero radius is far behind the page
         { "nearly equal, 51", { 60, 60, 50, 120, 110, 51 } }, { "nearly equal, 50.05", { 60, 60, 50, 120, 110, 50.05 } }, { "nearly equal, 50.000001", { 60, 60, 50, 120, 110, 50.000001 } },
-        { "nearly equal, shrinking", { 120, 110, 50.5, 60, 60, 50 } }, { "nearly equal, 55", { 60, 60, 50, 120, 110, 55 } } };
+        { "nearly equal, shrinking", { 120, 110, 50.5, 60, 60, 50 } }, { "nearly equal, shrinking from 50.000001", { 120, 110, 50.000001, 60, 60, 50 } }, { "nearly touching, shrinking", { 110.05, 100, 60, 80, 100, 30 } }, { "nearly equal, 55", { 60, 60, 50, 120, 110, 55 } } };
     for (const auto& [name, coordinates] : circles)
     {
         for (int extend = 0; extend < 4; ++extend)
@@ -910,7 +911,7 @@ void RasterShadingTest::limitedColors()
     {
         const Image image([&](RasterTestPage& page)
         {
-            const QByteArray text = "/ShadingType 2 /ColorSpace [/Lab << /WhitePoint [0.9505 1 1.089] /Range [-20 20 -20 20] >>] ";
+            const QByteArray text = "/ShadingType 2 /ColorSpace [/Lab << /WhitePoint [0.9505 1 1.089] /Range [-20 20 -10 30] >>] ";
             if (isBackground)
             {
                 page.add("/Pattern cs " + page.addShadingPattern(text + "/Coords [300 0 400 0] /Background [" + RasterTestPage::numbers(color) + "] /Function " + RasterTestPage::createExponentialFunction({ 0, 0, 0 }, { 0, 0, 0 })) + " scn 0 0 200 200 re f");
@@ -922,10 +923,11 @@ void RasterShadingTest::limitedColors()
         });
         return image.errors.isEmpty() && image.getAlpha(100, 100) == 1.0 ? Color{ image.getValue(100, 100, 0), image.getValue(100, 100, 1), image.getValue(100, 100, 2) } : Color();
     };
-    const Color limited = getColor({ 50, 20, -20 });
+    const Color limited = getColor({ 50, 20, -10 });
     QCOMPARE(limited.size(), size_t(3));
     QCOMPARE(getColor({ 50, 60, -80 }), limited);
-    QVERIFY(getColor({ 50, 10, -10 }) != limited);
+    QVERIFY(getColor({ 50, 10, 0 }) != limited);
+    QCOMPARE(getColor({ 120, -50, 80 }), getColor({ 100, -20, 30 }));
 }
 
 void RasterShadingTest::renderingIntent()
@@ -1086,6 +1088,19 @@ void RasterShadingTest::sharedEdge()
 // ---------------------------------------------------------------------------------------------------------------------
 //  Meshes
 // ---------------------------------------------------------------------------------------------------------------------
+
+void RasterShadingTest::fillAndStroke()
+{
+    // One object with other shadings of its fill and of its stroke; the width of the line is 20
+    const Image image([](RasterTestPage& page)
+    {
+        const auto getShading = [](const std::vector<double>& color) { return "/ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0] /Function " + RasterTestPage::createExponentialFunction(color, color); };
+        page.add("20 w /Pattern cs " + page.addShadingPattern(getShading({ 1, 0, 0 })) + " scn /Pattern CS " + page.addShadingPattern(getShading({ 0, 0, 1 })) + " SCN 50 50 100 100 re B");
+    });
+    QVERIFY(image.errors.isEmpty());
+    QVERIFY(image.getValue(100, 100, 0) == 1.0 && image.getValue(100, 100, 2) == 0.0);
+    QVERIFY(image.getValue(50, 100, 0) == 0.0 && image.getValue(50, 100, 2) == 1.0);
+}
 
 void RasterShadingTest::triangles_data()
 {
@@ -2297,7 +2312,7 @@ void RasterShadingTest::movedSource()
 {
     // A source moved by a vector gives the same as the shading that is moved in the page: the cells of a tiling pattern
     QFETCH(Page::Write, write);
-    for (const QPointF& offset : { QPointF(3, -5), QPointF(10.25, 7.5), QPointF(-20.75, 0.125), QPointF(62.5, 0), QPointF(0, 62.75), QPointF(-70, 3.5), QPointF(2.25, -70) })
+    for (const QPointF& offset : { QPointF(3, -5), QPointF(1, 0), QPointF(0, 1), QPointF(10.25, 7.5), QPointF(-20.75, 0.125), QPointF(62.5, 0), QPointF(0, 62.75), QPointF(-70, 3.5), QPointF(2.25, -70) })
     {
         const Page page([&write](RasterTestPage& p) { p.add("q "); write(p); });
         const Page moved([&](RasterTestPage& p) { p.add("q " + RasterTestPage::concat(QTransform::fromTranslate(offset.x(), -offset.y()))); write(p); });
@@ -2769,6 +2784,8 @@ void RasterShadingTest::wrongShadings_data()
     QTest::newRow("function with an error in the start") << axial + "/Domain [1 3] /Function 1" << QByteArray("{ dup 1 eq { pop 0 } { dup dup } ifelse }") << true;
     QTest::newRow("function with an error in the middle") << axial + "/Domain [1 3] /Function 1" << QByteArray("{ dup 2 eq { pop 0 } { dup dup } ifelse }") << true;
     QTest::newRow("function with an error in the end") << axial + "/Domain [1 3] /Function 1" << QByteArray("{ dup 3 eq { pop 0 } { dup dup } ifelse }") << true;
+    QTest::newRow("function with an error in the half") << axial + "/Domain [1 3] /Function 1" << QByteArray("{ dup 2 gt { pop 0 } { dup dup } ifelse }") << true;
+    QTest::newRow("function of two inputs with an error in the end") << QByteArray("/ShadingType 1 /ColorSpace /DeviceRGB /Matrix [100 0 0 100 -100 -500] /Domain [1 3 5 7] /Function 1") << QByteArray("{ 7 eq { pop } { dup dup } ifelse }") << true;
     QTest::newRow("wrong background") << axial + "/Background [1 0]" + getGradientFunction() << QByteArray() << false;
     QTest::newRow("triangle, wrong flag") << triangles << triangle + QByteArray("\x03\xc8\xc8\x80", 4) + triangle << true;
     QTest::newRow("triangle, not complete") << triangles << triangle + QByteArray("\x00\xc8\xc8\x80", 4) << true;
@@ -2790,7 +2807,7 @@ void RasterShadingTest::wrongShadings()
         if (text.endsWith("/Function 1"))
         {
             text.chop(1);
-            text += page.addStream(QByteArray("/FunctionType 4 /Domain ") + (text.contains("/Domain") ? "[1 3]" : "[0 1]") + " /Range [0 1 0 1 0 1]", data);
+            text += page.addStream(QByteArray("/FunctionType 4 /Domain ") + (text.contains("/Domain [1 3 5 7]") ? "[1 3 5 7]" : text.contains("/Domain") ? "[1 3]" : "[0 1]") + " /Range [0 1 0 1 0 1]", data);
         }
         const QByteArray shading = page.addResource("Shading", entries.contains("/Decode") ? page.addStream(text, data) : page.addObject("<< " + text + " >>"));
 
@@ -2804,6 +2821,12 @@ void RasterShadingTest::wrongShadings()
         QCOMPARE(image.errors.size(), 1);
     }
     QCOMPARE(image.isPainted(), isPainted);
+    if (QByteArray(QTest::currentDataTag()) == "function with an error in the half")
+    {
+        // The inputs from 1 to 2 give 1 by the range of the function, a failed function gives zeros, also after a right color in the same tile
+        QVERIFY(image.getValue(50, 100, 0) == 1.0 && image.getValue(50, 100, 2) == 1.0);
+        QVERIFY(image.getValue(110, 100, 0) == 0.0 && image.getValue(110, 100, 1) == 0.0 && image.getValue(110, 100, 2) == 0.0);
+    }
     if (entries.contains("/Decode") && isPainted)
     {
         QVERIFY(image.getAlpha(40, 40) == 1.0 && image.getAlpha(150, 150) == 0.0);
@@ -2830,6 +2853,13 @@ void RasterShadingTest::missingPattern()
         QCOMPARE(drawList.getErrors().size(), 1);
         QCOMPARE(drawList.getElementCount(), 0);
     }
+
+    // The recorder leaves out a singular matrix, here it is not an error: the shading is a line
+    pdf::PDFRasterScene scene = *page.scene;
+    scene.shadings[0].matrix = QTransform(1, 2, 2, 4, 0, 0);
+    const pdf::PDFRasterDrawList drawList(scene, page.settings);
+    QVERIFY(drawList.isValid() && drawList.getErrors().empty());
+    QCOMPARE(drawList.getElementCount(), 0);
 }
 
 void RasterShadingTest::limits_data()

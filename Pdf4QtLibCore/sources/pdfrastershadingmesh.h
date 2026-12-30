@@ -128,9 +128,6 @@ public:
     /// Draws the mesh to the pixels. All of them are initialized.
     void draw(const Pixels& pixels) const;
 
-    /// Number of the values of a color
-    size_t getComponentCount() const { return m_data->componentCount; }
-
     /// Computes the color of a pixel
     void getColor(int item, float u, float v, float* color) const;
 
