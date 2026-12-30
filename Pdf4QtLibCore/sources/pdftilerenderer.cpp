@@ -780,7 +780,7 @@ PDFTileRenderer::SourcePlanes PDFTileRenderer::getSourcePlanes(Buffers& buffers,
     std::array<float*, PDFRasterComponents::MAXIMUM> targets = { };
     for (size_t i = 0; i < targets.size(); ++i)
     {
-        if (source.getComponents() & buffers.group->components & PDFRasterComponents::getMask(int(i)))
+        if (paint.color < 0 && (source.getComponents() & buffers.group->components & PDFRasterComponents::getMask(int(i))))
         {
             result.colors[i] = takePlane();
             targets[i] = result.colors[i] + region.offset;
@@ -820,6 +820,7 @@ PDFTileRenderer::SourcePlanes PDFTileRenderer::getSourcePlanes(Buffers& buffers,
 PDFTileRenderer::Layer PDFTileRenderer::getLayer(const SourcePlanes& source) const
 {
     Layer layer;
+    layer.kept = source.paint->kept;
     if (source.paint->color >= 0)
     {
         layer.constants = m_drawList.getColor(source.paint->color);
@@ -1103,8 +1104,12 @@ const float* PDFTileRenderer::getBackdropRow(const Buffers& buffers, int compone
     return target;
 }
 
-const float* PDFTileRenderer::getLayerRow(const Layer& layer, int component, float* target, qsizetype offset, int count) const
+const float* PDFTileRenderer::getLayerRow(const Layer& layer, int component, const float* backdrop, float* target, qsizetype offset, int count) const
 {
+    if (layer.isKept(component))
+    {
+        return backdrop;
+    }
     if (layer.constants)
     {
         m_kernel.fill(target, layer.constants[component], count);
@@ -1127,6 +1132,37 @@ void PDFTileRenderer::accumulateRow(Buffers& buffers, int component, const float
     m_kernel.accumulatePremultiplied(group, keep, color, count);
 }
 
+void PDFTileRenderer::keepRow(Buffers& buffers, int component, const float* keep, const Layer& layer, qsizetype offset, int count)
+{
+    // The color of the source is Pb, the color of the backdrop times its alpha
+    const float* initial = buffers.backdropColors[size_t(component)];
+    if (buffers.group->isKnockout)
+    {
+        // G = (1 - fs) * G + as * P0
+        if (initial)
+        {
+            m_kernel.accumulate(getPaintedPlane(buffers, component) + offset, keep, layer.weight, initial + offset, count);
+        }
+        else if (buffers.painted & PDFRasterComponents::getMask(component))
+        {
+            m_kernel.accumulateConstant(getPaintedPlane(buffers, component) + offset, keep, layer.weight, 0.0f, count);
+        }
+        return;
+    }
+
+    // G = (1 - as) * G + as * (G + (1 - a) * P0) = G + as * (1 - a) * P0. Nothing changes without a backdrop, and a backdrop that is
+    // zero gives the same bits.
+    if (initial)
+    {
+        float* row = getRow(RowSource);
+        float* rest = getRow(RowMix);
+        m_kernel.complement(rest, buffers.alpha + offset, count);
+        m_kernel.multiply(row, layer.weight, initial + offset, count);
+        m_kernel.multiplyBy(row, rest, count);
+        m_kernel.addScaled(getPaintedPlane(buffers, component) + offset, row, 1.0f, count);
+    }
+}
+
 void PDFTileRenderer::compositeRow(Buffers& buffers, BlendMode blendMode, const float* shape, const float* alpha, const Layer* layers, int layerCount, qsizetype offset, int count)
 {
     initialize(buffers);
@@ -1140,6 +1176,12 @@ void PDFTileRenderer::compositeRow(Buffers& buffers, BlendMode blendMode, const 
         for (Mask remaining = buffers.group->components; remaining != 0; remaining &= remaining - 1)
         {
             const int i = std::countr_zero(remaining);
+            if (layerCount == 1 && layers[0].isKept(i))
+            {
+                keepRow(buffers, i, keep, layers[0], offset, count);
+                continue;
+            }
+
             const bool isZero = std::all_of(layers, layers + layerCount, [i](const Layer& layer) { return layer.isZero(i); });
             if (isZero && !(buffers.painted & PDFRasterComponents::getMask(i)))
             {
@@ -1153,10 +1195,12 @@ void PDFTileRenderer::compositeRow(Buffers& buffers, BlendMode blendMode, const 
                 continue;
             }
 
+            const bool isKept = std::any_of(layers, layers + layerCount, [i](const Layer& layer) { return layer.isKept(i); });
+            const float* backdrop = isKept ? getBackdropRow(buffers, i, getRow(RowBackdrop), offset, count) : nullptr;
             std::array<const float*, 2> rows = { };
             for (int layer = 0; layer < layerCount; ++layer)
             {
-                rows[size_t(layer)] = getLayerRow(layers[layer], i, getRow(RowSource + layer), offset, count);
+                rows[size_t(layer)] = getLayerRow(layers[layer], i, backdrop, getRow(RowSource + layer), offset, count);
             }
             accumulateRow(buffers, i, keep, layers, layerCount, rows.data(), offset, count);
         }
@@ -1200,15 +1244,16 @@ void PDFTileRenderer::blendRow(Buffers& buffers, BlendMode blendMode, const floa
             float* red = getRow(RowBlended + 3 * layer);
             float* green = getRow(RowBlended + 3 * layer + 1);
             float* blue = getRow(RowBlended + 3 * layer + 2);
-            if (const float* constants = layers[layer].constants)
+            const float* constants = layers[layer].constants;
+            if (constants && (layers[layer].kept & Mask(7)) == 0)
             {
                 m_kernel.blendNonseparableConstant[mode](red, green, blue, backdrop[0], backdrop[1], backdrop[2], backdropAlpha, constants[0], constants[1], constants[2], count);
             }
             else
             {
-                const float* sourceRed = getLayerRow(layers[layer], 0, getRow(RowSource), offset, count);
-                const float* sourceGreen = getLayerRow(layers[layer], 1, getRow(RowSource + 1), offset, count);
-                const float* sourceBlue = getLayerRow(layers[layer], 2, getRow(RowSource + 2), offset, count);
+                const float* sourceRed = getLayerRow(layers[layer], 0, backdrop[0], getRow(RowSource), offset, count);
+                const float* sourceGreen = getLayerRow(layers[layer], 1, backdrop[1], getRow(RowSource + 1), offset, count);
+                const float* sourceBlue = getLayerRow(layers[layer], 2, backdrop[2], getRow(RowSource + 2), offset, count);
                 m_kernel.blendNonseparable[mode](red, green, blue, backdrop[0], backdrop[1], backdrop[2], backdropAlpha, sourceRed, sourceGreen, sourceBlue, count);
             }
         }
@@ -1223,19 +1268,19 @@ void PDFTileRenderer::blendRow(Buffers& buffers, BlendMode blendMode, const floa
     for (; remaining != 0; remaining &= remaining - 1)
     {
         const int component = std::countr_zero(remaining);
+        const float* backdrop = getBackdropRow(buffers, component, getRow(RowBackdrop), offset, count);
         if (component >= PDFRasterComponents::MAXIMUM_PROCESS && !PDFTileRendererHelper::isInkMode(blendMode))
         {
             // Normal is used for the spot inks (11.7.4.2)
             std::array<const float*, 2> sources = { };
             for (int layer = 0; layer < layerCount; ++layer)
             {
-                sources[size_t(layer)] = getLayerRow(layers[layer], component, getRow(RowSource + layer), offset, count);
+                sources[size_t(layer)] = getLayerRow(layers[layer], component, backdrop, getRow(RowSource + layer), offset, count);
             }
             accumulateRow(buffers, component, keep, layers, layerCount, sources.data(), offset, count);
             continue;
         }
 
-        const float* backdrop = getBackdropRow(buffers, component, getRow(RowBackdrop), offset, count);
         std::array<const float*, 2> rows = { };
         for (int layer = 0; layer < layerCount; ++layer)
         {
@@ -1244,7 +1289,7 @@ void PDFTileRenderer::blendRow(Buffers& buffers, BlendMode blendMode, const floa
             if (isNonseparable)
             {
                 // The gray and the black ink: the color of the source for Luminosity, else that of the backdrop (11.3.5.3)
-                const float* source = getLayerRow(layers[layer], component, getRow(RowSource), offset, count);
+                const float* source = getLayerRow(layers[layer], component, backdrop, getRow(RowSource), offset, count);
                 if (blendMode == BlendMode::Luminosity)
                 {
                     m_kernel.scale(result, source, 1.0f, count);
@@ -1254,13 +1299,13 @@ void PDFTileRenderer::blendRow(Buffers& buffers, BlendMode blendMode, const floa
                     m_kernel.over(result, backdrop, backdropAlpha, source, count);
                 }
             }
-            else if (const float* constants = layers[layer].constants)
+            else if (layers[layer].constants && !layers[layer].isKept(component))
             {
-                m_kernel.blendConstant[int(PDFGraphicsKernelPlane::Tint)][mode](result, backdrop, backdropAlpha, constants[component], count);
+                m_kernel.blendConstant[int(PDFGraphicsKernelPlane::Tint)][mode](result, backdrop, backdropAlpha, layers[layer].constants[component], count);
             }
             else
             {
-                const float* source = getLayerRow(layers[layer], component, getRow(RowSource), offset, count);
+                const float* source = getLayerRow(layers[layer], component, backdrop, getRow(RowSource), offset, count);
                 m_kernel.blend[int(PDFGraphicsKernelPlane::Tint)][mode](result, backdrop, backdropAlpha, source, count);
             }
         }

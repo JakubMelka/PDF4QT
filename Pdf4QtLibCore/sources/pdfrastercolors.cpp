@@ -35,6 +35,71 @@
 namespace pdf
 {
 
+bool PDFRasterColorSpaceHelper::isDevice(const PDFAbstractColorSpace* space)
+{
+    switch (space->getColorSpace())
+    {
+        case PDFAbstractColorSpace::ColorSpace::DeviceGray:
+        case PDFAbstractColorSpace::ColorSpace::DeviceRGB:
+        case PDFAbstractColorSpace::ColorSpace::DeviceCMYK:
+            return true;
+
+        default:
+            return false;
+    }
+}
+
+PDFColorSpacePointer PDFRasterColorSpaceHelper::createDevice(size_t componentCount)
+{
+    if (componentCount == 1)
+    {
+        return PDFColorSpacePointer(new PDFDeviceGrayColorSpace());
+    }
+    return componentCount == 3 ? PDFColorSpacePointer(new PDFDeviceRGBColorSpace()) : PDFColorSpacePointer(new PDFDeviceCMYKColorSpace());
+}
+
+bool PDFRasterColorSpaceHelper::hasNextSpace(const PDFAbstractColorSpace* space)
+{
+    switch (space->getColorSpace())
+    {
+        case PDFAbstractColorSpace::ColorSpace::Indexed:
+        case PDFAbstractColorSpace::ColorSpace::DeviceN:
+            return true;
+        case PDFAbstractColorSpace::ColorSpace::Separation:
+            return !static_cast<const PDFSeparationColorSpace*>(space)->isAll();
+        default:
+            return false;
+    }
+}
+
+PDFColorSpacePointer PDFRasterColorSpaceHelper::getNextSpace(const PDFAbstractColorSpace* space)
+{
+    switch (space->getColorSpace())
+    {
+        case PDFAbstractColorSpace::ColorSpace::Indexed:
+            return static_cast<const PDFIndexedColorSpace*>(space)->getBaseColorSpace();
+        case PDFAbstractColorSpace::ColorSpace::Separation:
+            return static_cast<const PDFSeparationColorSpace*>(space)->getAlternateColorSpace();
+        default:
+            Q_ASSERT(space->getColorSpace() == PDFAbstractColorSpace::ColorSpace::DeviceN);
+            return static_cast<const PDFDeviceNColorSpace*>(space)->getAlternateColorSpace();
+    }
+}
+
+std::vector<PDFColorComponent> PDFRasterColorSpaceHelper::convertToNextSpace(const PDFAbstractColorSpace* space, const PDFColorBuffer& colors)
+{
+    switch (space->getColorSpace())
+    {
+        case PDFAbstractColorSpace::ColorSpace::Indexed:
+            return static_cast<const PDFIndexedColorSpace*>(space)->transformColorsToBaseColorSpace(colors);
+        case PDFAbstractColorSpace::ColorSpace::Separation:
+            return static_cast<const PDFSeparationColorSpace*>(space)->transformColorsToBaseColorSpace(colors);
+        default:
+            Q_ASSERT(space->getColorSpace() == PDFAbstractColorSpace::ColorSpace::DeviceN);
+            return static_cast<const PDFDeviceNColorSpace*>(space)->transformColorsToBaseColorSpace(colors);
+    }
+}
+
 /// The different colors of the pixels, so each one is converted once
 class PDFRasterColorIndex
 {

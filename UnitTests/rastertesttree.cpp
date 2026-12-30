@@ -39,14 +39,64 @@
 namespace pdftest
 {
 
+/// A tint transformation that always gives the same color
+class RasterTestTreeTint : public pdf::PDFFunction
+{
+public:
+    explicit RasterTestTreeTint(size_t inputCount, const RasterColorValues& values) :
+        pdf::PDFFunction(uint32_t(inputCount), uint32_t(values.size()), createIntervals(inputCount), createIntervals(values.size())),
+        m_values(values)
+    {
+
+    }
+
+    virtual FunctionResult apply(const_iterator, const_iterator, iterator y_1, iterator y_n) const override
+    {
+        if (size_t(std::distance(y_1, y_n)) != m_values.size())
+        {
+            return QString("wrong number of outputs");
+        }
+        std::copy(m_values.cbegin(), m_values.cend(), y_1);
+        return true;
+    }
+
+private:
+    static std::vector<pdf::PDFReal> createIntervals(size_t count)
+    {
+        std::vector<pdf::PDFReal> result(2 * count, 0.0);
+        for (size_t i = 0; i < count; ++i)
+        {
+            result[2 * i + 1] = 1.0;
+        }
+        return result;
+    }
+
+    RasterColorValues m_values;
+};
+
 /// The colors of RasterTestTree::getSourceColor
 class RasterTestTreeSource : public pdf::PDFRasterSource
 {
 public:
-    explicit RasterTestTreeSource(RasterColorSpace::Model model, bool isShape, bool isOpacity, bool isAlpha) : m_model(model), m_isShape(isShape), m_isOpacity(isOpacity), m_isAlpha(isAlpha) { }
+    explicit RasterTestTreeSource(RasterColorSpace::Model model, bool isShape, bool isOpacity, bool isAlpha, bool isInk) :
+        m_model(model),
+        m_isShape(isShape),
+        m_isOpacity(isOpacity),
+        m_isAlpha(isAlpha),
+        m_isInk(isInk)
+    {
+
+    }
+
+    /// A pattern is a group, it paints everything (Table 146, the last row)
+    virtual pdf::PDFRasterComponents::Mask getPaintedComponents() const override { return m_isAlpha ? PDFRasterSource::getPaintedComponents() : getComponents(); }
 
     virtual pdf::PDFRasterComponents::Mask getComponents() const override
     {
+        if (m_isInk)
+        {
+            return pdf::PDFRasterComponents::getMask(pdf::PDFRasterComponents::getInk(0));
+        }
         return pdf::PDFRasterComponents::getMask(RasterColorSpace{ m_model, QByteArray() }.getComponentCount()) - 1;
     }
 
@@ -64,7 +114,11 @@ public:
             {
                 const qsizetype index = qsizetype(y - rows.area.top()) * rows.rowLength + x - rows.area.left();
                 const RasterSourceColor color = RasterTestTree::getSourceColor(m_model, x, y);
-                for (size_t i = 0; i < color.values.size(); ++i)
+                if (m_isInk)
+                {
+                    rows.colors[pdf::PDFRasterComponents::getInk(0)][index] = float(RasterTestTree::getSourceTint(x, y));
+                }
+                for (size_t i = 0; i < color.values.size() && !m_isInk; ++i)
                 {
                     rows.colors[i][index] = float(m_model == RasterColorSpace::Model::CMYK ? color.values[i] : 1.0 - color.values[i]);
                 }
@@ -89,6 +143,7 @@ private:
     bool m_isShape;
     bool m_isOpacity;
     bool m_isAlpha;
+    bool m_isInk;
 };
 
 class RasterTestTreeMask : public pdf::PDFRasterMask
@@ -117,7 +172,7 @@ public:
         const size_t count = request.colorSpace->getColorComponentCount();
         const RasterColorSpace::Model model = count == 1 ? RasterColorSpace::Model::Gray : count == 3 ? RasterColorSpace::Model::RGB : RasterColorSpace::Model::CMYK;
         const int pattern = (request.isStroke ? request.item->strokePaint : request.item->fill).pattern;
-        return std::make_shared<RasterTestTreeSource>(model, pattern & 1, pattern & 2, pattern & 4);
+        return std::make_shared<RasterTestTreeSource>(model, pattern & 1, pattern & 2, pattern & 4, (pattern & 8) && !request.groupColors->inks.empty());
     }
 
     virtual std::shared_ptr<const pdf::PDFRasterMask> createMask(const MaskRequest& request) const override
@@ -141,15 +196,12 @@ public:
         if (isSource)
         {
             paint.type = pdf::PDFRasterPaint::Type::Shading;
-            paint.pattern = (node.isSourceShape ? 1 : 0) + (node.isSourceOpacity ? 2 : 0) + (node.isSourceAlpha ? 4 : 0);
+            paint.pattern = (node.isSourceShape ? 1 : 0) + (node.isSourceOpacity ? 2 : 0) + (node.isSourceAlpha ? 4 : 0) + (node.isSourceInk ? 8 : 0);
             return paint;
         }
         paint.type = pdf::PDFRasterPaint::Type::Color;
-        paint.colorSpace = RasterTestTree::createSpace(color.space.model);
-        for (const double value : color.values)
-        {
-            paint.color.push_back(float(value));
-        }
+        paint.colorSpace = RasterTestTree::createSpace(color);
+        paint.color = RasterTestTree::createColor(color);
         return paint;
     }
 
@@ -175,6 +227,7 @@ public:
             item.state.alphaIsShape = node.isAlphaShape;
             item.state.overprint.overprintFilling = node.isFillOverprint;
             item.state.overprint.overprintStroking = node.isStrokeOverprint;
+            item.state.overprint.overprintMode = node.overprintMode;
             item.state.softMask = node.isMasked ? 0 : -1;
             item.state.clip = node.clip ? addClip(*node.clip, scene) : 0;
             item.stroke.width = node.lineWidth;
@@ -238,7 +291,8 @@ public:
     }
 
     /// \param space The space of the group with the nodes
-    static std::vector<RasterReferenceElement> getElements(const std::vector<Node>& nodes, RasterColorSpace::Model space, int x, int y)
+    /// \param ink The first spot ink, empty = none
+    static std::vector<RasterReferenceElement> getElements(const std::vector<Node>& nodes, RasterColorSpace::Model space, const QByteArray& ink, int x, int y)
     {
         std::vector<RasterReferenceElement> elements;
         for (const Node& node : nodes)
@@ -250,6 +304,7 @@ public:
             state.isAlphaShape = node.isAlphaShape;
             state.isFillOverprint = node.isFillOverprint;
             state.isStrokeOverprint = node.isStrokeOverprint;
+            state.overprintMode = node.overprintMode;
             state.softMask = node.isMasked ? createMask(RasterTestTree::getMaskValue(x, y)) : nullptr;
             state.clip = node.clip ? RasterTestTree::getCoverage(*node.clip, x, y) : 1.0;
 
@@ -261,7 +316,7 @@ public:
                     groupSpace = RasterColorSpace{ *node.colorSpace, QByteArray() };
                 }
                 const RasterColorSpace::Model childSpace = node.isIsolated && node.colorSpace ? *node.colorSpace : space;
-                elements.push_back(RasterReferenceElement::group(state, node.isIsolated, node.isKnockout, getElements(node.children, childSpace, x, y), groupSpace));
+                elements.push_back(RasterReferenceElement::group(state, node.isIsolated, node.isKnockout, getElements(node.children, childSpace, ink, x, y), groupSpace));
             }
             else if (isText(node))
             {
@@ -270,7 +325,7 @@ public:
                 std::vector<RasterReferenceElement> glyphs;
                 for (const QRectF& rect : node.rects)
                 {
-                    glyphs.push_back(createObject(node, glyphState, space, getFillCoverage(node, rect, x, y, std::nullopt), getStrokeCoverage(node, rect, x, y, std::nullopt), x, y));
+                    glyphs.push_back(createObject(node, glyphState, space, ink, getFillCoverage(node, rect, x, y, std::nullopt), getStrokeCoverage(node, rect, x, y, std::nullopt), x, y));
                 }
                 if (node.isTextKnockout)
                 {
@@ -289,7 +344,7 @@ public:
                 const bool isSingle = !isFilled(node) || !isStroked(node);
                 const std::optional<QRectF> clip = isSingle ? node.clip : std::nullopt;
                 state.clip = isSingle ? 1.0 : state.clip;
-                elements.push_back(createObject(node, state, space, getFillCoverage(node, rect, x, y, clip), getStrokeCoverage(node, rect, x, y, clip), x, y));
+                elements.push_back(createObject(node, state, space, ink, getFillCoverage(node, rect, x, y, clip), getStrokeCoverage(node, rect, x, y, clip), x, y));
             }
         }
         return elements;
@@ -316,17 +371,19 @@ public:
         return isStroked(node) ? getStrokeCoverage(rect, node.lineWidth, x, y, clip) : 0.0;
     }
 
-    static RasterReferenceElement createObject(const Node& node, RasterReferenceState state, RasterColorSpace::Model space, double fillShape, double strokeShape, int x, int y)
+    static RasterReferenceElement createObject(const Node& node, RasterReferenceState state, RasterColorSpace::Model space, const QByteArray& ink, double fillShape, double strokeShape, int x, int y)
     {
         RasterSourceColor fillColor = node.color;
         RasterSourceColor strokeColor = isFilled(node) ? node.strokeColor : node.color;
+        const bool isInk = node.isSourceInk && !ink.isEmpty();
+        const RasterSourceColor sourceColor = (isInk ? RasterSourceColor::separation(ink, RasterTestTree::getSourceTint(x, y), RasterColorSpace::gray(), { 0.0 }) : RasterTestTree::getSourceColor(space, x, y)).sampled();
         if (node.isSource)
         {
-            fillColor = RasterTestTree::getSourceColor(space, x, y);
+            fillColor = sourceColor;
         }
         if (isStrokeSource(node))
         {
-            strokeColor = RasterTestTree::getSourceColor(space, x, y);
+            strokeColor = sourceColor;
         }
 
         if (!isStroked(node))
@@ -390,13 +447,17 @@ public:
             {
                 values << QString::number(value);
             }
+            for (const auto& [name, tint] : color.colorants)
+            {
+                values << QString("/%1 %2").arg(QString::fromLatin1(name)).arg(tint);
+            }
             return "(" + values.join(' ') + ")";
         };
         for (const Node& node : nodes)
         {
             text += QString(level * 2, ' ') + names[int(node.type)] + " " + QString::fromLatin1(RasterReferenceBlend::getName(node.blendMode));
-            text += QString(" ca %1 CA %2 AIS %3 op %4 OP %5 SMask %6").arg(node.fillAlpha).arg(node.strokeAlpha).arg(node.isAlphaShape).arg(node.isFillOverprint).arg(node.isStrokeOverprint).arg(node.isMasked);
-            text += node.isSource ? QString(" source (stroke %1, shape %2, opacity %3, alpha %4)").arg(node.isStrokeSource).arg(node.isSourceShape).arg(node.isSourceOpacity).arg(node.isSourceAlpha) : QString();
+            text += QString(" ca %1 CA %2 AIS %3 op %4 OP %5 OPM %6 SMask %7").arg(node.fillAlpha).arg(node.strokeAlpha).arg(node.isAlphaShape).arg(node.isFillOverprint).arg(node.isStrokeOverprint).arg(node.overprintMode).arg(node.isMasked);
+            text += node.isSource ? QString(" source (ink %1, stroke %2, shape %3, opacity %4, alpha %5)").arg(node.isSourceInk).arg(node.isStrokeSource).arg(node.isSourceShape).arg(node.isSourceOpacity).arg(node.isSourceAlpha) : QString();
             for (const QRectF& rect : node.rects)
             {
                 text += QString(" [%1 %2 %3 %4]").arg(rect.left()).arg(rect.top()).arg(rect.right()).arg(rect.bottom());
@@ -494,9 +555,10 @@ RasterTestTreeNode RasterTestTreeNode::withSpace(RasterColorSpace::Model model) 
     return node;
 }
 
-RasterTestTreeNode RasterTestTreeNode::withOverprint() const
+RasterTestTreeNode RasterTestTreeNode::withOverprint(int mode) const
 {
     RasterTestTreeNode node = *this;
+    node.overprintMode = mode;
     node.isFillOverprint = true;
     node.isStrokeOverprint = true;
     return node;
@@ -546,6 +608,41 @@ pdf::PDFColorSpacePointer RasterTestTree::createSpace(RasterColorSpace::Model mo
     return pdf::PDFAbstractColorSpace::createDeviceColorSpaceByName(nullptr, &document, nullptr, NAMES[int(model)]);
 }
 
+pdf::PDFColorSpacePointer RasterTestTree::createSpace(const RasterSourceColor& color)
+{
+    const pdf::PDFColorSpacePointer space = createSpace(color.space.model);
+    if (color.kind == RasterSourceColor::Kind::Process)
+    {
+        return space;
+    }
+
+    const auto tint = std::make_shared<RasterTestTreeTint>(color.colorants.size(), color.values);
+    if (color.colorants.size() == 1)
+    {
+        return pdf::PDFColorSpacePointer(new pdf::PDFSeparationColorSpace(QByteArray(color.colorants.front().first), space, tint));
+    }
+    pdf::PDFDeviceNColorSpace::Colorants colorants;
+    for (const auto& [name, value] : color.colorants)
+    {
+        colorants.push_back(pdf::PDFDeviceNColorSpace::ColorantInfo{ name, pdf::PDFColorSpacePointer(), 0.0, pdf::PDFFunctionPtr() });
+    }
+    return pdf::PDFColorSpacePointer(new pdf::PDFDeviceNColorSpace(pdf::PDFDeviceNColorSpace::Type::DeviceN, std::move(colorants), space, pdf::PDFColorSpacePointer(), tint, { }, { }));
+}
+
+pdf::PDFRasterColor RasterTestTree::createColor(const RasterSourceColor& color)
+{
+    pdf::PDFRasterColor result;
+    for (size_t i = 0; i < color.values.size() && color.colorants.empty(); ++i)
+    {
+        result.push_back(float(color.values[i]));
+    }
+    for (const auto& [name, value] : color.colorants)
+    {
+        result.push_back(float(value));
+    }
+    return result;
+}
+
 pdf::PDFRasterGeometryPointer RasterTestTree::createGeometry(const std::vector<QRectF>& rects)
 {
     using Element = pdf::PDFRasterGeometry::Element;
@@ -589,13 +686,14 @@ pdf::PDFRasterScene RasterTestTree::createScene() const
 
 std::vector<RasterReferenceElement> RasterTestTree::getElements(int x, int y) const
 {
-    return RasterTestTreeHelper::getElements(children, pageSpace, x, y);
+    return RasterTestTreeHelper::getElements(children, pageSpace, spotInks.empty() ? QByteArray() : spotInks.front(), x, y);
 }
 
 RasterReferenceCompositor::Result RasterTestTree::getExpected(int x, int y) const
 {
     RasterReferenceCompositor::Settings settings;
     settings.pageSpace = RasterColorSpace{ pageSpace, QByteArray() };
+    settings.spotInks = spotInks;
     return RasterReferenceCompositor(std::move(settings)).compositePage(getElements(x, y), isPageKnockout);
 }
 
@@ -605,6 +703,7 @@ pdf::PDFRasterDrawListSettings RasterTestTree::createSettings() const
     pdf::PDFRasterDrawListSettings settings;
     settings.size = size;
     settings.sourceFactory = &factory;
+    settings.inks = spotInks;
     settings.cms = pdf::PDFCMSPointer(new pdf::PDFCMSGeneric());
     return settings;
 }
@@ -626,7 +725,7 @@ QString RasterTestTree::compare(const Image& image, double tolerance) const
     }
 
     const int componentCount = RasterColorSpace{ pageSpace, QByteArray() }.getComponentCount();
-    if (image.channelCount != componentCount + 1 || image.values.size() != size_t(size.width()) * size_t(size.height()) * size_t(image.channelCount))
+    if (image.channelCount != componentCount + int(spotInks.size()) + 1 || image.values.size() != size_t(size.width()) * size_t(size.height()) * size_t(image.channelCount))
     {
         return "Nothing was drawn.";
     }
@@ -645,8 +744,8 @@ QString RasterTestTree::compare(const Image& image, double tolerance) const
             for (int i = 0; i < image.channelCount; ++i)
             {
                 // The color is undefined for the alpha 0, and its error grows with 1 / alpha
-                const bool isAlpha = i == componentCount;
-                const double expectedValue = isAlpha ? expected.alpha : expected.process[size_t(i)];
+                const bool isAlpha = i == image.channelCount - 1;
+                const double expectedValue = isAlpha ? expected.alpha : i < componentCount ? expected.process[size_t(i)] : expected.spots[size_t(i - componentCount)];
                 const double weight = isAlpha ? 1.0 : expected.alpha;
                 if (!(std::abs(double(pixel[i]) - expectedValue) * weight <= tolerance))
                 {
@@ -688,7 +787,7 @@ RasterTestTree RasterTestTree::reduce(const pdf::PDFRasterDrawListSettings& sett
 
 QString RasterTestTree::toString() const
 {
-    QString text = QString("Page %1 x %2, space %3, K %4\n").arg(size.width()).arg(size.height()).arg(int(pageSpace)).arg(isPageKnockout);
+    QString text = QString("Page %1 x %2, space %3, K %4, %5 inks\n").arg(size.width()).arg(size.height()).arg(int(pageSpace)).arg(isPageKnockout).arg(spotInks.size());
     RasterTestTreeHelper::addDescription(children, 1, text);
     return text;
 }
@@ -710,15 +809,45 @@ QRectF RasterTestTreeGenerator::getRect(QSize size)
 
 RasterSourceColor RasterTestTreeGenerator::getColor()
 {
+    RasterSourceColor color;
     switch (getInteger(3))
     {
         case 0:
-            return RasterSourceColor::gray(getValue());
+            color = RasterSourceColor::gray(getValue());
+            break;
         case 1:
-            return RasterSourceColor::rgb(getValue(), getValue(), getValue());
+            color = RasterSourceColor::rgb(getValue(), getValue(), getValue());
+            break;
         default:
-            return RasterSourceColor::cmyk(getValue(), getValue(), getValue(), getValue());
+            color = RasterSourceColor::cmyk(getValue(), getValue(), getValue(), getValue());
+            break;
     }
+    if (isChance(65))
+    {
+        return color;
+    }
+
+    // One to four colorants with different names: inks of the output, process colorants, sometimes None or a missing ink, rarely All
+    if (isChance(8))
+    {
+        return RasterSourceColor::separation("All", getValue(), color.space, color.values);
+    }
+    std::vector<QByteArray> names = m_spotInks;
+    names.insert(names.end(), { "Cyan", "Magenta", "Yellow", "Black" });
+    std::vector<std::pair<QByteArray, double>> colorants;
+    for (int count = 1 + (isChance(50) ? getInteger(4) : 0); count > 0; --count)
+    {
+        // Mostly an ink, otherwise the page would have only a few of them
+        const int range = !m_spotInks.empty() && names.size() > 4 && isChance(60) ? int(names.size()) - 4 : int(names.size());
+        const int index = getInteger(range);
+        colorants.emplace_back(names[size_t(index)], getValue());
+        names.erase(names.begin() + index);
+    }
+    if (isChance(8))
+    {
+        colorants.back().first = isChance(50) ? "None" : "Missing";
+    }
+    return RasterSourceColor::deviceN(std::move(colorants), color.space, color.values);
 }
 
 RasterTestTreeNode RasterTestTreeGenerator::createNode(QSize size, int depth, int maximumChildren)
@@ -760,6 +889,7 @@ RasterTestTreeNode RasterTestTreeGenerator::createNode(QSize size, int depth, in
     node.strokeColor = getColor();
     node.isFillOverprint = isChance(30);
     node.isStrokeOverprint = isChance(node.isFillOverprint ? 70 : 10);
+    node.overprintMode = getInteger(2);
     if (node.isFillOverprint && node.isStrokeOverprint && isChance(50))
     {
         node.strokeAlpha = node.fillAlpha;
@@ -768,6 +898,7 @@ RasterTestTreeNode RasterTestTreeGenerator::createNode(QSize size, int depth, in
     {
         node = node.withSource(isChance(50), isChance(40), isChance(40));
         node.isStrokeSource = isChance(70);
+        node.isSourceInk = isChance(40);
     }
     node.isTextKnockout = isChance(60);
     const int count = RasterTestTreeHelper::isText(node) ? 1 + getInteger(3) : 1;
@@ -784,6 +915,9 @@ RasterTestTree RasterTestTreeGenerator::create(RasterColorSpace::Model pageSpace
     tree.size = size;
     tree.pageSpace = pageSpace;
     tree.isPageKnockout = isChance(20);
+    static const std::array<QByteArray, 3> INKS = { "Orange", "Lime", "Violet" };
+    m_spotInks.assign(INKS.cbegin(), INKS.cbegin() + getInteger(int(INKS.size()) + 1));
+    tree.spotInks = m_spotInks;
     const int count = 1 + getInteger(maximumChildren);
     for (int i = 0; i < count; ++i)
     {

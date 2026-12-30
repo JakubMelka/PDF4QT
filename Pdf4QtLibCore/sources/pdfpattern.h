@@ -604,10 +604,37 @@ private:
     PDFReal m_r1 = 0.0;
 };
 
+/// Data of a shading of the types 4 to 7 as they are in the document, in the space of the shading. The colors are in the color space of the shading (those
+/// of an Indexed one are converted to its base), or they are parameters of its functions.
+struct PDF4QTLIBCORESHARED_EXPORT PDFShadingMeshData
+{
+    static constexpr size_t PATCH_POINT_COUNT = 16;
+
+    bool isPatchMesh = false;           ///< Types 6 and 7
+    size_t componentCount = 0;          ///< Values of one color
+    std::vector<QPointF> points;        ///< Vertices, or the points of the patches: P[u][v] is points[16 * patch + 4 * u + v]
+    std::vector<float> colors;          ///< Colors of the vertices, or of the corners of the patches (PDFTensorPatch::ColorIndex)
+    std::vector<uint32_t> triangles;    ///< Three vertices for each triangle, empty for patches
+    bool isComplete = true;             ///< False: the data are wrong at some place, everything before it is here
+    bool isLimited = false;             ///< There is more than the limit of the caller
+
+    size_t getPatchCount() const { return isPatchMesh ? points.size() / PATCH_POINT_COUNT : 0; }
+
+    /// Returns the color of a vertex, or of a corner
+    PDFColor getColor(size_t index) const;
+};
+
 class PDFType4567Shading : public PDFShadingPattern
 {
 public:
     explicit PDFType4567Shading() = default;
+
+    /// Reads the triangles or the patches of the document
+    /// \param maximumCount Largest number of the vertices or of the patches
+    virtual PDFShadingMeshData readMeshData(size_t maximumCount) const = 0;
+
+    /// Color functions, empty = the colors of the data are in the color space
+    const std::vector<PDFFunctionPtr>& getFunctions() const { return m_functions; }
 
     /// Returns color for given color or function parameter
     PDFColor getColor(PDFColor colorOrFunctionParameter) const;
@@ -633,9 +660,26 @@ protected:
     /// Reads an edge flag from the data, only two lowest bits are used (ISO 32000-2, Table 81 and Table 83)
     uint8_t readFlag(PDFBitReader& reader) const;
 
+    /// Reads a point from the data
+    QPointF readPoint(PDFBitReader& reader) const;
+
     /// Reads a color (or a parameter of the color function) from the data. An index
     /// of the indexed color space is converted to the color of its base color space.
-    PDFColor readColor(PDFBitReader& reader) const;
+    void readColor(PDFBitReader& reader, PDFColorComponent* color) const;
+
+    /// Returns the number of the vertices in the data (types 4 and 5)
+    size_t getVertexCount() const;
+
+    /// Reads the vertices of the types 4 and 5
+    /// \param flags Edge flags of the type 4, else nullptr
+    void readVertices(size_t maximumCount, PDFShadingMeshData& data, std::vector<uint8_t>* flags) const;
+
+    using InitializeFunction = std::function<void(std::vector<QPointF>&&, size_t)>;
+    using AddTriangleFunction = std::function<void(const std::array<uint32_t, 3>&, const std::array<PDFColor, 3>&)>;
+
+    /// Calls the functions for the vertices in the device space and for each triangle (types 4 and 5)
+    /// \returns false, if the data are wrong
+    bool processTriangles(const InitializeFunction& initializeMeshFunction, const AddTriangleFunction& addTriangle, const QTransform& userSpaceToDeviceSpaceMatrix) const;
 
     /// Returns the color of the base color space for the index of the indexed color space
     PDFColor getBaseColor(PDFColorComponent index) const;
@@ -705,24 +749,10 @@ public:
                                const PDFOperationControl* operationControl,
                                PDFMeshLimit* limit) const override;
     virtual PDFShadingSampler* createSampler(QTransform userSpaceToDeviceSpaceMatrix) const override;
+    virtual PDFShadingMeshData readMeshData(size_t maximumCount) const override;
 
 private:
-    struct VertexData
-    {
-        uint32_t index = 0;
-        uint8_t flags = 0;
-        QPointF position;
-        PDFColor color;
-    };
-
     friend class PDFPattern;
-
-    using InitializeFunction = std::function<void(std::vector<QPointF>&&, size_t)>;
-    using AddTriangleFunction = std::function<void(const VertexData*, const VertexData*, const VertexData*)>;
-
-    bool processTriangles(InitializeFunction initializeMeshFunction,
-                          AddTriangleFunction addTriangle,
-                          const QTransform& userSpaceToDeviceSpaceMatrix) const;
 };
 
 class PDFLatticeFormGouradTriangleShading : public PDFType4567Shading
@@ -738,23 +768,10 @@ public:
                                const PDFOperationControl* operationControl,
                                PDFMeshLimit* limit) const override;
     virtual PDFShadingSampler* createSampler(QTransform userSpaceToDeviceSpaceMatrix) const override;
+    virtual PDFShadingMeshData readMeshData(size_t maximumCount) const override;
 
 private:
     friend class PDFPattern;
-
-    struct VertexData
-    {
-        uint32_t index = 0;
-        QPointF position;
-        PDFColor color;
-    };
-
-    using InitializeFunction = std::function<void(std::vector<QPointF>&&, size_t)>;
-    using AddTriangleFunction = std::function<void(const VertexData*, const VertexData*, const VertexData*)>;
-
-    bool processTriangles(InitializeFunction initializeMeshFunction,
-                          AddTriangleFunction addTriangle,
-                          const QTransform& userSpaceToDeviceSpaceMatrix) const;
 
     PDFInteger m_verticesPerRow = 0;
 };
@@ -879,10 +896,13 @@ public:
 
     /// Creates patches in the device space. Colors of the patches are
     /// colors, or parameters of the color function, if the shading has it. \sa getColor
-    virtual PDFTensorPatches createPatches(QTransform userSpaceToDeviceSpaceMatrix) const = 0;
+    PDFTensorPatches createPatches(QTransform userSpaceToDeviceSpaceMatrix) const;
 
 protected:
     struct Triangle;
+
+    /// Reads the patches of both types
+    PDFShadingMeshData readPatches(size_t maximumCount, bool isTensorProduct) const;
 
     /// The least size of a triangle of the mesh in the space of the parameters (u, v) of a patch
     static constexpr PDFReal MINIMAL_PATCH_TRIANGLE_SIZE = 1.0 / 1024.0;
@@ -932,7 +952,7 @@ public:
                                PDFRenderErrorReporter* reporter,
                                const PDFOperationControl* operationControl,
                                PDFMeshLimit* limit) const override;
-    virtual PDFTensorPatches createPatches(QTransform userSpaceToDeviceSpaceMatrix) const override;
+    virtual PDFShadingMeshData readMeshData(size_t maximumCount) const override;
 
 private:
     friend class PDFPattern;
@@ -950,7 +970,7 @@ public:
                                PDFRenderErrorReporter* reporter,
                                const PDFOperationControl* operationControl,
                                PDFMeshLimit* limit) const override;
-    virtual PDFTensorPatches createPatches(QTransform userSpaceToDeviceSpaceMatrix) const override;
+    virtual PDFShadingMeshData readMeshData(size_t maximumCount) const override;
 
 private:
     friend class PDFPattern;

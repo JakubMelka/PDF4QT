@@ -443,6 +443,7 @@ public:
     bool isComplete() const { return m_isComplete; }
 
     virtual PDFRasterComponents::Mask getComponents() const override;
+    virtual PDFRasterComponents::Mask getPaintedComponents() const override { return m_paintSource ? m_paintSource->getPaintedComponents() : getComponents(); }
     virtual bool hasShape() const override { return m_isColorKey || (m_mask && !m_isMaskOpacity); }
     virtual bool hasOpacity() const override { return m_paintSource ? m_paintSource->hasOpacity() : m_mask && m_isMaskOpacity; }
     virtual bool hasAlpha() const override { return m_paintSource && m_paintSource->hasAlpha(); }

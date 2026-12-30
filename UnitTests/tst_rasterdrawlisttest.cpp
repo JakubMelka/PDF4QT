@@ -582,7 +582,9 @@ void RasterDrawListTest::boundsOfAreas()
                 QCOMPARE(getElement(drawList, 0).bounds, bounds);
                 QCOMPARE(getElement(drawList, 0).partCount, 0);
                 QCOMPARE(getElement(drawList, 0).fill.alpha, 0.25f);
-                QVERIFY(getElement(drawList, 0).fill.isPainted && getElement(drawList, 0).fill.source >= 0 && getElement(drawList, 0).fill.color < 0);
+                QVERIFY(getElement(drawList, 0).fill.isPainted && getElement(drawList, 0).fill.source >= 0);
+                // The color of a stencil mask belongs to the list, its source gives only the shape
+                QCOMPARE(getElement(drawList, 0).fill.color >= 0, type == Item::Type::StencilMask);
             }
         }
     }
@@ -946,26 +948,29 @@ void RasterDrawListTest::sharedColors()
 
 void RasterDrawListTest::overprintedComponents()
 {
-    // Table 146: which objects wait for the overprint, because it keeps some component of the backdrop. Fill and stroke have their own
-    // parameter.
+    // Table 146: the components of the backdrop kept by the overprint, for a group in DeviceCMYK with one spot ink. In an RGB group a process
+    // colorant goes through the alternate space, so only the spot ink is kept. Fill and stroke have their own parameter.
     const QByteArray function = "<< /FunctionType 2 /Domain [0 1] /N 1 /C0 [0 0 0 0] /C1 [0 0 0 1] >>";
     struct Case
     {
         QByteArray space;
         pdf::PDFRasterColor color;
         int mode;
-        bool isPartial;
+        quint64 keptCmyk;
+        quint64 keptRgb;
     };
     const std::vector<Case> cases = {
-        { "[/Separation /Cyan /DeviceCMYK " + function + "]", pdf::PDFRasterColor(0.5f), 0, true },
-        { "[/Separation /Cyan /DeviceCMYK " + function + "]", pdf::PDFRasterColor(0.5f), 1, true },
-        { "[/DeviceN [/Black] /DeviceCMYK " + function + "]", pdf::PDFRasterColor(0.5f), 0, true },
-        { "[/Separation /Orange /DeviceCMYK " + function + "]", pdf::PDFRasterColor(0.5f), 1, false },
-        { "[/Separation /All /DeviceCMYK " + function + "]", pdf::PDFRasterColor(0.5f), 1, false },
-        { "/DeviceCMYK", pdf::PDFRasterColor(0.5f, 0.0f, 0.5f, 0.5f), 1, true },
-        { "/DeviceCMYK", pdf::PDFRasterColor(0.5f, 0.0f, 0.5f, 0.5f), 0, false },
-        { "/DeviceCMYK", pdf::PDFRasterColor(0.5f, 0.1f, 0.5f, 0.5f), 1, false },
-        { "/DeviceGray", pdf::PDFRasterColor(0.5f), 1, false } };
+        { "[/Separation /Cyan /DeviceCMYK " + function + "]", pdf::PDFRasterColor(0.5f), 0, 0x1E, 0x10 },
+        { "[/Separation /Cyan /DeviceCMYK " + function + "]", pdf::PDFRasterColor(0.5f), 1, 0x1E, 0x10 },
+        { "[/DeviceN [/Black] /DeviceCMYK " + function + "]", pdf::PDFRasterColor(0.5f), 0, 0x17, 0x10 },
+        { "[/Separation /Orange /DeviceCMYK " + function + "]", pdf::PDFRasterColor(0.5f), 1, 0x10, 0x10 },
+        { "[/Separation /All /DeviceCMYK " + function + "]", pdf::PDFRasterColor(0.5f), 1, 0x00, 0x00 },
+        { "/DeviceCMYK", pdf::PDFRasterColor(0.5f, 0.0f, 0.5f, 0.5f), 1, 0x12, 0x10 },
+        { "/DeviceCMYK", pdf::PDFRasterColor(0.5f, 0.0f, 0.5f, 0.5f), 0, 0x10, 0x10 },
+        { "/DeviceCMYK", pdf::PDFRasterColor(0.5f, 0.1f, 0.5f, 0.5f), 1, 0x10, 0x10 },
+        { "/DeviceGray", pdf::PDFRasterColor(0.5f), 1, 0x10, 0x10 },
+        { "[/Separation /Lime /DeviceCMYK " + function + "]", pdf::PDFRasterColor(0.0f), 1, 0x0F, 0x07 },
+        { "[/DeviceN [/Lime /Magenta] /DeviceCMYK " + function + "]", pdf::PDFRasterColor(0.5f, 0.0f), 1, 0x0D, 0x10 } };
     for (const Case& testCase : cases)
     {
         for (int kind = 0; kind < 16; ++kind)
@@ -978,6 +983,7 @@ void RasterDrawListTest::overprintedComponents()
             tree.pageSpace = isCmyk ? RasterColorSpace::Model::CMYK : RasterColorSpace::Model::RGB;
             Node node = Node::fill(QRectF(1, 1, 6, 4), red());
             node.type = isStroke ? Node::Type::Stroke : Node::Type::Fill;
+            tree.spotInks = { "Lime" };
             tree.children = { node };
             Scene scene = tree.createScene();
             Item& item = getItem(scene, 0);
@@ -988,9 +994,11 @@ void RasterDrawListTest::overprintedComponents()
             item.state.overprint.overprintStroking = isStrokeOverprint;
 
             const DrawList drawList(scene, tree.createSettings());
-            const bool isWaiting = isCmyk && testCase.isPartial && (isStroke ? isStrokeOverprint : isFillOverprint);
-            QVERIFY2(drawList.getElementCount() == (isWaiting ? 0 : 1), qPrintable(QString("%1, kind %2").arg(QString::fromLatin1(testCase.space)).arg(kind)));
-            QCOMPARE(drawList.getMissingFeatures(), DrawList::Features(isWaiting ? DrawList::FeatureOverprint : DrawList::NoFeature));
+            const quint64 kept = (isStroke ? isStrokeOverprint : isFillOverprint) ? (isCmyk ? testCase.keptCmyk : testCase.keptRgb) : 0;
+            const pdf::PDFRasterDrawElement& element = getElement(drawList, 0);
+            QVERIFY2((isStroke ? element.stroke : element.fill).kept == kept, qPrintable(QString("%1, kind %2").arg(QString::fromLatin1(testCase.space)).arg(kind)));
+            QCOMPARE((isStroke ? element.fill : element.stroke).kept, quint64(0));
+            QCOMPARE(drawList.getMissingFeatures(), DrawList::Features(DrawList::NoFeature));
         }
     }
 }
@@ -1518,7 +1526,7 @@ void RasterDrawListTest::flagsAreSingleBits()
     QCOMPARE(int(Settings::NoShortcut), 0);
 
     int features = 0;
-    for (const DrawList::Feature feature : { DrawList::FeatureImage, DrawList::FeatureShading, DrawList::FeatureTiling, DrawList::FeatureSoftMask, DrawList::FeatureOverprint })
+    for (const DrawList::Feature feature : { DrawList::FeatureImage, DrawList::FeatureShading, DrawList::FeatureTiling, DrawList::FeatureSoftMask })
     {
         QCOMPARE(std::popcount(unsigned(feature)), 1);
         QCOMPARE(features & int(feature), 0);

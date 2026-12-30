@@ -76,8 +76,9 @@ private:
     {
         bool isPainted = false;
         double alpha = 1.0;
-        std::vector<float> color;   ///< Tints of the components of the group
+        std::vector<float> color;   ///< Tints of the components of the group; empty = the colors are in the source
         int source = -1;
+        Mask kept = 0;              ///< Components kept by the overprint
     };
 
     /// An element with everything in it
@@ -157,12 +158,22 @@ private:
     const PDFRasterObjectColorConversion& getConversion(const PDFColorSpacePointer& space, const Context& context, PDFRasterConversionMode mode);
     static PDFRasterConversionMode getMode(const PDFRasterItem& item) { return { item.state.renderingIntent, item.state.blackPointCompensation }; }
 
+    /// Components of the group that the overprint of the item keeps, if its color specifies only the \p painted ones
+    Mask getKeptComponents(const PDFRasterItem& item, bool isStroke, const Context& context, Mask painted) const;
+
     /// \returns false, if the item cannot be painted
     bool preparePaint(const PDFRasterItem& item, const PDFRasterPaint& paint, bool isStroke, const Context& context, Paint& result);
     bool prepareSource(const PDFRasterItem& item, bool isStroke, const Context& context, PDFRasterDrawList::Feature feature, Paint& result);
 
+    /// Creates the source, or finds a shared one
+    /// \returns the index in the list, or -1
+    int addSource(const PDFRasterItem& item, bool isStroke, const Context& context, PDFRasterDrawList::Feature feature);
+
     /// Can there be a color under an object of the group?
     static bool isBackdrop(const Context& context) { return !context.isKnockout || context.isBackdrop; }
+
+    /// Is an object of the group painted over nothing, so its blend mode and its overprint have no effect?
+    bool isEmptyBackdrop(const Context& context) const { return !isBackdrop(context) && isShortcut(Shortcut::KnockoutNormal); }
 
     /// The key of a source, which can be shared by more objects
     static std::optional<SourceKey> getSourceKey(const PDFRasterItem& item, bool isStroke, const Context& context, PDFRasterDrawList::Feature feature);
@@ -196,7 +207,7 @@ private:
     void addFillStroke(const PDFRasterItem& item, Node&& node, const Context& context, Nodes& nodes);
 
     /// Adds an object, if it can change something
-    void addObject(Node&& node, Nodes& nodes);
+    void addObject(Node&& node, const Context& context, Nodes& nodes);
 
     // Shortcuts
 
@@ -205,8 +216,11 @@ private:
     /// Replaces the group by its only element, if the element can have the properties of both
     void replaceBySingleElement(Node& node) const;
 
-    /// Is only Normal used by the elements, also by those of nested non-isolated groups and in the cells of patterns?
+    /// Is only Normal without the overprint used by the elements, also by those of nested non-isolated groups and in the cells of patterns?
+    /// Nothing depends on the color of the backdrop then.
     bool isNormalOnly(const Nodes& nodes) const;
+
+    static bool isOverprinted(const Node& node) { return (node.fill.kept | node.stroke.kept) != 0; }
 
     /// Is the object painted by a color that depends on the backdrop?
     bool isBackdropUsed(const Paint& paint) const { return paint.source >= 0 && m_list.m_sources[paint.source]->isBackdropUsed(); }
@@ -315,11 +329,8 @@ void PDFRasterDrawListBuilder::reportMissing(PDFRasterDrawList::Feature feature)
         case PDFRasterDrawList::FeatureTiling:
             message = PDFTranslationContext::tr("Tiling patterns are not implemented in the renderer of transparency.");
             break;
-        case PDFRasterDrawList::FeatureSoftMask:
-            message = PDFTranslationContext::tr("Soft masks are not implemented in the renderer of transparency.");
-            break;
         default:
-            message = PDFTranslationContext::tr("Overprint is not implemented in the renderer of transparency.");
+            message = PDFTranslationContext::tr("Soft masks are not implemented in the renderer of transparency.");
             break;
     }
     reportError(RenderErrorType::NotImplemented, message);
@@ -576,6 +587,12 @@ const PDFRasterObjectColorConversion& PDFRasterDrawListBuilder::getConversion(co
     return it->second;
 }
 
+PDFRasterDrawListBuilder::Mask PDFRasterDrawListBuilder::getKeptComponents(const PDFRasterItem& item, bool isStroke, const Context& context, Mask painted) const
+{
+    const bool isOverprint = isStroke ? item.state.overprint.overprintStroking : item.state.overprint.overprintFilling;
+    return isOverprint && !m_root.isAlphaOnly ? context.colors->getComponents() & ~painted : 0;
+}
+
 bool PDFRasterDrawListBuilder::preparePaint(const PDFRasterItem& item, const PDFRasterPaint& paint, bool isStroke, const Context& context, Paint& result)
 {
     result.alpha = PDFRasterColorSpaceHelper::clamp(isStroke ? item.state.strokeAlpha : item.state.fillAlpha);
@@ -610,18 +627,9 @@ bool PDFRasterDrawListBuilder::preparePaint(const PDFRasterItem& item, const PDF
         color[i] = paint.color[i];
     }
 
-    PDFRasterComponents::Mask kept = 0;
-    if (isStroke ? item.state.overprint.overprintStroking : item.state.overprint.overprintFilling)
-    {
-        kept = context.colors->getComponents() & ~conversion.getComponents();
-        kept |= item.state.overprint.overprintMode == 1 ? conversion.getZeroComponents(color.data()) : 0;
-    }
-    if (kept != 0)
-    {
-        reportMissing(PDFRasterDrawList::FeatureOverprint);
-        return false;
-    }
-
+    // With the nonzero overprint mode the zeros of a color given directly in DeviceCMYK are not painted (Table 146, the first row)
+    const Mask zeros = item.state.overprint.overprintMode == 1 ? conversion.getZeroComponents(color.data()) : 0;
+    result.kept = getKeptComponents(item, isStroke, context, conversion.getComponents() & ~zeros);
     result.isPainted = true;
     if (m_root.isAlphaOnly)
     {
@@ -636,12 +644,21 @@ bool PDFRasterDrawListBuilder::preparePaint(const PDFRasterItem& item, const PDF
 
 bool PDFRasterDrawListBuilder::prepareSource(const PDFRasterItem& item, bool isStroke, const Context& context, PDFRasterDrawList::Feature feature, Paint& result)
 {
+    result.source = addSource(item, isStroke, context, feature);
+    result.isPainted = result.source >= 0;
+    if (result.isPainted && result.color.empty())
+    {
+        result.kept = getKeptComponents(item, isStroke, context, m_list.m_sources[result.source]->getPaintedComponents());
+    }
+    return result.isPainted;
+}
+
+int PDFRasterDrawListBuilder::addSource(const PDFRasterItem& item, bool isStroke, const Context& context, PDFRasterDrawList::Feature feature)
+{
     const std::optional<SourceKey> key = getSourceKey(item, isStroke, context, feature);
     if (const auto it = key ? m_sharedSources.find(*key) : m_sharedSources.end(); it != m_sharedSources.end())
     {
-        result.isPainted = it->second >= 0;
-        result.source = it->second;
-        return it->second >= 0;
+        return it->second;
     }
 
     std::shared_ptr<const PDFRasterSource> paintSource;
@@ -655,7 +672,7 @@ bool PDFRasterDrawListBuilder::prepareSource(const PDFRasterItem& item, bool isS
         Paint paint;
         if (!prepareSource(paintItem, false, context, item.fill.type == PDFRasterPaint::Type::Tiling ? PDFRasterDrawList::FeatureTiling : PDFRasterDrawList::FeatureShading, paint))
         {
-            return false;
+            return -1;
         }
         paintSource = m_list.m_sources[size_t(paint.source)];
     }
@@ -684,13 +701,11 @@ bool PDFRasterDrawListBuilder::prepareSource(const PDFRasterItem& item, bool isS
     if (!source)
     {
         reportMissing(feature);
-        return false;
+        return -1;
     }
 
-    result.isPainted = true;
-    result.source = int(m_list.m_sources.size());
     m_list.m_sources.push_back(std::move(source));
-    return true;
+    return int(m_list.m_sources.size()) - 1;
 }
 
 std::optional<PDFRasterDrawListBuilder::SourceKey> PDFRasterDrawListBuilder::getSourceKey(const PDFRasterItem& item, bool isStroke, const Context& context, PDFRasterDrawList::Feature feature)
@@ -795,8 +810,7 @@ PDFRasterDrawListBuilder::Node PDFRasterDrawListBuilder::createNode(const PDFRas
     Node node;
     node.blendMode = item.state.blendMode;
     // The modes of PDF are before Compatible in the enumeration, the internal ones after it
-    const bool isEmptyBackdrop = context.isKnockout && !context.isBackdrop && isShortcut(Shortcut::KnockoutNormal);
-    if (node.blendMode >= BlendMode::Compatible || isEmptyBackdrop || m_root.isAlphaOnly)
+    if (node.blendMode >= BlendMode::Compatible || isEmptyBackdrop(context) || m_root.isAlphaOnly)
     {
         node.blendMode = BlendMode::Normal;
     }
@@ -979,7 +993,9 @@ void PDFRasterDrawListBuilder::addGlyphs(const PDFRasterItem& item, const Contex
     {
         // The glyphs are composited one after another. It is their union only for opaque glyphs painted by Normal, and where
         // the clip does not cut them: two glyphs over each other under a half covered pixel of the clip are not one half.
-        const bool isUnion = isShortcut(Shortcut::TextUnion) && node.blendMode == BlendMode::Normal && !isBackdropUsed(node) && isOpaque(node) && hasFreeClip(node);
+        // With the overprint, a part of a glyph can keep what the other part of the previous one has painted.
+        const bool isPartKept = node.fill.isPainted && node.stroke.isPainted && isOverprinted(node);
+        const bool isUnion = isShortcut(Shortcut::TextUnion) && node.blendMode == BlendMode::Normal && !isBackdropUsed(node) && !isPartKept && isOpaque(node) && hasFreeClip(node);
         if (!isUnion)
         {
             for (const PDFRasterDrawPart& part : node.parts)
@@ -1004,6 +1020,7 @@ void PDFRasterDrawListBuilder::addGlyphs(const PDFRasterItem& item, const Contex
 
         Context groupContext = context;
         groupContext.isKnockout = true;
+        groupContext.isBackdrop = isBackdrop(context);
         for (const PDFRasterDrawPart& part : node.parts)
         {
             Node glyphNode = node;
@@ -1031,7 +1048,7 @@ void PDFRasterDrawListBuilder::addArea(const PDFRasterItem& item, const Context&
 
     if (prepareSource(item, false, context, PDFRasterDrawList::FeatureShading, node.fill) && prepareMask(item, context.depth, node.mask))
     {
-        addObject(std::move(node), nodes);
+        addObject(std::move(node), context, nodes);
     }
 }
 
@@ -1045,31 +1062,36 @@ void PDFRasterDrawListBuilder::addImage(const PDFRasterItem& item, const Context
     {
         return;
     }
+    if (item.type == PDFRasterItem::Type::StencilMask && item.fill.type == PDFRasterPaint::Type::Color && (!preparePaint(item, item.fill, false, context, node.fill) || !node.fill.isPainted))
+    {
+        return;
+    }
     if (!prepareSource(item, false, context, PDFRasterDrawList::FeatureImage, node.fill) || !prepareMask(item, context.depth, node.mask))
     {
         return;
     }
     node.isCover = shape.isRectangle();
     addPart(addShape(std::move(shape)), -1, node);
-    addObject(std::move(node), nodes);
+    addObject(std::move(node), context, nodes);
 }
 
 void PDFRasterDrawListBuilder::addFillStroke(const PDFRasterItem& item, Node&& node, const Context& context, Nodes& nodes)
 {
     if (!node.fill.isPainted || !node.stroke.isPainted)
     {
-        addObject(std::move(node), nodes);
+        addObject(std::move(node), context, nodes);
         return;
     }
 
     // 11.7.4.4: with both parameters of overprint and equal alphas, the parts are opaque and the parameters belong to a
     // non-knockout group. With Normal it is the same as the knockout group, if the alpha is not a part of the shape (AIS) and the
-    // color of the stroke has no opacity of its own: the fill is visible through it then.
+    // color of the stroke has no opacity of its own: the fill is visible through it then. So it is, if the overprint of the stroke keeps
+    // a component.
     const bool isOverprintGroup = item.state.overprint.overprintFilling && item.state.overprint.overprintStroking && node.fill.alpha == node.stroke.alpha;
-    const bool isGroup = !isShortcut(Shortcut::FillStroke) || (isOverprintGroup && (node.blendMode != BlendMode::Normal || node.isAlphaShape || isTranslucent(node.stroke)));
+    const bool isGroup = !isShortcut(Shortcut::FillStroke) || (isOverprintGroup && (node.blendMode != BlendMode::Normal || node.isAlphaShape || node.stroke.kept != 0 || isTranslucent(node.stroke)));
     if (!isGroup)
     {
-        addObject(std::move(node), nodes);
+        addObject(std::move(node), context, nodes);
         return;
     }
 
@@ -1084,6 +1106,7 @@ void PDFRasterDrawListBuilder::addFillStroke(const PDFRasterItem& item, Node&& n
 
     Context groupContext = context;
     groupContext.isKnockout = group.isKnockout;
+    groupContext.isBackdrop = isBackdrop(context);
     if (isEachGlyph)
     {
         for (const PDFRasterDrawPart& part : node.parts)
@@ -1123,14 +1146,21 @@ void PDFRasterDrawListBuilder::addFillStroke(const PDFRasterItem& item, Node&& n
             partNode.fill = isStroke ? Paint() : node.fill;
             partNode.stroke = isStroke ? node.stroke : Paint();
             addPart(isStroke ? -1 : shape, isStroke ? shape : -1, partNode);
-            addObject(std::move(partNode), group.children);
+            addObject(std::move(partNode), groupContext, group.children);
         }
     }
     addGroupNode(std::move(group), context, nodes);
 }
 
-void PDFRasterDrawListBuilder::addObject(Node&& node, Nodes& nodes)
+void PDFRasterDrawListBuilder::addObject(Node&& node, const Context& context, Nodes& nodes)
 {
+    if (isEmptyBackdrop(context))
+    {
+        // The color of the backdrop is 0 in every component
+        node.fill.kept = 0;
+        node.stroke.kept = 0;
+    }
+
     // United: the fill and the stroke of one object can have different sources
     node.bounds = node.bounds.intersected(getPaintBounds(node.fill).united(getPaintBounds(node.stroke)));
     if (node.clips[0] != 0)
@@ -1166,7 +1196,7 @@ void PDFRasterDrawListBuilder::addObject(Node&& node, Nodes& nodes)
 
     // A source of colors, for example an image, can hide the objects under it too
     const bool isOpaque = paint.source < 0 || (!m_list.m_sources[size_t(paint.source)]->hasShape() && !isTranslucent(paint));
-    node.isCover = node.isCover && node.blendMode == BlendMode::Normal && paint.alpha == 1.0 && isOpaque && node.mask < 0 && node.clips[0] == 0;
+    node.isCover = node.isCover && node.blendMode == BlendMode::Normal && paint.alpha == 1.0 && isOpaque && paint.kept == 0 && node.mask < 0 && node.clips[0] == 0;
     nodes.push_back(std::move(node));
 }
 
@@ -1216,7 +1246,7 @@ void PDFRasterDrawListBuilder::addGroup(const PDFRasterItem& item, const Context
         groupContext.colors = createGroupColors(&context, node.space);
     }
     groupContext.isKnockout = group.knockout;
-    groupContext.isBackdrop = !group.isolated && (!context.isKnockout || context.isBackdrop);
+    groupContext.isBackdrop = !group.isolated && isBackdrop(context);
     groupContext.depth = context.depth + 1;
     node.children = createChildren(group, groupContext);
     addGroupNode(std::move(node), context, nodes);
@@ -1226,7 +1256,7 @@ void PDFRasterDrawListBuilder::addGroup(const PDFRasterItem& item, const Context
 
 bool PDFRasterDrawListBuilder::isNormalOnly(const Nodes& nodes) const
 {
-    return std::all_of(nodes.cbegin(), nodes.cend(), [this](const Node& node) { return node.blendMode == BlendMode::Normal && !isBackdropUsed(node) && (node.isIsolated || isNormalOnly(node.children)); });
+    return std::all_of(nodes.cbegin(), nodes.cend(), [this](const Node& node) { return node.blendMode == BlendMode::Normal && !isBackdropUsed(node) && !isOverprinted(node) && (node.isIsolated || isNormalOnly(node.children)); });
 }
 
 bool PDFRasterDrawListBuilder::isContained(const Nodes& nodes, int clip) const
@@ -1379,6 +1409,12 @@ void PDFRasterDrawListBuilder::replaceBySingleElement(Node& node) const
     std::copy(clips.cbegin(), clips.cend(), child.clips.begin());
     child.bounds = child.bounds.intersected(node.bounds);
     child.isIsolated = child.isIsolated || node.isIsolated;
+    if (node.isIsolated)
+    {
+        // The backdrop of the element has been empty
+        child.fill.kept = 0;
+        child.stroke.kept = 0;
+    }
     child.isCover = child.isCover && child.blendMode == BlendMode::Normal && isNodePlain && clips.empty();
 
     Node element = std::move(child);
@@ -1461,7 +1497,8 @@ PDFRasterDrawPaint PDFRasterDrawListBuilder::createDrawPaint(const Paint& paint)
     result.isPainted = paint.isPainted;
     result.alpha = float(paint.alpha);
     result.source = paint.source;
-    result.color = paint.isPainted && paint.source < 0 ? addColor(paint.color) : -1;
+    result.color = paint.isPainted && !paint.color.empty() ? addColor(paint.color) : -1;
+    result.kept = paint.kept;
     return result;
 }
 
@@ -1508,7 +1545,7 @@ void PDFRasterDrawListBuilder::flatten(int groupIndex, Nodes&& nodes)
 
 PDFRasterDrawListBuilder::Mask PDFRasterDrawListBuilder::getPaintComponents(const PDFRasterDrawPaint& paint, int space, Mask components) const
 {
-    if (paint.source >= 0)
+    if (paint.source >= 0 && paint.color < 0)
     {
         return m_list.m_sources[paint.source]->getComponents() & components;
     }
@@ -1622,8 +1659,9 @@ qint64 PDFRasterDrawListBuilder::getMemorySize(int groupIndex, const PDFRasterDr
         }
         // The backdrop is computed as that of a child group
         const PDFRasterSource& source = *m_list.m_sources[paint.source];
+        const int colorCount = paint.color < 0 ? std::popcount(source.getComponents() & group.components) : 0;
         const int backdropCount = source.isBackdropUsed() && !group.isKnockout && group.isBackdropUsed ? std::popcount(group.components) + 1 : 0;
-        return std::popcount(source.getComponents() & group.components) + (source.hasShape() ? 1 : 0) + (source.hasOpacity() ? 1 : 0) + (source.hasAlpha() ? 1 : 0) + backdropCount;
+        return colorCount + (source.hasShape() ? 1 : 0) + (source.hasOpacity() ? 1 : 0) + (source.hasAlpha() ? 1 : 0) + backdropCount;
     };
     const auto getSourceMemorySize = [this, tileSize](const PDFRasterDrawPaint& paint) { return paint.source >= 0 ? m_list.m_sources[paint.source]->getMemorySize(tileSize) : 0; };
 

@@ -258,7 +258,6 @@ private slots:
     void unfinishedItems_data();
     void unfinishedItems();
     void unfinishedPartsOfItems();
-    void overprintWithoutEffect();
     void overprintOfAllInks();
     void thinShapes();
     void glyphsWithOneVisibleShape();
@@ -479,14 +478,16 @@ void TileRendererTest::partOfPicture()
 
     // The part lies in the columns 64 - 191 and the rows 0 - 191 of the tiles
     const std::vector<float>& values = sink.getValues();
-    const std::vector<float> zeros(300 * 4, 0.0f);
+    const size_t channelCount = size_t(sink.getChannelCount());
+    const std::vector<float> zeros(300 * channelCount, 0.0f);
     for (int y = 0; y < 200; ++y)
     {
-        const size_t row = size_t(y) * 300 * 4;
+        const size_t row = size_t(y) * 300 * channelCount;
+        const size_t first = row + 64 * channelCount;
         const bool isRowDrawn = y < 192;
-        QCOMPARE(std::memcmp(values.data() + row, zeros.data(), 64 * 4 * sizeof(float)), 0);
-        QCOMPARE(std::memcmp(values.data() + row + 64 * 4, isRowDrawn ? whole.values.data() + row + 64 * 4 : zeros.data(), 128 * 4 * sizeof(float)), 0);
-        QCOMPARE(std::memcmp(values.data() + row + 192 * 4, zeros.data(), 108 * 4 * sizeof(float)), 0);
+        QCOMPARE(std::memcmp(values.data() + row, zeros.data(), 64 * channelCount * sizeof(float)), 0);
+        QCOMPARE(std::memcmp(values.data() + first, isRowDrawn ? whole.values.data() + first : zeros.data(), 128 * channelCount * sizeof(float)), 0);
+        QCOMPARE(std::memcmp(values.data() + row + 192 * channelCount, zeros.data(), 108 * channelCount * sizeof(float)), 0);
     }
 }
 
@@ -1028,7 +1029,6 @@ void TileRendererTest::unfinishedItems_data()
     QTest::newRow("shading") << int(pdf::PDFRasterDrawList::FeatureShading) << QString("Shadings");
     QTest::newRow("tiling") << int(pdf::PDFRasterDrawList::FeatureTiling) << QString("Tiling patterns");
     QTest::newRow("soft mask") << int(pdf::PDFRasterDrawList::FeatureSoftMask) << QString("Soft masks");
-    QTest::newRow("overprint") << int(pdf::PDFRasterDrawList::FeatureOverprint) << QString("Overprint");
 }
 
 void TileRendererTest::unfinishedItems()
@@ -1059,12 +1059,8 @@ void TileRendererTest::unfinishedItems()
             case pdf::PDFRasterDrawList::FeatureTiling:
                 (isFirst ? changedItem.fill : changedItem.strokePaint).type = pdf::PDFRasterPaint::Type::Tiling;
                 break;
-            case pdf::PDFRasterDrawList::FeatureSoftMask:
-                changedItem.state.softMask = 0;
-                break;
             default:
-                changedItem.state.overprint.overprintFilling = true;
-                changedItem.state.overprint.overprintMode = 1;
+                changedItem.state.softMask = 0;
                 break;
         }
     }
@@ -1095,14 +1091,6 @@ void TileRendererTest::unfinishedPartsOfItems()
     tree.children = { Node::fillStroke(rect, 2.0, red(), red()), filledText, text, Node::group(true, false, { text, text }), text };
     pdf::PDFRasterScene scene = tree.createScene();
     const auto getItem = [&scene](size_t index) -> pdf::PDFRasterItem& { return scene.items[size_t(scene.groups[0].items[index])]; };
-    // The fill waits for the overprint, the stroke does not: B is left out as a whole
-    RasterTestTree overprintTree;
-    overprintTree.pageSpace = RasterColorSpace::Model::CMYK;
-    overprintTree.children = { Node::fillStroke(rect, 2.0, RasterSourceColor::cmyk(0.5, 0.0, 0.0, 0.0), RasterSourceColor::cmyk(0.1, 0.2, 0.3, 0.4)).withOverprint() };
-    pdf::PDFRasterScene overprintScene = overprintTree.createScene();
-    overprintScene.items.front().state.overprint.overprintMode = 1;
-    QCOMPARE(pdf::PDFRasterDrawList(overprintScene, overprintTree.createSettings()).getElementCount(), 0);
-
     getItem(0).strokePaint.type = pdf::PDFRasterPaint::Type::Tiling;
     getItem(1).strokePaint.type = pdf::PDFRasterPaint::Type::Shading;
     getItem(2).state.softMask = 0;
@@ -1121,62 +1109,23 @@ void TileRendererTest::unfinishedPartsOfItems()
     QCOMPARE(getPixel(image, 16, 4, 3)[3], 0.0f);
 }
 
-void TileRendererTest::overprintWithoutEffect()
-{
-    // Table 146: the overprint keeps only the components with 0 of a color given directly in DeviceCMYK with OPM 1, in a space of the
-    // CMYK kind. All the others are painted as without it.
-    struct Case
-    {
-        RasterColorSpace::Model space;
-        RasterSourceColor color;
-        int mode;
-        bool isDrawn;
-    };
-    const std::vector<Case> cases = {
-        { RasterColorSpace::Model::CMYK, RasterSourceColor::cmyk(0.1, 0.2, 0.3, 0.4), 1, true },
-        { RasterColorSpace::Model::CMYK, RasterSourceColor::cmyk(0.1, 0.2, 0.3, 0.0), 1, false },
-        { RasterColorSpace::Model::CMYK, RasterSourceColor::cmyk(0.1, 0.2, 0.3, 0.0), 0, true },
-        { RasterColorSpace::Model::CMYK, RasterSourceColor::rgb(0.0, 0.2, 0.3), 1, true },
-        { RasterColorSpace::Model::RGB, RasterSourceColor::cmyk(0.1, 0.2, 0.3, 0.0), 1, true } };
-    for (const Case& testCase : cases)
-    {
-        for (const bool isStroke : { false, true })
-        {
-            RasterTestTree tree;
-            tree.pageSpace = testCase.space;
-            Node node = Node::fill(QRectF(0, 0, 8, 6), testCase.color);
-            node.type = isStroke ? Node::Type::Stroke : Node::Type::Fill;
-            tree.children = { node.withOverprint() };
-            pdf::PDFRasterScene scene = tree.createScene();
-            scene.items.front().state.overprint.overprintMode = testCase.mode;
-            const pdf::PDFRasterDrawList drawList(scene, tree.createSettings());
-            QCOMPARE(drawList.getElementCount(), testCase.isDrawn ? 1 : 0);
-            QCOMPARE(drawList.getMissingFeatures().testFlag(pdf::PDFRasterDrawList::FeatureOverprint), !testCase.isDrawn);
-        }
-    }
-}
-
 void TileRendererTest::overprintOfAllInks()
 {
-    // DeviceN with all four process colorants replaces all of them, so its overprint has no effect; with three of them it has to wait
+    // DeviceN with all four process colorants replaces all of them, so its overprint has no effect; with three of them the magenta of the
+    // backdrop stays
     for (const bool isAll : { true, false })
     {
         RasterTestPage page;
         page.setGroup("/CS /DeviceCMYK");
         const QByteArrayList names = isAll ? QByteArrayList{ "Black", "Cyan", "Yellow", "Magenta" } : QByteArrayList{ "Black", "Cyan", "Yellow" };
         const std::vector<std::vector<double>> inks(size_t(names.size()), { 0.0, 0.0, 0.0, 0.1 });
-        page.add(page.addState("/op true /OP true") + " gs " + page.addColorSpace(page.createDeviceN(names, inks)) + " cs 0.4 0.3 0.2 " + (isAll ? "0.1 " : "") + "scn 0 0 200 200 re f");
-        const RasterTestTileDrawer& drawer = getDrawer(int(RasterTestImage::Kind::PageGroup));
-        const pdf::PDFDocument document = page.build();
-        QCOMPARE(drawer.getMissingFeatures(document, 0, RasterTestDrawOptions()).isEmpty(), isAll);
-        if (isAll)
+        page.add("0.9 0.5 0.8 0.7 k 0 0 200 200 re f " + page.addState("/op true /OP true") + " gs " + page.addColorSpace(page.createDeviceN(names, inks)) + " cs 0.4 0.3 0.2 " + (isAll ? "0.1 " : "") + "scn 0 0 200 200 re f");
+        const RasterTestImage image = getDrawer(int(RasterTestImage::Kind::PageGroup)).draw(page.build(), 0, RasterTestDrawOptions());
+        QVERIFY(image.errors.empty());
+        const std::array<double, 5> expected = { 0.3, isAll ? 0.1 : 0.5, 0.2, 0.4, 1.0 };
+        for (size_t i = 0; i < expected.size(); ++i)
         {
-            const RasterTestImage image = drawer.draw(document, 0, RasterTestDrawOptions());
-            const std::array<double, 5> expected = { 0.3, 0.1, 0.2, 0.4, 1.0 };
-            for (size_t i = 0; i < expected.size(); ++i)
-            {
-                QVERIFY(std::abs(double(image.getValue(100, 100, qsizetype(i))) - expected[i]) < 1e-6);
-            }
+            QVERIFY(std::abs(double(image.getValue(100, 100, qsizetype(i))) - expected[i]) < 1e-6);
         }
     }
 }
