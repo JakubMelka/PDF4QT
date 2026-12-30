@@ -45,6 +45,8 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfpkcs12reader.h
     sources/pdfcms.cpp
     sources/pdfcms.h
+    sources/pdfdecodedimage.cpp
+    sources/pdfdecodedimage.h
     sources/pdfdiff.cpp
     sources/pdfdiff.h
     sources/pdfdocumentbuilder.cpp
