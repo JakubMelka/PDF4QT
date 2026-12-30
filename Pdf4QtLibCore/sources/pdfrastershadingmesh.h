@@ -57,6 +57,9 @@ struct PDFRasterShadingLimits
 
     /// Largest coordinate in pixels. A mesh with a larger one is not painted.
     PDFReal coordinate = 1.0e12;
+
+    /// False: every color of an axial or radial shading is computed exactly, for the tests of the interpolation
+    bool isInterpolated = true;
 };
 
 /// A mesh of triangles or patches (shadings of types 4 to 7) prepared for one matrix and one page. It has only the triangles and patches of the document;

@@ -517,6 +517,7 @@ public:
     virtual bool isBackdropUsed() const override { return m_paintSource && m_paintSource->isBackdropUsed(); }
     virtual qint64 getWork(const QRect& bounds) const override { return qint64(bounds.width()) * bounds.height() * m_pixelWork + (m_paintSource ? m_paintSource->getWork(bounds) : 0); }
     virtual qint64 getLimitedWork(const QRect& bounds) const override { return m_paintSource ? m_paintSource->getLimitedWork(bounds) : 0; }
+    virtual void addObject(const QRect& bounds) const override;
     virtual qint64 getMemorySize(int tileSize) const override;
     virtual void getRows(const Rows& rows, PDFTileRenderer& renderer) const override;
 
@@ -688,6 +689,15 @@ qint64 PDFRasterImageSource::getMemorySize(int tileSize) const
         innerSize = std::max(innerSize, m_paintSource->getMemorySize(tileSize));
     }
     return size + innerSize;
+}
+
+void PDFRasterImageSource::addObject(const QRect& bounds) const
+{
+    // The source of the pattern is in the list too, so its finishObjects is called
+    if (m_paintSource)
+    {
+        m_paintSource->addObject(bounds);
+    }
 }
 
 void PDFRasterImageSource::getRows(const Rows& rows, PDFTileRenderer& renderer) const
@@ -983,6 +993,7 @@ public:
     virtual bool hasAlpha() const override { return m_paintSource && m_paintSource->hasAlpha(); }
     virtual QRect getBounds() const override { return m_paintSource ? m_paintSource->getBounds() : PDFRasterSource::getBounds(); }
     virtual bool isBackdropUsed() const override { return m_paintSource && m_paintSource->isBackdropUsed(); }
+    virtual void addObject(const QRect& bounds) const override;
     virtual qint64 getWork(const QRect& bounds) const override;
     virtual qint64 getLimitedWork(const QRect& bounds) const override;
     virtual qint64 getMemorySize(int tileSize) const override;
@@ -1283,6 +1294,14 @@ void PDFRasterImageStripSource::getSums(const Sums& sums, PDFTileRenderer& rende
         }
     }
     memory.release(mark);
+}
+
+void PDFRasterImageStripSource::addObject(const QRect& bounds) const
+{
+    if (m_paintSource)
+    {
+        m_paintSource->addObject(bounds);
+    }
 }
 
 void PDFRasterImageStripSource::getRows(const Rows& rows, PDFTileRenderer& renderer) const

@@ -32,7 +32,10 @@
 #include <bit>
 #include <cmath>
 #include <iterator>
+#include <mutex>
 #include <optional>
+#include <tuple>
+#include <utility>
 
 namespace pdf
 {
@@ -346,7 +349,11 @@ public:
         return true;
     }
 
+    /// Input of the functions for a parameter from 0 to 1, exactly the ends of the domain for 0 and 1
+    static PDFReal getInput(PDFReal start, PDFReal end, PDFReal parameter) { return start * (1.0 - parameter) + end * parameter; }
+
     const PDFRasterObjectColorConversion& getConversion() const { return m_conversion; }
+    const std::vector<PDFFunctionPtr>& getFunctions() const { return m_functions; }
     size_t getComponentCount() const { return m_componentCount; }
     bool hasFunction() const { return !m_functions.empty(); }
 
@@ -533,6 +540,376 @@ void PDFRasterShadingColorTable::finish()
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+//  PDFRasterShadingInterpolation
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// Tints of an axial or radial shading interpolated between exact ones (ISO 32000-2, 10.7.3). The color depends only on the parameter from 0 to 1, but the
+/// functions, the tint transformation and the conversion are much more expensive than the rest of a pixel.
+///
+/// The parameter is divided into cells and each cell into 16 parts of the same size. The tints in the ends of the parts (nodes) are exact, in a part they
+/// are linear. A cell is computed when the first pixel needs it, from the shading only, so it does not matter which pixel, tile or thread asks.
+///
+/// **The error** is tested in three points of a part against the exact tints. The tolerance is a half of the largest allowed error 1 / 1024. The other half is
+/// for the bends between two tested points, whose size is estimated from the change of the slope around them. In a part with a larger error the caller has to
+/// compute the colors exactly. That is also a part with a jump known from the function (a bound of a stitching function), a part of a cell where a function
+/// fails, and one whose tints are not numbers. The places where a known function only bends (the samples of a sampled function) are tested too.
+///
+/// **What is not guaranteed:** a PostScript function and a tint transformation can have a peak or a pair of jumps between two tested points, that is in
+/// 1 / 16 of a cell: a half of a pixel at most to the length of 2048 pixels, about one pixel at 3000 to 4096 pixels, more in a longer shading. It is not seen then. A single jump is seen, if it is larger than the allowed error.
+class PDFRasterShadingInterpolation
+{
+public:
+    static constexpr int PART_COUNT = 16;
+
+    /// \param colors Colors with functions of one variable
+    /// \param start Input of the functions for the parameter 0
+    /// \param end Input of the functions for the parameter 1
+    /// \param cellCount Result of getCellCount
+    /// \param firstCell First cell with the parameters of the objects
+    /// \param tableCellCount Number of the cells with the parameters of the objects. The other ones have no tables, their colors are exact.
+    explicit PDFRasterShadingInterpolation(std::shared_ptr<const PDFRasterShadingColors> colors, PDFReal start, PDFReal end, int cellCount, int firstCell, int tableCellCount);
+
+    /// Number of the colors computed for a cell of a smooth shading
+    static constexpr int getCellColorCount() { return PART_COUNT + 1; }
+
+    /// Returns the number of the cells for the length in pixels, in which the parameter goes from 0 to 1. A cell has four to eight pixels.
+    static int getCellCount(PDFReal length)
+    {
+        constexpr int MINIMUM = 4;
+        constexpr int MAXIMUM = 256;
+        constexpr PDFReal CELL_LENGTH = 8.0;
+        int count = MINIMUM;
+        while (count < MAXIMUM && count * CELL_LENGTH < length)
+        {
+            count *= 2;
+        }
+        return count;
+    }
+
+    /// Size of the memory in bytes
+    static qint64 getMemorySize(const PDFRasterShadingColors& colors, int cellCount)
+    {
+        return qint64(getTableSize(cellCount)) * std::popcount(colors.getConversion().getComponents()) * qint64(sizeof(float)) + cellCount * qint64(sizeof(Cell));
+    }
+
+    /// Size of the memory in bytes taken from the memory of the renderer to compute a cell, without that of the conversion
+    static qint64 getWorkingMemorySize(const PDFRasterShadingColors& colors)
+    {
+        return qint64(MAXIMUM_BATCH) * qint64(colors.getComponentCount() + size_t(std::popcount(colors.getConversion().getComponents()))) * qint64(sizeof(float));
+    }
+
+    /// Finds the positions of the parameters of one tile
+    class Cursor
+    {
+    public:
+        explicit Cursor(const PDFRasterShadingInterpolation& interpolation, PDFGraphicsKernelMemory& memory) :
+            m_interpolation(interpolation),
+            m_memory(memory),
+            m_partCount(interpolation.m_partCount)
+        {
+
+        }
+
+        /// Returns the position in the tables, or a negative number, if the color has to be computed exactly
+        /// \param parameter From 0 to 1
+        float getPosition(PDFReal parameter)
+        {
+            const PDFReal position = parameter * m_partCount;
+            const int part = std::min(int(position), m_partCount - 1);
+            const int cell = part / PART_COUNT;
+            if (cell != m_cell)
+            {
+                m_cell = cell;
+                m_exactParts = m_interpolation.getExactParts(cell, m_memory);
+                m_difference = PDFReal(getTableOffset(cell - m_interpolation.m_firstCell) - cell * PART_COUNT);
+            }
+
+            // The tables have under 2^13 values, so a float has at least 2^-11 of a part
+            return (m_exactParts >> (part - cell * PART_COUNT)) & 1 ? -1.0f : float(position + m_difference);
+        }
+
+    private:
+        const PDFRasterShadingInterpolation& m_interpolation;
+        PDFGraphicsKernelMemory& m_memory;
+        int m_partCount;
+        int m_cell = -1;
+        quint32 m_exactParts = 0;
+        PDFReal m_difference = 0.0;
+    };
+
+    /// Returns the table of a component for PDFGraphicsKernelTable::interpolate. The position 0 has the tint 0.
+    const float* getTable(int component) const { return m_tables[size_t(component)]; }
+
+private:
+    /// Colors computed at once
+    static constexpr int MAXIMUM_BATCH = 64;
+
+    /// The tests of the error in a part
+    static constexpr int TEST_COUNT = 3;
+
+    static constexpr float TOLERANCE = 1.0f / 2048.0f;
+
+    using Tints = std::array<float, PDFRasterComponents::MAXIMUM>;
+
+    /// The nodes of a cell, and the last one once more: the kernel reads the next value too
+    static constexpr int CELL_SIZE = PART_COUNT + 2;
+    static constexpr int FIRST_OFFSET = 2;
+
+    using Values = std::array<Tints, MAXIMUM_BATCH>;
+
+    static constexpr quint32 ALL_PARTS = (quint32(1) << PART_COUNT) - 1;
+
+    struct Cell
+    {
+        std::once_flag flag;
+        quint32 exactParts = 0;     ///< A bit for each part with the exact colors
+    };
+
+    /// \param cell From the first one with a table
+    static constexpr int getTableOffset(int cell) { return FIRST_OFFSET + cell * CELL_SIZE; }
+    static constexpr size_t getTableSize(int cellCount) { return size_t(getTableOffset(cellCount)); }
+
+    /// Returns the parts of the cell that have to be computed exactly. The cell is computed by the first call.
+    quint32 getExactParts(int cell, PDFGraphicsKernelMemory& memory) const
+    {
+        const int index = cell - m_firstCell;
+        if (index < 0 || index >= m_tableCellCount)
+        {
+            return ALL_PARTS;
+        }
+        std::call_once(m_cells[size_t(index)].flag, [&]() { m_cells[size_t(index)].exactParts = computeCell(cell, memory); });
+        return m_cells[size_t(index)].exactParts;
+    }
+
+    quint32 computeCell(int cell, PDFGraphicsKernelMemory& memory) const;
+
+    /// Computes the exact tints of the parameters (at most MAXIMUM_BATCH ones)
+    /// \returns false, if a function failed
+    bool computeTints(const PDFReal* parameters, int count, Values& tints, PDFGraphicsKernelMemory& memory) const;
+
+    /// Adds the known places in the space of the parameter, where the functions jump or bend
+    void addBreakPoints();
+
+    std::shared_ptr<const PDFRasterShadingColors> m_colors;
+    PDFReal m_start;
+    PDFReal m_end;
+    int m_partCount;
+    int m_firstCell;
+    int m_tableCellCount;
+    std::vector<int> m_components;                                  ///< Used planes
+    std::vector<PDFFunction::BreakPoint> m_breakPoints;             ///< Sorted
+    std::array<float*, PDFRasterComponents::MAXIMUM> m_tables = { };
+    std::unique_ptr<float[]> m_values;                              ///< The tables, a cell is written only by the thread that computes it
+    std::unique_ptr<Cell[]> m_cells;
+};
+
+PDFRasterShadingInterpolation::PDFRasterShadingInterpolation(std::shared_ptr<const PDFRasterShadingColors> colors, PDFReal start, PDFReal end, int cellCount, int firstCell, int tableCellCount) :
+    m_colors(std::move(colors)),
+    m_start(start),
+    m_end(end),
+    m_partCount(cellCount * PART_COUNT),
+    m_firstCell(firstCell),
+    m_tableCellCount(tableCellCount),
+    m_cells(std::make_unique<Cell[]>(size_t(tableCellCount)))
+{
+    const PDFRasterComponents::Mask components = m_colors->getConversion().getComponents();
+    const size_t tableSize = getTableSize(tableCellCount);
+    m_values = std::make_unique_for_overwrite<float[]>(tableSize * size_t(std::popcount(components)));
+    for (int component = 0; component < PDFRasterComponents::MAXIMUM; ++component)
+    {
+        if ((components >> component) & 1)
+        {
+            float* table = m_values.get() + m_components.size() * tableSize;
+            std::fill_n(table, FIRST_OFFSET, 0.0f);
+            m_tables[size_t(component)] = table;
+            m_components.push_back(component);
+        }
+    }
+    addBreakPoints();
+}
+
+void PDFRasterShadingInterpolation::addBreakPoints()
+{
+    constexpr size_t MAXIMUM_COUNT = 4096;
+    const PDFReal minimum = std::min(m_start, m_end);
+    const PDFReal maximum = std::max(m_start, m_end);
+    for (const PDFFunctionPtr& function : m_colors->getFunctions())
+    {
+        std::vector<PDFFunction::BreakPoint> breakPoints;
+        if (!function->addBreakPoints(minimum, maximum, MAXIMUM_COUNT, breakPoints))
+        {
+            // Not all of them are known, at least the bounds are
+            if (const PDFStitchingFunction* stitchingFunction = dynamic_cast<const PDFStitchingFunction*>(function.get()))
+            {
+                for (const PDFReal bound : stitchingFunction->getBounds())
+                {
+                    breakPoints.push_back({ bound, true });
+                }
+            }
+        }
+        m_breakPoints.insert(m_breakPoints.end(), breakPoints.cbegin(), breakPoints.cend());
+    }
+    for (PDFFunction::BreakPoint& breakPoint : m_breakPoints)
+    {
+        breakPoint.x = (breakPoint.x - m_start) / (m_end - m_start);
+    }
+    std::sort(m_breakPoints.begin(), m_breakPoints.end(), [](const PDFFunction::BreakPoint& first, const PDFFunction::BreakPoint& second) { return first.x < second.x; });
+}
+
+bool PDFRasterShadingInterpolation::computeTints(const PDFReal* parameters, int count, Values& tints, PDFGraphicsKernelMemory& memory) const
+{
+    const PDFGraphicsKernelMemory::Mark mark = memory.getMark();
+    std::array<PDFReal, MAXIMUM_BATCH> inputs = { };
+    for (int i = 0; i < MAXIMUM_BATCH; ++i)
+    {
+        inputs[size_t(i)] = PDFRasterShadingColors::getInput(m_start, m_end, parameters[std::min(i, count - 1)]);
+    }
+
+    // The conversion takes whole 16 colors
+    const int paddedCount = (count + 15) / 16 * 16;
+    float* colors = memory.takeFloats(size_t(MAXIMUM_BATCH) * m_colors->getComponentCount());
+    std::array<float*, PDFRasterComponents::MAXIMUM> planes = { };
+    for (const int component : m_components)
+    {
+        planes[size_t(component)] = memory.takeFloats(MAXIMUM_BATCH);
+    }
+    const bool isApplied = m_colors->applyFunctions(inputs.data(), size_t(paddedCount), colors);
+    m_colors->getConversion().convert(colors, planes.data(), paddedCount, memory);
+    for (int i = 0; i < count; ++i)
+    {
+        for (size_t j = 0; j < m_components.size(); ++j)
+        {
+            tints[size_t(i)][j] = planes[size_t(m_components[j])][i];
+        }
+    }
+    memory.release(mark);
+    return isApplied;
+}
+
+quint32 PDFRasterShadingInterpolation::computeCell(int cell, PDFGraphicsKernelMemory& memory) const
+{
+    const PDFReal partCount = m_partCount;
+    const int firstPart = cell * PART_COUNT;
+    const size_t componentCount = m_components.size();
+
+    // The nodes. Their number is a power of two, so nothing is rounded in their parameters.
+    std::array<PDFReal, MAXIMUM_BATCH> parameters = { };
+    for (int i = 0; i <= PART_COUNT; ++i)
+    {
+        parameters[size_t(i)] = PDFReal(firstPart + i) / partCount;
+    }
+    Values nodes;
+    bool isApplied = computeTints(parameters.data(), PART_COUNT + 1, nodes, memory);
+    for (size_t j = 0; j < componentCount; ++j)
+    {
+        float* table = m_tables[size_t(m_components[j])] + getTableOffset(cell - m_firstCell);
+        for (int i = 0; i <= PART_COUNT; ++i)
+        {
+            table[i] = nodes[size_t(i)][j];
+        }
+        table[PART_COUNT + 1] = table[PART_COUNT];
+    }
+
+    // Is the exact value near the interpolated one between two nodes? Not a number is not.
+    const auto isNear = [componentCount](const Tints& first, const Tints& second, float ratio, const Tints& exact)
+    {
+        for (size_t j = 0; j < componentCount; ++j)
+        {
+            if (!(std::abs(first[j] + (second[j] - first[j]) * ratio - exact[j]) <= TOLERANCE))
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    // A bend between two tested points, also a sharp minimum, differs from the line between them by about a half of the change of the slope around them
+    const auto isStraight = [componentCount](const Tints& previous, const Tints& tints, const Tints& next)
+    {
+        for (size_t j = 0; j < componentCount; ++j)
+        {
+            if (!(std::abs(previous[j] - 2.0f * tints[j] + next[j]) <= TOLERANCE))
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    // When every fourth node would be enough, the others have tested it
+    constexpr int STEP = TEST_COUNT + 1;
+    bool isSmooth = true;
+    for (int i = 0; i < PART_COUNT && isSmooth; ++i)
+    {
+        const int first = i / STEP * STEP;
+        isSmooth = isNear(nodes[size_t(first)], nodes[size_t(first + STEP)], float(i - first) / STEP, nodes[size_t(i)]) && (i == 0 || isStraight(nodes[size_t(i - 1)], nodes[size_t(i)], nodes[size_t(i + 1)]));
+    }
+
+    quint32 exactParts = 0;
+    if (!isSmooth)
+    {
+        for (int i = 0; i < PART_COUNT * TEST_COUNT; ++i)
+        {
+            parameters[size_t(i)] = (PDFReal(firstPart + i / TEST_COUNT) + PDFReal(i % TEST_COUNT + 1) / STEP) / partCount;
+        }
+        Values tests;
+        isApplied = computeTints(parameters.data(), PART_COUNT * TEST_COUNT, tests, memory) && isApplied;
+        for (int i = 0; i < PART_COUNT * TEST_COUNT; ++i)
+        {
+            const int part = i / TEST_COUNT;
+            const bool isPartNear = isNear(nodes[size_t(part)], nodes[size_t(part + 1)], float(i % TEST_COUNT + 1) / STEP, tests[size_t(i)]);
+            exactParts |= quint32(isPartNear ? 0 : 1) << part;
+        }
+
+        // The nodes and the tested points in one sequence, a node is a part of the interval on both sides of it
+        const auto getTints = [&](int i) -> const Tints& { return i % STEP == 0 ? nodes[size_t(i / STEP)] : tests[size_t(i / STEP * TEST_COUNT + i % STEP - 1)]; };
+        for (int i = 1; i < PART_COUNT * STEP; ++i)
+        {
+            if (!isStraight(getTints(i - 1), getTints(i), getTints(i + 1)))
+            {
+                exactParts |= quint32(1) << ((i - 1) / STEP) | quint32(1) << (i / STEP);
+            }
+        }
+    }
+
+    // The known places. A jump can be in the next part by the rounding, and in a node it is in both parts.
+    constexpr PDFReal ROUNDING = 1.0e-9;
+    const PDFReal start = PDFReal(firstPart) / partCount - ROUNDING;
+    const PDFReal end = PDFReal(firstPart + PART_COUNT) / partCount + ROUNDING;
+    const auto getPart = [&](PDFReal parameter) { return std::clamp(int(std::floor(parameter * partCount)) - firstPart, 0, PART_COUNT - 1); };
+    auto it = std::lower_bound(m_breakPoints.cbegin(), m_breakPoints.cend(), start, [](const PDFFunction::BreakPoint& breakPoint, PDFReal value) { return breakPoint.x < value; });
+    while (it != m_breakPoints.cend() && it->x <= end)
+    {
+        int count = 0;
+        for (; it != m_breakPoints.cend() && it->x <= end && count < MAXIMUM_BATCH; ++it)
+        {
+            const int part = getPart(it->x);
+            if (it->isJump)
+            {
+                exactParts |= quint32(1) << getPart(it->x - ROUNDING) | quint32(1) << getPart(it->x + ROUNDING);
+            }
+            else if (((exactParts >> part) & 1) == 0)
+            {
+                parameters[size_t(count++)] = std::clamp(it->x, 0.0, 1.0);
+            }
+        }
+        if (count == 0)
+        {
+            continue;
+        }
+        Values bends;
+        isApplied = computeTints(parameters.data(), count, bends, memory) && isApplied;
+        for (int i = 0; i < count; ++i)
+        {
+            const int part = getPart(parameters[size_t(i)]);
+            const float ratio = float(parameters[size_t(i)] * partCount - PDFReal(firstPart + part));
+            exactParts |= quint32(isNear(nodes[size_t(part)], nodes[size_t(part + 1)], ratio, bends[size_t(i)]) ? 0 : 1) << part;
+        }
+    }
+    return isApplied ? exactParts : ALL_PARTS;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 //  Sources
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -594,6 +971,8 @@ protected:
         float* shape = nullptr;                 ///< Rows of \p count values: the coverage of the clips, multiplied by the shape of the type; nullptr = 1
         int* indices = nullptr;                 ///< Rows of \p count indices of the colors, 0 = no color
         bool isOneRow = false;                  ///< All rows have the indices of the first one
+        float* positions = nullptr;             ///< With the interpolation: rows of \p count positions in its tables, for the pixels with the index 0
+        int* exactCounts = nullptr;             ///< With the interpolation: how many pixels of a row have an index
         PDFRasterShadingColorTable* table = nullptr;
         PDFGraphicsKernelMemory* memory = nullptr;
         PDFTileRenderer* renderer = nullptr;
@@ -601,6 +980,7 @@ protected:
         /// Is the pixel under a clip not painted?
         bool isEmpty(int x, int y) const { return shape && shape[qsizetype(y) * count + x] == 0.0f; }
         int* getIndices(int y) const { return indices + qsizetype(y) * count; }
+        float* getPositions(int y) const { return positions + qsizetype(y) * count; }
 
         /// Position of the corner of the pixel [x, y] of the tile in the page of the source
         QPointF getPosition(int x, int y) const { return QPointF(area.left() + x - offset.x(), area.top() + y - offset.y()); }
@@ -614,9 +994,15 @@ protected:
 
     void setBounds(const QRect& bounds) { m_bounds = m_bounds.intersected(bounds); }
     const PDFRasterShadingColors& getColors() const { return *m_parameters.colors; }
+    const Parameters& getParameters() const { return m_parameters; }
+
+    /// Only for finishObjects. Without it all colors are exact.
+    void setInterpolation(std::shared_ptr<const PDFRasterShadingInterpolation> interpolation) const { m_interpolation = std::move(interpolation); }
+    const PDFRasterShadingInterpolation* getInterpolation() const { return m_interpolation.get(); }
 
 private:
     Parameters m_parameters;
+    mutable std::shared_ptr<const PDFRasterShadingInterpolation> m_interpolation;   ///< Written only during the preparation, before the first drawing
     std::unique_ptr<const PDFRasterClips> m_clips;
     int m_clip = 0;                             ///< The last one
     QRect m_bounds;
@@ -651,7 +1037,8 @@ qint64 PDFRasterShadingSource::getMemorySize(int tileSize) const
     const qint64 pixelCount = qint64(tileSize) * tileSize;
     const int planeCount = m_clips || !m_parameters.isShapeFull ? 2 : 1;    // The indices and the shape
     constexpr int BLOCK_SIZE = 4096;
-    return PDFRasterShadingColorTable::getMemorySize(getColors(), m_parameters.inputCount, pixelCount) + getColors().getConversion().getMemorySize(BLOCK_SIZE) + planeCount * pixelCount * qint64(sizeof(float)) + getTileMemorySize(tileSize);
+    const qint64 interpolationSize = m_interpolation ? PDFRasterShadingInterpolation::getWorkingMemorySize(getColors()) + (pixelCount + PDFGraphicsKernelMemory::getRowLength(tileSize, sizeof(int))) * qint64(sizeof(float)) : 0;
+    return interpolationSize + PDFRasterShadingColorTable::getMemorySize(getColors(), m_parameters.inputCount, pixelCount) + getColors().getConversion().getMemorySize(BLOCK_SIZE) + planeCount * pixelCount * qint64(sizeof(float)) + getTileMemorySize(tileSize);
 }
 
 void PDFRasterShadingSource::getRows(const Rows& rows, PDFTileRenderer& renderer) const
@@ -689,6 +1076,14 @@ void PDFRasterShadingSource::getRows(const Rows& rows, PDFTileRenderer& renderer
     tile.indices = memory.takeIntegers(pixelCount);
     PDFRasterShadingColorTable table(getColors(), m_parameters.inputCount, rows.colors, pixelCount, memory);
     tile.table = &table;
+    if (m_interpolation)
+    {
+        // A pixel without a color has the tint 0
+        tile.positions = memory.takeFloats(pixelCount);
+        tile.exactCounts = memory.takeIntegers(size_t(rows.area.height()));
+        std::fill_n(tile.positions, pixelCount, 0.0f);
+        std::fill_n(tile.exactCounts, rows.area.height(), 0);
+    }
     if (fill == PDFRasterFill::Empty)
     {
         std::fill_n(tile.indices, pixelCount, 0);
@@ -711,7 +1106,19 @@ void PDFRasterShadingSource::getRows(const Rows& rows, PDFTileRenderer& renderer
         for (int y = 0; y < rows.area.height(); ++y)
         {
             float* row = rows.colors[component] + qsizetype(y) * rows.rowLength;
-            kernel.gather(row, table.getTints(component), tile.getIndices(tile.isOneRow ? 0 : y), tile.count);
+            const int* indices = tile.getIndices(tile.isOneRow ? 0 : y);
+            if (!tile.positions)
+            {
+                kernel.gather(row, table.getTints(component), indices, tile.count);
+            }
+            else
+            {
+                kernel.interpolate(row, m_interpolation->getTable(component), tile.getPositions(y), tile.count);
+                for (int x = 0; x < tile.count && tile.exactCounts[y] > 0; ++x)
+                {
+                    row[x] = indices[x] > 0 ? table.getTints(component)[indices[x]] : row[x];
+                }
+            }
             if (isBackgroundMixed && tile.shape)
             {
                 // The shading knocks out the background by its shape (11.6.7): color = shape * color + (1 - shape) * background
@@ -788,12 +1195,14 @@ class PDFRasterParameterShadingSource : public PDFRasterShadingSource
 {
 public:
     /// \param toShading From the pixels to the space of the shading
-    explicit PDFRasterParameterShadingSource(Parameters&& parameters, const PDFRasterShadingTransform& toShading, const PDFSingleDimensionShading& shading) :
+    /// \param isInterpolated Can the colors be interpolated?
+    explicit PDFRasterParameterShadingSource(Parameters&& parameters, const PDFRasterShadingTransform& toShading, const PDFSingleDimensionShading& shading, bool isInterpolated) :
         PDFRasterShadingSource(std::move(parameters)),
         m_toShading(toShading),
         m_geometry(shading.getGeometry()),
         m_domainStart(shading.getDomainStart()),
-        m_domainEnd(shading.getDomainEnd())
+        m_domainEnd(shading.getDomainEnd()),
+        m_length(isInterpolated && m_domainStart != m_domainEnd ? getLength(m_geometry, getParameters().toDevice, toShading) : 0.0)
     {
         if (!m_geometry.isRadial())
         {
@@ -806,6 +1215,9 @@ public:
             m_parameter = ((toShading.dx - start.x()) * axis.x() + (toShading.dy - start.y()) * axis.y()) / lengthSquared;
         }
     }
+
+    virtual void addObject(const QRect& bounds) const override;
+    virtual void finishObjects(PDFRasterPreparation& preparation) const override;
 
 protected:
     virtual void computeTile(Tile& tile) const override
@@ -821,11 +1233,58 @@ protected:
     }
 
 private:
-    /// Input of the functions, exactly the ends of the domain for the parameters 0 and 1
-    PDFReal getInput(PDFReal parameter) const { return m_domainStart * (1.0 - parameter) + m_domainEnd * parameter; }
+    /// Returns the length in pixels, in which the parameter goes from 0 to 1, or 0, if a tile has only a few colors
+    static PDFReal getLength(const PDFShadingGeometry& geometry, const QTransform& toDevice, const PDFRasterShadingTransform& toShading);
+
+    /// Parameters from 0 to 1 of all points of the rectangle, the result can be larger
+    std::pair<PDFReal, PDFReal> getParameterRange(const QRect& rect) const;
+
+    PDFReal getInput(PDFReal parameter) const { return PDFRasterShadingColors::getInput(m_domainStart, m_domainEnd, parameter); }
+
+    /// Sets the color of a pixel by the interpolation, or exactly
+    void setInterpolatedColor(Tile& tile, PDFRasterShadingInterpolation::Cursor& cursor, int x, int y, PDFReal parameter) const
+    {
+        const float position = cursor.getPosition(parameter);
+        int& index = tile.getIndices(y)[x];
+        if (position >= 0.0f)
+        {
+            tile.getPositions(y)[x] = position;
+            index = 0;
+        }
+        else
+        {
+            index = tile.table->addInput(getInput(parameter));
+            ++tile.exactCounts[y];
+        }
+    }
+
+    /// An axis that is not parallel to the rows nor to the columns
+    void computeInterpolatedAxial(Tile& tile) const
+    {
+        PDFRasterShadingInterpolation::Cursor cursor(*getInterpolation(), *tile.memory);
+        for (int y = 0; y < tile.area.height(); ++y)
+        {
+            const PDFReal rowParameter = m_parameter + (tile.getPosition(0, y).y() + 0.5) * m_parameterY;
+            for (int x = 0; x < tile.count; ++x)
+            {
+                if (tile.isEmpty(x, y))
+                {
+                    tile.getIndices(y)[x] = 0;
+                    continue;
+                }
+                setInterpolatedColor(tile, cursor, x, y, limit(rowParameter + (tile.getPosition(x, y).x() + 0.5) * m_parameterX));
+            }
+        }
+    }
 
     void computeAxial(Tile& tile) const
     {
+        if (getInterpolation())
+        {
+            computeInterpolatedAxial(tile);
+            return;
+        }
+
         // An axis parallel to the rows: they are all the same; one parallel to the columns: a row has one color
         const bool isOneRow = m_parameterY == 0.0;
         const bool isOneColumn = m_parameterX == 0.0;
@@ -851,6 +1310,11 @@ private:
 
     void computeRadial(Tile& tile) const
     {
+        std::optional<PDFRasterShadingInterpolation::Cursor> cursor;
+        if (getInterpolation())
+        {
+            cursor.emplace(*getInterpolation(), *tile.memory);
+        }
         for (int y = 0; y < tile.area.height(); ++y)
         {
             int* indices = tile.getIndices(y);
@@ -878,7 +1342,14 @@ private:
                     }
                     continue;
                 }
-                indices[x] = tile.table->addInput(getInput(parameter));
+                if (cursor)
+                {
+                    setInterpolatedColor(tile, *cursor, x, y, parameter);
+                }
+                else
+                {
+                    indices[x] = tile.table->addInput(getInput(parameter));
+                }
             }
         }
     }
@@ -914,7 +1385,97 @@ private:
     PDFReal m_parameter = 0.0;      ///< Axial: in the corner of the page
     PDFReal m_parameterX = 0.0;     ///< Its change by one pixel
     PDFReal m_parameterY = 0.0;
+    PDFReal m_length = 0.0;         ///< Of the interpolated colors by getLength, 0 = all colors are exact
+
+    // The objects painted by the source, written only during the preparation
+    mutable PDFReal m_minimum = 1.0;    ///< Range of their parameters
+    mutable PDFReal m_maximum = 0.0;
+    mutable qint64 m_pixelCount = 0;
 };
+
+PDFReal PDFRasterParameterShadingSource::getLength(const PDFShadingGeometry& geometry, const QTransform& toDevice, const PDFRasterShadingTransform& toShading)
+{
+    const QPointF axis = geometry.getAxis();
+    if (geometry.isRadial())
+    {
+        const PDFReal scale = std::max(std::hypot(toDevice.m11(), toDevice.m12()), std::hypot(toDevice.m21(), toDevice.m22()));
+        return (std::hypot(axis.x(), axis.y()) + std::abs(geometry.getRadius(1.0) - geometry.getRadius(0.0))) * scale;
+    }
+
+    // The change of the parameter by one pixel in both directions. If one of them is zero, a tile has only so many colors as columns or rows.
+    const PDFReal lengthSquared = axis.x() * axis.x() + axis.y() * axis.y();
+    const PDFReal parameterX = (toShading.m11 * axis.x() + toShading.m12 * axis.y()) / lengthSquared;
+    const PDFReal parameterY = (toShading.m21 * axis.x() + toShading.m22 * axis.y()) / lengthSquared;
+    return parameterX != 0.0 && parameterY != 0.0 ? 1.0 / std::hypot(parameterX, parameterY) : 0.0;
+}
+
+std::pair<PDFReal, PDFReal> PDFRasterParameterShadingSource::getParameterRange(const QRect& rect) const
+{
+    const QRectF area(rect);
+    PDFReal minimum = 0.0;
+    PDFReal maximum = 1.0;
+    if (!m_geometry.isRadial())
+    {
+        const PDFReal parameter = m_parameter + area.left() * m_parameterX + area.top() * m_parameterY;
+        const PDFReal width = area.width() * m_parameterX;
+        const PDFReal height = area.height() * m_parameterY;
+        minimum = parameter + std::min(width, 0.0) + std::min(height, 0.0);
+        maximum = parameter + std::max(width, 0.0) + std::max(height, 0.0);
+    }
+    else if (const PDFReal startRadius = m_geometry.getRadius(0.0), radius = m_geometry.getRadius(1.0) - startRadius; m_geometry.getAxis().isNull() && radius != 0.0)
+    {
+        // The parameter is the distance from the common center, that is between those of the circle around the rectangle
+        const QPointF middle = m_toShading.map(area.center().x(), area.center().y());
+        const QPointF first = m_toShading.map(area.left(), area.top()) - middle;
+        const QPointF second = m_toShading.map(area.right(), area.top()) - middle;
+        const PDFReal size = std::max(std::hypot(first.x(), first.y()), std::hypot(second.x(), second.y()));
+        const QPointF point = middle - m_geometry.getCenter(0.0);
+        const PDFReal distance = std::hypot(point.x(), point.y());
+        std::tie(minimum, maximum) = std::minmax({ (std::max(distance - size, 0.0) - startRadius) / radius, (distance + size - startRadius) / radius });
+    }
+    if (!std::isfinite(minimum) || !std::isfinite(maximum))
+    {
+        return std::make_pair(0.0, 1.0);
+    }
+    return std::make_pair(std::clamp(minimum, 0.0, 1.0), std::clamp(maximum, 0.0, 1.0));
+}
+
+void PDFRasterParameterShadingSource::addObject(const QRect& bounds) const
+{
+    const QRect area = bounds.intersected(getBounds());
+    if (m_length == 0.0 || area.isEmpty())
+    {
+        return;
+    }
+
+    // The pixels are computed in the blocks of 16 from the edge of the page. A moved cell of a pattern has them elsewhere.
+    constexpr int BLOCK_SIZE = 16;
+    const auto [minimum, maximum] = getParameterRange(area.adjusted(-BLOCK_SIZE, -1, BLOCK_SIZE, 1));
+    m_minimum = std::min(m_minimum, minimum);
+    m_maximum = std::max(m_maximum, maximum);
+    m_pixelCount += qint64(area.right() / BLOCK_SIZE - area.left() / BLOCK_SIZE + 1) * BLOCK_SIZE * area.height();
+}
+
+void PDFRasterParameterShadingSource::finishObjects(PDFRasterPreparation& preparation) const
+{
+    // So many pixels that also a cell with all tests of the error (almost four times more colors) does not compute more colors than the exact way. A shading
+    // with more objects has the sum of their pixels.
+    constexpr PDFReal MINIMUM_LENGTH = 16.0;
+    constexpr qint64 PIXELS_OF_COLOR = 4;
+    if (!(m_length >= MINIMUM_LENGTH) || m_pixelCount == 0)
+    {
+        return;
+    }
+
+    const int cellCount = PDFRasterShadingInterpolation::getCellCount(m_length);
+    const int firstCell = std::min(int(m_minimum * cellCount), cellCount - 1);
+    const int tableCellCount = std::min(int(m_maximum * cellCount), cellCount - 1) - firstCell + 1;
+    if (m_pixelCount < PIXELS_OF_COLOR * PDFRasterShadingInterpolation::getCellColorCount() * tableCellCount || !preparation.takeOptionalMemory(PDFRasterShadingInterpolation::getMemorySize(getColors(), tableCellCount)))
+    {
+        return;
+    }
+    setInterpolation(std::make_shared<PDFRasterShadingInterpolation>(getParameters().colors, m_domainStart, m_domainEnd, cellCount, firstCell, tableCellCount));
+}
 
 /// Types 4 to 7: a mesh (8.7.4.5.5 - 8.7.4.5.8)
 class PDFRasterMeshShadingSource : public PDFRasterShadingSource
@@ -1217,7 +1778,7 @@ std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::createPara
             parameters.clips.push_back(PDFRasterShadingRegion::createAxial(geometry, shading.isExtendStart(), shading.isExtendEnd(), distance));
         }
     }
-    return std::make_shared<PDFRasterParameterShadingSource>(std::move(parameters), m_toShading, shading);
+    return std::make_shared<PDFRasterParameterShadingSource>(std::move(parameters), m_toShading, shading, m_limits.isInterpolated);
 }
 
 std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::createMeshShading(const PDFType4567Shading& shading, Parameters&& parameters) const

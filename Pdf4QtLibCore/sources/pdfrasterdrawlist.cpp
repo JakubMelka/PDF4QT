@@ -1795,8 +1795,13 @@ void PDFRasterDrawListBuilder::finishElements()
                 const PDFRasterSource& source = *m_list.m_sources[size_t(paint->source)];
                 isMovable = isMovable && source.isMovable();
                 work += double(source.getWork(element.bounds));
+                source.addObject(element.bounds);
             }
         }
+    }
+    for (const std::shared_ptr<const PDFRasterSource>& source : m_list.m_sources)
+    {
+        source->finishObjects(*m_preparation);
     }
     clips.erase(0);
     masks.erase(-1);

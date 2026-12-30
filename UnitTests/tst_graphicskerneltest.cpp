@@ -849,11 +849,20 @@ std::vector<TestKernel> GraphicsKernelTest::createKernels()
             t.combine(d.target[0].data(), sources, 5, COEFFICIENTS, d.count);
         },
         [](const Data& d, int i) { return 0.5 * d.source[0][i] - 1.25 * d.source[1][i] + 2.0 * d.source[2][i] + 0.75 * d.mask[0][i] - 0.25 * d.mask[1][i] + 0.125; });
-    add("lookup", [](const Table& t, Data& d) { t.lookup(d.target[0].data(), d.source[0].data(), d.table.data(), Data::TABLE_SIZE, d.count); },
+    add("interpolate", [](const Table& t, Data& d)
+        {
+            // The last position is the value before the last one
+            TestRow<float> positions(d.source[0].size());
+            for (size_t i = 0; i < positions.size(); ++i)
+            {
+                positions[i] = d.source[0][i] * float(Data::TABLE_SIZE - 2);
+            }
+            t.interpolate(d.target[0].data(), d.table.data(), positions.data(), d.count);
+        },
         [](const Data& d, int i)
         {
-            const double position = double(d.source[0][i]) * (Data::TABLE_SIZE - 1);
-            const int index = std::min(int(position), Data::TABLE_SIZE - 2);
+            const double position = double(d.source[0][i]) * (Data::TABLE_SIZE - 2);
+            const int index = int(position);
             const double fraction = position - index;
             return (1.0 - fraction) * d.table[index] + fraction * d.table[index + 1];
         });
@@ -1643,15 +1652,10 @@ void GraphicsKernelTest::notANumber()
     const TestTarget<unsigned short> shorts(64);
     table->fill(source.data(), std::numeric_limits<float>::quiet_NaN(), 64);
 
-    const TestRow<float> values(2);
-    values[0] = 0.25f;
-    values[1] = 0.75f;
-    table->lookup(target.data(), source.data(), values.data(), 2, 64);
     table->convertToUInt8(bytes.data(), source.data(), 64);
     table->convertToUInt16(shorts.data(), source.data(), 64);
     for (int i = 0; i < 64; ++i)
     {
-        QVERIFY(target[i] == 0.25f);
         QCOMPARE(int(bytes[i]), 0);
         QCOMPARE(int(shorts[i]), 0);
     }
