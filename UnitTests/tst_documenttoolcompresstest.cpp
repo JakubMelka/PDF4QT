@@ -1660,7 +1660,7 @@ void DocumentToolCompressTest::grayTableOfTheColorManagement()
     }
     std::vector<unsigned char> shown(256 * 3);
     pdf::PDFRenderErrorReporterDummy reporter;
-    QVERIFY(environment.getCMS()->fillRGBBufferFromDeviceGray(colors, pdf::RenderingIntent::Perceptual, shown.data(), &reporter));
+    QVERIFY(environment.getCMS()->fillRGBBufferFromDeviceGray(colors, pdf::RenderingIntent::RelativeColorimetric, shown.data(), &reporter));
     for (int tone = 0; tone < 256; ++tone)
     {
         const int sample = (*table)[tone];

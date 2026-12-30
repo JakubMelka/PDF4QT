@@ -1933,8 +1933,9 @@ void RasterImageTest::stencilsWithPatterns()
 
 void RasterImageTest::renderingIntent()
 {
-    // /Intent of the image is used in place of the intent of the graphics state. The profile shows it by the color of the white.
-    const std::array<std::pair<QByteArray, int>, 3> cases = { { { "/Intent /Perceptual", 0 }, { "/Intent /RelativeColorimetric", 1 }, { QByteArray(), 2 } } };
+    // /Intent of the image is used in place of the intent of the graphics state, an unknown one as RelativeColorimetric (8.6.5.8). The profile shows it
+    // by the color of the white.
+    const std::array<std::pair<QByteArray, int>, 4> cases = { { { "/Intent /Perceptual", 0 }, { "/Intent /RelativeColorimetric", 1 }, { "/Intent /Strange", 1 }, { QByteArray(), 2 } } };
     for (const auto& [entries, channel] : cases)
     {
         RasterTestPage page;

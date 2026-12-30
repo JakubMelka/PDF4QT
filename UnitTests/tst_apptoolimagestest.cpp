@@ -1219,7 +1219,7 @@ void AppToolImagesTest::imagesColorManagedPreview()
     QCOMPARE(pdf::PDFAppImagePagePreview::getColorManagedPicture(inks, nullptr).pixelColor(3, 1), QColor(25, 102, 153));
     QCOMPARE(pdf::PDFAppImagePagePreview::getColorManagedPicture(inks, &genericCms).pixelColor(3, 1), QColor(25, 102, 153));
     pdf::PDFRenderErrorReporterDummy reporter;
-    const QColor pageColor = cms->getColorFromDeviceCMYK(pdf::PDFColor(128 / 255.0f, 0.2f, 0.0f, 0.4f), pdf::RenderingIntent::Perceptual, &reporter);
+    const QColor pageColor = cms->getColorFromDeviceCMYK(pdf::PDFColor(128 / 255.0f, 0.2f, 0.0f, 0.4f), pdf::RenderingIntent::RelativeColorimetric, &reporter);
     const QColor shownColor = pdf::PDFAppImagePagePreview::getColorManagedPicture(inks, cms.data()).pixelColor(3, 1);
     QVERIFY2(std::abs(shownColor.red() - pageColor.red()) <= 2 && std::abs(shownColor.green() - pageColor.green()) <= 2 && std::abs(shownColor.blue() - pageColor.blue()) <= 2,
              qPrintable(QStringLiteral("%1 %2").arg(shownColor.name(), pageColor.name())));

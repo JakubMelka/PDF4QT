@@ -206,7 +206,7 @@ private:
     PDFImageData m_imageData;
     PDFImageData m_softMask;
     PDFColorSpacePointer m_colorSpace;
-    RenderingIntent m_renderingIntent = RenderingIntent::Perceptual;
+    RenderingIntent m_renderingIntent = RenderingIntent::RelativeColorimetric;
     bool m_interpolate = false;
     bool m_isSoftMaskInterpolated = false;
     bool m_isExplicitMask = false;
