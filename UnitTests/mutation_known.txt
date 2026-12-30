@@ -728,3 +728,195 @@ fcf9d09c9e1b edge.y1 < edge.y2 -> true: the resolver leaves out an edge without 
 
 # pdfrastercoverage.cpp
 c61da21db82c tangent <= m_maximumTangent -> false: the next lines give the same number of parts or more
+
+# pdfrastercolors.cpp
+5fb56667e329 return true -> (nothing): the next case reads a member behind the object; a check of the memory (ASan) finds it
+426bc1a31f1c !static_cast<const PDFSeparationColorSpace*>(space)->isAll() -> true: /All has been handled by its planes before, the condition is only a safeguard
+9835e094600d 16 -> 15: more or enough memory for the buffers, the planes are the same
+1ad006a8aa54 16 -> 15: more or enough memory for the buffers, the planes are the same
+b721bbce5aec 16 -> 15: more or enough memory for the buffers, the planes are the same
+ad6d6c66f205 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+6851d6b27958 0 -> 1: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+cbbff0235421 0x9E3779B1u -> 2654435760u: another hash finds less or more equal colors, only the time is another one
+1207c0f481ec 0x9E3779B1u -> 2654435762u: another hash finds less or more equal colors, only the time is another one
+04385aeb9ca6 32 -> 33: another hash finds less or more equal colors, only the time is another one
+b0f1f41e0c3c 0.0f -> 1.0f: every color gets its result, the place 0 is set apart
+fa36acfbe3a9 12 -> 11: the size of the table changes only the time
+cdab41006c8d 12 -> 13: the size of the table changes only the time
+f8f7b5a1efd5 1 -> 2: the size of the table changes only the time
+00acd8c8ca6d !m_isIdentity -> true: equal spaces copy the color, so the space stays
+d87a70e7dd4b 0.5f -> 0.55f: a color for the question, whether the spaces can be converted; any color is right
+00bd48e8d927 0.5f -> 0.55f: a color for the question, whether the spaces can be converted; any color is right
+feb75f872174 0.5f -> 0.55f: a color for the question, whether the spaces can be converted; any color is right
+26f9f2c4addb 0.5f -> 0.45f: a color for the question, whether the spaces can be converted; any color is right
+5fa9412bbd88 0.5f -> 0.45f: a color for the question, whether the spaces can be converted; any color is right
+d9059601186e 0.5f -> 0.45f: a color for the question, whether the spaces can be converted; any color is right
+e6c1c4ab4b63 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+2172c5818ecb 0 -> 1: an initial value that is always replaced before it is read
+d3ef364371c5 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+2cf9f4100b13 changes[x] != 0 -> true: the color is searched again; only the time is another one
+cd73148c51e9 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+e7e2135737a0 count, 0 -> 0, count: a change too much, the same color is found again; only the time is another one
+5543694807cb std::fill_n(changes, count, 0) -> (nothing): a change too much, the same color is found again; only the time is another one
+608806009942 0 -> 1: a change too much, the same color is found again; only the time is another one
+df4f59420a40 1 -> 2: a change too much, the same color is found again; only the time is another one
+da7254d34ebe < -> <=: a change too much, the same color is found again; only the time is another one
+81f8753f7164 1 -> 0: a change too much, the same color is found again; only the time is another one
+b6c5abb54779 ^ -> |: a change too much, the same color is found again; only the time is another one
+979ae16b86ad 1 -> 2: a change too much, the same color is found again; only the time is another one
+e19f4290e485 break -> (nothing): without components the next case adds no plane
+884bb5bcb818 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+c14a207e4fad < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+29272e2b6011 components != 0 -> true: without components nothing is painted in both cases
+fc2e0d10ac06 1.0f -> 0.9f: the slower way with the same result
+093377d7f3c7 first -> second: the slower way with the same result
+427d44290f39 == -> !=: the slower way with the same result
+b3789370482c 0.0f -> 1.0f: the slower way with the same result
+79b2c3ab82ce 1.0f -> 1.1f: the slower way with the same result
+9623f459a3a9 second -> first: the slower way with the same result
+fd1300fa88ca == -> !=: the slower way with the same result
+645cc503380f m_sources = m_targets -> (nothing): the slower way with the same result, or any negative number means zero
+eb331128d7cc return -> (nothing): the slower way with the same result, or any negative number means zero
+54fcf0842304 m_space->getColorSpace() == PDFAbstractColorSpace::ColorSpace::DeviceGray && targetCoun...: the slower way with the same result, or any negative number means zero
+b8271b1b1733 1 -> 2: the slower way with the same result, or any negative number means zero
+6b517bdc9efd 1 -> 2: the slower way with the same result, or any negative number means zero
+2635c0786ca0 1 -> 2: the slower way with the same result, or any negative number means zero
+2024e4d8dec1 return -> (nothing): the next lines only ask, whether the color management knows the space; the planes are chosen already
+faf2410370b4 0.5f -> 0.45f: a color for the question, whether the spaces can be converted; any color is right
+94de122707f7 input.fill(0.5f) -> (nothing): a color for the question, whether the spaces can be converted; any color is right
+580126a857af 0.5f -> 0.55f: a color for the question, whether the spaces can be converted; any color is right
+ab1e85ac82fc color[i] > minimum -> true: only for a number that is not a number, whose result is not defined
+1a5a5b60e449 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+07c04515b1bd < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+790828c233b5 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+e3145e927714 3 -> 2: only the reserved memory
+71a2988522a0 3 -> 4: only the reserved memory
+072761525ae4 rgb.reserve(3 * count) -> (nothing): only the reserved memory
+fe79258be16c * -> /: only the reserved memory
+2638b2a602a1 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+0470af9f9be5 m_steps.empty() && !m_sources.empty() && m_isUnitRange -> false: the slower way with the same result
+f8b95bd16b49 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+dc36aef27d86 return -> (nothing): the slower way with the same result
+e12db4227598 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+0a1c8b5e4ccd 0 -> 1: the color is searched again; only the time is another one
+6f96e68337c3 isSame -> false: the color is searched again; only the time is another one
+16c1dd07f4b6 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+6a1b1a644b7d count, m_sourceCount -> m_sourceCount, count: more or enough memory for the buffers, the planes are the same
+
+# pdfrasterdrawlist.cpp
+3c19643ab3ef it == m_objectConversions.end() -> true: the conversion is created again; only the time is another one
+fef84b13d41a paint.type == PDFRasterPaint::Type::Shading -> true: without a paint nothing is painted, hidden or not
+5dc054ac1eb5 paint.pattern >= 0 -> true: a negative number is a large one in the next condition
+7e196add2378 !m_root.isAlphaOnly -> true: no component is composited in a list of the alpha alone, the parts have the same alpha
+91fa24d60e37 size_t(getColorSize(context.space)), 0.0f -> 0.0f, size_t(getColorSize(context.space)): no component is composited in a list of the alpha alone, the color is not read
+c92760ac0883 result.color.assign(size_t(getColorSize(context.space)), 0.0f) -> (nothing): no component is composited in a list of the alpha alone, the color is not read
+f93ae2fac9b3 paintItem.state = item.state -> (nothing): the matrix and the rendering intent of a pattern are in the scene with it, the source reads only the number of the pattern
+fe85619dfc7a paintItem.matrix = item.matrix -> (nothing): the matrix and the rendering intent of a pattern are in the scene with it, the source reads only the number of the pattern
+ea33c118cd69 1 -> 2: any negative number means no source
+4bb4af267df9 && -> ||: the source asks for a backdrop that has no effect; only the time is another one
+318ddf39dafe !m_root.isAlphaOnly -> true: the source asks for a backdrop that has no effect; only the time is another one
+e085bec4552f isSourceBackdrop(item, isStroke, context) -> true: the source asks for a backdrop that has no effect; only the time is another one
+42361234f434 1 -> 2: any negative number means no source
+90f87dcb7dbb 1 -> 2: any negative number means no source
+2011fdd5644a isOverprintedGroup -> true: a knockout group of the glyphs, each with its knockout group, gives the same as one group; only the time is another one
+72bfd8173c90 1 -> 2: any negative number means no color
+75a47241fa08 paint.isPainted -> true: a paint that is not painted has no color
+
+# pdfrastersink.cpp
+779d6267a460 drawList.isValid() -> true: an invalid list has no inks, and nothing is drawn from it
+a4f0d2a480c2 m_conversion.isIdentity() -> false: more or enough memory for the buffers, the planes are the same
+d63ecc88d7e9 2 -> 3: more or enough memory for the buffers, the planes are the same
+4e32fe3e641a 0 -> 1: more or enough memory for the buffers, the planes are the same
+2e54872acebb tints[size_t(i)], tile.alpha -> tile.alpha, tints[size_t(i)]: the factors of a product
+326eac91f27b memory.release(mark) -> (nothing): the caller releases the memory, and the rest is large enough
+098a65992e28 tile.isEmpty -> false: all planes of an empty tile are zero, only the time is saved
+c3b694cb381f return -> (nothing): all planes of an empty tile are zero, only the time is saved
+4a8bc4731234 left -> right: every pixel of the tile gives the same tile
+615580f99312 top -> bottom: every pixel of the tile gives the same tile
+0b434f99f816 values.empty() -> true: rows of zeros are written, or are zero already
+46ff5e50bb15 values.empty() -> false: the data of an empty vector are nullptr
+b90c4473e7de m_tiles.empty() -> false: the size of a list without tiles contains no pixel
+be1bf8a09764 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+bc69caab98f7 it->component < 0 -> false: a negative number is a large one in the next condition
+bb69176b5da3 !m_image.isNull() -> true: an image without pixels has no tiles
+d42023d8b1c7 0 -> 1: pixels beside the picture, they are not copied
+91adcb720f29 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+73c3a86fe790 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+44193b41c6d9 0 -> 1: more or enough memory for the buffers, the planes are the same
+3874b7b3f36b 6 -> 7: more or enough memory for the buffers, the planes are the same
+635d6df75e4e 4 -> 5: more or enough memory for the buffers, the planes are the same
+af6f9923e0df 2 -> 3: more or enough memory for the buffers, the planes are the same
+c8f77c797941 * -> /: the planes are written after the colors were read
+8c92158310c0 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+92dc15cf1555 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+4c88e44d641e 1.0f -> 1.1f: the conversion limits its tints too
+de3110132035 < -> <=: a tile behind the last one is empty
+23f44546402b floor -> ceil: the tolerance of the rounding, less than a step of 16 bits for each ink
+ec955e827d16 settings.coverageLimit, 0.0 -> 0.0, settings.coverageLimit: a limit in the range is the same, one out of it is the nearest or never reached
+485c9ad47f7a 0.5 -> 0.55: the tolerance of the rounding, less than a step of 16 bits for each ink
+679732f6580f 0.5 -> 0.45: the tolerance of the rounding, less than a step of 16 bits for each ink
+0505226fe608 1 -> 0: more cells, which stay zero
+2ae613ad7098 - -> +: more cells, which stay zero
+dbf26ae856ab 1 -> 2: more cells, which stay zero
+7c5d724840d0 1 -> 2: more cells, which stay zero
+d8b4b171555e - -> +: more cells, which stay zero
+8783e440caec 1 -> 0: more cells, which stay zero
+323406ee9697 0 -> 1: an initial value that is always replaced before it is read
+6ac21add4772 - -> +: the values behind the row are not over 1, a check of the memory (ASan) finds it
+c2f9cc5daae7 ! -> (nothing): the exchange of the same value, or one turn more
+10af05b27446 < -> <=: the exchange of the same value, or one turn more
+2e77069ae60f tile.isEmpty -> false: all planes of an empty tile are zero, only the time is saved
+6dd910333607 return -> (nothing): all planes of an empty tile are zero, only the time is saved
+0af1bbe13e01 values, pageColumns -> pageColumns, values: the factors of a product
+0de43fc05e44 values, boxColumns -> boxColumns, values: the factors of a product
+4df730d4101a hasBlack -> true: an output without black has no plane 3, so the product with the black is 0
+e818d99d3b50 hasBlack -> true: an output without black has no plane 3, so the product with the black is 0
+4473ecfb3321 < -> <=: an output without black has no plane 3, so the product with the black is 0
+a0ca21153b0f < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+84acaed078cd < -> <=: a cell out of the box is 0
+240d74a081f6 < -> <=: a cell out of the box is 0
+
+# pdfrastersink.h
+d9294a072cd6 0 -> 1: an initial value that is always replaced before it is read
+3e1cba575e50 0 -> 1: an initial value that is always replaced before it is read
+2d50216bf533 0 -> 1: an initial value that is always replaced before it is read
+6d215e808d30 1 -> 2: the numbers of the planes only have to differ
+5e747ae568b8 1 -> 2: the numbers of the planes only have to differ
+58f2010551ed 0 -> 1: an initial value that is always replaced before it is read
+792bed6eafe0 0 -> 1: an initial value that is always replaced before it is read
+2ff570e2d00d 0 -> 1: an initial value that is always replaced before it is read
+0c664f58f15d 0 -> 1: an initial value that is always replaced before it is read
+e6d404e14f0a 0 -> 1: an initial value that is always replaced before it is read
+c9b922097e77 0 -> 1: an initial value that is always replaced before it is read
+877b697552cc 3.0 -> 2.7: a default, every caller sets its own value
+02f9407b5098 3.0 -> 3.3000000000000003: a default, every caller sets its own value
+bb24aa662ef5 0.95 -> 0.855: a default, every caller sets its own value
+dde222a93cfb 0.95 -> 1.045: a default, every caller sets its own value
+f59f651da622 1 -> 2: a default, every caller sets its own value
+69438c056d5b 1 -> 0: a default, every caller sets its own value
+47c14bce0365 0 -> 1: an initial value that is always replaced before it is read
+99b8f976bd38 0 -> 1: an initial value that is always replaced before it is read
+8d8bf93a3fc5 0 -> 1: an initial value that is always replaced before it is read
+97c1fc3f9f73 0.0 -> 1.0: an initial value that is always replaced before it is read
+fa5dd48177b6 10 -> 11: more or enough memory for the buffers, the planes are the same
+5e43ef2d906f 0.0f -> 1.0f: an initial value that is always replaced before it is read
+eca8ca0d7ae2 0.0f -> 1.0f: an initial value that is always replaced before it is read
+17af7132b8f5 0 -> 1: an initial value that is always replaced before it is read
+f58fb367c137 0 -> 1: an initial value that is always replaced before it is read
+
+# pdftilerenderer.cpp
+a2a72aa33c4f 0 -> 1: planes that are not read, the color of the paint is used
+e78d5ba60990 < -> <=: planes that are not read, the color of the paint is used
+9696b18b70c6 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+336f23045c53 layer.weight, initial + offset -> initial + offset, layer.weight: the factors of a product
+35091cc38d03 & -> |: a plane that is not painted is cleared, and zero is added to it
+564f8be63f4c buffers.painted & PDFRasterComponents::getMask(component) -> true: a plane that is not painted is cleared, and zero is added to it
+0f94136cb57c layer.weight, initial + offset -> initial + offset, layer.weight: the factors of a product
+e698e9e73ae2 continue -> (nothing): zero is painted over zero; only the time is another one
+b20663f45762 isKept -> true: a row that is not read; only the time is another one
+f6596534367a + -> -: another row of the buffers, which is free here
+23ac1f69e7fd & -> |: the slower way with the same result
+aca628b7a0f6 constants && (layers[layer].kept & Mask(7)) == 0 -> false: the slower way with the same result
+32c71e83057c 2 -> 3: another row of the buffers, which is free here
+1a43304dff44 + -> -: another row of the buffers, which is free here
+a488a108bcbf layers[layer].constants && !layers[layer].isKept(component) -> false: the slower way with the same result
