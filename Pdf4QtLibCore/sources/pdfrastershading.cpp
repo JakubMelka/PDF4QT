@@ -224,10 +224,7 @@ PDFRasterGeometryPointer PDFRasterShadingRegion::createRadial(const PDFShadingGe
         const Circle& smaller = start->radius > end->radius ? *end : *start;
         if (centerDistance <= larger.radius - smaller.radius)
         {
-            if (smaller.radius > 0.0)
-            {
-                addCircle(region, smaller);
-            }
+            addCircle(region, smaller);
         }
         else if (centerDistance < larger.radius + smaller.radius)
         {
@@ -279,7 +276,7 @@ PDFRasterGeometryPointer PDFRasterShadingRegion::createRadial(const PDFShadingGe
     const PDFReal touchAngle = isTangent ? PI : angle;
     const QPointF upperLine = getDirection(firstAngle + touchAngle - 0.5 * PI) * distance;
     const QPointF lowerLine = getDirection(firstAngle - touchAngle + 0.5 * PI) * distance;
-    if (isTangent && first.radius > 0.0)
+    if (isTangent)
     {
         // All the next circles are around the first one, nothing is painted inside of it
         addCircle(region, first);
@@ -456,9 +453,6 @@ public:
     /// Computes the rest of the colors
     void finish();
 
-    /// Sets the color of the pixels without a color
-    void setEmptyColor(int component, float tint) { m_tints[size_t(component)][0] = tint; }
-
     /// Tints of the colors by their index, nullptr for a component that is not needed
     const float* getTints(int component) const { return m_tints[size_t(component)]; }
 
@@ -509,6 +503,9 @@ PDFRasterShadingColorTable::PDFRasterShadingColorTable(const PDFRasterShadingCol
     if (inputCount > 0)
     {
         m_inputs = takeReals(BLOCK_SIZE * inputCount);
+    }
+    if (inputCount == 1)
+    {
         m_tableInputs = takeReals(TABLE_SIZE);
         m_tableIndices = memory.takeIntegers(TABLE_SIZE);
         std::fill_n(m_tableIndices, TABLE_SIZE, 0);
@@ -519,7 +516,7 @@ qint64 PDFRasterShadingColorTable::getMemorySize(const PDFRasterShadingColors& c
 {
     // The capacity is rounded to whole 16 floats
     const qint64 tintCount = (qint64(FIRST_INDEX) + capacity + 15) / 16 * 16 * std::popcount(colors.getConversion().getComponents());
-    const qint64 inputSize = inputCount > 0 ? qint64(BLOCK_SIZE) * qint64(2 * inputCount) + 3 * qint64(TABLE_SIZE) : 0;
+    const qint64 inputSize = qint64(BLOCK_SIZE) * qint64(2 * inputCount) + (inputCount == 1 ? 3 * qint64(TABLE_SIZE) : 0);
     return (tintCount + qint64(BLOCK_SIZE) * qint64(colors.getComponentCount()) + inputSize) * qint64(sizeof(float));
 }
 
@@ -667,8 +664,9 @@ PDFRasterShadingSource::PDFRasterShadingSource(Parameters&& parameters) :
 qint64 PDFRasterShadingSource::getMemorySize(int tileSize) const
 {
     const qint64 pixelCount = qint64(tileSize) * tileSize;
+    const int planeCount = m_clips || !m_parameters.isShapeFull ? 2 : 1;    // The indices and the shape
     constexpr int BLOCK_SIZE = 4096;
-    return PDFRasterShadingColorTable::getMemorySize(getColors(), m_parameters.inputCount, pixelCount) + getColors().getConversion().getMemorySize(BLOCK_SIZE) + 2 * pixelCount * qint64(sizeof(float)) + getTileMemorySize(tileSize);
+    return PDFRasterShadingColorTable::getMemorySize(getColors(), m_parameters.inputCount, pixelCount) + getColors().getConversion().getMemorySize(BLOCK_SIZE) + planeCount * pixelCount * qint64(sizeof(float)) + getTileMemorySize(tileSize);
 }
 
 void PDFRasterShadingSource::getRows(const Rows& rows, PDFTileRenderer& renderer) const
@@ -724,7 +722,6 @@ void PDFRasterShadingSource::getRows(const Rows& rows, PDFTileRenderer& renderer
         }
 
         const float background = m_parameters.background ? (*m_parameters.background)[size_t(component)] : 0.0f;
-        table.setEmptyColor(component, background);
         for (int y = 0; y < rows.area.height(); ++y)
         {
             float* row = rows.colors[component] + qsizetype(y) * rows.rowLength;

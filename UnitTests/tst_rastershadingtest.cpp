@@ -174,6 +174,7 @@ private slots:
     void axial();
     void radial_data();
     void radial();
+    void radialEdge();
     void functionBased_data();
     void functionBased();
     void functions_data();
@@ -190,6 +191,8 @@ private slots:
     void triangles_data();
     void triangles();
     void triangleOrder();
+    void functionOfMesh_data();
+    void functionOfMesh();
     void latticeWithoutSeams();
     void edgeOfMesh();
     void flatPatch();
@@ -217,6 +220,7 @@ private slots:
     void nothingPainted();
     void wrongShadings_data();
     void wrongShadings();
+    void missingPattern();
     void limits_data();
     void limits();
     void hugeCoordinates_data();
@@ -239,7 +243,7 @@ private:
     static QString compare(const Image& image, const Shading& shading, double tolerance, double shapeTolerance = 0.07)
     {
         constexpr int COUNT = 16;
-        constexpr int STEP = 5;
+        constexpr int STEP = COUNT - 1;
         if (!image.errors.empty())
         {
             return image.errors.join("; ");
@@ -264,7 +268,7 @@ private:
                     return double(count) / pointCount;
                 };
 
-                // Most pixels are whole or empty: 4 x 4 of the points are enough for them, if the result is the same
+                // Most pixels are whole or empty: the points in the corners are enough for them, if the result is the same
                 double area = getArea(STEP);
                 if ((area != 0.0 && area != 1.0) || std::abs(alpha - area) > 0.5 * shapeTolerance)
                 {
@@ -562,6 +566,35 @@ void RasterShadingTest::radial()
         return std::nullopt;
     }, 2.0e-5, 0.1);
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
+}
+
+void RasterShadingTest::radialEdge()
+{
+    // A pixel whose center is not painted has the color of the nearest painted point: a ring of 4 pixels from the radius 40, so each pixel is a quarter of the parameter
+    const Image image([](RasterTestPage& page) { page.add(page.addShading("/ShadingType 3 /ColorSpace /DeviceRGB /Coords [100 100 40 100 100 44]" + getGradientFunction()) + " sh"); });
+    QVERIFY(image.errors.isEmpty());
+    int outerCount = 0;
+    int innerCount = 0;
+    for (int y = 0; y < SIZE; ++y)
+    {
+        for (int x = 0; x < SIZE; ++x)
+        {
+            const double radius = std::hypot(x + 0.5 - 100.0, y + 0.5 - 100.0);
+            if (image.getAlpha(x, y) > 0.0 && (radius > 44.0 || radius < 40.0))
+            {
+                // The points tried in the pixel are 1/8 from each other, so the parameter is at most 1/8 * sqrt(2) / 4 from that of the edge
+                const double parameter = std::sqrt(image.getValue(x, y, 2));
+                QVERIFY(radius > 44.0 ? parameter > 0.95 : parameter < 0.05);
+                ++(radius > 44.0 ? outerCount : innerCount);
+            }
+        }
+    }
+    QVERIFY(outerCount > 50 && innerCount > 50);
+
+    // Without a painted point there is no color, so the pixel is not painted at all: the circle takes 0.03 of its width
+    const Image thin([](RasterTestPage& page) { page.add(page.addShading("/ShadingType 3 /ColorSpace /DeviceRGB /Coords [100 100 0 100 100 50.03]" + getGradientFunction()) + " sh"); });
+    QCOMPARE(thin.getAlpha(150, 100), 0.0);
+    QCOMPARE(thin.getAlpha(149, 100), 1.0);
 }
 
 void RasterShadingTest::functionBased_data()
@@ -1004,6 +1037,46 @@ void RasterShadingTest::triangleOrder()
     // An edge of the upper one touches the pixels of the lower one: the center decides, 50.25 <= 50.5
     QCOMPARE(image.getValue(50, 130, 1), 1.0);
     QCOMPARE(image.getValue(50, 130, 0), 0.0);
+}
+
+void RasterShadingTest::functionOfMesh_data()
+{
+    QTest::addColumn<bool>("isPatch");
+    QTest::newRow("triangle") << false;
+    QTest::newRow("patch") << true;
+}
+
+void RasterShadingTest::functionOfMesh()
+{
+    // The parameter is interpolated, not the color: other values in all the corners
+    QFETCH(bool, isPatch);
+    const std::array<QPointF, 4> corners = { QPointF(20, 30), QPointF(20, 170), QPointF(180, 170), QPointF(180, 30) };
+    const std::vector<Color> parameters = { { 0.0 }, { 0.3 }, { 1.0 }, { 0.6 } };
+    RasterTestMeshData mesh;
+    if (isPatch)
+    {
+        addPatch(mesh, getStraightPoints(corners), parameters);
+    }
+    else
+    {
+        for (size_t i = 0; i < 3; ++i)
+        {
+            mesh.addFlag(0).addPoint(corners[i]).addColor(parameters[i]);
+        }
+    }
+    const Image image(writeMesh(QByteArray(isPatch ? "/ShadingType 6" : "/ShadingType 4") + " /ColorSpace /DeviceRGB" + getGradientFunction(), mesh, 1));
+    const QString failure = compare(image, [&](double x, double y) -> std::optional<Color>
+    {
+        if (isPatch)
+        {
+            const double u = (x - 20.0) / 160.0;
+            const double v = (y - 30.0) / 140.0;
+            return u >= 0.0 && u <= 1.0 && v >= 0.0 && v <= 1.0 ? std::optional(getGradient(getPatchColor(parameters, u, v)[0])) : std::nullopt;
+        }
+        const std::optional<std::array<double, 3>> weights = getWeights({ corners[0], corners[1], corners[2] }, QPointF(x, y));
+        return weights ? std::optional(getGradient((*weights)[1] * 0.3 + (*weights)[2])) : std::nullopt;
+    }, 1.0e-4);
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
 }
 
 void RasterShadingTest::latticeWithoutSeams()
@@ -1523,7 +1596,7 @@ void RasterShadingTest::movedSource()
 {
     // A source moved by a vector gives the same as the shading that is moved in the page: the cells of a tiling pattern
     QFETCH(Page::Write, write);
-    for (const QPointF& offset : { QPointF(3, -5), QPointF(10.25, 7.5), QPointF(-20.75, 0.125) })
+    for (const QPointF& offset : { QPointF(3, -5), QPointF(10.25, 7.5), QPointF(-20.75, 0.125), QPointF(7.25, 0), QPointF(0, 9.75) })
     {
         const Page page([&write](RasterTestPage& p) { p.add("q "); write(p); });
         const Page moved([&](RasterTestPage& p) { p.add("q " + RasterTestPage::concat(QTransform::fromTranslate(offset.x(), -offset.y()))); write(p); });
@@ -1598,6 +1671,40 @@ void RasterShadingTest::memoryOfSources()
     }
     const std::vector<float> values = page.draw();
     QVERIFY(std::all_of(values.cbegin(), values.cend(), [](float value) { return value >= 0.0f && value <= 1.0f; }));
+
+    // Every pixel has another color, so nearly the whole size is really used, but nothing behind it. The conversion from RGB to RGB (the last one) uses no memory.
+    for (int i = 0; i < 3; ++i)
+    {
+        const pdf::PDFRasterSource& source = page.drawList->getSource(i);
+        pdf::PDFRasterFloatSink sink(*page.drawList);
+        pdf::PDFTileRenderer renderer(*page.drawList, sink);
+        pdf::PDFGraphicsKernelMemory& memory = renderer.getMemory();
+        constexpr size_t COUNT = 256;
+        std::vector<float> planes((3 + 1) * COUNT * COUNT);
+        std::array<float*, pdf::PDFRasterComponents::MAXIMUM> colors = { planes.data(), planes.data() + COUNT * COUNT, planes.data() + 2 * COUNT * COUNT };
+        pdf::PDFRasterSource::Rows rows;
+        rows.shape = source.hasShape() ? planes.data() + 3 * COUNT * COUNT : nullptr;
+        rows.colors = colors.data();
+        rows.area = QRect(0, 0, int(COUNT), int(COUNT));
+        rows.rowLength = COUNT;
+
+        constexpr float UNUSED = -12345.0f;
+        const pdf::PDFGraphicsKernelMemory::Mark mark = memory.getMark();
+        const size_t floatCount = size_t(memory.getSize() - mark) / sizeof(float);
+        float* content = memory.takeFloats(floatCount);
+        std::fill_n(content, floatCount, UNUSED);
+        memory.release(mark);
+        source.getRows(rows, renderer);
+        QCOMPARE(memory.getMark(), mark);
+        size_t usedCount = floatCount;
+        while (usedCount > 0 && content[usedCount - 1] == UNUSED)
+        {
+            --usedCount;
+        }
+        const qint64 usedSize = qint64(usedCount * sizeof(float));
+        const qint64 size = source.getMemorySize(int(COUNT));
+        QVERIFY2(usedSize <= size && usedSize > size * (i == 2 ? 90 : 98) / 100, qPrintable(QString("%1: %2 of %3").arg(i).arg(usedSize).arg(size)));
+    }
 }
 
 void RasterShadingTest::boundsAndWork()
@@ -1708,6 +1815,9 @@ void RasterShadingTest::wrongShadings_data()
                                                                RasterTestPage::createExponentialFunction({ 0, 0, 0 }, { 1, 1, 1 }) + "]" << QByteArray() << false;
     QTest::newRow("function with one input") << "/ShadingType 1 /ColorSpace /DeviceRGB /Matrix [200 0 0 200 0 0]" + getGradientFunction() << QByteArray() << false;
     QTest::newRow("function with an error") << axial + "/Function 1" << QByteArray("{ pop 0 0 }") << true;
+    QTest::newRow("function with an error in the start") << axial + "/Domain [1 3] /Function 1" << QByteArray("{ dup 1 eq { pop 0 } { dup dup } ifelse }") << true;
+    QTest::newRow("function with an error in the middle") << axial + "/Domain [1 3] /Function 1" << QByteArray("{ dup 2 eq { pop 0 } { dup dup } ifelse }") << true;
+    QTest::newRow("function with an error in the end") << axial + "/Domain [1 3] /Function 1" << QByteArray("{ dup 3 eq { pop 0 } { dup dup } ifelse }") << true;
     QTest::newRow("wrong background") << axial + "/Background [1 0]" + getGradientFunction() << QByteArray() << false;
     QTest::newRow("triangle, wrong flag") << triangles << triangle + QByteArray("\x03\xc8\xc8\x80", 4) + triangle << true;
     QTest::newRow("triangle, not complete") << triangles << triangle + QByteArray("\x00\xc8\xc8\x80", 4) << true;
@@ -1729,7 +1839,7 @@ void RasterShadingTest::wrongShadings()
         if (text.endsWith("/Function 1"))
         {
             text.chop(1);
-            text += page.addStream("/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1]", data);
+            text += page.addStream(QByteArray("/FunctionType 4 /Domain ") + (text.contains("/Domain") ? "[1 3]" : "[0 1]") + " /Range [0 1 0 1 0 1]", data);
         }
         const QByteArray shading = page.addResource("Shading", entries.contains("/Decode") ? page.addStream(text, data) : page.addObject("<< " + text + " >>"));
 
@@ -1746,6 +1856,28 @@ void RasterShadingTest::wrongShadings()
     if (entries.contains("/Decode") && isPainted)
     {
         QVERIFY(image.getAlpha(40, 40) == 1.0 && image.getAlpha(150, 150) == 0.0);
+    }
+}
+
+void RasterShadingTest::missingPattern()
+{
+    // A scene not made by the recorder: a shading without a pattern, and a number that no shading has
+    const Page page([](RasterTestPage& p) { p.add(p.addShading("/ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0]" + getGradientFunction()) + " sh"); });
+    QCOMPARE(page.drawList->getElementCount(), 1);
+    for (const bool isMissing : { false, true })
+    {
+        pdf::PDFRasterScene scene = *page.scene;
+        if (isMissing)
+        {
+            scene.shadings.clear();
+        }
+        else
+        {
+            scene.shadings[0].pattern = nullptr;
+        }
+        const pdf::PDFRasterDrawList drawList(scene, page.settings);
+        QCOMPARE(drawList.getErrors().size(), 1);
+        QCOMPARE(drawList.getElementCount(), 0);
     }
 }
 
