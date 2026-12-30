@@ -974,7 +974,9 @@ protected:
 
     /// Asks a processor before an image XObject is decoded. A processor, which needs
     /// only the placement of the image (the graphic state is valid here), returns
-    /// false: the image is neither decoded nor painted. The default returns true.
+    /// false: the image is neither decoded nor painted. The default returns false only in
+    /// a suppressed content (isContentSuppressed), whose images are not visible; a processor,
+    /// which needs them too, returns true.
     /// \param stream Stream of the image
     /// \param reference Reference of the stream (invalid for a direct stream)
     virtual bool isOriginalImageRequired(const PDFStream* stream, PDFObjectReference reference);

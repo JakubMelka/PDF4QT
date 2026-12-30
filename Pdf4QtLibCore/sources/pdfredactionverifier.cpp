@@ -410,6 +410,14 @@ protected:
         }
     }
 
+    virtual bool isOriginalImageRequired(const PDFStream* stream, PDFObjectReference reference) override
+    {
+        // An image of a hidden layer is content too, which was not removed
+        Q_UNUSED(stream);
+        Q_UNUSED(reference);
+        return true;
+    }
+
     virtual void performImagePainting(const QImage& image) override
     {
         if (image.isNull())

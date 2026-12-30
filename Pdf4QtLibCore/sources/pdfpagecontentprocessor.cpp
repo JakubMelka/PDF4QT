@@ -781,7 +781,7 @@ bool PDFPageContentProcessor::isOriginalImageRequired(const PDFStream* stream, P
 {
     Q_UNUSED(stream);
     Q_UNUSED(reference);
-    return true;
+    return !isContentSuppressed();
 }
 
 void PDFPageContentProcessor::performImagePainting(const QImage& image)
