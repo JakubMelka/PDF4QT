@@ -90,6 +90,10 @@ private slots:
     void rememberedMasks();
     void canceledPreparation();
     void canceledCoverage();
+    void movedShapes();
+    void boxOfCell();
+    void containedShapes();
+    void sharedBudget();
 
 private:
     using Type = PDFRasterClipNode::Type;
@@ -651,6 +655,137 @@ void RasterClipTest::deepNesting()
     QCOMPARE(getValue(values, 0, 0), 0.0);
     QVERIFY(clips.getBounds(20001).isEmpty());
     QVERIFY(clips.getBounds(20002).isEmpty());
+}
+
+void RasterClipTest::movedShapes()
+{
+    // A cell of a tiling pattern is prepared once and drawn moved: it is the same as the shape, the stroke and the clip prepared at the place. The
+    // pixels of the page of the cell do not limit it.
+    const QRect cellPage(0, 0, 14, 14);
+    const Polygon triangle = { QPointF(1.25, 1.5), QPointF(8.0, 4.0), QPointF(2.5, 7.75) };
+    const Polygon clipTriangle = { QPointF(1.0, 6.5), QPointF(4.0, 0.5), QPointF(8.5, 7.0) };
+    const PDFRasterStroke pen{ 1.5 };
+    int movedCount = 0;
+    for (const QPointF& offset : { QPointF(0.0, 0.0), QPointF(5.0, 7.0), QPointF(3.3, 10.6), QPointF(-4.7, 12.25), QPointF(11.125, -2.0), QPointF(40.0, 0.0) })
+    {
+        const QTransform place = QTransform::fromTranslate(offset.x(), offset.y());
+        const auto renderMoved = [&](const PDFRasterShape& shape) { return render([&](const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace) { return shape.getCoverage(plane, offset, workspace); }); };
+        for (const Polygon& polygon : { createRectangle(1.25, 2.5, 7.75, 6.125), triangle })
+        {
+            const PDFRasterGeometryPointer geometry = createGeometry({ polygon });
+            const PDFRasterShape fill = PDFRasterShape::createFill(*geometry, QTransform(), cellPage, false);
+            const PDFRasterShape stroke = PDFRasterShape::createStroke(*geometry, pen, QTransform(), cellPage);
+            QVERIFY(fill.isMovable() && stroke.isMovable());
+            const std::vector<double> values = renderMoved(fill);
+            QVERIFY(getDifference(values, render(PDFRasterShape::createFill(*geometry, place, PAGE, false))) < 2.0 * ROUNDING);
+            QVERIFY(getDifference(renderMoved(stroke), render(PDFRasterShape::createStroke(*geometry, pen, place, PAGE))) < 4.0 * ROUNDING);
+            movedCount += std::any_of(values.cbegin(), values.cend(), [](double value) { return value > 0.0; }) ? 1 : 0;
+        }
+
+        const std::vector<PDFRasterClipNode> nodes = { PDFRasterClipNode(), createNode(0, { triangle }), createNode(1, { clipTriangle }), createNode(0, { createRectangle(20, 20, 30, 30) }) };
+        const PDFRasterClips clips(nodes, QTransform(), cellPage);
+        const PDFRasterClips expectedClips(nodes, place, PAGE);
+        for (const int clip : { 0, 1, 2 })
+        {
+            QVERIFY(clips.isMovable(clip));
+            const std::vector<double> values = render([&](const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace) { return clips.getCoverage(clip, plane, offset, workspace); });
+            QVERIFY(getDifference(values, render(expectedClips, clip)) < 2.0 * ROUNDING);
+        }
+
+        // A clip out of the cell stays empty
+        const std::vector<double> values = render([&](const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace) { return clips.getCoverage(3, plane, offset, workspace); });
+        QVERIFY(std::all_of(values.cbegin(), values.cend(), [](double value) { return value == 0.0; }));
+    }
+    // All the places but the last one are visible
+    QCOMPARE(movedCount, 10);
+
+    // The mask of a text is made of the pixels of the page
+    PDFRasterClipNode text;
+    text.type = Type::Text;
+    text.parent = 0;
+    text.glyphs.push_back(PDFRasterGlyph{ createGeometry({ triangle }), QTransform() });
+    const PDFRasterClips clips({ PDFRasterClipNode(), text }, QTransform(), cellPage);
+    QVERIFY(clips.isMovable(0));
+    QVERIFY(!clips.isMovable(1));
+}
+
+void RasterClipTest::boxOfCell()
+{
+    // The bounding box of a cell clips all the nodes. A clip with the same side is intersected exactly: a half stays a half.
+    const std::vector<PDFRasterClipNode> nodes = { PDFRasterClipNode(), createNode(0, { createRectangle(2.5, 0.0, 12.0, 10.0) }), createNode(1, { { QPointF(0.0, 0.0), QPointF(16.0, 0.0), QPointF(0.0, 16.0) } }) };
+    const PDFRasterGeometryPointer box = createGeometry({ createRectangle(2.5, 3.0, 10.25, 15.0) });
+    const PDFRasterClips clips(nodes, QTransform(), PAGE, PDFRasterClips::Mode::Everything, nullptr, PDFRasterClipLimits(), box);
+    QCOMPARE(clips.getBoxClip(), 3);
+    for (const int clip : { 0, 1, 2, 3 })
+    {
+        const std::vector<double> values = render(clips, clip);
+        const bool isBoxOnly = clip == 0 || clip == 3;
+        QVERIFY(std::abs(getValue(values, 2, 5) - 0.5) < ROUNDING);
+        QCOMPARE(getValue(values, 5, 5), 1.0);
+        QCOMPARE(getValue(values, 5, 2), 0.0);
+        QCOMPARE(getValue(values, 11, 4), 0.0);
+        QVERIFY(std::abs(getValue(values, 10, 4) - 0.25) < ROUNDING);
+        QCOMPARE(getValue(values, 4, 13), isBoxOnly ? 1.0 : 0.0);
+        QCOMPARE(getValue(values, 9, 9), clip == 2 ? 0.0 : 1.0);
+    }
+
+    // The box is turned with the cell: a rhombus
+    const PDFRasterClips turnedClips(nodes, QTransform(1.0, 1.0, -1.0, 1.0, 10.0, 0.0), PAGE, PDFRasterClips::Mode::Everything, nullptr, PDFRasterClipLimits(), createGeometry({ createRectangle(0.0, 0.0, 8.0, 8.0) }));
+    const std::vector<double> values = render(turnedClips, 0);
+    QCOMPARE(getValue(values, 10, 8), 1.0);
+    QCOMPARE(getValue(values, 3, 3), 0.0);
+    QVERIFY(std::abs(getValue(values, 10, 0) - 0.5) < ROUNDING);
+
+    // Without a box, 0 is everywhere
+    QCOMPARE(PDFRasterClips(nodes, QTransform(), PAGE).getBoxClip(), 0);
+}
+
+void RasterClipTest::containedShapes()
+{
+    const std::vector<PDFRasterClipNode> nodes = { PDFRasterClipNode(), createNode(0, { createRectangle(2.5, 3.0, 10.25, 15.0) }), createNode(0, { { QPointF(-20.0, -20.0), QPointF(90.0, -20.0), QPointF(-20.0, 90.0) } }), createNode(0, { createRectangle(30, 30, 40, 40) }) };
+    const PDFRasterClips clips(nodes, QTransform(), PAGE);
+    const auto contains = [&clips](int clip, double left, double top, double right, double bottom) { return clips.contains(clip, PDFRasterShape::createFill(*createGeometry({ createRectangle(left, top, right, bottom) }), QTransform(), PAGE, false)); };
+    QVERIFY(contains(0, 0.0, 0.0, 20.0, 20.0));
+    // Also with common sides
+    QVERIFY(contains(1, 2.5, 3.0, 10.25, 15.0));
+    QVERIFY(contains(1, 4.0, 5.0, 6.0, 7.0));
+    QVERIFY(!contains(1, 2.4, 3.0, 10.25, 15.0));
+    QVERIFY(!contains(1, 2.5, 2.9, 10.25, 15.0));
+    QVERIFY(!contains(1, 2.5, 3.0, 10.3, 15.0));
+    QVERIFY(!contains(1, 2.5, 3.0, 10.25, 15.1));
+    // Only a rectangle is tested, and nothing is in an empty clip
+    QVERIFY(!contains(2, 4.0, 5.0, 6.0, 7.0));
+    QVERIFY(!contains(3, 4.0, 5.0, 6.0, 7.0));
+}
+
+void RasterClipTest::sharedBudget()
+{
+    // The clips of a page and of the cells of its patterns have the same limits together: the work of the first ones is missing in the second ones
+    const std::vector<PDFRasterClipNode> nodes = { PDFRasterClipNode(), createNode(0, { createCircle(QPointF(10.0, 10.0), 8.0, 50) }) };
+    const auto isIntersected = [](const PDFRasterClips& clips)
+    {
+        PDFRasterShape shape = PDFRasterShape::createFill(*createGeometry({ createCircle(QPointF(11.0, 10.0), 8.0, 50) }), QTransform(), PAGE, false);
+        return clips.intersect(&shape, 1);
+    };
+    const PDFRasterClips first(nodes, QTransform(), PAGE);
+    QVERIFY(isIntersected(first));
+    const qint64 usedWork = PDFRasterClipLimits().intersectionWork - first.getRemainingWork();
+    QVERIFY(usedWork > 0);
+
+    PDFRasterClipLimits limits;
+    limits.intersectionWork = usedWork;
+    const PDFRasterClips page(nodes, QTransform(), PAGE, PDFRasterClips::Mode::Everything, nullptr, limits);
+    const PDFRasterClips cell(nodes, QTransform(), PAGE, PDFRasterClips::Mode::Everything, nullptr, limits, nullptr, page.getBudget());
+    const PDFRasterClips other(nodes, QTransform(), PAGE, PDFRasterClips::Mode::Everything, nullptr, limits);
+    QVERIFY(page.getBudget() == cell.getBudget());
+    QVERIFY(isIntersected(page));
+    QCOMPARE(cell.getRemainingWork(), page.getRemainingWork());
+    QVERIFY(!isIntersected(cell));
+    QVERIFY(isIntersected(other));
+
+    // Also the size
+    QVERIFY(other.getBudget()->size > 0);
+    QCOMPARE(page.getBudget()->size, 2 * other.getBudget()->size);
 }
 
 void RasterClipTest::limitOfWork()

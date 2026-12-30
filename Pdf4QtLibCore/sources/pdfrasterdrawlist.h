@@ -377,6 +377,12 @@ struct PDFRasterDrawListRoot
     /// Only the alpha of the group is needed. The colors and the blend modes have no influence on it (11.5.2).
     bool isAlphaOnly = false;
 
+    /// Has the group to give its shape also when it is opaque? Another cell of the same pattern is not opaque.
+    bool isShapeNeeded = false;
+
+    /// Are other lists painted into the same group before it? An object covers also the colors that only their objects have.
+    bool isGroupShared = false;
+
     QRectF boundingBox;                                 ///< Cell
     std::shared_ptr<const PDFRasterClips> clips;        ///< Of the list around: a soft mask has the same ones, a cell has a common budget with them
     PDFRasterNesting nesting;
@@ -429,10 +435,11 @@ public:
     void addTileElements(int group, int tile, std::vector<int>& elements) const;
 
     /// The same for any pixels
-    void addElements(int group, const QRect& rect, std::vector<int>& elements) const;
+    /// \param offset The picture of the list is moved by this vector (PDFTileRenderer::drawNested)
+    void addElements(int group, const QRect& rect, const QPointF& offset, std::vector<int>& elements) const;
 
     /// Can some element of the group change the pixels?
-    bool hasElements(int group, const QRect& rect) const;
+    bool hasElements(int group, const QRect& rect, const QPointF& offset) const;
 
     // Content; the group 0 is the page, or the root of a nested list
 
@@ -483,6 +490,9 @@ public:
 private:
     friend class PDFRasterDrawListBuilder;
 
+    /// Pixels of the list that can be seen in the rectangle, when the list is moved by the vector
+    static QRect getListRect(const QRect& rect, const QPointF& offset);
+
     /// An element in more tiles is not sorted into them
     static constexpr int MAXIMUM_BINS = 16;
 
@@ -532,6 +542,9 @@ struct PDFRasterPreparation
 {
     /// Every list costs as much as this number of elements
     static constexpr qint64 LIST_COST = 32;
+
+    /// A list of a cell has an index of all clips of the scene, so many of them cost as much as an element
+    static constexpr qint64 CLIPS_OF_ELEMENT = 256;
 
     qint64 elementCount = 0;
     bool isTooLarge = false;

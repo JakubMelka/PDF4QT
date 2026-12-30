@@ -37,8 +37,8 @@ class PDFRasterPatternFactory
 public:
     PDFRasterPatternFactory() = delete;
 
-    /// Creates the source of the colors of a tiling pattern: the group of all its cells
-    /// \returns nullptr, if it is not implemented
+    /// Creates the source of the colors of a tiling pattern: the group of all its cells. A pattern that cannot be prepared paints nothing, and
+    /// the error is reported.
     static std::shared_ptr<const PDFRasterSource> createSource(const PDFRasterSourceFactory::Request& request);
 };
 

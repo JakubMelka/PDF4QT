@@ -246,6 +246,7 @@ struct RasterSceneOptions
     bool isText = true;
     bool isStroke = true;
     bool isPattern = true;
+    bool isShading = true;          ///< Also shading patterns, needs isPattern
     bool isImage = true;
     bool isOverprint = false;
 
