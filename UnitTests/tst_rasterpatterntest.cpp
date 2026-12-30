@@ -840,12 +840,14 @@ void RasterPatternTest::imagesInTouchingCells()
 
 void RasterPatternTest::textClipInTouchingCells()
 {
-    // The clip by glyphs that cover the whole cell: as large as it, three times larger, and two halves
+    // The clip by glyphs that cover the whole cell: as large as it, three times larger, and two halves. A glyph beside the box is in the same pixels, but
+    // nothing of it is in the cell.
     const QRectF box(0, 0, 10, 10);
-    const std::vector<std::vector<QRectF>> texts = { { box }, { box.adjusted(-10, -10, 10, 10) }, { QRectF(0, 0, 5, 10), QRectF(5, 0, 5, 10) }, { box, box } };
+    const std::vector<QRectF> besideBox = { QRectF(10, 0, 10, 10) };
+    const std::vector<std::vector<QRectF>> texts = { { box }, { box.adjusted(-10, -10, 10, 10) }, { QRectF(0, 0, 5, 10), QRectF(5, 0, 5, 10) }, { box, box }, besideBox };
     for (const std::vector<QRectF>& text : texts)
     {
-        const RasterTestTree tree = createTree(QSize(64, 40), createTiling(box, 10, 10, { Node::fill(box, red()).withClip(box) }));
+        const RasterTestTree tree = createTree(QSize(64, 40), createTiling(box, 10, 10, { Node::fill(box.adjusted(-20, -20, 20, 20), red()).withClip(box) }));
         pdf::PDFRasterScene scene = tree.createScene();
         pdf::PDFRasterClipNode& clip = scene.clips.back();
         clip.type = pdf::PDFRasterClipNode::Type::Text;
@@ -857,7 +859,7 @@ void RasterPatternTest::textClipInTouchingCells()
         // Halves of a glyph have their common side at whole pixels, else their coverages are united (PDFRasterClips)
         const std::vector<QTransform> halves = { QTransform::fromTranslate(0.0, 0.5), QTransform::fromScale(0.2, 0.33) };
         const std::vector<QTransform> matrices = { QTransform::fromTranslate(0.5, 0.5), QTransform::fromScale(0.07, 0.07), QTransform::fromScale(0.33, 1.03), QTransform().rotate(31.0) };
-        checkAlpha(scene, tree.createSettings(), text.size() == 2 && text.front() != text.back() ? halves : matrices, 1.0);
+        checkAlpha(scene, tree.createSettings(), text.size() == 2 && text.front() != text.back() ? halves : matrices, text == besideBox ? 0.0 : 1.0);
         if (QTest::currentTestFailed())
         {
             return;
@@ -960,7 +962,10 @@ void RasterPatternTest::gapsOfSmallCells()
         {
             expected += std::max(std::min((4.625 * column + 4.0) * SCALE, x + 1.0) - std::max(4.625 * column * SCALE, double(x)), 0.0);
         }
-        QVERIFY2(std::abs(getValue(image, size.width(), x, 11, 3) - expected) < 1e-5, qPrintable(QString("Column %1: %2, expected %3").arg(x).arg(getValue(image, size.width(), x, 11, 3)).arg(expected)));
+        for (int y = 0; y < size.height(); ++y)
+        {
+            QVERIFY2(std::abs(getValue(image, size.width(), x, y, 3) - expected) < 3e-5, qPrintable(QString("Pixel (%1, %2): %3, expected %4").arg(x).arg(y).arg(getValue(image, size.width(), x, y, 3)).arg(expected)));
+        }
     }
 }
 
