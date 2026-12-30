@@ -319,7 +319,7 @@ private:
     cmsHTRANSFORM getTransformFromICCProfile(const QByteArray& iccData, const QByteArray& iccID, RenderingIntent renderingIntent, bool isRGB888Buffer) const;
 
     /// Returns transformation flags according to the current settings
-    cmsUInt32Number getTransformationFlags() const;
+    cmsUInt32Number getTransformationFlags(BlackPointCompensationMode blackPointCompensation = BlackPointCompensationMode::Default) const;
 
     /// Calculates effective rendering intent. If rendering intent is auto,
     /// then \p intent is used, otherwise intent is overriden.
@@ -1271,13 +1271,14 @@ cmsHTRANSFORM PDFLittleCMS::getTransform(Profile profile, RenderingIntent intent
     return it->second;
 }
 
-cmsUInt32Number PDFLittleCMS::getTransformationFlags() const
+cmsUInt32Number PDFLittleCMS::getTransformationFlags(BlackPointCompensationMode blackPointCompensation) const
 {
     // Flag cmsFLAGS_NONEGATIVES is used here to avoid invalid transformation
     // between CMYK color space and RGB color space in the Ghent output suite examples.
     cmsUInt32Number flags = cmsFLAGS_NOCACHE | cmsFLAGS_NONEGATIVES;
 
-    if (m_settings.isBlackPointCompensationActive)
+    const bool isDefault = blackPointCompensation == BlackPointCompensationMode::Default;
+    if (isDefault ? m_settings.isBlackPointCompensationActive : blackPointCompensation == BlackPointCompensationMode::ON)
     {
         flags |= cmsFLAGS_BLACKPOINTCOMPENSATION;
     }
@@ -1391,6 +1392,7 @@ QByteArray PDFLittleCMS::getTransformColorSpaceKey(const PDFCMS::ColorSpaceTrans
     stream << params.targetType;
     stream << params.targetIccId;
     stream << params.intent;
+    stream << params.blackPointCompensation;
 
     buffer.close();
 
@@ -1472,7 +1474,7 @@ cmsHTRANSFORM PDFLittleCMS::getTransformBetweenColorSpaces(const PDFCMS::ColorSp
 
             if (inputProfile && outputProfile)
             {
-                transform = cmsCreateTransformTHR(m_context, inputProfile, getProfileDataFormat(inputProfile), outputProfile, getProfileDataFormat(outputProfile), getLittleCMSRenderingIntent(params.intent), getTransformationFlags());
+                transform = cmsCreateTransformTHR(m_context, inputProfile, getProfileDataFormat(inputProfile), outputProfile, getProfileDataFormat(outputProfile), getLittleCMSRenderingIntent(params.intent), getTransformationFlags(params.blackPointCompensation));
             }
 
             if (params.sourceType == ColorSpaceType::ICC && inputProfile)
