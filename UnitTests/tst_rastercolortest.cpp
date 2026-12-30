@@ -1,0 +1,1089 @@
+// MIT License
+//
+// Copyright (c) 2018-2026 Jakub Melka and Contributors
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+#include "pdfcms.h"
+#include "pdfcolorspaces.h"
+#include "pdfdocument.h"
+#include "pdfgraphicskernelmemory.h"
+#include "pdfparser.h"
+#include "pdfrastercolors.h"
+#include "pdfrasterdrawlist.h"
+#include "pdfrastersink.h"
+#include "pdftilerenderer.h"
+#include "rastertestdrawer.h"
+#include "rastertestpages.h"
+#include "rastertesttree.h"
+
+#include <QtTest>
+
+#include <lcms2.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <random>
+#include <utility>
+#include <vector>
+
+using namespace pdftest;
+
+/// Overprint, spot inks and conversions of colors of the new transparency renderer. The expected values are computed from ISO 32000-2: 8.6.5
+/// to 8.6.7, 10.4.2, 11.6.6 and 11.7.
+class RasterColorTest : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void overprintTable_data();
+    void overprintTable();
+    void overprintOfOtherOperation();
+    void overprintInBlendModes_data();
+    void overprintInBlendModes();
+    void overprintInGroups();
+    void overprintOfGroupIsIgnored();
+    void overprintOfFillAndStroke();
+    void overprintSwitchedOff();
+    void sourceWithPaintedComponents();
+    void stencilWithConstantColor();
+    void inksOfList();
+    void tints_data();
+    void tints();
+    void convertedRows();
+    void convertedRowsOfManyColors();
+    void zeroComponents();
+    void effectiveSpaces();
+    void deviceSpaceOfGroup();
+    void blackPointCompensation_data();
+    void blackPointCompensation();
+    void kindsOfSpaces();
+    void contentFilter_data();
+    void contentFilter();
+    void filterOfSoftMask();
+
+private:
+    using Node = RasterTestTreeNode;
+    using Model = RasterColorSpace::Model;
+    using Mask = pdf::PDFRasterComponents::Mask;
+    using Settings = pdf::PDFRasterDrawListSettings;
+    using Filter = pdf::PDFRasterContentFilter;
+    using Conversion = pdf::PDFRasterObjectColorConversion;
+    using Values = std::vector<double>;
+
+    static constexpr int SPOT = pdf::PDFRasterComponents::MAXIMUM_PROCESS;
+
+    /// The process inks and Orange of the backdrop
+    static const Values& getBackdrop()
+    {
+        static const Values backdrop = { 0.2, 0.4, 0.6, 0.8, 0.6 };
+        return backdrop;
+    }
+
+    /// A page in DeviceCMYK completely covered by the backdrop
+    static void addBackdrop(RasterTestPage& page)
+    {
+        page.setGroup("/CS /DeviceCMYK");
+        const QByteArray space = page.addColorSpace(page.createDeviceN({ "Cyan", "Magenta", "Yellow", "Black", "Orange" }, std::vector<Values>(5, Values(4, 0.0))));
+        page.add(space + " cs " + RasterTestPage::numbers(getBackdrop()) + " scn 0 0 200 200 re f ");
+    }
+
+    static RasterTestImage draw(RasterTestPage& page, const RasterTestDrawOptions& options)
+    {
+        static const RasterTestTileDrawer drawer(RasterTestImage::Kind::PageGroup);
+        return drawer.draw(page.build(), 0, options);
+    }
+
+    static RasterTestImage draw(RasterTestPage& page)
+    {
+        RasterTestDrawOptions options;
+        options.spotInks = { "Orange" };
+        return draw(page, options);
+    }
+
+    /// Compares the channels at the pixel, an empty text is a success
+    static QString compare(const RasterTestImage& image, int x, int y, const Values& expected, double tolerance = 2.0e-6)
+    {
+        if (!image.isValid() || !image.errors.empty() || size_t(image.channels.size()) < expected.size())
+        {
+            return "Nothing was drawn: " + image.errors.join("; ");
+        }
+        for (size_t i = 0; i < expected.size(); ++i)
+        {
+            const double value = double(image.getValue(x, y, qsizetype(i)));
+            if (!(std::abs(value - expected[i]) <= tolerance))
+            {
+                return QString("%1: %2, expected %3").arg(QString::fromLatin1(image.channels[qsizetype(i)])).arg(value, 0, 'g', 8).arg(expected[i], 0, 'g', 8);
+            }
+        }
+        return QString();
+    }
+
+    /// A color of the table: its space, its components, and what it paints
+    struct TableColor
+    {
+        QByteArray name;
+        QByteArray space;
+        Values color;
+        Values tints;               ///< Of the process inks and Orange
+        int painted = 0;            ///< Components specified by the space, as bits
+        int paintedMode1 = 0;       ///< The same for OPM 1, if the color is the current color
+        bool isSampled = true;      ///< Can it be the color of an image and of a shading?
+    };
+
+    static std::vector<TableColor> getTableColors(RasterTestPage& page)
+    {
+        // Table 146, and 8.6.7 for OPM 1: only the row "DeviceCMYK, specified directly" depends on it
+        const auto separation = [](const QByteArray& name, const Values& fullTint) { return RasterTestPage::createSeparation(name, "/DeviceCMYK", { 0, 0, 0, 0 }, fullTint); };
+        std::vector<TableColor> colors = {
+            { "DeviceCMYK", "/DeviceCMYK", { 0.2, 0, 0.8, 0 }, { 0.2, 0, 0.8, 0, 0 }, 0x0F, 0x05 },
+            { "DeviceCMYK, all zero", "/DeviceCMYK", { 0, 0, 0, 0 }, { 0, 0, 0, 0, 0 }, 0x0F, 0x00 },
+            { "DeviceCMYK, no zero", "/DeviceCMYK", { 0.2, 0.4, 0.6, 0.2 }, { 0.2, 0.4, 0.6, 0.2, 0 }, 0x0F, 0x0F },
+            // 10.4.2.3: K = 1 - gray
+            { "DeviceGray", "/DeviceGray", { 0.8 }, { 0, 0, 0, 0.2, 0 }, 0x0F, 0x0F },
+            { "DeviceGray, white", "/DeviceGray", { 1.0 }, { 0, 0, 0, 0, 0 }, 0x0F, 0x0F },
+            // 10.4.2.4 with the whole undercolor removal: K = 1 - max(R, G, B) here
+            { "DeviceRGB", "/DeviceRGB", { 1.0, 0.6, 0.2 }, { 0, 0.4, 0.8, 0, 0 }, 0x0F, 0x0F },
+            { "Separation Cyan", separation("Cyan", { 1, 0, 0, 0 }), { 0.4 }, { 0.4, 0, 0, 0, 0 }, 0x01, 0x01 },
+            { "Separation Black, 0", separation("Black", { 0, 0, 0, 1 }), { 0 }, { 0, 0, 0, 0, 0 }, 0x08, 0x08 },
+            { "Separation Orange", separation("Orange", { 0, 0.5, 1, 0 }), { 0.2 }, { 0, 0, 0, 0, 0.2 }, 0x10, 0x10 },
+            { "Separation Orange, 0", separation("Orange", { 0, 0.5, 1, 0 }), { 0 }, { 0, 0, 0, 0, 0 }, 0x10, 0x10 },
+            // The alternate space DeviceCMYK is not a color given directly, so all four are painted also with OPM 1 (R5)
+            { "Separation without its ink", separation("Lime", { 0.4, 0, 0.8, 0 }), { 0.5 }, { 0.2, 0, 0.4, 0, 0 }, 0x0F, 0x0F },
+            { "DeviceN Orange Magenta", page.createDeviceN({ "Orange", "Magenta" }, { { 0, 0.5, 1, 0 }, { 0, 1, 0, 0 } }), { 0.4, 0 }, { 0, 0, 0, 0, 0.4 }, 0x12, 0x12 },
+            { "DeviceN with None", page.createDeviceN({ "None", "Yellow" }, { { 0, 0, 0, 0 }, { 0, 0, 1, 0 } }), { 0.4, 0.8 }, { 0, 0, 0.8, 0, 0 }, 0x04, 0x04 },
+            { "DeviceN without one ink", page.createDeviceN({ "Orange", "Lime" }, { { 0, 0.5, 1, 0 }, { 0.5, 0, 0.5, 0 } }), { 0.4, 0.8 }, { 0.4, 0.2, 0.8, 0, 0 }, 0x0F, 0x0F },
+            { "Separation All", separation("All", { 1, 1, 1, 1 }), { 0.4 }, { 0.4, 0.4, 0.4, 0.4, 0.4 }, 0x1F, 0x1F, false },
+            { "Separation None", separation("None", { 1, 1, 1, 1 }), { 0.4 }, { 0, 0, 0, 0, 0 }, 0, 0, false },
+            { "DeviceN only None", page.createDeviceN({ "None", "None" }, { { 1, 0, 0, 0 }, { 0, 1, 0, 0 } }), { 0.4, 0.8 }, { 0, 0, 0, 0, 0 }, 0, 0, false } };
+        return colors;
+    }
+
+    /// A group with the colors of an RGB, a gray or a CMYK space
+    static pdf::PDFRasterGroupColorsPointer createGroup(std::vector<pdf::PDFColorSpacePointer> spaces, std::vector<QByteArray> inks)
+    {
+        const auto colors = std::make_shared<pdf::PDFRasterGroupColors>();
+        colors->spaces = std::move(spaces);
+        colors->inks = std::move(inks);
+        colors->cms = pdf::PDFCMSPointer(new pdf::PDFCMSGeneric());
+        return colors;
+    }
+
+    static pdf::PDFRasterGroupColorsPointer createGroup(Model model, std::vector<QByteArray> inks) { return createGroup({ RasterTestTree::createSpace(model) }, std::move(inks)); }
+
+    static pdf::PDFRasterConversionMode getMode() { return pdf::PDFRasterConversionMode(); }
+
+    static pdf::PDFColorSpacePointer createIndexed(pdf::PDFColorSpacePointer base, const QByteArray& table, int maximum)
+    {
+        return pdf::PDFColorSpacePointer(new pdf::PDFIndexedColorSpace(std::move(base), QByteArray(table), maximum));
+    }
+};
+
+// ---------------------------------------------------------------------------------------------------------------------
+//  Overprint
+// ---------------------------------------------------------------------------------------------------------------------
+
+void RasterColorTest::overprintTable_data()
+{
+    QTest::addColumn<QByteArray>("object");
+    QTest::addColumn<bool>("isStroke");
+    QTest::addColumn<bool>("isSampled");
+    const auto add = [](const char* name, const QByteArray& object, bool isStroke, bool isSampled) { QTest::newRow(name) << object << isStroke << isSampled; };
+    // SPACE, COLOR, FONT, STENCIL, IMAGE, SHADING and PATTERN are replaced; every object covers the center of the page
+    add("fill", "SPACE cs COLOR scn 50 50 100 100 re f", false, false);
+    add("stroke", "SPACE CS COLOR SCN 80 w 20 100 m 180 100 l S", true, false);
+    add("text", "SPACE cs COLOR scn BT FONT 100 Tf 50 50 Td (A) Tj ET", false, false);
+    add("stroked text", "SPACE CS COLOR SCN 1 Tr 40 w BT FONT 100 Tf 100 50 Td (A) Tj ET", true, false);
+    add("glyphs", "SPACE cs COLOR scn 0 Tr BT FONT 80 Tf 1 0 0 1 55 60 Tm (A) Tj 1 0 0 1 65 50 Tm (A) Tj ET", false, false);
+    add("stencil mask", "SPACE cs COLOR scn q 100 0 0 100 50 50 cm STENCIL Do Q", false, false);
+    add("image", "q 100 0 0 100 50 50 cm IMAGE Do Q", false, true);
+    add("sh", "q 50 50 100 100 re W n SHADING sh Q", false, true);
+    add("shading pattern", "/Pattern cs PATTERN scn 50 50 100 100 re f", false, true);
+    add("stroked shading pattern", "/Pattern CS PATTERN SCN 80 w 20 100 m 180 100 l S", true, true);
+    add("stencil mask with a shading pattern", "/Pattern cs PATTERN scn q 100 0 0 100 50 50 cm STENCIL Do Q", false, true);
+}
+
+void RasterColorTest::overprintTable()
+{
+    QFETCH(QByteArray, object);
+    QFETCH(bool, isStroke);
+    QFETCH(bool, isSampled);
+
+    RasterTestPage unused;
+    const size_t colorCount = getTableColors(unused).size();
+    int checkedCount = 0;
+    for (size_t index = 0; index < colorCount; ++index)
+    {
+        for (int mode = 0; mode < 3; ++mode)
+        {
+            RasterTestPage page;
+            addBackdrop(page);
+            const TableColor color = getTableColors(page)[index];
+            if (isSampled && !color.isSampled)
+            {
+                continue;
+            }
+
+            QByteArray content = object;
+            const QByteArray shading = "/ShadingType 2 /ColorSpace " + color.space + " /Coords [0 0 200 0] /Function " + RasterTestPage::createExponentialFunction(color.color, color.color);
+            if (content.contains("FONT"))
+            {
+                content.replace("FONT", page.addOutlineFont());
+            }
+            if (content.contains("STENCIL"))
+            {
+                content.replace("STENCIL", page.addImage(RasterTestImageData{ 1, 1, 1, QByteArray(), { 0 }, "/ImageMask true" }));
+            }
+            if (content.contains("IMAGE"))
+            {
+                std::vector<unsigned int> samples;
+                for (const double value : color.color)
+                {
+                    samples.push_back((unsigned int)(std::lround(value * 255.0)));
+                }
+                // The tint 0.5 is not in 8 bits
+                const bool isHalf = color.color.front() == 0.5;
+                content.replace("IMAGE", page.addImage(RasterTestImageData{ 1, 1, 8, color.space, samples, isHalf ? "/Decode [0.5 0.5]" : "" }));
+            }
+            content.replace("SHADING", content.contains("SHADING") ? page.addShading(shading) : QByteArray());
+            content.replace("PATTERN", content.contains("PATTERN") ? page.addShadingPattern(shading) : QByteArray());
+            content.replace("SPACE", page.addColorSpace(color.space));
+            content.replace("COLOR", RasterTestPage::numbers(color.color));
+
+            // The parameter of the other operation is off: it must not have an effect
+            const QByteArray parameters = mode == 0 ? "/OP false /op false" : isStroke ? "/OP true /op false" : "/OP false /op true";
+            page.add(page.addState(parameters + " /OPM " + (mode == 2 ? "1" : "0")) + " gs " + content);
+
+            const int painted = mode == 0 ? (color.painted != 0 ? 0x1F : 0) : mode == 2 && !isSampled ? color.paintedMode1 : color.painted;
+            const bool isNone = color.painted == 0;
+            Values expected = getBackdrop();
+            for (size_t i = 0; i < expected.size(); ++i)
+            {
+                expected[i] = !isNone && ((painted >> i) & 1) ? color.tints[i] : expected[i];
+            }
+            expected.push_back(1.0);
+            const RasterTestImage image = draw(page);
+            const QString failure = compare(image, 100, 100, expected);
+            QVERIFY2(failure.isEmpty(), qPrintable(QString("%1, overprint %2: %3").arg(QString::fromLatin1(color.name)).arg(mode).arg(failure)));
+            expected = getBackdrop();
+            QCOMPARE(compare(image, 5, 5, expected), QString());
+            ++checkedCount;
+        }
+    }
+    QCOMPARE(checkedCount, isSampled ? 42 : 51);
+}
+
+void RasterColorTest::overprintOfOtherOperation()
+{
+    // Only OP without op sets both (Table 57); op decides about the fill then
+    const std::array<std::pair<const char*, bool>, 4> cases = { { { "/OP true", true }, { "/OP true /op false", false }, { "/op true", true }, { "/OP false", false } } };
+    for (const auto& [parameters, isKept] : cases)
+    {
+        RasterTestPage page;
+        addBackdrop(page);
+        page.add(page.addState(parameters) + " gs " + page.addColorSpace(RasterTestPage::createSeparation("Orange", "/DeviceCMYK", { 0, 0, 0, 0 }, { 0, 0.5, 1, 0 })) + " cs 0.2 scn 50 50 100 100 re f");
+        QCOMPARE(compare(draw(page), 100, 100, isKept ? Values{ 0.2, 0.4, 0.6, 0.8, 0.2 } : Values{ 0, 0, 0, 0, 0.2 }), QString());
+    }
+}
+
+void RasterColorTest::overprintInBlendModes_data()
+{
+    QTest::addColumn<QByteArray>("mode");
+    QTest::addColumn<Values>("kept");
+    // 11.7.4.3: the object is painted by CompatibleOverprint into a non-isolated group, which has the color of the backdrop in the components
+    // that are not specified. Then the group is blended: B(cb, cb) in additive values, cb = 0.8, 0.6, 0.4, 0.2 and 0.4 for Orange.
+    const Values additive = { 0.8, 0.6, 0.4, 0.2, 0.4 };
+    const auto add = [&additive](const char* mode, const std::function<double(double)>& function)
+    {
+        Values kept;
+        for (const double value : additive)
+        {
+            kept.push_back(1.0 - function(value));
+        }
+        QTest::newRow(mode) << QByteArray(mode) << kept;
+    };
+    const auto hardLight = [](double c) { return c <= 0.5 ? c * 2 * c : c + (2 * c - 1) - c * (2 * c - 1); };
+    add("Normal", [](double c) { return c; });
+    add("Multiply", [](double c) { return c * c; });
+    add("Screen", [](double c) { return c + c - c * c; });
+    add("Overlay", hardLight);
+    add("HardLight", hardLight);
+    add("Darken", [](double c) { return c; });
+    add("Lighten", [](double c) { return c; });
+    add("ColorDodge", [](double c) { return std::min(1.0, c / (1.0 - c)); });
+    add("ColorBurn", [](double c) { return 1.0 - std::min(1.0, (1.0 - c) / c); });
+}
+
+void RasterColorTest::overprintInBlendModes()
+{
+    QFETCH(QByteArray, mode);
+    QFETCH(Values, kept);
+
+    // Magenta alone; with the alpha 0.5 the result is the mean of the backdrop and of the blended color
+    for (const double alpha : { 1.0, 0.5 })
+    {
+        RasterTestPage page;
+        addBackdrop(page);
+        const QByteArray space = page.addColorSpace(RasterTestPage::createSeparation("Magenta", "/DeviceCMYK", { 0, 0, 0, 0 }, { 0, 1, 0, 0 }));
+        page.add(page.addState("/op true /BM /" + mode + " /ca " + RasterTestPage::number(alpha)) + " gs " + space + " cs 0 scn 50 50 100 100 re f");
+        const RasterTestImage image = draw(page);
+        for (const size_t i : { 0, 2, 3, 4 })
+        {
+            const double expected = (1.0 - alpha) * getBackdrop()[i] + alpha * kept[i];
+            QVERIFY2(std::abs(double(image.getValue(100, 100, qsizetype(i))) - expected) < 2.0e-6, qPrintable(QString("%1: %2, expected %3").arg(i).arg(double(image.getValue(100, 100, qsizetype(i)))).arg(expected)));
+        }
+    }
+}
+
+void RasterColorTest::overprintInGroups()
+{
+    // Cyan 0.4 painted with overprint in a group over the backdrop. In front of it, the group has yellow 0.8 with overprint too.
+    // - Isolated: nothing of the page is under the objects, so the group has only cyan and yellow, the others are 0.
+    // - Not isolated: the backdrop of the page stays in the components that are not painted.
+    // - Knockout: the yellow of the group is not under the cyan, but the initial backdrop is.
+    struct Case
+    {
+        bool isIsolated;
+        bool isKnockout;
+        Values expected;
+    };
+    const std::vector<Case> cases = { { true, false, { 0.4, 0, 0.8, 0, 0, 1 } },
+                                      { true, true, { 0.4, 0, 0, 0, 0, 1 } },
+                                      { false, false, { 0.4, 0.4, 0.8, 0.8, 0.6, 1 } },
+                                      { false, true, { 0.4, 0.4, 0.6, 0.8, 0.6, 1 } } };
+    for (const Case& testCase : cases)
+    {
+        RasterTestPage page;
+        addBackdrop(page);
+        const auto space = [&page](const QByteArray& name) { return page.addColorSpace(RasterTestPage::createSeparation(name, "/DeviceCMYK", { 0, 0, 0, 0 }, { 0, 0, 0, 1 })); };
+        const QByteArray content = page.addState("/op true") + " gs " + space("Yellow") + " cs 0.8 scn 40 40 120 120 re f " + space("Cyan") + " cs 0.4 scn 50 50 100 100 re f";
+        page.add(page.addGroup(content, testCase.isIsolated, testCase.isKnockout) + " Do");
+        const QString failure = compare(draw(page), 100, 100, testCase.expected);
+        QVERIFY2(failure.isEmpty(), qPrintable(QString("I %1 K %2: %3").arg(testCase.isIsolated).arg(testCase.isKnockout).arg(failure)));
+    }
+}
+
+void RasterColorTest::overprintOfGroupIsIgnored()
+{
+    // 11.7.4.3 at its end: a group paints all components, whatever the parameters are at its Do. They are inherited by its content (11.6.6),
+    // where the backdrop of an isolated group is empty.
+    RasterTestPage page;
+    addBackdrop(page);
+    page.add(page.addState("/OP true /op true /OPM 1") + " gs " + page.addGroup("0 0.4 0 0 k 50 50 100 100 re f", true, false) + " Do");
+    QCOMPARE(compare(draw(page), 100, 100, { 0, 0.4, 0, 0, 0, 1 }), QString());
+}
+
+void RasterColorTest::overprintOfFillAndStroke()
+{
+    // 11.7.4.4. Fill Orange 0.2, stroke cyan 0.4 (40 units wide), so the points are: fill (100, 100), both (75, 100), stroke (55, 100).
+    const auto drawPage = [](const QByteArray& state)
+    {
+        RasterTestPage page;
+        addBackdrop(page);
+        const auto space = [&page](const QByteArray& name) { return page.addColorSpace(RasterTestPage::createSeparation(name, "/DeviceCMYK", { 0, 0, 0, 0 }, { 0, 0, 0, 1 })); };
+        page.add(page.addState(state) + " gs " + space("Orange") + " cs 0.2 scn " + space("Cyan") + " CS 0.4 SCN 40 w 65 65 70 70 re B");
+        return draw(page);
+    };
+
+    // Both parameters and equal alphas: a non-knockout group, the stroke keeps the Orange of the fill. Then the alpha 0.5.
+    const RasterTestImage both = drawPage("/OP true /op true /CA 0.5 /ca 0.5");
+    QCOMPARE(compare(both, 100, 100, { 0.2, 0.4, 0.6, 0.8, 0.4, 1 }), QString());
+    QCOMPARE(compare(both, 75, 100, { 0.3, 0.4, 0.6, 0.8, 0.4, 1 }), QString());
+    QCOMPARE(compare(both, 55, 100, { 0.3, 0.4, 0.6, 0.8, 0.6, 1 }), QString());
+
+    // Other alphas: a knockout group, the stroke is over the backdrop of the page
+    const RasterTestImage different = drawPage("/OP true /op true /CA 0.5 /ca 1");
+    QCOMPARE(compare(different, 100, 100, { 0.2, 0.4, 0.6, 0.8, 0.2, 1 }), QString());
+    QCOMPARE(compare(different, 75, 100, { 0.3, 0.4, 0.6, 0.8, 0.6, 1 }), QString());
+
+    // Only the overprint of the stroke: a knockout group too. The fill paints 0 to the process inks.
+    const RasterTestImage strokeOnly = drawPage("/OP true /op false");
+    QCOMPARE(compare(strokeOnly, 100, 100, { 0, 0, 0, 0, 0.2, 1 }), QString());
+    QCOMPARE(compare(strokeOnly, 75, 100, { 0.4, 0.4, 0.6, 0.8, 0.6, 1 }), QString());
+}
+
+void RasterColorTest::overprintSwitchedOff()
+{
+    // As if OP and op were false everywhere, also in the choice of the group of B
+    RasterTestTree tree;
+    tree.pageSpace = Model::CMYK;
+    tree.spotInks = { "Orange" };
+    const RasterSourceColor orange = RasterSourceColor::separation("Orange", 0.5, RasterColorSpace::gray(), { 0.0 });
+    const RasterSourceColor cyan = RasterSourceColor::cmyk(0.4, 0, 0, 0);
+    tree.children = { Node::fill(QRectF(0, 0, 16, 6), RasterSourceColor::cmyk(0.1, 0.2, 0.3, 0.4)), Node::fillStroke(QRectF(3, 2, 6, 2), 2.0, orange, cyan).withOverprint(1).withAlpha(0.5),
+                      Node::fill(QRectF(10, 1, 4, 4), RasterSourceColor::cmyk(0, 0, 0, 0.5)).withOverprint(1) };
+    RasterTestTree withoutOverprint = tree;
+    for (Node& node : withoutOverprint.children)
+    {
+        node.isFillOverprint = false;
+        node.isStrokeOverprint = false;
+    }
+
+    Settings settings = tree.createSettings();
+    QVERIFY(tree.check(settings, 1.0e-6).isEmpty());
+    QVERIFY(!withoutOverprint.check(settings, 1.0e-6).isEmpty() == false);
+    settings.isOverprintUsed = false;
+    QCOMPARE(withoutOverprint.compare(tree.draw(settings), 1.0e-6), QString());
+    QVERIFY(!tree.check(settings, 1.0e-6).isEmpty());
+}
+
+/// A source of one color; the components without a value are not written
+class RasterColorTestSource : public pdf::PDFRasterSource
+{
+public:
+    explicit RasterColorTestSource(std::array<float, 5> tints, quint64 components, std::optional<quint64> painted) : m_tints(tints), m_components(components), m_painted(painted) { }
+
+    virtual quint64 getComponents() const override { return m_components; }
+    virtual quint64 getPaintedComponents() const override { return m_painted ? *m_painted : PDFRasterSource::getPaintedComponents(); }
+    virtual bool hasShape() const override { return true; }
+    virtual bool hasOpacity() const override { return false; }
+    virtual bool hasAlpha() const override { return false; }
+    virtual void getRows(const Rows& rows, pdf::PDFTileRenderer& renderer) const override
+    {
+        Q_UNUSED(renderer);
+        for (int y = 0; y < rows.area.height(); ++y)
+        {
+            for (int x = 0; x < rows.area.width() || x % 16 != 0; ++x)
+            {
+                const qsizetype index = qsizetype(y) * rows.rowLength + x;
+                rows.shape[index] = 0.5f;
+                for (size_t i = 0; i < m_tints.size(); ++i)
+                {
+                    if (float* plane = rows.colors[i])
+                    {
+                        plane[index] = m_tints[i];
+                        colorCount += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    mutable int colorCount = 0;     ///< Written values of colors
+
+private:
+    std::array<float, 5> m_tints;
+    quint64 m_components;
+    std::optional<quint64> m_painted;
+};
+
+class RasterColorTestFactory : public pdf::PDFRasterSourceFactory
+{
+public:
+    virtual std::shared_ptr<const pdf::PDFRasterSource> createSource(const Request&) const override { return source; }
+    virtual std::shared_ptr<const pdf::PDFRasterMask> createMask(const MaskRequest& request) const override
+    {
+        maskFilter = request.settings->filter;
+        return nullptr;
+    }
+
+    std::shared_ptr<const pdf::PDFRasterSource> source;
+    mutable pdf::PDFRasterContentFilter maskFilter;
+};
+
+void RasterColorTest::sourceWithPaintedComponents()
+{
+    // A source decides what the overprint keeps: a source that does not say it (a tiling pattern is a group) paints everything. It can have fewer
+    // values than painted components: the others are 0. The shape is one half.
+    RasterTestTree tree;
+    tree.pageSpace = Model::CMYK;
+    tree.spotInks = { "Orange" };
+    tree.children = { Node::fill(QRectF(0, 0, 16, 6), RasterSourceColor::cmyk(0.2, 0.4, 0.6, 0.8)), Node::fill(QRectF(0, 0, 16, 6), RasterSourceColor::cmyk(0, 0, 0, 0)).withOverprint() };
+    pdf::PDFRasterScene scene = tree.createScene();
+    pdf::PDFRasterItem& item = scene.items[size_t(scene.groups[0].items[1])];
+    item.fill = pdf::PDFRasterPaint();
+    item.fill.type = pdf::PDFRasterPaint::Type::Tiling;
+    item.fill.pattern = 0;
+
+    struct Case
+    {
+        std::optional<quint64> painted;
+        quint64 kept;
+        std::array<float, 5> expected;
+    };
+    const std::vector<Case> cases = { { std::nullopt, 0x00, { 0.4f, 0.2f, 0.3f, 0.4f, 0.1f } }, { 0x11, 0x0E, { 0.4f, 0.4f, 0.6f, 0.8f, 0.1f } }, { 0x13, 0x0C, { 0.4f, 0.2f, 0.6f, 0.8f, 0.1f } } };
+    for (const Case& testCase : cases)
+    {
+        RasterColorTestFactory factory;
+        factory.source = std::make_shared<RasterColorTestSource>(std::array<float, 5>{ 0.6f, 0.0f, 0.0f, 0.0f, 0.2f }, 0x11, testCase.painted);
+        Settings settings = tree.createSettings();
+        settings.sourceFactory = &factory;
+        const pdf::PDFRasterDrawList drawList(scene, settings);
+        QCOMPARE(drawList.getElement(drawList.getGroup(0).firstElement + 1).fill.kept, testCase.kept);
+        pdf::PDFRasterFloatSink sink(drawList);
+        pdf::PDFTileRenderer(drawList, sink).draw(QRect(QPoint(0, 0), tree.size));
+        for (size_t i = 0; i < testCase.expected.size(); ++i)
+        {
+            QVERIFY2(std::abs(sink.getValues()[i] - testCase.expected[i]) < 1.0e-6f, qPrintable(QString("%1: %2").arg(i).arg(sink.getValues()[i])));
+        }
+    }
+}
+
+void RasterColorTest::stencilWithConstantColor()
+{
+    // The color is converted by the draw list, with OPM 1 too; the source gives the shape 0.5 and its colors are never asked for
+    RasterTestTree tree;
+    tree.pageSpace = Model::CMYK;
+    tree.spotInks = { "Orange" };
+    tree.children = { Node::fill(QRectF(0, 0, 16, 6), RasterSourceColor::cmyk(0.2, 0.4, 0.6, 0.8)), Node::fill(QRectF(0, 0, 16, 6), RasterSourceColor::cmyk(0.6, 0, 0, 0)).withOverprint(1) };
+    pdf::PDFRasterScene scene = tree.createScene();
+    pdf::PDFRasterItem& item = scene.items[size_t(scene.groups[0].items[1])];
+    item.type = pdf::PDFRasterItem::Type::StencilMask;
+    item.matrix = QTransform::fromScale(16, 6);
+
+    RasterColorTestFactory factory;
+    const auto source = std::make_shared<RasterColorTestSource>(std::array<float, 5>{ 1.0f, 1.0f, 1.0f, 1.0f, 1.0f }, 0x1F, 0x1F);
+    factory.source = source;
+    Settings settings = tree.createSettings();
+    settings.sourceFactory = &factory;
+    const pdf::PDFRasterDrawList drawList(scene, settings);
+    QCOMPARE(drawList.getElement(drawList.getGroup(0).firstElement + 1).fill.kept, quint64(0x1E));
+    QCOMPARE(drawList.getGroup(0).components, quint64(0x0F));
+    pdf::PDFRasterFloatSink sink(drawList);
+    pdf::PDFTileRenderer(drawList, sink).draw(QRect(QPoint(0, 0), tree.size));
+    const std::array<float, 6> expected = { 0.4f, 0.4f, 0.6f, 0.8f, 0.0f, 1.0f };
+    for (size_t i = 0; i < expected.size(); ++i)
+    {
+        QVERIFY(std::abs(sink.getValues()[i] - expected[i]) < 1.0e-6f);
+    }
+    QCOMPARE(source->colorCount, 0);
+
+    // A stencil in the colorant None has no effect and does not ask for its source
+    item.fill.colorSpace.reset(new pdf::PDFSeparationColorSpace("None", RasterTestTree::createSpace(Model::Gray), nullptr));
+    item.fill.color = pdf::PDFRasterColor(0.5f);
+    QCOMPARE(pdf::PDFRasterDrawList(scene, settings).getElementCount(), 1);
+}
+
+void RasterColorTest::inksOfList()
+{
+    // /All, /None and the process colorants are no spot inks, an ink is only once; more than 32 of them are painted by their alternate color
+    RasterTestTree tree;
+    tree.pageSpace = Model::CMYK;
+    std::vector<QByteArray> inks = { "All", "Orange", "None", "Cyan", "Orange", "Magenta", "Yellow", "Black", "Lime", "Red" };
+    tree.spotInks = inks;
+    const pdf::PDFRasterDrawList drawList(tree.createScene(), tree.createSettings());
+    QCOMPARE(drawList.getInks(), (std::vector<QByteArray>{ "Orange", "Lime", "Red" }));
+    QVERIFY(drawList.getErrors().empty());
+
+    for (const int count : { 32, 33, 40 })
+    {
+        tree.spotInks.clear();
+        for (int i = 0; i < count; ++i)
+        {
+            tree.spotInks.push_back("Ink" + QByteArray::number(i));
+        }
+        const RasterColorSpace cmyk = RasterColorSpace::cmyk();
+        tree.children = { Node::fill(QRectF(0, 0, 8, 6), RasterSourceColor::separation(tree.spotInks.back(), 0.5, cmyk, { 0.1, 0.2, 0.3, 0.4 })), Node::fill(QRectF(8, 0, 8, 6), RasterSourceColor::separation("Ink31", 0.7, cmyk, { 0.1, 0.2, 0.3, 0.4 })) };
+        const RasterTestTree::Image image = tree.draw(tree.createSettings());
+        QCOMPARE(image.errors.size(), count > 32 ? 1 : 0);
+        QVERIFY(image.errors.empty() || image.errors.front().type == pdf::RenderErrorType::Warning);
+        QCOMPARE(image.channelCount, 4 + 32 + 1);
+        QCOMPARE(image.values[1], count > 32 ? 0.2f : 0.0f);
+        QCOMPARE(image.values[4 + 31], count > 32 ? 0.0f : 0.5f);
+        QCOMPARE(image.values[8 * 37 + 1], 0.0f);
+        QCOMPARE(image.values[8 * 37 + 4 + 31], 0.7f);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+//  Conversions
+// ---------------------------------------------------------------------------------------------------------------------
+
+void RasterColorTest::tints_data()
+{
+    QTest::addColumn<int>("group");
+    QTest::addColumn<int>("color");
+    QTest::addColumn<QList<double>>("expected");
+    QTest::addColumn<int>("components");
+    // The colors of the test: 0 gray 0.3, 1 RGB (0.9, 0.5, 0.1), 2 CMYK (0.1, 0.2, 0.3, 0.4), 3 Separation Orange, 4 Separation without its ink,
+    // 5 /All, 6 /None, 7 Indexed over DeviceN [Black Orange], 8 DeviceN of 6 inks
+    const auto add = [](const char* name, Model group, int color, const QList<double>& expected, int components) { QTest::newRow(name) << int(group) << color << expected << components; };
+    add("gray in gray", Model::Gray, 0, { 0.7 }, 0x01);
+    add("gray in RGB", Model::RGB, 0, { 0.7, 0.7, 0.7 }, 0x07);
+    add("gray in CMYK", Model::CMYK, 0, { 0, 0, 0, 0.7 }, 0x0F);
+    // 10.4.2.2: 0.3 R + 0.59 G + 0.11 B = 0.27 + 0.295 + 0.011
+    add("RGB in gray", Model::Gray, 1, { 1 - 0.576 }, 0x01);
+    add("RGB in RGB", Model::RGB, 1, { 0.1, 0.5, 0.9 }, 0x07);
+    add("RGB in CMYK", Model::CMYK, 1, { 0, 0.4, 0.8, 0.1 }, 0x0F);
+    // 10.4.2.3: 1 - min(1, 0.3 C + 0.59 M + 0.11 Y + K) = 1 - (0.03 + 0.118 + 0.033 + 0.4)
+    add("CMYK in gray", Model::Gray, 2, { 0.581 }, 0x01);
+    // 10.4.2.5: the tints are min(1, C + K)
+    add("CMYK in RGB", Model::RGB, 2, { 0.5, 0.6, 0.7 }, 0x07);
+    add("CMYK in CMYK", Model::CMYK, 2, { 0.1, 0.2, 0.3, 0.4 }, 0x0F);
+    add("ink in RGB", Model::RGB, 3, { 0, 0, 0, 0, 0.25 }, 0x10);
+    add("ink in CMYK", Model::CMYK, 3, { 0, 0, 0, 0, 0.25 }, 0x10);
+    add("missing ink in RGB", Model::RGB, 4, { 0.5, 0.6, 0.7 }, 0x07);
+    add("missing ink in CMYK", Model::CMYK, 4, { 0.1, 0.2, 0.3, 0.4 }, 0x0F);
+    add("All in gray", Model::Gray, 5, { 0.25, 0, 0, 0, 0.25, 0.25 }, 0x31);
+    add("All in RGB", Model::RGB, 5, { 0.25, 0.25, 0.25, 0, 0.25, 0.25 }, 0x37);
+    add("All in CMYK", Model::CMYK, 5, { 0.25, 0.25, 0.25, 0.25, 0.25, 0.25 }, 0x3F);
+    add("None", Model::CMYK, 6, { }, 0);
+    add("Indexed in CMYK", Model::CMYK, 7, { 0, 0, 0, 0.8, 0.4 }, 0x18);
+    // Black is not a colorant of RGB: through the alternate space
+    add("Indexed in RGB", Model::RGB, 7, { 0.5, 0.6, 0.7 }, 0x07);
+    add("DeviceN in CMYK", Model::CMYK, 8, { 0.4, 0.3, 0.2, 0.1, 0.5, 0.6 }, 0x3F);
+    add("DeviceN in gray", Model::Gray, 8, { 0.581 }, 0x01);
+}
+
+/// The colors of RasterColorTest::tints
+class RasterColorTestColors
+{
+public:
+    RasterColorTestColors() = delete;
+
+    struct Color
+    {
+        pdf::PDFColorSpacePointer space;
+        std::vector<float> values;
+    };
+
+    static std::vector<Color> getColors()
+    {
+        const RasterColorSpace cmyk = RasterColorSpace::cmyk();
+        const RasterColorValues alternate = { 0.1, 0.2, 0.3, 0.4 };
+        const std::vector<RasterSourceColor> colors = { RasterSourceColor::gray(0.3), RasterSourceColor::rgb(0.9, 0.5, 0.1), RasterSourceColor::cmyk(0.1, 0.2, 0.3, 0.4),
+                                                        RasterSourceColor::separation("Orange", 0.25, cmyk, alternate), RasterSourceColor::separation("Missing", 0.25, cmyk, alternate),
+                                                        RasterSourceColor::separation("All", 0.25, cmyk, alternate), RasterSourceColor::separation("None", 0.25, cmyk, alternate) };
+        std::vector<Color> result;
+        for (const RasterSourceColor& color : colors)
+        {
+            const pdf::PDFRasterColor values = RasterTestTree::createColor(color);
+            Color item{ RasterTestTree::createSpace(color), { } };
+            for (size_t i = 0; i < values.size(); ++i)
+            {
+                item.values.push_back(values[i]);
+            }
+            result.push_back(std::move(item));
+        }
+
+        // The color 1 of the table: Black 204 / 255, Orange 102 / 255
+        const pdf::PDFColorSpacePointer base = RasterTestTree::createSpace(RasterSourceColor::deviceN({ { "Black", 0.0 }, { "Orange", 0.0 } }, cmyk, alternate));
+        result.push_back(Color{ pdf::PDFColorSpacePointer(new pdf::PDFIndexedColorSpace(base, QByteArray::fromHex("0102CC66"), 1)), { 1.0f } });
+        const RasterSourceColor inks = RasterSourceColor::deviceN({ { "Black", 0.1 }, { "Lime", 0.6 }, { "Magenta", 0.3 }, { "Cyan", 0.4 }, { "Orange", 0.5 }, { "Yellow", 0.2 } }, cmyk, alternate);
+        result.push_back(Color{ RasterTestTree::createSpace(inks), { 0.1f, 0.6f, 0.3f, 0.4f, 0.5f, 0.2f } });
+        return result;
+    }
+};
+
+void RasterColorTest::tints()
+{
+    QFETCH(int, group);
+    QFETCH(int, color);
+    QFETCH(QList<double>, expected);
+    QFETCH(int, components);
+
+    const RasterColorTestColors::Color source = RasterColorTestColors::getColors()[size_t(color)];
+    const Conversion conversion(source.space, createGroup(Model(group), { "Orange", "Lime" }), getMode());
+    QCOMPARE(int(conversion.getComponents()), components);
+    QCOMPARE(conversion.isPainted(), components != 0);
+    QCOMPARE(conversion.getSourceCount(), int(source.values.size()));
+    const Conversion::Tints result = conversion.getTints(source.values.data());
+    for (size_t i = 0; i < result.size(); ++i)
+    {
+        const double value = i < size_t(expected.size()) ? expected[qsizetype(i)] : 0.0;
+        QVERIFY2(std::abs(double(result[i]) - value) < 1.0e-6, qPrintable(QString("%1: %2, expected %3").arg(i).arg(double(result[i])).arg(value)));
+    }
+}
+
+void RasterColorTest::convertedRows()
+{
+    // The rows have the same bits as the single colors; only the painted planes are written, also with values out of the range and not numbers
+    std::mt19937 generator(7);
+    const float infinity = std::numeric_limits<float>::infinity();
+    const std::vector<RasterColorTestColors::Color> colors = RasterColorTestColors::getColors();
+    for (const Model model : { Model::Gray, Model::RGB, Model::CMYK })
+    {
+        for (size_t index = 0; index < colors.size(); ++index)
+        {
+            const Conversion conversion(colors[index].space, createGroup(model, { "Orange", "Lime" }), getMode());
+            const int count = 48;
+            const int sourceCount = conversion.getSourceCount();
+            pdf::PDFGraphicsKernelMemory memory;
+            const quint64 planeSize = quint64(count) * sizeof(float);
+            memory.allocate(quint64(sourceCount) * planeSize + 6 * planeSize + 7 * 64 + quint64(conversion.getMemorySize(count)));
+            float* source = memory.takeFloats(quint64(count * sourceCount));
+            for (int i = 0; i < count * sourceCount; ++i)
+            {
+                // Some colors are repeated
+                source[i] = i % 5 == 0 && i >= sourceCount ? source[i - sourceCount] : float(generator() % 1201) / 1000.0f - 0.1f;
+            }
+            const std::array<float, 3> wrong = { infinity, -infinity, std::numeric_limits<float>::quiet_NaN() };
+            const bool isIndexed = index == 7;
+            for (size_t i = 0; i < wrong.size() && !isIndexed && index != 1 && index != 2; ++i)
+            {
+                source[i * size_t(sourceCount)] = wrong[i];
+            }
+
+            std::array<float*, pdf::PDFRasterComponents::MAXIMUM> planes = { };
+            for (int i = 0; i < 6; ++i)
+            {
+                planes[size_t(i)] = memory.takeFloats(count);
+                std::fill_n(planes[size_t(i)], count, -7.0f);
+            }
+            float* const missing = planes[4];
+            planes[4] = model == Model::RGB ? nullptr : missing;
+            const quint64 mark = memory.getMark();
+            conversion.convert(source, planes.data(), count, memory);
+            QCOMPARE(memory.getMark(), mark);
+            for (int x = 0; x < count; ++x)
+            {
+                const bool isFinite = std::all_of(source + x * sourceCount, source + (x + 1) * sourceCount, [](float value) { return std::isfinite(value); });
+                const Conversion::Tints expected = conversion.getTints(source + x * sourceCount);
+                for (int i = 0; i < 6; ++i)
+                {
+                    const bool isPainted = conversion.getComponents() & pdf::PDFRasterComponents::getMask(i);
+                    const float value = planes[size_t(i)] ? planes[size_t(i)][x] : -7.0f;
+                    if (!planes[size_t(i)])
+                    {
+                        QCOMPARE(missing[x], -7.0f);
+                    }
+                    else if (!isPainted)
+                    {
+                        QCOMPARE(value, -7.0f);
+                    }
+                    else if (isFinite)
+                    {
+                        QVERIFY2(value == expected[size_t(i)], qPrintable(QString("Group %1, color %2, pixel %3, plane %4: %5, %6").arg(int(model)).arg(index).arg(x).arg(i).arg(double(value)).arg(double(expected[size_t(i)]))));
+                    }
+                    QVERIFY(!isPainted || !planes[size_t(i)] || (value >= 0.0f && value <= 1.0f));
+                }
+            }
+        }
+    }
+}
+
+void RasterColorTest::convertedRowsOfManyColors()
+{
+    // More different colors than a block and than the table of the colors have, each has its own result
+    const int count = 128 * 128;
+    const Conversion conversion(RasterTestTree::createSpace(Model::RGB), createGroup(Model::CMYK, { }), getMode());
+    pdf::PDFGraphicsKernelMemory memory;
+    memory.allocate(quint64(7 * count) * sizeof(float) + quint64(conversion.getMemorySize(count)));
+    float* source = memory.takeFloats(3 * count);
+    std::array<float*, pdf::PDFRasterComponents::MAXIMUM> planes = { };
+    for (int i = 0; i < 4; ++i)
+    {
+        planes[size_t(i)] = memory.takeFloats(count);
+    }
+    for (int i = 0; i < count; ++i)
+    {
+        source[3 * i] = float(i % 128) / 127.0f;
+        source[3 * i + 1] = float(i / 128) / 127.0f;
+        source[3 * i + 2] = 0.0f;
+    }
+    conversion.convert(source, planes.data(), count, memory);
+    for (int i = 0; i < count; ++i)
+    {
+        // K = 1 - max(R, G, B), C = 1 - R - K, ...
+        const double r = double(source[3 * i]);
+        const double g = double(source[3 * i + 1]);
+        const double white = std::max(r, g);
+        const std::array<double, 4> expected = { white - r, white - g, white, 1.0 - white };
+        for (size_t j = 0; j < expected.size(); ++j)
+        {
+            QVERIFY(std::abs(double(planes[j][i]) - expected[j]) < 1.0e-6);
+        }
+    }
+}
+
+void RasterColorTest::zeroComponents()
+{
+    // OPM 1 is only for a color given directly in DeviceCMYK in a group with four process components
+    const std::array<float, 4> color = { 0.0f, 0.5f, -0.5f, 0.0f };
+    const pdf::PDFColorSpacePointer cmyk = RasterTestTree::createSpace(Model::CMYK);
+    QCOMPARE(Conversion(cmyk, createGroup(Model::CMYK, { "Orange" }), getMode()).getZeroComponents(color.data()), Mask(0x0D));
+    QCOMPARE(Conversion(cmyk, createGroup(Model::RGB, { "Orange" }), getMode()).getZeroComponents(color.data()), Mask(0));
+    const std::array<float, 1> index = { 0.0f };
+    QCOMPARE(Conversion(createIndexed(cmyk, QByteArray(4, char(0)), 0), createGroup(Model::CMYK, { }), getMode()).getZeroComponents(index.data()), Mask(0));
+    const RasterSourceColor separation = RasterSourceColor::separation("Missing", 0.0, RasterColorSpace::cmyk(), { 0, 0, 0, 0 });
+    QCOMPARE(Conversion(RasterTestTree::createSpace(separation), createGroup(Model::CMYK, { }), getMode()).getZeroComponents(index.data()), Mask(0));
+}
+
+void RasterColorTest::effectiveSpaces()
+{
+    // 11.7.2: a device space means the CIE-based space of the nearest group around with the same number of components
+    const auto createCalRgb = [](const QByteArray& gamma)
+    {
+        const pdf::PDFDocument document;
+        pdf::PDFParser parser("[/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [" + gamma + "] >>]", nullptr, pdf::PDFParser::None);
+        return pdf::PDFAbstractColorSpace::createColorSpace(nullptr, &document, nullptr, parser.getObject());
+    };
+    const pdf::PDFColorSpacePointer outer = createCalRgb("1 1 1");
+    const pdf::PDFColorSpacePointer inner = createCalRgb("2 2 2");
+    const pdf::PDFColorSpacePointer rgb = RasterTestTree::createSpace(Model::RGB);
+    const pdf::PDFColorSpacePointer cmyk = RasterTestTree::createSpace(Model::CMYK);
+    const pdf::PDFColorSpacePointer gray = RasterTestTree::createSpace(Model::Gray);
+    QCOMPARE(createGroup({ outer, inner, cmyk }, { })->getEffectiveSpace(rgb), inner);
+    QCOMPARE(createGroup({ outer, rgb }, { })->getEffectiveSpace(rgb), outer);
+    QCOMPARE(createGroup({ outer, inner }, { })->getEffectiveSpace(cmyk), cmyk);
+    QCOMPARE(createGroup({ outer, inner }, { })->getEffectiveSpace(gray), gray);
+    QCOMPARE(createGroup({ inner }, { })->getEffectiveSpace(outer), outer);
+    QCOMPARE(createGroup({ rgb, cmyk }, { })->getEffectiveSpace(rgb), rgb);
+
+    // The color is then the color of the group as it is, and so is an alternate color in DeviceRGB
+    const std::array<float, 3> color = { 0.9f, 0.5f, 0.1f };
+    const Conversion direct(rgb, createGroup({ inner }, { }), getMode());
+    QCOMPARE(direct.getTints(color.data())[0], 1.0f - 0.9f);
+    QCOMPARE(direct.getTints(color.data())[2], 1.0f - 0.1f);
+    const RasterSourceColor separation = RasterSourceColor::separation("Missing", 1.0, RasterColorSpace::rgb(), { 0.75, 0.5, 0.25 });
+    QCOMPARE(Conversion(RasterTestTree::createSpace(separation), createGroup({ inner }, { }), getMode()).getTints(color.data())[1], 0.5f);
+}
+
+void RasterColorTest::deviceSpaceOfGroup()
+{
+    // The space of a group is a device space too: /DeviceCMYK in a page with a CMYK profile is this profile, so nothing is converted. A group
+    // with a space that is not allowed for blending, or a non-isolated one with a space, has the space of its parent.
+    const auto drawGroup = [](const QByteArray& space, bool isIsolated)
+    {
+        RasterTestPage page;
+        page.setGroup("/CS " + page.createIccBased(RasterTestProfiles::createCmyk(), 4));
+        page.add(page.addGroup("0.2 0.4 0.6 0.1 k 50 50 100 100 re f", isIsolated, false, space) + " Do");
+        RasterTestDrawOptions options;
+        options.colorManagement = RasterTestDrawOptions::ColorManagement::LittleCms;
+        return draw(page, options);
+    };
+    const Values color = { 0.2, 0.4, 0.6, 0.1, 1.0 };
+    QCOMPARE(compare(drawGroup("/DeviceCMYK", true), 100, 100, color), QString());
+    QCOMPARE(compare(drawGroup("/DeviceRGB", false), 100, 100, color), QString());
+    for (const QByteArray& space : { "[/Separation /Orange /DeviceGray " + RasterTestPage::createExponentialFunction({ 1 }, { 0 }) + "]", QByteArray("[/Lab << /WhitePoint [0.9505 1 1.089] >>]"), QByteArray("/Pattern") })
+    {
+        // With an error, but the group is painted
+        RasterTestImage image = drawGroup(space, true);
+        QCOMPARE(image.errors.size(), 1);
+        image.errors.clear();
+        QCOMPARE(compare(image, 100, 100, color), QString());
+    }
+    QVERIFY(!compare(drawGroup("/DeviceRGB", true), 100, 100, color).isEmpty());
+}
+
+/// A profile of an RGB space, whose black is a dark gray of the lightness 20
+class RasterColorTestProfile
+{
+public:
+    RasterColorTestProfile() = delete;
+
+    static cmsInt32Number sample(const cmsUInt16Number in[], cmsUInt16Number out[], void*)
+    {
+        const cmsCIELab lab = { 20.0 + 80.0 * (double(in[0]) + in[1] + in[2]) / (3.0 * 65535.0), 0.0, 0.0 };
+        cmsFloat2LabEncodedV2(out, &lab);
+        return TRUE;
+    }
+
+    static QByteArray create()
+    {
+        cmsHPROFILE profile = cmsCreateProfilePlaceholder(nullptr);
+        cmsSetProfileVersion(profile, 2.1);
+        cmsSetDeviceClass(profile, cmsSigInputClass);
+        cmsSetColorSpace(profile, cmsSigRgbData);
+        cmsSetPCS(profile, cmsSigLabData);
+        cmsWriteTag(profile, cmsSigMediaWhitePointTag, cmsD50_XYZ());
+        cmsPipeline* pipeline = cmsPipelineAlloc(nullptr, 3, 3);
+        cmsStage* table = cmsStageAllocCLut16bit(nullptr, 9, 3, 3, nullptr);
+        cmsStageSampleCLut16bit(table, sample, nullptr, 0);
+        cmsPipelineInsertStage(pipeline, cmsAT_END, table);
+        for (const cmsTagSignature tag : { cmsSigAToB0Tag, cmsSigAToB1Tag, cmsSigAToB2Tag })
+        {
+            // The black point is searched only by a table of the intent
+            cmsWriteTag(profile, tag, pipeline);
+        }
+        cmsPipelineFree(pipeline);
+        cmsUInt32Number size = 0;
+        cmsSaveProfileToMem(profile, nullptr, &size);
+        QByteArray data(qsizetype(size), char(0));
+        cmsSaveProfileToMem(profile, data.data(), &size);
+        cmsCloseProfile(profile);
+        return data;
+    }
+};
+
+void RasterColorTest::blackPointCompensation_data()
+{
+    QTest::addColumn<QByteArray>("object");
+    QTest::newRow("path") << QByteArray("SPACE cs 0 0 0 scn RECT f");
+    QTest::newRow("stroke") << QByteArray("SPACE CS 0 0 0 SCN q RECT W n 400 w 0 0 m 200 200 l S Q");
+    QTest::newRow("shading") << QByteArray("q RECT W n SHADING sh Q");
+    QTest::newRow("image") << QByteArray("q RECT W n 200 0 0 200 0 0 cm IMAGE Do Q");
+    // The compensation of the moment of the Do is for the conversion of the group, that of its content is another one (11.6.6)
+    QTest::newRow("group") << QByteArray("q RECT W n GROUP Do Q");
+}
+
+void RasterColorTest::blackPointCompensation()
+{
+    // 8.6.5.9: ON maps the black of the source to the black of the target, OFF keeps the color: L* = 20 is Y = ((20 + 16) / 116)^3 = 0.02989, and
+    // the gray of sRGB is 1.055 * Y^(1 / 2.4) - 0.055 = 0.1897. Each object has its own parameter.
+    QFETCH(QByteArray, object);
+
+    RasterTestPage page;
+    const QByteArray space = page.createIccBased(RasterColorTestProfile::create(), 3);
+    const QByteArray name = page.addColorSpace(space);
+    const QByteArray on = page.addState("/UseBlackPtComp /ON") + " gs ";
+    const QByteArray off = page.addState("/UseBlackPtComp /OFF") + " gs ";
+    if (object.contains("SHADING"))
+    {
+        object.replace("SHADING", page.addShading("/ShadingType 2 /ColorSpace " + space + " /Coords [0 0 200 0] /Function " + RasterTestPage::createExponentialFunction({ 0, 0, 0 }, { 0, 0, 0 })));
+    }
+    if (object.contains("IMAGE"))
+    {
+        object.replace("IMAGE", page.addImage(RasterTestImageData{ 1, 1, 8, space, { 0, 0, 0 }, QByteArray() }));
+    }
+    QByteArray group;
+    const auto getObject = [&](const QByteArray& state, const QByteArray& otherState, const QByteArray& rect)
+    {
+        QByteArray content = object;
+        content.replace("SPACE", name);
+        content.replace("RECT", rect + " re");
+        if (content.contains("GROUP"))
+        {
+            content.replace("GROUP", page.addGroup(otherState + name + " cs 0 0 0 scn 0 0 200 200 re f", true, false, space));
+        }
+        return state + content + " ";
+    };
+    page.setGroup("/CS /DeviceRGB");
+    page.add("/RelativeColorimetric ri " + getObject(on, off, "0 0 100 200"));
+    page.add(getObject(off, on, "100 0 100 200"));
+    RasterTestDrawOptions options;
+    options.colorManagement = RasterTestDrawOptions::ColorManagement::LittleCms;
+    const RasterTestImage image = draw(page, options);
+    const double gray = 1.055 * std::pow(std::pow(36.0 / 116.0, 3.0), 1.0 / 2.4) - 0.055;
+    QCOMPARE(compare(image, 50, 100, { 0, 0, 0, 1 }, 0.004), QString());
+    QCOMPARE(compare(image, 150, 100, { gray, gray, gray, 1 }, 0.004), QString());
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+//  Kinds of the content
+// ---------------------------------------------------------------------------------------------------------------------
+
+void RasterColorTest::kindsOfSpaces()
+{
+    using Space = pdf::PDFColorSpacePointer;
+    const auto check = [](const Space& space, Filter::Colors expected)
+    {
+        return Filter::getColor(space.data()) == expected && (space->getColorSpace() == pdf::PDFAbstractColorSpace::ColorSpace::Pattern || Filter::getColor(createIndexed(space, QByteArray(32, char(0)), 0).data()) == expected);
+    };
+    QVERIFY(check(RasterTestTree::createSpace(Model::Gray), Filter::DeviceGray));
+    QVERIFY(check(RasterTestTree::createSpace(Model::RGB), Filter::DeviceRGB));
+    QVERIFY(check(RasterTestTree::createSpace(Model::CMYK), Filter::DeviceCMYK));
+    QVERIFY(check(RasterTestTree::createSpace(RasterSourceColor::separation("Orange", 0, RasterColorSpace::gray(), { 0 })), Filter::Spot));
+    QVERIFY(check(RasterTestTree::createSpace(RasterSourceColor::deviceN({ { "Orange", 0 }, { "Lime", 0 } }, RasterColorSpace::gray(), { 0 })), Filter::Spot));
+
+    RasterTestPage page;
+    const QByteArray icc = page.createIccBased(RasterTestProfiles::createRgb(1.0), 3);
+    const pdf::PDFDocument document = page.build();
+    const auto parse = [&document](const QByteArray& text)
+    {
+        pdf::PDFParser parser(text, nullptr, pdf::PDFParser::None);
+        return pdf::PDFAbstractColorSpace::createColorSpace(nullptr, &document, nullptr, parser.getObject());
+    };
+    QVERIFY(check(parse(icc), Filter::ICCBased));
+    QVERIFY(check(parse("[/CalGray << /WhitePoint [0.9505 1 1.089] >>]"), Filter::Calibrated));
+    QVERIFY(check(parse("[/CalRGB << /WhitePoint [0.9505 1 1.089] >>]"), Filter::Calibrated));
+    QVERIFY(check(parse("[/Lab << /WhitePoint [0.9505 1 1.089] >>]"), Filter::Calibrated));
+    QVERIFY(check(parse("/Pattern"), Filter::Colors()));
+    QCOMPARE(Filter::getColor(nullptr), Filter::Colors());
+}
+
+void RasterColorTest::contentFilter_data()
+{
+    QTest::addColumn<int>("contents");
+    QTest::addColumn<int>("colors");
+    QTest::addColumn<QByteArray>("visible");
+    // The objects of the page: v vector in DeviceGray, t text in DeviceRGB, i image in DeviceCMYK, s stencil in a calibrated space, h sh in an
+    // ICCBased space, p path with a shading pattern in an Indexed space over DeviceRGB is not possible, so in a Separation, b B in DeviceGray
+    // and DeviceRGB
+    const auto add = [](const char* name, int contents, int colors, const QByteArray& visible) { QTest::newRow(name) << contents << colors << visible; };
+    add("everything", 0, 0, "vtishpfb");
+    add("without images", Filter::Images, 0, "vthpfb");
+    add("without text", Filter::Text, 0, "vishpfb");
+    add("without vectors", Filter::Vectors, 0, "tishp");
+    add("without shadings", Filter::Shadings, 0, "vtisfb");
+    add("without patterns", Filter::Patterns, 0, "vtishpfb");
+    add("only text", 0x1F & ~Filter::Text, 0, "t");
+    add("without gray", 0, Filter::DeviceGray, "tishpb");
+    add("without RGB", 0, Filter::DeviceRGB, "vishpf");
+    add("without CMYK", 0, Filter::DeviceCMYK, "vtshpfb");
+    add("without calibrated", 0, Filter::Calibrated, "vtihpfb");
+    add("without ICC", 0, Filter::ICCBased, "vtispfb");
+    add("without spots", 0, Filter::Spot, "vtishfb");
+    add("without gray and RGB", 0, Filter::DeviceGray | Filter::DeviceRGB, "ishp");
+    add("both choices", Filter::Images, Filter::ICCBased, "vtpfb");
+}
+
+void RasterColorTest::contentFilter()
+{
+    QFETCH(int, contents);
+    QFETCH(int, colors);
+    QFETCH(QByteArray, visible);
+
+    RasterTestPage page;
+    const QByteArray cal = page.addColorSpace("[/CalRGB << /WhitePoint [0.9505 1 1.089] >>]");
+    const QByteArray separation = RasterTestPage::createSeparation("Orange", "/DeviceCMYK", { 0, 0, 0, 0 }, { 0, 0.5, 1, 0 });
+    const QByteArray image = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceCMYK", { 0, 0, 0, 255 }, QByteArray() });
+    const QByteArray stencil = page.addImage(RasterTestImageData{ 1, 1, 1, QByteArray(), { 0 }, "/ImageMask true" });
+    const QByteArray shading = page.addShading("/ShadingType 2 /ColorSpace " + page.createIccBased(RasterTestProfiles::createRgb(1.0), 3) + " /Coords [0 0 200 0] /Extend [true true] /Function " + RasterTestPage::createExponentialFunction({ 0, 0, 0 }, { 0, 0, 0 }));
+    const QByteArray pattern = page.addShadingPattern("/ShadingType 2 /ColorSpace " + separation + " /Coords [0 0 200 0] /Function " + RasterTestPage::createExponentialFunction({ 1 }, { 1 }));
+    // Squares of 20 x 20 at the row y = 100; the last one (f, b) is filled in gray with a stroke in RGB around it
+    page.add("0 g 0 90 20 20 re f ");
+    page.add("0 0 0 rg BT " + page.addOutlineFont() + " 20 Tf 25 90 Td (A) Tj ET ");
+    page.add("q 20 0 0 20 50 90 cm " + image + " Do Q ");
+    page.add(cal + " cs 0 0 0 scn q 20 0 0 20 75 90 cm " + stencil + " Do Q ");
+    page.add("q 100 90 20 20 re W n " + shading + " sh Q ");
+    page.add("/Pattern cs " + pattern + " scn 125 90 20 20 re f ");
+    page.add("0 g 0 0 0 RG 6 w 160 80 40 40 re B ");
+    const std::array<std::pair<char, int>, 8> places = { { { 'v', 10 }, { 't', 35 }, { 'i', 60 }, { 's', 85 }, { 'h', 110 }, { 'p', 135 }, { 'f', 180 }, { 'b', 158 } } };
+
+    RasterTestDrawOptions options;
+    Filter filter;
+    filter.hiddenContents = Filter::Contents(contents);
+    filter.hiddenColors = Filter::Colors(colors);
+    const RasterTestTileDrawer drawer(RasterTestImage::Kind::PageGroup, Settings::AllShortcuts, pdf::RenderingIntent::RelativeColorimetric, filter);
+    const RasterTestImage result = drawer.draw(page.build(), 0, options);
+    QVERIFY2(result.isValid() && result.errors.empty(), qPrintable(result.errors.join("; ")));
+    QByteArray found;
+    for (const auto& [name, x] : places)
+    {
+        found += result.getValue(x, 100, result.channels.size() - 1) > 0.5f ? QByteArray(1, name) : QByteArray();
+    }
+    QCOMPARE(found, visible);
+}
+
+void RasterColorTest::filterOfSoftMask()
+{
+    // The mask of a visible object is not changed by the filter
+    RasterTestTree tree;
+    tree.children = { Node::fill(QRectF(0, 0, 8, 6), RasterSourceColor::gray(0.0)).withMask() };
+    RasterColorTestFactory factory;
+    factory.maskFilter.hiddenColors = Filter::Spot;
+    Settings settings = tree.createSettings();
+    settings.sourceFactory = &factory;
+    settings.filter.hiddenContents = Filter::Text;
+    settings.filter.hiddenColors = Filter::DeviceRGB;
+    const pdf::PDFRasterDrawList drawList(tree.createScene(), settings);
+    QCOMPARE(drawList.getMissingFeatures(), pdf::PDFRasterDrawList::Features(pdf::PDFRasterDrawList::FeatureSoftMask));
+    QCOMPARE(factory.maskFilter.hiddenContents, Filter::Contents());
+    QCOMPARE(factory.maskFilter.hiddenColors, Filter::Colors());
+}
+
+QTEST_MAIN(RasterColorTest)
+
+#include "tst_rastercolortest.moc"
