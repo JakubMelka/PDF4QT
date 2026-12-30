@@ -84,6 +84,12 @@ c62a92afc298 1.0f -> 1.1f: the packing of the pixels limits the values to 1
 abe3fe25c265 * -> /: the alignment of the memory leaves enough room, nothing is taken after it
 
 # pdfpagecontentprocessor.cpp
+d462febdf6c1 colorSpace -> !(colorSpace): the cache only saves the work
+4cd69c0c5984 colorSpace -> false: the cache only saves the work
+d337ddd95e74 0 -> 1: a limit of the depth, one name less
+4e61ee9c5a77 < -> <=: a limit of the depth, one name more
+69fab8922419 !family.isName() -> false: what is no name is found by the next condition
+fde9c4c33a1c !m_colorSpaceDictionary->hasKey(name) -> false: a missing name gives null, which is no color space too
 4bf483214a82 it != colorSpaces.end() -> false: the cache only saves the work
 526c6671138d return it->second -> (nothing): the cache only saves the work
 1f9f5844405e colorSpace -> true: createColorSpace returns a space or throws

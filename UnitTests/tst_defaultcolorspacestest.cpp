@@ -55,7 +55,9 @@ private slots:
     void repeatedContents();
     void namesInResources_data();
     void namesInResources();
-    void namesInCycle();
+    void invalidNamesInResources_data();
+    void invalidNamesInResources();
+    void reservedNamesInResources();
     void invalidDefaultColorSpaces_data();
     void invalidDefaultColorSpaces();
 
@@ -617,27 +619,65 @@ void DefaultColorSpacesTest::namesInResources()
     }
 }
 
-void DefaultColorSpacesTest::namesInCycle()
+void DefaultColorSpacesTest::invalidNamesInResources_data()
 {
-    // The names stand for each other, so none of them is a color space: the operator is an error and the color before it stays. The third name
-    // leads into the cycle, the pattern has the cycle under it.
+    QTest::addColumn<QByteArray>("object");
+    QTest::newRow("no color spaces") << QByteArray();
+    QTest::newRow("no such name") << QByteArray("/Missing");
+    QTest::newRow("cycle") << QByteArray("/Other");
+    QTest::newRow("cycle of arrays") << QByteArray("[/Other]");
+    QTest::newRow("cycle under a pattern") << QByteArray("[/Pattern /Other]");
+    QTest::newRow("empty array") << QByteArray("[]");
+    QTest::newRow("array with a number") << QByteArray("[5]");
+    QTest::newRow("array with numbers") << QByteArray("[5 /DeviceGray]");
+    QTest::newRow("unknown family") << QByteArray("[/Strange /DeviceGray]");
+    QTest::newRow("string") << QByteArray("(DeviceGray)");
+    QTest::newRow("string with a name of the resources") << QByteArray("(Gray)");
+    QTest::newRow("array with a string") << QByteArray("[(DeviceGray)]");
+    QTest::newRow("pattern as a string") << QByteArray("[(Pattern) /DeviceGray]");
+    QTest::newRow("number") << QByteArray("5");
+}
+
+void DefaultColorSpacesTest::invalidNamesInResources()
+{
+    // What is no color space is an error, the color before it stays
+    QFETCH(QByteArray, object);
     RasterTestPage page;
-    page.setResource("ColorSpace", "A", "/B");
-    page.setResource("ColorSpace", "B", "[/A]");
-    page.setResource("ColorSpace", "C", "[/B]");
-    page.setResource("ColorSpace", "D", "[/Pattern /A]");
-    page.add("1 0 0 rg /A cs 0 0 9 9 re f /C cs 0 0 9 9 re f /D cs 0 0 9 9 re f");
+    if (!object.isEmpty())
+    {
+        page.setResource("ColorSpace", "Name", object);
+        page.setResource("ColorSpace", "Gray", "/DeviceGray");
+        page.setResource("ColorSpace", "Other", "[/Name]");
+    }
+    page.add("1 0 0 rg /Name cs 0 0 9 9 re f");
     const PDFDocument document = page.build();
     PDFFontCache fontCache(256, 256);
     PDFCMSGeneric cms;
     ColorSpaceProcessor processor(document.getCatalog()->getPage(0), &document, &fontCache, nullptr, &cms, nullptr, QTransform(), PDFMeshQualitySettings());
-    QCOMPARE(processor.processContents().size(), 3);
-    QCOMPARE(processor.colorSpaces.size(), size_t(3));
-    for (size_t i = 0; i < processor.colorSpaces.size(); ++i)
-    {
-        QVERIFY(processor.colorSpaces[i]->getColorSpace() == PDFAbstractColorSpace::ColorSpace::DeviceRGB);
-        QCOMPARE(processor.colors[i][0], 1.0f);
-    }
+    QCOMPARE(processor.processContents().size(), 1);
+    QCOMPARE(processor.colorSpaces.size(), size_t(1));
+    QVERIFY(processor.colorSpaces.front()->getColorSpace() == PDFAbstractColorSpace::ColorSpace::DeviceRGB);
+    QCOMPARE(processor.colors.front()[0], 1.0f);
+}
+
+void DefaultColorSpacesTest::reservedNamesInResources()
+{
+    // 8.6.8, Table 73: the names of the device color spaces and of Pattern mean always these spaces, whatever the resources have under them
+    RasterTestPage page;
+    page.setResource("ColorSpace", "DeviceGray", "/DeviceRGB");
+    page.setResource("ColorSpace", "DeviceCMYK", "/DeviceRGB");
+    page.setResource("ColorSpace", "Pattern", "/DeviceRGB");
+    page.add("/DeviceGray cs 0 0 9 9 re f /DeviceCMYK cs 0 0 9 9 re f /Pattern cs 0 0 9 9 re f");
+    const PDFDocument document = page.build();
+    PDFFontCache fontCache(256, 256);
+    PDFCMSGeneric cms;
+    ColorSpaceProcessor processor(document.getCatalog()->getPage(0), &document, &fontCache, nullptr, &cms, nullptr, QTransform(), PDFMeshQualitySettings());
+
+    // The last fill has no pattern, so it is an error and nothing is painted
+    QCOMPARE(processor.processContents().size(), 1);
+    QCOMPARE(processor.colorSpaces.size(), size_t(2));
+    QVERIFY(processor.colorSpaces[0]->getColorSpace() == PDFAbstractColorSpace::ColorSpace::DeviceGray);
+    QVERIFY(processor.colorSpaces[1]->getColorSpace() == PDFAbstractColorSpace::ColorSpace::DeviceCMYK);
 }
 
 void DefaultColorSpacesTest::invalidDefaultColorSpaces_data()
