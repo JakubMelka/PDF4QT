@@ -75,6 +75,7 @@ private slots:
     void tints();
     void convertedRows();
     void convertedRowsOfManyColors();
+    void convertedRowsInUsedMemory();
     void convertedGroup_data();
     void convertedGroup();
     void groupsWithoutProfiles();
@@ -881,6 +882,40 @@ void RasterColorTest::convertedRowsOfManyColors()
     }
 }
 
+void RasterColorTest::convertedRowsInUsedMemory()
+{
+    // The memory of a tile is used again and again: what the conversion before has left there must not be taken for a color of this one
+    const Conversion conversion(RasterTestTree::createSpace(Model::RGB), createGroup(Model::CMYK, { }), getMode());
+    pdf::PDFGraphicsKernelMemory memory;
+    memory.allocate(7 * 64 * 4 + quint64(conversion.getMemorySize(64)));
+    float* source = memory.takeFloats(3 * 64);
+    std::array<float*, pdf::PDFRasterComponents::MAXIMUM> planes = { };
+    for (int i = 0; i < 4; ++i)
+    {
+        planes[size_t(i)] = memory.takeFloats(64);
+    }
+    for (int run = 0; run < 3; ++run)
+    {
+        // 64 colors; then only the last ones of them; then all in the other order
+        for (int i = 0; i < 64; ++i)
+        {
+            const int index = run == 0 ? i : run == 1 ? 60 + i % 4 : 63 - i;
+            source[3 * i] = float(index) / 64.0f;
+            source[3 * i + 1] = 0.5f;
+            source[3 * i + 2] = 1.0f;
+        }
+        conversion.convert(source, planes.data(), 64, memory);
+        for (int i = 0; i < 64; ++i)
+        {
+            const Conversion::Tints expected = conversion.getTints(source + 3 * i);
+            for (size_t j = 0; j < 4; ++j)
+            {
+                QVERIFY2(planes[j][i] == expected[j], qPrintable(QString("Run %1, pixel %2, plane %3").arg(run).arg(i).arg(j)));
+            }
+        }
+    }
+}
+
 void RasterColorTest::convertedGroup_data()
 {
     QTest::addColumn<int>("source");
@@ -1312,7 +1347,9 @@ void RasterColorTest::nearestValidColors_data()
     QTest::newRow("gray under 0") << QByteArray("/DeviceGray") << QList<float>{ -0.25f } << QList<float>{ 0.0f };
     QTest::newRow("Lab") << QByteArray("[/Lab << /WhitePoint [0.9505 1 1.089] /Range [-20 30 -40 50] >>]") << QList<float>{ 60.0f, 90.0f, -90.0f } << QList<float>{ 60.0f, 30.0f, -40.0f };
     QTest::newRow("Lab, lightness") << QByteArray("[/Lab << /WhitePoint [0.9505 1 1.089] /Range [-20 30 -40 50] >>]") << QList<float>{ 120.0f, -90.0f, 90.0f } << QList<float>{ 100.0f, -20.0f, 50.0f };
-    QTest::newRow("ICC") << QByteArray("ICC") << QList<float>{ 1.5f, -0.5f, 0.9f } << QList<float>{ 1.0f, 0.25f, 0.5f };
+    QTest::newRow("ICC") << QByteArray("ICC [0 1 0.25 1 0 0.5]") << QList<float>{ 1.5f, -0.5f, 0.9f } << QList<float>{ 1.0f, 0.25f, 0.5f };
+    QTest::newRow("ICC, range from 0.25") << QByteArray("ICC [0.25 1 0 1 0 1]") << QList<float>{ 0.1f, -0.5f, 1.5f } << QList<float>{ 0.25f, 0.0f, 1.0f };
+    QTest::newRow("ICC, range to 0.5") << QByteArray("ICC [0 1 0 1 0 0.5]") << QList<float>{ 0.1f, 2.0f, 0.75f } << QList<float>{ 0.1f, 1.0f, 0.5f };
     QTest::newRow("Indexed over Lab") << QByteArray("[/Indexed [/Lab << /WhitePoint [0.9505 1 1.089] /Range [-20 30 -40 50] >>] 1 <80FF00400000>]") << QList<float>{ 7.0f } << QList<float>{ 1.0f };
     QTest::newRow("not a number") << QByteArray("/DeviceRGB") << QList<float>{ std::numeric_limits<float>::quiet_NaN(), 0.5f, std::numeric_limits<float>::infinity() } << QList<float>{ 0.0f, 0.5f, 0.0f };
 }
@@ -1326,9 +1363,9 @@ void RasterColorTest::nearestValidColors()
     QFETCH(QList<float>, nearest);
 
     RasterTestPage page;
-    const QByteArray icc = "[/ICCBased " + page.addStream("/N 3 /Range [0 1 0.25 1 0 0.5]", RasterTestProfiles::createRgb(1.0)) + "]";
+    const QByteArray icc = "[/ICCBased " + page.addStream("/N 3 /Range " + (space.startsWith("ICC") ? space.mid(4) : QByteArray("[0 1 0 1 0 1]")), RasterTestProfiles::createRgb(1.0)) + "]";
     const pdf::PDFDocument document = page.build();
-    const pdf::PDFColorSpacePointer source = parseSpace(space == "ICC" ? icc : space, document);
+    const pdf::PDFColorSpacePointer source = parseSpace(space.startsWith("ICC") ? icc : space, document);
     const std::vector<pdf::PDFColorSpacePointer> targets = { RasterTestTree::createSpace(Model::Gray), RasterTestTree::createSpace(Model::RGB), RasterTestTree::createSpace(Model::CMYK), parseSpace(icc, document) };
     for (const pdf::PDFCMSPointer& cms : { createLittleCms(), pdf::PDFCMSPointer(new pdf::PDFCMSGeneric()) })
     {
