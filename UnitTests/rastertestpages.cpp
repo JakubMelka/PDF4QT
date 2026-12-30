@@ -210,6 +210,11 @@ QByteArray RasterTestProfiles::saveAndClose(void* profile)
     {
         throw std::runtime_error("the test profile cannot be saved");
     }
+
+    // LittleCMS writes the time of the creation to the header (six numbers of 16 bits at the byte 24). Two equal profiles would differ, when
+    // a second passes between them, and the program takes them rightly for two color spaces.
+    static constexpr std::array<char, 12> CREATION_TIME = { 0x07, char(0xE4), 0, 1, 0, 1, 0, 0, 0, 0, 0, 0 };
+    std::copy(CREATION_TIME.cbegin(), CREATION_TIME.cend(), data.begin() + 24);
     return data;
 }
 
