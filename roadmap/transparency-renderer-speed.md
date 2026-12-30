@@ -784,7 +784,7 @@ Found when the whole Ghent suite was drawn (2026-12-30). The renderer draws the 
 - **Space of a page without a group**: DeviceCMYK, when the output intent is CMYK. At least 36 of 52 files have no page group; with DeviceRGB 13 of them are wrong.
 - **Overprint** on. Without it 17 of 52 files change.
 - **CMYK profile** from the output intent, as the default settings do already.
-- **Default CMYK profile** of a document without an output intent: it is the first one installed in the system today (`pdfcms.cpp`), so the colors depend on the computer, and an old profile can draw RGB images with the intent Saturation nearly black. Choose a fixed rule, the owner decides.
+- **Default CMYK profile** of a document without an output intent: it is the first one installed in the system today (`pdfcms.cpp`), so the colors depend on the computer, and an old profile can draw RGB images with the intent Saturation nearly black. It is replaced by the [built-in profile](#step-11-the-built-in-cmyk-profile).
 - **Layers**: the default view is right; a choice of the configurations (`/Configs`) belongs to the application.
 
 ### Step 11: Memory of the images in the normal view
@@ -806,6 +806,19 @@ Decided by the owner on 2026-12-30. The graphic state begins with Perceptual (`P
 - **Compare before the change** some real pages in CMYK and in sRGB: Perceptual and RelativeColorimetric, both with and without the black point compensation. The owner sees the pictures before the change is merged. Then decide what the default of the black point compensation (8.6.5.9) in the settings is.
 - Correct everything that relies on the old value: the reset of the state at the beginning of a page, of a pattern cell and of a Type 3 glyph, an unknown name of an intent (RelativeColorimetric too), and the choice "by the document" of the view and of Soft Proofing.
 - Remove the item 8.6.5.8 from `NOTES.txt`, and correct the item 8.6.5.9, because the new renderer respects the parameter of the document.
+
+### Step 11: The built-in CMYK profile
+
+Decided by the owner on 2026-12-30. A document without an output intent takes the first CMYK profile installed in the system today, so its colors depend on the computer.
+
+- **Order**: the output intent of the document, the profile chosen by the user in the settings, the built-in profile. A profile of the system is used only when the user chooses it.
+- **Own data only.** The profile is computed by a script from a physical model of the offset print on coated paper: the colors of the paper, of the four inks and of their overprints, and the gain of the dot. The parameters are own rounded values of a typical print, written with the reason in the script. No measured data set and no foreign profile is an input: a profile can have a free license and the data it was made from not. Foreign profiles (FOGRA39L, the profiles of the ECI) serve only for a comparison on the computer of the developer. The parameters are **never fitted to them**, and neither they nor numbers from them come to the repository.
+- **Name**: `PDF4QT Coated CMYK`, the file `PDF4QT_Coated_CMYK.icc`, with the version in the description and the MIT license in the copyright tag. No name of a standard or of a foreign profile, the profile does not claim to conform to one.
+- **Script and file are both in the repository**, nothing is generated during the build. A test makes the profile again and compares it with the file.
+- **Format**: ICC version 2, a printer profile, PCS Lab, 16 bits. For version 4 LittleCMS compensates the black point always for Perceptual and Saturation. The gain of the dot belongs to the curves before the table, so that the table is smooth also in the darkest tones.
+- **Size**: about 750 KB, at most 1 MB. CMYK to Lab 13^4 points (one table for all intents), Lab to CMYK 33^3 points for RelativeColorimetric and for Perceptual (Saturation shares the second one), a small table of the gamut. The final numbers of the points follow from a measurement: the smallest ones with an error of the interpolation under 0.5 delta E in the mean and 2 at most.
+- **Tests**: neutral grays stay neutral and get darker evenly, no jumps in smooth gradients, the limit of the total ink (330 %), RGB to CMYK and back for the colors in the gamut, a dark gray is never black by any intent (the defect of the old profile), all 16 combinations of the inks at 100 % by the parameters.
+- **Before it is merged** the owner sees pictures: photographs, gradients, gray wedges and pages of the Ghent suite with the built-in profile and with the foreign ones.
 
 ### If the release cannot wait
 
