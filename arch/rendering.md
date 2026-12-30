@@ -75,7 +75,7 @@ Blend2D can clip only by a rectangle. Under a clip of another shape the paint en
 
 ## The tile renderer (in development)
 
-It will replace `PDFTransparencyRenderer`; the plan and the formulas are in [transparency-renderer-speed.md](../roadmap/transparency-renderer-speed.md). No tool uses it yet. Images, shadings, tiling patterns, soft masks and the overprint, which keeps a component of the backdrop, are left out with an error of the type `NotImplemented` (`PDFRasterDrawList::Feature`).
+It will replace `PDFTransparencyRenderer`; the plan and the formulas are in [transparency-renderer-speed.md](../roadmap/transparency-renderer-speed.md). No tool uses it yet. What is not implemented yet is left out with an error of the type `NotImplemented` (`PDFRasterDrawList::Feature`).
 
 A page goes through three immutable descriptions, so more threads can draw it at once:
 
@@ -88,6 +88,14 @@ The result has the same bits for every size and order of the tiles and for every
 **Coverage** (`PDFRasterShape`, [pdfrastercoverage.h](../Pdf4QtLibCore/sources/pdfrastercoverage.h)) is the exact area of the shape in the pixel, not a number of samples. The outline is normalized before it by `PDFRasterResolver` ([pdfrasterresolver.h](../Pdf4QtLibCore/sources/pdfrasterresolver.h)), so overlapping parts and common edges are not counted twice. Outlines with many edges or crossings are normalized by cells of the page, when they are drawn.
 
 **Clips** (`PDFRasterClips`): nested clips are intersected as shapes by the same resolver, what is too complicated is a mask whose coverage is multiplied. The renderer has its own intersection, because the integer grid of Clipper2 moves the edges and its version 2.0.1 could loop forever on thin shapes (the patch in [vcpkg/overlays/general/clipper2](../vcpkg/overlays/general/clipper2)); the redaction and Blend2D use Clipper2. The proofs of the end and of the error are in the header of the resolver. The budgets (`PDFRasterClipLimits`) are counted in work and bytes, never in time.
+
+**Colors** ([pdfrastercolors.h](../Pdf4QtLibCore/sources/pdfrastercolors.h)): a plane holds tints times alpha, for gray and RGB the complements, so 0 means "nothing is painted" in every plane.
+
+- **Inks:** the caller gives the names of the spot inks of the output (`PDFRasterDrawListSettings::inks`, at most 32); a color with another colorant goes through its alternate space. An ink has the same plane in every group, also in one with another blending space. A soft mask has no inks.
+- **Conversion:** `PDFRasterObjectColorConversion` is the only way from a color of an object to the planes of its group, for constant colors, images and shadings. It uses the rendering intent and the black point compensation of the graphic state at the moment of painting (for a group those of its `Do`). The initial intent of the content processor is Perceptual, a known deviation ([NOTES.txt](../NOTES.txt), 8.6.5.8). Equal colors of a tile are converted once. A component out of the range of its space is limited first (8.6.5.6), LittleCMS would extrapolate it. For profiles of the version 4, LittleCMS always compensates the black point for the intents Perceptual and Saturation, whatever `/UseBlackPtComp` says.
+- **Overprint:** each paint has a mask of the components that it keeps (`PDFRasterDrawPaint::kept`): the source color of such a component is the color of the backdrop. That is the implicit group of 11.7.4.3 for every blend mode. A source of colors tells what its color space specifies by `getPaintedComponents`; a tiling pattern paints everything (Table 146, the last row). An overprinted object depends on the backdrop, so the shortcuts for groups with Normal only do not apply to it.
+- **Sinks** ([pdfrastersink.h](../Pdf4QtLibCore/sources/pdfrastersink.h)): `PDFRasterImageSink` is the picture of a device without spot inks. `PDFRasterInkSink` keeps the amounts of the inks in 16 bits, `PDFRasterInkPicture` makes the picture on the paper from them, again after a change of the visible inks without drawing the page. `PDFRasterCoverageSink` only adds the amounts, as whole numbers, so the result does not depend on the threads.
+- **Content filter** (`PDFRasterContentFilter`): kinds of objects and of source color spaces that are not drawn. It never applies inside of a soft mask.
 
 **Images.** `PDFDecodedImage` ([pdfdecodedimage.h](../Pdf4QtLibCore/sources/pdfdecodedimage.h)) has the samples as they are in the document, with the mask in its own resolution, and creates reduced levels at the first need. All who draw the image share one object: the page, its cells and soft masks, every zoom. It knows no renderer. `PDFRasterImageFactory` ([pdfrasterimage.h](../Pdf4QtLibCore/sources/pdfrasterimage.h)) makes the source for one matrix:
 

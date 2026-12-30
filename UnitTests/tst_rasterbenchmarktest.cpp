@@ -363,13 +363,14 @@ public:
 };
 
 /// The new transparency renderer, one thread: the recording of the scene is measured as the preparation, the draw list belongs to
-/// the drawing, because it depends on the size
+/// the drawing, because it depends on the size. With the inks, it does the same as RasterBenchmarkTransparencyRenderer: all spot inks have
+/// their planes, and the picture is made from the amounts of the inks.
 class RasterBenchmarkTileRenderer : public RasterBenchmarkRenderer
 {
 public:
-    explicit RasterBenchmarkTileRenderer(int tileSize) : m_tileSize(tileSize) { }
+    explicit RasterBenchmarkTileRenderer(int tileSize, bool isWithInks = false) : m_tileSize(tileSize), m_isWithInks(isWithInks) { }
 
-    virtual QString getName() const override { return QString("PDFTileRenderer %1").arg(m_tileSize); }
+    virtual QString getName() const override { return QString("PDFTileRenderer %1%2").arg(m_tileSize).arg(m_isWithInks ? " with inks" : ""); }
     virtual bool isParallel() const override { return false; }
     virtual bool isComplete() const override { return m_isComplete; }
 
@@ -393,10 +394,29 @@ public:
         settings.toDevice = pdf::PDFRenderer::createPagePointToDevicePointMatrix(document.getPage(pageIndex), QRectF(QPointF(0, 0), QSizeF(size)));
         settings.tileSize = m_tileSize;
         settings.cms = document.cms;
+        pdf::PDFRasterInkPicture::Settings pictureSettings;
+        for (const pdf::PDFInkMapper::ColorInfo& ink : document.inkMapper.getSpotColors())
+        {
+            if (m_isWithInks && ink.active)
+            {
+                settings.inks.push_back(ink.name);
+                pictureSettings.inks.push_back(pdf::PDFRasterInkPicture::Ink{ ink.name, ink.colorSpace, int(ink.colorSpaceIndex) });
+            }
+        }
         const pdf::PDFRasterContentFactory sourceFactory;
         settings.sourceFactory = &sourceFactory;
         const pdf::PDFRasterDrawList drawList(*m_scene, settings);
         m_isComplete = !drawList.getMissingFeatures();
+        if (m_isWithInks)
+        {
+            pdf::PDFRasterInkSink inkSink(drawList, pdf::PDFAbstractColorSpace::createDeviceColorSpaceByName(nullptr, &document.document, &document.iccProfileCache, "DeviceCMYK"));
+            pdf::PDFTileRenderer inkRenderer(drawList, inkSink);
+            const bool isDrawn = inkRenderer.draw(QRect(QPoint(0, 0), size), control);
+            pdf::PDFRasterInkPicture picture(inkSink, pictureSettings);
+            picture.draw();
+            return isDrawn && m_isComplete && !picture.getImage().isNull() && isWithoutError(drawList.getErrors());
+        }
+
         pdf::PDFRasterImageSink sink(drawList, pdf::PDFRasterImageSink::Depth::Bits8, pdf::PDFRGB{ 1.0f, 1.0f, 1.0f });
         pdf::PDFTileRenderer renderer(drawList, sink);
         return renderer.draw(QRect(QPoint(0, 0), size), control) && m_isComplete && isWithoutError(drawList.getErrors());
@@ -404,6 +424,7 @@ public:
 
 private:
     int m_tileSize;
+    bool m_isWithInks;
     bool m_isComplete = false;
     pdf::PDFRasterScenePointer m_scene;
 };
@@ -473,6 +494,7 @@ public:
         renderers.push_back(std::make_unique<RasterBenchmarkTileRenderer>(64));
         renderers.push_back(std::make_unique<RasterBenchmarkTileRenderer>(128));
         renderers.push_back(std::make_unique<RasterBenchmarkTileRenderer>(256));
+        renderers.push_back(std::make_unique<RasterBenchmarkTileRenderer>(128, true));
         return renderers;
     }
 
@@ -777,6 +799,33 @@ public:
             {
                 page.add("/Pattern cs " + pattern + " scn " + RasterTestPage::rect(QRectF(10.0 + 29.0 * (i % 20), 10.0 + 41.0 * (i / 20), 25.0, 37.0)) + "f");
             }
+        });
+        add("overprint of 2000 objects", 0, [](RasterTestPage& page)
+        {
+            // Black, gray, CMYK with zeros and spot colors over a colored background
+            const QByteArray orange = page.addColorSpace(RasterTestPage::createSeparation("Orange", "/DeviceCMYK", { 0, 0, 0, 0 }, { 0.0, 0.5, 1.0, 0.0 }));
+            page.add("0.3 0.2 0.1 0 k 0 0 595 842 re f " + page.addState("/op true /OP true /OPM 1") + " gs");
+            const QByteArrayList colors = { "0 0 0 1 k ", "0.5 g ", "0 0.7 0 0 k ", orange + " cs 0.8 scn " };
+            for (int i = 0; i < 2000; ++i)
+            {
+                page.add(colors[i % 4] + RasterTestPage::rect(QRectF(10.0 + 14.3 * (i % 40), 10.0 + 16.4 * (i / 40), 24.0, 20.0)) + "f");
+            }
+        });
+        add("blend modes in a group with a CMYK profile", 1, [](RasterTestPage& page)
+        {
+            const QByteArray space = page.createIccBased(RasterTestProfiles::createCmyk(), 4);
+            const QByteArray image = page.addImageObject(RasterTestImageData{ 2, 2, 8, "/DeviceRGB", { 255, 0, 0, 0, 255, 0, 0, 0, 255, 200, 180, 20 }, QByteArray() });
+            const QByteArray imageName = page.addResource("XObject", image);
+            QByteArray content = "0.2 0.5 0.1 0 k 0 0 595 842 re f ";
+            int index = 0;
+            for (const RasterBlendMode mode : RasterReferenceBlend::getAllModes())
+            {
+                const QRectF rect(20.0 + 140.0 * (index % 4), 40.0 + 195.0 * (index / 4), 130.0, 180.0);
+                content += page.addState("/ca 0.8 /BM /" + RasterReferenceBlend::getName(mode)) + " gs 0.7 0.1 0.4 0.1 k " + RasterTestPage::rect(rect) + "f 0.9 0.3 0.1 rg " + RasterTestPage::rect(rect.adjusted(20, 20, -40, -60)) + "f ";
+                content += "q 60 0 0 60 " + RasterTestPage::numbers({ rect.left() + 60.0, rect.top() + 100.0 }) + " cm " + imageName + " Do Q ";
+                ++index;
+            }
+            page.add(page.addGroup(content, true, false, space, QByteArray(), QRectF(0, 0, WIDTH, HEIGHT)) + " Do");
         });
         add("20 spot inks", 0, [](RasterTestPage& page)
         {

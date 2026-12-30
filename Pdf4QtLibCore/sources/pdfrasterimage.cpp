@@ -472,6 +472,7 @@ public:
     virtual QRect getBounds() const override;
     virtual bool isBackdropUsed() const override { return m_paintSource && m_paintSource->isBackdropUsed(); }
     virtual qint64 getWork(const QRect& bounds) const override { return m_paintSource ? m_paintSource->getWork(bounds) : 0; }
+    virtual qint64 getLimitedWork(const QRect& bounds) const override { return m_paintSource ? m_paintSource->getLimitedWork(bounds) : 0; }
     virtual qint64 getMemorySize(int tileSize) const override;
     virtual void getRows(const Rows& rows, PDFTileRenderer& renderer) const override;
 

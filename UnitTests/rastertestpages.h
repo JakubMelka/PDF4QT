@@ -420,7 +420,7 @@ struct RasterTestDrawOptions
     enum class ColorManagement
     {
         Simple,     ///< PDFCMSGeneric: the simple conversions between the device spaces
-        LittleCms   ///< The default settings of the color management with LittleCMS
+        LittleCms   ///< The default settings of the color management with LittleCMS, only DeviceCMYK has the profile of the tests
     };
 
     QSize size = QSize(200, 200);
@@ -456,6 +456,7 @@ public:
     static Drawers createNormalDrawers();
 
     /// The color management for the drawing
+    /// With LittleCms, DeviceCMYK has the profile RasterTestProfiles::createCmyk on every computer, not the first one found in the system
     static pdf::PDFCMSPointer createColorManagement(const pdf::PDFDocument& document, RasterTestDrawOptions::ColorManagement colorManagement);
 };
 

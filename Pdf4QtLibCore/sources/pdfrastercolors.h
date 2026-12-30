@@ -33,6 +33,7 @@
 #include <array>
 #include <compare>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace pdf
@@ -207,7 +208,7 @@ public:
 
     /// Converts colors, an equal one mostly once
     /// \param colors Colors one after another with getSourceCount values each, as PDF writes them (after /Decode, any finite values); it
-    ///        starts at a multiple of 64 bytes
+    ///        starts at a multiple of 64 bytes. A value out of the range of the space is replaced by the nearest valid one.
     /// \param planes Planes by the numbers of PDFRasterComponents, aligned: each one gets \p count tints, not multiplied by an alpha. Only the
     ///        painted components are written, nullptr = it is not needed.
     /// \param count Number of the colors, a multiple of 16; the more of them at once, the more equal ones are found
@@ -228,6 +229,9 @@ private:
 
     Colorants findColorants(const PDFAbstractColorSpace* space);
 
+    /// Limits the components of the last space to the nearest valid values (8.6.4, 8.6.5.5, 8.6.5.6). The color management would extrapolate.
+    void limitColors(PDFColorBuffer colors) const;
+
     /// The colors go through the alternate space, or are of a device or a CIE-based space
     void setConversion(PDFColorSpacePointer space);
 
@@ -244,6 +248,8 @@ private:
     std::vector<PDFColorSpacePointer> m_steps;
     PDFColorSpacePointer m_space;               ///< The last space, if it is converted by the color management
     PDFColorSpacePointer m_target;
+    std::vector<std::pair<float, float>> m_ranges;  ///< Of the components of m_space
+    bool m_isUnitRange = true;                  ///< All ranges are 0 to 1
     bool m_isDisplayColor = false;              ///< The color management does not know the space: through the RGB color of the normal view
 
     std::vector<int> m_targets;                 ///< Painted planes

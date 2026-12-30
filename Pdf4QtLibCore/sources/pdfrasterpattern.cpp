@@ -319,6 +319,7 @@ public:
     virtual bool isMovable() const override { return m_isMoved || m_cells.empty(); }
     virtual bool isBackdropUsed() const override { return m_isBackdropUsed; }
     virtual qint64 getWork(const QRect& bounds) const override;
+    virtual qint64 getLimitedWork(const QRect& bounds) const override;
     virtual qint64 getMemorySize(int tileSize) const override;
     virtual void getRows(const Rows& rows, PDFTileRenderer& renderer) const override;
 
@@ -360,6 +361,16 @@ private:
     /// \returns false, if there are too many of them
     bool createCells(const PDFRasterSourceFactory::Request& request, const PDFRasterTiling& tiling, const QTransform& toDevice);
 
+    /// Estimated number of the drawn cells
+    double getCellCount(const QSizeF& area) const;
+
+    /// The work of the drawing of one cell in an area (PDFRasterSource::getWork). Its pixels count too: overlapping cells can paint each pixel
+    /// thousands of times.
+    double getCellWork(const QSizeF& area) const;
+
+    /// Bytes of the period
+    qint64 getPeriodSize(int tileSize) const { return qint64(m_period.width + tileSize) * m_period.height * (std::popcount(m_components) + 2) * qint64(sizeof(float)); }
+
     /// Finds what the prepared cells have in common, and leaves out the empty ones
     void summarizeCells();
     void createPeriod(const PDFRasterDrawListSettings& settings);
@@ -375,6 +386,7 @@ private:
     bool m_isAlphaUsed = false;
     bool m_isBackdropUsed = false;
     qint64 m_cellWork = 0;                  ///< Of the most complicated cell
+    qint64 m_cellLimitedWork = 0;
     qint64 m_cellMemorySize = 0;
 
     PDFRasterLattice::Period m_period;      ///< The width 0 = none
@@ -434,9 +446,10 @@ PDFRasterTilingSource::PDFRasterTilingSource(const PDFRasterSourceFactory::Reque
     if (m_period.width > 0)
     {
         // The pattern is not repeated, if its cells depend on the backdrop. A period with too many cells is not better than the drawing.
-        constexpr double MAXIMUM_WORK = 1 << 20;
-        const double work = m_lattice.getCellCount(QSizeF(m_period.width, m_period.height)) * (double(m_cellWork) + 1.0);
-        if (m_isBackdropUsed || work > MAXIMUM_WORK)
+        constexpr double MAXIMUM_WORK = 1 << 29;
+        const QSizeF size(m_period.width, m_period.height);
+        const double work = getCellCount(size) * getCellWork(size);
+        if (m_isBackdropUsed || work > MAXIMUM_WORK || !request.nesting.preparation->takeBudget(qint64(work), getPeriodSize(settings.tileSize)))
         {
             m_period = PDFRasterLattice::Period();
             if (!m_isMoved)
@@ -453,7 +466,6 @@ PDFRasterTilingSource::PDFRasterTilingSource(const PDFRasterSourceFactory::Reque
         }
         else
         {
-            request.nesting.preparation->elementCount += qint64(work);
             createPeriod(settings);
         }
     }
@@ -472,6 +484,7 @@ void PDFRasterTilingSource::summarizeCells()
     m_isAlphaUsed = false;
     m_isBackdropUsed = false;
     m_cellWork = 0;
+    m_cellLimitedWork = 0;
     m_cellMemorySize = 0;
     for (const Cell& cell : m_cells)
     {
@@ -480,6 +493,7 @@ void PDFRasterTilingSource::summarizeCells()
         m_isAlphaUsed = m_isAlphaUsed || !drawList.isOpaque();
         m_isBackdropUsed = m_isBackdropUsed || drawList.getGroup(0).isBackdropUsed;
         m_cellWork = std::max(m_cellWork, drawList.getWork());
+        m_cellLimitedWork = std::max(m_cellLimitedWork, drawList.getLimitedWork());
         m_cellMemorySize = std::max(m_cellMemorySize, drawList.getNestedMemorySize());
     }
 }
@@ -532,16 +546,37 @@ bool PDFRasterTilingSource::createCells(const PDFRasterSourceFactory::Request& r
     return isValid;
 }
 
+double PDFRasterTilingSource::getCellCount(const QSizeF& area) const
+{
+    const double count = m_lattice.getCellCount(area);
+    return m_isMoved ? count : std::min(count, double(m_cells.size()));
+}
+
+double PDFRasterTilingSource::getCellWork(const QSizeF& area) const
+{
+    const QSizeF size = m_lattice.getDeviceBox().size().boundedTo(area);
+    return double(m_cellWork) + double(PDFRasterPreparation::ELEMENT_WORK) + size.width() * size.height();
+}
+
 qint64 PDFRasterTilingSource::getWork(const QRect& bounds) const
 {
     if (m_cells.empty() || m_period.width > 0)
     {
         return 0;
     }
+    return qint64(std::min(getCellCount(bounds.size()) * getCellWork(bounds.size()), double(PDFRasterPreparation::UNLIMITED_WORK)));
+}
 
-    constexpr double MAXIMUM_WORK = 1.0e18;
-    const double cellCount = m_isMoved ? m_lattice.getCellCount(bounds.size()) : std::min(m_lattice.getCellCount(bounds.size()), double(m_cells.size()));
-    return qint64(std::min(cellCount * (double(m_cellWork) + 1.0), MAXIMUM_WORK));
+qint64 PDFRasterTilingSource::getLimitedWork(const QRect& bounds) const
+{
+    if (m_cells.empty() || m_period.width > 0)
+    {
+        return 0;
+    }
+
+    // One cell is as the content of the page, which is limited by the number of its elements
+    const double work = std::max(getCellCount(bounds.size()) - 1.0, 0.0) * getCellWork(bounds.size()) + double(m_cellLimitedWork);
+    return qint64(std::min(work, double(PDFRasterPreparation::UNLIMITED_WORK)));
 }
 
 qint64 PDFRasterTilingSource::getMemorySize(int tileSize) const
