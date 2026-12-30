@@ -3258,8 +3258,11 @@ if(Python3_Interpreter_FOUND)
     # Scan to PDF); the detection itself by the snippets scanner_no_dialogs_probe (never compiled)
     add_test(NAME ScannerNoDialogs COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scanner_no_dialogs.py" --root "${PROJECT_SOURCE_DIR}" --strict)
     add_test(NAME ScannerNoDialogsSelfTest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scanner_no_dialogs.py" --self-test)
+
+    # The parts of the mutation run, which need no compiler: which results are used again, the copies of the functions, the keys
+    add_test(NAME MutationRunSelfTest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/mutation_run.py" --self-test)
 else()
-    message(STATUS "Python 3 not found: the tests NestedEventLoops, NestedEventLoopsSelfTest (nested_event_loops.py), ToolKeys, ToolKeysSelfTest (tool_keys.py), ScannerNoDialogs and ScannerNoDialogsSelfTest (scanner_no_dialogs.py) are skipped")
+    message(STATUS "Python 3 not found: the tests NestedEventLoops, NestedEventLoopsSelfTest (nested_event_loops.py), ToolKeys, ToolKeysSelfTest (tool_keys.py), ScannerNoDialogs, ScannerNoDialogsSelfTest (scanner_no_dialogs.py) and MutationRunSelfTest (mutation_run.py) are skipped")
 endif()
 
 # Pdf4QtGraphicsKernel: its kernels and the gate of its machine code

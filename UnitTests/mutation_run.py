@@ -43,6 +43,7 @@ Usage (only the standard library; run it with python -I, Windows with a release 
     --minutes N      end after this time (it is always possible to continue, also after a break by Ctrl+C)
     --users N        a header read by more sources is not mutated, one compilation of them would take minutes (default 40)
     --group N        the most mutations in a group (default 8)
+    --self-test      checks the script itself, without a tree
     --alone          no groups: each mutation runs all the tests alone. With --repeat grouped, the survivors found in a group.
 
 The sources are never changed: a worker compiles a changed copy, links the libraries and the tests, which contain the source, again
@@ -64,10 +65,12 @@ So "killed" is always said of a mutation alone. Two mutations of a group could h
 which a person looks at. A mutation, which cannot be switched (a constexpr function or constant, the arguments of a function), is
 compiled alone, in the second pass with its group.
 
-Every mutation has a line in results.jsonl with a key made of its function and of the text of its line, so a result stays valid, when
-another place of the source is changed. The results: killed (with the test), timeout; survived (with the size of the group);
-equivalent = the same object code; broken = it cannot be compiled, it is not counted; quick = only the quick functions have passed, the
-next run goes on. mutation_known.txt beside this script has the survivors judged by a man: "<key> <reason>".
+Every mutation has a line in results.jsonl with a key made of its function and of the text of its line, so a run goes on, where the last
+one ended. A result is used again, when nothing has changed in its function. A survivor is asked again also after a change of the
+tests (their sources, --tests); those of mutation_known.txt are not. What the function calls is not compared: use a new --out
+for a run that decides. The results: killed (with the test), timeout; survived (with the size of the group); equivalent = the same
+object code; broken = it cannot be compiled, it is not counted; quick = only the quick functions have passed, the next run goes on.
+mutation_known.txt beside this script has the survivors judged by a man: "<key> <reason>".
 """
 
 import argparse
@@ -95,19 +98,20 @@ TESTS = {
     'pdfrastercoverage': 'UnitTestsRasterClip,UnitTestsRasterCoverage,UnitTestsRasterDrawList,UnitTestsCompositor,UnitTestsTileRenderer',
     'pdfrastercolors': 'UnitTestsRasterColor,UnitTestsRasterSink,UnitTestsRasterDrawList,UnitTestsTileRenderer,UnitTestsCompositor',
     'pdfrastersink': 'UnitTestsRasterSink,UnitTestsTileRenderer,UnitTestsRasterDrawList,UnitTestsCompositor',
-    'pdfrasterdrawlist': 'UnitTestsRasterDrawList,UnitTestsRasterColor,UnitTestsRasterSoftMask,UnitTestsRasterPattern,UnitTestsTileRenderer,UnitTestsCompositor',
-    'pdftilerenderer': 'UnitTestsTileRenderer,UnitTestsRasterColor,UnitTestsRasterSoftMask,UnitTestsRasterPattern,UnitTestsRasterDrawList,UnitTestsCompositor',
+    'pdfrasterdrawlist': 'UnitTestsRasterDrawList,UnitTestsRasterColor,UnitTestsRasterSoftMask:randomPages,UnitTestsRasterPattern:randomPages,UnitTestsRasterImage,UnitTestsTileRenderer,UnitTestsCompositor',
+    'pdftilerenderer': 'UnitTestsTileRenderer,UnitTestsRasterColor,UnitTestsRasterSoftMask:randomPages,UnitTestsRasterPattern:randomPages,UnitTestsRasterDrawList,UnitTestsCompositor',
     'pdfrasterscenerecorder': 'UnitTestsRasterScene,UnitTestsDefaultColorSpaces',
     'pdfpagecontentprocessor': 'UnitTestsDefaultColorSpaces,UnitTestsPageDrawing,UnitTestsRasterScene,UnitTestsContentProcessor,UnitTestsTransparencyRenderer',
-    'pdfrastersources': 'UnitTestsRasterImage,UnitTestsRasterShading,UnitTestsRasterPattern,UnitTestsRasterSoftMask',
+    'pdfrastersources': 'UnitTestsRasterImage,UnitTestsRasterShading,UnitTestsRasterPattern:randomPages,UnitTestsRasterSoftMask:randomPages',
     'pdfdecodedimage': 'UnitTestsDecodedImage,UnitTestsRasterImage',
-    'pdfrasterimage': 'UnitTestsRasterImage,UnitTestsDecodedImage,UnitTestsRasterScene',
+    'pdfrasterimage': 'UnitTestsRasterImage,UnitTestsDecodedImage',
     'pdfimage': 'UnitTestsImageOptimizer,UnitTestsDecodedImage,UnitTestsRasterImage,UnitTestsColorsAndShadings,UnitTestsDocumentColorSpaces,UnitTestsPageDrawing',
-    'pdfrastersoftmask': 'UnitTestsRasterSoftMask,UnitTestsRasterPattern,UnitTestsRasterScene',
-    'pdfrasterpattern': 'UnitTestsRasterPattern,UnitTestsRasterSoftMask,UnitTestsRasterScene',
-    'pdfrastershading': 'UnitTestsRasterShading,UnitTestsShadingGradient,UnitTestsRasterScene',
+    'pdfrastersoftmask': 'UnitTestsRasterSoftMask:randomPages,UnitTestsRasterPattern:randomPages',
+    'pdfrasterpattern': 'UnitTestsRasterPattern:randomPages,UnitTestsRasterSoftMask:randomPages',
+    'pdfrastershading': 'UnitTestsRasterShading,UnitTestsTileRenderer',
     'pdfrastershadingmesh': 'UnitTestsRasterShading,UnitTestsTileRenderer',
     'pdfpattern': 'UnitTestsColorsAndShadings,UnitTestsShadingGradient,UnitTestsRasterShading,UnitTestsPageDrawing',
+    'pdffunction': 'UnitTests,UnitTestsContentHelpers,UnitTestsColorsAndShadings,UnitTestsShadingGradient,UnitTestsRasterSoftMask:randomPages',
     'pdfshadinggradient': 'UnitTestsShadingGradient,UnitTestsRasterShading,UnitTestsColorsAndShadings',
     'pdfcolorspaces': 'UnitTestsColor,UnitTestsColorsAndShadings,UnitTestsDocumentColorSpaces,UnitTestsDefaultColorSpaces,UnitTestsRasterColor',
     'pdfgraphicskernel_impl': 'UnitTestsGraphicsKernel',
@@ -179,12 +183,16 @@ UNDECIDED_CODE = 113
 
 Token = collections.namedtuple('Token', 'kind text begin end')
 Mutation = collections.namedtuple('Mutation', 'key file line rule begin end text')
-Unit = collections.namedtuple('Unit', 'first scope name words')     # A function, or a declaration out of functions
+Unit = collections.namedtuple('Unit', 'first scope name words fingerprint')     # A function, or a declaration out of functions
 
 
 def fail(message):
     print('mutation_run.py: ' + message, file=sys.stderr)
     sys.exit(1)
+
+
+def get_hash(texts):
+    return hashlib.sha1('\n'.join(texts).encode()).hexdigest()[:12]
 
 
 # ---- the mutations --------------------------------------------------------------------------------------------------
@@ -219,11 +227,13 @@ def tokenize(text):
 class Source:
     """Finds the places of a source, which can be changed"""
 
-    def __init__(self, name, path):
+    def __init__(self, name, path, text=None):
         self.name = name
         self.path = path
-        with open(path, encoding='utf-8', newline='') as file:
-            self.text = file.read()
+        self.text = text
+        if text is None:
+            with open(path, encoding='utf-8', newline='') as file:
+                self.text = file.read()
         self.newline = '\r\n' if '\r\n' in self.text else '\n'
         self.text = self.text.replace('\r\n', '\n')
         self.lines = self.text.split('\n')
@@ -613,7 +623,8 @@ class Source:
             scope = self.scopes[index]
             name = self.text_of(end - 1)
         if first not in self.units:
-            self.units[first] = Unit(first, scope, name, frozenset(self.text_of(other) for other in range(first, last + 1) if self.tokens[other].kind == 'name' and self.text_of(other + 1) != '::'))
+            fingerprint = get_hash(token.text for token in self.tokens[first:last + 1])
+            self.units[first] = Unit(first, scope, name, frozenset(self.text_of(other) for other in range(first, last + 1) if self.tokens[other].kind == 'name' and self.text_of(other + 1) != '::'), fingerprint)
         return self.units[first]
 
     def get_switched(self, mutation):
@@ -860,11 +871,38 @@ class Tree:
             fail('no command for {}'.format(output))
         return lines[0]
 
-    def check_built(self, outputs, source_paths):
-        for output in outputs:
-            path = os.path.join(self.path, output)
-            if not os.path.isfile(path) or any(os.path.getmtime(path) < os.path.getmtime(source) for source in source_paths):
-                fail('{} is older than its source, build the tree first'.format(output))
+    def check_built(self, programs):
+        """The programs and their libraries have to be built from the present sources, also of the tests: an older program does not have the new tests.
+        It is a dry run of Ninja; the rule of build.ninja is left out, because it has always work in a tree with CONFIGURE_DEPENDS."""
+        with open(os.path.join(self.path, 'build.ninja'), encoding='utf-8') as file:
+            text = file.read()
+        name = 'mutation_check_{}.ninja'.format(os.getpid())
+        path = os.path.join(self.path, name)
+        try:
+            with open(path, 'w', encoding='utf-8', newline='\n') as file:
+                file.write(re.sub(r'^build build\.ninja[^\n]*\n(?:  [^\n]*\n)*', '', text, flags=re.MULTILINE))
+            process = subprocess.run([self.cache.get('CMAKE_MAKE_PROGRAM', 'ninja'), '-C', self.path, '-f', name, '-n'] + sorted(programs), stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+        finally:
+            if os.path.exists(path):
+                os.remove(path)
+        output = process.stdout.decode(errors='replace')
+        if process.returncode != 0 or 'no work to do' not in output:
+            fail('build the tests first, they are not of the present sources:\n' + '\n'.join(output.splitlines()[:6]))
+
+    def get_test_sources(self, program):
+        """The sources of a program of the tests and the headers beside them"""
+        statement = next(statement for statement in self.statements if '_EXECUTABLE_LINKER_' in statement[1] and os.path.splitext(os.path.basename(statement[0][0]))[0] == program)
+        inputs = set(statement[2])
+        objects = {outputs[0]: os.path.normpath(os.path.join(self.path, sources[0])) for outputs, rule, sources, _ in self.statements if 'CXX_COMPILER' in rule and outputs[0] in inputs}
+        paths = {path for path in objects.values() if not path.startswith(self.path)}
+        directories = {os.path.dirname(path) for path in paths}
+        process = subprocess.run([self.cache.get('CMAKE_MAKE_PROGRAM', 'ninja'), '-C', self.path, '-t', 'deps'] + sorted(objects), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=False)
+        for line in process.stdout.decode(errors='replace').splitlines():
+            path = os.path.normpath(os.path.join(self.path, line.strip())) if line.startswith('    ') else ''
+            if os.path.dirname(path) in directories and os.path.isfile(path):
+                paths.add(path)
+        return sorted(paths)
 
     def get_test_environment(self, directory):
         prefixes = [prefix for prefix in self.cache.get('CMAKE_PREFIX_PATH', '').split(';') if prefix]
@@ -1439,10 +1477,19 @@ class Run:
             if os.path.isfile(header):
                 self.sources.append(Source(os.path.relpath(header, tree.source).replace('\\', '/'), header))
         self.history = History()
+        # What the tests were: their sources and the functions left out
+        texts = []
+        for program in sorted(programs, key=lambda program: program.name):
+            texts += [program.name] + sorted(program.left_out)
+            for source in tree.get_test_sources(program.name):
+                with open(source, encoding='utf-8', errors='replace') as file:
+                    texts.append(file.read())
+        self.tests = get_hash(texts)
         self.results_path = os.path.join(out, 'results.jsonl')
         self.write_lock = threading.Lock()
 
     def prepare(self):
+        self.tree.check_built([program.name for program in self.programs])
         found = self.tree.get_objects(self.sources[0].path)
         if not found:
             fail('{} is not compiled in the tree'.format(self.sources[0].name))
@@ -1455,7 +1502,6 @@ class Run:
         names = {os.path.splitext(os.path.basename(output))[0]: output for output in self.targets}
         self.needed = {program.name: [names[program.name]] if program.name in names else libraries for program in self.programs}
         used = {output for outputs in self.needed.values() for output in outputs}
-        self.tree.check_built(used, [source.path for source in self.sources])
         objects = [output for output, targets in found if any(target[0][0] in used for target in targets)]
         self.builds = [Build(self, index, output) for index, output in enumerate(objects)]
         self.users = {}                 # header: the builds of the other sources, which include it
@@ -1529,7 +1575,8 @@ class Run:
     def save(self, mutation, result, seconds):
         source = self.get_source(mutation)
         record = {'key': mutation.key, 'file': mutation.file, 'line': mutation.line, 'rule': mutation.rule, 'change': source.describe(mutation),
-                  'text': source.lines[mutation.line - 1].strip()[:200], **result, 'seconds': round(seconds, 2)}
+                  'text': source.lines[mutation.line - 1].strip()[:200], **result, 'seconds': round(seconds, 2),
+                  'function': source.get_unit(mutation.begin).fingerprint, 'tests': self.tests}
         with self.write_lock:
             with open(self.results_path, 'a', encoding='utf-8') as file:
                 file.write(json.dumps(record) + '\n')
@@ -1621,6 +1668,21 @@ def read_results(path):
     return results
 
 
+def is_old(record, function, tests):
+    """Is a result of another function, or a survivor of other tests? A mutation, which was killed, stays so with more tests."""
+    return record.get('function') != function or record['result'] in ('survived', 'quick') and record.get('tests') != tests
+
+
+def needs_run(record, function, tests, is_known, repeated):
+    """Has a mutation with this last result (None = no one) to be run? The last argument is the option --repeat."""
+    if record is None:
+        return not repeated
+    if repeated:
+        states = {record['result'], 'grouped' if record.get('group') else ''}
+        return record['key'] in repeated or 'quick' in states or bool(states & set(repeated)) and not is_known
+    return record['result'] == 'quick' or record.get('function') != function or not is_known and is_old(record, function, tests)
+
+
 def read_known(path):
     known = {}
     if os.path.isfile(path):
@@ -1653,28 +1715,149 @@ def get_function_lines(source, names):
     return lines
 
 
-def print_report(sources, selected, results, known):
+def print_report(sources, selected, results, known, tests):
     print('{:<58}{:>8}{:>8}{:>8}{:>9}{:>9}{:>9}{:>8}{:>8}'.format('source', 'places', 'broken', 'same', 'counted', 'killed', 'timeout', 'known', 'open'))
     survivors = []
+    old = 0
     for source in sources:
         records = [(mutation, results.get(mutation.key)) for mutation in selected[source.name]]
-        counts = collections.Counter(record['result'] for _, record in records if record)
-        alive = [(mutation, record) for mutation, record in records if record and record['result'] == 'survived']
+        valid = [(mutation, record) for mutation, record in records if record and
+                 not needs_run(record, source.get_unit(mutation.begin).fingerprint, tests[source.name], mutation.key in known, ())]
+        old += sum(1 for _, record in records if record and record['result'] != 'quick') - len(valid)
+        counts = collections.Counter(record['result'] for _, record in valid)
+        alive = [(mutation, record) for mutation, record in valid if record['result'] == 'survived']
         judged = sum(mutation.key in known for mutation, _ in alive)
         counted = counts['killed'] + counts['timeout'] + counts['survived']
         print('{:<58}{:>8}{:>8}{:>8}{:>9}{:>9}{:>9}{:>8}{:>8}'.format(source.name, len(records), counts['broken'], counts['equivalent'], counted, counts['killed'], counts['timeout'], judged, len(alive) - judged))
         survivors += [(source, mutation) for mutation, _ in alive if mutation.key not in known]
     unfinished = sum(1 for source in sources for mutation in selected[source.name] if mutation.key in results and results[mutation.key]['result'] == 'quick')
+    if old:
+        print('{} results are not counted, because the function is another one now, or they survived other tests; the next run repeats them'.format(old))
     if unfinished:
         print('{} mutations have passed only the quick functions, the next run goes on with them'.format(unfinished))
     for source, mutation in sorted(survivors, key=lambda item: (item[1].file, item[1].line, item[1].begin)):
         print('{} {}:{}: {}: {}\n             {}'.format(mutation.key, mutation.file, mutation.line, mutation.rule, source.describe(mutation), source.lines[mutation.line - 1].strip()[:170]))
 
 
+SELF_TEST_SOURCE = """
+template<typename Function>
+void Grid::visit(const Function& function) const
+{
+    for (int i = 0; i < m_count; ++i)
+    {
+        function(i + 1);
+    }
+}
+
+class Table
+{
+public:
+    explicit Table(int size) : m_size(size)
+    {
+        m_size += 2;
+    }
+    template<typename Value>
+    explicit Table(const Value& value, int factor)
+    {
+        m_size = value.size() * factor;
+    }
+protected:
+    virtual void add(int value)
+    {
+        m_size += value * 3;
+    }
+    int m_first = 7;
+    static constexpr int LIMIT = 16;
+};
+
+int Grid::getSize() const
+{
+    if (m_count > 10)
+    {
+        return 10;
+    }
+    return m_count;
+}
+
+const char* Grid::getName() const
+{
+    switch (m_count)
+    {
+        default:
+            return nullptr;
+    }
+}
+"""
+
+
+def self_test():
+    """The parts, which need no compiler: which results are repeated, the copies of the functions, the keys (CTest MutationRunSelfTest)"""
+    errors = []
+
+    def check(name, value, expected):
+        if value != expected:
+            errors.append('{}: {!r}, expected {!r}'.format(name, value, expected))
+
+    # A survivor is a result of the tests of its time: with other tests it is asked again. The first column is the last result, the others say, whether
+    # it is run again by the usual run and by --repeat survived.
+    def get_record(result, function='f', tests='t', **other):
+        return {'key': 'k', 'result': result, 'function': function, 'tests': tests, **other}
+
+    old = get_record('survived')
+    del old['tests']
+    table = [('no result', None, False, True, False), ('killed', get_record('killed'), False, False, False), ('killed by other tests', get_record('killed', tests='u'), False, False, False),
+             ('survived', get_record('survived'), False, False, True), ('survived other tests', get_record('survived', tests='u'), False, True, True),
+             ('survived without a note about the tests', old, False, True, True), ('judged', get_record('survived'), True, False, False),
+             ('judged with other tests', get_record('survived', tests='u'), True, False, False), ('judged in another function', get_record('survived', function='g'), True, True, False),
+             ('killed in another function', get_record('killed', function='g'), False, True, False), ('broken', get_record('broken', tests='u'), False, False, False),
+             ('quick', get_record('quick'), False, True, True), ('quick and judged', get_record('quick'), True, True, True)]
+    for name, record, is_known, usual, repeated in table:
+        check(name, needs_run(record, 'f', 't', is_known, []), usual)
+        check(name + ', repeated', needs_run(record, 'f', 't', is_known, ['survived']), repeated)
+    for name, record, expected in (('survived', get_record('survived'), False), ('survived other tests', get_record('survived', tests='u'), True), ('killed by other tests', get_record('killed', tests='u'), False),
+                                   ('killed in another function', get_record('killed', function='g'), True)):
+        check('old: ' + name, is_old(record, 'f', 't'), expected)
+    check('a key', needs_run(get_record('survived'), 'f', 't', True, ['k']), True)
+    check('grouped', needs_run(get_record('survived', group=3), 'f', 't', False, ['grouped']), True)
+    check('not grouped', needs_run(get_record('survived'), 'f', 't', False, ['grouped']), False)
+
+    source = Source('test.cpp', None, SELF_TEST_SOURCE)
+    mutations = source.get_mutations()
+    by_text = {(source.get_unit(mutation.begin).name, source.describe(mutation)): mutation for mutation in mutations}
+
+    # The end of a copy: what has no value returns, the others must not come to the end
+    for name, change, ending in (('visit', 'i < m_count -> false', 'return;'), ('Table', '+= -> -=', 'return;'), ('Table', '* -> /', 'return;'), ('add', '* -> /', 'return;'), ('getSize', 'm_count > 10 -> false', '_Exit')):
+        text, places = source.apply_switched([by_text[(name, change)]])
+        first, last = places[0]
+        check('copy of ' + name, ending in text.split('\n')[last - 3], True)
+        check('one copy of ' + name, text.count('isMutationOn(0)'), 1)
+    check('value of a member', 'isMutationOn(0) ? (8)' in source.apply_switched([by_text[('m_first', '7 -> 8')]])[0], True)
+    check('constant', source.get_switched(by_text[('LIMIT', '16 -> 17')]), None)
+    check('the only return', source.get_switched(by_text[('getName', 'return nullptr -> (nothing)')]), None)
+    check('a return before another one', source.get_switched(by_text[('getSize', 'return 10 -> (nothing)')]) is not None, True)
+
+    # A change of one function: only its fingerprint is another one, the keys of the others stay, also when it has the same line as they
+    prints = {(unit.name, unit.fingerprint) for unit in (source.get_unit(mutation.begin) for mutation in mutations)}
+    for name, before, after, changed_keys in (('getSize', 'm_count > 10', 'm_count > 11 || !m_count', {'getSize'}), ('visit', 'function(i + 1);', 'function(i + 1);\n        m_size += 2;', set())):
+        other = Source('test.cpp', None, SELF_TEST_SOURCE.replace(before, after))
+        others = other.get_mutations()
+        check('changed function', {unit.name for unit in (other.get_unit(mutation.begin) for mutation in others) if (unit.name, unit.fingerprint) not in prints}, {name})
+        keys = {(other.get_unit(mutation.begin).name, mutation.key) for mutation in others}
+        check('changed keys', {unit.name for unit, key in ((source.get_unit(mutation.begin), mutation.key) for mutation in mutations) if (unit.name, key) not in keys}, changed_keys)
+    check('unique keys', len({mutation.key for mutation in mutations}), len(mutations))
+    check('the same function', source.is_related(by_text[('add', '* -> /')], by_text[('add', '3 -> 4')]), True)
+    check('other functions', source.is_related(by_text[('add', '* -> /')], by_text[('visit', '1 -> 2')]), False)
+
+    for error in errors:
+        print('mutation_run.py: ' + error, file=sys.stderr)
+    print('mutation_run.py: self-test {}'.format('failed' if errors else 'passed'))
+    return 1 if errors else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('sources', nargs='+')
-    parser.add_argument('--tree', required=True)
+    parser.add_argument('sources', nargs='*')
+    parser.add_argument('--tree')
     parser.add_argument('--tests')
     parser.add_argument('--out')
     parser.add_argument('--jobs', type=int, default=8)
@@ -1691,7 +1874,12 @@ def main():
     parser.add_argument('--alone', action='store_true')
     parser.add_argument('--users', type=int, default=LARGEST_USERS)
     parser.add_argument('--group', type=int, default=LARGEST_GROUP)
+    parser.add_argument('--self-test', action='store_true')
     arguments = parser.parse_args()
+    if arguments.self_test:
+        return self_test()
+    if not arguments.tree or not arguments.sources:
+        parser.error('--tree and a source are needed')
     if os.name != 'nt':
         fail('only a tree of MSVC on Windows is supported')
 
@@ -1708,6 +1896,7 @@ def main():
     job = None
     all_sources = []
     all_selected = {}
+    all_tests = {}
     for name in arguments.sources:
         path = os.path.normpath(os.path.join(tree.source, name))
         stem = os.path.splitext(os.path.basename(path))[0]
@@ -1749,6 +1938,7 @@ def main():
         all_sources += run.sources
         for source in run.sources:
             all_selected[source.name] = [mutation for mutation in selected if mutation.file == source.name]
+            all_tests[source.name] = run.tests
         if arguments.list:
             texts = {source.name: source for source in run.sources}
             for mutation in sorted(selected, key=lambda item: (item.file, item.line, item.begin)):
@@ -1757,11 +1947,8 @@ def main():
         if arguments.report or arguments.stop.is_set():
             continue
         repeated = arguments.repeat.split(',') if arguments.repeat else []
-        states = {key: {record['result']} | ({'grouped'} if record.get('group') else set()) for key, record in results.items()}
-        pending = [mutation for mutation in selected if mutation.key not in results or 'quick' in states[mutation.key] or mutation.key in repeated or
-                   states[mutation.key] & set(repeated) and mutation.key not in known]
-        if repeated:
-            pending = [mutation for mutation in pending if mutation.key in results]
+        fingerprints = {mutation.key: run.get_source(mutation).get_unit(mutation.begin).fingerprint for mutation in selected}
+        pending = [mutation for mutation in selected if needs_run(results.get(mutation.key), fingerprints[mutation.key], run.tests, mutation.key in known, repeated)]
         if not pending:
             continue
         if job is None:
@@ -1771,10 +1958,13 @@ def main():
                 program, function = record['test'].split('.')
                 bisect.insort(run.history.kills[record['file']], (record['line'], program, function))
         run.prepare()
-        run.execute(pending, {mutation.key for mutation in pending if states.get(mutation.key, set()) & {'quick', 'survived'}})
+        # They have passed the quick functions already
+        grouped = {mutation.key for mutation in pending if mutation.key in results and results[mutation.key]['result'] in ('quick', 'survived') and
+                   not is_old(results[mutation.key], fingerprints[mutation.key], run.tests)}
+        run.execute(pending, grouped)
         results = read_results(os.path.join(out, 'results.jsonl'))
     if not arguments.list:
-        print_report(all_sources, all_selected, results, known)
+        print_report(all_sources, all_selected, results, known, all_tests)
     return 0
 
 
