@@ -301,8 +301,8 @@ struct PDFGraphicsKernelTable
     void (*addScaledFromUInt8)(float* target, const unsigned char* source, float factor, int count);
     void (*addScaledFromUInt16)(float* target, const unsigned short* source, float factor, int count);
 
-    /// target = the number of 16 bits with the higher byte first
-    void (*convertFromBigEndian)(unsigned short* target, const unsigned char* source, int count);
+    /// target = source with exchanged bytes. The samples of 16 bits of a document have the higher byte first.
+    void (*swapBytes)(unsigned short* target, const unsigned short* source, int count);
 
     /// One component of pixels chosen by their index: target[i] = source[index[i] * stride] * factor. The source points to the component of the
     /// pixel 0.

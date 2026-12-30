@@ -155,6 +155,7 @@ struct TestData
     TestRow<int> column;
     TestRow<int> row;
     TestRow<int> index;                             ///< Pixel of the image, its right and lower neighbors exist
+    TestRow<int> pixel;                             ///< Pixel of the bytes and shorts, 0 to count - 1
     TestRow<float> table;
     int startSum;                                   ///< Sum before the row, sums[i] = startSum + differences[0] + ... + differences[i]
     TestRow<int> sums;
@@ -198,6 +199,7 @@ TestData::TestData(int count, TestValues values, unsigned int seed) :
     column(count),
     row(count),
     index(count),
+    pixel(count),
     table(TABLE_SIZE),
     startSum(0),
     sums(count),
@@ -275,6 +277,7 @@ TestData::TestData(int count, TestValues values, unsigned int seed) :
         column[i] = static_cast<int>(generator() % (IMAGE_WIDTH - 1));
         row[i] = static_cast<int>(generator() % (IMAGE_HEIGHT - 1));
         index[i] = row[i] * IMAGE_WIDTH + column[i];
+        pixel[i] = static_cast<int>(generator() % static_cast<unsigned int>(count));
     }
 
     for (TestRow<float>& current : doubleRow)
@@ -794,6 +797,34 @@ std::vector<TestKernel> GraphicsKernelTest::createKernels()
             const double y = d.mask[1][i];
             const float* pixel = d.image.data() + d.index[i];
             return (1.0 - y) * ((1.0 - x) * pixel[0] + x * pixel[1]) + y * ((1.0 - x) * pixel[Data::IMAGE_WIDTH] + x * pixel[Data::IMAGE_WIDTH + 1]);
+        });
+
+    // Rows of samples. For reduceColumns, the columns of the image are the first pixels and its rows the numbers of the inner ones.
+    add("addScaledFromUInt8", [](const Table& t, Data& d) { t.addScaledFromUInt8(d.target[0].data(), d.bytes.data(), 1.0f / 1024.0f, d.count); },
+        [](const Data& d, int i) { return d.backdrop[0][i] + d.bytes[i] / 1024.0; });
+    add("addScaledFromUInt16", [](const Table& t, Data& d) { t.addScaledFromUInt16(d.target[0].data(), d.shorts.data(), 1.0f / 131072.0f, d.count); },
+        [](const Data& d, int i) { return d.backdrop[0][i] + d.shorts[i] / 131072.0; });
+    kernels.push_back({ "swapBytes", [](const Table& t, Data& d) { t.swapBytes(d.targetShorts.data(), d.shorts.data(), d.count); },
+        [](const Data& d, int i) -> Result { return { d.shorts[i] % 256 * 256.0 + d.shorts[i] / 256, 0.0, 0.0, 0.0 }; },
+        [](const Data& d, int i) -> Result { return { double(d.targetShorts[i]), 0.0, 0.0, 0.0 }; }, 0.0 });
+    add("gatherFromUInt8", [](const Table& t, Data& d) { t.gatherFromUInt8(d.target[0].data(), d.bytes.data(), Data::STRIDE, d.pixel.data(), 1.0f / 255.0f, d.count); },
+        [](const Data& d, int i) { return d.bytes[d.pixel[i] * Data::STRIDE] / 255.0; });
+    add("gatherFromUInt16", [](const Table& t, Data& d) { t.gatherFromUInt16(d.target[0].data(), d.shorts.data(), Data::STRIDE, d.pixel.data(), 1.0f / 65535.0f, d.count); },
+        [](const Data& d, int i) { return d.shorts[d.pixel[i] * Data::STRIDE] / 65535.0; });
+    add("reduceColumns", [](const Table& t, Data& d)
+        {
+            t.reduceColumns(d.target[0].data(), d.image.data(), Data::STRIDE, d.column.data(), d.row.data(), d.mask[0].data(), d.mask[1].data(), d.mask[2].data(), d.mask[3].data(), d.count);
+        },
+        [](const Data& d, int i)
+        {
+            const auto getPixel = [&d, i](int j) { return double(d.image[(d.column[i] + j) * Data::STRIDE]); };
+            const int innerCount = d.row[i];
+            double sum = 0.0;
+            for (int j = 1; j <= innerCount; ++j)
+            {
+                sum += getPixel(j);
+            }
+            return d.mask[0][i] * getPixel(0) + d.mask[1][i] * sum + d.mask[2][i] * getPixel(innerCount + 1) + d.mask[3][i] * getPixel(innerCount + 2);
         });
 
     // Colors
