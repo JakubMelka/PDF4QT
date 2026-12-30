@@ -609,30 +609,39 @@ void RasterSinkTest::pictureOfRgbOutput()
 
 void RasterSinkTest::pictureWithProfiles()
 {
-    // An ink, whose alternate space is DeviceRGB, has the same color as when the output does not have the ink. The conversions through profiles
-    // are not those of 10.4.2, so the color management of the list has to be used everywhere.
-    const RasterSourceColor color = RasterSourceColor::separation("Orange", 1.0, RasterColorSpace::rgb(), { 0.2, 0.7, 0.4 });
-    RasterTestTree tree = createTree(QSize(16, 16), { Node::fill(QRectF(0, 0, 16, 16), color) });
-    Settings settings = tree.createSettings();
+    // An ink has the same color as when the output does not have it and the alternate color is painted. DeviceCMYK is the profile of the tests:
+    // (0.5, 0, 0, 0) is 0.5 of the linear red of sRGB, that is 1.055 * 0.5^(1 / 2.4) - 0.055 = 0.7354. The simple conversion of 10.4.2.5 gives
+    // 0.5, so the color management of the list has to be used everywhere.
+    Settings settings;
     settings.cms = RasterTestDrawer::createColorManagement(pdf::PDFDocument(), RasterTestDrawOptions::ColorManagement::LittleCms);
-    const std::unique_ptr<InkSink> sink = createInks(tree, settings);
-    QCOMPARE(sink->getValue(SPOT, QPoint(3, 3)), 1.0);
-    InkPicture::Settings pictureSettings;
-    pictureSettings.inks = { InkPicture::Ink{ "Orange", RasterTestTree::createSpace(color), 0 } };
-    InkPicture picture(*sink, pictureSettings);
-    picture.draw();
+    for (const bool isCmyk : { true, false })
+    {
+        const RasterSourceColor color = isCmyk ? RasterSourceColor::separation("Orange", 1.0, RasterColorSpace::cmyk(), { 0.5, 0, 0, 0 }) : RasterSourceColor::separation("Orange", 1.0, RasterColorSpace::rgb(), { 0.2, 0.7, 0.4 });
+        const RasterTestTree tree = createTree(QSize(16, 16), { Node::fill(QRectF(0, 0, 16, 16), color) });
+        Settings treeSettings = tree.createSettings();
+        treeSettings.cms = settings.cms;
+        const std::unique_ptr<InkSink> sink = createInks(tree, treeSettings);
+        QCOMPARE(sink->getValue(SPOT, QPoint(3, 3)), 1.0);
+        InkPicture::Settings pictureSettings;
+        pictureSettings.inks = { InkPicture::Ink{ "Orange", RasterTestTree::createSpace(color), 0 } };
+        InkPicture picture(*sink, pictureSettings);
+        picture.draw();
+        const QRgb pixel = picture.getImage().pixel(3, 3);
 
-    settings.inks.clear();
-    const pdf::PDFRasterDrawList drawList(tree.createScene(), settings);
-    pdf::PDFRasterImageSink imageSink(drawList, pdf::PDFRasterImageSink::Depth::Bits8, pdf::PDFRGB{ 1.0f, 1.0f, 1.0f });
-    pdf::PDFTileRenderer(drawList, imageSink).draw(QRect(0, 0, 16, 16));
-    QVERIFY(isNear(picture.getImage().pixel(3, 3), imageSink.getImage().pixel(3, 3)));
+        treeSettings.inks.clear();
+        const pdf::PDFRasterDrawList drawList(tree.createScene(), treeSettings);
+        pdf::PDFRasterImageSink imageSink(drawList, pdf::PDFRasterImageSink::Depth::Bits8, pdf::PDFRGB{ 1.0f, 1.0f, 1.0f });
+        pdf::PDFTileRenderer(drawList, imageSink).draw(QRect(0, 0, 16, 16));
+        QVERIFY(isNear(pixel, imageSink.getImage().pixel(3, 3)));
 
-    // The page itself has another color by the simple conversions
-    const std::unique_ptr<InkSink> simpleSink = createInks(tree);
-    InkPicture simplePicture(*simpleSink, pictureSettings);
-    simplePicture.draw();
-    QVERIFY(!isNear(picture.getImage().pixel(3, 3), simplePicture.getImage().pixel(3, 3)));
+        // The table of the profile interpolates, so its colors are not exact. The color in RGB comes back through the inks.
+        const std::array<double, 3> expected = isCmyk ? std::array<double, 3>{ 0.7354, 1.0, 1.0 } : std::array<double, 3>{ 0.2, 0.7, 0.4 };
+        const std::array<int, 3> values = { qRed(pixel), qGreen(pixel), qBlue(pixel) };
+        for (size_t i = 0; i < values.size(); ++i)
+        {
+            QVERIFY2(std::abs(values[i] / 255.0 - expected[i]) < 0.04, qPrintable(QString("CMYK %1, component %2: %3").arg(isCmyk).arg(i).arg(values[i] / 255.0)));
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
