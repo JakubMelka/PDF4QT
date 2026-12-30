@@ -27,6 +27,7 @@
 #include "pdfrasterscene.h"
 
 #include <QRect>
+#include <QRectF>
 #include <QTransform>
 
 #include <atomic>
@@ -155,6 +156,9 @@ public:
 
     /// Is the shape one rectangle with the sides parallel to the axes?
     bool isRectangle() const { return m_isRectangle; }
+
+    /// Box of the shape in the device, exactly the sides of a rectangle
+    QRectF getBox() const { return QRectF(QPointF(m_left, m_top), QPointF(m_right, m_bottom)); }
 
     /// Number of the edges of the outline, 0 for a rectangle
     size_t getEdgeCount() const;

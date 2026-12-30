@@ -664,7 +664,7 @@ void SceneInterpreter::addImage(const RasterReferenceState& state, const PDFRast
     auto getColumn = [&imagePoint](const PDFImageData& data) { return qMin(size_t(imagePoint.x() * data.getWidth()), size_t(data.getWidth() - 1)); };
     auto getRow = [&imagePoint](const PDFImageData& data) { return qMin(size_t((1.0 - imagePoint.y()) * data.getHeight()), size_t(data.getHeight() - 1)); };
 
-    const PDFImage& image = *m_scene.images.at(size_t(item.image)).image;
+    const PDFDecodedImage& image = *m_scene.images.at(size_t(item.image));
     const PDFImageData& data = image.getImageData();
     if (item.type == PDFRasterItem::Type::StencilMask)
     {
@@ -690,9 +690,9 @@ void SceneInterpreter::addImage(const RasterReferenceState& state, const PDFRast
     std::optional<double> mask;
     if (data.getMaskingType() == PDFImageData::MaskingType::SoftMask)
     {
-        const PDFImageData& maskData = image.getSoftMaskData();
+        const PDFImageData& maskData = image.getMaskData();
         const double value = getDecoded(maskData, getSample(maskData, getColumn(maskData), getRow(maskData), 0), 0, 0.0, 1.0);
-        if (m_scene.images.at(size_t(item.image)).isExplicitMask)
+        if (image.getMaskType() == PDFDecodedImage::MaskType::Explicit)
         {
             shape = value;
         }
@@ -2099,7 +2099,7 @@ void RasterSceneTest::images()
     QVERIFY(image.type == PDFRasterItem::Type::Image);
     QCOMPARE(image.matrix, QTransform(10, 0, 0, 20, 5, 5));
     QVERIFY(image.state.renderingIntent == RenderingIntent::AbsoluteColorimetric);    // Of the image (Table 87), not the current one
-    const PDFImageData& data = scene.images.at(size_t(image.image)).image->getImageData();
+    const PDFImageData& data = scene.images.at(size_t(image.image))->getImageData();
     QCOMPARE(data.getData(), QByteArray("\x00\xFF", 2));
     // The same image is there once
     QCOMPARE(recorded.getItem(0, 1).image, image.image);
@@ -2165,13 +2165,11 @@ void RasterSceneTest::masksOfImages()
     QVERIFY2(recorded.errors.isEmpty(), qPrintable(recorded.errors.join("; ")));
     QCOMPARE(recorded.scene->items.size(), size_t(6));
 
-    using MaskingType = PDFImageData::MaskingType;
-    const std::vector<std::pair<MaskingType, bool>> expected = { { MaskingType::SoftMask, false }, { MaskingType::SoftMask, true }, { MaskingType::SoftMask, false },
-                                                                 { MaskingType::ColorKeyMasking, false }, { MaskingType::None, false }, { MaskingType::SoftMask, false } };
+    using MaskType = PDFDecodedImage::MaskType;
+    const std::vector<MaskType> expected = { MaskType::Soft, MaskType::Explicit, MaskType::Soft, MaskType::ColorKey, MaskType::None, MaskType::Soft };
     for (size_t i = 0; i < expected.size(); ++i)
     {
-        const PDFRasterImage& image = recorded.scene->images.at(size_t(recorded.getItem(0, i).image));
-        QVERIFY2(image.image->getImageData().getMaskingType() == expected[i].first && image.isExplicitMask == expected[i].second, qPrintable(QString::number(i)));
+        QVERIFY2(recorded.scene->images.at(size_t(recorded.getItem(0, i).image))->getMaskType() == expected[i], qPrintable(QString::number(i)));
     }
 }
 
@@ -2630,7 +2628,7 @@ void RasterSceneTest::defaultColorSpaces()
                 const PDFAbstractColorSpace* colorSpace = nullptr;
                 if (item.type == PDFRasterItem::Type::Image)
                 {
-                    colorSpace = scene.images.at(size_t(item.image)).image->getColorSpace().data();
+                    colorSpace = scene.images.at(size_t(item.image))->getColorSpace().data();
                 }
                 else if (item.type == PDFRasterItem::Type::Group)
                 {
@@ -3273,9 +3271,9 @@ size_t RasterSceneTest::getSceneSize(const PDFRasterScene& scene)
     {
         size += sizeof(PDFRasterGroup) + scene.groups[i].items.size() * sizeof(int);
     }
-    for (const PDFRasterImage& image : scene.images)
+    for (const PDFDecodedImagePointer& image : scene.images)
     {
-        size += sizeof(PDFImage) + size_t(image.image->getImageData().getData().size()) + size_t(image.image->getSoftMaskData().getData().size());
+        size += sizeof(PDFDecodedImage) + size_t(image->getImageData().getData().size()) + size_t(image->getMaskData().getData().size());
     }
     size += scene.softMasks.size() * sizeof(PDFRasterSoftMask) + scene.tilings.size() * sizeof(PDFRasterTiling) + scene.shadings.size() * sizeof(PDFRasterShading);
     return size;
@@ -3320,7 +3318,7 @@ void RasterSceneTest::exactMemory_data()
     QTest::newRow("text object") << QByteArray("BT FONT 9 Tf (A) Tj 0.5 g (A) Tj ET") << int(rectangle + 2 * (glyph + item) + getGroupSize(2) + item);
     QTest::newRow("soft mask") << QByteArray("MASK gs 0 0 9 9 re f") << int(boxOfForm + rectangle + item + getGroupSize(1) + sizeof(PDFRasterSoftMask) + rectangle + item);
     QTest::newRow("tiling") << QByteArray("/Pattern cs PATTERN scn 0 0 9 9 re f") << int(rectangle + item + getGroupSize(1) + sizeof(PDFRasterTiling) + rectangle + item);
-    QTest::newRow("image with a soft mask") << QByteArray("IMAGE Do IMAGE Do") << int(sizeof(PDFImage) + 100 + 50 + 2 * item);
+    QTest::newRow("image with a soft mask") << QByteArray("IMAGE Do IMAGE Do") << int(sizeof(PDFDecodedImage) + 100 + 50 + 2 * item);
 }
 
 void RasterSceneTest::exactMemory()
@@ -3360,7 +3358,7 @@ void RasterSceneTest::memoryOfImages()
         page.add(page.addImage({ 10, 10, 8, "/DeviceGray", std::vector<unsigned int>(100, 1), QByteArray() }) + " Do ");
     }
     const PDFDocument document = page.build();
-    const size_t first = sizeof(PDFImage) + 100;
+    const size_t first = sizeof(PDFDecodedImage) + 100;
     const size_t second = first + sizeof(PDFRasterItem) + first;
     const std::vector<std::pair<size_t, size_t>> counts = { { 0, 0 }, { first - 1, 0 }, { first, 1 }, { second - 1, 1 }, { second, 2 } };
     for (const auto& [memory, imageCount] : counts)
@@ -3696,7 +3694,7 @@ void RasterSceneTest::inlineImagesOfColorSpaces()
     const PDFDocument document = page.build();
     const RecordedScene recorded = RecordedScene::record(document);
     QVERIFY2(recorded.errors.isEmpty(), qPrintable(recorded.errors.join("; ")));
-    auto getSpace = [&recorded](size_t index) { return recorded.scene->images.at(size_t(recorded.getItem(0, index).image)).image->getColorSpace()->getColorSpace(); };
+    auto getSpace = [&recorded](size_t index) { return recorded.scene->images.at(size_t(recorded.getItem(0, index).image))->getColorSpace()->getColorSpace(); };
     QVERIFY(getSpace(0) == PDFAbstractColorSpace::ColorSpace::DeviceGray);
     QVERIFY(getSpace(1) == PDFAbstractColorSpace::ColorSpace::Separation);
 }

@@ -23,6 +23,7 @@
 #include "pdfrasterscenerecorder.h"
 #include "pdfdocument.h"
 #include "pdfexception.h"
+#include "pdfimage.h"
 #include "pdfpainterutils.h"
 #include "pdfpattern.h"
 
@@ -231,7 +232,7 @@ public:
         return hash;
     }
 
-    static bool isEqual(const PDFImage& left, const PDFImage& right)
+    static bool isEqual(const PDFDecodedImage& left, const PDFImage& right)
     {
         const PDFImageData& leftData = left.getImageData();
         const PDFImageData& rightData = right.getImageData();
@@ -863,23 +864,25 @@ bool PDFRasterSceneRecorder::performOriginalImagePainting(const PDFImage& image,
     if (isInlineStencilMask)
     {
         const auto range = m_stencilMasks.equal_range(hash);
-        const auto it = std::find_if(range.first, range.second, [this, &image](const auto& entry) { return PDFRasterSceneRecorderHelper::isEqual(*m_scene->images[size_t(entry.second)].image, image); });
+        const auto it = std::find_if(range.first, range.second, [this, &image](const auto& entry) { return PDFRasterSceneRecorderHelper::isEqual(*m_scene->images[size_t(entry.second)], image); });
         imageIndex = it != range.second ? it->second : -1;
     }
 
     if (imageIndex < 0)
     {
-        if (!allocate(sizeof(PDFImage) + size_t(imageData.getData().size()) + size_t(image.getSoftMaskData().getData().size())))
+        if (!allocate(sizeof(PDFDecodedImage) + size_t(imageData.getData().size()) + size_t(image.getSoftMaskData().getData().size())))
         {
             return true;
         }
 
-        // PDFImage converts an explicit mask to a soft mask with its own /Decode. A mask in the data of JPEG 2000 has no /Decode.
-        const bool isExplicitMask = imageData.getMaskingType() == PDFImageData::MaskingType::SoftMask && !image.getSoftMaskData().getDecode().empty() &&
-                                    getDocument()->getObject(stream->getDictionary()->get("SMask")).isNull();
+        const PDFDecodedImagePointer decodedImage = std::make_shared<const PDFDecodedImage>(image);
+        if (decodedImage->isMatteInvalid())
+        {
+            reportRenderError(RenderErrorType::Warning, PDFTranslationContext::tr("The matte color of an image does not agree with its color space, it is not used."));
+        }
 
         imageIndex = int(m_scene->images.size());
-        m_scene->images.push_back(PDFRasterImage{ std::make_shared<const PDFImage>(image), isExplicitMask });
+        m_scene->images.push_back(decodedImage);
         if (isInlineStencilMask)
         {
             m_stencilMasks.emplace(hash, imageIndex);
@@ -896,7 +899,7 @@ bool PDFRasterSceneRecorder::performOriginalImagePainting(const PDFImage& image,
 
 void PDFRasterSceneRecorder::paintImage(int imageIndex)
 {
-    const std::shared_ptr<const PDFImage> image = m_scene->images[size_t(imageIndex)].image;
+    const PDFDecodedImagePointer image = m_scene->images[size_t(imageIndex)];
     const PDFImageData::MaskingType maskingType = image->getImageData().getMaskingType();
     const bool isStencilMask = maskingType == PDFImageData::MaskingType::ImageMask;
 

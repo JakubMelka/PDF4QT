@@ -167,6 +167,13 @@ public:
     /// Should PDF processor perform interpolation on this image?
     bool isInterpolated() const { return m_interpolate; }
 
+    /// The same for the image in /SMask or /Mask
+    bool isSoftMaskInterpolated() const { return m_isSoftMaskInterpolated; }
+
+    /// Is the mask in getSoftMaskData an explicit mask (/Mask, ISO 32000-2, 8.9.6.3)? It is the shape of the image then. /SMask and
+    /// /SMaskInData are a shape or an opacity by the graphic state (11.6.4.3).
+    bool isExplicitMask() const { return m_isExplicitMask; }
+
     /// Array of alternate images
     const std::vector<PDFAlternateImage>& getAlternates() const { return m_alternates; }
 
@@ -201,6 +208,8 @@ private:
     PDFColorSpacePointer m_colorSpace;
     RenderingIntent m_renderingIntent = RenderingIntent::Perceptual;
     bool m_interpolate = false;
+    bool m_isSoftMaskInterpolated = false;
+    bool m_isExplicitMask = false;
     std::vector<PDFAlternateImage> m_alternates;
     QByteArray m_name;
     QByteArray m_webCaptureContentSetId;
