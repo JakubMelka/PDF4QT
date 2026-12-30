@@ -1883,6 +1883,17 @@ private:
     /// The device color space of the name
     static std::optional<DeviceColorSpace> getDeviceColorSpaceByName(const QByteArray& name);
 
+    /// The color space given by a name or by an array: names in the resources of the content being processed are replaced by what they stand
+    /// for, and an array with a name only by the name (ISO 32000-2, 8.6.3)
+    PDFObject findColorSpaceObject(PDFObject object) const;
+
+    /// The device color space given by the object, also through the resources. It is the same as its name in the content, so the default color
+    /// spaces, the initial color and the nonzero overprint mode apply to it too.
+    std::optional<DeviceColorSpace> findDeviceColorSpace(const PDFObject& object) const;
+
+    /// The device color space under the space [/Pattern space] of the uncolored patterns
+    std::optional<DeviceColorSpace> findUnderlyingDeviceColorSpace(const PDFObject& object) const;
+
     /// The initial color of the color space selected by the name, converted and original
     std::pair<QColor, PDFColor> getInitialColor(const PDFAbstractColorSpace* colorSpace, const QByteArray& name);
 
@@ -2047,8 +2058,8 @@ protected:
     /// not painted, its advance is kept, the error is reported once.
     static constexpr size_t MAXIMUM_TYPE3_GLYPH_NESTING = 8;
 
-    /// Has the content selected DeviceCMYK (k, K, cs, CS), which /DefaultCMYK of its resources has replaced by the color space of the graphic
-    /// state? The same space selected by its name in the resources is another object.
+    /// Has the content selected DeviceCMYK (k, K, cs, CS, also by a name in the resources, or under an uncolored pattern), which /DefaultCMYK
+    /// of its resources has replaced by the color space of the graphic state? The space of /DefaultCMYK selected by its own name is another object.
     bool isDefaultCmykColorSpace(const PDFAbstractColorSpace* colorSpace) const;
 
     /// Numbers of the form XObjects, tiling patterns and glyphs of Type 3 fonts, which are being drawn inside of each other. Each of them

@@ -795,7 +795,6 @@ Found when the whole Ghent suite was drawn (2026-12-30). The renderer draws the 
 
 Left by the colors of the third wave:
 
-- **A color space of the resources that is only a name** (`/CS0 cs` with `/CS0` = `/DeviceCMYK`) is not recognized as replaced by `/DefaultCMYK`, so the overprint mode 1 does not keep its zero components (8.6.5.7).
 - **Paper under a white object**: the picture of the inks multiplies the paper through the inks, so a white object shows the paper; the image sink composes with the paper by 11.4.7. Both ways are needed or one of them is chosen together with the simulation of the paper.
 - **Highlight of the overprint**: the difference of two lists that differ only in `isOverprintUsed`.
 
