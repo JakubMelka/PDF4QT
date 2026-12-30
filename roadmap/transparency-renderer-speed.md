@@ -797,6 +797,7 @@ Left by the colors of the third wave:
 
 - **Paper under a white object**: the picture of the inks multiplies the paper through the inks, so a white object shows the paper; the image sink composes with the paper by 11.4.7. Both ways are needed or one of them is chosen together with the simulation of the paper.
 - **Highlight of the overprint**: the difference of two lists that differ only in `isOverprintUsed`.
+- **An unusable default space** (for example with a wrong number of components) used by an image, a shading or the `/CS` of a group does not fall back to the device space; the color operators and the uncolored patterns do.
 
 ### Step 11: Memory of the images in the normal view
 
