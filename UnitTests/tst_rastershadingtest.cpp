@@ -66,8 +66,9 @@ public:
 
     virtual std::shared_ptr<const pdf::PDFRasterSource> createSource(const Request& request) const override
     {
+        // A stencil mask has a source of its own over that of the shading
         const pdf::PDFRasterPaint& paint = request.isStroke ? request.item->strokePaint : request.item->fill;
-        return paint.type == pdf::PDFRasterPaint::Type::Shading ? pdf::PDFRasterShadingFactory::createSource(request, m_limits) : m_factory.createSource(request);
+        return paint.type == pdf::PDFRasterPaint::Type::Shading && request.item->type != pdf::PDFRasterItem::Type::StencilMask ? pdf::PDFRasterShadingFactory::createSource(request, m_limits) : m_factory.createSource(request);
     }
     virtual std::shared_ptr<const pdf::PDFRasterMask> createMask(const MaskRequest& request) const override { return m_factory.createMask(request); }
 
@@ -232,6 +233,8 @@ private slots:
     void exactColors_data();
     void exactColors();
     void memoryOfInterpolation();
+    void budgetOfInterpolation();
+    void objectsOfInterpolation();
     void colorSpaces_data();
     void colorSpaces();
     void limitedColors_data();
@@ -1023,7 +1026,8 @@ void RasterShadingTest::interpolatedJumps()
     QFETCH(QList<double>, bounds);
     QFETCH(bool, isPostScript);
     QFETCH(bool, isReversed);
-    const auto getPartColor = [](qsizetype part) { return Color{ part % 2 == 0 ? 0.0 : 1.0, 0.1 * double(part), 0.5 }; };
+    // The parts on both sides of a narrow one are the same, so it is not found by them
+    const auto getPartColor = [](qsizetype part) { return part % 2 == 0 ? Color{ 0.0, 0.7, 0.5 } : Color{ 1.0, 0.2, 0.5 }; };
     const auto write = [&](const QByteArray& entries)
     {
         return Page::Write([&, entries](RasterTestPage& page)
@@ -1143,10 +1147,85 @@ void RasterShadingTest::memoryOfInterpolation()
             const std::vector<float> values = page.draw(list);
             return list.isValid() && list.getErrors().empty() && list.getElementCount() == 1 && getDifference(values, exact) <= INTERPOLATION_ERROR ? std::optional(values == exact) : std::nullopt;
         };
-        QCOMPARE(isExact(1000), std::optional(true));
-        QCOMPARE(isExact(80 * 1024), std::optional(false));
+        QCOMPARE(isExact(8 * 100), std::optional(true));
+        QCOMPARE(isExact(8 * 80 * 1024), std::optional(false));
         QCOMPARE(isExact(page.settings.maximumPreparationMemory), std::optional(false));
     }
+}
+
+void RasterShadingTest::budgetOfInterpolation()
+{
+    // The tables of 100 shadings in a soft mask have at least 256 * 17 * 4 bytes, nearly 2 MB, but they leave seven eighths of the memory of the page for the mesh
+    const Page page([](RasterTestPage& p)
+    {
+        QByteArray content;
+        for (int i = 0; i < 100; ++i)
+        {
+            content += p.addShading("/ShadingType 2 /ColorSpace /DeviceGray /Extend [true true] /Coords [0 0 200 " + RasterTestPage::number(150.0 + 0.3 * i) + "] /Function " + RasterTestPage::createExponentialFunction({ 0.2 }, { 1.0 }, 2.0)) + " sh ";
+        }
+        std::mt19937 random(3);
+        RasterTestMeshData mesh;
+        for (int i = 0; i < 5000; ++i)
+        {
+            const QPointF position(random() % 150, random() % 150);
+            for (const QPointF& point : { QPointF(0, 0), QPointF(10, 0), QPointF(0, 10) })
+            {
+                mesh.addFlag(0).addPoint(position + point).addColor({ 0.5 });
+            }
+        }
+        const QByteArray masked = p.addMaskState(p.createSoftMask("Luminosity", p.addGroup(content, true, false, "/DeviceGray")));
+        p.add("q " + masked + " gs 1 0 0 rg 0 0 100 100 re f Q " + p.addMeshShading("/ShadingType 4 /ColorSpace /DeviceGray", mesh, 1) + " sh");
+    }, QSize(1500, 1500));
+    QVERIFY(page.errors.empty());
+    const auto getElementCount = [&page](qint64 memory)
+    {
+        pdf::PDFRasterDrawListSettings settings = page.settings;
+        settings.maximumPreparationMemory = memory;
+        return pdf::PDFRasterDrawList(*page.scene, settings).getElementCount();
+    };
+
+    // The mesh has 15000 vertices with 32 bytes and 5000 triangles with 40 bytes
+    constexpr qint64 MESH_SIZE = 15000 * 32 + 5000 * 40;
+    QCOMPARE(getElementCount(2 * MESH_SIZE), 2);
+    QCOMPARE(getElementCount(MESH_SIZE / 2), 1);
+}
+
+void RasterShadingTest::objectsOfInterpolation()
+{
+    // An object smaller than the colors for its interpolation has exact ones, more objects painted by one source share them
+    const auto isExact = [](const Page::Write& paint)
+    {
+        const Page::Write write = [&paint](RasterTestPage& p)
+        {
+            p.add("/Pattern cs " + p.addShadingPattern("/ShadingType 2 /ColorSpace /DeviceRGB /Extend [true true] /Coords [0 0 190 170]" + getGradientFunction()) + " scn ");
+            paint(p);
+        };
+        const std::vector<float> values = Page(write).draw();
+        const std::vector<float> exact = Page(write, QSize(SIZE, SIZE), 128, getExactLimits()).draw();
+        const bool isPainted = std::any_of(exact.cbegin(), exact.cend(), [](float value) { return value > 0.0f; });
+        return isPainted && getDifference(values, exact) <= INTERPOLATION_ERROR ? std::optional(values == exact) : std::nullopt;
+    };
+    QCOMPARE(isExact([](RasterTestPage& p) { p.add("90 90 3 3 re f"); }), std::optional(true));
+    QCOMPARE(isExact([](RasterTestPage& p) { p.add("50 50 80 80 re f"); }), std::optional(false));
+    QCOMPARE(isExact([](RasterTestPage& p)
+    {
+        for (int i = 0; i < 400; ++i)
+        {
+            p.add(RasterTestPage::rect(QRectF(10.0 * (i % 20), 10.0 * (i / 20), 3.0, 3.0)) + "f ");
+        }
+    }), std::optional(false));
+
+    // The pattern paints one stencil mask, or strips thinner than a pixel, which are joined to one object
+    const auto paintStencils = [](RasterTestPage& p, int count)
+    {
+        const QByteArray stencil = p.addResource("XObject", p.addStream("/Subtype /Image /ImageMask true /Width 8 /Height 4 /BitsPerComponent 1 /Decode [0 1]", QByteArray(4, char(0x3C))));
+        for (int i = 0; i < count; ++i)
+        {
+            p.add("q " + RasterTestPage::numbers({ 160.0, 0.0, 0.0, 160.0 / count, 20.0, 20.0 + 160.0 / count * i }) + " cm " + stencil + " Do Q ");
+        }
+    };
+    QCOMPARE(isExact([&](RasterTestPage& p) { paintStencils(p, 1); }), std::optional(false));
+    QCOMPARE(isExact([&](RasterTestPage& p) { paintStencils(p, 320); }), std::optional(false));
 }
 
 void RasterShadingTest::colorSpaces_data()
@@ -2676,13 +2755,18 @@ void RasterShadingTest::sameBits()
         }
     }
 
-    // The same shading with a region that is not a whole tile: the clip begins inside of the tiles
-    const Page clipped([&write](RasterTestPage& p) { p.add("51.2 33.1 80 90 re W n "); write(p); }, size, 64);
-    const std::vector<float> clippedValues = clipped.draw();
+    // The same shading with a region that is not a whole tile: the clip begins inside of the tiles. It is another page with smaller objects, so other colors can
+    // be interpolated; the exact ones have the same bits.
+    const Page::Write writeClipped = [&write](RasterTestPage& p) { p.add("51.2 33.1 80 90 re W n "); write(p); };
+    const std::vector<float> clippedValues = Page(writeClipped, size, 64).draw();
+    const std::vector<float> exactClippedValues = Page(writeClipped, size, 64, getExactLimits()).draw();
+    const std::vector<float> exactValues = Page(write, size, 128, getExactLimits()).draw();
     for (int y = 200; y < 300; ++y)
     {
         const size_t offset = (size_t(y) * size_t(size.width()) + 120) * 4;
-        QVERIFY(std::equal(clippedValues.cbegin() + qsizetype(offset), clippedValues.cbegin() + qsizetype(offset + 400), expected.cbegin() + qsizetype(offset)));
+        const auto getRow = [offset](const std::vector<float>& values) { return std::vector<float>(values.cbegin() + qsizetype(offset), values.cbegin() + qsizetype(offset + 400)); };
+        QVERIFY(getRow(exactClippedValues) == getRow(exactValues));
+        QVERIFY(getDifference(getRow(clippedValues), getRow(exactValues)) <= INTERPOLATION_ERROR);
     }
 }
 

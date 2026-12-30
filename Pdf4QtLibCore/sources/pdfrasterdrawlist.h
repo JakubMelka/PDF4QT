@@ -129,6 +129,14 @@ public:
     /// Working memory of \p getRows in bytes, taken from PDFTileRenderer::getMemory
     virtual qint64 getMemorySize(int tileSize) const { Q_UNUSED(tileSize); return 0; }
 
+    /// Tells the source the pixels of an object of the list that is painted by it. It is called once for each object of the finished list in the thread of the
+    /// preparation, then \p finishObjects is called, both before getMemorySize and getRows. A source whose object is not known only does not use what
+    /// it could prepare for its objects.
+    virtual void addObject(const QRect& bounds) const { Q_UNUSED(bounds); }
+
+    /// All objects are known. The source can prepare data that make its drawing faster, the colors must not depend on the drawn part of the page.
+    virtual void finishObjects(PDFRasterPreparation& preparation) const { Q_UNUSED(preparation); }
+
     /// Fills the rows. The values have to depend only on the pixel, not on the area.
     virtual void getRows(const Rows& rows, PDFTileRenderer& renderer) const = 0;
 };
@@ -589,7 +597,8 @@ struct PDFRasterPreparation
 
     explicit PDFRasterPreparation(const PDFRasterDrawListSettings& settings) :
         remainingWork(settings.maximumPreparationWork),
-        remainingMemory(settings.maximumPreparationMemory)
+        remainingMemory(settings.maximumPreparationMemory),
+        remainingOptionalMemory(settings.maximumPreparationMemory / 8)
     {
 
     }
@@ -610,8 +619,21 @@ struct PDFRasterPreparation
         return true;
     }
 
+    /// Takes memory for data that only make the drawing faster. They have a small part of the budget, so an object that cannot be painted without its data
+    /// is not refused because of them.
+    bool takeOptionalMemory(qint64 memory)
+    {
+        if (memory > remainingOptionalMemory || !takeBudget(0, memory))
+        {
+            return false;
+        }
+        remainingOptionalMemory -= memory;
+        return true;
+    }
+
     qint64 remainingWork = 0;
     qint64 remainingMemory = 0;
+    qint64 remainingOptionalMemory = 0;
 
     qint64 elementCount = 0;
     bool isTooLarge = false;
