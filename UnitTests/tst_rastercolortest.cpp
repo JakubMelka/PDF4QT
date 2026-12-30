@@ -78,6 +78,7 @@ private slots:
     void convertedRowsInUsedMemory();
     void convertedGroup_data();
     void convertedGroup();
+    void groupOutOfGamut();
     void groupsWithoutProfiles();
     void objectsWithoutProfiles();
     void numbersOutOfRange();
@@ -1016,6 +1017,44 @@ void RasterColorTest::convertedGroup()
     }
 }
 
+void RasterColorTest::groupOutOfGamut()
+{
+    // The saturated colors of the wide profile are out of sRGB. They are limited: a component over 1 would be a negative tint, and a byte over 255.
+    RasterTestPage page;
+    const QByteArray profile = page.createIccBased(RasterTestProfiles::createWideRgb(), 3);
+    const pdf::PDFDocument document = page.build();
+    const pdf::PDFRasterColorConversion conversion(parseSpace(profile, document), RasterTestTree::createSpace(Model::RGB), createLittleCms(), getMode());
+    pdf::PDFGraphicsKernelMemory memory;
+    memory.allocate(7 * 64 + quint64(conversion.getMemorySize(16)));
+    std::array<float*, 7> planes = { };
+    for (float*& plane : planes)
+    {
+        plane = memory.takeFloats(16);
+    }
+    for (int i = 0; i < 16; ++i)
+    {
+        // All combinations of 0 and 1
+        for (int j = 0; j < 3; ++j)
+        {
+            planes[size_t(j)][i] = i >> j & 1 ? 1.0f : 0.0f;
+        }
+        planes[6][i] = 1.0f;
+    }
+    conversion.convert(planes.data(), planes[6], planes.data() + 3, 16, 16, 1, memory);
+    int limitedCount = 0;
+    for (int j = 0; j < 3; ++j)
+    {
+        for (int i = 0; i < 16; ++i)
+        {
+            const float tint = planes[size_t(3 + j)][i];
+            QVERIFY2(tint >= 0.0f && tint <= 1.0f, qPrintable(QString::number(double(tint))));
+            limitedCount += tint == 0.0f || tint == 1.0f ? 1 : 0;
+        }
+    }
+    // Each of the six colors has two components out of the range at least in one of them, black and white are the same
+    QVERIFY2(limitedCount >= 24, qPrintable(QString::number(limitedCount)));
+}
+
 void RasterColorTest::groupsWithoutProfiles()
 {
     // A color management without profiles cannot convert a CIE-based space of a group: it is taken for the device space with the same components
@@ -1209,13 +1248,16 @@ void RasterColorTest::defaultSpaceIsSpaceOfGroup()
     {
         return componentCount == 4 ? RasterTestProfiles::createCmyk(false, isOther) : componentCount == 3 ? RasterTestProfiles::createRgb(isOther ? 2.0 : 1.0) : RasterTestProfiles::createGray(isOther ? 2.0 : 1.0);
     };
+    // A profile has the time of its creation, so two of them can differ
+    const QByteArray profile = createProfile(false);
+    const QByteArray otherProfile = createProfile(true);
     for (const bool isOther : { false, true })
     {
         for (const bool isNested : { false, true })
         {
             RasterTestPage page;
-            page.setGroup("/CS " + page.createIccBased(createProfile(false), componentCount));
-            page.setResource("ColorSpace", defaultName, page.createIccBased(createProfile(isOther), componentCount));
+            page.setGroup("/CS " + page.createIccBased(profile, componentCount));
+            page.setResource("ColorSpace", defaultName, page.createIccBased(isOther ? otherProfile : profile, componentCount));
             const QByteArray content = color + " 50 50 100 100 re f";
             page.add(isNested ? QByteArray(page.addGroup(content, true, false, deviceSpace) + " Do") : content);
             RasterTestDrawOptions options;
