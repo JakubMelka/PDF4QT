@@ -165,6 +165,7 @@ void PDFTileRenderer::takeCachedPlanes()
             plane.data = takePlane();
         }
     }
+    m_boxPlane = m_drawList.getClips().getBoxClip() != 0 ? takePlane() : nullptr;
 }
 
 void PDFTileRenderer::resetCachedPlanes()
@@ -259,6 +260,7 @@ bool PDFTileRenderer::drawTile(int tile, const PDFOperationControl* operationCon
     m_tile = tile;
     m_operationControl = operationControl;
     m_tileRect = m_drawList.getTileRect(tile);
+    m_drawnRect = m_tileRect;
     m_isCanceled = false;
     resetCachedPlanes();
 
@@ -348,6 +350,12 @@ PDFTileRenderer::GroupPlanes PDFTileRenderer::takePlanes(const QRect& area, Mask
     return planes;
 }
 
+bool PDFTileRenderer::isInside(const QRect& area, const QPointF& offset) const
+{
+    const QRect& bounds = m_drawList.getGroup(0).bounds;
+    return QRect(QPoint(bounds.left() + qCeil(offset.x()), bounds.top() + qCeil(offset.y())), QPoint(bounds.right() + qFloor(offset.x()), bounds.bottom() + qFloor(offset.y()))).contains(area);
+}
+
 void PDFTileRenderer::clearPlanes(GroupPlanes& planes) const
 {
     const size_t count = size_t(planes.area.height()) * size_t(m_rowLength);
@@ -387,6 +395,12 @@ QRect PDFTileRenderer::drawNested(GroupPlanes& planes, const QRect& part, const 
     {
         return QRect();
     }
+    m_drawnRect = buffers.region.area;
+    if (!prepareBox(buffers.region, first))
+    {
+        m_elements.resize(first);
+        return QRect();
+    }
 
     buffers.colors = planes.colors;
     buffers.painted = planes.painted;
@@ -401,7 +415,73 @@ QRect PDFTileRenderer::drawNested(GroupPlanes& planes, const QRect& part, const 
     paintElements(buffers, first);
     planes.painted = buffers.painted;
     planes.isEmpty = buffers.isEmpty;
+
+    if (m_isBoxPartial && m_drawList.getBoxUse() == PDFRasterDrawList::BoxUse::Result && !buffers.isEmpty)
+    {
+        // The planes have only this cell
+        const auto applyBox = [this, &buffers](float* plane)
+        {
+            for (int y = 0; y < buffers.region.rows; ++y)
+            {
+                const qsizetype rowOffset = buffers.region.offset + qsizetype(y) * m_rowLength;
+                m_kernel.multiplyBy(plane + rowOffset, m_boxPlane + rowOffset, buffers.region.count);
+            }
+        };
+        applyBox(buffers.alpha);
+        if (buffers.shape)
+        {
+            applyBox(buffers.shape);
+        }
+        for (Mask remaining = buffers.painted; remaining != 0; remaining &= remaining - 1)
+        {
+            applyBox(buffers.colors[size_t(std::countr_zero(remaining))]);
+        }
+    }
     return buffers.region.area;
+}
+
+bool PDFTileRenderer::prepareBox(const Region& region, size_t first)
+{
+    m_isBoxPartial = false;
+    if (!m_boxPlane)
+    {
+        return true;
+    }
+
+    const PDFRasterClips& clips = m_drawList.getClips();
+    m_boxPixels = clips.getFullPixels(clips.getBoxClip(), m_offset);
+    const auto isInside = [this, &region](int index) { return m_boxPixels.contains(getMovedRect(m_drawList.getElement(index).bounds).intersected(region.area)); };
+    if (m_boxPixels.contains(region.area) || std::all_of(m_elements.cbegin() + qsizetype(first), m_elements.cend(), isInside))
+    {
+        return true;
+    }
+
+    PDFRasterPlane plane;
+    plane.data = m_boxPlane + region.offset;
+    plane.rowLength = m_rowLength;
+    plane.area = region.area;
+    const PDFRasterFill fill = clips.getCoverage(clips.getBoxClip(), plane, m_offset, *m_workspace);
+    m_isBoxPartial = fill == PDFRasterFill::Partial;
+    for (int y = 0; y < region.rows && m_isBoxPartial; ++y)
+    {
+        // Behind the right edge of the picture
+        float* row = plane.data + qsizetype(y) * m_rowLength;
+        std::fill(row + region.area.width(), row + region.count, 0.0f);
+    }
+    return fill != PDFRasterFill::Empty;
+}
+
+void PDFTileRenderer::divideByBox(float* plane, const Region& region) const
+{
+    if (!m_isBoxPartial || m_boxPixels.contains(region.area))
+    {
+        return;
+    }
+    for (int y = 0; y < region.rows; ++y)
+    {
+        const qsizetype offset = region.offset + qsizetype(y) * m_rowLength;
+        m_kernel.unpremultiply(plane + offset, plane + offset, m_boxPlane + offset, region.count);
+    }
 }
 
 void PDFTileRenderer::addPlanes(GroupPlanes& target, const GroupPlanes& source, const QRect& pixels) const
@@ -688,7 +768,7 @@ PDFRasterFill PDFTileRenderer::getCachedPlane(CachedPlanes& planes, int index, b
     {
         // An element needs at most two clips, so the oldest plane is not used by it
         it = std::min_element(planes.begin(), planes.end(), [](const CachedPlane& left, const CachedPlane& right) { return left.lastUse < right.lastUse; });
-        const Region region = getRegion(isClip ? getMovedRect(m_drawList.getClips().getBounds(index)) : m_tileRect);
+        const Region region = getRegion(isClip ? m_drawnRect.intersected(getMovedRect(m_drawList.getClips().getBounds(index))) : m_drawnRect);
         it->index = index;
         PDFRasterPlane plane;
         plane.data = it->data + region.offset;
@@ -705,6 +785,10 @@ PDFRasterFill PDFTileRenderer::getCachedPlane(CachedPlanes& planes, int index, b
             {
                 float* row = plane.data + qsizetype(y) * m_rowLength;
                 std::fill(row + region.area.width(), row + region.count, 0.0f);
+            }
+            if (isClip)
+            {
+                divideByBox(it->data, region);
             }
         }
         else if (it->fill == PDFRasterFill::Empty && !isClip)
@@ -746,6 +830,11 @@ bool PDFTileRenderer::getMasks(const Buffers& buffers, const PDFRasterDrawElemen
         }
     }
 
+    if (m_isBoxPartial && m_drawList.getBoxUse() == PDFRasterDrawList::BoxUse::RootElements && buffers.group == &m_drawList.getGroup(0))
+    {
+        masks.clips.back() = m_boxPlane;
+    }
+
     if (element.mask >= 0 && getCachedPlane(m_masks, element.mask, false, masks.mask) == PDFRasterFill::Empty)
     {
         return !isMaskSkipped(buffers, element);
@@ -767,6 +856,10 @@ bool PDFTileRenderer::getCoverage(int shape, const Region& region, float*& data)
     if (fill == PDFRasterFill::Full)
     {
         data = nullptr;
+    }
+    else
+    {
+        divideByBox(data, region);
     }
     return true;
 }

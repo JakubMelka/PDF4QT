@@ -92,7 +92,7 @@ private slots:
     void canceledCoverage();
     void movedShapes();
     void boxOfCell();
-    void containedShapes();
+    void fullPixels();
     void sharedBudget();
 
 private:
@@ -740,22 +740,18 @@ void RasterClipTest::boxOfCell()
     QCOMPARE(PDFRasterClips(nodes, QTransform(), PAGE).getBoxClip(), 0);
 }
 
-void RasterClipTest::containedShapes()
+void RasterClipTest::fullPixels()
 {
+    // Only the whole pixels of a rectangle, also of a moved one. Nothing is known about other clips.
     const std::vector<PDFRasterClipNode> nodes = { PDFRasterClipNode(), createNode(0, { createRectangle(2.5, 3.0, 10.25, 15.0) }), createNode(0, { { QPointF(-20.0, -20.0), QPointF(90.0, -20.0), QPointF(-20.0, 90.0) } }), createNode(0, { createRectangle(30, 30, 40, 40) }) };
     const PDFRasterClips clips(nodes, QTransform(), PAGE);
-    const auto contains = [&clips](int clip, double left, double top, double right, double bottom) { return clips.contains(clip, PDFRasterShape::createFill(*createGeometry({ createRectangle(left, top, right, bottom) }), QTransform(), PAGE, false)); };
-    QVERIFY(contains(0, 0.0, 0.0, 20.0, 20.0));
-    // Also with common sides
-    QVERIFY(contains(1, 2.5, 3.0, 10.25, 15.0));
-    QVERIFY(contains(1, 4.0, 5.0, 6.0, 7.0));
-    QVERIFY(!contains(1, 2.4, 3.0, 10.25, 15.0));
-    QVERIFY(!contains(1, 2.5, 2.9, 10.25, 15.0));
-    QVERIFY(!contains(1, 2.5, 3.0, 10.3, 15.0));
-    QVERIFY(!contains(1, 2.5, 3.0, 10.25, 15.1));
-    // Only a rectangle is tested, and nothing is in an empty clip
-    QVERIFY(!contains(2, 4.0, 5.0, 6.0, 7.0));
-    QVERIFY(!contains(3, 4.0, 5.0, 6.0, 7.0));
+    QCOMPARE(clips.getFullPixels(1, QPointF()), QRect(QPoint(3, 3), QPoint(9, 14)));
+    QCOMPARE(clips.getFullPixels(1, QPointF(0.5, 0.25)), QRect(QPoint(3, 4), QPoint(9, 14)));
+    QCOMPARE(clips.getFullPixels(1, QPointF(-5.25, 100.0)), QRect(QPoint(-2, 103), QPoint(4, 114)));
+    for (const int clip : { 0, 2, 3 })
+    {
+        QVERIFY(clips.getFullPixels(clip, QPointF()).isEmpty());
+    }
 }
 
 void RasterClipTest::sharedBudget()

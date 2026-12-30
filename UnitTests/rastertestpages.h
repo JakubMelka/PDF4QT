@@ -82,7 +82,8 @@ public:
     RasterTestProfiles() = delete;
 
     /// A profile of a gray space with the gamma
-    static QByteArray createGray(double gamma);
+    /// \param black Y of the color 0
+    static QByteArray createGray(double gamma, double black = 0.0);
 
     /// A profile of an RGB space with the primaries of sRGB (white D65) and the gamma. For the gamma 1 its Y is
     /// 0.2126 R + 0.7152 G + 0.0722 B (getSrgbLuminosity).
