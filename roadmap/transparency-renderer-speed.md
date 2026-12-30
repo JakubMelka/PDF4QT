@@ -776,6 +776,17 @@ Found by reading the code and the sources of Little CMS on 2026-12-29, approved 
 
 Update the help page of the tool and the texts for the assistants. The changes of the user interface (the option of 2, the zoom, the place of the intent) are drawn in Figma and approved by the owner first, together with the two tools above.
 
+### Step 10: What the application has to set
+
+Found when the whole Ghent suite was drawn (2026-12-30). The renderer draws the suite right only when the tools give it these settings; each of them needs a test of the tool.
+
+- **Spot inks**: the inks of the page are passed to the list, the picture is made by `PDFRasterInkSink` and `PDFRasterInkPicture`. A simple picture on the paper without the inks has crosses in GWG 2.0, 3.0, 4.0.1 and 4.1 (the overprint through the alternate space, 8.6.6.4).
+- **Space of a page without a group**: DeviceCMYK, when the output intent is CMYK. At least 36 of 52 files have no page group; with DeviceRGB 13 of them are wrong.
+- **Overprint** on. Without it 17 of 52 files change.
+- **CMYK profile** from the output intent, as the default settings do already.
+- **Default CMYK profile** of a document without an output intent: it is the first one installed in the system today (`pdfcms.cpp`), so the colors depend on the computer, and an old profile can draw RGB images with the intent Saturation nearly black. Choose a fixed rule, the owner decides.
+- **Layers**: the default view is right; a choice of the configurations (`/Configs`) belongs to the application.
+
 ### Step 11: Memory of the images in the normal view
 
 Decided by the owner on 2026-12-30. A compiled page holds each image converted to RGB in its full size, 4 bytes for a pixel. It is the largest part of the cache of compiled pages, and for some documents its limit of 512 MB is not enough.
@@ -791,6 +802,7 @@ Decided by the owner on 2026-12-30. A compiled page holds each image converted t
 Decided by the owner on 2026-12-30. The graphic state begins with Perceptual (`PDFPageContentProcessorState`, a deliberate deviation in `NOTES.txt`), the specification says RelativeColorimetric (8.6.5.8, Table 51). It is corrected to the specification.
 
 - The change concerns also the normal view, above all colors and images with a CMYK profile that has a table for each intent. The black point compensation belongs to it: without it the black of the print can look as a dark gray.
+- The Ghent suite confirms it (2026-12-30): the only wrong field of its 64 test pages, Luminosity in GWG 16.4, is right with RelativeColorimetric, and no other field becomes worse.
 - **Compare before the change** some real pages in CMYK and in sRGB: Perceptual and RelativeColorimetric, both with and without the black point compensation. The owner sees the pictures before the change is merged. Then decide what the default of the black point compensation (8.6.5.9) in the settings is.
 - Correct everything that relies on the old value: the reset of the state at the beginning of a page, of a pattern cell and of a Type 3 glyph, an unknown name of an intent (RelativeColorimetric too), and the choice "by the document" of the view and of Soft Proofing.
 - Remove the item 8.6.5.8 from `NOTES.txt`, and correct the item 8.6.5.9, because the new renderer respects the parameter of the document.
