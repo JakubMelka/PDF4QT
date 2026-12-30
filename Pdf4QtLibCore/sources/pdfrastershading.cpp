@@ -323,6 +323,31 @@ public:
                std::all_of(m_functions.cbegin(), m_functions.cend(), [this, outputCount](const PDFFunctionPtr& function) { return function && function->getInputVariableCount() == m_inputCount && function->getOutputVariableCount() == outputCount; });
     }
 
+    /// Can the functions be computed in the ends and in the middle of their domains?
+    bool isApplicable() const
+    {
+        if (!hasFunction())
+        {
+            return true;
+        }
+
+        const std::vector<PDFReal>& domain = m_functions.front()->getDomain();
+        std::array<float, PDFColor::MAXIMUM_SIZE> color = { };
+        for (const PDFReal ratio : { 0.0, 0.5, 1.0 })
+        {
+            std::array<PDFReal, 2> inputs = { };
+            for (size_t i = 0; i < m_inputCount; ++i)
+            {
+                inputs[i] = domain[2 * i] * (1.0 - ratio) + domain[2 * i + 1] * ratio;
+            }
+            if (!applyFunctions(inputs.data(), 1, color.data()))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     const PDFRasterObjectColorConversion& getConversion() const { return m_conversion; }
     size_t getComponentCount() const { return m_componentCount; }
     bool hasFunction() const { return !m_functions.empty(); }
@@ -674,7 +699,7 @@ void PDFRasterShadingSource::getRows(const Rows& rows, PDFTileRenderer& renderer
     {
         kernel.fill(shape, fill == PDFRasterFill::Full ? 1.0f : 0.0f, int(pixelCount));
     }
-    tile.shape = fill == PDFRasterFill::Partial || !m_parameters.isShapeFull ? shape : nullptr;
+    tile.shape = fill != PDFRasterFill::Full || !m_parameters.isShapeFull ? shape : nullptr;
 
     // The colors, each one once
     tile.indices = memory.takeIntegers(pixelCount);
@@ -1090,6 +1115,11 @@ std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::create()
     {
         return createEmpty(PDFTranslationContext::tr("The function of a shading has a wrong number of inputs or outputs."));
     }
+    if (!colors->isApplicable())
+    {
+        // It is painted, the function can fail only for some inputs
+        m_request.reportError(RenderErrorType::Error, PDFTranslationContext::tr("The function of a shading has an error."));
+    }
     if (!colors->getConversion().isPainted())
     {
         return std::make_shared<PDFRasterEmptyShadingSource>();
@@ -1099,22 +1129,16 @@ std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::create()
     parameters.page = QRect(QPoint(0, 0), m_request.settings->size);
 
     const PDFColor& background = pattern->getOriginalBackgroundColor();
-    if (!shading.isOperator && background.size() > 0)
+    if (!shading.isOperator && background.size() == colors->getComponentCount())
     {
-        if (background.size() == colors->getComponentCount())
+        // A background with another number of components is refused, when the pattern is read
+        std::array<PDFColorComponent, PDFColor::MAXIMUM_SIZE> components = { };
+        for (size_t i = 0; i < background.size(); ++i)
         {
-            std::array<PDFColorComponent, PDFColor::MAXIMUM_SIZE> components = { };
-            for (size_t i = 0; i < background.size(); ++i)
-            {
-                components[i] = background[i];
-            }
-            colors->limitColors(components.data(), 1);
-            parameters.background = colors->getConversion().getTints(components.data());
+            components[i] = background[i];
         }
-        else
-        {
-            m_request.reportError(RenderErrorType::Error, PDFTranslationContext::tr("The background of a shading has a wrong number of components."));
-        }
+        colors->limitColors(components.data(), 1);
+        parameters.background = colors->getConversion().getTints(components.data());
     }
 
     // A shading without /BBox has the default rectangle; one without an area at another place clips everything

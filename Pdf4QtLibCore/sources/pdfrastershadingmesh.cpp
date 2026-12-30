@@ -661,6 +661,11 @@ void PDFRasterShadingMeshPainter::markEdge(Edge edge, const QPointF& first, cons
             continue;
         }
 
+        // Out of the tile the numbers can be larger than an integer
+        if (begin > end)
+        {
+            continue;
+        }
         const int row = y - tile.top();
         for (int x = int(begin); x <= int(end); ++x)
         {
@@ -1143,12 +1148,13 @@ void PDFRasterShadingMesh::limitCells(qint64 maximumCount)
         qint64 count = 0;
         for (size_t i = 0; i < m_items.size() && count <= maximumCount; ++i)
         {
-            const Item& item = m_items[i];
+            Item& item = m_items[i];
             if (!item.bounds.isEmpty())
             {
                 const int level = item.levelU + item.levelV;
                 const bool isSmall = level <= PDFRasterShadingMeshPainter::BLOCK_LEVEL;
-                count += isSmall ? qint64(1) << level : PDFRasterShadingMeshPainter::getCellCount(*this, int(i), m_page, maximumCount + 1 - count);
+                item.cellCount = int(isSmall ? qint64(1) << level : PDFRasterShadingMeshPainter::getCellCount(*this, int(i), m_page, maximumCount + 1 - count));
+                count += item.cellCount;
             }
         }
         if (count <= maximumCount)
@@ -1221,7 +1227,7 @@ void PDFRasterShadingMesh::createBins()
             const qint64 tileCount = qint64(tiles.width()) * tiles.height();
 
             // The cells are divided evenly between the tiles
-            const qint64 work = 1 + (qint64(1) << (m_items[i].levelU + m_items[i].levelV)) / (CELLS_OF_WORK * tileCount);
+            const qint64 work = 1 + m_items[i].cellCount / (CELLS_OF_WORK * tileCount);
             const auto add = [&](size_t bin)
             {
                 if (isFilling)

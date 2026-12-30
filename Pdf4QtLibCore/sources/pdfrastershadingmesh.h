@@ -154,6 +154,7 @@ private:
         quint8 levelV = 0;
         std::array<quint8, SideCount> sideLevels = { }; ///< The outer curves have 2^level parts
         quint8 outerEdges = 0;      ///< Triangle: a bit for each edge, whose two sides differ (from the first vertex to the second one, ...)
+        int cellCount = 1;          ///< Patch: the cells on the page with the way to them
     };
 
     /// The number of an item that only touches a pixel, while a tile is drawn, and back
