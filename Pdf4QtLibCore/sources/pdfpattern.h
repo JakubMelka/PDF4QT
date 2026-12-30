@@ -242,6 +242,9 @@ public:
     /// pattern coordinate system).
     const QRectF& getBoundingBox() const { return m_boundingBox; }
 
+    /// Is there a bounding box? One without an area is a bounding box too, nothing is inside of it.
+    bool hasBoundingBox() const { return m_boundingBox.width() >= 0.0; }
+
     /// Returns transformation matrix from pattern space to the default
     /// target space.
     const QTransform& getMatrix() const { return m_matrix; }
@@ -285,7 +288,10 @@ public:
                                               bool ignoreBackgroundColor);
 
 protected:
-    QRectF m_boundingBox;
+    /// The bounding box of a shading without one
+    static QRectF getMissingBoundingBox() { return QRectF(0.0, 0.0, -1.0, -1.0); }
+
+    QRectF m_boundingBox = getMissingBoundingBox();
     QTransform m_matrix;
 };
 
@@ -617,6 +623,10 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFShadingMeshData
     std::vector<uint32_t> triangles;    ///< Three vertices for each triangle, empty for patches
     bool isComplete = true;             ///< False: the data are wrong at some place, everything before it is here
     bool isLimited = false;             ///< There is more than the limit of the caller
+    bool isCanceled = false;            ///< The rest is not read, the data have no meaning
+
+    /// Size of the memory in bytes
+    size_t getMemorySize() const { return points.capacity() * sizeof(QPointF) + colors.capacity() * sizeof(float) + triangles.capacity() * sizeof(uint32_t); }
 
     size_t getPatchCount() const { return isPatchMesh ? points.size() / PATCH_POINT_COUNT : 0; }
 
@@ -627,11 +637,17 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFShadingMeshData
 class PDFType4567Shading : public PDFShadingPattern
 {
 public:
+    static constexpr size_t CONTROL_PERIOD = 4096;
+
     explicit PDFType4567Shading() = default;
 
     /// Reads the triangles or the patches of the document
     /// \param maximumCount Largest number of the vertices or of the patches
-    virtual PDFShadingMeshData readMeshData(size_t maximumCount) const = 0;
+    /// \param operationControl Asked once for CONTROL_PERIOD vertices or patches
+    virtual PDFShadingMeshData readMeshData(size_t maximumCount, const PDFOperationControl* operationControl = nullptr) const = 0;
+
+    /// Returns a key of everything that readMeshData uses: shadings with the same key have the same data. An Indexed color space is compared by its object.
+    virtual QByteArray getDataKey() const;
 
     /// Color functions, empty = the colors of the data are in the color space
     const std::vector<PDFFunctionPtr>& getFunctions() const { return m_functions; }
@@ -672,7 +688,7 @@ protected:
 
     /// Reads the vertices of the types 4 and 5
     /// \param flags Edge flags of the type 4, else nullptr
-    void readVertices(size_t maximumCount, PDFShadingMeshData& data, std::vector<uint8_t>* flags) const;
+    void readVertices(size_t maximumCount, PDFShadingMeshData& data, std::vector<uint8_t>* flags, const PDFOperationControl* operationControl) const;
 
     using InitializeFunction = std::function<void(std::vector<QPointF>&&, size_t)>;
     using AddTriangleFunction = std::function<void(const std::array<uint32_t, 3>&, const std::array<PDFColor, 3>&)>;
@@ -749,7 +765,7 @@ public:
                                const PDFOperationControl* operationControl,
                                PDFMeshLimit* limit) const override;
     virtual PDFShadingSampler* createSampler(QTransform userSpaceToDeviceSpaceMatrix) const override;
-    virtual PDFShadingMeshData readMeshData(size_t maximumCount) const override;
+    virtual PDFShadingMeshData readMeshData(size_t maximumCount, const PDFOperationControl* operationControl = nullptr) const override;
 
 private:
     friend class PDFPattern;
@@ -757,9 +773,13 @@ private:
 
 class PDFLatticeFormGouradTriangleShading : public PDFType4567Shading
 {
+private:
+    using BaseClass = PDFType4567Shading;
+
 public:
     explicit PDFLatticeFormGouradTriangleShading() = default;
 
+    virtual QByteArray getDataKey() const override;
     virtual ShadingType getShadingType() const override;
     virtual PDFMesh createMesh(const PDFMeshQualitySettings& settings,
                                const PDFCMS* cms,
@@ -768,7 +788,7 @@ public:
                                const PDFOperationControl* operationControl,
                                PDFMeshLimit* limit) const override;
     virtual PDFShadingSampler* createSampler(QTransform userSpaceToDeviceSpaceMatrix) const override;
-    virtual PDFShadingMeshData readMeshData(size_t maximumCount) const override;
+    virtual PDFShadingMeshData readMeshData(size_t maximumCount, const PDFOperationControl* operationControl = nullptr) const override;
 
 private:
     friend class PDFPattern;
@@ -902,7 +922,7 @@ protected:
     struct Triangle;
 
     /// Reads the patches of both types
-    PDFShadingMeshData readPatches(size_t maximumCount, bool isTensorProduct) const;
+    PDFShadingMeshData readPatches(size_t maximumCount, bool isTensorProduct, const PDFOperationControl* operationControl) const;
 
     /// The least size of a triangle of the mesh in the space of the parameters (u, v) of a patch
     static constexpr PDFReal MINIMAL_PATCH_TRIANGLE_SIZE = 1.0 / 1024.0;
@@ -952,7 +972,7 @@ public:
                                PDFRenderErrorReporter* reporter,
                                const PDFOperationControl* operationControl,
                                PDFMeshLimit* limit) const override;
-    virtual PDFShadingMeshData readMeshData(size_t maximumCount) const override;
+    virtual PDFShadingMeshData readMeshData(size_t maximumCount, const PDFOperationControl* operationControl = nullptr) const override;
 
 private:
     friend class PDFPattern;
@@ -970,7 +990,7 @@ public:
                                PDFRenderErrorReporter* reporter,
                                const PDFOperationControl* operationControl,
                                PDFMeshLimit* limit) const override;
-    virtual PDFShadingMeshData readMeshData(size_t maximumCount) const override;
+    virtual PDFShadingMeshData readMeshData(size_t maximumCount, const PDFOperationControl* operationControl = nullptr) const override;
 
 private:
     friend class PDFPattern;

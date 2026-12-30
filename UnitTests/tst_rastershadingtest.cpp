@@ -46,6 +46,7 @@
 #include <QElapsedTimer>
 
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -70,13 +71,48 @@ private:
     pdf::PDFRasterShadingLimits m_limits;
 };
 
+/// Counts the questions and answers yes from the given one
+class RasterShadingTestControl : public pdf::PDFOperationControl
+{
+public:
+    explicit RasterShadingTestControl(int allowedCount) : m_allowedCount(allowedCount) { }
+
+    virtual bool isOperationCanceled() const override { return ++m_count > m_allowedCount; }
+    int getCount() const { return m_count; }
+
+private:
+    int m_allowedCount;
+    mutable std::atomic_int m_count = 0;
+};
+
+/// Counts the pixels of the drawn tiles by their alpha. It has no picture, so the page can have any size.
+class RasterShadingTestCounter : public pdf::PDFRasterSink
+{
+public:
+    virtual qint64 getMemorySize(int tileSize) const override { Q_UNUSED(tileSize); return 0; }
+    virtual void addTile(const pdf::PDFRasterTile& tile) override
+    {
+        for (int y = 0; y < tile.rect.height(); ++y)
+        {
+            for (int x = 0; x < tile.rect.width(); ++x)
+            {
+                const float alpha = tile.isEmpty ? 0.0f : tile.alpha[qsizetype(y) * tile.rowLength + x];
+                ++(alpha == 1.0f ? fullCount : otherCount);
+            }
+        }
+    }
+
+    qint64 fullCount = 0;
+    qint64 otherCount = 0;
+};
+
 /// Everything of a page drawn by one test. The page has 200 x 200 units.
 class RasterShadingTestPage
 {
 public:
     using Write = std::function<void(RasterTestPage&)>;
 
-    explicit RasterShadingTestPage(const Write& write, QSize size = QSize(200, 200), int tileSize = 128, const pdf::PDFRasterShadingLimits& limits = pdf::PDFRasterShadingLimits()) :
+    explicit RasterShadingTestPage(const Write& write, QSize size = QSize(200, 200), int tileSize = 128, const pdf::PDFRasterShadingLimits& limits = pdf::PDFRasterShadingLimits(), const pdf::PDFOperationControl* operationControl = nullptr) :
         m_document(createDocument(write)),
         m_activity(&m_document, pdf::OCUsage::View, nullptr),
         m_factory(limits)
@@ -92,6 +128,7 @@ public:
         settings.tileSize = tileSize;
         settings.cms = pdf::PDFCMSPointer(new pdf::PDFCMSGeneric());
         settings.sourceFactory = &m_factory;
+        settings.operationControl = operationControl;
         scene = pdf::PDFRasterSceneRecorder::record(page, &m_document, &fontCache, &m_iccProfileCache, settings.cms.data(), &m_activity, nullptr, &errors);
         drawList = std::make_unique<pdf::PDFRasterDrawList>(*scene, settings);
         errors.append(drawList->getErrors());
@@ -221,6 +258,10 @@ private slots:
     void movedSource();
     void memoryOfSources();
     void boundsAndWork();
+    void cellsOfPattern_data();
+    void cellsOfPattern();
+    void groupSpaces_data();
+    void groupSpaces();
 
     // Hostile documents
     void nothingPainted_data();
@@ -230,6 +271,10 @@ private slots:
     void missingPattern();
     void limits_data();
     void limits();
+    void largePage_data();
+    void largePage();
+    void canceled_data();
+    void canceled();
     void hugeCoordinates_data();
     void hugeCoordinates();
     void manyFunctions();
@@ -518,7 +563,10 @@ void RasterShadingTest::radial_data()
         { "concentric", { 100, 100, 20.5, 100, 100, 70 } }, { "concentric, shrinking", { 100, 100, 70, 100, 100, 20.5 } }, { "from a point", { 100, 100, 0, 100, 100, 70 } }, { "to a point", { 110, 90, 60, 100, 100, 0 } },
         { "nested", { 90, 100, 15, 100, 105, 70 } }, { "nested, shrinking", { 100, 105, 70, 90, 100, 15 } }, { "crossing", { 80, 100, 40, 120, 110, 50 } }, { "disjoint", { 50, 60, 15, 140, 130, 30 } },
         { "disjoint, shrinking", { 140, 130, 30, 50, 60, 15 } }, { "cone to a point", { 50, 60, 0, 140, 130, 30 } }, { "equal", { 60, 70, 25, 130, 110, 25 } }, { "equal, crossing", { 90, 70, 25, 110, 80, 25 } },
-        { "touching inside", { 80, 100, 30, 110, 100, 60 } }, { "nearly touching", { 80, 100, 30, 110.05, 100, 60 } } };
+        { "touching inside", { 80, 100, 30, 110, 100, 60 } }, { "nearly touching", { 80, 100, 30, 110.05, 100, 60 } },
+        // The circle with the zero radius is far behind the page
+        { "nearly equal, 51", { 60, 60, 50, 120, 110, 51 } }, { "nearly equal, 50.05", { 60, 60, 50, 120, 110, 50.05 } }, { "nearly equal, 50.000001", { 60, 60, 50, 120, 110, 50.000001 } },
+        { "nearly equal, shrinking", { 120, 110, 50.5, 60, 60, 50 } }, { "nearly equal, 55", { 60, 60, 50, 120, 110, 55 } } };
     for (const auto& [name, coordinates] : circles)
     {
         for (int extend = 0; extend < 4; ++extend)
@@ -1291,10 +1339,15 @@ void RasterShadingTest::foldedPatch_data()
 {
     QTest::addColumn<bool>("isAlongV");
     QTest::addColumn<bool>("isTurned");
-    QTest::newRow("fold in v") << true << false;
-    QTest::newRow("fold in v, turned") << true << true;
-    QTest::newRow("fold in u") << false << false;
-    QTest::newRow("fold in u, turned") << false << true;
+    QTest::addColumn<double>("tilt");
+    QTest::newRow("fold in v") << true << false << 0.0;
+    QTest::newRow("fold in v, turned") << true << true << 0.0;
+    QTest::newRow("fold in u") << false << false << 0.0;
+    QTest::newRow("fold in u, turned") << false << true << 0.0;
+
+    // The parts have a very little different v, the largest one is where u is the least
+    QTest::newRow("fold in u, tilted") << false << false << 0.0625;
+    QTest::newRow("fold in u, tilted and turned") << false << true << 0.0625;
 }
 
 void RasterShadingTest::foldedPatch()
@@ -1303,10 +1356,17 @@ void RasterShadingTest::foldedPatch()
     // of them have the same v, so the one with the largest u (8.7.4.5.7). The color is (v, u, 0).
     QFETCH(bool, isAlongV);
     QFETCH(bool, isTurned);
+    QFETCH(double, tilt);
     const QTransform matrix = isTurned ? QTransform(0.8, 0.6, -0.6, 0.8, 70, -10) : QTransform();
     const QTransform inverse = matrix.inverted();
     const std::array<double, 4> fold = { 40.0, 240.0, 0.0, 130.0 };
-    const auto getPoint = [&](int column, int row) { return isAlongV ? QPointF(25.0 + 40.0 * column, fold[size_t(row)]) : QPointF(fold[size_t(column)], 25.0 + 40.0 * row); };
+    const auto getPoint = [&](int column, int row) { return isAlongV ? QPointF(25.0 + 40.0 * column, fold[size_t(row)]) : QPointF(fold[size_t(column)], 25.0 + 40.0 * row + tilt * column); };
+    const std::array<double, 4> reversedFold = { fold[3], fold[2], fold[1], fold[0] };
+    const auto solve = [&](double value) -> std::optional<double>
+    {
+        const std::optional<double> parameter = solveLargest(tilt > 0.0 ? reversedFold : fold, value);
+        return parameter && tilt > 0.0 ? 1.0 - *parameter : parameter;
+    };
     RasterTestMeshData mesh;
     addPatch(mesh, getTensorPoints(getPoint), { { 0, 0, 0 }, { 1, 0, 0 }, { 1, 1, 0 }, { 0, 1, 0 } });
     const Image image([&](RasterTestPage& page) { page.add(RasterTestPage::concat(matrix) + page.addMeshShading("/ShadingType 7 /ColorSpace /DeviceRGB", mesh, 3) + " sh"); });
@@ -1319,16 +1379,16 @@ void RasterShadingTest::foldedPatch()
         {
             const QPointF point = inverse.map(QPointF(x + 0.5, y + 0.5));
             const double folded = isAlongV ? point.y() : point.x();
-            const double straight = ((isAlongV ? point.x() : point.y()) - 25.0) / 120.0;
-            const std::optional<double> parameter = solveLargest(fold, folded);
+            const std::optional<double> parameter = solve(folded);
+            const double straight = ((isAlongV ? point.x() : point.y()) - 25.0 - 3.0 * tilt * parameter.value_or(0.0)) / 120.0;
             if (straight < 0.01 || straight > 0.99 || !parameter)
             {
                 continue;
             }
 
             // Not in the pixels, where another part begins or ends, or where the parameter changes too fast
-            const auto lower = solveLargest(fold, folded - 0.8);
-            const auto upper = solveLargest(fold, folded + 0.8);
+            const auto lower = solve(folded - 0.8);
+            const auto upper = solve(folded + 0.8);
             if (!lower || !upper || std::abs(*lower - *upper) > 0.04)
             {
                 continue;
@@ -1704,6 +1764,7 @@ void RasterShadingTest::sameBits()
     // Also those of the patches divided less than they need
     pdf::PDFRasterShadingLimits limits;
     limits.cellCount = 300;
+    limits.pixelsOfCell = 1000000;
     const std::vector<float> limited = Page(write, size, 128, limits).draw();
     for (const int tileSize : { 64, 256 })
     {
@@ -1902,6 +1963,144 @@ void RasterShadingTest::boundsAndWork()
     QVERIFY2(hugeWork < 100000, qPrintable(QString::number(hugeWork)));
 }
 
+void RasterShadingTest::cellsOfPattern_data()
+{
+    sameBits_data();
+}
+
+void RasterShadingTest::cellsOfPattern()
+{
+    // A shading in the cells of a tiling pattern, whose steps are not whole pixels, is the same as the shading drawn at each place
+    QFETCH(Page::Write, write);
+    const QTransform scale = QTransform::fromScale(0.25, 0.25);
+    const double stepX = 47.3;
+    const double stepY = 44.7;
+    const Image pattern([&](RasterTestPage& page)
+    {
+        // The content of the cell is written to the page, where an empty clip hides it
+        page.add("q 0 0 0 0 re W n ");
+        const qsizetype position = page.getContent().size();
+        page.add(RasterTestPage::concat(scale));
+        write(page);
+        const QByteArray content = page.getContent().mid(position);
+        page.add(" Q /Pattern cs " + page.addTilingPattern("q " + content + " Q", QRectF(0, 0, 45, 42), stepX, stepY) + " scn 0 0 200 200 re f");
+    });
+    const Image expected([&](RasterTestPage& page)
+    {
+        for (int i = 0; i < 5; ++i)
+        {
+            for (int j = 0; j < 5; ++j)
+            {
+                page.add(" q " + RasterTestPage::concat(QTransform::fromTranslate(i * stepX, j * stepY)) + " 0 0 45 42 re W n " + RasterTestPage::concat(scale));
+                write(page);
+                page.add(" Q ");
+            }
+        }
+    });
+    QVERIFY2(pattern.errors.isEmpty() && expected.errors.isEmpty(), qPrintable((pattern.errors + expected.errors).join("; ")));
+    QVERIFY(expected.isPainted());
+    int differenceCount = 0;
+    for (int y = 0; y < SIZE; ++y)
+    {
+        for (int x = 0; x < SIZE; ++x)
+        {
+            bool isSame = true;
+            for (int channel = 0; channel < 4; ++channel)
+            {
+                isSame = isSame && std::abs(pattern.getValue(x, y, channel) - expected.getValue(x, y, channel)) < 2.0e-3;
+            }
+            differenceCount += isSame ? 0 : 1;
+        }
+    }
+
+    // The center of a pixel on an edge can be on its other side by the rounding
+    QVERIFY2(differenceCount < 40, qPrintable(QString::number(differenceCount)));
+}
+
+void RasterShadingTest::groupSpaces_data()
+{
+    QTest::addColumn<int>("type");
+    QTest::addColumn<int>("space");
+    static const char* const spaces[] = { "gray", "RGB", "CMYK", "ICC RGB", "ICC CMYK" };
+    for (int type = 1; type <= 7; ++type)
+    {
+        for (int space = 0; space < 5; ++space)
+        {
+            QTest::addRow("type %d in %s", type, spaces[space]) << type << space;
+        }
+    }
+}
+
+void RasterShadingTest::groupSpaces()
+{
+    // The color of a pixel of the shading is that of a rectangle painted by this color, in every blending space of the page
+    QFETCH(int, type);
+    QFETCH(int, space);
+    const auto setGroup = [space](RasterTestPage& page)
+    {
+        const QByteArray name = space == 0 ? QByteArray("/DeviceGray") : space == 1 ? QByteArray("/DeviceRGB") : space == 2 ? QByteArray("/DeviceCMYK") : space == 3 ? page.createIccBased(RasterTestProfiles::createWideRgb(), 3) : page.createIccBased(RasterTestProfiles::createCmyk(false, true), 4);
+        page.setGroup("/CS " + name);
+    };
+
+    // The types 1 and 4 to 7 have the color (x / 200, y / 200, 0.3), the type 2 (x / 200, 0.5, 0.3) and the type 3 (r / 300, 0.5, 0.3)
+    const Page page([&](RasterTestPage& p)
+    {
+        setGroup(p);
+        const QByteArray function = " /Function " + RasterTestPage::createExponentialFunction({ 0, 0.5, 0.3 }, { 1, 0.5, 0.3 });
+        if (type == 1)
+        {
+            p.add(p.addShading("/ShadingType 1 /ColorSpace /DeviceRGB /Domain [0 200 0 200] /Function " + p.addStream("/FunctionType 4 /Domain [0 200 0 200] /Range [0 1 0 1 0 1]", "{ 200 div exch 200 div exch 0.3 }")) + " sh");
+        }
+        else if (type <= 3)
+        {
+            p.add(p.addShading("/ColorSpace /DeviceRGB " + QByteArray(type == 2 ? "/ShadingType 2 /Coords [0 0 200 0]" : "/ShadingType 3 /Coords [0 0 0 0 0 300]") + function) + " sh");
+        }
+        else
+        {
+            const std::array<QPointF, 4> corners = { QPointF(0, 0), QPointF(0, 200), QPointF(200, 200), QPointF(200, 0) };
+            const std::vector<Color> colors = { { 0, 0, 0.3 }, { 0, 1, 0.3 }, { 1, 1, 0.3 }, { 1, 0, 0.3 } };
+            RasterTestMeshData mesh;
+            if (type >= 6)
+            {
+                addPatch(mesh, type == 6 ? getStraightPoints(corners) : getTensorPoints([](int column, int row) { return QPointF(200.0 * column / 3.0, 200.0 * row / 3.0); }), colors);
+            }
+            else
+            {
+                for (const size_t i : { size_t(0), size_t(1), size_t(3), size_t(2) })
+                {
+                    if (type == 4)
+                    {
+                        mesh.addFlag(i == 2 ? 1 : 0);
+                    }
+                    mesh.addPoint(corners[i]).addColor(colors[i]);
+                }
+            }
+            p.add(p.addMeshShading("/ShadingType " + QByteArray::number(type) + (type == 5 ? " /VerticesPerRow 2" : "") + " /ColorSpace /DeviceRGB", mesh, 3, type != 5) + " sh");
+        }
+    });
+    QVERIFY(page.errors.empty());
+    const std::vector<float> values = page.draw();
+    const size_t channelCount = values.size() / (SIZE * SIZE);
+    for (const QPoint& pixel : { QPoint(30, 160), QPoint(120, 70), QPoint(170, 180) })
+    {
+        const double x = pixel.x() + 0.5;
+        const double y = pixel.y() + 0.5;
+        const Color color = { type == 3 ? std::hypot(x, y) / 300.0 : x / 200.0, type == 2 || type == 3 ? 0.5 : y / 200.0, 0.3 };
+        const Page expectedPage([&](RasterTestPage& p)
+        {
+            setGroup(p);
+            p.add(RasterTestPage::numbers(color) + " rg 0 0 200 200 re f");
+        });
+        const std::vector<float> expected = expectedPage.draw();
+        QCOMPARE(expected.size(), values.size());
+        const size_t offset = (size_t(SIZE - 1 - pixel.y()) * SIZE + size_t(pixel.x())) * channelCount;
+        for (size_t i = 0; i < channelCount; ++i)
+        {
+            QVERIFY2(std::abs(values[offset + i] - expected[offset + i]) < 2.0e-4f, qPrintable(QString("%1: %2, expected %3").arg(i).arg(values[offset + i]).arg(expected[offset + i])));
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 //  Hostile documents
 // ---------------------------------------------------------------------------------------------------------------------
@@ -2028,18 +2227,14 @@ void RasterShadingTest::missingPattern()
 
 void RasterShadingTest::limits_data()
 {
-    // Three triangles or patches over each other, the last one is on the top; what is dropped
+    // Three triangles or patches beside each other. Over a limit, nothing of them is painted, with one exception: the patches are divided less.
     QTest::addColumn<int>("limit");
     QTest::addColumn<bool>("isPatch");
-    QTest::addColumn<bool>("isLastPainted");
-    QTest::addColumn<bool>("isFirstPainted");
-    QTest::newRow("vertices") << 0 << false << false << true;
-    QTest::newRow("patches") << 1 << true << false << true;
-    QTest::newRow("pixels of triangles") << 2 << false << true << false;
-    QTest::newRow("pixels of patches") << 2 << true << true << false;
-    QTest::newRow("cells") << 3 << true << true << true;
-    QTest::newRow("coordinates of triangles") << 4 << false << false << true;
-    QTest::newRow("coordinates of patches") << 4 << true << false << true;
+    QTest::newRow("vertices") << 0 << false;
+    QTest::newRow("patches") << 1 << true;
+    QTest::newRow("cells") << 2 << true;
+    QTest::newRow("coordinates of triangles") << 3 << false;
+    QTest::newRow("coordinates of patches") << 3 << true;
 }
 
 void RasterShadingTest::limits()
@@ -2047,8 +2242,6 @@ void RasterShadingTest::limits()
     // The items are moved to the right by 50, each with a curved edge, and each fills 60 x 100 units
     QFETCH(int, limit);
     QFETCH(bool, isPatch);
-    QFETCH(bool, isLastPainted);
-    QFETCH(bool, isFirstPainted);
     RasterTestMeshData mesh;
     for (int i = 0; i < 3; ++i)
     {
@@ -2084,11 +2277,8 @@ void RasterShadingTest::limits()
                 limits.patchCount = size_t(3 - difference);
                 break;
             case 2:
-                // The boxes of the last two and the first one with one pixel around
-                limits.pixelCount = isPatch ? 3 * 63 * 143 - difference : 3 * 63 * 103 - difference;
-                break;
-            case 3:
                 limits.cellCount = isOver ? 3 : 100000;
+                limits.pixelsOfCell = isOver ? 100000 : 16;
                 break;
             default:
                 limits.coordinate = isOver ? 189.0 : 200.0;
@@ -2101,15 +2291,112 @@ void RasterShadingTest::limits()
     QVERIFY(complete.getAlpha(20, 50) == 1.0 && complete.getAlpha(80, 50) == 1.0 && complete.getAlpha(140, 50) == 1.0);
     const Image limited = draw(true);
     QCOMPARE(limited.errors.size(), 1);
-    QCOMPARE(limited.getAlpha(20, 50), isFirstPainted ? 1.0 : 0.0);
-    QCOMPARE(limited.getAlpha(80, 50), 1.0);
-    QCOMPARE(limited.getAlpha(140, 50), isLastPainted ? 1.0 : 0.0);
-    if (limit == 3)
+    QCOMPARE(limited.isPainted(), limit == 2);
+    QCOMPARE(limited.getAlpha(80, 50), limit == 2 ? 1.0 : 0.0);
+    if (limit == 2)
     {
         // Without any division, the curve is a line. The common edges stay common.
         QVERIFY(complete.getAlpha(40, 150) == 1.0 && limited.getAlpha(40, 150) == 0.0 && limited.getAlpha(40, 128) == 1.0);
         QVERIFY(limited.getAlpha(69, 60) == 1.0 && limited.getAlpha(70, 60) == 1.0);
     }
+}
+
+void RasterShadingTest::largePage_data()
+{
+    QTest::addColumn<bool>("isPatch");
+    QTest::newRow("one patch over the page") << true;
+    QTest::newRow("conical gradient of 360 triangles") << false;
+}
+
+void RasterShadingTest::largePage()
+{
+    // An ordinary mesh is complete at every size of the picture
+    QFETCH(bool, isPatch);
+    RasterTestMeshData mesh(-128.0, 1.0 / 128.0);
+    if (isPatch)
+    {
+        std::vector<QPointF> points = getStraightPoints({ QPointF(-10, -10), QPointF(-10, 210), QPointF(210, 210), QPointF(210, -10) });
+        points[1] += QPointF(-60, 0);
+        addPatch(mesh, points, getCornerColors());
+    }
+    else
+    {
+        const auto getPoint = [](int i) { return QPointF(100.0 + 150.0 * std::cos(i * M_PI / 180.0), 100.0 + 150.0 * std::sin(i * M_PI / 180.0)); };
+        for (int i = 0; i < 360; ++i)
+        {
+            const Color color = { i / 360.0, 1.0 - i / 360.0, 0.5 };
+            mesh.addFlag(0).addPoint(QPointF(100, 100)).addColor(color).addFlag(0).addPoint(getPoint(i)).addColor(color).addFlag(0).addPoint(getPoint(i + 1)).addColor(color);
+        }
+    }
+    for (const int size : { 1000, 10000, 47000 })
+    {
+        const Page page(writeMesh(isPatch ? "/ShadingType 6 /ColorSpace /DeviceRGB" : "/ShadingType 4 /ColorSpace /DeviceRGB", mesh, 3), QSize(size, size));
+        QVERIFY2(page.errors.empty(), qPrintable(page.errors.empty() ? QString() : page.errors.front().message));
+        QCOMPARE(page.drawList->getElementCount(), 1);
+        RasterShadingTestCounter counter;
+        pdf::PDFTileRenderer renderer(*page.drawList, counter);
+        for (const double position : { 0.0, 0.3, 0.5, 0.99 })
+        {
+            QVERIFY(renderer.draw(QRect(int(position * size), int(0.7 * size), 1, 1)));
+            QVERIFY(renderer.draw(QRect(int(0.2 * size), int(position * size), 1, 1)));
+        }
+        QVERIFY(counter.fullCount > 0);
+        QCOMPARE(counter.otherCount, qint64(0));
+    }
+}
+
+void RasterShadingTest::canceled_data()
+{
+    QTest::addColumn<int>("type");
+    QTest::newRow("triangles") << 4;
+    QTest::newRow("lattice") << 5;
+    QTest::newRow("patches") << 6;
+}
+
+void RasterShadingTest::canceled()
+{
+    // The operation control is asked during the preparation and during the drawing of one tile: a canceled operation ends at its next question
+    QFETCH(int, type);
+    std::mt19937 random(3);
+    RasterTestMeshData mesh;
+    const int count = type == 6 ? 9000 : 60000;
+    for (int i = 0; i < count; ++i)
+    {
+        const QPointF position(random() % 150, random() % 150);
+        if (type == 6)
+        {
+            addPatch(mesh, getStraightPoints({ position, position + QPointF(0, 20), position + QPointF(25, 30), position + QPointF(20, 0) }), { { 0, 0, 0 }, { 0, 1, 0 }, { 1, 1, 0 }, { 1, 0, 0 } });
+            continue;
+        }
+        if (type == 4)
+        {
+            mesh.addFlag(0);
+        }
+        mesh.addPoint(position + QPointF(random() % 40, random() % 40)).addColor({ (random() % 100) / 99.0, 0, 0 });
+    }
+    const Page::Write write = writeMesh("/ShadingType " + QByteArray::number(type) + (type == 5 ? " /VerticesPerRow 100" : "") + " /ColorSpace /DeviceRGB", mesh, 3, type != 5);
+    const RasterShadingTestControl unlimited(std::numeric_limits<int>::max());
+    const Page page(write, QSize(200, 200), 256, pdf::PDFRasterShadingLimits(), &unlimited);
+    QVERIFY(page.drawList->isValid());
+    QVERIFY2(unlimited.getCount() > 40, qPrintable(QString::number(unlimited.getCount())));
+    for (int allowedCount = 0; allowedCount < unlimited.getCount(); allowedCount += 1 + unlimited.getCount() / 20)
+    {
+        const RasterShadingTestControl control(allowedCount);
+        const Page canceledPage(write, QSize(200, 200), 256, pdf::PDFRasterShadingLimits(), &control);
+        QVERIFY(!canceledPage.drawList->isValid());
+
+        // Each level of the calls and each thread can ask once more
+        QVERIFY2(control.getCount() < allowedCount + 80, qPrintable(QString("%1 after %2").arg(control.getCount()).arg(allowedCount)));
+    }
+
+    RasterShadingTestCounter counter;
+    pdf::PDFTileRenderer renderer(*page.drawList, counter);
+    const RasterShadingTestControl drawing(std::numeric_limits<int>::max());
+    QVERIFY(renderer.draw(QRect(0, 0, 200, 200), &drawing));
+    QVERIFY2(drawing.getCount() > 20, qPrintable(QString::number(drawing.getCount())));
+    const RasterShadingTestControl canceledDrawing(10);
+    QVERIFY(!renderer.draw(QRect(0, 0, 200, 200), &canceledDrawing));
+    QVERIFY2(canceledDrawing.getCount() < 20, qPrintable(QString::number(canceledDrawing.getCount())));
 }
 
 void RasterShadingTest::hugeCoordinates_data()

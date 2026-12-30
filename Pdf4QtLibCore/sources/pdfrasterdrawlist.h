@@ -32,6 +32,7 @@
 #include "pdfrastercoverage.h"
 #include "pdfrasterscene.h"
 
+#include <QByteArray>
 #include <QFlags>
 #include <QList>
 #include <QRect>
@@ -40,6 +41,7 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -50,6 +52,7 @@ namespace pdf
 class PDFGraphicsKernelMemory;
 class PDFOperationControl;
 class PDFTileRenderer;
+struct PDFShadingMeshData;
 struct PDFRasterDrawListSettings;
 struct PDFRasterPreparation;
 
@@ -551,6 +554,9 @@ struct PDFRasterPreparation
     bool isCanceled = false;
     QList<PDFRenderError> errors;
     PDFRasterDrawList::Features missingFeatures;
+
+    /// The read data of the meshes by PDFType4567Shading::getDataKey, common for all the matrices and lists
+    std::map<QByteArray, std::shared_ptr<const PDFShadingMeshData>> meshes;
 };
 
 }   // namespace pdf
