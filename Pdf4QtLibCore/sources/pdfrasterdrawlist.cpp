@@ -1288,7 +1288,6 @@ void PDFRasterDrawListBuilder::addJoined(const Strips& strips, int clip, const C
     clip = clip != 0 && m_list.m_clips->intersect(&shape, clip) ? 0 : clip;
     PDFRasterItem item = *strips.front().item;
     item.state.fillAlpha = isAlphaEqual ? item.state.fillAlpha : 1.0;
-    joined.front().item = &item;
     addImage(item, std::move(shape), clip, joined, context, nodes);
 }
 
