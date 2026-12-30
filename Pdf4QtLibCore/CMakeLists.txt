@@ -45,6 +45,8 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfpkcs12reader.h
     sources/pdfcms.cpp
     sources/pdfcms.h
+    sources/pdfdecodedimage.cpp
+    sources/pdfdecodedimage.h
     sources/pdfdiff.cpp
     sources/pdfdiff.h
     sources/pdfdocumentbuilder.cpp
@@ -189,6 +191,8 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfrasterscenerecorder.h
     sources/pdfrastershading.cpp
     sources/pdfrastershading.h
+    sources/pdfrastershadingmesh.cpp
+    sources/pdfrastershadingmesh.h
     sources/pdfrastersink.cpp
     sources/pdfrastersink.h
     sources/pdfrastersoftmask.cpp

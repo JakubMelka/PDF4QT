@@ -25,21 +25,30 @@
 
 #include "pdfglobal.h"
 #include "pdfrasterdrawlist.h"
+#include "pdfrastershadingmesh.h"
 
 #include <memory>
 
 namespace pdf
 {
 
-/// Shadings of the tile renderer: the operator sh and shading patterns (roadmap/transparency-renderer-speed.md, 5.7)
+/// Sources of the colors of the shadings (ISO 32000-2, 8.7.4.5) for the operator sh and for the shading patterns of fills, strokes and text.
+///
+/// **Colors** are computed for each pixel, there is no table of colors and nothing is interpolated between computed ones: the parameter by the exact geometry
+/// in the center of the pixel, the function by its exact value, then the conversion to the planes of the group. An equal parameter is computed once.
+///
+/// **Shape.** The edge of the painted area is smooth. It has the exact area of the pixel for the types 1 to 3 (the domain, the ends of a shading that is not
+/// extended) and for /BBox, and the part of 64 samples for a mesh (PDFRasterShadingMesh). With /Background, the shape is 1 everywhere and
+/// the shading is mixed with the background by its own shape, so both are one object (11.6.7).
 class PDFRasterShadingFactory
 {
 public:
     PDFRasterShadingFactory() = delete;
 
-    /// Creates the source of the colors of a shading
-    /// \returns nullptr, if it is not implemented
+    /// Creates the source of the colors of a shading. It does not depend on the item, only on the shading and on the group.
+    /// \returns A source that paints nothing, if the shading is wrong; the reason is reported to the request.
     static std::shared_ptr<const PDFRasterSource> createSource(const PDFRasterSourceFactory::Request& request);
+    static std::shared_ptr<const PDFRasterSource> createSource(const PDFRasterSourceFactory::Request& request, const PDFRasterShadingLimits& limits);
 };
 
 }   // namespace pdf

@@ -29,10 +29,10 @@
 #include "pdfcms.h"
 #include "pdfcolorspaces.h"
 #include "pdfconstants.h"
+#include "pdfdecodedimage.h"
 #include "pdfdocument.h"
 #include "pdfexception.h"
 #include "pdffont.h"
-#include "pdfimage.h"
 #include "pdfmeshqualitysettings.h"
 #include "pdfoptionalcontent.h"
 #include "pdfpagecontentprocessor.h"
@@ -804,11 +804,11 @@ void ColorTest::images()
     QCOMPARE(scene->items.size(), isValid ? size_t(2) : size_t(1));
     if (isValid)
     {
-        const PDFImage& recorded = *scene->images.front().image;
+        const PDFDecodedImage& recorded = *scene->images.front();
         QCOMPARE(recorded.getColorSpace()->getColorComponentCount(), size_t(count));
         PDFCMSGeneric cms;
         PDFRenderErrorReporterDummy reporter;
-        const QImage picture = recorded.getImage(&cms, &reporter, nullptr);
+        const QImage picture = recorded.getColorSpace()->getImage(recorded.getImageData(), recorded.getMaskData(), &cms, recorded.getRenderingIntent(), &reporter, nullptr);
         QCOMPARE(picture.size(), QSize(2, 1));
         QCOMPARE(qRed(picture.pixel(0, 0)), 255);
         QVERIFY(std::abs(qRed(picture.pixel(1, 0)) - 2 * (count - 1)) <= 1);

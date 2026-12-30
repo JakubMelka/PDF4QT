@@ -35,13 +35,17 @@
 #include "pdfrastersink.h"
 #include "pdfrastersources.h"
 #include "pdftilerenderer.h"
+#include "rastertestdrawer.h"
 #include "rastertestpages.h"
 #include "rastertestscene.h"
 #include "rastertesttree.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -77,6 +81,69 @@ public:
 
 private:
     std::function<std::optional<double>(double)> m_function;
+};
+
+/// A red source that counts, how many times it is drawn
+class RasterSoftMaskTestSource : public pdf::PDFRasterSource
+{
+public:
+    explicit RasterSoftMaskTestSource(int* count) : m_count(count) { }
+
+    virtual pdf::PDFRasterComponents::Mask getComponents() const override { return 7; }
+    virtual bool hasShape() const override { return false; }
+    virtual bool hasOpacity() const override { return false; }
+    virtual bool hasAlpha() const override { return false; }
+    virtual void getRows(const Rows& rows, pdf::PDFTileRenderer& renderer) const override
+    {
+        Q_UNUSED(renderer);
+        ++*m_count;
+        for (int y = 0; y < rows.area.height(); ++y)
+        {
+            for (int x = 0; x < (rows.area.width() + 15) / 16 * 16; ++x)
+            {
+                const qsizetype index = qsizetype(y) * rows.rowLength + x;
+                rows.colors[0][index] = 0.0f;
+                rows.colors[1][index] = 1.0f;
+                rows.colors[2][index] = 1.0f;
+            }
+        }
+    }
+
+private:
+    int* m_count;
+};
+
+/// The content factory with this source in place of the shadings
+class RasterSoftMaskTestFactory : public pdf::PDFRasterContentFactory
+{
+public:
+    virtual std::shared_ptr<const pdf::PDFRasterSource> createSource(const Request& request) const override
+    {
+        return request.item->fill.type == pdf::PDFRasterPaint::Type::Shading ? std::make_shared<RasterSoftMaskTestSource>(&drawnCount) : PDFRasterContentFactory::createSource(request);
+    }
+
+    virtual std::shared_ptr<const pdf::PDFRasterMask> createMask(const MaskRequest& request) const override
+    {
+        ++maskCount;
+        return PDFRasterContentFactory::createMask(request);
+    }
+
+    mutable int drawnCount = 0;
+    mutable int maskCount = 0;
+};
+
+/// Is canceled from a question on
+class RasterSoftMaskTestControl : public pdf::PDFOperationControl
+{
+public:
+    explicit RasterSoftMaskTestControl(int canceledQuestion) : m_canceledQuestion(canceledQuestion) { }
+
+    virtual bool isOperationCanceled() const override { return ++count >= m_canceledQuestion; }
+
+    mutable int count = 0;
+
+private:
+    int m_canceledQuestion;
 };
 
 class RasterSoftMaskTest : public QObject
@@ -281,7 +348,19 @@ void RasterSoftMaskTest::randomPages_data()
 void RasterSoftMaskTest::randomPages()
 {
     QFETCH(int, set);
-    Q_UNUSED(set);
+
+    // Pages with masks in forms, under matrices and in text objects, recorded from their content streams
+    RasterSceneOptions options = RasterSceneOptions::getRandomSets()[size_t(set)];
+    options.isImage = false;
+    options.isPattern = false;
+    for (const RasterTestImage::Kind kind : { RasterTestImage::Kind::Paper, RasterTestImage::Kind::PageGroup })
+    {
+        const RasterTestTileDrawer drawer(kind);
+        const double tolerance = RasterTestComparison::getTolerance(kind);
+        const QString failure = RasterRandomPages::run(RasterRandomPages::getFirstSeed(3000), RasterRandomPages::getCount(25), options,
+                                                       [&drawer, tolerance](const RasterScene& scene) { return RasterRandomPages::checkScene(scene, drawer, tolerance); });
+        QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    }
 }
 
 void RasterSoftMaskTest::sameBits()
@@ -646,52 +725,262 @@ void RasterSoftMaskTest::exactZeroAndOne()
 
 void RasterSoftMaskTest::skippedElements()
 {
-    QSKIP("To be written");
+    // The source of an object under the mask 0 is not asked. Without AIS, the object still erases in a knockout group: there it is drawn.
+    const QRectF rect(0, 0, 16, 6);
+    const Node background = Node::fill(rect, RasterSourceColor::rgb(0.0, 1.0, 0.0));
+    Node object = Node::fill(rect, red()).withMask(createMask({ Node::fill(rect, RasterSourceColor::gray(0.0)) }));
+    Node shapeObject = object;
+    shapeObject.isAlphaShape = true;
+    struct Case
+    {
+        Node node;
+        int drawnCount;
+        double alpha;
+    };
+    const std::vector<Case> cases = { { Node::group(false, false, { background, object }), 0, 1.0 },
+                                      { Node::group(false, true, { background, object }), 1, 0.0 },
+                                      { Node::group(false, true, { background, shapeObject }), 0, 1.0 },
+                                      { Node::group(false, true, { background, Node::group(false, false, { background, object }) }), 1, 1.0 } };
+    for (size_t i = 0; i < cases.size(); ++i)
+    {
+        RasterTestTree tree;
+        tree.children = { cases[i].node };
+        pdf::PDFRasterScene scene = tree.createScene();
+        for (pdf::PDFRasterItem& item : scene.items)
+        {
+            if (item.state.softMask > 0)
+            {
+                item.fill.type = pdf::PDFRasterPaint::Type::Shading;
+                item.fill.pattern = 0;
+            }
+        }
+        RasterSoftMaskTestFactory factory;
+        Settings settings = tree.createSettings();
+        settings.sourceFactory = &factory;
+        const RasterTestTree::Image image = drawScene(scene, settings);
+        QCOMPARE(factory.drawnCount, cases[i].drawnCount);
+        QCOMPARE(getAlpha(image, 16, 3, 3), cases[i].alpha);
+
+        settings.shortcuts.setFlag(Settings::SkipMasked, false);
+        factory.drawnCount = 0;
+        QVERIFY(isSame(drawScene(scene, settings).values, image.values));
+        QCOMPARE(factory.drawnCount, 1);
+    }
 }
 
 void RasterSoftMaskTest::skippedGroup()
 {
-    QSKIP("To be written");
+    // A group in the tiles, which its mask does not touch, is not drawn at all. With /BC other than black it is.
+    const QRectF rect(0, 0, 200, 64);
+    for (const bool isBlack : { true, false })
+    {
+        Mask mask = createMask({ Node::fill(QRectF(70, 5, 20, 20), white()) });
+        mask.backdrop = { isBlack ? 0.0 : 0.5 };
+        RasterTestTree tree;
+        tree.size = QSize(200, 64);
+        tree.children = { Node::group(true, false, { Node::fill(rect, red()), Node::fill(rect, red(), Mode::Multiply, 0.5) }).withMask(mask) };
+        pdf::PDFRasterScene scene = tree.createScene();
+        pdf::PDFRasterItem& item = scene.items[size_t(scene.groups[size_t(scene.items[size_t(scene.groups[0].items[0])].group)].items[0])];
+        item.fill.type = pdf::PDFRasterPaint::Type::Shading;
+        item.fill.pattern = 0;
+        RasterSoftMaskTestFactory factory;
+        Settings settings = tree.createSettings();
+        settings.sourceFactory = &factory;
+        settings.tileSize = 64;
+        const RasterTestTree::Image image = drawScene(scene, settings);
+        QCOMPARE(factory.drawnCount, isBlack ? 1 : 4);
+        QCOMPARE(getAlpha(image, 200, 75, 10), 1.0);
+        QCOMPARE(getAlpha(image, 200, 10, 10), isBlack ? 0.0 : 0.5);
+
+        settings.shortcuts.setFlag(Settings::SkipMasked, false);
+        factory.drawnCount = 0;
+        QVERIFY(isSame(drawScene(scene, settings).values, image.values));
+        QCOMPARE(factory.drawnCount, 4);
+    }
 }
 
 void RasterSoftMaskTest::onlyTouchedTiles()
 {
-    QSKIP("To be written");
+    // The group of a mask is drawn only in the tiles with its objects. The luminosity of the red source is 0.30.
+    RasterTestTree tree = createMasked(createMask({ Node::fill(QRectF(70, 5, 20, 20), white()) }, Model::RGB));
+    tree.size = QSize(200, 64);
+    tree.children.front().rects.front() = QRectF(0, 0, 200, 64);
+    pdf::PDFRasterScene scene = tree.createScene();
+    pdf::PDFRasterItem& item = scene.items[size_t(scene.groups[size_t(scene.softMasks.back().group)].items[0])];
+    item.fill.type = pdf::PDFRasterPaint::Type::Shading;
+    item.fill.pattern = 0;
+    RasterSoftMaskTestFactory factory;
+    Settings settings = tree.createSettings();
+    settings.sourceFactory = &factory;
+    settings.tileSize = 64;
+    const RasterTestTree::Image image = drawScene(scene, settings);
+    QCOMPARE(factory.drawnCount, 1);
+    QVERIFY(std::abs(getAlpha(image, 200, 75, 10) - 0.30) < 1e-6);
 }
 
 void RasterSoftMaskTest::depthLimit()
 {
-    QSKIP("To be written");
+    // Masks in masks, each with a group. The depth counts the groups and the masks together: the group of the first mask has the depth 1, a
+    // mask of an object in it 2 and so on.
+    Mask mask = createMask({ Node::fill(QRectF(0, 0, 16, 6), white()) });
+    for (int i = 0; i < 3; ++i)
+    {
+        mask = createMask({ Node::fill(QRectF(0, 0, 16, 6), white()).withMask(mask) });
+    }
+    const RasterTestTree tree = createMasked(mask);
+    Settings settings = tree.createSettings();
+    settings.maximumDepth = 4;
+    RasterTestTree::Image image = tree.draw(settings);
+    QVERIFY(image.errors.isEmpty());
+    QCOMPARE(getAlpha(image, 16, 3, 3), 1.0);
+
+    // Over the limit nothing is visible through the innermost mask, so all the others are 0
+    settings.maximumDepth = 3;
+    image = tree.draw(settings);
+    QCOMPARE(image.errors.size(), 1);
+    QCOMPARE(int(image.errors.front().type), int(pdf::RenderErrorType::Error));
+    QCOMPARE(getAlpha(image, 16, 3, 3), 0.0);
+
+    // A group in a mask has the depth of the mask and its own one
+    const RasterTestTree groupTree = createMasked(createMask({ Node::group(true, false, { Node::fill(QRectF(0, 0, 16, 6), white()) }) }));
+    settings.maximumDepth = 2;
+    QVERIFY(groupTree.draw(settings).errors.isEmpty());
+    settings.maximumDepth = 1;
+    QCOMPARE(groupTree.draw(settings).errors.size(), 1);
 }
 
 void RasterSoftMaskTest::cycle()
 {
-    QSKIP("To be written");
+    // A mask that uses itself two times in each group: the recorder never creates it. It ends by the depth, or by the number of the lists.
+    const Node object = Node::fill(QRectF(0, 0, 16, 6), white());
+    const RasterTestTree tree = createMasked(createMask({ object, object }));
+    pdf::PDFRasterScene scene = tree.createScene();
+    pdf::PDFRasterItem& first = scene.items[size_t(scene.groups[size_t(scene.softMasks[1].group)].items[0])];
+    pdf::PDFRasterItem& second = scene.items[size_t(scene.groups[size_t(scene.softMasks[1].group)].items[1])];
+    first.state.softMask = 1;
+    scene.softMasks.push_back(scene.softMasks[1]);
+    second.state.softMask = 2;
+    Settings settings = tree.createSettings();
+    settings.maximumDepth = 8;
+    const RasterTestTree::Image image = drawScene(scene, settings);
+    QCOMPARE(image.errors.size(), 1);
+    QCOMPARE(getAlpha(image, 16, 3, 3), 0.0);
+
+    settings.maximumDepth = 64;
+    QElapsedTimer timer;
+    timer.start();
+    const pdf::PDFRasterDrawList drawList(scene, settings);
+    QVERIFY(!drawList.isValid());
+    QVERIFY(!drawList.getErrors().isEmpty());
+    // Each list costs 32 elements of 5 millions and asks for two masks
+    RasterSoftMaskTestFactory factory;
+    settings.sourceFactory = &factory;
+    QVERIFY(!pdf::PDFRasterDrawList(scene, settings).isValid());
+    QVERIFY2(factory.maskCount <= 2 * (5000000 / 32 + 64), qPrintable(QString::number(factory.maskCount)));
 }
 
 void RasterSoftMaskTest::countLimit()
 {
-    QSKIP("To be written");
+    // The elements of the masks count to those of the page: 1 of the page, 32 of the list of the mask, 10 of its group
+    const RasterTestTree tree = createMasked(createMask(std::vector<Node>(10, Node::fill(QRectF(0, 0, 16, 6), white()))));
+    Settings settings = tree.createSettings();
+    settings.maximumElementCount = 43;
+    QVERIFY(tree.draw(settings).errors.isEmpty());
+    settings.maximumElementCount = 42;
+    const pdf::PDFRasterDrawList drawList(tree.createScene(), settings);
+    QVERIFY(!drawList.isValid());
+    QCOMPARE(drawList.getErrors().size(), 1);
 }
 
 void RasterSoftMaskTest::workLimit()
 {
-    QSKIP("To be written");
+    // The work of a mask is that of its list. A mask over the limit is refused with the objects under it, the others stay.
+    const Node object = Node::fill(QRectF(0, 0, 8, 6), RasterSourceColor::gray(0.0));
+    RasterTestTree tree;
+    tree.children = { object.withMask(createMask(std::vector<Node>(10, Node::fill(QRectF(0, 0, 16, 6), white())))), Node::fill(QRectF(8, 0, 8, 6), red()) };
+    const pdf::PDFRasterScene scene = tree.createScene();
+    Settings settings = tree.createSettings();
+    // Ten paths with one part each
+    settings.maximumWork = 20;
+    RasterTestTree::Image image = drawScene(scene, settings);
+    QVERIFY(image.errors.isEmpty());
+    QCOMPARE(getAlpha(image, 16, 3, 3), 1.0);
+    settings.maximumWork = 19;
+    image = drawScene(scene, settings);
+    QCOMPARE(image.errors.size(), 1);
+    QCOMPARE(int(image.errors.front().type), int(pdf::RenderErrorType::Error));
+    QCOMPARE(getAlpha(image, 16, 3, 3), 0.0);
+    QCOMPARE(getAlpha(image, 16, 12, 3), 1.0);
+    QCOMPARE(int(pdf::PDFRasterDrawList(scene, settings).getMissingFeatures()), 0);
 }
 
 void RasterSoftMaskTest::invalidMasks()
 {
-    QSKIP("To be written");
+    // A mask without its group: an error, and nothing is visible through it
+    const RasterTestTree tree = createMasked(createMask({ Node::fill(QRectF(0, 0, 16, 6), white()) }));
+    pdf::PDFRasterScene scene = tree.createScene();
+    for (const int group : { -1, int(scene.groups.size()) })
+    {
+        scene.softMasks[1].group = group;
+        const RasterTestTree::Image image = drawScene(scene, tree.createSettings());
+        QCOMPARE(image.errors.size(), 1);
+        QCOMPARE(getAlpha(image, 16, 3, 3), 0.0);
+    }
+
+    // The errors and the missing features inside of the group of a mask are those of the page
+    scene = tree.createScene();
+    pdf::PDFRasterItem& item = scene.items[size_t(scene.groups[size_t(scene.softMasks[1].group)].items[0])];
+    item.fill.colorSpace.reset();
+    const pdf::PDFRasterDrawList drawList(scene, tree.createSettings());
+    QCOMPARE(drawList.getErrors().size(), 1);
 }
 
 void RasterSoftMaskTest::canceled()
 {
-    QSKIP("To be written");
+    // Canceled in the preparation of the mask and while it is drawn
+    const Node object = Node::fill(QRectF(0, 0, 16, 6), white());
+    const RasterTestTree tree = createMasked(createMask(std::vector<Node>(20, object)));
+    const pdf::PDFRasterScene scene = tree.createScene();
+    Settings settings = tree.createSettings();
+    const RasterSoftMaskTestControl never(1 << 30);
+    settings.operationControl = &never;
+    QVERIFY(pdf::PDFRasterDrawList(scene, settings).isValid());
+    const int questionCount = never.count;
+    QVERIFY(questionCount > 20);
+    for (int question = 1; question <= questionCount; ++question)
+    {
+        const RasterSoftMaskTestControl control(question);
+        settings.operationControl = &control;
+        const pdf::PDFRasterDrawList drawList(scene, settings);
+        QVERIFY(!drawList.isValid());
+        QVERIFY(drawList.getErrors().isEmpty());
+        // The preparation ends soon
+        QVERIFY(control.count <= question + 3);
+    }
 }
 
 void RasterSoftMaskTest::memory()
 {
-    QSKIP("To be written");
+    // The memory of a mask depends on the tile, never on the size of the picture
+    Mask inner = createMask({ Node::fill(QRectF(0, 0, 100, 100), RasterSourceColor::gray(0.5), Mode::Multiply) }, Model::CMYK);
+    inner.group.isIsolated = false;
+    RasterTestTree tree = createMasked(createMask({ Node::fill(QRectF(0, 0, 4000, 4000), white()).withMask(inner) }, Model::RGB));
+    Settings settings = tree.createSettings();
+    std::vector<qint64> sizes;
+    for (const int size : { 100, 4000 })
+    {
+        tree.size = QSize(size, size);
+        settings.size = tree.size;
+        sizes.push_back(pdf::PDFRasterDrawList(tree.createScene(), settings).getMemorySize());
+    }
+    QCOMPARE(sizes[0], sizes[1]);
+    QVERIFY2(sizes[0] < 16 * 1024 * 1024, qPrintable(QString::number(sizes[0])));
+
+    // Masks over the limit of the memory
+    settings.maximumMemory = sizes[1] - 1;
+    const pdf::PDFRasterDrawList drawList(tree.createScene(), settings);
+    QVERIFY(!drawList.isValid());
+    QVERIFY(!drawList.getErrors().isEmpty());
 }
 
 QTEST_MAIN(RasterSoftMaskTest)

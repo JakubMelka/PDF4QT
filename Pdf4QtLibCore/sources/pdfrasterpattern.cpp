@@ -352,8 +352,9 @@ private:
 
     /// Prepares the cell for one place
     /// \param toDevice From the space of the pattern to the pixels of the list
-    /// \param isShapeNeeded The cells of more places have different contents, so each one gives its shape
-    std::unique_ptr<PDFRasterDrawList> createCell(const PDFRasterSourceFactory::Request& request, const PDFRasterTiling& tiling, const QTransform& toDevice, QSize size, bool isShapeNeeded) const;
+    /// \param isMoved The cell is for all places. The cells of more places have different contents, so each one gives its shape, and the
+    ///        overlapping ones are painted over the colors of the others.
+    std::unique_ptr<PDFRasterDrawList> createCell(const PDFRasterSourceFactory::Request& request, const PDFRasterTiling& tiling, const QTransform& toDevice, QSize size, bool isMoved) const;
 
     /// Prepares the cell for all places
     /// \returns false, if there are too many of them
@@ -412,7 +413,7 @@ PDFRasterTilingSource::PDFRasterTilingSource(const PDFRasterSourceFactory::Reque
         m_origin = QPointF(std::floor(box.left()) - 1.0, std::floor(box.top()) - 1.0);
         const QSize size(qCeil(box.right() - m_origin.x()) + 1, qCeil(box.bottom() - m_origin.y()) + 1);
         Cell cell;
-        cell.drawList = createCell(request, tiling, toDevice * QTransform::fromTranslate(-m_origin.x(), -m_origin.y()), size, false);
+        cell.drawList = createCell(request, tiling, toDevice * QTransform::fromTranslate(-m_origin.x(), -m_origin.y()), size, true);
         if (!cell.drawList->isValid())
         {
             return;
@@ -483,7 +484,7 @@ void PDFRasterTilingSource::summarizeCells()
     }
 }
 
-std::unique_ptr<PDFRasterDrawList> PDFRasterTilingSource::createCell(const PDFRasterSourceFactory::Request& request, const PDFRasterTiling& tiling, const QTransform& toDevice, QSize size, bool isShapeNeeded) const
+std::unique_ptr<PDFRasterDrawList> PDFRasterTilingSource::createCell(const PDFRasterSourceFactory::Request& request, const PDFRasterTiling& tiling, const QTransform& toDevice, QSize size, bool isMoved) const
 {
     PDFRasterDrawListSettings settings = *request.settings;
     settings.toDevice = toDevice;
@@ -494,7 +495,8 @@ std::unique_ptr<PDFRasterDrawList> PDFRasterTilingSource::createCell(const PDFRa
     root.group = tiling.cell;
     root.groupColors = request.groupColors;
     root.isBackdrop = request.isBackdrop;
-    root.isShapeNeeded = isShapeNeeded;
+    root.isShapeNeeded = !isMoved;
+    root.isGroupShared = !isMoved && !m_lattice.isDisjoint();
     root.boundingBox = tiling.boundingBox;
     root.clips = request.clips;
     root.nesting = request.nesting;
@@ -522,7 +524,7 @@ bool PDFRasterTilingSource::createCells(const PDFRasterSourceFactory::Request& r
     {
         const QPointF offset = m_lattice.getOffset(column, row);
         Cell cell;
-        cell.drawList = createCell(request, tiling, toDevice * QTransform::fromTranslate(offset.x(), offset.y()), size, true);
+        cell.drawList = createCell(request, tiling, toDevice * QTransform::fromTranslate(offset.x(), offset.y()), size, false);
         isValid = cell.drawList->isValid();
         m_cells.push_back(std::move(cell));
         return isValid;

@@ -26,9 +26,9 @@
 #include "pdfglobal.h"
 #include "pdfblendfunction.h"
 #include "pdfcolorspaces.h"
+#include "pdfdecodedimage.h"
 #include "pdfflatarray.h"
 #include "pdffunction.h"
-#include "pdfimage.h"
 #include "pdfpagecontentprocessor.h"
 #include "pdfpattern.h"
 
@@ -234,16 +234,6 @@ struct PDFRasterShading
     BlackPointCompensationMode blackPointCompensation = BlackPointCompensationMode::Default;
 };
 
-/// Image as it is in the document: not converted to the space of the output
-struct PDFRasterImage
-{
-    std::shared_ptr<const PDFImage> image;
-
-    /// The mask in PDFImage::getSoftMaskData is an explicit mask (/Mask, 8.9.6.3): its values are the shape of the image, also when the
-    /// parameter AIS is false (11.6.4.2). A soft mask (/SMask, /SMaskInData) is a shape or an opacity by AIS (11.6.4.3).
-    bool isExplicitMask = false;
-};
-
 /// Immutable description of a page, independent of the resolution. It is created by PDFRasterSceneRecorder and it can be
 /// drawn more times and by more threads. All numbers in it are finite. The nesting of the groups, soft masks and cells (from the page
 /// to the innermost one) is limited by PDFRasterSceneLimits::maximumDepth, so they can be drawn by a recursion; there are no cycles.
@@ -255,7 +245,7 @@ struct PDFRasterScene
     std::vector<PDFRasterSoftMask> softMasks;
     std::vector<PDFRasterTiling> tilings;
     std::vector<PDFRasterShading> shadings;
-    std::vector<PDFRasterImage> images;
+    std::vector<PDFDecodedImagePointer> images; ///< As they are in the document, not converted to the space of the output; never null
 
     QRectF pageBox;                             ///< Visible box of the page in the default user space (the media box, as PDFRenderer draws it)
 };
