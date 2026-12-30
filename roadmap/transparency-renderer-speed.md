@@ -185,8 +185,8 @@ To be confirmed by a test first:
 - DeviceGray is converted to CMYK through the color profiles. PR 6.2.2 gives `K = 1 - gray` only, and the patches 3.0 and 23.0 of the Ghent suite expect it.
 - `/BM` of a printed annotation is not used by `processPrintedAnnotation`.
 - `PDFFlatArray::get<index>()` returns the item at `size()`, and `resize` to a smaller and then a larger size leaves old values ([pdfflatarray.h](../Pdf4QtLibCore/sources/pdfflatarray.h)).
-- JPEG 2000 images with fewer than 8 bits: the samples are only shifted to 8 bits, so white of a 1-bit image is 128 in place of 255 (found 2026-12-28, for the wave of the images).
-- JPEG 2000 image masks are always refused, because the samples are converted to 8 bits first. ISO 32000-2, Table 87 expects them.
+- JPEG 2000 images with fewer than 8 bits: the samples are only shifted to 8 bits, so white of a 1-bit image is 128 in place of 255 (found 2026-12-28). *Fixed 2026-12-30: the largest sample of any depth is the largest one in 8 or 16 bits; more than 8 bits are kept.*
+- JPEG 2000 image masks are always refused, because the samples are converted to 8 bits first. ISO 32000-2, Table 87 expects them. *Fixed 2026-12-30.*
 
 ### Ghent Output Suite 5.0
 
@@ -625,6 +625,10 @@ In printing, a new object normally removes the inks under it: a blue letter on a
 
 It is not in every PDF: of the test documents, 42 of 60 in the Ghent suite set it, but only 8 of 47 readable ones in the common folder `Testing`. Many of those have only black text on white, where it changes nothing. *Output Preview* and *Ink Coverage* always simulate it; the normal view ignores it today.
 
+**The simulation is on by default also in the normal view** and in the other consumers with two passes (owner 2026-12-30); a setting turns it off. Measure in the fifth wave what it costs: how many pages of the common documents get an exact tile only because of the overprint, and the time until such a page is complete. Black text over white must stay in the first pass.
+
+**A faint outline of an object may remain** where two shapes with the same edge are painted one after the other, for example a square with a hole and a cross exactly in the hole (Ghent 1.0). In a pixel of the edge the first one covers the part 1 - a and the second one a, so a(1 - a), at most one quarter, of the backdrop stays visible. It follows from the antialiasing of each object alone, not from the overprint, and the suite allows it. Checked on 2026-12-30: other renderers draw the same outline, and without antialiasing it disappears. It is not corrected in general, that would need several samples in each pixel. Joined strips of images, triangles of meshes and touching cells of patterns are solved separately.
+
 The result (*simple*, or the rectangles of the exact items) is stored with the compiled page, because it does not depend on the zoom. It changes with the document, the layers and the drawn annotations.
 
 | Consumer | Mode |
@@ -724,6 +728,8 @@ Decided by the owner on 2026-12-29. On the finished pages of the Ghent suite the
 
 - **The colors are computed exactly.** No table of precomputed colors with an interpolation between its points, also not one whose error would be small. What a profile itself prescribes stays the work of Little CMS.
 - **Profile first, then change:** where the time of a conversion by the color management goes, on real pages and on the Ghent suite. Look at the creation and the search of the transforms (cache, lock), the preparation of the buffers (`PDFLittleCMS::transformColorSpace` copies the CMYK input to multiply it by 100), the size of the blocks, the formats and the flags given to Little CMS, the conversions of single colors in `getColor`, and the evaluation inside of the library. Measure also how many different colors a tile really has.
+- **Images, measured on 2026-12-30** (60 images of the CalPoly corpus and of real documents, one thread, a busy computer, so only a guide), milliseconds for a megapixel: decoding of JPEG 1 to 5, of Flate 4 to 14, of JPEG 2000 about 90; the conversion of the whole image for the normal view 155 to 230, for gray and DeviceRGB too. So the colors cost 40 to 150 times the decoding of a JPEG. The tile renderer converts only the drawn pixels, but RGB with an ICC profile still needs 13 to 176 for a drawn megapixel.
+- **Exact and still faster**: an image of 8 bits with one component has 256 colors at most, all of them can be computed once by Little CMS, without any interpolation. For an RGB profile with curves and a matrix each curve has 256 inputs, the rest is a matrix and the output curve, which a kernel can compute. It has to give the results of Little CMS, see the last point.
 - **DeviceCMYK without a profile:** the formula of 10.4.2.5 in a kernel, without a call of the color management. The result is the same as today.
 - **Runs of equal pixels** and equal colors of a tile are converted once (partly done), several tiles in several threads.
 - A faster way is accepted only with the same result as the present one. A difference by the rounding of a float is allowed only if no 8-bit and 16-bit output changes.
@@ -776,6 +782,17 @@ Found by reading the code and the sources of Little CMS on 2026-12-29, approved 
 
 Update the help page of the tool and the texts for the assistants. The changes of the user interface (the option of 2, the zoom, the place of the intent) are drawn in Figma and approved by the owner first, together with the two tools above.
 
+### Step 10: What the application has to set
+
+Found when the whole Ghent suite was drawn (2026-12-30). The renderer draws the suite right only when the tools give it these settings; each of them needs a test of the tool.
+
+- **Spot inks**: the inks of the page are passed to the list, the picture is made by `PDFRasterInkSink` and `PDFRasterInkPicture`. A simple picture on the paper without the inks has crosses in GWG 2.0, 3.0, 4.0.1 and 4.1 (the overprint through the alternate space, 8.6.6.4).
+- **Space of a page without a group**: DeviceCMYK, when the output intent is CMYK. At least 36 of 52 files have no page group; with DeviceRGB 13 of them are wrong.
+- **Overprint** on. Without it 17 of 52 files change.
+- **CMYK profile** from the output intent, as the default settings do already.
+- **Default CMYK profile** of a document without an output intent: it is the first one installed in the system today (`pdfcms.cpp`), so the colors depend on the computer, and an old profile can draw RGB images with the intent Saturation nearly black. It is replaced by the [built-in profile](#step-11-the-built-in-cmyk-profile).
+- **Layers**: the default view is right; a choice of the configurations (`/Configs`) belongs to the application.
+
 ### Step 11: Memory of the images in the normal view
 
 Decided by the owner on 2026-12-30. A compiled page holds each image converted to RGB in its full size, 4 bytes for a pixel. It is the largest part of the cache of compiled pages, and for some documents its limit of 512 MB is not enough.
@@ -788,12 +805,25 @@ Decided by the owner on 2026-12-30. A compiled page holds each image converted t
 
 ### Step 11: The initial rendering intent
 
-Decided by the owner on 2026-12-30. The graphic state begins with Perceptual (`PDFPageContentProcessorState`, a deliberate deviation in `NOTES.txt`), the specification says RelativeColorimetric (8.6.5.8, Table 51). It is corrected to the specification.
+**Done on 2026-12-30**, already with the third wave (owner). The graphic state begins with RelativeColorimetric (8.6.5.8, Table 51), before it was Perceptual. An unknown name of an intent, also that of an image, is RelativeColorimetric too. The places without a graphic state (pictures of the inks, previews and export of images, the table of grays) use the same intent, so they still agree with the page.
 
-- The change concerns also the normal view, above all colors and images with a CMYK profile that has a table for each intent. The black point compensation belongs to it: without it the black of the print can look as a dark gray.
-- **Compare before the change** some real pages in CMYK and in sRGB: Perceptual and RelativeColorimetric, both with and without the black point compensation. The owner sees the pictures before the change is merged. Then decide what the default of the black point compensation (8.6.5.9) in the settings is.
-- Correct everything that relies on the old value: the reset of the state at the beginning of a page, of a pattern cell and of a Type 3 glyph, an unknown name of an intent (RelativeColorimetric too), and the choice "by the document" of the view and of Soft Proofing.
-- Remove the item 8.6.5.8 from `NOTES.txt`, and correct the item 8.6.5.9, because the new renderer respects the parameter of the document.
+- The change concerns also the normal view: pages in CMYK, and images with a profile that has a table for each intent. With the usual CMYK profile the pure inks are more saturated, for example 100 % cyan is (0, 158, 227) in place of (0, 163, 211), and 100 % magenta with yellow is (227, 0, 10) in place of (220, 42, 27). The black point compensation is on by default, so the black does not become gray.
+- Twelve pages of photographs (CalPoly) differ at most by 6 of 255 levels, most of them not at all. The Ghent page in CMYK differs in 14 % of its pixels.
+- The Ghent suite: the only wrong field of its 64 test pages, Luminosity in GWG 16.4, is right with RelativeColorimetric, and no other field becomes worse.
+- **Left for this step:** the item 8.6.5.9 of `NOTES.txt` (black point compensation), because the new renderer respects the parameter of the document, and the pages of the owner once more with the built-in CMYK profile.
+
+### Step 11: The built-in CMYK profile
+
+Decided by the owner on 2026-12-30. A document without an output intent takes the first CMYK profile installed in the system today, so its colors depend on the computer.
+
+- **Order**: the output intent of the document, the profile chosen by the user in the settings, the built-in profile. A profile of the system is used only when the user chooses it.
+- **Own data only.** The profile is computed by a script from a physical model of the offset print on coated paper: the colors of the paper, of the four inks and of their overprints, and the gain of the dot. The parameters are own rounded values of a typical print, written with the reason in the script. No measured data set and no foreign profile is an input: a profile can have a free license and the data it was made from not. Foreign profiles (FOGRA39L, the profiles of the ECI) serve only for a comparison on the computer of the developer. The parameters are **never fitted to them**, and neither they nor numbers from them come to the repository.
+- **Name**: `PDF4QT Coated CMYK`, the file `PDF4QT_Coated_CMYK.icc`, with the version in the description and the MIT license in the copyright tag. No name of a standard or of a foreign profile, the profile does not claim to conform to one.
+- **Script and file are both in the repository**, nothing is generated during the build. A test makes the profile again and compares it with the file. The time of the creation in the header is fixed: LittleCMS writes the current one, so the same profile would be another file each time, and two such profiles are two color spaces for the program.
+- **Format**: ICC version 2, a printer profile, PCS Lab, 16 bits. For version 4 LittleCMS compensates the black point always for Perceptual and Saturation. The gain of the dot belongs to the curves before the table, so that the table is smooth also in the darkest tones.
+- **Size**: about 750 KB, at most 1 MB. CMYK to Lab 13^4 points (one table for all intents), Lab to CMYK 33^3 points for RelativeColorimetric and for Perceptual (Saturation shares the second one), a small table of the gamut. The final numbers of the points follow from a measurement: the smallest ones with an error of the interpolation under 0.5 delta E in the mean and 2 at most.
+- **Tests**: neutral grays stay neutral and get darker evenly, no jumps in smooth gradients, the limit of the total ink (330 %), RGB to CMYK and back for the colors in the gamut, a dark gray is never black by any intent (the defect of the old profile), all 16 combinations of the inks at 100 % by the parameters.
+- **Before it is merged** the owner sees pictures: photographs, gradients, gray wedges and pages of the Ghent suite with the built-in profile and with the foreign ones.
 
 ### If the release cannot wait
 
@@ -891,7 +921,7 @@ Run only with an environment variable, as `documentBenchmark` of `UnitTestsTextL
 - **Priority:** step 0 and the minimum above before the first release and the rewrite in the next version, or the whole rewrite before the release. Recommended: the former, because the rewrite is large and the release does not depend on it.
 - **Target time** of a common page at 1000 and 4096 px. After step 1.
 - **Pages with `/CS` of the page group but without transparency:** by the specification their colors go through this space, today the view converts them directly. Recommended: directly, else every CMYK page would need the new renderer.
-- **Overprint in the page view:** simulate it always, if the speed in the [benchmark](#benchmark) stays close to Blend2D; else a setting (owner 2026-12-27). After step 11. Only tiles with another ink under the object are marked, so most documents should not be affected.
+- ~~Overprint in the page view~~ Decided on 2026-12-30: it is simulated by default, a setting turns it off, see [Overprint](#overprint). Only tiles with another ink under the object are computed.
 - **Smoothing of edges:** PR 6.5.3 paints every touched pixel, the smoothed coverage does not. Decided: smoothing everywhere, with the minimal widths of [arch/rendering.md](../arch/rendering.md#lines-and-areas-in-pixels). One pixel for every line was tried and makes tables black at a small zoom.
 - **Luminosity of ICC-based soft masks** by the specification (Y of XYZ), or by the simple weights as today. Recommended: by the specification.
 - **Type 3 glyph with more objects** in a text knockout group: is the glyph one element, or is each of its objects? PR 5.2.7 speaks of glyphs. Recommended: the glyph is one element.

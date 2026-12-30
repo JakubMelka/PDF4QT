@@ -746,6 +746,101 @@ static QByteArray encodeJPEG2000(const PreparedImageData& data,
 
 using namespace image;
 
+/// Samples of a JPEG 2000 image as they are stored in PDFImageData. The data have 1 to 31 bits, the
+/// image 8 or 16: a color with the largest sample is the largest sample there too. The indices of an
+/// Indexed image stay as they are, an image mask has 1 bit.
+class PDFJPEG2000Samples
+{
+public:
+    /// \param precision Bits of a sample, 1 to 31
+    /// \param isSigned Signed samples begin with -2^(precision - 1)
+    /// \param isIndexed Indexed color space
+    /// \param isImageMask Image mask
+    explicit PDFJPEG2000Samples(unsigned int precision, bool isSigned, bool isIndexed, bool isImageMask) :
+        m_correction(isSigned ? qint64(1) << (precision - 1) : 0),
+        m_maximum((qint64(1) << precision) - 1),
+        m_isIndexed(isIndexed)
+    {
+        // Samples of 1, 2 and 4 bits are exact in 8 bits, those of 3 bits are not even in 16 bits
+        m_bitsPerComponent = precision == 1 && isImageMask ? 1 : isIndexed || 8 % precision == 0 ? 8 : 16;
+        m_target = (qint64(1) << m_bitsPerComponent) - 1;
+        if (precision <= TABLE_PRECISION)
+        {
+            m_table.resize(size_t(m_maximum) + 1);
+            for (qint64 i = 0; i <= m_maximum; ++i)
+            {
+                m_table[size_t(i)] = static_cast<unsigned short>(convertValue(i));
+            }
+        }
+    }
+
+    unsigned int getBitsPerComponent() const { return m_bitsPerComponent; }
+
+    /// The ranges of the samples of a color key: the converted samples have the same order. Two samples
+    /// can be the same only for more than 16 bits.
+    void convertColorKey(std::vector<PDFInteger>& colorKey) const
+    {
+        for (PDFInteger& value : colorKey)
+        {
+            // A number out of the samples stays out of them
+            value = value < 0 ? -1 : value > m_maximum ? m_target + 1 : convertValue(value);
+        }
+    }
+
+    /// Decode of the indices maps the largest sample of the data, not that of 8 bits
+    void convertDecode(std::vector<PDFReal>& decode) const
+    {
+        if (m_isIndexed && decode.size() >= 2)
+        {
+            decode[1] = decode[0] + (decode[1] - decode[0]) * PDFReal(m_target) / PDFReal(m_maximum);
+        }
+    }
+
+    /// Stores the samples of a component into a row
+    /// \param target The row, filled by zeros
+    /// \param source Samples of the component
+    /// \param component Component
+    /// \param componentCount Number of the components in the row
+    /// \param count Number of the pixels
+    void convertRow(unsigned char* target, const OPJ_INT32* source, size_t component, size_t componentCount, size_t count) const
+    {
+        for (size_t i = 0; i < count; ++i)
+        {
+            const qint64 value = std::clamp(qint64(source[i]) + m_correction, qint64(0), m_maximum);
+            const unsigned int sample = !m_table.empty() ? m_table[size_t(value)] : static_cast<unsigned int>(convertValue(value));
+            const size_t index = i * componentCount + component;
+            switch (m_bitsPerComponent)
+            {
+                case 1:
+                    target[index / 8] |= static_cast<unsigned char>(sample << (7 - index % 8));
+                    break;
+
+                case 8:
+                    target[index] = static_cast<unsigned char>(sample);
+                    break;
+
+                default:
+                    target[2 * index] = static_cast<unsigned char>(sample >> 8);
+                    target[2 * index + 1] = static_cast<unsigned char>(sample & 0xFF);
+                    break;
+            }
+        }
+    }
+
+private:
+    static constexpr unsigned int TABLE_PRECISION = 16;
+
+    /// The nearest sample of the image, the products fit into 64 bits
+    qint64 convertValue(qint64 value) const { return m_isIndexed ? qMin(value, m_target) : (value * m_target + m_maximum / 2) / m_maximum; }
+
+    qint64 m_correction;
+    qint64 m_maximum;       ///< The largest sample of the data
+    qint64 m_target = 0;    ///< The largest sample of the image
+    unsigned int m_bitsPerComponent = 8;
+    bool m_isIndexed;
+    std::vector<unsigned short> m_table;
+};
+
 struct PDFJPEG2000ImageData
 {
     const QByteArray* byteArray = nullptr;
@@ -798,9 +893,14 @@ public:
     /// Checks the size of the components of a JPEG 2000 image read by opj_read_header (their
     /// w and h, the decoding allocates w x h samples of each of them): every component within
     /// MAXIMUM_DECODED_PIXELS, the samples of all components together within MAXIMUM_DECODED_BYTES
-    /// (they become at most one byte each in PDFImageData). \returns the error, an empty string
-    /// when the size is within the limits
+    /// (the size in PDFImageData is checked again after the decoding). \returns the error, an empty
+    /// string when the size is within the limits
     static QString checkJPEG2000Size(const opj_image_t* image);
+
+    /// Device color space of a JPEG 2000 image without a color space of its own, by the number of its
+    /// components without the opacity (ISO 32000-2, 7.4.9)
+    /// \returns null for another number of them
+    static PDFColorSpacePointer createJPEG2000ColorSpace(const opj_image_t* image);
 
     /// Prepares the samples of a raw (not image-coded) image of \p width x \p height pixels: the
     /// stride and the size of the data are computed in 64 bits and checked against the limits
@@ -846,6 +946,25 @@ bool PDFImageHelper::computeDataSize(quint64 width, quint64 height, quint64 bits
     rowBytes = bytesOfRow;
     dataBytes = bytesOfRow * height;
     return true;
+}
+
+PDFColorSpacePointer PDFImageHelper::createJPEG2000ColorSpace(const opj_image_t* image)
+{
+    const auto componentCount = image->comps ? std::count_if(image->comps, image->comps + image->numcomps, [](const opj_image_comp_t& component) { return !component.alpha; }) : 0;
+    switch (componentCount)
+    {
+        case 1:
+            return PDFColorSpacePointer(new PDFDeviceGrayColorSpace());
+
+        case 3:
+            return PDFColorSpacePointer(new PDFDeviceRGBColorSpace());
+
+        case 4:
+            return PDFColorSpacePointer(new PDFDeviceCMYKColorSpace());
+
+        default:
+            return PDFColorSpacePointer();
+    }
 }
 
 QString PDFImageHelper::checkJPEG2000Size(const opj_image_t* image)
@@ -1020,13 +1139,14 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
         {
             image.m_renderingIntent = RenderingIntent::AbsoluteColorimetric;
         }
-        else if (renderingIntentName == "RelativeColorimetric")
-        {
-            image.m_renderingIntent = RenderingIntent::RelativeColorimetric;
-        }
         else if (renderingIntentName == "Saturation")
         {
             image.m_renderingIntent = RenderingIntent::Saturation;
+        }
+        else if (!renderingIntentName.isEmpty())
+        {
+            // Also an unknown name (ISO 32000-2, 8.6.5.8)
+            image.m_renderingIntent = RenderingIntent::RelativeColorimetric;
         }
     }
 
@@ -1409,7 +1529,7 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
             {
                 // This image type can have color space defined in the data (definition of color space in PDF
                 // is only optional). So, if we doesn't have a color space, then we must determine it from the data.
-                if (!image.m_colorSpace)
+                if (!image.m_colorSpace && !imageMask)
                 {
                     switch (jpegImage->color_space)
                     {
@@ -1425,9 +1545,19 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                             image.m_colorSpace.reset(new PDFDeviceCMYKColorSpace());
                             break;
 
-                        default:
-                            imageData.errors.push_back(PDFRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Unknown color space for JPEG 2000 image.")));
+                        case OPJ_CLRSPC_UNKNOWN:
+                        case OPJ_CLRSPC_UNSPECIFIED:
+                            // 7.4.9: a device space by the number of the ordinary channels; it is also the alternate space of a profile of the data
+                            image.m_colorSpace = PDFImageHelper::createJPEG2000ColorSpace(jpegImage);
                             break;
+
+                        default:
+                            break;
+                    }
+
+                    if (!image.m_colorSpace)
+                    {
+                        imageData.errors.push_back(PDFRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Unknown color space for JPEG 2000 image.")));
                     }
 
                     // Jakub Melka: Try to use ICC profile, if image has it
@@ -1490,7 +1620,7 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                     isRefused = true;
                 }
 
-                if (valid && !image.m_colorSpace)
+                if (valid && !image.m_colorSpace && !imageMask)
                 {
                     // An unknown color space of the data: the error is in the list already
                     isRefused = true;
@@ -1502,7 +1632,8 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                 }
                 else if (valid)
                 {
-                    const size_t colorSpaceComponentCount = image.m_colorSpace->getColorComponentCount();
+                    // An image mask has one component and no color space (7.4.9)
+                    const size_t colorSpaceComponentCount = imageMask ? 1 : image.m_colorSpace->getColorComponentCount();
                     const bool hasAlphaChannel = !alphaComponents.empty();
 
                     if (colorSpaceComponentCount < ordinaryComponents.size())
@@ -1522,41 +1653,15 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                     const OPJ_UINT32 prec = jpegImage->comps[0].prec;
                     const OPJ_UINT32 sgnd = jpegImage->comps[0].sgnd;
 
-                    // 1 <= prec <= 31 (checked above): the shifts are defined, a sample plus the correction
-                    // fits into 64 bits
-                    const qint64 signumCorrection = (sgnd) ? (qint64(1) << (prec - 1)) : 0;
-                    const int shiftLeft = (prec < 8) ? int(8 - prec) : 0;
-                    const int shiftRight = (prec > 8) ? int(prec - 8) : 0;
+                    // 1 <= prec <= 31 (checked above)
+                    const PDFJPEG2000Samples samples(prec, sgnd, isIndexed, imageMask);
+                    samples.convertColorKey(mask);
+                    samples.convertDecode(decode);
 
-                    auto transformValue = [signumCorrection, isIndexed, shiftLeft, shiftRight](OPJ_INT32 sample) -> unsigned char
-                    {
-                        qint64 value = qint64(sample) + signumCorrection;
-
-                        if (!isIndexed)
-                        {
-                            // Indexed color space should have at most 255 indices, do not modify indices in this case
-
-                            if (shiftLeft > 0)
-                            {
-                                value = value << shiftLeft;
-                            }
-                            else if (shiftRight > 0)
-                            {
-                                // We clamp value to the lower part (so, we use similar algorithm as in 'floor' function).
-                                //
-                                value = value >> shiftRight;
-                            }
-                        }
-
-                        value = std::clamp(value, qint64(0), qint64(255));
-                        return static_cast<unsigned char>(value);
-                    };
-
-                    // Variables for image data. We convert all components to the 8-bit format
                     const size_t ordinaryComponentCount = ordinaryComponents.size();
                     const unsigned int components = static_cast<unsigned int>(qMin(ordinaryComponentCount, colorSpaceComponentCount));
-                    const unsigned int bitsPerComponent = 8;
-                    const bool isAlphaUsed = hasAlphaChannel && (sMaskInData == 1 || sMaskInData == 2);
+                    const unsigned int bitsPerComponent = samples.getBitsPerComponent();
+                    const bool isAlphaUsed = hasAlphaChannel && !imageMask && (sMaskInData == 1 || sMaskInData == 2);
 
                     // The size of the decoded components (64 bits, the shared limits); below the limits every
                     // size and index of the buffers fits into qsizetype
@@ -1573,25 +1678,23 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                     else
                     {
                         // Every component read has w x h samples (all components have the size of the first,
-                        // checked above), the rows of the buffer have w x components bytes
-                        const qsizetype width = qsizetype(w);
-                        const qsizetype height = qsizetype(h);
-                        const qsizetype componentStride = qsizetype(components);
-                        const qsizetype stride = qsizetype(rowBytes);
-
-                        QByteArray imageDataBuffer(qsizetype(dataBytes), 0);
-                        unsigned char* imageDataTarget = reinterpret_cast<unsigned char*>(imageDataBuffer.data());
-                        for (qsizetype row = 0; row < height; ++row)
+                        // checked above), the rows of the buffer have w x components samples
+                        const auto createData = [&samples, jpegImage, w, h](const std::vector<OPJ_UINT32>& usedComponents, quint64 size, quint64 stride)
                         {
-                            for (qsizetype col = 0; col < width; ++col)
+                            QByteArray data(qsizetype(size), 0);
+                            unsigned char* target = reinterpret_cast<unsigned char*>(data.data());
+                            for (size_t i = 0; i < usedComponents.size(); ++i)
                             {
-                                for (qsizetype componentIndex = 0; componentIndex < componentStride; ++componentIndex)
+                                const OPJ_INT32* source = jpegImage->comps[usedComponents[i]].data;
+                                for (OPJ_UINT32 row = 0; row < h; ++row)
                                 {
-                                    const OPJ_INT32* samples = jpegImage->comps[ordinaryComponents[componentIndex]].data;
-                                    imageDataTarget[stride * row + col * componentStride + componentIndex] = transformValue(samples[width * row + col]);
+                                    samples.convertRow(target + quint64(row) * stride, source + quint64(row) * w, i, usedComponents.size(), w);
                                 }
                             }
-                        }
+                            return data;
+                        };
+                        ordinaryComponents.resize(components);
+                        QByteArray imageDataBuffer = createData(ordinaryComponents, dataBytes, rowBytes);
 
                         image.m_imageData = PDFImageData(components, bitsPerComponent, w, h, static_cast<unsigned int>(rowBytes), maskingType, qMove(imageDataBuffer), qMove(mask), qMove(decode), qMove(matte));
                         valid = image.m_imageData.isValid();
@@ -1600,21 +1703,11 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                         // If SMaskInData equals to 2, then premultiplied alpha channel is used.
                         if (valid && isAlphaUsed)
                         {
-                            const qsizetype alphaStride = qsizetype(alphaRowBytes);
-                            QByteArray alphaDataBuffer(qsizetype(alphaDataBytes), 0);
-                            unsigned char* alphaDataTarget = reinterpret_cast<unsigned char*>(alphaDataBuffer.data());
-                            const OPJ_INT32* alphaSamples = jpegImage->comps[alphaComponents.front()].data;
-                            for (qsizetype row = 0; row < height; ++row)
-                            {
-                                for (qsizetype col = 0; col < width; ++col)
-                                {
-                                    alphaDataTarget[alphaStride * row + col] = transformValue(alphaSamples[width * row + col]);
-                                }
-                            }
+                            QByteArray alphaDataBuffer = createData({ alphaComponents.front() }, alphaDataBytes, alphaRowBytes);
 
                             if (sMaskInData == 2)
                             {
-                                matte.resize(ordinaryComponentCount, 0.0);
+                                matte.resize(components, 0.0);
                             }
 
                             image.m_softMask = PDFImageData(1, bitsPerComponent, w, h, static_cast<unsigned int>(alphaRowBytes), PDFImageData::MaskingType::None, qMove(alphaDataBuffer), { }, { }, qMove(matte));
@@ -1780,7 +1873,7 @@ std::shared_ptr<const std::array<uchar, 256>> PDFImage::createGrayTable(const PD
 
     std::array<unsigned char, 256 * 3> shown{};
     PDFRenderErrorReporterDummy reporter;
-    PDFDeviceGrayColorSpace().fillRGBBuffer(colors, shown.data(), RenderingIntent::Perceptual, cms, &reporter);
+    PDFDeviceGrayColorSpace().fillRGBBuffer(colors, shown.data(), RenderingIntent::RelativeColorimetric, cms, &reporter);
 
     std::shared_ptr<std::array<uchar, 256>> table = std::make_shared<std::array<uchar, 256>>();
     bool isIdentity = true;
@@ -1830,7 +1923,7 @@ bool PDFImage::isDeviceRGBShownExactly(const PDFCMS* cms)
 
     std::vector<unsigned char> shown(colors.size());
     PDFRenderErrorReporterDummy reporter;
-    PDFDeviceRGBColorSpace().fillRGBBuffer(colors, shown.data(), RenderingIntent::Perceptual, cms, &reporter);
+    PDFDeviceRGBColorSpace().fillRGBBuffer(colors, shown.data(), RenderingIntent::RelativeColorimetric, cms, &reporter);
     for (size_t i = 0; i < colors.size(); ++i)
     {
         if (std::abs(int(shown[i]) - int(colors[i] * 255.0f + 0.5f)) > TOLERANCE)

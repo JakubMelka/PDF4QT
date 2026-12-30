@@ -194,7 +194,7 @@ public:
     explicit PDFRasterGroupMask(const PDFRasterSoftMask& softMask, std::unique_ptr<PDFRasterDrawList> drawList, const PDFRasterSourceFactory::ErrorFunction& reportError);
 
     virtual bool isMovable() const override { return !m_drawList || m_drawList->isMovable(); }
-    virtual qint64 getWork() const override { return m_drawList ? m_drawList->getWork() : 0; }
+    virtual qint64 getWork() const override;
     virtual qint64 getLimitedWork() const override { return m_drawList ? m_drawList->getLimitedWork() : 0; }
     virtual std::optional<float> getConstant(const QRect& area, const QPointF& offset) const override;
     virtual qint64 getMemorySize(int tileSize) const override;
@@ -294,6 +294,18 @@ std::optional<float> PDFRasterGroupMask::getConstant(const QRect& area, const QP
     return m_outerValue;
 }
 
+qint64 PDFRasterGroupMask::getWork() const
+{
+    if (!m_drawList)
+    {
+        return 0;
+    }
+
+    // The group and the computation of the values from its planes, which is as painting of two objects over it
+    const QSize size = m_drawList->getSize();
+    return std::min(m_drawList->getWork() + 2 * qint64(size.width()) * size.height(), PDFRasterPreparation::UNLIMITED_WORK);
+}
+
 qint64 PDFRasterGroupMask::getMemorySize(int tileSize) const
 {
     if (!m_drawList)
@@ -363,6 +375,11 @@ PDFRasterFill PDFRasterGroupMask::getValues(const PDFRasterPlane& plane, const Q
     PDFGraphicsKernelMemory& memory = renderer.getMemory();
     PDFTileRenderer nestedRenderer(*m_drawList, renderer);
     PDFTileRenderer::GroupPlanes planes = nestedRenderer.takePlanes(plane.area, m_drawList->getGroup(0).components, false);
+    if (!nestedRenderer.isInside(plane.area, offset))
+    {
+        // The group changes only its own pixels, the others have to be empty
+        nestedRenderer.clearPlanes(planes);
+    }
     if (m_drawList->getGroup(0).isBackdropUsed)
     {
         // The group is composited with the opaque color /BC (11.5.3)

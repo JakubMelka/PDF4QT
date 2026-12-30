@@ -32,6 +32,7 @@
 #include "pdfrastercoverage.h"
 #include "pdfrasterscene.h"
 
+#include <QByteArray>
 #include <QFlags>
 #include <QList>
 #include <QRect>
@@ -40,6 +41,7 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -50,6 +52,7 @@ namespace pdf
 class PDFGraphicsKernelMemory;
 class PDFOperationControl;
 class PDFTileRenderer;
+struct PDFShadingMeshData;
 struct PDFRasterDrawListSettings;
 struct PDFRasterPreparation;
 
@@ -118,6 +121,10 @@ public:
     /// The part of this work limited by PDFRasterDrawListSettings::maximumWork. A pattern leaves out one drawing of its cell, which is as the content
     /// of the page.
     virtual qint64 getLimitedWork(const QRect& bounds) const { return getWork(bounds); }
+
+    /// An error saying that the source is painted, but not exactly. It is reported with the first object that it paints, so a source over the limit of the
+    /// work has only the error of the limit.
+    virtual QString getError() const { return QString(); }
 
     /// Working memory of \p getRows in bytes, taken from PDFTileRenderer::getMemory
     virtual qint64 getMemorySize(int tileSize) const { Q_UNUSED(tileSize); return 0; }
@@ -396,6 +403,9 @@ struct PDFRasterDrawListRoot
     /// Are other lists painted into the same group before it? An object covers also the colors that only their objects have.
     bool isGroupShared = false;
 
+    /// Cell: is it painted over other cells of the same pattern?
+    bool isOverlapping = false;
+
     QRectF boundingBox;                                 ///< Cell
     std::shared_ptr<const PDFRasterClips> clips;        ///< Of the list around: a soft mask has the same ones, a cell has a common budget with them
     PDFRasterNesting nesting;
@@ -494,6 +504,17 @@ public:
     /// Is the alpha of the group its shape?
     bool isOpaque() const { return m_isOpaque; }
 
+    /// The coverages in the list of a cell are those of the part of the pixel inside of the bounding box (PDFRasterClips::getBoxClip), so an edge
+    /// common with the box is not visible in any group, mask or clip. This is what the coverage of the box itself is applied to.
+    enum class BoxUse
+    {
+        Nothing,        ///< Soft mask in a cell: its values are those of the part of the pixel too
+        Result,         ///< The result of the list. The cells have no common area, their results are added then.
+        RootElements    ///< Each element of the root, the cells are painted over each other
+    };
+
+    BoxUse getBoxUse() const { return m_boxUse; }
+
     /// Estimated time of the drawing of the whole picture (PDFRasterSource::getWork)
     qint64 getWork() const { return m_work; }
 
@@ -518,6 +539,7 @@ private:
     bool m_isValid = false;
     bool m_isMovable = false;
     bool m_isOpaque = false;
+    BoxUse m_boxUse = BoxUse::Nothing;
     int m_clipPlaneCount = 0;
     int m_maskPlaneCount = 0;
     qint64 m_work = 0;
@@ -600,6 +622,9 @@ struct PDFRasterPreparation
     bool isCanceled = false;
     QList<PDFRenderError> errors;
     PDFRasterDrawList::Features missingFeatures;
+
+    /// The read data of the meshes by PDFType4567Shading::getDataKey, common for all the matrices and lists
+    std::map<QByteArray, std::shared_ptr<const PDFShadingMeshData>> meshes;
 };
 
 }   // namespace pdf

@@ -30,6 +30,7 @@
 #include "pdfpainterutils.h"
 #include "pdfmeshrasterizer.h"
 
+#include <QCryptographicHash>
 #include <QMutex>
 #include <QPaintDevice>
 #include <QPaintEngine>
@@ -37,6 +38,7 @@
 
 #include "pdfdbgheap.h"
 
+#include <atomic>
 #include <bit>
 #include <execution>
 #include <optional>
@@ -100,8 +102,9 @@ PDFMesh PDFShadingPattern::createEmptyMesh(const PDFMeshQualitySettings& setting
         mesh.setBackgroundColor(m_backgroundColor);
     }
 
-    if (m_boundingBox.isValid())
+    if (hasBoundingBox())
     {
+        // One without an area clips everything
         QPainterPath boundingPath;
         boundingPath.addPolygon(getPatternSpaceToDeviceSpaceMatrix(settings).map(m_boundingBox));
 
@@ -530,7 +533,7 @@ PDFPatternPtr PDFPattern::createShadingPattern(const PDFDictionary* colorSpaceDi
             backgroundColor = colorSpace->getCheckedColor(originalBackgroundColor, cms, intent, reporter);
         }
     }
-    QRectF boundingBox = loader.readRectangle(shadingDictionary->get("BBox"), QRectF());
+    QRectF boundingBox = loader.readRectangle(shadingDictionary->get("BBox"), PDFPattern::getMissingBoundingBox());
     bool antialias = loader.readBooleanFromDictionary(shadingDictionary, "AntiAlias", false);
     const PDFObject& extendObject = document->getObject(shadingDictionary->get("Extend"));
     bool extendStart = false;
@@ -1940,11 +1943,11 @@ ShadingType PDFFreeFormGouradTriangleShading::getShadingType() const
     return ShadingType::FreeFormGouradTriangle;
 }
 
-PDFShadingMeshData PDFFreeFormGouradTriangleShading::readMeshData(size_t maximumCount) const
+PDFShadingMeshData PDFFreeFormGouradTriangleShading::readMeshData(size_t maximumCount, const PDFOperationControl* operationControl) const
 {
     PDFShadingMeshData data;
     std::vector<uint8_t> flags;
-    readVertices(maximumCount, data, &flags);
+    readVertices(maximumCount, data, &flags, operationControl);
 
     const size_t vertexCount = data.points.size();
     data.triangles.reserve(3 * vertexCount);
@@ -2091,10 +2094,15 @@ ShadingType PDFLatticeFormGouradTriangleShading::getShadingType() const
     return ShadingType::LatticeFormGouradTriangle;
 }
 
-PDFShadingMeshData PDFLatticeFormGouradTriangleShading::readMeshData(size_t maximumCount) const
+QByteArray PDFLatticeFormGouradTriangleShading::getDataKey() const
+{
+    return BaseClass::getDataKey() + QByteArray::number(m_verticesPerRow);
+}
+
+PDFShadingMeshData PDFLatticeFormGouradTriangleShading::readMeshData(size_t maximumCount, const PDFOperationControl* operationControl) const
 {
     PDFShadingMeshData data;
-    readVertices(maximumCount, data, nullptr);
+    readVertices(maximumCount, data, nullptr, operationControl);
 
     const size_t columnCount = static_cast<size_t>(m_verticesPerRow);
     const size_t rowCount = data.points.size() / columnCount;
@@ -2226,7 +2234,20 @@ size_t PDFType4567Shading::getVertexCount() const
     return size_t(m_data.size()) / ((bitsPerVertex + 7) / 8);
 }
 
-void PDFType4567Shading::readVertices(size_t maximumCount, PDFShadingMeshData& data, std::vector<uint8_t>* flags) const
+QByteArray PDFType4567Shading::getDataKey() const
+{
+    std::vector<PDFReal> parameters = { PDFReal(getShadingType()), PDFReal(m_bitsPerCoordinate), PDFReal(m_bitsPerComponent), PDFReal(m_bitsPerFlag), m_xmin, m_xmax, m_ymin, m_ymax, PDFReal(m_colorComponentCount), PDFReal(m_functions.size()) };
+    parameters.insert(parameters.end(), m_limits.cbegin(), m_limits.cend());
+    const quintptr indexedColorSpace = reinterpret_cast<quintptr>(m_indexedColorSpace.data());
+
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    hash.addData(QByteArrayView(reinterpret_cast<const char*>(parameters.data()), qsizetype(parameters.size() * sizeof(PDFReal))));
+    hash.addData(QByteArrayView(reinterpret_cast<const char*>(&indexedColorSpace), qsizetype(sizeof(indexedColorSpace))));
+    hash.addData(m_data);
+    return hash.result();
+}
+
+void PDFType4567Shading::readVertices(size_t maximumCount, PDFShadingMeshData& data, std::vector<uint8_t>* flags, const PDFOperationControl* operationControl) const
 {
     const size_t bitsPerVertex = m_bitsPerFlag + 2 * m_bitsPerCoordinate + m_colorComponentCount * m_bitsPerComponent;
     const size_t bytesPerVertex = (bitsPerVertex + 7) / 8;
@@ -2242,8 +2263,18 @@ void PDFType4567Shading::readVertices(size_t maximumCount, PDFShadingMeshData& d
         flags->resize(vertexCount);
     }
 
-    auto readVertex = [this, &data, flags, bytesPerVertex](size_t index)
+    std::atomic_bool isCanceled = false;
+    auto readVertex = [this, &data, flags, bytesPerVertex, operationControl, &isCanceled](size_t index)
     {
+        if (index % CONTROL_PERIOD == 0 && PDFOperationControl::isOperationCanceled(operationControl))
+        {
+            isCanceled = true;
+        }
+        if (isCanceled)
+        {
+            return;
+        }
+
         PDFBitReader reader(&m_data, 8);
         reader.seek(index * bytesPerVertex);
 
@@ -2257,6 +2288,7 @@ void PDFType4567Shading::readVertices(size_t maximumCount, PDFShadingMeshData& d
 
     PDFIntegerRange indices(size_t(0), vertexCount);
     PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Content, indices.begin(), indices.end(), readVertex);
+    data.isCanceled = isCanceled;
 }
 
 bool PDFType4567Shading::processTriangles(const InitializeFunction& initializeMeshFunction, const AddTriangleFunction& addTriangle, const QTransform& userSpaceToDeviceSpaceMatrix) const
@@ -2811,18 +2843,21 @@ ShadingType PDFTensorProductPatchShading::getShadingType() const
     return ShadingType::TensorProductPatchMesh;
 }
 
-PDFShadingMeshData PDFTensorProductPatchShading::readMeshData(size_t maximumCount) const
+PDFShadingMeshData PDFTensorProductPatchShading::readMeshData(size_t maximumCount, const PDFOperationControl* operationControl) const
 {
-    return readPatches(maximumCount, true);
+    return readPatches(maximumCount, true, operationControl);
 }
 
-PDFShadingMeshData PDFTensorProductPatchShadingBase::readPatches(size_t maximumCount, bool isTensorProduct) const
+PDFShadingMeshData PDFTensorProductPatchShadingBase::readPatches(size_t maximumCount, bool isTensorProduct, const PDFOperationControl* operationControl) const
 {
     // The points in the order of the data: around the patch from the corner u = v = 0 along the edge u = 0, then the inner ones, which only
     // the tensor-product patch has (ISO 32000-2, 8.7.4.5.7 and 8.7.4.5.8)
     constexpr size_t EDGE_POINT_COUNT = 12;
     constexpr size_t SHARED_POINT_COUNT = 4;
     constexpr size_t CORNER_COUNT = 4;
+
+    // The patches do not begin with a new byte. The rest of the last byte and one more byte are ignored, no patch is so short.
+    constexpr size_t MAXIMUM_PADDING = 7 + 8;
     constexpr std::array<std::pair<size_t, size_t>, PDFShadingMeshData::PATCH_POINT_COUNT> POINTS = { {
         { 0, 0 }, { 0, 1 }, { 0, 2 }, { 0, 3 }, { 1, 3 }, { 2, 3 }, { 3, 3 }, { 3, 2 }, { 3, 1 }, { 3, 0 }, { 2, 0 }, { 1, 0 },
         { 1, 1 }, { 1, 2 }, { 2, 2 }, { 2, 1 } } };
@@ -2837,9 +2872,13 @@ PDFShadingMeshData PDFTensorProductPatchShadingBase::readPatches(size_t maximumC
 
     PDFBitReader reader(&m_data, 8);
     size_t remainingBits = size_t(m_data.size()) * 8;
-    while (remainingBits >= 8)
+    while (remainingBits > MAXIMUM_PADDING)
     {
-        // The rest under one byte is a padding
+        if (data.getPatchCount() % CONTROL_PERIOD == 0 && PDFOperationControl::isOperationCanceled(operationControl))
+        {
+            data.isCanceled = true;
+            break;
+        }
         if (data.getPatchCount() >= maximumCount)
         {
             data.isLimited = true;
@@ -3400,9 +3439,9 @@ ShadingType PDFCoonsPatchShading::getShadingType() const
     return ShadingType::CoonsPatchMesh;
 }
 
-PDFShadingMeshData PDFCoonsPatchShading::readMeshData(size_t maximumCount) const
+PDFShadingMeshData PDFCoonsPatchShading::readMeshData(size_t maximumCount, const PDFOperationControl* operationControl) const
 {
-    return readPatches(maximumCount, false);
+    return readPatches(maximumCount, false, operationControl);
 }
 
 PDFMesh PDFCoonsPatchShading::createMesh(const PDFMeshQualitySettings& settings,

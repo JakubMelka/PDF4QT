@@ -54,7 +54,8 @@ The survivors are a small part of the mutations, but they need the most of the t
 passes:
 
 1. One program has up to 24 mutations, each of them in its own copy of its function (or a value of a member with a condition), and a
-   variable of the environment says, which one is on. Each mutation runs alone against the quick functions of the tests and those known to find the near lines.
+   variable of the environment says, which one is on. Each mutation runs alone against the quick functions of the tests and those known
+   to find the near lines. If a copy comes to its end without a return, it says nothing, and a program of its own decides.
 2. What is left is put into groups of mutations that have nothing in common (Source.is_related). One program with the whole group runs
    the rest of the tests. When it passes, all of the group survived. When a function of the tests fails, the group is halved with
    this function down to the mutation that fails alone, and the others go to another group.
@@ -101,7 +102,7 @@ TESTS = {
     'pdfrastersources': 'UnitTestsRasterImage,UnitTestsRasterShading,UnitTestsRasterPattern,UnitTestsRasterSoftMask',
     'pdfdecodedimage': 'UnitTestsDecodedImage,UnitTestsRasterImage',
     'pdfrasterimage': 'UnitTestsRasterImage,UnitTestsDecodedImage,UnitTestsRasterScene',
-    'pdfimage': 'UnitTestsDecodedImage,UnitTestsRasterImage,UnitTestsColorsAndShadings,UnitTestsDocumentColorSpaces,UnitTestsPageDrawing',
+    'pdfimage': 'UnitTestsImageOptimizer,UnitTestsDecodedImage,UnitTestsRasterImage,UnitTestsColorsAndShadings,UnitTestsDocumentColorSpaces,UnitTestsPageDrawing',
     'pdfrastersoftmask': 'UnitTestsRasterSoftMask,UnitTestsRasterPattern,UnitTestsRasterScene',
     'pdfrasterpattern': 'UnitTestsRasterPattern,UnitTestsRasterSoftMask,UnitTestsRasterScene',
     'pdfrastershading': 'UnitTestsRasterShading,UnitTestsShadingGradient,UnitTestsRasterScene',
@@ -150,24 +151,31 @@ LARGEST_BUILD = 24              # Mutations in one program for the quick functio
 
 # Which copies of the functions are used
 SWITCH = '''
+#include <atomic>
 #include <cstdlib>
-struct MutationSwitch
+static bool s_isMutationOn[256];
+static std::atomic<bool> s_isMutationRead;
+static bool isMutationOn(int index)
 {
-    MutationSwitch()
+    // Read by the first use, which can be in the initialization of another source
+    if (!s_isMutationRead.load(std::memory_order_acquire))
     {
         const char* text = std::getenv("PDF4QT_MUTATIONS");
         while (text && *text)
         {
             char* end = nullptr;
-            const long index = std::strtol(text, &end, 10);
-            isOn[index & 255] = true;
+            const long number = std::strtol(text, &end, 10);
+            s_isMutationOn[number & 255] = true;
             text = *end ? end + 1 : end;
         }
+        s_isMutationRead.store(true, std::memory_order_release);
     }
-    bool isOn[256] = {};
-};
-static const MutationSwitch s_mutationSwitch;
+    return s_isMutationOn[index];
+}
 '''
+
+# Exit code of a program, in which a copy came to its end without a return. The copy does not say anything about the mutation then.
+UNDECIDED_CODE = 113
 
 Token = collections.namedtuple('Token', 'kind text begin end')
 Mutation = collections.namedtuple('Mutation', 'key file line rule begin end text')
@@ -616,7 +624,7 @@ class Source:
             last = self.partner.get(brace, brace)
             if first <= index <= last:
                 words = [self.text_of(other) for other in range(first, brace)]
-                if index < brace or 'constexpr' in words or 'consteval' in words:
+                if index < brace or 'constexpr' in words or 'consteval' in words or self.get_arguments(first, brace) is None:
                     return None
                 # Without a return, the end of the function could be reached: the copy would go on with the original function
                 is_return = mutation.rule == 'remove' and self.text_of(index) == 'return' and self.text_of(index + 1) != ';'
@@ -643,6 +651,29 @@ class Source:
             begin = self.partner[begin - 1] if self.text_of(begin - 1) in (')', ']', '}') else begin - 1
         return self.text_of(begin) == 'return'
 
+    def get_arguments(self, first, brace):
+        """The bracket of the arguments of a function"""
+        return next((other for other in range(first, brace) if self.text_of(other) == '(' and not self.skipped[other - 1]), None)
+
+    def is_without_value(self, first, bracket):
+        """Is the function a constructor, a destructor or void? The bracket of its arguments is given."""
+        words = []
+        index = first
+        while index < bracket - 1:
+            if self.text_of(index) == 'template' and self.text_of(index + 1) == '<':
+                depth = 0
+                while index < bracket - 1:
+                    index += 1
+                    depth += {'<': 1, '>': -1, '>>': -2}.get(self.text_of(index), 0)
+                    if depth <= 0:
+                        break
+            elif self.text_of(index) not in ('static', 'inline', 'explicit', 'virtual', 'friend', 'public', 'private', 'protected', ':', '~'):
+                words.append(self.text_of(index))
+            index += 1
+        while len(words) > 1 and words[-1] == '::':
+            words = words[:-2]          # The class of the function
+        return not words or words[-1] == 'void'
+
     def apply_switched(self, mutations):
         """The source, in which each mutation can be switched on: a changed copy of the function, or the other value. Returns the text and the lines
         [(first, last)] of the copies."""
@@ -660,7 +691,7 @@ class Source:
                 text += self.text[position:begin]
                 for number, mutation in items:
                     line = text.count('\n') + 1
-                    text += '\ns_mutationSwitch.isOn[{}] ? ({}) :\n'.format(number, self.text[begin:mutation.begin] + mutation.text + self.text[mutation.end:end])
+                    text += '\nisMutationOn({}) ? ({}) :\n'.format(number, self.text[begin:mutation.begin] + mutation.text + self.text[mutation.end:end])
                     places[number] = (line, text.count('\n') + 1)
                 text += '(' + self.text[begin:end] + ')'
                 position = end
@@ -668,15 +699,11 @@ class Source:
             text += self.text[position:begin + 1]
             position = begin + 1
             # A function without a value has to end after the copy, the others end in it
-            bracket = next(other for other in range(first, brace) if self.text_of(other) == '(' and not self.skipped[other - 1])
-            words = [self.text_of(other) for other in range(first, bracket - 1)]
-            while len(words) > 1 and words[-1] in ('::', '~') or len(words) > 1 and words[-1] == self.text_of(bracket - 1):
-                words = words[:-2] if words[-1] == '::' else words[:-1]
-            has_value = any(word not in ('void', 'static', 'inline', 'explicit', 'virtual', 'template', '<', '>') for word in words)
+            ending = 'return;' if self.is_without_value(first, self.get_arguments(first, brace)) else 'std::_Exit({});'.format(UNDECIDED_CODE)
             for number, mutation in items:
                 line = text.count('\n') + 1
                 body = self.text[begin:mutation.begin] + mutation.text + self.text[mutation.end:end]
-                text += '\nif (s_mutationSwitch.isOn[{}])\n{{\n{}\n{}\n}}\n'.format(number, body, '' if has_value else 'return;')
+                text += '\nif (isMutationOn({}))\n{{\n{}\n{}\n}}\n'.format(number, body, ending)
                 places[number] = (line, text.count('\n') + 1)
         return (text + self.text[position:]).replace('\n', self.newline), places
 
@@ -1104,7 +1131,7 @@ class Worker:
                 continue
             if line is None:
                 code = process.wait()
-                result = ('passed', '', '') if code == 0 else ('killed', current, 'exit code {}'.format(code))
+                result = ('passed', '', '') if code == 0 else ('undecided', current, '') if code == UNDECIDED_CODE else ('killed', current, 'exit code {}'.format(code))
                 break
             last = time.monotonic()
             last_time = get_process_time(process)
@@ -1263,6 +1290,11 @@ class Worker:
         candidate.passed |= passed
         if result == 'broken':
             self.save(candidate, result, message=message)
+        elif result == 'undecided':
+            # Only a program of its own can decide
+            candidate.is_switched = False
+            self.save(candidate, 'quick')
+            return [candidate]
         elif result != 'passed':
             self.save(candidate, result, name, function, message)
         elif self.run.functions - candidate.passed:
@@ -1292,13 +1324,16 @@ class Worker:
             candidate.passed |= passed
         self.spend(candidates)
         killed = []
+        self.fallen = candidates if result == 'undecided' else []
         if result == 'passed':
             for candidate in candidates:
                 self.save_survivor(candidate, len(candidates))
             return []
         if result in ('killed', 'timeout') and (name, function) in functions:
             killed = self.find_killed(candidates, name, function)
-        if not killed:
+        for candidate in self.fallen:
+            candidate.is_switched = False
+        if not killed and not self.fallen:
             # They influence each other, or the failure is not of one function
             for candidate in candidates:
                 candidate.is_alone = True
@@ -1330,7 +1365,9 @@ class Worker:
             if not result:
                 result, _, _, message, _ = self.run_tests(mutations, {(name, function)})
             self.spend(half)
-            if result == 'passed':
+            if result == 'undecided':
+                self.fallen = self.fallen + half
+            elif result == 'passed':
                 has_passed = True
                 for candidate in half:
                     candidate.passed.add((name, function))

@@ -791,7 +791,7 @@ bool PDFPageContentProcessor::isOriginalImageRequired(const PDFStream* stream, P
 {
     Q_UNUSED(stream);
     Q_UNUSED(reference);
-    return true;
+    return !isContentSuppressed();
 }
 
 void PDFPageContentProcessor::performImagePainting(const QImage& image)
@@ -2878,8 +2878,9 @@ BlackPointCompensationMode PDFPageContentProcessor::readBlackPointCompensationMo
 
 void PDFPageContentProcessor::setRenderingIntentByName(QByteArray renderingIntentName)
 {
+    // An unknown name means RelativeColorimetric (ISO 32000-2, 8.6.5.8)
     const RenderingIntent renderingIntent = getRenderingIntentByName(renderingIntentName);
-    m_graphicState.setRenderingIntent(renderingIntent);
+    m_graphicState.setRenderingIntent(renderingIntent != RenderingIntent::Unknown ? renderingIntent : RenderingIntent::RelativeColorimetric);
     m_graphicState.setRenderingIntentName(renderingIntentName);
 }
 
@@ -5098,7 +5099,7 @@ PDFPageContentProcessorState::PDFPageContentProcessorState() :
     m_alphaStroking(1.0),
     m_alphaFilling(1.0),
     m_blendMode(BlendMode::Normal),
-    m_renderingIntent(RenderingIntent::Perceptual),
+    m_renderingIntent(RenderingIntent::RelativeColorimetric),
     m_overprintMode(),
     m_alphaIsShape(false),
     m_strokeAdjustment(false),

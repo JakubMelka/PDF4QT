@@ -3541,14 +3541,15 @@ PDFRasterFill PDFRasterClips::getCoverage(int clip, const PDFRasterPlane& plane,
     return node.hasShape ? node.shape.getCoverage(plane, offset, workspace) : PDFRasterFill::Full;
 }
 
-bool PDFRasterClips::contains(int clip, const PDFRasterShape& shape) const
+QRect PDFRasterClips::getFullPixels(int clip, const QPointF& offset) const
 {
     const Node& node = getNode(clip);
-    if (node.mask >= 0 || node.bounds.isEmpty())
+    if (node.mask >= 0 || node.bounds.isEmpty() || !node.hasShape || !node.shape.isRectangle())
     {
-        return false;
+        return QRect();
     }
-    return !node.hasShape || (node.shape.isRectangle() && node.shape.m_left <= shape.m_left && node.shape.m_top <= shape.m_top && node.shape.m_right >= shape.m_right && node.shape.m_bottom >= shape.m_bottom);
+    const QRectF box = node.shape.getBox().translated(offset);
+    return QRect(QPoint(qCeil(box.left()), qCeil(box.top())), QPoint(qFloor(box.right()) - 1, qFloor(box.bottom()) - 1));
 }
 
 bool PDFRasterClips::intersect(PDFRasterShape* shape, int clip) const

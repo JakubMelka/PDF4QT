@@ -331,8 +331,8 @@ public:
     /// Computes the coverage of the clip moved by the vector, as PDFRasterShape::getCoverage does. The clip has to be movable.
     PDFRasterFill getCoverage(int clip, const PDFRasterPlane& plane, const QPointF& offset, PDFRasterShape::Workspace& workspace) const;
 
-    /// Is the shape surely whole inside of the clip, so the clip has no effect on it? It is a quick test, false says nothing.
-    bool contains(int clip, const PDFRasterShape& shape) const;
+    /// Pixels that are whole in the clip moved by the vector. Only for a rectangle, else an empty one: it is not known.
+    QRect getFullPixels(int clip, const QPointF& offset) const;
 
     /// Intersects the shape with the clip, if both are simple, so a common edge is not counted twice. The clip must not be used
     /// for the result any more. It belongs to the preparation.

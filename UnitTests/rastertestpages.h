@@ -82,7 +82,8 @@ public:
     RasterTestProfiles() = delete;
 
     /// A profile of a gray space with the gamma
-    static QByteArray createGray(double gamma);
+    /// \param black Y of the color 0
+    static QByteArray createGray(double gamma, double black = 0.0);
 
     /// A profile of an RGB space with the primaries of sRGB (white D65) and the gamma. For the gamma 1 its Y is
     /// 0.2126 R + 0.7152 G + 0.0722 B (getSrgbLuminosity).
@@ -132,6 +133,15 @@ struct RasterTestImageData
 
     /// Random samples; the smallest and the largest value are more often than the others
     static RasterTestImageData createRandom(int width, int height, int bits, int componentCount, QByteArray colorSpace, unsigned int seed, QByteArray entries = QByteArray());
+};
+
+/// How an image is stored in JPEG 2000
+struct RasterTestJpeg2000Options
+{
+    bool hasOpacity = false;    ///< The last component is the opacity
+    bool isSigned = false;      ///< The samples begin with -2^(bits - 1)
+    bool isCodestream = false;  ///< Without the file format JP2, so the data have no color space
+    std::function<void(QByteArray&)> changeData;    ///< Makes wrong data
 };
 
 /// Samples of an image as fractions of the largest one, by their definition
@@ -292,6 +302,10 @@ public:
 
     /// An image in JPEG 2000 with 8 bits in DeviceRGB, whose fourth component is the opacity (/SMaskInData). All pixels are equal.
     QByteArray addJpeg2000Image(int size, const std::vector<unsigned int>& components, const QByteArray& entries);
+
+    /// The reference to an image in JPEG 2000 without a loss. Its samples have the opacity as the last component, if there is any.
+    /// \param componentCount Number of the components with the opacity
+    QByteArray addJpeg2000ImageObject(const RasterTestImageData& image, int componentCount, const RasterTestJpeg2000Options& options = RasterTestJpeg2000Options());
 
     /// A shading pattern
     /// \param shading The entries of the shading

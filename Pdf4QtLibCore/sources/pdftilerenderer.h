@@ -103,6 +103,9 @@ public:
     /// \param isShape Are the lists not opaque?
     GroupPlanes takePlanes(const QRect& area, Mask components, bool isShape);
 
+    /// Only for a nested renderer: can its list moved by the vector change all the pixels of the area? The others are not initialized by drawNested.
+    bool isInside(const QRect& area, const QPointF& offset) const;
+
     /// Initializes all planes by zeros
     void clearPlanes(GroupPlanes& planes) const;
 
@@ -180,7 +183,7 @@ private:
 
     struct ObjectMasks
     {
-        std::array<const float*, 2> clips = { };    ///< Planes, nullptr = full
+        std::array<const float*, 3> clips = { };    ///< Planes, nullptr = full; the last one is the bounding box of a cell
         const float* mask = nullptr;
     };
 
@@ -228,6 +231,14 @@ private:
     /// Is it known without drawing, that nothing of a group is visible in the region because of its mask?
     bool isMaskedOut(const Buffers& buffers, const Region& region, const PDFRasterDrawElement& element) const;
     PDFRasterFill getCachedPlane(CachedPlanes& planes, int index, bool isClip, const float*& data);
+
+    /// Computes the coverage of the bounding box of a cell in the drawn pixels, if it matters
+    /// \param first The first one of the drawn elements in m_elements
+    /// \returns false, if all the pixels are out of the box
+    bool prepareBox(const Region& region, size_t first);
+
+    /// Divides the coverage in the region by the coverage of the box (PDFRasterDrawList::BoxUse)
+    void divideByBox(float* plane, const Region& region) const;
 
     /// Computes the coverage of a shape
     /// \param data Plane for the coverage. It is set to nullptr, if the region is full.
@@ -319,7 +330,11 @@ private:
     int m_tile = 0;
     bool m_isCanceled = false;
     QRect m_tileRect;                       ///< Pixels of the picture in the tile; of a nested renderer those of the planes
+    QRect m_drawnRect;                      ///< The tile; of a nested renderer the pixels that are drawn now
     QPointF m_offset;                       ///< The nested list is moved by it
+    float* m_boxPlane = nullptr;            ///< Coverage of the bounding box of a cell
+    QRect m_boxPixels;                      ///< Pixels that are whole in the box
+    bool m_isBoxPartial = false;            ///< Is there a drawn pixel that is not?
     std::vector<int> m_ownElements;
     std::vector<int>& m_elements;           ///< Stack of the elements of the tile for the nested groups, also of the nested renderers
 };

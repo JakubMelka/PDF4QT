@@ -24,6 +24,7 @@
 #include "pdfgraphicskernel.h"
 #include "pdfgraphicskernelaccess.h"
 #include "pdfgraphicskernelmemory.h"
+#include "pdfoperationcontrol.h"
 #include "pdftilerenderer.h"
 #include "pdfdbgheap.h"
 
@@ -174,7 +175,8 @@ PDFRasterGeometryPointer PDFRasterShadingRegion::createRadial(const PDFShadingGe
     const PDFReal startRadius = geometry.getRadius(0.0);
     const PDFReal difference = geometry.getRadius(1.0) - startRadius;
 
-    // An extension goes to the circle with the zero radius, if there is one, else the circles go on without an end
+    // An extension goes to the circle with the zero radius, if there is one, else the circles go on without an end. That circle can be very far, when the radii are nearly
+    // equal: then the first circle is one behind the page, all points of the page are on the same side of both.
     const auto getEnd = [&](bool isStart) -> std::optional<Circle>
     {
         const bool isExtended = isStart ? isStartExtended : isEndExtended;
@@ -186,8 +188,9 @@ PDFRasterGeometryPointer PDFRasterShadingRegion::createRadial(const PDFShadingGe
             {
                 return std::nullopt;
             }
-            parameter = -startRadius / difference;
-            return Circle{ geometry.getCenter(parameter), 0.0 };
+            const PDFReal zeroParameter = -startRadius / difference;
+            parameter = isStart ? std::max(zeroParameter, -distance / length) : std::min(zeroParameter, distance / length + 1.0);
+            return Circle{ geometry.getCenter(parameter), parameter == zeroParameter ? 0.0 : geometry.getRadius(parameter) };
         }
         return Circle{ geometry.getCenter(parameter), geometry.getRadius(parameter) };
     };
@@ -224,10 +227,7 @@ PDFRasterGeometryPointer PDFRasterShadingRegion::createRadial(const PDFShadingGe
         const Circle& smaller = start->radius > end->radius ? *end : *start;
         if (centerDistance <= larger.radius - smaller.radius)
         {
-            if (smaller.radius > 0.0)
-            {
-                addCircle(region, smaller);
-            }
+            addCircle(region, smaller);
         }
         else if (centerDistance < larger.radius + smaller.radius)
         {
@@ -275,11 +275,12 @@ PDFRasterGeometryPointer PDFRasterShadingRegion::createRadial(const PDFShadingGe
     const PDFReal direction = start ? 1.0 : -1.0;
     const PDFReal angle = std::acos(std::clamp(-direction * difference / length, -1.0, 1.0));
     const PDFReal firstAngle = start ? axisAngle : axisAngle + PI;
-    const QPointF along = getDirection(firstAngle) * distance;
+    const PDFReal reach = distance + std::hypot(first.center.x() - geometry.getCenter(0.0).x(), first.center.y() - geometry.getCenter(0.0).y());
+    const QPointF along = getDirection(firstAngle) * reach;
     const PDFReal touchAngle = isTangent ? PI : angle;
-    const QPointF upperLine = getDirection(firstAngle + touchAngle - 0.5 * PI) * distance;
-    const QPointF lowerLine = getDirection(firstAngle - touchAngle + 0.5 * PI) * distance;
-    if (isTangent && first.radius > 0.0)
+    const QPointF upperLine = getDirection(firstAngle + touchAngle - 0.5 * PI) * reach;
+    const QPointF lowerLine = getDirection(firstAngle - touchAngle + 0.5 * PI) * reach;
+    if (isTangent)
     {
         // All the next circles are around the first one, nothing is painted inside of it
         addCircle(region, first);
@@ -456,9 +457,6 @@ public:
     /// Computes the rest of the colors
     void finish();
 
-    /// Sets the color of the pixels without a color
-    void setEmptyColor(int component, float tint) { m_tints[size_t(component)][0] = tint; }
-
     /// Tints of the colors by their index, nullptr for a component that is not needed
     const float* getTints(int component) const { return m_tints[size_t(component)]; }
 
@@ -509,6 +507,9 @@ PDFRasterShadingColorTable::PDFRasterShadingColorTable(const PDFRasterShadingCol
     if (inputCount > 0)
     {
         m_inputs = takeReals(BLOCK_SIZE * inputCount);
+    }
+    if (inputCount == 1)
+    {
         m_tableInputs = takeReals(TABLE_SIZE);
         m_tableIndices = memory.takeIntegers(TABLE_SIZE);
         std::fill_n(m_tableIndices, TABLE_SIZE, 0);
@@ -519,7 +520,7 @@ qint64 PDFRasterShadingColorTable::getMemorySize(const PDFRasterShadingColors& c
 {
     // The capacity is rounded to whole 16 floats
     const qint64 tintCount = (qint64(FIRST_INDEX) + capacity + 15) / 16 * 16 * std::popcount(colors.getConversion().getComponents());
-    const qint64 inputSize = inputCount > 0 ? qint64(BLOCK_SIZE) * qint64(2 * inputCount) + 3 * qint64(TABLE_SIZE) : 0;
+    const qint64 inputSize = qint64(BLOCK_SIZE) * qint64(2 * inputCount) + (inputCount == 1 ? 3 * qint64(TABLE_SIZE) : 0);
     return (tintCount + qint64(BLOCK_SIZE) * qint64(colors.getComponentCount()) + inputSize) * qint64(sizeof(float));
 }
 
@@ -615,6 +616,7 @@ protected:
         bool isOneRow = false;                  ///< All rows have the indices of the first one
         PDFRasterShadingColorTable* table = nullptr;
         PDFGraphicsKernelMemory* memory = nullptr;
+        PDFTileRenderer* renderer = nullptr;
 
         /// Is the pixel under a clip not painted?
         bool isEmpty(int x, int y) const { return shape && shape[qsizetype(y) * count + x] == 0.0f; }
@@ -667,8 +669,9 @@ PDFRasterShadingSource::PDFRasterShadingSource(Parameters&& parameters) :
 qint64 PDFRasterShadingSource::getMemorySize(int tileSize) const
 {
     const qint64 pixelCount = qint64(tileSize) * tileSize;
+    const int planeCount = m_clips || !m_parameters.isShapeFull ? 2 : 1;    // The indices and the shape
     constexpr int BLOCK_SIZE = 4096;
-    return PDFRasterShadingColorTable::getMemorySize(getColors(), m_parameters.inputCount, pixelCount) + getColors().getConversion().getMemorySize(BLOCK_SIZE) + 2 * pixelCount * qint64(sizeof(float)) + getTileMemorySize(tileSize);
+    return PDFRasterShadingColorTable::getMemorySize(getColors(), m_parameters.inputCount, pixelCount) + getColors().getConversion().getMemorySize(BLOCK_SIZE) + planeCount * pixelCount * qint64(sizeof(float)) + getTileMemorySize(tileSize);
 }
 
 void PDFRasterShadingSource::getRows(const Rows& rows, PDFTileRenderer& renderer) const
@@ -682,6 +685,7 @@ void PDFRasterShadingSource::getRows(const Rows& rows, PDFTileRenderer& renderer
     tile.offset = rows.offset;
     tile.count = PDFGraphicsKernelMemory::getRowLength(rows.area.width(), sizeof(float));
     tile.memory = &memory;
+    tile.renderer = &renderer;
     const size_t pixelCount = size_t(tile.count) * size_t(rows.area.height());
 
     PDFRasterFill fill = PDFRasterFill::Full;
@@ -724,7 +728,6 @@ void PDFRasterShadingSource::getRows(const Rows& rows, PDFTileRenderer& renderer
         }
 
         const float background = m_parameters.background ? (*m_parameters.background)[size_t(component)] : 0.0f;
-        table.setEmptyColor(component, background);
         for (int y = 0; y < rows.area.height(); ++y)
         {
             float* row = rows.colors[component] + qsizetype(y) * rows.rowLength;
@@ -937,14 +940,16 @@ private:
 class PDFRasterMeshShadingSource : public PDFRasterShadingSource
 {
 public:
-    explicit PDFRasterMeshShadingSource(Parameters&& parameters, std::unique_ptr<const PDFRasterShadingMesh> mesh) :
+    explicit PDFRasterMeshShadingSource(Parameters&& parameters, std::unique_ptr<const PDFRasterShadingMesh> mesh, const QString& error = QString()) :
         PDFRasterShadingSource(std::move(parameters)),
-        m_mesh(std::move(mesh))
+        m_mesh(std::move(mesh)),
+        m_error(error)
     {
         setBounds(m_mesh->getBounds());
     }
 
     virtual qint64 getWork(const QRect& bounds) const override { return m_mesh->getWork(bounds); }
+    virtual QString getError() const override { return m_error; }
 
 protected:
     virtual qint64 getTileMemorySize(int tileSize) const override
@@ -968,6 +973,7 @@ protected:
         pixels.samples = reinterpret_cast<quint64*>(memory.takeIntegers(2 * pixelCount));
         pixels.marks = memory.takeIntegers(pixelCount);
         pixels.rows = memory.takeIntegers(2 * size_t(tile.area.height()));
+        pixels.renderer = tile.renderer;
         m_mesh->draw(pixels);
 
         // An item of one color has the same index in more pixels one after another
@@ -1013,6 +1019,7 @@ protected:
 
 private:
     std::unique_ptr<const PDFRasterShadingMesh> m_mesh;
+    QString m_error;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1035,7 +1042,7 @@ public:
 private:
     using Parameters = PDFRasterShadingSource::Parameters;
 
-    /// The shading is wrong
+    /// The shading is wrong, or over the limits
     std::shared_ptr<const PDFRasterSource> createEmpty(const QString& message) const
     {
         m_request.reportError(RenderErrorType::Error, message);
@@ -1048,6 +1055,9 @@ private:
     std::shared_ptr<const PDFRasterSource> createFunctionShading(const PDFFunctionShading& shading, Parameters&& parameters) const;
     std::shared_ptr<const PDFRasterSource> createParameterShading(const PDFSingleDimensionShading& shading, Parameters&& parameters) const;
     std::shared_ptr<const PDFRasterSource> createMeshShading(const PDFType4567Shading& shading, Parameters&& parameters) const;
+
+    /// Returns the data of a mesh, nullptr if they are over the limits, or if the reading is canceled
+    std::shared_ptr<const PDFShadingMeshData> getMeshData(const PDFType4567Shading& shading) const;
 
     /// Corners of the page in another space
     std::array<QPointF, 4> getPageCorners(const PDFRasterShadingTransform& transform) const
@@ -1141,10 +1151,9 @@ std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::create()
         parameters.background = colors->getConversion().getTints(components.data());
     }
 
-    // A shading without /BBox has the default rectangle; one without an area at another place clips everything
+    // One without an area clips everything
     const QRectF& boundingBox = pattern->getBoundingBox();
-    const bool hasBoundingBox = boundingBox.x() != 0.0 || boundingBox.y() != 0.0 || boundingBox.width() != 0.0 || boundingBox.height() != 0.0;
-    if (hasBoundingBox && !isInside(getPageCorners(m_toShading), boundingBox))
+    if (pattern->hasBoundingBox() && !isInside(getPageCorners(m_toShading), boundingBox))
     {
         parameters.clips.push_back(PDFRasterShadingRegion::createPolygon({ boundingBox.topLeft(), boundingBox.topRight(), boundingBox.bottomRight(), boundingBox.bottomLeft() }));
     }
@@ -1173,7 +1182,8 @@ std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::createBack
     // A mesh without any triangle
     parameters.clips.clear();
     parameters.isShapeFull = false;
-    return std::make_shared<PDFRasterMeshShadingSource>(std::move(parameters), std::make_unique<PDFRasterShadingMesh>(PDFShadingMeshData(), QTransform(), parameters.page, m_request.settings->tileSize, m_limits));
+    std::unique_ptr<const PDFRasterShadingMesh> mesh = std::make_unique<PDFRasterShadingMesh>(std::make_shared<PDFShadingMeshData>(), QTransform(), parameters.page, m_request.settings->tileSize, m_limits, *m_request.nesting.preparation, nullptr);
+    return std::make_shared<PDFRasterMeshShadingSource>(std::move(parameters), std::move(mesh));
 }
 
 std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::createFunctionShading(const PDFFunctionShading& shading, Parameters&& parameters) const
@@ -1233,18 +1243,36 @@ std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::createPara
 
 std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::createMeshShading(const PDFType4567Shading& shading, Parameters&& parameters) const
 {
-    const ShadingType type = shading.getShadingType();
-    const bool isPatchMesh = type == ShadingType::CoonsPatchMesh || type == ShadingType::TensorProductPatchMesh;
-    PDFShadingMeshData data = shading.readMeshData(isPatchMesh ? m_limits.patchCount : m_limits.vertexCount);
-    if (!data.isComplete)
+    using State = PDFRasterShadingMesh::State;
+    const PDFRasterDrawListSettings& settings = *m_request.settings;
+    const std::shared_ptr<const PDFShadingMeshData> data = getMeshData(shading);
+    if (PDFOperationControl::isOperationCanceled(settings.operationControl))
+    {
+        return nullptr;
+    }
+    std::unique_ptr<const PDFRasterShadingMesh> mesh;
+    if (data)
+    {
+        mesh = std::make_unique<PDFRasterShadingMesh>(data, m_toDevice, parameters.page, settings.tileSize, m_limits, *m_request.nesting.preparation, settings.operationControl);
+    }
+    if (mesh && mesh->getState() == State::Canceled)
+    {
+        return nullptr;
+    }
+    if (!mesh || mesh->getState() == State::Refused)
+    {
+        return createEmpty(PDFTranslationContext::tr("A mesh shading is too complex, it is not painted."));
+    }
+
+    // One mesh has one error
+    QString error;
+    if (!data->isComplete)
     {
         m_request.reportError(RenderErrorType::Error, PDFTranslationContext::tr("The data of a mesh shading are wrong, a part of them is not painted."));
     }
-
-    std::unique_ptr<const PDFRasterShadingMesh> mesh = std::make_unique<PDFRasterShadingMesh>(std::move(data), m_toDevice, parameters.page, m_request.settings->tileSize, m_limits);
-    if (mesh->isSimplified())
+    else if (mesh->getState() == State::Simplified)
     {
-        m_request.reportError(RenderErrorType::Error, PDFTranslationContext::tr("A mesh shading is too complex, it is simplified."));
+        error = PDFTranslationContext::tr("A mesh shading is too complex, it is simplified.");
     }
     if (mesh->getBounds().isEmpty())
     {
@@ -1252,7 +1280,30 @@ std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::createMesh
     }
 
     parameters.isShapeFull = false;
-    return std::make_shared<PDFRasterMeshShadingSource>(std::move(parameters), std::move(mesh));
+    return std::make_shared<PDFRasterMeshShadingSource>(std::move(parameters), std::move(mesh), error);
+}
+
+std::shared_ptr<const PDFShadingMeshData> PDFRasterShadingSourceBuilder::getMeshData(const PDFType4567Shading& shading) const
+{
+    PDFRasterPreparation& preparation = *m_request.nesting.preparation;
+    const QByteArray key = shading.getDataKey();
+    if (const auto it = preparation.meshes.find(key); it != preparation.meshes.end())
+    {
+        return it->second;
+    }
+
+    // At least the points have to fit into the budget. The time of the reading is about that of the memory written by it.
+    const ShadingType type = shading.getShadingType();
+    const bool isPatchMesh = type == ShadingType::CoonsPatchMesh || type == ShadingType::TensorProductPatchMesh;
+    const qint64 pointSize = qint64(sizeof(QPointF)) * (isPatchMesh ? qint64(PDFShadingMeshData::PATCH_POINT_COUNT) : 1);
+    const size_t affordableCount = size_t(preparation.remainingMemory / pointSize);
+    PDFShadingMeshData data = shading.readMeshData(std::min(isPatchMesh ? m_limits.patchCount : m_limits.vertexCount, affordableCount), m_request.settings->operationControl);
+    const qint64 size = qint64(data.getMemorySize());
+    if (data.isLimited || data.isCanceled || !preparation.takeBudget(size, size))
+    {
+        return nullptr;
+    }
+    return preparation.meshes.emplace(key, std::make_shared<const PDFShadingMeshData>(std::move(data))).first->second;
 }
 
 std::shared_ptr<const PDFRasterSource> PDFRasterShadingFactory::createSource(const PDFRasterSourceFactory::Request& request)

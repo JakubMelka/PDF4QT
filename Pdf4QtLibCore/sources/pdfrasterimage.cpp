@@ -60,8 +60,24 @@ public:
     /// Rounds the sides, unless nothing would be left
     static std::pair<double, double> getRoundedSides(double begin, double end)
     {
-        const std::pair<double, double> rounded(getRoundedSide(begin), getRoundedSide(end));
-        return rounded.first < rounded.second ? rounded : std::pair<double, double>(begin, end);
+        return isMiddleInside(begin, end) ? std::pair<double, double>(getRoundedSide(begin), getRoundedSide(end)) : std::pair<double, double>(begin, end);
+    }
+
+    /// Contains the interval the middle of a pixel?
+    static bool isMiddleInside(double begin, double end) { return getRoundedSide(begin) < getRoundedSide(end); }
+
+    static bool isNear(double first, double second)
+    {
+        // The numbers of the matrices are rounded by the producers
+        constexpr double TOLERANCE = 0.05;
+        return std::abs(first - second) < TOLERANCE;
+    }
+
+    /// The area of an image parallel to the axes, else nothing
+    static std::optional<QRectF> getParallelBox(const QTransform& toDevice)
+    {
+        const bool isParallel = PDFRasterImageSampler::isInvertible(toDevice) && PDFRasterImageSampler::getDirection(toDevice) != PDFRasterImageSampler::Direction::Other;
+        return isParallel ? std::optional<QRectF>(toDevice.mapRect(QRectF(0.0, 0.0, 1.0, 1.0))) : std::nullopt;
     }
 
     static PDFRasterShape createRectangle(const QRectF& box, const QTransform& matrix, const QRect& page)
@@ -455,7 +471,7 @@ public:
     virtual bool hasAlpha() const override { return m_paintSource && m_paintSource->hasAlpha(); }
     virtual QRect getBounds() const override;
     virtual bool isBackdropUsed() const override { return m_paintSource && m_paintSource->isBackdropUsed(); }
-    virtual qint64 getWork(const QRect& bounds) const override { return m_paintSource ? m_paintSource->getWork(bounds) : 0; }
+    virtual qint64 getWork(const QRect& bounds) const override { return qint64(bounds.width()) * bounds.height() * m_pixelWork + (m_paintSource ? m_paintSource->getWork(bounds) : 0); }
     virtual qint64 getLimitedWork(const QRect& bounds) const override { return m_paintSource ? m_paintSource->getLimitedWork(bounds) : 0; }
     virtual qint64 getMemorySize(int tileSize) const override;
     virtual void getRows(const Rows& rows, PDFTileRenderer& renderer) const override;
@@ -484,6 +500,9 @@ private:
     void getColorRows(const Rows& rows, const Region& region, const float* mask, PDFGraphicsKernelMemory& memory) const;
 
     static void clearColors(const Rows& rows, const Region& region);
+
+    /// Measured: four samples need the time of a filled pixel, the rest of the drawing that of eight
+    static qint64 getSamplerWork(const PDFRasterImageSampler& sampler) { return 8 + qint64(std::min(sampler.getReadCount(), 1.0e9)) / 4; }
     static void copyRows(float* target, int rowLength, const float* source, int count, int rowCount);
 
     /// target = offset + source * factor
@@ -496,6 +515,7 @@ private:
     bool m_isMaskOpacity = false;
     bool m_isColorKey = false;
     bool m_isComplete = true;
+    qint64 m_pixelWork = 0;                         ///< Estimated time of a pixel in filled pixels
     bool m_hasMatte = false;
     std::vector<Component> m_components;
     std::optional<PDFRasterObjectColorConversion> m_conversion;
@@ -510,14 +530,22 @@ PDFRasterImageSource::PDFRasterImageSource(const PDFRasterSourceFactory::Request
     m_isColorKey = maskType == PDFDecodedImage::MaskType::ColorKey;
     m_isMaskOpacity = maskType == PDFDecodedImage::MaskType::Soft;
 
+    // The levels are a part of the budget of the page. An image without a level is not left out, all its samples are read in the drawing: a page
+    // with many photographs stays visible, only slower.
+    const auto takeBudget = [&request](const PDFDecodedImage::LevelCost& cost) { return cost.memory == 0 || request.nesting.preparation->takeBudget(cost.work, cost.memory); };
+
     // The mask has its own resolution and its own levels
     const PDFImageData& maskData = m_image->isStencilMask() ? m_image->getImageData() : m_image->getMaskData();
     if (maskData.isValid())
     {
         PDFRasterImageSampler sampler(toDevice, QSize(int(maskData.getWidth()), int(maskData.getHeight())), settings.smoothImages || (m_image->isStencilMask() ? m_image->isInterpolated() : m_image->isMaskInterpolated()));
-        sampler.setPlane(m_image->getMask(sampler.getReductionX(), sampler.getReductionY(), settings.operationControl));
+        const double reductionX = sampler.getReductionX();
+        const double reductionY = sampler.getReductionY();
+        const bool isLevel = takeBudget(m_image->getMaskCost(reductionX, reductionY));
+        sampler.setPlane(m_image->getMask(isLevel ? reductionX : 1.0, isLevel ? reductionY : 1.0, settings.operationControl));
         if (sampler.getPlane())
         {
+            m_pixelWork += getSamplerWork(sampler);
             m_mask = std::move(sampler);
         }
     }
@@ -529,8 +557,12 @@ PDFRasterImageSource::PDFRasterImageSource(const PDFRasterSourceFactory::Request
 
     const PDFImageData& imageData = m_image->getImageData();
     m_colors.emplace(toDevice, QSize(int(imageData.getWidth()), int(imageData.getHeight())), settings.smoothImages || m_image->isInterpolated());
-    m_colors->setPlane(m_image->getColors(m_colors->getReductionX(), m_colors->getReductionY(), settings.operationControl));
+    const double reductionX = m_colors->getReductionX();
+    const double reductionY = m_colors->getReductionY();
+    const bool isLevel = takeBudget(m_image->getColorsCost(reductionX, reductionY));
+    m_colors->setPlane(m_image->getColors(isLevel ? reductionX : 1.0, isLevel ? reductionY : 1.0, settings.operationControl));
     m_isComplete = bool(m_colors->getPlane());
+    m_pixelWork += m_isComplete ? getSamplerWork(*m_colors) : 0;
 
     const PDFRasterState& state = request.item->state;
     const PDFColorSpacePointer& colorSpace = m_image->getSampleColorSpace();
@@ -796,6 +828,53 @@ PDFRasterShape PDFRasterImageFactory::createShape(const QTransform& toDevice, co
     PDFRasterShape shape = PDFRasterImageHelper::createRoundedRectangle(box, page);
     clip = clip != 0 && clips.intersect(&shape, clip) ? 0 : clip;
     return shape;
+}
+
+bool PDFRasterImageFactory::isHiddenStrip(const QTransform& toDevice, const NeighborFunction& getNeighbor)
+{
+    using Helper = PDFRasterImageHelper;
+
+    // The strips are joined as long as there is no middle of a pixel in them, that is at most a pixel of them
+    constexpr int MAXIMUM_NEIGHBOR_COUNT = 256;
+    const std::optional<QRectF> box = Helper::getParallelBox(toDevice);
+    for (const bool isRow : { false, true })
+    {
+        const auto getSides = [isRow](const QRectF& rectangle) { return isRow ? std::pair<double, double>(rectangle.top(), rectangle.bottom()) : std::pair<double, double>(rectangle.left(), rectangle.right()); };
+        const auto getOtherSides = [isRow](const QRectF& rectangle) { return isRow ? std::pair<double, double>(rectangle.left(), rectangle.right()) : std::pair<double, double>(rectangle.top(), rectangle.bottom()); };
+        if (!box || Helper::isMiddleInside(getSides(*box).first, getSides(*box).second))
+        {
+            continue;
+        }
+
+        auto [begin, end] = getSides(*box);
+        const std::pair<double, double> common = getOtherSides(*box);
+        for (const int step : { -1, 1 })
+        {
+            for (int i = 1; i <= MAXIMUM_NEIGHBOR_COUNT; ++i)
+            {
+                const std::optional<QTransform> neighbor = getNeighbor(i * step);
+                const std::optional<QRectF> neighborBox = neighbor ? Helper::getParallelBox(*neighbor) : std::nullopt;
+                if (!neighborBox || !Helper::isNear(getOtherSides(*neighborBox).first, common.first) || !Helper::isNear(getOtherSides(*neighborBox).second, common.second))
+                {
+                    break;
+                }
+
+                const std::pair<double, double> sides = getSides(*neighborBox);
+                const bool isBefore = Helper::isNear(sides.second, begin);
+                if (!isBefore && !Helper::isNear(sides.first, end))
+                {
+                    break;
+                }
+                begin = std::min(begin, sides.first);
+                end = std::max(end, sides.second);
+                if (Helper::isMiddleInside(begin, end))
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
 }
 
 }   // namespace pdf

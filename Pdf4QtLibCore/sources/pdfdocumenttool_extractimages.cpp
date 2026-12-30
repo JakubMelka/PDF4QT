@@ -289,7 +289,7 @@ public:
                 colorSpace = PDFAbstractColorSpace::createColorSpace(nullptr, document, nullptr, object);
             }
 
-            const PDFImage image = PDFImage::createImage(document, stream, std::move(colorSpace), false, RenderingIntent::Perceptual, &reporter);
+            const PDFImage image = PDFImage::createImage(document, stream, std::move(colorSpace), false, RenderingIntent::RelativeColorimetric, &reporter);
             QImage result = image.getImage(cms, &reporter, control);
             if (result.isNull() || result.format() == QImage::Format_Alpha8)
             {
