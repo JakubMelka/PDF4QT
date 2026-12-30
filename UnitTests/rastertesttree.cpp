@@ -968,6 +968,13 @@ RasterTestTree::Image RasterTestTree::draw(const pdf::PDFRasterDrawListSettings&
 
 QString RasterTestTree::compare(const Image& image, double tolerance) const
 {
+    std::vector<std::optional<RasterReferenceCompositor::Result>> expected;
+    return compare(image, tolerance, expected);
+}
+
+QString RasterTestTree::compare(const Image& image, double tolerance, std::vector<std::optional<RasterReferenceCompositor::Result>>& expectedPixels) const
+{
+    expectedPixels.resize(size_t(size.width()) * size_t(size.height()));
     for (const pdf::PDFRenderError& error : image.errors)
     {
         return "Rendering error: " + error.message;
@@ -983,7 +990,12 @@ QString RasterTestTree::compare(const Image& image, double tolerance) const
     {
         for (int x = 0; x < size.width(); ++x)
         {
-            const RasterReferenceCompositor::Result expected = getExpected(x, y);
+            std::optional<RasterReferenceCompositor::Result>& expectedPixel = expectedPixels[size_t(y) * size_t(size.width()) + size_t(x)];
+            if (!expectedPixel)
+            {
+                expectedPixel = getExpected(x, y);
+            }
+            const RasterReferenceCompositor::Result& expected = *expectedPixel;
             if (expected.isIllConditioned)
             {
                 continue;
@@ -1009,6 +1021,11 @@ QString RasterTestTree::compare(const Image& image, double tolerance) const
 QString RasterTestTree::check(const pdf::PDFRasterDrawListSettings& settings, double tolerance) const
 {
     return compare(draw(settings), tolerance);
+}
+
+QString RasterTestTree::check(const pdf::PDFRasterDrawListSettings& settings, double tolerance, std::vector<std::optional<RasterReferenceCompositor::Result>>& expectedPixels) const
+{
+    return compare(draw(settings), tolerance, expectedPixels);
 }
 
 RasterTestTree RasterTestTree::reduce(const pdf::PDFRasterDrawListSettings& settings, double tolerance) const

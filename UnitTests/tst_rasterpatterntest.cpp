@@ -43,7 +43,9 @@
 #include <functional>
 #include <latch>
 #include <limits>
+#include <map>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -190,6 +192,9 @@ private:
 
     static constexpr double TOLERANCE = 2e-5;
 
+    /// The results of the reference compositor for the random trees by the space and the seed. The rows of the shortcuts have the same trees.
+    std::map<std::pair<int, quint64>, std::vector<std::optional<RasterReferenceCompositor::Result>>> m_expected;
+
     static RasterTestTree::Image drawScene(const pdf::PDFRasterScene& scene, const Settings& settings);
 
     static RasterSourceColor red() { return RasterSourceColor::rgb(0.9, 0.2, 0.1); }
@@ -313,7 +318,7 @@ void RasterPatternTest::randomTrees()
         const RasterTestTree tree = generator.create(Model(space), QSize(20, 6), 2, 3);
         Settings settings = tree.createSettings();
         settings.shortcuts = Settings::Shortcuts(shortcuts);
-        if (!tree.check(settings, TOLERANCE).isEmpty())
+        if (!tree.check(settings, TOLERANCE, m_expected[{ space, seed }]).isEmpty())
         {
             const RasterTestTree reduced = tree.reduce(settings, TOLERANCE);
             QFAIL(qPrintable(QString("Seed %1: %2\n%3").arg(seed).arg(reduced.check(settings, TOLERANCE), reduced.toString())));
