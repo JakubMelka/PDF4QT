@@ -330,9 +330,10 @@ PDFDecodedImagePlane::SampleRow PDFDecodedImagePlane::getSampleRow(int row, int 
     else
     {
         unsigned short* samples = memory.takeShorts(PDFGraphicsKernelMemory::Mark(readSize));
-        if (m_bitsPerSample == 16 && rowOffset + 2 * (first + readSize) <= m_data.size())
+        const bool isAligned = quintptr(rowData) % sizeof(unsigned short) == 0;
+        if (m_bitsPerSample == 16 && isAligned && rowOffset + 2 * (first + readSize) <= m_data.size())
         {
-            PDFGraphicsKernelAccess::get().convertFromBigEndian(samples, rowData + 2 * first, int(readSize));
+            PDFGraphicsKernelAccess::get().swapBytes(samples, reinterpret_cast<const unsigned short*>(rowData) + first, int(readSize));
         }
         else
         {
@@ -523,7 +524,7 @@ void PDFDecodedImagePlane::getWeightedRow(const PDFImageFilter& x, const PDFImag
 void PDFDecodedImagePlane::getStoredRow(const PDFImageFilter& x, const PDFImageFilter& y, int row, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const
 {
     const PDFGraphicsKernelMemory::Mark mark = memory.getMark();
-    if (isWeighted())
+    if (weights && isWeighted())
     {
         getWeightedRow(x, y, row, targets, weights, memory);
     }

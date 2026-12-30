@@ -24,6 +24,7 @@
 #include "pdfgraphicskernelaccess.h"
 #include "pdfgraphicskernel.h"
 #include "pdfgraphicskernelmemory.h"
+#include "pdfrasterimage.h"
 #include "pdfoperationcontrol.h"
 #include "pdfpattern.h"
 #include "pdfdbgheap.h"
@@ -231,6 +232,7 @@ private:
     void addPath(const PDFRasterItem& item, const Context& context, Nodes& nodes);
     void addGlyphs(const PDFRasterItem& item, const Context& context, Nodes& nodes);
     void addArea(const PDFRasterItem& item, const Context& context, Nodes& nodes);
+    void addImage(const PDFRasterItem& item, const Context& context, Nodes& nodes);
     void addGroup(const PDFRasterItem& item, const Context& context, Nodes& nodes);
     Nodes createChildren(const PDFRasterGroup& group, const Context& context);
 
@@ -976,6 +978,8 @@ void PDFRasterDrawListBuilder::addItem(const PDFRasterItem& item, const Context&
             break;
         case PDFRasterItem::Type::Image:
         case PDFRasterItem::Type::StencilMask:
+            addImage(item, context, nodes);
+            break;
         case PDFRasterItem::Type::Shading:
             addArea(item, context, nodes);
             break;
@@ -1119,28 +1123,38 @@ void PDFRasterDrawListBuilder::addArea(const PDFRasterItem& item, const Context&
     Node node = createNode(item, context);
     node.fill.alpha = PDFRasterColorSpaceHelper::clamp(item.state.fillAlpha);
     node.bounds = m_visible;
-    if (item.type != PDFRasterItem::Type::Shading)
-    {
-        // The image with one pixel around, where its smoothed edges can be. A wrong matrix gives a box that is not valid.
-        const QRectF box = (item.matrix * m_settings.toDevice).mapRect(QRectF(0, 0, 1, 1)).intersected(QRectF(m_visible).adjusted(-1, -1, 1, 1));
-        node.bounds = box.isValid() ? box.toAlignedRect().adjusted(-1, -1, 1, 1) : QRect();
-    }
     if (!node.bounds.intersects(m_visible))
     {
         // The source is not created for nothing
         return;
     }
 
+    if (prepareSource(item, false, context, PDFRasterDrawList::FeatureShading, node.fill) && prepareMask(item, context.depth, node.mask))
+    {
+        addObject(std::move(node), context, nodes);
+    }
+}
+
+void PDFRasterDrawListBuilder::addImage(const PDFRasterItem& item, const Context& context, Nodes& nodes)
+{
+    // The area of the image is a shape as any other, only its sides are rounded. The source is not created for an invisible one.
+    Node node = createNode(item, context);
+    node.fill.alpha = PDFRasterColorSpaceHelper::clamp(item.state.fillAlpha);
+    PDFRasterShape shape = PDFRasterImageFactory::createShape(item.matrix * m_settings.toDevice, m_page, *m_list.m_clips, node.clips[0]);
+    if (shape.isEmpty() || !shape.getBounds().intersects(m_visible))
+    {
+        return;
+    }
     if (item.type == PDFRasterItem::Type::StencilMask && item.fill.type == PDFRasterPaint::Type::Color && (!preparePaint(item, item.fill, false, context, node.fill) || !node.fill.isPainted))
     {
         return;
     }
-
-    const PDFRasterDrawList::Feature feature = item.type == PDFRasterItem::Type::Shading ? PDFRasterDrawList::FeatureShading : PDFRasterDrawList::FeatureImage;
-    if (!prepareSource(item, false, context, feature, node.fill) || !prepareMask(item, context.depth, node.mask))
+    if (!prepareSource(item, false, context, PDFRasterDrawList::FeatureImage, node.fill) || !prepareMask(item, context.depth, node.mask))
     {
         return;
     }
+    node.isCover = shape.isRectangle();
+    addPart(addShape(std::move(shape)), -1, node);
     addObject(std::move(node), context, nodes);
 }
 
@@ -1262,7 +1276,10 @@ void PDFRasterDrawListBuilder::addObject(Node&& node, const Context& context, No
     m_list.m_work += repeatedWork + 1 + qint64(node.parts.size());
 
     const Paint& paint = node.fill.isPainted ? node.fill : node.stroke;
-    node.isCover = node.isCover && node.blendMode == BlendMode::Normal && paint.alpha == 1.0 && paint.source < 0 && paint.kept == 0 && node.mask < 0 && node.clips[0] == 0;
+
+    // A source of colors, for example an image, can hide the objects under it too
+    const bool isOpaque = paint.source < 0 || (!m_list.m_sources[size_t(paint.source)]->hasShape() && !isTranslucent(paint));
+    node.isCover = node.isCover && node.blendMode == BlendMode::Normal && paint.alpha == 1.0 && isOpaque && paint.kept == 0 && node.mask < 0 && node.clips[0] == 0;
     nodes.push_back(std::move(node));
 }
 

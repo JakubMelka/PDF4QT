@@ -136,7 +136,7 @@ public:
     /// \param y Rows of samples of the rows of pixels
     /// \param row The row in \p y
     /// \param targets Rows of the values; those of a weighted plane are multiplied by their weight
-    /// \param weights Row of the weights, used only for a weighted plane
+    /// \param weights Row of the weights, used only for a weighted plane; nullptr = all the samples have the same weight
     /// \param memory Memory with at least getRowMemorySize free bytes
     void getRow(const PDFImageFilter& x, const PDFImageFilter& y, int row, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const;
 
