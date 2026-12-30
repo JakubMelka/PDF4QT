@@ -2655,14 +2655,14 @@ void TileRendererTest::randomPages()
     QFETCH(int, set);
     QFETCH(int, kind);
 
-    // Without the content that waits: images, patterns and shadings, soft masks, overprint, spot inks
+    // Everything that a page can have
     RasterSceneOptions options = RasterSceneOptions::getRandomSets()[size_t(set)];
-    options.isImage = false;
-    options.isPattern = false;
-    options.isSoftMask = false;
-    options.isOverprint = false;
-    options.inkCount = 0;
     const RasterTestTileDrawer& drawer = getDrawer(kind);
+    if (!options.pageSpace.isDevice() && drawer.getKind() == RasterTestImage::Kind::Paper)
+    {
+        // The errors of the tables of the CMYK profile are large on the paper in dark colors, the inks give more of them
+        options.inkCount = 0;
+    }
     const double tolerance = RasterTestComparison::getTolerance(drawer.getKind());
     const QString failure = RasterRandomPages::run(RasterRandomPages::getFirstSeed(1), RasterRandomPages::getCount(15), options,
                                                    [&drawer, tolerance](const RasterScene& scene) { return RasterRandomPages::checkScene(scene, drawer, tolerance); });
