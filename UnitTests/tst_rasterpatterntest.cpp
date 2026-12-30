@@ -318,6 +318,7 @@ void RasterPatternTest::randomTrees()
         const RasterTestTree tree = generator.create(Model(space), QSize(20, 6), 2, 3);
         Settings settings = tree.createSettings();
         settings.shortcuts = Settings::Shortcuts(shortcuts);
+        settings.tileSize = 64;     // Still one tile over the picture; the memory of a tile of the usual size takes most of the time
         if (!tree.check(settings, TOLERANCE, m_expected[{ space, seed }]).isEmpty())
         {
             const RasterTestTree reduced = tree.reduce(settings, TOLERANCE);
