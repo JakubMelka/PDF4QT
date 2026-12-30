@@ -399,6 +399,14 @@ void RasterSinkTest::values()
         QCOMPARE(sink->getValue(3, pixel), 0.0);
     }
 
+    // A pixel right of the picture is not the first one of the next row, and one under it is not in the tile below
+    const std::unique_ptr<InkSink> fullSink = createInks(createTree(QSize(200, 140), { Node::fill(QRectF(0, 0, 200, 140), RasterSourceColor::cmyk(0, 0, 0, 1)) }));
+    QCOMPARE(fullSink->getValue(3, QPoint(199, 131)), 1.0);
+    for (const QPoint pixel : { QPoint(200, 131), QPoint(200, 5), QPoint(-1, 5), QPoint(5, -1) })
+    {
+        QCOMPARE(fullSink->getValue(3, pixel), 0.0);
+    }
+
     // A list that is not valid has no tiles
     RasterTestTree wrong = tree;
     wrong.size = QSize();
@@ -591,6 +599,8 @@ void RasterSinkTest::pictureOfManyInks()
     InkPicture picture(*sink, settings);
     picture.draw();
     QVERIFY(isNear(picture.getImage().pixel(34, 69), getExpectedPixel(0.5, 0, 0, 0)));
+    QVERIFY(isNear(picture.getImage().pixel(0, 0), getExpectedPixel(0.5, 0, 0, 0)));
+    QVERIFY(isNear(picture.getImage().pixel(0, 69), getExpectedPixel(0.5, 0, 0, 0)));
     QVERIFY(isNear(picture.getImage().pixel(35, 69), getExpectedPixel(0, 0.25, 0, 0)));
 }
 
@@ -775,6 +785,10 @@ void RasterSinkTest::richBlack()
     settings.box = QRect(0, 0, 20, 10);
     settings.richBlackLimit = limit;
     QCOMPARE(measure(tree, settings).richBlackPixels, qint64(isRich ? 100 : 0));
+
+    // Only the upper half of the area, under it is black alone
+    const RasterTestTree rows = createTree(QSize(20, 10), { Node::fill(QRectF(0, 0, 10, 10), RasterSourceColor::cmyk(0, 0, 0, 1)), Node::fill(QRectF(0, 0, 10, 5), color) });
+    QCOMPARE(measure(rows, settings).richBlackPixels, qint64(isRich ? 50 : 0));
 }
 
 void RasterSinkTest::richBlackOnlyInCmyk()
@@ -906,6 +920,7 @@ void RasterSinkTest::pixelsOfBox()
     QVERIFY(!CoverageSink::getPixels(QRectF(QPointF(3.6, 3.6), QPointF(4.4, 9.0))).isValid());
     QVERIFY(CoverageSink::getPixels(QRectF(QPointF(-1.0e300, 0), QPointF(1.0e300, 1))).isValid());
     QCOMPARE(CoverageSink::getPixels(QRectF(QPointF(-1.0e300, 0), QPointF(1.0e300, 1))).left(), -1000000000);
+    QCOMPARE(CoverageSink::getPixels(QRectF(QPointF(-1.0e300, 0), QPointF(1.0e300, 1))).right(), 999999999);
 }
 
 void RasterSinkTest::boxOutOfPage()
