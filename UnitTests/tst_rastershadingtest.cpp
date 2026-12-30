@@ -1309,15 +1309,22 @@ void RasterShadingTest::edgeOfMesh()
 void RasterShadingTest::edgeInCenter_data()
 {
     QTest::addColumn<double>("difference");
-    QTest::newRow("left") << -0.0004;
-    QTest::newRow("in the center") << 0.0;
-    QTest::newRow("right") << 0.0004;
+    QTest::addColumn<bool>("isBlueFirst");
+    for (const bool isBlueFirst : { false, true })
+    {
+        const char* order = isBlueFirst ? "blue under red" : "red under blue";
+        QTest::addRow("left, %s", order) << -0.0004 << isBlueFirst;
+        QTest::addRow("in the center, %s", order) << 0.0 << isBlueFirst;
+        QTest::addRow("right, %s", order) << 0.0004 << isBlueFirst;
+    }
 }
 
 void RasterShadingTest::edgeInCenter()
 {
-    // The common edge of a red and a blue square goes nearly through the centers of the pixels 100: its side decides, not the rounded position
+    // The common edge of a black (red) and of a white (blue) square goes nearly through the centers of the pixels 100: its side decides, not the rounded position. An
+    // overlap would be seen only when the wrong one is the upper one, so both orders are tested.
     QFETCH(double, difference);
+    QFETCH(bool, isBlueFirst);
     Bits bits;
     const auto addTriangle = [&bits](const std::array<QPointF, 3>& points, int color)
     {
@@ -1327,10 +1334,12 @@ void RasterShadingTest::edgeInCenter()
         }
     };
     const double x = 100.5 + difference;
-    addTriangle({ QPointF(20, 20), QPointF(x, 20), QPointF(x, 180) }, 0);
-    addTriangle({ QPointF(20, 20), QPointF(x, 180), QPointF(20, 180) }, 0);
-    addTriangle({ QPointF(180, 20), QPointF(x, 20), QPointF(x, 180) }, 255);
-    addTriangle({ QPointF(180, 20), QPointF(x, 180), QPointF(180, 180) }, 255);
+    for (const bool isBlue : { isBlueFirst, !isBlueFirst })
+    {
+        const double side = isBlue ? 180 : 20;
+        addTriangle({ QPointF(side, 20), QPointF(x, 20), QPointF(x, 180) }, isBlue ? 255 : 0);
+        addTriangle({ QPointF(side, 20), QPointF(x, 180), QPointF(side, 180) }, isBlue ? 255 : 0);
+    }
     const Image image([&bits](RasterTestPage& page)
     {
         page.add(page.addResource("Shading", page.addStream("/ShadingType 4 /ColorSpace /DeviceGray /BitsPerCoordinate 32 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 255.99999994039536 0 255.99999994039536 0 1]", bits.getData())) + " sh");
