@@ -1,739 +1,730 @@
 # Survivors of mutation_run.py, which were judged by hand: they change nothing that a test can see. "<key> <reason>", the key is that of the report.
 
 # pdfpathboolean.cpp
-57dd72742186 4096.0 -> 3686.4: a finer or coarser flattening by a tenth, inside of the tolerance of the documentation
-348655e18276 4 -> 5: a finer grid is right too, a coarser one is found
-e02cb4c79894 1.0 -> 0.9: written before it is read in all cases
-a4213d93181e 1.0 -> 1.1: written before it is read in all cases
-d2000561f60c std::isfinite(rect.left()) -> true: an infinite left or top side makes the right or bottom side infinite too
-fca081f2a10c left -> right: an infinite left or top side makes the right or bottom side infinite too
-42b3bc20419b std::isfinite(rect.top()) -> true: an infinite left or top side makes the right or bottom side infinite too
-d81f148aaa7f top -> bottom: an infinite left or top side makes the right or bottom side infinite too
-515225a25533 0 -> 1: the first element is in the bounding box in any case, also when it is not a number
-115e91065597 += -> -=: the terms are 0 or not a number, their sign does not matter
-e12a968db52d + -> -: the terms are 0 or not a number, their sign does not matter
-e8604f757a0b paths.reserve(polygons.size()) -> (nothing): the size reserved in advance, only the speed
-5f197f890cf4 polygon.size() < 3 -> false: Clipper2 leaves out polygons without an area and returns none
-bb345f3683c3 3 -> 2: Clipper2 leaves out polygons without an area and returns none
-6b74ec94de3f continue -> (nothing): Clipper2 leaves out polygons without an area and returns none
-6deb3825b96a convertedPolygon.reserve(polygon.size()) -> (nothing): the size reserved in advance, only the speed
-0d396d7fe5dc paths.empty() -> false: the union of nothing is nothing
-76168584c76a return paths -> (nothing): the union of nothing is nothing
-c4582c9cbbb7 convertedPolygon.size() < 3 -> false: Clipper2 leaves out polygons without an area and returns none
-48d715f449fc 3 -> 2: Clipper2 leaves out polygons without an area and returns none
-47c5d1969be8 continue -> (nothing): Clipper2 leaves out polygons without an area and returns none
-d59db83a1f4e polygon.reserve(int(convertedPolygon.size()) + 1) -> (nothing): the size reserved in advance, only the speed
-2ceadf1eeb93 + -> -: the size reserved in advance, only the speed
-0476723df5d6 1 -> 2: the size reserved in advance, only the speed
-192621670708 1 -> 0: the size reserved in advance, only the speed
-9367f4a978c2 polygon << polygon.front() -> (nothing): closeSubpath adds the same point
-56cc0a9822dc path.closeSubpath() -> (nothing): the last point of the polygon closes it already
-db3d31b6aa3d path, clipPath -> clipPath, path: the operation does not depend on the order of the operands
-630a75c8e4bf path.isEmpty() -> false: an empty path has a box without a size
-2610f5520711 return emptyResult -> (nothing): an empty path has a box without a size
-0317a882c851 !isFinite(boundingBox) -> false: the box is checked with the path already; a path without a size gives nothing also by the computation
-4e9e3d6f6caa || -> &&: the box is checked with the path already; a path without a size gives nothing also by the computation
-3e93f1a6ec09 !(extent > 0.0) -> false: the box is checked with the path already; a path without a size gives nothing also by the computation
-5576591ff15e > -> >=: the box is checked with the path already; a path without a size gives nothing also by the computation
-4915844efea3 workSpace.origin = boundingBox.topLeft() -> (nothing): a smaller range for Clipper2 only, Qt computes what does not fit; no other result was found
-0e46ac1842a2 ! -> (nothing): all subpaths have the same direction, it does not matter which one
-eb0d52195bd6 !IsPositive(polygon) -> !(!IsPositive(polygon)): all subpaths have the same direction, it does not matter which one
-afffd1416a40 subpath.setFillRule(Qt::WindingFill) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
-3babb6e2e648 subpath.addPolygon(polygon) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
-4d3fa8838ad9 subpath.closeSubpath() -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
-e0bff8b6ee35 result = result.united(subpath) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
-750beb14933f result.setFillRule(Qt::WindingFill) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
-5242570a6b82 return result -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
-aa20a729b6db path.isEmpty() -> false: the empty operand is returned instead of an empty path
-6f0a82baa279 workSpace.origin = workSpaceBoundingBox.topLeft() -> (nothing): a smaller range for Clipper2 only, Qt computes what does not fit; no other result was found
-b4513575eb67 path.fillRule() != otherPath.fillRule() -> true: only the speed: any of both operands can be normalized
-0514c477e09e path.elementCount() <= otherPath.elementCount() -> false: only the speed: any of both operands can be normalized
-5ee0331a1494 path.elementCount() <= otherPath.elementCount() -> true: only the speed: any of both operands can be normalized
-cec9225a94d9 path.elementCount() <= otherPath.elementCount() -> !(path.elementCount() <= othe: only the speed: any of both operands can be normalized
-32cf41e23a88 <= -> <: only the speed: any of both operands can be normalized
-124a05982dff <= -> >: only the speed: any of both operands can be normalized
-070fe1dd4ec0 paths, otherPaths -> otherPaths, paths: the operation does not depend on the order of the operands
-8e5e00ac3ac2 paths, otherPaths -> otherPaths, paths: the operation does not depend on the order of the operands
-c8db350b2cc6 return path.intersected(otherPath) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
-416eb36d6aa5 return path.subtracted(otherPath) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
-df2c02dc6f6e return path.united(otherPath) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
+c8a8dc79c4f5 4096.0 -> 3686.4: a finer or coarser flattening by a tenth, inside of the tolerance of the documentation
+93cb36acacc2 4 -> 5: a finer grid is right too, a coarser one is found
+cfc026b6b8e2 1.0 -> 0.9: written before it is read in all cases
+3df6b28c08cc 1.0 -> 1.1: written before it is read in all cases
+e1da6ca42d46 std::isfinite(rect.left()) -> true: an infinite left or top side makes the right or bottom side infinite too
+121457e63597 left -> right: an infinite left or top side makes the right or bottom side infinite too
+9b49563fb4e0 std::isfinite(rect.top()) -> true: an infinite left or top side makes the right or bottom side infinite too
+829601d35ab9 top -> bottom: an infinite left or top side makes the right or bottom side infinite too
+02e3abc3bfd6 0 -> 1: the first element is in the bounding box in any case, also when it is not a number
+194b2069630b += -> -=: the terms are 0 or not a number, their sign does not matter
+ec64e4094dd9 + -> -: the terms are 0 or not a number, their sign does not matter
+d74ba4f24273 paths.reserve(polygons.size()) -> (nothing): the size reserved in advance, only the speed
+9ae34b6af868 polygon.size() < 3 -> false: Clipper2 leaves out polygons without an area and returns none
+6b4a9963dfee 3 -> 2: Clipper2 leaves out polygons without an area and returns none
+a73ec6fde00c continue -> (nothing): Clipper2 leaves out polygons without an area and returns none
+bd7c08b2a749 convertedPolygon.reserve(polygon.size()) -> (nothing): the size reserved in advance, only the speed
+6b698e6a9dfb paths.empty() -> false: the union of nothing is nothing
+5ff61ee9b2a9 return paths -> (nothing): the union of nothing is nothing
+59cf42cfeec8 convertedPolygon.size() < 3 -> false: Clipper2 leaves out polygons without an area and returns none
+0eeec91df47d 3 -> 2: Clipper2 leaves out polygons without an area and returns none
+4f82c1eb2584 continue -> (nothing): Clipper2 leaves out polygons without an area and returns none
+d5319b0e4bec polygon.reserve(int(convertedPolygon.size()) + 1) -> (nothing): the size reserved in advance, only the speed
+1d3ef8000a1c + -> -: the size reserved in advance, only the speed
+084cda18b3df 1 -> 2: the size reserved in advance, only the speed
+0fba17e92b4d 1 -> 0: the size reserved in advance, only the speed
+ea45d18e51cc polygon << polygon.front() -> (nothing): closeSubpath adds the same point
+6f5dc2bb8af9 path.closeSubpath() -> (nothing): the last point of the polygon closes it already
+9ad1fd8f0856 path, clipPath -> clipPath, path: the operation does not depend on the order of the operands
+ba704558ad14 path.isEmpty() -> false: an empty path has a box without a size
+d2bef4c28d2e return emptyResult -> (nothing): an empty path has a box without a size
+9221b8b27133 !isFinite(boundingBox) -> false: the box is checked with the path already; a path without a size gives nothing also by the computation
+2bd5b6fc99d3 || -> &&: the box is checked with the path already; a path without a size gives nothing also by the computation
+7720ab2998ad !(extent > 0.0) -> false: the box is checked with the path already; a path without a size gives nothing also by the computation
+cc8f717b8084 > -> >=: the box is checked with the path already; a path without a size gives nothing also by the computation
+9fe33e4c8ff4 workSpace.origin = boundingBox.topLeft() -> (nothing): a smaller range for Clipper2 only, Qt computes what does not fit; no other result was found
+d53abdd0d1ca ! -> (nothing): all subpaths have the same direction, it does not matter which one
+18a1c06354b6 !IsPositive(polygon) -> !(!IsPositive(polygon)): all subpaths have the same direction, it does not matter which one
+48093ca083bb subpath.setFillRule(Qt::WindingFill) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
+563e76c81978 subpath.addPolygon(polygon) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
+bae28e298a95 subpath.closeSubpath() -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
+7f0660ae31a5 result = result.united(subpath) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
+cda9cfbf915a result.setFillRule(Qt::WindingFill) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
+69ff7b3369de return result -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
+550ee7e85f02 path.isEmpty() -> false: the empty operand is returned instead of an empty path
+471411e38a53 workSpace.origin = workSpaceBoundingBox.topLeft() -> (nothing): a smaller range for Clipper2 only, Qt computes what does not fit; no other result was found
+4dbabad7085c path.fillRule() != otherPath.fillRule() -> true: only the speed: any of both operands can be normalized
+1619192bb55a path.elementCount() <= otherPath.elementCount() -> false: only the speed: any of both operands can be normalized
+9ba7d3ec2b64 path.elementCount() <= otherPath.elementCount() -> true: only the speed: any of both operands can be normalized
+12595f185aba path.elementCount() <= otherPath.elementCount() -> !(path.elementCount() <= othe: only the speed: any of both operands can be normalized
+9da4b56260ba <= -> <: only the speed: any of both operands can be normalized
+7cd250a45ed1 <= -> >: only the speed: any of both operands can be normalized
+cd3e67b62884 paths, otherPaths -> otherPaths, paths: the operation does not depend on the order of the operands
+6f5a007e0e5c paths, otherPaths -> otherPaths, paths: the operation does not depend on the order of the operands
+7dad5387bc1a return path.intersected(otherPath) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
+1b9852f0aed5 return path.subtracted(otherPath) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
+48a5f458401b return path.united(otherPath) -> (nothing): Clipper2 reports no error in the working space of a fixed size, the fallback of Qt is not reached
 
 # pdfrastersink.cpp
-261ff078f2ce !m_image.isNull() -> true: an empty picture has no rows
-349afb099aa0 8 -> 9: the block is larger than its rows, one of them less is enough too
-5c96f99ec920 8 -> 7: the block is larger than its rows, one of them less is enough too
-32a6a996dfd7 < -> <=: an index out of a std::array, a check of the debug build
-d31622302c46 1.0f -> 1.1f: the packing of the pixels limits the values to 1
-2379a4fca63c 1.0f -> 1.1f: the packing of the pixels limits the values to 1
-93764f677f34 4 -> 5: the alignment of the memory leaves enough room, nothing is taken after it
-9c88667476ed 4 -> 3: the alignment of the memory leaves enough room, nothing is taken after it
-0e1d5e7eded3 * -> /: the alignment of the memory leaves enough room, nothing is taken after it
-4063381e46f4 < -> <=: zero bytes are copied after the last pixel
-2b0775d5071c tile.isEmpty -> false: only the speed: an empty tile gives the pixels of the paper
-6b1a1692910d 3 -> 4: only the speed: the added component is computed and not used
-08a1989ac814 < -> <=: an index out of a std::array, a check of the debug build
-bbe8abf6bcdb 1.0f -> 1.1f: the packing of the pixels limits the values to 1
-962de0ede2b7 4 -> 5: the values under the pixels are read before the pixels are written
-52e39386b585 4 -> 3: the values under the pixels are read before the pixels are written
-34bb24bf60c6 converted[i] + offset, alpha -> alpha, converted[i] + offset: a product does not depend on the order of its operands
+da2cc578a7ea !m_image.isNull() -> true: an empty picture has no rows
+4678e81fbe51 < -> <=: an index out of a std::array, a check of the debug build
+192d420a0a33 < -> <=: zero bytes are copied after the last pixel
+ca8d05ea22e5 tile.isEmpty -> false: only the speed: an empty tile gives the pixels of the paper
+e6326a2c798b 3 -> 4: only the speed: the added component is computed and not used
+1777887a0319 < -> <=: an index out of a std::array, a check of the debug build
+7542324e53b1 1.0f -> 1.1f: the packing of the pixels limits the values to 1
+162764f70140 4 -> 5: the values under the pixels are read before the pixels are written
+dbcd19757f7a 4 -> 3: the values under the pixels are read before the pixels are written
+7bde1dc583b2 converted[i] + offset, alpha -> alpha, converted[i] + offset: a product does not depend on the order of its operands
 
 # pdfrastersink.h
-bf43b620a995 0 -> 1: written before it is read in all cases
-6f1082f76455 0 -> 1: written before it is read in all cases
-846f53d48c75 0 -> 1: written before it is read in all cases
-558d1cabb3d1 0 -> 1: written before it is read in all cases
+a0505cdc872b 0 -> 1: written before it is read in all cases
+f6465ac56f8b 0 -> 1: written before it is read in all cases
+84d669861ca1 0 -> 1: written before it is read in all cases
+9e7409304086 0 -> 1: written before it is read in all cases
 
 # pdfrastersink.cpp
-f714c2dae4dd 1.0f -> 1.1f: the packing of the pixels limits the values to 1
-eb4aca431a16 1.0f -> 1.1f: the packing of the pixels limits the values to 1
-4822238f6a05 1.0f -> 1.1f: the packing of the pixels limits the values to 1
-626bc56d7df6 1.0f -> 1.1f: the packing of the pixels limits the values to 1
-fe15a383bf13 * -> /: the alignment of the memory leaves enough room, nothing is taken after it
+53bd529f1051 1.0f -> 1.1f: the packing of the pixels limits the values to 1
+acb9cc152446 1.0f -> 1.1f: the packing of the pixels limits the values to 1
+d6d57dcf3d28 1.0f -> 1.1f: the packing of the pixels limits the values to 1
+c62a92afc298 1.0f -> 1.1f: the packing of the pixels limits the values to 1
+abe3fe25c265 * -> /: the alignment of the memory leaves enough room, nothing is taken after it
 
 # pdfpagecontentprocessor.cpp
-b2e2fc3c95e7 it != colorSpaces.end() -> false: the cache only saves the work
-dcbc71928545 return it->second -> (nothing): the cache only saves the work
-530ed7e08c15 colorSpace -> true: createColorSpace returns a space or throws
-8c02ee284c35 colorSpaces[name] = colorSpace -> (nothing): the cache only saves the work
-2d7043f8f3a8 !m_currentDeviceColorSpaces || m_currentDeviceColorSpaceDictionary != m_colorSpa: the cache only saves the work
-fe2740ee4208 reference.isValid() -> true: a tiling pattern is a stream, which has a reference always
-15203e982637 m_graphicState.setTransformationMatrixSingular(false) -> (nothing): nothing is painted, when the content begins with such a matrix
-fd24d97f7748 1.0 -> 1.1: the alpha is limited later
-74efb96e471d updateGraphicState() -> (nothing): the flags wait for the next change of the state
-8feb76613204 false -> true: a cell painted for nothing is empty too
-5c7c4f3adf4c m_graphicState.setClippingArea(std::nullopt) -> (nothing): nobody reads the area while a mask is recorded
-037072a62de5 m_graphicState.setCurrentTransformationMatrix(matrix) -> (nothing): the mask is recorded at the moment of gs, the matrix is the same
-a14a47bccf1f 1.0 -> 1.1: the alpha is limited later
-b4c2db8bc227 1.0 -> 1.1: the alpha is limited later
-59b28be6398e updateGraphicState() -> (nothing): the flags wait for the next change of the state
+4bf483214a82 it != colorSpaces.end() -> false: the cache only saves the work
+526c6671138d return it->second -> (nothing): the cache only saves the work
+1f9f5844405e colorSpace -> true: createColorSpace returns a space or throws
+5943bc5fb10a colorSpaces[name] = colorSpace -> (nothing): the cache only saves the work
+8d37cffd4159 !m_currentDeviceColorSpaces || m_currentDeviceColorSpaceDictionary != m_colorSpa: the cache only saves the work
+4758e8fe6f37 reference.isValid() -> true: a tiling pattern is a stream, which has a reference always
+db1c7f8dea44 m_graphicState.setTransformationMatrixSingular(false) -> (nothing): nothing is painted, when the content begins with such a matrix
+d73675436fba 1.0 -> 1.1: the alpha is limited later
+abce583d7666 updateGraphicState() -> (nothing): the flags wait for the next change of the state
+0adc5394cb8a false -> true: a cell painted for nothing is empty too
+36661283ff0b m_graphicState.setClippingArea(std::nullopt) -> (nothing): nobody reads the area while a mask is recorded
+c7a9ffce1249 m_graphicState.setCurrentTransformationMatrix(matrix) -> (nothing): the mask is recorded at the moment of gs, the matrix is the same
+88b01e07f79e 1.0 -> 1.1: the alpha is limited later
+efc2519276a9 1.0 -> 1.1: the alpha is limited later
+6f35b0345c7b updateGraphicState() -> (nothing): the flags wait for the next change of the state
 
 # pdfrasterdrawlist.cpp
-9caf93a7b3c0 > -> >=: 0 is limited to 0 both ways
-0aab461c42e8 !m_isIdentity -> true: the same spaces convert everything, or are replaced by the same device spaces; only the speed
-f1bff5062d43 0.5f -> 0.55f: any color shows, whether the spaces can be converted
-a5102e0e840d 0.5f -> 0.45f: any color shows, whether the spaces can be converted
-042c9dd28fd2 0.5f -> 0.55f: any color shows, whether the spaces can be converted
-8ae9db53f560 0.5f -> 0.45f: any color shows, whether the spaces can be converted
-ff3c8b26fcc7 0.5f -> 0.45f: any color shows, whether the spaces can be converted
-40160d958359 0.5f -> 0.55f: any color shows, whether the spaces can be converted
-55591dfa1ac0 0.5f -> 0.45f: any color shows, whether the spaces can be converted
-d37db8c0f2e1 0.5f -> 0.55f: any color shows, whether the spaces can be converted
-a1eb965aa807 16 -> 15: the size is rounded up to the alignment, or more memory is taken
-464ee70fb136 16 -> 15: the size is rounded up to the alignment, or more memory is taken
-c3650bba063f 0 -> 1: the first pixel of a row is a change always
-39395fe0f971 < -> <=: one row more is written behind the used ones, it is written again before it is read
-23c2d12e2671 changes[x] != 0 -> true: only the speed, the result is the same
-99ae35265a63 0 -> 1: any beginning of the hash is right; only the speed
-0c70cd8d9d05 ^ -> |: another hash finds fewer equal colors; only the speed
-b887e16a4eec 0x9E3779B1u -> 2654435762u: another hash finds fewer equal colors; only the speed
-b4daad6b57da 0x9E3779B1u -> 2654435760u: another hash finds fewer equal colors; only the speed
-ca7360e4cb62 32 -> 33: a half of the table is used; only the speed
-7569d5363594 0.0f -> 1.0f: the first color is set to 0 later, the others are written
-e5b6c778bda7 < -> <=: an index out of a std::array for one place more, a check of the debug build
-88e952d7c0db 1.0f -> 1.1f: the color management gives values from 0 to 1
-39b19bdb38cf std::fill_n(changes, count, 0) -> (nothing): a change more is only one more search in the table
-f3b72ddc0b79 count, 0 -> 0, count: a change more is only one more search in the table
-d410d0266ead 0 -> 1: a change more is only one more search in the table
-3274064b00b3 1 -> 2: the plane of the alpha is read twice
-6299c9efcf3c 1 -> 0: the first pixel of a row is a change always
-05ab61ec6b6d ^ -> |: a change more is only one more search in the table
-5f0904ce2204 1 -> 2: every number other than 0 is a change
-bed0e510f8c3 1 -> 2: every number under 0 means none
-4a1cb9eacc14 false -> true: without an alpha and a mask of the group its AIS has no effect
-a5a45df37b60 0 -> 1: written before it is read in all cases
-8067eac77970 false -> true: written before it is read in all cases
-bd8f405286ab 0 -> 1: written before it is read in all cases
-dc4c2704d2e5 false -> true: written before it is read in all cases
-2e35487d5ccd 16 -> 15: the size is rounded up to the alignment, or more memory is taken
-e503e7d8a0da 16 -> 17: the size is rounded up to the alignment, or more memory is taken
-b281a4293d4b break -> (nothing): the last break of a branch, or a message written again
-00be16f301a0 break -> (nothing): the last branch
-3aafa50d1803 + -> -: a sum or a difference with an infinite number is not finite
-86908ae14921 1e-6 -> 5e-07: a limit or a constant chosen for the speed or the memory, any near value is right
-baba7d1b494b 1e-6 -> 2e-06: a limit or a constant chosen for the speed or the memory, any near value is right
-3dbfb210596c * -> /: the size is rounded up to the alignment, or more memory is taken
-87e7fdbfcbf2 1 -> 2: every number under 0 means none
-e4c508fc718b !PDFRasterColorSpaceHelper::isDevice(groupSpace.data()) -> true: a device space of a group is this space itself
-c1a1a297228a 0.0f -> 1.0f: written by the conversion
-784ec30bf76f separationSpace->isAll() -> false: /All is no process colorant, so it goes the same way
-dcc66256cf93 return Colorants::Alternate -> (nothing): /All is no process colorant, so it goes the same way
-8747ef30fb86 separationSpace->isNone() -> false: the name of /None is None
-3500633f7fd7 color.reserve(paint.color.size()) -> (nothing): both working rows are only changed for each other
-bc675a45f00e false -> true: written before it is read in all cases
-a12148d37b13 result.color.reserve(converted.size()) -> (nothing): both working rows are only changed for each other
-9254e2f65bfe index >= 0 -> true: a negative index is too large as an unsigned one
-f0fe52cd3969 item.state.clip > 0 -> true: the clip 0 is no clip; a negative one is too large as an unsigned one
-e79da861b9ab > -> >=: the clip 0 is no clip; a negative one is too large as an unsigned one
-55e476e62e8a shape.isEmpty() -> false: an empty shape has empty bounds
-dd6ff738af4e 1 -> 2: every number under 0 means none
-e0c12f09d72a item.state.clip > 0 -> true: the clip 0 has the bounds of the picture; a negative one is too large as an unsigned one
-7c280b51e851 > -> >=: the clip 0 has the bounds of the picture; a negative one is too large as an unsigned one
-238ef47c9a5f 1 -> 2: every number under 0 means none
-c72f84a554b9 1 -> 2: every number under 0 means none
-27c5919e30fc < -> <=: the first shape of the list is a stroke only when no fill is before it
-249d09e62a93 0 -> 1: the first shape of the list is a stroke only when no fill is before it
-770f579ae3a5 node.clips[0] != 0 -> true: the clip 0 cuts nothing
-0daf11fd2314 0 -> 1: a limit or a constant chosen for the speed or the memory, any near value is right
-b14cf839e2ae 256 -> 257: a limit or a constant chosen for the speed or the memory, any near value is right
-a113d0a9e353 256 -> 255: a limit or a constant chosen for the speed or the memory, any near value is right
-693a5d206a17 return -> (nothing): the preparation is canceled a moment later
-f589af9c5a52 1 -> 2: every number under 0 means none
-f0644d901ab4 1 -> 2: every number under 0 means none
-7f111d5824c2 outline.bounds = glyph.matrix.mapRect(outline.bounds) -> (nothing): the stroke is made from the points, nobody reads the box
-2d26467365bd 1 -> 2: a margin around the visible box, it is cut later
-8d36cad06374 1 -> 2: a margin around the visible box, it is cut later
-856797f3c194 1 -> 2: a margin around the visible box, it is cut later
-116e1a5dcad4 1 -> 2: a margin around the visible box, it is cut later
-57f49ce4e4f0 return -> (nothing): nothing is left of the moved object, so the group has no elements
-f9f08b52683d isOverprintGroup -> true: nested knockout groups of the glyphs are the same picture; only without a shortcut
-cb72055ea4f8 1 -> 2: every number under 0 means none
-0fff0ad58595 shape < 0 -> false: a part without a shape has empty bounds and is left out
-18e40b8f74d8 continue -> (nothing): a part without a shape has empty bounds and is left out
-cfa58c10cc29 1 -> 2: every number under 0 means none
-1cb570f23d24 1 -> 2: every number under 0 means none
-b1e1665fd075 node.clips[0] != 0 -> true: the clip 0 has the bounds of the picture
-a2bb12f5910b return -> (nothing): the list is refused a moment later
-615c4640785b node.fill.isPainted -> true: a stroke is never a rectangle
-07811e979210 item.group < 0 -> false: the page group is visited, a negative index is too large as an unsigned one
-84acbf6e3c2d < -> <=: the page group is visited, a negative index is too large as an unsigned one
-082da4a7bfaf 0 -> 1: the page group is visited, a negative index is too large as an unsigned one
-0e75d82e8b63 m_isCanceled -> false: the caller asks for the cancellation again
-b3027ce9d6f8 clip == 0 -> false: the clip 0 is full by its geometry too; only the speed
-c07e0cd2ce5e return true -> (nothing): the clip 0 is full by its geometry too; only the speed
-6e58b4c64076 !m_list.m_clips->getBounds(clip).contains(rect) -> false: the test of the geometry gives the same; only the speed
-326c1d2b9e06 return false -> (nothing): the test of the geometry gives the same; only the speed
-eb495b1d25eb false -> true: only the speed, the result is the same
-368f2e0c802e plane.rowLength = CLIP_ROW -> (nothing): the plane has one row
-5bb5ec4cb4d9 front -> back: there is one child
-9a57c3350f98 front -> back: there is one child
-cd57b3a21136 child.clips = { 0, 0 } -> (nothing): the clips of the child are written in the same order
-93292e836564 clip != 0 -> true: the clip 0 has the bounds of the picture
-3703d4686792 1 -> 2: every number under 0 means none
-501b61b1b1cc >= -> >: the group 0 is the page, it is never an element
-fc71361a5463 0 -> 1: the group 0 is the page, it is never an element
-d3e95ed2f2ed 3 -> 2: there are spaces with 1, 3 and 4 components only
-7f93d58d2717 >= -> >: the group 0 is the page, it is never an element
-c1f222b6a5ec 0 -> 1: the group 0 is the page, it is never an element
-d45b4f457c68 0 -> 1: the size is rounded up to the alignment, or more memory is taken
-1ec3fe80da74 & -> |: the size is rounded up to the alignment, or more memory is taken
-05202fa5f7ba >= -> >: the group 0 is the page, it is never an element
-017fc8522170 0 -> 1: the group 0 is the page, it is never an element
-332f6bf53d93 element.fill.isPainted -> true: the size is rounded up to the alignment, or more memory is taken
-e5a8936e0584 width -> height: a limit or a constant chosen for the speed or the memory, any near value is right
-6afa090f5c4a * -> /: a limit or a constant chosen for the speed or the memory, any near value is right
-f34902955dae height -> width: a limit or a constant chosen for the speed or the memory, any near value is right
-2871d603d607 > -> >=: a limit or a constant chosen for the speed or the memory, any near value is right
-f290a8586701 > -> <=: a limit or a constant chosen for the speed or the memory, any near value is right
-f435bce4d581 !isFilling -> true: the offsets written twice are not used; only the memory
-352ebd64dbd7 group.firstBin < 0 -> true: the elements are searched instead of the bins; only the speed
-0bd0dc0e078f < -> <=: the elements are searched instead of the bins; only the speed
-b22f96cf2e52 0 -> 1: the elements are searched instead of the bins; only the speed
-90cfc4ecb651 < -> <=: an element is only in one of the lists
+6a9bf6a7998a > -> >=: 0 is limited to 0 both ways
+d2d960fc2a8e !m_isIdentity -> true: the same spaces convert everything, or are replaced by the same device spaces; only the speed
+9b576f5e736c 0.5f -> 0.55f: any color shows, whether the spaces can be converted
+6c93d7551a1b 0.5f -> 0.45f: any color shows, whether the spaces can be converted
+cbfe8c86f44b 0.5f -> 0.55f: any color shows, whether the spaces can be converted
+426d6994dc26 0.5f -> 0.45f: any color shows, whether the spaces can be converted
+8a98f7295f40 0.5f -> 0.45f: any color shows, whether the spaces can be converted
+8b087e391a6a 0.5f -> 0.55f: any color shows, whether the spaces can be converted
+84d67e59274d 0.5f -> 0.45f: any color shows, whether the spaces can be converted
+78aa66854148 0.5f -> 0.55f: any color shows, whether the spaces can be converted
+854ef25b6549 16 -> 15: the size is rounded up to the alignment, or more memory is taken
+a136e750b1c5 16 -> 15: the size is rounded up to the alignment, or more memory is taken
+a45eae85e474 0 -> 1: the first pixel of a row is a change always
+f208c6a56c2d < -> <=: one row more is written behind the used ones, it is written again before it is read
+14edd0ac2807 changes[x] != 0 -> true: only the speed, the result is the same
+c02a6b993597 0 -> 1: any beginning of the hash is right; only the speed
+a58bdd88e8d9 ^ -> |: another hash finds fewer equal colors; only the speed
+71d5867e8bf3 0x9E3779B1u -> 2654435762u: another hash finds fewer equal colors; only the speed
+ce92c80227a4 0x9E3779B1u -> 2654435760u: another hash finds fewer equal colors; only the speed
+417a6b7b1e2d 32 -> 33: a half of the table is used; only the speed
+00f434b717d8 0.0f -> 1.0f: the first color is set to 0 later, the others are written
+f4f800a52d62 < -> <=: an index out of a std::array for one place more, a check of the debug build
+62f8546e82e0 1.0f -> 1.1f: the color management gives values from 0 to 1
+6bf86541572e std::fill_n(changes, count, 0) -> (nothing): a change more is only one more search in the table
+2a2a42061259 count, 0 -> 0, count: a change more is only one more search in the table
+45c2f7a5a3dc 0 -> 1: a change more is only one more search in the table
+3b57d0ebf41b 1 -> 2: the plane of the alpha is read twice
+13a946a41345 1 -> 0: the first pixel of a row is a change always
+e0b24a799499 ^ -> |: a change more is only one more search in the table
+a3d472a98f52 1 -> 2: every number other than 0 is a change
+8831e4951e5c 1 -> 2: every number under 0 means none
+0c257124671f false -> true: without an alpha and a mask of the group its AIS has no effect
+77f8e9f26e81 0 -> 1: written before it is read in all cases
+1ab66020eb16 false -> true: written before it is read in all cases
+01e90be5a1ca 0 -> 1: written before it is read in all cases
+a212994e4b7f false -> true: written before it is read in all cases
+4d4803449a40 16 -> 15: the size is rounded up to the alignment, or more memory is taken
+e5f00715ab7f 16 -> 17: the size is rounded up to the alignment, or more memory is taken
+c08cc87f9ffa + -> -: a sum or a difference with an infinite number is not finite
+ebf28106479f 1e-6 -> 5e-07: a limit or a constant chosen for the speed or the memory, any near value is right
+e7df5b8740ca 1e-6 -> 2e-06: a limit or a constant chosen for the speed or the memory, any near value is right
+f71db01cba89 * -> /: the size is rounded up to the alignment, or more memory is taken
+4797d671bd7f 1 -> 2: every number under 0 means none
+7415165d99ea !PDFRasterColorSpaceHelper::isDevice(groupSpace.data()) -> true: a device space of a group is this space itself
+45c6b998771a 0.0f -> 1.0f: written by the conversion
+f3651b97a288 separationSpace->isAll() -> false: /All is no process colorant, so it goes the same way
+933bfe94da07 return Colorants::Alternate -> (nothing): /All is no process colorant, so it goes the same way
+43d51e6011d2 separationSpace->isNone() -> false: the name of /None is None
+cf12cd962a47 color.reserve(paint.color.size()) -> (nothing): both working rows are only changed for each other
+68803de1147d false -> true: written before it is read in all cases
+2415adb7acda result.color.reserve(converted.size()) -> (nothing): both working rows are only changed for each other
+e49f15f6b626 index >= 0 -> true: a negative index is too large as an unsigned one
+d6fec4dd8723 item.state.clip > 0 -> true: the clip 0 is no clip; a negative one is too large as an unsigned one
+04fa0667e3d1 > -> >=: the clip 0 is no clip; a negative one is too large as an unsigned one
+6d4ccca652b6 shape.isEmpty() -> false: an empty shape has empty bounds
+624dde78bb86 1 -> 2: every number under 0 means none
+42e2efc82952 item.state.clip > 0 -> true: the clip 0 has the bounds of the picture; a negative one is too large as an unsigned one
+fb2d88178286 > -> >=: the clip 0 has the bounds of the picture; a negative one is too large as an unsigned one
+7c231aeeb05b 1 -> 2: every number under 0 means none
+e791b1ed6588 1 -> 2: every number under 0 means none
+d6555b44cd7f < -> <=: the first shape of the list is a stroke only when no fill is before it
+38b92f207062 0 -> 1: the first shape of the list is a stroke only when no fill is before it
+56dc0ffe673b node.clips[0] != 0 -> true: the clip 0 cuts nothing
+bc071f8cd83a 0 -> 1: a limit or a constant chosen for the speed or the memory, any near value is right
+b2fefd8e9017 256 -> 257: a limit or a constant chosen for the speed or the memory, any near value is right
+5f6a05553577 256 -> 255: a limit or a constant chosen for the speed or the memory, any near value is right
+03fd49aab2ae return -> (nothing): the preparation is canceled a moment later
+3ab5f6e43a7e 1 -> 2: every number under 0 means none
+7e0d9c679193 1 -> 2: every number under 0 means none
+b4fdee331f10 outline.bounds = glyph.matrix.mapRect(outline.bounds) -> (nothing): the stroke is made from the points, nobody reads the box
+d3c35557d6a5 1 -> 2: a margin around the visible box, it is cut later
+e55ce2ff8b05 1 -> 2: a margin around the visible box, it is cut later
+4db4962ee270 1 -> 2: a margin around the visible box, it is cut later
+09c511d6e618 1 -> 2: a margin around the visible box, it is cut later
+45fc958ba95b return -> (nothing): nothing is left of the moved object, so the group has no elements
+9de2dc9baaa0 isOverprintGroup -> true: nested knockout groups of the glyphs are the same picture; only without a shortcut
+605ead065f28 1 -> 2: every number under 0 means none
+a59282b9f7f9 shape < 0 -> false: a part without a shape has empty bounds and is left out
+0b3c650ce51d continue -> (nothing): a part without a shape has empty bounds and is left out
+e4fdb89030bc 1 -> 2: every number under 0 means none
+cef091d2d51f 1 -> 2: every number under 0 means none
+4eecf9a9f550 node.clips[0] != 0 -> true: the clip 0 has the bounds of the picture
+ba39f335552d return -> (nothing): the list is refused a moment later
+23a394ce6b89 node.fill.isPainted -> true: a stroke is never a rectangle
+e01cc2a518a9 item.group < 0 -> false: the page group is visited, a negative index is too large as an unsigned one
+21d63ff12243 < -> <=: the page group is visited, a negative index is too large as an unsigned one
+2f0f9981661e 0 -> 1: the page group is visited, a negative index is too large as an unsigned one
+5e38087d7587 m_isCanceled -> false: the caller asks for the cancellation again
+37261cbced5e clip == 0 -> false: the clip 0 is full by its geometry too; only the speed
+648b59d7fb98 return true -> (nothing): the clip 0 is full by its geometry too; only the speed
+512d0542cd7b !m_list.m_clips->getBounds(clip).contains(rect) -> false: the test of the geometry gives the same; only the speed
+154d1929e356 return false -> (nothing): the test of the geometry gives the same; only the speed
+891dadbbfec7 false -> true: only the speed, the result is the same
+18e213b13fa9 plane.rowLength = CLIP_ROW -> (nothing): the plane has one row
+7c85eb8b0ad5 front -> back: there is one child
+f07ea800c84c front -> back: there is one child
+bc49cf229eae child.clips = { 0, 0 } -> (nothing): the clips of the child are written in the same order
+48e5c9568380 clip != 0 -> true: the clip 0 has the bounds of the picture
+e237f845e443 1 -> 2: every number under 0 means none
+861b9e245bae >= -> >: the group 0 is the page, it is never an element
+5ce7c97cb312 0 -> 1: the group 0 is the page, it is never an element
+3d1c737afdcc 3 -> 2: there are spaces with 1, 3 and 4 components only
+34d38a57d15f >= -> >: the group 0 is the page, it is never an element
+a71a235d8c5d 0 -> 1: the group 0 is the page, it is never an element
+b24af6a9ebae 0 -> 1: the size is rounded up to the alignment, or more memory is taken
+60ffe9597ee5 & -> |: the size is rounded up to the alignment, or more memory is taken
+285059b1a0d7 >= -> >: the group 0 is the page, it is never an element
+77afe244c30c 0 -> 1: the group 0 is the page, it is never an element
+eb7ca30e826a element.fill.isPainted -> true: the size is rounded up to the alignment, or more memory is taken
+6bb8e5f5ed4e width -> height: a limit or a constant chosen for the speed or the memory, any near value is right
+468f7051a7ef * -> /: a limit or a constant chosen for the speed or the memory, any near value is right
+9caa13b6565a height -> width: a limit or a constant chosen for the speed or the memory, any near value is right
+5e5869d7da29 > -> >=: a limit or a constant chosen for the speed or the memory, any near value is right
+db398c39eab9 > -> <=: a limit or a constant chosen for the speed or the memory, any near value is right
+8808fadb0d03 !isFilling -> true: the offsets written twice are not used; only the memory
+b8c29c120f03 group.firstBin < 0 -> true: the elements are searched instead of the bins; only the speed
+218095e90fb3 < -> <=: the elements are searched instead of the bins; only the speed
+2d409df80bda 0 -> 1: the elements are searched instead of the bins; only the speed
+58a7761f3645 < -> <=: an element is only in one of the lists
 
 # pdftilerenderer.cpp
-53a2c516009d visibleRect.isEmpty() -> false: an empty region or an empty part has no rows, so nothing is painted by the rest too
-5f162f388e79 return region -> (nothing): an empty region or an empty part has no rows, so nothing is painted by the rest too
-5c5819cd1719 !m_drawList.isValid() -> false: a list that is not valid has no tile
-ed0feb360d4a 1 -> 2: every number under 0 is no plane
-1b25f6d63c48 visibleArea.width() < m_tileRect.width() -> true: only the speed, the result is the same
-b2a7ca2b65b3 < -> <=: only the speed, the result is the same
-d60c585bfd08 < -> <=: one row more is written behind the used ones, it is written again before it is read
-f6558a66cbef < -> <=: an index out of a std::array for one place more, a check of the debug build
-53fded5fad3b < -> <=: an index out of a std::array for one place more, a check of the debug build
-65653b3e86da >= -> >: the group 0 is the page, it is never an element
-a1d1a1e34e72 0 -> 1: the group 0 is the page, it is never an element
-6adb9dba5570 !element.bounds.contains(visibleArea) -> false: a coverage full in the whole region is not possible for an element that does not contain it; only the speed
-34ea17f745ca < -> <=: an index out of a std::array for one place more, a check of the debug build
-ba120cee3507 < -> <=: one row more is written behind the used ones, it is written again before it is read
-e5db5b50a329 parent.backdropAlpha + offset, parent.alpha + offset -> parent.alpha + offset, p: the operation does not depend on the order of the operands
-f8397a26cc25 < -> <=: one row more is written behind the used ones, it is written again before it is read
-cd3f7928f9b2 color != backdropColor + offset -> true: the row is copied to itself
-40535e630520 + -> -: the row is copied to itself
-c81a2d57ca3d buffers.region.isEmpty() -> false: an empty region or an empty part has no rows, so nothing is painted by the rest too
-265b95cdc7fe return -> (nothing): an empty region or an empty part has no rows, so nothing is painted by the rest too
-ec26d8d7d897 < -> <=: an index out of a std::array for one place more, a check of the debug build
-89363d8dff06 < -> <=: an index out of a std::array for one place more, a check of the debug build
-d49d5bef7537 layer.planes = { } -> (nothing): the parent has none of the components that stay there
-14c8475f626b < -> <=: an index out of a std::array for one place more, a check of the debug build
-039c8970f1e4 < -> <=: an index out of a std::array for one place more, a check of the debug build
-c0dd3a7262d6 buffers.alpha + offset, weight -> weight, buffers.alpha + offset: the operation does not depend on the order of the operands
-dfb242f24072 buffers.shape + offset, element.isAlphaShape ? weight : clip -> element.isAlphaS: the operation does not depend on the order of the operands
-d7d9edffb9cb < -> <=: one of two planes that were never used
-82e53a5d9c66 isClip -> false: a clip is zero out of its bounds; only the speed
-47a8fb97c256 it->fill == PDFRasterFill::Partial -> false: only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
-e7c695e42eab 0 -> 1: only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
-4b231114bff4 y < region.rows -> false: only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
-5022da9ba5d8 < -> <=: only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
-db92eca43309 < -> >=: only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
-483d907a5a5b * -> /: only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
-b74d09d9f4d6 std::fill(row + region.area.width(), row + region.count, 0.0f) -> (nothing): only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
-49f933e034e2 0.0f -> 1.0f: only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
-4aac43481324 !isClip -> true: an object under an empty clip is left out already
-58f7d67bbd25 element.clips[i] != 0 -> true: the clip 0 is full; only the speed
-524511f74e7b < -> <=: an index out of a std::array for one place more, a check of the debug build
-fae42b4db9c5 region.isEmpty() -> false: an empty region or an empty part has no rows, so nothing is painted by the rest too
-970ab8f571c0 source.paint->alpha == 1.0f && !factors && !masks.mask && !source.opacity -> fal: a multiplication by 1; only the speed
-84a58cc9ca35 1.0f -> 1.1f: a multiplication by 1; only the speed
-6052bb8ee63b return coverage -> (nothing): a multiplication by 1; only the speed
-34410646fad7 coverage, source.shape + offset -> source.shape + offset, coverage: the operation does not depend on the order of the operands
-7e9b65e4c4eb source, clip + offset -> clip + offset, source: the operation does not depend on the order of the operands
-a9f096235cfc glyphRegion.isEmpty() -> false: an empty region or an empty part has no rows, so nothing is painted by the rest too
-e0bd0fe48e25 getRow(RowShape), getRow(RowAlpha) -> getRow(RowAlpha), getRow(RowShape): both working rows are only changed for each other
-22dccf4e7f7e getRow(RowShape), getRow(RowAlpha) -> getRow(RowAlpha), getRow(RowShape): both working rows are only changed for each other
-2e372b6d1583 partRegion.isEmpty() -> false: an empty region or an empty part has no rows, so nothing is painted by the rest too
-052344155dbd continue -> (nothing): an empty region or an empty part has no rows, so nothing is painted by the rest too
-732656213f84 getRow(RowShape), getRow(RowAlpha) -> getRow(RowAlpha), getRow(RowShape): both working rows are only changed for each other
-4d98fc9ba51b getRow(RowShape2), getRow(RowAlpha2) -> getRow(RowAlpha2), getRow(RowShape2): both working rows are only changed for each other
-5a252367860e fill.shape, stroke.shape -> stroke.shape, fill.shape: the operation does not depend on the order of the operands
-8ec277ffe175 layers[0].weight, rows[0] -> rows[0], layers[0].weight: the operation does not depend on the order of the operands
-3717f99526c9 layers[0].weight, rows[0] -> rows[0], layers[0].weight: the operation does not depend on the order of the operands
-56af201e2203 layers[1].weight, rows[1] -> rows[1], layers[1].weight: the operation does not depend on the order of the operands
-0b8620ae5681 isZero && !(buffers.painted & PDFRasterComponents::getMask(i)) -> false: zero painted over zero is zero; only the speed
-193c6d5d7d52 & -> |: zero painted over zero is zero; only the speed
-0ed12c1567a0 continue -> (nothing): zero painted over zero is zero; only the speed
-8139e42ea59a layerCount == 1 && (isZero || layers[0].constants) -> false: the kernel for a constant gives the same as the one for a row; only the speed
-d1833ca3de3e 1 -> 0: the kernel for a constant gives the same as the one for a row; only the speed
-7bc0aa616038 isZero -> false: the kernel for a constant gives the same as the one for a row; only the speed
-f171d662451f || -> &&: the kernel for a constant gives the same as the one for a row; only the speed
-3ede933bee34 layers[0].constants -> false: the kernel for a constant gives the same as the one for a row; only the speed
-eb857ae9f03a + -> -: the other working row is free there
-b51181135c25 buffers.backdropAlpha + offset, buffers.alpha + offset -> buffers.alpha + offset: the operation does not depend on the order of the operands
-57a25f934891 3 -> 2: there are spaces with 1, 3 and 4 components only
-bd70e3ad142c + -> -: the other working row is free there
+7b77ae9cdc39 visibleRect.isEmpty() -> false: an empty region or an empty part has no rows, so nothing is painted by the rest too
+8b8d10fac1dc return region -> (nothing): an empty region or an empty part has no rows, so nothing is painted by the rest too
+ae121b2aa304 !m_drawList.isValid() -> false: a list that is not valid has no tile
+4376770605d7 1 -> 2: every number under 0 is no plane
+89f0d3d54bce visibleArea.width() < m_tileRect.width() -> true: only the speed, the result is the same
+127d8cb94c52 < -> <=: only the speed, the result is the same
+ae4a0671428a < -> <=: one row more is written behind the used ones, it is written again before it is read
+dadafeae8b2c < -> <=: an index out of a std::array for one place more, a check of the debug build
+81a57bea2155 < -> <=: an index out of a std::array for one place more, a check of the debug build
+47624622c571 >= -> >: the group 0 is the page, it is never an element
+a46b8141b6f1 0 -> 1: the group 0 is the page, it is never an element
+bc6f82a0ab55 !element.bounds.contains(visibleArea) -> false: a coverage full in the whole region is not possible for an element that does not contain it; only the speed
+107b14774601 < -> <=: an index out of a std::array for one place more, a check of the debug build
+0bdaffdb381c < -> <=: one row more is written behind the used ones, it is written again before it is read
+6179551b6a16 parent.backdropAlpha + offset, parent.alpha + offset -> parent.alpha + offset, p: the operation does not depend on the order of the operands
+1725ab9ed9cd < -> <=: one row more is written behind the used ones, it is written again before it is read
+37ad6f8a0ab1 color != backdropColor + offset -> true: the row is copied to itself
+6f7108255e0d + -> -: the row is copied to itself
+23f5f1289e17 buffers.region.isEmpty() -> false: an empty region or an empty part has no rows, so nothing is painted by the rest too
+b6e0a9407832 return -> (nothing): an empty region or an empty part has no rows, so nothing is painted by the rest too
+18334057566b < -> <=: an index out of a std::array for one place more, a check of the debug build
+edebdf7c0aa7 < -> <=: an index out of a std::array for one place more, a check of the debug build
+83405484e567 layer.planes = { } -> (nothing): the parent has none of the components that stay there
+0e9409310530 < -> <=: an index out of a std::array for one place more, a check of the debug build
+7f7f6498a995 < -> <=: an index out of a std::array for one place more, a check of the debug build
+06f6a128da5b buffers.alpha + offset, weight -> weight, buffers.alpha + offset: the operation does not depend on the order of the operands
+99b620a58924 buffers.shape + offset, element.isAlphaShape ? weight : clip -> element.isAlphaS: the operation does not depend on the order of the operands
+744ef72c9701 < -> <=: one of two planes that were never used
+499646d29f2c isClip -> false: a clip is zero out of its bounds; only the speed
+00ec6b7cd254 it->fill == PDFRasterFill::Partial -> false: only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
+add704684384 0 -> 1: only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
+38f41b017860 y < region.rows -> false: only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
+489e91b88993 < -> <=: only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
+5c5fdaef3118 < -> >=: only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
+6b3447692863 * -> /: only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
+37ebfaa9ad48 std::fill(row + region.area.width(), row + region.count, 0.0f) -> (nothing): only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
+10f239ad47cf 0.0f -> 1.0f: only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
+623e435c5c7d !isClip -> true: an object under an empty clip is left out already
+9a307d432e59 element.clips[i] != 0 -> true: the clip 0 is full; only the speed
+c57fdbe2662c < -> <=: an index out of a std::array for one place more, a check of the debug build
+49ce2b95e54f region.isEmpty() -> false: an empty region or an empty part has no rows, so nothing is painted by the rest too
+b092b36158eb source.paint->alpha == 1.0f && !factors && !masks.mask && !source.opacity -> fal: a multiplication by 1; only the speed
+18e67af3ed6a 1.0f -> 1.1f: a multiplication by 1; only the speed
+d196f980f1b2 return coverage -> (nothing): a multiplication by 1; only the speed
+4f5497b277b9 coverage, source.shape + offset -> source.shape + offset, coverage: the operation does not depend on the order of the operands
+4c47977ed8af source, clip + offset -> clip + offset, source: the operation does not depend on the order of the operands
+fbc9e581d221 glyphRegion.isEmpty() -> false: an empty region or an empty part has no rows, so nothing is painted by the rest too
+7317050abddd getRow(RowShape), getRow(RowAlpha) -> getRow(RowAlpha), getRow(RowShape): both working rows are only changed for each other
+97d6c683fb71 getRow(RowShape), getRow(RowAlpha) -> getRow(RowAlpha), getRow(RowShape): both working rows are only changed for each other
+7259127239f0 partRegion.isEmpty() -> false: an empty region or an empty part has no rows, so nothing is painted by the rest too
+957bc156860f continue -> (nothing): an empty region or an empty part has no rows, so nothing is painted by the rest too
+4f1f7b5dcd40 getRow(RowShape), getRow(RowAlpha) -> getRow(RowAlpha), getRow(RowShape): both working rows are only changed for each other
+e9831c5f1d83 getRow(RowShape2), getRow(RowAlpha2) -> getRow(RowAlpha2), getRow(RowShape2): both working rows are only changed for each other
+f6597ee7b2b1 fill.shape, stroke.shape -> stroke.shape, fill.shape: the operation does not depend on the order of the operands
+155eea4d3f87 layers[0].weight, rows[0] -> rows[0], layers[0].weight: the operation does not depend on the order of the operands
+3ca713362f68 layers[0].weight, rows[0] -> rows[0], layers[0].weight: the operation does not depend on the order of the operands
+663baa464fee layers[1].weight, rows[1] -> rows[1], layers[1].weight: the operation does not depend on the order of the operands
+05ed75a8f3bf isZero && !(buffers.painted & PDFRasterComponents::getMask(i)) -> false: zero painted over zero is zero; only the speed
+c2cce12b08d2 & -> |: zero painted over zero is zero; only the speed
+7ca0d352af09 continue -> (nothing): zero painted over zero is zero; only the speed
+f88a33904237 layerCount == 1 && (isZero || layers[0].constants) -> false: the kernel for a constant gives the same as the one for a row; only the speed
+b8633c45dd10 1 -> 0: the kernel for a constant gives the same as the one for a row; only the speed
+a1a9de61523c isZero -> false: the kernel for a constant gives the same as the one for a row; only the speed
+34beb564a7e8 || -> &&: the kernel for a constant gives the same as the one for a row; only the speed
+6429efbb4c98 layers[0].constants -> false: the kernel for a constant gives the same as the one for a row; only the speed
+56af559e7135 + -> -: the other working row is free there
+e39ee5cda632 buffers.backdropAlpha + offset, buffers.alpha + offset -> buffers.alpha + offset: the operation does not depend on the order of the operands
+2f8b586d3c03 3 -> 2: there are spaces with 1, 3 and 4 components only
+d0ca936f3db3 + -> -: the other working row is free there
 
 # pdftilerenderer.h
-d2bdc41db0a6 0 -> 1: written before it is read in all cases
-0c732257025e 0 -> 1: written before it is read in all cases
-c02b9a7c1690 0 -> 1: written before it is read in all cases
-58fcd7ef6b79 rows <= 0 -> false: a region has rows, or its rows are 0 and all loops end at once
-7d51ec1b30dd <= -> <: a region has rows, or its rows are 0 and all loops end at once
-3e01fdf932e3 - -> (nothing): every number under 0 is no plane, and the index is written for each tile
-fe442be3fa80 1 -> 2: every number under 0 is no plane, and the index is written for each tile
-4c58c7e369b8 1 -> 0: every number under 0 is no plane, and the index is written for each tile
-dbd3a5e9c32e 3 -> 2: the working rows of the backdrop and of the source are not used together
-24caa62e0f21 3 -> 4: the working rows of the backdrop and of the source are not used together
-f31074cc863e 3 -> 2: the third row of the source is never written
-6a8c1485eb96 3 -> 4: the third row of the source is never written
-6752a5cbea73 6 -> 7: only more memory
-6affc11c157b 0 -> 1: written before it is read in all cases
-030dabce42ce 0 -> 1: written before it is read in all cases
-c981b1872696 0 -> 1: written before it is read in all cases
+0840b907fa37 0 -> 1: written before it is read in all cases
+1c5982dc3444 0 -> 1: written before it is read in all cases
+395891562811 0 -> 1: written before it is read in all cases
+93d96470236a rows <= 0 -> false: a region has rows, or its rows are 0 and all loops end at once
+5f83034265cb <= -> <: a region has rows, or its rows are 0 and all loops end at once
+c65b7d00ea82 - -> (nothing): every number under 0 is no plane, and the index is written for each tile
+f59f49c25ba2 1 -> 2: every number under 0 is no plane, and the index is written for each tile
+287a1e77767e 1 -> 0: every number under 0 is no plane, and the index is written for each tile
+4195cd1651d6 3 -> 2: the working rows of the backdrop and of the source are not used together
+635c96f936fc 3 -> 4: the working rows of the backdrop and of the source are not used together
+bc13b95a6b64 3 -> 2: the third row of the source is never written
+6c9b34227c12 3 -> 4: the third row of the source is never written
+86738fdaf9d3 6 -> 7: only more memory
+d6d934632f02 0 -> 1: written before it is read in all cases
+ec95384fcd10 0 -> 1: written before it is read in all cases
+038c2a2ce3e2 0 -> 1: written before it is read in all cases
 
 # pdfrasterscene.h
-37fe1f9e329b 1.0 -> 1.1: written before it is read in all cases
-f0b49fdcd501 1.0 -> 0.9: written before it is read in all cases
-4d81423eab32 10.0 -> 9.0: written before it is read in all cases
-7534657b4646 10.0 -> 11.0: written before it is read in all cases
-a0381832c389 false -> true: written before it is read in all cases
-b4ef8aa38c99 - -> (nothing): written before it is read in all cases
-56b74de09653 1 -> 0: written before it is read in all cases
-ab82b9f390f8 1 -> 2: written before it is read in all cases
-7e621d7f487b true -> false: written before it is read in all cases
-ae9338ff0467 - -> (nothing): written before it is read in all cases
-584de6caf390 1 -> 2: written before it is read in all cases
-2241a8cbe9f5 1 -> 0: written before it is read in all cases
-6de0587e31f1 1 -> 2: written before it is read in all cases
-5687fde0f202 - -> (nothing): written before it is read in all cases
-dc8150f208ea 1 -> 2: written before it is read in all cases
-3ba0fcc7ab35 1 -> 0: written before it is read in all cases
-b6ab89beb63f - -> (nothing): written before it is read in all cases
-0763974e9fcb 1 -> 0: written before it is read in all cases
-9b8544279dd6 1 -> 2: written before it is read in all cases
-181bf682ce87 0.0 -> 1.0: written before it is read in all cases
-8ee1d8e2ec4a 0.0 -> 1.0: written before it is read in all cases
-edec9a9b141f false -> true: written before it is read in all cases
+3d8b4d05ac7a 1.0 -> 1.1: written before it is read in all cases
+736d7f6fe3d5 1.0 -> 0.9: written before it is read in all cases
+6d1c1655c6ab 10.0 -> 9.0: written before it is read in all cases
+47b3833ca511 10.0 -> 11.0: written before it is read in all cases
+a7cd779365d0 false -> true: written before it is read in all cases
+12ecd3c1ea82 - -> (nothing): written before it is read in all cases
+08fc26ac2b43 1 -> 0: written before it is read in all cases
+acb3483c39d4 1 -> 2: written before it is read in all cases
+dc9cdab87924 true -> false: written before it is read in all cases
+36e6dbcebe1d - -> (nothing): written before it is read in all cases
+0094a6d5a108 1 -> 2: written before it is read in all cases
+af596858b88f 1 -> 0: written before it is read in all cases
+76a4fe970d16 1 -> 2: written before it is read in all cases
+d75fa8f4fcc8 - -> (nothing): written before it is read in all cases
+25102c1aa267 1 -> 2: written before it is read in all cases
+b486f6e4b551 1 -> 0: written before it is read in all cases
+01903bfc5c3b - -> (nothing): written before it is read in all cases
+a675d07bd041 1 -> 0: written before it is read in all cases
+e34873c54dcb 1 -> 2: written before it is read in all cases
+84b0968d6412 0.0 -> 1.0: written before it is read in all cases
+27bb21adbc85 0.0 -> 1.0: written before it is read in all cases
+9df01fc7b04f false -> true: written before it is read in all cases
 
 # pdfrasterscenerecorder.cpp
-52ff1094c60a | -> &: the state of the run is compared then; only the speed
-ea7bf5c3ead5 | -> &: the state of the run is compared then; only the speed
-8ddf1e30061e | -> &: the state of the run is compared then; only the speed
-3f53d56f35a8 | -> &: the state of the run is compared then; only the speed
-1299bb3e7d8b | -> &: the state of the run is compared then; only the speed
-456fe6390456 | -> &: the state of the run is compared then; only the speed
-6a5e49c5142e | -> &: the state of the run is compared then; only the speed
-1806f36c6b35 | -> &: the state of the run is compared then; only the speed
-daf5aa6ba83e append(key, color.size()) -> (nothing): the length of the key differs then too
-d70c7e59df3d append(key, reference.generation) -> (nothing): a document has one generation of an object
-57b8b8871522 append(key, state.getLineDashPattern().getDashArray().size()) -> (nothing): the length of the key differs then too
-c3991be3126a + -> -: a sum or a difference with an infinite number is not finite
-01278812eded + -> -: a sum or a difference with an infinite number is not finite
-25d52f648823 + -> -: a sum or a difference with an infinite number is not finite
-6e299cc77529 + -> -: a sum or a difference with an infinite number is not finite
-2e13cbf1952a + -> -: a sum or a difference with an infinite number is not finite
-9d3d701fe11f + -> -: a sum or a difference with an infinite number is not finite
-ded058070dd9 + -> -: a sum or a difference with an infinite number is not finite
-edc49437f03e + -> -: a sum or a difference with an infinite number is not finite
-55a50207f688 isFinite(matrix) -> true: the check of the box refuses such a matrix too
-431ff5fad0b4 > -> >=: 0 is limited to 0 both ways
-13d0c1615750 renderingIntent == RenderingIntent::Auto -> false: no operator sets it
-ac2add0384b8 result[i], MAXIMUM_COLOR_COMPONENT -> MAXIMUM_COLOR_COMPONENT, result[i]: the result of qBound is the same
-79da64adba2a left.fill, right.fill -> right.fill, left.fill: the operation does not depend on the order of the operands
-5fe32e89da62 left.strokePaint, right.strokePaint -> right.strokePaint, left.strokePaint: the operation does not depend on the order of the operands
-e7c357cfccde left.stroke, right.stroke -> right.stroke, left.stroke: the operation does not depend on the order of the operands
-801a910bc528 left.type == right.type -> true: the types are compared before
-2e590685f4c6 bool(left.path) == bool(right.path) -> true: the types are compared before
-57660cf0c329 append(&key, node.type) -> (nothing): the hash only divides the entries, they are compared then
-4286e60b9778 append(&key, node.parent) -> (nothing): the hash only divides the entries, they are compared then
-9e438241ab29 node.path -> false: the hash only divides the entries, they are compared then
-0ed657bc053c hash = qHashMulti(hash, int(node.path->fillRule), node.path->elements.size()) ->: the hash only divides the entries, they are compared then
-5485c67cc48b hash, int(node.path->fillRule) -> int(node.path->fillRule), hash: the hash only divides the entries, they are compared then
-3e684407e6ed int(node.path->fillRule), node.path->elements.size() -> node.path->elements.size: the hash only divides the entries, they are compared then
-022f951a1cab hash = qHashMulti(hash, point.x(), point.y()) -> (nothing): the hash only divides the entries, they are compared then
-c54aa86aac7d hash, point.x() -> point.x(), hash: the hash only divides the entries, they are compared then
-8d77bbcd787a point.x(), point.y() -> point.y(), point.x(): the hash only divides the entries, they are compared then
-c3accfa32733 x -> y: the hash only divides the entries, they are compared then
-9bf1d72b3608 y -> x: the hash only divides the entries, they are compared then
-ad1bdc09cc32 hash = qHashMulti(hash, glyph.outline.get(), glyph.matrix) -> (nothing): the hash only divides the entries, they are compared then
-1e07c9bd797b glyph.outline.get(), glyph.matrix -> glyph.matrix, glyph.outline.get(): the hash only divides the entries, they are compared then
-cc0c1dc771f5 leftData.getStride() == rightData.getStride() -> true: the sizes and the data are compared
-4196b52674a6 leftData.getMaskingType() == rightData.getMaskingType() -> true: only stencil masks are compared
-b611b6665035 leftData.getData() == rightData.getData() -> true: other data have another hash
-7f9f04ff528e 0 -> 1: the page is not used by an item
-c63bec474258 front -> back: there is one level
-d163c20efd88 isStopped() -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-a91d363091bf return false -> (nothing): nothing is added to the scene after the stop, or to a level that is left out; only the speed
-9050b476cbf3 false -> true: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-2db8af281aa9 return false -> (nothing): nothing is added to the scene after the stop, or to a level that is left out; only the speed
-3231739ff07a m_isGlyphRunValid = false -> (nothing): the run is ended by another change of the state too
-4a8b709823b2 level.isDiscarded = !m_levels.empty() && m_levels.back().isDiscarded -> (nothing: the level under a left out one is too deep too
-42d50e6b3340 back -> front: the level under a left out one is too deep too
-129abe1e2eaa !level.isDiscarded -> true: the error is reported once
-4c792fdfeaa8 front -> back: all clips are compared with it, any of them can be the first
-72bc7bff487b m_levels.back().type == Level::Type::Text -> true: only a text can be ended
-fe7b7ed9eed9 m_isGlyphRunValid = false -> (nothing): the run is ended by another change of the state too
-7e329354730f false -> true: the run is ended by another change of the state too
-718b686bb4b0 >= -> >: the group 0 is the page, it is never an item
-6319e866528a 0 -> 1: the group 0 is the page, it is never an item
-80a3fea1a36f isStopped() -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-9d9928edc0bc || -> &&: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-746c939b28f9 m_levels.back().isDiscarded -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-291872a99d96 back -> front: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-be2933964d2a pattern && source -> true: a pattern space has a pattern always, and scn sets its source
-fd2b32b4d647 pattern -> true: a pattern space has a pattern always, and scn sets its source
-ac2b5fe1961b && -> ||: a pattern space has a pattern always, and scn sets its source
-898e9963e25e source -> true: a pattern space has a pattern always, and scn sets its source
-0b90564ec5d5 std::isfinite(state.getMitterLimit()) -> true: QPainterPath and the parser refuse such numbers, a guard that is not reached
-9557b0a5ac60 + -> -: a sum or a difference with an infinite number is not finite
-44e177ac9cc8 std::isfinite(getGraphicState()->getLineWidth()) -> true: QPainterPath and the parser refuse such numbers, a guard that is not reached
-a759256518f2 return nullptr -> (nothing): nothing is added to the scene after the stop, or to a level that is left out; only the speed
-11826f2e5173 elements.reserve(size_t(elementCount)) -> (nothing): both working rows are only changed for each other
-6db350883d31 points.reserve(size_t(elementCount)) -> (nothing): both working rows are only changed for each other
-1841e66bf510 0 -> 1: a path begins with a move
-cef6b3a4ff25 0 -> 1: a path begins with a move
-624e701341f9 0.0 -> 1.0: written before it is read in all cases
-db905778aed3 0.0 -> 1.0: written before it is read in all cases
-bde88639be19 0.0 -> 1.0: written before it is read in all cases
-c970a9f55b2c 0.0 -> 1.0: written before it is read in all cases
-12d08809b70d sum += 0.0 * point.x() + 0.0 * point.y() -> (nothing): QPainterPath and the parser refuse such numbers, a guard that is not reached
-40cd23778bc4 += -> -=: QPainterPath and the parser refuse such numbers, a guard that is not reached
-3512e9598481 x -> y: QPainterPath and the parser refuse such numbers, a guard that is not reached
-9527b88db090 + -> -: QPainterPath and the parser refuse such numbers, a guard that is not reached
-405d76b07406 y -> x: QPainterPath and the parser refuse such numbers, a guard that is not reached
-1a1ddd2911b3 sum == 0.0 -> true: QPainterPath and the parser refuse such numbers, a guard that is not reached
-4945bb06882c && -> ||: QPainterPath and the parser refuse such numbers, a guard that is not reached
-5c8946af7980 std::isfinite(geometry->bounds.width()) -> true: QPainterPath and the parser refuse such numbers, a guard that is not reached
-100cbfeb31fd width -> height: QPainterPath and the parser refuse such numbers, a guard that is not reached
-ea75f3b20e4a && -> ||: QPainterPath and the parser refuse such numbers, a guard that is not reached
-0edc6eaaa8b9 std::isfinite(geometry->bounds.height()) -> true: QPainterPath and the parser refuse such numbers, a guard that is not reached
-71e01a5c7b76 height -> width: QPainterPath and the parser refuse such numbers, a guard that is not reached
-ea431e2bfcec isFinite && !geometry->isEmpty() -> true: an empty path is not painted, an empty outline neither
-7e5d34ac6e63 isFinite -> true: an empty path is not painted, an empty outline neither
-e1020285dafa && -> ||: an empty path is not painted, an empty outline neither
-8a527bd1e1f8 !geometry->isEmpty() -> true: an empty path is not painted, an empty outline neither
-195712404dab return -> (nothing): nothing is added to the scene after the stop, or to a level that is left out; only the speed
-545a0d2d7ebd isStopped() || m_levels.back().isDiscarded -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-69ca4ca7ea99 isStopped() -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-e6506f73fee2 || -> &&: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-3343be26416a m_levels.back().isDiscarded -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-2c9b0a5abfa4 back -> front: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-6a13b0897fbc return true -> (nothing): nothing is added to the scene after the stop, or to a level that is left out; only the speed
-fb956584cce2 true -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-30dde6a50016 m_levels.back().type == Level::Type::Text -> true: the glyphs are used only by the end of a text
-cbe6a945dc9a !PDFRasterSceneRecorderHelper::isFinite(matrix) -> false: the check of the box refuses such a matrix too
-4c69613da40f true -> false: the outline goes to the painting of a path, which refuses it too
-fc0fe4882d6d (fill || stroke) -> true: nothing is painted without a fill and a stroke
-b6e1b4f86693 isPainted -> true: an item without a paint differs from every item of the scene
-22dba721d103 back -> front: the next glyph is compared then; only the speed
-d42a98005296 back -> front: the next glyph is compared then; only the speed
-2ba8e56807e4 true -> false: QPainterPath and the parser refuse such numbers, a guard that is not reached
-15eca0eafd8e reference.isValid() -> true: an image without a reference is never in the table
-44e9a0404ca0 !reference.isValid() -> true: more objects are only not shared
-a7ad7bd4827b isInlineStencilMask -> false: the hash only divides the entries, they are compared then
-8945b2ba0355 isInlineStencilMask -> true: the hash only divides the entries, they are compared then
-9986d20263a1 0 -> 1: the hash only divides the entries, they are compared then
-8e2fc0cb45b0 isInlineStencilMask -> true: an image, which is no stencil mask, is not in the table
-8acc515a056a true -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-f357d3a86f0b imageData.getMaskingType() == PDFImageData::MaskingType::SoftMask -> true: only an image with a soft mask has its data
-f524a2c59a07 isInlineStencilMask -> true: only stencil masks are searched there
-e6975ad7ef98 reference.isValid() -> true: an image without a reference is never searched there
-33dab87fba2e 0.0 -> 1.0: the box is only for the range of the numbers
-acefee806567 0.0 -> 1.0: the box is only for the range of the numbers
-d72e1e476023 0.0, 1.0 -> 1.0, 0.0: the box is only for the range of the numbers
-6f65924bd5c6 1.0 -> 0.9: the box is only for the range of the numbers
-5a69f7991883 1.0 -> 1.1: the box is only for the range of the numbers
-c189104144f0 1.0 -> 0.9: the box is only for the range of the numbers
-2b059f0a3dc8 1.0 -> 1.1: the box is only for the range of the numbers
-9d8da1b8bb58 < -> <=: the clip 0 is the root
-58a78c658746 0 -> 1: the clip 0 is the root
-032a934ae016 clip.parent == node.parent -> true: the parent is a part of the hash, and the nodes with the same hash are the same
-0c416bef6e4c clip.parent == node.parent && PDFRasterSceneRecorderHelper::isEqual(clip, node) : the parent is a part of the hash, and the nodes with the same hash are the same
-921a7038fa09 && -> ||: the parent is a part of the hash, and the nodes with the same hash are the same
-7f4362e713b3 PDFRasterSceneRecorderHelper::isEqual(clip, node) -> true: the parent is a part of the hash, and the nodes with the same hash are the same
-930e8b6caa4c clip, node -> node, clip: the parent is a part of the hash, and the nodes with the same hash are the same
-4ede6f610c4c clip == 0 || parent == 0 -> false: the general way gives the same clips; only the speed
-ad970743283c clip == 0 -> false: the general way gives the same clips; only the speed
-3160589e1171 0 -> 1: the general way gives the same clips; only the speed
-de886a28b3b5 || -> &&: the general way gives the same clips; only the speed
-dc8389b458a0 parent == 0 -> false: the general way gives the same clips; only the speed
-2dd976180d3b return clip == 0 ? parent : clip -> (nothing): the general way gives the same clips; only the speed
-a5d740fd3d0c clip == 0 -> true: the general way gives the same clips; only the speed
-eacf859cdbe5 - -> (nothing): only 0 means a used clip
-4614f271b5fd 1 -> 2: only 0 means a used clip
-30e6e084c156 0 -> 1: the parent of the clip 1 is the root
-376d0c5d2579 !node.path || !PDFRasterSceneRecorderHelper::isValid(node.path->bounds, node.mat: the processor checks the path before
-4a856046e848 !PDFRasterSceneRecorderHelper::isValid(node.path->bounds, node.matrix) -> false: the processor checks the path before
-8e0b1aa30b8c performClipEverything() -> (nothing): the processor checks the path before
-c0f9c5b50482 return -> (nothing): the processor checks the path before
-101f06d31fcb uint64_t(flags) & ~PDFRasterSceneRecorderHelper::GLYPH_RUN_FLAGS -> true: the state of the run is compared then; only the speed
-647e32779f11 uint64_t(flags) & ~PDFRasterSceneRecorderHelper::GLYPH_RUN_FLAGS -> !(uint64_t(f: the state of the run is compared then; only the speed
-e30e79ca15ae & -> |: the state of the run is compared then; only the speed
-6c2bf8bee02d order == ProcessOrder::AfterOperation -> !(order == ProcessOrder::AfterOperation: nothing changes between both calls
-ceaa9bb25a2c == -> !=: nothing changes between both calls
-8c78fc2377a5 order != ProcessOrder::BeforeOperation -> !(order != ProcessOrder::BeforeOperati: nothing changes between both calls
-6777153bf99c != -> ==: nothing changes between both calls
-74df99a6b66c level.group.kind = PDFRasterGroup::Kind::Form -> (nothing): written before it is read in all cases
-065c33eff0e6 order != ProcessOrder::AfterOperation -> !(order != ProcessOrder::AfterOperation: nothing changes between both calls
-f0c165d72677 != -> ==: nothing changes between both calls
-5dec7b46060e closeTextLevels() -> (nothing): an operator BT inside of a text object is refused before
-c6ac3ca582f5 order != ProcessOrder::AfterOperation -> false: nothing changes between both calls
-bf546d1c5059 != -> ==: nothing changes between both calls
-f342da66ff40 level.type == Level::Type::Text -> false: an ET without its BT is refused before
-e2a0621b9ceb level.group.kind != PDFRasterGroup::Kind::Form -> false: an ET without its BT is refused before
-49cd57aaa2d2 it->type != Level::Type::Text -> false: an ET without its BT is refused before
-c54d932759c2 return -> (nothing): an ET without its BT is refused before
-1fbffb033c65 level.group.kind = PDFRasterGroup::Kind::Form -> (nothing): written before it is read in all cases
-47532ef50dd9 closeTextLevels() -> (nothing): the end of the glyph procedure has closed them
-2826ae517df7 m_isGlyphRunValid = false -> (nothing): the run is ended by another change of the state too
-16b5d927e3c7 false -> true: the run is ended by another change of the state too
-2fe5b3991802 front -> back: there is one item
-59928bebb163 isStopped() || m_levels.back().isDiscarded -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-94c4a9a6805e isStopped() -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-e286e0e4667a || -> &&: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-0190cd126863 m_levels.back().isDiscarded -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-92914bb9da67 back -> front: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-2ab624f2b3f4 return -1 -> (nothing): nothing is added to the scene after the stop, or to a level that is left out; only the speed
-caee601c98a5 - -> (nothing): nothing is added to the scene after the stop, or to a level that is left out; only the speed
-a4210f2a606d 1 -> 0: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-9361e022f14b 1 -> 2: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-150d0309fa5c item.font = state.getTextFont() -> (nothing): holds the objects, whose addresses are in the key
-b5a5bf176e9f item.colorSpaces = { state.getFillColorSpacePointer(), state.getStrokeColorSpace: holds the objects, whose addresses are in the key
-ac73600ae818 0 -> 1: a mask without a group is searched again; only the speed
-46c250c0b534 item.isColorInherited -> true: more objects are only not shared
-016a127c45ac !isKeyFound -> true: the same entry twice in the table
-0d05a974502e item.isColorInherited -> true: more objects are only not shared
-0c3997adf597 type == RenderErrorType::Error -> true: more objects are only not shared
-7ef82b783bd2 !incompleteItem -> true: more objects are only not shared
-0fa7d59bc02a incompleteItem -> true: more objects are only not shared
-d1fff1b191ae m_isGlyphRunValid = false -> (nothing): the run is ended by another change of the state too
-4316eb33ee11 1 -> 2: every number under 0 means none
-ac2f2446d0a2 closeTextLevels() -> (nothing): the end of the form has closed them
-c998c954ba7f 1 -> 2: every number under 0 means none
-d46b2f7ff482 < -> <=: the group 0 is the page, it is never a cell
-d0ba0e894e42 0 -> 1: the group 0 is the page, it is never a cell
-0fcf84b38fb7 1 -> 2: every number under 0 means none
-20837e16c318 isUncolored && isNoneColorSpace(uncoloredColorSpace.data()) -> false: a cell in the color /None is empty
-f90e4e4fc44e return -1 -> (nothing): a cell in the color /None is empty
-22c3cf47dfb9 1 -> 2: a cell in the color /None is empty
-59ed82e95f94 isUncolored -> true: more objects are only not shared
-e08c22bfaaa7 pattern->getResources().isNull() -> true: more objects are only not shared
-c42bd9988e77 m_isGlyphRunValid = false -> (nothing): the run is ended by another change of the state too
-c553ecb84b7e false -> true: the run is ended by another change of the state too
-08a24588652e m_levels.back().isDiscarded -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-4aa1c1b0df21 back -> front: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-810eb8ca24aa return -1 -> (nothing): an empty cell gives the same
-6643e16fff3d 1 -> 2: an empty cell gives the same
-9f322e3369af closeTextLevels() -> (nothing): the end of the text object has closed them
-8d67850f14dc item.font = source.initialState.getTextFont() -> (nothing): holds the objects, whose addresses are in the key
-899a462198e6 item.colorSpaces = { colorSpacePointer } -> (nothing): holds the objects, whose addresses are in the key
-d7c39de9c05d m_levels.pop_back() -> (nothing): the guard removes the level
-f4c4ce5a3b8e 1 -> 2: every number under 0 means none
-69a036573447 1 -> 2: every number under 0 means none
+81bc9d834cbf | -> &: the state of the run is compared then; only the speed
+9ede2df641c8 | -> &: the state of the run is compared then; only the speed
+1b7574aaf0e2 | -> &: the state of the run is compared then; only the speed
+823477acd477 | -> &: the state of the run is compared then; only the speed
+64129be3a84b | -> &: the state of the run is compared then; only the speed
+670fe53c87a3 | -> &: the state of the run is compared then; only the speed
+353dc3da2d26 | -> &: the state of the run is compared then; only the speed
+d9e7450ca628 | -> &: the state of the run is compared then; only the speed
+ea91efbfca0a append(key, color.size()) -> (nothing): the length of the key differs then too
+be9dc82ea09d append(key, reference.generation) -> (nothing): a document has one generation of an object
+92fafe75dd8d append(key, state.getLineDashPattern().getDashArray().size()) -> (nothing): the length of the key differs then too
+4b2c925f6f80 + -> -: a sum or a difference with an infinite number is not finite
+5c9dc914e2fc + -> -: a sum or a difference with an infinite number is not finite
+0270a4b145a9 + -> -: a sum or a difference with an infinite number is not finite
+4d41225801c5 + -> -: a sum or a difference with an infinite number is not finite
+53a90bfafe72 + -> -: a sum or a difference with an infinite number is not finite
+4022a714f6dd + -> -: a sum or a difference with an infinite number is not finite
+1f0bcd05f288 + -> -: a sum or a difference with an infinite number is not finite
+8c9a07752839 + -> -: a sum or a difference with an infinite number is not finite
+83f79d8e1faf isFinite(matrix) -> true: the check of the box refuses such a matrix too
+22aafadef442 > -> >=: 0 is limited to 0 both ways
+e403b97820d6 renderingIntent == RenderingIntent::Auto -> false: no operator sets it
+6de06ffb046c result[i], MAXIMUM_COLOR_COMPONENT -> MAXIMUM_COLOR_COMPONENT, result[i]: the result of qBound is the same
+3010e0620b2f left.fill, right.fill -> right.fill, left.fill: the operation does not depend on the order of the operands
+d043145de8b7 left.strokePaint, right.strokePaint -> right.strokePaint, left.strokePaint: the operation does not depend on the order of the operands
+c6b5b500ccc7 left.stroke, right.stroke -> right.stroke, left.stroke: the operation does not depend on the order of the operands
+4458c5e961d7 left.type == right.type -> true: the types are compared before
+8ca6d81875dc bool(left.path) == bool(right.path) -> true: the types are compared before
+4ed6022ad197 append(&key, node.type) -> (nothing): the hash only divides the entries, they are compared then
+26c8c4cf685c append(&key, node.parent) -> (nothing): the hash only divides the entries, they are compared then
+ae660b1c164e node.path -> false: the hash only divides the entries, they are compared then
+ba8106aa5e3b hash = qHashMulti(hash, int(node.path->fillRule), node.path->elements.size()) ->: the hash only divides the entries, they are compared then
+5c75598359d4 hash, int(node.path->fillRule) -> int(node.path->fillRule), hash: the hash only divides the entries, they are compared then
+ea2e8bd5cd43 int(node.path->fillRule), node.path->elements.size() -> node.path->elements.size: the hash only divides the entries, they are compared then
+1b752a7a3976 hash = qHashMulti(hash, point.x(), point.y()) -> (nothing): the hash only divides the entries, they are compared then
+c763482f0850 hash, point.x() -> point.x(), hash: the hash only divides the entries, they are compared then
+ab45dedb3ac0 point.x(), point.y() -> point.y(), point.x(): the hash only divides the entries, they are compared then
+962ad42aa0fc x -> y: the hash only divides the entries, they are compared then
+8e19afc2a3cf y -> x: the hash only divides the entries, they are compared then
+29ebf805f526 hash = qHashMulti(hash, glyph.outline.get(), glyph.matrix) -> (nothing): the hash only divides the entries, they are compared then
+42a6ceb4b088 glyph.outline.get(), glyph.matrix -> glyph.matrix, glyph.outline.get(): the hash only divides the entries, they are compared then
+16f053fde550 leftData.getStride() == rightData.getStride() -> true: the sizes and the data are compared
+af40fd5f0ba5 leftData.getMaskingType() == rightData.getMaskingType() -> true: only stencil masks are compared
+f0b1aa8774ce leftData.getData() == rightData.getData() -> true: other data have another hash
+1bf8e8b51c92 0 -> 1: the page is not used by an item
+9053133c090d front -> back: there is one level
+3eb30d65626e isStopped() -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+c4c9895dbd29 return false -> (nothing): nothing is added to the scene after the stop, or to a level that is left out; only the speed
+59fc9ed795bd false -> true: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+e167fb2b834d return false -> (nothing): nothing is added to the scene after the stop, or to a level that is left out; only the speed
+52c2cdebc677 m_isGlyphRunValid = false -> (nothing): the run is ended by another change of the state too
+3b0880a43931 level.isDiscarded = !m_levels.empty() && m_levels.back().isDiscarded -> (nothing: the level under a left out one is too deep too
+34ddb66f8227 back -> front: the level under a left out one is too deep too
+cbbd415c42ce !level.isDiscarded -> true: the error is reported once
+ba945bad3da9 front -> back: all clips are compared with it, any of them can be the first
+d881cc5f23fb m_levels.back().type == Level::Type::Text -> true: only a text can be ended
+43be3e26bef4 m_isGlyphRunValid = false -> (nothing): the run is ended by another change of the state too
+4d9353c9367a false -> true: the run is ended by another change of the state too
+7d6240195b67 >= -> >: the group 0 is the page, it is never an item
+b039a8e01eb4 0 -> 1: the group 0 is the page, it is never an item
+ae60321f4711 isStopped() -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+56f54b518427 || -> &&: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+d2f673770b1d m_levels.back().isDiscarded -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+79d910b620cc back -> front: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+058efd1c7140 pattern && source -> true: a pattern space has a pattern always, and scn sets its source
+79b4930f33e9 pattern -> true: a pattern space has a pattern always, and scn sets its source
+97f1a2f3ba1c && -> ||: a pattern space has a pattern always, and scn sets its source
+b698d86df540 source -> true: a pattern space has a pattern always, and scn sets its source
+893c9bf02378 std::isfinite(state.getMitterLimit()) -> true: QPainterPath and the parser refuse such numbers, a guard that is not reached
+aac71bed7fb5 + -> -: a sum or a difference with an infinite number is not finite
+2869877afc56 std::isfinite(getGraphicState()->getLineWidth()) -> true: QPainterPath and the parser refuse such numbers, a guard that is not reached
+2a89402d9ce6 return nullptr -> (nothing): nothing is added to the scene after the stop, or to a level that is left out; only the speed
+f5631c9796bf elements.reserve(size_t(elementCount)) -> (nothing): both working rows are only changed for each other
+fb865c39aa9c points.reserve(size_t(elementCount)) -> (nothing): both working rows are only changed for each other
+d316812678b5 0 -> 1: a path begins with a move
+3af56378082a 0 -> 1: a path begins with a move
+11c0106b3980 0.0 -> 1.0: written before it is read in all cases
+729a627b7205 0.0 -> 1.0: written before it is read in all cases
+d05424ab842c 0.0 -> 1.0: written before it is read in all cases
+d86c0947a3b9 0.0 -> 1.0: written before it is read in all cases
+b1c8674d584f sum += 0.0 * point.x() + 0.0 * point.y() -> (nothing): QPainterPath and the parser refuse such numbers, a guard that is not reached
+39a63c7aa9a5 += -> -=: QPainterPath and the parser refuse such numbers, a guard that is not reached
+e0ff9d8242e7 x -> y: QPainterPath and the parser refuse such numbers, a guard that is not reached
+6397b15cec62 + -> -: QPainterPath and the parser refuse such numbers, a guard that is not reached
+3423d91fe5f8 y -> x: QPainterPath and the parser refuse such numbers, a guard that is not reached
+d45fb206bbc2 sum == 0.0 -> true: QPainterPath and the parser refuse such numbers, a guard that is not reached
+d2b907e695a8 && -> ||: QPainterPath and the parser refuse such numbers, a guard that is not reached
+03add94711da std::isfinite(geometry->bounds.width()) -> true: QPainterPath and the parser refuse such numbers, a guard that is not reached
+fd9d9f1d3831 width -> height: QPainterPath and the parser refuse such numbers, a guard that is not reached
+56d2833b15ae && -> ||: QPainterPath and the parser refuse such numbers, a guard that is not reached
+7dccaf2ddc52 std::isfinite(geometry->bounds.height()) -> true: QPainterPath and the parser refuse such numbers, a guard that is not reached
+914aa8c2070b height -> width: QPainterPath and the parser refuse such numbers, a guard that is not reached
+bfdab4d87d0a isFinite && !geometry->isEmpty() -> true: an empty path is not painted, an empty outline neither
+4949a358c40c isFinite -> true: an empty path is not painted, an empty outline neither
+002f4c206879 && -> ||: an empty path is not painted, an empty outline neither
+071e3a6b6d4b !geometry->isEmpty() -> true: an empty path is not painted, an empty outline neither
+4c7918b405ad return -> (nothing): nothing is added to the scene after the stop, or to a level that is left out; only the speed
+ec667a284e80 isStopped() || m_levels.back().isDiscarded -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+912eb6a4f7ce isStopped() -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+1ec2a95438e5 || -> &&: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+2a62eccdb125 m_levels.back().isDiscarded -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+75880a1a7c68 back -> front: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+8dd6ec7138c3 return true -> (nothing): nothing is added to the scene after the stop, or to a level that is left out; only the speed
+677b20030a91 true -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+f27e36c0f231 m_levels.back().type == Level::Type::Text -> true: the glyphs are used only by the end of a text
+bb53f57a617a !PDFRasterSceneRecorderHelper::isFinite(matrix) -> false: the check of the box refuses such a matrix too
+7eac8f43303e true -> false: the outline goes to the painting of a path, which refuses it too
+199f5876c584 (fill || stroke) -> true: nothing is painted without a fill and a stroke
+c4b46e3cc844 isPainted -> true: an item without a paint differs from every item of the scene
+f38f7d4b0a8c back -> front: the next glyph is compared then; only the speed
+9d7b1e21c2b1 back -> front: the next glyph is compared then; only the speed
+381dc9d7fca3 true -> false: QPainterPath and the parser refuse such numbers, a guard that is not reached
+0a47de471a19 reference.isValid() -> true: an image without a reference is never in the table
+a108e1791781 !reference.isValid() -> true: more objects are only not shared
+9551c44aaa44 isInlineStencilMask -> false: the hash only divides the entries, they are compared then
+f88cb94b296f isInlineStencilMask -> true: the hash only divides the entries, they are compared then
+60396362461f 0 -> 1: the hash only divides the entries, they are compared then
+d7193ee78c67 isInlineStencilMask -> true: an image, which is no stencil mask, is not in the table
+2b0eac2ab14b true -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+db44977e4619 imageData.getMaskingType() == PDFImageData::MaskingType::SoftMask -> true: only an image with a soft mask has its data
+20f15381d88a isInlineStencilMask -> true: only stencil masks are searched there
+073e558a6b76 reference.isValid() -> true: an image without a reference is never searched there
+91eb3a3ed787 0.0 -> 1.0: the box is only for the range of the numbers
+036869f7b68d 0.0 -> 1.0: the box is only for the range of the numbers
+533d88bb0eac 0.0, 1.0 -> 1.0, 0.0: the box is only for the range of the numbers
+81f299f6e340 1.0 -> 0.9: the box is only for the range of the numbers
+fb8af1e5dea5 1.0 -> 1.1: the box is only for the range of the numbers
+7057186bcea9 1.0 -> 0.9: the box is only for the range of the numbers
+5aff8a3c7a0f 1.0 -> 1.1: the box is only for the range of the numbers
+8b34facc0f5a < -> <=: the clip 0 is the root
+2cae581c863a 0 -> 1: the clip 0 is the root
+a044018d101f clip.parent == node.parent -> true: the parent is a part of the hash, and the nodes with the same hash are the same
+8481fb074def clip.parent == node.parent && PDFRasterSceneRecorderHelper::isEqual(clip, node) : the parent is a part of the hash, and the nodes with the same hash are the same
+5e4c946a7bee && -> ||: the parent is a part of the hash, and the nodes with the same hash are the same
+5e7619517ce1 PDFRasterSceneRecorderHelper::isEqual(clip, node) -> true: the parent is a part of the hash, and the nodes with the same hash are the same
+e7cb3f9305ff clip, node -> node, clip: the parent is a part of the hash, and the nodes with the same hash are the same
+8662c90563b1 clip == 0 || parent == 0 -> false: the general way gives the same clips; only the speed
+8f4496504575 clip == 0 -> false: the general way gives the same clips; only the speed
+8caf77a71d74 0 -> 1: the general way gives the same clips; only the speed
+65986641e0e3 || -> &&: the general way gives the same clips; only the speed
+5301290b82fd parent == 0 -> false: the general way gives the same clips; only the speed
+e1dbae582858 return clip == 0 ? parent : clip -> (nothing): the general way gives the same clips; only the speed
+d125f3336c44 clip == 0 -> true: the general way gives the same clips; only the speed
+7452d7ce600c - -> (nothing): only 0 means a used clip
+5b1a5e0814be 1 -> 2: only 0 means a used clip
+eed0bb82eb57 0 -> 1: the parent of the clip 1 is the root
+da7c13941c82 !node.path || !PDFRasterSceneRecorderHelper::isValid(node.path->bounds, node.mat: the processor checks the path before
+919609e89063 !PDFRasterSceneRecorderHelper::isValid(node.path->bounds, node.matrix) -> false: the processor checks the path before
+8ad135ef0361 performClipEverything() -> (nothing): the processor checks the path before
+48d6043ecfe4 return -> (nothing): the processor checks the path before
+1dedcbb0c3e4 uint64_t(flags) & ~PDFRasterSceneRecorderHelper::GLYPH_RUN_FLAGS -> true: the state of the run is compared then; only the speed
+96ccd592858a uint64_t(flags) & ~PDFRasterSceneRecorderHelper::GLYPH_RUN_FLAGS -> !(uint64_t(f: the state of the run is compared then; only the speed
+4ed6d7355c9a & -> |: the state of the run is compared then; only the speed
+f8d41610eff9 order == ProcessOrder::AfterOperation -> !(order == ProcessOrder::AfterOperation: nothing changes between both calls
+46e578a36f67 == -> !=: nothing changes between both calls
+7fc7ce598c30 order != ProcessOrder::BeforeOperation -> !(order != ProcessOrder::BeforeOperati: nothing changes between both calls
+e0806f2ab4fd != -> ==: nothing changes between both calls
+d272f31ba9fc level.group.kind = PDFRasterGroup::Kind::Form -> (nothing): written before it is read in all cases
+baf076e62c1b order != ProcessOrder::AfterOperation -> !(order != ProcessOrder::AfterOperation: nothing changes between both calls
+4ae7bdef549c != -> ==: nothing changes between both calls
+55259502e4b6 closeTextLevels() -> (nothing): an operator BT inside of a text object is refused before
+80c286c37ed6 order != ProcessOrder::AfterOperation -> false: nothing changes between both calls
+c9240468e37a != -> ==: nothing changes between both calls
+25dc6daa1115 level.type == Level::Type::Text -> false: an ET without its BT is refused before
+648e3ec4a03b level.group.kind != PDFRasterGroup::Kind::Form -> false: an ET without its BT is refused before
+ebe83c968c2f it->type != Level::Type::Text -> false: an ET without its BT is refused before
+9848c091afb8 return -> (nothing): an ET without its BT is refused before
+ad931a30601d level.group.kind = PDFRasterGroup::Kind::Form -> (nothing): written before it is read in all cases
+0112e93f5c35 closeTextLevels() -> (nothing): the end of the glyph procedure has closed them
+c7c9e7342458 m_isGlyphRunValid = false -> (nothing): the run is ended by another change of the state too
+6ad3e09b01db false -> true: the run is ended by another change of the state too
+7ef17812f039 front -> back: there is one item
+142ff9e67f2c isStopped() || m_levels.back().isDiscarded -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+f72f424a17db isStopped() -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+fc942ea5a37e || -> &&: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+002ee7c8e249 m_levels.back().isDiscarded -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+78196cd07c97 back -> front: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+d77604e72b9d return -1 -> (nothing): nothing is added to the scene after the stop, or to a level that is left out; only the speed
+29a98d6ec7f7 - -> (nothing): nothing is added to the scene after the stop, or to a level that is left out; only the speed
+95a8e23251d2 1 -> 0: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+d1890ee3e81a 1 -> 2: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+225ae1f6e7a5 item.font = state.getTextFont() -> (nothing): holds the objects, whose addresses are in the key
+f4b02d55064b item.colorSpaces = { state.getFillColorSpacePointer(), state.getStrokeColorSpace: holds the objects, whose addresses are in the key
+570146d0b523 0 -> 1: a mask without a group is searched again; only the speed
+67ede8bc71ae item.isColorInherited -> true: more objects are only not shared
+ba5879cf0f54 !isKeyFound -> true: the same entry twice in the table
+1641a3e317c8 item.isColorInherited -> true: more objects are only not shared
+23ac561a92ea type == RenderErrorType::Error -> true: more objects are only not shared
+ff190b34e388 !incompleteItem -> true: more objects are only not shared
+6455a35c06e7 incompleteItem -> true: more objects are only not shared
+bee00f5cd913 m_isGlyphRunValid = false -> (nothing): the run is ended by another change of the state too
+9a10926ee385 1 -> 2: every number under 0 means none
+dbd0707d3eba closeTextLevels() -> (nothing): the end of the form has closed them
+3026e640b854 1 -> 2: every number under 0 means none
+10e5cff13425 < -> <=: the group 0 is the page, it is never a cell
+02e69ba40549 0 -> 1: the group 0 is the page, it is never a cell
+1b92b25c1e8a 1 -> 2: every number under 0 means none
+ece33d8cf1b0 isUncolored && isNoneColorSpace(uncoloredColorSpace.data()) -> false: a cell in the color /None is empty
+0cd10afbc1f3 return -1 -> (nothing): a cell in the color /None is empty
+af8f15c246ba 1 -> 2: a cell in the color /None is empty
+12aa38d86ec5 isUncolored -> true: more objects are only not shared
+0b0e79cdb989 pattern->getResources().isNull() -> true: more objects are only not shared
+83ee027254c0 m_isGlyphRunValid = false -> (nothing): the run is ended by another change of the state too
+f8d92f58adcb false -> true: the run is ended by another change of the state too
+8f2ead5e5248 m_levels.back().isDiscarded -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+b1c84e374326 back -> front: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+5c302e5c334d return -1 -> (nothing): an empty cell gives the same
+55caabf7a2d6 1 -> 2: an empty cell gives the same
+03756e346788 closeTextLevels() -> (nothing): the end of the text object has closed them
+ac2f67b75507 item.font = source.initialState.getTextFont() -> (nothing): holds the objects, whose addresses are in the key
+ab45188274f6 item.colorSpaces = { colorSpacePointer } -> (nothing): holds the objects, whose addresses are in the key
+3c7f0a5bb61a m_levels.pop_back() -> (nothing): the guard removes the level
+bae8ffddc1b4 1 -> 2: every number under 0 means none
+df042a9e5fef 1 -> 2: every number under 0 means none
 
 # pdfrasterscenerecorder.h
-fdac7e0ec84b 64 -> 65: a limit or a constant chosen for the speed or the memory, any near value is right
-993be42bc33e 64 -> 63: a limit or a constant chosen for the speed or the memory, any near value is right
-213737b92e78 5'000'000 -> 5000001: a limit or a constant chosen for the speed or the memory, any near value is right
-11ccf536b465 5'000'000 -> 4999999: a limit or a constant chosen for the speed or the memory, any near value is right
-1cebb35a32a9 100'000'000 -> 100000001: a limit or a constant chosen for the speed or the memory, any near value is right
-253d6312b8b4 100'000'000 -> 99999999: a limit or a constant chosen for the speed or the memory, any near value is right
-f3d4a3b48f49 200'000'000 -> 199999999: a limit or a constant chosen for the speed or the memory, any near value is right
-86abfc2d1eab 200'000'000 -> 200000001: a limit or a constant chosen for the speed or the memory, any near value is right
-359c892c2f39 1024 -> 1023: a limit or a constant chosen for the speed or the memory, any near value is right
-00e04521d240 1024 -> 1025: a limit or a constant chosen for the speed or the memory, any near value is right
-79786186af75 1024 -> 1025: a limit or a constant chosen for the speed or the memory, any near value is right
-c906200ff643 1024 -> 1023: a limit or a constant chosen for the speed or the memory, any near value is right
-ecfccf413a7c 1024 -> 1025: a limit or a constant chosen for the speed or the memory, any near value is right
-d7b499813595 1024 -> 1023: a limit or a constant chosen for the speed or the memory, any near value is right
-76c7286c7772 isStopped -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-cb19cd936146 1 -> 0: written before it is read in all cases
-df159b619267 false -> true: written before it is read in all cases
-a1d4ca8bc8c1 1 -> 2: written before it is read in all cases
-8e51c51a25af false -> true: written before it is read in all cases
-beabbf35b45b 0 -> 1: written before it is read in all cases
-d38c3de70ef2 false -> true: written before it is read in all cases
-7b2ca02f0fa5 0 -> 1: written before it is read in all cases
-16aec3ae2c6e 1 -> 2: every number under 0 means none
-3c8c2f4c3593 0 -> 1: written before it is read in all cases
+39c21531310d 64 -> 65: a limit or a constant chosen for the speed or the memory, any near value is right
+fec5099b8f4a 64 -> 63: a limit or a constant chosen for the speed or the memory, any near value is right
+db902aa9a6f1 5'000'000 -> 5000001: a limit or a constant chosen for the speed or the memory, any near value is right
+54b2a592d76b 5'000'000 -> 4999999: a limit or a constant chosen for the speed or the memory, any near value is right
+872cd6780110 100'000'000 -> 100000001: a limit or a constant chosen for the speed or the memory, any near value is right
+950e9970b19b 100'000'000 -> 99999999: a limit or a constant chosen for the speed or the memory, any near value is right
+246f32bfb71a 200'000'000 -> 199999999: a limit or a constant chosen for the speed or the memory, any near value is right
+6b364b0f2320 200'000'000 -> 200000001: a limit or a constant chosen for the speed or the memory, any near value is right
+5c215a21ffed 1024 -> 1023: a limit or a constant chosen for the speed or the memory, any near value is right
+cee22f517e00 1024 -> 1025: a limit or a constant chosen for the speed or the memory, any near value is right
+a0febad6e4a3 1024 -> 1025: a limit or a constant chosen for the speed or the memory, any near value is right
+ddd6df1f1f1f 1024 -> 1023: a limit or a constant chosen for the speed or the memory, any near value is right
+e8fa5b5b14e2 1024 -> 1025: a limit or a constant chosen for the speed or the memory, any near value is right
+c19984874f04 1024 -> 1023: a limit or a constant chosen for the speed or the memory, any near value is right
+570c4d30eab6 isStopped -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
+c38f6f793eac 1 -> 0: written before it is read in all cases
+714ce8f9b261 false -> true: written before it is read in all cases
+48be4c720dcc 1 -> 2: written before it is read in all cases
+855c3aa7fd74 false -> true: written before it is read in all cases
+0b270f24eaf7 0 -> 1: written before it is read in all cases
+5796d2ea858d false -> true: written before it is read in all cases
+b4a5f30e8d81 0 -> 1: written before it is read in all cases
+0a3bb77aba00 1 -> 2: every number under 0 means none
+ce500bfac13d 0 -> 1: written before it is read in all cases
 
 # pdftilerenderer.cpp
-09864f7b77c7 part.fill >= 0 -> true: an index out of a std::vector, a check of the debug build
-133f7fa13ebb part.stroke >= 0 -> true: an index out of a std::vector, a check of the debug build
+9223c42d76fe part.fill >= 0 -> true: an index out of a std::vector, a check of the debug build
+4b2cd197c4ef part.stroke >= 0 -> true: an index out of a std::vector, a check of the debug build
 
 # pdfrasterscenerecorder.cpp
-c4f7821e1408 isPaintingIgnored() -> false: the processor does not paint the hidden content, and nothing is added after the stop
-bfba6c19c9d8 !imageData.isValid() -> false: the image refuses such data before
-a03215d0d069 throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Ca: the image refuses such data before
-393ee777da2b order == ProcessOrder::BeforeOperation -> !(order == ProcessOrder::BeforeOperati: the change of the state between both calls is left out
-7dcefa85361a == -> !=: the change of the state between both calls is left out
-777152de5f09 !(tiling.boundingBox.width() > 0.0) -> false: the pattern with such a box or step is refused when it is loaded
-ab9c25fb2de4 width -> height: the pattern with such a box or step is refused when it is loaded
-9b755894da6a > -> >=: the pattern with such a box or step is refused when it is loaded
-09ecd8470328 || -> &&: the pattern with such a box or step is refused when it is loaded
-7999d4e867c0 !(tiling.boundingBox.height() > 0.0) -> false: the pattern with such a box or step is refused when it is loaded
-5863558e2566 height -> width: the pattern with such a box or step is refused when it is loaded
-1d3b65edf62a > -> >=: the pattern with such a box or step is refused when it is loaded
-62833b8eaa37 || -> &&: the pattern with such a box or step is refused when it is loaded
-973e3da2b9b8 !(tiling.xStep > 0.0) -> false: the pattern with such a box or step is refused when it is loaded
-317d8f927219 > -> >=: the pattern with such a box or step is refused when it is loaded
-e707e95b2829 || -> &&: the pattern with such a box or step is refused when it is loaded
-1558789f9321 !(tiling.yStep > 0.0) -> false: the pattern with such a box or step is refused when it is loaded
-261df7ca66aa > -> >=: the pattern with such a box or step is refused when it is loaded
+0887ccaca76b isPaintingIgnored() -> false: the processor does not paint the hidden content, and nothing is added after the stop
+3393e1fb8d78 !imageData.isValid() -> false: the image refuses such data before
+5ef666d48761 throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Ca: the image refuses such data before
+30c83557e374 order == ProcessOrder::BeforeOperation -> !(order == ProcessOrder::BeforeOperati: the change of the state between both calls is left out
+60857298b9d5 == -> !=: the change of the state between both calls is left out
+e60100f96931 !(tiling.boundingBox.width() > 0.0) -> false: the pattern with such a box or step is refused when it is loaded
+feac48df82c5 width -> height: the pattern with such a box or step is refused when it is loaded
+6a5a452dde91 > -> >=: the pattern with such a box or step is refused when it is loaded
+d45a3502bb00 || -> &&: the pattern with such a box or step is refused when it is loaded
+eddf6a3268f3 !(tiling.boundingBox.height() > 0.0) -> false: the pattern with such a box or step is refused when it is loaded
+8d4a9b52784f height -> width: the pattern with such a box or step is refused when it is loaded
+76eb1468571b > -> >=: the pattern with such a box or step is refused when it is loaded
+67bb4d9b5f5b || -> &&: the pattern with such a box or step is refused when it is loaded
+43e29b627b9e !(tiling.xStep > 0.0) -> false: the pattern with such a box or step is refused when it is loaded
+e1c1317aa22d > -> >=: the pattern with such a box or step is refused when it is loaded
+6a203dba448d || -> &&: the pattern with such a box or step is refused when it is loaded
+7f74c4d2c6d3 !(tiling.yStep > 0.0) -> false: the pattern with such a box or step is refused when it is loaded
+162e2293012a > -> >=: the pattern with such a box or step is refused when it is loaded
 
 # pdfrasterscenerecorder.h
-1886c93e7300 false -> true: written before it is read in all cases
-82afe8996129 false -> true: written before it is read in all cases
+b7774ac4bf71 false -> true: written before it is read in all cases
+d4dd80e9c536 false -> true: written before it is read in all cases
 
 # pdfrasterdrawlist.h
-1950385af647 32 -> 31: the planes of the inks are not used yet
-03b56dc79968 12 -> 13: a limit or a constant chosen for the speed or the memory, any near value is right
-5383bf5fce63 12 -> 11: a limit or a constant chosen for the speed or the memory, any near value is right
-2ce1a70d989a 1 -> 2: a limit or a constant chosen for the speed or the memory, any near value is right
-3fcdaf9517f6 0 -> 1: written before it is read in all cases
-37a79ff108b5 0 -> 1: written before it is read in all cases
-7b8d2adf10ed false -> true: written before it is read in all cases
-ca0b8544dd60 0 -> 1: written before it is read in all cases
-1d64364f0c1e 0 -> 1: more memory than what is needed
-52620f253925 false -> true: written before it is read in all cases
-e99f49356441 - -> (nothing): written before it is read in all cases
-0d8a6891d0b7 1 -> 2: written before it is read in all cases
-048720f3d6b1 1 -> 0: written before it is read in all cases
-cd8581a04a65 false -> true: written before it is read in all cases
-8615988a1345 1.0f -> 1.1f: written before it is read in all cases
-0b0f4d8f2011 1.0f -> 0.9f: written before it is read in all cases
-b063feb80d69 - -> (nothing): written before it is read in all cases
-d5d533872282 1 -> 0: written before it is read in all cases
-d1c19633bde5 1 -> 2: written before it is read in all cases
-d4fedbcd0cc5 - -> (nothing): written before it is read in all cases
-43246c38f8f1 1 -> 0: written before it is read in all cases
-00f4e0394681 1 -> 2: written before it is read in all cases
-47a89197e7e0 - -> (nothing): written before it is read in all cases
-653b762be431 1 -> 0: written before it is read in all cases
-120011547f37 1 -> 2: written before it is read in all cases
-d93552109d2f - -> (nothing): written before it is read in all cases
-eae78aa57ec9 1 -> 2: written before it is read in all cases
-d37fa9d027da 1 -> 0: written before it is read in all cases
-bc4459d7498c false -> true: written before it is read in all cases
-e97baf3e0a35 0 -> 1: written before it is read in all cases
-14098c5bc426 0 -> 1: written before it is read in all cases
-6dc67fa7b038 - -> (nothing): written before it is read in all cases
-e40cf5e3c36f 1 -> 0: written before it is read in all cases
-e511411ff196 1 -> 2: written before it is read in all cases
-c952c1b9781c 0 -> 1: written before it is read in all cases
-9426075409fe 0 -> 1: written before it is read in all cases
-2d837b695dba false -> true: written before it is read in all cases
-0983383c4b57 0 -> 1: written before it is read in all cases
-3d055492064a 0 -> 1: written before it is read in all cases
-1f37e6465a41 false -> true: written before it is read in all cases
-61c6f44355e4 64 -> 65: a limit or a constant chosen for the speed or the memory, any near value is right
-6fe928d7b8cc 64 -> 63: a limit or a constant chosen for the speed or the memory, any near value is right
-ad7e92e9c915 256 -> 257: a limit or a constant chosen for the speed or the memory, any near value is right
-cc8aa3b38dd0 256 -> 255: a limit or a constant chosen for the speed or the memory, any near value is right
-b8d542a0d804 5000000 -> 5000001: a limit or a constant chosen for the speed or the memory, any near value is right
-422237f66a57 5000000 -> 4999999: a limit or a constant chosen for the speed or the memory, any near value is right
-5be63bfc9c66 512 -> 511: a limit or a constant chosen for the speed or the memory, any near value is right
-f21c3b93036a 512 -> 513: a limit or a constant chosen for the speed or the memory, any near value is right
-ec72838cc2cf 1024 -> 1023: a limit or a constant chosen for the speed or the memory, any near value is right
-17ec3cc50915 1024 -> 1025: a limit or a constant chosen for the speed or the memory, any near value is right
-439e6a64a4c7 1024 -> 1023: a limit or a constant chosen for the speed or the memory, any near value is right
-ce138f2d0492 1024 -> 1025: a limit or a constant chosen for the speed or the memory, any near value is right
-d691abb59455 16 -> 17: a limit or a constant chosen for the speed or the memory, any near value is right
-9557c7195583 16 -> 15: a limit or a constant chosen for the speed or the memory, any near value is right
-7f5707ad44b3 0 -> 1: written before it is read in all cases
-a2b78ad0e300 0 -> 1: written before it is read in all cases
-5b89b7ce29ca 0 -> 1: written before it is read in all cases
-4cbe92744c32 0 -> 1: written before it is read in all cases
+890a20ffbb42 32 -> 31: the planes of the inks are not used yet
+bcafd90b0dd2 12 -> 13: a limit or a constant chosen for the speed or the memory, any near value is right
+1493be66e023 12 -> 11: a limit or a constant chosen for the speed or the memory, any near value is right
+d81ffcfc61f9 1 -> 2: a limit or a constant chosen for the speed or the memory, any near value is right
+132dcc308ebd 0 -> 1: written before it is read in all cases
+959b8d7bb08e 0 -> 1: written before it is read in all cases
+324c2423dce6 false -> true: written before it is read in all cases
+b79488b2a87c 0 -> 1: written before it is read in all cases
+d10d15df64cd 0 -> 1: more memory than what is needed
+8b7e1dd8894b false -> true: written before it is read in all cases
+bb9586e62c87 - -> (nothing): written before it is read in all cases
+8f394e470f7b 1 -> 2: written before it is read in all cases
+2d0afb46a3c5 1 -> 0: written before it is read in all cases
+14d473c7a004 false -> true: written before it is read in all cases
+58b45ce08cdb 1.0f -> 1.1f: written before it is read in all cases
+b35508ef623a 1.0f -> 0.9f: written before it is read in all cases
+2b511954fbef - -> (nothing): written before it is read in all cases
+cb422bf771de 1 -> 0: written before it is read in all cases
+45236fd58548 1 -> 2: written before it is read in all cases
+678c03f4656f - -> (nothing): written before it is read in all cases
+bdc6d16caf64 1 -> 0: written before it is read in all cases
+4ddb37dcfc43 1 -> 2: written before it is read in all cases
+adc954836824 - -> (nothing): written before it is read in all cases
+7aecd935dda7 1 -> 0: written before it is read in all cases
+4a2762f3be67 1 -> 2: written before it is read in all cases
+cd2f49e94a5d - -> (nothing): written before it is read in all cases
+7e8a4477fa25 1 -> 2: written before it is read in all cases
+0d2d3723331c 1 -> 0: written before it is read in all cases
+8816e597e864 false -> true: written before it is read in all cases
+43d4c9a13192 0 -> 1: written before it is read in all cases
+6716946cc9df 0 -> 1: written before it is read in all cases
+c21decbbab29 - -> (nothing): written before it is read in all cases
+97d568e3cf77 1 -> 0: written before it is read in all cases
+599601675658 1 -> 2: written before it is read in all cases
+d0d2109016c0 0 -> 1: written before it is read in all cases
+54e34e2a3650 0 -> 1: written before it is read in all cases
+c8442a0d2b24 false -> true: written before it is read in all cases
+81aea992fb39 0 -> 1: written before it is read in all cases
+bfcf8bc65858 0 -> 1: written before it is read in all cases
+bc11be5d0f56 false -> true: written before it is read in all cases
+937f26f662bc 64 -> 65: a limit or a constant chosen for the speed or the memory, any near value is right
+a0baa2f4f363 64 -> 63: a limit or a constant chosen for the speed or the memory, any near value is right
+5c1c64ddd0af 256 -> 257: a limit or a constant chosen for the speed or the memory, any near value is right
+2805d302aad8 256 -> 255: a limit or a constant chosen for the speed or the memory, any near value is right
+58d2f78aaedf 5000000 -> 5000001: a limit or a constant chosen for the speed or the memory, any near value is right
+408cc0e18073 5000000 -> 4999999: a limit or a constant chosen for the speed or the memory, any near value is right
+8c8446174484 512 -> 511: a limit or a constant chosen for the speed or the memory, any near value is right
+1bff514e8fbf 512 -> 513: a limit or a constant chosen for the speed or the memory, any near value is right
+3934b60733ff 1024 -> 1023: a limit or a constant chosen for the speed or the memory, any near value is right
+23cea4d86a14 1024 -> 1025: a limit or a constant chosen for the speed or the memory, any near value is right
+8ac4eb4e0c02 1024 -> 1023: a limit or a constant chosen for the speed or the memory, any near value is right
+2b47766119bd 1024 -> 1025: a limit or a constant chosen for the speed or the memory, any near value is right
+82d9c22b9d65 16 -> 17: a limit or a constant chosen for the speed or the memory, any near value is right
+903735f02488 16 -> 15: a limit or a constant chosen for the speed or the memory, any near value is right
+e8916ce58770 0 -> 1: written before it is read in all cases
+d383ce477de9 0 -> 1: written before it is read in all cases
+5b4677cc9f3a 0 -> 1: written before it is read in all cases
+0cfb0b9ee818 0 -> 1: written before it is read in all cases
 
 # pdfrasterdrawlist.cpp
-de29654d351b return -> (nothing): a group without bins has an empty area of them
+8232665886fc return -> (nothing): a group without bins has an empty area of them
 
 # pdfrastercoverage.cpp
-501909209f7f 0 -> 1: an index 0 is prepared already, so prepare does nothing
-72587ff0eedb < -> <=: an index 0 is prepared already, so prepare does nothing
-864a027df751 m_indices.front() < 0 -> true: prepare does nothing with a prepared clip
-2b4f5b7b334f memory.release(mark) -> (nothing): the memory of the plane is allocated again before the next use; the call ends here
-24434d2fa415 2 -> 3: only more memory
+9fa50b03a47f 0 -> 1: an index 0 is prepared already, so prepare does nothing
+3b0e57bbb205 < -> <=: an index 0 is prepared already, so prepare does nothing
+25a950448dcb m_indices.front() < 0 -> true: prepare does nothing with a prepared clip
+01f789bdc360 memory.release(mark) -> (nothing): the memory of the plane is allocated again before the next use; the call ends here
+c1b44b5f4fcb 2 -> 3: only more memory
 
 # pdfrastercoverage.h
-2d47eea668fb 192 -> 191: an estimate of the memory, a static_assert keeps it over the size of the data; the tests count with the constant
-42ccb46a8f8f 192 -> 193: an estimate of the memory, a static_assert keeps it over the size of the data; the tests count with the constant
-92be8c0e7e40 256 -> 257: an estimate of the memory, a static_assert keeps it over the size of the data; the tests count with the constant
-c6cdfd311ba9 256 -> 255: an estimate of the memory, a static_assert keeps it over the size of the data; the tests count with the constant
-bf38fd553038 256 -> 257: an estimate of the memory, a static_assert keeps it over the size of the data; the tests count with the constant
-d980b39fd21a 256 -> 255: an estimate of the memory, a static_assert keeps it over the size of the data; the tests count with the constant
+80ef15339789 192 -> 191: an estimate of the memory, a static_assert keeps it over the size of the data; the tests count with the constant
+b2ff564b61b9 192 -> 193: an estimate of the memory, a static_assert keeps it over the size of the data; the tests count with the constant
+0beb856b69f0 256 -> 257: an estimate of the memory, a static_assert keeps it over the size of the data; the tests count with the constant
+572bb399c6ae 256 -> 255: an estimate of the memory, a static_assert keeps it over the size of the data; the tests count with the constant
+e95a52f571e3 256 -> 257: an estimate of the memory, a static_assert keeps it over the size of the data; the tests count with the constant
+b9c983ad5fdc 256 -> 255: an estimate of the memory, a static_assert keeps it over the size of the data; the tests count with the constant
 
 # pdfrasterdrawlist.cpp
-36cdcb10d995 1.0e9 -> 2000000000.0: a wrong or a large box is only not used here; the shape of the item is made from the same rounded numbers
-a1cef0c40f1a 1.0e9 -> 500000000.0: a wrong or a large box is only not used here; the shape of the item is made from the same rounded numbers
-381e577ece85 2.0 -> 2.2: the margin is a reserve: a shape is widened by less than a pixel, and a clip prepared for nothing is only slower
-53795d0a5819 2.0 -> 1.8: the margin is a reserve: a shape is widened by less than a pixel, and a clip prepared for nothing is only slower
-85c502a7bfaf bottom -> top: the left and the upper side are exact, a large right or lower one is rounded only in its own places
-b8eb72f442c8 right -> left: the left and the upper side are exact, a large right or lower one is rounded only in its own places
-02de08b8eeb6 + -> -: the largest number finds an infinity, and a shape with a NaN is empty anyway
-6e36e9b7913a + -> -: the largest number finds an infinity, and a shape with a NaN is empty anyway
-a62ffcf4a2bb bottom -> top: the largest number finds an infinity, and a shape with a NaN is empty anyway
-a776cc30a930 right -> left: the largest number finds an infinity, and a shape with a NaN is empty anyway
-ec3499e548e7 top -> bottom: the largest number finds an infinity, and a shape with a NaN is empty anyway
-0d078d0453a9 + -> -: the largest number finds an infinity, and a shape with a NaN is empty anyway
-47470b51e6a3 left -> right: the largest number finds an infinity, and a shape with a NaN is empty anyway
-5e840022850b <= -> <: a wrong or a large box is only not used here; the shape of the item is made from the same rounded numbers
-c50c450c68b1 std::isfinite(sum) -> true: the largest number finds an infinity, and a shape with a NaN is empty anyway
-ea6f43904506 > -> >=: the margin is a reserve: a shape is widened by less than a pixel, and a clip prepared for nothing is only slower
-10cfa5a8cac9 < -> <=: the margin is a reserve: a shape is widened by less than a pixel, and a clip prepared for nothing is only slower
-99dd753164d2 < -> <=: the margin is a reserve: a shape is widened by less than a pixel, and a clip prepared for nothing is only slower
-c5abfd9145bb > -> >=: the margin is a reserve: a shape is widened by less than a pixel, and a clip prepared for nothing is only slower
+ad72ca5b2b49 1.0e9 -> 2000000000.0: a wrong or a large box is only not used here; the shape of the item is made from the same rounded numbers
+fec20cbfde3e 1.0e9 -> 500000000.0: a wrong or a large box is only not used here; the shape of the item is made from the same rounded numbers
+ec3d461f3f06 2.0 -> 2.2: the margin is a reserve: a shape is widened by less than a pixel, and a clip prepared for nothing is only slower
+b9ff19af948b 2.0 -> 1.8: the margin is a reserve: a shape is widened by less than a pixel, and a clip prepared for nothing is only slower
+a07ee5b1313b bottom -> top: the left and the upper side are exact, a large right or lower one is rounded only in its own places
+4e34ba719332 right -> left: the left and the upper side are exact, a large right or lower one is rounded only in its own places
+1ab6aa8f268e + -> -: the largest number finds an infinity, and a shape with a NaN is empty anyway
+28eeb0582c45 + -> -: the largest number finds an infinity, and a shape with a NaN is empty anyway
+1b68ef3ef09a bottom -> top: the largest number finds an infinity, and a shape with a NaN is empty anyway
+eb9de88a7879 right -> left: the largest number finds an infinity, and a shape with a NaN is empty anyway
+806ebb27450a top -> bottom: the largest number finds an infinity, and a shape with a NaN is empty anyway
+837cfc6bbfe8 + -> -: the largest number finds an infinity, and a shape with a NaN is empty anyway
+244db8879357 left -> right: the largest number finds an infinity, and a shape with a NaN is empty anyway
+301fc8417cdc <= -> <: a wrong or a large box is only not used here; the shape of the item is made from the same rounded numbers
+f5261cc45cc3 std::isfinite(sum) -> true: the largest number finds an infinity, and a shape with a NaN is empty anyway
+867107bd3bba > -> >=: the margin is a reserve: a shape is widened by less than a pixel, and a clip prepared for nothing is only slower
+17a4d53cd839 < -> <=: the margin is a reserve: a shape is widened by less than a pixel, and a clip prepared for nothing is only slower
+d25c13e3c6db < -> <=: the margin is a reserve: a shape is widened by less than a pixel, and a clip prepared for nothing is only slower
+97d7e7d31bcc > -> >=: the margin is a reserve: a shape is widened by less than a pixel, and a clip prepared for nothing is only slower
 
 # pdfrastercoverage.cpp
-9f4a9e407f32 12 -> 13: a limit or a constant chosen for the speed or the memory, any near value is right
-9e71cf89d199 12 -> 11: a limit or a constant chosen for the speed or the memory, any near value is right
-c918f1c019cb 2 -> 1: a limit or a constant chosen for the speed or the memory, any near value is right
-e8707c7baf7f 1.0 -> 0.9: a limit or a constant chosen for the speed or the memory, any near value is right
-d3e939721e91 2 -> 3: a limit or a constant chosen for the speed or the memory, any near value is right
-d61e2feb3230 1.0 -> 1.1: a limit or a constant chosen for the speed or the memory, any near value is right
-df321d1decc3 20 -> 19: a limit or a constant chosen for the speed or the memory, any near value is right
-65676134c044 16 -> 15: a limit or a constant chosen for the speed or the memory, any near value is right
-bfc9eccb34fb 16 -> 17: a limit or a constant chosen for the speed or the memory, any near value is right
-a010124c17a4 * -> /: a limit or a constant chosen for the speed or the memory, any near value is right
-2e8122ea83dd 1 -> 2: a limit or a constant chosen for the speed or the memory, any near value is right
+269fecd12537 12 -> 13: a limit or a constant chosen for the speed or the memory, any near value is right
+0c11e65329e8 12 -> 11: a limit or a constant chosen for the speed or the memory, any near value is right
+7ac3e056424a 2 -> 1: a limit or a constant chosen for the speed or the memory, any near value is right
+7f45d9dd09e5 1.0 -> 0.9: a limit or a constant chosen for the speed or the memory, any near value is right
+e6b445b1d633 2 -> 3: a limit or a constant chosen for the speed or the memory, any near value is right
+80d9e831f958 1.0 -> 1.1: a limit or a constant chosen for the speed or the memory, any near value is right
+686f12c89564 20 -> 19: a limit or a constant chosen for the speed or the memory, any near value is right
+d2faa8457d56 16 -> 15: a limit or a constant chosen for the speed or the memory, any near value is right
+ecb7b41e21e1 16 -> 17: a limit or a constant chosen for the speed or the memory, any near value is right
+fa8b8d50cf7b * -> /: a limit or a constant chosen for the speed or the memory, any near value is right
+d92c993640e5 1 -> 2: a limit or a constant chosen for the speed or the memory, any near value is right
 
 # pdfrastercoverage.cpp
-aa1c44300f7a turnCount <= MAXIMUM_EVEN_PARTS -> true: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
-0d3f6edaf3f9 <= -> >: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
-3c8bfaa8a10b <= -> <: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
-1356539f5d21 <= -> <: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
-2b77d58b4a83 tangent <= MAXIMUM_EVEN_TANGENT && turnCount <= MAXIMUM_EVEN_PARTS -> false: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
-0bfb076513ca 1.0 -> 1.1: one part too
-11b325dbe907 < -> <=: the resolver leaves out an edge without a height too
-9796e4a43db1 edge.y1 < edge.y2 -> true: the resolver leaves out an edge without a height too
+35f42ec07f8b turnCount <= MAXIMUM_EVEN_PARTS -> true: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
+d81e9cb3bbb9 <= -> >: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
+927cce0701fd <= -> <: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
+b7def2956a56 <= -> <: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
+f0f246c210c5 tangent <= MAXIMUM_EVEN_TANGENT && turnCount <= MAXIMUM_EVEN_PARTS -> false: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
+389d34665a9f 1.0 -> 1.1: one part too
+e064ada110a1 < -> <=: the resolver leaves out an edge without a height too
+fcf9d09c9e1b edge.y1 < edge.y2 -> true: the resolver leaves out an edge without a height too
 
 # pdfrastercoverage.cpp
-7844622e232f tangent <= m_maximumTangent -> false: the next lines give the same number of parts or more
+c61da21db82c tangent <= m_maximumTangent -> false: the next lines give the same number of parts or more
