@@ -1629,3 +1629,60 @@ c27cb5e11b26 3.0 -> 3.3000000000000003: a tolerance or a sample moved by a tenth
 04aa090254cb 128 -> 129: a limit two times larger or smaller, or a tenth
 9843c9908c13 30 -> 31: no curve needs so many divisions, the largest coordinate is limited
 6c17f10740d3 32.0 -> 28.8: a tolerance or a sample moved by a tenth
+
+# pdfrasterpattern.cpp
+1a839d0177ca 1e-9 -> 2e-09: a tolerance of the rounding of numbers
+de9651701c58 1e-9 -> 5e-10: a tolerance of the rounding of numbers
+ed170e8198ed <= -> <: exactly at the tolerance of the numbers
+3db8e9c7310f <= -> <: exactly at the tolerance of the numbers
+f501ef9f9c64 !isRowDisjoint -> true: without any common area the axes have no meaning, the cells are only added
+e90e16121e52 0 -> 1: it is set for each cell that is not moved
+35fefa911e51 false -> true: summarizeCells sets it before the first use
+102146c950ba m_isCellBackdropUsed = false -> (nothing): the cells prepared again have the same objects
+b0dd39780b75 m_isBackdrop -> true: a backdrop that is not there is given as empty, only the period is not used
+0b7ca33428dd m_isBackdropUsed -> true: planes that nobody uses
+181a984b2f87 false -> true: a plane that nobody uses
+fc32e26dc48f overlap == Overlap::Rows -> true: planes that nobody uses
+5ab7d0b4efd7 0 -> 1: the first row ends the row before it, which has no pixels
+6cfeee1ff113 !rowPixels.isEmpty() -> true: no pixels are painted
+bad2ab784642 rowPixels = QRect() -> (nothing): the pixels of the rows before are zeros, only the speed
+3c921078d79f m_isCellBackdropUsed -> true: the backdrop is computed also when no element reads it, only the speed
+
+# pdftilerenderer.cpp
+b1e5240903d9 !buffers.isEmpty -> true: planes that nobody reads
+eb497250a567 < -> <=: one row more behind the painted ones, nobody reads it
+3e712c7f6131 parent.backdropAlpha + offset, parent.alpha + offset -> parent.alpha + offset, parent.backdropAlpha + offset: the same union, only another rounding
+
+# pdfrastercoverage.cpp
+741e10b0ffe9 intersection->m_outline -> true: a shape without an outline has the size 0
+73f7c577603f m_boxClip == 0 -> false: the clip 0 without a box has no shape
+3724e517ae7e return std::nullopt -> (nothing): the clip 0 without a box has no shape
+82634c708685 node.hasShape -> true: a box without a shape is out of the picture, nothing is painted
+6ab630cab922 true -> false: the outline normalized at once, the same area
+bf3bdb3b0422 false -> true: an outline that does not depend on its place has the same area
+db5ddd83b718 result, getNode(m_boxClip).shape -> getNode(m_boxClip).shape, result: the intersection does not depend on the order
+0695c114b1a7 front -> back: there is only one shape
+b99b143ee509 front -> back: there is only one shape
+9aaee2dda6a3 fill == PDFRasterFill::Partial -> true: the values of a full or an empty plane are not read
+985d225d3881 !masks.empty() -> true: planes that nobody uses
+5c095513a6ba 3 -> 4: more memory than needed
+26e33ce75c62 product.fill != PDFRasterFill::Empty -> true: a product with an empty one stays empty, only the speed
+261583f0b7cc !intersection && clip == m_boxClip -> true: what is beside the clip is empty for any clip and any shape
+4b3222c60b05 !intersection -> true: a shape that has been cut is not beside the box
+b8b1bf0a531f clip == m_boxClip -> true: what is beside the clip is empty for any clip, the condition limits only the work
+d214d065cc98 && -> ||: what is beside the clip is empty for any clip and any shape
+
+# pdfrasterimage.cpp
+48dc1842df28 1e-6 -> 2e-06: a tolerance of the rounding of numbers
+fce5d8a94d8f 1e-6 -> 5e-07: a tolerance of the rounding of numbers
+8e2e6b87f6c9 + -> -: a side nearer to a whole pixel than the tolerance is rounded to it from both sides
+133c88caa517 >= -> >: exactly at the tolerance of the numbers
+bd95b4307dd6 !area.isEmpty() -> true: an empty area joined to the others adds nothing
+
+# pdfrasterdrawlist.cpp
+0aa5c1c651bf m_boxClip != 0 -> true: without a box the clip 0 cuts nothing
+9a96c96abc58 2 -> 1: one image as an object of joined ones has the same area and colors
+e5c392041863 strips.size() < 2 -> false: one image as an object of joined ones has the same area and colors
+
+# pdfrasterdrawlist.h
+b89717129410 false -> true: finishElements sets it

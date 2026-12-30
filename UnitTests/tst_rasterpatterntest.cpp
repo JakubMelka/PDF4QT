@@ -778,7 +778,8 @@ void RasterPatternTest::overlappingCells()
     }
 
     // The last cell at the right side has only its cyan object in the picture. What the cell before it has painted by another ink must not stay under it.
-    const RasterTestTree inks = createTree(QSize(39, 8), createTiling(QRectF(0, 0, 20, 4), 10, 4, { Node::fill(QRectF(0, 0, 8, 4), RasterSourceColor::cmyk(1.0, 0.0, 0.0, 0.0)), Node::fill(QRectF(12, 0, 8, 4), RasterSourceColor::cmyk(0.0, 0.0, 1.0, 0.0)) }));
+    // The rows overlap too, so each cell is painted alone.
+    const RasterTestTree inks = createTree(QSize(39, 8), createTiling(QRectF(0, 0, 20, 5), 10, 4, { Node::fill(QRectF(0, 0, 8, 4), RasterSourceColor::cmyk(1.0, 0.0, 0.0, 0.0)), Node::fill(QRectF(12, 0, 8, 4), RasterSourceColor::cmyk(0.0, 0.0, 1.0, 0.0)) }));
     for (const Settings::Shortcuts shortcuts : { Settings::Shortcuts(Settings::AllShortcuts), Settings::Shortcuts(Settings::NoShortcut) })
     {
         Settings settings = inks.createSettings();
@@ -980,6 +981,8 @@ void RasterPatternTest::boxInPixel_data()
     QTest::newRow("column, soft mask") << column << object.withMask(mask) << 0.25;
     QTest::newRow("row, two objects") << row << twice << 0.5;
     QTest::newRow("small box, image") << small << object.asImage() << 0.25;
+    QTest::newRow("image over the right side by a part of the pixel") << QRectF(-5, -5, 8.5, 30) << Node::fill(QRectF(3.3, -5, 6, 30), red()).asImage() << 0.2;
+    QTest::newRow("image over the left side by a part of the pixel") << QRectF(3.5, -5, 1, 30) << Node::fill(QRectF(-5, -5, 8.7, 30), red()).asImage() << 0.2;
     QTest::newRow("box over two columns, two objects") << QRectF(2.75, 3.0, 0.5, 1.0) << twice << 0.25;
 }
 
@@ -989,6 +992,8 @@ void RasterPatternTest::boxInPixel()
     QFETCH(RasterTestTreeNode, node);
     QFETCH(double, alpha);
 
+    // A coverage is rounded by 32 / 2^24 (PDFGraphicsKernelTable::runningCoverage)
+    constexpr double ROUNDING = 3e-6;
     const RasterTestTree tree = createTree(QSize(20, 20), createTiling(box, 50, 50, { node }));
     for (const Settings::Shortcuts shortcuts : { Settings::Shortcuts(Settings::AllShortcuts), Settings::Shortcuts(Settings::NoShortcut) })
     {
@@ -996,9 +1001,9 @@ void RasterPatternTest::boxInPixel()
         settings.shortcuts = shortcuts;
         const RasterTestTree::Image image = tree.draw(settings);
         QVERIFY(image.errors.isEmpty());
-        QVERIFY2(std::abs(getValue(image, 20, 3, 3, 3) - alpha) < 1e-6, qPrintable(QString::number(getValue(image, 20, 3, 3, 3))));
+        QVERIFY2(std::abs(getValue(image, 20, 3, 3, 3) - alpha) < ROUNDING, qPrintable(QString::number(getValue(image, 20, 3, 3, 3))));
         QCOMPARE(getValue(image, 20, 5, 5, 3), 0.0);
-        const QString failure = tree.compare(image, 1e-6);
+        const QString failure = tree.compare(image, ROUNDING);
         QVERIFY2(failure.isEmpty(), qPrintable(failure));
     }
 }
@@ -1199,6 +1204,21 @@ void RasterPatternTest::backdropOfCells()
             // Between the cells
             QVERIFY(std::abs(getValue(image, 40, 0, 0, 0) - 0.6) < 1e-6);
         }
+    }
+
+    // The magenta under the cell is mixed with its cyan by Multiply, although no object of the cell has any magenta. The group after it does not see it.
+    RasterTestTree inks;
+    inks.pageSpace = Model::CMYK;
+    inks.size = QSize(30, 12);
+    const Node yellow = Node::fill(QRectF(3, 3, 4, 4), RasterSourceColor::cmyk(0.0, 0.0, 0.6, 0.0), Mode::Multiply, 0.7);
+    const Tiling tiling = createTiling(QRectF(0, 0, 8, 8), 10, 10, { Node::fill(QRectF(0, 0, 6, 6), RasterSourceColor::cmyk(0.5, 0.0, 0.0, 0.0), Mode::Multiply), Node::group(true, true, { yellow, yellow }).withAlpha(0.5) }, QPointF(0.25, 0.5));
+    inks.children = { Node::fill(QRectF(0, 0, 30, 12), RasterSourceColor::cmyk(0.0, 0.6, 0.0, 0.0)), Node::fill(QRectF(0, 0, 30, 12), red()).withTiling(tiling) };
+    for (const Settings::Shortcuts shortcuts : { Settings::Shortcuts(Settings::AllShortcuts), Settings::Shortcuts(Settings::NoShortcut) })
+    {
+        Settings settings = inks.createSettings();
+        settings.shortcuts = shortcuts;
+        const QString failure = inks.check(settings, 1e-5);
+        QVERIFY2(failure.isEmpty(), qPrintable(failure));
     }
 
     // Overlapping cells are one group too, so the second one sees the first one: three quarters of the pixels have two cells
