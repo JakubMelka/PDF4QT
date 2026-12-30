@@ -30,6 +30,7 @@
 #include "rastertestpages.h"
 
 #include "pdfcms.h"
+#include "pdfdecodedimage.h"
 #include "pdfdocument.h"
 #include "pdffont.h"
 #include "pdfoptionalcontent.h"
@@ -462,7 +463,7 @@ void DefaultColorSpacesTest::compareScene(const PDFDocument& document, const Squ
         }
         else if (item.type == PDFRasterItem::Type::Image)
         {
-            const PDFImage& image = *scene->images.at(size_t(item.image)).image;
+            const PDFDecodedImage& image = *scene->images.at(size_t(item.image));
             colorSpace = image.getColorSpace();
             for (const char sample : image.getImageData().getData().first(qsizetype(colorSpace->getColorComponentCount())))
             {
