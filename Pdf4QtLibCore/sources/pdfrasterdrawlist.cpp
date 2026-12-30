@@ -318,6 +318,14 @@ private:
 
     // A page can have thousands of masks, so a list must not cost anything for all the groups and masks of the scene
     std::unordered_set<int> m_visitedGroups;
+
+    /// Where the just added item is among the items of its group
+    struct Siblings
+    {
+        const std::vector<int>* items = nullptr;
+        size_t position = 0;
+    };
+    Siblings m_siblings;
     std::map<int, int> m_masks;             ///< Index in the list for the soft masks of the scene, -1 = not implemented, REFUSED_MASK
     std::map<std::tuple<int, int, PDFRasterConversionMode>, int> m_conversions; ///< Source, target
 
@@ -875,14 +883,16 @@ bool PDFRasterDrawListBuilder::prepareMask(const PDFRasterItem& item, int depth,
 PDFRasterDrawListBuilder::Nodes PDFRasterDrawListBuilder::createChildren(const PDFRasterGroup& group, const Context& context)
 {
     Nodes nodes;
-    for (const int index : group.items)
+    for (size_t i = 0; i < group.items.size(); ++i)
     {
         if (isStopped())
         {
             break;
         }
+        const int index = group.items[i];
         if (index >= 0 && size_t(index) < m_scene.items.size())
         {
+            m_siblings = Siblings{ &group.items, i };
             addItem(m_scene.items[index], context, nodes);
         }
     }
@@ -1144,6 +1154,20 @@ void PDFRasterDrawListBuilder::addArea(const PDFRasterItem& item, const Context&
 void PDFRasterDrawListBuilder::addImage(const PDFRasterItem& item, const Context& context, Nodes& nodes)
 {
     if (isHidden(item, item.fill))
+    {
+        return;
+    }
+
+    const auto getNeighbor = [this](int offset) -> std::optional<QTransform>
+    {
+        // An index before the first item is a large number
+        const size_t position = m_siblings.position + size_t(offset);
+        const int index = position < m_siblings.items->size() ? (*m_siblings.items)[position] : -1;
+        const PDFRasterItem* neighbor = index >= 0 && size_t(index) < m_scene.items.size() ? &m_scene.items[size_t(index)] : nullptr;
+        const bool isImage = neighbor && (neighbor->type == PDFRasterItem::Type::Image || neighbor->type == PDFRasterItem::Type::StencilMask);
+        return isImage ? std::optional<QTransform>(neighbor->matrix * m_settings.toDevice) : std::nullopt;
+    };
+    if (PDFRasterImageFactory::isHiddenStrip(item.matrix * m_settings.toDevice, getNeighbor))
     {
         return;
     }

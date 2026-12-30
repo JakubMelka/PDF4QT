@@ -162,7 +162,9 @@ private slots:
     // The area of the image
     void strips_data();
     void strips();
+    void thinStrips_data();
     void thinStrips();
+    void thinNeighbors();
     void thinImages_data();
     void thinImages();
     void clippedImages();
@@ -765,18 +767,86 @@ void RasterImageTest::strips()
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
 }
 
+void RasterImageTest::thinStrips_data()
+{
+    QTest::addColumn<int>("quarters");
+    QTest::addColumn<double>("size");
+    QTest::addColumn<bool>("isReversed");
+    for (int i = 0; i < 4; ++i)
+    {
+        QTest::addRow("0.37 px, %d degrees", 90 * i) << i << 0.37 << (i >= 2);
+    }
+    QTest::newRow("0.024 px") << 0 << 0.024 << false;
+    QTest::newRow("0.9 px") << 0 << 0.9 << true;
+}
+
 void RasterImageTest::thinStrips()
 {
-    // An image divided into strips thinner than a pixel: the strip with the middle of the pixel covers it whole, so nothing is visible through the others
+    // A page with ca 0.5 divided into strips thinner than a pixel, painted from any end: only the strip with the middle of the pixel paints it, the others
+    // would make stripes. The producer has rounded the matrices to 3 places.
+    QFETCH(int, quarters);
+    QFETCH(double, size);
+    QFETCH(bool, isReversed);
+    const bool isTurned = quarters % 2 != 0;
+    const int count = int(60.0 / size);
     RasterTestPage page;
-    page.setGroup("/CS /DeviceRGB");
-    const QByteArray image = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceRGB", { 255, 51, 102 }, QByteArray() });
-    for (int i = 0; i < 100; ++i)
+    page.setGroup("/CS /DeviceGray");
+    std::array<QByteArray, 2> images;
+    for (unsigned int i = 0; i < 2; ++i)
     {
-        page.add(drawImage(image, createMatrix(QRectF(20.0, 30.0 + 0.37 * i, 50.0, 0.37), 0, false)));
+        images[i] = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 51 + 102 * i }, QByteArray() });
     }
-    const QString failure = compare(draw(page), [](int x, int y) { return std::vector<double>{ 1.0, 0.2, 0.4, QRect(20, 30, 50, 37).contains(x, y) ? 1.0 : 0.0 }; });
+    page.add(page.addState("/ca 0.5") + " gs ");
+    const auto getSide = [size](int index) { return 30.0 + std::round(index * size * 1000.0) / 1000.0; };
+    for (int i = 0; i < count; ++i)
+    {
+        const int index = isReversed ? count - 1 - i : i;
+        const QRectF strip(QPointF(20.0, getSide(index)), QPointF(150.0, getSide(index + 1)));
+        page.add(drawImage(images[size_t(index % 2)], createMatrix(isTurned ? QRectF(strip.top(), strip.left(), strip.height(), strip.width()) : strip, quarters, false)));
+    }
+    const int end = int(std::floor(getSide(count) + 0.5));
+    const QString failure = compare(draw(page), [&](int x, int y)
+    {
+        const int along = isTurned ? y : x;
+        const int across = isTurned ? x : y;
+        // A middle on a common side belongs to the first strip
+        int index = 0;
+        while (getSide(index + 1) < across + 0.5 - 1e-6)
+        {
+            ++index;
+        }
+        return std::vector<double>{ index % 2 == 0 ? 0.2 : 0.6, along >= 20 && along < 150 && across >= 30 && across < end ? 0.5 : 0.0 };
+    });
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
+}
+
+void RasterImageTest::thinNeighbors()
+{
+    // Thin images that are not strips of one image keep their area: alone, two together without a middle of a pixel, with a gap between them, of another
+    // width, and with another object between them
+    const auto getAlpha = [](const std::vector<QRectF>& boxes, const QByteArray& between, int x, int y)
+    {
+        RasterTestPage page;
+        page.setGroup("/CS /DeviceGray");
+        const QByteArray image = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 255 }, QByteArray() });
+        for (const QRectF& box : boxes)
+        {
+            page.add(drawImage(image, createMatrix(box, 0, false)) + between);
+        }
+        const RasterTestImage result = draw(page);
+        return result.errors.isEmpty() ? double(result.getValue(x, y, 1)) : -1.0;
+    };
+    const auto isNear = [](double value, double expected) { return std::abs(value - expected) < 1e-5; };
+    const QRectF thin(20.0, 30.0, 100.0, 0.2);
+    QVERIFY(isNear(getAlpha({ thin }, "", 50, 30), 0.2));
+    QVERIFY(isNear(getAlpha({ thin, QRectF(20.0, 30.2, 100.0, 0.2) }, "", 50, 30), 1.0 - 0.8 * 0.8));
+    QVERIFY(isNear(getAlpha({ thin, QRectF(20.0, 31.0, 100.0, 5.0) }, "", 50, 30), 0.2));
+    QVERIFY(isNear(getAlpha({ thin, QRectF(20.0, 30.2, 90.0, 0.6) }, "", 115, 30), 0.2));
+    QVERIFY(isNear(getAlpha({ thin, QRectF(30.0, 30.2, 90.0, 0.6) }, "", 25, 30), 0.2));
+    QVERIFY(isNear(getAlpha({ QRectF(20.0, 30.8, 100.0, 0.2), QRectF(20.0, 31.0, 100.0, 5.0) }, "0 0 1 1 re f ", 50, 30), 0.2));
+
+    // The same strips without the object between them are one image
+    QVERIFY(isNear(getAlpha({ QRectF(20.0, 30.8, 100.0, 0.2), QRectF(20.0, 31.0, 100.0, 5.0) }, "", 50, 30), 0.0));
 }
 
 void RasterImageTest::thinImages_data()

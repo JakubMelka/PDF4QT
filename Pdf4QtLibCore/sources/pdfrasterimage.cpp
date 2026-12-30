@@ -60,8 +60,24 @@ public:
     /// Rounds the sides, unless nothing would be left
     static std::pair<double, double> getRoundedSides(double begin, double end)
     {
-        const std::pair<double, double> rounded(getRoundedSide(begin), getRoundedSide(end));
-        return rounded.first < rounded.second ? rounded : std::pair<double, double>(begin, end);
+        return isMiddleInside(begin, end) ? std::pair<double, double>(getRoundedSide(begin), getRoundedSide(end)) : std::pair<double, double>(begin, end);
+    }
+
+    /// Contains the interval the middle of a pixel?
+    static bool isMiddleInside(double begin, double end) { return getRoundedSide(begin) < getRoundedSide(end); }
+
+    static bool isNear(double first, double second)
+    {
+        // The numbers of the matrices are rounded by the producers
+        constexpr double TOLERANCE = 0.05;
+        return std::abs(first - second) < TOLERANCE;
+    }
+
+    /// The area of an image parallel to the axes, else nothing
+    static std::optional<QRectF> getParallelBox(const QTransform& toDevice)
+    {
+        const bool isParallel = PDFRasterImageSampler::isInvertible(toDevice) && PDFRasterImageSampler::getDirection(toDevice) != PDFRasterImageSampler::Direction::Other;
+        return isParallel ? std::optional<QRectF>(toDevice.mapRect(QRectF(0.0, 0.0, 1.0, 1.0))) : std::nullopt;
     }
 
     static PDFRasterShape createRectangle(const QRectF& box, const QTransform& matrix, const QRect& page)
@@ -795,6 +811,53 @@ PDFRasterShape PDFRasterImageFactory::createShape(const QTransform& toDevice, co
     PDFRasterShape shape = PDFRasterImageHelper::createRoundedRectangle(box, page);
     clip = clip != 0 && clips.intersect(&shape, clip) ? 0 : clip;
     return shape;
+}
+
+bool PDFRasterImageFactory::isHiddenStrip(const QTransform& toDevice, const NeighborFunction& getNeighbor)
+{
+    using Helper = PDFRasterImageHelper;
+
+    // The strips are joined as long as there is no middle of a pixel in them, that is at most a pixel of them
+    constexpr int MAXIMUM_NEIGHBOR_COUNT = 256;
+    const std::optional<QRectF> box = Helper::getParallelBox(toDevice);
+    for (const bool isRow : { false, true })
+    {
+        const auto getSides = [isRow](const QRectF& rectangle) { return isRow ? std::pair<double, double>(rectangle.top(), rectangle.bottom()) : std::pair<double, double>(rectangle.left(), rectangle.right()); };
+        const auto getOtherSides = [isRow](const QRectF& rectangle) { return isRow ? std::pair<double, double>(rectangle.left(), rectangle.right()) : std::pair<double, double>(rectangle.top(), rectangle.bottom()); };
+        if (!box || Helper::isMiddleInside(getSides(*box).first, getSides(*box).second))
+        {
+            continue;
+        }
+
+        auto [begin, end] = getSides(*box);
+        const std::pair<double, double> common = getOtherSides(*box);
+        for (const int step : { -1, 1 })
+        {
+            for (int i = 1; i <= MAXIMUM_NEIGHBOR_COUNT; ++i)
+            {
+                const std::optional<QTransform> neighbor = getNeighbor(i * step);
+                const std::optional<QRectF> neighborBox = neighbor ? Helper::getParallelBox(*neighbor) : std::nullopt;
+                if (!neighborBox || !Helper::isNear(getOtherSides(*neighborBox).first, common.first) || !Helper::isNear(getOtherSides(*neighborBox).second, common.second))
+                {
+                    break;
+                }
+
+                const std::pair<double, double> sides = getSides(*neighborBox);
+                const bool isBefore = Helper::isNear(sides.second, begin);
+                if (!isBefore && !Helper::isNear(sides.first, end))
+                {
+                    break;
+                }
+                begin = std::min(begin, sides.first);
+                end = std::max(end, sides.second);
+                if (Helper::isMiddleInside(begin, end))
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
 }
 
 }   // namespace pdf

@@ -31,6 +31,7 @@
 #include <QSize>
 #include <QTransform>
 
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -143,13 +144,21 @@ public:
     /// Creates the area of an image. The sides parallel to the axes are rounded to whole pixels: only a pixel whose middle is inside is painted
     /// (10.7.4), so the strips of a scan have no pale line between them, and no pixel belongs to two of them. The sides of a clip, which is a
     /// rectangle, are rounded in the same way, because the strips are often clipped by their own outlines. PDFPainterClip::drawImage does the
-    /// same in the normal view. An image thinner than a pixel with no middle of a pixel inside does not disappear, it has its exact area. It
-    /// is decided from the matrix, so it does not depend on the tiles.
+    /// same in the normal view. An image thinner than a pixel with no middle of a pixel inside does not disappear, it has its exact area;
+    /// isHiddenStrip is asked before for a strip of a larger image. It is decided from the matrix, so it does not depend on the tiles.
     /// \param toDevice From the unit square to the device
     /// \param page The whole picture
     /// \param clips Clips
     /// \param clip Clip of the image; 0, if it is a part of the shape already
     static PDFRasterShape createShape(const QTransform& toDevice, const QRect& page, const PDFRasterClips& clips, int& clip);
+
+    /// Images painted before and after an image: the matrix from the unit square to the device of the n-th next one, for a negative number of
+    /// a previous one; nothing, if it is not an image
+    using NeighborFunction = std::function<std::optional<QTransform>(int)>;
+
+    /// Is the image a strip thinner than a pixel, whose neighbors paint the pixel? A scan can be divided into thousands of strips. Only the
+    /// strip with the middle of a pixel paints it then: with their exact areas too, the others would make stripes in a transparent image.
+    static bool isHiddenStrip(const QTransform& toDevice, const NeighborFunction& getNeighbor);
 };
 
 }   // namespace pdf
