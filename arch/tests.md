@@ -216,6 +216,7 @@ Facts needed to run them:
 | `UnitTestsAppMcpReview` | [tst_appmcpreviewtest.cpp](../UnitTests/tst_appmcpreviewtest.cpp) | MCP actions of the tool review over HTTP: schemas, limits, the permission of content (step 7, MCP). |
 | `UnitTestsDiff` | [tst_difftest.cpp](../UnitTests/tst_difftest.cpp) | The comparison of documents, its report and the tool Compare of the core (step 7c, P5). |
 | `UnitTestsColorProfiles` | [tst_colorprofilestest.cpp](../UnitTests/tst_colorprofilestest.cpp) | The folders of the installed ICC profiles of Linux and macOS and their walk (step 7c, skeleton). |
+| `UnitTestsColorTransformCache` | [tst_colortransformcachetest.cpp](../UnitTests/tst_colortransformcachetest.cpp) | The cache of the colors of images converted by Little CMS: the same result as without it, samples of 16 bits, replaced entries, threads; the rows of the samples of an image. |
 | `UnitTestsAppToolCompare` | [tst_apptoolcomparetest.cpp](../UnitTests/tst_apptoolcomparetest.cpp) | GUI of Compare in its own tab, PDF4QT --compare (step 7c, P6). |
 | `UnitTestsDiffOverlay` | [tst_diffoverlaytest.cpp](../UnitTests/tst_diffoverlaytest.cpp) | The views and the overlay of the canvas of Compare (step 7c, P6). |
 | `UnitTestsAppToolMeasure` | [tst_apptoolmeasuretest.cpp](../UnitTests/tst_apptoolmeasuretest.cpp) | GUI of Measure, its drawing and dialogs (step 7c, P7). |

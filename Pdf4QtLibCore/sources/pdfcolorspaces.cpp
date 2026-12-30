@@ -29,6 +29,7 @@
 #include "pdfcms.h"
 #include "pdfexecutionpolicy.h"
 
+#include <array>
 #include <QCryptographicHash>
 #include <QMutex>
 #include <QMutexLocker>
@@ -343,6 +344,68 @@ QColor PDFAbstractColorSpace::getDefaultColor(const PDFCMS* cms, RenderingIntent
     return getColor(getDefaultColorOriginal(), cms, intent, reporter, true);
 }
 
+/// Fast reading of a row of the image samples of 1 or 8 bits (most of the images) without
+/// the bit reader. The values are the same as the values read by the bit reader: a sample
+/// multiplied by the reciprocal of the maximal sample.
+class PDFImageRowReader
+{
+public:
+    PDFImageRowReader() = delete;
+
+    /// Reads a row of the samples. Returns false (and reads nothing), if the samples have another
+    /// number of bits, or if the data of the row are not complete.
+    /// \param imageData Image data
+    /// \param row Row
+    /// \param count Number of the samples of the row
+    /// \param output Output buffer for \p count values
+    static bool read(const PDFImageData& imageData, unsigned int row, unsigned int count, float* output);
+};
+
+bool PDFImageRowReader::read(const PDFImageData& imageData, unsigned int row, unsigned int count, float* output)
+{
+    static const std::array<float, 256> SAMPLES = []()
+    {
+        std::array<float, 256> samples = { };
+        for (size_t i = 0; i < samples.size(); ++i)
+        {
+            samples[i] = static_cast<float>(double(i) * (1.0 / 255.0));
+        }
+        return samples;
+    }();
+
+    const unsigned int bitsPerComponent = imageData.getBitsPerComponent();
+    if (bitsPerComponent != 1 && bitsPerComponent != 8)
+    {
+        return false;
+    }
+
+    const QByteArray& data = imageData.getData();
+    const quint64 offset = quint64(row) * imageData.getStride();
+    const quint64 size = (quint64(count) * bitsPerComponent + 7) / 8;
+    if (offset + size > quint64(data.size()))
+    {
+        return false;
+    }
+
+    const unsigned char* input = reinterpret_cast<const unsigned char*>(data.constData()) + offset;
+    if (bitsPerComponent == 8)
+    {
+        for (unsigned int i = 0; i < count; ++i)
+        {
+            output[i] = SAMPLES[input[i]];
+        }
+    }
+    else
+    {
+        for (unsigned int i = 0; i < count; ++i)
+        {
+            output[i] = static_cast<float>((input[i >> 3] >> (7 - (i & 7))) & 1);
+        }
+    }
+
+    return true;
+}
+
 QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                                        const PDFImageData& softMask,
                                        const PDFCMS* cms,
@@ -415,10 +478,13 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                         {
                             // Just read all values and multiply them with coefficient
                             const unsigned int pixelCount = imageData.getWidth() * componentCount;
-                            for (unsigned int j = 0; j < pixelCount; ++j)
+                            if (!PDFImageRowReader::read(imageData, i, pixelCount, inputColors.data()))
                             {
-                                PDFReal value = reader.read();
-                                *itInputColor++ = value * coefficient;
+                                for (unsigned int j = 0; j < pixelCount; ++j)
+                                {
+                                    PDFReal value = reader.read();
+                                    *itInputColor++ = value * coefficient;
+                                }
                             }
                         }
 
@@ -2116,14 +2182,16 @@ size_t PDFICCBasedColorSpace::getColorComponentCount() const
 
 void PDFICCBasedColorSpace::fillRGBBuffer(const std::vector<float>& colors, unsigned char* outputBuffer, RenderingIntent intent, const PDFCMS* cms, PDFRenderErrorReporter* reporter) const
 {
-    size_t colorComponentCount = getColorComponentCount();
-    std::vector<float> clippedColors(colors.size(), 0.0f);
-    for (size_t i = 0, colorCount = colors.size(); i < colorCount; ++i)
+    const size_t colorComponentCount = getColorComponentCount();
+    std::vector<float> clippedColors = colors;
+    for (size_t componentIndex = 0; componentIndex < colorComponentCount; ++componentIndex)
     {
-        const size_t componentIndex = i % colorComponentCount;
-        const size_t imin = 2 * componentIndex + 0;
-        const size_t imax = 2 * componentIndex + 1;
-        clippedColors[i] = qBound(m_range[imin], colors[i], m_range[imax]);
+        const float minimum = m_range[2 * componentIndex + 0];
+        const float maximum = m_range[2 * componentIndex + 1];
+        for (size_t i = componentIndex, colorCount = colors.size(); i < colorCount; i += colorComponentCount)
+        {
+            clippedColors[i] = qBound(minimum, clippedColors[i], maximum);
+        }
     }
 
     if (!cms->fillRGBBufferFromICC(clippedColors, intent, outputBuffer, m_iccProfileDataChecksum, m_iccProfileData, reporter))
