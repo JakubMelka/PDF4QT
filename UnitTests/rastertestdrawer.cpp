@@ -66,12 +66,17 @@ RasterTestTileDrawer::Page RasterTestTileDrawer::createPage(const pdf::PDFDocume
         settings.inks.assign(options.spotInks.cbegin(), options.spotInks.cend());
     }
     settings.pageIntent = m_pageIntent;
+    settings.filter = m_filter;
 
     static const char* const DEVICE_NAMES[] = { "DeviceGray", "DeviceRGB", "DeviceCMYK" };
     settings.pageColorSpace = pdf::PDFAbstractColorSpace::createDeviceColorSpaceByName(nullptr, &document, &iccProfileCache, DEVICE_NAMES[int(options.pageSpace.model)]);
 
     const pdf::PDFRasterContentFactory sourceFactory;
     settings.sourceFactory = &sourceFactory;
+    if (m_settingsFunction)
+    {
+        m_settingsFunction(settings);
+    }
 
     Page result;
     result.scene = pdf::PDFRasterSceneRecorder::record(page, &document, &fontCache, &iccProfileCache, settings.cms.data(), &activity, options.control, &result.errors);

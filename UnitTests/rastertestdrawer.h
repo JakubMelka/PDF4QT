@@ -33,6 +33,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
+
 namespace pdftest
 {
 
@@ -42,10 +44,12 @@ class RasterTestTileDrawer : public RasterTestDrawer
 public:
     explicit RasterTestTileDrawer(RasterTestImage::Kind kind,
                                   pdf::PDFRasterDrawListSettings::Shortcuts shortcuts = pdf::PDFRasterDrawListSettings::AllShortcuts,
-                                  pdf::RenderingIntent pageIntent = pdf::RenderingIntent::RelativeColorimetric) :
+                                  pdf::RenderingIntent pageIntent = pdf::RenderingIntent::RelativeColorimetric,
+                                  pdf::PDFRasterContentFilter filter = pdf::PDFRasterContentFilter()) :
         m_kind(kind),
         m_shortcuts(shortcuts),
-        m_pageIntent(pageIntent)
+        m_pageIntent(pageIntent),
+        m_filter(filter)
     {
 
     }
@@ -58,7 +62,6 @@ public:
     /// be drawn right.
     QStringList getMissingFeatures(const pdf::PDFDocument& document, pdf::PDFInteger pageIndex, const RasterTestDrawOptions& options) const;
 
-private:
     /// Prepared page. The settings of the list keep the color management.
     struct Page
     {
@@ -69,9 +72,15 @@ private:
 
     Page createPage(const pdf::PDFDocument& document, pdf::PDFInteger pageIndex, const RasterTestDrawOptions& options) const;
 
+    /// Changes the settings of every draw list
+    void setSettingsFunction(std::function<void(pdf::PDFRasterDrawListSettings&)> function) { m_settingsFunction = std::move(function); }
+
+private:
     RasterTestImage::Kind m_kind;
     pdf::PDFRasterDrawListSettings::Shortcuts m_shortcuts;
     pdf::RenderingIntent m_pageIntent;
+    pdf::PDFRasterContentFilter m_filter;
+    std::function<void(pdf::PDFRasterDrawListSettings&)> m_settingsFunction;
 };
 
 }   // namespace pdftest

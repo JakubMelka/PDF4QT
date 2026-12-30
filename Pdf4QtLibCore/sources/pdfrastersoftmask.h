@@ -37,8 +37,7 @@ class PDFRasterSoftMaskFactory
 public:
     PDFRasterSoftMaskFactory() = delete;
 
-    /// Creates a soft mask of the scene
-    /// \returns nullptr, if it is not implemented
+    /// Creates a soft mask of the scene. A mask that cannot be prepared hides everything, and the error is reported.
     static std::shared_ptr<const PDFRasterMask> createMask(const PDFRasterSourceFactory::MaskRequest& request);
 };
 

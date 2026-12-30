@@ -26,6 +26,7 @@
 #include "pdfgraphicskernelmemory.h"
 #include "pdfrasterimage.h"
 #include "pdfoperationcontrol.h"
+#include "pdfpattern.h"
 #include "pdfdbgheap.h"
 
 #include <algorithm>
@@ -49,6 +50,38 @@ QRect PDFRasterSource::getBounds() const
     // More than the largest page, on both sides
     constexpr int MAXIMUM_COORDINATE = 1 << 29;
     return QRect(QPoint(-MAXIMUM_COORDINATE, -MAXIMUM_COORDINATE), QPoint(MAXIMUM_COORDINATE, MAXIMUM_COORDINATE));
+}
+
+PDFRasterContentFilter::Colors PDFRasterContentFilter::getColor(const PDFAbstractColorSpace* space)
+{
+    using ColorSpace = PDFAbstractColorSpace::ColorSpace;
+
+    // The base space of an Indexed space is never an Indexed one
+    if (space && space->getColorSpace() == ColorSpace::Indexed)
+    {
+        space = static_cast<const PDFIndexedColorSpace*>(space)->getBaseColorSpace().data();
+    }
+
+    switch (space ? space->getColorSpace() : ColorSpace::Invalid)
+    {
+        case ColorSpace::DeviceGray:
+            return DeviceGray;
+        case ColorSpace::DeviceRGB:
+            return DeviceRGB;
+        case ColorSpace::DeviceCMYK:
+            return DeviceCMYK;
+        case ColorSpace::ICCBased:
+            return ICCBased;
+        case ColorSpace::CalGray:
+        case ColorSpace::CalRGB:
+        case ColorSpace::Lab:
+            return Calibrated;
+        case ColorSpace::Separation:
+        case ColorSpace::DeviceN:
+            return Spot;
+        default:
+            return Colors();
+    }
 }
 
 PDFRasterMask::~PDFRasterMask() = default;
@@ -157,6 +190,10 @@ private:
     PDFRasterGroupColorsPointer createGroupColors(const Context* parent, int space) const;
     const PDFRasterObjectColorConversion& getConversion(const PDFColorSpacePointer& space, const Context& context, PDFRasterConversionMode mode);
     static PDFRasterConversionMode getMode(const PDFRasterItem& item) { return { item.state.renderingIntent, item.state.blackPointCompensation }; }
+
+    /// Does the filter of the content hide the part of the item painted by \p paint?
+    bool isHidden(const PDFRasterItem& item, const PDFRasterPaint& paint) const;
+    bool isOverprinted(const PDFRasterItem& item, bool isStroke) const { return m_settings.isOverprintUsed && (isStroke ? item.state.overprint.overprintStroking : item.state.overprint.overprintFilling); }
 
     /// Components of the group that the overprint of the item keeps, if its color specifies only the \p painted ones
     Mask getKeptComponents(const PDFRasterItem& item, bool isStroke, const Context& context, Mask painted) const;
@@ -271,6 +308,7 @@ private:
 
     const PDFRasterScene& m_scene;
     const PDFRasterDrawListSettings& m_settings;
+    PDFRasterDrawListSettings m_maskSettings;   ///< For the lists of soft masks
     const PDFRasterDrawListRoot& m_root;
     const std::shared_ptr<PDFRasterPreparation> m_preparation;
     PDFRasterDrawList& m_list;
@@ -294,13 +332,14 @@ private:
 PDFRasterDrawListBuilder::PDFRasterDrawListBuilder(const PDFRasterScene& scene, const PDFRasterDrawListSettings& settings, const PDFRasterDrawListRoot& root, PDFRasterDrawList& list) :
     m_scene(scene),
     m_settings(settings),
+    m_maskSettings(settings),
     m_root(root),
     m_preparation(root.nesting.preparation ? root.nesting.preparation : std::make_shared<PDFRasterPreparation>()),
     m_list(list),
     m_page(QPoint(0, 0), settings.size),
     m_visible(m_page)
 {
-
+    m_maskSettings.filter = PDFRasterContentFilter();
 }
 
 void PDFRasterDrawListBuilder::reportError(RenderErrorType type, const QString& message)
@@ -430,6 +469,7 @@ void PDFRasterDrawListBuilder::build()
     }
 
     m_preparation->elementCount += m_root.kind != PDFRasterDrawListRoot::Kind::Page ? PDFRasterPreparation::LIST_COST : 0;
+    m_preparation->elementCount += m_root.kind == PDFRasterDrawListRoot::Kind::Cell ? qint64(m_scene.clips.size()) / PDFRasterPreparation::CLIPS_OF_ELEMENT : 0;
     if (m_preparation->elementCount > m_settings.maximumElementCount)
     {
         m_preparation->isTooLarge = true;
@@ -478,7 +518,8 @@ void PDFRasterDrawListBuilder::build()
     group.bounds = m_visible;
     group.space = context.space;
     group.isKnockout = rootGroup.knockout;
-    group.isShapeUsed = m_root.kind == PDFRasterDrawListRoot::Kind::Cell && !m_list.m_isOpaque;
+    const bool isShapeOfKind = m_root.kind == PDFRasterDrawListRoot::Kind::Cell ? !m_list.m_isOpaque : m_settings.isPageShapeUsed && m_root.kind == PDFRasterDrawListRoot::Kind::Page;
+    group.isShapeUsed = m_root.isShapeNeeded || isShapeOfKind;
     group.isBackdropUsed = m_root.isBackdrop && !(isShortcut(Shortcut::IsolateNormal) && isNormalOnly(nodes));
     m_list.m_groups.push_back(group);
     flatten(0, std::move(nodes));
@@ -587,15 +628,54 @@ const PDFRasterObjectColorConversion& PDFRasterDrawListBuilder::getConversion(co
     return it->second;
 }
 
+bool PDFRasterDrawListBuilder::isHidden(const PDFRasterItem& item, const PDFRasterPaint& paint) const
+{
+    using Filter = PDFRasterContentFilter;
+    using ItemType = PDFRasterItem::Type;
+
+    // The color of a tiling pattern is that of the objects in its cell
+    const PDFAbstractColorSpace* space = nullptr;
+    Filter::Contents contents;
+    if (paint.type == PDFRasterPaint::Type::Color)
+    {
+        contents = item.type == ItemType::Glyphs ? Filter::Text : Filter::Vectors;
+        space = paint.colorSpace.data();
+    }
+    else if (paint.type == PDFRasterPaint::Type::Tiling)
+    {
+        contents = Filter::Patterns;
+    }
+    else if (paint.type == PDFRasterPaint::Type::Shading)
+    {
+        contents = Filter::Shadings;
+        const bool isValid = paint.pattern >= 0 && size_t(paint.pattern) < m_scene.shadings.size() && m_scene.shadings[size_t(paint.pattern)].pattern;
+        const PDFShadingPattern* pattern = isValid ? m_scene.shadings[size_t(paint.pattern)].pattern->getShadingPattern() : nullptr;
+        space = pattern ? pattern->getColorSpace() : nullptr;
+    }
+
+    if (item.type == ItemType::Image || item.type == ItemType::StencilMask)
+    {
+        contents = Filter::Images;
+        if (item.type == ItemType::Image)
+        {
+            space = item.image >= 0 && size_t(item.image) < m_scene.images.size() ? m_scene.images[size_t(item.image)]->getColorSpace().data() : nullptr;
+        }
+    }
+    return (contents & m_settings.filter.hiddenContents) || (Filter::getColor(space) & m_settings.filter.hiddenColors);
+}
+
 PDFRasterDrawListBuilder::Mask PDFRasterDrawListBuilder::getKeptComponents(const PDFRasterItem& item, bool isStroke, const Context& context, Mask painted) const
 {
-    const bool isOverprint = isStroke ? item.state.overprint.overprintStroking : item.state.overprint.overprintFilling;
-    return isOverprint && !m_root.isAlphaOnly ? context.colors->getComponents() & ~painted : 0;
+    return isOverprinted(item, isStroke) && !m_root.isAlphaOnly ? context.colors->getComponents() & ~painted : 0;
 }
 
 bool PDFRasterDrawListBuilder::preparePaint(const PDFRasterItem& item, const PDFRasterPaint& paint, bool isStroke, const Context& context, Paint& result)
 {
     result.alpha = PDFRasterColorSpaceHelper::clamp(isStroke ? item.state.strokeAlpha : item.state.fillAlpha);
+    if (isHidden(item, paint))
+    {
+        return true;
+    }
 
     switch (paint.type)
     {
@@ -700,7 +780,11 @@ int PDFRasterDrawListBuilder::addSource(const PDFRasterItem& item, bool isStroke
     }
     if (!source)
     {
-        reportMissing(feature);
+        // Nothing is missing, if the creation was canceled; the list is not valid then
+        if (!isStopped())
+        {
+            reportMissing(feature);
+        }
         return -1;
     }
 
@@ -755,7 +839,7 @@ bool PDFRasterDrawListBuilder::prepareMask(const PDFRasterItem& item, int depth,
             PDFRasterSourceFactory::MaskRequest request;
             request.scene = &m_scene;
             request.softMask = index;
-            request.settings = &m_settings;
+            request.settings = &m_maskSettings;
             request.clips = m_list.m_clips;
             request.reportError = createErrorFunction();
             request.nesting = PDFRasterNesting{ depth + 1, m_preparation };
@@ -1037,6 +1121,11 @@ void PDFRasterDrawListBuilder::addGlyphs(const PDFRasterItem& item, const Contex
 
 void PDFRasterDrawListBuilder::addArea(const PDFRasterItem& item, const Context& context, Nodes& nodes)
 {
+    if (isHidden(item, item.fill))
+    {
+        return;
+    }
+
     Node node = createNode(item, context);
     node.fill.alpha = PDFRasterColorSpaceHelper::clamp(item.state.fillAlpha);
     node.bounds = m_visible;
@@ -1054,6 +1143,11 @@ void PDFRasterDrawListBuilder::addArea(const PDFRasterItem& item, const Context&
 
 void PDFRasterDrawListBuilder::addImage(const PDFRasterItem& item, const Context& context, Nodes& nodes)
 {
+    if (isHidden(item, item.fill))
+    {
+        return;
+    }
+
     // The area of the image is a shape as any other, only its sides are rounded. The source is not created for an invisible one.
     Node node = createNode(item, context);
     node.fill.alpha = PDFRasterColorSpaceHelper::clamp(item.state.fillAlpha);
@@ -1087,7 +1181,7 @@ void PDFRasterDrawListBuilder::addFillStroke(const PDFRasterItem& item, Node&& n
     // non-knockout group. With Normal it is the same as the knockout group, if the alpha is not a part of the shape (AIS) and the
     // color of the stroke has no opacity of its own: the fill is visible through it then. So it is, if the overprint of the stroke keeps
     // a component.
-    const bool isOverprintGroup = item.state.overprint.overprintFilling && item.state.overprint.overprintStroking && node.fill.alpha == node.stroke.alpha;
+    const bool isOverprintGroup = isOverprinted(item, false) && isOverprinted(item, true) && node.fill.alpha == node.stroke.alpha;
     const bool isGroup = !isShortcut(Shortcut::FillStroke) || (isOverprintGroup && (node.blendMode != BlendMode::Normal || node.isAlphaShape || node.stroke.kept != 0 || isTranslucent(node.stroke)));
     if (!isGroup)
     {
@@ -1427,7 +1521,7 @@ void PDFRasterDrawListBuilder::addGroupNode(Node&& node, const Context& context,
     {
         node.bounds = node.bounds.united(child.bounds);
     }
-    if (m_boxClip != 0 && node.clips[0] == m_boxClip && isContained(node.children, m_boxClip))
+    if (m_boxClip != 0 && node.clips[0] != 0 && isContained(node.children, node.clips[0]))
     {
         // The content ends at the sides of the cell. A clip would make the common edge of two cells visible.
         node.clips[0] = 0;
@@ -1456,7 +1550,9 @@ void PDFRasterDrawListBuilder::addGroupNode(Node&& node, const Context& context,
         {
             childBounds = childBounds.united(child.bounds);
         }
-        if (isDissolved && std::all_of(node.clips.cbegin(), node.clips.cend(), [this, &childBounds](int clip) { return isClipFull(clip, childBounds); }))
+        // The bounds are cut by the visible area. Outside of the page nothing matters, but the cell of a pattern must not paint out of its box.
+        const auto isWithoutEffect = [this, &childBounds](int clip) { return clip == 0 || (m_boxClip == 0 && isClipFull(clip, childBounds)); };
+        if (isDissolved && std::all_of(node.clips.cbegin(), node.clips.cend(), isWithoutEffect))
         {
             std::move(node.children.begin(), node.children.end(), std::back_inserter(nodes));
             return;
@@ -1586,9 +1682,9 @@ void PDFRasterDrawListBuilder::finishGroups()
 {
     // The groups are after their parents. What is painted in a group is known from the innermost ones.
     std::vector<PDFRasterDrawGroup>& groups = m_list.m_groups;
-    if (groups.front().isBackdropUsed)
+    if (groups.front().isBackdropUsed || m_root.isGroupShared)
     {
-        // The backdrop of a nested list is not known, it can have every component
+        // The backdrop of a nested list and the objects of the other lists are not known, they can have every component
         groups.front().components = PDFRasterComponents::getAll(m_list.m_spaceComponentCounts[groups.front().space], int(m_list.m_inks.size()));
     }
     for (int index = int(groups.size()) - 1; index >= 0; --index)
@@ -1812,17 +1908,23 @@ qint64 PDFRasterDrawList::getNestedMemorySize() const
     return m_memorySize + (m_clipPlaneCount + m_maskPlaneCount) * qint64(m_tileSize) * m_tileSize * qint64(sizeof(float));
 }
 
-bool PDFRasterDrawList::hasElements(int groupIndex, const QRect& rect) const
+QRect PDFRasterDrawList::getListRect(const QRect& rect, const QPointF& offset)
 {
-    const PDFRasterDrawGroup& group = m_groups[size_t(groupIndex)];
-    const auto begin = m_elements.cbegin() + group.firstElement;
-    return rect.intersects(group.bounds) && std::any_of(begin, begin + group.elementCount, [&rect](const PDFRasterDrawElement& element) { return element.bounds.intersects(rect); });
+    return QRect(QPoint(rect.left() - qCeil(offset.x()), rect.top() - qCeil(offset.y())), QPoint(rect.right() - qFloor(offset.x()), rect.bottom() - qFloor(offset.y())));
 }
 
-void PDFRasterDrawList::addElements(int groupIndex, const QRect& rect, std::vector<int>& elements) const
+bool PDFRasterDrawList::hasElements(int groupIndex, const QRect& rect, const QPointF& offset) const
 {
     const PDFRasterDrawGroup& group = m_groups[size_t(groupIndex)];
-    const QRect groupRect = rect.intersected(group.bounds);
+    const QRect groupRect = getListRect(rect, offset).intersected(group.bounds);
+    const auto begin = m_elements.cbegin() + group.firstElement;
+    return !groupRect.isEmpty() && std::any_of(begin, begin + group.elementCount, [&groupRect](const PDFRasterDrawElement& element) { return element.bounds.intersects(groupRect); });
+}
+
+void PDFRasterDrawList::addElements(int groupIndex, const QRect& rect, const QPointF& offset, std::vector<int>& elements) const
+{
+    const PDFRasterDrawGroup& group = m_groups[size_t(groupIndex)];
+    const QRect groupRect = getListRect(rect, offset).intersected(group.bounds);
     const auto addElement = [&](int index)
     {
         if (m_elements[size_t(index)].bounds.intersects(groupRect))

@@ -77,6 +77,8 @@ Section 8: Issues
  - 10.7.4 A shape does not paint every pixel it touches, its edges are
    smoothed: a pixel is painted by the covered part of its area. A thin shape
    has a minimal width (arch/rendering.md, Lines and areas in pixels)
+ - 10.7.4 A pixel of an image scaled down is the mean of the samples in its area,
+   not the one sample under its middle (the tile renderer, in development)
  - 8.6.3 transfer functions and halftones are not used at all, color
    management system is used to convert colors
  - 8.6.5.8 default rendering intent is perceptual instead of relative colorimetric

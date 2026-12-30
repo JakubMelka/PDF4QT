@@ -30,7 +30,7 @@
 
 #include <algorithm>
 #include <bit>
-#include <cmath>
+#include <optional>
 
 namespace pdf
 {
@@ -194,8 +194,7 @@ QRect PDFTileRenderer::getMovedRect(const QRect& rect) const
     {
         return rect;
     }
-    return QRect(QPoint(rect.left() + int(std::floor(m_offset.x())), rect.top() + int(std::floor(m_offset.y()))),
-                 QPoint(rect.right() + int(std::ceil(m_offset.x())), rect.bottom() + int(std::ceil(m_offset.y()))));
+    return QRect(QPoint(rect.left() + qFloor(m_offset.x()), rect.top() + qFloor(m_offset.y())), QPoint(rect.right() + qCeil(m_offset.x()), rect.bottom() + qCeil(m_offset.y())));
 }
 
 float* PDFTileRenderer::takePlane()
@@ -205,10 +204,10 @@ float* PDFTileRenderer::takePlane()
     return plane;
 }
 
-PDFTileRenderer::Region PDFTileRenderer::getRegion(const QRect& rect) const
+PDFTileRenderer::Region PDFTileRenderer::getRegion(const QRect& rect, const QRect& area) const
 {
     Region region;
-    const QRect visibleRect = rect.intersected(m_tileRect);
+    const QRect visibleRect = rect.intersected(area);
     if (visibleRect.isEmpty())
     {
         return region;
@@ -220,8 +219,8 @@ PDFTileRenderer::Region PDFTileRenderer::getRegion(const QRect& rect) const
     region.area = visibleRect;
     region.area.setLeft(visibleRect.left() / ALIGNMENT * ALIGNMENT);
     region.count = (region.area.width() + ALIGNMENT - 1) / ALIGNMENT * ALIGNMENT;
-    region.area.setRight(std::min(region.area.left() + region.count - 1, m_tileRect.right()));
-    region.offset = qsizetype(region.area.top() - m_tileRect.top()) * m_rowLength + region.area.left() - m_tileRect.left();
+    region.area.setRight(std::min(region.area.left() + region.count - 1, area.right()));
+    region.offset = qsizetype(region.area.top() - area.top()) * m_rowLength + region.area.left() - area.left();
     region.rows = region.area.height();
     return region;
 }
@@ -318,6 +317,7 @@ bool PDFTileRenderer::drawTile(int tile, const PDFOperationControl* operationCon
     }
     result.colors = colors.data();
     result.alpha = page.alpha;
+    result.shape = page.shape;
     result.isEmpty = isEmpty;
     result.memory = m_memory;
     m_sink.addTile(result);
@@ -330,18 +330,17 @@ bool PDFTileRenderer::drawTile(int tile, const PDFOperationControl* operationCon
 //  Nested lists
 // ---------------------------------------------------------------------------------------------------------------------
 
-PDFTileRenderer::GroupPlanes PDFTileRenderer::takePlanes(const QRect& area)
+PDFTileRenderer::GroupPlanes PDFTileRenderer::takePlanes(const QRect& area, Mask components, bool isShape)
 {
     Q_ASSERT(area.left() % 16 == 0 && area.width() <= m_rowLength && area.height() <= m_rowLength);
-    const PDFRasterDrawGroup& group = m_drawList.getGroup(0);
     GroupPlanes planes;
     planes.area = area;
-    for (Mask remaining = group.components; remaining != 0; remaining &= remaining - 1)
+    for (Mask remaining = components; remaining != 0; remaining &= remaining - 1)
     {
         planes.colors[size_t(std::countr_zero(remaining))] = takePlane();
     }
     planes.alpha = takePlane();
-    planes.shape = group.isShapeUsed ? takePlane() : nullptr;
+    planes.shape = isShape ? takePlane() : nullptr;
     return planes;
 }
 
@@ -349,19 +348,23 @@ void PDFTileRenderer::clearPlanes(GroupPlanes& planes) const
 {
     const size_t count = size_t(planes.area.height()) * size_t(m_rowLength);
     planes.isEmpty = false;
-    planes.painted = m_drawList.getGroup(0).components;
+    planes.painted = 0;
     std::fill_n(planes.alpha, count, 0.0f);
     if (planes.shape)
     {
         std::fill_n(planes.shape, count, 0.0f);
     }
-    for (Mask remaining = planes.painted; remaining != 0; remaining &= remaining - 1)
+    for (int i = 0; i < PDFRasterComponents::MAXIMUM; ++i)
     {
-        std::fill_n(planes.colors[size_t(std::countr_zero(remaining))], count, 0.0f);
+        if (float* plane = planes.colors[size_t(i)])
+        {
+            std::fill_n(plane, count, 0.0f);
+            planes.painted |= PDFRasterComponents::getMask(i);
+        }
     }
 }
 
-void PDFTileRenderer::drawNested(GroupPlanes& planes, const QRect& part, const QPointF& offset)
+QRect PDFTileRenderer::drawNested(GroupPlanes& planes, const QRect& part, const QPointF& offset)
 {
     Q_ASSERT((offset.x() == 0.0 && offset.y() == 0.0) || m_drawList.isMovable());
     m_tileRect = planes.area;
@@ -371,16 +374,14 @@ void PDFTileRenderer::drawNested(GroupPlanes& planes, const QRect& part, const Q
     Buffers buffers;
     buffers.group = &m_drawList.getGroup(0);
     buffers.region = getRegion(part.intersected(getMovedRect(buffers.group->bounds)));
-    if (buffers.region.isEmpty())
-    {
-        return;
-    }
-
     const size_t first = m_elements.size();
-    addElements(0, buffers.region.area);
+    if (!buffers.region.isEmpty())
+    {
+        addElements(0, buffers.region.area);
+    }
     if (m_elements.size() == first)
     {
-        return;
+        return QRect();
     }
 
     buffers.colors = planes.colors;
@@ -396,11 +397,12 @@ void PDFTileRenderer::drawNested(GroupPlanes& planes, const QRect& part, const Q
     paintElements(buffers, first);
     planes.painted = buffers.painted;
     planes.isEmpty = buffers.isEmpty;
+    return buffers.region.area;
 }
 
-void PDFTileRenderer::addPlanes(GroupPlanes& target, const GroupPlanes& source, const QRect& part) const
+void PDFTileRenderer::addPlanes(GroupPlanes& target, const GroupPlanes& source, const QRect& pixels) const
 {
-    const Region region = getRegion(part);
+    const Region region = getRegion(pixels, target.area);
     const auto addPlane = [this, &region](float* targetPlane, const float* sourcePlane)
     {
         for (int y = 0; y < region.rows; ++y)
@@ -423,16 +425,14 @@ void PDFTileRenderer::addPlanes(GroupPlanes& target, const GroupPlanes& source, 
 
 void PDFTileRenderer::addElements(int group, const QRect& area)
 {
-    if (!m_outer)
+    if (m_outer)
+    {
+        m_drawList.addElements(group, area, m_offset, m_elements);
+    }
+    else
     {
         m_drawList.addTileElements(group, m_tile, m_elements);
-        return;
     }
-
-    // The pixels of the list, which can be seen in the area
-    const QRect rect(QPoint(area.left() - int(std::ceil(m_offset.x())), area.top() - int(std::ceil(m_offset.y()))),
-                     QPoint(area.right() - int(std::floor(m_offset.x())), area.bottom() - int(std::floor(m_offset.y()))));
-    m_drawList.addElements(group, rect, m_elements);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

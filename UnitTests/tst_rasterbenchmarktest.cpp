@@ -476,7 +476,8 @@ public:
         return renderers;
     }
 
-    static std::vector<RasterBenchmarkPage> createPages()
+    /// \param imageDivisor Divides the sizes of the large images, for a test that only draws them
+    static std::vector<RasterBenchmarkPage> createPages(int imageDivisor = 1)
     {
         std::vector<RasterBenchmarkPage> pages;
         const auto add = [&pages](QString name, int groupDepth, std::function<void(RasterTestPage&)> write)
@@ -551,6 +552,40 @@ public:
                 page.add("q 1 0 0 1 " + RasterTestPage::numbers({ 40.0 + 130.0 * (i % 4), 60.0 + 150.0 * (i / 4) }) + " cm " + state + " gs 0.8 0.2 0 0.1 k 0 0 100 80 re f Q");
             }
         });
+        add("1000 objects with one soft mask", 2, [](RasterTestPage& page)
+        {
+            // The mask over the whole page: a grid of 400 gray rectangles
+            QByteArray content;
+            for (int i = 0; i < 400; ++i)
+            {
+                content += RasterTestPage::number(0.2 + 0.002 * i) + " g " + RasterTestPage::rect(QRectF(30.0 * (i % 20), 42.0 * (i / 20), 28.0, 40.0)) + "f ";
+            }
+            page.add(page.addMaskState(page.createSoftMask("Luminosity", page.addGroup(content, true, false, "/DeviceGray", QByteArray(), QRectF(0, 0, WIDTH, HEIGHT)))) + " gs");
+            for (int i = 0; i < 1000; ++i)
+            {
+                page.add(RasterTestPage::numbers({ 0.001 * i, 0.5, 0.2, 0.0 }) + " k " + RasterTestPage::rect(QRectF(10.0 + 14.0 * (i % 40), 20.0 + 32.0 * (i / 40), 24.0, 28.0)) + "f");
+            }
+        });
+        add("100000 small cells of a pattern", 1, [](RasterTestPage& page)
+        {
+            const double step = std::sqrt(WIDTH * HEIGHT / 100000.0);
+            const QByteArray pattern = page.addTilingPattern("0 0.8 0.9 0 k 0.4 0.4 1 1 re f", QRectF(0, 0, step, step), step, step);
+            page.add("/Pattern cs " + pattern + " scn " + RasterTestPage::rect(QRectF(0, 0, WIDTH, HEIGHT)) + "f");
+        });
+        add("large cell of a pattern", 1, [](RasterTestPage& page)
+        {
+            // 3000 small paths of many colors, repeated nine times
+            QByteArray content;
+            for (int i = 0; i < 3000; ++i)
+            {
+                const double x = 4.0 * (i % 50);
+                const double y = 4.6 * (i / 50);
+                content += RasterTestPage::numbers({ 0.01 * (i % 97), 0.01 * (i % 89), 0.01 * (i % 83), 0.0 }) + " k " + RasterTestPage::numbers({ x, y }) + " m " + RasterTestPage::numbers({ x + 6.0, y + 1.0 }) + " l " +
+                           RasterTestPage::numbers({ x + 7.0, y + 6.0, x + 3.0, y + 7.0, x, y + 5.0 }) + " c f ";
+            }
+            const QByteArray pattern = page.addTilingPattern(content, QRectF(0, 0, 200, 280), 200, 280);
+            page.add("/Pattern cs " + pattern + " scn " + RasterTestPage::rect(QRectF(0, 0, WIDTH, HEIGHT)) + "f");
+        });
         add("scan", 0, [](RasterTestPage& page)
         {
             // 150 DPI in gray and 300 DPI in black and white
@@ -573,6 +608,87 @@ public:
                 return image;
             };
             page.add("q 595 0 0 421 0 421 cm " + page.addImage(createScan(1240, 877, 8)) + " Do Q q 595 0 0 421 0 0 cm " + page.addImage(createScan(2480, 1754, 1)) + " Do Q");
+        });
+        // Images as a camera or a scanner makes them. The data are written directly, as numbers of a test page they would need gigabytes.
+        const auto addImage = [](RasterTestPage& page, int width, int height, const QByteArray& entries, const QByteArray& data)
+        {
+            return page.addResource("XObject", page.addStream("/Subtype /Image /Width " + QByteArray::number(width) + " /Height " + QByteArray::number(height) + " " + entries, data));
+        };
+        const auto createPhotograph = [](int width, int height, int componentCount)
+        {
+            // Large smooth areas, edges and noise
+            QByteArray data(qsizetype(width) * height * componentCount, Qt::Uninitialized);
+            char* sample = data.data();
+            unsigned int noise = 1;
+            for (int y = 0; y < height; ++y)
+            {
+                for (int x = 0; x < width; ++x)
+                {
+                    noise = noise * 1664525u + 1013904223u;
+                    const int base = ((x / 300 + y / 400) % 2 == 0 ? x * 120 / width : 100 + y * 120 / height) + int(noise >> 29);
+                    for (int i = 0; i < componentCount; ++i)
+                    {
+                        *sample++ = char(base + 9 * i);
+                    }
+                }
+            }
+            return data;
+        };
+        add("photograph RGB 24 MP", 0, [addImage, createPhotograph, imageDivisor](RasterTestPage& page)
+        {
+            page.setGroup("/CS /DeviceRGB");
+            const int width = 4000 / imageDivisor;
+            const int height = 6000 / imageDivisor;
+            page.add("q 595 0 0 842 0 0 cm " + addImage(page, width, height, "/ColorSpace /DeviceRGB /BitsPerComponent 8", createPhotograph(width, height, 3)) + " Do Q");
+        });
+        add("photograph CMYK 24 MP", 0, [addImage, createPhotograph, imageDivisor](RasterTestPage& page)
+        {
+            const int width = 4000 / imageDivisor;
+            const int height = 6000 / imageDivisor;
+            page.add("q 595 0 0 842 0 0 cm " + addImage(page, width, height, "/ColorSpace /DeviceCMYK /BitsPerComponent 8", createPhotograph(width, height, 4)) + " Do Q");
+        });
+        add("black and white A4 600 DPI", 0, [addImage, imageDivisor](RasterTestPage& page)
+        {
+            page.setGroup("/CS /DeviceRGB");
+
+            // Lines of text of about 10 points
+            const int width = 4960 / imageDivisor;
+            const int height = 7016 / imageDivisor;
+            QByteArray data(qsizetype(width / 8) * height, char(-1));
+            for (int y = 0; y < height; ++y)
+            {
+                char* row = data.data() + qsizetype(y) * (width / 8);
+                for (int x = 0; x < width && y % 120 < 70; ++x)
+                {
+                    const bool isInk = (x * 5 + y / 120 * 31) / 47 % 5 < 2 && (y % 120 < 10 || (x + y) % 40 < 12);
+                    row[x / 8] = char(row[x / 8] & ~(isInk ? 0x80 >> (x % 8) : 0));
+                }
+            }
+            page.add("q 595 0 0 842 0 0 cm " + addImage(page, width, height, "/ColorSpace /DeviceGray /BitsPerComponent 1", data) + " Do Q");
+        });
+        add("rotated photograph 12 MP", 0, [addImage, createPhotograph, imageDivisor](RasterTestPage& page)
+        {
+            page.setGroup("/CS /DeviceRGB");
+            const int width = 2828 / imageDivisor;
+            const int height = 4242 / imageDivisor;
+            page.add("q " + RasterTestPage::concat(QTransform().translate(297.0, 421.0).rotate(10.0).scale(440.0, 660.0).translate(-0.5, -0.5)) + addImage(page, width, height, "/ColorSpace /DeviceRGB /BitsPerComponent 8", createPhotograph(width, height, 3)) + " Do Q");
+        });
+        add("photograph 12 MP with a mask 1 MP", 0, [addImage, createPhotograph, imageDivisor](RasterTestPage& page)
+        {
+            page.setGroup("/CS /DeviceRGB");
+            const int width = 2828 / imageDivisor;
+            const int height = 4242 / imageDivisor;
+            const QByteArray mask = page.addStream("/Subtype /Image /Width 800 /Height 1200 /ColorSpace /DeviceGray /BitsPerComponent 8", createPhotograph(800, 1200, 1));
+            page.add("0.2 0.5 0.9 rg 0 0 300 842 re f q 595 0 0 842 0 0 cm " + addImage(page, width, height, "/ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask " + mask, createPhotograph(width, height, 3)) + " Do Q");
+        });
+        add("2000 small images", 0, [addImage, createPhotograph](RasterTestPage& page)
+        {
+            page.setGroup("/CS /DeviceRGB");
+            for (int i = 0; i < 2000; ++i)
+            {
+                const int size = 30 + i % 20;
+                page.add("q 11 0 0 11 " + RasterTestPage::numbers({ 10.0 + 14.3 * (i % 40), 20.0 + 16.1 * (i / 40) }) + " cm " + addImage(page, size, size, "/ColorSpace /DeviceRGB /BitsPerComponent 8", createPhotograph(size, size, 3)) + " Do Q");
+            }
         });
         add("6 shadings in DeviceN", 1, [](RasterTestPage& page)
         {
@@ -866,7 +982,7 @@ QMap<QString, RasterBenchmarkResult> RasterBenchmarkTest::readResults(const QStr
 void RasterBenchmarkTest::pages_data()
 {
     QTest::addColumn<int>("index");
-    m_pages = RasterBenchmarkHelper::createPages();
+    m_pages = RasterBenchmarkHelper::createPages(10);
     for (size_t i = 0; i < m_pages.size(); ++i)
     {
         QTest::newRow(qPrintable(m_pages[i].name)) << int(i);
@@ -899,7 +1015,7 @@ void RasterBenchmarkTest::timeLimit()
     // A drawing over the limit is reported as canceled, not as a time
     RasterBenchmarkHelper::Settings settings;
     settings.timeLimit = 0;
-    const std::vector<RasterBenchmarkPage> pages = RasterBenchmarkHelper::createPages();
+    const std::vector<RasterBenchmarkPage> pages = RasterBenchmarkHelper::createPages(10);
     const auto it = std::find_if(pages.cbegin(), pages.cend(), [](const RasterBenchmarkPage& page) { return page.name == "5000 small rectangles"; });
     QVERIFY(it != pages.cend());
     const RasterBenchmarkDocument document(it->createDocument());
@@ -967,7 +1083,7 @@ void RasterBenchmarkTest::memoryLimit()
     // 8 nested groups in CMYK with the size 2898 x 4096: 2898 x 4096 x 6 channels x 4 bytes x 3 bitmaps x 9 levels = 7.2 GiB
     RasterBenchmarkHelper::Settings settings;
     settings.memoryLimit = qint64(7) * 1024 * 1024 * 1024;
-    const std::vector<RasterBenchmarkPage> pages = RasterBenchmarkHelper::createPages();
+    const std::vector<RasterBenchmarkPage> pages = RasterBenchmarkHelper::createPages(10);
     const auto it = std::find_if(pages.cbegin(), pages.cend(), [](const RasterBenchmarkPage& page) { return page.name == "8 nested groups"; });
     QVERIFY(it != pages.cend());
     const RasterBenchmarkDocument document(it->createDocument());
@@ -1019,7 +1135,7 @@ void RasterBenchmarkTest::benchmark_data()
     }
     for (size_t i = 0; i < m_pages.size(); ++i)
     {
-        for (int height : { 1000, 4096 })
+        for (int height : { 84, 1000, 4096 })
         {
             QTest::newRow(qPrintable(QString("%1, %2 px").arg(m_pages[i].name).arg(height))) << int(i) << height;
         }
