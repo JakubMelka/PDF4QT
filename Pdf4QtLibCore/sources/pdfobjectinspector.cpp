@@ -861,7 +861,7 @@ QImage PDFObjectInspector::getImage(PDFObjectReference reference, const PDFOpera
                     colorSpace = PDFAbstractColorSpace::createColorSpace(nullptr, document, nullptr, colorSpaceObject);
                 }
 
-                const PDFImage pdfImage = PDFImage::createImage(document, stream, std::move(colorSpace), false, RenderingIntent::Perceptual, &reporter);
+                const PDFImage pdfImage = PDFImage::createImage(document, stream, std::move(colorSpace), false, RenderingIntent::RelativeColorimetric, &reporter);
                 const PDFCMSPointer cms = m_cms ? m_cms : PDFCMSPointer(new PDFCMSGeneric());
                 image = pdfImage.getImage(cms.data(), &reporter, control);
                 if (image.isNull())

@@ -625,6 +625,10 @@ In printing, a new object normally removes the inks under it: a blue letter on a
 
 It is not in every PDF: of the test documents, 42 of 60 in the Ghent suite set it, but only 8 of 47 readable ones in the common folder `Testing`. Many of those have only black text on white, where it changes nothing. *Output Preview* and *Ink Coverage* always simulate it; the normal view ignores it today.
 
+**The simulation is on by default also in the normal view** and in the other consumers with two passes (owner 2026-12-30); a setting turns it off. Measure in the fifth wave what it costs: how many pages of the common documents get an exact tile only because of the overprint, and the time until such a page is complete. Black text over white must stay in the first pass.
+
+**A faint outline of an object may remain** where two shapes with the same edge are painted one after the other, for example a square with a hole and a cross exactly in the hole (Ghent 1.0). In a pixel of the edge the first one covers the part 1 - a and the second one a, so a(1 - a), at most one quarter, of the backdrop stays visible. It follows from the antialiasing of each object alone, not from the overprint, and the suite allows it. It is not corrected in general, that would need several samples in each pixel. Joined strips of images, triangles of meshes and touching cells of patterns are solved separately.
+
 The result (*simple*, or the rectangles of the exact items) is stored with the compiled page, because it does not depend on the zoom. It changes with the document, the layers and the drawn annotations.
 
 | Consumer | Mode |
@@ -801,13 +805,12 @@ Decided by the owner on 2026-12-30. A compiled page holds each image converted t
 
 ### Step 11: The initial rendering intent
 
-Decided by the owner on 2026-12-30. The graphic state begins with Perceptual (`PDFPageContentProcessorState`, a deliberate deviation in `NOTES.txt`), the specification says RelativeColorimetric (8.6.5.8, Table 51). It is corrected to the specification.
+**Done on 2026-12-30**, already with the third wave (owner). The graphic state begins with RelativeColorimetric (8.6.5.8, Table 51), before it was Perceptual. An unknown name of an intent, also that of an image, is RelativeColorimetric too. The places without a graphic state (pictures of the inks, previews and export of images, the table of grays) use the same intent, so they still agree with the page.
 
-- The change concerns also the normal view, above all colors and images with a CMYK profile that has a table for each intent. The black point compensation belongs to it: without it the black of the print can look as a dark gray.
-- The Ghent suite confirms it (2026-12-30): the only wrong field of its 64 test pages, Luminosity in GWG 16.4, is right with RelativeColorimetric, and no other field becomes worse.
-- **Compare before the change** some real pages in CMYK and in sRGB: Perceptual and RelativeColorimetric, both with and without the black point compensation. The owner sees the pictures before the change is merged. Then decide what the default of the black point compensation (8.6.5.9) in the settings is.
-- Correct everything that relies on the old value: the reset of the state at the beginning of a page, of a pattern cell and of a Type 3 glyph, an unknown name of an intent (RelativeColorimetric too), and the choice "by the document" of the view and of Soft Proofing.
-- Remove the item 8.6.5.8 from `NOTES.txt`, and correct the item 8.6.5.9, because the new renderer respects the parameter of the document.
+- The change concerns also the normal view: pages in CMYK, and images with a profile that has a table for each intent. With the usual CMYK profile the pure inks are more saturated, for example 100 % cyan is (0, 158, 227) in place of (0, 163, 211), and 100 % magenta with yellow is (227, 0, 10) in place of (220, 42, 27). The black point compensation is on by default, so the black does not become gray.
+- Twelve pages of photographs (CalPoly) differ at most by 6 of 255 levels, most of them not at all. The Ghent page in CMYK differs in 14 % of its pixels.
+- The Ghent suite: the only wrong field of its 64 test pages, Luminosity in GWG 16.4, is right with RelativeColorimetric, and no other field becomes worse.
+- **Left for this step:** the item 8.6.5.9 of `NOTES.txt` (black point compensation), because the new renderer respects the parameter of the document, and the pages of the owner once more with the built-in CMYK profile.
 
 ### Step 11: The built-in CMYK profile
 
@@ -918,7 +921,7 @@ Run only with an environment variable, as `documentBenchmark` of `UnitTestsTextL
 - **Priority:** step 0 and the minimum above before the first release and the rewrite in the next version, or the whole rewrite before the release. Recommended: the former, because the rewrite is large and the release does not depend on it.
 - **Target time** of a common page at 1000 and 4096 px. After step 1.
 - **Pages with `/CS` of the page group but without transparency:** by the specification their colors go through this space, today the view converts them directly. Recommended: directly, else every CMYK page would need the new renderer.
-- **Overprint in the page view:** simulate it always, if the speed in the [benchmark](#benchmark) stays close to Blend2D; else a setting (owner 2026-12-27). After step 11. Only tiles with another ink under the object are marked, so most documents should not be affected.
+- ~~Overprint in the page view~~ Decided on 2026-12-30: it is simulated by default, a setting turns it off, see [Overprint](#overprint). Only tiles with another ink under the object are computed.
 - **Smoothing of edges:** PR 6.5.3 paints every touched pixel, the smoothed coverage does not. Decided: smoothing everywhere, with the minimal widths of [arch/rendering.md](../arch/rendering.md#lines-and-areas-in-pixels). One pixel for every line was tried and makes tables black at a small zoom.
 - **Luminosity of ICC-based soft masks** by the specification (Y of XYZ), or by the simple weights as today. Recommended: by the specification.
 - **Type 3 glyph with more objects** in a text knockout group: is the glyph one element, or is each of its objects? PR 5.2.7 speaks of glyphs. Recommended: the glyph is one element.

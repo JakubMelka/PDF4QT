@@ -2401,7 +2401,7 @@ std::optional<PDFImage> PDFBitonalDocumentCreator::getImageFromReference(PDFObje
                                                stream,
                                                colorSpace,
                                                false,
-                                               RenderingIntent::Perceptual,
+                                               RenderingIntent::RelativeColorimetric,
                                                &errorReporter));
     }
     catch (const PDFException&)

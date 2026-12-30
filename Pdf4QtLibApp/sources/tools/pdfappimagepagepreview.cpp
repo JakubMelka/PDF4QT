@@ -273,7 +273,7 @@ QImage PDFAppImagePagePreview::getColorManagedPicture(const QImage& picture, con
         }
 
         // The intent of a new graphic state of the page content, in which the image is painted
-        const RenderingIntent intent = RenderingIntent::Perceptual;
+        const RenderingIntent intent = RenderingIntent::RelativeColorimetric;
         PDFRenderErrorReporter* reporterPointer = &reporter;
         const bool isConverted = hasProfile ? cms->fillRGBBufferFromICC(colors, intent, output.data(), iccId, iccProfile, reporterPointer)
                                             : isCmyk ? cms->fillRGBBufferFromDeviceCMYK(colors, intent, output.data(), reporterPointer)

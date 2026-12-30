@@ -914,7 +914,7 @@ private:
 PDFRasterState RasterSceneTest::createInitialState()
 {
     PDFRasterState state;
-    state.renderingIntent = RenderingIntent::Perceptual;
+    state.renderingIntent = RenderingIntent::RelativeColorimetric;
     return state;
 }
 
@@ -2066,7 +2066,7 @@ void RasterSceneTest::shadings()
     QVERIFY(patternItem.type == PDFRasterItem::Type::Path && patternItem.fill.type == PDFRasterPaint::Type::Shading);
     QVERIFY(patternItem.state.renderingIntent == RenderingIntent::Saturation);
     const PDFRasterShading& patternShading = scene.shadings.at(size_t(patternItem.fill.pattern));
-    QVERIFY(!patternShading.isOperator && patternShading.renderingIntent == RenderingIntent::Perceptual);
+    QVERIFY(!patternShading.isOperator && patternShading.renderingIntent == RenderingIntent::RelativeColorimetric);
     QCOMPARE(patternShading.matrix, QTransform(3, 0, 0, 3, 0, 0));
     QCOMPARE(patternShading.pattern->getShadingPattern()->getOriginalBackgroundColor().size(), size_t(1));
     QCOMPARE(recorded.getItem(0, 3).fill.pattern, patternItem.fill.pattern);

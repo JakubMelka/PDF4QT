@@ -741,7 +741,7 @@ public:
                                                                                                                                                      : PDFContentColorFamily::Unknown;
         if (family != PDFContentColorFamily::Unknown)
         {
-            result.color = PDFContentColorSpaces::getDisplayColor(context->getSession(), PDFContentColor{ PDFContentColorSpace::createDevice(family), color.components }, RenderingIntent::Perceptual);
+            result.color = PDFContentColorSpaces::getDisplayColor(context->getSession(), PDFContentColor{ PDFContentColorSpace::createDevice(family), color.components }, RenderingIntent::RelativeColorimetric);
         }
         return result;
     }

@@ -1139,13 +1139,14 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
         {
             image.m_renderingIntent = RenderingIntent::AbsoluteColorimetric;
         }
-        else if (renderingIntentName == "RelativeColorimetric")
-        {
-            image.m_renderingIntent = RenderingIntent::RelativeColorimetric;
-        }
         else if (renderingIntentName == "Saturation")
         {
             image.m_renderingIntent = RenderingIntent::Saturation;
+        }
+        else if (!renderingIntentName.isEmpty())
+        {
+            // Also an unknown name (ISO 32000-2, 8.6.5.8)
+            image.m_renderingIntent = RenderingIntent::RelativeColorimetric;
         }
     }
 
@@ -1872,7 +1873,7 @@ std::shared_ptr<const std::array<uchar, 256>> PDFImage::createGrayTable(const PD
 
     std::array<unsigned char, 256 * 3> shown{};
     PDFRenderErrorReporterDummy reporter;
-    PDFDeviceGrayColorSpace().fillRGBBuffer(colors, shown.data(), RenderingIntent::Perceptual, cms, &reporter);
+    PDFDeviceGrayColorSpace().fillRGBBuffer(colors, shown.data(), RenderingIntent::RelativeColorimetric, cms, &reporter);
 
     std::shared_ptr<std::array<uchar, 256>> table = std::make_shared<std::array<uchar, 256>>();
     bool isIdentity = true;
@@ -1922,7 +1923,7 @@ bool PDFImage::isDeviceRGBShownExactly(const PDFCMS* cms)
 
     std::vector<unsigned char> shown(colors.size());
     PDFRenderErrorReporterDummy reporter;
-    PDFDeviceRGBColorSpace().fillRGBBuffer(colors, shown.data(), RenderingIntent::Perceptual, cms, &reporter);
+    PDFDeviceRGBColorSpace().fillRGBBuffer(colors, shown.data(), RenderingIntent::RelativeColorimetric, cms, &reporter);
     for (size_t i = 0; i < colors.size(); ++i)
     {
         if (std::abs(int(shown[i]) - int(colors[i] * 255.0f + 0.5f)) > TOLERANCE)

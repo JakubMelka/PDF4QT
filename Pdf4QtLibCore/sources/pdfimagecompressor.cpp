@@ -143,7 +143,7 @@ public:
             {
                 return std::nullopt;
             }
-            return PDFImage::createImage(document, drawnImage.stream, std::move(colorSpace), false, RenderingIntent::Perceptual, &reporter);
+            return PDFImage::createImage(document, drawnImage.stream, std::move(colorSpace), false, RenderingIntent::RelativeColorimetric, &reporter);
         }
         catch (const PDFException&)
         {

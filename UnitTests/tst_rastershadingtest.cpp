@@ -894,7 +894,7 @@ void RasterShadingTest::limitedColors()
 void RasterShadingTest::renderingIntent()
 {
     // The intent of a shading pattern is that of the beginning of its content, or of its /ExtGState (11.6.7), not that of the painted object. The initial intent
-    // is Perceptual (NOTES.txt). The source gets it in PDFRasterShading.
+    // is RelativeColorimetric (8.6.5.8). The source gets it in PDFRasterShading.
     const Page page([](RasterTestPage& p)
     {
         const QByteArray shading = "/ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0]" + getGradientFunction();
@@ -902,7 +902,7 @@ void RasterShadingTest::renderingIntent()
     });
     QVERIFY(page.errors.empty());
     QCOMPARE(page.scene->shadings.size(), size_t(3));
-    QCOMPARE(page.scene->shadings[0].renderingIntent, pdf::RenderingIntent::Perceptual);
+    QCOMPARE(page.scene->shadings[0].renderingIntent, pdf::RenderingIntent::RelativeColorimetric);
     QCOMPARE(page.scene->shadings[1].renderingIntent, pdf::RenderingIntent::AbsoluteColorimetric);
     QCOMPARE(page.scene->shadings[2].renderingIntent, pdf::RenderingIntent::Saturation);
 }

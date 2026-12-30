@@ -87,7 +87,6 @@ Section 8: Issues
    DefaultCMYK. A color given directly in the ICCBased space paints all process
    colorants (the choice of the implicit conversion is left to the processor;
    owner 2026-12-30; the new transparency renderer)
- - 8.6.5.8 default rendering intent is perceptual instead of relative colorimetric
  - 8.6.5.9 Black point compensation is user setting, graphic state setting
    is not respected (it is ignored)
  - 8.6.6.5 A DeviceN color space with more than 32 colorants (a limit of Annex C)
