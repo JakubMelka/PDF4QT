@@ -30,7 +30,7 @@ Usage (only the standard library; run it with python -I, Windows with a release 
                      mutated too (constants, inline functions), then every source of the linked programs including it is compiled
     --tests A,B      programs of the tests in the order of their first use, default TESTS below; "A:function" leaves the function out
     --out DIR        results, copies of the sources and programs (default <tree>/mutation)
-    --jobs N         workers, each has one process at a time (default 8), of a priority below normal
+    --jobs N         workers, each has one process at a time (default 8), of the lowest priority
     --sample N       only N mutations of each source, chosen by --seed (default 1)
     --base COMMIT    only the lines changed since the commit
     --lines A-B      only these lines of the source (one source without its header)
@@ -530,7 +530,7 @@ def limit_processes():
     kernel.GetCurrentProcess.restype = ctypes.c_void_p
     kernel.CreateJobObjectW.restype = ctypes.c_void_p
     kernel.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
-    kernel.SetPriorityClass(kernel.GetCurrentProcess(), 0x00004000)
+    kernel.SetPriorityClass(kernel.GetCurrentProcess(), 0x00000040)
 
     class Limits(ctypes.Structure):
         _fields_ = [('PerProcessUserTimeLimit', ctypes.c_int64), ('PerJobUserTimeLimit', ctypes.c_int64), ('LimitFlags', ctypes.c_uint32), ('MinimumWorkingSetSize', ctypes.c_size_t),
