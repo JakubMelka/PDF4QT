@@ -246,6 +246,7 @@ private slots:
     void foldEdges();
     void oneCurvedSide_data();
     void oneCurvedSide();
+    void itemsOfMoreTiles();
     void movedOverTile_data();
     void movedOverTile();
     void flatPatch();
@@ -1440,6 +1441,29 @@ void RasterShadingTest::oneCurvedSide()
         const double expected = 120.0 * 120.0 + 0.25 * (shifts.x() + shifts.y()) * bend * 120.0;
         QVERIFY2(std::abs(area - expected) < 3.0, qPrintable(QString("%1: %2, expected %3").arg(bend).arg(area).arg(expected)));
     }
+}
+
+void RasterShadingTest::itemsOfMoreTiles()
+{
+    // The rows of a source over four tiles, as in the cells of a pattern: a small triangle in each tile and one in all of them, which is under them
+    RasterTestMeshData mesh;
+    const auto addTriangle = [&mesh](double x, double y, double size, const Color& color)
+    {
+        for (const QPointF& point : { QPointF(x, y), QPointF(x + size, y), QPointF(x, y - size) })
+        {
+            mesh.addFlag(0).addPoint(QPointF(point.x(), 200.0 - point.y())).addColor(color);
+        }
+    };
+    addTriangle(90, 170, 80, { 0, 0, 1 });
+    for (const QPoint& corner : { QPoint(100, 120), QPoint(140, 120), QPoint(100, 150), QPoint(140, 150) })
+    {
+        addTriangle(corner.x(), corner.y(), 10, { 1, 0, 0 });
+    }
+    const Page page(writeMesh("/ShadingType 4 /ColorSpace /DeviceRGB", mesh, 3), QSize(200, 200), 64);
+    const std::vector<float> values = getSourceRows(page, 0, QPointF(), QPoint(96, 96));
+    const auto getRed = [&values](int x, int y) { return values[size_t(SOURCE_ROWS * SOURCE_ROWS + (y - 96) * SOURCE_ROWS + x - 96)]; };
+    QVERIFY(getRed(102, 117) == 1.0f && getRed(142, 117) == 1.0f && getRed(102, 147) == 1.0f && getRed(142, 147) == 1.0f);
+    QVERIFY(getRed(98, 140) == 0.0f && values[size_t((140 - 96) * SOURCE_ROWS + 98 - 96)] == 1.0f);
 }
 
 void RasterShadingTest::movedOverTile_data()
