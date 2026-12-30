@@ -137,45 +137,57 @@ private:
 /// Images beside each other, for example the strips of a scan, painted one after another. Areas thinner than a pixel cannot be painted one by one:
 /// more of them are in one pixel, and their coverages do not add up in the compositing, so stripes would be visible. They are painted as one object
 /// with one source, in which a pixel is the sum of the parts of the images in it: the shape by their areas, the opacity by the shape, the color by
-/// both. The images can have any masks, opacities, clips, sizes and gaps between them, only their areas must not overlap.
+/// both. The images can have any masks and opacities.
 ///
-/// To the others the object is one image: the pixels with their middle inside of its box are complete, those outside of it are not painted
-/// (getRoundedBox). So nothing opaque has a transparent side, whatever is painted beside it. For the same reason an image that has a pixel at least in
-/// both directions looks as if it was alone: a pixel with its middle is complete, and outside of it only the thin images are painted.
+/// The images have to fill a rectangle: it is divided into bands one above another (or side by side), and each band into images side by side (or one
+/// above another). So the object is one image to the others: the pixels with their middle inside of its rounded box are complete, those outside of it
+/// are not painted. With a gap or a notch in it, an opaque pixel at a side in it would be only partly painted, also when another object fills the rest.
 class PDF4QTLIBCORESHARED_EXPORT PDFRasterImageStrips
 {
 public:
     PDFRasterImageStrips() = default;
 
-    /// Adds the area of the next image. An empty one is ignored.
-    /// \returns false, if it is not beside the previous ones: it overlaps one of them, or it is a pixel or more away; then it is not added
+    /// Adds the area of the next image. An empty one (cut away by its clip) is only counted.
+    /// \returns false, if the images cannot fill a rectangle with it; then it is not added
     bool add(const QRectF& area);
 
-    /// Is there an area without the middle of a pixel in some direction?
-    bool hasThinArea() const { return m_hasThinArea; }
+    /// Number of the first images that fill a rectangle. The next ones begin a band that is not finished.
+    size_t getCompleteCount() const { return std::max(m_rows.completeCount, m_columns.completeCount); }
+
+    /// Has the area no middle of a pixel in some direction?
+    static bool isThin(const QRectF& area);
 
     /// Can the images be one object? Only the masks, the alpha and the intent can be different, the clip is not compared.
     static bool isEqual(const PDFRasterItem& first, const PDFRasterItem& second, const PDFRasterScene& scene, const PDFRasterDrawListSettings& settings);
 
     /// The box of all the areas with rounded sides, as that of one image. A side is exact, if the rounding would hide a whole area.
+    /// Known limit: only a part of an area at the side can be hidden. A line of 0.4 px at a photograph, 0.3 px of it in the pixel that is not painted,
+    /// has only the other 0.1 px.
     static QRectF getRoundedBox(const std::vector<PDFRasterSourceFactory::Strip>& strips);
 
 private:
-    /// The images by bands, which are one above another (or side by side). In a band they are side by side (or one above another). So an image has
-    /// to be compared only with the whole band and with the whole area of the previous ones.
+    using Sides = std::pair<double, double>;
+
+    /// The images by bands. The bands follow in one direction, the images of a band in the other one, both to any side.
     struct Bands
     {
         bool isPossible = true;
-        QRectF previous;    ///< Area of the finished bands
-        QRectF band;
+        bool isEmpty = true;
+        bool isFirstBand = true;
+        Sides all;                  ///< Across the bands: of all of them
+        Sides length;               ///< Along a band: the length of the first band, which all of them have
+        Sides band;                 ///< Along the band: of the present band
+        Sides bandSides;            ///< Across the band: the sides of the present band
+        size_t completeCount = 0;
     };
 
-    static bool add(Bands& bands, const QRectF& area, bool isRow);
+    /// \param across Sides in the direction in which the bands follow
+    /// \param along Sides in the direction of a band
+    bool add(Bands& bands, const Sides& across, const Sides& along) const;
 
     Bands m_rows;
     Bands m_columns;
-    bool m_isEmpty = true;
-    bool m_hasThinArea = false;
+    size_t m_count = 0;
 };
 
 /// Images and stencil masks of the tile renderer (roadmap/transparency-renderer-speed.md, 5.7, Images)

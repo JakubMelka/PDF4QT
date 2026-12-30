@@ -1260,7 +1260,11 @@ size_t PDFRasterDrawListBuilder::addStrips(const std::vector<int>& items, size_t
         strips.push_back(PDFRasterSourceFactory::Strip{ item, area, PDFRasterColorSpaceHelper::clamp(item->state.fillAlpha) });
         commonClip = remainingClip;
     }
-    if (strips.size() < 2 || !neighbors.hasThinArea())
+
+    // Those that fill a rectangle. The next ones are only a part of a band, they begin another object.
+    strips.resize(neighbors.getCompleteCount(), PDFRasterSourceFactory::Strip());
+    end = begin + strips.size();
+    if (strips.size() < 2 || std::none_of(strips.cbegin(), strips.cend(), [](const PDFRasterSourceFactory::Strip& strip) { return PDFRasterImageStrips::isThin(strip.area); }))
     {
         // Every pixel belongs to one of them by the rounding of the sides. They are not searched again.
         checkedEnd = end;
