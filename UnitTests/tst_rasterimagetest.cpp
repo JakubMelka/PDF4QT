@@ -977,29 +977,28 @@ void RasterImageTest::masks()
 
     // The sample 0 of a stencil and of /Mask is painted (8.9.6.2); the values of /SMask are the alpha
     const RasterTestImageReference maskSamples = createMaskReference(mask, isSoft == isInverted);
-    const auto getPixel = [&](const QTransform& matrix, bool isWeighted, int x, int y)
+    RasterTestImageReference samples(data);
+    const RasterImageTestReference enlarged(samples, createMatrix(enlargedBox, 0, false));
+    const RasterImageTestReference enlargedMask(maskSamples, createMatrix(enlargedBox, 0, false));
+    if (!isStencil)
     {
-        const double alpha = RasterImageTestReference(maskSamples, matrix).getPixel(x, y).front();
-        if (isStencil)
-        {
-            return std::vector<double>{ 0.2, 0.4, 0.6, alpha };
-        }
-        RasterTestImageReference samples(data);
-        if (isWeighted)
-        {
-            samples.weight = createWeights(maskSamples, data.width, data.height);
-        }
-        std::vector<double> pixel = RasterImageTestReference(samples, matrix).getPixel(x, y);
-        pixel.back() = alpha;
+        samples.weight = createWeights(maskSamples, data.width, data.height);
+    }
+    const RasterImageTestReference reduced(samples, createMatrix(reducedBox, 1, true));
+    const RasterImageTestReference reducedMask(maskSamples, createMatrix(reducedBox, 1, true));
+    const auto getPixel = [isStencil](const RasterImageTestReference& colors, const RasterImageTestReference& alphas, int x, int y)
+    {
+        std::vector<double> pixel = isStencil ? std::vector<double>{ 0.2, 0.4, 0.6, 0.0 } : colors.getPixel(x, y);
+        pixel.back() = alphas.getPixel(x, y).front();
         return pixel;
     };
     const QString failure = compare(draw(page), [&](int x, int y)
     {
         if (getRounded(reducedBox).contains(x, y))
         {
-            return getPixel(createMatrix(reducedBox, 1, true), true, x, y);
+            return getPixel(reduced, reducedMask, x, y);
         }
-        return getRounded(enlargedBox).contains(x, y) ? getPixel(createMatrix(enlargedBox, 0, false), false, x, y) : getNothing(3);
+        return getRounded(enlargedBox).contains(x, y) ? getPixel(enlarged, enlargedMask, x, y) : getNothing(3);
     }, 4e-5);
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
 }
@@ -1584,7 +1583,10 @@ void RasterImageTest::stencilsWithPatterns()
                 const double backdrop = images[0].getValue(x, y, i);
                 const double painted = images[1].getValue(x, y, i);
                 const double expected = (1.0 - shape) * backdrop + shape * painted;
-                QVERIFY2(std::abs(images[2].getValue(x, y, i) - expected) < 2e-5, qPrintable(QString("[%1, %2], %3: %4, expected %5").arg(x).arg(y).arg(i).arg(images[2].getValue(x, y, i)).arg(expected)));
+                if (!(std::abs(images[2].getValue(x, y, i) - expected) < 2e-5))
+                {
+                    QFAIL(qPrintable(QString("[%1, %2], %3: %4, expected %5").arg(x).arg(y).arg(i).arg(images[2].getValue(x, y, i)).arg(expected)));
+                }
                 difference += std::abs(painted - backdrop);
             }
         }
