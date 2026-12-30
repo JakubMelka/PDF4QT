@@ -193,7 +193,7 @@ private:
     static void sampleBilinear(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, const int* PDF4QT_RESTRICT index, int right, int down, const float* PDF4QT_RESTRICT x, const float* PDF4QT_RESTRICT y, int count);
     static void addScaledFromUInt8(float* PDF4QT_RESTRICT target, const unsigned char* PDF4QT_RESTRICT source, float factor, int count);
     static void addScaledFromUInt16(float* PDF4QT_RESTRICT target, const unsigned short* PDF4QT_RESTRICT source, float factor, int count);
-    static void convertFromBigEndian(unsigned short* PDF4QT_RESTRICT target, const unsigned char* PDF4QT_RESTRICT source, int count);
+    static void swapBytes(unsigned short* PDF4QT_RESTRICT target, const unsigned short* PDF4QT_RESTRICT source, int count);
     static void gatherFromUInt8(float* PDF4QT_RESTRICT target, const unsigned char* PDF4QT_RESTRICT source, int stride, const int* PDF4QT_RESTRICT index, float factor, int count);
     static void gatherFromUInt16(float* PDF4QT_RESTRICT target, const unsigned short* PDF4QT_RESTRICT source, int stride, const int* PDF4QT_RESTRICT index, float factor, int count);
     static void reduceColumns(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, int stride, const int* PDF4QT_RESTRICT start, const int* PDF4QT_RESTRICT innerCount, const float* PDF4QT_RESTRICT first, const float* PDF4QT_RESTRICT inner, const float* PDF4QT_RESTRICT beforeLast, const float* PDF4QT_RESTRICT last, int count);
@@ -1499,13 +1499,13 @@ void PDF4QT_KERNEL_CLASS::addScaledFromUInt16(float* PDF4QT_RESTRICT target, con
     }
 }
 
-void PDF4QT_KERNEL_CLASS::convertFromBigEndian(unsigned short* PDF4QT_RESTRICT target, const unsigned char* PDF4QT_RESTRICT source, int count)
+void PDF4QT_KERNEL_CLASS::swapBytes(unsigned short* PDF4QT_RESTRICT target, const unsigned short* PDF4QT_RESTRICT source, int count)
 {
     PDF4QT_CHECK_ROWS(1, target);
     const int end = count & ROW_MASK;
     for (int i = 0; i < end; ++i)
     {
-        target[i] = static_cast<unsigned short>((source[2 * i] << 8) | source[2 * i + 1]);
+        target[i] = static_cast<unsigned short>((source[i] << 8) | (source[i] >> 8));
     }
 }
 
@@ -1725,7 +1725,7 @@ constinit const PDFGraphicsKernelTable PDF4QT_KERNEL_CLASS::s_table =
     .sampleBilinear = sampleBilinear,
     .addScaledFromUInt8 = addScaledFromUInt8,
     .addScaledFromUInt16 = addScaledFromUInt16,
-    .convertFromBigEndian = convertFromBigEndian,
+    .swapBytes = swapBytes,
     .gatherFromUInt8 = gatherFromUInt8,
     .gatherFromUInt16 = gatherFromUInt16,
     .reduceColumns = reduceColumns,
