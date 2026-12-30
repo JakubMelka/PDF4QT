@@ -109,8 +109,9 @@ public:
 
     virtual qint64 getMemorySize(int tileSize) const override { return 500 * tileSize; }
 
-    virtual pdf::PDFRasterFill getValues(const pdf::PDFRasterPlane& plane, pdf::PDFTileRenderer& renderer) const override
+    virtual pdf::PDFRasterFill getValues(const pdf::PDFRasterPlane& plane, const QPointF& offset, pdf::PDFTileRenderer& renderer) const override
     {
+        Q_UNUSED(offset);
         Q_UNUSED(renderer);
         if (m_counter)
         {
@@ -716,7 +717,9 @@ void TileRendererTest::tilesWithNothingPainted()
         TileRendererTestSink sink;
         QVERIFY(pdf::PDFTileRenderer(drawList, sink).draw(QRect(0, 0, 128, 128)));
         QCOMPARE(sink.rects, (std::vector<QRect>{ QRect(0, 0, 64, 64), QRect(64, 0, 64, 64), QRect(0, 64, 64, 64), QRect(64, 64, 64, 64) }));
-        QCOMPARE(sink.isEmpty, (std::vector<bool>{ false, false, false, true }));
+        // The mask is zero in the second tile. The group is not painted there, but in a knockout group it still erases.
+        const bool isMaskedOut = node.type == Node::Type::Group && !node.isKnockout;
+        QCOMPARE(sink.isEmpty, (std::vector<bool>{ false, isMaskedOut, false, true }));
         QCOMPARE(factory.maskTileCount, node.type == Node::Type::Group ? 3 : 0);
         QVERIFY(std::all_of(sink.alpha.cbegin(), sink.alpha.cend(), [](float value) { return value == 0.0f; }));
     }
@@ -791,14 +794,14 @@ void TileRendererTest::contentOfTile()
 
 void TileRendererTest::cachedClipsAndMasks()
 {
-    // Four masks are remembered for a tile, the one that was not used for the longest time is forgotten: of the masks 0, 1, 2, 3, 0, 4, 0, 1, 4
-    // are computed 0, 1, 2, 3, 4 and 1 again
+    // Eight masks are remembered for a tile, the one that was not used for the longest time is forgotten: of the masks 0 to 7, 0, 8, 0, 1, 8
+    // are computed 0 to 8 and 1 again
     const Node object = Node::fill(QRectF(0, 0, 16, 6), red(), Mode::Normal, 0.5);
-    const std::vector<int> masks = { 0, 1, 2, 3, 0, 4, 0, 1, 4 };
+    const std::vector<int> masks = { 0, 1, 2, 3, 4, 5, 6, 7, 0, 8, 0, 1, 8 };
     RasterTestTree tree;
     tree.children.assign(masks.size(), object);
     pdf::PDFRasterScene scene = tree.createScene();
-    scene.softMasks.resize(5);
+    scene.softMasks.resize(9);
     for (size_t i = 0; i < masks.size(); ++i)
     {
         scene.items[size_t(scene.groups[0].items[i])].state.softMask = masks[i];
@@ -806,8 +809,8 @@ void TileRendererTest::cachedClipsAndMasks()
     TileRendererTestFactory factory;
     Settings settings = tree.createSettings();
     settings.sourceFactory = &factory;
-    QVERIFY(std::abs(double(getPixel(drawScene(scene, settings), 16, 10, 3)[3]) - (1.0 - std::pow(1.0 - 0.5 * 10.0 / 64.0, 9.0))) < 1e-6);
-    QCOMPARE(factory.maskTileCount, 6);
+    QVERIFY(std::abs(double(getPixel(drawScene(scene, settings), 16, 10, 3)[3]) - (1.0 - std::pow(1.0 - 0.5 * 10.0 / 64.0, 13.0))) < 1e-6);
+    QCOMPARE(factory.maskTileCount, 10);
 
     // The clip 1 of the scene has nothing to do with the mask 1
     pdf::PDFRasterScene clippedScene = scene;
@@ -834,7 +837,7 @@ void TileRendererTest::cachedClipsAndMasks()
     QCOMPARE(getPixel(wideImage, 128, 100, 6)[3], 0.5f);
 
     // The same, when every remembered mask had values in the first tile: a mask that is zero in the second one has nothing of them there
-    constexpr int MASK_COUNT = 8;
+    constexpr int MASK_COUNT = 9;
     wide.children.assign(size_t(MASK_COUNT), Node::fill(QRectF(0, 0, 128, 8), red(), Mode::Normal, 0.5));
     wideScene = wide.createScene();
     wideScene.softMasks.resize(size_t(MASK_COUNT));

@@ -60,7 +60,7 @@ private:
 class RasterDrawListTestMask : public pdf::PDFRasterMask
 {
 public:
-    virtual pdf::PDFRasterFill getValues(const pdf::PDFRasterPlane& plane, pdf::PDFTileRenderer& renderer) const override { Q_UNUSED(plane); Q_UNUSED(renderer); return pdf::PDFRasterFill::Full; }
+    virtual pdf::PDFRasterFill getValues(const pdf::PDFRasterPlane& plane, const QPointF& offset, pdf::PDFTileRenderer& renderer) const override { Q_UNUSED(plane); Q_UNUSED(offset); Q_UNUSED(renderer); return pdf::PDFRasterFill::Full; }
 };
 
 /// Counts what is asked for
@@ -1315,7 +1315,7 @@ void RasterDrawListTest::flagsAreSingleBits()
     // Each shortcut and each feature can be set alone: they have one bit, no two of them the same one, and AllShortcuts are all of them
     int shortcuts = 0;
     for (const Settings::Shortcut shortcut : { Settings::TextUnion, Settings::FillStroke, Settings::DissolveGroups, Settings::SingleElement, Settings::IsolateNormal,
-                                               Settings::ShapeWhenNeeded, Settings::SkipCovered, Settings::KnockoutNormal })
+                                               Settings::ShapeWhenNeeded, Settings::SkipCovered, Settings::KnockoutNormal, Settings::SkipMasked, Settings::RepeatCells })
     {
         QCOMPARE(std::popcount(unsigned(shortcut)), 1);
         QCOMPARE(shortcuts & int(shortcut), 0);

@@ -50,6 +50,12 @@ public:
     /// \param drawList The draw list, it has to be valid as long as the renderer
     /// \param sink Takes the finished tiles
     explicit PDFTileRenderer(const PDFRasterDrawList& drawList, PDFRasterSink& sink);
+
+    /// Draws a nested list (a soft mask, a cell of a pattern) for a tile of another renderer: in its thread and in its memory
+    /// (PDFRasterDrawList::getNestedMemorySize)
+    /// \param drawList Valid list with the same size of the tiles
+    /// \param outer Renderer that is just drawing a tile, it cannot be used before the end of this one
+    explicit PDFTileRenderer(const PDFRasterDrawList& drawList, PDFTileRenderer& outer);
     ~PDFTileRenderer();
 
     PDFTileRenderer(const PDFTileRenderer&) = delete;
@@ -72,8 +78,42 @@ public:
     PDFGraphicsKernelMemory& getMemory() { return *m_memory; }
     PDFRasterShape::Workspace& getWorkspace() { return *m_workspace; }
 
-private:
+    /// Is the drawing of the tile canceled? Then the values do not matter any more, the sink does not get the tile.
+    bool isCanceled();
+
     using Mask = PDFRasterComponents::Mask;
+
+    /// The result of the group of a nested list: its color times alpha without the backdrop, its alpha and its shape (chapter 3 of the plan).
+    /// The planes begin at the corner of the area and have rows of the length of a tile.
+    struct GroupPlanes
+    {
+        QRect area;             ///< At most a tile, the left side is a multiple of 16
+        std::array<float*, PDFRasterComponents::MAXIMUM> colors = { };
+        float* alpha = nullptr;
+        float* shape = nullptr;                                             ///< nullptr, if the list is opaque: the shape is the alpha
+        Mask painted = 0;       ///< Colors that are initialized, the others are zero
+        bool isEmpty = true;    ///< Nothing has been painted, no plane is initialized
+        std::array<const float*, PDFRasterComponents::MAXIMUM> backdropColors = { };    ///< The initial backdrop times its alpha, nullptr = zero
+        const float* backdropAlpha = nullptr;
+    };
+
+    // For a nested renderer
+
+    /// Takes the planes for the result from the memory
+    GroupPlanes takePlanes(const QRect& area);
+
+    /// Initializes all planes by zeros
+    void clearPlanes(GroupPlanes& planes) const;
+
+    /// Paints the elements of the nested list over what is in the planes. If they are empty, only the pixels of the part are initialized.
+    /// \param part Changed pixels, a part of the area
+    /// \param offset The picture is moved by this vector; zero for a list that is not movable
+    void drawNested(GroupPlanes& planes, const QRect& part, const QPointF& offset);
+
+    /// Adds the planes in the pixels of the part: both groups cover different areas also inside of a pixel. The target has to be initialized.
+    void addPlanes(GroupPlanes& target, const GroupPlanes& source, const QRect& part) const;
+
+private:
 
     /// Part of the tile aligned for the kernels
     struct Region
@@ -110,8 +150,7 @@ private:
         quint64 lastUse = 0;
     };
 
-    static constexpr int CACHED_PLANES = 4;
-    using CachedPlanes = std::array<CachedPlane, CACHED_PLANES>;
+    using CachedPlanes = std::vector<CachedPlane>;
 
     /// Colors of an object, or of a group
     struct Layer
@@ -139,13 +178,26 @@ private:
         const float* mask = nullptr;
     };
 
+    /// Takes the planes of the clips and of the masks
+    void takeCachedPlanes();
+    void resetCachedPlanes();
+
     Region getRegion(const QRect& rect) const;
+
+    /// Pixels touched by a rectangle of the list, which is moved
+    QRect getMovedRect(const QRect& rect) const;
     float* takePlane();
     void clearRegion(float* plane, const Region& region) const;
 
     /// Takes the planes and draws the elements of the group in the tile
     /// \param first The first one in m_elements, the others are behind it
     void drawElements(Buffers& buffers, size_t first);
+
+    /// Draws the elements to the planes and takes them from the stack
+    void paintElements(Buffers& buffers, size_t first);
+
+    /// Puts the elements of the group, which can change the pixels, to the stack
+    void addElements(int group, const QRect& area);
 
     /// Initializes the planes of the alpha and of the shape before the first painting
     void initialize(Buffers& buffers) const;
@@ -157,8 +209,15 @@ private:
     void createBackdrop(Buffers& parent, Buffers& buffers);
 
     /// Gets the clips and the mask of an element
+    /// \param buffers The group, into which the element is painted
     /// \returns false, if nothing is visible
-    bool getMasks(const PDFRasterDrawElement& element, ObjectMasks& masks);
+    bool getMasks(const Buffers& buffers, const PDFRasterDrawElement& element, ObjectMasks& masks);
+
+    /// Has an element no effect, where its mask is 0? The shape without the alpha still erases in a knockout group.
+    bool isMaskSkipped(const Buffers& buffers, const PDFRasterDrawElement& element) const;
+
+    /// Is it known without drawing, that nothing of a group is visible in the region because of its mask?
+    bool isMaskedOut(const Buffers& buffers, const Region& region, const PDFRasterDrawElement& element) const;
     PDFRasterFill getCachedPlane(CachedPlanes& planes, int index, bool isClip, const float*& data);
 
     /// Computes the coverage of a shape
@@ -166,7 +225,7 @@ private:
     /// \returns false, if the coverage is zero
     bool getCoverage(int shape, const Region& region, float*& data);
 
-    SourcePlanes getSourcePlanes(const Buffers& buffers, const PDFRasterDrawPaint& paint, const Region& region);
+    SourcePlanes getSourcePlanes(Buffers& buffers, const PDFRasterDrawPaint& paint, const Region& region);
     Layer getLayer(const SourcePlanes& source) const;
 
     /// Rows of the shape and of the alpha of an element
@@ -228,9 +287,13 @@ private:
 
     const PDFRasterDrawList& m_drawList;
     PDFRasterSink& m_sink;
+    PDFTileRenderer* const m_outer = nullptr;       ///< Of a nested renderer
     const PDFGraphicsKernelTable& m_kernel;
-    std::unique_ptr<PDFGraphicsKernelMemory> m_memory;
-    std::unique_ptr<PDFRasterShape::Workspace> m_workspace;
+    std::unique_ptr<PDFGraphicsKernelMemory> m_ownMemory;
+    std::unique_ptr<PDFRasterShape::Workspace> m_ownWorkspace;
+    PDFGraphicsKernelMemory* const m_memory;        ///< The own ones, or those of the outer renderer
+    PDFRasterShape::Workspace* const m_workspace;
+    const quint64 m_firstMark;                      ///< The memory taken by a nested renderer is released to it
     int m_rowLength = 0;
     float* m_rows = nullptr;
     CachedPlanes m_clips;
@@ -239,8 +302,11 @@ private:
     QList<PDFRenderError> m_errors;
     const PDFOperationControl* m_operationControl = nullptr;  ///< Of the tile, which is drawn
     int m_tile = 0;
-    QRect m_tileRect;                       ///< Pixels of the picture in the tile
-    std::vector<int> m_elements;            ///< Stack of the elements of the tile for the nested groups
+    bool m_isCanceled = false;
+    QRect m_tileRect;                       ///< Pixels of the picture in the tile; of a nested renderer those of the planes
+    QPointF m_offset;                       ///< The nested list is moved by it
+    std::vector<int> m_ownElements;
+    std::vector<int>& m_elements;           ///< Stack of the elements of the tile for the nested groups, also of the nested renderers
 };
 
 }   // namespace pdf
