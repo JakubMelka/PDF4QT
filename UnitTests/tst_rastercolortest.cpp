@@ -64,6 +64,7 @@ private slots:
     void overprintInBlendModes();
     void overprintInGroups();
     void overprintOfGroupIsIgnored();
+    void overprintOfTilingPattern();
     void overprintOfFillAndStroke();
     void overprintSwitchedOff();
     void sourceWithPaintedComponents();
@@ -405,6 +406,27 @@ void RasterColorTest::overprintOfGroupIsIgnored()
     addBackdrop(page);
     page.add(page.addState("/OP true /op true /OPM 1") + " gs " + page.addGroup("0 0.4 0 0 k 50 50 100 100 re f", true, false) + " Do");
     QCOMPARE(compare(draw(page), 100, 100, { 0, 0.4, 0, 0, 0, 1 }), QString());
+}
+
+void RasterColorTest::overprintOfTilingPattern()
+{
+    // Table 146, the last row: a tiling pattern is a group, so the overprint of the painted object has no effect and everything is painted. An
+    // object of the cell has the overprint of its own state, the backdrop of the painted object is under it (the group is not isolated, 11.6.7).
+    for (const bool isInCell : { false, true })
+    {
+        for (const bool isStencil : { false, true })
+        {
+            RasterTestPage page;
+            addBackdrop(page);
+            const QByteArray state = page.addState("/op true /OP true /OPM 1") + " gs ";
+            const QByteArray pattern = page.addTilingPattern(QByteArray(isInCell ? state : QByteArray()) + "0.4 0 0 0 k 0 0 40 40 re f", QRectF(0, 0, 40, 40), 40, 40);
+            const QByteArray stencil = page.addImage(RasterTestImageData{ 1, 1, 1, QByteArray(), { 0 }, "/ImageMask true" });
+            page.add((isInCell ? QByteArray() : state) + "/Pattern cs " + pattern + " scn " + (isStencil ? QByteArray("100 0 0 100 50 50 cm " + stencil + " Do") : QByteArray("50 50 100 100 re f")));
+            const Values expected = isInCell ? Values{ 0.4, 0.4, 0.6, 0.8, 0.6, 1 } : Values{ 0.4, 0, 0, 0, 0, 1 };
+            const QString failure = compare(draw(page), 100, 100, expected);
+            QVERIFY2(failure.isEmpty(), qPrintable(QString("In the cell %1, stencil %2: %3").arg(isInCell).arg(isStencil).arg(failure)));
+        }
+    }
 }
 
 void RasterColorTest::overprintOfFillAndStroke()
