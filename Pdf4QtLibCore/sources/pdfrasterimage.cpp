@@ -810,11 +810,6 @@ bool PDFRasterImageStrips::add(Bands& bands, const Sides& across, const Sides& a
     {
         return std::min(std::abs(first.first - second.second), std::abs(first.second - second.first)) < getTolerance(first, second);
     };
-    const auto isInside = [&getTolerance](const Sides& inner, const Sides& outer)
-    {
-        const double tolerance = getTolerance(inner, outer);
-        return inner.first > outer.first - tolerance && inner.second < outer.second + tolerance;
-    };
     const auto unite = [](const Sides& first, const Sides& second) { return Sides(std::min(first.first, second.first), std::max(first.second, second.second)); };
 
     if (bands.isEmpty)
@@ -824,12 +819,11 @@ bool PDFRasterImageStrips::add(Bands& bands, const Sides& across, const Sides& a
         bands.band = along;
         bands.bandSides = across;
     }
-    else if (isSame(across, bands.bandSides) && isBeside(along, bands.band) && (bands.isFirstBand || isInside(along, bands.length)))
+    else if (isSame(across, bands.bandSides) && isBeside(along, bands.band))
     {
         bands.band = unite(bands.band, along);
-        bands.all = unite(bands.all, across);
     }
-    else if (isBeside(across, bands.all) && isInside(along, bands.isFirstBand ? bands.band : bands.length) && (bands.isFirstBand || isSame(bands.band, bands.length)))
+    else if (isBeside(across, bands.all) && (bands.isFirstBand || isSame(bands.band, bands.length)))
     {
         bands.length = bands.isFirstBand ? bands.band : bands.length;
         bands.isFirstBand = false;
