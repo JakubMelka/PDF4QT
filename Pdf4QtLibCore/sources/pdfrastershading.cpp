@@ -940,14 +940,16 @@ private:
 class PDFRasterMeshShadingSource : public PDFRasterShadingSource
 {
 public:
-    explicit PDFRasterMeshShadingSource(Parameters&& parameters, std::unique_ptr<const PDFRasterShadingMesh> mesh) :
+    explicit PDFRasterMeshShadingSource(Parameters&& parameters, std::unique_ptr<const PDFRasterShadingMesh> mesh, const QString& error = QString()) :
         PDFRasterShadingSource(std::move(parameters)),
-        m_mesh(std::move(mesh))
+        m_mesh(std::move(mesh)),
+        m_error(error)
     {
         setBounds(m_mesh->getBounds());
     }
 
     virtual qint64 getWork(const QRect& bounds) const override { return m_mesh->getWork(bounds); }
+    virtual QString getError() const override { return m_error; }
 
 protected:
     virtual qint64 getTileMemorySize(int tileSize) const override
@@ -1017,6 +1019,7 @@ protected:
 
 private:
     std::unique_ptr<const PDFRasterShadingMesh> m_mesh;
+    QString m_error;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1261,13 +1264,15 @@ std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::createMesh
         return createEmpty(PDFTranslationContext::tr("A mesh shading is too complex, it is not painted."));
     }
 
+    // One mesh has one error
+    QString error;
     if (!data->isComplete)
     {
         m_request.reportError(RenderErrorType::Error, PDFTranslationContext::tr("The data of a mesh shading are wrong, a part of them is not painted."));
     }
-    if (mesh->getState() == State::Simplified)
+    else if (mesh->getState() == State::Simplified)
     {
-        m_request.reportError(RenderErrorType::Error, PDFTranslationContext::tr("A mesh shading is too complex, it is simplified."));
+        error = PDFTranslationContext::tr("A mesh shading is too complex, it is simplified.");
     }
     if (mesh->getBounds().isEmpty())
     {
@@ -1275,7 +1280,7 @@ std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::createMesh
     }
 
     parameters.isShapeFull = false;
-    return std::make_shared<PDFRasterMeshShadingSource>(std::move(parameters), std::move(mesh));
+    return std::make_shared<PDFRasterMeshShadingSource>(std::move(parameters), std::move(mesh), error);
 }
 
 std::shared_ptr<const PDFShadingMeshData> PDFRasterShadingSourceBuilder::getMeshData(const PDFType4567Shading& shading) const

@@ -349,7 +349,7 @@ public:
     /// \param cms Color management system (can be nullptr)
     /// \param intent Rendering intent for the color management system (the default one is the one of a new
     ///        graphic state of the page content)
-    static QColor getColorFromCMYK(const CMYK& cmyk, const PDFCMS* cms = nullptr, RenderingIntent intent = RenderingIntent::Perceptual);
+    static QColor getColorFromCMYK(const CMYK& cmyk, const PDFCMS* cms = nullptr, RenderingIntent intent = RenderingIntent::RelativeColorimetric);
 
     /// Returns the color in the RGB model of Qt. A color of the CMYK model of Qt is converted by 10.4.2.5, Qt
     /// itself uses another formula.

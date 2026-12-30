@@ -246,6 +246,12 @@ private slots:
     void foldedPatch_data();
     void foldedPatch();
     void symmetricFold();
+    void equalV();
+    void innerPoints_data();
+    void innerPoints();
+    void chordsOfCurves_data();
+    void chordsOfCurves();
+    void dividedLess();
     void cornerColors_data();
     void cornerColors();
     void commonCurve_data();
@@ -894,7 +900,7 @@ void RasterShadingTest::limitedColors()
 void RasterShadingTest::renderingIntent()
 {
     // The intent of a shading pattern is that of the beginning of its content, or of its /ExtGState (11.6.7), not that of the painted object. The initial intent
-    // is Perceptual (NOTES.txt). The source gets it in PDFRasterShading.
+    // is RelativeColorimetric (8.6.5.8). The source gets it in PDFRasterShading.
     const Page page([](RasterTestPage& p)
     {
         const QByteArray shading = "/ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0]" + getGradientFunction();
@@ -902,7 +908,7 @@ void RasterShadingTest::renderingIntent()
     });
     QVERIFY(page.errors.empty());
     QCOMPARE(page.scene->shadings.size(), size_t(3));
-    QCOMPARE(page.scene->shadings[0].renderingIntent, pdf::RenderingIntent::Perceptual);
+    QCOMPARE(page.scene->shadings[0].renderingIntent, pdf::RenderingIntent::RelativeColorimetric);
     QCOMPARE(page.scene->shadings[1].renderingIntent, pdf::RenderingIntent::AbsoluteColorimetric);
     QCOMPARE(page.scene->shadings[2].renderingIntent, pdf::RenderingIntent::Saturation);
 }
@@ -1365,10 +1371,11 @@ void RasterShadingTest::foldedPatch()
     QFETCH(bool, isAlongV);
     QFETCH(bool, isTurned);
     QFETCH(double, tilt);
+    constexpr double START = 25.625;
     const QTransform matrix = isTurned ? QTransform(0.8, 0.6, -0.6, 0.8, 70, -10) : QTransform();
     const QTransform inverse = matrix.inverted();
     const std::array<double, 4> fold = { 40.0, 240.0, 0.0, 130.0 };
-    const auto getPoint = [&](int column, int row) { return isAlongV ? QPointF(25.0 + 40.0 * column, fold[size_t(row)]) : QPointF(fold[size_t(column)], 25.0 + 40.0 * row + tilt * column); };
+    const auto getPoint = [&](int column, int row) { return isAlongV ? QPointF(START + 40.0 * column, fold[size_t(row)]) : QPointF(fold[size_t(column)], START + 40.0 * row + tilt * column); };
     const std::array<double, 4> reversedFold = { fold[3], fold[2], fold[1], fold[0] };
     const auto solve = [&](double value) -> std::optional<double>
     {
@@ -1388,7 +1395,7 @@ void RasterShadingTest::foldedPatch()
             const QPointF point = inverse.map(QPointF(x + 0.5, y + 0.5));
             const double folded = isAlongV ? point.y() : point.x();
             const std::optional<double> parameter = solve(folded);
-            const double straight = ((isAlongV ? point.x() : point.y()) - 25.0 - 3.0 * tilt * parameter.value_or(0.0)) / 120.0;
+            const double straight = ((isAlongV ? point.x() : point.y()) - START - 3.0 * tilt * parameter.value_or(0.0)) / 120.0;
             if (straight < 0.01 || straight > 0.99 || !parameter)
             {
                 continue;
@@ -1410,6 +1417,24 @@ void RasterShadingTest::foldedPatch()
         }
     }
     QVERIFY(count > 8000);
+
+    if (isAlongV && !isTurned)
+    {
+        // The pixels of the side u = 0 have the center out of the patch, all its parts only touch them: the topmost one gives the color here too
+        int touchedCount = 0;
+        for (int y = 0; y < SIZE; ++y)
+        {
+            const auto lower = solve(y - 0.3);
+            const auto upper = solve(y + 1.3);
+            if (lower && upper && std::abs(*lower - *upper) < 0.04)
+            {
+                ++touchedCount;
+                QVERIFY(image.getAlpha(25, y) > 0.3 && image.getAlpha(25, y) < 0.45);
+                QVERIFY2(std::abs(image.getValue(25, y, 0) - solve(y + 0.5).value()) < 0.02, qPrintable(QString("%1: %2").arg(y).arg(image.getValue(25, y, 0))));
+            }
+        }
+        QVERIFY(touchedCount > 80);
+    }
 }
 
 void RasterShadingTest::symmetricFold()
@@ -1434,6 +1459,185 @@ void RasterShadingTest::symmetricFold()
         return Color{ 0.5 * (sum - std::sqrt(square)), 0.5 * (sum + std::sqrt(square)), 0.0 };
     }, 0.03, 0.12);
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
+}
+
+void RasterShadingTest::equalV()
+{
+    // With q = 4 u (1 - u): S(u, v) = (30 + 140 q, 30 + 55 (v + v^2) + 30 q (1 - v)), so S(u, v) = S(1 - u, v) and both parts have the same v everywhere: the larger u
+    // is seen (8.7.4.5.7). The triangles of both parts are not symmetric, their errors of v must not decide.
+    constexpr std::array<double, 4> SQUARE = { 0.0, 0.0, 1.0 / 3.0, 1.0 };
+    constexpr std::array<double, 4> Q = { 0.0, 4.0 / 3.0, 4.0 / 3.0, 0.0 };
+    RasterTestMeshData mesh(-32.0, 1.0 / 128.0);
+    addPatch(mesh, getTensorPoints([&](int column, int row)
+    {
+        const double q = Q[size_t(column)];
+        return QPointF(30.0 + 140.0 * q, 30.0 + 55.0 * (row / 3.0 + SQUARE[size_t(row)]) + 30.0 * q * (1.0 - row / 3.0));
+    }), { { 0, 0, 0 }, { 0, 1, 0 }, { 1, 1, 0 }, { 1, 0, 0 } });
+    const Image image(writeMesh("/ShadingType 7 /ColorSpace /DeviceRGB", mesh, 3));
+    QVERIFY(image.errors.isEmpty());
+    int count = 0;
+    for (int y = 0; y < SIZE; ++y)
+    {
+        for (int x = 0; x < SIZE; ++x)
+        {
+            // 55 v^2 + (55 - 30 q) v + 30 + 30 q - y = 0
+            const double q = (x + 0.5 - 30.0) / 140.0;
+            const double linear = 55.0 - 30.0 * q;
+            const double v = (-linear + std::sqrt(std::max(linear * linear - 220.0 * (30.0 + 30.0 * q - y - 0.5), 0.0))) / 110.0;
+            if (q > 0.02 && q < 0.98 && v > 0.02 && v < 0.98)
+            {
+                ++count;
+                QVERIFY2(std::abs(image.getValue(x, y, 0) - 0.5 * (1.0 + std::sqrt(1.0 - q))) < 0.01 && std::abs(image.getValue(x, y, 1) - v) < 0.01,
+                         qPrintable(QString("(%1, %2): %3 %4, expected %5 %6").arg(x).arg(y).arg(image.getValue(x, y, 0)).arg(image.getValue(x, y, 1)).arg(0.5 * (1.0 + std::sqrt(1.0 - q))).arg(v)));
+            }
+        }
+    }
+    QVERIFY(count > 8000);
+}
+
+void RasterShadingTest::innerPoints_data()
+{
+    // Displacements of the four inner control points of a square with straight sides
+    QTest::addColumn<QPointF>("displacement");
+    QTest::addColumn<double>("sign");
+    QTest::newRow("along u") << QPointF(45, 0) << 1.0;
+    QTest::newRow("along v") << QPointF(0, 45) << 1.0;
+    QTest::newRow("along both") << QPointF(-30, 30) << 1.0;
+    QTest::newRow("twisted") << QPointF(25, 20) << -1.0;
+}
+
+void RasterShadingTest::innerPoints()
+{
+    // The outer curves are lines and need no division, only the inner points say how fine the grid has to be. The square is from 20 to 180:
+    // S(u, v) = 20 + 160 (u, v) + d B(u, v), where B is the sum of the inner Bernstein polynomials, or their alternating sum.
+    QFETCH(QPointF, displacement);
+    QFETCH(double, sign);
+    RasterTestMeshData mesh;
+    addPatch(mesh, getTensorPoints([&](int column, int row)
+    {
+        const bool isInner = column % 3 != 0 && row % 3 != 0;
+        return QPointF(20.0 + 160.0 * column / 3.0, 20.0 + 160.0 * row / 3.0) + (isInner ? ((column + row) % 2 == 0 ? 1.0 : sign) : 0.0) * displacement;
+    }), getCornerColors());
+    const auto getPoint = [&](double u, double v)
+    {
+        const std::array<double, 2> weightsU = { 3.0 * u * (1.0 - u) * (1.0 - u), 3.0 * u * u * (1.0 - u) };
+        const std::array<double, 2> weightsV = { 3.0 * v * (1.0 - v) * (1.0 - v), 3.0 * v * v * (1.0 - v) };
+        const double sum = weightsU[0] * weightsV[0] + weightsU[1] * weightsV[1] + sign * (weightsU[0] * weightsV[1] + weightsU[1] * weightsV[0]);
+        return QPointF(20.0 + 160.0 * u, 20.0 + 160.0 * v) + sum * displacement;
+    };
+    const QString failure = compare(Image(writeMesh("/ShadingType 7 /ColorSpace /DeviceRGB", mesh, 3)), [&](double x, double y) -> std::optional<Color>
+    {
+        if (x < 20.0 || x > 180.0 || y < 20.0 || y > 180.0)
+        {
+            return std::nullopt;
+        }
+
+        // The map is one to one here, a simple iteration goes to the only solution
+        double u = (x - 20.0) / 160.0;
+        double v = (y - 20.0) / 160.0;
+        for (int i = 0; i < 60; ++i)
+        {
+            const QPointF error = QPointF(x, y) - getPoint(u, v);
+            u += 0.7 * error.x() / 160.0;
+            v += 0.7 * error.y() / 160.0;
+        }
+        return getPatchColor(getCornerColors(), u, v);
+    }, 0.0012);
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+}
+
+void RasterShadingTest::chordsOfCurves_data()
+{
+    // The height of the arc, the line of its ends in pixels and the limit of the cells (0 = the usual one)
+    QTest::addColumn<double>("height");
+    QTest::addColumn<double>("line");
+    QTest::addColumn<int>("cellCount");
+    QTest::newRow("under the tolerance") << 0.03 << 127.99 << 0;
+    for (int cellCount = 100; cellCount < 100000; cellCount *= 2)
+    {
+        QTest::addRow("divided less, %d cells", cellCount) << 2.0 << 127.9 << cellCount;
+    }
+}
+
+void RasterShadingTest::chordsOfCurves()
+{
+    // A side of the patch is an arc into the patch replaced by its chord, which is thus out of the control points of the inner parts of the patch. The chord is in
+    // another tile than the arc and it has to be drawn there. The inner points are far on both sides, so the patch needs many cells.
+    QFETCH(double, height);
+    QFETCH(double, line);
+    QFETCH(int, cellCount);
+    const double top = 200.0 - line;
+    std::vector<QPointF> points = getStraightPoints({ QPointF(10, 10), QPointF(10, top), QPointF(190, top), QPointF(190, 10) });
+    points[4] -= QPointF(0, height / 0.75);
+    points[5] -= QPointF(0, height / 0.75);
+    points.insert(points.end(), { QPointF(1500, 30), QPointF(1500, 50), QPointF(-1500, 50), QPointF(-1500, 30) });
+    Bits bits;
+    bits.add(0, 8);
+    for (const QPointF& point : points)
+    {
+        bits.add(quint64(std::llround((point.x() + 2048.0) / 4096.0 * 4294967295.0)), 32).add(quint64(std::llround((point.y() + 2048.0) / 4096.0 * 4294967295.0)), 32);
+    }
+    bits.add(0x40, 8).add(0xFF, 8).add(0x80, 8).add(0x00, 8);
+    const Page::Write write = [&bits](RasterTestPage& page)
+    {
+        page.add(page.addResource("Shading", page.addStream("/ShadingType 7 /ColorSpace /DeviceGray /BitsPerCoordinate 32 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [-2048 2048 -2048 2048 0 1]", bits.getData())) + " sh");
+    };
+    pdf::PDFRasterShadingLimits limits;
+    if (cellCount > 0)
+    {
+        limits.cellCount = cellCount;
+        limits.pixelsOfCell = 1000000;
+    }
+    const QSize size(200, 200);
+    const std::vector<float> expected = Page(write, size, 256, limits).draw();
+    for (const int tileSize : { 64, 128 })
+    {
+        QVERIFY(Page(write, size, tileSize, limits).draw() == expected);
+    }
+
+    // The row over the boundary of the tiles is touched
+    QVERIFY(std::any_of(expected.cbegin() + 127 * 200 * 4, expected.cbegin() + 128 * 200 * 4, [](float value) { return value > 0.0f; }));
+}
+
+void RasterShadingTest::dividedLess()
+{
+    // Over the limit of the cells, the patches are divided only a little less, so the picture is nearly the same
+    RasterTestMeshData mesh(-64.0, 1.0 / 192.0);
+    std::vector<QPointF> points = getStraightPoints({ QPointF(20, 20), QPointF(20, 120), QPointF(180, 170), QPointF(180, 40) });
+    points[4] += QPointF(0, 80);
+    points[5] -= QPointF(0, 80);
+    points[10] -= QPointF(0, 50);
+    points[11] += QPointF(0, 50);
+    addPatch(mesh, points, getCornerColors());
+    const Page::Write write = writeMesh("/ShadingType 6 /ColorSpace /DeviceRGB", mesh, 3);
+    const Image complete(write);
+    QVERIFY(complete.errors.isEmpty());
+    pdf::PDFRasterShadingLimits limits;
+    limits.pixelsOfCell = 1000000;
+    limits.cellCount = 100000;
+    while (Image(write, limits).errors.isEmpty())
+    {
+        limits.cellCount = limits.cellCount * 9 / 10;
+        QVERIFY(limits.cellCount > 100);
+    }
+
+    // One step has an error four times larger
+    const Image image(write, limits);
+    double difference = 0.0;
+    for (int y = 0; y < SIZE; ++y)
+    {
+        for (int x = 0; x < SIZE; ++x)
+        {
+            if (complete.getAlpha(x, y) == 1.0 && image.getAlpha(x, y) == 1.0)
+            {
+                for (int i = 0; i < 3; ++i)
+                {
+                    difference = std::max(difference, std::abs(complete.getValue(x, y, i) - image.getValue(x, y, i)));
+                }
+            }
+        }
+    }
+    QVERIFY2(difference > 0.0 && difference < 0.01, qPrintable(QString::number(difference)));
 }
 
 void RasterShadingTest::cornerColors_data()
@@ -1966,6 +2170,31 @@ void RasterShadingTest::boundsAndWork()
     QVERIFY(isNear(getTriangleWork(20000, QRect(0, 150, 128, 50)), 0.1));
     QCOMPARE(getTriangleWork(20000, QRect(150, 150, 50, 50)), qint64(0));
 
+    // The edges between two triangles of a mesh cost less than the outer ones: half of the triangles of a lattice without the other half have more work than all
+    RasterTestMeshData lattice(-128.0, 1.0 / 128.0);
+    RasterTestMeshData halves(-128.0, 1.0 / 128.0);
+    constexpr int LATTICE_SIZE = 101;
+    const auto getLatticePoint = [](int column, int row) { return QPointF(3.0 * column - 50.0, 3.0 * row - 50.0); };
+    for (int row = 0; row < LATTICE_SIZE; ++row)
+    {
+        for (int column = 0; column < LATTICE_SIZE; ++column)
+        {
+            lattice.addPoint(getLatticePoint(column, row)).addColor({ 0, 0, 0 });
+            if (row > 0 && column > 0)
+            {
+                for (const QPointF& point : { getLatticePoint(column - 1, row - 1), getLatticePoint(column, row - 1), getLatticePoint(column - 1, row) })
+                {
+                    halves.addFlag(0).addPoint(point).addColor({ 0, 0, 0 });
+                }
+            }
+        }
+    }
+    const auto getMeshWork = [whole](const Page::Write& write) { return Page(write).drawList->getSource(0).getWork(whole); };
+    const qint64 latticeWork = getMeshWork(writeMesh("/ShadingType 5 /VerticesPerRow 101 /ColorSpace /DeviceRGB", lattice, 3, false));
+    const qint64 halvesWork = getMeshWork(writeMesh("/ShadingType 4 /ColorSpace /DeviceRGB", halves, 3));
+    QVERIFY(latticeWork > 0);
+    QVERIFY2(halvesWork > 3 * latticeWork / 2, qPrintable(QString("%1, %2").arg(latticeWork).arg(halvesWork)));
+
     // An ordinary patch over the page costs no more than another object. A random one is folded and has many cells, but only those on the page.
     const auto getPatchWork = [whole](const std::vector<QPointF>& points, double step)
     {
@@ -2472,6 +2701,47 @@ void RasterShadingTest::budget()
     QCOMPARE(errorCount, 1);
     QCOMPARE(getResult([&](pdf::PDFRasterDrawListSettings& settings) { settings.maximumPreparationMemory = dataSize / 2; }), std::pair(0, 1));
     QCOMPARE(getResult([&](pdf::PDFRasterDrawListSettings& settings) { settings.maximumPreparationWork = 20000 * 100; }), std::pair(0, 1));
+
+    // The search of the cells of patches takes the time of the preparation too
+    RasterTestMeshData patches(-256.0, 1.0 / 128.0);
+    for (int i = 0; i < 4; ++i)
+    {
+        std::vector<QPointF> points = getStraightPoints({ QPointF(20, 20), QPointF(20, 180), QPointF(180, 180), QPointF(180, 20) });
+        points[1] += QPointF(-100, 0);
+        points[2] += QPointF(150, 0);
+        points[7] += QPointF(60, 0);
+        addPatch(patches, points, getCornerColors());
+    }
+    const Page patchPage(writeMesh("/ShadingType 6 /ColorSpace /DeviceRGB", patches, 3), QSize(4000, 4000));
+    QVERIFY(patchPage.errors.empty());
+    pdf::PDFRasterDrawListSettings patchSettings = patchPage.settings;
+    patchSettings.maximumPreparationWork = 100000;
+    const pdf::PDFRasterDrawList refusedPatches(*patchPage.scene, patchSettings);
+    QCOMPARE(refusedPatches.getElementCount(), 0);
+    QCOMPARE(refusedPatches.getErrors().size(), 1);
+
+    // One mesh has one error: that it is divided less, or that it is not painted. It is painted once, so nothing is said about a repetition.
+    std::mt19937 patchRandom(7);
+    RasterTestMeshData randomPatches;
+    for (int i = 0; i < 3000; ++i)
+    {
+        std::vector<QPointF> points;
+        for (int j = 0; j < 12; ++j)
+        {
+            points.push_back(QPointF(patchRandom() % 200, patchRandom() % 200));
+        }
+        addPatch(randomPatches, points, getCornerColors());
+    }
+    const Page randomPage(writeMesh("/ShadingType 6 /ColorSpace /DeviceRGB", randomPatches, 3), QSize(1000, 1000));
+    QCOMPARE(randomPage.drawList->getElementCount(), 1);
+    QCOMPARE(randomPage.errors.size(), 1);
+    QVERIFY(randomPage.errors.front().message.contains("simplified"));
+    pdf::PDFRasterDrawListSettings randomSettings = randomPage.settings;
+    randomSettings.maximumWork = 1000000;
+    const pdf::PDFRasterDrawList refusedList(*randomPage.scene, randomSettings);
+    QCOMPARE(refusedList.getElementCount(), 0);
+    QCOMPARE(refusedList.getErrors().size(), 1);
+    QVERIFY(refusedList.getErrors().front().message.contains("not painted") && !refusedList.getErrors().front().message.contains("repeated"));
 
     // The time of the drawing is limited for the whole page too
     const qint64 work = page.drawList->getSource(0).getWork(QRect(0, 0, 200, 200));
