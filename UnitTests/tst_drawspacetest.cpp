@@ -26,6 +26,7 @@
 #include "pdfdocumentbuilder.h"
 #include "pdfdrawspacecontroller.h"
 #include "pdfdrawwidget.h"
+#include "pdfexecutionpolicy.h"
 #include "pdfannotation.h"
 #include "pdfitemmodels.h"
 #include "pdfoptionalcontent.h"
@@ -33,6 +34,7 @@
 #include <QtTest>
 #include <QLayout>
 #include <QPainter>
+#include <QScopeGuard>
 #include <QScrollBar>
 #include <QThread>
 
@@ -55,6 +57,8 @@ private slots:
     void fitDoesNotOscillate();
     void compilerServesRequestsOfIdleWorker();
     void compilerStoppedDuringCompilation();
+    void compilerPrefetchesAfterVisiblePage();
+    void compilerAnnouncesFinishedPageOfBatch();
     void activityDiesBeforeItsHolders();
     void wheelUsesModifiersOfEvent();
 };
@@ -159,7 +163,7 @@ static pdf::PDFDocument createDocument(int pageCount)
 
 /// A document of empty pages except of the page \p heavyPage, which has many
 /// operators (its compilation takes a while and polls the cancellation per operator)
-static pdf::PDFDocument createDocumentWithHeavyPage(int pageCount, int heavyPage)
+static pdf::PDFDocument createDocumentWithHeavyPages(int pageCount, const std::vector<int>& heavyPages)
 {
     pdf::PDFDocumentBuilder builder;
 
@@ -167,7 +171,7 @@ static pdf::PDFDocument createDocumentWithHeavyPage(int pageCount, int heavyPage
     {
         const pdf::PDFObjectReference page = builder.appendPage(QRectF(0, 0, 595, 842));
 
-        if (i == heavyPage)
+        if (std::find(heavyPages.cbegin(), heavyPages.cend(), i) != heavyPages.cend())
         {
             pdf::PDFPageContentStreamBuilder content(&builder);
             QPainter* painter = content.begin(page);
@@ -182,6 +186,11 @@ static pdf::PDFDocument createDocumentWithHeavyPage(int pageCount, int heavyPage
     }
 
     return builder.build();
+}
+
+static pdf::PDFDocument createDocumentWithHeavyPage(int pageCount, int heavyPage)
+{
+    return createDocumentWithHeavyPages(pageCount, { heavyPage });
 }
 
 // The fit must use the whole available area. A tolerance of a few pixels covers
@@ -503,6 +512,82 @@ void DrawSpaceTest::compilerStoppedDuringCompilation()
         QVERIFY(restartedPage->getErrors().isEmpty());
         QCOMPARE(restartedPage->getMemoryConsumptionEstimate(), wholePageSize);
     }
+}
+
+void DrawSpaceTest::compilerPrefetchesAfterVisiblePage()
+{
+    // The next page is prefetched, when a page is displayed - before the widget is painted, so
+    // before the visible page is requested by the painting. The user waits for the visible page:
+    // it is compiled first, although only the prefetching was called.
+    DrawSpaceFixture fixture(createDocumentWithHeavyPages(3, { 0, 1 }), pdf::PageLayout::SinglePage, QSize(800, 600));
+    pdf::PDFDrawWidgetProxy* proxy = fixture.widget.getDrawWidgetProxy();
+    pdf::PDFAsynchronousPageCompiler* compiler = proxy->getCompiler();
+
+    std::vector<pdf::PDFInteger> announcedPages;
+    QObject context;
+    QObject::connect(compiler, &pdf::PDFAsynchronousPageCompiler::pageImageChanged, &context, [&announcedPages](bool all, const std::vector<pdf::PDFInteger>& pages)
+    {
+        if (!all)
+        {
+            announcedPages.insert(announcedPages.end(), pages.cbegin(), pages.cend());
+        }
+    });
+
+    // One page after another, so the order of the pages is the order of their compilation
+    pdf::PDFExecutionPolicy::setStrategy(pdf::PDFExecutionPolicy::Strategy::SingleThreaded);
+    const auto strategyGuard = qScopeGuard([]() { pdf::PDFExecutionPolicy::setStrategy(pdf::PDFExecutionPolicy::Strategy::PageMultithreaded); });
+
+    compiler->reset();
+    announcedPages.clear();
+    proxy->prefetchPages(0);
+
+    const int timeout = 30000 * DrawSpaceFixture::getTimeoutFactor();
+    QTRY_VERIFY_WITH_TIMEOUT(announcedPages.size() >= 2, timeout);
+    QCOMPARE(announcedPages[0], pdf::PDFInteger(0));
+    QCOMPARE(announcedPages[1], pdf::PDFInteger(1));
+}
+
+void DrawSpaceTest::compilerAnnouncesFinishedPageOfBatch()
+{
+    // The pages requested while the worker is busy are compiled in one batch. A finished page
+    // is announced at once, it does not wait for a page of the batch, which takes longer.
+    if (pdf::PDFExecutionPolicy::getMaxThreadCount(pdf::PDFExecutionPolicy::Scope::Page) < 2)
+    {
+        QSKIP("The pages are compiled one after another.");
+    }
+
+    constexpr int BUSY_PAGE = 12;
+    constexpr int LIGHT_PAGE = 14;
+    constexpr int HEAVY_PAGE = 16;
+    DrawSpaceFixture fixture(createDocumentWithHeavyPages(20, { BUSY_PAGE, HEAVY_PAGE }), pdf::PageLayout::OneColumn, QSize(800, 600));
+    pdf::PDFAsynchronousPageCompiler* compiler = fixture.widget.getDrawWidgetProxy()->getCompiler();
+
+    std::vector<std::vector<pdf::PDFInteger>> announcements;
+    QObject context;
+    QObject::connect(compiler, &pdf::PDFAsynchronousPageCompiler::pageImageChanged, &context, [&announcements](bool all, const std::vector<pdf::PDFInteger>& pages)
+    {
+        if (!all)
+        {
+            announcements.push_back(pages);
+        }
+    });
+
+    using CompileMode = pdf::PDFAsynchronousPageCompiler::CompileMode;
+    compiler->getCompiledPage(BUSY_PAGE, CompileMode::Persistent);
+    QThread::msleep(5);
+    compiler->getCompiledPage(LIGHT_PAGE, CompileMode::Persistent);
+    compiler->getCompiledPage(HEAVY_PAGE, CompileMode::Persistent);
+
+    const int timeout = 30000 * DrawSpaceFixture::getTimeoutFactor();
+    QTRY_VERIFY_WITH_TIMEOUT(compiler->getCompiledPage(HEAVY_PAGE, CompileMode::None) != nullptr, timeout);
+    QVERIFY(compiler->getCompiledPage(LIGHT_PAGE, CompileMode::None) != nullptr);
+
+    const auto findAnnouncement = [&announcements](pdf::PDFInteger pageIndex)
+    {
+        return std::find_if(announcements.cbegin(), announcements.cend(), [pageIndex](const std::vector<pdf::PDFInteger>& pages) { return std::find(pages.cbegin(), pages.cend(), pageIndex) != pages.cend(); });
+    };
+    QVERIFY(findAnnouncement(LIGHT_PAGE) != announcements.cend());
+    QVERIFY(findAnnouncement(LIGHT_PAGE) < findAnnouncement(HEAVY_PAGE));
 }
 
 void DrawSpaceTest::activityDiesBeforeItsHolders()
