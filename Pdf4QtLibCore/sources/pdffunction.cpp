@@ -32,7 +32,6 @@
 
 #include "pdfdbgheap.h"
 
-#include <stack>
 #include <iterator>
 #include <type_traits>
 
@@ -596,10 +595,11 @@ PDFFunction::FunctionResult PDFExponentialFunction::apply(PDFFunction::const_ite
     if (!m_isLinear)
     {
         // Perform exponential interpolation
+        const PDFReal power = std::pow(x, m_exponent);
         size_t index = 0;
         for (PDFFunction::iterator y = y_1; y != y_n; ++y, ++index)
         {
-            *y = m_c0[index] + std::pow(x, m_exponent) * (m_c1[index] - m_c0[index]);
+            *y = m_c0[index] + power * (m_c1[index] - m_c0[index]);
         }
     }
     else
@@ -893,7 +893,8 @@ private:
     /// \param n Number of values to check
     void checkUnderflow(size_t n = 1) const;
 
-    PDFFlatArray<OperandObject, 8> m_stack;
+    /// Most programs need less, so nothing is allocated for a call
+    PDFFlatArray<OperandObject, 32> m_stack;
 };
 
 /// Executes the postscript program. Can throw PDFPostScriptFunctionException.
@@ -943,7 +944,7 @@ void PDFPostScriptFunctionExecutor::execute()
 {
     Q_ASSERT(!m_program.empty());
 
-    std::stack<InstructionPointer> callStack;
+    PDFFlatArray<InstructionPointer, 8> callStack;
 
     InstructionPointer ip = 0; // First instruction is at zero
     while (ip != PDFPostScriptFunction::INVALID_INSTRUCTION_POINTER)
@@ -1398,7 +1399,7 @@ void PDFPostScriptFunctionExecutor::execute()
             case PDFPostScriptFunction::Code::Execute:
             {
                 const PDFPostScriptFunctionStack::InstructionPointer callIp = m_stack.popInstructionPointer();
-                callStack.push(instruction.next);
+                callStack.push_back(instruction.next);
                 ip = callIp;
                 continue;
             }
@@ -1411,7 +1412,7 @@ void PDFPostScriptFunctionExecutor::execute()
                 if (condition)
                 {
                     // Call the if block
-                    callStack.push(instruction.next);
+                    callStack.push_back(instruction.next);
                     ip = callIp;
                     continue;
                 }
@@ -1425,7 +1426,7 @@ void PDFPostScriptFunctionExecutor::execute()
                 const PDFPostScriptFunctionStack::InstructionPointer truePartIp = m_stack.popInstructionPointer();
                 const bool condition = m_stack.popBoolean();
 
-                callStack.push(instruction.next);
+                callStack.push_back(instruction.next);
                 if (condition)
                 {
                     // Call the if part
@@ -1515,8 +1516,8 @@ void PDFPostScriptFunctionExecutor::execute()
                     throw PDFPostScriptFunction::PDFPostScriptFunctionException(PDFTranslationContext::tr("Call stack underflow (PostScript engine)."));
                 }
 
-                ip = callStack.top();
-                callStack.pop();
+                ip = callStack.back();
+                callStack.pop_back();
                 continue;
             }
 
@@ -1696,30 +1697,19 @@ void PDFPostScriptFunctionStack::roll(PDFInteger n, PDFInteger j)
 
     checkUnderflow(n);
 
-    // Load operands into temporary array
+    // The last j operands go before the others: the order of all of them is reversed, then that of both parts
     const size_t firstIndexOnStack = m_stack.size() - n;
-    std::vector<OperandObject> operands(n);
-    for (size_t i = 0; i < static_cast<size_t>(n); ++i)
+    const size_t middleIndexOnStack = firstIndexOnStack + static_cast<size_t>(j > 0 ? j : n + j);
+    auto reverse = [this](size_t begin, size_t end)
     {
-        operands[i] = m_stack[firstIndexOnStack + i];
-    }
-
-    if (j > 0)
-    {
-        // Rotate left j times
-        std::rotate(operands.begin(), operands.end() - j, operands.end());
-    }
-    else
-    {
-        // Rotate right j times
-        std::rotate(operands.rbegin(), operands.rend() + j, operands.rend());
-    }
-
-    // Load data back from temporary array
-    for (size_t i = 0; i < static_cast<size_t>(n); ++i)
-    {
-        m_stack[firstIndexOnStack + i] = operands[i];
-    }
+        while (begin + 1 < end)
+        {
+            std::swap(m_stack[begin++], m_stack[--end]);
+        }
+    };
+    reverse(firstIndexOnStack, m_stack.size());
+    reverse(firstIndexOnStack, middleIndexOnStack);
+    reverse(middleIndexOnStack, m_stack.size());
 }
 
 void PDFPostScriptFunctionStack::checkOverflow() const

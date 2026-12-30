@@ -186,7 +186,7 @@ public:
     {
         const PDFRasterScene* scene = nullptr;
         int softMask = -1;
-        const PDFRasterDrawListSettings* settings = nullptr;
+        const PDFRasterDrawListSettings* settings = nullptr;    ///< Of the draw list, without its filter; valid only during the call
         std::shared_ptr<const PDFRasterClips> clips;
         ErrorFunction reportError;
         PDFRasterNesting nesting;                   ///< For the list of the mask
@@ -263,6 +263,40 @@ struct PDFRasterDrawGroup
     QRect binArea;                              ///< Tiles with the bins (columns and rows of the tiles)
 };
 
+/// Objects of the page that are not drawn (the choice of the content in Output Preview). A group is never hidden, only the objects in it. The
+/// objects in the cell of a tiling pattern have their own kinds. A soft mask is always complete, else it would change visible objects.
+struct PDF4QTLIBCORESHARED_EXPORT PDFRasterContentFilter
+{
+    enum Content
+    {
+        Images      = 0x01,     ///< Also stencil masks
+        Text        = 0x02,     ///< Painted by a color
+        Vectors     = 0x04,     ///< Paths painted by a color
+        Shadings    = 0x08,     ///< The operator sh and objects painted by a shading pattern
+        Patterns    = 0x10      ///< Objects painted by a tiling pattern
+    };
+    Q_DECLARE_FLAGS(Contents, Content)
+
+    /// Kinds of the color space of the source. A default color space (/DefaultRGB) has already replaced the device space.
+    enum Color
+    {
+        DeviceGray  = 0x01,
+        DeviceRGB   = 0x02,
+        DeviceCMYK  = 0x04,
+        ICCBased    = 0x08,
+        Calibrated  = 0x10,     ///< CalGray, CalRGB, Lab
+        Spot        = 0x20      ///< Separation, DeviceN
+    };
+    Q_DECLARE_FLAGS(Colors, Color)
+
+    Contents hiddenContents;
+    Colors hiddenColors;
+
+    /// The kind of a space of a color, an image or a shading; an Indexed space has the kind of its base space
+    /// \returns no flag, if the space has no color of its own
+    static Colors getColor(const PDFAbstractColorSpace* space);
+};
+
 /// Parameters of a draw list
 struct PDFRasterDrawListSettings
 {
@@ -298,6 +332,14 @@ struct PDFRasterDrawListSettings
     /// painted by its alternate space (8.6.6.4). The draw list of a soft mask has none (11.6.5.1).
     std::vector<QByteArray> inks;
 
+    PDFRasterContentFilter filter;
+
+    /// False: every object is painted as with the overprint off
+    bool isOverprintUsed = true;
+
+    /// The shape of the page group is needed too (PDFRasterTile::shape)
+    bool isPageShapeUsed = false;
+
     Shortcuts shortcuts = AllShortcuts;
     bool smoothImages = false;                              ///< Interpolation of enlarged images and their masks also without /Interpolate, as in the normal view
     const PDFRasterSourceFactory* sourceFactory = nullptr;  ///< Used only during the creation
@@ -310,6 +352,8 @@ struct PDFRasterDrawListSettings
 };
 
 Q_DECLARE_OPERATORS_FOR_FLAGS(PDFRasterDrawListSettings::Shortcuts)
+Q_DECLARE_OPERATORS_FOR_FLAGS(PDFRasterContentFilter::Contents)
+Q_DECLARE_OPERATORS_FOR_FLAGS(PDFRasterContentFilter::Colors)
 
 /// Which group of the scene is drawn by a list. The matrix and the size of the settings are those of the list then, also of a cell.
 struct PDFRasterDrawListRoot

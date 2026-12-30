@@ -1548,8 +1548,9 @@ RasterSceneNode RasterSceneGenerator::getNode(const QRectF& area, const RasterCo
         }
     }
 
-    // A spot ink in the group of a mask is painted by its alternate color (11.6.5.1)
-    const bool isSpotAllowed = true;
+    // A spot ink in the group of a mask is painted by its alternate color (11.6.5.1). On a page with profiles, its conversion from DeviceCMYK to
+    // the space of the mask is that of the color management, not of the standard (10.4.2).
+    const bool isSpotAllowed = !isMaskContent || m_options.pageSpace.isDevice();
     RasterSceneNode node;
     node.type = types[size_t(getInteger(int(types.size())))];
     node.state = getState(area, depth, !isMaskContent);

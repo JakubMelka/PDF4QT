@@ -338,7 +338,7 @@ void RasterSoftMaskTest::randomPages_data()
     QTest::addColumn<int>("set");
     for (int i = 0; i < int(RasterSceneOptions::getRandomSets().size()); ++i)
     {
-        if (RasterSceneOptions::getRandomSets()[size_t(i)].inkCount == 0)
+        if (RasterSceneOptions::getRandomSets()[size_t(i)].pageSpace.isDevice() || RasterSceneOptions::getRandomSets()[size_t(i)].inkCount == 0)
         {
             QTest::addRow("set %d", i) << i;
         }
@@ -351,7 +351,6 @@ void RasterSoftMaskTest::randomPages()
 
     // Pages with masks in forms, under matrices and in text objects, recorded from their content streams
     RasterSceneOptions options = RasterSceneOptions::getRandomSets()[size_t(set)];
-    options.isImage = false;
     options.isPattern = false;
     for (const RasterTestImage::Kind kind : { RasterTestImage::Kind::Paper, RasterTestImage::Kind::PageGroup })
     {

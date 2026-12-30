@@ -66,6 +66,7 @@ RasterTestTileDrawer::Page RasterTestTileDrawer::createPage(const pdf::PDFDocume
         settings.inks.assign(options.spotInks.cbegin(), options.spotInks.cend());
     }
     settings.pageIntent = m_pageIntent;
+    settings.filter = m_filter;
 
     static const char* const DEVICE_NAMES[] = { "DeviceGray", "DeviceRGB", "DeviceCMYK" };
     settings.pageColorSpace = pdf::PDFAbstractColorSpace::createDeviceColorSpaceByName(nullptr, &document, &iccProfileCache, DEVICE_NAMES[int(options.pageSpace.model)]);

@@ -312,7 +312,7 @@ void RasterPatternTest::randomPages_data()
     QTest::addColumn<int>("set");
     for (int i = 0; i < int(RasterSceneOptions::getRandomSets().size()); ++i)
     {
-        if (RasterSceneOptions::getRandomSets()[size_t(i)].inkCount == 0)
+        if (RasterSceneOptions::getRandomSets()[size_t(i)].pageSpace.isDevice() || RasterSceneOptions::getRandomSets()[size_t(i)].inkCount == 0)
         {
             QTest::addRow("set %d", i) << i;
         }
@@ -324,9 +324,7 @@ void RasterPatternTest::randomPages()
     QFETCH(int, set);
 
     // Pages with colored and uncolored patterns under matrices, recorded from their content streams
-    RasterSceneOptions options = RasterSceneOptions::getRandomSets()[size_t(set)];
-    options.isImage = false;
-    options.isShading = false;
+    const RasterSceneOptions options = RasterSceneOptions::getRandomSets()[size_t(set)];
     for (const RasterTestImage::Kind kind : { RasterTestImage::Kind::Paper, RasterTestImage::Kind::PageGroup })
     {
         const RasterTestTileDrawer drawer(kind);

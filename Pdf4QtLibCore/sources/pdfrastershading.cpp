@@ -569,6 +569,7 @@ public:
     explicit PDFRasterShadingSource(Parameters&& parameters);
 
     virtual PDFRasterComponents::Mask getComponents() const override { return m_parameters.colors->getConversion().getComponents(); }
+    virtual PDFRasterComponents::Mask getPaintedComponents() const override { return getComponents(); }
     virtual bool hasShape() const override { return !m_parameters.background && (m_clips || !m_parameters.isShapeFull); }
     virtual bool hasOpacity() const override { return false; }
     virtual bool hasAlpha() const override { return false; }
@@ -914,8 +915,8 @@ public:
 protected:
     virtual qint64 getTileMemorySize(int tileSize) const override
     {
-        // The items, both parameters and the samples, and a value for each row
-        return (5 * qint64(tileSize) * tileSize + tileSize) * qint64(sizeof(float));
+        // The items, both parameters, the samples and the marks, and two values for each row
+        return (6 * qint64(tileSize) * tileSize + 2 * tileSize) * qint64(sizeof(float));
     }
 
     virtual void computeTile(Tile& tile) const override
@@ -930,7 +931,8 @@ protected:
         pixels.u = memory.takeFloats(pixelCount);
         pixels.v = memory.takeFloats(pixelCount);
         pixels.samples = reinterpret_cast<quint64*>(memory.takeIntegers(2 * pixelCount));
-        pixels.rows = memory.takeIntegers(size_t(tile.area.height()));
+        pixels.marks = memory.takeIntegers(pixelCount);
+        pixels.rows = memory.takeIntegers(2 * size_t(tile.area.height()));
         m_mesh->draw(pixels);
 
         // An item of one color has the same index in more pixels one after another

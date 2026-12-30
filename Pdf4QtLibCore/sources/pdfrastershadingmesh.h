@@ -42,7 +42,7 @@ namespace pdf
 struct PDFRasterShadingLimits
 {
     /// Vertices, or patches of a mesh. What is behind them in the document is not painted.
-    size_t vertexCount = size_t(1) << 24;
+    size_t vertexCount = size_t(1) << 21;
     size_t patchCount = size_t(1) << 20;
 
     /// Cells into which all the patches are divided on the page. Over it, all of them are divided less.
@@ -65,13 +65,17 @@ struct PDFRasterShadingLimits
 ///  - The shape is the part of 64 samples of the pixel that are inside of some triangle. An edge between two triangles is thus not visible with any alpha,
 ///    overlapping parts are not counted twice, and the outer edge of the mesh is smooth.
 ///
+/// The samples are tested only in the pixels touched by an edge that has not the same number of triangles on both sides: the number of the triangles over
+/// all points of another pixel is the same, so it is whole inside or outside.
+///
 /// **No gap and no overlap.** Is a point on the left or on the right side of an edge is computed from the two ends of the edge in a fixed order, so both
 /// triangles with this edge get the same bits of the same number. A patch is a grid of 2^a x 2^b cells of two triangles. Its four outer curves are replaced
 /// by polylines of 2^c parts; c and the points depend only on the curve, so they are the same in the neighboring patch. The vertices of the grid
 /// between the points of the polyline lie on its lines, and the triangles there use the whole line as their edge.
 ///
-/// **The distance from the true surface** is under 1/16 of a pixel: the numbers a, b and c are the smallest ones for which the largest possible distance of a point
-/// of a triangle from the point of the surface with the same u, v is small enough. It is bounded by the second differences of the control points.
+/// **The distance from the true surface** is under 1/8 of a pixel, that of an outer curve under 1/32: the numbers a, b and c are the smallest ones for which the largest
+/// possible distance of a point of a triangle from the point of the surface with the same u, v is small enough. It is bounded by the second differences of the
+/// control points.
 class PDFRasterShadingMesh
 {
 public:
@@ -87,7 +91,8 @@ public:
         float* u = nullptr;             ///< Its parameters: of a patch, or the weights of the second and of the third vertex of a triangle
         float* v = nullptr;
         quint64* samples = nullptr;     ///< Touched samples
-        int* rows = nullptr;            ///< Working memory, a value for each row
+        int* marks = nullptr;           ///< Working memory: pixels, whose samples have to be tested
+        int* rows = nullptr;            ///< Working memory, two values for each row
     };
 
     /// \param data The mesh, the points are in the space of the shading
@@ -119,8 +124,9 @@ private:
 
     static constexpr size_t PATCH_POINT_COUNT = PDFShadingMeshData::PATCH_POINT_COUNT;
 
-    /// Largest distance in pixels from the surface: of the triangles inside, and of the polylines of the outer curves
-    static constexpr PDFReal TOLERANCE = 1.0 / 32.0;
+    /// Largest distance in pixels of the triangles from the surface with the outer curves, and of the polylines from the outer curves
+    static constexpr PDFReal SURFACE_TOLERANCE = 3.0 / 32.0;
+    static constexpr PDFReal CURVE_TOLERANCE = 1.0 / 32.0;
 
     /// Largest number of the divisions in one direction. The largest coordinates need less.
     static constexpr int MAXIMUM_LEVEL = 30;
@@ -143,10 +149,20 @@ private:
         quint8 levelU = 0;          ///< The grid has 2^levelU x 2^levelV cells
         quint8 levelV = 0;
         std::array<quint8, SideCount> sideLevels = { }; ///< The outer curves have 2^level parts
+        quint8 outerEdges = 0;      ///< Triangle: a bit for each edge, whose two sides differ (from the first vertex to the second one, ...)
     };
 
     /// The number of an item that only touches a pixel, while a tile is drawn, and back
     static int getTouchingItem(int item) { return -2 - item; }
+
+    std::array<QPointF, 3> getTriangle(size_t index) const
+    {
+        const uint32_t* vertices = m_data.triangles.data() + 3 * index;
+        return { m_data.points[vertices[0]], m_data.points[vertices[1]], m_data.points[vertices[2]] };
+    }
+
+    /// Twice the area of a triangle, its sign is the orientation
+    static PDFReal getArea(const QPointF& a, const QPointF& b, const QPointF& c) { return (b.x() - a.x()) * (c.y() - a.y()) - (b.y() - a.y()) * (c.x() - a.x()); }
 
     const QPointF* getPatch(size_t index) const { return m_data.points.data() + index * PATCH_POINT_COUNT; }
 
@@ -154,9 +170,16 @@ private:
     QRect getTouchedPixels(const QPointF* points, size_t count, PDFReal maximumCoordinate);
 
     void computeLevels(size_t index);
+
+    /// Finds the edges of the triangles that have not the same number of triangles on both sides
+    void findOuterEdges();
     void limitCells(qint64 maximumCount);
     void limitPixels(qint64 maximumCount);
     void createBins();
+
+    /// Calls the function for the items that can touch the area, from the last one, until it returns false
+    template<typename Function>
+    void visitItems(const QRect& area, Function function) const;
 
     PDFShadingMeshData m_data;      ///< The points are in pixels
     QRect m_page;

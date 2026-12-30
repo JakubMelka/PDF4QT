@@ -620,6 +620,82 @@ public:
                          RasterTestPage::createExponentialFunction({ 1.0, 0.0, 0.2, 0.1 * i }, { 0.0, 0.4, 1.0, 0.5 })) + " sh Q");
             }
         });
+        // The colors of the next pages are in the space of the page group, so the shading is measured and not the color management
+        const QByteArray gradient = RasterTestPage::createExponentialFunction({ 1.0, 0.2, 0.0 }, { 0.0, 0.8, 1.0 });
+        add("axial shading over the page", 0, [gradient](RasterTestPage& page)
+        {
+            page.setGroup("/CS /DeviceRGB");
+            page.add(page.addShading("/ShadingType 2 /ColorSpace /DeviceRGB /Coords [20 40 500 800] /Extend [true true] /Function " + gradient) + " sh");
+        });
+        add("radial shading over the page", 0, [gradient](RasterTestPage& page)
+        {
+            page.setGroup("/CS /DeviceRGB");
+            page.add(page.addShading("/ShadingType 3 /ColorSpace /DeviceRGB /Coords [250 400 10 300 420 500] /Extend [true true] /Function " + gradient) + " sh");
+        });
+        add("100 patches", 0, [](RasterTestPage& page)
+        {
+            page.setGroup("/CS /DeviceRGB");
+            // Curved edges common to the neighbors, the whole page
+            RasterTestMeshData mesh(-64.0, 1.0 / 32.0);
+            const auto getCorner = [](int column, int row) { return QPointF(59.5 * column + 12.0 * std::sin(row * 1.3), 84.2 * row + 12.0 * std::sin(column * 1.7)); };
+            const auto getColor = [](int column, int row) { return std::vector<double>{ (column % 3) / 2.0, (row % 4) / 3.0, ((column + row) % 5) / 4.0 }; };
+            for (int i = 0; i < 100; ++i)
+            {
+                const std::array<QPoint, 4> corners = { QPoint(i % 10, i / 10), QPoint(i % 10, i / 10 + 1), QPoint(i % 10 + 1, i / 10 + 1), QPoint(i % 10 + 1, i / 10) };
+                mesh.addFlag(0);
+                for (size_t j = 0; j < corners.size(); ++j)
+                {
+                    const QPoint first = corners[j];
+                    const QPoint last = corners[(j + 1) % corners.size()];
+                    const QPointF begin = getCorner(first.x(), first.y());
+                    const QPointF end = getCorner(last.x(), last.y());
+                    const double bend = (last.x() + last.y() > first.x() + first.y() ? 1.0 : -1.0) * 0.15;
+                    const QPointF normal = bend * QPointF(begin.y() - end.y(), end.x() - begin.x());
+                    mesh.addPoint(begin).addPoint(begin + (end - begin) / 3.0 + normal).addPoint(begin + (end - begin) * 2.0 / 3.0 - normal);
+                }
+                for (const QPoint& corner : corners)
+                {
+                    mesh.addColor(getColor(corner.x(), corner.y()));
+                }
+            }
+            page.add(page.addMeshShading("/ShadingType 6 /ColorSpace /DeviceRGB", mesh, 3) + " sh");
+        });
+        add("10000 small triangles", 0, [](RasterTestPage& page)
+        {
+            page.setGroup("/CS /DeviceRGB");
+            RasterTestMeshData mesh(0.0, 1.0 / 64.0);
+            constexpr int COUNT = 71;
+            for (int i = 0; i < (COUNT + 1) * (COUNT + 1); ++i)
+            {
+                const int column = i % (COUNT + 1);
+                const int row = i / (COUNT + 1);
+                mesh.addPoint(QPointF(595.0 * column / COUNT, 842.0 * row / COUNT)).addColor({ (column % 7) / 6.0, (row % 5) / 4.0, (i % 11) / 10.0 });
+            }
+            page.add(page.addMeshShading("/ShadingType 5 /VerticesPerRow 72 /ColorSpace /DeviceRGB", mesh, 3, false) + " sh");
+        });
+        add("patch larger than the page", 0, [](RasterTestPage& page)
+        {
+            page.setGroup("/CS /DeviceRGB");
+            // 20,000 units with curved edges
+            RasterTestMeshData mesh(-16384.0, 0.5);
+            mesh.addFlag(0);
+            for (const QPointF& point : { QPointF(-10000, -10000), QPointF(-13000, -3000), QPointF(-7000, 3000), QPointF(-10000, 10000), QPointF(-3000, 13000), QPointF(3000, 7000), QPointF(10000, 10000), QPointF(13000, 3000),
+                                          QPointF(7000, -3000), QPointF(10000, -10000), QPointF(3000, -13000), QPointF(-3000, -7000) })
+            {
+                mesh.addPoint(point);
+            }
+            mesh.addColor({ 1.0, 0.0, 0.0 }).addColor({ 0.0, 1.0, 0.0 }).addColor({ 0.0, 0.0, 1.0 }).addColor({ 1.0, 1.0, 0.0 });
+            page.add(page.addMeshShading("/ShadingType 6 /ColorSpace /DeviceRGB", mesh, 3) + " sh");
+        });
+        add("400 fills by a shading in a spot space", 0, [](RasterTestPage& page)
+        {
+            const QByteArray space = RasterTestPage::createSeparation("Orange", "/DeviceCMYK", { 0, 0, 0, 0 }, { 0.0, 0.5, 1.0, 0.1 });
+            const QByteArray pattern = page.addShadingPattern("/ShadingType 2 /ColorSpace " + space + " /Coords [0 0 595 842] /Function " + RasterTestPage::createExponentialFunction({ 0.1 }, { 1.0 }));
+            for (int i = 0; i < 400; ++i)
+            {
+                page.add("/Pattern cs " + pattern + " scn " + RasterTestPage::rect(QRectF(10.0 + 29.0 * (i % 20), 10.0 + 41.0 * (i / 20), 25.0, 37.0)) + "f");
+            }
+        });
         add("20 spot inks", 0, [](RasterTestPage& page)
         {
             page.add(page.addState("/op true /OP true /OPM 1") + " gs");

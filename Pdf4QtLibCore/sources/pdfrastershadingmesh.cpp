@@ -24,6 +24,7 @@
 #include "pdfdbgheap.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <iterator>
 #include <limits>
@@ -123,6 +124,9 @@ public:
     /// The cells of a patch are drawn by blocks of 2^BLOCK_LEVEL x 2^BLOCK_LEVEL
     static constexpr int BLOCK_LEVEL = 3;
 
+    /// Marks the pixels touched by the outer edges of a triangle. It has to be done for all triangles before the first one is drawn.
+    void mark(int item);
+
     /// Draws an item under the previous ones
     void draw(int item);
 
@@ -159,6 +163,14 @@ private:
                 isPositive = !isPositive;
             }
             reach = 0.5 * (std::abs(direction.x()) + std::abs(direction.y()));
+        }
+
+        /// Adds the rounding of the values in the pixels of the area
+        void addRounding(const QRect& area)
+        {
+            const PDFReal distanceX = std::max(std::abs(area.left() - origin.x()), std::abs(area.right() + 1 - origin.x()));
+            const PDFReal distanceY = std::max(std::abs(area.top() - origin.y()), std::abs(area.bottom() + 1 - origin.y()));
+            reach += 8.0 * std::numeric_limits<PDFReal>::epsilon() * (std::abs(direction.x()) * distanceY + std::abs(direction.y()) * distanceX);
         }
 
         /// Positive on the left side (that of the positive area)
@@ -211,13 +223,11 @@ private:
     /// Can the part touch the rectangle?
     static bool isTouched(const Node& node, const QRect& rect, PDFReal margin);
 
-    /// Twice the area of a triangle, positive or negative by its orientation
-    static PDFReal getArea(const Vertex& a, const Vertex& b, const Vertex& c);
-
     static Gradient createGradient(const std::array<Vertex, 3>& vertices, PDFReal Vertex::* value, PDFReal area);
 
-    void drawPatch(const Node& node);
-    void drawCells(const Node& node);
+    /// Passes through the parts of the patch that can touch the tile. The first pass marks the pixels touched by the outer edges, the second one draws.
+    void drawPatch(const Node& node, bool isMarking);
+    void drawCells(const Node& node, bool isMarking);
 
     /// Returns a vertex of the grid of the patch
     Vertex getVertex(qint64 column, qint64 row) const;
@@ -227,8 +237,22 @@ private:
 
     void drawTriangle(const std::array<Vertex, 3>& vertices, const std::array<Edge, 3>& triangleEdges);
 
-    /// Draws a pixel touched by an edge
+    /// Marks the pixels touched by the line of the edge between two points
+    void markEdge(Edge edge, const QPointF& first, const QPointF& last);
+
+    /// Draws a pixel touched by an outer edge
     void drawPixel(int x, int y, const std::array<Edge, 3>& edges);
+
+    /// Draws a pixel that is whole inside of the present item
+    void drawFullPixel(qsizetype offset, PDFReal distanceX, PDFReal distanceY, int& pendingCount)
+    {
+        pendingCount -= isPixelFinished(offset) ? 0 : 1;
+        setCenter(offset, m_u.getValue(distanceX, distanceY), m_v.getValue(distanceX, distanceY));
+        m_pixels.samples[offset] = PDFRasterShadingSamples::ALL;
+    }
+
+    /// The pixel of a coordinate, limited to a range of positive numbers
+    static int getPixel(PDFReal value, int minimum, int maximum) { return int(std::clamp(value, PDFReal(minimum), PDFReal(maximum))); }
 
     /// Sets the parameters of a pixel, whose center is in the present item, if they are above those that it has
     void setCenter(qsizetype offset, PDFReal u, PDFReal v);
@@ -248,6 +272,7 @@ private:
     const PDFRasterShadingMesh& m_mesh;
     const Pixels& m_pixels;
     int m_pendingRowCount = 0;
+    int m_mark = 1;                         ///< Present value of the marks: a patch has its own one, the triangles a common one
 
     // The present item
     int m_item = 0;
@@ -255,6 +280,7 @@ private:
     std::array<PDFRasterShadingCurve, PDFRasterShadingMesh::SideCount> m_curves;
     qint64 m_columnCount = 0;
     qint64 m_rowCount = 0;
+    PDFReal m_orientation = 1.0;            ///< Of most triangles of the patch, 1 or -1
     PDFReal m_sameV = 0.0;                  ///< Parameters v closer to each other are the same
 
     // The present triangle
@@ -276,7 +302,24 @@ PDFRasterShadingMeshPainter::PDFRasterShadingMeshPainter(const PDFRasterShadingM
         std::fill_n(pixels.u + offset, width, 0.0f);
         std::fill_n(pixels.v + offset, width, 0.0f);
         std::fill_n(pixels.samples + offset, width, quint64(0));
-        pixels.rows[y] = width;
+        std::fill_n(pixels.marks + offset, width, 0);
+        pixels.rows[2 * y] = width;
+        pixels.rows[2 * y + 1] = 0;
+    }
+}
+
+void PDFRasterShadingMeshPainter::mark(int item)
+{
+    const int outerEdges = m_mesh.m_items[size_t(item)].outerEdges;
+    const std::array<QPointF, 3> triangle = m_mesh.getTriangle(size_t(item));
+    for (size_t i = 0; i < triangle.size(); ++i)
+    {
+        if ((outerEdges >> i) & 1)
+        {
+            const QPointF& first = triangle[i];
+            const QPointF& last = triangle[(i + 1) % triangle.size()];
+            markEdge(Edge(first, last, true), first, last);
+        }
     }
 }
 
@@ -291,7 +334,7 @@ void PDFRasterShadingMeshPainter::draw(int item)
     // The rows finished by the items above are skipped. A patch can still change a pixel that it has finished itself.
     for (int y = bounds.top(); y <= bounds.bottom(); ++y)
     {
-        int& row = m_pixels.rows[y - m_pixels.area.top()];
+        int& row = m_pixels.rows[2 * (y - m_pixels.area.top())];
         if (row == 0)
         {
             row = -1;
@@ -318,17 +361,22 @@ void PDFRasterShadingMeshPainter::draw(int item)
                 derivative = std::max(derivative, 3.0 * std::hypot(difference.x(), difference.y()));
             }
         }
-        m_sameV = 1.0e-6 + 2.0 * PDFRasterShadingMesh::TOLERANCE / std::max(derivative, 1.0);
-        drawPatch(createRoot(m_mesh, item));
+        m_sameV = 1.0e-6 + PDFRasterShadingMesh::SURFACE_TOLERANCE / std::max(derivative, 1.0);
+
+        // The sign of the area of the corners. Another one would give the same result, only slower.
+        const QPointF diagonal = m_patch[15] - m_patch[0];
+        const QPointF otherDiagonal = m_patch[3] - m_patch[12];
+        m_orientation = diagonal.x() * otherDiagonal.y() - diagonal.y() * otherDiagonal.x() < 0.0 ? -1.0 : 1.0;
+        m_mark = item + 1;
+        const Node root = createRoot(m_mesh, item);
+        drawPatch(root, true);
+        drawPatch(root, false);
         return;
     }
 
-    const auto getPoint = [this, item](size_t index) { return m_mesh.m_data.points[m_mesh.m_data.triangles[3 * size_t(item) + index]]; };
-    const Vertex a{ getPoint(0), 0.0, 0.0 };
-    const Vertex b{ getPoint(1), 1.0, 0.0 };
-    const Vertex c{ getPoint(2), 0.0, 1.0 };
-    const bool isLeft = getArea(a, b, c) > 0.0;
-    drawTriangle({ a, b, c }, { Edge(a.point, b.point, isLeft), Edge(b.point, c.point, isLeft), Edge(c.point, a.point, isLeft) });
+    const auto [a, b, c] = m_mesh.getTriangle(size_t(item));
+    const bool isLeft = PDFRasterShadingMesh::getArea(a, b, c) > 0.0;
+    drawTriangle({ Vertex{ a, 0.0, 0.0 }, Vertex{ b, 1.0, 0.0 }, Vertex{ c, 0.0, 1.0 } }, { Edge(a, b, isLeft), Edge(b, c, isLeft), Edge(c, a, isLeft) });
 }
 
 // Patches
@@ -410,7 +458,7 @@ qint64 PDFRasterShadingMeshPainter::getCellCount(const PDFRasterShadingMesh& mes
     return count;
 }
 
-void PDFRasterShadingMeshPainter::drawPatch(const Node& node)
+void PDFRasterShadingMeshPainter::drawPatch(const Node& node, bool isMarking)
 {
     // The depth of the recursion is the sum of both levels
     if (!isTouched(node, m_pixels.area, m_mesh.m_margin))
@@ -419,12 +467,12 @@ void PDFRasterShadingMeshPainter::drawPatch(const Node& node)
     }
     if (node.isBlock())
     {
-        drawCells(node);
+        drawCells(node, isMarking);
         return;
     }
     for (const Node& part : divide(node))
     {
-        drawPatch(part);
+        drawPatch(part, isMarking);
     }
 }
 
@@ -487,7 +535,7 @@ PDFRasterShadingMeshPainter::Edge PDFRasterShadingMeshPainter::getSideEdge(PDFRa
     return Edge(m_curves[side].getPoint(part, partCount), m_curves[side].getPoint(part + 1, partCount), isInteriorLeft);
 }
 
-void PDFRasterShadingMeshPainter::drawCells(const Node& node)
+void PDFRasterShadingMeshPainter::drawCells(const Node& node, bool isMarking)
 {
     using Mesh = PDFRasterShadingMesh;
 
@@ -515,8 +563,47 @@ void PDFRasterShadingMeshPainter::drawCells(const Node& node)
             const Vertex& d = vertices[i + 1][j + 1];
 
             // The triangles a, b, c and d, c, b. The lines of the outer curves have the direction of the growing parameter.
-            const bool isLowerLeft = getArea(a, b, c) > 0.0;
-            const bool isUpperLeft = getArea(d, c, b) > 0.0;
+            const PDFReal lowerArea = Mesh::getArea(a.point, b.point, c.point);
+            const PDFReal upperArea = Mesh::getArea(d.point, c.point, b.point);
+            const bool isLowerLeft = lowerArea > 0.0;
+            const bool isUpperLeft = upperArea > 0.0;
+            if (isMarking)
+            {
+                const auto markSide = [&](Mesh::Side side, qint64 index, const Vertex& first, const Vertex& last) { markEdge(getSideEdge(side, index, true), first.point, last.point); };
+                if (row == 0)
+                {
+                    markSide(Mesh::SideBottom, column, a, b);
+                }
+                if (row == m_rowCount - 1)
+                {
+                    markSide(Mesh::SideTop, column, c, d);
+                }
+                if (column == 0)
+                {
+                    markSide(Mesh::SideLeft, row, a, c);
+                }
+                if (column == m_columnCount - 1)
+                {
+                    markSide(Mesh::SideRight, row, b, d);
+                }
+
+                // An edge inside of the patch has the same number of triangles on both sides, if they have the same orientation. All edges of the triangles of
+                // one of the orientations are marked, so also those between both of them, where the patch is folded.
+                if (lowerArea * m_orientation < 0.0)
+                {
+                    markEdge(Edge(a.point, b.point, true), a.point, b.point);
+                    markEdge(Edge(b.point, c.point, true), b.point, c.point);
+                    markEdge(Edge(c.point, a.point, true), c.point, a.point);
+                }
+                if (upperArea * m_orientation < 0.0)
+                {
+                    markEdge(Edge(d.point, c.point, true), d.point, c.point);
+                    markEdge(Edge(c.point, b.point, true), c.point, b.point);
+                    markEdge(Edge(b.point, d.point, true), b.point, d.point);
+                }
+                continue;
+            }
+
             drawTriangle({ a, b, c }, { row == 0 ? getSideEdge(Mesh::SideBottom, column, isLowerLeft) : Edge(a.point, b.point, isLowerLeft), Edge(b.point, c.point, isLowerLeft),
                                         column == 0 ? getSideEdge(Mesh::SideLeft, row, !isLowerLeft) : Edge(c.point, a.point, isLowerLeft) });
             drawTriangle({ d, c, b }, { row == m_rowCount - 1 ? getSideEdge(Mesh::SideTop, column, !isUpperLeft) : Edge(d.point, c.point, isUpperLeft), Edge(c.point, b.point, isUpperLeft),
@@ -527,11 +614,45 @@ void PDFRasterShadingMeshPainter::drawCells(const Node& node)
 
 // Triangles
 
-PDFReal PDFRasterShadingMeshPainter::getArea(const Vertex& a, const Vertex& b, const Vertex& c)
+void PDFRasterShadingMeshPainter::markEdge(Edge edge, const QPointF& first, const QPointF& last)
 {
-    const QPointF p = b.point - a.point;
-    const QPointF q = c.point - a.point;
-    return p.x() * q.y() - p.y() * q.x();
+    constexpr PDFReal SLACK = 1.0e-3;
+    const QRect& tile = m_pixels.area;
+    const auto [left, right] = std::minmax({ first.x(), last.x() });
+    const auto [top, bottom] = std::minmax({ first.y(), last.y() });
+    if (left - SLACK > tile.right() + 1 || right + SLACK < tile.left() || top - SLACK > tile.bottom() + 1 || bottom + SLACK < tile.top())
+    {
+        return;
+    }
+
+    edge.addRounding(tile);
+    const int firstColumn = getPixel(left - SLACK, tile.left(), tile.right());
+    const int lastColumn = getPixel(right + SLACK, tile.left(), tile.right());
+    const int lastRow = getPixel(bottom + SLACK, tile.top(), tile.bottom());
+    for (int y = getPixel(top - SLACK, tile.top(), tile.bottom()); y <= lastRow; ++y)
+    {
+        // Pixels whose center is at most in the distance edge.reach from the line
+        const PDFReal constant = edge.direction.x() * (y + 0.5 - edge.origin.y());
+        const PDFReal slope = edge.direction.y();
+        PDFReal begin = firstColumn;
+        PDFReal end = lastColumn;
+        if (slope > 0.0)
+        {
+            begin = std::max(begin, std::ceil(edge.origin.x() - 0.5 + (constant - edge.reach) / slope - SLACK));
+            end = std::min(end, std::floor(edge.origin.x() - 0.5 + (constant + edge.reach) / slope + SLACK));
+        }
+        else if (std::abs(constant) > edge.reach)
+        {
+            continue;
+        }
+
+        const int row = y - tile.top();
+        for (int x = int(begin); x <= int(end); ++x)
+        {
+            m_pixels.marks[qsizetype(row) * m_pixels.rowLength + x - tile.left()] = m_mark;
+            m_pixels.rows[2 * row + 1] = m_mark;
+        }
+    }
 }
 
 PDFRasterShadingMeshPainter::Gradient PDFRasterShadingMeshPainter::createGradient(const std::array<Vertex, 3>& vertices, PDFReal Vertex::* value, PDFReal area)
@@ -641,7 +762,7 @@ void PDFRasterShadingMeshPainter::drawPixel(int x, int y, const std::array<Edge,
     }
 
     m_pixels.samples[offset] |= samples;
-    m_pixels.rows[y - m_pixels.area.top()] -= !isFinished && isPixelFinished(offset) ? 1 : 0;
+    m_pixels.rows[2 * (y - m_pixels.area.top())] -= !isFinished && isPixelFinished(offset) ? 1 : 0;
 }
 
 void PDFRasterShadingMeshPainter::drawTriangle(const std::array<Vertex, 3>& vertices, const std::array<Edge, 3>& triangleEdges)
@@ -657,7 +778,7 @@ void PDFRasterShadingMeshPainter::drawTriangle(const std::array<Vertex, 3>& vert
         return;
     }
 
-    const PDFReal area = getArea(vertices[0], vertices[1], vertices[2]);
+    const PDFReal area = PDFRasterShadingMesh::getArea(vertices[0].point, vertices[1].point, vertices[2].point);
     if (area == 0.0)
     {
         return;
@@ -667,86 +788,120 @@ void PDFRasterShadingMeshPainter::drawTriangle(const std::array<Vertex, 3>& vert
     m_u = createGradient(vertices, &Vertex::u, area);
     m_v = createGradient(vertices, &Vertex::v, area);
 
-    // Rounding of the values of the edges in the tile
     std::array<Edge, 3> edges = triangleEdges;
     for (Edge& edge : edges)
     {
-        const PDFReal distanceX = std::max(std::abs(tile.left() - edge.origin.x()), std::abs(tile.right() + 1 - edge.origin.x()));
-        const PDFReal distanceY = std::max(std::abs(tile.top() - edge.origin.y()), std::abs(tile.bottom() + 1 - edge.origin.y()));
-        edge.reach += 8.0 * std::numeric_limits<PDFReal>::epsilon() * (std::abs(edge.direction.x()) * distanceY + std::abs(edge.direction.y()) * distanceX);
+        edge.addRounding(tile);
     }
 
-    const int firstRow = int(std::max(std::floor(top - SLACK), PDFReal(tile.top())));
-    const int lastRow = int(std::min(std::floor(bottom + SLACK), PDFReal(tile.bottom())));
+    const int firstRow = getPixel(top - SLACK, tile.top(), tile.bottom());
+    const int lastRow = getPixel(bottom + SLACK, tile.top(), tile.bottom());
+    const int firstColumn = getPixel(left - SLACK, tile.left(), tile.right());
+    const int lastColumn = getPixel(right + SLACK, tile.left(), tile.right());
+    constexpr int MAXIMUM_SMALL_WIDTH = 8;
+    if (lastColumn - firstColumn < MAXIMUM_SMALL_WIDTH)
+    {
+        // Most triangles of a patch have a few pixels, their pixels are tested one by one
+        for (int y = firstRow; y <= lastRow; ++y)
+        {
+            const int row = y - tile.top();
+            int& pendingCount = m_pixels.rows[2 * row];
+            if (pendingCount < 0)
+            {
+                continue;
+            }
+
+            const qsizetype rowOffset = qsizetype(row) * m_pixels.rowLength - tile.left();
+            const bool isMarked = m_pixels.rows[2 * row + 1] == m_mark;
+            const PDFReal centerY = y + 0.5;
+            for (int x = firstColumn; x <= lastColumn; ++x)
+            {
+                if (isMarked && m_pixels.marks[rowOffset + x] == m_mark)
+                {
+                    drawPixel(x, y, edges);
+                    continue;
+                }
+                const PDFReal centerX = x + 0.5;
+                if (edges[0].isInside(edges[0].getValue(centerX, centerY)) && edges[1].isInside(edges[1].getValue(centerX, centerY)) && edges[2].isInside(edges[2].getValue(centerX, centerY)))
+                {
+                    drawFullPixel(rowOffset + x, centerX - m_origin.x(), centerY - m_origin.y(), pendingCount);
+                }
+            }
+        }
+        return;
+    }
+
     for (int y = firstRow; y <= lastRow; ++y)
     {
-        int& pendingCount = m_pixels.rows[y - tile.top()];
+        const int row = y - tile.top();
+        int& pendingCount = m_pixels.rows[2 * row];
         if (pendingCount < 0)
         {
             continue;
         }
 
-        // Pixels of the row, which can be touched (outer), and those, which are whole inside (inner). The pixels between them are tested one by one.
+        // Pixels of the row, whose center is inside (center), and those, which can be touched (outer)
         constexpr PDFReal INFINITE = std::numeric_limits<PDFReal>::infinity();
+        PDFReal centerBegin = tile.left();
+        PDFReal centerEnd = tile.right();
         PDFReal outerBegin = tile.left();
         PDFReal outerEnd = tile.right();
-        PDFReal innerBegin = tile.left();
-        PDFReal innerEnd = tile.right();
         for (const Edge& edge : edges)
         {
-            // Inside is slope * x + constant >= 0, where x is the distance of the center of the pixel from the origin of the edge
-            const PDFReal sign = edge.isPositive ? 1.0 : -1.0;
-            const PDFReal constant = sign * edge.direction.x() * (y + 0.5 - edge.origin.y());
-            const PDFReal slope = -sign * edge.direction.y();
+            // The value of the edge is constant - slope * x, where x is the distance of the center of the pixel from the origin of the edge
+            const PDFReal constant = edge.direction.x() * (y + 0.5 - edge.origin.y());
+            const PDFReal slope = edge.direction.y();
             if (slope == 0.0)
             {
-                outerEnd = constant < -edge.reach ? -INFINITE : outerEnd;
-                innerEnd = constant <= edge.reach ? -INFINITE : innerEnd;
+                centerEnd = edge.isInside(edge.getValue(0.5, y + 0.5)) ? centerEnd : -INFINITE;
+                outerEnd = (edge.isPositive ? constant : -constant) < -edge.reach ? -INFINITE : outerEnd;
                 continue;
             }
 
-            const PDFReal outer = edge.origin.x() - 0.5 + (-edge.reach - constant) / slope;
-            const PDFReal inner = edge.origin.x() - 0.5 + (edge.reach - constant) / slope;
-            if (slope > 0.0)
+            // The slope is positive by the order of the ends, so the positive side is on the left. The pixel, where the rounding decides, is tested by the
+            // same number as in the triangle on the other side.
+            const PDFReal crossing = edge.origin.x() - 0.5 + constant / slope;
+            const PDFReal nearest = std::round(crossing);
+            const bool isNearestInside = std::abs(crossing - nearest) < SLACK && edge.isInside(edge.getValue(nearest + 0.5, y + 0.5));
+            const PDFReal reach = edge.reach / slope;
+            if (edge.isPositive)
             {
-                outerBegin = std::max(outerBegin, std::ceil(outer - SLACK));
-                innerBegin = std::max(innerBegin, std::ceil(inner + SLACK));
+                centerEnd = std::min(centerEnd, isNearestInside ? nearest : std::ceil(crossing - SLACK) - 1.0);
+                outerEnd = std::min(outerEnd, std::floor(crossing + reach + SLACK));
             }
             else
             {
-                outerEnd = std::min(outerEnd, std::floor(outer + SLACK));
-                innerEnd = std::min(innerEnd, std::floor(inner - SLACK));
+                centerBegin = std::max(centerBegin, isNearestInside ? nearest : std::floor(crossing + SLACK) + 1.0);
+                outerBegin = std::max(outerBegin, std::ceil(crossing - reach - SLACK));
             }
         }
-        if (outerBegin > outerEnd)
-        {
-            continue;
-        }
 
-        const int begin = int(outerBegin);
-        const int end = int(outerEnd);
-        const bool isInner = innerBegin <= innerEnd;
-        const int innerFirst = isInner ? int(innerBegin) : end + 1;
-        const int innerLast = isInner ? int(innerEnd) : end;
-        for (int x = begin; x < innerFirst; ++x)
+        const qsizetype rowOffset = qsizetype(row) * m_pixels.rowLength - tile.left();
+        const bool isMarked = m_pixels.rows[2 * row + 1] == m_mark;
+        if (centerBegin <= centerEnd)
         {
-            drawPixel(x, y, edges);
+            const PDFReal distanceY = y + 0.5 - m_origin.y();
+            const int end = int(centerEnd);
+            for (int x = int(centerBegin); x <= end; ++x)
+            {
+                const qsizetype offset = rowOffset + x;
+                if (isMarked && m_pixels.marks[offset] == m_mark)
+                {
+                    continue;
+                }
+                drawFullPixel(offset, x + 0.5 - m_origin.x(), distanceY, pendingCount);
+            }
         }
-
-        const qsizetype rowOffset = qsizetype(y - tile.top()) * m_pixels.rowLength - tile.left();
-        const PDFReal distanceY = y + 0.5 - m_origin.y();
-        for (int x = innerFirst; x <= innerLast; ++x)
+        if (isMarked && outerBegin <= outerEnd)
         {
-            const qsizetype offset = rowOffset + x;
-            const PDFReal distanceX = x + 0.5 - m_origin.x();
-            pendingCount -= isPixelFinished(offset) ? 0 : 1;
-            setCenter(offset, m_u.getValue(distanceX, distanceY), m_v.getValue(distanceX, distanceY));
-            m_pixels.samples[offset] = PDFRasterShadingSamples::ALL;
-        }
-
-        for (int x = innerLast + 1; x <= end; ++x)
-        {
-            drawPixel(x, y, edges);
+            const int end = int(outerEnd);
+            for (int x = int(outerBegin); x <= end; ++x)
+            {
+                if (m_pixels.marks[rowOffset + x] == m_mark)
+                {
+                    drawPixel(x, y, edges);
+                }
+            }
         }
     }
 }
@@ -776,10 +931,10 @@ PDFRasterShadingMesh::PDFRasterShadingMesh(PDFShadingMeshData&& data, const QTra
         for (size_t j = 0; j < cornerCount; ++j)
         {
             corners[j] = m_data.isPatchMesh ? 4 * i + j : m_data.triangles[3 * i + j];
-            if (!m_data.isPatchMesh)
-            {
-                triangle[j] = m_data.points[corners[j]];
-            }
+        }
+        if (!m_data.isPatchMesh)
+        {
+            triangle = getTriangle(i);
         }
         item.bounds = m_data.isPatchMesh ? getTouchedPixels(getPatch(i), PATCH_POINT_COUNT, limits.coordinate) : getTouchedPixels(triangle.data(), triangle.size(), limits.coordinate);
 
@@ -799,6 +954,10 @@ PDFRasterShadingMesh::PDFRasterShadingMesh(PDFShadingMeshData&& data, const QTra
     if (m_data.isPatchMesh)
     {
         limitCells(limits.cellCount);
+    }
+    else
+    {
+        findOuterEdges();
     }
 
     for (const Item& item : m_items)
@@ -869,7 +1028,7 @@ void PDFRasterShadingMesh::computeLevels(size_t index)
         const bool isAlongU = side == SideBottom || side == SideTop;
         PDFReal error = PDFRasterShadingCurve::create(patch, isAlongU, side == SideTop || side == SideRight).getSecondDerivative() / 8.0;
         quint8& level = item.sideLevels[side];
-        for (; error > TOLERANCE && level < MAXIMUM_LEVEL; error *= 0.25)
+        for (; error > CURVE_TOLERANCE && level < MAXIMUM_LEVEL; error *= 0.25)
         {
             ++level;
         }
@@ -884,12 +1043,80 @@ void PDFRasterShadingMesh::computeLevels(size_t index)
         const PDFReal sizeV = std::ldexp(1.0, -item.levelV);
         const PDFReal errorU = sizeU * sizeU * derivativeU;
         const PDFReal errorV = sizeV * sizeV * derivativeV;
-        if (errorU + errorV + 2.0 * sizeU * sizeV * derivativeUV <= 8.0 * TOLERANCE)
+        if (errorU + errorV + 2.0 * sizeU * sizeV * derivativeUV <= 8.0 * SURFACE_TOLERANCE)
         {
             break;
         }
         const bool isU = errorU != errorV ? errorU > errorV : sizeU >= sizeV;
         ++(isU ? item.levelU : item.levelV);
+    }
+}
+
+void PDFRasterShadingMesh::findOuterEdges()
+{
+    // A hash table of the edges by the exact positions of their ends, because a mesh can repeat a vertex for each of its triangles. The value is the number
+    // of the triangles on the left side without those on the right side.
+    struct Entry
+    {
+        qint64 edge = -1;
+        int balance = 0;
+    };
+    constexpr size_t EDGE_COUNT = 3;
+    std::vector<Entry> table(std::bit_ceil(2 * EDGE_COUNT * m_items.size() + 1));
+
+    // The ends in a fixed order
+    const auto getEdge = [this](size_t index)
+    {
+        const std::array<QPointF, 3> triangle = getTriangle(index / EDGE_COUNT);
+        const QPointF& first = triangle[index % EDGE_COUNT];
+        const QPointF& last = triangle[(index + 1) % EDGE_COUNT];
+        const bool isSwapped = last.y() < first.y() || (last.y() == first.y() && last.x() < first.x());
+        return std::pair(isSwapped ? std::array{ last.x(), last.y(), first.x(), first.y() } : std::array{ first.x(), first.y(), last.x(), last.y() }, isSwapped);
+    };
+    const auto findEntry = [&](size_t index, const std::array<PDFReal, 4>& ends) -> Entry&
+    {
+        quint64 hash = 0;
+        for (const PDFReal value : ends)
+        {
+            // Zero has two representations
+            hash = (hash ^ std::bit_cast<quint64>(value + 0.0)) * Q_UINT64_C(0x9E3779B97F4A7C15);
+            hash ^= hash >> 32;
+        }
+        size_t slot = size_t(hash) & (table.size() - 1);
+        while (table[slot].edge >= 0 && getEdge(size_t(table[slot].edge)).first != ends)
+        {
+            slot = (slot + 1) & (table.size() - 1);
+        }
+        if (table[slot].edge < 0)
+        {
+            table[slot].edge = qint64(index);
+        }
+        return table[slot];
+    };
+
+    for (const bool isCounting : { true, false })
+    {
+        for (size_t i = 0; i < EDGE_COUNT * m_items.size(); ++i)
+        {
+            Item& item = m_items[i / EDGE_COUNT];
+            const std::array<QPointF, 3> triangle = getTriangle(i / EDGE_COUNT);
+            const PDFReal area = getArea(triangle[0], triangle[1], triangle[2]);
+            if (item.bounds.isEmpty() || area == 0.0)
+            {
+                continue;
+            }
+
+            const auto [ends, isSwapped] = getEdge(i);
+            Entry& entry = findEntry(i, ends);
+            if (isCounting)
+            {
+                entry.balance += (area > 0.0) != isSwapped ? 1 : -1;
+            }
+            else if (entry.balance != 0)
+            {
+                item.outerEdges |= quint8(1 << (i % EDGE_COUNT));
+            }
+        }
     }
 }
 
@@ -1011,42 +1238,57 @@ void PDFRasterShadingMesh::createBins()
     }
 }
 
-void PDFRasterShadingMesh::draw(const Pixels& pixels) const
+template<typename Function>
+void PDFRasterShadingMesh::visitItems(const QRect& area, Function function) const
 {
-    PDFRasterShadingMeshPainter painter(*this, pixels);
-    if (!pixels.area.intersects(m_bounds))
+    if (!area.intersects(m_bounds))
     {
         return;
     }
 
-    const QPoint firstTile(pixels.area.left() / m_tileSize, pixels.area.top() / m_tileSize);
-    const QPoint lastTile(pixels.area.right() / m_tileSize, pixels.area.bottom() / m_tileSize);
+    const QPoint firstTile(area.left() / m_tileSize, area.top() / m_tileSize);
+    const QPoint lastTile(area.right() / m_tileSize, area.bottom() / m_tileSize);
     if (firstTile != lastTile || !m_binArea.contains(firstTile))
     {
-        for (size_t i = m_items.size(); i > 0 && !painter.isFinished(); --i)
+        for (size_t i = m_items.size(); i > 0 && function(int(i) - 1); --i)
         {
-            painter.draw(int(i) - 1);
         }
+        return;
     }
-    else
+
+    // Two sorted lists: the items of the tile and those in many tiles
+    const size_t bin = size_t(firstTile.y() - m_binArea.top()) * size_t(m_binArea.width()) + size_t(firstTile.x() - m_binArea.left());
+    const size_t largeBin = m_binOffsets.size() - 2;
+    size_t index = m_binOffsets[bin + 1];
+    size_t largeIndex = m_binOffsets[largeBin + 1];
+    while (true)
     {
-        // Two sorted lists: the items of the tile and those in many tiles
-        const size_t bin = size_t(firstTile.y() - m_binArea.top()) * size_t(m_binArea.width()) + size_t(firstTile.x() - m_binArea.left());
-        const size_t largeBin = m_binOffsets.size() - 2;
-        size_t index = m_binOffsets[bin + 1];
-        size_t largeIndex = m_binOffsets[largeBin + 1];
-        while (!painter.isFinished())
+        const int item = index > m_binOffsets[bin] ? m_binItems[index - 1] : -1;
+        const int largeItem = largeIndex > m_binOffsets[largeBin] ? m_binItems[largeIndex - 1] : -1;
+        if ((item < 0 && largeItem < 0) || !function(std::max(item, largeItem)))
         {
-            const int item = index > m_binOffsets[bin] ? m_binItems[index - 1] : -1;
-            const int largeItem = largeIndex > m_binOffsets[largeBin] ? m_binItems[largeIndex - 1] : -1;
-            if (item < 0 && largeItem < 0)
-            {
-                break;
-            }
-            painter.draw(std::max(item, largeItem));
-            --(item > largeItem ? index : largeIndex);
+            break;
         }
+        --(item > largeItem ? index : largeIndex);
     }
+}
+
+void PDFRasterShadingMesh::draw(const Pixels& pixels) const
+{
+    PDFRasterShadingMeshPainter painter(*this, pixels);
+    if (!m_data.isPatchMesh)
+    {
+        visitItems(pixels.area, [&painter](int item)
+        {
+            painter.mark(item);
+            return true;
+        });
+    }
+    visitItems(pixels.area, [&painter](int item)
+    {
+        painter.draw(item);
+        return !painter.isFinished();
+    });
 
     // The items that only touch the pixel have their color too
     for (int y = 0; y < pixels.area.height(); ++y)
