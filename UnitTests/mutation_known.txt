@@ -728,3 +728,253 @@ fcf9d09c9e1b edge.y1 < edge.y2 -> true: the resolver leaves out an edge without 
 
 # pdfrastercoverage.cpp
 c61da21db82c tangent <= m_maximumTangent -> false: the next lines give the same number of parts or more
+
+# pdfrastershadingmesh.cpp
+5f0658221b63 m_isReversed = first.x() != last.x() ? last.x() < first.x() : last.y() < first.y() -> (nothing): the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+f4f9635174f5 x -> y: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+b6fba63a9cad first.x() != last.x() || first.y() != last.y() -> !(first.x() != last.x() || first.y() != last.y()): the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+f74c0f49553b top -> bottom: only the speed: a finished row or an item out of the tile is drawn again without an effect
+f8578876e62e 3 -> 4: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+23afb4a4969e x -> y: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+38314134fdbf right < tile.left() -> false: only the speed: more parts are visited or more pixels are tested than needed
+bbe47c48c38e lastColumn - firstColumn < MAXIMUM_SMALL_WIDTH -> true: only the speed: more parts are visited or more pixels are tested than needed
+b0cc58edb4c9 std::abs(v - otherV) > m_sameV -> false: only how often the exact v is computed
+855790e93279 || -> &&: only the speed: more parts are visited or more pixels are tested than needed
+989256e29ad0 < -> <=: only the speed: more parts are visited or more pixels are tested than needed
+183b14cb223c != -> ==: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+245d4ce1b841 < -> <=: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+e7a1d05a0992 left > tile.right() + 1 -> false: only the speed: more parts are visited or more pixels are tested than needed
+996c7d1158ad 3 -> 2: a finer or coarser comparison of rounded numbers by a small factor
+c8ee2765c351 y -> x: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+6c331dc8136b i % CONTROL_PERIOD == 0 && PDFOperationControl::isOperationCanceled(operationControl) -> false: only how often the operation control is asked
+049b5b9ce0ce x -> y: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+3fc7232d68fc 0.5 -> 0.45: only the speed: more parts are visited or more pixels are tested than needed
+19cc3ac3a468 - -> (nothing): only the speed: more parts are visited or more pixels are tested than needed
+8b677d523414 1 -> 2: only the size of the table and the number of its collisions
+d7e2294ee922 nodeCount >= qint64(CONTROL_PERIOD) -> !(nodeCount >= qint64(CONTROL_PERIOD)): only how often the operation control is asked
+ab88c1bbe9db first.x() != last.x() || first.y() != last.y() -> true: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+070daea170a5 1.0e-6 -> 5e-07: only how often the exact v is computed
+a115599c41ed 3 -> 2: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+61b6d7767abf x -> y: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+d536d977cf37 64 -> 65: only how often the operation control is asked
+b09f7c839a8e / -> *: only how often the exact v is computed
+f70d2eefa4b4 < -> <=: no curve needs so many divisions, the largest coordinate is limited
+f79a4c5ed74f table[slot].edge == 0 -> true: only the size of the table and the number of its collisions
+bc31071d1060 1 -> 2: one cell more or less at the limit
+6bf0e356402e first.y() != last.y() -> false: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+8d75635781d9 < -> <=: only the speed: more parts are visited or more pixels are tested than needed
+85d208969017 PDFOperationControl::isOperationCanceled(operationControl) -> false: only how often the operation control is asked
+856c21491bec 2 -> 1: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+b9cd844756f6 3.0 -> 2.7: only how often the exact v is computed
+c2d4df179c62 1 -> 2: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+b0114a668370 pendingCount < 0 -> false: only the speed: a finished row or an item out of the tile is drawn again without an effect
+21b8c95c7f84 y -> x: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+88fb07d486d5 errorU != errorV -> false: the direction divided first does not change the largest error
+bfe17b620bc6 0 -> 1: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+bca556dc04e3 y -> x: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+32df62d3bbfb bottom -> top: only the speed: more parts are visited or more pixels are tested than needed
+f1be2663eb4a i < PDFRasterShadingMesh::PATCH_POINT_COUNT -> false: only how often the exact v is computed
+1e694ea11080 4 -> 5: only how often the exact v is computed
+4b8c819d924e first.x() != last.x() -> true: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+dee685733463 first.x() != last.x() -> false: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+8328b0478b05 || -> &&: only the speed: more parts are visited or more pixels are tested than needed
+b2ba739880a3 0 -> 1: one cell more or less at the limit
+36046b76ba7d count <= maximumCount -> true: only how often the exact v is computed
+0bc237af3f66 1 -> 0: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+c14f78392ad0 8 -> 7: only the speed: more parts are visited or more pixels are tested than needed
+0632f2221e8c != -> ==: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+176c29a0dd8c top > tile.bottom() + 1 -> false: only the speed: more parts are visited or more pixels are tested than needed
+06785e1ab082 <= -> <: one cell more or less at the limit
+2715a87ef6a4 x -> y: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+5fc3c27f11e8 0.0 -> 1.0: only the size of the table and the number of its collisions
+3ae2080daba6 m_mark = item + 1 -> (nothing): only more pixels are tested by the samples, with the same result
+467b292c7540 || -> &&: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+a166a367db8e + -> -: only the size of the table and the number of its collisions
+d004a701a759 < -> >=: only more pixels are tested by the samples, with the same result
+402366084eaa 2 -> 3: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+a2af251eb34c < -> <=: only how often the exact v is computed
+c0fec839f018 * -> /: only how often the exact v is computed
+4c93b2762c51 i % 4 != 3 -> !(i % 4 != 3): only how often the exact v is computed
+3c4c57206ac0 level < MAXIMUM_LEVEL -> true: no curve needs so many divisions, the largest coordinate is limited
+bc5633668afe max -> min: only how often the exact v is computed
+c82bedf41e86 > -> >=: no curve needs so many divisions, the largest coordinate is limited
+66dfbb7ab3fa < -> <=: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+f15e3587213d * -> /: only more pixels are tested by the samples, with the same result
+90f1defccd51 y -> x: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+780610843857 1 -> 2: only the speed: more parts are visited or more pixels are tested than needed
+34a94536ed58 < -> <=: only how often the exact v is computed
+2d5cd0dee77f isMarked -> true: only the speed: more parts are visited or more pixels are tested than needed
+ec2f7d2cdab4 / -> *: a finer division is right too
+f2137457c9d1 512.0 -> 460.8: an estimate of the time, a tenth more or less
+dd0347acee96 != -> ==: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+584b3e578607 3 -> 4: only more pixels are tested by the samples, with the same result
+bdc84ef50d40 1 -> 0: only how often the exact v is computed
+266d2bc435a6 12 -> 11: only more pixels are tested by the samples, with the same result
+cca178069f71 -= -> +=: only the speed: a finished row or an item out of the tile is drawn again without an effect
+a325ab7bce49 1 -> 2: only the speed: more parts are visited or more pixels are tested than needed
+da4d627a47e2 1 -> 2: only the size of the table and the number of its collisions
+368366a0378a && -> ||: only the speed: more parts are visited or more pixels are tested than needed
+37abfd397872 first.x() != last.x() -> false: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+86dd74306163 row == 0 -> false: only the speed: a finished row or an item out of the tile is drawn again without an effect
+89c8dd6dd455 x -> y: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+7b18790b91c7 < -> >=: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+d64a4ae94b81 i % 4 != 3 -> true: only how often the exact v is computed
+26ccfbf7864a 1 -> 2: only the speed: more parts are visited or more pixels are tested than needed
+876d371e57c1 c, d -> d, c: the interior side of an edge does not matter for the marks, nor the order of its ends
+ef5a4490dead 32.0 -> 35.2: an estimate of the time, a tenth more or less
+954a78162bf2 1.0e-3 -> 0.0009000000000000001: a finer or coarser comparison of rounded numbers by a small factor
+8ce140b958bc first.x() != last.x() || first.y() != last.y() -> false: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+a6e9cb80249e 8.0 -> 7.2: a finer division is right too
+d37fbdcfcbe5 < -> >=: the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
+d000139039c6 1.0 -> 1.1: only more pixels are tested by the samples, with the same result
+575aceb629d5 1.0 -> 1.1: only how often the exact v is computed
+99f4bad4090e >= -> >: the direction divided first does not change the largest error
+6675b0512249 - -> +: only more pixels are tested by the samples, with the same result
+5cadf3bc50b0 1 -> 0: only the size of the table and the number of its collisions
+b89c3fad70ba 3 -> 4: a finer or coarser comparison of rounded numbers by a small factor
+a14164cb0733 256.0 -> 230.4: an estimate of the time, a tenth more or less
+40da98c1ade9 2 -> 1: the bounds have a pixel around, so one more or less is only the speed
+41ac1bf33cae 1.0 -> 0.9: only more pixels are tested by the samples, with the same result
+0ceca503ded9 1.0e-3 -> 0.0011: a finer or coarser comparison of rounded numbers by a small factor
+11bb8bd93670 bottom < tile.top() -> false: only the speed: more parts are visited or more pixels are tested than needed
+00ccfcdf44ed max -> min: only how often the exact v is computed
+acca6172454e 32 -> 33: only the size of the table and the number of its collisions
+14a4a93721ee 0 -> 1: only how often the exact v is computed
+845a6aed2f86 triangle[1], triangle[2] -> triangle[2], triangle[1]: a triangle without an area paints nothing
+cb38bab63b47 2 -> 3: the bounds have a pixel around, so one more or less is only the speed
+d0cd47290f9c right -> left: only the speed: more parts are visited or more pixels are tested than needed
+1f8878897404 floor -> ceil: the bounds have a pixel around, so one more or less is only the speed
+ae6ab1b483df 0 -> 1: only more pixels are tested by the samples, with the same result
+79ec82d60f9d 4 -> 3: only the size of the table and the number of its collisions
+139391f8bfee - -> (nothing): only more pixels are tested by the samples, with the same result
+08de941a86b9 512.0 -> 563.2: an estimate of the time, a tenth more or less
+c68cb9541497 3 -> 4: only how often the exact v is computed
+63842833021f > -> >=: a triangle without an area paints nothing
+409fefa714cf < -> <=: only the speed: more parts are visited or more pixels are tested than needed
+969ade466343 == -> !=: only how often the operation control is asked
+7240c4796c3f 0 -> 1: only how often the exact v is computed
+2876da754187 diagonal.x() * otherDiagonal.y() - diagonal.y() * otherDiagonal.x() < 0.0 -> true: only more pixels are tested by the samples, with the same result
+16b727b10150 1.0 -> 0.9: only how often the exact v is computed
+a67e2c68834f item.levelV < MAXIMUM_LEVEL -> true: no curve needs so many divisions, the largest coordinate is limited
+6e357def3dcf - -> +: only the speed: more parts are visited or more pixels are tested than needed
+307169b594a8 (!isPatchMesh && getArea(triangle[0], triangle[1], triangle[2]) == 0.0) -> false: a triangle without an area paints nothing
+170c8b7d7427 true -> false: the interior side of an edge does not matter for the marks, nor the order of its ends
+48e3dd44cd1b lastColumn - firstColumn < MAXIMUM_SMALL_WIDTH -> !(lastColumn - firstColumn < MAXIMUM_SMALL_WIDTH): only the speed: more parts are visited or more pixels are tested than needed
+33a42669cb3b 0 -> 1: only the size of the table and the number of its collisions
+89a8b75bd64c <= -> <: only the speed: more parts are visited or more pixels are tested than needed
+421159544ecd 0.0 -> 1.0: a finer division is right too
+a0ae3706982a 3 -> 2: only the size of the table and the number of its collisions
+443a16dc6085 triangle[0], triangle[1] -> triangle[1], triangle[0]: a triangle without an area paints nothing
+dd99e353e29e 384.0 -> 345.6: an estimate of the time, a tenth more or less
+8f979777a620 < -> <=: no curve needs so many divisions, the largest coordinate is limited
+1f0c71b012ac 0x9E3779B97F4A7C15 -> 11400714819323198486: only the size of the table and the number of its collisions
+c2cee7814c07 0.0 -> 1.0: a triangle without an area paints nothing
+27bdf9aa34e1 + -> -: only the size of the table and the number of its collisions
+0d8a6a1ca536 row == 0 -> true: only the speed: a finished row or an item out of the tile is drawn again without an effect
+928dabec7d06 pendingCount < 0 -> false: only the speed: a finished row or an item out of the tile is drawn again without an effect
+8f841aa4873f floor -> ceil: the bounds have a pixel around, so one more or less is only the speed
+28d0c12f9304 ^ -> |: only the size of the table and the number of its collisions
+226d6cec807d 2 -> 1: the bounds have a pixel around, so one more or less is only the speed
+7e1db3c709af < -> >=: only how often the exact v is computed
+376c0f51786a std::abs(constant) > edge.reach -> false: only the speed: more parts are visited or more pixels are tested than needed
+4dc3abae2b6f - -> (nothing): only the speed: a finished row or an item out of the tile is drawn again without an effect
+3969bb2ec04e > -> >=: the direction divided first does not change the largest error
+a6acec1c3eff i % CONTROL_PERIOD == 0 -> true: only how often the operation control is asked
+33d7ebc75dcd 0.25 -> 0.225: no curve needs so many divisions, the largest coordinate is limited
+14ae2fbd0b4f errorU != errorV -> true: the direction divided first does not change the largest error
+a4d0256a5b0b / -> *: only the size of the table and the number of its collisions
+d155884e9bd2 32.0 -> 28.8: an estimate of the time, a tenth more or less
+60fc6c13c79c bottom -> top: only the speed: a finished row or an item out of the tile is drawn again without an effect
+85393b87c5ae floor -> ceil: the bounds have a pixel around, so one more or less is only the speed
+a346e4a48767 right < tile.left() -> false: only the speed: more parts are visited or more pixels are tested than needed
+506fb48e0888 + -> -: only the size of the table and the number of its collisions
+4481a94bb5c0 < -> <=: only how often the exact v is computed
+46b3f5112ee3 > -> >=: only the speed: more parts are visited or more pixels are tested than needed
+1aacba93b9ab 3 -> 2: only how often the exact v is computed
+463b16202c3e y -> x: only more pixels are tested by the samples, with the same result
+1509119d11a3 <= -> <: only the speed: more parts are visited or more pixels are tested than needed
+d8e80882d132 && -> ||: no curve needs so many divisions, the largest coordinate is limited
+2576d007c55e 0.0 -> 1.0: a finer division is right too
+e0b3b7ac79a5 3 -> 2: only more pixels are tested by the samples, with the same result
+42f0d3253215 < -> >=: only how often the exact v is computed
+60e03e65d2d8 1 -> 0: only more pixels are tested by the samples, with the same result
+610ab7f93f52 isSmall -> false: one cell more or less at the limit
+df94493b273e < -> <=: only how often the exact v is computed
+e2621b67b2e4 0 -> 1: only how often the operation control is asked
+47e0c28608cc 0 -> 1: one cell more or less at the limit
+517a56c6211e - -> (nothing): the bounds have a pixel around, so one more or less is only the speed
+1cf2d2a94817 8.0 -> 8.8: a finer division is right too
+2733ff5e933b !painter.isCanceled() -> true: only how often the operation control is asked
+91a2601ac56e nodeCount >= qint64(CONTROL_PERIOD) -> true: only how often the operation control is asked
+e97fecbdffab > -> >=: only the speed: more parts are visited or more pixels are tested than needed
+d7c72d00ddf6 2 -> 3: the bounds have a pixel around, so one more or less is only the speed
+39c719b742e8 + -> -: written before it is read in all cases
+10aeaac6b621 outerEnd = (edge.isPositive ? constant : -constant) < -edge.reach ? -INFINITE : outerEnd -> (nothing): only the speed: more parts are visited or more pixels are tested than needed
+33d25bd0ffc9 - -> +: one cell more or less at the limit
+75537dc29816 384.0 -> 422.40000000000003: an estimate of the time, a tenth more or less
+65c2c2fd426f 1 -> 2: one cell more or less at the limit
+0c97caf7aa81 floor -> ceil: the bounds have a pixel around, so one more or less is only the speed
+5c0a05b3eb62 4 -> 5: only the size of the table and the number of its collisions
+2da3b102a157 || -> &&: only the speed: more parts are visited or more pixels are tested than needed
+ebb82cd4e31c m_pixels.rows[2 * (y - m_pixels.area.top())] -= !isFinished -> true: only the speed: a finished row or an item out of the tile is drawn again without an effect
+634936eee01a return state -> (nothing): only how often the operation control is asked
+4b01b66f9ecb 256.0 -> 281.6: an estimate of the time, a tenth more or less
+5c15e0b94fed derivative = std::max(derivative, 3.0 * std::hypot(difference.x(), difference.y())) -> (nothing): only how often the exact v is computed
+2c6d94076ee3 2 -> 3: only more pixels are tested by the samples, with the same result
+99298b142d20 <= -> <: only the speed: a finished row or an item out of the tile is drawn again without an effect
+6231b412c044 2 -> 1: the bounds have a pixel around, so one more or less is only the speed
+58d246d026c7 > -> >=: only the speed: more parts are visited or more pixels are tested than needed
+5d599b82b582 !painter.isFinished() && !painter.isCanceled() -> true: only how often the operation control is asked
+b3524bb560e6 std::fill_n(pixels.v + offset, width, 0.0f) -> (nothing): written before it is read in all cases
+55c2bb2f49d3 0.0 -> 1.0: a finer division is right too
+c6188ed17da9 2 -> 1: the bounds have a pixel around, so one more or less is only the speed
+04eab8c7b228 <= -> <: one cell more or less at the limit
+53775eede262 top -> bottom: only the speed: more parts are visited or more pixels are tested than needed
+89fb7bc787bb 1 -> 2: only more pixels are tested by the samples, with the same result
+eb3b81be0714 left > tile.right() + 1 || right < tile.left() || top > tile.bottom() + 1 || bottom < t... -> false: only the speed: more parts are visited or more pixels are tested than needed
+0605146231a5 diagonal.x() * otherDiagonal.y() - diagonal.y() * otherDiagonal.x() < 0.0 -> false: only more pixels are tested by the samples, with the same result
+32d972debe45 left, tile.left() -> tile.left(), left: only the speed: more parts are visited or more pixels are tested than needed
+7ff91b0285f0 0 -> 1: one cell more or less at the limit
+c6e71f8daf5f 0.0 -> 1.0: a finer division is right too
+97b35c87502b 0 -> 1: only more pixels are tested by the samples, with the same result
+c17aff214669 top, tile.top() -> tile.top(), top: only the speed: more parts are visited or more pixels are tested than needed
+9567f615483e width, 0 -> 0, width: only more pixels are tested by the samples, with the same result
+5763af28d114 b, d -> d, b: the interior side of an edge does not matter for the marks, nor the order of its ends
+84b200d1149e !isFinished && isPixelFinished(offset) -> false: only the speed: a finished row or an item out of the tile is drawn again without an effect
+40749b15745c top > tile.bottom() + 1 -> false: only the speed: more parts are visited or more pixels are tested than needed
+76b5cbfb73ac 0 -> 1: only how often the exact v is computed
+f07e0caa62ed m_data->isPatchMesh -> false: an estimate of the time, a tenth more or less
+dc68b39b1d33 1 -> 2: only the speed: a finished row or an item out of the tile is drawn again without an effect
+5a7d856328e7 a, b -> b, a: the interior side of an edge does not matter for the marks, nor the order of its ends
+96f51cd269fd % -> *: only how often the operation control is asked
+e0c0c521b204 width, 0.0f -> 0.0f, width: written before it is read in all cases
+417460955e88 < -> <=: only the speed: more parts are visited or more pixels are tested than needed
+4cb976415c59 <= -> <: only how often the exact v is computed
+24c6dd8ed702 std::fill_n(pixels.marks + offset, width, 0) -> (nothing): only more pixels are tested by the samples, with the same result
+9df2332ebe41 >= -> >: only how often the operation control is asked
+b6ef0fa26bc5 0.0f -> 1.0f: written before it is read in all cases
+056f17a2b136 floor -> ceil: the bounds have a pixel around, so one more or less is only the speed
+24a29e407a79 0 -> 1: only how often the exact v is computed
+a17ce3dd6c82 1 -> 0: only the speed: a finished row or an item out of the tile is drawn again without an effect
+6fa948f438d6 0.0 -> 1.0: a finer division is right too
+7c7b446ea612 32 -> 31: only the size of the table and the number of its collisions
+d8f6f3ef4622 0 -> 1: only more pixels are tested by the samples, with the same result
+2dfc77edcc0e != -> ==: the direction divided first does not change the largest error
+0cd5dccde889 >= -> <: the direction divided first does not change the largest error
+26af906b336a >= -> <: only how often the operation control is asked
+95910d99380a 1 -> 2: only the size of the table and the number of its collisions
+53e1c0d14171 1 -> 2: only the speed: more parts are visited or more pixels are tested than needed
+e057d7bbedb4 !painter.isFinished() -> true: only how often the operation control is asked
+45d837f7796b isFinished && m_pixels.items[offset] != m_item -> false: only the speed: a finished row or an item out of the tile is drawn again without an effect
+d2cc1ba7efd8 std::fill_n(pixels.u + offset, width, 0.0f) -> (nothing): written before it is read in all cases
+224f501b094c pixels.rows[2 * y + 1] = 0 -> (nothing): only more pixels are tested by the samples, with the same result
+6d8c67dd9a24 < -> <=: no curve needs so many divisions, the largest coordinate is limited
+964d208f8bd7 1 -> 2: only the speed: more parts are visited or more pixels are tested than needed
+7ffa84a75e59 m_pixels.rows[2 * (y - m_pixels.area.top())] -= !isFinished && isPixelFinished(offset) ... -> (nothing): only the speed: a finished row or an item out of the tile is drawn again without an effect
+e900de5b9354 4 -> 3: only how often the exact v is computed
+8e507629bcf1 1.0e-7 -> 2e-07: a finer or coarser comparison of rounded numbers by a small factor
+26983def94c9 item.levelU < MAXIMUM_LEVEL -> true: no curve needs so many divisions, the largest coordinate is limited
+ed88a9acb196 left -> right: only the speed: more parts are visited or more pixels are tested than needed
+90857543649a 1 -> 2: only more pixels are tested by the samples, with the same result
+c8b58a8e30cc bottom < tile.top() -> false: only the speed: more parts are visited or more pixels are tested than needed
+17f255d839e2 0 -> 1: one cell more or less at the limit
