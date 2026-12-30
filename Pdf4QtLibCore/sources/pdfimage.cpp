@@ -1043,6 +1043,7 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
         PDFImage softMaskImage = createImage(document, softMaskObject.getStream(), PDFColorSpacePointer(new PDFDeviceGrayColorSpace()), true, renderingIntent, errorReporter);
         maskingType = PDFImageData::MaskingType::SoftMask;
         image.m_softMask = qMove(softMaskImage.m_imageData);
+        image.m_isSoftMaskInterpolated = softMaskImage.m_interpolate;
     }
     else if (dictionary->hasKey("Mask"))
     {
@@ -1076,6 +1077,8 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
             image.m_softMask = qMove(softMaskImage.m_imageData);
             image.m_softMask.setMaskingType(PDFImageData::MaskingType::None);
             image.m_softMask.setDecode(qMove(adjustedDecode));
+            image.m_isSoftMaskInterpolated = softMaskImage.m_interpolate;
+            image.m_isExplicitMask = true;
         }
     }
 
@@ -1616,6 +1619,8 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
 
                             image.m_softMask = PDFImageData(1, bitsPerComponent, w, h, static_cast<unsigned int>(alphaRowBytes), PDFImageData::MaskingType::None, qMove(alphaDataBuffer), { }, { }, qMove(matte));
                             image.m_imageData.setMaskingType(PDFImageData::MaskingType::SoftMask);
+                            image.m_isSoftMaskInterpolated = image.m_interpolate;
+                            image.m_isExplicitMask = false;
                         }
                     }
                 }

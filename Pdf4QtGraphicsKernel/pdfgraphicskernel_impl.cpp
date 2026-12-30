@@ -191,6 +191,12 @@ private:
     static void addRowOffset(int* PDF4QT_RESTRICT index, const int* PDF4QT_RESTRICT row, int stride, int count);
     static void gather(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, const int* PDF4QT_RESTRICT index, int count);
     static void sampleBilinear(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, const int* PDF4QT_RESTRICT index, int right, int down, const float* PDF4QT_RESTRICT x, const float* PDF4QT_RESTRICT y, int count);
+    static void addScaledFromUInt8(float* PDF4QT_RESTRICT target, const unsigned char* PDF4QT_RESTRICT source, float factor, int count);
+    static void addScaledFromUInt16(float* PDF4QT_RESTRICT target, const unsigned short* PDF4QT_RESTRICT source, float factor, int count);
+    static void convertFromBigEndian(unsigned short* PDF4QT_RESTRICT target, const unsigned char* PDF4QT_RESTRICT source, int count);
+    static void gatherFromUInt8(float* PDF4QT_RESTRICT target, const unsigned char* PDF4QT_RESTRICT source, int stride, const int* PDF4QT_RESTRICT index, float factor, int count);
+    static void gatherFromUInt16(float* PDF4QT_RESTRICT target, const unsigned short* PDF4QT_RESTRICT source, int stride, const int* PDF4QT_RESTRICT index, float factor, int count);
+    static void reduceColumns(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, int stride, const int* PDF4QT_RESTRICT start, const int* PDF4QT_RESTRICT innerCount, const float* PDF4QT_RESTRICT first, const float* PDF4QT_RESTRICT inner, const float* PDF4QT_RESTRICT beforeLast, const float* PDF4QT_RESTRICT last, int count);
     static void combine3(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source0, const float* PDF4QT_RESTRICT source1, const float* PDF4QT_RESTRICT source2, const float* PDF4QT_RESTRICT coefficients, int count);
     static void combine4(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source0, const float* PDF4QT_RESTRICT source1, const float* PDF4QT_RESTRICT source2, const float* PDF4QT_RESTRICT source3, const float* PDF4QT_RESTRICT coefficients, int count);
     static void lookup(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, const float* PDF4QT_RESTRICT table, int size, int count);
@@ -1473,6 +1479,76 @@ void PDF4QT_KERNEL_CLASS::sampleBilinear(float* PDF4QT_RESTRICT target, const fl
     }
 }
 
+void PDF4QT_KERNEL_CLASS::addScaledFromUInt8(float* PDF4QT_RESTRICT target, const unsigned char* PDF4QT_RESTRICT source, float factor, int count)
+{
+    PDF4QT_CHECK_ROWS(1, target);
+    const int end = count & ROW_MASK;
+    for (int i = 0; i < end; ++i)
+    {
+        target[i] = target[i] + static_cast<float>(static_cast<int>(source[i])) * factor;
+    }
+}
+
+void PDF4QT_KERNEL_CLASS::addScaledFromUInt16(float* PDF4QT_RESTRICT target, const unsigned short* PDF4QT_RESTRICT source, float factor, int count)
+{
+    PDF4QT_CHECK_ROWS(1, target);
+    const int end = count & ROW_MASK;
+    for (int i = 0; i < end; ++i)
+    {
+        target[i] = target[i] + static_cast<float>(static_cast<int>(source[i])) * factor;
+    }
+}
+
+void PDF4QT_KERNEL_CLASS::convertFromBigEndian(unsigned short* PDF4QT_RESTRICT target, const unsigned char* PDF4QT_RESTRICT source, int count)
+{
+    PDF4QT_CHECK_ROWS(1, target);
+    const int end = count & ROW_MASK;
+    for (int i = 0; i < end; ++i)
+    {
+        target[i] = static_cast<unsigned short>((source[2 * i] << 8) | source[2 * i + 1]);
+    }
+}
+
+void PDF4QT_KERNEL_CLASS::gatherFromUInt8(float* PDF4QT_RESTRICT target, const unsigned char* PDF4QT_RESTRICT source, int stride, const int* PDF4QT_RESTRICT index, float factor, int count)
+{
+    PDF4QT_CHECK_ROWS(1, target, index);
+    const int end = count & ROW_MASK;
+    for (int i = 0; i < end; ++i) // NOT VECTORIZED: reads by an index
+    {
+        target[i] = static_cast<float>(static_cast<int>(source[index[i] * stride])) * factor;
+    }
+}
+
+void PDF4QT_KERNEL_CLASS::gatherFromUInt16(float* PDF4QT_RESTRICT target, const unsigned short* PDF4QT_RESTRICT source, int stride, const int* PDF4QT_RESTRICT index, float factor, int count)
+{
+    PDF4QT_CHECK_ROWS(1, target, index);
+    const int end = count & ROW_MASK;
+    for (int i = 0; i < end; ++i) // NOT VECTORIZED: reads by an index
+    {
+        target[i] = static_cast<float>(static_cast<int>(source[index[i] * stride])) * factor;
+    }
+}
+
+void PDF4QT_KERNEL_CLASS::reduceColumns(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, int stride, const int* PDF4QT_RESTRICT start, const int* PDF4QT_RESTRICT innerCount, const float* PDF4QT_RESTRICT first, const float* PDF4QT_RESTRICT inner, const float* PDF4QT_RESTRICT beforeLast, const float* PDF4QT_RESTRICT last, int count)
+{
+    PDF4QT_CHECK_ROWS(1, target, start, innerCount, first, inner, beforeLast, last);
+    const int end = count & ROW_MASK;
+    for (int i = 0; i < end; ++i) // NOT VECTORIZED: reads by an index
+    {
+        const float* pixel = source + start[i] * stride;
+        const int size = innerCount[i];
+        const float begin = pixel[0] * first[i];
+        float sum = 0.0f;
+        pixel += stride;
+        for (int j = 0; j < size; ++j) // NOT VECTORIZED: a sum in the order of the pixels
+        {
+            sum += pixel[0];
+            pixel += stride;
+        }
+        target[i] = begin + sum * inner[i] + pixel[0] * beforeLast[i] + pixel[stride] * last[i];
+    }
+}
+
 void PDF4QT_KERNEL_CLASS::combine3(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source0, const float* PDF4QT_RESTRICT source1, const float* PDF4QT_RESTRICT source2, const float* PDF4QT_RESTRICT coefficients, int count)
 {
     PDF4QT_CHECK_ROWS(1, target, source0, source1, source2);
@@ -1647,6 +1723,12 @@ constinit const PDFGraphicsKernelTable PDF4QT_KERNEL_CLASS::s_table =
     .addRowOffset = addRowOffset,
     .gather = gather,
     .sampleBilinear = sampleBilinear,
+    .addScaledFromUInt8 = addScaledFromUInt8,
+    .addScaledFromUInt16 = addScaledFromUInt16,
+    .convertFromBigEndian = convertFromBigEndian,
+    .gatherFromUInt8 = gatherFromUInt8,
+    .gatherFromUInt16 = gatherFromUInt16,
+    .reduceColumns = reduceColumns,
     .combine3 = combine3,
     .combine4 = combine4,
     .combine = combine,
