@@ -102,6 +102,7 @@ private slots:
     void contentFilter();
     void filterOfSoftMask();
     void filterOfWrongIndices();
+    void stencilWithoutPattern_data();
     void stencilWithoutPattern();
 
 private:
@@ -388,30 +389,48 @@ void RasterColorTest::overprintInBlendModes()
 void RasterColorTest::overprintInNonseparableModes_data()
 {
     QTest::addColumn<QByteArray>("mode");
-    QTest::addColumn<Values>("expected");
-    // 11.3.5.3 with the additive colors Cb = (0.8, 0.6, 0.4) and Cs = (0.7, 0.5, 0.4), whose yellow is that of the backdrop:
-    // Lum(Cb) = 0.638, Sat(Cb) = 0.4, Lum(Cs) = 0.549, Sat(Cs) = 0.3. The black is that of the source only for Luminosity.
-    // Orange is not specified by the object.
-    QTest::newRow("Hue") << QByteArray("Hue") << Values{ 1.0 - 0.839333333, 1.0 - 0.572666667, 1.0 - 0.439333333, 0.8, 0.6 };
-    QTest::newRow("Saturation") << QByteArray("Saturation") << Values{ 1.0 - 0.7595, 1.0 - 0.6095, 1.0 - 0.4595, 0.8, 0.6 };
-    QTest::newRow("Color") << QByteArray("Color") << Values{ 1.0 - 0.789, 1.0 - 0.589, 1.0 - 0.489, 0.8, 0.6 };
-    QTest::newRow("Luminosity") << QByteArray("Luminosity") << Values{ 1.0 - 0.711, 1.0 - 0.511, 1.0 - 0.311, 0.1, 0.6 };
+    QTest::addColumn<QByteArray>("color");
+    QTest::addColumn<Values>("additive");
+    QTest::addColumn<double>("black");
+    // 11.3.5.3 with the additive color Cb = (0.8, 0.6, 0.4) of the backdrop, Lum(Cb) = 0.638, Sat(Cb) = 0.4. The black is that of the
+    // source only for Luminosity.
+    // Cs = (0.7, 0.5, 0.4), whose yellow is that of the backdrop: Lum(Cs) = 0.549, Sat(Cs) = 0.3
+    const QByteArray yellow = "0.3 0.5 0 0.1";
+    QTest::newRow("Hue, yellow") << QByteArray("Hue") << yellow << Values{ 0.839333333, 0.572666667, 0.439333333 } << 0.8;
+    QTest::newRow("Saturation, yellow") << QByteArray("Saturation") << yellow << Values{ 0.7595, 0.6095, 0.4595 } << 0.8;
+    QTest::newRow("Color, yellow") << QByteArray("Color") << yellow << Values{ 0.789, 0.589, 0.489 } << 0.8;
+    QTest::newRow("Luminosity, yellow") << QByteArray("Luminosity") << yellow << Values{ 0.711, 0.511, 0.311 } << 0.1;
+    // Cs = (0.8, 0.5, 0.7), whose cyan is that of the backdrop: Lum(Cs) = 0.612, Sat(Cs) = 0.3
+    const QByteArray cyan = "0 0.5 0.3 0.1";
+    QTest::newRow("Hue, cyan") << QByteArray("Hue") << cyan << Values{ 0.888666667, 0.488666667, 0.755333333 } << 0.8;
+    QTest::newRow("Saturation, cyan") << QByteArray("Saturation") << cyan << Values{ 0.7595, 0.6095, 0.4595 } << 0.8;
+    QTest::newRow("Color, cyan") << QByteArray("Color") << cyan << Values{ 0.826, 0.526, 0.726 } << 0.8;
+    QTest::newRow("Luminosity, cyan") << QByteArray("Luminosity") << cyan << Values{ 0.774, 0.574, 0.374 } << 0.1;
 }
 
 void RasterColorTest::overprintInNonseparableModes()
 {
     QFETCH(QByteArray, mode);
-    QFETCH(Values, expected);
+    QFETCH(QByteArray, color);
+    QFETCH(Values, additive);
+    QFETCH(double, black);
 
-    // The overprint mode 1 keeps the yellow, cyan and magenta are painted
-    RasterTestPage page;
-    addBackdrop(page);
-    page.add(page.addState("/op true /OPM 1 /BM /" + mode) + " gs 0.3 0.5 0 0.1 k 50 50 100 100 re f");
-    const RasterTestImage image = draw(page);
-    for (size_t i = 0; i < expected.size(); ++i)
+    // The overprint mode 1 keeps the zero component. A non-isolated group sees the same backdrop, so it gives the same color,
+    // also with an object beside the pixel; with the alpha 0.5 it is the mean with the backdrop. Orange is not specified by the object.
+    for (const bool isGroup : { false, true })
     {
-        const double value = image.getValue(100, 100, qsizetype(i));
-        QVERIFY2(std::abs(value - expected[i]) < 2.0e-6, qPrintable(QString("%1: %2, expected %3").arg(i).arg(value).arg(expected[i])));
+        RasterTestPage page;
+        addBackdrop(page);
+        const QByteArray content = page.addState("/op true /OPM 1 /BM /" + mode) + " gs " + color + " k 97 50 53 100 re f";
+        page.add(isGroup ? page.addState("/ca 0.5") + " gs " + page.addGroup("1 1 1 1 k 90 50 5 100 re f " + content, false, false) + " Do" : content);
+        const RasterTestImage image = draw(page);
+        const Values expected = { 1.0 - additive[0], 1.0 - additive[1], 1.0 - additive[2], black, 0.6 };
+        for (size_t i = 0; i < expected.size(); ++i)
+        {
+            const double value = image.getValue(100, 100, qsizetype(i));
+            const double result = isGroup ? (getBackdrop()[i] + expected[i]) / 2 : expected[i];
+            QVERIFY2(std::abs(value - result) < 2.0e-6, qPrintable(QString("%1, %2: %3, expected %4").arg(isGroup).arg(i).arg(value).arg(result)));
+        }
     }
 }
 
@@ -1768,29 +1787,46 @@ void RasterColorTest::filterOfWrongIndices()
 class RasterColorTestPatternFactory : public pdf::PDFRasterSourceFactory
 {
 public:
+    /// \param missingType Patterns that cannot be created
+    explicit RasterColorTestPatternFactory(pdf::PDFRasterPaint::Type missingType) : m_missingType(missingType) { }
+
     virtual std::shared_ptr<const pdf::PDFRasterSource> createSource(const Request& request) const override
     {
-        const bool isPattern = request.item->type != pdf::PDFRasterItem::Type::StencilMask && request.item->fill.type == pdf::PDFRasterPaint::Type::Tiling;
+        const bool isPattern = request.item->type != pdf::PDFRasterItem::Type::StencilMask && request.item->fill.type == m_missingType;
         return isPattern ? nullptr : std::make_shared<RasterColorTestSource>(std::array<float, 5>{ 0.5f, 0.0f, 0.0f, 0.0f, 0.0f }, 0x01, 0x07);
     }
     virtual std::shared_ptr<const pdf::PDFRasterMask> createMask(const MaskRequest&) const override { return nullptr; }
+
+private:
+    pdf::PDFRasterPaint::Type m_missingType;
 };
+
+void RasterColorTest::stencilWithoutPattern_data()
+{
+    QTest::addColumn<bool>("isTiling");
+    QTest::newRow("tiling") << true;
+    QTest::newRow("shading") << false;
+}
 
 void RasterColorTest::stencilWithoutPattern()
 {
+    QFETCH(bool, isTiling);
+    using PaintType = pdf::PDFRasterPaint::Type;
+    const PaintType missingType = isTiling ? PaintType::Tiling : PaintType::Shading;
+
     // The pattern of a stencil mask cannot be created: the mask is left out. It must not be painted by the source of another object.
     RasterTestTree tree;
     tree.children = { Node::fill(QRectF(0, 0, 8, 6), RasterSourceColor::gray(0.0)), Node::fill(QRectF(8, 0, 8, 6), RasterSourceColor::gray(0.0)) };
     pdf::PDFRasterScene scene = tree.createScene();
     scene.items[0].fill = pdf::PDFRasterPaint();
-    scene.items[0].fill.type = pdf::PDFRasterPaint::Type::Shading;
+    scene.items[0].fill.type = isTiling ? PaintType::Shading : PaintType::Tiling;
     scene.items[0].fill.pattern = 0;
     scene.items[1].type = pdf::PDFRasterItem::Type::StencilMask;
     scene.items[1].matrix = QTransform(8, 0, 0, 6, 8, 0);
     scene.items[1].fill = pdf::PDFRasterPaint();
-    scene.items[1].fill.type = pdf::PDFRasterPaint::Type::Tiling;
+    scene.items[1].fill.type = missingType;
     scene.items[1].fill.pattern = 0;
-    const RasterColorTestPatternFactory factory;
+    const RasterColorTestPatternFactory factory(missingType);
     Settings settings = tree.createSettings();
     settings.sourceFactory = &factory;
     const pdf::PDFRasterDrawList drawList(scene, settings);
