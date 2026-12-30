@@ -22,6 +22,7 @@
 
 #include "pdfrastershadingmesh.h"
 #include "pdfoperationcontrol.h"
+#include "pdfrasterdrawlist.h"
 #include "pdftilerenderer.h"
 #include "pdfdbgheap.h"
 
@@ -145,8 +146,8 @@ public:
     }
 
     /// Counts the cells of a patch that can touch the page, at least up to \p maximumCount
-    /// \param[in,out] visitCount Number of the visited parts of patches
-    static qint64 getCellCount(const PDFRasterShadingMesh& mesh, const PDFRasterShadingMesh::Item& item, qint64 maximumCount, qint64& visitCount);
+    /// \param[in,out] nodeCount Number of the visited parts of patches
+    static qint64 getCellCount(const PDFRasterShadingMesh& mesh, const PDFRasterShadingMesh::Item& item, qint64 maximumCount, qint64& nodeCount);
 
 private:
     using Pixels = PDFRasterShadingMesh::Pixels;
@@ -471,7 +472,7 @@ bool PDFRasterShadingMeshPainter::isTouched(const Node& node, const QRect& rect,
     return left->x() - margin <= rect.right() + 1 && right->x() + margin >= rect.left() && top->y() - margin <= rect.bottom() + 1 && bottom->y() + margin >= rect.top();
 }
 
-qint64 PDFRasterShadingMeshPainter::getCellCount(const PDFRasterShadingMesh& mesh, const PDFRasterShadingMesh::Item& item, qint64 maximumCount, qint64& visitCount)
+qint64 PDFRasterShadingMeshPainter::getCellCount(const PDFRasterShadingMesh& mesh, const PDFRasterShadingMesh::Item& item, qint64 maximumCount, qint64& nodeCount)
 {
     std::vector<Node> stack = { createRoot(item, mesh.getPatch(item.index)) };
     qint64 count = 0;
@@ -479,7 +480,7 @@ qint64 PDFRasterShadingMeshPainter::getCellCount(const PDFRasterShadingMesh& mes
     {
         const Node node = stack.back();
         stack.pop_back();
-        ++visitCount;
+        ++nodeCount;
 
         // The way to the cells is work too
         ++count;
@@ -978,13 +979,13 @@ void PDFRasterShadingMeshPainter::drawTriangle(const std::array<Vertex, 3>& vert
 // ---------------------------------------------------------------------------------------------------------------------
 
 PDFRasterShadingMesh::PDFRasterShadingMesh(std::shared_ptr<const PDFShadingMeshData> data, const QTransform& toDevice, const QRect& page, int tileSize, const PDFRasterShadingLimits& limits,
-                                           qint64 maximumCost, const PDFOperationControl* operationControl) :
+                                           PDFRasterPreparation& preparation, const PDFOperationControl* operationControl) :
     m_data(std::move(data)),
     m_toDevice(toDevice),
     m_page(page),
     m_tileSize(tileSize)
 {
-    m_state = prepare(limits, maximumCost, operationControl);
+    m_state = prepare(limits, preparation, operationControl);
     if (PDFOperationControl::isOperationCanceled(operationControl))
     {
         m_state = State::Canceled;
@@ -996,9 +997,9 @@ PDFRasterShadingMesh::PDFRasterShadingMesh(std::shared_ptr<const PDFShadingMeshD
     }
 }
 
-PDFRasterShadingMesh::State PDFRasterShadingMesh::prepare(const PDFRasterShadingLimits& limits, qint64 maximumCost, const PDFOperationControl* operationControl)
+PDFRasterShadingMesh::State PDFRasterShadingMesh::prepare(const PDFRasterShadingLimits& limits, PDFRasterPreparation& preparation, const PDFOperationControl* operationControl)
 {
-    if (m_data->isLimited || !createItems(limits.coordinate, maximumCost, operationControl))
+    if (m_data->isLimited || !createItems(limits.coordinate, preparation, operationControl))
     {
         return State::Refused;
     }
@@ -1006,11 +1007,15 @@ PDFRasterShadingMesh::State PDFRasterShadingMesh::prepare(const PDFRasterShading
     State state = State::Complete;
     if (m_data->isPatchMesh)
     {
-        state = limitCells(std::max(limits.cellCount, qint64(m_bounds.width()) * m_bounds.height() / limits.pixelsOfCell), maximumCost, operationControl);
+        state = limitCells(std::max(limits.cellCount, qint64(m_bounds.width()) * m_bounds.height() / limits.pixelsOfCell), preparation, operationControl);
+    }
+    else if (preparation.takeBudget(qint64(m_items.size()) * EDGES_WORK, 0))
+    {
+        findOuterEdges(operationControl);
     }
     else
     {
-        findOuterEdges(operationControl);
+        return State::Refused;
     }
     if (state != State::Refused && !PDFOperationControl::isOperationCanceled(operationControl))
     {
@@ -1019,20 +1024,29 @@ PDFRasterShadingMesh::State PDFRasterShadingMesh::prepare(const PDFRasterShading
     return state;
 }
 
-bool PDFRasterShadingMesh::createItems(PDFReal maximumCoordinate, qint64 maximumCost, const PDFOperationControl* operationControl)
+bool PDFRasterShadingMesh::createItems(PDFReal maximumCoordinate, PDFRasterPreparation& preparation, const PDFOperationControl* operationControl)
 {
     const bool isPatchMesh = m_data->isPatchMesh;
     const size_t count = isPatchMesh ? m_data->getPatchCount() : m_data->triangles.size() / 3;
+
+    // An item has its number in the bins too, mostly once or twice
+    constexpr qint64 ITEM_SIZE = qint64(sizeof(Item) + 2 * sizeof(int));
+    size_t takenCount = 0;
+    const auto takeItems = [&](size_t visitedCount)
+    {
+        const size_t newCount = m_items.size() - takenCount;
+        takenCount = m_items.size();
+        return preparation.takeBudget(qint64(visitedCount) * ITEM_WORK, qint64(newCount) * ITEM_SIZE);
+    };
     for (size_t i = 0; i < count; ++i)
     {
-        ++m_visitCount;
         if (i % CONTROL_PERIOD == 0)
         {
             if (PDFOperationControl::isOperationCanceled(operationControl))
             {
                 return true;
             }
-            if (getPreparationCost() > maximumCost)
+            if (!takeItems(std::min(count - i, CONTROL_PERIOD)))
             {
                 return false;
             }
@@ -1074,7 +1088,7 @@ bool PDFRasterShadingMesh::createItems(PDFReal maximumCoordinate, qint64 maximum
         m_bounds = m_bounds.united(item.bounds);
         m_items.push_back(item);
     }
-    return getPreparationCost() <= maximumCost;
+    return takeItems(0);
 }
 
 PDFRasterShadingMesh::Patch PDFRasterShadingMesh::getPatch(int index) const
@@ -1169,7 +1183,6 @@ void PDFRasterShadingMesh::findOuterEdges(const PDFOperationControl* operationCo
     };
     constexpr size_t EDGE_COUNT = 3;
     std::vector<Entry> table(std::bit_ceil(EDGE_COUNT * m_items.size() / 3 * 4 + 1));
-    m_visitCount += 2 * qint64(m_items.size());
 
     // The ends in a fixed order
     const auto getEdge = [this](size_t index)
@@ -1227,29 +1240,33 @@ void PDFRasterShadingMesh::findOuterEdges(const PDFOperationControl* operationCo
     }
 }
 
-PDFRasterShadingMesh::State PDFRasterShadingMesh::limitCells(qint64 maximumCount, qint64 maximumCost, const PDFOperationControl* operationControl)
+PDFRasterShadingMesh::State PDFRasterShadingMesh::limitCells(qint64 maximumCount, PDFRasterPreparation& preparation, const PDFOperationControl* operationControl)
 {
     // Only the cells on the page count. All the patches are divided less in the same way, so the common edges stay common.
     State state = State::Complete;
     while (true)
     {
         qint64 count = 0;
+        qint64 nodeCount = 0;
         for (size_t i = 0; i < m_items.size() && count <= maximumCount; ++i)
         {
             Item& item = m_items[i];
             const int level = item.levelU + item.levelV;
             const bool isSmall = level <= PDFRasterShadingMeshPainter::BLOCK_LEVEL;
-            const qint64 cellCount = isSmall ? qint64(1) << level : PDFRasterShadingMeshPainter::getCellCount(*this, item, maximumCount + 1 - count, m_visitCount);
+            const qint64 cellCount = isSmall ? qint64(1) << level : PDFRasterShadingMeshPainter::getCellCount(*this, item, maximumCount + 1 - count, nodeCount);
             item.cellCount = int(std::min(cellCount, qint64(std::numeric_limits<int>::max())));
             count += cellCount;
-            ++m_visitCount;
-            if (getPreparationCost() > maximumCost)
+            if (nodeCount >= qint64(CONTROL_PERIOD))
             {
-                return State::Refused;
-            }
-            if (i % CONTROL_PERIOD == 0 && PDFOperationControl::isOperationCanceled(operationControl))
-            {
-                return state;
+                if (PDFOperationControl::isOperationCanceled(operationControl))
+                {
+                    return state;
+                }
+                if (!preparation.takeBudget(nodeCount * NODE_WORK, 0))
+                {
+                    return State::Refused;
+                }
+                nodeCount = 0;
             }
         }
         if (count <= maximumCount)
@@ -1284,7 +1301,7 @@ qint64 PDFRasterShadingMesh::getDrawingCost(const Item& item) const
     // Measured, for one item (its preparation in the tile) and for one pixel of its sides: without the samples, with them, and also with those of the folds
     constexpr PDFReal ITEM_COST = 256.0;
     constexpr PDFReal INNER_EDGE_COST = 32.0;
-    constexpr PDFReal OUTER_EDGE_COST = 256.0;
+    constexpr PDFReal OUTER_EDGE_COST = 384.0;
     constexpr PDFReal PATCH_EDGE_COST = 512.0;
 
     // The area of a patch is at most the product of the largest derivatives
@@ -1480,7 +1497,7 @@ qint64 PDFRasterShadingMesh::getWork(const QRect& bounds) const
             }
         }
     }
-    return std::max<qint64>(cost - FREE_PIXEL_COST * rect.width() * rect.height(), 0) / WORK_UNIT;
+    return std::max<qint64>(cost - FREE_PIXEL_COST * rect.width() * rect.height(), 0);
 }
 
 void PDFRasterShadingMesh::getColor(int item, float u, float v, float* color) const

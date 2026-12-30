@@ -39,6 +39,7 @@ namespace pdf
 
 class PDFOperationControl;
 class PDFTileRenderer;
+struct PDFRasterPreparation;
 
 /// Limits of one shading against hostile documents. They are counted for the whole page before the drawing, never measured, so the result is the same
 /// for every division into tiles.
@@ -90,11 +91,6 @@ public:
         Canceled        ///< Nothing is prepared
     };
 
-    /// The memory of an element of the draw list (PDFRasterPreparation::elementCount), and the visited triangles, patches and their parts that cost as much
-    /// as its preparation
-    static constexpr qint64 BYTES_OF_ELEMENT = 64;
-    static constexpr qint64 VISITS_OF_ELEMENT = 8;
-
     /// What is in the pixels of a tile
     struct Pixels
     {
@@ -117,20 +113,16 @@ public:
     /// \param toDevice From the space of the shading to the pixels of the page
     /// \param page The whole page
     /// \param tileSize Size of the tiles for which the triangles are sorted; the others are drawn too, only slower
-    /// \param maximumCost Largest result of getPreparationCost, a more expensive mesh is refused
+    /// \param preparation The time and the memory are taken from its budget; a mesh for which it does not suffice is refused
     explicit PDFRasterShadingMesh(std::shared_ptr<const PDFShadingMeshData> data, const QTransform& toDevice, const QRect& page, int tileSize, const PDFRasterShadingLimits& limits,
-                                  qint64 maximumCost, const PDFOperationControl* operationControl);
+                                  PDFRasterPreparation& preparation, const PDFOperationControl* operationControl);
 
     /// Pixels of the page that can be touched
     const QRect& getBounds() const { return m_bounds; }
 
     State getState() const { return m_state; }
 
-    /// The time and the memory of the preparation in the elements of the draw list
-    qint64 getPreparationCost() const { return (qint64(m_items.size()) * qint64(sizeof(Item)) + BYTES_OF_ELEMENT - 1) / BYTES_OF_ELEMENT + m_visitCount / VISITS_OF_ELEMENT; }
-
-    /// The time of the drawing in the pixels of the page over that of any other object with as many pixels, for the limit of the work. The unit is about
-    /// a microsecond, as an element in a tile costs.
+    /// The time of the drawing in the pixels of the page over that of any other object with as many pixels (PDFRasterSource::getWork)
     qint64 getWork(const QRect& bounds) const;
 
     /// Draws the mesh to the pixels. All of them are initialized.
@@ -210,19 +202,19 @@ private:
     QRect getTouchedPixels(const QPointF* points, size_t count) const;
 
     /// Prepares everything. A canceled preparation ends anywhere.
-    State prepare(const PDFRasterShadingLimits& limits, qint64 maximumCost, const PDFOperationControl* operationControl);
+    State prepare(const PDFRasterShadingLimits& limits, PDFRasterPreparation& preparation, const PDFOperationControl* operationControl);
 
     /// Finds the items on the page
     /// \returns false, if they are over the limits
-    bool createItems(PDFReal maximumCoordinate, qint64 maximumCost, const PDFOperationControl* operationControl);
+    bool createItems(PDFReal maximumCoordinate, PDFRasterPreparation& preparation, const PDFOperationControl* operationControl);
 
     static void computeLevels(Item& item, const Patch& patch);
 
     /// Finds the edges of the triangles that have not the same number of triangles on both sides
     void findOuterEdges(const PDFOperationControl* operationControl);
-    State limitCells(qint64 maximumCount, qint64 maximumCost, const PDFOperationControl* operationControl);
+    State limitCells(qint64 maximumCount, PDFRasterPreparation& preparation, const PDFOperationControl* operationControl);
 
-    /// Returns the time of the drawing of an item on the whole page in 1 / WORK_UNIT of a microsecond
+    /// Returns the time of the drawing of an item on the whole page
     qint64 getDrawingCost(const Item& item) const;
     void createBins();
 
@@ -236,8 +228,12 @@ private:
     template<typename Function>
     void visitItems(const std::vector<int>& tileItems, Function function) const;
 
-    /// Units of the cost of the drawing: an item in a tile that it does not touch, a cell of a patch, a pixel, and one pixel of any other object
-    static constexpr qint64 WORK_UNIT = 1024;
+    /// The preparation of an item, of a part of a patch, and of a triangle in the search of the outer edges, in filled pixels (about nanoseconds)
+    static constexpr qint64 ITEM_WORK = 256;
+    static constexpr qint64 NODE_WORK = 128;
+    static constexpr qint64 EDGES_WORK = 512;
+
+    /// The drawing: an item in a tile that it does not touch, a cell of a patch, a pixel, and one pixel of any other object
     static constexpr qint64 VISIT_COST = 32;
     static constexpr qint64 CELL_COST = 1024;
     static constexpr qint64 PIXEL_COST = 4;
@@ -249,7 +245,6 @@ private:
     QRect m_bounds;
     int m_tileSize = 0;
     State m_state = State::Complete;
-    qint64 m_visitCount = 0;
     PDFReal m_margin = 1.0;         ///< Largest distance of a vertex of the grid from the control points of its part, with a reserve
     std::vector<Item> m_items;
 

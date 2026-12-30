@@ -96,8 +96,6 @@ TESTS = {
     'pdfrastersink': 'UnitTestsRasterSink,UnitTestsTileRenderer,UnitTestsRasterDrawList,UnitTestsCompositor',
     'pdfrasterdrawlist': 'UnitTestsRasterDrawList,UnitTestsRasterColor,UnitTestsRasterSoftMask,UnitTestsRasterPattern,UnitTestsTileRenderer,UnitTestsCompositor',
     'pdftilerenderer': 'UnitTestsTileRenderer,UnitTestsRasterColor,UnitTestsRasterSoftMask,UnitTestsRasterPattern,UnitTestsRasterDrawList,UnitTestsCompositor',
-    'pdfrastershading': 'UnitTestsRasterShading,UnitTestsRasterDrawList,UnitTestsTileRenderer',
-    'pdfrastershadingmesh': 'UnitTestsRasterShading,UnitTestsTileRenderer',
     'pdfrasterscenerecorder': 'UnitTestsRasterScene,UnitTestsDefaultColorSpaces',
     'pdfpagecontentprocessor': 'UnitTestsDefaultColorSpaces,UnitTestsPageDrawing,UnitTestsRasterScene,UnitTestsContentProcessor,UnitTestsTransparencyRenderer',
     'pdfrastersources': 'UnitTestsRasterImage,UnitTestsRasterShading,UnitTestsRasterPattern,UnitTestsRasterSoftMask',

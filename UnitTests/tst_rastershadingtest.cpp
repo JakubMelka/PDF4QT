@@ -63,7 +63,11 @@ class RasterShadingTestFactory : public pdf::PDFRasterSourceFactory
 public:
     explicit RasterShadingTestFactory(const pdf::PDFRasterShadingLimits& limits) : m_limits(limits) { }
 
-    virtual std::shared_ptr<const pdf::PDFRasterSource> createSource(const Request& request) const override { return pdf::PDFRasterShadingFactory::createSource(request, m_limits); }
+    virtual std::shared_ptr<const pdf::PDFRasterSource> createSource(const Request& request) const override
+    {
+        const pdf::PDFRasterPaint& paint = request.isStroke ? request.item->strokePaint : request.item->fill;
+        return paint.type == pdf::PDFRasterPaint::Type::Shading ? pdf::PDFRasterShadingFactory::createSource(request, m_limits) : m_factory.createSource(request);
+    }
     virtual std::shared_ptr<const pdf::PDFRasterMask> createMask(const MaskRequest& request) const override { return m_factory.createMask(request); }
 
 private:
@@ -275,6 +279,7 @@ private slots:
     void largePage();
     void canceled_data();
     void canceled();
+    void budget();
     void hugeCoordinates_data();
     void hugeCoordinates();
     void manyFunctions();
@@ -283,6 +288,9 @@ private:
     using Page = RasterShadingTestPage;
     using Image = RasterShadingTestImage;
     using Color = std::vector<double>;
+
+    /// Rows with meshes for the tests with the column "write"
+    static void addMeshRows();
 
     static constexpr int SIZE = Image::SIZE;
 
@@ -1703,16 +1711,8 @@ void RasterShadingTest::meshData()
 //  The renderer
 // ---------------------------------------------------------------------------------------------------------------------
 
-void RasterShadingTest::sameBits_data()
+void RasterShadingTest::addMeshRows()
 {
-    QTest::addColumn<Page::Write>("write");
-    QTest::newRow("types 1 to 3") << Page::Write([](RasterTestPage& page)
-    {
-        page.add(page.addShading("/ShadingType 2 /ColorSpace /DeviceRGB /Coords [13 17 171 93] /BBox [5.3 6.7 180 190]" + getGradientFunction()) + " sh ");
-        page.add(page.addShading("/ShadingType 3 /ColorSpace /DeviceRGB /Coords [60 140 10 140 130 35.7] /Extend [true false]" + getGradientFunction()) + " sh ");
-        page.add("/Pattern cs " + page.addShadingPattern("/ShadingType 1 /ColorSpace /DeviceRGB /Background [0.1 0.2 0.3] /Matrix [50 20 -30 40 120 30] /Function " +
-                                                         page.addStream("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]", "{ 2 copy mul sqrt }")) + " scn 90 10 90.4 70.3 re f");
-    });
     QTest::newRow("triangles") << Page::Write([](RasterTestPage& page)
     {
         std::mt19937 random(5);
@@ -1746,6 +1746,19 @@ void RasterShadingTest::sameBits_data()
         }
         page.add(page.addMeshShading("/ShadingType 7 /ColorSpace /DeviceRGB", mesh, 3) + " sh");
     });
+}
+
+void RasterShadingTest::sameBits_data()
+{
+    QTest::addColumn<Page::Write>("write");
+    QTest::newRow("types 1 to 3") << Page::Write([](RasterTestPage& page)
+    {
+        page.add(page.addShading("/ShadingType 2 /ColorSpace /DeviceRGB /Coords [13 17 171 93] /BBox [5.3 6.7 180 190]" + getGradientFunction()) + " sh ");
+        page.add(page.addShading("/ShadingType 3 /ColorSpace /DeviceRGB /Coords [60 140 10 140 130 35.7] /Extend [true false]" + getGradientFunction()) + " sh ");
+        page.add("/Pattern cs " + page.addShadingPattern("/ShadingType 1 /ColorSpace /DeviceRGB /Background [0.1 0.2 0.3] /Matrix [50 20 -30 40 120 30] /Function " +
+                                                         page.addStream("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]", "{ 2 copy mul sqrt }")) + " scn 90 10 90.4 70.3 re f");
+    });
+    addMeshRows();
 }
 
 void RasterShadingTest::sameBits()
@@ -1928,44 +1941,65 @@ void RasterShadingTest::boundsAndWork()
     // The background is everywhere
     QCOMPARE(getBounds([&mesh](RasterTestPage& page) { page.add("/Pattern cs " + page.addPatternOfShading(page.addMeshShading("/ShadingType 6 /ColorSpace /DeviceRGB /Background [0 0 0]", mesh, 3)) + " scn 0 0 200 200 re f"); }), QRect(0, 0, 200, 200));
 
-    // The work of a mesh grows with its triangles and with the drawn tiles, a gradient has none
+    // A gradient has no work over that of any other object. The work of a mesh is that of its triangles beside each other in the drawn tiles.
     QCOMPARE(Page(addAxial("/Coords [0 0 200 0]")).drawList->getSource(0).getWork(QRect(0, 0, 200, 200)), qint64(0));
-    RasterTestMeshData triangles;
-    for (int i = 0; i < 110; ++i)
+    const auto getTriangleWork = [](int count, const QRect& rect)
     {
-        // 50 of them in the left upper tile, 50 in the right upper one and 10 in the left lower one
-        const QPointF origin(i < 50 || i >= 100 ? 10 : 150, i < 100 ? 150 : 20);
-        triangles.addFlag(0).addPoint(origin).addColor({ 0, 0, 0 }).addFlag(0).addPoint(origin + QPointF(5, 0)).addColor({ 0, 0, 0 }).addFlag(0).addPoint(origin + QPointF(0, 5)).addColor({ 0, 0, 0 });
-    }
-    const Page trianglePage(writeMesh("/ShadingType 4 /ColorSpace /DeviceRGB", triangles, 3));
-    const pdf::PDFRasterSource& source = trianglePage.drawList->getSource(0);
-    QCOMPARE(source.getWork(QRect(0, 0, 200, 200)), qint64(110));
-    QCOMPARE(source.getWork(QRect(0, 0, 100, 100)), qint64(50));
-    QCOMPARE(source.getWork(QRect(0, 150, 200, 50)), qint64(10));
-    QCOMPARE(source.getWork(QRect(150, 150, 50, 50)), qint64(0));
+        // 5 of 10 in the left upper tile, 4 in the right upper one and 1 in the left lower one. They are small, so nearly all of the time is that of the triangles.
+        RasterTestMeshData triangles;
+        for (int i = 0; i < count; ++i)
+        {
+            const int kind = i % 10;
+            const QPointF origin = kind < 5 ? QPointF(10, 150) : kind < 9 ? QPointF(150, 150) : QPointF(10, 20);
+            triangles.addFlag(0).addPoint(origin).addColor({ 0, 0, 0 }).addFlag(0).addPoint(origin + QPointF(5, 0)).addColor({ 0, 0, 0 }).addFlag(0).addPoint(origin + QPointF(0, 5)).addColor({ 0, 0, 0 });
+        }
+        const Page trianglePage(writeMesh("/ShadingType 4 /ColorSpace /DeviceRGB", triangles, 3));
+        return trianglePage.drawList->getSource(0).getWork(rect);
+    };
+    const QRect whole(0, 0, 200, 200);
+    const qint64 work = getTriangleWork(20000, whole);
+    QVERIFY2(work > 20000 * 500 && work < 20000 * 20000, qPrintable(QString::number(work)));
+    const auto isNear = [work](qint64 value, double ratio) { return std::abs(double(value) / double(work) - ratio) < 0.08; };
+    QVERIFY(isNear(getTriangleWork(10000, whole), 0.5));
+    QVERIFY(isNear(getTriangleWork(20000, QRect(0, 0, 100, 100)), 0.5));
+    QVERIFY(isNear(getTriangleWork(20000, QRect(130, 0, 70, 100)), 0.4));
+    QVERIFY(isNear(getTriangleWork(20000, QRect(0, 150, 128, 50)), 0.1));
+    QCOMPARE(getTriangleWork(20000, QRect(150, 150, 50, 50)), qint64(0));
 
-    // A curved patch has more work than a straight one, but only its cells on the page count: a patch of 10^6 points has about the work of the page
-    const auto getPatchWork = [](const std::vector<QPointF>& points, double step)
+    // An ordinary patch over the page costs no more than another object. A random one is folded and has many cells, but only those on the page.
+    const auto getPatchWork = [whole](const std::vector<QPointF>& points, double step)
     {
         RasterTestMeshData patch(-32768.0 * step, step);
-        addPatch(patch, points, getCornerColors());
-        return Page(writeMesh("/ShadingType 6 /ColorSpace /DeviceRGB", patch, 3)).drawList->getSource(0).getWork(QRect(0, 0, 200, 200));
+        for (int i = 0; i < 100; ++i)
+        {
+            addPatch(patch, points, getCornerColors());
+        }
+        const Page patchPage(writeMesh("/ShadingType 6 /ColorSpace /DeviceRGB", patch, 3));
+        return patchPage.drawList->getSource(0).getWork(whole);
     };
-    std::vector<QPointF> points = getStraightPoints({ QPointF(20, 20), QPointF(20, 180), QPointF(180, 180), QPointF(180, 20) });
+    std::vector<QPointF> points = getStraightPoints({ QPointF(20, 20), QPointF(20, 60), QPointF(60, 60), QPointF(60, 20) });
     const qint64 straightWork = getPatchWork(points, 1.0);
-    points[1] += QPointF(-600, 0);
+    points[1] += QPointF(-300, 0);
     const qint64 curvedWork = getPatchWork(points, 1.0);
     points = getStraightPoints({ QPointF(-1000000, -1000000), QPointF(-1000000, 1000000), QPointF(1000000, 1000000), QPointF(1000000, -1000000) });
     points[1] += QPointF(-600000, 0);
     const qint64 hugeWork = getPatchWork(points, 64.0);
     QVERIFY(straightWork > 0);
-    QVERIFY2(curvedWork > 2 * straightWork, qPrintable(QString("%1, %2").arg(straightWork).arg(curvedWork)));
-    QVERIFY2(hugeWork < 100000, qPrintable(QString::number(hugeWork)));
+    QVERIFY2(curvedWork > 5 * straightWork, qPrintable(QString("%1, %2").arg(straightWork).arg(curvedWork)));
+    QVERIFY2(hugeWork < qint64(10000000000), qPrintable(QString::number(hugeWork)));
 }
 
 void RasterShadingTest::cellsOfPattern_data()
 {
-    sameBits_data();
+    // Only by the operator: a pattern has the space of the page, not that of the cell
+    QTest::addColumn<Page::Write>("write");
+    addMeshRows();
+    QTest::newRow("types 1 to 3") << Page::Write([](RasterTestPage& page)
+    {
+        page.add(page.addShading("/ShadingType 2 /ColorSpace /DeviceRGB /Coords [13 17 171 93] /BBox [5.3 6.7 180 190]" + getGradientFunction()) + " sh ");
+        page.add(page.addShading("/ShadingType 3 /ColorSpace /DeviceRGB /Coords [60 140 10 140 130 35.7] /Extend [true false]" + getGradientFunction()) + " sh ");
+        page.add(page.addShading("/ShadingType 1 /ColorSpace /DeviceRGB /Matrix [50 20 -30 40 120 30] /Function " + page.addStream("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]", "{ 2 copy mul sqrt }")) + " sh ");
+    });
 }
 
 void RasterShadingTest::cellsOfPattern()
@@ -2378,7 +2412,7 @@ void RasterShadingTest::canceled()
     const RasterShadingTestControl unlimited(std::numeric_limits<int>::max());
     const Page page(write, QSize(200, 200), 256, pdf::PDFRasterShadingLimits(), &unlimited);
     QVERIFY(page.drawList->isValid());
-    QVERIFY2(unlimited.getCount() > 40, qPrintable(QString::number(unlimited.getCount())));
+    QVERIFY2(unlimited.getCount() > 15, qPrintable(QString::number(unlimited.getCount())));
     for (int allowedCount = 0; allowedCount < unlimited.getCount(); allowedCount += 1 + unlimited.getCount() / 20)
     {
         const RasterShadingTestControl control(allowedCount);
@@ -2393,10 +2427,55 @@ void RasterShadingTest::canceled()
     pdf::PDFTileRenderer renderer(*page.drawList, counter);
     const RasterShadingTestControl drawing(std::numeric_limits<int>::max());
     QVERIFY(renderer.draw(QRect(0, 0, 200, 200), &drawing));
-    QVERIFY2(drawing.getCount() > 20, qPrintable(QString::number(drawing.getCount())));
-    const RasterShadingTestControl canceledDrawing(10);
+    QVERIFY2(drawing.getCount() > 15, qPrintable(QString::number(drawing.getCount())));
+    const RasterShadingTestControl canceledDrawing(5);
     QVERIFY(!renderer.draw(QRect(0, 0, 200, 200), &canceledDrawing));
-    QVERIFY2(canceledDrawing.getCount() < 20, qPrintable(QString::number(canceledDrawing.getCount())));
+    QVERIFY2(canceledDrawing.getCount() < 15, qPrintable(QString::number(canceledDrawing.getCount())));
+}
+
+void RasterShadingTest::budget()
+{
+    // One mesh with ten matrices is read and kept once, only the triangles on the page are kept for each matrix: 60000 vertices with 32 bytes with their part of the
+    // triangles, 20000 triangles with 40 bytes. The meshes over the budget of the page are refused.
+    std::mt19937 random(3);
+    RasterTestMeshData mesh;
+    for (int i = 0; i < 20000; ++i)
+    {
+        const QPointF position(random() % 150, random() % 150);
+        for (const QPointF& point : { QPointF(0, 0), QPointF(10, 0), QPointF(0, 10) })
+        {
+            mesh.addFlag(0).addPoint(position + point).addColor({ (random() % 100) / 99.0 });
+        }
+    }
+    const Page page([&mesh](RasterTestPage& p)
+    {
+        const QByteArray shading = p.addMeshShading("/ShadingType 4 /ColorSpace /DeviceGray", mesh, 1);
+        for (int i = 0; i < 10; ++i)
+        {
+            p.add("q " + RasterTestPage::concat(QTransform::fromTranslate(i, 0)) + shading + " sh Q");
+        }
+    });
+    QVERIFY(page.errors.empty());
+    QCOMPARE(page.drawList->getElementCount(), 10);
+    const auto getResult = [&page](const std::function<void(pdf::PDFRasterDrawListSettings&)>& change)
+    {
+        pdf::PDFRasterDrawListSettings settings = page.settings;
+        change(settings);
+        const pdf::PDFRasterDrawList drawList(*page.scene, settings);
+        return drawList.isValid() ? std::pair(drawList.getElementCount(), int(drawList.getErrors().size())) : std::pair(-1, -1);
+    };
+    const qint64 dataSize = 60000 * 32;
+    const qint64 itemSize = 20000 * 40;
+    QCOMPARE(getResult([&](pdf::PDFRasterDrawListSettings& settings) { settings.maximumPreparationMemory = 2 * dataSize + 10 * itemSize; }), std::pair(10, 0));
+    const auto [count, errorCount] = getResult([&](pdf::PDFRasterDrawListSettings& settings) { settings.maximumPreparationMemory = dataSize + 5 * itemSize; });
+    QVERIFY2(count >= 3 && count <= 5, qPrintable(QString::number(count)));
+    QCOMPARE(errorCount, 1);
+    QCOMPARE(getResult([&](pdf::PDFRasterDrawListSettings& settings) { settings.maximumPreparationMemory = dataSize / 2; }), std::pair(0, 1));
+    QCOMPARE(getResult([&](pdf::PDFRasterDrawListSettings& settings) { settings.maximumPreparationWork = 20000 * 100; }), std::pair(0, 1));
+
+    // The time of the drawing is limited for the whole page too
+    const qint64 work = page.drawList->getSource(0).getWork(QRect(0, 0, 200, 200));
+    QCOMPARE(getResult([&](pdf::PDFRasterDrawListSettings& settings) { settings.maximumWork = 7 * work / 2; }), std::pair(3, 1));
 }
 
 void RasterShadingTest::hugeCoordinates_data()

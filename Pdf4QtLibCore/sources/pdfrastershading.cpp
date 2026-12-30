@@ -1053,8 +1053,8 @@ private:
     std::shared_ptr<const PDFRasterSource> createParameterShading(const PDFSingleDimensionShading& shading, Parameters&& parameters) const;
     std::shared_ptr<const PDFRasterSource> createMeshShading(const PDFType4567Shading& shading, Parameters&& parameters) const;
 
-    /// Returns the data of a mesh, nullptr if they need more than the rest of the budget
-    std::shared_ptr<const PDFShadingMeshData> getMeshData(const PDFType4567Shading& shading, qint64 maximumCost) const;
+    /// Returns the data of a mesh, nullptr if they are over the limits, or if the reading is canceled
+    std::shared_ptr<const PDFShadingMeshData> getMeshData(const PDFType4567Shading& shading) const;
 
     /// Corners of the page in another space
     std::array<QPointF, 4> getPageCorners(const PDFRasterShadingTransform& transform) const
@@ -1179,7 +1179,7 @@ std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::createBack
     // A mesh without any triangle
     parameters.clips.clear();
     parameters.isShapeFull = false;
-    std::unique_ptr<const PDFRasterShadingMesh> mesh = std::make_unique<PDFRasterShadingMesh>(std::make_shared<PDFShadingMeshData>(), QTransform(), parameters.page, m_request.settings->tileSize, m_limits, 0, nullptr);
+    std::unique_ptr<const PDFRasterShadingMesh> mesh = std::make_unique<PDFRasterShadingMesh>(std::make_shared<PDFShadingMeshData>(), QTransform(), parameters.page, m_request.settings->tileSize, m_limits, *m_request.nesting.preparation, nullptr);
     return std::make_shared<PDFRasterMeshShadingSource>(std::move(parameters), std::move(mesh));
 }
 
@@ -1240,12 +1240,9 @@ std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::createPara
 
 std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::createMeshShading(const PDFType4567Shading& shading, Parameters&& parameters) const
 {
-    // The page has to have objects for the rest of its content too, as for the cells of a tiling pattern
     using State = PDFRasterShadingMesh::State;
     const PDFRasterDrawListSettings& settings = *m_request.settings;
-    PDFRasterPreparation& preparation = *m_request.nesting.preparation;
-    const auto getMaximumCost = [&]() { return (settings.maximumElementCount - preparation.elementCount) / 2; };
-    const std::shared_ptr<const PDFShadingMeshData> data = getMeshData(shading, getMaximumCost());
+    const std::shared_ptr<const PDFShadingMeshData> data = getMeshData(shading);
     if (PDFOperationControl::isOperationCanceled(settings.operationControl))
     {
         return nullptr;
@@ -1253,8 +1250,7 @@ std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::createMesh
     std::unique_ptr<const PDFRasterShadingMesh> mesh;
     if (data)
     {
-        mesh = std::make_unique<PDFRasterShadingMesh>(data, m_toDevice, parameters.page, settings.tileSize, m_limits, getMaximumCost(), settings.operationControl);
-        preparation.elementCount += mesh->getPreparationCost();
+        mesh = std::make_unique<PDFRasterShadingMesh>(data, m_toDevice, parameters.page, settings.tileSize, m_limits, *m_request.nesting.preparation, settings.operationControl);
     }
     if (mesh && mesh->getState() == State::Canceled)
     {
@@ -1282,7 +1278,7 @@ std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::createMesh
     return std::make_shared<PDFRasterMeshShadingSource>(std::move(parameters), std::move(mesh));
 }
 
-std::shared_ptr<const PDFShadingMeshData> PDFRasterShadingSourceBuilder::getMeshData(const PDFType4567Shading& shading, qint64 maximumCost) const
+std::shared_ptr<const PDFShadingMeshData> PDFRasterShadingSourceBuilder::getMeshData(const PDFType4567Shading& shading) const
 {
     PDFRasterPreparation& preparation = *m_request.nesting.preparation;
     const QByteArray key = shading.getDataKey();
@@ -1291,19 +1287,17 @@ std::shared_ptr<const PDFShadingMeshData> PDFRasterShadingSourceBuilder::getMesh
         return it->second;
     }
 
-    // At least the points have to fit into the budget
+    // At least the points have to fit into the budget. The time of the reading is about that of the memory written by it.
     const ShadingType type = shading.getShadingType();
     const bool isPatchMesh = type == ShadingType::CoonsPatchMesh || type == ShadingType::TensorProductPatchMesh;
     const qint64 pointSize = qint64(sizeof(QPointF)) * (isPatchMesh ? qint64(PDFShadingMeshData::PATCH_POINT_COUNT) : 1);
-    const size_t affordableCount = size_t(std::max<qint64>(maximumCost, 0) * PDFRasterShadingMesh::BYTES_OF_ELEMENT / pointSize);
+    const size_t affordableCount = size_t(preparation.remainingMemory / pointSize);
     PDFShadingMeshData data = shading.readMeshData(std::min(isPatchMesh ? m_limits.patchCount : m_limits.vertexCount, affordableCount), m_request.settings->operationControl);
-    const qint64 cost = qint64(data.getMemorySize()) / PDFRasterShadingMesh::BYTES_OF_ELEMENT;
-    if (data.isLimited || data.isCanceled || cost > maximumCost)
+    const qint64 size = qint64(data.getMemorySize());
+    if (data.isLimited || data.isCanceled || !preparation.takeBudget(size, size))
     {
         return nullptr;
     }
-
-    preparation.elementCount += cost;
     return preparation.meshes.emplace(key, std::make_shared<const PDFShadingMeshData>(std::move(data))).first->second;
 }
 
