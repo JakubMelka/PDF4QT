@@ -109,9 +109,24 @@ public:
     /// Initializes all planes by zeros
     void clearPlanes(GroupPlanes& planes) const;
 
+    /// Initializes the pixels of all planes by zeros again
+    /// \param pixels Changed pixels, results of drawNested
+    void clearPixels(GroupPlanes& planes, const QRect& pixels) const;
+
     /// Adds the planes in the pixels: both groups cover different areas also inside of a pixel. The target has to be initialized.
     /// \param pixels Result of drawNested
     void addPlanes(GroupPlanes& target, const GroupPlanes& source, const QRect& pixels) const;
+
+    /// Paints a group by Normal over the target in the pixels, with the shape as another element of its group. The target has to be initialized.
+    /// \param pixels Changed pixels, results of drawNested
+    void paintPlanes(GroupPlanes& target, const GroupPlanes& source, const QRect& pixels) const;
+
+    /// Sets the initial backdrop of a group, which is painted into another one by paintPlanes: what is in it over its own initial backdrop (11.4.8)
+    /// \param planes The group
+    /// \param parent The other group, it is initialized
+    /// \param united Planes for the result without a shape; they are not used, if the parent has no initial backdrop
+    /// \param pixels Pixels where the group is painted
+    void setBackdrop(GroupPlanes& planes, const GroupPlanes& parent, const GroupPlanes& united, const QRect& pixels) const;
 
     /// Only for a nested renderer: paints the elements of its list over what is in the planes. If they are empty, only the returned
     /// pixels are initialized.
@@ -183,7 +198,7 @@ private:
 
     struct ObjectMasks
     {
-        std::array<const float*, 3> clips = { };    ///< Planes, nullptr = full; the last one is the bounding box of a cell
+        std::array<const float*, 2> clips = { };    ///< Planes, nullptr = full
         const float* mask = nullptr;
     };
 
@@ -237,7 +252,7 @@ private:
     /// \returns false, if all the pixels are out of the box
     bool prepareBox(const Region& region, size_t first);
 
-    /// Divides the coverage in the region by the coverage of the box (PDFRasterDrawList::BoxUse)
+    /// Divides the coverage in the region by the coverage of the box (PDFRasterDrawList::isBoxApplied)
     void divideByBox(float* plane, const Region& region) const;
 
     /// Computes the coverage of a shape

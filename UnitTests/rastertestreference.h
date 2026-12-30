@@ -253,6 +253,10 @@ struct RasterReferenceElement
     std::optional<RasterColorSpace> colorSpace;     ///< /CS; ignored in a group that is not isolated
     std::vector<RasterReferenceElement> elements;
 
+    /// Non-isolated groups that cover different parts of the pixel, their clip is this part: cells of a pattern beside each other. None of them sees
+    /// another one, the results are added by the areas.
+    bool isAreaSum = false;
+
     // Both
 
     RasterBlendMode blendMode = RasterBlendMode::Normal;
@@ -361,6 +365,9 @@ public:
     /// The function Composite of 11.4.8 for the elements of a group in the last space of \p spaces
     /// \param backdrop The backdrop of the group: its color and alpha
     Result compositeGroup(const Result& backdrop, const std::vector<RasterReferenceElement>& elements, bool isIsolated, bool isKnockout, const Spaces& spaces) const;
+
+    /// The sum of groups that cover different parts of the pixel (RasterReferenceElement::isAreaSum)
+    Result compositeAreas(const Result& backdrop, const std::vector<RasterReferenceElement>& areas, const Spaces& spaces) const;
 
     /// The value of a soft mask (11.5.2, 11.5.3)
     /// \param isIllConditioned Is set to true, if the value is ill-conditioned (Result::isIllConditioned)

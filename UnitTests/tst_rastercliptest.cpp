@@ -743,14 +743,16 @@ void RasterClipTest::boxOfCell()
 void RasterClipTest::fullPixels()
 {
     // Only the whole pixels of a rectangle, also of a moved one. Nothing is known about other clips.
-    const std::vector<PDFRasterClipNode> nodes = { PDFRasterClipNode(), createNode(0, { createRectangle(2.5, 3.0, 10.25, 15.0) }), createNode(0, { { QPointF(-20.0, -20.0), QPointF(90.0, -20.0), QPointF(-20.0, 90.0) } }), createNode(0, { createRectangle(30, 30, 40, 40) }) };
+    const std::vector<PDFRasterClipNode> nodes = { PDFRasterClipNode(), createNode(0, { createRectangle(2.5, 3.0, 10.25, 15.0) }), createNode(0, { { QPointF(-20.0, -20.0), QPointF(90.0, -20.0), QPointF(-20.0, 90.0) } }), createNode(0, { createRectangle(30, 30, 40, 40) }), createNode(0, { createRectangle(5.25, 5.25, 5.75, 5.75) }), createNode(0, { createRectangle(5.25, 1.0, 5.75, 15.0) }), createNode(0, { createRectangle(1.0, 5.25, 15.0, 5.75) }) };
     const PDFRasterClips clips(nodes, QTransform(), PAGE);
     QCOMPARE(clips.getFullPixels(1, QPointF()), QRect(QPoint(3, 3), QPoint(9, 14)));
     QCOMPARE(clips.getFullPixels(1, QPointF(0.5, 0.25)), QRect(QPoint(3, 4), QPoint(9, 14)));
     QCOMPARE(clips.getFullPixels(1, QPointF(-5.25, 100.0)), QRect(QPoint(-2, 103), QPoint(4, 114)));
-    for (const int clip : { 0, 2, 3 })
+    // A clip inside of one pixel, column or row has none. QRect::contains must not swap the sides of an inverted rectangle.
+    for (const int clip : { 0, 2, 3, 4, 5, 6 })
     {
         QVERIFY(clips.getFullPixels(clip, QPointF()).isEmpty());
+        QVERIFY(!clips.getFullPixels(clip, QPointF()).contains(QRect(5, 5, 1, 1)));
     }
 }
 

@@ -120,7 +120,11 @@ The result has the same bits for every size and order of the tiles and for every
 
 - A mask is computed once for a tile, only in the area of the objects that use it. Its group does not see the blend mode, the alphas and the mask of the state in which it was set. Outside of the group the value is that of `/BC` (with `/TR`).
 - A cell is prepared once and drawn moved by the step (`Rows::offset`), which is not a whole number of pixels. A source or a mask that cannot be moved says it by `isMovable`; the cell is prepared for each place then. Cells at whole pixels are drawn once and copied.
-- **Touching cells have no line between them:** in a cell every coverage (shapes, glyphs, clips, masks) is that of the part of the pixel inside of `/BBox`, and the coverage of the box is applied once, to the result (`PDFRasterDrawList::BoxUse`). New code that computes a coverage in a cell has to do the same (`divideByBox`).
+- **Touching cells have no line between them:** in a cell every coverage (shapes, glyphs, clips, masks) is that of the part of the pixel inside of `/BBox`, and the coverage of the box is applied once, to the result (`PDFRasterDrawList::isBoxApplied`). New code that computes a coverage in a cell has to do the same (`divideByBox`). Each cell is a group, so the result does not depend on its elements or on the shortcuts.
+- Cells without a common area are added, the others are painted over each other. Cells that overlap only in one direction are first added in the other one (`PDFRasterLattice::Overlap`).
+- An image in a cell has its sides at the box or behind it cut by the box, only the inner ones are rounded; in a pixel at the side of the box the middle of the part inside of the box decides.
+- Known limit: a pattern in the cell of another pattern is a source of colors for whole pixels, so where the sides of both cells lie in one pixel, their areas are multiplied.
+- Known property: a filled subpath thinner than 0.1 pixel is widened to it (the table in [Lines and areas in pixels](#lines-and-areas-in-pixels)) also in a cell, so a small dense hatch is a little darker than its exact area.
 
 **Budget:** what is computed and kept in the preparation (levels of images, read meshes, masks, cells) takes its part from `PDFRasterPreparation::takeBudget`, common for the whole page. The repetitions of cells, meshes and masks in the drawing are limited by `getLimitedWork`. An object over the limit is left out as a whole with an error. The ordinary elements of the page are limited only by their number so far.
 

@@ -807,7 +807,7 @@ RasterReferenceCompositor::Result RasterReferenceCompositor::compositeGroup(cons
             // Only an isolated group has a space of its own (11.6.6)
             Spaces elementSpaces = spaces;
             elementSpaces.push_back(element.isIsolated && element.colorSpace ? getEffectiveSpace(*element.colorSpace, spaces) : space);
-            source = compositeGroup(elementBackdrop, element.elements, element.isIsolated, element.isKnockout, elementSpaces);
+            source = element.isAreaSum ? compositeAreas(elementBackdrop, element.elements, elementSpaces) : compositeGroup(elementBackdrop, element.elements, element.isIsolated, element.isKnockout, elementSpaces);
             source.process = convert(source.process, elementSpaces.back(), space);
         }
         else
@@ -913,6 +913,32 @@ RasterReferenceCompositor::Result RasterReferenceCompositor::compositeGroup(cons
         result.spots[i] = removeBackdrop(current.spots[i], initial.spots[i]);
     }
     return result;
+}
+
+RasterReferenceCompositor::Result RasterReferenceCompositor::compositeAreas(const Result& backdrop, const std::vector<RasterReferenceElement>& areas, const Spaces& spaces) const
+{
+    // The means of the shape, of the alpha and of the color times alpha
+    Result sum;
+    sum.process.resize(size_t(spaces.back().getComponentCount()), 0.0);
+    sum.spots.resize(m_settings.spotInks.size(), 0.0);
+    for (const RasterReferenceElement& area : areas)
+    {
+        const Result result = compositeGroup(backdrop, area.elements, false, false, spaces);
+        const double weight = area.clip * result.alpha;
+        sum.shape += area.clip * result.shape;
+        sum.alpha += weight;
+        sum.isIllConditioned = sum.isIllConditioned || result.isIllConditioned;
+        std::transform(sum.process.cbegin(), sum.process.cend(), result.process.cbegin(), sum.process.begin(), [weight](double value, double color) { return value + weight * color; });
+        std::transform(sum.spots.cbegin(), sum.spots.cend(), result.spots.cbegin(), sum.spots.begin(), [weight](double value, double color) { return value + weight * color; });
+    }
+    for (RasterColorValues* values : { &sum.process, &sum.spots })
+    {
+        for (double& value : *values)
+        {
+            value = sum.alpha > 0.0 ? value / sum.alpha : 0.0;
+        }
+    }
+    return sum;
 }
 
 RasterReferenceCompositor::Result RasterReferenceCompositor::compositePage(const std::vector<RasterReferenceElement>& elements, bool isKnockout) const

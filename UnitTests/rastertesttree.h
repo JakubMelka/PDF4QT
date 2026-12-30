@@ -99,6 +99,9 @@ struct RasterTestTreeNode
 
     bool isTextKnockout = true;
 
+    /// Fill: rects[0] is the area of a stencil mask that paints everything. Its sides are rounded as those of an image.
+    bool isImage = false;
+
     bool isIsolated = false;
     bool isKnockout = false;
     std::optional<RasterColorSpace::Model> colorSpace;
@@ -118,6 +121,7 @@ struct RasterTestTreeNode
     RasterTestTreeNode withMask(RasterTestTreeMask newMask) const;
     RasterTestTreeNode withTiling(RasterTestTreeTiling newTiling) const;
     RasterTestTreeNode withSource(bool isShape, bool isOpacity, bool isAlpha = false) const;
+    RasterTestTreeNode asImage() const;
 };
 
 /// Soft mask of the graphic state (11.6.5.1)
@@ -132,7 +136,7 @@ struct RasterTestTreeMask
 /// Tiling pattern (11.6.7). The pattern matrix is a translation, so the space of the pattern has pixels too.
 struct RasterTestTreeTiling
 {
-    QRectF box;                                             ///< Its sides have to be at whole pixels, else the coverages of the box and of a group are multiplied
+    QRectF box;
     double xStep = 1.0;
     double yStep = 1.0;
     QPointF origin;
@@ -219,8 +223,7 @@ public:
     explicit RasterTestTreeGenerator(quint64 seed) : m_generator(seed) { }
 
     /// Uses also soft masks and tiling patterns made from groups. The trees without them are not changed by it.
-    /// \param isFractional The cells are at any part of a pixel, their content is at least two pixels from the sides of the box. So no pixel
-    ///        has parts of two cells, where the reference compositor would unite the areas.
+    /// \param isFractional The cells are at any part of a pixel. The box cuts their content, or it is smaller than a pixel, and images fill it.
     void setNested(bool isMask, bool isTiling, bool isFractional = false)
     {
         m_isMask = isMask;
@@ -244,6 +247,9 @@ private:
     std::vector<RasterTestTreeNode> createNodes(QSize size, int depth, int maximumChildren);
     RasterTestTreeMask createMask(QSize size, int depth, int maximumChildren);
     RasterTestTreeTiling createTiling(QSize size, int depth, int maximumChildren);
+
+    /// A cell of any size at any part of a pixel, whose content goes to the sides of the box and over them
+    RasterTestTreeTiling createCutTiling(QSize size, int depth, int maximumChildren);
 
     std::mt19937_64 m_generator;
     std::vector<QByteArray> m_spotInks;

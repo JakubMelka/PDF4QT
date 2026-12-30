@@ -50,17 +50,43 @@ public:
     static int getPaddedCount(int count) { return (count + KERNEL_COUNT - 1) / KERNEL_COUNT * KERNEL_COUNT; }
     static qint64 getRowSize(qint64 count) { return (count * qint64(sizeof(float)) + 63) / 64 * 64; }
 
-    /// The nearest side of a pixel, a middle of a pixel to the right. A small error of the matrix must not divide two strips.
-    static double getRoundedSide(double side)
+    /// Sides of an interval on one axis, also those of a picture or of the bounding box of a cell
+    using Sides = std::pair<double, double>;
+
+    /// A small error of the matrix must not divide two strips
+    static constexpr double SIDE_TOLERANCE = 1e-6;
+
+    /// The sides of the box of a cell, without a cell the infinity
+    static Sides getCellColumns(const std::optional<QRectF>& cellBox) { return cellBox ? Sides(cellBox->left(), cellBox->right()) : EVERYWHERE; }
+    static Sides getCellRows(const std::optional<QRectF>& cellBox) { return cellBox ? Sides(cellBox->top(), cellBox->bottom()) : EVERYWHERE; }
+
+    /// The nearest side of a pixel, a middle of a pixel to the right. Of a pixel at the side of a cell only the part inside of the cell counts: the image
+    /// has all of it, or nothing, so a side of the image at the side of the cell or behind it is that of the whole pixel. The cell cuts it exactly then.
+    static double getRoundedSide(double side, const Sides& cell)
     {
-        constexpr double TOLERANCE = 1e-6;
-        return std::floor(side + 0.5 + TOLERANCE);
+        if (side <= cell.first + SIDE_TOLERANCE)
+        {
+            return std::floor(cell.first);
+        }
+        if (side >= cell.second - SIDE_TOLERANCE)
+        {
+            return std::ceil(cell.second);
+        }
+        const double pixel = std::floor(side + SIDE_TOLERANCE);
+        const double middle = 0.5 * (std::max(pixel, cell.first) + std::min(pixel + 1.0, cell.second));
+        return side >= middle - SIDE_TOLERANCE ? pixel + 1.0 : pixel;
+    }
+
+    /// Only the sides at the side of the cell or behind it are moved, to the side of the whole pixel
+    static Sides getExactSides(const Sides& sides, const Sides& cell)
+    {
+        return Sides(sides.first <= cell.first + SIDE_TOLERANCE ? std::floor(cell.first) : sides.first, sides.second >= cell.second - SIDE_TOLERANCE ? std::ceil(cell.second) : sides.second);
     }
 
     /// Rounds the sides, unless nothing would be left
-    static std::pair<double, double> getRoundedSides(double begin, double end)
+    static Sides getRoundedSides(const Sides& sides, const Sides& cell)
     {
-        return isMiddleInside(begin, end) ? std::pair<double, double>(getRoundedSide(begin), getRoundedSide(end)) : std::pair<double, double>(begin, end);
+        return isMiddleInside(sides, cell) ? Sides(getRoundedSide(sides.first, cell), getRoundedSide(sides.second, cell)) : getExactSides(sides, cell);
     }
 
     /// The box of all the areas that are not empty
@@ -74,8 +100,8 @@ public:
         return box;
     }
 
-    /// Contains the interval the middle of a pixel?
-    static bool isMiddleInside(double begin, double end) { return getRoundedSide(begin) < getRoundedSide(end); }
+    /// Contains the interval the middle of a pixel, or of its part inside of the cell?
+    static bool isMiddleInside(const Sides& sides, const Sides& cell) { return getRoundedSide(sides.first, cell) < getRoundedSide(sides.second, cell); }
 
     /// Paints by the source of a pattern: its shape and its alpha times the stencil
     static void paintByStencil(const PDFRasterSource& paintSource, const PDFRasterSource::Rows& rows, const float* stencil, int stencilRowLength, PDFTileRenderer& renderer)
@@ -115,12 +141,21 @@ public:
         return PDFRasterShape::createFill(geometry, matrix, page, false);
     }
 
-    static PDFRasterShape createRoundedRectangle(const QRectF& box, const QRect& page)
+    static PDFRasterShape createRoundedRectangle(const QRectF& box, const QRect& page, const std::optional<QRectF>& cellBox)
     {
-        const std::pair<double, double> x = getRoundedSides(box.left(), box.right());
-        const std::pair<double, double> y = getRoundedSides(box.top(), box.bottom());
+        if (cellBox && (box.right() <= cellBox->left() + SIDE_TOLERANCE || box.left() >= cellBox->right() - SIDE_TOLERANCE ||
+                        box.bottom() <= cellBox->top() + SIDE_TOLERANCE || box.top() >= cellBox->bottom() - SIDE_TOLERANCE))
+        {
+            // The image has no common area with the cell, the rounding must not give it one
+            return PDFRasterShape();
+        }
+        const Sides x = getRoundedSides(Sides(box.left(), box.right()), getCellColumns(cellBox));
+        const Sides y = getRoundedSides(Sides(box.top(), box.bottom()), getCellRows(cellBox));
         return createRectangle(QRectF(QPointF(x.first, y.first), QPointF(x.second, y.second)), QTransform(), page);
     }
+
+private:
+    static constexpr Sides EVERYWHERE = Sides(-std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity());
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -867,9 +902,11 @@ bool PDFRasterImageStrips::add(const QRectF& area)
     return m_rows.isPossible || m_columns.isPossible;
 }
 
-bool PDFRasterImageStrips::isThin(const QRectF& area)
+bool PDFRasterImageStrips::isThin(const QRectF& area, const std::optional<QRectF>& cellBox)
 {
-    return !area.isEmpty() && (!PDFRasterImageHelper::isMiddleInside(area.left(), area.right()) || !PDFRasterImageHelper::isMiddleInside(area.top(), area.bottom()));
+    using Helper = PDFRasterImageHelper;
+    return !area.isEmpty() && (!Helper::isMiddleInside(Helper::Sides(area.left(), area.right()), Helper::getCellColumns(cellBox)) ||
+                               !Helper::isMiddleInside(Helper::Sides(area.top(), area.bottom()), Helper::getCellRows(cellBox)));
 }
 
 bool PDFRasterImageStrips::isEqual(const PDFRasterItem& first, const PDFRasterItem& second, const PDFRasterScene& scene, const PDFRasterDrawListSettings& settings)
@@ -906,13 +943,18 @@ bool PDFRasterImageStrips::isEqual(const PDFRasterItem& first, const PDFRasterIt
     return image && other && (!isOverprinted || isSameSpace(image->getSampleColorSpace(), other->getSampleColorSpace()));
 }
 
-QRectF PDFRasterImageStrips::getRoundedBox(const std::vector<PDFRasterSourceFactory::Strip>& strips)
+QRectF PDFRasterImageStrips::getRoundedBox(const std::vector<PDFRasterSourceFactory::Strip>& strips, const std::optional<QRectF>& cellBox)
 {
     using Helper = PDFRasterImageHelper;
 
-    const QRectF box = Helper::getBox(strips);
-    const std::pair<double, double> columns = Helper::getRoundedSides(box.left(), box.right());
-    const std::pair<double, double> rows = Helper::getRoundedSides(box.top(), box.bottom());
+    const QRectF exactBox = Helper::getBox(strips);
+    const Helper::Sides cellColumns = Helper::getCellColumns(cellBox);
+    const Helper::Sides cellRows = Helper::getCellRows(cellBox);
+    const Helper::Sides columns = Helper::getRoundedSides(Helper::Sides(exactBox.left(), exactBox.right()), cellColumns);
+    const Helper::Sides rows = Helper::getRoundedSides(Helper::Sides(exactBox.top(), exactBox.bottom()), cellRows);
+    const Helper::Sides exactColumns = Helper::getExactSides(Helper::Sides(exactBox.left(), exactBox.right()), cellColumns);
+    const Helper::Sides exactRows = Helper::getExactSides(Helper::Sides(exactBox.top(), exactBox.bottom()), cellRows);
+    const QRectF box(QPointF(exactColumns.first, exactRows.first), QPointF(exactColumns.second, exactRows.second));
     QRectF rounded(QPointF(columns.first, rows.first), QPointF(columns.second, rows.second));
     const QRectF inner = rounded;
     for (const PDFRasterSourceFactory::Strip& strip : strips)
@@ -1353,7 +1395,7 @@ std::shared_ptr<const PDFRasterSource> PDFRasterImageFactory::createSource(const
     return source->isComplete() ? source : nullptr;
 }
 
-PDFRasterShape PDFRasterImageFactory::createShape(const QTransform& toDevice, const QRect& page, const PDFRasterClips& clips, int& clip)
+PDFRasterShape PDFRasterImageFactory::createShape(const QTransform& toDevice, const QRect& page, const PDFRasterClips& clips, int& clip, const std::optional<QRectF>& cellBox)
 {
     if (!PDFRasterImageSampler::isInvertible(toDevice))
     {
@@ -1375,11 +1417,11 @@ PDFRasterShape PDFRasterImageFactory::createShape(const QTransform& toDevice, co
         if (clips.intersect(&shape, clip) && (shape.isEmpty() || shape.isRectangle()))
         {
             clip = 0;
-            return shape.isEmpty() ? shape : PDFRasterImageHelper::createRoundedRectangle(shape.getBox(), page);
+            return shape.isEmpty() ? shape : PDFRasterImageHelper::createRoundedRectangle(shape.getBox(), page, cellBox);
         }
     }
 
-    PDFRasterShape shape = PDFRasterImageHelper::createRoundedRectangle(box, page);
+    PDFRasterShape shape = PDFRasterImageHelper::createRoundedRectangle(box, page, cellBox);
     clip = clip != 0 && clips.intersect(&shape, clip) ? 0 : clip;
     return shape;
 }

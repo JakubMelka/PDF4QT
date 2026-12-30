@@ -347,6 +347,7 @@ private:
     QRect m_page;                           ///< The whole picture
     QRect m_visible;                        ///< Its part inside of the visible box of the page
     int m_boxClip = 0;                      ///< Clip of everything (the bounding box of a cell), 0 = none
+    bool m_isBoxExceeded = false;           ///< Is a shape not cut by it, because it is too complex?
 
     // A page can have thousands of masks, so a list must not cost anything for all the groups and masks of the scene
     std::unordered_set<int> m_visitedGroups;
@@ -934,9 +935,11 @@ PDFRasterDrawListBuilder::Node PDFRasterDrawListBuilder::createNode(const PDFRas
 
 int PDFRasterDrawListBuilder::addShape(PDFRasterShape&& shape)
 {
-    if (m_boxClip != 0)
+    if (m_boxClip != 0 && !m_list.m_clips->intersect(&shape, m_boxClip) && !m_isBoxExceeded)
     {
-        m_list.m_clips->intersect(&shape, m_boxClip);
+        // Such a shape covers the pixels at the sides of the box a little more, it does not get out of them
+        m_isBoxExceeded = true;
+        reportError(RenderErrorType::Error, PDFTranslationContext::tr("An object of a pattern is too complex, it is not cut exactly by the bounding box of the cell."));
     }
     if (shape.isEmpty() || !shape.getBounds().intersects(m_visible))
     {
@@ -1177,7 +1180,8 @@ void PDFRasterDrawListBuilder::addImage(const PDFRasterItem& item, const Context
 
     // The area of the image is a shape as any other, only its sides are rounded
     int clip = createNode(item, context).clips[0];
-    PDFRasterShape shape = PDFRasterImageFactory::createShape(item.matrix * m_settings.toDevice, m_page, *m_list.m_clips, clip);
+    const std::optional<QRectF> cellBox = m_list.m_clips->getBox();
+    PDFRasterShape shape = PDFRasterImageFactory::createShape(item.matrix * m_settings.toDevice, m_page, *m_list.m_clips, clip, cellBox);
     addImage(item, std::move(shape), clip, Strips(), context, nodes);
 }
 
@@ -1234,6 +1238,7 @@ size_t PDFRasterDrawListBuilder::addStrips(const std::vector<int>& items, size_t
     }
 
     // The images beside each other that can be one object. A clip with the shape of a rectangle cuts their areas.
+    const std::optional<QRectF> cellBox = m_list.m_clips->getBox();
     PDFRasterImageStrips neighbors;
     Strips strips;
     int commonClip = 0;
@@ -1252,7 +1257,8 @@ size_t PDFRasterDrawListBuilder::addStrips(const std::vector<int>& items, size_t
         {
             break;
         }
-        const QRectF area = clipBox ? box->intersected(*clipBox) : *box;
+        const QRectF clippedArea = clipBox ? box->intersected(*clipBox) : *box;
+        const QRectF area = cellBox ? clippedArea.intersected(*cellBox) : clippedArea;
         if (!neighbors.add(area))
         {
             break;
@@ -1264,7 +1270,7 @@ size_t PDFRasterDrawListBuilder::addStrips(const std::vector<int>& items, size_t
     // Those that fill a rectangle. The next ones are only a part of a band, they begin another object.
     strips.resize(neighbors.getCompleteCount(), PDFRasterSourceFactory::Strip());
     end = begin + strips.size();
-    if (strips.size() < 2 || std::none_of(strips.cbegin(), strips.cend(), [](const PDFRasterSourceFactory::Strip& strip) { return PDFRasterImageStrips::isThin(strip.area); }))
+    if (strips.size() < 2 || std::none_of(strips.cbegin(), strips.cend(), [&cellBox](const PDFRasterSourceFactory::Strip& strip) { return PDFRasterImageStrips::isThin(strip.area, cellBox); }))
     {
         // Every pixel belongs to one of them by the rounding of the sides. They are not searched again.
         checkedEnd = end;
@@ -1283,7 +1289,7 @@ void PDFRasterDrawListBuilder::addJoined(const Strips& strips, int clip, const C
     {
         strip.alpha = isAlphaEqual ? 1.0 : strip.alpha;
     }
-    const QRectF box = PDFRasterImageStrips::getRoundedBox(strips);
+    const QRectF box = PDFRasterImageStrips::getRoundedBox(strips, m_list.m_clips->getBox());
     PDFRasterShape shape = PDFRasterImageFactory::createExactShape(QTransform(box.width(), 0.0, 0.0, box.height(), box.left(), box.top()), m_page);
     clip = clip != 0 && m_list.m_clips->intersect(&shape, clip) ? 0 : clip;
     PDFRasterItem item = *strips.front().item;
@@ -1805,10 +1811,7 @@ void PDFRasterDrawListBuilder::finishElements()
     m_list.m_clipPlaneCount = int(std::min(clips.size(), size_t(PDFRasterDrawList::MAXIMUM_CLIP_PLANES)));
     m_list.m_maskPlaneCount = int(std::min(masks.size(), size_t(PDFRasterDrawList::MAXIMUM_MASK_PLANES)));
 
-    if (m_root.kind == PDFRasterDrawListRoot::Kind::Cell)
-    {
-        m_list.m_boxUse = m_root.isOverlapping ? PDFRasterDrawList::BoxUse::RootElements : PDFRasterDrawList::BoxUse::Result;
-    }
+    m_list.m_isBoxApplied = m_root.kind == PDFRasterDrawListRoot::Kind::Cell;
     m_list.m_isMovable = isMovable && m_list.m_clips->isMovable(m_boxClip) && std::all_of(clips.cbegin(), clips.cend(), [this](int clip) { return m_list.m_clips->isMovable(clip); }) &&
                          std::all_of(masks.cbegin(), masks.cend(), [this](int mask) { return m_list.m_masks[size_t(mask)]->isMovable(); }) &&
                          std::all_of(m_list.m_shapes.cbegin(), m_list.m_shapes.cend(), [](const PDFRasterShape& shape) { return shape.isMovable(); });
@@ -1818,9 +1821,9 @@ void PDFRasterDrawListBuilder::finishGroups()
 {
     // The groups are after their parents. What is painted in a group is known from the innermost ones.
     std::vector<PDFRasterDrawGroup>& groups = m_list.m_groups;
-    if (groups.front().isBackdropUsed || m_root.isGroupShared)
+    if (groups.front().isBackdropUsed)
     {
-        // The backdrop of a nested list and the objects of the other lists are not known, they can have every component
+        // The backdrop of a nested list is not known, it can have every component
         groups.front().components = PDFRasterComponents::getAll(m_list.m_spaceComponentCounts[groups.front().space], int(m_list.m_inks.size()));
     }
     for (int index = int(groups.size()) - 1; index >= 0; --index)

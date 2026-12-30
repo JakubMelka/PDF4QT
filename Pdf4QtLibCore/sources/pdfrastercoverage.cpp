@@ -1174,10 +1174,10 @@ private:
     /// Cuts polygons by a rectangle
     static PDFRasterPolygons cut(const PDFRasterPolygons& polygons, const QRectF& rectangle);
 
+public:
     /// Cuts a shape by a rectangle, exactly
     static PDFRasterShape cut(const PDFRasterShape& shape, const PDFRasterShape& rectangle);
 
-public:
     /// Cuts one edge: its parts on the left and on the right side are moved to the sides of the rectangle, so the winding numbers inside do not change
     static void cutEdge(std::vector<Edge>* edges, const Edge& edge, const Box& box);
 
@@ -3331,6 +3331,25 @@ void PDFRasterClips::addMask(Node* node, Mask&& mask) const
         mask.parent = parent->parent;
         node->bounds &= mask.bounds;
     }
+    if (m_boxClip != 0)
+    {
+        // The part of a pixel inside of the box is known only from the shapes cut by it
+        const PDFRasterShape box = getNode(m_boxClip).shape;
+        for (PDFRasterShape& shape : mask.shapes)
+        {
+            std::optional<PDFRasterShape> intersection = PDFRasterShapeBuilder::intersect(shape, box, &m_budget->remainingWork);
+            if (!intersection)
+            {
+                m_isSimplified = true;
+                continue;
+            }
+            if (intersection->m_outline && intersection->m_outline != shape.m_outline)
+            {
+                m_preparation->addOutline(0, intersection->getDataSize(), true);
+            }
+            shape = std::move(*intersection);
+        }
+    }
     static_assert(sizeof(Mask) + sizeof(PDFRasterShape) <= size_t(PDFRasterClipLimits::MASK_SIZE));
     m_budget->size += PDFRasterClipLimits::MASK_SIZE;
     node->mask = int(m_masks.size());
@@ -3356,18 +3375,62 @@ const PDFRasterClips::Node& PDFRasterClips::getNode(int clip) const
     return m_nodes[size_t(m_indices[size_t(clip)])];
 }
 
+std::optional<QRectF> PDFRasterClips::getBox() const
+{
+    if (m_boxClip == 0)
+    {
+        return std::nullopt;
+    }
+    const Node& node = getNode(m_boxClip);
+    return node.hasShape && node.shape.isRectangle() ? std::optional<QRectF>(node.shape.getBox()) : std::nullopt;
+}
+
 QRect PDFRasterClips::getBounds(int clip) const
 {
     return getNode(clip).bounds;
 }
 
-std::optional<PDFRasterFill> PDFRasterClips::getMaskCoverage(const Mask& mask, const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace, const PDFOperationControl* operationControl) const
+PDFRasterShape PDFRasterClips::createRepeatedShape(const RepeatedShape& shape) const
 {
-    const auto createShape = [this](const RepeatedShape& shape) { return PDFRasterShapeBuilder::createFill(*shape.path, shape.matrix, m_page, false, nullptr, true); };
+    PDFRasterShape result = PDFRasterShapeBuilder::createFill(*shape.path, shape.matrix, m_page, false, nullptr, true);
+    if (m_boxClip != 0)
+    {
+        // Each drawn part has the same limit, so the result does not depend on it. An uncut shape is only a little larger at the sides of the box.
+        qint64 remainingWork = PDFRasterClipLimits().intersectionWork;
+        if (std::optional<PDFRasterShape> intersection = PDFRasterShapeBuilder::intersect(result, getNode(m_boxClip).shape, &remainingWork))
+        {
+            return std::move(*intersection);
+        }
+    }
+    return result;
+}
+
+void PDFRasterClips::divideByBox(const PDFRasterPlane& plane, const PDFRasterPlane* box)
+{
+    if (!box)
+    {
+        return;
+    }
+    const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
+    const PDFRasterPlane boxPart = box->getPart(plane.area);
+    const int count = PDFRasterCoverageRow::getCount(plane.area.width());
+    for (int y = plane.area.top(); y < plane.area.top() + plane.area.height(); ++y)
+    {
+        kernel.unpremultiply(plane.getRow(y), plane.getRow(y), boxPart.getRow(y), count);
+    }
+}
+
+std::optional<PDFRasterFill> PDFRasterClips::getMaskCoverage(const Mask& mask, const PDFRasterPlane& plane, const PDFRasterPlane* boxPlane, PDFRasterShape::Workspace& workspace, const PDFOperationControl* operationControl) const
+{
     const size_t shapeCount = mask.shapes.size() + mask.repeatedShapes.size();
     if (shapeCount == 1)
     {
-        return (mask.shapes.empty() ? createShape(mask.repeatedShapes.front()) : mask.shapes.front()).getCoverage(plane, workspace);
+        const PDFRasterFill fill = (mask.shapes.empty() ? createRepeatedShape(mask.repeatedShapes.front()) : mask.shapes.front()).getCoverage(plane, workspace);
+        if (fill == PDFRasterFill::Partial)
+        {
+            divideByBox(plane, boxPlane);
+        }
+        return fill;
     }
 
     PDFGraphicsKernelMemory& memory = workspace.m_data->planeMemory;
@@ -3391,7 +3454,7 @@ std::optional<PDFRasterFill> PDFRasterClips::getMaskCoverage(const Mask& mask, c
             memory.release(mark);
             return std::nullopt;
         }
-        const PDFRasterFill fill = isRepeated ? createShape(mask.repeatedShapes[i - mask.shapes.size()]).getCoverage(shapePart, workspace) : box.getCoverage(shapePart, workspace);
+        const PDFRasterFill fill = isRepeated ? createRepeatedShape(mask.repeatedShapes[i - mask.shapes.size()]).getCoverage(shapePart, workspace) : box.getCoverage(shapePart, workspace);
         if (fill == PDFRasterFill::Empty)
         {
             continue;
@@ -3413,6 +3476,7 @@ std::optional<PDFRasterFill> PDFRasterClips::getMaskCoverage(const Mask& mask, c
             PDFRasterCoverageRow::fill(part, part.area, 1.0f);
             continue;
         }
+        divideByBox(shapePart, boxPlane);
         const int count = PDFRasterCoverageRow::getCount(part.area.width());
         for (int y = part.area.top(); y < part.area.top() + part.area.height(); ++y)
         {
@@ -3480,13 +3544,26 @@ bool PDFRasterClips::updateMaskProduct(int mask, const PDFRasterPlane& plane, PD
     PDFRasterPlane productPlane = plane;
     productPlane.data = product.data;
     PDFRasterPlane maskPlane = plane;
+    PDFRasterPlane boxPlane = plane;
+    PDFRasterFill boxFill = PDFRasterFill::Full;
+    if (!masks.empty())
+    {
+        // One plane for a mask, one for a glyph of it, one for the box
+        PDFGraphicsKernelMemory& memory = workspace.m_data->planeMemory;
+        memory.allocate(3 * planeSize * sizeof(float));
+        maskPlane.data = memory.takeFloats(planeSize);
+        if (m_boxClip != 0)
+        {
+            // The masks have the parts of the pixels inside of the box, the shape multiplied by them has the box itself
+            boxPlane.data = memory.takeFloats(planeSize);
+            boxFill = getNode(m_boxClip).shape.getCoverage(boxPlane, workspace);
+            product.fill = boxFill == PDFRasterFill::Empty ? PDFRasterFill::Empty : product.fill;
+        }
+    }
     for (auto it = masks.crbegin(); it != masks.crend() && product.fill != PDFRasterFill::Empty; ++it)
     {
-        // One plane for a mask, one for a glyph of it
-        PDFGraphicsKernelMemory& memory = workspace.m_data->planeMemory;
-        memory.allocate(2 * planeSize * sizeof(float));
-        maskPlane.data = memory.takeFloats(planeSize);
-        const std::optional<PDFRasterFill> fill = PDFOperationControl::isOperationCanceled(operationControl) ? std::nullopt : getMaskCoverage(m_masks[size_t(*it)], maskPlane, workspace, operationControl);
+        const PDFRasterPlane* box = boxFill == PDFRasterFill::Partial ? &boxPlane : nullptr;
+        const std::optional<PDFRasterFill> fill = PDFOperationControl::isOperationCanceled(operationControl) ? std::nullopt : getMaskCoverage(m_masks[size_t(*it)], maskPlane, box, workspace, operationControl);
         if (!fill)
         {
             product.clipsId = 0;
@@ -3549,7 +3626,10 @@ QRect PDFRasterClips::getFullPixels(int clip, const QPointF& offset) const
         return QRect();
     }
     const QRectF box = node.shape.getBox().translated(offset);
-    return QRect(QPoint(qCeil(box.left()), qCeil(box.top())), QPoint(qFloor(box.right()) - 1, qFloor(box.bottom()) - 1));
+    const QRect pixels(QPoint(qCeil(box.left()), qCeil(box.top())), QPoint(qFloor(box.right()) - 1, qFloor(box.bottom()) - 1));
+
+    // A box inside of one column or row of pixels has none. QRect::contains would swap the sides of the inverted rectangle.
+    return pixels.isEmpty() ? QRect() : pixels;
 }
 
 bool PDFRasterClips::intersect(PDFRasterShape* shape, int clip) const
@@ -3570,6 +3650,15 @@ bool PDFRasterClips::intersect(PDFRasterShape* shape, int clip) const
     }
 
     std::optional<PDFRasterShape> intersection = PDFRasterShapeBuilder::intersect(*shape, node.shape, &m_budget->remainingWork);
+    if (!intersection && clip == m_boxClip)
+    {
+        // A turned box and a complicated shape. What lies beside the box is known from its sides, there are only four of them.
+        const PDFRasterShape rectangle = PDFRasterShapeBuilder::createRectangle(shape->m_left, shape->m_top, shape->m_right, shape->m_bottom, m_page);
+        if (PDFRasterShapeBuilder::cut(node.shape, rectangle).isEmpty())
+        {
+            intersection = PDFRasterShape();
+        }
+    }
     if (!intersection)
     {
         return false;
