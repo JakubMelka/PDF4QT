@@ -863,6 +863,8 @@ Run only with an environment variable, as `documentBenchmark` of `UnitTestsTextL
 - the two passes against Blend2D alone, with and without the simulated overprint; the share of the marked tiles;
 - time and peak of memory.
 
+**Comparison before and after** (owner 2026-12-30), at the end of the third and of the fifth wave: the state before this task (4565d1bf) against the new one, the time and the memory side by side. For each page: the peak while it is prepared and drawn, and what stays in the memory afterwards (scene, compiled page, decoded images, caches). Pages: the synthetic ones, the Ghent suite and common real documents, with scans and photographs; also a walk through a long document and changes of the zoom. The numbers of the old renderer have to be measured before it is removed, a build of 4565d1bf is kept for the normal view.
+
 ## 8. Done when
 
 - All rows of chapters 1 and 2 have a passing test, and all unit tests of [chapter 7](#7-tests) exist.
