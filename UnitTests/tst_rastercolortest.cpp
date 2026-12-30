@@ -62,6 +62,8 @@ private slots:
     void overprintOfOtherOperation();
     void overprintInBlendModes_data();
     void overprintInBlendModes();
+    void overprintInNonseparableModes_data();
+    void overprintInNonseparableModes();
     void overprintInGroups();
     void overprintOfGroupIsIgnored();
     void overprintOfTilingPattern();
@@ -380,6 +382,36 @@ void RasterColorTest::overprintInBlendModes()
             const double expected = (1.0 - alpha) * getBackdrop()[i] + alpha * kept[i];
             QVERIFY2(std::abs(double(image.getValue(100, 100, qsizetype(i))) - expected) < 2.0e-6, qPrintable(QString("%1: %2, expected %3").arg(i).arg(double(image.getValue(100, 100, qsizetype(i)))).arg(expected)));
         }
+    }
+}
+
+void RasterColorTest::overprintInNonseparableModes_data()
+{
+    QTest::addColumn<QByteArray>("mode");
+    QTest::addColumn<Values>("expected");
+    // 11.3.5.3 with the additive colors Cb = (0.8, 0.6, 0.4) and Cs = (0.7, 0.5, 0.4), whose yellow is that of the backdrop:
+    // Lum(Cb) = 0.638, Sat(Cb) = 0.4, Lum(Cs) = 0.549, Sat(Cs) = 0.3. The black is that of the source only for Luminosity.
+    // Orange is not specified by the object.
+    QTest::newRow("Hue") << QByteArray("Hue") << Values{ 1.0 - 0.839333333, 1.0 - 0.572666667, 1.0 - 0.439333333, 0.8, 0.6 };
+    QTest::newRow("Saturation") << QByteArray("Saturation") << Values{ 1.0 - 0.7595, 1.0 - 0.6095, 1.0 - 0.4595, 0.8, 0.6 };
+    QTest::newRow("Color") << QByteArray("Color") << Values{ 1.0 - 0.789, 1.0 - 0.589, 1.0 - 0.489, 0.8, 0.6 };
+    QTest::newRow("Luminosity") << QByteArray("Luminosity") << Values{ 1.0 - 0.711, 1.0 - 0.511, 1.0 - 0.311, 0.1, 0.6 };
+}
+
+void RasterColorTest::overprintInNonseparableModes()
+{
+    QFETCH(QByteArray, mode);
+    QFETCH(Values, expected);
+
+    // The overprint mode 1 keeps the yellow, cyan and magenta are painted
+    RasterTestPage page;
+    addBackdrop(page);
+    page.add(page.addState("/op true /OPM 1 /BM /" + mode) + " gs 0.3 0.5 0 0.1 k 50 50 100 100 re f");
+    const RasterTestImage image = draw(page);
+    for (size_t i = 0; i < expected.size(); ++i)
+    {
+        const double value = image.getValue(100, 100, qsizetype(i));
+        QVERIFY2(std::abs(value - expected[i]) < 2.0e-6, qPrintable(QString("%1: %2, expected %3").arg(i).arg(value).arg(expected[i])));
     }
 }
 
