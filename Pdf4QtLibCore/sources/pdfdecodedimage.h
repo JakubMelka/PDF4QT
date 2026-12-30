@@ -30,6 +30,7 @@
 #include <QMutex>
 #include <QSize>
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -46,16 +47,17 @@ class PDFOperationControl;
 /// where n = innerCount[i] and s begins at the sample start[i]. The sum of the weights is 1. Samples with the weight 0 can be behind the end.
 struct PDFImageFilter
 {
-    const int* start = nullptr;
-    const int* innerCount = nullptr;
-    const float* first = nullptr;
-    const float* inner = nullptr;
-    const float* beforeLast = nullptr;
-    const float* last = nullptr;
+    int* start = nullptr;
+    int* innerCount = nullptr;
+    float* first = nullptr;
+    float* inner = nullptr;
+    float* beforeLast = nullptr;
+    float* last = nullptr;
 
     int count = 0;              ///< Number of the pixels, a multiple of 16
     int begin = 0;              ///< The first used sample
     int end = 0;                ///< Behind the last used sample
+    int maximumInnerCount = 0;
     bool isNearest = false;     ///< Every pixel is one sample, start[i]
 };
 
@@ -95,6 +97,9 @@ public:
     /// Creates the filter for \p count pixels (a multiple of 16) from the pixel \p first. A pixel out of the image gets the nearest sample.
     PDFImageFilter createFilter(int first, int count, PDFGraphicsKernelMemory& memory) const;
 
+    /// Changes the filter to that for the pixels from \p first
+    void updateFilter(PDFImageFilter& filter, int first) const;
+
 private:
     double m_origin;
     double m_step;
@@ -131,14 +136,50 @@ public:
     /// Do the samples have different weights (the alpha of an image with a mask)?
     bool isWeighted() const { return m_weights || !m_colorKey.empty(); }
 
+    /// The samples of the pixels of a row, prepared for all the rows of a drawn part together
+    struct Columns
+    {
+        /// Rows of the mask and their weights
+        struct MaskRow
+        {
+            int start = 0;
+            int innerCount = 0;
+            std::array<float, 4> weights = { };
+
+            bool operator==(const MaskRow&) const = default;
+        };
+
+        PDFImageFilter filter;
+        const int* indices = nullptr;       ///< Of the first number of each pixel in the used samples
+        int readCount = 0;                  ///< Number of the used samples, a multiple of 16
+
+        // A weighted plane: the samples of the mask for the used samples, and the last computed row of the weights
+        PDFImageFilter maskFilter;
+        const int* maskIndices = nullptr;
+        PDFImageFilter maskRows;
+        int maskFirstRow = 0;
+        MaskRow maskRow;
+        int weightRow = -1;                 ///< Row of the samples, to which the weights belong
+        const int* weightIndices = nullptr; ///< Of each pixel in the weights
+        float* weights = nullptr;
+        float* factors = nullptr;           ///< The weight for each number of the samples
+    };
+
+    /// Prepares the columns for the pixels of a row
+    /// \param axis The pixels in the columns of this plane
+    /// \param first The first pixel
+    /// \param count Number of the pixels, a multiple of 16
+    /// \param memory Memory with at least PDFImageAxis::getFilterMemorySize and getColumnsMemorySize free bytes
+    Columns createColumns(const PDFImageAxis& axis, int first, int count, PDFGraphicsKernelMemory& memory) const;
+
     /// Computes a row of pixels. The values are fractions of the largest sample, before /Decode; those of a mask are after it.
-    /// \param x Samples of the pixels of the row
+    /// \param columns The pixels of the row
     /// \param y Rows of samples of the rows of pixels
     /// \param row The row in \p y
     /// \param targets Rows of the values; those of a weighted plane are multiplied by their weight
     /// \param weights Row of the weights, used only for a weighted plane; nullptr = all the samples have the same weight
     /// \param memory Memory with at least getRowMemorySize free bytes
-    void getRow(const PDFImageFilter& x, const PDFImageFilter& y, int row, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const;
+    void getRow(Columns& columns, const PDFImageFilter& y, int row, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const;
 
     /// Divides the values by their weights (nullptr = 1) and rounds the values and the weights to 16 bits, as the samples of a level are. The
     /// mean of equal samples is then the same number for every pixel.
@@ -148,6 +189,9 @@ public:
     /// \param sampleCount Samples used by a row, at most (PDFImageAxis::getMaximumSampleCount)
     /// \param pixelCount Pixels of a row
     qint64 getRowMemorySize(qint64 sampleCount, int pixelCount) const;
+
+    /// Memory of \p createColumns in bytes besides the filter of the pixels, with the same parameters
+    qint64 getColumnsMemorySize(qint64 sampleCount, int pixelCount) const;
 
     /// Size of the samples of this plane in bytes
     qint64 getDataSize() const;
@@ -175,24 +219,21 @@ private:
     /// Numbers of a pixel in a row for the kernels: the samples, or the colors of an Indexed image
     int getStoredCount() const { return m_table.empty() ? m_sampleCount : m_componentCount; }
 
-    /// Are the bits of the samples counted?
-    bool isCounted() const { return m_isBitonal && m_format == Format::Packed; }
-
     /// Prepares the used samples of a row, with FILTER_MARGIN pixels and up to a multiple of 16 of them
     /// \param isRaw The samples of an Indexed image, not their colors
     SampleRow getSampleRow(int row, int begin, int end, bool isRaw, PDFGraphicsKernelMemory& memory) const;
     unsigned int getPackedSample(const unsigned char* data, qint64 index) const;
 
-    /// Row of the weights of the samples: the color key, or the mask in the resolution of this plane
-    void getWeightRow(float* target, int row, int begin, int count, PDFGraphicsKernelMemory& memory) const;
+    /// The samples of a mask in the samples of a plane with another size
+    static PDFImageAxis createWeightAxis(double maskSize, double size);
+
+    /// Computes the row of the weights of the samples: the color key, or the mask in the resolution of this plane
+    void updateWeights(Columns& columns, int row, PDFGraphicsKernelMemory& memory) const;
 
     /// The values of getRow as fractions of the stored numbers: without /Decode of a mask and without the colors m_ends
-    void getStoredRow(const PDFImageFilter& x, const PDFImageFilter& y, int row, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const;
-
-    void getBitonalRow(const PDFImageFilter& x, const PDFImageFilter& y, int row, float* target) const;
-    void getNearestRow(const PDFImageFilter& x, int sampleRow, float* const* targets, PDFGraphicsKernelMemory& memory) const;
-    void getMeanRow(const PDFImageFilter& x, const PDFImageFilter& y, int row, float* const* targets, PDFGraphicsKernelMemory& memory) const;
-    void getWeightedRow(const PDFImageFilter& x, const PDFImageFilter& y, int row, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const;
+    void getStoredRow(Columns& columns, const PDFImageFilter& y, int row, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const;
+    void getNearestRow(const Columns& columns, int sampleRow, float* const* targets, PDFGraphicsKernelMemory& memory) const;
+    void getMeanRow(Columns& columns, const PDFImageFilter& y, int row, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const;
 
     int m_width = 0;                    ///< Size of the image (not reduced)
     int m_height = 0;
@@ -279,7 +320,7 @@ public:
     bool isInterpolated() const { return m_isInterpolated; }
     bool isMaskInterpolated() const { return m_isMaskInterpolated; }
 
-    /// So many samples in a pixel use a level, for an image of 1 bit and for the others
+    /// So many samples in a pixel use a level: of an image of 1 bit, of the others and of the levels
     static constexpr double BITONAL_LEVEL_REDUCTION = 16.0;
     static constexpr double LEVEL_REDUCTION = 8.0;
 
@@ -312,6 +353,11 @@ private:
     static std::shared_ptr<PDFDecodedImagePlane> createLevelPlane(const PDFDecodedImagePlane& source, int stepX, int stepY, int sampleCount, bool isCount);
     static PDFDecodedImagePlanePointer createLevel(const PDFDecodedImagePlane& source, int stepX, int stepY, const PDFOperationControl* operationControl);
 
+    /// Fills the level with the numbers of the samples 1 in cells of 8 x 8 samples
+    /// \returns false, if it was canceled
+    static bool fillBitCounts(const PDFDecodedImagePlane& source, PDFDecodedImagePlane& level, const PDFOperationControl* operationControl);
+
+    static constexpr int CONTROL_PERIOD = 64;   ///< Rows of a level between two questions for the cancellation
     static constexpr int LEVEL_STEP = 4;
     static constexpr int BITONAL_STEP = 8;
     static constexpr int MAXIMUM_SCALE = 1 << 28;
