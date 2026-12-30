@@ -30,7 +30,7 @@
 
 #include <algorithm>
 #include <bit>
-#include <cmath>
+#include <optional>
 
 namespace pdf
 {
@@ -194,8 +194,7 @@ QRect PDFTileRenderer::getMovedRect(const QRect& rect) const
     {
         return rect;
     }
-    return QRect(QPoint(rect.left() + int(std::floor(m_offset.x())), rect.top() + int(std::floor(m_offset.y()))),
-                 QPoint(rect.right() + int(std::ceil(m_offset.x())), rect.bottom() + int(std::ceil(m_offset.y()))));
+    return QRect(QPoint(rect.left() + qFloor(m_offset.x()), rect.top() + qFloor(m_offset.y())), QPoint(rect.right() + qCeil(m_offset.x()), rect.bottom() + qCeil(m_offset.y())));
 }
 
 float* PDFTileRenderer::takePlane()
@@ -423,16 +422,14 @@ void PDFTileRenderer::addPlanes(GroupPlanes& target, const GroupPlanes& source, 
 
 void PDFTileRenderer::addElements(int group, const QRect& area)
 {
-    if (!m_outer)
+    if (m_outer)
+    {
+        m_drawList.addElements(group, area, m_offset, m_elements);
+    }
+    else
     {
         m_drawList.addTileElements(group, m_tile, m_elements);
-        return;
     }
-
-    // The pixels of the list, which can be seen in the area
-    const QRect rect(QPoint(area.left() - int(std::ceil(m_offset.x())), area.top() - int(std::ceil(m_offset.y()))),
-                     QPoint(area.right() - int(std::floor(m_offset.x())), area.bottom() - int(std::floor(m_offset.y()))));
-    m_drawList.addElements(group, rect, m_elements);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

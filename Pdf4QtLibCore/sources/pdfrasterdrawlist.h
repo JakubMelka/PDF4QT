@@ -376,10 +376,11 @@ public:
     void addTileElements(int group, int tile, std::vector<int>& elements) const;
 
     /// The same for any pixels
-    void addElements(int group, const QRect& rect, std::vector<int>& elements) const;
+    /// \param offset The picture of the list is moved by this vector (PDFTileRenderer::drawNested)
+    void addElements(int group, const QRect& rect, const QPointF& offset, std::vector<int>& elements) const;
 
     /// Can some element of the group change the pixels?
-    bool hasElements(int group, const QRect& rect) const;
+    bool hasElements(int group, const QRect& rect, const QPointF& offset) const;
 
     // Content; the group 0 is the page, or the root of a nested list
 
@@ -429,6 +430,9 @@ public:
 
 private:
     friend class PDFRasterDrawListBuilder;
+
+    /// Pixels of the list that can be seen in the rectangle, when the list is moved by the vector
+    static QRect getListRect(const QRect& rect, const QPointF& offset);
 
     /// An element in more tiles is not sorted into them
     static constexpr int MAXIMUM_BINS = 16;

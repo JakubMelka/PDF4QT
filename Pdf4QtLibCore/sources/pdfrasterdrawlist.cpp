@@ -1756,17 +1756,23 @@ qint64 PDFRasterDrawList::getNestedMemorySize() const
     return m_memorySize + (m_clipPlaneCount + m_maskPlaneCount) * qint64(m_tileSize) * m_tileSize * qint64(sizeof(float));
 }
 
-bool PDFRasterDrawList::hasElements(int groupIndex, const QRect& rect) const
+QRect PDFRasterDrawList::getListRect(const QRect& rect, const QPointF& offset)
 {
-    const PDFRasterDrawGroup& group = m_groups[size_t(groupIndex)];
-    const auto begin = m_elements.cbegin() + group.firstElement;
-    return rect.intersects(group.bounds) && std::any_of(begin, begin + group.elementCount, [&rect](const PDFRasterDrawElement& element) { return element.bounds.intersects(rect); });
+    return QRect(QPoint(rect.left() - qCeil(offset.x()), rect.top() - qCeil(offset.y())), QPoint(rect.right() - qFloor(offset.x()), rect.bottom() - qFloor(offset.y())));
 }
 
-void PDFRasterDrawList::addElements(int groupIndex, const QRect& rect, std::vector<int>& elements) const
+bool PDFRasterDrawList::hasElements(int groupIndex, const QRect& rect, const QPointF& offset) const
 {
     const PDFRasterDrawGroup& group = m_groups[size_t(groupIndex)];
-    const QRect groupRect = rect.intersected(group.bounds);
+    const QRect groupRect = getListRect(rect, offset).intersected(group.bounds);
+    const auto begin = m_elements.cbegin() + group.firstElement;
+    return !groupRect.isEmpty() && std::any_of(begin, begin + group.elementCount, [&groupRect](const PDFRasterDrawElement& element) { return element.bounds.intersects(groupRect); });
+}
+
+void PDFRasterDrawList::addElements(int groupIndex, const QRect& rect, const QPointF& offset, std::vector<int>& elements) const
+{
+    const PDFRasterDrawGroup& group = m_groups[size_t(groupIndex)];
+    const QRect groupRect = getListRect(rect, offset).intersected(group.bounds);
     const auto addElement = [&](int index)
     {
         if (m_elements[size_t(index)].bounds.intersects(groupRect))
