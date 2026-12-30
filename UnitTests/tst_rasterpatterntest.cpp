@@ -158,6 +158,7 @@ private slots:
     void isolatedKnockoutGroup();
     void movedCells_data();
     void movedCells();
+    void areaInCells();
     void cellsOverPage();
     void movedText();
     void offsetOfSources();
@@ -883,6 +884,53 @@ void RasterPatternTest::movedCells()
     QCOMPARE(factory.drawnCount == 1, isPeriod);
     // A source that cannot be moved never gets a vector
     QVERIFY(isMovable || std::all_of(factory.offsets.cbegin(), factory.offsets.cend(), [](const QPointF& offset) { return offset == QPointF(); }));
+}
+
+void RasterPatternTest::areaInCells()
+{
+    // The operator sh has no shape of its own: it fills the box of the cell and nothing else, also when the box ends at a whole pixel, but not at a
+    // multiple of 16, to which the drawn rows are aligned. Alone and in a group.
+    const QSize size(100, 50);
+    for (const bool isGroup : { false, true })
+    {
+        for (const double step : { 20.0, 20.37 })
+        {
+            const Node object = Node::fill(QRectF(0, 0, 18, 18), red());
+            const RasterTestTree tree = createTree(size, createTiling(QRectF(0, 0, 18, 18), step, step, { isGroup ? Node::group(true, true, { object }) : object }));
+            pdf::PDFRasterScene scene = tree.createScene();
+            const auto it = std::find_if(scene.items.begin(), scene.items.end(), [](const pdf::PDFRasterItem& item) { return item.type == pdf::PDFRasterItem::Type::Path && item.fill.type == pdf::PDFRasterPaint::Type::Color; });
+            QVERIFY(it != scene.items.end());
+            setSource(*it);
+            it->type = pdf::PDFRasterItem::Type::Shading;
+            it->path.reset();
+            for (const Settings::Shortcuts shortcuts : { Settings::Shortcuts(Settings::AllShortcuts), Settings::Shortcuts(Settings::NoShortcut) })
+            {
+                RasterPatternTestFactory factory;
+                Settings settings = tree.createSettings();
+                settings.sourceFactory = &factory;
+                settings.shortcuts = shortcuts;
+                const RasterTestTree::Image image = drawScene(scene, settings);
+                QVERIFY(image.errors.isEmpty() && factory.drawnCount > 0);
+                for (int y = 0; y < size.height(); ++y)
+                {
+                    for (int x = 0; x < size.width(); ++x)
+                    {
+                        // The gap is wider than a pixel, so a pixel has a part of one box at most, but not always of the one with its center
+                        double expected = 0.0;
+                        for (const int column : { int(x / step), int((x + 1) / step) })
+                        {
+                            for (const int row : { int(y / step), int((y + 1) / step) })
+                            {
+                                expected = std::max(expected, RasterTestTree::getCoverage(QRectF(0, 0, 18, 18).translated(column * step, row * step), x, y));
+                            }
+                        }
+                        const QString place = QString("Pixel (%1, %2): %3").arg(x).arg(y).arg(getValue(image, size.width(), x, y, 3));
+                        QVERIFY2(std::abs(getValue(image, size.width(), x, y, 3) - expected) < 1e-5, qPrintable(place));
+                    }
+                }
+            }
+        }
+    }
 }
 
 void RasterPatternTest::cellsOverPage()
