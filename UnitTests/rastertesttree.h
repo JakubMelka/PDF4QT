@@ -71,6 +71,7 @@ struct RasterTestTreeNode
     bool isAlphaShape = false;
     bool isFillOverprint = false;
     bool isStrokeOverprint = false;
+    int overprintMode = 0;
     std::optional<QRectF> clip;
 
     /// The soft mask RasterTestTree::getMaskValue
@@ -83,6 +84,7 @@ struct RasterTestTreeNode
     bool isSourceShape = false;
     bool isSourceOpacity = false;       ///< As /SMask of an image
     bool isSourceAlpha = false;         ///< Object alpha, as a tiling pattern
+    bool isSourceInk = false;           ///< The source has the first spot ink, if the tree has one, else the process components
 
     bool isTextKnockout = true;
 
@@ -100,7 +102,7 @@ struct RasterTestTreeNode
     RasterTestTreeNode withMode(RasterBlendMode mode) const;
     RasterTestTreeNode withClip(QRectF rect) const;
     RasterTestTreeNode withSpace(RasterColorSpace::Model model) const;
-    RasterTestTreeNode withOverprint() const;
+    RasterTestTreeNode withOverprint(int mode = 0) const;
     RasterTestTreeNode withMask() const;
     RasterTestTreeNode withSource(bool isShape, bool isOpacity, bool isAlpha = false) const;
 };
@@ -110,6 +112,7 @@ struct RasterTestTree
     QSize size = QSize(16, 6);
     RasterColorSpace::Model pageSpace = RasterColorSpace::Model::RGB;
     bool isPageKnockout = false;
+    std::vector<QByteArray> spotInks;   ///< Inks of the output
     std::vector<RasterTestTreeNode> children;
 
     pdf::PDFRasterScene createScene() const;
@@ -124,7 +127,7 @@ struct RasterTestTree
     /// the trees
     pdf::PDFRasterDrawListSettings createSettings() const;
 
-    /// Result of a drawing: rows, pixels, the components as PDF writes them and the alpha
+    /// Result of a drawing: rows, pixels, the components as PDF writes them, the tints of the spot inks and the alpha
     struct Image
     {
         int channelCount = 0;
@@ -148,6 +151,12 @@ struct RasterTestTree
 
     static pdf::BlendMode getBlendMode(RasterBlendMode blendMode);
     static pdf::PDFColorSpacePointer createSpace(RasterColorSpace::Model model);
+
+    /// The space of a color: also a Separation or a DeviceN space, whose tint transformation always gives the alternate color of this color
+    static pdf::PDFColorSpacePointer createSpace(const RasterSourceColor& color);
+
+    /// The components of the color in its space
+    static pdf::PDFRasterColor createColor(const RasterSourceColor& color);
     static pdf::PDFRasterGeometryPointer createGeometry(const std::vector<QRectF>& rects);
 
     // The source of the colors and the mask at a pixel
@@ -160,11 +169,14 @@ struct RasterTestTree
     static double getSourceAlpha(int x, int y) { return ((x + y) % 3 + 1) / 4.0; }
     static RasterSourceColor getSourceColor(RasterColorSpace::Model model, int x, int y);
 
+    /// The tint of a source with a spot ink
+    static double getSourceTint(int x, int y) { return ((x + 3 * y) % 11) / 10.0; }
+
     /// The area of the pixel inside of the rectangle
     static double getCoverage(const QRectF& rect, int x, int y);
 };
 
-/// Random trees; a seed gives the same tree on every platform
+/// Random trees, also with spot inks and overprint; a seed gives the same tree on every platform
 class RasterTestTreeGenerator
 {
 public:
@@ -185,6 +197,7 @@ private:
     RasterTestTreeNode createNode(QSize size, int depth, int maximumChildren);
 
     std::mt19937_64 m_generator;
+    std::vector<QByteArray> m_spotInks;
 };
 
 }   // namespace pdftest

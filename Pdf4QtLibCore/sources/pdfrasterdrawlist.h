@@ -77,6 +77,11 @@ public:
     /// Components that can be other than 0
     virtual PDFRasterComponents::Mask getComponents() const = 0;
 
+    /// Components that the color space of the source specifies: PDFRasterObjectColorConversion::getComponents. With the overprint the other
+    /// ones keep the backdrop (11.7.4.3, Table 146), without it they are painted by 0. An implicit group, that is a tiling pattern, paints all
+    /// of them: the overprint of the painted object has no effect on it, the objects of its cell have their own one.
+    virtual PDFRasterComponents::Mask getPaintedComponents() const { return ~PDFRasterComponents::Mask(0); }
+
     /// Is there a pixel with the shape under 1?
     virtual bool hasShape() const = 0;
 
@@ -147,7 +152,8 @@ public:
     PDFRasterSourceFactory& operator=(const PDFRasterSourceFactory&) = delete;
 
     /// Creates the source of the colors of an image, a shading or a pattern; nullptr, if it is not implemented. The source of a shading
-    /// is used for all objects painted by it in groups with the same blending spaces, so it must not depend on the item.
+    /// is used for all objects painted by it in groups with the same blending spaces, so it must not depend on the item. The source of a
+    /// stencil mask painted by one color gives only its shape: the color belongs to the draw list, the components of the source are not used.
     virtual std::shared_ptr<const PDFRasterSource> createSource(const Request& request) const = 0;
 
     /// Creates a soft mask of the scene; nullptr, if it is not implemented
@@ -159,8 +165,11 @@ struct PDFRasterDrawPaint
 {
     bool isPainted = false;
     float alpha = 1.0f;         ///< Constant alpha
-    int color = -1;             ///< PDFRasterDrawList::getColor, if there is no source
-    int source = -1;            ///< PDFRasterDrawList::getSource
+    int color = -1;             ///< PDFRasterDrawList::getColor, -1 = the colors are in the source
+    int source = -1;            ///< PDFRasterDrawList::getSource, -1 = none
+
+    /// Components that the overprint keeps: their source color is the color of the backdrop (11.7.4.3)
+    PDFRasterComponents::Mask kept = 0;
 };
 
 /// Shapes of an object that are painted together. A path has one part, a run of glyphs a part for each glyph; a later part
@@ -264,8 +273,7 @@ public:
         FeatureImage    = 0x0001,   ///< Images and stencil masks
         FeatureShading  = 0x0002,
         FeatureTiling   = 0x0004,
-        FeatureSoftMask = 0x0008,
-        FeatureOverprint = 0x0010   ///< Overprint that keeps a component of the backdrop
+        FeatureSoftMask = 0x0008
     };
     Q_DECLARE_FLAGS(Features, Feature)
 
