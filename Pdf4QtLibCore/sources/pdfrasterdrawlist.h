@@ -176,6 +176,14 @@ public:
     /// Adds an error to PDFRasterDrawList::getErrors, equal messages only once
     using ErrorFunction = std::function<void(RenderErrorType type, const QString& message)>;
 
+    /// One of images that are painted together as one object
+    struct Strip
+    {
+        const PDFRasterItem* item = nullptr;
+        QRectF area;                                ///< On the device, exact, cut by the clip
+        double alpha = 1.0;                         ///< Constant opacity of the image inside of the object
+    };
+
     struct PDF4QTLIBCORESHARED_EXPORT Request
     {
         const PDFRasterScene* scene = nullptr;
@@ -191,9 +199,8 @@ public:
         /// colors, shape and alpha.
         std::shared_ptr<const PDFRasterSource> paintSource;
 
-        /// Images joined by their common sides, which are painted together as one object (PDFRasterImageStrips). \p item is the first of
-        /// them. Empty for a single image.
-        std::vector<const PDFRasterItem*> strips;
+        /// Images painted together as one object (PDFRasterImageStrips), \p item is the first of them. Empty for a single image.
+        std::vector<Strip> strips;
 
         PDFRasterNesting nesting;                   ///< For the lists of cells
         const PDFRasterDrawListSettings* settings = nullptr;    ///< Of the draw list: the matrix, the size, the color management, ...

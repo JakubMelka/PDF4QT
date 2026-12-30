@@ -134,54 +134,41 @@ private:
     PDFDecodedImagePlanePointer m_plane;
 };
 
-/// Images joined by their common sides, for example the strips of a scan. Strips thinner than a pixel cannot be painted one by one: more of them
-/// are in one pixel, and with an alpha under 1 their coverages do not add up, so stripes would be visible. All of them are painted as one
-/// object, a pixel has the mean of what the strips have in it. So nothing is lost and nothing is painted twice.
-///
-/// Only the images that would make the same picture as one image are joined: with the same parameters of the compositing, without masks of their
-/// own, stencil masks with the same color. Otherwise each of them is painted alone with its exact area.
+/// Images beside each other, for example the strips of a scan, painted one after another. Areas thinner than a pixel cannot be painted one by one:
+/// more of them are in one pixel, and their coverages do not add up in the compositing, so stripes would be visible. They are painted as one object
+/// with one source, in which a pixel is the sum of the parts of the images in it: the shape by their areas, the opacity by the shape, the color by
+/// both. The images can have any masks, opacities, clips, sizes and gaps between them, only their areas must not overlap.
 class PDF4QTLIBCORESHARED_EXPORT PDFRasterImageStrips
 {
 public:
-    explicit PDFRasterImageStrips(const PDFRasterScene& scene, const PDFRasterDrawListSettings& settings) : m_scene(scene), m_settings(settings) { }
+    PDFRasterImageStrips() = default;
 
-    /// Adds the next painted image
-    /// \returns false, if it is not joined to the previous one; then it is not added
-    bool add(const PDFRasterItem& item);
+    /// Adds the area of the next image. An empty one is ignored.
+    /// \returns false, if it is not beside the previous ones: it overlaps one of them, or it is a pixel or more away; then it is not added
+    bool add(const QRectF& area);
 
-    /// Is there a strip that has no middle of a pixel?
-    bool hasThinStrip() const { return m_isThinRow || m_isThinColumn; }
+    /// Is there an area without the middle of a pixel in some direction?
+    bool hasThinArea() const { return m_hasThinArea; }
 
-    /// Are the strips one above another? Else they are side by side.
-    bool isRow() const { return m_axis == Axis::Row; }
-
-    /// The area of all of them on the device. Its sides are rounded as those of an image (PDFRasterImageFactory::createShape), but a strip at the
-    /// side does not disappear by it, for example a line under a photograph: then the side is exact.
-    QRectF getBox() const;
+    /// Can the images be one object? Only the masks, the alpha and the intent can be different, the clip is not compared.
+    static bool isEqual(const PDFRasterItem& first, const PDFRasterItem& second, const PDFRasterScene& scene, const PDFRasterDrawListSettings& settings);
 
 private:
-    enum class Axis
+    /// The images by bands, which are one above another (or side by side). In a band they are side by side (or one above another). So an image has
+    /// to be compared only with the whole band and with the whole area of the previous ones.
+    struct Bands
     {
-        Unknown,    ///< Only one image
-        Row,
-        Column
+        bool isPossible = true;
+        QRectF previous;    ///< Area of the finished bands
+        QRectF band;
     };
 
-    bool isEqual(const PDFRasterItem& item) const;
+    static bool add(Bands& bands, const QRectF& area, bool isRow);
 
-    /// Sets the direction, if the box is joined to the last one in it
-    bool join(const QRectF& box, Axis axis);
-
-    const PDFRasterScene& m_scene;
-    const PDFRasterDrawListSettings& m_settings;
-    const PDFRasterItem* m_first = nullptr;
-    QRectF m_box;
-    QRectF m_firstBox;
-    QRectF m_last;
-    Axis m_axis = Axis::Unknown;
-    bool m_isReversed = false;      ///< The next one is above or to the left
-    bool m_isThinRow = false;
-    bool m_isThinColumn = false;
+    Bands m_rows;
+    Bands m_columns;
+    bool m_isEmpty = true;
+    bool m_hasThinArea = false;
 };
 
 /// Images and stencil masks of the tile renderer (roadmap/transparency-renderer-speed.md, 5.7, Images)
@@ -199,12 +186,15 @@ public:
     /// (10.7.4), so the strips of a scan have no pale line between them, and no pixel belongs to two of them. The sides of a clip, which is a
     /// rectangle, are rounded in the same way, because the strips are often clipped by their own outlines. PDFPainterClip::drawImage does the
     /// same in the normal view. An image thinner than a pixel with no middle of a pixel inside does not disappear, it has its exact area;
-    /// strips of a larger image are painted together (PDFRasterImageStrips). It is decided from the matrix, so it does not depend on the tiles.
+    /// images beside each other are painted together then (PDFRasterImageStrips). It is decided from the matrix, so it does not depend on the tiles.
     /// \param toDevice From the unit square to the device
     /// \param page The whole picture
     /// \param clips Clips
     /// \param clip Clip of the image; 0, if it is a part of the shape already
     static PDFRasterShape createShape(const QTransform& toDevice, const QRect& page, const PDFRasterClips& clips, int& clip);
+
+    /// The area of an image parallel to the axes, else nothing
+    static std::optional<QRectF> getParallelBox(const QTransform& toDevice);
 
     /// The area of an image without the rounding
     static PDFRasterShape createExactShape(const QTransform& toDevice, const QRect& page);
