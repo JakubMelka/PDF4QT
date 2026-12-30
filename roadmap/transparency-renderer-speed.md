@@ -793,6 +793,12 @@ Found when the whole Ghent suite was drawn (2026-12-30). The renderer draws the 
 - **Default CMYK profile** of a document without an output intent: it is the first one installed in the system today (`pdfcms.cpp`), so the colors depend on the computer, and an old profile can draw RGB images with the intent Saturation nearly black. It is replaced by the [built-in profile](#step-11-the-built-in-cmyk-profile).
 - **Layers**: the default view is right; a choice of the configurations (`/Configs`) belongs to the application.
 
+Left by the colors of the third wave:
+
+- **A color space of the resources that is only a name** (`/CS0 cs` with `/CS0` = `/DeviceCMYK`) is not recognized as replaced by `/DefaultCMYK`, so the overprint mode 1 does not keep its zero components (8.6.5.7).
+- **Paper under a white object**: the picture of the inks multiplies the paper through the inks, so a white object shows the paper; the image sink composes with the paper by 11.4.7. Both ways are needed or one of them is chosen together with the simulation of the paper.
+- **Highlight of the overprint**: the difference of two lists that differ only in `isOverprintUsed`.
+
 ### Step 11: Memory of the images in the normal view
 
 Decided by the owner on 2026-12-30. A compiled page holds each image converted to RGB in its full size, 4 bytes for a pixel. It is the largest part of the cache of compiled pages, and for some documents its limit of 512 MB is not enough.
