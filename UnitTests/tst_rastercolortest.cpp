@@ -66,6 +66,7 @@ private slots:
     void overprintOfGroupIsIgnored();
     void overprintOfTilingPattern();
     void overprintOfFillAndStroke();
+    void overprintOfOverlappingGlyphs();
     void overprintSwitchedOff();
     void sourceWithPaintedComponents();
     void stencilWithConstantColor();
@@ -82,6 +83,13 @@ private slots:
     void zeroComponents();
     void effectiveSpaces();
     void deviceSpaceOfGroup();
+    void defaultSpaceIsSpaceOfGroup_data();
+    void defaultSpaceIsSpaceOfGroup();
+    void equalProfiles();
+    void nearestValidColors_data();
+    void nearestValidColors();
+    void nearestValidColorsOfPage();
+    void inkInGroupOfOtherSpace();
     void blackPointCompensation_data();
     void blackPointCompensation();
     void kindsOfSpaces();
@@ -458,6 +466,35 @@ void RasterColorTest::overprintOfFillAndStroke()
     QCOMPARE(compare(strokeOnly, 75, 100, { 0.4, 0.4, 0.6, 0.8, 0.6, 1 }), QString());
 }
 
+void RasterColorTest::overprintOfOverlappingGlyphs()
+{
+    // Two glyphs filled by cyan and stroked by Orange, without the text knockout. The second fill is over the stroke of the first glyph: it keeps
+    // its Orange. Without the overprint of the fill it is erased.
+    const RasterSourceColor cyan = RasterSourceColor::cmyk(0.4, 0, 0, 0);
+    const RasterSourceColor orange = RasterSourceColor::separation("Orange", 0.5, RasterColorSpace::gray(), { 0.0 });
+    for (int overprint = 0; overprint < 4; ++overprint)
+    {
+        RasterTestTree tree;
+        tree.size = QSize(24, 12);
+        tree.pageSpace = Model::CMYK;
+        tree.spotInks = { "Orange" };
+        Node text = Node::text({ QRectF(2, 2, 8, 8), QRectF(6, 2, 12, 8) }, cyan, false).withOverprint(1);
+        text.type = Node::Type::TextFillStroke;
+        text.strokeColor = orange;
+        text.isFillOverprint = overprint & 1;
+        text.isStrokeOverprint = overprint & 2;
+        tree.children = { Node::fill(QRectF(0, 0, 24, 12), RasterSourceColor::cmyk(0.1, 0.2, 0.3, 0.4)), text };
+        const Settings settings = tree.createSettings();
+        QCOMPARE(tree.check(settings, 1.0e-6), QString());
+
+        // The right side of the first glyph (x = 10) is in the fill of the second one
+        const RasterTestTree::Image image = tree.draw(settings);
+        const float* pixel = image.values.data() + (6 * 24 + 10) * image.channelCount;
+        QVERIFY(std::abs(pixel[0] - 0.4f) < 1.0e-6f);
+        QVERIFY(std::abs(pixel[4] - (overprint & 1 ? 0.5f : 0.0f)) < 1.0e-6f);
+    }
+}
+
 void RasterColorTest::overprintSwitchedOff()
 {
     // As if OP and op were false everywhere, also in the choice of the group of B
@@ -743,7 +780,8 @@ void RasterColorTest::tints()
 
 void RasterColorTest::convertedRows()
 {
-    // The rows have the same bits as the single colors; only the painted planes are written, also with values out of the range and not numbers
+    // The rows have the same bits as the single colors; only the painted planes are written, also with values out of the range (their colors are
+    // in nearestValidColors) and not numbers, whose result is only limited
     std::mt19937 generator(7);
     const float infinity = std::numeric_limits<float>::infinity();
     const std::vector<RasterColorTestColors::Color> colors = RasterColorTestColors::getColors();
@@ -765,7 +803,7 @@ void RasterColorTest::convertedRows()
             }
             const std::array<float, 3> wrong = { infinity, -infinity, std::numeric_limits<float>::quiet_NaN() };
             const bool isIndexed = index == 7;
-            for (size_t i = 0; i < wrong.size() && !isIndexed && index != 1 && index != 2; ++i)
+            for (size_t i = 0; i < wrong.size() && !isIndexed; ++i)
             {
                 source[i * size_t(sourceCount)] = wrong[i];
             }
@@ -1107,6 +1145,192 @@ void RasterColorTest::deviceSpaceOfGroup()
         QCOMPARE(compare(image, 100, 100, color), QString());
     }
     QVERIFY(!compare(drawGroup("/DeviceRGB", true), 100, 100, color).isEmpty());
+}
+
+void RasterColorTest::defaultSpaceIsSpaceOfGroup_data()
+{
+    QTest::addColumn<QByteArray>("defaultName");
+    QTest::addColumn<QByteArray>("deviceSpace");
+    QTest::addColumn<QByteArray>("color");
+    QTest::addColumn<Values>("expected");
+    QTest::newRow("CMYK") << QByteArray("DefaultCMYK") << QByteArray("/DeviceCMYK") << QByteArray("0 0 0 1 k") << Values{ 0, 0, 0, 1, 1 };
+    QTest::newRow("CMYK, four inks") << QByteArray("DefaultCMYK") << QByteArray("/DeviceCMYK") << QByteArray("0.1 0.2 0.3 0.4 k") << Values{ 0.1, 0.2, 0.3, 0.4, 1 };
+    QTest::newRow("RGB") << QByteArray("DefaultRGB") << QByteArray("/DeviceRGB") << QByteArray("0.9 0.5 0.2 rg") << Values{ 0.9, 0.5, 0.2, 1 };
+    QTest::newRow("gray") << QByteArray("DefaultGray") << QByteArray("/DeviceGray") << QByteArray("0.3 g") << Values{ 0.3, 1 };
+}
+
+void RasterColorTest::defaultSpaceIsSpaceOfGroup()
+{
+    // 8.6.5.6, 11.7.2: a device color is passed unchanged to the default color space. When it is the profile of the group, nothing is converted;
+    // a way through CIE XYZ would make 300 % of a black. So it is in a nested group in the device space, too. Another profile converts.
+    QFETCH(QByteArray, defaultName);
+    QFETCH(QByteArray, deviceSpace);
+    QFETCH(QByteArray, color);
+    QFETCH(Values, expected);
+
+    const int componentCount = int(expected.size()) - 1;
+    const auto createProfile = [componentCount](bool isOther)
+    {
+        return componentCount == 4 ? RasterTestProfiles::createCmyk(false, isOther) : componentCount == 3 ? RasterTestProfiles::createRgb(isOther ? 2.0 : 1.0) : RasterTestProfiles::createGray(isOther ? 2.0 : 1.0);
+    };
+    for (const bool isOther : { false, true })
+    {
+        for (const bool isNested : { false, true })
+        {
+            RasterTestPage page;
+            page.setGroup("/CS " + page.createIccBased(createProfile(false), componentCount));
+            page.setResource("ColorSpace", defaultName, page.createIccBased(createProfile(isOther), componentCount));
+            const QByteArray content = color + " 50 50 100 100 re f";
+            page.add(isNested ? QByteArray(page.addGroup(content, true, false, deviceSpace) + " Do") : content);
+            RasterTestDrawOptions options;
+            options.colorManagement = RasterTestDrawOptions::ColorManagement::LittleCms;
+            const QString failure = compare(draw(page, options), 100, 100, expected);
+            // Black is black in all of them
+            QVERIFY2(failure.isEmpty() || isOther, qPrintable(QString("Nested %1: %2").arg(isNested).arg(failure)));
+            QVERIFY(!isOther || !failure.isEmpty() || color == "0 0 0 1 k");
+        }
+    }
+}
+
+void RasterColorTest::equalProfiles()
+{
+    // Two spaces with the same profile and range are equal, also when the device space behind them is another object (remapped or not)
+    RasterTestPage page;
+    const QByteArray rgb = RasterTestProfiles::createRgb(1.0);
+    const QByteArray stream = page.addStream("/N 3", rgb);
+    const std::vector<QByteArray> texts = { "[/ICCBased " + stream + "]",
+                                            "[/ICCBased " + page.addStream("/N 3 /Alternate [/ICCBased " + stream + "]", rgb) + "]",
+                                            "[/ICCBased " + page.addStream("/N 3 /Range [0 1 0 1 0 0.5]", rgb) + "]",
+                                            "[/ICCBased " + page.addStream("/N 3", RasterTestProfiles::createRgb(2.0)) + "]",
+                                            "[/ICCBased " + page.addStream("/N 4", rgb) + "]",
+                                            "[/ICCBased " + page.addStream("/N 3 /Alternate /DeviceRGB", QByteArray()) + "]",
+                                            "[/ICCBased " + page.addStream("/N 3 /Alternate [/ICCBased " + stream + "]", QByteArray()) + "]" };
+    const pdf::PDFDocument document = page.build();
+    std::vector<pdf::PDFColorSpacePointer> spaces;
+    for (const QByteArray& text : texts)
+    {
+        spaces.push_back(parseSpace(text, document));
+    }
+    for (size_t i = 0; i < spaces.size(); ++i)
+    {
+        for (size_t j = 0; j < spaces.size(); ++j)
+        {
+            // The last two have no profile, so their colors are those of the alternate spaces
+            const bool isEqual = i == j || (i <= 1 && j <= 1);
+            QVERIFY2(spaces[i]->equals(spaces[j].data()) == isEqual, qPrintable(QString("%1 and %2").arg(i).arg(j)));
+        }
+    }
+}
+
+void RasterColorTest::nearestValidColors_data()
+{
+    QTest::addColumn<QByteArray>("space");
+    QTest::addColumn<QList<float>>("color");
+    QTest::addColumn<QList<float>>("nearest");
+    QTest::newRow("RGB over 1") << QByteArray("/DeviceRGB") << QList<float>{ 1.5f, 0.5f, 0.25f } << QList<float>{ 1.0f, 0.5f, 0.25f };
+    QTest::newRow("RGB under 0 and over 1") << QByteArray("/DeviceRGB") << QList<float>{ -0.5f, 0.5f, 3.0f } << QList<float>{ 0.0f, 0.5f, 1.0f };
+    QTest::newRow("CMYK") << QByteArray("/DeviceCMYK") << QList<float>{ -1.0f, 0.3f, 2.0f, 0.1f } << QList<float>{ 0.0f, 0.3f, 1.0f, 0.1f };
+    QTest::newRow("gray over 1") << QByteArray("/DeviceGray") << QList<float>{ 1.25f } << QList<float>{ 1.0f };
+    QTest::newRow("gray under 0") << QByteArray("/DeviceGray") << QList<float>{ -0.25f } << QList<float>{ 0.0f };
+    QTest::newRow("Lab") << QByteArray("[/Lab << /WhitePoint [0.9505 1 1.089] /Range [-20 30 -40 50] >>]") << QList<float>{ 60.0f, 90.0f, -90.0f } << QList<float>{ 60.0f, 30.0f, -40.0f };
+    QTest::newRow("Lab, lightness") << QByteArray("[/Lab << /WhitePoint [0.9505 1 1.089] /Range [-20 30 -40 50] >>]") << QList<float>{ 120.0f, -90.0f, 90.0f } << QList<float>{ 100.0f, -20.0f, 50.0f };
+    QTest::newRow("ICC") << QByteArray("ICC") << QList<float>{ 1.5f, -0.5f, 0.9f } << QList<float>{ 1.0f, 0.25f, 0.5f };
+    QTest::newRow("Indexed over Lab") << QByteArray("[/Indexed [/Lab << /WhitePoint [0.9505 1 1.089] /Range [-20 30 -40 50] >>] 1 <80FF00400000>]") << QList<float>{ 7.0f } << QList<float>{ 1.0f };
+    QTest::newRow("not a number") << QByteArray("/DeviceRGB") << QList<float>{ std::numeric_limits<float>::quiet_NaN(), 0.5f, std::numeric_limits<float>::infinity() } << QList<float>{ 0.0f, 0.5f, 0.0f };
+}
+
+void RasterColorTest::nearestValidColors()
+{
+    // 8.6.5.6 and the ranges of the spaces: a color out of the range has the same bits as the nearest valid one, in every group, also through
+    // profiles, which would extrapolate; one color (a path) and rows of them (images, shadings) alike
+    QFETCH(QByteArray, space);
+    QFETCH(QList<float>, color);
+    QFETCH(QList<float>, nearest);
+
+    RasterTestPage page;
+    const QByteArray icc = "[/ICCBased " + page.addStream("/N 3 /Range [0 1 0.25 1 0 0.5]", RasterTestProfiles::createRgb(1.0)) + "]";
+    const pdf::PDFDocument document = page.build();
+    const pdf::PDFColorSpacePointer source = parseSpace(space == "ICC" ? icc : space, document);
+    const std::vector<pdf::PDFColorSpacePointer> targets = { RasterTestTree::createSpace(Model::Gray), RasterTestTree::createSpace(Model::RGB), RasterTestTree::createSpace(Model::CMYK), parseSpace(icc, document) };
+    for (const pdf::PDFCMSPointer& cms : { createLittleCms(), pdf::PDFCMSPointer(new pdf::PDFCMSGeneric()) })
+    {
+        for (const pdf::PDFColorSpacePointer& target : targets)
+        {
+            const auto group = std::make_shared<pdf::PDFRasterGroupColors>();
+            group->spaces = { target };
+            group->cms = cms;
+            const Conversion conversion(source, group, getMode());
+            const Conversion::Tints expected = conversion.getTints(nearest.constData());
+            QCOMPARE(conversion.getTints(color.constData()), expected);
+
+            const bool isFinite = std::all_of(color.cbegin(), color.cend(), [](float value) { return std::isfinite(value); });
+            pdf::PDFGraphicsKernelMemory memory;
+            memory.allocate(8 * 64 * sizeof(float) + quint64(conversion.getMemorySize(16)));
+            float* colors = memory.takeFloats(16 * quint64(color.size()));
+            for (int i = 0; i < 16 * color.size(); ++i)
+            {
+                const qsizetype component = i % color.size();
+                colors[i] = i < color.size() ? color[component] : nearest[component];
+            }
+            std::array<float*, pdf::PDFRasterComponents::MAXIMUM> planes = { };
+            for (int i = 0; i < 4; ++i)
+            {
+                planes[size_t(i)] = memory.takeFloats(16);
+            }
+            conversion.convert(colors, planes.data(), 16, memory);
+            for (size_t i = 0; i < target->getColorComponentCount(); ++i)
+            {
+                QCOMPARE(planes[i][15], expected[i]);
+                QVERIFY(!isFinite || planes[i][0] == expected[i]);
+            }
+        }
+    }
+}
+
+void RasterColorTest::nearestValidColorsOfPage()
+{
+    // The same through the page: the color 1.5 0.5 0.25 is 1 0.5 0.25
+    const auto drawPage = [](const QByteArray& content)
+    {
+        RasterTestPage page;
+        page.setGroup("/CS /DeviceCMYK");
+        page.add(content + " rg 0 0 200 200 re f");
+        RasterTestDrawOptions options;
+        options.colorManagement = RasterTestDrawOptions::ColorManagement::LittleCms;
+        return draw(page, options);
+    };
+    const RasterTestImage valid = drawPage("1 0.5 0.25");
+    Values expected;
+    for (qsizetype i = 0; i < valid.channels.size(); ++i)
+    {
+        expected.push_back(double(valid.getValue(100, 100, i)));
+    }
+    QCOMPARE(expected.size(), size_t(5));
+    QCOMPARE(compare(drawPage("1.5 0.5 0.25"), 100, 100, expected, 0.0), QString());
+    QVERIFY(!compare(drawPage("0.8 0.5 0.25"), 100, 100, expected).isEmpty());
+}
+
+void RasterColorTest::inkInGroupOfOtherSpace()
+{
+    // Orange is only in an isolated group with another space than its parent; the page has to have its plane
+    const RasterSourceColor orange = RasterSourceColor::separation("Orange", 0.6, RasterColorSpace::gray(), { 0.0 });
+    for (const Model pageSpace : { Model::Gray, Model::RGB, Model::CMYK })
+    {
+        for (const Model groupSpace : { Model::Gray, Model::RGB, Model::CMYK })
+        {
+            RasterTestTree tree;
+            tree.pageSpace = pageSpace;
+            tree.spotInks = { "Orange" };
+            const Node object = Node::fill(QRectF(0, 0, 16, 6), orange);
+            tree.children = { Node::group(true, false, { object, object.withAlpha(0.5) }).withSpace(groupSpace).withAlpha(0.5) };
+            const Settings settings = tree.createSettings();
+            const Mask ink = pdf::PDFRasterComponents::getMask(SPOT);
+            QVERIFY(pdf::PDFRasterDrawList(tree.createScene(), settings).getGroup(0).components & ink);
+            const RasterTestTree::Image image = tree.draw(settings);
+            QVERIFY(std::abs(image.values[size_t(image.channelCount - 2)] - 0.6f) < 1.0e-6f);
+            QCOMPARE(tree.compare(image, 1.0e-6), QString());
+        }
+    }
 }
 
 /// A profile of an RGB space, whose black is a dark gray of the lightness 20

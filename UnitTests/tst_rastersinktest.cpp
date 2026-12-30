@@ -61,6 +61,8 @@ private slots:
     void memoryOfSinks();
     void values();
     void shapeOfPage();
+    void shapeOfVisibleBox();
+    void intentOfPage();
     void pictureOfProcessInks();
     void pictureOfSpotInks();
     void pictureOfManyInks();
@@ -417,6 +419,60 @@ void RasterSinkTest::shapeOfPage()
     QVERIFY(std::abs(sink->getValue(InkSink::SHAPE, QPoint(5, 1)) - 0.25) < 1.0e-5);
     QCOMPARE(sink->getValue(InkSink::SHAPE, QPoint(9, 1)), 0.0);
     QVERIFY(std::abs(sink->getValue(InkSink::ALPHA, QPoint(1, 1)) - 0.25) < 1.0e-5);
+}
+
+void RasterSinkTest::shapeOfVisibleBox()
+{
+    // Nothing is painted beside the visible box of the page, which is not at a multiple of 16 pixels: all planes are 0 there
+    RasterTestTree tree = createTree(QSize(100, 60), { Node::fill(QRectF(0, 0, 100, 60), RasterSourceColor::cmyk(0.1, 0.2, 0.3, 0.4)), Node::fill(QRectF(0, 0, 100, 60), spot("Orange", 0.5)).withOverprint(1).withAlpha(0.5) });
+    Settings settings = tree.createSettings();
+    settings.isPageShapeUsed = true;
+    pdf::PDFRasterScene scene = tree.createScene();
+    scene.pageBox = QRectF(21, 13, 50, 30);
+    const pdf::PDFRasterDrawList drawList(scene, settings);
+    InkSink sink(drawList, RasterTestTree::createSpace(Model::CMYK));
+    pdf::PDFTileRenderer(drawList, sink).draw(QRect(0, 0, 100, 60));
+    for (int y = 0; y < 60; ++y)
+    {
+        for (int x = 0; x < 100; ++x)
+        {
+            const bool isVisible = QRect(21, 13, 50, 30).contains(x, y);
+            for (const int plane : { 0, 1, 2, 3, SPOT, InkSink::ALPHA, InkSink::SHAPE })
+            {
+                QVERIFY2((sink.getValue(plane, QPoint(x, y)) > 0.0) == isVisible, qPrintable(QString("Plane %1 at %2 %3").arg(plane).arg(x).arg(y)));
+            }
+        }
+    }
+}
+
+void RasterSinkTest::intentOfPage()
+{
+    // The page group is converted by the intent of the page. White of the profile is red, green or blue by the intent (createIntentRgb).
+    RasterTestPage page;
+    const QByteArray space = page.createIccBased(RasterTestProfiles::createIntentRgb(), 3);
+    const pdf::PDFDocument document = page.build();
+    pdf::PDFParser parser(space, nullptr, pdf::PDFParser::None);
+    const pdf::PDFColorSpacePointer groupSpace = pdf::PDFAbstractColorSpace::createColorSpace(nullptr, &document, nullptr, parser.getObject());
+
+    RasterTestTree tree = createTree(QSize(16, 16), { Node::fill(QRectF(0, 0, 16, 16), RasterSourceColor::rgb(1, 1, 1)) });
+    pdf::PDFRasterScene scene = tree.createScene();
+    scene.groups[0].colorSpace = groupSpace;
+    Settings settings = tree.createSettings();
+    settings.cms = RasterTestDrawer::createColorManagement(pdf::PDFDocument(), RasterTestDrawOptions::ColorManagement::LittleCms);
+    const std::array<pdf::RenderingIntent, 3> intents = { pdf::RenderingIntent::Perceptual, pdf::RenderingIntent::RelativeColorimetric, pdf::RenderingIntent::Saturation };
+    for (size_t i = 0; i < intents.size(); ++i)
+    {
+        settings.pageIntent = intents[i];
+        const pdf::PDFRasterDrawList drawList(scene, settings);
+        InkSink sink(drawList, RasterTestTree::createSpace(Model::RGB));
+        pdf::PDFTileRenderer(drawList, sink).draw(QRect(0, 0, 16, 16));
+        for (int component = 0; component < 3; ++component)
+        {
+            // The amounts are the complements of the color
+            const double amount = component == int(i) ? 0.0 : 1.0;
+            QVERIFY2(std::abs(sink.getValue(component, QPoint(3, 3)) - amount) < 0.03, qPrintable(QString("Intent %1, component %2: %3").arg(i).arg(component).arg(sink.getValue(component, QPoint(3, 3)))));
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
