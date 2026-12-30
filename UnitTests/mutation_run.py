@@ -101,7 +101,7 @@ TESTS = {
     'pdfrastersources': 'UnitTestsRasterImage,UnitTestsRasterShading,UnitTestsRasterPattern,UnitTestsRasterSoftMask',
     'pdfdecodedimage': 'UnitTestsDecodedImage,UnitTestsRasterImage',
     'pdfrasterimage': 'UnitTestsRasterImage,UnitTestsDecodedImage,UnitTestsRasterScene',
-    'pdfimage': 'UnitTestsDecodedImage,UnitTestsRasterImage,UnitTestsColorsAndShadings,UnitTestsDocumentColorSpaces,UnitTestsPageDrawing',
+    'pdfimage': 'UnitTestsImageOptimizer,UnitTestsDecodedImage,UnitTestsRasterImage,UnitTestsColorsAndShadings,UnitTestsDocumentColorSpaces,UnitTestsPageDrawing',
     'pdfrastersoftmask': 'UnitTestsRasterSoftMask,UnitTestsRasterPattern,UnitTestsRasterScene',
     'pdfrasterpattern': 'UnitTestsRasterPattern,UnitTestsRasterSoftMask,UnitTestsRasterScene',
     'pdfrastershading': 'UnitTestsRasterShading,UnitTestsShadingGradient,UnitTestsRasterScene',

@@ -195,6 +195,8 @@ private slots:
     void jpeg2000Masks_data();
     void jpeg2000Masks();
     void jpeg2000ColorSpaces();
+    void jpeg2000WrongData_data();
+    void jpeg2000WrongData();
 
     // Stencil masks painted by patterns
     void stencilsWithPatterns_data();
@@ -1612,6 +1614,58 @@ void RasterImageTest::jpeg2000ColorSpaces()
     options.isCodestream = true;
     page.add(drawImage(page.addResource("XObject", page.addJpeg2000ImageObject(RasterTestImageData{ 1, 1, 8, "", { 1, 2 }, QByteArray() }, 2, options)), createMatrix(QRectF(0.0, 0.0, 200.0, 200.0), 0, false)));
     QCOMPARE(draw(page).errors.size(), qsizetype(1));
+}
+
+void RasterImageTest::jpeg2000WrongData_data()
+{
+    // Numbers in the marker SIZ: the size of the image at 8 and 12, of a tile at 24 and 28 (4 bytes), a component has 3 bytes from 42
+    using Changes = std::vector<std::pair<int, quint32>>;
+    QTest::addColumn<Changes>("numbers");
+    QTest::addColumn<int>("position");
+    QTest::addColumn<int>("byte");
+    QTest::addColumn<QString>("message");
+    const auto createSize = [](quint32 width, quint32 height) { return Changes{ { 8, width }, { 12, height }, { 24, width }, { 28, height } }; };
+    QTest::newRow("valid") << Changes() << -1 << 0 << QString();
+    QTest::newRow("too many pixels") << createSize(65536, 32769) << -1 << 0 << QString("too large");
+    QTest::newRow("too many samples") << createSize(40000, 40000) << -1 << 0 << QString("too large");
+    QTest::newRow("no width") << createSize(0, 20) << -1 << 0 << QString("JPEG 2000");
+    QTest::newRow("another size of a component") << Changes() << 46 << 2 << QString("Incompatible color components");
+    QTest::newRow("another depth of a component") << Changes() << 45 << 3 << QString("Incompatible color components");
+    QTest::newRow("another sign of a component") << Changes() << 48 << 0x87 << QString("Incompatible color components");
+    QTest::newRow("too many bits") << Changes() << 42 << 60 << QString("JPEG 2000");
+}
+
+void RasterImageTest::jpeg2000WrongData()
+{
+    // The limits are checked by the header, before the samples are allocated
+    using Changes = std::vector<std::pair<int, quint32>>;
+    QFETCH(Changes, numbers);
+    QFETCH(int, position);
+    QFETCH(int, byte);
+    QFETCH(QString, message);
+    RasterTestJpeg2000Options options;
+    options.isCodestream = true;
+    options.changeData = [&](QByteArray& data)
+    {
+        for (const auto& [offset, number] : numbers)
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                data[offset + i] = char((number >> (24 - 8 * i)) & 0xFF);
+            }
+        }
+        if (position >= 0)
+        {
+            data[position] = char(byte);
+        }
+    };
+    RasterTestPage page;
+    page.add(drawImage(page.addResource("XObject", page.addJpeg2000ImageObject(RasterTestImageData::createRandom(20, 20, 8, 3, "/DeviceRGB", 3), 3, options)), createMatrix(QRectF(0.0, 0.0, 200.0, 200.0), 0, false)));
+    const RasterTestImage image = draw(page);
+    QVERIFY(image.isValid());
+    QCOMPARE(image.errors.isEmpty(), message.isEmpty());
+    QVERIFY2(image.errors.join("; ").contains(message), qPrintable(image.errors.join("; ")));
+    QCOMPARE(image.getValue(100, 100, 3), message.isEmpty() ? 1.0f : 0.0f);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

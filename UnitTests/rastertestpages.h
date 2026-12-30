@@ -140,6 +140,7 @@ struct RasterTestJpeg2000Options
     bool hasOpacity = false;    ///< The last component is the opacity
     bool isSigned = false;      ///< The samples begin with -2^(bits - 1)
     bool isCodestream = false;  ///< Without the file format JP2, so the data have no color space
+    std::function<void(QByteArray&)> changeData;    ///< Makes wrong data
 };
 
 /// Samples of an image as fractions of the largest one, by their definition
