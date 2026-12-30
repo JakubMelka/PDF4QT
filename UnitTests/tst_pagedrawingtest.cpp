@@ -1656,7 +1656,7 @@ void PageDrawingTest::suppressedKinds()
 void PageDrawingTest::renderingIntentInUncoloredPattern()
 {
     // ISO 32000-2, 8.6.8: ri is one of the color operators, which are ignored in the cell of an uncolored pattern (8.7.3.3). In a colored one it is
-    // used, and it ends with the cell.
+    // used, and it ends with the cell. Each cell begins with the state of the beginning of the page (8.7.3.1), so with RelativeColorimetric.
     class IntentProcessor : public RecordingProcessor
     {
     public:
@@ -1683,7 +1683,7 @@ void PageDrawingTest::renderingIntentInUncoloredPattern()
     const QList<PDFRenderError> errors = processor.processContents();
     QCOMPARE(int(errors.size()), 1);
     QCOMPARE(errors.front().type, RenderErrorType::Warning);
-    QCOMPARE(processor.intents, std::vector<RenderingIntent>({ RenderingIntent::Perceptual, RenderingIntent::Saturation, RenderingIntent::Perceptual }));
+    QCOMPARE(processor.intents, std::vector<RenderingIntent>({ RenderingIntent::RelativeColorimetric, RenderingIntent::Saturation, RenderingIntent::Perceptual }));
 }
 
 void PageDrawingTest::initialRenderingIntent()
