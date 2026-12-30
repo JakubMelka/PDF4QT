@@ -250,6 +250,7 @@ private:
     qint64 m_stride = 0;                ///< Bytes of a row
     QByteArray m_data;                  ///< Shared with the image, or the samples of a level
 
+    std::vector<unsigned short> m_limited;  ///< For each component and each its sample: the part of /Decode limited to the range, with 16 bits
     std::vector<unsigned char> m_table;     ///< Colors of the samples of an Indexed image, if they are not in m_ends
     std::vector<float> m_ends;              ///< Indexed image of 1 bit: the values for 0 and for 1
     std::vector<unsigned int> m_colorKey;   ///< Minimum and maximum for each sample of a pixel
@@ -266,12 +267,14 @@ using PDFDecodedImagePlanePointer = std::shared_ptr<const PDFDecodedImagePlane>;
 /// share one object, so a change of the zoom decodes nothing; more threads can use it at once.
 ///
 /// What is drawn is reduced from the samples first. Then /Decode is applied (it is linear), the matte color is removed and the color is
-/// converted, only for the drawn pixels. The colors of an Indexed image are those of its base space.
+/// converted, only for the drawn pixels. The colors of an Indexed image are those of its base space. A /Decode out of the range of a
+/// component is limited for each sample (8.9.5.2), before the reduction.
 ///
 /// **Levels.** For a large reduction the mean over a pixel is computed from a reduced image: a sample of a level is the mean of 4 x 4 samples of
 /// the previous level (of 8 x 8 samples of an image of 1 bit), so the cost of a pixel does not depend on the size of the image. A sample of
 /// a level cut by the side of a pixel is divided by its area. For r samples of the level in a pixel, the error is at most 1 / (2 r) of the
-/// difference of the colors for each axis. An image reduced much more in one direction has levels reduced only in this direction.
+/// difference of the colors for each axis. An image reduced much more in one direction has levels reduced only in this direction; there can
+/// be many of them for one image, so only the last ones are kept.
 class PDF4QTLIBCORESHARED_EXPORT PDFDecodedImage
 {
 public:
@@ -304,7 +307,7 @@ public:
     /// Color space of the values of PDFDecodedImagePlane: the base space of an Indexed image, else that of the image
     const PDFColorSpacePointer& getSampleColorSpace() const { return m_sampleColorSpace; }
 
-    /// /Decode of the values: the minimum and the maximum for each component of the space of the samples
+    /// /Decode of the values, limited to the range: the numbers for the smallest and the largest sample of each component of the space of the samples
     const std::vector<float>& getDecode() const { return m_decode; }
 
     /// Matte color, components of the space of the samples; empty, if the colors are not blended with it. Such an image is not weighted by
@@ -320,9 +323,24 @@ public:
     bool isInterpolated() const { return m_isInterpolated; }
     bool isMaskInterpolated() const { return m_isMaskInterpolated; }
 
-    /// So many samples in a pixel use a level: of an image of 1 bit, of the others and of the levels
-    static constexpr double BITONAL_LEVEL_REDUCTION = 16.0;
+    /// So many samples in a pixel use a level: of an image of 1 bit, of the others and of the levels. The samples of 1 bit are quick: a scan of
+    /// A4 with 600 DPI and without a level needs 4 ms for 32 samples in a pixel, less than for 8. With 16 a halftone screen has an error up to
+    /// 24 / 255 (cells of 8 x 8 samples) or 22 / 255 (4 x 4), a visible pattern; from 32 it is at most 8 / 255.
+    static constexpr double BITONAL_LEVEL_REDUCTION = 32.0;
     static constexpr double LEVEL_REDUCTION = 8.0;
+
+    /// Kept levels with different reductions in both directions, for the colors and for the mask
+    static constexpr size_t MAXIMUM_STRETCHED_LEVELS = 2;
+
+    /// What the creation of the missing levels needs
+    struct LevelCost
+    {
+        qint64 work = 0;        ///< Read samples, about a nanosecond for each
+        qint64 memory = 0;      ///< Bytes
+    };
+
+    LevelCost getColorsCost(double reductionX, double reductionY) const { return getCost(m_colorPart, reductionX, reductionY); }
+    LevelCost getMaskCost(double reductionX, double reductionY) const { return getCost(m_maskPart, reductionX, reductionY); }
 
     /// Colors for a picture with these numbers of samples in a pixel (of the whole picture, never of its part). A missing level is created;
     /// other threads that need it wait. Null for a stencil mask and for a canceled operation.
@@ -334,14 +352,24 @@ public:
     /// \param operationControl Operation control
     PDFDecodedImagePlanePointer getMask(double reductionX, double reductionY, const PDFOperationControl* operationControl = nullptr) const;
 
-    /// Size of all the samples with the levels created until now in bytes
+    /// Size of all the samples in bytes, with the levels that are kept and those that are still used
     qint64 getMemorySize() const;
 
 private:
     struct Part
     {
         PDFDecodedImagePlanePointer image;                  ///< Not reduced
-        std::vector<PDFDecodedImagePlanePointer> levels;
+        std::vector<PDFDecodedImagePlanePointer> levels;    ///< The last used one of those with different scales is the last of them
+        std::vector<std::weak_ptr<const PDFDecodedImagePlane>> released;    ///< Not kept, but they can be used by a picture
+    };
+
+    /// Reductions of a level
+    struct Scales
+    {
+        int x = 1;
+        int y = 1;
+
+        bool operator==(const Scales&) const = default;
     };
 
     static std::shared_ptr<PDFDecodedImagePlane> createPlane(const PDFImageData& data);
@@ -349,7 +377,16 @@ private:
     void createColors();
 
     PDFDecodedImagePlanePointer getPlane(Part& part, double reductionX, double reductionY, const PDFOperationControl* operationControl) const;
-    static PDFDecodedImagePlanePointer getLevel(Part& part, int scaleX, int scaleY, const PDFOperationControl* operationControl);
+    LevelCost getCost(const Part& part, double reductionX, double reductionY) const;
+    static Scales getScales(const Part& part, double reductionX, double reductionY);
+
+    /// The level, from which a level is created
+    static Scales getParentScales(const Part& part, const Scales& scales);
+    static bool isLevel(const PDFDecodedImagePlane& plane, const Scales& scales) { return plane.m_scaleX == scales.x && plane.m_scaleY == scales.y; }
+    static PDFDecodedImagePlanePointer getLevel(Part& part, const Scales& scales, const PDFOperationControl* operationControl);
+
+    /// Limits /Decode to the ranges of the components
+    static void limitDecode(PDFDecodedImagePlane& plane, std::vector<PDFReal>& decode, const std::vector<std::pair<PDFReal, PDFReal>>& ranges);
     static std::shared_ptr<PDFDecodedImagePlane> createLevelPlane(const PDFDecodedImagePlane& source, int stepX, int stepY, int sampleCount, bool isCount);
     static PDFDecodedImagePlanePointer createLevel(const PDFDecodedImagePlane& source, int stepX, int stepY, const PDFOperationControl* operationControl);
 

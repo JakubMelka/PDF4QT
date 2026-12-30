@@ -317,11 +317,11 @@ qint64 PDFDecodedImagePlane::getRowMemorySize(qint64 sampleCount, int pixelCount
 {
     using Helper = PDFDecodedImageHelper;
 
-    // The samples as numbers and as the colors of an Indexed image, the sums; the part of the second color, the values after /Decode
+    // The samples as numbers, limited, and as the colors of an Indexed image, the sums; the part of the second color, the values after /Decode
     const qint64 readCount = Helper::getPaddedCount(sampleCount + Helper::FILTER_MARGIN);
     const qint64 stride = getStoredCount();
     const qint64 sampleSize = Helper::getRowSize(readCount * m_sampleCount, sizeof(unsigned short));
-    qint64 size = sampleSize + Helper::getRowSize(readCount * m_componentCount, 1) + Helper::getRowSize(readCount * stride) + 2 * Helper::getRowSize(pixelCount);
+    qint64 size = (m_limited.empty() ? 1 : 2) * sampleSize + Helper::getRowSize(readCount * m_componentCount, 1) + Helper::getRowSize(readCount * stride) + 2 * Helper::getRowSize(pixelCount);
     if (isWeighted())
     {
         // The sum of the weights; the samples for the color key, or a row of the mask
@@ -446,6 +446,17 @@ PDFDecodedImagePlane::SampleRow PDFDecodedImagePlane::getSampleRow(int row, int 
         result.shorts = samples;
     }
 
+    if (!m_limited.empty() && !isRaw)
+    {
+        unsigned short* limited = memory.takeShorts(PDFGraphicsKernelMemory::Mark(readSize));
+        const size_t valueCount = m_limited.size() / size_t(m_sampleCount);
+        for (size_t i = 0; i < size_t(readSize); ++i)
+        {
+            limited[i] = m_limited[i % size_t(m_sampleCount) * valueCount + (result.bytes ? result.bytes[i] : result.shorts[i])];
+        }
+        result.bytes = nullptr;
+        result.shorts = limited;
+    }
     if (!m_table.empty() && !isRaw)
     {
         // The colors of an Indexed image
@@ -756,10 +767,10 @@ std::shared_ptr<PDFDecodedImagePlane> PDFDecodedImage::createMask(const PDFImage
     {
         throw PDFException(PDFTranslationContext::tr("Invalid size of the decode array. Expected %1, actual %2.").arg(2).arg(decode.size()));
     }
+    const std::shared_ptr<PDFDecodedImagePlane> plane = createPlane(data);
+    limitDecode(*plane, decode, { { 0.0, 1.0 } });
     const float value0 = PDFDecodedImageHelper::getFinite(isStencil ? 1.0 - decode[0] : decode[0]);
     const float value1 = PDFDecodedImageHelper::getFinite(isStencil ? 1.0 - decode[1] : decode[1]);
-
-    const std::shared_ptr<PDFDecodedImagePlane> plane = createPlane(data);
     plane->m_isBitonal = data.getBitsPerComponent() == 1;
     plane->m_decodeOffset = value0;
     plane->m_decodeFactor = value1 - value0;
@@ -827,6 +838,15 @@ void PDFDecodedImage::createColors()
             decode.push_back(range.second);
         }
     }
+    else
+    {
+        std::vector<std::pair<PDFReal, PDFReal>> ranges;
+        for (size_t i = 0; i < componentCount; ++i)
+        {
+            ranges.push_back(m_colorSpace->getColorComponentRange(i));
+        }
+        limitDecode(*plane, decode, ranges);
+    }
     std::transform(decode.cbegin(), decode.cend(), std::back_inserter(m_decode), PDFDecodedImageHelper::getFinite);
 
     if (m_maskType == MaskType::ColorKey)
@@ -892,10 +912,15 @@ qint64 PDFDecodedImage::getMemorySize() const
     QMutexLocker lock(&m_mutex);
     for (const Part* part : { &m_colorPart, &m_maskPart })
     {
-        size += part->image ? qint64(part->image->m_table.size()) : 0;
+        size += part->image ? qint64(part->image->m_table.size()) + 2 * qint64(part->image->m_limited.size()) : 0;
         for (const PDFDecodedImagePlanePointer& level : part->levels)
         {
             size += level->getDataSize();
+        }
+        for (const std::weak_ptr<const PDFDecodedImagePlane>& released : part->released)
+        {
+            const PDFDecodedImagePlanePointer level = released.lock();
+            size += level ? level->getDataSize() : 0;
         }
     }
     return size;
@@ -908,6 +933,23 @@ PDFDecodedImagePlanePointer PDFDecodedImage::getPlane(Part& part, double reducti
         return nullptr;
     }
 
+    QMutexLocker lock(&m_mutex);
+    const PDFDecodedImagePlanePointer level = getLevel(part, getScales(part, reductionX, reductionY), operationControl);
+
+    // The oldest of the stretched levels is released, it is created again with the same samples when it is needed. A picture can still use it.
+    const auto isStretched = [](const PDFDecodedImagePlanePointer& plane) { return plane->m_scaleX != plane->m_scaleY; };
+    while (std::count_if(part.levels.cbegin(), part.levels.cend(), isStretched) > std::ptrdiff_t(MAXIMUM_STRETCHED_LEVELS))
+    {
+        const auto it = std::find_if(part.levels.begin(), part.levels.end(), isStretched);
+        part.released.push_back(*it);
+        part.levels.erase(it);
+    }
+    std::erase_if(part.released, [](const std::weak_ptr<const PDFDecodedImagePlane>& plane) { return plane.expired(); });
+    return level;
+}
+
+PDFDecodedImage::Scales PDFDecodedImage::getScales(const Part& part, double reductionX, double reductionY)
+{
     // Both directions have the same level, unless one of them is reduced much more
     const double smaller = std::min(reductionX, reductionY);
     if (std::max(reductionX, reductionY) < 2.0 * smaller)
@@ -916,53 +958,111 @@ PDFDecodedImagePlanePointer PDFDecodedImage::getPlane(Part& part, double reducti
         reductionY = smaller;
     }
 
-    // The first level of an image of 1 bit is reduced in both directions
+    // The cells of 8 x 8 samples of an image of 1 bit are reduced in both directions
     const bool isBitonal = part.image->m_isBitonal;
     const int firstScale = isBitonal && smaller >= BITONAL_LEVEL_REDUCTION ? BITONAL_STEP : 1;
     const auto getScale = [isBitonal, firstScale](double reduction)
     {
         int scale = firstScale;
-        if (isBitonal && reduction < BITONAL_LEVEL_REDUCTION)
-        {
-            return scale;
-        }
-        while (reduction / scale >= LEVEL_REDUCTION && scale < MAXIMUM_SCALE)
+        while (reduction / scale >= (isBitonal && scale == 1 ? BITONAL_LEVEL_REDUCTION : LEVEL_REDUCTION) && scale < MAXIMUM_SCALE)
         {
             scale *= LEVEL_STEP;
         }
         return scale;
     };
-
-    QMutexLocker lock(&m_mutex);
-    return getLevel(part, getScale(reductionX), getScale(reductionY), operationControl);
+    return Scales{ getScale(reductionX), getScale(reductionY) };
 }
 
-PDFDecodedImagePlanePointer PDFDecodedImage::getLevel(Part& part, int scaleX, int scaleY, const PDFOperationControl* operationControl)
+PDFDecodedImage::Scales PDFDecodedImage::getParentScales(const Part& part, const Scales& scales)
 {
-    if (scaleX == 1 && scaleY == 1)
+    // A level is always created from the same one, so it does not depend on what has been drawn before
+    // An image of 1 bit has the levels 8, 32, 128, ... in both directions, or 4, 16, 64, ... in one direction.
+    const bool isCell = part.image->m_isBitonal && std::countr_zero(static_cast<unsigned int>(scales.x)) % 2 != 0;
+    const int firstScale = isCell ? BITONAL_STEP : 1;
+    if (scales == Scales{ firstScale, firstScale })
+    {
+        return Scales();
+    }
+    return Scales{ std::max(scales.x / LEVEL_STEP, firstScale), std::max(scales.y / LEVEL_STEP, firstScale) };
+}
+
+PDFDecodedImage::LevelCost PDFDecodedImage::getCost(const Part& part, double reductionX, double reductionY) const
+{
+    LevelCost cost;
+    if (!part.image)
+    {
+        return cost;
+    }
+
+    const PDFDecodedImagePlane& image = *part.image;
+    const auto getSampleCount = [&image](const Scales& scales) { return ((qint64(image.m_width) + scales.x - 1) / scales.x) * ((qint64(image.m_height) + scales.y - 1) / scales.y); };
+    const int valueCount = image.getStoredCount() + (image.isWeighted() ? 1 : 0);
+    Scales scales = getScales(part, reductionX, reductionY);
+    QMutexLocker lock(&m_mutex);
+    while (!(scales == Scales()) && std::none_of(part.levels.cbegin(), part.levels.cend(), [&scales](const PDFDecodedImagePlanePointer& level) { return isLevel(*level, scales); }))
+    {
+        // The cells of 8 x 8 samples have a byte, 64 samples are counted at once
+        const bool isCell = scales == Scales{ BITONAL_STEP, BITONAL_STEP };
+        const Scales parent = getParentScales(part, scales);
+        cost.memory += getSampleCount(scales) * valueCount * (isCell ? 1 : 2);
+        cost.work += isCell ? getSampleCount(scales) : getSampleCount(parent) * valueCount;
+        scales = parent;
+    }
+    return cost;
+}
+
+PDFDecodedImagePlanePointer PDFDecodedImage::getLevel(Part& part, const Scales& scales, const PDFOperationControl* operationControl)
+{
+    if (scales == Scales())
     {
         return part.image;
     }
-    const auto it = std::find_if(part.levels.cbegin(), part.levels.cend(), [scaleX, scaleY](const PDFDecodedImagePlanePointer& level) { return level->m_scaleX == scaleX && level->m_scaleY == scaleY; });
-    if (it != part.levels.cend())
+    const auto it = std::find_if(part.levels.begin(), part.levels.end(), [&scales](const PDFDecodedImagePlanePointer& level) { return isLevel(*level, scales); });
+    if (it != part.levels.end())
     {
-        return *it;
+        std::rotate(it, it + 1, part.levels.end());
+        return part.levels.back();
     }
 
-    // A level is always created from the same one, so it does not depend on what has been drawn before
-    // An image of 1 bit has the levels 8, 32, 128, ... in both directions, or 4, 16, 64, ... in one direction.
-    const bool isEighth = part.image->m_isBitonal && std::countr_zero(static_cast<unsigned int>(scaleX)) % 2 != 0;
-    const int firstScale = isEighth ? BITONAL_STEP : 1;
-    const bool isFirst = scaleX == firstScale && scaleY == firstScale;
-    const int parentX = isFirst ? 1 : std::max(scaleX / LEVEL_STEP, firstScale);
-    const int parentY = isFirst ? 1 : std::max(scaleY / LEVEL_STEP, firstScale);
-    const PDFDecodedImagePlanePointer parent = getLevel(part, parentX, parentY, operationControl);
-    const PDFDecodedImagePlanePointer level = parent ? createLevel(*parent, scaleX / parentX, scaleY / parentY, operationControl) : nullptr;
+    const Scales parentScales = getParentScales(part, scales);
+    const PDFDecodedImagePlanePointer parent = getLevel(part, parentScales, operationControl);
+    const PDFDecodedImagePlanePointer level = parent ? createLevel(*parent, scales.x / parentScales.x, scales.y / parentScales.y, operationControl) : nullptr;
     if (level)
     {
         part.levels.push_back(level);
     }
     return level;
+}
+
+void PDFDecodedImage::limitDecode(PDFDecodedImagePlane& plane, std::vector<PDFReal>& decode, const std::vector<std::pair<PDFReal, PDFReal>>& ranges)
+{
+    // 8.9.5.2: a number out of the range is changed to the nearest one in the range. The mean of the samples has to be that of the changed ones.
+    std::vector<PDFReal> limited;
+    for (size_t i = 0; i < decode.size(); ++i)
+    {
+        limited.push_back(std::clamp(PDFReal(PDFDecodedImageHelper::getFinite(decode[i])), ranges[i / 2].first, std::max(ranges[i / 2].first, ranges[i / 2].second)));
+    }
+    if (limited == decode)
+    {
+        return;
+    }
+
+    // An image of 1 bit has only the two numbers
+    const size_t valueCount = size_t(1) << std::min(plane.m_bitsPerSample, 16);
+    for (size_t i = 0; i < ranges.size() && valueCount > 2; ++i)
+    {
+        const PDFReal first = PDFDecodedImageHelper::getFinite(decode[2 * i]);
+        const PDFReal length = PDFDecodedImageHelper::getFinite(decode[2 * i + 1]) - first;
+        const PDFReal limitedLength = limited[2 * i + 1] - limited[2 * i];
+        for (size_t j = 0; j < valueCount; ++j)
+        {
+            const PDFReal value = std::clamp(first + PDFReal(j) / PDFReal(valueCount - 1) * length, ranges[i].first, std::max(ranges[i].first, ranges[i].second));
+            const PDFReal part = limitedLength != 0.0 ? (value - limited[2 * i]) / limitedLength : 0.0;
+            plane.m_limited.push_back(static_cast<unsigned short>(std::lround(std::clamp(part, 0.0, 1.0) * 65535.0)));
+        }
+    }
+    plane.m_factor = valueCount > 2 ? 1.0f / 65535.0f : plane.m_factor;
+    decode = std::move(limited);
 }
 
 std::shared_ptr<PDFDecodedImagePlane> PDFDecodedImage::createLevelPlane(const PDFDecodedImagePlane& source, int stepX, int stepY, int sampleCount, bool isCount)

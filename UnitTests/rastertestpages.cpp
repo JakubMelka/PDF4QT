@@ -384,40 +384,51 @@ class RasterTestJpeg2000Helper
 public:
     RasterTestJpeg2000Helper() = delete;
 
-    /// A JP2 file with 8 bits, lossless. The last of four components is marked as the opacity.
-    static QByteArray encode(int size, const std::vector<unsigned int>& components)
+    static QByteArray encode(const RasterTestImageData& data, int componentCount, const RasterTestJpeg2000Options& options)
     {
-        std::vector<opj_image_cmptparm_t> parameters(components.size());
+        const size_t count = size_t(componentCount);
+        const size_t pixelCount = size_t(data.width) * size_t(data.height);
+        if (data.samples.size() != pixelCount * count)
+        {
+            throw std::invalid_argument("wrong number of the samples of an image");
+        }
+        std::vector<opj_image_cmptparm_t> parameters(count);
         for (opj_image_cmptparm_t& parameter : parameters)
         {
             parameter = opj_image_cmptparm_t();
             parameter.dx = 1;
             parameter.dy = 1;
-            parameter.w = OPJ_UINT32(size);
-            parameter.h = OPJ_UINT32(size);
-            parameter.prec = 8;
+            parameter.w = OPJ_UINT32(data.width);
+            parameter.h = OPJ_UINT32(data.height);
+            parameter.prec = OPJ_UINT32(data.bitsPerComponent);
+            parameter.sgnd = options.isSigned ? 1 : 0;
         }
 
-        const std::unique_ptr<opj_image_t, decltype(&opj_image_destroy)> image(opj_image_create(OPJ_UINT32(components.size()), parameters.data(), OPJ_CLRSPC_SRGB), &opj_image_destroy);
-        const std::unique_ptr<opj_codec_t, decltype(&opj_destroy_codec)> codec(opj_create_compress(OPJ_CODEC_JP2), &opj_destroy_codec);
+        const std::unique_ptr<opj_image_t, decltype(&opj_image_destroy)> image(opj_image_create(OPJ_UINT32(count), parameters.data(), count - (options.hasOpacity ? 1 : 0) == 1 ? OPJ_CLRSPC_GRAY : OPJ_CLRSPC_SRGB), &opj_image_destroy);
+        const std::unique_ptr<opj_codec_t, decltype(&opj_destroy_codec)> codec(opj_create_compress(options.isCodestream ? OPJ_CODEC_J2K : OPJ_CODEC_JP2), &opj_destroy_codec);
         const std::unique_ptr<opj_stream_t, decltype(&opj_stream_destroy)> stream(opj_stream_default_create(OPJ_FALSE), &opj_stream_destroy);
         if (!image || !codec || !stream)
         {
             throw std::runtime_error("a JPEG 2000 image cannot be created");
         }
-        image->x1 = OPJ_UINT32(size);
-        image->y1 = OPJ_UINT32(size);
-        for (size_t i = 0; i < components.size(); ++i)
+        image->x1 = OPJ_UINT32(data.width);
+        image->y1 = OPJ_UINT32(data.height);
+        const OPJ_INT32 first = options.isSigned ? -(1 << (data.bitsPerComponent - 1)) : 0;
+        for (size_t i = 0; i < count; ++i)
         {
             opj_image_comp_t& component = image->comps[i];
-            component.alpha = i == 3 ? 1 : 0;
-            std::fill_n(component.data, size_t(size) * size_t(size), OPJ_INT32(components[i]));
+            component.alpha = options.hasOpacity && i + 1 == count ? 1 : 0;
+            for (size_t j = 0; j < pixelCount; ++j)
+            {
+                component.data[j] = OPJ_INT32(data.samples[j * count + i]) + first;
+            }
         }
 
         opj_cparameters_t settings;
         opj_set_default_encoder_parameters(&settings);
         settings.tcp_numlayers = 1;
         settings.cp_disto_alloc = 1;
+        settings.numresolution = 1; // For images of a few pixels
         Output output;
         opj_stream_set_user_data(stream.get(), &output, nullptr);
         opj_stream_set_write_function(stream.get(), &write);
@@ -716,8 +727,24 @@ QByteArray RasterTestPage::addImage(const RasterTestImageData& image)
 
 QByteArray RasterTestPage::addJpeg2000Image(int size, const std::vector<unsigned int>& components, const QByteArray& entries)
 {
-    const QByteArray data = RasterTestJpeg2000Helper::encode(size, components);
-    return addResource("XObject", addStream("/Type /XObject /Subtype /Image /Width " + QByteArray::number(size) + " /Height " + QByteArray::number(size) + " /Filter /JPXDecode " + entries, data));
+    RasterTestImageData image;
+    image.width = size;
+    image.height = size;
+    image.entries = entries;
+    for (int i = 0; i < size * size; ++i)
+    {
+        image.samples.insert(image.samples.end(), components.cbegin(), components.cend());
+    }
+    RasterTestJpeg2000Options options;
+    options.hasOpacity = components.size() == 4;
+    return addResource("XObject", addJpeg2000ImageObject(image, int(components.size()), options));
+}
+
+QByteArray RasterTestPage::addJpeg2000ImageObject(const RasterTestImageData& image, int componentCount, const RasterTestJpeg2000Options& options)
+{
+    const QByteArray space = image.colorSpace.isEmpty() ? QByteArray() : " /ColorSpace " + image.colorSpace;
+    return addStream("/Type /XObject /Subtype /Image /Width " + QByteArray::number(image.width) + " /Height " + QByteArray::number(image.height) + " /Filter /JPXDecode" + space + " " + image.entries,
+                     RasterTestJpeg2000Helper::encode(image, componentCount, options));
 }
 
 QByteArray RasterTestPage::addTilingPattern(const QByteArray& content, QRectF box, double xStep, double yStep, const QTransform& matrix, bool isColored)

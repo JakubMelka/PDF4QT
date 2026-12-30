@@ -62,6 +62,7 @@ private Q_SLOTS:
     void verifierFindsStencilMaskUnderFill();
     void verifierFindsFillOutsideArea();
     void verifierFindsMeshUnderFill();
+    void verifierFindsHiddenImage();
     void verifierFindsText();
     void verifierFindsStructure_data();
     void verifierFindsStructure();
@@ -424,6 +425,35 @@ void DocumentToolRedactTest::verifierFindsMeshUnderFill()
     const QByteArray copy = createPdf({ "/Sh1 sh", fill }, "<< /Shading << /Sh1 10 0 R >> >>", { { 10, shading } }).write();
     const PDFRedactionVerifier::Result result = PDFRedactionVerifier::verify(&source, getCenterArea(), copy, getBlackFill(), nullptr, nullptr);
     QVERIFY(!result.isVerified());
+}
+
+void DocumentToolRedactTest::verifierFindsHiddenImage()
+{
+    // R6-15: an image left under the area in a hidden layer is content, which was not removed. The layers in the catalog are an error of their own.
+    const std::map<int, QByteArray> objects = { { 10, "<< /Type /OCG /Name (Hidden) >>" }, { 11, "<< /OC1 10 0 R >>" },
+                                                 { 12, mergetest::MergeTestPdf::stream("\x80", "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8") } };
+    const QByteArray resources = "<< /Properties 11 0 R /XObject << /Im1 12 0 R >> >>";
+    const QByteArray catalogEntries = "/OCProperties << /OCGs [10 0 R] /D << /OFF [10 0 R] >> >>";
+    const QByteArray image = "/OC /OC1 BDC q 100 0 0 100 50 50 cm /Im1 Do Q EMC";
+    const QByteArray fill = "q 0 0 0 rg 50 50 m 150 50 l 150 150 l 50 150 l h f Q";
+    const PDFDocument source = createPdf({ "0 0 1 rg 0 0 10 10 re f" }, "<< >>").read();
+    const auto getMessages = [&](const QByteArray& content)
+    {
+        const QByteArray copy = createPdf({ content, fill }, resources, objects, QByteArray(), catalogEntries).write();
+        const PDFRedactionVerifier::Result result = PDFRedactionVerifier::verify(&source, getCenterArea(), copy, getBlackFill(), nullptr, nullptr);
+        QStringList messages;
+        for (const PDFRedactionVerifier::Finding& finding : result.errors)
+        {
+            messages << finding.message;
+        }
+        return messages;
+    };
+    QStringList messages = getMessages(image);
+    for (const QString& message : getMessages("/OC /OC1 BDC EMC"))
+    {
+        QVERIFY(messages.removeOne(message));
+    }
+    QCOMPARE(messages, QStringList("Content under 1 areas on page 1 could not be removed."));
 }
 
 void DocumentToolRedactTest::verifierFindsText()
