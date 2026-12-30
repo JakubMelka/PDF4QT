@@ -106,6 +106,13 @@ The result has the same bits for every size and order of the tiles and for every
 - Known limit: the strips of a picture that is not parallel to the axes have smoothed sides, each alone, so a lighter line is at the common sides (alpha 0.75 at least for opaque strips), as between any two shapes with a common edge.
 - `/Mask`, a color key and a stencil are the shape, `/SMask` is the opacity (the shape with `AIS`).
 
+**Shadings.** `PDFRasterShadingFactory` ([pdfrastershading.h](../Pdf4QtLibCore/sources/pdfrastershading.h)) computes the function of the shading for the center of each pixel, there is no table of colors and no interpolation between two colors. Equal colors of a tile are converted once.
+
+- `/BBox` and the painted area of the types 1 to 3 are clips (exact area), so the common edge of two of them is not counted twice.
+- Types 4 to 7 (`PDFRasterShadingMesh`, [pdfrastershadingmesh.h](../Pdf4QtLibCore/sources/pdfrastershadingmesh.h)): the list keeps only the triangles and patches of the document. A patch is divided in the tile by numbers that depend only on the patch, an outer curve by numbers that depend only on the curve, so neighbors have the same points. The side of an edge is computed from its ends in a fixed order: no gap and no overlap, also with an opacity.
+- A pixel has the color of the topmost item in its center (in a fold the largest v, then the largest u). Only pixels touched by an edge without the same number of triangles on both sides are smoothed, by 64 samples.
+- A mesh over the budget of the preparation or over a limit is refused as a whole with an error, a part of it is never missing silently. The read data are shared by all matrices of one mesh (`PDFRasterPreparation::meshes`).
+
 What a caller and a new source of colors have to do:
 
 - Errors are at two places, `PDFRasterDrawList::getErrors` (the preparation) and `PDFTileRenderer::getErrors` (the drawing). Read both, and the errors of the recorder.
