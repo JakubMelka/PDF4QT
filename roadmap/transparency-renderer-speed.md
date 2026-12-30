@@ -786,6 +786,15 @@ Decided by the owner on 2026-12-30. A compiled page holds each image converted t
 - A page larger than the limit is not drawn at all today, only an error is shown (`PDFAsynchronousPageCompiler::onPageCompiled`). The page being shown has to be drawn always, also over the limit; then the other pages leave the cache.
 - **Measure before and after** on real documents, above all scans and photographs: the memory of a page, the number of pages in the cache, the time of the first drawing, of scrolling and of a change of the zoom, with 512 MB and with 1 GB. The repaint in the GUI thread must not become slower; if the conversion is too slow there, it belongs to a worker thread.
 
+### Step 11: The initial rendering intent
+
+Decided by the owner on 2026-12-30. The graphic state begins with Perceptual (`PDFPageContentProcessorState`, a deliberate deviation in `NOTES.txt`), the specification says RelativeColorimetric (8.6.5.8, Table 51). It is corrected to the specification.
+
+- The change concerns also the normal view, above all colors and images with a CMYK profile that has a table for each intent. The black point compensation belongs to it: without it the black of the print can look as a dark gray.
+- **Compare before the change** some real pages in CMYK and in sRGB: Perceptual and RelativeColorimetric, both with and without the black point compensation. The owner sees the pictures before the change is merged. Then decide what the default of the black point compensation (8.6.5.9) in the settings is.
+- Correct everything that relies on the old value: the reset of the state at the beginning of a page, of a pattern cell and of a Type 3 glyph, an unknown name of an intent (RelativeColorimetric too), and the choice "by the document" of the view and of Soft Proofing.
+- Remove the item 8.6.5.8 from `NOTES.txt`, and correct the item 8.6.5.9, because the new renderer respects the parameter of the document.
+
 ### If the release cannot wait
 
 One small change of the old renderer removes most of the waiting on text pages: do not create the group in `performTextBegin` when the blend mode is Normal, the alphas are 1, there is no soft mask and no overprint, and the text object contains no `gs`, no Type 3 font and no pattern. By [chapter 4](#4-exact-shortcuts) the result is the same. Together with the loops by rows, defects 1 and 2 and a limit of the nesting it is a reasonable minimum.
