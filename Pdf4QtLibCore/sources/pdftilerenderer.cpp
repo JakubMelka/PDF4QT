@@ -299,6 +299,10 @@ bool PDFTileRenderer::drawTile(int tile, const PDFOperationControl* operationCon
             }
         };
         clearSides(page.alpha);
+        if (page.shape)
+        {
+            clearSides(page.shape);
+        }
         for (Mask remaining = page.painted; remaining != 0; remaining &= remaining - 1)
         {
             clearSides(page.colors[size_t(std::countr_zero(remaining))]);

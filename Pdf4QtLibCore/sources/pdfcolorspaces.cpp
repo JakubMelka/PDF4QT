@@ -2041,14 +2041,14 @@ bool PDFICCBasedColorSpace::equals(const PDFAbstractColorSpace* other) const
     Q_ASSERT(dynamic_cast<const PDFICCBasedColorSpace*>(other));
     const PDFICCBasedColorSpace* typedOther = static_cast<const PDFICCBasedColorSpace*>(other);
 
-    const PDFAbstractColorSpace* alternateColorSpace = typedOther->getAlternateColorSpace();
-
-    if (static_cast<bool>(m_alternateColorSpace.data()) != static_cast<bool>(alternateColorSpace))
+    if (getColorComponentCount() != typedOther->getColorComponentCount())
     {
         return false;
     }
 
-    if (m_alternateColorSpace && alternateColorSpace && !m_alternateColorSpace->equals(alternateColorSpace))
+    // The colors are given by the profile, whatever the alternate space is (8.6.5.5). It is often another object also for the same profile: a
+    // device space remapped by a default color space (8.6.5.6), or not. Only without a profile the alternate space is used.
+    if (m_iccProfileData.isEmpty() && !m_alternateColorSpace->equals(typedOther->getAlternateColorSpace()))
     {
         return false;
     }
