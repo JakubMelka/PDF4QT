@@ -247,9 +247,9 @@ PDFRasterGeometryPointer PDFRasterShadingRegion::createRadial(const PDFShadingGe
 
     if (isNested)
     {
-        // The circles grow over everything. Without the extension of the smaller end, the area inside of it is left.
+        // The circles grow over everything. Without the extension of the smaller end, the area inside of it is left; an extended one has the zero radius.
         const std::optional<Circle>& smaller = start ? start : end;
-        if (!smaller || smaller->radius == 0.0)
+        if (smaller->radius == 0.0)
         {
             return nullptr;
         }
@@ -310,10 +310,7 @@ public:
         m_componentCount(colorSpace->getColorComponentCount()),
         m_conversion(colorSpace, group, mode)
     {
-        for (size_t i = 0; i < m_componentCount; ++i)
-        {
-            m_ranges.push_back(colorSpace->getColorComponentRange(i));
-        }
+
     }
 
     /// Have the functions the right numbers of the inputs and of the outputs?
@@ -377,27 +374,11 @@ public:
         return isApplied;
     }
 
-    /// Limits the colors to the ranges of their components: a value out of the range is adjusted to the nearest one (Table 78 - 84)
-    void limitColors(float* colors, size_t count) const
-    {
-        for (size_t j = 0; j < m_componentCount; ++j)
-        {
-            const auto [minimum, maximum] = m_ranges[j];
-            float* component = colors + j;
-            for (size_t i = 0; i < count; ++i, component += m_componentCount)
-            {
-                // Not a number gives the minimum
-                *component = *component > minimum ? std::min(*component, maximum) : minimum;
-            }
-        }
-    }
-
 private:
     std::vector<PDFFunctionPtr> m_functions;
     size_t m_inputCount;
     size_t m_componentCount;
-    PDFRasterObjectColorConversion m_conversion;
-    std::vector<std::pair<PDFColorComponent, PDFColorComponent>> m_ranges;
+    PDFRasterObjectColorConversion m_conversion;    ///< It limits the colors to the ranges of the components (Table 77)
 };
 
 /// Colors of the pixels of a tile: each different one is computed once and has an index. The index 0 is a pixel without a color.
@@ -535,7 +516,6 @@ void PDFRasterShadingColorTable::finish()
     {
         m_source.applyFunctions(m_inputs, m_blockCount, m_colors);
     }
-    m_source.limitColors(m_colors, m_blockCount);
 
     // The conversion takes whole 16 colors
     const size_t componentCount = m_source.getComponentCount();
@@ -1147,7 +1127,6 @@ std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::create()
         {
             components[i] = background[i];
         }
-        colors->limitColors(components.data(), 1);
         parameters.background = colors->getConversion().getTints(components.data());
     }
 
