@@ -29,12 +29,8 @@
 #include <iterator>
 #include <limits>
 
-#include <chrono>
 namespace pdf
 {
-static double T[8]; static long long N[8];
-struct Tim { int i; std::chrono::steady_clock::time_point s = std::chrono::steady_clock::now(); ~Tim() { T[i] += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s).count(); } };
-struct Pr { ~Pr() { FILE* f = fopen("profm.txt", "a"); fprintf(f, "draw %f mark %f patch %f init %f; triangles %lld drawn %lld pixels %lld  drawPixel %lld\n", T[0], T[1], T[2], T[3], N[0], N[1], N[2], N[3]); fclose(f); } } pr;
 
 /// Positions of the 64 samples in a pixel: 64 different columns and 64 different rows (the Hammersley set)
 struct PDFRasterShadingSamples
@@ -250,7 +246,7 @@ private:
     /// Draws a pixel that is whole inside of the present item
     void drawFullPixel(qsizetype offset, PDFReal distanceX, PDFReal distanceY, int& pendingCount)
     {
-        ++N[2];        pendingCount -= isPixelFinished(offset) ? 0 : 1;
+        pendingCount -= isPixelFinished(offset) ? 0 : 1;
         setCenter(offset, m_u.getValue(distanceX, distanceY), m_v.getValue(distanceX, distanceY));
         m_pixels.samples[offset] = PDFRasterShadingSamples::ALL;
     }
@@ -373,8 +369,8 @@ void PDFRasterShadingMeshPainter::draw(int item)
         m_orientation = diagonal.x() * otherDiagonal.y() - diagonal.y() * otherDiagonal.x() < 0.0 ? -1.0 : 1.0;
         m_mark = item + 1;
         const Node root = createRoot(m_mesh, item);
-        { Tim t{1}; drawPatch(root, true); }
-        Tim t{2}; drawPatch(root, false);
+        drawPatch(root, true);
+        drawPatch(root, false);
         return;
     }
 
@@ -694,7 +690,6 @@ void PDFRasterShadingMeshPainter::setCenter(qsizetype offset, PDFReal u, PDFReal
 void PDFRasterShadingMeshPainter::drawPixel(int x, int y, const std::array<Edge, 3>& edges)
 {
     const qsizetype offset = qsizetype(y - m_pixels.area.top()) * m_pixels.rowLength + x - m_pixels.area.left();
-    ++N[3];
     const bool isFinished = isPixelFinished(offset);
     if (isFinished && m_pixels.items[offset] != m_item)
     {
@@ -772,7 +767,6 @@ void PDFRasterShadingMeshPainter::drawPixel(int x, int y, const std::array<Edge,
 
 void PDFRasterShadingMeshPainter::drawTriangle(const std::array<Vertex, 3>& vertices, const std::array<Edge, 3>& triangleEdges)
 {
-    ++N[0];
     // A vertex on an outer curve does not have to be exactly on its line, and large coordinates are rounded
     constexpr PDFReal SLACK = 1.0e-3;
 
@@ -790,7 +784,6 @@ void PDFRasterShadingMeshPainter::drawTriangle(const std::array<Vertex, 3>& vert
         return;
     }
 
-    ++N[1];
     m_origin = vertices[0].point;
     m_u = createGradient(vertices, &Vertex::u, area);
     m_v = createGradient(vertices, &Vertex::v, area);
@@ -1282,7 +1275,6 @@ void PDFRasterShadingMesh::visitItems(const QRect& area, Function function) cons
 
 void PDFRasterShadingMesh::draw(const Pixels& pixels) const
 {
-    Tim t{0};
     PDFRasterShadingMeshPainter painter(*this, pixels);
     if (!m_data.isPatchMesh)
     {

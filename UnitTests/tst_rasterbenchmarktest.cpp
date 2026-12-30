@@ -586,17 +586,21 @@ public:
                          RasterTestPage::createExponentialFunction({ 1.0, 0.0, 0.2, 0.1 * i }, { 0.0, 0.4, 1.0, 0.5 })) + " sh Q");
             }
         });
+        // The colors of the next pages are in the space of the page group, so the shading is measured and not the color management
         const QByteArray gradient = RasterTestPage::createExponentialFunction({ 1.0, 0.2, 0.0 }, { 0.0, 0.8, 1.0 });
         add("axial shading over the page", 0, [gradient](RasterTestPage& page)
         {
+            page.setGroup("/CS /DeviceRGB");
             page.add(page.addShading("/ShadingType 2 /ColorSpace /DeviceRGB /Coords [20 40 500 800] /Extend [true true] /Function " + gradient) + " sh");
         });
         add("radial shading over the page", 0, [gradient](RasterTestPage& page)
         {
+            page.setGroup("/CS /DeviceRGB");
             page.add(page.addShading("/ShadingType 3 /ColorSpace /DeviceRGB /Coords [250 400 10 300 420 500] /Extend [true true] /Function " + gradient) + " sh");
         });
         add("100 patches", 0, [](RasterTestPage& page)
         {
+            page.setGroup("/CS /DeviceRGB");
             // Curved edges common to the neighbors, the whole page
             RasterTestMeshData mesh(-64.0, 1.0 / 32.0);
             const auto getCorner = [](int column, int row) { return QPointF(59.5 * column + 12.0 * std::sin(row * 1.3), 84.2 * row + 12.0 * std::sin(column * 1.7)); };
@@ -624,6 +628,7 @@ public:
         });
         add("10000 small triangles", 0, [](RasterTestPage& page)
         {
+            page.setGroup("/CS /DeviceRGB");
             RasterTestMeshData mesh(0.0, 1.0 / 64.0);
             constexpr int COUNT = 71;
             for (int i = 0; i < (COUNT + 1) * (COUNT + 1); ++i)
@@ -636,6 +641,7 @@ public:
         });
         add("patch larger than the page", 0, [](RasterTestPage& page)
         {
+            page.setGroup("/CS /DeviceRGB");
             // 20,000 units with curved edges
             RasterTestMeshData mesh(-16384.0, 0.5);
             mesh.addFlag(0);
