@@ -189,6 +189,8 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfrasterscenerecorder.h
     sources/pdfrastershading.cpp
     sources/pdfrastershading.h
+    sources/pdfrastershadingmesh.cpp
+    sources/pdfrastershadingmesh.h
     sources/pdfrastersink.cpp
     sources/pdfrastersink.h
     sources/pdfrastersoftmask.cpp
