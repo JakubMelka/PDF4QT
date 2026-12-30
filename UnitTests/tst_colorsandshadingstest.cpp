@@ -462,6 +462,7 @@ private slots:
     void shadingEdge();
     void shadingBackground();
     void shadingBoundingBox();
+    void shadingDataPadding();
     void shadingBoundingBoxAndBackground();
     void shadingStrokeOpacity();
     void shadingLatticeDiagonal();
@@ -2391,6 +2392,40 @@ void ColorsAndShadingsTest::shadingBoundingBox()
     const std::vector<Helper::Point> points = { { 40.5, 40.5, { 1, 0, 0 } }, { 10.5, 40.5, { 1, 1, 1 } }, { 40.5, 10.5, { 1, 1, 1 } }, { 70.5, 40.5, { 1, 1, 1 } } };
     for (const QByteArray& shading : { triangle, axial })
     {
+        const QByteArray difference = Helper::compare(Helper::createDocument("/Shading << /S 5 0 R >>", "/S sh", { shading }), points, 0.005);
+        QVERIFY2(difference.isEmpty(), difference.constData());
+
+        // A box without an area clips everything, also that with zeros only (NOTES.txt, 8.5.4)
+        for (const QByteArray& box : { QByteArray("[0 0 0 0]"), QByteArray("[40 20 40 200]"), QByteArray("[20 40 60 40]") })
+        {
+            QByteArray emptyShading = shading;
+            emptyShading.replace("[20 20 60 200]", box);
+            const std::vector<Helper::Point> emptyPoints = { { 40.5, 40.5, { 1, 1, 1 } }, { 10.5, 10.5, { 1, 1, 1 } }, { 0.5, 0.5, { 1, 1, 1 } } };
+            const QByteArray emptyDifference = Helper::compare(Helper::createDocument("/Shading << /S 5 0 R >>", "/S sh", { emptyShading }), emptyPoints, 0.005);
+            QVERIFY2(emptyDifference.isEmpty(), (box + ": " + emptyDifference).constData());
+        }
+    }
+}
+
+void ColorsAndShadingsTest::shadingDataPadding()
+{
+    // 8.7.4.5.7: the patches follow each other without a padding, so the data can end inside of a byte: a flag of 2 bits, 12 points and 4 colors of 8 bits. The rest
+    // of the byte and one more byte are not data of another patch.
+    QString bits = "00";
+    for (const int value : { 20, 20, 20, 70, 20, 130, 20, 180, 70, 180, 130, 180, 180, 180, 180, 130, 180, 70, 180, 20, 130, 20, 70, 20, 255, 0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0 })
+    {
+        bits += QString::number(value, 2).rightJustified(8, '0');
+    }
+    bits = bits.leftJustified((bits.size() + 7) / 8 * 8, '0');
+    QByteArray data;
+    for (qsizetype i = 0; i < bits.size(); i += 8)
+    {
+        data += char(bits.mid(i, 8).toUInt(nullptr, 2));
+    }
+    const std::vector<Helper::Point> points = { { 100.5, 100.5, { 1, 0, 0 } }, { 30.5, 170.5, { 1, 0, 0 } }, { 10.5, 100.5, { 1, 1, 1 } } };
+    for (const QByteArray& surplus : { QByteArray(), QByteArray("\n") })
+    {
+        const QByteArray shading = Helper::createStream("/ShadingType 6 /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 2 /ColorSpace /DeviceRGB /Decode [0 255 0 255 0 1 0 1 0 1]", data + surplus);
         const QByteArray difference = Helper::compare(Helper::createDocument("/Shading << /S 5 0 R >>", "/S sh", { shading }), points, 0.005);
         QVERIFY2(difference.isEmpty(), difference.constData());
     }
