@@ -51,6 +51,7 @@ class PDFGraphicsKernelMemory;
 class PDFOperationControl;
 class PDFTileRenderer;
 struct PDFRasterDrawListSettings;
+struct PDFRasterPreparation;
 
 /// Colors of an object that is not painted by one color: an image, a shading, a tiling pattern. It is immutable, more threads
 /// use it at once; everything of one tile is in the memory of the renderer, which is passed to it.
@@ -67,6 +68,14 @@ public:
         float* shape = nullptr;             ///< Object shape, also /Mask of an image (PDFRasterImage::isExplicitMask); nullptr, if hasShape is false
         float* opacity = nullptr;           ///< /SMask of an image, it takes part as the soft mask does (AIS); nullptr, if hasOpacity is false
         float* alpha = nullptr;             ///< Object alpha, 0 to the shape: a tiling pattern is a group (11.6.7). It is never shape, whatever AIS is; nullptr, if hasAlpha is false.
+
+        /// The colors are moved by this vector: the pixel [x, y] has the color of [x - offset.x(), y - offset.y()] of the source. It is not a
+        /// whole number of pixels. It is zero, if isMovable is false.
+        QPointF offset;
+
+        // The backdrop of the painted object, if isBackdropUsed is true
+        const float* const* backdropColors = nullptr;   ///< Tints times alpha; a component is nullptr, if it is zero
+        const float* backdropAlpha = nullptr;           ///< nullptr = zero
     };
 
     PDFRasterSource() = default;
@@ -90,6 +99,16 @@ public:
     /// The objects are cut by it. An empty rectangle: the source paints nothing.
     virtual QRect getBounds() const;
 
+    /// Can it be drawn at another place (Rows::offset)? The cell of a pattern is prepared once and drawn at many places then. If something in
+    /// the cell is not movable, the cell is prepared again for each place.
+    virtual bool isMovable() const { return false; }
+
+    /// Does the color depend on the backdrop of the object (a blend mode in the cell of a pattern)?
+    virtual bool isBackdropUsed() const { return false; }
+
+    /// Number of the elements drawn in the pixels in all their repetitions, besides the object itself. A limit of the work is made from it.
+    virtual qint64 getWork(const QRect& bounds) const { Q_UNUSED(bounds); return 0; }
+
     /// Working memory of \p getRows in bytes, taken from PDFTileRenderer::getMemory
     virtual qint64 getMemorySize(int tileSize) const { Q_UNUSED(tileSize); return 0; }
 
@@ -106,11 +125,28 @@ public:
     PDFRasterMask(const PDFRasterMask&) = delete;
     PDFRasterMask& operator=(const PDFRasterMask&) = delete;
 
+    /// Can it be drawn at another place (the parameter offset)?
+    virtual bool isMovable() const { return false; }
+
+    /// Number of the elements that are drawn for the whole mask
+    virtual qint64 getWork() const { return 0; }
+
+    /// The value of all pixels of the area moved by the vector (PDFRasterSource::Rows::offset), if it is known without drawing
+    virtual std::optional<float> getConstant(const QRect& area, const QPointF& offset) const { Q_UNUSED(area); Q_UNUSED(offset); return std::nullopt; }
+
     /// Working memory of \p getValues in bytes, taken from PDFTileRenderer::getMemory
     virtual qint64 getMemorySize(int tileSize) const { Q_UNUSED(tileSize); return 0; }
 
     /// Computes the mask of the pixels of the plane. It is called once for a tile. The values have to depend only on the pixel.
-    virtual PDFRasterFill getValues(const PDFRasterPlane& plane, PDFTileRenderer& renderer) const = 0;
+    /// \param offset The mask is moved by it, it is zero if isMovable is false (PDFRasterSource::Rows::offset)
+    virtual PDFRasterFill getValues(const PDFRasterPlane& plane, const QPointF& offset, PDFTileRenderer& renderer) const = 0;
+};
+
+/// Where a list is among the lists nested in each other
+struct PDFRasterNesting
+{
+    int depth = 0;                                          ///< Groups, masks and cells around the root of the list
+    std::shared_ptr<PDFRasterPreparation> preparation;      ///< Of the page and of everything nested in it, nullptr = a new one
 };
 
 /// Creates the sources of the colors and the masks during the preparation of the draw list
@@ -127,6 +163,15 @@ public:
         bool isStroke = false;                      ///< The source of \p strokePaint of the item, else of \p fill or of the image
         PDFColorSpacePointer colorSpace;            ///< Blending space of the group with the item
         PDFRasterGroupColorsPointer groupColors;    ///< Everything about the colors of this group, for PDFRasterObjectColorConversion
+
+        /// Can there be a color under the item? If not, a source never needs its backdrop.
+        bool isBackdrop = false;
+
+        /// Stencil mask painted by a pattern: the source of the pattern, prepared once for all items. The source of the stencil takes its
+        /// colors, shape and alpha.
+        std::shared_ptr<const PDFRasterSource> paintSource;
+
+        PDFRasterNesting nesting;                   ///< For the lists of cells
         const PDFRasterDrawListSettings* settings = nullptr;    ///< Of the draw list: the matrix, the size, the color management, ...
         std::shared_ptr<const PDFRasterClips> clips;            ///< Prepared clips of the scene, also for the lists of masks and cells
         ErrorFunction reportError;                  ///< For the errors of the preparation, never empty
@@ -139,6 +184,7 @@ public:
         const PDFRasterDrawListSettings* settings = nullptr;
         std::shared_ptr<const PDFRasterClips> clips;
         ErrorFunction reportError;
+        PDFRasterNesting nesting;                   ///< For the list of the mask
     };
 
     PDFRasterSourceFactory() = default;
@@ -223,7 +269,9 @@ struct PDFRasterDrawListSettings
         ShapeWhenNeeded     = 0x0020,   ///< The shape is computed only in a knockout group
         SkipCovered         = 0x0040,   ///< Elements under an opaque one are not painted
         KnockoutNormal      = 0x0080,   ///< In an isolated knockout group the backdrop is empty, so every blend mode is Normal
-        AllShortcuts        = 0x00FF
+        SkipMasked          = 0x0100,   ///< Elements where their soft mask is 0 are not painted
+        RepeatCells         = 0x0200,   ///< The cells of a pattern, which are at whole pixels, are drawn once and copied
+        AllShortcuts        = 0x03FF
     };
     Q_DECLARE_FLAGS(Shortcuts, Shortcut)
 
@@ -246,11 +294,39 @@ struct PDFRasterDrawListSettings
     const PDFOperationControl* operationControl = nullptr;  ///< Used only during the creation; a canceled list is not valid
     int maximumDepth = 64;                                  ///< Nesting of groups
     int maximumSpaceCount = 256;                            ///< Different blending spaces; the next groups have the space of their parent
-    int maximumElementCount = 5000000;
+    int maximumElementCount = 5000000;                      ///< Together with the nested lists
+    qint64 maximumWork = qint64(1) << 26;                   ///< Elements drawn in all the repetitions of the cells of patterns and in the masks
     qint64 maximumMemory = qint64(512) * 1024 * 1024;       ///< Memory for the buffers of one thread
 };
 
 Q_DECLARE_OPERATORS_FOR_FLAGS(PDFRasterDrawListSettings::Shortcuts)
+
+/// Which group of the scene is drawn by a list. The matrix and the size of the settings are those of the list then, also of a cell.
+struct PDFRasterDrawListRoot
+{
+    enum class Kind
+    {
+        Page,
+        SoftMask,   ///< The group of a soft mask. It has no parent, so its space is its own one (Table 145) and it has no spot inks (11.6.5.1).
+        Cell        ///< One cell of a tiling pattern in the space of the pattern, clipped by the bounding box
+    };
+
+    Kind kind = Kind::Page;
+    int group = 0;                                      ///< PDFRasterScene::groups
+
+    /// Cell: the colors of the group with the painted object, which are its own ones too (PDFRasterSourceFactory::Request::groupColors)
+    PDFRasterGroupColorsPointer groupColors;
+
+    /// Can the initial backdrop of the group have a color? It is given to PDFTileRenderer::drawNested.
+    bool isBackdrop = false;
+
+    /// Only the alpha of the group is needed. The colors and the blend modes have no influence on it (11.5.2).
+    bool isAlphaOnly = false;
+
+    QRectF boundingBox;                                 ///< Cell
+    std::shared_ptr<const PDFRasterClips> clips;        ///< Of the list around: a soft mask has the same ones, a cell has a common budget with them
+    PDFRasterNesting nesting;
+};
 
 /// A scene prepared for drawing by one matrix and one size: shapes, clips, colors converted to the space of their group, groups
 /// without those that have no effect, elements sorted into tiles. It is immutable, more threads draw it at once.
@@ -270,6 +346,9 @@ public:
     Q_DECLARE_FLAGS(Features, Feature)
 
     explicit PDFRasterDrawList(const PDFRasterScene& scene, const PDFRasterDrawListSettings& settings);
+
+    /// A nested list. Its errors and missing features are in those of the list of the page.
+    explicit PDFRasterDrawList(const PDFRasterScene& scene, const PDFRasterDrawListSettings& settings, const PDFRasterDrawListRoot& root);
     ~PDFRasterDrawList();
 
     PDFRasterDrawList(const PDFRasterDrawList&) = delete;
@@ -296,7 +375,13 @@ public:
     /// Adds the elements of the group that can change the tile, in their order
     void addTileElements(int group, int tile, std::vector<int>& elements) const;
 
-    // Content; the group 0 is the page
+    /// The same for any pixels
+    void addElements(int group, const QRect& rect, std::vector<int>& elements) const;
+
+    /// Can some element of the group change the pixels?
+    bool hasElements(int group, const QRect& rect) const;
+
+    // Content; the group 0 is the page, or the root of a nested list
 
     int getGroupCount() const { return int(m_groups.size()); }
     const PDFRasterDrawGroup& getGroup(int index) const { return m_groups[index]; }
@@ -324,13 +409,39 @@ public:
     /// Memory for the buffers of one thread in bytes
     qint64 getMemorySize() const { return m_memorySize; }
 
+    /// Planes of the clips and of the masks that the renderer keeps for the next elements
+    int getClipPlaneCount() const { return m_clipPlaneCount; }
+    int getMaskPlaneCount() const { return m_maskPlaneCount; }
+
+    // For nested lists
+
+    /// Can everything be drawn moved by any vector (PDFTileRenderer::drawNested)?
+    bool isMovable() const { return m_isMovable; }
+
+    /// Is the alpha of the group its shape?
+    bool isOpaque() const { return m_isOpaque; }
+
+    /// Elements drawn for the whole picture in all the repetitions of the cells and in the masks
+    qint64 getWork() const { return m_work; }
+
+    /// Memory of PDFTileRenderer for the drawing of the list inside of another one
+    qint64 getNestedMemorySize() const;
+
 private:
     friend class PDFRasterDrawListBuilder;
 
     /// An element in more tiles is not sorted into them
     static constexpr int MAXIMUM_BINS = 16;
 
+    static constexpr int MAXIMUM_CLIP_PLANES = 4;
+    static constexpr int MAXIMUM_MASK_PLANES = 8;
+
     bool m_isValid = false;
+    bool m_isMovable = false;
+    bool m_isOpaque = false;
+    int m_clipPlaneCount = 0;
+    int m_maskPlaneCount = 0;
+    qint64 m_work = 0;
     QSize m_size;
     int m_tileSize = 0;
     int m_tileColumns = 0;
@@ -361,6 +472,20 @@ private:
 };
 
 Q_DECLARE_OPERATORS_FOR_FLAGS(PDFRasterDrawList::Features)
+
+/// State of the preparation of a page, common for its list and for all the lists nested in it: the limits hold for all of them together, a
+/// document cannot multiply them by nesting. One thread uses it.
+struct PDFRasterPreparation
+{
+    /// Every list costs as much as this number of elements
+    static constexpr qint64 LIST_COST = 32;
+
+    qint64 elementCount = 0;
+    bool isTooLarge = false;
+    bool isCanceled = false;
+    QList<PDFRenderError> errors;
+    PDFRasterDrawList::Features missingFeatures;
+};
 
 }   // namespace pdf
 

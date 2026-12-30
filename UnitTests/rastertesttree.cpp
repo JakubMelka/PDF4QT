@@ -94,8 +94,9 @@ private:
 class RasterTestTreeMask : public pdf::PDFRasterMask
 {
 public:
-    virtual pdf::PDFRasterFill getValues(const pdf::PDFRasterPlane& plane, pdf::PDFTileRenderer& renderer) const override
+    virtual pdf::PDFRasterFill getValues(const pdf::PDFRasterPlane& plane, const QPointF& offset, pdf::PDFTileRenderer& renderer) const override
     {
+        Q_UNUSED(offset);
         Q_UNUSED(renderer);
         for (int y = plane.area.top(); y <= plane.area.bottom(); ++y)
         {

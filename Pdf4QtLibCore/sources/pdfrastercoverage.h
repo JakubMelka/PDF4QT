@@ -177,6 +177,12 @@ public:
     /// rows of the plane are 0.
     PDFRasterFill getCoverage(const PDFRasterPlane& plane, Workspace& workspace) const;
 
+    /// Can the shape be drawn moved by any vector? An outline, which is normalized by the cells of the page, cannot.
+    bool isMovable() const { return isNormalized(); }
+
+    /// Computes the coverage of the shape moved by the vector (a cell of a tiling pattern). The page does not limit it then. The shape has to be movable.
+    PDFRasterFill getCoverage(const PDFRasterPlane& plane, const QPointF& offset, Workspace& workspace) const;
+
 private:
     friend class PDFRasterClips;
     friend class PDFRasterShapeBuilder;
@@ -232,6 +238,19 @@ struct PDFRasterClipLimits
     int maskCount = 32;                             ///< Multiplied masks of one clip
 };
 
+/// What was used of PDFRasterClipLimits. The clips of a page and those of the cells of its patterns have one budget together, so a document
+/// cannot multiply the limits by nesting.
+struct PDFRasterClipBudget
+{
+    qint64 remainingWork = 0;       ///< Of PDFRasterClipLimits::intersectionWork
+    qint64 normalizationWork = 0;
+    qint64 normalizedSize = 0;
+    qint64 work = 0;
+    qint64 size = 0;
+};
+
+using PDFRasterClipBudgetPointer = std::shared_ptr<PDFRasterClipBudget>;
+
 /// Clips of a scene for a matrix. Nested clips are intersected once (5.7, Intersection of shapes).
 ///
 /// A clip is one shape and any number of masks, whose coverages are multiplied. A clip by a rectangle cuts every shape directly. Two other
@@ -266,8 +285,11 @@ public:
     };
 
     /// \param operationControl Asked for each node and 256 glyphs during the preparation. The clips of a canceled one are empty.
+    /// \param box The bounding box of the cell of a pattern: a path, by which all the nodes are clipped, also the root; nullptr = none
+    /// \param budget The budget of other clips, which is used together with them; nullptr = an own one
     PDFRasterClips(const std::vector<PDFRasterClipNode>& nodes, const QTransform& toDevice, const QRect& page, Mode mode = Mode::Everything,
-                   const PDFOperationControl* operationControl = nullptr, const PDFRasterClipLimits& limits = PDFRasterClipLimits());
+                   const PDFOperationControl* operationControl = nullptr, const PDFRasterClipLimits& limits = PDFRasterClipLimits(),
+                   PDFRasterGeometryPointer box = nullptr, PDFRasterClipBudgetPointer budget = nullptr);
     ~PDFRasterClips();
 
     PDFRasterClips(const PDFRasterClips&) = delete;
@@ -289,10 +311,24 @@ public:
     /// Pixels touched by the clip
     QRect getBounds(int clip) const;
 
+    /// The clip by the box alone; its number is behind the nodes, because 0 means everywhere, that nothing is clipped. It is 0, if there is no box.
+    int getBoxClip() const { return m_boxClip; }
+
+    const PDFRasterClipBudgetPointer& getBudget() const { return m_budget; }
+
     /// Computes the coverage of the pixels of the plane by the clip with all its parents. The product of the masks is kept in the workspace: clips
     /// nested in each other, which are drawn after each other, compute each mask once.
     /// \param operationControl Asked before each mask and before each glyph of it in the plane. The result of a canceled call has no meaning.
     PDFRasterFill getCoverage(int clip, const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace, const PDFOperationControl* operationControl = nullptr) const;
+
+    /// Can the clip be drawn moved by any vector? A clip with a mask cannot.
+    bool isMovable(int clip) const;
+
+    /// Computes the coverage of the clip moved by the vector, as PDFRasterShape::getCoverage does. The clip has to be movable.
+    PDFRasterFill getCoverage(int clip, const PDFRasterPlane& plane, const QPointF& offset, PDFRasterShape::Workspace& workspace) const;
+
+    /// Is the shape surely whole inside of the clip, so the clip has no effect on it? It is a quick test, false says nothing.
+    bool contains(int clip, const PDFRasterShape& shape) const;
 
     /// Intersects the shape with the clip, if both are simple, so a common edge is not counted twice. The clip must not be used
     /// for the result any more. It belongs to the preparation.
@@ -300,7 +336,7 @@ public:
     bool intersect(PDFRasterShape* shape, int clip) const;
 
     /// Rest of PDFRasterClipLimits::intersectionWork. It is not positive, if the intersections have ended.
-    qint64 getRemainingWork() const { return m_remainingWork; }
+    qint64 getRemainingWork() const { return m_budget->remainingWork; }
 
     /// Number of the prepared nodes with an area
     size_t getPreparedCount() const { return m_nodes.size() - 1; }
@@ -375,11 +411,12 @@ private:
     mutable std::vector<int> m_indices;     ///< Index in m_nodes for each node of the scene, -1 = not prepared
     mutable std::vector<Node> m_nodes;      ///< The first one is empty
     mutable std::vector<Mask> m_masks;
-    mutable qint64 m_remainingWork = 0;
     mutable bool m_isSimplified = false;
     mutable bool m_isCanceled = false;
     mutable std::atomic<bool> m_hasMissing = false;     ///< Also by the threads, which draw
     std::unique_ptr<Preparation> m_preparation;
+    const PDFRasterClipBudgetPointer m_budget;
+    int m_boxClip = 0;
 };
 
 }   // namespace pdf
