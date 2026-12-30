@@ -44,6 +44,16 @@
 namespace pdf
 {
 
+PDFColor PDFShadingMeshData::getColor(size_t index) const
+{
+    PDFColor color;
+    for (size_t i = 0; i < componentCount; ++i)
+    {
+        color.push_back(colors[index * componentCount + i]);
+    }
+    return color;
+}
+
 PatternType PDFShadingPattern::getType() const
 {
     return PatternType::Shading;
@@ -1930,110 +1940,57 @@ ShadingType PDFFreeFormGouradTriangleShading::getShadingType() const
     return ShadingType::FreeFormGouradTriangle;
 }
 
-bool PDFFreeFormGouradTriangleShading::processTriangles(InitializeFunction initializeMeshFunction,
-                                                        AddTriangleFunction addTriangle,
-                                                        const QTransform& userSpaceToDeviceSpaceMatrix) const
+PDFShadingMeshData PDFFreeFormGouradTriangleShading::readMeshData(size_t maximumCount) const
 {
-    QTransform patternSpaceToDeviceSpaceMatrix = getPatternSpaceToDeviceSpaceMatrix(userSpaceToDeviceSpaceMatrix);
-    size_t bitsPerVertex = m_bitsPerFlag + 2 * m_bitsPerCoordinate + m_colorComponentCount * m_bitsPerComponent;
-    size_t remainder = (8 - (bitsPerVertex % 8)) % 8;
-    bitsPerVertex += remainder;
-    size_t bytesPerVertex = bitsPerVertex / 8;
-    size_t vertexCount = m_data.size() / bytesPerVertex;
+    PDFShadingMeshData data;
+    std::vector<uint8_t> flags;
+    readVertices(maximumCount, data, &flags);
 
-    if (vertexCount < 3)
-    {
-        // No mesh produced
-        return true;
-    }
-
-    // We have 3 vertices for start triangle, then for each new vertex, we get
-    // a new triangle, or, based on flags, no triangle (if new triangle is processed)
-    size_t triangleCount = vertexCount - 2;
-
-    const PDFReal vertexScaleRatio = 1.0 / double((static_cast<uint64_t>(1) << m_bitsPerCoordinate) - 1);
-    const PDFReal xScaleRatio = (m_xmax - m_xmin) * vertexScaleRatio;
-    const PDFReal yScaleRatio = (m_ymax - m_ymin) * vertexScaleRatio;
-
-    std::vector<VertexData> vertices;
-    vertices.resize(vertexCount);
-    std::vector<QPointF> meshVertices;
-    meshVertices.resize(vertexCount);
-
-    auto readVertex = [this, &vertices, &patternSpaceToDeviceSpaceMatrix, &meshVertices, bytesPerVertex, xScaleRatio, yScaleRatio](size_t index)
-    {
-        PDFBitReader reader(&m_data, 8);
-        reader.seek(index * bytesPerVertex);
-
-        VertexData data;
-        data.index = static_cast<uint32_t>(index);
-        data.flags = readFlag(reader);
-        const PDFReal x = m_xmin + (reader.read(m_bitsPerCoordinate)) * xScaleRatio;
-        const PDFReal y = m_ymin + (reader.read(m_bitsPerCoordinate)) * yScaleRatio;
-        data.position = patternSpaceToDeviceSpaceMatrix.map(QPointF(x, y));
-        data.color = readColor(reader);
-        meshVertices[index] = data.position;
-        vertices[index] = qMove(data);
-    };
-
-    PDFIntegerRange indices(size_t(0), vertexCount);
-    PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Content, indices.begin(), indices.end(), readVertex);
-    initializeMeshFunction(qMove(meshVertices), triangleCount);
-
-    vertices.front().flags = 0;
-
-    const VertexData* va = nullptr;
-    const VertexData* vb = nullptr;
-    const VertexData* vc = nullptr;
-    const VertexData* vd = nullptr;
-
+    const size_t vertexCount = data.points.size();
+    data.triangles.reserve(3 * vertexCount);
+    std::array<uint32_t, 3> triangle = { };
     for (size_t i = 0; i < vertexCount;)
     {
-        vd = &vertices[i];
-
-        switch (vd->flags)
+        const uint32_t vertex = uint32_t(i);
+        switch (i > 0 ? flags[i] : 0)
         {
             case 0:
             {
                 if (i + 2 >= vertexCount)
                 {
-                    return false;
+                    // Less than three vertices are no mesh, a limited one ends anywhere
+                    data.isComplete = vertexCount < 3 || data.isLimited;
+                    return data;
                 }
-                va = vd;
-                vb = &vertices[i + 1];
-                vc = &vertices[i + 2];
+                triangle = { vertex, vertex + 1, vertex + 2 };
                 i += 3;
-                addTriangle(va, vb, vc);
                 break;
             }
 
             case 1:
             {
                 // Triangle vb, vc, vd
-                va = vb;
-                vb = vc;
-                vc = vd;
+                triangle = { triangle[1], triangle[2], vertex };
                 ++i;
-                addTriangle(va, vb, vc);
                 break;
             }
 
             case 2:
             {
                 // Triangle va, vc, vd
-                vb = vc;
-                vc = vd;
+                triangle = { triangle[0], triangle[2], vertex };
                 ++i;
-                addTriangle(va, vb, vc);
                 break;
             }
 
             default:
-                return false;
+                data.isComplete = false;
+                return data;
         }
+        data.triangles.insert(data.triangles.end(), triangle.cbegin(), triangle.cend());
     }
 
-    return true;
+    return data;
 }
 
 PDFMesh PDFFreeFormGouradTriangleShading::createMesh(const PDFMeshQualitySettings& settings,
@@ -2067,7 +2024,7 @@ PDFMesh PDFFreeFormGouradTriangleShading::createMesh(const PDFMeshQualitySetting
     bool isCanceled = false;
     size_t addedCount = 0;
     size_t remainingCount = 0;
-    auto addTriangle = [this, &settings, &mesh, &colors, cms, intent, reporter, limit, operationControl, &isCanceled, &addedCount, &remainingCount](const VertexData* va, const VertexData* vb, const VertexData* vc)
+    auto addTriangle = [this, &settings, &mesh, &colors, cms, intent, reporter, limit, operationControl, &isCanceled, &addedCount, &remainingCount](const std::array<uint32_t, 3>& vertices, const std::array<PDFColor, 3>& triangleColors)
     {
         if (limit && (limit->isExceeded || isCanceled))
         {
@@ -2080,7 +2037,7 @@ PDFMesh PDFFreeFormGouradTriangleShading::createMesh(const PDFMeshQualitySetting
             return;
         }
 
-        addSubdividedTriangles({ settings, mesh, colors, cms, intent, reporter, limit }, { va->index, vb->index, vc->index }, { va->color, vb->color, vc->color }, getMaximumDepth(mesh, remainingCount, limit));
+        addSubdividedTriangles({ settings, mesh, colors, cms, intent, reporter, limit }, vertices, triangleColors, getMaximumDepth(mesh, remainingCount, limit));
         remainingCount -= qMin<size_t>(remainingCount, 1);
     };
 
@@ -2108,13 +2065,9 @@ PDFShadingSampler* PDFFreeFormGouradTriangleShading::createSampler(QTransform us
 {
     PDFTriangleShadingSampler* sampler = new PDFTriangleShadingSampler(this, userSpaceToDeviceSpaceMatrix);
 
-    auto addTriangle = [sampler](const VertexData* va, const VertexData* vb, const VertexData* vc)
+    auto addTriangle = [sampler](const std::array<uint32_t, 3>& vertices, const std::array<PDFColor, 3>& colors)
     {
-        const uint32_t via = va->index;
-        const uint32_t vib = vb->index;
-        const uint32_t vic = vc->index;
-
-        sampler->addTriangle({ via, vib, vic }, { va->color, vb->color, vc->color });
+        sampler->addTriangle(vertices, colors);
     };
 
     auto initializeMeshFunction = [sampler](std::vector<QPointF>&& vertices, size_t triangleCount)
@@ -2138,84 +2091,37 @@ ShadingType PDFLatticeFormGouradTriangleShading::getShadingType() const
     return ShadingType::LatticeFormGouradTriangle;
 }
 
-bool PDFLatticeFormGouradTriangleShading::processTriangles(InitializeFunction initializeMeshFunction,
-                                                           AddTriangleFunction addTriangle,
-                                                           const QTransform& userSpaceToDeviceSpaceMatrix) const
+PDFShadingMeshData PDFLatticeFormGouradTriangleShading::readMeshData(size_t maximumCount) const
 {
-    QTransform patternSpaceToDeviceSpaceMatrix = getPatternSpaceToDeviceSpaceMatrix(userSpaceToDeviceSpaceMatrix);
-    size_t bitsPerVertex = 2 * m_bitsPerCoordinate + m_colorComponentCount * m_bitsPerComponent;
-    size_t remainder = (8 - (bitsPerVertex % 8)) % 8;
-    bitsPerVertex += remainder;
-    size_t bytesPerVertex = bitsPerVertex / 8;
-    size_t vertexCount = m_data.size() / bytesPerVertex;
-    size_t columnCount = static_cast<size_t>(m_verticesPerRow);
-    size_t rowCount = vertexCount / columnCount;
+    PDFShadingMeshData data;
+    readVertices(maximumCount, data, nullptr);
 
+    const size_t columnCount = static_cast<size_t>(m_verticesPerRow);
+    const size_t rowCount = data.points.size() / columnCount;
     if (rowCount < 2)
     {
         // No mesh produced
-        return false;
+        data.isComplete = false;
+        return data;
     }
 
-    // We have 2 triangles for each quad. We have (columnCount - 1) quads
-    // in single line and we have (rowCount - 1) lines.
-    size_t triangleCount = (rowCount - 1) * (columnCount - 1) * 2;
-
-    const PDFReal vertexScaleRatio = 1.0 / double((static_cast<uint64_t>(1) << m_bitsPerCoordinate) - 1);
-    const PDFReal xScaleRatio = (m_xmax - m_xmin) * vertexScaleRatio;
-    const PDFReal yScaleRatio = (m_ymax - m_ymin) * vertexScaleRatio;
-
-    std::vector<VertexData> vertices;
-    vertices.resize(vertexCount);
-    std::vector<QPointF> meshVertices;
-    meshVertices.resize(vertexCount);
-
-    auto readVertex = [this, &vertices, &patternSpaceToDeviceSpaceMatrix, &meshVertices, bytesPerVertex, xScaleRatio, yScaleRatio](size_t index)
-    {
-        PDFBitReader reader(&m_data, 8);
-        reader.seek(index * bytesPerVertex);
-
-        VertexData data;
-        data.index = static_cast<uint32_t>(index);
-        const PDFReal x = m_xmin + (reader.read(m_bitsPerCoordinate)) * xScaleRatio;
-        const PDFReal y = m_ymin + (reader.read(m_bitsPerCoordinate)) * yScaleRatio;
-        data.position = patternSpaceToDeviceSpaceMatrix.map(QPointF(x, y));
-        data.color = readColor(reader);
-        meshVertices[index] = data.position;
-        vertices[index] = qMove(data);
-    };
-
-    PDFIntegerRange indices(size_t(0), vertexCount);
-    PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Content, indices.begin(), indices.end(), readVertex);
-    initializeMeshFunction(qMove(meshVertices), triangleCount);
-
-    auto getVertexIndex = [columnCount](size_t row, size_t column) -> size_t
-    {
-        return row * columnCount + column;
-    };
-
+    data.triangles.reserve(6 * (rowCount - 1) * (columnCount - 1));
     for (size_t row = 1; row < rowCount; ++row)
     {
         for (size_t column = 1; column < columnCount; ++column)
         {
-            const size_t vTopLeft = getVertexIndex(row - 1, column - 1);
-            const size_t vTopRight = getVertexIndex(row - 1, column);
-            const size_t vBottomRight = getVertexIndex(row, column);
-            const size_t vBottomLeft = getVertexIndex(row, column - 1);
-
-            const VertexData& vertexTopLeft = vertices[vTopLeft];
-            const VertexData& vertexTopRight = vertices[vTopRight];
-            const VertexData& vertexBottomRight = vertices[vBottomRight];
-            const VertexData& vertexBottomLeft = vertices[vBottomLeft];
+            const uint32_t topLeft = uint32_t((row - 1) * columnCount + column - 1);
+            const uint32_t topRight = topLeft + 1;
+            const uint32_t bottomLeft = uint32_t(row * columnCount + column - 1);
+            const uint32_t bottomRight = bottomLeft + 1;
 
             // ISO 32000-2, 8.7.4.5.6: the common edge goes between the second vertex of the
             // row and the first one of the next row
-            addTriangle(&vertexTopLeft, &vertexTopRight, &vertexBottomLeft);
-            addTriangle(&vertexTopRight, &vertexBottomLeft, &vertexBottomRight);
+            data.triangles.insert(data.triangles.end(), { topLeft, topRight, bottomLeft, topRight, bottomLeft, bottomRight });
         }
     }
 
-    return true;
+    return data;
 }
 
 PDFMesh PDFLatticeFormGouradTriangleShading::createMesh(const PDFMeshQualitySettings& settings,
@@ -2251,7 +2157,7 @@ PDFMesh PDFLatticeFormGouradTriangleShading::createMesh(const PDFMeshQualitySett
     bool isCanceled = false;
     size_t addedCount = 0;
     size_t remainingCount = 0;
-    auto addTriangle = [this, &settings, &mesh, &colors, cms, intent, reporter, limit, operationControl, &isCanceled, &addedCount, &remainingCount](const VertexData* va, const VertexData* vb, const VertexData* vc)
+    auto addTriangle = [this, &settings, &mesh, &colors, cms, intent, reporter, limit, operationControl, &isCanceled, &addedCount, &remainingCount](const std::array<uint32_t, 3>& vertices, const std::array<PDFColor, 3>& triangleColors)
     {
         if (limit && (limit->isExceeded || isCanceled))
         {
@@ -2264,7 +2170,7 @@ PDFMesh PDFLatticeFormGouradTriangleShading::createMesh(const PDFMeshQualitySett
             return;
         }
 
-        addSubdividedTriangles({ settings, mesh, colors, cms, intent, reporter, limit }, { va->index, vb->index, vc->index }, { va->color, vb->color, vc->color }, getMaximumDepth(mesh, remainingCount, limit));
+        addSubdividedTriangles({ settings, mesh, colors, cms, intent, reporter, limit }, vertices, triangleColors, getMaximumDepth(mesh, remainingCount, limit));
         remainingCount -= qMin<size_t>(remainingCount, 1);
     };
 
@@ -2292,13 +2198,9 @@ PDFShadingSampler* PDFLatticeFormGouradTriangleShading::createSampler(QTransform
 {
     PDFTriangleShadingSampler* sampler = new PDFTriangleShadingSampler(this, userSpaceToDeviceSpaceMatrix);
 
-    auto addTriangle = [sampler](const VertexData* va, const VertexData* vb, const VertexData* vc)
+    auto addTriangle = [sampler](const std::array<uint32_t, 3>& vertices, const std::array<PDFColor, 3>& colors)
     {
-        const uint32_t via = va->index;
-        const uint32_t vib = vb->index;
-        const uint32_t vic = vc->index;
-
-        sampler->addTriangle({ via, vib, vic }, { va->color, vb->color, vc->color });
+        sampler->addTriangle(vertices, colors);
     };
 
     auto initializeMeshFunction = [sampler](std::vector<QPointF>&& vertices, size_t triangleCount)
@@ -2317,25 +2219,109 @@ PDFShadingSampler* PDFLatticeFormGouradTriangleShading::createSampler(QTransform
     return sampler;
 }
 
+size_t PDFType4567Shading::getVertexCount() const
+{
+    // Each vertex has whole bytes. A type 5 has no flags, m_bitsPerFlag is zero.
+    const size_t bitsPerVertex = m_bitsPerFlag + 2 * m_bitsPerCoordinate + m_colorComponentCount * m_bitsPerComponent;
+    return size_t(m_data.size()) / ((bitsPerVertex + 7) / 8);
+}
+
+void PDFType4567Shading::readVertices(size_t maximumCount, PDFShadingMeshData& data, std::vector<uint8_t>* flags) const
+{
+    const size_t bitsPerVertex = m_bitsPerFlag + 2 * m_bitsPerCoordinate + m_colorComponentCount * m_bitsPerComponent;
+    const size_t bytesPerVertex = (bitsPerVertex + 7) / 8;
+    const size_t dataVertexCount = getVertexCount();
+    const size_t vertexCount = qMin(dataVertexCount, maximumCount);
+
+    data.isLimited = vertexCount < dataVertexCount;
+    data.componentCount = m_functions.empty() ? m_colorSpace->getColorComponentCount() : 1;
+    data.points.resize(vertexCount);
+    data.colors.resize(vertexCount * data.componentCount);
+    if (flags)
+    {
+        flags->resize(vertexCount);
+    }
+
+    auto readVertex = [this, &data, flags, bytesPerVertex](size_t index)
+    {
+        PDFBitReader reader(&m_data, 8);
+        reader.seek(index * bytesPerVertex);
+
+        if (flags)
+        {
+            (*flags)[index] = readFlag(reader);
+        }
+        data.points[index] = readPoint(reader);
+        readColor(reader, data.colors.data() + index * data.componentCount);
+    };
+
+    PDFIntegerRange indices(size_t(0), vertexCount);
+    PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Content, indices.begin(), indices.end(), readVertex);
+}
+
+bool PDFType4567Shading::processTriangles(const InitializeFunction& initializeMeshFunction, const AddTriangleFunction& addTriangle, const QTransform& userSpaceToDeviceSpaceMatrix) const
+{
+    const PDFShadingMeshData data = readMeshData(std::numeric_limits<uint32_t>::max());
+    if (data.triangles.empty())
+    {
+        return data.isComplete;
+    }
+
+    const QTransform patternSpaceToDeviceSpaceMatrix = getPatternSpaceToDeviceSpaceMatrix(userSpaceToDeviceSpaceMatrix);
+    std::vector<QPointF> vertices;
+    vertices.reserve(data.points.size());
+    for (const QPointF& point : data.points)
+    {
+        vertices.push_back(patternSpaceToDeviceSpaceMatrix.map(point));
+    }
+    initializeMeshFunction(qMove(vertices), data.triangles.size() / 3);
+
+    for (size_t i = 0; i < data.triangles.size(); i += 3)
+    {
+        const std::array<uint32_t, 3> triangle = { data.triangles[i], data.triangles[i + 1], data.triangles[i + 2] };
+        addTriangle(triangle, { data.getColor(triangle[0]), data.getColor(triangle[1]), data.getColor(triangle[2]) });
+    }
+
+    return data.isComplete;
+}
+
+QPointF PDFType4567Shading::readPoint(PDFBitReader& reader) const
+{
+    const PDFReal scale = 1.0 / PDFReal((static_cast<uint64_t>(1) << m_bitsPerCoordinate) - 1);
+    const PDFReal x = m_xmin + PDFReal(reader.read(m_bitsPerCoordinate)) * ((m_xmax - m_xmin) * scale);
+    const PDFReal y = m_ymin + PDFReal(reader.read(m_bitsPerCoordinate)) * ((m_ymax - m_ymin) * scale);
+    return QPointF(x, y);
+}
+
 uint8_t PDFType4567Shading::readFlag(PDFBitReader& reader) const
 {
     return uint8_t(reader.read(m_bitsPerFlag) & 0x03);
 }
 
-PDFColor PDFType4567Shading::readColor(PDFBitReader& reader) const
+void PDFType4567Shading::readColor(PDFBitReader& reader, PDFColorComponent* color) const
 {
     const PDFReal scale = 1.0 / PDFReal((static_cast<uint64_t>(1) << m_bitsPerComponent) - 1);
 
-    PDFColor color;
-    color.resize(m_colorComponentCount);
+    std::array<PDFColorComponent, PDFColor::MAXIMUM_SIZE> components = { };
     for (size_t i = 0; i < m_colorComponentCount; ++i)
     {
         const PDFReal minimum = m_limits[2 * i + 0];
         const PDFReal maximum = m_limits[2 * i + 1];
-        color[i] = PDFColorComponent(minimum + reader.read(m_bitsPerComponent) * (maximum - minimum) * scale);
+        components[i] = PDFColorComponent(minimum + PDFReal(reader.read(m_bitsPerComponent)) * (maximum - minimum) * scale);
     }
 
-    return m_indexedColorSpace ? getBaseColor(color[0]) : color;
+    if (m_indexedColorSpace)
+    {
+        const PDFColor baseColor = getBaseColor(components[0]);
+        for (size_t i = 0; i < baseColor.size(); ++i)
+        {
+            color[i] = baseColor[i];
+        }
+    }
+    else
+    {
+        std::copy_n(components.cbegin(), m_colorComponentCount, color);
+    }
 }
 
 PDFColor PDFType4567Shading::getBaseColor(PDFColorComponent index) const
@@ -2825,191 +2811,126 @@ ShadingType PDFTensorProductPatchShading::getShadingType() const
     return ShadingType::TensorProductPatchMesh;
 }
 
-PDFTensorPatches PDFTensorProductPatchShading::createPatches(QTransform userSpaceToDeviceSpaceMatrix) const
+PDFShadingMeshData PDFTensorProductPatchShading::readMeshData(size_t maximumCount) const
 {
-    QTransform patternSpaceToDeviceSpaceMatrix = getPatternSpaceToDeviceSpaceMatrix(userSpaceToDeviceSpaceMatrix);
+    return readPatches(maximumCount, true);
+}
 
-    size_t bitsPerPatch = m_bitsPerFlag + 16 * 2 * m_bitsPerCoordinate + 4 * m_colorComponentCount * m_bitsPerComponent;
-    size_t remainder = (8 - (bitsPerPatch % 8)) % 8;
-    bitsPerPatch += remainder;
-    size_t bytesPerPatch = bitsPerPatch / 8;
-    size_t patchCountEstimate = m_data.size() / bytesPerPatch;
+PDFShadingMeshData PDFTensorProductPatchShadingBase::readPatches(size_t maximumCount, bool isTensorProduct) const
+{
+    // The points in the order of the data: around the patch from the corner u = v = 0 along the edge u = 0, then the inner ones, which only
+    // the tensor-product patch has (ISO 32000-2, 8.7.4.5.7 and 8.7.4.5.8)
+    constexpr size_t EDGE_POINT_COUNT = 12;
+    constexpr size_t SHARED_POINT_COUNT = 4;
+    constexpr size_t CORNER_COUNT = 4;
+    constexpr std::array<std::pair<size_t, size_t>, PDFShadingMeshData::PATCH_POINT_COUNT> POINTS = { {
+        { 0, 0 }, { 0, 1 }, { 0, 2 }, { 0, 3 }, { 1, 3 }, { 2, 3 }, { 3, 3 }, { 3, 2 }, { 3, 1 }, { 3, 0 }, { 2, 0 }, { 1, 0 },
+        { 1, 1 }, { 1, 2 }, { 2, 2 }, { 2, 1 } } };
 
-    const PDFReal vertexScaleRatio = 1.0 / double((static_cast<uint64_t>(1) << m_bitsPerCoordinate) - 1);
-    const PDFReal xScaleRatio = (m_xmax - m_xmin) * vertexScaleRatio;
-    const PDFReal yScaleRatio = (m_ymax - m_ymin) * vertexScaleRatio;
+    PDFShadingMeshData data;
+    data.isPatchMesh = true;
+    data.componentCount = m_functions.empty() ? m_colorSpace->getColorComponentCount() : 1;
 
-    PDFTensorPatches patches;
-    patches.reserve(patchCountEstimate);
+    const size_t pointCount = isTensorProduct ? POINTS.size() : EDGE_POINT_COUNT;
+    std::array<QPointF, POINTS.size()> points;
+    std::array<std::array<PDFColorComponent, PDFColor::MAXIMUM_SIZE>, CORNER_COUNT> colors = { };
 
     PDFBitReader reader(&m_data, 8);
-
-    auto readPoint = [this, &reader, &patternSpaceToDeviceSpaceMatrix, xScaleRatio, yScaleRatio]() -> QPointF
+    size_t remainingBits = size_t(m_data.size()) * 8;
+    while (remainingBits >= 8)
     {
-        const PDFReal x = m_xmin + (reader.read(m_bitsPerCoordinate)) * xScaleRatio;
-        const PDFReal y = m_ymin + (reader.read(m_bitsPerCoordinate)) * yScaleRatio;
-        return patternSpaceToDeviceSpaceMatrix.map(QPointF(x, y));
-    };
-
-    while (!reader.isAtEnd())
-    {
-        const uint8_t flags = readFlag(reader);
-        if (flags != 0 && patches.empty())
+        // The rest under one byte is a padding
+        if (data.getPatchCount() >= maximumCount)
         {
-            throw PDFException(PDFTranslationContext::tr("Nonzero flag for first patch (flags = %1).").arg(flags));
+            data.isLimited = true;
+            break;
         }
 
-        switch (flags)
+        const uint8_t flag = readFlag(reader);
+        const bool isShared = flag != 0;
+        const size_t firstPoint = isShared ? SHARED_POINT_COUNT : 0;
+        const size_t firstColor = isShared ? 2 : 0;
+        const size_t bitCount = m_bitsPerFlag + 2 * m_bitsPerCoordinate * (pointCount - firstPoint) + m_bitsPerComponent * m_colorComponentCount * (CORNER_COUNT - firstColor);
+        if (bitCount > remainingBits || (isShared && data.points.empty()))
         {
-            case 0:
-            {
-                PDFTensorPatch::PointMatrix P = { };
-                PDFTensorPatch::Colors colors = { };
-
-                P[0][0] = readPoint();
-                P[0][1] = readPoint();
-                P[0][2] = readPoint();
-                P[0][3] = readPoint();
-                P[1][3] = readPoint();
-                P[2][3] = readPoint();
-                P[3][3] = readPoint();
-                P[3][2] = readPoint();
-                P[3][1] = readPoint();
-                P[3][0] = readPoint();
-                P[2][0] = readPoint();
-                P[1][0] = readPoint();
-                P[1][1] = readPoint();
-                P[1][2] = readPoint();
-                P[2][2] = readPoint();
-                P[2][1] = readPoint();
-
-                colors[PDFTensorPatch::C_00] = readColor(reader);
-                colors[PDFTensorPatch::C_03] = readColor(reader);
-                colors[PDFTensorPatch::C_33] = readColor(reader);
-                colors[PDFTensorPatch::C_30] = readColor(reader);
-
-                patches.emplace_back(P, colors);
-                break;
-            }
-
-            case 1:
-            {
-                const PDFTensorPatch& previousPatch = patches.back();
-                const PDFTensorPatch::PointMatrix& PPrevious = previousPatch.getP();
-                const PDFTensorPatch::Colors& colorsPrevious = previousPatch.getColors();
-
-                PDFTensorPatch::PointMatrix P = { };
-                PDFTensorPatch::Colors colors = { };
-
-                P[1][3] = readPoint();
-                P[2][3] = readPoint();
-                P[3][3] = readPoint();
-                P[3][2] = readPoint();
-                P[3][1] = readPoint();
-                P[3][0] = readPoint();
-                P[2][0] = readPoint();
-                P[1][0] = readPoint();
-                P[1][1] = readPoint();
-                P[1][2] = readPoint();
-                P[2][2] = readPoint();
-                P[2][1] = readPoint();
-
-                colors[PDFTensorPatch::C_33] = readColor(reader);
-                colors[PDFTensorPatch::C_30] = readColor(reader);
-
-                // Copy data from previous patch according the PDF specification:
-                P[0][0] = PPrevious[0][3];
-                P[0][1] = PPrevious[1][3];
-                P[0][2] = PPrevious[2][3];
-                P[0][3] = PPrevious[3][3];
-
-                colors[PDFTensorPatch::C_00] = colorsPrevious[PDFTensorPatch::C_03];
-                colors[PDFTensorPatch::C_03] = colorsPrevious[PDFTensorPatch::C_33];
-
-                patches.emplace_back(P, colors);
-                break;
-            }
-
-            case 2:
-            {
-                const PDFTensorPatch& previousPatch = patches.back();
-                const PDFTensorPatch::PointMatrix& PPrevious = previousPatch.getP();
-                const PDFTensorPatch::Colors& colorsPrevious = previousPatch.getColors();
-
-                PDFTensorPatch::PointMatrix P = { };
-                PDFTensorPatch::Colors colors = { };
-
-                P[1][3] = readPoint();
-                P[2][3] = readPoint();
-                P[3][3] = readPoint();
-                P[3][2] = readPoint();
-                P[3][1] = readPoint();
-                P[3][0] = readPoint();
-                P[2][0] = readPoint();
-                P[1][0] = readPoint();
-                P[1][1] = readPoint();
-                P[1][2] = readPoint();
-                P[2][2] = readPoint();
-                P[2][1] = readPoint();
-
-                colors[PDFTensorPatch::C_33] = readColor(reader);
-                colors[PDFTensorPatch::C_30] = readColor(reader);
-
-                // Copy data from previous patch according the PDF specification:
-                P[0][0] = PPrevious[3][3];
-                P[0][1] = PPrevious[3][2];
-                P[0][2] = PPrevious[3][1];
-                P[0][3] = PPrevious[3][0];
-
-                colors[PDFTensorPatch::C_00] = colorsPrevious[PDFTensorPatch::C_33];
-                colors[PDFTensorPatch::C_03] = colorsPrevious[PDFTensorPatch::C_30];
-
-                patches.emplace_back(P, colors);
-                break;
-            }
-
-            case 3:
-            {
-                const PDFTensorPatch& previousPatch = patches.back();
-                const PDFTensorPatch::PointMatrix& PPrevious = previousPatch.getP();
-                const PDFTensorPatch::Colors& colorsPrevious = previousPatch.getColors();
-
-                PDFTensorPatch::PointMatrix P = { };
-                PDFTensorPatch::Colors colors = { };
-
-                P[1][3] = readPoint();
-                P[2][3] = readPoint();
-                P[3][3] = readPoint();
-                P[3][2] = readPoint();
-                P[3][1] = readPoint();
-                P[3][0] = readPoint();
-                P[2][0] = readPoint();
-                P[1][0] = readPoint();
-                P[1][1] = readPoint();
-                P[1][2] = readPoint();
-                P[2][2] = readPoint();
-                P[2][1] = readPoint();
-
-                colors[PDFTensorPatch::C_33] = readColor(reader);
-                colors[PDFTensorPatch::C_30] = readColor(reader);
-
-                // Copy data from previous patch according the PDF specification:
-                P[0][0] = PPrevious[3][0];
-                P[0][1] = PPrevious[2][0];
-                P[0][2] = PPrevious[1][0];
-                P[0][3] = PPrevious[0][0];
-
-                colors[PDFTensorPatch::C_00] = colorsPrevious[PDFTensorPatch::C_30];
-                colors[PDFTensorPatch::C_03] = colorsPrevious[PDFTensorPatch::C_00];
-
-                patches.emplace_back(P, colors);
-                break;
-            }
-
-            default:
-                patches.clear();
-                return patches;
+            data.isComplete = false;
+            break;
         }
+        remainingBits -= bitCount;
+
+        if (isShared)
+        {
+            // The edge with the number of the flag of the previous patch
+            const std::array<QPointF, POINTS.size()> previousPoints = points;
+            const auto previousColors = colors;
+            for (size_t i = 0; i < SHARED_POINT_COUNT; ++i)
+            {
+                points[i] = previousPoints[(3 * size_t(flag) + i) % EDGE_POINT_COUNT];
+            }
+            colors[0] = previousColors[flag];
+            colors[1] = previousColors[(size_t(flag) + 1) % CORNER_COUNT];
+        }
+        for (size_t i = firstPoint; i < pointCount; ++i)
+        {
+            points[i] = readPoint(reader);
+        }
+        for (size_t i = firstColor; i < CORNER_COUNT; ++i)
+        {
+            readColor(reader, colors[i].data());
+        }
+
+        std::array<QPointF, PDFShadingMeshData::PATCH_POINT_COUNT> matrix;
+        const auto getPoint = [&matrix](size_t column, size_t row) -> QPointF& { return matrix[4 * column + row]; };
+        for (size_t i = 0; i < pointCount; ++i)
+        {
+            getPoint(POINTS[i].first, POINTS[i].second) = points[i];
+        }
+        if (!isTensorProduct)
+        {
+            // The inner points of a Coons patch by the equations of 8.7.4.5.8. They are the same for each corner, seen from it.
+            for (const size_t column : { size_t(0), size_t(3) })
+            {
+                for (const size_t row : { size_t(0), size_t(3) })
+                {
+                    const size_t otherColumn = 3 - column;
+                    const size_t otherRow = 3 - row;
+                    const size_t innerColumn = column == 0 ? 1 : 2;
+                    const size_t innerRow = row == 0 ? 1 : 2;
+                    getPoint(innerColumn, innerRow) = (-4.0 * getPoint(column, row) + 6.0 * (getPoint(column, innerRow) + getPoint(innerColumn, row)) - 2.0 * (getPoint(column, otherRow) + getPoint(otherColumn, row)) +
+                                                       3.0 * (getPoint(otherColumn, innerRow) + getPoint(innerColumn, otherRow)) - getPoint(otherColumn, otherRow)) / 9.0;
+                }
+            }
+        }
+
+        data.points.insert(data.points.end(), matrix.cbegin(), matrix.cend());
+        for (const auto& color : colors)
+        {
+            data.colors.insert(data.colors.end(), color.cbegin(), color.cbegin() + data.componentCount);
+        }
+    }
+
+    return data;
+}
+
+PDFTensorPatches PDFTensorProductPatchShadingBase::createPatches(QTransform userSpaceToDeviceSpaceMatrix) const
+{
+    const PDFShadingMeshData data = readMeshData(std::numeric_limits<size_t>::max());
+    if (!data.isComplete)
+    {
+        throw PDFException(PDFTranslationContext::tr("The data of a patch mesh shading are not complete."));
+    }
+
+    const QTransform patternSpaceToDeviceSpaceMatrix = getPatternSpaceToDeviceSpaceMatrix(userSpaceToDeviceSpaceMatrix);
+    PDFTensorPatches patches;
+    patches.reserve(data.getPatchCount());
+    for (size_t i = 0; i < data.getPatchCount(); ++i)
+    {
+        PDFTensorPatch::PointMatrix matrix = { };
+        for (size_t j = 0; j < PDFShadingMeshData::PATCH_POINT_COUNT; ++j)
+        {
+            matrix[j / 4][j % 4] = patternSpaceToDeviceSpaceMatrix.map(data.points[i * PDFShadingMeshData::PATCH_POINT_COUNT + j]);
+        }
+        patches.emplace_back(matrix, PDFTensorPatch::Colors{ data.getColor(4 * i), data.getColor(4 * i + 1), data.getColor(4 * i + 2), data.getColor(4 * i + 3) });
     }
 
     return patches;
@@ -3479,187 +3400,9 @@ ShadingType PDFCoonsPatchShading::getShadingType() const
     return ShadingType::CoonsPatchMesh;
 }
 
-PDFTensorPatches PDFCoonsPatchShading::createPatches(QTransform userSpaceToDeviceSpaceMatrix) const
+PDFShadingMeshData PDFCoonsPatchShading::readMeshData(size_t maximumCount) const
 {
-    QTransform patternSpaceToDeviceSpaceMatrix = getPatternSpaceToDeviceSpaceMatrix(userSpaceToDeviceSpaceMatrix);
-
-    size_t bitsPerPatch = m_bitsPerFlag + 16 * 2 * m_bitsPerCoordinate + 4 * m_colorComponentCount * m_bitsPerComponent;
-    size_t remainder = (8 - (bitsPerPatch % 8)) % 8;
-    bitsPerPatch += remainder;
-    size_t bytesPerPatch = bitsPerPatch / 8;
-    size_t patchCountEstimate = m_data.size() / bytesPerPatch;
-
-    const PDFReal vertexScaleRatio = 1.0 / double((static_cast<uint64_t>(1) << m_bitsPerCoordinate) - 1);
-    const PDFReal xScaleRatio = (m_xmax - m_xmin) * vertexScaleRatio;
-    const PDFReal yScaleRatio = (m_ymax - m_ymin) * vertexScaleRatio;
-
-    PDFTensorPatches patches;
-    patches.reserve(patchCountEstimate);
-
-    PDFBitReader reader(&m_data, 8);
-
-    auto readPoint = [this, &reader, &patternSpaceToDeviceSpaceMatrix, xScaleRatio, yScaleRatio]() -> QPointF
-    {
-        const PDFReal x = m_xmin + (reader.read(m_bitsPerCoordinate)) * xScaleRatio;
-        const PDFReal y = m_ymin + (reader.read(m_bitsPerCoordinate)) * yScaleRatio;
-        return patternSpaceToDeviceSpaceMatrix.map(QPointF(x, y));
-    };
-
-    std::array<QPointF, 12> vertices;
-    std::array<PDFColor, 4> colors;
-
-    auto createTensorPatch = [&]
-    {
-        /*
-         * Jakub Melka: please see following pictures, in PDF 1.7 specification, figures 4.22 and 4.24.
-         * We copy the control points to the tensor patch in the appropriate order.
-         *
-         *              P_13               P_23                               V_5                 V_6
-         *             /                       \                             /                       \
-         *        P_03/                         \ P_33                   V_4/                         \ V_7
-         *          |-----------------------------|                       |-----------------------------|
-         *        / |                             |\                    / | C_2                    C_3  |\
-         *       /  |                             | \                  /  |                             | \
-         *    P_02  |                             |  P_32            V_3  |                             |  V_8
-         *          |        P_12     P_22        |                       |                             |
-         *          |                             |                       |                             |
-         *          |                             |                       |                             |
-         *          |                             |                       |                             |
-         *          |        P_11     P_21        |                       |                             |
-         *          |                             |                       |                             |
-         *    P_01  |                             |  P_31           V_2   |                             |  V_9
-         *       \  |                             | /                  \  |                             | /
-         *        \ |                             |/                    \ | C_1                    C_4  |/
-         *          |-----------------------------|                       |-----------------------------|
-         *      P_00  \                         / P_30                V_1   \                         / V_10
-         *             \                       /                             \                       /
-         *             P_10                 P_20                             V_12                 V_11
-         */
-
-        PDFTensorPatch::PointMatrix P;
-        PDFTensorPatch::Colors tensorColors;
-
-        P[0][0] = vertices[0];
-        P[0][1] = vertices[1];
-        P[0][2] = vertices[2];
-        P[0][3] = vertices[3];
-        P[1][3] = vertices[4];
-        P[2][3] = vertices[5];
-        P[3][3] = vertices[6];
-        P[3][2] = vertices[7];
-        P[3][1] = vertices[8];
-        P[3][0] = vertices[9];
-        P[2][0] = vertices[10];
-        P[1][0] = vertices[11];
-
-        auto computeTensorInterior = [](QPointF p1, QPointF p2, QPointF p3, QPointF p4, QPointF p5, QPointF p6, QPointF p7, QPointF p8)
-        {
-            return (-4.0 * p1 + 6.0 * (p2 + p3) - 2.0 * (p4 + p5) + 3.0 * (p6 + p7) - p8) / 9.0;
-        };
-
-        P[1][1] = computeTensorInterior(P[0][0], P[0][1], P[1][0], P[0][3], P[3][0], P[3][1], P[1][3], P[3][3]);
-        P[1][2] = computeTensorInterior(P[0][3], P[0][2], P[1][3], P[0][0], P[3][3], P[3][2], P[1][0], P[3][0]);
-        P[2][1] = computeTensorInterior(P[3][0], P[3][1], P[2][0], P[3][3], P[0][0], P[0][1], P[2][3], P[0][3]);
-        P[2][2] = computeTensorInterior(P[3][3], P[3][2], P[2][3], P[3][0], P[0][3], P[0][2], P[2][0], P[0][0]);
-
-        tensorColors[PDFTensorPatch::C_00] = colors[0];
-        tensorColors[PDFTensorPatch::C_03] = colors[1];
-        tensorColors[PDFTensorPatch::C_33] = colors[2];
-        tensorColors[PDFTensorPatch::C_30] = colors[3];
-
-        patches.emplace_back(P, tensorColors);
-    };
-
-    auto readPatchesFlag123 = [&]
-    {
-        for (size_t i = 4; i < vertices.size(); ++i)
-        {
-            vertices[i] = readPoint();
-        }
-
-        colors[2] = readColor(reader);
-        colors[3] = readColor(reader);
-    };
-
-    while (!reader.isAtEnd())
-    {
-        const uint8_t flags = readFlag(reader);
-        if (flags != 0 && patches.empty())
-        {
-            throw PDFException(PDFTranslationContext::tr("Nonzero flag for first patch (flags = %1).").arg(flags));
-        }
-
-        switch (flags)
-        {
-            case 0:
-            {
-                // New Coons patch
-                for (size_t i = 0; i < vertices.size(); ++i)
-                {
-                    vertices[i] = readPoint();
-                }
-                for (size_t i = 0; i < colors.size(); ++i)
-                {
-                    colors[i] = readColor(reader);
-                }
-
-                createTensorPatch();
-                break;
-            }
-
-            case 1:
-            {
-                vertices[0] = vertices[3];
-                vertices[1] = vertices[4];
-                vertices[2] = vertices[5];
-                vertices[3] = vertices[6];
-
-                colors[0] = colors[1];
-                colors[1] = colors[2];
-
-                readPatchesFlag123();
-                createTensorPatch();
-                break;
-            }
-
-            case 2:
-            {
-                vertices[0] = vertices[6];
-                vertices[1] = vertices[7];
-                vertices[2] = vertices[8];
-                vertices[3] = vertices[9];
-
-                colors[0] = colors[2];
-                colors[1] = colors[3];
-
-                readPatchesFlag123();
-                createTensorPatch();
-                break;
-            }
-
-            case 3:
-            {
-                vertices[3] = vertices[0];
-                vertices[0] = vertices[9];
-                vertices[1] = vertices[10];
-                vertices[2] = vertices[11];
-
-                colors[1] = colors[0];
-                colors[0] = colors[3];
-
-                readPatchesFlag123();
-                createTensorPatch();
-                break;
-            }
-
-            default:
-                // This is error, clear patches and return
-                patches.clear();
-                return patches;
-        }
-    }
-
-    return patches;
+    return readPatches(maximumCount, false);
 }
 
 PDFMesh PDFCoonsPatchShading::createMesh(const PDFMeshQualitySettings& settings,
