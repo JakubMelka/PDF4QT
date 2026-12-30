@@ -1,6 +1,6 @@
 # New transparency renderer
 
-**Priority:** P1. **State:** in progress on the branch `branches/transparency_renderer` (since 2026-12-27). Steps 0 to 5 are finished (waves 1 and 2, 2026-12-29), also the implicit groups of text and `B` of step 6. Next is the third wave: `PDFColor`, then the rest of step 6 and steps 7 and 8.
+**Priority:** P1. **State:** in progress on the branch `branches/transparency_renderer` (since 2026-12-27). Steps 0 to 5 are finished (waves 1 and 2, 2026-12-29), also the implicit groups of text and `B` of step 6. Next is the third wave: `PDFColor`, then the rest of step 6 and steps 7 and 8. `master` is merged only at the end of the fifth wave, when the commits are joined to one for each wave (owner 2026-12-30).
 
 **Goal:** a new renderer that replaces `PDFTransparencyRenderer`. It implements the whole transparent imaging model of PDF, it is fast, needs little memory, works in more threads and can draw only a part of a page.
 
@@ -509,9 +509,9 @@ One budget covers the scene, the buffers of the tiles, the decoded images and th
 
 - **Coverage:** an own scanline rasterizer that computes the coverage of the area of the pixel from the edges, for the nonzero and the even-odd rule. It has to give the same value for every division into tiles. Thin shapes have the minimal widths of `PDFDeviceGeometry` ([arch/rendering.md](../arch/rendering.md#lines-and-areas-in-pixels)): one device pixel only for the line width 0, for the others 0.1 pixel, so they do not disappear and a dense table on a small page does not become black.
 - **Clip:** each node is first a rectangle test: the tile is outside, fully inside, or partly inside. Only the last case creates a mask, which stays valid for the following items with the same clip. How clips are combined is in [Intersection of shapes](#intersection-of-shapes). The clip in effect at the `Do` of a group is applied once to the whole group, not to each of its objects, so its smoothed edge is not doubled.
-- **Soft masks:** the scene of the mask is drawn only for the current tile and is kept for the following items of the tile. Outside of the group the value is constant. `/TR` is a table for smooth functions and an exact call for the others.
-- **Images:** decoded once in parts and shared, with a fast way for 8 bits without `/Decode`. A smaller output uses prepared reduced versions (averaging weighted by the alpha), the center of the pixel is sampled, and the mask has its own resolution. An affine image needs one computation per row and an increment, without accumulating the error. Colors are converted only for the parts that are drawn.
-- **Shadings:** axial and radial ones by a table of colors along the parameter, with the error under one step of the output. Meshes and patches are divided in the tile, see [Meshes and patches](#meshes-and-patches).
+- **Soft masks:** the scene of the mask is drawn only for the current tile and is kept for the following items of the tile. Outside of the group the value is constant. `/TR` is computed exactly, an equal value once.
+- **Images:** reduced first, then converted: only the drawn pixels go through the color management. See [Images](#images).
+- **Shadings:** the function is computed exactly for each pixel, without a table of colors (owner 2026-12-29, 2026-12-30); an equal parameter is computed once. Meshes and patches are divided in the tile, see [Meshes and patches](#meshes-and-patches).
 - **Tiling patterns:** a repeated cell, if it uses only Normal; else all cells are drawn into one group.
 - **Color:** a change of the space of a tile converts only covered pixels, by rows, and a run of equal pixels only once. The constant colors do not use `PDFColor`, which allocates memory for more than 4 components, but one continuous array.
 
@@ -543,6 +543,25 @@ Measured on 2026-12-29 in Release (Ryzen 9 7950X, one thread, the best of five r
 | High narrow triangles, each with its own top | 2.3 ms | 37 ms | 60 ms, over the limit |
 
 A glyph inside of a clip with 1,000 edges needs 1.4 us, one crossed by it 7 us.
+
+#### Images
+
+Decided with the owner on 2026-12-30. Today the whole image is converted to RGB and then reduced: the scan of the benchmark needs 588 ms of preparation with one thread and 4 to 50 ms of drawing.
+
+- **One shared object of a decoded image,** immutable, with the samples as they are in the document (1 to 16 bits, its own color space) and with its reduced levels. The scene, later also the compiled page, only refers to it. It is released with the last page that uses it. It is a class of its own, independent of the renderer, because the normal page drawing will use it too.
+- **Order:** the values of an Indexed image are replaced by the colors of the base space and a color key is evaluated before the reduction. Then the image is reduced or sampled in its own color space, and only the result is converted to the blending space of the group. `/Decode` is linear, so it can be applied after the reduction.
+- **An image parallel to the axes** (also turned by 90 degrees or mirrored) is reduced by the exact mean over the area of the pixel. Each tile reads only its part of the source.
+- **Levels** (a mipmap) for a large reduction, so its cost does not depend on the size of the image: the first level is a quarter in each direction, each next one again a quarter, together about 6 % more samples. They have 16 bits. An image of 1 bit has a level of an eighth with the number of the black samples, which is exact in one byte. A level is used from a reduction of about eight times (measure the limit) and it is never the result: the mean over the area of the pixel is computed from it. The level is chosen for the whole image, never for a tile. It is created at the first need, in the preparation, and it lives as long as the image.
+- **Other matrices:** bilinear sampling, for a reduction from a reduced version.
+- **Images of 1 bit** keep one bit for a sample, the black ones are counted by 64 at once.
+- **A mask** has its own resolution and levels, it is not resized to the image. `/Matte` needs both at the same place and is removed before the conversion of the color. Colors are averaged by the weight of their alpha.
+- **Shortcuts:** 8 bits without `/Decode`, the same color space as the group, an opaque image.
+- **Settings of the draw list, off by default:** the darkening of thin strokes of black and white scans (`PDFImageScaling::DEFAULT_INK_GAMMA`), as the check of the print needs exact amounts of ink, and the smoothing of an enlarged image without `/Interpolate`. The two passes of the normal view turn both on, so that the tiles agree with the first pass.
+- **An image in a hidden layer** is decoded and converted today and then thrown away: `paintXObjectImage` has to ask `isContentSuppressed` first. Other invisible images (outside of the clip or of the view) are decoded as the others, a special way for them is not worth it.
+- **Not done:** decoding of JPEG and JPEG 2000 in a smaller size. The levels do this work for all formats in the same way.
+- **Failed allocations are not handled,** as in the whole program. There are only limits against hostile documents.
+
+Later waves: a small cache of decoded images for one version of the document beside the font cache, which holds the last used ones, so an image on more pages is decoded once (there is no list of shared images made in advance, a shared `/Resources` would say that each page uses everything), and parallel decoding in the preparation of a page (step 9); the normal page drawing (step 11).
 
 #### Meshes and patches
 
@@ -756,6 +775,16 @@ Found by reading the code and the sources of Little CMS on 2026-12-29, approved 
 6. **The rendering intent moves from the toolbar to the right panel**, below the printing profile and above the option of 2 (owner 2026-12-29). The toolbar keeps the two toggles *Soft Proof* and *Gamut Check* and the zoom. The card *Proofing*, which only repeats the state of the controls, is removed; a line below the intent tells when the empty paper has the color of the paper of the press.
 
 Update the help page of the tool and the texts for the assistants. The changes of the user interface (the option of 2, the zoom, the place of the intent) are drawn in Figma and approved by the owner first, together with the two tools above.
+
+### Step 11: Memory of the images in the normal view
+
+Decided by the owner on 2026-12-30. A compiled page holds each image converted to RGB in its full size, 4 bytes for a pixel. It is the largest part of the cache of compiled pages, and for some documents its limit of 512 MB is not enough.
+
+- The compiled page refers to the shared [decoded image](#images) in place of its own copy in RGB. A gray scan then needs about a quarter of the memory, a black and white one about a thirtieth. An image painted more times or on more pages is there once, and also its memory is counted once.
+- What is drawn is reduced first and converted then, only in the size of the output. The result for the current zoom is kept in `PDFScaledImageCache`, so scrolling converts nothing. A new zoom begins from the levels, not from the whole image.
+- The default limit of the cache of compiled pages (`cacheCompiledPages`) grows from 512 MB to 1 GB. Each open document has its own cache.
+- A page larger than the limit is not drawn at all today, only an error is shown (`PDFAsynchronousPageCompiler::onPageCompiled`). The page being shown has to be drawn always, also over the limit; then the other pages leave the cache.
+- **Measure before and after** on real documents, above all scans and photographs: the memory of a page, the number of pages in the cache, the time of the first drawing, of scrolling and of a change of the zoom, with 512 MB and with 1 GB. The repaint in the GUI thread must not become slower; if the conversion is too slow there, it belongs to a worker thread.
 
 ### If the release cannot wait
 
