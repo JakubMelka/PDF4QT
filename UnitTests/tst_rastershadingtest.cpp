@@ -1461,7 +1461,9 @@ void RasterShadingTest::itemsOfMoreTiles()
     }
     const Page page(writeMesh("/ShadingType 4 /ColorSpace /DeviceRGB", mesh, 3), QSize(200, 200), 64);
     const std::vector<float> values = getSourceRows(page, 0, QPointF(), QPoint(96, 96));
-    const auto getRed = [&values](int x, int y) { return values[size_t(SOURCE_ROWS * SOURCE_ROWS + (y - 96) * SOURCE_ROWS + x - 96)]; };
+
+    // The planes have the complements of the components
+    const auto getRed = [&values](int x, int y) { return 1.0f - values[size_t(SOURCE_ROWS * SOURCE_ROWS + (y - 96) * SOURCE_ROWS + x - 96)]; };
     QVERIFY(getRed(102, 117) == 1.0f && getRed(142, 117) == 1.0f && getRed(102, 147) == 1.0f && getRed(142, 147) == 1.0f);
     QVERIFY(getRed(98, 140) == 0.0f && values[size_t((140 - 96) * SOURCE_ROWS + 98 - 96)] == 1.0f);
 }
