@@ -1338,16 +1338,27 @@ void RasterColorTest::overprintModeWithDefaultCmyk()
     const std::vector<Case> cases = { { "k", false, "0 0.8 0 0 k" + area, true },
                                       { "K", false, "0 0.8 0 0 K 100 w 50 100 m 150 100 l S", true },
                                       { "cs", false, "/DeviceCMYK cs 0 0.8 0 0 scn" + area, true },
+                                      { "name in the resources", false, "NAME cs 0 0.8 0 0 scn" + area, true },
+                                      { "array in the resources", false, "ARRAY cs 0 0.8 0 0 scn" + area, true },
+                                      { "stroke, array in the resources", false, "ARRAY CS 0 0.8 0 0 SCN 100 w 50 100 m 150 100 l S", true },
+                                      { "name of /DefaultCMYK", false, "/DefaultCMYK cs 0 0.8 0 0 scn" + area, false },
+                                      { "name, another profile", true, "NAME cs 0 0.8 0 0 scn" + area, false },
+                                      { "uncolored pattern, name", false, "NAMEDPATTERN cs 0 0.8 0 0 UNCOLORED scn" + area, true },
+                                      { "uncolored pattern, array", false, "ARRAYPATTERN cs 0 0.8 0 0 UNCOLORED scn" + area, true },
+                                      { "uncolored pattern, resources", false, "RESOURCEPATTERN cs 0 0.8 0 0 UNCOLORED scn" + area, true },
+                                      { "uncolored pattern, ICCBased", false, "PROFILEPATTERN cs 0 0.8 0 0 UNCOLORED scn" + area, false },
                                       { "text", false, "0 0.8 0 0 k BT FONT 100 Tf 50 50 Td (A) Tj ET", true },
                                       { "stencil", false, "0 0.8 0 0 k q 100 0 0 100 50 50 cm STENCIL Do Q", true },
                                       { "another profile", true, "0 0.8 0 0 k" + area, false },
                                       { "nested group", false, "GROUP Do", true },
+                                      { "nested group, array", false, "GROUPOFARRAY Do", true },
                                       { "ICCBased", false, "ICC cs 0 0.8 0 0 scn" + area, false },
                                       { "Separation", false, "SEPARATION cs 1 scn" + area, false },
                                       { "form with the profile of the group", true, "FORM Do", true },
                                       { "form with another profile", false, "OTHERFORM Do", false },
                                       { "color of the page in a form", false, "0 0.8 0 0 k EMPTYFORM Do", true },
                                       { "image", false, "q 100 0 0 100 50 50 cm IMAGE Do Q", false },
+                                      { "image, array", false, "q 100 0 0 100 50 50 cm IMAGEOFARRAY Do Q", false },
                                       { "sh", false, "q 50 50 100 100 re W n SHADING sh Q", false },
                                       { "shading pattern", false, "/Pattern cs PATTERN scn" + area, false } };
     for (const Case& testCase : cases)
@@ -1369,6 +1380,15 @@ void RasterColorTest::overprintModeWithDefaultCmyk()
             }
         };
         // A longer name before the shorter one in it
+        replace("NAMEDPATTERN", [&]() { return page.addColorSpace("[/Pattern /DeviceCMYK]"); });
+        replace("ARRAYPATTERN", [&]() { return page.addColorSpace("[/Pattern [/DeviceCMYK]]"); });
+        replace("RESOURCEPATTERN", [&]() { return page.addColorSpace("[/Pattern " + page.addColorSpace("/DeviceCMYK") + "]"); });
+        replace("PROFILEPATTERN", [&]() { return page.addColorSpace("[/Pattern " + profile + "]"); });
+        replace("UNCOLORED", [&]() { return page.addTilingPattern(page.addState("/op true /OPM 1") + " gs 0 0 40 40 re f", QRectF(0, 0, 40, 40), 40, 40, QTransform(), false); });
+        replace("GROUPOFARRAY", [&]() { return page.addGroup(object, false, false, "[/DeviceCMYK]"); });
+        replace("IMAGEOFARRAY", [&]() { return page.addImage(RasterTestImageData{ 1, 1, 8, "[/DeviceCMYK]", { 0, 204, 0, 0 }, QByteArray() }); });
+        replace("NAME", [&]() { return page.addColorSpace("/DeviceCMYK"); });
+        replace("ARRAY", [&]() { return page.addColorSpace("[/DeviceCMYK]"); });
         replace("EMPTYFORM", [&]() { return page.addForm(area.trimmed()); });
         replace("OTHERFORM", [&]() { return page.addForm(object, getResources(otherProfile)); });
         replace("FORM", [&]() { return page.addForm(object, getResources(profile)); });
