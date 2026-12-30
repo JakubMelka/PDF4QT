@@ -230,6 +230,8 @@ private slots:
     void interpolatedJumps_data();
     void interpolatedJumps();
     void interpolatedPeaks();
+    void interpolatedBends_data();
+    void interpolatedBends();
     void exactColors_data();
     void exactColors();
     void memoryOfInterpolation();
@@ -1092,6 +1094,62 @@ void RasterShadingTest::interpolatedPeaks()
         }, 1.0e-6);
         QVERIFY2(failure.isEmpty(), qPrintable(failure));
     }
+}
+
+void RasterShadingTest::interpolatedBends_data()
+{
+    QTest::addColumn<int>("type");
+    QTest::newRow("between the tested points") << 0;
+    QTest::newRow("samples") << 1;
+    QTest::newRow("bounds over a PostScript function") << 2;
+}
+
+void RasterShadingTest::interpolatedBends()
+{
+    // Peaks that no node and no tested point shows as they are. The axis has 180 pixels, so there are 32 cells, 512 parts, and 2048 intervals between the tested points.
+    QFETCH(int, type);
+    const Page::Write write = [type](RasterTestPage& page)
+    {
+        QByteArray function;
+        if (type == 0)
+        {
+            // Each cell has a jump in its first part, so it is tested in the parts too. The other parts have the peak 2.4 / 2048 in the interval between the first two tested
+            // points: the value in the first one is 0.9 / 2048, under the tolerance, and in the second one 0. Only the change of the slope shows it.
+            function = page.addStream("/FunctionType 4 /Domain [0 1] /Range [0 1]", "{ dup 32 mul dup floor sub 0.03125 lt { pop 1 } { 512 mul dup floor sub 4 mul 1.385 sub abs 0.0019 mul 0.001171875 exch sub } ifelse }");
+        }
+        else if (type == 1)
+        {
+            // Single samples with 1, nearer to each other than the tested points
+            QByteArray samples(4096, char(0));
+            for (int i = 11; i < samples.size(); i += 37)
+            {
+                samples[i] = '\xff';
+            }
+            function = page.addStream("/FunctionType 0 /Domain [0 1] /Range [0 1] /Size [4096] /BitsPerSample 8", samples);
+        }
+        else
+        {
+            // The bends of a PostScript function are not known, but the bounds behind it are
+            const QByteArray outer = page.addStream("/FunctionType 4 /Domain [0 1] /Range [0 1]", "{ pop 0 }");
+            function = "<< /FunctionType 3 /Domain [0 1] /Bounds [0.2 0.4 0.4002] /Encode [0 1 0 1 0 1 0 1] /Functions [" + outer + " " + outer + RasterTestPage::createExponentialFunction({ 1 }, { 1 }) + " " + outer + "] >>";
+        }
+        page.add(page.addShading("/ShadingType 2 /ColorSpace /DeviceGray /Extend [true true] /Coords [11.3 40.7 161.3 140.2] /Function " + function) + " sh");
+    };
+    const Page page(write);
+    const Page exactPage(write, QSize(SIZE, SIZE), 128, getExactLimits());
+    QVERIFY(page.errors.empty() && exactPage.errors.empty());
+    const std::vector<float> exact = exactPage.draw();
+    const double difference = getDifference(page.draw(), exact);
+    QVERIFY2(difference <= INTERPOLATION_ERROR, qPrintable(QString::number(1024.0 * difference)));
+
+    // Some pixels are in the peaks
+    const auto isPeak = [type](float value) { return type == 0 ? value > 0.0011f && value < 0.0012f : value > 0.9f; };
+    int count = 0;
+    for (size_t i = 0; i < exact.size(); i += 4)
+    {
+        count += isPeak(exact[i]) ? 1 : 0;
+    }
+    QVERIFY2(count > 0, qPrintable(QString::number(count)));
 }
 
 void RasterShadingTest::exactColors_data()
