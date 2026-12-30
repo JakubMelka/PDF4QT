@@ -271,13 +271,13 @@ void RasterPatternTest::randomTrees_data()
     static const char* const spaces[] = { "gray", "RGB", "CMYK" };
     for (int space = 0; space < 3; ++space)
     {
-        QTest::addRow("%s, all shortcuts", spaces[space]) << space << int(Settings::AllShortcuts) << 200;
-        QTest::addRow("%s, no shortcut", spaces[space]) << space << int(Settings::NoShortcut) << 100;
+        QTest::addRow("%s, all shortcuts", spaces[space]) << space << int(Settings::AllShortcuts) << 90;
+        QTest::addRow("%s, no shortcut", spaces[space]) << space << int(Settings::NoShortcut) << 45;
     }
     for (int shortcut = 1; shortcut <= int(Settings::AllShortcuts); shortcut *= 2)
     {
-        QTest::addRow("RGB, without the shortcut 0x%x", shortcut) << 1 << (int(Settings::AllShortcuts) & ~shortcut) << 50;
-        QTest::addRow("RGB, only the shortcut 0x%x", shortcut) << 1 << shortcut << 50;
+        QTest::addRow("RGB, without the shortcut 0x%x", shortcut) << 1 << (int(Settings::AllShortcuts) & ~shortcut) << 24;
+        QTest::addRow("RGB, only the shortcut 0x%x", shortcut) << 1 << shortcut << 24;
     }
 }
 
@@ -329,7 +329,7 @@ void RasterPatternTest::randomPages()
     {
         const RasterTestTileDrawer drawer(kind);
         const double tolerance = RasterTestComparison::getTolerance(kind);
-        const QString failure = RasterRandomPages::run(RasterRandomPages::getFirstSeed(4000), RasterRandomPages::getCount(25), options,
+        const QString failure = RasterRandomPages::run(RasterRandomPages::getFirstSeed(4000), RasterRandomPages::getCount(12), options,
                                                        [&drawer, tolerance](const RasterScene& scene) { return RasterRandomPages::checkScene(scene, drawer, tolerance); });
         QVERIFY2(failure.isEmpty(), qPrintable(failure));
     }

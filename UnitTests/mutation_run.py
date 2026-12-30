@@ -76,8 +76,10 @@ TESTS = {
     'pdfrastercoverage': 'UnitTestsRasterClip,UnitTestsRasterCoverage,UnitTestsRasterDrawList,UnitTestsCompositor,UnitTestsTileRenderer',
     'pdfrastercolors': 'UnitTestsRasterColor,UnitTestsRasterSink,UnitTestsRasterDrawList,UnitTestsTileRenderer,UnitTestsCompositor',
     'pdfrastersink': 'UnitTestsRasterSink,UnitTestsTileRenderer,UnitTestsRasterDrawList,UnitTestsCompositor',
-    'pdfrasterdrawlist': 'UnitTestsRasterDrawList,UnitTestsTileRenderer,UnitTestsCompositor',
-    'pdftilerenderer': 'UnitTestsTileRenderer,UnitTestsRasterDrawList,UnitTestsCompositor',
+    'pdfrasterdrawlist': 'UnitTestsRasterDrawList,UnitTestsRasterSoftMask,UnitTestsRasterPattern,UnitTestsTileRenderer,UnitTestsCompositor',
+    'pdftilerenderer': 'UnitTestsTileRenderer,UnitTestsRasterSoftMask,UnitTestsRasterPattern,UnitTestsRasterDrawList,UnitTestsCompositor',
+    'pdfrastersoftmask': 'UnitTestsRasterSoftMask,UnitTestsTileRenderer',
+    'pdfrasterpattern': 'UnitTestsRasterPattern,UnitTestsTileRenderer',
     'pdfrasterscenerecorder': 'UnitTestsRasterScene,UnitTestsDefaultColorSpaces',
     'pdfpagecontentprocessor': 'UnitTestsDefaultColorSpaces,UnitTestsPageDrawing,UnitTestsRasterScene,UnitTestsContentProcessor,UnitTestsTransparencyRenderer',
 }
