@@ -73,6 +73,11 @@ private slots:
     void tints();
     void convertedRows();
     void convertedRowsOfManyColors();
+    void convertedGroup_data();
+    void convertedGroup();
+    void groupsWithoutProfiles();
+    void objectsWithoutProfiles();
+    void numbersOutOfRange();
     void zeroComponents();
     void effectiveSpaces();
     void deviceSpaceOfGroup();
@@ -193,6 +198,14 @@ private:
     static pdf::PDFRasterGroupColorsPointer createGroup(Model model, std::vector<QByteArray> inks) { return createGroup({ RasterTestTree::createSpace(model) }, std::move(inks)); }
 
     static pdf::PDFRasterConversionMode getMode() { return pdf::PDFRasterConversionMode(); }
+
+    static pdf::PDFColorSpacePointer parseSpace(const QByteArray& text, const pdf::PDFDocument& document = pdf::PDFDocument())
+    {
+        pdf::PDFParser parser(text, nullptr, pdf::PDFParser::None);
+        return pdf::PDFAbstractColorSpace::createColorSpace(nullptr, &document, nullptr, parser.getObject());
+    }
+
+    static pdf::PDFCMSPointer createLittleCms() { return RasterTestDrawer::createColorManagement(pdf::PDFDocument(), RasterTestDrawOptions::ColorManagement::LittleCms); }
 
     static pdf::PDFColorSpacePointer createIndexed(pdf::PDFColorSpacePointer base, const QByteArray& table, int maximum)
     {
@@ -805,6 +818,203 @@ void RasterColorTest::convertedRowsOfManyColors()
             QVERIFY(std::abs(double(planes[j][i]) - expected[j]) < 1.0e-6);
         }
     }
+}
+
+void RasterColorTest::convertedGroup_data()
+{
+    QTest::addColumn<int>("source");
+    QTest::addColumn<int>("target");
+    for (const int source : { 0, 1, 2 })
+    {
+        for (const int target : { 0, 1, 2 })
+        {
+            QTest::addRow("%d to %d", source, target) << source << target;
+        }
+    }
+}
+
+void RasterColorTest::convertedGroup()
+{
+    // Colors times alpha of a group to the space of its parent, each pixel by 10.4.2. The pixels with the alpha 0 are 0 in all planes, a plane that
+    // nobody has painted is not given, and the rows are longer than the converted part.
+    QFETCH(int, source);
+    QFETCH(int, target);
+    const RasterColorSpace sourceSpace{ Model(source), QByteArray() };
+    const RasterColorSpace targetSpace{ Model(target), QByteArray() };
+    const pdf::PDFRasterColorConversion conversion(RasterTestTree::createSpace(Model(source)), RasterTestTree::createSpace(Model(target)), pdf::PDFCMSPointer(new pdf::PDFCMSGeneric()), getMode());
+    QCOMPARE(conversion.isIdentity(), source == target);
+    QCOMPARE(conversion.getSourceCount(), sourceSpace.getComponentCount());
+    QCOMPARE(conversion.getTargetCount(), targetSpace.getComponentCount());
+
+    constexpr int ROW = 64;
+    constexpr int COUNT = 32;
+    constexpr int ROWS = 32;
+    pdf::PDFGraphicsKernelMemory planesMemory;
+    planesMemory.allocate(9 * ROW * ROWS * sizeof(float));
+    std::mt19937 generator(11);
+    float* alpha = planesMemory.takeFloats(ROW * ROWS);
+    std::array<float*, 4> colors = { };
+    std::array<float*, 4> result = { };
+    for (size_t i = 0; i < colors.size(); ++i)
+    {
+        colors[i] = planesMemory.takeFloats(ROW * ROWS);
+        result[i] = planesMemory.takeFloats(ROW * ROWS);
+        std::fill_n(result[i], ROW * ROWS, -3.0f);
+    }
+    for (int i = 0; i < ROW * ROWS; ++i)
+    {
+        // Pixels without anything, with the same color as the one before, only with another alpha, and new ones
+        const int kind = i % 7;
+        alpha[i] = kind == 2 || kind == 3 ? 0.0f : kind == 4 && i > 0 ? alpha[i - 1] : float(1 + generator() % 64) / 64.0f;
+        for (float* plane : colors)
+        {
+            const float tint = float(generator() % 65) / 64.0f;
+            plane[i] = kind == 6 ? plane[i - 1] / std::max(alpha[i - 1], 0.001f) * alpha[i] : kind == 5 ? plane[i - 1] : tint * alpha[i];
+        }
+    }
+
+    // The memory has exactly the size that the conversion asks for
+    const int emptyPlane = conversion.getSourceCount() - 1;
+    std::array<const float*, 4> sources = { colors[0], colors[1], colors[2], colors[3] };
+    sources[size_t(emptyPlane)] = source == 0 ? colors[0] : nullptr;
+    pdf::PDFGraphicsKernelMemory memory;
+    memory.allocate(quint64(conversion.getMemorySize(COUNT)));
+    conversion.convert(sources.data(), alpha, result.data(), ROW, COUNT, ROWS, memory);
+    QCOMPARE(memory.getMark(), quint64(0));
+    for (int y = 0; y < ROWS; ++y)
+    {
+        for (int x = 0; x < ROW; ++x)
+        {
+            const int index = y * ROW + x;
+            Values expected(targetSpace.getComponentCount(), 0.0);
+            if (alpha[index] > 0.0f)
+            {
+                RasterColorValues values;
+                for (int i = 0; i < conversion.getSourceCount(); ++i)
+                {
+                    const double tint = sources[size_t(i)] ? std::min(1.0, double(sources[size_t(i)][index]) / double(alpha[index])) : 0.0;
+                    values.push_back(sourceSpace.isSubtractive() ? tint : 1.0 - tint);
+                }
+                expected = RasterReferenceCompositor::convertDeviceColor(values, sourceSpace, targetSpace);
+                for (double& value : expected)
+                {
+                    value = targetSpace.isSubtractive() ? value : 1.0 - value;
+                }
+            }
+            for (size_t i = 0; i < result.size(); ++i)
+            {
+                const double value = i < expected.size() && x < COUNT ? expected[i] : -3.0;
+                QVERIFY2(std::abs(double(result[i][index]) - value) < 1.0e-6, qPrintable(QString("Pixel %1 %2, plane %3: %4, expected %5").arg(x).arg(y).arg(i).arg(double(result[i][index])).arg(value)));
+            }
+        }
+    }
+
+    // Gray is only the black ink, also with profiles, which would make it from four inks (11.7.5.3 and 10.4.2.3)
+    if (source == 0 && target == 2)
+    {
+        const pdf::PDFRasterColorConversion profileConversion(RasterTestTree::createSpace(Model::Gray), RasterTestTree::createSpace(Model::CMYK), createLittleCms(), getMode());
+        const std::vector<float> black(result[3], result[3] + COUNT);
+        profileConversion.convert(sources.data(), alpha, result.data(), ROW, COUNT, ROWS, memory);
+        QVERIFY(std::equal(black.cbegin(), black.cend(), result[3]));
+        QVERIFY(std::all_of(result[0], result[0] + COUNT, [](float value) { return value == 0.0f; }));
+    }
+}
+
+void RasterColorTest::groupsWithoutProfiles()
+{
+    // A color management without profiles cannot convert a CIE-based space of a group: it is taken for the device space with the same components
+    const pdf::PDFCMSPointer cms(new pdf::PDFCMSGeneric());
+    RasterTestPage page;
+    const QByteArray cmykProfile = page.createIccBased(RasterTestProfiles::createCmyk(), 4);
+    const QByteArray grayProfile = page.createIccBased(RasterTestProfiles::createGray(1.0), 1);
+    const QByteArray rgbProfile = page.createIccBased(RasterTestProfiles::createRgb(1.0), 3);
+    const pdf::PDFDocument document = page.build();
+    const std::array<pdf::PDFColorSpacePointer, 3> profiles = { parseSpace(grayProfile, document), parseSpace(rgbProfile, document), parseSpace(cmykProfile, document) };
+
+    pdf::PDFGraphicsKernelMemory planesMemory;
+    planesMemory.allocate(9 * 16 * sizeof(float));
+    std::array<float*, 9> planes = { };
+    for (size_t i = 0; i < planes.size(); ++i)
+    {
+        planes[i] = planesMemory.takeFloats(16);
+        std::fill_n(planes[i], 16, i == 8 ? 1.0f : 0.1f * float(i + 1));
+    }
+    for (size_t source = 0; source < profiles.size(); ++source)
+    {
+        for (size_t target = 0; target < profiles.size(); ++target)
+        {
+            const RasterColorSpace sourceSpace{ Model(source), QByteArray() };
+            const RasterColorSpace targetSpace{ Model(target), QByteArray() };
+            const pdf::PDFRasterColorConversion conversion(profiles[source], RasterTestTree::createSpace(Model(target)), cms, getMode());
+            QCOMPARE(conversion.isIdentity(), source == target);
+            pdf::PDFGraphicsKernelMemory memory;
+            memory.allocate(quint64(conversion.getMemorySize(16)));
+            conversion.convert(planes.data(), planes[8], planes.data() + 4, 16, 16, 1, memory);
+            RasterColorValues values;
+            for (int i = 0; i < sourceSpace.getComponentCount(); ++i)
+            {
+                values.push_back(sourceSpace.isSubtractive() ? 0.1 * (i + 1) : 1.0 - 0.1 * (i + 1));
+            }
+            const RasterColorValues expected = RasterReferenceCompositor::convertDeviceColor(values, sourceSpace, targetSpace);
+            for (size_t i = 0; i < expected.size(); ++i)
+            {
+                QVERIFY(std::abs(double(planes[4 + i][7]) - (targetSpace.isSubtractive() ? expected[i] : 1.0 - expected[i])) < 1.0e-6);
+            }
+        }
+    }
+}
+
+void RasterColorTest::objectsWithoutProfiles()
+{
+    // A color of a CIE-based space is taken from the normal view then: its color in RGB, converted by 10.4.2. More colors at once give the same.
+    const pdf::PDFColorSpacePointer space = parseSpace("[/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [1 1 1] /Matrix [0.4124 0.2126 0.0193 0.3576 0.7152 0.1192 0.1805 0.0722 0.9505] >>]");
+    const pdf::PDFCMSGeneric cms;
+    pdf::PDFRenderErrorReporterDummy reporter;
+    for (const Model model : { Model::Gray, Model::RGB, Model::CMYK })
+    {
+        const Conversion conversion(space, createGroup(model, { }), getMode());
+        const std::array<std::array<float, 3>, 2> colors = { { { 0.9f, 0.4f, 0.1f }, { 0.2f, 0.3f, 0.8f } } };
+        pdf::PDFGraphicsKernelMemory memory;
+        memory.allocate(8 * 64 * sizeof(float) + quint64(conversion.getMemorySize(16)));
+        float* source = memory.takeFloats(48);
+        std::array<float*, pdf::PDFRasterComponents::MAXIMUM> planes = { };
+        for (int i = 0; i < 48; ++i)
+        {
+            source[i] = colors[size_t(i / 3 % 2)][size_t(i % 3)];
+        }
+        for (int i = 0; i < 4; ++i)
+        {
+            planes[size_t(i)] = memory.takeFloats(16);
+        }
+        conversion.convert(source, planes.data(), 16, memory);
+        for (size_t index = 0; index < colors.size(); ++index)
+        {
+            const QColor view = space->getColor(pdf::PDFColor(colors[index][0], colors[index][1], colors[index][2]), &cms, pdf::RenderingIntent::RelativeColorimetric, &reporter);
+            const RasterColorSpace target{ model, QByteArray() };
+            const RasterColorValues expected = RasterReferenceCompositor::convertDeviceColor({ view.redF(), view.greenF(), view.blueF() }, RasterColorSpace::rgb(), target);
+            const Conversion::Tints result = conversion.getTints(colors[index].data());
+            for (size_t i = 0; i < expected.size(); ++i)
+            {
+                const double tint = target.isSubtractive() ? expected[i] : 1.0 - expected[i];
+                QVERIFY(std::abs(double(result[i]) - tint) < 1.0e-5);
+                QCOMPARE(planes[i][index], result[i]);
+                QCOMPARE(planes[i][14 + index], result[i]);
+            }
+        }
+    }
+}
+
+void RasterColorTest::numbersOutOfRange()
+{
+    // The components are limited to their range (8.6.4), what is not a number is 0
+    const float infinity = std::numeric_limits<float>::infinity();
+    const Conversion conversion(RasterTestTree::createSpace(Model::CMYK), createGroup(Model::CMYK, { }), getMode());
+    const std::array<float, 4> color = { 7.0f, -7.0f, std::numeric_limits<float>::quiet_NaN(), infinity };
+    const Conversion::Tints result = conversion.getTints(color.data());
+    QCOMPARE((std::array<float, 4>{ result[0], result[1], result[2], result[3] }), (std::array<float, 4>{ 1.0f, 0.0f, 0.0f, 0.0f }));
+    const Conversion rgbConversion(RasterTestTree::createSpace(Model::CMYK), createGroup(Model::RGB, { }), getMode());
+    QCOMPARE(rgbConversion.getTints(color.data())[0], 1.0f);
+    QCOMPARE(rgbConversion.getTints(color.data())[2], 0.0f);
 }
 
 void RasterColorTest::zeroComponents()

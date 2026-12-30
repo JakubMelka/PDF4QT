@@ -26,8 +26,10 @@
 #include "pdfparser.h"
 #include "pdfrastersink.h"
 #include "pdftilerenderer.h"
+#include "rastertestpages.h"
 #include "rastertesttree.h"
 
+#include <QRegion>
 #include <QtTest>
 
 #include <algorithm>
@@ -35,7 +37,10 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <numeric>
+#include <random>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace pdftest;
@@ -50,12 +55,17 @@ private slots:
     void amountsOfRandomTrees_data();
     void amountsOfRandomTrees();
     void planesOfPresentInks();
+    void tilesOfPicture_data();
+    void tilesOfPicture();
+    void memoryOfSinks_data();
+    void memoryOfSinks();
     void values();
     void shapeOfPage();
     void pictureOfProcessInks();
     void pictureOfSpotInks();
     void pictureOfManyInks();
     void pictureOfRgbOutput();
+    void pictureWithProfiles();
     void sums();
     void sumsOfActiveInks();
     void coverageLimit();
@@ -144,6 +154,7 @@ void RasterSinkTest::amountsOfRandomTrees_data()
     QTest::newRow("CMYK") << int(Model::CMYK) << int(Model::CMYK);
     QTest::newRow("RGB to CMYK") << int(Model::RGB) << int(Model::CMYK);
     QTest::newRow("gray to CMYK") << int(Model::Gray) << int(Model::CMYK);
+    QTest::newRow("CMYK to gray") << int(Model::CMYK) << int(Model::Gray);
     QTest::newRow("CMYK to RGB") << int(Model::CMYK) << int(Model::RGB);
     QTest::newRow("RGB") << int(Model::RGB) << int(Model::RGB);
 }
@@ -192,6 +203,11 @@ void RasterSinkTest::amountsOfRandomTrees()
                         const double tint = outputSpace.isSubtractive() ? process[i] : 1.0 - process[i];
                         QVERIFY2(std::abs(sink->getValue(int(i), QPoint(x, y)) - tint * result.alpha) < TOLERANCE, qPrintable(QString("Seed %1, pixel %2 %3").arg(seed).arg(x).arg(y)));
                     }
+                    for (int i = int(process.size()); i < SPOT; ++i)
+                    {
+                        // Nothing is left of the components of the page
+                        QCOMPARE(sink->getValue(i, QPoint(x, y)), 0.0);
+                    }
                     for (size_t i = 0; i < result.spots.size(); ++i)
                     {
                         QVERIFY(std::abs(sink->getValue(SPOT + int(i), QPoint(x, y)) - result.spots[i] * result.alpha) < TOLERANCE);
@@ -210,9 +226,9 @@ void RasterSinkTest::amountsOfRandomTrees()
 
 void RasterSinkTest::planesOfPresentInks()
 {
-    // 4 x 2 tiles. Black is in two of them, Orange in one, a white object leaves no ink, but it is not empty.
+    // 4 x 2 tiles. Black is in two of them, Orange in one, an object with less ink than a step of 16 bits leaves none, but it is not empty.
     const RasterTestTree tree = createTree(QSize(480, 200), { Node::fill(QRectF(100, 10, 60, 20), RasterSourceColor::cmyk(0, 0, 0, 1)), Node::fill(QRectF(400, 150, 80, 50), spot("Orange", 0.5)),
-                                                              Node::fill(QRectF(10, 140, 10, 10), RasterSourceColor::cmyk(0, 0, 0, 0)) });
+                                                              Node::fill(QRectF(10, 140, 10, 10), RasterSourceColor::cmyk(0, 0.000001, 0, 0)) });
     const std::unique_ptr<InkSink> sink = createInks(tree);
     QCOMPARE(sink->getTileCount(), 8);
     QCOMPARE(sink->getTileRect(7), QRect(384, 128, 96, 72));
@@ -233,6 +249,135 @@ void RasterSinkTest::planesOfPresentInks()
     const qint64 pixels = 4 * 128 * 128 + 128 * 72 + 2 * 96 * 72;
     const RasterTestTree empty = createTree(tree.size, { });
     QCOMPARE(sink->getSizeInBytes() - createInks(empty)->getSizeInBytes(), 2 * pixels);
+    QCOMPARE(createInks(empty)->getSizeInBytes(), qint64(8 * InkSink::PLANES * sizeof(std::vector<quint16>)));
+}
+
+void RasterSinkTest::tilesOfPicture_data()
+{
+    QTest::addColumn<QSize>("size");
+    QTest::addColumn<int>("tileCount");
+    QTest::newRow("whole tiles") << QSize(256, 256) << 4;
+    QTest::newRow("one pixel more") << QSize(257, 257) << 9;
+    QTest::newRow("one pixel less") << QSize(255, 255) << 4;
+    QTest::newRow("one pixel") << QSize(1, 1) << 1;
+}
+
+void RasterSinkTest::tilesOfPicture()
+{
+    // The corners of the picture have their own colors, so each tile is at its place
+    QFETCH(QSize, size);
+    QFETCH(int, tileCount);
+    const int right = size.width() - 1;
+    const int bottom = size.height() - 1;
+    const auto createPixel = [](int x, int y, double c, double m) { return Node::fill(QRectF(x, y, 1, 1), RasterSourceColor::cmyk(c, m, 0, 0)); };
+    const std::unique_ptr<InkSink> sink = createInks(createTree(size, { createPixel(0, 0, 0.2, 0), createPixel(right, 0, 0.4, 0), createPixel(0, bottom, 0, 0.6), createPixel(right, bottom, 0.8, 1) }));
+    QCOMPARE(sink->getTileCount(), tileCount);
+    QRegion region;
+    for (int tile = 0; tile < tileCount; ++tile)
+    {
+        QVERIFY(!region.intersects(sink->getTileRect(tile)));
+        region += sink->getTileRect(tile);
+    }
+    QCOMPARE(region, QRegion(QRect(QPoint(0, 0), size)));
+
+    InkPicture picture(*sink, InkPicture::Settings());
+    picture.draw();
+    QVERIFY(isNear(picture.getImage().pixel(right, bottom), getExpectedPixel(0.8, 1, 0, 0)));
+    if (right > 0)
+    {
+        QVERIFY(isNear(picture.getImage().pixel(0, 0), getExpectedPixel(0.2, 0, 0, 0)));
+        QVERIFY(isNear(picture.getImage().pixel(right, 0), getExpectedPixel(0.4, 0, 0, 0)));
+        QVERIFY(isNear(picture.getImage().pixel(0, bottom), getExpectedPixel(0, 0.6, 0, 0)));
+        QVERIFY(isNear(picture.getImage().pixel(1, 1), qRgb(255, 255, 255)));
+    }
+}
+
+void RasterSinkTest::memoryOfSinks_data()
+{
+    QTest::addColumn<int>("space");
+    QTest::addColumn<int>("output");
+    for (const int space : { 0, 1, 2 })
+    {
+        for (const int output : { 0, 1, 2 })
+        {
+            QTest::addRow("%d to %d", space, output) << space << output;
+        }
+    }
+}
+
+void RasterSinkTest::memoryOfSinks()
+{
+    // Full tiles, in which every pixel has another color, with exactly the memory that the sinks ask for. More of it is not there: the memory
+    // returns nullptr then. Nothing stays taken.
+    QFETCH(int, space);
+    QFETCH(int, output);
+    constexpr int SIZE = 64;
+    constexpr int COUNT = SIZE * SIZE;
+    RasterTestTree tree = createTree(QSize(SIZE, SIZE), { });
+    tree.pageSpace = Model(space);
+    Settings settings = tree.createSettings();
+    settings.tileSize = SIZE;
+    const pdf::PDFRasterDrawList drawList(tree.createScene(), settings);
+
+    pdf::PDFGraphicsKernelMemory planesMemory;
+    planesMemory.allocate(9 * COUNT * sizeof(float));
+    std::array<const float*, pdf::PDFRasterComponents::MAXIMUM> colors = { };
+    std::mt19937 generator(3);
+    const auto takePlane = [&planesMemory, &generator]()
+    {
+        float* plane = planesMemory.takeFloats(COUNT);
+        std::generate_n(plane, COUNT, [&generator]() { return float(generator() % 100000) / 200000.0f; });
+        return plane;
+    };
+    const int componentCount = drawList.getSpaceComponentCount(0);
+    for (int i = 0; i < componentCount; ++i)
+    {
+        colors[size_t(i)] = takePlane();
+    }
+    colors[SPOT] = takePlane();
+    colors[SPOT + 1] = takePlane();
+    float* alpha = planesMemory.takeFloats(COUNT);
+    std::fill_n(alpha, COUNT, 0.75f);
+
+    const pdf::PDFColorSpacePointer outputSpace = RasterTestTree::createSpace(Model(output));
+    CoverageSink::Settings coverageSettings;
+    coverageSettings.box = QRect(0, 0, SIZE, SIZE);
+    InkSink inkSink(drawList, outputSpace);
+    CoverageSink coverageSink(drawList, outputSpace, coverageSettings);
+    for (pdf::PDFRasterSink* sink : { static_cast<pdf::PDFRasterSink*>(&inkSink), static_cast<pdf::PDFRasterSink*>(&coverageSink) })
+    {
+        pdf::PDFGraphicsKernelMemory memory;
+        memory.allocate(quint64(sink->getMemorySize(SIZE)));
+        pdf::PDFRasterTile tile;
+        tile.rect = QRect(0, 0, SIZE, SIZE);
+        tile.rowLength = SIZE;
+        tile.componentCount = componentCount;
+        tile.inkCount = 2;
+        tile.colors = colors.data();
+        tile.alpha = alpha;
+        tile.memory = &memory;
+        sink->addTile(tile);
+        QCOMPARE(memory.getMark(), quint64(0));
+    }
+    const double sum = std::accumulate(colors[SPOT], colors[SPOT] + COUNT, 0.0);
+    QVERIFY(std::abs(coverageSink.getResult().pageSums[SPOT] - sum) < COUNT / 65535.0);
+
+    // The picture with an ink of a space with 32 colorants
+    std::vector<std::pair<QByteArray, double>> colorants = { { "Orange", 0.0 }, { "Lime", 0.0 } };
+    for (int i = 2; i < 32; ++i)
+    {
+        colorants.emplace_back("Other" + QByteArray::number(i), 0.0);
+    }
+    InkPicture::Settings pictureSettings;
+    const pdf::PDFColorSpacePointer inkSpace = RasterTestTree::createSpace(RasterSourceColor::deviceN(colorants, RasterColorSpace::cmyk(), { 0, 0, 0, 1 }));
+    pictureSettings.inks = { InkPicture::Ink{ "Orange", inkSpace, 0 }, InkPicture::Ink{ "Lime", inkSpace, 1 } };
+    InkPicture picture(inkSink, pictureSettings);
+    picture.draw();
+    QCOMPARE(picture.getImage().pixel(1, 1), qRgb(0, 0, 0));
+    pictureSettings.inks.clear();
+    InkPicture processPicture(inkSink, pictureSettings);
+    processPicture.draw();
+    QVERIFY(processPicture.getImage().pixel(1, 1) != qRgb(0, 0, 0));
 }
 
 void RasterSinkTest::values()
@@ -291,6 +436,7 @@ void RasterSinkTest::pictureOfProcessInks()
     QVERIFY(isNear(picture.getImage().pixel(199, 10), qRgb(255, 255, 255)));
     QVERIFY(isNear(picture.getImage().pixel(100, 100), qRgb(255, 255, 255)));
     QVERIFY(isNear(picture.getImage().pixel(49, 139), getExpectedPixel(0.5, 0, 0, 0.25)));
+    QCOMPARE(picture.getImage().pixel(140, 135), qRgb(255, 255, 255));
 
     // The paper is visible through the inks, a white object is no ink. The switched off inks do not change the values.
     const std::array<double, 3> paper = { 0.8, 0.9, 0.5 };
@@ -405,6 +551,34 @@ void RasterSinkTest::pictureOfRgbOutput()
     QCOMPARE(picture.getImage().pixel(15, 5), qRgb(255, 255, 255));
 }
 
+void RasterSinkTest::pictureWithProfiles()
+{
+    // An ink, whose alternate space is DeviceRGB, has the same color as when the output does not have the ink. The conversions through profiles
+    // are not those of 10.4.2, so the color management of the list has to be used everywhere.
+    const RasterSourceColor color = RasterSourceColor::separation("Orange", 1.0, RasterColorSpace::rgb(), { 0.2, 0.7, 0.4 });
+    RasterTestTree tree = createTree(QSize(16, 16), { Node::fill(QRectF(0, 0, 16, 16), color) });
+    Settings settings = tree.createSettings();
+    settings.cms = RasterTestDrawer::createColorManagement(pdf::PDFDocument(), RasterTestDrawOptions::ColorManagement::LittleCms);
+    const std::unique_ptr<InkSink> sink = createInks(tree, settings);
+    QCOMPARE(sink->getValue(SPOT, QPoint(3, 3)), 1.0);
+    InkPicture::Settings pictureSettings;
+    pictureSettings.inks = { InkPicture::Ink{ "Orange", RasterTestTree::createSpace(color), 0 } };
+    InkPicture picture(*sink, pictureSettings);
+    picture.draw();
+
+    settings.inks.clear();
+    const pdf::PDFRasterDrawList drawList(tree.createScene(), settings);
+    pdf::PDFRasterImageSink imageSink(drawList, pdf::PDFRasterImageSink::Depth::Bits8, pdf::PDFRGB{ 1.0f, 1.0f, 1.0f });
+    pdf::PDFTileRenderer(drawList, imageSink).draw(QRect(0, 0, 16, 16));
+    QVERIFY(isNear(picture.getImage().pixel(3, 3), imageSink.getImage().pixel(3, 3)));
+
+    // The page itself has another color by the simple conversions
+    const std::unique_ptr<InkSink> simpleSink = createInks(tree);
+    InkPicture simplePicture(*simpleSink, pictureSettings);
+    simplePicture.draw();
+    QVERIFY(!isNear(picture.getImage().pixel(3, 3), simplePicture.getImage().pixel(3, 3)));
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 //  Sums of the inks
 // ---------------------------------------------------------------------------------------------------------------------
@@ -412,7 +586,8 @@ void RasterSinkTest::pictureOfRgbOutput()
 void RasterSinkTest::sums()
 {
     // Cyan 0.4 on 100 x 50 pixels, half of them in the box; Orange with the alpha 0.5 on a fractional area
-    const RasterTestTree tree = createTree(QSize(300, 200), { Node::fill(QRectF(100, 100, 100, 50), RasterSourceColor::cmyk(0.4, 0, 0, 0)), Node::fill(QRectF(200.5, 10, 10, 10), spot("Orange", 0.8), RasterBlendMode::Normal, 0.5) });
+    const RasterTestTree tree = createTree(QSize(300, 200), { Node::fill(QRectF(100, 100, 100, 50), RasterSourceColor::cmyk(0.4, 0, 0, 0)), Node::fill(QRectF(200.5, 10, 10, 10), spot("Orange", 0.8), RasterBlendMode::Normal, 0.5),
+                                                              Node::fill(QRectF(250, 100, 5, 5), RasterSourceColor::cmyk(0, 0, 1, 0)) });
     CoverageSink::Settings settings;
     settings.box = QRect(150, 0, 100, 200);
     const CoverageSink::Result result = measure(tree, settings);
@@ -423,13 +598,23 @@ void RasterSinkTest::sums()
     QVERIFY(isSum(result.boxSums[SPOT], 0.4 * 100, 110));
     for (size_t i = 0; i < result.pageSums.size(); ++i)
     {
-        if (i != 0 && i != size_t(SPOT))
+        if (i == 2)
+        {
+            // Beside the box
+            QCOMPARE(result.pageSums[i], 25.0);
+            QCOMPARE(result.boxSums[i], 0.0);
+        }
+        else if (i != 0 && i != size_t(SPOT))
         {
             QCOMPARE(result.pageSums[i], 0.0);
             QCOMPARE(result.boxSums[i], 0.0);
         }
     }
     QCOMPARE(result.boxPixels, qint64(20000));
+
+    // The rows out of the box
+    settings.box = QRect(100, 110, 100, 20);
+    QVERIFY(isSum(measure(tree, settings).boxSums[0], 0.4 * 2000, 2000));
     QCOMPARE(result.pixelsOverLimit, qint64(0));
     QCOMPARE(result.richBlackPixels, qint64(0));
     QVERIFY(std::abs(result.peak - 0.4) < 1.0e-5);
@@ -485,6 +670,8 @@ void RasterSinkTest::coverageLimit()
     settings.box = QRect(0, 0, 20, 10);
     settings.coverageLimit = -1.0;
     QCOMPARE(measure(tree, settings).pixelsOverLimit, qint64(100));
+    const RasterTestTree lightTree = createTree(QSize(20, 10), { Node::fill(QRectF(0, 0, 10, 10), RasterSourceColor::cmyk(0.5, 0, 0, 0)) });
+    QCOMPARE(measure(lightTree, settings).pixelsOverLimit, qint64(100));
     settings.coverageLimit = 1.0e300;
     QCOMPARE(measure(tree, settings).pixelsOverLimit, qint64(0));
 }
@@ -501,6 +688,7 @@ void RasterSinkTest::richBlack_data()
     QTest::newRow("all") << QList<double>{ 1, 1, 1, 1 } << 0.95 << true;
     QTest::newRow("at the limit") << QList<double>{ 0.5, 0, 0, 0.95 } << 0.95 << true;
     QTest::newRow("under the limit") << QList<double>{ 0.5, 0, 0, 0.9499 } << 0.95 << false;
+    QTest::newRow("one step of 16 bits under the limit") << QList<double>{ 0.5, 0, 0, 62257.0 / 65535.0 } << 0.95 << false;
     QTest::newRow("error of a conversion") << QList<double>{ 0.0001, 0.0001, 0.0001, 1 } << 0.95 << false;
     QTest::newRow("smallest ink") << QList<double>{ 0, 0.00012, 0, 1 } << 0.95 << true;
     QTest::newRow("no black") << QList<double>{ 1, 1, 1, 0 } << 0.95 << false;
@@ -551,6 +739,7 @@ void RasterSinkTest::peak_data()
     // One pixel of a square of 8 x 8
     QTest::newRow("a pixel in a square") << QRectF(77, 33, 1, 1) << 8 << 2.0 + 2.0 / 64 << 2.0 + 2.0 / 64;
     QTest::newRow("a pixel in an odd square") << QRectF(77, 33, 1, 1) << 7 << 2.0 + 2.0 / 64 << 2.0 + 2.0 / 64;
+    QTest::newRow("a pixel in the smallest square") << QRectF(77, 33, 1, 1) << 2 << 2.5 << 2.5;
     // An area with the side 1.5 times larger has a square completely inside, wherever it is
     QTest::newRow("over the edge of tiles") << QRectF(121, 122, 12, 12) << 8 << 4.0 << 4.0;
     QTest::newRow("left upper corner of the box") << QRectF(10, 5, 12, 12) << 8 << 4.0 << 4.0;
@@ -594,6 +783,9 @@ void RasterSinkTest::peakOfSmallBox()
     // Wide, but low: the squares of 20 x 10 pixels
     settings.box = QRect(0, 20, 100, 10);
     settings.peakSize = 20;
+    QCOMPARE(measure(tree, settings).peak, 0.75);
+    // Narrow, but high: 10 x 20 pixels
+    settings.box = QRect(20, 0, 10, 100);
     QCOMPARE(measure(tree, settings).peak, 0.75);
 }
 
@@ -648,6 +840,7 @@ void RasterSinkTest::pixelsOfBox()
     QCOMPARE(CoverageSink::getPixels(QRectF(QPointF(-0.6, -1.4), QPointF(1.6, 1.4))), QRect(QPoint(-1, -1), QPoint(1, 0)));
     QVERIFY(!CoverageSink::getPixels(QRectF(QPointF(3.6, 3.6), QPointF(4.4, 9.0))).isValid());
     QVERIFY(CoverageSink::getPixels(QRectF(QPointF(-1.0e300, 0), QPointF(1.0e300, 1))).isValid());
+    QCOMPARE(CoverageSink::getPixels(QRectF(QPointF(-1.0e300, 0), QPointF(1.0e300, 1))).left(), -1000000000);
 }
 
 void RasterSinkTest::boxOutOfPage()
@@ -655,7 +848,7 @@ void RasterSinkTest::boxOutOfPage()
     const RasterTestTree tree = createTree(QSize(100, 100), { Node::fill(QRectF(0, 0, 100, 100), RasterSourceColor::cmyk(1, 1, 1, 1)) });
     CoverageSink::Settings settings;
     settings.coverageLimit = 1.0;
-    for (const QRect& box : { QRect(), QRect(200, 0, 10, 10), QRect(0, -20, 10, 10), QRect(QPoint(40, 10), QPoint(39, 60)), QRect(QPoint(10, 40), QPoint(60, 39)) })
+    for (const QRect& box : { QRect(), QRect(200, 0, 10, 10), QRect(0, -20, 10, 10), QRect(QPoint(40, 10), QPoint(39, 60)), QRect(QPoint(60, 10), QPoint(20, 60)), QRect(QPoint(10, 40), QPoint(60, 39)) })
     {
         for (const int peakSize : { 1, 8 })
         {
@@ -669,6 +862,15 @@ void RasterSinkTest::boxOutOfPage()
             QCOMPARE(result.richBlackPixels, qint64(0));
             QCOMPARE(result.peak, 0.0);
         }
+    }
+
+    // An empty place of a page
+    const RasterTestTree corner = createTree(QSize(100, 100), { Node::fill(QRectF(0, 0, 50, 50), RasterSourceColor::cmyk(1, 1, 1, 1)) });
+    settings.box = QRect(60, 10, 20, 20);
+    for (const int peakSize : { 1, 8 })
+    {
+        settings.peakSize = peakSize;
+        QCOMPARE(measure(corner, settings).peak, 0.0);
     }
 
     // A box partly out of the page is cut
