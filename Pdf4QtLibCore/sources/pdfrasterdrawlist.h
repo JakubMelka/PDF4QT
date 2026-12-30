@@ -111,8 +111,13 @@ public:
     /// Does the color depend on the backdrop of the object (a blend mode in the cell of a pattern)?
     virtual bool isBackdropUsed() const { return false; }
 
-    /// Number of the elements drawn in the pixels in all their repetitions, besides the object itself. A limit of the work is made from it.
+    /// Estimated time of the drawing of the pixels, beyond that of an object with one color. The unit is a filled pixel: one pixel of one object
+    /// in all its components, about a nanosecond. An element without its pixels is PDFRasterPreparation::ELEMENT_WORK of them.
     virtual qint64 getWork(const QRect& bounds) const { Q_UNUSED(bounds); return 0; }
+
+    /// The part of this work limited by PDFRasterDrawListSettings::maximumWork. A pattern leaves out one drawing of its cell, which is as the content
+    /// of the page.
+    virtual qint64 getLimitedWork(const QRect& bounds) const { return getWork(bounds); }
 
     /// Working memory of \p getRows in bytes, taken from PDFTileRenderer::getMemory
     virtual qint64 getMemorySize(int tileSize) const { Q_UNUSED(tileSize); return 0; }
@@ -133,8 +138,11 @@ public:
     /// Can it be drawn at another place (the parameter offset)?
     virtual bool isMovable() const { return false; }
 
-    /// Number of the elements that are drawn for the whole mask
+    /// Estimated time of the drawing of the whole mask (PDFRasterSource::getWork)
     virtual qint64 getWork() const { return 0; }
+
+    /// The part of this work limited by PDFRasterDrawListSettings::maximumWork
+    virtual qint64 getLimitedWork() const { return getWork(); }
 
     /// The value of all pixels of the area moved by the vector (PDFRasterSource::Rows::offset), if it is known without drawing
     virtual std::optional<float> getConstant(const QRect& area, const QPointF& offset) const { Q_UNUSED(area); Q_UNUSED(offset); return std::nullopt; }
@@ -161,7 +169,7 @@ public:
     /// Adds an error to PDFRasterDrawList::getErrors, equal messages only once
     using ErrorFunction = std::function<void(RenderErrorType type, const QString& message)>;
 
-    struct Request
+    struct PDF4QTLIBCORESHARED_EXPORT Request
     {
         const PDFRasterScene* scene = nullptr;
         const PDFRasterItem* item = nullptr;
@@ -180,6 +188,9 @@ public:
         const PDFRasterDrawListSettings* settings = nullptr;    ///< Of the draw list: the matrix, the size, the color management, ...
         std::shared_ptr<const PDFRasterClips> clips;            ///< Prepared clips of the scene, also for the lists of masks and cells
         ErrorFunction reportError;                  ///< For the errors of the preparation, never empty
+
+        /// PDFRasterPreparation::takeBudget, which reports the error, when the budget of the page is used up
+        bool takeBudget(qint64 work, qint64 memory) const;
     };
 
     struct MaskRequest
@@ -347,7 +358,9 @@ struct PDFRasterDrawListSettings
     int maximumDepth = 64;                                  ///< Nesting of groups
     int maximumSpaceCount = 256;                            ///< Different blending spaces; the next groups have the space of their parent
     int maximumElementCount = 5000000;                      ///< Together with the nested lists
-    qint64 maximumWork = qint64(1) << 26;                   ///< Elements drawn in all the repetitions of the cells of patterns and in the masks
+    qint64 maximumWork = qint64(1) << 35;                   ///< Of the drawing, PDFRasterSource::getLimitedWork: the repetitions of the cells, shadings. About 30 s of one thread.
+    qint64 maximumPreparationWork = qint64(1) << 33;        ///< PDFRasterPreparation::takeBudget
+    qint64 maximumPreparationMemory = qint64(1) << 29;
     qint64 maximumMemory = qint64(512) * 1024 * 1024;       ///< Memory for the buffers of one thread
 };
 
@@ -481,8 +494,11 @@ public:
     /// Is the alpha of the group its shape?
     bool isOpaque() const { return m_isOpaque; }
 
-    /// Elements drawn for the whole picture in all the repetitions of the cells and in the masks
+    /// Estimated time of the drawing of the whole picture (PDFRasterSource::getWork)
     qint64 getWork() const { return m_work; }
+
+    /// The part of it limited by PDFRasterDrawListSettings::maximumWork
+    qint64 getLimitedWork() const { return m_limitedWork; }
 
     /// Memory of PDFTileRenderer for the drawing of the list inside of another one
     qint64 getNestedMemorySize() const;
@@ -505,6 +521,7 @@ private:
     int m_clipPlaneCount = 0;
     int m_maskPlaneCount = 0;
     qint64 m_work = 0;
+    qint64 m_limitedWork = 0;
     QSize m_size;
     int m_tileSize = 0;
     int m_tileColumns = 0;
@@ -545,6 +562,38 @@ struct PDFRasterPreparation
 
     /// A list of a cell has an index of all clips of the scene, so many of them cost as much as an element
     static constexpr qint64 CLIPS_OF_ELEMENT = 256;
+
+    /// The time of an element without its pixels, in filled pixels
+    static constexpr qint64 ELEMENT_WORK = 512;
+
+    /// The largest value of a work, over every limit; sums of a few of them do not overflow
+    static constexpr qint64 UNLIMITED_WORK = qint64(1) << 60;
+
+    explicit PDFRasterPreparation(const PDFRasterDrawListSettings& settings) :
+        remainingWork(settings.maximumPreparationWork),
+        remainingMemory(settings.maximumPreparationMemory)
+    {
+
+    }
+
+    /// Takes a part of the budget of the page for the data that a source, a mask or a cell computes in the preparation and keeps. All of them have one
+    /// budget, else a small file could multiply it by the number of its objects. It can be taken in steps.
+    /// \param work Time in filled pixels (PDFRasterSource::getWork)
+    /// \param memory Bytes that stay in the list
+    /// \returns false, if there is not enough of it. Nothing is taken then, and the data must not be computed.
+    bool takeBudget(qint64 work, qint64 memory)
+    {
+        if (work > remainingWork || memory > remainingMemory)
+        {
+            return false;
+        }
+        remainingWork -= work;
+        remainingMemory -= memory;
+        return true;
+    }
+
+    qint64 remainingWork = 0;
+    qint64 remainingMemory = 0;
 
     qint64 elementCount = 0;
     bool isTooLarge = false;

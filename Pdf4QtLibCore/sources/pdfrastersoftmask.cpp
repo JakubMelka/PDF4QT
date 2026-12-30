@@ -195,6 +195,7 @@ public:
 
     virtual bool isMovable() const override { return !m_drawList || m_drawList->isMovable(); }
     virtual qint64 getWork() const override { return m_drawList ? m_drawList->getWork() : 0; }
+    virtual qint64 getLimitedWork() const override { return m_drawList ? m_drawList->getLimitedWork() : 0; }
     virtual std::optional<float> getConstant(const QRect& area, const QPointF& offset) const override;
     virtual qint64 getMemorySize(int tileSize) const override;
     virtual PDFRasterFill getValues(const PDFRasterPlane& plane, const QPointF& offset, PDFTileRenderer& renderer) const override;

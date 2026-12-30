@@ -28,9 +28,12 @@
 #include <QDateTime>
 #include <QMap>
 
+#include <lcms2.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <map>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -1167,6 +1170,107 @@ QByteArray RasterScene::createProfile(const RasterColorSpace& space)
     throw std::logic_error("unknown model of a color space");
 }
 
+/// Conversions by LittleCMS directly, in floats without its tables and its cache
+class RasterSceneProfiles
+{
+public:
+    RasterSceneProfiles() = delete;
+
+    /// \param to No space = XYZ (D50, the white has Y = 1)
+    static RasterColorValues convert(const RasterColorValues& values, const RasterColorSpace& from, const std::optional<RasterColorSpace>& to)
+    {
+        // The amounts of the inks are in percents
+        std::array<float, 4> input = { };
+        std::array<float, 4> output = { };
+        const double inputScale = from.model == RasterColorSpace::Model::CMYK ? 100.0 : 1.0;
+        for (size_t i = 0; i < values.size(); ++i)
+        {
+            input[i] = float(values[i] * inputScale);
+        }
+        cmsDoTransform(getTransform(from, to), input.data(), output.data(), 1);
+
+        RasterColorValues result(output.cbegin(), output.cbegin() + (to ? to->getComponentCount() : 3));
+        const double outputScale = to && to->model == RasterColorSpace::Model::CMYK ? 100.0 : 1.0;
+        for (double& value : result)
+        {
+            value = std::clamp(value / outputScale, 0.0, 1.0);
+        }
+        return result;
+    }
+
+private:
+    static cmsHTRANSFORM getTransform(const RasterColorSpace& from, const std::optional<RasterColorSpace>& to)
+    {
+        // They live to the end of the test
+        using Key = std::pair<std::pair<int, QByteArray>, std::pair<int, QByteArray>>;
+        static std::map<Key, cmsHTRANSFORM> transforms;
+        cmsHTRANSFORM& transform = transforms[Key({ int(from.model), from.profile }, { to ? int(to->model) : -1, to ? to->profile : QByteArray() })];
+        if (!transform)
+        {
+            cmsHPROFILE source = openProfile(from);
+            cmsHPROFILE target = openProfile(to);
+            transform = cmsCreateTransform(source, getFormat(from), target, getFormat(to), INTENT_RELATIVE_COLORIMETRIC, cmsFLAGS_NOOPTIMIZE | cmsFLAGS_NOCACHE);
+            cmsCloseProfile(source);
+            cmsCloseProfile(target);
+            if (!transform)
+            {
+                throw std::runtime_error("the profiles of a scene cannot be connected");
+            }
+        }
+        return transform;
+    }
+
+    static cmsHPROFILE openProfile(const std::optional<RasterColorSpace>& space)
+    {
+        if (!space)
+        {
+            return cmsCreateXYZProfile();
+        }
+        if (space->isDevice() && space->model == RasterColorSpace::Model::RGB)
+        {
+            return cmsCreate_sRGBProfile();
+        }
+        if (space->isDevice() && space->model == RasterColorSpace::Model::Gray)
+        {
+            cmsCIExyY white = { };
+            cmsWhitePointFromTemp(&white, 6500.0);
+            cmsToneCurve* curve = cmsBuildGamma(nullptr, 2.2);
+            cmsHPROFILE profile = cmsCreateGrayProfile(&white, curve);
+            cmsFreeToneCurve(curve);
+            return profile;
+        }
+        const QByteArray data = RasterScene::createProfile(*space);
+        return cmsOpenProfileFromMem(data.constData(), cmsUInt32Number(data.size()));
+    }
+
+    static cmsUInt32Number getFormat(const std::optional<RasterColorSpace>& space)
+    {
+        if (!space)
+        {
+            return TYPE_XYZ_FLT;
+        }
+        return space->model == RasterColorSpace::Model::Gray ? TYPE_GRAY_FLT : space->model == RasterColorSpace::Model::RGB ? TYPE_RGB_FLT : TYPE_CMYK_FLT;
+    }
+};
+
+RasterColorValues RasterScene::convertByProfiles(const RasterColorValues& values, const RasterColorSpace& from, const RasterColorSpace& to)
+{
+    if (from == to)
+    {
+        return values;
+    }
+    if (from.isDevice() && from.model == RasterColorSpace::Model::Gray && to.model == RasterColorSpace::Model::CMYK)
+    {
+        return { 0.0, 0.0, 0.0, 1.0 - values.at(0) };
+    }
+    return RasterSceneProfiles::convert(values, from, to);
+}
+
+double RasterScene::getProfileLuminosity(const RasterColorValues& values, const RasterColorSpace& space)
+{
+    return RasterSceneProfiles::convert(values, space, std::nullopt).at(1);
+}
+
 std::vector<QByteArray> RasterScene::getInks() const
 {
     std::vector<QByteArray> inks;
@@ -1197,8 +1301,8 @@ RasterReferenceCompositor RasterScene::createCompositor(const std::vector<QByteA
     RasterReferenceCompositor::Settings settings;
     settings.pageSpace = pageSpace;
     settings.spotInks = inks;
-    settings.converter = &RasterSceneHelper::convert;
-    settings.luminosity = &RasterSceneHelper::getLuminosity;
+    settings.converter = pageSpace.isDevice() ? &RasterSceneHelper::convert : &RasterScene::convertByProfiles;
+    settings.luminosity = &RasterScene::getProfileLuminosity;
     return RasterReferenceCompositor(std::move(settings));
 }
 
@@ -1548,9 +1652,8 @@ RasterSceneNode RasterSceneGenerator::getNode(const QRectF& area, const RasterCo
         }
     }
 
-    // A spot ink in the group of a mask is painted by its alternate color (11.6.5.1). On a page with profiles, its conversion from DeviceCMYK to
-    // the space of the mask is that of the color management, not of the standard (10.4.2).
-    const bool isSpotAllowed = !isMaskContent || m_options.pageSpace.isDevice();
+    // A spot ink in the group of a mask is painted by its alternate color (11.6.5.1)
+    const bool isSpotAllowed = true;
     RasterSceneNode node;
     node.type = types[size_t(getInteger(int(types.size())))];
     node.state = getState(area, depth, !isMaskContent);
@@ -1994,7 +2097,6 @@ QString RasterRandomPages::checkScene(const RasterScene& scene, const RasterTest
     if (!scene.pageSpace.isDevice())
     {
         options.colorManagement = RasterTestDrawOptions::ColorManagement::LittleCms;
-        tolerance = drawer.getKind() == RasterTestImage::Kind::Paper ? std::max(tolerance, 0.04) : tolerance;
     }
     const RasterTestImage image = drawer.draw(document, 0, options);
     if (!image.errors.isEmpty())
