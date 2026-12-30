@@ -2304,6 +2304,17 @@ void PDFDrawWidgetProxy::prefetchPages(PDFInteger pageIndex)
 
     if (const PDFDocument* document = getDocument())
     {
+        // The visible pages first: when a document is opened or another page is displayed, the
+        // pages are prefetched before the widget is painted, i.e. before the visible pages
+        // are requested. The compiler would then compile the visible page as the last one.
+        if (m_widget && prefetchCount > 0)
+        {
+            for (const PDFInteger visiblePageIndex : getPagesIntersectingRect(m_widget->rect()))
+            {
+                m_compiler->getCompiledPage(visiblePageIndex, PDFAsynchronousPageCompiler::CompileMode::Viewport);
+            }
+        }
+
         const PDFInteger pageCount = document->getCatalog()->getPageCount();
         const PDFInteger pageEnd = qMin(pageCount, pageIndex + prefetchCount + 1);
         for (PDFInteger i = pageIndex + 1; i < pageEnd; ++i)

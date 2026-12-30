@@ -89,43 +89,22 @@ void PDFAsynchronousPageCompilerWorkerThread::run()
             renderer.setOperationControl(&operationControl);
             renderer.compile(&task.precompiledPage, task.pageIndex);
             task.finished = !operationControl.isOperationCanceled();
+
+            // The page is written now, not after the whole batch: a finished page
+            // must not wait for the other (for example prefetched) pages.
+            if (m_compiler->writeFinishedTask(task))
+            {
+                // Emitted with the mutex unlocked: if direct connection is applied,
+                // a locked mutex can lead to deadlock.
+                Q_EMIT pageCompiled();
+            }
             return compiledPage;
         };
         PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Page, tasks.begin(), tasks.end(), compilePage);
 
         proxy->getFontCache()->setCacheShrinkEnabled(this, true);
 
-        // Relock the mutex to write the tasks
         locker.relock();
-
-        // Now, write compiled pages. We must check, that the task is still
-        // present in the task map - it can be canceled and erased while we
-        // were compiling it (for example, page scrolled out of the viewport).
-        bool isSomethingWritten = false;
-        for (auto& task : tasks)
-        {
-            if (!task.finished || task.isCanceled())
-            {
-                continue;
-            }
-
-            auto it = m_compiler->m_tasks.find(task.pageIndex);
-            if (it != m_compiler->m_tasks.end() && !it->second.finished)
-            {
-                isSomethingWritten = true;
-                it->second = std::move(task);
-            }
-        }
-
-        if (isSomethingWritten)
-        {
-            // Why we are unlocking the mutex? Because
-            // we do not want to emit signals with locked mutexes.
-            // If direct connection is applied, this can lead to deadlock.
-            locker.unlock();
-            Q_EMIT pageCompiled();
-            locker.relock();
-        }
     }
 }
 
@@ -326,6 +305,33 @@ std::vector<PDFAsynchronousPageCompiler::CompileTask> PDFAsynchronousPageCompile
     }
 
     return tasks;
+}
+
+bool PDFAsynchronousPageCompiler::writeFinishedTask(CompileTask& task)
+{
+    if (!task.finished)
+    {
+        return false;
+    }
+
+    QMutexLocker locker(&m_mutex);
+
+    // We must check, that the task is still present in the task map - it can be
+    // canceled and erased while we were compiling it (for example, page scrolled
+    // out of the viewport).
+    if (task.isCanceled())
+    {
+        return false;
+    }
+
+    auto it = m_tasks.find(task.pageIndex);
+    if (it == m_tasks.end() || it->second.finished)
+    {
+        return false;
+    }
+
+    it->second = std::move(task);
+    return true;
 }
 
 void PDFAsynchronousPageCompiler::setActivePages(const std::vector<PDFInteger>& activePages)

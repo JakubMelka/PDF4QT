@@ -203,6 +203,11 @@ private:
     /// function, tasks in the batch are returned as copies.
     std::vector<CompileTask> pickTasksForCompilation();
 
+    /// Writes the compiled page of the finished task to the task map. Called by
+    /// the compiling threads for each page of the batch, as soon as it is finished.
+    /// Mutex must not be locked. Returns false, if the task was canceled.
+    bool writeFinishedTask(CompileTask& task);
+
     /// Maximal number of pages compiled in a single batch. Batch is intentionally
     /// small, so that between two batches we can react to the viewport changes.
     static constexpr size_t MAXIMAL_TASK_BATCH_SIZE = 8;
