@@ -1250,7 +1250,6 @@ void RasterSoftMaskTest::workLimit()
     QVERIFY(std::abs(getAlpha(image, 16, 2, 3) - 1.0) < 1e-5);
     QCOMPARE(getAlpha(image, 16, 6, 3), 0.0);
     QCOMPARE(getAlpha(image, 16, 12, 3), 1.0);
-    QCOMPARE(int(pdf::PDFRasterDrawList(scene, settings).getMissingFeatures()), 0);
 }
 
 void RasterSoftMaskTest::invalidMasks()

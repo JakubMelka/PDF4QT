@@ -402,11 +402,7 @@ void DefaultColorSpacesTest::compareSquares(const PDFDocument& document, const S
         // The normal view has no soft masks
         drawers = RasterTestDrawer::createNormalDrawers();
     }
-    auto tileDrawer = std::make_unique<RasterTestTileDrawer>(RasterTestImage::Kind::Paper);
-    if (tileDrawer->getMissingFeatures(document, 0, options).isEmpty())
-    {
-        drawers.push_back(std::move(tileDrawer));
-    }
+    drawers.push_back(std::make_unique<RasterTestTileDrawer>(RasterTestImage::Kind::Paper));
 
     for (const auto& drawer : drawers)
     {

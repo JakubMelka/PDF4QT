@@ -124,9 +124,6 @@ public:
 
     /// Every topic that has to have a case: "defect 1" ... "defect 27", "model <row>", "ghent <patch>"
     static QStringList getRequiredTopics();
-
-    /// The patches of the Ghent suite without a case, with the reason
-    static QStringList getExcludedTopics();
 };
 
 }   // namespace pdftest

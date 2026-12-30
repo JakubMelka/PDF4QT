@@ -235,10 +235,6 @@ public:
     /// Has the number of threads an influence?
     virtual bool isParallel() const = 0;
 
-    /// Was the whole page drawn by the last call of draw? False for the content that is not implemented yet, then draw returns
-    /// false too.
-    virtual bool isComplete() const { return true; }
-
     /// The memory of one drawing in bytes, if it is known to be large
     virtual qint64 getMemoryEstimate(const RasterBenchmarkDocument& document, int groupDepth, QSize size) const
     {
@@ -372,7 +368,6 @@ public:
 
     virtual QString getName() const override { return QString("PDFTileRenderer %1%2").arg(m_tileSize).arg(m_isWithInks ? " with inks" : ""); }
     virtual bool isParallel() const override { return false; }
-    virtual bool isComplete() const override { return m_isComplete; }
 
     virtual bool prepare(const RasterBenchmarkDocument& document, int pageIndex, const pdf::PDFOperationControl* control) override
     {
@@ -406,7 +401,6 @@ public:
         const pdf::PDFRasterContentFactory sourceFactory;
         settings.sourceFactory = &sourceFactory;
         const pdf::PDFRasterDrawList drawList(*m_scene, settings);
-        m_isComplete = !drawList.getMissingFeatures();
         if (m_isWithInks)
         {
             pdf::PDFRasterInkSink inkSink(drawList, pdf::PDFAbstractColorSpace::createDeviceColorSpaceByName(nullptr, &document.document, &document.iccProfileCache, "DeviceCMYK"));
@@ -414,18 +408,17 @@ public:
             const bool isDrawn = inkRenderer.draw(QRect(QPoint(0, 0), size), control);
             pdf::PDFRasterInkPicture picture(inkSink, pictureSettings);
             picture.draw();
-            return isDrawn && m_isComplete && !picture.getImage().isNull() && isWithoutError(drawList.getErrors());
+            return isDrawn && !picture.getImage().isNull() && isWithoutError(drawList.getErrors());
         }
 
         pdf::PDFRasterImageSink sink(drawList, pdf::PDFRasterImageSink::Depth::Bits8, pdf::PDFRGB{ 1.0f, 1.0f, 1.0f });
         pdf::PDFTileRenderer renderer(drawList, sink);
-        return renderer.draw(QRect(QPoint(0, 0), size), control) && m_isComplete && isWithoutError(drawList.getErrors());
+        return renderer.draw(QRect(QPoint(0, 0), size), control) && isWithoutError(drawList.getErrors());
     }
 
 private:
     int m_tileSize;
     bool m_isWithInks;
-    bool m_isComplete = false;
     pdf::PDFRasterScenePointer m_scene;
 };
 
@@ -1062,8 +1055,7 @@ void RasterBenchmarkTest::pages()
     for (const auto& renderer : RasterBenchmarkHelper::createRenderers())
     {
         const RasterBenchmarkResult result = RasterBenchmarkHelper::measure(document, page, *renderer, 60, false, settings);
-        const QString status = renderer->isComplete() ? "ok" : "failed";
-        QVERIFY2(result.status == status && result.repetitions == 1 && result.medianTime > 0.0, qPrintable(result.getKey() + ": " + result.status));
+        QVERIFY2(result.status == "ok" && result.repetitions == 1 && result.medianTime > 0.0, qPrintable(result.getKey() + ": " + result.status));
     }
 }
 

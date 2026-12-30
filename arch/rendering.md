@@ -75,7 +75,7 @@ Blend2D can clip only by a rectangle. Under a clip of another shape the paint en
 
 ## The tile renderer (in development)
 
-It will replace `PDFTransparencyRenderer`; the plan and the formulas are in [transparency-renderer-speed.md](../roadmap/transparency-renderer-speed.md). No tool uses it yet. What is not implemented yet is left out with an error of the type `NotImplemented` (`PDFRasterDrawList::Feature`).
+It will replace `PDFTransparencyRenderer`; the plan and the formulas are in [transparency-renderer-speed.md](../roadmap/transparency-renderer-speed.md). No tool uses it yet. An object whose image, shading, pattern or soft mask cannot be prepared is left out with an error.
 
 A page goes through three immutable descriptions, so more threads can draw it at once:
 

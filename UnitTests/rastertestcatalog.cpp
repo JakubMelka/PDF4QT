@@ -2174,18 +2174,14 @@ QStringList RasterTestCatalog::getRequiredTopics()
            << "model Group as an element" << "model Blending space" << "model Subtractive colors" << "model Soft mask" << "model Image masks" << "model Text knockout"
            << "model B and text modes 2, 6" << "model Tiling pattern" << "model Shading pattern" << "model Spot inks" << "model Overprint" << "model Conversions"
            << "model Blend limits" << "model Forms" << "model Partial coverage" << "model Mesh shading";
+    // Without a case: 5.0, 5.1, 5.2, 9.0, 9.1 (fonts and their substitution, not a matter of the renderer), 17.0, 17.2 (the decoder of JPEG 2000 has tests of
+    // its own)
     for (const char* patch : { "1.0", "1.1", "2.0", "3.0", "3.1", "4.0", "4.1", "6.0", "6.1", "8.0", "8.1", "8.2", "12.0", "13.0", "13.2", "13.3", "15.0", "15.1", "15.2", "16.0", "16.1", "16.1 (ICC)", "16.2", "16.4",
                                "16.6", "16.7", "16.8", "16.9", "16.10", "16.11", "17.3", "18.0", "18.1", "18.2", "18.3", "18.4", "19.0", "19.1", "19.2", "20.5", "20.6", "22.0", "22.1", "23.0" })
     {
         topics << QString("ghent %1").arg(patch);
     }
     return topics;
-}
-
-QStringList RasterTestCatalog::getExcludedTopics()
-{
-    return { "ghent 5.0, 5.1, 5.2, 9.0, 9.1: fonts and their substitution, not a matter of the renderer",
-             "ghent 17.0, 17.2: the decoder of JPEG 2000, it has tests of its own; the renderer is tested from the decoded image on" };
 }
 
 }   // namespace pdftest

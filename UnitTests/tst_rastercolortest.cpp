@@ -1728,7 +1728,8 @@ void RasterColorTest::filterOfSoftMask()
     settings.filter.hiddenContents = Filter::Text;
     settings.filter.hiddenColors = Filter::DeviceRGB;
     const pdf::PDFRasterDrawList drawList(tree.createScene(), settings);
-    QCOMPARE(drawList.getMissingFeatures(), pdf::PDFRasterDrawList::Features(pdf::PDFRasterDrawList::FeatureSoftMask));
+    QCOMPARE(drawList.getErrors().size(), 1);
+    QCOMPARE(drawList.getElementCount(), 0);
     QCOMPARE(factory.maskFilter.hiddenContents, Filter::Contents());
     QCOMPARE(factory.maskFilter.hiddenColors, Filter::Colors());
 }
@@ -1757,7 +1758,8 @@ void RasterColorTest::filterOfWrongIndices()
             item.fill.pattern = index;
             const pdf::PDFRasterDrawList drawList(scene, settings);
             QVERIFY(drawList.isValid());
-            QCOMPARE(drawList.getMissingFeatures(), pdf::PDFRasterDrawList::Features(type == Item::Type::Image ? pdf::PDFRasterDrawList::FeatureImage : pdf::PDFRasterDrawList::FeatureShading));
+            QCOMPARE(drawList.getErrors().size(), 1);
+            QCOMPARE(drawList.getElementCount(), 0);
         }
     }
 }
@@ -1793,8 +1795,7 @@ void RasterColorTest::stencilWithoutPattern()
     settings.sourceFactory = &factory;
     const pdf::PDFRasterDrawList drawList(scene, settings);
     QCOMPARE(drawList.getElementCount(), 1);
-    QVERIFY(drawList.getMissingFeatures().testFlag(pdf::PDFRasterDrawList::FeatureTiling));
-    QVERIFY(!drawList.getMissingFeatures().testFlag(pdf::PDFRasterDrawList::FeatureShading));
+    QCOMPARE(drawList.getErrors().size(), 1);
 }
 
 QTEST_MAIN(RasterColorTest)
