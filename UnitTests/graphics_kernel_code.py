@@ -65,13 +65,14 @@ KERNELS = {name: 'float' for name in '''
     scale addScaled multiply multiplyBy unite uniteWith complement subtract clamp runningCoverage
     over overConstant accumulate accumulateConstant accumulatePremultiplied fillStrokeAlpha mix mixConstant unpremultiply
     convertFromUInt8 convertFromUInt16 extractFromUInt8 extractFromUInt16 convertToUInt8 convertToUInt16 packArgb32 packRgba64
-    reduceHalf sampleBilinear combine3 combine4 combine lookup sum
+    reduceHalf sampleBilinear addScaledFromUInt8 addScaledFromUInt16 combine3 combine4 combine lookup sum
     '''.split()}
 KERNELS.update({'blend' + mode + variant: 'float' for variant in ('', 'Constant') for mode in '''
     Multiply Screen Overlay Darken Lighten ColorDodge ColorBurn HardLight SoftLight Difference Exclusion
     TintSoftLight TintDifference TintExclusion Hue Saturation Color Luminosity
     '''.split()})
-KERNELS.update({'imagePositions': 'double', 'addRowOffset': 'double', 'fill': 'move', 'gather': 'nothing', 'interleave': 'nothing', 'deinterleave': 'nothing'})
+KERNELS.update({'imagePositions': 'double', 'addRowOffset': 'double', 'fill': 'move', 'gather': 'nothing', 'gatherFromUInt8': 'nothing', 'gatherFromUInt16': 'nothing', 'reduceColumns': 'nothing',
+                'swapBytes': 'nothing', 'interleave': 'nothing', 'deinterleave': 'nothing'})
 
 # Functions the compilers add for the security of the stack; they are at the end of a kernel, not in its loop
 ALLOWED_CALLS = ('__stack_chk_fail', '__security_check_cookie', '__chkstk')

@@ -290,6 +290,7 @@ struct PDFRasterDrawListSettings
     std::vector<QByteArray> inks;
 
     Shortcuts shortcuts = AllShortcuts;
+    bool smoothImages = false;                              ///< Interpolation of enlarged images and their masks also without /Interpolate, as in the normal view
     const PDFRasterSourceFactory* sourceFactory = nullptr;  ///< Used only during the creation
     const PDFOperationControl* operationControl = nullptr;  ///< Used only during the creation; a canceled list is not valid
     int maximumDepth = 64;                                  ///< Nesting of groups
