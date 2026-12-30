@@ -172,6 +172,8 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfpagedrawing.h
     sources/pdfdocumenttool_redact.cpp
     sources/pdfdocumenttool_redact.h
+    sources/pdfrastercolors.cpp
+    sources/pdfrastercolors.h
     sources/pdfrastercoverage.cpp
     sources/pdfrastercoverage.h
     sources/pdfrasterdrawlist.cpp

@@ -180,7 +180,8 @@ void PDFRasterImageSink::addTile(const PDFRasterTile& tile)
 PDFRasterFloatSink::PDFRasterFloatSink(const PDFRasterDrawList& drawList) :
     m_size(drawList.getSize()),
     m_componentCount(drawList.isValid() ? drawList.getSpaceComponentCount(0) : 0),
-    m_values(drawList.isValid() ? size_t(m_size.width()) * size_t(m_size.height()) * size_t(m_componentCount + 1) : 0)
+    m_inkCount(drawList.isValid() ? int(drawList.getInks().size()) : 0),
+    m_values(drawList.isValid() ? size_t(m_size.width()) * size_t(m_size.height()) * size_t(getChannelCount()) : 0)
 {
 
 }
@@ -206,21 +207,23 @@ void PDFRasterFloatSink::addTile(const PDFRasterTile& tile)
     {
         const qsizetype offset = qsizetype(y) * tile.rowLength;
         float* target = m_values.data() + (size_t(tile.rect.top() + y) * size_t(m_size.width()) + size_t(tile.rect.left())) * channelCount;
-        for (int i = 0; i <= m_componentCount; ++i)
+        const int colorCount = m_componentCount + m_inkCount;
+        for (int i = 0; i <= colorCount; ++i)
         {
             const float* values = tile.alpha + offset;
-            if (i < m_componentCount)
+            if (i < colorCount)
             {
-                if (tile.colors[i])
+                const bool isInk = i >= m_componentCount;
+                if (const float* plane = tile.colors[isInk ? PDFRasterComponents::getInk(i - m_componentCount) : i])
                 {
-                    kernel.unpremultiply(color, tile.colors[i] + offset, tile.alpha + offset, tile.rowLength);
+                    kernel.unpremultiply(color, plane + offset, tile.alpha + offset, tile.rowLength);
                 }
                 else
                 {
                     kernel.fill(color, 0.0f, tile.rowLength);
                 }
                 values = color;
-                if (complement)
+                if (complement && !isInk)
                 {
                     kernel.complement(complement, color, tile.rowLength);
                     values = complement;

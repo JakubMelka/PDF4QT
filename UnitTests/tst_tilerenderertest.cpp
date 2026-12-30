@@ -2171,7 +2171,13 @@ void TileRendererTest::memoryOfSources()
         factory.strokeSize = strokeSize;
         Settings settings = tree.createSettings();
         settings.sourceFactory = &factory;
-        return pdf::PDFRasterDrawList(tree.createScene(), settings).getMemorySize();
+        pdf::PDFRasterScene scene = tree.createScene();
+        for (pdf::PDFRasterItem& item : scene.items)
+        {
+            // Another shading than that of the fill, else they would have one source
+            item.strokePaint.pattern = item.fill.pattern + 1;
+        }
+        return pdf::PDFRasterDrawList(scene, settings).getMemorySize();
     };
     const qint64 size = getSize(0, 0, false);
     QCOMPARE(getSize(1000, 0, false), size + 1000 * 128);

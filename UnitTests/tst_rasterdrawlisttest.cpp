@@ -57,6 +57,18 @@ private:
     pdf::PDFRasterComponents::Mask m_components;
 };
 
+/// Paints only a part of the page
+class RasterDrawListTestBoundedSource : public RasterDrawListTestSource
+{
+public:
+    explicit RasterDrawListTestBoundedSource(const QRect& bounds) : RasterDrawListTestSource(7), m_bounds(bounds) { }
+
+    virtual QRect getBounds() const override { return m_bounds; }
+
+private:
+    QRect m_bounds;
+};
+
 class RasterDrawListTestMask : public pdf::PDFRasterMask
 {
 public:
@@ -84,6 +96,29 @@ public:
     bool isMaskAvailable = true;
     mutable int sourceCount = 0;
     mutable std::vector<int> maskIndices;
+};
+
+/// Creates sources of the given bounds for the patterns of the paints (none for the others) and remembers what is asked for. It reports an error for
+/// each source and mask.
+class RasterDrawListTestPatternFactory : public pdf::PDFRasterSourceFactory
+{
+public:
+    virtual std::shared_ptr<const pdf::PDFRasterSource> createSource(const Request& request) const override
+    {
+        const int pattern = (request.isStroke ? request.item->strokePaint : request.item->fill).pattern;
+        patterns.push_back(pattern);
+        request.reportError(pdf::RenderErrorType::Warning, "A source");
+        return size_t(pattern) < bounds.size() ? std::make_shared<RasterDrawListTestBoundedSource>(bounds[size_t(pattern)]) : nullptr;
+    }
+
+    virtual std::shared_ptr<const pdf::PDFRasterMask> createMask(const MaskRequest& request) const override
+    {
+        request.reportError(pdf::RenderErrorType::Error, "A mask");
+        return std::make_shared<RasterDrawListTestMask>();
+    }
+
+    std::vector<QRect> bounds;
+    mutable std::vector<int> patterns;
 };
 
 /// Is canceled only for one question
@@ -133,6 +168,9 @@ private slots:
     void componentsOfNestedGroups();
     void sharedConversions();
     void sharedMasks();
+    void sharedShadings();
+    void errorsOfSources();
+    void boundsOfSources();
 
     // Tiles
     void visibleBounds();
@@ -607,14 +645,15 @@ void RasterDrawListTest::covers()
 
 void RasterDrawListTest::invisibleItems()
 {
-    // Items whose clip is outside of the visible box are not prepared at all: no source is asked for, no group is entered
+    // Items whose clip is outside of the visible box are not prepared at all: no source is asked for, no group is entered. The objects are
+    // painted by one shading in one space, so they have one source.
     const Node object = Node::fill(QRectF(0, 0, 16, 6), red()).withSource(false, false);
     struct Case
     {
         QRectF clip;
         int sourceCount;
     };
-    for (const Case& testCase : { Case{ QRectF(12, 0, 3, 6), 0 }, Case{ QRectF(2, 0, 3, 6), 3 }, Case{ QRectF(20, 0, 3, 6), 0 } })
+    for (const Case& testCase : { Case{ QRectF(12, 0, 3, 6), 0 }, Case{ QRectF(2, 0, 3, 6), 1 }, Case{ QRectF(20, 0, 3, 6), 0 } })
     {
         RasterTestTree tree;
         tree.children = { object.withClip(testCase.clip), Node::group(true, false, { object, object }).withAlpha(0.5).withClip(testCase.clip) };
@@ -1142,6 +1181,160 @@ void RasterDrawListTest::sharedMasks()
             QCOMPARE(getElement(drawList, i).mask, expected[size_t(i)]);
         }
     }
+}
+
+void RasterDrawListTest::sharedShadings()
+{
+    // A shading is prepared once for all fills, strokes and operators sh in groups of the same spaces. By 11.7.2 a device space can mean the space
+    // of any enclosing group, so the way to a group counts, not only its own space.
+    const Node object = Node::fill(QRectF(1, 1, 6, 4), red(), Mode::Normal, 0.5);
+    const Node gray = Node::group(true, false, { object }).withSpace(RasterColorSpace::Model::Gray);
+    const Node cmyk = Node::group(true, false, { object, gray }).withSpace(RasterColorSpace::Model::CMYK);
+    RasterTestTree tree;
+    tree.children = { object, object, object, object, object, gray, cmyk, gray, Node::group(true, true, { object, object }).withAlpha(0.5) };
+    Scene scene = tree.createScene();
+    scene.shadings.resize(3);
+    const auto setShading = [](Item& item, int index, bool isStroke, pdf::PDFRasterPaint::Type type)
+    {
+        item.fill = pdf::PDFRasterPaint();
+        item.strokePaint = pdf::PDFRasterPaint();
+        pdf::PDFRasterPaint& paint = isStroke ? item.strokePaint : item.fill;
+        paint.type = type;
+        paint.pattern = index;
+    };
+    for (Item& item : scene.items)
+    {
+        if (item.type == Item::Type::Path)
+        {
+            setShading(item, 0, false, pdf::PDFRasterPaint::Type::Shading);
+        }
+    }
+    setShading(getItem(scene, 1), 1, false, pdf::PDFRasterPaint::Type::Shading);
+    setShading(getItem(scene, 2), 0, true, pdf::PDFRasterPaint::Type::Shading);
+    getItem(scene, 3).type = Item::Type::Shading;
+    getItem(scene, 4).type = Item::Type::Shading;
+    setShading(getItem(scene, 4), 2, false, pdf::PDFRasterPaint::Type::Shading);
+
+    RasterDrawListTestPatternFactory factory;
+    Settings settings = tree.createSettings();
+    settings.sourceFactory = &factory;
+    const QRect everything(0, 0, 16, 6);
+    for (const bool isAvailable : { true, false })
+    {
+        // In the page 0, 1 and 2; in the first gray group, in CMYK and in the gray group inside of it. The last gray group is as the first one, the
+        // group without a space of its own as the page.
+        factory.patterns.clear();
+        factory.bounds = isAvailable ? std::vector<QRect>{ everything, everything, everything } : std::vector<QRect>();
+        const DrawList drawList(scene, settings);
+        QCOMPARE(factory.patterns, (std::vector<int>{ 0, 1, 2, 0, 0, 0 }));
+        QCOMPARE(drawList.getGroup(0).elementCount, isAvailable ? 9 : 0);
+        if (!isAvailable)
+        {
+            continue;
+        }
+        const std::array<int, 5> sources = { 0, 1, 0, 0, 2 };
+        for (size_t i = 0; i < sources.size(); ++i)
+        {
+            const Element& element = getElement(drawList, int(i));
+            QCOMPARE((i == 2 ? element.stroke : element.fill).source, sources[i]);
+        }
+        QCOMPARE(getElement(drawList, 0, getElement(drawList, 5).group).fill.source, 3);
+        const int cmykGroup = getElement(drawList, 6).group;
+        QCOMPARE(getElement(drawList, 0, cmykGroup).fill.source, 4);
+        QCOMPARE(getElement(drawList, 0, getElement(drawList, 1, cmykGroup).group).fill.source, 5);
+        QCOMPARE(getElement(drawList, 0, getElement(drawList, 7).group).fill.source, 3);
+        QCOMPARE(getElement(drawList, 1, getElement(drawList, 8).group).fill.source, 0);
+    }
+
+    // The same holds for the tiling patterns, but the cells of one, which has nothing under it (in an isolated knockout group), are other ones
+    tree.children = { object, object, Node::group(true, true, { object, object }).withAlpha(0.5), Node::group(false, true, { object, object }).withAlpha(0.5) };
+    scene = tree.createScene();
+    scene.tilings.resize(1);
+    for (Item& item : scene.items)
+    {
+        if (item.type == Item::Type::Path)
+        {
+            setShading(item, 0, false, pdf::PDFRasterPaint::Type::Tiling);
+        }
+    }
+    factory.patterns.clear();
+    factory.bounds = { everything };
+    const DrawList tilings(scene, settings);
+    QCOMPARE(factory.patterns, (std::vector<int>{ 0, 0 }));
+    QCOMPARE(getElement(tilings, 0).fill.source, 0);
+    QCOMPARE(getElement(tilings, 1).fill.source, 0);
+    QCOMPARE(getElement(tilings, 1, getElement(tilings, 2).group).fill.source, 1);
+    QCOMPARE(getElement(tilings, 1, getElement(tilings, 3).group).fill.source, 0);
+}
+
+void RasterDrawListTest::errorsOfSources()
+{
+    // Errors of the sources and of the masks are errors of the list, equal messages once
+    RasterTestTree tree;
+    const Node object = Node::fill(QRectF(1, 1, 6, 4), red());
+    tree.children = { object.withSource(false, false), object.withSource(false, false), object };
+    Scene scene = tree.createScene();
+    scene.softMasks.resize(2);
+    getItem(scene, 1).state.softMask = 0;
+    getItem(scene, 2).state.softMask = 1;
+    RasterDrawListTestPatternFactory factory;
+    factory.bounds.assign(8, QRect(0, 0, 16, 6));
+    Settings settings = tree.createSettings();
+    settings.sourceFactory = &factory;
+    const DrawList drawList(scene, settings);
+    QVERIFY(drawList.isValid());
+    QCOMPARE(drawList.getElementCount(), 3);
+    QCOMPARE(drawList.getErrors().size(), 2);
+    QCOMPARE(drawList.getErrors()[0].message, QString("A source"));
+    QCOMPARE(drawList.getErrors()[0].type, pdf::RenderErrorType::Warning);
+    QCOMPARE(drawList.getErrors()[1].message, QString("A mask"));
+    QCOMPARE(drawList.getErrors()[1].type, pdf::RenderErrorType::Error);
+}
+
+void RasterDrawListTest::boundsOfSources()
+{
+    // An object is cut by the pixels that its source paints; without a limit of the source, nothing is cut
+    QVERIFY(RasterDrawListTestSource(7).getBounds().contains(QRect(-(1 << 20), -(1 << 20), 1 << 21, 1 << 21)));
+
+    RasterTestTree tree;
+    const Node object = Node::fill(QRectF(1, 1, 8, 4), red());
+    tree.children = { object, object, object, object, object, object };
+    Scene scene = tree.createScene();
+    const auto createPaint = [](int pattern)
+    {
+        pdf::PDFRasterPaint paint;
+        paint.type = pdf::PDFRasterPaint::Type::Tiling;
+        paint.pattern = pattern;
+        return paint;
+    };
+    const pdf::PDFRasterPaint color = getItem(scene, 0).fill;
+    getItem(scene, 0).fill = createPaint(0);
+    // The union of the fill and of the stroke
+    getItem(scene, 1).fill = createPaint(0);
+    getItem(scene, 1).strokePaint = createPaint(1);
+    getItem(scene, 2).fill = color;
+    getItem(scene, 2).strokePaint = createPaint(1);
+    getItem(scene, 3).type = Item::Type::Shading;
+    getItem(scene, 3).fill = createPaint(1);
+    getItem(scene, 3).fill.type = pdf::PDFRasterPaint::Type::Shading;
+    getItem(scene, 4).type = Item::Type::Image;
+    getItem(scene, 4).matrix = QTransform::fromScale(16, 6);
+    getItem(scene, 4).fill = createPaint(0);
+    // Nothing is painted
+    getItem(scene, 5).fill = createPaint(2);
+
+    RasterDrawListTestPatternFactory factory;
+    factory.bounds = { QRect(3, 2, 2, 2), QRect(4, 3, 20, 20), QRect() };
+    Settings settings = tree.createSettings();
+    settings.sourceFactory = &factory;
+    const DrawList drawList(scene, settings);
+    QVERIFY(drawList.isValid() && drawList.getErrors().size() == 1);
+    QCOMPARE(drawList.getElementCount(), 5);
+    QCOMPARE(getElement(drawList, 0).bounds, QRect(3, 2, 2, 2));
+    QCOMPARE(getElement(drawList, 1).bounds, QRect(QPoint(3, 2), QPoint(9, 5)));
+    QCOMPARE(getElement(drawList, 2).bounds, QRect(QPoint(0, 0), QPoint(9, 5)));
+    QCOMPARE(getElement(drawList, 3).bounds, QRect(QPoint(4, 3), QPoint(15, 5)));
+    QCOMPARE(getElement(drawList, 4).bounds, QRect(3, 2, 2, 2));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
