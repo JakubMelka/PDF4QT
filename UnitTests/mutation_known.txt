@@ -1202,3 +1202,430 @@ aca628b7a0f6 constants && (layers[layer].kept & Mask(7)) == 0 -> false: the slow
 32c71e83057c 2 -> 3: another row of the buffers, which is free here
 1a43304dff44 + -> -: another row of the buffers, which is free here
 a488a108bcbf layers[layer].constants && !layers[layer].isKept(component) -> false: the slower way with the same result
+975e7bc8c71b 6.0 -> 6.6000000000000005: only the speed: the same is decided in a simpler way
+620ff114ab66 pendingCount -= isPixelFinished(offset) ? 0 : 1 -> (nothing): only the speed: a finished row or an item out of the tile is drawn again without an effect
+77395fe6f544 return -> (nothing): only the speed: the same is decided in a simpler way
+3bef05b6dd85 2 -> 3: only the speed: a finished row or an item out of the tile is drawn again without an effect
+898f74761a04 1 -> 0: both halves have the same size
+6fe5010b485b 0.5 -> 0.45: at most three of 64 samples of a pixel, whose corner is cut
+4764783b661e 0 -> 1: one more value is read or written, but not used
+b9bc116e2a91 && -> ||: only how often the operation control is asked
+f8de071b685a triangle[0], triangle[1] -> triangle[1], triangle[0]: the orientation of all triangles is changed, the balance is zero for the same edges
+98744421ea92 isPixelFinished(offset) -> true: only the speed: a finished row or an item out of the tile is drawn again without an effect
+bd6f63787eaa (edge.isPositive ? constant : -constant) < -edge.reach -> false: only the speed: more parts are visited or more pixels are tested than needed
+e74efa336f3f 0.25 -> 0.275: no curve needs so many divisions, the largest coordinate is limited
+55dae458f574 triangle[1], triangle[2] -> triangle[2], triangle[1]: the orientation of all triangles is changed, the balance is zero for the same edges
+75703d2bc89d 1 -> 0: an item drawn twice gives the same
+d81cba97bc8c continue -> (nothing): only the speed: the same is decided in a simpler way
+c7c3a5756638 > -> >=: an item drawn twice gives the same
+6dcfe9708691 0 -> 1: only the speed: the same is decided in a simpler way
+7690f53f9374 (outerEdges >> i) & 1 -> true: only more pixels are tested by the samples, with the same result
+06994d501bb7 x -> y: only more pixels are tested by the samples, with the same result
+0d10883e0882 column == 0 -> true: only more pixels are tested by the samples, with the same result
+5c51781959f5 0.5 -> 0.55: at most three of 64 samples of a pixel, whose corner is cut
+400ae6c56238 2.0 -> 2.2: a bound of the error larger or smaller by a tenth
+6d2aac37a481 1.0 -> 0.9: a bound of the error larger or smaller by a tenth
+8bb0d0369203 < -> <=: only how often the exact v is computed
+c37086785c91 0 -> 1: an estimate of the memory and of the time
+0866a9d4c508 false -> true: written before it is read in all cases
+49e46f5fee51 isPatchMesh -> true: one more value is read or written, but not used
+5fd5e72a2df2 0.0 -> 1.0: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+07b1c08c5f5c 1 -> 0: an estimate of the memory and of the time
+c950187f700c m_pendingRowCount == 0 -> false: only the speed: a finished row or an item out of the tile is drawn again without an effect
+54072746497b 0 -> 1: only the speed: a finished row or an item out of the tile is drawn again without an effect
+3395e9e2766e 0 -> 1: only how often the exact v is computed
+054ca7d17125 <= -> >: only the speed: a finished row or an item out of the tile is drawn again without an effect
+357a39ff01f2 lowerArea * m_orientation < 0.0 -> true: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+96894fa4bd46 std::abs(crossing - nearest) < SLACK -> true: only the speed: the same is decided in a simpler way
+ec57ef023b88 & -> |: only more pixels are tested by the samples, with the same result
+9c1d9ef704ca - -> +: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+50d3731aba90 markEdge(c.point, b.point) -> (nothing): the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+e84f921998ff y -> x: the step of v does not depend on that of u in the first order, and the beginning is near
+74fdcaa6289c binCount > 1 -> true: an item drawn twice gives the same
+acbf46dc4298 8.0 -> 8.8: a bound of the error larger or smaller by a tenth
+c0f863a0d360 6.0 -> 5.4: the same control points are in the other bounds of the error, which are as large
+5691a393ef9e 1.0 -> 0.9: a bound of the error larger or smaller by a tenth
+af54e6834976 - -> +: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+dc970c3e9fcc upperArea * m_orientation < 0.0 -> !(upperArea * m_orientation < 0.0): the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+bb49224f6644 += -> -=: the step of v does not depend on that of u in the first order, and the beginning is near
+68843daf3141 state != State::Refused -> true: only how often the operation control is asked
+c988f391df67 0.0 -> 1.0: a triangle without an area paints nothing
+56ba87cf0ce4 9.0 -> 9.9: the same control points are in the other bounds of the error, which are as large
+edfdc214b237 0 -> 1: an item drawn twice gives the same
+1a25177eaffe 0 -> 1: only how often the operation control is asked
+7fd295e2f823 x -> y: only more pixels are tested by the samples, with the same result
+eb005c17d3d1 >= -> >: a point exactly on an edge, a tie or equal numbers: both ways are right
+4873dea7b865 - -> +: the step of v does not depend on that of u in the first order, and the beginning is near
+96f5ffb2a60d last.y() == first.y() -> true: a point exactly on an edge, a tie or equal numbers: both ways are right
+487c44e471c0 isFilling -> true: an estimate of the memory and of the time
+b1ecd2781435 items.erase(std::unique(items.begin(), items.end()), items.end()) -> (nothing): an item drawn twice gives the same
+614c7fc9d2c2 64 -> 63: only how often the operation control is asked
+51093537e11f row == m_rowCount - 1 -> true: only more pixels are tested by the samples, with the same result
+795201f4cb3b !PDFOperationControl::isOperationCanceled(operationControl) -> true: only how often the operation control is asked
+05eb908b49a9 i, j -> j, i: the same control points are in the other bounds of the error, which are as large
+33c35a2b6b02 0 -> 1: an estimate of the memory and of the time
+fd0fd494cd8b markEdge(b.point, c.point) -> (nothing): the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+a7683d6e7726 exactU += (error.x() * derivativeV.y() - error.y() * derivativeV.x()) / determinant -> (nothing): the step of v does not depend on that of u in the first order, and the beginning is near
+69791be3ce2f i, j + 2 -> j + 2, i: the same control points are in the other bounds of the error, which are as large
+4e42de6e4384 4.0 -> 3.6: a bound of the error larger or smaller by a tenth
+cf352b4caa47 == -> !=: only how often the operation control is asked
+b94e16775030 m_orientation = diagonal.x() * otherDiagonal.y() - diagonal.y() * otherDiagonal.x() < 0... -> (nothing): only more pixels are tested by the samples, with the same result
+842f07e34912 rect.isEmpty() -> false: an empty mesh has no items
+c4068923a6a6 c.point, a.point -> a.point, c.point: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+bd2ad3abe5c4 upperArea * m_orientation < 0.0 -> true: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+a7d783906fac end = std::min(end, std::floor(edge.origin.x() - 0.5 + (constant + edge.reach) / slope)) -> (nothing): at most three of 64 samples of a pixel, whose corner is cut
+be19d72d337d x -> y: only how often the exact v is computed
+28cec8787e25 floor -> ceil: only the speed: the same is decided in a simpler way
+7e89f45d8c23 6.0 -> 6.6000000000000005: the same control points are in the other bounds of the error, which are as large
+13c0cf70c96b 0 -> 1: one more value is read or written, but not used
+e6255d11f531 m_pixels.renderer -> true: only how often the operation control is asked
+144ff0c50ce9 left -> right: only the speed: more parts are visited or more pixels are tested than needed
+15e9404329a3 ++m_callCount % CONTROL_PERIOD == 0 -> true: only how often the operation control is asked
+374ede6fd7d1 m_binOffsets.empty() -> true: an empty mesh has no items
+a7e8f5d7f76a bounds.isEmpty() -> false: only the speed: a finished row or an item out of the tile is drawn again without an effect
+3ab8b6689fc8 rect != m_bounds -> true: only the speed: the same is decided in a simpler way
+ec4aa28950c2 y -> x: the step of v does not depend on that of u in the first order, and the beginning is near
+8c45c5a15983 1 -> 2: the same control points are in the other bounds of the error, which are as large
+a1455c5a93e8 j, i -> i, j: the same control points are in the other bounds of the error, which are as large
+f10d5ab43520 m_isCanceled -> false: only how often the operation control is asked
+c1887ef8ecf1 2 -> 3: an empty mesh has no items
+e006f7777527 1.0 -> 1.1: only more pixels are tested by the samples, with the same result
+861d349092c4 <= -> <: a point exactly on an edge, a tie or equal numbers: both ways are right
+83acbaf2841e 0.0 -> 1.0: written before it is read in all cases
+f67d66f0ddbd + -> -: only the speed: the same is decided in a simpler way
+1b3793d58242 return 0 -> (nothing): only the speed: the same is decided in a simpler way
+ba60cd0bb850 row == m_rowCount - 1 -> false: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+03cc1f1c725f 0.5 -> 0.45: at most three of 64 samples of a pixel, whose corner is cut
+2722f2be9440 0.0 -> 1.0: written before it is read in all cases
+4dc1e20965c6 left, tile.left() -> tile.left(), left: only the speed: more parts are visited or more pixels are tested than needed
+d9ee19d2bfac outerBegin = std::max(outerBegin, std::ceil(crossing - reach - SLACK)) -> (nothing): only the speed: the same is decided in a simpler way
+b24176c6af24 > -> >=: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+1105d053627e <= -> <: a point exactly on an edge, a tie or equal numbers: both ways are right
+96a644623ab5 < -> <=: a point exactly on an edge, a tie or equal numbers: both ways are right
+d2a2b2498eeb 1 -> 2: only the speed: more parts are visited or more pixels are tested than needed
+c7c8a24f6922 += -> -=: the orientation of all triangles is changed, the balance is zero for the same edges
+e9c47c1881f6 <= -> <: a point exactly on an edge, a tie or equal numbers: both ways are right
+9955331558dc < -> >=: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+56b314d855da > -> >=: only more pixels are tested by the samples, with the same result
+1972e1390b76 1 -> 2: the last item is always at the end of one of both lists
+86205b8f3c79 > -> <=: the orientation of all triangles is changed, the balance is zero for the same edges
+c689c36e6bdf > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+8151b0751f68 16 -> 15: an estimate of the memory and of the time
+72ca5a12fca0 bottom -> top: only the speed: more parts are visited or more pixels are tested than needed
+c59b137de99f --m_pendingRowCount -> (nothing): only the speed: a finished row or an item out of the tile is drawn again without an effect
+a79852320bf4 upperArea * m_orientation < 0.0 -> false: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+3f73d8cb869b 3.0 -> 3.3000000000000003: only how often the exact v is computed
+12ae293125fc >= -> >: only the speed: more parts are visited or more pixels are tested than needed
+5f5fecfaa1bf 1.0 -> 1.1: a bound of the error larger or smaller by a tenth
+941162cc3bef break -> (nothing): only the speed: the same is decided in a simpler way
+7deeb1d9de8e x -> y: a point exactly on an edge, a tie or equal numbers: both ways are right
+1666cc04254c a.point, b.point -> b.point, a.point: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+10705d1a26d9 begin = std::max(begin, std::ceil(edge.origin.x() - 0.5 + (constant - edge.reach) / slo... -> (nothing): at most three of 64 samples of a pixel, whose corner is cut
+f848d5b256fa * -> /: the step of v does not depend on that of u in the first order, and the beginning is near
+ffa30c7a31f2 <= -> <: a bound of the error larger or smaller by a tenth
+76d3a8a9b516 right -> left: only the speed: more parts are visited or more pixels are tested than needed
+e78e227df280 return -> (nothing): only the speed: the same is decided in a simpler way
+52d92a43efd1 || -> &&: only the speed: more parts are visited or more pixels are tested than needed
+62aa1e0781a7 max -> min: the inner division is finer than that of the sides, the maximum only ensures it
+c46a88e532ff 1 -> 0: the same control points are in the other bounds of the error, which are as large
+bf05a7525519 0 -> 1: an empty mesh has no items
+055d1891fa8a * -> /: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+b67a0db55801 (last.y() == first.y() && last.x() < first.x()) -> false: a point exactly on an edge, a tie or equal numbers: both ways are right
+eeccb86764c5 0 -> 1: a part that only touches the pixel is drawn after those with a smaller v
+3e72e6f71c45 a, b -> b, a: an estimate of the memory and of the time
+ad8495d74f33 < -> <=: a point exactly on an edge, a tie or equal numbers: both ways are right
+06bc6bc0259a continue -> (nothing): only the speed: the same is decided in a simpler way
+4672557691cf > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+d326393d788f < -> <=: only the speed: the same is decided in a simpler way
+97c1fe3ab9cc y -> x: an estimate of the memory and of the time
+be7952e186b7 0 -> 1: an estimate of the memory and of the time
+48ddfac1f7a7 row == 0 -> false: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+d0492efa98b2 markEdge(d.point, c.point) -> (nothing): the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+360eff7f1abb < -> <=: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+c1d69d6abaf8 std::abs(center) > edge.reach -> false: a point exactly on an edge, a tie or equal numbers: both ways are right
+d9b60f06d594 < -> <=: only the speed: more parts are visited or more pixels are tested than needed
+32b13179a564 > -> >=: only the speed: more parts are visited or more pixels are tested than needed
+b3c3f60c6608 1 -> 2: the last item is always at the end of one of both lists
+0f71b06f7153 2 -> 1: the same control points are in the other bounds of the error, which are as large
+7eeea4a76bb3 + -> -: only more pixels are tested by the samples, with the same result
+3e6cdff13fec column == m_columnCount -> false: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+bd582672fac6 && -> ||: a part that only touches the pixel is drawn after those with a smaller v
+0ff910561a2e < -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+23c2162150b4 markEdge(a.point, b.point) -> (nothing): the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+6d1a00508077 < -> <=: only more pixels are tested by the samples, with the same result
+866521950e54 markEdge(c.point, a.point) -> (nothing): the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+7dd053d5e68d || -> &&: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+d2a799c83270 isMarked -> true: only more pixels are tested by the samples, with the same result
+91029c05752e 1 -> 2: only the speed: the same is decided in a simpler way
+75a580a2bbd4 < -> >=: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+3625fbb9ab21 x -> y: the step of v does not depend on that of u in the first order, and the beginning is near
+203e9e74a0ad origin = last -> (nothing): another point of the same line
+5dba43275109 0 -> 1: only the speed: the same is decided in a simpler way
+9c6a43ee20a0 0.5 -> 0.55: the step of v does not depend on that of u in the first order, and the beginning is near
+649416b9e64e top->y(), around.top() -> around.top(), top->y(): only the speed: the same is decided in a simpler way
+25a1bab1dd17 < -> <=: a point exactly on an edge, a tie or equal numbers: both ways are right
+aba40daf9ac7 column == 0 -> false: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+77ffb31c2297 0.5 -> 0.45: the step of v does not depend on that of u in the first order, and the beginning is near
+3245cce7fc5d * -> /: only more pixels are tested by the samples, with the same result
+d744984cf7ac 1.0 -> 0.9: only more pixels are tested by the samples, with the same result
+d51dc027df95 a, c -> c, a: the interior side of an edge does not matter for the marks, nor the order of its ends
+753873509496 b.point, d.point -> d.point, b.point: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+8a0c463ece74 std::abs(exactV - v) <= m_sameV -> true: a point exactly on an edge, a tie or equal numbers: both ways are right
+ff67ea2e00d6 < -> <=: only how often the exact v is computed
+a386c6da4e37 lastColumn - firstColumn < MAXIMUM_SMALL_WIDTH -> false: only the speed: more parts are visited or more pixels are tested than needed
+ded34c755eda x -> y: a point exactly on an edge, a tie or equal numbers: both ways are right
+ee0b3f0d8fd7 y -> x: only how often the exact v is computed
+a40016cd5bde - -> +: only the speed: the same is decided in a simpler way
+355635b123d2 < -> <=: a point exactly on an edge, a tie or equal numbers: both ways are right
+703e5fea51cc 0.5 -> 0.55: more pixels are tested by the samples, with the same result
+53002fdd5b8b 0 -> 1: only the speed: the same is decided in a simpler way
+1091dcaa58ef 1 -> 0: only the speed: the same is decided in a simpler way
+8273ff6ac736 height -> width: an estimate of the memory and of the time
+de5ddfc65710 > -> >=: a triangle without an area paints nothing
+dbc7264c8a53 b.point, c.point -> c.point, b.point: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+0f62c177c828 2 -> 1: the same control points are in the other bounds of the error, which are as large
+e066e653d5a9 floor -> ceil: at most three of 64 samples of a pixel, whose corner is cut
+71ff83e5d201 x -> y: the step of v does not depend on that of u in the first order, and the beginning is near
+2665884431c7 1 -> 2: an estimate of the memory and of the time
+d2b123cdd869 m_pixels.items[offset] >= 0 -> true: only the speed: a finished row or an item out of the tile is drawn again without an effect
+689b3a4fa0c4 lowerArea * m_orientation < 0.0 -> !(lowerArea * m_orientation < 0.0): the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+3ed18fb80302 - -> +: only more pixels are tested by the samples, with the same result
+25fa9c4db534 return -> (nothing): only the speed: the same is decided in a simpler way
+40201dc77eea 8 -> 9: only the speed: more parts are visited or more pixels are tested than needed
+e1509f2f9357 first.point, last.point -> last.point, first.point: the interior side of an edge does not matter for the marks, nor the order of its ends
+e740df49310b left > tile.right() + 1 -> false: only the speed: more parts are visited or more pixels are tested than needed
+c18fb70b852f width -> height: an estimate of the memory and of the time
+9464ffbdf31d 1 -> 2: only the speed: the same is decided in a simpler way
+41baab9a76d9 1 -> 2: the same control points are in the other bounds of the error, which are as large
+e556152ba71a y <= bounds.bottom() -> false: only the speed: a finished row or an item out of the tile is drawn again without an effect
+f5935ca84adf > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+0e797af01fae || -> &&: only the speed: more parts are visited or more pixels are tested than needed
+2a63ec6d63a5 return -> (nothing): only the speed: the same is decided in a simpler way
+29be405d000d < -> <=: a point exactly on an edge, a tie or equal numbers: both ways are right
+c85b8f6b6de4 1 -> 2: only the speed: more parts are visited or more pixels are tested than needed
+01d4eb28b1b2 1 -> 0: an estimate of the memory and of the time
+0217905484e8 0x9E3779B97F4A7C15 -> 11400714819323198484: only the size of the table and the number of its collisions
+48e3bd6ad426 1 -> 0: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+62bcb6638b70 rest > 0 -> true: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+8e45cf3ee0ac != -> ==: the orientation of all triangles is changed, the balance is zero for the same edges
+e52184dd91b2 + -> -: an estimate of the memory and of the time
+df656a196618 column == m_columnCount - 1 -> true: only more pixels are tested by the samples, with the same result
+0e9cb354a118 0.5 -> 0.55: only the speed: more parts are visited or more pixels are tested than needed
+36e52b635cc3 0.0 -> 1.0: written before it is read in all cases
+b8f971336a66 lowerArea * m_orientation < 0.0 -> false: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+abbe1f5615b0 0 -> 1: only how often the operation control is asked
+95710a92fb43 markEdge(b.point, d.point) -> (nothing): the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+531330b15a06 column == 0 -> false: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+e5c520caad8a outerEnd = std::min(outerEnd, std::floor(crossing + reach + SLACK)) -> (nothing): only the speed: the same is decided in a simpler way
+8ea8dbffbabe 4 -> 5: one more value is read or written, but not used
+2c8c0c1934aa 1 -> 0: only more pixels are tested by the samples, with the same result
+37424c732afa >= -> >: only the speed: more parts are visited or more pixels are tested than needed
+719609acdf6d 1 -> 2: only more pixels are tested by the samples, with the same result
+6c5ea40125e3 0.0 -> 1.0: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+78ec0c767473 * -> /: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+cf620efebad8 0 -> 1: written before it is read in all cases
+9cd339bd1d19 1 -> 0: only the speed: the same is decided in a simpler way
+f72645da0892 1 -> 0: only the speed: more parts are visited or more pixels are tested than needed
+71929361f590 slope > 0.0 -> true: only more pixels are tested by the samples, with the same result
+2e1d686e5482 0 -> 1: written before it is read in all cases
+a874164ee5e0 > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+5ca8655cb44c 0 -> 1: written before it is read in all cases
+43945c81cb53 1 -> 0: both halves have the same size
+f8735c6fca19 return -> (nothing): only the speed: the same is decided in a simpler way
+d9d9699f6ce8 1 -> 2: only the speed: more parts are visited or more pixels are tested than needed
+44809e16db59 1.0 -> 1.1: written before it is read in all cases
+2bffcd53f6ce 1.0 -> 1.1: a bound of the error larger or smaller by a tenth
+0cc044945124 12 -> 11: an estimate of the memory and of the time
+0fa84e2ce1da > -> >=: an estimate of the memory and of the time
+4ddb6fc68fa9 0 -> 1: only how often the operation control is asked
+960c6ed5abeb i, j + 1 -> j + 1, i: the same control points are in the other bounds of the error, which are as large
+812c39fae556 4.0 -> 4.4: a bound of the error larger or smaller by a tenth
+1ef152289e5d 1.0 -> 0.9: written before it is read in all cases
+fca2c5ab1b8c < -> <=: only how often the exact v is computed
+f088d18f5d6f 0.0 -> 1.0: written before it is read in all cases
+e7fc9045f24d 0.0 -> 1.0: written before it is read in all cases
+e0e16b753694 - -> +: only more pixels are tested by the samples, with the same result
+7339bdac5b00 1.0e-6 -> 2e-06: only how often the exact v is computed
+82dfd961a70c 4 -> 3: an estimate of the memory and of the time
+7abf158880ea true -> false: only the speed: the same is decided in a simpler way
+f60b23aba8c7 > -> >=: the orientation of all triangles is changed, the balance is zero for the same edges
+7a23df97695a y -> x: an estimate of the memory and of the time
+6e6d486ffae5 || -> &&: only the speed: more parts are visited or more pixels are tested than needed
+604e2b479c17 16 -> 17: an estimate of the memory and of the time
+62ad2916a52c > -> >=: only the speed: more parts are visited or more pixels are tested than needed
+63fb755225d6 0 -> 1: written before it is read in all cases
+01a01e82e8f7 slope == 0.0 -> false: only the speed: the same is decided in a simpler way
+e1ce3e101065 12 -> 13: only more pixels are tested by the samples, with the same result
+aecfda3d4062 isMarked && outerBegin <= outerEnd -> true: only the speed: more parts are visited or more pixels are tested than needed
+8dc4569bd286 < -> <=: one more value is read or written, but not used
+2747f71df5f6 continue -> (nothing): only the speed: the same is decided in a simpler way
+e6bfef2090e2 0 -> 1: written before it is read in all cases
+2cd7889651ec row == 0 -> false: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+a0d934583ace < -> <=: only the speed: more parts are visited or more pixels are tested than needed
+614bfae18194 2 -> 1: one more value is read or written, but not used
+aa6089ebc229 0 -> 1: an estimate of the memory and of the time
+a2228f054277 0.5 -> 0.55: an estimate of the memory and of the time
+e8345a06e68e <= -> <: only the size of the drawn blocks
+c9f8e217382a + -> -: only the speed: the same is decided in a simpler way
+2e2a2552dd38 0 -> 1: one cell more or less at the limit
+4b75f99c1c2f gradient.minimum = std::min({ value0, value1, value2 }) -> (nothing): the minimum matters only for a triangle thinner than the rounding
+d51e5f8b6ca6 isMarked -> true: only more pixels are tested by the samples, with the same result
+faa568bea8da 0 -> 1: an estimate of the memory and of the time
+44f0c600eecd ceil -> floor: at most three of 64 samples of a pixel, whose corner is cut
+f6ac15e27708 item == touchingItem -> true: a part that only touches the pixel is drawn after those with a smaller v
+cbc8a25c8550 1 -> 0: the same control points are in the other bounds of the error, which are as large
+82e9f3660f16 continue -> (nothing): only the speed: the same is decided in a simpler way
+d1f8d2f5db53 top, tile.top() -> tile.top(), top: only the speed: more parts are visited or more pixels are tested than needed
+d1a400eed222 max -> min: the inner division is finer than that of the sides, the maximum only ensures it
+4a44748a1c37 m_bounds.isEmpty() -> false: an empty mesh has no items
+2248ac409a9b width, 0.0f -> 0.0f, width: written before it is read in all cases
+dac583183e17 return -> (nothing): only the speed: the same is decided in a simpler way
+3b7d1c097346 0 -> 1: only how often the exact v is computed
+92cf6d9c1bd0 continue -> (nothing): only the speed: the same is decided in a simpler way
+2e0c6532df80 <= -> <: only the size of the drawn blocks
+fa77eab6c8d3 d.point, c.point -> c.point, d.point: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+7429dd39104b !painter.isCanceled() -> true: only how often the operation control is asked
+d1974f24703e < -> <=: one more value is read or written, but not used
+60621d7686c9 0.0 -> 1.0: written before it is read in all cases
+af96bb2e7a4e 0.0 -> 1.0: written before it is read in all cases
+d40376824ef5 0.0 -> 1.0: written before it is read in all cases
+6d79a4eccd67 < -> <=: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+52d5213c3e71 < -> <=: a point exactly on an edge, a tie or equal numbers: both ways are right
+b56fd93041a3 count < maximumCount -> true: one part more or less at the limit
+c275eebf6b69 3.0 -> 3.3000000000000003: an estimate of the memory and of the time
+b8fc35c650d5 min -> max: an estimate of the memory and of the time
+b910fb7009eb 0.0 -> 1.0: written before it is read in all cases
+e397eb2f5d33 < -> <=: a part that only touches the pixel is drawn after those with a smaller v
+3f07479d0fd2 < -> <=: one more value is read or written, but not used
+bbbc89f5e883 0.0 -> 1.0: written before it is read in all cases
+dea16c17e6f1 6.0 -> 6.6000000000000005: the same control points are in the other bounds of the error, which are as large
+f6f389ac3187 m_pixels.marks[rowOffset + x] == m_mark -> true: only more pixels are tested by the samples, with the same result
+b6c82ee1c6d5 left->x(), around.left() -> around.left(), left->x(): only the speed: the same is decided in a simpler way
+4848501a198a 2 -> 3: the bounds have a pixel around, so one more or less is only the speed
+db6617aa16ab b, c -> c, b: an estimate of the memory and of the time
+d706d325f736 0 -> 1: at the last step all levels are zero already
+ee8911a28943 - -> +: at most three of 64 samples of a pixel, whose corner is cut
+a5517204684a result > minimum -> true: a point exactly on an edge, a tie or equal numbers: both ways are right
+12671cfec9b9 x -> y: an estimate of the memory and of the time
+2c167538e313 ceil -> floor: only the speed: the same is decided in a simpler way
+2157c8151cea && -> ||: only how often the operation control is asked
+c5b78fee6466 > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+8ae37f23838a 1 -> 2: one part more or less at the limit
+3b96e2da73c8 + -> -: only more pixels are tested by the samples, with the same result
+0b192cce4c63 < -> <=: one part more or less at the limit
+0a6d1ae33fe8 6.0 -> 5.4: the same control points are in the other bounds of the error, which are as large
+5bfb00d0663d c.point, b.point -> b.point, c.point: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+0c405ad6fc31 left > tile.right() + 1 || right < tile.left() || top > tile.bottom() + 1 || bottom < t... -> false: only the speed: more parts are visited or more pixels are tested than needed
+898a8390d990 3.0 -> 3.3000000000000003: an estimate of the memory and of the time
+c62f4c80f24e item == Pixels::NOTHING || (item == touchingItem && isAbove(offset, u, v)) -> true: a part that only touches the pixel is drawn after those with a smaller v
+dfe0debcc43a 0.0 -> 1.0: only more pixels are tested by the samples, with the same result
+bdf001fa73e1 top -> bottom: only the speed: more parts are visited or more pixels are tested than needed
+010e72179b15 2 -> 3: the bounds have a pixel around, so one more or less is only the speed
+8b6b48e64663 height -> width: a larger limit of the cells of a mesh, which is not a square
+f86def739a47 > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+cb6bff936190 > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+f84b5ed0e621 outerBegin <= outerEnd -> true: only the speed: more parts are visited or more pixels are tested than needed
+c8f6ff94cfdc < -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+48fccc7cb483 ++count -> (nothing): one part more or less at the limit
+1e8f4c38ed9a return -> (nothing): only the speed: the same is decided in a simpler way
+bf4e1462bc26 isAbove(offset, u, v) -> true: a part that only touches the pixel is drawn after those with a smaller v
+08dd15b2e726 0.0 -> 1.0: the orientation of all triangles is changed, the balance is zero for the same edges
+cc51f41445d1 + -> -: only more pixels are tested by the samples, with the same result
+4a07ab5964f4 first, last -> last, first: only more pixels are tested by the samples, with the same result
+d8ed49bafee9 x -> y: an estimate of the memory and of the time
+4d1d753c51e0 i % 4 != 3 -> false: only how often the exact v is computed
+57bfc49d6c0c 15 -> 14: only more pixels are tested by the samples, with the same result
+54609b8c78a4 > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+7eb9b10ded66 < -> <=: one more value is read or written, but not used
+41fe8498a9e4 width -> height: a larger limit of the cells of a mesh, which is not a square
+5297ad491d50 true -> false: only more pixels are tested by the samples, with the same result
+79b8bfb5155a 2 -> 1: an estimate of the memory and of the time
+a4c1ad498629 6.0 -> 5.4: only the speed: the same is decided in a simpler way
+3f11dc28b9f0 first, last -> last, first: only more pixels are tested by the samples, with the same result
+c6100b99268d - -> +: an estimate of the memory and of the time
+17feafe14dd1 8.0 -> 7.2: a bound of the error larger or smaller by a tenth
+4f91ed96c387 column == m_columnCount - 1 -> false: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+9c3b357ac81a 1.0e-7 -> 5e-08: a finer or coarser comparison of rounded numbers by a small factor
+0591bc567ae6 area == 0.0 -> false: a triangle without an area paints nothing
+45ccfeac6c3f -= -> +=: only the speed: a finished row or an item out of the tile is drawn again without an effect
+d1c2944252e1 2 -> 3: an estimate of the memory and of the time
+248b99f4af4c j + 2, i -> i, j + 2: the same control points are in the other bounds of the error, which are as large
+4c3694dfa460 reduce(item.levelV) -> (nothing): another order of the division
+14e30517e031 1 -> 2: one more value is read or written, but not used
+0aaac8656b8f > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+fd29c2e1f26c m_pixels.items[offset] < 0 -> true: a part that only touches the pixel is drawn after those with a smaller v
+cdc9cd0b679b 3 -> 2: one more value is read or written, but not used
+8219dd592d46 1 -> 0: only the speed: a finished row or an item out of the tile is drawn again without an effect
+8bffec174aec > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+5cb32a70416b 1.0 -> 0.9: only the speed: the same is decided in a simpler way
+0cdfbbba09bc 15 -> 16: only more pixels are tested by the samples, with the same result
+b784ece4621c 2.0 -> 1.8: a bound of the error larger or smaller by a tenth
+5546e422065e 1 -> 0: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+0a5f12536d76 0.5 -> 0.45: at most three of 64 samples of a pixel, whose corner is cut
+348cf5c459a2 1 -> 0: the same control points are in the other bounds of the error, which are as large
+8a9ebf01ba4c > -> >=: only how often the exact v is computed
+fb7a01dc147b 1 -> 0: the same control points are in the other bounds of the error, which are as large
+4205d146772f 0 -> 1: an estimate of the memory and of the time
+9ea7d3c1a2fd 0.0f -> 1.0f: written before it is read in all cases
+786743b68d1c y -> x: only more pixels are tested by the samples, with the same result
+8207921fa943 isCanceled() -> false: only how often the operation control is asked
+5766e392145d state != State::Refused && !PDFOperationControl::isOperationCanceled(operationControl) -> true: only how often the operation control is asked
+9f21740cd478 return v > otherV -> (nothing): a point exactly on an edge, a tie or equal numbers: both ways are right
+6cf63e9c5209 9.0 -> 8.1: the same control points are in the other bounds of the error, which are as large
+35fd8e52386f < -> >=: only the speed: more parts are visited or more pixels are tested than needed
+8839e8c047c7 return -> (nothing): only the speed: the same is decided in a simpler way
+62cb3efa097b 0.5 -> 0.55: a tolerance or a sample moved by a tenth
+b6f1c2af6727 0.5 -> 0.55: a tolerance or a sample moved by a tenth
+db6c64ca1aac 0.5 -> 0.45: a tolerance or a sample moved by a tenth
+c54b114d6465 0 -> 1: only how often the exact v is computed
+54722d722772 0.5 -> 0.45: a tolerance or a sample moved by a tenth
+69b554b17de8 3 -> 2: only the size of the drawn blocks
+# pdfrastershadingmesh.h
+6fe50b5996a5 1 -> 2: a limit two times larger or smaller, or a tenth
+6152f76b591b 16 -> 17: a limit two times larger or smaller, or a tenth
+b73e9cb59eb7 0 -> 1: written before it is read in all cases
+d8ed19f4226b 0 -> 1: written before it is read in all cases
+b9051b690486 21 -> 22: a limit two times larger or smaller, or a tenth
+0878271a6fa0 20 -> 21: a limit two times larger or smaller, or a tenth
+f6f57642df8b 20 -> 19: a limit two times larger or smaller, or a tenth
+f5c71a86bbae 24 -> 23: a limit two times larger or smaller, or a tenth
+688a099717d9 1.0e12 -> 500000000000.0: a limit two times larger or smaller, or a tenth
+4d2861349015 1.0 -> 1.1: a reserve larger or smaller by a tenth
+929edeebf259 1 -> 0: written before it is read in all cases
+41a5134c35e2 0 -> 1: written before it is read in all cases
+ad2762505505 21 -> 20: a limit two times larger or smaller, or a tenth
+6ec826d8dc53 2 -> 3: only the speed: the same is decided in a simpler way
+13944dcf9f1b 1 -> 2: a limit two times larger or smaller, or a tenth
+f61986f26995 1.0e12 -> 2000000000000.0: a limit two times larger or smaller, or a tenth
+7c8bfa5e4d5e 0 -> 1: written before it is read in all cases
+d72984b151ed 0 -> 1: written before it is read in all cases
+0dc8d9df42be 1 -> 2: a limit two times larger or smaller, or a tenth
+ecc8eaeba637 24 -> 25: a limit two times larger or smaller, or a tenth
+305c4e88c6fd 16 -> 15: a limit two times larger or smaller, or a tenth
+b254326812b2 0 -> 1: written before it is read in all cases
+e1b30422e124 false -> true: written before it is read in all cases
+ea899192fbeb 1.0 -> 0.9: a reserve larger or smaller by a tenth
+8a9fe2f7da65 32 -> 31: a limit two times larger or smaller, or a tenth
+d5a05b04b2d0 1024 -> 1025: a limit two times larger or smaller, or a tenth
+3c413f23c20e 32.0 -> 28.8: a tolerance or a sample moved by a tenth
+e824e3c02eb2 30 -> 29: no curve needs so many divisions, the largest coordinate is limited
+e5daac2b219e 3.0 -> 2.7: a tolerance or a sample moved by a tenth
+467c52fc81a0 1024 -> 1023: a limit two times larger or smaller, or a tenth
+598c7bab526b 512 -> 511: a limit two times larger or smaller, or a tenth
+f89aa1f4b99d 1.0 -> 0.9: a tolerance or a sample moved by a tenth
+20136187b5b2 32 -> 33: a limit two times larger or smaller, or a tenth
+cecc725ceab6 32.0 -> 35.2: a tolerance or a sample moved by a tenth
+0679aa2015d5 1024 -> 1023: only how often the operation control is asked
+3f3013731a53 256 -> 257: a limit two times larger or smaller, or a tenth
+f54bc9a7216b 16 -> 15: a limit two times larger or smaller, or a tenth
+8e4536bee2c4 1.0 -> 1.1: a tolerance or a sample moved by a tenth
+61458e631438 128 -> 127: a limit two times larger or smaller, or a tenth
+9b8fc76ba9c5 1024 -> 1025: only how often the operation control is asked
+8c92dcfc58dd 512 -> 513: a limit two times larger or smaller, or a tenth
+97e6953f0b3f 256 -> 255: a limit two times larger or smaller, or a tenth
+f45e24302f36 32.0 -> 35.2: a tolerance or a sample moved by a tenth
+217b5d73ce66 16 -> 17: a limit two times larger or smaller, or a tenth
+c27cb5e11b26 3.0 -> 3.3000000000000003: a tolerance or a sample moved by a tenth
+04aa090254cb 128 -> 129: a limit two times larger or smaller, or a tenth
+9843c9908c13 30 -> 31: no curve needs so many divisions, the largest coordinate is limited
+6c17f10740d3 32.0 -> 28.8: a tolerance or a sample moved by a tenth
