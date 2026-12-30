@@ -24,9 +24,12 @@
 // the same as if each color was converted by the transform itself. The expected values are the colors converted by a
 // new color management, which has seen none of them before (each color is there once), and - independently of
 // the buffers - the conversion of a single color by PDFCMS::getColorFrom*, which has no cache.
+// The rows of the samples of an image are read in the same way by the bit reader and without it.
 
 #include "icctestprofile.h"
 #include "pdfcms.h"
+#include "pdfcolorspaces.h"
+#include "pdfexception.h"
 
 #include <QtTest>
 
@@ -48,6 +51,8 @@ private slots:
     void replacedEntries();
     void transformsAreSeparate();
     void threads();
+    void imageRows_data();
+    void imageRows();
 
 private:
     enum class Space
@@ -216,20 +221,20 @@ void ColorTransformCacheTest::samplesOf16Bits()
 
 void ColorTransformCacheTest::replacedEntries()
 {
-    // More colors than the cache has entries (65536): the colors replace each other
+    // More colors than the cache has entries (262144): the colors replace each other
     for (const Space space : { Space::RGB, Space::CMYK })
     {
-        const std::vector<float> colors = createColors(space, 200000);
+        const std::vector<float> colors = createColors(space, 600000);
         const PDFCMSPointer cms = createCMS();
         const Buffer first = convert(cms.data(), space, colors);
-        QCOMPARE(first.size(), size_t(200000) * 3);
+        QCOMPARE(first.size(), size_t(600000) * 3);
         QVERIFY(convert(cms.data(), space, colors) == first);
 
         // Each color on its own place again: in the reversed order
         const size_t channels = getChannels(space);
         std::vector<float> reversedColors;
         Buffer reversedExpected;
-        for (size_t i = 200000; i-- > 0;)
+        for (size_t i = 600000; i-- > 0;)
         {
             reversedColors.insert(reversedColors.end(), colors.begin() + i * channels, colors.begin() + (i + 1) * channels);
             reversedExpected.insert(reversedExpected.end(), first.begin() + i * 3, first.begin() + (i + 1) * 3);
@@ -298,6 +303,62 @@ void ColorTransformCacheTest::threads()
         worker.join();
     }
     QCOMPARE(std::count(results.begin(), results.end(), 1), std::ptrdiff_t(results.size()));
+}
+
+void ColorTransformCacheTest::imageRows_data()
+{
+    QTest::addColumn<int>("bits");
+    QTest::addColumn<int>("components");
+    QTest::newRow("gray, 1 bit") << 1 << 1;
+    QTest::newRow("gray, 4 bits") << 4 << 1;
+    QTest::newRow("gray, 8 bits") << 8 << 1;
+    QTest::newRow("gray, 16 bits") << 16 << 1;
+    QTest::newRow("rgb, 1 bit") << 1 << 3;
+    QTest::newRow("rgb, 8 bits") << 8 << 3;
+}
+
+void ColorTransformCacheTest::imageRows()
+{
+    // The rows of samples of 1 and 8 bits are read without the bit reader. An image with the
+    // decode array [0 1] is the same image (ISO 32000-2, 8.9.5.2) and its samples are read by
+    // the bit reader. The width is no multiple of 8 and the rows have padding.
+    QFETCH(int, bits);
+    QFETCH(int, components);
+
+    constexpr unsigned int WIDTH = 61;
+    constexpr unsigned int HEIGHT = 40;
+    const unsigned int stride = (WIDTH * components * bits + 7) / 8 + 2;
+    std::mt19937 generator(2);
+    QByteArray data(stride * HEIGHT, 0);
+    for (char& byte : data)
+    {
+        byte = char(generator() & 0xFF);
+    }
+
+    const PDFCMSPointer cms = createCMS();
+    PDFRenderErrorReporterDummy reporter;
+    const auto createImage = [&](const QByteArray& imageBytes, bool hasDecode)
+    {
+        std::vector<PDFReal> decode;
+        for (int i = 0; hasDecode && i < components; ++i)
+        {
+            decode.push_back(0.0);
+            decode.push_back(1.0);
+        }
+        const PDFImageData imageData(components, bits, WIDTH, HEIGHT, stride, PDFImageData::MaskingType::None, imageBytes, {}, std::move(decode), {});
+        const PDFDeviceGrayColorSpace gray;
+        const PDFDeviceRGBColorSpace rgb;
+        const PDFAbstractColorSpace& colorSpace = components == 1 ? static_cast<const PDFAbstractColorSpace&>(gray) : rgb;
+        return colorSpace.getImage(imageData, PDFImageData(), cms.data(), RenderingIntent::Perceptual, &reporter, nullptr);
+    };
+
+    const QImage image = createImage(data, false);
+    QCOMPARE(image.size(), QSize(WIDTH, HEIGHT));
+    QCOMPARE(image, createImage(data, true));
+
+    // The data of the last row are not complete
+    const QByteArray shortData = data.left(data.size() - 3);
+    QVERIFY_THROWS_EXCEPTION(PDFException, createImage(shortData, false));
 }
 
 QTEST_GUILESS_MAIN(ColorTransformCacheTest)

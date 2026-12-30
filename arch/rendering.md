@@ -16,7 +16,7 @@ Data derived from a document are neither held by `PDFDocument` nor global: they 
 
 A content processor does not own the realized fonts it used (a font removed from the font cache must be released): a font is held only while a text is drawn. The painter paths of glyphs are stored under the identifier of the outline (`PDFGlyphOutline::getId`, never reused), not under its address. Glyphs shared by threads are plain immutable `PDFGlyphOutline`; each processor creates its own `QPainterPath` from them, because the const functions of `QPainterPath` write into its data (and before Qt 6.10 copies share them).
 
-The conversion of one pixel by Little CMS is slow, so `PDFLittleCMS` keeps the converted colors of images: `PDFLittleCMSColorCache`, one per transform with 8-bit output, 65536 entries of a single atomic number (no lock). Every color is converted by the transform itself, the result is the same as without the cache; only colors, which are multiples of 1/255, are stored (not samples of 16 bits).
+The conversion of one pixel by Little CMS is slow, so `PDFLittleCMS` keeps the converted colors of images: `PDFLittleCMSColorCache`, one per transform with 8-bit output, 262144 entries of a single atomic number (no lock). Every color is converted by the transform itself, the result is the same as without the cache; only colors, which are multiples of 1/255, are stored (not samples of 16 bits).
 
 ## Print production (step 7b of phase 2)
 

@@ -263,7 +263,7 @@ public:
     void convert(cmsHTRANSFORM transform, const float* colors, size_t channels, float scale, size_t pixels, unsigned char* outputBuffer);
 
 private:
-    static constexpr int INDEX_BITS = 16;
+    static constexpr int INDEX_BITS = 18;
     static constexpr quint64 VALID_FLAG = quint64(1) << 63;     ///< The entry (or the key) is valid
     static constexpr int COLOR_SHIFT = 24;                      ///< The color is above the 24 bits of the result
 
@@ -311,9 +311,19 @@ void PDFLittleCMSColorCache::convert(cmsHTRANSFORM transform, const float* color
     s_missedColors.clear();
     s_missedPixels.clear();
 
+    bool isPreviousConverted = false;
     for (size_t i = 0; i < pixels; ++i)
     {
         const float* color = colors + i * channels;
+
+        // Neighboring pixels have often the same color (the paper of a scanned page)
+        if (isPreviousConverted && std::equal(color, color + channels, color - channels))
+        {
+            unsigned char* output = outputBuffer + i * 3;
+            std::copy(output - 3, output, output);
+            continue;
+        }
+
         const quint64 key = getKey(color, channels);
 
         if (key)
@@ -325,10 +335,12 @@ void PDFLittleCMSColorCache::convert(cmsHTRANSFORM transform, const float* color
                 output[0] = static_cast<unsigned char>(entry >> 16);
                 output[1] = static_cast<unsigned char>(entry >> 8);
                 output[2] = static_cast<unsigned char>(entry);
+                isPreviousConverted = true;
                 continue;
             }
         }
 
+        isPreviousConverted = false;
         s_missedPixels.emplace_back(i, key);
         for (size_t j = 0; j < channels; ++j)
         {
