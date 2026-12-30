@@ -450,7 +450,13 @@ bool PDFTileRenderer::prepareBox(const Region& region, size_t first)
 
     const PDFRasterClips& clips = m_drawList.getClips();
     m_boxPixels = clips.getFullPixels(clips.getBoxClip(), m_offset);
-    const auto isInside = [this, &region](int index) { return m_boxPixels.contains(getMovedRect(m_drawList.getElement(index).bounds).intersected(region.area)); };
+    const auto isInside = [this, &region](int index)
+    {
+        // An area without a shape (the operator sh), also in a group, is painted in the whole aligned rows
+        const PDFRasterDrawElement& element = m_drawList.getElement(index);
+        const QRect bounds = getMovedRect(element.bounds).intersected(region.area);
+        return m_boxPixels.contains(element.group < 0 && element.partCount > 0 ? bounds : getRegion(bounds).area);
+    };
     if (m_boxPixels.contains(region.area) || std::all_of(m_elements.cbegin() + qsizetype(first), m_elements.cend(), isInside))
     {
         return true;
