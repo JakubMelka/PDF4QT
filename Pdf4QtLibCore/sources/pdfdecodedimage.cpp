@@ -66,7 +66,8 @@ public:
     static int getReadCount(int begin, int end) { return int(getPaddedCount(qint64(end) - begin + FILTER_MARGIN)); }
 
     /// A number of a document as a finite one for the kernels
-    static float getFinite(double value) { return std::isfinite(value) ? float(std::clamp(value, -1.0e6, 1.0e6)) : 0.0f; }
+    static double getFiniteNumber(double value) { return std::isfinite(value) ? std::clamp(value, -1.0e6, 1.0e6) : 0.0; }
+    static float getFinite(double value) { return float(getFiniteNumber(value)); }
 
     /// Calls the function for the rows of samples of a row of pixels and for their weights
     template<typename Function>
@@ -682,7 +683,7 @@ void PDFDecodedImagePlane::finishRow(float* const* targets, int targetCount, flo
 //  PDFDecodedImage
 // ---------------------------------------------------------------------------------------------------------------------
 
-PDFDecodedImage::PDFDecodedImage(const PDFImage& image) :
+PDFDecodedImage::PDFDecodedImage(const PDFImage& image, qint64 maximumLevelMemory) :
     m_colorSpace(image.getColorSpace()),
     m_renderingIntent(image.getRenderingIntent()),
     m_isInterpolated(image.isInterpolated()),
@@ -715,7 +716,7 @@ PDFDecodedImage::PDFDecodedImage(const PDFImage& image) :
         case PDFImageData::MaskingType::None:
             break;
     }
-    createColors();
+    createColors(maximumLevelMemory);
 }
 
 PDFDecodedImage::~PDFDecodedImage() = default;
@@ -784,7 +785,7 @@ std::shared_ptr<PDFDecodedImagePlane> PDFDecodedImage::createMask(const PDFImage
     return plane;
 }
 
-void PDFDecodedImage::createColors()
+void PDFDecodedImage::createColors(qint64 maximumLevelMemory)
 {
     const size_t componentCount = m_imageData.getComponents();
     const size_t spaceComponentCount = m_colorSpace ? m_colorSpace->getColorComponentCount() : 0;
@@ -872,8 +873,12 @@ void PDFDecodedImage::createColors()
         }
         else
         {
-            // The weights of a mask much more detailed than the image are the means of its level
-            plane->m_weights = getMask(double(m_maskData.getWidth()) / plane->m_width, double(m_maskData.getHeight()) / plane->m_height);
+            // The weights of a mask much more detailed than the image are the means of its level. Without the memory for it they are the means of the
+            // mask itself, slower.
+            const double reductionX = double(m_maskData.getWidth()) / plane->m_width;
+            const double reductionY = double(m_maskData.getHeight()) / plane->m_height;
+            const bool isLevel = getMaskCost(reductionX, reductionY).memory <= maximumLevelMemory;
+            plane->m_weights = getMask(isLevel ? reductionX : 1.0, isLevel ? reductionY : 1.0);
         }
     }
 
@@ -1033,7 +1038,7 @@ void PDFDecodedImage::limitDecode(PDFDecodedImagePlane& plane, std::vector<PDFRe
     std::vector<PDFReal> limited;
     for (size_t i = 0; i < decode.size(); ++i)
     {
-        limited.push_back(std::clamp(PDFReal(PDFDecodedImageHelper::getFinite(decode[i])), ranges[i / 2].first, std::max(ranges[i / 2].first, ranges[i / 2].second)));
+        limited.push_back(std::clamp(PDFDecodedImageHelper::getFiniteNumber(decode[i]), ranges[i / 2].first, std::max(ranges[i / 2].first, ranges[i / 2].second)));
     }
     if (limited == decode)
     {
@@ -1044,8 +1049,8 @@ void PDFDecodedImage::limitDecode(PDFDecodedImagePlane& plane, std::vector<PDFRe
     const size_t valueCount = size_t(1) << std::min(plane.m_bitsPerSample, 16);
     for (size_t i = 0; i < ranges.size() && valueCount > 2; ++i)
     {
-        const PDFReal first = PDFDecodedImageHelper::getFinite(decode[2 * i]);
-        const PDFReal length = PDFDecodedImageHelper::getFinite(decode[2 * i + 1]) - first;
+        const PDFReal first = PDFDecodedImageHelper::getFiniteNumber(decode[2 * i]);
+        const PDFReal length = PDFDecodedImageHelper::getFiniteNumber(decode[2 * i + 1]) - first;
         const PDFReal limitedLength = limited[2 * i + 1] - limited[2 * i];
         for (size_t j = 0; j < valueCount; ++j)
         {

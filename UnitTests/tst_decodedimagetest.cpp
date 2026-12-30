@@ -94,6 +94,7 @@ private slots:
     void opaqueMasks();
     void weightsOfMasks_data();
     void weightsOfMasks();
+    void weightsWithoutLevel();
     void matteColors();
     void interpolatedMasks();
 
@@ -123,7 +124,7 @@ private:
 
     /// Decodes the image that was added as an object of the page
     static PDFDecodedImagePointer decode(RasterTestPage& page, const RasterTestImageData& image) { return decodeObject(page, page.addImageObject(image)); }
-    static PDFDecodedImagePointer decodeObject(RasterTestPage& page, const QByteArray& reference);
+    static PDFDecodedImagePointer decodeObject(RasterTestPage& page, const QByteArray& reference, qint64 maximumLevelMemory = std::numeric_limits<qint64>::max());
     static PDFDecodedImagePointer decode(const RasterTestImageData& image)
     {
         RasterTestPage page;
@@ -148,7 +149,7 @@ private:
     static std::vector<int> getScales(const PDFDecodedImagePlane& plane) { return { plane.getScaleX(), plane.getScaleY(), plane.getColumnCount(), plane.getRowCount() }; }
 };
 
-PDFDecodedImagePointer DecodedImageTest::decodeObject(RasterTestPage& page, const QByteArray& reference)
+PDFDecodedImagePointer DecodedImageTest::decodeObject(RasterTestPage& page, const QByteArray& reference, qint64 maximumLevelMemory)
 {
     const PDFInteger number = reference.split(' ').front().toLongLong();
     const PDFDocument document = page.build();
@@ -161,7 +162,7 @@ PDFDecodedImagePointer DecodedImageTest::decodeObject(RasterTestPage& page, cons
         colorSpace = PDFAbstractColorSpace::createColorSpace(nullptr, &document, nullptr, colorSpaceObject);
     }
     PDFRenderErrorReporterDummy reporter;
-    return std::make_shared<const PDFDecodedImage>(PDFImage::createImage(&document, stream, colorSpace, false, RenderingIntent::Saturation, &reporter));
+    return std::make_shared<const PDFDecodedImage>(PDFImage::createImage(&document, stream, colorSpace, false, RenderingIntent::Saturation, &reporter), maximumLevelMemory);
 }
 
 DecodedImageTest::Picture DecodedImageTest::getPicture(const PDFDecodedImagePlane& plane, const PDFImageAxis& x, const PDFImageAxis& y, const QRect& area, bool isWeighted, bool isFinished)
@@ -945,6 +946,32 @@ void DecodedImageTest::weightsOfMasks()
     }
 }
 
+void DecodedImageTest::weightsWithoutLevel()
+{
+    // A mask much more detailed than the image is reduced to a level at once. Without the memory for it nothing is created and the weights are the means of
+    // the samples of the mask, here the same numbers to 16 bits: a sample of the image has whole samples of the level.
+    RasterTestPage page;
+    const QByteArray mask = page.addImageObject(RasterTestImageData::createRandom(640, 480, 8, 1, "/DeviceGray", 4));
+    const QByteArray reference = page.addImageObject(RasterTestImageData::createRandom(40, 30, 8, 1, "/DeviceGray", 3, "/SMask " + mask));
+    const PDFDecodedImagePointer image = decodeObject(page, reference);
+    constexpr qint64 SIZE = 640 * 480 + 40 * 30;
+    constexpr qint64 LEVEL_SIZE = 160 * 120 * 2;
+    QCOMPARE(image->getMemorySize(), SIZE + LEVEL_SIZE);
+    QCOMPARE(decodeObject(page, reference, LEVEL_SIZE)->getMemorySize(), SIZE + LEVEL_SIZE);
+    const PDFDecodedImagePointer slowImage = decodeObject(page, reference, LEVEL_SIZE - 1);
+    QCOMPARE(slowImage->getMemorySize(), SIZE);
+    const auto getPixels = [](const PDFDecodedImagePointer& decoded) { return getPicture(*decoded->getColors(2.0, 2.0), PDFImageAxis(0.0, 2.0, 40.0, Mode::Mean), PDFImageAxis(0.0, 2.0, 30.0, Mode::Mean), QRect(0, 0, 20, 15), true); };
+    const Picture picture = getPixels(image);
+    const Picture slowPicture = getPixels(slowImage);
+    for (int y = 0; y < 15; ++y)
+    {
+        for (int x = 0; x < 20; ++x)
+        {
+            QVERIFY(std::abs(picture.getValue(x, y, 0) - slowPicture.getValue(x, y, 0)) < 2e-5f && std::abs(picture.getValue(x, y, 1) - slowPicture.getValue(x, y, 1)) < 2e-5f);
+        }
+    }
+}
+
 void DecodedImageTest::matteColors()
 {
     // An image blended with a matte color is not weighted: the matte color is removed from the means
@@ -1315,6 +1342,10 @@ void DecodedImageTest::memorySize()
 
     const PDFDecodedImagePointer indexed = decode(RasterTestImageData::createRandom(10, 10, 4, 1, RasterTestPage::createIndexed("/DeviceRGB", { 1, 2, 3 }, 3), 3));
     QCOMPARE(indexed->getMemorySize(), qint64(5 * 10 + 16 * 3));
+
+    // An ordinary /Decode needs no table, also with numbers that are not exact in binary
+    QCOMPARE(decode(RasterTestImageData::createRandom(10, 10, 8, 3, "/DeviceRGB", 3, "/Decode [0.1 0.9 0.25 0.75 0.3 0.7]"))->getMemorySize(), qint64(300));
+    QCOMPARE(decode(RasterTestImageData::createRandom(10, 10, 8, 3, "[/Lab << /WhitePoint [0.95 1 1.09] /Range [-0.1 50 -20 80.3] >>]", 1))->getMemorySize(), qint64(300));
 
     // The table of the limited /Decode has 16 bits for each sample of each component
     QCOMPARE(decode(RasterTestImageData::createRandom(10, 10, 4, 3, "/DeviceRGB", 3, "/Decode [0 2 0 1 0 1]"))->getMemorySize(), qint64(15 * 10 + 16 * 3 * 2));

@@ -210,11 +210,14 @@ private:
 
     /// \returns false, if the item cannot be painted
     bool preparePaint(const PDFRasterItem& item, const PDFRasterPaint& paint, bool isStroke, const Context& context, Paint& result);
-    bool prepareSource(const PDFRasterItem& item, bool isStroke, const Context& context, PDFRasterDrawList::Feature feature, Paint& result);
+    /// Items of joined images (PDFRasterSourceFactory::Request::strips)
+    using Strips = std::vector<const PDFRasterItem*>;
+
+    bool prepareSource(const PDFRasterItem& item, bool isStroke, const Context& context, PDFRasterDrawList::Feature feature, Paint& result, const Strips& strips = Strips());
 
     /// Creates the source, or finds a shared one
     /// \returns the index in the list, or -1
-    int addSource(const PDFRasterItem& item, bool isStroke, const Context& context, PDFRasterDrawList::Feature feature);
+    int addSource(const PDFRasterItem& item, bool isStroke, const Context& context, PDFRasterDrawList::Feature feature, const Strips& strips);
 
     /// Can there be a color under an object of the group?
     static bool isBackdrop(const Context& context) { return !context.isKnockout || context.isBackdrop; }
@@ -249,6 +252,19 @@ private:
     void addGlyphs(const PDFRasterItem& item, const Context& context, Nodes& nodes);
     void addArea(const PDFRasterItem& item, const Context& context, Nodes& nodes);
     void addImage(const PDFRasterItem& item, const Context& context, Nodes& nodes);
+
+    /// Adds an image, or joined images as one object
+    /// \param shape The area of all of them
+    /// \param clip Clip, 0 = none
+    void addImage(const PDFRasterItem& item, PDFRasterShape&& shape, int clip, const Strips& strips, const Context& context, Nodes& nodes);
+
+    /// Adds the images from the item \p begin on, if there are strips thinner than a pixel among them
+    /// \param checkedEnd The first item, which has not been searched yet
+    /// \returns the first item that is not added yet
+    size_t addStrips(const std::vector<int>& items, size_t begin, size_t& checkedEnd, const Context& context, Nodes& nodes);
+
+    /// Has the clip no effect on the image?
+    bool isWholeInClip(const PDFRasterItem& item, const Context& context) const;
     void addGroup(const PDFRasterItem& item, const Context& context, Nodes& nodes);
     Nodes createChildren(const PDFRasterGroup& group, const Context& context);
 
@@ -332,13 +348,6 @@ private:
     // A page can have thousands of masks, so a list must not cost anything for all the groups and masks of the scene
     std::unordered_set<int> m_visitedGroups;
 
-    /// Where the just added item is among the items of its group
-    struct Siblings
-    {
-        const std::vector<int>* items = nullptr;
-        size_t position = 0;
-    };
-    Siblings m_siblings;
     std::map<int, int> m_masks;             ///< Index in the list for the soft masks of the scene, -1 = not implemented, REFUSED_MASK
     std::map<std::tuple<int, int, PDFRasterConversionMode>, int> m_conversions; ///< Source, target
 
@@ -743,9 +752,9 @@ bool PDFRasterDrawListBuilder::preparePaint(const PDFRasterItem& item, const PDF
     return true;
 }
 
-bool PDFRasterDrawListBuilder::prepareSource(const PDFRasterItem& item, bool isStroke, const Context& context, PDFRasterDrawList::Feature feature, Paint& result)
+bool PDFRasterDrawListBuilder::prepareSource(const PDFRasterItem& item, bool isStroke, const Context& context, PDFRasterDrawList::Feature feature, Paint& result, const Strips& strips)
 {
-    result.source = addSource(item, isStroke, context, feature);
+    result.source = addSource(item, isStroke, context, feature, strips);
     result.isPainted = result.source >= 0;
     if (result.isPainted && result.color.empty())
     {
@@ -754,7 +763,7 @@ bool PDFRasterDrawListBuilder::prepareSource(const PDFRasterItem& item, bool isS
     return result.isPainted;
 }
 
-int PDFRasterDrawListBuilder::addSource(const PDFRasterItem& item, bool isStroke, const Context& context, PDFRasterDrawList::Feature feature)
+int PDFRasterDrawListBuilder::addSource(const PDFRasterItem& item, bool isStroke, const Context& context, PDFRasterDrawList::Feature feature, const Strips& strips)
 {
     const std::optional<SourceKey> key = getSourceKey(item, isStroke, context, feature);
     if (const auto it = key ? m_sharedSources.find(*key) : m_sharedSources.end(); it != m_sharedSources.end())
@@ -789,6 +798,7 @@ int PDFRasterDrawListBuilder::addSource(const PDFRasterItem& item, bool isStroke
         request.groupColors = context.colors;
         request.isBackdrop = !m_root.isAlphaOnly && isSourceBackdrop(item, isStroke, context);
         request.paintSource = std::move(paintSource);
+        request.strips = strips;
         request.nesting = PDFRasterNesting{ context.depth + 1, m_preparation };
         request.settings = &m_settings;
         request.clips = m_list.m_clips;
@@ -896,6 +906,7 @@ bool PDFRasterDrawListBuilder::prepareMask(const PDFRasterItem& item, int depth,
 PDFRasterDrawListBuilder::Nodes PDFRasterDrawListBuilder::createChildren(const PDFRasterGroup& group, const Context& context)
 {
     Nodes nodes;
+    size_t checkedEnd = 0;
     for (size_t i = 0; i < group.items.size(); ++i)
     {
         if (isStopped())
@@ -905,7 +916,12 @@ PDFRasterDrawListBuilder::Nodes PDFRasterDrawListBuilder::createChildren(const P
         const int index = group.items[i];
         if (index >= 0 && size_t(index) < m_scene.items.size())
         {
-            m_siblings = Siblings{ &group.items, i };
+            const size_t end = addStrips(group.items, i, checkedEnd, context, nodes);
+            if (end != i)
+            {
+                i = end - 1;
+                continue;
+            }
             addItem(m_scene.items[index], context, nodes);
         }
     }
@@ -1170,24 +1186,19 @@ void PDFRasterDrawListBuilder::addImage(const PDFRasterItem& item, const Context
         return;
     }
 
-    const auto getNeighbor = [this](int offset) -> std::optional<QTransform>
-    {
-        // An index before the first item is a large number
-        const size_t position = m_siblings.position + size_t(offset);
-        const int index = position < m_siblings.items->size() ? (*m_siblings.items)[position] : -1;
-        const PDFRasterItem* neighbor = index >= 0 && size_t(index) < m_scene.items.size() ? &m_scene.items[size_t(index)] : nullptr;
-        const bool isImage = neighbor && (neighbor->type == PDFRasterItem::Type::Image || neighbor->type == PDFRasterItem::Type::StencilMask);
-        return isImage ? std::optional<QTransform>(neighbor->matrix * m_settings.toDevice) : std::nullopt;
-    };
-    if (PDFRasterImageFactory::isHiddenStrip(item.matrix * m_settings.toDevice, getNeighbor))
-    {
-        return;
-    }
+    // The area of the image is a shape as any other, only its sides are rounded
+    int clip = createNode(item, context).clips[0];
+    PDFRasterShape shape = PDFRasterImageFactory::createShape(item.matrix * m_settings.toDevice, m_page, *m_list.m_clips, clip);
+    addImage(item, std::move(shape), clip, Strips(), context, nodes);
+}
 
-    // The area of the image is a shape as any other, only its sides are rounded. The source is not created for an invisible one.
+void PDFRasterDrawListBuilder::addImage(const PDFRasterItem& item, PDFRasterShape&& shape, int clip, const Strips& strips, const Context& context, Nodes& nodes)
+{
     Node node = createNode(item, context);
     node.fill.alpha = PDFRasterColorSpaceHelper::clamp(item.state.fillAlpha);
-    PDFRasterShape shape = PDFRasterImageFactory::createShape(item.matrix * m_settings.toDevice, m_page, *m_list.m_clips, node.clips[0]);
+    node.clips[0] = clip;
+
+    // The source is not created for an invisible one
     if (shape.isEmpty() || !shape.getBounds().intersects(m_visible))
     {
         return;
@@ -1196,13 +1207,97 @@ void PDFRasterDrawListBuilder::addImage(const PDFRasterItem& item, const Context
     {
         return;
     }
-    if (!prepareSource(item, false, context, PDFRasterDrawList::FeatureImage, node.fill) || !prepareMask(item, context.depth, node.mask))
+    if (!prepareSource(item, false, context, PDFRasterDrawList::FeatureImage, node.fill, strips) || !prepareMask(item, context.depth, node.mask))
     {
         return;
     }
     node.isCover = shape.isRectangle();
     addPart(addShape(std::move(shape)), -1, node);
     addObject(std::move(node), context, nodes);
+}
+
+bool PDFRasterDrawListBuilder::isWholeInClip(const PDFRasterItem& item, const Context& context) const
+{
+    // A scan is often painted by strips clipped by their own outlines
+    constexpr double TOLERANCE = 0.01;
+    const int clip = createNode(item, context).clips[0];
+    if (clip == 0)
+    {
+        return true;
+    }
+    const QTransform toDevice = item.matrix * m_settings.toDevice;
+    const PDFRasterShape image = PDFRasterImageFactory::createExactShape(toDevice, m_page);
+    if (image.isEmpty())
+    {
+        return true;
+    }
+    PDFRasterShape shape = PDFRasterImageFactory::createExactShape(toDevice, m_page);
+    if (!m_list.m_clips->intersect(&shape, clip) || !shape.isRectangle())
+    {
+        return false;
+    }
+    const QRectF imageBox = image.getBox();
+    const QRectF box = shape.getBox();
+    return std::max({ std::abs(box.left() - imageBox.left()), std::abs(box.right() - imageBox.right()), std::abs(box.top() - imageBox.top()), std::abs(box.bottom() - imageBox.bottom()) }) < TOLERANCE;
+}
+
+size_t PDFRasterDrawListBuilder::addStrips(const std::vector<int>& items, size_t begin, size_t& checkedEnd, const Context& context, Nodes& nodes)
+{
+    if (begin < checkedEnd)
+    {
+        return begin;
+    }
+    const auto getImage = [&](size_t position) -> const PDFRasterItem*
+    {
+        const int index = position < items.size() ? items[position] : -1;
+        const PDFRasterItem* item = index >= 0 && size_t(index) < m_scene.items.size() ? &m_scene.items[size_t(index)] : nullptr;
+        return item && !isHidden(*item, item->fill) ? item : nullptr;
+    };
+
+    // The images joined to each other, all of the same direction
+    PDFRasterImageStrips joined(m_scene, m_settings);
+    size_t end = begin;
+    for (const PDFRasterItem* item = getImage(begin); item && joined.add(*item) && !isStopped(); item = getImage(end))
+    {
+        ++end;
+    }
+    if (!joined.hasThinStrip())
+    {
+        // Every pixel belongs to one of them by the rounding of the sides. They are not searched again.
+        checkedEnd = end;
+        return begin;
+    }
+
+    // An image cut by its clip is painted alone. The others paint together, so a pixel has the mean of all the strips in it and one alpha.
+    Strips strips;
+    const auto addJoined = [&]()
+    {
+        PDFRasterImageStrips part(m_scene, m_settings);
+        std::for_each(strips.cbegin(), strips.cend(), [&part](const PDFRasterItem* item) { part.add(*item); });
+        if (strips.size() > 1 && part.hasThinStrip())
+        {
+            const QRectF box = part.getBox();
+            addImage(*strips.front(), PDFRasterImageFactory::createExactShape(QTransform(box.width(), 0.0, 0.0, box.height(), box.left(), box.top()), m_page), 0, strips, context, nodes);
+        }
+        else
+        {
+            std::for_each(strips.cbegin(), strips.cend(), [&](const PDFRasterItem* item) { addItem(*item, context, nodes); });
+        }
+        strips.clear();
+    };
+    for (size_t i = begin; i < end && !isStopped(); ++i)
+    {
+        const PDFRasterItem& item = m_scene.items[size_t(items[i])];
+        if (isWholeInClip(item, context))
+        {
+            strips.push_back(&item);
+            continue;
+        }
+        addJoined();
+        addItem(item, context, nodes);
+    }
+    addJoined();
+    return end;
 }
 
 bool PDFRasterDrawListBuilder::isOverprintGroup(const PDFRasterItem& item) const

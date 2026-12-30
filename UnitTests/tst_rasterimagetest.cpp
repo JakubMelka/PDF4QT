@@ -166,7 +166,11 @@ private slots:
     void strips();
     void thinStrips_data();
     void thinStrips();
+    void thinNeighbors_data();
     void thinNeighbors();
+    void joinedStrips();
+    void overprintedStrips();
+    void manyStrips();
     void thinImages_data();
     void thinImages();
     void clippedImages();
@@ -849,81 +853,238 @@ void RasterImageTest::thinStrips_data()
     QTest::addColumn<int>("quarters");
     QTest::addColumn<double>("size");
     QTest::addColumn<bool>("isReversed");
+    QTest::addColumn<QByteArray>("type");
     for (int i = 0; i < 4; ++i)
     {
-        QTest::addRow("0.37 px, %d degrees", 90 * i) << i << 0.37 << (i >= 2);
+        QTest::addRow("0.37 px, %d degrees", 90 * i) << i << 0.37 << (i >= 2) << QByteArray("image");
     }
-    QTest::newRow("0.024 px") << 0 << 0.024 << false;
-    QTest::newRow("0.9 px") << 0 << 0.9 << true;
+    QTest::newRow("0.024 px") << 0 << 0.024 << false << QByteArray("image");
+    QTest::newRow("0.9 px") << 0 << 0.9 << true << QByteArray("image");
+    QTest::newRow("clipped by the outlines") << 0 << 0.37 << false << QByteArray("clipped");
+    QTest::newRow("stencils") << 0 << 0.37 << false << QByteArray("stencil");
+    QTest::newRow("stencils side by side") << 1 << 0.37 << true << QByteArray("stencil");
+    QTest::newRow("very thin stencils") << 0 << 0.003 << false << QByteArray("stencil");
 }
 
 void RasterImageTest::thinStrips()
 {
-    // A page with ca 0.5 divided into strips thinner than a pixel, painted from any end: only the strip with the middle of the pixel paints it, the others
-    // would make stripes. The producer has rounded the matrices to 3 places.
+    // A page with ca 0.5 divided into strips thinner than a pixel, painted from any end: a pixel is the mean of what the strips have in it, with one
+    // alpha. One by one they would make stripes. The producer has rounded the matrices to 3 places.
     QFETCH(int, quarters);
     QFETCH(double, size);
     QFETCH(bool, isReversed);
+    QFETCH(QByteArray, type);
     const bool isTurned = quarters % 2 != 0;
+    const bool isStencil = type == "stencil";
     const int count = int(60.0 / size);
+    const double unit = size < 0.01 ? 1e6 : 1000.0;
     RasterTestPage page;
     page.setGroup("/CS /DeviceGray");
     std::array<QByteArray, 2> images;
     for (unsigned int i = 0; i < 2; ++i)
     {
-        images[i] = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 51 + 102 * i }, QByteArray() });
+        // Two columns of samples; the second one is not painted in every second stencil
+        images[i] = page.addImage(isStencil ? RasterTestImageData{ 2, 1, 1, "", { 0, i }, "/ImageMask true" } : RasterTestImageData{ 2, 1, 8, "/DeviceGray", { 51 + 102 * i, 255 }, QByteArray() });
     }
-    page.add(page.addState("/ca 0.5") + " gs ");
-    const auto getSide = [size](int index) { return 30.0 + std::round(index * size * 1000.0) / 1000.0; };
+    page.add(page.addState("/ca 0.5") + " gs 0.4 g ");
+    const auto getSide = [size, unit](int index) { return 30.0 + std::round(index * size * unit) / unit; };
     for (int i = 0; i < count; ++i)
     {
         const int index = isReversed ? count - 1 - i : i;
         const QRectF strip(QPointF(20.0, getSide(index)), QPointF(150.0, getSide(index + 1)));
-        page.add(drawImage(images[size_t(index % 2)], createMatrix(isTurned ? QRectF(strip.top(), strip.left(), strip.height(), strip.width()) : strip, quarters, false)));
+        const QRectF box = isTurned ? QRectF(strip.top(), strip.left(), strip.height(), strip.width()) : strip;
+        const QByteArray clip = type == "clipped" ? RasterTestPage::rect(QRectF(box.left(), SIZE - box.bottom(), box.width(), box.height())) + "W n " : QByteArray();
+        page.add("q " + clip + drawImage(images[size_t(index % 2)], createMatrix(box, quarters, false)) + "Q ");
+    }
+
+    // The part of the strips with the first image in each pixel
+    std::vector<double> parts(SIZE, 0.0);
+    std::vector<double> sums(SIZE, 0.0);
+    for (int i = 0; i < count; ++i)
+    {
+        for (int pixel = int(std::floor(getSide(i))); pixel < getSide(i + 1); ++pixel)
+        {
+            const double part = std::min(getSide(i + 1), pixel + 1.0) - std::max(getSide(i), double(pixel));
+            sums[size_t(pixel)] += part;
+            parts[size_t(pixel)] += i % 2 == 0 ? part : 0.0;
+        }
     }
     const int end = int(std::floor(getSide(count) + 0.5));
     const QString failure = compare(draw(page), [&](int x, int y)
     {
         const int along = isTurned ? y : x;
         const int across = isTurned ? x : y;
-        // A middle on a common side belongs to the first strip
-        int index = 0;
-        while (getSide(index + 1) < across + 0.5 - 1e-6)
-        {
-            ++index;
-        }
-        return std::vector<double>{ index % 2 == 0 ? 0.2 : 0.6, along >= 20 && along < 150 && across >= 30 && across < end ? 0.5 : 0.0 };
+        const bool isPainted = along >= 20 && along < 150 && across >= 30 && across < end;
+        const double part = isPainted ? parts[size_t(across)] / sums[size_t(across)] : 0.0;
+        // The first column is at the top for 90 degrees and at the bottom for 270 degrees
+        const bool isFirst = quarters == 0 || quarters == 1 ? along < 85 : along >= 85;
+        return isStencil ? std::vector<double>{ 0.4, isPainted ? 0.5 * (isFirst ? 1.0 : part) : 0.0 } : std::vector<double>{ isFirst ? 0.2 * part + 0.6 * (1.0 - part) : 1.0, isPainted ? 0.5 : 0.0 };
     });
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
 }
 
+void RasterImageTest::thinNeighbors_data()
+{
+    QTest::addColumn<QByteArray>("neighborState");
+    QTest::addColumn<QByteArray>("neighborEntries");
+    QTest::addColumn<bool>("isBetween");
+    QTest::addColumn<QRectF>("neighbor");
+    QTest::addColumn<double>("coverage");
+    // A black strip from 30 to 30.45 has no middle of a pixel. The picture above it is joined, unless it would be another object: then the strip keeps its
+    // exact area, whatever is painted before and after it.
+    const QRectF above(20.0, 10.0, 100.0, 20.0);
+    const QByteArray none;
+    QTest::newRow("alone") << none << none << false << QRectF() << 0.45;
+    QTest::newRow("ca 0") << QByteArray("/ca 0") << none << false << above << 0.45;
+    QTest::newRow("ca 0.1") << QByteArray("/ca 0.1") << none << false << above << 0.45;
+    QTest::newRow("blend mode") << QByteArray("/BM /Multiply") << none << false << above << 0.45;
+    QTest::newRow("AIS") << QByteArray("/AIS true") << none << false << above << 0.45;
+    QTest::newRow("overprint") << QByteArray("/op true") << none << false << above << 0.45;
+    QTest::newRow("soft mask of the state") << QByteArray("MASK") << none << false << above << 0.45;
+    QTest::newRow("SMask") << none << QByteArray("SMASK") << false << above << 0.45;
+    QTest::newRow("color key") << none << QByteArray("/Mask [255 255]") << false << above << 0.45;
+    QTest::newRow("clip") << QByteArray("CLIP") << none << false << above << 0.45;
+    QTest::newRow("stencil") << none << QByteArray("/ImageMask true") << false << above << 0.45;
+    QTest::newRow("an object between") << none << none << true << above << 0.45;
+    QTest::newRow("a gap") << none << none << false << QRectF(20.0, 9.8, 100.0, 20.0) << 0.45;
+    QTest::newRow("another width") << none << none << false << QRectF(20.0, 10.0, 90.0, 20.0) << 0.45;
+    QTest::newRow("another place") << none << none << false << QRectF(30.0, 10.0, 100.0, 20.0) << 0.45;
+
+    // Joined, all of it is an image from 10 to 30.45. The rounding of its side to 30 would hide the strip, so the side is exact.
+    QTest::newRow("joined") << none << none << false << above << 0.45;
+}
+
 void RasterImageTest::thinNeighbors()
 {
-    // Thin images that are not strips of one image keep their area: alone, two together without a middle of a pixel, with a gap between them, of another
-    // width, and with another object between them
-    const auto getAlpha = [](const std::vector<QRectF>& boxes, const QByteArray& between, int x, int y)
+    QFETCH(QByteArray, neighborState);
+    QFETCH(QByteArray, neighborEntries);
+    QFETCH(bool, isBetween);
+    QFETCH(QRectF, neighbor);
+    QFETCH(double, coverage);
+    for (const bool isFirst : { false, true })
     {
         RasterTestPage page;
         page.setGroup("/CS /DeviceGray");
-        const QByteArray image = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 255 }, QByteArray() });
-        for (const QRectF& box : boxes)
+        const bool isStencil = neighborEntries.contains("ImageMask");
+        QByteArray entries = neighborEntries;
+        if (entries == "SMASK")
         {
-            page.add(drawImage(image, createMatrix(box, 0, false)) + between);
+            entries = "/SMask " + page.addImageObject(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 0 }, QByteArray() });
         }
-        const RasterTestImage result = draw(page);
-        return result.errors.isEmpty() ? double(result.getValue(x, y, 1)) : -1.0;
-    };
-    const auto isNear = [](double value, double expected) { return std::abs(value - expected) < 1e-5; };
-    const QRectF thin(20.0, 30.0, 100.0, 0.2);
-    QVERIFY(isNear(getAlpha({ thin }, "", 50, 30), 0.2));
-    QVERIFY(isNear(getAlpha({ thin, QRectF(20.0, 30.2, 100.0, 0.2) }, "", 50, 30), 1.0 - 0.8 * 0.8));
-    QVERIFY(isNear(getAlpha({ thin, QRectF(20.0, 31.0, 100.0, 5.0) }, "", 50, 30), 0.2));
-    QVERIFY(isNear(getAlpha({ thin, QRectF(20.0, 30.2, 90.0, 0.6) }, "", 115, 30), 0.2));
-    QVERIFY(isNear(getAlpha({ thin, QRectF(30.0, 30.2, 90.0, 0.6) }, "", 25, 30), 0.2));
-    QVERIFY(isNear(getAlpha({ QRectF(20.0, 30.8, 100.0, 0.2), QRectF(20.0, 31.0, 100.0, 5.0) }, "0 0 1 1 re f ", 50, 30), 0.2));
+        const QByteArray state = neighborState == "MASK" ? page.addMaskState(page.createSoftMask("Luminosity", page.addGroup("0 g 0 0 1 1 re f", true, false, "/DeviceGray"))) + " gs " :
+                                 neighborState == "CLIP" ? QByteArray("0 180 200 20 re W n ") : neighborState.isEmpty() ? QByteArray() : page.addState(neighborState) + " gs ";
+        const QByteArray picture = page.addImage(RasterTestImageData{ 1, 1, isStencil ? 1 : 8, isStencil ? "" : "/DeviceGray", { isStencil ? 0u : 255u }, entries });
+        const QByteArray neighborContent = neighbor.isNull() ? QByteArray() : "q 1 g " + state + drawImage(picture, createMatrix(neighbor, 0, false)) + "Q ";
+        const QByteArray between = isBetween ? "0 0 1 1 re f " : "";
+        const QByteArray strip = drawImage(page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 0 }, QByteArray() }), createMatrix(QRectF(20.0, 30.0, 100.0, 0.45), 0, false));
+        page.add(isFirst ? neighborContent + between + strip : strip + between + neighborContent);
+        const RasterTestImage image = draw(page);
+        QVERIFY2(image.isValid() && image.errors.isEmpty(), qPrintable(image.errors.join("; ")));
+        const double alpha = image.getValue(115, 30, 1);
+        QVERIFY2(std::abs(alpha - coverage) < 1e-5, qPrintable(QString("%1: %2").arg(isFirst).arg(alpha)));
+        QVERIFY(std::abs(image.getValue(115, 30, 0)) < 1e-6f);
+    }
+}
 
-    // The same strips without the object between them are one image
-    QVERIFY(isNear(getAlpha({ QRectF(20.0, 30.8, 100.0, 0.2), QRectF(20.0, 31.0, 100.0, 5.0) }, "", 50, 30), 0.0));
+void RasterImageTest::joinedStrips()
+{
+    // Nothing is lost in joined images: a line of 0.45 px under a photograph has its part of the pixel; so it is also with a blend mode, the overprint and
+    // for two layers of strips, one over the other
+    const QRectF above(20.0, 10.0, 100.0, 20.55);
+    const QRectF line(20.0, 30.55, 100.0, 0.4);
+    const QRectF below(20.0, 30.95, 100.0, 10.0);
+    const auto getPixel = [&](const QByteArray& state, int layerCount, bool isReversed)
+    {
+        RasterTestPage page;
+        page.setGroup("/CS /DeviceGray");
+        const QByteArray white = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 255 }, QByteArray() });
+        const QByteArray gray = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 51 }, QByteArray() });
+        page.add("0.5 g 0 0 200 200 re f " + (state.isEmpty() ? QByteArray() : page.addState(state) + " gs "));
+        std::vector<QByteArray> strips = { drawImage(white, createMatrix(above, 0, false)), drawImage(gray, createMatrix(line, 0, false)), drawImage(white, createMatrix(below, 0, false)) };
+        if (isReversed)
+        {
+            std::reverse(strips.begin(), strips.end());
+        }
+        for (int i = 0; i < 3 * layerCount; ++i)
+        {
+            page.add(strips[size_t(i % 3)]);
+        }
+        const RasterTestImage image = draw(page);
+        return image.errors.isEmpty() ? double(image.getValue(50, 30, 0)) : -1.0;
+    };
+
+    // The same at each of the sides: a line of 0.35 px, which has no middle of a pixel, is painted at the side of a photograph by its area. The other
+    // sides are rounded.
+    const QRectF photograph(19.9, 39.9, 100.2, 60.2);
+    const std::array<std::pair<QRectF, QPoint>, 4> lines = { { { QRectF(19.9, 39.55, 100.2, 0.35), QPoint(50, 39) }, { QRectF(19.9, 100.1, 100.2, 0.35), QPoint(50, 100) },
+                                                                { QRectF(19.55, 39.9, 0.35, 60.2), QPoint(19, 50) }, { QRectF(120.1, 39.9, 0.35, 60.2), QPoint(120, 50) } } };
+    for (const auto& [side, pixel] : lines)
+    {
+        const bool isRow = side.width() > side.height();
+        for (const bool isFirst : { false, true })
+        {
+            RasterTestPage page;
+            page.setGroup("/CS /DeviceGray");
+            const QByteArray content = drawImage(page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 255 }, QByteArray() }), createMatrix(photograph, 0, false));
+            const QByteArray lineContent = drawImage(page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 0 }, QByteArray() }), createMatrix(side, 0, false));
+            page.add(isFirst ? lineContent + content : content + lineContent);
+            const RasterTestImage image = draw(page);
+            const QRectF area = side.united(photograph).intersected(QRectF(pixel, QSizeF(1.0, 1.0)));
+            const double coverage = isRow ? area.height() : area.width();
+            QVERIFY2(std::abs(image.getValue(pixel.x(), pixel.y(), 1) - coverage) < 1e-5, qPrintable(QString("%1, %2: %3, expected %4").arg(pixel.x()).arg(pixel.y()).arg(image.getValue(pixel.x(), pixel.y(), 1)).arg(coverage)));
+            QVERIFY(std::abs(image.getValue(pixel.x(), pixel.y(), 0) - 0.1 / 0.45) < 1e-5);
+            QCOMPARE(image.getValue(60, 60, 1), 1.0f);
+        }
+    }
+
+    const double mean = 0.55 + 0.4 * 0.2 + 0.05;
+    for (const bool isReversed : { false, true })
+    {
+        const auto isNear = [&](const QByteArray& state, int layerCount, double expected) { return std::abs(getPixel(state, layerCount, isReversed) - expected) < 1e-5; };
+        QVERIFY(isNear("", 1, mean));
+        QVERIFY(isNear("/BM /Multiply", 1, 0.5 * mean));
+        QVERIFY(isNear("/op true", 1, mean));
+        QVERIFY(isNear("/ca 0.5", 1, 0.25 + 0.5 * mean));
+        QVERIFY(isNear("/ca 0.5", 2, 0.125 + 0.75 * mean));
+    }
+}
+
+void RasterImageTest::overprintedStrips()
+{
+    // With the overprint, images with other components are not one object: a gray strip keeps nothing here, a strip of Orange keeps CMYK
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceCMYK");
+    const QByteArray ink = RasterTestPage::createSeparation("Orange", "/DeviceCMYK", { 0, 0, 0, 0 }, { 0, 0.5, 1, 0 });
+    page.add("0.6 0 0 0 k 0 0 200 200 re f " + page.addState("/op true") + " gs ");
+    page.add(drawImage(page.addImage(RasterTestImageData{ 1, 1, 8, ink, { 255 }, QByteArray() }), createMatrix(QRectF(20.0, 10.0, 100.0, 20.0), 0, false)));
+    page.add(drawImage(page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 0 }, QByteArray() }), createMatrix(QRectF(20.0, 30.0, 100.0, 0.4), 0, false)));
+    RasterTestDrawOptions options;
+    options.spotInks = { "Orange" };
+    const RasterTestImage image = draw(page, SettingsFunction(), Kind::PageGroup, options);
+    QVERIFY(image.isValid() && image.errors.isEmpty());
+
+    // The channels are C, M, Y, K, Orange and the alpha
+    QVERIFY(std::abs(image.getValue(50, 20, 0) - 0.6f) < 1e-5f && image.getValue(50, 20, 4) == 1.0f);
+    QVERIFY(std::abs(image.getValue(50, 30, 0) - 0.36f) < 1e-5f && std::abs(image.getValue(50, 30, 3) - 0.4f) < 1e-5f && image.getValue(50, 30, 4) == 0.0f);
+}
+
+void RasterImageTest::manyStrips()
+{
+    // 100,000 strips of 0.0005 px are one element, and the alpha is that of one image
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceGray");
+    const QByteArray image = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 51 }, QByteArray() });
+    QByteArray content = page.addState("/ca 0.5") + " gs ";
+    for (int i = 0; i < 100000; ++i)
+    {
+        content += drawImage(image, createMatrix(QRectF(20.0, 30.0 + 0.0005 * i, 100.0, 0.0005), 0, false));
+    }
+    page.add(content);
+    const PDFDocument document = page.build();
+    const RasterTestTileDrawer drawer(Kind::PageGroup);
+    QCOMPARE(drawer.createPage(document, 0, RasterTestDrawOptions()).drawList->getElementCount(), 1);
+    const QString failure = compare(drawer.draw(document, 0, RasterTestDrawOptions()), [](int x, int y) { return std::vector<double>{ 0.2, QRect(20, 30, 100, 50).contains(x, y) ? 0.5 : 0.0 }; });
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
 }
 
 void RasterImageTest::thinImages_data()
@@ -1795,12 +1956,12 @@ void RasterImageTest::renderingIntent()
 void RasterImageTest::noColorant()
 {
     // An image with only the colorant /None paints nothing (8.6.6.4), also over another object and in a knockout group
-    for (const int count : { 1, 2 })
+    for (const int count : { 1, 2, 0 })
     {
         RasterTestPage page;
         page.setGroup("/CS /DeviceCMYK");
-        const QByteArray space = count == 1 ? RasterTestPage::createSeparation("None", "/DeviceCMYK", { 0, 0, 0, 0 }, { 1, 1, 1, 1 }) : page.createDeviceN({ "None", "None" }, { { 1, 0, 0, 0 }, { 0, 1, 0, 0 } });
-        const RasterTestImageData data{ 1, 1, 8, space, std::vector<unsigned int>(size_t(count), 200), QByteArray() };
+        const QByteArray space = count == 0 ? RasterTestPage::createIndexed(RasterTestPage::createSeparation("None", "/DeviceCMYK", { 0, 0, 0, 0 }, { 1, 1, 1, 1 }), std::vector<unsigned char>(256, 200), 1) : count == 1 ? RasterTestPage::createSeparation("None", "/DeviceCMYK", { 0, 0, 0, 0 }, { 1, 1, 1, 1 }) : page.createDeviceN({ "None", "None" }, { { 1, 0, 0, 0 }, { 0, 1, 0, 0 } });
+        const RasterTestImageData data{ 1, 1, 8, space, std::vector<unsigned int>(size_t(std::max(count, 1)), 200), QByteArray() };
         page.add(page.addGroup("1 0 0 0 k 20 20 100 100 re f " + drawImage(page.addImage(data), createMatrix(QRectF(0.0, 0.0, 200.0, 200.0), 0, false)), true, true) + " Do");
         const QString failure = compare(draw(page), [](int x, int y) { return std::vector<double>{ 1.0, 0.0, 0.0, 0.0, QRect(20, 80, 100, 100).contains(x, y) ? 1.0 : 0.0 }; });
         QVERIFY2(failure.isEmpty(), qPrintable(failure));
@@ -1837,6 +1998,15 @@ void RasterImageTest::addAllKinds(RasterTestPage& page)
         page.add(i % 5 == 0 ? "/Pattern cs " + cells + " scn " : QByteArray("0.7 0.1 0.2 0 k "));
         page.add(page.addState(i % 4 == 0 ? "/ca 0.5 /BM /Multiply" : "/ca 0.9 /BM /Normal") + " gs ");
         page.add(drawImage(images[size_t(i) % images.size()], i % 2 == 0 ? createMatrix(box, i / 2 % 4, i % 3 == 0) : turned));
+    }
+
+    // Strips thinner than a pixel, above each other and side by side, from images in more spaces and from stencils
+    page.add(page.addState("/ca 0.8 /BM /Normal") + " gs 0.2 0.9 0.4 0 k ");
+    for (int i = 0; i < 360; ++i)
+    {
+        const double begin = 7.3 + 0.7 * (i % 90);
+        const QRectF strip = i < 180 ? QRectF(5.3, begin, 140.2, 0.7) : QRectF(begin, 90.4, 0.7, 60.1);
+        page.add(drawImage(images[i / 90 % 2 == 0 ? size_t(i % 3) : images.size() - 1], createMatrix(strip, 0, false)));
     }
 }
 
@@ -2041,6 +2211,19 @@ void RasterImageTest::workOfSources()
     QCOMPARE(plain, Works(600 * (8 + 16 / 4), 0));
     QVERIFY(painted.second > 0);
     QCOMPARE(painted.first, plain.first + painted.second);
+
+    // Joined strips have the sum of the pixels that they touch: 11, 2 and 9 rows
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceGray");
+    const QByteArray image = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 51 }, QByteArray() });
+    page.add(drawImage(image, createMatrix(QRectF(0.0, 0.0, 30.0, 10.6), 0, false)) + drawImage(image, createMatrix(QRectF(0.0, 10.6, 30.0, 0.6), 0, false)) + drawImage(image, createMatrix(QRectF(0.0, 11.2, 30.0, 8.8), 0, false)));
+    const RasterTestTileDrawer drawer(Kind::PageGroup);
+    const RasterTestTileDrawer::Page list = drawer.createPage(page.build(), 0, RasterTestDrawOptions());
+    QCOMPARE(list.drawList->getElementCount(), 1);
+    const PDFRasterSource& strips = list.drawList->getSource(list.drawList->getElement(0).fill.source);
+    QCOMPARE(strips.getWork(bounds), qint64((11 + 2 + 9) * 30 * 8));
+    QCOMPARE(strips.getWork(QRect(0, 11, 30, 5)), qint64((1 + 5) * 30 * 8));
+    QCOMPARE(strips.getLimitedWork(bounds), qint64(0));
 }
 
 void RasterImageTest::sharedImage()

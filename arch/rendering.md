@@ -102,7 +102,8 @@ The result has the same bits for every size and order of the tiles and for every
 - The order is reduce, `/Decode`, remove `/Matte`, convert. Only the drawn pixels go through the color management.
 - Parallel to the axes (also mirrored or turned by 90 degrees) a pixel is the exact mean over its area, an enlarged image has the sample under the middle of the pixel. Other matrices divide the image into cells of about a pixel and interpolate them.
 - Colors are weighted by their alpha, so what a mask hides does not leak into a reduced picture.
-- The sides parallel to the axes are rounded to whole pixels, so strips of a scan have neither a gap nor an overlap. An image that would disappear keeps its exact area, but not a strip thinner than a pixel, whose neighbors paint the pixel (`isHiddenStrip`).
+- The sides parallel to the axes are rounded to whole pixels, so strips of a scan have neither a gap nor an overlap. An image that would disappear keeps its exact area.
+- Strips thinner than a pixel, joined to their neighbors with the same parameters, are one object with one source (`PDFRasterImageStrips`): a pixel is the mean of what all of them have in it.
 - Known limit: the strips of a picture that is not parallel to the axes have smoothed sides, each alone, so a lighter line is at the common sides (alpha 0.75 at least for opaque strips), as between any two shapes with a common edge.
 - `/Mask`, a color key and a stencil are the shape, `/SMask` is the opacity (the shape with `AIS`).
 
