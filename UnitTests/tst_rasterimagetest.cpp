@@ -191,6 +191,8 @@ private slots:
     void photographBesideLine();
     void stripsWithOthers_data();
     void stripsWithOthers();
+    void stripsWithTwoClips();
+    void stripsOnHighPage();
     void thinTiles_data();
     void thinTiles();
     void canceledStrips();
@@ -1267,9 +1269,15 @@ void RasterImageTest::joinedKinds_data()
     QTest::addColumn<QByteArray>("first");
     QTest::addColumn<QByteArray>("second");
     QTest::addColumn<int>("elementCount");
-    const auto addRow = [](const char* name, const char* first, const char* second, int elementCount) { QTest::newRow(name) << QByteArray(first) << QByteArray(second) << elementCount; };
+    QTest::addColumn<bool>("isOverprintUsed");
+    const auto addRow = [](const char* name, const char* first, const char* second, int elementCount, bool isOverprintUsed = true) { QTest::newRow(name) << QByteArray(first) << QByteArray(second) << elementCount << isOverprintUsed; };
     addRow("images", "IMAGE", "IMAGE", 1);
     addRow("opacities", "/HALF gs IMAGE", "/ALMOST gs IMAGE", 1);
+    addRow("opacities of strokes", "/STROKE gs IMAGE", "IMAGE", 1);
+    addRow("spaces", "IMAGE", "INKS", 1);
+    addRow("spaces, overprint", "/OVERPRINT gs IMAGE", "/OVERPRINT gs INKS", 2);
+    addRow("one space, overprint", "/OVERPRINT gs INKS", "/OVERPRINT gs INKS", 1);
+    addRow("spaces, overprint that is not used", "/OVERPRINT gs IMAGE", "/OVERPRINT gs INKS", 1, false);
     addRow("intents", "/Perceptual ri IMAGE", "/Saturation ri IMAGE", 1);
     addRow("black point", "/BLACKON gs IMAGE", "/BLACKOFF gs IMAGE", 1);
     addRow("blend modes", "IMAGE", "/MULTIPLY gs IMAGE", 2);
@@ -1281,6 +1289,8 @@ void RasterImageTest::joinedKinds_data()
     addRow("stencils, intents", "/Perceptual ri 0.2 g STENCIL", "/Saturation ri 0.2 g STENCIL", 2);
     addRow("stencils, colors", "0.2 g STENCIL", "0.3 g STENCIL", 2);
     addRow("stencils, one ink", "/ORANGE cs 0.6 scn STENCIL", "/ORANGE cs 0.6 scn STENCIL", 1);
+    addRow("stencils, DeviceCMYK", "0 0.8 0 0 k STENCIL", "0 0.8 0 0 k STENCIL", 1);
+    addRow("stencils, DeviceCMYK and the name of its default", "0 0.8 0 0 k STENCIL", "/DefaultCMYK cs 0 0.8 0 0 scn STENCIL", 2);
     addRow("stencils, inks", "/ORANGE cs 0.6 scn STENCIL", "/GREEN cs 0.6 scn STENCIL", 2);
     addRow("stencils, one pattern", "/Pattern cs /CELLS scn STENCIL", "/Pattern cs /CELLS scn STENCIL", 1);
     addRow("stencils, one pattern, opacities", "/Pattern cs /CELLS scn /HALF gs STENCIL", "/Pattern cs /CELLS scn /ALMOST gs STENCIL", 2);
@@ -1294,17 +1304,22 @@ void RasterImageTest::joinedKinds()
     QFETCH(QByteArray, first);
     QFETCH(QByteArray, second);
     QFETCH(int, elementCount);
+    QFETCH(bool, isOverprintUsed);
     RasterTestPage page;
     page.setGroup("/CS /DeviceCMYK");
+    page.setResource("ColorSpace", "DefaultCMYK", page.createIccBased(RasterTestProfiles::createCmyk(), 4));
+    const QByteArray orange = RasterTestPage::createSeparation("Orange", "/DeviceCMYK", { 0, 0, 0, 0 }, { 0, 0.5, 1, 0 });
     const std::vector<std::pair<QByteArray, QByteArray>> names =
     {
         { "/HALF", page.addState("/ca 0.5") }, { "/ALMOST", page.addState("/ca 0.75") }, { "/BLACKON", page.addState("/UseBlackPtComp /ON") }, { "/BLACKOFF", page.addState("/UseBlackPtComp /OFF") },
         { "/MULTIPLY", page.addState("/BM /Multiply") }, { "/AISON", page.addState("/AIS true") },
-        { "/ORANGE", page.addColorSpace(RasterTestPage::createSeparation("Orange", "/DeviceCMYK", { 0, 0, 0, 0 }, { 0, 0.5, 1, 0 })) },
+        { "/STROKE", page.addState("/CA 0.5") }, { "/OVERPRINT", page.addState("/op true") },
+        { "/ORANGE", page.addColorSpace(orange) },
         { "/GREEN", page.addColorSpace(RasterTestPage::createSeparation("Green", "/DeviceCMYK", { 0, 0, 0, 0 }, { 1, 0, 1, 0 })) },
         { "/CELLS", page.addTilingPattern("0 g 0 0 20 20 re f", QRectF(0, 0, 20, 20), 20.0, 20.0) }, { "/OTHER", page.addTilingPattern("0.5 g 0 0 20 20 re f", QRectF(0, 0, 20, 20), 20.0, 20.0) }
     };
     const QByteArray image = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 51 }, QByteArray() });
+    const QByteArray inks = page.addImage(RasterTestImageData{ 1, 1, 8, orange, { 51 }, QByteArray() });
     const QByteArray stencil = page.addImage(RasterTestImageData{ 1, 1, 1, "", { 0 }, "/ImageMask true" });
     for (int i = 0; i < 2; ++i)
     {
@@ -1312,10 +1327,12 @@ void RasterImageTest::joinedKinds()
         QByteArray content = i == 0 ? first : second;
         std::for_each(names.cbegin(), names.cend(), [&content](const std::pair<QByteArray, QByteArray>& name) { content.replace(name.first, name.second); });
         content.replace("IMAGE", drawImage(image, matrix));
+        content.replace("INKS", drawImage(inks, matrix));
         content.replace("STENCIL", drawImage(stencil, matrix));
         page.add("q " + content + "Q ");
     }
-    const RasterTestTileDrawer drawer(Kind::PageGroup);
+    RasterTestTileDrawer drawer(Kind::PageGroup);
+    drawer.setSettingsFunction([isOverprintUsed](Settings& settings) { settings.isOverprintUsed = isOverprintUsed; });
     const RasterTestTileDrawer::Page list = drawer.createPage(page.build(), 0, RasterTestDrawOptions());
     QVERIFY(list.errors.isEmpty());
     QCOMPARE(list.drawList->getElementCount(), elementCount);
@@ -1351,6 +1368,8 @@ void RasterImageTest::joinedAreas_data()
     QTest::newRow("nothing thin") << QList<QRectF>{ QRectF(20.0, 10.0, 80.0, 20.0), QRectF(20.0, 30.0, 80.0, 20.0) } << 2;
     QTest::newRow("nothing thin, one hidden") << QList<QRectF>{ QRectF(20.0, 10.0, 80.0, 20.0), hidden, QRectF(20.0, 30.0, 80.0, 20.0) } << 2;
     QTest::newRow("one hidden") << QList<QRectF>{ hidden, line, hidden, next, hidden } << 1;
+    QTest::newRow("one hidden in an unfinished band") << QList<QRectF>{ line, QRectF(20.0, 30.5, 30.0, 0.4), hidden } << 2;
+    QTest::newRow("one of another height between") << QList<QRectF>{ QRectF(20.0, 30.1, 40.0, 0.3), QRectF(60.0, 30.1, 40.0, 20.0), QRectF(20.0, 30.4, 40.0, 19.7) } << 3;
     QTest::newRow("one hidden in a band") << QList<QRectF>{ line, QRectF(20.0, 30.5, 30.0, 0.4), hidden, QRectF(50.0, 30.5, 50.0, 0.4) } << 1;
 }
 
@@ -2007,15 +2026,18 @@ void RasterImageTest::opaqueDivision()
             const bool isSpecial = int(i) == specialImage;
             page.add((isSpecial && !isStencil ? "0 0 1 1 re f " : "") + drawImage(isSpecial && isStencil ? stencil : image, createMatrix(images[i], 0, false)));
         }
-        const RasterTestImage result = draw(page);
+        RasterTestTileDrawer drawer(Kind::PageGroup);
+        drawer.setSettingsFunction([](Settings& settings) { settings.tileSize = 64; });
+        const RasterTestImage result = drawer.draw(page.build(), 0, RasterTestDrawOptions());
         QVERIFY(result.isValid() && result.errors.isEmpty());
         for (int y = int(std::ceil(area.top() - 0.4999)); y + 0.5001 < area.bottom(); ++y)
         {
             for (int x = int(std::ceil(area.left() - 0.4999)); x + 0.5001 < area.right(); ++x)
             {
-                if (result.getValue(x, y, 1) < 1.0f - 1e-5f)
+                const bool isColorRight = (specialImage >= 0 && isStencil) || std::abs(result.getValue(x, y, 0) - 77.0 / 255.0) < 1e-4;
+                if (result.getValue(x, y, 1) < 1.0f - 1e-5f || !isColorRight)
                 {
-                    QFAIL(qPrintable(QString("Run %1, [%2, %3]: %4").arg(run).arg(x).arg(y).arg(result.getValue(x, y, 1))));
+                    QFAIL(qPrintable(QString("Run %1, [%2, %3]: %4, %5").arg(run).arg(x).arg(y).arg(result.getValue(x, y, 1)).arg(result.getValue(x, y, 0))));
                 }
             }
         }
@@ -2134,6 +2156,57 @@ void RasterImageTest::stripsWithOthers()
     }
 }
 
+void RasterImageTest::stripsWithTwoClips()
+{
+    // The strips from 30 to 70 have no clip, those from 70 to 110 have a triangle to the left of the line from [180, 70] to [20, 110]
+    for (const bool isReversed : { false, true })
+    {
+        RasterTestPage page;
+        page.setGroup("/CS /DeviceGray");
+        const QByteArray image = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 0 }, QByteArray() });
+        std::array<QByteArray, 2> contents;
+        contents[1] = "q 0 130 m 180 130 l 20 90 l 0 85 l h W n ";
+        for (int i = 0; i < 200; ++i)
+        {
+            contents[i < 100 ? 0 : 1] += drawImage(image, createMatrix(QRectF(10.0, 30.0 + 0.4 * i, 180.0, 0.4), 0, false));
+        }
+        contents[1] += "Q ";
+        page.add(page.addState("/ca 0.5") + " gs " + contents[isReversed ? 1 : 0] + contents[isReversed ? 0 : 1]);
+        const PDFDocument document = page.build();
+        const RasterTestTileDrawer drawer(Kind::PageGroup);
+        QCOMPARE(drawer.createPage(document, 0, RasterTestDrawOptions()).drawList->getElementCount(), 2);
+        const RasterTestImage result = drawer.draw(document, 0, RasterTestDrawOptions());
+        QCOMPARE(result.getValue(185, 50, 1), 0.5f);
+        QCOMPARE(result.getValue(20, 50, 1), 0.5f);
+        QCOMPARE(result.getValue(20, 90, 1), 0.5f);
+        QCOMPARE(result.getValue(90, 80, 1), 0.5f);
+        QCOMPARE(result.getValue(150, 100, 1), 0.0f);
+        QCOMPARE(result.getValue(185, 90, 1), 0.0f);
+    }
+}
+
+void RasterImageTest::stripsOnHighPage()
+{
+    // A clip near the end of a page that is higher than wide
+    const QSize size(100, 300);
+    RasterTestPage page(QRectF(QPointF(0.0, 0.0), QSizeF(size)));
+    page.setGroup("/CS /DeviceGray");
+    const QByteArray image = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 0 }, QByteArray() });
+    page.add(page.addState("/ca 0.5") + " gs 20 10 50 60 re W n ");
+    for (int i = 0; i < 100; ++i)
+    {
+        page.add("q 80 0 0 0.4 10 " + RasterTestPage::number(20.2 + 0.4 * i) + " cm " + image + " Do Q ");
+    }
+    const PDFDocument document = page.build();
+    const RasterTestTileDrawer drawer(Kind::PageGroup);
+    RasterTestDrawOptions options;
+    options.size = size;
+    QCOMPARE(drawer.createPage(document, 0, options).drawList->getElementCount(), 1);
+    const RasterTestImage result = drawer.draw(document, 0, options);
+    QCOMPARE(result.getValue(50, 260, 1), 0.5f);
+    QCOMPARE(result.getValue(15, 260, 1), 0.0f);
+}
+
 void RasterImageTest::thinTiles_data()
 {
     QTest::addColumn<int>("columnCount");
@@ -2192,7 +2265,7 @@ void RasterImageTest::thinTiles()
 void RasterImageTest::canceledStrips()
 {
     // The search of the strips asks for each of them, the creation of their source after each 64 of them. A list canceled at any question is not valid.
-    const auto getQuestions = [](int count, int canceledQuestion, const QByteArray& content = QByteArray())
+    const auto getQuestions = [](int count, int canceledQuestion, const QByteArray& content = QByteArray(), double distance = 0.1)
     {
         RasterTestPage page;
         page.setGroup("/CS /DeviceGray");
@@ -2200,7 +2273,7 @@ void RasterImageTest::canceledStrips()
         page.add(content);
         for (int i = 0; i < count; ++i)
         {
-            page.add(drawImage(image, createMatrix(QRectF(20.0, 30.0 + 0.1 * i, 100.0, 0.1), 0, false)));
+            page.add(drawImage(image, createMatrix(QRectF(20.0, 30.0 + distance * i, 100.0, 0.1), 0, false)));
         }
         const RasterImageTestControl control(canceledQuestion);
         RasterTestTileDrawer drawer(Kind::PageGroup);
@@ -2213,7 +2286,8 @@ void RasterImageTest::canceledStrips()
     QVERIFY(isValid);
     QCOMPARE(getQuestions(2 * COUNT, std::numeric_limits<int>::max()).first - questionCount, COUNT + COUNT / 64);
 
-    // Strips cut away by their clip are searched only once too
+    // Strips cut away by their clip and those with gaps are searched only once too
+    QVERIFY(getQuestions(COUNT, std::numeric_limits<int>::max(), QByteArray(), 0.2).first < 4 * COUNT);
     QVERIFY(getQuestions(COUNT, std::numeric_limits<int>::max(), "0 0 10 10 re W n ").first < 4 * COUNT);
     for (int question = COUNT - 3; question <= questionCount; ++question)
     {
