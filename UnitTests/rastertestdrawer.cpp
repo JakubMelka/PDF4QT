@@ -88,28 +88,6 @@ RasterTestTileDrawer::Page RasterTestTileDrawer::createPage(const pdf::PDFDocume
     return result;
 }
 
-QStringList RasterTestTileDrawer::getMissingFeatures(const pdf::PDFDocument& document, pdf::PDFInteger pageIndex, const RasterTestDrawOptions& options) const
-{
-    const Page page = createPage(document, pageIndex, options);
-    if (!page.drawList)
-    {
-        throw std::logic_error("the recording of a page was canceled");
-    }
-
-    using DrawList = pdf::PDFRasterDrawList;
-    static const std::pair<DrawList::Feature, const char*> FEATURES[] = { { DrawList::FeatureImage, "images" }, { DrawList::FeatureShading, "shadings" }, { DrawList::FeatureTiling, "tiling patterns" },
-                                                                         { DrawList::FeatureSoftMask, "soft masks" } };
-    QStringList features;
-    for (const auto& [feature, name] : FEATURES)
-    {
-        if (page.drawList->getMissingFeatures().testFlag(feature))
-        {
-            features << QString::fromLatin1(name);
-        }
-    }
-    return features;
-}
-
 RasterTestImage RasterTestTileDrawer::draw(const pdf::PDFDocument& document, pdf::PDFInteger pageIndex, const RasterTestDrawOptions& options) const
 {
     RasterTestImage result;

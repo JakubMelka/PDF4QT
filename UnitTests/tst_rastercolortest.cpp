@@ -62,6 +62,8 @@ private slots:
     void overprintOfOtherOperation();
     void overprintInBlendModes_data();
     void overprintInBlendModes();
+    void overprintInNonseparableModes_data();
+    void overprintInNonseparableModes();
     void overprintInGroups();
     void overprintOfGroupIsIgnored();
     void overprintOfTilingPattern();
@@ -99,6 +101,8 @@ private slots:
     void contentFilter_data();
     void contentFilter();
     void filterOfSoftMask();
+    void filterOfWrongIndices();
+    void stencilWithoutPattern();
 
 private:
     using Node = RasterTestTreeNode;
@@ -378,6 +382,36 @@ void RasterColorTest::overprintInBlendModes()
             const double expected = (1.0 - alpha) * getBackdrop()[i] + alpha * kept[i];
             QVERIFY2(std::abs(double(image.getValue(100, 100, qsizetype(i))) - expected) < 2.0e-6, qPrintable(QString("%1: %2, expected %3").arg(i).arg(double(image.getValue(100, 100, qsizetype(i)))).arg(expected)));
         }
+    }
+}
+
+void RasterColorTest::overprintInNonseparableModes_data()
+{
+    QTest::addColumn<QByteArray>("mode");
+    QTest::addColumn<Values>("expected");
+    // 11.3.5.3 with the additive colors Cb = (0.8, 0.6, 0.4) and Cs = (0.7, 0.5, 0.4), whose yellow is that of the backdrop:
+    // Lum(Cb) = 0.638, Sat(Cb) = 0.4, Lum(Cs) = 0.549, Sat(Cs) = 0.3. The black is that of the source only for Luminosity.
+    // Orange is not specified by the object.
+    QTest::newRow("Hue") << QByteArray("Hue") << Values{ 1.0 - 0.839333333, 1.0 - 0.572666667, 1.0 - 0.439333333, 0.8, 0.6 };
+    QTest::newRow("Saturation") << QByteArray("Saturation") << Values{ 1.0 - 0.7595, 1.0 - 0.6095, 1.0 - 0.4595, 0.8, 0.6 };
+    QTest::newRow("Color") << QByteArray("Color") << Values{ 1.0 - 0.789, 1.0 - 0.589, 1.0 - 0.489, 0.8, 0.6 };
+    QTest::newRow("Luminosity") << QByteArray("Luminosity") << Values{ 1.0 - 0.711, 1.0 - 0.511, 1.0 - 0.311, 0.1, 0.6 };
+}
+
+void RasterColorTest::overprintInNonseparableModes()
+{
+    QFETCH(QByteArray, mode);
+    QFETCH(Values, expected);
+
+    // The overprint mode 1 keeps the yellow, cyan and magenta are painted
+    RasterTestPage page;
+    addBackdrop(page);
+    page.add(page.addState("/op true /OPM 1 /BM /" + mode) + " gs 0.3 0.5 0 0.1 k 50 50 100 100 re f");
+    const RasterTestImage image = draw(page);
+    for (size_t i = 0; i < expected.size(); ++i)
+    {
+        const double value = image.getValue(100, 100, qsizetype(i));
+        QVERIFY2(std::abs(value - expected[i]) < 2.0e-6, qPrintable(QString("%1: %2, expected %3").arg(i).arg(value).arg(expected[i])));
     }
 }
 
@@ -1623,23 +1657,23 @@ void RasterColorTest::contentFilter_data()
     QTest::addColumn<QByteArray>("visible");
     // The objects of the page: v vector in DeviceGray, t text in DeviceRGB, i image in DeviceCMYK, s stencil in a calibrated space, h sh in an
     // ICCBased space, p path with a shading pattern in an Indexed space over DeviceRGB is not possible, so in a Separation, b B in DeviceGray
-    // and DeviceRGB
+    // and DeviceRGB, g path with a tiling pattern, whose cell has a path in DeviceGray
     const auto add = [](const char* name, int contents, int colors, const QByteArray& visible) { QTest::newRow(name) << contents << colors << visible; };
-    add("everything", 0, 0, "vtishpfb");
-    add("without images", Filter::Images, 0, "vthpfb");
-    add("without text", Filter::Text, 0, "vishpfb");
+    add("everything", 0, 0, "vtishpfbg");
+    add("without images", Filter::Images, 0, "vthpfbg");
+    add("without text", Filter::Text, 0, "vishpfbg");
     add("without vectors", Filter::Vectors, 0, "tishp");
-    add("without shadings", Filter::Shadings, 0, "vtisfb");
+    add("without shadings", Filter::Shadings, 0, "vtisfbg");
     add("without patterns", Filter::Patterns, 0, "vtishpfb");
     add("only text", 0x1F & ~Filter::Text, 0, "t");
     add("without gray", 0, Filter::DeviceGray, "tishpb");
-    add("without RGB", 0, Filter::DeviceRGB, "vishpf");
-    add("without CMYK", 0, Filter::DeviceCMYK, "vtshpfb");
-    add("without calibrated", 0, Filter::Calibrated, "vtihpfb");
-    add("without ICC", 0, Filter::ICCBased, "vtispfb");
-    add("without spots", 0, Filter::Spot, "vtishfb");
+    add("without RGB", 0, Filter::DeviceRGB, "vishpfg");
+    add("without CMYK", 0, Filter::DeviceCMYK, "vtshpfbg");
+    add("without calibrated", 0, Filter::Calibrated, "vtihpfbg");
+    add("without ICC", 0, Filter::ICCBased, "vtispfbg");
+    add("without spots", 0, Filter::Spot, "vtishfbg");
     add("without gray and RGB", 0, Filter::DeviceGray | Filter::DeviceRGB, "ishp");
-    add("both choices", Filter::Images, Filter::ICCBased, "vtpfb");
+    add("both choices", Filter::Images, Filter::ICCBased, "vtpfbg");
 }
 
 void RasterColorTest::contentFilter()
@@ -1663,7 +1697,8 @@ void RasterColorTest::contentFilter()
     page.add("q 100 90 20 20 re W n " + shading + " sh Q ");
     page.add("/Pattern cs " + pattern + " scn 125 90 20 20 re f ");
     page.add("0 g 0 0 0 RG 6 w 160 80 40 40 re B ");
-    const std::array<std::pair<char, int>, 8> places = { { { 'v', 10 }, { 't', 35 }, { 'i', 60 }, { 's', 85 }, { 'h', 110 }, { 'p', 135 }, { 'f', 180 }, { 'b', 158 } } };
+    page.add("/Pattern cs " + page.addTilingPattern("0 g 0 0 10 10 re f", QRectF(0, 0, 10, 10), 10, 10) + " scn 0 20 40 40 re f ");
+    const std::array<std::pair<char, int>, 9> places = { { { 'v', 10 }, { 't', 35 }, { 'i', 60 }, { 's', 85 }, { 'h', 110 }, { 'p', 135 }, { 'f', 180 }, { 'b', 158 }, { 'g', 20 } } };
 
     RasterTestDrawOptions options;
     Filter filter;
@@ -1675,7 +1710,8 @@ void RasterColorTest::contentFilter()
     QByteArray found;
     for (const auto& [name, x] : places)
     {
-        found += result.getValue(x, 100, result.channels.size() - 1) > 0.5f ? QByteArray(1, name) : QByteArray();
+        // The pattern is under the others: y = 40 of the page
+        found += result.getValue(x, name == 'g' ? 160 : 100, result.channels.size() - 1) > 0.5f ? QByteArray(1, name) : QByteArray();
     }
     QCOMPARE(found, visible);
 }
@@ -1692,9 +1728,74 @@ void RasterColorTest::filterOfSoftMask()
     settings.filter.hiddenContents = Filter::Text;
     settings.filter.hiddenColors = Filter::DeviceRGB;
     const pdf::PDFRasterDrawList drawList(tree.createScene(), settings);
-    QCOMPARE(drawList.getMissingFeatures(), pdf::PDFRasterDrawList::Features(pdf::PDFRasterDrawList::FeatureSoftMask));
+    QCOMPARE(drawList.getErrors().size(), 1);
+    QCOMPARE(drawList.getElementCount(), 0);
     QCOMPARE(factory.maskFilter.hiddenContents, Filter::Contents());
     QCOMPARE(factory.maskFilter.hiddenColors, Filter::Colors());
+}
+
+void RasterColorTest::filterOfWrongIndices()
+{
+    // A pattern or an image that is not in the scene has no kind of colors. The filter does not hide it, and it is reported as without the filter.
+    RasterTestTree tree;
+    tree.children = { Node::fill(QRectF(0, 0, 8, 6), RasterSourceColor::gray(0.0)) };
+    pdf::PDFRasterScene scene = tree.createScene();
+    pdf::PDFRasterItem& item = scene.items.front();
+    item.matrix = QTransform::fromScale(8, 6);
+    item.fill = pdf::PDFRasterPaint();
+    RasterColorTestFactory factory;
+    Settings settings = tree.createSettings();
+    settings.sourceFactory = &factory;
+    settings.filter.hiddenColors = Filter::Colors(0x3F);
+    using Item = pdf::PDFRasterItem;
+    for (const Item::Type type : { Item::Type::Image, Item::Type::Shading })
+    {
+        for (const int index : { -1, 0, 1, std::numeric_limits<int>::max() })
+        {
+            item.type = type;
+            item.image = index;
+            item.fill.type = type == Item::Type::Shading ? pdf::PDFRasterPaint::Type::Shading : pdf::PDFRasterPaint::Type::None;
+            item.fill.pattern = index;
+            const pdf::PDFRasterDrawList drawList(scene, settings);
+            QVERIFY(drawList.isValid());
+            QCOMPARE(drawList.getErrors().size(), 1);
+            QCOMPARE(drawList.getElementCount(), 0);
+        }
+    }
+}
+
+/// The source of the patterns fails, that of the shadings and of the images does not
+class RasterColorTestPatternFactory : public pdf::PDFRasterSourceFactory
+{
+public:
+    virtual std::shared_ptr<const pdf::PDFRasterSource> createSource(const Request& request) const override
+    {
+        const bool isPattern = request.item->type != pdf::PDFRasterItem::Type::StencilMask && request.item->fill.type == pdf::PDFRasterPaint::Type::Tiling;
+        return isPattern ? nullptr : std::make_shared<RasterColorTestSource>(std::array<float, 5>{ 0.5f, 0.0f, 0.0f, 0.0f, 0.0f }, 0x01, 0x07);
+    }
+    virtual std::shared_ptr<const pdf::PDFRasterMask> createMask(const MaskRequest&) const override { return nullptr; }
+};
+
+void RasterColorTest::stencilWithoutPattern()
+{
+    // The pattern of a stencil mask cannot be created: the mask is left out. It must not be painted by the source of another object.
+    RasterTestTree tree;
+    tree.children = { Node::fill(QRectF(0, 0, 8, 6), RasterSourceColor::gray(0.0)), Node::fill(QRectF(8, 0, 8, 6), RasterSourceColor::gray(0.0)) };
+    pdf::PDFRasterScene scene = tree.createScene();
+    scene.items[0].fill = pdf::PDFRasterPaint();
+    scene.items[0].fill.type = pdf::PDFRasterPaint::Type::Shading;
+    scene.items[0].fill.pattern = 0;
+    scene.items[1].type = pdf::PDFRasterItem::Type::StencilMask;
+    scene.items[1].matrix = QTransform(8, 0, 0, 6, 8, 0);
+    scene.items[1].fill = pdf::PDFRasterPaint();
+    scene.items[1].fill.type = pdf::PDFRasterPaint::Type::Tiling;
+    scene.items[1].fill.pattern = 0;
+    const RasterColorTestPatternFactory factory;
+    Settings settings = tree.createSettings();
+    settings.sourceFactory = &factory;
+    const pdf::PDFRasterDrawList drawList(scene, settings);
+    QCOMPARE(drawList.getElementCount(), 1);
+    QCOMPARE(drawList.getErrors().size(), 1);
 }
 
 QTEST_MAIN(RasterColorTest)

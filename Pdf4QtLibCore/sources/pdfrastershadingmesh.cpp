@@ -990,16 +990,11 @@ PDFRasterShadingMesh::PDFRasterShadingMesh(std::shared_ptr<const PDFShadingMeshD
     {
         m_state = State::Canceled;
     }
-    if (m_state == State::Refused || m_state == State::Canceled)
-    {
-        m_items = std::vector<Item>();
-        m_bounds = QRect();
-    }
 }
 
 PDFRasterShadingMesh::State PDFRasterShadingMesh::prepare(const PDFRasterShadingLimits& limits, PDFRasterPreparation& preparation, const PDFOperationControl* operationControl)
 {
-    if (m_data->isLimited || !createItems(limits.coordinate, preparation, operationControl))
+    if (!createItems(limits.coordinate, preparation, operationControl))
     {
         return State::Refused;
     }

@@ -176,6 +176,14 @@ public:
     /// Adds an error to PDFRasterDrawList::getErrors, equal messages only once
     using ErrorFunction = std::function<void(RenderErrorType type, const QString& message)>;
 
+    /// One of images that are painted together as one object
+    struct Strip
+    {
+        const PDFRasterItem* item = nullptr;
+        QRectF area;                                ///< On the device, exact, cut by the clip
+        double alpha = 1.0;                         ///< Constant opacity of the image inside of the object
+    };
+
     struct PDF4QTLIBCORESHARED_EXPORT Request
     {
         const PDFRasterScene* scene = nullptr;
@@ -191,9 +199,8 @@ public:
         /// colors, shape and alpha.
         std::shared_ptr<const PDFRasterSource> paintSource;
 
-        /// Images joined by their common sides, which are painted together as one object (PDFRasterImageStrips). \p item is the first of
-        /// them. Empty for a single image.
-        std::vector<const PDFRasterItem*> strips;
+        /// Images painted together as one object (PDFRasterImageStrips), \p item is the first of them. Empty for a single image.
+        std::vector<Strip> strips;
 
         PDFRasterNesting nesting;                   ///< For the lists of cells
         const PDFRasterDrawListSettings* settings = nullptr;    ///< Of the draw list: the matrix, the size, the color management, ...
@@ -219,12 +226,12 @@ public:
     PDFRasterSourceFactory(const PDFRasterSourceFactory&) = delete;
     PDFRasterSourceFactory& operator=(const PDFRasterSourceFactory&) = delete;
 
-    /// Creates the source of the colors of an image, a shading or a pattern; nullptr, if it is not implemented. The source of a shading
+    /// Creates the source of the colors of an image, a shading or a pattern; nullptr, if it cannot be created. The source of a shading
     /// is used for all objects painted by it in groups with the same blending spaces, so it must not depend on the item. The source of a
     /// stencil mask painted by one color gives only its shape: the color belongs to the draw list, the components of the source are not used.
     virtual std::shared_ptr<const PDFRasterSource> createSource(const Request& request) const = 0;
 
-    /// Creates a soft mask of the scene; nullptr, if it is not implemented
+    /// Creates a soft mask of the scene; nullptr, if it cannot be created
     virtual std::shared_ptr<const PDFRasterMask> createMask(const MaskRequest& request) const = 0;
 };
 
@@ -420,20 +427,9 @@ struct PDFRasterDrawListRoot
 class PDF4QTLIBCORESHARED_EXPORT PDFRasterDrawList
 {
 public:
-    /// What the renderer cannot draw yet. Items with it are left out with an error of the type NotImplemented.
-    enum Feature
-    {
-        NoFeature       = 0x0000,
-        FeatureImage    = 0x0001,   ///< Images and stencil masks
-        FeatureShading  = 0x0002,
-        FeatureTiling   = 0x0004,
-        FeatureSoftMask = 0x0008
-    };
-    Q_DECLARE_FLAGS(Features, Feature)
-
     explicit PDFRasterDrawList(const PDFRasterScene& scene, const PDFRasterDrawListSettings& settings);
 
-    /// A nested list. Its errors and missing features are in those of the list of the page.
+    /// A nested list. Its errors are in those of the list of the page.
     explicit PDFRasterDrawList(const PDFRasterScene& scene, const PDFRasterDrawListSettings& settings, const PDFRasterDrawListRoot& root);
     ~PDFRasterDrawList();
 
@@ -444,7 +440,6 @@ public:
     bool isValid() const { return m_isValid; }
 
     const QList<PDFRenderError>& getErrors() const { return m_errors; }
-    Features getMissingFeatures() const { return m_missingFeatures; }
 
     // Tiles: numbered by rows from the top. Their size does not change the result.
 
@@ -557,7 +552,6 @@ private:
     PDFCMSPointer m_cms;
     RenderingIntent m_pageIntent = RenderingIntent::RelativeColorimetric;
     QList<PDFRenderError> m_errors;
-    Features m_missingFeatures;
 
     std::vector<PDFRasterDrawGroup> m_groups;
     std::vector<PDFRasterDrawElement> m_elements;
@@ -576,8 +570,6 @@ private:
     std::vector<int> m_binOffsets;
     std::vector<int> m_binItems;
 };
-
-Q_DECLARE_OPERATORS_FOR_FLAGS(PDFRasterDrawList::Features)
 
 /// State of the preparation of a page, common for its list and for all the lists nested in it: the limits hold for all of them together, a
 /// document cannot multiply them by nesting. One thread uses it.
@@ -625,7 +617,6 @@ struct PDFRasterPreparation
     bool isTooLarge = false;
     bool isCanceled = false;
     QList<PDFRenderError> errors;
-    PDFRasterDrawList::Features missingFeatures;
 
     /// The read data of the meshes by PDFType4567Shading::getDataKey, common for all the matrices and lists
     std::map<QByteArray, std::shared_ptr<const PDFShadingMeshData>> meshes;

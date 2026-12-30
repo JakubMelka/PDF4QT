@@ -799,7 +799,7 @@ void RasterDrawListTest::invalidItems()
         testCase.change(changed, getItem(changed, 0));
         const DrawList drawList(changed, tree.createSettings());
         QVERIFY2(drawList.isValid(), testCase.name);
-        QVERIFY2(drawList.getErrors().size() == testCase.errorCount && !drawList.getMissingFeatures(), testCase.name);
+        QVERIFY2(drawList.getErrors().size() == testCase.errorCount, testCase.name);
         QVERIFY2(drawList.getElementCount() == testCase.elementCount, testCase.name);
         const Element& last = getElement(drawList, testCase.elementCount - 1);
         QVERIFY2(last.fill.isPainted && last.stroke.isPainted && last.clips[0] == 0, testCase.name);
@@ -1091,7 +1091,7 @@ void RasterDrawListTest::overprintedComponents()
             const pdf::PDFRasterDrawElement& element = getElement(drawList, 0);
             QVERIFY2((isStroke ? element.stroke : element.fill).kept == kept, qPrintable(QString("%1, kind %2").arg(QString::fromLatin1(testCase.space)).arg(kind)));
             QCOMPARE((isStroke ? element.fill : element.stroke).kept, quint64(0));
-            QCOMPARE(drawList.getMissingFeatures(), DrawList::Features(DrawList::NoFeature));
+            QVERIFY(drawList.getErrors().isEmpty());
         }
     }
 }
@@ -1617,15 +1617,6 @@ void RasterDrawListTest::flagsAreSingleBits()
     }
     QCOMPARE(int(Settings::AllShortcuts), shortcuts);
     QCOMPARE(int(Settings::NoShortcut), 0);
-
-    int features = 0;
-    for (const DrawList::Feature feature : { DrawList::FeatureImage, DrawList::FeatureShading, DrawList::FeatureTiling, DrawList::FeatureSoftMask })
-    {
-        QCOMPARE(std::popcount(unsigned(feature)), 1);
-        QCOMPARE(features & int(feature), 0);
-        features |= int(feature);
-    }
-    QCOMPARE(int(DrawList::NoFeature), 0);
 }
 
 QTEST_MAIN(RasterDrawListTest)

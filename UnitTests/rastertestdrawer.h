@@ -58,10 +58,6 @@ public:
     virtual RasterTestImage::Kind getKind() const override { return m_kind; }
     virtual RasterTestImage draw(const pdf::PDFDocument& document, pdf::PDFInteger pageIndex, const RasterTestDrawOptions& options) const override;
 
-    /// What the renderer needs for the page and does not have yet (by the content of the page, never by the result). Empty = the page has to
-    /// be drawn right.
-    QStringList getMissingFeatures(const pdf::PDFDocument& document, pdf::PDFInteger pageIndex, const RasterTestDrawOptions& options) const;
-
     /// Prepared page. The settings of the list keep the color management.
     struct Page
     {

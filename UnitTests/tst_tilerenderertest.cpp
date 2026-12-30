@@ -259,9 +259,9 @@ private slots:
     void cachedClipsAndMasks();
     void clipOfLargeGroup();
     void coveredElementsAreSkipped();
-    void unfinishedItems_data();
-    void unfinishedItems();
-    void unfinishedPartsOfItems();
+    void itemsWithoutSource_data();
+    void itemsWithoutSource();
+    void partsWithoutSource();
     void overprintOfAllInks();
     void thinShapes();
     void glyphsWithOneVisibleShape();
@@ -307,7 +307,6 @@ private slots:
     void catalog();
     void catalogPairs_data();
     void catalogPairs();
-    void catalogIsDrawn();
     void randomPages_data();
     void randomPages();
 
@@ -1025,20 +1024,18 @@ void TileRendererTest::coveredElementsAreSkipped()
     }
 }
 
-void TileRendererTest::unfinishedItems_data()
+void TileRendererTest::itemsWithoutSource_data()
 {
-    QTest::addColumn<int>("feature");
-    QTest::addColumn<QString>("name");
-    QTest::newRow("image") << int(pdf::PDFRasterDrawList::FeatureImage) << QString("Images");
-    QTest::newRow("shading") << int(pdf::PDFRasterDrawList::FeatureShading) << QString("Shadings");
-    QTest::newRow("tiling") << int(pdf::PDFRasterDrawList::FeatureTiling) << QString("Tiling patterns");
-    QTest::newRow("soft mask") << int(pdf::PDFRasterDrawList::FeatureSoftMask) << QString("Soft masks");
+    QTest::addColumn<QString>("kind");
+    for (const char* kind : { "image", "shading", "tiling", "soft mask" })
+    {
+        QTest::newRow(kind) << QString(kind);
+    }
 }
 
-void TileRendererTest::unfinishedItems()
+void TileRendererTest::itemsWithoutSource()
 {
-    QFETCH(int, feature);
-    QFETCH(QString, name);
+    QFETCH(QString, kind);
 
     // Two such items are left out with one error, the others are painted
     RasterTestTree tree;
@@ -1051,21 +1048,22 @@ void TileRendererTest::unfinishedItems()
     {
         const bool isFirst = index == 1;
         pdf::PDFRasterItem& changedItem = scene.items[size_t(scene.groups[0].items[index])];
-        switch (feature)
+        if (kind == "image")
         {
-            case pdf::PDFRasterDrawList::FeatureImage:
-                changedItem.type = isFirst ? pdf::PDFRasterItem::Type::Image : pdf::PDFRasterItem::Type::StencilMask;
-                break;
-            case pdf::PDFRasterDrawList::FeatureShading:
-                changedItem.type = isFirst ? pdf::PDFRasterItem::Type::Shading : pdf::PDFRasterItem::Type::Path;
-                changedItem.fill.type = pdf::PDFRasterPaint::Type::Shading;
-                break;
-            case pdf::PDFRasterDrawList::FeatureTiling:
-                (isFirst ? changedItem.fill : changedItem.strokePaint).type = pdf::PDFRasterPaint::Type::Tiling;
-                break;
-            default:
-                changedItem.state.softMask = 0;
-                break;
+            changedItem.type = isFirst ? pdf::PDFRasterItem::Type::Image : pdf::PDFRasterItem::Type::StencilMask;
+        }
+        else if (kind == "shading")
+        {
+            changedItem.type = isFirst ? pdf::PDFRasterItem::Type::Shading : pdf::PDFRasterItem::Type::Path;
+            changedItem.fill.type = pdf::PDFRasterPaint::Type::Shading;
+        }
+        else if (kind == "tiling")
+        {
+            (isFirst ? changedItem.fill : changedItem.strokePaint).type = pdf::PDFRasterPaint::Type::Tiling;
+        }
+        else
+        {
+            changedItem.state.softMask = 0;
         }
     }
 
@@ -1073,20 +1071,17 @@ void TileRendererTest::unfinishedItems()
     settings.sourceFactory = nullptr;
     const pdf::PDFRasterDrawList drawList(scene, settings);
     QVERIFY(drawList.isValid());
-    QCOMPARE(int(drawList.getMissingFeatures()), feature);
     QCOMPARE(drawList.getErrors().size(), 1);
-    QCOMPARE(int(drawList.getErrors().front().type), int(pdf::RenderErrorType::NotImplemented));
-    QVERIFY(drawList.getErrors().front().message.startsWith(name));
+    QCOMPARE(int(drawList.getErrors().front().type), int(pdf::RenderErrorType::Error));
 
     const RasterTestTree::Image image = drawScene(scene, settings);
     QCOMPARE(std::vector<float>(image.values.cbegin(), image.values.cbegin() + 5), (std::vector<float>{ 0.5f, 0.0f, 0.0f, 0.0f, 1.0f }));
     QCOMPARE(std::vector<float>(image.values.cbegin() + 4 * 5, image.values.cbegin() + 5 * 5), (std::vector<float>{ 0.0f, 0.0f, 0.0f, 1.0f, 1.0f }));
 }
 
-void TileRendererTest::unfinishedPartsOfItems()
+void TileRendererTest::partsWithoutSource()
 {
-    // Each kind of an item is left out as a whole, when one of its parts is not implemented: the stroke, the mask. Every feature is
-    // reported once.
+    // Each kind of an item is left out as a whole, when one of its parts has no source: the stroke, the mask. The error is reported once.
     const QRectF rect(0, 0, 8, 6);
     const Node text = Node::text({ rect, rect }, red());
     Node filledText = text;
@@ -1105,8 +1100,7 @@ void TileRendererTest::unfinishedPartsOfItems()
     Settings settings = tree.createSettings();
     settings.sourceFactory = nullptr;
     const DrawList drawList(scene, settings);
-    QCOMPARE(drawList.getMissingFeatures(), DrawList::Features(DrawList::FeatureTiling | DrawList::FeatureShading | DrawList::FeatureSoftMask));
-    QCOMPARE(drawList.getErrors().size(), 3);
+    QCOMPARE(drawList.getErrors().size(), 1);
     QCOMPARE(drawList.getElementCount(), 0);
     const RasterTestTree::Image image = drawScene(scene, settings);
     QVERIFY(std::all_of(image.values.cbegin(), image.values.cend(), [](float value) { return value == 0.0f || value == 1.0f; }));
@@ -2590,11 +2584,6 @@ void TileRendererTest::catalog()
 
     const RasterTestCase& testCase = RasterTestCatalog::getCase(name);
     const RasterTestTileDrawer& drawer = getDrawer(kind);
-    const QStringList features = drawer.getMissingFeatures(testCase.createDocument(), 0, testCase.options);
-    if (!features.empty())
-    {
-        QSKIP(qPrintable("Not implemented yet: " + features.join(", ")));
-    }
     const QString failure = testCase.check(drawer);
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
 }
@@ -2618,25 +2607,8 @@ void TileRendererTest::catalogPairs()
 
     const RasterTestPair& pair = RasterTestCatalog::getPairs()[size_t(index)];
     const RasterTestTileDrawer& drawer = getDrawer(kind);
-    QStringList features = drawer.getMissingFeatures(pair.createFirst(), 0, pair.options) + drawer.getMissingFeatures(pair.createSecond(), 0, pair.options);
-    features.removeDuplicates();
-    if (!features.empty())
-    {
-        QSKIP(qPrintable("Not implemented yet: " + features.join(", ")));
-    }
     const QString failure = pair.check(drawer);
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
-}
-
-void TileRendererTest::catalogIsDrawn()
-{
-    // The cases that wait are skipped, so a fault that would make all of them wait has to be seen here
-    int drawnCount = 0;
-    for (const RasterTestCase& testCase : RasterTestCatalog::getCases())
-    {
-        drawnCount += getDrawer(int(RasterTestImage::Kind::Paper)).getMissingFeatures(testCase.createDocument(), 0, testCase.options).empty() ? 1 : 0;
-    }
-    QVERIFY2(drawnCount >= 60, qPrintable(QString("Only %1 cases are drawn").arg(drawnCount)));
 }
 
 void TileRendererTest::randomPages_data()
