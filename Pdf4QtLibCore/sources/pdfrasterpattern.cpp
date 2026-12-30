@@ -42,13 +42,14 @@ namespace pdf
 {
 
 /// Places of the cells of a tiling pattern in the pixels (8.7.3.1). The cell [column, row] is the cell [0, 0] moved by a vector, which depends only
-/// on the two numbers.
+/// on the two numbers. If only the rows of the pattern have no common area, its axes are swapped: the columns are the rows of the lattice then. The order of
+/// the cells with a common area stays.
 class PDFRasterLattice
 {
 public:
     /// \param tiling Pattern with a positive size of the cell and positive steps
-    /// \param toDevice From the space of the pattern to the pixels
-    explicit PDFRasterLattice(const PDFRasterTiling& tiling, const QTransform& toDevice);
+    /// \param patternToDevice From the space of the pattern to the pixels
+    explicit PDFRasterLattice(const PDFRasterTiling& tiling, const QTransform& patternToDevice);
 
     /// Pixels, whose repetition covers the whole plane: the pixel [x, y] is the same as [x - shift * n, y - height * n] and [x + width, y]
     struct Period
@@ -73,8 +74,15 @@ public:
     /// Box of the cell [0, 0]
     const QRectF& getDeviceBox() const { return m_deviceBox; }
 
-    /// Have different cells no common area?
-    bool isDisjoint() const { return m_isDisjoint; }
+    /// Which cells have a common area?
+    enum class Overlap
+    {
+        None,           ///< No cells
+        Rows,           ///< Only those of different rows
+        Everything
+    };
+
+    Overlap getOverlap() const { return m_overlap; }
 
     /// Estimated number of the cells in the area, from the area where the corner of such a cell can be
     double getCellCount(const QSizeF& area) const;
@@ -114,14 +122,27 @@ private:
     Step m_column;
     Step m_row;
     bool m_isValid = false;
-    bool m_isDisjoint = false;
+    Overlap m_overlap = Overlap::Everything;
 };
 
-PDFRasterLattice::PDFRasterLattice(const PDFRasterTiling& tiling, const QTransform& toDevice) :
+PDFRasterLattice::PDFRasterLattice(const PDFRasterTiling& tiling, const QTransform& patternToDevice) :
     m_box(tiling.boundingBox),
     m_xStep(tiling.xStep),
     m_yStep(tiling.yStep)
 {
+    // The numbers of a document are rounded
+    constexpr double TOLERANCE = 1.0 + 1e-9;
+    const bool isRowDisjoint = m_box.width() <= m_xStep * TOLERANCE;
+    const bool isColumnDisjoint = m_box.height() <= m_yStep * TOLERANCE;
+    m_overlap = isRowDisjoint && isColumnDisjoint ? Overlap::None : isRowDisjoint || isColumnDisjoint ? Overlap::Rows : Overlap::Everything;
+    QTransform toDevice = patternToDevice;
+    if (isColumnDisjoint && !isRowDisjoint)
+    {
+        m_box = QRectF(m_box.top(), m_box.left(), m_box.height(), m_box.width());
+        std::swap(m_xStep, m_yStep);
+        toDevice = QTransform(0.0, 1.0, 1.0, 0.0, 0.0, 0.0) * patternToDevice;
+    }
+
     const QPointF xVector(toDevice.m11(), toDevice.m12());
     const QPointF yVector(toDevice.m21(), toDevice.m22());
     m_width = xVector * m_box.width();
@@ -135,10 +156,6 @@ PDFRasterLattice::PDFRasterLattice(const PDFRasterTiling& tiling, const QTransfo
     const double area = std::abs(getCross(m_column.vector, m_row.vector));
     const double sum = m_deviceBox.left() + m_deviceBox.top() + m_deviceBox.right() + m_deviceBox.bottom() + m_toPattern.dx() + m_toPattern.dy();
     m_isValid = isInvertible && std::isfinite(sum) && std::isfinite(1.0 / area) && area > 0.0 && std::isfinite(area) && m_box.width() > 0.0 && m_box.height() > 0.0;
-
-    // The numbers of a document are rounded
-    constexpr double TOLERANCE = 1.0 + 1e-9;
-    m_isDisjoint = m_box.width() <= m_xStep * TOLERANCE && m_box.height() <= m_yStep * TOLERANCE;
 }
 
 QPointF PDFRasterLattice::Step::getOffset(qint64 index) const
@@ -303,7 +320,8 @@ void PDFRasterLattice::forEachCell(const QRect& area, const QPointF& offset, con
 ///   larger than the picture, it is prepared for each visible place.
 /// - Cells that have no common area cover different parts of a pixel at their common edge, so there their colors and alphas are
 ///   added: two halves are a whole pixel and nothing is visible between the cells. Overlapping cells are painted over each other by the rows and in
-///   them by the columns (the order is not defined, 8.7.3.1).
+///   them by the columns (the order is not defined, 8.7.3.1). If they overlap only in one direction, the cells beside each other in the other one are
+///   added first. Each cell is painted as a group cut by its box once, so the result does not depend on the elements inside of it.
 /// - If the cells come to whole pixels after a few steps and need no backdrop, the pattern has a small period, which is computed once in the
 ///   preparation and copied then.
 class PDFRasterTilingSource : public PDFRasterSource
@@ -336,6 +354,7 @@ private:
     struct Cell
     {
         std::unique_ptr<PDFRasterDrawList> drawList;
+        qint64 row = 0;         ///< Of the lattice
     };
 
     /// Takes the memory for the drawing of the period
@@ -353,8 +372,7 @@ private:
 
     /// Prepares the cell for one place
     /// \param toDevice From the space of the pattern to the pixels of the list
-    /// \param isMoved The cell is for all places. The cells of more places have different contents, so each one gives its shape, and the
-    ///        overlapping ones are painted over the colors of the others.
+    /// \param isMoved The cell is for all places. The cells of more places have different contents, so each one gives its shape.
     std::unique_ptr<PDFRasterDrawList> createCell(const PDFRasterSourceFactory::Request& request, const PDFRasterTiling& tiling, const QTransform& toDevice, QSize size, bool isMoved) const;
 
     /// Prepares the cell for all places
@@ -384,7 +402,9 @@ private:
     bool m_isMoved = false;                 ///< There is only one cell, which is moved to all places
     Mask m_components = 0;
     bool m_isAlphaUsed = false;
+    bool m_isBackdrop = false;              ///< Can the group with the painted object have something under it?
     bool m_isBackdropUsed = false;
+    bool m_isCellBackdropUsed = false;      ///< Does a cell see what is under it? It can be another cell too.
     qint64 m_cellWork = 0;                  ///< Of the most complicated cell
     qint64 m_cellLimitedWork = 0;
     qint64 m_cellMemorySize = 0;
@@ -397,7 +417,8 @@ private:
 };
 
 PDFRasterTilingSource::PDFRasterTilingSource(const PDFRasterSourceFactory::Request& request, const PDFRasterTiling& tiling) :
-    m_lattice(tiling, tiling.matrix * request.settings->toDevice)
+    m_lattice(tiling, tiling.matrix * request.settings->toDevice),
+    m_isBackdrop(request.isBackdrop)
 {
     const PDFRasterDrawListSettings& settings = *request.settings;
     if (!m_lattice.isValid() || tiling.cell < 0 || size_t(tiling.cell) >= request.scene->groups.size())
@@ -482,7 +503,7 @@ void PDFRasterTilingSource::summarizeCells()
     }
     m_components = 0;
     m_isAlphaUsed = false;
-    m_isBackdropUsed = false;
+    m_isCellBackdropUsed = false;
     m_cellWork = 0;
     m_cellLimitedWork = 0;
     m_cellMemorySize = 0;
@@ -491,11 +512,12 @@ void PDFRasterTilingSource::summarizeCells()
         const PDFRasterDrawList& drawList = *cell.drawList;
         m_components |= drawList.getGroup(0).components;
         m_isAlphaUsed = m_isAlphaUsed || !drawList.isOpaque();
-        m_isBackdropUsed = m_isBackdropUsed || drawList.getGroup(0).isBackdropUsed;
+        m_isCellBackdropUsed = m_isCellBackdropUsed || drawList.getGroup(0).isBackdropUsed;
         m_cellWork = std::max(m_cellWork, drawList.getWork());
         m_cellLimitedWork = std::max(m_cellLimitedWork, drawList.getLimitedWork());
         m_cellMemorySize = std::max(m_cellMemorySize, drawList.getNestedMemorySize());
     }
+    m_isBackdropUsed = m_isBackdrop && m_isCellBackdropUsed;
 }
 
 std::unique_ptr<PDFRasterDrawList> PDFRasterTilingSource::createCell(const PDFRasterSourceFactory::Request& request, const PDFRasterTiling& tiling, const QTransform& toDevice, QSize size, bool isMoved) const
@@ -508,10 +530,8 @@ std::unique_ptr<PDFRasterDrawList> PDFRasterTilingSource::createCell(const PDFRa
     root.kind = PDFRasterDrawListRoot::Kind::Cell;
     root.group = tiling.cell;
     root.groupColors = request.groupColors;
-    root.isBackdrop = request.isBackdrop;
+    root.isBackdrop = request.isBackdrop || m_lattice.getOverlap() != PDFRasterLattice::Overlap::None;
     root.isShapeNeeded = !isMoved;
-    root.isOverlapping = !m_lattice.isDisjoint();
-    root.isGroupShared = !isMoved && root.isOverlapping;
     root.boundingBox = tiling.boundingBox;
     root.clips = request.clips;
     root.nesting = request.nesting;
@@ -540,6 +560,7 @@ bool PDFRasterTilingSource::createCells(const PDFRasterSourceFactory::Request& r
         const QPointF offset = m_lattice.getOffset(column, row);
         Cell cell;
         cell.drawList = createCell(request, tiling, toDevice * QTransform::fromTranslate(offset.x(), offset.y()), size, false);
+        cell.row = row;
         isValid = cell.drawList->isValid();
         m_cells.push_back(std::move(cell));
         return isValid;
@@ -587,9 +608,12 @@ qint64 PDFRasterTilingSource::getMemorySize(int tileSize) const
         return 0;
     }
 
-    // The sum of the cells and one cell: the colors, the alpha and the shape
+    // The sum of the cells, one cell and one row of cells: the colors, the alpha and the shape. The backdrop has no shape.
+    const PDFRasterLattice::Overlap overlap = m_lattice.getOverlap();
     const qint64 planeSize = qint64(tileSize) * tileSize * qint64(sizeof(float));
-    return 2 * (std::popcount(m_components) + 2) * planeSize + m_cellMemorySize;
+    const qint64 groupCount = overlap == PDFRasterLattice::Overlap::Rows ? 3 : 2;
+    const qint64 backdropCount = overlap != PDFRasterLattice::Overlap::None && m_isBackdropUsed ? 1 : 0;
+    return (groupCount + backdropCount) * (std::popcount(m_components) + 2) * planeSize + m_cellMemorySize;
 }
 
 void PDFRasterTilingSource::createPeriod(const PDFRasterDrawListSettings& settings)
@@ -694,24 +718,69 @@ void PDFRasterTilingSource::drawRows(const Rows& rows, PDFTileRenderer& renderer
         sum.backdropAlpha = rows.backdropAlpha;
     }
 
-    // Disjoint cells do not see each other, so each of them is painted over the initial backdrop
-    const bool isDisjoint = m_lattice.isDisjoint();
-    PDFTileRenderer::GroupPlanes cellPlanes = isDisjoint ? renderer.takePlanes(rows.area, m_components, m_isAlphaUsed) : PDFTileRenderer::GroupPlanes();
-    cellPlanes.backdropColors = sum.backdropColors;
-    cellPlanes.backdropAlpha = sum.backdropAlpha;
-    const auto drawCell = [&](PDFTileRenderer& cellRenderer, const QRect& pixels, const QPointF& offset)
+    // Cells without a common area do not see each other, so each of them is painted over what is under all of them
+    using Overlap = PDFRasterLattice::Overlap;
+    const Overlap overlap = m_lattice.getOverlap();
+    PDFTileRenderer::GroupPlanes cellPlanes = renderer.takePlanes(rows.area, m_components, m_isAlphaUsed);
+    PDFTileRenderer::GroupPlanes united;
+    if (overlap == Overlap::None)
     {
-        if (!isDisjoint)
+        cellPlanes.backdropColors = sum.backdropColors;
+        cellPlanes.backdropAlpha = sum.backdropAlpha;
+    }
+    else if (m_isBackdropUsed)
+    {
+        united = renderer.takePlanes(rows.area, m_components, false);
+    }
+
+    // The sum of the cells of one row, where the rows are painted over each other
+    PDFTileRenderer::GroupPlanes rowPlanes;
+    if (overlap == Overlap::Rows)
+    {
+        rowPlanes = renderer.takePlanes(rows.area, m_components, m_isAlphaUsed);
+        renderer.clearPlanes(rowPlanes);
+    }
+    qint64 currentRow = 0;
+    QRect rowPixels;
+    const auto finishRow = [&]()
+    {
+        if (!rowPixels.isEmpty())
         {
-            cellRenderer.drawNested(sum, pixels, offset);
-            return;
+            renderer.paintPlanes(sum, rowPlanes, rowPixels);
+            renderer.clearPixels(rowPlanes, rowPixels);
+            rowPixels = QRect();
+        }
+    };
+    const auto drawCell = [&](PDFTileRenderer& cellRenderer, qint64 row, const QRect& pixels, const QPointF& offset)
+    {
+        if (row != currentRow)
+        {
+            finishRow();
+            currentRow = row;
+        }
+        if (overlap != Overlap::None && m_isCellBackdropUsed)
+        {
+            renderer.setBackdrop(cellPlanes, sum, united, pixels);
         }
         cellPlanes.painted = 0;
         cellPlanes.isEmpty = true;
         const QRect drawnPixels = cellRenderer.drawNested(cellPlanes, pixels, offset);
-        if (!cellPlanes.isEmpty)
+        if (cellPlanes.isEmpty)
         {
-            renderer.addPlanes(sum, cellPlanes, drawnPixels);
+            return;
+        }
+        switch (overlap)
+        {
+            case Overlap::None:
+                renderer.addPlanes(sum, cellPlanes, drawnPixels);
+                break;
+            case Overlap::Rows:
+                renderer.addPlanes(rowPlanes, cellPlanes, drawnPixels);
+                rowPixels = rowPixels.united(drawnPixels);
+                break;
+            case Overlap::Everything:
+                renderer.paintPlanes(sum, cellPlanes, drawnPixels);
+                break;
         }
     };
 
@@ -722,7 +791,7 @@ void PDFRasterTilingSource::drawRows(const Rows& rows, PDFTileRenderer& renderer
         int cellCount = 0;
         m_lattice.forEachCell(rows.area, rows.offset, [&](qint64 column, qint64 row, const QRect& pixels)
         {
-            drawCell(cellRenderer, pixels, m_lattice.getOffset(column, row) + origin);
+            drawCell(cellRenderer, row, pixels, m_lattice.getOffset(column, row) + origin);
             return ++cellCount % CONTROL_PERIOD != 0 || !renderer.isCanceled();
         });
     }
@@ -740,9 +809,10 @@ void PDFRasterTilingSource::drawRows(const Rows& rows, PDFTileRenderer& renderer
                 break;
             }
             PDFTileRenderer cellRenderer(*cell.drawList, renderer);
-            drawCell(cellRenderer, pixels, QPointF());
+            drawCell(cellRenderer, cell.row, pixels, QPointF());
         }
     }
+    finishRow();
 
     const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
     const int count = PDFGraphicsKernelMemory::getRowLength(rows.area.width(), sizeof(float));

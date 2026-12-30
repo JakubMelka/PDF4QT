@@ -155,7 +155,8 @@ public:
     size_t getCompleteCount() const { return std::max(m_rows.completeCount, m_columns.completeCount); }
 
     /// Has the area no middle of a pixel in some direction?
-    static bool isThin(const QRectF& area);
+    /// \param cellBox As in PDFRasterImageFactory::createShape
+    static bool isThin(const QRectF& area, const std::optional<QRectF>& cellBox = std::nullopt);
 
     /// Can the images be one object? Only the masks, the alpha and the intent can be different, the clip is not compared.
     static bool isEqual(const PDFRasterItem& first, const PDFRasterItem& second, const PDFRasterScene& scene, const PDFRasterDrawListSettings& settings);
@@ -163,7 +164,8 @@ public:
     /// The box of all the areas with rounded sides, as that of one image. A side is exact, if the rounding would hide a whole area.
     /// Known limit: only a part of an area at the side can be hidden. A line of 0.4 px at a photograph, 0.3 px of it in the pixel that is not painted,
     /// has only the other 0.1 px.
-    static QRectF getRoundedBox(const std::vector<PDFRasterSourceFactory::Strip>& strips);
+    /// \param cellBox As in PDFRasterImageFactory::createShape
+    static QRectF getRoundedBox(const std::vector<PDFRasterSourceFactory::Strip>& strips, const std::optional<QRectF>& cellBox = std::nullopt);
 
 private:
     using Sides = std::pair<double, double>;
@@ -211,7 +213,9 @@ public:
     /// \param page The whole picture
     /// \param clips Clips
     /// \param clip Clip of the image; 0, if it is a part of the shape already
-    static PDFRasterShape createShape(const QTransform& toDevice, const QRect& page, const PDFRasterClips& clips, int& clip);
+    /// \param cellBox Bounding box of the cell of a pattern with the image, if it is parallel to the axes. In a pixel at its side the middle of the
+    ///        part inside of the box decides. The shape covers the whole pixel then: the box cuts it exactly later and the rest belongs to the next cell.
+    static PDFRasterShape createShape(const QTransform& toDevice, const QRect& page, const PDFRasterClips& clips, int& clip, const std::optional<QRectF>& cellBox = std::nullopt);
 
     /// The area of an image parallel to the axes, else nothing
     static std::optional<QRectF> getParallelBox(const QTransform& toDevice);

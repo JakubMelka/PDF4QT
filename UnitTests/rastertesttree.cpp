@@ -22,8 +22,10 @@
 
 #include "rastertesttree.h"
 
+#include "pdfdecodedimage.h"
 #include "pdfdocument.h"
 #include "pdffunction.h"
+#include "pdfimage.h"
 #include "pdfrastersink.h"
 #include "pdfrastersources.h"
 #include "pdftilerenderer.h"
@@ -34,6 +36,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -171,7 +174,8 @@ class RasterTestTreeFactory : public pdf::PDFRasterSourceFactory
 public:
     virtual std::shared_ptr<const pdf::PDFRasterSource> createSource(const Request& request) const override
     {
-        if ((request.isStroke ? request.item->strokePaint : request.item->fill).type == pdf::PDFRasterPaint::Type::Tiling)
+        const bool isImage = request.item->type == pdf::PDFRasterItem::Type::Image || request.item->type == pdf::PDFRasterItem::Type::StencilMask;
+        if (isImage || (request.isStroke ? request.item->strokePaint : request.item->fill).type == pdf::PDFRasterPaint::Type::Tiling)
         {
             return m_contentFactory.createSource(request);
         }
@@ -264,6 +268,20 @@ public:
         return paint;
     }
 
+    /// A stencil mask with one sample that is painted
+    static pdf::PDFDecodedImagePointer createStencil()
+    {
+        pdf::PDFDictionaryBuilder dictionary;
+        dictionary.addEntry(pdf::PDFInplaceOrMemoryString("Width"), pdf::PDFObject::createInteger(1));
+        dictionary.addEntry(pdf::PDFInplaceOrMemoryString("Height"), pdf::PDFObject::createInteger(1));
+        dictionary.addEntry(pdf::PDFInplaceOrMemoryString("BitsPerComponent"), pdf::PDFObject::createInteger(1));
+        dictionary.addEntry(pdf::PDFInplaceOrMemoryString("ImageMask"), pdf::PDFObject::createBool(true));
+        const pdf::PDFStream stream(std::move(dictionary), QByteArray(1, '\0'));
+        const pdf::PDFDocument document;
+        pdf::PDFRenderErrorReporterDummy reporter;
+        return std::make_shared<const pdf::PDFDecodedImage>(pdf::PDFImage::createImage(&document, &stream, pdf::PDFColorSpacePointer(), false, pdf::RenderingIntent::Perceptual, &reporter));
+    }
+
     static int addGroup(const std::vector<Node>& nodes, pdf::PDFRasterGroup group, pdf::PDFRasterScene& scene)
     {
         const size_t index = scene.groups.size();
@@ -313,6 +331,14 @@ public:
                         item.glyphs.push_back(std::move(glyph));
                     }
                 }
+                else if (node.isImage)
+                {
+                    const QRectF& rect = node.rects.front();
+                    item.type = pdf::PDFRasterItem::Type::StencilMask;
+                    item.matrix = QTransform(rect.width(), 0.0, 0.0, rect.height(), rect.left(), rect.top());
+                    item.image = int(scene.images.size());
+                    scene.images.push_back(createStencil());
+                }
                 else
                 {
                     item.type = pdf::PDFRasterItem::Type::Path;
@@ -331,7 +357,57 @@ public:
     static bool isStrokeSource(const Node& node) { return node.isSource && (node.isStrokeSource || !isFilled(node)); }
     static bool isStroked(const Node& node) { return node.type != Node::Type::Fill && node.type != Node::Type::Text; }
 
-    static double getStrokeCoverage(const QRectF& rect, double lineWidth, int x, int y, const std::optional<QRectF>& clip)
+    /// The place where the elements are composited: a pixel, or its part inside of the bounding boxes of the cells around
+    struct Pixel
+    {
+        int x = 0;
+        int y = 0;
+        QRectF part;
+        std::optional<QRectF> box;      ///< Of the innermost cell
+    };
+
+    /// The part of the place inside of the rectangle
+    static double getCoverage(const QRectF& rect, const Pixel& pixel)
+    {
+        const QRectF common = rect.isValid() ? rect.intersected(pixel.part) : QRectF();
+        return common.width() * common.height() / (pixel.part.width() * pixel.part.height());
+    }
+
+    /// The painted area of an image: a pixel belongs to it as a whole, when the image has its middle. In a cell the middle of the part inside of the box
+    /// counts. An image without any middle has its exact area.
+    static QRectF getImageArea(const QRectF& rect, const std::optional<QRectF>& clip, const Pixel& pixel)
+    {
+        const QRectF area = clip ? rect.intersected(*clip) : rect;
+        constexpr double INFINITE = 1e6;
+        const QRectF box = pixel.box.value_or(QRectF(-INFINITE, -INFINITE, 2.0 * INFINITE, 2.0 * INFINITE));
+        if (!area.isValid() || !area.intersects(box))
+        {
+            return QRectF();
+        }
+        const auto getSides = [](double begin, double end, double boxBegin, double boxEnd)
+        {
+            begin = std::max(begin, boxBegin);
+            end = std::min(end, boxEnd);
+            constexpr double TOLERANCE = 1e-6;
+            double first = end;
+            double last = begin;
+            for (double i = std::floor(begin); i < end; i += 1.0)
+            {
+                const double middle = 0.5 * (std::max(i, boxBegin) + std::min(i + 1.0, boxEnd));
+                if (begin < middle - TOLERANCE && end >= middle - TOLERANCE)
+                {
+                    first = std::min(first, i);
+                    last = std::max(last, i + 1.0);
+                }
+            }
+            return first < last ? std::make_pair(first, last) : std::make_pair(begin, end);
+        };
+        const auto [left, right] = getSides(area.left(), area.right(), box.left(), box.right());
+        const auto [top, bottom] = getSides(area.top(), area.bottom(), box.top(), box.bottom());
+        return QRectF(QPointF(left, top), QPointF(right, bottom));
+    }
+
+    static double getStrokeCoverage(const QRectF& rect, double lineWidth, const Pixel& pixel, const std::optional<QRectF>& clip)
     {
         const double half = 0.5 * lineWidth;
         QRectF outer = rect.adjusted(-half, -half, half, half);
@@ -341,12 +417,12 @@ public:
             outer = outer.intersected(*clip);
             inner = inner.isValid() ? inner.intersected(*clip) : inner;
         }
-        return RasterTestTree::getCoverage(outer, x, y) - RasterTestTree::getCoverage(inner, x, y);
+        return getCoverage(outer, pixel) - getCoverage(inner, pixel);
     }
 
     /// \param space The space of the group with the nodes
     /// \param ink The first spot ink, empty = none
-    static std::vector<RasterReferenceElement> getElements(const std::vector<Node>& nodes, RasterColorSpace::Model space, const QByteArray& ink, int x, int y)
+    static std::vector<RasterReferenceElement> getElements(const std::vector<Node>& nodes, RasterColorSpace::Model space, const QByteArray& ink, const Pixel& pixel)
     {
         std::vector<RasterReferenceElement> elements;
         for (const Node& node : nodes)
@@ -359,8 +435,8 @@ public:
             state.isFillOverprint = node.isFillOverprint;
             state.isStrokeOverprint = node.isStrokeOverprint;
             state.overprintMode = node.overprintMode;
-            state.softMask = node.softMask ? createMask(*node.softMask, x, y) : node.isMasked ? createMask(RasterTestTree::getMaskValue(x, y)) : nullptr;
-            state.clip = node.clip ? RasterTestTree::getCoverage(*node.clip, x, y) : 1.0;
+            state.softMask = node.softMask ? createMask(*node.softMask, pixel) : node.isMasked ? createMask(RasterTestTree::getMaskValue(pixel.x, pixel.y)) : nullptr;
+            state.clip = node.clip ? getCoverage(*node.clip, pixel) : 1.0;
 
             if (node.type == Node::Type::Group)
             {
@@ -370,7 +446,7 @@ public:
                     groupSpace = RasterColorSpace{ *node.colorSpace, QByteArray() };
                 }
                 const RasterColorSpace::Model childSpace = node.isIsolated && node.colorSpace ? *node.colorSpace : space;
-                elements.push_back(RasterReferenceElement::group(state, node.isIsolated, node.isKnockout, getElements(node.children, childSpace, ink, x, y), groupSpace));
+                elements.push_back(RasterReferenceElement::group(state, node.isIsolated, node.isKnockout, getElements(node.children, childSpace, ink, pixel), groupSpace));
             }
             else if (isText(node))
             {
@@ -379,7 +455,7 @@ public:
                 std::vector<RasterReferenceElement> glyphs;
                 for (const QRectF& rect : node.rects)
                 {
-                    glyphs.push_back(createObject(node, glyphState, space, ink, getFillCoverage(node, rect, x, y, std::nullopt), getStrokeCoverage(node, rect, x, y, std::nullopt), x, y));
+                    glyphs.push_back(createObject(node, glyphState, space, ink, getFillCoverage(node, rect, pixel, std::nullopt), getStrokeCoverage(node, rect, pixel, std::nullopt), pixel));
                 }
                 if (node.isTextKnockout)
                 {
@@ -394,22 +470,22 @@ public:
             {
                 // One simple shape is intersected with its clip, an edge of both is not counted twice. The clip of B belongs to the
                 // whole object; when only one of its shapes is in the picture, it does not matter there.
-                const QRectF& rect = node.rects.front();
+                const QRectF rect = node.isImage ? getImageArea(node.rects.front(), node.clip, pixel) : node.rects.front();
                 const bool isSingle = !isFilled(node) || !isStroked(node);
-                const std::optional<QRectF> clip = isSingle ? node.clip : std::nullopt;
+                const std::optional<QRectF> clip = isSingle && !node.isImage ? node.clip : std::nullopt;
                 state.clip = isSingle ? 1.0 : state.clip;
-                elements.push_back(createObject(node, state, space, ink, getFillCoverage(node, rect, x, y, clip), getStrokeCoverage(node, rect, x, y, clip), x, y));
+                elements.push_back(createObject(node, state, space, ink, getFillCoverage(node, rect, pixel, clip), getStrokeCoverage(node, rect, pixel, clip), pixel));
             }
         }
         return elements;
     }
 
-    static std::shared_ptr<const RasterReferenceMask> createMask(const RasterTestTreeMask& source, int x, int y)
+    static std::shared_ptr<const RasterReferenceMask> createMask(const RasterTestTreeMask& source, const Pixel& pixel)
     {
         const RasterColorSpace::Model space = source.group.colorSpace.value_or(RasterColorSpace::Model::RGB);
         auto mask = std::make_shared<RasterReferenceMask>();
         mask->type = source.isLuminosity ? RasterReferenceMask::Type::Luminosity : RasterReferenceMask::Type::Alpha;
-        mask->group = RasterReferenceElement::group(RasterReferenceState(), source.group.isIsolated, source.group.isKnockout, getElements(source.group.children, space, QByteArray(), x, y), RasterColorSpace{ space, QByteArray() });
+        mask->group = RasterReferenceElement::group(RasterReferenceState(), source.group.isIsolated, source.group.isKnockout, getElements(source.group.children, space, QByteArray(), pixel), RasterColorSpace{ space, QByteArray() });
         mask->backdrop = source.backdrop;
         if (source.transfer)
         {
@@ -419,8 +495,8 @@ public:
         return mask;
     }
 
-    /// The node of a cell in the page: moved and clipped by the box
-    static Node createMoved(Node node, const QPointF& offset, const std::optional<QRectF>& box)
+    /// The node of a cell in the page
+    static Node createMoved(Node node, const QPointF& offset)
     {
         for (QRectF& rect : node.rects)
         {
@@ -429,12 +505,6 @@ public:
         if (node.clip)
         {
             node.clip->translate(offset);
-        }
-        if (box)
-        {
-            // An empty intersection is a clip too
-            const QRectF clip = node.clip ? node.clip->intersected(*box) : *box;
-            node.clip = clip.isValid() ? clip : QRectF(-10.0, -10.0, 1.0, 1.0);
         }
         moveNodes(node.children, offset);
         if (node.softMask)
@@ -456,45 +526,71 @@ public:
     {
         for (Node& node : nodes)
         {
-            node = createMoved(std::move(node), offset, std::nullopt);
+            node = createMoved(std::move(node), offset);
         }
     }
 
-    /// The elements of all cells that touch the pixel, as one group (11.6.7)
-    static std::vector<RasterReferenceElement> getCellElements(const RasterTestTreeTiling& tiling, RasterColorSpace::Model space, const QByteArray& ink, int x, int y)
+    /// The groups of all cells that touch the pixel (11.6.7). Each of them is composited in its part of the pixel. Those that have no common area with
+    /// each other, in one or in both directions, are one sum by the areas, the others are painted over each other.
+    static std::vector<RasterReferenceElement> getCellElements(const RasterTestTreeTiling& tiling, RasterColorSpace::Model space, const QByteArray& ink, const Pixel& pixel)
     {
-        std::vector<Node> nodes;
-        const auto getIndices = [](double pixel, double start, double end, double step) { return std::make_pair(int(std::floor((pixel - end) / step)), int(std::ceil((pixel + 1.0 - start) / step))); };
-        const auto [firstColumn, lastColumn] = getIndices(x - tiling.origin.x(), tiling.box.left(), tiling.box.right(), tiling.xStep);
-        const auto [firstRow, lastRow] = getIndices(y - tiling.origin.y(), tiling.box.top(), tiling.box.bottom(), tiling.yStep);
+        const auto createSum = []()
+        {
+            RasterReferenceElement element;
+            element.type = RasterReferenceElement::Type::Group;
+            element.isAreaSum = true;
+            return element;
+        };
+        const auto getIndices = [](double first, double last, double start, double end, double step) { return std::make_pair(int(std::floor((first - end) / step)), int(std::ceil((last - start) / step))); };
+        const QRectF part = pixel.part.translated(-tiling.origin);
+        const auto [firstColumn, lastColumn] = getIndices(part.left(), part.right(), tiling.box.left(), tiling.box.right(), tiling.xStep);
+        const auto [firstRow, lastRow] = getIndices(part.top(), part.bottom(), tiling.box.top(), tiling.box.bottom(), tiling.yStep);
+        const bool isColumnOverlapping = tiling.box.width() > tiling.xStep;
+        const bool isRowOverlapping = tiling.box.height() > tiling.yStep;
+
+        // The sums by the row and column that matter for the order
+        std::map<std::pair<int, int>, RasterReferenceElement> sums;
         for (int row = firstRow; row <= lastRow; ++row)
         {
             for (int column = firstColumn; column <= lastColumn; ++column)
             {
                 const QPointF offset = tiling.origin + QPointF(column * tiling.xStep, row * tiling.yStep);
-                const QRectF box = tiling.box.translated(offset);
-                if (RasterTestTree::getCoverage(box, x, y) == 0.0)
+                Pixel cellPixel = pixel;
+                cellPixel.box = tiling.box.translated(offset);
+                cellPixel.part = pixel.part.intersected(*cellPixel.box);
+                if (cellPixel.part.isEmpty())
                 {
                     continue;
                 }
-                for (const Node& node : tiling.children)
-                {
-                    nodes.push_back(createMoved(node, offset, box));
-                }
+                std::vector<Node> nodes = tiling.children;
+                moveNodes(nodes, offset);
+                RasterReferenceElement cell;
+                cell.type = RasterReferenceElement::Type::Group;
+                cell.clip = getCoverage(*cellPixel.box, pixel);
+                cell.elements = getElements(nodes, space, ink, cellPixel);
+                const auto it = sums.try_emplace(std::make_pair(isRowOverlapping ? row : 0, isColumnOverlapping ? column : 0), createSum()).first;
+                it->second.elements.push_back(std::move(cell));
             }
         }
-        return getElements(nodes, space, ink, x, y);
+
+        std::vector<RasterReferenceElement> elements;
+        for (auto& [index, sum] : sums)
+        {
+            elements.push_back(std::move(sum));
+        }
+        return elements;
     }
 
     /// The object painted by the pattern: the group of the cells cut by the shape of the element, with its parameters
-    static RasterReferenceElement createTilingElement(const Node& node, RasterReferenceElement element, RasterColorSpace::Model space, const QByteArray& ink, int x, int y)
+    static RasterReferenceElement createTilingElement(const Node& node, RasterReferenceElement element, RasterColorSpace::Model space, const QByteArray& ink, const Pixel& pixel)
     {
         element.type = RasterReferenceElement::Type::Group;
         element.isIsolated = false;
         element.isKnockout = false;
         element.isOverprint = false;
         element.clip *= element.shape;
-        element.elements = getCellElements(*node.tiling, space, ink, x, y);
+        // A pattern is a source of colors for whole pixels, also in the cell of another pattern: its shape is multiplied by the area in that cell
+        element.elements = getCellElements(*node.tiling, space, ink, Pixel{ pixel.x, pixel.y, QRectF(pixel.x, pixel.y, 1.0, 1.0), std::nullopt });
         return element;
     }
 
@@ -509,22 +605,22 @@ public:
         return mask;
     }
 
-    static double getFillCoverage(const Node& node, const QRectF& rect, int x, int y, const std::optional<QRectF>& clip)
+    static double getFillCoverage(const Node& node, const QRectF& rect, const Pixel& pixel, const std::optional<QRectF>& clip)
     {
-        return isFilled(node) ? RasterTestTree::getCoverage(clip ? rect.intersected(*clip) : rect, x, y) : 0.0;
+        return isFilled(node) ? getCoverage(clip ? rect.intersected(*clip) : rect, pixel) : 0.0;
     }
 
-    static double getStrokeCoverage(const Node& node, const QRectF& rect, int x, int y, const std::optional<QRectF>& clip)
+    static double getStrokeCoverage(const Node& node, const QRectF& rect, const Pixel& pixel, const std::optional<QRectF>& clip)
     {
-        return isStroked(node) ? getStrokeCoverage(rect, node.lineWidth, x, y, clip) : 0.0;
+        return isStroked(node) ? getStrokeCoverage(rect, node.lineWidth, pixel, clip) : 0.0;
     }
 
-    static RasterReferenceElement createObject(const Node& node, RasterReferenceState state, RasterColorSpace::Model space, const QByteArray& ink, double fillShape, double strokeShape, int x, int y)
+    static RasterReferenceElement createObject(const Node& node, RasterReferenceState state, RasterColorSpace::Model space, const QByteArray& ink, double fillShape, double strokeShape, const Pixel& pixel)
     {
         RasterSourceColor fillColor = node.color;
         RasterSourceColor strokeColor = isFilled(node) ? node.strokeColor : node.color;
         const bool isInk = node.isSourceInk && !ink.isEmpty();
-        const RasterSourceColor sourceColor = (isInk ? RasterSourceColor::separation(ink, RasterTestTree::getSourceTint(x, y), RasterColorSpace::gray(), { 0.0 }) : RasterTestTree::getSourceColor(space, x, y)).sampled();
+        const RasterSourceColor sourceColor = (isInk ? RasterSourceColor::separation(ink, RasterTestTree::getSourceTint(pixel.x, pixel.y), RasterColorSpace::gray(), { 0.0 }) : RasterTestTree::getSourceColor(space, pixel.x, pixel.y)).sampled();
         if (node.isSource)
         {
             fillColor = sourceColor;
@@ -537,28 +633,28 @@ public:
         if (!isStroked(node))
         {
             RasterReferenceElement element = RasterReferenceElement::fill(state, fillShape, fillColor);
-            return node.tiling ? createTilingElement(node, std::move(element), space, ink, x, y) : createSourceElement(node, std::move(element), node.isSource, x, y);
+            return node.tiling ? createTilingElement(node, std::move(element), space, ink, pixel) : createSourceElement(node, std::move(element), node.isSource, pixel);
         }
         if (!isFilled(node))
         {
             RasterReferenceElement element = RasterReferenceElement::stroke(state, strokeShape, strokeColor);
-            return node.tiling ? createTilingElement(node, std::move(element), space, ink, x, y) : createSourceElement(node, std::move(element), node.isSource, x, y);
+            return node.tiling ? createTilingElement(node, std::move(element), space, ink, pixel) : createSourceElement(node, std::move(element), node.isSource, pixel);
         }
 
         RasterReferenceElement element = RasterReferenceElement::fillAndStroke(state, fillShape, fillColor, strokeShape, strokeColor);
         if (node.tiling)
         {
-            element.elements[0] = createTilingElement(node, std::move(element.elements[0]), space, ink, x, y);
-            element.elements[1] = createSourceElement(node, std::move(element.elements[1]), isStrokeSource(node), x, y);
+            element.elements[0] = createTilingElement(node, std::move(element.elements[0]), space, ink, pixel);
+            element.elements[1] = createSourceElement(node, std::move(element.elements[1]), isStrokeSource(node), pixel);
             return element;
         }
-        element.elements[0] = createSourceElement(node, std::move(element.elements[0]), node.isSource, x, y);
-        element.elements[1] = createSourceElement(node, std::move(element.elements[1]), isStrokeSource(node), x, y);
+        element.elements[0] = createSourceElement(node, std::move(element.elements[0]), node.isSource, pixel);
+        element.elements[1] = createSourceElement(node, std::move(element.elements[1]), isStrokeSource(node), pixel);
         return element;
     }
 
     /// The element painted by the source of the node
-    static RasterReferenceElement createSourceElement(const Node& node, RasterReferenceElement element, bool isSource, int x, int y)
+    static RasterReferenceElement createSourceElement(const Node& node, RasterReferenceElement element, bool isSource, const Pixel& pixel)
     {
         if (!isSource)
         {
@@ -569,10 +665,10 @@ public:
         {
             // The mask of an image stands in the place of the soft mask, here both are used: their product
             const double mask = element.softMask ? RasterReferenceCompositor(RasterReferenceCompositor::Settings()).getMaskValue(*element.softMask) : 1.0;
-            element.imageMask = RasterTestTree::getSourceOpacity(x, y) * mask;
+            element.imageMask = RasterTestTree::getSourceOpacity(pixel.x, pixel.y) * mask;
         }
 
-        const double sourceShape = node.isSourceShape ? RasterTestTree::getSourceShape(x, y) : 1.0;
+        const double sourceShape = node.isSourceShape ? RasterTestTree::getSourceShape(pixel.x, pixel.y) : 1.0;
         if (!node.isSourceAlpha)
         {
             element.shape *= sourceShape;
@@ -582,7 +678,7 @@ public:
         // A tiling pattern: a non-isolated, non-knockout group cut by the painted shape (11.6.7), with the parameters of the element. In
         // the cell is an object with the shape and the alpha.
         RasterReferenceState cellState;
-        cellState.fillAlpha = RasterTestTree::getSourceAlpha(x, y);
+        cellState.fillAlpha = RasterTestTree::getSourceAlpha(pixel.x, pixel.y);
         RasterReferenceElement pattern = element;
         pattern.type = RasterReferenceElement::Type::Group;
         pattern.isIsolated = false;
@@ -613,6 +709,7 @@ public:
         {
             text += QString(level * 2, ' ') + names[int(node.type)] + " " + QString::fromLatin1(RasterReferenceBlend::getName(node.blendMode));
             text += QString(" ca %1 CA %2 AIS %3 op %4 OP %5 OPM %6 SMask %7").arg(node.fillAlpha).arg(node.strokeAlpha).arg(node.isAlphaShape).arg(node.isFillOverprint).arg(node.isStrokeOverprint).arg(node.overprintMode).arg(node.isMasked);
+            text += node.isImage ? " image" : "";
             text += node.isSource ? QString(" source (ink %1, stroke %2, shape %3, opacity %4, alpha %5)").arg(node.isSourceInk).arg(node.isStrokeSource).arg(node.isSourceShape).arg(node.isSourceOpacity).arg(node.isSourceAlpha) : QString();
             for (const QRectF& rect : node.rects)
             {
@@ -675,6 +772,7 @@ public:
         addNode(node.clip.has_value(), [](Node& changed) { changed.clip.reset(); });
         addNode(node.softMask != nullptr, [](Node& changed) { changed.softMask.reset(); });
         addNode(node.isMasked, [](Node& changed) { changed.isMasked = false; });
+        addNode(node.isImage, [](Node& changed) { changed.isImage = false; });
         addNode(node.tiling != nullptr, [](Node& changed) { changed.tiling.reset(); });
         addNode(node.isSource, [](Node& changed) { changed.isSource = false; });
         addNode(node.rects.size() > 1, [](Node& changed) { changed.rects.erase(changed.rects.begin()); });
@@ -813,6 +911,13 @@ RasterTestTreeNode RasterTestTreeNode::withMask(RasterTestTreeMask newMask) cons
     return node;
 }
 
+RasterTestTreeNode RasterTestTreeNode::asImage() const
+{
+    RasterTestTreeNode node = *this;
+    node.isImage = true;
+    return node;
+}
+
 RasterTestTreeNode RasterTestTreeNode::withTiling(RasterTestTreeTiling newTiling) const
 {
     RasterTestTreeNode node = *this;
@@ -935,7 +1040,7 @@ pdf::PDFRasterScene RasterTestTree::createScene() const
 
 std::vector<RasterReferenceElement> RasterTestTree::getElements(int x, int y) const
 {
-    return RasterTestTreeHelper::getElements(children, pageSpace, spotInks.empty() ? QByteArray() : spotInks.front(), x, y);
+    return RasterTestTreeHelper::getElements(children, pageSpace, spotInks.empty() ? QByteArray() : spotInks.front(), RasterTestTreeHelper::Pixel{ x, y, QRectF(x, y, 1.0, 1.0), std::nullopt });
 }
 
 RasterReferenceCompositor::Result RasterTestTree::getExpected(int x, int y) const
@@ -1167,6 +1272,11 @@ RasterTestTreeMask RasterTestTreeGenerator::createMask(QSize size, int depth, in
 
 RasterTestTreeTiling RasterTestTreeGenerator::createTiling(QSize size, int depth, int maximumChildren)
 {
+    if (m_isFractional && isChance(60))
+    {
+        return createCutTiling(size, depth, maximumChildren);
+    }
+
     ++m_nesting;
     RasterTestTreeTiling tiling;
     if (m_isFractional)
@@ -1192,6 +1302,50 @@ RasterTestTreeTiling RasterTestTreeGenerator::createTiling(QSize size, int depth
     tiling.yStep = isChance(40) ? cellSize.height() : 2 + getInteger(2 * cellSize.height());
     tiling.origin = QPointF(getInteger(9) - 4, getInteger(9) - 4);
     tiling.children = createNodes(QSize(std::min(size.width(), cellSize.width() + 2), std::min(size.height(), cellSize.height() + 2)), depth, maximumChildren);
+    --m_nesting;
+    return tiling;
+}
+
+RasterTestTreeTiling RasterTestTreeGenerator::createCutTiling(QSize size, int depth, int maximumChildren)
+{
+    ++m_nesting;
+    const auto getPart = [this]() { return isChance(25) ? 0.5 : getInteger(1000) / 1000.0; };
+    // Also inside of one pixel, or of one row or column of them. Not in another cell: small cells in small cells are too many.
+    const bool isInCell = m_nesting > 1;
+    const auto getLength = [&](int maximum) { return isChance(25) && !isInCell ? 0.25 + 0.7 * getPart() : 1.0 + getInteger(maximum) + getPart(); };
+    // The cells touch each other, there are gaps between them, or they overlap
+    const auto getStep = [&](double length) { return isChance(45) ? length : std::max(length * (0.4 + 1.2 * getPart()), isInCell ? 1.0 : 0.25); };
+    RasterTestTreeTiling tiling;
+    const double width = getLength(7);
+    const double height = getLength(4);
+    tiling.box = QRectF(getPart(), getPart(), width, height);
+    tiling.xStep = getStep(width);
+    tiling.yStep = getStep(height);
+    tiling.origin = QPointF(getInteger(9) - 4 + getPart(), getInteger(9) - 4 + getPart());
+
+    const QSize contentSize(std::min(size.width(), int(width) + 2), std::min(size.height(), int(height) + 2));
+    std::vector<RasterTestTreeNode> nodes = createNodes(contentSize, depth, maximumChildren);
+    RasterTestTreeHelper::moveNodes(nodes, isChance(50) ? tiling.box.topLeft() : QPointF());
+    for (RasterTestTreeNode& node : nodes)
+    {
+        if (node.type == RasterTestTreeNode::Type::Fill && isChance(50))
+        {
+            node.rects.front() = tiling.box;
+        }
+        node.isImage = node.type == RasterTestTreeNode::Type::Fill && isChance(40);
+    }
+    if (isChance(40))
+    {
+        // Two images beside each other fill the box. One of them alone would be thinner than a pixel only in a smaller box.
+        const double space = width - 2.0;
+        const double left = space > 0.0 ? 1.0 + space * getPart() : width;
+        nodes.push_back(RasterTestTreeNode::fill(QRectF(tiling.box.topLeft(), QSizeF(left, height)), getColor()).asImage());
+        if (left < width)
+        {
+            nodes.push_back(RasterTestTreeNode::fill(QRectF(tiling.box.topLeft() + QPointF(left, 0.0), tiling.box.bottomRight()), getColor()).asImage());
+        }
+    }
+    tiling.children = std::move(nodes);
     --m_nesting;
     return tiling;
 }

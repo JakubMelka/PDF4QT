@@ -376,6 +376,20 @@ void PDFTileRenderer::clearPlanes(GroupPlanes& planes) const
     }
 }
 
+void PDFTileRenderer::clearPixels(GroupPlanes& planes, const QRect& pixels) const
+{
+    const Region region = getRegion(pixels, planes.area);
+    clearRegion(planes.alpha, region);
+    if (planes.shape)
+    {
+        clearRegion(planes.shape, region);
+    }
+    for (Mask remaining = planes.painted; remaining != 0; remaining &= remaining - 1)
+    {
+        clearRegion(planes.colors[size_t(std::countr_zero(remaining))], region);
+    }
+}
+
 QRect PDFTileRenderer::drawNested(GroupPlanes& planes, const QRect& part, const QPointF& offset)
 {
     Q_ASSERT((offset.x() == 0.0 && offset.y() == 0.0) || m_drawList.isMovable());
@@ -416,7 +430,7 @@ QRect PDFTileRenderer::drawNested(GroupPlanes& planes, const QRect& part, const 
     planes.painted = buffers.painted;
     planes.isEmpty = buffers.isEmpty;
 
-    if (m_isBoxPartial && m_drawList.getBoxUse() == PDFRasterDrawList::BoxUse::Result && !buffers.isEmpty)
+    if (m_isBoxPartial && m_drawList.isBoxApplied() && !buffers.isEmpty)
     {
         // The planes have only this cell
         const auto applyBox = [this, &buffers](float* plane)
@@ -511,6 +525,54 @@ void PDFTileRenderer::addPlanes(GroupPlanes& target, const GroupPlanes& source, 
         const size_t component = size_t(std::countr_zero(remaining));
         addPlane(target.colors[component], source.colors[component]);
     }
+}
+
+void PDFTileRenderer::paintPlanes(GroupPlanes& target, const GroupPlanes& source, const QRect& pixels) const
+{
+    const Region region = getRegion(pixels, target.area);
+    for (int y = 0; y < region.rows; ++y)
+    {
+        const qsizetype offset = region.offset + qsizetype(y) * m_rowLength;
+        const float* alpha = source.alpha + offset;
+        for (Mask remaining = target.painted; remaining != 0; remaining &= remaining - 1)
+        {
+            // Also a component that the source does not have is covered by it
+            const size_t component = size_t(std::countr_zero(remaining));
+            const bool isPainted = source.painted & PDFRasterComponents::getMask(int(component));
+            m_kernel.accumulatePremultiplied(target.colors[component] + offset, alpha, isPainted ? source.colors[component] + offset : getRow(RowZero), region.count);
+        }
+        m_kernel.accumulatePremultiplied(target.alpha + offset, alpha, alpha, region.count);
+        if (target.shape)
+        {
+            const float* shape = source.shape + offset;
+            m_kernel.accumulatePremultiplied(target.shape + offset, shape, shape, region.count);
+        }
+    }
+}
+
+void PDFTileRenderer::setBackdrop(GroupPlanes& planes, const GroupPlanes& parent, const GroupPlanes& united, const QRect& pixels) const
+{
+    if (!parent.backdropAlpha)
+    {
+        std::copy(parent.colors.cbegin(), parent.colors.cend(), planes.backdropColors.begin());
+        planes.backdropAlpha = parent.alpha;
+        return;
+    }
+
+    const Region region = getRegion(pixels, planes.area);
+    for (int y = 0; y < region.rows; ++y)
+    {
+        const qsizetype offset = region.offset + qsizetype(y) * m_rowLength;
+        m_kernel.unite(united.alpha + offset, parent.backdropAlpha + offset, parent.alpha + offset, region.count);
+        for (Mask remaining = parent.painted; remaining != 0; remaining &= remaining - 1)
+        {
+            const size_t component = size_t(std::countr_zero(remaining));
+            const float* initial = parent.backdropColors[component] ? parent.backdropColors[component] + offset : getRow(RowZero);
+            m_kernel.over(united.colors[component] + offset, parent.colors[component] + offset, parent.alpha + offset, initial, region.count);
+        }
+    }
+    std::copy(united.colors.cbegin(), united.colors.cend(), planes.backdropColors.begin());
+    planes.backdropAlpha = united.alpha;
 }
 
 void PDFTileRenderer::addElements(int group, const QRect& area)
@@ -834,11 +896,6 @@ bool PDFTileRenderer::getMasks(const Buffers& buffers, const PDFRasterDrawElemen
         {
             return false;
         }
-    }
-
-    if (m_isBoxPartial && m_drawList.getBoxUse() == PDFRasterDrawList::BoxUse::RootElements && buffers.group == &m_drawList.getGroup(0))
-    {
-        masks.clips.back() = m_boxPlane;
     }
 
     if (element.mask >= 0 && getCachedPlane(m_masks, element.mask, false, masks.mask) == PDFRasterFill::Empty)

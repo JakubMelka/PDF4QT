@@ -318,6 +318,9 @@ public:
     /// The clip by the box alone; its number is behind the nodes, because 0 means everywhere, that nothing is clipped. It is 0, if there is no box.
     int getBoxClip() const { return m_boxClip; }
 
+    /// The box itself, not cut by the page. Nothing, if there is none, or it is not parallel to the axes.
+    std::optional<QRectF> getBox() const;
+
     const PDFRasterClipBudgetPointer& getBudget() const { return m_budget; }
 
     /// Computes the coverage of the pixels of the plane by the clip with all its parents. The product of the masks is kept in the workspace: clips
@@ -331,7 +334,7 @@ public:
     /// Computes the coverage of the clip moved by the vector, as PDFRasterShape::getCoverage does. The clip has to be movable.
     PDFRasterFill getCoverage(int clip, const PDFRasterPlane& plane, const QPointF& offset, PDFRasterShape::Workspace& workspace) const;
 
-    /// Pixels that are whole in the clip moved by the vector. Only for a rectangle, else an empty one: it is not known.
+    /// Pixels that are whole in the clip moved by the vector. Only for a rectangle, else QRect(): it is not known. It is QRect() also when there is none.
     QRect getFullPixels(int clip, const QPointF& offset) const;
 
     /// Intersects the shape with the clip, if both are simple, so a common edge is not counted twice. The clip must not be used
@@ -370,7 +373,7 @@ private:
         int depth = 0;                  ///< Number of the masks in the chain, without the boxes
         bool isBox = false;             ///< One rectangle
         QRect bounds;
-        std::vector<PDFRasterShape> shapes;         ///< United by 1 - (1 - a)(1 - b): the glyphs of a text, or one shape
+        std::vector<PDFRasterShape> shapes;         ///< United by 1 - (1 - a)(1 - b): the glyphs of a text, or one shape; cut by the box
         std::vector<RepeatedShape> repeatedShapes;  ///< The same for those over the limits
     };
 
@@ -397,9 +400,17 @@ private:
 
     // Drawing
 
+    /// Creates the shape, cut by the box
+    PDFRasterShape createRepeatedShape(const RepeatedShape& shape) const;
+
+    /// Divides the coverage by that of the box: it is that of the part of the pixel inside of it then
+    /// \param box Plane with at least the same area, nullptr = everything is inside
+    static void divideByBox(const PDFRasterPlane& plane, const PDFRasterPlane* box);
+
     /// Computes the union of the shapes of a mask
+    /// \param boxPlane Coverage of the box, nullptr = everything is inside
     /// \returns nullopt, if it is canceled
-    std::optional<PDFRasterFill> getMaskCoverage(const Mask& mask, const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace, const PDFOperationControl* operationControl) const;
+    std::optional<PDFRasterFill> getMaskCoverage(const Mask& mask, const PDFRasterPlane& plane, const PDFRasterPlane* boxPlane, PDFRasterShape::Workspace& workspace, const PDFOperationControl* operationControl) const;
 
     /// Computes the product of the chain of masks in the workspace
     /// \returns false, if it is canceled
