@@ -321,6 +321,7 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfpage.h
     sources/pdfstreamfilters.cpp
     sources/pdfstreamfilters.h
+    sources/pdfcolor.h
     sources/pdfcolorspaces.cpp
     sources/pdfcolorspaces.h
     sources/pdfrenderer.cpp

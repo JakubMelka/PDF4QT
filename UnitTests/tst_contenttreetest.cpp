@@ -3874,23 +3874,18 @@ void ContentTreeTest::colorLimit_data()
     QTest::addColumn<QByteArray>("content");
     QTest::addColumn<QString>("tree");
     QTest::addColumn<int>("issueOperation");    // -1: no issue
-    QTest::addColumn<bool>("isEndMarked");      // The end state of the last node has the marker of the fill color
 
-    // /CsN is a DeviceN space of 33 colorants, /CsS one of 32 (colorLimit). A state keeps at most
-    // 32 components of a color (PDF_MAX_COLOR_COMPONENTS): the content, in which a longer color is
-    // in effect, is one opaque node from the operation, which sets it, to the operation, after
-    // which the color is within the limit again (as the dash array, MAXIMUM_DASH_LENGTH).
+    // /CsN is a DeviceN space of 33 colorants, /CsS one of 32 (colorLimit). A color has at most 32
+    // components (PDFColor::MAXIMUM_SIZE), so the processor refuses the operator, which sets the space:
+    // the operation has failed, as with any other space, which cannot be read, and the color
+    // in effect before it stays.
     // re0 f1 cs2 re3 f4 cs5 re6 f7
     QTest::newRow("fill color over the limit") << QByteArray("0 0 5 5 re f /CsN cs 0 0 5 5 re f /DeviceGray cs 0 0 5 5 re f")
-                                               << QStringLiteral("Root{Path(0:2) Opaque(2:4) Path(6:2)}") << 2 << false;
+                                               << QStringLiteral("Root{Path(0:2) StateRun(2:1) Path(3:2) StateRun(5:1) Path(6:2)}") << 2;
     QTest::newRow("stroking color over the limit") << QByteArray("/CsN CS 0 0 5 5 re S /DeviceGray CS 0 0 5 5 re S")
-                                                   << QStringLiteral("Root{Opaque(0:4) Path(4:2)}") << 0 << false;
+                                                   << QStringLiteral("Root{StateRun(0:1) Path(1:2) StateRun(3:1) Path(4:2)}") << 0;
     QTest::newRow("at the limit") << QByteArray("/CsS cs 0 0 5 5 re f")
-                                  << QStringLiteral("Root{StateRun(0:1) Path(1:2)}") << -1 << false;
-
-    // In effect at the end of the content: the state behind the opaque node holds the marker
-    QTest::newRow("in effect at the end") << QByteArray("0 0 5 5 re f /CsN cs 0 0 5 5 re f")
-                                          << QStringLiteral("Root{Path(0:2) Opaque(2:3)}") << 2 << true;
+                                  << QStringLiteral("Root{StateRun(0:1) Path(1:2)}") << -1;
 }
 
 void ContentTreeTest::colorLimit()
@@ -3898,7 +3893,6 @@ void ContentTreeTest::colorLimit()
     QFETCH(QByteArray, content);
     QFETCH(QString, tree);
     QFETCH(int, issueOperation);
-    QFETCH(bool, isEndMarked);
 
     constexpr size_t MAXIMUM_COLOR_COMPONENTS = 32;
 
@@ -3939,9 +3933,8 @@ void ContentTreeTest::colorLimit()
 
     if (issueOperation >= 0)
     {
-        QCOMPARE(issueKinds(result.issues), kinds({ PDFContentIssue::Kind::StateLimit }));
+        QCOMPARE(issueKinds(result.issues), kinds({ PDFContentIssue::Kind::OperatorFailed }));
         QCOMPARE(result.issues.front().operationIndex, size_t(issueOperation));
-        QCOMPARE(result.issues.front().text, QStringLiteral("A color has too many components."));
     }
     else
     {
@@ -3949,7 +3942,7 @@ void ContentTreeTest::colorLimit()
         QCOMPARE(nodeAt(result.container, { 1 })->getState()->getState().getFillColorOriginal().size(), MAXIMUM_COLOR_COMPONENTS);
     }
 
-    // No state of a node holds a longer color; the content is written back byte for byte
+    // No state of a node has another color than the one of the readable space; the content is written back byte for byte
     std::vector<PDFContentNodePointer> stack = { result.container->getRoot() };
     while (!stack.empty())
     {
@@ -3959,8 +3952,8 @@ void ContentTreeTest::colorLimit()
         {
             if (state)
             {
-                QVERIFY(state->getState().getFillColorOriginal().size() <= MAXIMUM_COLOR_COMPONENTS);
-                QVERIFY(state->getState().getStrokeColorOriginal().size() <= MAXIMUM_COLOR_COMPONENTS);
+                QVERIFY(state->getState().getFillColorOriginal().size() == 1 || (issueOperation < 0 && state->getState().getFillColorOriginal().size() == MAXIMUM_COLOR_COMPONENTS));
+                QCOMPARE(state->getState().getStrokeColorOriginal().size(), size_t(1));
             }
         }
         for (const PDFContentNodePointer& child : node->getChildren())
@@ -3969,18 +3962,6 @@ void ContentTreeTest::colorLimit()
         }
     }
     QCOMPARE(result.container->getOperations().getOriginalContent(), content);
-
-    // The marker: one component, which is not a number - equal to no color, itself included
-    if (isEndMarked)
-    {
-        const PDFContentResolvedStatePointer endState = result.container->getRoot()->getChildren().back()->getLeak().endState;
-        QVERIFY(endState);
-        const PDFColor& endColor = endState->getState().getFillColorOriginal();
-        QCOMPARE(endColor.size(), size_t(1));
-        QVERIFY(std::isnan(endColor[0]));
-        QVERIFY(PDFContentResolvedState::getDifference(*endState, *endState).contains(PDFContentStateProperty::FillColor));
-        QCOMPARE(endState->getState().getStrokeColorOriginal().size(), size_t(1));    // DeviceGray, untouched
-    }
 }
 
 void ContentTreeTest::unclosedNodes_data()

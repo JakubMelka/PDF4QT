@@ -516,13 +516,8 @@ PDFPatternPtr PDFPattern::createShadingPattern(const PDFDictionary* colorSpaceDi
         std::vector<PDFReal> backgroundColorValues = loader.readNumberArrayFromDictionary(shadingDictionary, "Background");
         if (!backgroundColorValues.empty())
         {
-            backgroundColor = colorSpace->getCheckedColor(PDFAbstractColorSpace::convertToColor(backgroundColorValues), cms, intent, reporter);
-        }
-
-        originalBackgroundColor.resize(backgroundColorValues.size());
-        for (size_t i = 0; i < backgroundColorValues.size(); ++i)
-        {
-            originalBackgroundColor[i] = backgroundColorValues[i];
+            originalBackgroundColor = PDFAbstractColorSpace::convertToColor(backgroundColorValues);
+            backgroundColor = colorSpace->getCheckedColor(originalBackgroundColor, cms, intent, reporter);
         }
     }
     QRectF boundingBox = loader.readRectangle(shadingDictionary->get("BBox"), QRectF());

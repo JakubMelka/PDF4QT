@@ -1422,7 +1422,7 @@ void TileRendererTest::colorantNone()
     pdf::PDFRasterScene scene = tree.createScene();
     pdf::PDFRasterPaint& paint = scene.items.front().fill;
     paint.colorSpace.reset(new pdf::PDFSeparationColorSpace("None", RasterTestTree::createSpace(RasterColorSpace::Model::Gray), nullptr));
-    paint.color = pdf::PDFColor(0.5f);
+    paint.color = pdf::PDFRasterColor(0.5f);
     const pdf::PDFRasterDrawList drawList(scene, tree.createSettings());
     QCOMPARE(drawList.getElementCount(), 0);
     QVERIFY(drawList.getErrors().empty());
@@ -2077,10 +2077,10 @@ void TileRendererTest::hostileScene()
         [](Scene&, Item& item) { item.state.fillAlpha = -5.0; },
         [nan](Scene&, Item& item) { item.fill.color[0] = float(nan); },
         [](Scene&, Item& item) { item.fill.color[0] = 1e30f; },
-        [](Scene&, Item& item) { item.fill.color = pdf::PDFColor(0.5f); },
+        [](Scene&, Item& item) { item.fill.color = pdf::PDFRasterColor(0.5f); },
         [](Scene&, Item& item) { item.fill.colorSpace.reset(); },
-        [](Scene&, Item& item) { const pdf::PDFDocument document; item.fill.colorSpace = pdf::PDFAbstractColorSpace::createColorSpace(nullptr, &document, nullptr, pdf::PDFObject::createName("Pattern")); item.fill.color = pdf::PDFColor(); },
-        [](Scene&, Item& item) { item.fill.colorSpace.reset(new pdf::PDFSeparationColorSpace("None", RasterTestTree::createSpace(RasterColorSpace::Model::Gray), nullptr)); item.fill.color = pdf::PDFColor(0.5f); },
+        [](Scene&, Item& item) { const pdf::PDFDocument document; item.fill.colorSpace = pdf::PDFAbstractColorSpace::createColorSpace(nullptr, &document, nullptr, pdf::PDFObject::createName("Pattern")); item.fill.color = pdf::PDFRasterColor(); },
+        [](Scene&, Item& item) { item.fill.colorSpace.reset(new pdf::PDFSeparationColorSpace("None", RasterTestTree::createSpace(RasterColorSpace::Model::Gray), nullptr)); item.fill.color = pdf::PDFRasterColor(0.5f); },
         [](Scene&, Item& item) { item.path.reset(); },
         [](Scene&, Item& item) { item.path = std::make_shared<pdf::PDFRasterGeometry>(); },
         [](Scene&, Item& item) { item.state.clip = 1000; },

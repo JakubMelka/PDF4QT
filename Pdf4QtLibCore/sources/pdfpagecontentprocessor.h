@@ -25,6 +25,7 @@
 
 #include "pdfrenderer.h"
 #include "pdfcolorspaces.h"
+#include "pdfflatarray.h"
 #include "pdfparser.h"
 #include "pdffont.h"
 #include "pdfutils.h"

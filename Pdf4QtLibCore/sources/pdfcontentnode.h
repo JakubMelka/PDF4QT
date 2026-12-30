@@ -363,7 +363,7 @@ struct PDFContentIssue
         UndefinedResource,      ///< An operation names a resource, which the dictionary does not define
         InvalidContainer,       ///< The key names nothing of the document, or the build cannot start (a form or a pattern without its page, no font cache or color management): there is no container
         IgnoredColorOperator,   ///< A color operator in the cell of an uncolored tiling pattern (/PaintType 2), ignored by the standard (ISO 32000-2, 8.7.3.3): one issue per container, at the first such operator; the operation is not flagged Failed (it stays in the tree, sets no color and is the source of none)
-        StateLimit,             ///< A value of the graphics state is longer than a state of a node keeps (a dash array of more than 128 elements, a color of more than 32 components; limits of the tree builder): the content, in which it is in effect, is one Opaque node; one issue per such span, at the operation, which sets it
+        StateLimit,             ///< A value of the graphics state is longer than a state of a node keeps (a dash array of more than 128 elements; a limit of the tree builder): the content, in which it is in effect, is one Opaque node; one issue per such span, at the operation, which sets it
         ContentSizeLimit,       ///< The decoded streams of the content are larger than the tree builder reads (512 MB together): the container is empty and read-only
         PastedForm              ///< CLF2 (RC3-8): the container of a form or a pattern cell, which is a new object of the editing session (a pasted copy): shown, read-only until the changes are applied; the text is the reason, which a refused command gives too
     };
