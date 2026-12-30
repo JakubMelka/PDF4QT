@@ -86,6 +86,7 @@ public:
         static constexpr int NOTHING = -1;
 
         QRect area;                     ///< Inside of the page
+        QPointF offset;                 ///< The mesh is moved by it (PDFRasterSource::Rows::offset)
         int rowLength = 0;              ///< Distance of two rows
         int* items = nullptr;           ///< The triangle or the patch, whose color the pixel has
         float* u = nullptr;             ///< Its parameters: of a patch, or the weights of the second and of the third vertex of a triangle
@@ -106,6 +107,9 @@ public:
 
     /// Is it over the limits, so that something is not painted, or is divided less?
     bool isSimplified() const { return m_isSimplified; }
+
+    /// Number of the triangles and of the blocks of 16 cells of the patches, which are drawn in the pixels of the page, for the limit of the work
+    qint64 getWork(const QRect& bounds) const;
 
     /// Draws the mesh to the pixels. All of them are initialized.
     void draw(const Pixels& pixels) const;
@@ -150,6 +154,7 @@ private:
         quint8 levelV = 0;
         std::array<quint8, SideCount> sideLevels = { }; ///< The outer curves have 2^level parts
         quint8 outerEdges = 0;      ///< Triangle: a bit for each edge, whose two sides differ (from the first vertex to the second one, ...)
+        int cellCount = 1;          ///< Patch: the cells on the page with the way to them
     };
 
     /// The number of an item that only touches a pixel, while a tile is drawn, and back
@@ -177,7 +182,7 @@ private:
     void limitPixels(qint64 maximumCount);
     void createBins();
 
-    /// Calls the function for the items that can touch the area, from the last one, until it returns false
+    /// Calls the function for the items that can touch the area of the page, from the last one, until it returns false
     template<typename Function>
     void visitItems(const QRect& area, Function function) const;
 
@@ -193,6 +198,7 @@ private:
     QRect m_binArea;
     std::vector<size_t> m_binOffsets;
     std::vector<int> m_binItems;
+    std::vector<qint64> m_binWork;
 };
 
 }   // namespace pdf

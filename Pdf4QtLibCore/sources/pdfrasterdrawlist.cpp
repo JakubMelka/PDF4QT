@@ -1275,7 +1275,7 @@ void PDFRasterDrawListBuilder::addObject(Node&& node, const Context& context, No
     }
     if (repeatedWork > 0 && repeatedWork > m_settings.maximumWork - m_list.m_work)
     {
-        reportError(RenderErrorType::Error, PDFTranslationContext::tr("The cells of a tiling pattern are repeated too many times, the pattern is not painted."));
+        reportError(RenderErrorType::Error, PDFTranslationContext::tr("A pattern or a shading is repeated too many times, it is not painted."));
         return;
     }
     m_list.m_work += repeatedWork + 1 + qint64(node.parts.size());
