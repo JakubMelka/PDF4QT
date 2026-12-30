@@ -28,6 +28,8 @@
 #include "pdfoperationcontrol.h"
 #include "rastertestpages.h"
 
+#include <QBuffer>
+#include <QImage>
 #include <QtTest>
 
 #include <algorithm>
@@ -111,6 +113,7 @@ private slots:
     void costOfLevels_data();
     void costOfLevels();
     void memoryOfRows();
+    void memoryOfEachStep();
 
     void invalidImages();
 
@@ -599,6 +602,8 @@ void DecodedImageTest::limitedDecode_data()
         QTest::addRow("%d bits, 2.5 to -0.5", bits) << bits << 2.5 << -0.5;
         QTest::addRow("%d bits, 0.2 to 3", bits) << bits << 0.2 << 3.0;
         QTest::addRow("%d bits, all above", bits) << bits << 1.5 << 3.0;
+        QTest::addRow("%d bits, 0 to 0.5", bits) << bits << 0.0 << 0.5;
+        QTest::addRow("%d bits, 0 to 0.9", bits) << bits << 0.0 << 0.9;
     }
 }
 
@@ -653,12 +658,18 @@ void DecodedImageTest::limitedDecode()
                 for (size_t i = 0; i < 3; ++i)
                 {
                     const double value = getDecoded(picture.getValue(x, y, i), i);
-                    QVERIFY2(std::abs(value - expected[i]) < 2e-5, qPrintable(QString("%1: [%2, %3], %4: %5, expected %6").arg(reduction).arg(x).arg(y).arg(i).arg(value).arg(expected[i])));
+                    if (!(std::abs(value - expected[i]) < 2e-5))
+                    {
+                        QFAIL(qPrintable(QString("%1: [%2, %3], %4: %5, expected %6").arg(reduction).arg(x).arg(y).arg(i).arg(value).arg(expected[i])));
+                    }
                     const double weight = maskedPicture.getValue(x, y, 3);
                     if (reduction > 1 && weight > 0.01)
                     {
                         const double maskedValue = getDecoded(maskedPicture.getValue(x, y, i) / weight, i);
-                        QVERIFY2(std::abs(maskedValue - maskedExpected[i] / maskedExpected[3]) < 2e-5 + 1e-5 / weight, qPrintable(QString("%1: [%2, %3], %4: %5, expected %6").arg(reduction).arg(x).arg(y).arg(i).arg(maskedValue).arg(maskedExpected[i] / maskedExpected[3])));
+                        if (!(std::abs(maskedValue - maskedExpected[i] / maskedExpected[3]) < 2e-5 + 1e-5 / weight))
+                        {
+                            QFAIL(qPrintable(QString("%1: [%2, %3], %4: %5, expected %6").arg(reduction).arg(x).arg(y).arg(i).arg(maskedValue).arg(maskedExpected[i] / maskedExpected[3])));
+                        }
                     }
                 }
             }
@@ -837,6 +848,9 @@ void DecodedImageTest::stencilMasks()
         }
     }
 
+    // It has no color space, also with a wrong one in the dictionary
+    QVERIFY(!decode(RasterTestImageData::createRandom(8, 1, 1, 1, "/DeviceGray", 9, "/ImageMask true"))->getColorSpace());
+
     // A stencil mask that paints everything stays a mask
     RasterTestImageData full = RasterTestImageData::createRandom(8, 1, 1, 1, QByteArray(), 9, "/ImageMask true /Decode [1 0]");
     std::fill(full.samples.begin(), full.samples.end(), 1u);
@@ -864,6 +878,8 @@ void DecodedImageTest::opaqueMasks()
     QCOMPARE(isMaskUsed(255, "/Decode [1 0]"), 1);
     QCOMPARE(isMaskUsed(0, "/Decode [1 0]"), 0);
     QCOMPARE(isMaskUsed(0, "/Decode [0.5 0]"), 1);
+    QCOMPARE(isMaskUsed(255, "/Decode [0 0.95]"), 1);
+    QCOMPARE(isMaskUsed(0, "/Decode [0.95 0]"), 1);
     QCOMPARE(isMaskUsed(255, "/Decode [0 2]"), 0);
 }
 
@@ -1261,6 +1277,17 @@ void DecodedImageTest::canceledLevels()
         QVERIFY(canceled->getColors(1.0, 1.0, &control));
         QVERIFY(canceled->getColors(32.0, 32.0));
     }
+
+    // The counting of the samples of 1 bit asks after 64 rows of the level too: 2000 rows have 250 of them
+    const RasterTestImageData bitonal = RasterTestImageData::createRandom(700, 2000, 1, 1, "/DeviceGray", 8);
+    const DecodedImageTestControl bitonalCounter(1000000);
+    QVERIFY(decode(bitonal)->getColors(32.0, 32.0, &bitonalCounter));
+    QCOMPARE(bitonalCounter.getCount(), 4);
+    for (const int question : { 1, 4 })
+    {
+        const DecodedImageTestControl control(question);
+        QVERIFY(!decode(bitonal)->getColors(32.0, 32.0, &control));
+    }
 }
 
 void DecodedImageTest::memorySize()
@@ -1288,6 +1315,9 @@ void DecodedImageTest::memorySize()
 
     const PDFDecodedImagePointer indexed = decode(RasterTestImageData::createRandom(10, 10, 4, 1, RasterTestPage::createIndexed("/DeviceRGB", { 1, 2, 3 }, 3), 3));
     QCOMPARE(indexed->getMemorySize(), qint64(5 * 10 + 16 * 3));
+
+    // The table of the limited /Decode has 16 bits for each sample of each component
+    QCOMPARE(decode(RasterTestImageData::createRandom(10, 10, 4, 3, "/DeviceRGB", 3, "/Decode [0 2 0 1 0 1]"))->getMemorySize(), qint64(15 * 10 + 16 * 3 * 2));
 
     // The data are those of PDFImage
     const PDFDecodedImagePointer plain = decode(RasterTestImageData::createRandom(10, 10, 8, 1, "/DeviceGray", 3));
@@ -1397,16 +1427,67 @@ void DecodedImageTest::memoryOfRows()
     }
 }
 
+void DecodedImageTest::memoryOfEachStep()
+{
+    // The columns and a row take at most what each of them told, from a memory of its own, and a row returns everything
+    RasterTestPage page;
+    const QByteArray mask = page.addImageObject(RasterTestImageData::createRandom(1507, 113, 1, 1, "/DeviceGray", 4));
+    const QByteArray indexed = RasterTestPage::createIndexed("/DeviceCMYK", { 1, 2, 3, 4, 5, 6, 7, 8 }, 4);
+    const std::vector<PDFDecodedImagePointer> images = { decode(page, RasterTestImageData::createRandom(303, 91, 16, 1, indexed, 3, "/SMask " + mask)),
+                                                         decode(page, RasterTestImageData::createRandom(303, 91, 8, 4, "/DeviceCMYK", 3, "/SMask " + mask)),
+                                                         decode(RasterTestImageData::createRandom(303, 91, 4, 4, "/DeviceCMYK", 3, "/Mask [1 4 1 9 1 9 1 9] /Decode [0 2 0 1 0 1 -1 1]")),
+                                                         decode(RasterTestImageData::createRandom(303, 91, 1, 1, RasterTestPage::createIndexed("/DeviceCMYK", { 1, 2, 3, 4, 5, 6, 7, 8 }, 4), 3)) };
+    for (const PDFDecodedImagePointer& image : images)
+    {
+        for (const double step : { 1.0, 1.9, 6.0, 10.0 })
+        {
+            constexpr int COUNT = 32;
+            constexpr int ROWS = 16;
+            const Mode mode = PDFImageAxis::getMode(step, false);
+            const PDFDecodedImagePlanePointer plane = image->getColors(step, step);
+            const PDFImageAxis x(0.0, step / plane->getScaleX(), plane->getWidth(), mode);
+            const PDFImageAxis y(0.0, step / plane->getScaleY(), plane->getHeight(), mode);
+            const qint64 sampleCount = x.getMaximumSampleCount(COUNT);
+            PDFGraphicsKernelMemory columnMemory;
+            PDFGraphicsKernelMemory rowMemory;
+            PDFGraphicsKernelMemory otherMemory;
+            columnMemory.allocate(PDFGraphicsKernelMemory::Mark(PDFImageAxis::getFilterMemorySize(COUNT) + plane->getColumnsMemorySize(sampleCount, COUNT)));
+            rowMemory.allocate(PDFGraphicsKernelMemory::Mark(plane->getRowMemorySize(sampleCount, COUNT)));
+            otherMemory.allocate(PDFGraphicsKernelMemory::Mark(PDFImageAxis::getFilterMemorySize(ROWS)) + 5 * COUNT * sizeof(float));
+            std::array<float*, 4> targets = { };
+            std::generate(targets.begin(), targets.end(), [&otherMemory]() { return otherMemory.takeFloats(COUNT); });
+            float* weights = otherMemory.takeFloats(COUNT);
+            PDFDecodedImagePlane::Columns columns = plane->createColumns(x, 0, COUNT, columnMemory);
+            const PDFImageFilter filterY = y.createFilter(0, ROWS, otherMemory);
+            for (int row = 0; row < 8; ++row)
+            {
+                plane->getRow(columns, filterY, row, targets.data(), plane->isWeighted() ? weights : nullptr, rowMemory);
+                QCOMPARE(rowMemory.getMark(), PDFGraphicsKernelMemory::Mark(0));
+                QVERIFY(std::all_of(targets.front(), targets.front() + COUNT, [](float value) { return value >= 0.0f && value <= 1.0f; }));
+            }
+        }
+    }
+}
+
 void DecodedImageTest::invalidImages()
 {
-    // The samples do not agree with the space, wrong /Decode and /Mask, a mask with more components or a mask of its own
+    // The samples do not agree with the space, wrong /Decode and /Mask, a mask with more components
     RasterTestPage page;
+    QVERIFY_THROWS_EXCEPTION(PDFException, decode(RasterTestImageData{ 4, 1, 8, "[/Indexed /DeviceRGB 3 <FF000000FF0055>]", { 0, 1, 2, 3 }, QByteArray() }));
     const QByteArray smallMask = page.addImageObject(RasterTestImageData::createRandom(2, 2, 8, 1, "/DeviceGray", 1, "/Decode [0 1 0 1]"));
     QVERIFY_THROWS_EXCEPTION(PDFException, decode(page, RasterTestImageData::createRandom(2, 2, 8, 1, "/DeviceGray", 1, "/SMask " + smallMask)));
     QVERIFY_THROWS_EXCEPTION(PDFException, decode(RasterTestImageData::createRandom(2, 2, 8, 3, "/DeviceRGB", 1, "/Decode [0 1]")));
     QVERIFY_THROWS_EXCEPTION(PDFException, decode(RasterTestImageData::createRandom(2, 2, 8, 3, "/DeviceRGB", 1, "/Mask [0 1]")));
     QVERIFY_THROWS_EXCEPTION(PDFException, decode(RasterTestImageData::createRandom(2, 2, 1, 1, QByteArray(), 1, "/ImageMask true /Decode [0]")));
     QVERIFY_THROWS_EXCEPTION(PDFException, PDFDecodedImage image{ PDFImage() });
+
+    QByteArray jpeg;
+    QBuffer buffer(&jpeg);
+    QImage picture(8, 8, QImage::Format_RGB888);
+    picture.fill(Qt::red);
+    QVERIFY(picture.save(&buffer, "JPG"));
+    const QByteArray colorMask = page.addStream("/Type /XObject /Subtype /Image /Width 8 /Height 8 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /DCTDecode", jpeg);
+    QVERIFY_THROWS_EXCEPTION(PDFException, decode(page, RasterTestImageData::createRandom(2, 2, 8, 1, "/DeviceGray", 1, "/SMask " + colorMask)));
 }
 
 QTEST_GUILESS_MAIN(DecodedImageTest)

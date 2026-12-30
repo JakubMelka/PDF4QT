@@ -740,10 +740,6 @@ std::shared_ptr<PDFDecodedImagePlane> PDFDecodedImage::createPlane(const PDFImag
 
 std::shared_ptr<PDFDecodedImagePlane> PDFDecodedImage::createMask(const PDFImageData& data, bool isStencil)
 {
-    if (!isStencil && data.getMaskingType() != PDFImageData::MaskingType::None)
-    {
-        throw PDFException(PDFTranslationContext::tr("Soft mask can't have masking."));
-    }
     if (!data.isValid())
     {
         throw PDFException(PDFTranslationContext::tr("Invalid size of soft mask."));
@@ -811,7 +807,7 @@ void PDFDecodedImage::createColors()
     m_sampleColorSpace = m_colorSpace;
     if (m_colorSpace->getColorSpace() == PDFAbstractColorSpace::ColorSpace::Indexed)
     {
-        // /Decode gives the index. The table has the colors of the samples in bytes, the fractions of the ranges of the base space.
+        // /Decode gives the index. The color space has all its colors, it is checked when it is loaded. The table has the colors of the samples in bytes, the fractions of the ranges of the base space.
         const PDFIndexedColorSpace* indexedSpace = static_cast<const PDFIndexedColorSpace*>(m_colorSpace.data());
         m_sampleColorSpace = indexedSpace->getBaseColorSpace();
         const size_t baseCount = m_sampleColorSpace->getColorComponentCount();
@@ -822,10 +818,7 @@ void PDFDecodedImage::createColors()
         {
             const double value = decode[0] + double(i) / double(valueCount - 1) * (decode[1] - decode[0]);
             const size_t index = size_t(std::clamp(qRound(PDFDecodedImageHelper::getFinite(value)), 0, std::max(indexedSpace->getMaxValue(), 0)));
-            if ((index + 1) * baseCount <= size_t(colors.size()))
-            {
-                std::copy_n(colors.cbegin() + qsizetype(index * baseCount), baseCount, plane->m_table.begin() + std::ptrdiff_t(i * baseCount));
-            }
+            std::copy_n(colors.cbegin() + qsizetype(index * baseCount), baseCount, plane->m_table.begin() + std::ptrdiff_t(i * baseCount));
         }
         plane->m_componentCount = int(baseCount);
         plane->m_factor = 1.0f / 255.0f;

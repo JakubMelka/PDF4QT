@@ -744,8 +744,12 @@ QByteArray RasterTestPage::addJpeg2000Image(int size, const std::vector<unsigned
 QByteArray RasterTestPage::addJpeg2000ImageObject(const RasterTestImageData& image, int componentCount, const RasterTestJpeg2000Options& options)
 {
     const QByteArray space = image.colorSpace.isEmpty() ? QByteArray() : " /ColorSpace " + image.colorSpace;
-    return addStream("/Type /XObject /Subtype /Image /Width " + QByteArray::number(image.width) + " /Height " + QByteArray::number(image.height) + " /Filter /JPXDecode" + space + " " + image.entries,
-                     RasterTestJpeg2000Helper::encode(image, componentCount, options));
+    QByteArray data = RasterTestJpeg2000Helper::encode(image, componentCount, options);
+    if (options.changeData)
+    {
+        options.changeData(data);
+    }
+    return addStream("/Type /XObject /Subtype /Image /Width " + QByteArray::number(image.width) + " /Height " + QByteArray::number(image.height) + " /Filter /JPXDecode" + space + " " + image.entries, data);
 }
 
 QByteArray RasterTestPage::addTilingPattern(const QByteArray& content, QRectF box, double xStep, double yStep, const QTransform& matrix, bool isColored)

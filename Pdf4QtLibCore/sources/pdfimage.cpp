@@ -893,8 +893,8 @@ public:
     /// Checks the size of the components of a JPEG 2000 image read by opj_read_header (their
     /// w and h, the decoding allocates w x h samples of each of them): every component within
     /// MAXIMUM_DECODED_PIXELS, the samples of all components together within MAXIMUM_DECODED_BYTES
-    /// (they become at most one byte each in PDFImageData). \returns the error, an empty string
-    /// when the size is within the limits
+    /// (the size in PDFImageData is checked again after the decoding). \returns the error, an empty
+    /// string when the size is within the limits
     static QString checkJPEG2000Size(const opj_image_t* image);
 
     /// Device color space of a JPEG 2000 image without a color space of its own, by the number of its
