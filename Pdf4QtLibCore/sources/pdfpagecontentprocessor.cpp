@@ -340,7 +340,7 @@ void PDFPageContentProcessor::initDictionaries(const PDFObject& resourcesObject)
 
 PDFColorSpacePointer PDFPageContentProcessor::getColorSpaceByName(const QByteArray& name)
 {
-    if (const std::optional<DeviceColorSpace> deviceColorSpace = getDeviceColorSpaceByName(name))
+    if (const std::optional<DeviceColorSpace> deviceColorSpace = findDeviceColorSpace(PDFObject::createName(name)))
     {
         return getDeviceColorSpace(*deviceColorSpace);
     }
@@ -351,6 +351,13 @@ PDFColorSpacePointer PDFPageContentProcessor::getColorSpaceByName(const QByteArr
     if (it != colorSpaces.end())
     {
         return it->second;
+    }
+
+    // The colors of an uncolored pattern are given in its underlying color space as in any other one (8.7.3.3). It is not stored, because
+    // the device color spaces are created again by the next processing.
+    if (const std::optional<DeviceColorSpace> deviceColorSpace = findUnderlyingDeviceColorSpace(PDFObject::createName(name)))
+    {
+        return PDFColorSpacePointer(new PDFPatternColorSpace(std::make_shared<PDFInvalidPattern>(), PDFColorSpacePointer(getDeviceColorSpace(*deviceColorSpace)), PDFColor()));
     }
 
     // Color spaces are immutable, so the same instance can be used repeatedly.
@@ -431,10 +438,58 @@ std::optional<PDFPageContentProcessor::DeviceColorSpace> PDFPageContentProcessor
     return std::nullopt;
 }
 
+PDFObject PDFPageContentProcessor::findColorSpaceObject(PDFObject object) const
+{
+    // The names in the resources can refer to each other, also in a cycle
+    for (int i = 0; i < COLOR_SPACE_MAX_LEVEL_OF_RECURSION; ++i)
+    {
+        if (object.isArray() && object.getArray()->getCount() > 0)
+        {
+            // An array with parameters is a color space of its own, those of a device color space are ignored
+            const PDFObject& family = m_document->getObject(object.getArray()->getItem(0));
+            if (!family.isName() || (object.getArray()->getCount() > 1 && !getDeviceColorSpaceByName(family.getString())))
+            {
+                return object;
+            }
+            object = PDFObject(family);
+        }
+        if (!object.isName())
+        {
+            return object;
+        }
+
+        const QByteArray name = object.getString();
+        if (name == COLOR_SPACE_NAME_PATTERN || getDeviceColorSpaceByName(name) || !m_colorSpaceDictionary || !m_colorSpaceDictionary->hasKey(name))
+        {
+            return object;
+        }
+        object = m_document->getObject(m_colorSpaceDictionary->get(name));
+    }
+    return PDFObject();
+}
+
+std::optional<PDFPageContentProcessor::DeviceColorSpace> PDFPageContentProcessor::findDeviceColorSpace(const PDFObject& object) const
+{
+    const PDFObject colorSpaceObject = findColorSpaceObject(object);
+    return colorSpaceObject.isName() ? getDeviceColorSpaceByName(colorSpaceObject.getString()) : std::nullopt;
+}
+
+std::optional<PDFPageContentProcessor::DeviceColorSpace> PDFPageContentProcessor::findUnderlyingDeviceColorSpace(const PDFObject& object) const
+{
+    const PDFObject colorSpaceObject = findColorSpaceObject(object);
+    if (!colorSpaceObject.isArray() || colorSpaceObject.getArray()->getCount() != 2)
+    {
+        return std::nullopt;
+    }
+    const PDFObject& family = m_document->getObject(colorSpaceObject.getArray()->getItem(0));
+    const bool isPattern = family.isName() && family.getString() == COLOR_SPACE_NAME_PATTERN;
+    return isPattern ? findDeviceColorSpace(m_document->getObject(colorSpaceObject.getArray()->getItem(1))) : std::nullopt;
+}
+
 std::pair<QColor, PDFColor> PDFPageContentProcessor::getInitialColor(const PDFAbstractColorSpace* colorSpace, const QByteArray& name)
 {
     const RenderingIntent renderingIntent = m_graphicState.getRenderingIntent();
-    if (const std::optional<DeviceColorSpace> deviceColorSpace = getDeviceColorSpaceByName(name))
+    if (const std::optional<DeviceColorSpace> deviceColorSpace = findDeviceColorSpace(PDFObject::createName(name)))
     {
         // ISO 32000-2, 8.6.4, 8.6.5.6: the initial color of a device color space (black) is passed unchanged to its default color space,
         // which can have another initial color

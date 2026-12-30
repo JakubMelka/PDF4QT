@@ -84,6 +84,12 @@ c62a92afc298 1.0f -> 1.1f: the packing of the pixels limits the values to 1
 abe3fe25c265 * -> /: the alignment of the memory leaves enough room, nothing is taken after it
 
 # pdfpagecontentprocessor.cpp
+d462febdf6c1 colorSpace -> !(colorSpace): the cache only saves the work
+4cd69c0c5984 colorSpace -> false: the cache only saves the work
+d337ddd95e74 0 -> 1: a limit of the depth, one name less
+4e61ee9c5a77 < -> <=: a limit of the depth, one name more
+69fab8922419 !family.isName() -> false: what is no name is found by the next condition
+fde9c4c33a1c !m_colorSpaceDictionary->hasKey(name) -> false: a missing name gives null, which is no color space too
 4bf483214a82 it != colorSpaces.end() -> false: the cache only saves the work
 526c6671138d return it->second -> (nothing): the cache only saves the work
 1f9f5844405e colorSpace -> true: createColorSpace returns a space or throws
@@ -978,3 +984,953 @@ ed88a9acb196 left -> right: only the speed: more parts are visited or more pixel
 90857543649a 1 -> 2: only more pixels are tested by the samples, with the same result
 c8b58a8e30cc bottom < tile.top() -> false: only the speed: more parts are visited or more pixels are tested than needed
 17f255d839e2 0 -> 1: one cell more or less at the limit
+
+# pdfrastersoftmask.cpp
+4d77549dff72 0 -> 1: only the speed of the table, a value found in it has the whole color compared
+32479037d3f6 ^ -> |: only the speed of the table, a value found in it has the whole color compared
+43530c54fac3 0x9E3779B1u -> 2654435760u: only the speed of the table, a value found in it has the whole color compared
+6f0f3b30286b 0x9E3779B1u -> 2654435762u: only the speed of the table, a value found in it has the whole color compared
+14868903fad0 32 -> 33: only the speed of the table, a value found in it has the whole color compared
+7c3f95efef02 * -> /: the entries of the table use the same places, the whole color is compared and the value is computed again; only the speed
+22c33314d91b 1.0f -> 1.1f: any number below 0 is no value of the function
+f36d5831bacb - -> (nothing): the value 1 is computed again each time, only the speed
+4c68ca112768 1.0f -> 0.9f: any number below 0 is no value of the function
+70d02430eb60 break -> (nothing): the last break of the switch
+b7344fb4eb8d < -> <=: one row more than the area, in the working memory after it; nobody reads it
+925abe9d374b < -> <=: the pixel after the row, the next row writes it again; nobody reads the one after the last row
+fb454100b3a9 memory.release(mark) -> (nothing): the caller releases the memory
+c9dab1394b7b + -> -: only a working row; the plane before it (the ones) is not read any more
+7b95e074a034 memory.release(mark) -> (nothing): the caller releases the memory
+82767f72e13e 2 -> 3: more memory than needed
+2b9a0825ec97 0 -> 1: all pixels of the row have the same color
+0f3958c14016 0.0 -> 1.0: the function writes it
+38a700465769 0.0 -> 1.0: the function writes it
+714775c83935 < -> <=: the working memory after the used part, a page of gray or RGB has a free place there; for CMYK only a check of memory sees it
+ec83feb730dc !nestedRenderer.isInside(plane.area, offset) -> true: the planes are cleared also when it is not needed, only the speed
+6b4b88f8f69c m_drawList->getGroup(0).isBackdropUsed -> true: the group reads the initial backdrop only when isBackdropUsed is set
+e5c7504be6e4 < -> <=: the plane of the first spot ink, a soft mask has no inks
+78d78430c733 m_backdrop[i] != 0.0f -> true: a plane of zeros is the same as none, only the speed
+655ff8f345ed 1.0f -> 1.1f: the alpha is over 1 at most by the rounding
+07dc9b4142d5 m_transferFunction -> true: getTransferred returns the value itself without a function
+78f342f66d47 < -> <=: the group 0 is that of the page, no recorded mask has it
+0cbf0ef8112d softMask.group < 0 -> false: a negative number is over the count of the groups as size_t
+c2cf3eba5f00 0 -> 1: the group 0 is that of the page, no recorded mask has it
+81ca16bc5252 isLuminosity -> true: the alpha of a group does not depend on its backdrop
+
+# pdfrastercolors.cpp
+5fb56667e329 return true -> (nothing): the next case reads a member behind the object; a check of the memory (ASan) finds it
+426bc1a31f1c !static_cast<const PDFSeparationColorSpace*>(space)->isAll() -> true: /All has been handled by its planes before, the condition is only a safeguard
+9835e094600d 16 -> 15: more or enough memory for the buffers, the planes are the same
+1ad006a8aa54 16 -> 15: more or enough memory for the buffers, the planes are the same
+b721bbce5aec 16 -> 15: more or enough memory for the buffers, the planes are the same
+ad6d6c66f205 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+6851d6b27958 0 -> 1: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+cbbff0235421 0x9E3779B1u -> 2654435760u: another hash finds less or more equal colors, only the time is another one
+1207c0f481ec 0x9E3779B1u -> 2654435762u: another hash finds less or more equal colors, only the time is another one
+04385aeb9ca6 32 -> 33: another hash finds less or more equal colors, only the time is another one
+b0f1f41e0c3c 0.0f -> 1.0f: every color gets its result, the place 0 is set apart
+fa36acfbe3a9 12 -> 11: the size of the table changes only the time
+cdab41006c8d 12 -> 13: the size of the table changes only the time
+f8f7b5a1efd5 1 -> 2: the size of the table changes only the time
+00acd8c8ca6d !m_isIdentity -> true: equal spaces copy the color, so the space stays
+d87a70e7dd4b 0.5f -> 0.55f: a color for the question, whether the spaces can be converted; any color is right
+00bd48e8d927 0.5f -> 0.55f: a color for the question, whether the spaces can be converted; any color is right
+feb75f872174 0.5f -> 0.55f: a color for the question, whether the spaces can be converted; any color is right
+26f9f2c4addb 0.5f -> 0.45f: a color for the question, whether the spaces can be converted; any color is right
+5fa9412bbd88 0.5f -> 0.45f: a color for the question, whether the spaces can be converted; any color is right
+d9059601186e 0.5f -> 0.45f: a color for the question, whether the spaces can be converted; any color is right
+e6c1c4ab4b63 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+2172c5818ecb 0 -> 1: an initial value that is always replaced before it is read
+d3ef364371c5 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+2cf9f4100b13 changes[x] != 0 -> true: the color is searched again; only the time is another one
+cd73148c51e9 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+e7e2135737a0 count, 0 -> 0, count: a change too much, the same color is found again; only the time is another one
+5543694807cb std::fill_n(changes, count, 0) -> (nothing): a change too much, the same color is found again; only the time is another one
+608806009942 0 -> 1: a change too much, the same color is found again; only the time is another one
+df4f59420a40 1 -> 2: a change too much, the same color is found again; only the time is another one
+da7254d34ebe < -> <=: a change too much, the same color is found again; only the time is another one
+81f8753f7164 1 -> 0: a change too much, the same color is found again; only the time is another one
+b6c5abb54779 ^ -> |: a change too much, the same color is found again; only the time is another one
+979ae16b86ad 1 -> 2: a change too much, the same color is found again; only the time is another one
+e19f4290e485 break -> (nothing): without components the next case adds no plane
+884bb5bcb818 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+c14a207e4fad < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+29272e2b6011 components != 0 -> true: without components nothing is painted in both cases
+fc2e0d10ac06 1.0f -> 0.9f: the slower way with the same result
+093377d7f3c7 first -> second: the slower way with the same result
+427d44290f39 == -> !=: the slower way with the same result
+b3789370482c 0.0f -> 1.0f: the slower way with the same result
+79b2c3ab82ce 1.0f -> 1.1f: the slower way with the same result
+9623f459a3a9 second -> first: the slower way with the same result
+fd1300fa88ca == -> !=: the slower way with the same result
+645cc503380f m_sources = m_targets -> (nothing): the slower way with the same result, or any negative number means zero
+eb331128d7cc return -> (nothing): the slower way with the same result, or any negative number means zero
+54fcf0842304 m_space->getColorSpace() == PDFAbstractColorSpace::ColorSpace::DeviceGray && targetCoun...: the slower way with the same result, or any negative number means zero
+b8271b1b1733 1 -> 2: the slower way with the same result, or any negative number means zero
+6b517bdc9efd 1 -> 2: the slower way with the same result, or any negative number means zero
+2635c0786ca0 1 -> 2: the slower way with the same result, or any negative number means zero
+2024e4d8dec1 return -> (nothing): the next lines only ask, whether the color management knows the space; the planes are chosen already
+faf2410370b4 0.5f -> 0.45f: a color for the question, whether the spaces can be converted; any color is right
+94de122707f7 input.fill(0.5f) -> (nothing): a color for the question, whether the spaces can be converted; any color is right
+580126a857af 0.5f -> 0.55f: a color for the question, whether the spaces can be converted; any color is right
+ab1e85ac82fc color[i] > minimum -> true: only for a number that is not a number, whose result is not defined
+1a5a5b60e449 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+07c04515b1bd < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+790828c233b5 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+e3145e927714 3 -> 2: only the reserved memory
+71a2988522a0 3 -> 4: only the reserved memory
+072761525ae4 rgb.reserve(3 * count) -> (nothing): only the reserved memory
+fe79258be16c * -> /: only the reserved memory
+2638b2a602a1 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+0470af9f9be5 m_steps.empty() && !m_sources.empty() && m_isUnitRange -> false: the slower way with the same result
+f8b95bd16b49 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+dc36aef27d86 return -> (nothing): the slower way with the same result
+e12db4227598 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+0a1c8b5e4ccd 0 -> 1: the color is searched again; only the time is another one
+6f96e68337c3 isSame -> false: the color is searched again; only the time is another one
+16c1dd07f4b6 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+6a1b1a644b7d count, m_sourceCount -> m_sourceCount, count: more or enough memory for the buffers, the planes are the same
+
+# pdfrasterdrawlist.cpp
+3c19643ab3ef it == m_objectConversions.end() -> true: the conversion is created again; only the time is another one
+fef84b13d41a paint.type == PDFRasterPaint::Type::Shading -> true: without a paint nothing is painted, hidden or not
+5dc054ac1eb5 paint.pattern >= 0 -> true: a negative number is a large one in the next condition
+7e196add2378 !m_root.isAlphaOnly -> true: no component is composited in a list of the alpha alone, the parts have the same alpha
+91fa24d60e37 size_t(getColorSize(context.space)), 0.0f -> 0.0f, size_t(getColorSize(context.space)): no component is composited in a list of the alpha alone, the color is not read
+c92760ac0883 result.color.assign(size_t(getColorSize(context.space)), 0.0f) -> (nothing): no component is composited in a list of the alpha alone, the color is not read
+f93ae2fac9b3 paintItem.state = item.state -> (nothing): the matrix and the rendering intent of a pattern are in the scene with it, the source reads only the number of the pattern
+fe85619dfc7a paintItem.matrix = item.matrix -> (nothing): the matrix and the rendering intent of a pattern are in the scene with it, the source reads only the number of the pattern
+ea33c118cd69 1 -> 2: any negative number means no source
+4bb4af267df9 && -> ||: the source asks for a backdrop that has no effect; only the time is another one
+318ddf39dafe !m_root.isAlphaOnly -> true: the source asks for a backdrop that has no effect; only the time is another one
+e085bec4552f isSourceBackdrop(item, isStroke, context) -> true: the source asks for a backdrop that has no effect; only the time is another one
+42361234f434 1 -> 2: any negative number means no source
+90f87dcb7dbb 1 -> 2: any negative number means no source
+2011fdd5644a isOverprintedGroup -> true: a knockout group of the glyphs, each with its knockout group, gives the same as one group; only the time is another one
+72bfd8173c90 1 -> 2: any negative number means no color
+75a47241fa08 paint.isPainted -> true: a paint that is not painted has no color
+
+# pdfrastersink.cpp
+779d6267a460 drawList.isValid() -> true: an invalid list has no inks, and nothing is drawn from it
+a4f0d2a480c2 m_conversion.isIdentity() -> false: more or enough memory for the buffers, the planes are the same
+d63ecc88d7e9 2 -> 3: more or enough memory for the buffers, the planes are the same
+4e32fe3e641a 0 -> 1: more or enough memory for the buffers, the planes are the same
+2e54872acebb tints[size_t(i)], tile.alpha -> tile.alpha, tints[size_t(i)]: the factors of a product
+326eac91f27b memory.release(mark) -> (nothing): the caller releases the memory, and the rest is large enough
+098a65992e28 tile.isEmpty -> false: all planes of an empty tile are zero, only the time is saved
+c3b694cb381f return -> (nothing): all planes of an empty tile are zero, only the time is saved
+4a8bc4731234 left -> right: every pixel of the tile gives the same tile
+615580f99312 top -> bottom: every pixel of the tile gives the same tile
+0b434f99f816 values.empty() -> true: rows of zeros are written, or are zero already
+46ff5e50bb15 values.empty() -> false: the data of an empty vector are nullptr
+b90c4473e7de m_tiles.empty() -> false: the size of a list without tiles contains no pixel
+be1bf8a09764 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+bc69caab98f7 it->component < 0 -> false: a negative number is a large one in the next condition
+bb69176b5da3 !m_image.isNull() -> true: an image without pixels has no tiles
+d42023d8b1c7 0 -> 1: pixels beside the picture, they are not copied
+91adcb720f29 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+73c3a86fe790 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+44193b41c6d9 0 -> 1: more or enough memory for the buffers, the planes are the same
+3874b7b3f36b 6 -> 7: more or enough memory for the buffers, the planes are the same
+635d6df75e4e 4 -> 5: more or enough memory for the buffers, the planes are the same
+af6f9923e0df 2 -> 3: more or enough memory for the buffers, the planes are the same
+c8f77c797941 * -> /: the planes are written after the colors were read
+8c92158310c0 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+92dc15cf1555 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+4c88e44d641e 1.0f -> 1.1f: the conversion limits its tints too
+de3110132035 < -> <=: a tile behind the last one is empty
+23f44546402b floor -> ceil: the tolerance of the rounding, less than a step of 16 bits for each ink
+ec955e827d16 settings.coverageLimit, 0.0 -> 0.0, settings.coverageLimit: a limit in the range is the same, one out of it is the nearest or never reached
+485c9ad47f7a 0.5 -> 0.55: the tolerance of the rounding, less than a step of 16 bits for each ink
+679732f6580f 0.5 -> 0.45: the tolerance of the rounding, less than a step of 16 bits for each ink
+0505226fe608 1 -> 0: more cells, which stay zero
+2ae613ad7098 - -> +: more cells, which stay zero
+dbf26ae856ab 1 -> 2: more cells, which stay zero
+7c5d724840d0 1 -> 2: more cells, which stay zero
+d8b4b171555e - -> +: more cells, which stay zero
+8783e440caec 1 -> 0: more cells, which stay zero
+323406ee9697 0 -> 1: an initial value that is always replaced before it is read
+6ac21add4772 - -> +: the values behind the row are not over 1, a check of the memory (ASan) finds it
+c2f9cc5daae7 ! -> (nothing): the exchange of the same value, or one turn more
+10af05b27446 < -> <=: the exchange of the same value, or one turn more
+2e77069ae60f tile.isEmpty -> false: all planes of an empty tile are zero, only the time is saved
+6dd910333607 return -> (nothing): all planes of an empty tile are zero, only the time is saved
+0af1bbe13e01 values, pageColumns -> pageColumns, values: the factors of a product
+0de43fc05e44 values, boxColumns -> boxColumns, values: the factors of a product
+4df730d4101a hasBlack -> true: an output without black has no plane 3, so the product with the black is 0
+e818d99d3b50 hasBlack -> true: an output without black has no plane 3, so the product with the black is 0
+4473ecfb3321 < -> <=: an output without black has no plane 3, so the product with the black is 0
+a0ca21153b0f < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+84acaed078cd < -> <=: a cell out of the box is 0
+240d74a081f6 < -> <=: a cell out of the box is 0
+
+# pdfrastersink.h
+d9294a072cd6 0 -> 1: an initial value that is always replaced before it is read
+3e1cba575e50 0 -> 1: an initial value that is always replaced before it is read
+2d50216bf533 0 -> 1: an initial value that is always replaced before it is read
+6d215e808d30 1 -> 2: the numbers of the planes only have to differ
+5e747ae568b8 1 -> 2: the numbers of the planes only have to differ
+58f2010551ed 0 -> 1: an initial value that is always replaced before it is read
+792bed6eafe0 0 -> 1: an initial value that is always replaced before it is read
+2ff570e2d00d 0 -> 1: an initial value that is always replaced before it is read
+0c664f58f15d 0 -> 1: an initial value that is always replaced before it is read
+e6d404e14f0a 0 -> 1: an initial value that is always replaced before it is read
+c9b922097e77 0 -> 1: an initial value that is always replaced before it is read
+877b697552cc 3.0 -> 2.7: a default, every caller sets its own value
+02f9407b5098 3.0 -> 3.3000000000000003: a default, every caller sets its own value
+bb24aa662ef5 0.95 -> 0.855: a default, every caller sets its own value
+dde222a93cfb 0.95 -> 1.045: a default, every caller sets its own value
+f59f651da622 1 -> 2: a default, every caller sets its own value
+69438c056d5b 1 -> 0: a default, every caller sets its own value
+47c14bce0365 0 -> 1: an initial value that is always replaced before it is read
+99b8f976bd38 0 -> 1: an initial value that is always replaced before it is read
+8d8bf93a3fc5 0 -> 1: an initial value that is always replaced before it is read
+97c1fc3f9f73 0.0 -> 1.0: an initial value that is always replaced before it is read
+fa5dd48177b6 10 -> 11: more or enough memory for the buffers, the planes are the same
+5e43ef2d906f 0.0f -> 1.0f: an initial value that is always replaced before it is read
+eca8ca0d7ae2 0.0f -> 1.0f: an initial value that is always replaced before it is read
+17af7132b8f5 0 -> 1: an initial value that is always replaced before it is read
+f58fb367c137 0 -> 1: an initial value that is always replaced before it is read
+
+# pdftilerenderer.cpp
+a2a72aa33c4f 0 -> 1: planes that are not read, the color of the paint is used
+e78d5ba60990 < -> <=: planes that are not read, the color of the paint is used
+9696b18b70c6 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+336f23045c53 layer.weight, initial + offset -> initial + offset, layer.weight: the factors of a product
+35091cc38d03 & -> |: a plane that is not painted is cleared, and zero is added to it
+564f8be63f4c buffers.painted & PDFRasterComponents::getMask(component) -> true: a plane that is not painted is cleared, and zero is added to it
+0f94136cb57c layer.weight, initial + offset -> initial + offset, layer.weight: the factors of a product
+e698e9e73ae2 continue -> (nothing): zero is painted over zero; only the time is another one
+b20663f45762 isKept -> true: a row that is not read; only the time is another one
+f6596534367a + -> -: another row of the buffers, which is free here
+23ac1f69e7fd & -> |: the slower way with the same result
+aca628b7a0f6 constants && (layers[layer].kept & Mask(7)) == 0 -> false: the slower way with the same result
+32c71e83057c 2 -> 3: another row of the buffers, which is free here
+1a43304dff44 + -> -: another row of the buffers, which is free here
+a488a108bcbf layers[layer].constants && !layers[layer].isKept(component) -> false: the slower way with the same result
+975e7bc8c71b 6.0 -> 6.6000000000000005: only the speed: the same is decided in a simpler way
+620ff114ab66 pendingCount -= isPixelFinished(offset) ? 0 : 1 -> (nothing): only the speed: a finished row or an item out of the tile is drawn again without an effect
+77395fe6f544 return -> (nothing): only the speed: the same is decided in a simpler way
+3bef05b6dd85 2 -> 3: only the speed: a finished row or an item out of the tile is drawn again without an effect
+898f74761a04 1 -> 0: both halves have the same size
+6fe5010b485b 0.5 -> 0.45: at most three of 64 samples of a pixel, whose corner is cut
+4764783b661e 0 -> 1: one more value is read or written, but not used
+b9bc116e2a91 && -> ||: only how often the operation control is asked
+f8de071b685a triangle[0], triangle[1] -> triangle[1], triangle[0]: the orientation of all triangles is changed, the balance is zero for the same edges
+98744421ea92 isPixelFinished(offset) -> true: only the speed: a finished row or an item out of the tile is drawn again without an effect
+bd6f63787eaa (edge.isPositive ? constant : -constant) < -edge.reach -> false: only the speed: more parts are visited or more pixels are tested than needed
+e74efa336f3f 0.25 -> 0.275: no curve needs so many divisions, the largest coordinate is limited
+55dae458f574 triangle[1], triangle[2] -> triangle[2], triangle[1]: the orientation of all triangles is changed, the balance is zero for the same edges
+75703d2bc89d 1 -> 0: an item drawn twice gives the same
+d81cba97bc8c continue -> (nothing): only the speed: the same is decided in a simpler way
+c7c3a5756638 > -> >=: an item drawn twice gives the same
+6dcfe9708691 0 -> 1: only the speed: the same is decided in a simpler way
+7690f53f9374 (outerEdges >> i) & 1 -> true: only more pixels are tested by the samples, with the same result
+06994d501bb7 x -> y: only more pixels are tested by the samples, with the same result
+0d10883e0882 column == 0 -> true: only more pixels are tested by the samples, with the same result
+5c51781959f5 0.5 -> 0.55: at most three of 64 samples of a pixel, whose corner is cut
+400ae6c56238 2.0 -> 2.2: a bound of the error larger or smaller by a tenth
+6d2aac37a481 1.0 -> 0.9: a bound of the error larger or smaller by a tenth
+8bb0d0369203 < -> <=: only how often the exact v is computed
+c37086785c91 0 -> 1: an estimate of the memory and of the time
+0866a9d4c508 false -> true: written before it is read in all cases
+49e46f5fee51 isPatchMesh -> true: one more value is read or written, but not used
+5fd5e72a2df2 0.0 -> 1.0: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+07b1c08c5f5c 1 -> 0: an estimate of the memory and of the time
+c950187f700c m_pendingRowCount == 0 -> false: only the speed: a finished row or an item out of the tile is drawn again without an effect
+54072746497b 0 -> 1: only the speed: a finished row or an item out of the tile is drawn again without an effect
+3395e9e2766e 0 -> 1: only how often the exact v is computed
+054ca7d17125 <= -> >: only the speed: a finished row or an item out of the tile is drawn again without an effect
+357a39ff01f2 lowerArea * m_orientation < 0.0 -> true: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+96894fa4bd46 std::abs(crossing - nearest) < SLACK -> true: only the speed: the same is decided in a simpler way
+ec57ef023b88 & -> |: only more pixels are tested by the samples, with the same result
+9c1d9ef704ca - -> +: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+50d3731aba90 markEdge(c.point, b.point) -> (nothing): the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+e84f921998ff y -> x: the step of v does not depend on that of u in the first order, and the beginning is near
+74fdcaa6289c binCount > 1 -> true: an item drawn twice gives the same
+acbf46dc4298 8.0 -> 8.8: a bound of the error larger or smaller by a tenth
+c0f863a0d360 6.0 -> 5.4: the same control points are in the other bounds of the error, which are as large
+5691a393ef9e 1.0 -> 0.9: a bound of the error larger or smaller by a tenth
+af54e6834976 - -> +: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+dc970c3e9fcc upperArea * m_orientation < 0.0 -> !(upperArea * m_orientation < 0.0): the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+bb49224f6644 += -> -=: the step of v does not depend on that of u in the first order, and the beginning is near
+68843daf3141 state != State::Refused -> true: only how often the operation control is asked
+c988f391df67 0.0 -> 1.0: a triangle without an area paints nothing
+56ba87cf0ce4 9.0 -> 9.9: the same control points are in the other bounds of the error, which are as large
+edfdc214b237 0 -> 1: an item drawn twice gives the same
+1a25177eaffe 0 -> 1: only how often the operation control is asked
+7fd295e2f823 x -> y: only more pixels are tested by the samples, with the same result
+eb005c17d3d1 >= -> >: a point exactly on an edge, a tie or equal numbers: both ways are right
+4873dea7b865 - -> +: the step of v does not depend on that of u in the first order, and the beginning is near
+96f5ffb2a60d last.y() == first.y() -> true: a point exactly on an edge, a tie or equal numbers: both ways are right
+487c44e471c0 isFilling -> true: an estimate of the memory and of the time
+b1ecd2781435 items.erase(std::unique(items.begin(), items.end()), items.end()) -> (nothing): an item drawn twice gives the same
+614c7fc9d2c2 64 -> 63: only how often the operation control is asked
+51093537e11f row == m_rowCount - 1 -> true: only more pixels are tested by the samples, with the same result
+795201f4cb3b !PDFOperationControl::isOperationCanceled(operationControl) -> true: only how often the operation control is asked
+05eb908b49a9 i, j -> j, i: the same control points are in the other bounds of the error, which are as large
+33c35a2b6b02 0 -> 1: an estimate of the memory and of the time
+fd0fd494cd8b markEdge(b.point, c.point) -> (nothing): the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+a7683d6e7726 exactU += (error.x() * derivativeV.y() - error.y() * derivativeV.x()) / determinant -> (nothing): the step of v does not depend on that of u in the first order, and the beginning is near
+69791be3ce2f i, j + 2 -> j + 2, i: the same control points are in the other bounds of the error, which are as large
+4e42de6e4384 4.0 -> 3.6: a bound of the error larger or smaller by a tenth
+cf352b4caa47 == -> !=: only how often the operation control is asked
+b94e16775030 m_orientation = diagonal.x() * otherDiagonal.y() - diagonal.y() * otherDiagonal.x() < 0... -> (nothing): only more pixels are tested by the samples, with the same result
+842f07e34912 rect.isEmpty() -> false: an empty mesh has no items
+c4068923a6a6 c.point, a.point -> a.point, c.point: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+bd2ad3abe5c4 upperArea * m_orientation < 0.0 -> true: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+a7d783906fac end = std::min(end, std::floor(edge.origin.x() - 0.5 + (constant + edge.reach) / slope)) -> (nothing): at most three of 64 samples of a pixel, whose corner is cut
+be19d72d337d x -> y: only how often the exact v is computed
+28cec8787e25 floor -> ceil: only the speed: the same is decided in a simpler way
+7e89f45d8c23 6.0 -> 6.6000000000000005: the same control points are in the other bounds of the error, which are as large
+13c0cf70c96b 0 -> 1: one more value is read or written, but not used
+e6255d11f531 m_pixels.renderer -> true: only how often the operation control is asked
+144ff0c50ce9 left -> right: only the speed: more parts are visited or more pixels are tested than needed
+15e9404329a3 ++m_callCount % CONTROL_PERIOD == 0 -> true: only how often the operation control is asked
+374ede6fd7d1 m_binOffsets.empty() -> true: an empty mesh has no items
+a7e8f5d7f76a bounds.isEmpty() -> false: only the speed: a finished row or an item out of the tile is drawn again without an effect
+3ab8b6689fc8 rect != m_bounds -> true: only the speed: the same is decided in a simpler way
+ec4aa28950c2 y -> x: the step of v does not depend on that of u in the first order, and the beginning is near
+8c45c5a15983 1 -> 2: the same control points are in the other bounds of the error, which are as large
+a1455c5a93e8 j, i -> i, j: the same control points are in the other bounds of the error, which are as large
+f10d5ab43520 m_isCanceled -> false: only how often the operation control is asked
+c1887ef8ecf1 2 -> 3: an empty mesh has no items
+e006f7777527 1.0 -> 1.1: only more pixels are tested by the samples, with the same result
+861d349092c4 <= -> <: a point exactly on an edge, a tie or equal numbers: both ways are right
+83acbaf2841e 0.0 -> 1.0: written before it is read in all cases
+f67d66f0ddbd + -> -: only the speed: the same is decided in a simpler way
+1b3793d58242 return 0 -> (nothing): only the speed: the same is decided in a simpler way
+ba60cd0bb850 row == m_rowCount - 1 -> false: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+03cc1f1c725f 0.5 -> 0.45: at most three of 64 samples of a pixel, whose corner is cut
+2722f2be9440 0.0 -> 1.0: written before it is read in all cases
+4dc1e20965c6 left, tile.left() -> tile.left(), left: only the speed: more parts are visited or more pixels are tested than needed
+d9ee19d2bfac outerBegin = std::max(outerBegin, std::ceil(crossing - reach - SLACK)) -> (nothing): only the speed: the same is decided in a simpler way
+b24176c6af24 > -> >=: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+1105d053627e <= -> <: a point exactly on an edge, a tie or equal numbers: both ways are right
+96a644623ab5 < -> <=: a point exactly on an edge, a tie or equal numbers: both ways are right
+d2a2b2498eeb 1 -> 2: only the speed: more parts are visited or more pixels are tested than needed
+c7c8a24f6922 += -> -=: the orientation of all triangles is changed, the balance is zero for the same edges
+e9c47c1881f6 <= -> <: a point exactly on an edge, a tie or equal numbers: both ways are right
+9955331558dc < -> >=: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+56b314d855da > -> >=: only more pixels are tested by the samples, with the same result
+1972e1390b76 1 -> 2: the last item is always at the end of one of both lists
+86205b8f3c79 > -> <=: the orientation of all triangles is changed, the balance is zero for the same edges
+c689c36e6bdf > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+8151b0751f68 16 -> 15: an estimate of the memory and of the time
+72ca5a12fca0 bottom -> top: only the speed: more parts are visited or more pixels are tested than needed
+c59b137de99f --m_pendingRowCount -> (nothing): only the speed: a finished row or an item out of the tile is drawn again without an effect
+a79852320bf4 upperArea * m_orientation < 0.0 -> false: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+3f73d8cb869b 3.0 -> 3.3000000000000003: only how often the exact v is computed
+12ae293125fc >= -> >: only the speed: more parts are visited or more pixels are tested than needed
+5f5fecfaa1bf 1.0 -> 1.1: a bound of the error larger or smaller by a tenth
+941162cc3bef break -> (nothing): only the speed: the same is decided in a simpler way
+7deeb1d9de8e x -> y: a point exactly on an edge, a tie or equal numbers: both ways are right
+1666cc04254c a.point, b.point -> b.point, a.point: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+10705d1a26d9 begin = std::max(begin, std::ceil(edge.origin.x() - 0.5 + (constant - edge.reach) / slo... -> (nothing): at most three of 64 samples of a pixel, whose corner is cut
+f848d5b256fa * -> /: the step of v does not depend on that of u in the first order, and the beginning is near
+ffa30c7a31f2 <= -> <: a bound of the error larger or smaller by a tenth
+76d3a8a9b516 right -> left: only the speed: more parts are visited or more pixels are tested than needed
+e78e227df280 return -> (nothing): only the speed: the same is decided in a simpler way
+52d92a43efd1 || -> &&: only the speed: more parts are visited or more pixels are tested than needed
+62aa1e0781a7 max -> min: the inner division is finer than that of the sides, the maximum only ensures it
+c46a88e532ff 1 -> 0: the same control points are in the other bounds of the error, which are as large
+bf05a7525519 0 -> 1: an empty mesh has no items
+055d1891fa8a * -> /: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+b67a0db55801 (last.y() == first.y() && last.x() < first.x()) -> false: a point exactly on an edge, a tie or equal numbers: both ways are right
+eeccb86764c5 0 -> 1: a part that only touches the pixel is drawn after those with a smaller v
+3e72e6f71c45 a, b -> b, a: an estimate of the memory and of the time
+ad8495d74f33 < -> <=: a point exactly on an edge, a tie or equal numbers: both ways are right
+06bc6bc0259a continue -> (nothing): only the speed: the same is decided in a simpler way
+4672557691cf > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+d326393d788f < -> <=: only the speed: the same is decided in a simpler way
+97c1fe3ab9cc y -> x: an estimate of the memory and of the time
+be7952e186b7 0 -> 1: an estimate of the memory and of the time
+48ddfac1f7a7 row == 0 -> false: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+d0492efa98b2 markEdge(d.point, c.point) -> (nothing): the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+360eff7f1abb < -> <=: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+c1d69d6abaf8 std::abs(center) > edge.reach -> false: a point exactly on an edge, a tie or equal numbers: both ways are right
+d9b60f06d594 < -> <=: only the speed: more parts are visited or more pixels are tested than needed
+32b13179a564 > -> >=: only the speed: more parts are visited or more pixels are tested than needed
+b3c3f60c6608 1 -> 2: the last item is always at the end of one of both lists
+0f71b06f7153 2 -> 1: the same control points are in the other bounds of the error, which are as large
+7eeea4a76bb3 + -> -: only more pixels are tested by the samples, with the same result
+3e6cdff13fec column == m_columnCount -> false: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+bd582672fac6 && -> ||: a part that only touches the pixel is drawn after those with a smaller v
+0ff910561a2e < -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+23c2162150b4 markEdge(a.point, b.point) -> (nothing): the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+6d1a00508077 < -> <=: only more pixels are tested by the samples, with the same result
+866521950e54 markEdge(c.point, a.point) -> (nothing): the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+7dd053d5e68d || -> &&: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+d2a799c83270 isMarked -> true: only more pixels are tested by the samples, with the same result
+91029c05752e 1 -> 2: only the speed: the same is decided in a simpler way
+75a580a2bbd4 < -> >=: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+3625fbb9ab21 x -> y: the step of v does not depend on that of u in the first order, and the beginning is near
+203e9e74a0ad origin = last -> (nothing): another point of the same line
+5dba43275109 0 -> 1: only the speed: the same is decided in a simpler way
+9c6a43ee20a0 0.5 -> 0.55: the step of v does not depend on that of u in the first order, and the beginning is near
+649416b9e64e top->y(), around.top() -> around.top(), top->y(): only the speed: the same is decided in a simpler way
+25a1bab1dd17 < -> <=: a point exactly on an edge, a tie or equal numbers: both ways are right
+aba40daf9ac7 column == 0 -> false: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+77ffb31c2297 0.5 -> 0.45: the step of v does not depend on that of u in the first order, and the beginning is near
+3245cce7fc5d * -> /: only more pixels are tested by the samples, with the same result
+d744984cf7ac 1.0 -> 0.9: only more pixels are tested by the samples, with the same result
+d51dc027df95 a, c -> c, a: the interior side of an edge does not matter for the marks, nor the order of its ends
+753873509496 b.point, d.point -> d.point, b.point: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+8a0c463ece74 std::abs(exactV - v) <= m_sameV -> true: a point exactly on an edge, a tie or equal numbers: both ways are right
+ff67ea2e00d6 < -> <=: only how often the exact v is computed
+a386c6da4e37 lastColumn - firstColumn < MAXIMUM_SMALL_WIDTH -> false: only the speed: more parts are visited or more pixels are tested than needed
+ded34c755eda x -> y: a point exactly on an edge, a tie or equal numbers: both ways are right
+ee0b3f0d8fd7 y -> x: only how often the exact v is computed
+a40016cd5bde - -> +: only the speed: the same is decided in a simpler way
+355635b123d2 < -> <=: a point exactly on an edge, a tie or equal numbers: both ways are right
+703e5fea51cc 0.5 -> 0.55: more pixels are tested by the samples, with the same result
+53002fdd5b8b 0 -> 1: only the speed: the same is decided in a simpler way
+1091dcaa58ef 1 -> 0: only the speed: the same is decided in a simpler way
+8273ff6ac736 height -> width: an estimate of the memory and of the time
+de5ddfc65710 > -> >=: a triangle without an area paints nothing
+dbc7264c8a53 b.point, c.point -> c.point, b.point: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+0f62c177c828 2 -> 1: the same control points are in the other bounds of the error, which are as large
+e066e653d5a9 floor -> ceil: at most three of 64 samples of a pixel, whose corner is cut
+71ff83e5d201 x -> y: the step of v does not depend on that of u in the first order, and the beginning is near
+2665884431c7 1 -> 2: an estimate of the memory and of the time
+d2b123cdd869 m_pixels.items[offset] >= 0 -> true: only the speed: a finished row or an item out of the tile is drawn again without an effect
+689b3a4fa0c4 lowerArea * m_orientation < 0.0 -> !(lowerArea * m_orientation < 0.0): the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+3ed18fb80302 - -> +: only more pixels are tested by the samples, with the same result
+25fa9c4db534 return -> (nothing): only the speed: the same is decided in a simpler way
+40201dc77eea 8 -> 9: only the speed: more parts are visited or more pixels are tested than needed
+e1509f2f9357 first.point, last.point -> last.point, first.point: the interior side of an edge does not matter for the marks, nor the order of its ends
+e740df49310b left > tile.right() + 1 -> false: only the speed: more parts are visited or more pixels are tested than needed
+c18fb70b852f width -> height: an estimate of the memory and of the time
+9464ffbdf31d 1 -> 2: only the speed: the same is decided in a simpler way
+41baab9a76d9 1 -> 2: the same control points are in the other bounds of the error, which are as large
+e556152ba71a y <= bounds.bottom() -> false: only the speed: a finished row or an item out of the tile is drawn again without an effect
+f5935ca84adf > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+0e797af01fae || -> &&: only the speed: more parts are visited or more pixels are tested than needed
+2a63ec6d63a5 return -> (nothing): only the speed: the same is decided in a simpler way
+29be405d000d < -> <=: a point exactly on an edge, a tie or equal numbers: both ways are right
+c85b8f6b6de4 1 -> 2: only the speed: more parts are visited or more pixels are tested than needed
+01d4eb28b1b2 1 -> 0: an estimate of the memory and of the time
+0217905484e8 0x9E3779B97F4A7C15 -> 11400714819323198484: only the size of the table and the number of its collisions
+48e3bd6ad426 1 -> 0: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+62bcb6638b70 rest > 0 -> true: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+8e45cf3ee0ac != -> ==: the orientation of all triangles is changed, the balance is zero for the same edges
+e52184dd91b2 + -> -: an estimate of the memory and of the time
+df656a196618 column == m_columnCount - 1 -> true: only more pixels are tested by the samples, with the same result
+0e9cb354a118 0.5 -> 0.55: only the speed: more parts are visited or more pixels are tested than needed
+36e52b635cc3 0.0 -> 1.0: written before it is read in all cases
+b8f971336a66 lowerArea * m_orientation < 0.0 -> false: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+abbe1f5615b0 0 -> 1: only how often the operation control is asked
+95710a92fb43 markEdge(b.point, d.point) -> (nothing): the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+531330b15a06 column == 0 -> false: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+e5c520caad8a outerEnd = std::min(outerEnd, std::floor(crossing + reach + SLACK)) -> (nothing): only the speed: the same is decided in a simpler way
+8ea8dbffbabe 4 -> 5: one more value is read or written, but not used
+2c8c0c1934aa 1 -> 0: only more pixels are tested by the samples, with the same result
+37424c732afa >= -> >: only the speed: more parts are visited or more pixels are tested than needed
+719609acdf6d 1 -> 2: only more pixels are tested by the samples, with the same result
+6c5ea40125e3 0.0 -> 1.0: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+78ec0c767473 * -> /: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+cf620efebad8 0 -> 1: written before it is read in all cases
+9cd339bd1d19 1 -> 0: only the speed: the same is decided in a simpler way
+f72645da0892 1 -> 0: only the speed: more parts are visited or more pixels are tested than needed
+71929361f590 slope > 0.0 -> true: only more pixels are tested by the samples, with the same result
+2e1d686e5482 0 -> 1: written before it is read in all cases
+a874164ee5e0 > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+5ca8655cb44c 0 -> 1: written before it is read in all cases
+43945c81cb53 1 -> 0: both halves have the same size
+f8735c6fca19 return -> (nothing): only the speed: the same is decided in a simpler way
+d9d9699f6ce8 1 -> 2: only the speed: more parts are visited or more pixels are tested than needed
+44809e16db59 1.0 -> 1.1: written before it is read in all cases
+2bffcd53f6ce 1.0 -> 1.1: a bound of the error larger or smaller by a tenth
+0cc044945124 12 -> 11: an estimate of the memory and of the time
+0fa84e2ce1da > -> >=: an estimate of the memory and of the time
+4ddb6fc68fa9 0 -> 1: only how often the operation control is asked
+960c6ed5abeb i, j + 1 -> j + 1, i: the same control points are in the other bounds of the error, which are as large
+812c39fae556 4.0 -> 4.4: a bound of the error larger or smaller by a tenth
+1ef152289e5d 1.0 -> 0.9: written before it is read in all cases
+fca2c5ab1b8c < -> <=: only how often the exact v is computed
+f088d18f5d6f 0.0 -> 1.0: written before it is read in all cases
+e7fc9045f24d 0.0 -> 1.0: written before it is read in all cases
+e0e16b753694 - -> +: only more pixels are tested by the samples, with the same result
+7339bdac5b00 1.0e-6 -> 2e-06: only how often the exact v is computed
+82dfd961a70c 4 -> 3: an estimate of the memory and of the time
+7abf158880ea true -> false: only the speed: the same is decided in a simpler way
+f60b23aba8c7 > -> >=: the orientation of all triangles is changed, the balance is zero for the same edges
+7a23df97695a y -> x: an estimate of the memory and of the time
+6e6d486ffae5 || -> &&: only the speed: more parts are visited or more pixels are tested than needed
+604e2b479c17 16 -> 17: an estimate of the memory and of the time
+62ad2916a52c > -> >=: only the speed: more parts are visited or more pixels are tested than needed
+63fb755225d6 0 -> 1: written before it is read in all cases
+01a01e82e8f7 slope == 0.0 -> false: only the speed: the same is decided in a simpler way
+e1ce3e101065 12 -> 13: only more pixels are tested by the samples, with the same result
+aecfda3d4062 isMarked && outerBegin <= outerEnd -> true: only the speed: more parts are visited or more pixels are tested than needed
+8dc4569bd286 < -> <=: one more value is read or written, but not used
+2747f71df5f6 continue -> (nothing): only the speed: the same is decided in a simpler way
+e6bfef2090e2 0 -> 1: written before it is read in all cases
+2cd7889651ec row == 0 -> false: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+a0d934583ace < -> <=: only the speed: more parts are visited or more pixels are tested than needed
+614bfae18194 2 -> 1: one more value is read or written, but not used
+aa6089ebc229 0 -> 1: an estimate of the memory and of the time
+a2228f054277 0.5 -> 0.55: an estimate of the memory and of the time
+e8345a06e68e <= -> <: only the size of the drawn blocks
+c9f8e217382a + -> -: only the speed: the same is decided in a simpler way
+2e2a2552dd38 0 -> 1: one cell more or less at the limit
+4b75f99c1c2f gradient.minimum = std::min({ value0, value1, value2 }) -> (nothing): the minimum matters only for a triangle thinner than the rounding
+d51e5f8b6ca6 isMarked -> true: only more pixels are tested by the samples, with the same result
+faa568bea8da 0 -> 1: an estimate of the memory and of the time
+44f0c600eecd ceil -> floor: at most three of 64 samples of a pixel, whose corner is cut
+f6ac15e27708 item == touchingItem -> true: a part that only touches the pixel is drawn after those with a smaller v
+cbc8a25c8550 1 -> 0: the same control points are in the other bounds of the error, which are as large
+82e9f3660f16 continue -> (nothing): only the speed: the same is decided in a simpler way
+d1f8d2f5db53 top, tile.top() -> tile.top(), top: only the speed: more parts are visited or more pixels are tested than needed
+d1a400eed222 max -> min: the inner division is finer than that of the sides, the maximum only ensures it
+4a44748a1c37 m_bounds.isEmpty() -> false: an empty mesh has no items
+2248ac409a9b width, 0.0f -> 0.0f, width: written before it is read in all cases
+dac583183e17 return -> (nothing): only the speed: the same is decided in a simpler way
+3b7d1c097346 0 -> 1: only how often the exact v is computed
+92cf6d9c1bd0 continue -> (nothing): only the speed: the same is decided in a simpler way
+2e0c6532df80 <= -> <: only the size of the drawn blocks
+fa77eab6c8d3 d.point, c.point -> c.point, d.point: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+7429dd39104b !painter.isCanceled() -> true: only how often the operation control is asked
+d1974f24703e < -> <=: one more value is read or written, but not used
+60621d7686c9 0.0 -> 1.0: written before it is read in all cases
+af96bb2e7a4e 0.0 -> 1.0: written before it is read in all cases
+d40376824ef5 0.0 -> 1.0: written before it is read in all cases
+6d79a4eccd67 < -> <=: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+52d5213c3e71 < -> <=: a point exactly on an edge, a tie or equal numbers: both ways are right
+b56fd93041a3 count < maximumCount -> true: one part more or less at the limit
+c275eebf6b69 3.0 -> 3.3000000000000003: an estimate of the memory and of the time
+b8fc35c650d5 min -> max: an estimate of the memory and of the time
+b910fb7009eb 0.0 -> 1.0: written before it is read in all cases
+e397eb2f5d33 < -> <=: a part that only touches the pixel is drawn after those with a smaller v
+3f07479d0fd2 < -> <=: one more value is read or written, but not used
+bbbc89f5e883 0.0 -> 1.0: written before it is read in all cases
+dea16c17e6f1 6.0 -> 6.6000000000000005: the same control points are in the other bounds of the error, which are as large
+f6f389ac3187 m_pixels.marks[rowOffset + x] == m_mark -> true: only more pixels are tested by the samples, with the same result
+b6c82ee1c6d5 left->x(), around.left() -> around.left(), left->x(): only the speed: the same is decided in a simpler way
+4848501a198a 2 -> 3: the bounds have a pixel around, so one more or less is only the speed
+db6617aa16ab b, c -> c, b: an estimate of the memory and of the time
+d706d325f736 0 -> 1: at the last step all levels are zero already
+ee8911a28943 - -> +: at most three of 64 samples of a pixel, whose corner is cut
+a5517204684a result > minimum -> true: a point exactly on an edge, a tie or equal numbers: both ways are right
+12671cfec9b9 x -> y: an estimate of the memory and of the time
+2c167538e313 ceil -> floor: only the speed: the same is decided in a simpler way
+2157c8151cea && -> ||: only how often the operation control is asked
+c5b78fee6466 > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+8ae37f23838a 1 -> 2: one part more or less at the limit
+3b96e2da73c8 + -> -: only more pixels are tested by the samples, with the same result
+0b192cce4c63 < -> <=: one part more or less at the limit
+0a6d1ae33fe8 6.0 -> 5.4: the same control points are in the other bounds of the error, which are as large
+5bfb00d0663d c.point, b.point -> b.point, c.point: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
+0c405ad6fc31 left > tile.right() + 1 || right < tile.left() || top > tile.bottom() + 1 || bottom < t... -> false: only the speed: more parts are visited or more pixels are tested than needed
+898a8390d990 3.0 -> 3.3000000000000003: an estimate of the memory and of the time
+c62f4c80f24e item == Pixels::NOTHING || (item == touchingItem && isAbove(offset, u, v)) -> true: a part that only touches the pixel is drawn after those with a smaller v
+dfe0debcc43a 0.0 -> 1.0: only more pixels are tested by the samples, with the same result
+bdf001fa73e1 top -> bottom: only the speed: more parts are visited or more pixels are tested than needed
+010e72179b15 2 -> 3: the bounds have a pixel around, so one more or less is only the speed
+8b6b48e64663 height -> width: a larger limit of the cells of a mesh, which is not a square
+f86def739a47 > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+cb6bff936190 > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+f84b5ed0e621 outerBegin <= outerEnd -> true: only the speed: more parts are visited or more pixels are tested than needed
+c8f6ff94cfdc < -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+48fccc7cb483 ++count -> (nothing): one part more or less at the limit
+1e8f4c38ed9a return -> (nothing): only the speed: the same is decided in a simpler way
+bf4e1462bc26 isAbove(offset, u, v) -> true: a part that only touches the pixel is drawn after those with a smaller v
+08dd15b2e726 0.0 -> 1.0: the orientation of all triangles is changed, the balance is zero for the same edges
+cc51f41445d1 + -> -: only more pixels are tested by the samples, with the same result
+4a07ab5964f4 first, last -> last, first: only more pixels are tested by the samples, with the same result
+d8ed49bafee9 x -> y: an estimate of the memory and of the time
+4d1d753c51e0 i % 4 != 3 -> false: only how often the exact v is computed
+57bfc49d6c0c 15 -> 14: only more pixels are tested by the samples, with the same result
+54609b8c78a4 > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+7eb9b10ded66 < -> <=: one more value is read or written, but not used
+41fe8498a9e4 width -> height: a larger limit of the cells of a mesh, which is not a square
+5297ad491d50 true -> false: only more pixels are tested by the samples, with the same result
+79b8bfb5155a 2 -> 1: an estimate of the memory and of the time
+a4c1ad498629 6.0 -> 5.4: only the speed: the same is decided in a simpler way
+3f11dc28b9f0 first, last -> last, first: only more pixels are tested by the samples, with the same result
+c6100b99268d - -> +: an estimate of the memory and of the time
+17feafe14dd1 8.0 -> 7.2: a bound of the error larger or smaller by a tenth
+4f91ed96c387 column == m_columnCount - 1 -> false: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+9c3b357ac81a 1.0e-7 -> 5e-08: a finer or coarser comparison of rounded numbers by a small factor
+0591bc567ae6 area == 0.0 -> false: a triangle without an area paints nothing
+45ccfeac6c3f -= -> +=: only the speed: a finished row or an item out of the tile is drawn again without an effect
+d1c2944252e1 2 -> 3: an estimate of the memory and of the time
+248b99f4af4c j + 2, i -> i, j + 2: the same control points are in the other bounds of the error, which are as large
+4c3694dfa460 reduce(item.levelV) -> (nothing): another order of the division
+14e30517e031 1 -> 2: one more value is read or written, but not used
+0aaac8656b8f > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+fd29c2e1f26c m_pixels.items[offset] < 0 -> true: a part that only touches the pixel is drawn after those with a smaller v
+cdc9cd0b679b 3 -> 2: one more value is read or written, but not used
+8219dd592d46 1 -> 0: only the speed: a finished row or an item out of the tile is drawn again without an effect
+8bffec174aec > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
+5cb32a70416b 1.0 -> 0.9: only the speed: the same is decided in a simpler way
+0cdfbbba09bc 15 -> 16: only more pixels are tested by the samples, with the same result
+b784ece4621c 2.0 -> 1.8: a bound of the error larger or smaller by a tenth
+5546e422065e 1 -> 0: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
+0a5f12536d76 0.5 -> 0.45: at most three of 64 samples of a pixel, whose corner is cut
+348cf5c459a2 1 -> 0: the same control points are in the other bounds of the error, which are as large
+8a9ebf01ba4c > -> >=: only how often the exact v is computed
+fb7a01dc147b 1 -> 0: the same control points are in the other bounds of the error, which are as large
+4205d146772f 0 -> 1: an estimate of the memory and of the time
+9ea7d3c1a2fd 0.0f -> 1.0f: written before it is read in all cases
+786743b68d1c y -> x: only more pixels are tested by the samples, with the same result
+8207921fa943 isCanceled() -> false: only how often the operation control is asked
+5766e392145d state != State::Refused && !PDFOperationControl::isOperationCanceled(operationControl) -> true: only how often the operation control is asked
+9f21740cd478 return v > otherV -> (nothing): a point exactly on an edge, a tie or equal numbers: both ways are right
+6cf63e9c5209 9.0 -> 8.1: the same control points are in the other bounds of the error, which are as large
+35fd8e52386f < -> >=: only the speed: more parts are visited or more pixels are tested than needed
+8839e8c047c7 return -> (nothing): only the speed: the same is decided in a simpler way
+62cb3efa097b 0.5 -> 0.55: a tolerance or a sample moved by a tenth
+b6f1c2af6727 0.5 -> 0.55: a tolerance or a sample moved by a tenth
+db6c64ca1aac 0.5 -> 0.45: a tolerance or a sample moved by a tenth
+c54b114d6465 0 -> 1: only how often the exact v is computed
+54722d722772 0.5 -> 0.45: a tolerance or a sample moved by a tenth
+69b554b17de8 3 -> 2: only the size of the drawn blocks
+# pdfrastershadingmesh.h
+6fe50b5996a5 1 -> 2: a limit two times larger or smaller, or a tenth
+6152f76b591b 16 -> 17: a limit two times larger or smaller, or a tenth
+b73e9cb59eb7 0 -> 1: written before it is read in all cases
+d8ed19f4226b 0 -> 1: written before it is read in all cases
+b9051b690486 21 -> 22: a limit two times larger or smaller, or a tenth
+0878271a6fa0 20 -> 21: a limit two times larger or smaller, or a tenth
+f6f57642df8b 20 -> 19: a limit two times larger or smaller, or a tenth
+f5c71a86bbae 24 -> 23: a limit two times larger or smaller, or a tenth
+688a099717d9 1.0e12 -> 500000000000.0: a limit two times larger or smaller, or a tenth
+4d2861349015 1.0 -> 1.1: a reserve larger or smaller by a tenth
+929edeebf259 1 -> 0: written before it is read in all cases
+41a5134c35e2 0 -> 1: written before it is read in all cases
+ad2762505505 21 -> 20: a limit two times larger or smaller, or a tenth
+6ec826d8dc53 2 -> 3: only the speed: the same is decided in a simpler way
+13944dcf9f1b 1 -> 2: a limit two times larger or smaller, or a tenth
+f61986f26995 1.0e12 -> 2000000000000.0: a limit two times larger or smaller, or a tenth
+7c8bfa5e4d5e 0 -> 1: written before it is read in all cases
+d72984b151ed 0 -> 1: written before it is read in all cases
+0dc8d9df42be 1 -> 2: a limit two times larger or smaller, or a tenth
+ecc8eaeba637 24 -> 25: a limit two times larger or smaller, or a tenth
+305c4e88c6fd 16 -> 15: a limit two times larger or smaller, or a tenth
+b254326812b2 0 -> 1: written before it is read in all cases
+e1b30422e124 false -> true: written before it is read in all cases
+ea899192fbeb 1.0 -> 0.9: a reserve larger or smaller by a tenth
+8a9fe2f7da65 32 -> 31: a limit two times larger or smaller, or a tenth
+d5a05b04b2d0 1024 -> 1025: a limit two times larger or smaller, or a tenth
+3c413f23c20e 32.0 -> 28.8: a tolerance or a sample moved by a tenth
+e824e3c02eb2 30 -> 29: no curve needs so many divisions, the largest coordinate is limited
+e5daac2b219e 3.0 -> 2.7: a tolerance or a sample moved by a tenth
+467c52fc81a0 1024 -> 1023: a limit two times larger or smaller, or a tenth
+598c7bab526b 512 -> 511: a limit two times larger or smaller, or a tenth
+f89aa1f4b99d 1.0 -> 0.9: a tolerance or a sample moved by a tenth
+20136187b5b2 32 -> 33: a limit two times larger or smaller, or a tenth
+cecc725ceab6 32.0 -> 35.2: a tolerance or a sample moved by a tenth
+0679aa2015d5 1024 -> 1023: only how often the operation control is asked
+3f3013731a53 256 -> 257: a limit two times larger or smaller, or a tenth
+f54bc9a7216b 16 -> 15: a limit two times larger or smaller, or a tenth
+8e4536bee2c4 1.0 -> 1.1: a tolerance or a sample moved by a tenth
+61458e631438 128 -> 127: a limit two times larger or smaller, or a tenth
+9b8fc76ba9c5 1024 -> 1025: only how often the operation control is asked
+8c92dcfc58dd 512 -> 513: a limit two times larger or smaller, or a tenth
+97e6953f0b3f 256 -> 255: a limit two times larger or smaller, or a tenth
+f45e24302f36 32.0 -> 35.2: a tolerance or a sample moved by a tenth
+217b5d73ce66 16 -> 17: a limit two times larger or smaller, or a tenth
+c27cb5e11b26 3.0 -> 3.3000000000000003: a tolerance or a sample moved by a tenth
+04aa090254cb 128 -> 129: a limit two times larger or smaller, or a tenth
+9843c9908c13 30 -> 31: no curve needs so many divisions, the largest coordinate is limited
+6c17f10740d3 32.0 -> 28.8: a tolerance or a sample moved by a tenth
+
+# pdfrastershading.cpp
+66c53d88bcf5 + -> -: the sum is not finite with any signs, when one of the numbers is not finite
+1e79809ac63f + -> -: the sum is not finite with any signs, when one of the numbers is not finite
+9349fbb51071 + -> -: the sum is not finite with any signs, when one of the numbers is not finite
+5aaac82d0c4e + -> -: the sum is not finite with any signs, when one of the numbers is not finite
+a6bc931951e6 + -> -: the sum is not finite with any signs, when one of the numbers is not finite
+9fe1825e929a 1.0 -> 1.1: written before it is read in all cases
+fb35a292a580 1.0 -> 0.9: written before it is read in all cases
+eb20e0041009 0.0 -> 1.0: written before it is read in all cases
+aa49d2309b70 0.0 -> 1.0: written before it is read in all cases
+930efe11159d 1.0 -> 0.9: written before it is read in all cases
+394bd78dee10 1.0 -> 1.1: written before it is read in all cases
+11b1a3af4cef 0.0 -> 1.0: written before it is read in all cases
+631b6f43a2ed 0.0 -> 1.0: written before it is read in all cases
+c8a2202fb0d3 / -> *: only a reserve: the area has to reach far behind the page
+d76d8ff57de7 first.x() < second.x() -> true: the clips do not read the bounds of a geometry
+4a93a60af457 x -> y: the clips do not read the bounds of a geometry
+c20a0efa1aa2 first.x() < second.x() -> false: the clips do not read the bounds of a geometry
+ad2cf13ae8d2 < -> >=: the clips do not read the bounds of a geometry
+523c6732be8f < -> <=: the clips do not read the bounds of a geometry
+79e4293e53a6 x -> y: the clips do not read the bounds of a geometry
+ab8d71323d5a < -> >=: the clips do not read the bounds of a geometry
+0a7f3f61d055 y -> x: the clips do not read the bounds of a geometry
+b8ddfd881995 first.y() < second.y() -> true: the clips do not read the bounds of a geometry
+5322478745b4 y -> x: the clips do not read the bounds of a geometry
+f66d8566fc44 first.y() < second.y() -> false: the clips do not read the bounds of a geometry
+2647ac34fa97 < -> <=: the clips do not read the bounds of a geometry
+d792c231f5a1 geometry.bounds = QRectF(QPointF(left->x(), top->y()), QPointF(right->x(), bottom->y())) -> (nothing): the clips do not read the bounds of a geometry
+ab958f15491d x -> y: the clips do not read the bounds of a geometry
+8b82b7ba1a4f x -> y: the clips do not read the bounds of a geometry
+5c99d562cdb4 right->x(), bottom->y() -> bottom->y(), right->x(): the clips do not read the bounds of a geometry
+f5e21e58f462 y -> x: the clips do not read the bounds of a geometry
+1ee526a24bd4 left->x(), top->y() -> top->y(), left->x(): the clips do not read the bounds of a geometry
+1ea2fcfd4bf9 y -> x: the clips do not read the bounds of a geometry
+4d8b176aad0d geometry.elements.push_back(PDFRasterGeometry::Element::Close) -> (nothing): an area is closed without this element too
+7d779a7fffe2 16.0 -> 17.6: a finer or coarser arc by a tenth
+38fc04de8fd5 16.0 -> 14.4: a finer or coarser arc by a tenth
+01c8b2f882e0 1 -> 0: a finer or coarser arc by a tenth
+ae930bf058f7 ceil -> floor: a finer or coarser arc by a tenth
+66c8ed85615a 1 -> 2: a finer or coarser arc by a tenth
+e4a42a89170f 0.25 -> 0.275: a finer or coarser arc by a tenth
+aa48abf5a15a 3.0 -> 2.7: a finer or coarser arc by a tenth
+6460bad81cea 4.0 -> 4.4: a finer or coarser arc by a tenth
+45509454dc93 3.0 -> 3.3000000000000003: a finer or coarser arc by a tenth
+22363ba84e88 geometry.elements.push_back(PDFRasterGeometry::Element::Close) -> (nothing): an area is closed without this element too
+4f8fd63712dd > -> >=: circles touching each other or equal numbers: both ways give the same area
+ade9f473a20e + -> -: only a reserve: the area has to reach far behind the page
+20c8456743c2 isStart -> true: only a reserve: the area has to reach far behind the page
+2bbc20c38269 1.0 -> 1.1: only a reserve: the area has to reach far behind the page
+77f7ee5e0e58 isStart -> false: only a reserve: the area has to reach far behind the page
+21ff03f1d201 1.0 -> 0.9: only a reserve: the area has to reach far behind the page
+52316e761490 return Circle{ geometry.getCenter(parameter), parameter == zeroParameter ? 0.0 : geomet... -> (nothing): only the speed: the same is decided in a simpler way
+955efb9874ee parameter == zeroParameter -> false: only the speed: the same is decided in a simpler way
+dfda69b2fc25 1.0e-6 -> 2e-06: circles touching each other or equal numbers: both ways give the same area
+dacb9add98d2 1.0e-6 -> 5e-07: circles touching each other or equal numbers: both ways give the same area
+1dc90128717b * -> /: circles touching each other or equal numbers: both ways give the same area
+e9a0754aa920 * -> /: circles touching each other or equal numbers: both ways give the same area
+2425f06b1618 + -> -: circles touching each other or equal numbers: both ways give the same area
+13c5ba64ca28 <= -> <: circles touching each other or equal numbers: both ways give the same area
+d6591c3b9fc8 * -> /: circles touching each other or equal numbers: both ways give the same area
+abdfe8253bb2 !isTangent -> true: circles touching each other or equal numbers: both ways give the same area
+27295723a70b 0.0 -> 1.0: circles touching each other or equal numbers: both ways give the same area
+c56e35b94717 < -> <=: circles touching each other or equal numbers: both ways give the same area
+ea8c9df0c269 > -> >=: circles touching each other or equal numbers: both ways give the same area
+8d8e6f77d0ed <= -> <: circles touching each other or equal numbers: both ways give the same area
+7ec9a570d5fc centerDistance <= std::abs(radiusDifference) -> false: circles touching each other or equal numbers: both ways give the same area
+0e591eaa8e87 1.0 -> 1.1: circles touching each other or equal numbers: both ways give the same area
+4fb215a12bd3 -radiusDifference / centerDistance, -1.0 -> -1.0, -radiusDifference / centerDistance: circles touching each other or equal numbers: both ways give the same area
+f84f7249537d 1.0 -> 1.1: circles touching each other or equal numbers: both ways give the same area
+a82a68275464 region.elements.push_back(PDFRasterGeometry::Element::Close) -> (nothing): an area is closed without this element too
+49fa4032f6da > -> >=: circles touching each other or equal numbers: both ways give the same area
+c70e23ef8fe2 <= -> <: circles touching each other or equal numbers: both ways give the same area
+e3945a418cac centerDistance <= larger.radius - smaller.radius -> false: circles touching each other or equal numbers: both ways give the same area
+18283906d206 < -> <=: circles touching each other or equal numbers: both ways give the same area
+b0c5c0e9a13f centerDistance < larger.radius + smaller.radius -> true: circles touching each other or equal numbers: both ways give the same area
+68a1df2b5e76 cosine, -1.0 -> -1.0, cosine: circles touching each other or equal numbers: both ways give the same area
+b14e7d644a1d 1.0 -> 1.1: circles touching each other or equal numbers: both ways give the same area
+ee8e9b278244 1.0 -> 1.1: circles touching each other or equal numbers: both ways give the same area
+78226d9866d9 true -> false: an arc more or less in one subpath, the area is the same
+b808e1e52bb4 false -> true: an arc more or less in one subpath, the area is the same
+5c0f5deee06c region.elements.push_back(PDFRasterGeometry::Element::Close) -> (nothing): an area is closed without this element too
+031dd988311c return nullptr -> (nothing): only the speed: the same is decided in a simpler way
+217a3c300224 x -> y: only a reserve: the area has to reach far behind the page
+9f511de9c6d3 y -> x: only a reserve: the area has to reach far behind the page
+c41b2b38b90b + -> -: only a reserve: the area has to reach far behind the page
+4ee121156400 + -> -: only a reserve: the area has to reach far behind the page
+19789a8ac08b / -> *: only a reserve: the area has to reach far behind the page
+f6c98c90fb45 0.0 -> 1.0: the circles are equal, so both centers are in the strip
+415ebe74cfa2 1.0 -> 1.1: circles touching each other or equal numbers: both ways give the same area
+b0b529511ea6 1.0 -> 1.1: circles touching each other or equal numbers: both ways give the same area
+4108c85f25af 1.0 -> 0.9: circles touching each other or equal numbers: both ways give the same area
+0ea8bfcaeec7 + -> -: circles touching each other or equal numbers: both ways give the same area
+d14a0e0e5d1b x -> y: only a reserve: the area has to reach far behind the page
+ad9807f68e7e 0.0 -> 1.0: only a reserve: the area has to reach far behind the page
+dd7da323aa52 - -> +: only a reserve: the area has to reach far behind the page
+c65f9dbeebac y -> x: only a reserve: the area has to reach far behind the page
+5378066882b7 0.0 -> 1.0: only a reserve: the area has to reach far behind the page
+744ba83b695f x -> y: only a reserve: the area has to reach far behind the page
+ffae2572b8c1 y -> x: only a reserve: the area has to reach far behind the page
+65e62a98cee7 - -> +: only a reserve: the area has to reach far behind the page
+a6b881c2209d isTangent -> false: circles touching each other or equal numbers: both ways give the same area
+922cdf51aaec region.elements.push_back(PDFRasterGeometry::Element::Close) -> (nothing): an area is closed without this element too
+feb9a72c4b0f (m_functions.size() <= 1 || m_functions.size() == m_componentCount) -> true: only the speed: the same is decided in a simpler way
+b877937f4e04 m_componentCount <= PDFColor::MAXIMUM_SIZE -> true: only the speed: the same is decided in a simpler way
+ef7ecaf91092 1 -> 2: only the speed: the same is decided in a simpler way
+b0cab0502f6c function -> true: only the speed: the same is decided in a simpler way
+232a7f99baec front -> back: more functions have one output each
+52f06e7cbf44 1.0 -> 1.1: the functions limit their inputs to the domain
+fc3d7c2fddff < -> <=: only how often the exact v is computed
+235f3d9f4a9e 2 -> 1: the functions limit their inputs to the domain
+54130ea2a95b 2 -> 3: the functions limit their inputs to the domain
+705883b250c9 * -> /: more functions have one output each
+211eb858af6b input == m_lastInput -> false: only the speed: a color is computed again
+1498dae8f20c return m_lastIndex -> (nothing): only the speed: the same is decided in a simpler way
+220057fdd59a 64 -> 65: only the speed: a color is computed again
+49e19f87e3b1 0x9E3779B97F4A7C15 -> 11400714819323198486: only the speed: a color is computed again
+fb489c84c43e * -> /: only the speed: a color is computed again
+302d6c3ef9f5 - -> +: only the speed: a color is computed again
+748d3037f904 0x9E3779B97F4A7C15 -> 11400714819323198484: only the speed: a color is computed again
+42e7d223002b m_tableIndices[slot] == 0 || m_tableInputs[slot] != input -> true: only the speed: a color is computed again
+1909c34f97e8 m_lastInput = input -> (nothing): only the speed: a color is computed again
+036fbe0db263 12 -> 11: only the speed: a color is computed again
+c71d4cb18f92 12 -> 13: only the speed: a color is computed again
+6b9ce3946253 1 -> 2: only the speed: a color is computed again
+37aa8c2b4a81 16 -> 15: the index 0 is used only for pixels with the shape 0
+b62b7934f27e 16 -> 17: the index 0 is used only for pixels with the shape 0
+53315c95ce4a 0 -> 1: one more or less empty block
+4f5bdf6200b2 0 -> 1: written before it is read in all cases
+d91d09d88a4c m_tints[i][0] = 0.0f -> (nothing): the index 0 is used only for pixels with the shape 0
+9ff194c2969d 0 -> 1: the index 0 is used only for pixels with the shape 0
+21e6e248298c 0.0f -> 1.0f: the index 0 is used only for pixels with the shape 0
+0d389ecc5bec > -> >=: only the size of the memory by a few bytes, or more of it
+2fa1b40c0901 inputCount > 0 -> true: only the size of the memory by a few bytes, or more of it
+5780d2a16a0b 15 -> 14: only the size of the memory by a few bytes, or more of it
+8f0807f05b82 15 -> 16: only the size of the memory by a few bytes, or more of it
+78571b6d53e8 0 -> 1: only the speed: a color is computed again
+2d7e6776a4cc 3 -> 4: only the speed: a color is computed again
+8d9ae669164f m_blockCount == 0 -> false: one more or less empty block
+076df26b3bcc return -> (nothing): only the speed: the same is decided in a simpler way
+c32d7a602c00 i < paddedCount -> false: only how often the exact v is computed
+1482706097d0 < -> <=: only how often the exact v is computed
+22befed6e94a std::copy_n(m_colors, componentCount, m_colors + i * componentCount) -> (nothing): one more or less empty block
+51af62a7305d tints -> true: only the speed: the same is decided in a simpler way
+8354b3a56992 0 -> 1: one more or less empty block
+c0ef1aeb6b06 0 -> 1: only the speed: the same is decided in a simpler way
+ac1223a0ce4c true -> false: only the speed: the same is decided in a simpler way
+13e09d686442 false -> true: only the speed: the same is decided in a simpler way
+88d95551c856 false -> true: only the speed: the same is decided in a simpler way
+900f0064ad38 < -> <=: one more value is read or written, but not used
+dc0ae49c4beb height -> width: one more value is read or written, but not used
+69f2805f286f y < rows.area.height() -> false: one more value is read or written, but not used
+4fa700efd296 < -> >=: one more value is read or written, but not used
+e65f9b89b24e 0 -> 1: one more value is read or written, but not used
+c53f1abfbe9c rows.area.width(), sizeof(float) -> sizeof(float), rows.area.width(): an empty source is never drawn, its bounds are empty
+d5f6b0d63c4d + -> -: an empty source is never drawn, its bounds are empty
+89edc3c1d4c1 std::fill_n(rows.shape + qsizetype(y) * rows.rowLength, PDFGraphicsKernelMemory::getRow... -> (nothing): an empty source is never drawn, its bounds are empty
+0327dd230a2c * -> /: an empty source is never drawn, its bounds are empty
+ef9ee1abcf8d 0.0f -> 1.0f: an empty source is never drawn, its bounds are empty
+f13ed6c8cc42 width -> height: an empty source is never drawn, its bounds are empty
+5a6acc68389e 0 -> 1: written before it is read in all cases
+2fc319e9b76b !m_clips || m_clips->isMovable(m_clip) -> true: only the speed: the same is decided in a simpler way
+2af629be3649 0 -> 1: written before it is read in all cases
+ae275097dca1 shape && shape[qsizetype(y) * count + x] == 0.0f -> false: only the speed: the same is decided in a simpler way
+7c45a0f58c0f 0 -> 1: only the speed: the same is decided in a simpler way
+493d091a020f 0 -> 1: written before it is read in all cases
+78fe74290c20 1 -> 2: a clip without a path more changes nothing
+b2d70067caa5 4096 -> 4097: only the size of the memory by a few bytes, or more of it
+38fd7270cd7a 0.0 -> 1.0: the same result by the general way
+070688140a2c 0.0 -> 1.0: the same result by the general way
+5a47ec02d359 isMoved -> true: the same result by the general way
+84a1d0e312bd fill != PDFRasterFill::Full || !m_parameters.isShapeFull -> true: the same result by the general way
+9e49b1999802 fill == PDFRasterFill::Empty -> false: the index 0 is used only for pixels with the shape 0
+00b0a62abcbe 0 -> 1: the index 0 is used only for pixels with the shape 0
+19d778c5d067 shape -> true: the same result by the general way
+2d6bd5fa2a00 0.0f -> 1.0f: the index 0 is used only for pixels with the shape 0
+f1609d30a109 m_parameters.background -> true: the index 0 is used only for pixels with the shape 0
+0e11a1bb1897 row, shapeRow -> shapeRow, row: the same result by the general way
+5b4f491dc39c < -> <=: one more value is read or written, but not used
+858b01cf8de0 tile.isEmpty(x, y) -> false: the index 0 is used only for pixels with the shape 0
+70694f5c6d99 0 -> 1: the index 0 is used only for pixels with the shape 0
+958e7ffc3281 continue -> (nothing): only the speed: the same is decided in a simpler way
+5e8fa0d6c1a5 point.x(), m_domain.left() -> m_domain.left(), point.x(): the functions limit their inputs to the domain
+edbce888e72c point.y(), m_domain.top() -> m_domain.top(), point.y(): the functions limit their inputs to the domain
+a20c2dde767e !m_geometry.isRadial() -> true: the same result by the general way
+d5419c10ccf3 m_geometry.isRadial() -> true: the same result by the general way
+f16ebb8fa196 0.0 -> 1.0: the same result by the general way
+0db7f0b3c76c 0.0 -> 1.0: the same result by the general way
+e35677f0da3a isOneRow -> false: the same result by the general way
+149117c1efa5 1 -> 2: the same result by the general way
+c25d2861cbb4 isOneColumn -> false: the same result by the general way
+3468ec70e45a continue -> (nothing): only the speed: the same is decided in a simpler way
+3d2b05cf9e91 0 -> 1: the index 0 is used only for pixels with the shape 0
+e2f3dc70c586 isEmpty -> false: the index 0 is used only for pixels with the shape 0
+d3bc352bd45b tile.isEmpty(x, y) -> false: the index 0 is used only for pixels with the shape 0
+45492aa22fc3 0 -> 1: the index 0 is used only for pixels with the shape 0
+961dd2639a9a continue -> (nothing): only the speed: the same is decided in a simpler way
+3c053ccf1a49 0 -> 1: the index 0 is used only for pixels with the shape 0
+c16f2080f1fb tile.shape -> true: the same result by the general way
+bfc6c0db7663 continue -> (nothing): only the speed: the same is decided in a simpler way
+682ab53616bb 8 -> 7: another point of the pixel by a tenth
+7d0d24bfcef7 8 -> 9: another point of the pixel by a tenth
+25784184ae4a 0 -> 1: only how often the exact v is computed
+f81a330f5958 < -> <=: only how often the exact v is computed
+33c60715ed72 0.5 -> 0.45: another point of the pixel by a tenth
+76ffdc1bd694 0.5 -> 0.55: another point of the pixel by a tenth
+bd3d3259f53c 0.5 -> 0.45: another point of the pixel by a tenth
+af9829d6a14a 0.5 -> 0.55: another point of the pixel by a tenth
+ad2529358102 0.5 -> 0.45: another point of the pixel by a tenth
+3cec73876e0f 0.5 -> 0.55: another point of the pixel by a tenth
+7eb42aad27f5 0.5 -> 0.45: another point of the pixel by a tenth
+b02ad8541458 0.5 -> 0.55: another point of the pixel by a tenth
+0f39ea51e6e6 0.5 -> 0.55: another point of the pixel by a tenth
+fb5844732b8c 0.5 -> 0.55: another point of the pixel by a tenth
+ce0a12c79986 0.5 -> 0.45: another point of the pixel by a tenth
+03963490b889 0.5 -> 0.45: another point of the pixel by a tenth
+97318426c71c < -> <=: another point of the pixel by a tenth
+afe818009bcf parameter > 0.0 -> true: only the speed: the same is decided in a simpler way
+4e29aceb156a 1.0 -> 1.1: only the speed: the same is decided in a simpler way
+1c037cc6fb29 > -> >=: only the speed: the same is decided in a simpler way
+c39adb6ab335 0.0 -> 1.0: written before it is read in all cases
+cf1d656112cc 0.0 -> 1.0: written before it is read in all cases
+a0d38f54e356 0.0 -> 1.0: written before it is read in all cases
+abf6cd9a4dd0 2 -> 3: only the speed: the same is decided in a simpler way
+7e0b9bc172da 2 -> 1: only the size of the memory by a few bytes, or more of it
+775bd04d1866 height -> width: only the size of the memory by a few bytes, or more of it
+86180686efca * -> /: only the size of the memory by a few bytes, or more of it
+e5adda26a187 0 -> 1: the index 0 is used only for pixels with the shape 0
+dd2560764fd6 > -> >=: the same result by the general way
+ca6e8f87bdb4 tile.shape[pixel] > 0.0f -> true: the same result by the general way
+0deda76bd874 isPainted -> true: the same result by the general way
+345b9b690ab8 0 -> 1: the index 0 is used only for pixels with the shape 0
+10e0ebbd15e7 0.0f -> 1.0f: written before it is read in all cases
+3a054cbd13ac memory.release(mark) -> (nothing): only the size of the memory by a few bytes, or more of it
+e570ae82e427 0.0 -> 1.0: only the speed: the same is decided in a simpler way
+d6c81eb2c4de width -> height: only the speed: the same is decided in a simpler way
+2abca062dde2 height -> width: only the speed: the same is decided in a simpler way
+f945344ed131 size.width(), size.height() -> size.height(), size.width(): only the speed: the same is decided in a simpler way
+4b06af5abf52 height -> width: only the speed: the same is decided in a simpler way
+fb2b1fd11dae width -> height: only the speed: the same is decided in a simpler way
+0f29c3e080ce 0.0 -> 1.0: only the speed: the same is decided in a simpler way
+8de5125b8c8c 0.0 -> 1.0: only the speed: the same is decided in a simpler way
+db11a8b0f302 0.0 -> 1.0: only the speed: the same is decided in a simpler way
+e25bb4915c9f index >= 0 -> true: the reader of the pattern refuses it, or the shading paints nothing in any way
+edb0b3356547 !pattern->getColorSpace() -> false: the reader of the pattern refuses it, or the shading paints nothing in any way
+b494d1a30a9c (parameters.inputCount > 0 && functions->empty()) -> false: the reader of the pattern refuses it, or the shading paints nothing in any way
+8506ff9618fa 0 -> 1: the reader of the pattern refuses it, or the shading paints nothing in any way
+2d72f016fae8 !colors->getConversion().isPainted() -> false: the reader of the pattern refuses it, or the shading paints nothing in any way
+b2dde0943c20 !shading.isOperator -> true: the reader of the pattern refuses it, or the shading paints nothing in any way
+6fdb551cbb13 < -> <=: only how often the exact v is computed
+eefa65779b53 !parameters.background -> false: the same result by the general way
+f2596072244c parameters.clips.clear() -> (nothing): the same result by the general way
+094aead81138 + -> -: the sum is not finite with any signs, when one of the numbers is not finite
+6592d2968cd4 !std::isfinite(domain.left() + domain.right() + domain.top() + domain.bottom()) -> false: the sum is not finite with any signs, when one of the numbers is not finite
+b5ca9cb68b18 + -> -: the sum is not finite with any signs, when one of the numbers is not finite
+8af201becc23 top -> bottom: the sum is not finite with any signs, when one of the numbers is not finite
+68eb81dd28fd right -> left: the sum is not finite with any signs, when one of the numbers is not finite
+a8cf62115820 bottom -> top: the sum is not finite with any signs, when one of the numbers is not finite
+6a3b2929824d + -> -: the sum is not finite with any signs, when one of the numbers is not finite
+33838ab2ed8a left -> right: the sum is not finite with any signs, when one of the numbers is not finite
+d24fde672349 !isInside(getPageCorners(*toDomain), domain) -> true: the same result by the general way
+593d5069abd2 !std::isfinite(shading.getDomainStart()) -> false: the reader of the pattern refuses it, or the shading paints nothing in any way
+bf746baf9131 !std::isfinite(shading.getDomainEnd()) -> false: the reader of the pattern refuses it, or the shading paints nothing in any way
+92d04ff578f8 geometry.isEmpty() -> false: the reader of the pattern refuses it, or the shading paints nothing in any way
+669a9d9c4075 geometry.isEmpty() || !std::isfinite(shading.getDomainStart()) || !std::isfinite(shadin... -> false: the reader of the pattern refuses it, or the shading paints nothing in any way
+39a774a517a0 || -> &&: the reader of the pattern refuses it, or the shading paints nothing in any way
+9459e0804599 || -> &&: the reader of the pattern refuses it, or the shading paints nothing in any way
+00366c64473c return createBackground(std::move(parameters)) -> (nothing): only the speed: the same is decided in a simpler way
+5e436538db64 0.0 -> 1.0: only a reserve: the area has to reach far behind the page
+94800459dae7 1.0 -> 0.9: only a reserve: the area has to reach far behind the page
+d8c2610ded6e 1.0 -> 1.1: only a reserve: the area has to reach far behind the page
+a55ac8035f6f x -> y: only a reserve: the area has to reach far behind the page
+fdb15751b2e6 + -> -: only a reserve: the area has to reach far behind the page
+b3ef9600798e 1.0 -> 0.9: only a reserve: the area has to reach far behind the page
+68c3772d7270 + -> -: only a reserve: the area has to reach far behind the page
+4e70aee650af - -> +: only a reserve: the area has to reach far behind the page
+bcca66434fef y -> x: only a reserve: the area has to reach far behind the page
+4914779395cc - -> +: only a reserve: the area has to reach far behind the page
+7f835ce44a8a x -> y: only a reserve: the area has to reach far behind the page
+641b15682d43 1.0 -> 1.1: only a reserve: the area has to reach far behind the page
+2509d080acf2 0.0 -> 1.0: only a reserve: the area has to reach far behind the page
+55fa69c5f0dd y -> x: only a reserve: the area has to reach far behind the page
+21c19b151e0a y -> x: only a reserve: the area has to reach far behind the page
+1d0e71d6d26e - -> +: only a reserve: the area has to reach far behind the page
+7a92126c2e0d x -> y: only a reserve: the area has to reach far behind the page
+9f8ce64a990d x -> y: only a reserve: the area has to reach far behind the page
+19630090e8e2 y -> x: only a reserve: the area has to reach far behind the page
+b76690cdd022 - -> +: only a reserve: the area has to reach far behind the page
+9cd88ecc5b96 4.0 -> 4.4: only a reserve: the area has to reach far behind the page
+91d9a13e56a0 distance *= 4.0 -> (nothing): only a reserve: the area has to reach far behind the page
+4dedaacffed3 4.0 -> 3.6: only a reserve: the area has to reach far behind the page
+88892e909ed2 mesh->getBounds().isEmpty() -> false: the same result by the general way
+42e636e95192 return createBackground(std::move(parameters)) -> (nothing): only the speed: the same is decided in a simpler way
+1c34608497b3 type == ShadingType::TensorProductPatchMesh -> false: only the size of the memory by a few bytes, or more of it
+1b9efc84ba33 1 -> 2: only how often the exact v is computed
+edacf2fe6321 * -> /: only how often the exact v is computed
+7ced3057a90a isPatchMesh -> false: only how often the exact v is computed
+4eaafef6b411 / -> *: only the size of the memory by a few bytes, or more of it
+89021c01fed3 data.isCanceled -> false: a canceled reading is found by the caller too

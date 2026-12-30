@@ -53,6 +53,11 @@ private slots:
     void contents_data();
     void contents();
     void repeatedContents();
+    void namesInResources_data();
+    void namesInResources();
+    void invalidNamesInResources_data();
+    void invalidNamesInResources();
+    void reservedNamesInResources();
     void invalidDefaultColorSpaces_data();
     void invalidDefaultColorSpaces();
 
@@ -530,6 +535,151 @@ void DefaultColorSpacesTest::repeatedContents()
     QVERIFY(processor.colorSpaces.size() == 18 && processor.colorSpaces[0] == processor.colorSpaces[3] && processor.colorSpaces[6] == processor.colorSpaces[12]);
 }
 
+void DefaultColorSpacesTest::namesInResources_data()
+{
+    QTest::addColumn<QByteArray>("object");
+    QTest::newRow("name") << QByteArray("/SPACE");
+    QTest::newRow("array") << QByteArray("[/SPACE]");
+    QTest::newRow("array with a parameter") << QByteArray("[/SPACE null]");
+    QTest::newRow("name of an array") << QByteArray("/OtherSPACE");
+    QTest::newRow("array with a name") << QByteArray("[/OtherSPACE]");
+}
+
+void DefaultColorSpacesTest::namesInResources()
+{
+    // 8.6.3, 8.6.5.6: a color space of the resources, which only stands for a device color space, is replaced by the default color space of
+    // the same resources as its name in the content: for the operators, uncolored patterns, images and shadings
+    QFETCH(QByteArray, object);
+    struct Space
+    {
+        QByteArray name;
+        Color color;
+        Color initialColor;         // 8.6.4.2 - 8.6.4.4
+        QByteArray sample;
+        Color sampleColor;
+    };
+    const std::vector<Space> spaces = { { "DeviceGray", { 0.25 }, { 0 }, QByteArray(1, '\xFF'), { 1 } },
+                                        { "DeviceRGB", { 1, 0.5, 0 }, { 0, 0, 0 }, QByteArray("\xFF\0\0", 3), { 1, 0, 0 } },
+                                        { "DeviceCMYK", { 0.5, 1, 0, 0 }, { 0, 0, 0, 1 }, QByteArray("\xFF\0\0\0", 4), { 1, 0, 0, 0 } } };
+    // The patterns and the shadings are on another page, because they are not compared in the scene
+    for (const int kind : { 0, 1, 2, 3 })
+    {
+        const Owner owner = kind & 1 ? Owner::Form : Owner::Device;
+        const bool isPatternPage = kind & 2;
+        RasterTestPage page;
+        QByteArray colorSpaces = owner == Owner::Form ? addDefaultColorSpaces(page, owner) : QByteArray();
+        QByteArray patterns;
+        QByteArray shadings;
+        QByteArray content;
+        QByteArray patternContent;
+        Squares squares;
+        Squares patternSquares;
+        int square = 0;
+        for (const Space& space : spaces)
+        {
+            const QByteArray value = QByteArray(object).replace("SPACE", space.name);
+            const QByteArray numbers = RasterTestPage::numbers(space.color);
+            colorSpaces += " /Other" + space.name + " [/" + space.name + "] /N" + space.name + " " + value + " /P" + space.name + " [/Pattern " + value + "]";
+            patterns += " /T" + space.name + " " + page.addStream("/PatternType 1 /PaintType 2 /TilingType 1 /BBox [0 0 200 200] /XStep 200 /YStep 200 /Resources << >>", "0 0 200 200 re f");
+            shadings += " /S" + space.name + " << /ShadingType 2 /ColorSpace " + value + " /Coords [0 0 200 0] /Extend [true true] /Function " + RasterTestPage::createExponentialFunction(space.color, space.color) + " >>";
+            const auto addSquare = [&](const QByteArray& setColor, bool isStroke, const Color& color)
+            {
+                content += setColor + (isStroke ? strokeSquare(square) : fillSquare(square));
+                squares[square++] = getOperator(getColor(owner, color));
+            };
+            addSquare("1 0 1 rg /N" + space.name + " cs ", false, space.initialColor);
+            addSquare(numbers + " sc ", false, space.color);
+            addSquare("1 0 1 RG /N" + space.name + " CS ", true, space.initialColor);
+            addSquare(numbers + " SCN ", true, space.color);
+            const QPointF corner = getCorner(square);
+            addSquare("q " + RasterTestPage::concat(QTransform(10, 0, 0, 10, corner.x(), corner.y())) + "BI /W 1 /H 1 /BPC 8 /CS /N" + space.name + " ID " + space.sample + " EI Q n ", false, space.sampleColor);
+            // Only the image paints its square
+            content.chop(fillSquare(square - 1).size());
+
+            patternSquares[square] = getOperator(getColor(owner, space.color));
+            patternContent += "/P" + space.name + " cs " + numbers + " /T" + space.name + " scn " + fillSquare(square++);
+            patternSquares[square] = getOperator(getColor(owner, space.color));
+            patternContent += "/P" + space.name + " CS " + numbers + " /T" + space.name + " SCN " + strokeSquare(square++);
+            patternSquares[square] = getOperator(getColor(owner, space.color));
+            patternContent += "q " + fillSquare(square++).replace("f ", "W n ") + "/S" + space.name + " sh Q ";
+        }
+
+        const QByteArray resources = "<< /ColorSpace <<" + colorSpaces + " >> /Pattern <<" + patterns + " >> /Shading <<" + shadings + " >> >>";
+        page.add(usePlace(page, Place::Form, isPatternPage ? patternContent : content, resources));
+        const PDFDocument document = page.build();
+        compareSquares(document, isPatternPage ? patternSquares : squares, Place::Form);
+        if (!isPatternPage && !QTest::currentTestFailed())
+        {
+            compareScene(document, squares);
+        }
+        if (QTest::currentTestFailed())
+        {
+            return;
+        }
+    }
+}
+
+void DefaultColorSpacesTest::invalidNamesInResources_data()
+{
+    QTest::addColumn<QByteArray>("object");
+    QTest::newRow("no color spaces") << QByteArray();
+    QTest::newRow("no such name") << QByteArray("/Missing");
+    QTest::newRow("cycle") << QByteArray("/Other");
+    QTest::newRow("cycle of arrays") << QByteArray("[/Other]");
+    QTest::newRow("cycle under a pattern") << QByteArray("[/Pattern /Other]");
+    QTest::newRow("empty array") << QByteArray("[]");
+    QTest::newRow("array with a number") << QByteArray("[5]");
+    QTest::newRow("array with numbers") << QByteArray("[5 /DeviceGray]");
+    QTest::newRow("unknown family") << QByteArray("[/Strange /DeviceGray]");
+    QTest::newRow("string") << QByteArray("(DeviceGray)");
+    QTest::newRow("string with a name of the resources") << QByteArray("(Gray)");
+    QTest::newRow("array with a string") << QByteArray("[(DeviceGray)]");
+    QTest::newRow("pattern as a string") << QByteArray("[(Pattern) /DeviceGray]");
+    QTest::newRow("number") << QByteArray("5");
+}
+
+void DefaultColorSpacesTest::invalidNamesInResources()
+{
+    // What is no color space is an error, the color before it stays
+    QFETCH(QByteArray, object);
+    RasterTestPage page;
+    if (!object.isEmpty())
+    {
+        page.setResource("ColorSpace", "Name", object);
+        page.setResource("ColorSpace", "Gray", "/DeviceGray");
+        page.setResource("ColorSpace", "Other", "[/Name]");
+    }
+    page.add("1 0 0 rg /Name cs 0 0 9 9 re f");
+    const PDFDocument document = page.build();
+    PDFFontCache fontCache(256, 256);
+    PDFCMSGeneric cms;
+    ColorSpaceProcessor processor(document.getCatalog()->getPage(0), &document, &fontCache, nullptr, &cms, nullptr, QTransform(), PDFMeshQualitySettings());
+    QCOMPARE(processor.processContents().size(), 1);
+    QCOMPARE(processor.colorSpaces.size(), size_t(1));
+    QVERIFY(processor.colorSpaces.front()->getColorSpace() == PDFAbstractColorSpace::ColorSpace::DeviceRGB);
+    QCOMPARE(processor.colors.front()[0], 1.0f);
+}
+
+void DefaultColorSpacesTest::reservedNamesInResources()
+{
+    // 8.6.8, Table 73: the names of the device color spaces and of Pattern mean always these spaces, whatever the resources have under them
+    RasterTestPage page;
+    page.setResource("ColorSpace", "DeviceGray", "/DeviceRGB");
+    page.setResource("ColorSpace", "DeviceCMYK", "/DeviceRGB");
+    page.setResource("ColorSpace", "Pattern", "/DeviceRGB");
+    page.add("/DeviceGray cs 0 0 9 9 re f /DeviceCMYK cs 0 0 9 9 re f /Pattern cs 0 0 9 9 re f");
+    const PDFDocument document = page.build();
+    PDFFontCache fontCache(256, 256);
+    PDFCMSGeneric cms;
+    ColorSpaceProcessor processor(document.getCatalog()->getPage(0), &document, &fontCache, nullptr, &cms, nullptr, QTransform(), PDFMeshQualitySettings());
+
+    // The last fill has no pattern, so it is an error and nothing is painted
+    QCOMPARE(processor.processContents().size(), 1);
+    QCOMPARE(processor.colorSpaces.size(), size_t(2));
+    QVERIFY(processor.colorSpaces[0]->getColorSpace() == PDFAbstractColorSpace::ColorSpace::DeviceGray);
+    QVERIFY(processor.colorSpaces[1]->getColorSpace() == PDFAbstractColorSpace::ColorSpace::DeviceCMYK);
+}
+
 void DefaultColorSpacesTest::invalidDefaultColorSpaces_data()
 {
     QTest::addColumn<QByteArray>("space");
@@ -542,43 +692,45 @@ void DefaultColorSpacesTest::invalidDefaultColorSpaces_data()
 void DefaultColorSpacesTest::invalidDefaultColorSpaces()
 {
     // It has to have the same number of components (8.6.5.6). An invalid one is an error, the device color space is used in its place. The
-    // other default color spaces are valid.
+    // other default color spaces are valid. A name in the resources, which stands for the device color space, behaves in the same way.
     QFETCH(QByteArray, space);
-    for (const bool isPage : { true, false })
+    for (const int kind : { 0, 1, 2, 3, 4, 5, 6, 7 })
     {
-        for (const bool isUsed : { true, false })
-        {
-            RasterTestPage page;
-            const QByteArray gray = RasterTestPage::createSeparation("Ink", "/DeviceGray", { 0.5 }, { 1 });
-            const QByteArray content = isUsed ? "0.5 g 0 0 9 9 re f 1 0 0 rg 0 0 9 9 re f /DeviceRGB cs 0 1 0 sc 0 0 9 9 re f 0 0 1 rg 0 0 9 9 re f " : "0.5 g 0 0 9 9 re f ";
-            if (isPage)
-            {
-                page.setResource("ColorSpace", "DefaultGray", gray);
-                page.setResource("ColorSpace", "DefaultRGB", space);
-                page.add(content);
-            }
-            else
-            {
-                const QByteArray form = page.addResource("XObject", page.addStream("/Subtype /Form /BBox [0 0 9 9] /Resources << /ColorSpace << /DefaultGray " + gray + " /DefaultRGB " + space + " >> >>", content));
-                page.add(form + " Do " + form + " Do");
-            }
-            const PDFDocument document = page.build();
-            PDFFontCache fontCache(256, 256);
-            PDFCMSGeneric cms;
-            ColorSpaceProcessor processor(document.getCatalog()->getPage(0), &document, &fontCache, nullptr, &cms, nullptr, QTransform(), PDFMeshQualitySettings());
+        const bool isPage = kind & 1;
+        const bool isUsed = kind & 2;
+        const QByteArray name = kind & 4 ? "/NameOfRGB" : "/DeviceRGB";
 
-            // Once for one dictionary; the resources of the page are checked also without their use
-            for (int i = 0; i < 2; ++i)
-            {
-                const QList<PDFRenderError> errors = processor.processContents();
-                QCOMPARE(errors.size(), isPage || isUsed ? 1 : 0);
-            }
-            QVERIFY(processor.colorSpaces.front()->getColorSpace() == PDFAbstractColorSpace::ColorSpace::Separation);
-            QCOMPARE(processor.colorSpaces.size(), size_t((isUsed ? 4 : 1) * (isPage ? 2 : 4)));
-            for (size_t i = 0; isUsed && i < processor.colorSpaces.size(); ++i)
-            {
-                QVERIFY(processor.colorSpaces[i]->getColorSpace() == (i % 4 == 0 ? PDFAbstractColorSpace::ColorSpace::Separation : PDFAbstractColorSpace::ColorSpace::DeviceRGB));
-            }
+        RasterTestPage page;
+        const QByteArray gray = RasterTestPage::createSeparation("Ink", "/DeviceGray", { 0.5 }, { 1 });
+        const QByteArray content = isUsed ? "0.5 g 0 0 9 9 re f 1 0 0 rg 0 0 9 9 re f " + name + " cs 0 1 0 sc 0 0 9 9 re f 0 0 1 rg 0 0 9 9 re f " : QByteArray("0.5 g 0 0 9 9 re f ");
+        if (isPage)
+        {
+            page.setResource("ColorSpace", "DefaultGray", gray);
+            page.setResource("ColorSpace", "DefaultRGB", space);
+            page.setResource("ColorSpace", "NameOfRGB", "[/DeviceRGB]");
+            page.add(content);
+        }
+        else
+        {
+            const QByteArray form = page.addResource("XObject", page.addStream("/Subtype /Form /BBox [0 0 9 9] /Resources << /ColorSpace << /DefaultGray " + gray + " /DefaultRGB " + space + " /NameOfRGB [/DeviceRGB] >> >>", content));
+            page.add(form + " Do " + form + " Do");
+        }
+        const PDFDocument document = page.build();
+        PDFFontCache fontCache(256, 256);
+        PDFCMSGeneric cms;
+        ColorSpaceProcessor processor(document.getCatalog()->getPage(0), &document, &fontCache, nullptr, &cms, nullptr, QTransform(), PDFMeshQualitySettings());
+
+        // Once for one dictionary; the resources of the page are checked also without their use
+        for (int i = 0; i < 2; ++i)
+        {
+            const QList<PDFRenderError> errors = processor.processContents();
+            QCOMPARE(errors.size(), isPage || isUsed ? 1 : 0);
+        }
+        QVERIFY(processor.colorSpaces.front()->getColorSpace() == PDFAbstractColorSpace::ColorSpace::Separation);
+        QCOMPARE(processor.colorSpaces.size(), size_t((isUsed ? 4 : 1) * (isPage ? 2 : 4)));
+        for (size_t i = 0; isUsed && i < processor.colorSpaces.size(); ++i)
+        {
+            QVERIFY(processor.colorSpaces[i]->getColorSpace() == (i % 4 == 0 ? PDFAbstractColorSpace::ColorSpace::Separation : PDFAbstractColorSpace::ColorSpace::DeviceRGB));
         }
     }
 }

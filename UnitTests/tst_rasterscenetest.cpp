@@ -884,7 +884,7 @@ private slots:
     void randomScenes();
 
 private:
-    /// The state of an object, which is painted without any gs and ri. The initial intent is Perceptual (NOTES.txt, 8.6.5.8).
+    /// The state of an object, which is painted without any gs and ri. The initial intent is RelativeColorimetric (8.6.5.8).
     static PDFRasterState createInitialState();
 
     /// "Gray 0.5", "RGB 1 0 0", "CMYK 0 0 0 1", "tiling", "shading" or "none"
