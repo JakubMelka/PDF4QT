@@ -31,13 +31,23 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <map>
+#include <optional>
 #include <tuple>
 
 namespace pdf
 {
 
 PDFRasterSource::~PDFRasterSource() = default;
+
+QRect PDFRasterSource::getBounds() const
+{
+    // More than the largest page, on both sides
+    constexpr int MAXIMUM_COORDINATE = 1 << 29;
+    return QRect(QPoint(-MAXIMUM_COORDINATE, -MAXIMUM_COORDINATE), QPoint(MAXIMUM_COORDINATE, MAXIMUM_COORDINATE));
+}
+
 PDFRasterMask::~PDFRasterMask() = default;
 PDFRasterSourceFactory::~PDFRasterSourceFactory() = default;
 
@@ -90,10 +100,27 @@ private:
 
     using Nodes = std::vector<Node>;
 
+    /// Everything on which a source depends besides the settings of the list. Objects with the same key have one source.
+    struct SourceKey
+    {
+        PDFRasterDrawList::Feature feature = PDFRasterDrawList::NoFeature;
+        int index = -1;                         ///< In the array of the scene, which belongs to the feature
+        std::vector<int> spaces;                ///< Context::spaces, a device space can mean each of them (11.7.2)
+        std::array<quint64, 9> matrix = { };    ///< Bits of the matrix of the item, if the source depends on it
+        int renderingIntent = 0;                ///< Of the item, if the source depends on it
+        int blackPointCompensation = 0;
+
+        bool operator<(const SourceKey& other) const
+        {
+            return std::tie(feature, index, spaces, matrix, renderingIntent, blackPointCompensation) < std::tie(other.feature, other.index, other.spaces, other.matrix, other.renderingIntent, other.blackPointCompensation);
+        }
+    };
+
     /// The group in which an item is
     struct Context
     {
         int space = 0;
+        std::vector<int> spaces;    ///< Different spaces of the groups from the page to this one, without those of a parent repeated by its child
         PDFRasterGroupColorsPointer colors;
         bool isKnockout = false;
         bool isBackdrop = false;    ///< Can the initial backdrop have a color?
@@ -121,6 +148,13 @@ private:
     /// \returns false, if the item cannot be painted
     bool preparePaint(const PDFRasterItem& item, const PDFRasterPaint& paint, bool isStroke, const Context& context, Paint& result);
     bool prepareSource(const PDFRasterItem& item, bool isStroke, const Context& context, PDFRasterDrawList::Feature feature, Paint& result);
+
+    /// The key of a source, which can be shared by more objects
+    static std::optional<SourceKey> getSourceKey(const PDFRasterItem& item, bool isStroke, const Context& context, PDFRasterDrawList::Feature feature);
+
+    /// Pixels that the paint can change
+    QRect getPaintBounds(const Paint& paint) const;
+    PDFRasterSourceFactory::ErrorFunction createErrorFunction() { return [this](RenderErrorType type, const QString& message) { reportError(type, message); }; }
 
     /// \param mask Is changed only to the index of the mask
     bool prepareMask(const PDFRasterItem& item, int& mask);
@@ -205,6 +239,7 @@ private:
 
     using ObjectConversionKey = std::tuple<const PDFAbstractColorSpace*, PDFRasterGroupColorsPointer, PDFRasterConversionMode>;
     std::map<ObjectConversionKey, PDFRasterObjectColorConversion> m_objectConversions;
+    std::map<SourceKey, int> m_sharedSources;           ///< Index in the list, -1 = not implemented
     PDFGraphicsKernelMemory m_memory;
     PDFRasterShape::Workspace m_workspace;
     PDFRasterOutlineCache m_outlineCache;
@@ -304,6 +339,7 @@ void PDFRasterDrawListBuilder::build()
     m_memory.allocate(CLIP_ROW * sizeof(float));
 
     Context context;
+    context.spaces.push_back(0);
     context.colors = createGroupColors(nullptr, 0);
     context.isKnockout = pageGroup.knockout;
     m_visitedGroups.front() = true;
@@ -488,6 +524,14 @@ bool PDFRasterDrawListBuilder::preparePaint(const PDFRasterItem& item, const PDF
 
 bool PDFRasterDrawListBuilder::prepareSource(const PDFRasterItem& item, bool isStroke, const Context& context, PDFRasterDrawList::Feature feature, Paint& result)
 {
+    const std::optional<SourceKey> key = getSourceKey(item, isStroke, context, feature);
+    if (const auto it = key ? m_sharedSources.find(*key) : m_sharedSources.end(); it != m_sharedSources.end())
+    {
+        result.isPainted = it->second >= 0;
+        result.source = it->second;
+        return it->second >= 0;
+    }
+
     std::shared_ptr<const PDFRasterSource> source;
     if (m_settings.sourceFactory)
     {
@@ -499,7 +543,12 @@ bool PDFRasterDrawListBuilder::prepareSource(const PDFRasterItem& item, bool isS
         request.groupColors = context.colors;
         request.settings = &m_settings;
         request.clips = m_list.m_clips;
+        request.reportError = createErrorFunction();
         source = m_settings.sourceFactory->createSource(request);
+    }
+    if (key)
+    {
+        m_sharedSources[*key] = source ? int(m_list.m_sources.size()) : -1;
     }
     if (!source)
     {
@@ -511,6 +560,30 @@ bool PDFRasterDrawListBuilder::prepareSource(const PDFRasterItem& item, bool isS
     result.source = int(m_list.m_sources.size());
     m_list.m_sources.push_back(std::move(source));
     return true;
+}
+
+std::optional<PDFRasterDrawListBuilder::SourceKey> PDFRasterDrawListBuilder::getSourceKey(const PDFRasterItem& item, bool isStroke, const Context& context, PDFRasterDrawList::Feature feature)
+{
+    if (feature != PDFRasterDrawList::FeatureShading)
+    {
+        return std::nullopt;
+    }
+
+    // The matrix and the rendering intent of a shading are in the scene with it
+    SourceKey key;
+    key.feature = feature;
+    key.index = (isStroke ? item.strokePaint : item.fill).pattern;
+    key.spaces = context.spaces;
+    return key;
+}
+
+QRect PDFRasterDrawListBuilder::getPaintBounds(const Paint& paint) const
+{
+    if (!paint.isPainted)
+    {
+        return QRect();
+    }
+    return paint.source >= 0 ? m_visible.intersected(m_list.m_sources[paint.source]->getBounds()) : m_visible;
 }
 
 bool PDFRasterDrawListBuilder::prepareMask(const PDFRasterItem& item, int& mask)
@@ -537,6 +610,7 @@ bool PDFRasterDrawListBuilder::prepareMask(const PDFRasterItem& item, int& mask)
             request.softMask = index;
             request.settings = &m_settings;
             request.clips = m_list.m_clips;
+            request.reportError = createErrorFunction();
             softMask = m_settings.sourceFactory->createMask(request);
         }
         if (softMask)
@@ -897,7 +971,8 @@ void PDFRasterDrawListBuilder::addFillStroke(const PDFRasterItem& item, Node&& n
 
 void PDFRasterDrawListBuilder::addObject(Node&& node, Nodes& nodes)
 {
-    node.bounds = node.bounds.intersected(m_visible);
+    // United: the fill and the stroke of one object can have different sources
+    node.bounds = node.bounds.intersected(getPaintBounds(node.fill).united(getPaintBounds(node.stroke)));
     if (node.clips[0] != 0)
     {
         node.bounds = node.bounds.intersected(m_list.m_clips->getBounds(node.clips[0]));
@@ -958,7 +1033,13 @@ void PDFRasterDrawListBuilder::addGroup(const PDFRasterItem& item, const Context
 
     Context groupContext;
     groupContext.space = node.space;
-    groupContext.colors = createGroupColors(&context, node.space);
+    groupContext.spaces = context.spaces;
+    groupContext.colors = context.colors;
+    if (node.space != context.space)
+    {
+        groupContext.spaces.push_back(node.space);
+        groupContext.colors = createGroupColors(&context, node.space);
+    }
     groupContext.isKnockout = group.knockout;
     groupContext.isBackdrop = !group.isolated && (!context.isKnockout || context.isBackdrop);
     groupContext.depth = context.depth + 1;
