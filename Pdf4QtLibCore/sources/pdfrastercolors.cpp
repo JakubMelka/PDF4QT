@@ -466,6 +466,12 @@ void PDFRasterObjectColorConversion::setConversion(PDFColorSpacePointer space)
 
     m_space = m_group->getEffectiveSpace(space);
     m_target = m_group->getSpace();
+    for (size_t i = 0; i < m_space->getColorComponentCount(); ++i)
+    {
+        const std::pair<PDFColorComponent, PDFColorComponent> range = m_space->getColorComponentRange(i);
+        m_ranges.push_back(range);
+        m_isUnitRange = m_isUnitRange && range.first == 0.0f && range.second == 1.0f;
+    }
     if (m_space->equals(m_target.data()))
     {
         m_sources = m_targets;
@@ -484,6 +490,18 @@ void PDFRasterObjectColorConversion::setConversion(PDFColorSpacePointer space)
     input.fill(0.5f);
     std::array<PDFColorComponent, PDFRasterComponents::MAXIMUM_PROCESS> output = { };
     m_isDisplayColor = !PDFRasterColorConversion::convertColors(m_space.data(), m_target.data(), m_group->cms.data(), m_mode, PDFColorBuffer(input.data(), m_space->getColorComponentCount()), PDFColorBuffer(output.data(), size_t(targetCount)));
+}
+
+void PDFRasterObjectColorConversion::limitColors(PDFColorBuffer colors) const
+{
+    // A range with a wrong order gives its first value, not a number too
+    const size_t componentCount = m_ranges.size();
+    float* color = colors.begin();
+    for (size_t i = 0; i < colors.size(); ++i)
+    {
+        const auto& [minimum, maximum] = m_ranges[i % componentCount];
+        color[i] = color[i] > minimum ? std::max(std::min(color[i], maximum), minimum) : minimum;
+    }
 }
 
 PDFRasterComponents::Mask PDFRasterObjectColorConversion::getZeroComponents(const PDFColorComponent* color) const
@@ -531,6 +549,10 @@ void PDFRasterObjectColorConversion::convertColors(PDFColorBuffer colors, float*
 
     const size_t targetCount = m_targets.size();
     const size_t componentCount = colors.size() / count;
+    if (m_space)
+    {
+        limitColors(colors);
+    }
     if (!m_sources.empty())
     {
         for (size_t i = 0; i < count * targetCount; ++i)
@@ -584,7 +606,7 @@ void PDFRasterObjectColorConversion::convert(const float* colors, float* const* 
 
     const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
     const PDFGraphicsKernelMemory::Mark mark = memory.getMark();
-    if (m_steps.empty() && !m_sources.empty())
+    if (m_steps.empty() && !m_sources.empty() && m_isUnitRange)
     {
         // Each plane is a component of the color, or its complement
         std::array<float*, PDFColor::MAXIMUM_SIZE> components = { };
