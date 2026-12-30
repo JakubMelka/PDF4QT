@@ -1291,10 +1291,17 @@ void PDFRasterDrawListBuilder::addObject(Node&& node, const Context& context, No
     }
     if (limitedWork > 0 && limitedWork > m_settings.maximumWork - m_list.m_limitedWork)
     {
-        reportError(RenderErrorType::Error, PDFTranslationContext::tr("A pattern or a shading is repeated too many times, it is not painted."));
+        reportError(RenderErrorType::Error, PDFTranslationContext::tr("A pattern or a shading is too complex, it is not painted."));
         return;
     }
     m_list.m_limitedWork += limitedWork;
+    for (const Paint* paint : { &node.fill, &node.stroke })
+    {
+        if (const QString error = paint->source >= 0 ? m_list.m_sources[paint->source]->getError() : QString(); !error.isEmpty())
+        {
+            reportError(RenderErrorType::Error, error);
+        }
+    }
 
     const Paint& paint = node.fill.isPainted ? node.fill : node.stroke;
 

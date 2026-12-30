@@ -122,6 +122,10 @@ public:
     /// of the page.
     virtual qint64 getLimitedWork(const QRect& bounds) const { return getWork(bounds); }
 
+    /// An error saying that the source is painted, but not exactly. It is reported with the first object that it paints, so a source over the limit of the
+    /// work has only the error of the limit.
+    virtual QString getError() const { return QString(); }
+
     /// Working memory of \p getRows in bytes, taken from PDFTileRenderer::getMemory
     virtual qint64 getMemorySize(int tileSize) const { Q_UNUSED(tileSize); return 0; }
 
